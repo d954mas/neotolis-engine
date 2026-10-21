@@ -20,9 +20,11 @@ building blocks per the engine's "set of modules" principle.
 
 A floating element's parent must be declared before it in the same frame.
 A previous-frame bounding box (`Clay_GetElementData().found` or `nt_ui_get_bbox`)
-does not establish current-frame membership. A missing or late parent produces
-one ERROR with the child/parent IDs and failure phase before the fatal assertion;
-declaration-order failures also include both layout indices.
+does not establish current-frame membership. If a missing or late parent reaches
+the post-layout build-tree pass, it produces one ERROR with the child/parent IDs
+and failure phase before the fatal assertion; declaration-order failures also
+include both layout indices. Unknown IDs rejected during declaration use Clay's
+error callback instead.
 
 `NT_UI_TIMING_ENABLED` independently selects layout/build/walk measurement.
 OFF keeps the getters but returns zero without clock reads or timing fields;
