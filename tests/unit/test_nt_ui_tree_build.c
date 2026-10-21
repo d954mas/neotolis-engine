@@ -8,11 +8,13 @@
 #include <stdalign.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "clay.h"
 #include "core/nt_assert.h"
 #include "input/nt_input.h"
+#include "log/nt_log.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/ui_test_arena.h"
 #include "test_helpers/ui_walker_fixture.h"
@@ -23,6 +25,16 @@
 
 alignas(NT_UI_ARENA_ALIGN) static uint8_t s_arena[NT_UI_TEST_ARENA_SIZE];
 static ui_walker_fixture_t s_fx;
+static char s_failure[NT_LOG_BUF_SIZE];
+static unsigned s_failure_count;
+
+static void capture_failure(nt_log_level_t level, const char *domain, const char *msg, void *user) {
+    (void)user;
+    if (level == NT_LOG_LEVEL_ERROR && strcmp(domain, "ui") == 0) {
+        s_failure_count++;
+        (void)snprintf(s_failure, sizeof s_failure, "%s", msg);
+    }
+}
 
 #define SCREEN_W 800.0F
 #define SCREEN_H 600.0F
@@ -31,9 +43,16 @@ static ui_walker_fixture_t s_fx;
 void setUp(void) {
     nt_test_assert_install();
     ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
+    s_failure_count = 0U;
+    s_failure[0] = '\0';
+    nt_log_set_level(NT_LOG_LEVEL_ERROR);
+    nt_log_add_sink(capture_failure, NULL);
 }
 
-void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }
+void tearDown(void) {
+    nt_log_remove_sink(capture_failure, NULL);
+    ui_walker_fixture_shutdown(&s_fx);
+}
 
 // #region helpers
 /* Tests probe tree_baked by scanning all entries and matching on rotation /
@@ -334,6 +353,49 @@ static void test_floating_attach_to_element_with_id_inherits_xform(void) {
     }
     /* Both anchor (own xform) and attached (inherit) should show 15deg. */
     TEST_ASSERT_GREATER_OR_EQUAL_INT32(2, rot_count);
+    TEST_ASSERT_EQUAL_UINT(0U, s_failure_count);
+}
+
+static void test_floating_retained_parent_logs_before_assert(void) {
+    nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, SCREEN_W, SCREEN_H, 0.0F, &mouse, 1);
+    CLAY({.id = CLAY_ID("anchor"), .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
+    nt_ui_end(s_fx.ctx);
+
+    nt_ui_begin(s_fx.ctx, SCREEN_W, SCREEN_H, 0.0F, &mouse, 1);
+    TEST_ASSERT_TRUE(Clay_GetElementData(CLAY_ID("anchor")).found);
+    CLAY({.id = CLAY_ID("attached"),
+          .floating = {.attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID, .parentId = CLAY_ID("anchor").id},
+          .layout = {.sizing = {CLAY_SIZING_FIXED(20.0F), CLAY_SIZING_FIXED(20.0F)}}}) {}
+    NT_TEST_EXPECT_ASSERT(nt_ui_end(s_fx.ctx));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "floating parent was not declared this frame"));
+    TEST_ASSERT_EQUAL_UINT(NT_LOG_MIN_LEVEL <= 2 ? 1U : 0U, s_failure_count);
+#if NT_LOG_MIN_LEVEL <= 2
+    char expected[NT_LOG_BUF_SIZE];
+    (void)snprintf(expected, sizeof expected, "build-tree phase=floating-parent reason=missing child=%u parent=%u", CLAY_ID("attached").id, CLAY_ID("anchor").id);
+    TEST_ASSERT_EQUAL_STRING(expected, s_failure);
+#endif
+}
+
+static void test_floating_late_parent_logs_before_assert(void) {
+    nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, SCREEN_W, SCREEN_H, 0.0F, &mouse, 1);
+    CLAY({.id = CLAY_ID("anchor"), .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
+    nt_ui_end(s_fx.ctx);
+
+    nt_ui_begin(s_fx.ctx, SCREEN_W, SCREEN_H, 0.0F, &mouse, 1);
+    CLAY({.id = CLAY_ID("attached"),
+          .floating = {.attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID, .parentId = CLAY_ID("anchor").id},
+          .layout = {.sizing = {CLAY_SIZING_FIXED(20.0F), CLAY_SIZING_FIXED(20.0F)}}}) {}
+    CLAY({.id = CLAY_ID("anchor"), .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
+    NT_TEST_EXPECT_ASSERT(nt_ui_end(s_fx.ctx));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "floating parent must be declared before"));
+    TEST_ASSERT_EQUAL_UINT(NT_LOG_MIN_LEVEL <= 2 ? 1U : 0U, s_failure_count);
+#if NT_LOG_MIN_LEVEL <= 2
+    char expected[NT_LOG_BUF_SIZE];
+    (void)snprintf(expected, sizeof expected, "build-tree phase=floating-parent reason=order child=%u parent=%u child_index=1 parent_index=2", CLAY_ID("attached").id, CLAY_ID("anchor").id);
+    TEST_ASSERT_EQUAL_STRING(expected, s_failure);
+#endif
 }
 
 /* Ids absent for a frame are pruned, so a churning id set never fills the map. */
@@ -809,6 +871,8 @@ int main(void) {
     RUN_TEST(test_floating_attach_to_parent_inherits_xform);
     RUN_TEST(test_negative_zindex_float_does_not_displace_root_seed);
     RUN_TEST(test_floating_attach_to_element_with_id_inherits_xform);
+    RUN_TEST(test_floating_retained_parent_logs_before_assert);
+    RUN_TEST(test_floating_late_parent_logs_before_assert);
     RUN_TEST(test_retained_ids_prune_ids_absent_this_frame);
     RUN_TEST(test_retained_ids_disjoint_full_frames_fit);
     RUN_TEST(test_retained_ids_first_frame_has_no_bbox);

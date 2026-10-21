@@ -18,6 +18,12 @@ building blocks per the engine's "set of modules" principle.
 
 ## Clay as a public dependency
 
+A floating element's parent must be declared before it in the same frame.
+A previous-frame bounding box (`Clay_GetElementData().found` or `nt_ui_get_bbox`)
+does not establish current-frame membership. A missing or late parent produces
+one ERROR with the child/parent IDs and failure phase before the fatal assertion;
+declaration-order failures also include both layout indices.
+
 `NT_UI_TIMING_ENABLED` independently selects layout/build/walk measurement.
 OFF keeps the getters but returns zero without clock reads or timing fields;
 see [optional measurements](../debug/logging-errors-debugging.md#optional-measurements).

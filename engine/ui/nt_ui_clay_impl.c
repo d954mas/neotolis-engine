@@ -550,8 +550,15 @@ void nt_ui_internal_build_tree(nt_ui_context_t *ctx) {
         } else {
             const Clay_LayoutElementHashMapItem *p_item = Clay__GetHashMapItem(root->parentId);
             /* Clay_EndLayout prunes ids not declared this frame. */
+            if (p_item == &Clay_LayoutElementHashMapItem_DEFAULT) {
+                NT_LOG_ERROR("build-tree phase=floating-parent reason=missing child=%u parent=%u", cc->layoutElements.internalArray[elem_idx].id, root->parentId);
+            }
             NT_ASSERT(p_item != &Clay_LayoutElementHashMapItem_DEFAULT && "build_tree: floating parent was not declared this frame");
             const int32_t p_elem_idx = (int32_t)(p_item->layoutElement - cc->layoutElements.internalArray);
+            if (p_elem_idx >= elem_idx) {
+                NT_LOG_ERROR("build-tree phase=floating-parent reason=order child=%u parent=%u child_index=%d parent_index=%d", cc->layoutElements.internalArray[elem_idx].id, root->parentId, elem_idx,
+                             p_elem_idx);
+            }
             NT_ASSERT(p_elem_idx < elem_idx && "build_tree: floating parent must be declared before its floating element");
             seed = ctx->tree_baked[p_elem_idx];
             seed.hierarchy_depth = (uint16_t)(seed.hierarchy_depth + 1U);
