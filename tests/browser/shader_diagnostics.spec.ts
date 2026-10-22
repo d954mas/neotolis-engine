@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
 
-type Mode = 'vertex' | 'fragment' | 'link' | 'no-translation' | 'long-translation' | 'destroyed' | 'lost';
+type Mode = 'vertex' | 'fragment' | 'link' | 'no-translation' | 'long-translation' | 'destroyed' | 'unavailable' | 'lost';
 type Probe = { armed: boolean; queries: number; programLogs: number; translations: number; enables: number; failed: boolean };
 type ProbeWindow = Window & {
   __nt?: { ready: boolean; programs_ready(): boolean; loss_window(step: number): number };
   __stages: Probe;
 };
 
-for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-translation', 'destroyed', 'lost'] as Mode[]) {
+for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-translation', 'destroyed', 'unavailable', 'lost'] as Mode[]) {
   test(`shader diagnostics: ${mode}`, async ({ page }) => {
     await page.addInitScript((mode: Mode) => {
       const state = (window as ProbeWindow).__stages = { armed: mode !== 'destroyed', queries: 0, programLogs: 0, translations: 0, enables: 0, failed: false };
@@ -18,6 +18,7 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       const link = proto.linkProgram;
       const lost = proto.isContextLost;
       const extension = proto.getExtension;
+      const attached = proto.getAttachedShaders;
       // Debug Emscripten builds read each parameter twice, so count stages, not calls.
       const queried = new Set<WebGLShader>();
       let target: WebGLProgram | null = null;
@@ -49,7 +50,15 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
         if (state.failed) state.programLogs++;
         return program === target && mode === 'link' ? ('driver detail ' + 'x'.repeat(80) + '\n').repeat(20) : '';
       };
-      proto.getShaderInfoLog = function() { return ''; };
+      proto.getShaderInfoLog = function(shader) {
+        const stage = parameter.call(this, shader, this.SHADER_TYPE) === this.VERTEX_SHADER ? 'vertex' : 'fragment';
+        return `stage detail ${stage}`;
+      };
+      proto.getAttachedShaders = function(program) {
+        if (mode === 'unavailable') return null;
+        // The diagnostic must identify types rather than assume the browser's attachment order.
+        return attached.call(this, program)?.reverse() ?? null;
+      };
       proto.getExtension = function(this: WebGL2RenderingContext, name: string) {
         const result = extension.call(this, name);
         if (name !== 'WEBGL_debug_shaders') return result;
@@ -93,17 +102,19 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
     }
     await page.waitForFunction(() => localStorage.getItem('nt.test.crash') !== null);
     const record = (await crash())!;
+    await test.info().attach('crash-record', { body: record, contentType: 'text/plain' });
     const lines = record.split('\n');
     const at = lines.findIndex(line => line.includes(' link: link failed:'));
     expect(lines[at]).toMatch(/program \d+\/GL \d+ link: link failed: gl_error=0x0 "[^"\n]+"$/);
-    const vertex = mode === 'destroyed' ? -1 : mode === 'vertex' ? 0 : 1;
-    const fragment = mode === 'destroyed' ? -1 : mode === 'fragment' ? 0 : 1;
+    const vertex = mode === 'unavailable' ? -1 : mode === 'vertex' ? 0 : 1;
+    const fragment = mode === 'unavailable' ? -1 : mode === 'fragment' ? 0 : 1;
     expect(lines[at - 1]).toContain(`program link stages: vs_compile=${vertex} fs_compile=${fragment}`);
 
     // Every live stage is translated; one the browser itself rejected has no text and logs nothing.
-    const translated = mode === 'destroyed' || mode === 'no-translation' ? [] : mode === 'vertex' ? ['fragment'] : mode === 'fragment' ? ['vertex'] : ['vertex', 'fragment'];
+    const translated = mode === 'destroyed' || mode === 'unavailable' || mode === 'no-translation' ? [] : mode === 'vertex' ? ['fragment'] : mode === 'fragment' ? ['vertex'] : ['vertex', 'fragment'];
     const driver = lines.findIndex(line => line.includes('driver detail'));
     for (const stage of ['vertex', 'fragment']) {
+      expect(record.includes(`stage detail ${stage}`)).toBe(mode !== 'unavailable');
       const header = lines.findIndex(line => line.endsWith(`${stage} translated:`));
       expect(header >= 0).toBe(translated.includes(stage));
       if (header < 0) continue;
@@ -118,8 +129,9 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       expect(kept).toBeLessThanOrEqual(72);
     }
     const state = await probe();
-    expect(state.queries).toBe(mode === 'destroyed' ? 0 : 2);
-    expect(state.translations).toBe(mode === 'destroyed' || mode === 'no-translation' ? 0 : 2);
+    expect(state.queries).toBe(mode === 'unavailable' ? 0 : 2);
+    expect(state.translations).toBe(mode === 'destroyed' || mode === 'unavailable' || mode === 'no-translation' ? 0 : 2);
+    if (mode === 'destroyed' || mode === 'unavailable') expect(state.enables).toBe(0);
     if (mode === 'link') expect(lines.findLastIndex(line => line.includes('driver detail'))).toBeLessThan(at - 1);
   });
 }

@@ -1245,6 +1245,7 @@ static void nt_gfx_gl_log_lines(const char *log) {
     }
 }
 
+#ifndef NT_PLATFORM_WEB
 static void nt_gfx_gl_log_shader(uint32_t shader, const char *stage) {
     GLint len = 0;
     NT_GL(glGetShaderiv, (GLuint)shader, GL_INFO_LOG_LENGTH, &len);
@@ -1260,6 +1261,7 @@ static void nt_gfx_gl_log_shader(uint32_t shader, const char *stage) {
     nt_gfx_gl_log_lines(log);
     free(log);
 }
+#endif
 
 static void nt_gfx_gl_log_program(uint32_t program) {
     GLint len = 0;
@@ -1325,6 +1327,7 @@ static NT_NOINLINE void log_program_failure(const nt_gfx_gl_program_t *rec, cons
     } while (0)
 
 #if NT_LOG_MIN_LEVEL <= 2
+#ifndef NT_PLATFORM_WEB
 static GLint stage_compile_status(GLuint shader) {
     if (!NT_GL_RET(glIsShader, shader)) {
         return -1;
@@ -1333,15 +1336,22 @@ static GLint stage_compile_status(GLuint shader) {
     NT_GL(glGetShaderiv, shader, GL_COMPILE_STATUS, &compiled);
     return compiled;
 }
+#endif
 
 #ifdef NT_PLATFORM_WEB
-/* The browser's translation is what the driver compiled; it can differ per GPU. */
-static void log_translated_source(GLuint shader, const char *stage) {
-    char text[2048];
-    if (nt_gfx_gl_ctx_translated_source(shader, text, sizeof(text))) {
+static GLint log_web_stage(GLuint program, GLenum type, const char *stage) {
+    char translated[2048];
+    char info[2048];
+    const GLint compiled = nt_gfx_gl_ctx_shader_diagnostics(program, type, translated, sizeof(translated), info, sizeof(info));
+    if (translated[0] != '\0') {
         NT_LOG_ERROR("%s translated:", stage);
-        nt_gfx_gl_log_lines(text);
+        nt_gfx_gl_log_lines(translated);
     }
+    if (info[0] != '\0') {
+        NT_LOG_ERROR("%s shader:", stage);
+        nt_gfx_gl_log_lines(info);
+    }
+    return compiled;
 }
 #endif
 #endif
@@ -1350,25 +1360,22 @@ static void log_translated_source(GLuint shader, const char *stage) {
 static void nt_gfx_gl_log_link_failure(const nt_gfx_gl_program_t *rec) {
 #if NT_LOG_MIN_LEVEL <= 2
     const GLenum gl_error = NT_GL_RET0(glGetError);
+#ifdef NT_PLATFORM_WEB
+    const GLint vs_compile = log_web_stage(rec->program, GL_VERTEX_SHADER, "vertex");
+    const GLint fs_compile = log_web_stage(rec->program, GL_FRAGMENT_SHADER, "fragment");
+#else
     const GLint vs_compile = stage_compile_status(rec->vs);
     const GLint fs_compile = stage_compile_status(rec->fs);
-#ifdef NT_PLATFORM_WEB
-    /* Before the driver logs, so a journal that keeps its tail drops this text first. */
-    if (vs_compile >= 0) {
-        log_translated_source(rec->vs, "vertex");
-    }
-    if (fs_compile >= 0) {
-        log_translated_source(rec->fs, "fragment");
-    }
 #endif
     nt_gfx_gl_log_program(rec->program);
-    /* -1: the owner destroyed the stage and Emscripten dropped its name; native GL keeps an attached stage readable. */
+#ifndef NT_PLATFORM_WEB
     if (vs_compile >= 0) {
         nt_gfx_gl_log_shader(rec->vs, "vertex");
     }
     if (fs_compile >= 0) {
         nt_gfx_gl_log_shader(rec->fs, "fragment");
     }
+#endif
     /* After the driver lines, so a journal that keeps its tail keeps the classification and identity. */
     NT_LOG_ERROR("program link stages: vs_compile=%d fs_compile=%d", vs_compile, fs_compile);
     log_program_failure(rec, "link", "link failed", "gl_error", gl_error);

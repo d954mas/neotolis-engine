@@ -106,12 +106,21 @@ static bool get_extension(const char *name) {
 #if NT_LOG_MIN_LEVEL <= 2
 /* Not recorded: it runs only before a link-failure assertion, and nothing observes that frame. */
 /* clang-format off */
-EM_JS(int, nt_gfx_gl_ctx_translated_source, (uint32_t shader, char *out, uint32_t cap), {
-    var ext = GL.currentContext.GLctx.getExtension("WEBGL_debug_shaders");
-    var text = ext ? ext["getTranslatedShaderSource"](GL.shaders[shader]) : null;
-    if (!text) return 0;
-    stringToUTF8(text, out, cap);
-    return 1;
+EM_JS(int, nt_gfx_gl_ctx_shader_diagnostics, (uint32_t program, uint32_t stage, char *translated, uint32_t translated_cap, char *info, uint32_t info_cap), {
+    HEAPU8[translated] = 0;
+    HEAPU8[info] = 0;
+    var gl = GL.currentContext.GLctx;
+    var attached = gl.getAttachedShaders(GL.programs[program]) || [];
+    var shader = attached.find(function(value) { return gl.getShaderParameter(value, gl.SHADER_TYPE) === stage; });
+    if (!shader) return -1;
+    var compiled = gl.getShaderParameter(shader, gl.COMPILE_STATUS);
+    if (compiled === null) return -1;
+    // Chromium rejects translation of a deleted stage even while it remains attached.
+    var ext = gl.getShaderParameter(shader, gl.DELETE_STATUS) ? null : gl.getExtension("WEBGL_debug_shaders");
+    var text = ext ? ext["getTranslatedShaderSource"](shader) : null;
+    stringToUTF8(text || "", translated, translated_cap);
+    stringToUTF8(gl.getShaderInfoLog(shader) || "", info, info_cap);
+    return compiled ? 1 : 0;
 })
 /* clang-format on */
 #endif

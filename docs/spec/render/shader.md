@@ -118,9 +118,11 @@ Emscripten's helpers.
 
 A link failure is a developer error and traps (`NT_ASSERT`) in the
 `nt_gfx_begin_frame` that finishes the link, after logging the program log
-and the logs of its stages that are still alive; stage creation never reads
-its compile status, so compile errors surface there too (keep stages until the
-program is ready to see them on the web). A link the browser fails because the context
+and available stage logs; stage creation never reads
+its compile status, so compile errors surface there too. Web diagnostics query
+attached shader objects by stage type, even after their numeric Emscripten names
+have been released; no extra stage lifetime is needed for compile status or info
+logs. Each web stage info log is bounded to 2 KB. A link the browser fails because the context
 was lost latches the loss instead and leaves the program unready.
 `nt_gfx_make_program` returns an invalid handle on
 a lost context, including a loss the browser reports before its lost event
@@ -140,9 +142,8 @@ keeps its tail keeps the identity. Context loss keeps its recoverable outcome.
 
 Just before that line, a link failure logs
 `program link stages: vs_compile=<v> fs_compile=<f>`: `1` means the stage
-compiled, `0` that it did not, `-1` that the status is unavailable because the
-owner destroyed the stage and the web backend no longer names it (native GL
-keeps an attached stage readable). An empty driver log with `1 1` therefore
+compiled, `0` that it did not, `-1` that the attached stage or its status is
+unavailable. Native GL queries its retained stage names. An empty driver log with `1 1` therefore
 points at linking, a `0` at that stage's compilation. A context lost during
 these queries can also read as `-1` or `0`; that record still ends in the
 assertion. These queries exist only with ERROR logging compiled in and never run
@@ -151,8 +152,10 @@ for a successful link or an already-confirmed context loss.
 On the web, the browser's translation of a stage is what the driver actually
 compiled, and the browser may adapt it to the GPU. A link failure therefore logs
 `<stage> translated:` and the text from the optional `WEBGL_debug_shaders`
-extension for each live stage, cut to 2 KB, ahead of the driver logs that a
-journal keeping its tail should retain. A stage without text logs nothing.
+extension for each non-deleted attached stage, cut to 2 KB, before that stage's
+info log and the program log. Chromium rejects translation queries on a stage
+marked for deletion, so those stages still provide status and info logs but no
+translated text. A stage without text logs nothing.
 Native GL compiles the packed source as is and logs no translation.
 
 The label is an optional debug name in static storage, like material labels; the

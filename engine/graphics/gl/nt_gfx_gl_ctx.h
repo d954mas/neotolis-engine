@@ -42,8 +42,8 @@ double nt_gfx_gl_ctx_query_result(uint32_t query);
 void nt_gfx_gl_read_limits(nt_gfx_gpu_caps_t *caps);
 
 #if defined(NT_PLATFORM_WEB) && NT_LOG_MIN_LEVEL <= 2
-/* Writes the browser-translated text of a live stage, cut to cap bytes; 0 when there is none. */
-int nt_gfx_gl_ctx_translated_source(uint32_t shader, char *out, uint32_t cap);
+/* Attached stage diagnostics survive removal of its Emscripten name; -1 means unavailable. */
+int nt_gfx_gl_ctx_shader_diagnostics(uint32_t program, uint32_t stage, char *translated, uint32_t translated_cap, char *info, uint32_t info_cap);
 #endif
 
 /* Install a KHR_debug message callback that routes GL errors to NT_LOG_ERROR + assert, synchronously
