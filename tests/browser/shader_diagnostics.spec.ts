@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
 
-type Mode = 'vertex' | 'fragment' | 'link' | 'no-translation' | 'long-translation' | 'destroyed' | 'unavailable' | 'lost';
+type Mode = 'vertex' | 'fragment' | 'link' | 'no-translation' | 'long-translation' | 'long-stage-log' | 'destroyed' | 'unavailable' | 'lost';
 type Probe = { armed: boolean; queries: number; programLogs: number; translations: number; enables: number; failed: boolean };
 type ProbeWindow = Window & {
   __nt?: { ready: boolean; programs_ready(): boolean; loss_window(step: number): number };
   __stages: Probe;
 };
 
-for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-translation', 'destroyed', 'unavailable', 'lost'] as Mode[]) {
+for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-translation', 'long-stage-log', 'destroyed', 'unavailable', 'lost'] as Mode[]) {
   test(`shader diagnostics: ${mode}`, async ({ page }) => {
     await page.addInitScript((mode: Mode) => {
       const state = (window as ProbeWindow).__stages = { armed: mode !== 'destroyed', queries: 0, programLogs: 0, translations: 0, enables: 0, failed: false };
@@ -52,6 +52,7 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       };
       proto.getShaderInfoLog = function(shader) {
         const stage = parameter.call(this, shader, this.SHADER_TYPE) === this.VERTEX_SHADER ? 'vertex' : 'fragment';
+        if (mode === 'long-stage-log') return (`stage detail ${stage} ` + 'x'.repeat(40) + '\n').repeat(200);
         return `stage detail ${stage}`;
       };
       proto.getAttachedShaders = function(program) {
@@ -63,7 +64,7 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
         const result = extension.call(this, name);
         if (name !== 'WEBGL_debug_shaders') return result;
         state.enables++;
-        if (mode === 'no-translation' || !result) return null;
+        if (mode === 'no-translation' || mode === 'long-stage-log' || !result) return null;
         return {
           getTranslatedShaderSource: (shader: WebGLShader) => {
             state.translations++;
@@ -111,7 +112,7 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
     expect(lines[at - 1]).toContain(`program link stages: vs_compile=${vertex} fs_compile=${fragment}`);
 
     // Every live stage is translated; one the browser itself rejected has no text and logs nothing.
-    const translated = mode === 'destroyed' || mode === 'unavailable' || mode === 'no-translation' ? [] : mode === 'vertex' ? ['fragment'] : mode === 'fragment' ? ['vertex'] : ['vertex', 'fragment'];
+    const translated = mode === 'destroyed' || mode === 'unavailable' || mode === 'no-translation' || mode === 'long-stage-log' ? [] : mode === 'vertex' ? ['fragment'] : mode === 'fragment' ? ['vertex'] : ['vertex', 'fragment'];
     const driver = lines.findIndex(line => line.includes('driver detail'));
     for (const stage of ['vertex', 'fragment']) {
       expect(record.includes(`stage detail ${stage}`)).toBe(mode !== 'unavailable');
@@ -128,9 +129,14 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       expect(kept).toBeGreaterThan(60);
       expect(kept).toBeLessThanOrEqual(72);
     }
+    if (mode === 'long-stage-log') {
+      const kept = lines.filter(line => line.includes('stage detail')).length;
+      expect(kept).toBeGreaterThan(50);
+      expect(kept).toBeLessThanOrEqual(72);
+    }
     const state = await probe();
     expect(state.queries).toBe(mode === 'unavailable' ? 0 : 2);
-    expect(state.translations).toBe(mode === 'destroyed' || mode === 'unavailable' || mode === 'no-translation' ? 0 : 2);
+    expect(state.translations).toBe(mode === 'destroyed' || mode === 'unavailable' || mode === 'no-translation' || mode === 'long-stage-log' ? 0 : 2);
     if (mode === 'destroyed' || mode === 'unavailable') expect(state.enables).toBe(0);
     if (mode === 'link') expect(lines.findLastIndex(line => line.includes('driver detail'))).toBeLessThan(at - 1);
   });
