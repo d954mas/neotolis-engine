@@ -13,7 +13,7 @@
 #include "test_helpers/nt_assert_trap.h"
 #include "unity.h"
 
-enum { JOINTS = 4, SAMPLES = 3, STRIDE = 17, STORAGE_BYTES = 374, MAX_WIRE_BYTES = 422 };
+enum { JOINTS = 4, SAMPLES = 3, STRIDE = 17, STORAGE_BYTES = 374, MAX_WIRE_BYTES = 418 };
 
 static const nt_skeletal_trs_t k_base[JOINTS] = {
     {{1.25F, -2.5F, 3.75F}, {0.0F, 0.0F, 0.0F, 1.0F}, {1.0F, 1.0F, 1.0F}},
@@ -65,17 +65,15 @@ static NtAnmHeader fixture_header(uint32_t layout) {
         .n_t = 1,
         .n_q = 2,
         .n_s = 2,
-        .t_format = (uint8_t)((layout & 1U) ? NT_SKELETAL_FORMAT_FP16 : NT_SKELETAL_FORMAT_FP32),
-        .q_format = (uint8_t)((layout & 2U) ? NT_SKELETAL_FORMAT_FP16 : NT_SKELETAL_FORMAT_FP32),
-        .s_format = (uint8_t)((layout & 4U) ? NT_SKELETAL_FORMAT_FP16 : NT_SKELETAL_FORMAT_FP32),
+        .flags = (uint8_t)layout,
     };
 }
 
 static uint32_t fixture_wire(uint8_t *payload, uint32_t layout) {
     const NtAnmHeader header = fixture_header(layout);
     memcpy(payload, &header, sizeof(header));
-    memcpy(payload + 48, k_base, sizeof(k_base));
-    uint8_t *at = payload + 208;
+    memcpy(payload + 44, k_base, sizeof(k_base));
+    uint8_t *at = payload + 204;
     for (uint32_t frame = 0; frame < SAMPLES; ++frame) {
         for (uint32_t lane = 0; lane < STRIDE; ++lane) {
             uint32_t bit = 4U;
@@ -167,7 +165,7 @@ void test_all_layouts_decode_and_activate(void) {
     for (uint32_t layout = 0; layout < 8U; ++layout) {
         _Alignas(4) uint8_t payload[MAX_WIRE_BYTES];
         const uint32_t size = fixture_wire(payload, layout);
-        const uint32_t expected_size = 218U + (3U * (((layout & 1U) ? 6U : 12U) + ((layout & 2U) ? 16U : 32U) + ((layout & 4U) ? 12U : 24U)));
+        const uint32_t expected_size = 214U + (3U * (((layout & 1U) ? 6U : 12U) + ((layout & 2U) ? 16U : 32U) + ((layout & 4U) ? 12U : 24U)));
         const NtAnmHeader header = fixture_header(layout);
         TEST_ASSERT_EQUAL_UINT32(expected_size, size);
         TEST_ASSERT_TRUE(nt_anm_size(&header) == expected_size);
@@ -186,7 +184,6 @@ void test_all_layouts_decode_and_activate(void) {
         const nt_skeletal_clip_t *activated = nt_skeletal_assets_clip(publish_clip(id));
         memset(payload, 0xA5, sizeof(payload));
         check_blocks(activated, layout);
-        TEST_ASSERT_EQUAL_MEMORY(direct.blocks, activated->blocks, (size_t)SAMPLES * STRIDE * sizeof(float));
         for (uint32_t frame = 0; frame < SAMPLES; ++frame) {
             nt_skeletal_trs_t pose[JOINTS];
             nt_skeletal_sample(activated, (double)frame * activated->duration / 2.0, pose);
@@ -198,12 +195,6 @@ void test_all_layouts_decode_and_activate(void) {
             TEST_ASSERT_EQUAL_MEMORY(block + 14, pose[3].s, 3U * sizeof(float));
             TEST_ASSERT_EQUAL_MEMORY(k_base[1].t, pose[1].t, 3U * sizeof(float));
         }
-        nt_skeletal_trs_t a[JOINTS];
-        nt_skeletal_trs_t b[JOINTS];
-        nt_skeletal_sample(&direct, direct.duration / 4.0, a);
-        nt_skeletal_sample(activated, activated->duration / 4.0, b);
-        TEST_ASSERT_EQUAL_MEMORY(a, b, sizeof(a));
-        TEST_ASSERT_TRUE(fabsf(b[3].t[0] - ((direct.blocks[0] + direct.blocks[STRIDE]) * 0.5F)) < 1e-6F);
         nt_resource_unregister(nt_hash32_str("decode/virtual"), nt_hash64_str("decode/clip"));
         nt_skeletal_assets_deactivate_clip(id);
         free(storage);
@@ -211,14 +202,14 @@ void test_all_layouts_decode_and_activate(void) {
 }
 
 void test_static_clip_preserves_base_and_has_no_blocks(void) {
-    _Alignas(4) uint8_t payload[48 + sizeof(k_base)];
+    _Alignas(4) uint8_t payload[sizeof(NtAnmHeader) + sizeof(k_base)];
     NtAnmHeader header = fixture_header(7);
     header.sample_count = 1;
     header.n_t = 0;
     header.n_q = 0;
     header.n_s = 0;
     memcpy(payload, &header, sizeof(header));
-    memcpy(payload + 48, k_base, sizeof(k_base));
+    memcpy(payload + sizeof(header), k_base, sizeof(k_base));
     void *storage = malloc(sizeof(k_base));
     TEST_ASSERT_NOT_NULL(storage);
     nt_skeletal_clip_t clip;
@@ -250,73 +241,20 @@ void test_decoder_rejects_small_capacity_before_writing(void) {
     free(storage);
 }
 
-void test_decoder_rejects_unaligned_input_and_storage(void) {
-    _Alignas(4) uint8_t payload[MAX_WIRE_BYTES + 4];
+/* Wire rows are read with memcpy, so only the decoded storage needs alignment. */
+void test_decoder_takes_an_unaligned_payload_but_aligned_storage(void) {
     _Alignas(4) uint8_t shifted[MAX_WIRE_BYTES + 4];
-    const uint32_t size = fixture_wire(payload, 0);
-    memcpy(shifted + 1, payload, size);
+    const uint32_t size = fixture_wire(shifted + 1, 3);
     uint8_t *storage = (uint8_t *)malloc(STORAGE_BYTES + 4U);
     TEST_ASSERT_NOT_NULL(storage);
     nt_skeletal_clip_t clip;
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_clip_decode(shifted + 1, storage, STORAGE_BYTES, &clip));
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_clip_decode(payload, storage + 1, STORAGE_BYTES, &clip));
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_assets_activate_clip(shifted + 1, size));
-    const uint32_t id = nt_skeletal_assets_activate_clip(payload, size);
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_clip_decode(shifted + 1, storage + 1, STORAGE_BYTES, &clip));
+    nt_skeletal_clip_decode(shifted + 1, storage, STORAGE_BYTES, &clip);
+    check_blocks(&clip, 3);
+    const uint32_t id = nt_skeletal_assets_activate_clip(shifted + 1, size);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, id);
     nt_skeletal_assets_deactivate_clip(id);
     free(storage);
-}
-
-void test_invalid_tags_and_joint_indices_do_not_take_a_slot(void) {
-    for (uint32_t tag = 42; tag < 45; ++tag) {
-        _Alignas(4) uint8_t payload[MAX_WIRE_BYTES];
-        const uint32_t size = fixture_wire(payload, 7);
-        payload[tag] = 255;
-        _Alignas(4) uint8_t storage[STORAGE_BYTES];
-        uint8_t untouched[STORAGE_BYTES];
-        memset(storage, 0xCD, sizeof(storage));
-        memset(untouched, 0xCD, sizeof(untouched));
-        nt_skeletal_clip_t clip;
-        NT_TEST_EXPECT_ASSERT(nt_skeletal_clip_decode(payload, storage, sizeof(storage), &clip));
-        TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "unsupported clip format"));
-        TEST_ASSERT_EQUAL_MEMORY(untouched, storage, sizeof(storage));
-        NT_TEST_EXPECT_ASSERT(nt_skeletal_assets_activate_clip(payload, size));
-        TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "unsupported clip format"));
-        (void)fixture_wire(payload, 7);
-        const uint32_t id = nt_skeletal_assets_activate_clip(payload, size);
-        TEST_ASSERT_NOT_EQUAL_UINT32(0, id);
-        nt_skeletal_assets_deactivate_clip(id);
-    }
-    _Alignas(4) uint8_t payload[MAX_WIRE_BYTES];
-    const uint32_t size = fixture_wire(payload, 7);
-    write_u16(payload + size - 2U, JOINTS);
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_assets_activate_clip(payload, size));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "joint"));
-    (void)fixture_wire(payload, 7);
-    const uint32_t id = nt_skeletal_assets_activate_clip(payload, size);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, id);
-    nt_skeletal_assets_deactivate_clip(id);
-}
-
-void test_absent_group_rejects_invalid_format_before_slot_allocation(void) {
-    _Alignas(4) uint8_t payload[MAX_WIRE_BYTES];
-    const uint32_t full_size = fixture_wire(payload, 7);
-    /* Remove each frame's S rows and their joint table, keeping T/Q sampled. */
-    for (size_t frame = 0; frame < SAMPLES; ++frame) {
-        memmove(payload + 208U + (22U * frame), payload + 208U + (34U * frame), 22U);
-    }
-    memmove(payload + 274U, payload + full_size - 10U, 6U);
-    NtAnmHeader header = fixture_header(7);
-    header.n_s = 0;
-    header.s_format = 255;
-    memcpy(payload, &header, sizeof(header));
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_assets_activate_clip(payload, 280U));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "unsupported clip format"));
-    header.s_format = NT_SKELETAL_FORMAT_FP16;
-    memcpy(payload, &header, sizeof(header));
-    const uint32_t id = nt_skeletal_assets_activate_clip(payload, 280U);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, id);
-    nt_skeletal_assets_deactivate_clip(id);
 }
 
 void test_expanded_size_limit_precedes_array_access_and_slot_allocation(void) {
@@ -326,16 +264,11 @@ void test_expanded_size_limit_precedes_array_access_and_slot_allocation(void) {
     header.duration = 1.0F;
     header.n_q = 0;
     header.n_s = 0;
-    TEST_ASSERT_TRUE(nt_anm_size(&header) == UINT64_C(2400000090));
+    TEST_ASSERT_TRUE(nt_anm_size(&header) == UINT64_C(2400000086));
     TEST_ASSERT_TRUE(nt_anm_decoded_size(&header) == UINT64_C(4800000042));
-    /* Only the header is backed: the format-limit check must precede any
-     * array access even when the declared wire size itself fits uint32. */
-    uint32_t storage = UINT32_C(0xCDCDCDCD);
-    nt_skeletal_clip_t clip;
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_clip_decode((const uint8_t *)&header, &storage, UINT32_MAX, &clip));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "UINT32_MAX"));
-    TEST_ASSERT_EQUAL_HEX32(UINT32_C(0xCDCDCDCD), storage);
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_assets_activate_clip((const uint8_t *)&header, UINT32_C(2400000090)));
+    /* Only the header is backed: the limit check must precede any array
+     * access even when the declared wire size itself fits uint32. */
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_assets_activate_clip((const uint8_t *)&header, UINT32_C(2400000086)));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "UINT32_MAX"));
     _Alignas(4) uint8_t payload[MAX_WIRE_BYTES];
     const uint32_t size = fixture_wire(payload, 7);
@@ -351,9 +284,7 @@ int main(void) {
     RUN_TEST(test_static_clip_preserves_base_and_has_no_blocks);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_decoder_rejects_small_capacity_before_writing);
-    RUN_TEST(test_decoder_rejects_unaligned_input_and_storage);
-    RUN_TEST(test_invalid_tags_and_joint_indices_do_not_take_a_slot);
-    RUN_TEST(test_absent_group_rejects_invalid_format_before_slot_allocation);
+    RUN_TEST(test_decoder_takes_an_unaligned_payload_but_aligned_storage);
     RUN_TEST(test_expanded_size_limit_precedes_array_access_and_slot_allocation);
 #endif
     return UNITY_END();

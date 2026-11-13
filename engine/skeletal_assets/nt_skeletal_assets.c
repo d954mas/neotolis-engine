@@ -145,8 +145,6 @@ static void anm_check_header(const uint8_t *data, uint32_t size, NtAnmHeader *ou
     NT_ASSERT(out->joint_count != 0 && out->sample_count != 0 && "clip has no joints or samples");
     /* duration sizes the grid the sampler indexes, so it is structure. */
     NT_ASSERT(nt_skeletal_finite((double)out->duration) && out->duration >= 0.0F && "clip duration is negative or not finite");
-    NT_ASSERT(nt_skeletal_format_size((nt_skeletal_format_t)out->t_format) != 0U && nt_skeletal_format_size((nt_skeletal_format_t)out->q_format) != 0U &&
-              nt_skeletal_format_size((nt_skeletal_format_t)out->s_format) != 0U && "unsupported clip format");
     NT_ASSERT((uint64_t)size == nt_anm_size(out) && "clip size does not match its counts");
     NT_ASSERT(nt_anm_decoded_size(out) <= UINT32_MAX && "decoded clip exceeds 4 GB");
     /* Interpolation reads two adjacent grid entries, so a row needs a second
@@ -157,7 +155,6 @@ static void anm_check_header(const uint8_t *data, uint32_t size, NtAnmHeader *ou
 
 uint32_t nt_skeletal_assets_activate_clip(const uint8_t *data, uint32_t size) {
     NT_ASSERT(s_assets.slots != NULL && "nt_skeletal_assets_init must run before the skeletal activators");
-    NT_ASSERT(data != NULL && ((uintptr_t)data & 3U) == 0U && "NANM payload must be 4-aligned");
 
     NtAnmHeader header = {0};
     anm_check_header(data, size, &header);

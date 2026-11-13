@@ -1,15 +1,14 @@
 #ifndef NT_SKELETAL_FORMAT_H
 #define NT_SKELETAL_FORMAT_H
 
-#include <stddef.h>
 #include <stdint.h>
 
 /*
  * Skeletal wire formats (NSKL skeleton, NSKN skin binding, NANM clip) --
  * shared between builder (native) and runtime (WASM).
  *
- * NANM sampled rows have explicit wire formats and decode once into FP32 at
- * activation. NSKL and NSKN arrays are copied without conversion. Only the three
+ * NANM sampled rows are FP32 or FP16 per group (NT_ANM_FLAG_*) and decode once
+ * into FP32 at activation. NSKL and NSKN arrays are copied without conversion. Only the three
  * headers below travel as structs; every array after a header is bytes the two
  * sides agree on. All fields are little-endian, which every target of this
  * engine is, so headers and arrays are memcpy'd rather than composed byte by
@@ -25,23 +24,6 @@
 
 /* One exact version for all three payloads; a change requires rebuilt packs. */
 #define NT_SKELETAL_FORMAT_VERSION 6
-
-typedef enum {
-    NT_SKELETAL_FORMAT_FP32 = 0,
-    NT_SKELETAL_FORMAT_FP16 = 1,
-} nt_skeletal_format_t;
-
-/* Zero denotes an unsupported tag, including before narrowing a builder enum. */
-static inline uint32_t nt_skeletal_format_size(nt_skeletal_format_t format) {
-    switch (format) {
-    case NT_SKELETAL_FORMAT_FP32:
-        return 4;
-    case NT_SKELETAL_FORMAT_FP16:
-        return 2;
-    default:
-        return 0;
-    }
-}
 
 // #region NSKL skeleton
 /*
@@ -96,8 +78,9 @@ typedef struct {
 
 // #region NANM clip
 /*
- * NtAnmHeader (48 bytes), then arrays without internal padding. Mixed sampled
- * groups can put FP32 wire lanes at 2-mod-4 offsets: read them with memcpy.
+ * NtAnmHeader (44 bytes), then arrays without internal padding. A group whose
+ * flag is set stores its sampled rows as IEEE half, else as float; mixed groups
+ * can put float lanes at 2-mod-4 offsets, so wire rows are read with memcpy.
  *
  *   float    base[joint_count][10]                 local pose AoS t[3] q[4] s[3]
  *   bytes    blocks[sample_count][wire_stride]      T rows, then Q, then S
@@ -127,19 +110,21 @@ typedef struct {
     uint16_t n_t;           /* 36:  sampled joint rows per component kind */
     uint16_t n_q;           /* 38 */
     uint16_t n_s;           /* 40 */
-    uint8_t t_format;       /* 42: nt_skeletal_format_t */
-    uint8_t q_format;       /* 43 */
-    uint8_t s_format;       /* 44 */
-    uint8_t _pad[3];        /* 45: zero */
+    uint8_t flags;          /* 42:  NT_ANM_FLAG_* bits */
+    uint8_t _pad;           /* 43:  zero */
 } NtAnmHeader;
 #pragma pack(pop)
+
+/* Bit k selects FP16 for sampled group k in wire order T, Q, S. */
+#define NT_ANM_FLAG_FP16_T (1U << 0)
+#define NT_ANM_FLAG_FP16_Q (1U << 1)
+#define NT_ANM_FLAG_FP16_S (1U << 2)
 
 /* Exact payload size of a clip with these counts, in 64 bits: a corrupt header
  * must not wrap the size a consumer compares against. */
 static inline uint64_t nt_anm_size(const NtAnmHeader *header) {
-    const uint64_t stride = (3ULL * header->n_t * nt_skeletal_format_size((nt_skeletal_format_t)header->t_format)) +
-                            (4ULL * header->n_q * nt_skeletal_format_size((nt_skeletal_format_t)header->q_format)) +
-                            (3ULL * header->n_s * nt_skeletal_format_size((nt_skeletal_format_t)header->s_format));
+    const uint64_t stride = (3ULL * header->n_t * ((header->flags & NT_ANM_FLAG_FP16_T) != 0U ? 2U : 4U)) + (4ULL * header->n_q * ((header->flags & NT_ANM_FLAG_FP16_Q) != 0U ? 2U : 4U)) +
+                            (3ULL * header->n_s * ((header->flags & NT_ANM_FLAG_FP16_S) != 0U ? 2U : 4U));
     uint64_t size = sizeof(NtAnmHeader);
     size += 40ULL * header->joint_count;
     size += (uint64_t)header->sample_count * stride;
@@ -159,8 +144,7 @@ static inline uint64_t nt_anm_decoded_size(const NtAnmHeader *header) {
 #ifndef __cplusplus
 _Static_assert(sizeof(NtSklHeader) == 16, "NtSklHeader must be 16 bytes");
 _Static_assert(sizeof(NtSknHeader) == 24, "NtSknHeader must be 24 bytes");
-_Static_assert(sizeof(NtAnmHeader) == 48, "NtAnmHeader must be 48 bytes");
-_Static_assert(offsetof(NtAnmHeader, n_s) == 40 && offsetof(NtAnmHeader, t_format) == 42 && offsetof(NtAnmHeader, q_format) == 43 && offsetof(NtAnmHeader, s_format) == 44, "NANM layout offsets");
+_Static_assert(sizeof(NtAnmHeader) == 44, "NtAnmHeader must be 44 bytes");
 #endif
 
 #endif /* NT_SKELETAL_FORMAT_H */

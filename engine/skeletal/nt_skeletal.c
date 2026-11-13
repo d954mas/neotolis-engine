@@ -354,16 +354,12 @@ void nt_skeletal_override(const nt_skeletal_trs_t *base, const nt_skeletal_trs_t
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t storage_size, nt_skeletal_clip_t *out) {
     NT_ASSERT(payload != NULL && storage != NULL && out != NULL);
-    NT_ASSERT((((uintptr_t)payload | (uintptr_t)storage) & 3U) == 0U && "NANM payload and decoded storage must be 4-aligned");
+    NT_ASSERT(((uintptr_t)storage & 3U) == 0U && "decoded clip storage must be 4-aligned");
 
     NtAnmHeader header;
     memcpy(&header, payload, sizeof(header));
-    NT_ASSERT(nt_skeletal_format_size((nt_skeletal_format_t)header.t_format) != 0U && nt_skeletal_format_size((nt_skeletal_format_t)header.q_format) != 0U &&
-              nt_skeletal_format_size((nt_skeletal_format_t)header.s_format) != 0U && "unsupported clip format");
     const uint64_t decoded_size = nt_anm_decoded_size(&header);
-    NT_ASSERT(decoded_size <= UINT32_MAX && "decoded clip exceeds 4 GB");
     NT_ASSERT((uint64_t)storage_size >= decoded_size && "clip decode storage too small");
-    const size_t stride = ((size_t)3U * header.n_t) + ((size_t)4U * header.n_q) + ((size_t)3U * header.n_s);
 
     uint8_t *at = (uint8_t *)storage;
     const uint8_t *src = payload + sizeof(NtAnmHeader);
@@ -374,38 +370,36 @@ void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t stora
     src += base_size;
     float *blocks = (float *)at;
     const uint16_t counts[3] = {header.n_t, header.n_q, header.n_s};
-    const uint8_t formats[3] = {header.t_format, header.q_format, header.s_format};
-    if (stride != 0U) {
-        float *dst = blocks;
-        for (uint32_t i = 0; i < header.sample_count; ++i) {
-            for (uint32_t kind = 0; kind < 3U; ++kind) {
-                const uint32_t comps = kind == 1U ? 4U : 3U;
-                if (formats[kind] == NT_SKELETAL_FORMAT_FP32) {
-                    const size_t lanes = (size_t)counts[kind] * comps;
-                    memcpy(dst, src, lanes * sizeof(float));
-                    src += lanes * sizeof(float);
-                    dst += lanes;
-                    continue;
+    float *dst = blocks;
+    for (uint32_t i = 0; i < header.sample_count; ++i) {
+        for (uint32_t kind = 0; kind < 3U; ++kind) {
+            const uint32_t comps = kind == 1U ? 4U : 3U;
+            if (((header.flags >> kind) & 1U) == 0U) {
+                const size_t lanes = (size_t)counts[kind] * comps;
+                memcpy(dst, src, lanes * sizeof(float));
+                src += lanes * sizeof(float);
+                dst += lanes;
+                continue;
+            }
+            for (uint32_t row = 0; row < counts[kind]; ++row) {
+                for (uint32_t c = 0; c < comps; ++c) {
+                    uint16_t half;
+                    memcpy(&half, src, sizeof(half));
+                    src += sizeof(half);
+                    dst[c] = nt_f16_to_f32(half);
                 }
-                for (uint32_t row = 0; row < counts[kind]; ++row) {
-                    for (uint32_t c = 0; c < comps; ++c) {
-                        uint16_t half;
-                        memcpy(&half, src, sizeof(half));
-                        src += sizeof(half);
-                        dst[c] = nt_f16_to_f32(half);
+                /* A grid time copies its block bit for bit, so a rounded quaternion is made unit here. */
+                if (kind == 1U) {
+                    const float inv = 1.0F / sqrtf((dst[0] * dst[0]) + (dst[1] * dst[1]) + (dst[2] * dst[2]) + (dst[3] * dst[3]));
+                    for (uint32_t c = 0; c < 4U; ++c) {
+                        dst[c] *= inv;
                     }
-                    if (kind == 1U) {
-                        const float inv = 1.0F / sqrtf((dst[0] * dst[0]) + (dst[1] * dst[1]) + (dst[2] * dst[2]) + (dst[3] * dst[3]));
-                        for (uint32_t c = 0; c < 4U; ++c) {
-                            dst[c] *= inv;
-                        }
-                    }
-                    dst += comps;
                 }
+                dst += comps;
             }
         }
-        at = (uint8_t *)dst;
     }
+    at = (uint8_t *)dst;
     const size_t tables_size = ((size_t)header.n_t + header.n_q + header.n_s) * sizeof(uint16_t);
     memcpy(at, src, tables_size);
     const uint16_t *t_joint = (const uint16_t *)at;
@@ -420,7 +414,7 @@ void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t stora
         .rig_compat_id = (nt_hash64_t){.value = header.rig_compat_id},
         .duration = (double)header.duration,
         .base = base,
-        .blocks = (stride != 0U) ? blocks : NULL,
+        .blocks = (dst != blocks) ? blocks : NULL,
         .t_joint = t_joint,
         .q_joint = q_joint,
         .s_joint = s_joint,

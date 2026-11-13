@@ -5,9 +5,9 @@
 
 /*
  * Encoders from the runtime views to the NSKL / NSKN / NANM payloads. The wire
- * headers go out as packed structs. NANM sampled rows use the caller's explicit
- * layout; base poses remain FP32. Encoders check structure and FP16 admission;
- * other pose values are the producer's contract.
+ * headers go out as packed structs. NANM sampled rows are float or half per
+ * group, as the caller's flags say; base poses remain FP32. The encoders assert
+ * structure only; values are the importer's contract.
  */
 
 /* Every field of these payloads is little-endian and every array is copied as
@@ -126,9 +126,9 @@ void nt_builder_add_skin_binding(NtBuilderContext *ctx, const nt_skin_binding_t 
 
 // #region NANM clip
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_BUILD_ASSERT expansions dominate the count
-void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, nt_builder_clip_layout_t layout, uint8_t **out, uint32_t *out_size) {
+void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t flags, uint8_t **out, uint32_t *out_size) {
     NT_BUILD_ASSERT(clip && out && out_size && "invalid encode_clip args");
-    NT_BUILD_ASSERT(nt_skeletal_format_size(layout.t_format) != 0U && nt_skeletal_format_size(layout.q_format) != 0U && nt_skeletal_format_size(layout.s_format) != 0U && "unsupported clip format");
+    NT_BUILD_ASSERT((flags & ~(NT_ANM_FLAG_FP16_T | NT_ANM_FLAG_FP16_Q | NT_ANM_FLAG_FP16_S)) == 0U && "unknown clip flags");
     // #region structure asserts
     NT_BUILD_ASSERT(clip->base && "clip has no base pose");
     NT_BUILD_ASSERT(clip->joint_count >= 1 && "clip has no joints");
@@ -160,9 +160,7 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, nt_builder_clip_layo
         .n_t = clip->n_t,
         .n_q = clip->n_q,
         .n_s = clip->n_s,
-        .t_format = (uint8_t)layout.t_format,
-        .q_format = (uint8_t)layout.q_format,
-        .s_format = (uint8_t)layout.s_format,
+        .flags = (uint8_t)flags,
     };
     const uint64_t size64 = nt_anm_size(&header);
     NT_BUILD_ASSERT(size64 <= UINT32_MAX && "clip payload exceeds 4 GB");
@@ -178,38 +176,20 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, nt_builder_clip_layo
     memcpy(w, clip->base, (size_t)joint_count * sizeof(nt_skeletal_trs_t));
     w += (size_t)joint_count * sizeof(nt_skeletal_trs_t);
     if (stride != 0) {
-        const uint16_t counts[3] = {clip->n_t, clip->n_q, clip->n_s};
-        const uint16_t *const tables[3] = {clip->t_joint, clip->q_joint, clip->s_joint};
-        const nt_skeletal_format_t formats[3] = {layout.t_format, layout.q_format, layout.s_format};
+        const size_t lanes[3] = {(size_t)3U * clip->n_t, (size_t)4U * clip->n_q, (size_t)3U * clip->n_s};
         const float *src = clip->blocks;
         for (uint32_t i = 0; i < clip->sample_count; ++i) {
             for (uint32_t kind = 0; kind < 3U; ++kind) {
-                const uint32_t comps = kind == 1U ? 4U : 3U;
-                if (formats[kind] == NT_SKELETAL_FORMAT_FP32) {
-                    const size_t lanes = (size_t)counts[kind] * comps;
-                    memcpy(w, src, lanes * sizeof(float));
-                    w += lanes * sizeof(float);
-                    src += lanes;
+                if (((flags >> kind) & 1U) == 0U) {
+                    memcpy(w, src, lanes[kind] * sizeof(float));
+                    w += lanes[kind] * sizeof(float);
+                    src += lanes[kind];
                     continue;
                 }
-                for (uint32_t row = 0; row < counts[kind]; ++row) {
-                    for (uint32_t c = 0; c < comps; ++c) {
-                        const float value = src[c];
-                        if (!(value >= -65504.0F && value <= 65504.0F)) {
-                            NT_BUILD_FAIL("clip FP16 sample outside finite half range", "clip joint %u kind %u row %u sample %u component %u: %g is outside FP16 range", tables[kind][row], kind, row,
-                                          i, c, (double)value);
-                        }
-                        const uint16_t half = nt_f32_to_f16(value);
-                        memcpy(w, &half, sizeof(half));
-                        w += sizeof(half);
-                    }
-                    if (kind == 1U) {
-                        const double norm = ((double)src[0] * (double)src[0]) + ((double)src[1] * (double)src[1]) + ((double)src[2] * (double)src[2]) + ((double)src[3] * (double)src[3]);
-                        if (!(fabs(norm - 1.0) < 1e-3)) {
-                            NT_BUILD_FAIL("clip FP16 quaternion must be unit", "clip joint %u Q row %u sample %u: squared norm %g is not unit", tables[kind][row], row, i, norm);
-                        }
-                    }
-                    src += comps;
+                for (size_t lane = 0; lane < lanes[kind]; ++lane) {
+                    const uint16_t half = nt_f32_to_f16(*src++);
+                    memcpy(w, &half, sizeof(half));
+                    w += sizeof(half);
                 }
             }
         }
@@ -233,11 +213,11 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, nt_builder_clip_layo
     *out_size = size;
 }
 
-void nt_builder_add_clip(NtBuilderContext *ctx, const nt_skeletal_clip_t *clip, nt_builder_clip_layout_t layout, const char *resource_id) {
+void nt_builder_add_clip(NtBuilderContext *ctx, const nt_skeletal_clip_t *clip, uint32_t flags, const char *resource_id) {
     NT_BUILD_ASSERT(ctx && resource_id && "invalid add_clip args");
     uint8_t *payload = NULL;
     uint32_t size = 0;
-    nt_builder_encode_clip(clip, layout, &payload, &size);
+    nt_builder_encode_clip(clip, flags, &payload, &size);
     uint64_t hash = nt_hash64(payload, size).value;
     nt_builder_add_entry(ctx, resource_id, NT_BUILD_ASSET_CLIP, NULL, payload, size, hash);
 }

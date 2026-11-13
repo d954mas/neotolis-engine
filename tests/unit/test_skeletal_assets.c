@@ -33,8 +33,6 @@
 #include "test_helpers/nt_assert_trap.h"
 /* clang-format on */
 
-#define CLIP_FP32 ((nt_builder_clip_layout_t){NT_SKELETAL_FORMAT_FP32, NT_SKELETAL_FORMAT_FP32, NT_SKELETAL_FORMAT_FP32})
-
 #define TMP_DIR "build/tests/tmp"
 
 /* Unity is built with UNITY_EXCLUDE_FLOAT: exact expectations compare bits,
@@ -214,7 +212,7 @@ static uint8_t *encode_fixture_clip(uint32_t *out_size) {
     nt_skeletal_clip_t clip;
     fixture_clip(&clip);
     uint8_t *payload = NULL;
-    nt_builder_encode_clip(&clip, CLIP_FP32, &payload, out_size);
+    nt_builder_encode_clip(&clip, 0, &payload, out_size);
     TEST_ASSERT_NOT_NULL(payload);
     return payload;
 }
@@ -222,7 +220,7 @@ static uint8_t *encode_fixture_clip(uint32_t *out_size) {
 /* Offsets of the fixture clip's payload, in the order §16 lists them; the
  * rejection tests patch bytes through these. */
 enum {
-    ANM_OFF_BASE = 48,
+    ANM_OFF_BASE = 44,
     ANM_OFF_BLOCKS = ANM_OFF_BASE + (CLIP_JOINTS * 40),
     ANM_OFF_T_JOINT = ANM_OFF_BLOCKS + (CLIP_SAMPLES * CLIP_STRIDE * 4),
     ANM_OFF_Q_JOINT = ANM_OFF_T_JOINT + 4,
@@ -725,7 +723,7 @@ static void build_pack_a(const char *path) {
     nt_skeletal_clip_t clip;
     fixture_clip(&clip);
     nt_builder_add_skeleton(ctx, &skel, "rigs/hero.nskl");
-    nt_builder_add_clip(ctx, &clip, CLIP_FP32, "clips/run.nanm");
+    nt_builder_add_clip(ctx, &clip, 0, "clips/run.nanm");
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
 }
@@ -736,7 +734,7 @@ static void build_pack_b(const char *path) {
     nt_skeletal_clip_t clip;
     fixture_clip(&clip);
     clip.duration = 2.0; /* tells the two clip views apart */
-    nt_builder_add_clip(ctx, &clip, CLIP_FP32, "clips/walk.nanm");
+    nt_builder_add_clip(ctx, &clip, NT_ANM_FLAG_FP16_T | NT_ANM_FLAG_FP16_Q | NT_ANM_FLAG_FP16_S, "clips/walk.nanm");
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
 }
@@ -804,6 +802,15 @@ void test_two_packs_share_one_skeleton(void) {
     wipe_asset_payloads(pack_b);
     nt_skeletal_sample(clip_run, 0.375, after);
     TEST_ASSERT_EQUAL_MEMORY_MESSAGE(before, after, sizeof(before), "the clip view must not read the pack blob");
+
+    /* Pack B's clip is stored as halves: grid sample 2 widens back to its exact
+     * translation and to a unit quaternion within half rounding. */
+    nt_skeletal_trs_t walk_pose[CLIP_JOINTS];
+    nt_skeletal_sample(clip_walk, 1.0, walk_pose);
+    ASSERT_BITS_EQUAL(&k_t_row0[6], walk_pose[1].t, 3);
+    for (int c = 0; c < 4; ++c) {
+        TEST_ASSERT_TRUE(fabsf(walk_pose[0].q[c] - k_q_row0[8 + c]) < 1e-3F);
+    }
 
     /* The skeleton tables are copies too, so they still read back in full. */
     for (uint16_t j = 0; j < SKEL_JOINTS; ++j) {
