@@ -835,13 +835,16 @@ EMSCRIPTEN_KEEPALIVE const char *nt_test_input_buffer(void) { return s_state.cyr
 EMSCRIPTEN_KEEPALIVE int nt_test_mouse(void) { return (g_nt_input.pointers[0].active ? 1 : 0) | (g_nt_input.pointers[0].buttons[NT_BUTTON_LEFT].is_down ? 2 : 0); }
 
 /* Pump and poll, then read before another browser task or the UI can consume this frame's edges and chars. */
+EMSCRIPTEN_KEEPALIVE void nt_test_cursor_mode(int mode) { nt_window_set_cursor_mode((nt_cursor_mode_t)mode); }
+
 EMSCRIPTEN_KEEPALIVE const char *nt_test_input_poll(void) {
     static char snapshot[8192];
     /* Worst case per entry: key "[1,1,1]," 8, pointer object 160, codepoint 11; the snprintf sums never wrap. */
     _Static_assert((NT_KEY_COUNT * 8) + (NT_INPUT_MAX_POINTERS * 160) + (NT_INPUT_CHAR_MAX * 11) + 64 <= sizeof(snapshot), "input_poll snapshot");
     nt_window_poll();
     nt_input_poll();
-    size_t len = (size_t)snprintf(snapshot, sizeof(snapshot), "{\"dpr\":%g,\"keys\":[", (double)g_nt_window.dpr);
+    size_t len = (size_t)snprintf(snapshot, sizeof(snapshot), "{\"dpr\":%g,\"lock\":%d,\"dx\":%g,\"dy\":%g,\"keys\":[", (double)g_nt_window.dpr, (int)g_nt_input.mouse_lock,
+                                  (double)g_nt_input.pointers[0].dx, (double)g_nt_input.pointers[0].dy);
     for (int i = 0; i < NT_KEY_COUNT; i++) {
         const nt_key_t key = (nt_key_t)i;
         len += (size_t)snprintf(snapshot + len, sizeof(snapshot) - len, "%s[%d,%d,%d]", i ? "," : "", nt_input_key_is_down(key), nt_input_key_is_pressed(key), nt_input_key_is_released(key));
@@ -1027,6 +1030,7 @@ EM_JS(void, nt_test_install_hooks, (void), {
     window['__nt'] = {
         get 'ready'() { return _nt_test_ready() !== 0; },
         'input_buffer': function() { return UTF8ToString(_nt_test_input_buffer()); },
+        'cursor_mode': function(mode) { _nt_test_cursor_mode(mode); },
         'input_poll': function() { return JSON.parse(UTF8ToString(_nt_test_input_poll())); },
         'mouse': function() { var m = _nt_test_mouse(); return { 'active': (m & 1) !== 0, 'down': (m & 2) !== 0 }; },
         'walk_text_cmd_count': function() { return _nt_test_walk_text_cmd_count() >>> 0; },

@@ -36,8 +36,10 @@ EM_JS(void, nt_window_js_set_backing_size, (int w, int h), {
 
 /* The JS listeners below write these enum values as numbers. */
 _Static_assert(NT_INPUT_EV_KEY == 0 && NT_INPUT_EV_CHAR == 1 && NT_INPUT_EV_MOUSE_MOVE == 2 && NT_INPUT_EV_MOUSE_LEAVE == 4 && NT_INPUT_EV_CONTACT_DOWN == 5 && NT_INPUT_EV_CONTACT_MOVE == 6 &&
-                   NT_INPUT_EV_CONTACT_UP == 7 && NT_INPUT_EV_WHEEL == 8 && NT_INPUT_EV_FOCUS_LOST == 9,
+                   NT_INPUT_EV_CONTACT_UP == 7 && NT_INPUT_EV_WHEEL == 8 && NT_INPUT_EV_FOCUS_LOST == 9 && NT_INPUT_EV_MOUSE_RELATIVE == 10 && NT_INPUT_EV_MOUSE_LOCK == 11,
                "EV_* in nt_window_web_register_input");
+_Static_assert(NT_CURSOR_NORMAL == 0 && NT_CURSOR_HIDDEN == 1 && NT_CURSOR_LOCKED == 2 && NT_MOUSE_UNLOCKED == 0 && NT_MOUSE_LOCK_PENDING == 1 && NT_MOUSE_LOCKED == 2 && NT_MOUSE_LOCK_DENIED == 3,
+               "cursor modes and lock states in nt_window_web_register_input");
 _Static_assert(NT_POINTER_TOUCH == 1 && NT_POINTER_PEN == 2, "the contact type in nt_window_web_register_input");
 _Static_assert(NT_TEXT_INPUT_URL == 3 && NT_TEXT_INPUT_PASSWORD == 4, "modes in nt_window_js_set_text_input_mode");
 
@@ -54,6 +56,10 @@ EMSCRIPTEN_KEEPALIVE void nt_window_web_on_input(int kind, double a, double b, d
     case NT_INPUT_EV_CHAR:
         ev.cp = (uint32_t)a;
         break;
+    case NT_INPUT_EV_MOUSE_LOCK:
+        ev.mouse_lock = (nt_mouse_lock_t)(int)a;
+        break;
+    case NT_INPUT_EV_MOUSE_RELATIVE:
     case NT_INPUT_EV_MOUSE_MOVE:
         ev.mouse.x = (float)a * scale;
         ev.mouse.y = (float)b * scale;
@@ -207,6 +213,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
     var pressedWithMeta = [];
 
     /* Cached canvas rect — updated on resize */
+    var inputRoot = canvas.getRootNode();
     var rect = canvas.getBoundingClientRect();
     new ResizeObserver(function() {
         rect = canvas.getBoundingClientRect();
@@ -221,6 +228,8 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
     function ev(t, a, b, c, d, e, f) {
         onInput(t, a || 0, b || 0, c || 0, d || 0, e || 0, f || 0);
     }
+
+    var EV_RELATIVE = 10;
 
     /* Keyboard events */
     canvas.addEventListener("keydown", function(e) {
@@ -277,6 +286,10 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
     var mouseOwned = false;
     function mouseMove(e, buttons) {
         mouseOwned = mouseOwned && buttons !== 0; /* a held back button keeps the press on the canvas */
+        if (inputRoot.pointerLockElement === canvas) {
+            ev(EV_RELATIVE, e.movementX, e.movementY, buttons & 7);
+            return;
+        }
         ev(EV_MOUSE_MOVE, e.clientX - rect.left, e.clientY - rect.top, buttons & 7); /* back/forward are not engine buttons */
     }
 
@@ -295,7 +308,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
 
     canvas.addEventListener("pointerdown", function(e) {
         canvas.focus();
-        canvas.setPointerCapture(e.pointerId);
+        if (!document.pointerLockElement) canvas.setPointerCapture(e.pointerId);
         if (isContact(e)) {
             contact(EV_CONTACT_DOWN, e);
         } else {
@@ -322,6 +335,17 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
         e.preventDefault();
     });
 
+    // Unlock drops pointer capture. Finish an owned chord even when its next event lands outside.
+    function outsideDrag(e) {
+        if (!mouseOwned || e.target === canvas || document.pointerLockElement || isContact(e)) return;
+        if (canvas.hasPointerCapture(e.pointerId) || (inputRoot !== document && e.composedPath().includes(canvas))) return;
+        if (e.buttons) canvas.setPointerCapture(e.pointerId);
+        mouseMove(e, e.buttons);
+        if (!e.buttons) ev(EV_MOUSE_LEAVE);
+    }
+    document.addEventListener("pointermove", outsideDrag);
+    document.addEventListener("pointerup", outsideDrag);
+
     canvas.addEventListener("pointercancel", function(e) {
         if (isContact(e)) {
             contact(EV_CONTACT_UP, e);
@@ -332,7 +356,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
     });
 
     canvas.addEventListener("pointerleave", function(e) {
-        if (!isContact(e)) {
+        if (!isContact(e) && inputRoot.pointerLockElement !== canvas) {
             ev(EV_MOUSE_LEAVE);
         }
     });
@@ -341,20 +365,16 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
      * (1.0 == one detent) so wheel strength is platform-independent. deltaMode: 0 = pixels
      * (~120/notch), 1 = lines (~3/notch), 2 = pages (1 page ~ 1 notch). Trackpads send small
      * pixel deltas -> fractional notches. */
-    var WHEEL_PX_PER_NOTCH = 120.0;
-    var WHEEL_LINES_PER_NOTCH = 3.0;
     canvas.addEventListener("wheel", function(e) {
         var dx = e.deltaX;
         var dy = e.deltaY;
-        if (e.deltaMode === 1) {
-            dx /= WHEEL_LINES_PER_NOTCH;
-            dy /= WHEEL_LINES_PER_NOTCH;
-        } else if (e.deltaMode === 2) {
+        if (e.deltaMode === 2) {
             dx = Math.sign(dx);
             dy = Math.sign(dy);
         } else {
-            dx /= WHEEL_PX_PER_NOTCH;
-            dy /= WHEEL_PX_PER_NOTCH;
+            var unitsPerNotch = e.deltaMode === 1 ? 3 : 120;
+            dx /= unitsPerNotch;
+            dy /= unitsPerNotch;
         }
         mouseMove(e, ownedButtons(e)); /* the wheel lands on the mouse at the cursor: a bot may have left it elsewhere */
         ev(EV_WHEEL, dx, dy);
@@ -389,7 +409,79 @@ void nt_window_init(void) {
 
 void nt_window_poll(void) { sync_sizes(); }
 
-void nt_window_shutdown(void) { /* No-op on web */ }
+void nt_window_shutdown(void) { nt_window_set_cursor_mode(NT_CURSOR_NORMAL); }
+
+/* clang-format off */
+EM_JS(void, nt_window_js_set_cursor_mode, (int mode), {
+    var canvas = Module['canvas'];
+    if (!canvas['ntCursorMode']) {
+        if (mode === 0) return;
+        var root = canvas.getRootNode();
+        var LOCK = 2, desired = 0, entering = false, exiting = false, legacy = false;
+        function report(state) {
+            Module['_nt_window_web_on_input'](11, state, 0, 0, 0, 0, 0);
+        }
+        function denied() {
+            entering = false;
+            if (desired === LOCK) {
+                desired = 0;
+                report(3);
+            }
+        }
+        function apply(mode) {
+            desired = mode;
+            canvas.style.cursor = mode === 1 ? "none" : "";
+            if (mode !== LOCK) {
+                if (root.pointerLockElement === canvas && !exiting) {
+                    exiting = true;
+                    document.exitPointerLock();
+                } else if (!exiting) report(0);
+                return;
+            }
+            if (exiting || entering) {
+                report(1);
+                return;
+            }
+            if (root.pointerLockElement === canvas) return;
+            entering = true;
+            report(1);
+            try {
+                var request = canvas.requestPointerLock();
+                legacy = !request;
+                if (request) request.catch(denied);
+            } catch (error) {
+                denied();
+            }
+        }
+        document.addEventListener("pointerlockerror", function() {
+            if (legacy && entering) denied();
+        });
+        document.addEventListener("pointerlockchange", function() {
+            if (root.pointerLockElement === canvas) {
+                entering = false;
+                if (desired === LOCK) report(2);
+                else apply(desired);
+            } else if (exiting) {
+                exiting = false;
+                report(0);
+                if (desired === LOCK) apply(LOCK);
+            } else if (!entering && desired === LOCK) {
+                desired = 0;
+                report(0);
+            }
+        });
+        function blur() {
+            if (desired === LOCK) apply(0);
+        }
+        canvas.addEventListener("blur", blur);
+        window.addEventListener("blur", blur);
+        canvas['ntCursorMode'] = apply;
+    }
+    canvas['ntCursorMode'](mode);
+})
+/* clang-format on */
+
+void nt_window_set_cursor_mode(nt_cursor_mode_t mode) { nt_window_js_set_cursor_mode((int)mode); }
 
 void nt_window_set_fullscreen(bool fullscreen) {
     /* Browser requires a user gesture (click/key) on the call stack for this

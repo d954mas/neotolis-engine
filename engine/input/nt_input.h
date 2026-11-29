@@ -151,6 +151,13 @@ typedef struct {
     nt_button_state_t buttons[NT_BUTTON_MAX];
 } nt_pointer_t;
 
+typedef enum {
+    NT_MOUSE_UNLOCKED,
+    NT_MOUSE_LOCK_PENDING,
+    NT_MOUSE_LOCKED,
+    NT_MOUSE_LOCK_DENIED,
+} nt_mouse_lock_t;
+
 /* ---- Global input state ---- */
 
 /* Typed UTF-32 characters per frame; later ones in the same frame are dropped. Fixed: it sizes the
@@ -166,6 +173,7 @@ typedef struct {
    it; consumers only read it. */
 typedef struct {
     nt_pointer_t pointers[NT_INPUT_MAX_POINTERS];
+    nt_mouse_lock_t mouse_lock;
     uint8_t primary;
     bool key_down[NT_KEY_COUNT];
     bool key_pressed[NT_KEY_COUNT];

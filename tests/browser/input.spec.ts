@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 
 type InputSnapshot = {
+  lock: number;
+  dx: number;
+  dy: number;
   dpr: number; // framebuffer pixels per CSS pixel
   keys: number[][]; // [down, pressed, released], indexed by nt_key_t
   pointers: { id: number; active: number; down: number; pressed: number; released: number; x: number; y: number; wheel: number }[];
@@ -14,6 +17,7 @@ declare global {
     __nt?: {
       ready: boolean;
       input_buffer(): string;
+      cursor_mode(mode: number): void;
       input_poll(): InputSnapshot;
       walk_text_cmd_count(): number;
       field_visible(): boolean;
@@ -283,4 +287,27 @@ test('blur: a new touch in the same frame gets a free slot and follows later mov
   expect(moved.pointers.slice(1).filter((p) => p.active)).toMatchObject([{ id: newId, down: 1, x: 390 * k, y: 320 * k }]);
   expect(errors).toEqual([]);
 });
+});
+
+test('captured movement reaches the input frame once in framebuffer units', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.waitForFunction(() => window.__nt?.ready);
+  await page.evaluate(() => document.querySelector('canvas')!.addEventListener('click',
+    () => window.__nt!.cursor_mode(2), { once: true }));
+  await page.mouse.click(50, 50);
+  await page.waitForFunction(() => window.__nt!.input_poll().lock === 2);
+  const sample = page.evaluate(() => new Promise<number[]>((resolve) => {
+    document.addEventListener('pointermove', (event) => {
+      const { dpr, dx, dy } = window.__nt!.input_poll();
+      resolve([dx, dy, event.movementX * dpr, event.movementY * dpr]);
+    }, { once: true });
+  }));
+  await page.mouse.move(90, 30);
+  const [dx, dy, expectedX, expectedY] = await sample;
+  expect(Math.abs(dx) + Math.abs(dy)).toBeGreaterThan(0);
+  expect(dx).toBeCloseTo(expectedX);
+  expect(dy).toBeCloseTo(expectedY);
+  await page.evaluate(() => window.__nt!.cursor_mode(0));
+  await page.waitForFunction(() => window.__nt!.input_poll().lock === 0);
+  expect(await page.evaluate(() => window.__nt!.input_poll().dx)).toBe(0);
 });

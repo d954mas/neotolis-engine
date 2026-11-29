@@ -384,6 +384,52 @@ void test_mouse_back_before_leave_no_jump(void) {
     TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dx, 1e-3F));
 }
 
+void test_mouse_lock_changes_delta_source_at_the_frame_boundary(void) {
+    nt_input_feed(nt_test_mouse(10, 20, 1));
+    nt_input_feed(nt_test_mouse(40, 60, 1));
+    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_LOCKED});
+    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_RELATIVE, .mouse = {4, -2, 3}});
+    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_RELATIVE, .mouse = {1, 3, 1}});
+    TEST_ASSERT_EQUAL_INT(NT_MOUSE_UNLOCKED, g_nt_input.mouse_lock);
+    nt_input_poll();
+    TEST_ASSERT_EQUAL_INT(NT_MOUSE_LOCKED, g_nt_input.mouse_lock);
+    TEST_ASSERT_TRUE(float_near(40.0F, g_nt_input.pointers[0].x, 1e-3F));
+    TEST_ASSERT_TRUE(float_near(5.0F, g_nt_input.pointers[0].dx, 1e-3F));
+    TEST_ASSERT_TRUE(float_near(1.0F, g_nt_input.pointers[0].dy, 1e-3F));
+    TEST_ASSERT_TRUE(nt_input_mouse_is_released(NT_BUTTON_RIGHT));
+    nt_input_poll();
+    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dx, 1e-3F));
+
+    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_RELATIVE, .mouse = {20, 10, 1}});
+    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_UNLOCKED});
+    nt_input_feed(nt_test_mouse(800, 600, 0));
+    nt_input_poll();
+    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dx, 1e-3F));
+    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dy, 1e-3F));
+    TEST_ASSERT_TRUE(nt_input_mouse_is_released(NT_BUTTON_LEFT));
+}
+
+void test_lock_transition_keeps_waiting_press_and_bot_motion(void) {
+    nt_input_feed(nt_test_mouse(10, 0, 1));
+    nt_input_feed(nt_test_mouse(10, 0, 0));
+    nt_input_feed(nt_test_mouse(60, 0, 1));
+    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_LOCKED});
+    nt_input_poll();
+    TEST_ASSERT_TRUE(float_near(10.0F, g_nt_input.pointers[0].x, 1e-3F));
+    nt_input_poll();
+    TEST_ASSERT_TRUE(float_near(60.0F, g_nt_input.pointers[0].x, 1e-3F));
+    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dx, 1e-3F));
+    TEST_ASSERT_TRUE(nt_input_mouse_is_pressed(NT_BUTTON_LEFT));
+
+    nt_input_set_player_enabled(false);
+    nt_input_inject(nt_test_mouse(90, 0, 1));
+    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_UNLOCKED});
+    nt_input_inject(nt_test_mouse(100, 0, 1));
+    nt_input_poll();
+    TEST_ASSERT_TRUE(float_near(40.0F, g_nt_input.pointers[0].dx, 1e-3F));
+    TEST_ASSERT_EQUAL_INT(NT_MOUSE_UNLOCKED, g_nt_input.mouse_lock);
+}
+
 void test_mouse_delta(void) {
     nt_input_feed(nt_test_mouse(100.0F, 200.0F, 0));
     nt_input_poll();
@@ -512,6 +558,8 @@ int main(void) {
     RUN_TEST(test_mouse_back_before_leave_keeps_release);
     RUN_TEST(test_mouse_back_before_leave_no_jump);
     RUN_TEST(test_mouse_delta);
+    RUN_TEST(test_lock_transition_keeps_waiting_press_and_bot_motion);
+    RUN_TEST(test_mouse_lock_changes_delta_source_at_the_frame_boundary);
     RUN_TEST(test_wheel_needs_mouse_over_window);
     RUN_TEST(test_contact_never_takes_slot_0);
     RUN_TEST(test_contact_move_and_delta);

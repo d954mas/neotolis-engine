@@ -42,6 +42,15 @@ void nt_window_poll(void);
 void nt_window_shutdown(void);
 void nt_window_set_fullscreen(bool fullscreen);
 
+typedef enum {
+    NT_CURSOR_NORMAL,
+    NT_CURSOR_HIDDEN,
+    NT_CURSOR_LOCKED,
+} nt_cursor_mode_t;
+
+/* Request a mode. The next input frame reports the lock outcome (web requests are asynchronous). */
+void nt_window_set_cursor_mode(nt_cursor_mode_t mode);
+
 /* ---- On-screen keyboard ---- */
 
 /* Hint to the platform on-screen keyboard / text-entry surface (mobile soft keyboard). Web maps

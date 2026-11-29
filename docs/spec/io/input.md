@@ -24,6 +24,23 @@ of one key in one frame therefore read pressed and released together, like any f
 release inside one frame. On web a focus loss is a blur of the canvas or of the window: a browser
 may keep the canvas focused across an app or tab switch.
 
+## Mouse lock
+
+Request `NT_CURSOR_NORMAL`, `NT_CURSOR_HIDDEN` or `NT_CURSOR_LOCKED` with
+`nt_window_set_cursor_mode`. Hidden mode keeps absolute input. Read `g_nt_input.mouse_lock` after
+the usual poll: unlocked, pending, locked or denied. On the web, request lock in response to
+a user gesture while transient activation is live. The browser can deny the request or exit on Escape.
+On native, the game handles Escape. Losing focus ends capture on either platform. Windows checks
+OS confinement. Other native backends report GLFW's result; X11 does not expose a competing
+client's refused pointer grab through GLFW.
+
+While locked, slot zero keeps its last absolute position and its frame deltas accumulate relative
+motion (right/down positive). The web scales browser movement units by the effective DPR, as for
+logical pointer coordinates. The physical distance per unit depends on the browser and OS. Native
+uses GLFW's unbounded cursor with raw motion where supported, scaled by DPR. A lock boundary discards old motion,
+and the first absolute position after unlock establishes a new origin. Buttons, wheel and touch
+keep their ordinary frame semantics. DevAPI position commands explicitly place the bot mouse in framebuffer coordinates regardless of the physical cursor mode. The game chooses sensitivity and what to do after denial.
+
 ## Keys
 
 `nt_key_t` names physical keys, independent of the layout: letters, top-row digits, arrows,

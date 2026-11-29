@@ -48,7 +48,7 @@ nt_add_module(nt_window_stub LOG_DOMAIN "window_stub"
     nt_window.h
 )
 
-target_link_libraries(nt_window_stub PUBLIC nt_core nt_window_interface)
+target_link_libraries(nt_window_stub PUBLIC nt_core nt_window_interface PRIVATE nt_input)
 
 if(UNIX)
     target_link_libraries(nt_window_stub PRIVATE m)

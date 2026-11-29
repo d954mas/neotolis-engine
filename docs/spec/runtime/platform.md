@@ -113,6 +113,9 @@ fill, as `engine/http/web/nt_http_web.c` does. If EM_JS must allocate, only
 engine's emmalloc configuration, and bare `_malloc` fails Closure compilation);
 list `malloc` in `EM_JS_DEPS`.
 
+`nt_window_set_cursor_mode` controls the native window or web canvas. Its asynchronous lock
+outcome and motion are published together in the [input frame](../io/input.md#mouse-lock).
+
 ## Canvas, DPR, and Viewport
 
 Platform layer must handle:

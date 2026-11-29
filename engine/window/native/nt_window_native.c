@@ -1,6 +1,11 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#ifdef _WIN32
+#define GLFW_EXPOSE_NATIVE_WIN32
+#include <GLFW/glfw3native.h>
+#endif
+
 #include "input/nt_input_feed.h"
 #include "log/nt_log.h"
 #include "window/nt_window.h"
@@ -16,6 +21,9 @@ static int s_windowed_h;
 /* ---- Mouse button mask tracking ---- */
 
 static uint8_t s_cached_buttons;
+static nt_cursor_mode_t s_cursor_mode;
+static double s_cursor_x;
+static double s_cursor_y;
 
 /* ---- Key mapping ---- */
 
@@ -126,6 +134,12 @@ static nt_key_t glfw_key_to_nt(int key) {
 
 /* The mouse at a cursor position in window coordinates, with the held buttons. */
 static void mouse_at(double xpos, double ypos) {
+    if (s_cursor_mode == NT_CURSOR_LOCKED) {
+        nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_RELATIVE, .mouse = {(float)(xpos - s_cursor_x) * g_nt_window.dpr, (float)(ypos - s_cursor_y) * g_nt_window.dpr, s_cached_buttons}});
+        s_cursor_x = xpos;
+        s_cursor_y = ypos;
+        return;
+    }
     nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {(float)xpos * g_nt_window.dpr, (float)ypos * g_nt_window.dpr, s_cached_buttons}});
 }
 
@@ -158,6 +172,9 @@ static void glfw_cursor_pos_callback(GLFWwindow *window, double xpos, double ypo
 
 static void glfw_cursor_enter_callback(GLFWwindow *window, int entered) {
     (void)window;
+    if (s_cursor_mode == NT_CURSOR_LOCKED) {
+        return;
+    }
     if (entered) {
         mouse_at_cursor(); /* a window shown under a still cursor gets no move */
     } else {
@@ -193,7 +210,7 @@ static void glfw_mouse_button_callback(GLFWwindow *window, int button, int actio
     }
 
     mouse_at_cursor();
-    if (s_cached_buttons == 0 && !glfwGetWindowAttrib(s_glfw_window, GLFW_HOVERED)) {
+    if (s_cursor_mode != NT_CURSOR_LOCKED && s_cached_buttons == 0 && !glfwGetWindowAttrib(s_glfw_window, GLFW_HOVERED)) {
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LEAVE}); /* a drag released outside: the leave was ignored while held */
     }
 }
@@ -213,6 +230,9 @@ static void glfw_scroll_callback(GLFWwindow *window, double xoffset, double yoff
 static void glfw_focus_callback(GLFWwindow *window, int focused) {
     (void)window;
     if (!focused) {
+        if (s_cursor_mode == NT_CURSOR_LOCKED) {
+            nt_window_set_cursor_mode(NT_CURSOR_NORMAL);
+        }
         s_cached_buttons = 0;
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_FOCUS_LOST}); /* GLFW's synthetic key releases that follow are no-ops; the button callback drops the mouse ones */
     }
@@ -309,8 +329,51 @@ void nt_window_shutdown(void) {
         glfwDestroyWindow(s_glfw_window);
         s_glfw_window = NULL;
     }
+    s_cursor_mode = NT_CURSOR_NORMAL;
     s_cached_buttons = 0;
     glfwTerminate();
+}
+
+void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
+    if (mode != NT_CURSOR_LOCKED) {
+        s_cursor_mode = mode;
+        glfwSetInputMode(s_glfw_window, GLFW_CURSOR, mode == NT_CURSOR_HIDDEN ? GLFW_CURSOR_HIDDEN : GLFW_CURSOR_NORMAL);
+        nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_UNLOCKED});
+        return;
+    }
+    if (s_cursor_mode == NT_CURSOR_LOCKED) {
+        return;
+    }
+    bool locked = glfwGetWindowAttrib(s_glfw_window, GLFW_FOCUSED) != 0;
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND && !glfwGetWindowAttrib(s_glfw_window, GLFW_HOVERED)) {
+        locked = false; /* Wayland defers the constraint until the pointer enters the surface. */
+    }
+    if (locked) {
+        (void)glfwGetError(NULL);
+        glfwSetInputMode(s_glfw_window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        locked = glfwGetError(NULL) == GLFW_NO_ERROR;
+#ifdef _WIN32
+        /* GLFW retains the requested mode even when Windows rejects cursor confinement. */
+        HWND hwnd = glfwGetWin32Window(s_glfw_window);
+        WINDOWINFO info = {.cbSize = sizeof(WINDOWINFO)};
+        RECT clip;
+        locked = locked && GetForegroundWindow() == hwnd && GetWindowInfo(hwnd, &info) && GetClipCursor(&clip) && clip.left >= info.rcClient.left && clip.top >= info.rcClient.top &&
+                 clip.right <= info.rcClient.right && clip.bottom <= info.rcClient.bottom;
+#endif
+    }
+    if (locked) {
+        if (glfwRawMouseMotionSupported()) {
+            glfwSetInputMode(s_glfw_window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
+            if (glfwGetError(NULL) != GLFW_NO_ERROR) {
+                glfwSetInputMode(s_glfw_window, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
+            }
+        }
+        glfwGetCursorPos(s_glfw_window, &s_cursor_x, &s_cursor_y);
+    } else {
+        glfwSetInputMode(s_glfw_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+    }
+    s_cursor_mode = locked ? NT_CURSOR_LOCKED : NT_CURSOR_NORMAL;
+    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = locked ? NT_MOUSE_LOCKED : NT_MOUSE_LOCK_DENIED});
 }
 
 void nt_window_set_fullscreen(bool fullscreen) {

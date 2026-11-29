@@ -10,6 +10,7 @@ nt_input_t g_nt_input; /* published by nt_input_poll */
 static uint32_t s_char_read;
 static nt_input_t s_next; /* events apply here in arrival order */
 
+static bool s_rebase_mouse; /* the first absolute position after unlock establishes a new origin */
 static bool s_player_enabled = true;
 
 /* A frame with a release edge shows the pointer where the release happened: where it goes afterwards
@@ -106,6 +107,7 @@ void nt_input_init(void) {
     memset(s_waiting_down, 0, sizeof(s_waiting_down));
     s_held_jump = 0U;
     s_char_read = 0;
+    s_rebase_mouse = false;
     s_player_enabled = true;
 }
 
@@ -224,7 +226,10 @@ static void apply_key(nt_key_t key, bool down) {
     s_next.key_down[key] = down;
 }
 
-static void apply_mouse_move(float x, float y, uint8_t buttons) {
+static void apply_mouse_move(float x, float y, uint8_t buttons, bool player) {
+    if (player && s_next.mouse_lock == NT_MOUSE_LOCKED) {
+        return;
+    }
     nt_pointer_t *m = &s_next.pointers[0];
     const bool tracked = m->active && !m->deactivate_pending;
     if (!m->active) {
@@ -232,7 +237,10 @@ static void apply_mouse_move(float x, float y, uint8_t buttons) {
     }
     m->deactivate_pending = false; /* back before the leave took effect: keep this frame's edges */
     m->pressure = buttons != 0U ? 1.0F : 0.0F;
-    move_pointer(m, x, y, tracked);
+    move_pointer(m, x, y, tracked && !(player && s_rebase_mouse));
+    if (player) {
+        s_rebase_mouse = false;
+    }
     apply_buttons_mask(m, buttons);
 }
 
@@ -291,7 +299,19 @@ static void apply_focus_lost(void) {
     }
 }
 
-static void apply(const nt_input_event_t *e) {
+static void apply_mouse_lock(nt_mouse_lock_t state) {
+    if ((s_next.mouse_lock == NT_MOUSE_LOCKED) != (state == NT_MOUSE_LOCKED)) {
+        if (s_player_enabled) {
+            s_next.pointers[0].dx = 0.0F;
+            s_next.pointers[0].dy = 0.0F;
+            s_held_jump |= 1U;
+        }
+        s_rebase_mouse = true;
+    }
+    s_next.mouse_lock = state;
+}
+
+static void apply(const nt_input_event_t *e, bool player) {
     nt_pointer_t *m = &s_next.pointers[0];
     switch ((nt_input_event_kind_t)e->kind) {
     case NT_INPUT_EV_KEY:
@@ -303,7 +323,19 @@ static void apply(const nt_input_event_t *e) {
         }
         break;
     case NT_INPUT_EV_MOUSE_MOVE:
-        apply_mouse_move(e->mouse.x, e->mouse.y, e->mouse.buttons);
+        apply_mouse_move(e->mouse.x, e->mouse.y, e->mouse.buttons, player);
+        break;
+    case NT_INPUT_EV_MOUSE_LOCK:
+        apply_mouse_lock(e->mouse_lock);
+        break;
+    case NT_INPUT_EV_MOUSE_RELATIVE:
+        if (s_next.mouse_lock == NT_MOUSE_LOCKED) {
+            m->active = true;
+            m->deactivate_pending = false;
+            m->dx += e->mouse.x;
+            m->dy += e->mouse.y;
+            apply_mouse_buttons(e->mouse.buttons);
+        }
         break;
     case NT_INPUT_EV_MOUSE_BUTTONS:
         apply_mouse_buttons(e->mouse.buttons);
@@ -340,11 +372,11 @@ static void apply(const nt_input_event_t *e) {
 }
 
 void nt_input_feed(nt_input_event_t e) {
-    if (s_player_enabled) { /* closed: the held input is the bot's, and a click into another window must not cut it */
-        apply(&e);
+    if (s_player_enabled || e.kind == NT_INPUT_EV_MOUSE_LOCK) { /* closed: the held input is the bot's, and a click into another window must not cut it */
+        apply(&e, true);
     }
 }
 
-void nt_input_inject(nt_input_event_t e) { apply(&e); }
+void nt_input_inject(nt_input_event_t e) { apply(&e, false); }
 
 void nt_input_set_player_enabled(bool enabled) { s_player_enabled = enabled; }
