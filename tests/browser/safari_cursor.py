@@ -13,11 +13,6 @@ with webdriver.Safari() as browser:
     wait = WebDriverWait(browser, 15)
     wait.until(lambda d: d.execute_script("return typeof Module?.ntSetCursorMode === 'function'"))
     canvas = browser.find_element(By.ID, "canvas")
-    browser.execute_script("""
-        window.cursorEvents = [];
-        for (const type of ['pointerlockchange', 'pointerlockerror', 'keydown', 'keyup'])
-            document.addEventListener(type, e => cursorEvents.push([type, e.key, e.code, e.target.nodeName]), true);
-    """)
     for _ in range(2):
         press = ActionBuilder(browser)
         press.pointer_action.move_to(canvas)
@@ -34,8 +29,5 @@ with webdriver.Safari() as browser:
         escape.key_action.key_down(Keys.ESCAPE)
         escape.key_action.key_up(Keys.ESCAPE)
         escape.perform()
-        try:
-            wait.until(lambda d: d.execute_script("return !document.pointerLockElement"))
-        finally:
-            print(browser.execute_script("return cursorEvents.splice(0)"), flush=True)
+        wait.until(lambda d: d.execute_script("return !document.pointerLockElement"))
         print("Escape released the pointer", flush=True)

@@ -436,7 +436,7 @@ EM_JS(void, nt_window_web_register_cursor, (void), {
     }
     function onGesture(e) {
         if (!e.isTrusted) return;
-        if (e.type === "keydown" && e.key === "Escape") {
+        if (e.key === "Escape") {
             if (lockState === PENDING || ownsLock()) releaseLock();
         } else if (lockState === PENDING && isGesture(e)) requestLock(true);
     }
@@ -444,6 +444,7 @@ EM_JS(void, nt_window_web_register_cursor, (void), {
     canvas.addEventListener("pointerup", onGesture);
     canvas.addEventListener("click", onGesture);
     canvas.addEventListener("keydown", onGesture);
+    canvas.addEventListener("keyup", onGesture); // Safari can consume Escape down and deliver only up.
     document.addEventListener("pointerlockchange", function() {
         Module['ntRestoreMouseCapture']();
         if (exiting && !ownsLock()) {
