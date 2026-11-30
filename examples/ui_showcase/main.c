@@ -3178,7 +3178,7 @@ static void render_menu(nt_ui_context_t *ctx, tab_state_t *st) {
                     "Right-click the panel -> ZONE menu (Edit panel / Duplicate / Move to...); right-click elsewhere in this tab, below its title -> GLOBAL menu (New / Open recent... / "
                     "Quit). Click outside / Esc closes.",
                     g_current->caption);
-        nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Opening one closes the other. Hover the submenu row to fly it out; arrows/Enter navigate.", g_current->caption);
+        nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "With a menu open, a right-click elsewhere only closes it. Hover the submenu row to fly it out; arrows/Enter navigate.", g_current->caption);
 
         /* ZONE menu: a visible panel the menu binds to, so a right-click / long-press opens it ONLY over this
          * panel. The game owns the panel's step (long-press gesture for touch) and decides when each menu opens. */
@@ -3187,13 +3187,12 @@ static void render_menu(nt_ui_context_t *ctx, tab_state_t *st) {
               .backgroundColor = g_current->panel_alt,
               .cornerRadius = CLAY_CORNER_RADIUS(10),
               .border = {.color = g_current->border, .width = {1, 1, 1, 1, 0}}}) {
-            nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Zone menu: right-click the panel = (re)open here", g_current->body);
+            nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Zone menu: right-click the panel", g_current->body);
         }
         const nt_ui_interaction_t zone_ev = nt_ui_step(ctx, s_id_menu_panel, NULL);
         const nt_ui_interaction_t bg_ev = nt_ui_query_interaction(ctx, s_id_menu_bg);
 
-        /* A right press that closes an open menu on its catcher still right-clicks what lies under it on release, so
-         * one gesture reopens a menu there; the confirm modal's backdrop swallows the whole gesture. */
+        /* While a menu is open its catcher takes the right press that closes it, so neither panel right-clicks. */
         if (nt_ui_hold_crossed(&zone_ev, 0.5F) || zone_ev.right_clicked) {
             nt_ui_menu_open(&st->menu.zone_menu, ctx, s_id_menu_zone, zone_ev.pos[0], zone_ev.pos[1]); /* a hold opens under its finger */
         } else if (bg_ev.right_clicked) {

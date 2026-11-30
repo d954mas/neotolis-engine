@@ -275,245 +275,203 @@ the frame's input decisions read — layout size, dt, the raw device pointers wi
 `pointer_count` and `primary` (the pointer menus, the Clay feed and the inspector follow),
 the device viewport (zero = identity), for a 3D ctx the `view_proj`, the per-pointer
 occlusion in 2D and 3D (3D: the ray cutoff; 0 hides the pointer from the context; a 2D ctx
-takes only 0 or `+INFINITY`, asserted), and `no_keys` (K).
-Begin converts the pointers to layout space and decides everything "Input ownership" lists; no setter may change that input later in the frame.
+takes only 0 or `+INFINITY`, asserted), and `no_keys` (see "Key owner"). Pass the whole
+`g_nt_input.pointers` array (then pointer `i` is the `nt_input` slot) or the primary
+pointer alone (then `i` is 0), and the real frame time as `dt`, also while the game is
+paused: at `dt == 0` fades stop where they are. Begin converts the pointers to layout
+space and makes the decisions of "Input ownership"; no setter may change that input later
+in the frame. A frame carries a pointer's release or a whole tap, never a release with a
+newer press: `nt_input` publishes that press one frame later ([Input](../io/input.md)), and
+`nt_ui_begin` asserts the one shape it can see in a pointer built by hand (pressed,
+released and still down).
+
 Game ids interact via `nt_ui_query_interaction` (a pure read, multiple calls per frame OK) and
 `nt_ui_step(ctx, id, desc)` (mutating, exactly one call per id per frame; `desc` carries
 the hit padding and the drag axes the widget consumes itself, NULL for a plain tap
-target). The step commits capture, so a later
-query that frame can read different edges: read one-shot edges from the step's
-result, and `double_clicked` only from there. Capture is per-pointer:
-a left first press captures its target, and "Input ownership", P3 lists what ends it. A frame carries a pointer's release or a
-whole tap, never a release with a newer press: `nt_input` publishes that press one frame
-later ([Input](../io/input.md)), and `nt_ui_begin` asserts the one shape it can see in a
-pointer built by hand (pressed, released and still down). A first press of a free
-pointer starts a new gesture (P2). **Orphan cleanup** at `nt_ui_begin` ends a capture
-whose widget did not step last frame (a scene switch, a conditional disable, a hidden
-widget) or whose release a frame without `nt_ui_begin` swallowed (P3).
+target). The step commits capture, so a later query that frame can read different edges:
+read one-shot edges from the step's result, and `double_clicked` only from there.
 
-**Input ownership.** These rules are the whole model. `nt_ui_begin` decides them
-from last frame's layout and this frame's input: one target and one gesture
-owner per pointer, one key owner per frame. Nothing after it decides again;
-every widget, query and `nt_ui_wants_*` reads those answers.
+### Input ownership
 
-Rules for game code:
+`nt_ui_begin` makes five decisions, from last frame's layout and this frame's input:
 
-1. *Input is decided at `nt_ui_begin`*, from last frame's layout (one step per
-   id per frame and edges read from the step's result: see "Interaction model";
-   a new widget reacts from its second frame: see "Front-most arbitration").
-   After begin, `nt_ui_wants_pointer(ctx, i)` says whether pointer `i` is the
-   UI's this frame and `nt_ui_wants_keyboard(ctx)` whether the keys are; skip
-   your own handling then, as with Dear ImGui's `WantCaptureMouse` and
-   `WantCaptureKeyboard`. Read before begin, they give last frame's answer.
-   Pass the whole `g_nt_input.pointers` array (then `i` is the `nt_input`
-   slot) or the primary pointer alone (then `i` is 0), and the real frame time
-   as `dt`, also while the game is paused: at `dt == 0` fades stop where they
-   are. A release with `cancelled` set (the platform took the touch, the
-   window lost focus) is no click for the game either.
-2. *A gesture belongs to whoever its first press lands on* (P1, P2): the UI on
-   a record, or anywhere in 2D while an overlay is up; else the game, until
-   every button is up. A plain panel makes no record: give it `nt_ui_block_pointer`.
-3. *Two overlay kinds* (S2, S3). A popup (a combo list, a menu, a context
-   popup) closes on Esc (a menu one level at a time, M2), on a press outside it,
-   or when an overlay opens that is not inside its body; a modal closes only
-   when you close it, or on Esc or a backdrop press if its style says so. A
-   tooltip is no overlay: it takes no input and draws above every overlay.
-4. *Open and close.* `nt_ui_popup_open`, `nt_ui_modal_open` and
-   `nt_ui_menu_open` open an overlay inside the overlay being declared at the
-   call (its parent, S2); `nt_ui_close(ctx, id)` closes it with the overlays
-   opened inside it; `nt_ui_is_open(ctx, id)` asks. Open a nested overlay
-   inside its parent's body, so that it closes with it. Its `_begin` call
-   returns true while it shows (open, or fading out), and only then you declare
-   its body. An overlay you stop declaring is closed, with the overlays opened
-   inside it; opening an open one again does not count as declaring it. For a
-   popup or a modal, `info.reason` says once what closed it, in the frame its
-   `_begin` call sees the close.
-5. *Act after the menu closes.* An activated menu item and a picked combo row
-   close their menu or list before they return true, so what you open in
-   response (a popup, a modal, another menu) outlives them, as Win32 and Qt
-   send a menu command after the menu closed. Declare it outside their body.
-6. *The last opened overlay is on top* and takes the input, wherever it is
-   declared (S1, "Overlay lifecycle"); the overlays its opening did not close
-   stay open under it and wait.
-7. *Keys* go to the focused field, else the top overlay, else the game (K).
-   Read an overlay body's keys with `nt_ui_key_pressed(ctx, overlay_id, key)`,
-   not raw `nt_input`; Esc in a field inside a modal unfocuses the field, and a
-   second Esc closes the modal.
-8. *Several contexts.* Route keys like pointers: begin the front one first;
-   for a pointer it wants pass `occlusion[i] = 0` to the ones behind it, and
-   pass them `no_keys = nt_ui_wants_keyboard(front)`, so one press or one Esc
-   never reaches two contexts. A pointer hidden from a back context still
-   closes its light popups there, also one it lies over (a hidden pointer is
-   in no panel), and unfocuses its field, as a press elsewhere.
+1. **Target**: what each pointer is over: last frame's front-most live record under it, or none.
+2. **Gesture owner**: a gesture's first press decides whether the UI or the game owns it, until every button is up.
+3. **Key owner**: the focused field, else the top overlay, else the game.
+4. **Overlay stack**: what is open and in what order; the top (the last opened) takes the input; what closes what.
+5. **Overlay phase**: each overlay is OPENING, OPEN or CLOSING; only an OPEN body takes input.
 
-Drag and drop is game code, kept in your own state and read from the source's
-step: on `pressed_now` start the drag; while it runs, highlight a target while
-`nt_ui_pointer_hot(ctx, in.pointer).id` is its id (`in.pointer` is the frame
-slot; its contact id is `pointers[in.pointer].id`); on `released_now` drop onto
-that target; and when the source is no longer `pressed` with no `released_now`
-(a cancel, an overlay, a scroll claim, a source no longer declared), cancel:
-`if (in.pressed_now) start; else if (drag && in.released_now) drop; else if (drag && !in.pressed) cancel;`.
-Draw the dragged item without stepping it, so it never hides the target.
+Nothing after begin decides again, and no reader hit-tests on its own: every step, query
+and `nt_ui_pointer_hot` reads these decisions. The game skips its own handling while
+`nt_ui_wants_pointer(ctx, i)` (pointer `i`: see "Gesture owner") or
+`nt_ui_wants_keyboard(ctx)` (see "Key owner") is true, as with Dear ImGui's
+`WantCaptureMouse` and `WantCaptureKeyboard`; read before begin, they give last frame's
+answer. A new widget reacts from its second frame (see "Front-most arbitration").
 
-Engine rules:
+Game code:
 
-- *P1 Target* (per pointer). The target is last frame's front-most live record
-  under the pointer (see "Front-most arbitration"). A record is the hit entry
-  `nt_ui_step`, `nt_ui_block_pointer` or a scroll surface makes; the catcher
-  of an open overlay is one too (in 2D it covers the whole window, letterbox
-  bars included) and lies inside no element, and the inspector sidebar is one
-  above everything. A hit on a record that is not live (L) targets the top's
-  catcher instead, in 2D and 3D; a 3D ray that hits no record has no target.
-  `nt_ui_pointer_hot` returns the target. P2 decides the
-  gesture's owner from it; while the gesture is the game's, the pointer has no
-  target, as Dear ImGui clears its hovered window while the app owns the
-  button.
-- *P2 Gesture* (per pointer). A pointer is free when none of its buttons is
-  down. A gesture runs from the press of a free pointer (left, right or
-  middle) to the frame its last button is up, that release frame included. Its
-  first press decides the owner: the UI when the press has a target, else the
-  game, as Dear ImGui's `MouseDownOwned`. Only that first press is a press for
-  any reader (a capture, `right_clicked`, an own close, a double-click, a
-  blur); a press of another button joins the gesture and is nothing else. A
-  button held that the UI saw up last frame, or a slot whose contact id
-  changed (a frame without `nt_ui_begin` swallowed the press), starts a new
-  gesture by the same rule, without a press edge: it captures and clicks
-  nothing. A cancelled release (`nt_input`) ends the gesture with nothing
-  clicked. `nt_ui_wants_pointer(ctx, i)` is true during a UI
-  gesture, false during a game gesture, and for a free pointer true when it
-  has a target or its wheel is latched.
-- *P3 Readers.* No reader hit-tests on its own: each reads the target and the
-  owner.
-  - *Capture.* A left first press captures its target. The capture ends on the
-    release (a cancelled one clicks nothing), or when `nt_ui_begin` drops it:
-    an overlay over it, a scroll that claimed the drag, a widget that did not
-    step, or a frame without `nt_ui_begin` that swallowed the release. However
-    it ends, the holder's step stops reading `pressed` that frame; only the
-    real, not cancelled release reports `released_now`. Any other end
-    (a cancelled release or a drop, also while the button is still down)
-    reports nothing, so a game that tracks a drag ends it when its source is
-    no longer `pressed` without `released_now` (the drag-and-drop recipe
-    above). A draggable follows the pointer only while `pressed` or on its own
-    `clicked` release. While a widget holds a pointer, other widgets do not see
-    that pointer.
-  - *Hover and click.* `hovered`: the pointer holds no widget and the widget is
-    its target, or the widget holds the pointer and the target is the widget or
-    inside it. So a holder dragged off, or under a later record, is not
-    hovered, and its hold (`hold_secs`) stops until a new press. `clicked`:
-    `released_now` while hovered. `right_clicked`: the release of a UI gesture
-    whose first press was the right button, on its target (the widget itself;
-    a child record takes it); the result's `pointer` (the frame slot), `pos`,
-    `press_pos` and `distance` are that pointer's, unless another pointer holds
-    the widget. The release's target decides, so a right press that closes a
-    popup on its catcher still right-clicks what lies under it on release,
-    unlike a left press there, whose release clicks nothing; one on a modal's
-    backdrop right-clicks nothing, also when the modal closes in that frame
-    (on that press, on Esc) or before the release, as the modal swallows the
-    whole gesture. A right tap pressed and released
-    in one frame on an open popup's catcher right-clicks nothing (rare). `nt_ui_hovered_within(ctx, id)`:
-    the target is `id` or inside it, as CSS `:hover`; for a holder only while
-    hovered.
-  - *Wheel.* A pointer's wheel goes per axis to the first scroll on its
-    target's chain that can move on that axis, and stays latched to it while
-    the wheel keeps turning (ticks closer than `NT_UI_WHEEL_LATCH_SECS`, a
-    compile-time constant, 0.5 s by default, in UI time) and the pointer stays within
-    the drag slop. A latched scroll at its end takes the tick without passing
-    it on. The latch holds only for a free pointer or a UI gesture and drops
-    when its scroll stops being live; an inert scroll drops it while it is
-    declared, so `nt_ui_wants_pointer` can turn false later in that frame. No
-    target and no latch scroll nothing.
-- *K Keys* (router).
-  - *Owner.* `nt_ui_begin` fixes the frame's one key owner: the focused field,
-    else the top overlay, else none (the game's); none in a context begun with
-    `no_keys`, whose focused field keeps its focus but reads no key. A first press
-    whose target is not the focused field unfocuses it. A press a scroll may
-    still claim waits: it focuses or unfocuses on its tap's release (not a
-    cancelled one), unfocuses when the pressed widget's own drag takes it, and
-    keeps the focus when a scroll claims it. The frame's keys stay with the
-    owner fixed at begin: a field a press focuses reads keys from the next
-    frame, one it unfocuses still reads this frame's keys, and a field focused
-    at begin that the frame declares disabled, closing or not at all still owns
-    that frame's keys.
-  - *Reads.* Widgets read keys and typed chars only through
-    `nt_ui_key_pressed`, `nt_ui_key_down` and `nt_ui_pop_char` with their own
-    id (an overlay body with the overlay's id).
-- *L Live* (router).
-  - *Live.* An element is live when it lies at or above the top overlay's
-    catcher in last frame's paint order (always with no top and for inspector
-    panes) and outside an inert body, in 2D and 3D alike: an overlay gates its
-    whole context. A record that is not live is no target: a hit on it targets
-    the top's catcher (P1). Only a live field is focused or a Tab stop.
-    `nt_ui_begin` drops a capture, a pending scroll, a wheel latch and the text
-    focus that are not live, as a modal dialog cancels its owner's capture and
-    takes focus.
-  - *Inert.* The body of an OPENING or CLOSING overlay is inert (see the
-    lifecycle below): a call made while it is declared (a step, a query,
-    `nt_ui_hovered_within`, a key read) reports nothing, as HTML `inert`.
-    Nothing declared in a closing body is live, an overlay included: it is
-    never the top, and a closing body registers no record.
-  - *Catchers.* `nt_ui_begin` registers the catcher of each overlay still open
-    that was declared live last frame, before it resolves the targets, so the
-    catcher of one closed since (mid-frame or between frames) gates nothing. A
-    popup closed after its declaration still has the panel and rows it drew as
-    records, so the next press on them does not reach what lies under it or
-    dismiss the menu.
-- *S1 Stack* (popup-core). The overlay stack is the open state, in open order,
-  which is the paint and hit order (each slot's band: see "Floating zIndex is
-  relative"). The stack changes only in `nt_ui_begin` (undeclared closes,
-  pruning, S3) and in the open and close calls; a `_begin` call reads its order
-  and open state and records its declaration in its entry. Within a frame
-  entries are only appended, so no band moves before the next `nt_ui_begin`,
-  which drops the dead ones. Opening pushes an overlay on top (opening an open
-  one does nothing; a reopen leaves the old entry dead and starts it again on
-  top, its subtree closed); each entry records the overlay it was opened
-  inside, its parent (S2), which lies below it. A closed overlay fades and
-  leaves when it is hidden; an open one neither declared nor newly opened since
-  the previous `nt_ui_begin` closes there, with its subtree, before the top is
-  chosen. The top is the highest overlay with a catcher (a popup, a modal, a
-  menu's root) declared live last frame.
-- *S2 Opening closes popups.* Opening an overlay closes every open popup that
-  is not its ancestor: its parent and the overlays that one was opened inside,
-  as HTML walks a popover's invoker chain and `showModal` closes the auto
-  popovers. The parent is the innermost open overlay being declared at the open
-  call (a closing one is skipped); for a modal, the innermost such overlay that
-  is not a popup; for a menu level, the level under it. A menu level never
-  opens inside a closing level, so an open overlay always has an open parent.
-  So a second menu closes the first, a modal closes an open combo or menu (also
-  the one whose item or row opened it), and a popup a menu row opens closes the
-  sibling level. Closing an overlay closes the overlays opened inside it.
-- *S3 Own close* (`nt_ui_begin`). The top closes before anything of the frame
-  declares: on the Esc it owns (a popup; a modal whose style listens; a menu
-  reads its Esc in `nt_ui_menu_begin` instead, where Esc, like Left, closes
-  its deepest level, M2), or on a first press of any pointer outside its panel:
-  on its catcher or with no target (a popup), or on its catcher (a modal, if
-  its style says so). A modal's panel record is grown by its style's
-  `backdrop_close_pad`, so a press there is on the panel, and
-  `nt_ui_hovered_within(modal)` holds there too. That press also closes every
-  open light overlay below the top (a popup or a menu level), down to the first
-  one whose panel holds the front-most record under the press, the top's
-  catcher aside (begin records it before the catcher takes the target), or the
-  first modal, which stays, as Dear ImGui's `ClosePopupsOverWindow`. A pointer
-  with no record under it lies in no panel: one hidden from the context
-  (occlusion 0, rule 8), or in 3D one whose records all lie behind the
-  occlusion cutoff, so a press on a panel behind a wall is outside it. One press beside
-  a combo opened in a popup closes both; a press on the popup's panel closes
-  only the list; a press on a menu's root panel closes a popup opened from a
-  level and that level. With several pointers pressing outside, the first one
-  decides the walk. Esc closes only the top. It reads the close its declaration
-  recorded last frame, and its catcher is gone from the next frame's records.
-- *S4 Limits.* `nt_ui_begin` keeps at most `NT_UI_OVERLAY_MAX / 2` fading
-  overlays: the lowest fades in the stack end there, so slow fades never fill
-  the stack (a fade cut before its `_begin` call saw the close reports no
-  `info.reason`). Menu levels snap, but one closed after its declaration counts
-  as fading until the next `nt_ui_begin` (rare: it can cut a modal's fade
-  short). Asserted: more than `NT_UI_OVERLAY_MAX` stack slots taken in one
-  frame (open, fading, or left dead by a reopen until the next `nt_ui_begin`),
-  and a root overlay or tooltip inside a game floating at or above
-  `overlay_zband_stride`; the `int16` band checks are in "Floating zIndex is
-  relative".
+- *Act after the menu closes.* An activated menu item and a picked combo row close
+  their menu or list before they return true, so what you open in response (a popup, a
+  modal, another menu) outlives them, as Win32 and Qt send a menu command after the menu
+  closed. Declare it outside their body.
+- *Drag and drop* is game state read from the source's step:
+  `if (in.pressed_now) start; else if (drag && in.released_now) drop; else if (drag && !in.pressed) cancel;`.
+  The target under the drag is `nt_ui_pointer_hot(ctx, in.pointer).id` (`in.pointer` is
+  the frame slot). The cancel covers every end that reports no release (a cancelled
+  release, an overlay, a scroll claim, a source no longer declared). Draw the dragged
+  item without stepping it, so it never hides the target.
+- *Several contexts.* Begin the front one first; for a pointer it wants pass
+  `occlusion[i] = 0` to the ones behind it, and pass them
+  `no_keys = nt_ui_wants_keyboard(front)`, so one press or one Esc never reaches two
+  contexts. A pointer hidden from a back context still closes its light popups there,
+  also one it lies over (a hidden pointer is in no panel), and unfocuses its field, as a
+  press elsewhere.
 
-**Overlay lifecycle.** An overlay's phase is decided at its declaration from
-whether it is open and whether it was declared open last frame:
+**Target** (per pointer).
+
+- The target is last frame's front-most live record under the pointer (see "Front-most
+  arbitration"); `nt_ui_pointer_hot` returns it. A record is the hit entry `nt_ui_step`,
+  `nt_ui_block_pointer` or a scroll surface makes; a declaration writes the records the
+  next frame hits. A plain panel makes none: give it `nt_ui_block_pointer`, or a press on
+  it is the game's. The catcher of an open overlay is a record too: in 2D it covers the
+  whole window, letterbox bars included, and lies inside no element. The inspector
+  sidebar is a record above everything. In 3D a ray that hits no record has no target.
+- *Live.* An element is live when it lies at or above the top overlay's catcher in last
+  frame's paint order (always with no top, and for inspector panes) and outside an inert
+  body (see "Overlay phase"), in 2D and 3D alike: an overlay gates its whole context. A
+  hit on a record that is not live targets the top's catcher. Only a live field is
+  focused or a Tab stop. `nt_ui_begin` drops a capture, a pending scroll, a wheel latch
+  and the text focus that are not live, as a modal dialog cancels its owner's capture and
+  takes focus.
+- *Catchers.* Begin registers the catcher of each overlay still open that was declared
+  live last frame, so the catcher of one closed since (mid-frame or between frames) gates
+  nothing. A popup closed after its declaration keeps the panel and rows it drew as
+  records, so the next press on them neither reaches what lies under them nor dismisses
+  the menu.
+- While the gesture is the game's, the pointer has no target, as Dear ImGui clears its
+  hovered window while the app owns the button.
+- *Hover.* `hovered`: the pointer holds no widget and the widget is its target, or the
+  widget holds the pointer and the target is the widget or inside it. So a holder dragged
+  off, or under a later record, is not hovered, and its hold (`hold_secs`) stops until a
+  new press. `clicked`: `released_now` while hovered. `nt_ui_hovered_within(ctx, id)`: the
+  target is `id` or inside it, as CSS `:hover`; for a holder only while hovered.
+- *Wheel.* A pointer's wheel goes per axis to the first scroll on its target's chain that
+  can move on that axis, and stays latched to it while the wheel keeps turning (ticks
+  closer than `NT_UI_WHEEL_LATCH_SECS`, a compile-time constant, 0.5 s by default, in UI
+  time) and the pointer stays within the drag slop. A latched scroll at its end takes the
+  tick without passing it on. The latch holds only for a free pointer or a UI gesture and
+  drops when its scroll stops being live; an inert scroll drops it while it is declared,
+  so `nt_ui_wants_pointer` can turn false later in that frame. No target and no latch
+  scroll nothing.
+
+**Gesture owner** (per pointer).
+
+- A pointer is free when none of its buttons is down. A gesture runs from the press of a
+  free pointer (left, right or middle) to the frame its last button is up, that release
+  frame included. Its first press decides the owner: the UI when the press has a target
+  (a record, or in 2D anywhere while an overlay is open), else the game, as Dear ImGui's
+  `MouseDownOwned`. `nt_ui_wants_pointer(ctx, i)` is true during a UI gesture, false during
+  a game gesture, and for a free pointer true when it has a target or its wheel is
+  latched.
+- Only that first press is a press for any reader (a capture, `right_clicked`, an own
+  close, a double-click, a blur); a press of another button joins the gesture and is
+  nothing else. A button held that the UI saw up last frame, or a slot whose contact id
+  changed (a frame without `nt_ui_begin` swallowed the press), starts a new gesture by
+  the same rule, without a press edge: it captures and clicks nothing. A release with
+  `cancelled` set (the platform took the touch, the window lost focus) ends the gesture
+  with nothing clicked, for the UI and the game.
+- *Capture.* A left first press captures its target. The capture ends on the release, or
+  when `nt_ui_begin` drops it: an overlay over it, a scroll that claimed the drag, a widget
+  that did not step last frame (orphan cleanup: a scene switch, a conditional disable, a
+  hidden widget), or a frame without `nt_ui_begin` that swallowed the release. However it
+  ends, the holder's step stops reading `pressed` that frame; only the real, not cancelled
+  release reports `released_now`. Any other end (a cancelled release or a drop, also while
+  the button is still down) reports nothing; the drag-and-drop recipe handles it. A
+  draggable follows the pointer only while `pressed` or on its own `clicked` release.
+  While a widget holds a pointer, other widgets do not see that pointer.
+- *Right click.* `right_clicked`: the release of a UI gesture whose first press was the
+  right button, on its target (the widget itself; a child record takes it); the result's
+  `pointer` (the frame slot), `pos`, `press_pos` and `distance` are that pointer's, unless
+  another pointer holds the widget.
+- A first press on the top's catcher (outside the overlay) belongs to the overlay, left or
+  right, whatever the overlay does with it: its release clicks and right-clicks nothing,
+  also when the overlay closed at the press. So with a context menu open, a right click
+  elsewhere only closes it, and the next one opens a menu there.
+
+**Key owner** (per frame).
+
+- The owner is fixed at begin for the whole frame. A context begun with `no_keys` has
+  none; its focused field keeps its focus but reads no key. A field a press focuses reads
+  keys from the next frame, one it unfocuses still reads this frame's keys, and a field
+  focused at begin that the frame declares disabled, closing or not at all still owns
+  that frame's keys.
+- A first press whose target is not the focused field unfocuses it. A press a scroll may
+  still claim waits: it focuses or unfocuses on its tap's release (not a cancelled one),
+  unfocuses when the pressed widget's own drag takes it, and keeps the focus when a scroll
+  claims it.
+- Widgets read keys and typed chars only through `nt_ui_key_pressed`, `nt_ui_key_down`
+  and `nt_ui_pop_char` with their own id; an overlay body reads with the overlay's id
+  (`nt_ui_key_pressed(ctx, overlay_id, key)`), not raw `nt_input`. Esc in a field inside a
+  modal unfocuses the field, and a second Esc closes the modal.
+
+**Overlay stack.**
+
+- *Kinds.* A popup (a combo list, a menu level, a context popup) closes on its own
+  (Esc, a press outside it) and when an overlay opens that is not inside its body. A
+  modal closes only when you close it, or on its own if its style says so. A tooltip is
+  no overlay: it takes no input, has no phase, record or declaration depth, and draws
+  above every overlay.
+- *Order.* The stack is the open state, in open order, which is the paint and hit order
+  (each slot's band: see "Floating zIndex is relative"). The top is the highest open
+  overlay with a catcher (a popup, a modal, a menu's root) declared live last frame; it
+  takes the input wherever it is declared, and the overlays its opening did not close
+  wait under it. The stack changes only in `nt_ui_begin` (undeclared closes, pruning, own
+  close) and in the open and close calls, which act at once for what is declared after
+  them, as in Dear ImGui; a `_begin` call reads its order and open state and records its
+  declaration. Within a frame entries are only appended, so no band moves before the
+  next `nt_ui_begin`, which drops the dead ones.
+- *Open.* `nt_ui_popup_open`, `nt_ui_modal_open` and `nt_ui_menu_open` push an overlay on
+  top, inside its parent: the innermost open overlay being declared at the call (a
+  closing one is skipped); for a modal, the innermost such overlay that is not a popup;
+  for a menu level, the level under it. Nothing opens inside a closing overlay, so an open
+  overlay always has an open parent. Opening an open overlay does nothing; reopening one
+  that still fades leaves its old entry dead and starts it again on top, its subtree
+  closed. Open a nested overlay inside its parent's body, so that it closes with it.
+- *Opening closes popups.* Opening an overlay closes every open popup that is not its
+  ancestor (its parent and the overlays that one was opened inside), as HTML walks a
+  popover's invoker chain and `showModal` closes the auto popovers. So a second menu
+  closes the first, a modal closes an open combo or menu (also the one whose item or row
+  opened it), and a popup a menu row opens closes the sibling level.
+- *Close.* `nt_ui_close(ctx, id)` closes an overlay with the overlays opened inside it;
+  `nt_ui_is_open(ctx, id)` asks. An overlay's `_begin` call returns true while it shows
+  (open, or fading out), and only then you declare its body. An open overlay neither
+  declared nor opened since the previous `nt_ui_begin` closes there, with its subtree,
+  before the top is chosen; opening an open one again does not count as declaring it. For
+  a popup or a modal, `info.reason` says once what closed it, in the frame its `_begin`
+  call sees the close.
+- *Own close.* At `nt_ui_begin`, before anything of the frame declares, the top closes as
+  its last declaration allows: on the Esc it owns (a popup; a modal whose style listens; a
+  menu reads its Esc in `nt_ui_menu_begin` instead and closes one level), or on a first
+  press of any pointer outside its panel: on its catcher or with no target (a popup), or
+  on its catcher (a modal whose style says so). A modal's panel record is grown by its
+  style's `backdrop_close_pad`, so a press there is on the panel, and
+  `nt_ui_hovered_within(modal)` holds there too. The press also
+  closes every open light overlay below the top (a popup or a menu level), down to the
+  first one whose panel holds the front-most record under the press, the top's catcher
+  aside, or the first modal, which stays, as Dear ImGui's `ClosePopupsOverWindow`. A
+  pointer with no record under it lies in no panel: one hidden from the context
+  (occlusion 0), or in 3D one whose records all lie behind the occlusion cutoff, so a
+  press on a panel behind a wall is outside it. One press beside a combo opened in a
+  popup closes both; a press on the popup's panel closes only the list; a press on a
+  menu's root panel closes a popup opened from a level and that level. With several
+  pointers pressing outside, the first one decides the walk. Esc closes only the top.
+- *Limits.* Asserted: more than `NT_UI_OVERLAY_MAX` stack slots taken in one frame (open,
+  fading, or left dead by a reopen until the next `nt_ui_begin`), and a root overlay or
+  tooltip inside a game floating at or above `overlay_zband_stride`; the `int16` band
+  checks are in "Floating zIndex is relative".
+
+**Overlay phase.** An overlay's phase is decided at its declaration from whether it is
+open and whether it was declared open last frame:
 
 | Phase | When | Draws | Body takes input | Records |
 |---|---|---|---|---|
@@ -522,28 +480,20 @@ whether it is open and whether it was declared open last frame:
 | CLOSING | closed, fading | yes, its backdrop included | no | none |
 | GONE | faded out, or not declared | no | — | — |
 
-OPENING is Dear ImGui's `Appearing`: last frame's hits lie where the overlay
-was before (a reopen elsewhere), so nothing in its body (rows, a game button in
-a custom row, a field) reads them; its records for the next frame are written.
-A tooltip is no overlay: it has no phase, no record and no declaration depth.
-
-**When a rule runs.** Three rules. (1) A request acts at once: an open or close
-the game or a widget makes mid-frame, with its S2 closes and its cascade,
-changes the open state for what is declared after it, as in Dear ImGui. (2)
-Order and owners are fixed for the frame at `nt_ui_begin` (the stack slots and
-bands, the top, the targets, gesture and key owners, and S3). A widget's begin
-runs what needs only last frame's records and the fixed owners (the menu's
-keys); its rows record, a leaf activates in its own call (a click, or Enter
-while focused), and the focused parent opens its child on Right or Enter; its
-end runs what needs this frame's declarations (the menu's Up/Down neighbours, a
-parent click, the hover and the aim corridor). (3) A declaration draws and
-writes the records the next frame hits (L Catchers).
+OPENING is Dear ImGui's `Appearing`: last frame's hits lie where the overlay was before
+(a reopen elsewhere), so nothing in its body (rows, a game button in a custom row, a
+field) reads them; its records for the next frame are written. The body of an OPENING or
+CLOSING overlay is inert: a call made while it is declared (a step, a query,
+`nt_ui_hovered_within`, a key read) reports nothing, as HTML `inert`. A closed overlay
+loses input at once and is never the top; while it fades it draws in its own slot and
+registers no records, and nothing declared in it is live, an overlay included. At most `NT_UI_OVERLAY_MAX / 2` overlays fade at once: the oldest extra ones
+vanish at the next `nt_ui_begin`.
 
 ## Front-most arbitration
 
 When interactive widgets overlap a pointer, only
 the front-most may react; the rest are gated off. Each pointer's target ("Input
-ownership", P1) is resolved once per frame, in `nt_ui_begin`, from the previous frame's
+ownership", Target) is resolved once per frame, in `nt_ui_begin`, from the previous frame's
 records. 3D ctx (`use_raycast_input`):
 nearest world ray-distance within a game-fed occlusion cutoff
 (`nt_ui_frame_desc_t.occlusion`) so UI can't be clicked through
@@ -559,9 +509,7 @@ parent on a higher layer than its interactive child, or the parent's border (Cla
 after the children), paints over the child while the child gets the pointer, so keep an
 interactive child's layer at or above its parent's. Siblings of one root overlap only
 through a transform, overflow without a clip, or hit padding; put such interactive parts on
-one layer or make the upper one floating. The front-most record is the pointer's target, and
-every reader of the pointer reads it (see "Input ownership", P1-P3); `nt_ui_pointer_hot`
-exposes it.
+one layer or make the upper one floating. The front-most record is the pointer's target (see "Input ownership").
 
 Consequence: a freshly-shown widget registers on its first step and only
 becomes eligible the NEXT frame; on the first frame (empty registry) nothing
@@ -577,7 +525,7 @@ behind it but never captures or clicks; a query on a blocked id reads like an
 unstepped widget: hover and the press edge while it is the pointer's target, with the padding its block record was given. The stock disabled widgets (button/checkbox/slider) call it so a
 disabled overlay or modal can't leak clicks through.
 
-Hover has two readers, both defined in "Input ownership", P3: `hovered` (exclusive) and
+Hover has two readers, both defined in "Input ownership", Target: `hovered` (exclusive) and
 `nt_ui_hovered_within` (CSS `:hover` on an ancestor). `id` need not be interactive, but only
 records are targets: the empty area of a plain container is not inside it, so a container
 that should hover over its gaps blocks the pointer itself (`nt_ui_block_pointer`; its
@@ -735,11 +683,11 @@ capture through its release frame. A release with nothing crossed stays pending 
 its release frame (`nt_ui_end` ends it, so skipped frames never continue it): the widget gets its release (click when over it) with `gesture_pending`,
 which marks a tap; a pending draggable applies a tap only when `clicked`. The newest pointer to claim a scroll or press its bar takes
 it from older pointers (Android). A press on a flinging, undragged scroll of the chain
-stops the fling and is swallowed (tap-to-stop). The wheel follows "Input ownership", P3 and is consumed the same
+stops the fling and is swallowed (tap-to-stop). The wheel follows "Input ownership", Target, and is consumed the same
 frame: a vertical wheel over a horizontal track reaches its vertical parent. Engine-internal
 inspector panes are chain roots; the sidebar is a record above every game record
-("Input ownership", P1), so a press or a wheel over it reaches only its panes, and a game
-drag that enters it stays the game list's (P2). Wheel input is normalized to a NOTCH unit at the
+("Input ownership", Target), so a press or a wheel over it reaches only its panes, and a game
+drag that enters it stays the game list's ("Input ownership", Gesture owner). Wheel input is normalized to a NOTCH unit at the
 platform edge — `1.0 == one physical detent` (GLFW pass-through; web `deltaMode` divided
 to notches), so wheel strength is platform-independent and the consumer scales by
 `wheel_step_px`. Scroll sizes (`wheel_step_px`, bar/hit dimensions) are in the coordinate
@@ -797,17 +745,17 @@ advance/wrap). A press focuses the field, except an unfocused field whose press 
 for a scroll (`gesture_pending`): it focuses on the tap's release, so a list drag never
 opens the keyboard. A focused field drags its selection along x (`drag_axes`).
 Tab moves focus to the next enabled field declared after the focused one, wrapping
-to the first enabled field, at the next `nt_ui_begin`; only a live field is a Tab stop (see "Input ownership", L), so Tab wraps inside a modal
+to the first enabled field, at the next `nt_ui_begin`; only a live field is a Tab stop (see "Input ownership", Target), so Tab wraps inside a modal
 as in an HTML modal dialog: for the rest of the Tab frame
 the source keeps focus, so the destination never sees that frame's keys. A press
-focuses at once, but the frame's keys stay with the owner fixed at `nt_ui_begin` (K):
+focuses at once, but the frame's keys stay with the owner fixed at `nt_ui_begin` (see "Key owner"):
 a press on another field and a Tab in one frame move focus by the Tab of the
 field focused before. Esc
 unfocuses and wins over a Tab in the same frame. A focused field loses focus when
-it is declared disabled or not declared for a frame, and by "Input ownership", K and L
+it is declared disabled or not declared for a frame, and by "Input ownership"
 (a press elsewhere, an overlay over it, turning inert). While a field is focused, the
 game may shorten its buffer but must not rewrite its content. The focused field
-that owns the frame's keys (K) declares its keyboard hint
+that owns the frame's keys declares its keyboard hint
 (`nt_window_set_text_input_mode`) every frame; the canvas has one mode, so a
 field focused in a context begun with `no_keys` declares none. The line
 scrolls horizontally to keep the caret visible and clips to the field's
@@ -844,7 +792,7 @@ Gesture time is UI time. Every `nt_ui_begin` advances it by `dt`, whether or not
 widget stepped, so frames with a disabled widget count toward the window and
 `dt==0` pauses both gestures. A frame without `nt_ui_begin` adds no gesture time: the
 game passes the elapsed time in the next `dt` if it must count. Edges lost in such a
-frame end the capture (see "Input ownership", P3).
+frame end the capture (see "Input ownership", Gesture owner).
 
 ## Popup-core
 
@@ -888,7 +836,7 @@ converts a device pointer to that space);
 the menu keeps `menu_id`, and `nt_ui_close` and `nt_ui_is_open` take it. The
 root's top-left sits at that point, flips above it when it does not fit below,
 and shifts left to stay on screen from the first frame that knows its width. Its
-OPENING frame takes no input ("Overlay lifecycle"), so the press that opened it
+OPENING frame takes no input (see "Input ownership", Overlay phase), so the press that opened it
 does not dismiss it. Menu rules:
 
 - *M1 Levels.* A menu is a chain of popup levels on the overlay stack, each
@@ -906,8 +854,9 @@ does not dismiss it. Menu rules:
   the level's enabled rows and wrap (with no focus, Down starts at the first and
   Up at the last; focus leaving an open parent closes its child); Left and Esc
   close the deepest open level (at the root, the menu). Enter and Right without
-  a focused row are no key. The menu reads keys as their owner (K); a field
-  focused in a custom row owns them instead.
+  a focused row are no key. The menu reads its key in `nt_ui_menu_begin` as the
+  key owner (a field focused in a custom row owns the keys instead), and Up and
+  Down act in `nt_ui_menu_end`, over the rows the frame declared.
 - *M3 Pointer.* The primary pointer moves focus to the enabled row it is hovered within (a disabled
   row, padding or a separator takes none). A key hands focus to the keyboard: a
   pointer resting on a row neither moves focus nor switches a submenu until it
@@ -931,7 +880,7 @@ does not dismiss it. Menu rules:
 The menu keeps the focused row as a row ID and each level records the row
 that opened it, so inserting, deleting or reordering other rows keeps them; an
 open parent the frame does not declare as an enabled parent closes its branch
-at the next `nt_ui_begin` (S1), and a focused row its level lacks loses focus.
+at the next `nt_ui_begin`, as any undeclared overlay, and a focused row its level lacks loses focus.
 
 A custom-content row (`item_begin..item_end`, `selectable_begin..selectable_end`,
 `preview_begin..preview_end`, and a tab's `nt_ui_tab_begin..nt_ui_tab_end`) steps

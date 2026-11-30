@@ -123,7 +123,7 @@ static void popup_check_args(const nt_ui_context_t *ctx, uint32_t id, const nt_u
     NT_ASSERT(isfinite(anchor->x) && isfinite(anchor->y) && isfinite(anchor->w) && isfinite(anchor->h) && "nt_ui_popup_begin: anchor rect must be finite");
 }
 
-/* Declares a shown overlay on its stack slot's band (spec: "Input ownership", overlay lifecycle); a tooltip passes no
+/* Declares a shown overlay on its stack slot's band (spec: "Input ownership", Overlay phase); a tooltip passes no
  * `slot` and takes the band above every slot with no catcher or record. False once it faded out: the slot stays
  * for nt_ui_begin to drop, so no band moves within the frame. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)

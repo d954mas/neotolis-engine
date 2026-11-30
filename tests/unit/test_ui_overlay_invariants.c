@@ -173,7 +173,7 @@ static void find_sub(void) {
 
 /* A look at the open state after anything that may change it. A closed overlay loses its live declaration, so its
  * reopen is OPENING; an open the engine makes (the combo list, the submenu) takes its parent and ends an armed check a
- * later S2 close could break; every open overlay's parent is open. */
+ * later close by an opening overlay could break; every open overlay's parent is open. */
 static void look(void) {
     find_sub();
     for (int ov = 0; ov < OV_N; ++ov) {
@@ -198,7 +198,7 @@ static void look(void) {
 }
 
 /* Where an open made now lands: inside the innermost open overlay being declared, for a modal the innermost open
- * modal (spec "Input ownership", rule 3). */
+ * modal (spec "Input ownership", Overlay stack). */
 static uint32_t open_here(bool modal) {
     for (int i = w.chain_n - 1; i >= 0; --i) {
         if (nt_ui_is_open(w.ctx, w.chain[i].id) && (!modal || w.chain[i].modal)) {
@@ -261,9 +261,9 @@ static void check_gesture(void) {
     }
 }
 
-/* The top is the highest open overlay with a catcher declared live last frame (S1): one of those still open after
- * nt_ui_begin is the top or lies under it; with none there is no top; when nt_ui_begin closed them all, S3 may have
- * closed the top or S1 its parent, so the top is unknown. */
+/* The top is the highest open overlay with a catcher declared live last frame: one of those still open after
+ * nt_ui_begin is the top or lies under it; with none there is no top; when nt_ui_begin closed them all, an own close
+ * may have closed the top or an undeclared close its parent, so the top is unknown. */
 static void after_begin(void) {
     const uint32_t candidates = w.live_prev & CATCHERS;
     look();
@@ -328,7 +328,7 @@ static void op_close(int ov) {
 }
 
 /* Arms the check that `ov`, just opened from inside the light overlay `src` or by its row's command, is open after
- * the frame and `src` closed: a modal closes the light overlay it was opened from (S2, as showModal); an activated
+ * the frame and `src` closed: a modal closes the light overlay it was opened from (as showModal); an activated
  * menu item or a picked combo row closes its menu or list before it returns (M4). */
 static void arm(int src, int ov, bool by_row) {
     w.armed = true;
@@ -382,7 +382,7 @@ static void maybe_op(uint32_t percent) {
 }
 
 /* A fade spell: modals and a chain of slow popups, each opened inside the one before (so none closes another),
- * rise undisturbed; then one close ends them all at once, more fades than nt_ui_begin keeps (S4), and a paused tail
+ * rise undisturbed; then one close ends them all at once, more fades than nt_ui_begin keeps, and a paused tail
  * (dt = 0) holds those fades over many begins. */
 static void spell_op(void) {
     if (w.spell == 1) {
@@ -403,7 +403,7 @@ static void spell_op(void) {
 
 // #region declarations
 /* A shown declaration. Its body takes input only when it is open and was declared live last frame (OPEN, spec
- * "Overlay lifecycle"), inside a body that takes input; it is live unless it or a body around it is closed. */
+ * "Input ownership", Overlay phase), inside a body that takes input; it is live unless it or a body around it is closed. */
 static void decl_push(int ov, bool open) {
     look();
     const decl_t *out = (w.chain_n > 0) ? &w.chain[w.chain_n - 1] : NULL;
@@ -810,7 +810,7 @@ static void test_overlay_invariants_hold_over_random_frames(void) {
         {"modal from P1", r.modal_from[OV_P1]},
         {"opens from a menu activation", r.activation_opens},
         {"opens from a combo pick", r.pick_opens},
-        {"begins that cut piled fades (S4)", r.fade_cuts},
+        {"begins that cut piled fades", r.fade_cuts},
     };
     for (size_t i = 0U; i < sizeof cov / sizeof cov[0]; ++i) {
         printf("%s %d\n", cov[i].name, cov[i].n);

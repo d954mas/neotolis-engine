@@ -525,7 +525,7 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     // #endregion
 
     // #region gestures
-    /* Gestures (spec: "Input ownership"): one runs while a button the UI saw down last frame is still down or
+    /* Gestures (spec: "Input ownership", Gesture owner): one runs while a button the UI saw down last frame is still down or
      * releasing. Only the press that starts one is a press; frames without nt_ui_begin swallow edges, so a button
      * held unseen starts one with no press edge, and a swallowed release ends the capture. */
     uint8_t starts = 0U; /* bit i: pointer i starts a gesture this frame; its owner follows its target */
@@ -548,7 +548,6 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
         }
         if (still == 0U && (m.down | m.pressed) != 0U) {
             starts |= (uint8_t)(1U << i);
-            cap->right_press = !unseen && (m.pressed & ((1U << NT_BUTTON_LEFT) | (1U << NT_BUTTON_RIGHT))) == (1U << NT_BUTTON_RIGHT);
             cap->press_pos[0] = p->x;
             cap->press_pos[1] = p->y;
             cap->pos[0] = p->x;
@@ -714,7 +713,7 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     // #endregion
 
     // #region keys
-    /* One key owner per frame (spec: "Input ownership"): the focused field, else the top overlay; none in a context
+    /* One key owner per frame (spec: "Input ownership", Key owner): the focused field, else the top overlay; none in a context
      * begun with no_keys, which a context in front of it has taken the keys from. */
     const uint32_t keys = (ctx->focused_input_id != 0U) ? ctx->focused_input_id : ctx->overlay_top;
     ctx->keys_owner = frame->no_keys ? 0U : keys;
@@ -727,16 +726,20 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     resolve_hot(ctx);
     /* A gesture is the UI's when its first press has a target (Dear ImGui's MouseDownOwned); while it is the game's
      * the pointer has no target, as Dear ImGui clears its hovered window. */
+    const uint32_t catcher = (ctx->overlay_top != 0U) ? nt_ui_internal_popup_catcher_id(ctx->overlay_top) : 0U;
     for (uint32_t i = 0; i < ctx->frame_pointer_count; ++i) {
+        const nt_pointer_t *p = &ctx->frame_pointers[i];
         if ((starts & (1U << i)) != 0U) {
+            /* A first press on the top's catcher is spent on the overlay, left or right: its release clicks nothing. */
+            const uint8_t first = nt_ui_internal_buttons(p).pressed & (uint8_t)((1U << NT_BUTTON_LEFT) | (1U << NT_BUTTON_RIGHT));
             ctx->captures[i].ui_gesture = ctx->pointer_hot[i].id != 0U;
+            ctx->captures[i].right_press = first == (1U << NT_BUTTON_RIGHT) && ctx->pointer_hot[i].id != catcher;
         }
         if (nt_ui_internal_game_gesture(ctx, i)) {
             ctx->pointer_hot[i] = (nt_ui_hot_t){0};
         }
         /* A first press that is no stepped press on the recorded widget empties the double-click record; one that is
          * pairs or replaces it in its step. */
-        const nt_pointer_t *p = &ctx->frame_pointers[i];
         const bool left_on_last = p->buttons[NT_BUTTON_LEFT].is_pressed && ctx->pointer_hot[i].id == ctx->last_press_id;
         if (nt_ui_internal_buttons(p).pressed != 0U && !left_on_last) {
             ctx->last_press_id = 0U;
@@ -748,11 +751,6 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     /* The top closes on the Esc it owns or on a press outside it, before anything of the frame declares. */
     const int32_t top = (ctx->overlay_top != 0U) ? nt_ui_internal_overlay_index(ctx, ctx->overlay_top) : -1;
     const uint8_t closes = (top >= 0) ? ctx->overlays[top].flags : 0U;
-    for (uint32_t i = 0; top >= 0 && (closes & NT_UI_OVERLAY_LIGHT) == 0U && i < ctx->frame_pointer_count; ++i) {
-        if ((starts & (1U << i)) != 0U && ctx->pointer_hot[i].id == nt_ui_internal_popup_catcher_id(ctx->overlay_top)) {
-            ctx->captures[i].right_press = false; /* a modal swallows a gesture its backdrop starts: its release right-clicks nothing */
-        }
-    }
     if ((closes & NT_UI_OVERLAY_ESC) != 0U && ctx->keys_owner == ctx->overlay_top && nt_input_key_is_pressed(NT_KEY_ESCAPE)) {
         overlay_close_at(ctx, top, NT_UI_POPUP_CLOSE_ESC);
     } else if ((closes & NT_UI_OVERLAY_OUTSIDE) != 0U) {
@@ -2665,7 +2663,7 @@ typedef struct {
 
 static bool pointer_target(const nt_ui_context_t *ctx, uint32_t i, uint32_t *out_t);
 
-/* Pointer i reaches widget `id` (spec: "Input ownership"): it holds no widget and `id` is its target, or `id` holds
+/* Pointer i reaches widget `id` (spec: "Input ownership", Target): it holds no widget and `id` is its target, or `id` holds
  * it and the target is `id` or inside it. */
 static bool pointer_on(const nt_ui_context_t *ctx, uint32_t i, uint32_t id) {
     const uint32_t holder = ctx->captures[i].active_id;

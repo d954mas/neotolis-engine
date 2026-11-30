@@ -163,7 +163,7 @@ typedef struct {
 #endif
 _Static_assert(NT_UI_OVERLAY_MAX >= 1 && NT_UI_OVERLAY_MAX * NT_UI_OVERLAY_MAX < INT16_MAX, "NT_UI_OVERLAY_MAX: the tooltip band (stride + MAX * MAX) must fit int16");
 
-/* One overlay stack entry: the stack is the open state (spec: "Input ownership"). Within a frame entries are
+/* One overlay stack entry: the stack is the open state (spec: "Input ownership", Overlay stack). Within a frame entries are
  * only appended (a reopened one leaves a dead entry, id 0), so a slot's band never moves before nt_ui_begin. */
 typedef struct {
     uint32_t id;     /* 0 = dead (reopened this frame), dropped by the next nt_ui_begin */
@@ -195,7 +195,7 @@ typedef struct {
     float wheel_anchor[2]; /* where the wheel latch started: moving past the drag slop drops it */
     bool hold_live;        /* false once the pointer left the hitbox; only a new press restarts the hold */
     bool ui_gesture;       /* the gesture's first press had a target: it is the UI's until every button is up */
-    bool right_press;      /* the gesture's first press was the right button */
+    bool right_press;      /* the gesture's first press was the right button, not on the top's catcher */
     uint8_t drag_axes;     /* NT_UI_DRAG_* the capturing widget drags along itself (from its step desc) */
 } nt_ui_capture_t;
 
@@ -638,10 +638,10 @@ static inline bool nt_ui_internal_owns_keys(const nt_ui_context_t *ctx, uint32_t
 const nt_pointer_t *nt_ui_internal_top_pointer(const nt_ui_context_t *ctx, uint32_t id);
 /* nt_ui_hovered_within for the primary pointer only: menu rows follow the pointer their aim corridor reads. */
 bool nt_ui_internal_primary_within(const nt_ui_context_t *ctx, uint32_t id);
-/* `id` is live: outside an inert subtree, at or above the top's catcher (spec: "Input ownership"). */
+/* `id` is live: outside an inert subtree, at or above the top's catcher (spec: "Input ownership", Target). */
 static inline bool nt_ui_internal_live(nt_ui_context_t *ctx, uint32_t id) { return ctx->inert_from == 0U && nt_ui_internal_owned_by_top(ctx, id); }
 
-/* The overlay stack (spec: "Input ownership"). open pushes or reopens `id` inside `parent` (opened by
+/* The overlay stack (spec: "Input ownership", Overlay stack). open pushes or reopens `id` inside `parent` (opened by
  * `opener`, a menu row, or 0) and closes the light overlays that are not its ancestors; close starts the fade of
  * `id` and of the overlays opened inside it; index returns its slot or -1; here is the innermost open overlay
  * declared at the call without a `skip` flag (0 = none); last_open is the last opened one still open (0 = none). */

@@ -560,7 +560,7 @@ typedef struct {
     bool clicked;           /* released_now while hovered -> one-shot */
     bool double_clicked;    /* step only: 2nd press within the dbl window+radius -> one-shot */
     bool gesture_pending;   /* an enclosing scroll may still take this press: hold off value changes; a pending release is a tap */
-    bool right_clicked;     /* the release of a gesture whose first press was the right button, with this widget the target */
+    bool right_clicked;     /* the release of a gesture whose first press was the right button outside any open overlay, with this widget the target */
     float hold_secs;        /* seconds since the press while the capturing pointer stays over the widget; 0 otherwise */
     float hold_prev_secs;   /* hold_secs of the previous frame */
     float press_pos[2];     /* where press began (UI-space) */

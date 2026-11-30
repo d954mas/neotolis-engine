@@ -1699,7 +1699,7 @@ static void menu_popup_frame(nt_ui_menu_t *st, nt_ui_menu_style_t *style, float 
     nt_ui_end(s_fx.ctx);
 }
 
-/* ---- A popup a row opens closes the level beside it (S2). A root row's popup closes File's open level at once,
+/* ---- A popup a row opens closes the level beside it. A root row's popup closes File's open level at once,
  *      and the pointer resting on File does not open it again under the popup in that frame: the menu's pointer
  *      waits while something opened this frame lies over it. From the next frame the popup is the top. A level-1
  *      row's popup closes only the branch below that row: File stays open, Open closes. ---- */

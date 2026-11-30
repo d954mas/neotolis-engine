@@ -727,8 +727,8 @@ static void frame_modal_popup(void *game) {
         nt_ui_modal_end(s.ctx);
     }
 }
-/* A panel at the top left that counts its right clicks, under modal A (with a button) and popup A, which the test
- * opens. */
+/* A panel at the top left that counts its right clicks, under modal A (with a button), popup A and a menu, which
+ * the test opens. */
 static void frame_panel_under_overlays(void *game) {
     (void)game;
     CLAY({.id = (Clay_ElementId){.id = nt_ui_fmix_id(PANEL_UNDER, 1U)}, .floating = {.attachTo = CLAY_ATTACH_TO_ROOT}}) {
@@ -737,6 +737,10 @@ static void frame_panel_under_overlays(void *game) {
     }
     modal_with_button(MODAL_A, MODAL_A_BTN);
     (void)popup(POP_A, POP_A_BTN, 400.0F, 300.0F, 0.0F, NULL, NULL);
+    if (nt_ui_menu_begin(&g.menu, s.ctx, NULL, 0U, &g.menu_style)) {
+        log_click(ACT_EDIT, nt_ui_menu_item(&g.menu, KEY_EDIT, "Edit"));
+        nt_ui_menu_end(&g.menu);
+    }
 }
 
 // #endregion
@@ -1570,24 +1574,32 @@ static void test_own_close_game_close_reports_once(void) {
     TEST_ASSERT_TRUE_MESSAGE(g.pop_a_shown, "the popup still fades");
     TEST_ASSERT_EQUAL_UINT8_MESSAGE(NT_UI_POPUP_CLOSE_NONE, g.reason_pop_a_now, "the close is reported once");
 }
-/* Own close: a right press on a popup's catcher closes the popup and its release right-clicks what lies under it; one
- * on a modal's backdrop closes the modal and right-clicks nothing, as a modal swallows the whole gesture. */
-static void test_own_close_right_press_on_a_modal_backdrop_right_clicks_nothing(void) {
+/* Own close: a right press outside a popup, a menu or a modal (on its catcher) closes it and its release right-clicks
+ * nothing, as a left press there clicks nothing; the next right click reaches the panel. */
+static void test_own_close_right_press_outside_an_overlay_right_clicks_nothing(void) {
     g.modal_flags = NT_UI_MODAL_CLOSE_ON_BACKDROP;
     scenario(frame_panel_under_overlays);
-    nt_ui_popup_open(s_fx.ctx, POP_A);
-    sc_frames(&s, 2);
     sc_move(&s, 50.0F, 50.0F);
+    static const uint32_t ids[3] = {POP_A, MENU_A, MODAL_A};
+    for (int k = 0; k < 3; ++k) {
+        const uint32_t id = ids[k];
+        if (k == 0) {
+            nt_ui_popup_open(s_fx.ctx, POP_A);
+        } else if (k == 1) {
+            nt_ui_menu_open(&g.menu, s_fx.ctx, MENU_A, 500.0F, 400.0F);
+        } else {
+            nt_ui_modal_open(s_fx.ctx, MODAL_A);
+        }
+        sc_frames(&s, 2);
+        sc_press(&s, NT_BUTTON_RIGHT);
+        TEST_ASSERT_FALSE_MESSAGE(nt_ui_is_open(s_fx.ctx, id), "the outside right press closes the overlay");
+        sc_release(&s, NT_BUTTON_RIGHT);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(0, g.right_under, "the closing press right-clicks nothing");
+        sc_frames(&s, 2);
+    }
     sc_press(&s, NT_BUTTON_RIGHT);
-    TEST_ASSERT_FALSE(nt_ui_is_open(s_fx.ctx, POP_A));
     sc_release(&s, NT_BUTTON_RIGHT);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(1, g.right_under, "the popup's closing press right-clicks the panel under it");
-    nt_ui_modal_open(s_fx.ctx, MODAL_A);
-    sc_frames(&s, 2);
-    sc_press(&s, NT_BUTTON_RIGHT);
-    TEST_ASSERT_FALSE(nt_ui_is_open(s_fx.ctx, MODAL_A));
-    sc_release(&s, NT_BUTTON_RIGHT);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(1, g.right_under, "the modal's closing press right-clicks nothing");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, g.right_under, "with no overlay open, the right click reaches the panel");
 }
 
 /* Own close: Esc closing a modal in the frame of a right press on its backdrop still swallows that gesture. */
@@ -1798,7 +1810,7 @@ int main(void) {
     RUN_TEST(test_own_close_press_on_the_popup_closes_only_its_combo);
     RUN_TEST(test_own_close_press_on_the_menu_root_closes_the_level_and_its_popup);
     RUN_TEST(test_own_close_backdrop_press_closes_the_popup_in_a_modal_not_the_modal);
-    RUN_TEST(test_own_close_right_press_on_a_modal_backdrop_right_clicks_nothing);
+    RUN_TEST(test_own_close_right_press_outside_an_overlay_right_clicks_nothing);
     RUN_TEST(test_own_close_esc_with_a_right_press_on_a_modal_backdrop_right_clicks_nothing);
     RUN_TEST(test_own_close_two_right_presses_on_a_modal_backdrop_right_click_nothing);
     RUN_TEST(test_own_close_front_press_over_a_back_menu_closes_it);

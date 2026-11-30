@@ -450,7 +450,7 @@ static void gesture_decide(nt_ui_context_t *ctx, uint32_t i, const float slop[2]
     }
 }
 
-/* The wheel latch (spec: "Input ownership", Wheel): a latched scroll keeps every tick, also at its end, so content
+/* The wheel latch (spec: "Input ownership", Target): a latched scroll keeps every tick, also at its end, so content
  * sliding under a resting cursor never steals a flick; an unlatched axis goes to the target's chain. */
 static void gesture_route_wheel(nt_ui_context_t *ctx, uint32_t i, const float slop[2]) {
     nt_ui_capture_t *cap = &ctx->captures[i];
