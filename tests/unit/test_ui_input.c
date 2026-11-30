@@ -32,6 +32,7 @@
 #include "ui/nt_ui_modal.h"
 #include "ui/nt_ui_popup.h"
 #include "ui/nt_ui_scroll.h"
+#include "ui/nt_ui_slider.h"
 #include "ui/nt_ui_state.h"
 #include "unity.h"
 #include "utf8/nt_utf8.h"
@@ -219,6 +220,70 @@ static void test_input_in_scroll_focuses_on_tap_release(void) {
     p = ui_fx_pointer(x, y, false, false, true);
     field_in_scroll_frame(&p, id, buf, sizeof buf);
     TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, id));
+}
+
+/* A list with two fields and a slider, fed from g_nt_input (one nt_input_poll per frame). */
+static float s_cancel_value = 0.25F;
+static void cancel_list_frame(char *buf_a, char *buf_b, size_t cap) {
+    const nt_ui_scroll_style_t list = nt_ui_scroll_style_defaults();
+    nt_ui_slider_style_t sl = nt_ui_slider_style_defaults();
+    const nt_atlas_region_ref_t art = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    for (int i = 0; i < 4; ++i) {
+        sl.states[i].track = art;
+        sl.states[i].fill = art;
+        sl.states[i].thumb = art;
+    }
+    sl.track_w = 200.0F;
+    sl.track_h = 20.0F;
+    sl.thumb_w = 20.0F;
+    sl.thumb_h = 20.0F;
+    ui_fx_frame_begin_ex(s_fx.ctx, UI_FX_DT, g_nt_input.pointers, NT_INPUT_MAX_POINTERS, g_nt_input.primary);
+    CLAY({.id = CLAY_ID("root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = IN_X, .y = IN_Y}}}) {
+        nt_ui_scroll_begin(s_fx.ctx, NULL, CLAY_ID("list").id, &list, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(200)}}});
+        CLAY({.id = CLAY_ID("list_content"), .layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(1000)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
+            (void)nt_ui_input_text(s_fx.ctx, NULL, 0, 0x1F00DA1U, buf_a, cap, &s_props, &s_style, &s_field_decl, true, NULL);
+            (void)nt_ui_input_text(s_fx.ctx, NULL, 0, 0x1F00DB2U, buf_b, cap, &s_props, &s_style, &s_field_decl, true, NULL);
+            (void)nt_ui_slider_float(s_fx.ctx, NULL, 0, nt_ui_id("cancel_sl"), NULL, &s_cancel_value, 0.0F, 1.0F, 0.0F, &sl,
+                                     &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(20)}}}, true);
+        }
+        nt_ui_scroll_end(s_fx.ctx);
+    }
+    nt_ui_end(s_fx.ctx);
+}
+
+/* In a list, a touch whose down and cancel reach one nt_input_poll changes nothing: the focus stays on the field
+ * that had it and the slider keeps its value. */
+static void test_input_in_scroll_cancel_in_one_poll_keeps_focus_and_value(void) {
+    char buf_a[32] = "a";
+    char buf_b[32] = "b";
+    const float x = IN_X + 50.0F;
+    const float y_a = IN_Y + (IN_H * 0.5F);
+    const float y_b = IN_Y + IN_H + (IN_H * 0.5F);
+    const float y_sl = IN_Y + (2.0F * IN_H) + 10.0F;
+    nt_input_init();
+    s_cancel_value = 0.25F;
+    cancel_list_frame(buf_a, buf_b, sizeof buf_a);
+    cancel_list_frame(buf_a, buf_b, sizeof buf_a);
+    nt_input_feed(nt_test_contact_down(7U, x, y_a, 1.0F, NT_POINTER_TOUCH, 1U));
+    cancel_list_frame(buf_a, buf_b, sizeof buf_a);
+    nt_input_feed(nt_test_contact_up(7U));
+    cancel_list_frame(buf_a, buf_b, sizeof buf_a);
+    cancel_list_frame(buf_a, buf_b, sizeof buf_a);
+    TEST_ASSERT_TRUE_MESSAGE(nt_ui_input_focused(s_fx.ctx, 0x1F00DA1U), "a tap focuses field A");
+
+    nt_input_feed(nt_test_contact_down(9U, IN_X + 180.0F, y_sl, 1.0F, NT_POINTER_TOUCH, 1U));
+    nt_input_feed(nt_test_contact_cancel(9U));
+    cancel_list_frame(buf_a, buf_b, sizeof buf_a);
+    cancel_list_frame(buf_a, buf_b, sizeof buf_a);
+    TEST_ASSERT_TRUE_MESSAGE(s_cancel_value == 0.25F, "a cancelled tap on the track keeps the slider value");
+    TEST_ASSERT_TRUE_MESSAGE(nt_ui_input_focused(s_fx.ctx, 0x1F00DA1U), "a cancelled tap on the slider keeps field A focused");
+
+    nt_input_feed(nt_test_contact_down(8U, x, y_b, 1.0F, NT_POINTER_TOUCH, 1U));
+    nt_input_feed(nt_test_contact_cancel(8U));
+    cancel_list_frame(buf_a, buf_b, sizeof buf_a);
+    cancel_list_frame(buf_a, buf_b, sizeof buf_a);
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_input_focused(s_fx.ctx, 0x1F00DB2U), "a cancelled tap does not focus field B");
+    TEST_ASSERT_TRUE_MESSAGE(nt_ui_input_focused(s_fx.ctx, 0x1F00DA1U), "a cancelled tap keeps field A focused");
 }
 
 /* Esc while a focused field's press is held inside a list: the release does not refocus it. */
@@ -2143,6 +2208,7 @@ int main(void) {
     RUN_TEST(test_input_in_scroll_focuses_on_tap_release);
     RUN_TEST(test_input_in_scroll_drag_never_focuses);
     RUN_TEST(test_input_in_scroll_esc_during_press_stays_unfocused);
+    RUN_TEST(test_input_in_scroll_cancel_in_one_poll_keeps_focus_and_value);
     RUN_TEST(test_insert_cyrillic_codepoints);
     RUN_TEST(test_backspace_one_codepoint);
     RUN_TEST(test_arrow_left_codepoint);

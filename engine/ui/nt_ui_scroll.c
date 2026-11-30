@@ -497,8 +497,8 @@ void nt_ui_internal_scroll_arbitrate(nt_ui_context_t *ctx) {
         gesture_route_wheel(ctx, i, slop);
         if (btn.is_pressed) {
             gesture_press(ctx, i, gesture_hover(ctx, i));
-            if (!btn.is_down) {
-                cap->pending_scroll = 0U; /* pressed and released within one frame: a tap */
+            if (!btn.is_down && !ctx->frame_pointers[i].cancelled) {
+                cap->pending_scroll = 0U; /* a tap within one frame; a cancelled one stays pending, so it acts on nothing */
             }
         } else if (cap->pending_scroll != 0U) {
             gesture_decide(ctx, i, slop);
