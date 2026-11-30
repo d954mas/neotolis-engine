@@ -1,5 +1,5 @@
 # Size Report: sponza (wasm-analysis-paired)
-# Commit: 4635702
+# Commit: 77cf9c9
 
 ## WASM Section Sizes
 
@@ -13,27 +13,27 @@ Memory                 7 B
 Global                 8 B
 Export                35 B
 Elem                  82 B
-Code              200524 B
+Code              202118 B
 Data              210858 B
 Custom             10348 B
 ---------------- ----------
-TOTAL             422882 B
+TOTAL             424476 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-36962 B   frame
+37022 B   frame
 31439 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27157 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
 17033 B   nt_gfx_activate_texture
  5752 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
- 5286 B   main
+ 5295 B   main
  4538 B   basist::transcode_uastc_to_etc1(basist::unpacked_uastc_block&, basist::color32 (*) [4], void*)
  4245 B   nt_gfx_activate_mesh
+ 4189 B   nt_window_web_on_input
  3907 B   basist::pack_eac(basist::eac_block&, unsigned char const*, unsigned int)
  3572 B   nt_http_request_ex
- 3083 B   nt_window_web_on_input
  3002 B   fmt_fp
  2991 B   nt_gfx_make_texture
  2579 B   basist::huffman_decoding_table::init(unsigned int, unsigned char const*, unsigned int)
@@ -47,15 +47,15 @@ TOTAL             422882 B
  1241 B   basist::bc7_mode_5_encoder::eval_weights(basist::color32 const*, unsigned char*, int, int, int, int, int, int)
  1222 B   basist::transcode_uastc_to_etc2_eac_a8(basist::unpacked_uastc_block&, basist::color32 (*) [4], void*)
  1099 B   nt_hash32_str
+ 1088 B   apply_buttons_mask
   999 B   basist::determine_unique_pbits(unsigned int, unsigned int, float*, float*, basist::color_quad_u8&, basist::color_quad_u8&, unsigned int*)
   927 B   destroy_buffer
   805 B   nt_gfx_gl_cache_ground_state
   770 B   __cxx_global_array_dtor
   760 B   emmalloc_aligned_realloc
-  686 B   pop_arg_long_double
 
 Total functions: 158
-Total code size: 200262 B
+Total code size: 201856 B
 
 ## Built Engine Archives
 
@@ -84,7 +84,7 @@ libnt_gfx_stub.a            6948 B
 libnt_hash.a                4468 B
 libnt_http.a               18266 B
 libnt_http_stub.a          13176 B
-libnt_input.a              11822 B
+libnt_input.a              14436 B
 libnt_introspect.a           922 B
 libnt_log.a                11768 B
 libnt_log_ring.a             710 B
@@ -116,16 +116,16 @@ libnt_sprite_renderer.a    16182 B
 libnt_text_renderer.a       7482 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                357822 B
-libnt_ui_rich.a            39672 B
+libnt_ui.a                362222 B
+libnt_ui_rich.a            39674 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
-libnt_window.a             14688 B
+libnt_window.a             14744 B
 libnt_window_stub.a         1988 B
 ------------------------ ----------
-TOTAL (archives)         2632304 B
+TOTAL (archives)         2639376 B
 
 ## Data Segments Summary
 

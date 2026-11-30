@@ -1,61 +1,61 @@
 # Size Report: skeletal_showcase (wasm-analysis-paired)
-# Commit: 4635702
+# Commit: 77cf9c9
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 447 B
+Type                 436 B
 Import               591 B
 Function             322 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                35 B
-Elem                 148 B
-Code              347635 B
-Data               24424 B
-Custom              9840 B
+Elem                 140 B
+Code              353296 B
+Data               24416 B
+Custom              9832 B
 ---------------- ----------
-TOTAL             383463 B
+TOTAL             389089 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-71735 B   frame
-19156 B   dispatch_command
-18965 B   main
+74384 B   frame
+19157 B   dispatch_command
+18919 B   main
 13108 B   create_gpu
- 9419 B   mixing_declare_controls
+ 9401 B   mixing_declare_controls
  8739 B   Clay__ConfigureOpenElementPtr
- 6546 B   nt_ui_combo_begin
- 6240 B   slider_core
+ 6932 B   nt_ui_combo_begin
+ 6262 B   slider_core
  6021 B   Clay__SizeContainersAlongAxis
  5644 B   Clay__InitializeEphemeralMemory
- 5354 B   declare_properties
- 5272 B   mixing_update
- 4818 B   nt_ui_scroll_begin
+ 5380 B   declare_properties
+ 5285 B   mixing_update
+ 5023 B   nt_ui_scroll_begin
  4495 B   make_humanoid_mesh
- 4413 B   skinned_declare_controls
+ 4494 B   nt_window_web_on_input
+ 4403 B   skinned_declare_controls
  4009 B   Clay__MeasureTextCached
  3586 B   nt_http_request_ex
  3361 B   upload_glyph
  3360 B   Clay__CloseElement
- 3295 B   nt_window_web_on_input
- 3241 B   nt_ui_label
+ 3242 B   nt_ui_label
  3064 B   nt_gfx_make_texture
  3004 B   fmt_fp
  2910 B   nt_material_apply
  2555 B   atlas_on_resolve
  2481 B   nt_ui_checkbox
- 2458 B   nt_sprite_renderer_set_material
+ 2459 B   nt_sprite_renderer_set_material
  2425 B   printf_core
- 2418 B   skinned_prepare
- 2312 B   nt_shape_renderer_flush
+ 2419 B   skinned_prepare
+ 2316 B   nt_shape_renderer_flush
 
 Total functions: 320
-Total code size: 347095 B
+Total code size: 352754 B
 
 ## Built Engine Archives
 
@@ -84,7 +84,7 @@ libnt_gfx_stub.a            6948 B
 libnt_hash.a                4468 B
 libnt_http.a               18266 B
 libnt_http_stub.a          13176 B
-libnt_input.a              11822 B
+libnt_input.a              14436 B
 libnt_introspect.a           922 B
 libnt_log.a                11768 B
 libnt_log_ring.a             710 B
@@ -116,18 +116,18 @@ libnt_sprite_renderer.a    16182 B
 libnt_text_renderer.a       7482 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                357822 B
-libnt_ui_rich.a            39672 B
+libnt_ui.a                362222 B
+libnt_ui_rich.a            39674 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
-libnt_window.a             14688 B
+libnt_window.a             14744 B
 libnt_window_stub.a         1988 B
 ------------------------ ----------
-TOTAL (archives)         2632304 B
+TOTAL (archives)         2639376 B
 
 ## Data Segments Summary
 
-Segments: 91
-Total data size: 23783 B
+Segments: 92
+Total data size: 23768 B
