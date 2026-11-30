@@ -3170,10 +3170,13 @@ static void render_menu(nt_ui_context_t *ctx, tab_state_t *st) {
     char buf[64];
 
     /* The tab's background owns the GLOBAL menu, as Dear ImGui's BeginPopupContextWindow: the zone panel, declared
-     * inside it, is front-most and takes its own right-clicks. */
+     * inside it, is front-most and takes its own right-clicks. The background only blocks the pointer and is read
+     * without a step, so it never captures a touch and its right_clicked carries the right-clicking pointer. */
     CLAY({.id = (Clay_ElementId){.id = s_id_menu_bg}, .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 10}}) {
+        nt_ui_block_pointer(ctx, s_id_menu_bg, NULL);
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT),
-                    "Right-click the panel -> ZONE menu (Edit panel / Duplicate / Move to...); right-click anywhere else -> GLOBAL menu (New / Open recent... / Quit). Click outside / Esc closes.",
+                    "Right-click the panel -> ZONE menu (Edit panel / Duplicate / Move to...); right-click elsewhere in this tab, below its title -> GLOBAL menu (New / Open recent... / "
+                    "Quit). Click outside / Esc closes.",
                     g_current->caption);
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Opening one closes the other. Hover the submenu row to fly it out; arrows/Enter navigate.", g_current->caption);
 
@@ -3186,24 +3189,24 @@ static void render_menu(nt_ui_context_t *ctx, tab_state_t *st) {
               .border = {.color = g_current->border, .width = {1, 1, 1, 1, 0}}}) {
             nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Zone menu: right-click the panel = (re)open here", g_current->body);
         }
+        const nt_ui_interaction_t zone_ev = nt_ui_step(ctx, s_id_menu_panel, NULL);
+        const nt_ui_interaction_t bg_ev = nt_ui_query_interaction(ctx, s_id_menu_bg);
 
+        /* A right press that closes an open menu on its catcher still right-clicks what lies under it on release, so
+         * one gesture reopens a menu there; the confirm modal's backdrop swallows the whole gesture. */
+        if (nt_ui_hold_crossed(&zone_ev, 0.5F) || zone_ev.right_clicked) {
+            nt_ui_menu_open(&st->menu.zone_menu, ctx, s_id_menu_zone, zone_ev.pos[0], zone_ev.pos[1]); /* a hold opens under its finger */
+        } else if (bg_ev.right_clicked) {
+            nt_ui_menu_open(&st->menu.global_menu, ctx, s_id_menu_global, bg_ev.pos[0], bg_ev.pos[1]);
+        }
+
+        /* Render both menus; at most one is open. Rows report activation inline, so the readout after them shows
+         * this frame's choice. */
+        render_menu_global(ctx, st);
+        render_menu_zone(ctx, st);
         (void)snprintf(buf, sizeof buf, "last chosen: %s", st->menu.last_chosen ? st->menu.last_chosen : "(none)");
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), buf, g_current->body);
     }
-    const nt_ui_interaction_t zone_ev = nt_ui_step(ctx, s_id_menu_panel, NULL);
-    const nt_ui_interaction_t bg_ev = nt_ui_step(ctx, s_id_menu_bg, NULL);
-
-    /* A right press that closes an open menu on its catcher still right-clicks what lies under it on release, so one
-     * gesture reopens a menu there; the confirm modal's backdrop swallows the whole gesture. */
-    if (nt_ui_hold_crossed(&zone_ev, 0.5F) || zone_ev.right_clicked) {
-        nt_ui_menu_open(&st->menu.zone_menu, ctx, s_id_menu_zone, zone_ev.pos[0], zone_ev.pos[1]); /* a hold opens under its finger */
-    } else if (bg_ev.right_clicked) {
-        nt_ui_menu_open(&st->menu.global_menu, ctx, s_id_menu_global, bg_ev.pos[0], bg_ev.pos[1]);
-    }
-
-    /* Render both menus; at most one is open. Rows report activation inline. */
-    render_menu_global(ctx, st);
-    render_menu_zone(ctx, st);
 }
 
 /* Tabs tab: the nt_ui_tabbar begin/end CORE dogfooded. The engine owns each tab's styled per-state bg

@@ -478,6 +478,64 @@ static void test_out_of_range_writeback(void) {
     TEST_ASSERT_TRUE(ui_fx_float_near(ok, 0.5F, 0.001F));
 }
 
+/* The header's commit-on-release recipe: the game state a frame of it keeps. */
+typedef struct {
+    float value;
+    float before;
+    float committed;
+    int commits;
+    bool dragging;
+} commit_recipe_t;
+
+static void commit_recipe_frame(const nt_pointer_t *p, commit_recipe_t *r) {
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = p, .pointer_count = 1});
+    const nt_ui_interaction_t in = nt_ui_query_interaction(s_fx.ctx, nt_ui_id("sl"));
+    CLAY({.id = CLAY_ID("root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = SL_X, .y = SL_Y}}}) {
+        (void)nt_ui_slider_float(s_fx.ctx, NULL, 0, nt_ui_id("sl"), NULL, &r->value, 0.0F, 1.0F, 0.0F, &s_style, &s_track_decl, true);
+    }
+    nt_ui_end(s_fx.ctx);
+    if (in.pressed_now) {
+        r->dragging = true;
+        r->before = r->value;
+    } else if (r->dragging && in.released_now) {
+        r->dragging = false;
+        r->committed = r->value;
+        ++r->commits;
+    } else if (r->dragging && !in.pressed) {
+        r->dragging = false;
+        r->value = r->before;
+    }
+}
+
+/* A drag released commits its final value once; one cancelled puts the value from before the press back. */
+static void test_commit_on_release_recipe(void) {
+    commit_recipe_t r = {.value = 0.5F};
+    nt_pointer_t p = ui_fx_pointer(SL_X - 50.0F, SL_CY, false, false, false);
+    commit_recipe_frame(&p, &r);
+    const float thumb_x = SL_X_AT_FRAC(0.5F);
+    p = ui_fx_pointer(thumb_x, SL_CY, true, true, false);
+    commit_recipe_frame(&p, &r);
+    p = ui_fx_pointer(thumb_x + (SL_USABLE * 0.25F), SL_CY, true, false, false);
+    commit_recipe_frame(&p, &r);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, r.commits, "a live drag commits nothing");
+    p = ui_fx_pointer(thumb_x + (SL_USABLE * 0.25F), SL_CY, false, false, true);
+    commit_recipe_frame(&p, &r);
+    TEST_ASSERT_EQUAL_INT(1, r.commits);
+    TEST_ASSERT_TRUE(ui_fx_float_near(r.committed, 0.75F, 0.03F));
+
+    p = ui_fx_pointer(thumb_x + (SL_USABLE * 0.25F), SL_CY, true, true, false);
+    commit_recipe_frame(&p, &r);
+    p = ui_fx_pointer(SL_X_AT_FRAC(0.0F), SL_CY, true, false, false);
+    commit_recipe_frame(&p, &r);
+    TEST_ASSERT_TRUE_MESSAGE(r.value < 0.1F, "the drag moves the value live");
+    p = ui_fx_pointer(SL_X_AT_FRAC(0.0F), SL_CY, false, false, true);
+    p.cancelled = true;
+    commit_recipe_frame(&p, &r);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, r.commits, "a cancel commits nothing");
+    TEST_ASSERT_TRUE_MESSAGE(ui_fx_float_near(r.value, 0.75F, 0.03F), "and puts the old value back");
+    TEST_ASSERT_FALSE(r.dragging);
+}
+
 /* ---- Test 16: a slider inside a scroll container scrolled under the clip edge must have its
  *      floating THUMB clipped to the scroll viewport. Clay emits clipTo=ATTACHED_PARENT as a
  *      SCISSOR_START (both clip axes false marker) carrying the attached clip rect; with
@@ -1083,6 +1141,7 @@ int main(void) {
     RUN_TEST(test_thumb_overhang_auto_pad_drags);
     RUN_TEST(test_step_thumb_visual_snap);
     RUN_TEST(test_out_of_range_writeback);
+    RUN_TEST(test_commit_on_release_recipe);
     RUN_TEST(test_thumb_clipped_in_scroll);
     RUN_TEST(test_slider_in_scroll_vertical_drag_keeps_value);
     RUN_TEST(test_slider_in_scroll_horizontal_drag_moves_value);

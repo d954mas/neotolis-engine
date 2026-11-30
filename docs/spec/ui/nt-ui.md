@@ -346,10 +346,13 @@ Rules for game code:
    closes its light popups there, also one it lies over (a hidden pointer is
    in no panel), and unfocuses its field, as a press elsewhere.
 
-Drag and drop is game code: keep the dragged item in your own state from the
-source's `pressed_now`, highlight a target while `nt_ui_pointer_hot(ctx, i).id`
-(`i`: the frame slot whose `nt_pointer_t.id` equals the source's `pointer_id`) is
-its id, on the source's `released_now` drop onto `nt_ui_pointer_hot(ctx, i).id`, and on its `lost` cancel the drag.
+Drag and drop is game code, kept in your own state and read from the source's
+step: on `pressed_now` start the drag; while it runs, highlight a target while
+`nt_ui_pointer_hot(ctx, in.pointer).id` is its id (`in.pointer` is the frame
+slot; its contact id is `pointers[in.pointer].id`); on `released_now` drop onto
+that target; and when the source is no longer `pressed` with no `released_now`
+(a cancel, an overlay, a scroll claim, a source no longer declared), cancel:
+`if (in.pressed_now) start; else if (drag && in.released_now) drop; else if (drag && !in.pressed) cancel;`.
 Draw the dragged item without stepping it, so it never hides the target.
 
 Engine rules:
@@ -385,27 +388,28 @@ Engine rules:
     release (a cancelled one clicks nothing), or when `nt_ui_begin` drops it:
     an overlay over it, a scroll that claimed the drag, a widget that did not
     step, or a frame without `nt_ui_begin` that swallowed the release. However
-    it ends, the holder's step reports it once that frame (as Dear ImGui's
-    `IsItemDeactivated`): `released_now` for its real, not cancelled
-    release, `lost` for anything else (a cancelled release or a drop, also
-    while the button is still down), with two exceptions: a capture inside a
-    closing body, whose inert step reports nothing, and a pointer slot the game
-    stops passing, which ends its capture with no report (rare). A lost
-    capture is not `pressed`, so a draggable follows the pointer only while
-    `pressed` or on its own `clicked` release. While a widget holds a pointer,
-    other widgets do not see that pointer.
+    it ends, the holder's step stops reading `pressed` that frame; only the
+    real, not cancelled release reports `released_now`. Any other end
+    (a cancelled release or a drop, also while the button is still down)
+    reports nothing, so a game that tracks a drag ends it when its source is
+    no longer `pressed` without `released_now` (the drag-and-drop recipe
+    above). A draggable follows the pointer only while `pressed` or on its own
+    `clicked` release. While a widget holds a pointer, other widgets do not see
+    that pointer.
   - *Hover and click.* `hovered`: the pointer holds no widget and the widget is
     its target, or the widget holds the pointer and the target is the widget or
     inside it. So a holder dragged off, or under a later record, is not
     hovered, and its hold (`hold_secs`) stops until a new press. `clicked`:
     `released_now` while hovered. `right_clicked`: the release of a UI gesture
     whose first press was the right button, on its target (the widget itself;
-    a child record takes it); the result's `pointer_id`, `pos` and `press_pos`
-    are that pointer's, unless another pointer holds the widget. The release's
-    target decides, so a right press that closes a popup on its catcher still
-    right-clicks what lies under it on release, unlike a left press there,
-    whose release clicks nothing; one that closes a modal right-clicks nothing,
-    as the modal swallows the whole gesture. A right tap pressed and released
+    a child record takes it); the result's `pointer` (the frame slot), `pos`,
+    `press_pos` and `distance` are that pointer's, unless another pointer holds
+    the widget. The release's target decides, so a right press that closes a
+    popup on its catcher still right-clicks what lies under it on release,
+    unlike a left press there, whose release clicks nothing; one on a modal's
+    backdrop right-clicks nothing, also when the modal closes in that frame
+    (on that press, on Esc) or before the release, as the modal swallows the
+    whole gesture. A right tap pressed and released
     in one frame on an open popup's catcher right-clicks nothing (rare). `nt_ui_hovered_within(ctx, id)`:
     the target is `id` or inside it, as CSS `:hover`; for a holder only while
     hovered.
@@ -415,7 +419,9 @@ Engine rules:
     compile-time constant, 0.5 s by default, in UI time) and the pointer stays within
     the drag slop. A latched scroll at its end takes the tick without passing
     it on. The latch holds only for a free pointer or a UI gesture and drops
-    when its scroll stops being live. No target and no latch scroll nothing.
+    when its scroll stops being live; an inert scroll drops it while it is
+    declared, so `nt_ui_wants_pointer` can turn false later in that frame. No
+    target and no latch scroll nothing.
 - *K Keys* (router).
   - *Owner.* `nt_ui_begin` fixes the frame's one key owner: the focused field,
     else the top overlay, else none (the game's); none in a context begun with
@@ -478,13 +484,18 @@ Engine rules:
 - *S3 Own close* (`nt_ui_begin`). The top closes before anything of the frame
   declares: on the Esc it owns (a popup; a modal whose style listens; a menu
   reads its Esc in `nt_ui_menu_begin` instead, where Esc, like Left, closes
-  its deepest level, M2), or on a first press of any pointer outside its panel
-  (a modal's grown by its style's `backdrop_close_pad`): on its catcher or with
-  no target (a popup), or on its catcher (a modal, if its style says so). A
-  pointer hidden from the context (occlusion 0, rule 8) lies outside every
-  panel. That press also closes every open light overlay below the top (a popup
-  or a menu level), down to the first one whose panel holds it or the first
-  modal, which stays, as Dear ImGui's `ClosePopupsOverWindow`: one press beside
+  its deepest level, M2), or on a first press of any pointer outside its panel:
+  on its catcher or with no target (a popup), or on its catcher (a modal, if
+  its style says so). A modal's panel record is grown by its style's
+  `backdrop_close_pad`, so a press there is on the panel, and
+  `nt_ui_hovered_within(modal)` holds there too. That press also closes every
+  open light overlay below the top (a popup or a menu level), down to the first
+  one whose panel holds the front-most record under the press, the top's
+  catcher aside (begin records it before the catcher takes the target), or the
+  first modal, which stays, as Dear ImGui's `ClosePopupsOverWindow`. A pointer
+  with no record under it lies in no panel: one hidden from the context
+  (occlusion 0, rule 8), or in 3D one whose records all lie behind the
+  occlusion cutoff, so a press on a panel behind a wall is outside it. One press beside
   a combo opened in a popup closes both; a press on the popup's panel closes
   only the list; a press on a menu's root panel closes a popup opened from a
   level and that level. With several pointers pressing outside, the first one
@@ -716,7 +727,7 @@ pointer's displacement from the press is compared per axis with the drag slop
 pressed widget's own `drag_axes` and the chain's eligible axes, inner first. The
 strongest crossing (|d| / slop) wins, ties going to the widget, then the inner scroll;
 nothing crossed keeps the gesture pending. A scroll that wins takes the capture — the
-widget's step reports `lost` that frame and nothing after (no click), keeping any value it wrote (Model D:
+widget's step reads it no longer `pressed` from that frame, with no `released_now` and no click, keeping any value it wrote (Model D:
 draggables hold value changes while pending). The excess past
 the slop is routed (no jump, no lost distance).
 A crossing on the release frame still claims (fling, no click), and the owner keeps the

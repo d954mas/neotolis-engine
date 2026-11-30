@@ -17,7 +17,7 @@ typedef struct nt_ui_context nt_ui_context_t;
 typedef struct {
     const nt_ui_widget_def_t *def; /* widget_register def; NULL = NT_UI_POPUP_DEF */
     uint32_t backdrop_color;       /* 0xAABBGGRR, alpha multiplied by t; 0 = no visible backdrop (transparent catcher) */
-    int16_t close_pad;             /* px margin around the panel; an outside press within it does NOT close */
+    int16_t close_pad;             /* px the panel's record grows by: a press within it is on the panel, not outside */
     uint8_t closes;                /* NT_UI_OVERLAY_ESC (the Esc the top owns), NT_UI_OVERLAY_OUTSIDE (a press beyond panel+pad) */
 } nt_ui_popup_ext_t;
 

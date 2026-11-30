@@ -418,6 +418,48 @@ static void test_popup_3d_closes_on_a_ray_past_its_surface(void) {
     TEST_ASSERT_FALSE_MESSAGE(nt_ui_wants_pointer(s_fx.ctx, 0U), "and the gesture is the game's");
 }
 
+/* ---- A press on a lower popup's panel beyond the occlusion cutoff (behind a wall) holds nothing: it closes the top
+ *      and the lower popup, as a press past both. ---- */
+#define LOWER3D_ID 0x3D0004U
+#define UPPER3D_ID 0x3D0005U
+static void nested_popups_frame_3d(nt_pointer_t p, float occlusion, bool open_upper) {
+    float vp[16];
+    make_ortho_clay_y_down(vp);
+    const float cutoff[1] = {occlusion};
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &p, .pointer_count = 1, .view_proj = vp, .occlusion = cutoff});
+    nt_ui_popup_style_t ps = nt_ui_popup_style_defaults();
+    ps.ease_speed = 0.0F;
+    const nt_ui_popup_anchor_t lower = {.x = 350.0F, .y = 270.0F, .prefer_side = NT_UI_POPUP_BELOW};
+    const nt_ui_popup_anchor_t upper = {.x = 100.0F, .y = 450.0F, .prefer_side = NT_UI_POPUP_BELOW};
+    if (nt_ui_popup_begin(s_fx.ctx, LOWER3D_ID, &ps, &lower, NULL)) {
+        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(100), CLAY_SIZING_FIXED(60)}}}) {}
+        if (open_upper) {
+            nt_ui_popup_open(s_fx.ctx, UPPER3D_ID);
+        }
+        if (nt_ui_popup_begin(s_fx.ctx, UPPER3D_ID, &ps, &upper, NULL)) {
+            CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(100), CLAY_SIZING_FIXED(60)}}}) {}
+            nt_ui_popup_end(s_fx.ctx);
+        }
+        nt_ui_popup_end(s_fx.ctx);
+    }
+    nt_ui_end(s_fx.ctx);
+}
+
+static void test_3d_press_on_a_lower_panel_behind_the_cutoff_closes_it(void) {
+    const nt_pointer_t idle = {.x = 10.0F, .y = 10.0F, .active = true};
+    nt_ui_popup_open(s_fx.ctx, LOWER3D_ID);
+    nested_popups_frame_3d(idle, INFINITY, false);
+    nested_popups_frame_3d(idle, INFINITY, true);
+    for (int f = 0; f < 3; ++f) {
+        nested_popups_frame_3d(idle, INFINITY, false);
+    }
+    TEST_ASSERT_TRUE(nt_ui_is_open(s_fx.ctx, LOWER3D_ID) && nt_ui_is_open(s_fx.ctx, UPPER3D_ID));
+    /* The panels lie at world distance ~1; a 0.5 cutoff puts the wall in front of them. */
+    nested_popups_frame_3d(press_3d(360.0F, 290.0F), 0.5F, false);
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_is_open(s_fx.ctx, UPPER3D_ID), "the press is outside the top");
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_is_open(s_fx.ctx, LOWER3D_ID), "the wall hides the lower panel: it holds no press");
+}
+
 /* ---- A record under a 3D overlay is no target: a ray whose nearest hit is one, nearer than the overlay's surface,
  *      targets the top's catcher as in 2D, so its press is a backdrop press and never the game's. ---- */
 static void raised_under_modal_frame(nt_pointer_t p) {
@@ -513,6 +555,7 @@ int main(void) {
     RUN_TEST(test_3d_ray_on_a_record_under_an_overlay_hits_its_catcher);
     RUN_TEST(test_modal_3d_gates_only_its_surface);
     RUN_TEST(test_popup_3d_closes_on_a_ray_past_its_surface);
+    RUN_TEST(test_3d_press_on_a_lower_panel_behind_the_cutoff_closes_it);
     RUN_TEST(test_3d_modal_takes_the_focus_of_a_field_under_it);
     return UNITY_END();
 }

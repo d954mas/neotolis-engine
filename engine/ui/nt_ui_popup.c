@@ -177,7 +177,6 @@ static bool popup_declare(nt_ui_context_t *ctx, uint32_t id, const nt_ui_popup_s
         slot->seen = true;
         slot->live = live;
         slot->flags = (uint8_t)((slot->flags & (NT_UI_OVERLAY_LIGHT | NT_UI_OVERLAY_CATCHER)) | ext->closes);
-        slot->close_pad = ext->close_pad;
     }
     const bool catcher = live && slot != NULL && (slot->flags & NT_UI_OVERLAY_CATCHER) != 0U;
     const int32_t at = (slot != NULL) ? (int32_t)(slot - ctx->overlays) : NT_UI_OVERLAY_MAX; /* a tooltip: above every slot */
@@ -231,7 +230,9 @@ static bool popup_declare(nt_ui_context_t *ctx, uint32_t id, const nt_ui_popup_s
     nt_ui_clay_priv_configure_open_element(panel_decl);
     nt_ui_widget_register(ctx, id, reg_def, NULL, true);
     if (slot != NULL && open) {
-        nt_ui_block_pointer(ctx, id, NULL); /* the drawn panel takes a press, its rows (declared later) win theirs */
+        /* The drawn panel takes a press, its rows (declared later) win theirs; a press on its pad is not outside it. */
+        const int16_t pad[4] = {ext->close_pad, ext->close_pad, ext->close_pad, ext->close_pad};
+        nt_ui_block_pointer(ctx, id, pad);
     }
     if (slot != NULL && !hears && ctx->inert_from == 0U) {
         ctx->inert_from = ctx->overlay_depth; /* an OPENING or CLOSING body, nested overlays included, is inert */

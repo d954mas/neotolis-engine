@@ -18,10 +18,11 @@
 #include "utf8/nt_utf8.h"
 #include "window/nt_window.h"
 
-/* The keyboard hint is UX only (web soft keyboard); the allow filter restricts input. The canvas has one mode, so only
- * the field that owns the frame's keys declares it: one focused behind no_keys must not overwrite the key owner's. */
-static inline void apply_keyboard_hint(const nt_ui_context_t *ctx, uint32_t id, nt_ui_input_keyboard_t kb, bool password) {
-    if (!nt_ui_internal_owns_keys(ctx, id)) {
+/* The keyboard hint is UX only (web soft keyboard); the allow filter restricts input. The canvas has one mode, so a
+ * field focused behind no_keys must not overwrite the key owner's; one a press focuses sets it that frame, before it
+ * owns the keys. */
+static inline void apply_keyboard_hint(nt_ui_context_t *ctx, uint32_t id, nt_ui_input_keyboard_t kb, bool password) {
+    if (ctx->no_keys || !nt_ui_internal_live(ctx, id)) {
         return;
     }
     nt_text_input_mode_t mode = NT_TEXT_INPUT_TEXT;

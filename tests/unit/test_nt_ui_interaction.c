@@ -964,19 +964,18 @@ static nt_ui_interaction_t btn_popup_frame(nt_pointer_t p, bool popup) {
     return in;
 }
 
-/* A capture nt_ui_begin drops (an overlay over it) reports lost once to its holder's step, no release and no click. */
-static void test_dropped_capture_reports_lost_once(void) {
+/* A capture nt_ui_begin drops (an overlay over it) ends with the button still down: the holder's step reads it no
+ * longer pressed, with no release and no click, then or on the later release. */
+static void test_dropped_capture_ends_without_a_release(void) {
     (void)btn_popup_frame(ui_fx_pointer(BTN_CX, BTN_CY, false, false, false), false);
     (void)btn_popup_frame(ui_fx_pointer(BTN_CX, BTN_CY, true, true, false), false);
     nt_ui_popup_open(s_fx.ctx, POPUP_ID);
-    (void)btn_popup_frame(ui_fx_pointer(BTN_CX, BTN_CY, true, false, false), true);
     nt_ui_interaction_t in = btn_popup_frame(ui_fx_pointer(BTN_CX, BTN_CY, true, false, false), true);
-    TEST_ASSERT_TRUE_MESSAGE(in.lost, "the overlay took the capture");
-    TEST_ASSERT_FALSE(in.pressed || in.clicked || in.released_now);
+    TEST_ASSERT_TRUE_MESSAGE(in.pressed, "the overlay is no top before it was declared");
     in = btn_popup_frame(ui_fx_pointer(BTN_CX, BTN_CY, true, false, false), true);
-    TEST_ASSERT_FALSE_MESSAGE(in.lost, "once");
+    TEST_ASSERT_FALSE_MESSAGE(in.pressed || in.released_now || in.clicked, "the overlay took the capture");
     in = btn_popup_frame(ui_fx_pointer(BTN_CX, BTN_CY, false, false, true), true);
-    TEST_ASSERT_FALSE(in.released_now || in.clicked || in.lost);
+    TEST_ASSERT_FALSE(in.pressed || in.released_now || in.clicked);
 }
 
 /* The button with a child record over its left half; both step. */
@@ -1032,9 +1031,52 @@ static void test_right_click_carries_its_own_pointer(void) {
         nt_ui_end(s_fx.ctx);
     }
     TEST_ASSERT_TRUE(parent.right_clicked);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(7U, parent.pointer_id, "the pen right-clicked");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, parent.pointer, "the pen's slot right-clicked");
     TEST_ASSERT_EQUAL_INT((int)pen_x, (int)parent.pos[0]);
     TEST_ASSERT_EQUAL_INT((int)pen_x, (int)parent.press_pos[0]);
+}
+
+/* A source and two drop targets in a row, 100 px apart; the source steps, the targets only block. */
+static nt_ui_interaction_t drag_drop_frame(const nt_pointer_t ps[2]) {
+    static const char *const names[3] = {"dnd_src", "dnd_a", "dnd_b"};
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = ps, .pointer_count = 2});
+    nt_ui_interaction_t src = {0};
+    for (int i = 0; i < 3; ++i) {
+        const uint32_t id = nt_ui_id(names[i]);
+        CLAY({.id = (Clay_ElementId){.id = id},
+              .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 100.0F + (100.0F * (float)i), .y = 100.0F}},
+              .layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(80)}}}) {}
+        if (i == 0) {
+            src = nt_ui_step(s_fx.ctx, id, NULL);
+        } else {
+            nt_ui_block_pointer(s_fx.ctx, id, NULL);
+        }
+    }
+    nt_ui_end(s_fx.ctx);
+    return src;
+}
+
+/* Two touches: one rests on target A, the other drags the source onto target B. The source's pointer is the frame
+ * slot, so the drop target is that slot's hot, with no scan for the contact id. */
+static void test_drag_drop_target_is_the_source_pointers_hot(void) {
+    nt_pointer_t ps[2] = {{.x = 240.0F, .y = 140.0F, .active = true, .id = 11U, .type = NT_POINTER_TOUCH}, {.x = 140.0F, .y = 140.0F, .active = true, .id = 42U, .type = NT_POINTER_TOUCH}};
+    (void)drag_drop_frame(ps);
+    (void)drag_drop_frame(ps);
+    ps[1].buttons[NT_BUTTON_LEFT] = (nt_button_state_t){.is_down = true, .is_pressed = true};
+    nt_ui_interaction_t in = drag_drop_frame(ps);
+    TEST_ASSERT_TRUE(in.pressed_now);
+    TEST_ASSERT_EQUAL_UINT32(1U, in.pointer);
+    TEST_ASSERT_EQUAL_UINT32(42U, ps[in.pointer].id);
+    ps[1].x = 340.0F;
+    ps[1].buttons[NT_BUTTON_LEFT] = (nt_button_state_t){.is_down = true};
+    in = drag_drop_frame(ps);
+    TEST_ASSERT_TRUE(in.pressed);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(nt_ui_id("dnd_b"), nt_ui_pointer_hot(s_fx.ctx, in.pointer).id, "the dragging touch is over B");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(nt_ui_id("dnd_a"), nt_ui_pointer_hot(s_fx.ctx, 0U).id, "the resting touch stays over A");
+    ps[1].buttons[NT_BUTTON_LEFT] = (nt_button_state_t){.is_released = true};
+    in = drag_drop_frame(ps);
+    TEST_ASSERT_TRUE(in.released_now);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(nt_ui_id("dnd_b"), nt_ui_pointer_hot(s_fx.ctx, in.pointer).id, "the drop lands on B");
 }
 
 int main(void) {
@@ -1053,9 +1095,10 @@ int main(void) {
     RUN_TEST(test_contact_change_starts_a_new_gesture);
     RUN_TEST(test_occlusion_zero_hides_a_2d_pointer);
     RUN_TEST(test_holder_under_a_later_record_is_not_hovered);
-    RUN_TEST(test_dropped_capture_reports_lost_once);
+    RUN_TEST(test_dropped_capture_ends_without_a_release);
     RUN_TEST(test_right_click_goes_to_the_target);
     RUN_TEST(test_right_click_carries_its_own_pointer);
+    RUN_TEST(test_drag_drop_target_is_the_source_pointers_hot);
     RUN_TEST(test_interaction_second_button_keeps_the_gesture);
     RUN_TEST(test_interaction_padded_hover_and_capture);
     RUN_TEST(test_interaction_disabled_with_padding_stays_disabled);

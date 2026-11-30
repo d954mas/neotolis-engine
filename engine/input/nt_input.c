@@ -51,18 +51,12 @@ static bool pos_held(const nt_pointer_t *ptr) {
     return false;
 }
 
-/* The first edge of the frame: the pointer holds here. */
-static void hold_here(nt_pointer_t *ptr, ptrdiff_t i) {
-    if (!pos_held(ptr)) {
-        s_held_pos[i][0] = ptr->x;
-        s_held_pos[i][1] = ptr->y;
-    }
-}
-
 static void apply_buttons_mask(nt_pointer_t *ptr, uint8_t buttons_mask) {
     static const uint8_t masks[NT_BUTTON_MAX] = {1U, 2U, 4U};
     NT_ASSERT(buttons_mask <= 7U);
     const ptrdiff_t i = ptr - s_next.pointers;
+    /* The first edge of the frame: the pointer holds here (the position does not change within this call). */
+    const bool held = pos_held(ptr);
     for (int b = 0; b < NT_BUTTON_MAX; b++) {
         bool now = (buttons_mask & masks[b]) != 0;
         if ((s_waiting_press[i] & masks[b]) != 0U || (now && ptr->buttons[b].is_released)) {
@@ -70,12 +64,14 @@ static void apply_buttons_mask(nt_pointer_t *ptr, uint8_t buttons_mask) {
             s_waiting_down[i] = (uint8_t)(now ? (s_waiting_down[i] | masks[b]) : (s_waiting_down[i] & ~masks[b]));
             continue;
         }
+        if (now != ptr->buttons[b].is_down && !held) {
+            s_held_pos[i][0] = ptr->x;
+            s_held_pos[i][1] = ptr->y;
+        }
         if (now && !ptr->buttons[b].is_down) {
-            hold_here(ptr, i);
             ptr->buttons[b].is_pressed = true;
         }
         if (!now && ptr->buttons[b].is_down) {
-            hold_here(ptr, i);
             ptr->buttons[b].is_released = true;
         }
         ptr->buttons[b].is_down = now;

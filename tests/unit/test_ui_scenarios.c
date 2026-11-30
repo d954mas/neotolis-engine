@@ -1590,6 +1590,47 @@ static void test_own_close_right_press_on_a_modal_backdrop_right_clicks_nothing(
     TEST_ASSERT_EQUAL_INT_MESSAGE(1, g.right_under, "the modal's closing press right-clicks nothing");
 }
 
+/* Own close: Esc closing a modal in the frame of a right press on its backdrop still swallows that gesture. */
+static void test_own_close_esc_with_a_right_press_on_a_modal_backdrop_right_clicks_nothing(void) {
+    g.modal_flags = NT_UI_MODAL_LISTEN_ESC;
+    scenario(frame_panel_under_overlays);
+    nt_ui_modal_open(s_fx.ctx, MODAL_A);
+    sc_frames(&s, 2);
+    sc_move(&s, 50.0F, 50.0F);
+    nt_input_feed(nt_test_key(NT_KEY_ESCAPE, true));
+    sc_press(&s, NT_BUTTON_RIGHT);
+    nt_input_feed(nt_test_key(NT_KEY_ESCAPE, false));
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_is_open(s_fx.ctx, MODAL_A), "Esc closed the modal");
+    sc_release(&s, NT_BUTTON_RIGHT);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, g.right_under, "the backdrop press right-clicks nothing");
+}
+
+/* One frame of two pointers over the panel under the overlays; `press` / `release` carry both pointers' right edge. */
+static void two_right_pointers_frame(bool press, bool release) {
+    nt_pointer_t ps[2] = {{.x = 50.0F, .y = 50.0F, .active = true, .id = 0U}, {.x = 150.0F, .y = 150.0F, .active = true, .id = 1U}};
+    for (int i = 0; i < 2; ++i) {
+        ps[i].buttons[NT_BUTTON_RIGHT] = (nt_button_state_t){.is_down = press, .is_pressed = press, .is_released = release};
+    }
+    nt_arena_reset(&g_nt_mem_scratch);
+    ui_fx_frame_begin_ex(s.ctx, UI_FX_DT, ps, 2U, 0U);
+    s.frame(s.game);
+    nt_ui_end(s.ctx);
+}
+
+/* Own close: two right presses on a modal's backdrop in one frame close it, and neither release right-clicks. */
+static void test_own_close_two_right_presses_on_a_modal_backdrop_right_click_nothing(void) {
+    g.modal_flags = NT_UI_MODAL_CLOSE_ON_BACKDROP;
+    scenario(frame_panel_under_overlays);
+    nt_ui_modal_open(s_fx.ctx, MODAL_A);
+    for (int f = 0; f < 2; ++f) {
+        two_right_pointers_frame(false, false);
+    }
+    two_right_pointers_frame(true, false);
+    TEST_ASSERT_FALSE(nt_ui_is_open(s_fx.ctx, MODAL_A));
+    two_right_pointers_frame(false, true);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, g.right_under, "neither backdrop press right-clicks the panel");
+}
+
 alignas(NT_UI_ARENA_ALIGN) static uint8_t s_arena_front[NT_UI_TEST_ARENA_SIZE];
 
 /* One frame of two contexts: `front`, begun first, holds a button over the back menu's rows (x 100..300,
@@ -1758,6 +1799,8 @@ int main(void) {
     RUN_TEST(test_own_close_press_on_the_menu_root_closes_the_level_and_its_popup);
     RUN_TEST(test_own_close_backdrop_press_closes_the_popup_in_a_modal_not_the_modal);
     RUN_TEST(test_own_close_right_press_on_a_modal_backdrop_right_clicks_nothing);
+    RUN_TEST(test_own_close_esc_with_a_right_press_on_a_modal_backdrop_right_clicks_nothing);
+    RUN_TEST(test_own_close_two_right_presses_on_a_modal_backdrop_right_click_nothing);
     RUN_TEST(test_own_close_front_press_over_a_back_menu_closes_it);
     RUN_TEST(test_own_close_picked_combo_list_passes_the_next_press_through);
     RUN_TEST(test_stack_open_between_frames_shows_next_frame);

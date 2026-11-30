@@ -166,15 +166,14 @@ _Static_assert(NT_UI_OVERLAY_MAX >= 1 && NT_UI_OVERLAY_MAX * NT_UI_OVERLAY_MAX <
 /* One overlay stack entry: the stack is the open state (spec: "Input ownership"). Within a frame entries are
  * only appended (a reopened one leaves a dead entry, id 0), so a slot's band never moves before nt_ui_begin. */
 typedef struct {
-    uint32_t id;       /* 0 = dead (reopened this frame), dropped by the next nt_ui_begin */
-    uint32_t parent;   /* the overlay it was opened inside (a menu level: the level under it), else 0 */
-    uint32_t opener;   /* the row that opened a menu level, else 0 */
-    int16_t close_pad; /* px around the panel where a press is not outside, for its own close */
-    bool open;         /* false while it fades out after a close */
-    bool seen;         /* declared or opened since the last nt_ui_begin: kept by the next prune */
-    bool live;         /* last declared open: its next declaration is OPEN, and it can be the top */
-    uint8_t flags;     /* NT_UI_OVERLAY_*: its kind from the open, its own closes from the declaration */
-    uint8_t reason;    /* nt_ui_popup_close_t not yet reported to its begin */
+    uint32_t id;     /* 0 = dead (reopened this frame), dropped by the next nt_ui_begin */
+    uint32_t parent; /* the overlay it was opened inside (a menu level: the level under it), else 0 */
+    uint32_t opener; /* the row that opened a menu level, else 0 */
+    bool open;       /* false while it fades out after a close */
+    bool seen;       /* declared or opened since the last nt_ui_begin: kept by the next prune */
+    bool live;       /* last declared open: its next declaration is OPEN, and it can be the top */
+    uint8_t flags;   /* NT_UI_OVERLAY_*: its kind from the open, its own closes from the declaration */
+    uint8_t reason;  /* nt_ui_popup_close_t not yet reported to its begin */
 } nt_ui_overlay_t;
 
 /* Bound the storage and per-row work of NT_UI_CHECKS duplicate detection. */
@@ -192,7 +191,6 @@ typedef struct {
      * none). Lives from the press edge to the release, independent of active_id (an empty-area press
      * has none). */
     uint32_t pending_scroll;
-    uint32_t lost_id;      /* the holder whose capture nt_ui_begin ended without its release: its step reads lost once */
     float wheel_idle;      /* UI time since this pointer's last wheel tick: a latch older than the latch time drops */
     float wheel_anchor[2]; /* where the wheel latch started: moving past the drag slop drops it */
     bool hold_live;        /* false once the pointer left the hitbox; only a new press restarts the hold */
@@ -200,15 +198,6 @@ typedef struct {
     bool right_press;      /* the gesture's first press was the right button */
     uint8_t drag_axes;     /* NT_UI_DRAG_* the capturing widget drags along itself (from its step desc) */
 } nt_ui_capture_t;
-
-/* Ends a capture without its release (an overlay, a scroll claim, a widget that did not step, a swallowed release):
- * the holder's step reports lost once. The first drop of a begin keeps its holder. */
-static inline void nt_ui_internal_capture_drop(nt_ui_capture_t *cap) {
-    if (cap->active_id != 0U && cap->lost_id == 0U) {
-        cap->lost_id = cap->active_id;
-    }
-    cap->active_id = 0U;
-}
 
 /* Lives at arena head; hot fields first. Per-ctx — no module globals. Field order is deliberately
  * hot-first for cache locality, not padding-optimal; a context is per-UI (not a dense array), so the
@@ -222,6 +211,7 @@ struct nt_ui_context {
      * focused field is not re-declared next frame, nt_ui_begin clears focused_input_id (else a vanished
      * field gates global Esc forever). Reset to 0 each begin. Placed here to reuse in_frame's pad. */
     uint8_t focused_input_seen;
+    bool no_keys; /* the frame desc's: a context in front has the keys */
 
     nt_pointer_t frame_pointers[NT_INPUT_MAX_POINTERS];
     uint32_t frame_pointer_count;
@@ -238,6 +228,7 @@ struct nt_ui_context {
      * nt_ui_begin from prev-frame layout (3D: nearest ray-t within cutoff; then the highest stacking order). Ordered
      * here by alignment (after the 4B-aligned captures) to avoid adding struct padding. */
     nt_ui_hot_t pointer_hot[NT_INPUT_MAX_POINTERS];
+    uint32_t pointer_under[NT_INPUT_MAX_POINTERS];  /* front-most record but the top's catcher (0 = none): the panel an outside press lies on */
     float pointer_occlusion[NT_INPUT_MAX_POINTERS]; /* max world ray distance; default +inf = no cutoff */
     /* Per pointer and axis (0 = x, 1 = y): the scroll the wheel is latched to, which consumes this frame's wheel. */
     uint32_t wheel_owner[NT_INPUT_MAX_POINTERS][2];
@@ -666,10 +657,6 @@ uint32_t nt_ui_internal_overlay_last_open(const nt_ui_context_t *ctx);
 
 /* Adds a registry record for the front-most resolve. */
 void nt_ui_internal_register_interactive(nt_ui_context_t *ctx, uint32_t id, const int16_t pad_lrtb[4]);
-
-/* Prev-frame transform-aware point-in-bbox test (same 1-frame IM lag as step/query), with optional
- * L/R/T/B padding. Sets the Clay current-ctx internally. Used by the modal close-on-backdrop guard. */
-bool nt_ui_internal_hit_test_padded(nt_ui_context_t *ctx, uint32_t id, float px, float py, const int16_t pad_lrtb[4]);
 
 /* Map device pointer (px,py) into element `id`'s LOCAL Clay-layout coords via the element's baked
  * transform — the SAME inverse-affine / raycast path as the standard widget hit-test. Sets the Clay

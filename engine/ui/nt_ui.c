@@ -406,8 +406,8 @@ void nt_ui_set_font(nt_ui_context_t *ctx, uint16_t font_id, nt_font_t font) {
 // #region begin_end
 static void resolve_hot(nt_ui_context_t *ctx);
 static void overlay_close_at(nt_ui_context_t *ctx, int32_t at, uint8_t reason);
-static int32_t outside_press(nt_ui_context_t *ctx, const nt_ui_overlay_t *o);
-static bool panel_holds(nt_ui_context_t *ctx, const nt_ui_overlay_t *o, uint32_t i);
+static int32_t outside_press(const nt_ui_context_t *ctx, const nt_ui_overlay_t *o);
+static bool hit_range(const nt_ui_context_t *ctx, uint32_t id, uint32_t *out_first, uint32_t *out_last);
 
 /* Last frame's paint order of the top's catcher, which every live element reaches (0 = no top). */
 static uint32_t top_catcher_order(const nt_ui_context_t *ctx) {
@@ -536,9 +536,8 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
         /* nt_input never publishes it: a press that follows a release waits for the next frame. */
         NT_ASSERT((m.pressed & m.released & m.down) == 0U && "nt_ui_begin: a release and a newer press of one pointer in one frame");
         const uint8_t still = (uint8_t)(prev_down[i] & (m.down | m.released) & ~m.pressed);
-        cap->lost_id = 0U;
         if (still == 0U || ((prev_down[i] & ~still) & (1U << NT_BUTTON_LEFT)) != 0U) {
-            nt_ui_internal_capture_drop(cap);
+            cap->active_id = 0U;
             cap->pending_scroll = 0U;
         }
         const bool unseen = still == 0U && (m.down & ~m.pressed) != 0U;
@@ -562,12 +561,11 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     /* Orphan cleanup — captures unqueried last frame would hold the pointer forever. */
     for (uint32_t i = 0; i < NT_INPUT_MAX_POINTERS; ++i) {
         if (ctx->captures[i].active_id != 0U && ctx->capture_seen[i] == 0U) {
-            nt_ui_internal_capture_drop(&ctx->captures[i]);
+            ctx->captures[i].active_id = 0U;
         }
         if (i >= count) {
             ctx->captures[i].pending_scroll = 0U; /* a slot the game stopped passing holds no gesture when it returns */
             ctx->captures[i].ui_gesture = false;
-            ctx->captures[i].lost_id = 0U;
             ctx->wheel_owner[i][0] = 0U;
             ctx->wheel_owner[i][1] = 0U;
         }
@@ -577,6 +575,7 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
         }
         ctx->capture_seen[i] = 0U;
         ctx->pointer_hot[i] = (nt_ui_hot_t){0};
+        ctx->pointer_under[i] = 0U;
         /* NaN would make the `t > cutoff` test always false (click through a wall); 0 hides the pointer, also in 2D. */
         const float occ = (frame->occlusion != NULL && i < count) ? frame->occlusion[i] : INFINITY;
         NT_ASSERT(!isnan(occ) && "nt_ui_begin: occlusion must not be NaN");
@@ -703,7 +702,7 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     for (uint32_t i = 0; i < ctx->frame_pointer_count; ++i) {
         nt_ui_capture_t *cap = &ctx->captures[i];
         if (!nt_ui_internal_owned_by_top(ctx, cap->active_id)) {
-            nt_ui_internal_capture_drop(cap);
+            cap->active_id = 0U;
         }
         if (!nt_ui_internal_owned_by_top(ctx, cap->pending_scroll)) {
             cap->pending_scroll = 0U;
@@ -719,6 +718,7 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
      * begun with no_keys, which a context in front of it has taken the keys from. */
     const uint32_t keys = (ctx->focused_input_id != 0U) ? ctx->focused_input_id : ctx->overlay_top;
     ctx->keys_owner = frame->no_keys ? 0U : keys;
+    ctx->no_keys = frame->no_keys;
     // #endregion
 
     // #region targets
@@ -748,22 +748,30 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     /* The top closes on the Esc it owns or on a press outside it, before anything of the frame declares. */
     const int32_t top = (ctx->overlay_top != 0U) ? nt_ui_internal_overlay_index(ctx, ctx->overlay_top) : -1;
     const uint8_t closes = (top >= 0) ? ctx->overlays[top].flags : 0U;
+    for (uint32_t i = 0; top >= 0 && (closes & NT_UI_OVERLAY_LIGHT) == 0U && i < ctx->frame_pointer_count; ++i) {
+        if ((starts & (1U << i)) != 0U && ctx->pointer_hot[i].id == nt_ui_internal_popup_catcher_id(ctx->overlay_top)) {
+            ctx->captures[i].right_press = false; /* a modal swallows a gesture its backdrop starts: its release right-clicks nothing */
+        }
+    }
     if ((closes & NT_UI_OVERLAY_ESC) != 0U && ctx->keys_owner == ctx->overlay_top && nt_input_key_is_pressed(NT_KEY_ESCAPE)) {
         overlay_close_at(ctx, top, NT_UI_POPUP_CLOSE_ESC);
     } else if ((closes & NT_UI_OVERLAY_OUTSIDE) != 0U) {
         /* On the press, as Dear ImGui's ClosePopupsOverWindow: the top and every light overlay under it the press
-         * passes close (menu levels too), down to the first one whose panel holds it or a modal. */
+         * passes close (menu levels too), down to the first one whose panel holds the record under the press (a
+         * pointer with none, hidden or behind the 3D cutoff, is in no panel) or a modal. */
         const int32_t press = outside_press(ctx, &ctx->overlays[top]);
+        uint32_t at = 0U;
+        uint32_t at_last = 0U;
+        const bool on_record = press >= 0 && hit_range(ctx, ctx->pointer_under[press], &at, &at_last);
         for (int32_t k = top; press >= 0 && k >= 0; --k) {
             const nt_ui_overlay_t *o = &ctx->overlays[k];
             if (!o->open) {
                 continue;
             }
-            if (k < top && ((o->flags & NT_UI_OVERLAY_LIGHT) == 0U || panel_holds(ctx, o, (uint32_t)press))) {
+            uint32_t first = 0U;
+            uint32_t last = 0U;
+            if (k < top && ((o->flags & NT_UI_OVERLAY_LIGHT) == 0U || (on_record && hit_range(ctx, o->id, &first, &last) && at >= first && at <= last))) {
                 break;
-            }
-            if ((o->flags & NT_UI_OVERLAY_LIGHT) == 0U) {
-                ctx->captures[press].right_press = false; /* a modal swallows the whole gesture: its release right-clicks nothing */
             }
             overlay_close_at(ctx, k, NT_UI_POPUP_CLOSE_OUTSIDE);
         }
@@ -2549,15 +2557,6 @@ static bool ui_hit_test(const nt_ui_context_t *ctx, uint32_t id, float px, float
     return (lx >= box.x - pl) && (lx <= box.x + box.width + pr) && (ly >= box.y - pt) && (ly <= box.y + box.height + pb);
 }
 
-bool nt_ui_internal_hit_test_padded(nt_ui_context_t *ctx, uint32_t id, float px, float py, const int16_t pad_lrtb[4]) {
-    NT_ASSERT(ctx != NULL && "nt_ui_internal_hit_test_padded: ctx must be non-NULL");
-    Clay_Context *saved = Clay_GetCurrentContext();
-    Clay_SetCurrentContext(ctx->clay);
-    const bool hit = ui_hit_test(ctx, id, px, py, pad_lrtb, NULL, NULL);
-    Clay_SetCurrentContext(saved);
-    return hit;
-}
-
 /* Inner resolve for nt_ui_internal_pointer_to_local — caller owns the Clay current-ctx scope.
  * Same id-resolve + staleness + clip-chain gate as ui_hit_test, then maps the pointer to local. */
 static bool pointer_to_local_resolved(const nt_ui_context_t *ctx, uint32_t id, float px, float py, float *out_lx, float *out_ly) {
@@ -2717,10 +2716,9 @@ static nt_ui_widget_pidx_state_t resolve_widget_pidx_state(nt_ui_context_t *ctx,
     return s;
 }
 
-/* This widget's interaction this frame: a pure read for a query; for a step it also consumes a lost capture's
- * report, and nt_ui_step commits the rest from the pointer state resolved here. */
+/* This widget's interaction this frame: a pure read; nt_ui_step commits from the pointer state resolved here. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static nt_ui_interaction_t read_interaction(nt_ui_context_t *ctx, uint32_t id, bool step, bool *out_owner_over, nt_ui_widget_pidx_state_t *out_s) {
+static nt_ui_interaction_t read_interaction(nt_ui_context_t *ctx, uint32_t id, bool *out_owner_over, nt_ui_widget_pidx_state_t *out_s) {
     NT_ASSERT(ctx != NULL && "nt_ui_query_interaction: ctx must be non-NULL");
     NT_ASSERT(id != 0U && "nt_ui_query_interaction: id must be non-zero (0 = no widget)");
     NT_ASSERT(ctx->frame_pointer_count > 0U && "nt_ui_query_interaction: no frame pointer snapshot yet (call after first nt_ui_begin)");
@@ -2754,10 +2752,9 @@ static nt_ui_interaction_t read_interaction(nt_ui_context_t *ctx, uint32_t id, b
         *out_owner_over = over;
         out.pressed = btn.is_down;
         out.released_now = btn.is_released && !p->cancelled;
-        out.lost = btn.is_released && p->cancelled;
         out.pressed_now = s.new_capture;
         out.clicked = out.released_now && over;
-        out.pointer_id = p->id;
+        out.pointer = pidx;
         out.gesture_pending = cap->pending_scroll != 0U;
         if (s.new_capture) {
             out.press_pos[0] = p->x;
@@ -2778,7 +2775,7 @@ static nt_ui_interaction_t read_interaction(nt_ui_context_t *ctx, uint32_t id, b
         /* No owner — fall back to first hover pidx (if any), else the primary. */
         const uint32_t pidx = (s.first_hover_pidx >= 0) ? (uint32_t)s.first_hover_pidx : ctx->frame_primary;
         const nt_pointer_t *p = &ctx->frame_pointers[pidx];
-        out.pointer_id = p->id;
+        out.pointer = pidx;
         out.press_pos[0] = p->x;
         out.press_pos[1] = p->y;
         out.pos[0] = p->x;
@@ -2786,13 +2783,7 @@ static nt_ui_interaction_t read_interaction(nt_ui_context_t *ctx, uint32_t id, b
     }
     for (uint32_t i = 0; i < ctx->frame_pointer_count; ++i) {
         const nt_pointer_t *p = &ctx->frame_pointers[i];
-        nt_ui_capture_t *cap = &ctx->captures[i];
-        if (cap->lost_id == id) {
-            out.lost = true;
-            if (step) {
-                cap->lost_id = 0U; /* reported once */
-            }
-        }
+        const nt_ui_capture_t *cap = &ctx->captures[i];
         if (ctx->pointer_hot[i].id != id) {
             continue; /* the rest goes to the target itself, not to its parents */
         }
@@ -2800,7 +2791,7 @@ static nt_ui_interaction_t read_interaction(nt_ui_context_t *ctx, uint32_t id, b
         if (!out.right_clicked && cap->right_press && btn.down == 0U && btn.released != 0U && !p->cancelled) {
             out.right_clicked = true;
             if (s.effective_pidx < 0) { /* a held widget keeps its holder's pointer: its drag reads it */
-                out.pointer_id = p->id;
+                out.pointer = i;
                 out.distance = ctx->pointer_hot[i].distance;
                 out.press_pos[0] = cap->press_pos[0];
                 out.press_pos[1] = cap->press_pos[1];
@@ -2819,7 +2810,7 @@ static nt_ui_interaction_t read_interaction(nt_ui_context_t *ctx, uint32_t id, b
 nt_ui_interaction_t nt_ui_query_interaction(nt_ui_context_t *ctx, uint32_t id) {
     bool owner_over = false;
     nt_ui_widget_pidx_state_t s;
-    return read_interaction(ctx, id, false, &owner_over, &s);
+    return read_interaction(ctx, id, &owner_over, &s);
 }
 
 /* One registry record against a pointer: NONE when missed, occluded (3D cutoff) or a see-through
@@ -2863,6 +2854,7 @@ static void resolve_hot(nt_ui_context_t *ctx) {
         const float band = coplanar_band(nearest_t);
         nt_ui_hot_t best = {0};
         uint32_t best_order = 0U;
+        uint32_t under_order = 0U;
         bool hit = !ctx->use_raycast_input;
         for (uint32_t k = 0; k < ctx->interactive_prev_count; ++k) {
             const nt_ui_interactive_t *rec = &ctx->interactive_prev[k];
@@ -2882,6 +2874,10 @@ static void resolve_hot(nt_ui_context_t *ctx) {
                 best.id = rec->id;
                 best.distance = ctx->use_raycast_input ? t : 0.0F;
                 best_order = order;
+            }
+            if (rec->id != catcher && order >= under_order) {
+                ctx->pointer_under[pidx] = rec->id;
+                under_order = order;
             }
             hit = true;
         }
@@ -2921,7 +2917,7 @@ nt_ui_interaction_t nt_ui_step(nt_ui_context_t *ctx, uint32_t id, const nt_ui_st
     }
     bool owner_over = false;
     nt_ui_widget_pidx_state_t s;
-    nt_ui_interaction_t out = read_interaction(ctx, id, true, &owner_over, &s);
+    nt_ui_interaction_t out = read_interaction(ctx, id, &owner_over, &s);
 
     /* Record this interactive widget for NEXT frame's hot resolve (resolve re-validates id/transform,
      * so recording an id that later vanishes is harmless). */
@@ -3227,26 +3223,17 @@ bool nt_ui_is_open(const nt_ui_context_t *ctx, uint32_t id) {
 }
 // #endregion
 
-/* The index of a pointer whose first press of any button landed outside the top `o`'s panel grown by its close_pad: on
- * its catcher (a modal's backdrop), or for a light overlay also with no target (a 3D ray past its surface, a hidden pointer);
- * -1 for none. A press joining a gesture is none. */
-static int32_t outside_press(nt_ui_context_t *ctx, const nt_ui_overlay_t *o) {
+/* The index of a pointer whose first press of any button landed outside the top `o`'s panel (its padded record): on
+ * its catcher (a modal's backdrop), or for a light overlay also with no target (a 3D ray past its surface or behind the
+ * cutoff, a hidden pointer); -1 for none. A press joining a gesture is none. */
+static int32_t outside_press(const nt_ui_context_t *ctx, const nt_ui_overlay_t *o) {
     for (uint32_t i = 0; i < ctx->frame_pointer_count; ++i) {
         const uint32_t hot = ctx->pointer_hot[i].id;
-        if (nt_ui_internal_buttons(&ctx->frame_pointers[i]).pressed != 0U && (hot == nt_ui_internal_popup_catcher_id(o->id) || (hot == 0U && (o->flags & NT_UI_OVERLAY_LIGHT) != 0U)) &&
-            !panel_holds(ctx, o, i)) {
+        if (nt_ui_internal_buttons(&ctx->frame_pointers[i]).pressed != 0U && (hot == nt_ui_internal_popup_catcher_id(o->id) || (hot == 0U && (o->flags & NT_UI_OVERLAY_LIGHT) != 0U))) {
             return (int32_t)i;
         }
     }
     return -1;
-}
-
-/* Pointer i lies in the overlay's panel grown by its close_pad. A hidden pointer (a context in front took it) lies in
- * no panel here. */
-static bool panel_holds(nt_ui_context_t *ctx, const nt_ui_overlay_t *o, uint32_t i) {
-    const nt_pointer_t *p = &ctx->frame_pointers[i];
-    const int16_t pad_lrtb[4] = {o->close_pad, o->close_pad, o->close_pad, o->close_pad};
-    return ctx->pointer_occlusion[i] > 0.0F && nt_ui_internal_hit_test_padded(ctx, o->id, p->x, p->y, pad_lrtb);
 }
 
 bool nt_ui_wants_pointer(const nt_ui_context_t *ctx, uint32_t pointer_index) {

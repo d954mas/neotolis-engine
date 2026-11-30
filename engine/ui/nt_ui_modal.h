@@ -49,7 +49,7 @@ typedef struct {
     uint32_t backdrop_color;    /* 0xAABBGGRR; its alpha is the peak opacity at t==1, multiplied by t */
     nt_ui_layer_t layer;        /* draw layer for backdrop + panel element data */
     uint8_t flags;              /* LISTEN_ESC | CLOSE_ON_BACKDROP */
-    int16_t backdrop_close_pad; /* clicks within this px margin around the panel do NOT close — avoids accidental close on near-panel taps */
+    int16_t backdrop_close_pad; /* px the panel's hit area grows by: a press there is on the panel and does NOT close (near-panel taps) */
 } nt_ui_modal_style_t;
 _Static_assert(sizeof(nt_ui_modal_style_t) == 36, "nt_ui_modal_style_t stable ABI (1 float + 2 anim[12] + 1 u32 + 2 u8 + 1 int16)");
 

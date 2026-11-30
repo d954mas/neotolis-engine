@@ -350,7 +350,7 @@ static bool gesture_owned(const nt_ui_context_t *ctx, uint32_t id) {
 static void scroll_take(nt_ui_context_t *ctx, uint32_t id, uint32_t self) {
     for (uint32_t j = 0; j < ctx->frame_pointer_count; ++j) {
         if (j != self && ctx->captures[j].active_id == id) {
-            nt_ui_internal_capture_drop(&ctx->captures[j]);
+            ctx->captures[j].active_id = 0U;
             ctx->captures[j].pending_scroll = 0U;
         }
     }
@@ -414,9 +414,8 @@ static void gesture_claim(nt_ui_context_t *ctx, uint32_t i, gesture_link_t link,
     }
     link.s->flags &= (uint8_t)~NT_UI_SCROLL_FLAG_SCROLL_TO;
     link.s->bar_axis = 0U;
-    nt_ui_internal_capture_drop(cap); /* the pressed widget's tap ends: its step reads lost, no click */
-    cap->active_id = link.id;
-    cap->hold_live = false; /* a claim is not a press: the slot's hold belongs to an earlier one */
+    cap->active_id = link.id; /* the pressed widget's tap ends: its step reads it no longer pressed, no click */
+    cap->hold_live = false;   /* a claim is not a press: the slot's hold belongs to an earlier one */
 }
 
 /* Pending gesture: the strongest crossing wins; on a tie the pressed widget, then the inner scroll.

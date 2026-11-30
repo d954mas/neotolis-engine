@@ -96,7 +96,7 @@ static void test_scene_press_moved_onto_a_button_stays_the_games(void) {
     TEST_ASSERT_FALSE(s_e2e_b.clicked || s_e2e_b.released_now);
 }
 
-/* A platform cancel through nt_input ends the press: the widget reads lost, no release and no click. */
+/* A platform cancel through nt_input ends the press: the widget reads it no longer pressed, no release and no click. */
 static void test_cancel_through_nt_input_clicks_nothing(void) {
     nt_input_init();
     nt_input_feed(nt_test_mouse(50.0F, 50.0F, 0));
@@ -107,8 +107,7 @@ static void test_cancel_through_nt_input_clicks_nothing(void) {
     TEST_ASSERT_TRUE(s_e2e_a.pressed_now);
     nt_input_feed(nt_test_mouse_cancel());
     e2e_frame();
-    TEST_ASSERT_TRUE(s_e2e_a.lost);
-    TEST_ASSERT_FALSE_MESSAGE(s_e2e_a.released_now, "a cancel is no release");
+    TEST_ASSERT_FALSE_MESSAGE(s_e2e_a.pressed || s_e2e_a.released_now, "a cancel is no release");
     TEST_ASSERT_FALSE(s_e2e_a.clicked);
     e2e_frame();
     TEST_ASSERT_FALSE(s_e2e_a.pressed || s_e2e_a.clicked);
@@ -2089,6 +2088,26 @@ static void hint_frame(nt_ui_context_t *back, const nt_pointer_t *front_p, const
     nt_ui_end(back);
 }
 
+/* A press that focuses a field sets its hint in that frame, though the field reads keys from the next one. */
+static void test_keyboard_hint_on_the_focus_frame(void) {
+    char buf[32] = {0};
+    const nt_ui_input_props_t props = {.keyboard = NT_UI_KB_NUMERIC};
+    s_hint = NT_TEXT_INPUT_TEXT;
+    nt_pointer_t p = IDLE_PTR;
+    for (int f = 0; f < 3; ++f) {
+        if (f == 2) {
+            p = ui_fx_pointer(IN_X + PAD_X + 1.0F, IN_Y + (IN_H * 0.5F), true, true, false);
+        }
+        ui_fx_frame_begin(s_fx.ctx, &p);
+        CLAY({.id = CLAY_ID("root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = IN_X, .y = IN_Y}}}) {
+            (void)nt_ui_input_text(s_fx.ctx, NULL, 0, nt_ui_id("hint_field"), buf, 32U, &props, &s_style, &s_field_decl, true, NULL);
+        }
+        nt_ui_end(s_fx.ctx);
+    }
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, nt_ui_id("hint_field")));
+    TEST_ASSERT_EQUAL_INT(NT_TEXT_INPUT_NUMERIC, s_hint);
+}
+
 /* Focused fields in two contexts: the hint is the one of the field that owns the keys, not of the last declared. */
 static void test_keyboard_hint_follows_the_key_owner(void) {
     const nt_ui_create_desc_t desc = nt_ui_create_desc_defaults();
@@ -2193,6 +2212,7 @@ int main(void) {
     RUN_TEST(test_cancelled_list_tap_keeps_focus);
     RUN_TEST(test_one_esc_acts_in_one_context);
     RUN_TEST(test_keyboard_hint_follows_the_key_owner);
+    RUN_TEST(test_keyboard_hint_on_the_focus_frame);
     RUN_TEST(test_slider_drag_in_a_list_blurs_the_field);
     RUN_TEST(test_cancel_through_nt_input_clicks_nothing);
     RUN_TEST(test_scene_press_moved_onto_a_button_stays_the_games);

@@ -548,16 +548,15 @@ nt_ui_bbox_t nt_ui_get_bbox(const nt_ui_context_t *ctx, uint32_t id);
  *   - additional fingers landing on a captured widget are silently ignored
  *   - a pointer bound to one widget is invisible to all other widgets
  * Aggregated interaction_t.hovered = any pointer over; pressed/released/clicked
- * track the single owner pidx. pointer_id and the positions are the owning pointer's,
+ * track the single owner pidx. pointer and the positions are the owning pointer's,
  * else the right-clicking one's, else the first hovering one's, else the primary's;
- * distance is the first hovering one's. */
+ * distance is the right-clicking one's when no pointer holds the widget, else the first hovering one's. */
 /* This-frame pointer vs PREVIOUS-frame bbox (1-frame IM lag). */
 typedef struct {
     bool hovered;           /* the pointer's target is this widget; for its holder, the target lies in it */
     bool pressed;           /* currently captured (held) */
     bool pressed_now;       /* press began this frame */
     bool released_now;      /* the capture ended this frame on its real release (also off-widget), not cancelled */
-    bool lost;              /* the capture ended this frame any other way: a cancelled release, or nt_ui_begin dropped it */
     bool clicked;           /* released_now while hovered -> one-shot */
     bool double_clicked;    /* step only: 2nd press within the dbl window+radius -> one-shot */
     bool gesture_pending;   /* an enclosing scroll may still take this press: hold off value changes; a pending release is a tap */
@@ -567,7 +566,7 @@ typedef struct {
     float press_pos[2];     /* where press began (UI-space) */
     float pos[2];           /* current pointer pos (UI-space) */
     float drag_dx, drag_dy; /* = pos - press_pos (convenience) */
-    uint32_t pointer_id;    /* which pointer captured (multitouch) */
+    uint32_t pointer;       /* the frame slot (index into nt_ui_frame_desc_t.pointers) the fields above read */
     float distance;         /* 3D ctx: world distance (near-plane-relative) to this widget; 0 in 2D */
 } nt_ui_interaction_t;
 
