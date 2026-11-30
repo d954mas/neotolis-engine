@@ -14,6 +14,7 @@ type InputSnapshot = {
 declare global {
   interface Window {
     __blurTouch?: InputSnapshot;
+    __cursorFrames?: [InputSnapshot, InputSnapshot];
     __nt?: {
       ready: boolean;
       input_buffer(): string;
@@ -295,33 +296,37 @@ test('locked motion scales browser deltas by DPR and the first unlocked position
     () => window.__nt!.cursor_mode(2), { once: true }));
   await page.mouse.click(50, 50);
   await page.waitForFunction(() => window.__nt!.input_poll().lock === 2);
-  const sample = page.evaluate(() => new Promise<number[]>((resolve) => {
+  const sample = await page.evaluateHandle(() => {
+    const values: number[] = [];
     function moved(event: PointerEvent) {
       if (!event.movementX && !event.movementY) return; // The first packet after capture can establish the origin.
       document.removeEventListener('pointermove', moved);
       const { dpr, dx, dy } = window.__nt!.input_poll();
-      resolve([dpr, dx, dy, event.movementX * dpr, event.movementY * dpr]);
+      values.push(dpr, dx, dy, event.movementX * dpr, event.movementY * dpr);
     }
     document.addEventListener('pointermove', moved);
-  }));
+    return values;
+  });
   await page.mouse.move(90, 30, { steps: 4 });
-  const [dpr, dx, dy, expectedX, expectedY] = await sample;
+  const [dpr, dx, dy, expectedX, expectedY] = await sample.jsonValue();
   expect(dpr).toBe(2);
   expect(dx).toBeCloseTo(expectedX);
   expect(dy).toBeCloseTo(expectedY);
-  await page.mouse.down();
-  await page.waitForFunction(() => window.__nt!.input_poll().pointers[0].down === 1);
-  const unlocked = await page.evaluate(() => new Promise<InputSnapshot>((resolve) => {
+  await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!;
-    // The DOM has unlocked, but the engine's pointerlockchange listener has not run yet.
-    document.addEventListener('pointerlockchange', () => {
+    canvas.addEventListener('pointerdown', () => {
+      const held = window.__nt!.input_poll();
+      document.exitPointerLock();
+      // The DOM has unlocked, but the engine's pointerlockchange listener has not run yet.
       canvas.dispatchEvent(new PointerEvent('pointerup', {
         pointerType: 'mouse', pointerId: 1, clientX: 150, clientY: 130, buttons: 0, bubbles: true,
       }));
-    }, { capture: true, once: true });
-    document.addEventListener('pointerlockchange', () => resolve(window.__nt!.input_poll()), { once: true });
-    document.exitPointerLock();
-  }));
+      window.__cursorFrames = [held, window.__nt!.input_poll()];
+    }, { once: true });
+  });
+  await page.mouse.down();
+  const [held, unlocked] = await page.evaluate(() => window.__cursorFrames!);
+  expect(held.pointers[0]).toMatchObject({ down: 1, pressed: 1 });
   expect(unlocked.lock).toBe(0);
   expect(unlocked.pointers[0]).toMatchObject({ x: 150 * dpr, y: 130 * dpr, down: 0, released: 1 });
   expect([unlocked.dx, unlocked.dy]).toEqual([0, 0]);
@@ -349,20 +354,23 @@ test('blur releases a locked button and discards movement queued for the same po
     () => window.__nt!.cursor_mode(2), { once: true }));
   await page.mouse.click(50, 50);
   await page.waitForFunction(() => window.__nt!.input_poll().lock === 2);
-  await page.mouse.down();
-  await page.waitForFunction(() => window.__nt!.input_poll().pointers[0].down === 1);
-  const { before, after } = await page.evaluate(() => {
+  await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!;
-    const move = () => canvas.dispatchEvent(new PointerEvent('pointermove', {
-      pointerType: 'mouse', pointerId: 1, movementX: 11, movementY: -7, buttons: 1, bubbles: true,
-    }));
-    window.__nt!.input_poll();
-    move();
-    const before = window.__nt!.input_poll();
-    move();
-    canvas.blur();
-    return { before, after: window.__nt!.input_poll() };
+    canvas.addEventListener('pointerdown', () => {
+      const move = () => canvas.dispatchEvent(new PointerEvent('pointermove', {
+        pointerType: 'mouse', pointerId: 1, movementX: 11, movementY: -7, buttons: 1, bubbles: true,
+      }));
+      window.__nt!.input_poll();
+      move();
+      const before = window.__nt!.input_poll();
+      move();
+      canvas.blur();
+      window.__cursorFrames = [before, window.__nt!.input_poll()];
+    }, { once: true });
   });
+  await page.mouse.down();
+  const [before, after] = await page.evaluate(() => window.__cursorFrames!);
+  expect(before.pointers[0].down).toBe(1);
   expect([before.dx, before.dy]).toEqual([11 * before.dpr, -7 * before.dpr]);
   expect(after.lock).toBe(0);
   expect([after.dx, after.dy]).toEqual([0, 0]);
