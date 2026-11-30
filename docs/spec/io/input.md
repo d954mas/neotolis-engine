@@ -28,8 +28,11 @@ may keep the canvas focused across an app or tab switch.
 
 Request `NT_CURSOR_NORMAL`, `NT_CURSOR_HIDDEN` or `NT_CURSOR_LOCKED` with
 `nt_window_set_cursor_mode`. Hidden mode keeps absolute input. Read `g_nt_input.mouse_lock` after
-the usual poll: unlocked, pending, locked or denied. On the web, request lock in response to
-a user gesture while transient activation is live. The browser can deny the request or exit on Escape.
+the usual poll: unlocked, pending, locked or denied. A web game can request lock from its update.
+If the browser needs a fresh gesture, the request stays pending until the next real mouse press,
+pointer release, click or eligible key press on the canvas. A quick click may finish before the update,
+so another gesture may be needed. A refusal during that gesture reports denied. Escape, focus loss
+or selecting normal or hidden mode cancels a pending request. The browser can also unlock on Escape.
 On native, the game handles Escape. Losing focus ends capture on either platform. Windows checks
 OS confinement. Other native backends report GLFW's result. On Wayland, locked means GLFW sent
 the request. The compositor can defer, ignore or revoke it without GLFW notifying the game.

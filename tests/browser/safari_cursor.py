@@ -1,0 +1,28 @@
+"""Exercise native macOS Safari with the same WASM demo used by Chromium."""
+
+from selenium import webdriver
+from selenium.webdriver.common.actions.action_builder import ActionBuilder
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.support.ui import WebDriverWait
+
+
+with webdriver.Safari() as browser:
+    print("Safari", browser.capabilities["browserVersion"], flush=True)
+    browser.get("http://localhost:8123/ui_3d_demo/index.html")
+    wait = WebDriverWait(browser, 15)
+    wait.until(lambda d: d.execute_script("return typeof Module?.ntSetCursorMode === 'function'"))
+    canvas = browser.find_element(By.ID, "canvas")
+    for _ in range(2):
+        press = ActionBuilder(browser)
+        press.pointer_action.move_to(canvas)
+        press.pointer_action.pointer_down(button=2)
+        press.perform()
+        # Let the game request the lock from its own frame while the button is held.
+        browser.execute_async_script("const done = arguments[0]; requestAnimationFrame(() => requestAnimationFrame(done))")
+        release = ActionBuilder(browser)
+        release.pointer_action.pointer_up(button=2)
+        release.perform()
+        wait.until(lambda d: d.execute_script("return document.pointerLockElement === arguments[0]", canvas))
+        canvas.send_keys(Keys.ESCAPE)
+        wait.until(lambda d: d.execute_script("return !document.pointerLockElement"))

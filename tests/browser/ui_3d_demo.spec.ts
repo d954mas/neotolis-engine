@@ -31,6 +31,8 @@ test('mouselook has the same turn at DPR 1 and 2 and stops on Escape', async ({ 
       await page.waitForFunction(() => !document.pointerLockElement);
       await page.mouse.move(150, 120);
       expect((await scene()) === turned).toBe(true);
+      await page.mouse.click(80, 70, { button: 'right' });
+      await page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas'));
     } finally {
       await page.close();
     }

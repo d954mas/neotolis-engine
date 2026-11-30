@@ -690,6 +690,13 @@ jobs:
           test -f build/tests/browser/app/wasm-debug/assets/ui_showcase.ntpack
           test -f build/tests/browser/app/wasm-debug/assets/basis_fixture.ntpack
 
+      - uses: actions/upload-artifact@v7
+        if: matrix.part == 'smoke'
+        with:
+          name: safari-ui-3d-demo
+          path: build/examples/ui_3d_demo/wasm-debug
+          retention-days: 1
+
       - name: Cache Playwright browsers
         uses: actions/cache@v6
         with:
@@ -741,6 +748,27 @@ jobs:
             (cd tests/browser && NT_SHOWCASE_DIR="$GITHUB_WORKSPACE/build/tests/browser/app/$name" NT_SHOWCASE_PORT=8430 NT_DIAGNOSTICS_PRESET="$name" NT_DIAGNOSTICS_LOG=1 NT_DIAGNOSTICS_UI="$ui" NT_DIAGNOSTICS_GPU="$gpu" NT_DIAGNOSTICS_METRICS=0 NT_DIAGNOSTICS_TIMER_BASE=4294967296 npx playwright test diagnostics.spec.ts context_loss.spec.ts $pass_specs --project=chromium --workers=1)
           done
   # #endregion
+
+  safari-cursor:
+    name: Safari mouse capture
+    runs-on: macos-15
+    needs: browser-test
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tests/browser
+      - uses: actions/download-artifact@v8
+        with:
+          name: safari-ui-3d-demo
+          path: build/examples/ui_3d_demo/wasm-debug
+      - run: |
+          sudo safaridriver --enable
+          python3 -m venv "$RUNNER_TEMP/safari"
+          "$RUNNER_TEMP/safari/bin/pip" install -q selenium==4.39.0
+          node tests/browser/serve.mjs &
+          trap 'kill $!' EXIT
+          "$RUNNER_TEMP/safari/bin/python" tests/browser/safari_cursor.py
 
   deploy:
     name: Deploy

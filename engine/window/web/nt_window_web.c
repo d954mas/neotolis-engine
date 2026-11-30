@@ -383,7 +383,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
 EM_JS(void, nt_window_web_register_cursor, (void), {
     var canvas = Module['canvas'];
     var UNLOCKED = 0, PENDING = 1, LOCKED = 2, DENIED = 3;
-    var lockState = UNLOCKED, request = null, exiting = false;
+    var lockState = UNLOCKED, request = null, exiting = false, outsideGesture = false;
     function reportLock(state) {
         if (lockState !== state) Module['_nt_window_web_on_input'](11, state, 0, 0, 0, 0, 0);
         lockState = state;
@@ -404,18 +404,26 @@ EM_JS(void, nt_window_web_register_cursor, (void), {
             reportLock(ownsLock() ? LOCKED : (granted ? UNLOCKED : DENIED));
         }
     }
-    function acquireLock() {
-        if (ownsLock() && !exiting) {
-            reportLock(LOCKED);
-            return;
-        }
-        reportLock(PENDING);
+    function failed(error) {
+        // WebKit can require the event handler itself even while transient activation is live.
+        if (lockState === PENDING && outsideGesture && (!error || error.name === "NotAllowedError")) request = null;
+        else finishRequest(false);
+    }
+    function isGesture(e) {
+        return e && e.isTrusted && (e.type === "pointerup" || e.type === "click" ||
+            (e.type === "pointerdown" && e.pointerType === "mouse") ||
+            (e.type === "keydown" && e.key !== "Escape" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey));
+    }
+    function requestLock(gesture) {
         if (request || exiting) return;
+        if (!canvas.requestPointerLock) { finishRequest(false); return; }
+        if (!gesture && !(navigator.userActivation && navigator.userActivation.isActive)) return;
+        outsideGesture = !gesture;
         try {
             request = canvas.requestPointerLock() || true;
-            if (request !== true) request.then(function() { finishRequest(true); }, function() { finishRequest(false); });
+            if (request !== true) request.then(function() { finishRequest(true); }, failed);
         } catch (error) {
-            finishRequest(false);
+            failed(error);
         }
     }
     function releaseLock() {
@@ -426,11 +434,20 @@ EM_JS(void, nt_window_web_register_cursor, (void), {
         }
         reportLock(UNLOCKED);
     }
+    function onGesture(e) {
+        if (lockState !== PENDING || !e.isTrusted) return;
+        if (e.type === "keydown" && e.key === "Escape") releaseLock();
+        else if (isGesture(e)) requestLock(true);
+    }
+    canvas.addEventListener("pointerdown", onGesture);
+    canvas.addEventListener("pointerup", onGesture);
+    canvas.addEventListener("click", onGesture);
+    canvas.addEventListener("keydown", onGesture);
     document.addEventListener("pointerlockchange", function() {
         Module['ntRestoreMouseCapture']();
         if (exiting && !ownsLock()) {
             exiting = false;
-            if (lockState === PENDING) acquireLock();
+            if (lockState === PENDING) requestLock(false);
         } else if (request === true) {
             finishRequest(true); // Older browsers signal completion only through document events.
         } else {
@@ -438,12 +455,16 @@ EM_JS(void, nt_window_web_register_cursor, (void), {
         }
     });
     document.addEventListener("pointerlockerror", function() {
-        if (request === true) finishRequest(false);
+        if (request === true) failed();
     });
     Module['ntSetCursorMode'] = function(mode) {
         canvas.style.cursor = mode === 1 ? "none" : "";
-        if (mode === 2) acquireLock();
-        else releaseLock();
+        if (mode !== 2) releaseLock();
+        else if (ownsLock() && !exiting) reportLock(LOCKED);
+        else if (lockState !== PENDING) {
+            reportLock(PENDING);
+            requestLock(isGesture(window.event));
+        }
     };
     Module['ntSyncCursorLock'] = syncLock;
     function blur() {
