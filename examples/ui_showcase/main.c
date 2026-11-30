@@ -353,9 +353,8 @@ typedef struct {
  * (right-click anywhere in the tab) and a ZONE menu bound to a panel (right-click only over it). */
 typedef struct {
     /* One game-owned menu each, kept across frames; zero-init is the closed state. */
-    nt_ui_menu_t global_menu; /* opens on a right-click outside the panel */
+    nt_ui_menu_t global_menu; /* opens on a right-click on the tab's background outside the panel */
     nt_ui_menu_t zone_menu;   /* opens on a right-click or long-press over the panel */
-    bool right_armed;         /* a game right-click is in progress: armed by its press, fired by its release */
     const char *last_chosen;  /* readout label of the last chosen row; points at the row's static literal (NULL = none) */
     bool show_grid;           /* checkmark-toggle row state (global menu) */
     uint8_t opacity_pct;      /* custom-row state the inner "reset" button restores to 100 */
@@ -499,9 +498,10 @@ static uint32_t s_id_events_fill;                           /* hold progress fil
 static uint32_t s_id_radial_hold;                           /* radial tab: hold-to-confirm button */
 static uint32_t s_id_dd_fruit, s_id_dd_city, s_id_dd_color; /* combo triggers (color = custom swatch) */
 static uint32_t s_id_tip_a, s_id_tip_b, s_id_tip_c;         /* tooltip targets */
-static uint32_t s_id_menu_global;                           /* global context menu (right-click anywhere) */
+static uint32_t s_id_menu_global;                           /* global context menu (right-click the Menu tab's background) */
 static uint32_t s_id_menu_zone;                             /* zone context menu (bound to a panel) */
 static uint32_t s_id_menu_panel;                            /* the zone panel the zone menu binds to (opens only over it) */
+static uint32_t s_id_menu_bg;                               /* the Menu tab's background the global menu binds to */
 static uint32_t s_id_menu_opacity_btn;                      /* inner button on the zone menu's not-activatable custom row */
 static uint32_t s_id_tabs_demo_base;                        /* begin/end-core demo strip: tabs salt from this + index */
 static bool s_ids_ready;
@@ -1072,7 +1072,8 @@ static void init_styles(void) {
     s_menu_dark.panel_tint = 0xFFFFFFFFU;
     s_menu_dark.arrow = s_arrow_right_ref;
     s_menu_dark.arrow_tint = 0xFFE8F0FCU;
-    s_menu_dark.text_disabled = 0xFF6E7682U; /* muted slate: legible on the LIGHT slice9 panel (default grey blends in) */
+    s_menu_dark.checkmark = s_tabs_icon_sel_ref; /* the showcase font has no U+2713 for the text fallback */
+    s_menu_dark.text_disabled = 0xFF6E7682U;     /* muted slate: legible on the LIGHT slice9 panel (default grey blends in) */
     s_menu_light = s_menu_dark;
     s_menu_light.bg_color = 0xFFFFFFFFU;
     s_menu_light.item_hover_color = 0xFFDCE6F4U;
@@ -1555,7 +1556,7 @@ static void render_vlist(nt_ui_context_t *ctx, tab_state_t *st) {
 
         /* Horizontal 10k-cell strip. */
         const nt_ui_vlist_range_t rx = nt_ui_vlist_begin(ctx, NULL, s_id_vlist_x, (uint32_t)VLIST_COUNT, col_w, NT_UI_AXIS_X, &vstyle,
-                                                         &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(640), CLAY_SIZING_FIXED(80)}, .padding = CLAY_PADDING_ALL(6)},
+                                                         &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(80)}, .padding = CLAY_PADDING_ALL(6)},
                                                                                     .backgroundColor = g_current->bg,
                                                                                     .cornerRadius = CLAY_CORNER_RADIUS(8)});
         for (uint32_t i = rx.first; i <= rx.last; ++i) {
@@ -3168,54 +3169,41 @@ static void render_menu_zone(nt_ui_context_t *ctx, tab_state_t *st) {
 static void render_menu(nt_ui_context_t *ctx, tab_state_t *st) {
     char buf[64];
 
-    nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT),
-                "Right-click the panel -> ZONE menu (Edit panel / Duplicate / Move to...); right-click anywhere else -> GLOBAL menu (New / Open recent... / Quit). Click outside / Esc closes.",
-                g_current->caption);
-    nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Opening one closes the other. Hover the submenu row to fly it out; arrows/Enter navigate.", g_current->caption);
+    /* The tab's background owns the GLOBAL menu, as Dear ImGui's BeginPopupContextWindow: the zone panel, declared
+     * inside it, is front-most and takes its own right-clicks. */
+    CLAY({.id = (Clay_ElementId){.id = s_id_menu_bg}, .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 10}}) {
+        nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT),
+                    "Right-click the panel -> ZONE menu (Edit panel / Duplicate / Move to...); right-click anywhere else -> GLOBAL menu (New / Open recent... / Quit). Click outside / Esc closes.",
+                    g_current->caption);
+        nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Opening one closes the other. Hover the submenu row to fly it out; arrows/Enter navigate.", g_current->caption);
 
-    /* ZONE menu: a visible panel the menu binds to, so a right-click / long-press opens it ONLY over this
-     * panel. The game owns the panel's step (long-press gesture for touch) and decides when each menu opens. */
-    CLAY({.id = (Clay_ElementId){.id = s_id_menu_panel},
-          .layout = {.sizing = {CLAY_SIZING_FIXED(520), CLAY_SIZING_FIXED(220)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
-          .backgroundColor = g_current->panel_alt,
-          .cornerRadius = CLAY_CORNER_RADIUS(10),
-          .border = {.color = g_current->border, .width = {1, 1, 1, 1, 0}}}) {
-        nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Zone menu: right-click the panel = (re)open here", g_current->body);
+        /* ZONE menu: a visible panel the menu binds to, so a right-click / long-press opens it ONLY over this
+         * panel. The game owns the panel's step (long-press gesture for touch) and decides when each menu opens. */
+        CLAY({.id = (Clay_ElementId){.id = s_id_menu_panel},
+              .layout = {.sizing = {CLAY_SIZING_FIXED(520), CLAY_SIZING_FIXED(220)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
+              .backgroundColor = g_current->panel_alt,
+              .cornerRadius = CLAY_CORNER_RADIUS(10),
+              .border = {.color = g_current->border, .width = {1, 1, 1, 1, 0}}}) {
+            nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Zone menu: right-click the panel = (re)open here", g_current->body);
+        }
+
+        (void)snprintf(buf, sizeof buf, "last chosen: %s", st->menu.last_chosen ? st->menu.last_chosen : "(none)");
+        nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), buf, g_current->body);
     }
     const nt_ui_interaction_t zone_ev = nt_ui_step(ctx, s_id_menu_panel, NULL);
+    const nt_ui_interaction_t bg_ev = nt_ui_step(ctx, s_id_menu_bg, NULL);
 
-    /* A right-click on the panel opens the zone menu, also through an open menu's catcher (its press closes that
-     * menu, its release lands on the panel), but not through the confirm modal, whose backdrop press swallows the
-     * gesture. Opening one menu closes the other. */
-    const bool held = nt_ui_hold_crossed(&zone_ev, 0.5F);
-    /* The global menu is the game's own right-click, read from nt_input: a right press the UI does not take (no
-     * widget, overlay or inspector under it) and that joins no left drag arms it; its own release fires it unless
-     * the platform cancelled it. The frame passes the primary pointer alone, so it is frame slot 0. */
-    const nt_pointer_t *pointer = &g_nt_input.pointers[g_nt_input.primary];
-    const nt_button_state_t right = pointer->buttons[NT_BUTTON_RIGHT];
-    if (right.is_pressed) {
-        st->menu.right_armed = !pointer->buttons[NT_BUTTON_LEFT].is_down && !nt_ui_wants_pointer(ctx, 0U);
-    } else if (pointer->buttons[NT_BUTTON_LEFT].is_pressed) {
-        st->menu.right_armed = false; /* a left press joins the gesture: it is no right-click */
-    }
-    const bool game_right = st->menu.right_armed && right.is_released && !pointer->cancelled;
-    if (right.is_released) {
-        st->menu.right_armed = false;
-    }
-    float pos[2];
-    nt_ui_screen_to_layout(ctx, (const float[2]){pointer->x, pointer->y}, pos);
-    if (held || zone_ev.right_clicked) {
+    /* A right press that closes an open menu on its catcher still right-clicks what lies under it on release, so one
+     * gesture reopens a menu there; the confirm modal's backdrop swallows the whole gesture. */
+    if (nt_ui_hold_crossed(&zone_ev, 0.5F) || zone_ev.right_clicked) {
         nt_ui_menu_open(&st->menu.zone_menu, ctx, s_id_menu_zone, zone_ev.pos[0], zone_ev.pos[1]); /* a hold opens under its finger */
-    } else if (game_right) {
-        nt_ui_menu_open(&st->menu.global_menu, ctx, s_id_menu_global, pos[0], pos[1]);
+    } else if (bg_ev.right_clicked) {
+        nt_ui_menu_open(&st->menu.global_menu, ctx, s_id_menu_global, bg_ev.pos[0], bg_ev.pos[1]);
     }
 
     /* Render both menus; at most one is open. Rows report activation inline. */
     render_menu_global(ctx, st);
     render_menu_zone(ctx, st);
-
-    (void)snprintf(buf, sizeof buf, "last chosen: %s", st->menu.last_chosen ? st->menu.last_chosen : "(none)");
-    nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), buf, g_current->body);
 }
 
 /* Tabs tab: the nt_ui_tabbar begin/end CORE dogfooded. The engine owns each tab's styled per-state bg
@@ -3474,6 +3462,7 @@ static void ensure_ids(void) {
     s_id_menu_global = nt_ui_id("showcase/menu_global");
     s_id_menu_zone = nt_ui_id("showcase/menu_zone");
     s_id_menu_panel = nt_ui_id("showcase/menu_panel");
+    s_id_menu_bg = nt_ui_id("showcase/menu_bg");
     s_id_menu_opacity_btn = nt_ui_id("showcase/menu_opacity_btn");
     s_ids_ready = true;
 }
@@ -3571,11 +3560,11 @@ static void declare_content(nt_ui_context_t *ctx) {
         /* Source reference: a dim "link" style distinct from body/caption copy. */
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), e->code_url, g_current->link);
 
-        /* Vertical scroll bounds the content to the card height; the inner column FITs (grows taller
-         * than the viewport on tall tabs -> scrolls). AUTO_HIDE (not ALWAYS): tabs whose content fits
+        /* Vertical scroll bounds the content to the card height; the inner column GROWs (fills the card, so a
+         * tab's background element covers it; taller content scrolls). AUTO_HIDE (not ALWAYS): tabs whose content fits
          * (e.g. Sliders) must not show a dead, full-thumb phantom bar — match the props-panel sibling. */
         nt_ui_scroll_begin(ctx, NULL, s_id_stage_scroll, g_current->scroll_hide, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}});
-        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 10}}) { e->render(ctx, &s_state); }
+        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 10}}) { e->render(ctx, &s_state); }
         nt_ui_scroll_end(ctx);
     }
 }

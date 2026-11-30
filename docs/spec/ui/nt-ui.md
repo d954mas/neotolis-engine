@@ -905,8 +905,10 @@ does not dismiss it. Menu rules:
   open; otherwise not while the pointer is over the child panel, after up to
   twice `NT_UI_MENU_AIM_FALLBACK_SECS` inside the triangle toward the child's
   near edge, and after `NT_UI_MENU_AIM_FALLBACK_SECS` elsewhere, also off the
-  rows or outside the window. A level highlights one row: the focused row on its
-  level, the open parent on every other level.
+  rows or outside the window. A press on a level's panel outside its rows (a
+  separator, padding) changes nothing; the pointer moving onto another row
+  switches the open child, as Win32 and macOS menus. A level highlights one row:
+  the focused row on its level, the open parent on every other level.
 - *M4 Activation* (a click, or Enter) closes the whole menu at once, before
   the row returns true. A leaf activates in its own call (a click, or Enter
   while focused); a parent click, the hover and the aim corridor act in
