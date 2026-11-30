@@ -296,15 +296,17 @@ test('locked motion scales browser deltas by DPR and the first unlocked position
   await page.mouse.click(50, 50);
   await page.waitForFunction(() => window.__nt!.input_poll().lock === 2);
   const sample = page.evaluate(() => new Promise<number[]>((resolve) => {
-    document.addEventListener('pointermove', (event) => {
+    function moved(event: PointerEvent) {
+      if (!event.movementX && !event.movementY) return; // The first packet after capture can establish the origin.
+      document.removeEventListener('pointermove', moved);
       const { dpr, dx, dy } = window.__nt!.input_poll();
       resolve([dpr, dx, dy, event.movementX * dpr, event.movementY * dpr]);
-    }, { once: true });
+    }
+    document.addEventListener('pointermove', moved);
   }));
-  await page.mouse.move(90, 30);
+  await page.mouse.move(90, 30, { steps: 4 });
   const [dpr, dx, dy, expectedX, expectedY] = await sample;
   expect(dpr).toBe(2);
-  expect(Math.abs(dx) + Math.abs(dy)).toBeGreaterThan(0);
   expect(dx).toBeCloseTo(expectedX);
   expect(dy).toBeCloseTo(expectedY);
   await page.mouse.down();

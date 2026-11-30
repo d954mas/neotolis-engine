@@ -49,7 +49,7 @@ to do after denial.
 
 `nt_key_t` names physical keys, independent of the layout: letters, top-row digits, arrows,
 Space/Enter/Escape/Tab/Backspace, left and right Shift/Ctrl/Alt/Meta (Meta is Cmd on macOS),
-F1РІР‚вЂњF12, Delete/Insert/Home/End/PageUp/PageDown, the punctuation keys and the numpad. Each platform
+F1–F12, Delete/Insert/Home/End/PageUp/PageDown, the punctuation keys and the numpad. Each platform
 maps its own key codes to it by name (web: `KeyboardEvent.code`; native: GLFW keys); a key outside
 the set is not reported. macOS sends no keyup for a key released while Cmd is held, so on web
 Cmd's release also releases the keys pressed with it.
