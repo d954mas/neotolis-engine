@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 project(neotolis-engine LANGUAGES C)
+if(PROJECT_IS_TOP_LEVEL)
+    include(cmake/nt_toolchain_check.cmake)
+endif()
 
 # Engine root — use instead of CMAKE_SOURCE_DIR for paths to deps/
 # (CMAKE_SOURCE_DIR points to the top-level project, not engine root when used as submodule)
@@ -167,14 +170,6 @@ if(EMSCRIPTEN)
     if(NT_WASM_CLOSURE)
         add_link_options(--closure 1)
     endif()
-
-    # Opt-in web GL debug (NT_GFX_WEB_GL_DEBUG): link-time GL glue validation + per-call logging.
-    if(NT_GFX_WEB_GL_DEBUG)
-        add_link_options(-sGL_ASSERTIONS=1 -sGL_DEBUG=1)
-    endif()
-
-    # The GL backend creates a WebGL2 context and nothing falls back to WebGL1.
-    add_link_options(-sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2)
 
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         add_link_options(-sASSERTIONS=2 -gsource-map)

@@ -6,7 +6,7 @@
  * click hit-test lands on a codepoint boundary; Tab/Esc arbitrate focus across two
  * fields; the generic dblclick/longpress primitive reports edges.
  *
- * Determinism: a stub font with nt_font_test_set_metrics returns tofu advance =
+ * Determinism: a stub font with a glyph-free FONT payload returns tofu advance =
  * size/2 per codepoint, so caret math is exact. Typed chars and physical keys are
  * fed as input events and published by the poll. */
 
@@ -105,7 +105,6 @@ static void init_style(void) {
     s_style.placeholder.font_id = 0;
     s_style.placeholder.font_size = FONT_SIZE;
     s_style.pad_x = PAD_X;
-    s_style.pad_y = 4.0F;
     s_style.caret_blink_rate = 0.0F;     /* always-on caret -> deterministic render */
     memset(&s_props, 0, sizeof s_props); /* zero-init = plain text field (no filter/mask, default keyboard) */
 }
@@ -114,7 +113,7 @@ void setUp(void) {
     nt_test_assert_install();
     nt_input_init(); /* clean input state per test */
     ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
-    nt_font_test_set_metrics(s_fx.stub_font, 1000, 800, -200, 1000); /* tofu advance = size/2 */
+    ui_walker_fixture_fill_stub_font(&s_fx); /* tofu advance = size/2 */
     init_style();
 }
 
@@ -277,15 +276,14 @@ static void two_field_frame(const nt_pointer_t *p, uint32_t id_a, char *a, uint3
     nt_ui_end(s_fx.ctx);
 }
 
-/* One frame with three stacked fields (A, B, C). B's enabled state is a parameter so Tab-through-disabled
- * can be exercised. All buffers are char[32]. */
-static void three_field_frame(const nt_pointer_t *p, uint32_t ia, char *a, uint32_t ib, char *b, bool b_enabled, uint32_t ic, char *c) {
+/* One frame with three stacked fields (A, B, C), each independently enabled. All buffers are char[32]. */
+static void three_field_frame(const nt_pointer_t *p, uint32_t ia, char *a, bool a_enabled, uint32_t ib, char *b, bool b_enabled, uint32_t ic, char *c, bool c_enabled) {
     ui_frame_begin(s_fx.ctx, 800.0F, 600.0F, 0.016F, p, 1, 0);
     CLAY({.id = CLAY_ID("root3"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = IN_X, .y = IN_Y}}}) {
         CLAY({.id = CLAY_ID("col3"), .layout = {.layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
-            (void)nt_ui_input_text(s_fx.ctx, NULL, 0, ia, a, 32U, &s_props, &s_style, &s_field_decl, true, NULL);
+            (void)nt_ui_input_text(s_fx.ctx, NULL, 0, ia, a, 32U, &s_props, &s_style, &s_field_decl, a_enabled, NULL);
             (void)nt_ui_input_text(s_fx.ctx, NULL, 0, ib, b, 32U, &s_props, &s_style, &s_field_decl, b_enabled, NULL);
-            (void)nt_ui_input_text(s_fx.ctx, NULL, 0, ic, c, 32U, &s_props, &s_style, &s_field_decl, true, NULL);
+            (void)nt_ui_input_text(s_fx.ctx, NULL, 0, ic, c, 32U, &s_props, &s_style, &s_field_decl, c_enabled, NULL);
         }
     }
     nt_ui_end(s_fx.ctx);
@@ -451,7 +449,7 @@ static void test_focus_tab_esc(void) {
     TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, id_a));
     TEST_ASSERT_FALSE(nt_ui_input_focused(s_fx.ctx, id_b));
 
-    /* Tab: focus moves to field B. */
+    /* Tab: A keeps focus for the rest of this frame; B takes it at the next begin. */
     nt_input_feed(nt_test_key(NT_KEY_TAB, true));
     ui_frame_begin(s_fx.ctx, 800.0F, 600.0F, 0.016F, &IDLE_PTR, 1, 0);
     CLAY({.id = CLAY_ID("root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = IN_X, .y = IN_Y}}}) {
@@ -462,10 +460,10 @@ static void test_focus_tab_esc(void) {
     }
     nt_ui_end(s_fx.ctx);
     nt_input_feed(nt_test_key(NT_KEY_TAB, false));
-    TEST_ASSERT_FALSE(nt_ui_input_focused(s_fx.ctx, id_a));
-    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, id_b));
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, id_a));
+    TEST_ASSERT_FALSE(nt_ui_input_focused(s_fx.ctx, id_b));
 
-    /* A typed char now only edits B (the focused field); A stays empty. */
+    /* A typed char next frame only edits B (now focused); A stays empty. */
     nt_input_feed(nt_test_char((uint32_t)'q'));
     ui_frame_begin(s_fx.ctx, 800.0F, 600.0F, 0.016F, &IDLE_PTR, 1, 0);
     CLAY({.id = CLAY_ID("root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = IN_X, .y = IN_Y}}}) {
@@ -475,6 +473,7 @@ static void test_focus_tab_esc(void) {
         }
     }
     nt_ui_end(s_fx.ctx);
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, id_b));
     TEST_ASSERT_EQUAL_STRING("", a);
     TEST_ASSERT_EQUAL_STRING("q", b);
 
@@ -717,7 +716,7 @@ static void test_clipboard_cut(void) {
 
 /* ---- Test 17b: Ctrl+X is a full no-op when the clipboard is unavailable (no data loss). ---- */
 static void test_clipboard_cut_unavailable_noop(void) {
-    char buf[32];
+    char buf[32] = {0}; /* the whole buffer is compared, so the tail must be defined */
     strcpy(buf, "hello");
     char snapshot[32];
     memcpy(snapshot, buf, sizeof buf);
@@ -919,7 +918,7 @@ static void test_drag_select_range(void) {
 
 /* ---- Test 27: a password field never mutates the game buffer when its masked display renders. ---- */
 static void test_password_buffer_unchanged_after_render(void) {
-    char buf[32];
+    char buf[32] = {0};               /* the whole buffer is compared, so the tail must be defined */
     strcpy(buf, "\xD0\x90\xD0\xB1!"); /* "Аб!" -- mixed multi-byte + ASCII */
     char snapshot[32];
     memcpy(snapshot, buf, sizeof buf);
@@ -931,9 +930,6 @@ static void test_password_buffer_unchanged_after_render(void) {
     (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
     TEST_ASSERT_EQUAL_MEMORY(snapshot, buf, sizeof buf);
 }
-
-/* The auto-repeat core is exposed under NT_TEST_ACCESS with explicit storage (no internal cell type). */
-extern bool nt_ui_input_key_repeat_step(uint16_t *repeat_key, float *repeat_t, nt_key_t k, bool pressed, bool down, float dt);
 
 /* ---- Test 29: key-repeat fires once on press, then after the initial delay repeats at the fast rate;
  * a release stops it. Driven directly with fake pressed/down edges so timing is deterministic. ---- */
@@ -1186,23 +1182,136 @@ static void test_tab_skips_disabled_field(void) {
     const uint32_t ia = nt_ui_id("ta");
     const uint32_t ib = nt_ui_id("tb");
     const uint32_t ic = nt_ui_id("tc");
-    three_field_frame(&IDLE_PTR, ia, a, ib, b, false, ic, c); /* warm; middle field B disabled */
+    three_field_frame(&IDLE_PTR, ia, a, true, ib, b, false, ic, c, true); /* warm; middle field B disabled */
 
     /* Click field A (top row) to focus it. */
     const float ay = IN_Y + (IN_H * 0.5F);
     nt_pointer_t press = make_pointer(IN_X + PAD_X + 1.0F, ay, true, true, false);
-    three_field_frame(&press, ia, a, ib, b, false, ic, c);
+    three_field_frame(&press, ia, a, true, ib, b, false, ic, c, true);
     nt_pointer_t rel = make_pointer(IN_X + PAD_X + 1.0F, ay, false, false, true);
-    three_field_frame(&rel, ia, a, ib, b, false, ic, c);
+    three_field_frame(&rel, ia, a, true, ib, b, false, ic, c, true);
     TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, ia));
 
-    /* Tab: B is disabled, so the seek must skip it and land on C. */
+    /* Tab: B is disabled, so the seek skips it; C takes focus at the next begin. */
     nt_input_feed(nt_test_key(NT_KEY_TAB, true));
-    three_field_frame(&IDLE_PTR, ia, a, ib, b, false, ic, c);
+    three_field_frame(&IDLE_PTR, ia, a, true, ib, b, false, ic, c, true);
     nt_input_feed(nt_test_key(NT_KEY_TAB, false));
+    three_field_frame(&IDLE_PTR, ia, a, true, ib, b, false, ic, c, true);
     TEST_ASSERT_FALSE(nt_ui_input_focused(s_fx.ctx, ia));
     TEST_ASSERT_FALSE(nt_ui_input_focused(s_fx.ctx, ib)); /* a disabled field never holds focus */
     TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, ic));  /* seek skipped B and reached C */
+}
+
+/* Delete, Enter and Tab in one frame: the source edits and submits; the destination sees none of them. */
+static void test_tab_does_not_replay_edit_or_submit(void) {
+    char a[32] = "a";
+    char b[32] = "b";
+    const uint32_t ia = nt_ui_id("edit_a");
+    const uint32_t ib = nt_ui_id("edit_b");
+    two_field_frame(&IDLE_PTR, ia, a, ib, b);
+    nt_pointer_t press = make_pointer(IN_X + PAD_X + 1.0F, IN_Y + (IN_H * 0.5F), true, true, false);
+    two_field_frame(&press, ia, a, ib, b);
+    nt_pointer_t rel = make_pointer(IN_X + PAD_X + 1.0F, IN_Y + (IN_H * 0.5F), false, false, true);
+    two_field_frame(&rel, ia, a, ib, b);
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, ia));
+
+    nt_input_feed(nt_test_key(NT_KEY_DELETE, true));
+    nt_input_feed(nt_test_key(NT_KEY_ENTER, true));
+    nt_input_feed(nt_test_key(NT_KEY_TAB, true));
+    bool submitted_a = false;
+    bool submitted_b = false;
+    ui_frame_begin(s_fx.ctx, 800.0F, 600.0F, 0.016F, &IDLE_PTR, 1, 0);
+    CLAY({.id = CLAY_ID("root2"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = IN_X, .y = IN_Y}}}) {
+        CLAY({.id = CLAY_ID("col2"), .layout = {.layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
+            (void)nt_ui_input_text(s_fx.ctx, NULL, 0, ia, a, sizeof a, &s_props, &s_style, &s_field_decl, true, &submitted_a);
+            (void)nt_ui_input_text(s_fx.ctx, NULL, 0, ib, b, sizeof b, &s_props, &s_style, &s_field_decl, true, &submitted_b);
+        }
+    }
+    nt_ui_end(s_fx.ctx);
+    TEST_ASSERT_EQUAL_STRING("", a);
+    TEST_ASSERT_EQUAL_STRING("b", b);
+    TEST_ASSERT_TRUE(submitted_a);
+    TEST_ASSERT_FALSE(submitted_b);
+
+    nt_input_feed(nt_test_key(NT_KEY_DELETE, false));
+    nt_input_feed(nt_test_key(NT_KEY_ENTER, false));
+    nt_input_feed(nt_test_key(NT_KEY_TAB, false));
+    nt_input_feed(nt_test_char((uint32_t)'x'));
+    two_field_frame(&IDLE_PTR, ia, a, ib, b);
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, ib));
+    TEST_ASSERT_EQUAL_STRING("", a);
+    TEST_ASSERT_EQUAL_STRING("xb", b);
+}
+
+static void test_escape_cancels_tab_advance(void) {
+    char a[32] = {0};
+    char b[32] = {0};
+    const uint32_t ia = nt_ui_id("escape_a");
+    const uint32_t ib = nt_ui_id("escape_b");
+    two_field_frame(&IDLE_PTR, ia, a, ib, b);
+    nt_pointer_t press = make_pointer(IN_X + PAD_X + 1.0F, IN_Y + (IN_H * 0.5F), true, true, false);
+    two_field_frame(&press, ia, a, ib, b);
+    nt_pointer_t rel = make_pointer(IN_X + PAD_X + 1.0F, IN_Y + (IN_H * 0.5F), false, false, true);
+    two_field_frame(&rel, ia, a, ib, b);
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, ia));
+
+    nt_input_feed(nt_test_key(NT_KEY_TAB, true));
+    nt_input_feed(nt_test_key(NT_KEY_ESCAPE, true));
+    two_field_frame(&IDLE_PTR, ia, a, ib, b);
+    nt_input_feed(nt_test_key(NT_KEY_TAB, false));
+    nt_input_feed(nt_test_key(NT_KEY_ESCAPE, false));
+    two_field_frame(&IDLE_PTR, ia, a, ib, b);
+    TEST_ASSERT_FALSE(nt_ui_input_any_focused(s_fx.ctx)); /* no Tab was left pending */
+}
+
+/* A press on B and a Tab in one frame act as press, then Tab: B takes the Tab, so focus lands on C. */
+static void test_press_and_tab_in_one_frame(void) {
+    char a[32] = {0};
+    char b[32] = {0};
+    char c[32] = {0};
+    const uint32_t ia = nt_ui_id("pa");
+    const uint32_t ib = nt_ui_id("pb");
+    const uint32_t ic = nt_ui_id("pc");
+    three_field_frame(&IDLE_PTR, ia, a, true, ib, b, true, ic, c, true);
+    const float ay = IN_Y + (IN_H * 0.5F);
+    nt_pointer_t press = make_pointer(IN_X + PAD_X + 1.0F, ay, true, true, false);
+    three_field_frame(&press, ia, a, true, ib, b, true, ic, c, true);
+    nt_pointer_t rel = make_pointer(IN_X + PAD_X + 1.0F, ay, false, false, true);
+    three_field_frame(&rel, ia, a, true, ib, b, true, ic, c, true);
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, ia));
+
+    const float by = IN_Y + IN_H + (IN_H * 0.5F);
+    press = make_pointer(IN_X + PAD_X + 1.0F, by, true, true, false);
+    nt_input_feed(nt_test_key(NT_KEY_TAB, true));
+    three_field_frame(&press, ia, a, true, ib, b, true, ic, c, true);
+    nt_input_feed(nt_test_key(NT_KEY_TAB, false));
+    rel = make_pointer(IN_X + PAD_X + 1.0F, by, false, false, true);
+    three_field_frame(&rel, ia, a, true, ib, b, true, ic, c, true);
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, ic));
+}
+
+/* A disabled, C focused: Tab off the last field wraps past A to B, the first enabled field. */
+static void test_tab_wrap_skips_disabled_first_field(void) {
+    char a[32] = {0};
+    char b[32] = {0};
+    char c[32] = {0};
+    const uint32_t ia = nt_ui_id("wa");
+    const uint32_t ib = nt_ui_id("wb");
+    const uint32_t ic = nt_ui_id("wc");
+    three_field_frame(&IDLE_PTR, ia, a, false, ib, b, true, ic, c, true);
+
+    const float cy = IN_Y + (2.0F * IN_H) + (IN_H * 0.5F);
+    nt_pointer_t press = make_pointer(IN_X + PAD_X + 1.0F, cy, true, true, false);
+    three_field_frame(&press, ia, a, false, ib, b, true, ic, c, true);
+    nt_pointer_t rel = make_pointer(IN_X + PAD_X + 1.0F, cy, false, false, true);
+    three_field_frame(&rel, ia, a, false, ib, b, true, ic, c, true);
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, ic));
+
+    nt_input_feed(nt_test_key(NT_KEY_TAB, true));
+    three_field_frame(&IDLE_PTR, ia, a, false, ib, b, true, ic, c, true);
+    nt_input_feed(nt_test_key(NT_KEY_TAB, false));
+    three_field_frame(&IDLE_PTR, ia, a, false, ib, b, true, ic, c, true);
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, ib));
 }
 
 /* ---- Test 36: a responsive (GROW) width field still scrolls to keep the caret visible. ---- */
@@ -1650,6 +1759,10 @@ int main(void) {
     RUN_TEST(test_max_length_byte_cap);
     RUN_TEST(test_click_refocus_other_field);
     RUN_TEST(test_tab_skips_disabled_field);
+    RUN_TEST(test_tab_does_not_replay_edit_or_submit);
+    RUN_TEST(test_escape_cancels_tab_advance);
+    RUN_TEST(test_press_and_tab_in_one_frame);
+    RUN_TEST(test_tab_wrap_skips_disabled_first_field);
     RUN_TEST(test_scroll_responsive_width);
     RUN_TEST(test_offscreen_clip_scissor_balanced);
     RUN_TEST(test_state_speed_eases_bg_color);

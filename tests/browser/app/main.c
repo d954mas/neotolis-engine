@@ -86,8 +86,9 @@ static uint8_t s_ui_arena[1U << 20];
 
 static nt_hash32_t s_pack_id;
 static nt_hash32_t s_basis_pack_id;
-static nt_resource_t s_atlas_handle, s_atlas_tex_handle;
-/* basis_fixture.ntpack textures, ETC1S when admitted and UASTC otherwise; both activate through the
+static nt_resource_t s_atlas_handle;
+#if defined(__EMSCRIPTEN__)
+/* Read only by the web probes. basis_fixture.ntpack textures, ETC1S when admitted and UASTC otherwise; both activate through the
  * Basis transcode path. RGBA carries alpha, RGB is opaque (ETC2 picks RGB8 for it). */
 static nt_resource_t s_basis_tex_handle;
 static nt_resource_t s_basis_rgb_handle;
@@ -97,8 +98,7 @@ static nt_resource_t s_basis_srgb_rgb_handle;
 static nt_resource_t s_srgb_texel_handle;
 /* Uncompressed RGB9E5 with values above 1, sampled scaled by 1/16. */
 static nt_resource_t s_hdr_handle;
-static nt_resource_t s_font_resource;
-static nt_resource_t s_rich_font_resource[4];
+#endif
 
 static nt_material_t s_sprite_material, s_text_material;
 static nt_program_ref_t s_sprite_program, s_text_program;
@@ -121,6 +121,9 @@ static bool s_font_bound;
 static bool s_rich_font_bound;
 static uint32_t s_atlas_white_region;
 static uint32_t s_rich_composition_mode;
+static bool s_input_wrap;
+static char s_input_wrap_disabled[32];
+static char s_input_wrap_source[32];
 
 #define RICH_COMPOSITION_ENABLED 1U
 #define RICH_COMPOSITION_CLIP 2U
@@ -314,15 +317,19 @@ static void try_bind_resources(void) {
         nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, white);
         s_atlas_bound = true;
     }
-    if (!s_font_bound && nt_resource_is_ready(s_font_resource)) {
-        nt_font_add(s_font, s_font_resource);
+    if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
+        uint32_t size = 0;
+        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_SHOWCASE_FONT, &size);
+        nt_font_fill(s_font, bytes, size);
         nt_ui_set_font(s_ctx, 0U, s_font);
         s_font_bound = true;
     }
-    if (!s_rich_font_bound && nt_resource_is_ready(s_rich_font_resource[0]) && nt_resource_is_ready(s_rich_font_resource[1]) && nt_resource_is_ready(s_rich_font_resource[2]) &&
-        nt_resource_is_ready(s_rich_font_resource[3])) {
+    if (!s_rich_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
+        const nt_hash64_t entries[4] = {ASSET_FONT_UI_SHOWCASE_FONT_RICH_R, ASSET_FONT_UI_SHOWCASE_FONT_RICH_B, ASSET_FONT_UI_SHOWCASE_FONT_RICH_I, ASSET_FONT_UI_SHOWCASE_FONT_RICH_BI};
         for (uint32_t i = 0; i < 4U; i++) {
-            nt_font_add(s_rich_font[i], s_rich_font_resource[i]);
+            uint32_t size = 0;
+            const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, entries[i], &size);
+            nt_font_fill(s_rich_font[i], bytes, size);
         }
         s_rich_font_bound = true;
     }
@@ -1022,6 +1029,10 @@ EM_JS(unsigned int, nt_test_rich_composition_mode, (void), {
     return 1 | (mode === 'clip' ? 2 : 0) | (query.get('rich_effect') === 'off' ? 4 : 0);
 })
 
+EM_JS(unsigned int, nt_test_input_wrap, (void), {
+    return new URLSearchParams(window.location.search).has('input_wrap') ? 1 : 0;
+})
+
 EM_JS(uint32_t, nt_test_crash_mode, (void), {
     return Math.max(0, ["", "trap", "abort", "read", "reject", "jserror"].indexOf(new URLSearchParams(window.location.search).get("crash") || ""));
 })
@@ -1327,8 +1338,19 @@ static void frame(void) {
               .backgroundColor = {18.0F, 20.0F, 26.0F, 255.0F}}) {
             /* Surface 1: Cyrillic input field. */
             nt_ui_label(s_ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Cyrillic (multi-byte UTF-8)", caption);
-            (void)nt_ui_input_text(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), LAYER_TEXT, s_id_input_cyrillic, s_state.cyrillic, sizeof s_state.cyrillic, &(nt_ui_input_props_t){0}, input_style,
+            if (s_input_wrap) {
+                (void)nt_ui_input_text(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), LAYER_TEXT, nt_ui_id("app/input_wrap_disabled"), s_input_wrap_disabled, sizeof s_input_wrap_disabled,
+                                       &(nt_ui_input_props_t){.keyboard = NT_UI_KB_URL}, input_style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(320), CLAY_SIZING_FIXED(40)}}},
+                                       false, NULL);
+            }
+            (void)nt_ui_input_text(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), LAYER_TEXT, s_id_input_cyrillic, s_state.cyrillic, sizeof s_state.cyrillic,
+                                   &(nt_ui_input_props_t){.keyboard = s_input_wrap ? NT_UI_KB_EMAIL : NT_UI_KB_TEXT}, input_style,
                                    &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(320), CLAY_SIZING_FIXED(40)}}}, true, NULL);
+            if (s_input_wrap) {
+                (void)nt_ui_input_text(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), LAYER_TEXT, nt_ui_id("app/input_wrap_source"), s_input_wrap_source, sizeof s_input_wrap_source,
+                                       &(nt_ui_input_props_t){.password = true}, input_style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(320), CLAY_SIZING_FIXED(40)}}}, true,
+                                       NULL);
+            }
 
             /* Surface 2: rich-text block with one clickable link. */
             nt_ui_label(s_ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Rich text (one clickable <link>):", &s_body);
@@ -1501,7 +1523,7 @@ int main(int argc, char *argv[]) {
     s_text_program.label = "browser/text";
     s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_request(ASSET_ATLAS_UI_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
-    s_atlas_tex_handle = nt_resource_request(ASSET_TEXTURE_UI_SHOWCASE_ATLAS_TEX0, NT_ASSET_TEXTURE);
+#if defined(__EMSCRIPTEN__)
     /* Resource ids are the hashed asset names. */
 #if NT_BASISU_HAS_ETC1S
     s_basis_tex_handle = nt_resource_request(nt_hash64_str("basis_etc1s_rgba"), NT_ASSET_TEXTURE);
@@ -1516,11 +1538,7 @@ int main(int argc, char *argv[]) {
 #endif
     s_srgb_texel_handle = nt_resource_request(nt_hash64_str("srgb_texel"), NT_ASSET_TEXTURE);
     s_hdr_handle = nt_resource_request(nt_hash64_str("hdr_rgb9e5"), NT_ASSET_TEXTURE);
-    s_font_resource = nt_resource_request(ASSET_FONT_UI_SHOWCASE_FONT, NT_ASSET_FONT);
-    s_rich_font_resource[0] = nt_resource_request(ASSET_FONT_UI_SHOWCASE_FONT_RICH_R, NT_ASSET_FONT);
-    s_rich_font_resource[1] = nt_resource_request(ASSET_FONT_UI_SHOWCASE_FONT_RICH_B, NT_ASSET_FONT);
-    s_rich_font_resource[2] = nt_resource_request(ASSET_FONT_UI_SHOWCASE_FONT_RICH_I, NT_ASSET_FONT);
-    s_rich_font_resource[3] = nt_resource_request(ASSET_FONT_UI_SHOWCASE_FONT_RICH_BI, NT_ASSET_FONT);
+#endif
 
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
         .blend = nt_blend_alpha_premultiplied(),
@@ -1560,7 +1578,6 @@ int main(int argc, char *argv[]) {
     s_input_style.placeholder.font_size = 22.0F;
     s_input_style.placeholder.color = NT_RGBA8(120, 126, 138, 255);
     s_input_style.pad_x = 10.0F;
-    s_input_style.pad_y = 8.0F;
     s_input_style.skin[NT_UI_INPUT_IDLE].bg_color = 0xFF303438U;
     s_input_style.skin[NT_UI_INPUT_IDLE].border_color = 0xFF505860U;
     s_input_style.skin[NT_UI_INPUT_FOCUSED].bg_color = 0xFF383E44U;
@@ -1577,6 +1594,10 @@ int main(int argc, char *argv[]) {
 
 #if defined(__EMSCRIPTEN__)
     s_rich_composition_mode = nt_test_rich_composition_mode();
+    s_input_wrap = nt_test_input_wrap() != 0U;
+    if (s_input_wrap) {
+        s_state.cyrillic[0] = '\0';
+    }
     /* Transparency removes one probe's pixels without changing layout or readiness. */
     s_nt_hidden_input_style = s_input_style;
     for (uint32_t i = 0; i < NT_UI_INPUT_STATE_COUNT; i++) {
