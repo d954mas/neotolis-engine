@@ -138,8 +138,8 @@ static void mouse_at(double xpos, double ypos) {
                                           .y = locked ? (float)g_nt_window.fb_height * 0.5F : (float)ypos * g_nt_window.dpr,
                                           .buttons = s_cached_buttons,
                                           .jump = s_cursor_jump,
-                                          .relative_dx = s_cursor_jump ? 0.0F : (float)(xpos - s_cursor_x),
-                                          .relative_dy = s_cursor_jump ? 0.0F : (float)(ypos - s_cursor_y)}};
+                                          .relative_dx = (float)(xpos - s_cursor_x),
+                                          .relative_dy = (float)(ypos - s_cursor_y)}};
     s_cursor_jump = false;
     s_cursor_x = xpos;
     s_cursor_y = ypos;
@@ -233,12 +233,12 @@ static void glfw_scroll_callback(GLFWwindow *window, double xoffset, double yoff
 
 static void glfw_focus_callback(GLFWwindow *window, int focused) {
     (void)window;
-    s_cursor_jump = true; /* GLFW releases and recaptures a locked cursor with the focus */
     if (!focused) {
         s_cached_buttons = 0;
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_FOCUS_LOST}); /* GLFW's synthetic key releases that follow are no-ops; the button callback drops the mouse ones */
     } else if (s_cursor_mode == NT_CURSOR_LOCKED) {
-        mouse_at_cursor(); /* the recaptured mouse is back at the center; raw motion drops GLFW's recentering move */
+        s_cursor_jump = true;
+        mouse_at_cursor(); /* GLFW recaptured the cursor; raw motion drops its recentering move */
     }
 }
 
@@ -353,6 +353,7 @@ void nt_window_shutdown(void) {
         s_glfw_window = NULL;
     }
     s_cursor_mode = NT_CURSOR_NORMAL;
+    g_nt_window.mouse_lock = NT_MOUSE_UNLOCKED;
     s_cached_buttons = 0;
     glfwTerminate();
 }
@@ -360,6 +361,7 @@ void nt_window_shutdown(void) {
 void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
     static const int k_glfw_modes[] = {GLFW_CURSOR_NORMAL, GLFW_CURSOR_HIDDEN, GLFW_CURSOR_DISABLED};
     NT_ASSERT((unsigned)mode <= NT_CURSOR_LOCKED);
+    NT_ASSERT(s_glfw_window != NULL && "nt_window_init first");
     if (mode != s_cursor_mode) {
         s_cursor_mode = mode;
         glfwSetInputMode(s_glfw_window, GLFW_CURSOR, k_glfw_modes[mode]);

@@ -247,7 +247,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
             }
         }
         if (!e.repeat && e.key !== "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey) {
-            lockOnGesture(); /* Escape is no user activation; a shortcut such as Alt+Tab must not grab the mouse */
+            requestLock(1); /* Escape is no user activation; a shortcut such as Alt+Tab must not grab the mouse */
         }
         /* Typed character: e.key is a single printable codepoint (not "Enter"/"ArrowUp"/...).
            Array.from counts CODEPOINTS, so a non-BMP char (e.key.length 2 surrogate pair) still
@@ -327,7 +327,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
         } else {
             mouseId = e.pointerId;
             mouseMove(e, e.buttons);
-            lockOnGesture(); /* only a mouse press asks: a touch device has no mouse to lock */
+            requestLock(1); /* only a mouse press asks: a touch device has no mouse to lock */
         }
         e.preventDefault();
     });
@@ -399,9 +399,14 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
        the canvas. When the browser ends or refuses the lock, the mode returns to normal. The status is
        an nt_mouse_lock_t. */
     var wantLock = false;
-    var requested = 0; /* the request in flight: 1 in a gesture, 2 on activation alone; a click's press and release are both gestures */
+    var exiting = false; /* the engine asked to unlock: that unlock is no browser end */
+    var requested = 0;   /* the request in flight: 1 in a gesture, 2 on activation alone (Safari refuses that one) */
     function publish() {
         HEAPU32[mouse_lock >> 2] = !wantLock ? 0 : document.pointerLockElement === canvas ? 2 : 1;
+    }
+    function exitLock() {
+        exiting = true;
+        document.exitPointerLock();
     }
     function requestLock(kind) {
         if (wantLock && !requested && document.pointerLockElement !== canvas) {
@@ -410,27 +415,25 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
             if (request) request.catch(function() {}); /* pointerlockerror reports the refusal */
         }
     }
-    function lockOnGesture() {
-        requestLock(1);
-    }
     document.addEventListener("pointerlockchange", function() {
         var locked = document.pointerLockElement === canvas;
         requested = 0;
-        if (locked && !wantLock) document.exitPointerLock(); /* granted after the game left the locked mode */
+        if (locked && !wantLock) exitLock(); /* granted after the game left the locked mode */
         else if (locked) placeLocked();
+        else if (exiting) exiting = false;
         else wantLock = false; /* the browser ended the lock (Escape, focus loss) */
         publish();
         if (!document.pointerLockElement && mouseId !== null) canvas.setPointerCapture(mouseId); /* the lock took a held drag's capture */
     });
     document.addEventListener("pointerlockerror", function() {
-        if (requested === 1) wantLock = false; /* refused in a gesture; a browser may refuse activation alone, so that waits for one */
+        if (requested === 1) wantLock = false; /* refused in a gesture; a refused activation waits for one */
         requested = 0;
         publish();
     });
     Module['ntSetCursorMode'] = function(mode) {
         canvas.style.cursor = mode === 1 ? "none" : "";
         wantLock = mode === 2 && !!canvas.requestPointerLock; /* no Pointer Lock API refuses at once */
-        if (!wantLock && document.pointerLockElement === canvas) document.exitPointerLock();
+        if (!wantLock && document.pointerLockElement === canvas) exitLock();
         var activation = navigator['userActivation'];
         if (activation && activation['isActive']) requestLock(2);
         publish();
@@ -450,8 +453,9 @@ static void sync_sizes(void) {
 
 static int s_mouse_lock; /* nt_mouse_lock_t, written by the DOM listeners */
 
+static bool s_registered;
+
 void nt_window_init(void) {
-    static bool s_registered;
     NT_ASSERT(!s_registered && "the DOM listeners are never removed: init once per page");
     s_registered = true;
     sync_sizes();
@@ -476,6 +480,7 @@ EM_JS(void, nt_window_js_set_cursor_mode, (int mode), {
 
 void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
     NT_ASSERT((unsigned)mode <= NT_CURSOR_LOCKED);
+    NT_ASSERT(s_registered && "nt_window_init first");
     nt_window_js_set_cursor_mode((int)mode); /* the page owns the mode: the browser may end it */
 }
 

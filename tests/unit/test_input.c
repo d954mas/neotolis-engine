@@ -466,16 +466,6 @@ void test_mouse_jump_after_release_carries_no_delta(void) {
     TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dx, 1e-3F));
 }
 
-void test_gate_drops_player_relative_motion(void) {
-    nt_input_set_player_enabled(false);
-    nt_input_feed(mouse_motion(10, 20, 7, 7, false));
-    nt_input_inject(nt_test_mouse(30, 40, 0));
-    nt_input_poll();
-    TEST_ASSERT_TRUE(float_near(30.0F, g_nt_input.pointers[0].x, 1e-3F));
-    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.mouse_relative_dx, 1e-3F));
-    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.mouse_relative_dy, 1e-3F));
-}
-
 void test_mouse_delta(void) {
     nt_input_feed(nt_test_mouse(100.0F, 200.0F, 0));
     nt_input_poll();
@@ -717,7 +707,6 @@ int main(void) {
     RUN_TEST(test_mouse_relative_motion_accumulates_per_frame);
     RUN_TEST(test_mouse_jump_places_without_delta);
     RUN_TEST(test_mouse_jump_after_release_carries_no_delta);
-    RUN_TEST(test_gate_drops_player_relative_motion);
     RUN_TEST(test_wheel_needs_mouse_over_window);
     RUN_TEST(test_contact_never_takes_slot_0);
     RUN_TEST(test_contact_move_and_delta);

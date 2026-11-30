@@ -42,29 +42,32 @@ mouselook and NORMAL on Escape. Hidden mode only hides the cursor over the windo
 On web, the browser owns the end of a lock. When it ends the lock (Escape, focus loss) or refuses
 it (no Pointer Lock API, an iframe without `allow-pointer-lock`, a request right after the user
 left a lock), the mode returns to normal and the state reads `NT_MOUSE_UNLOCKED`. The game sees
-mouselook end and decides what follows, such as a pause menu; another LOCKED call asks again. A
-browser may refuse a request made on activation alone; that request waits for a gesture instead.
+mouselook end and decides what follows, such as a pause menu; another LOCKED call asks again.
+Safari grants a lock only inside a gesture handler, never on activation alone, so there a lock asked
+after a short click waits for the next click instead of ending. A game that leaves the locked mode
+and asks again before the browser has released the old lock keeps its request.
 
 The engine does not handle Escape. Native platforms rarely refuse: Windows refuses cursor
 confinement to a background process, a Wayland compositor may defer or ignore a lock, and X11
-hides a competing client's grab. In these cases the state still reads locked while focused.
+hides a competing client's grab. In these cases the state still reads locked while focused. The
+click that returns the focus to a locked native window arrives as a press at the center.
 
 While locked, `pointers[0]` stays at the framebuffer center, so it aims through the screen center.
 Its buttons and wheel work as usual and its `dx`/`dy` are 0. Acquiring the lock, also again after
 a native focus regain, places the mouse at the center at once, and a resize moves it to the new
 center. Leaving the lock places the mouse where the cursor reappears: native at once when the
 cursor is over the window, web at the next mouse event. A placement carries no delta, like a
-return from outside the window.
+return from outside the window. A bot move overrides the center until the next real motion.
 
 `g_nt_input.mouse_relative_dx` and `mouse_relative_dy` carry the mouse device's displacement in
-every cursor mode, accumulated per frame, right/down positive. They are platform units, not
+every cursor mode while the window receives mouse events, accumulated per frame, right/down positive. They are platform units, not
 framebuffer pixels, and the DPR does not scale them: browser movement units on web, differences of
 GLFW's cursor position on native (raw motion where supported, while locked). The physical distance
 per unit differs between platforms, so the game owns the sensitivity. A placement restarts the frame's
 displacement, so motion before a lock boundary never reaches a locked frame; a resize while locked
-drops at most one frame of motion. The first motion after a
-mode change, a focus change or a native cursor enter only sets the origin. Bot moves carry no
-displacement, and the player gate drops the player's.
+drops at most one frame of motion. On native, the first motion after a mode change, a locked focus
+regain or a cursor enter only sets the origin. Bot moves carry no displacement, and the player gate
+drops the player's.
 
 ## Keys
 

@@ -252,16 +252,23 @@ static void apply_key(nt_key_t key, bool down) {
     s_next.key_down[key] = down;
 }
 
-static void apply_mouse_move(float x, float y, uint8_t buttons, bool jump) {
+static void apply_mouse_move(const nt_input_event_t *e) {
     nt_pointer_t *m = &s_next.pointers[0];
-    const bool tracked = m->active && !m->deactivate_pending && !jump;
+    if (e->mouse.jump) { /* motion before a lock boundary must not turn a locked camera */
+        s_next.mouse_relative_dx = 0.0F;
+        s_next.mouse_relative_dy = 0.0F;
+    } else {
+        s_next.mouse_relative_dx += e->mouse.relative_dx;
+        s_next.mouse_relative_dy += e->mouse.relative_dy;
+    }
+    const bool tracked = m->active && !m->deactivate_pending && !e->mouse.jump;
     if (!m->active) {
         *m = (nt_pointer_t){.active = true};
     }
     m->deactivate_pending = false; /* back before the leave took effect: keep this frame's edges */
-    m->pressure = buttons != 0U ? 1.0F : 0.0F;
-    move_pointer(m, x, y, tracked);
-    apply_buttons_mask(m, buttons);
+    m->pressure = e->mouse.buttons != 0U ? 1.0F : 0.0F;
+    move_pointer(m, e->mouse.x, e->mouse.y, tracked);
+    apply_buttons_mask(m, e->mouse.buttons);
 }
 
 static void apply_contact_down(uint32_t id, float x, float y, float pressure, uint8_t type, uint8_t buttons) {
@@ -332,14 +339,7 @@ static void apply(const nt_input_event_t *e) {
         }
         break;
     case NT_INPUT_EV_MOUSE_MOVE:
-        if (e->mouse.jump) { /* motion before a lock boundary must not turn a locked camera */
-            s_next.mouse_relative_dx = 0.0F;
-            s_next.mouse_relative_dy = 0.0F;
-        } else {
-            s_next.mouse_relative_dx += e->mouse.relative_dx;
-            s_next.mouse_relative_dy += e->mouse.relative_dy;
-        }
-        apply_mouse_move(e->mouse.x, e->mouse.y, e->mouse.buttons, e->mouse.jump);
+        apply_mouse_move(e);
         break;
     case NT_INPUT_EV_MOUSE_BUTTONS:
         apply_mouse_buttons(e->mouse.buttons);

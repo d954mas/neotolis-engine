@@ -108,13 +108,11 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  const demo = urlPath.startsWith('/ui_3d_demo/');
-  const root = normalize(demo ? join(__dirname, '../../build/examples/ui_3d_demo/wasm-debug') : ROOT);
-  if (demo) urlPath = urlPath.slice('/ui_3d_demo'.length);
   if (urlPath === '/') urlPath = '/index.html';
   // Contain the path inside ROOT (no traversal). Compare against ROOT + sep so a SIBLING dir whose
   // name merely EXTENDS ROOT as a prefix (e.g. "<root>-evil") can't pass; allow exact ROOT too.
-  const filePath = normalize(join(root, urlPath));
+  const root = normalize(ROOT);
+  const filePath = normalize(join(ROOT, urlPath));
   if (filePath !== root && !filePath.startsWith(root + sep)) {
     res.statusCode = 403;
     res.end('forbidden');
