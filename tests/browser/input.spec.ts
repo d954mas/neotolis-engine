@@ -4,6 +4,8 @@ type InputSnapshot = {
   lock: number;
   dx: number;
   dy: number;
+  relativeX: number;
+  relativeY: number;
   dpr: number; // framebuffer pixels per CSS pixel
   keys: number[][]; // [down, pressed, released], indexed by nt_key_t
   pointers: { id: number; active: number; down: number; pressed: number; released: number; x: number; y: number; wheel: number }[];
@@ -288,51 +290,57 @@ test('blur: a new touch in the same frame gets a free slot and follows later mov
   expect(moved.pointers.slice(1).filter((p) => p.active)).toMatchObject([{ id: newId, down: 1, x: 390 * k, y: 320 * k }]);
   expect(errors).toEqual([]);
 });
+});
 
-test('locked motion scales browser deltas by DPR and the first unlocked position rebases', async ({ page }) => {
-  await page.goto('/index.html');
-  await page.waitForFunction(() => window.__nt?.ready);
-  await page.evaluate(() => document.querySelector('canvas')!.addEventListener('click',
-    () => window.__nt!.cursor_mode(2), { once: true }));
-  await page.mouse.click(50, 50);
-  await page.waitForFunction(() => window.__nt!.input_poll().lock === 2);
-  const sample = await page.evaluateHandle(() => {
-    const values: number[] = [];
-    function moved(event: PointerEvent) {
-      if (!event.movementX && !event.movementY) return; // The first packet after capture can establish the origin.
-      document.removeEventListener('pointermove', moved);
-      const { dpr, dx, dy } = window.__nt!.input_poll();
-      values.push(dpr, dx, dy, event.movementX * dpr, event.movementY * dpr);
-    }
-    document.addEventListener('pointermove', moved);
-    return values;
+for (const scale of [1, 2]) {
+  test.describe(`at DPR ${scale}`, () => {
+    test.use({ deviceScaleFactor: scale });
+
+    test('captured motion is unscaled and the first unlocked cursor position rebases', async ({ page }) => {
+      await page.goto('/index.html');
+      await page.waitForFunction(() => window.__nt?.ready);
+      await page.evaluate(() => document.querySelector('canvas')!.addEventListener('click',
+        () => window.__nt!.cursor_mode(2), { once: true }));
+      await page.mouse.click(50, 50);
+      await page.waitForFunction(() => window.__nt!.input_poll().lock === 2);
+      const sample = await page.evaluateHandle(() => {
+        const values: number[] = [];
+        function moved(event: PointerEvent) {
+          if (!event.movementX && !event.movementY) return; // The first packet after capture can establish the origin.
+          document.removeEventListener('pointermove', moved);
+          const { dpr, dx, dy, relativeX, relativeY } = window.__nt!.input_poll();
+          values.push(dpr, dx, dy, relativeX, relativeY, event.movementX, event.movementY);
+        }
+        document.addEventListener('pointermove', moved);
+        return values;
+      });
+      await page.mouse.move(90, 30, { steps: 4 });
+      const [dpr, dx, dy, relativeX, relativeY, expectedX, expectedY] = await sample.jsonValue();
+      expect(dpr).toBe(scale);
+      expect([dx, dy]).toEqual([0, 0]);
+      expect([relativeX, relativeY]).toEqual([expectedX, expectedY]);
+      await page.evaluate(() => {
+        const canvas = document.querySelector('canvas')!;
+        canvas.addEventListener('pointerdown', () => {
+          const held = window.__nt!.input_poll();
+          document.exitPointerLock();
+          // The DOM has unlocked, but the engine's pointerlockchange listener has not run yet.
+          canvas.dispatchEvent(new PointerEvent('pointerup', {
+            pointerType: 'mouse', pointerId: 1, clientX: 150, clientY: 130, buttons: 0, bubbles: true,
+          }));
+          window.__cursorFrames = [held, window.__nt!.input_poll()];
+        }, { once: true });
+      });
+      await page.mouse.down();
+      const [held, unlocked] = await page.evaluate(() => window.__cursorFrames!);
+      expect(held.pointers[0]).toMatchObject({ down: 1, pressed: 1 });
+      expect(unlocked.lock).toBe(0);
+      expect(unlocked.pointers[0]).toMatchObject({ x: 150 * dpr, y: 130 * dpr, down: 0, released: 1 });
+      expect([unlocked.dx, unlocked.dy, unlocked.relativeX, unlocked.relativeY]).toEqual([0, 0, 0, 0]);
+      await page.mouse.up();
+    });
   });
-  await page.mouse.move(90, 30, { steps: 4 });
-  const [dpr, dx, dy, expectedX, expectedY] = await sample.jsonValue();
-  expect(dpr).toBe(2);
-  expect(dx).toBeCloseTo(expectedX);
-  expect(dy).toBeCloseTo(expectedY);
-  await page.evaluate(() => {
-    const canvas = document.querySelector('canvas')!;
-    canvas.addEventListener('pointerdown', () => {
-      const held = window.__nt!.input_poll();
-      document.exitPointerLock();
-      // The DOM has unlocked, but the engine's pointerlockchange listener has not run yet.
-      canvas.dispatchEvent(new PointerEvent('pointerup', {
-        pointerType: 'mouse', pointerId: 1, clientX: 150, clientY: 130, buttons: 0, bubbles: true,
-      }));
-      window.__cursorFrames = [held, window.__nt!.input_poll()];
-    }, { once: true });
-  });
-  await page.mouse.down();
-  const [held, unlocked] = await page.evaluate(() => window.__cursorFrames!);
-  expect(held.pointers[0]).toMatchObject({ down: 1, pressed: 1 });
-  expect(unlocked.lock).toBe(0);
-  expect(unlocked.pointers[0]).toMatchObject({ x: 150 * dpr, y: 130 * dpr, down: 0, released: 1 });
-  expect([unlocked.dx, unlocked.dy]).toEqual([0, 0]);
-  await page.mouse.up();
-});
-});
+}
 
 test('a lock immediately exited by the host can be requested by the next click', async ({ page }) => {
   await page.goto('/index.html');
@@ -371,9 +379,9 @@ test('blur releases a locked button and discards movement queued for the same po
   await page.mouse.down();
   const [before, after] = await page.evaluate(() => window.__cursorFrames!);
   expect(before.pointers[0].down).toBe(1);
-  expect([before.dx, before.dy]).toEqual([11 * before.dpr, -7 * before.dpr]);
+  expect([before.relativeX, before.relativeY]).toEqual([11, -7]);
   expect(after.lock).toBe(0);
-  expect([after.dx, after.dy]).toEqual([0, 0]);
+  expect([after.relativeX, after.relativeY]).toEqual([0, 0]);
   expect(after.pointers[0]).toMatchObject({ down: 0, released: 1 });
   await page.mouse.up();
 });

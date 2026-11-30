@@ -35,10 +35,10 @@ OS confinement. Other native backends report GLFW's result. On Wayland, locked m
 the request. The compositor can defer, ignore or revoke it without GLFW notifying the game.
 On X11, GLFW does not expose a competing client's refused pointer grab.
 
-While locked, slot zero keeps its last absolute position and its frame deltas accumulate relative
-motion (right/down positive). The web scales browser movement units by the effective DPR, as for
-logical pointer coordinates. The physical distance per unit depends on the browser and OS. Native
-uses GLFW's unbounded cursor with raw motion where supported, scaled by DPR. While the player drives,
+While locked, the physical mouse keeps its last cursor position. Captured motion accumulates in
+the input frame's `mouse_relative_dx` and `mouse_relative_dy` for one frame (right/down positive). Web uses browser movement
+units, native uses differences in GLFW's unbounded cursor position with raw motion where supported.
+Neither is scaled by the render DPR. Physical distance per unit depends on the platform. While the player drives,
 a lock boundary discards old motion. The first accepted absolute position after unlock establishes a
 new origin. Closing the player gate discards pending mouse displacement. While closed, lock changes
 preserve the bot's movement. DevAPI position commands place the bot mouse in framebuffer coordinates.
@@ -75,7 +75,7 @@ void nt_window_set_text_input_mode(nt_text_input_mode_t mode);  // soft-keyboard
 ## Pointers
 
 `g_nt_input.pointers[NT_INPUT_MAX_POINTERS]` holds `nt_pointer_t` (`engine/input/nt_input.h`):
-position and unlocked deltas in framebuffer pixels (fractional, never rounded), locked deltas as described above, wheel notches, pressure, type, and per-button
+position and cursor deltas in framebuffer pixels (fractional, never rounded), wheel notches, pressure, type, and per-button
 `is_down`/`is_pressed`/`is_released`.
 
 - **A release is published where it happened.** After a button's release edge the pointer holds

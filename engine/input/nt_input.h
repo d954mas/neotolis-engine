@@ -137,7 +137,7 @@ typedef struct {
 typedef struct {
     uint32_t id;             /* touch/pen: the platform contact id; 0 for the mouse */
     float x, y;              /* Framebuffer pixels, canvas-relative, fractional */
-    float dx, dy;            /* Frame displacement (locked: relative movement scaled by DPR) */
+    float dx, dy;            /* Frame displacement in framebuffer pixels */
     float wheel_dx;          /* Wheel delta in NOTCHES: 1.0 == one physical detent (platform edge
                                 normalizes; trackpads deliver fractional notches). Consumers scale
                                 by px-per-notch, not here. */
@@ -174,6 +174,7 @@ typedef enum {
 typedef struct {
     nt_pointer_t pointers[NT_INPUT_MAX_POINTERS];
     nt_mouse_lock_t mouse_lock;
+    float mouse_relative_dx, mouse_relative_dy; /* Captured motion this frame, in platform units before DPR scaling. */
     uint8_t primary;
     bool key_down[NT_KEY_COUNT];
     bool key_pressed[NT_KEY_COUNT];

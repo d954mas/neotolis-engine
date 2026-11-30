@@ -18,7 +18,7 @@ typedef enum {
     NT_INPUT_EV_CONTACT_UP,
     NT_INPUT_EV_WHEEL, /* notches, on the mouse */
     NT_INPUT_EV_FOCUS_LOST,
-    NT_INPUT_EV_MOUSE_RELATIVE, /* mouse.x/y carry displacement, buttons carry the held mask */
+    NT_INPUT_EV_MOUSE_RELATIVE, /* mouse.x/y carry unscaled platform displacement, buttons carry the held mask */
     NT_INPUT_EV_MOUSE_LOCK,
 } nt_input_event_kind_t;
 

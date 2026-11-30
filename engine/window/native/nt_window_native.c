@@ -135,7 +135,7 @@ static nt_key_t glfw_key_to_nt(int key) {
 /* The mouse at a cursor position in window coordinates, with the held buttons. */
 static void mouse_at(double xpos, double ypos) {
     if (s_cursor_mode == NT_CURSOR_LOCKED) {
-        nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_RELATIVE, .mouse = {(float)(xpos - s_cursor_x) * g_nt_window.dpr, (float)(ypos - s_cursor_y) * g_nt_window.dpr, s_cached_buttons}});
+        nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_RELATIVE, .mouse = {(float)(xpos - s_cursor_x), (float)(ypos - s_cursor_y), s_cached_buttons}});
         s_cursor_x = xpos;
         s_cursor_y = ypos;
         return;

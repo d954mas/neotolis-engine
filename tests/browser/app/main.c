@@ -840,11 +840,12 @@ EMSCRIPTEN_KEEPALIVE void nt_test_cursor_mode(int mode) { nt_window_set_cursor_m
 EMSCRIPTEN_KEEPALIVE const char *nt_test_input_poll(void) {
     static char snapshot[8192];
     /* Worst case per entry: key "[1,1,1]," 8, pointer object 160, codepoint 11; the snprintf sums never wrap. */
-    _Static_assert((NT_KEY_COUNT * 8) + (NT_INPUT_MAX_POINTERS * 160) + (NT_INPUT_CHAR_MAX * 11) + 64 <= sizeof(snapshot), "input_poll snapshot");
+    _Static_assert((NT_KEY_COUNT * 8) + (NT_INPUT_MAX_POINTERS * 160) + (NT_INPUT_CHAR_MAX * 11) + 160 <= sizeof(snapshot), "input_poll snapshot");
     nt_window_poll();
     nt_input_poll();
-    size_t len = (size_t)snprintf(snapshot, sizeof(snapshot), "{\"dpr\":%g,\"lock\":%d,\"dx\":%g,\"dy\":%g,\"keys\":[", (double)g_nt_window.dpr, (int)g_nt_input.mouse_lock,
-                                  (double)g_nt_input.pointers[0].dx, (double)g_nt_input.pointers[0].dy);
+    size_t len =
+        (size_t)snprintf(snapshot, sizeof(snapshot), "{\"dpr\":%g,\"lock\":%d,\"dx\":%g,\"dy\":%g,\"relativeX\":%g,\"relativeY\":%g,\"keys\":[", (double)g_nt_window.dpr, (int)g_nt_input.mouse_lock,
+                         (double)g_nt_input.pointers[0].dx, (double)g_nt_input.pointers[0].dy, (double)g_nt_input.mouse_relative_dx, (double)g_nt_input.mouse_relative_dy);
     for (int i = 0; i < NT_KEY_COUNT; i++) {
         const nt_key_t key = (nt_key_t)i;
         len += (size_t)snprintf(snapshot + len, sizeof(snapshot) - len, "%s[%d,%d,%d]", i ? "," : "", nt_input_key_is_down(key), nt_input_key_is_pressed(key), nt_input_key_is_released(key));

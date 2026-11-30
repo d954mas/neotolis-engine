@@ -60,6 +60,10 @@ EMSCRIPTEN_KEEPALIVE void nt_window_web_on_input(int kind, double a, double b, d
         ev.mouse_lock = (nt_mouse_lock_t)(int)a;
         break;
     case NT_INPUT_EV_MOUSE_RELATIVE:
+        ev.mouse.x = (float)a;
+        ev.mouse.y = (float)b;
+        ev.mouse.buttons = (uint8_t)c;
+        break;
     case NT_INPUT_EV_MOUSE_MOVE:
         ev.mouse.x = (float)a * scale;
         ev.mouse.y = (float)b * scale;

@@ -153,6 +153,8 @@ void nt_input_poll(void) {
     memset(s_next.key_pressed, 0, sizeof(s_next.key_pressed));
     memset(s_next.key_released, 0, sizeof(s_next.key_released));
     s_next.char_count = 0;
+    s_next.mouse_relative_dx = 0.0F;
+    s_next.mouse_relative_dy = 0.0F;
     for (int i = 0; i < NT_INPUT_MAX_POINTERS; i++) {
         nt_pointer_t *p = &s_next.pointers[i];
         const bool held = pos_held(p);
@@ -290,6 +292,8 @@ static void apply_mouse_leave(void) {
 }
 
 static void discard_mouse_motion(void) {
+    s_next.mouse_relative_dx = 0.0F;
+    s_next.mouse_relative_dy = 0.0F;
     nt_pointer_t *m = &s_next.pointers[0];
     m->dx = 0.0F;
     m->dy = 0.0F;
@@ -343,8 +347,8 @@ static void apply(const nt_input_event_t *e, bool player) {
         if (s_next.mouse_lock == NT_MOUSE_LOCKED) {
             m->active = true;
             m->deactivate_pending = false;
-            m->dx += e->mouse.x;
-            m->dy += e->mouse.y;
+            s_next.mouse_relative_dx += e->mouse.x;
+            s_next.mouse_relative_dy += e->mouse.y;
         }
         apply_mouse_buttons(e->mouse.buttons);
         break;
