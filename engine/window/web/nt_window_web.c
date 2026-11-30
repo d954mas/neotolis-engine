@@ -435,9 +435,10 @@ EM_JS(void, nt_window_web_register_cursor, (void), {
         reportLock(UNLOCKED);
     }
     function onGesture(e) {
-        if (lockState !== PENDING || !e.isTrusted) return;
-        if (e.type === "keydown" && e.key === "Escape") releaseLock();
-        else if (isGesture(e)) requestLock(true);
+        if (!e.isTrusted) return;
+        if (e.type === "keydown" && e.key === "Escape") {
+            if (lockState === PENDING || ownsLock()) releaseLock();
+        } else if (lockState === PENDING && isGesture(e)) requestLock(true);
     }
     canvas.addEventListener("pointerdown", onGesture);
     canvas.addEventListener("pointerup", onGesture);
