@@ -70,10 +70,15 @@ typedef struct {
  * Out-of-range *value: clamped to [min,max] AND written back (returns true that
  * frame) so game memory matches what's drawn (Unity property-clamp semantics).
  *
- * Commit-on-release: live drags return true every frame. To act only when the
- * user lets go (e.g. apply a setting once), poll the release edge instead:
+ * Commit-on-release: a live drag returns true on every frame the value moves. To act only when the user lets go (e.g. apply a
+ * setting once), query the slider BEFORE the call (its step ends the capture, so a later query misses the
+ * release) and keep the drag in game state; a drag that ends without a release (a cancel, an overlay, a scroll
+ * claim) leaves the last dragged value, so put the old one back:
+ *   const nt_ui_interaction_t in = nt_ui_query_interaction(ctx, id);
  *   nt_ui_slider_int(...);  // ignore the live return
- *   if (nt_ui_query_interaction(ctx, id).released_now) commit(value); */
+ *   if (in.pressed_now) { dragging = true; before = value; }
+ *   else if (dragging && in.released_now) { dragging = false; commit(value); }
+ *   else if (dragging && !in.pressed) { dragging = false; value = before; } */
 bool nt_ui_slider_float(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, float *value, float min, float max, float step,
                         nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled);
 
