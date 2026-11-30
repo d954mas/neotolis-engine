@@ -86,13 +86,12 @@ nt_ui_dropdown_style_t nt_ui_dropdown_style_defaults(void);
  * The popup-nested scrollbar rides the SAME fill layer as the panel and floats above it (floating draws
  * over same-layer siblings), so the band ordering holds at any base the game picks. Mirrors menu/checkbox/
  * tabbar: layer comes from the CALL, NOT the style. The INTERACTIVE/selection/anim row id is KEY-STABLE
- * mix(combo_id, key) (duplicate sibling keys alias the SAME row state — NT_UI_CHECKS best-effort: scans the first
- * NT_UI_COMBO_DUP_KEY_WINDOW rows, a complete scan of an unbounded list would need heap or O(N^2); keep
- * combo keys unique); row_idx is positional, used ONLY for the label-cell/probe id. Both fmix-derived —
- * never additive. */
+ * mix(combo_id, key) and is also the row's Clay id, so a duplicate key in one list is a fatal Clay duplicate-ID
+ * error in every build; NT_UI_CHECKS adds an earlier named assert over the first NT_UI_COMBO_DUP_KEY_WINDOW rows.
+ * row_idx is positional, used ONLY for the label-cell/probe id. Both fmix-derived — never additive. */
 
 /* Trigger + list root: emits the trigger button (showing `preview`, the game-fed current-selection
- * label) and, while the list is open (or still fading out), opens it for the frame. A click on the trigger
+ * label) and, while the list is open (or still fading out), declares it for the frame. A click on the trigger
  * opens it. Returns "declare the selectables this frame?" — true while the list body
  * should be built. Call combo_selectable rows between this and nt_ui_combo_end. id non-zero; preview may
  * be NULL (empty trigger text); style non-NULL. data carries the fill layer; text on label_layer. */
@@ -103,7 +102,7 @@ uint32_t nt_ui_combo_trigger_id(uint32_t combo_id);
 
 /* Custom-trigger escape hatch: leaves the TRIGGER element OPEN so the game declares arbitrary content
  * (swatch+text, icon+label) inside, between preview_begin and preview_end. preview_end closes the trigger,
- * does its one nt_ui_step (a click opens the list), THEN opens the list and returns "declare the
+ * does its one nt_ui_step (a click opens the list), THEN declares the list and returns "declare the
  * selectables this frame?" (true while the list body should be built). data/label_layer set the combo's
  * fill/text layers (threaded through to the list rows). Usage:
  *   nt_ui_combo_preview_begin(ctx, NT_UI_DATA_LAYER(LAYER_IMG), LAYER_TEXT, id, &style);

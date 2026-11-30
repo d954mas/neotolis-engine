@@ -603,6 +603,7 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     uint8_t cut = (fading > NT_UI_OVERLAY_MAX / 2U) ? (uint8_t)(fading - (NT_UI_OVERLAY_MAX / 2U)) : 0U;
     uint8_t kept = 0U;
     ctx->overlay_top = 0U;
+    ctx->catchers_from = ctx->interactive_cur_count;
     for (uint8_t i = 0U; i < ctx->overlay_count; ++i) {
         nt_ui_overlay_t *o = &ctx->overlays[i];
         if (!o->seen) {
@@ -2873,7 +2874,8 @@ static void resolve_hot(nt_ui_context_t *ctx) {
                 best.distance = ctx->use_raycast_input ? t : 0.0F;
                 best_order = order;
             }
-            if (rec->id != catcher && order >= under_order) {
+            /* A catcher is in no panel: a nested overlay's lies inside its parent's body. */
+            if (k < ctx->catchers_from && order >= under_order) {
                 ctx->pointer_under[pidx] = rec->id;
                 under_order = order;
             }
@@ -3015,9 +3017,6 @@ void nt_ui_set_gesture_constants(nt_ui_context_t *ctx, float dbl_window_secs, fl
     ctx->gesture_move_radius_dp = move_radius_dp;
 }
 
-/* Inert registry entry: the id wins next-frame hot arbitration over anything ranked behind it, but
- * never captures or clicks; a query on it reads like an unstepped widget (hover and the press edge while it
- * is the target, over the area pad_lrtb gives it). Disabled widgets call this so the pointer can't leak through to widgets underneath them (modal-overlay correctness). */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) — count is all NT_ASSERT guards, not logic
 void nt_ui_block_pointer(nt_ui_context_t *ctx, uint32_t id, const int16_t pad_lrtb[4]) {
     NT_ASSERT(ctx != NULL && "nt_ui_block_pointer: ctx must be non-NULL");

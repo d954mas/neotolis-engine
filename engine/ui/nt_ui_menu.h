@@ -18,7 +18,7 @@ extern const nt_ui_widget_def_t NT_UI_MENU_DEF;
 #define NT_UI_MENU_AIM_FALLBACK_SECS 0.12F
 
 /* Submenu nesting cap: a parent row declared on the deepest level asserts (fail-early, no fallback), so a
- * runaway tree never exhausts the popup stack (NT_UI_OVERLAY_MAX, asserted at build time).
+ * runaway tree never exhausts the overlay stack (NT_UI_OVERLAY_MAX, asserted at build time).
  * Build-overridable for parity with every other cap in the subsystem. */
 #ifndef NT_UI_MENU_MAX_DEPTH
 #define NT_UI_MENU_MAX_DEPTH 8
@@ -121,8 +121,8 @@ typedef struct {
 
 /* Declare the rows and call nt_ui_menu_end only when begin returns true (the menu is open). Fills, icons and
  * sprite markers draw on data->layer (NULL = layer 0), text on label_layer. `style` is read until
- * nt_ui_menu_end. Keys must be unique among siblings; navigation rules: spec chapter UI, section
- * "Immediate menu + combo". */
+ * nt_ui_menu_end. Keys must be unique among siblings; navigation rules: spec chapter "nt_ui Module",
+ * section "Immediate menu + combo". */
 bool nt_ui_menu_begin(nt_ui_menu_t *menu, nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, nt_ui_menu_style_t *style);
 bool nt_ui_menu_item(nt_ui_menu_t *menu, uint32_t key, const char *label);                                 /* plain item; true when activated (click or Enter) */
 bool nt_ui_menu_item_ex(nt_ui_menu_t *menu, uint32_t key, const char *label, nt_ui_menu_item_opts_t opts); /* rich row; true when activated */
@@ -143,9 +143,9 @@ void nt_ui_menu_end(nt_ui_menu_t *menu);
 
 /* Opens the menu `menu_id` with its root at (x, y) in UI space, on top of the overlay stack, inside the overlay
  * being declared at the call (0 = none), closing every light overlay (a popup, a menu, a combo list) that is not
- * its ancestor, and starts its navigation
- * fresh; it takes input from the frame after its first declaration, so the press that opened it does not dismiss
- * it. When to open is the game's call: a right-click (nt_ui_screen_to_layout gives the point), a long-press, a button. */
+ * its ancestor, with its navigation fresh. Unlike the other overlays, an open menu reopens: at the new point, on
+ * top, its navigation reset. It takes input from the frame after its first declaration. When to open is the
+ * game's call: a right-click (nt_ui_screen_to_layout gives the point), a long-press, a button. */
 void nt_ui_menu_open(nt_ui_menu_t *menu, nt_ui_context_t *ctx, uint32_t menu_id, float x, float y);
 
 #ifdef NT_TEST_ACCESS

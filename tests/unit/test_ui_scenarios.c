@@ -1,5 +1,5 @@
 /* UI scenario tests: scripted pointer and key actions over a game-like frame, one story per input-ownership
- * rule (spec chapter UI, "Interaction model", "Input ownership") and per key menu or popup behavior. They
+ * rule (spec chapter "nt_ui Module", "Interaction model", "Input ownership") and per key menu or popup behavior. They
  * assert only what a game observes: the clicks it logged, nt_ui_is_open, what its overlays' begins returned and
  * reported, the field buffers, nt_ui_wants_pointer / nt_ui_wants_keyboard, what the menu rows returned and the
  * stacking of what the frame painted. */
@@ -114,6 +114,7 @@ typedef struct {
     bool hover_trigger;   /* nt_ui_hovered_within the combo trigger */
     bool hover_box;       /* nt_ui_hovered_within the container around the combo */
     bool open_chain;      /* frame_popup_chain opens every level inside the one under it */
+    int chain_n;          /* frame_popup_chain's levels (0 = NT_UI_OVERLAY_MAX) */
     bool wants_at_begin;  /* nt_ui_wants_pointer(probe_slot) read before anything of the frame declared */
     uint32_t probe_slot;  /* the pointer frame_probe_pointer asks about */
     bool skip_modal_a;    /* frame_modal_opens_root_modal leaves modal A out */
@@ -553,13 +554,14 @@ static void frame_modal_tip(void *game) {
     }
 }
 
-/* A popup chain NT_UI_OVERLAY_MAX deep, each level opened inside the one under it; the deepest holds a button with
- * a tooltip. */
+/* A popup chain g.chain_n (default NT_UI_OVERLAY_MAX) deep, each level opened inside the one under it; the deepest
+ * holds a button with a tooltip. */
 static void chain_levels(void) {
     nt_ui_popup_style_t ps = nt_ui_popup_style_defaults();
     ps.ease_speed = 0.0F;
+    const int n = (g.chain_n > 0) ? g.chain_n : NT_UI_OVERLAY_MAX;
     int shown = 0;
-    for (int d = 0; d < NT_UI_OVERLAY_MAX; ++d) {
+    for (int d = 0; d < n; ++d) {
         const float at = 20.0F + ((float)d * 28.0F);
         const nt_ui_popup_anchor_t anc = {.x = at, .y = at, .w = 10.0F, .h = 10.0F, .prefer_side = NT_UI_POPUP_BELOW};
         if (!nt_ui_popup_begin(s.ctx, CHAIN_POP(d), &ps, &anc, NULL)) {
@@ -567,9 +569,9 @@ static void chain_levels(void) {
         }
         shown = d + 1;
         button(CHAIN_BTN(d), 40.0F, 20.0F);
-        if (d + 1 < NT_UI_OVERLAY_MAX && g.open_chain) {
+        if (d + 1 < n && g.open_chain) {
             nt_ui_popup_open(s.ctx, CHAIN_POP(d + 1));
-        } else if (d + 1 == NT_UI_OVERLAY_MAX) {
+        } else if (d + 1 == n) {
             g.tip_seen |= nt_ui_tooltip(s.ctx, NULL, 0U, CHAIN_BTN(d), "tip", &g.tip_style);
         }
     }
@@ -1488,6 +1490,37 @@ static void test_own_close_press_on_the_popup_closes_only_its_combo(void) {
     TEST_ASSERT_EQUAL_UINT8(NT_UI_POPUP_CLOSE_NONE, g.reason_pop_a);
 }
 
+/* Own close: three popups, each opened inside the one under it. A press outside all three closes them all; a press
+ * on the first one's panel, off the other two, closes only those two. */
+static void test_own_close_press_walks_three_nested_popups(void) {
+    g.chain_n = 3;
+    scenario(frame_popup_chain);
+    g.open_chain = true;
+    sc_frames(&s, 2);
+    TEST_ASSERT_TRUE(nt_ui_is_open(s_fx.ctx, CHAIN_POP(2)));
+    sc_move(&s, 700.0F, 550.0F);
+    sc_press(&s, NT_BUTTON_LEFT);
+    for (int d = 0; d < 3; ++d) {
+        TEST_ASSERT_FALSE_MESSAGE(nt_ui_is_open(s_fx.ctx, CHAIN_POP(d)), "a press outside every popup closes each");
+    }
+    sc_release(&s, NT_BUTTON_LEFT);
+
+    g.open_chain = true;
+    sc_frames(&s, 2);
+    TEST_ASSERT_TRUE(nt_ui_is_open(s_fx.ctx, CHAIN_POP(2)));
+    const nt_ui_bbox_t a = sc_box(&s, CHAIN_POP(0));
+    const nt_ui_bbox_t b = sc_box(&s, CHAIN_POP(1));
+    const nt_ui_bbox_t c = sc_box(&s, CHAIN_POP(2));
+    const float px = a.x + 2.0F;
+    const float py = a.y + 2.0F;
+    TEST_ASSERT_TRUE_MESSAGE((px < b.x || py < b.y) && (px < c.x || py < c.y), "the press lies on the first panel, off the others");
+    sc_move(&s, px, py);
+    sc_press(&s, NT_BUTTON_LEFT);
+    TEST_ASSERT_TRUE_MESSAGE(nt_ui_is_open(s_fx.ctx, CHAIN_POP(0)), "the popup whose panel holds the press stays");
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_is_open(s_fx.ctx, CHAIN_POP(1)), "the press closes the popups over it");
+    TEST_ASSERT_FALSE(nt_ui_is_open(s_fx.ctx, CHAIN_POP(2)));
+}
+
 /* Own close: a popup opened from a custom row of a menu level, then a press on the root's panel off the level and
  * the popup: the popup and the level close, the root whose panel holds the press stays. */
 static void test_own_close_press_on_the_menu_root_closes_the_level_and_its_popup(void) {
@@ -1808,6 +1841,7 @@ int main(void) {
     RUN_TEST(test_own_close_esc_closes_top_combo_only);
     RUN_TEST(test_own_close_press_outside_both_closes_the_combo_and_its_popup);
     RUN_TEST(test_own_close_press_on_the_popup_closes_only_its_combo);
+    RUN_TEST(test_own_close_press_walks_three_nested_popups);
     RUN_TEST(test_own_close_press_on_the_menu_root_closes_the_level_and_its_popup);
     RUN_TEST(test_own_close_backdrop_press_closes_the_popup_in_a_modal_not_the_modal);
     RUN_TEST(test_own_close_right_press_outside_an_overlay_right_clicks_nothing);

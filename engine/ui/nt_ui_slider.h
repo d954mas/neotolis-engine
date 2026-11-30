@@ -70,7 +70,7 @@ typedef struct {
  * Out-of-range *value: clamped to [min,max] AND written back (returns true that
  * frame) so game memory matches what's drawn (Unity property-clamp semantics).
  *
- * Commit-on-release: live drags return true every frame. To act only when the user lets go (e.g. apply a
+ * Commit-on-release: a live drag returns true on every frame the value moves. To act only when the user lets go (e.g. apply a
  * setting once), query the slider BEFORE the call (its step ends the capture, so a later query misses the
  * release) and keep the drag in game state; a drag that ends without a release (a cancel, an overlay, a scroll
  * claim) leaves the last dragged value, so put the old one back:

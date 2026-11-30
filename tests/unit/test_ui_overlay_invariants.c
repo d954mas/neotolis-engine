@@ -1,4 +1,4 @@
-/* Randomized check of the overlay rules a game observes (spec chapter UI, "Input ownership", "Immediate menu +
+/* Randomized check of the overlay rules a game observes (spec chapter "nt_ui Module", "Input ownership", "Immediate menu +
  * combo"). Fixed seeds drive opens, closes, reopens and nested opens made before nt_ui_begin, between and inside
  * the declarations, modals opened from menu, combo and popup bodies, popups and the menu opened from a menu
  * activation or a combo pick, paused (dt = 0) spells that pile up more fades than nt_ui_begin keeps, a shuffled
@@ -329,7 +329,7 @@ static void op_close(int ov) {
 
 /* Arms the check that `ov`, just opened from inside the light overlay `src` or by its row's command, is open after
  * the frame and `src` closed: a modal closes the light overlay it was opened from (as showModal); an activated
- * menu item or a picked combo row closes its menu or list before it returns (M4). */
+ * menu item or a picked combo row closes its menu or list before it returns. */
 static void arm(int src, int ov, bool by_row) {
     w.armed = true;
     w.armed_by_row = by_row;

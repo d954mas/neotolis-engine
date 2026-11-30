@@ -24,7 +24,7 @@ extern const nt_ui_widget_def_t NT_UI_SCROLLBAR_DEF;
  * that clip it, innermost first). Once the pointer moves the drag slop (NT_UI_DRAG_SLOP_DP, 8 dp) along an
  * axis, the strongest crossing among the pressed widget's own drag axes (nt_ui_step_desc_t.drag_axes)
  * and the chain's scrollable axes (inner first) takes the gesture; a scroll that wins cancels the
- * widget (no click). The cancelled widget keeps any value it wrote before (Model D), so a draggable
+ * widget (no click). The cancelled widget keeps any value it wrote before, so a draggable
  * holds value changes while nt_ui_interaction_t.gesture_pending is set. */
 
 /* Scroll-to active: ease pos toward target, clear on arrival. */

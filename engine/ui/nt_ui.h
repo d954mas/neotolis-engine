@@ -560,7 +560,7 @@ typedef struct {
     bool clicked;           /* released_now while hovered -> one-shot */
     bool double_clicked;    /* step only: 2nd press within the dbl window+radius -> one-shot */
     bool gesture_pending;   /* an enclosing scroll may still take this press: hold off value changes; a pending release is a tap */
-    bool right_clicked;     /* the release of a gesture whose first press was the right button outside any open overlay, with this widget the target */
+    bool right_clicked;     /* the release of a gesture whose first press was the right button, not on the top overlay's catcher, with this widget the target */
     float hold_secs;        /* seconds since the press while the capturing pointer stays over the widget; 0 otherwise */
     float hold_prev_secs;   /* hold_secs of the previous frame */
     float press_pos[2];     /* where press began (UI-space) */
@@ -613,8 +613,8 @@ float nt_ui_hold_progress(const nt_ui_interaction_t *in, float secs);
 #endif
 
 /* App-wide gesture constants: the double-click window (secs) and the move radius (dp) within which a
- * second press still counts as a double-click. Hold/long-press is NOT cancelled by movement — only by
- * leaving the widget's hitbox. In UI time. Asserts each is finite and >= 0. Defaults: 0.5 s, 16 dp. */
+ * second press still counts as a double-click. Hold/long-press is NOT cancelled by movement — only when the
+ * pointer stops targeting the widget (leaves it, or a later record covers it). In UI time. Asserts each is finite and >= 0. Defaults: 0.5 s, 16 dp. */
 void nt_ui_set_gesture_constants(nt_ui_context_t *ctx, float dbl_window_secs, float move_radius_dp);
 
 /* Inert occluder: enters id into the interactive registry so it wins next-frame front-most

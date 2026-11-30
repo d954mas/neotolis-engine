@@ -228,7 +228,7 @@ struct nt_ui_context {
      * nt_ui_begin from prev-frame layout (3D: nearest ray-t within cutoff; then the highest stacking order). Ordered
      * here by alignment (after the 4B-aligned captures) to avoid adding struct padding. */
     nt_ui_hot_t pointer_hot[NT_INPUT_MAX_POINTERS];
-    uint32_t pointer_under[NT_INPUT_MAX_POINTERS];  /* front-most record but the top's catcher (0 = none): the panel an outside press lies on */
+    uint32_t pointer_under[NT_INPUT_MAX_POINTERS];  /* front-most record but a catcher (0 = none): the panel an outside press lies on */
     float pointer_occlusion[NT_INPUT_MAX_POINTERS]; /* max world ray distance; default +inf = no cutoff */
     /* Per pointer and axis (0 = x, 1 = y): the scroll the wheel is latched to, which consumes this frame's wheel. */
     uint32_t wheel_owner[NT_INPUT_MAX_POINTERS][2];
@@ -366,6 +366,7 @@ struct nt_ui_context {
     uint32_t frame_counter; /* ++ each nt_ui_begin; stable for the whole frame */
     uint32_t interactive_prev_count;
     uint32_t interactive_cur_count;
+    uint32_t catchers_from; /* interactive_prev index of the first overlay catcher, which begin appends last */
 
     /* Per-walk metrics. */
     uint32_t last_walk_draw_call_delta;

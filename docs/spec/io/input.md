@@ -58,8 +58,8 @@ Which field declares the hint: see "Text input" in [nt_ui](../ui/nt-ui.md#text-i
 `g_nt_input.pointers[NT_INPUT_MAX_POINTERS]` holds `nt_pointer_t` (`engine/input/nt_input.h`):
 the platform contact `id` (0 for the mouse), position and deltas in framebuffer pixels (fractional, never
 rounded), wheel notches, pressure, type, `active`, `deactivate_pending`, `cancelled`, and per-button
-`is_down`/`is_pressed`/`is_released`. `deactivate_pending` marks the pointer's last active frame: after a
-contact's up or cancel, a mouse leave or a focus loss it is published once more and then deactivates.
+`is_down`/`is_pressed`/`is_released`. `deactivate_pending` is set on the frames a pointer that is going away
+is still published: a contact after its up or cancel, the mouse after a leave or a focus loss.
 
 - **A cancel is a release that did not happen.** A platform cancel (web `pointercancel`: an
   edge swipe, a system overlay) and a focus loss set `is_released` for each held button and

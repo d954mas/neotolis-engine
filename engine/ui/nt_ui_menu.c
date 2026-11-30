@@ -124,8 +124,7 @@ nt_ui_menu_style_t nt_ui_menu_style_defaults(void) {
 }
 
 // #region open chain
-/* Each level's overlay stack entry records the row that opened it; out of line for size. */
-/* The row that opened level `d + 1`, 0 when that level is closed. */
+/* The row that opened level `d + 1` (0 when that level is closed), from that level's stack entry; out of line for size. */
 NT_NOINLINE static uint32_t menu_parent(const nt_ui_menu_t *menu, uint8_t d) {
     const nt_ui_context_t *ctx = menu->frame.ui;
     const int32_t at = nt_ui_internal_overlay_index(ctx, menu_level_id(menu->id, (uint8_t)(d + 1U)));
@@ -161,7 +160,7 @@ void nt_ui_menu_open(nt_ui_menu_t *menu, nt_ui_context_t *ctx, uint32_t menu_id,
     NT_ASSERT(menu->frame.ui == NULL && "nt_ui_menu_open: call outside nt_ui_menu_begin/end (it resets the chain the rows declare)");
     NT_ASSERT(isfinite(x) && isfinite(y) && "nt_ui_menu_open: the anchor point must be finite");
     *menu = (nt_ui_menu_t){.id = menu_id, .anchor_x = x, .anchor_y = y};
-    nt_ui_internal_overlay_close(ctx, menu_id, NT_UI_POPUP_CLOSE_OTHER); /* a reopen starts fresh, on top */
+    nt_ui_internal_overlay_close(ctx, menu_id, NT_UI_POPUP_CLOSE_OTHER); /* an open menu reopens fresh, on top */
     nt_ui_internal_overlay_open(ctx, menu_id, nt_ui_internal_overlay_here(ctx, 0U), 0U, NT_UI_OVERLAY_LIGHT | NT_UI_OVERLAY_CATCHER);
 }
 
@@ -245,7 +244,7 @@ static nt_ui_popup_anchor_t menu_submenu_anchor(const nt_ui_context_t *ctx, uint
  * click candidate. */
 enum { MENU_KEY_NONE = 0, MENU_KEY_BACK, MENU_KEY_RIGHT, MENU_KEY_ENTER, MENU_KEY_UP, MENU_KEY_DOWN };
 
-/* The first pressed key decides the frame, Esc and Left first; Right and Enter without a focused row are no key. */
+/* One key per frame, by priority: Esc/Left, then Right/Enter (only with a focused row), Up, Down. */
 static uint8_t menu_read_key(const nt_ui_menu_t *menu, const nt_ui_context_t *ctx, uint32_t root_id) {
     if (nt_ui_key_pressed(ctx, root_id, NT_KEY_ESCAPE) || nt_ui_key_pressed(ctx, root_id, NT_KEY_ARROW_LEFT)) {
         return MENU_KEY_BACK;
@@ -340,8 +339,8 @@ static uint32_t menu_im_row(nt_ui_menu_t *menu, uint32_t key, const char *label,
     const bool enabled = !opts->disabled;
 
     /* A custom row stays under the pointer over its own interactive child (hot, declared later), so
-     * focus, highlight and the leaf collapse follow the row the pointer is in. The opening frame's hits are
-     * last frame's, at the old place. */
+     * focus, highlight and the leaf collapse follow the row the pointer is in (an OPENING body is inert, so its
+     * rows read none). */
     const bool pointed = enabled && nt_ui_internal_primary_within(ctx, row_id);
     /* Right or Enter on the focused parent opened its child: the begin closed any sibling's, so that is the open one. */
     if (enabled && (f->key == MENU_KEY_RIGHT || f->key == MENU_KEY_ENTER) && f->child_first == 0U && depth == menu->focus_depth + 1U) {
@@ -458,7 +457,7 @@ bool nt_ui_menu_begin(nt_ui_menu_t *menu, nt_ui_context_t *ctx, const nt_ui_elem
     }
     const bool live = ctx->overlays[at].live;
     const nt_ui_bbox_t root_bb = nt_ui_get_bbox(ctx, menu->id);
-    /* A menu reads input while it is the top, from its first declaration: not in the frame it (re)opens. */
+    /* A menu reads input while it is the top, from the frame after its first declaration (the OPENING one reads nothing). */
     menu->frame = (nt_ui_menu_frame_t){
         .ui = ctx,
         .style = style,
@@ -467,8 +466,8 @@ bool nt_ui_menu_begin(nt_ui_menu_t *menu, nt_ui_context_t *ctx, const nt_ui_elem
         .opening = !live,
         .scope = {[0] = menu->id},
     };
-    /* BELOW flips only vertically: shift the root left by last frame's width to stay on screen (unclamped on
-     * the first frame). */
+    /* BELOW flips only vertically: clamp the root into the screen with last frame's width (unclamped on the first
+     * frame). */
     float root_x = menu->anchor_x;
     if (root_bb.found) {
         const float screen_w = nt_ui_clay_priv_layout_width(ctx->clay);
@@ -621,11 +620,10 @@ static void menu_resolve(nt_ui_menu_t *menu) {
     nt_ui_context_t *ctx = f->ui;
     /* An overlay a custom row opened this frame lies above the menu's deepest level: the pointer is its. */
     const bool top = menu_top(menu) && nt_ui_internal_overlay_last_open(ctx) == menu_level_id(menu->id, menu_open_depth(menu));
-    // #region reconcile the kept state with this frame's declaration, before any input
+    /* Reconcile the kept state with this frame's declaration, before any input. */
     if (!f->nav_passed) {
         menu->focus = 0U; /* the focused row is gone from its level; a disabled one still declares and stays */
     }
-    // #endregion
     if (f->child_first != 0U) {
         menu->focus = f->child_first; /* Right or Enter opened its child: the first enabled row takes focus */
         menu->focus_depth = (uint8_t)(menu->focus_depth + 1U);
