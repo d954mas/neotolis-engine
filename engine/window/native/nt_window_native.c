@@ -6,6 +6,7 @@
 #include <GLFW/glfw3native.h>
 #endif
 
+#include "core/nt_assert.h"
 #include "input/nt_input_feed.h"
 #include "log/nt_log.h"
 #include "window/nt_window.h"
@@ -18,11 +19,12 @@ static int s_windowed_y;
 static int s_windowed_w;
 static int s_windowed_h;
 
-/* ---- Mouse button mask tracking ---- */
+/* ---- Mouse tracking ---- */
 
 static uint8_t s_cached_buttons;
 static nt_cursor_mode_t s_cursor_mode;
-static double s_cursor_x;
+static bool s_cursor_jump; /* the next cursor position is placed, not moved: it only sets the origin */
+static double s_cursor_x;  /* the last cursor position, the origin of relative motion */
 static double s_cursor_y;
 
 /* ---- Key mapping ---- */
@@ -132,15 +134,21 @@ static nt_key_t glfw_key_to_nt(int key) {
 
 /* ---- GLFW Callbacks — each event applies to the next input frame as it arrives ---- */
 
-/* The mouse at a cursor position in window coordinates, with the held buttons. */
+/* The mouse at a cursor position in window coordinates, with the held buttons. A locked cursor is
+   virtual and unbounded: the mouse stays at the framebuffer center and moves only relatively. */
 static void mouse_at(double xpos, double ypos) {
-    if (s_cursor_mode == NT_CURSOR_LOCKED) {
-        nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_RELATIVE, .mouse = {(float)(xpos - s_cursor_x), (float)(ypos - s_cursor_y), s_cached_buttons}});
-        s_cursor_x = xpos;
-        s_cursor_y = ypos;
-        return;
-    }
-    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {(float)xpos * g_nt_window.dpr, (float)ypos * g_nt_window.dpr, s_cached_buttons}});
+    const bool locked = s_cursor_mode == NT_CURSOR_LOCKED;
+    const nt_input_event_t e = {.kind = NT_INPUT_EV_MOUSE_MOVE,
+                                .mouse = {.x = locked ? (float)g_nt_window.fb_width * 0.5F : (float)xpos * g_nt_window.dpr,
+                                          .y = locked ? (float)g_nt_window.fb_height * 0.5F : (float)ypos * g_nt_window.dpr,
+                                          .buttons = s_cached_buttons,
+                                          .jump = s_cursor_jump,
+                                          .relative_dx = s_cursor_jump ? 0.0F : (float)(xpos - s_cursor_x),
+                                          .relative_dy = s_cursor_jump ? 0.0F : (float)(ypos - s_cursor_y)}};
+    s_cursor_jump = false;
+    s_cursor_x = xpos;
+    s_cursor_y = ypos;
+    nt_input_feed(e);
 }
 
 static void mouse_at_cursor(void) {
@@ -176,7 +184,8 @@ static void glfw_cursor_enter_callback(GLFWwindow *window, int entered) {
         return;
     }
     if (entered) {
-        mouse_at_cursor(); /* a window shown under a still cursor gets no move */
+        s_cursor_jump = true; /* no motion was reported outside */
+        mouse_at_cursor();    /* a window shown under a still cursor gets no move */
     } else {
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LEAVE});
     }
@@ -229,10 +238,8 @@ static void glfw_scroll_callback(GLFWwindow *window, double xoffset, double yoff
 
 static void glfw_focus_callback(GLFWwindow *window, int focused) {
     (void)window;
+    s_cursor_jump = true; /* GLFW releases and recaptures a locked cursor with the focus */
     if (!focused) {
-        if (s_cursor_mode == NT_CURSOR_LOCKED) {
-            nt_window_set_cursor_mode(NT_CURSOR_NORMAL);
-        }
         s_cached_buttons = 0;
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_FOCUS_LOST}); /* GLFW's synthetic key releases that follow are no-ops; the button callback drops the mouse ones */
     }
@@ -313,22 +320,46 @@ void nt_window_init(void) {
     glfwSetMouseButtonCallback(s_glfw_window, glfw_mouse_button_callback);
     glfwSetScrollCallback(s_glfw_window, glfw_scroll_callback);
     glfwSetWindowFocusCallback(s_glfw_window, glfw_focus_callback);
+    if (glfwRawMouseMotionSupported()) {
+        glfwSetInputMode(s_glfw_window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE); /* GLFW applies it only to a locked cursor */
+    }
 
     /* Establish a known swap interval. Without this the interval depends on
        the driver default, which varies across vendors. */
     nt_window_set_vsync(NT_VSYNC_ON);
 }
 
+/* GLFW keeps a locked mode across focus changes and captures the cursor again on focus. */
+static nt_mouse_lock_t lock_status(void) {
+    if (s_cursor_mode != NT_CURSOR_LOCKED) {
+        return NT_MOUSE_UNLOCKED;
+    }
+    if (!glfwGetWindowAttrib(s_glfw_window, GLFW_FOCUSED)) {
+        return NT_MOUSE_LOCK_PENDING;
+    }
+#ifdef _WIN32
+    /* GLFW keeps the mode even when Windows rejects cursor confinement (a background process). */
+    HWND hwnd = glfwGetWin32Window(s_glfw_window);
+    WINDOWINFO info = {.cbSize = sizeof(WINDOWINFO)};
+    RECT clip;
+    if (GetForegroundWindow() != hwnd || !GetWindowInfo(hwnd, &info) || !GetClipCursor(&clip) || clip.left < info.rcClient.left || clip.top < info.rcClient.top || clip.right > info.rcClient.right ||
+        clip.bottom > info.rcClient.bottom) {
+        return NT_MOUSE_LOCK_DENIED;
+    }
+#endif
+    return NT_MOUSE_LOCKED;
+}
+
 void nt_window_poll(void) {
     glfwPollEvents(); /* Pump OS events → callbacks apply input */
     sync_sizes();
+    g_nt_window.mouse_lock = lock_status();
 }
 
 void nt_window_shutdown(void) {
     if (s_glfw_window) {
         glfwDestroyWindow(s_glfw_window);
         s_glfw_window = NULL;
-        nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_UNLOCKED});
     }
     s_cursor_mode = NT_CURSOR_NORMAL;
     s_cached_buttons = 0;
@@ -336,48 +367,13 @@ void nt_window_shutdown(void) {
 }
 
 void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
-    if (mode != NT_CURSOR_LOCKED) {
+    static const int k_glfw_modes[] = {GLFW_CURSOR_NORMAL, GLFW_CURSOR_HIDDEN, GLFW_CURSOR_DISABLED};
+    NT_ASSERT((unsigned)mode <= NT_CURSOR_LOCKED);
+    if (mode != s_cursor_mode) {
         s_cursor_mode = mode;
-        glfwSetInputMode(s_glfw_window, GLFW_CURSOR, mode == NT_CURSOR_HIDDEN ? GLFW_CURSOR_HIDDEN : GLFW_CURSOR_NORMAL);
-        if (glfwGetInputMode(s_glfw_window, GLFW_RAW_MOUSE_MOTION)) {
-            glfwSetInputMode(s_glfw_window, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
-        }
-        nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_UNLOCKED});
-        return;
+        s_cursor_jump = true; /* GLFW moves the cursor between its real and virtual positions */
+        glfwSetInputMode(s_glfw_window, GLFW_CURSOR, k_glfw_modes[mode]);
     }
-    if (s_cursor_mode == NT_CURSOR_LOCKED) {
-        return;
-    }
-    bool locked = glfwGetWindowAttrib(s_glfw_window, GLFW_FOCUSED) != 0;
-    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND && !glfwGetWindowAttrib(s_glfw_window, GLFW_HOVERED)) {
-        locked = false; /* Wayland defers the constraint until the pointer enters the surface. */
-    }
-    if (locked) {
-        (void)glfwGetError(NULL);
-        glfwSetInputMode(s_glfw_window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-        locked = glfwGetError(NULL) == GLFW_NO_ERROR;
-#ifdef _WIN32
-        /* GLFW retains the requested mode even when Windows rejects cursor confinement. */
-        HWND hwnd = glfwGetWin32Window(s_glfw_window);
-        WINDOWINFO info = {.cbSize = sizeof(WINDOWINFO)};
-        RECT clip;
-        locked = locked && GetForegroundWindow() == hwnd && GetWindowInfo(hwnd, &info) && GetClipCursor(&clip) && clip.left >= info.rcClient.left && clip.top >= info.rcClient.top &&
-                 clip.right <= info.rcClient.right && clip.bottom <= info.rcClient.bottom;
-#endif
-    }
-    if (locked) {
-        if (glfwRawMouseMotionSupported()) {
-            glfwSetInputMode(s_glfw_window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
-            if (glfwGetError(NULL) != GLFW_NO_ERROR) {
-                glfwSetInputMode(s_glfw_window, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
-            }
-        }
-        glfwGetCursorPos(s_glfw_window, &s_cursor_x, &s_cursor_y);
-    } else {
-        glfwSetInputMode(s_glfw_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-    }
-    s_cursor_mode = locked ? NT_CURSOR_LOCKED : NT_CURSOR_NORMAL;
-    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = locked ? NT_MOUSE_LOCKED : NT_MOUSE_LOCK_DENIED});
 }
 
 void nt_window_set_fullscreen(bool fullscreen) {

@@ -137,6 +137,8 @@ static const char *const s_speed_labels[SPEED_COUNT] = {"STOP", "SLOW", "MEDIUM"
 static float s_player_pos[3] = {0.0F, EYE_HEIGHT, 7.0F};
 static float s_player_yaw; /* yaw=0: face -Z toward front wall panels (no X-mirror) */
 static float s_player_pitch;
+static bool s_mouse_look;  /* RMB started mouselook; Escape or a lost lock ends it */
+static bool s_look_locked; /* mouselook holds the lock */
 
 static int s_shape_kind = SHAPE_CUBE;
 static int s_speed_kind = SPEED_SLOW;
@@ -235,20 +237,25 @@ static void player_reset(void) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void player_update(float dt) {
+    const bool locked = g_nt_window.mouse_lock == NT_MOUSE_LOCKED;
     if (nt_input_key_is_pressed(NT_KEY_ESCAPE)) {
-        if (g_nt_input.mouse_lock == NT_MOUSE_LOCKED || g_nt_input.mouse_lock == NT_MOUSE_LOCK_PENDING) {
-            nt_window_set_cursor_mode(NT_CURSOR_NORMAL);
-        }
 #ifndef NT_PLATFORM_WEB
-        else {
+        if (!s_mouse_look) {
             nt_app_quit();
         }
 #endif
-    } else if (g_nt_input.mouse_lock == NT_MOUSE_LOCKED) {
+        s_mouse_look = false;
+    } else if (nt_input_mouse_is_pressed(NT_BUTTON_RIGHT)) {
+        s_mouse_look = true;
+    }
+    if (s_look_locked && !locked) {
+        s_mouse_look = false; /* the browser (Escape) or a focus loss released the mouse: no silent re-lock */
+    }
+    s_look_locked = s_mouse_look && locked;
+    nt_window_set_cursor_mode(s_mouse_look ? NT_CURSOR_LOCKED : NT_CURSOR_NORMAL);
+    if (locked) {
         s_player_yaw += g_nt_input.mouse_relative_dx * MOUSE_SENS;
         s_player_pitch -= g_nt_input.mouse_relative_dy * MOUSE_SENS;
-    } else if (nt_input_mouse_is_pressed(NT_BUTTON_RIGHT)) {
-        nt_window_set_cursor_mode(NT_CURSOR_LOCKED);
     }
     if (nt_input_key_is_down(NT_KEY_Q)) {
         s_player_yaw -= ROT_SPEED * dt;
@@ -899,8 +906,7 @@ static void frame(void) {
     const bool ui_can_render = s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (ui_can_render) {
-        static const nt_pointer_t inactive_mouse = {0};
-        const nt_pointer_t *pointer = g_nt_input.primary == 0 && g_nt_input.mouse_lock == NT_MOUSE_LOCKED ? &inactive_mouse : &g_nt_input.pointers[g_nt_input.primary];
+        const nt_pointer_t *pointer = &g_nt_input.pointers[g_nt_input.primary]; /* a locked mouse aims through the screen center */
         /* Occlusion: if the cursor ray crosses the central object, block UI beyond it — a panel
          * behind the object can't be clicked through it (game owns the world raycast). */
         float occl_dist = INFINITY;

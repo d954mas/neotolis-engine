@@ -18,8 +18,6 @@ typedef enum {
     NT_INPUT_EV_CONTACT_UP,
     NT_INPUT_EV_WHEEL, /* notches, on the mouse */
     NT_INPUT_EV_FOCUS_LOST,
-    NT_INPUT_EV_MOUSE_RELATIVE, /* mouse.x/y carry unscaled platform displacement, buttons carry the held mask */
-    NT_INPUT_EV_MOUSE_LOCK,
 } nt_input_event_kind_t;
 
 typedef struct {
@@ -29,11 +27,12 @@ typedef struct {
             uint8_t key; /* nt_key_t */
             bool down;
         } key;
-        nt_mouse_lock_t mouse_lock;
         uint32_t cp;
         struct {
             float x, y;
-            uint8_t buttons; /* {1,2,4} = left, right, middle */
+            uint8_t buttons;                /* {1,2,4} = left, right, middle */
+            bool jump;                      /* the cursor was placed, not moved (a lock boundary): no pointer delta */
+            float relative_dx, relative_dy; /* device displacement in platform units; a bot's moves carry none */
         } mouse;
         struct {
             uint32_t id;
@@ -47,7 +46,7 @@ typedef struct {
     };
 } nt_input_event_t;
 
-/* The gate drops device input while a bot drives. Window lock status is always published. */
+/* A real device event: dropped while the player gate is closed. */
 void nt_input_feed(nt_input_event_t e);
 
 /* A bot event: always applies. The devapi group validates untrusted commands; a bad event asserts. */

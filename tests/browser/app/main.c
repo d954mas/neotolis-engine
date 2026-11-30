@@ -841,9 +841,9 @@ EMSCRIPTEN_KEEPALIVE double nt_test_gpu_command(int operation, int segment) {
 EMSCRIPTEN_KEEPALIVE const char *nt_test_input_buffer(void) { return s_state.cyrillic; }
 EMSCRIPTEN_KEEPALIVE int nt_test_mouse(void) { return (g_nt_input.pointers[0].active ? 1 : 0) | (g_nt_input.pointers[0].buttons[NT_BUTTON_LEFT].is_down ? 2 : 0); }
 
-/* Pump and poll, then read before another browser task or the UI can consume this frame's edges and chars. */
 EMSCRIPTEN_KEEPALIVE void nt_test_cursor_mode(int mode) { nt_window_set_cursor_mode((nt_cursor_mode_t)mode); }
 
+/* Pump and poll, then read before another browser task or the UI can consume this frame's edges and chars. */
 EMSCRIPTEN_KEEPALIVE const char *nt_test_input_poll(void) {
     static char snapshot[8192];
     /* Worst case per entry: key "[1,1,1]," 8, pointer object 160, codepoint 11; the snprintf sums never wrap. */
@@ -851,7 +851,7 @@ EMSCRIPTEN_KEEPALIVE const char *nt_test_input_poll(void) {
     nt_window_poll();
     nt_input_poll();
     size_t len =
-        (size_t)snprintf(snapshot, sizeof(snapshot), "{\"dpr\":%g,\"lock\":%d,\"dx\":%g,\"dy\":%g,\"relativeX\":%g,\"relativeY\":%g,\"keys\":[", (double)g_nt_window.dpr, (int)g_nt_input.mouse_lock,
+        (size_t)snprintf(snapshot, sizeof(snapshot), "{\"dpr\":%g,\"lock\":%d,\"dx\":%g,\"dy\":%g,\"relativeX\":%g,\"relativeY\":%g,\"keys\":[", (double)g_nt_window.dpr, (int)g_nt_window.mouse_lock,
                          (double)g_nt_input.pointers[0].dx, (double)g_nt_input.pointers[0].dy, (double)g_nt_input.mouse_relative_dx, (double)g_nt_input.mouse_relative_dy);
     for (int i = 0; i < NT_KEY_COUNT; i++) {
         const nt_key_t key = (nt_key_t)i;

@@ -24,30 +24,40 @@ of one key in one frame therefore read pressed and released together, like any f
 release inside one frame. On web a focus loss is a blur of the canvas or of the window: a browser
 may keep the canvas focused across an app or tab switch.
 
-## Mouse lock
+## Cursor modes
 
-Request `NT_CURSOR_NORMAL`, `NT_CURSOR_HIDDEN` or `NT_CURSOR_LOCKED` with
-`nt_window_set_cursor_mode`. Hidden mode keeps absolute input. Read `g_nt_input.mouse_lock` after
-the usual poll: unlocked, pending, locked or denied. A web game can request lock from its update.
-If the browser needs a fresh gesture, the request stays pending until the next real mouse press,
-pointer release, click or eligible key press on the canvas. A quick click may finish before the update,
-so another gesture may be needed. A refusal during that gesture reports denied. Escape, focus loss
-or selecting normal or hidden mode cancels a pending request. The browser can also unlock on Escape.
-On native, the game handles Escape. Losing focus ends capture on either platform. Windows checks
-OS confinement. Other native backends report GLFW's result. On Wayland, locked means GLFW sent
-the request. The compositor can defer, ignore or revoke it without GLFW notifying the game.
+`nt_window_set_cursor_mode` (`window/nt_window.h`) sets `NT_CURSOR_NORMAL`, `NT_CURSOR_HIDDEN` or
+`NT_CURSOR_LOCKED`. The mode stays until the next call, and repeating a mode is free, so a game may
+declare it every frame. Hidden mode only hides the cursor over the window. `nt_window_poll`
+publishes the outcome in `g_nt_window.mouse_lock`:
+
+- `NT_MOUSE_UNLOCKED`: the mode is normal or hidden.
+- `NT_MOUSE_LOCK_PENDING`: the locked mode waits. Native waits for window focus: GLFW keeps the
+  mode across focus changes and captures the cursor again when the window regains focus. Web
+  waits for the next user gesture on the canvas (a mouse press, a pointer release, or a key press
+  other than Escape), because browsers grant a lock only inside one. After the browser ends a lock
+  (Escape, focus loss), the lock waits for the next gesture again.
+- `NT_MOUSE_LOCKED`.
+- `NT_MOUSE_LOCK_DENIED`: the platform refused: a browser without Pointer Lock, an iframe without
+  `allow-pointer-lock`, a request right after the user left a lock, or Windows rejecting cursor
+  confinement (a background process). Web tries again at the next gesture.
+
+The engine does not handle Escape. Browsers end a lock on Escape themselves. A game that wants a
+pause menu rather than a lock on the next click switches to normal mode when the lock ends. On
+Wayland, locked means GLFW applied the mode; the compositor can defer or ignore it without notice.
 On X11, GLFW does not expose a competing client's refused pointer grab.
 
-While locked, the physical mouse keeps its last cursor position. Captured motion accumulates in
-the input frame's `mouse_relative_dx` and `mouse_relative_dy` for one frame (right/down positive). Web uses browser movement
-units, native uses differences in GLFW's unbounded cursor position with raw motion where supported.
-Neither is scaled by the render DPR. Physical distance per unit depends on the platform. While the player drives,
-a lock boundary discards old motion. The first accepted absolute position after unlock establishes a
-new origin. Further movement counts even when a release holds the published cursor position.
-Closing the player gate discards earlier mouse displacement. While closed, lock changes preserve
-the bot's movement. DevAPI position commands place the bot mouse in framebuffer coordinates.
-Buttons, wheel and touch keep their ordinary frame semantics. The game chooses sensitivity and what
-to do after denial.
+While locked, `pointers[0]` stays at the framebuffer center, so it aims through the screen center.
+Its buttons and wheel work as usual and its `dx`/`dy` are 0. Entering or leaving the lock places
+the mouse without a delta, like a return from outside the window.
+
+`g_nt_input.mouse_relative_dx` and `mouse_relative_dy` carry the mouse device's displacement in
+every cursor mode, accumulated per frame, right/down positive. They are platform units, not
+framebuffer pixels, and the DPR does not scale them: browser movement units on web, differences of
+GLFW's cursor position on native (raw motion where supported, while locked). The physical distance
+per unit differs between platforms, so the game owns the sensitivity. The first motion after a mode
+change, a focus change or a native cursor enter only sets the origin. Bot moves carry no
+displacement, and the player gate drops the player's.
 
 ## Keys
 
@@ -79,7 +89,7 @@ void nt_window_set_text_input_mode(nt_text_input_mode_t mode);  // soft-keyboard
 ## Pointers
 
 `g_nt_input.pointers[NT_INPUT_MAX_POINTERS]` holds `nt_pointer_t` (`engine/input/nt_input.h`):
-position and cursor deltas in framebuffer pixels (fractional, never rounded), wheel notches, pressure, type, and per-button
+position and deltas in framebuffer pixels (fractional, never rounded), wheel notches, pressure, type, and per-button
 `is_down`/`is_pressed`/`is_released`.
 
 - **A release is published where it happened.** After a button's release edge the pointer holds
@@ -97,8 +107,8 @@ position and cursor deltas in framebuffer pixels (fractional, never rounded), wh
   frame. Only that button waits: another button's edge, the wheel and the pressure of that frame
   are published with the release, at the release position. A bot's waiting press is published by
   the next poll even when that tick does not advance the game.
-- **`pointers[0]` is the mouse.** It is active while the cursor is over the window, or while a
-  button is held (a drag outside the window keeps it). A button release keeps it; after a leave
+- **`pointers[0]` is the mouse.** It is active while the cursor is over the window, while a
+  button is held (a drag outside the window keeps it), or while the cursor is locked. A button release keeps it; after a leave
   or a focus loss it is published once more (that frame still reads the release) and then
   deactivates, unless a move brings it back first. The wheel
   lands only on an active mouse. On a device without a mouse it stays inactive. Its pressure is 1
@@ -121,7 +131,8 @@ position and cursor deltas in framebuffer pixels (fractional, never rounded), wh
   `&pointers[g_nt_input.primary]`, count 1, primary 0; a multi-pointer UI passes the whole array with
   `g_nt_input.primary`, so a widget capture stays with its slot. `nt_ui` anchors menus, the Clay feed and the inspector on that pointer.
 
-Every real mouse event is a move with the held buttons (a button change too), plus a leave; each
+Every real mouse event is a move with the held buttons (a button change too) and the device
+displacement, plus a leave; each
 real wheel event first moves the mouse to the cursor. Contacts arrive as down, move and up.
 Devapi input automation drives the same mouse and its own contacts (see "Input automation" in
 [Logging, errors and debugging](../debug/logging-errors-debugging.md)).

@@ -2917,7 +2917,7 @@ static const struct zwp_locked_pointer_v1_listener lockedPointerListener =
 
 static void lockPointer(_GLFWwindow* window)
 {
-    if (!_glfw.wl.relativePointerManager || !_glfw.wl.pointerConstraints)
+    if (!_glfw.wl.relativePointerManager || !_glfw.wl.pointerConstraints) // NT patch 2
     {
         _glfwInputError(GLFW_FEATURE_UNAVAILABLE,
                         "Wayland: The compositor does not support pointer locking");

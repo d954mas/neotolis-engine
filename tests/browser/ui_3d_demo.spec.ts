@@ -14,8 +14,15 @@ test('mouselook has the same turn at DPR 1 and 2 and stops on Escape', async ({ 
         patch.getContext('2d')!.drawImage(document.querySelector('canvas')!, 280, 200, 240, 184, 0, 0, 240, 184);
         resolve(patch.toDataURL());
       })));
-      await page.mouse.click(80, 70, { button: 'right' });
-      await page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas'));
+      // The game asks for the lock in its frame; the browser grants it at the release, the next gesture.
+      const capture = async () => {
+        await page.mouse.move(80, 70);
+        await page.mouse.down({ button: 'right' });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await page.mouse.up({ button: 'right' });
+        await page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas'));
+      };
+      await capture();
       await page.keyboard.press('4'); // Freeze the rotating object.
       await page.keyboard.press('r'); // Reset any motion the browser sent while acquiring the lock.
       const before = await scene();
@@ -31,8 +38,7 @@ test('mouselook has the same turn at DPR 1 and 2 and stops on Escape', async ({ 
       await page.waitForFunction(() => !document.pointerLockElement);
       await page.mouse.move(150, 120);
       expect((await scene()) === turned).toBe(true);
-      await page.mouse.click(80, 70, { button: 'right' });
-      await page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas'));
+      await capture();
     } finally {
       await page.close();
     }

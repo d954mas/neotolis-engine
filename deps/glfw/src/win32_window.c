@@ -266,7 +266,7 @@ static void enableRawMouseMotion(_GLFWwindow* window)
 {
     const RAWINPUTDEVICE rid = { 0x01, 0x02, 0, window->win32.handle };
 
-    window->win32.lastRawAbsoluteDevice = INVALID_HANDLE_VALUE;
+    window->win32.lastRawAbsoluteDevice = INVALID_HANDLE_VALUE; // NT patch 1
     if (!RegisterRawInputDevices(&rid, 1, sizeof(rid)))
     {
         _glfwInputErrorWin32(GLFW_PLATFORM_ERROR,
@@ -899,9 +899,9 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 
         case WM_INPUT:
         {
+            UINT size = 0;
             HRAWINPUT ri = (HRAWINPUT) lParam;
-            RAWINPUT data;
-            UINT size = sizeof(data);
+            RAWINPUT* data = NULL;
             int dx, dy;
 
             if (_glfw.win32.disabledCursorWindow != window)
@@ -909,22 +909,31 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
             if (!window->rawMouseMotion)
                 break;
 
-            if (GetRawInputData(ri, RID_INPUT, &data, &size, sizeof(RAWINPUTHEADER)) == (UINT) -1)
+            GetRawInputData(ri, RID_INPUT, NULL, &size, sizeof(RAWINPUTHEADER));
+            if (size > (UINT) _glfw.win32.rawInputSize)
             {
-                // Only variable-size HID reports can exceed the mouse packet buffer.
-                if (GetLastError() != ERROR_INSUFFICIENT_BUFFER)
-                    _glfwInputErrorWin32(GLFW_PLATFORM_ERROR, "Win32: Failed to retrieve raw input data");
+                _glfw_free(_glfw.win32.rawInput);
+                _glfw.win32.rawInput = _glfw_calloc(size, 1);
+                _glfw.win32.rawInputSize = size;
+            }
+
+            size = _glfw.win32.rawInputSize;
+            if (GetRawInputData(ri, RID_INPUT,
+                                _glfw.win32.rawInput, &size,
+                                sizeof(RAWINPUTHEADER)) == (UINT) -1)
+            {
+                _glfwInputError(GLFW_PLATFORM_ERROR,
+                                "Win32: Failed to retrieve raw input data");
                 break;
             }
-            if (data.header.dwType != RIM_TYPEMOUSE)
-                break;
 
-            if (data.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)
+            data = _glfw.win32.rawInput;
+            if (data->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)
             {
                 POINT pos = {0};
                 int width, height;
 
-                if (data.data.mouse.usFlags & MOUSE_VIRTUAL_DESKTOP)
+                if (data->data.mouse.usFlags & MOUSE_VIRTUAL_DESKTOP)
                 {
                     pos.x += GetSystemMetrics(SM_XVIRTUALSCREEN);
                     pos.y += GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -937,23 +946,24 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
                     height = GetSystemMetrics(SM_CYSCREEN);
                 }
 
-                pos.x += (int) ((data.data.mouse.lLastX / 65535.f) * width);
-                pos.y += (int) ((data.data.mouse.lLastY / 65535.f) * height);
-                // Recentering the system cursor must not change the raw device's origin.
+                pos.x += (int) ((data->data.mouse.lLastX / 65535.f) * width);
+                pos.y += (int) ((data->data.mouse.lLastY / 65535.f) * height);
+                // NT patch 1: measure from the device's own last report. Recentering the
+                // disabled cursor must not move the origin (RDP, VMs and tablets report absolute).
                 dx = dy = 0;
-                if (window->win32.lastRawAbsoluteDevice == data.header.hDevice)
+                if (window->win32.lastRawAbsoluteDevice == data->header.hDevice)
                 {
                     dx = pos.x - window->win32.lastRawAbsolutePos.x;
                     dy = pos.y - window->win32.lastRawAbsolutePos.y;
                 }
                 window->win32.lastRawAbsolutePos = pos;
-                window->win32.lastRawAbsoluteDevice = data.header.hDevice;
+                window->win32.lastRawAbsoluteDevice = data->header.hDevice;
             }
             else
             {
-                window->win32.lastRawAbsoluteDevice = INVALID_HANDLE_VALUE;
-                dx = data.data.mouse.lLastX;
-                dy = data.data.mouse.lLastY;
+                window->win32.lastRawAbsoluteDevice = INVALID_HANDLE_VALUE; // NT patch 1
+                dx = data->data.mouse.lLastX;
+                dy = data->data.mouse.lLastY;
             }
 
             _glfwInputCursorPos(window,

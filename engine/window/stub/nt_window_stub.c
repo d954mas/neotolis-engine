@@ -1,4 +1,3 @@
-#include "input/nt_input_feed.h"
 #include "window/nt_window.h"
 
 /* No-op platform backend for headless builds and testing.
@@ -10,9 +9,7 @@ void nt_window_poll(void) { /* No-op */ }
 
 void nt_window_shutdown(void) { /* No-op */ }
 
-void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
-    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = mode == NT_CURSOR_LOCKED ? NT_MOUSE_LOCK_DENIED : NT_MOUSE_UNLOCKED});
-}
+void nt_window_set_cursor_mode(nt_cursor_mode_t mode) { (void)mode; }
 
 void nt_window_set_fullscreen(bool fullscreen) { (void)fullscreen; }
 

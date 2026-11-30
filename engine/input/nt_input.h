@@ -137,7 +137,7 @@ typedef struct {
 typedef struct {
     uint32_t id;             /* touch/pen: the platform contact id; 0 for the mouse */
     float x, y;              /* Framebuffer pixels, canvas-relative, fractional */
-    float dx, dy;            /* Frame displacement in framebuffer pixels */
+    float dx, dy;            /* Movement delta in framebuffer pixels */
     float wheel_dx;          /* Wheel delta in NOTCHES: 1.0 == one physical detent (platform edge
                                 normalizes; trackpads deliver fractional notches). Consumers scale
                                 by px-per-notch, not here. */
@@ -150,13 +150,6 @@ typedef struct {
     bool deactivate_pending; /* an up, a mouse leave or a focus loss defers deactivation by one frame */
     nt_button_state_t buttons[NT_BUTTON_MAX];
 } nt_pointer_t;
-
-typedef enum {
-    NT_MOUSE_UNLOCKED,
-    NT_MOUSE_LOCK_PENDING,
-    NT_MOUSE_LOCKED,
-    NT_MOUSE_LOCK_DENIED,
-} nt_mouse_lock_t;
 
 /* ---- Global input state ---- */
 
@@ -173,8 +166,9 @@ typedef enum {
    it; consumers only read it. */
 typedef struct {
     nt_pointer_t pointers[NT_INPUT_MAX_POINTERS];
-    nt_mouse_lock_t mouse_lock;
-    float mouse_relative_dx, mouse_relative_dy; /* Captured motion this frame, in platform units before DPR scaling. */
+    /* The mouse device's displacement this frame in every cursor mode, right/down positive, in platform
+       units (not framebuffer pixels, not DPR-scaled). Mouselook reads it while the cursor is locked. */
+    float mouse_relative_dx, mouse_relative_dy;
     uint8_t primary;
     bool key_down[NT_KEY_COUNT];
     bool key_pressed[NT_KEY_COUNT];

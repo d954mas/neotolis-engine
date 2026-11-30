@@ -431,6 +431,7 @@ typedef struct _GLFWwindowWin32
 
     // The last received cursor position, regardless of source
     int                 lastCursorPosX, lastCursorPosY;
+    // NT patch 1: the last absolute raw report and its device
     POINT               lastRawAbsolutePos;
     HANDLE              lastRawAbsoluteDevice;
     // The last received high surrogate when decoding pairs of UTF-16 messages
@@ -457,6 +458,8 @@ typedef struct _GLFWlibraryWin32
     _GLFWwindow*        disabledCursorWindow;
     // The window the cursor is captured in
     _GLFWwindow*        capturedCursorWindow;
+    RAWINPUT*           rawInput;
+    int                 rawInputSize;
     UINT                mouseTrailSize;
     // The cursor handle to use to hide the cursor (NULL or a transparent cursor)
     HCURSOR             blankCursor;

@@ -3,7 +3,6 @@
 from selenium import webdriver
 from selenium.webdriver.common.actions.action_builder import ActionBuilder
 from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 
 
@@ -25,9 +24,7 @@ with webdriver.Safari() as browser:
         release.perform()
         wait.until(lambda d: d.execute_script("return document.pointerLockElement === arguments[0]", canvas))
         print("Pointer locked", flush=True)
-        escape = ActionBuilder(browser)
-        escape.key_action.key_down(Keys.ESCAPE)
-        escape.key_action.key_up(Keys.ESCAPE)
-        escape.perform()
+        # The host ends the lock, as Safari does on Escape; the demo then leaves mouselook.
+        browser.execute_script("document.exitPointerLock()")
         wait.until(lambda d: d.execute_script("return !document.pointerLockElement"))
-        print("Escape released the pointer", flush=True)
+        print("Host exit released the pointer", flush=True)
