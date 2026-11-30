@@ -274,7 +274,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
     function focusLost() {
         ev(EV_FOCUS_LOST);
         pressedWithMeta.length = 0;
-        mouseOwned = false; /* the release may land outside; a held capture or the next wheel must not press again */
+        mouseId = null; /* the release may land outside; a held capture or the next wheel must not press again */
     }
     canvas.addEventListener("blur", focusLost);
     window.addEventListener("blur", focusLost);
@@ -284,9 +284,9 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
        pen are contacts. The buttons
        count only from a press on the canvas until they are all up, like a native window: a drag from
        outside never presses, and a cancel or a blur never leaves a button stuck. */
-    var mouseOwned = false;
+    var mouseId = null;
     function mouseMove(e, buttons) {
-        mouseOwned = mouseOwned && buttons !== 0; /* a held back button keeps the press on the canvas */
+        if (!buttons) mouseId = null; /* a held back button keeps the press on the canvas */
         if (Module['ntSyncCursorLock']()) {
             ev(EV_RELATIVE, e.movementX, e.movementY, buttons & 7);
             return;
@@ -295,7 +295,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
     }
 
     function ownedButtons(e) {
-        return mouseOwned ? e.buttons : 0;
+        return mouseId !== null ? e.buttons : 0;
     }
 
     function isContact(e) {
@@ -313,7 +313,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
         if (isContact(e)) {
             contact(EV_CONTACT_DOWN, e);
         } else {
-            mouseOwned = true;
+            mouseId = e.pointerId;
             mouseMove(e, e.buttons);
         }
         e.preventDefault();
@@ -336,16 +336,10 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
         e.preventDefault();
     });
 
-    // Unlock drops pointer capture. Finish an owned chord even when its next event lands outside.
-    function outsideDrag(e) {
-        if (!mouseOwned || e.target === canvas || document.pointerLockElement || isContact(e)) return;
-        if (canvas.hasPointerCapture(e.pointerId) || (canvas.getRootNode() !== document && e.composedPath().includes(canvas))) return;
-        if (e.buttons) canvas.setPointerCapture(e.pointerId);
-        mouseMove(e, e.buttons);
-        if (!e.buttons) ev(EV_MOUSE_LEAVE);
-    }
-    document.addEventListener("pointermove", outsideDrag);
-    document.addEventListener("pointerup", outsideDrag);
+    // Pointer Lock releases pointer capture. Reclaim a held drag before it can cross an iframe.
+    Module['ntRestoreMouseCapture'] = function() {
+        if (mouseId !== null && !document.pointerLockElement && !canvas.hasPointerCapture(mouseId)) canvas.setPointerCapture(mouseId);
+    };
 
     canvas.addEventListener("pointercancel", function(e) {
         if (isContact(e)) {
@@ -428,10 +422,12 @@ EM_JS(void, nt_window_web_register_cursor, (void), {
         if (ownsLock() && !exiting) {
             document.exitPointerLock();
             exiting = ownsLock();
+            if (!exiting) Module['ntRestoreMouseCapture']();
         }
         reportLock(UNLOCKED);
     }
     document.addEventListener("pointerlockchange", function() {
+        Module['ntRestoreMouseCapture']();
         if (exiting && !ownsLock()) {
             exiting = false;
             if (lockState === PENDING) acquireLock();

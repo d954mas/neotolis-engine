@@ -18,8 +18,11 @@ static bool s_player_enabled = true;
    release together with a newer press. Bit b = button b. */
 static uint8_t s_waiting_press[NT_INPUT_MAX_POINTERS];
 static uint8_t s_waiting_down[NT_INPUT_MAX_POINTERS]; /* that press is still held */
-static float s_held_pos[NT_INPUT_MAX_POINTERS][2];    /* where the pointer is since its release edge */
-static uint8_t s_held_jump;                           /* bit i: pointer i came back untracked while held: catching up is no motion */
+/* Post-release position and tracked displacement for the next frame. */
+static struct {
+    float x, y, dx, dy;
+} s_held[NT_INPUT_MAX_POINTERS];
+static bool s_mouse_reentered; /* An untracked return suppresses the whole deferred mouse delta. */
 
 /* ---- Pointer helpers ---- */
 
@@ -60,8 +63,8 @@ static void apply_buttons_mask(nt_pointer_t *ptr, uint8_t buttons_mask) {
         }
         if (!now && ptr->buttons[b].is_down) {
             if (!pos_held(ptr)) { /* the first release edge of the frame: the pointer holds here */
-                s_held_pos[i][0] = ptr->x;
-                s_held_pos[i][1] = ptr->y;
+                s_held[i].x = ptr->x;
+                s_held[i].y = ptr->y;
             }
             ptr->buttons[b].is_released = true;
         }
@@ -76,11 +79,12 @@ static bool move_pointer(nt_pointer_t *ptr, float x, float y, bool delta) {
         if ((s_waiting_press[i] & ~s_waiting_down[i]) != 0U) {
             return false; /* a waiting tap is published where it was made: motion after it is dropped */
         }
-        s_held_pos[i][0] = x;
-        s_held_pos[i][1] = y;
-        if (!delta) {
-            s_held_jump |= (uint8_t)(1U << i);
+        if (delta) {
+            s_held[i].dx += x - s_held[i].x;
+            s_held[i].dy += y - s_held[i].y;
         }
+        s_held[i].x = x;
+        s_held[i].y = y;
         return true;
     }
     if (delta) {
@@ -106,7 +110,8 @@ void nt_input_init(void) {
     memset(&s_next, 0, sizeof(s_next));
     memset(s_waiting_press, 0, sizeof(s_waiting_press));
     memset(s_waiting_down, 0, sizeof(s_waiting_down));
-    s_held_jump = 0U;
+    memset(s_held, 0, sizeof(s_held));
+    s_mouse_reentered = false;
     s_char_read = 0;
     s_rebase_mouse = false;
     s_player_enabled = true;
@@ -165,13 +170,15 @@ void nt_input_poll(void) {
         p->dx = 0.0F;
         p->dy = 0.0F;
         if (held && p->active) { /* the motion the release edge held back */
-            if ((s_held_jump & (1U << i)) == 0U) {
-                p->dx = s_held_pos[i][0] - p->x;
-                p->dy = s_held_pos[i][1] - p->y;
+            if (i != 0 || !s_mouse_reentered) {
+                p->dx = s_held[i].dx;
+                p->dy = s_held[i].dy;
             }
-            p->x = s_held_pos[i][0];
-            p->y = s_held_pos[i][1];
+            p->x = s_held[i].x;
+            p->y = s_held[i].y;
         }
+        s_held[i].dx = 0.0F;
+        s_held[i].dy = 0.0F;
         p->wheel_dx = 0.0F;
         p->wheel_dy = 0.0F;
         for (int b = 0; b < NT_BUTTON_MAX; b++) {
@@ -186,7 +193,7 @@ void nt_input_poll(void) {
         s_waiting_press[i] = 0U;
         s_waiting_down[i] = 0U;
     }
-    s_held_jump = 0U;
+    s_mouse_reentered = false;
 }
 
 /* ---- Queries (the published frame) ---- */
@@ -250,8 +257,13 @@ static void apply_mouse_move(float x, float y, uint8_t buttons, bool player) {
     }
     m->deactivate_pending = false; /* back before the leave took effect: keep this frame's edges */
     m->pressure = buttons != 0U ? 1.0F : 0.0F;
-    if (move_pointer(m, x, y, tracked && !(player && s_rebase_mouse)) && player) {
-        s_rebase_mouse = false;
+    if (move_pointer(m, x, y, tracked && !(player && s_rebase_mouse))) {
+        if (!tracked && pos_held(m)) {
+            s_mouse_reentered = true;
+        }
+        if (player) {
+            s_rebase_mouse = false;
+        }
     }
     apply_buttons_mask(m, buttons);
 }
@@ -297,15 +309,14 @@ static void discard_mouse_motion(void) {
     nt_pointer_t *m = &s_next.pointers[0];
     m->dx = 0.0F;
     m->dy = 0.0F;
-    if (pos_held(m) && (s_held_pos[0][0] != m->x || s_held_pos[0][1] != m->y)) {
-        s_held_jump |= 1U;
-    }
+    s_held[0].dx = 0.0F;
+    s_held[0].dy = 0.0F;
+    s_mouse_reentered = false;
 }
 
 static void apply_focus_lost(void) {
-    if (s_next.mouse_lock == NT_MOUSE_LOCKED || s_next.mouse_lock == NT_MOUSE_LOCK_PENDING) {
-        discard_mouse_motion();
-    }
+    s_next.mouse_relative_dx = 0.0F;
+    s_next.mouse_relative_dy = 0.0F;
     for (int i = 0; i < NT_KEY_COUNT; i++) {
         apply_key((nt_key_t)i, false);
     }

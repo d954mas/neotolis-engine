@@ -40,8 +40,9 @@ the input frame's `mouse_relative_dx` and `mouse_relative_dy` for one frame (rig
 units, native uses differences in GLFW's unbounded cursor position with raw motion where supported.
 Neither is scaled by the render DPR. Physical distance per unit depends on the platform. While the player drives,
 a lock boundary discards old motion. The first accepted absolute position after unlock establishes a
-new origin. Closing the player gate discards pending mouse displacement. While closed, lock changes
-preserve the bot's movement. DevAPI position commands place the bot mouse in framebuffer coordinates.
+new origin. Further movement counts even when a release holds the published cursor position.
+Closing the player gate discards earlier mouse displacement. While closed, lock changes preserve
+the bot's movement. DevAPI position commands place the bot mouse in framebuffer coordinates.
 Buttons, wheel and touch keep their ordinary frame semantics. The game chooses sensitivity and what
 to do after denial.
 

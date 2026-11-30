@@ -385,3 +385,31 @@ test('blur releases a locked button and discards movement queued for the same po
   expect(after.pointers[0]).toMatchObject({ down: 0, released: 1 });
   await page.mouse.up();
 });
+
+test('unlock during a drag delivers the release over a sibling iframe', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.waitForFunction(() => window.__nt?.ready);
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!;
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;right:0;top:0;width:25%;height:100%;border:0';
+    document.body.appendChild(frame);
+    canvas.addEventListener('pointerup', () => window.__nt!.cursor_mode(2), { once: true });
+  });
+  const viewport = page.viewportSize()!;
+  await page.mouse.click(viewport.width / 2, viewport.height / 2, { button: 'right' });
+  await page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas'));
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!;
+    canvas.addEventListener('pointerdown', () => {
+      canvas.dataset.lockedDown = String(window.__nt!.input_poll().pointers[0].down);
+      window.__nt!.cursor_mode(0);
+    }, { once: true });
+  });
+  await page.mouse.down();
+  await expect(page.locator('canvas')).toHaveAttribute('data-locked-down', '1');
+  await page.waitForFunction(() => !document.pointerLockElement);
+  await page.mouse.move(viewport.width * 0.9, viewport.height / 2);
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => window.__nt!.mouse())).toEqual({ active: false, down: false });
+});

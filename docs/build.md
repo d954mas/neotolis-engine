@@ -403,7 +403,9 @@ UASTC otherwise (the pair `main.c` requests), written to
 the pack of its own admission set. Build both with a native preset of the same
 `NT_BASISU_*` values before configuring wasm — the showcase copy rule is
 configure-time, so a pack produced later is missing from the app's `assets/`
-until the next configure. The Playwright spec `context_loss.spec.ts` derives the
+until the next configure. The camera test in `ui_3d_demo.spec.ts` also needs
+`ui_3d_demo_packs` built natively before wasm configure and `ui_3d_demo` built with
+the `wasm-debug` preset. The Playwright spec `context_loss.spec.ts` derives the
 expected transcode target from the GPU caps and the build's targets and checks
 texels of levels 0, 3 and 7; compressed targets on the SwiftShader runner prove
 upload and sampling but not hardware decoding.

@@ -461,6 +461,41 @@ void test_unlock_rebases_the_first_accepted_position_after_a_waiting_tap(void) {
     TEST_ASSERT_TRUE(float_near(-2.0F, g_nt_input.pointers[0].dy, 1e-3F));
 }
 
+void test_release_keeps_motion_after_unlock_or_handoff(void) {
+    for (int bot = 0; bot <= 1; ++bot) {
+        nt_input_init();
+        nt_input_feed(nt_test_mouse(10, 10, 1));
+        nt_input_poll();
+        nt_input_feed(nt_test_mouse(10, 10, 0));
+        if (bot) {
+            nt_input_feed(nt_test_mouse(20, 13, 0));
+            nt_input_set_player_enabled(false);
+            nt_input_inject(nt_test_mouse(25, 11, 0));
+        } else {
+            nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_LOCKED});
+            nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_UNLOCKED});
+            nt_input_feed(nt_test_mouse(800, 30, 0));
+            nt_input_feed(nt_test_mouse(805, 28, 0));
+        }
+        nt_input_poll();
+        TEST_ASSERT_TRUE(nt_input_mouse_is_released(NT_BUTTON_LEFT));
+        TEST_ASSERT_TRUE(float_near(10.0F, g_nt_input.pointers[0].x, 1e-3F));
+        nt_input_poll();
+        TEST_ASSERT_TRUE(float_near(5.0F, g_nt_input.pointers[0].dx, 1e-3F));
+        TEST_ASSERT_TRUE(float_near(-2.0F, g_nt_input.pointers[0].dy, 1e-3F));
+    }
+}
+
+void test_blur_while_lock_is_pending_preserves_cursor_motion(void) {
+    nt_input_feed(nt_test_mouse(10, 10, 1));
+    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_LOCK_PENDING});
+    nt_input_feed(nt_test_mouse(40, 10, 1));
+    nt_input_feed(nt_test_focus_lost());
+    nt_input_poll();
+    TEST_ASSERT_TRUE(float_near(30.0F, g_nt_input.pointers[0].dx, 1e-3F));
+    TEST_ASSERT_TRUE(nt_input_mouse_is_released(NT_BUTTON_LEFT));
+}
+
 void test_focus_loss_clears_motion_before_async_unlock(void) {
     nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_LOCKED});
     nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_RELATIVE, .mouse = {12, -7, 1}});
@@ -629,6 +664,8 @@ int main(void) {
     RUN_TEST(test_captured_motion_is_separate_from_cursor_displacement);
     RUN_TEST(test_unlock_discards_captured_motion_and_rebases_cursor);
     RUN_TEST(test_unlock_rebases_the_first_accepted_position_after_a_waiting_tap);
+    RUN_TEST(test_release_keeps_motion_after_unlock_or_handoff);
+    RUN_TEST(test_blur_while_lock_is_pending_preserves_cursor_motion);
     RUN_TEST(test_focus_loss_clears_motion_before_async_unlock);
     RUN_TEST(test_player_handoff_cuts_device_motion_before_bot_lock);
     RUN_TEST(test_out_of_mode_mouse_packets_keep_button_edges);

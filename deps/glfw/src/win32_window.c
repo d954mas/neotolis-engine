@@ -266,6 +266,7 @@ static void enableRawMouseMotion(_GLFWwindow* window)
 {
     const RAWINPUTDEVICE rid = { 0x01, 0x02, 0, window->win32.handle };
 
+    window->win32.lastRawAbsoluteDevice = INVALID_HANDLE_VALUE;
     if (!RegisterRawInputDevices(&rid, 1, sizeof(rid)))
     {
         _glfwInputErrorWin32(GLFW_PLATFORM_ERROR,
@@ -938,13 +939,19 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 
                 pos.x += (int) ((data.data.mouse.lLastX / 65535.f) * width);
                 pos.y += (int) ((data.data.mouse.lLastY / 65535.f) * height);
-                ScreenToClient(window->win32.handle, &pos);
-
-                dx = pos.x - window->win32.lastCursorPosX;
-                dy = pos.y - window->win32.lastCursorPosY;
+                // Recentering the system cursor must not change the raw device's origin.
+                dx = dy = 0;
+                if (window->win32.lastRawAbsoluteDevice == data.header.hDevice)
+                {
+                    dx = pos.x - window->win32.lastRawAbsolutePos.x;
+                    dy = pos.y - window->win32.lastRawAbsolutePos.y;
+                }
+                window->win32.lastRawAbsolutePos = pos;
+                window->win32.lastRawAbsoluteDevice = data.header.hDevice;
             }
             else
             {
+                window->win32.lastRawAbsoluteDevice = INVALID_HANDLE_VALUE;
                 dx = data.data.mouse.lLastX;
                 dy = data.data.mouse.lLastY;
             }
