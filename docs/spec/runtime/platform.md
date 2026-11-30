@@ -114,7 +114,7 @@ engine's emmalloc configuration, and bare `_malloc` fails Closure compilation);
 list `malloc` in `EM_JS_DEPS`.
 
 `nt_window_set_cursor_mode` controls the native window or the web canvas. `nt_window_poll`
-publishes the lock outcome in `g_nt_window.mouse_lock`; motion arrives in the
+publishes the lock state in `g_nt_window.mouse_lock`; motion arrives in the
 [input frame](../io/input.md#cursor-modes).
 
 ## Canvas, DPR, and Viewport

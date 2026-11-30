@@ -137,8 +137,6 @@ static const char *const s_speed_labels[SPEED_COUNT] = {"STOP", "SLOW", "MEDIUM"
 static float s_player_pos[3] = {0.0F, EYE_HEIGHT, 7.0F};
 static float s_player_yaw; /* yaw=0: face -Z toward front wall panels (no X-mirror) */
 static float s_player_pitch;
-static bool s_mouse_look;  /* RMB started mouselook; Escape or a lost lock ends it */
-static bool s_look_locked; /* mouselook holds the lock */
 
 static int s_shape_kind = SHAPE_CUBE;
 static int s_speed_kind = SPEED_SLOW;
@@ -237,23 +235,18 @@ static void player_reset(void) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void player_update(float dt) {
-    const bool locked = g_nt_window.mouse_lock == NT_MOUSE_LOCKED;
+    /* RMB starts mouselook, Escape ends it; a browser that ends the lock (its own Escape) ends it too. */
     if (nt_input_key_is_pressed(NT_KEY_ESCAPE)) {
 #ifndef NT_PLATFORM_WEB
-        if (!s_mouse_look) {
+        if (g_nt_window.mouse_lock == NT_MOUSE_UNLOCKED) {
             nt_app_quit();
         }
 #endif
-        s_mouse_look = false;
+        nt_window_set_cursor_mode(NT_CURSOR_NORMAL);
     } else if (nt_input_mouse_is_pressed(NT_BUTTON_RIGHT)) {
-        s_mouse_look = true;
+        nt_window_set_cursor_mode(NT_CURSOR_LOCKED);
     }
-    if (s_look_locked && !locked) {
-        s_mouse_look = false; /* the browser (Escape) or a focus loss released the mouse: no silent re-lock */
-    }
-    s_look_locked = s_mouse_look && locked;
-    nt_window_set_cursor_mode(s_mouse_look ? NT_CURSOR_LOCKED : NT_CURSOR_NORMAL);
-    if (locked) {
+    if (g_nt_window.mouse_lock == NT_MOUSE_LOCKED) {
         s_player_yaw += g_nt_input.mouse_relative_dx * MOUSE_SENS;
         s_player_pitch -= g_nt_input.mouse_relative_dy * MOUSE_SENS;
     }

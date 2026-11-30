@@ -305,8 +305,13 @@ static void apply(const nt_input_event_t *e) {
         }
         break;
     case NT_INPUT_EV_MOUSE_MOVE:
-        s_next.mouse_relative_dx += e->mouse.relative_dx;
-        s_next.mouse_relative_dy += e->mouse.relative_dy;
+        if (e->mouse.jump) { /* motion before a lock boundary must not turn a locked camera */
+            s_next.mouse_relative_dx = 0.0F;
+            s_next.mouse_relative_dy = 0.0F;
+        } else {
+            s_next.mouse_relative_dx += e->mouse.relative_dx;
+            s_next.mouse_relative_dy += e->mouse.relative_dy;
+        }
         apply_mouse_move(e->mouse.x, e->mouse.y, e->mouse.buttons, e->mouse.jump);
         break;
     case NT_INPUT_EV_MOUSE_BUTTONS:

@@ -13,12 +13,11 @@ typedef enum {
 
 /* ---- Window / canvas state ---- */
 
-/* Cursor lock outcome of nt_window_set_cursor_mode, published by nt_window_poll. */
+/* Cursor lock state, published by nt_window_poll. */
 typedef enum {
-    NT_MOUSE_UNLOCKED,     /* the mode is normal or hidden */
+    NT_MOUSE_UNLOCKED,     /* not locked mode, or the browser ended or refused the lock */
     NT_MOUSE_LOCK_PENDING, /* locked mode waits for window focus (native) or a gesture on the canvas (web) */
     NT_MOUSE_LOCKED,
-    NT_MOUSE_LOCK_DENIED, /* the platform refused; web retries at the next gesture */
 } nt_mouse_lock_t;
 
 typedef struct nt_window_t {
@@ -57,8 +56,8 @@ typedef enum {
     NT_CURSOR_LOCKED,
 } nt_cursor_mode_t;
 
-/* The mode stays until the next call; repeating a mode is free, so a game may declare it every frame.
-   g_nt_window.mouse_lock reports the outcome from the next poll. */
+/* Call on a transition, not every frame: when the browser ends or refuses a lock, the mode returns to
+   normal and another LOCKED call asks again. g_nt_window.mouse_lock reports the state from the next poll. */
 void nt_window_set_cursor_mode(nt_cursor_mode_t mode);
 
 /* ---- On-screen keyboard ---- */

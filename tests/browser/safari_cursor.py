@@ -13,18 +13,15 @@ with webdriver.Safari() as browser:
     wait.until(lambda d: d.execute_script("return typeof Module?.ntSetCursorMode === 'function'"))
     canvas = browser.find_element(By.ID, "canvas")
     for _ in range(2):
-        press = ActionBuilder(browser)
-        press.pointer_action.move_to(canvas)
-        press.pointer_action.pointer_down(button=2)
-        press.perform()
-        # Let the game request the lock from its own frame while the button is held.
-        browser.execute_async_script("const done = arguments[0]; requestAnimationFrame(() => requestAnimationFrame(done))")
-        release = ActionBuilder(browser)
-        release.pointer_action.pointer_up(button=2)
-        release.perform()
+        # A short click ends before the game's frame asks for the lock: the click's activation must grant it.
+        click = ActionBuilder(browser)
+        click.pointer_action.move_to(canvas)
+        click.pointer_action.pointer_down(button=2)
+        click.pointer_action.pointer_up(button=2)
+        click.perform()
         wait.until(lambda d: d.execute_script("return document.pointerLockElement === arguments[0]", canvas))
         print("Pointer locked", flush=True)
-        # The host ends the lock, as Safari does on Escape; the demo then leaves mouselook.
+        # The host ends the lock, as Safari does on Escape; the mode ends and the next click asks again.
         browser.execute_script("document.exitPointerLock()")
         wait.until(lambda d: d.execute_script("return !document.pointerLockElement"))
         print("Host exit released the pointer", flush=True)

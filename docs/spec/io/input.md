@@ -27,36 +27,43 @@ may keep the canvas focused across an app or tab switch.
 ## Cursor modes
 
 `nt_window_set_cursor_mode` (`window/nt_window.h`) sets `NT_CURSOR_NORMAL`, `NT_CURSOR_HIDDEN` or
-`NT_CURSOR_LOCKED`. The mode stays until the next call, and repeating a mode is free, so a game may
-declare it every frame. Hidden mode only hides the cursor over the window. `nt_window_poll`
-publishes the outcome in `g_nt_window.mouse_lock`:
+`NT_CURSOR_LOCKED`. A game calls it on a transition, for example LOCKED on the press that starts
+mouselook and NORMAL on Escape. Hidden mode only hides the cursor over the window.
+`nt_window_poll` publishes the lock state in `g_nt_window.mouse_lock`:
 
-- `NT_MOUSE_UNLOCKED`: the mode is normal or hidden.
-- `NT_MOUSE_LOCK_PENDING`: the locked mode waits. Native waits for window focus: GLFW keeps the
-  mode across focus changes and captures the cursor again when the window regains focus. Web
-  waits for the next user gesture on the canvas (a mouse press, a pointer release, or a key press
-  other than Escape), because browsers grant a lock only inside one. After the browser ends a lock
-  (Escape, focus loss), the lock waits for the next gesture again.
+- `NT_MOUSE_UNLOCKED`: the mode is normal or hidden, or the browser ended or refused the lock.
+- `NT_MOUSE_LOCK_PENDING`: the locked mode waits. Native waits for window focus: a focus loss only
+  pauses the lock, and GLFW captures the cursor again when the window regains focus. Web waits for
+  a user gesture, because browsers grant a lock only inside one. A request made while the page has
+  transient activation (the frame after a click) asks at once; otherwise the next mouse press or
+  plain key press on the canvas asks. Escape, auto-repeat, modifier shortcuts and touch never ask.
 - `NT_MOUSE_LOCKED`.
-- `NT_MOUSE_LOCK_DENIED`: the platform refused: a browser without Pointer Lock, an iframe without
-  `allow-pointer-lock`, a request right after the user left a lock, or Windows rejecting cursor
-  confinement (a background process). Web tries again at the next gesture.
 
-The engine does not handle Escape. Browsers end a lock on Escape themselves. A game that wants a
-pause menu rather than a lock on the next click switches to normal mode when the lock ends. On
-Wayland, locked means GLFW applied the mode; the compositor can defer or ignore it without notice.
-On X11, GLFW does not expose a competing client's refused pointer grab.
+On web, the browser owns the end of a lock. When it ends the lock (Escape, focus loss) or refuses
+it (no Pointer Lock API, an iframe without `allow-pointer-lock`, a request right after the user
+left a lock), the mode returns to normal and the state reads `NT_MOUSE_UNLOCKED`. The game sees
+mouselook end and decides what follows, such as a pause menu; another LOCKED call asks again. A
+browser may refuse a request made on activation alone; that request waits for a gesture instead.
+
+The engine does not handle Escape. Native platforms rarely refuse: Windows refuses cursor
+confinement to a background process, a Wayland compositor may defer or ignore a lock, and X11
+hides a competing client's grab. In these cases the state still reads locked while focused.
 
 While locked, `pointers[0]` stays at the framebuffer center, so it aims through the screen center.
-Its buttons and wheel work as usual and its `dx`/`dy` are 0. Entering or leaving the lock places
-the mouse without a delta, like a return from outside the window.
+Its buttons and wheel work as usual and its `dx`/`dy` are 0. Acquiring the lock, also again after
+a native focus regain, places the mouse at the center at once, and a resize moves it to the new
+center. Leaving the lock places the mouse where the cursor reappears: native at once when the
+cursor is over the window, web at the next mouse event. A placement carries no delta, like a
+return from outside the window.
 
 `g_nt_input.mouse_relative_dx` and `mouse_relative_dy` carry the mouse device's displacement in
 every cursor mode, accumulated per frame, right/down positive. They are platform units, not
 framebuffer pixels, and the DPR does not scale them: browser movement units on web, differences of
 GLFW's cursor position on native (raw motion where supported, while locked). The physical distance
-per unit differs between platforms, so the game owns the sensitivity. The first motion after a mode
-change, a focus change or a native cursor enter only sets the origin. Bot moves carry no
+per unit differs between platforms, so the game owns the sensitivity. A placement restarts the frame's
+displacement, so motion before a lock boundary never reaches a locked frame; a resize while locked
+drops at most one frame of motion. The first motion after a
+mode change, a focus change or a native cursor enter only sets the origin. Bot moves carry no
 displacement, and the player gate drops the player's.
 
 ## Keys

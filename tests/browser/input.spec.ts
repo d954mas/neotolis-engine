@@ -358,7 +358,6 @@ for (const scale of [1, 2]) {
       await page.goto('/index.html');
       await page.waitForFunction(() => window.__nt?.ready);
       await page.evaluate(() => window.__nt!.cursor_mode(2));
-      expect(await page.evaluate(() => window.__nt!.input_poll().lock)).toBe(1); // waits for a gesture
       await page.mouse.click(50, 50);
       await page.waitForFunction(() => window.__nt!.input_poll().lock === 2);
       const sample = await page.evaluateHandle(() => {
@@ -391,47 +390,91 @@ for (const scale of [1, 2]) {
       });
       await page.mouse.move(150, 130);
       const [unlocked] = await page.evaluate(() => window.__cursorFrames!);
-      expect(unlocked.lock).toBe(1); // the locked mode stays: the next gesture locks again
+      expect(unlocked.lock).toBe(0); // the browser ended the lock: the mode is over
       expect(unlocked.pointers[0]).toMatchObject({ x: 150 * dpr, y: 130 * dpr });
       expect([unlocked.dx, unlocked.dy]).toEqual([0, 0]);
     });
   });
 }
 
-test('a locked mode waits for a gesture, also after the host ends the lock', async ({ page }) => {
+test('a keyboard lock places a still mouse at the center and drops the motion before it', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.waitForFunction(() => window.__nt?.ready);
+  await page.mouse.move(40, 30);
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!;
+    Object.defineProperty(navigator, 'userActivation', { value: { isActive: false } }); // only the key press may ask
+    canvas.focus();
+    // The app polls every frame: feed an unlocked move just before the lock and read the frame at the lock.
+    window.addEventListener('pointerlockchange', () => (window as any).Module._nt_window_web_on_input(2, 57, 30, 0, 0, 17, 0), { capture: true, once: true });
+    document.addEventListener('pointerlockchange', () => {
+      const rect = canvas.getBoundingClientRect();
+      (window as any).lockFrame = { ...window.__nt!.input_poll(), width: rect.width, height: rect.height };
+    }, { once: true });
+    window.__nt!.cursor_mode(2);
+  });
+  await page.keyboard.press('w');
+  const frame = await (await page.waitForFunction(() => (window as any).lockFrame)).jsonValue();
+  expect(frame.lock).toBe(2);
+  expect([frame.relativeX, frame.relativeY]).toEqual([0, 0]);
+  expect([frame.pointers[0].x, frame.pointers[0].y]).toEqual([frame.width / 2 * frame.dpr, frame.height / 2 * frame.dpr]);
+});
+
+// Playwright's page.evaluate carries user activation, as the frame after a click does.
+test('a lock asked during user activation takes it without another gesture', async ({ page }) => {
   await page.goto('/index.html');
   await page.waitForFunction(() => window.__nt?.ready);
   await page.evaluate(() => window.__nt!.cursor_mode(2));
-  await page.waitForFunction(() => window.__nt!.input_poll().lock === 1);
-  expect(await page.evaluate(() => !!document.pointerLockElement)).toBe(false);
+  await page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas') && window.__nt!.input_poll().lock === 2);
+});
+
+test('a lock waits for a gesture, Escape is none, and a host exit ends the mode', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.waitForFunction(() => window.__nt?.ready);
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!;
+    const request = canvas.requestPointerLock.bind(canvas);
+    Object.defineProperty(canvas, 'requestPointerLock', { value(options?: PointerLockOptions) {
+      canvas.dataset.attempts = String(Number(canvas.dataset.attempts || 0) + 1);
+      return request(options);
+    } });
+    Object.defineProperty(navigator, 'userActivation', { value: { isActive: false } });
+    canvas.focus();
+    window.__nt!.cursor_mode(2);
+  });
+  const canvas = page.locator('canvas');
+  expect(await page.evaluate(() => window.__nt!.input_poll().lock)).toBe(1);
+  await page.keyboard.press('Escape');
+  expect(await canvas.getAttribute('data-attempts')).toBeNull();
   await page.mouse.click(50, 50);
   await page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas') && window.__nt!.input_poll().lock === 2);
   await page.evaluate(() => document.exitPointerLock());
-  await page.waitForFunction(() => window.__nt!.input_poll().lock === 1);
+  await page.waitForFunction(() => window.__nt!.input_poll().lock === 0);
   await page.mouse.click(60, 60);
-  await page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas') && window.__nt!.input_poll().lock === 2);
-  await page.evaluate(() => window.__nt!.cursor_mode(0));
-  await page.waitForFunction(() => !document.pointerLockElement && window.__nt!.input_poll().lock === 0);
+  expect(await canvas.getAttribute('data-attempts')).toBe('1'); // no silent re-lock: the game asks again
 });
 
-test('a refused lock reports denied and the next gesture tries again', async ({ page }) => {
+test('a refused gesture ends the mode; a refused activation waits for a gesture', async ({ page }) => {
   await page.goto('/index.html');
   await page.waitForFunction(() => window.__nt?.ready);
   await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!;
     Object.defineProperty(canvas, 'requestPointerLock', { value() {
       canvas.dataset.attempts = String(Number(canvas.dataset.attempts || 0) + 1);
-      setTimeout(() => document.dispatchEvent(new Event('pointerlockerror')));
+      document.dispatchEvent(new Event('pointerlockerror'));
       return Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
     } });
+    Object.defineProperty(navigator, 'userActivation', { value: { isActive: true } });
     window.__nt!.cursor_mode(2);
   });
-  await page.mouse.click(50, 50);
-  await page.waitForFunction(() => window.__nt!.input_poll().lock === 3);
   const canvas = page.locator('canvas');
-  const attempts = Number(await canvas.getAttribute('data-attempts'));
+  expect(await canvas.getAttribute('data-attempts')).toBe('1');
+  expect(await page.evaluate(() => window.__nt!.input_poll().lock)).toBe(1);
   await page.mouse.click(50, 50);
-  await expect.poll(async () => Number(await canvas.getAttribute('data-attempts'))).toBeGreaterThan(attempts);
+  expect(await canvas.getAttribute('data-attempts')).toBe('2');
+  expect(await page.evaluate(() => window.__nt!.input_poll().lock)).toBe(0);
+  await page.mouse.click(50, 50);
+  expect(await canvas.getAttribute('data-attempts')).toBe('2');
 });
 
 test('unlock during a drag delivers the release over a sibling iframe', async ({ page }) => {

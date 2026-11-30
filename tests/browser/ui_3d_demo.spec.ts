@@ -14,12 +14,9 @@ test('mouselook has the same turn at DPR 1 and 2 and stops on Escape', async ({ 
         patch.getContext('2d')!.drawImage(document.querySelector('canvas')!, 280, 200, 240, 184, 0, 0, 240, 184);
         resolve(patch.toDataURL());
       })));
-      // The game asks for the lock in its frame; the browser grants it at the release, the next gesture.
+      // A short click ends before the game's frame asks for the lock; the click's activation still grants it.
       const capture = async () => {
-        await page.mouse.move(80, 70);
-        await page.mouse.down({ button: 'right' });
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        await page.mouse.up({ button: 'right' });
+        await page.mouse.click(80, 70, { button: 'right' });
         await page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas'));
       };
       await capture();
