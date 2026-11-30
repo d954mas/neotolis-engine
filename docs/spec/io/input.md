@@ -31,21 +31,25 @@ Request `NT_CURSOR_NORMAL`, `NT_CURSOR_HIDDEN` or `NT_CURSOR_LOCKED` with
 the usual poll: unlocked, pending, locked or denied. On the web, request lock in response to
 a user gesture while transient activation is live. The browser can deny the request or exit on Escape.
 On native, the game handles Escape. Losing focus ends capture on either platform. Windows checks
-OS confinement. Other native backends report GLFW's result; X11 does not expose a competing
-client's refused pointer grab through GLFW.
+OS confinement. Other native backends report GLFW's result. On Wayland, locked means GLFW sent
+the request. The compositor can defer, ignore or revoke it without GLFW notifying the game.
+On X11, GLFW does not expose a competing client's refused pointer grab.
 
 While locked, slot zero keeps its last absolute position and its frame deltas accumulate relative
 motion (right/down positive). The web scales browser movement units by the effective DPR, as for
 logical pointer coordinates. The physical distance per unit depends on the browser and OS. Native
-uses GLFW's unbounded cursor with raw motion where supported, scaled by DPR. A lock boundary discards old motion,
-and the first absolute position after unlock establishes a new origin. Buttons, wheel and touch
-keep their ordinary frame semantics. DevAPI position commands explicitly place the bot mouse in framebuffer coordinates regardless of the physical cursor mode. The game chooses sensitivity and what to do after denial.
+uses GLFW's unbounded cursor with raw motion where supported, scaled by DPR. While the player drives,
+a lock boundary discards old motion. The first accepted absolute position after unlock establishes a
+new origin. Closing the player gate discards pending mouse displacement. While closed, lock changes
+preserve the bot's movement. DevAPI position commands place the bot mouse in framebuffer coordinates.
+Buttons, wheel and touch keep their ordinary frame semantics. The game chooses sensitivity and what
+to do after denial.
 
 ## Keys
 
 `nt_key_t` names physical keys, independent of the layout: letters, top-row digits, arrows,
 Space/Enter/Escape/Tab/Backspace, left and right Shift/Ctrl/Alt/Meta (Meta is Cmd on macOS),
-F1–F12, Delete/Insert/Home/End/PageUp/PageDown, the punctuation keys and the numpad. Each platform
+F1РІР‚вЂњF12, Delete/Insert/Home/End/PageUp/PageDown, the punctuation keys and the numpad. Each platform
 maps its own key codes to it by name (web: `KeyboardEvent.code`; native: GLFW keys); a key outside
 the set is not reported. macOS sends no keyup for a key released while Cmd is held, so on web
 Cmd's release also releases the keys pressed with it.
@@ -71,7 +75,7 @@ void nt_window_set_text_input_mode(nt_text_input_mode_t mode);  // soft-keyboard
 ## Pointers
 
 `g_nt_input.pointers[NT_INPUT_MAX_POINTERS]` holds `nt_pointer_t` (`engine/input/nt_input.h`):
-position and deltas in framebuffer pixels (fractional, never rounded), wheel notches, pressure, type, and per-button
+position and unlocked deltas in framebuffer pixels (fractional, never rounded), locked deltas as described above, wheel notches, pressure, type, and per-button
 `is_down`/`is_pressed`/`is_released`.
 
 - **A release is published where it happened.** After a button's release edge the pointer holds

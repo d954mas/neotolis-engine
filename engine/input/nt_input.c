@@ -70,18 +70,18 @@ static void apply_buttons_mask(nt_pointer_t *ptr, uint8_t buttons_mask) {
 }
 
 /* Moves a pointer; after a release edge the new position waits for the next frame. */
-static void move_pointer(nt_pointer_t *ptr, float x, float y, bool delta) {
+static bool move_pointer(nt_pointer_t *ptr, float x, float y, bool delta) {
     const ptrdiff_t i = ptr - s_next.pointers;
     if (pos_held(ptr)) {
         if ((s_waiting_press[i] & ~s_waiting_down[i]) != 0U) {
-            return; /* a waiting tap is published where it was made: motion after it is dropped */
+            return false; /* a waiting tap is published where it was made: motion after it is dropped */
         }
         s_held_pos[i][0] = x;
         s_held_pos[i][1] = y;
         if (!delta) {
             s_held_jump |= (uint8_t)(1U << i);
         }
-        return;
+        return true;
     }
     if (delta) {
         ptr->dx += x - ptr->x;
@@ -89,6 +89,7 @@ static void move_pointer(nt_pointer_t *ptr, float x, float y, bool delta) {
     }
     ptr->x = x;
     ptr->y = y;
+    return true;
 }
 
 /* Its release is published with it; it is gone the frame after. */
@@ -226,8 +227,18 @@ static void apply_key(nt_key_t key, bool down) {
     s_next.key_down[key] = down;
 }
 
+static void apply_mouse_buttons(uint8_t buttons) {
+    nt_pointer_t *m = &s_next.pointers[0];
+    NT_ASSERT(buttons <= 7U);
+    if (m->active && !m->deactivate_pending) { /* no press at (0,0) for a mouse that is not over the window */
+        m->pressure = buttons != 0U ? 1.0F : 0.0F;
+        apply_buttons_mask(m, buttons);
+    }
+}
+
 static void apply_mouse_move(float x, float y, uint8_t buttons, bool player) {
     if (player && s_next.mouse_lock == NT_MOUSE_LOCKED) {
+        apply_mouse_buttons(buttons);
         return;
     }
     nt_pointer_t *m = &s_next.pointers[0];
@@ -237,8 +248,7 @@ static void apply_mouse_move(float x, float y, uint8_t buttons, bool player) {
     }
     m->deactivate_pending = false; /* back before the leave took effect: keep this frame's edges */
     m->pressure = buttons != 0U ? 1.0F : 0.0F;
-    move_pointer(m, x, y, tracked && !(player && s_rebase_mouse));
-    if (player) {
+    if (move_pointer(m, x, y, tracked && !(player && s_rebase_mouse)) && player) {
         s_rebase_mouse = false;
     }
     apply_buttons_mask(m, buttons);
@@ -269,15 +279,6 @@ static void apply_contact_move(uint32_t id, float x, float y, float pressure, ui
     apply_buttons_mask(ptr, buttons);
 }
 
-static void apply_mouse_buttons(uint8_t buttons) {
-    nt_pointer_t *m = &s_next.pointers[0];
-    NT_ASSERT(buttons <= 7U);
-    if (m->active && !m->deactivate_pending) { /* no press at (0,0) for a mouse that is not over the window */
-        m->pressure = buttons != 0U ? 1.0F : 0.0F;
-        apply_buttons_mask(m, buttons);
-    }
-}
-
 static void apply_mouse_leave(void) {
     nt_pointer_t *m = &s_next.pointers[0];
     for (int b = 0; b < NT_BUTTON_MAX; b++) {
@@ -288,7 +289,19 @@ static void apply_mouse_leave(void) {
     m->deactivate_pending = m->active;
 }
 
+static void discard_mouse_motion(void) {
+    nt_pointer_t *m = &s_next.pointers[0];
+    m->dx = 0.0F;
+    m->dy = 0.0F;
+    if (pos_held(m) && (s_held_pos[0][0] != m->x || s_held_pos[0][1] != m->y)) {
+        s_held_jump |= 1U;
+    }
+}
+
 static void apply_focus_lost(void) {
+    if (s_next.mouse_lock == NT_MOUSE_LOCKED || s_next.mouse_lock == NT_MOUSE_LOCK_PENDING) {
+        discard_mouse_motion();
+    }
     for (int i = 0; i < NT_KEY_COUNT; i++) {
         apply_key((nt_key_t)i, false);
     }
@@ -302,9 +315,7 @@ static void apply_focus_lost(void) {
 static void apply_mouse_lock(nt_mouse_lock_t state) {
     if ((s_next.mouse_lock == NT_MOUSE_LOCKED) != (state == NT_MOUSE_LOCKED)) {
         if (s_player_enabled) {
-            s_next.pointers[0].dx = 0.0F;
-            s_next.pointers[0].dy = 0.0F;
-            s_held_jump |= 1U;
+            discard_mouse_motion();
         }
         s_rebase_mouse = true;
     }
@@ -334,8 +345,8 @@ static void apply(const nt_input_event_t *e, bool player) {
             m->deactivate_pending = false;
             m->dx += e->mouse.x;
             m->dy += e->mouse.y;
-            apply_mouse_buttons(e->mouse.buttons);
         }
+        apply_mouse_buttons(e->mouse.buttons);
         break;
     case NT_INPUT_EV_MOUSE_BUTTONS:
         apply_mouse_buttons(e->mouse.buttons);
@@ -379,4 +390,9 @@ void nt_input_feed(nt_input_event_t e) {
 
 void nt_input_inject(nt_input_event_t e) { apply(&e, false); }
 
-void nt_input_set_player_enabled(bool enabled) { s_player_enabled = enabled; }
+void nt_input_set_player_enabled(bool enabled) {
+    if (s_player_enabled && !enabled) {
+        discard_mouse_motion();
+    }
+    s_player_enabled = enabled;
+}

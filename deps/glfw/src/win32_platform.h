@@ -455,8 +455,6 @@ typedef struct _GLFWlibraryWin32
     _GLFWwindow*        disabledCursorWindow;
     // The window the cursor is captured in
     _GLFWwindow*        capturedCursorWindow;
-    RAWINPUT*           rawInput;
-    int                 rawInputSize;
     UINT                mouseTrailSize;
     // The cursor handle to use to hide the cursor (NULL or a transparent cursor)
     HCURSOR             blankCursor;

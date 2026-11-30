@@ -328,6 +328,7 @@ void nt_window_shutdown(void) {
     if (s_glfw_window) {
         glfwDestroyWindow(s_glfw_window);
         s_glfw_window = NULL;
+        nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_UNLOCKED});
     }
     s_cursor_mode = NT_CURSOR_NORMAL;
     s_cached_buttons = 0;
@@ -338,6 +339,9 @@ void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
     if (mode != NT_CURSOR_LOCKED) {
         s_cursor_mode = mode;
         glfwSetInputMode(s_glfw_window, GLFW_CURSOR, mode == NT_CURSOR_HIDDEN ? GLFW_CURSOR_HIDDEN : GLFW_CURSOR_NORMAL);
+        if (glfwGetInputMode(s_glfw_window, GLFW_RAW_MOUSE_MOTION)) {
+            glfwSetInputMode(s_glfw_window, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
+        }
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LOCK, .mouse_lock = NT_MOUSE_UNLOCKED});
         return;
     }

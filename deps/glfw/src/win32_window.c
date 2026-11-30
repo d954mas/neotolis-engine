@@ -2,7 +2,7 @@
 // GLFW 3.4 Win32 - www.glfw.org
 //------------------------------------------------------------------------
 // Copyright (c) 2002-2006 Marcus Geelnard
-// Copyright (c) 2006-2019 Camilla Löwy <elmindreda@glfw.org>
+// Copyright (c) 2006-2019 Camilla LГ¶wy <elmindreda@glfw.org>
 //
 // This software is provided 'as-is', without any express or implied
 // warranty. In no event will the authors be held liable for any damages
@@ -898,9 +898,9 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 
         case WM_INPUT:
         {
-            UINT size = 0;
             HRAWINPUT ri = (HRAWINPUT) lParam;
-            RAWINPUT* data = NULL;
+            RAWINPUT data;
+            UINT size = sizeof(data);
             int dx, dy;
 
             if (_glfw.win32.disabledCursorWindow != window)
@@ -908,31 +908,22 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
             if (!window->rawMouseMotion)
                 break;
 
-            GetRawInputData(ri, RID_INPUT, NULL, &size, sizeof(RAWINPUTHEADER));
-            if (size > (UINT) _glfw.win32.rawInputSize)
+            if (GetRawInputData(ri, RID_INPUT, &data, &size, sizeof(RAWINPUTHEADER)) == (UINT) -1)
             {
-                _glfw_free(_glfw.win32.rawInput);
-                _glfw.win32.rawInput = _glfw_calloc(size, 1);
-                _glfw.win32.rawInputSize = size;
-            }
-
-            size = _glfw.win32.rawInputSize;
-            if (GetRawInputData(ri, RID_INPUT,
-                                _glfw.win32.rawInput, &size,
-                                sizeof(RAWINPUTHEADER)) == (UINT) -1)
-            {
-                _glfwInputError(GLFW_PLATFORM_ERROR,
-                                "Win32: Failed to retrieve raw input data");
+                // Only variable-size HID reports can exceed the mouse packet buffer.
+                if (GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+                    _glfwInputErrorWin32(GLFW_PLATFORM_ERROR, "Win32: Failed to retrieve raw input data");
                 break;
             }
+            if (data.header.dwType != RIM_TYPEMOUSE)
+                break;
 
-            data = _glfw.win32.rawInput;
-            if (data->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)
+            if (data.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)
             {
                 POINT pos = {0};
                 int width, height;
 
-                if (data->data.mouse.usFlags & MOUSE_VIRTUAL_DESKTOP)
+                if (data.data.mouse.usFlags & MOUSE_VIRTUAL_DESKTOP)
                 {
                     pos.x += GetSystemMetrics(SM_XVIRTUALSCREEN);
                     pos.y += GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -945,8 +936,8 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
                     height = GetSystemMetrics(SM_CYSCREEN);
                 }
 
-                pos.x += (int) ((data->data.mouse.lLastX / 65535.f) * width);
-                pos.y += (int) ((data->data.mouse.lLastY / 65535.f) * height);
+                pos.x += (int) ((data.data.mouse.lLastX / 65535.f) * width);
+                pos.y += (int) ((data.data.mouse.lLastY / 65535.f) * height);
                 ScreenToClient(window->win32.handle, &pos);
 
                 dx = pos.x - window->win32.lastCursorPosX;
@@ -954,8 +945,8 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
             }
             else
             {
-                dx = data->data.mouse.lLastX;
-                dy = data->data.mouse.lLastY;
+                dx = data.data.mouse.lLastX;
+                dy = data.data.mouse.lLastY;
             }
 
             _glfwInputCursorPos(window,
