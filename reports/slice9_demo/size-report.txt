@@ -1,5 +1,5 @@
 # Size Report: slice9_demo (wasm-analysis-paired)
-# Commit: 77cf9c9
+# Commit: dc6adeb
 
 ## WASM Section Sizes
 
@@ -13,23 +13,23 @@ Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                  44 B
-Code              214432 B
+Code              214522 B
 Data               11761 B
 Custom              5689 B
 ---------------- ----------
-TOTAL             233035 B
+TOTAL             233125 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-71137 B   frame
+71162 B   frame
 16945 B   dispatch_command
  8728 B   Clay__ConfigureOpenElementPtr
- 8011 B   main
+ 8016 B   main
  6021 B   Clay__SizeContainersAlongAxis
  5617 B   Clay__InitializeEphemeralMemory
- 4494 B   nt_window_web_on_input
+ 4554 B   nt_window_web_on_input
  4355 B   upload_glyph
  4006 B   Clay__MeasureTextCached
  3580 B   nt_http_request_ex
@@ -55,7 +55,7 @@ TOTAL             233035 B
  1202 B   nt_sprite_renderer_emit_region
 
 Total functions: 161
-Total code size: 214151 B
+Total code size: 214241 B
 
 ## Built Engine Archives
 
@@ -84,7 +84,7 @@ libnt_gfx_stub.a            6948 B
 libnt_hash.a                4468 B
 libnt_http.a               18266 B
 libnt_http_stub.a          13176 B
-libnt_input.a              14436 B
+libnt_input.a              14540 B
 libnt_introspect.a           922 B
 libnt_log.a                11768 B
 libnt_log_ring.a             710 B
@@ -122,10 +122,10 @@ libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
-libnt_window.a             14744 B
-libnt_window_stub.a         1988 B
+libnt_window.a             16894 B
+libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2639376 B
+TOTAL (archives)         2641696 B
 
 ## Data Segments Summary
 

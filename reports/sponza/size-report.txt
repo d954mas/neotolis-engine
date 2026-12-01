@@ -1,5 +1,5 @@
 # Size Report: sponza (wasm-analysis-paired)
-# Commit: 77cf9c9
+# Commit: dc6adeb
 
 ## WASM Section Sizes
 
@@ -13,25 +13,25 @@ Memory                 7 B
 Global                 8 B
 Export                35 B
 Elem                  82 B
-Code              202118 B
+Code              202201 B
 Data              210858 B
 Custom             10348 B
 ---------------- ----------
-TOTAL             424476 B
+TOTAL             424559 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-37022 B   frame
+37045 B   frame
 31439 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27157 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
 17033 B   nt_gfx_activate_texture
  5752 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
- 5295 B   main
+ 5299 B   main
  4538 B   basist::transcode_uastc_to_etc1(basist::unpacked_uastc_block&, basist::color32 (*) [4], void*)
  4245 B   nt_gfx_activate_mesh
- 4189 B   nt_window_web_on_input
+ 4245 B   nt_window_web_on_input
  3907 B   basist::pack_eac(basist::eac_block&, unsigned char const*, unsigned int)
  3572 B   nt_http_request_ex
  3002 B   fmt_fp
@@ -55,7 +55,7 @@ TOTAL             424476 B
   760 B   emmalloc_aligned_realloc
 
 Total functions: 158
-Total code size: 201856 B
+Total code size: 201939 B
 
 ## Built Engine Archives
 
@@ -84,7 +84,7 @@ libnt_gfx_stub.a            6948 B
 libnt_hash.a                4468 B
 libnt_http.a               18266 B
 libnt_http_stub.a          13176 B
-libnt_input.a              14436 B
+libnt_input.a              14540 B
 libnt_introspect.a           922 B
 libnt_log.a                11768 B
 libnt_log_ring.a             710 B
@@ -122,10 +122,10 @@ libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
-libnt_window.a             14744 B
-libnt_window_stub.a         1988 B
+libnt_window.a             16894 B
+libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2639376 B
+TOTAL (archives)         2641696 B
 
 ## Data Segments Summary
 
