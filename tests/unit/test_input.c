@@ -438,7 +438,7 @@ void test_mouse_relative_motion_accumulates_per_frame(void) {
     TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.mouse_relative_dy, 1e-3F));
 }
 
-/* A lock boundary in mid-frame: the pointer keeps its tracked moves, relative motion counts only after it. */
+/* A lock boundary in mid-frame: only the motion after it counts, for the pointer and the device. */
 void test_mouse_jump_places_without_delta(void) {
     nt_input_feed(nt_test_mouse(10, 20, 0));
     nt_input_poll();
@@ -447,7 +447,7 @@ void test_mouse_jump_places_without_delta(void) {
     nt_input_feed(mouse_motion(402, 300, 2, 0, false));
     nt_input_poll();
     TEST_ASSERT_TRUE(float_near(402.0F, g_nt_input.pointers[0].x, 1e-3F));
-    TEST_ASSERT_TRUE(float_near(19.0F, g_nt_input.pointers[0].dx, 1e-3F));
+    TEST_ASSERT_TRUE(float_near(2.0F, g_nt_input.pointers[0].dx, 1e-3F));
     TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dy, 1e-3F));
     TEST_ASSERT_TRUE(float_near(2.0F, g_nt_input.mouse_relative_dx, 1e-3F));
     TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.mouse_relative_dy, 1e-3F));

@@ -32,7 +32,7 @@ typedef struct {
         struct {
             float x, y;
             uint8_t buttons;                /* {1,2,4} = left, right, middle */
-            bool jump;                      /* placed, not moved (a lock boundary): no delta, the frame's relative motion restarts */
+            bool jump;                      /* placed, not moved (a lock boundary): the frame's pointer delta and relative motion restart */
             float relative_dx, relative_dy; /* device displacement in platform units; a jump or a bot's move carries none */
         } mouse;
         struct {

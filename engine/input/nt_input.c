@@ -254,9 +254,11 @@ static void apply_key(nt_key_t key, bool down) {
 
 static void apply_mouse_move(const nt_input_event_t *e) {
     nt_pointer_t *m = &s_next.pointers[0];
-    if (e->mouse.jump) { /* motion before a lock boundary must not turn a locked camera */
+    if (e->mouse.jump) { /* a placement restarts the frame's motion: nothing before a lock boundary reaches a locked frame */
         s_next.mouse_relative_dx = 0.0F;
         s_next.mouse_relative_dy = 0.0F;
+        m->dx = 0.0F;
+        m->dy = 0.0F;
     } else {
         s_next.mouse_relative_dx += e->mouse.relative_dx;
         s_next.mouse_relative_dy += e->mouse.relative_dy;

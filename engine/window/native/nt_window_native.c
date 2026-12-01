@@ -368,6 +368,8 @@ void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
         s_cursor_jump = true; /* GLFW moves the cursor between its real and virtual positions */
         if (glfwGetWindowAttrib(s_glfw_window, mode == NT_CURSOR_LOCKED ? GLFW_FOCUSED : GLFW_HOVERED)) {
             mouse_at_cursor(); /* place the mouse now: a still mouse sends no move; an unfocused lock waits for the focus */
+        } else if (mode != NT_CURSOR_LOCKED && s_cached_buttons == 0) {
+            nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LEAVE}); /* the unlocked cursor came back outside */
         }
     }
 }

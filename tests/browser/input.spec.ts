@@ -391,7 +391,7 @@ test.describe('cursor lock at DPR 2', () => {
     const unlocked = await page.evaluate(() => window.__cursorFrame!);
     expect(unlocked.lock).toBe(0); // the browser ended the lock: the mode is over
     expect(unlocked.pointers[0]).toMatchObject({ x: 150 * dpr, y: 130 * dpr });
-    expect([unlocked.dx, unlocked.dy]).toEqual([0, 0]);
+    expect([unlocked.dx, unlocked.dy, unlocked.relativeX, unlocked.relativeY]).toEqual([0, 0, 0, 0]);
   });
 });
 
@@ -414,7 +414,7 @@ test('a keyboard lock places a still mouse at the center and drops the motion be
   await page.mouse.move(40, 30);
   await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!;
-    Object.defineProperty(navigator, 'userActivation', { value: { isActive: false } }); // only the key press may ask
+    Object.defineProperty(navigator, 'userActivation', { value: { isActive: false }, configurable: true });
     canvas.focus();
     // The app polls every frame: feed an unlocked move just before the lock and read the frame at the lock.
     window.addEventListener('pointerlockchange', () => (window as any).Module._nt_window_web_on_input(2, 57, 30, 0, 0, 17, 0), { capture: true, once: true });
@@ -423,6 +423,7 @@ test('a keyboard lock places a still mouse at the center and drops the motion be
       (window as any).lockFrame = { ...window.__nt!.input_poll(), width: rect.width, height: rect.height };
     }, { once: true });
     window.__nt!.cursor_mode(2);
+    delete (navigator as any).userActivation; // only the key press may ask
   });
   await page.keyboard.press('w');
   const frame = await (await page.waitForFunction(() => (window as any).lockFrame)).jsonValue();
@@ -449,9 +450,10 @@ test('a lock waits for a gesture, Escape is none, and a host exit ends the mode'
       canvas.dataset.attempts = String(Number(canvas.dataset.attempts || 0) + 1);
       return request(options);
     } });
-    Object.defineProperty(navigator, 'userActivation', { value: { isActive: false } });
+    Object.defineProperty(navigator, 'userActivation', { value: { isActive: false }, configurable: true });
     canvas.focus();
     window.__nt!.cursor_mode(2);
+    delete (navigator as any).userActivation;
   });
   const canvas = page.locator('canvas');
   expect(await page.evaluate(() => window.__nt!.input_poll().lock)).toBe(1);
@@ -463,6 +465,9 @@ test('a lock waits for a gesture, Escape is none, and a host exit ends the mode'
   await page.waitForFunction(() => window.__nt!.input_poll().lock === 0);
   await page.mouse.click(60, 60);
   expect(await canvas.getAttribute('data-attempts')).toBe('1'); // no silent re-lock: the game asks again
+  await page.evaluate(() => window.__nt!.cursor_mode(2));
+  await page.waitForFunction(() => window.__nt!.input_poll().lock === 2);
+  expect(await canvas.getAttribute('data-attempts')).toBe('2');
 });
 
 test('a refused gesture ends the mode; a refused activation waits for a gesture', async ({ page }) => {

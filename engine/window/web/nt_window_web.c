@@ -246,8 +246,9 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
                 }
             }
         }
-        if (!e.repeat && e.key !== "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey) {
-            requestLock(1); /* Escape is no user activation; a shortcut such as Alt+Tab must not grab the mouse */
+        var activation = navigator['userActivation'];
+        if (!e.repeat && e.key !== "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey && (!activation || activation['isActive'])) {
+            requestLock(1); /* only a key the browser counts as activation (not Escape or a lone Shift); Alt+Tab must not grab the mouse */
         }
         /* Typed character: e.key is a single printable codepoint (not "Enter"/"ArrowUp"/...).
            Array.from counts CODEPOINTS, so a non-BMP char (e.key.length 2 surrogate pair) still
@@ -362,8 +363,8 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
 
     canvas.addEventListener("pointerleave", function(e) {
         if (!isContact(e) && document.pointerLockElement !== canvas) {
-            if (mouseId !== null && !canvas.hasPointerCapture(mouseId)) canvas.setPointerCapture(mouseId); /* Chrome can drop the capture taken back as a lock ends */
             ev(EV_MOUSE_LEAVE);
+            if (mouseId !== null && !canvas.hasPointerCapture(mouseId)) canvas.setPointerCapture(mouseId); /* Chrome can drop the capture taken back as a lock ends */
         }
     });
 
@@ -402,7 +403,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
     var exiting = false; /* the engine asked to unlock: that unlock is no browser end */
     var requested = 0;   /* the request in flight: 1 in a gesture, 2 on activation alone (Safari refuses that one) */
     function publish() {
-        HEAPU32[mouse_lock >> 2] = !wantLock ? 0 : document.pointerLockElement === canvas ? 2 : 1;
+        HEAPU32[mouse_lock >> 2] = !wantLock ? 0 : !exiting && document.pointerLockElement === canvas ? 2 : 1;
     }
     function exitLock() {
         exiting = true;
