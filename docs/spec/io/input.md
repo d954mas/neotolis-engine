@@ -56,7 +56,8 @@ does not scale them: browser movement units on web, raw motion where supported o
 physical distance per unit differs between platforms, so the game owns the sensitivity.
 
 Known limits: a lock taken by another element of the page, a canvas in a Shadow DOM, and a
-NORMAL→LOCKED switch before the browser has released the old lock are not handled. Native locks on
+NORMAL→LOCKED switch before the browser has released the old lock or answered the old request are
+not handled. Native locks on
 Linux and macOS go through GLFW and were not tested.
 
 ## Keys

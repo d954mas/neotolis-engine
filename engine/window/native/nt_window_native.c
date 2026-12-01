@@ -360,6 +360,7 @@ void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
         s_cursor_mode = mode;
         glfwSetInputMode(s_glfw_window, GLFW_CURSOR, k_glfw_modes[mode]);
         glfwGetCursorPos(s_glfw_window, &s_cursor_x, &s_cursor_y); /* GLFW moved between its real and virtual cursor */
+        s_cursor_jump = false;
     }
 }
 
