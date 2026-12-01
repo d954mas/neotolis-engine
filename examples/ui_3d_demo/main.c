@@ -899,7 +899,14 @@ static void frame(void) {
     const bool ui_can_render = s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (ui_can_render) {
-        const nt_pointer_t *pointer = &g_nt_input.pointers[g_nt_input.primary]; /* a locked mouse aims through the screen center */
+        nt_pointer_t aim = g_nt_input.pointers[g_nt_input.primary];
+        if (g_nt_window.mouse_lock == NT_MOUSE_LOCKED) { /* mouselook aims and clicks through the screen center */
+            aim.x = fb_w * 0.5F;
+            aim.y = fb_h * 0.5F;
+            aim.dx = 0.0F;
+            aim.dy = 0.0F;
+        }
+        const nt_pointer_t *pointer = &aim;
         /* Occlusion: if the cursor ray crosses the central object, block UI beyond it — a panel
          * behind the object can't be clicked through it (game owns the world raycast). */
         float occl_dist = INFINITY;

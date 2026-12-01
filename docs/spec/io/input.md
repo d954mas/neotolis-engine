@@ -33,49 +33,30 @@ mouselook and NORMAL on Escape. Hidden mode only hides the cursor over the windo
 
 - `NT_MOUSE_UNLOCKED`: the mode is normal or hidden, or the browser ended or refused the lock.
 - `NT_MOUSE_LOCK_PENDING`: the locked mode waits. Native waits for window focus: a focus loss only
-  pauses the lock, and GLFW captures the cursor again when the window regains focus. Web waits for
-  a user gesture, because browsers grant a lock only inside one. A request made while the page has
-  transient activation (within seconds of a click or key press) asks at once; otherwise the next
-  mouse press on the canvas asks, or a key press the browser counts as activation. Escape, a lone
-  Shift or other modifier, auto-repeat, modifier shortcuts and touch presses never ask; a touch's activation can.
+  pauses the lock. Web waits for a user gesture: a request asks at once while the page has
+  transient activation (the frame after a click), otherwise at the next mouse press or plain key
+  press on the canvas (not Escape, auto-repeat or a modifier shortcut).
 - `NT_MOUSE_LOCKED`.
 
-On web, the browser owns the end of a lock. When it ends the lock (Escape, focus loss) or refuses
-it (no Pointer Lock API, an iframe without `allow-pointer-lock`, a request right after the user
-left a lock), the mode returns to normal and the state reads `NT_MOUSE_UNLOCKED`. The game sees
-mouselook end and decides what follows, such as a pause menu; another LOCKED call asks again.
-A refusal of a request made on activation alone waits for a gesture instead of ending: Safari
-grants a lock only inside a gesture handler, so there a lock asked after a short click takes the
-next click. A game that leaves the locked mode and asks again before the browser has released the
-old lock keeps its request, also when the old request is refused later. A lock taken or released
-by another element of the page does not touch the canvas lock.
+On web, the browser owns the end of a lock. When it ends the lock (Escape, focus loss) or refuses a
+request made inside a gesture (no Pointer Lock API, an iframe without `allow-pointer-lock`), the
+mode returns to normal and the state reads `NT_MOUSE_UNLOCKED`; another LOCKED call asks again.
+Safari refuses a request made on activation alone, so there the lock takes the next click. The
+engine does not handle Escape.
 
-The engine does not handle Escape. Native platforms rarely refuse: Windows refuses cursor
-confinement to a background process, a Wayland compositor may defer or ignore a lock, and X11
-hides a competing client's grab. In these cases the state still reads locked while focused; on a
-Wayland compositor without pointer constraints the cursor is hidden and does not move. The click
-that returns the focus to a locked native window arrives as a press at the center. While a native
-lock waits for focus, the mouse may stay where it was.
+While locked, `pointers[0]` keeps the position it had when the lock began; its buttons and wheel
+work as usual. The game picks the aim point, usually the framebuffer center, for its raycast and
+for the pointer it passes to the UI.
 
-While locked, `pointers[0]` stays at the framebuffer center, so it aims through the screen center.
-Its buttons and wheel work as usual and its `dx`/`dy` are 0. Acquiring the lock, also again after
-a native focus regain, places the mouse at the center, and a resize moves it to the new center, at
-the latest one frame later: a press edge in the same frame keeps its own position. Rare cases wait
-for the next motion: a DPR-only change, a resize in a frame with a repeated press still waiting, and
-an unlock with a button held while the cursor comes back outside the window. Leaving the lock places the mouse where the cursor reappears:
-native at once (a cursor outside the window leaves), web at the next mouse event. A placement
-restarts the frame's delta, like a return from outside the window. A bot move overrides the center
-until the next real motion, whose delta is the way back.
+`g_nt_input.mouse_relative_dx` and `mouse_relative_dy` carry the mouse device's displacement while
+the cursor is locked, accumulated per frame, right/down positive, and 0 otherwise, so motion before
+the lock never turns a locked camera. They are platform units, not framebuffer pixels, and the DPR
+does not scale them: browser movement units on web, raw motion where supported on native. The
+physical distance per unit differs between platforms, so the game owns the sensitivity.
 
-`g_nt_input.mouse_relative_dx` and `mouse_relative_dy` carry the mouse device's displacement in
-every cursor mode while the window receives mouse events, accumulated per frame, right/down positive. They are platform units, not
-framebuffer pixels, and the DPR does not scale them: browser movement units on web, differences of
-GLFW's cursor position on native (raw motion where supported, while locked). The physical distance
-per unit differs between platforms, so the game owns the sensitivity. A placement restarts the frame's
-displacement, so motion before a lock boundary never reaches a locked frame; a resize while locked
-drops at most one frame of motion. On native, the first motion after a mode change, a locked focus
-regain or a cursor enter only sets the origin. Bot moves carry no displacement, and the player gate
-drops the player's.
+Known limits: a lock taken by another element of the page, a canvas in a Shadow DOM, and a
+NORMAL→LOCKED switch before the browser has released the old lock are not handled. Native locks on
+Linux and macOS go through GLFW and were not tested.
 
 ## Keys
 

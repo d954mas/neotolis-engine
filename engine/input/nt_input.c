@@ -252,25 +252,16 @@ static void apply_key(nt_key_t key, bool down) {
     s_next.key_down[key] = down;
 }
 
-static void apply_mouse_move(const nt_input_event_t *e) {
+static void apply_mouse_move(float x, float y, uint8_t buttons) {
     nt_pointer_t *m = &s_next.pointers[0];
-    if (e->mouse.jump) { /* a placement restarts the frame's motion: nothing before a lock boundary reaches a locked frame */
-        s_next.mouse_relative_dx = 0.0F;
-        s_next.mouse_relative_dy = 0.0F;
-        m->dx = 0.0F;
-        m->dy = 0.0F;
-    } else {
-        s_next.mouse_relative_dx += e->mouse.relative_dx;
-        s_next.mouse_relative_dy += e->mouse.relative_dy;
-    }
-    const bool tracked = m->active && !m->deactivate_pending && !e->mouse.jump;
+    const bool tracked = m->active && !m->deactivate_pending;
     if (!m->active) {
         *m = (nt_pointer_t){.active = true};
     }
     m->deactivate_pending = false; /* back before the leave took effect: keep this frame's edges */
-    m->pressure = e->mouse.buttons != 0U ? 1.0F : 0.0F;
-    move_pointer(m, e->mouse.x, e->mouse.y, tracked);
-    apply_buttons_mask(m, e->mouse.buttons);
+    m->pressure = buttons != 0U ? 1.0F : 0.0F;
+    move_pointer(m, x, y, tracked);
+    apply_buttons_mask(m, buttons);
 }
 
 static void apply_contact_down(uint32_t id, float x, float y, float pressure, uint8_t type, uint8_t buttons) {
@@ -341,7 +332,9 @@ static void apply(const nt_input_event_t *e) {
         }
         break;
     case NT_INPUT_EV_MOUSE_MOVE:
-        apply_mouse_move(e);
+        s_next.mouse_relative_dx += e->mouse.relative_dx;
+        s_next.mouse_relative_dy += e->mouse.relative_dy;
+        apply_mouse_move(e->mouse.x, e->mouse.y, e->mouse.buttons);
         break;
     case NT_INPUT_EV_MOUSE_BUTTONS:
         apply_mouse_buttons(e->mouse.buttons);

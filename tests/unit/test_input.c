@@ -422,13 +422,11 @@ void test_mouse_back_before_leave_no_jump(void) {
     TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dx, 1e-3F));
 }
 
-static nt_input_event_t mouse_motion(float x, float y, float relative_dx, float relative_dy, bool jump) {
-    return (nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = x, .y = y, .jump = jump, .relative_dx = relative_dx, .relative_dy = relative_dy}};
-}
-
+/* A locked mouse: the pointer stays put, the device motion accumulates per frame. */
 void test_mouse_relative_motion_accumulates_per_frame(void) {
-    nt_input_feed(mouse_motion(10, 20, 4, -2, false));
-    nt_input_feed(mouse_motion(10, 20, 1, 3, false)); /* a locked mouse stays put and moves only relatively */
+    const nt_input_event_t move = {.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = 10, .y = 20, .relative_dx = 4, .relative_dy = -2}};
+    nt_input_feed(move);
+    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = 10, .y = 20, .relative_dx = 1, .relative_dy = 3}});
     nt_input_poll();
     TEST_ASSERT_TRUE(float_near(5.0F, g_nt_input.mouse_relative_dx, 1e-3F));
     TEST_ASSERT_TRUE(float_near(1.0F, g_nt_input.mouse_relative_dy, 1e-3F));
@@ -436,34 +434,6 @@ void test_mouse_relative_motion_accumulates_per_frame(void) {
     nt_input_poll();
     TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.mouse_relative_dx, 1e-3F));
     TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.mouse_relative_dy, 1e-3F));
-}
-
-/* A lock boundary in mid-frame: only the motion after it counts, for the pointer and the device. */
-void test_mouse_jump_places_without_delta(void) {
-    nt_input_feed(nt_test_mouse(10, 20, 0));
-    nt_input_poll();
-    nt_input_feed(mouse_motion(27, 20, 17, 0, false));
-    nt_input_feed(mouse_motion(400, 300, 3, 4, true));
-    nt_input_feed(mouse_motion(402, 300, 2, 0, false));
-    nt_input_poll();
-    TEST_ASSERT_TRUE(float_near(402.0F, g_nt_input.pointers[0].x, 1e-3F));
-    TEST_ASSERT_TRUE(float_near(2.0F, g_nt_input.pointers[0].dx, 1e-3F));
-    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dy, 1e-3F));
-    TEST_ASSERT_TRUE(float_near(2.0F, g_nt_input.mouse_relative_dx, 1e-3F));
-    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.mouse_relative_dy, 1e-3F));
-}
-
-void test_mouse_jump_after_release_carries_no_delta(void) {
-    nt_input_feed(nt_test_mouse(10, 10, 1));
-    nt_input_poll();
-    nt_input_feed(nt_test_mouse(10, 10, 0));
-    nt_input_feed(mouse_motion(400, 300, 0, 0, true));
-    nt_input_poll();
-    TEST_ASSERT_TRUE(nt_input_mouse_is_released(NT_BUTTON_LEFT));
-    TEST_ASSERT_TRUE(float_near(10.0F, g_nt_input.pointers[0].x, 1e-3F));
-    nt_input_poll();
-    TEST_ASSERT_TRUE(float_near(400.0F, g_nt_input.pointers[0].x, 1e-3F));
-    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dx, 1e-3F));
 }
 
 void test_mouse_delta(void) {
@@ -705,8 +675,6 @@ int main(void) {
     RUN_TEST(test_mouse_back_before_leave_no_jump);
     RUN_TEST(test_mouse_delta);
     RUN_TEST(test_mouse_relative_motion_accumulates_per_frame);
-    RUN_TEST(test_mouse_jump_places_without_delta);
-    RUN_TEST(test_mouse_jump_after_release_carries_no_delta);
     RUN_TEST(test_wheel_needs_mouse_over_window);
     RUN_TEST(test_contact_never_takes_slot_0);
     RUN_TEST(test_contact_move_and_delta);

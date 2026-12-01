@@ -57,7 +57,8 @@ typedef enum {
 } nt_cursor_mode_t;
 
 /* Call on a transition, not every frame: when the browser ends or refuses a lock, the mode returns to
-   normal and another LOCKED call asks again. g_nt_window.mouse_lock reports the state from the next poll. */
+   normal and another LOCKED call asks again. g_nt_window.mouse_lock reports the state from the next poll.
+   A locked pointer keeps its position; the game picks its aim point (usually the screen center). */
 void nt_window_set_cursor_mode(nt_cursor_mode_t mode);
 
 /* ---- On-screen keyboard ---- */
