@@ -339,7 +339,7 @@ void test_skin_binding_round_trip(void) {
     ASSERT_BITS_EQUAL(&k_radii[1], &view->any_pose_radius, 1);
     for (uint16_t p = 0; p < SKIN_PALETTE; ++p) {
         TEST_ASSERT_EQUAL_UINT16(k_remap[p], view->remap[p]);
-        ASSERT_BITS_EQUAL(&k_inverse_bind[p].r[0][0], &view->inverse_bind[p].r[0][0], 12);
+        TEST_ASSERT_EQUAL_MEMORY(&k_inverse_bind[p], &view->inverse_bind[p], sizeof(nt_skeletal_mat34_t));
     }
 
     nt_skeletal_assets_deactivate_skin_binding(handle);
