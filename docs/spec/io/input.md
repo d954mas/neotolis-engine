@@ -56,7 +56,14 @@ so it never turns a locked camera. The frame in which the lock ends may still ca
 before the end: read it while the state is `NT_MOUSE_LOCKED`. They are platform units, not
 framebuffer pixels, and the DPR does not scale them: browser movement units on web, GLFW cursor
 units on native, both with the OS pointer acceleration. The physical distance per unit differs
-between platforms, so the game owns the sensitivity.
+between platforms, so the game owns the sensitivity. Without a lock, the same motion in the same
+units is `pointers[0].dx / g_nt_window.dpr`, which stops at the screen edge; only a lock moves
+without bounds:
+
+```c
+float look_dx = g_nt_window.mouse_lock == NT_MOUSE_LOCKED ? g_nt_input.mouse_relative_dx
+                                                          : g_nt_input.pointers[0].dx / g_nt_window.dpr;
+```
 
 Known limits: a lock taken by another element of the page, a canvas in a Shadow DOM, and a
 NORMAL→LOCKED switch before the browser has released the old lock or answered the old request are

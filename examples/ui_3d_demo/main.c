@@ -246,9 +246,14 @@ static void player_update(float dt) {
     } else if (nt_input_mouse_is_pressed(NT_BUTTON_RIGHT)) {
         nt_window_set_cursor_mode(NT_CURSOR_LOCKED);
     }
+    /* Locked motion has no bounds. While the lock is still pending (Safari takes the next click), a held
+       RMB drags the view with the pointer: the same units once divided by the DPR. */
     if (g_nt_window.mouse_lock == NT_MOUSE_LOCKED) {
         s_player_yaw += g_nt_input.mouse_relative_dx * MOUSE_SENS;
         s_player_pitch -= g_nt_input.mouse_relative_dy * MOUSE_SENS;
+    } else if (nt_input_mouse_is_down(NT_BUTTON_RIGHT)) {
+        s_player_yaw += g_nt_input.pointers[0].dx / g_nt_window.dpr * MOUSE_SENS;
+        s_player_pitch -= g_nt_input.pointers[0].dy / g_nt_window.dpr * MOUSE_SENS;
     }
     if (nt_input_key_is_down(NT_KEY_Q)) {
         s_player_yaw -= ROT_SPEED * dt;
