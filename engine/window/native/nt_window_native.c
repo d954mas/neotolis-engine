@@ -358,8 +358,8 @@ void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
     NT_ASSERT(s_glfw_window != NULL && "nt_window_init first");
     if (mode != s_cursor_mode) {
         s_cursor_mode = mode;
-        s_cursor_jump = true; /* GLFW moves the cursor between its real and virtual positions */
         glfwSetInputMode(s_glfw_window, GLFW_CURSOR, k_glfw_modes[mode]);
+        glfwGetCursorPos(s_glfw_window, &s_cursor_x, &s_cursor_y); /* GLFW moved between its real and virtual cursor */
     }
 }
 

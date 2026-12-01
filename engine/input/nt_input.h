@@ -167,8 +167,8 @@ typedef struct {
    it; consumers only read it. */
 typedef struct {
     nt_pointer_t pointers[NT_INPUT_MAX_POINTERS];
-    /* The mouse device's displacement this frame while the cursor is locked (0 otherwise), right/down
-       positive, in platform units: not framebuffer pixels, not DPR-scaled. */
+    /* The mouse device's displacement this frame while the cursor was locked, right/down positive, in
+       platform units: not framebuffer pixels, not DPR-scaled. Read it while g_nt_window.mouse_lock is LOCKED. */
     float mouse_relative_dx, mouse_relative_dy;
     uint8_t primary;
     bool key_down[NT_KEY_COUNT];

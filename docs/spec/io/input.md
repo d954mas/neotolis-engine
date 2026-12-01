@@ -35,7 +35,7 @@ mouselook and NORMAL on Escape. Hidden mode only hides the cursor over the windo
 - `NT_MOUSE_LOCK_PENDING`: the locked mode waits. Native waits for window focus: a focus loss only
   pauses the lock. Web waits for a user gesture: a request asks at once while the page has
   transient activation (the frame after a click), otherwise at the next mouse press or plain key
-  press on the canvas (not Escape, auto-repeat or a modifier shortcut).
+  press on the canvas (not Escape, auto-repeat or a key with Shift, Ctrl, Alt or Meta).
 - `NT_MOUSE_LOCKED`.
 
 On web, the browser owns the end of a lock. When it ends the lock (Escape, focus loss) or refuses a
@@ -45,12 +45,13 @@ Safari refuses a request made on activation alone, so there the lock takes the n
 engine does not handle Escape.
 
 While locked, `pointers[0]` keeps the position it had when the lock began; its buttons and wheel
-work as usual. The game picks the aim point, usually the framebuffer center, for its raycast and
+work as usual, and it is active from the first mouse event. The game picks the aim point, usually the framebuffer center, for its raycast and
 for the pointer it passes to the UI.
 
 `g_nt_input.mouse_relative_dx` and `mouse_relative_dy` carry the mouse device's displacement while
-the cursor is locked, accumulated per frame, right/down positive, and 0 otherwise, so motion before
-the lock never turns a locked camera. They are platform units, not framebuffer pixels, and the DPR
+the cursor is locked, accumulated per frame, right/down positive, and nothing from before the lock,
+so it never turns a locked camera. The frame in which the lock ends may still carry motion from
+before the end: read it while the state is `NT_MOUSE_LOCKED`. They are platform units, not framebuffer pixels, and the DPR
 does not scale them: browser movement units on web, raw motion where supported on native. The
 physical distance per unit differs between platforms, so the game owns the sensitivity.
 
@@ -122,7 +123,7 @@ is still published: a contact after its up or cancel, the mouse after a leave or
   are published with the release, at the position of the frame's first edge. A bot's waiting press is published by
   the next poll even when that tick does not advance the game.
 - **`pointers[0]` is the mouse.** It is active while the cursor is over the window, while a
-  button is held (a drag outside the window keeps it), or while the cursor is locked. A button release keeps it; after a leave
+  button is held (a drag outside the window keeps it). A button release keeps it; after a leave
   or a focus loss it is published once more (that frame still reads the release) and then
   deactivates, unless a move brings it back first. The wheel
   lands only on an active mouse. On a device without a mouse it stays inactive. Its pressure is 1

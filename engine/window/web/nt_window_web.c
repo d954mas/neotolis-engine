@@ -244,7 +244,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
                 }
             }
         }
-        if (!e.repeat && e.key !== "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (!e.repeat && e.key !== "Escape" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
             requestLock(true); /* Escape is no user activation; a shortcut such as Alt+Tab must not grab the mouse */
         }
         /* Typed character: e.key is a single printable codepoint (not "Enter"/"ArrowUp"/...).
@@ -392,7 +392,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
        canvas. A refusal inside a gesture ends the mode; Safari refuses activation alone, so that one
        waits for the next gesture. When the browser ends the lock, the mode returns to normal. */
     var wantLock = false;
-    var pending = false; /* one request at a time */
+    var pending = 0; /* the request in flight: 1 asked in a gesture, 2 on activation alone */
     function locked() {
         return document.pointerLockElement === canvas;
     }
@@ -401,15 +401,17 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
     }
     function requestLock(gesture) {
         if (!wantLock || pending || locked()) return;
+        pending = gesture ? 1 : 2;
         var request = canvas.requestPointerLock();
-        if (!request) return; /* an old browser without the promise: pointerlockchange still reports a grant */
-        pending = true;
-        request.then(function() { pending = false; }, function() {
-            pending = false;
-            if (gesture) { wantLock = false; publish(); } /* a real refusal: an iframe without allow-pointer-lock */
-        });
+        if (request) request.catch(function() {}); /* pointerlockerror reports a refusal; Firefox returns no promise */
     }
+    document.addEventListener("pointerlockerror", function() {
+        if (pending === 1) wantLock = false; /* refused in a gesture: an iframe without allow-pointer-lock */
+        pending = 0;
+        publish();
+    });
     document.addEventListener("pointerlockchange", function() {
+        pending = 0;
         if (locked() && !wantLock) document.exitPointerLock(); /* granted after the game left the locked mode */
         else if (!locked()) wantLock = false; /* the browser ended the lock (Escape, focus loss) */
         publish();

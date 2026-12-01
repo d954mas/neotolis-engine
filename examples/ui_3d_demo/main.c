@@ -900,7 +900,7 @@ static void frame(void) {
 
     if (ui_can_render) {
         nt_pointer_t aim = g_nt_input.pointers[g_nt_input.primary];
-        if (g_nt_window.mouse_lock == NT_MOUSE_LOCKED) { /* mouselook aims and clicks through the screen center */
+        if (g_nt_window.mouse_lock == NT_MOUSE_LOCKED && g_nt_input.primary == 0) { /* mouselook aims and clicks through the screen center */
             aim.x = fb_w * 0.5F;
             aim.y = fb_h * 0.5F;
             aim.dx = 0.0F;

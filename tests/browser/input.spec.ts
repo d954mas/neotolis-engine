@@ -447,15 +447,16 @@ test('a refused gesture ends the mode; a refused activation waits for a gesture'
   await page.waitForFunction(() => window.__nt?.ready);
   await page.evaluate(() => {
     const canvas = document.querySelector('canvas')!;
-    Object.defineProperty(canvas, 'requestPointerLock', { value() {
+    Object.defineProperty(canvas, 'requestPointerLock', { value() { // as Firefox: no promise, a later event
       canvas.dataset.attempts = String(Number(canvas.dataset.attempts || 0) + 1);
-      return Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+      setTimeout(() => document.dispatchEvent(new Event('pointerlockerror')));
     } });
     Object.defineProperty(navigator, 'userActivation', { value: { isActive: true } });
     window.__nt!.cursor_mode(2);
   });
   const canvas = page.locator('canvas');
   expect(await canvas.getAttribute('data-attempts')).toBe('1');
+  await page.waitForTimeout(100);
   expect(await page.evaluate(() => window.__nt!.input_poll().lock)).toBe(1); // Safari: activation alone is refused
   await page.mouse.click(50, 50);
   expect(await canvas.getAttribute('data-attempts')).toBe('2');
