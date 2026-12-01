@@ -266,7 +266,6 @@ static void enableRawMouseMotion(_GLFWwindow* window)
 {
     const RAWINPUTDEVICE rid = { 0x01, 0x02, 0, window->win32.handle };
 
-    window->win32.lastRawAbsoluteDevice = INVALID_HANDLE_VALUE; // NT patch 1
     if (!RegisterRawInputDevices(&rid, 1, sizeof(rid)))
     {
         _glfwInputErrorWin32(GLFW_PLATFORM_ERROR,
@@ -899,10 +898,9 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 
         case WM_INPUT:
         {
-            RAWINPUT raw; // NT patch 3: a mouse packet fits; no allocation in the event pump
-            UINT size = sizeof(raw);
+            UINT size = 0;
             HRAWINPUT ri = (HRAWINPUT) lParam;
-            RAWINPUT* data = &raw;
+            RAWINPUT* data = NULL;
             int dx, dy;
 
             if (_glfw.win32.disabledCursorWindow != window)
@@ -910,15 +908,25 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
             if (!window->rawMouseMotion)
                 break;
 
-            if (GetRawInputData(ri, RID_INPUT, data, &size,
-                                sizeof(RAWINPUTHEADER)) == (UINT) -1 ||
-                data->header.dwType != RIM_TYPEMOUSE)
+            GetRawInputData(ri, RID_INPUT, NULL, &size, sizeof(RAWINPUTHEADER));
+            if (size > (UINT) _glfw.win32.rawInputSize)
+            {
+                _glfw_free(_glfw.win32.rawInput);
+                _glfw.win32.rawInput = _glfw_calloc(size, 1);
+                _glfw.win32.rawInputSize = size;
+            }
+
+            size = _glfw.win32.rawInputSize;
+            if (GetRawInputData(ri, RID_INPUT,
+                                _glfw.win32.rawInput, &size,
+                                sizeof(RAWINPUTHEADER)) == (UINT) -1)
             {
                 _glfwInputError(GLFW_PLATFORM_ERROR,
                                 "Win32: Failed to retrieve raw input data");
                 break;
             }
 
+            data = _glfw.win32.rawInput;
             if (data->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)
             {
                 POINT pos = {0};
@@ -939,16 +947,10 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 
                 pos.x += (int) ((data->data.mouse.lLastX / 65535.f) * width);
                 pos.y += (int) ((data->data.mouse.lLastY / 65535.f) * height);
-                // NT patch 1: measure from the device's own last report. Recentering the
-                // disabled cursor must not move the origin (RDP, VMs and tablets report absolute).
-                dx = dy = 0;
-                if (window->win32.lastRawAbsoluteDevice == data->header.hDevice)
-                {
-                    dx = pos.x - window->win32.lastRawAbsolutePos.x;
-                    dy = pos.y - window->win32.lastRawAbsolutePos.y;
-                }
-                window->win32.lastRawAbsolutePos = pos;
-                window->win32.lastRawAbsoluteDevice = data->header.hDevice;
+                ScreenToClient(window->win32.handle, &pos);
+
+                dx = pos.x - window->win32.lastCursorPosX;
+                dy = pos.y - window->win32.lastCursorPosY;
             }
             else
             {

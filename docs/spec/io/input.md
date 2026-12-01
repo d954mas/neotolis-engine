@@ -54,9 +54,9 @@ the framebuffer center, for its raycast and for the pointer it passes to the UI.
 the cursor is locked, accumulated per frame, right/down positive, and nothing from before the lock,
 so it never turns a locked camera. The frame in which the lock ends may still carry motion from
 before the end: read it while the state is `NT_MOUSE_LOCKED`. They are platform units, not
-framebuffer pixels, and the DPR does not scale them: browser movement units on web, raw motion
-where supported on native. The physical distance per unit differs between platforms, so the game
-owns the sensitivity.
+framebuffer pixels, and the DPR does not scale them: browser movement units on web, GLFW cursor
+units on native, both with the OS pointer acceleration. The physical distance per unit differs
+between platforms, so the game owns the sensitivity.
 
 Known limits: a lock taken by another element of the page, a canvas in a Shadow DOM, and a
 NORMAL→LOCKED switch before the browser has released the old lock or answered the old request are

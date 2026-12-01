@@ -323,9 +323,6 @@ void nt_window_init(void) {
     glfwSetMouseButtonCallback(s_glfw_window, glfw_mouse_button_callback);
     glfwSetScrollCallback(s_glfw_window, glfw_scroll_callback);
     glfwSetWindowFocusCallback(s_glfw_window, glfw_focus_callback);
-    if (glfwRawMouseMotionSupported()) {
-        glfwSetInputMode(s_glfw_window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE); /* GLFW applies it only to a locked cursor */
-    }
 
     /* Establish a known swap interval. Without this the interval depends on
        the driver default, which varies across vendors. */

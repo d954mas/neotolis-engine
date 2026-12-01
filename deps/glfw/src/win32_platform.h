@@ -431,9 +431,6 @@ typedef struct _GLFWwindowWin32
 
     // The last received cursor position, regardless of source
     int                 lastCursorPosX, lastCursorPosY;
-    // NT patch 1: the last absolute raw report and its device
-    POINT               lastRawAbsolutePos;
-    HANDLE              lastRawAbsoluteDevice;
     // The last received high surrogate when decoding pairs of UTF-16 messages
     WCHAR               highSurrogate;
 } _GLFWwindowWin32;
