@@ -8,7 +8,7 @@
 
 static inline nt_input_event_t nt_test_key(nt_key_t key, bool down) { return (nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {(uint8_t)key, down}}; }
 static inline nt_input_event_t nt_test_char(uint32_t cp) { return (nt_input_event_t){.kind = NT_INPUT_EV_CHAR, .cp = cp}; }
-static inline nt_input_event_t nt_test_mouse(float x, float y, uint8_t buttons) { return (nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {x, y, buttons}}; }
+static inline nt_input_event_t nt_test_mouse(float x, float y, uint8_t buttons) { return (nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = x, .y = y, .buttons = buttons}}; }
 static inline nt_input_event_t nt_test_mouse_buttons(uint8_t buttons) { return (nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_BUTTONS, .mouse = {.buttons = buttons}}; }
 static inline nt_input_event_t nt_test_leave(void) { return (nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LEAVE}; }
 static inline nt_input_event_t nt_test_contact_down(uint32_t id, float x, float y, float pressure, uint8_t type, uint8_t buttons) {

@@ -10,7 +10,7 @@
  * Controls:
  *   WASD            walk along yaw (no collisions)
  *   Space / Shift   fly up / down
- *   RMB-drag        mouselook (yaw + pitch)
+ *   RMB             capture mouse for mouselook
  *   Q / E           yaw keys (alternate to mouse)
  *   LMB             click world-space panel buttons (raycast through cursor)
  *   R               reset player + shape rotation
@@ -18,7 +18,7 @@
  *   4 / 5 / 6 / 7   speed (stop / slow / medium / fast)
  *   F1              toggle debug overlay (player pose + nt_debug_overlay)
  *   F2              UI inspector (sidebar)
- *   Esc             quit (native) */
+ *   Esc             release mouse, or quit on native when already free */
 
 // #region includes
 #include "app/nt_app.h"
@@ -235,9 +235,25 @@ static void player_reset(void) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void player_update(float dt) {
-    if (nt_input_mouse_is_down(NT_BUTTON_RIGHT)) {
-        s_player_yaw += g_nt_input.pointers[0].dx * MOUSE_SENS;
-        s_player_pitch -= g_nt_input.pointers[0].dy * MOUSE_SENS;
+    /* RMB starts mouselook, Escape ends it; a browser that ends the lock (its own Escape) ends it too. */
+    if (nt_input_key_is_pressed(NT_KEY_ESCAPE)) {
+#ifndef NT_PLATFORM_WEB
+        if (g_nt_window.mouse_lock == NT_MOUSE_UNLOCKED) {
+            nt_app_quit();
+        }
+#endif
+        nt_window_set_cursor_mode(NT_CURSOR_NORMAL);
+    } else if (nt_input_mouse_is_pressed(NT_BUTTON_RIGHT)) {
+        nt_window_set_cursor_mode(NT_CURSOR_LOCKED);
+    }
+    /* Locked motion has no bounds. While the lock is still pending (Safari takes the next click), a held
+       RMB drags the view with the pointer: the same units once divided by the DPR. */
+    if (g_nt_window.mouse_lock == NT_MOUSE_LOCKED) {
+        s_player_yaw += g_nt_input.mouse_relative_dx * MOUSE_SENS;
+        s_player_pitch -= g_nt_input.mouse_relative_dy * MOUSE_SENS;
+    } else if (nt_input_mouse_is_down(NT_BUTTON_RIGHT)) {
+        s_player_yaw += g_nt_input.pointers[0].dx / g_nt_window.dpr * MOUSE_SENS;
+        s_player_pitch -= g_nt_input.pointers[0].dy / g_nt_window.dpr * MOUSE_SENS;
     }
     if (nt_input_key_is_down(NT_KEY_Q)) {
         s_player_yaw -= ROT_SPEED * dt;
@@ -710,7 +726,7 @@ static void draw_hud(float fb_w, float fb_h) {
     const char *lines[] = {
         "WASD          walk",
         "Space / Shift fly up / down",
-        "RMB drag      mouselook",
+        "RMB           capture mouse for mouselook",
         "Q / E         yaw left / right",
         "LMB           click world panel",
         "R             reset position",
@@ -718,7 +734,7 @@ static void draw_hud(float fb_w, float fb_h) {
         "4 / 5 / 6 / 7 speed  (stop / slow / medium / fast)",
         "F1            debug overlay (pos / fps)",
         "F2            UI inspector (sidebar; WIP in 3D)",
-        "Esc           quit",
+        "Esc           release mouse",
     };
     for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i) {
         draw_hud_block(lines[i], left_x, y, HUD_SIZE, white);
@@ -807,11 +823,6 @@ static void frame(void) {
 
     const float dt = g_nt_app.dt;
 
-#ifndef NT_PLATFORM_WEB
-    if (nt_input_key_is_pressed(NT_KEY_ESCAPE)) {
-        nt_app_quit();
-    }
-#endif
     if (nt_input_key_is_pressed(NT_KEY_R)) {
         player_reset();
     }
@@ -893,7 +904,14 @@ static void frame(void) {
     const bool ui_can_render = s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (ui_can_render) {
-        const nt_pointer_t *pointer = &g_nt_input.pointers[g_nt_input.primary];
+        nt_pointer_t aim = g_nt_input.pointers[g_nt_input.primary];
+        if (g_nt_window.mouse_lock == NT_MOUSE_LOCKED && g_nt_input.primary == 0) { /* mouselook aims and clicks through the screen center */
+            aim.x = fb_w * 0.5F;
+            aim.y = fb_h * 0.5F;
+            aim.dx = 0.0F;
+            aim.dy = 0.0F;
+        }
+        const nt_pointer_t *pointer = &aim;
         /* Occlusion: if the cursor ray crosses the central object, block UI beyond it — a panel
          * behind the object can't be clicked through it (game owns the world raycast). */
         float occl_dist = INFINITY;
@@ -1114,7 +1132,7 @@ int main(int argc, char *argv[]) {
     nt_platform_web_loading_complete();
 #endif
 
-    nt_log_info("ui_3d_demo: walk + look + click world panels (SHAPE left, SPEED right). Esc quit.");
+    nt_log_info("ui_3d_demo: walk + look + click world panels (SHAPE left, SPEED right). RMB captures, Esc releases.");
 
     nt_app_run(frame);
 

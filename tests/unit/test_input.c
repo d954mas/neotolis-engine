@@ -422,6 +422,20 @@ void test_mouse_back_before_leave_no_jump(void) {
     TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dx, 1e-3F));
 }
 
+/* A locked mouse: the pointer stays put, the device motion accumulates per frame. */
+void test_mouse_relative_motion_accumulates_per_frame(void) {
+    const nt_input_event_t move = {.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = 10, .y = 20, .relative_dx = 4, .relative_dy = -2}};
+    nt_input_feed(move);
+    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = 10, .y = 20, .relative_dx = 1, .relative_dy = 3}});
+    nt_input_poll();
+    TEST_ASSERT_TRUE(float_near(5.0F, g_nt_input.mouse_relative_dx, 1e-3F));
+    TEST_ASSERT_TRUE(float_near(1.0F, g_nt_input.mouse_relative_dy, 1e-3F));
+    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.pointers[0].dx, 1e-3F));
+    nt_input_poll();
+    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.mouse_relative_dx, 1e-3F));
+    TEST_ASSERT_TRUE(float_near(0.0F, g_nt_input.mouse_relative_dy, 1e-3F));
+}
+
 void test_mouse_delta(void) {
     nt_input_feed(nt_test_mouse(100.0F, 200.0F, 0));
     nt_input_poll();
@@ -660,6 +674,7 @@ int main(void) {
     RUN_TEST(test_mouse_back_before_leave_keeps_release);
     RUN_TEST(test_mouse_back_before_leave_no_jump);
     RUN_TEST(test_mouse_delta);
+    RUN_TEST(test_mouse_relative_motion_accumulates_per_frame);
     RUN_TEST(test_wheel_needs_mouse_over_window);
     RUN_TEST(test_contact_never_takes_slot_0);
     RUN_TEST(test_contact_move_and_delta);

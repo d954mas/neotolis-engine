@@ -1,6 +1,7 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include "core/nt_assert.h"
 #include "input/nt_input_feed.h"
 #include "log/nt_log.h"
 #include "window/nt_window.h"
@@ -13,9 +14,16 @@ static int s_windowed_y;
 static int s_windowed_w;
 static int s_windowed_h;
 
-/* ---- Mouse button mask tracking ---- */
+/* ---- Mouse tracking ---- */
 
 static uint8_t s_cached_buttons;
+static nt_cursor_mode_t s_cursor_mode;
+static bool s_focused;
+static bool s_cursor_jump; /* the next cursor position only sets the origin of relative motion */
+static double s_cursor_x;  /* the last cursor position, the origin of relative motion */
+static double s_cursor_y;
+static float s_pointer_x; /* the mouse position before a lock: a locked pointer keeps it */
+static float s_pointer_y;
 
 /* ---- Key mapping ---- */
 
@@ -124,9 +132,22 @@ static nt_key_t glfw_key_to_nt(int key) {
 
 /* ---- GLFW Callbacks — each event applies to the next input frame as it arrives ---- */
 
-/* The mouse at a cursor position in window coordinates, with the held buttons. */
+/* The mouse at a cursor position in window coordinates, with the held buttons. A locked cursor is
+   virtual and unbounded: the pointer keeps its place and only the device motion counts. */
 static void mouse_at(double xpos, double ypos) {
-    nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {(float)xpos * g_nt_window.dpr, (float)ypos * g_nt_window.dpr, s_cached_buttons}});
+    const bool locked = s_cursor_mode == NT_CURSOR_LOCKED;
+    if (!locked) {
+        s_pointer_x = (float)xpos * g_nt_window.dpr;
+        s_pointer_y = (float)ypos * g_nt_window.dpr;
+    }
+    const bool moved = locked && !s_cursor_jump;
+    const nt_input_event_t e = {
+        .kind = NT_INPUT_EV_MOUSE_MOVE,
+        .mouse = {.x = s_pointer_x, .y = s_pointer_y, .buttons = s_cached_buttons, .relative_dx = moved ? (float)(xpos - s_cursor_x) : 0.0F, .relative_dy = moved ? (float)(ypos - s_cursor_y) : 0.0F}};
+    s_cursor_jump = false;
+    s_cursor_x = xpos;
+    s_cursor_y = ypos;
+    nt_input_feed(e);
 }
 
 static void mouse_at_cursor(void) {
@@ -158,6 +179,12 @@ static void glfw_cursor_pos_callback(GLFWwindow *window, double xpos, double ypo
 
 static void glfw_cursor_enter_callback(GLFWwindow *window, int entered) {
     (void)window;
+    if (entered) {
+        s_cursor_jump = true; /* no motion was reported outside; X11 also feeds the entry position to a locked cursor */
+    }
+    if (s_cursor_mode == NT_CURSOR_LOCKED) {
+        return;
+    }
     if (entered) {
         mouse_at_cursor(); /* a window shown under a still cursor gets no move */
     } else {
@@ -193,7 +220,7 @@ static void glfw_mouse_button_callback(GLFWwindow *window, int button, int actio
     }
 
     mouse_at_cursor();
-    if (s_cached_buttons == 0 && !glfwGetWindowAttrib(s_glfw_window, GLFW_HOVERED)) {
+    if (s_cursor_mode != NT_CURSOR_LOCKED && s_cached_buttons == 0 && !glfwGetWindowAttrib(s_glfw_window, GLFW_HOVERED)) {
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LEAVE}); /* a drag released outside: the leave was ignored while held */
     }
 }
@@ -212,6 +239,7 @@ static void glfw_scroll_callback(GLFWwindow *window, double xoffset, double yoff
 
 static void glfw_focus_callback(GLFWwindow *window, int focused) {
     (void)window;
+    s_focused = focused != 0;
     if (!focused) {
         s_cached_buttons = 0;
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_FOCUS_LOST}); /* GLFW's synthetic key releases that follow are no-ops; the button callback drops the mouse ones */
@@ -286,6 +314,8 @@ void nt_window_init(void) {
     g_nt_window.platform_handle = s_glfw_window;
 
     /* Register GLFW callbacks */
+    s_focused = glfwGetWindowAttrib(s_glfw_window, GLFW_FOCUSED) != 0;
+    s_cursor_jump = true; /* the first cursor position only sets the origin */
     glfwSetKeyCallback(s_glfw_window, glfw_key_callback);
     glfwSetCharCallback(s_glfw_window, glfw_char_callback);
     glfwSetCursorPosCallback(s_glfw_window, glfw_cursor_pos_callback);
@@ -302,6 +332,10 @@ void nt_window_init(void) {
 void nt_window_poll(void) {
     glfwPollEvents(); /* Pump OS events → callbacks apply input */
     sync_sizes();
+    g_nt_window.mouse_lock = NT_MOUSE_UNLOCKED;
+    if (s_cursor_mode == NT_CURSOR_LOCKED) { /* a focus loss pauses a lock: GLFW captures the cursor again on focus */
+        g_nt_window.mouse_lock = s_focused ? NT_MOUSE_LOCKED : NT_MOUSE_LOCK_PENDING;
+    }
 }
 
 void nt_window_shutdown(void) {
@@ -309,8 +343,22 @@ void nt_window_shutdown(void) {
         glfwDestroyWindow(s_glfw_window);
         s_glfw_window = NULL;
     }
+    s_cursor_mode = NT_CURSOR_NORMAL;
+    g_nt_window.mouse_lock = NT_MOUSE_UNLOCKED;
     s_cached_buttons = 0;
     glfwTerminate();
+}
+
+void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
+    static const int k_glfw_modes[] = {GLFW_CURSOR_NORMAL, GLFW_CURSOR_HIDDEN, GLFW_CURSOR_DISABLED};
+    NT_ASSERT((unsigned)mode <= NT_CURSOR_LOCKED);
+    NT_ASSERT(s_glfw_window != NULL && "nt_window_init first");
+    if (mode != s_cursor_mode) {
+        s_cursor_mode = mode;
+        glfwSetInputMode(s_glfw_window, GLFW_CURSOR, k_glfw_modes[mode]);
+        glfwGetCursorPos(s_glfw_window, &s_cursor_x, &s_cursor_y); /* GLFW moved between its real and virtual cursor */
+        s_cursor_jump = false;
+    }
 }
 
 void nt_window_set_fullscreen(bool fullscreen) {

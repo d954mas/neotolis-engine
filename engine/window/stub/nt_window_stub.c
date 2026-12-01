@@ -9,6 +9,8 @@ void nt_window_poll(void) { /* No-op */ }
 
 void nt_window_shutdown(void) { /* No-op */ }
 
+void nt_window_set_cursor_mode(nt_cursor_mode_t mode) { (void)mode; }
+
 void nt_window_set_fullscreen(bool fullscreen) { (void)fullscreen; }
 
 void nt_window_set_text_input_mode(nt_text_input_mode_t mode) { (void)mode; }

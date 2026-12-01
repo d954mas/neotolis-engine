@@ -38,6 +38,8 @@ EM_JS(void, nt_window_js_set_backing_size, (int w, int h), {
 _Static_assert(NT_INPUT_EV_KEY == 0 && NT_INPUT_EV_CHAR == 1 && NT_INPUT_EV_MOUSE_MOVE == 2 && NT_INPUT_EV_MOUSE_LEAVE == 4 && NT_INPUT_EV_CONTACT_DOWN == 5 && NT_INPUT_EV_CONTACT_MOVE == 6 &&
                    NT_INPUT_EV_CONTACT_UP == 7 && NT_INPUT_EV_WHEEL == 8 && NT_INPUT_EV_FOCUS_LOST == 9 && NT_INPUT_EV_POINTER_CANCEL == 10,
                "EV_* in nt_window_web_register_input");
+_Static_assert(NT_CURSOR_HIDDEN == 1 && NT_CURSOR_LOCKED == 2 && NT_MOUSE_UNLOCKED == 0 && NT_MOUSE_LOCK_PENDING == 1 && NT_MOUSE_LOCKED == 2,
+               "cursor modes and lock states in nt_window_web_register_input");
 _Static_assert(NT_POINTER_MOUSE == 0 && NT_POINTER_TOUCH == 1 && NT_POINTER_PEN == 2, "the contact type in nt_window_web_register_input");
 _Static_assert(NT_TEXT_INPUT_URL == 3 && NT_TEXT_INPUT_PASSWORD == 4, "modes in nt_window_js_set_text_input_mode");
 
@@ -58,6 +60,8 @@ EMSCRIPTEN_KEEPALIVE void nt_window_web_on_input(int kind, double a, double b, d
         ev.mouse.x = (float)a * scale;
         ev.mouse.y = (float)b * scale;
         ev.mouse.buttons = (uint8_t)c;
+        ev.mouse.relative_dx = (float)d; /* browser movement units, unscaled */
+        ev.mouse.relative_dy = (float)e;
         break;
     case NT_INPUT_EV_CONTACT_DOWN:
     case NT_INPUT_EV_CONTACT_MOVE:
@@ -186,8 +190,12 @@ static const char *const k_dom_codes[NT_KEY_COUNT] = {
 
 EM_JS_DEPS(nt_window_web, "$UTF8ToString")
 
+/* One closure owns the listeners and their shared state. Its source is one string literal, longer than
+   the C99 portability minimum; clang and Emscripten have no such limit. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Woverlength-strings"
 /* clang-format off */
-EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count), {
+EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, int *mouse_lock), {
     var canvas = Module['canvas'];
 
     var keyMap = {}; /* KeyboardEvent.code -> nt_key_t */
@@ -236,6 +244,9 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
                 }
             }
         }
+        if (!e.repeat && e.key !== "Escape" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            requestLock(true); /* Escape is no user activation; a shortcut such as Alt+Tab must not grab the mouse */
+        }
         /* Typed character: e.key is a single printable codepoint (not "Enter"/"ArrowUp"/...).
            Array.from counts CODEPOINTS, so a non-BMP char (e.key.length 2 surrogate pair) still
            passes -- typed text is UTF-32. Exclude Ctrl/Cmd shortcuts so Ctrl+A does not type 'a'. No
@@ -265,7 +276,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
     function focusLost() {
         ev(EV_FOCUS_LOST);
         pressedWithMeta.length = 0;
-        mouseOwned = false; /* the release may land outside; a held capture or the next wheel must not press again */
+        mouseId = null; /* the release may land outside; a held capture or the next wheel must not press again */
     }
     canvas.addEventListener("blur", focusLost);
     window.addEventListener("blur", focusLost);
@@ -275,14 +286,22 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
        pen are contacts. The buttons
        count only from a press on the canvas until they are all up, like a native window: a drag from
        outside never presses, and a cancel or a blur never leaves a button stuck. */
-    var mouseOwned = false;
+    var mouseId = null; /* the pointerId of the press on the canvas */
+    var mouseX = 0, mouseY = 0;
     function mouseMove(e, buttons) {
-        mouseOwned = mouseOwned && buttons !== 0; /* a held back button keeps the press on the canvas */
-        ev(EV_MOUSE_MOVE, e.clientX - rect.left, e.clientY - rect.top, buttons & 7); /* back/forward are not engine buttons */
+        if (!buttons) mouseId = null; /* a held back button keeps the press on the canvas */
+        /* A locked pointer keeps its place (browsers report no position then); only the device motion counts. */
+        var locked = document.pointerLockElement === canvas;
+        if (!locked) {
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+        }
+        ev(EV_MOUSE_MOVE, mouseX, mouseY, buttons & 7 /* back/forward are not engine buttons */,
+           locked ? e.movementX : 0, locked ? e.movementY : 0);
     }
 
     function ownedButtons(e) {
-        return mouseOwned ? e.buttons : 0;
+        return mouseId !== null ? e.buttons : 0;
     }
 
     function isContact(e) {
@@ -296,12 +315,13 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
 
     canvas.addEventListener("pointerdown", function(e) {
         canvas.focus();
-        canvas.setPointerCapture(e.pointerId);
+        if (!document.pointerLockElement) canvas.setPointerCapture(e.pointerId); /* a lock already routes the mouse here */
         if (isContact(e)) {
             contact(EV_CONTACT_DOWN, e);
         } else {
-            mouseOwned = true;
+            mouseId = e.pointerId;
             mouseMove(e, e.buttons);
+            requestLock(true); /* only a mouse press asks: a touch device has no mouse to lock */
         }
         e.preventDefault();
     });
@@ -327,15 +347,16 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
         if (isContact(e)) {
             contact(EV_POINTER_CANCEL, e);
         } else {
-            mouseOwned = false;
+            mouseId = null;
             ev(EV_POINTER_CANCEL); /* type 0: the mouse */
         }
         e.preventDefault();
     });
 
     canvas.addEventListener("pointerleave", function(e) {
-        if (!isContact(e)) {
+        if (!isContact(e) && document.pointerLockElement !== canvas) {
             ev(EV_MOUSE_LEAVE);
+            if (mouseId !== null && !canvas.hasPointerCapture(mouseId)) canvas.setPointerCapture(mouseId); /* Chrome can drop the capture taken back as a lock ends */
         }
     });
 
@@ -365,9 +386,46 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count),
 
     /* Disable browser touch gestures on canvas */
     canvas.style.touchAction = "none";
-})
 
+    /* Cursor modes: ask at once while the page has user activation, else at the next press on the canvas.
+       A refusal in a gesture ends the mode; one on activation alone (Safari) waits for the next gesture. */
+    var wantLock = false;
+    var pending = 0; /* the request in flight: 1 asked in a gesture, 2 on activation alone */
+    function locked() {
+        return document.pointerLockElement === canvas;
+    }
+    function publish() {
+        HEAPU32[mouse_lock >> 2] = !wantLock ? 0 : locked() ? 2 : 1; /* nt_mouse_lock_t */
+    }
+    function requestLock(gesture) {
+        if (!wantLock || pending || locked()) return;
+        pending = gesture ? 1 : 2;
+        var request = canvas.requestPointerLock();
+        if (request) request.catch(function() {}); /* pointerlockerror reports a refusal; Firefox returns no promise */
+    }
+    document.addEventListener("pointerlockerror", function() {
+        if (pending === 1) wantLock = false; /* refused in a gesture: an iframe without allow-pointer-lock */
+        pending = 0;
+        publish();
+    });
+    document.addEventListener("pointerlockchange", function() {
+        pending = 0;
+        if (locked() && !wantLock) document.exitPointerLock(); /* granted after the game left the locked mode */
+        else if (!locked()) wantLock = false; /* the browser ended the lock (Escape, focus loss) */
+        publish();
+        if (!document.pointerLockElement && mouseId !== null) canvas.setPointerCapture(mouseId); /* the lock took a held drag's capture */
+    });
+    Module['ntSetCursorMode'] = function(mode) {
+        canvas.style.cursor = mode === 1 ? "none" : "";
+        wantLock = mode === 2 && !!canvas.requestPointerLock; /* no Pointer Lock API: refused at once */
+        if (!wantLock && locked()) document.exitPointerLock();
+        var activation = navigator['userActivation'];
+        if (activation && activation['isActive']) requestLock(false);
+        publish();
+    };
+})
 /* clang-format on */
+#pragma clang diagnostic pop
 
 /* ---- Helpers ---- */
 
@@ -378,20 +436,38 @@ static void sync_sizes(void) {
 
 /* ---- Lifecycle ---- */
 
+static int s_mouse_lock; /* nt_mouse_lock_t, written by the DOM listeners */
+
+static bool s_registered;
+
 void nt_window_init(void) {
-    static bool s_registered;
     NT_ASSERT(!s_registered && "the DOM listeners are never removed: init once per page");
     s_registered = true;
     sync_sizes();
     for (int k = 0; k < NT_KEY_COUNT; k++) {
         NT_ASSERT(k_dom_codes[k] != NULL && "every nt_key_t has a DOM code");
     }
-    nt_window_web_register_input(k_dom_codes, NT_KEY_COUNT);
+    nt_window_web_register_input(k_dom_codes, NT_KEY_COUNT, &s_mouse_lock);
 }
 
-void nt_window_poll(void) { sync_sizes(); }
+void nt_window_poll(void) {
+    sync_sizes();
+    g_nt_window.mouse_lock = (nt_mouse_lock_t)s_mouse_lock;
+}
 
 void nt_window_shutdown(void) { /* No-op on web */ }
+
+/* clang-format off */
+EM_JS(void, nt_window_js_set_cursor_mode, (int mode), {
+    Module['ntSetCursorMode'](mode);
+})
+/* clang-format on */
+
+void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
+    NT_ASSERT((unsigned)mode <= NT_CURSOR_LOCKED);
+    NT_ASSERT(s_registered && "nt_window_init first");
+    nt_window_js_set_cursor_mode((int)mode); /* the page owns the mode: the browser may end it */
+}
 
 void nt_window_set_fullscreen(bool fullscreen) {
     /* Browser requires a user gesture (click/key) on the call stack for this

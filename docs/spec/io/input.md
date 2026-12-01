@@ -24,6 +24,51 @@ of one key in one frame therefore read pressed and released together, like any f
 release inside one frame. On web a focus loss is a blur of the canvas or of the window: a browser
 may keep the canvas focused across an app or tab switch.
 
+## Cursor modes
+
+`nt_window_set_cursor_mode` (`window/nt_window.h`) sets `NT_CURSOR_NORMAL`, `NT_CURSOR_HIDDEN` or
+`NT_CURSOR_LOCKED`. A game calls it on a transition, for example LOCKED on the press that starts
+mouselook and NORMAL on Escape. Hidden mode only hides the cursor over the window.
+`nt_window_poll` publishes the lock state in `g_nt_window.mouse_lock`:
+
+- `NT_MOUSE_UNLOCKED`: the mode is normal or hidden, or the browser ended or refused the lock.
+- `NT_MOUSE_LOCK_PENDING`: the locked mode waits. Native waits for window focus: a focus loss only
+  pauses the lock. Web waits for a user gesture: a request asks at once while the page has
+  transient activation (a few seconds after a click or key press), otherwise at the next mouse
+  press or plain key press on the canvas (not Escape, auto-repeat or a key with Shift, Ctrl, Alt or
+  Meta).
+- `NT_MOUSE_LOCKED`.
+
+On web, the browser owns the end of a lock. When it ends the lock (Escape, focus loss) or refuses a
+request made inside a gesture (an iframe without `allow-pointer-lock`), the mode returns to normal
+and the state reads `NT_MOUSE_UNLOCKED`; another LOCKED call asks again. A refused request made on
+activation alone keeps waiting for the next gesture: Safari grants a lock only inside a gesture
+handler, so there the lock takes the next click. A browser without the Pointer Lock API reads
+`NT_MOUSE_UNLOCKED` at once. The engine does not handle Escape.
+
+While locked, `pointers[0]` keeps the position it had when the lock began; its buttons and wheel
+work as usual, and it is active from the first mouse event. The game picks the aim point, usually
+the framebuffer center, for its raycast and for the pointer it passes to the UI.
+
+`g_nt_input.mouse_relative_dx` and `mouse_relative_dy` carry the mouse device's displacement while
+the cursor is locked, accumulated per frame, right/down positive, and nothing from before the lock,
+so it never turns a locked camera. The frame in which the lock ends may still carry motion from
+before the end: read it while the state is `NT_MOUSE_LOCKED`. They are platform units, not
+framebuffer pixels, and the DPR does not scale them: browser movement units on web, GLFW cursor
+units on native, both with the OS pointer acceleration. The physical distance per unit differs
+between platforms, so the game owns the sensitivity. Without a lock, the same motion in the same
+units is `pointers[0].dx / g_nt_window.dpr`, which stops at the screen edge; only a lock moves
+without bounds:
+
+```c
+float look_dx = g_nt_window.mouse_lock == NT_MOUSE_LOCKED ? g_nt_input.mouse_relative_dx
+                                                          : g_nt_input.pointers[0].dx / g_nt_window.dpr;
+```
+
+Known limits: a lock taken by another element of the page, a canvas in a Shadow DOM, and a
+NORMAL→LOCKED switch before the browser has released the old lock or answered the old request are
+not handled. Native locks on Linux and macOS go through GLFW and were not tested.
+
 ## Keys
 
 `nt_key_t` names physical keys, independent of the layout: letters, top-row digits, arrows,
@@ -87,7 +132,7 @@ is still published: a contact after its up or cancel, the mouse after a leave or
   frame. Only that button waits: another button's edge, the wheel and the pressure of that frame
   are published with the release, at the position of the frame's first edge. A bot's waiting press is published by
   the next poll even when that tick does not advance the game.
-- **`pointers[0]` is the mouse.** It is active while the cursor is over the window, or while a
+- **`pointers[0]` is the mouse.** It is active while the cursor is over the window, while a
   button is held (a drag outside the window keeps it). A button release keeps it; after a leave
   or a focus loss it is published once more (that frame still reads the release) and then
   deactivates, unless a move brings it back first. The wheel
@@ -112,8 +157,9 @@ is still published: a contact after its up or cancel, the mouse after a leave or
   `&pointers[g_nt_input.primary]`, count 1, primary 0; a multi-pointer UI passes the whole array with
   `g_nt_input.primary`, so a widget capture stays with its slot (see "Interaction model" in [nt_ui](../ui/nt-ui.md#interaction-model)).
 
-Every real mouse event is a move with the held buttons (a button change too), a leave, or a cancel,
-which keeps the mouse; each real wheel event over the window first moves the mouse to the cursor. Contacts arrive as down, move and up, or a cancel instead of the up.
+Every real mouse event is a move with the held buttons (a button change too) and the device
+displacement, a leave, or a cancel, which keeps the mouse; each real wheel event over the window
+first moves the mouse to the cursor. Contacts arrive as down, move and up, or a cancel instead of the up.
 Devapi input automation drives the same mouse and its own contacts (see "Input automation" in
 [Logging, errors and debugging](../debug/logging-errors-debugging.md)).
 

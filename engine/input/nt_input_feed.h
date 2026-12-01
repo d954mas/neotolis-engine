@@ -31,7 +31,8 @@ typedef struct {
         uint32_t cp;
         struct {
             float x, y;
-            uint8_t buttons; /* {1,2,4} = left, right, middle */
+            uint8_t buttons;                /* {1,2,4} = left, right, middle */
+            float relative_dx, relative_dy; /* device displacement while the cursor is locked, platform units; else 0 */
         } mouse;
         struct {
             uint32_t id;

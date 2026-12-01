@@ -174,6 +174,8 @@ void nt_input_poll(void) {
     memset(s_next.key_pressed, 0, sizeof(s_next.key_pressed));
     memset(s_next.key_released, 0, sizeof(s_next.key_released));
     s_next.char_count = 0;
+    s_next.mouse_relative_dx = 0.0F;
+    s_next.mouse_relative_dy = 0.0F;
     for (int i = 0; i < NT_INPUT_MAX_POINTERS; i++) {
         nt_pointer_t *p = &s_next.pointers[i];
         const bool held = pos_held(p);
@@ -330,6 +332,8 @@ static void apply(const nt_input_event_t *e) {
         }
         break;
     case NT_INPUT_EV_MOUSE_MOVE:
+        s_next.mouse_relative_dx += e->mouse.relative_dx;
+        s_next.mouse_relative_dy += e->mouse.relative_dy;
         apply_mouse_move(e->mouse.x, e->mouse.y, e->mouse.buttons);
         break;
     case NT_INPUT_EV_MOUSE_BUTTONS:

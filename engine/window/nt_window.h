@@ -13,6 +13,13 @@ typedef enum {
 
 /* ---- Window / canvas state ---- */
 
+/* Cursor lock state, published by nt_window_poll. */
+typedef enum {
+    NT_MOUSE_UNLOCKED,     /* not locked mode, or the browser ended or refused the lock */
+    NT_MOUSE_LOCK_PENDING, /* locked mode waits for window focus (native) or a gesture on the canvas (web) */
+    NT_MOUSE_LOCKED,
+} nt_mouse_lock_t;
+
 typedef struct nt_window_t {
     /* Config (game writes before init) */
     float max_dpr;     /* Default 2.0, effective DPR = min(device_dpr, max_dpr) */
@@ -25,6 +32,7 @@ typedef struct nt_window_t {
     uint32_t fb_width;  /* Actual framebuffer width */
     uint32_t fb_height; /* Actual framebuffer height */
     float dpr;          /* Current effective Device Pixel Ratio */
+    nt_mouse_lock_t mouse_lock;
 
     /* Internal platform context (used by backends) */
     void *platform_handle;
@@ -41,6 +49,17 @@ void nt_window_init(void);
 void nt_window_poll(void);
 void nt_window_shutdown(void);
 void nt_window_set_fullscreen(bool fullscreen);
+
+typedef enum {
+    NT_CURSOR_NORMAL,
+    NT_CURSOR_HIDDEN,
+    NT_CURSOR_LOCKED,
+} nt_cursor_mode_t;
+
+/* Call on a transition, not every frame: when the browser ends or refuses a lock, the mode returns to
+   normal and another LOCKED call asks again. g_nt_window.mouse_lock reports the state from the next poll.
+   A locked pointer keeps its position; the game picks its aim point (usually the screen center). */
+void nt_window_set_cursor_mode(nt_cursor_mode_t mode);
 
 /* ---- On-screen keyboard ---- */
 
