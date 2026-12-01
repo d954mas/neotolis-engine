@@ -571,10 +571,11 @@ void nt_builder_decompose_trs(const float m[16], const char *name, nt_skeletal_t
 
 /* Hand-built skeletal assets (nt_builder_skeletal.c). The glTF importers are
  * the producers of bindings and clips; these entry points take the runtime
- * views directly, for the importers themselves and for tests. Each add_* call
- * encodes and registers in one step, like add_blob; the encoders write
- * exactly the bytes the pack stores, caller frees the buffer, and the clip
- * import measures its own output through nt_skeletal_clip_decode.
+ * views directly, for the importers themselves and for tests. add_skin_binding
+ * encodes and registers in one step, like add_blob; the encoders write exactly
+ * the bytes the pack stores and the caller frees the buffer. Clips register
+ * only through the import, which measures its payload through
+ * nt_skeletal_clip_decode and writes the bounds into it.
  *
  * The encoders assert structure (non-NULL arrays, counts, preorder, bounds
  * finite and >= 0, a float-representable duration, q_bits 4..16); values
@@ -583,7 +584,6 @@ void nt_builder_decompose_trs(const float m[16], const char *name, nt_skeletal_t
  * diagnostics can show. The clip encoder also asserts its codec's one limit:
  * every T/S range decodes to finite floats. */
 void nt_builder_add_skin_binding(NtBuilderContext *ctx, const nt_skin_binding_t *binding, const char *resource_id);
-void nt_builder_add_clip(NtBuilderContext *ctx, const nt_skeletal_clip_t *clip, uint32_t q_bits, const char *resource_id);
 void nt_builder_encode_skeleton(const nt_skeletal_skeleton_t *skel, uint8_t **out, uint32_t *out_size);
 void nt_builder_encode_skin_binding(const nt_skin_binding_t *binding, uint8_t **out, uint32_t *out_size);
 void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uint8_t **out, uint32_t *out_size);

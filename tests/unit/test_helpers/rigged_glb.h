@@ -137,6 +137,7 @@ typedef struct {
     bool root_small_scale;           /* Root's matrix becomes a uniform 0.01 scale, the usual cm-to-m wrapper */
     bool root_small_shear;           /* the 0.01-scale Root gets a 1e-3 rad shear (element 1e-5): not TRS at any scale */
     bool root_translation;           /* Root's matrix gains the translation (1, -2, 2): a rig root off the origin, not a defect */
+    bool root_far_translation;       /* Root's matrix gains the translation (3e38, 3e38, 0): finite, but its length is not */
     bool unnamed_node;               /* Helper loses its name */
     bool empty_name;                 /* Helper is named "" */
     bool duplicate_name;             /* Joint4 is named "Joint3", so two rig nodes share one joint id */

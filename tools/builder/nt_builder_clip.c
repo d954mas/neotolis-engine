@@ -661,6 +661,7 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
             }
         }
     }
+    free(samples);
     nt_skeletal_clip_t clip = {
         .rig_compat_id = skel->rig_compat_id,
         .duration = (double)duration,
@@ -684,6 +685,7 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
     uint8_t *payload = NULL;
     uint32_t payload_size = 0;
     nt_builder_encode_clip(&clip, q_bits, &payload, &payload_size);
+    free(blocks);
     NtAnmHeader header;
     memcpy(&header, payload, sizeof(header));
     const size_t decoded_size = (size_t)nt_anm_decoded_size(&header);
@@ -721,16 +723,16 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
     header.r_joints = nt_builder_round_up(pass.r_joints);
     header.r_root = nt_builder_round_up(pass.r_root);
     header.s_max = nt_builder_round_up(pass.s_max);
+    /* A finite pose can still measure past float, e.g. a root at (3e38, 3e38, 0). */
+    NT_BUILD_ASSERT(nt_builder_finite(header.r_joints) && nt_builder_finite(header.r_root) && nt_builder_finite(header.s_max) && "clip bounds overflow float");
     memcpy(payload, &header, sizeof(header));
     nt_builder_add_entry(ctx, resource_id, NT_BUILD_ASSET_CLIP, NULL, payload, payload_size, nt_hash64(payload, payload_size).value);
     // #endregion
 
-    free(blocks);
     free(row_track);
     free(tables);
     free(base);
     free(still);
-    free(samples);
     free(arena);
     free(track_of);
     free(tracks);

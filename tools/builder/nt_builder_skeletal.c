@@ -298,13 +298,4 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
     *out = payload;
     *out_size = size;
 }
-
-void nt_builder_add_clip(NtBuilderContext *ctx, const nt_skeletal_clip_t *clip, uint32_t q_bits, const char *resource_id) {
-    NT_BUILD_ASSERT(ctx && resource_id && "invalid add_clip args");
-    uint8_t *payload = NULL;
-    uint32_t size = 0;
-    nt_builder_encode_clip(clip, q_bits, &payload, &size);
-    uint64_t hash = nt_hash64(payload, size).value;
-    nt_builder_add_entry(ctx, resource_id, NT_BUILD_ASSET_CLIP, NULL, payload, size, hash);
-}
 // #endregion

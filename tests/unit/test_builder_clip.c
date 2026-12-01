@@ -800,6 +800,12 @@ void test_cubic_through_the_origin_is_rejected(void) {
     EXPECT_CLIP_REJECTED(opts, "evaluates outside the float range", "Joint2");
 }
 
+void test_bounds_past_float_are_rejected(void) {
+    const rigged_glb_opts_t opts = {.animation = true, .root_far_translation = true};
+    fixture_export_t fx;
+    EXPECT_BUILD_ASSERT_MATCH(fixture_export(&fx, &opts, &opts), "clip bounds overflow float");
+}
+
 void test_animation_without_channels_is_rejected(void) {
     const rigged_glb_opts_t opts = {.animation_no_channels = true};
     fixture_export_t fx;
@@ -1005,6 +1011,7 @@ int main(void) {
     RUN_TEST(test_reparented_joint_is_rejected);
     RUN_TEST(test_backwards_key_times_are_rejected);
     RUN_TEST(test_cubic_through_the_origin_is_rejected);
+    RUN_TEST(test_bounds_past_float_are_rejected);
     RUN_TEST(test_animation_without_channels_is_rejected);
     RUN_TEST(test_bad_arguments_are_rejected);
     RUN_TEST(test_an_unmatched_name_is_rejected);

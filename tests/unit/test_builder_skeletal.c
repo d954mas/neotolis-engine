@@ -193,17 +193,20 @@ enum {
 
 /* The fixture's wire, derived by hand: {lo, step} per component of each row;
  * u is (v - lo) / step and each row stores its wrapping u16 deltas. */
-static const float k_wire_t_range[2][3][2] = {{{0.0F, 0x1p-4F}, {2.0F, 0.0F}, {-0.5F, 0x1p-3F}}, {{100.0F, 1.0F}, {-5.0F, 0.0F}, {0.0F, 0x1p-14F}}};
-static const float k_wire_s_range[3][2] = {{1.0F, 0x1p-15F}, {0.5F, 0.0F}, {0.25F, 0x1p-12F}};
-/* [row][component][sample], rows T0, T1, S, Q: T0 x u 0, 65535, 16; T0 z 32,
+static const float k_wire_t_range[2 * 3 * 2] = {
+    0.0F,   0x1p-4F, 2.0F,  0.0F, -0.5F, 0x1p-3F,  /* T0 */
+    100.0F, 1.0F,    -5.0F, 0.0F, 0.0F,  0x1p-14F, /* T1 */
+};
+static const float k_wire_s_range[3 * 2] = {1.0F, 0x1p-15F, 0.5F, 0.0F, 0.25F, 0x1p-12F};
+/* Row by row (T0, T1, S, Q), component by component, sample by sample: T0 x u 0, 65535, 16; T0 z 32,
  * 0, 65535; T1 x 0, 65535, 1; T1 z 0, 65535, 32768; S x 0, 65535, 16384; S z
  * 65535, 0, 16384; Q stream 2 holds 0, +32767, -32767 (w of the second and
  * third samples). */
-static const uint16_t k_wire_rows[4][3][CLIP_SAMPLES] = {
-    {{0x0000, 0xFFFF, 0x0011}, {0x0000, 0x0000, 0x0000}, {0x0020, 0xFFE0, 0xFFFF}},
-    {{0x0000, 0xFFFF, 0x0002}, {0x0000, 0x0000, 0x0000}, {0x0000, 0xFFFF, 0x8001}},
-    {{0x0000, 0xFFFF, 0x4001}, {0x0000, 0x0000, 0x0000}, {0xFFFF, 0x0001, 0x4000}},
-    {{0x0000, 0x0000, 0x0000}, {0x0000, 0x0000, 0x0000}, {0x0000, 0x7FFF, 0x0002}},
+static const uint16_t k_wire_rows[4 * 3 * CLIP_SAMPLES] = {
+    0x0000, 0xFFFF, 0x0011, 0x0000, 0x0000, 0x0000, 0x0020, 0xFFE0, 0xFFFF, /* T0 */
+    0x0000, 0xFFFF, 0x0002, 0x0000, 0x0000, 0x0000, 0x0000, 0xFFFF, 0x8001, /* T1 */
+    0x0000, 0xFFFF, 0x4001, 0x0000, 0x0000, 0x0000, 0xFFFF, 0x0001, 0x4000, /* S */
+    0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x7FFF, 0x0002, /* Q */
 };
 static const uint8_t k_wire_q_index[CLIP_SAMPLES] = {3, 2, 0};
 // #endregion
@@ -341,17 +344,14 @@ void test_encode_clip_literal_bytes(void) {
             TEST_ASSERT_EQUAL_HEX32(f32_bits(k_base[j].q[c]), rd_u32(trs + 12 + (4 * c)));
         }
     }
-    const float *t_range = &k_wire_t_range[0][0][0];
     for (size_t i = 0; i < sizeof(k_wire_t_range) / sizeof(float); i++) {
-        TEST_ASSERT_EQUAL_HEX32(f32_bits(t_range[i]), rd_u32(payload + FIX_OFF_T_RANGE + (4 * i)));
+        TEST_ASSERT_EQUAL_HEX32(f32_bits(k_wire_t_range[i]), rd_u32(payload + FIX_OFF_T_RANGE + (4 * i)));
     }
-    const float *s_range = &k_wire_s_range[0][0];
     for (size_t i = 0; i < sizeof(k_wire_s_range) / sizeof(float); i++) {
-        TEST_ASSERT_EQUAL_HEX32(f32_bits(s_range[i]), rd_u32(payload + FIX_OFF_S_RANGE + (4 * i)));
+        TEST_ASSERT_EQUAL_HEX32(f32_bits(k_wire_s_range[i]), rd_u32(payload + FIX_OFF_S_RANGE + (4 * i)));
     }
-    const uint16_t *rows = &k_wire_rows[0][0][0];
     for (size_t i = 0; i < sizeof(k_wire_rows) / sizeof(uint16_t); i++) {
-        TEST_ASSERT_EQUAL_HEX16(rows[i], rd_u16(payload + FIX_OFF_ROWS + (2 * i)));
+        TEST_ASSERT_EQUAL_HEX16(k_wire_rows[i], rd_u16(payload + FIX_OFF_ROWS + (2 * i)));
     }
     TEST_ASSERT_EQUAL_UINT8_ARRAY(k_wire_q_index, payload + FIX_OFF_Q_INDEX, CLIP_SAMPLES);
     TEST_ASSERT_EQUAL_UINT16(0, rd_u16(payload + FIX_OFF_T_JOINT));
@@ -447,7 +447,10 @@ void test_add_skeletal_assets_writes_typed_entries(void) {
 
     nt_builder_add_skeleton(ctx, &skel, "rigs/hero.nskl");
     nt_builder_add_skin_binding(ctx, &binding, "rigs/hero.nskn");
-    nt_builder_add_clip(ctx, &clip, CLIP_Q_BITS, "clips/hero_run.nanm");
+    uint8_t *clip_payload = NULL;
+    uint32_t clip_size = 0;
+    nt_builder_encode_clip(&clip, CLIP_Q_BITS, &clip_payload, &clip_size);
+    nt_builder_add_entry(ctx, "clips/hero_run.nanm", NT_BUILD_ASSET_CLIP, NULL, clip_payload, clip_size, nt_hash64(clip_payload, clip_size).value);
 
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
@@ -630,11 +633,17 @@ void test_encode_clip_expanded_limit(void) {
 // #region smallest-three
 /* One unit quaternion per sample: k 0..3, a negative largest component (k 1
  * and k 3) and the two ties, where the first largest wins. */
-#define SWEEP_SAMPLES 6
+#define SWEEP_SAMPLES 7
 static const float k_sweep_q[SWEEP_SAMPLES][4] = {
-    {0.8F, 0.36F, -0.48F, 0.0F}, {0.1F, -0.7F, 0.5F, 0.5F}, {-0.5F, 0.1F, 0.7F, -0.5F}, {0.2F, 0.4F, -0.4F, -0.8F}, {0.70710678F, 0.0F, 0.0F, 0.70710678F}, {0.5F, 0.5F, 0.5F, 0.5F},
+    {0.8F, 0.36F, -0.48F, 0.0F},
+    {0.1F, -0.7F, 0.5F, 0.5F},
+    {-0.5F, 0.1F, 0.7F, -0.5F},
+    {0.2F, 0.4F, -0.4F, -0.8F},
+    {0.70710678F, 0.0F, 0.0F, 0.70710678F},
+    {0.5F, 0.5F, 0.5F, 0.5F},
+    {0.5394185F, 0.48615074F, 0.48615074F, 0.48615074F}, /* 18.7 deg at 4 bits: largest component near the others */
 };
-static const uint8_t k_sweep_k[SWEEP_SAMPLES] = {0, 1, 2, 3, 0, 0};
+static const uint8_t k_sweep_k[SWEEP_SAMPLES] = {0, 1, 2, 3, 0, 0, 0};
 
 /* Each decoded rotation is the source with q[k] made non-negative, within
  * 141 deg / (2^(q_bits - 1) - 1): the angle between unit q and p is

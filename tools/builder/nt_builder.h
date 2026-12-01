@@ -677,7 +677,7 @@ typedef struct {
  * channel the animation does not touch keeps the rig's rest there. Sampled
  * rows are quantized (T/S 16 bit per track range, Q smallest-three) and decode
  * once to FP32 at activation; q_bits (4..16) is the rotation precision, worst
- * case about 141 deg / (2^(q_bits-1) - 1). report receives what the export
+ * case per sample about 141 deg / (2^(q_bits-1) - 1). report receives what the export
  * measured on the decoded rows. Content errors log a diagnostic and assert;
  * the builder spec (Builder validation) lists every one. */
 void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, float sample_fps, uint32_t q_bits, const char *resource_id,

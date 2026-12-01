@@ -731,6 +731,14 @@ static uint8_t *read_file_bytes(const char *path, uint32_t *out_size) {
     return buf;
 }
 
+/* Encodes a hand-built clip and registers it; the pack owns the payload. */
+static void add_clip_entry(NtBuilderContext *ctx, const nt_skeletal_clip_t *clip, const char *resource_id) {
+    uint8_t *payload = NULL;
+    uint32_t size = 0;
+    nt_builder_encode_clip(clip, CLIP_Q_BITS, &payload, &size);
+    nt_builder_add_entry(ctx, resource_id, NT_BUILD_ASSET_CLIP, NULL, payload, size, nt_hash64(payload, size).value);
+}
+
 /* Pack A carries the rig and one clip, pack B a second clip of the same rig. */
 static void build_pack_a(const char *path) {
     NtBuilderContext *ctx = nt_builder_start_pack(path);
@@ -739,7 +747,7 @@ static void build_pack_a(const char *path) {
     nt_skeletal_clip_t clip;
     fixture_clip(&clip);
     nt_builder_add_skeleton(ctx, &skel, "rigs/hero.nskl");
-    nt_builder_add_clip(ctx, &clip, CLIP_Q_BITS, "clips/run.nanm");
+    add_clip_entry(ctx, &clip, "clips/run.nanm");
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
 }
@@ -750,7 +758,7 @@ static void build_pack_b(const char *path) {
     nt_skeletal_clip_t clip;
     fixture_clip(&clip);
     clip.duration = 2.0; /* tells the two clip views apart */
-    nt_builder_add_clip(ctx, &clip, CLIP_Q_BITS, "clips/walk.nanm");
+    add_clip_entry(ctx, &clip, "clips/walk.nanm");
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
 }
