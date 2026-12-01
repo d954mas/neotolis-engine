@@ -37,7 +37,7 @@ mouselook and NORMAL on Escape. Hidden mode only hides the cursor over the windo
   a user gesture, because browsers grant a lock only inside one. A request made while the page has
   transient activation (within seconds of a click or key press) asks at once; otherwise the next
   mouse press on the canvas asks, or a key press the browser counts as activation. Escape, a lone
-  modifier, auto-repeat, modifier shortcuts and touch presses never ask; a touch's activation can.
+  Shift or other modifier, auto-repeat, modifier shortcuts and touch presses never ask; a touch's activation can.
 - `NT_MOUSE_LOCKED`.
 
 On web, the browser owns the end of a lock. When it ends the lock (Escape, focus loss) or refuses
@@ -47,7 +47,8 @@ mouselook end and decides what follows, such as a pause menu; another LOCKED cal
 A refusal of a request made on activation alone waits for a gesture instead of ending: Safari
 grants a lock only inside a gesture handler, so there a lock asked after a short click takes the
 next click. A game that leaves the locked mode and asks again before the browser has released the
-old lock keeps its request.
+old lock keeps its request, also when the old request is refused later. A lock taken or released
+by another element of the page does not touch the canvas lock.
 
 The engine does not handle Escape. Native platforms rarely refuse: Windows refuses cursor
 confinement to a background process, a Wayland compositor may defer or ignore a lock, and X11
@@ -59,8 +60,9 @@ lock waits for focus, the mouse may stay where it was.
 While locked, `pointers[0]` stays at the framebuffer center, so it aims through the screen center.
 Its buttons and wheel work as usual and its `dx`/`dy` are 0. Acquiring the lock, also again after
 a native focus regain, places the mouse at the center, and a resize moves it to the new center, at
-the latest one frame later: a press edge in the same frame keeps its own position, and a DPR-only
-change waits for the next motion. Leaving the lock places the mouse where the cursor reappears:
+the latest one frame later: a press edge in the same frame keeps its own position. Rare cases wait
+for the next motion: a DPR-only change, a resize in a frame with a repeated press still waiting, and
+an unlock with a button held while the cursor comes back outside the window. Leaving the lock places the mouse where the cursor reappears:
 native at once (a cursor outside the window leaves), web at the next mouse event. A placement
 restarts the frame's delta, like a return from outside the window. A bot move overrides the center
 until the next real motion, whose delta is the way back.

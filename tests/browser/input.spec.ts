@@ -463,7 +463,8 @@ test('a lock waits for a gesture, Escape is none, and a host exit ends the mode'
   const canvas = page.locator('canvas');
   expect(await page.evaluate(() => window.__nt!.input_poll().lock)).toBe(1);
   await page.keyboard.press('Escape');
-  expect(await canvas.getAttribute('data-attempts')).toBeNull();
+  await page.keyboard.press('Shift');
+  expect(await canvas.getAttribute('data-attempts')).toBeNull(); // Escape and a lone Shift never ask
   await page.mouse.click(50, 50);
   await page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas') && window.__nt!.input_poll().lock === 2);
   await page.evaluate(() => document.exitPointerLock());
@@ -496,6 +497,48 @@ test('a refused gesture ends the mode; a refused activation waits for a gesture'
   expect(await page.evaluate(() => window.__nt!.input_poll().lock)).toBe(0);
   await page.mouse.click(50, 50);
   expect(await canvas.getAttribute('data-attempts')).toBe('2');
+});
+
+test('a pending lock survives another element taking and releasing the lock', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.waitForFunction(() => window.__nt?.ready);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'userActivation', { value: { isActive: false }, configurable: true });
+    window.__nt!.cursor_mode(2);
+    delete (navigator as any).userActivation;
+    const other = document.createElement('div');
+    other.id = 'other';
+    other.style.cssText = 'position:fixed;left:0;top:0;width:10px;height:10px';
+    document.body.appendChild(other);
+  });
+  await page.evaluate(() => document.getElementById('other')!.requestPointerLock());
+  await page.waitForFunction(() => document.pointerLockElement === document.getElementById('other'));
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForFunction(() => !document.pointerLockElement);
+  expect(await page.evaluate(() => window.__nt!.input_poll().lock)).toBe(1);
+  await page.mouse.click(50, 50);
+  await page.waitForFunction(() => window.__nt!.input_poll().lock === 2);
+});
+
+test('a late refusal of an old request does not end a new one', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.waitForFunction(() => window.__nt?.ready);
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!;
+    Object.defineProperty(canvas, 'requestPointerLock', { value() {
+      setTimeout(() => document.dispatchEvent(new Event('pointerlockerror')), 300);
+      return Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+    } });
+    Object.defineProperty(navigator, 'userActivation', { value: { isActive: false }, configurable: true });
+    window.__nt!.cursor_mode(2);
+  });
+  await page.mouse.click(50, 50); // a gesture request, refused 300 ms later
+  await page.evaluate(() => {
+    window.__nt!.cursor_mode(0);
+    window.__nt!.cursor_mode(2);
+  });
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__nt!.input_poll().lock)).toBe(1);
 });
 
 test('unlock during a drag delivers the release over a sibling iframe', async ({ page }) => {

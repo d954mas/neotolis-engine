@@ -175,12 +175,14 @@ static void glfw_cursor_pos_callback(GLFWwindow *window, double xpos, double ypo
 
 static void glfw_cursor_enter_callback(GLFWwindow *window, int entered) {
     (void)window;
+    if (entered) {
+        s_cursor_jump = true; /* no motion was reported outside; X11 also feeds the entry position to a locked cursor */
+    }
     if (s_cursor_mode == NT_CURSOR_LOCKED) {
         return;
     }
     if (entered) {
-        s_cursor_jump = true; /* no motion was reported outside */
-        mouse_at_cursor();    /* a window shown under a still cursor gets no move */
+        mouse_at_cursor(); /* a window shown under a still cursor gets no move */
     } else {
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LEAVE});
     }

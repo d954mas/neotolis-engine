@@ -247,7 +247,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
             }
         }
         var activation = navigator['userActivation'];
-        if (!e.repeat && e.key !== "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey && (!activation || activation['isActive'])) {
+        if (!e.repeat && e.key !== "Escape" && e.key !== "Shift" && !e.altKey && !e.ctrlKey && !e.metaKey && (!activation || activation['isActive'])) {
             requestLock(1); /* only a key the browser counts as activation (not Escape or a lone Shift); Alt+Tab must not grab the mouse */
         }
         /* Typed character: e.key is a single printable codepoint (not "Enter"/"ArrowUp"/...).
@@ -400,6 +400,7 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
        the canvas. When the browser ends or refuses the lock, the mode returns to normal. The status is
        an nt_mouse_lock_t. */
     var wantLock = false;
+    var held = false;    /* the canvas holds the lock: pointerlockchange also reports other elements */
     var exiting = false; /* the engine asked to unlock: that unlock is no browser end */
     var requested = 0;   /* the request in flight: 1 in a gesture, 2 on activation alone (Safari refuses that one) */
     function publish() {
@@ -418,11 +419,13 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
     }
     document.addEventListener("pointerlockchange", function() {
         var locked = document.pointerLockElement === canvas;
-        requested = 0;
+        var lost = held && !locked;
+        held = locked;
+        if (locked) requested = 0;
         if (locked && !wantLock) exitLock(); /* granted after the game left the locked mode */
         else if (locked) placeLocked();
-        else if (exiting) exiting = false;
-        else wantLock = false; /* the browser ended the lock (Escape, focus loss) */
+        else if (lost && exiting) exiting = false;
+        else if (lost) wantLock = false; /* the browser ended the lock (Escape, focus loss) */
         publish();
         if (!document.pointerLockElement && mouseId !== null) canvas.setPointerCapture(mouseId); /* the lock took a held drag's capture */
     });
@@ -433,7 +436,9 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
     });
     Module['ntSetCursorMode'] = function(mode) {
         canvas.style.cursor = mode === 1 ? "none" : "";
+        var wanted = wantLock;
         wantLock = mode === 2 && !!canvas.requestPointerLock; /* no Pointer Lock API refuses at once */
+        if (requested && wantLock && !wanted) requested = 2; /* asked again: the old request's refusal must not end this one */
         if (!wantLock && document.pointerLockElement === canvas) exitLock();
         var activation = navigator['userActivation'];
         if (activation && activation['isActive']) requestLock(2);

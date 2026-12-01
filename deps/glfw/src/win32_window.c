@@ -899,9 +899,10 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 
         case WM_INPUT:
         {
-            UINT size = 0;
+            RAWINPUT raw; // NT patch 3: a mouse packet fits; no allocation in the event pump
+            UINT size = sizeof(raw);
             HRAWINPUT ri = (HRAWINPUT) lParam;
-            RAWINPUT* data = NULL;
+            RAWINPUT* data = &raw;
             int dx, dy;
 
             if (_glfw.win32.disabledCursorWindow != window)
@@ -909,25 +910,15 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
             if (!window->rawMouseMotion)
                 break;
 
-            GetRawInputData(ri, RID_INPUT, NULL, &size, sizeof(RAWINPUTHEADER));
-            if (size > (UINT) _glfw.win32.rawInputSize)
-            {
-                _glfw_free(_glfw.win32.rawInput);
-                _glfw.win32.rawInput = _glfw_calloc(size, 1);
-                _glfw.win32.rawInputSize = size;
-            }
-
-            size = _glfw.win32.rawInputSize;
-            if (GetRawInputData(ri, RID_INPUT,
-                                _glfw.win32.rawInput, &size,
-                                sizeof(RAWINPUTHEADER)) == (UINT) -1)
+            if (GetRawInputData(ri, RID_INPUT, data, &size,
+                                sizeof(RAWINPUTHEADER)) == (UINT) -1 ||
+                data->header.dwType != RIM_TYPEMOUSE)
             {
                 _glfwInputError(GLFW_PLATFORM_ERROR,
                                 "Win32: Failed to retrieve raw input data");
                 break;
             }
 
-            data = _glfw.win32.rawInput;
             if (data->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)
             {
                 POINT pos = {0};
@@ -961,7 +952,6 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
             }
             else
             {
-                window->win32.lastRawAbsoluteDevice = INVALID_HANDLE_VALUE; // NT patch 1
                 dx = data->data.mouse.lLastX;
                 dy = data->data.mouse.lLastY;
             }
