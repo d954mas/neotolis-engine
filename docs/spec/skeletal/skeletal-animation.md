@@ -145,7 +145,7 @@ typedef struct {
 
 ### Sampling
 
-**Runtime clip layout.** `nt_skeletal_clip_t` is an immutable borrowed FP32 view. On the wire the sampled rows are quantized ([Builder, codec, wire formats](#builder-codec-wire-formats)); base stays FP32. `nt_skeletal_clip_decode(payload, storage, storage_size, out)` decodes once into caller-owned, headerless storage: base, FP32 blocks, then u16 tables. It allocates nothing and retains no source pointer. Storage must be 4-aligned and disjoint from the payload; the payload needs no alignment, because every wire read is a `memcpy`. Payload structure must already be validated: the decoder asserts only its own arguments — non-NULL pointers, storage alignment and capacity ≥ `nt_anm_decoded_size(header)` — and revalidates neither table indices nor numeric values. Base and tables keep their bits. A decoded quaternion is unit within float rounding and may change hemisphere from one grid sample to the next (smallest-three makes its largest component positive); the sampler, `mix` and `override` take the shortest path and FK and banks are sign-invariant, and any later consumer of raw rows (root motion, #491) must take the shortest path too. The owner keeps storage unchanged and alive while the view is used. Builder measurements use this same decoder.
+**Runtime clip layout.** `nt_skeletal_clip_t` is an immutable borrowed FP32 view. On the wire the sampled rows are quantized ([Builder, codec, wire formats](#builder-codec-wire-formats)); base stays FP32. `nt_skeletal_clip_decode(payload, storage, storage_size, out)` decodes once into caller-owned, headerless storage: base, FP32 blocks, then u16 tables. It allocates nothing and retains no source pointer. Storage must be 4-aligned and disjoint from the payload; the payload needs no alignment, because every wire read is a `memcpy`. Payload structure must already be validated: the decoder asserts only its own arguments — non-NULL pointers, storage alignment and capacity ≥ `nt_anm_decoded_size(header)` — and revalidates neither table indices nor numeric values. Base and tables keep their bits. A decoded quaternion is unit within float rounding and may change hemisphere from one grid sample to the next (smallest-three makes its largest component positive); the sampler, `mix` and `override` take the shortest path and FK and banks are sign-invariant, and any later consumer of raw rows (root motion, #491) must take the shortest path too. The activator checks the header, the exact wire size and the decoded size before any array pointer is formed and reads the joint tables from the wire bytes before it allocates; the decoder masks the Q index to its low 2 bits, the only bits the format defines, so no value becomes an out-of-range write. The owner keeps storage unchanged and alive while the view is used. Builder measurements use this same decoder.
 
 - **Base pose** `base[J]` (`nt_skeletal_trs_t`): the rig's local rest with every *still* channel written in — a channel whose every grid sample equals the first or, for a rotation, its negation (`q` and `−q` are one rotation, and a mix of both is still; the ozz/ACL rule — a cubic bulge between grid samples shows in the importer's report, never silently) — while every channel the source does not animate keeps the rest. Folding happens before quantization; base stays FP32. A sample starts as a copy of it, so the clip needs no defaults argument and a joint the clip never mentions poses exactly like the rig.
 - **Sampled** rows share one uniform grid of `sample_count` samples on `[0, duration]` (`inv_step = (sample_count−1)/duration`, computed per call, so the view carries no derived field) and live in `sample_count` frame blocks of `stride = 3n_t + 4n_q + 3n_s` floats, block `i` at `blocks + i·stride`, laid out as `t` rows `[n_t][3]`, then `q` rows `[n_q][4]`, then `s` rows `[n_s][3]`. Row `k` overwrites the component of joint `t_joint[k]`/`q_joint[k]`/`s_joint[k]`. One sample therefore reads two adjacent blocks and nothing else instead of striding once per channel. `blocks` is NULL when the clip has no row; a clip with no row ships `sample_count == 1` and may still carry a duration.
@@ -443,7 +443,10 @@ the diagnostic, the pack CRC32 against corruption in transit, and
 numerically, and a numerically wrong pack is a builder bug the runtime cannot
 repair, so no activator validates a numeric value: adding a value check to an activator
 is a change to this contract, not hardening, and a review that asks for one
-answers with this paragraph. The list is:
+answers with this paragraph. Decoding a payload into its runtime layout is a
+transform, not a check: it neither validates nor repairs values, and a format
+field that becomes a write index is defined so that every bit pattern stays in
+range. The list is:
 
 - all three: a size equal to the exact size the counts imply (computed in 64
   bits); header, magic and `version` are the resource core's assert.
@@ -457,13 +460,9 @@ answers with this paragraph. The list is:
 - NSKN: `palette_count ≥ 1`.
 - NANM: `joint_count ≥ 1`; `sample_count ≥ 1`; `duration` finite and ≥ 0 (it
   sizes the grid); `sample_count ≥ 2` with `duration > 0` whenever a row exists,
-  because interpolation reads two adjacent grid entries — all from the header,
-  with the exact wire size and a decoded size ≤ `UINT32_MAX`, before any array
-  pointer is formed; then every entry of the three `u16` joint tables below
-  `joint_count` — the write indices the sampler turns into positions in the
-  caller's pose — read from the wire bytes before allocation. Dequantization decodes a
-  representation; it neither validates nor repairs values, and the decoder masks
-  the Q index to its low 2 bits, so no value becomes an out-of-range write.
+  because interpolation reads two adjacent grid entries; a decoded size ≤
+  `UINT32_MAX`; every entry of the three `u16` joint tables below `joint_count`
+  — the write indices the sampler turns into positions in the caller's pose.
 
 The three asset types (7–9) and the bound the pack parser enforces on the enum
 are specified in [Resource](../assets/resource.md) (Asset types); activators are
