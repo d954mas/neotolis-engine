@@ -142,6 +142,11 @@ static nt_skin_binding_t fixture_binding(void) {
 #define CLIP_JOINTS 4
 #define CLIP_SAMPLES 5
 #define CLIP_STRIDE 17
+#define CLIP_Q_BITS 16U
+/* Quantization bounds at 16 bits: half the step of the widest T/S extent (4),
+ * plus a float ulp; |dq| = 2 sin(angle / 4) for the 138 deg / 32767 Q bound. */
+#define T_S_TOLERANCE ((4.0F / 65535.0F / 2.0F) + 1e-6F)
+#define Q_TOLERANCE 4e-5F
 
 /* joint 0: 0, 22.5, 45, 67.5 and 90 degrees about z. */
 static const float k_q_row0[CLIP_SAMPLES * 4] = {
@@ -212,17 +217,20 @@ static uint8_t *encode_fixture_clip(uint32_t *out_size) {
     nt_skeletal_clip_t clip;
     fixture_clip(&clip);
     uint8_t *payload = NULL;
-    nt_builder_encode_clip(&clip, 0, &payload, out_size);
+    nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, out_size);
     TEST_ASSERT_NOT_NULL(payload);
     return payload;
 }
 
-/* Offsets of the fixture clip's payload, in the order §16 lists them; the
+/* Offsets of the fixture clip's payload, in the order the format header lists
+ * them (two T and one S range, five delta rows, two k bytes per sample); the
  * rejection tests patch bytes through these. */
 enum {
     ANM_OFF_BASE = 44,
-    ANM_OFF_BLOCKS = ANM_OFF_BASE + (CLIP_JOINTS * 40),
-    ANM_OFF_T_JOINT = ANM_OFF_BLOCKS + (CLIP_SAMPLES * CLIP_STRIDE * 4),
+    ANM_OFF_RANGES = ANM_OFF_BASE + (CLIP_JOINTS * 40),
+    ANM_OFF_ROWS = ANM_OFF_RANGES + (3 * 24),
+    ANM_OFF_Q_INDEX = ANM_OFF_ROWS + (5 * CLIP_SAMPLES * 6),
+    ANM_OFF_T_JOINT = ANM_OFF_Q_INDEX + (2 * CLIP_SAMPLES),
     ANM_OFF_Q_JOINT = ANM_OFF_T_JOINT + 4,
     ANM_OFF_S_JOINT = ANM_OFF_Q_JOINT + 4,
     ANM_SIZE = ANM_OFF_S_JOINT + 2,
@@ -241,7 +249,14 @@ enum {
 
 /* Expected value of a T/S channel halfway between two grid samples: the kernel
  * lerps as a*(1-u) + b*u, which at u = 0.5 is the plain average. */
-static float mid(const float *row, uint32_t component) { return (row[component] + row[component + 3U]) * 0.5F; }
+static float mid(const float *a, const float *b, uint32_t component) { return (a[component] + b[component]) * 0.5F; }
+
+/* A decoded row against its source within the quantization bound. */
+static void assert_row_near(const float *expected, const float *actual, uint32_t count, float tolerance) {
+    for (uint32_t c = 0; c < count; ++c) {
+        ASSERT_FLOAT_NEAR(expected[c], actual[c], tolerance);
+    }
+}
 // #endregion
 
 // #region unity fixture
@@ -360,14 +375,15 @@ void test_clip_round_trip_tables(void) {
 
     TEST_ASSERT_EQUAL_MEMORY(k_base, clip->base, sizeof(k_base));
 
-    /* Frame blocks hold both t rows, both q rows, then the s row. */
+    /* Frame blocks hold both t rows, both q rows, then the s row. No source
+     * q component is negative, so the decoded sign is the source's. */
     for (uint32_t i = 0; i < CLIP_SAMPLES; ++i) {
         const float *block = clip->blocks + ((size_t)i * CLIP_STRIDE);
-        ASSERT_BITS_EQUAL(&k_t_row0[(size_t)i * 3U], block, 3);
-        ASSERT_BITS_EQUAL(&k_t_row1[(size_t)i * 3U], block + 3, 3);
-        ASSERT_BITS_EQUAL(&k_q_row0[(size_t)i * 4U], block + 6, 4);
-        ASSERT_BITS_EQUAL(&k_q_row1[(size_t)i * 4U], block + 10, 4);
-        ASSERT_BITS_EQUAL(&k_s_row0[(size_t)i * 3U], block + 14, 3);
+        assert_row_near(&k_t_row0[(size_t)i * 3U], block, 3, T_S_TOLERANCE);
+        assert_row_near(&k_t_row1[(size_t)i * 3U], block + 3, 3, T_S_TOLERANCE);
+        assert_row_near(&k_q_row0[(size_t)i * 4U], block + 6, 4, Q_TOLERANCE);
+        assert_row_near(&k_q_row1[(size_t)i * 4U], block + 10, 4, Q_TOLERANCE);
+        assert_row_near(&k_s_row0[(size_t)i * 3U], block + 14, 3, T_S_TOLERANCE);
     }
 
     nt_skeletal_assets_deactivate_clip(handle);
@@ -377,7 +393,7 @@ void test_clip_round_trip_tables(void) {
 // #endregion
 
 // #region sampling
-/* Every grid time reproduces the source samples bit for bit and every channel
+/* Every grid time reproduces the decoded samples bit for bit and every channel
  * without a row keeps the base. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_clip_samples_grid_times_exactly(void) {
@@ -391,18 +407,19 @@ void test_clip_samples_grid_times_exactly(void) {
     for (uint32_t i = 0; i < CLIP_SAMPLES; ++i) {
         const double time = (double)i * 0.25;
         nt_skeletal_sample(clip, time, pose);
+        const float *block = clip->blocks + ((size_t)i * CLIP_STRIDE);
 
         ASSERT_BITS_EQUAL(k_const_t0, pose[0].t, 3);
-        ASSERT_BITS_EQUAL(&k_q_row0[(size_t)i * 4U], pose[0].q, 4);
+        ASSERT_BITS_EQUAL(block + 6, pose[0].q, 4);
         ASSERT_BITS_EQUAL(k_const_s0, pose[0].s, 3);
 
-        ASSERT_BITS_EQUAL(&k_t_row0[(size_t)i * 3U], pose[1].t, 3);
+        ASSERT_BITS_EQUAL(block, pose[1].t, 3);
         ASSERT_BITS_EQUAL(k_const_q1, pose[1].q, 4);
         ASSERT_BITS_EQUAL(k_rest[1].s, pose[1].s, 3); /* no row */
 
-        ASSERT_BITS_EQUAL(&k_t_row1[(size_t)i * 3U], pose[2].t, 3);
-        ASSERT_BITS_EQUAL(&k_q_row1[(size_t)i * 4U], pose[2].q, 4);
-        ASSERT_BITS_EQUAL(&k_s_row0[(size_t)i * 3U], pose[2].s, 3);
+        ASSERT_BITS_EQUAL(block + 3, pose[2].t, 3);
+        ASSERT_BITS_EQUAL(block + 10, pose[2].q, 4);
+        ASSERT_BITS_EQUAL(block + 14, pose[2].s, 3);
 
         ASSERT_BITS_EQUAL(k_const_t3, pose[3].t, 3);
         ASSERT_BITS_EQUAL(k_rest[3].q, pose[3].q, 4); /* no row */
@@ -413,7 +430,8 @@ void test_clip_samples_grid_times_exactly(void) {
     free(payload);
 }
 
-/* Between grid points the decoded blocks interpolate. */
+/* Between grid points the decoded blocks interpolate; the rotation midpoints
+ * are the source's, within the quantization bound. */
 void test_clip_interpolates_between_samples(void) {
     uint32_t size = 0;
     uint8_t *payload = encode_fixture_clip(&size);
@@ -423,16 +441,16 @@ void test_clip_interpolates_between_samples(void) {
     nt_skeletal_trs_t pose[CLIP_JOINTS];
     /* 0.375 = block 1 plus half an interval, so u is exactly 0.5. */
     nt_skeletal_sample(clip, 0.375, pose);
+    const float *b1 = clip->blocks + CLIP_STRIDE;
+    const float *b2 = clip->blocks + ((size_t)2U * CLIP_STRIDE);
 
     for (uint32_t c = 0; c < 3; ++c) {
-        ASSERT_FLOAT_NEAR(mid(&k_t_row0[3], c), pose[1].t[c], 1e-6F);
-        ASSERT_FLOAT_NEAR(mid(&k_t_row1[3], c), pose[2].t[c], 1e-6F);
-        ASSERT_FLOAT_NEAR(mid(&k_s_row0[3], c), pose[2].s[c], 1e-6F);
+        ASSERT_FLOAT_NEAR(mid(b1, b2, c), pose[1].t[c], 1e-6F);
+        ASSERT_FLOAT_NEAR(mid(b1 + 3, b2 + 3, c), pose[2].t[c], 1e-6F);
+        ASSERT_FLOAT_NEAR(mid(b1 + 14, b2 + 14, c), pose[2].s[c], 1e-6F);
     }
-    for (uint32_t c = 0; c < 4; ++c) {
-        ASSERT_FLOAT_NEAR(k_q_row0_mid[c], pose[0].q[c], 1e-6F);
-        ASSERT_FLOAT_NEAR(k_q_row1_mid[c], pose[2].q[c], 1e-6F);
-    }
+    assert_row_near(k_q_row0_mid, pose[0].q, 4, Q_TOLERANCE);
+    assert_row_near(k_q_row1_mid, pose[2].q, 4, Q_TOLERANCE);
     ASSERT_BITS_EQUAL(k_const_t0, pose[0].t, 3);
     ASSERT_BITS_EQUAL(k_base[3].s, pose[3].s, 3);
 
@@ -637,7 +655,8 @@ void test_clip_write_index_asserts(void) {
 }
 
 /* A grid needs two samples over a positive duration, which a payload can only
- * claim consistently when it is built for a single sample from the start. */
+ * claim consistently when it is built for a single sample from the start. Zero
+ * ranges and rows are a valid clip: every sample is lo. */
 static uint32_t build_one_row_clip(uint8_t **out, uint32_t sample_count, float duration) {
     NtAnmHeader header;
     memset(&header, 0, sizeof(header));
@@ -653,9 +672,6 @@ static uint32_t build_one_row_clip(uint8_t **out, uint32_t sample_count, float d
     TEST_ASSERT_NOT_NULL(buf);
     memcpy(buf, &header, sizeof(header));
     memcpy(buf + sizeof(header), &k_rest[0], sizeof(k_rest[0]));
-    for (uint32_t i = 0; i < sample_count; ++i) {
-        wr_f32(buf + sizeof(header) + sizeof(k_rest[0]) + ((size_t)i * 12U), (float)i);
-    }
     *out = buf;
     return size;
 }
@@ -723,7 +739,7 @@ static void build_pack_a(const char *path) {
     nt_skeletal_clip_t clip;
     fixture_clip(&clip);
     nt_builder_add_skeleton(ctx, &skel, "rigs/hero.nskl");
-    nt_builder_add_clip(ctx, &clip, 0, "clips/run.nanm");
+    nt_builder_add_clip(ctx, &clip, CLIP_Q_BITS, "clips/run.nanm");
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
 }
@@ -734,7 +750,7 @@ static void build_pack_b(const char *path) {
     nt_skeletal_clip_t clip;
     fixture_clip(&clip);
     clip.duration = 2.0; /* tells the two clip views apart */
-    nt_builder_add_clip(ctx, &clip, NT_ANM_FLAG_FP16_T | NT_ANM_FLAG_FP16_Q | NT_ANM_FLAG_FP16_S, "clips/walk.nanm");
+    nt_builder_add_clip(ctx, &clip, CLIP_Q_BITS, "clips/walk.nanm");
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
 }
@@ -802,15 +818,6 @@ void test_two_packs_share_one_skeleton(void) {
     wipe_asset_payloads(pack_b);
     nt_skeletal_sample(clip_run, 0.375, after);
     TEST_ASSERT_EQUAL_MEMORY_MESSAGE(before, after, sizeof(before), "the clip view must not read the pack blob");
-
-    /* Pack B's clip is stored as halves: grid sample 2 widens back to its exact
-     * translation and to a unit quaternion within half rounding. */
-    nt_skeletal_trs_t walk_pose[CLIP_JOINTS];
-    nt_skeletal_sample(clip_walk, 1.0, walk_pose);
-    ASSERT_BITS_EQUAL(&k_t_row0[6], walk_pose[1].t, 3);
-    for (int c = 0; c < 4; ++c) {
-        TEST_ASSERT_TRUE(fabsf(walk_pose[0].q[c] - k_q_row0[8 + c]) < 1e-3F);
-    }
 
     /* The skeleton tables are copies too, so they still read back in full. */
     for (uint16_t j = 0; j < SKEL_JOINTS; ++j) {

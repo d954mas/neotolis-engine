@@ -265,7 +265,8 @@ Publication change detection uses three pieces of state: published asset identit
 A plain activator (`activate`/`deactivate`, no resolve callbacks) turns the payload
 into a self-contained runtime object and never reads the pack blob again. MESH
 owns GPU buffers; the skeletal types (`NSKL`, `NSKN`, `NANM`,
-`engine/skeletal_assets`) own one CPU payload allocation per canonical asset.
+`engine/skeletal_assets`) own one CPU allocation per canonical asset (NANM: the
+decoded clip, not the payload).
 BLOB owns its payload bytes.
 Aliases share their canonical owner's object.
 

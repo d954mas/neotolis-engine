@@ -3,6 +3,7 @@
  * fails here and not only in the round-trip suite. */
 
 /* System headers before Unity to avoid noreturn / __declspec conflict on MSVC */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -116,23 +117,27 @@ static nt_skin_binding_t fixture_binding(void) {
 /*
  * Asymmetric clip: two sampled translation rows against one sampled rotation
  * row and one sampled scale row, plus base-pose constants of two component
- * kinds -- so the block layout and the per-kind tables all carry more than
- * one element and cannot pass by coincidence.
+ * kinds -- so the per-kind ranges, rows and tables all carry more than one
+ * element and cannot pass by coincidence.
  *
  *   joint 0: t sampled (t row 0), q base constant, s rest
  *   joint 1: t rest, q sampled (q row 0), s base constant
  *   joint 2: t sampled (t row 1), q rest, s sampled (s row 0)
+ *
+ * Every T/S component spans 65535 * 2^-e (or nothing), so its step is a power
+ * of two and every sample sits on the 16-bit grid; every Q component is 0 or
+ * +-sqrt(1/2), which the smallest-three scale stores as 0 or +-32767.
  */
 #define CLIP_JOINTS 3
-#define CLIP_SAMPLES 5
+#define CLIP_SAMPLES 3
 #define CLIP_STRIDE 13
+#define CLIP_Q_BITS 16U
 
-static const float k_t_row0[CLIP_SAMPLES * 3] = {0.0F, 0.0F, 0.0F, 1.0F, 0.5F, 0.0F, 2.0F, 1.0F, 0.0F, 3.0F, 1.5F, 0.0F, 4.0F, 2.0F, 0.0F};
-static const float k_t_row1[CLIP_SAMPLES * 3] = {10.0F, -1.0F, 0.5F, 10.5F, -2.0F, 1.5F, 11.0F, -3.0F, 2.5F, 11.5F, -4.0F, 3.5F, 12.0F, -5.0F, 4.5F};
-static const float k_q_row0[CLIP_SAMPLES * 4] = {
-    0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.38268343F, 0.92387953F, 0.0F, 0.0F, 0.70710678F, 0.70710678F, 0.0F, 0.0F, 0.92387953F, 0.38268343F, 0.0F, 0.0F, 1.0F, 0.0F,
-};
-static const float k_s_row0[CLIP_SAMPLES * 3] = {1.0F, 1.0F, 1.0F, 2.0F, 0.5F, 3.0F, 0.25F, 4.0F, 0.5F, 1.5F, 1.5F, 1.5F, 2.0F, 2.0F, 2.0F};
+static const float k_t_row0[CLIP_SAMPLES * 3] = {0.0F, 2.0F, 3.5F, 4095.9375F, 2.0F, -0.5F, 1.0F, 2.0F, 8191.375F};
+static const float k_t_row1[CLIP_SAMPLES * 3] = {100.0F, -5.0F, 0.0F, 65635.0F, -5.0F, 3.99993896484375F, 101.0F, -5.0F, 2.0F};
+/* identity (k 3); z = w (k 2, the first maximum); -x = w (k 0, negated). */
+static const float k_q_row0[CLIP_SAMPLES * 4] = {0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.70710678F, 0.70710678F, -0.70710678F, 0.0F, 0.0F, 0.70710678F};
+static const float k_s_row0[CLIP_SAMPLES * 3] = {1.0F, 0.5F, 16.249755859375F, 2.999969482421875F, 0.5F, 0.25F, 1.5F, 0.5F, 4.25F};
 
 /* The fixture rest with the two constants written in. */
 static const nt_skeletal_trs_t k_base[CLIP_JOINTS] = {
@@ -171,15 +176,34 @@ static void fixture_clip(nt_skeletal_clip_t *clip) {
 }
 
 /* Hand-computed offsets of the fixture clip: header 44, three base entries,
- * blocks 5 x 13 floats, then the three joint tables. */
+ * T and S ranges (24 bytes per row), the T, Q and S delta rows (6 bytes per
+ * row and sample), one k byte per Q sample, then the three joint tables. */
 enum {
     FIX_OFF_BASE = 44,
-    FIX_OFF_BLOCKS = FIX_OFF_BASE + (CLIP_JOINTS * 40),
-    FIX_OFF_T_JOINT = FIX_OFF_BLOCKS + (CLIP_SAMPLES * CLIP_STRIDE * 4),
+    FIX_OFF_T_RANGE = FIX_OFF_BASE + (CLIP_JOINTS * 40),
+    FIX_OFF_S_RANGE = FIX_OFF_T_RANGE + (2 * 24),
+    FIX_OFF_ROWS = FIX_OFF_S_RANGE + 24,
+    FIX_OFF_Q_INDEX = FIX_OFF_ROWS + (4 * CLIP_SAMPLES * 6),
+    FIX_OFF_T_JOINT = FIX_OFF_Q_INDEX + CLIP_SAMPLES,
     FIX_OFF_Q_JOINT = FIX_OFF_T_JOINT + 4,
     FIX_OFF_S_JOINT = FIX_OFF_Q_JOINT + 2,
     FIX_SIZE = FIX_OFF_S_JOINT + 2,
 };
+
+/* The fixture's wire, derived by hand: lo xyz then step xyz per row; u is
+ * (v - lo) / step and each row stores its wrapping u16 deltas. */
+static const float k_wire_t_range[2][6] = {{0.0F, 2.0F, -0.5F, 0x1p-4F, 0.0F, 0x1p-3F}, {100.0F, -5.0F, 0.0F, 1.0F, 0.0F, 0x1p-14F}};
+static const float k_wire_s_range[6] = {1.0F, 0.5F, 0.25F, 0x1p-15F, 0.0F, 0x1p-12F};
+/* [row][component][sample]: T0 x u 0, 65535, 16; T0 z 32, 0, 65535; T1 x 0,
+ * 65535, 1; T1 z 0, 65535, 32768; Q stream 2 holds 0, +32767, -32767 (w of
+ * the second and third samples); S x 0, 65535, 16384; S z 65535, 0, 16384. */
+static const uint16_t k_wire_rows[4][3][CLIP_SAMPLES] = {
+    {{0x0000, 0xFFFF, 0x0011}, {0x0000, 0x0000, 0x0000}, {0x0020, 0xFFE0, 0xFFFF}},
+    {{0x0000, 0xFFFF, 0x0002}, {0x0000, 0x0000, 0x0000}, {0x0000, 0xFFFF, 0x8001}},
+    {{0x0000, 0x0000, 0x0000}, {0x0000, 0x0000, 0x0000}, {0x0000, 0x7FFF, 0x0002}},
+    {{0x0000, 0xFFFF, 0x4001}, {0x0000, 0x0000, 0x0000}, {0xFFFF, 0x0001, 0x4000}},
+};
+static const uint8_t k_wire_q_index[CLIP_SAMPLES] = {3, 2, 0};
 // #endregion
 
 // #region NSKL
@@ -265,7 +289,7 @@ void test_encode_clip_header_counts(void) {
 
     uint8_t *payload = NULL;
     uint32_t size = 0;
-    nt_builder_encode_clip(&clip, 0, &payload, &size);
+    nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size);
     TEST_ASSERT_NOT_NULL(payload);
     TEST_ASSERT_EQUAL_UINT32(FIX_SIZE, size);
 
@@ -273,7 +297,7 @@ void test_encode_clip_header_counts(void) {
     memcpy(&header, payload, sizeof(header));
     TEST_ASSERT_EQUAL_UINT32((uint32_t)nt_anm_size(&header), size);
     TEST_ASSERT_EQUAL_HEX32(NT_ANM_MAGIC, header.magic);
-    TEST_ASSERT_EQUAL_UINT16(NT_SKELETAL_FORMAT_VERSION, header.version);
+    TEST_ASSERT_EQUAL_UINT16(7, header.version);
     TEST_ASSERT_EQUAL_UINT16(CLIP_JOINTS, header.joint_count);
     TEST_ASSERT_EQUAL_UINT32(CLIP_SAMPLES, header.sample_count);
     TEST_ASSERT_EQUAL_HEX32(f32_bits(1.0F), f32_bits(header.duration));
@@ -285,21 +309,24 @@ void test_encode_clip_header_counts(void) {
     TEST_ASSERT_EQUAL_UINT16(2, header.n_t);
     TEST_ASSERT_EQUAL_UINT16(1, header.n_q);
     TEST_ASSERT_EQUAL_UINT16(1, header.n_s);
-    TEST_ASSERT_EQUAL_UINT8(0, header.flags);
-    TEST_ASSERT_EQUAL_UINT8(0, header._pad);
+    TEST_ASSERT_EQUAL_UINT16(0, header._pad);
 
     free(payload);
 }
 
+/* Every byte after the header against the hand-derived wire of the fixture.
+ * At 4 bits the Q grid is 4096 and 32767 rounds to 32768, which clamps to
+ * 7 * 4096 = 28672. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_encode_clip_array_layout(void) {
+void test_encode_clip_literal_bytes(void) {
     nt_skeletal_clip_t clip;
     fixture_clip(&clip);
 
     uint8_t *payload = NULL;
     uint32_t size = 0;
-    nt_builder_encode_clip(&clip, 0, &payload, &size);
+    nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size);
     TEST_ASSERT_NOT_NULL(payload);
+    TEST_ASSERT_EQUAL_UINT32(FIX_SIZE, size);
 
     /* The base pose comes first, one 40-byte TRS per joint. */
     for (size_t j = 0; j < CLIP_JOINTS; j++) {
@@ -312,25 +339,30 @@ void test_encode_clip_array_layout(void) {
             TEST_ASSERT_EQUAL_HEX32(f32_bits(k_base[j].q[c]), rd_u32(trs + 12 + (4 * c)));
         }
     }
-
-    /* Blocks are sample-major: t row 0, t row 1, the q row, then the s row. */
-    for (size_t i = 0; i < CLIP_SAMPLES; i++) {
-        const uint8_t *block = payload + FIX_OFF_BLOCKS + (i * CLIP_STRIDE * 4);
-        for (size_t c = 0; c < 3; c++) {
-            TEST_ASSERT_EQUAL_HEX32(f32_bits(k_t_row0[(i * 3) + c]), rd_u32(block + (4 * c)));
-            TEST_ASSERT_EQUAL_HEX32(f32_bits(k_t_row1[(i * 3) + c]), rd_u32(block + 12 + (4 * c)));
-            TEST_ASSERT_EQUAL_HEX32(f32_bits(k_s_row0[(i * 3) + c]), rd_u32(block + 40 + (4 * c)));
-        }
-        for (size_t c = 0; c < 4; c++) {
-            TEST_ASSERT_EQUAL_HEX32(f32_bits(k_q_row0[(i * 4) + c]), rd_u32(block + 24 + (4 * c)));
+    for (size_t r = 0; r < 2; r++) {
+        for (size_t c = 0; c < 6; c++) {
+            TEST_ASSERT_EQUAL_HEX32(f32_bits(k_wire_t_range[r][c]), rd_u32(payload + FIX_OFF_T_RANGE + (24 * r) + (4 * c)));
         }
     }
-
+    for (size_t c = 0; c < 6; c++) {
+        TEST_ASSERT_EQUAL_HEX32(f32_bits(k_wire_s_range[c]), rd_u32(payload + FIX_OFF_S_RANGE + (4 * c)));
+    }
+    const uint16_t *rows = &k_wire_rows[0][0][0];
+    for (size_t i = 0; i < sizeof(k_wire_rows) / sizeof(uint16_t); i++) {
+        TEST_ASSERT_EQUAL_HEX16(rows[i], rd_u16(payload + FIX_OFF_ROWS + (2 * i)));
+    }
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(k_wire_q_index, payload + FIX_OFF_Q_INDEX, CLIP_SAMPLES);
     TEST_ASSERT_EQUAL_UINT16(0, rd_u16(payload + FIX_OFF_T_JOINT));
     TEST_ASSERT_EQUAL_UINT16(2, rd_u16(payload + FIX_OFF_T_JOINT + 2));
     TEST_ASSERT_EQUAL_UINT16(1, rd_u16(payload + FIX_OFF_Q_JOINT));
     TEST_ASSERT_EQUAL_UINT16(2, rd_u16(payload + FIX_OFF_S_JOINT));
+    free(payload);
 
+    nt_builder_encode_clip(&clip, 4U, &payload, &size);
+    const uint8_t *q_stream2 = payload + FIX_OFF_ROWS + ((size_t)2U * 3U * CLIP_SAMPLES * 2U) + ((size_t)2U * CLIP_SAMPLES * 2U);
+    TEST_ASSERT_EQUAL_HEX16(0x0000, rd_u16(q_stream2));
+    TEST_ASSERT_EQUAL_HEX16(0x7000, rd_u16(q_stream2 + 2));
+    TEST_ASSERT_EQUAL_HEX16(0x2000, rd_u16(q_stream2 + 4));
     free(payload);
 }
 
@@ -347,7 +379,7 @@ void test_encode_clip_single_sample_has_no_blocks(void) {
 
     uint8_t *payload = NULL;
     uint32_t size = 0;
-    nt_builder_encode_clip(&clip, 0, &payload, &size);
+    nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size);
     TEST_ASSERT_NOT_NULL(payload);
 
     TEST_ASSERT_EQUAL_UINT32(44U + 40U, size);
@@ -413,7 +445,7 @@ void test_add_skeletal_assets_writes_typed_entries(void) {
 
     nt_builder_add_skeleton(ctx, &skel, "rigs/hero.nskl");
     nt_builder_add_skin_binding(ctx, &binding, "rigs/hero.nskn");
-    nt_builder_add_clip(ctx, &clip, 0, "clips/hero_run.nanm");
+    nt_builder_add_clip(ctx, &clip, CLIP_Q_BITS, "clips/hero_run.nanm");
 
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
@@ -445,7 +477,7 @@ void test_add_skeletal_assets_writes_typed_entries(void) {
     /* The clip entry is byte-identical to what the encoder produced. */
     uint8_t *expected = NULL;
     uint32_t expected_size = 0;
-    nt_builder_encode_clip(&clip, 0, &expected, &expected_size);
+    nt_builder_encode_clip(&clip, CLIP_Q_BITS, &expected, &expected_size);
     const NtAssetEntry *clip_entry = NULL;
     for (uint32_t i = 0; i < pack->asset_count; i++) {
         if (entries[i].asset_type == NT_ASSET_CLIP) {
@@ -527,91 +559,116 @@ void test_encode_clip_asserts_on_broken_structure(void) {
 
     fixture_clip(&clip);
     clip.base = NULL;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, 0, &payload, &size), "clip has no base pose");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "clip has no base pose");
 
     /* One sample cannot carry a sampled row, whatever the duration says. */
     fixture_clip(&clip);
     clip.sample_count = 1;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, 0, &payload, &size), "sampled rows need frame blocks, at least two samples and a positive duration");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "sampled rows need frame blocks, at least two samples and a positive duration");
 
     fixture_clip(&clip);
     clip.blocks = NULL;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, 0, &payload, &size), "sampled rows need frame blocks, at least two samples and a positive duration");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "sampled rows need frame blocks, at least two samples and a positive duration");
 
     fixture_clip(&clip);
     clip.q_joint = NULL;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, 0, &payload, &size), "a joint table is NULL while its row count is not");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "a joint table is NULL while its row count is not");
 
     /* The header stores a float duration; a double the float cannot hold would
      * move the grid the samples were taken on. */
     fixture_clip(&clip);
     clip.duration = 1.0 + 1e-12;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, 0, &payload, &size), "exactly representable as float");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "exactly representable as float");
 
     fixture_clip(&clip);
     clip.r_root = -0.5F;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, 0, &payload, &size), "clip bounds must be finite and non-negative");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "clip bounds must be finite and non-negative");
 
     fixture_clip(&clip);
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, 8U, &payload, &size), "unknown clip flags");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, 3U, &payload, &size), "clip q_bits must be 4..16");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, 17U, &payload, &size), "clip q_bits must be 4..16");
+
+    TEST_ASSERT_NULL(payload);
+}
+
+/* The two values the quantization itself needs: smallest-three rebuilds a
+ * unit quaternion, and a range needs a finite step. */
+void test_encode_clip_asserts_on_unquantizable_values(void) {
+    nt_skeletal_clip_t clip;
+    uint8_t *payload = NULL;
+    uint32_t size = 0;
+
+    fixture_clip(&clip);
+    g_blocks[CLIP_STRIDE + 9] = 0.75F; /* sample 1 q becomes (0, 0, 0.707, 0.75) */
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "clip sampled quaternion is not unit");
+
+    fixture_clip(&clip);
+    g_blocks[CLIP_STRIDE + 4] = INFINITY; /* sample 1 of t row 1, y */
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "clip T/S row range is not finite");
 
     TEST_ASSERT_NULL(payload);
 }
 // #endregion
 
+// #region smallest-three
+/* One unit quaternion per sample: k 0..3, a negative largest component (k 1
+ * and k 3) and the two ties, where the first largest wins. */
+#define SWEEP_SAMPLES 6
+static const float k_sweep_q[SWEEP_SAMPLES][4] = {
+    {0.8F, 0.36F, -0.48F, 0.0F}, {0.1F, -0.7F, 0.5F, 0.5F}, {-0.5F, 0.1F, 0.7F, -0.5F}, {0.2F, 0.4F, -0.4F, -0.8F}, {0.70710678F, 0.0F, 0.0F, 0.70710678F}, {0.5F, 0.5F, 0.5F, 0.5F},
+};
+static const uint8_t k_sweep_k[SWEEP_SAMPLES] = {0, 1, 2, 3, 0, 0};
+
+/* Each decoded rotation is the source with q[k] made non-negative, within
+ * 138 deg / (2^(q_bits - 1) - 1): the angle between unit q and p is
+ * 4 asin(|q - p| / 2), which stays exact for tiny angles. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_encode_clip_all_layouts_have_independent_wire_bytes(void) {
-    const float blocks[2][10] = {
-        {1.0003F, -0.0F, 0x1p-25F, 0.25F, 0.5F, 0.5F, 0.6614378F, -2.0F, 0.0F, 0x1p-24F},
-        {2.0003F, -1.0F, -0x1p-26F, -0.25F, -0.5F, -0.5F, -0.6614378F, -1.0F, 1.5F, 65504.0F},
-    };
-    const uint16_t halves[2][10] = {
-        {0x3C00, 0x8000, 0, 0x3400, 0x3800, 0x3800, 0x394B, 0xC000, 0, 1},
-        {0x4000, 0xBC00, 0x8000, 0xB400, 0xB800, 0xB800, 0xB94B, 0xBC00, 0x3E00, 0x7BFF},
-    };
-    const uint16_t joints[3] = {2, 0, 1};
-    for (uint32_t bits = 0; bits < 8U; ++bits) {
-        const nt_skeletal_clip_t clip = {.base = k_base,
-                                         .blocks = &blocks[0][0],
-                                         .t_joint = joints,
-                                         .q_joint = joints + 1,
-                                         .s_joint = joints + 2,
-                                         .joint_count = 3,
-                                         .sample_count = 2,
-                                         .duration = 1.0,
-                                         .n_t = 1,
-                                         .n_q = 1,
-                                         .n_s = 1};
+void test_encode_clip_smallest_three_round_trip(void) {
+    static const uint32_t k_bits[3] = {4U, 12U, 16U};
+    float blocks[SWEEP_SAMPLES * 4];
+    memcpy(blocks, k_sweep_q, sizeof(blocks));
+    const uint16_t joint = 0;
+    const nt_skeletal_clip_t clip = {.base = k_base, .blocks = blocks, .q_joint = &joint, .joint_count = 1, .sample_count = SWEEP_SAMPLES, .duration = 1.0, .n_q = 1};
+    for (uint32_t b = 0; b < 3U; ++b) {
         uint8_t *payload = NULL;
+        uint8_t *again = NULL;
         uint32_t size = 0;
-        nt_builder_encode_clip(&clip, bits, &payload, &size);
-        const uint32_t stride = ((bits & 1U) ? 6U : 12U) + ((bits & 2U) ? 8U : 16U) + ((bits & 4U) ? 6U : 12U);
-        TEST_ASSERT_EQUAL_UINT32(44U + 120U + (2U * stride) + 6U, size);
-        TEST_ASSERT_EQUAL_UINT8(bits, payload[42]);
-        TEST_ASSERT_EQUAL_UINT8(0, payload[43]);
-        TEST_ASSERT_EQUAL_MEMORY(k_base, payload + 44, 120);
-        size_t offset = 164;
-        for (uint32_t frame = 0; frame < 2U; ++frame) {
-            for (uint32_t lane = 0; lane < 10U; ++lane) {
-                uint32_t bit = 4U;
-                if (lane < 3U) {
-                    bit = 1U;
-                } else if (lane < 7U) {
-                    bit = 2U;
-                }
-                if ((bits & bit) != 0U) {
-                    TEST_ASSERT_EQUAL_HEX16(halves[frame][lane], rd_u16(payload + offset));
-                    offset += 2;
-                } else {
-                    TEST_ASSERT_EQUAL_HEX32(f32_bits(blocks[frame][lane]), rd_u32(payload + offset));
-                    offset += 4;
-                }
+        uint32_t again_size = 0;
+        nt_builder_encode_clip(&clip, k_bits[b], &payload, &size);
+        nt_builder_encode_clip(&clip, k_bits[b], &again, &again_size);
+        TEST_ASSERT_EQUAL_UINT32(size, again_size);
+        TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, again, size);
+        TEST_ASSERT_EQUAL_UINT8_ARRAY(k_sweep_k, payload + 44 + 40 + ((size_t)SWEEP_SAMPLES * 6U), SWEEP_SAMPLES);
+
+        NtAnmHeader header;
+        memcpy(&header, payload, sizeof(header));
+        const size_t decoded_size = (size_t)nt_anm_decoded_size(&header);
+        void *storage = malloc(decoded_size);
+        TEST_ASSERT_NOT_NULL(storage);
+        nt_skeletal_clip_t view;
+        nt_skeletal_clip_decode(payload, storage, decoded_size, &view);
+        const double bound = (138.0 * 3.14159265358979323846 / 180.0) / (double)((1U << (k_bits[b] - 1U)) - 1U);
+        for (uint32_t i = 0; i < SWEEP_SAMPLES; ++i) {
+            const float *src = k_sweep_q[i];
+            const double sign = (src[k_sweep_k[i]] < 0.0F) ? -1.0 : 1.0;
+            double len2 = 0.0;
+            for (uint32_t c = 0; c < 4U; ++c) {
+                len2 += (double)src[c] * (double)src[c];
             }
+            double chord2 = 0.0;
+            for (uint32_t c = 0; c < 4U; ++c) {
+                const double d = (double)view.blocks[(i * 4U) + c] - (sign * (double)src[c] / sqrt(len2));
+                chord2 += d * d;
+            }
+            const double angle = 4.0 * asin(sqrt(chord2) / 2.0);
+            TEST_ASSERT_TRUE_MESSAGE(angle <= bound, "decoded rotation exceeds the smallest-three bound");
         }
-        TEST_ASSERT_EQUAL_MEMORY(joints, payload + offset, sizeof(joints));
+        free(storage);
+        free(again);
         free(payload);
     }
 }
+// #endregion
 
 void test_encode_clip_expanded_limit(void) {
     nt_skeletal_clip_t clip;
@@ -622,7 +679,7 @@ void test_encode_clip_expanded_limit(void) {
     clip.n_t = 1;
     clip.n_q = 0;
     clip.n_s = 0;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, NT_ANM_FLAG_FP16_T, &payload, &size), "decoded clip exceeds 4 GB");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "decoded clip exceeds 4 GB");
     TEST_ASSERT_NULL(payload);
 }
 
@@ -631,13 +688,14 @@ int main(void) {
     RUN_TEST(test_encode_skeleton_wire_layout);
     RUN_TEST(test_encode_skin_binding_wire_layout);
     RUN_TEST(test_encode_clip_header_counts);
-    RUN_TEST(test_encode_clip_array_layout);
+    RUN_TEST(test_encode_clip_literal_bytes);
     RUN_TEST(test_encode_clip_single_sample_has_no_blocks);
     RUN_TEST(test_add_skeletal_assets_writes_typed_entries);
     RUN_TEST(test_encode_skeleton_asserts_on_a_broken_hierarchy);
     RUN_TEST(test_encode_skin_binding_asserts_on_broken_radii);
     RUN_TEST(test_encode_clip_asserts_on_broken_structure);
-    RUN_TEST(test_encode_clip_all_layouts_have_independent_wire_bytes);
+    RUN_TEST(test_encode_clip_asserts_on_unquantizable_values);
+    RUN_TEST(test_encode_clip_smallest_three_round_trip);
     RUN_TEST(test_encode_clip_expanded_limit);
     return UNITY_END();
 }

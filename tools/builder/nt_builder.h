@@ -11,9 +11,8 @@
 #include "hash/nt_hash.h"
 #include "nt_atlas_format.h" /* NT_ATLAS_XFORM_* stored transform values */
 #include "nt_build_assert.h"
-#include "nt_font_format.h" /* NtFontAssetHeader, NtFontGlyphEntry, etc. */
-#include "nt_mesh_format.h" /* nt_stream_type_t */
-#include "nt_skeletal_format.h"
+#include "nt_font_format.h"       /* NtFontAssetHeader, NtFontGlyphEntry, etc. */
+#include "nt_mesh_format.h"       /* nt_stream_type_t */
 #include "nt_texture_format.h"    /* nt_texture_pixel_format_t */
 #include "nt_vertex_locations.h"  /* NT_LOC_* for NtStreamLayout.location */
 #include "skeletal/nt_skeletal.h" /* nt_skeletal_skeleton_t, nt_skin_binding_t */
@@ -675,13 +674,13 @@ typedef struct {
  * sample_fps), at least one, duration = frames / sample_fps and sample_count =
  * frames + 1 when any channel is sampled, else 1. A channel whose grid samples
  * are all still is written into the base pose instead of shipping a row, and a
- * channel the animation does not touch keeps the rig's rest there. flags is a
- * set of NT_ANM_FLAG_FP16_*: a set bit stores that group's sampled rows as IEEE
- * half, 0 keeps every group FP32; the base pose is always FP32 and activation
- * decodes the rows once to FP32. report receives what the export measured on
- * the stored rows. Content errors log a diagnostic and assert; the builder spec
- * (Builder validation) lists every one. */
-void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, float sample_fps, uint32_t flags, const char *resource_id,
+ * channel the animation does not touch keeps the rig's rest there. Sampled
+ * rows are quantized (T/S 16 bit per track range, Q smallest-three) and decode
+ * once to FP32 at activation; q_bits (4..16) is the rotation precision, worst
+ * case about 138 deg / (2^(q_bits-1) - 1). report receives what the export
+ * measured on the decoded rows. Content errors log a diagnostic and assert;
+ * the builder spec (Builder validation) lists every one. */
+void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, float sample_fps, uint32_t q_bits, const char *resource_id,
                                nt_builder_clip_report_t *report);
 
 /* Encodes and registers a skeleton; skel->rig_compat_id is written as given,

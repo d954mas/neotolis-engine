@@ -577,15 +577,17 @@ void nt_builder_decompose_trs(const float m[16], const char *name, nt_skeletal_t
  * import measures its own output through nt_builder_encode_clip.
  *
  * The encoders assert structure (non-NULL arrays, counts, preorder, bounds
- * finite and >= 0, a float-representable duration); values (finite samples,
- * unit quaternions, unique joint ids, rig_compat_id) are the producer's: the
- * importer checks them once, with the node names its diagnostics can show --
- * including the half range of a row stored as FP16 (NT_ANM_FLAG_FP16_*). */
+ * finite and >= 0, a float-representable duration, q_bits 4..16); values
+ * (finite samples, unit quaternions, unique joint ids, rig_compat_id) are the
+ * producer's: the importer checks them once, with the node names its
+ * diagnostics can show. The clip encoder still asserts the two values its
+ * quantization needs to stay correct: a unit sampled quaternion and a finite
+ * T/S step. */
 void nt_builder_add_skin_binding(NtBuilderContext *ctx, const nt_skin_binding_t *binding, const char *resource_id);
-void nt_builder_add_clip(NtBuilderContext *ctx, const nt_skeletal_clip_t *clip, uint32_t flags, const char *resource_id);
+void nt_builder_add_clip(NtBuilderContext *ctx, const nt_skeletal_clip_t *clip, uint32_t q_bits, const char *resource_id);
 void nt_builder_encode_skeleton(const nt_skeletal_skeleton_t *skel, uint8_t **out, uint32_t *out_size);
 void nt_builder_encode_skin_binding(const nt_skin_binding_t *binding, uint8_t **out, uint32_t *out_size);
-void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t flags, uint8_t **out, uint32_t *out_size);
+void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uint8_t **out, uint32_t *out_size);
 
 /* Atlas geometry primitives live in nt_builder_atlas_geometry.h and are
  * called directly by tests. Vpack-internal test access is in nt_builder_atlas_vpack.c. */

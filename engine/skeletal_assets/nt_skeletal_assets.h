@@ -10,8 +10,7 @@
  * nt_skeletal_assets — the NSKL / NSKN / NANM adapters.
  *
  * Each activator asserts structure before allocating one owned buffer. NSKL
- * and NSKN copy their arrays; NANM decodes sampled rows into FP32 and normalizes
- * FP16 sampled quaternions once. Source pack bytes are not retained by this
+ * and NSKN copy their arrays; NANM decodes its quantized rows into FP32 once. Source pack bytes are not retained by this
  * module; blob retention follows the resource policy. No numeric values are
  * validated here: duration is used only to validate grid structure (skeletal
  * spec, Builder, codec, wire formats).
