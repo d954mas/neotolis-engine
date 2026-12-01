@@ -367,7 +367,7 @@ test.describe('cursor lock at DPR 2', () => {
       canvas.addEventListener('pointermove', function moved(event) {
         if (!event.movementX && !event.movementY) return;
         canvas.removeEventListener('pointermove', moved);
-        window.__cursorFrame = window.__nt!.input_poll(); // the app polled before this event, so the frame holds it alone
+        window.__cursorFrame = window.__nt!.input_poll(); // the app polled before this event, so the frame holds no other motion
         window.__cursorMovement = [event.movementX, event.movementY];
       });
     });

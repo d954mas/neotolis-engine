@@ -133,7 +133,7 @@ static nt_key_t glfw_key_to_nt(int key) {
 /* ---- GLFW Callbacks — each event applies to the next input frame as it arrives ---- */
 
 /* The mouse at a cursor position in window coordinates, with the held buttons. A locked cursor is
-   virtual and unbounded: the mouse stays at the framebuffer center and moves only relatively. */
+   virtual and unbounded: the pointer keeps its place and only the device motion counts. */
 static void mouse_at(double xpos, double ypos) {
     const bool locked = s_cursor_mode == NT_CURSOR_LOCKED;
     if (!locked) {

@@ -34,31 +34,33 @@ mouselook and NORMAL on Escape. Hidden mode only hides the cursor over the windo
 - `NT_MOUSE_UNLOCKED`: the mode is normal or hidden, or the browser ended or refused the lock.
 - `NT_MOUSE_LOCK_PENDING`: the locked mode waits. Native waits for window focus: a focus loss only
   pauses the lock. Web waits for a user gesture: a request asks at once while the page has
-  transient activation (the frame after a click), otherwise at the next mouse press or plain key
-  press on the canvas (not Escape, auto-repeat or a key with Shift, Ctrl, Alt or Meta).
+  transient activation (a few seconds after a click or key press), otherwise at the next mouse
+  press or plain key press on the canvas (not Escape, auto-repeat or a key with Shift, Ctrl, Alt or
+  Meta).
 - `NT_MOUSE_LOCKED`.
 
 On web, the browser owns the end of a lock. When it ends the lock (Escape, focus loss) or refuses a
-request made inside a gesture (no Pointer Lock API, an iframe without `allow-pointer-lock`), the
-mode returns to normal and the state reads `NT_MOUSE_UNLOCKED`; another LOCKED call asks again.
-Safari refuses a request made on activation alone, so there the lock takes the next click. The
-engine does not handle Escape.
+request made inside a gesture (an iframe without `allow-pointer-lock`), the mode returns to normal
+and the state reads `NT_MOUSE_UNLOCKED`; another LOCKED call asks again. A refused request made on
+activation alone keeps waiting for the next gesture: Safari grants a lock only inside a gesture
+handler, so there the lock takes the next click. A browser without the Pointer Lock API reads
+`NT_MOUSE_UNLOCKED` at once. The engine does not handle Escape.
 
 While locked, `pointers[0]` keeps the position it had when the lock began; its buttons and wheel
-work as usual, and it is active from the first mouse event. The game picks the aim point, usually the framebuffer center, for its raycast and
-for the pointer it passes to the UI.
+work as usual, and it is active from the first mouse event. The game picks the aim point, usually
+the framebuffer center, for its raycast and for the pointer it passes to the UI.
 
 `g_nt_input.mouse_relative_dx` and `mouse_relative_dy` carry the mouse device's displacement while
 the cursor is locked, accumulated per frame, right/down positive, and nothing from before the lock,
 so it never turns a locked camera. The frame in which the lock ends may still carry motion from
-before the end: read it while the state is `NT_MOUSE_LOCKED`. They are platform units, not framebuffer pixels, and the DPR
-does not scale them: browser movement units on web, raw motion where supported on native. The
-physical distance per unit differs between platforms, so the game owns the sensitivity.
+before the end: read it while the state is `NT_MOUSE_LOCKED`. They are platform units, not
+framebuffer pixels, and the DPR does not scale them: browser movement units on web, raw motion
+where supported on native. The physical distance per unit differs between platforms, so the game
+owns the sensitivity.
 
 Known limits: a lock taken by another element of the page, a canvas in a Shadow DOM, and a
 NORMAL→LOCKED switch before the browser has released the old lock or answered the old request are
-not handled. Native locks on
-Linux and macOS go through GLFW and were not tested.
+not handled. Native locks on Linux and macOS go through GLFW and were not tested.
 
 ## Keys
 

@@ -387,10 +387,8 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
     /* Disable browser touch gestures on canvas */
     canvas.style.touchAction = "none";
 
-    /* Cursor modes. Browsers grant a lock only inside a user gesture: a request asks at once while the
-       page has activation (the frame after a click), otherwise at the next mouse or key press on the
-       canvas. A refusal inside a gesture ends the mode; Safari refuses activation alone, so that one
-       waits for the next gesture. When the browser ends the lock, the mode returns to normal. */
+    /* Cursor modes: ask at once while the page has user activation, else at the next press on the canvas.
+       A refusal in a gesture ends the mode; one on activation alone (Safari) waits for the next gesture. */
     var wantLock = false;
     var pending = 0; /* the request in flight: 1 asked in a gesture, 2 on activation alone */
     function locked() {
