@@ -17,6 +17,7 @@ declare global {
   interface Window {
     __blurTouch?: InputSnapshot;
     __cursorFrame?: InputSnapshot;
+    __cursorAt?: [number, number];
     __nt?: {
       ready: boolean;
       input_buffer(): string;
@@ -379,18 +380,22 @@ test.describe('cursor lock at DPR 2', () => {
     expect([relativeX, relativeY]).toEqual([expectedX, expectedY]);
     expect([x, y]).toEqual([centerX, centerY]);
 
-    await page.evaluate(() => document.exitPointerLock());
-    await page.waitForFunction(() => !document.pointerLockElement);
+    // The first mouse event after the unlock places the mouse; Chromium on Linux sends one of its own.
     await page.evaluate(() => {
-      window.__nt!.input_poll();
-      document.addEventListener('pointermove', () => {
+      const canvas = document.querySelector('canvas')!;
+      canvas.addEventListener('pointermove', (event) => {
+        const rect = canvas.getBoundingClientRect();
         window.__cursorFrame = window.__nt!.input_poll();
+        window.__cursorAt = [(event.clientX - rect.left) * devicePixelRatio, (event.clientY - rect.top) * devicePixelRatio];
       }, { once: true });
+      document.exitPointerLock();
     });
+    await page.waitForFunction(() => !document.pointerLockElement);
     await page.mouse.move(150, 130);
-    const unlocked = await page.evaluate(() => window.__cursorFrame!);
+    await page.waitForFunction(() => window.__cursorFrame);
+    const [unlocked, at] = await page.evaluate(() => [window.__cursorFrame!, window.__cursorAt!] as const);
     expect(unlocked.lock).toBe(0); // the browser ended the lock: the mode is over
-    expect(unlocked.pointers[0]).toMatchObject({ x: 150 * dpr, y: 130 * dpr });
+    expect([unlocked.pointers[0].x, unlocked.pointers[0].y]).toEqual(at);
     expect([unlocked.dx, unlocked.dy, unlocked.relativeX, unlocked.relativeY]).toEqual([0, 0, 0, 0]);
   });
 });
