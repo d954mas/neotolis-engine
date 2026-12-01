@@ -236,7 +236,7 @@ typedef struct {
  * computed, not stepped.
  *
  * Sampled T/S lerp and sampled Q take the shortest-path normalized lerp, and a
- * grid time reproduces its stored block exactly. out is a caller-owned buffer
+ * grid time reproduces its decoded block exactly. out is a caller-owned buffer
  * of joint_count entries that must not overlap base. */
 void nt_skeletal_sample(const nt_skeletal_clip_t *clip, double time, nt_skeletal_trs_t *out);
 

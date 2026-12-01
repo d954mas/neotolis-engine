@@ -48,7 +48,7 @@
 #define GRID_COARSE 11U /* the 0.25 / 0.75 keys fall between grid samples (they are still quarter points) */
 #define SUBSAMPLES 3U
 #define QUARTER_PI 0.78539816339744830962 /* pi / 4: the half-angle of one 90 degree key step */
-#define Q_BITS 16U                        /* the fixture exports; the report test also runs at 8 */
+#define Q_BITS 16U                        /* precision of the fixture export */
 /* Quantization bounds at 16 bits: half the step of the widest extent (Joint2
  * T stays inside [0, 5), the Joint3 S row spans [1, 2]) plus a float ulp, and
  * |dq| = 2 sin(angle / 4) for the 141 deg / 32767 Q bound. */

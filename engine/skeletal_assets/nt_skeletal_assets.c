@@ -28,7 +28,8 @@ static struct {
 // #endregion
 
 // #region slots
-/* One final allocation for the caller to copy or decode into. */
+/* One malloc per asset: NSKL/NSKN views read their arrays in place and the
+ * clip decoder needs 4-aligned storage; malloc's alignment carries both. */
 static uint32_t skel_take_slot(uint32_t size) {
     const uint32_t id = nt_pool_alloc(&s_assets.pool);
     NT_ASSERT(id != 0 && "skeletal asset pool exhausted -- raise nt_skeletal_assets_init(max_assets)");

@@ -574,7 +574,7 @@ void nt_builder_decompose_trs(const float m[16], const char *name, nt_skeletal_t
  * views directly, for the importers themselves and for tests. Each add_* call
  * encodes and registers in one step, like add_blob; the encoders write
  * exactly the bytes the pack stores, caller frees the buffer, and the clip
- * import measures its own output through nt_builder_encode_clip.
+ * import measures its own output through nt_skeletal_clip_decode.
  *
  * The encoders assert structure (non-NULL arrays, counts, preorder, bounds
  * finite and >= 0, a float-representable duration, q_bits 4..16); values

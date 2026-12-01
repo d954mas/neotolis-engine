@@ -57,8 +57,9 @@ static const uint8_t k_q_index[N_Q][SAMPLES] = {{3, 2, 0}, {0xFD, 1, 3}, {0, 1, 
 static const uint16_t k_tables[N_T + N_Q + N_S] = {3, 1, 2, 0, 3, 1};
 // #endregion
 
-/* Decoded frame blocks: T0, T1, Q0, Q1, Q2, S. T/S values are exact; a Q
- * component is i / (sqrt2 * 32767), so 0.6 and 0.5 sit within 1.1e-5. */
+/* Decoded frame blocks: T0, T1, Q0, Q1, Q2, S. T/S values are exact; a stored
+ * Q component is within half a step (1.1e-5) of 0.6 / 0.5, and the rebuilt
+ * q[k] errs up to 1.5e-5. */
 static const float k_expected[SAMPLES][STRIDE] = {
     {32768.5F, -1.0F, 5.0F, -0.5F, 102.0F, 3.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.5F, 0.5F, -0.5F, 0.5F, 1.0F, 0.0F, 0.0F, 0.0F, 2.0F, 0.5F, 3.0F},
     {1.0F, -1.75F, 5.0F, 0.5F, 100.0F, 3.0F, -0.6F, 0.0F, 0.8F, 0.0F, -0.5F, 0.5F, 0.5F, -0.5F, 0.0F, 1.0F, 0.0F, 0.0F, 3.0F, 1.0F, 3.0F},

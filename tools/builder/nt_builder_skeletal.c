@@ -175,11 +175,9 @@ static uint8_t *clip_encode_ranges(const nt_skeletal_clip_t *clip, uint32_t n, s
     return rows;
 }
 
-/* Smallest-three of one sampled quaternion (format header): k is the first
- * largest |component| in x, y, z, w order, the quaternion is normalized in
- * double and negated so q[k] >= 0, and the other three are rounded half away
- * from zero to multiples of grid on the fixed NT_ANM_Q_MAX scale, clamped to
- * +-top. Returns k. */
+/* Smallest-three of one sample; returns k. The tie rule, double normalization,
+ * half-away rounding and +-top clamp are the format's (skeletal spec, Builder,
+ * codec, wire formats): they keep the payload hash deterministic. */
 static uint32_t clip_smallest_three(const float *qf, long grid, long top, uint16_t out[3]) {
     uint32_t k = 0;
     for (uint32_t c = 1; c < 4U; ++c) {

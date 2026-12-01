@@ -351,8 +351,8 @@ void nt_skeletal_override(const nt_skeletal_trs_t *base, const nt_skeletal_trs_t
 
 // #region clip decode
 /* Expands one delta-coded u16 stream: dst[i * stride] = lo + v * step, with v
- * the running wrapping sum, biased by 0x8000 into int16 for Q components.
- * Out of line and kept small: it runs once per stream at activation. */
+ * the running wrapping sum, sign-extended from int16 for Q components
+ * ((u ^ 0x8000) - 0x8000). Out of line to stay small: it runs at activation. */
 NT_NOINLINE static const uint8_t *clip_decode_stream(const uint8_t *rows, uint32_t samples, float *dst, size_t stride, float lo, float step, uint32_t bias) {
     uint16_t u = 0;
     for (uint32_t i = 0; i < samples; ++i) {
@@ -376,10 +376,8 @@ NT_NOINLINE static const uint8_t *clip_decode_ranges(const uint8_t *ranges, cons
 }
 
 /* Expands n smallest-three Q tracks into the quaternion lanes at q_blocks and
- * returns the end of their index bytes. The three stored components land in
- * lanes 0..2, then spread around k, which takes the root that makes the
- * quaternion unit (the three squares sum to at most 0.91 at the coarsest
- * q_bits). */
+ * returns the end of their index bytes. The three squares stay below 0.85 even
+ * at q_bits 4, so the root for lane k needs no clamp. */
 static const uint8_t *clip_decode_quats(const uint8_t *rows, uint32_t n, uint32_t samples, float *q_blocks, size_t stride) {
     for (size_t c = 0; c < (size_t)n * 3U; ++c) {
         rows = clip_decode_stream(rows, samples, q_blocks + ((c / 3U) * 4U) + (c % 3U), stride, 0.0F, 1.0F / (1.41421356237F * (float)NT_ANM_Q_MAX), 0x8000U);

@@ -109,7 +109,7 @@ Attributes: POSITION (required), NORMAL (optional), UV0 (optional), COLOR0 (opti
 
 Preferred data types: position float16 or float32, normals snorm8 packed, uv unorm16, colors uint8 normalized.
 
-Avoid runtime parsing/conversion of asset content — with explicit activation transforms: NANM quantized rows decode once to FP32, and the **wire → GPU transform** runs at mesh activation. The pack stores a
+Avoid runtime parsing/conversion of asset content — with explicit activation transforms: NANM quantized rows decode once to FP32, and the **wire → GPU transform** runs at mesh activation. For meshes, the pack stores a
 wire form chosen for HTTP gzip/brotli compressibility; `nt_gfx_activate_mesh`
 decodes it into the byte-exact GPU form before upload (precedent: basis
 texture transcoding). The transform is a fixed byte permutation plus an index

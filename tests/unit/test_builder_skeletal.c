@@ -612,6 +612,19 @@ void test_encode_clip_asserts_on_unquantizable_values(void) {
 
     TEST_ASSERT_NULL(payload);
 }
+
+void test_encode_clip_expanded_limit(void) {
+    nt_skeletal_clip_t clip;
+    fixture_clip(&clip);
+    uint8_t *payload = NULL;
+    uint32_t size = 0;
+    clip.sample_count = 400000000U;
+    clip.n_t = 1;
+    clip.n_q = 0;
+    clip.n_s = 0;
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "decoded clip exceeds 4 GB");
+    TEST_ASSERT_NULL(payload);
+}
 // #endregion
 
 // #region smallest-three
@@ -667,19 +680,6 @@ void test_encode_clip_smallest_three_round_trip(void) {
     }
 }
 // #endregion
-
-void test_encode_clip_expanded_limit(void) {
-    nt_skeletal_clip_t clip;
-    fixture_clip(&clip);
-    uint8_t *payload = NULL;
-    uint32_t size = 0;
-    clip.sample_count = 400000000U;
-    clip.n_t = 1;
-    clip.n_q = 0;
-    clip.n_s = 0;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "decoded clip exceeds 4 GB");
-    TEST_ASSERT_NULL(payload);
-}
 
 int main(void) {
     UNITY_BEGIN();
