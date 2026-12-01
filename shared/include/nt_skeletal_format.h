@@ -82,11 +82,11 @@ typedef struct {
  * a memcpy, so no array needs alignment):
  *
  *   float    base[joint_count][10]     local pose AoS t[3] q[4] s[3]
- *   float    t_range[n_t][6]           lo xyz, then step xyz
- *   float    s_range[n_s][6]
+ *   float    t_range[n_t][3][2]        {lo, step} per component
+ *   float    s_range[n_s][3][2]
  *   uint16_t t_rows[n_t][3][S]         u, delta-coded over time
+ *   uint16_t s_rows[n_s][3][S]
  *   uint16_t q_rows[n_q][3][S]         int16 two's complement, delta-coded
- *   uint16_t s_rows[n_s][3][S]         u, delta-coded over time
  *   uint8_t  q_index[n_q][S]           dropped component k in the low 2 bits
  *   uint16_t t_joint[n_t], q_joint[n_q], s_joint[n_s]
  *

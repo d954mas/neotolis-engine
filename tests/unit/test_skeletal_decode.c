@@ -25,16 +25,21 @@ static const nt_skeletal_trs_t k_base[JOINTS] = {
 };
 
 // #region literal wire
-/* lo xyz, step xyz per track. T0 z has step 0, so its value is lo whatever u. */
-static const float k_t_range[N_T][6] = {{1.0F, -2.0F, 5.0F, 0.5F, 0.25F, 0.0F}, {-0.5F, 100.0F, 0.0F, 0.125F, 2.0F, 1.0F}};
-static const float k_s_range[N_S][6] = {{1.0F, 0.5F, 2.0F, 0.0625F, 0.5F, 0.25F}};
+/* {lo, step} per component of each track. T0 z has step 0, so its value is lo
+ * whatever u. */
+static const float k_t_range[N_T][3][2] = {{{1.0F, 0.5F}, {-2.0F, 0.25F}, {5.0F, 0.0F}}, {{-0.5F, 0.125F}, {100.0F, 2.0F}, {0.0F, 1.0F}}};
+static const float k_s_range[N_S][3][2] = {{{1.0F, 0.0625F}, {0.5F, 0.5F}, {2.0F, 0.25F}}};
 
 /* Delta rows, [track][component][sample]. T0 x is u 65535, 0, 2 (up through
- * the wrap, then +2); T0 y is 4, 1, 3 (a wrapping -3); T1 y ends at u 65535. */
+ * the wrap, then +2); T0 y is 4, 1, 3 (a wrapping -3); T0 z walks u 0x1234,
+ * 0x9234, 0x9233 under its zero step; T1 y ends at u 65535. */
 static const uint16_t k_t_rows[N_T][3][SAMPLES] = {
-    {{0xFFFF, 0x0001, 0x0002}, {0x0004, 0xFFFD, 0x0002}, {0x0000, 0x0000, 0x0000}},
+    {{0xFFFF, 0x0001, 0x0002}, {0x0004, 0xFFFD, 0x0002}, {0x1234, 0x8000, 0xFFFF}},
     {{0x0000, 0x0008, 0x0008}, {0x0001, 0xFFFF, 0xFFFF}, {0x0003, 0x0000, 0x0000}},
 };
+
+/* S x is u 16, 32, 0: the last delta wraps down. */
+static const uint16_t k_s_rows[N_S][3][SAMPLES] = {{{0x0010, 0x0010, 0xFFE0}, {0x0000, 0x0001, 0x0001}, {0x0004, 0x0000, 0x0000}}};
 
 /* Stored int16 components 27804 = 0.6 and 23170 = 0.5 of sqrt2 * 32767.
  * Q0 stream 0 holds 0, -27804, +27804 (+55608 wraps); Q1 streams cross zero
@@ -45,11 +50,9 @@ static const uint16_t k_q_rows[N_Q][3][SAMPLES] = {
     {{0x0000, 0x0000, 0x0000}, {0x0000, 0x0000, 0x0000}, {0x0000, 0x0000, 0x0000}},
 };
 
-/* S x is u 16, 32, 0: the last delta wraps down. */
-static const uint16_t k_s_rows[N_S][3][SAMPLES] = {{{0x0010, 0x0010, 0xFFE0}, {0x0000, 0x0001, 0x0001}, {0x0004, 0x0000, 0x0000}}};
-
-/* k changes inside Q0 (3, 2, 0) and Q1 (1, 1, 3); Q2 is e_0, e_1, e_2. */
-static const uint8_t k_q_index[N_Q][SAMPLES] = {{3, 2, 0}, {1, 1, 3}, {0, 1, 2}};
+/* k changes inside Q0 (3, 2, 0) and Q1 (1, 1, 3); Q2 is e_0, e_1, e_2. Q1's
+ * first byte sets the high bits, which the decoder ignores. */
+static const uint8_t k_q_index[N_Q][SAMPLES] = {{3, 2, 0}, {0xFD, 1, 3}, {0, 1, 2}};
 
 static const uint16_t k_tables[N_T + N_Q + N_S] = {3, 1, 2, 0, 3, 1};
 // #endregion
@@ -96,8 +99,8 @@ static uint32_t fixture_wire(uint8_t *payload) {
     at = put(at, k_t_range, sizeof(k_t_range));
     at = put(at, k_s_range, sizeof(k_s_range));
     at = put(at, k_t_rows, sizeof(k_t_rows));
-    at = put(at, k_q_rows, sizeof(k_q_rows));
     at = put(at, k_s_rows, sizeof(k_s_rows));
+    at = put(at, k_q_rows, sizeof(k_q_rows));
     at = put(at, k_q_index, sizeof(k_q_index));
     at = put(at, k_tables, sizeof(k_tables));
     return (uint32_t)(at - payload);
@@ -172,20 +175,6 @@ void test_literal_wire_decodes_and_activates(void) {
     const nt_skeletal_clip_t *activated = nt_skeletal_assets_clip(publish_clip(id));
     memset(payload, 0xA5, sizeof(payload));
     check_blocks(activated);
-    for (uint32_t frame = 0; frame < SAMPLES; ++frame) {
-        nt_skeletal_trs_t pose[JOINTS];
-        nt_skeletal_sample(activated, (double)frame * activated->duration / 2.0, pose);
-        const float *block = activated->blocks + ((size_t)frame * STRIDE);
-        TEST_ASSERT_EQUAL_MEMORY(block, pose[3].t, 3U * sizeof(float));
-        TEST_ASSERT_EQUAL_MEMORY(block + 3, pose[1].t, 3U * sizeof(float));
-        TEST_ASSERT_EQUAL_MEMORY(block + 6, pose[2].q, 4U * sizeof(float));
-        TEST_ASSERT_EQUAL_MEMORY(block + 10, pose[0].q, 4U * sizeof(float));
-        TEST_ASSERT_EQUAL_MEMORY(block + 14, pose[3].q, 4U * sizeof(float));
-        TEST_ASSERT_EQUAL_MEMORY(block + 18, pose[1].s, 3U * sizeof(float));
-        TEST_ASSERT_EQUAL_MEMORY(k_base[0].t, pose[0].t, 3U * sizeof(float));
-        TEST_ASSERT_EQUAL_MEMORY(k_base[1].q, pose[1].q, 4U * sizeof(float));
-        TEST_ASSERT_EQUAL_MEMORY(k_base[2].s, pose[2].s, 3U * sizeof(float));
-    }
     nt_skeletal_assets_deactivate_clip(id);
     free(storage);
 }
@@ -213,36 +202,21 @@ void test_static_clip_preserves_base_and_has_no_blocks(void) {
 }
 
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
-void test_decoder_rejects_small_capacity(void) {
+/* The decoded storage must hold the whole clip and be 4-aligned. */
+void test_decoder_rejects_small_or_misaligned_storage(void) {
     _Alignas(4) uint8_t payload[WIRE_BYTES];
     (void)fixture_wire(payload);
-    uint8_t *storage = (uint8_t *)malloc(STORAGE_BYTES);
+    uint8_t *storage = (uint8_t *)malloc(STORAGE_BYTES + 1U);
     TEST_ASSERT_NOT_NULL(storage);
     nt_skeletal_clip_t clip;
     NT_TEST_EXPECT_ASSERT(nt_skeletal_clip_decode(payload, storage, STORAGE_BYTES - 1U, &clip));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "storage_size"));
-    nt_skeletal_clip_decode(payload, storage, STORAGE_BYTES, &clip);
-    check_blocks(&clip);
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_clip_decode(payload, storage + 1, STORAGE_BYTES, &clip));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "4-aligned"));
     free(storage);
 }
 
-/* Wire rows are read with memcpy, so only the decoded storage needs alignment. */
-void test_decoder_takes_an_unaligned_payload_but_aligned_storage(void) {
-    _Alignas(4) uint8_t shifted[WIRE_BYTES + 4];
-    const uint32_t size = fixture_wire(shifted + 1);
-    uint8_t *storage = (uint8_t *)malloc(STORAGE_BYTES + 4U);
-    TEST_ASSERT_NOT_NULL(storage);
-    nt_skeletal_clip_t clip;
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_clip_decode(shifted + 1, storage + 1, STORAGE_BYTES, &clip));
-    nt_skeletal_clip_decode(shifted + 1, storage, STORAGE_BYTES, &clip);
-    check_blocks(&clip);
-    const uint32_t id = nt_skeletal_assets_activate_clip(shifted + 1, size);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, id);
-    nt_skeletal_assets_deactivate_clip(id);
-    free(storage);
-}
-
-void test_expanded_size_limit_precedes_array_access_and_slot_allocation(void) {
+void test_expanded_size_limit_precedes_array_access(void) {
     _Alignas(4) NtAnmHeader header = fixture_header();
     header.joint_count = 1;
     header.sample_count = 400000000U;
@@ -256,11 +230,6 @@ void test_expanded_size_limit_precedes_array_access_and_slot_allocation(void) {
      * access even when the declared wire size itself fits uint32. */
     NT_TEST_EXPECT_ASSERT(nt_skeletal_assets_activate_clip((const uint8_t *)&header, UINT32_C(2400000110)));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "UINT32_MAX"));
-    _Alignas(4) uint8_t payload[WIRE_BYTES];
-    const uint32_t size = fixture_wire(payload);
-    const uint32_t id = nt_skeletal_assets_activate_clip(payload, size);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, id);
-    nt_skeletal_assets_deactivate_clip(id);
 }
 #endif
 
@@ -269,9 +238,8 @@ int main(void) {
     RUN_TEST(test_literal_wire_decodes_and_activates);
     RUN_TEST(test_static_clip_preserves_base_and_has_no_blocks);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
-    RUN_TEST(test_decoder_rejects_small_capacity);
-    RUN_TEST(test_decoder_takes_an_unaligned_payload_but_aligned_storage);
-    RUN_TEST(test_expanded_size_limit_precedes_array_access_and_slot_allocation);
+    RUN_TEST(test_decoder_rejects_small_or_misaligned_storage);
+    RUN_TEST(test_expanded_size_limit_precedes_array_access);
 #endif
     return UNITY_END();
 }

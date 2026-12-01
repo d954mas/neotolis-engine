@@ -9,8 +9,8 @@
  * Encoders from the runtime views to the NSKL / NSKN / NANM payloads. The wire
  * headers go out as packed structs. NANM sampled rows are quantized
  * (nt_skeletal_format.h); base poses remain FP32. The encoders assert
- * structure; values are the importer's contract, except the two the clip
- * quantization needs (nt_builder_internal.h).
+ * structure; values are the importer's contract, except the clip codec's
+ * one limit (a T/S range that decodes to finite floats).
  */
 
 /* Every field of these payloads is little-endian and every array is copied as
@@ -144,9 +144,10 @@ static uint16_t clip_range_u(float v, float lo, float step) {
     return (uint16_t)u;
 }
 
-/* Writes n range tracks starting at lane of every frame block: lo/step per
+/* Writes n range tracks starting at lane of every frame block: {lo, step} per
  * component into ranges, the wrapping u16 deltas of u into rows. step comes
- * from a double extent so finite endpoints cannot overflow it. */
+ * from a double extent; the assert is the codec's limit, a range whose top
+ * would decode past float (e.g. -3e38..3e38). */
 static uint8_t *clip_encode_ranges(const nt_skeletal_clip_t *clip, uint32_t n, size_t stride, size_t lane, uint8_t *ranges, uint8_t *rows) {
     for (uint32_t r = 0; r < n; ++r) {
         for (uint32_t c = 0; c < 3U; ++c) {
@@ -157,10 +158,10 @@ static uint8_t *clip_encode_ranges(const nt_skeletal_clip_t *clip, uint32_t n, s
                 lo = fminf(lo, v[(size_t)i * stride]);
                 hi = fmaxf(hi, v[(size_t)i * stride]);
             }
-            const float step = (float)(((double)hi - (double)lo) / 65535.0);
-            NT_BUILD_ASSERT(nt_builder_finite(step) && "clip T/S row range is not finite");
-            memcpy(ranges + ((((size_t)r * 6U) + c) * sizeof(float)), &lo, sizeof(float));
-            memcpy(ranges + ((((size_t)r * 6U) + 3U + c) * sizeof(float)), &step, sizeof(float));
+            const float lo_step[2] = {lo, (float)(((double)hi - (double)lo) / 65535.0)};
+            const float step = lo_step[1];
+            NT_BUILD_ASSERT(nt_builder_finite(lo + (65535.0F * step)) && "clip T/S row range does not decode to finite floats");
+            memcpy(ranges + (((size_t)r * 3U) + c) * sizeof(lo_step), lo_step, sizeof(lo_step));
             uint16_t prev = 0;
             for (uint32_t i = 0; i < clip->sample_count; ++i) {
                 const uint16_t u = clip_range_u(v[(size_t)i * stride], lo, step);
@@ -175,11 +176,11 @@ static uint8_t *clip_encode_ranges(const nt_skeletal_clip_t *clip, uint32_t n, s
 }
 
 /* Smallest-three of one sampled quaternion (format header): k is the first
- * largest |component| in x, y, z, w order, the quaternion is negated so
- * q[k] >= 0, and the other three are rounded half away from zero to multiples
- * of grid on the fixed NT_ANM_Q_MAX scale, clamped to +-top. Returns k. */
+ * largest |component| in x, y, z, w order, the quaternion is normalized in
+ * double and negated so q[k] >= 0, and the other three are rounded half away
+ * from zero to multiples of grid on the fixed NT_ANM_Q_MAX scale, clamped to
+ * +-top. Returns k. */
 static uint32_t clip_smallest_three(const float *qf, long grid, long top, uint16_t out[3]) {
-    NT_BUILD_ASSERT(nt_builder_unit_quat(qf) && "clip sampled quaternion is not unit");
     uint32_t k = 0;
     for (uint32_t c = 1; c < 4U; ++c) {
         if (fabsf(qf[c]) > fabsf(qf[k])) {
@@ -201,9 +202,10 @@ static uint32_t clip_smallest_three(const float *qf, long grid, long top, uint16
     return k;
 }
 
-/* Writes the Q rows: three delta-coded component streams and one index byte
- * per sample of each track. */
-static void clip_encode_quats(const nt_skeletal_clip_t *clip, uint32_t q_bits, size_t stride, uint8_t *rows, uint8_t *q_index) {
+/* Writes the Q rows (three delta-coded component streams per track), then one
+ * index byte per sample of each track; returns the end of the index bytes. */
+static uint8_t *clip_encode_quats(const nt_skeletal_clip_t *clip, uint32_t q_bits, size_t stride, uint8_t *rows) {
+    uint8_t *q_index = rows + ((size_t)clip->n_q * 3U * clip->sample_count * sizeof(uint16_t));
     const uint32_t samples = clip->sample_count;
     const long grid = 1L << (16U - q_bits);
     const long top = (NT_ANM_Q_MAX / grid) * grid;
@@ -220,6 +222,7 @@ static void clip_encode_quats(const nt_skeletal_clip_t *clip, uint32_t q_bits, s
             }
         }
     }
+    return q_index + ((size_t)clip->n_q * clip->sample_count);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_BUILD_ASSERT expansions dominate the count
@@ -277,11 +280,8 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
     uint8_t *s_range = t_range + ((size_t)clip->n_t * 6U * sizeof(float));
     w = s_range + ((size_t)clip->n_s * 6U * sizeof(float));
     w = clip_encode_ranges(clip, clip->n_t, stride, 0, t_range, w);
-    const size_t q_rows_size = (size_t)clip->n_q * 3U * clip->sample_count * sizeof(uint16_t);
-    uint8_t *q_index = w + q_rows_size + ((size_t)clip->n_s * 3U * clip->sample_count * sizeof(uint16_t));
-    clip_encode_quats(clip, q_bits, stride, w, q_index);
-    w = clip_encode_ranges(clip, clip->n_s, stride, ((size_t)3U * clip->n_t) + ((size_t)4U * clip->n_q), s_range, w + q_rows_size);
-    w += (size_t)clip->n_q * clip->sample_count;
+    w = clip_encode_ranges(clip, clip->n_s, stride, ((size_t)3U * clip->n_t) + ((size_t)4U * clip->n_q), s_range, w);
+    w = clip_encode_quats(clip, q_bits, stride, w);
     if (clip->n_t != 0) {
         memcpy(w, clip->t_joint, (size_t)clip->n_t * sizeof(uint16_t));
         w += (size_t)clip->n_t * sizeof(uint16_t);

@@ -240,14 +240,10 @@ typedef struct {
  * of joint_count entries that must not overlap base. */
 void nt_skeletal_sample(const nt_skeletal_clip_t *clip, double time, nt_skeletal_trs_t *out);
 
-/* Decodes a structurally validated NANM payload of nt_anm_size(header) bytes
- * into caller-owned storage of at least nt_anm_decoded_size(header) bytes,
- * 4-aligned (asserted, like the capacity) and disjoint from the payload. No
- * allocation, table-index or numeric validation. Base and tables keep their
- * bits; quantized rows expand to FP32, and a decoded quaternion may sit in
- * either hemisphere from one sample to the next. out borrows storage until its
- * owner changes or frees it; the payload is not retained. Builder measurements
- * use this same decoder. */
+/* Decodes a structurally validated NANM payload into caller-owned storage of
+ * at least nt_anm_decoded_size(header) bytes, 4-aligned (both asserted) and
+ * disjoint from the payload (not asserted); out borrows storage. Skeletal
+ * spec, Runtime clip layout. */
 void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t storage_size, nt_skeletal_clip_t *out);
 // #endregion
 

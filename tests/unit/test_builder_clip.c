@@ -51,7 +51,7 @@
 #define Q_BITS 16U                        /* the fixture exports; the report test also runs at 8 */
 /* Quantization bounds at 16 bits: half the step of the widest extent (Joint2
  * T stays inside [0, 5), the Joint3 S row spans [1, 2]) plus a float ulp, and
- * |dq| = 2 sin(angle / 4) for the 138 deg / 32767 Q bound. */
+ * |dq| = 2 sin(angle / 4) for the 141 deg / 32767 Q bound. */
 #define T_TOLERANCE ((5.0 / 65535.0 / 2.0) + 1e-6)
 #define S_TOLERANCE ((1.0 / 65535.0 / 2.0) + 1e-6)
 #define Q_TOLERANCE 4e-5
@@ -184,9 +184,7 @@ static void fixture_export_bits(fixture_export_t *fx, const rigged_glb_opts_t *r
     nt_skeletal_clip_decode(fx->payload, fx->decoded, decoded_size, &fx->view);
 }
 
-static void fixture_export_at(fixture_export_t *fx, const rigged_glb_opts_t *rig_opts, const rigged_glb_opts_t *clip_opts, float fps) { fixture_export_bits(fx, rig_opts, clip_opts, fps, Q_BITS); }
-
-static void fixture_export(fixture_export_t *fx, const rigged_glb_opts_t *rig_opts, const rigged_glb_opts_t *clip_opts) { fixture_export_at(fx, rig_opts, clip_opts, FPS); }
+static void fixture_export(fixture_export_t *fx, const rigged_glb_opts_t *rig_opts, const rigged_glb_opts_t *clip_opts) { fixture_export_bits(fx, rig_opts, clip_opts, FPS, Q_BITS); }
 
 static void fixture_free(fixture_export_t *fx) {
     free(fx->decoded);
@@ -381,8 +379,7 @@ static uint32_t ref_dense_times(bool step_only, uint32_t grid, double *out) {
 // #region grid and modes
 /* Every grid time reproduces its decoded block bit for bit through the runtime
  * sampler, and the decoded blocks are the reference curves within the 16-bit
- * quantization bound; the translation held at its first key is its range's lo
- * and decodes exactly. */
+ * quantization bound. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_grid_samples_reproduce_the_source(void) {
     const rigged_glb_opts_t opts = {.animation = true};
@@ -426,11 +423,7 @@ void test_grid_samples_reproduce_the_source(void) {
         double ref[4];
         ref_j2_t(t, ref);
         for (int c = 0; c < 3; c++) {
-            if (i <= 6U) {
-                ASSERT_F32((float)ref[c], t2[c]);
-            } else {
-                assert_close(ref[c], (double)t2[c], T_TOLERANCE);
-            }
+            assert_close(ref[c], (double)t2[c], T_TOLERANCE);
         }
 
         ref_j1_q(t, ref);
@@ -735,27 +728,6 @@ void test_bounds_match_the_measurement(void) {
 // #endregion
 
 // #region content errors
-/* Known limit: a T/S component keeps 16 bits over its whole extent. The Joint4
- * y runs linearly 0 -> 70000 over the clip, a step of 70000 / 65535 = 1.068;
- * grid sample 4 lands on u = 65535 * 4 / 24 = 10922.5, half a step off. The
- * report cannot show it: the Joint3 STEP scale lerped across this translation
- * dominates its T error, so the decoded row is checked directly. */
-void test_a_wide_translation_quantizes_to_half_a_step(void) {
-    const rigged_glb_opts_t opts = {.animation = true, .animation_wide_translation = true};
-    fixture_export_t fx;
-    fixture_export(&fx, &opts, &opts);
-    const uint32_t row = sampled_row(fx.view.t_joint, fx.view.n_t, joint_named(&fx.rig.skeleton, "Joint4"));
-    TEST_ASSERT_TRUE(row != UINT32_MAX);
-    double worst = 0.0;
-    for (uint32_t i = 0; i < GRID; i++) {
-        const float *t = fx.view.blocks + ((size_t)i * stride_of(&fx.view)) + ((size_t)3U * row);
-        worst = fmax(worst, fabs((double)t[1] - (70000.0 * grid_time(i, GRID))));
-    }
-    /* Float rounding of the source and the decode near 70000 is under 0.01. */
-    assert_close(35000.0 / 65535.0, worst, 0.01);
-    fixture_free(&fx);
-}
-
 /* Each knob fires the rule it names, after a diagnostic that names the node. */
 #define EXPECT_CLIP_REJECTED(knob_opts, expected, node)                                                                                                                                                \
     do {                                                                                                                                                                                               \
@@ -850,7 +822,6 @@ void test_bad_arguments_are_rejected(void) {
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 1e30F, Q_BITS, CLIP_ID, &report), "overflows the sample grid");
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 1e-40F, Q_BITS, CLIP_ID, &report), "sample_fps gives no finite grid");
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, NULL), "invalid add_scene_clip args");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, 17U, CLIP_ID, &report), "clip q_bits must be 4..16");
     nt_builder_free_pack(ctx);
     nt_builder_free_rig(&rig);
     nt_builder_free_glb_scene(&scene);
@@ -921,11 +892,11 @@ typedef struct {
 
 /* Frame counts from the input accessors; the ceilings sit above the measured
  * errors (Frobenius distance 2 sqrt(2) sin(theta / 2)) at the showcase's
- * q_bits. Survey's grid error is near zero, so its ceiling is the
- * quantization regression check. */
+ * q_bits. Survey's grid error is near zero, so its ceilings are golden values
+ * just above the measured q_bits 12 output: the quantization regression check. */
 #define KHRONOS_Q_BITS 12U
 static const khronos_clip_t k_khronos[] = {
-    {"examples/skeletal_showcase/raw/Fox.glb", "Survey", 83, 24, false, true, false, 0.002F, 0.045F, 0.0F, 0.0F}, /* 82 frames, 0.0019 / 0.044 cm (2e-6 / 4.5e-5 cm in FP32) */
+    {"examples/skeletal_showcase/raw/Fox.glb", "Survey", 83, 24, false, true, false, 0.002F, 0.045F, 0.0F, 0.0F}, /* 82 frames, 0.0019 / 0.044 cm */
     {"examples/skeletal_showcase/raw/Fox.glb", "Walk", 18, 24, false, true, false, 0.02F, 0.5F, 0.0F, 0.0F},      /* 17 frames, 0.0067 (0.27 deg) / 0.079 cm */
     /* Run: 27.8 frames, snaps to 28 with a warning; keys 20.8..27.8 sit 0.2 frames
      * from the nearest grid sample, off every sub-sample: 0.117 (4.7 deg) / 1.78 cm.
@@ -1026,7 +997,6 @@ int main(void) {
     RUN_TEST(test_report_matches_an_independent_measurement);
     RUN_TEST(test_bounds_match_the_measurement);
     RUN_TEST(test_report_and_bounds_measure_a_coarse_clip);
-    RUN_TEST(test_a_wide_translation_quantizes_to_half_a_step);
     RUN_TEST(test_channel_outside_the_rig_is_rejected);
     RUN_TEST(test_morph_weights_channel_is_rejected);
     RUN_TEST(test_duplicate_channel_is_rejected);

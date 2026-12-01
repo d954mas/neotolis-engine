@@ -507,7 +507,6 @@ static void clip_dense_pass(clip_pass_t *p, uint32_t n_grid, float duration) {
 void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, float sample_fps, uint32_t q_bits, const char *resource_id,
                                nt_builder_clip_report_t *report) {
     NT_BUILD_ASSERT(ctx && scene && rig && resource_id && report && "invalid add_scene_clip args");
-    NT_BUILD_ASSERT(q_bits >= 4U && q_bits <= 16U && "clip q_bits must be 4..16");
     const cgltf_data *data = (const cgltf_data *)scene->_internal;
     NT_BUILD_ASSERT(data && "add_scene_clip: scene is not parsed");
     if (!nt_builder_finite(sample_fps) || !(sample_fps > 0.0F)) {
@@ -680,7 +679,8 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
 
     // #region measure
     /* The encoded bytes are read back through the runtime's own decoder, so
-     * the report measures what the game will sample, not a builder mirror. */
+     * the report and bounds measure what the game will sample, not a builder
+     * mirror; the bounds are then written into this same payload. */
     uint8_t *payload = NULL;
     uint32_t payload_size = 0;
     nt_builder_encode_clip(&clip, q_bits, &payload, &payload_size);
@@ -691,7 +691,6 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
     NT_BUILD_ASSERT(decoded && "add_scene_clip: alloc failed (OOM)");
     nt_skeletal_clip_t view;
     nt_skeletal_clip_decode(payload, decoded, decoded_size, &view);
-    free(payload);
 
     memset(report, 0, sizeof(*report));
     report->sample_count = clip.sample_count;
@@ -719,10 +718,11 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
     free(pass.local_rt);
     free(decoded);
 
-    clip.r_joints = nt_builder_round_up(pass.r_joints);
-    clip.r_root = nt_builder_round_up(pass.r_root);
-    clip.s_max = nt_builder_round_up(pass.s_max);
-    nt_builder_add_clip(ctx, &clip, q_bits, resource_id);
+    header.r_joints = nt_builder_round_up(pass.r_joints);
+    header.r_root = nt_builder_round_up(pass.r_root);
+    header.s_max = nt_builder_round_up(pass.s_max);
+    memcpy(payload, &header, sizeof(header));
+    nt_builder_add_entry(ctx, resource_id, NT_BUILD_ASSET_CLIP, NULL, payload, payload_size, nt_hash64(payload, payload_size).value);
     // #endregion
 
     free(blocks);

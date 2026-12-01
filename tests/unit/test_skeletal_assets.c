@@ -144,7 +144,7 @@ static nt_skin_binding_t fixture_binding(void) {
 #define CLIP_STRIDE 17
 #define CLIP_Q_BITS 16U
 /* Quantization bounds at 16 bits: half the step of the widest T/S extent (4),
- * plus a float ulp; |dq| = 2 sin(angle / 4) for the 138 deg / 32767 Q bound. */
+ * plus a float ulp; |dq| = 2 sin(angle / 4) for the 141 deg / 32767 Q bound. */
 #define T_S_TOLERANCE ((4.0F / 65535.0F / 2.0F) + 1e-6F)
 #define Q_TOLERANCE 4e-5F
 

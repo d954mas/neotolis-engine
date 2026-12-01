@@ -580,9 +580,8 @@ void nt_builder_decompose_trs(const float m[16], const char *name, nt_skeletal_t
  * finite and >= 0, a float-representable duration, q_bits 4..16); values
  * (finite samples, unit quaternions, unique joint ids, rig_compat_id) are the
  * producer's: the importer checks them once, with the node names its
- * diagnostics can show. The clip encoder still asserts the two values its
- * quantization needs to stay correct: a unit sampled quaternion and a finite
- * T/S step. */
+ * diagnostics can show. The clip encoder also asserts its codec's one limit:
+ * every T/S range decodes to finite floats. */
 void nt_builder_add_skin_binding(NtBuilderContext *ctx, const nt_skin_binding_t *binding, const char *resource_id);
 void nt_builder_add_clip(NtBuilderContext *ctx, const nt_skeletal_clip_t *clip, uint32_t q_bits, const char *resource_id);
 void nt_builder_encode_skeleton(const nt_skeletal_skeleton_t *skel, uint8_t **out, uint32_t *out_size);
