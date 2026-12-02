@@ -385,27 +385,9 @@ static void call_text(const fi_frame_t *fr, const nt_gfx_event_t *e, char *buf, 
 /* A request's render target 0 is the default framebuffer; other zero fields are left out, as in the capture text. */
 static bool shows_zero(const nt_gfx_capture_field_t *field, bool request) { return request && field->meaning == NT_GFX_MEANING_HANDLE && field->sub == NT_GFX_OBJECT_RENDER_TARGET; }
 
-static void u32_field_text(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_gfx_capture_field_t *field, uint32_t v, bool request, bool draw, char *buf, size_t size, size_t *at) {
-    char text[FI_ALIAS_LEN + 16];
-    if (field->meaning == NT_GFX_MEANING_BOOL) {
-        if (v != 0) {
-            appendf(buf, size, at, " %s", field->name);
-        }
-    } else if (field->meaning == NT_GFX_MEANING_GL_NAME && v != 0) {
-        gl_name_text(fr, e, field->offset, v, text, sizeof(text));
-        appendf(buf, size, at, " %s=%s", field->name, text);
-    } else if (field->meaning == NT_GFX_MEANING_HANDLE && draw) { /* a draw's vertex input: the row's second name */
-        value_text(fr, field->meaning, field->sub, v, text, sizeof(text));
-        appendf(buf, size, at, " %s", text);
-    } else if (v != 0 || shows_zero(field, request)) {
-        value_text(fr, field->meaning, field->sub, v, text, sizeof(text));
-        appendf(buf, size, at, " %s=%s", field->name, text);
-    }
-}
-
-/* A float list without its trailing zeros, "[0]" when all are; returns the values it kept. A -0 stays: Compare
- * tells the lists apart by their bits. */
-static uint32_t float_list(const unsigned char *p, uint32_t capacity, char *buf, size_t size) {
+/* A float list without its trailing zeros, "[0]" when all are. A -0 stays: Compare tells the lists apart by
+ * their bits. */
+static void float_list(const unsigned char *p, uint32_t capacity, char *buf, size_t size) {
     float values[8];
     uint32_t count = capacity < 8U ? capacity : 8U;
     memcpy(values, p, (size_t)count * sizeof(float));
@@ -419,7 +401,6 @@ static uint32_t float_list(const unsigned char *p, uint32_t capacity, char *buf,
         appendf(buf, size, &at, ",%s", float_text(values[i], real));
     }
     appendf(buf, size, &at, "]");
-    return count;
 }
 
 /* A field's value as a reader names it, zero and false included: Compare prints both sides of a change. */
@@ -460,11 +441,11 @@ static void field_value(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_
         (void)snprintf(buf, size, "%s", flag ? "true" : "false");
         return;
     case NT_GFX_FIELD_F32S:
-        (void)float_list(p, field->size, buf, size);
+        float_list(p, field->size, buf, size);
         return;
     case NT_GFX_FIELD_STR:
         memcpy(&v, p, sizeof(v));
-        fi_one_line(fr->view.strings + v, text, sizeof(text) - 2U, FI_TEXT_QUOTED);
+        (void)fi_one_line(fr->view.strings + v, text, sizeof(text) - 2U, FI_TEXT_QUOTED);
         (void)snprintf(buf, size, "\"%s\"", text);
         return;
     case NT_GFX_FIELD_U32S:
@@ -473,52 +454,26 @@ static void field_value(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_
     (void)snprintf(buf, size, "?");
 }
 
-/* One data field, named and decoded. */
+/* One data field, named and decoded: left out when all its bits are zero (a -0 shows), a flag by its name
+ * alone, a draw's vertex input bare: the row's second name. */
 static void field_text(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_gfx_capture_field_t *field, bool request, bool draw, char *buf, size_t size, size_t *at) {
-    const unsigned char *p = (const unsigned char *)e + field->offset;
-    uint32_t v = 0;
-    uint64_t wide = 0;
-    float real = 0.0F;
-    bool flag = false;
-    char value[FI_ALIAS_LEN];
-    bool zero = false;
-    switch ((nt_gfx_field_type_t)field->type) {
-    case NT_GFX_FIELD_U32:
-        memcpy(&v, p, sizeof(v));
-        u32_field_text(fr, e, field, v, request, draw, buf, size, at);
-        return;
-    case NT_GFX_FIELD_U32S:
-        return; /* issued calls only: call_text */
-    case NT_GFX_FIELD_U64:
-        memcpy(&wide, p, sizeof(wide));
-        zero = wide == 0;
-        break;
-    case NT_GFX_FIELD_F32:
-        memcpy(&real, p, sizeof(real));
-        zero = real == 0.0F;
-        break;
-    case NT_GFX_FIELD_BOOL:
-        memcpy(&flag, p, sizeof(flag));
-        zero = !flag;
-        break;
-    case NT_GFX_FIELD_F32S:
-        zero = float_list(p, field->size, value, sizeof(value)) == 0;
-        break;
-    case NT_GFX_FIELD_I32:
-    case NT_GFX_FIELD_STR:
-        memcpy(&v, p, sizeof(v));
-        zero = v == 0;
-        break;
+    static const unsigned char k_zero[64];
+    const size_t bytes = nt_gfx_capture_field_bytes(field);
+    NT_ASSERT(bytes <= sizeof(k_zero));
+    const bool bare = field->meaning == NT_GFX_MEANING_HANDLE && draw;
+    const bool zero = memcmp((const unsigned char *)e + field->offset, k_zero, bytes) == 0;
+    if (field->type == NT_GFX_FIELD_U32S || (zero && !bare && !shows_zero(field, request))) {
+        return; /* a GL call's arguments: call_text */
     }
-    if (zero) {
-        return;
-    }
-    if (field->type == NT_GFX_FIELD_BOOL) {
-        appendf(buf, size, at, " %s", field->name);
-        return;
-    }
+    char value[FI_ALIAS_LEN + 16];
     field_value(fr, e, field, value, sizeof(value));
-    appendf(buf, size, at, " %s=%s", field->name, value);
+    if (field->meaning == NT_GFX_MEANING_BOOL || field->type == NT_GFX_FIELD_BOOL) {
+        appendf(buf, size, at, " %s", field->name);
+    } else if (bare) {
+        appendf(buf, size, at, " %s", value);
+    } else {
+        appendf(buf, size, at, " %s=%s", field->name, value);
+    }
 }
 
 /* The record's data fields by the capture field table, named and decoded; only: the one field to print, NULL for
@@ -537,92 +492,94 @@ static void fields_text(const fi_frame_t *fr, const nt_gfx_event_t *e, const cha
     }
 }
 
-/* A note field's value, a handle as its alias. */
-static void note_value(const fi_frame_t *fr, const nt_gfx_event_t *e, char value[FI_ALIAS_LEN]) {
+/* A string of the frame, whole, on one line. */
+static void string_text(const fi_frame_t *fr, nt_gfx_capture_string_t s, fi_text_t mode, char *buf, size_t size, size_t *at) {
+    *at += fi_one_line(fr->view.strings + s, *at < size ? buf + *at : NULL, *at < size ? size - *at : 0U, mode);
+}
+
+/* A note field's value: a string whole and quoted, a handle as its alias. */
+static void note_value(const fi_frame_t *fr, const nt_gfx_event_t *e, char *buf, size_t size, size_t *at) {
+    char value[FI_ALIAS_LEN];
     switch (e->field.type) {
     case NT_GFX_NOTE_U32:
-        (void)snprintf(value, FI_ALIAS_LEN, "%u", e->field.value.u32);
+        appendf(buf, size, at, "%u", e->field.value.u32);
         break;
     case NT_GFX_NOTE_I32:
-        (void)snprintf(value, FI_ALIAS_LEN, "%d", e->field.value.i32);
+        appendf(buf, size, at, "%d", e->field.value.i32);
         break;
     case NT_GFX_NOTE_U64:
-        (void)snprintf(value, FI_ALIAS_LEN, "%llu", (unsigned long long)e->field.value.u64);
+        appendf(buf, size, at, "%llu", (unsigned long long)e->field.value.u64);
         break;
     case NT_GFX_NOTE_F32:
-        (void)float_text(e->field.value.f32, value);
+        appendf(buf, size, at, "%s", float_text(e->field.value.f32, value));
         break;
-    case NT_GFX_NOTE_STR: {
-        char text[FI_ALIAS_LEN - 2U];
-        fi_one_line(fr->view.strings + e->field.value.str, text, sizeof(text), FI_TEXT_QUOTED);
-        (void)snprintf(value, FI_ALIAS_LEN, "\"%s\"", text);
+    case NT_GFX_NOTE_STR:
+        appendf(buf, size, at, "\"");
+        string_text(fr, e->field.value.str, FI_TEXT_QUOTED, buf, size, at);
+        appendf(buf, size, at, "\"");
         break;
-    }
     case NT_GFX_NOTE_HANDLE:
-        value_text(fr, NT_GFX_MEANING_HANDLE, (uint8_t)e->field.value.handle.kind, e->field.value.handle.id, value, FI_ALIAS_LEN);
+        value_text(fr, NT_GFX_MEANING_HANDLE, (uint8_t)e->field.value.handle.kind, e->field.value.handle.id, value, sizeof(value));
+        appendf(buf, size, at, "%s", value);
         break;
     }
 }
 
-/* What a note field holds: its key and value. */
-static void note_field_text(const fi_frame_t *fr, const nt_gfx_event_t *e, char *buf, size_t size, size_t *at) {
-    char key[64];
-    char value[FI_ALIAS_LEN];
-    fi_one_line(fr->view.strings + e->field.key, key, sizeof(key), FI_TEXT_TOKEN);
-    note_value(fr, e, value);
-    appendf(buf, size, at, "NOTE_FIELD %s=%s", key, value);
-}
+static void row_text(const fi_frame_t *frame, uint32_t record, const char *only, char *buf, size_t size, size_t *at);
 
-static void row_text(const fi_frame_t *frame, uint32_t record, const char *only, char *buf, size_t size);
-
-void fi_row_text(const fi_frame_t *frame, uint32_t record, char *buf, size_t size) { row_text(frame, record, NULL, buf, size); }
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void row_text(const fi_frame_t *frame, uint32_t record, const char *only, char *buf, size_t size) {
-    const nt_gfx_event_t *e = &frame->view.events[record];
+void fi_row_text(const fi_frame_t *frame, uint32_t record, char *buf, size_t size) {
     size_t at = 0;
     buf[0] = '\0';
-    if (e->kind == NT_GFX_EVENT_NOTE_FIELD) {
-        note_field_text(frame, e, buf, size, &at);
+    row_text(frame, record, NULL, buf, size, &at);
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void row_text(const fi_frame_t *frame, uint32_t record, const char *only, char *buf, size_t size, size_t *at) {
+    const nt_gfx_event_t *e = &frame->view.events[record];
+    if (e->kind == NT_GFX_EVENT_NOTE_FIELD) { /* its key and value */
+        appendf(buf, size, at, "NOTE_FIELD ");
+        string_text(frame, e->field.key, FI_TEXT_TOKEN, buf, size, at);
+        appendf(buf, size, at, "=");
+        note_value(frame, e, buf, size, at);
         return;
     }
     if (e->kind > NT_GFX_EVENT_ARGUMENT) { /* notes and markers: their captured line is their text */
         const char *line = NULL;
         const size_t len = fi_record_text(frame, record, &line);
-        appendf(buf, size, &at, "%.*s", (int)len, line);
+        appendf(buf, size, at, "%.*s", (int)len, line);
         return;
     }
     if (e->kind == NT_GFX_EVENT_BACKEND) {
-        call_text(frame, e, buf, size, &at);
+        call_text(frame, e, buf, size, at);
         return;
     }
     if (e->kind == NT_GFX_EVENT_SKIP && e->detail != 0) { /* a cache skip: the call it left out, then its key's fields */
-        appendf(buf, size, &at, "%s cache", nt_gfx_gl_call_name(e->detail));
-        fields_text(frame, e, only, buf, size, &at);
+        appendf(buf, size, at, "%s cache", nt_gfx_gl_call_name(e->detail));
+        fields_text(frame, e, only, buf, size, at);
         return;
     }
     if (e->kind != NT_GFX_EVENT_OP) {
-        appendf(buf, size, &at, "%s ", nt_gfx_event_kind_name((uint32_t)e->kind));
+        appendf(buf, size, at, "%s ", nt_gfx_event_kind_name((uint32_t)e->kind));
     }
-    appendf(buf, size, &at, "%s", nt_gfx_operation_name(e->operation));
+    appendf(buf, size, at, "%s", nt_gfx_operation_name(e->operation));
     if (e->object_kind != NT_GFX_OBJECT_NONE) {
         char alias[FI_ALIAS_LEN];
         value_text(frame, NT_GFX_MEANING_HANDLE, e->object_kind, e->object, alias, sizeof(alias));
-        appendf(buf, size, &at, " %s", alias);
+        appendf(buf, size, at, " %s", alias);
     }
     if (e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_STATE) {
-        appendf(buf, size, &at, " %s", nt_gfx_object_kind_name(e->detail));
+        appendf(buf, size, at, " %s", nt_gfx_object_kind_name(e->detail));
     } else if (e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_STATE) {
-        appendf(buf, size, &at, " %s", e->detail == NT_GFX_INITIAL_BACKEND ? "BACKEND" : "FRONTEND");
+        appendf(buf, size, at, " %s", e->detail == NT_GFX_INITIAL_BACKEND ? "BACKEND" : "FRONTEND");
     }
-    fields_text(frame, e, only, buf, size, &at);
+    fields_text(frame, e, only, buf, size, at);
     if (e->kind == NT_GFX_EVENT_OP && (e->operation == NT_GFX_OP_DRAW_INSTANCED || e->operation == NT_GFX_OP_DRAW_INDEXED_INSTANCED)) {
-        appendf(buf, size, &at, " x%u", e->data.draw.instances);
+        appendf(buf, size, at, " x%u", e->data.draw.instances);
     } else if ((e->operation == NT_GFX_OP_SCISSOR_ENABLE || e->operation == NT_GFX_OP_GPU_TIMING) && !e->data.toggle.on) {
-        appendf(buf, size, &at, " off");
+        appendf(buf, size, at, " off");
     }
     if (e->kind == NT_GFX_EVENT_INITIAL && e->result == NT_GFX_RESULT_UNKNOWN) {
-        appendf(buf, size, &at, " unknown");
+        appendf(buf, size, at, " unknown");
     }
 }
 
@@ -713,7 +670,9 @@ static const char *slot_field(const fi_frame_t *fr, uint32_t call, uint32_t reco
 
 void fi_state_value(const fi_frame_t *frame, const fi_state_line_t *line, uint32_t record, char *buf, size_t size) {
     const char *only = line->gl ? slot_field(frame, line->call, record) : NULL;
-    row_text(frame, record, only, buf, size);
+    size_t at = 0;
+    buf[0] = '\0';
+    row_text(frame, record, only, buf, size, &at);
     if (only != NULL && strchr(buf, '=') == NULL) {
         (void)snprintf(buf + strlen(buf), size - strlen(buf), " %s=0", only); /* a zero field prints nothing on its own */
     }
@@ -775,6 +734,20 @@ uint32_t fi_state_lines(const fi_frame_t *frame, const fi_state_view_t *view, bo
 // #endregion
 
 // #region output
+/* Room for n more characters and the terminator. */
+static void grow(fi_out_t *out, size_t n) {
+    size_t cap = out->cap > 0 ? out->cap : 4096U;
+    while (cap < out->len + n + 1U) {
+        cap *= 2U;
+    }
+    if (cap != out->cap) {
+        char *text = (char *)realloc(out->text, cap);
+        NT_ASSERT(text != NULL);
+        out->text = text;
+        out->cap = cap;
+    }
+}
+
 static void put(fi_out_t *out, const char *fmt, ...) NT_PRINTF_ATTR(2, 3);
 static void put(fi_out_t *out, const char *fmt, ...) {
     va_list args;
@@ -784,14 +757,7 @@ static void put(fi_out_t *out, const char *fmt, ...) {
     const size_t room = out->cap - out->len;
     const int n = vsnprintf(out->cap > 0 ? out->text + out->len : NULL, room, fmt, args);
     if (n > 0 && (size_t)n >= room) { /* it did not fit: grow, then format again */
-        size_t cap = out->cap > 0 ? out->cap : 4096U;
-        while (cap < out->len + (size_t)n + 1U) {
-            cap *= 2U;
-        }
-        char *text = (char *)realloc(out->text, cap);
-        NT_ASSERT(text != NULL);
-        out->text = text;
-        out->cap = cap;
+        grow(out, (size_t)n);
         (void)vsnprintf(out->text + out->len, out->cap - out->len, fmt, again);
     }
     out->len += n > 0 ? (size_t)n : 0U;
@@ -992,199 +958,147 @@ static void change_head(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_
     }
 }
 
+/* A delta's capture field table entry; both records of a delta share the table. */
+static const nt_gfx_capture_field_t *delta_field(const fi_frame_t *a, const fi_delta_t *d) {
+    const nt_gfx_capture_field_t *f = NULL;
+    (void)nt_gfx_capture_fields(&a->view.events[d->a], &f);
+    return &f[d->field];
+}
+
 static const char *const k_note_types[] = {"U32", "I32", "U64", "F32", "STR", "HANDLE"};
 _Static_assert(sizeof(k_note_types) / sizeof(k_note_types[0]) == NT_GFX_NOTE_HANDLE + 1, "every note type has a name");
 
-/* One side of a changed note field: its type too when the other side's differs (U32 1 -> I32 1), a string
- * whole, since two may differ past any cut. */
-static void note_change(const fi_frame_t *fr, const nt_gfx_event_t *e, bool typed, char *buf, size_t size, size_t *at) {
-    if (typed) {
-        appendf(buf, size, at, "%s ", k_note_types[e->field.type]);
-    }
-    if (e->field.type != NT_GFX_NOTE_STR) {
-        char value[FI_ALIAS_LEN];
-        note_value(fr, e, value);
-        appendf(buf, size, at, "%s", value);
-        return;
-    }
-    const char *s = fr->view.strings + e->field.value.str;
-    const size_t cap = (strlen(s) * 4U) + 6U; /* fi_one_line: \xNN per byte at most, its margin */
-    char *line = (char *)malloc(cap);
-    NT_ASSERT(line != NULL);
-    fi_one_line(s, line, cap, FI_TEXT_QUOTED);
-    appendf(buf, size, at, "\"%s\"", line);
-    free(line);
-}
-
-/* `name A -> B` for the changed fields of record i of A and j of B (one shape; changed: fi_field_changes),
- * joined by sep. */
-static void field_changes_text(const fi_frame_t *a, uint32_t i, const fi_frame_t *b, uint32_t j, const uint8_t *changed, uint32_t n, const char *sep, char *buf, size_t size, size_t *at) {
-    const nt_gfx_event_t *e = &a->view.events[i];
-    const nt_gfx_event_t *f = &b->view.events[j];
-    const nt_gfx_capture_field_t *field = NULL;
-    (void)nt_gfx_capture_fields(e, &field);
-    char name[64];
-    char x[FI_ALIAS_LEN + 16];
-    char y[FI_ALIAS_LEN + 16];
-    for (uint32_t k = 0; k < n; k++) {
-        appendf(buf, size, at, "%s", k > 0 ? sep : "");
-        switch (changed[k]) {
-        case FI_FIELD_OBJECT:
-            value_text(a, NT_GFX_MEANING_HANDLE, e->object_kind, e->object, x, sizeof(x));
-            value_text(b, NT_GFX_MEANING_HANDLE, f->object_kind, f->object, y, sizeof(y));
-            appendf(buf, size, at, "obj %s -> %s", x, y);
-            break;
-        case FI_FIELD_DETAIL:
-            appendf(buf, size, at, "detail %u -> %u", e->detail, f->detail);
-            break;
-        case FI_FIELD_VALUE: {
-            const bool typed = e->field.type != f->field.type;
-            fi_one_line(a->view.strings + e->field.key, name, sizeof(name), FI_TEXT_TOKEN);
-            appendf(buf, size, at, "%s ", name);
-            note_change(a, e, typed, buf, size, at);
-            appendf(buf, size, at, " -> ");
-            note_change(b, f, typed, buf, size, at);
-            break;
-        }
-        default:
-            field_value(a, e, &field[changed[k]], x, sizeof(x));
-            field_value(b, f, &field[changed[k]], y, sizeof(y));
-            appendf(buf, size, at, "%s %s -> %s", field[changed[k]].name, x, y);
-            break;
-        }
-    }
-}
-
-/* A record request r wrote, named by its kind and its place among the request's records of that kind:
- * ARGUMENT[1], ATTRIBUTE[0], CREATE. */
-static void item_name(const fi_frame_t *fr, uint32_t r, uint32_t i, char *buf, size_t size) {
+/* One side of a changed field; a note value whose type changed names its type (U32 1 -> I32 1). */
+static void side_text(const fi_frame_t *fr, uint32_t i, uint8_t field, const nt_gfx_capture_field_t *entry, bool typed, char *buf, size_t size, size_t *at) {
     const nt_gfx_event_t *e = &fr->view.events[i];
-    const bool argument = e->kind == NT_GFX_EVENT_ARGUMENT;
-    if (!argument && e->operation == NT_GFX_OP_CREATE) {
-        (void)snprintf(buf, size, "CREATE");
+    char value[FI_ALIAS_LEN + 16];
+    if (field == FI_FIELD_VALUE) {
+        if (typed) {
+            appendf(buf, size, at, "%s ", k_note_types[e->field.type]);
+        }
+        note_value(fr, e, buf, size, at);
         return;
     }
-    uint32_t place = 0;
-    fi_items_t it = fi_items(fr, r, fr, r);
-    uint32_t k = FI_NONE;
-    uint32_t same = FI_NONE;
-    while (fi_items_next(&it, &k, &same) && k != i) {
-        place += fr->view.events[k].kind == e->kind && fr->view.events[k].operation == e->operation ? 1U : 0U;
+    if (entry != NULL) {
+        field_value(fr, e, entry, value, sizeof(value));
+    } else { /* the object */
+        value_text(fr, NT_GFX_MEANING_HANDLE, e->object_kind, e->object, value, sizeof(value));
     }
-    (void)snprintf(buf, size, "%s[%u]", argument ? "ARGUMENT" : nt_gfx_operation_name(e->operation), place);
+    appendf(buf, size, at, "%s", value);
 }
 
-/* The records two paired requests wrote that differ: per field, or whole when one side has none or a record
- * of another kind in its place. */
-static void items_text(const fi_frame_t *a, const fi_diff_row_t *row, const fi_frame_t *b, char *buf, size_t size, size_t *at, const char **sep) {
-    fi_items_t it = fi_items(a, row->a, b, row->b);
-    uint32_t i = FI_NONE;
-    uint32_t j = FI_NONE;
-    char text[400];
-    while (fi_items_next(&it, &i, &j)) {
-        const bool paired = i != FI_NONE && j != FI_NONE && fi_same_shape(a, i, b, j);
-        uint8_t changed[FI_FIELD_CHANGES];
-        const uint32_t n = paired ? fi_field_changes(a, i, b, j, changed) : 0U;
-        if (paired && n == 0) {
-            continue;
-        }
-        if (paired) {
-            appendf(buf, size, at, "%s", *sep);
-            if (a->view.events[i].kind != NT_GFX_EVENT_NOTE_FIELD) {
-                item_name(a, row->a, i, text, sizeof(text));
-                appendf(buf, size, at, "%s: ", text);
-            }
-            field_changes_text(a, i, b, j, changed, n, ", ", buf, size, at);
-        }
-        if (!paired && i != FI_NONE) {
-            fi_row_text(a, i, text, sizeof(text));
-            appendf(buf, size, at, "%s-%s", *sep, text);
-            *sep = "; ";
-        }
-        if (!paired && j != FI_NONE) {
-            fi_row_text(b, j, text, sizeof(text));
-            appendf(buf, size, at, "%s+%s", *sep, text);
-        }
-        *sep = "; ";
+/* A changed field of a record a request wrote names the record first: ARGUMENT[1]:, ATTRIBUTE[0]:, CREATE:; a
+ * note field's key names it. Then `name A -> B`. */
+static void delta_text(const fi_frame_t *a, const fi_frame_t *b, const fi_delta_t *d, bool item, char *buf, size_t size, size_t *at) {
+    const nt_gfx_event_t *e = &a->view.events[d->a];
+    if (item && e->kind == NT_GFX_EVENT_ARGUMENT) {
+        appendf(buf, size, at, "ARGUMENT[%u]: ", d->place);
+    } else if (item && e->operation == NT_GFX_OP_ATTRIBUTE) {
+        appendf(buf, size, at, "%s[%u]: ", nt_gfx_operation_name(e->operation), d->place);
+    } else if (item && e->kind != NT_GFX_EVENT_NOTE_FIELD) {
+        appendf(buf, size, at, "CREATE: ");
     }
+    const nt_gfx_capture_field_t *entry = d->field < FI_FIELD_OBJECT ? delta_field(a, d) : NULL;
+    if (d->field == FI_FIELD_VALUE) {
+        string_text(a, e->field.key, FI_TEXT_TOKEN, buf, size, at);
+    } else {
+        appendf(buf, size, at, "%s", entry != NULL ? entry->name : "obj");
+    }
+    const bool typed = d->field == FI_FIELD_VALUE && e->field.type != b->view.events[d->b].field.type;
+    appendf(buf, size, at, " ");
+    side_text(a, d->a, d->field, entry, typed, buf, size, at);
+    appendf(buf, size, at, " -> ");
+    side_text(b, d->b, d->field, entry, typed, buf, size, at);
 }
 
-size_t fi_change_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_row_t *row, char *buf, size_t size) {
+size_t fi_change_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *diff, const fi_diff_row_t *row, char *buf, size_t size) {
     size_t at = 0;
-    buf[0] = '\0';
+    if (size > 0) {
+        buf[0] = '\0';
+    }
     const char *sep = "";
     change_head(a, b, row, buf, size, &at, &sep);
-    if ((row->change & FI_CHANGE_ARGS) != 0) {
-        uint8_t changed[FI_FIELD_CHANGES];
-        const uint32_t n = fi_field_changes(a, row->a, b, row->b, changed);
-        appendf(buf, size, &at, "%s", sep);
-        field_changes_text(a, row->a, b, row->b, changed, n, "; ", buf, size, &at);
+    for (uint32_t k = 0; k < row->deltas; k++) {
+        const fi_delta_t *d = &diff->delta[row->delta + k];
+        if (d->a == FI_NONE || d->b == FI_NONE) {
+            appendf(buf, size, &at, "%s%c", sep, d->a == FI_NONE ? '+' : '-');
+            row_text(d->a == FI_NONE ? b : a, d->a == FI_NONE ? d->b : d->a, NULL, buf, size, &at);
+            sep = "; ";
+            continue;
+        }
+        const bool item = d->a != row->a;
+        const bool more = item && k > 0 && d[-1].a == d->a && d[-1].b == d->b; /* another field of that record */
+        appendf(buf, size, &at, "%s", more ? ", " : sep);
+        delta_text(a, b, d, item && !more, buf, size, &at);
         sep = "; ";
-    }
-    if ((row->change & FI_CHANGE_ITEMS) != 0) {
-        items_text(a, row, b, buf, size, &at, &sep);
     }
     return at;
 }
 
-/* A changed pair whose only differences, besides its result, merge break and GL-call count, are integer fields
- * read as stored: their names and signed deltas. */
-typedef struct {
-    uint32_t count;
-    const char *name[FI_FIELD_CHANGES];
-    int64_t delta[FI_FIELD_CHANGES];
-} shift_t;
-
-static bool shift_of(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_row_t *row, shift_t *s) {
-    if (row->kind != FI_DIFF_CHANGED || (row->change & FI_CHANGE_ITEMS) != 0 || (row->change & FI_CHANGE_ARGS) == 0) {
+/* A request field's signed change, read as stored; false for a field that is not a plain integer, or a change
+ * no int64 holds (0 -> UINT64_MAX is not -1). */
+static bool int_delta(const fi_frame_t *a, const fi_frame_t *b, const fi_delta_t *d, int64_t *out) {
+    const nt_gfx_capture_field_t *f = NULL;
+    if (d->field >= nt_gfx_capture_fields(&a->view.events[d->a], &f) || f[d->field].meaning != NT_GFX_MEANING_PLAIN) {
+        return false; /* the object */
+    }
+    const unsigned char *pa = (const unsigned char *)&a->view.events[d->a] + f[d->field].offset;
+    const unsigned char *pb = (const unsigned char *)&b->view.events[d->b] + f[d->field].offset;
+    uint32_t xa = 0;
+    uint32_t xb = 0;
+    uint64_t wa = 0;
+    uint64_t wb = 0;
+    switch ((nt_gfx_field_type_t)f[d->field].type) {
+    case NT_GFX_FIELD_U32:
+    case NT_GFX_FIELD_I32:
+        memcpy(&xa, pa, sizeof(xa));
+        memcpy(&xb, pb, sizeof(xb));
+        *out = f[d->field].type == NT_GFX_FIELD_I32 ? (int64_t)(int32_t)xb - (int32_t)xa : (int64_t)xb - (int64_t)xa;
+        return true;
+    case NT_GFX_FIELD_U64: {
+        memcpy(&wa, pa, sizeof(wa));
+        memcpy(&wb, pb, sizeof(wb));
+        const uint64_t apart = wb >= wa ? wb - wa : wa - wb;
+        if (apart > (uint64_t)INT64_MAX) {
+            return false;
+        }
+        *out = wb >= wa ? (int64_t)apart : -(int64_t)apart;
+        return true;
+    }
+    default:
         return false;
     }
-    const nt_gfx_event_t *e = &a->view.events[row->a];
-    const nt_gfx_event_t *f = &b->view.events[row->b];
-    uint8_t changed[FI_FIELD_CHANGES];
-    s->count = fi_field_changes(a, row->a, b, row->b, changed);
-    const nt_gfx_capture_field_t *field = NULL;
-    const uint32_t fields = nt_gfx_capture_fields(e, &field);
-    for (uint32_t k = 0; k < s->count; k++) {
-        if (changed[k] >= fields) { /* the object or detail */
+}
+
+/* A changed pair that may fold: besides its result, merge break and GL calls, only its own integer fields
+ * changed. */
+static bool shiftable(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *diff, const fi_diff_row_t *row) {
+    if (row->kind != FI_DIFF_CHANGED || (row->change & FI_CHANGE_ITEMS) != 0) {
+        return false;
+    }
+    int64_t v = 0;
+    for (uint32_t k = 0; k < row->deltas; k++) {
+        if (!int_delta(a, b, &diff->delta[row->delta + k], &v)) {
             return false;
         }
-        const nt_gfx_capture_field_t *x = &field[changed[k]];
-        if (x->meaning != NT_GFX_MEANING_PLAIN || (x->type != NT_GFX_FIELD_U32 && x->type != NT_GFX_FIELD_I32 && x->type != NT_GFX_FIELD_U64)) {
-            return false;
-        }
-        const unsigned char *pe = (const unsigned char *)e + x->offset;
-        const unsigned char *pf = (const unsigned char *)f + x->offset;
-        if (x->type == NT_GFX_FIELD_U64) {
-            uint64_t va = 0;
-            uint64_t vb = 0;
-            memcpy(&va, pe, sizeof(va));
-            memcpy(&vb, pf, sizeof(vb));
-            const uint64_t apart = vb >= va ? vb - va : va - vb;
-            if (apart > (uint64_t)INT64_MAX) { /* no signed delta holds it: 0 -> UINT64_MAX is not -1 */
-                return false;
-            }
-            s->delta[k] = vb >= va ? (int64_t)apart : -(int64_t)apart;
-        } else {
-            uint32_t va = 0;
-            uint32_t vb = 0;
-            memcpy(&va, pe, sizeof(va));
-            memcpy(&vb, pf, sizeof(vb));
-            s->delta[k] = x->type == NT_GFX_FIELD_I32 ? (int64_t)(int32_t)vb - (int32_t)va : (int64_t)vb - (int64_t)va;
-        }
-        s->name[k] = x->name;
     }
     return true;
 }
 
-/* Whether two changed pairs differ alike: the same fields by the same amounts, the same result, merge break and
- * GL-call changes. */
-static bool same_shift(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_row_t *x, const shift_t *sx, const fi_diff_row_t *y, const shift_t *sy) {
-    if (x->change != y->change || sx->count != sy->count) {
+/* Whether two foldable pairs changed alike: one operation, the same fields by the same amounts, the same result,
+ * merge break and GL-call changes. */
+static bool same_shift(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *diff, const fi_diff_row_t *x, const fi_diff_row_t *y) {
+    if (x->change != y->change || x->deltas != y->deltas || a->view.events[x->a].operation != a->view.events[y->a].operation) {
         return false;
     }
-    for (uint32_t k = 0; k < sx->count; k++) {
-        if (strcmp(sx->name[k], sy->name[k]) != 0 || sx->delta[k] != sy->delta[k]) {
+    for (uint32_t k = 0; k < x->deltas; k++) {
+        const fi_delta_t *dx = &diff->delta[x->delta + k];
+        const fi_delta_t *dy = &diff->delta[y->delta + k];
+        int64_t vx = 0;
+        int64_t vy = 0;
+        (void)int_delta(a, b, dx, &vx);
+        (void)int_delta(a, b, dy, &vy);
+        if (strcmp(delta_field(a, dx)->name, delta_field(a, dy)->name) != 0 || vx != vy) {
             return false;
         }
     }
@@ -1204,8 +1118,7 @@ fi_fold_t fi_fold(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *dif
     if (end > r) {
         return end - r >= 3U ? (fi_fold_t){.kind = FI_FOLD_SAME, .end = end, .count = end - r} : one;
     }
-    shift_t first;
-    if (!shift_of(a, b, &diff->row[r], &first)) {
+    if (!shiftable(a, b, diff, &diff->row[r])) {
         return one;
     }
     uint32_t n = 1;
@@ -1215,8 +1128,7 @@ fi_fold_t fi_fold(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *dif
         if (row->kind == FI_DIFF_SAME) {
             continue;
         }
-        shift_t s;
-        if (!shift_of(a, b, row, &s) || !same_shift(a, b, &diff->row[r], &first, row, &s)) {
+        if (!shiftable(a, b, diff, row) || !same_shift(a, b, diff, &diff->row[r], row)) {
             break;
         }
         end = k + 1U;
@@ -1225,18 +1137,22 @@ fi_fold_t fi_fold(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *dif
     return n >= 3U ? (fi_fold_t){.kind = FI_FOLD_SHIFT, .end = end, .count = n} : one;
 }
 
-void fi_shift_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_row_t *row, char *buf, size_t size) {
+size_t fi_shift_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *diff, const fi_diff_row_t *row, char *buf, size_t size) {
     size_t at = 0;
-    buf[0] = '\0';
+    if (size > 0) {
+        buf[0] = '\0';
+    }
     const char *sep = "";
-    shift_t s;
-    const bool shift = shift_of(a, b, row, &s);
-    NT_ASSERT(shift && "frame inspector: shift text of a row fi_fold does not fold");
-    for (uint32_t k = 0; k < s.count; k++) {
-        appendf(buf, size, &at, "%s%s %+lld", sep, s.name[k], (long long)s.delta[k]);
+    for (uint32_t k = 0; k < row->deltas; k++) {
+        const fi_delta_t *d = &diff->delta[row->delta + k];
+        int64_t v = 0;
+        const bool shift = int_delta(a, b, d, &v);
+        NT_ASSERT(shift && "frame inspector: shift text of a row fi_fold does not fold");
+        appendf(buf, size, &at, "%s%s %+lld", sep, delta_field(a, d)->name, (long long)v);
         sep = "; ";
     }
     change_head(a, b, row, buf, size, &at, &sep);
+    return at;
 }
 
 bool fi_group_has_work(const fi_frame_t *frame, uint32_t group) {
@@ -1696,7 +1612,15 @@ static void compare_numbers(const fi_frame_t *a, const fi_frame_t *b, const fi_d
     put(out, "differ %u  # numbers and group lines above\n", differ);
 }
 
-static void put_diff_row(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_row_t *r, fi_out_t *out) {
+/* A pair's text whole: sized first, then written in place. */
+typedef size_t pair_text_fn(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *diff, const fi_diff_row_t *row, char *buf, size_t size);
+static void put_pair_text(fi_out_t *out, pair_text_fn *text, const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *d, const fi_diff_row_t *row) {
+    const size_t n = text(a, b, d, row, NULL, 0);
+    grow(out, n);
+    out->len += text(a, b, d, row, out->text + out->len, n + 1U);
+}
+
+static void put_diff_row(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *d, const fi_diff_row_t *r, fi_out_t *out) {
     char ra[16] = "-";
     char rb[16] = "-";
     if (r->a != FI_NONE) {
@@ -1707,20 +1631,12 @@ static void put_diff_row(const fi_frame_t *a, const fi_frame_t *b, const fi_diff
     }
     char body[600];
     fi_row_text(r->b != FI_NONE ? b : a, r->b != FI_NONE ? r->b : r->a, body, sizeof(body));
-    char line[1024] = "";
-    char *change = line;
+    put(out, "%c %-7s %-7s %s", "=~-+"[r->kind], ra, rb, body);
     if (r->kind == FI_DIFF_CHANGED) {
-        const size_t len = fi_change_text(a, b, r, line, sizeof(line));
-        if (len >= sizeof(line)) { /* every change prints: a long one again, in a buffer that holds it */
-            change = (char *)malloc(len + 1U);
-            NT_ASSERT(change != NULL);
-            (void)fi_change_text(a, b, r, change, len + 1U);
-        }
+        put(out, "  # ");
+        put_pair_text(out, fi_change_text, a, b, d, r);
     }
-    put(out, "%c %-7s %-7s %s%s%s\n", "=~-+"[r->kind], ra, rb, body, change[0] != '\0' ? "  # " : "", change);
-    if (change != line) {
-        free(change);
-    }
+    put(out, "\n");
 }
 
 /* A group's commands side by side; runs of three or more same rows, and of three or more requests that changed
@@ -1745,11 +1661,11 @@ static bool compare_group(const fi_frame_t *a, const fi_frame_t *b, const fi_dif
             if (f.kind == FI_FOLD_SAME) {
                 put(out, "= %u same  # @%u..@%u in A, @%u..@%u in B\n", f.count, lo->a, hi->a, lo->b, hi->b);
             } else if (f.kind == FI_FOLD_SHIFT) {
-                char shift[256];
-                fi_shift_text(a, b, lo, shift, sizeof(shift));
-                put(out, "~ %u requests: %s  # @%u..@%u in A, @%u..@%u in B\n", f.count, shift, lo->a, hi->a, lo->b, hi->b);
+                put(out, "~ %u requests: ", f.count);
+                put_pair_text(out, fi_shift_text, a, b, d, lo);
+                put(out, "  # @%u..@%u in A, @%u..@%u in B\n", lo->a, hi->a, lo->b, hi->b);
             } else {
-                put_diff_row(a, b, lo, out);
+                put_diff_row(a, b, d, lo, out);
             }
             r = f.end;
         }

@@ -32,7 +32,10 @@ void setUp(void) {
     nt_gfx_begin_frame();
 }
 
+static void reset_compare_bodies(void);
+
 void tearDown(void) {
+    reset_compare_bodies();
     fi_file_close(&s_file);
     nt_gfx_shutdown();
     nt_gfx_fake_reset();
@@ -695,7 +698,7 @@ static void test_compare_aligns_requests_and_names_changes(void) {
     for (uint32_t r = 0; r < d.row_count; r++) {
         TEST_ASSERT_EQUAL_UINT8(d.row[r].b == find_kind(b, NT_GFX_EVENT_NOTE, 0) ? FI_CHANGE_ITEMS : 0, d.row[r].change);
         if (d.row[r].kind == FI_DIFF_CHANGED) {
-            fi_change_text(a, b, &d.row[r], change, sizeof(change));
+            fi_change_text(a, b, &d, &d.row[r], change, sizeof(change));
             TEST_ASSERT_EQUAL_STRING("n 3 -> 4", change);
         }
     }
@@ -711,15 +714,17 @@ static void test_compare_aligns_requests_and_names_changes(void) {
     TEST_ASSERT_EQUAL_STRING("~=======", letters);
     for (uint32_t r = 0; r < d.row_count; r++) {
         if (d.row[r].kind == FI_DIFF_CHANGED) {
-            fi_change_text(a, b, &d.row[r], change, sizeof(change));
+            fi_change_text(a, b, &d, &d.row[r], change, sizeof(change));
             TEST_ASSERT_EQUAL_STRING("+NOTE_FIELD page=2", change);
         }
     }
     fi_diff_free(&d);
     fi_diff(b, a, &d); /* and removed the other way */
+    diff_letters(&d, a, "> sprite", letters);
+    TEST_ASSERT_EQUAL_STRING("~=======", letters);
     for (uint32_t r = 0; r < d.row_count; r++) {
         if (d.row[r].kind == FI_DIFF_CHANGED) {
-            fi_change_text(b, a, &d.row[r], change, sizeof(change));
+            fi_change_text(b, a, &d, &d.row[r], change, sizeof(change));
             TEST_ASSERT_EQUAL_STRING("-NOTE_FIELD page=2", change);
         }
     }
@@ -749,7 +754,8 @@ static uint32_t shift_body(nt_gfx_event_t *ev, uint32_t grow, bool call) {
 }
 
 /* One count that grows shifts every later draw's first: the cause prints its own change and the draws after it
- * fold into one line. A run broken by a draw whose GL-call count also changed does not fold. */
+ * fold into one line, as they do when it shrinks. A run broken by a draw whose GL-call count also changed, or
+ * by shifts of other amounts, does not fold. */
 static void test_compare_folds_a_shift(void) {
     nt_gfx_event_t ev[2][8];
     const fi_frame_t *a = load_events(&s_file, ev[0], shift_body(ev[0], 0, false), NULL);
@@ -763,14 +769,14 @@ static void test_compare_folds_a_shift(void) {
     diff_letters(&d, b, b->group_key[g->b], letters);
     TEST_ASSERT_EQUAL_STRING("=~~~~~", letters);
     char change[256];
-    fi_change_text(a, b, &d.row[g->first + 1U], change, sizeof(change));
+    fi_change_text(a, b, &d, &d.row[g->first + 1U], change, sizeof(change));
     TEST_ASSERT_EQUAL_STRING("count 6 -> 12", change);
     TEST_ASSERT_EQUAL_UINT8(FI_FOLD_NONE, fi_fold(a, b, &d, g, g->first + 1U).kind); /* the cause */
     const fi_fold_t fold = fi_fold(a, b, &d, g, g->first + 2U);
     TEST_ASSERT_EQUAL_UINT8(FI_FOLD_SHIFT, fold.kind);
     TEST_ASSERT_EQUAL_UINT32(g->first + g->count, fold.end);
     TEST_ASSERT_EQUAL_UINT32(4, fold.count);
-    fi_shift_text(a, b, &d.row[g->first + 2U], change, sizeof(change));
+    fi_shift_text(a, b, &d, &d.row[g->first + 2U], change, sizeof(change));
     TEST_ASSERT_EQUAL_STRING("first +6", change);
     fi_diff_free(&d);
     fi_file_close(&other);
@@ -778,11 +784,93 @@ static void test_compare_folds_a_shift(void) {
     b = load_events(&other, ev[1], shift_body(ev[1], 6, true), NULL);
     fi_diff(a, b, &d);
     g = &d.group[0];
-    fi_change_text(a, b, &d.row[g->first + 4U], change, sizeof(change));
+    fi_change_text(a, b, &d, &d.row[g->first + 4U], change, sizeof(change));
     TEST_ASSERT_EQUAL_STRING("GL calls 0 -> 1; first 18 -> 24", change);
     for (uint32_t r = g->first + 1U; r < g->first + g->count; r++) {
         TEST_ASSERT_EQUAL_UINT8(FI_FOLD_NONE, fi_fold(a, b, &d, g, r).kind);
     }
+    fi_diff_free(&d);
+    fi_file_close(&other);
+
+    b = load_events(&other, ev[1], shift_body(ev[1], 6, false), NULL);
+    fi_diff(b, a, &d); /* the other way: the count shrinks, the draws after it start 6 sooner */
+    g = &d.group[0];
+    TEST_ASSERT_EQUAL_UINT8(FI_FOLD_SHIFT, fi_fold(b, a, &d, g, g->first + 2U).kind);
+    fi_shift_text(b, a, &d, &d.row[g->first + 2U], change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("first -6", change);
+    fi_diff_free(&d);
+    fi_file_close(&other);
+
+    (void)shift_body(ev[1], 6, false);
+    ev[1][3].data.draw.first += 1U; /* the draws after the cause shift by 6, 7, 8 and 6 */
+    ev[1][4].data.draw.first += 2U;
+    b = load_events(&other, ev[1], 6, NULL);
+    fi_diff(a, b, &d);
+    g = &d.group[0];
+    TEST_ASSERT_EQUAL_UINT8(FI_FOLD_NONE, fi_fold(a, b, &d, g, g->first + 2U).kind);
+    fi_diff_free(&d);
+    fi_file_close(&other);
+}
+
+/* Three requests of ops[k] with rect x at x: viewports and scissors both have one. */
+static uint32_t rect_body(nt_gfx_event_t *ev, const nt_gfx_operation_t ops[3], int32_t x) {
+    for (uint32_t k = 0; k < 3U; k++) {
+        ev[k] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = (uint8_t)ops[k], .result = NT_GFX_RESULT_ACCEPTED};
+        ev[k].data.rect.x = x;
+        ev[k].data.rect.width = 4;
+    }
+    return 3;
+}
+
+/* Three viewports that move left fold, the I32 delta signed; a scissor between them that moves alike is another
+ * operation, and breaks the run. */
+static void test_compare_folds_one_operation(void) {
+    static const nt_gfx_operation_t k_same[3] = {NT_GFX_OP_VIEWPORT, NT_GFX_OP_VIEWPORT, NT_GFX_OP_VIEWPORT};
+    static const nt_gfx_operation_t k_mixed[3] = {NT_GFX_OP_VIEWPORT, NT_GFX_OP_SCISSOR, NT_GFX_OP_VIEWPORT};
+    const nt_gfx_operation_t *ops[2] = {k_same, k_mixed};
+    for (uint32_t k = 0; k < 2U; k++) {
+        nt_gfx_event_t ev[2][3];
+        const fi_frame_t *a = load_events(&s_file, ev[0], rect_body(ev[0], ops[k], 0), NULL);
+        fi_file_t other = {0};
+        const fi_frame_t *b = load_events(&other, ev[1], rect_body(ev[1], ops[k], -2), NULL);
+        fi_diff_t d;
+        fi_diff(a, b, &d);
+        const fi_fold_t fold = fi_fold(a, b, &d, &d.group[0], d.group[0].first);
+        TEST_ASSERT_EQUAL_UINT8(k == 0 ? FI_FOLD_SHIFT : FI_FOLD_NONE, fold.kind);
+        char change[64];
+        fi_shift_text(a, b, &d, &d.row[d.group[0].first], change, sizeof(change));
+        TEST_ASSERT_EQUAL_STRING("x -2", change);
+        fi_diff_free(&d);
+        fi_file_close(&other);
+    }
+}
+
+/* Three draws that each issue one GL call more and change nothing else fold: native and web differ so. */
+static void test_compare_folds_calls_alone(void) {
+    nt_gfx_event_t ev[2][7];
+    for (uint32_t side = 0; side < 2U; side++) {
+        uint32_t n = 0;
+        for (uint32_t k = 0; k < 3U; k++) {
+            const uint32_t op = n;
+            ev[side][n] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_DRAW, .object_kind = NT_GFX_OBJECT_PIPELINE, .object = 1, .result = NT_GFX_RESULT_ACCEPTED};
+            ev[side][n].data.draw.count = 3;
+            ev[side][n++].data.draw.vertex_input = 2;
+            if (side == 1U) {
+                ev[side][n++] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_BACKEND, .operation = NT_GFX_OP_DRAW, .detail = NT_GFX_GL_glUseProgram, .link = op + 1U};
+            }
+        }
+    }
+    const fi_frame_t *a = load_events(&s_file, ev[0], 3, NULL);
+    fi_file_t other = {0};
+    const fi_frame_t *b = load_events(&other, ev[1], 6, NULL);
+    fi_diff_t d;
+    fi_diff(a, b, &d);
+    const fi_fold_t fold = fi_fold(a, b, &d, &d.group[0], d.group[0].first);
+    TEST_ASSERT_EQUAL_UINT8(FI_FOLD_SHIFT, fold.kind);
+    TEST_ASSERT_EQUAL_UINT32(3, fold.count);
+    char change[64];
+    fi_shift_text(a, b, &d, &d.row[d.group[0].first], change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("GL calls 0 -> 1", change);
     fi_diff_free(&d);
     fi_file_close(&other);
 }
@@ -810,19 +898,20 @@ static void test_compare_keeps_a_delta_no_int64_holds(void) {
     TEST_ASSERT_EQUAL_UINT32(3, g->count);
     TEST_ASSERT_EQUAL_UINT8(FI_FOLD_NONE, fi_fold(a, b, &d, g, g->first).kind);
     char change[256];
-    fi_change_text(a, b, &d.row[g->first], change, sizeof(change));
+    fi_change_text(a, b, &d, &d.row[g->first], change, sizeof(change));
     TEST_ASSERT_EQUAL_STRING("size 0 -> 18446744073709551615", change);
     fi_diff_free(&d);
     fi_file_close(&other);
 }
 
-/* A pass clearing to `alpha`: a -0 last differs from a 0 by its bits, and prints. */
+/* A pass whose alpha and depth turn -0: a -0 differs from a 0 by its bits, and prints, in a list and alone. */
 static void test_compare_prints_a_negative_zero(void) {
     nt_gfx_event_t ev[2];
     for (uint32_t k = 0; k < 2U; k++) {
         ev[k] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_PASS, .result = NT_GFX_RESULT_ACCEPTED};
         ev[k].data.pass.color[0] = 1.0F;
         ev[k].data.pass.color[3] = k == 0 ? 0.0F : -0.0F;
+        ev[k].data.pass.depth = k == 0 ? 0.0F : -0.0F;
     }
     const fi_frame_t *a = load_events(&s_file, &ev[0], 1, NULL);
     fi_file_t other = {0};
@@ -831,13 +920,15 @@ static void test_compare_prints_a_negative_zero(void) {
     fi_diff(a, b, &d);
     TEST_ASSERT_EQUAL_UINT8(FI_DIFF_CHANGED, d.row[d.group[0].first].kind);
     char change[256];
-    fi_change_text(a, b, &d.row[d.group[0].first], change, sizeof(change));
-    TEST_ASSERT_EQUAL_STRING("color [1] -> [1,0,0,-0]", change);
+    fi_change_text(a, b, &d, &d.row[d.group[0].first], change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("color [1] -> [1,0,0,-0]; depth 0 -> -0", change);
+    fi_row_text(b, 0, change, sizeof(change));
+    TEST_ASSERT_NOT_NULL(strstr(change, " depth=-0"));
     fi_diff_free(&d);
     fi_file_close(&other);
 }
 
-static uint32_t s_note_case; /* note_body: 0 n=U32 1, 1 n=I32 1, 2 and 3 a long string ending a or b, 4 and 5 many fields */
+static uint32_t s_note_case; /* note_body's note, see its cases */
 #define LONG1_ "a string long enough that any fixed cut of a value would end inside it, past which two values differ: "
 #define LONG_ LONG1_ LONG1_ LONG1_ LONG1_ LONG1_ LONG1_
 
@@ -850,25 +941,43 @@ static void note_body(void) {
         NT_GFX_NOTE("n", NT_NOTE_I32("n", 1));
         break;
     case 2:
-    case 3:
+    case 3: /* a long string ending a or b */
         NT_GFX_NOTE("n", NT_NOTE_STR("s", s_note_case == 2 ? LONG_ "a" : LONG_ "b"));
         break;
-    default: { /* the same keys in one order: the fields pair one by one */
-        const uint32_t v = s_note_case == 4 ? 1000000U : 2000000U;
-        NT_GFX_NOTE("n", NT_NOTE_U32("k0", v), NT_NOTE_U32("k1", v), NT_NOTE_U32("k2", v), NT_NOTE_U32("k3", v), NT_NOTE_U32("k4", v), NT_NOTE_U32("k5", v), NT_NOTE_U32("k6", v), NT_NOTE_U32("k7", v),
-                    NT_NOTE_U32("k8", v), NT_NOTE_U32("k9", v), NT_NOTE_U32("k10", v), NT_NOTE_U32("k11", v), NT_NOTE_U32("k12", v), NT_NOTE_U32("k13", v), NT_NOTE_U32("k14", v),
-                    NT_NOTE_U32("k15", v));
+    case 4:
+    case 5: /* two fields, both changed */
+        NT_GFX_NOTE("n", NT_NOTE_U32("k0", s_note_case), NT_NOTE_U32("k1", s_note_case));
         break;
-    }
+    case 6: /* the keys of case 7 in another order after a shared first one */
+        NT_GFX_NOTE("n", NT_NOTE_U32("k", 1), NT_NOTE_U32("n", 1), NT_NOTE_U32("page", 1));
+        break;
+    case 7:
+        NT_GFX_NOTE("n", NT_NOTE_U32("k", 1), NT_NOTE_U32("page", 1), NT_NOTE_U32("n", 1));
+        break;
+    default: /* case 0 and a long string field */
+        NT_GFX_NOTE("n", NT_NOTE_U32("n", 1), NT_NOTE_STR("s", LONG_ "a"));
+        break;
     }
 }
 
-static fi_file_t s_pair[2]; /* note_pair's frames A and B */
+/* The diff row of B's record r. */
+static const fi_diff_row_t *row_of(const fi_diff_t *d, uint32_t r) {
+    for (uint32_t k = 0; k < d->row_count; k++) {
+        if (d->row[k].b == r) {
+            return &d->row[k];
+        }
+    }
+    TEST_FAIL_MESSAGE("record not compared");
+    return NULL;
+}
 
-/* note_body's note in case x as frame A and in case y as frame B; the change text of B's note, and its whole
- * length as fi_change_text returns it, also into a buffer that cuts it; group: the note's group, as compare
- * names it. */
-static size_t note_pair(uint32_t x, uint32_t y, char *change, size_t size, char group[16]) {
+static fi_file_t s_pair[2]; /* note_pair's frames A and B; tearDown closes them */
+
+/* note_body's note in case x as frame A and in case y as frame B: its change text and whole length, also
+ * through a buffer that cuts it; empty when the notes compare as the same. */
+static size_t note_pair(uint32_t x, uint32_t y, char *change, size_t size) {
+    fi_file_close(&s_pair[0]);
+    fi_file_close(&s_pair[1]);
     size_t len = 0;
     s_note_case = x;
     char *text = record(note_body, &len);
@@ -876,54 +985,44 @@ static size_t note_pair(uint32_t x, uint32_t y, char *change, size_t size, char 
     s_note_case = y;
     text = record(note_body, &len);
     const fi_frame_t *b = load(&s_pair[1], text, len);
-    s_note_case = 0;
     fi_diff_t d;
     fi_diff(a, b, &d);
-    const uint32_t note = find_kind(b, NT_GFX_EVENT_NOTE, 0);
-    uint32_t row = 0;
-    while (d.row[row].b != note) {
-        row++;
+    const fi_diff_row_t *row = row_of(&d, find_kind(b, NT_GFX_EVENT_NOTE, 0));
+    change[0] = '\0';
+    size_t whole = 0;
+    if (row->kind == FI_DIFF_CHANGED) {
+        whole = fi_change_text(a, b, &d, row, change, size);
+        char small[4];
+        TEST_ASSERT_EQUAL_size_t(whole, fi_change_text(a, b, &d, row, small, sizeof(small)));
     }
-    for (uint32_t g = 0; g < d.group_count; g++) {
-        if (row >= d.group[g].first && row < d.group[g].first + d.group[g].count) {
-            (void)snprintf(group, 16, "g%u", d.group[g].b);
-        }
-    }
-    const size_t whole = fi_change_text(a, b, &d.row[row], change, size);
-    char small[4];
-    TEST_ASSERT_EQUAL_size_t(whole, fi_change_text(a, b, &d.row[row], small, sizeof(small)));
     fi_diff_free(&d);
     return whole;
 }
 
 /* What the text of a changed note field could hide is in it: the types of a value whose type changed, a
- * string past any cut, every changed field; the CLI prints a change longer than its line buffer whole. */
+ * string past any cut, an added field whole, every changed field. Keys that part after a shared first one
+ * still pair by key. The CLI prints a change longer than any line buffer whole. */
 static void test_compare_prints_every_note_change_whole(void) {
     char change[2048];
-    char group[16];
-    TEST_ASSERT_EQUAL_size_t(16, note_pair(0, 1, change, sizeof(change), group));
+    TEST_ASSERT_EQUAL_size_t(16, note_pair(0, 1, change, sizeof(change)));
     TEST_ASSERT_EQUAL_STRING("n U32 1 -> I32 1", change);
-    fi_file_close(&s_pair[0]);
-    fi_file_close(&s_pair[1]);
+    TEST_ASSERT_EQUAL_size_t(20, note_pair(4, 5, change, sizeof(change)));
+    TEST_ASSERT_EQUAL_STRING("k0 4 -> 5; k1 4 -> 5", change);
+    TEST_ASSERT_EQUAL_size_t(0, note_pair(6, 7, change, sizeof(change)));
+    (void)note_pair(0, 8, change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("+NOTE_FIELD s=\"" LONG_ "a\"", change);
 
-    TEST_ASSERT_EQUAL_size_t(strlen(change), note_pair(4, 5, change, sizeof(change), group));
-    TEST_ASSERT_EQUAL_STRING_LEN("k0 1000000 -> 2000000; k1 ", change, 26);
-    TEST_ASSERT_NOT_NULL(strstr(change, "; k15 1000000 -> 2000000"));
-    fi_file_close(&s_pair[0]);
-    fi_file_close(&s_pair[1]);
-
-    const size_t len = note_pair(2, 3, change, sizeof(change), group);
-    TEST_ASSERT_GREATER_THAN_size_t(1024, len); /* past put_diff_row's line buffer */
+    const size_t len = note_pair(2, 3, change, sizeof(change));
+    TEST_ASSERT_GREATER_THAN_size_t(1024, len);
     TEST_ASSERT_EQUAL_STRING("s \"" LONG_ "a\" -> \"" LONG_ "b\"", change);
     fi_session_t q = {.files = s_pair, .file_count = 2, .file = 1, .frame = 0};
-    fi_out_t out = {0};
+    const fi_frame_t *b = &s_pair[1].frames[0];
     char line[32];
-    (void)snprintf(line, sizeof(line), "compare 0 %s", group);
+    (void)snprintf(line, sizeof(line), "compare 0 g%u", b->group[find_kind(b, NT_GFX_EVENT_NOTE, 0)]);
+    fi_out_t out = {0};
     TEST_ASSERT_TRUE(fi_query(&q, line, &out));
     TEST_ASSERT_NOT_NULL(strstr(out.text, change));
     free(out.text);
-    fi_file_close(&s_pair[0]);
-    fi_file_close(&s_pair[1]);
 }
 #undef LONG_
 #undef LONG1_
@@ -987,8 +1086,31 @@ static void test_compare_pairs_handles_by_alias(void) {
     TEST_ASSERT_EQUAL_STRING("==~====", letters);
     TEST_ASSERT_EQUAL_UINT8(FI_CHANGE_ITEMS, d.row[2].change);
     char change[128];
-    fi_change_text(a, b, &d.row[2], change, sizeof(change));
+    fi_change_text(a, b, &d, &d.row[2], change, sizeof(change));
     TEST_ASSERT_EQUAL_STRING("ARGUMENT[0]: obj tex#2 -> tex#1", change);
+    fi_diff_free(&d);
+    fi_file_close(&other);
+}
+
+/* A texture set of two textures whose second names the first in B: the change names the argument by place. */
+static void test_compare_names_an_argument_by_place(void) {
+    nt_gfx_event_t ev[2][3];
+    for (uint32_t side = 0; side < 2U; side++) {
+        ev[side][0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_TEXTURE_SET, .object_kind = NT_GFX_OBJECT_PIPELINE, .object = 0x10001, .result = NT_GFX_RESULT_ACCEPTED};
+        ev[side][0].data.texture_set.count = 2;
+        for (uint32_t k = 1; k < 3U; k++) {
+            ev[side][k] =
+                (nt_gfx_event_t){.kind = NT_GFX_EVENT_ARGUMENT, .operation = NT_GFX_OP_TEXTURE_SET, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = side == 1U ? 0x20001U : 0x20000U + k, .link = 1};
+        }
+    }
+    const fi_frame_t *a = load_events(&s_file, ev[0], 3, NULL);
+    fi_file_t other = {0};
+    const fi_frame_t *b = load_events(&other, ev[1], 3, NULL);
+    fi_diff_t d;
+    fi_diff(a, b, &d);
+    char change[128];
+    fi_change_text(a, b, &d, &d.row[0], change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("ARGUMENT[1]: obj tex#2 -> tex#1", change);
     fi_diff_free(&d);
     fi_file_close(&other);
 }
@@ -1189,6 +1311,17 @@ static void test_compare_checks_what_a_create_defines(void) {
 
 static uint16_t s_texture_w = 4; /* texture_body's width */
 
+/* The compare bodies' switches back to their start, and note_pair's frames closed, after any test, a failed one too. */
+static void reset_compare_bodies(void) {
+    s_split = false;
+    s_n = 3;
+    s_page = false;
+    s_note_case = 0;
+    s_texture_w = 4;
+    fi_file_close(&s_pair[0]);
+    fi_file_close(&s_pair[1]);
+}
+
 static void texture_body(void) { /* destroyed again, so the next frame's snapshot is this one's */
     static const uint8_t pixels[8 * 4 * 4] = {0};
     nt_gfx_destroy_texture(nt_gfx_make_texture(&(nt_texture_desc_t){.width = s_texture_w, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .data = pixels}));
@@ -1198,24 +1331,18 @@ static void texture_body(void) { /* destroyed again, so the next frame's snapsho
  * the texture's DEFINITION after them still compares. */
 static void test_compare_checks_a_definition_after_a_nested_create(void) {
     size_t len = 0;
-    s_texture_w = 4;
     char *text = record(texture_body, &len);
     const fi_frame_t *a = load(&s_file, text, len);
     fi_file_t other = {0};
     s_texture_w = 8;
     text = record(texture_body, &len);
     const fi_frame_t *b = load(&other, text, len);
-    s_texture_w = 4;
     fi_diff_t d;
     fi_diff(a, b, &d);
-    const uint32_t r = find_op(b, NT_GFX_OP_CREATE, 0);
-    uint32_t row = 0;
-    while (d.row[row].b != r) {
-        row++;
-    }
+    const fi_diff_row_t *row = row_of(&d, find_op(b, NT_GFX_OP_CREATE, 0));
     char change[256];
-    fi_change_text(a, b, &d.row[row], change, sizeof(change));
-    TEST_ASSERT_EQUAL_UINT8(FI_CHANGE_ARGS | FI_CHANGE_ITEMS, d.row[row].change);
+    fi_change_text(a, b, &d, row, change, sizeof(change));
+    TEST_ASSERT_EQUAL_UINT8(FI_CHANGE_ARGS | FI_CHANGE_ITEMS, row->change);
     TEST_ASSERT_EQUAL_STRING("width 4 -> 8; CREATE: width 4 -> 8", change);
     fi_diff_free(&d);
     fi_file_close(&other);
@@ -1738,10 +1865,13 @@ int main(void) {
     RUN_TEST(test_a_silent_request_runs_after_the_immediate_calls);
     RUN_TEST(test_compare_aligns_requests_and_names_changes);
     RUN_TEST(test_compare_folds_a_shift);
+    RUN_TEST(test_compare_folds_one_operation);
+    RUN_TEST(test_compare_folds_calls_alone);
     RUN_TEST(test_compare_keeps_a_delta_no_int64_holds);
     RUN_TEST(test_compare_prints_a_negative_zero);
     RUN_TEST(test_compare_prints_every_note_change_whole);
     RUN_TEST(test_compare_pairs_handles_by_alias);
+    RUN_TEST(test_compare_names_an_argument_by_place);
     RUN_TEST(test_compare_names_note_handles_and_read_sources);
     RUN_TEST(test_nested_records_take_the_top_request_state);
     RUN_TEST(test_note_handles_number_their_objects);

@@ -129,19 +129,25 @@ static fi_frame_t *push_frame(fi_file_t *file, uint32_t *cap) {
     return fr;
 }
 
-void fi_one_line(const char *src, char *buf, size_t size, fi_text_t mode) {
+size_t fi_one_line(const char *src, char *buf, size_t size, fi_text_t mode) {
     size_t n = 0;
-    for (const char *c = src; *c != '\0' && n + 5U < size; c++) {
+    size_t kept = 0; /* the text written: whole escapes only, none after the first that did not fit */
+    for (const char *c = src; *c != '\0'; c++) {
         const uint8_t b = (uint8_t)*c;
         const bool quoted = mode != FI_TEXT_PLAIN && (b == '"' || b == '\\');
         const bool token = mode == FI_TEXT_TOKEN && (b == ' ' || b == '#' || b > 0x7eU);
-        if (b < 0x20U || b == 0x7fU || quoted || token) {
-            n += (size_t)snprintf(buf + n, size - n, "\\x%02x", b);
-        } else {
-            buf[n++] = *c;
+        char piece[5] = {*c};
+        const size_t len = b < 0x20U || b == 0x7fU || quoted || token ? (size_t)snprintf(piece, sizeof(piece), "\\x%02x", b) : 1U;
+        if (kept == n && n + len < size) {
+            memcpy(buf + n, piece, len);
+            kept += len;
         }
+        n += len;
     }
-    buf[n] = '\0';
+    if (size > 0) {
+        buf[kept] = '\0';
+    }
+    return n;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -2154,7 +2160,9 @@ static bool same_string(const fi_frame_t *fa, nt_gfx_capture_string_t x, const f
 
 static bool same_handle(const fi_frame_t *fa, uint32_t kind, uint32_t x, const fi_frame_t *fb, uint32_t y) { return same_alias(fi_alias(fa, kind, x), fi_alias(fb, kind, y)); }
 
-bool fi_same_shape(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j) {
+/* Records of one shape compare field by field: one kind, operation, object kind and capture field table; a
+ * note field's shape is its key. */
+static bool same_shape(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j) {
     const nt_gfx_event_t *e = &fa->view.events[i];
     const nt_gfx_event_t *f = &fb->view.events[j];
     if (e->kind != f->kind) {
@@ -2163,27 +2171,10 @@ bool fi_same_shape(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint3
     if (e->kind == NT_GFX_EVENT_NOTE_FIELD) {
         return same_string(fa, e->field.key, fb, f->field.key);
     }
-    if (e->kind == NT_GFX_EVENT_NOTE || e->kind == NT_GFX_EVENT_MARKER_PUSH) {
-        return same_string(fa, e->note.label, fb, f->note.label);
-    }
     const nt_gfx_capture_field_t *fe = NULL;
     const nt_gfx_capture_field_t *ff = NULL;
     const uint32_t n = nt_gfx_capture_fields(e, &fe);
     return e->operation == f->operation && e->object_kind == f->object_kind && n == nt_gfx_capture_fields(f, &ff) && fe == ff;
-}
-
-static size_t field_size(const nt_gfx_capture_field_t *field) {
-    switch ((nt_gfx_field_type_t)field->type) {
-    case NT_GFX_FIELD_U64:
-        return sizeof(uint64_t);
-    case NT_GFX_FIELD_BOOL:
-        return sizeof(bool);
-    case NT_GFX_FIELD_U32S:
-    case NT_GFX_FIELD_F32S:
-        return (size_t)field->size * sizeof(uint32_t);
-    default:
-        return sizeof(uint32_t);
-    }
 }
 
 static bool same_note_value(const fi_frame_t *fa, const nt_gfx_event_t *e, const fi_frame_t *fb, const nt_gfx_event_t *f) {
@@ -2211,38 +2202,54 @@ static bool same_field(const fi_frame_t *fa, const nt_gfx_event_t *e, const fi_f
     if (x->meaning == NT_GFX_MEANING_SLOT || x->meaning == NT_GFX_MEANING_GL_NAME || x->type == NT_GFX_FIELD_STR) {
         return true;
     }
-    return memcmp((const unsigned char *)e + x->offset, (const unsigned char *)f + x->offset, field_size(x)) == 0;
+    return memcmp((const unsigned char *)e + x->offset, (const unsigned char *)f + x->offset, nt_gfx_capture_field_bytes(x)) == 0;
 }
 
-uint32_t fi_field_changes(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j, uint8_t out[FI_FIELD_CHANGES]) {
+/* The diff being written: the sides, the group's first entries in each side's order, the rows so far. */
+typedef struct {
+    const side_t *a, *b;
+    uint32_t a0, b0;
+    fi_diff_t *out;
+    uint32_t count;
+    uint32_t differ;
+} emit_t;
+
+static void push_delta(fi_diff_t *d, uint32_t a, uint32_t b, uint8_t field, uint16_t place) {
+    if (d->delta_count == d->delta_cap) {
+        d->delta_cap = d->delta_cap > 0 ? d->delta_cap * 2U : 256U;
+        fi_delta_t *grown = (fi_delta_t *)realloc(d->delta, (size_t)d->delta_cap * sizeof(fi_delta_t));
+        NT_ASSERT(grown != NULL);
+        d->delta = grown;
+    }
+    d->delta[d->delta_count++] = (fi_delta_t){.a = a, .b = b, .field = field, .place = place};
+}
+
+/* The changed fields of record i of A and j of B, of one shape, as deltas in text order: the object, then the
+ * table's fields. A draw's detail (the draw it joined) is left to its merge break; no other compared record
+ * carries one. Returns their count. */
+static uint32_t field_deltas(fi_diff_t *d, const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j, uint16_t place) {
     const nt_gfx_event_t *e = &fa->view.events[i];
     const nt_gfx_event_t *f = &fb->view.events[j];
-    NT_ASSERT(fi_same_shape(fa, i, fb, j) && "frame inspector: the fields of records of two shapes");
-    uint32_t n = 0;
+    NT_ASSERT(same_shape(fa, i, fb, j) && "frame inspector: the fields of records of two shapes");
+    const uint32_t first = d->delta_count;
     if (e->kind == NT_GFX_EVENT_NOTE_FIELD) {
         if (!same_note_value(fa, e, fb, f)) {
-            out[n++] = FI_FIELD_VALUE;
+            push_delta(d, i, j, FI_FIELD_VALUE, place);
         }
-        return n;
-    }
-    if (!is_gfx(e)) {
-        return 0; /* a note or a marker is its label */
+        return d->delta_count - first;
     }
     if (e->object_kind != 0 && !same_handle(fa, e->object_kind, e->object, fb, f->object)) {
-        out[n++] = FI_FIELD_OBJECT;
-    }
-    if (!fi_is_draw(e) && e->detail != f->detail) { /* a draw's detail is the draw it joined: its merge break tells */
-        out[n++] = FI_FIELD_DETAIL;
+        push_delta(d, i, j, FI_FIELD_OBJECT, place);
     }
     const nt_gfx_capture_field_t *field = NULL;
     const uint32_t count = nt_gfx_capture_fields(e, &field);
-    NT_ASSERT(count + 2U <= FI_FIELD_CHANGES && "frame inspector: a record has more fields than FI_FIELD_CHANGES");
+    NT_ASSERT(count < FI_FIELD_OBJECT && "frame inspector: a record has more fields than a delta names");
     for (uint32_t k = 0; k < count; k++) {
         if (!same_field(fa, e, fb, f, &field[k])) {
-            out[n++] = (uint8_t)k;
+            push_delta(d, i, j, (uint8_t)k, place);
         }
     }
-    return n;
+    return d->delta_count - first;
 }
 
 /* Whether operation r wrote record i or ran the operation that did: a texture create makes its default sampler
@@ -2299,9 +2306,16 @@ static uint32_t field_by_key(const fi_frame_t *fr, uint32_t r, const fi_frame_t 
     return FI_NONE;
 }
 
-fi_items_t fi_items(const fi_frame_t *fa, uint32_t ra, const fi_frame_t *fb, uint32_t rb) { return (fi_items_t){.fa = fa, .fb = fb, .ra = ra, .rb = rb, .i = ra, .j = rb}; }
+/* The records two paired requests wrote, paired: an operation's by position, a note's fields by key (the n-th
+ * of a key with the n-th); FI_NONE on the side without one. A note's fields come in A's order, then those only
+ * B has. */
+typedef struct {
+    const fi_frame_t *fa, *fb;
+    uint32_t ra, rb, i, j;
+    bool keyed; /* a note's keys stopped running alike: the fields after i and j pair by key and rank */
+} items_t;
 
-bool fi_items_next(fi_items_t *it, uint32_t *a, uint32_t *b) {
+static bool items_next(items_t *it, uint32_t *a, uint32_t *b) {
     if (it->fa->view.events[it->ra].kind != NT_GFX_EVENT_NOTE) {
         it->i = it->i != FI_NONE ? next_item(it->fa, it->ra, it->i) : FI_NONE;
         it->j = it->j != FI_NONE ? next_item(it->fb, it->rb, it->j) : FI_NONE;
@@ -2339,31 +2353,43 @@ bool fi_items_next(fi_items_t *it, uint32_t *a, uint32_t *b) {
     return false;
 }
 
-static bool same_record(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j) {
-    uint8_t changed[FI_FIELD_CHANGES];
-    return fi_same_shape(fa, i, fb, j) && fi_field_changes(fa, i, fb, j, changed) == 0;
+/* The deltas of the records two paired requests wrote; returns their count. A record's place counts A's records
+ * of its kind and operation before it. */
+static uint32_t item_deltas(fi_diff_t *d, const fi_frame_t *fa, uint32_t ra, const fi_frame_t *fb, uint32_t rb) {
+    const uint32_t first = d->delta_count;
+    items_t it = {.fa = fa, .fb = fb, .ra = ra, .rb = rb, .i = ra, .j = rb};
+    uint16_t seen[2][NT_GFX_OP_COUNT] = {{0}}; /* per DEFINITION or ARGUMENT, per operation */
+    uint32_t i = FI_NONE;
+    uint32_t j = FI_NONE;
+    while (items_next(&it, &i, &j)) {
+        const nt_gfx_event_t *e = i != FI_NONE ? &fa->view.events[i] : NULL;
+        const uint16_t place = e != NULL && is_gfx(e) ? seen[e->kind == NT_GFX_EVENT_ARGUMENT][e->operation]++ : 0U;
+        if (e != NULL && j != FI_NONE && same_shape(fa, i, fb, j)) {
+            (void)field_deltas(d, fa, i, fb, j, place);
+            continue;
+        }
+        if (i != FI_NONE) {
+            push_delta(d, i, FI_NONE, 0, 0);
+        }
+        if (j != FI_NONE) {
+            push_delta(d, FI_NONE, j, 0, 0);
+        }
+    }
+    return d->delta_count - first;
 }
 
-/* What differs between two paired requests. */
-static uint8_t change_of(const side_t *sa, uint32_t ra, const side_t *sb, uint32_t rb) {
-    const fi_frame_t *fa = sa->fr;
-    const fi_frame_t *fb = sb->fr;
+/* What differs between two paired requests: FI_CHANGE_ bits, and its deltas appended to the diff. */
+static uint8_t change_of(emit_t *o, uint32_t ra, uint32_t rb) {
+    const fi_frame_t *fa = o->a->fr;
+    const fi_frame_t *fb = o->b->fr;
     uint8_t change = 0;
     if (fa->view.events[ra].kind == NT_GFX_EVENT_OP) {
         change |= fa->view.events[ra].result != fb->view.events[rb].result ? FI_CHANGE_RESULT : 0U;
         change |= fa->brk[ra] != fb->brk[rb] ? FI_CHANGE_MERGE : 0U;
-        change |= sa->calls[ra] != sb->calls[rb] ? FI_CHANGE_CALLS : 0U;
-        change |= same_record(fa, ra, fb, rb) ? 0U : FI_CHANGE_ARGS;
+        change |= o->a->calls[ra] != o->b->calls[rb] ? FI_CHANGE_CALLS : 0U;
+        change |= field_deltas(o->out, fa, ra, fb, rb, 0) > 0 ? FI_CHANGE_ARGS : 0U;
     }
-    fi_items_t it = fi_items(fa, ra, fb, rb);
-    uint32_t i = FI_NONE;
-    uint32_t j = FI_NONE;
-    while (fi_items_next(&it, &i, &j)) {
-        if (i == FI_NONE || j == FI_NONE || !same_record(fa, i, fb, j)) {
-            return change | FI_CHANGE_ITEMS;
-        }
-    }
-    return change;
+    return change | (item_deltas(o->out, fa, ra, fb, rb) > 0 ? FI_CHANGE_ITEMS : 0U);
 }
 
 /* Myers' greedy diff of x and y: per edit count d, the furthest x on each diagonal k, kept so the path can be
@@ -2392,17 +2418,9 @@ static bool myers(const req_key_t *x, int32_t n, const req_key_t *y, int32_t m, 
     return false;
 }
 
-typedef struct {
-    const side_t *a, *b;
-    uint32_t a0, b0; /* the group's first entries in each side's order */
-    fi_diff_row_t *rows;
-    uint32_t count;
-    uint32_t differ;
-} emit_t;
-
 /* Writes row `at`: entry i of A and entry j of B; -1 for the side without one. */
 static void emit(emit_t *o, uint32_t at, int32_t i, int32_t j) {
-    fi_diff_row_t *r = &o->rows[at];
+    fi_diff_row_t *r = &o->out->row[at];
     *r = (fi_diff_row_t){.a = FI_NONE, .b = FI_NONE, .kind = FI_DIFF_SAME};
     if (i >= 0) {
         r->a = o->a->order[o->a0 + (uint32_t)i];
@@ -2415,7 +2433,9 @@ static void emit(emit_t *o, uint32_t at, int32_t i, int32_t j) {
     if (i < 0 || j < 0) {
         r->kind = i < 0 ? FI_DIFF_ONLY_B : FI_DIFF_ONLY_A;
     } else {
-        r->change = change_of(o->a, r->a, o->b, r->b);
+        r->delta = o->out->delta_count;
+        r->change = change_of(o, r->a, r->b);
+        r->deltas = o->out->delta_count - r->delta;
         r->kind = r->change != 0 ? FI_DIFF_CHANGED : FI_DIFF_SAME;
     }
     o->differ += r->kind != FI_DIFF_SAME ? 1U : 0U;
@@ -2540,7 +2560,7 @@ void fi_diff(const fi_frame_t *a, const fi_frame_t *b, fi_diff_t *out) {
     }
     const size_t most = (widest < FI_DIFF_EDITS ? widest : FI_DIFF_EDITS) + 1U;
     int32_t *trace = (int32_t *)fi_alloc(most * most, sizeof(int32_t));
-    emit_t o = {.a = &sa, .b = &sb, .rows = out->row};
+    emit_t o = {.a = &sa, .b = &sb, .out = out};
     for (uint32_t k = 0; k < out->group_count; k++) {
         fi_diff_group_t *dg = &out->group[k];
         o.a0 = dg->a != FI_NONE ? sa.start[dg->a] : 0U;
@@ -2564,6 +2584,7 @@ void fi_diff(const fi_frame_t *a, const fi_frame_t *b, fi_diff_t *out) {
 void fi_diff_free(fi_diff_t *diff) {
     free(diff->group);
     free(diff->row);
+    free(diff->delta);
     *diff = (fi_diff_t){0};
 }
 // #endregion

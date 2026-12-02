@@ -374,7 +374,7 @@ static void test_aliases_show_labels(void) {
     char text[512];
     char label[210];
     memset(label, 'x', sizeof(label) - 1U);
-    memcpy(label + 98, "\\x0a", 4); /* its escape is the last that fits */
+    memcpy(label + 99, "\\x0a", 4); /* its escape is the last that fits */
     label[sizeof(label) - 1U] = '\0';
     const int len = snprintf(text, sizeof(text),
                              "ntcapture 4\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"

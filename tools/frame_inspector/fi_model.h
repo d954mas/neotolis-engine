@@ -246,7 +246,8 @@ fi_alias_t fi_alias(const fi_frame_t *frame, uint32_t kind, uint32_t object);
 /* What fi_one_line escapes besides control bytes: nothing (a file name), quote and backslash (a quoted string),
  * or also space, '#' and non-ASCII bytes (a token: an alias label or a key, so text splits on spaces and '#' ends a label). */
 typedef enum { FI_TEXT_PLAIN, FI_TEXT_QUOTED, FI_TEXT_TOKEN } fi_text_t;
-void fi_one_line(const char *src, char *buf, size_t size, fi_text_t mode);
+/* Returns the length of the whole text, as snprintf: size or more when it was cut. */
+size_t fi_one_line(const char *src, char *buf, size_t size, fi_text_t mode);
 /* A location bit set as runs: bit n is location n, 1-4,7; NULL for none. */
 const char *fi_locations_text(uint32_t v, char *buf, size_t size);
 /* Group g of frame `from` in frame `to`: the same marker path and note; FI_NONE when `to` has none. */
@@ -329,9 +330,19 @@ enum { FI_CHANGE_RESULT = 1, FI_CHANGE_MERGE = 2, FI_CHANGE_CALLS = 4, FI_CHANGE
 typedef struct {
     uint32_t a, b;             /* records, FI_NONE on the side without one */
     uint32_t calls_a, calls_b; /* GL calls each issued: the BACKEND records it links */
+    uint32_t delta, deltas;    /* a changed pair: its first fi_delta_t and their count */
     uint8_t kind;              /* fi_diff_kind_t */
     uint8_t change;            /* FI_CHANGE_ bits of a changed pair */
 } fi_diff_row_t;
+/* One difference of a changed pair, found once by fi_diff: a changed field of the request (a and b: the pair)
+ * or of a record it wrote, or a record only one side wrote (FI_NONE on the other). Records of two shapes in one
+ * place are two deltas, A's then B's. The request's fields come first, then its records in order. */
+enum { FI_FIELD_OBJECT = 0xFE, FI_FIELD_VALUE = 0xFF /* a note field's value */ };
+typedef struct {
+    uint32_t a, b;
+    uint8_t field;  /* an index into the record's capture field table, or FI_FIELD_ */
+    uint16_t place; /* among the request's records of its kind and operation: ARGUMENT[place] */
+} fi_delta_t;
 typedef struct {
     uint32_t a, b;         /* the group in A and in B, FI_NONE on the side without it */
     uint32_t first, count; /* its rows */
@@ -341,33 +352,12 @@ typedef struct {
 typedef struct {
     fi_diff_group_t *group;
     fi_diff_row_t *row;
-    uint32_t group_count, row_count;
+    fi_delta_t *delta;
+    uint32_t group_count, row_count, delta_count, delta_cap;
 } fi_diff_t;
 #define FI_DIFF_EDITS 1024U
 void fi_diff(const fi_frame_t *a, const fi_frame_t *b, fi_diff_t *out);
 void fi_diff_free(fi_diff_t *diff);
-
-/* One comparator for what fi_diff calls changed and what Compare prints. Records of one shape (kind, operation,
- * object kind and capture field table; a note field: its key) compare field by field: handles as aliases, a
- * note field's string as text. Slots and GL names (backend state), a definition's label (its alias) and a
- * draw's joined draw are not compared. */
-bool fi_same_shape(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j);
-/* A changed field: an index into the record's capture field table, or one of these. */
-enum { FI_FIELD_OBJECT = 0xFD, FI_FIELD_DETAIL = 0xFE, FI_FIELD_VALUE = 0xFF /* a note field's value */ };
-#define FI_FIELD_CHANGES 32U
-/* The changed fields of record i of A and j of B, which have one shape, in text order; returns their count. */
-uint32_t fi_field_changes(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j, uint8_t out[FI_FIELD_CHANGES]);
-/* The records two paired requests wrote, paired: an operation's ARGUMENT and CREATE or ATTRIBUTE DEFINITION
- * records by position (not those of operations it ran, such as a texture's default sampler), a note's fields
- * by key (the n-th field of a key with the n-th); FI_NONE on the side without one. A note's fields come in A's
- * order, then those only B has. */
-typedef struct {
-    const fi_frame_t *fa, *fb;
-    uint32_t ra, rb, i, j;
-    bool keyed; /* a note's keys stopped running alike: the fields after i and j pair by key and rank */
-} fi_items_t;
-fi_items_t fi_items(const fi_frame_t *fa, uint32_t ra, const fi_frame_t *fb, uint32_t rb);
-bool fi_items_next(fi_items_t *it, uint32_t *a, uint32_t *b);
 
 const char *fi_node_name(fi_node_t node);
 const char *fi_break_name(fi_break_t brk);
