@@ -123,6 +123,10 @@ void rigged_glb_write(const char *path, const rigged_glb_opts_t *opts) {
         root_matrix[13] = -2.0F;
         root_matrix[14] = 2.0F;
     }
+    if (o.root_far_translation) {
+        root_matrix[12] = 3e38F;
+        root_matrix[13] = 3e38F;
+    }
     if (o.matrix_shear) {
         helper_matrix[6] = 0.001F;
     }

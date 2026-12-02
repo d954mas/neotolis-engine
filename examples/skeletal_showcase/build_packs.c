@@ -137,7 +137,7 @@ static void add_character(NtBuilderContext *rig_ctx, NtBuilderContext *clip_ctx,
 
     for (uint32_t c = 0; c < desc->clip_count; c++) {
         nt_builder_clip_report_t report;
-        nt_builder_add_scene_clip(clip_ctx, &scene, desc->clips[c].animation, &rig, desc->sample_fps, desc->clips[c].resource_id, &report);
+        nt_builder_add_scene_clip(clip_ctx, &scene, desc->clips[c].animation, &rig, desc->sample_fps, 12, desc->clips[c].resource_id, &report);
         print_clip_report(desc->clips[c].resource_id, &report);
     }
 

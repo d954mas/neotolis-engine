@@ -7,6 +7,7 @@
 #include <float.h>
 #include <math.h>
 
+#include "nt_skeletal_format.h"
 #include "skeletal/nt_skeletal.h"
 
 /*
@@ -503,7 +504,7 @@ static void clip_dense_pass(clip_pass_t *p, uint32_t n_grid, float duration) {
 
 // #region export
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, float sample_fps, const char *resource_id,
+void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, float sample_fps, uint32_t q_bits, const char *resource_id,
                                nt_builder_clip_report_t *report) {
     NT_BUILD_ASSERT(ctx && scene && rig && resource_id && report && "invalid add_scene_clip args");
     const cgltf_data *data = (const cgltf_data *)scene->_internal;
@@ -660,6 +661,7 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
             }
         }
     }
+    free(samples);
     nt_skeletal_clip_t clip = {
         .rig_compat_id = skel->rig_compat_id,
         .duration = (double)duration,
@@ -678,12 +680,19 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
 
     // #region measure
     /* The encoded bytes are read back through the runtime's own decoder, so
-     * the report measures what the game will sample, not a builder mirror. */
+     * the report and bounds measure what the game will sample, not a builder
+     * mirror; the bounds are then written into this same payload. */
     uint8_t *payload = NULL;
     uint32_t payload_size = 0;
-    nt_builder_encode_clip(&clip, &payload, &payload_size);
+    nt_builder_encode_clip(&clip, q_bits, &payload, &payload_size);
+    free(blocks);
+    NtAnmHeader header;
+    memcpy(&header, payload, sizeof(header));
+    const size_t decoded_size = (size_t)nt_anm_decoded_size(&header);
+    void *decoded = malloc(decoded_size);
+    NT_BUILD_ASSERT(decoded && "add_scene_clip: alloc failed (OOM)");
     nt_skeletal_clip_t view;
-    nt_skeletal_clip_view(payload, &view);
+    nt_skeletal_clip_decode(payload, decoded, decoded_size, &view);
 
     memset(report, 0, sizeof(*report));
     report->sample_count = clip.sample_count;
@@ -709,20 +718,24 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
     free(pass.g_rt);
     free(pass.local_ex);
     free(pass.local_rt);
-    free(payload);
+    free(decoded);
 
-    clip.r_joints = nt_builder_round_up(pass.r_joints);
-    clip.r_root = nt_builder_round_up(pass.r_root);
-    clip.s_max = nt_builder_round_up(pass.s_max);
-    nt_builder_add_clip(ctx, &clip, resource_id);
+    header.r_joints = nt_builder_round_up(pass.r_joints);
+    header.r_root = nt_builder_round_up(pass.r_root);
+    header.s_max = nt_builder_round_up(pass.s_max);
+    /* A finite pose can still measure past float, e.g. a root at (3e38, 3e38, 0). */
+    if (!nt_builder_finite(header.r_joints) || !nt_builder_finite(header.r_root) || !nt_builder_finite(header.s_max)) {
+        NT_BUILD_FAIL("clip bounds overflow float", "%s: bounds r_joints %g, r_root %g, s_max %g measure past the float range", label, (double)header.r_joints, (double)header.r_root,
+                      (double)header.s_max);
+    }
+    memcpy(payload, &header, sizeof(header));
+    nt_builder_add_entry(ctx, resource_id, NT_BUILD_ASSET_CLIP, NULL, payload, payload_size, nt_hash64(payload, payload_size).value);
     // #endregion
 
-    free(blocks);
     free(row_track);
     free(tables);
     free(base);
     free(still);
-    free(samples);
     free(arena);
     free(track_of);
     free(tracks);

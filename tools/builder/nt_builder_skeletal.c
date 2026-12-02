@@ -3,11 +3,14 @@
 #include "nt_skeletal_format.h"
 /* clang-format on */
 
+#include <math.h>
+
 /*
  * Encoders from the runtime views to the NSKL / NSKN / NANM payloads. The wire
- * layout is the runtime layout, so headers go out as packed structs and the
- * arrays after them are memcpy'd whole. The encoders assert structure only;
- * values are the importer's contract.
+ * headers go out as packed structs. NANM sampled rows are quantized
+ * (nt_skeletal_format.h); base poses remain FP32. The encoders assert
+ * structure; values are the importer's contract, except the clip codec's
+ * one limit (a T/S range that decodes to finite floats).
  */
 
 /* Every field of these payloads is little-endian and every array is copied as
@@ -125,9 +128,107 @@ void nt_builder_add_skin_binding(NtBuilderContext *ctx, const nt_skin_binding_t 
 // #endregion
 
 // #region NANM clip
+/* u of v on a component range, rounded against the stored float lo/step (the
+ * values the decoder reads) and clamped to u16; 0 for a constant component. */
+static uint16_t clip_range_u(float v, float lo, float step) {
+    if (!(step > 0.0F)) {
+        return 0;
+    }
+    long u = lround(((double)v - (double)lo) / (double)step);
+    if (u < 0) {
+        u = 0;
+    }
+    if (u > 65535) {
+        u = 65535;
+    }
+    return (uint16_t)u;
+}
+
+/* Writes n range tracks starting at lane of every frame block: {lo, step} per
+ * component into ranges, the wrapping u16 deltas of u into rows. step comes
+ * from a double extent; the assert is the codec's limit, a range whose top
+ * would decode past float (e.g. -3e38..3e38). */
+static uint8_t *clip_encode_ranges(const nt_skeletal_clip_t *clip, uint32_t n, size_t stride, size_t lane, uint8_t *ranges, uint8_t *rows) {
+    for (uint32_t r = 0; r < n; ++r) {
+        for (uint32_t c = 0; c < 3U; ++c) {
+            const float *v = clip->blocks + lane + ((size_t)r * 3U) + c;
+            float lo = v[0];
+            float hi = v[0];
+            for (uint32_t i = 1; i < clip->sample_count; ++i) {
+                lo = fminf(lo, v[(size_t)i * stride]);
+                hi = fmaxf(hi, v[(size_t)i * stride]);
+            }
+            const float lo_step[2] = {lo, (float)(((double)hi - (double)lo) / 65535.0)};
+            const float step = lo_step[1];
+            /* Two statements, so no FMA contraction hides the product's overflow that the wasm decoder hits. */
+            const float span = 65535.0F * step;
+            NT_BUILD_ASSERT(nt_builder_finite(span) && nt_builder_finite(lo + span) && "clip T/S row range does not decode to finite floats");
+            memcpy(ranges + (((size_t)r * 3U) + c) * sizeof(lo_step), lo_step, sizeof(lo_step));
+            uint16_t prev = 0;
+            for (uint32_t i = 0; i < clip->sample_count; ++i) {
+                const uint16_t u = clip_range_u(v[(size_t)i * stride], lo, step);
+                const uint16_t delta = (uint16_t)(u - prev);
+                memcpy(rows, &delta, sizeof(delta));
+                rows += sizeof(delta);
+                prev = u;
+            }
+        }
+    }
+    return rows;
+}
+
+/* Smallest-three of one sample; returns k. The tie rule, double normalization,
+ * half-away rounding and +-top clamp are the format's (skeletal spec, Builder,
+ * codec, wire formats): they keep the payload hash deterministic. */
+static uint32_t clip_smallest_three(const float *qf, long grid, long top, uint16_t out[3]) {
+    uint32_t k = 0;
+    for (uint32_t c = 1; c < 4U; ++c) {
+        if (fabsf(qf[c]) > fabsf(qf[k])) {
+            k = c;
+        }
+    }
+    const double len = sqrt(((double)qf[0] * (double)qf[0]) + ((double)qf[1] * (double)qf[1]) + ((double)qf[2] * (double)qf[2]) + ((double)qf[3] * (double)qf[3]));
+    const double scale = 1.4142135623730951 * (double)NT_ANM_Q_MAX / (double)grid / (qf[k] < 0.0F ? -len : len);
+    for (uint32_t j = 0; j < 3U; ++j) {
+        long v = lround((double)qf[j + (j >= k ? 1U : 0U)] * scale) * grid;
+        if (v < -top) {
+            v = -top;
+        }
+        if (v > top) {
+            v = top;
+        }
+        out[j] = (uint16_t)((unsigned long)v & 0xFFFFUL);
+    }
+    return k;
+}
+
+/* Writes the Q rows (three delta-coded component streams per track), then one
+ * index byte per sample of each track; returns the end of the index bytes. */
+static uint8_t *clip_encode_quats(const nt_skeletal_clip_t *clip, uint32_t q_bits, size_t stride, uint8_t *rows) {
+    uint8_t *q_index = rows + ((size_t)clip->n_q * 3U * clip->sample_count * sizeof(uint16_t));
+    const uint32_t samples = clip->sample_count;
+    const long grid = 1L << (16U - q_bits);
+    const long top = (NT_ANM_Q_MAX / grid) * grid;
+    for (uint32_t r = 0; r < clip->n_q; ++r) {
+        uint16_t prev[3] = {0, 0, 0};
+        for (uint32_t i = 0; i < samples; ++i) {
+            uint16_t u[3];
+            const float *qf = clip->blocks + ((size_t)i * stride) + ((size_t)3U * clip->n_t) + ((size_t)r * 4U);
+            q_index[((size_t)r * samples) + i] = (uint8_t)clip_smallest_three(qf, grid, top, u);
+            for (uint32_t j = 0; j < 3U; ++j) {
+                const uint16_t delta = (uint16_t)(u[j] - prev[j]);
+                memcpy(rows + (((((size_t)r * 3U) + j) * samples) + i) * sizeof(uint16_t), &delta, sizeof(delta));
+                prev[j] = u[j];
+            }
+        }
+    }
+    return q_index + ((size_t)clip->n_q * clip->sample_count);
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_BUILD_ASSERT expansions dominate the count
-void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint8_t **out, uint32_t *out_size) {
+void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uint8_t **out, uint32_t *out_size) {
     NT_BUILD_ASSERT(clip && out && out_size && "invalid encode_clip args");
+    NT_BUILD_ASSERT(q_bits >= 4U && q_bits <= 16U && "clip q_bits must be 4..16");
     // #region structure asserts
     NT_BUILD_ASSERT(clip->base && "clip has no base pose");
     NT_BUILD_ASSERT(clip->joint_count >= 1 && "clip has no joints");
@@ -161,8 +262,10 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint8_t **out, uint3
         .n_s = clip->n_s,
         ._pad = 0,
     };
+    /* Both limits are checked before any row is read. */
     const uint64_t size64 = nt_anm_size(&header);
     NT_BUILD_ASSERT(size64 <= UINT32_MAX && "clip payload exceeds 4 GB");
+    NT_BUILD_ASSERT(nt_anm_decoded_size(&header) <= UINT32_MAX && "decoded clip exceeds 4 GB");
     const uint32_t size = (uint32_t)size64;
     uint8_t *payload = (uint8_t *)malloc(size);
     NT_BUILD_ASSERT(payload && "encode_clip: alloc failed (OOM)");
@@ -173,10 +276,12 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint8_t **out, uint3
     w += sizeof(header);
     memcpy(w, clip->base, (size_t)joint_count * sizeof(nt_skeletal_trs_t));
     w += (size_t)joint_count * sizeof(nt_skeletal_trs_t);
-    if (stride != 0) {
-        memcpy(w, clip->blocks, (size_t)clip->sample_count * stride * sizeof(float));
-        w += (size_t)clip->sample_count * stride * sizeof(float);
-    }
+    uint8_t *t_range = w;
+    uint8_t *s_range = t_range + ((size_t)clip->n_t * 6U * sizeof(float));
+    w = s_range + ((size_t)clip->n_s * 6U * sizeof(float));
+    w = clip_encode_ranges(clip, clip->n_t, stride, 0, t_range, w);
+    w = clip_encode_ranges(clip, clip->n_s, stride, ((size_t)3U * clip->n_t) + ((size_t)4U * clip->n_q), s_range, w);
+    w = clip_encode_quats(clip, q_bits, stride, w);
     if (clip->n_t != 0) {
         memcpy(w, clip->t_joint, (size_t)clip->n_t * sizeof(uint16_t));
         w += (size_t)clip->n_t * sizeof(uint16_t);
@@ -194,14 +299,5 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint8_t **out, uint3
 
     *out = payload;
     *out_size = size;
-}
-
-void nt_builder_add_clip(NtBuilderContext *ctx, const nt_skeletal_clip_t *clip, const char *resource_id) {
-    NT_BUILD_ASSERT(ctx && resource_id && "invalid add_clip args");
-    uint8_t *payload = NULL;
-    uint32_t size = 0;
-    nt_builder_encode_clip(clip, &payload, &size);
-    uint64_t hash = nt_hash64(payload, size).value;
-    nt_builder_add_entry(ctx, resource_id, NT_BUILD_ASSET_CLIP, NULL, payload, size, hash);
 }
 // #endregion

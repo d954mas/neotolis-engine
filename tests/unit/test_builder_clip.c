@@ -48,6 +48,13 @@
 #define GRID_COARSE 11U /* the 0.25 / 0.75 keys fall between grid samples (they are still quarter points) */
 #define SUBSAMPLES 3U
 #define QUARTER_PI 0.78539816339744830962 /* pi / 4: the half-angle of one 90 degree key step */
+#define Q_BITS 16U                        /* precision of the fixture export */
+/* Quantization bounds at 16 bits: half the step of the widest extent (Joint2
+ * T stays inside [0, 5), the Joint3 S row spans [1, 2]) plus a float ulp, and
+ * |dq| = 2 sin(angle / 4) for the 141 deg / 32767 Q bound. */
+#define T_TOLERANCE ((5.0 / 65535.0 / 2.0) + 1e-6)
+#define S_TOLERANCE ((1.0 / 65535.0 / 2.0) + 1e-6)
+#define Q_TOLERANCE 4e-5
 
 // #region log sink
 static uint32_t s_log_warnings;
@@ -86,17 +93,8 @@ static uint32_t f32_bits(float v) {
 }
 #define ASSERT_F32(expected, actual) TEST_ASSERT_EQUAL_HEX32(f32_bits(expected), f32_bits(actual))
 
-/* Within one float ulp: the two sides evaluate the same double formula in a
- * different order and may cast to neighbouring floats. */
-static void assert_ulp(float expected, float actual) {
-    if (f32_bits(expected) == f32_bits(actual)) {
-        return;
-    }
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(f32_bits(nextafterf(expected, actual)), f32_bits(actual), "value is more than one ulp off");
-}
-
 static void assert_close(double expected, double actual, double tolerance) {
-    if (fabs(expected - actual) > tolerance) {
+    if (!(fabs(expected - actual) <= tolerance)) { /* NaN fails too */
         char msg[128];
         (void)snprintf(msg, sizeof(msg), "expected %.9g, got %.9g", expected, actual);
         TEST_FAIL_MESSAGE(msg);
@@ -153,11 +151,12 @@ typedef struct {
     nt_builder_rig_t rig;
     nt_builder_clip_report_t report;
     uint8_t *payload;
+    void *decoded;
     uint32_t payload_size;
     nt_skeletal_clip_t view;
 } fixture_export_t;
 
-static void fixture_export_at(fixture_export_t *fx, const rigged_glb_opts_t *rig_opts, const rigged_glb_opts_t *clip_opts, float fps) {
+static void fixture_export_bits(fixture_export_t *fx, const rigged_glb_opts_t *rig_opts, const rigged_glb_opts_t *clip_opts, float fps, uint32_t q_bits) {
     memset(fx, 0, sizeof(*fx));
     rigged_glb_write(RIG_GLB, rig_opts);
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&fx->scene, RIG_GLB));
@@ -172,17 +171,23 @@ static void fixture_export_at(fixture_export_t *fx, const rigged_glb_opts_t *rig
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
     TEST_ASSERT_NOT_NULL(ctx);
-    nt_builder_add_scene_clip(ctx, clip_scene, "Clip", &fx->rig, fps, CLIP_ID, &fx->report);
+    nt_builder_add_scene_clip(ctx, clip_scene, "Clip", &fx->rig, fps, q_bits, CLIP_ID, &fx->report);
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
 
     fx->payload = read_pack_clip(PACK_PATH, CLIP_ID, &fx->payload_size);
-    nt_skeletal_clip_view(fx->payload, &fx->view);
+    NtAnmHeader header;
+    memcpy(&header, fx->payload, sizeof(header));
+    const size_t decoded_size = (size_t)nt_anm_decoded_size(&header);
+    fx->decoded = malloc(decoded_size);
+    TEST_ASSERT_NOT_NULL(fx->decoded);
+    nt_skeletal_clip_decode(fx->payload, fx->decoded, decoded_size, &fx->view);
 }
 
-static void fixture_export(fixture_export_t *fx, const rigged_glb_opts_t *rig_opts, const rigged_glb_opts_t *clip_opts) { fixture_export_at(fx, rig_opts, clip_opts, FPS); }
+static void fixture_export(fixture_export_t *fx, const rigged_glb_opts_t *rig_opts, const rigged_glb_opts_t *clip_opts) { fixture_export_bits(fx, rig_opts, clip_opts, FPS, Q_BITS); }
 
 static void fixture_free(fixture_export_t *fx) {
+    free(fx->decoded);
     free(fx->payload);
     nt_builder_free_rig(&fx->rig);
     nt_builder_free_glb_scene(&fx->clip_scene);
@@ -219,23 +224,7 @@ static double grid_time(uint32_t i, uint32_t n) { return ((double)i * (double)RI
 
 // #region reference curves
 /* The fixture's curves from their closed forms (rigged_glb.h). Rotations about
- * Z by an angle a are (0, 0, sin(a/2), cos(a/2)); the Joint1 keys at 0.5 and
- * 1.0 are 90 and 180 degrees, authored as (0, 0, 0.6, 0.6) and (0, 0, -1, 0),
- * so a key-aligned sample is the authored key normalized in double. */
-static void ref_normalize_key(const float *key, float *out) {
-    double q[4];
-    double len2 = 0.0;
-    for (int c = 0; c < 4; c++) {
-        q[c] = (double)key[c];
-        len2 += q[c] * q[c];
-    }
-    for (int c = 0; c < 4; c++) {
-        out[c] = (float)(q[c] / sqrt(len2));
-    }
-}
-
-static const float k_j1_keys[4][4] = {{0.0F, 0.0F, 0.0F, 1.0F}, {0.0F, 0.0F, 0.0F, 1.0F}, {0.0F, 0.0F, 0.6F, 0.6F}, {0.0F, 0.0F, -1.0F, 0.0F}};
-
+ * Z by an angle a are (0, 0, sin(a/2), cos(a/2)). */
 /* q and -q are one rotation: the importer keeps whichever hemisphere the
  * shortest path or the held key lands in, so rotations compare up to sign. */
 static void assert_rotation_close(const double *ref, const float *actual, double tolerance) {
@@ -388,11 +377,9 @@ static uint32_t ref_dense_times(bool step_only, uint32_t grid, double *out) {
 // #endregion
 
 // #region grid and modes
-/* Every grid time reproduces its stored block bit for bit through the runtime
- * sampler, and the stored blocks are the reference curves: exact where the
- * closed form is exact (key-aligned and held times, the dyadic Hermite
- * points), one ulp elsewhere for the translation, 1e-6 for the normalized
- * rotations (Joint1 bit-exact at its keys). */
+/* Every grid time reproduces its decoded block bit for bit through the runtime
+ * sampler, and the decoded blocks are the reference curves within the 16-bit
+ * quantization bound. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_grid_samples_reproduce_the_source(void) {
     const rigged_glb_opts_t opts = {.animation = true};
@@ -418,9 +405,6 @@ void test_grid_samples_reproduce_the_source(void) {
 
     nt_skeletal_trs_t *pose = (nt_skeletal_trs_t *)calloc(skel->joint_count, sizeof(nt_skeletal_trs_t));
     TEST_ASSERT_NOT_NULL(pose);
-    /* The dyadic Hermite points of the Joint2 translation, from the basis
-     * values at u = 1/4, 1/2, 3/4 times the fixture's tangents and endpoints. */
-    static const float k_j2_dyadic[3][3] = {{0.90625F, 0.5F, 0.8125F}, {1.5F, 1.5F, 2.5F}, {1.59375F, 2.25F, 3.9375F}};
     for (uint32_t i = 0; i < GRID; i++) {
         const double t = grid_time(i, GRID);
         nt_skeletal_sample(view, t, pose);
@@ -438,41 +422,23 @@ void test_grid_samples_reproduce_the_source(void) {
 
         double ref[4];
         ref_j2_t(t, ref);
-        if (i <= 6U || i >= 18U) {
-            /* Held before the first key and after the last, and the keys. */
-            for (int c = 0; c < 3; c++) {
-                ASSERT_F32((float)ref[c], t2[c]);
-            }
-        } else if (i == 9U || i == 12U || i == 15U) {
-            for (int c = 0; c < 3; c++) {
-                ASSERT_F32(k_j2_dyadic[(i - 9U) / 3U][c], t2[c]);
-            }
-        } else {
-            for (int c = 0; c < 3; c++) {
-                assert_ulp((float)ref[c], t2[c]);
-            }
+        for (int c = 0; c < 3; c++) {
+            assert_close(ref[c], (double)t2[c], T_TOLERANCE);
         }
 
         ref_j1_q(t, ref);
-        assert_rotation_close(ref, q1, 1e-6);
-        if (i == 0U || i == 6U || i == 12U || i == 24U) {
-            float key[4];
-            ref_normalize_key(k_j1_keys[(i == 24U) ? 3 : (i / 6U)], key);
-            for (int c = 0; c < 4; c++) {
-                ASSERT_F32(key[c], q1[c]);
-            }
-        }
+        assert_rotation_close(ref, q1, Q_TOLERANCE);
         ref_j2_q(t, ref);
-        assert_rotation_close(ref, q2, 1e-6);
+        assert_rotation_close(ref, q2, Q_TOLERANCE);
     }
     /* Grid 8, a third of the way to 90 degrees: slerp sin 15 = 0.2588, nlerp
      * 0.2527. Grid 16, a third of the way from 90 to the (0, 0, -1, 0) key:
      * the short way is 120 degrees, (sin 60, cos 60); the long way lands elsewhere. */
     const float *q1_8 = view->blocks + ((size_t)8U * stride_of(view)) + ((size_t)3U * view->n_t) + ((size_t)4U * q1_row);
-    assert_close(0.25881905, (double)q1_8[2], 1e-6);
+    assert_close(0.25881905, (double)q1_8[2], Q_TOLERANCE);
     const float *q1_16 = view->blocks + ((size_t)16U * stride_of(view)) + ((size_t)3U * view->n_t) + ((size_t)4U * q1_row);
-    assert_close(0.8660254, fabs((double)q1_16[2]), 1e-6);
-    assert_close(0.5, fabs((double)q1_16[3]), 1e-6);
+    assert_close(0.8660254, fabs((double)q1_16[2]), Q_TOLERANCE);
+    assert_close(0.5, fabs((double)q1_16[3]), Q_TOLERANCE);
     free(pose);
     fixture_free(&fx);
 }
@@ -516,11 +482,11 @@ void test_still_channels_land_in_the_base_and_steps_on_the_grid(void) {
     }
     nt_skeletal_sample(view, 0.75, pose);
     for (int c = 0; c < 3; c++) {
-        ASSERT_F32(2.0F, pose[j3].s[c]);
+        assert_close(2.0, (double)pose[j3].s[c], S_TOLERANCE);
     }
     nt_skeletal_sample(view, 1.0, pose);
     for (int c = 0; c < 3; c++) {
-        ASSERT_F32(2.0F, pose[j3].s[c]);
+        assert_close(2.0, (double)pose[j3].s[c], S_TOLERANCE);
     }
     nt_skeletal_sample(view, grid_time(17, GRID) + (0.5 / 24.0), pose);
     TEST_ASSERT_TRUE(pose[j3].s[0] > 1.0F && pose[j3].s[0] < 2.0F);
@@ -659,10 +625,10 @@ static double ref_r_joints_at_keys(const fixture_export_t *fx) {
     return r;
 }
 
-static void check_report(float fps, uint32_t grid) {
+static void check_report(float fps, uint32_t grid, uint32_t q_bits) {
     const rigged_glb_opts_t opts = {.animation = true};
     fixture_export_t fx;
-    fixture_export_at(&fx, &opts, &opts, fps);
+    fixture_export_bits(&fx, &opts, &opts, fps, q_bits);
     ref_measure_t m;
     ref_measure(&fx, false, grid, &m);
 
@@ -683,8 +649,23 @@ static void check_report(float fps, uint32_t grid) {
 /* At 10 fps the 0.25 / 0.75 keys fall between grid samples, but still on
  * quarter points; the Khronos Run worst times pin the authored-key insertion. */
 void test_report_matches_an_independent_measurement(void) {
-    check_report(FPS, GRID);
-    check_report(FPS_COARSE, GRID_COARSE);
+    check_report(FPS, GRID, Q_BITS);
+    check_report(FPS_COARSE, GRID_COARSE, Q_BITS);
+}
+
+/* The report and the bounds measure the decoded clip at any precision: at 8
+ * bits the quantization error is part of what both see. */
+void test_report_and_bounds_measure_a_coarse_clip(void) {
+    check_report(FPS, GRID, 8U);
+    const rigged_glb_opts_t opts = {.animation = true, .root_translation = true};
+    fixture_export_t fx;
+    fixture_export_bits(&fx, &opts, &opts, FPS, 8U);
+    ref_measure_t m;
+    ref_measure(&fx, false, GRID, &m);
+    assert_rounded_up(m.r_joints, fx.view.r_joints);
+    assert_rounded_up(m.r_root, fx.view.r_root);
+    assert_rounded_up(m.s_max, fx.view.s_max);
+    fixture_free(&fx);
 }
 
 /* A STEP source is evaluated onto the grid like every other one, so the hold
@@ -714,7 +695,7 @@ void test_a_step_source_samples_on_the_grid(void) {
     TEST_ASSERT_TRUE(fx.report.worst_time_lin == ((4.0 * 17.0) + 3.0) * (double)RIGGED_GLB_ANIM_DURATION / (4.0 * (double)(GRID - 1U)));
     TEST_ASSERT_EQUAL_UINT16(m.lin_joint, fx.report.worst_joint_lin);
     /* Helper's scale 2 times the STEP scale 2 from 0.75 on. */
-    ASSERT_F32(4.0F, fx.view.s_max);
+    assert_close(4.0, (double)fx.view.s_max, 2.0 * S_TOLERANCE);
     ASSERT_F32(0.0F, fx.view.r_root);
     assert_rounded_up(m.r_joints, fx.view.r_joints);
     assert_rounded_up(m.s_max, fx.view.s_max);
@@ -737,7 +718,7 @@ void test_bounds_match_the_measurement(void) {
     assert_rounded_up(m.r_joints, fx.view.r_joints);
     assert_rounded_up(m.r_root, fx.view.r_root);
     assert_rounded_up(m.s_max, fx.view.s_max);
-    ASSERT_F32(4.0F, fx.view.s_max);
+    assert_close(4.0, (double)fx.view.s_max, 2.0 * S_TOLERANCE);
     ASSERT_F32(3.0F, fx.view.r_root);
     TEST_ASSERT_TRUE(fx.view.r_joints > 3.0F);
     TEST_ASSERT_TRUE(m.lin > 1e-4 && m.t > 1e-4);
@@ -819,6 +800,12 @@ void test_cubic_through_the_origin_is_rejected(void) {
     EXPECT_CLIP_REJECTED(opts, "evaluates outside the float range", "Joint2");
 }
 
+void test_bounds_past_float_are_rejected(void) {
+    const rigged_glb_opts_t opts = {.animation = true, .root_far_translation = true};
+    fixture_export_t fx;
+    EXPECT_BUILD_ASSERT_MATCH(fixture_export(&fx, &opts, &opts), "clip bounds overflow float");
+}
+
 void test_animation_without_channels_is_rejected(void) {
     const rigged_glb_opts_t opts = {.animation_no_channels = true};
     fixture_export_t fx;
@@ -836,11 +823,11 @@ void test_bad_arguments_are_rejected(void) {
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
     nt_builder_clip_report_t report;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 0.0F, CLIP_ID, &report), "sample_fps must be finite and positive");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, NAN, CLIP_ID, &report), "sample_fps must be finite and positive");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 1e30F, CLIP_ID, &report), "overflows the sample grid");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 1e-40F, CLIP_ID, &report), "sample_fps gives no finite grid");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, CLIP_ID, NULL), "invalid add_scene_clip args");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 0.0F, Q_BITS, CLIP_ID, &report), "sample_fps must be finite and positive");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, NAN, Q_BITS, CLIP_ID, &report), "sample_fps must be finite and positive");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 1e30F, Q_BITS, CLIP_ID, &report), "overflows the sample grid");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 1e-40F, Q_BITS, CLIP_ID, &report), "sample_fps gives no finite grid");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, NULL), "invalid add_scene_clip args");
     nt_builder_free_pack(ctx);
     nt_builder_free_rig(&rig);
     nt_builder_free_glb_scene(&scene);
@@ -859,7 +846,7 @@ void test_an_unmatched_name_is_rejected(void) {
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
     nt_builder_clip_report_t report;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Nope", &rig, FPS, CLIP_ID, &report), "exactly one animation must carry the requested name");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Nope", &rig, FPS, Q_BITS, CLIP_ID, &report), "exactly one animation must carry the requested name");
     TEST_ASSERT_EQUAL_UINT32(2, s_log_warnings); /* the one animation, then the verdict */
     TEST_ASSERT_NOT_NULL(strstr(s_log_last, "0 of the scene's 1 animations are named Nope"));
     nt_builder_free_rig(&rig);
@@ -868,7 +855,7 @@ void test_an_unmatched_name_is_rejected(void) {
     s_log_warnings = 0;
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&scene, "examples/skeletal_showcase/raw/Fox.glb"));
     nt_builder_import_rig(&scene, 0, &rig);
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, NULL, &rig, FPS, CLIP_ID, &report), "exactly one animation must carry the requested name");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, NULL, &rig, FPS, Q_BITS, CLIP_ID, &report), "exactly one animation must carry the requested name");
     TEST_ASSERT_EQUAL_UINT32(4, s_log_warnings); /* Survey, Walk, Run, then the verdict */
     TEST_ASSERT_NOT_NULL(strstr(s_log_last, "0 of the scene's 3 animations are named (unnamed)"));
     nt_builder_free_pack(ctx);
@@ -910,10 +897,13 @@ typedef struct {
 } khronos_clip_t;
 
 /* Frame counts from the input accessors; the ceilings sit above the measured
- * errors (Frobenius distance 2 sqrt(2) sin(theta / 2)). */
+ * errors (Frobenius distance 2 sqrt(2) sin(theta / 2)) at the showcase's
+ * q_bits. Survey's grid error is near zero, so its ceilings are golden values
+ * just above the measured q_bits 12 output: the quantization regression check. */
+#define KHRONOS_Q_BITS 12U
 static const khronos_clip_t k_khronos[] = {
-    {"examples/skeletal_showcase/raw/Fox.glb", "Survey", 83, 24, false, true, false, 0.02F, 0.5F, 0.0F, 0.0F}, /* 82 frames, 2e-6 / 4.5e-5 cm */
-    {"examples/skeletal_showcase/raw/Fox.glb", "Walk", 18, 24, false, true, false, 0.02F, 0.5F, 0.0F, 0.0F},   /* 17 frames, 0.0064 (0.26 deg) / 0.061 cm */
+    {"examples/skeletal_showcase/raw/Fox.glb", "Survey", 83, 24, false, true, false, 0.002F, 0.045F, 0.0F, 0.0F}, /* 82 frames, 0.0019 / 0.044 cm */
+    {"examples/skeletal_showcase/raw/Fox.glb", "Walk", 18, 24, false, true, false, 0.02F, 0.5F, 0.0F, 0.0F},      /* 17 frames, 0.0067 (0.27 deg) / 0.079 cm */
     /* Run: 27.8 frames, snaps to 28 with a warning; keys 20.8..27.8 sit 0.2 frames
      * from the nearest grid sample, off every sub-sample: 0.117 (4.7 deg) / 1.78 cm.
      * Both worst times land on a key (frame n + 0.8), which only the authored
@@ -940,7 +930,7 @@ void test_showcase_clips_export_at_authored_fps(void) {
         (void)remove(PACK_PATH);
         NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
         nt_builder_clip_report_t report;
-        nt_builder_add_scene_clip(ctx, &scene, asset->name, &rig, asset->sample_fps, CLIP_ID, &report);
+        nt_builder_add_scene_clip(ctx, &scene, asset->name, &rig, asset->sample_fps, KHRONOS_Q_BITS, CLIP_ID, &report);
         TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
         nt_builder_free_pack(ctx);
         TEST_ASSERT_EQUAL_UINT32(asset->snapped ? 1U : 0U, s_log_warnings);
@@ -952,7 +942,12 @@ void test_showcase_clips_export_at_authored_fps(void) {
         uint32_t size = 0;
         uint8_t *payload = read_pack_clip(PACK_PATH, CLIP_ID, &size);
         nt_skeletal_clip_t view;
-        nt_skeletal_clip_view(payload, &view);
+        NtAnmHeader header;
+        memcpy(&header, payload, sizeof(header));
+        const size_t decoded_size = (size_t)nt_anm_decoded_size(&header);
+        void *decoded = malloc(decoded_size);
+        TEST_ASSERT_NOT_NULL(decoded);
+        nt_skeletal_clip_decode(payload, decoded, decoded_size, &view);
         (void)printf("%s %s: samples %u, cpu_error_lin %.3g at t=%.4f joint %u, cpu_error_t %.3g at t=%.4f joint %u, r_joints %.4g r_root %.4g s_max %.4g\n", asset->path,
                      asset->name ? asset->name : "(unnamed)", report.sample_count, (double)report.cpu_error_lin, report.worst_time_lin, report.worst_joint_lin, (double)report.cpu_error_t,
                      report.worst_time_t, report.worst_joint_t, (double)view.r_joints, (double)view.r_root, (double)view.s_max);
@@ -991,6 +986,7 @@ void test_showcase_clips_export_at_authored_fps(void) {
                 }
             }
         }
+        free(decoded);
         free(payload);
         nt_builder_free_rig(&rig);
         nt_builder_free_glb_scene(&scene);
@@ -1006,6 +1002,7 @@ int main(void) {
     RUN_TEST(test_a_step_source_samples_on_the_grid);
     RUN_TEST(test_report_matches_an_independent_measurement);
     RUN_TEST(test_bounds_match_the_measurement);
+    RUN_TEST(test_report_and_bounds_measure_a_coarse_clip);
     RUN_TEST(test_channel_outside_the_rig_is_rejected);
     RUN_TEST(test_morph_weights_channel_is_rejected);
     RUN_TEST(test_duplicate_channel_is_rejected);
@@ -1014,6 +1011,7 @@ int main(void) {
     RUN_TEST(test_reparented_joint_is_rejected);
     RUN_TEST(test_backwards_key_times_are_rejected);
     RUN_TEST(test_cubic_through_the_origin_is_rejected);
+    RUN_TEST(test_bounds_past_float_are_rejected);
     RUN_TEST(test_animation_without_channels_is_rejected);
     RUN_TEST(test_bad_arguments_are_rejected);
     RUN_TEST(test_an_unmatched_name_is_rejected);

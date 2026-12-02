@@ -7,9 +7,8 @@
  * Skeletal wire formats (NSKL skeleton, NSKN skin binding, NANM clip) --
  * shared between builder (native) and runtime (WASM).
  *
- * The wire layout IS the runtime layout: the builder writes the tables the
- * sampler reads, and an activator validates the structure, copies the whole
- * payload into one allocation and points its runtime view at it. Only the three
+ * NANM sampled rows are quantized and decode once into FP32 at activation;
+ * NSKL and NSKN arrays are copied without conversion. Only the three
  * headers below travel as structs; every array after a header is bytes the two
  * sides agree on. All fields are little-endian, which every target of this
  * engine is, so headers and arrays are memcpy'd rather than composed byte by
@@ -23,9 +22,8 @@
 #define NT_SKN_MAGIC NT_SKELETAL_FOURCC('N', 'S', 'K', 'N')
 #define NT_ANM_MAGIC NT_SKELETAL_FOURCC('N', 'A', 'N', 'M')
 
-/* One version for all three payloads, compared exactly: the layout is the
- * runtime layout, so any change to it is a rebuild. */
-#define NT_SKELETAL_FORMAT_VERSION 5
+/* One exact version for all three payloads; a change requires rebuilt packs. */
+#define NT_SKELETAL_FORMAT_VERSION 7
 
 // #region NSKL skeleton
 /*
@@ -80,12 +78,23 @@ typedef struct {
 
 // #region NANM clip
 /*
- * NtAnmHeader (44 bytes), then, each array a multiple of 4 bytes so the next
- * one stays aligned and the uint16 tables need only the 2 they end on:
+ * NtAnmHeader (44 bytes), then without padding (S = sample_count; every read is
+ * a memcpy, so no array needs alignment):
  *
- *   float    base[joint_count][10]                 local pose AoS t[3] q[4] s[3]
- *   float    blocks[sample_count][stride]           stride = 3n_t + 4n_q + 3n_s
+ *   float    base[joint_count][10]     local pose AoS t[3] q[4] s[3]
+ *   float    t_range[n_t][3][2]        {lo, step} per component
+ *   float    s_range[n_s][3][2]
+ *   uint16_t t_rows[n_t][3][S]         u, delta-coded over time
+ *   uint16_t s_rows[n_s][3][S]
+ *   uint16_t q_rows[n_q][3][S]         int16 two's complement, delta-coded
+ *   uint8_t  q_index[n_q][S]           dropped component k in the low 2 bits
  *   uint16_t t_joint[n_t], q_joint[n_q], s_joint[n_s]
+ *
+ * Every row stream holds the wrapping uint16 difference from the previous
+ * sample of its track (the first from 0). A T/S component is lo + u * step.
+ * A Q sample is smallest-three: the three components other than k, in
+ * ascending index order, are i / (sqrt2 * NT_ANM_Q_MAX), and q[k] is the
+ * non-negative root that makes q unit.
  *
  * Payload size is exactly nt_anm_size(header). base is the rig's rest pose
  * with every constant channel written in: a sample starts as a copy of it and
@@ -115,15 +124,27 @@ typedef struct {
 } NtAnmHeader;
 #pragma pack(pop)
 
+/* Largest stored Q component magnitude: the fixed scale of every q_bits. */
+#define NT_ANM_Q_MAX 32767
+
 /* Exact payload size of a clip with these counts, in 64 bits: a corrupt header
  * must not wrap the size a consumer compares against. */
 static inline uint64_t nt_anm_size(const NtAnmHeader *header) {
-    const uint64_t stride = (3ULL * header->n_t) + (4ULL * header->n_q) + (3ULL * header->n_s);
+    const uint64_t rows = (uint64_t)header->n_t + header->n_q + header->n_s;
+    const uint64_t samples = header->sample_count;
     uint64_t size = sizeof(NtAnmHeader);
     size += 40ULL * header->joint_count;
-    size += (uint64_t)header->sample_count * stride * 4ULL;
-    size += 2ULL * ((uint64_t)header->n_t + header->n_q + header->n_s);
+    size += 24ULL * ((uint64_t)header->n_t + header->n_s);
+    size += 6ULL * samples * rows;
+    size += samples * header->n_q;
+    size += 2ULL * rows;
     return size;
+}
+
+/* Headerless caller storage: FP32 base and samples, then the u16 joint tables. */
+static inline uint64_t nt_anm_decoded_size(const NtAnmHeader *header) {
+    const uint64_t stride = (3ULL * header->n_t) + (4ULL * header->n_q) + (3ULL * header->n_s);
+    return (40ULL * header->joint_count) + (4ULL * header->sample_count * stride) + (2ULL * ((uint64_t)header->n_t + header->n_q + header->n_s));
 }
 // #endregion
 

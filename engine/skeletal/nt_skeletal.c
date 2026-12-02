@@ -349,38 +349,85 @@ void nt_skeletal_override(const nt_skeletal_trs_t *base, const nt_skeletal_trs_t
 }
 // #endregion
 
-// #region clip view
-void nt_skeletal_clip_view(const uint8_t *payload, nt_skeletal_clip_t *out) {
-    NT_ASSERT(payload != NULL && out != NULL);
-    NT_ASSERT((((uintptr_t)payload) & 3U) == 0U && "NANM payload must be 4-aligned: the view reads its arrays in place");
+// #region clip decode
+/* Expands one delta-coded u16 stream: dst[i * stride] = lo + v * step, with v
+ * the running wrapping sum, sign-extended from int16 for Q components
+ * ((u ^ 0x8000) - 0x8000). Out of line to stay small: it runs at activation. */
+NT_NOINLINE static const uint8_t *clip_decode_stream(const uint8_t *rows, uint32_t samples, float *dst, size_t stride, float lo, float step, uint32_t bias) {
+    uint16_t u = 0;
+    for (uint32_t i = 0; i < samples; ++i) {
+        uint16_t delta;
+        memcpy(&delta, rows + ((size_t)i * sizeof(delta)), sizeof(delta));
+        u = (uint16_t)(u + delta);
+        dst[(size_t)i * stride] = lo + ((float)((int32_t)(u ^ bias) - (int32_t)bias) * step);
+    }
+    return rows + ((size_t)samples * sizeof(uint16_t));
+}
+
+/* Expands n range tracks ({lo, step} per component) into the 3n lanes at dst
+ * of every frame block; returns the end of their rows. */
+NT_NOINLINE static const uint8_t *clip_decode_ranges(const uint8_t *ranges, const uint8_t *rows, uint32_t n, uint32_t samples, float *dst, size_t stride) {
+    for (size_t c = 0; c < (size_t)n * 3U; ++c) {
+        float lo_step[2];
+        memcpy(lo_step, ranges + (c * sizeof(lo_step)), sizeof(lo_step));
+        rows = clip_decode_stream(rows, samples, dst + c, stride, lo_step[0], lo_step[1], 0);
+    }
+    return rows;
+}
+
+/* Expands n smallest-three Q tracks into the quaternion lanes at q_blocks and
+ * returns the end of their index bytes. The three squares stay below 0.85 even
+ * at q_bits 4, so the root for lane k needs no clamp. */
+static const uint8_t *clip_decode_quats(const uint8_t *rows, uint32_t n, uint32_t samples, float *q_blocks, size_t stride) {
+    for (size_t c = 0; c < (size_t)n * 3U; ++c) {
+        rows = clip_decode_stream(rows, samples, q_blocks + ((c / 3U) * 4U) + (c % 3U), stride, 0.0F, 1.0F / (1.41421356237F * (float)NT_ANM_Q_MAX), 0x8000U);
+    }
+    for (size_t at = 0; at < (size_t)n * samples; ++at) {
+        float *q = q_blocks + ((at % samples) * stride) + ((at / samples) * 4U);
+        const uint32_t k = rows[at] & 3U;
+        const float s[4] = {q[0], q[1], q[2], 0.0F};
+        const float w = sqrtf(1.0F - (s[0] * s[0]) - (s[1] * s[1]) - (s[2] * s[2]));
+        for (uint32_t lane = 0; lane < 4U; ++lane) {
+            q[lane] = (lane == k) ? w : s[lane - (lane > k ? 1U : 0U)];
+        }
+    }
+    return rows + ((size_t)n * samples);
+}
+
+void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t storage_size, nt_skeletal_clip_t *out) {
+    NT_ASSERT(payload != NULL && storage != NULL && out != NULL);
+    NT_ASSERT(((uintptr_t)storage & 3U) == 0U && "decoded clip storage must be 4-aligned");
 
     NtAnmHeader header;
     memcpy(&header, payload, sizeof(header));
-    const size_t stride = ((size_t)3U * header.n_t) + ((size_t)4U * header.n_q) + ((size_t)3U * header.n_s);
+    NT_ASSERT((uint64_t)storage_size >= nt_anm_decoded_size(&header) && "clip decode storage too small");
 
-    /* Walk the arrays in the one order the format defines; the encoder writes
-     * them in exactly this sequence. Every product fits size_t on wasm32: the
-     * activator proved size == nt_anm_size(header) in 64 bits, and the encoder
-     * wrote exactly that many bytes. */
-    const uint8_t *at = payload + sizeof(NtAnmHeader);
-    const nt_skeletal_trs_t *base = (const nt_skeletal_trs_t *)at;
-    at += (size_t)header.joint_count * sizeof(nt_skeletal_trs_t);
-    const float *blocks = (const float *)at;
-    at += (size_t)header.sample_count * stride * 4U;
-    const uint16_t *t_joint = (const uint16_t *)at;
-    at += (size_t)header.n_t * 2U;
-    const uint16_t *q_joint = (const uint16_t *)at;
-    at += (size_t)header.n_q * 2U;
-    const uint16_t *s_joint = (const uint16_t *)at;
+    const uint32_t samples = header.sample_count;
+    const size_t stride = ((size_t)3U * header.n_t) + ((size_t)4U * header.n_q) + ((size_t)3U * header.n_s);
+    const size_t base_size = (size_t)header.joint_count * sizeof(nt_skeletal_trs_t);
+    uint8_t *base = (uint8_t *)storage;
+    float *blocks = (float *)(base + base_size);
+    uint8_t *tables = (uint8_t *)(blocks + ((size_t)samples * stride));
+
+    const uint8_t *src = payload + sizeof(NtAnmHeader);
+    memcpy(base, src, base_size);
+    src += base_size;
+    const uint8_t *t_range = src;
+    const uint8_t *s_range = t_range + ((size_t)header.n_t * 6U * sizeof(float));
+    const uint8_t *rows = s_range + ((size_t)header.n_s * 6U * sizeof(float));
+    rows = clip_decode_ranges(t_range, rows, header.n_t, samples, blocks, stride);
+    rows = clip_decode_ranges(s_range, rows, header.n_s, samples, blocks + ((size_t)3U * header.n_t) + ((size_t)4U * header.n_q), stride);
+    rows = clip_decode_quats(rows, header.n_q, samples, blocks + ((size_t)3U * header.n_t), stride);
+    memcpy(tables, rows, ((size_t)header.n_t + header.n_q + header.n_s) * sizeof(uint16_t));
 
     *out = (nt_skeletal_clip_t){
         .rig_compat_id = (nt_hash64_t){.value = header.rig_compat_id},
         .duration = (double)header.duration,
-        .base = base,
+        .base = (const nt_skeletal_trs_t *)base,
         .blocks = (stride != 0U) ? blocks : NULL,
-        .t_joint = t_joint,
-        .q_joint = q_joint,
-        .s_joint = s_joint,
+        .t_joint = (const uint16_t *)tables,
+        .q_joint = (const uint16_t *)tables + header.n_t,
+        .s_joint = (const uint16_t *)tables + header.n_t + header.n_q,
         .r_joints = header.r_joints,
         .r_root = header.r_root,
         .s_max = header.s_max,
