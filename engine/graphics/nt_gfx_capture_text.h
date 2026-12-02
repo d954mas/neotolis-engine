@@ -82,6 +82,8 @@ typedef struct {
 /* The data fields of a gfx record (kind OP..ARGUMENT) in text order, chosen by its kind, operation, object
  * kind and detail: the one description the text, the parser and readers share. Static storage. */
 uint32_t nt_gfx_capture_fields(const nt_gfx_event_t *e, const nt_gfx_capture_field_t **out);
+/* The bytes a field takes in its record. */
+size_t nt_gfx_capture_field_bytes(const nt_gfx_capture_field_t *field);
 
 /* Lossless named text of a capture (grammar in the render architecture spec, "Capture text").
  * Returns the bytes the text needs, without the terminator; writes at most cap - 1 of them plus a

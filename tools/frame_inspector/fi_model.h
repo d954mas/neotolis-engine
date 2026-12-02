@@ -241,12 +241,12 @@ typedef struct {
 } fi_alias_t;
 
 fi_alias_t fi_alias(const fi_frame_t *frame, uint32_t kind, uint32_t object);
-/* src on one line, cut to fit size on a whole escape: control bytes as \xNN, and for a token (an alias label)
- * also space, quote, backslash and non-ASCII bytes, so the text splits on spaces. */
 /* What fi_one_line escapes besides control bytes: nothing (a file name), quote and backslash (a quoted string),
  * or also space, '#' and non-ASCII bytes (a token: an alias label or a key, so text splits on spaces and '#' ends a label). */
 typedef enum { FI_TEXT_PLAIN, FI_TEXT_QUOTED, FI_TEXT_TOKEN } fi_text_t;
-void fi_one_line(const char *src, char *buf, size_t size, fi_text_t mode);
+/* src on one line, escaped as \xNN, cut on a whole escape. Returns the whole length, as snprintf: size or more
+ * when it was cut. */
+size_t fi_one_line(const char *src, char *buf, size_t size, fi_text_t mode);
 /* A location bit set as runs: bit n is location n, 1-4,7; NULL for none. */
 const char *fi_locations_text(uint32_t v, char *buf, size_t size);
 /* Group g of frame `from` in frame `to`: the same marker path and note; FI_NONE when `to` has none. */
@@ -329,9 +329,19 @@ enum { FI_CHANGE_RESULT = 1, FI_CHANGE_MERGE = 2, FI_CHANGE_CALLS = 4, FI_CHANGE
 typedef struct {
     uint32_t a, b;             /* records, FI_NONE on the side without one */
     uint32_t calls_a, calls_b; /* GL calls each issued: the BACKEND records it links */
+    uint32_t delta, deltas;    /* a changed pair: its first fi_delta_t and their count */
     uint8_t kind;              /* fi_diff_kind_t */
     uint8_t change;            /* FI_CHANGE_ bits of a changed pair */
 } fi_diff_row_t;
+/* One difference of a changed pair, found once by fi_diff: a changed field of the request (a and b: the pair)
+ * or of a record it wrote, or a record only one side wrote (FI_NONE on the other). Records of two shapes in one
+ * place are two deltas, A's then B's. The request's fields come first, then its records in order. */
+enum { FI_FIELD_OBJECT = 0xFE, FI_FIELD_VALUE = 0xFF /* a note field's value */ };
+typedef struct {
+    uint32_t a, b;
+    uint8_t field;  /* an index into the record's capture field table, or FI_FIELD_ */
+    uint16_t place; /* among the request's records of its kind and operation: ARGUMENT[place] */
+} fi_delta_t;
 typedef struct {
     uint32_t a, b;         /* the group in A and in B, FI_NONE on the side without it */
     uint32_t first, count; /* its rows */
@@ -341,7 +351,8 @@ typedef struct {
 typedef struct {
     fi_diff_group_t *group;
     fi_diff_row_t *row;
-    uint32_t group_count, row_count;
+    fi_delta_t *delta;
+    uint32_t group_count, row_count, delta_count, delta_cap;
 } fi_diff_t;
 #define FI_DIFF_EDITS 1024U
 void fi_diff(const fi_frame_t *a, const fi_frame_t *b, fi_diff_t *out);

@@ -175,11 +175,12 @@ static struct {
 
 /* Compare: the selected frame (B) against the base (A), numbers first, then the groups and their commands
  * aligned. One flat list of rows, so a frame of thousands of requests scrolls as Commands does. */
-typedef enum { CMP_TITLE, CMP_NUMBER, CMP_GROUP, CMP_DIFF, CMP_SAME } cmp_kind_t;
+typedef enum { CMP_TITLE, CMP_NUMBER, CMP_GROUP, CMP_DIFF, CMP_SAME, CMP_SHIFT } cmp_kind_t;
 typedef struct {
     uint8_t kind; /* cmp_kind_t */
-    uint32_t a;   /* title: section (FI_SECTION_GL + 1: groups); number: its index; group, same: the group; diff: its row */
-    uint32_t b;   /* same: the run's first row */
+    uint32_t a;   /* title: section (FI_SECTION_GL + 1: groups); number: its index; group, same, shift: the group; diff: its row */
+    uint32_t b;   /* same, shift: the run's first row */
+    uint32_t n;   /* same: the run's rows; shift: its changed requests */
 } cmp_row_t;
 
 static struct {
@@ -1879,13 +1880,15 @@ static void compare_rows(const fi_frame_t *a, const fi_frame_t *b) {
         }
         s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_GROUP, .a = g};
         for (uint32_t r = dg->first; s_cmp.open[g] != 0 && r < dg->first + dg->count;) {
-            const uint32_t end = s_cmp.full[g] == 0 ? fi_diff_fold(d, dg, r) : r;
-            if (end > r) {
-                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SAME, .a = g, .b = r};
-                r = end;
+            const fi_fold_t f = s_cmp.full[g] == 0 ? fi_fold(a, b, d, dg, r) : (fi_fold_t){.kind = FI_FOLD_NONE, .end = r + 1U, .count = 1};
+            if (f.kind == FI_FOLD_SAME) {
+                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SAME, .a = g, .b = r, .n = f.count};
+            } else if (f.kind == FI_FOLD_SHIFT) {
+                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SHIFT, .a = g, .b = r, .n = f.count};
             } else {
-                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_DIFF, .a = r++};
+                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_DIFF, .a = r};
             }
+            r = f.end;
         }
     }
 }
@@ -1975,8 +1978,41 @@ static void declare_compare_group(const fi_frame_t *a, const fi_frame_t *b, uint
     text(buf[0] != '\0' ? buf : "same", buf[0] != '\0' ? &k_changed : &k_dim);
 }
 
+/* Ends text at byte `at` with a "..." mark, not inside a UTF-8 sequence; at + 4 fits its buffer. */
+static void cut_text(char *buf, size_t at) {
+    while (at > 0 && ((uint8_t)buf[at] & 0xC0U) == 0x80U) {
+        at--;
+    }
+    memcpy(buf + at, "...", 4U);
+}
+
+/* Cuts text to the longest start that fits width with a "..." mark. Not a clip: Clay counts every clip as a
+ * scroll container and has few, and Compare shows a row per line. */
+static void fit_text(char *buf, size_t size, float width) {
+    const size_t len = strlen(buf);
+    if (nt_font_measure_n(s_font, buf, len, FONT, 0.0F).width <= width) {
+        return;
+    }
+    const float room = width - nt_font_measure_n(s_font, "...", 3U, FONT, 0.0F).width;
+    size_t lo = 0;
+    size_t hi = len < size - 4U ? len : size - 4U;
+    while (lo < hi) { /* the longest start that fits */
+        const size_t mid = (lo + hi + 1U) / 2U;
+        if (nt_font_measure_n(s_font, buf, mid, FONT, 0.0F).width <= room) {
+            lo = mid;
+        } else {
+            hi = mid - 1U;
+        }
+    }
+    cut_text(buf, lo);
+}
+
+/* Where a diff row's change text starts: its cells (640) and their gaps (20), then the list's scroll bar (12)
+ * and a margin. */
+#define CMP_CHANGE_X 680.0F
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void declare_compare_diff(const fi_frame_t *a, const fi_frame_t *b, uint32_t r) {
+static void declare_compare_diff(const fi_frame_t *a, const fi_frame_t *b, uint32_t r, float width) {
     static const nt_ui_label_style_t *const k_styles[] = {&k_dim, &k_changed, &k_bad, &k_state};
     const fi_diff_row_t *row = &s_cmp.diff.row[r];
     CELL_(20) {}
@@ -1994,9 +2030,13 @@ static void declare_compare_diff(const fi_frame_t *a, const fi_frame_t *b, uint3
         }
     }
     fi_row_text(row->b != FI_NONE ? b : a, row->b != FI_NONE ? row->b : row->a, buf, sizeof(buf));
-    CELL_(460) { textf(row->kind == FI_DIFF_SAME ? &k_dim : &k_text, "%.60s", buf); }
+    fit_text(buf, sizeof(buf), 460.0F); /* a long request would run under the change text after it */
+    CELL_(460) { text(buf, row->kind == FI_DIFF_SAME ? &k_dim : &k_text); }
     if (row->kind == FI_DIFF_CHANGED) {
-        fi_change_text(a, b, row, buf, sizeof(buf));
+        if (fi_change_text(a, b, &s_cmp.diff, row, buf, sizeof(buf)) >= sizeof(buf)) { /* the whole one: compare INDEX GROUP */
+            cut_text(buf, sizeof(buf) - 4U);
+        }
+        fit_text(buf, sizeof(buf), width - CMP_CHANGE_X);
         text(buf, &k_changed);
     } else if (row->kind != FI_DIFF_SAME) {
         text(row->kind == FI_DIFF_ONLY_A ? "only in A" : "only in B", k_styles[row->kind]);
@@ -2034,6 +2074,8 @@ static void declare_compare_list(void) {
         const uint32_t slot_id = nt_ui_id("compare_slot");
         CLAY({.id = (Clay_ElementId){.id = slot_id}, .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .clip = {.vertical = true}}) {
             const float height = list_height(slot_id);
+            const nt_ui_bbox_t slot = nt_ui_get_bbox(s_ctx, slot_id);
+            const float width = slot.found ? slot.width : (float)g_nt_window.fb_width;
             const nt_ui_vlist_style_t vstyle = list_style(height);
             const nt_ui_vlist_range_t range = nt_ui_vlist_begin(s_ctx, NULL, list_id, s_cmp.row_count, ROW_H, NT_UI_AXIS_Y, &vstyle,
                                                                 &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(height)}}});
@@ -2041,7 +2083,7 @@ static void declare_compare_list(void) {
                 const cmp_row_t *row = &s_cmp.rows[k];
                 const uint32_t row_id = nt_ui_vlist_item_id(s_ctx, k);
                 const nt_ui_interaction_t ev = nt_ui_step(s_ctx, row_id, NULL);
-                const bool fold = row->kind == CMP_GROUP || row->kind == CMP_SAME;
+                const bool fold = row->kind == CMP_GROUP || row->kind == CMP_SAME || row->kind == CMP_SHIFT;
                 CLAY({.id = (Clay_ElementId){.id = row_id},
                       .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(ROW_H)}, .childGap = 4, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
                       .backgroundColor = fold && ev.hovered ? k_hover : (Clay_Color){0}}) {
@@ -2056,16 +2098,28 @@ static void declare_compare_list(void) {
                         declare_compare_group(a, b, row->a, ev.clicked);
                         break;
                     case CMP_DIFF:
-                        declare_compare_diff(a, b, row->a);
+                        declare_compare_diff(a, b, row->a, width);
                         break;
                     case CMP_SAME:
                         CELL_(40) {}
-                        textf(&k_dim, "... %u same requests (click: show the group's)", fi_diff_fold(&s_cmp.diff, &s_cmp.diff.group[row->a], row->b) - row->b);
+                        textf(&k_dim, "... %u same requests (click: show the group's)", row->n);
                         if (ev.clicked) {
                             s_cmp.full[row->a] = 1;
                             s_cmp.dirty = true;
                         }
                         break;
+                    case CMP_SHIFT: {
+                        char shift[256];
+                        (void)fi_shift_text(a, b, &s_cmp.diff, &s_cmp.diff.row[row->b], shift, sizeof(shift));
+                        CELL_(20) {}
+                        CELL_(20) { text("~", &k_changed); }
+                        textf(&k_changed, "%u requests changed alike: %s (click: show them)", row->n, shift);
+                        if (ev.clicked) {
+                            s_cmp.full[row->a] = 1;
+                            s_cmp.dirty = true;
+                        }
+                        break;
+                    }
                     }
                 }
             }

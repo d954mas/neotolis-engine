@@ -392,7 +392,7 @@ static detail_kind_t detail_kind(const nt_gfx_event_t *e) {
 /* An issued call counts its arguments in arg_count. */
 static bool issued_call(const nt_gfx_event_t *e) { return e->kind == NT_GFX_EVENT_BACKEND; }
 
-static size_t field_bytes(const field_t *f) {
+size_t nt_gfx_capture_field_bytes(const field_t *f) {
     switch ((nt_gfx_field_type_t)f->type) {
     case NT_GFX_FIELD_U64:
         return sizeof(uint64_t);
@@ -606,7 +606,7 @@ static void assert_data_in_shape(const nt_gfx_event_t *e, shape_t shape) {
     unsigned char rest[sizeof(e->data)];
     memcpy(rest, &e->data, sizeof(rest));
     for (uint32_t i = 0; i < shape.count; i++) {
-        memset(rest + (shape.fields[i].offset - offsetof(nt_gfx_event_t, data)), 0, field_bytes(&shape.fields[i]));
+        memset(rest + (shape.fields[i].offset - offsetof(nt_gfx_event_t, data)), 0, nt_gfx_capture_field_bytes(&shape.fields[i]));
     }
     NT_ASSERT(memcmp(rest, k_zero, sizeof(rest)) == 0 && "capture text: a record writes data outside the fields the text prints");
 }

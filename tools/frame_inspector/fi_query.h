@@ -62,14 +62,24 @@ typedef struct {
     uint32_t count;
 } fi_number_diff_t;
 void fi_number_diff(const fi_frame_t *a, const fi_frame_t *b, fi_number_diff_t *out);
-/* What changed in a changed pair of fi_diff, e.g. "CACHE -> ACCEPTED; break: merged -> a command recorded between"
- * or, for arguments other than a draw's range, A's request: "A: VIEWPORT width=1280 height=720". */
-void fi_change_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_row_t *row, char *buf, size_t size);
+/* A changed pair as text: its result, merge break and GL-call changes ("CACHE -> ACCEPTED"), then its deltas
+ * ("height 800 -> 720; ARGUMENT[1]: obj tex#1 -> tex#2", a note's "n 3 -> 4; +NOTE_FIELD page=2"). Returns the
+ * length of the whole text, as snprintf: size or more when it was cut. */
+size_t fi_change_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *diff, const fi_diff_row_t *row, char *buf, size_t size);
+/* How Compare shows a group's rows from row r on: that row alone, a run of three or more same rows, or a run of
+ * three or more changed requests that differ alike, same rows between them (render architecture, "Capture text"). */
+typedef enum { FI_FOLD_NONE, FI_FOLD_SAME, FI_FOLD_SHIFT } fi_fold_kind_t;
+typedef struct {
+    uint8_t kind;   /* fi_fold_kind_t */
+    uint32_t end;   /* the row after the run; r + 1 for FI_FOLD_NONE */
+    uint32_t count; /* FI_FOLD_SAME: its rows; FI_FOLD_SHIFT: its changed requests */
+} fi_fold_t;
+fi_fold_t fi_fold(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *diff, const fi_diff_group_t *group, uint32_t r);
+/* What each request of a shift fold changed, from its first row: "first +6"; its length, as fi_change_text. */
+size_t fi_shift_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *diff, const fi_diff_row_t *row, char *buf, size_t size);
 /* What sets a compared group apart, e.g. "only in A; requests 3 -> 4; 2 of 9 requests differ"; empty when
  * nothing does. */
 void fi_group_change_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_group_t *group, char *buf, size_t size);
-/* From row r of a group: the end of the run of same rows there when it shows as one line (three or more), else r. */
-uint32_t fi_diff_fold(const fi_diff_t *diff, const fi_diff_group_t *group, uint32_t r);
 /* fi_metric_t names for people. */
 extern const char *const fi_metric_names[FI_METRIC_COUNT];
 /* Whether a group holds draw requests, GL calls or drops: groups and the Information page show only these. */
