@@ -94,7 +94,7 @@ static uint32_t f32_bits(float v) {
 #define ASSERT_F32(expected, actual) TEST_ASSERT_EQUAL_HEX32(f32_bits(expected), f32_bits(actual))
 
 static void assert_close(double expected, double actual, double tolerance) {
-    if (fabs(expected - actual) > tolerance) {
+    if (!(fabs(expected - actual) <= tolerance)) { /* NaN fails too */
         char msg[128];
         (void)snprintf(msg, sizeof(msg), "expected %.9g, got %.9g", expected, actual);
         TEST_FAIL_MESSAGE(msg);

@@ -724,7 +724,10 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
     header.r_root = nt_builder_round_up(pass.r_root);
     header.s_max = nt_builder_round_up(pass.s_max);
     /* A finite pose can still measure past float, e.g. a root at (3e38, 3e38, 0). */
-    NT_BUILD_ASSERT(nt_builder_finite(header.r_joints) && nt_builder_finite(header.r_root) && nt_builder_finite(header.s_max) && "clip bounds overflow float");
+    if (!nt_builder_finite(header.r_joints) || !nt_builder_finite(header.r_root) || !nt_builder_finite(header.s_max)) {
+        NT_BUILD_FAIL("clip bounds overflow float", "%s: bounds r_joints %g, r_root %g, s_max %g measure past the float range", label, (double)header.r_joints, (double)header.r_root,
+                      (double)header.s_max);
+    }
     memcpy(payload, &header, sizeof(header));
     nt_builder_add_entry(ctx, resource_id, NT_BUILD_ASSET_CLIP, NULL, payload, payload_size, nt_hash64(payload, payload_size).value);
     // #endregion

@@ -160,7 +160,9 @@ static uint8_t *clip_encode_ranges(const nt_skeletal_clip_t *clip, uint32_t n, s
             }
             const float lo_step[2] = {lo, (float)(((double)hi - (double)lo) / 65535.0)};
             const float step = lo_step[1];
-            NT_BUILD_ASSERT(nt_builder_finite(lo + (65535.0F * step)) && "clip T/S row range does not decode to finite floats");
+            /* Two statements, so no FMA contraction hides the product's overflow that the wasm decoder hits. */
+            const float span = 65535.0F * step;
+            NT_BUILD_ASSERT(nt_builder_finite(span) && nt_builder_finite(lo + span) && "clip T/S row range does not decode to finite floats");
             memcpy(ranges + (((size_t)r * 3U) + c) * sizeof(lo_step), lo_step, sizeof(lo_step));
             uint16_t prev = 0;
             for (uint32_t i = 0; i < clip->sample_count; ++i) {
