@@ -358,11 +358,13 @@ enum { FI_FIELD_OBJECT = 0xFD, FI_FIELD_DETAIL = 0xFE, FI_FIELD_VALUE = 0xFF /* 
 /* The changed fields of record i of A and j of B, which have one shape, in text order; returns their count. */
 uint32_t fi_field_changes(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j, uint8_t out[FI_FIELD_CHANGES]);
 /* The records two paired requests wrote, paired: an operation's ARGUMENT and CREATE or ATTRIBUTE DEFINITION
- * records by position, a note's fields by key (the n-th field of a key with the n-th); FI_NONE on the side
- * without one. A note's fields come in A's order, then those only B has. */
+ * records by position (not those of operations it ran, such as a texture's default sampler), a note's fields
+ * by key (the n-th field of a key with the n-th); FI_NONE on the side without one. A note's fields come in A's
+ * order, then those only B has. */
 typedef struct {
     const fi_frame_t *fa, *fb;
     uint32_t ra, rb, i, j;
+    bool keyed; /* a note's keys stopped running alike: the fields after i and j pair by key and rank */
 } fi_items_t;
 fi_items_t fi_items(const fi_frame_t *fa, uint32_t ra, const fi_frame_t *fb, uint32_t rb);
 bool fi_items_next(fi_items_t *it, uint32_t *a, uint32_t *b);

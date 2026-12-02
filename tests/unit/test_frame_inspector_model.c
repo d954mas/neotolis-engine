@@ -765,10 +765,11 @@ static void test_compare_folds_a_shift(void) {
     char change[256];
     fi_change_text(a, b, &d.row[g->first + 1U], change, sizeof(change));
     TEST_ASSERT_EQUAL_STRING("count 6 -> 12", change);
-    uint32_t shifted = 0;
-    TEST_ASSERT_EQUAL_UINT32(g->first + 1U, fi_shift_fold(a, b, &d, g, g->first + 1U, &shifted)); /* the cause */
-    TEST_ASSERT_EQUAL_UINT32(g->first + g->count, fi_shift_fold(a, b, &d, g, g->first + 2U, &shifted));
-    TEST_ASSERT_EQUAL_UINT32(4, shifted);
+    TEST_ASSERT_EQUAL_UINT8(FI_FOLD_NONE, fi_fold(a, b, &d, g, g->first + 1U).kind); /* the cause */
+    const fi_fold_t fold = fi_fold(a, b, &d, g, g->first + 2U);
+    TEST_ASSERT_EQUAL_UINT8(FI_FOLD_SHIFT, fold.kind);
+    TEST_ASSERT_EQUAL_UINT32(g->first + g->count, fold.end);
+    TEST_ASSERT_EQUAL_UINT32(4, fold.count);
     fi_shift_text(a, b, &d.row[g->first + 2U], change, sizeof(change));
     TEST_ASSERT_EQUAL_STRING("first +6", change);
     fi_diff_free(&d);
@@ -779,12 +780,153 @@ static void test_compare_folds_a_shift(void) {
     g = &d.group[0];
     fi_change_text(a, b, &d.row[g->first + 4U], change, sizeof(change));
     TEST_ASSERT_EQUAL_STRING("GL calls 0 -> 1; first 18 -> 24", change);
-    for (uint32_t r = g->first; r < g->first + g->count; r++) {
-        TEST_ASSERT_EQUAL_UINT32(r, fi_shift_fold(a, b, &d, g, r, &shifted));
+    for (uint32_t r = g->first + 1U; r < g->first + g->count; r++) {
+        TEST_ASSERT_EQUAL_UINT8(FI_FOLD_NONE, fi_fold(a, b, &d, g, r).kind);
     }
     fi_diff_free(&d);
     fi_file_close(&other);
 }
+
+/* Three uploads to one buffer. 0 -> UINT64_MAX grows by more than any signed delta holds: it does not fold with
+ * two that shrink by 1. */
+static uint32_t upload_body(nt_gfx_event_t *ev, const uint64_t size[3]) {
+    for (uint32_t k = 0; k < 3U; k++) {
+        ev[k] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_BUFFER_UPLOAD, .object_kind = NT_GFX_OBJECT_BUFFER, .object = 1, .result = NT_GFX_RESULT_ACCEPTED};
+        ev[k].data.upload.size = size[k];
+    }
+    return 3;
+}
+
+static void test_compare_keeps_a_delta_no_int64_holds(void) {
+    static const uint64_t k_a[3] = {0, 1, 1};
+    static const uint64_t k_b[3] = {UINT64_MAX, 0, 0};
+    nt_gfx_event_t ev[2][3];
+    const fi_frame_t *a = load_events(&s_file, ev[0], upload_body(ev[0], k_a), NULL);
+    fi_file_t other = {0};
+    const fi_frame_t *b = load_events(&other, ev[1], upload_body(ev[1], k_b), NULL);
+    fi_diff_t d;
+    fi_diff(a, b, &d);
+    const fi_diff_group_t *g = &d.group[0];
+    TEST_ASSERT_EQUAL_UINT32(3, g->count);
+    TEST_ASSERT_EQUAL_UINT8(FI_FOLD_NONE, fi_fold(a, b, &d, g, g->first).kind);
+    char change[256];
+    fi_change_text(a, b, &d.row[g->first], change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("size 0 -> 18446744073709551615", change);
+    fi_diff_free(&d);
+    fi_file_close(&other);
+}
+
+/* A pass clearing to `alpha`: a -0 last differs from a 0 by its bits, and prints. */
+static void test_compare_prints_a_negative_zero(void) {
+    nt_gfx_event_t ev[2];
+    for (uint32_t k = 0; k < 2U; k++) {
+        ev[k] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_PASS, .result = NT_GFX_RESULT_ACCEPTED};
+        ev[k].data.pass.color[0] = 1.0F;
+        ev[k].data.pass.color[3] = k == 0 ? 0.0F : -0.0F;
+    }
+    const fi_frame_t *a = load_events(&s_file, &ev[0], 1, NULL);
+    fi_file_t other = {0};
+    const fi_frame_t *b = load_events(&other, &ev[1], 1, NULL);
+    fi_diff_t d;
+    fi_diff(a, b, &d);
+    TEST_ASSERT_EQUAL_UINT8(FI_DIFF_CHANGED, d.row[d.group[0].first].kind);
+    char change[256];
+    fi_change_text(a, b, &d.row[d.group[0].first], change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("color [1] -> [1,0,0,-0]", change);
+    fi_diff_free(&d);
+    fi_file_close(&other);
+}
+
+static uint32_t s_note_case; /* note_body: 0 n=U32 1, 1 n=I32 1, 2 and 3 a long string ending a or b, 4 and 5 many fields */
+#define LONG1_ "a string long enough that any fixed cut of a value would end inside it, past which two values differ: "
+#define LONG_ LONG1_ LONG1_ LONG1_ LONG1_ LONG1_ LONG1_
+
+static void note_body(void) {
+    switch (s_note_case) {
+    case 0:
+        NT_GFX_NOTE("n", NT_NOTE_U32("n", 1));
+        break;
+    case 1:
+        NT_GFX_NOTE("n", NT_NOTE_I32("n", 1));
+        break;
+    case 2:
+    case 3:
+        NT_GFX_NOTE("n", NT_NOTE_STR("s", s_note_case == 2 ? LONG_ "a" : LONG_ "b"));
+        break;
+    default: { /* the same keys in one order: the fields pair one by one */
+        const uint32_t v = s_note_case == 4 ? 1000000U : 2000000U;
+        NT_GFX_NOTE("n", NT_NOTE_U32("k0", v), NT_NOTE_U32("k1", v), NT_NOTE_U32("k2", v), NT_NOTE_U32("k3", v), NT_NOTE_U32("k4", v), NT_NOTE_U32("k5", v), NT_NOTE_U32("k6", v), NT_NOTE_U32("k7", v),
+                    NT_NOTE_U32("k8", v), NT_NOTE_U32("k9", v), NT_NOTE_U32("k10", v), NT_NOTE_U32("k11", v), NT_NOTE_U32("k12", v), NT_NOTE_U32("k13", v), NT_NOTE_U32("k14", v),
+                    NT_NOTE_U32("k15", v));
+        break;
+    }
+    }
+}
+
+static fi_file_t s_pair[2]; /* note_pair's frames A and B */
+
+/* note_body's note in case x as frame A and in case y as frame B; the change text of B's note, and its whole
+ * length as fi_change_text returns it, also into a buffer that cuts it; group: the note's group, as compare
+ * names it. */
+static size_t note_pair(uint32_t x, uint32_t y, char *change, size_t size, char group[16]) {
+    size_t len = 0;
+    s_note_case = x;
+    char *text = record(note_body, &len);
+    const fi_frame_t *a = load(&s_pair[0], text, len);
+    s_note_case = y;
+    text = record(note_body, &len);
+    const fi_frame_t *b = load(&s_pair[1], text, len);
+    s_note_case = 0;
+    fi_diff_t d;
+    fi_diff(a, b, &d);
+    const uint32_t note = find_kind(b, NT_GFX_EVENT_NOTE, 0);
+    uint32_t row = 0;
+    while (d.row[row].b != note) {
+        row++;
+    }
+    for (uint32_t g = 0; g < d.group_count; g++) {
+        if (row >= d.group[g].first && row < d.group[g].first + d.group[g].count) {
+            (void)snprintf(group, 16, "g%u", d.group[g].b);
+        }
+    }
+    const size_t whole = fi_change_text(a, b, &d.row[row], change, size);
+    char small[4];
+    TEST_ASSERT_EQUAL_size_t(whole, fi_change_text(a, b, &d.row[row], small, sizeof(small)));
+    fi_diff_free(&d);
+    return whole;
+}
+
+/* What the text of a changed note field could hide is in it: the types of a value whose type changed, a
+ * string past any cut, every changed field; the CLI prints a change longer than its line buffer whole. */
+static void test_compare_prints_every_note_change_whole(void) {
+    char change[2048];
+    char group[16];
+    TEST_ASSERT_EQUAL_size_t(16, note_pair(0, 1, change, sizeof(change), group));
+    TEST_ASSERT_EQUAL_STRING("n U32 1 -> I32 1", change);
+    fi_file_close(&s_pair[0]);
+    fi_file_close(&s_pair[1]);
+
+    TEST_ASSERT_EQUAL_size_t(strlen(change), note_pair(4, 5, change, sizeof(change), group));
+    TEST_ASSERT_EQUAL_STRING_LEN("k0 1000000 -> 2000000; k1 ", change, 26);
+    TEST_ASSERT_NOT_NULL(strstr(change, "; k15 1000000 -> 2000000"));
+    fi_file_close(&s_pair[0]);
+    fi_file_close(&s_pair[1]);
+
+    const size_t len = note_pair(2, 3, change, sizeof(change), group);
+    TEST_ASSERT_GREATER_THAN_size_t(1024, len); /* past put_diff_row's line buffer */
+    TEST_ASSERT_EQUAL_STRING("s \"" LONG_ "a\" -> \"" LONG_ "b\"", change);
+    fi_session_t q = {.files = s_pair, .file_count = 2, .file = 1, .frame = 0};
+    fi_out_t out = {0};
+    char line[32];
+    (void)snprintf(line, sizeof(line), "compare 0 %s", group);
+    TEST_ASSERT_TRUE(fi_query(&q, line, &out));
+    TEST_ASSERT_NOT_NULL(strstr(out.text, change));
+    free(out.text);
+    fi_file_close(&s_pair[0]);
+    fi_file_close(&s_pair[1]);
+}
+#undef LONG_
+#undef LONG1_
 
 /* A pipeline, a GL call A's issues and B's does not, two texture sets, then a pass, a vertex input, a draw
  * and a create, each naming handles in its arguments. The second texture set names texture `second` of the
@@ -1043,6 +1185,40 @@ static void test_compare_checks_what_a_create_defines(void) {
         fi_diff_free(&d);
         fi_file_close(&other);
     }
+}
+
+static uint16_t s_texture_w = 4; /* texture_body's width */
+
+static void texture_body(void) { /* destroyed again, so the next frame's snapshot is this one's */
+    static const uint8_t pixels[8 * 4 * 4] = {0};
+    nt_gfx_destroy_texture(nt_gfx_make_texture(&(nt_texture_desc_t){.width = s_texture_w, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .data = pixels}));
+}
+
+/* A texture create makes its default sampler inside it: the sampler's records sit between the texture's own, and
+ * the texture's DEFINITION after them still compares. */
+static void test_compare_checks_a_definition_after_a_nested_create(void) {
+    size_t len = 0;
+    s_texture_w = 4;
+    char *text = record(texture_body, &len);
+    const fi_frame_t *a = load(&s_file, text, len);
+    fi_file_t other = {0};
+    s_texture_w = 8;
+    text = record(texture_body, &len);
+    const fi_frame_t *b = load(&other, text, len);
+    s_texture_w = 4;
+    fi_diff_t d;
+    fi_diff(a, b, &d);
+    const uint32_t r = find_op(b, NT_GFX_OP_CREATE, 0);
+    uint32_t row = 0;
+    while (d.row[row].b != r) {
+        row++;
+    }
+    char change[256];
+    fi_change_text(a, b, &d.row[row], change, sizeof(change));
+    TEST_ASSERT_EQUAL_UINT8(FI_CHANGE_ARGS | FI_CHANGE_ITEMS, d.row[row].change);
+    TEST_ASSERT_EQUAL_STRING("width 4 -> 8; CREATE: width 4 -> 8", change);
+    fi_diff_free(&d);
+    fi_file_close(&other);
 }
 
 static bool s_extra; /* labeled_body creates a buffer labeled "extra" before "shared" */
@@ -1562,12 +1738,16 @@ int main(void) {
     RUN_TEST(test_a_silent_request_runs_after_the_immediate_calls);
     RUN_TEST(test_compare_aligns_requests_and_names_changes);
     RUN_TEST(test_compare_folds_a_shift);
+    RUN_TEST(test_compare_keeps_a_delta_no_int64_holds);
+    RUN_TEST(test_compare_prints_a_negative_zero);
+    RUN_TEST(test_compare_prints_every_note_change_whole);
     RUN_TEST(test_compare_pairs_handles_by_alias);
     RUN_TEST(test_compare_names_note_handles_and_read_sources);
     RUN_TEST(test_nested_records_take_the_top_request_state);
     RUN_TEST(test_note_handles_number_their_objects);
     RUN_TEST(test_rows_keep_values_apart);
     RUN_TEST(test_compare_checks_what_a_create_defines);
+    RUN_TEST(test_compare_checks_a_definition_after_a_nested_create);
     RUN_TEST(test_compare_ignores_an_unused_live_object);
     RUN_TEST(test_compare_pairs_objects_by_label);
     RUN_TEST(test_compare_pairs_one_label_by_number);

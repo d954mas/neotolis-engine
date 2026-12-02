@@ -260,16 +260,13 @@ void fi_alias_text(const fi_frame_t *frame, uint32_t kind, uint32_t object, char
 }
 
 static void appendf(char *buf, size_t size, size_t *at, const char *fmt, ...) NT_PRINTF_ATTR(4, 5);
+/* at counts the whole text, as snprintf does, so a caller sees a cut: size or more. */
 static void appendf(char *buf, size_t size, size_t *at, const char *fmt, ...) {
-    if (*at + 1U >= size) {
-        return;
-    }
     va_list args;
     va_start(args, fmt);
-    const int n = vsnprintf(buf + *at, size - *at, fmt, args);
+    const int n = vsnprintf(*at < size ? buf + *at : NULL, *at < size ? size - *at : 0U, fmt, args);
     va_end(args);
     *at += n > 0 ? (size_t)n : 0U;
-    *at = *at < size ? *at : size - 1U;
 }
 
 static uint32_t float_bits(float f) {
@@ -406,12 +403,13 @@ static void u32_field_text(const fi_frame_t *fr, const nt_gfx_event_t *e, const 
     }
 }
 
-/* A float list without its trailing zeros, "[0]" when all are; returns the values it kept. */
+/* A float list without its trailing zeros, "[0]" when all are; returns the values it kept. A -0 stays: Compare
+ * tells the lists apart by their bits. */
 static uint32_t float_list(const unsigned char *p, uint32_t capacity, char *buf, size_t size) {
     float values[8];
     uint32_t count = capacity < 8U ? capacity : 8U;
     memcpy(values, p, (size_t)count * sizeof(float));
-    while (count > 0 && values[count - 1U] == 0.0F) {
+    while (count > 0 && float_bits(values[count - 1U]) == 0U) {
         count--;
     }
     size_t at = 0;
@@ -994,41 +992,66 @@ static void change_head(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_
     }
 }
 
-/* `name A -> B` for each changed field of record i of A and j of B (one shape), joined by sep. */
-static void field_changes_text(const fi_frame_t *a, uint32_t i, const fi_frame_t *b, uint32_t j, const char *sep, char *buf, size_t size, size_t *at) {
+static const char *const k_note_types[] = {"U32", "I32", "U64", "F32", "STR", "HANDLE"};
+_Static_assert(sizeof(k_note_types) / sizeof(k_note_types[0]) == NT_GFX_NOTE_HANDLE + 1, "every note type has a name");
+
+/* One side of a changed note field: its type too when the other side's differs (U32 1 -> I32 1), a string
+ * whole, since two may differ past any cut. */
+static void note_change(const fi_frame_t *fr, const nt_gfx_event_t *e, bool typed, char *buf, size_t size, size_t *at) {
+    if (typed) {
+        appendf(buf, size, at, "%s ", k_note_types[e->field.type]);
+    }
+    if (e->field.type != NT_GFX_NOTE_STR) {
+        char value[FI_ALIAS_LEN];
+        note_value(fr, e, value);
+        appendf(buf, size, at, "%s", value);
+        return;
+    }
+    const char *s = fr->view.strings + e->field.value.str;
+    const size_t cap = (strlen(s) * 4U) + 6U; /* fi_one_line: \xNN per byte at most, its margin */
+    char *line = (char *)malloc(cap);
+    NT_ASSERT(line != NULL);
+    fi_one_line(s, line, cap, FI_TEXT_QUOTED);
+    appendf(buf, size, at, "\"%s\"", line);
+    free(line);
+}
+
+/* `name A -> B` for the changed fields of record i of A and j of B (one shape; changed: fi_field_changes),
+ * joined by sep. */
+static void field_changes_text(const fi_frame_t *a, uint32_t i, const fi_frame_t *b, uint32_t j, const uint8_t *changed, uint32_t n, const char *sep, char *buf, size_t size, size_t *at) {
     const nt_gfx_event_t *e = &a->view.events[i];
     const nt_gfx_event_t *f = &b->view.events[j];
-    uint8_t changed[FI_FIELD_CHANGES];
-    const uint32_t n = fi_field_changes(a, i, b, j, changed);
     const nt_gfx_capture_field_t *field = NULL;
     (void)nt_gfx_capture_fields(e, &field);
     char name[64];
     char x[FI_ALIAS_LEN + 16];
     char y[FI_ALIAS_LEN + 16];
     for (uint32_t k = 0; k < n; k++) {
+        appendf(buf, size, at, "%s", k > 0 ? sep : "");
         switch (changed[k]) {
         case FI_FIELD_OBJECT:
-            (void)snprintf(name, sizeof(name), "obj");
             value_text(a, NT_GFX_MEANING_HANDLE, e->object_kind, e->object, x, sizeof(x));
             value_text(b, NT_GFX_MEANING_HANDLE, f->object_kind, f->object, y, sizeof(y));
+            appendf(buf, size, at, "obj %s -> %s", x, y);
             break;
         case FI_FIELD_DETAIL:
-            (void)snprintf(name, sizeof(name), "detail");
-            (void)snprintf(x, sizeof(x), "%u", e->detail);
-            (void)snprintf(y, sizeof(y), "%u", f->detail);
+            appendf(buf, size, at, "detail %u -> %u", e->detail, f->detail);
             break;
-        case FI_FIELD_VALUE:
+        case FI_FIELD_VALUE: {
+            const bool typed = e->field.type != f->field.type;
             fi_one_line(a->view.strings + e->field.key, name, sizeof(name), FI_TEXT_TOKEN);
-            note_value(a, e, x);
-            note_value(b, f, y);
-            break;
-        default:
-            (void)snprintf(name, sizeof(name), "%s", field[changed[k]].name);
-            field_value(a, e, &field[changed[k]], x, sizeof(x));
-            field_value(b, f, &field[changed[k]], y, sizeof(y));
+            appendf(buf, size, at, "%s ", name);
+            note_change(a, e, typed, buf, size, at);
+            appendf(buf, size, at, " -> ");
+            note_change(b, f, typed, buf, size, at);
             break;
         }
-        appendf(buf, size, at, "%s%s %s -> %s", k > 0 ? sep : "", name, x, y);
+        default:
+            field_value(a, e, &field[changed[k]], x, sizeof(x));
+            field_value(b, f, &field[changed[k]], y, sizeof(y));
+            appendf(buf, size, at, "%s %s -> %s", field[changed[k]].name, x, y);
+            break;
+        }
     }
 }
 
@@ -1061,7 +1084,8 @@ static void items_text(const fi_frame_t *a, const fi_diff_row_t *row, const fi_f
     while (fi_items_next(&it, &i, &j)) {
         const bool paired = i != FI_NONE && j != FI_NONE && fi_same_shape(a, i, b, j);
         uint8_t changed[FI_FIELD_CHANGES];
-        if (paired && fi_field_changes(a, i, b, j, changed) == 0) {
+        const uint32_t n = paired ? fi_field_changes(a, i, b, j, changed) : 0U;
+        if (paired && n == 0) {
             continue;
         }
         if (paired) {
@@ -1070,7 +1094,7 @@ static void items_text(const fi_frame_t *a, const fi_diff_row_t *row, const fi_f
                 item_name(a, row->a, i, text, sizeof(text));
                 appendf(buf, size, at, "%s: ", text);
             }
-            field_changes_text(a, i, b, j, ", ", buf, size, at);
+            field_changes_text(a, i, b, j, changed, n, ", ", buf, size, at);
         }
         if (!paired && i != FI_NONE) {
             fi_row_text(a, i, text, sizeof(text));
@@ -1085,19 +1109,22 @@ static void items_text(const fi_frame_t *a, const fi_diff_row_t *row, const fi_f
     }
 }
 
-void fi_change_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_row_t *row, char *buf, size_t size) {
+size_t fi_change_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_row_t *row, char *buf, size_t size) {
     size_t at = 0;
     buf[0] = '\0';
     const char *sep = "";
     change_head(a, b, row, buf, size, &at, &sep);
     if ((row->change & FI_CHANGE_ARGS) != 0) {
+        uint8_t changed[FI_FIELD_CHANGES];
+        const uint32_t n = fi_field_changes(a, row->a, b, row->b, changed);
         appendf(buf, size, &at, "%s", sep);
-        field_changes_text(a, row->a, b, row->b, "; ", buf, size, &at);
+        field_changes_text(a, row->a, b, row->b, changed, n, "; ", buf, size, &at);
         sep = "; ";
     }
     if ((row->change & FI_CHANGE_ITEMS) != 0) {
         items_text(a, row, b, buf, size, &at, &sep);
     }
+    return at;
 }
 
 /* A changed pair whose only differences, besides its result, merge break and GL-call count, are integer fields
@@ -1133,7 +1160,11 @@ static bool shift_of(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_row
             uint64_t vb = 0;
             memcpy(&va, pe, sizeof(va));
             memcpy(&vb, pf, sizeof(vb));
-            s->delta[k] = (int64_t)(vb - va);
+            const uint64_t apart = vb >= va ? vb - va : va - vb;
+            if (apart > (uint64_t)INT64_MAX) { /* no signed delta holds it: 0 -> UINT64_MAX is not -1 */
+                return false;
+            }
+            s->delta[k] = vb >= va ? (int64_t)apart : -(int64_t)apart;
         } else {
             uint32_t va = 0;
             uint32_t vb = 0;
@@ -1163,15 +1194,23 @@ static bool same_shift(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_r
     return result && merge && calls;
 }
 
-uint32_t fi_shift_fold(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *diff, const fi_diff_group_t *group, uint32_t r, uint32_t *shifted) {
-    *shifted = 0;
+fi_fold_t fi_fold(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *diff, const fi_diff_group_t *group, uint32_t r) {
+    const uint32_t last = group->first + group->count;
+    const fi_fold_t one = {.kind = FI_FOLD_NONE, .end = r + 1U, .count = 1};
+    uint32_t end = r;
+    while (end < last && diff->row[end].kind == FI_DIFF_SAME) {
+        end++;
+    }
+    if (end > r) {
+        return end - r >= 3U ? (fi_fold_t){.kind = FI_FOLD_SAME, .end = end, .count = end - r} : one;
+    }
     shift_t first;
     if (!shift_of(a, b, &diff->row[r], &first)) {
-        return r;
+        return one;
     }
-    uint32_t end = r + 1U;
     uint32_t n = 1;
-    for (uint32_t k = r + 1U; k < group->first + group->count; k++) {
+    end = r + 1U;
+    for (uint32_t k = r + 1U; k < last; k++) {
         const fi_diff_row_t *row = &diff->row[k];
         if (row->kind == FI_DIFF_SAME) {
             continue;
@@ -1183,11 +1222,7 @@ uint32_t fi_shift_fold(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t
         end = k + 1U;
         n++;
     }
-    if (n < 3U) {
-        return r;
-    }
-    *shifted = n;
-    return end;
+    return n >= 3U ? (fi_fold_t){.kind = FI_FOLD_SHIFT, .end = end, .count = n} : one;
 }
 
 void fi_shift_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_row_t *row, char *buf, size_t size) {
@@ -1196,7 +1231,7 @@ void fi_shift_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_row_t
     const char *sep = "";
     shift_t s;
     const bool shift = shift_of(a, b, row, &s);
-    NT_ASSERT(shift && "frame inspector: shift text of a row fi_shift_fold does not fold");
+    NT_ASSERT(shift && "frame inspector: shift text of a row fi_fold does not fold");
     for (uint32_t k = 0; k < s.count; k++) {
         appendf(buf, size, &at, "%s%s %+lld", sep, s.name[k], (long long)s.delta[k]);
         sep = "; ";
@@ -1242,14 +1277,6 @@ void fi_group_change_text(const fi_frame_t *a, const fi_frame_t *b, const fi_dif
     if (!group->aligned) {
         appendf(buf, size, &at, "%stoo different to align: A's requests, then B's", sep);
     }
-}
-
-uint32_t fi_diff_fold(const fi_diff_t *diff, const fi_diff_group_t *group, uint32_t r) {
-    uint32_t end = r;
-    while (end < group->first + group->count && diff->row[end].kind == FI_DIFF_SAME) {
-        end++;
-    }
-    return end - r >= 3U ? end : r;
 }
 
 bool fi_group_differs(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_group_t *group) {
@@ -1680,11 +1707,20 @@ static void put_diff_row(const fi_frame_t *a, const fi_frame_t *b, const fi_diff
     }
     char body[600];
     fi_row_text(r->b != FI_NONE ? b : a, r->b != FI_NONE ? r->b : r->a, body, sizeof(body));
-    char change[1024] = "";
+    char line[1024] = "";
+    char *change = line;
     if (r->kind == FI_DIFF_CHANGED) {
-        fi_change_text(a, b, r, change, sizeof(change));
+        const size_t len = fi_change_text(a, b, r, line, sizeof(line));
+        if (len >= sizeof(line)) { /* every change prints: a long one again, in a buffer that holds it */
+            change = (char *)malloc(len + 1U);
+            NT_ASSERT(change != NULL);
+            (void)fi_change_text(a, b, r, change, len + 1U);
+        }
     }
     put(out, "%c %-7s %-7s %s%s%s\n", "=~-+"[r->kind], ra, rb, body, change[0] != '\0' ? "  # " : "", change);
+    if (change != line) {
+        free(change);
+    }
 }
 
 /* A group's commands side by side; runs of three or more same rows, and of three or more requests that changed
@@ -1703,23 +1739,19 @@ static bool compare_group(const fi_frame_t *a, const fi_frame_t *b, const fi_dif
         fi_group_change_text(a, b, dg, change, sizeof(change));
         put(out, "group %s  # %s%s%s\n", name, dg->b != FI_NONE ? b->group_key[dg->b] : a->group_key[dg->a], change[0] != '\0' ? "; " : "", change);
         for (uint32_t r = dg->first; r < dg->first + dg->count;) {
-            uint32_t end = fi_diff_fold(d, dg, r);
-            if (end > r) {
-                put(out, "= %u same  # @%u..@%u in A, @%u..@%u in B\n", end - r, d->row[r].a, d->row[end - 1U].a, d->row[r].b, d->row[end - 1U].b);
-                r = end;
-                continue;
-            }
-            uint32_t shifted = 0;
-            end = fi_shift_fold(a, b, d, dg, r, &shifted);
-            if (end > r) {
+            const fi_fold_t f = fi_fold(a, b, d, dg, r);
+            const fi_diff_row_t *lo = &d->row[r];
+            const fi_diff_row_t *hi = &d->row[f.end - 1U];
+            if (f.kind == FI_FOLD_SAME) {
+                put(out, "= %u same  # @%u..@%u in A, @%u..@%u in B\n", f.count, lo->a, hi->a, lo->b, hi->b);
+            } else if (f.kind == FI_FOLD_SHIFT) {
                 char shift[256];
-                fi_shift_text(a, b, &d->row[r], shift, sizeof(shift));
-                put(out, "~ %u requests: %s  # @%u..@%u in A, @%u..@%u in B\n", shifted, shift, d->row[r].a, d->row[end - 1U].a, d->row[r].b, d->row[end - 1U].b);
-                r = end;
-                continue;
+                fi_shift_text(a, b, lo, shift, sizeof(shift));
+                put(out, "~ %u requests: %s  # @%u..@%u in A, @%u..@%u in B\n", f.count, shift, lo->a, hi->a, lo->b, hi->b);
+            } else {
+                put_diff_row(a, b, lo, out);
             }
-            put_diff_row(a, b, &d->row[r], out);
-            r++;
+            r = f.end;
         }
         put(out, "rows %u differ %u\n", dg->count, dg->differ);
         return true;

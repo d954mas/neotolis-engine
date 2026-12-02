@@ -2245,15 +2245,32 @@ uint32_t fi_field_changes(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb
     return n;
 }
 
+/* Whether operation r wrote record i or ran the operation that did: a texture create makes its default sampler
+ * before it writes its own DEFINITION. An owner precedes its records. */
+static bool inside(const fi_frame_t *fr, uint32_t r, uint32_t i) {
+    uint32_t o = owner(fr, i);
+    while (o != FI_NONE && o > r) {
+        o = owner(fr, o);
+    }
+    return o == r;
+}
+
 /* After record i, the next record request r wrote itself: a NOTE_FIELD of note r, an ARGUMENT or a
  * resource or attribute DEFINITION of operation r. The backend's records (GL calls, GL names) are left out:
- * backends differ. FI_NONE past its last. */
+ * backends differ; so are those of the operations r ran, which compare as their own requests. FI_NONE past
+ * its last. */
 static uint32_t next_item(const fi_frame_t *fr, uint32_t r, uint32_t i) {
     const bool note = fr->view.events[r].kind == NT_GFX_EVENT_NOTE;
     for (i++; i < fr->view.count; i++) {
         const nt_gfx_event_t *e = &fr->view.events[i];
-        if (note || owner(fr, i) != r) {
-            return note && e->kind == NT_GFX_EVENT_NOTE_FIELD ? i : FI_NONE;
+        if (note) {
+            return e->kind == NT_GFX_EVENT_NOTE_FIELD ? i : FI_NONE;
+        }
+        if (owner(fr, i) != r) {
+            if (!inside(fr, r, i)) {
+                return FI_NONE;
+            }
+            continue;
         }
         if (e->kind == NT_GFX_EVENT_ARGUMENT || (e->kind == NT_GFX_EVENT_DEFINITION && (e->operation == NT_GFX_OP_CREATE || e->operation == NT_GFX_OP_ATTRIBUTE))) {
             return i;
@@ -2291,6 +2308,18 @@ bool fi_items_next(fi_items_t *it, uint32_t *a, uint32_t *b) {
         *a = it->i;
         *b = it->j;
         return it->i != FI_NONE || it->j != FI_NONE;
+    }
+    if (!it->keyed) { /* while the keys run alike, field by field: the n-th of a key meets the n-th */
+        const uint32_t i = next_item(it->fa, it->ra, it->i);
+        const uint32_t j = next_item(it->fb, it->rb, it->j);
+        if (i != FI_NONE && j != FI_NONE && same_string(it->fa, it->fa->view.events[i].field.key, it->fb, it->fb->view.events[j].field.key)) {
+            it->i = i;
+            it->j = j;
+            *a = i;
+            *b = j;
+            return true;
+        }
+        it->keyed = true;
     }
     if (it->i != FI_NONE) { /* A's fields, each with B's of its key and rank */
         it->i = next_item(it->fa, it->ra, it->i);

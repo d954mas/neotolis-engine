@@ -180,6 +180,7 @@ typedef struct {
     uint8_t kind; /* cmp_kind_t */
     uint32_t a;   /* title: section (FI_SECTION_GL + 1: groups); number: its index; group, same, shift: the group; diff: its row */
     uint32_t b;   /* same, shift: the run's first row */
+    uint32_t n;   /* same: the run's rows; shift: its changed requests */
 } cmp_row_t;
 
 static struct {
@@ -1879,18 +1880,15 @@ static void compare_rows(const fi_frame_t *a, const fi_frame_t *b) {
         }
         s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_GROUP, .a = g};
         for (uint32_t r = dg->first; s_cmp.open[g] != 0 && r < dg->first + dg->count;) {
-            const uint32_t end = s_cmp.full[g] == 0 ? fi_diff_fold(d, dg, r) : r;
-            uint32_t shifted = 0;
-            const uint32_t shift_end = s_cmp.full[g] == 0 && end == r ? fi_shift_fold(a, b, d, dg, r, &shifted) : r;
-            if (end > r) {
-                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SAME, .a = g, .b = r};
-                r = end;
-            } else if (shift_end > r) {
-                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SHIFT, .a = g, .b = r};
-                r = shift_end;
+            const fi_fold_t f = s_cmp.full[g] == 0 ? fi_fold(a, b, d, dg, r) : (fi_fold_t){.kind = FI_FOLD_NONE, .end = r + 1U, .count = 1};
+            if (f.kind == FI_FOLD_SAME) {
+                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SAME, .a = g, .b = r, .n = f.count};
+            } else if (f.kind == FI_FOLD_SHIFT) {
+                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SHIFT, .a = g, .b = r, .n = f.count};
             } else {
-                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_DIFF, .a = r++};
+                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_DIFF, .a = r};
             }
+            r = f.end;
         }
     }
 }
@@ -1980,6 +1978,30 @@ static void declare_compare_group(const fi_frame_t *a, const fi_frame_t *b, uint
     text(buf[0] != '\0' ? buf : "same", buf[0] != '\0' ? &k_changed : &k_dim);
 }
 
+/* Cuts text to the longest start that fits width with a "..." mark. Not a clip: Clay counts every clip as a
+ * scroll container and has few, and Compare shows a row per line. */
+static void fit_text(char *buf, size_t size, float width) {
+    const size_t len = strlen(buf);
+    if (nt_font_measure_n(s_font, buf, len, FONT, 0.0F).width <= width) {
+        return;
+    }
+    const float room = width - nt_font_measure_n(s_font, "...", 3U, FONT, 0.0F).width;
+    size_t lo = 0;
+    size_t hi = len < size - 4U ? len : size - 4U;
+    while (lo < hi) { /* the longest start that fits */
+        const size_t mid = (lo + hi + 1U) / 2U;
+        if (nt_font_measure_n(s_font, buf, mid, FONT, 0.0F).width <= room) {
+            lo = mid;
+        } else {
+            hi = mid - 1U;
+        }
+    }
+    while (lo > 0 && ((uint8_t)buf[lo] & 0xC0U) == 0x80U) { /* not inside a UTF-8 sequence */
+        lo--;
+    }
+    memcpy(buf + lo, "...", 4U);
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void declare_compare_diff(const fi_frame_t *a, const fi_frame_t *b, uint32_t r) {
     static const nt_ui_label_style_t *const k_styles[] = {&k_dim, &k_changed, &k_bad, &k_state};
@@ -1999,10 +2021,12 @@ static void declare_compare_diff(const fi_frame_t *a, const fi_frame_t *b, uint3
         }
     }
     fi_row_text(row->b != FI_NONE ? b : a, row->b != FI_NONE ? row->b : row->a, buf, sizeof(buf));
-    /* clipped: a long request would run under the change text after it */
-    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(460), CLAY_SIZING_FIT(0)}}, .clip = {.horizontal = true}}) { textf(row->kind == FI_DIFF_SAME ? &k_dim : &k_text, "%.60s", buf); }
+    fit_text(buf, sizeof(buf), 460.0F); /* a long request would run under the change text after it */
+    CELL_(460) { text(buf, row->kind == FI_DIFF_SAME ? &k_dim : &k_text); }
     if (row->kind == FI_DIFF_CHANGED) {
-        fi_change_text(a, b, row, buf, sizeof(buf));
+        if (fi_change_text(a, b, row, buf, sizeof(buf)) >= sizeof(buf)) { /* the whole one: compare INDEX GROUP */
+            memcpy(buf + sizeof(buf) - 4U, "...", 4U);
+        }
         text(buf, &k_changed);
     } else if (row->kind != FI_DIFF_SAME) {
         text(row->kind == FI_DIFF_ONLY_A ? "only in A" : "only in B", k_styles[row->kind]);
@@ -2066,20 +2090,18 @@ static void declare_compare_list(void) {
                         break;
                     case CMP_SAME:
                         CELL_(40) {}
-                        textf(&k_dim, "... %u same requests (click: show the group's)", fi_diff_fold(&s_cmp.diff, &s_cmp.diff.group[row->a], row->b) - row->b);
+                        textf(&k_dim, "... %u same requests (click: show the group's)", row->n);
                         if (ev.clicked) {
                             s_cmp.full[row->a] = 1;
                             s_cmp.dirty = true;
                         }
                         break;
                     case CMP_SHIFT: {
-                        uint32_t shifted = 0;
-                        (void)fi_shift_fold(a, b, &s_cmp.diff, &s_cmp.diff.group[row->a], row->b, &shifted);
                         char shift[256];
                         fi_shift_text(a, b, &s_cmp.diff.row[row->b], shift, sizeof(shift));
                         CELL_(20) {}
                         CELL_(20) { text("~", &k_changed); }
-                        textf(&k_changed, "%u requests changed alike: %s (click: show them)", shifted, shift);
+                        textf(&k_changed, "%u requests changed alike: %s (click: show them)", row->n, shift);
                         if (ev.clicked) {
                             s_cmp.full[row->a] = 1;
                             s_cmp.dirty = true;
