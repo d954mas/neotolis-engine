@@ -241,12 +241,11 @@ typedef struct {
 } fi_alias_t;
 
 fi_alias_t fi_alias(const fi_frame_t *frame, uint32_t kind, uint32_t object);
-/* src on one line, cut to fit size on a whole escape: control bytes as \xNN, and for a token (an alias label)
- * also space, quote, backslash and non-ASCII bytes, so the text splits on spaces. */
 /* What fi_one_line escapes besides control bytes: nothing (a file name), quote and backslash (a quoted string),
  * or also space, '#' and non-ASCII bytes (a token: an alias label or a key, so text splits on spaces and '#' ends a label). */
 typedef enum { FI_TEXT_PLAIN, FI_TEXT_QUOTED, FI_TEXT_TOKEN } fi_text_t;
-/* Returns the length of the whole text, as snprintf: size or more when it was cut. */
+/* src on one line, escaped as \xNN, cut on a whole escape. Returns the whole length, as snprintf: size or more
+ * when it was cut. */
 size_t fi_one_line(const char *src, char *buf, size_t size, fi_text_t mode);
 /* A location bit set as runs: bit n is location n, 1-4,7; NULL for none. */
 const char *fi_locations_text(uint32_t v, char *buf, size_t size);

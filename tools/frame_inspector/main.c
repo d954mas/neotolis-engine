@@ -2007,7 +2007,8 @@ static void fit_text(char *buf, size_t size, float width) {
     cut_text(buf, lo);
 }
 
-/* A diff row's cells before its change text, their gaps and the list's scroll bar. */
+/* Where a diff row's change text starts: its cells (640) and their gaps (20), then the list's scroll bar (12)
+ * and a margin. */
 #define CMP_CHANGE_X 680.0F
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)

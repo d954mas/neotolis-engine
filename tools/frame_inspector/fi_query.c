@@ -463,7 +463,7 @@ static void field_text(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_g
     const bool bare = field->meaning == NT_GFX_MEANING_HANDLE && draw;
     const bool zero = memcmp((const unsigned char *)e + field->offset, k_zero, bytes) == 0;
     if (field->type == NT_GFX_FIELD_U32S || (zero && !bare && !shows_zero(field, request))) {
-        return; /* a GL call's arguments: call_text */
+        return; /* zero, or a GL call's arguments: call_text */
     }
     char value[FI_ALIAS_LEN + 16];
     field_value(fr, e, field, value, sizeof(value));
@@ -1040,7 +1040,7 @@ size_t fi_change_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t 
 static bool int_delta(const fi_frame_t *a, const fi_frame_t *b, const fi_delta_t *d, int64_t *out) {
     const nt_gfx_capture_field_t *f = NULL;
     if (d->field >= nt_gfx_capture_fields(&a->view.events[d->a], &f) || f[d->field].meaning != NT_GFX_MEANING_PLAIN) {
-        return false; /* the object */
+        return false; /* the object, or not a plain integer */
     }
     const unsigned char *pa = (const unsigned char *)&a->view.events[d->a] + f[d->field].offset;
     const unsigned char *pb = (const unsigned char *)&b->view.events[d->b] + f[d->field].offset;

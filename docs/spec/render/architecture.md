@@ -1539,9 +1539,10 @@ aliases, note strings as text, floats by their bits; a definition's label is its
 are backend state, none compared. The diff finds each difference once and keeps it; the query and the window
 only print them, each changed field as `name A -> B` (`height 800 -> 720`, `ARGUMENT[1]: obj tex#1 -> tex#2`,
 `+NOTE_FIELD page=2`, a note value whose type changed with both types: `n U32 1 -> I32 1`). The query prints
-every change whole; the window cuts one to its row with `...`. Three or more changed requests of one operation
-that differ alike (only integer fields of the request, by the same signed amounts, and the same result, merge
-break and GL-call changes, GL calls alone too), with only same requests between them, print as one line
+every changed value and note string whole, and a record only one side wrote as its row; the window cuts a
+change to its row with `...`. Three or more changed requests of one operation that differ alike (only integer
+fields of the request, by the same signed amounts, and the same result, merge break and GL-call changes; a
+request whose only change is its result, merge break or GL calls too), with only same requests between them, print as one line
 (`~ 17 requests: first +6`): one draw's count shifts the offset of every later draw in the frame stream. Handles compare as aliases: an object's kind, label and number
 among the frame's objects of that kind and label, counted by first use in the frame's work, then in the
 snapshot (`vi/mesh#3`, unlabeled `vi#3`); samplers and instance layouts, shared by content, take it as their label

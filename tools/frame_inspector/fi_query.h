@@ -62,14 +62,12 @@ typedef struct {
     uint32_t count;
 } fi_number_diff_t;
 void fi_number_diff(const fi_frame_t *a, const fi_frame_t *b, fi_number_diff_t *out);
-/* A changed pair's deltas as text: "CACHE -> ACCEPTED; break: merged -> a command recorded between; height
- * 800 -> 720", then the records it wrote: "ARGUMENT[1]: obj tex#1 -> tex#2", a note's "n 3 -> 4; +NOTE_FIELD
- * page=2". Returns the length of the whole text, as snprintf: size or more when it was cut. */
+/* A changed pair as text: its result, merge break and GL-call changes ("CACHE -> ACCEPTED"), then its deltas
+ * ("height 800 -> 720; ARGUMENT[1]: obj tex#1 -> tex#2", a note's "n 3 -> 4; +NOTE_FIELD page=2"). Returns the
+ * length of the whole text, as snprintf: size or more when it was cut. */
 size_t fi_change_text(const fi_frame_t *a, const fi_frame_t *b, const fi_diff_t *diff, const fi_diff_row_t *row, char *buf, size_t size);
 /* How Compare shows a group's rows from row r on: that row alone, a run of three or more same rows, or a run of
- * three or more changed requests of one operation that differ alike, with only same rows between them. Alike:
- * only integer fields of the request changed, by the same signed amounts (one count shifts the offset of every
- * request after it), and the same result, merge break and GL-call changes. */
+ * three or more changed requests that differ alike, same rows between them (render architecture, "Capture text"). */
 typedef enum { FI_FOLD_NONE, FI_FOLD_SAME, FI_FOLD_SHIFT } fi_fold_kind_t;
 typedef struct {
     uint8_t kind;   /* fi_fold_kind_t */

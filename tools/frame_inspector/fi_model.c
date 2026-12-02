@@ -2225,8 +2225,8 @@ static void push_delta(fi_diff_t *d, uint32_t a, uint32_t b, uint8_t field, uint
 }
 
 /* The changed fields of record i of A and j of B, of one shape, as deltas in text order: the object, then the
- * table's fields. A draw's detail (the draw it joined) is left to its merge break; no other compared record
- * carries one. Returns their count. */
+ * table's fields; a note field's value. A draw's detail (the draw it joined) is left to its merge break; no
+ * other compared record carries one. Returns their count. */
 static uint32_t field_deltas(fi_diff_t *d, const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j, uint16_t place) {
     const nt_gfx_event_t *e = &fa->view.events[i];
     const nt_gfx_event_t *f = &fb->view.events[j];
