@@ -2150,71 +2150,99 @@ static bool same_key(const req_key_t *x, const req_key_t *y) {
     return x->op == y->op && x->object_kind == y->object_kind && same_alias(x->object, y->object) && same_alias(x->vertex_input, y->vertex_input);
 }
 
-/* A record as two frames compare it, without what same_record compares on its own (handles as aliases, strings
- * as text) or not at all: links, joined draws, GL names, the result, the label a create defines (its alias holds it). */
-static nt_gfx_event_t canonical(const nt_gfx_event_t *e) {
-    nt_gfx_event_t c;
-    memcpy(&c, e, sizeof(c));
-    const handles_t h = handles_of(&c);
-    for (uint32_t k = 0; k < h.count; k++) {
-        memset((unsigned char *)&c + h.at[k], 0, sizeof(uint32_t));
-    }
-    if (c.kind == NT_GFX_EVENT_NOTE || c.kind == NT_GFX_EVENT_MARKER_PUSH) {
-        c.note.label = 0;
-    } else if (c.kind == NT_GFX_EVENT_NOTE_FIELD) {
-        c.field.key = 0;
-        if (c.field.type == NT_GFX_NOTE_STR) {
-            c.field.value.str = 0;
-        }
-    }
-    if (!is_gfx(&c)) {
-        return c;
-    }
-    c.link = 0;
-    c.result = 0;
-    if (fi_is_draw(&c)) {
-        c.detail = 0;
-    }
-    /* Slots and GL names are backend state (among compared records only definitions carry them); strings compare
-     * as text and a definition's label is its alias. */
-    const nt_gfx_capture_field_t *f = NULL;
-    const uint32_t n = nt_gfx_capture_fields(&c, &f);
-    for (uint32_t k = 0; k < n; k++) {
-        if (f[k].meaning == NT_GFX_MEANING_SLOT || f[k].meaning == NT_GFX_MEANING_GL_NAME || f[k].type == NT_GFX_FIELD_STR) {
-            memset((unsigned char *)&c + f[k].offset, 0, sizeof(uint32_t));
-        }
-    }
-    return c;
-}
-
 static bool same_string(const fi_frame_t *fa, nt_gfx_capture_string_t x, const fi_frame_t *fb, nt_gfx_capture_string_t y) { return strcmp(fa->view.strings + x, fb->view.strings + y) == 0; }
 
-static bool same_record(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j) {
+static bool same_handle(const fi_frame_t *fa, uint32_t kind, uint32_t x, const fi_frame_t *fb, uint32_t y) { return same_alias(fi_alias(fa, kind, x), fi_alias(fb, kind, y)); }
+
+bool fi_same_shape(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j) {
     const nt_gfx_event_t *e = &fa->view.events[i];
     const nt_gfx_event_t *f = &fb->view.events[j];
-    const nt_gfx_event_t x = canonical(e);
-    const nt_gfx_event_t y = canonical(f);
-    uint8_t xb[sizeof(x)];
-    uint8_t yb[sizeof(y)];
-    memcpy(xb, &x, sizeof(xb));
-    memcpy(yb, &y, sizeof(yb));
-    if (memcmp(xb, yb, sizeof(xb)) != 0) {
+    if (e->kind != f->kind) {
         return false;
+    }
+    if (e->kind == NT_GFX_EVENT_NOTE_FIELD) {
+        return same_string(fa, e->field.key, fb, f->field.key);
     }
     if (e->kind == NT_GFX_EVENT_NOTE || e->kind == NT_GFX_EVENT_MARKER_PUSH) {
         return same_string(fa, e->note.label, fb, f->note.label);
     }
-    if (e->kind == NT_GFX_EVENT_NOTE_FIELD &&
-        (!same_string(fa, e->field.key, fb, f->field.key) || (e->field.type == NT_GFX_NOTE_STR && !same_string(fa, e->field.value.str, fb, f->field.value.str)))) {
+    const nt_gfx_capture_field_t *fe = NULL;
+    const nt_gfx_capture_field_t *ff = NULL;
+    const uint32_t n = nt_gfx_capture_fields(e, &fe);
+    return e->operation == f->operation && e->object_kind == f->object_kind && n == nt_gfx_capture_fields(f, &ff) && fe == ff;
+}
+
+static size_t field_size(const nt_gfx_capture_field_t *field) {
+    switch ((nt_gfx_field_type_t)field->type) {
+    case NT_GFX_FIELD_U64:
+        return sizeof(uint64_t);
+    case NT_GFX_FIELD_BOOL:
+        return sizeof(bool);
+    case NT_GFX_FIELD_U32S:
+    case NT_GFX_FIELD_F32S:
+        return (size_t)field->size * sizeof(uint32_t);
+    default:
+        return sizeof(uint32_t);
+    }
+}
+
+static bool same_note_value(const fi_frame_t *fa, const nt_gfx_event_t *e, const fi_frame_t *fb, const nt_gfx_event_t *f) {
+    if (e->field.type != f->field.type) {
         return false;
     }
-    const handles_t h = handles_of(e); /* f has the same kind, operation, object kind and note type */
-    for (uint32_t k = 0; k < h.count; k++) {
-        if (!same_alias(fi_alias(fa, h.kind[k], handle_at(e, h.at[k])), fi_alias(fb, h.kind[k], handle_at(f, h.at[k])))) {
-            return false;
+    switch (e->field.type) {
+    case NT_GFX_NOTE_STR:
+        return same_string(fa, e->field.value.str, fb, f->field.value.str);
+    case NT_GFX_NOTE_HANDLE:
+        return e->field.value.handle.kind == f->field.value.handle.kind && same_handle(fa, e->field.value.handle.kind, e->field.value.handle.id, fb, f->field.value.handle.id);
+    case NT_GFX_NOTE_U64:
+        return e->field.value.u64 == f->field.value.u64;
+    default: /* 32-bit values compare as bits: floats exactly, NaN by its bits */
+        return memcmp(&e->field.value.u32, &f->field.value.u32, sizeof(uint32_t)) == 0;
+    }
+}
+
+/* One data field of two records of one shape: a handle by alias, a slot, a GL name (backend state) and a
+ * definition's label (its alias) always alike, any other by its bytes. */
+static bool same_field(const fi_frame_t *fa, const nt_gfx_event_t *e, const fi_frame_t *fb, const nt_gfx_event_t *f, const nt_gfx_capture_field_t *x) {
+    if (x->meaning == NT_GFX_MEANING_HANDLE) {
+        return same_handle(fa, x->sub, handle_at(e, x->offset), fb, handle_at(f, x->offset));
+    }
+    if (x->meaning == NT_GFX_MEANING_SLOT || x->meaning == NT_GFX_MEANING_GL_NAME || x->type == NT_GFX_FIELD_STR) {
+        return true;
+    }
+    return memcmp((const unsigned char *)e + x->offset, (const unsigned char *)f + x->offset, field_size(x)) == 0;
+}
+
+uint32_t fi_field_changes(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j, uint8_t out[FI_FIELD_CHANGES]) {
+    const nt_gfx_event_t *e = &fa->view.events[i];
+    const nt_gfx_event_t *f = &fb->view.events[j];
+    NT_ASSERT(fi_same_shape(fa, i, fb, j) && "frame inspector: the fields of records of two shapes");
+    uint32_t n = 0;
+    if (e->kind == NT_GFX_EVENT_NOTE_FIELD) {
+        if (!same_note_value(fa, e, fb, f)) {
+            out[n++] = FI_FIELD_VALUE;
+        }
+        return n;
+    }
+    if (!is_gfx(e)) {
+        return 0; /* a note or a marker is its label */
+    }
+    if (e->object_kind != 0 && !same_handle(fa, e->object_kind, e->object, fb, f->object)) {
+        out[n++] = FI_FIELD_OBJECT;
+    }
+    if (!fi_is_draw(e) && e->detail != f->detail) { /* a draw's detail is the draw it joined: its merge break tells */
+        out[n++] = FI_FIELD_DETAIL;
+    }
+    const nt_gfx_capture_field_t *field = NULL;
+    const uint32_t count = nt_gfx_capture_fields(e, &field);
+    NT_ASSERT(count + 2U <= FI_FIELD_CHANGES && "frame inspector: a record has more fields than FI_FIELD_CHANGES");
+    for (uint32_t k = 0; k < count; k++) {
+        if (!same_field(fa, e, fb, f, &field[k])) {
+            out[n++] = (uint8_t)k;
         }
     }
-    return true;
+    return n;
 }
 
 /* After record i, the next record request r wrote itself: a NOTE_FIELD of note r, an ARGUMENT or a
@@ -2234,6 +2262,59 @@ static uint32_t next_item(const fi_frame_t *fr, uint32_t r, uint32_t i) {
     return FI_NONE;
 }
 
+/* Which of note r's fields with its key field i is: 0 for the first. */
+static uint32_t key_rank(const fi_frame_t *fr, uint32_t r, uint32_t i) {
+    uint32_t rank = 0;
+    for (uint32_t k = next_item(fr, r, r); k != i; k = next_item(fr, r, k)) {
+        rank += same_string(fr, fr->view.events[k].field.key, fr, fr->view.events[i].field.key) ? 1U : 0U;
+    }
+    return rank;
+}
+
+/* Note r's field with the key and rank field i has in note ri of frame fi; FI_NONE when r has fewer. */
+static uint32_t field_by_key(const fi_frame_t *fr, uint32_t r, const fi_frame_t *fi, uint32_t ri, uint32_t i) {
+    uint32_t rank = key_rank(fi, ri, i);
+    for (uint32_t k = next_item(fr, r, r); k != FI_NONE; k = next_item(fr, r, k)) {
+        if (same_string(fr, fr->view.events[k].field.key, fi, fi->view.events[i].field.key) && rank-- == 0) {
+            return k;
+        }
+    }
+    return FI_NONE;
+}
+
+fi_items_t fi_items(const fi_frame_t *fa, uint32_t ra, const fi_frame_t *fb, uint32_t rb) { return (fi_items_t){.fa = fa, .fb = fb, .ra = ra, .rb = rb, .i = ra, .j = rb}; }
+
+bool fi_items_next(fi_items_t *it, uint32_t *a, uint32_t *b) {
+    if (it->fa->view.events[it->ra].kind != NT_GFX_EVENT_NOTE) {
+        it->i = it->i != FI_NONE ? next_item(it->fa, it->ra, it->i) : FI_NONE;
+        it->j = it->j != FI_NONE ? next_item(it->fb, it->rb, it->j) : FI_NONE;
+        *a = it->i;
+        *b = it->j;
+        return it->i != FI_NONE || it->j != FI_NONE;
+    }
+    if (it->i != FI_NONE) { /* A's fields, each with B's of its key and rank */
+        it->i = next_item(it->fa, it->ra, it->i);
+        if (it->i != FI_NONE) {
+            *a = it->i;
+            *b = field_by_key(it->fb, it->rb, it->fa, it->ra, it->i);
+            return true;
+        }
+    }
+    for (it->j = next_item(it->fb, it->rb, it->j); it->j != FI_NONE; it->j = next_item(it->fb, it->rb, it->j)) { /* then B's that A lacks */
+        if (field_by_key(it->fa, it->ra, it->fb, it->rb, it->j) == FI_NONE) {
+            *a = FI_NONE;
+            *b = it->j;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool same_record(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j) {
+    uint8_t changed[FI_FIELD_CHANGES];
+    return fi_same_shape(fa, i, fb, j) && fi_field_changes(fa, i, fb, j, changed) == 0;
+}
+
 /* What differs between two paired requests. */
 static uint8_t change_of(const side_t *sa, uint32_t ra, const side_t *sb, uint32_t rb) {
     const fi_frame_t *fa = sa->fr;
@@ -2245,7 +2326,10 @@ static uint8_t change_of(const side_t *sa, uint32_t ra, const side_t *sb, uint32
         change |= sa->calls[ra] != sb->calls[rb] ? FI_CHANGE_CALLS : 0U;
         change |= same_record(fa, ra, fb, rb) ? 0U : FI_CHANGE_ARGS;
     }
-    for (uint32_t i = next_item(fa, ra, ra), j = next_item(fb, rb, rb); i != FI_NONE || j != FI_NONE; i = next_item(fa, ra, i), j = next_item(fb, rb, j)) {
+    fi_items_t it = fi_items(fa, ra, fb, rb);
+    uint32_t i = FI_NONE;
+    uint32_t j = FI_NONE;
+    while (fi_items_next(&it, &i, &j)) {
         if (i == FI_NONE || j == FI_NONE || !same_record(fa, i, fb, j)) {
             return change | FI_CHANGE_ITEMS;
         }

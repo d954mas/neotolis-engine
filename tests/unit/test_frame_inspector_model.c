@@ -610,9 +610,14 @@ static void test_gl_state_follows_issued_calls(void) {
 // #region compare
 static bool s_split;     /* compare_body records a viewport between two draws that merge without it */
 static uint32_t s_n = 3; /* compare_body's note field */
+static bool s_page;      /* compare_body's note has a field `page` before n */
 
 static void compare_body(void) {
-    NT_GFX_NOTE("sprite", NT_NOTE_U32("n", s_n));
+    if (s_page) {
+        NT_GFX_NOTE("sprite", NT_NOTE_U32("page", 2), NT_NOTE_U32("n", s_n));
+    } else {
+        NT_GFX_NOTE("sprite", NT_NOTE_U32("n", s_n));
+    }
     draw_setup();
     nt_gfx_draw(0, 3);
     if (s_split) {
@@ -686,11 +691,99 @@ static void test_compare_aligns_requests_and_names_changes(void) {
     fi_diff(a, b, &d);
     diff_letters(&d, b, "> sprite", letters);
     TEST_ASSERT_EQUAL_STRING("~=======", letters);
+    char change[256];
     for (uint32_t r = 0; r < d.row_count; r++) {
         TEST_ASSERT_EQUAL_UINT8(d.row[r].b == find_kind(b, NT_GFX_EVENT_NOTE, 0) ? FI_CHANGE_ITEMS : 0, d.row[r].change);
+        if (d.row[r].kind == FI_DIFF_CHANGED) {
+            fi_change_text(a, b, &d.row[r], change, sizeof(change));
+            TEST_ASSERT_EQUAL_STRING("n 3 -> 4", change);
+        }
     }
     fi_diff_free(&d);
     fi_file_close(&split);
+
+    s_page = true; /* a field added before n: fields pair by key, so only the new one differs */
+    text = record(compare_body, &len);
+    b = load(&split, text, len);
+    s_page = false;
+    fi_diff(a, b, &d);
+    diff_letters(&d, b, "> sprite", letters);
+    TEST_ASSERT_EQUAL_STRING("~=======", letters);
+    for (uint32_t r = 0; r < d.row_count; r++) {
+        if (d.row[r].kind == FI_DIFF_CHANGED) {
+            fi_change_text(a, b, &d.row[r], change, sizeof(change));
+            TEST_ASSERT_EQUAL_STRING("+NOTE_FIELD page=2", change);
+        }
+    }
+    fi_diff_free(&d);
+    fi_diff(b, a, &d); /* and removed the other way */
+    for (uint32_t r = 0; r < d.row_count; r++) {
+        if (d.row[r].kind == FI_DIFF_CHANGED) {
+            fi_change_text(b, a, &d.row[r], change, sizeof(change));
+            TEST_ASSERT_EQUAL_STRING("-NOTE_FIELD page=2", change);
+        }
+    }
+    fi_diff_free(&d);
+    fi_file_close(&split);
+}
+
+/* A pass, then five draws of one pipeline and vertex input end to end; the first draws `grow` more indices, so
+ * every later one starts `grow` later. `call`: the fourth draw issues a GL call. */
+static uint32_t shift_body(nt_gfx_event_t *ev, uint32_t grow, bool call) {
+    uint32_t n = 0;
+    ev[n] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_PASS, .result = NT_GFX_RESULT_ACCEPTED};
+    ev[n++].data.pass.target = 3;
+    uint32_t first = 0;
+    for (uint32_t k = 0; k < 5U; k++) {
+        const uint32_t op = n;
+        ev[n] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_DRAW, .object_kind = NT_GFX_OBJECT_PIPELINE, .object = 1, .result = NT_GFX_RESULT_ACCEPTED};
+        ev[n].data.draw.first = first;
+        ev[n].data.draw.count = k == 0 ? 6U + grow : 6U;
+        ev[n++].data.draw.vertex_input = 2;
+        first += ev[op].data.draw.count;
+        if (call && k == 3U) {
+            ev[n++] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_BACKEND, .operation = NT_GFX_OP_DRAW, .detail = NT_GFX_GL_glUseProgram, .link = op + 1U};
+        }
+    }
+    return n;
+}
+
+/* One count that grows shifts every later draw's first: the cause prints its own change and the draws after it
+ * fold into one line. A run broken by a draw whose GL-call count also changed does not fold. */
+static void test_compare_folds_a_shift(void) {
+    nt_gfx_event_t ev[2][8];
+    const fi_frame_t *a = load_events(&s_file, ev[0], shift_body(ev[0], 0, false), NULL);
+    fi_file_t other = {0};
+    const fi_frame_t *b = load_events(&other, ev[1], shift_body(ev[1], 6, false), NULL);
+    fi_diff_t d;
+    fi_diff(a, b, &d);
+    TEST_ASSERT_EQUAL_UINT32(1, d.group_count);
+    const fi_diff_group_t *g = &d.group[0];
+    char letters[16];
+    diff_letters(&d, b, b->group_key[g->b], letters);
+    TEST_ASSERT_EQUAL_STRING("=~~~~~", letters);
+    char change[256];
+    fi_change_text(a, b, &d.row[g->first + 1U], change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("count 6 -> 12", change);
+    uint32_t shifted = 0;
+    TEST_ASSERT_EQUAL_UINT32(g->first + 1U, fi_shift_fold(a, b, &d, g, g->first + 1U, &shifted)); /* the cause */
+    TEST_ASSERT_EQUAL_UINT32(g->first + g->count, fi_shift_fold(a, b, &d, g, g->first + 2U, &shifted));
+    TEST_ASSERT_EQUAL_UINT32(4, shifted);
+    fi_shift_text(a, b, &d.row[g->first + 2U], change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("first +6", change);
+    fi_diff_free(&d);
+    fi_file_close(&other);
+
+    b = load_events(&other, ev[1], shift_body(ev[1], 6, true), NULL);
+    fi_diff(a, b, &d);
+    g = &d.group[0];
+    fi_change_text(a, b, &d.row[g->first + 4U], change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("GL calls 0 -> 1; first 18 -> 24", change);
+    for (uint32_t r = g->first; r < g->first + g->count; r++) {
+        TEST_ASSERT_EQUAL_UINT32(r, fi_shift_fold(a, b, &d, g, r, &shifted));
+    }
+    fi_diff_free(&d);
+    fi_file_close(&other);
 }
 
 /* A pipeline, a GL call A's issues and B's does not, two texture sets, then a pass, a vertex input, a draw
@@ -751,6 +844,9 @@ static void test_compare_pairs_handles_by_alias(void) {
     diff_letters(&d, b, b->group_key[d.group[0].b], letters);
     TEST_ASSERT_EQUAL_STRING("==~====", letters);
     TEST_ASSERT_EQUAL_UINT8(FI_CHANGE_ITEMS, d.row[2].change);
+    char change[128];
+    fi_change_text(a, b, &d.row[2], change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("ARGUMENT[0]: obj tex#2 -> tex#1", change);
     fi_diff_free(&d);
     fi_file_close(&other);
 }
@@ -1465,6 +1561,7 @@ int main(void) {
     RUN_TEST(test_a_silent_request_takes_its_stream_point);
     RUN_TEST(test_a_silent_request_runs_after_the_immediate_calls);
     RUN_TEST(test_compare_aligns_requests_and_names_changes);
+    RUN_TEST(test_compare_folds_a_shift);
     RUN_TEST(test_compare_pairs_handles_by_alias);
     RUN_TEST(test_compare_names_note_handles_and_read_sources);
     RUN_TEST(test_nested_records_take_the_top_request_state);

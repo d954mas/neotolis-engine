@@ -175,11 +175,11 @@ static struct {
 
 /* Compare: the selected frame (B) against the base (A), numbers first, then the groups and their commands
  * aligned. One flat list of rows, so a frame of thousands of requests scrolls as Commands does. */
-typedef enum { CMP_TITLE, CMP_NUMBER, CMP_GROUP, CMP_DIFF, CMP_SAME } cmp_kind_t;
+typedef enum { CMP_TITLE, CMP_NUMBER, CMP_GROUP, CMP_DIFF, CMP_SAME, CMP_SHIFT } cmp_kind_t;
 typedef struct {
     uint8_t kind; /* cmp_kind_t */
-    uint32_t a;   /* title: section (FI_SECTION_GL + 1: groups); number: its index; group, same: the group; diff: its row */
-    uint32_t b;   /* same: the run's first row */
+    uint32_t a;   /* title: section (FI_SECTION_GL + 1: groups); number: its index; group, same, shift: the group; diff: its row */
+    uint32_t b;   /* same, shift: the run's first row */
 } cmp_row_t;
 
 static struct {
@@ -1880,9 +1880,14 @@ static void compare_rows(const fi_frame_t *a, const fi_frame_t *b) {
         s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_GROUP, .a = g};
         for (uint32_t r = dg->first; s_cmp.open[g] != 0 && r < dg->first + dg->count;) {
             const uint32_t end = s_cmp.full[g] == 0 ? fi_diff_fold(d, dg, r) : r;
+            uint32_t shifted = 0;
+            const uint32_t shift_end = s_cmp.full[g] == 0 && end == r ? fi_shift_fold(a, b, d, dg, r, &shifted) : r;
             if (end > r) {
                 s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SAME, .a = g, .b = r};
                 r = end;
+            } else if (shift_end > r) {
+                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SHIFT, .a = g, .b = r};
+                r = shift_end;
             } else {
                 s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_DIFF, .a = r++};
             }
@@ -1994,7 +1999,8 @@ static void declare_compare_diff(const fi_frame_t *a, const fi_frame_t *b, uint3
         }
     }
     fi_row_text(row->b != FI_NONE ? b : a, row->b != FI_NONE ? row->b : row->a, buf, sizeof(buf));
-    CELL_(460) { textf(row->kind == FI_DIFF_SAME ? &k_dim : &k_text, "%.60s", buf); }
+    /* clipped: a long request would run under the change text after it */
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(460), CLAY_SIZING_FIT(0)}}, .clip = {.horizontal = true}}) { textf(row->kind == FI_DIFF_SAME ? &k_dim : &k_text, "%.60s", buf); }
     if (row->kind == FI_DIFF_CHANGED) {
         fi_change_text(a, b, row, buf, sizeof(buf));
         text(buf, &k_changed);
@@ -2041,7 +2047,7 @@ static void declare_compare_list(void) {
                 const cmp_row_t *row = &s_cmp.rows[k];
                 const uint32_t row_id = nt_ui_vlist_item_id(s_ctx, k);
                 const nt_ui_interaction_t ev = nt_ui_step(s_ctx, row_id, NULL);
-                const bool fold = row->kind == CMP_GROUP || row->kind == CMP_SAME;
+                const bool fold = row->kind == CMP_GROUP || row->kind == CMP_SAME || row->kind == CMP_SHIFT;
                 CLAY({.id = (Clay_ElementId){.id = row_id},
                       .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(ROW_H)}, .childGap = 4, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
                       .backgroundColor = fold && ev.hovered ? k_hover : (Clay_Color){0}}) {
@@ -2066,6 +2072,20 @@ static void declare_compare_list(void) {
                             s_cmp.dirty = true;
                         }
                         break;
+                    case CMP_SHIFT: {
+                        uint32_t shifted = 0;
+                        (void)fi_shift_fold(a, b, &s_cmp.diff, &s_cmp.diff.group[row->a], row->b, &shifted);
+                        char shift[256];
+                        fi_shift_text(a, b, &s_cmp.diff.row[row->b], shift, sizeof(shift));
+                        CELL_(20) {}
+                        CELL_(20) { text("~", &k_changed); }
+                        textf(&k_changed, "%u requests changed alike: %s (click: show them)", shifted, shift);
+                        if (ev.clicked) {
+                            s_cmp.full[row->a] = 1;
+                            s_cmp.dirty = true;
+                        }
+                        break;
+                    }
                     }
                 }
             }

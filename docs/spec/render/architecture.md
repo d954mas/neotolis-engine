@@ -1532,8 +1532,13 @@ window's records, state and numbers (one list for both) as key-value text withou
 so a script or an agent reads what the window shows; the window adds its sentences. Two frames, of one
 run or of two (native and web, before and after a change), compare by number keys and by group (marker
 path and note); inside a group their requests align like a text diff. A pair compares its result, merge
-break, GL call count, arguments and the records the request wrote (ARGUMENT, resource and attribute
-DEFINITION, NOTE_FIELD) and strings as text. Handles compare as aliases: an object's kind, label and number
+break, GL call count, its fields and the records the request wrote (ARGUMENT, resource and attribute
+DEFINITION by position, a note's NOTE_FIELDs by key) field by field through the capture field table, strings as
+text, and prints each changed field as `name A -> B` (`height 800 -> 720`, `ARGUMENT[1]: obj tex#1 -> tex#2`,
+`+NOTE_FIELD page=2`); slots and GL names are backend state and not compared. Three or more changed requests
+that differ alike (the same integer fields by the same signed amounts, the same result, merge break and GL-call
+changes, nothing else), with only same requests between them, print as one line (`~ 17 requests: first +6`): one
+draw's count shifts the offset of every later draw in the frame stream. Handles compare as aliases: an object's kind, label and number
 among the frame's objects of that kind and label, counted by first use in the frame's work, then in the
 snapshot (`vi/mesh#3`, unlabeled `vi#3`); samplers and instance layouts, shared by content, take it as their label
 (`smp/linear_mip_linear_repeat#1`, `layout/44B:1-4~ac44#1`: stride and locations, then a hash of the attributes'

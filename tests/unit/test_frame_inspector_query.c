@@ -274,7 +274,7 @@ static void test_compare_tells_what_differs(void) {
     text = ask("compare 0 g1", true);
     assert_holds(text, "\n= 9 same  # @200..@208 in A, @200..@208 in B\n~ @209    @209    ");
     assert_holds(text, " x99  # instances 42 -> 99\n= @210    @210    SCISSOR_ENABLE off\n");
-    assert_holds(text, "  # A: VIEWPORT width=1280 height=800\n");
+    assert_holds(text, " VIEWPORT width=1280 height=801  # height 800 -> 801\n");
     assert_holds(ask("compare 1", true), "\ndiffer 0  # ");
     static const struct {
         const char *line, *why;
@@ -286,6 +286,21 @@ static void test_compare_tells_what_differs(void) {
     for (uint32_t k = 0; k < sizeof(k_bad) / sizeof(k_bad[0]); k++) {
         assert_holds(ask(k_bad[k].line, false), k_bad[k].why);
     }
+}
+
+/* A sprite that draws two more indices shifts the first of every sprite after it in the frame stream: the cause
+ * prints its change, the three it shifted one line. */
+static void test_compare_folds_shifted_draws(void) {
+    static const edit_t k_edits[] = {{"\n233 OP op=DRAW_INDEXED", " count=6 ", " count=8 "},
+                                     {"\n242 OP op=DRAW_INDEXED", " first=12 ", " first=14 "},
+                                     {"\n251 OP op=DRAW_INDEXED", " first=18 ", " first=20 "},
+                                     {"\n260 OP op=DRAW_INDEXED", " first=24 ", " first=26 "}};
+    load_variant(k_edits, 4);
+    (void)ask("frame 1", true);
+    const char *text = ask("compare 0 g2", true);
+    assert_holds(text, "\n~ @233    @233    DRAW_INDEXED pipe/skeletal_showcase/sprite#1 count=8 vi/sprite_vi#1  # count 6 -> 8\n");
+    assert_holds(text, "\n~ 3 requests: first +2  # @242..@260 in A, @242..@260 in B\n");
+    assert_holds(text, "\nrows 124 differ 4\n");
 }
 
 /* The same skeletal_showcase frame on native and web: every group pairs, every request aligns, and only the
@@ -485,6 +500,7 @@ int main(void) {
     RUN_TEST(test_state_views);
     RUN_TEST(test_a_repeated_sequence_has_two_addresses);
     RUN_TEST(test_compare_tells_what_differs);
+    RUN_TEST(test_compare_folds_shifted_draws);
     RUN_TEST(test_native_and_web_align);
     RUN_TEST(test_compare_names_groups_only_one_frame_has);
     RUN_TEST(test_aliases_show_labels);

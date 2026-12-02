@@ -347,6 +347,26 @@ typedef struct {
 void fi_diff(const fi_frame_t *a, const fi_frame_t *b, fi_diff_t *out);
 void fi_diff_free(fi_diff_t *diff);
 
+/* One comparator for what fi_diff calls changed and what Compare prints. Records of one shape (kind, operation,
+ * object kind and capture field table; a note field: its key) compare field by field: handles as aliases, a
+ * note field's string as text. Slots and GL names (backend state), a definition's label (its alias) and a
+ * draw's joined draw are not compared. */
+bool fi_same_shape(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j);
+/* A changed field: an index into the record's capture field table, or one of these. */
+enum { FI_FIELD_OBJECT = 0xFD, FI_FIELD_DETAIL = 0xFE, FI_FIELD_VALUE = 0xFF /* a note field's value */ };
+#define FI_FIELD_CHANGES 32U
+/* The changed fields of record i of A and j of B, which have one shape, in text order; returns their count. */
+uint32_t fi_field_changes(const fi_frame_t *fa, uint32_t i, const fi_frame_t *fb, uint32_t j, uint8_t out[FI_FIELD_CHANGES]);
+/* The records two paired requests wrote, paired: an operation's ARGUMENT and CREATE or ATTRIBUTE DEFINITION
+ * records by position, a note's fields by key (the n-th field of a key with the n-th); FI_NONE on the side
+ * without one. A note's fields come in A's order, then those only B has. */
+typedef struct {
+    const fi_frame_t *fa, *fb;
+    uint32_t ra, rb, i, j;
+} fi_items_t;
+fi_items_t fi_items(const fi_frame_t *fa, uint32_t ra, const fi_frame_t *fb, uint32_t rb);
+bool fi_items_next(fi_items_t *it, uint32_t *a, uint32_t *b);
+
 const char *fi_node_name(fi_node_t node);
 const char *fi_break_name(fi_break_t brk);
 
