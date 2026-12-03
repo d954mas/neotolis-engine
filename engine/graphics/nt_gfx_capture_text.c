@@ -542,13 +542,12 @@ static void put_integer(text_t *t, const field_t *f, const unsigned char *at) {
     }
 }
 
-/* A hash the label registry names prints as that string, which the parser hashes back; a label cut short to
- * the registry's width no longer hashes to v and stays a number. */
+/* A hash the label registry names prints as that string, which the parser hashes back. */
 static bool put_hash_label(text_t *t, const field_t *f, const unsigned char *at) {
     uint32_t v = 0;
     memcpy(&v, at, sizeof(v));
     const char *label = nt_hash32_label((nt_hash32_t){v});
-    if (label == NULL || nt_hash32(label, (uint32_t)strlen(label)).value != v) {
+    if (label == NULL) {
         return false;
     }
     put(t, " %s=", f->name);

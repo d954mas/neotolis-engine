@@ -1486,11 +1486,11 @@ counter <name>=<n>                       (one line per nonzero counter)
 - Strings (note labels, keys and string values, marker names, object labels) are
   double-quoted; `"`, `\` and bytes outside 0x20..0x7e print as `\xNN`. A resource
   record's `label` prints last, omitted when empty.
-- A name hash (`name` of INITIAL/SAMPLER, texture-set ARGUMENT and SKIP, SEGMENT_*) prints
-  as the quoted string the `nt_hash` label registry holds for it (`name="u_texture"`), or as
-  a number when the build has no `NT_HASH_LABELS` or no registered string hashes to it.
-  The parser reads either form and hashes a string back with `nt_hash32_str`; the name
-  takes no capture string bytes.
+- A name hash (`name` of INITIAL/SAMPLER, texture-set ARGUMENT and SKIP, SEGMENT_BEGIN,
+  SEGMENT_POLL) prints as the quoted string the `nt_hash` label registry holds for it
+  (`name="u_texture"`), or as a number when the build has no `NT_HASH_LABELS` or nothing
+  registered it. The parser reads either form and hashes a string back with
+  `nt_hash32_str`; it borrows free string capacity for the name and keeps none.
 - Indentation (two spaces per open marker and per parent operation) is cosmetic and
   capped at 32 levels, so the text grows linearly with records; `link` is
   authoritative.

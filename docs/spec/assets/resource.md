@@ -712,8 +712,10 @@ The function automatically requests a slot for the placeholder resource_id if on
 Hash values are single-field structs (`nt_hash32_t` / `nt_hash64_t`), not raw
 integers, so a raw int cannot be passed where an identity is expected. The
 `NT_HASH_LABELS` CMake option builds a label registry for debugging: every
-`nt_hash*_str` call records its string (under a spinlock, at most 95 bytes kept),
-and `nt_hash*_label` returns it, NULL for an unknown hash or with the option OFF.
+`nt_hash*_str` call records an exact copy of its string under a spinlock (the first
+string of a hash stays), and `nt_hash*_label` returns it, NULL for an unknown hash or
+with the option OFF. Copies live until `nt_hash_shutdown`, so a transient or unbounded
+string is hashed with `nt_hash32`/`nt_hash64` instead.
 Signatures: `engine/hash/nt_hash.h`.
 
 CRC32 remains in `shared/` for pack data checksum -- different purpose (error detection vs identity hashing).

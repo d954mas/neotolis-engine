@@ -26,7 +26,7 @@ static bool nt_ui_image_attr_order_ok(const nt_material_info_t *mi, const char *
     }
     uint8_t n = 0;
     while (names[n] != NULL) {
-        if (n >= mi->attr_map_count || mi->attr_map_hashes[n] != nt_hash32_str(names[n]).value) {
+        if (n >= mi->attr_map_count || mi->attr_map_hashes[n] != nt_hash32(names[n], (uint32_t)strlen(names[n])).value) {
             return false;
         }
         ++n;

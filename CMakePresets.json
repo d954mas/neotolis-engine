@@ -59,7 +59,6 @@
                 "NT_RESOURCE_TIMING_ENABLED": "ON",
                 "NT_GFX_GPU_TIMING_ENABLED": "ON",
                 "NT_GFX_CAPTURE_ENABLED": "ON",
-
                 "NT_HASH_LABELS": "ON",
                 "NT_ASSERT_MODE": "2",
                 "NT_UI_CHECKS": "ON",
@@ -84,7 +83,6 @@
                 "NT_RESOURCE_TIMING_ENABLED": "OFF",
                 "NT_GFX_GPU_TIMING_ENABLED": "OFF",
                 "NT_GFX_CAPTURE_ENABLED": "OFF",
-
                 "NT_HASH_LABELS": "OFF",
                 "NT_ASSERT_MODE": "1",
                 "NT_UI_CHECKS": "OFF",
@@ -144,7 +142,6 @@
                 "NT_RESOURCE_TIMING_ENABLED": "ON",
                 "NT_GFX_GPU_TIMING_ENABLED": "ON",
                 "NT_GFX_CAPTURE_ENABLED": "ON",
-
                 "NT_HASH_LABELS": "ON",
                 "NT_ASSERT_MODE": "2",
                 "NT_UI_CHECKS": "ON",
@@ -170,7 +167,6 @@
                 "NT_RESOURCE_TIMING_ENABLED": "OFF",
                 "NT_GFX_GPU_TIMING_ENABLED": "OFF",
                 "NT_GFX_CAPTURE_ENABLED": "OFF",
-
                 "NT_HASH_LABELS": "OFF",
                 "NT_ASSERT_MODE": "1",
                 "NT_UI_CHECKS": "OFF",

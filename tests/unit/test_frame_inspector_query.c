@@ -403,7 +403,7 @@ static void test_hashes_print_their_names(void) {
 #if NT_HASH_LABELS
     assert_holds(ask("record @142", true), "@142  INITIAL SAMPLER program=5 name=\"u_texture\" unit=1 ");
     assert_holds(ask("record @222", true), "@222  ARGUMENT TEXTURE_SET tex#1 name=\"u_texture\"\n");
-    assert_holds(ask("record @268", true), " name=\"u_curve_texture\"");
+    assert_holds(ask("record @268", true), "@268  ARGUMENT TEXTURE_SET tex/font_curve#1 name=\"u_curve_texture\"\n");
 #else
     TEST_IGNORE_MESSAGE("NT_HASH_LABELS is off: hashes print as 0x");
 #endif

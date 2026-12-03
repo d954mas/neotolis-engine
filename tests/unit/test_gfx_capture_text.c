@@ -299,20 +299,21 @@ static void assert_records_round_trip(const nt_gfx_capture_view_t *view) {
 
 /* A hash the label registry names prints as the name and parses back to the hash, taking no string bytes. */
 static void test_hash_fields_print_registered_names(void) {
-    char long_name[128];
+    char long_name[200]; /* escapes, and longer than any fixed label width */
     memset(long_name, 'u', sizeof(long_name) - 1U);
+    memcpy(long_name, "u\"\\\x80", 4);
     long_name[sizeof(long_name) - 1U] = '\0';
     nt_gfx_event_t ev[3];
     for (uint32_t i = 0; i < 3U; i++) {
         ev[i] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_SKIP, .operation = NT_GFX_OP_TEXTURE_SET, .result = NT_GFX_RESULT_INACTIVE};
     }
     ev[0].data.texture_binding.name = nt_hash32_str("u_texture").value;
-    ev[1].data.texture_binding.name = nt_hash32_str(long_name).value; /* the registry keeps it cut short */
+    ev[1].data.texture_binding.name = nt_hash32_str(long_name).value;
     ev[2].data.texture_binding.name = 7;
     const nt_gfx_capture_view_t view = {.events = ev, .count = 3, .strings = "", .string_bytes = 1};
     char *text = format_all(&view);
     TEST_ASSERT_NOT_NULL(strstr(text, NT_HASH_LABELS ? "0 SKIP op=TEXTURE_SET result=INACTIVE name=\"u_texture\"\n" : " name=2847690556\n"));
-    TEST_ASSERT_NULL(strstr(text, "uuuu"));
+    TEST_ASSERT_EQUAL(NT_HASH_LABELS, strstr(text, " name=\"u\\x22\\x5c\\x80uuu") != NULL);
     TEST_ASSERT_NOT_NULL(strstr(text, " name=7\n"));
     free(text);
     assert_records_round_trip(&view);

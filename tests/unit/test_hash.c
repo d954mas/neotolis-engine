@@ -93,7 +93,7 @@ void test_hash_binary_data(void) {
     TEST_ASSERT_NOT_EQUAL(0x02CC5D05U, h.value);
 }
 
-/* ---- Label tests (compiled with NT_HASH_LABELS=1) ---- */
+/* ---- Label tests (NT_HASH_LABELS from the preset) ---- */
 
 void test_label_register_and_lookup(void) {
 #if NT_HASH_LABELS
@@ -106,6 +106,14 @@ void test_label_register_and_lookup(void) {
     const char *label64 = nt_hash64_label(h64);
     TEST_ASSERT_NOT_NULL(label64);
     TEST_ASSERT_EQUAL_STRING("label_test_64", label64);
+
+    /* exact at any length, and "" is a label like any other */
+    char long_label[300];
+    memset(long_label, 'x', sizeof(long_label) - 1U);
+    long_label[sizeof(long_label) - 1U] = '\0';
+    TEST_ASSERT_EQUAL_STRING(long_label, nt_hash32_label(nt_hash32_str(long_label)));
+    TEST_ASSERT_EQUAL_STRING(long_label, nt_hash64_label(nt_hash64_str(long_label)));
+    TEST_ASSERT_EQUAL_STRING("", nt_hash32_label(nt_hash32_str("")));
 #else
     TEST_IGNORE_MESSAGE("NT_HASH_LABELS not enabled");
 #endif
@@ -130,7 +138,7 @@ void test_label_disabled_returns_null(void) {
 
 void test_label_table_fills(void) {
 #if NT_HASH_LABELS
-    enum { LABEL_COUNT = NT_HASH_MAX_LABELS + 1024 };
+    enum { LABEL_COUNT = 5000 }; /* past several table growths */
     nt_hash32_t first32 = {0};
     nt_hash32_t last32 = {0};
     nt_hash64_t first64 = {0};
