@@ -61,5 +61,5 @@ if(NT_GFX_CAPTURE_ENABLED)
         nt_gfx_capture_text.c
         nt_gfx_capture_text.h
     )
-    target_link_libraries(nt_gfx_capture_text PUBLIC nt_core nt_gfx_interface nt_log_interface)
+    target_link_libraries(nt_gfx_capture_text PUBLIC nt_core nt_gfx_interface nt_log_interface PRIVATE nt_hash)
 endif()

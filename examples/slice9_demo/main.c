@@ -574,7 +574,6 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_hash_init(&(nt_hash_desc_t){0});
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 

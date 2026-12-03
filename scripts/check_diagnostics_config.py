@@ -27,6 +27,7 @@ DEFINES = {
     "NT_LOG_RING_ENABLED": 0,
     "NT_INTROSPECT_ENABLED": 0,
     "NT_INTROSPECT_WRITE_ENABLED": 0,
+    "NT_HASH_LABELS": 0,
     "NT_UI_DEBUG_TOOLS": 0,
     "NT_UI_CHECKS": 0,
     "NT_UI_TIMING_ENABLED": 0,
@@ -107,6 +108,7 @@ class Checks:
             "NT_LOG_RING_ENABLED": "log/nt_log_ring.h",
             "NT_INTROSPECT_ENABLED": "introspect/nt_introspect.h",
             "NT_INTROSPECT_WRITE_ENABLED": "introspect/nt_introspect.h",
+            "NT_HASH_LABELS": "hash/nt_hash.h",
             "NT_UI_CHECKS": "ui/nt_ui.h",
             "NT_UI_TIMING_ENABLED": "ui/nt_ui.h",
             "NT_GFX_GPU_TIMING_ENABLED": "graphics/nt_gfx.h",
@@ -169,7 +171,7 @@ class Checks:
                    "NT_RESOURCE_TIMING_ENABLED": "ON", "NT_LOG_MIN_LEVEL": "1", "NT_UI_TIMING_ENABLED": "ON", "NT_GFX_GPU_TIMING_ENABLED": "ON",
                    "NT_GFX_CAPTURE_ENABLED": "ON",
                    "NT_INTROSPECT_ENABLED": "OFF", "NT_INTROSPECT_WRITE_ENABLED": "OFF",
-                   "NT_METRICS_ENABLED": "ON", "NT_LOG_RING_ENABLED": "ON"},
+                   "NT_METRICS_ENABLED": "ON", "NT_LOG_RING_ENABLED": "ON", "NT_HASH_LABELS": "ON"},
         }
         policies["trap"] = dict(policies["on"], NT_ASSERT_MODE="1", NT_UI_CHECKS="ON")
 
@@ -202,7 +204,7 @@ class Checks:
 
         defaults = {"NT_ASSERT_MODE": "1", "NT_UI_CHECKS": "OFF", "NT_SKELETAL_CHECKS": "OFF", "NT_GFX_NATIVE_GL_DEBUG": "OFF",
                     "NT_LOG_RING_ENABLED": "OFF", "NT_METRICS_ENABLED": "OFF", "NT_INTROSPECT_ENABLED": "OFF",
-                    "NT_INTROSPECT_WRITE_ENABLED": "OFF", "NT_HTTP_CURL": "OFF",
+                    "NT_INTROSPECT_WRITE_ENABLED": "OFF", "NT_HASH_LABELS": "OFF", "NT_HTTP_CURL": "OFF",
                     "NT_GFX_CAPTURE_ENABLED": "OFF"}
 
         def check_defaults(name, project, build_type, settings):
@@ -225,6 +227,7 @@ class Checks:
             ("obs", {"NT_DEVAPI_GROUP_UI": "OFF", "NT_METRICS_ENABLED": "OFF"}, r"NT_DEVAPI_GROUP_OBS requires"),
             ("entity-write", {"NT_DEVAPI_GROUP_UI": "OFF", "NT_DEVAPI_GROUP_OBS": "OFF",
                               "NT_INTROSPECT_WRITE_ENABLED": "OFF"}, r"NT_DEVAPI_GROUP_ENTITY_WRITE requires NT_INTROSPECT_WRITE_ENABLED"),
+            ("capture-labels", {"NT_GFX_CAPTURE_ENABLED": "ON", "NT_HASH_LABELS": "OFF"}, r"NT_GFX_CAPTURE_ENABLED needs NT_HASH_LABELS"),
         ]
         for name, settings, expected in invalid:
             build = work / f"invalid-{name}"

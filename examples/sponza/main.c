@@ -648,7 +648,6 @@ int main(int argc, char **argv) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_hash_init(&(nt_hash_desc_t){0});
     nt_blob_init(2);
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_resource_register_type(NT_ASSET_BLOB, &(nt_resource_type_desc_t){.activate = nt_blob_activate, .deactivate = nt_blob_deactivate});

@@ -377,7 +377,7 @@ static void test_aliases_show_labels(void) {
     memcpy(label + 99, "\\x0a", 4); /* its escape is the last that fits */
     label[sizeof(label) - 1U] = '\0';
     const int len = snprintf(text, sizeof(text),
-                             "ntcapture 4\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
+                             "ntcapture 5\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
                              "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
                              "3 OP op=UBO obj=BUFFER:65538\n",
                              label);
@@ -396,6 +396,13 @@ static void test_aliases_show_labels(void) {
     TEST_ASSERT_EQUAL_STRING("\\x0a#1", alias + strlen(alias) - 6U); /* the only one with its label: still numbered */
     TEST_ASSERT_EQUAL_MEMORY("buf/xxxx", alias, 8);
     fi_file_close(&file);
+}
+
+/* A hash prints the name its frame holds: a program's sampler and the texture arguments of its draws. */
+static void test_hashes_print_their_names(void) {
+    assert_holds(ask("record @142", true), "@142  INITIAL SAMPLER program=5 name=\"u_texture\" unit=1 ");
+    assert_holds(ask("record @222", true), "@222  ARGUMENT TEXTURE_SET tex#1 name=\"u_texture\"\n");
+    assert_holds(ask("record @268", true), "@268  ARGUMENT TEXTURE_SET tex/font_curve#1 name=\"u_curve_texture\"\n");
 }
 
 /* Rows name every captured value by its field: packed backend state, pipeline state, engine enums, flag sets,
@@ -504,6 +511,7 @@ int main(void) {
     RUN_TEST(test_native_and_web_align);
     RUN_TEST(test_compare_names_groups_only_one_frame_has);
     RUN_TEST(test_aliases_show_labels);
+    RUN_TEST(test_hashes_print_their_names);
     RUN_TEST(test_rows_decode_captured_values);
     RUN_TEST(test_state_of_a_gl_call_is_its_request_state);
     RUN_TEST(test_a_command_without_calls_takes_the_stream_point);

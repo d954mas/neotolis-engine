@@ -710,8 +710,14 @@ The function automatically requests a slot for the placeholder resource_id if on
 `nt_hash` provides xxHash (XXH32/XXH64) hashing in 32-bit and 64-bit widths. Used for resource identity (64-bit) and attribute/pack naming (32-bit). Both builder and runtime link this module -- single source of truth for hash computation. xxHash chosen over FNV-1a for superior avalanche properties (critical for open-addressing hash maps) and higher throughput on WASM.
 
 Hash values are single-field structs (`nt_hash32_t` / `nt_hash64_t`), not raw
-integers, so a raw int cannot be passed where an identity is expected. A
-compile-time label registry (`NT_HASH_LABELS`) gives hash-to-string reverse
-lookup for debugging. Signatures: `engine/hash/nt_hash.h`.
+integers, so a raw int cannot be passed where an identity is expected. The
+`NT_HASH_LABELS` CMake option builds a label registry for debugging: every
+`nt_hash*_str` call records an exact copy of its string under a spinlock (the first
+string of a hash stays), and `nt_hash*_label` returns it, NULL for an unknown hash or
+with the option OFF. Copies live until `nt_hash_shutdown`, so a transient or unbounded
+string is hashed with `nt_hash32`/`nt_hash64` instead. In a labels build the first call
+with a new string allocates; later calls take the lock and probe. This is debug-build
+cost by design: builds without the option (the release presets) never allocate.
+Signatures: `engine/hash/nt_hash.h`.
 
 CRC32 remains in `shared/` for pack data checksum -- different purpose (error detection vs identity hashing).

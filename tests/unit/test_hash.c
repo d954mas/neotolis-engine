@@ -5,10 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-void setUp(void) {
-    nt_hash_desc_t desc = {0};
-    nt_hash_init(&desc);
-}
+void setUp(void) {}
 
 void tearDown(void) { nt_hash_shutdown(); }
 
@@ -93,7 +90,7 @@ void test_hash_binary_data(void) {
     TEST_ASSERT_NOT_EQUAL(0x02CC5D05U, h.value);
 }
 
-/* ---- Label tests (compiled with NT_HASH_LABELS=1) ---- */
+/* ---- Label tests (NT_HASH_LABELS from the preset) ---- */
 
 void test_label_register_and_lookup(void) {
 #if NT_HASH_LABELS
@@ -106,6 +103,14 @@ void test_label_register_and_lookup(void) {
     const char *label64 = nt_hash64_label(h64);
     TEST_ASSERT_NOT_NULL(label64);
     TEST_ASSERT_EQUAL_STRING("label_test_64", label64);
+
+    /* exact at any length, and "" is a label like any other */
+    char long_label[300];
+    memset(long_label, 'x', sizeof(long_label) - 1U);
+    long_label[sizeof(long_label) - 1U] = '\0';
+    TEST_ASSERT_EQUAL_STRING(long_label, nt_hash32_label(nt_hash32_str(long_label)));
+    TEST_ASSERT_EQUAL_STRING(long_label, nt_hash64_label(nt_hash64_str(long_label)));
+    TEST_ASSERT_EQUAL_STRING("", nt_hash32_label(nt_hash32_str("")));
 #else
     TEST_IGNORE_MESSAGE("NT_HASH_LABELS not enabled");
 #endif
@@ -119,23 +124,24 @@ void test_label_disabled_returns_null(void) {
     nt_hash64_t h64 = nt_hash64_str("disabled_label");
     TEST_ASSERT_NULL(nt_hash64_label(h64));
 #else
-    /* With labels enabled, test explicit register + lookup instead */
-    nt_hash32_t h32 = nt_hash32("manual", 6);
-    nt_hash_register_label32(h32, "manual_label");
-    const char *label = nt_hash32_label(h32);
-    TEST_ASSERT_NOT_NULL(label);
-    TEST_ASSERT_EQUAL_STRING("manual_label", label);
+    /* Two strings with one XXH32: the first registered stays. */
+    const nt_hash32_t h32 = nt_hash32_str("u_3ce60");
+    TEST_ASSERT_EQUAL_UINT32(h32.value, nt_hash32_str("u_a21b6").value);
+    TEST_ASSERT_EQUAL_STRING("u_3ce60", nt_hash32_label(h32));
+    /* Hashing without _str registers nothing. */
+    TEST_ASSERT_NULL(nt_hash32_label(nt_hash32("unregistered", 12)));
 #endif
 }
 
 void test_label_table_fills(void) {
 #if NT_HASH_LABELS
-    enum { LABEL_COUNT = NT_HASH_MAX_LABELS + 1024 };
+    enum { LABEL_COUNT = 5000 }; /* past several table growths */
     nt_hash32_t first32 = {0};
     nt_hash32_t last32 = {0};
     nt_hash64_t first64 = {0};
     nt_hash64_t last64 = {0};
     char last_label[32] = {0};
+    const char *kept = nt_hash32_label(nt_hash32_str("kept_across_growth")); /* stays valid as the table grows */
 
     for (uint32_t i = 0; i < LABEL_COUNT; i++) {
         char label[32];
@@ -158,6 +164,7 @@ void test_label_table_fills(void) {
     TEST_ASSERT_EQUAL_STRING("grow_label_0", nt_hash64_label(first64));
     TEST_ASSERT_EQUAL_STRING(last_label, nt_hash32_label(last32));
     TEST_ASSERT_EQUAL_STRING(last_label, nt_hash64_label(last64));
+    TEST_ASSERT_EQUAL_STRING("kept_across_growth", kept);
 #else
     TEST_IGNORE_MESSAGE("NT_HASH_LABELS not enabled");
 #endif
@@ -165,14 +172,12 @@ void test_label_table_fills(void) {
 
 /* ---- Lifecycle test ---- */
 
-void test_init_shutdown(void) {
-    /* setUp already called init, so double-init should fail */
-    nt_hash_desc_t desc = {0};
-    TEST_ASSERT_EQUAL(NT_ERR_INIT_FAILED, nt_hash_init(&desc));
-
-    /* After shutdown, init should succeed again */
+/* Shutdown forgets every label; the registry starts again on the next one. */
+void test_shutdown_forgets_labels(void) {
+    const nt_hash32_t h = nt_hash32_str("before_shutdown");
     nt_hash_shutdown();
-    TEST_ASSERT_EQUAL(NT_OK, nt_hash_init(&desc));
+    TEST_ASSERT_NULL(nt_hash32_label(h));
+    TEST_ASSERT_EQUAL_STRING(NT_HASH_LABELS ? "before_shutdown" : NULL, nt_hash32_label(nt_hash32_str("before_shutdown")));
 }
 
 int main(void) {
@@ -191,6 +196,6 @@ int main(void) {
     RUN_TEST(test_label_register_and_lookup);
     RUN_TEST(test_label_table_fills);
     RUN_TEST(test_label_disabled_returns_null);
-    RUN_TEST(test_init_shutdown);
+    RUN_TEST(test_shutdown_forgets_labels);
     return UNITY_END();
 }

@@ -1446,14 +1446,15 @@ records end `CONTEXT_LOST`; a sprite or text material resolved after it notes
 `nt_gfx_capture_text`, capture builds only) prints a capture view as lossless named
 text: a reader can rebuild every record field from it. It writes into the caller's
 buffer like `snprintf`, returning the bytes needed without the terminator, and
-allocates nothing. The text is the capture artifact: DevAPI returns it and clients
+allocates nothing. Name hashes print through the label registry, so a caller that measures
+and then writes does both on the frame thread, with no new label in between. The text is the capture artifact: DevAPI returns it and clients
 save it. One capture is one document; a capture file holds one or more documents
 back to back, so appending a frame or concatenating files keeps a file valid. Each
 document starts with its own version line and stays self-contained (its own initial
 snapshot, record indices and links).
 
 ```text
-ntcapture 4
+ntcapture 5
 frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>
 counter <name>=<n>                       (one line per nonzero counter)
 <index> <indent><KIND> op=<OP> [obj=<KIND>:<handle>] [result=<R>] [<detail>] [link=@<index>] <fields> [label="<text>"]
@@ -1486,6 +1487,15 @@ counter <name>=<n>                       (one line per nonzero counter)
 - Strings (note labels, keys and string values, marker names, object labels) are
   double-quoted; `"`, `\` and bytes outside 0x20..0x7e print as `\xNN`. A resource
   record's `label` prints last, omitted when empty.
+- A name hash (`name` of INITIAL/SAMPLER, texture-set ARGUMENT and SKIP, SEGMENT_BEGIN,
+  SEGMENT_POLL) prints as the quoted string the `nt_hash` label registry holds for it
+  (`name="u_texture"`), or as a number when nothing registered it. The registry keeps the
+  first string of a hash, so of two names a process hashed to one XXH32 both records print
+  the first; no such pair of sampler or segment names is expected. A capture build needs
+  `NT_HASH_LABELS` (a configure-time `FATAL_ERROR`), so a capture never loses a name it
+  hashed with `nt_hash32_str`. The parser reads either form: a quoted name sets the field to
+  its `nt_hash32` and stays in the parsed strings, after the record strings, so a record
+  string keeps its offset and a reader names the hash from the frame's own strings.
 - Indentation (two spaces per open marker and per parent operation) is cosmetic and
   capped at 32 levels, so the text grows linearly with records; `link` is
   authoritative.
@@ -1536,7 +1546,10 @@ break, GL call count, its fields and the records the request wrote (ARGUMENT, re
 DEFINITION by position, a note's NOTE_FIELDs by key, the n-th of a key with the n-th; not those of operations
 it ran, such as a texture's default sampler) field by field through the capture field table: handles as
 aliases, note strings as text, floats by their bits; a definition's label is its alias, and slots and GL names
-are backend state, none compared. The diff finds each difference once and keeps it; the query and the window
+are backend state, none compared. A name hash prints as the frame's string with that XXH32, else as
+`0x<hash>`, also when two strings of the frame share it; the inspector never reads the label registry, so a
+file shows the names it holds and no other. Strings and names print whole in the query; only the window
+cuts them to fit. The diff finds each difference once and keeps it; the query and the window
 only print them, each changed field as `name A -> B` (`height 800 -> 720`, `ARGUMENT[1]: obj tex#1 -> tex#2`,
 `+NOTE_FIELD page=2`, a note value whose type changed with both types: `n U32 1 -> I32 1`). The query prints
 every changed value and note string whole, and a record only one side wrote as its row; the window cuts a

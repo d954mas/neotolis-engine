@@ -66,7 +66,6 @@ static nt_program_t make_program(const char *vs_src) {
 }
 
 void setUp(void) {
-    nt_hash_init(&(nt_hash_desc_t){0});
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 8, .max_buffers = 16, .max_textures = 4, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 2));
     nt_gfx_begin_frame();
     nt_resource_init(&(nt_resource_desc_t){0});

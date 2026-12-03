@@ -462,7 +462,6 @@ static void setup_with_gfx_desc(const nt_gfx_desc_t *gfx_desc) {
     s_vpack_counter = 0;
     s_radial_shared_program = NT_PROGRAM_INVALID;
 
-    nt_hash_init(&(nt_hash_desc_t){0});
     nt_gfx_init(gfx_desc);
     nt_gfx_begin_frame();
     nt_resource_init(&(nt_resource_desc_t){0});

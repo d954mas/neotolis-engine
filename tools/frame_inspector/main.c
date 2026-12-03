@@ -3068,7 +3068,6 @@ int main(int argc, char *argv[]) {
     gfx.frame_capacity[NT_GFX_FRAME_VERTEX] = 4U * 1024U * 1024U;
     gfx.frame_capacity[NT_GFX_FRAME_INDEX] = 1024U * 1024U;
     nt_gfx_init(&gfx);
-    nt_hash_init(&(nt_hash_desc_t){0});
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});

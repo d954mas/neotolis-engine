@@ -4,6 +4,7 @@
 
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_capture_text.h"
+#include "hash/nt_hash.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "unity.h"
 
@@ -147,7 +148,7 @@ static void build_records(nt_gfx_event_t *ev) {
     ev[24].field.value.handle.id = 65539;
 }
 
-static const char *const k_expected = "ntcapture 4\n"
+static const char *const k_expected = "ntcapture 5\n"
                                       "frame sequence=9 platform=native records=25 overflow=1 execute=12..13\n"
                                       "counter vertices=4\n"
                                       "counter buffer_upload_bytes=1099511627776\n"
@@ -285,7 +286,7 @@ static void assert_records_round_trip(const nt_gfx_capture_view_t *view) {
     const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(text, strlen(text), parsed, view->count, s_parsed, sizeof(s_parsed));
     TEST_ASSERT_NULL(r.error);
     TEST_ASSERT_EQUAL_UINT32(view->count, r.view.count);
-    TEST_ASSERT_EQUAL_UINT32(view->string_bytes, r.view.string_bytes);
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(view->string_bytes, r.view.string_bytes); /* the names of hashes follow */
     TEST_ASSERT_EQUAL_MEMORY(view->strings, r.view.strings, view->string_bytes);
     TEST_ASSERT_EQUAL_UINT32(view->execute_begin, r.view.execute_begin);
     TEST_ASSERT_EQUAL_UINT32(view->execute_end, r.view.execute_end);
@@ -294,6 +295,47 @@ static void assert_records_round_trip(const nt_gfx_capture_view_t *view) {
     TEST_ASSERT_EQUAL_MEMORY(&view->counters, &r.view.counters, sizeof(view->counters));
     free(parsed);
     free(text);
+}
+
+/* A hash the label registry names prints as the name and parses back to the hash; the name stays with the
+ * parsed strings, after the record strings. */
+static void test_hash_fields_print_registered_names(void) {
+    char long_name[200]; /* escapes, printed and parsed whole */
+    memset(long_name, 'u', sizeof(long_name) - 1U);
+    memcpy(long_name, "u\"\\\x80", 4);
+    long_name[sizeof(long_name) - 1U] = '\0';
+    nt_gfx_event_t ev[3];
+    for (uint32_t i = 0; i < 3U; i++) {
+        ev[i] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_SKIP, .operation = NT_GFX_OP_TEXTURE_SET, .result = NT_GFX_RESULT_INACTIVE};
+    }
+    ev[0].data.texture_binding.name = nt_hash32_str("u_texture").value;
+    ev[1].data.texture_binding.name = nt_hash32_str(long_name).value;
+    ev[2].data.texture_binding.name = 7;
+    const nt_gfx_capture_view_t view = {.events = ev, .count = 3, .strings = "", .string_bytes = 1};
+    char *text = format_all(&view);
+    TEST_ASSERT_NOT_NULL(strstr(text, "0 SKIP op=TEXTURE_SET result=INACTIVE name=\"u_texture\"\n"));
+    TEST_ASSERT_NOT_NULL(strstr(text, " name=\"u\\x22\\x5c\\x80uuu"));
+    TEST_ASSERT_NOT_NULL(strstr(text, " name=7\n"));
+    nt_gfx_event_t parsed[3];
+    const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(text, strlen(text), parsed, 3, s_parsed, sizeof(s_parsed));
+    TEST_ASSERT_NULL(r.error);
+    TEST_ASSERT_EQUAL_UINT32(1U + sizeof("u_texture") + sizeof(long_name), r.view.string_bytes); /* "", then the two names */
+    TEST_ASSERT_EQUAL_MEMORY(long_name, r.view.strings + 1, sizeof(long_name));                  /* names stack down from the end */
+    TEST_ASSERT_EQUAL_STRING("u_texture", r.view.strings + 1 + sizeof(long_name));
+    free(text);
+    assert_records_round_trip(&view);
+}
+
+/* A record the parser drops leaves no name behind. */
+static void test_a_dropped_record_keeps_no_name(void) {
+    const char *text = "ntcapture 5\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\n"
+                       "0 SKIP op=TEXTURE_SET result=INACTIVE name=\"abc\"\n1 SKIP op=TEXTURE_SET result=INACTIVE name=\"def\" bogus=1\n";
+    nt_gfx_event_t ev[2];
+    const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(text, strlen(text), ev, 2, s_parsed, sizeof(s_parsed));
+    TEST_ASSERT_NOT_NULL(r.error);
+    TEST_ASSERT_EQUAL_UINT32(1, r.view.count);
+    TEST_ASSERT_EQUAL_UINT32(5, r.view.string_bytes); /* "" and "abc" */
+    TEST_ASSERT_EQUAL_STRING("abc", r.view.strings + 1);
 }
 
 static void test_a_recorded_frame_round_trips(void) {
@@ -504,8 +546,8 @@ static void test_writers_fill_their_fields(void) {
 }
 
 static void test_documents_parse_back_to_back(void) {
-    const char *bad = "ntcapture 4\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\n0 OP op=PASS\n1 OP op=NO_SUCH_OP\n";
-    const char *web_head = "ntcapture 4\nframe sequence=9 platform=web";
+    const char *bad = "ntcapture 5\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\n0 OP op=PASS\n1 OP op=NO_SUCH_OP\n";
+    const char *web_head = "ntcapture 5\nframe sequence=9 platform=web";
     const char *tail = strstr(k_expected, " records="); /* the same records, recorded on the other platform */
     const size_t len = strlen(k_expected) + strlen(bad) + strlen(web_head) + strlen(tail);
     char *text = (char *)malloc(len + 1U);
@@ -542,7 +584,7 @@ static void test_documents_parse_back_to_back(void) {
     free(text);
 }
 
-#define NT_HEADER_ "ntcapture 4\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\n"
+#define NT_HEADER_ "ntcapture 5\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\n"
 
 /* Each outcome: rejected (NULL events) or the records kept, and where the error points (`at`: its first
  * occurrence in the text; NULL: the end of the text). */
@@ -555,10 +597,10 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         uint32_t cap;
     } rows[] = {
         {"ntcapture 1\n", "1\n", 0, -1, 4},
-        {"ntcapture 3\n", "3\n", 0, -1, 4}, /* the record layout changed in 4: no older version reads */
+        {"ntcapture 4\n", "4\n", 0, -1, 4}, /* only the current version reads */
         {"nt\n", "nt", 0, -1, 4},
         {NT_HEADER_ "counter bogus=1\n0 OP op=PASS\n1 OP op=PASS\n", "bogus", 0, -1, 4},
-        {"ntcapture 4\nframe sequence=1 platform=native records=1 overflow=0 execute=0..2\n0 OP op=PASS\n", "\n0 OP", 0, -1, 4},
+        {"ntcapture 5\nframe sequence=1 platform=native records=1 overflow=0 execute=0..2\n0 OP op=PASS\n", "\n0 OP", 0, -1, 4},
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=NO_SUCH_OP\n", "NO_SUCH", 0, 1, 4},
         {NT_HEADER_ "0 OP op=PASS\n", NULL, 0, 1, 4},
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=PASS", "1 OP", 0, 1, 4},
@@ -582,8 +624,8 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         {NT_HEADER_ "0 OP op=CLEAR clear_depth=1..5\n", "1..5", 0, 0, 4},
         {NT_HEADER_ "0 OP op=CLEAR clear_depth=1e100\n", "1e100", 0, 0, 4},
         {NT_HEADER_ "counter frame_bytes.99=5\n0 OP op=PASS\n1 OP op=PASS\n", "99=", 2, -1, 4},
-        {"ntcapture 4\nframe sequence=1 platform=native records=0 overflow=2 execute=0..0\n", "2 exec", 0, -1, 4},
-        {"ntcapture 4\nframe sequence=1 platform=mars records=0 overflow=0 execute=0..0\n", "mars", 0, -1, 4},
+        {"ntcapture 5\nframe sequence=1 platform=native records=0 overflow=2 execute=0..0\n", "2 exec", 0, -1, 4},
+        {"ntcapture 5\nframe sequence=1 platform=mars records=0 overflow=0 execute=0..0\n", "mars", 0, -1, 4},
     };
     for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
         nt_gfx_event_t ev[4];
@@ -600,7 +642,7 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         TEST_ASSERT_EQUAL_UINT64_MESSAGE(len, r.next, rows[i].text);
     }
     /* A valid prefix keeps the execution range inside its records. */
-    const char *cut = "ntcapture 4\nframe sequence=1 platform=native records=3 overflow=0 execute=1..3\n0 OP op=PASS\n1 OP op=PASS\n2 OP op=NO\n";
+    const char *cut = "ntcapture 5\nframe sequence=1 platform=native records=3 overflow=0 execute=1..3\n0 OP op=PASS\n1 OP op=PASS\n2 OP op=NO\n";
     nt_gfx_event_t ev[3];
     const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(cut, strlen(cut), ev, 3, s_parsed, sizeof(s_parsed));
     TEST_ASSERT_EQUAL_UINT32(2, r.view.count);
@@ -714,6 +756,8 @@ int main(void) {
     RUN_TEST(test_deep_markers_cap_the_indent);
     RUN_TEST(test_a_recorded_frame_prints_one_line_per_record);
     RUN_TEST(test_text_round_trips);
+    RUN_TEST(test_hash_fields_print_registered_names);
+    RUN_TEST(test_a_dropped_record_keeps_no_name);
     RUN_TEST(test_a_recorded_frame_round_trips);
     RUN_TEST(test_extremes_round_trip);
     RUN_TEST(test_every_arm_round_trips);

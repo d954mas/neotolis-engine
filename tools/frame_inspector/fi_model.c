@@ -3,6 +3,7 @@
 #include "core/nt_assert.h"
 #include "fs/nt_fs.h"
 #include "graphics/nt_gfx_capture_text.h"
+#include "hash/nt_hash.h"
 #include "nt_texture_format.h"
 
 #include <stddef.h>
@@ -238,6 +239,7 @@ void fi_file_close(fi_file_t *file) {
         free(fr->alias_ordinal);
         free((void *)fr->alias_label);
         free(fr->content_label);
+        free(fr->name);
         free(fr->alias_slot);
         free(fr->alias_kind);
         free(fr->def);
@@ -494,6 +496,54 @@ static uint32_t *alias_slot(const fi_frame_t *fr, uint32_t kind, uint32_t object
 fi_alias_t fi_alias(const fi_frame_t *frame, uint32_t kind, uint32_t object) {
     const uint32_t k = frame->alias_slot != NULL ? *alias_slot(frame, kind, object) : 0U;
     return k != 0 ? (fi_alias_t){frame->alias_label[k - 1U], frame->alias_ordinal[k - 1U]} : (fi_alias_t){"", 0};
+}
+
+static int by_hash_then_text(const void *a, const void *b) {
+    const fi_name_t *x = (const fi_name_t *)a;
+    const fi_name_t *y = (const fi_name_t *)b;
+    if (x->hash != y->hash) {
+        return x->hash < y->hash ? -1 : 1;
+    }
+    return strcmp(x->text, y->text);
+}
+
+/* A name hash's string is in the frame: parsing keeps each quoted name with the record strings, back to back.
+ * Every string goes in, so one equal to a label names its hash too. Sorted by hash, one entry per hash. */
+static void index_names(fi_frame_t *fr) {
+    const char *strings = fr->view.strings;
+    uint32_t cap = 0;
+    for (uint32_t at = 0; at < fr->view.string_bytes; at += (uint32_t)strlen(strings + at) + 1U) {
+        cap++;
+    }
+    fr->name = (fi_name_t *)fi_alloc(cap, sizeof(fi_name_t));
+    for (uint32_t at = 0, k = 0; at < fr->view.string_bytes; k++) {
+        const uint32_t len = (uint32_t)strlen(strings + at);
+        fr->name[k] = (fi_name_t){nt_hash32(strings + at, len).value, strings + at};
+        at += len + 1U;
+    }
+    qsort(fr->name, cap, sizeof(fi_name_t), by_hash_then_text);
+    for (uint32_t k = 0; k < cap; k++) {
+        fi_name_t *last = fr->name_count > 0 ? &fr->name[fr->name_count - 1U] : NULL;
+        if (last == NULL || last->hash != fr->name[k].hash) {
+            fr->name[fr->name_count++] = fr->name[k];
+        } else if (last->text != NULL && strcmp(last->text, fr->name[k].text) != 0) {
+            last->text = NULL; /* two strings share the hash */
+        }
+    }
+}
+
+const char *fi_hash_name(const fi_frame_t *frame, uint32_t hash) {
+    uint32_t lo = 0;
+    uint32_t hi = frame->name_count;
+    while (lo < hi) {
+        const uint32_t mid = lo + ((hi - lo) / 2U);
+        if (frame->name[mid].hash < hash) {
+            lo = mid + 1U;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo < frame->name_count && frame->name[lo].hash == hash ? frame->name[lo].text : NULL;
 }
 
 /* The handles a record names, as kinds and offsets into it: its object, then its HANDLE fields (capture field
@@ -2068,6 +2118,7 @@ static void index_frame(fi_frame_t *fr) {
     build_rows(fr);
     index_handles(fr);
     index_gl_names(fr);
+    index_names(fr);
     for (uint32_t i = 0; i < n; i++) {
         fr->cause[i] = FI_NONE;
     }

@@ -1,6 +1,7 @@
 #include "graphics/nt_gfx_capture_text.h"
 
 #include "core/nt_assert.h"
+#include "hash/nt_hash.h"
 #include "log/nt_log.h"
 
 #include <inttypes.h>
@@ -541,6 +542,19 @@ static void put_integer(text_t *t, const field_t *f, const unsigned char *at) {
     }
 }
 
+/* A hash the label registry names prints as that string, which the parser hashes back. */
+static bool put_hash_label(text_t *t, const field_t *f, const unsigned char *at) {
+    uint32_t v = 0;
+    memcpy(&v, at, sizeof(v));
+    const char *label = nt_hash32_label((nt_hash32_t){v});
+    if (label == NULL) {
+        return false;
+    }
+    put(t, " %s=", f->name);
+    put_string(t, label);
+    return true;
+}
+
 static void put_fields(text_t *t, const nt_gfx_capture_view_t *view, const nt_gfx_event_t *e, shape_t shape) {
     const bool issued = issued_call(e);
     const unsigned char *base = (const unsigned char *)e;
@@ -551,6 +565,10 @@ static void put_fields(text_t *t, const nt_gfx_capture_view_t *view, const nt_gf
         float real = 0.0F;
         switch ((nt_gfx_field_type_t)f->type) {
         case NT_GFX_FIELD_U32:
+            if (f->meaning != NT_GFX_MEANING_HASH || !put_hash_label(t, f, at)) {
+                put_integer(t, f, at);
+            }
+            break;
         case NT_GFX_FIELD_BOOL:
         case NT_GFX_FIELD_I32:
             put_integer(t, f, at);
@@ -742,7 +760,7 @@ size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_
     if (cap > 0) {
         out[0] = '\0';
     }
-    put(&t, "ntcapture 4\n");
+    put(&t, "ntcapture 5\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32 "\n", view->counters.frame_sequence,
         NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);
     put_counters(&t, &view->counters);
@@ -914,7 +932,8 @@ static bool read_float(line_t *l, float *out) {
     return true;
 }
 
-/* The caller's string bytes the document fills; used counts bytes[0], the "" of offset 0. */
+/* The caller's string bytes the document fills: record strings up from bytes[0] (the "" of offset 0, counted
+ * in used), names of hashes down from the end to cap. */
 typedef struct {
     char *bytes;
     uint32_t cap;
@@ -1014,6 +1033,24 @@ static bool read_i32(line_t *l, int32_t *out) {
     return true;
 }
 
+/* A quoted name stands for its hash: the record keeps the hash, the strings keep the name, stacked down from
+ * the end so record strings keep their offsets. */
+static bool read_hash_name(line_t *l, strings_t *strings, uint64_t *v) {
+    const uint32_t used = strings->used;
+    nt_gfx_capture_string_t str = 0;
+    if (!read_string(l, strings, &str)) {
+        return false;
+    }
+    const uint32_t len = (uint32_t)strlen(strings->bytes + str);
+    *v = nt_hash32(strings->bytes + str, len).value;
+    if (len > 0) {
+        strings->cap -= len + 1U;
+        memmove(strings->bytes + strings->cap, strings->bytes + str, len + 1U);
+    }
+    strings->used = used;
+    return true;
+}
+
 /* Fields in table order, each optional; an issued call's lists set its arg_count. */
 static bool read_fields(line_t *l, strings_t *strings, nt_gfx_event_t *e, shape_t shape) {
     const bool issued = issued_call(e);
@@ -1030,7 +1067,7 @@ static bool read_fields(line_t *l, strings_t *strings, nt_gfx_event_t *e, shape_
         }
         switch ((nt_gfx_field_type_t)f->type) {
         case NT_GFX_FIELD_U32:
-            ok = read_uint(l, UINT32_MAX, &v);
+            ok = f->meaning == NT_GFX_MEANING_HASH && l->p < l->end && *l->p == '"' ? read_hash_name(l, strings, &v) : read_uint(l, UINT32_MAX, &v);
             memcpy(at, &(uint32_t){(uint32_t)v}, sizeof(uint32_t));
             break;
         case NT_GFX_FIELD_I32:
@@ -1269,7 +1306,7 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
-    if (!take(l, "4") || l->p != l->end) {
+    if (!take(l, "5") || l->p != l->end) {
         return fail(l, "unsupported ntcapture version");
     }
     *at = l->end + 1;
@@ -1299,6 +1336,7 @@ static uint32_t read_records(line_t *l, const char **at, const char *end, string
     uint32_t count = 0;
     for (; count < records; count++) {
         const uint32_t used = strings->used;
+        const uint32_t names = strings->cap;
         l->p = *at;
         if (*at == end || is_document_start(*at, end)) {
             (void)fail(l, "truncated: fewer records than records=");
@@ -1309,6 +1347,7 @@ static uint32_t read_records(line_t *l, const char **at, const char *end, string
             continue;
         }
         strings->used = used;
+        strings->cap = names;
         return count;
     }
     if (*at < end && !is_document_start(*at, end)) {
@@ -1341,6 +1380,8 @@ nt_gfx_capture_parsed_t nt_gfx_capture_parse(const char *text, size_t len, nt_gf
     strings[0] = '\0';
     strings_t pool = {.bytes = strings, .cap = string_cap, .used = 1};
     const uint32_t count = read_records(&l, &at, end, &pool, events, cap, records);
+    memmove(strings + pool.used, strings + pool.cap, string_cap - pool.cap); /* the names follow the record strings */
+    pool.used += string_cap - pool.cap;
     /* A valid prefix stays a usable view: the execution range is clipped to it. */
     view.events = events;
     view.count = count;

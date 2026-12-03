@@ -13,6 +13,7 @@ _Static_assert(NT_INTROSPECT_ENABLED == NT426_EXPECT_INTROSPECT, "core introspec
 _Static_assert(NT_INTROSPECT_WRITE_ENABLED == NT426_EXPECT_INTROSPECT_WRITE, "core introspection write configuration");
 _Static_assert(NT_LOG_MIN_LEVEL == NT426_EXPECT_LOG, "core log floor");
 _Static_assert(NT_ASSERT_MODE == NT426_EXPECT_ASSERT_MODE, "core assert configuration");
+_Static_assert(NT_HASH_LABELS == NT426_EXPECT_HASH_LABELS, "core hash labels configuration");
 #elif defined(NT426_CHECK_SKELETAL)
 #include "skeletal/nt_skeletal.h"
 _Static_assert(NT_ASSERT_MODE == NT426_EXPECT_ASSERT_MODE, "skeletal assert configuration");
