@@ -1,5 +1,5 @@
 # Size Report: bench_shapes (wasm-analysis-paired)
-# Commit: 45fd81a
+# Commit: f4bcf53
 
 ## WASM Section Sizes
 
@@ -105,8 +105,9 @@ libnt_recorder.a           16282 B
 libnt_render.a              7724 B
 libnt_resource.a          213774 B
 libnt_shape_renderer.a    911290 B
-libnt_skeletal.a            8130 B
+libnt_skeletal.a            8146 B
 libnt_skeletal_assets.a     3866 B
+libnt_skeletal_bank.a       3880 B
 libnt_skeletal_gpu.a        2636 B
 libnt_skin_comp.a           2252 B
 libnt_skinned_mesh_renderer.a    5862 B
@@ -125,7 +126,7 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2642372 B
+TOTAL (archives)         2646268 B
 
 ## Data Segments Summary
 
