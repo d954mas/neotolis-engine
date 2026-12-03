@@ -40,7 +40,8 @@ typedef enum {
 /* What a summary number counts; the same query filters the tree to the records behind it. */
 typedef enum {
     FI_Q_NONE,
-    FI_Q_OP,          /* a = operation, b = result, FI_RESULTS: any result */
+    FI_Q_OP,          /* a = operation, b = result */
+    FI_Q_OP_ANY,      /* a = operation: its requests, whatever their result */
     FI_Q_OP_NESTED,   /* a = operation: issued inside another operation */
     FI_Q_OP_CALLS,    /* a = operation: issued GL calls linked to it */
     FI_Q_OP_SKIPS,    /* a = operation: backend SKIP records linked to it */
@@ -84,6 +85,7 @@ typedef struct {
 
 typedef struct {
     fi_cell_t op[NT_GFX_OP_COUNT][FI_RESULTS];
+    fi_cell_t op_any[NT_GFX_OP_COUNT];
     fi_cell_t op_nested[NT_GFX_OP_COUNT];
     fi_cell_t op_calls[NT_GFX_OP_COUNT];
     fi_cell_t op_skips[NT_GFX_OP_COUNT];

@@ -20,9 +20,10 @@
  * - The status line says what a click on the hovered item does, else the keys of the page, from one key table.
  * --monkey drives random clicks, drags, wheel and keys for that long and prints the frame times. --script FILE
  * runs the steps of FILE as a bot (bot input, so the real mouse and keys are shut out) and exits 1 at the first
- * failed expectation: click TEXT [N] / dbl TEXT [N] (the N-th clickable item whose text starts with TEXT as a word),
- * key [alt+][ctrl+][shift+]NAME, type TEXT, wait FRAMES, items (prints what clicks can find), expect KEY=VALUE... (page, frame, selected, anchor, filter,
- * find, draws, problems, view, range, back, fwd, rows, shown, base; KEY~TEXT: status contains TEXT); # starts a comment.
+ * failed step: click TEXT [N] [shift] / dbl TEXT [N] / hover TEXT [N] (the N-th clickable item whose text starts with
+ * TEXT as a word, once it stops moving), absent TEXT (no such item), key [alt+][ctrl+][shift+]NAME, type TEXT (ASCII),
+ * expect KEY=VALUE... (page, frame, selected, anchor, filter, find, draws, problems, view, range, back, fwd, rows,
+ * shown, base, status; KEY~TEXT: contains TEXT); # starts a comment. A window closed before the end fails it too.
  * Automated runs drop the side effects the UI asks for: dialog, clipboard, closing a file.
  * Without a window, for scripts and agents: frame_inspector query FILE... [--frame INDEX] COMMAND [ARGS]
  * answers one command; frame_inspector --serve FILE... [--frame INDEX] answers a command per stdin line,
@@ -132,16 +133,23 @@ typedef enum { VIEW_LOGICAL, VIEW_RAW, VIEW_GL, VIEW_COUNT } view_t;
 typedef enum { PAGE_FRAMES, PAGE_COMMANDS, PAGE_INFO, PAGE_COMPARE, PAGE_INIT, PAGE_END, PAGE_COUNT } page_t;
 typedef enum { TRACK_DRAW_CALLS, TRACK_GL_CALLS, TRACK_UPLOAD, TRACK_RECORDS, TRACK_COUNT } track_t;
 
-/* A place to go back to: a page, a frame, the selection there and every filter of Commands. */
+/* What Commands lists: every filter, so Back brings a filtered list back. */
+typedef struct {
+    fi_query_t query;
+    char label[96]; /* what the query counts, as the link that set it said */
+    char find[64];
+    bool draws_only, problems;
+    uint32_t range_lo, range_end; /* the logical rows a Shift-range number filters to; range_end 0 without one */
+} filters_t;
+
+/* Where the user is. Back returns to the place before each jump. */
 typedef struct {
     int page;
-    uint32_t file, frame, selected, anchor;
-    fi_query_t query;
-    char query_label[96];
-    char filter[64];
-    bool draws_only, problems;
+    uint32_t file, frame; /* the selected frame */
+    uint32_t selected;    /* the selected row id: a record or FI_NODE_BASE + node */
+    uint32_t anchor;      /* the other end of a Shift range, FI_NONE without one */
     view_t view;
-    uint32_t range_lo, range_hi;
+    filters_t f;
 } place_t;
 
 static struct {
@@ -158,30 +166,25 @@ static struct {
     uint32_t *vis;      /* visible row ids */
     uint32_t *vis_row;  /* their logical row, FI_NONE in flat lists */
     uint16_t *vis_depth;
+    place_t at;
     place_t history[HISTORY]; /* places left by a jump, for Back */
     place_t future[HISTORY];
-    fi_query_t query;
     uint32_t file_count;
-    uint32_t file, frame; /* the selected frame */
     uint32_t hover_file, hover_frame;
-    uint32_t selected; /* the selected row id: a record or FI_NODE_BASE + node */
-    uint32_t anchor;   /* the other end of a Shift range, FI_NONE without one */
-    view_t view;
-    uint32_t range_lo, range_hi; /* the logical rows a range number filters to; FI_NONE without one */
-    int page;
     uint32_t history_count;
     uint32_t future_count;
     uint32_t flash;    /* the row a jump landed on, lit until flash_until */
     float track_wheel; /* the wheel over the tracks: it zooms the frame axis */
     float track_pan;   /* Shift+wheel or a sideways wheel over the tracks: it pans the axis */
     uint32_t vis_count;
-    uint32_t close_file; /* the file whose x was clicked; FI_NONE */
-    uint32_t cell_seq;
+    uint32_t close_file;            /* the file whose x was clicked; FI_NONE */
+    uint32_t id_seed, cell_seq;     /* positional ids: next_id counts from the scope's seed */
     uint32_t frame_epoch;           /* changes with the selected frame; keys the caches */
     uint32_t base_file, base_frame; /* Compare's frame A, base_file FI_NONE without one */
-    float fb_w;
-    bool draws_only, problems, state_all;
-    bool find_editing; /* the find box is being edited: its first edit was a jump */
+    float fb_w, fb_h;
+    bool state_all;
+    bool jump;         /* this frame jumped: the frame's end puts the place it left in history, if it changed */
+    bool find_editing; /* the find box is being edited: its first edit was the jump */
     bool axis_fit;     /* every frame shows, as files come and go */
     bool axis_dragged; /* a track or the strip holds the axis this frame: no spring back */
     bool dirty;
@@ -191,11 +194,8 @@ static struct {
     bool open_requested;
     bool copy_requested;
     bool compare_all; /* Compare lists equal numbers and groups too */
-    char filter[64];
-    char query_label[96];
     char hint[256];   /* what a click on the hovered item does, declared by the item this frame */
-    char notice[96];  /* what the last key did when the window shows nothing else, until notice_until */
-    char status[640]; /* the status line as shown last frame */
+    char notice[96];  /* what the last Ctrl+C did, until notice_until */
 } s;
 
 /* Compare: the selected frame (B) against the base (A), numbers first, then the groups and their commands
@@ -243,7 +243,7 @@ static void read_keys(void) {
     s_keys.alt = nt_input_key_is_down(NT_KEY_LALT) || nt_input_key_is_down(NT_KEY_RALT);
 }
 
-static fi_frame_t *frame_sel(void) { return &s.files[s.file].frames[s.frame]; }
+static fi_frame_t *frame_sel(void) { return &s.files[s.at.file].frames[s.at.frame]; }
 static bool frame_ok(const fi_frame_t *fr) { return fr->view.events != NULL; }
 // #endregion
 
@@ -337,7 +337,7 @@ static void monkey_frame_time(void) {
         s_monkey.total_ms += ms;
         s_monkey.worst_ms = ms > s_monkey.worst_ms ? ms : s_monkey.worst_ms;
         if (ms > 50.0) {
-            (void)fprintf(stderr, "monkey: slow frame %.1f ms on page %d, frame %u/%u, selected %u, anchor %u\n", ms, s.page, s.file, s.frame, s.selected, s.anchor);
+            (void)fprintf(stderr, "monkey: slow frame %.1f ms on page %d, frame %u/%u, selected %u, anchor %u\n", ms, s.at.page, s.at.file, s.at.frame, s.at.selected, s.at.anchor);
         }
         s_monkey.frames++;
     }
@@ -373,32 +373,29 @@ static const nt_ui_label_style_t *result_style(const nt_gfx_event_t *e) {
 // #endregion
 
 // #region visible rows
-static bool filtering(void) { return s.query.kind != FI_Q_NONE || s.filter[0] != '\0' || s.problems || s.draws_only || s.range_lo != FI_NONE; }
+static bool filtering(void) { return s.at.f.query.kind != FI_Q_NONE || s.at.f.find[0] != '\0' || s.at.f.problems || s.at.f.draws_only || s.at.f.range_end != 0; }
 
 static bool passes(const fi_frame_t *fr, uint32_t i) {
     const nt_gfx_event_t *e = &fr->view.events[i];
-    if (s.range_lo != FI_NONE) {
-        const uint32_t r = fi_row_of(fr, i);
-        if (r == FI_NONE || r < s.range_lo || r > s.range_hi) {
-            return false;
-        }
-    }
-    if (s.view == VIEW_GL && e->kind != NT_GFX_EVENT_BACKEND && e->kind != NT_GFX_EVENT_SKIP) {
+    if (s.at.f.range_end != 0 && (fi_row_of(fr, i) < s.at.f.range_lo || fi_row_of(fr, i) >= s.at.f.range_end)) {
         return false;
     }
-    if (s.draws_only && !fi_is_draw(e) && !(e->kind == NT_GFX_EVENT_BACKEND && fi_is_draw_call(e->detail))) {
+    if (s.at.view == VIEW_GL && e->kind != NT_GFX_EVENT_BACKEND && e->kind != NT_GFX_EVENT_SKIP) {
         return false;
     }
-    if (s.problems && !fi_matches(fr, i, (fi_query_t){.kind = FI_Q_PROBLEM})) {
+    if (s.at.f.draws_only && !fi_is_draw(e) && !(e->kind == NT_GFX_EVENT_BACKEND && fi_is_draw_call(e->detail))) {
         return false;
     }
-    if (s.query.kind != FI_Q_NONE && !fi_matches(fr, i, s.query)) {
+    if (s.at.f.problems && !fi_matches(fr, i, (fi_query_t){.kind = FI_Q_PROBLEM})) {
         return false;
     }
-    if (s.filter[0] != '\0') {
+    if (s.at.f.query.kind != FI_Q_NONE && !fi_matches(fr, i, s.at.f.query)) {
+        return false;
+    }
+    if (s.at.f.find[0] != '\0') {
         const char *line = NULL;
         const size_t len = fi_record_text(fr, i, &line);
-        return fi_contains_ci(line, len, s.filter);
+        return fi_contains_ci(line, len, s.at.f.find);
     }
     return true;
 }
@@ -418,7 +415,7 @@ static void rebuild_rows(void) {
         return;
     }
     const fi_frame_t *fr = frame_sel();
-    if (s.view == VIEW_LOGICAL && !filtering()) {
+    if (s.at.view == VIEW_LOGICAL && !filtering()) {
         uint32_t skip = UINT32_MAX;
         for (uint32_t r = 0; r < fr->row_count; r++) {
             if (skip != UINT32_MAX && fr->depth[r] > skip) {
@@ -427,7 +424,7 @@ static void rebuild_rows(void) {
             skip = s.collapsed[r] != 0 ? fr->depth[r] : UINT32_MAX;
             add_row(fr->row[r], fr->depth[r], r);
         }
-    } else if (s.view == VIEW_LOGICAL) {
+    } else if (s.at.view == VIEW_LOGICAL) {
         for (uint32_t r = 0; r < fr->row_count; r++) {
             if (fr->row[r] < FI_NODE_BASE && passes(fr, fr->row[r])) {
                 add_row(fr->row[r], 0, FI_NONE);
@@ -451,57 +448,51 @@ static uint32_t vis_index_of(uint32_t id) {
     return FI_NONE;
 }
 
-static void clear_filters(void);
-
-/* A record's logical row, or its nearest ancestor's: where it sits in the list whatever the view or filters. */
-static uint32_t row_key(const fi_frame_t *fr, uint32_t id) {
-    for (uint32_t p = id; p != FI_NONE; p = fi_parent(fr, p)) {
-        const uint32_t r = fi_row_of(fr, p);
-        if (r != FI_NONE) {
-            return r;
-        }
-    }
-    return 0;
-}
-
-/* The listed row of the selection, else the first listed row after where it would be: a filter that hides the
- * selected record keeps the list at its place rather than at an old scroll offset. */
+/* The listed row of the selection, else the listed row nearest to its logical row: a filter that hides the selected
+ * record keeps the list at its place rather than at an old scroll offset. */
 static uint32_t vis_nearest(const fi_frame_t *fr, uint32_t id) {
     const uint32_t at = vis_index_of(id);
     if (at != FI_NONE || s.vis_count == 0) {
         return at;
     }
-    const uint32_t key = row_key(fr, id);
+    const uint32_t row = fi_row_of(fr, id);
+    uint32_t best = 0;
+    uint32_t gap = UINT32_MAX;
     for (uint32_t k = 0; k < s.vis_count; k++) {
-        if (row_key(fr, s.vis[k]) >= key) {
-            return k;
-        }
+        const uint32_t r = fi_row_of(fr, s.vis[k]);
+        const uint32_t d = r > row ? r - row : row - r;
+        best = d < gap ? k : best;
+        gap = d < gap ? d : gap;
     }
-    return s.vis_count - 1U;
+    return best;
 }
 
 /* Rows change under a new filter set: the list keeps the selection in view. */
 static void filters_changed(void) {
     s.dirty = true;
-    s.follow = true;
+    s.follow = s.at.selected != FI_NONE;
+}
+
+static void clear_filters(void) {
+    s.at.f = (filters_t){0};
+    filters_changed();
 }
 
 /* A group filter follows its group into the new frame: group numbers are per frame. */
 static void select_frame(uint32_t file, uint32_t frame) {
-    const fi_frame_t *was = s.query.kind == FI_Q_GROUP ? frame_sel() : NULL;
-    const bool object_elsewhere = s.query.kind == FI_Q_OBJECT && file != s.file; /* handles name objects of one file */
-    s.file = file;
-    s.frame = frame;
+    const fi_frame_t *was = s.at.f.query.kind == FI_Q_GROUP ? frame_sel() : NULL;
+    const bool object_elsewhere = s.at.f.query.kind == FI_Q_OBJECT && file != s.at.file; /* handles name objects of one file */
+    s.at.file = file;
+    s.at.frame = frame;
     s.frame_epoch++;
+    s.click_target = 0; /* a row of the old frame */
     const fi_frame_t *fr = frame_sel();
-    if (object_elsewhere) {
+    if (object_elsewhere || s.at.f.range_end != 0) { /* a range number counted rows of the old frame */
         clear_filters();
     }
-    s.range_lo = FI_NONE; /* rows of another frame */
-    s.range_hi = FI_NONE;
     if (was != NULL) {
-        s.query.a = frame_ok(fr) ? fi_group_in(fr, was, s.query.a) : FI_NONE;
-        if (s.query.a == FI_NONE) {
+        s.at.f.query.a = frame_ok(fr) ? fi_group_in(fr, was, s.at.f.query.a) : FI_NONE;
+        if (s.at.f.query.a == FI_NONE) {
             clear_filters();
         }
     }
@@ -519,8 +510,8 @@ static void select_frame(uint32_t file, uint32_t frame) {
     for (uint32_t r = 0; r < fr->row_count; r++) {
         s.collapsed[r] = fr->row[r] == FI_NODE_BASE + FI_NODE_SNAPSHOT || fr->row[r] == FI_NODE_BASE + FI_NODE_PROGRAM_LINKS;
     }
-    s.selected = FI_NONE;
-    s.anchor = FI_NONE;
+    s.at.selected = FI_NONE;
+    s.at.anchor = FI_NONE;
     s.vis_count = 0;
     s.flash = FI_NONE;
     s.dirty = true;
@@ -536,55 +527,38 @@ static void show_row(uint32_t id) {
             s.collapsed[r] = 0;
         }
     }
-    s.anchor = FI_NONE;
-    s.selected = id;
+    s.at.anchor = FI_NONE;
+    s.at.selected = id;
     s.dirty = true;
     s.follow = true;
     s.flash = id;
     s.flash_until = nt_time_now() + 0.8;
 }
 
-/* A jump to a row the filters or the view hide clears them, so it lands on a row that shows; the place before the
- * jump keeps them for Back. */
-static void reveal(uint32_t id) {
+/* A jump to a record (a link, Enter, Backspace, D/P) opens it in Commands. A record the filters or the view hide
+ * clears them, so the jump lands on a row that shows; the place it left keeps them for Back. */
+static void select_record(uint32_t id) {
     const fi_frame_t *fr = frame_sel();
+    s.jump = true;
     if (id < fr->view.count && !passes(fr, id)) {
         clear_filters();
-        s.view = VIEW_LOGICAL;
+        s.at.view = VIEW_LOGICAL;
     }
     show_row(id);
+    s.at.page = PAGE_COMMANDS;
 }
 
-static bool same_query(fi_query_t a, fi_query_t b);
-static void declare_object_filter(const fi_frame_t *fr);
-
-static place_t here(void) {
-    place_t p = {.page = s.page,
-                 .file = s.file,
-                 .frame = s.frame,
-                 .selected = s.selected,
-                 .anchor = s.anchor,
-                 .query = s.query,
-                 .draws_only = s.draws_only,
-                 .problems = s.problems,
-                 .view = s.view,
-                 .range_lo = s.range_lo,
-                 .range_hi = s.range_hi};
-    (void)snprintf(p.query_label, sizeof(p.query_label), "%s", s.query_label);
-    (void)snprintf(p.filter, sizeof(p.filter), "%s", s.filter);
-    return p;
-}
+static bool same_query(fi_query_t a, fi_query_t b) { return a.kind == b.kind && a.a == b.a && a.b == b.b; }
 
 static bool same_place(const place_t *a, const place_t *b) {
-    return a->page == b->page && a->file == b->file && a->frame == b->frame && a->selected == b->selected && a->anchor == b->anchor && same_query(a->query, b->query) &&
-           strcmp(a->filter, b->filter) == 0 && a->draws_only == b->draws_only && a->problems == b->problems && a->view == b->view && a->range_lo == b->range_lo && a->range_hi == b->range_hi;
+    const filters_t *x = &a->f;
+    const filters_t *y = &b->f;
+    return a->page == b->page && a->file == b->file && a->frame == b->frame && a->selected == b->selected && a->anchor == b->anchor && a->view == b->view && same_query(x->query, y->query) &&
+           strcmp(x->find, y->find) == 0 && x->draws_only == y->draws_only && x->problems == y->problems && x->range_lo == y->range_lo && x->range_end == y->range_end;
 }
 
-/* Pushes a place for Back, unless it is already the last one. */
+/* A new jump drops the places Forward would return to. */
 static void push_place(const place_t *p) {
-    if (s.history_count > 0 && same_place(&s.history[s.history_count - 1U], p)) {
-        return;
-    }
     if (s.history_count == HISTORY) {
         memmove(s.history, s.history + 1, (HISTORY - 1U) * sizeof(place_t));
         s.history_count--;
@@ -593,51 +567,30 @@ static void push_place(const place_t *p) {
     s.future_count = 0;
 }
 
-/* Every jump calls this first: Back returns to the place it leaves. */
-static void remember(void) {
-    const place_t now = here();
-    push_place(&now);
-}
-
 static void go_to(const place_t *p) {
-    if (p->file != s.file || p->frame != s.frame) {
+    if (p->file != s.at.file || p->frame != s.at.frame) {
         select_frame(p->file, p->frame);
     }
-    s.page = p->page;
-    s.query = p->query;
-    (void)snprintf(s.query_label, sizeof(s.query_label), "%s", p->query_label);
-    (void)snprintf(s.filter, sizeof(s.filter), "%s", p->filter);
-    s.draws_only = p->draws_only;
-    s.problems = p->problems;
-    s.view = p->view;
-    s.range_lo = p->range_lo;
-    s.range_hi = p->range_hi;
-    s.dirty = true;
-    s.selected = FI_NONE;
-    if (p->selected != FI_NONE && frame_ok(frame_sel())) { /* it showed with these filters */
+    s.at = *p;
+    s.at.selected = FI_NONE;
+    filters_changed();
+    if (p->selected != FI_NONE && frame_ok(frame_sel())) {
         show_row(p->selected);
     }
-    s.anchor = p->anchor;
-}
-
-/* A jump to a record (a link, Enter, Backspace, D/P) opens it in Commands; Back returns. */
-static void select_record(uint32_t id) {
-    remember();
-    reveal(id);
-    s.page = PAGE_COMMANDS;
+    s.at.anchor = p->anchor;
 }
 
 /* History holds file and frame numbers: closing a file drops it (close_file). */
 static void go_back(void) {
     if (s.history_count > 0) {
-        s.future[s.future_count++] = here();
+        s.future[s.future_count++] = s.at;
         go_to(&s.history[--s.history_count]);
     }
 }
 
 static void go_forward(void) {
     if (s.future_count > 0) {
-        s.history[s.history_count++] = here();
+        s.history[s.history_count++] = s.at;
         go_to(&s.future[--s.future_count]);
     }
 }
@@ -653,51 +606,23 @@ static void fold_all(bool fold) {
     s.dirty = true;
 }
 
-/* Filters Commands to a number's records. */
-static void apply_query(fi_query_t q, const char *label) {
-    s.query = q;
-    s.page = PAGE_COMMANDS;
-    s.view = VIEW_LOGICAL; /* the GL-calls view would hide the requests a number counts */
-    (void)snprintf(s.query_label, sizeof(s.query_label), "%s", label);
-    s.filter[0] = '\0'; /* a click shows exactly the records it counted */
-    s.problems = false;
-    s.draws_only = false;
-    s.range_lo = FI_NONE;
-    s.range_hi = FI_NONE;
+/* Filters Commands to exactly the records a number counted: the logical rows lo..end of a Shift range (end 0: the
+ * frame), no other filter, and the logical view (the GL-calls view would hide the requests it counts). */
+static void apply_query(fi_query_t q, const char *label, uint32_t lo, uint32_t end) {
+    s.at.f = (filters_t){.query = q, .range_lo = lo, .range_end = end};
+    (void)snprintf(s.at.f.label, sizeof(s.at.f.label), "%s", label);
+    s.at.page = PAGE_COMMANDS;
+    s.at.view = VIEW_LOGICAL;
     filters_changed();
-}
-
-static void set_query(fi_query_t q, const char *label) {
-    remember();
-    apply_query(q, label);
-}
-
-static void clear_filters(void) {
-    s.query = (fi_query_t){0};
-    s.query_label[0] = '\0';
-    s.filter[0] = '\0';
-    s.problems = false;
-    s.draws_only = false;
-    s.range_lo = FI_NONE;
-    s.range_hi = FI_NONE;
-    filters_changed();
-}
-
-/* Esc and "clear": a jump, so Back brings the filters back. */
-static void clear_filters_jump(void) {
-    if (filtering()) {
-        remember();
-        clear_filters();
-    }
 }
 
 /* B on any page makes the selected frame the base A; on the base itself it clears it. */
 static void toggle_base(void) {
-    if (s.base_file == s.file && s.base_frame == s.frame) {
+    if (s.base_file == s.at.file && s.base_frame == s.at.frame) {
         s.base_file = FI_NONE;
     } else if (frame_ok(frame_sel())) {
-        s.base_file = s.file;
-        s.base_frame = s.frame;
+        s.base_file = s.at.file;
+        s.base_frame = s.at.frame;
     }
 }
 // #endregion
@@ -716,7 +641,7 @@ static void add_file(const char *path) {
         fi_file_close(file);
     } else if (++s.file_count == 1) {
         select_frame(0, 0);
-        s.page = PAGE_COMMANDS;
+        s.at.page = PAGE_COMMANDS;
     }
 }
 
@@ -734,7 +659,7 @@ static void open_files(void) {
 /* Closing another file keeps the selection; closing this one opens the first frame left. History names
  * files by number, so it goes. */
 static void close_file(uint32_t f) {
-    const bool current = s.file == f;
+    const bool current = s.at.file == f;
     fi_file_close(&s.files[f]);
     memmove(&s.files[f], &s.files[f + 1U], (s.file_count - f - 1U) * sizeof(fi_file_t));
     s.file_count--;
@@ -743,7 +668,7 @@ static void close_file(uint32_t f) {
     s.base_file = s.base_file == f ? FI_NONE : s.base_file - (s.base_file != FI_NONE && s.base_file > f ? 1U : 0U);
     s_cmp.base_file = FI_NONE; /* a file opened later takes the closed one's numbers */
     if (!current) {
-        s.file -= s.file > f ? 1U : 0U;
+        s.at.file -= s.at.file > f ? 1U : 0U;
         return;
     }
     clear_filters();
@@ -754,7 +679,14 @@ static void close_file(uint32_t f) {
 // #endregion
 
 // #region widgets
-static uint32_t next_id(void) { return nt_ui_fmix_id(0x51A7E001U, ++s.cell_seq); }
+/* Positional ids count from a scope's seed, as ImGui's PushID: an item that comes and goes shifts only the ids
+ * after it in its scope. */
+static void id_scope(uint32_t seed) {
+    s.id_seed = nt_ui_fmix_id(0x51A7E001U, seed); /* salted: a scope named as a list never takes the list's row ids */
+    s.cell_seq = 0;
+}
+
+static uint32_t next_id(void) { return nt_ui_fmix_id(s.id_seed, ++s.cell_seq); }
 
 static void text(const char *t, const nt_ui_label_style_t *style) { nt_ui_label(s_ctx, NT_UI_DATA_LAYER(LAYER_TEXT), t, style); }
 
@@ -787,38 +719,50 @@ static void para(const nt_ui_label_style_t *style, const char *fmt, ...) {
 
 static void script_seen(uint32_t id, const char *text);
 
-/* Every clickable item: its text finds it for --script, and while hovered it says what a click does. */
-static void clickable(uint32_t id, const char *text, bool hovered, const char *fmt, ...) NT_PRINTF_ATTR(4, 5);
-static void clickable(uint32_t id, const char *text, bool hovered, const char *fmt, ...) {
+/* Every clickable item steps its id here: its text finds it for --script, and while hovered the status line says
+ * what a click on it does. */
+static nt_ui_interaction_t vitem(uint32_t id, const char *text, const char *hint, va_list args) NT_PRINTF_ATTR(3, 0);
+static nt_ui_interaction_t vitem(uint32_t id, const char *text, const char *hint, va_list args) {
+    const nt_ui_interaction_t ev = nt_ui_step(s_ctx, id, NULL);
     script_seen(id, text);
-    if (hovered && fmt != NULL) {
-        va_list args;
-        va_start(args, fmt);
-        (void)vsnprintf(s.hint, sizeof(s.hint), fmt, args);
-        va_end(args);
+    if (ev.hovered) {
+        (void)vsnprintf(s.hint, sizeof(s.hint), hint, args);
     }
+    return ev;
 }
 
-/* A boxed word: a toggle or a page button, amber while on; also the body of links (k_link text, no box color). */
-static nt_ui_interaction_t boxed(const char *label, const nt_ui_label_style_t *style, bool active) {
+static nt_ui_interaction_t item(uint32_t id, const char *text, const char *hint, ...) NT_PRINTF_ATTR(3, 4);
+static nt_ui_interaction_t item(uint32_t id, const char *text, const char *hint, ...) {
+    va_list args;
+    va_start(args, hint);
+    const nt_ui_interaction_t ev = vitem(id, text, hint, args);
+    va_end(args);
+    return ev;
+}
+
+/* A boxed word: a toggle or a page button, amber while on; also the body of links (k_link text). */
+static nt_ui_interaction_t boxed(const char *label, const nt_ui_label_style_t *style, bool active, const char *hint, ...) NT_PRINTF_ATTR(4, 5);
+static nt_ui_interaction_t boxed(const char *label, const nt_ui_label_style_t *style, bool active, const char *hint, ...) {
     const uint32_t id = next_id();
-    const nt_ui_interaction_t ev = nt_ui_step(s_ctx, id, NULL);
-    script_seen(id, label);
+    va_list args;
+    va_start(args, hint);
+    const nt_ui_interaction_t ev = vitem(id, label, hint, args);
+    va_end(args);
     CLAY({.id = (Clay_ElementId){.id = id}, .layout = {.padding = {6, 6, 2, 2}}, .backgroundColor = active ? k_select : (ev.hovered ? k_hover : k_panel), .cornerRadius = CLAY_CORNER_RADIUS(3)}) {
         text(label, style);
     }
     return ev;
 }
 
-static bool button(const char *label, const nt_ui_label_style_t *style, bool active) { return boxed(label, style, active).clicked; }
+static bool button(const char *label, const nt_ui_label_style_t *style, bool active, const char *hint) { return boxed(label, style, active, "click: %s", hint).clicked; }
 
 /* A zero where links stand: dim, no link, padded as a link so a column stays aligned. */
 static void no_link(const char *label) {
     CLAY({.layout = {.padding = {6, 6, 2, 2}}}) { text(label, &k_dim); }
 }
 
-/* Whether a row click repeats the last one on the same row within 0.5 s (the Windows default). Kept here rather
- * than in nt_ui's double-click: its per-id cells never free, and these widgets take ids by position. */
+/* Whether a row click repeats the last one on the same target within 0.5 s (the Windows default). Keyed by frame
+ * or record rather than nt_ui's per-widget double-click: a track spans many frames, and list rows recycle ids. */
 enum { CLICK_FRAME = 1, CLICK_RECORD }; /* double_click targets: the tag in the top 3 bits */
 #define CLICK_TAG(tag) ((uint64_t)(tag) << 61U)
 
@@ -830,28 +774,43 @@ static bool double_click(uint64_t target) {
     return again;
 }
 
-static bool same_query(fi_query_t a, fi_query_t b) { return a.kind == b.kind && a.a == b.a && a.b == b.b; }
-
 /* A link that names one record: opens it in Commands. */
-static bool record_link(const char *label, uint32_t record) {
-    const nt_ui_interaction_t ev = boxed(label, &k_link, false);
-    clickable(0, "", ev.hovered, "click: open @%u in Commands", record);
+static void record_link(const char *label, uint32_t record) {
+    if (boxed(label, &k_link, false, "click: open @%u in Commands", record).clicked) {
+        select_record(record);
+    }
+}
+
+/* A record link that takes its line's width and wraps: the record panel's lines. */
+static void record_line(const char *label, uint32_t record) {
+    const uint32_t id = next_id();
+    const nt_ui_interaction_t ev = item(id, label, "click: open @%u in Commands", record);
+    CLAY({.id = (Clay_ElementId){.id = id}, .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .padding = {4, 4, 1, 1}}, .backgroundColor = ev.hovered ? k_hover : k_panel}) {
+        text(label, &k_link_wrap);
+    }
     if (ev.clicked) {
         select_record(record);
     }
-    return ev.clicked;
 }
 
-/* A link that counts records: filters Commands to them (amber while it is the filter); a zero is no link. */
-static void query_link(const char *label, fi_query_t q, uint64_t records, const char *meaning) {
+/* What an object filter shows, as its link says. */
+static void naming(const fi_frame_t *fr, uint32_t kind, uint32_t object, char *out, size_t size) {
+    char alias[FI_ALIAS_LEN];
+    fi_alias_text(fr, kind, object, alias, sizeof(alias));
+    (void)snprintf(out, size, "records naming %s", alias);
+}
+
+/* A link that counts records: filters Commands to them, inside the logical rows lo..end of a Shift range (end 0:
+ * the whole frame); amber while it is the filter. A zero is no link. */
+static void query_link(const char *label, fi_query_t q, uint64_t records, const char *meaning, uint32_t lo, uint32_t end) {
     if (records == 0) {
         no_link(label);
         return;
     }
-    const nt_ui_interaction_t ev = boxed(label, &k_link, same_query(s.query, q) && s.range_lo == FI_NONE);
-    clickable(0, "", ev.hovered, "click: show its %llu record%s in Commands: %s", (unsigned long long)records, records == 1 ? "" : "s", meaning);
-    if (ev.clicked) {
-        set_query(q, meaning);
+    const bool on = same_query(s.at.f.query, q) && s.at.f.range_lo == lo && s.at.f.range_end == end;
+    if (boxed(label, &k_link, on, "click: show its %llu record%s in Commands: %s", (unsigned long long)records, records == 1 ? "" : "s", meaning).clicked) {
+        s.jump = true;
+        apply_query(q, meaning, lo, end);
     }
 }
 
@@ -859,7 +818,7 @@ static void query_link(const char *label, fi_query_t q, uint64_t records, const 
 static void number(fi_query_t q, uint64_t value, const char *meaning) {
     char buf[32];
     (void)snprintf(buf, sizeof(buf), "%llu", (unsigned long long)value);
-    query_link(buf, q, fi_cell(frame_sel(), q).n, meaning);
+    query_link(buf, q, fi_cell(frame_sel(), q).n, meaning, 0, 0);
 }
 
 /* A sentence that filters the tree to the records it describes, then plain words that may carry a kind's color. */
@@ -867,16 +826,17 @@ static void insight(fi_query_t q, const char *link, const char *after, const nt_
     char meaning[256];
     (void)snprintf(meaning, sizeof(meaning), "%s%s", link, after != NULL ? after : "");
     ROW_(0) {
-        query_link(link, q, fi_cell(frame_sel(), q).n, meaning);
+        query_link(link, q, fi_cell(frame_sel(), q).n, meaning, 0, 0);
         if (after != NULL) {
             para(after_style, "%s", after); /* wraps rather than squeeze the row */
         }
     }
 }
-
 // #endregion
 
 // #region frame tracks
+static const char *const k_track_names[TRACK_COUNT] = {"GL draw calls", "GL calls", "upload KiB", "records"};
+
 static uint64_t track_value(const fi_frame_t *fr, track_t t) {
     if (!frame_ok(fr)) {
         return 0;
@@ -901,7 +861,7 @@ static void declare_file_header(uint32_t f) {
     char name[64];
     short_name(file->name, name, sizeof(name));
     ROW_(8) {
-        if (button("x", &k_text, false)) {
+        if (button("x", &k_text, false, "close the file")) {
             s.close_file = f;
         }
         text(name, &k_head);
@@ -981,17 +941,18 @@ static uint32_t column_pick(const fi_file_t *file, track_t t, uint32_t first, ui
 
 /* Enter or a double-click on a frame: the selected frame in Commands. */
 static void open_frame(void) {
-    remember();
-    s.page = PAGE_COMMANDS;
+    s.jump = true;
+    s.at.page = PAGE_COMMANDS;
 }
 
 /* A click selects a frame; a double-click opens it. */
 static void pick_frame(uint32_t f, uint32_t k) {
+    if (f != s.at.file || k != s.at.frame) {
+        s.jump = true;
+        select_frame(f, k); /* it forgets the last click: its rows are gone */
+    }
     if (double_click(CLICK_TAG(CLICK_FRAME) | ((uint64_t)f << 32U) | k)) {
         open_frame();
-    } else if (f != s.file || k != s.frame) {
-        remember();
-        select_frame(f, k);
     }
 }
 
@@ -1023,7 +984,9 @@ static void tracks_input(void) {
     s.hover_file = FI_NONE;
     for (uint32_t f = 0; f < s.file_count; f++) {
         for (int t = 0; t < TRACK_COUNT; t++) {
-            const nt_ui_interaction_t ev = nt_ui_step(s_ctx, track_id(f, (track_t)t), NULL);
+            const uint32_t id = track_id(f, (track_t)t);
+            const nt_ui_interaction_t ev = nt_ui_step(s_ctx, id, NULL); /* a canvas: its hint names the frame under the pointer */
+            script_seen(id, k_track_names[t]);
             if (ev.pressed_now) {
                 s.drag_first = s.axis_first;
             }
@@ -1039,6 +1002,12 @@ static void tracks_input(void) {
             const uint32_t k = column_pick(&s.files[f], (track_t)t, ((uint32_t)pointed / step) * step, step);
             s.hover_file = ev.hovered ? f : s.hover_file;
             s.hover_frame = ev.hovered ? k : s.hover_frame;
+            if (ev.hovered) {
+                const fi_frame_t *fr = &s.files[f].frames[k];
+                (void)snprintf(s.hint, sizeof(s.hint), "frame %llu: %llu GL draw calls, %llu GL calls, %llu KiB uploaded, %u records   click: select it; double-click: open it in Commands; drag: pan",
+                               (unsigned long long)fr->view.counters.frame_sequence, (unsigned long long)track_value(fr, TRACK_DRAW_CALLS), (unsigned long long)track_value(fr, TRACK_GL_CALLS),
+                               (unsigned long long)track_value(fr, TRACK_UPLOAD), fr->view.count);
+            }
             if (ev.clicked && ev.drag_dx < 3.0F && ev.drag_dx > -3.0F) {
                 pick_frame(f, k);
             }
@@ -1051,7 +1020,7 @@ static void tracks_input(void) {
 static void strip_input(float *thumb_x, float *thumb_w) {
     const uint32_t id = nt_ui_id("axis_strip");
     const nt_ui_bbox_t box = nt_ui_get_bbox(s_ctx, id);
-    const nt_ui_interaction_t ev = nt_ui_step(s_ctx, id, NULL);
+    const nt_ui_interaction_t ev = item(id, "strip", "drag the thumb: pan the frames; click beside it: centre there");
     const double most = (double)axis_frames();
     const double first = axis_hold(s.axis_first);
     const float width = box.found && box.width > 0.0F ? box.width : 1.0F;
@@ -1087,11 +1056,10 @@ static void track_labels(const char *name, const char *value, const nt_ui_label_
  * height is the metric against its maximum over all files. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void declare_track(uint32_t f, track_t t, uint64_t max, uint32_t step) {
-    static const char *const k_names[TRACK_COUNT] = {"GL draw calls", "GL calls", "upload KiB", "records"};
     NT_ASSERT(t < TRACK_COUNT);
     const fi_file_t *file = &s.files[f];
     const uint32_t hovered = s.hover_file == f ? s.hover_frame : FI_NONE;
-    uint32_t at = f == s.file ? s.frame : FI_NONE;
+    uint32_t at = f == s.at.file ? s.at.frame : FI_NONE;
     at = hovered != FI_NONE ? hovered : at;
     char value[24] = "";
     char most[32];
@@ -1104,7 +1072,7 @@ static void declare_track(uint32_t f, track_t t, uint64_t max, uint32_t step) {
     const double from_frame = s.axis_first;
     const double to_frame = s.axis_first + s.axis_count;
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = LABEL_GAP, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
-        track_labels(k_names[t], value, hovered != FI_NONE ? &k_head : &k_text, most);
+        track_labels(k_track_names[t], value, hovered != FI_NONE ? &k_head : &k_text, most);
         /* No clip: Clay counts every clip as a scroll container and has few. Columns hold `step` frames from a
          * multiple of step, the first and last cut to the part that shows. Their widths are shares of the track,
          * not pixels from the last layout: a pixel width from a wider frame (the first one, a shrinking window)
@@ -1135,7 +1103,7 @@ static void declare_track(uint32_t f, track_t t, uint64_t max, uint32_t step) {
                     const fi_frame_t *fr = &file->frames[j];
                     bad |= !frame_ok(fr) || fr->error != NULL;
                     warn |= frame_ok(fr) && (fr->merge_mismatch != FI_NONE || fr->view.overflow);
-                    sel |= f == s.file && j == s.frame;
+                    sel |= f == s.at.file && j == s.at.frame;
                     base |= f == s.base_file && j == s.base_frame;
                     hot |= j == hovered;
                 }
@@ -1197,14 +1165,13 @@ static void declare_frame_table(void) {
         for (uint32_t k = 0; k < s.files[f].frame_count; k++) {
             const fi_frame_t *fr = &s.files[f].frames[k];
             const uint32_t id = next_id();
-            const nt_ui_interaction_t ev = nt_ui_step(s_ctx, id, NULL);
             char what[32];
             (void)snprintf(what, sizeof(what), "frame %llu", (unsigned long long)fr->view.counters.frame_sequence);
-            clickable(id, what, ev.hovered, "click: select %s; double-click or Enter: open it in Commands", what);
+            const nt_ui_interaction_t ev = item(id, what, "click: select %s; double-click or Enter: open it in Commands", what);
             if (ev.clicked) {
                 pick_frame(f, k);
             }
-            const bool sel = f == s.file && k == s.frame;
+            const bool sel = f == s.at.file && k == s.at.frame;
             const nt_ui_label_style_t *style = sel ? &k_head : &k_text;
             CLAY({.id = (Clay_ElementId){.id = id}, .layout = {.childGap = 4}, .backgroundColor = sel ? k_select : (ev.hovered ? k_hover : k_panel)}) {
                 CELL_(k_w[0]) { textf(style, "%u%s", k + 1U, f == s.base_file && k == s.base_frame ? " A" : ""); }
@@ -1249,12 +1216,12 @@ static void declare_frames(void) {
         ROW_(10) {
             if (s.file_count > 0) {
                 text("files align by position in the file", &k_dim);
-                if (button("fit", &k_text, s.axis_fit)) {
+                if (button("fit", &k_text, s.axis_fit, "show every frame, as files come and go")) {
                     s.axis_fit = true;
                 }
                 text("blue: current   green: base A of Compare   red: rejected   orange: overflow or merge rule stale", &k_dim);
-                const bool is_base = s.base_file == s.file && s.base_frame == s.frame;
-                if (button(is_base ? "clear base (B)" : "set base (B)", &k_text, is_base)) {
+                const bool is_base = s.base_file == s.at.file && s.base_frame == s.at.frame;
+                if (button(is_base ? "clear base (B)" : "set base (B)", &k_text, is_base, is_base ? "clear Compare's base frame A" : "make this frame Compare's base frame A")) {
                     toggle_base();
                 }
             } else {
@@ -1334,6 +1301,17 @@ static uint32_t follow_target(const fi_frame_t *fr, uint32_t id) {
     return joined != FI_NONE ? joined : fr->cause[id];
 }
 
+/* A row's name: @N for a record, the node's name for a phase. */
+static void row_name(uint32_t id, char *buf, size_t size) {
+    if (id == FI_NONE) {
+        (void)snprintf(buf, size, "none");
+    } else if (id >= FI_NODE_BASE) {
+        (void)snprintf(buf, size, "%s", fi_node_name((fi_node_t)(id - FI_NODE_BASE)));
+    } else {
+        (void)snprintf(buf, size, "@%u", id);
+    }
+}
+
 /* The row text after its indentation; a folded group tells what it holds. */
 static void row_label(const fi_frame_t *fr, uint32_t k, char *buf, size_t size) {
     const uint32_t id = s.vis[k];
@@ -1394,7 +1372,7 @@ static void declare_timeline(const fi_frame_t *fr) {
             }
         }
     }
-    const uint32_t selected_column = s.selected < n ? (uint32_t)(((uint64_t)s.selected * columns) / n) : FI_NONE;
+    const uint32_t selected_column = s.at.selected < n ? (uint32_t)(((uint64_t)s.at.selected * columns) / n) : FI_NONE;
     const float column_w = width / (float)columns;
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(16)}, .childAlignment = {.y = CLAY_ALIGN_Y_BOTTOM}}, .backgroundColor = k_bg}) {
         for (uint32_t c = 0; c < columns; c++) {
@@ -1405,8 +1383,9 @@ static void declare_timeline(const fi_frame_t *fr) {
             const bool selected = c == selected_column;
             const uint32_t target = targets[c];
             const uint32_t id = next_id();
-            const nt_ui_interaction_t ev = nt_ui_step(s_ctx, id, NULL);
-            clickable(id, "", ev.hovered, "click: open @%u in Commands (the first draw of this slice, else its first record)", target);
+            char what[32];
+            (void)snprintf(what, sizeof(what), "slice @%u", target);
+            const nt_ui_interaction_t ev = item(id, what, "click: open @%u in Commands (the first draw of this slice, else its first record)", target);
             if (ev.clicked) {
                 select_record(target);
             }
@@ -1426,33 +1405,36 @@ static void declare_timeline(const fi_frame_t *fr) {
     }
 }
 
+static void declare_object_filter(const fi_frame_t *fr);
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void declare_tree_bar(void) {
     static const char *const k_views[VIEW_COUNT] = {"logical", "raw order", "GL calls"};
     ROW_(6) {
-        if (button("fold all", &k_text, false)) {
+        if (button("fold all", &k_text, false, "fold every operation and group: the list reads as an outline")) {
             fold_all(true);
         }
-        if (button("unfold all", &k_text, false)) {
+        if (button("unfold all", &k_text, false, "unfold every row")) {
             fold_all(false);
         }
         text("  view:", &k_dim);
+        static const char *const k_view_hints[VIEW_COUNT] = {"the logical tree", "every record in capture order", "only the GL calls"};
         for (int v = 0; v < VIEW_COUNT; v++) {
-            if (button(k_views[v], &k_text, s.view == (view_t)v) && s.view != (view_t)v) {
-                remember();
-                s.view = (view_t)v;
+            if (button(k_views[v], &k_text, s.at.view == (view_t)v, k_view_hints[v])) {
+                s.jump = true;
+                s.at.view = (view_t)v;
                 filters_changed();
             }
         }
         text("  only:", &k_dim);
-        if (button("draws", &k_text, s.draws_only)) {
-            remember();
-            s.draws_only = !s.draws_only;
+        if (button("draws", &k_text, s.at.f.draws_only, "show only draws and their GL draw calls, or everything again")) {
+            s.jump = true;
+            s.at.f.draws_only = !s.at.f.draws_only;
             filters_changed();
         }
-        if (button("problems", &k_text, s.problems)) {
-            remember();
-            s.problems = !s.problems;
+        if (button("problems", &k_text, s.at.f.problems, "show only drops and failed requests, or everything again")) {
+            s.jump = true;
+            s.at.f.problems = !s.at.f.problems;
             filters_changed();
         }
         nt_ui_input_style_t style = nt_ui_input_style_defaults();
@@ -1460,26 +1442,24 @@ static void declare_tree_bar(void) {
         style.placeholder = k_dim;
         const uint32_t find_id = nt_ui_id("filter");
         script_seen(find_id, "find text");
-        place_t before = here(); /* one edit of the box is one jump: Back restores the text before it */
-        if (nt_ui_input_text(s_ctx, NT_UI_DATA_LAYER(LAYER_RECT), LAYER_TEXT, find_id, s.filter, sizeof(s.filter), &(nt_ui_input_props_t){.placeholder = "find text"}, &style,
+        if (nt_ui_input_text(s_ctx, NT_UI_DATA_LAYER(LAYER_RECT), LAYER_TEXT, find_id, s.at.f.find, sizeof(s.at.f.find), &(nt_ui_input_props_t){.placeholder = "find text"}, &style,
                              &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(22)}}}, true, NULL)) {
-            if (!s.find_editing) {
-                push_place(&before);
-            }
+            s.jump = s.jump || !s.find_editing; /* one edit of the box is one jump: Back restores the text before it */
             s.find_editing = true;
             filters_changed();
         }
     }
     ROW_(6) {
         if (filtering()) {
-            if (s.query.kind == FI_Q_OBJECT) {
+            if (s.at.f.query.kind == FI_Q_OBJECT) {
                 declare_object_filter(frame_sel());
             } else {
-                textf(&k_text, "showing: %s", s.query.kind != FI_Q_NONE ? s.query_label : "filtered");
+                textf(&k_text, "showing: %s", s.at.f.query.kind != FI_Q_NONE ? s.at.f.label : "filtered");
             }
             textf(&k_dim, "(%u of %u records)", s.vis_count, frame_sel()->view.count);
-            if (button("clear", &k_text, false)) {
-                clear_filters_jump();
+            if (button("clear", &k_text, false, "show every record again")) {
+                s.jump = true;
+                clear_filters();
             }
         } else {
             textf(&k_dim, "%u rows   ", s.vis_count);
@@ -1501,7 +1481,7 @@ static Clay_Color row_background(const fi_frame_t *fr, uint32_t id, bool hovered
     if (s.flash == id && nt_time_now() < s.flash_until) {
         return k_select_border;
     }
-    if (s.selected == id || in_range(fr, id)) {
+    if (s.at.selected == id || in_range(fr, id)) {
         return k_select;
     }
     if (hovered) {
@@ -1551,10 +1531,12 @@ static void declare_tree(void) {
                 s.scroll_top = false;
             }
             {
-                if (s.follow && s.selected != FI_NONE && !s.dirty && listed) { /* after the rows rebuild */
-                    const uint32_t at = vis_nearest(fr, s.selected);
+                if (s.follow && s.at.selected != FI_NONE && !s.dirty && listed) { /* after the rows rebuild */
+                    const uint32_t at = vis_nearest(fr, s.at.selected);
                     const uint32_t half = (uint32_t)(height / ROW_H) / 2U;
-                    const bool shown = at == FI_NONE || (at >= range.first + 3U && at + 3U <= range.last);
+                    const bool top = at >= range.first + 3U || range.first == 0; /* at the list's ends no margin is left to keep */
+                    const bool bottom = at + 3U <= range.last || range.last + 1U >= s.vis_count;
+                    const bool shown = at == FI_NONE || (top && bottom);
                     if (!shown) {
                         nt_ui_scroll_to(s_ctx, list_id, 0.0F, -(float)(at > half ? at - half : 0U) * ROW_H); /* Clay sign: down is negative */
                     }
@@ -1563,8 +1545,8 @@ static void declare_tree(void) {
                 char buf[640];
                 /* The draw the selected one is compared with, tagged in the gutter. */
                 uint32_t compared = FI_NONE;
-                if (s.selected < fr->view.count && fi_is_draw(&fr->view.events[s.selected])) {
-                    panel_cache(fr, s.selected);
+                if (s.at.selected < fr->view.count && fi_is_draw(&fr->view.events[s.at.selected])) {
+                    panel_cache(fr, s.at.selected);
                     compared = panel_prev_draw();
                 }
                 for (uint32_t k = range.first; k <= range.last && k < s.vis_count; ++k) {
@@ -1572,42 +1554,39 @@ static void declare_tree(void) {
                     const uint32_t r = s.vis_row[k];
                     const uint32_t row_id = nt_ui_vlist_item_id(s_ctx, k);
                     const uint32_t fold_id = nt_ui_child_id(row_id, "fold");
-                    const nt_ui_interaction_t ev = nt_ui_step(s_ctx, row_id, NULL);
-                    const nt_ui_interaction_t fold_ev = nt_ui_step(s_ctx, fold_id, NULL);
                     const bool parent = r != FI_NONE && r + 1U < fr->row_count && fr->depth[r + 1U] > fr->depth[r];
                     char name[48];
-                    if (id < FI_NODE_BASE) {
-                        (void)snprintf(name, sizeof(name), "@%u", id);
-                    } else {
-                        (void)snprintf(name, sizeof(name), "%s", fi_node_name((fi_node_t)(id - FI_NODE_BASE)));
-                    }
-                    const uint32_t follow = ev.hovered || ev.clicked || fold_ev.clicked ? follow_target(fr, id) : FI_NONE;
+                    row_name(id, name, sizeof(name));
+                    const uint32_t follow = follow_target(fr, id);
+                    char hint[160];
                     if (follow != FI_NONE) {
-                        clickable(row_id, name, ev.hovered, "click: select %s; Shift+click: select a range; double-click or Enter: @%u, %s", name, follow,
-                                  fi_joined(fr, id) != FI_NONE ? "the draw it joined" : "what broke its merge");
+                        (void)snprintf(hint, sizeof(hint), "click: select %s; Shift+click: select a range; double-click or Enter: @%u, %s", name, follow,
+                                       fi_joined(fr, id) != FI_NONE ? "the draw it joined" : "what broke its merge");
                     } else {
-                        clickable(row_id, name, ev.hovered, "click: select %s; Shift+click: select a range", name);
+                        (void)snprintf(hint, sizeof(hint), "click: select %s; Shift+click: select a range", name);
                     }
-                    if (parent) {
-                        char fold[64];
-                        (void)snprintf(fold, sizeof(fold), "fold %s", name);
-                        clickable(fold_id, fold, fold_ev.hovered, "click: %s %s", s.collapsed[r] != 0 ? "unfold" : "fold", name);
-                    }
+                    const nt_ui_interaction_t ev = item(row_id, name, "%s", hint);
+                    char fold[64];
+                    (void)snprintf(fold, sizeof(fold), "fold %s", name);
+                    const nt_ui_interaction_t fold_ev =
+                        parent ? item(fold_id, fold, "click: %s %s", s.collapsed[r] != 0 ? "unfold" : "fold", name) : item(fold_id, "", "%s", hint); /* a leaf's gutter selects its row */
                     if (fold_ev.clicked && parent) {
                         s.collapsed[r] ^= 1U;
                         s.dirty = true;
-                    } else if (ev.clicked || fold_ev.clicked) { /* a leaf's gutter selects its row */
-                        const bool shift = s_keys.shift;
-                        if (!shift && double_click(CLICK_TAG(CLICK_RECORD) | id) && follow != FI_NONE) {
-                            select_record(follow);
-                        } else {
-                            remember();
-                            s.anchor = shift ? (s.anchor != FI_NONE ? s.anchor : s.selected) : FI_NONE; // NOLINT(readability-avoid-nested-conditional-operator)
-                            s.selected = id;
-                        }
+                    } else if ((ev.clicked || fold_ev.clicked) && s_keys.shift) {
+                        s.jump = true;
+                        s.click_target = 0; /* the next click starts a new double-click */
+                        s.at.anchor = s.at.anchor != FI_NONE ? s.at.anchor : s.at.selected;
+                        s.at.selected = id;
+                    } else if ((ev.clicked || fold_ev.clicked) && double_click(CLICK_TAG(CLICK_RECORD) | id) && follow != FI_NONE) {
+                        select_record(follow);
+                    } else if (ev.clicked || fold_ev.clicked) {
+                        s.jump = true;
+                        s.at.anchor = FI_NONE;
+                        s.at.selected = id;
                     }
                     row_label(fr, k, buf, sizeof(buf));
-                    const bool selected = s.selected == id;
+                    const bool selected = s.at.selected == id;
                     CLAY({.id = (Clay_ElementId){.id = row_id},
                           .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(ROW_H)}, .padding = {.right = 6}, .childGap = 6, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
                           .backgroundColor = row_background(fr, id, ev.hovered || (fold_ev.hovered && !parent)),
@@ -1661,17 +1640,18 @@ static void declare_banners(const fi_frame_t *fr) {
 
 static void card(fi_query_t q, const char *value, const char *label, const char *detail) {
     const uint32_t id = next_id();
-    const nt_ui_interaction_t ev = nt_ui_step(s_ctx, id, NULL);
     const uint64_t records = fi_cell(frame_sel(), q).n;
     const bool any = records > 0;
-    if (any) {
-        clickable(id, label, ev.hovered, "click: show its %llu record%s in Commands: %s", (unsigned long long)records, records == 1 ? "" : "s", label);
-        if (ev.clicked) {
-            set_query(q, label);
-        }
+    nt_ui_interaction_t ev = {0};
+    if (any) { /* a card that counts nothing is no link */
+        ev = item(id, label, "click: show its %llu record%s in Commands: %s", (unsigned long long)records, records == 1 ? "" : "s", label);
     }
-    Clay_Color background = ev.hovered && any ? k_hover : k_bg;
-    background = any && same_query(s.query, q) && s.range_lo == FI_NONE ? k_select : background;
+    if (ev.clicked) {
+        s.jump = true;
+        apply_query(q, label, 0, 0);
+    }
+    Clay_Color background = ev.hovered ? k_hover : k_bg;
+    background = any && same_query(s.at.f.query, q) && s.at.f.range_end == 0 ? k_select : background;
     CLAY({.id = (Clay_ElementId){.id = id},
           .layout = {.sizing = {CLAY_SIZING_FIXED(230), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .padding = {8, 8, 4, 4}},
           .backgroundColor = background}) {
@@ -1809,10 +1789,7 @@ static void declare_funnel(const fi_frame_t *fr) {
     }
     char label[96];
     for (uint32_t op = 0; op < NT_GFX_OP_COUNT; op++) {
-        uint64_t requested = 0;
-        for (uint32_t r = 0; r < FI_RESULTS; r++) {
-            requested += fr->summary.op[op][r].n;
-        }
+        const uint64_t requested = fr->summary.op_any[op].n;
         if (requested == 0) {
             continue;
         }
@@ -1820,7 +1797,7 @@ static void declare_funnel(const fi_frame_t *fr) {
         ROW_(4) {
             CELL_(k_w[0]) { text(name, &k_text); }
             (void)snprintf(label, sizeof(label), "%s requests", name);
-            CELL_(k_w[1]) { number((fi_query_t){.kind = FI_Q_OP, .a = op, .b = FI_RESULTS}, requested, label); }
+            CELL_(k_w[1]) { number((fi_query_t){.kind = FI_Q_OP_ANY, .a = op}, requested, label); }
             (void)snprintf(label, sizeof(label), "%s ACCEPTED", name);
             CELL_(k_w[2]) { number((fi_query_t){.kind = FI_Q_OP, .a = op, .b = NT_GFX_RESULT_ACCEPTED}, fr->summary.op[op][NT_GFX_RESULT_ACCEPTED].n, label); }
             (void)snprintf(label, sizeof(label), "%s CACHE", name);
@@ -1846,28 +1823,49 @@ static void declare_funnel(const fi_frame_t *fr) {
 /* Which buffers received the uploaded bytes, the biggest first: as an object row of the record panel, the name links
  * to the buffer's definition and the record count filters Commands to the records that name it. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static bool names(const fi_named_t *named, uint32_t n, const fi_named_t *o) {
+    for (uint32_t j = 0; j < n; j++) {
+        if (named[j].kind == o->kind && named[j].object == o->object) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Per uploaded buffer of the first n: its latest definition and the records that name it, in one pass, as the
+ * panel's objects. */
+static void buffer_records(const fi_frame_t *fr, uint32_t n, uint32_t *definition, uint32_t *records) {
+    for (uint32_t k = 0; k < n; k++) {
+        definition[k] = FI_NONE;
+        records[k] = 0;
+    }
+    for (uint32_t i = 0; i < fr->view.count; i++) {
+        const nt_gfx_event_t *e = &fr->view.events[i];
+        const bool defines = e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_BUFFER;
+        fi_named_t named[FI_NAMED];
+        const uint32_t m = fi_named_objects(fr, i, named);
+        for (uint32_t k = 0; k < n; k++) {
+            const fi_named_t o = {.kind = NT_GFX_OBJECT_BUFFER, .object = fr->buffer_upload[k].object};
+            definition[k] = defines && e->object == o.object ? i : definition[k];
+            records[k] += names(named, m, &o) ? 1U : 0U;
+        }
+    }
+}
+
 static void declare_uploads_by_buffer(const fi_frame_t *fr) {
     enum { SHOWN = 16 };
     static struct {
         uint32_t epoch;
-        fi_object_t object[SHOWN];
+        uint32_t definition[SHOWN];
         uint32_t records[SHOWN];
     } c = {.epoch = FI_NONE};
     if (fr->buffer_upload_count == 0) {
         return;
     }
     const uint32_t shown = fr->buffer_upload_count < SHOWN ? fr->buffer_upload_count : SHOWN;
-    if (c.epoch != s.frame_epoch) { /* one pass over the records per frame */
+    if (c.epoch != s.frame_epoch) {
         c.epoch = s.frame_epoch;
-        for (uint32_t k = 0; k < shown; k++) {
-            c.object[k] = fi_object(fr, NT_GFX_OBJECT_BUFFER, fr->buffer_upload[k].object);
-            c.records[k] = 0;
-        }
-        for (uint32_t i = 0; i < fr->view.count; i++) {
-            for (uint32_t k = 0; k < shown; k++) {
-                c.records[k] += fi_matches(fr, i, (fi_query_t){.kind = FI_Q_OBJECT, .a = fr->buffer_upload[k].object, .b = NT_GFX_OBJECT_BUFFER}) ? 1U : 0U;
-            }
-        }
+        buffer_records(fr, shown, c.definition, c.records);
     }
     section("Uploads by buffer");
     char alias[FI_ALIAS_LEN];
@@ -1877,8 +1875,8 @@ static void declare_uploads_by_buffer(const fi_frame_t *fr) {
         fi_alias_text(fr, NT_GFX_OBJECT_BUFFER, u->object, alias, sizeof(alias));
         ROW_(6) {
             CELL_(180) {
-                if (c.object[k].definition != FI_NONE) {
-                    (void)record_link(alias, c.object[k].definition);
+                if (c.definition[k] != FI_NONE) {
+                    record_link(alias, c.definition[k]);
                 } else {
                     text(alias, &k_text);
                 }
@@ -1886,8 +1884,8 @@ static void declare_uploads_by_buffer(const fi_frame_t *fr) {
             CELL_(200) { textf(&k_text, "%8.1f KiB in %u call%s", (double)u->bytes / 1024.0, u->calls, u->calls == 1 ? "" : "s"); }
             (void)snprintf(buf, sizeof(buf), "%u record%s", c.records[k], c.records[k] == 1 ? "" : "s");
             char meaning[FI_ALIAS_LEN + 32U];
-            (void)snprintf(meaning, sizeof(meaning), "records naming %s", alias);
-            query_link(buf, (fi_query_t){.kind = FI_Q_OBJECT, .a = u->object, .b = NT_GFX_OBJECT_BUFFER}, c.records[k], meaning);
+            naming(fr, NT_GFX_OBJECT_BUFFER, u->object, meaning, sizeof(meaning));
+            query_link(buf, (fi_query_t){.kind = FI_Q_OBJECT, .a = u->object, .b = NT_GFX_OBJECT_BUFFER}, c.records[k], meaning, 0, 0);
         }
     }
     if (fr->buffer_upload_count > SHOWN) {
@@ -1972,11 +1970,11 @@ static void declare_info_page(void) {
 
 /* A Shift range spans logical rows, folded ones included. */
 static bool range_rows(const fi_frame_t *fr, uint32_t *lo, uint32_t *hi) {
-    if (s.anchor == FI_NONE || s.selected == FI_NONE || s.anchor == s.selected) {
+    if (s.at.anchor == FI_NONE || s.at.selected == FI_NONE || s.at.anchor == s.at.selected) {
         return false;
     }
-    const uint32_t a = fi_row_of(fr, s.anchor);
-    const uint32_t b = fi_row_of(fr, s.selected);
+    const uint32_t a = fi_row_of(fr, s.at.anchor);
+    const uint32_t b = fi_row_of(fr, s.at.selected);
     if (a == FI_NONE || b == FI_NONE) {
         return false;
     }
@@ -1996,10 +1994,6 @@ static bool in_range(const fi_frame_t *fr, uint32_t id) {
 static void range_number(fi_query_t q, uint64_t value, const char *what, uint32_t lo, uint32_t hi) {
     char buf[32];
     (void)snprintf(buf, sizeof(buf), "%llu", (unsigned long long)value);
-    if (value == 0) {
-        no_link(buf);
-        return;
-    }
     const fi_frame_t *fr = frame_sel();
     uint32_t first = FI_NONE;
     uint32_t last = FI_NONE;
@@ -2011,14 +2005,7 @@ static void range_number(fi_query_t q, uint64_t value, const char *what, uint32_
     }
     char meaning[128];
     (void)snprintf(meaning, sizeof(meaning), "%s in the rows of @%u..@%u", what, first, last);
-    const nt_ui_interaction_t ev = boxed(buf, &k_link, same_query(s.query, q) && s.range_lo == lo && s.range_hi == hi);
-    clickable(0, "", ev.hovered, "click: show its %llu record%s in Commands: %s", (unsigned long long)value, value == 1 ? "" : "s", meaning);
-    if (ev.clicked) {
-        remember();
-        apply_query(q, meaning);
-        s.range_lo = lo;
-        s.range_hi = hi;
-    }
+    query_link(buf, q, value, meaning, lo, hi + 1U);
 }
 
 /* What the rows from the anchor to the selection did, counted as the summary counts. */
@@ -2060,15 +2047,12 @@ static void declare_range(const fi_frame_t *fr, uint32_t lo, uint32_t hi) {
     section("Requests by operation");
     char meaning[64];
     for (uint32_t op = 0; op < NT_GFX_OP_COUNT; op++) {
-        uint64_t requests = 0;
-        for (uint32_t r = 0; r < FI_RESULTS; r++) {
-            requests += sm->op[op][r].n;
-        }
+        const uint64_t requests = sm->op_any[op].n;
         if (requests > 0) {
             ROW_(6) {
                 CELL_(210) { text(nt_gfx_operation_name(op), &k_text); }
                 (void)snprintf(meaning, sizeof(meaning), "%s requests", nt_gfx_operation_name(op));
-                range_number((fi_query_t){.kind = FI_Q_OP, .a = op, .b = FI_RESULTS}, requests, meaning, lo, hi);
+                range_number((fi_query_t){.kind = FI_Q_OP_ANY, .a = op}, requests, meaning, lo, hi);
             }
         }
     }
@@ -2088,9 +2072,9 @@ static void declare_selection(void) {
         declare_range(fr, lo, hi);
     } else {
         declare_details(fr);
-        if (s.selected < fr->view.count) {
-            declare_state(fr, panel_state(fr, s.selected), &s.state_all);
-            declare_raw(fr, s.selected);
+        if (s.at.selected < fr->view.count) {
+            declare_state(fr, panel_state(fr, s.at.selected), &s.state_all);
+            declare_raw(fr, s.at.selected);
         }
     }
     nt_ui_scroll_end(s_ctx);
@@ -2198,11 +2182,11 @@ static void compare_rows(const fi_frame_t *a, const fi_frame_t *b) {
 /* The diff and the numbers of the last pair compared, so Back and forward to it keep its folds; groups that
  * differ start open. */
 static void compare_cache(const fi_frame_t *a, const fi_frame_t *b) {
-    if (s_cmp.base_file != s.base_file || s_cmp.base_frame != s.base_frame || s_cmp.file != s.file || s_cmp.frame != s.frame) {
+    if (s_cmp.base_file != s.base_file || s_cmp.base_frame != s.base_frame || s_cmp.file != s.at.file || s_cmp.frame != s.at.frame) {
         s_cmp.base_file = s.base_file;
         s_cmp.base_frame = s.base_frame;
-        s_cmp.file = s.file;
-        s_cmp.frame = s.frame;
+        s_cmp.file = s.at.file;
+        s_cmp.frame = s.at.frame;
         fi_diff_free(&s_cmp.diff);
         free(s_cmp.open);
         free(s_cmp.full);
@@ -2224,30 +2208,25 @@ static void compare_cache(const fi_frame_t *a, const fi_frame_t *b) {
     }
 }
 
-/* Opens a record or a number's records in frame A or B; Back returns to Compare. */
-static void open_in(uint32_t file, uint32_t frame, uint32_t record, fi_query_t q, const char *label) {
-    remember();
-    if (file != s.file || frame != s.frame) {
-        select_frame(file, frame);
-    }
-    if (record != FI_NONE) {
-        reveal(record);
-        s.page = PAGE_COMMANDS;
-    } else {
-        apply_query(q, label);
-    }
-}
-
 /* A link of side A (0) or B (1): one click opens its record, or its number's records, in that frame. */
-static bool compare_link(const char *label, uint32_t side, uint32_t record, uint64_t records) {
-    const nt_ui_interaction_t ev = boxed(label, &k_link, false);
+static void compare_link(const char *label, uint32_t side, uint32_t record, fi_query_t q, uint64_t records, const char *meaning) {
     const char *frame = side == 0 ? "frame A (it becomes the current frame; Back returns to B)" : "frame B";
-    if (record != FI_NONE) {
-        clickable(0, "", ev.hovered, "click: open @%u of %s in Commands", record, frame);
-    } else {
-        clickable(0, "", ev.hovered, "click: show its %llu record%s of %s in Commands", (unsigned long long)records, records == 1 ? "" : "s", frame);
+    const nt_ui_interaction_t ev = record != FI_NONE ? boxed(label, &k_link, false, "click: open @%u of %s in Commands", record, frame)
+                                                     : boxed(label, &k_link, false, "click: show its %llu record%s of %s in Commands", (unsigned long long)records, records == 1 ? "" : "s", frame);
+    if (!ev.clicked) {
+        return;
     }
-    return ev.clicked;
+    const uint32_t file = side == 0 ? s.base_file : s.at.file;
+    const uint32_t at = side == 0 ? s.base_frame : s.at.frame;
+    s.jump = true;
+    if (file != s.at.file || at != s.at.frame) {
+        select_frame(file, at);
+    }
+    if (record != FI_NONE) {
+        select_record(record);
+    } else {
+        apply_query(q, meaning, 0, 0);
+    }
 }
 
 static void declare_compare_number(const fi_frame_t *a, const fi_frame_t *b, uint32_t k) {
@@ -2262,8 +2241,8 @@ static void declare_compare_number(const fi_frame_t *a, const fi_frame_t *b, uin
             const uint64_t records = fi_cell(side == 0 ? a : b, x->q).n;
             if (records == 0) {
                 no_link(buf);
-            } else if (compare_link(buf, side, FI_NONE, records)) {
-                open_in(side == 0 ? s.base_file : s.file, side == 0 ? s.base_frame : s.frame, FI_NONE, x->q, x->meaning);
+            } else {
+                compare_link(buf, side, FI_NONE, x->q, records, x->meaning);
             }
         }
     }
@@ -2330,9 +2309,7 @@ static void declare_compare_diff(const fi_frame_t *a, const fi_frame_t *b, uint3
         CELL_(70) {
             if (records[side] != FI_NONE) {
                 (void)snprintf(buf, sizeof(buf), "@%u", records[side]);
-                if (compare_link(buf, side, records[side], 0)) {
-                    open_in(side == 0 ? s.base_file : s.file, side == 0 ? s.base_frame : s.frame, records[side], (fi_query_t){0}, "");
-                }
+                compare_link(buf, side, records[side], (fi_query_t){0}, 0, "");
             }
         }
     }
@@ -2362,8 +2339,8 @@ static void declare_compare_list(void) {
             textf(&k_head, "A: frame %llu", (unsigned long long)a->view.counters.frame_sequence);
             textf(&k_dim, "(%s, %s)", s.files[s.base_file].name, a->view.platform == NT_GFX_CAPTURE_WEB ? "web" : "native");
             textf(&k_head, "  B: frame %llu", (unsigned long long)b->view.counters.frame_sequence);
-            textf(&k_dim, "(%s, %s)", s.files[s.file].name, b->view.platform == NT_GFX_CAPTURE_WEB ? "web" : "native");
-            if (button(s.compare_all ? "showing all" : "showing what differs", &k_text, s.compare_all)) {
+            textf(&k_dim, "(%s, %s)", s.files[s.at.file].name, b->view.platform == NT_GFX_CAPTURE_WEB ? "web" : "native");
+            if (button(s.compare_all ? "showing all" : "showing what differs", &k_text, s.compare_all, s.compare_all ? "show only what differs" : "show equal numbers and groups too")) {
                 s.compare_all = !s.compare_all;
                 s_cmp.dirty = true;
             }
@@ -2383,7 +2360,18 @@ static void declare_compare_list(void) {
             for (uint32_t k = range.first; k <= range.last && k < s_cmp.row_count; ++k) {
                 const cmp_row_t *row = &s_cmp.rows[k];
                 const uint32_t row_id = nt_ui_vlist_item_id(s_ctx, k);
-                const nt_ui_interaction_t ev = nt_ui_step(s_ctx, row_id, NULL);
+                id_scope(row_id); /* the row's links take ids from its own, as list rows recycle theirs */
+                /* The rows a click folds or unfolds: their script text and hint, by kind. */
+                static const char *const k_fold_text[] = {[CMP_FULL] = "fold runs", [CMP_SAME] = "same requests", [CMP_SHIFT] = "changed alike"};
+                static const char *const k_fold_hint[] = {
+                    [CMP_FULL] = "fold the runs of same and alike requests again", [CMP_SAME] = "show every request of the group", [CMP_SHIFT] = "show every request of the group"};
+                nt_ui_interaction_t ev = {0};
+                if (row->kind == CMP_GROUP) {
+                    const fi_diff_group_t *dg = &s_cmp.diff.group[row->a];
+                    ev = item(row_id, dg->b != FI_NONE ? b->group_key[dg->b] : a->group_key[dg->a], "click: %s the group's requests", s_cmp.open[row->a] != 0 ? "fold" : "show");
+                } else if (row->kind == CMP_FULL || row->kind == CMP_SAME || row->kind == CMP_SHIFT) {
+                    ev = item(row_id, k_fold_text[row->kind], "click: %s", k_fold_hint[row->kind]);
+                }
                 const bool fold = row->kind == CMP_GROUP || row->kind == CMP_FULL || row->kind == CMP_SAME || row->kind == CMP_SHIFT;
                 CLAY({.id = (Clay_ElementId){.id = row_id},
                       .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(ROW_H)}, .childGap = 4, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
@@ -2408,7 +2396,6 @@ static void declare_compare_list(void) {
                     case CMP_FULL:
                         CELL_(40) {}
                         text("every request of the group shows (click: fold the runs of same and alike requests again)", &k_dim);
-                        clickable(row_id, "fold runs", ev.hovered, "click: fold the runs of same and alike requests again");
                         if (ev.clicked) {
                             s_cmp.full[row->a] = 0;
                             s_cmp.dirty = true;
@@ -2417,20 +2404,15 @@ static void declare_compare_list(void) {
                     case CMP_NUMBER:
                         declare_compare_number(a, b, row->a);
                         break;
-                    case CMP_GROUP: {
-                        const fi_diff_group_t *dg = &s_cmp.diff.group[row->a];
-                        const char *key = dg->b != FI_NONE ? b->group_key[dg->b] : a->group_key[dg->a];
-                        clickable(row_id, key, ev.hovered, "click: %s the group's requests", s_cmp.open[row->a] != 0 ? "fold" : "show");
+                    case CMP_GROUP:
                         declare_compare_group(a, b, row->a, ev.clicked);
                         break;
-                    }
                     case CMP_DIFF:
                         declare_compare_diff(a, b, row->a, width);
                         break;
                     case CMP_SAME:
                         CELL_(40) {}
                         textf(&k_dim, "... %u same requests (click: show every request of the group)", row->n);
-                        clickable(row_id, "same requests", ev.hovered, "click: show every request of the group");
                         if (ev.clicked) {
                             s_cmp.full[row->a] = 1;
                             s_cmp.dirty = true;
@@ -2442,7 +2424,6 @@ static void declare_compare_list(void) {
                         CELL_(20) {}
                         CELL_(20) { text("~", &k_changed); }
                         textf(&k_changed, "%u requests changed alike: %s (click: show every request of the group)", row->n, shift);
-                        clickable(row_id, "changed alike", ev.hovered, "click: show every request of the group");
                         if (ev.clicked) {
                             s_cmp.full[row->a] = 1;
                             s_cmp.dirty = true;
@@ -2471,25 +2452,16 @@ static void declare_compare_page(void) {
 
 // #region details
 /* A record as a link: @N and its text. */
-static void link_text(const fi_frame_t *fr, const char *what, uint32_t record, const char *body) {
+static void link_text(const char *what, uint32_t record, const char *body) {
     char buf[512];
-    (void)fr;
     (void)snprintf(buf, sizeof(buf), "%s@%u  %s", what, record, body);
-    const uint32_t id = next_id();
-    const nt_ui_interaction_t ev = nt_ui_step(s_ctx, id, NULL);
-    clickable(id, buf, ev.hovered, "click: open @%u in Commands", record);
-    CLAY({.id = (Clay_ElementId){.id = id}, .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .padding = {4, 4, 1, 1}}, .backgroundColor = ev.hovered ? k_hover : k_panel}) {
-        text(buf, &k_link_wrap);
-    }
-    if (ev.clicked) {
-        select_record(record);
-    }
+    record_line(buf, record);
 }
 
 static void link_line(const fi_frame_t *fr, const char *what, uint32_t record) {
     char body[400];
     fi_row_text(fr, record, body, sizeof(body));
-    link_text(fr, what, record, body);
+    link_text(what, record, body);
 }
 
 /* What the selected-command panel needs from whole-frame scans, computed once per selection, not per UI frame. */
@@ -2505,15 +2477,6 @@ static struct {
 } s_panel = {.epoch = FI_NONE};
 
 static uint32_t panel_prev_draw(void) { return s_panel.st.was; }
-
-static bool names(const fi_named_t *named, uint32_t n, const fi_named_t *o) {
-    for (uint32_t j = 0; j < n; j++) {
-        if (named[j].kind == o->kind && named[j].object == o->object) {
-            return true;
-        }
-    }
-    return false;
-}
 
 /* Per object the selected record names: its latest definition and the records that name it, in one pass. */
 static void panel_objects(const fi_frame_t *fr, uint32_t at) {
@@ -2543,18 +2506,18 @@ static void declare_object_filter(const fi_frame_t *fr) {
         fi_query_t q;
         fi_object_t o;
     } c = {.epoch = FI_NONE};
-    if (c.epoch != s.frame_epoch || !same_query(c.q, s.query)) {
+    if (c.epoch != s.frame_epoch || !same_query(c.q, s.at.f.query)) {
         c.epoch = s.frame_epoch;
-        c.q = s.query;
-        c.o = fi_object(fr, s.query.b, s.query.a);
+        c.q = s.at.f.query;
+        c.o = fi_object(fr, s.at.f.query.b, s.at.f.query.a);
     }
     char alias[FI_ALIAS_LEN];
-    fi_alias_text(fr, s.query.b, s.query.a, alias, sizeof(alias));
+    fi_alias_text(fr, s.at.f.query.b, s.at.f.query.a, alias, sizeof(alias));
     textf(&k_text, "showing records naming %s:", alias);
     if (c.o.definition != FI_NONE) {
         char what[24];
         (void)snprintf(what, sizeof(what), "defined @%u", c.o.definition);
-        (void)record_link(what, c.o.definition);
+        record_link(what, c.o.definition);
     } else {
         text("no definition in this frame", &k_dim);
     }
@@ -2623,15 +2586,6 @@ static void declare_verdict(const fi_frame_t *fr, uint32_t id) {
     }
 }
 
-/* Commands shows only the records that name an object. */
-static void filter_object(const fi_frame_t *fr, uint32_t kind, uint32_t object) {
-    char alias[FI_ALIAS_LEN];
-    char label[FI_ALIAS_LEN + 32U];
-    fi_alias_text(fr, kind, object, alias, sizeof(alias));
-    (void)snprintf(label, sizeof(label), "records naming %s", alias);
-    set_query((fi_query_t){.kind = FI_Q_OBJECT, .a = object, .b = (uint8_t)kind}, label);
-}
-
 /* One object the selected record names: the name links to its definition, as every record link does; the record
  * count filters Commands to the records that name it, as a number on Information does. */
 static void object_row(const fi_frame_t *fr, uint32_t k) {
@@ -2643,25 +2597,14 @@ static void object_row(const fi_frame_t *fr, uint32_t k) {
     (void)snprintf(buf, sizeof(buf), "%s: %s", o->field, alias);
     (void)snprintf(count, sizeof(count), "%u record%s", s_panel.named_records[k], s_panel.named_records[k] == 1 ? "" : "s");
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = 6, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
-        const uint32_t ui = next_id();
-        const nt_ui_interaction_t ev = nt_ui_step(s_ctx, ui, NULL);
-        const bool linked = s_panel.named_def[k] != FI_NONE;
-        if (linked) {
-            clickable(ui, buf, ev.hovered, "click: open its definition @%u in Commands", s_panel.named_def[k]);
+        if (s_panel.named_def[k] != FI_NONE) {
+            record_line(buf, s_panel.named_def[k]);
+        } else {
+            CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .padding = {4, 4, 1, 1}}}) { text(buf, &k_wrap); }
         }
-        CLAY(
-            {.id = (Clay_ElementId){.id = ui}, .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .padding = {4, 4, 1, 1}}, .backgroundColor = ev.hovered && linked ? k_hover : k_panel}) {
-            text(buf, linked ? &k_link_wrap : &k_wrap);
-        }
-        if (ev.clicked && linked) {
-            select_record(s_panel.named_def[k]);
-        }
-        const fi_query_t q = {.kind = FI_Q_OBJECT, .a = o->object, .b = o->kind};
-        const nt_ui_interaction_t count_ev = boxed(count, &k_link, same_query(s.query, q));
-        clickable(0, "", count_ev.hovered, "click: show the %s in Commands", count);
-        if (count_ev.clicked) {
-            filter_object(fr, o->kind, o->object);
-        }
+        char meaning[FI_ALIAS_LEN + 32U];
+        naming(fr, o->kind, o->object, meaning, sizeof(meaning));
+        query_link(count, (fi_query_t){.kind = FI_Q_OBJECT, .a = o->object, .b = o->kind}, s_panel.named_records[k], meaning, 0, 0);
     }
 }
 
@@ -2676,7 +2619,7 @@ static void declare_objects(const fi_frame_t *fr, uint32_t id) {
 }
 
 static void declare_details(const fi_frame_t *fr) {
-    const uint32_t id = s.selected;
+    const uint32_t id = s.at.selected;
     if (id == FI_NONE) {
         text("Click a row to see it here; -/+ folds.", &k_dim);
         return;
@@ -2706,7 +2649,7 @@ static void declare_details(const fi_frame_t *fr) {
                 char meaning[FI_KEY_LEN + 16];
                 (void)snprintf(buf, sizeof(buf), "%llu %s", (unsigned long long)value, fi_metric_names[m]);
                 (void)snprintf(meaning, sizeof(meaning), "%s of %s", fi_metric_names[m], fr->group_key[g]);
-                query_link(buf, (fi_query_t){.kind = FI_Q_GROUP, .a = g, .b = (uint8_t)m}, metrics[m].n, meaning);
+                query_link(buf, (fi_query_t){.kind = FI_Q_GROUP, .a = g, .b = (uint8_t)m}, metrics[m].n, meaning, 0, 0);
             }
         }
     }
@@ -2749,7 +2692,7 @@ static void state_line(const fi_frame_t *fr, const fi_state_line_t *l) {
             text("unset", &k_dim);
         } else {
             fi_state_value(fr, l, l->now, body, sizeof(body));
-            link_text(fr, l->inherited ? "inherited " : "", l->now, body);
+            link_text(l->inherited ? "inherited " : "", l->now, body);
         }
     }
     if (l->changed && l->before != FI_NONE) {
@@ -2757,7 +2700,7 @@ static void state_line(const fi_frame_t *fr, const fi_state_line_t *l) {
             CELL_(210) { text("  was", &k_changed); }
             char body[400];
             fi_state_value(fr, l, l->before, body, sizeof(body));
-            link_text(fr, "", l->before, body);
+            link_text("", l->before, body);
         }
     }
 }
@@ -2786,7 +2729,7 @@ static void declare_state(const fi_frame_t *fr, const fi_state_view_t *st, bool 
     (void)snprintf(title, sizeof(title), "GL state  (violet: a different value than at the %s)", fi_compare_name(st->compare, true));
     section(prev_issue != FI_NONE ? title : "GL state");
     if (prev_issue != FI_NONE) {
-        if (button(*all ? "show changes only" : "show all GL state", &k_text, false)) {
+        if (button(*all ? "show changes only" : "show all GL state", &k_text, false, *all ? "show only the state that changed" : "show every GL state, changed or not")) {
             *all = !*all;
         }
         if (link_was) {
@@ -2855,18 +2798,18 @@ static bool is_op_in(const fi_frame_t *fr, uint32_t id, uint32_t lo, uint32_t hi
 }
 
 /* D/P: a jump to the next visible row (dir +1/-1) that is an operation in [lo, hi]. */
-static void jump(int dir, uint32_t lo, uint32_t hi) {
+static void jump_to_op(int dir, uint32_t lo, uint32_t hi) {
     const fi_frame_t *fr = frame_sel();
-    const uint32_t at = vis_index_of(s.selected);
+    const uint32_t at = vis_index_of(s.at.selected);
     int64_t k = (int64_t)at;
     if (at == FI_NONE) {
         k = dir > 0 ? -1 : (int64_t)s.vis_count;
     }
     for (k += dir; k >= 0 && k < (int64_t)s.vis_count; k += dir) {
         if (is_op_in(fr, s.vis[k], lo, hi)) {
-            remember();
-            s.anchor = FI_NONE;
-            s.selected = s.vis[k];
+            s.jump = true;
+            s.at.anchor = FI_NONE;
+            s.at.selected = s.vis[k];
             s.follow = true;
             return;
         }
@@ -2879,40 +2822,45 @@ static void move(int64_t delta) {
     }
     const bool shift = s_keys.shift;
     if (!shift) {
-        s.anchor = FI_NONE;
-    } else if (s.anchor == FI_NONE) {
-        s.anchor = s.selected;
+        s.at.anchor = FI_NONE;
+    } else if (s.at.anchor == FI_NONE) {
+        s.at.anchor = s.at.selected;
     }
-    const uint32_t at = vis_index_of(s.selected);
+    const uint32_t at = vis_index_of(s.at.selected);
     int64_t k = (int64_t)at + delta;
     if (at == FI_NONE) { /* from before the first row going down, from after the last going up */
         k = delta > 0 ? delta - 1 : (int64_t)s.vis_count + delta;
     }
     k = k < 0 ? 0 : k;
     k = k >= (int64_t)s.vis_count ? (int64_t)s.vis_count - 1 : k;
-    s.selected = s.vis[k];
+    s.at.selected = s.vis[k];
     s.follow = true;
 }
 
 /* The selected record and the records it caused, or every record of a Shift range, as capture text, for an issue
- * or a PR. Returns the records written. */
-static uint32_t copy_text(const fi_frame_t *fr, char *out, size_t size) {
+ * or a PR. Returns the records written; *total counts the records there were. */
+static uint32_t copy_text(const fi_frame_t *fr, char *out, size_t size, uint32_t *total) {
     uint32_t lo = 0;
     uint32_t hi = 0;
     const bool range = range_rows(fr, &lo, &hi);
     const uint32_t end = range ? hi + 1U : fr->view.count;
     size_t at = 0;
     uint32_t written = 0;
+    *total = 0;
     out[0] = '\0';
-    for (uint32_t k = range ? lo : s.selected; k < end && at + 64U < size; k++) {
+    for (uint32_t k = range ? lo : s.at.selected; k < end; k++) {
         const uint32_t i = range ? fr->row[k] : k;
-        if (i >= FI_NODE_BASE || (!range && i != s.selected && fr->parent[i] != s.selected)) {
+        if (i >= FI_NODE_BASE || (!range && i != s.at.selected && fr->parent[i] != s.at.selected)) {
+            continue;
+        }
+        ++*total;
+        if (at + 64U >= size) {
             continue;
         }
         const char *line = NULL;
         const size_t len = fi_record_text(fr, i, &line);
         const size_t room = size - at - 32U; /* the prefix and a cut mark */
-        const int n = snprintf(out + at, size - at, "%s@%u %.*s%s\n", range || i == s.selected ? "" : "  ", i, (int)(len < room ? len : room), line, len < room ? "" : " ...");
+        const int n = snprintf(out + at, size - at, "%s@%u %.*s%s\n", range || i == s.at.selected ? "" : "  ", i, (int)(len < room ? len : room), line, len < room ? "" : " ...");
         at += n > 0 && (size_t)n < size - at ? (size_t)n : size - at - 1U;
         written++;
     }
@@ -2920,8 +2868,8 @@ static uint32_t copy_text(const fi_frame_t *fr, char *out, size_t size) {
 }
 
 static void step_frame(int dir) {
-    int64_t f = s.file;
-    int64_t k = (int64_t)s.frame + dir;
+    int64_t f = s.at.file;
+    int64_t k = (int64_t)s.at.frame + dir;
     while (k < 0 && f > 0) {
         f--;
         k += s.files[f].frame_count;
@@ -2931,51 +2879,17 @@ static void step_frame(int dir) {
         f++;
     }
     if (k >= 0 && f < (int64_t)s.file_count) {
-        remember();
+        s.jump = true;
         select_frame((uint32_t)f, (uint32_t)k);
     }
 }
 
-static void key_prev_frame(void) { step_frame(-1); }
-static void key_next_frame(void) { step_frame(1); }
-static void key_down(void) { move(1); }
-static void key_up(void) { move(-1); }
-static void key_page_down(void) { move(30); }
-static void key_page_up(void) { move(-30); }
-static void key_home(void) { move(-(int64_t)s.vis_count); }
-static void key_end(void) { move((int64_t)s.vis_count); }
-
 static void fold_selected(bool fold) {
-    const uint32_t at = vis_index_of(s.selected);
+    const uint32_t at = vis_index_of(s.at.selected);
     if (at != FI_NONE && s.vis_row[at] != FI_NONE) {
         s.collapsed[s.vis_row[at]] = fold ? 1U : 0U;
         s.dirty = true;
     }
-}
-
-static void key_fold(void) { fold_selected(true); }
-static void key_unfold(void) { fold_selected(false); }
-static void key_draw(void) { jump(s_keys.shift ? -1 : 1, NT_GFX_OP_DRAW, NT_GFX_OP_DRAW_INDEXED_INSTANCED); }
-static void key_pass(void) { jump(s_keys.shift ? -1 : 1, NT_GFX_OP_PASS, NT_GFX_OP_PASS); }
-
-static void key_parent(void) {
-    const uint32_t parent = s.selected != FI_NONE ? fi_parent(frame_sel(), s.selected) : FI_NONE;
-    if (parent != FI_NONE) {
-        select_record(parent);
-    }
-}
-
-static void key_follow(void) {
-    const uint32_t to = s.selected != FI_NONE ? follow_target(frame_sel(), s.selected) : FI_NONE;
-    if (to != FI_NONE) {
-        select_record(to);
-    }
-}
-
-static void key_copy(void) {
-    uint32_t lo = 0;
-    uint32_t hi = 0;
-    s.copy_requested = s.selected < frame_sel()->view.count || range_rows(frame_sel(), &lo, &hi);
 }
 
 /* The key table: handle_keys runs it and the status line prints it, so a hint names only what its key does. A
@@ -2983,86 +2897,139 @@ static void key_copy(void) {
 enum { MOD_ALT = 1, MOD_CTRL = 2, MOD_SHIFT = 4 };
 #define ALL_PAGES ((1U << PAGE_COUNT) - 1U)
 #define ON_(page) (1U << (page))
+typedef enum { ACT_BACK, ACT_FORWARD, ACT_FRAME, ACT_BASE, ACT_OPEN_FRAME, ACT_MOVE, ACT_FOLD, ACT_OP, ACT_PARENT, ACT_FOLLOW, ACT_CLEAR, ACT_COPY } action_t;
+#define TO_END_ (1 << 30) /* a move past the list's end stops at its last row */
 typedef struct {
     nt_key_t key;
     uint8_t mods;
     uint8_t pages;
-    void (*run)(void);
+    uint8_t action;
+    int32_t arg;
     const char *hint; /* NULL: the binding before it names it */
 } binding_t;
 
 static const binding_t k_bindings[] = {
-    {NT_KEY_ARROW_LEFT, MOD_ALT, ALL_PAGES, go_back, "Alt+Left/Right: back/forward"},
-    {NT_KEY_ARROW_RIGHT, MOD_ALT, ALL_PAGES, go_forward, NULL},
-    {NT_KEY_ARROW_LEFT, MOD_CTRL, ALL_PAGES, key_prev_frame, "Ctrl+Left/Right: previous/next frame"},
-    {NT_KEY_ARROW_RIGHT, MOD_CTRL, ALL_PAGES, key_next_frame, NULL},
-    {NT_KEY_B, 0, ALL_PAGES, toggle_base, "B: set or clear Compare's base frame A"},
-    {NT_KEY_ENTER, 0, ON_(PAGE_FRAMES), open_frame, "Enter: open the frame in Commands"},
-    {NT_KEY_ARROW_DOWN, MOD_SHIFT, ON_(PAGE_COMMANDS), key_down, "Up/Down/PgUp/PgDn/Home/End: select (Shift: a range)"},
-    {NT_KEY_ARROW_UP, MOD_SHIFT, ON_(PAGE_COMMANDS), key_up, NULL},
-    {NT_KEY_PAGE_DOWN, MOD_SHIFT, ON_(PAGE_COMMANDS), key_page_down, NULL},
-    {NT_KEY_PAGE_UP, MOD_SHIFT, ON_(PAGE_COMMANDS), key_page_up, NULL},
-    {NT_KEY_HOME, MOD_SHIFT, ON_(PAGE_COMMANDS), key_home, NULL},
-    {NT_KEY_END, MOD_SHIFT, ON_(PAGE_COMMANDS), key_end, NULL},
-    {NT_KEY_ARROW_LEFT, 0, ON_(PAGE_COMMANDS), key_fold, "Left/Right: fold/unfold"},
-    {NT_KEY_ARROW_RIGHT, 0, ON_(PAGE_COMMANDS), key_unfold, NULL},
-    {NT_KEY_D, MOD_SHIFT, ON_(PAGE_COMMANDS), key_draw, "D/P: next draw/pass (Shift: previous)"},
-    {NT_KEY_P, MOD_SHIFT, ON_(PAGE_COMMANDS), key_pass, NULL},
-    {NT_KEY_BACKSPACE, 0, ON_(PAGE_COMMANDS), key_parent, "Backspace: parent"},
-    {NT_KEY_ENTER, 0, ON_(PAGE_COMMANDS), key_follow, "Enter: the draw it joined or what broke its merge"},
-    {NT_KEY_ESCAPE, 0, ON_(PAGE_COMMANDS), clear_filters_jump, "Esc: clear filters"},
-    {NT_KEY_C, MOD_CTRL, ON_(PAGE_COMMANDS), key_copy, "Ctrl+C: copy the selection or the range"},
+    {NT_KEY_ARROW_LEFT, MOD_ALT, ALL_PAGES, ACT_BACK, 0, "Alt+Left/Right: back/forward"},
+    {NT_KEY_ARROW_RIGHT, MOD_ALT, ALL_PAGES, ACT_FORWARD, 0, NULL},
+    {NT_KEY_ARROW_LEFT, MOD_CTRL, ALL_PAGES, ACT_FRAME, -1, "Ctrl+Left/Right: previous/next frame"},
+    {NT_KEY_ARROW_RIGHT, MOD_CTRL, ALL_PAGES, ACT_FRAME, 1, NULL},
+    {NT_KEY_B, 0, ALL_PAGES, ACT_BASE, 0, "B: set or clear Compare's base frame A"},
+    {NT_KEY_ENTER, 0, ON_(PAGE_FRAMES), ACT_OPEN_FRAME, 0, "Enter: open the frame in Commands"},
+    {NT_KEY_ARROW_DOWN, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, 1, "Up/Down/PgUp/PgDn/Home/End: select (Shift: a range)"},
+    {NT_KEY_ARROW_UP, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, -1, NULL},
+    {NT_KEY_PAGE_DOWN, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, 30, NULL},
+    {NT_KEY_PAGE_UP, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, -30, NULL},
+    {NT_KEY_HOME, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, -TO_END_, NULL},
+    {NT_KEY_END, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, TO_END_, NULL},
+    {NT_KEY_ARROW_LEFT, 0, ON_(PAGE_COMMANDS), ACT_FOLD, 1, "Left/Right: fold/unfold"},
+    {NT_KEY_ARROW_RIGHT, 0, ON_(PAGE_COMMANDS), ACT_FOLD, 0, NULL},
+    {NT_KEY_D, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_OP, NT_GFX_OP_DRAW, "D/P: next draw/pass (Shift: previous)"},
+    {NT_KEY_P, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_OP, NT_GFX_OP_PASS, NULL},
+    {NT_KEY_BACKSPACE, 0, ON_(PAGE_COMMANDS), ACT_PARENT, 0, "Backspace: parent"},
+    {NT_KEY_ENTER, 0, ON_(PAGE_COMMANDS), ACT_FOLLOW, 0, "Enter: the draw it joined or what broke its merge"},
+    {NT_KEY_ESCAPE, 0, ON_(PAGE_COMMANDS), ACT_CLEAR, 0, "Esc: clear filters"},
+    {NT_KEY_C, MOD_CTRL, ON_(PAGE_COMMANDS), ACT_COPY, 0, "Ctrl+C: copy the selection or the range"},
 };
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void run_binding(const binding_t *b) {
+    const fi_frame_t *fr = frame_sel();
+    const uint32_t sel = s.at.selected;
+    uint32_t to = FI_NONE;
+    switch ((action_t)b->action) {
+    case ACT_BACK:
+        go_back();
+        break;
+    case ACT_FORWARD:
+        go_forward();
+        break;
+    case ACT_FRAME:
+        step_frame(b->arg);
+        break;
+    case ACT_BASE:
+        toggle_base();
+        break;
+    case ACT_OPEN_FRAME:
+        open_frame();
+        break;
+    case ACT_MOVE:
+        move(b->arg);
+        break;
+    case ACT_FOLD:
+        fold_selected(b->arg != 0);
+        break;
+    case ACT_OP: /* a pass op is one operation; the draw ops are a run of them */
+        jump_to_op(s_keys.shift ? -1 : 1, (uint32_t)b->arg, b->arg == NT_GFX_OP_DRAW ? NT_GFX_OP_DRAW_INDEXED_INSTANCED : (uint32_t)b->arg);
+        break;
+    case ACT_PARENT:
+        to = sel != FI_NONE ? fi_parent(fr, sel) : FI_NONE;
+        break;
+    case ACT_FOLLOW:
+        to = sel != FI_NONE ? follow_target(fr, sel) : FI_NONE;
+        break;
+    case ACT_CLEAR:
+        s.jump = true;
+        clear_filters();
+        break;
+    case ACT_COPY: {
+        uint32_t lo = 0;
+        uint32_t hi = 0;
+        s.copy_requested = sel < fr->view.count || range_rows(fr, &lo, &hi);
+        break;
+    }
+    }
+    if (to != FI_NONE) {
+        select_record(to);
+    }
+}
 
 static void handle_keys(void) {
     if (s.file_count == 0) {
         return;
     }
     const bool list = frame_ok(frame_sel()); /* the Commands keys act on the command list */
+    const int page = s.at.page;              /* a key that changes the page does not run the new page's binding */
     for (uint32_t k = 0; k < sizeof(k_bindings) / sizeof(k_bindings[0]); k++) {
         const binding_t *b = &k_bindings[k];
         const bool mods = s_keys.alt == ((b->mods & MOD_ALT) != 0) && s_keys.ctrl == ((b->mods & MOD_CTRL) != 0) && (!s_keys.shift || (b->mods & MOD_SHIFT) != 0);
-        if (s_keys.pressed[b->key] && mods && (b->pages & ON_(s.page)) != 0 && (b->pages == ALL_PAGES || list)) {
-            b->run();
+        if (s_keys.pressed[b->key] && mods && (b->pages & ON_(page)) != 0 && (b->pages == ALL_PAGES || list)) {
+            run_binding(b);
         }
     }
 }
 
-/* What a click on the hovered item does, else the keys of the page; a notice of the last key first. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void declare_status(void) {
-    char *out = s.status;
-    const size_t size = sizeof(s.status);
+/* The status line's first line: the last Ctrl+C's notice, then what a click on the hovered item does. */
+static void hint_line(char *out, size_t size) {
+    const bool notice = s.notice[0] != '\0' && nt_time_now() < s.notice_until;
+    const char *hint = s.file_count == 0 && s.hint[0] == '\0' ? "Open... picks capture files; frame_inspector file... opens them at start." : s.hint;
+    (void)snprintf(out, size, "%s%s%s", notice ? s.notice : "", notice ? "   " : "", hint);
+}
+
+/* Its second: the keys of the page. */
+static void keys_line(char *out, size_t size) {
     size_t at = 0;
-#define STATUS_(...)                                                                                                                                                                                   \
-    do {                                                                                                                                                                                               \
-        const int n_ = snprintf(out + at, size - at, __VA_ARGS__);                                                                                                                                     \
-        at += n_ > 0 && (size_t)n_ < size - at ? (size_t)n_ : size - at - 1U;                                                                                                                          \
-    } while (0)
     out[0] = '\0';
-    if (s.notice[0] != '\0' && nt_time_now() < s.notice_until) {
-        STATUS_("%s   ", s.notice);
+    if (s.at.page == PAGE_FRAMES) {
+        at += (size_t)snprintf(out, size, "wheel: zoom   drag, Shift+wheel or the strip: pan   ");
     }
-    if (s.hint[0] != '\0') {
-        STATUS_("%s", s.hint);
-    } else if (s.page == PAGE_FRAMES && s.hover_file != FI_NONE && s.hover_file < s.file_count) {
-        const fi_frame_t *fr = &s.files[s.hover_file].frames[s.hover_frame];
-        STATUS_("frame %llu: %llu GL draw calls, %llu GL calls, %llu KiB uploaded, %u records   click: select, double-click: open in Commands", (unsigned long long)fr->view.counters.frame_sequence,
-                (unsigned long long)track_value(fr, TRACK_DRAW_CALLS), (unsigned long long)track_value(fr, TRACK_GL_CALLS), (unsigned long long)track_value(fr, TRACK_UPLOAD), fr->view.count);
-    } else if (s.file_count == 0) {
-        STATUS_("Open... picks capture files; frame_inspector file... opens them at start.");
-    } else {
-        if (s.page == PAGE_FRAMES) {
-            STATUS_("wheel: zoom   drag, Shift+wheel or the strip: pan   ");
-        }
-        for (uint32_t k = 0; k < sizeof(k_bindings) / sizeof(k_bindings[0]); k++) {
-            if (k_bindings[k].hint != NULL && (k_bindings[k].pages & ON_(s.page)) != 0) {
-                STATUS_("%s   ", k_bindings[k].hint);
-            }
+    for (uint32_t k = 0; s.file_count > 0 && k < sizeof(k_bindings) / sizeof(k_bindings[0]) && at < size; k++) {
+        if (k_bindings[k].hint != NULL && (k_bindings[k].pages & ON_(s.at.page)) != 0) {
+            const int n = snprintf(out + at, size - at, "%s   ", k_bindings[k].hint);
+            at += n > 0 ? (size_t)n : 0U;
         }
     }
-#undef STATUS_
-    para(&k_dim, "%s", out);
+}
+
+/* One line for the hint, cut to the width so hovering never moves the rows above; then the page's keys. */
+static void declare_status(void) {
+    char buf[512];
+    hint_line(buf, sizeof(buf));
+    fit_text(buf, sizeof(buf), s.fb_w - 20.0F);
+    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
+        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(ROW_H)}}}) { text(buf, &k_text); }
+        keys_line(buf, sizeof(buf));
+        para(&k_dim, "%s", buf);
+    }
 }
 // #endregion
 
@@ -3070,7 +3037,8 @@ static void declare_status(void) {
 /* --script FILE: one step at a time, as a bot (see the file comment). A click finds its item by the text the item
  * declared last frame, moves the bot mouse to the item's box, presses and releases; every input step then lets
  * two frames pass, so an expectation reads the window after the step took effect. */
-enum { SCRIPT_READ, SCRIPT_FIND, SCRIPT_PRESS, SCRIPT_RELEASE, SCRIPT_KEYS_UP, SCRIPT_ITEMS };
+enum { SCRIPT_READ, SCRIPT_FIND, SCRIPT_PRESS, SCRIPT_RELEASE, SCRIPT_KEYS_UP };
+enum { STEP_CLICK, STEP_DBL, STEP_HOVER, STEP_ABSENT }; /* the item steps, in the order of their names */
 static struct {
     bool on, failed, done;
     const char *path;
@@ -3079,19 +3047,17 @@ static struct {
     uint32_t line;
     uint32_t wait; /* frames to let pass before the next step */
     int phase;
+    int mode; /* the item step running */
     char target[128];
     uint32_t nth, seen, found; /* found: the id of the nth item whose text starts with target, 0 before */
     uint32_t tries;            /* frames the click has looked for its item: a list may still scroll to it */
     nt_ui_bbox_t box;          /* the item's box last frame */
-    bool twice;                /* a double-click: press and release again */
+    bool shift;                /* the click holds Shift */
     uint8_t keys[4];           /* the keys the last key step holds, released the next frame */
     uint32_t key_count;
 } s_script;
 
 static void script_seen(uint32_t id, const char *text) {
-    if (s_script.phase == SCRIPT_ITEMS && id != 0 && text[0] != '\0') {
-        (void)printf("  %s\n", text);
-    }
     const size_t len = strlen(s_script.target);
     if (s_script.phase == SCRIPT_FIND && s_script.found == 0 && id != 0 && strncmp(text, s_script.target, len) == 0 && (text[len] == '\0' || text[len] == ' ') && ++s_script.seen == s_script.nth) {
         s_script.found = id;
@@ -3157,16 +3123,6 @@ static bool script_key(const char *name, uint8_t *key) {
 
 static const char *const k_page_names[PAGE_COUNT] = {"frames", "commands", "info", "compare", "init", "end"};
 
-static void script_record(uint32_t id, char *buf, size_t size) {
-    if (id == FI_NONE) {
-        (void)snprintf(buf, size, "none");
-    } else if (id >= FI_NODE_BASE) {
-        (void)snprintf(buf, size, "%s", fi_node_name((fi_node_t)(id - FI_NODE_BASE)));
-    } else {
-        (void)snprintf(buf, size, "@%u", id);
-    }
-}
-
 static uint32_t frame_index(uint32_t file, uint32_t frame) {
     for (uint32_t f = 0; f < file; f++) {
         frame += s.files[f].frame_count;
@@ -3179,36 +3135,41 @@ static uint32_t frame_index(uint32_t file, uint32_t frame) {
 static bool script_value(const char *key, char *buf, size_t size) {
     static const char *const k_views[VIEW_COUNT] = {"logical", "raw", "gl"};
     if (strcmp(key, "page") == 0) {
-        (void)snprintf(buf, size, "%s", k_page_names[s.page]);
+        (void)snprintf(buf, size, "%s", k_page_names[s.at.page]);
     } else if (strcmp(key, "frame") == 0) {
-        (void)snprintf(buf, size, "%u", frame_index(s.file, s.frame));
+        (void)snprintf(buf, size, "%u", frame_index(s.at.file, s.at.frame));
     } else if (strcmp(key, "base") == 0) {
         (void)snprintf(buf, size, "%s", "none");
         if (s.base_file != FI_NONE) {
             (void)snprintf(buf, size, "%u", frame_index(s.base_file, s.base_frame));
         }
     } else if (strcmp(key, "selected") == 0) {
-        script_record(s.selected, buf, size);
+        row_name(s.at.selected, buf, size);
     } else if (strcmp(key, "anchor") == 0) {
-        script_record(s.anchor, buf, size);
+        row_name(s.at.anchor, buf, size);
     } else if (strcmp(key, "filter") == 0) {
-        (void)snprintf(buf, size, "%s", s.query.kind != FI_Q_NONE ? s.query_label : "");
+        (void)snprintf(buf, size, "%s", s.at.f.query.kind != FI_Q_NONE ? s.at.f.label : "");
     } else if (strcmp(key, "find") == 0) {
-        (void)snprintf(buf, size, "%s", s.filter);
+        (void)snprintf(buf, size, "%s", s.at.f.find);
     } else if (strcmp(key, "draws") == 0 || strcmp(key, "problems") == 0) {
-        (void)snprintf(buf, size, "%d", key[0] == 'd' ? s.draws_only : s.problems);
+        (void)snprintf(buf, size, "%d", key[0] == 'd' ? s.at.f.draws_only : s.at.f.problems);
     } else if (strcmp(key, "view") == 0) {
-        (void)snprintf(buf, size, "%s", k_views[s.view]);
+        (void)snprintf(buf, size, "%s", k_views[s.at.view]);
     } else if (strcmp(key, "range") == 0) {
-        (void)snprintf(buf, size, "%s", s.range_lo != FI_NONE ? "set" : "none");
+        (void)snprintf(buf, size, "%s", s.at.f.range_end != 0 ? "set" : "none");
     } else if (strcmp(key, "back") == 0 || strcmp(key, "fwd") == 0) {
         (void)snprintf(buf, size, "%u", key[0] == 'b' ? s.history_count : s.future_count);
     } else if (strcmp(key, "shown") == 0) {
-        (void)snprintf(buf, size, "%d", s.selected != FI_NONE && vis_index_of(s.selected) != FI_NONE);
+        (void)snprintf(buf, size, "%d", s.at.selected != FI_NONE && vis_index_of(s.at.selected) != FI_NONE);
     } else if (strcmp(key, "rows") == 0) {
         (void)snprintf(buf, size, "%u", s.vis_count);
-    } else if (strcmp(key, "status") == 0) {
-        (void)snprintf(buf, size, "%s", s.status);
+    } else if (strcmp(key, "status") == 0) { /* both lines of it */
+        hint_line(buf, size);
+        const size_t len = strlen(buf);
+        if (len + 3U < size) {
+            buf[len] = ' ';
+            keys_line(buf + len + 1U, size - len - 1U);
+        }
     } else {
         return false;
     }
@@ -3235,6 +3196,113 @@ static void script_expect(char *p) {
     }
 }
 
+/* The step's item: TEXT, then N (the N-th item whose text starts with TEXT as a word, from 1) and, for a click,
+ * the word shift. Any other word fails the step. */
+static bool script_target(const char *cmd, char *p, bool shift_ok) {
+    const char *target = script_word(&p);
+    if (target == NULL) {
+        script_fail("%s needs a text", cmd);
+        return false;
+    }
+    (void)snprintf(s_script.target, sizeof(s_script.target), "%s", target);
+    s_script.nth = 1;
+    s_script.shift = false;
+    for (const char *word = script_word(&p); word != NULL; word = script_word(&p)) {
+        char *end = NULL;
+        const unsigned long nth = strtoul(word, &end, 10);
+        if (shift_ok && strcmp(word, "shift") == 0) {
+            s_script.shift = true;
+        } else if (isdigit((unsigned char)word[0]) && *end == '\0' && nth >= 1 && nth < 100000) {
+            s_script.nth = (uint32_t)nth;
+        } else {
+            script_fail("%s %s: unexpected word %s", cmd, target, word);
+            return false;
+        }
+    }
+    s_script.seen = 0;
+    s_script.found = 0;
+    s_script.tries = 0;
+    s_script.box = (nt_ui_bbox_t){0};
+    s_script.phase = SCRIPT_FIND; /* this frame's items declare their text */
+    return true;
+}
+
+static bool script_key_step(char *p) {
+    char *spec = script_word(&p);
+    if (spec == NULL || script_word(&p) != NULL) {
+        script_fail("key needs one [alt+][ctrl+][shift+]NAME");
+        return false;
+    }
+    s_script.key_count = 0;
+    for (char *plus = strchr(spec, '+'); plus != NULL; plus = strchr(spec, '+')) {
+        *plus = '\0';
+        nt_key_t mod = NT_KEY_COUNT;
+        mod = strcmp(spec, "alt") == 0 ? NT_KEY_LALT : mod;
+        mod = strcmp(spec, "ctrl") == 0 ? NT_KEY_LCTRL : mod;
+        mod = strcmp(spec, "shift") == 0 ? NT_KEY_LSHIFT : mod;
+        if (mod == NT_KEY_COUNT || s_script.key_count == 3U) {
+            script_fail("unknown modifier %s", spec);
+            return false;
+        }
+        s_script.keys[s_script.key_count++] = (uint8_t)mod;
+        spec = plus + 1;
+    }
+    if (!script_key(spec, &s_script.keys[s_script.key_count])) {
+        script_fail("unknown key %s", spec);
+        return false;
+    }
+    s_script.key_count++;
+    for (uint32_t k = 0; k < s_script.key_count; k++) {
+        nt_input_inject((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {s_script.keys[k], true}});
+    }
+    s_script.phase = SCRIPT_KEYS_UP;
+    return true;
+}
+
+static bool script_type(char *p) {
+    const char *typed = script_word(&p);
+    if (typed == NULL || script_word(&p) != NULL) {
+        script_fail("type needs one TEXT (quote it to keep spaces)");
+        return false;
+    }
+    for (const char *c = typed; *c != '\0'; c++) {
+        if ((uint8_t)*c >= 0x80U) { /* a byte of UTF-8 is no code point */
+            script_fail("type takes ASCII text only");
+            return false;
+        }
+    }
+    for (const char *c = typed; *c != '\0'; c++) {
+        nt_input_inject((nt_input_event_t){.kind = NT_INPUT_EV_CHAR, .cp = (uint8_t)*c});
+    }
+    s_script.wait = 2;
+    return true;
+}
+
+/* The item a step found, once its box stops moving (a list may still scroll to it) and while it is on screen. */
+static bool script_found(nt_ui_bbox_t *out) {
+    const nt_ui_bbox_t box = s_script.found != 0 ? nt_ui_get_bbox(s_ctx, s_script.found) : (nt_ui_bbox_t){0};
+    const bool still = box.found && box.x == s_script.box.x && box.y == s_script.box.y && box.width == s_script.box.width;
+    s_script.box = box;
+    if (!still && ++s_script.tries < 120U) {
+        s_script.seen = 0;
+        s_script.found = 0;
+        return false;
+    }
+    const float x = box.x + (box.width * 0.5F);
+    const float y = box.y + (box.height * 0.5F);
+    if (!box.found) {
+        script_fail("no clickable item \"%s\" (#%u) on page %s: %u seen", s_script.target, s_script.nth, k_page_names[s.at.page], s_script.seen);
+    } else if (!still) {
+        script_fail("item \"%s\" (#%u) still moves after %u frames", s_script.target, s_script.nth, s_script.tries);
+    } else if (x < 0.0F || y < 0.0F || x >= s.fb_w || y >= (float)g_nt_window.fb_height) {
+        script_fail("item \"%s\" (#%u) is off screen at %.0f,%.0f", s_script.target, s_script.nth, (double)x, (double)y);
+    } else {
+        *out = box;
+        return true;
+    }
+    return false;
+}
+
 static void script_inject_mouse(nt_input_event_kind_t kind, float x, float y, uint8_t buttons) {
     nt_input_inject((nt_input_event_t){.kind = (uint8_t)kind, .mouse = {.x = x, .y = y, .buttons = buttons}});
 }
@@ -3251,35 +3319,50 @@ static void script_step(void) {
     }
     switch (s_script.phase) {
     case SCRIPT_FIND: {
-        const nt_ui_bbox_t box = s_script.found != 0 ? nt_ui_get_bbox(s_ctx, s_script.found) : (nt_ui_bbox_t){0};
-        const bool still = box.found && box.x == s_script.box.x && box.y == s_script.box.y; /* a scrolling list moves it */
-        s_script.box = box;
-        if (!still && ++s_script.tries < 120U) {
-            s_script.seen = 0;
-            s_script.found = 0;
-            return;
+        if (s_script.mode == STEP_ABSENT) { /* one frame of items is the answer */
+            if (s_script.found != 0) {
+                script_fail("item \"%s\" is on page %s", s_script.target, k_page_names[s.at.page]);
+            }
+            s_script.phase = SCRIPT_READ;
+            break;
         }
-        if (!box.found) {
-            script_fail("no clickable item \"%s\" (#%u) on page %s: %u seen", s_script.target, s_script.nth, k_page_names[s.page], s_script.seen);
+        nt_ui_bbox_t box = {0};
+        if (!script_found(&box)) {
             return;
         }
         script_inject_mouse(NT_INPUT_EV_MOUSE_MOVE, box.x + (box.width * 0.5F), box.y + (box.height * 0.5F), 0);
+        if (s_script.shift) {
+            nt_input_inject((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {NT_KEY_LSHIFT, true}});
+        }
         s_script.phase = SCRIPT_PRESS;
         return;
     }
-    case SCRIPT_PRESS:
+    case SCRIPT_PRESS: /* last frame's layout had the pointer over the item: a list clips the rows it scrolls past */
+        if (nt_ui_pointer_hot(s_ctx, 0).id != s_script.found) {
+            script_fail("item \"%s\" (#%u) is not under the pointer: clipped or covered", s_script.target, s_script.nth);
+            return;
+        }
+        if (s_script.mode == STEP_HOVER) { /* that frame declared its hint */
+            s_script.phase = SCRIPT_READ;
+            break;
+        }
         script_inject_mouse(NT_INPUT_EV_MOUSE_BUTTONS, 0.0F, 0.0F, 1);
         s_script.phase = SCRIPT_RELEASE;
         return;
-    case SCRIPT_RELEASE:
+    case SCRIPT_RELEASE: {
+        const bool again = s_script.mode == STEP_DBL;
         script_inject_mouse(NT_INPUT_EV_MOUSE_BUTTONS, 0.0F, 0.0F, 0);
-        s_script.phase = s_script.twice ? SCRIPT_PRESS : SCRIPT_READ;
-        s_script.wait = s_script.twice ? 0U : 2U;
-        s_script.twice = false;
+        s_script.mode = again ? STEP_CLICK : s_script.mode;
+        s_script.phase = again ? SCRIPT_PRESS : SCRIPT_READ;
+        s_script.wait = again ? 0U : 2U;
+        if (s_script.shift) { /* held through the release, which is the click */
+            s_script.keys[0] = NT_KEY_LSHIFT;
+            s_script.key_count = 1;
+            s_script.phase = SCRIPT_KEYS_UP;
+            s_script.wait = 0;
+        }
         return;
-    case SCRIPT_ITEMS:
-        s_script.phase = SCRIPT_READ; /* last frame printed them */
-        break;
+    }
     case SCRIPT_KEYS_UP:
         for (uint32_t k = s_script.key_count; k-- > 0;) {
             nt_input_inject((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {s_script.keys[k], false}});
@@ -3290,6 +3373,7 @@ static void script_step(void) {
     default:
         break;
     }
+    static const char *const k_steps[] = {"click", "dbl", "hover", "absent"};
     while (!s_script.done && s_script.next != NULL && *s_script.next != '\0') {
         char *line = s_script.next;
         char *end = line + strcspn(line, "\r\n");
@@ -3305,66 +3389,19 @@ static void script_step(void) {
             script_expect(p);
             continue;
         }
-        if (strcmp(cmd, "click") == 0 || strcmp(cmd, "dbl") == 0) {
-            const char *target = script_word(&p);
-            const char *nth = script_word(&p);
-            if (target == NULL) {
-                script_fail("%s needs a text", cmd);
+        for (uint32_t m = 0; m < sizeof(k_steps) / sizeof(k_steps[0]); m++) {
+            if (strcmp(cmd, k_steps[m]) == 0) {
+                s_script.mode = (int)m;
+                (void)script_target(cmd, p, m == STEP_CLICK);
                 return;
             }
-            (void)snprintf(s_script.target, sizeof(s_script.target), "%s", target);
-            s_script.nth = nth != NULL ? (uint32_t)strtoul(nth, NULL, 10) : 1U;
-            s_script.seen = 0;
-            s_script.found = 0;
-            s_script.tries = 0;
-            s_script.box = (nt_ui_bbox_t){0};
-            s_script.twice = cmd[0] == 'd';
-            s_script.phase = SCRIPT_FIND; /* this frame's items declare their text */
-            return;
         }
         if (strcmp(cmd, "key") == 0) {
-            char *spec = script_word(&p);
-            s_script.key_count = 0;
-            for (char *plus = spec != NULL ? strchr(spec, '+') : NULL; plus != NULL; plus = strchr(spec, '+')) {
-                *plus = '\0';
-                const nt_key_t mod =
-                    strcmp(spec, "alt") == 0
-                        ? NT_KEY_LALT
-                        : (strcmp(spec, "ctrl") == 0 ? NT_KEY_LCTRL : (strcmp(spec, "shift") == 0 ? NT_KEY_LSHIFT : NT_KEY_COUNT)); // NOLINT(readability-avoid-nested-conditional-operator)
-                if (mod == NT_KEY_COUNT || s_script.key_count == 3U) {
-                    script_fail("unknown modifier %s", spec);
-                    return;
-                }
-                s_script.keys[s_script.key_count++] = (uint8_t)mod;
-                spec = plus + 1;
-            }
-            if (spec == NULL || !script_key(spec, &s_script.keys[s_script.key_count])) {
-                script_fail("unknown key %s", spec != NULL ? spec : "");
-                return;
-            }
-            s_script.key_count++;
-            for (uint32_t k = 0; k < s_script.key_count; k++) {
-                nt_input_inject((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {s_script.keys[k], true}});
-            }
-            s_script.phase = SCRIPT_KEYS_UP;
+            (void)script_key_step(p);
             return;
         }
         if (strcmp(cmd, "type") == 0) {
-            const char *typed = script_word(&p);
-            for (const char *c = typed != NULL ? typed : ""; *c != '\0'; c++) {
-                nt_input_inject((nt_input_event_t){.kind = NT_INPUT_EV_CHAR, .cp = (uint8_t)*c});
-            }
-            s_script.wait = 2;
-            return;
-        }
-        if (strcmp(cmd, "items") == 0) { /* for writing a script: what this frame's clicks can find */
-            (void)printf("frame_inspector: script %s:%u: items on page %s\n", s_script.path, s_script.line, k_page_names[s.page]);
-            s_script.phase = SCRIPT_ITEMS;
-            return;
-        }
-        if (strcmp(cmd, "wait") == 0) {
-            const char *frames = script_word(&p);
-            s_script.wait = frames != NULL ? (uint32_t)strtoul(frames, NULL, 10) : 1U;
+            (void)script_type(p);
             return;
         }
         script_fail("unknown step %s", cmd);
@@ -3404,15 +3441,15 @@ static void script_load(const char *path) {
 /* The selected frame, with previous/next. */
 static void declare_frame_picker(void) {
     text("  ", &k_dim);
-    if (button("<", &k_text, false)) {
+    if (button("<", &k_text, false, "the previous frame (Ctrl+Left)")) {
         step_frame(-1);
     }
-    if (button(">", &k_text, false)) {
+    if (button(">", &k_text, false, "the next frame (Ctrl+Right)")) {
         step_frame(1);
     }
     const fi_frame_t *fr = frame_sel();
     textf(&k_head, "frame %llu", (unsigned long long)fr->view.counters.frame_sequence);
-    textf(&k_dim, "(%u/%u in %s, %s)", s.frame + 1U, s.files[s.file].frame_count, s.files[s.file].name, frame_ok(fr) && fr->view.platform == NT_GFX_CAPTURE_WEB ? "web" : "native");
+    textf(&k_dim, "(%u/%u in %s, %s)", s.at.frame + 1U, s.files[s.at.file].frame_count, s.files[s.at.file].name, frame_ok(fr) && fr->view.platform == NT_GFX_CAPTURE_WEB ? "web" : "native");
     if (frame_ok(fr)) {
         declare_banners(fr);
     }
@@ -3420,21 +3457,27 @@ static void declare_frame_picker(void) {
 
 static void declare_menu(void) {
     static const char *const k_pages[PAGE_COUNT] = {"Frames", "Commands", "Information", "Compare", "Init state", "End state"};
+    static const char *const k_page_hints[PAGE_COUNT] = {"the frames of every file",
+                                                         "the frame's records as a tree, with the selection's details",
+                                                         "the frame's numbers; each number filters Commands",
+                                                         "the frame against Compare's base frame A",
+                                                         "the GL state the frame started with",
+                                                         "the GL state the frame left"};
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = 6, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
-        if (button("Open...", &k_link, false)) {
+        if (button("Open...", &k_text, false, "open capture files")) {
             s.open_requested = true;
         }
-        if (button("< back", s.history_count > 0 ? &k_text : &k_dim, false)) {
+        if (button("< back", s.history_count > 0 ? &k_text : &k_dim, false, "return to the place before the last jump (Alt+Left)")) {
             go_back();
         }
-        if (button("fwd >", s.future_count > 0 ? &k_text : &k_dim, false)) {
+        if (button("fwd >", s.future_count > 0 ? &k_text : &k_dim, false, "undo Back (Alt+Right)")) {
             go_forward();
         }
         text("  ", &k_dim);
         for (int p = 0; p < PAGE_COUNT; p++) {
-            if (button(k_pages[p], &k_head, s.page == p) && s.file_count > 0 && s.page != p) {
-                remember();
-                s.page = p;
+            if (button(k_pages[p], &k_head, s.at.page == p, k_page_hints[p]) && s.file_count > 0) {
+                s.jump = true;
+                s.at.page = p;
             }
         }
         if (s.file_count > 0) { /* the frame and its banners give way first when the row is too narrow */
@@ -3446,27 +3489,29 @@ static void declare_menu(void) {
 }
 
 static void declare_ui(void) {
-    s.cell_seq = 0;
     s.hint[0] = '\0';
     CLAY({.id = CLAY_ID("root"),
           .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .padding = CLAY_PADDING_ALL(6), .childGap = 6},
           .backgroundColor = k_bg}) {
+        id_scope(nt_ui_id("menu"));
         declare_menu();
+        id_scope(nt_ui_id(k_page_names[s.at.page])); /* a page's items keep their ids whatever the menu shows */
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .childGap = 6}}) {
-            if (s.file_count == 0 || s.page == PAGE_FRAMES) {
+            if (s.file_count == 0 || s.at.page == PAGE_FRAMES) {
                 CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}}) { declare_frames(); }
             } else if (!frame_ok(frame_sel())) {
                 const fi_frame_t *fr = frame_sel();
                 textf(&k_bad, "frame rejected: %s at line %u:%u", fr->error != NULL ? fr->error : "?", fr->error_line, fr->error_col);
-            } else if (s.page == PAGE_COMMANDS) {
+            } else if (s.at.page == PAGE_COMMANDS) {
                 declare_tree();
+                id_scope(nt_ui_id("panel"));
                 declare_selection();
-            } else if (s.page == PAGE_INFO) {
+            } else if (s.at.page == PAGE_INFO) {
                 declare_info_page();
-            } else if (s.page == PAGE_COMPARE) {
+            } else if (s.at.page == PAGE_COMPARE) {
                 declare_compare_page();
             } else {
-                declare_frame_state(frame_sel(), s.page == PAGE_END);
+                declare_frame_state(frame_sel(), s.at.page == PAGE_END);
             }
         }
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}}}) { declare_status(); }
@@ -3503,11 +3548,16 @@ static void run_requests(void) {
     }
     if (s.copy_requested && s.file_count > 0) {
         static char out[32768];
-        const uint32_t n = copy_text(frame_sel(), out, sizeof(out));
+        uint32_t total = 0;
+        const uint32_t n = copy_text(frame_sel(), out, sizeof(out), &total);
         if (!automated) {
             nt_clipboard_set_text(out);
         }
-        (void)snprintf(s.notice, sizeof(s.notice), "copied %u record%s as capture text", n, n == 1 ? "" : "s");
+        if (n == total) {
+            (void)snprintf(s.notice, sizeof(s.notice), "copied %u record%s as capture text", n, n == 1 ? "" : "s");
+        } else { /* the clipboard text has a limit */
+            (void)snprintf(s.notice, sizeof(s.notice), "copied %u of %u records as capture text: the rest did not fit", n, total);
+        }
         s.notice_until = nt_time_now() + 3.0;
     }
     if (!automated && s.close_file != FI_NONE) {
@@ -3523,8 +3573,6 @@ static void ui_keys(void) {
     if (!nt_ui_wants_keyboard(s_ctx)) {
         s.find_editing = false;
         handle_keys();
-    } else if (s_keys.pressed[NT_KEY_ESCAPE] && s.page == PAGE_COMMANDS) {
-        clear_filters_jump(); /* Esc in the find box: the field lets go of the keys, and Esc does what it does elsewhere */
     }
 }
 
@@ -3532,6 +3580,7 @@ static void frame(void) {
     run_requests();
     nt_window_poll();
     nt_gfx_begin_frame();
+    const place_t before = s.at;
     script_step(); /* bot input before the poll publishes this frame's input */
     nt_input_poll();
     read_keys();
@@ -3572,7 +3621,7 @@ static void frame(void) {
     /* The wheel over the tracks (last frame's layout) belongs to the frame axis: the UI gets the pointer without it. */
     nt_pointer_t pointer = *frame_pointer();
     const nt_ui_bbox_t tracks = nt_ui_get_bbox(s_ctx, CLAY_ID("tracks").id);
-    const bool over = s.page == PAGE_FRAMES && tracks.found && pointer.x >= tracks.x && pointer.x < tracks.x + tracks.width && pointer.y >= tracks.y && pointer.y < tracks.y + tracks.height;
+    const bool over = s.at.page == PAGE_FRAMES && tracks.found && pointer.x >= tracks.x && pointer.x < tracks.x + tracks.width && pointer.y >= tracks.y && pointer.y < tracks.y + tracks.height;
     s.track_wheel = over && !s_keys.shift ? pointer.wheel_dy : 0.0F;
     s.track_pan = over ? pointer.wheel_dx - (s_keys.shift ? pointer.wheel_dy : 0.0F) : 0.0F;
     if (over) {
@@ -3596,6 +3645,10 @@ static void frame(void) {
     } else {
         handle_keys(); /* no UI frame while assets load: last frame's key owner is stale and nothing else owns the keys */
     }
+    if (s.jump && !same_place(&before, &s.at)) { /* a jump that changed nothing leaves no Back step */
+        push_place(&before);
+    }
+    s.jump = false;
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {k_bg.r / 255.0F, k_bg.g / 255.0F, k_bg.b / 255.0F, 1.0F}, .clear_depth = 1.0F});
     if (can_render) {
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms, sizeof(uniforms));
@@ -3678,17 +3731,18 @@ static void parse_args(int argc, char *argv[]) {
         k++;
     }
     if (k < n) {
-        filter_object(fr, named[k].kind, named[k].object);
+        char meaning[FI_ALIAS_LEN + 32U];
+        naming(fr, named[k].kind, named[k].object, meaning, sizeof(meaning));
+        apply_query((fi_query_t){.kind = FI_Q_OBJECT, .a = named[k].object, .b = named[k].kind}, meaning, 0, 0);
     } else if (object != NULL) {
         nt_log_error("frame_inspector: --object %s needs --select of a record that names an object by that field", object);
     }
     if (filter != NULL) {
-        (void)snprintf(s.filter, sizeof(s.filter), "%s", filter);
+        (void)snprintf(s.at.f.find, sizeof(s.at.f.find), "%s", filter);
         s.dirty = true;
     }
     if (select != NULL && frame_ok(fr) && record < fr->view.count) {
-        reveal(record);
-        s.page = PAGE_COMMANDS;
+        select_record(record);
     } else if (select != NULL) {
         nt_log_error("frame_inspector: frame %llu has no record %s", (unsigned long long)fr->view.counters.frame_sequence, select);
     }
@@ -3699,7 +3753,7 @@ static void parse_args(int argc, char *argv[]) {
     if (page != NULL && p == PAGE_COUNT) {
         nt_log_error("frame_inspector: unknown --page %s (frames, commands, info, compare, init, end)", page);
     } else if (page != NULL) {
-        s.page = p;
+        s.at.page = p;
     }
 }
 
@@ -3790,14 +3844,12 @@ int main(int argc, char *argv[]) {
         return run_query(argc, argv);
     }
     nt_engine_config_t config = {.app_name = "frame_inspector"};
-    s.anchor = FI_NONE;
+    s.at.anchor = FI_NONE;
     s.axis_fit = true;
     s.flash = FI_NONE;
     s.close_file = FI_NONE;
     s.hover_file = FI_NONE;
     s.base_file = FI_NONE;
-    s.range_lo = FI_NONE;
-    s.range_hi = FI_NONE;
     if (nt_engine_init(&config) != NT_OK) {
         return 1;
     }
@@ -3888,6 +3940,6 @@ int main(int argc, char *argv[]) {
     nt_fs_shutdown();
     nt_engine_shutdown();
     free(s_script.text);
-    return s_script.failed ? 1 : 0;
+    return s_script.on && (s_script.failed || !s_script.done) ? 1 : 0; /* a window closed mid-script fails it */
 }
 // #endregion

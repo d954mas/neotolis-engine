@@ -17,6 +17,7 @@ expect page=compare frame=0 base=1
 # A run of same requests unfolds the group; "fold runs" exists only then and folds it again.
 click "same requests"
 click "fold runs"
+absent "fold runs"
 click "same requests"
 click "showing what differs"
 click "showing all"

@@ -1538,7 +1538,8 @@ accepted only in the formatter's order, each at most once.
 
 `tools/frame_inspector` (native capture builds) reads capture files through this parser;
 its pages, keys and one click rule for every page are described in its `main.c`, and `--script`
-scenarios in `tests/frame_inspector` drive its window as a user would. Its `query` and `--serve` modes print the
+scenarios in `tests/frame_inspector` drive its window through the input feed (`nt_input_inject`), finding items by
+the text they show. Its `query` and `--serve` modes print the
 window's records, state and numbers (one list for both) as key-value text without a window,
 so a script or an agent reads what the window shows; the window adds its sentences. Two frames, of one
 run or of two (native and web, before and after a change), compare by number keys and by group (marker

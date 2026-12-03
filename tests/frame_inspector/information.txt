@@ -12,7 +12,7 @@ key alt+left
 
 # A number of the numbers section: draw requests.
 click 47
-expect page=commands rows=47
+expect page=commands filter="draw requests (ACCEPTED or CACHE)" rows=47
 key alt+left
 
 # Uploads by buffer: the name opens the buffer's definition, the count filters to the records naming it.
@@ -23,3 +23,15 @@ click "14 records"
 expect page=commands filter="records naming buf/frame_vertex#1" rows=14
 key alt+left
 expect page=info back=0 fwd=1
+
+# Back and Forward restore the filter of each place, not only clear it.
+click "38 merged"
+key alt+left
+key alt+right
+expect page=commands rows=38 filter="38 merged into the previous draw (no GL call)"
+key alt+left
+
+# A zero is no link; a hovered link says what it filters.
+absent 0
+hover "GL draw calls"
+expect status~"click: show its 9 records in Commands"
