@@ -870,7 +870,7 @@ typedef struct {
     double p50;
     double p75;
     double p95;
-    double p99;
+    double max;
 } pct_t;
 
 static pct_t compute_pcts(const double v[REAL_REPS]) {
@@ -890,7 +890,7 @@ static pct_t compute_pcts(const double v[REAL_REPS]) {
         .p50 = a[REAL_REPS / 2],
         .p75 = a[(REAL_REPS * 3) / 4],
         .p95 = a[(REAL_REPS * 19) / 20],
-        .p99 = a[REAL_REPS - 1],
+        .max = a[REAL_REPS - 1],
     };
 }
 
@@ -1035,6 +1035,7 @@ static pct_t real_time_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t 
     const double denom = (double)batch * (double)chars_n * denom_unit;
 
     double reps[REAL_REPS];
+    static volatile float s_real_sink;
     for (int r = 0; r < REAL_REPS; ++r) {
         const double t0 = get_time_sec();
         for (uint32_t f = 0; f < batch; ++f) {
@@ -1042,6 +1043,15 @@ static pct_t real_time_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t 
         }
         const double elapsed = get_time_sec() - t0;
         reps[r] = (elapsed * 1e9) / denom;
+        if (stage == 0) {
+            s_real_sink += rb->trk[0].t[0];
+        } else if (stage == 1) {
+            s_real_sink += rb->mixed[0].t[0];
+        } else if (stage == 2) {
+            s_real_sink += rb->model[0].r[0][3];
+        } else {
+            s_real_sink += rb->pal[0].r[0][3];
+        }
     }
     return compute_pcts(reps);
 }
@@ -1085,10 +1095,10 @@ static void unpack_nskl(const uint8_t *buf, nt_skeletal_skeleton_t *out) {
     const size_t jn = h.joint_count;
     out->rig_compat_id = (nt_hash64_t){h.rig_compat_id};
     out->joint_count = h.joint_count;
-    out->parent = (const uint16_t *)(const void *)(buf + sizeof(NtSklHeader));
-    out->subtree_end = out->parent + jn;
-    out->joint_id = (const uint32_t *)(const void *)(buf + sizeof(NtSklHeader) + (4U * jn));
-    out->rest = (const nt_skeletal_trs_t *)(const void *)(buf + sizeof(NtSklHeader) + (8U * jn));
+    out->parent = (const uint16_t *)(const void *)(buf + NT_SKL_PARENT_OFFSET);
+    out->subtree_end = (const uint16_t *)(const void *)(buf + NT_SKL_SUBTREE_END_OFFSET(jn));
+    out->joint_id = (const uint32_t *)(const void *)(buf + NT_SKL_JOINT_ID_OFFSET(jn));
+    out->rest = (const nt_skeletal_trs_t *)(const void *)(buf + NT_SKL_REST_OFFSET(jn));
 }
 
 static void unpack_nskn(const uint8_t *buf, nt_skin_binding_t *out) {
@@ -1098,8 +1108,8 @@ static void unpack_nskn(const uint8_t *buf, nt_skin_binding_t *out) {
     out->palette_count = h.palette_count;
     out->reach = h.reach;
     out->any_pose_radius = h.any_pose_radius;
-    out->inverse_bind = (const nt_skeletal_mat34_t *)(const void *)(buf + sizeof(NtSknHeader));
-    out->remap = (const uint16_t *)(const void *)(buf + sizeof(NtSknHeader) + ((size_t)h.palette_count * sizeof(nt_skeletal_mat34_t)));
+    out->inverse_bind = (const nt_skeletal_mat34_t *)(const void *)(buf + NT_SKN_INVERSE_BIND_OFFSET);
+    out->remap = (const uint16_t *)(const void *)(buf + NT_SKN_REMAP_OFFSET(h.palette_count));
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -1119,7 +1129,7 @@ static int run_real_bench(const char *pack_dir) {
 
     (void)printf("# Real-kernel benchmark (AoS 40 B, %d reps, fractional non-grid times)\n\n", REAL_REPS);
     (void)printf("## Dense synthetic spec matrix (T=1, 100%% animated T/Q/S, reversed remap)\n");
-    (void)printf("| J | C | sample p50 [IQR] p95/p99 (ns/j) | FK p50 [IQR] p95/p99 (ns/j) | palette p50 [IQR] p95/p99 (ns/e) |\n");
+    (void)printf("| J | C | sample p50 [IQR] p95/max (ns/j) | FK p50 [IQR] p95/max (ns/j) | palette p50 [IQR] p95/max (ns/e) |\n");
     (void)printf("|--:|--:|:--------------------------------|:----------------------------|:---------------------------------|\n");
 
     double exact_grid_p50 = 0.0;
@@ -1155,7 +1165,7 @@ static int run_real_bench(const char *pack_dir) {
             const pct_t pf = real_time_stage(&rb, char_set[ci], 1U, 2);
             const pct_t pp = real_time_stage(&rb, char_set[ci], 1U, 3);
             (void)printf("| %u | %u | %.2f [%.2f-%.2f] %.2f/%.2f | %.2f [%.2f-%.2f] %.2f/%.2f | %.2f [%.2f-%.2f] %.2f/%.2f |\n", (unsigned)jn, (unsigned)char_set[ci], ps.p50, ps.p25, ps.p75, ps.p95,
-                         ps.p99, pf.p50, pf.p25, pf.p75, pf.p95, pf.p99, pp.p50, pp.p25, pp.p75, pp.p95, pp.p99);
+                         ps.max, pf.p50, pf.p25, pf.p75, pf.p95, pf.max, pp.p50, pp.p25, pp.p75, pp.p95, pp.max);
             (void)fflush(stdout);
         }
 
@@ -1178,14 +1188,14 @@ static int run_real_bench(const char *pack_dir) {
 
     (void)printf("\nExact-grid fast path check (J=60, C=100, u==0 memcpy): sample p50=%.2f [%.2f-%.2f] p95=%.2f ns/j\n", exact_grid_p50, exact_grid.p25, exact_grid.p75, exact_grid.p95);
     (void)printf("\n## Mix scaling (J=60, C=1000, real nt_skeletal_mix)\n");
-    (void)printf("| T | sample p50 (ns/j) | mix p50 (ns/j) | mix/input p50 [IQR] p95/p99 (ns/(j*in)) |\n");
+    (void)printf("| T | sample p50 (ns/j) | mix p50 (ns/j) | mix/input p50 [IQR] p95/max (ns/(j*in)) |\n");
     (void)printf("|--:|------------------:|---------------:|:----------------------------------------|\n");
     {
         static const uint16_t tset[3] = {1U, 2U, 4U};
         for (int ti = 0; ti < 3; ++ti) {
             const uint16_t tn = tset[ti];
             (void)printf("| %u | %.2f | %.2f | %.2f [%.2f-%.2f] %.2f/%.2f |\n", (unsigned)tn, mix_s[ti].p50, mix_m[ti].p50, mix_m[ti].p50 / (double)tn, mix_m[ti].p25 / (double)tn,
-                         mix_m[ti].p75 / (double)tn, mix_m[ti].p95 / (double)tn, mix_m[ti].p99 / (double)tn);
+                         mix_m[ti].p75 / (double)tn, mix_m[ti].p95 / (double)tn, mix_m[ti].max / (double)tn);
         }
     }
     (void)printf("\n");

@@ -27,7 +27,9 @@ Own C17 implementation. The system is independent data plus explicit operations 
 
 Three asset types: **NSKL** Skeleton, **NANM** Clip, **NSKN** SkinBinding; MESH gains `joints`/`weights` streams. Clips are addressed by resource name hash through the existing resource API, from any pack mounted at any time; no catalog. Baked playback is produced **at runtime** (`engine/skeletal_bank`) from the same three assets by one explicit bake call into a game-owned bank; no baked asset ships in packs.
 
-Both paths will end in GPU skinning of the same mesh through **one vertex program** that always reads two frames and interpolates:
+Both paths end in GPU skinning of the same mesh through **one vertex program**
+that branches on `a_skin_alpha == 0.0` (single-frame fetch for CPU and
+grid-snapped frames, two-frame fetch + lerp for interpolated baked frames):
 
 - **CPU:** clips → sampled track poses → mix/override (additive after v1) → procedural edits/IK → FK → skinning palette → `skeletal_gpu` staging → GPU (frame1 = frame0, alpha 0).
 - **Baked:** bank (matrices per frame, baked once) → clip time → two frame origins + alpha → GPU.
@@ -212,7 +214,7 @@ nt_skeletal_bank_shutdown(&bank);                             /* destroy texture
 
 **No bake certificate.** Interpolating two baked matrices is not sampling the clip: between frames the shader lerps matrices, whose dominant term is the rotation-lerp scale shrink `cos(Δθ/2)`. No engine this design was checked against measures it (GPU Gems 3, ch. 2 "Animated Crowd Rendering", takes the nearest frame; bone-texture crowd shaders that lerp accept the shrink), so neither does this one: the bank bakes the clip's grid, the developer chose that grid's rate against the importer's CPU error report, and a nearest-frame lookup is a lookup-side option if the shrink is ever visible. Clips with travelling root translation will need higher FP16 tolerances until root-motion extraction (planned, #491).
 
-**Memory arithmetic for `desc`:** a 100-joint frame is 300 texels = 2,400 B FP16 / 4,800 B FP32; at width 2048 six frames fit per row, so 20 clips × 60 frames = 1,200 frames → 200 rows → 3.1 MiB FP16 / 6.25 MiB FP32 of texture; live-GPU bake (`width = 0` → 2048) measures ~4.8 ms FP32 / ~6.7 ms FP16 on native GL and ~2.7–5.1 ms FP32 / ~6.3–8.1 ms FP16 on WebGL2 for 100J × 1,200F, and under 0.7 ms per binding for imported characters such as KayKit Knight (41J × 268F; see `examples/skeletal_showcase/README.md`). The `nt_skeletal_bank_desc_t` defaults (`width = 0` → `min(2048, max_texture_size)`, `RGBA32F`/`RGBA16F` with `fp16_tolerance`, caller-owned `clip_storage`) are confirmed by #487; in WASM (`-sALLOW_MEMORY_GROWTH=1`), a large transient bake staging buffer permanently raises the `WebAssembly.Memory` high-water mark even after `nt_skeletal_bank_bake` frees it (`4.00 → 4.81 MiB` for 3.2 MiB FP16 vs `→ 7.56 MiB` for 6.4 MiB FP32 on 100J × 1,200F). Banks are shared by every character on the same binding; different bindings need different banks (B depends on inverse binds). Baking G plus a per-binding inverse-bind texture is a measured alternative if binding duplication dominates, changing bank layout and shader together.
+**Memory arithmetic for `desc`:** a 100-joint frame is 300 texels = 2,400 B FP16 / 4,800 B FP32; at width 2048 six frames fit per row, so 20 clips × 60 frames = 1,200 frames → 200 rows → 3,200 KiB (3.125 MiB) FP16 / 6,400 KiB (6.25 MiB) FP32 of texture (live-GPU bake timings for synthetic and imported rigs live in `examples/skeletal_showcase/README.md`). The `nt_skeletal_bank_desc_t` defaults (`width = 0` → `min(2048, max_texture_size)`, `RGBA32F`/`RGBA16F` with `fp16_tolerance`, caller-owned `clip_storage`) are confirmed by #487; in WASM (`-sALLOW_MEMORY_GROWTH=1`), a large transient bake staging buffer permanently raises the `WebAssembly.Memory` high-water mark even after `nt_skeletal_bank_bake` frees it (`4.00 → 4.81 MiB` for 3.125 MiB FP16 vs `→ 7.56 MiB` for 6.25 MiB FP32 on 100J × 1,200F). Banks are shared by every character on the same binding; different bindings need different banks (B depends on inverse binds). Baking G plus a per-binding inverse-bind texture is a measured alternative if binding duplication dominates, changing bank layout and shader together.
 
 ## CPU ↔ baked switching (planned)
 
@@ -220,12 +222,13 @@ The game stores mode and pending intent; the engine never switches by distance, 
 
 ## GPU preparation
 
-`nt_skin_palette_build(binding, model, model_count, out, capacity)` computes B without uploads. `skeletal_gpu` (`engine/skeletal_gpu`) owns **one** preallocated RGBA32F texture (NEAREST, no mips, `desc.width × desc.height` texels; `width = 0` → `min(2048, gpu_caps.max_texture_size)`, the rule of [Baked playback: runtime banks](#baked-playback-runtime-banks)) and a CPU staging buffer of the same size. Per frame: `begin_frame → reserve* → flush → all passes`.
+`nt_skin_palette_build(binding, model, model_count, out, capacity)` computes B without uploads. `skeletal_gpu` (`engine/skeletal_gpu`) provides a caller-owned pool `nt_skeletal_gpu_t` (symmetric with `nt_skeletal_bank_t`, no hidden module singleton): each initialized pool owns **one** preallocated RGBA32F texture (NEAREST, no mips, `width × height` texels; `width = 0` → `min(2048, gpu_caps.max_texture_size)`, the rule of [Baked playback: runtime banks](#baked-playback-runtime-banks)) and a CPU staging buffer of the same size, exposing read-only `.width`, `.height`, `.cursor_x`, `.cursor_y`, and `.texture`. Per frame: `begin_frame → reserve* → flush → all passes`.
 
-- `nt_skeletal_gpu_begin_frame()` resets the frame cursor to `(0, 0)`. Once per gfx frame after `nt_gfx_begin_frame`; a second call in one gfx frame asserts to prevent resetting ranges already used by this frame's draws.
-- `nt_skeletal_gpu_reserve(count, &binding)` places a frame of `3·count` texels at the cursor under the texel layout of [Baked playback: runtime banks](#baked-playback-runtime-banks) — a frame that does not fit the current row starts the next one — writes `{texture, x0, y0, x1 = x0, y1 = y0, alpha = 0}` and returns the staging pointer of that frame, which the game hands to `nt_skin_palette_build(..., out = ptr, capacity = count)`. Zero-copy: the game keeps no palette buffer, and a palette that must outlive the frame (the continuous bridge, after v1, #485) is the game's own copy. No GL call. Asserts: `count > 0`, `3·count ≤ width`, capacity (no growth, no eviction).
-- `nt_skeletal_gpu_flush()` uploads every row touched since `begin_frame` as one rectangle `(0, 0, width, rows)` through `nt_gfx_update_texture` (one call; none when nothing was reserved). The unreserved tail of the last row rides along — complete rows carry packing tails anyway and nothing reads them; `width = 3·P_max` makes every frame one row and removes both. Once per frame between the last palette write and the first pass; a second call re-uploads the same bytes.
-- `nt_skeletal_gpu_restore_gpu()` destroys and recreates the texture; staging survives but the next frame rewrites it (the frame order of [Resources and lifetimes](#resources-and-lifetimes)). A loss during it leaves the texture 0 and the next context restore calls it again; `reserve` and `flush` keep working meanwhile and upload nothing. `nt_skeletal_gpu_init` asserts on a failed staging allocation and on dimensions above `max_texture_size` (a context lost during the caps probe reports 0: `width = 0` then takes 2048, the WebGL 2 minimum); a texture creation that fails on a live context asserts.
+- `nt_skeletal_gpu_init(&gpu, &desc)` initializes a zeroed pool, allocates staging, and creates its texture. Asserts on a failed staging allocation, on dimensions above `max_texture_size` (a context lost during the caps probe reports 0: `width = 0` then takes 2048, the WebGL 2 minimum), and on texture creation failing on a live context. `nt_skeletal_gpu_shutdown(&gpu)` frees staging, destroys any valid texture, and zeroes the struct (idempotent).
+- `nt_skeletal_gpu_begin_frame(&gpu)` resets the pool's frame cursor to `(0, 0)`. Once per gfx frame after `nt_gfx_begin_frame`; a second call on the same pool in one gfx frame asserts to prevent resetting ranges already used by this frame's draws.
+- `nt_skeletal_gpu_reserve(&gpu, count, &binding)` places a frame of `3·count` texels at the cursor under the texel layout of [Baked playback: runtime banks](#baked-playback-runtime-banks) — a frame that does not fit the current row starts the next one — writes `{texture, x0, y0, x1 = x0, y1 = y0, alpha = 0}` and returns the staging pointer of that frame, which the game hands to `nt_skin_palette_build(..., out = ptr, capacity = count)`. Zero-copy: the game keeps no palette buffer, and a palette that must outlive the frame (the continuous bridge, after v1, #485) is the game's own copy. No GL call. Asserts: `count > 0`, `3·count ≤ width`, capacity (no growth, no eviction).
+- `nt_skeletal_gpu_flush(&gpu)` uploads every row touched since `begin_frame` as one rectangle `(0, 0, width, rows)` through `nt_gfx_update_texture` (one call; none when nothing was reserved). The unreserved tail of the last row rides along — complete rows carry packing tails anyway and nothing reads them; `width = 3·P_max` makes every frame one row and removes both. Once per frame between the last palette write and the first pass; a second call re-uploads the same bytes.
+- `nt_skeletal_gpu_restore_gpu(&gpu)` destroys and recreates the pool's texture; staging survives but the next frame rewrites it (the frame order of [Resources and lifetimes](#resources-and-lifetimes)). A loss during it leaves the texture 0 and the next context restore calls it again; `reserve` and `flush` keep working meanwhile and upload nothing.
 
 `nt_deformation_binding_t` lives in `engine/skin_comp/nt_deformation_binding.h` (included by `nt_skin_comp.h`, `nt_skeletal_gpu.h`, and `nt_skeletal_bank.h`); `nt_skeletal_bank_lookup` returns it directly.
 
@@ -237,7 +240,7 @@ typedef struct {
 } nt_deformation_binding_t;      /* _Static_assert(sizeof == 16) */
 ```
 
-Dynamic CPU bindings (`nt_skeletal_gpu_reserve`) are valid until the next `nt_skeletal_gpu_begin_frame` or graphics context loss; bank bindings (`nt_skeletal_bank_lookup`) survive `begin_frame` and stay valid until the next `nt_skeletal_bank_bake`, `nt_skeletal_bank_shutdown`, or graphics context loss. The game's frame order ([Resources and lifetimes](#resources-and-lifetimes): prepare before list build) keeps bindings current, and bindings carry no epoch; `skeletal_gpu` asserts only one `begin_frame` per gfx frame. Textures and assets stay alive through all consuming passes. Capacities are init parameters; overflow asserts. Identical pose+binding may share one prepared binding explicitly; no global dedup cache. Origins are separate x/y integers, not a linear index: the shader fetches with `texelFetch(ivec2)` and `nt_vertex_type_t` has no 32-bit integer attribute, so a linear index would cost the same four bytes plus a per-vertex div/mod.
+Dynamic CPU bindings (`nt_skeletal_gpu_reserve`) are valid until that pool's next `nt_skeletal_gpu_begin_frame` or graphics context loss; bank bindings (`nt_skeletal_bank_lookup`) survive `begin_frame` and stay valid until the next `nt_skeletal_bank_bake`, `nt_skeletal_bank_shutdown`, or graphics context loss. The game's frame order ([Resources and lifetimes](#resources-and-lifetimes): prepare before list build) keeps bindings current, and bindings carry no epoch; each `nt_skeletal_gpu_t` asserts only one `begin_frame` per gfx frame. Textures and assets stay alive through all consuming passes. Capacities are init parameters; overflow asserts. Identical pose+binding may share one prepared binding explicitly; no global dedup cache. Origins are separate x/y integers, not a linear index: the shader fetches with `texelFetch(ivec2)` and `nt_vertex_type_t` has no 32-bit integer attribute, so a linear index would cost the same four bytes plus a per-vertex div/mod.
 
 **`skin_comp`** (`engine/skin_comp`) stores one by-value `nt_deformation_binding_t` per entity in the `mesh_comp` pattern (`init/shutdown/add/has/remove`, `nt_skin_comp_handle(entity)` asserts presence; `nt_skin_comp_view()` returns the sparse indices and dense bindings like the transform and drawable views — pointers borrowed until shutdown; `count`, the sparse mapping and dense order change on add/remove). `add` starts from the zero binding; drawing it is the renderer's assert ([Renderer](#renderer)). Swap-and-pop moves the 16 B value; `remove` frees nothing — the texture is borrowed. Under `NT_INTROSPECT_ENABLED` the component describes its texture handle, origins and alpha like the other render components, so a devapi bot can spot an entity left on the zero binding.
 
@@ -261,15 +264,16 @@ nearest-frame crowd lookups fetch only `a_skin_frames.xy` (12 texel fetches for
 4 joints), while interpolated bank frames (`a_skin_alpha != 0.0`) fetch both
 frame origins and lerp the blended 3×4 matrix (24 texel fetches). Because all
 vertices of a skinned mesh instance share the same `a_skin_alpha`, SIMD waves
-remain uniform across both pure and mixed draws. There is still one vertex
-program per pass and no program kind, per-run mode uniform, material pair or
-kind↔program validator: every material submitted here implements the documented
-shader ABI. `assets/shaders/common/skin.glsl` declares the skin, world and color
-inputs and owns the shared fetch, blend and guarded-vector functions. Skinned
-vertex shaders include it instead of the static renderer's `common/instance.glsl`;
-it reads `joints`/`weights` at `NT_LOC_JOINTS`/`NT_LOC_WEIGHTS`, the locations
-skinned stream layouts must give those streams (the builder does not check
-names), and the instance head at `NT_INST_LOC_*` from `nt/locations.glsl`
+remain mostly uniform (only waves straddling an instance boundary in mixed draws
+can diverge). There is still one vertex program per pass and no program kind,
+per-run mode uniform, material pair or kind↔program validator: every material
+submitted here implements the documented shader ABI. `assets/shaders/common/skin.glsl`
+declares the skin, world and color inputs and owns the shared fetch, blend and
+guarded-vector functions. Skinned vertex shaders include it instead of the static
+renderer's `common/instance.glsl`; it reads `joints`/`weights` at
+`NT_LOC_JOINTS`/`NT_LOC_WEIGHTS`, the locations skinned stream layouts must give
+those streams (the builder does not check names), and the instance head at
+`NT_INST_LOC_*` from `nt/locations.glsl`
 ([shader, Attribute locations](../render/shader.md#attribute-locations)), and
 the mesh's vertex input feeds every stream at its pack location; no material
 maps them. The instance offsets stay the renderer's implementation. A shader
@@ -278,11 +282,11 @@ through the plain instance layout and `nt_mesh_renderer_draw_list`. The program'
 non-sampler uniforms must fit the backend's 16-entry cache. Measured in #487
 (`malioc` Mali-G76, Chromium WebGL2 ANGLE D3D11 Intel UHD, native GL RTX 4080;
 see `examples/skeletal_showcase/README.md`), the single-program `alpha == 0.0`
-fast path captures −24 % on WebGL2 vertex-bound `alpha == 0` (−21 % mixed 50/50)
-and −33 % static cycles on Mali-G76 without a second program; a dedicated
-1-fetch program is warranted only if a sustained mobile-phone ABBA run later
-shows > 10 % skinned-pass and > 0.5 ms absolute regression against a 1-fetch
-variant.
+fast path captures −24 % on WebGL2 vertex-bound `alpha == 0` (−21 % mixed 50/50,
++1.8 % on `alpha > 0`) and −33 % shortest-path static cycles on Mali-G76 (with
+8 B stack spill) without a second program; a dedicated 1-fetch program is
+warranted only if a sustained mobile-phone ABBA run later shows > 10 %
+skinned-pass and > 0.5 ms absolute regression against a 1-fetch variant.
 
 **Sampler set.** The program samples `u_skin_matrices` as a `highp sampler2D`;
 the material does not declare it and declares only its surface textures, within
@@ -510,13 +514,16 @@ glTF is the normative source reference; import selects the canonical rig (skin/n
 - Kernels retain no inputs and keep no mutable global evaluation state; concurrent calls (if a game ever schedules them) need immutable shared inputs, disjoint outputs/workspaces and caller synchronization — no engine job system, staging reservation or atomics exist or are planned.
 
 v1 composition checks without LTO (`tests/submodule/skeletal`,
-`scripts/check_skeletal_composition.py`, run in `check.sh --push` and CI
-`wasm-release`) verify five link configurations: `skeletal_none` (zero
-animation symbols, `skeletal_assets` included), `skeletal_cpu` (headless
-`nt_skeletal` without `resource`/`gfx`/renderer), `skeletal_cpu_render` (no
-`skeletal_bank`), `skeletal_baked_render` (no `skeletal_gpu`/`skeletal_assets`),
-and `skeletal_full`. Extensions add CPU + IK (#481) and CPU + retarget (#483).
-A bank-only character allocates no PoseInstance.
+`scripts/check_skeletal_composition.py`, run in `check.sh --push` for native
+execution + archive `llvm-nm` boundary checks and in CI `wasm-release` for full
+WASM symbol-map isolation + `.wasm.gz` measurement) verify five link
+configurations: `skeletal_none` (zero animation symbols, `skeletal_assets`
+included), `skeletal_cpu` (headless `nt_skeletal` without
+`resource`/`gfx`/renderer), `skeletal_cpu_render` (no `skeletal_bank`),
+`skeletal_baked_render` (no `skeletal_gpu`/`skeletal_assets`, and no
+`mix`/`override`/`clip_decode`), and `skeletal_full`. Extensions add CPU + IK
+(#481) and CPU + retarget (#483). A bank-only character allocates no
+PoseInstance.
 
 ## Verification
 

@@ -58,7 +58,7 @@ static draw_list_fn volatile s_draw_skinned = nt_mesh_renderer_draw_list_skinned
 #endif
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
 typedef uint32_t (*act_fn)(const uint8_t *, uint32_t);
-typedef void (*gpu_flush_fn)(void);
+typedef void (*gpu_flush_fn)(nt_skeletal_gpu_t *);
 static act_fn volatile s_act_skel = nt_skeletal_assets_activate_skeleton;
 static act_fn volatile s_act_skin = nt_skeletal_assets_activate_skin_binding;
 static act_fn volatile s_act_clip = nt_skeletal_assets_activate_clip;
@@ -92,8 +92,13 @@ static float run_cpu_witness(double dt) {
     };
 
     nt_skeletal_skeleton_t skel = {.parent = parent, .subtree_end = subtree_end, .joint_id = joint_id, .rest = rest, .joint_count = 2};
+#if NT_SKEL_COMP_MODE == 1
     uint8_t rig_scratch[NT_SKELETAL_RIG_ID_BYTES(2)];
     skel.rig_compat_id = nt_skeletal_rig_compat_id(&skel, rig_scratch, sizeof rig_scratch);
+#else
+    /* Packed-asset runtime builds read rig_compat_id from NSKL/NSKN/NANM headers. */
+    skel.rig_compat_id = (nt_hash64_t){0x123456789ABCDEF0ULL};
+#endif
 
     const nt_skeletal_clip_t clip = {
         .rig_compat_id = skel.rig_compat_id,
@@ -134,14 +139,15 @@ static float run_cpu_witness(double dt) {
 #endif
 
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
-    nt_skeletal_gpu_init(&(nt_skeletal_gpu_desc_t){.width = 16, .height = 2});
-    nt_skeletal_gpu_begin_frame();
+    nt_skeletal_gpu_t gpu = {0};
+    nt_skeletal_gpu_init(&gpu, &(nt_skeletal_gpu_desc_t){.width = 16, .height = 2});
+    nt_skeletal_gpu_begin_frame(&gpu);
     nt_deformation_binding_t def = {0};
-    nt_skeletal_mat34_t *dst = nt_skeletal_gpu_reserve(2U, &def);
+    nt_skeletal_mat34_t *dst = nt_skeletal_gpu_reserve(&gpu, 2U, &def);
     s_palette(&binding, model, 2U, dst, 2U);
-    s_gpu_flush();
+    s_gpu_flush(&gpu);
     sum += (float)def.x0 + def.alpha + dst[1].r[0][3];
-    nt_skeletal_gpu_shutdown();
+    nt_skeletal_gpu_shutdown(&gpu);
 #endif
 
 #if NT_SKEL_COMP_MODE == 3 || NT_SKEL_COMP_MODE == 4
@@ -176,8 +182,9 @@ int main(int argc, char **argv) {
     }
     nt_gfx_desc_t gfx = nt_gfx_desc_defaults();
     nt_gfx_init(&gfx);
-    /* nt_gfx_stub creates no GPU textures; model a headless lost-context state so
-     * skeletal_gpu and skeletal_bank execute their full CPU staging/bake paths. */
+    /* nt_gfx_stub returns invalid texture handles; lost-context state lets
+     * skeletal_gpu exercise staging/reserve and lets skeletal_bank run Pass 1
+     * layout + lookup while keeping Pass 2 linked without GPU textures. */
     g_nt_gfx.initialized = true;
     g_nt_gfx.context_lost = true;
     g_nt_gfx.gpu_caps.max_texture_size = 2048U;
@@ -210,7 +217,9 @@ int main(int argc, char **argv) {
 #if NT_SKEL_COMP_MODE >= 2
     (void)nt_skin_comp_add(e);
 #endif
-    nt_transform_comp_set_position(e, (float)dt, 0.0F, 0.0F);
+    /* Mode 0 varies via transform_comp; skeletal modes fix the transform so dt
+     * must flow through skeletal evaluation to produce distinct checksums. */
+    nt_transform_comp_set_position(e, (NT_SKEL_COMP_MODE == 0) ? (float)dt : 1.0F, 0.0F, 0.0F);
     nt_transform_comp_update();
     sum += nt_transform_comp_world_matrix(e)[12];
 #endif

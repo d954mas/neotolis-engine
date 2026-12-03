@@ -14,21 +14,19 @@
 
 #define TEXEL_FLOATS 4U
 
-static bool s_gpu_up;
+static nt_skeletal_gpu_t s_gpu;
 
 void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
     nt_gfx_begin_frame();
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 8});
     nt_skin_comp_init(&(nt_skin_comp_desc_t){.capacity = 4});
-    s_gpu_up = false;
+    memset(&s_gpu, 0, sizeof(s_gpu));
 }
 
 void tearDown(void) {
     nt_assert_handler = NULL;
-    if (s_gpu_up) {
-        nt_skeletal_gpu_shutdown();
-    }
+    nt_skeletal_gpu_shutdown(&s_gpu);
     nt_skin_comp_shutdown();
     nt_entity_shutdown();
     nt_gfx_shutdown();
@@ -38,13 +36,10 @@ void tearDown(void) {
 static void next_frame(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame();
-    nt_skeletal_gpu_begin_frame();
+    nt_skeletal_gpu_begin_frame(&s_gpu);
 }
 
-static void gpu_init(uint16_t width, uint16_t height) {
-    nt_skeletal_gpu_init(&(nt_skeletal_gpu_desc_t){.width = width, .height = height});
-    s_gpu_up = true;
-}
+static void gpu_init(uint16_t width, uint16_t height) { nt_skeletal_gpu_init(&s_gpu, &(nt_skeletal_gpu_desc_t){.width = width, .height = height}); }
 
 /* Fills B[p] with a pattern unique per (p, row, column). */
 static void fill_frame(nt_skeletal_mat34_t *frame, uint16_t count, float base) {
@@ -111,14 +106,14 @@ static void test_init_width_zero_with_unknown_caps_takes_the_default(void) {
     g_nt_gfx.gpu_caps.max_texture_size = max_size;
     nt_deformation_binding_t b;
     next_frame();
-    TEST_ASSERT_NOT_NULL(nt_skeletal_gpu_reserve(600, &b)); /* 1800 texels need the 2048 default */
+    TEST_ASSERT_NOT_NULL(nt_skeletal_gpu_reserve(&s_gpu, 600, &b)); /* 1800 texels need the 2048 default */
     nt_gfx_fake_set_context_lost(false);
 }
 
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
 static void test_init_rejects_zero_height(void) {
     nt_test_assert_install();
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_init(&(nt_skeletal_gpu_desc_t){.width = 12, .height = 0}));
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_init(&s_gpu, &(nt_skeletal_gpu_desc_t){.width = 12, .height = 0}));
 }
 #endif
 // #endregion
@@ -130,9 +125,9 @@ static void test_reserve_packs_frames_row_major_without_spanning(void) {
     nt_deformation_binding_t a;
     nt_deformation_binding_t b;
     nt_deformation_binding_t c;
-    nt_skeletal_mat34_t *fa = nt_skeletal_gpu_reserve(2, &a);
-    nt_skeletal_mat34_t *fb = nt_skeletal_gpu_reserve(2, &b);
-    nt_skeletal_mat34_t *fc = nt_skeletal_gpu_reserve(1, &c);
+    nt_skeletal_mat34_t *fa = nt_skeletal_gpu_reserve(&s_gpu, 2, &a);
+    nt_skeletal_mat34_t *fb = nt_skeletal_gpu_reserve(&s_gpu, 2, &b);
+    nt_skeletal_mat34_t *fc = nt_skeletal_gpu_reserve(&s_gpu, 1, &c);
 
     TEST_ASSERT_EQUAL_UINT16(0, a.x0);
     TEST_ASSERT_EQUAL_UINT16(0, a.y0);
@@ -162,7 +157,7 @@ static void test_reserve_packs_frames_row_major_without_spanning(void) {
     memcpy(fa, ea, sizeof(ea));
     memcpy(fb, eb, sizeof(eb));
     memcpy(fc, ec, sizeof(ec));
-    nt_skeletal_gpu_flush();
+    nt_skeletal_gpu_flush(&s_gpu);
     assert_frame_at(12, &a, ea, 2);
     assert_frame_at(12, &b, eb, 2);
     assert_frame_at(12, &c, ec, 1);
@@ -174,8 +169,8 @@ static void test_reserve_wraps_a_frame_that_does_not_fit_the_row(void) {
     next_frame();
     nt_deformation_binding_t a;
     nt_deformation_binding_t b;
-    (void)nt_skeletal_gpu_reserve(2, &a);
-    (void)nt_skeletal_gpu_reserve(1, &b);
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 2, &a);
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b);
     TEST_ASSERT_EQUAL_UINT16(0, b.x0);
     TEST_ASSERT_EQUAL_UINT16(1, b.y0);
 }
@@ -184,9 +179,9 @@ static void test_begin_frame_resets_the_cursor(void) {
     gpu_init(12, 2);
     next_frame();
     nt_deformation_binding_t a;
-    (void)nt_skeletal_gpu_reserve(3, &a);
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 3, &a);
     next_frame();
-    (void)nt_skeletal_gpu_reserve(1, &a);
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &a);
     TEST_ASSERT_EQUAL_UINT16(0, a.x0);
     TEST_ASSERT_EQUAL_UINT16(0, a.y0);
 }
@@ -205,9 +200,9 @@ static void test_palette_build_writes_into_the_reserved_frame(void) {
 
     next_frame();
     nt_deformation_binding_t b;
-    nt_skeletal_mat34_t *frame = nt_skeletal_gpu_reserve(2, &b);
+    nt_skeletal_mat34_t *frame = nt_skeletal_gpu_reserve(&s_gpu, 2, &b);
     nt_skin_palette_build(&binding, model, 2, frame, 2);
-    nt_skeletal_gpu_flush();
+    nt_skeletal_gpu_flush(&s_gpu);
     assert_frame_at(12, &b, inverse_bind, 2);
 }
 // #endregion
@@ -226,9 +221,9 @@ static void test_flush_uploads_touched_rows_as_one_rectangle(void) {
     gpu_init(12, 3);
     next_frame();
     nt_deformation_binding_t b;
-    (void)nt_skeletal_gpu_reserve(4, &b); /* row 0 exactly */
-    (void)nt_skeletal_gpu_reserve(1, &b); /* row 1, 3 texels */
-    nt_skeletal_gpu_flush();
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 4, &b); /* row 0 exactly */
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b); /* row 1, 3 texels */
+    nt_skeletal_gpu_flush(&s_gpu);
     assert_one_full_width_rect(12, 2);
 }
 
@@ -236,9 +231,9 @@ static void test_flush_exactly_filled_rows_adds_no_row(void) {
     gpu_init(6, 3);
     next_frame();
     nt_deformation_binding_t b;
-    (void)nt_skeletal_gpu_reserve(2, &b);
-    (void)nt_skeletal_gpu_reserve(2, &b);
-    nt_skeletal_gpu_flush();
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 2, &b);
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 2, &b);
+    nt_skeletal_gpu_flush(&s_gpu);
     assert_one_full_width_rect(6, 2);
 }
 
@@ -246,10 +241,10 @@ static void test_flush_twice_re_uploads_the_same_rectangle(void) {
     gpu_init(12, 2);
     next_frame();
     nt_deformation_binding_t b;
-    (void)nt_skeletal_gpu_reserve(1, &b);
-    nt_skeletal_gpu_flush();
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b);
+    nt_skeletal_gpu_flush(&s_gpu);
     assert_one_full_width_rect(12, 1);
-    nt_skeletal_gpu_flush();
+    nt_skeletal_gpu_flush(&s_gpu);
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_update_texture_count());
     nt_gfx_fake_update_texture_rect_t first = nt_gfx_fake_update_texture_rect_at(0);
     nt_gfx_fake_update_texture_rect_t second = nt_gfx_fake_update_texture_rect_at(1);
@@ -259,7 +254,7 @@ static void test_flush_twice_re_uploads_the_same_rectangle(void) {
 static void test_flush_of_an_empty_frame_uploads_nothing(void) {
     gpu_init(12, 2);
     next_frame();
-    nt_skeletal_gpu_flush();
+    nt_skeletal_gpu_flush(&s_gpu);
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_update_texture_count());
 }
 // #endregion
@@ -269,9 +264,9 @@ static void test_restore_recreates_the_texture_and_new_bindings_use_it(void) {
     gpu_init(12, 2);
     next_frame();
     nt_deformation_binding_t before;
-    (void)nt_skeletal_gpu_reserve(1, &before);
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &before);
 
-    nt_skeletal_gpu_restore_gpu();
+    nt_skeletal_gpu_restore_gpu(&s_gpu);
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_texture_destroy_count());
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_texture_create_count());
     nt_texture_desc_t d = nt_gfx_fake_last_texture_desc();
@@ -281,13 +276,13 @@ static void test_restore_recreates_the_texture_and_new_bindings_use_it(void) {
 
     next_frame();
     nt_deformation_binding_t after;
-    (void)nt_skeletal_gpu_reserve(1, &after);
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &after);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, after.texture.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(before.texture.id, after.texture.id);
 }
 
 static void test_restore_when_inactive_is_a_no_op(void) {
-    nt_skeletal_gpu_restore_gpu();
+    nt_skeletal_gpu_restore_gpu(&s_gpu);
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_texture_create_count());
 }
 
@@ -295,20 +290,20 @@ static void test_restore_when_inactive_is_a_no_op(void) {
 static void test_a_loss_during_restore_is_retried_by_the_next_one(void) {
     gpu_init(12, 2);
     nt_gfx_fake_set_context_lost(true);
-    nt_skeletal_gpu_restore_gpu();
+    nt_skeletal_gpu_restore_gpu(&s_gpu);
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
     nt_deformation_binding_t b;
     next_frame();
-    TEST_ASSERT_NOT_NULL(nt_skeletal_gpu_reserve(1, &b));
+    TEST_ASSERT_NOT_NULL(nt_skeletal_gpu_reserve(&s_gpu, 1, &b));
     TEST_ASSERT_EQUAL_UINT32(0, b.texture.id);
     const uint32_t uploads = nt_gfx_fake_update_texture_count();
-    nt_skeletal_gpu_flush();
+    nt_skeletal_gpu_flush(&s_gpu);
     TEST_ASSERT_EQUAL_UINT32(uploads, nt_gfx_fake_update_texture_count());
     nt_gfx_fake_set_context_lost(false);
     next_frame();
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
-    nt_skeletal_gpu_restore_gpu();
-    (void)nt_skeletal_gpu_reserve(1, &b);
+    nt_skeletal_gpu_restore_gpu(&s_gpu);
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, b.texture.id);
 }
 // #endregion
@@ -332,9 +327,9 @@ static void test_skin_comp_swap_and_pop_keeps_every_remaining_value(void) {
     nt_skin_comp_add(e2);
     /* Live bindings from the module, so a destroy in remove would reach the fake. */
     next_frame();
-    (void)nt_skeletal_gpu_reserve(1, nt_skin_comp_handle(e0));
-    (void)nt_skeletal_gpu_reserve(1, nt_skin_comp_handle(e1));
-    (void)nt_skeletal_gpu_reserve(1, nt_skin_comp_handle(e2));
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, nt_skin_comp_handle(e0));
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, nt_skin_comp_handle(e1));
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, nt_skin_comp_handle(e2));
     nt_skin_comp_handle(e1)->alpha = 0.5F;
     nt_skin_comp_handle(e2)->alpha = 0.75F;
     nt_deformation_binding_t b1 = *nt_skin_comp_handle(e1);
@@ -372,11 +367,11 @@ static void test_skin_comp_holds_a_reserved_binding_by_value(void) {
     nt_entity_t e = nt_entity_create();
     nt_skin_comp_add(e);
     next_frame();
-    (void)nt_skeletal_gpu_reserve(2, nt_skin_comp_handle(e));
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 2, nt_skin_comp_handle(e));
     TEST_ASSERT_EQUAL_UINT16(0, nt_skin_comp_handle(e)->x0);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_skin_comp_handle(e)->texture.id);
     nt_deformation_binding_t b;
-    (void)nt_skeletal_gpu_reserve(1, &b);
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b);
     TEST_ASSERT_EQUAL_UINT16(6, b.x0);
 }
 // #endregion
@@ -388,7 +383,7 @@ static void test_reserve_rejects_zero_count(void) {
     next_frame();
     nt_deformation_binding_t b;
     nt_test_assert_install();
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(0, &b));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(&s_gpu, 0, &b));
 }
 
 static void test_reserve_rejects_a_frame_wider_than_the_texture(void) {
@@ -396,15 +391,15 @@ static void test_reserve_rejects_a_frame_wider_than_the_texture(void) {
     next_frame();
     nt_deformation_binding_t b;
     nt_test_assert_install();
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(5, &b));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(&s_gpu, 5, &b));
 }
 
 static void test_second_begin_frame_in_one_gfx_frame_asserts(void) {
     gpu_init(12, 1);
     next_frame();
-    nt_skeletal_gpu_flush();
+    nt_skeletal_gpu_flush(&s_gpu);
     nt_test_assert_install();
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_begin_frame());
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_begin_frame(&s_gpu));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "twice in one gfx frame"));
 }
 
@@ -417,7 +412,7 @@ static void test_restore_asserts_on_a_width_the_restored_context_rejects(void) {
     next_frame();
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     nt_test_assert_install();
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_restore_gpu());
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_restore_gpu(&s_gpu));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "max_texture_size"));
 }
 
@@ -425,18 +420,46 @@ static void test_reserve_asserts_when_the_texture_is_full(void) {
     gpu_init(6, 1);
     next_frame();
     nt_deformation_binding_t b;
-    (void)nt_skeletal_gpu_reserve(2, &b);
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 2, &b);
     nt_test_assert_install();
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(1, &b));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b));
 }
 #endif
 // #endregion
+
+static void test_two_independent_pools_coexist(void) {
+    nt_skeletal_gpu_t pool_a = {0};
+    nt_skeletal_gpu_t pool_b = {0};
+    nt_skeletal_gpu_init(&pool_a, &(nt_skeletal_gpu_desc_t){.width = 12, .height = 2});
+    nt_skeletal_gpu_init(&pool_b, &(nt_skeletal_gpu_desc_t){.width = 24, .height = 1});
+    TEST_ASSERT_EQUAL_UINT16(12, pool_a.width);
+    TEST_ASSERT_EQUAL_UINT16(24, pool_b.width);
+    TEST_ASSERT_NOT_EQUAL_UINT32(pool_a.texture.id, pool_b.texture.id);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    nt_skeletal_gpu_begin_frame(&pool_a);
+    nt_skeletal_gpu_begin_frame(&pool_b);
+    nt_deformation_binding_t ba;
+    nt_deformation_binding_t bb;
+    (void)nt_skeletal_gpu_reserve(&pool_a, 2, &ba);
+    (void)nt_skeletal_gpu_reserve(&pool_b, 3, &bb);
+    TEST_ASSERT_EQUAL_UINT32(pool_a.texture.id, ba.texture.id);
+    TEST_ASSERT_EQUAL_UINT32(pool_b.texture.id, bb.texture.id);
+    TEST_ASSERT_EQUAL_UINT16(6, pool_a.cursor_x);
+    TEST_ASSERT_EQUAL_UINT16(9, pool_b.cursor_x);
+    nt_skeletal_gpu_flush(&pool_a);
+    nt_skeletal_gpu_flush(&pool_b);
+    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_update_texture_count());
+    nt_skeletal_gpu_shutdown(&pool_b);
+    nt_skeletal_gpu_shutdown(&pool_a);
+}
 
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_init_creates_one_nearest_rgba32f_texture);
     RUN_TEST(test_init_width_zero_is_min_2048_max_texture_size);
     RUN_TEST(test_init_width_zero_with_unknown_caps_takes_the_default);
+    RUN_TEST(test_two_independent_pools_coexist);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_init_rejects_zero_height);
 #endif

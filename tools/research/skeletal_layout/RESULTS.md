@@ -229,10 +229,10 @@ the dense synthetic spec matrix (`J ∈ {30, 60, 100}`, `C ∈ {1, 100, 1000}`,
 - **Compilers / runtimes:** Clang 23.1.6 (`native-release`, `-O3 -DNDEBUG`,
   `NT_ASSERT_MODE=1` TRAP, `NT_SKELETAL_CHECKS=0`); Emscripten 7.0.0 (`-O3`,
   scalar and `-msimd128`) executed in Node v26.13.1.
-- **Method:** 21 repetitions (reporting `p50 [IQR] p95/p99`), guaranteed
-  interior fractional non-grid sample times (`(i + 0.37) * dt`) so the `u == 0`
-  exact-grid `memcpy` fast path is not accidentally benchmarked, plus one
-  explicit exact-grid check.
+- **Method:** 21 repetitions (reporting `p50 [IQR]`, with `p95/max` printed by
+  the tool), deterministic hash-spaced interior fractional non-grid sample times
+  (`u ∈ [0.23, 0.74)` per character/frame) so the `u == 0` exact-grid `memcpy`
+  fast path is not accidentally benchmarked, plus one explicit exact-grid check.
 
 ### Dense synthetic spec matrix (`T=1`, 100% animated T/Q/S, reversed remap)
 
@@ -252,7 +252,10 @@ Units: `sample` and `FK` in **ns/joint**; `palette` in **ns/palette entry** (`p5
 
 Exact-grid fast-path check (`J=60, C=100, u == 0` memcpy): **2.04 [2.02–2.09] ns/j**
 native (2.7x faster than fractional `5.49 ns/j`), **2.52 [2.50–2.55] ns/j** WASM
-scalar, **2.57 [2.56–2.60] ns/j** WASM simd128.
+scalar, **2.57 [2.56–2.60] ns/j** WASM simd128. On `C=1` WASM batches, short
+loop timing exhibits wider tails (`p95/max` up to `13.10/13.54` scalar and
+`11.90/15.53` simd128 on `J=30, C=1`), while `C=100` and `C=1000` IQRs stay
+tight.
 
 ### Mix scaling (`J=60, C=1000`, real `nt_skeletal_sample` + `nt_skeletal_mix`)
 
@@ -262,8 +265,10 @@ scalar, **2.57 [2.56–2.60] ns/j** WASM simd128.
 | 2 | 10.92 | 3.66 [3.49–3.68] | 13.42 | 5.04 [4.92–5.12] | 12.83 | 4.86 [4.73–4.91] |
 | 4 | 27.20 | 3.58 [3.48–3.67] | 27.96 | 4.72 [4.70–4.81] | 29.45 | 4.61 [4.56–4.86] |
 
-At `T=4, C=1000` the 4 × 1000 × 60 × 40 B = 9.6 MB pose working set spills out of
-L2 into L3, raising per-track sample cost from `5.65` to `6.80 ns/j/track`.
+At `C=1000, J=60`, even `T=1` (`2.4 MB` pose array) and `T=2` (`4.8 MB`) exceed
+the i9-14900HX 2 MiB per-core L2 cache; scaling to `T=4` (`9.6 MB` pose working
+set) increases L3/bandwidth pressure and raises per-track sample cost from
+`5.65` to `6.80 ns/j/track`.
 
 ### Real imported sparse clips (decoded `NANM`, `C=100`, fractional non-grid times)
 
@@ -272,7 +277,9 @@ L2 into L3, raising per-track sample cost from `5.65` to `6.80 ns/j/track`.
 | Fox Walk | 25 | 24 | 1/20/0 | 7,018 | 3.21 / 7.90 / 2.80 | 4.05 / 9.46 / 6.16 | 3.76 / 8.39 / 3.22 |
 | CesiumMan | 21 | 19 | 19/19/19 | 38,194 | 5.38 / 7.66 / 2.91 | 6.91 / 10.11 / 7.06 | 6.27 / 8.07 / 3.33 |
 | Knight Run (body) | 41 | 41 | 1/22/0 | 10,786 | 2.11 / 10.47 / 2.73 | 3.44 / 13.93 / 6.78 | 2.65 / 11.05 / 3.15 |
-| Knight Run (clothes) | 41 | 41 | 1/22/0 | 10,786 | 2.10 / 10.32 / 2.72 | 3.15 / 14.34 / 9.24 | 2.61 / 11.97 / 3.16 |
+| Knight Run (clothes) | 41 | 41 | 1/22/0 | 10,786 | 2.10 / 10.32 / 2.72 | 3.15 / 14.34 / 9.24* | 2.61 / 11.97 / 3.16 |
+
+*\*The `9.24 ns/e` WASM scalar clothes reading is a run-to-run outlier versus `6.78 ns/e` on the same-size `41`-entry body binding; the steady scalar-to-simd128 palette speedup is ~2×.*
 
 ### Codegen inspection (`llvm-objdump` / `wasm-dis`) and takeaways for #492
 
@@ -284,10 +291,10 @@ L2 into L3, raising per-track sample cost from `5.65` to `6.80 ns/j/track`.
   (`palette`: 47 vec / 12 scalar; `FK`: 88 / 82; `sample`: 49 / 58; `mix`: 93 / 42).
   Under WASM `-msimd128`, LLVM SLP-vectorizes `nt_skeletal_mat34_mul` inside
   `nt_skin_palette_build` (`33 v128 / 9 f32`), cutting palette build time nearly
-  in half (`5.88 → 3.03 ns/e` at `J=60, C=100`; Knight body `6.78 → 3.15 ns/e`,
-  clothes `9.24 → 3.16 ns/e`). `FK` gains ~10% (`53 v128 / 53 f32`), while
-  `sample` (`24 v128 / 56 f32`) and `mix` (`17 v128 / 74 f32`) stay mostly scalar —
-  explicit SIMD work in #492 should focus on `sample`, `mix`, and `FK`.
+  in half (`5.88 → 3.03 ns/e` at `J=60, C=100`; Knight body `6.78 → 3.15 ns/e`).
+  `FK` gains ~10% (`53 v128 / 53 f32`), while `sample` (`24 v128 / 56 f32`) and
+  `mix` (`17 v128 / 74 f32`) stay mostly scalar — explicit SIMD work in #492
+  should focus on `sample`, `mix`, and `FK`.
 - **Hierarchy depth dominates real FK:** Knight (`41` joints, deep serial spine/limb
   chains) runs `FK` at `10.47 ns/j` native vs `7.5–7.9 ns/j` on synthetic/Fox/CesiumMan
   (+35%), while sparse channel coding cuts Knight `sample` to `2.11 ns/j` (vs

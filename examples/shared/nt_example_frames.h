@@ -22,6 +22,8 @@ static inline void nt_example_frames_init(int argc, char **argv) {
     (void)argv;
 }
 static inline bool nt_example_frames_on(void) { return false; }
+static inline bool nt_example_frames_measuring(void) { return false; }
+static inline bool nt_example_frames_is_last(void) { return false; }
 static inline void nt_example_frames_begin(void) {}
 static inline void nt_example_frames_end(bool ready) { (void)ready; }
 
@@ -74,6 +76,10 @@ static inline void nt_example_frames_init(int argc, char **argv) {
 
 /* Live input would make runs differ, so examples skip input polling under the tool. */
 static inline bool nt_example_frames_on(void) { return s_example_frames.frames != 0; }
+/* True during the measured window (after warmup), before nt_example_frames_end increments done. */
+static inline bool nt_example_frames_measuring(void) { return s_example_frames.frames != 0 && s_example_frames.done >= NT_EXAMPLE_FRAMES_WARMUP; }
+/* True on the final measured frame, before nt_example_frames_end increments done. */
+static inline bool nt_example_frames_is_last(void) { return s_example_frames.frames != 0 && (uint64_t)s_example_frames.done + 1U >= (uint64_t)NT_EXAMPLE_FRAMES_WARMUP + s_example_frames.frames; }
 
 /* Right before nt_gfx_begin_frame. */
 static inline void nt_example_frames_begin(void) { s_example_frames.begin = nt_time_now(); }

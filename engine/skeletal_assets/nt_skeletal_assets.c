@@ -97,10 +97,10 @@ uint32_t nt_skeletal_assets_activate_skeleton(const uint8_t *data, uint32_t size
     const size_t joints = header.joint_count;
     slot->view.skeleton = (nt_skeletal_skeleton_t){
         .rig_compat_id = (nt_hash64_t){.value = header.rig_compat_id},
-        .parent = (const uint16_t *)(mem + sizeof(NtSklHeader)),
-        .subtree_end = (const uint16_t *)(mem + sizeof(NtSklHeader) + (2U * joints)),
-        .joint_id = (const uint32_t *)(mem + sizeof(NtSklHeader) + (4U * joints)),
-        .rest = (const nt_skeletal_trs_t *)(mem + sizeof(NtSklHeader) + (8U * joints)),
+        .parent = (const uint16_t *)(mem + NT_SKL_PARENT_OFFSET),
+        .subtree_end = (const uint16_t *)(mem + NT_SKL_SUBTREE_END_OFFSET(joints)),
+        .joint_id = (const uint32_t *)(mem + NT_SKL_JOINT_ID_OFFSET(joints)),
+        .rest = (const nt_skeletal_trs_t *)(mem + NT_SKL_REST_OFFSET(joints)),
         .joint_count = header.joint_count,
     };
     return id;
@@ -127,8 +127,8 @@ uint32_t nt_skeletal_assets_activate_skin_binding(const uint8_t *data, uint32_t 
     const uint8_t *mem = (const uint8_t *)slot->mem;
     slot->view.binding = (nt_skin_binding_t){
         .rig_compat_id = (nt_hash64_t){.value = header.rig_compat_id},
-        .inverse_bind = (const nt_skeletal_mat34_t *)(mem + sizeof(NtSknHeader)),
-        .remap = (const uint16_t *)(mem + sizeof(NtSknHeader) + (48U * (size_t)header.palette_count)),
+        .inverse_bind = (const nt_skeletal_mat34_t *)(mem + NT_SKN_INVERSE_BIND_OFFSET),
+        .remap = (const uint16_t *)(mem + NT_SKN_REMAP_OFFSET(header.palette_count)),
         .reach = header.reach,
         .any_pose_radius = header.any_pose_radius,
         .palette_count = header.palette_count,

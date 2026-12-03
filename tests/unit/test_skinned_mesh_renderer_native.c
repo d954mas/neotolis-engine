@@ -440,9 +440,10 @@ void tearDown(void) {
 }
 
 static void test_palette_frames_and_interpolation_match_cpu_reference(void) {
-    const nt_deformation_binding_t cases[3] = {
+    const nt_deformation_binding_t cases[4] = {
         {.texture = {0}, .x0 = 0, .y0 = 0, .x1 = 0, .y1 = 0, .alpha = 0.0F},
         {.texture = {0}, .x0 = 3, .y0 = 1, .x1 = 3, .y1 = 1, .alpha = 0.0F},
+        {.texture = {0}, .x0 = 0, .y0 = 0, .x1 = 3, .y1 = 1, .alpha = 0.0F}, /* alpha==0 must ignore distinct frame1 */
         {.texture = {0}, .x0 = 0, .y0 = 0, .x1 = 3, .y1 = 1, .alpha = 0.25F},
     };
     nt_mesh_t skinned_mesh = make_mesh(k_bar);
@@ -461,7 +462,7 @@ static void test_palette_frames_and_interpolation_match_cpu_reference(void) {
     nt_transform_comp_set_scale(skinned_entity, 0.75F, 0.75F, 0.75F);
     nt_transform_comp_update();
 
-    for (uint8_t i = 0; i < 3; i++) {
+    for (uint8_t i = 0; i < 4; i++) {
         nt_deformation_binding_t binding = cases[i];
         binding.texture = s_palette;
         *nt_skin_comp_handle(skinned_entity) = binding;
@@ -679,6 +680,25 @@ static void test_game_layout_values_reach_the_shader_per_instance(void) {
     nt_gfx_destroy_buffer(buffer);
 }
 
+static void test_skinned_instances_mix_zero_and_nonzero_alpha_in_one_draw(void) {
+    nt_mesh_t mesh = make_mesh(k_bar);
+    nt_material_t material = make_skinned_material(3.0F);
+    const nt_deformation_binding_t b_zero = {.texture = s_palette, .x0 = 0, .y0 = 0, .x1 = 3, .y1 = 1, .alpha = 0.0F};
+    const nt_deformation_binding_t b_lerp = {.texture = s_palette, .x0 = 0, .y0 = 0, .x1 = 3, .y1 = 1, .alpha = 0.25F};
+    nt_entity_t first = make_entity(mesh, material, &b_zero);
+    nt_entity_t second = make_entity(mesh, material, &b_lerp);
+    nt_drawable_comp_set_color(first, nt_color_pack((const float[4]){0.1F, 0.2F, 0.3F, 0.5F}));
+    nt_transform_comp_set_position(first, 0.0F, 0.45F, 0.0F);
+    nt_transform_comp_set_position(second, 0.0F, -0.45F, 0.0F);
+    nt_transform_comp_update();
+    const uint32_t key = nt_mesh_renderer_batch_key(material, mesh);
+    const nt_render_item_t items[2] = {{.entity = first.id, .batch_key = key}, {.entity = second.id, .batch_key = key}};
+    render_list(&items[0], 1, true, s_expected);
+    render_list(&items[1], 1, true, s_second_mask);
+    render_list(items, 2, true, s_actual);
+    assert_instance_colors(s_expected, s_second_mask, s_actual);
+}
+
 int main(void) {
     /* One hidden window and GL context serve every test; setUp/tearDown reset only engine state. */
     if (!glfwInit()) {
@@ -692,6 +712,7 @@ int main(void) {
     RUN_TEST(test_degenerate_normal_and_tangent_guards_are_finite_and_deterministic);
     RUN_TEST(test_mesh_instances_draw_their_own_colors);
     RUN_TEST(test_skinned_instances_draw_their_own_colors);
+    RUN_TEST(test_skinned_instances_mix_zero_and_nonzero_alpha_in_one_draw);
     RUN_TEST(test_owned_instances_draw_from_their_offset);
     RUN_TEST(test_game_layout_values_reach_the_shader_per_instance);
     int failures = UNITY_END();

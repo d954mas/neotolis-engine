@@ -741,14 +741,14 @@ palette flush precedes the first skinned draw:
 
 ```c
 nt_gfx_begin_frame();
-nt_skeletal_gpu_begin_frame();
+nt_skeletal_gpu_begin_frame(&gpu);
 
 /* Palettes, then one flush before the first skinned draw samples them. */
 for (uint32_t i = 0; i < character_count; i++) {
-    nt_skeletal_mat34_t *palette = nt_skeletal_gpu_reserve(palette_count, nt_skin_comp_handle(characters[i]));
+    nt_skeletal_mat34_t *palette = nt_skeletal_gpu_reserve(&gpu, palette_count, nt_skin_comp_handle(characters[i]));
     nt_skin_palette_build(skin, model[i], joint_count, palette, palette_count);
 }
-nt_skeletal_gpu_flush();
+nt_skeletal_gpu_flush(&gpu);
 
 /* Game-owned passes; each list is read and packed when it is drawn, into its pass's stream:
  * enum { GAME_STREAM_GENERAL = NT_GFX_FRAME_VERTEX, GAME_STREAM_MAIN, GAME_STREAM_SHADOW, // + CASCADES - 1

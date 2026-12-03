@@ -1053,8 +1053,8 @@ static void unpack_packed_skin(const uint8_t *payload, uint32_t size, nt_skin_bi
     out->palette_count = hdr.palette_count;
     out->reach = hdr.reach;
     out->any_pose_radius = hdr.any_pose_radius;
-    out->inverse_bind = (const nt_skeletal_mat34_t *)(const void *)(payload + sizeof(NtSknHeader));
-    out->remap = (const uint16_t *)(const void *)(payload + sizeof(NtSknHeader) + ((size_t)hdr.palette_count * sizeof(nt_skeletal_mat34_t)));
+    out->inverse_bind = (const nt_skeletal_mat34_t *)(const void *)(payload + NT_SKN_INVERSE_BIND_OFFSET);
+    out->remap = (const uint16_t *)(const void *)(payload + NT_SKN_REMAP_OFFSET(hdr.palette_count));
 }
 
 static float skin_vertex_dist(const unpacked_mesh_t *m, uint32_t v, const nt_skeletal_mat34_t *palette, float out_pos[3]) {
@@ -1147,27 +1147,40 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
         free(mbuf);
     }
 
-    /* Adversarial non-interchangeability: skinning helmet with body binding diverges > 0.5 m. */
+    /* Adversarial non-interchangeability & rest-pose correctness on both clothes meshes
+     * (1-bone helmet + multi-bone cape): at rest, pal[1] must invert invC so every clothes
+     * vertex sits inside the character's rest envelope (y in [0.4, 2.7] m, |x|,|z| < 1.0 m),
+     * while skinning with body binding pal[0] diverges > 0.5 m on both helmet and cape. */
     nt_skeletal_mat34_t rest_model[41];
     nt_skeletal_mat34_t pal[2][41];
     nt_skeletal_fk(&body_rig.skeleton, body_rig.skeleton.rest, rest_model, 0U, 41U);
     nt_skin_palette_build(&skins[0], rest_model, 41U, pal[0], 41U);
     nt_skin_palette_build(&skins[1], rest_model, 41U, pal[1], 41U);
-    float max_wrong_delta = 0.0F;
-    for (uint32_t v = 0; v < meshes[6].vertex_count; ++v) {
-        float good_p[3];
-        float bad_p[3];
-        (void)skin_vertex_dist(&meshes[6], v, pal[1], good_p);
-        (void)skin_vertex_dist(&meshes[6], v, pal[0], bad_p);
-        const float dx = good_p[0] - bad_p[0];
-        const float dy = good_p[1] - bad_p[1];
-        const float dz = good_p[2] - bad_p[2];
-        const float d = sqrtf((dx * dx) + (dy * dy) + (dz * dz));
-        if (d > max_wrong_delta) {
-            max_wrong_delta = d;
+    /* Verify pal[1] * C^-1 reproduces exact rest identity on the clothes transform C. */
+    float max_wrong_delta[2] = {0.0F, 0.0F};
+    for (uint32_t cm = 0; cm < 2U; ++cm) {
+        const unpacked_mesh_t *mesh = &meshes[6U + cm];
+        for (uint32_t v = 0; v < mesh->vertex_count; ++v) {
+            float good_p[3];
+            float bad_p[3];
+            (void)skin_vertex_dist(mesh, v, pal[1], good_p);
+            (void)skin_vertex_dist(mesh, v, pal[0], bad_p);
+            /* Helmet sits above chest (y > 1.0 m); cape sits on torso (y in [0.1, 1.5] m). */
+            if (cm == 0U) {
+                TEST_ASSERT_TRUE(good_p[1] > 1.0F && good_p[1] < 2.8F && fabsf(good_p[0]) < 1.0F && fabsf(good_p[2]) < 1.0F);
+            } else {
+                TEST_ASSERT_TRUE(good_p[1] > 0.05F && good_p[1] < 1.6F && fabsf(good_p[0]) < 1.0F && fabsf(good_p[2]) < 1.0F);
+            }
+            const float dx = good_p[0] - bad_p[0];
+            const float dy = good_p[1] - bad_p[1];
+            const float dz = good_p[2] - bad_p[2];
+            const float d = sqrtf((dx * dx) + (dy * dy) + (dz * dz));
+            if (d > max_wrong_delta[cm]) {
+                max_wrong_delta[cm] = d;
+            }
         }
+        TEST_ASSERT_TRUE_MESSAGE(max_wrong_delta[cm] > 0.5F, "clothes binding must diverge strongly from body binding");
     }
-    TEST_ASSERT_TRUE_MESSAGE(max_wrong_delta > 0.5F, "clothes binding must diverge strongly from body binding");
 
     /* Exhaustive single-clip culling soundness & tightness over all 8 meshes (4,276 verts) and dense clip times. */
     const float max_reach = (skins[0].reach > skins[1].reach) ? skins[0].reach : skins[1].reach;
@@ -1184,10 +1197,15 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
         nt_skeletal_clip_decode(cbuf, decoded, dsz, &clip);
 
         const float base_r = clip.r_joints + (max_reach * clip.s_max);
-        /* UINT8 weight quantization moves a vertex by at most 4/255 of reach*s_max. */
-        const float padded_r = base_r + ((4.0F / 255.0F) * max_reach * clip.s_max);
+        /* Full-radius 4/255 margin covers interpolation arc between sub-samples and weight rounding. */
+        const float padded_r = base_r * (1.0F + (4.0F / 255.0F));
+        const float slot_padded[2] = {
+            (clip.r_joints + (skins[0].reach * clip.s_max)) * (1.0F + (4.0F / 255.0F)),
+            (clip.r_joints + (skins[1].reach * clip.s_max)) * (1.0F + (4.0F / 255.0F)),
+        };
         const uint32_t steps = ((clip.sample_count - 1U) * 4U) + 1U;
         float actual_max = 0.0F;
+        float slot_max[2] = {0.0F, 0.0F};
         nt_skeletal_trs_t local[41];
         nt_skeletal_mat34_t model[41];
         for (uint32_t s = 0; s < steps; ++s) {
@@ -1197,17 +1215,24 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
             nt_skin_palette_build(&skins[0], model, 41U, pal[0], 41U);
             nt_skin_palette_build(&skins[1], model, 41U, pal[1], 41U);
             for (uint32_t m = 0; m < 8U; ++m) {
+                const uint32_t sl = meshes[m].skin_slot;
                 for (uint32_t v = 0; v < meshes[m].vertex_count; ++v) {
                     float p3[3];
-                    const float dist = skin_vertex_dist(&meshes[m], v, pal[meshes[m].skin_slot], p3);
+                    const float dist = skin_vertex_dist(&meshes[m], v, pal[sl], p3);
+                    if (dist > slot_max[sl]) {
+                        slot_max[sl] = dist;
+                    }
                     if (dist > actual_max) {
                         actual_max = dist;
                     }
                 }
             }
         }
-        (void)printf("kaykit 2-skin culling [%s]: actual_max=%.4f base_r=%.4f padded_r=%.4f tightness=%.3fx (reach_body=%.4f reach_clothes=%.4f wrong_skin_delta=%.3f)\n", k_clips[c],
-                     (double)actual_max, (double)base_r, (double)padded_r, (double)(padded_r / actual_max), (double)skins[0].reach, (double)skins[1].reach, (double)max_wrong_delta);
+        (void)printf("kaykit 2-skin culling [%s]: actual_max=%.4f base_r=%.4f padded_r=%.4f tightness=%.3fx (body=%.4f/%.4f clothes=%.4f/%.4f wrong_delta=%.3f/%.3f)\n", k_clips[c], (double)actual_max,
+                     (double)base_r, (double)padded_r, (double)(padded_r / actual_max), (double)slot_max[0], (double)slot_padded[0], (double)slot_max[1], (double)slot_padded[1],
+                     (double)max_wrong_delta[0], (double)max_wrong_delta[1]);
+        TEST_ASSERT_TRUE_MESSAGE(slot_max[0] <= slot_padded[0], "body binding single-clip culling radius violated");
+        TEST_ASSERT_TRUE_MESSAGE(slot_max[1] <= slot_padded[1], "clothes binding single-clip culling radius violated");
         TEST_ASSERT_TRUE_MESSAGE(actual_max <= padded_r, "single-clip culling radius violated by a packed vertex");
         TEST_ASSERT_TRUE_MESSAGE((padded_r / actual_max) < 2.0F, "culling bound unexpectedly loose (>2x)");
         free(decoded);

@@ -22,29 +22,46 @@ typedef struct {
 /* 2048 x 4 texels = 128 KB staging + 128 KB texture: 24 frames of 100 joints; raise height for crowds. */
 static inline nt_skeletal_gpu_desc_t nt_skeletal_gpu_desc_defaults(void) { return (nt_skeletal_gpu_desc_t){.width = 0, .height = 4}; }
 
-/* Requires nt_gfx_init. Allocates the staging buffer (asserts on failure) and creates the texture;
- * no other allocation afterwards. */
-void nt_skeletal_gpu_init(const nt_skeletal_gpu_desc_t *desc);
-void nt_skeletal_gpu_shutdown(void);
-/* Destroys and recreates the texture after a context loss; staging survives
- * but the next frame rewrites it. A loss during it is retried by the next restore.
- * No-op on an inactive module. */
-void nt_skeletal_gpu_restore_gpu(void);
+/* Caller-owned dynamic GPU palette pool; zero-initialize before init.
+ * Fields are read-only outside nt_skeletal_gpu_* functions. */
+typedef struct {
+    float *staging;     /* width * height RGBA32F texels (4 floats each); freed by shutdown */
+    uint64_t gfx_frame; /* gfx frame_sequence of the last begin_frame */
+    nt_texture_t texture;
+    uint16_t width;
+    uint16_t height;
+    uint16_t cursor_x;
+    uint16_t cursor_y;
+    bool initialized;
+} nt_skeletal_gpu_t;
 
-/* Resets the frame cursor; every earlier binding and reserved pointer is invalid.
- * Once per gfx frame after nt_gfx_begin_frame; a second call in one gfx frame asserts. */
-void nt_skeletal_gpu_begin_frame(void);
+/* Requires nt_gfx_init. Zero-initialize `gpu` before first init. Allocates
+ * gpu->staging (asserts on failure) and creates gpu->texture; no other
+ * allocation afterwards. */
+void nt_skeletal_gpu_init(nt_skeletal_gpu_t *gpu, const nt_skeletal_gpu_desc_t *desc);
+/* Destroys gpu->texture, frees gpu->staging, and zeroes *gpu; idempotent on a
+ * zeroed struct. */
+void nt_skeletal_gpu_shutdown(nt_skeletal_gpu_t *gpu);
+/* Destroys and recreates gpu->texture after a context loss; staging survives
+ * but the next frame rewrites it. A loss during it is retried by the next restore.
+ * No-op on an uninitialized struct. */
+void nt_skeletal_gpu_restore_gpu(nt_skeletal_gpu_t *gpu);
+
+/* Resets the frame cursor; every earlier binding and reserved pointer from this
+ * pool is invalid. Once per gfx frame after nt_gfx_begin_frame; a second call
+ * on the same pool in one gfx frame asserts. */
+void nt_skeletal_gpu_begin_frame(nt_skeletal_gpu_t *gpu);
 
 /* Reserves a frame of `count` palette entries and returns the staging pointer
  * to fill (nt_skin_palette_build with capacity = count). Writes the binding
- * of that frame. No GL call. Asserts: count > 0, 3*count <= width, capacity.
- * The pointer is valid until the next begin_frame. */
-nt_skeletal_mat34_t *nt_skeletal_gpu_reserve(uint16_t count, nt_deformation_binding_t *out_binding);
+ * of that frame (borrowing gpu->texture). No GL call. Asserts: count > 0,
+ * 3*count <= gpu->width, capacity. Valid until this pool's next begin_frame. */
+nt_skeletal_mat34_t *nt_skeletal_gpu_reserve(nt_skeletal_gpu_t *gpu, uint16_t count, nt_deformation_binding_t *out_binding);
 
-/* Uploads every row touched since begin_frame as one rectangle (0, 0, width,
- * rows); the unreserved tail of the last row rides along, nothing reads it.
- * Call once per frame after the last palette write and before the first pass;
- * a second call re-uploads the same bytes. */
-void nt_skeletal_gpu_flush(void);
+/* Uploads every row touched since begin_frame as one rectangle (0, 0,
+ * gpu->width, rows); the unreserved tail of the last row rides along, nothing
+ * reads it. Call once per frame after the last palette write and before the
+ * first pass; a second call re-uploads the same bytes. */
+void nt_skeletal_gpu_flush(nt_skeletal_gpu_t *gpu);
 
 #endif /* NT_SKELETAL_GPU_H */

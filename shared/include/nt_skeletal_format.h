@@ -49,6 +49,10 @@ typedef struct {
 /* 16 header bytes + 2 + 2 + 4 + 40 per joint; 64-bit like nt_anm_size so all
  * three sizes compare the same way. */
 #define NT_SKL_SIZE(joint_count) (16ULL + (48ULL * (uint64_t)(joint_count)))
+#define NT_SKL_PARENT_OFFSET 16U
+#define NT_SKL_SUBTREE_END_OFFSET(joint_count) (16U + (2U * (size_t)(joint_count)))
+#define NT_SKL_JOINT_ID_OFFSET(joint_count) (16U + (4U * (size_t)(joint_count)))
+#define NT_SKL_REST_OFFSET(joint_count) (16U + (8U * (size_t)(joint_count)))
 // #endregion
 
 // #region NSKN skin binding
@@ -74,6 +78,8 @@ typedef struct {
 
 /* 24 header bytes + 48 + 2 per palette entry. */
 #define NT_SKN_SIZE(palette_count) (24ULL + (50ULL * (uint64_t)(palette_count)))
+#define NT_SKN_INVERSE_BIND_OFFSET 24U
+#define NT_SKN_REMAP_OFFSET(palette_count) (24U + (48U * (size_t)(palette_count)))
 // #endregion
 
 // #region NANM clip

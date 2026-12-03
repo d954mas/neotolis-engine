@@ -61,6 +61,7 @@ def main():
             wasm_path = Path(paths[1])
             names = {line.split(":", 1)[1] for line in Path(paths[2]).read_text(encoding="utf-8").splitlines() if ":" in line}
             if target == "skeletal_none":
+                assert "nt_mesh_renderer_draw_list" in names, "positive control missing from skeletal_none"
                 assert not any(n.startswith(("nt_skeletal", "nt_skin_")) for n in names), [n for n in names if n.startswith(("nt_skeletal", "nt_skin_"))]
                 assert "nt_mesh_renderer_draw_list_skinned" not in names
             elif target == "skeletal_cpu":
@@ -72,6 +73,7 @@ def main():
             elif target == "skeletal_baked_render":
                 assert {"nt_skeletal_bank_bake", "nt_skeletal_bank_lookup", "nt_mesh_renderer_draw_list_skinned"} <= names
                 assert not any(n.startswith(("nt_skeletal_gpu_", "nt_skeletal_assets_")) for n in names)
+                assert not ({"nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode"} & names), sorted({"nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode"} & names)
             elif target == "skeletal_full":
                 assert {"nt_skeletal_sample", "nt_skeletal_gpu_flush", "nt_skeletal_bank_bake", "nt_skeletal_assets_activate_clip", "nt_mesh_renderer_draw_list_skinned"} <= names
 
@@ -90,13 +92,31 @@ def main():
 
     assert args.nm, "llvm-nm is required for archive dependency checks"
     archives = (build / "skeletal/archives.txt").read_text(encoding="utf-8").splitlines()
+    assert len(archives) == 6, archives
     skel_refs = run([args.nm, "--undefined-only", "--extern-only", archives[0]])
     bank_refs = run([args.nm, "--undefined-only", "--extern-only", archives[1]])
     mesh_refs = run([args.nm, "--undefined-only", "--extern-only", archives[2]])
+    skin_comp_refs = run([args.nm, "--undefined-only", "--extern-only", archives[3]])
+    gpu_refs = run([args.nm, "--undefined-only", "--extern-only", archives[4]])
+    skinned_mesh_refs = run([args.nm, "--undefined-only", "--extern-only", archives[5]])
+    # Positive controls: each archive must report expected external references.
+    assert "nt_hash64" in skel_refs, skel_refs
+    assert "nt_gfx_make_texture" in bank_refs, bank_refs
+    assert "nt_gfx_draw_indexed" in mesh_refs, mesh_refs
+    assert "nt_comp_storage_" in skin_comp_refs, skin_comp_refs
+    assert "nt_gfx_update_texture" in gpu_refs, gpu_refs
+    assert "nt_skin_comp_" in skinned_mesh_refs, skinned_mesh_refs
+    # Negative isolation boundaries.
     assert not any(tok in skel_refs for tok in ("nt_resource_", "nt_gfx_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skeletal_bank_")), skel_refs
-    assert not any(tok in bank_refs for tok in ("nt_resource_", "nt_skeletal_assets_", "nt_skeletal_gpu_")), bank_refs
-    assert not any(tok in mesh_refs for tok in ("nt_skeletal_", "nt_skin_comp_")), mesh_refs
-    print("PASS: skeletal link compositions, symbol isolation, and archive boundaries verified")
+    assert not any(tok in bank_refs for tok in ("nt_resource_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "sqrtf", "sinf", "cosf")), bank_refs
+    assert not any(tok in mesh_refs for tok in ("nt_skeletal_", "nt_skin_")), mesh_refs
+    assert not any(tok in skin_comp_refs for tok in ("nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_")), skin_comp_refs
+    assert not any(tok in gpu_refs for tok in ("nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_")), gpu_refs
+    assert not any(tok in skinned_mesh_refs for tok in ("nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_")), skinned_mesh_refs
+    if sizes:
+        print("PASS: skeletal link compositions, WASM symbol isolation, and archive boundaries verified")
+    else:
+        print("PASS: skeletal link compositions executed and archive boundaries verified (WASM symbol map checks run in wasm-release)")
 
 
 if __name__ == "__main__":

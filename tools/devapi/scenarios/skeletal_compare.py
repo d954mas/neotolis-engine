@@ -41,6 +41,10 @@ def _capture_stage(client, np, Image):
     return frame[y:y + h, x:x + w], frame[0, 0]
 
 
+def _has_play_button(client):
+    return any(n.get("visible") and n.get("text") in ("Play", "Pause") for n in client.ui_tree()["nodes"])
+
+
 def run(client, out_dir):
     client.set_player_enabled(False)  # a real mouse over the window would hide the bot's clicks
     import numpy as np
@@ -49,9 +53,13 @@ def run(client, out_dir):
     output = Path(out_dir)
     output.mkdir(parents=True, exist_ok=True)
     before = _pose(client)
+    if _has_play_button(client):
+        raise AssertionError("Enable CPU reference before running skeletal_compare (Play/Pause button is still visible)")
     cpu, background = _capture_stage(client, np, Image)
     client.ui_click(REFERENCE_ID)
     client.wait_frames(3)
+    if not _has_play_button(client):
+        raise AssertionError("Clicking CPU reference did not switch to GPU skinning (Play/Pause button did not appear)")
     after = _pose(client)
     gpu, _ = _capture_stage(client, np, Image)
     client.ui_click(REFERENCE_ID)
