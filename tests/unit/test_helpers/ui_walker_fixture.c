@@ -61,7 +61,6 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
     NT_ASSERT(arena != NULL);
     memset(fx, 0, sizeof *fx);
 
-    nt_hash_init(&(nt_hash_desc_t){0});
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem); /* NT_UI_DATA_LAYER / NT_UI_DATA_FULL allocate here. */
     nt_gfx_init(
         &NT_GFX_TEST_DESC(.max_shaders = 32, .max_programs = 16, .max_pipelines = 16, .max_buffers = 64, .max_textures = 32, .max_meshes = 16, .max_vertex_inputs = 16, .max_render_targets = 16));

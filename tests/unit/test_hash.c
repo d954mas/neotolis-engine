@@ -5,10 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-void setUp(void) {
-    nt_hash_desc_t desc = {0};
-    nt_hash_init(&desc);
-}
+void setUp(void) {}
 
 void tearDown(void) { nt_hash_shutdown(); }
 
@@ -175,14 +172,12 @@ void test_label_table_fills(void) {
 
 /* ---- Lifecycle test ---- */
 
-void test_init_shutdown(void) {
-    /* setUp already called init, so double-init should fail */
-    nt_hash_desc_t desc = {0};
-    TEST_ASSERT_EQUAL(NT_ERR_INIT_FAILED, nt_hash_init(&desc));
-
-    /* After shutdown, init should succeed again */
+/* Shutdown forgets every label; the registry starts again on the next one. */
+void test_shutdown_forgets_labels(void) {
+    const nt_hash32_t h = nt_hash32_str("before_shutdown");
     nt_hash_shutdown();
-    TEST_ASSERT_EQUAL(NT_OK, nt_hash_init(&desc));
+    TEST_ASSERT_NULL(nt_hash32_label(h));
+    TEST_ASSERT_EQUAL_STRING(NT_HASH_LABELS ? "before_shutdown" : NULL, nt_hash32_label(nt_hash32_str("before_shutdown")));
 }
 
 int main(void) {
@@ -201,6 +196,6 @@ int main(void) {
     RUN_TEST(test_label_register_and_lookup);
     RUN_TEST(test_label_table_fills);
     RUN_TEST(test_label_disabled_returns_null);
-    RUN_TEST(test_init_shutdown);
+    RUN_TEST(test_shutdown_forgets_labels);
     return UNITY_END();
 }

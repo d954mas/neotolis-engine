@@ -143,7 +143,6 @@ void setUp(void) {
     memset(s_entities, 0, sizeof(s_entities));
     memset(s_tex_handles, 0, sizeof(s_tex_handles));
 
-    nt_hash_init(&(nt_hash_desc_t){0});
     nt_gfx_desc_t gfx = nt_gfx_desc_defaults();
     gfx.max_programs = 8;
     nt_gfx_init(&gfx);

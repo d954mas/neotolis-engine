@@ -2,7 +2,6 @@
 
 #include "core/nt_assert.h"
 
-#include <stdbool.h>
 #include <string.h>
 
 /* ---- xxHash official (single-header, inlined) ---- */
@@ -47,7 +46,6 @@ typedef struct {
 static atomic_flag s_label_lock = ATOMIC_FLAG_INIT;
 static label_table_t s_labels32;
 static label_table_t s_labels64;
-static bool s_initialized;
 
 static void label_lock(void) {
     while (atomic_flag_test_and_set_explicit(&s_label_lock, memory_order_acquire)) {
@@ -118,21 +116,10 @@ const char *nt_hash32_label(nt_hash32_t hash) { return label_find(&s_labels32, h
 
 const char *nt_hash64_label(nt_hash64_t hash) { return label_find(&s_labels64, hash.value); }
 
-nt_result_t nt_hash_init(const nt_hash_desc_t *desc) {
-    (void)desc;
-    if (s_initialized) {
-        return NT_ERR_INIT_FAILED;
-    }
-    s_initialized = true;
-    return NT_OK;
-}
-
-/* Every pointer nt_hash*_label returned dangles after this. */
 void nt_hash_shutdown(void) {
     label_lock();
     label_free(&s_labels32);
     label_free(&s_labels64);
-    s_initialized = false;
     label_unlock();
 }
 
@@ -148,18 +135,7 @@ const char *nt_hash64_label(nt_hash64_t hash) {
     return NULL;
 }
 
-static bool s_initialized;
-
-nt_result_t nt_hash_init(const nt_hash_desc_t *desc) {
-    (void)desc;
-    if (s_initialized) {
-        return NT_ERR_INIT_FAILED;
-    }
-    s_initialized = true;
-    return NT_OK;
-}
-
-void nt_hash_shutdown(void) { s_initialized = false; }
+void nt_hash_shutdown(void) {}
 
 #endif /* NT_HASH_LABELS */
 

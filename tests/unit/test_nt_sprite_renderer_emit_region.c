@@ -278,7 +278,6 @@ void setUp(void) {
     s_atlas_res = NT_RESOURCE_INVALID;
     s_vpack_counter = 0;
 
-    nt_hash_init(&(nt_hash_desc_t){0});
     nt_gfx_init(
         &NT_GFX_TEST_DESC(.max_shaders = 32, .max_programs = 16, .max_pipelines = 16, .max_buffers = 64, .max_textures = 32, .max_meshes = 16, .max_vertex_inputs = 16, .max_render_targets = 16));
     nt_gfx_begin_frame();

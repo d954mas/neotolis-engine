@@ -19,13 +19,8 @@ typedef struct {
     uint64_t value;
 } nt_hash64_t;
 
-/* ---- Module lifecycle ---- */
-
-typedef struct {
-    uint8_t _reserved;
-} nt_hash_desc_t;
-
-nt_result_t nt_hash_init(const nt_hash_desc_t *desc);
+/* Frees the label registry; every pointer nt_hash*_label returned dangles after it. No init: the registry starts
+ * on the first label. */
 void nt_hash_shutdown(void);
 
 /* ---- Hash functions ---- */

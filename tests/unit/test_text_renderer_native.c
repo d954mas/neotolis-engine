@@ -47,7 +47,6 @@ static nt_font_t s_font;
 static nt_material_t s_material;
 
 void setUp(void) {
-    nt_hash_init(&(nt_hash_desc_t){0});
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 2, .max_pipelines = 2, .max_buffers = 8, .max_textures = 4, .max_meshes = 2, .max_vertex_inputs = 4, .max_render_targets = 2));
     nt_gfx_begin_frame();
 
