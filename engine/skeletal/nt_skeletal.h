@@ -230,6 +230,39 @@ typedef struct {
     uint16_t n_t, n_q, n_s; /* sampled rows per component kind */
 } nt_skeletal_clip_t;
 
+/* Grid interval holding time: index i and interpolant u in [0, 1] over
+ * sample_count - 1 uniform intervals (inv_step = (sample_count - 1) / duration).
+ * Times within 2^-20 of a grid point snap to u == 0 or u == 1; shared by
+ * nt_skeletal_sample and nt_skeletal_bank_lookup so CPU and baked playback stay
+ * phase-identical. */
+static inline uint32_t nt_skeletal_grid_index(double time, double inv_step, uint32_t sample_count, float *out_u) {
+    NT_ASSERT(sample_count >= 2U);
+    const uint32_t last = sample_count - 1U;
+
+    double f = time * inv_step;
+    /* inv_step is a rounded quotient, so duration * inv_step can land a ulp
+     * past the last sample; without the clamp u would extrapolate. */
+    if (f > (double)last) {
+        f = (double)last;
+    }
+
+    uint32_t i = (uint32_t)f; /* time >= 0, so truncation is the floor */
+    if (i >= last) {
+        i = last - 1U;
+    }
+    float u = (float)(f - (double)i);
+    /* time * inv_step lands a ulp off an integer for most grid times of a
+     * non-binary duration; the snap keeps those exact copies instead of lerps.
+     * 2^-20 of one grid interval is far below any authored key spacing. */
+    if (u < 0x1p-20F) {
+        u = 0.0F;
+    } else if (u > 1.0F - 0x1p-20F) {
+        u = 1.0F;
+    }
+    *out_u = u;
+    return i;
+}
+
 /* out[0, clip->joint_count) = the clip's local pose at time: a copy of base
  * with every sampled row interpolated on top. time is in [0, duration]
  * seconds; random seek and reverse need no cursor because the grid index is

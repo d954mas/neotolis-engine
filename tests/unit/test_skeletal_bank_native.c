@@ -44,12 +44,12 @@ _Static_assert(sizeof(test_vertex_t) == 48, "native bank test vertex must stay t
 
 static const uint16_t k_indices[6] = {0, 1, 2, 0, 2, 3};
 
-/* Non-planar 3D quad (non-zero Z) so row 2 / column 2 of every palette entry affects output pixels. */
+/* Non-planar 3D quad (non-zero Z and tangent.z) so every row/column of every palette entry affects output pixels. */
 static const test_vertex_t k_bar[VERTEX_COUNT] = {
-    {{-0.50F, -0.16F, 0.12F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 0}, {255, 0, 0, 0}},
-    {{0.50F, -0.16F, -0.10F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 0}, {64, 191, 0, 0}},
-    {{0.50F, 0.16F, 0.08F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 0}, {64, 191, 0, 0}},
-    {{-0.50F, 0.16F, -0.06F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 0}, {255, 0, 0, 0}},
+    {{-0.50F, -0.16F, 0.12F}, {0.36F, 0.48F, 0.8F}, {-0.48F, -0.64F, 0.6F, 1.0F}, {0, 1, 0, 0}, {255, 0, 0, 0}},
+    {{0.50F, -0.16F, -0.10F}, {0.36F, 0.48F, 0.8F}, {-0.48F, -0.64F, 0.6F, 1.0F}, {0, 1, 0, 0}, {64, 191, 0, 0}},
+    {{0.50F, 0.16F, 0.08F}, {0.36F, 0.48F, 0.8F}, {-0.48F, -0.64F, 0.6F, 1.0F}, {0, 1, 0, 0}, {64, 191, 0, 0}},
+    {{-0.50F, 0.16F, -0.06F}, {0.36F, 0.48F, 0.8F}, {-0.48F, -0.64F, 0.6F, 1.0F}, {0, 1, 0, 0}, {255, 0, 0, 0}},
 };
 
 /* 3-joint rig (helper root 0 + skinned joints 1, 2) with swapped remap {2, 1} and non-identity 3D inverse binds. */
@@ -67,12 +67,14 @@ static const nt_skeletal_mat34_t k_ib[2] = {
     {.r = {{1.0F, 0.0F, 0.0F, -0.07F}, {0.0F, 1.0F, 0.0F, 0.02F}, {0.0F, 0.0F, 1.0F, -0.01F}}},
 };
 
-/* 4 samples over 1.0 s -> at width=12 (fpr=2), frame 1 ends row 0 and frame 2 starts row 1; off-Z rotations exercise 3D row 2. */
+/* 4 samples over 1.0 s -> at width=12 (fpr=2), frame 1 ends row 0 and frame 2 starts row 1; both joints rotate off-Z. */
 static const uint16_t k_clip_t_joint[1] = {1U};
-static const uint16_t k_clip_q_joint[1] = {2U};
-static const float k_clip_blocks[4 * 7] = {
-    -0.06F, -0.04F, 0.03F, 0.0F,         0.0F,        0.0F,        1.0F,        -0.01F, 0.04F,  -0.05F, 0.17364818F, 0.08715574F,  0.13052619F, 0.97222170F,
-    0.05F,  0.07F,  0.06F, -0.13052619F, 0.21643961F, 0.25881904F, 0.93227114F, 0.09F,  -0.02F, -0.04F, 0.25881904F, -0.17364818F, 0.34202014F, 0.88649956F,
+static const uint16_t k_clip_q_joint[2] = {1U, 2U};
+static const float k_clip_blocks[4 * 11] = {
+    -0.06F, -0.04F, 0.03F,  0.0F,         0.0F,         0.0F,         1.0F,        0.0F,         0.0F,         0.0F,        1.0F,
+    -0.01F, 0.04F,  -0.05F, 0.08715574F,  -0.13052619F, 0.04361939F,  0.98664283F, 0.17364818F,  0.08715574F,  0.13052619F, 0.97222170F,
+    0.05F,  0.07F,  0.06F,  -0.13052619F, 0.08715574F,  -0.17364818F, 0.97222170F, -0.13052619F, 0.21643961F,  0.25881904F, 0.93227114F,
+    0.09F,  -0.02F, -0.04F, 0.17364818F,  0.13052619F,  0.08715574F,  0.97222170F, 0.25881904F,  -0.17364818F, 0.34202014F, 0.88649956F,
 };
 
 static const nt_skeletal_trs_t k_static_base[3] = {
@@ -88,9 +90,9 @@ static nt_shader_t s_fs;
 static nt_program_t s_skin_program;
 static nt_program_t s_ref_program;
 static nt_skeletal_bank_t s_bank;
+static nt_skeletal_bank_clip_t s_bank_clips[2];
 static uint8_t s_actual[FRAME_BYTES];
 static uint8_t s_expected[FRAME_BYTES];
-static uint8_t s_rebake[FRAME_BYTES];
 static bool s_initialized;
 
 static bool read_text(const char *path, char **out_text) {
@@ -422,7 +424,7 @@ static void verify_bank_format_on_gpu(nt_texture_format_t format) {
         .sample_count = 4U,
         .joint_count = 3U,
         .n_t = 1U,
-        .n_q = 1U,
+        .n_q = 2U,
     };
     const nt_skeletal_clip_t c1 = {
         .rig_compat_id = (nt_hash64_t){.value = BANK_RIG_ID},
@@ -436,6 +438,7 @@ static void verify_bank_format_on_gpu(nt_texture_format_t format) {
         .skeleton = &skel,
         .binding = &bind,
         .clips = clips,
+        .clip_storage = s_bank_clips,
         .clip_count = 2U,
         .format = format,
         .width = 12U, /* fpr = 2 -> frames 1 and 2 cross row 0 -> row 1 */
@@ -482,14 +485,18 @@ static void verify_bank_format_on_gpu(nt_texture_format_t format) {
     const nt_entity_t e_ref_st = make_entity(ref_mesh_st, ref_mats[0], NULL);
     compare_all_probes(e_skin, skinned_mesh, e_ref_st, ref_mesh_st, skin_mats, ref_mats);
 
-    /* 3. Rebake replaces the texture handle and produces bit-identical GPU output. */
+    /* 3. Rebake with swapped clip order {c1, c0} replaces texture and shifts c0 to first_frame = 1; verify against explicit CPU refs. */
     const nt_texture_t before_tex = s_bank.texture;
-    nt_skeletal_bank_bake(&s_bank, &desc);
+    const nt_skeletal_clip_t *swapped[2] = {&c1, &c0};
+    nt_skeletal_bank_desc_t desc_swapped = desc;
+    desc_swapped.clips = swapped;
+    nt_skeletal_bank_bake(&s_bank, &desc_swapped);
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(s_bank.texture));
     TEST_ASSERT_NOT_EQUAL_UINT32(before_tex.id, s_bank.texture.id);
-    *nt_skin_comp_handle(e_skin) = nt_skeletal_bank_lookup(&s_bank, 1U, 0.0);
-    render_single(e_skin, skin_mats[2], skinned_mesh, true, s_rebake);
-    TEST_ASSERT_EQUAL_MEMORY(s_actual, s_rebake, FRAME_BYTES);
+    *nt_skin_comp_handle(e_skin) = nt_skeletal_bank_lookup(&s_bank, 0U, 0.0);
+    compare_all_probes(e_skin, skinned_mesh, e_ref_st, ref_mesh_st, skin_mats, ref_mats);
+    *nt_skin_comp_handle(e_skin) = nt_skeletal_bank_lookup(&s_bank, 1U, 0.5);
+    compare_all_probes(e_skin, skinned_mesh, e_ref_mid, ref_mesh_mid, skin_mats, ref_mats);
 
     nt_skeletal_bank_shutdown(&s_bank);
 }

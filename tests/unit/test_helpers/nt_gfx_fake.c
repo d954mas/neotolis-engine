@@ -350,6 +350,7 @@ void nt_gfx_backend_shutdown(void) {
     s_fake_program_table = NULL;
     s_fake_buffer_live = NULL;
     s_fake_texture_live = NULL;
+    s_fake_capture_texture_data = false;
     s_fake_last_texture_data = NULL;
     s_fake_last_texture_data_size = 0;
     s_fake_max_programs = 0;
@@ -566,21 +567,21 @@ bool nt_gfx_backend_create_texture(const nt_texture_desc_t *desc, uint32_t slot)
     NT_ASSERT(slot > 0 && slot <= s_fake_max_textures && !s_fake_texture_live[slot] && "create_texture: the record at the frontend slot must be empty");
     s_fake_last_texture_desc = *desc;
     s_fake_texture_create_count++;
-    if (s_fake_context_lost) {
-        return false; /* glGenTextures returns no name on a lost context */
-    }
     if (s_fake_capture_texture_data) {
         free(s_fake_last_texture_data);
         s_fake_last_texture_data = NULL;
         s_fake_last_texture_data_size = 0;
-        if (desc->data != NULL) {
-            const uint64_t bytes = nt_texture_level_bytes(desc->format, desc->width, desc->height);
-            if (bytes > 0U && bytes <= SIZE_MAX) {
-                s_fake_last_texture_data = (uint8_t *)malloc((size_t)bytes);
-                if (s_fake_last_texture_data != NULL) {
-                    memcpy(s_fake_last_texture_data, desc->data, (size_t)bytes);
-                    s_fake_last_texture_data_size = (size_t)bytes;
-                }
+    }
+    if (s_fake_context_lost) {
+        return false; /* glGenTextures returns no name on a lost context */
+    }
+    if (s_fake_capture_texture_data && desc->data != NULL) {
+        const uint64_t bytes = nt_texture_level_bytes(desc->format, desc->width, desc->height);
+        if (bytes > 0U && bytes <= SIZE_MAX) {
+            s_fake_last_texture_data = (uint8_t *)malloc((size_t)bytes);
+            if (s_fake_last_texture_data != NULL) {
+                memcpy(s_fake_last_texture_data, desc->data, (size_t)bytes);
+                s_fake_last_texture_data_size = (size_t)bytes;
             }
         }
     }

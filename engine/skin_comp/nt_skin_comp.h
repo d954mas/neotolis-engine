@@ -3,11 +3,12 @@
 
 #include "core/nt_types.h"
 #include "entity/nt_entity.h"
-#include "skeletal/nt_deformation_binding.h"
+#include "skin_comp/nt_deformation_binding.h"
 
-/* One by-value deformation binding per skinned mesh entity. The game rewrites
- * it every frame after reserving the frame (skeletal spec, GPU preparation);
- * the component owns nothing — the texture belongs to skeletal_gpu or a bank. */
+/* One by-value deformation binding per skinned mesh entity (skeletal spec, GPU
+ * preparation). Dynamic CPU bindings expire at begin_frame or context loss;
+ * bank bindings stay valid until bake, shutdown, or context loss. The component
+ * owns nothing — the texture belongs to skeletal_gpu or a bank. */
 
 typedef struct {
     uint16_t capacity;

@@ -86,13 +86,14 @@ _Static_assert(sizeof(nt_skinned_mesh_instance_t) == 64 && offsetof(nt_skinned_m
 extern const nt_vertex_layout_t nt_skinned_mesh_instance_layout;
 
 /* nt_mesh_renderer_draw with a deformation texture, drawn as u_skin_matrices, which the material
- * (common/skin.glsl) does not declare. Call after nt_skeletal_gpu_flush. */
+ * (common/skin.glsl) does not declare. Call after preparing deformation bindings (nt_skeletal_gpu_flush
+ * for CPU palettes, or nt_skeletal_bank_bake for runtime banks). */
 void nt_mesh_renderer_draw_skinned(nt_mesh_t mesh, nt_material_t material, nt_texture_t deformation, nt_instance_layout_t layout, nt_buffer_t instances, uint32_t offset, uint32_t count);
 
 /* nt_mesh_renderer_draw_list for skinned items: runs also split on the deformation texture,
  * drawn as each run's u_skin_matrices draw texture, and every item also needs a skin component
- * with a deformation binding of this frame. Call after nt_skeletal_gpu_flush: a texture write
- * precedes the draws that sample it (render/architecture.md, Draw-phase command stream). */
+ * with a current deformation binding. Call after preparing deformation bindings (nt_skeletal_gpu_flush
+ * for CPU palettes; render/architecture.md, Draw-phase command stream). */
 void nt_mesh_renderer_draw_list_skinned(uint32_t stream, const nt_render_item_t *items, uint32_t count);
 #endif
 

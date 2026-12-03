@@ -5,8 +5,8 @@
 
 #include "core/nt_types.h"
 #include "graphics/nt_gfx.h"
-#include "skeletal/nt_deformation_binding.h"
 #include "skeletal/nt_skeletal.h"
+#include "skin_comp/nt_deformation_binding.h"
 
 /* CPU palettes share one RGBA32F texture: begin_frame -> reserve* -> flush -> consuming passes.
  * Each P-entry palette occupies 3*P contiguous texels in one row; texel (x + 3p + r, y) holds row r of B[p].
