@@ -938,7 +938,6 @@ typedef struct {
     char *bytes;
     uint32_t cap;
     uint32_t used;
-    uint32_t end;
 } strings_t;
 
 /* The string byte at l->p and the text it takes (itself or \xNN, never NUL); -1 when it is none. */
@@ -1379,10 +1378,10 @@ nt_gfx_capture_parsed_t nt_gfx_capture_parse(const char *text, size_t len, nt_gf
         return r;
     }
     strings[0] = '\0';
-    strings_t pool = {.bytes = strings, .cap = string_cap, .used = 1, .end = string_cap};
+    strings_t pool = {.bytes = strings, .cap = string_cap, .used = 1};
     const uint32_t count = read_records(&l, &at, end, &pool, events, cap, records);
-    memmove(strings + pool.used, strings + pool.cap, pool.end - pool.cap); /* the names follow the record strings */
-    pool.used += pool.end - pool.cap;
+    memmove(strings + pool.used, strings + pool.cap, string_cap - pool.cap); /* the names follow the record strings */
+    pool.used += string_cap - pool.cap;
     /* A valid prefix stays a usable view: the execution range is clipped to it. */
     view.events = events;
     view.count = count;

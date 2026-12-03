@@ -227,6 +227,7 @@ class Checks:
             ("obs", {"NT_DEVAPI_GROUP_UI": "OFF", "NT_METRICS_ENABLED": "OFF"}, r"NT_DEVAPI_GROUP_OBS requires"),
             ("entity-write", {"NT_DEVAPI_GROUP_UI": "OFF", "NT_DEVAPI_GROUP_OBS": "OFF",
                               "NT_INTROSPECT_WRITE_ENABLED": "OFF"}, r"NT_DEVAPI_GROUP_ENTITY_WRITE requires NT_INTROSPECT_WRITE_ENABLED"),
+            ("capture-labels", {"NT_GFX_CAPTURE_ENABLED": "ON", "NT_HASH_LABELS": "OFF"}, r"NT_GFX_CAPTURE_ENABLED needs NT_HASH_LABELS"),
         ]
         for name, settings, expected in invalid:
             build = work / f"invalid-{name}"

@@ -316,8 +316,26 @@ static void test_hash_fields_print_registered_names(void) {
     TEST_ASSERT_NOT_NULL(strstr(text, "0 SKIP op=TEXTURE_SET result=INACTIVE name=\"u_texture\"\n"));
     TEST_ASSERT_NOT_NULL(strstr(text, " name=\"u\\x22\\x5c\\x80uuu"));
     TEST_ASSERT_NOT_NULL(strstr(text, " name=7\n"));
+    nt_gfx_event_t parsed[3];
+    const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(text, strlen(text), parsed, 3, s_parsed, sizeof(s_parsed));
+    TEST_ASSERT_NULL(r.error);
+    TEST_ASSERT_EQUAL_UINT32(1U + sizeof("u_texture") + sizeof(long_name), r.view.string_bytes); /* "", then the two names */
+    TEST_ASSERT_EQUAL_MEMORY(long_name, r.view.strings + 1, sizeof(long_name));                  /* names stack down from the end */
+    TEST_ASSERT_EQUAL_STRING("u_texture", r.view.strings + 1 + sizeof(long_name));
     free(text);
     assert_records_round_trip(&view);
+}
+
+/* A record the parser drops leaves no name behind. */
+static void test_a_dropped_record_keeps_no_name(void) {
+    const char *text = "ntcapture 5\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\n"
+                       "0 SKIP op=TEXTURE_SET result=INACTIVE name=\"abc\"\n1 SKIP op=TEXTURE_SET result=INACTIVE name=\"def\" bogus=1\n";
+    nt_gfx_event_t ev[2];
+    const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(text, strlen(text), ev, 2, s_parsed, sizeof(s_parsed));
+    TEST_ASSERT_NOT_NULL(r.error);
+    TEST_ASSERT_EQUAL_UINT32(1, r.view.count);
+    TEST_ASSERT_EQUAL_UINT32(5, r.view.string_bytes); /* "" and "abc" */
+    TEST_ASSERT_EQUAL_STRING("abc", r.view.strings + 1);
 }
 
 static void test_a_recorded_frame_round_trips(void) {
@@ -739,6 +757,7 @@ int main(void) {
     RUN_TEST(test_a_recorded_frame_prints_one_line_per_record);
     RUN_TEST(test_text_round_trips);
     RUN_TEST(test_hash_fields_print_registered_names);
+    RUN_TEST(test_a_dropped_record_keeps_no_name);
     RUN_TEST(test_a_recorded_frame_round_trips);
     RUN_TEST(test_extremes_round_trip);
     RUN_TEST(test_every_arm_round_trips);

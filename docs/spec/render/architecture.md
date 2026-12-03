@@ -1488,7 +1488,9 @@ counter <name>=<n>                       (one line per nonzero counter)
   record's `label` prints last, omitted when empty.
 - A name hash (`name` of INITIAL/SAMPLER, texture-set ARGUMENT and SKIP, SEGMENT_BEGIN,
   SEGMENT_POLL) prints as the quoted string the `nt_hash` label registry holds for it
-  (`name="u_texture"`), or as a number when nothing registered it. A capture build needs
+  (`name="u_texture"`), or as a number when nothing registered it. The registry keeps the
+  first string of a hash, so of two names a process hashed to one XXH32 both records print
+  the first; no such pair of sampler or segment names is expected. A capture build needs
   `NT_HASH_LABELS` (a configure-time `FATAL_ERROR`), so a capture never loses a name it
   hashed with `nt_hash32_str`. The parser reads either form: a quoted name sets the field to
   its `nt_hash32` and stays in the parsed strings, after the record strings, so a record
@@ -1545,7 +1547,7 @@ it ran, such as a texture's default sampler) field by field through the capture 
 aliases, note strings as text, floats by their bits; a definition's label is its alias, and slots and GL names
 are backend state, none compared. A name hash prints as the frame's string with that XXH32, else as
 `0x<hash>`, also when two strings of the frame share it; the inspector never reads the label registry, so a
-file shows the names it holds and no other. A value prints whole in the query; only the window
+file shows the names it holds and no other. Strings and names print whole in the query; only the window
 cuts it to fit. The diff finds each difference once and keeps it; the query and the window
 only print them, each changed field as `name A -> B` (`height 800 -> 720`, `ARGUMENT[1]: obj tex#1 -> tex#2`,
 `+NOTE_FIELD page=2`, a note value whose type changed with both types: `n U32 1 -> I32 1`). The query prints
