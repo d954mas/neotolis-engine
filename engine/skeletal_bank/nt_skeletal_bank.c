@@ -19,8 +19,6 @@ static size_t format_texel_bytes(nt_texture_format_t format) {
     return (format == NT_TEXTURE_FORMAT_RGBA16F) ? (NT_SKELETAL_BANK_TEXEL_LANES * sizeof(uint16_t)) : (NT_SKELETAL_BANK_TEXEL_LANES * sizeof(float));
 }
 
-static bool clip_has_sampled_rows(const nt_skeletal_clip_t *clip) { return (clip->n_t | clip->n_q | clip->n_s) != 0U; }
-
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inside matrix loop
 static void pack_frame_fp16(const nt_skeletal_mat34_t *palette, uint16_t palette_count, float tol, uint16_t *dst) {
     for (uint16_t p = 0U; p < palette_count; ++p) {
@@ -75,6 +73,7 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
     NT_ASSERT(texels_per_frame <= width && "skeletal_bank: frame wider than bank texture");
     const uint32_t fpr = width / texels_per_frame;
 
+    /* Pass 1: validate clips and populate clip_storage once as the single source of frame ranges. */
     uint64_t frames_total = 0U;
     for (uint32_t c = 0U; c < desc->clip_count; ++c) {
         const nt_skeletal_clip_t *clip = desc->clips[c];
@@ -84,16 +83,23 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
         NT_ASSERT(clip->base != NULL);
         NT_ASSERT(clip->sample_count >= 1U);
         NT_ASSERT(nt_skeletal_finite(clip->duration) && clip->duration >= 0.0);
-        const bool has_rows = clip_has_sampled_rows(clip);
+        const bool has_rows = (clip->n_t | clip->n_q | clip->n_s) != 0U;
         NT_ASSERT((!has_rows || (clip->sample_count >= 2U && clip->blocks != NULL)) && "skeletal_bank: sampled rows require sample_count >= 2 and blocks");
         NT_ASSERT((clip->n_t == 0U || clip->t_joint != NULL) && (clip->n_q == 0U || clip->q_joint != NULL) && (clip->n_s == 0U || clip->s_joint != NULL) &&
                   "skeletal_bank: sampled rows require joint index tables");
         /* Clips with no sampled rows are constant (matching nt_skeletal_sample) and store one frame. */
         const uint32_t stored = has_rows ? clip->sample_count : 1U;
-        NT_ASSERT((stored == 1U || (clip->duration > 0.0 && nt_skeletal_finite((double)(stored - 1U) / clip->duration))) && "skeletal_bank: sampled clip requires valid duration > 0");
+        const double inv_step = (stored > 1U) ? ((double)(stored - 1U) / clip->duration) : 0.0;
+        NT_ASSERT((stored == 1U || (clip->duration > 0.0 && nt_skeletal_finite(inv_step))) && "skeletal_bank: sampled clip requires valid duration > 0");
+        NT_ASSERT(frames_total + (uint64_t)stored <= UINT32_MAX && "skeletal_bank: total frames exceed uint32");
+        desc->clip_storage[c] = (nt_skeletal_bank_clip_t){
+            .duration = clip->duration,
+            .inv_step = inv_step,
+            .sample_count = stored,
+            .first_frame = (uint32_t)frames_total,
+        };
         frames_total += (uint64_t)stored;
     }
-    NT_ASSERT(frames_total <= UINT32_MAX && "skeletal_bank: total frames exceed uint32");
 
     const uint64_t height = (frames_total + (uint64_t)fpr - 1U) / (uint64_t)fpr;
     NT_ASSERT(height >= 1U && height <= UINT16_MAX && "skeletal_bank: height exceeds uint16 origin range");
@@ -113,6 +119,7 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
         nt_gfx_destroy_texture(bank->texture);
     }
 
+    /* Pass 2: bake frames directly from the populated clip_storage ranges. */
     nt_texture_t tex = {0};
     if (!g_nt_gfx.context_lost) {
         /* Single zeroed allocation keeps unused row tails deterministic and frees in one call. */
@@ -124,19 +131,18 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
         nt_skeletal_mat34_t *model = (nt_skeletal_mat34_t *)(void *)(work + staging_bytes + local_bytes);
         nt_skeletal_mat34_t *palette = (palette_bytes != 0U) ? (nt_skeletal_mat34_t *)(void *)(work + staging_bytes + local_bytes + model_bytes) : NULL;
 
-        uint32_t cursor = 0U;
         for (uint32_t c = 0U; c < desc->clip_count; ++c) {
             const nt_skeletal_clip_t *clip = desc->clips[c];
-            const uint32_t samples = clip_has_sampled_rows(clip) ? clip->sample_count : 1U;
-            for (uint32_t i = 0U; i < samples; ++i) {
+            const nt_skeletal_bank_clip_t *entry = &desc->clip_storage[c];
+            for (uint32_t i = 0U; i < entry->sample_count; ++i) {
                 double time = 0.0;
-                if (samples > 1U) {
-                    time = (i == samples - 1U) ? clip->duration : (((double)i / (double)(samples - 1U)) * clip->duration);
+                if (entry->sample_count > 1U) {
+                    time = (i == entry->sample_count - 1U) ? entry->duration : (((double)i / (double)(entry->sample_count - 1U)) * entry->duration);
                 }
                 nt_skeletal_sample(clip, time, local);
                 nt_skeletal_fk(skel, local, model, 0U, skel->joint_count);
 
-                const uint32_t g = cursor + i;
+                const uint32_t g = entry->first_frame + i;
                 const uint32_t x = (g % fpr) * texels_per_frame;
                 const uint32_t y = g / fpr;
                 const size_t texel_offset = ((size_t)y * (size_t)width) + (size_t)x;
@@ -149,7 +155,6 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
                     pack_frame_fp16(palette, bind->palette_count, desc->fp16_tolerance, (uint16_t *)(void *)dst);
                 }
             }
-            cursor += samples;
         }
 
         tex = nt_gfx_make_texture(&(nt_texture_desc_t){
@@ -167,19 +172,6 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
         });
         free(work);
         NT_ASSERT((tex.id != 0U || g_nt_gfx.context_lost) && "skeletal_bank: bank texture creation failed");
-    }
-
-    uint32_t cursor = 0U;
-    for (uint32_t c = 0U; c < desc->clip_count; ++c) {
-        const nt_skeletal_clip_t *clip = desc->clips[c];
-        const uint32_t samples = clip_has_sampled_rows(clip) ? clip->sample_count : 1U;
-        desc->clip_storage[c] = (nt_skeletal_bank_clip_t){
-            .duration = clip->duration,
-            .inv_step = (samples > 1U) ? ((double)(samples - 1U) / clip->duration) : 0.0,
-            .sample_count = samples,
-            .first_frame = cursor,
-        };
-        cursor += samples;
     }
 
     *bank = (nt_skeletal_bank_t){

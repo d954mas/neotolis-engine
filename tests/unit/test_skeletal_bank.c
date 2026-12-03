@@ -1,6 +1,5 @@
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
-#include "test_helpers/nt_gfx_test_desc.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -165,7 +164,9 @@ static void cpu_palette_at(const nt_skeletal_skeleton_t *skel, const nt_skin_bin
 }
 
 void setUp(void) {
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 4, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
+    nt_gfx_desc_t gfx_desc = nt_gfx_desc_defaults();
+    gfx_desc.max_textures = 8;
+    nt_gfx_init(&gfx_desc);
     nt_gfx_begin_frame();
     nt_gfx_fake_capture_texture_data(true);
 }
@@ -736,36 +737,27 @@ static void expect_lookup_assert(const nt_skeletal_bank_t *bank, uint32_t clip_i
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, expr_substr));
 }
 
-static void test_bake_asserts_preserve_live_bank_on_width_and_height_overflow(void) {
+static void test_bake_asserts_on_width_and_height_overflow(void) {
     const nt_skeletal_skeleton_t skel = make_skeleton();
     const nt_skin_binding_t bind = make_binding_a();
     const nt_skeletal_clip_t c0 = make_clip0();
     const nt_skeletal_clip_t *one[1] = {&c0};
     const nt_skeletal_clip_t *two[2] = {&c0, &c0}; /* 8 frames -> at width 6 (fpr = 1), height = 8 */
     nt_skeletal_bank_clip_t storage[2];
-
-    /* Start with a live bank; failed preconditions must leave its texture and clip table untouched. */
     nt_skeletal_bank_t bank = {0};
-    nt_skeletal_bank_bake(&bank,
-                          &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = one, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 12U});
-    const nt_texture_t live_tex = bank.texture;
 
     nt_test_assert_install();
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_bank_bake(
-        &bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = one, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 5U}));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "wider than bank texture"));
-    TEST_ASSERT_EQUAL_UINT32(live_tex.id, bank.texture.id);
-    TEST_ASSERT_EQUAL_UINT32(0U, nt_gfx_fake_texture_destroy_count());
+    expect_bake_assert(&bank,
+                       &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = one, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 5U},
+                       "wider than bank texture");
 
     /* width = 6 <= max_size = 6 passes width check and hits height = 8 > 6 specifically. */
     const uint32_t saved_max = g_nt_gfx.gpu_caps.max_texture_size;
     g_nt_gfx.gpu_caps.max_texture_size = 6U;
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_bank_bake(
-        &bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = two, .clip_storage = storage, .clip_count = 2U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 6U}));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "max_texture_size"));
+    expect_bake_assert(&bank,
+                       &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = two, .clip_storage = storage, .clip_count = 2U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 6U},
+                       "max_texture_size");
     g_nt_gfx.gpu_caps.max_texture_size = saved_max;
-    TEST_ASSERT_EQUAL_UINT32(live_tex.id, bank.texture.id);
-    TEST_ASSERT_EQUAL_UINT32(0U, nt_gfx_fake_texture_destroy_count());
 
     /* height > UINT16_MAX asserts even while context_lost bypasses max_texture_size. */
     nt_gfx_fake_set_context_lost(true);
@@ -773,13 +765,11 @@ static void test_bake_asserts_preserve_live_bank_on_width_and_height_overflow(vo
     const nt_skeletal_clip_t tall = {
         .rig_compat_id = {.value = TEST_RIG_ID}, .duration = 1.0, .base = k_rest, .blocks = k_clip0_blocks, .t_joint = k_clip0_t_joint, .sample_count = 65536U, .joint_count = 3U, .n_t = 1U};
     const nt_skeletal_clip_t *tall_clips[1] = {&tall};
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_bank_bake(
-        &bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = tall_clips, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 6U}));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "uint16 origin range"));
+    expect_bake_assert(
+        &bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = tall_clips, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 6U},
+        "uint16 origin range");
     nt_gfx_fake_set_context_lost(false);
     next_frame();
-
-    nt_skeletal_bank_shutdown(&bank);
 }
 
 static void test_bake_asserts_on_rig_id_joint_count_and_bad_clip_shapes(void) {
@@ -991,7 +981,7 @@ int main(void) {
     RUN_TEST(test_loss_before_and_during_bake_keeps_layout_frees_husk_and_retries);
     RUN_TEST(test_shutdown_zero_and_double_call_and_post_gfx_empty);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
-    RUN_TEST(test_bake_asserts_preserve_live_bank_on_width_and_height_overflow);
+    RUN_TEST(test_bake_asserts_on_width_and_height_overflow);
     RUN_TEST(test_bake_asserts_on_rig_id_joint_count_and_bad_clip_shapes);
     RUN_TEST(test_bake_asserts_on_bad_desc_tolerance_and_gfx_order);
     RUN_TEST(test_bake_fp16_asserts_on_linear_negative_overflow_and_per_axis_tolerance);

@@ -482,7 +482,7 @@ if(NOT EMSCRIPTEN)
     nt_setup_test_target(test_shape_renderer_native)
     set_property(TEST test_shape_renderer_native APPEND PROPERTY LABELS native)
 
-    add_executable(test_skinned_mesh_renderer_native unit/test_skinned_mesh_renderer_native.c)
+    add_executable(test_skinned_mesh_renderer_native unit/test_skinned_mesh_renderer_native.c unit/test_helpers/nt_skin_native_fixture.c)
     target_link_libraries(test_skinned_mesh_renderer_native PRIVATE
         nt_skinned_mesh_renderer nt_render nt_gfx nt_basisu_transcoder_stub
         nt_window nt_input nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
@@ -490,16 +490,18 @@ if(NOT EMSCRIPTEN)
         nt_log unity glad nt_meshwire_stub
     )
     target_compile_definitions(test_skinned_mesh_renderer_native PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_include_directories(test_skinned_mesh_renderer_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     nt_setup_test_target(test_skinned_mesh_renderer_native WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_property(TEST test_skinned_mesh_renderer_native APPEND PROPERTY LABELS native)
 
-    add_executable(test_skeletal_bank_native unit/test_skeletal_bank_native.c)
+    add_executable(test_skeletal_bank_native unit/test_skeletal_bank_native.c unit/test_helpers/nt_skin_native_fixture.c)
     target_link_libraries(test_skeletal_bank_native PRIVATE
         nt_skeletal_bank nt_skinned_mesh_renderer nt_render nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
         nt_drawable_comp nt_skin_comp nt_material nt_resource nt_hash nt_gfx nt_basisu_transcoder_stub
         nt_window nt_input nt_http_stub nt_fs_stub nt_log unity glad nt_meshwire_stub
     )
     target_compile_definitions(test_skeletal_bank_native PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_include_directories(test_skeletal_bank_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     nt_setup_test_target(test_skeletal_bank_native WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_property(TEST test_skeletal_bank_native APPEND PROPERTY LABELS native)
 
