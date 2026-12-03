@@ -39,7 +39,7 @@ typedef struct {
 
 typedef struct {
     label_entry_t *slots;
-    uint32_t capacity; /* a power of two above twice count; 0 before the first label */
+    uint32_t capacity; /* a power of two, at least twice count; 0 before the first label */
     uint32_t count;
 } label_table_t;
 

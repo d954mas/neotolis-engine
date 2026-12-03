@@ -932,8 +932,8 @@ static bool read_float(line_t *l, float *out) {
     return true;
 }
 
-/* The caller's string bytes the document fills; used counts bytes[0], the "" of offset 0. Names of hashes
- * stack down from the end to cap, so record strings keep the offsets the capture gave them. */
+/* The caller's string bytes the document fills: record strings up from bytes[0] (the "" of offset 0, counted
+ * in used), names of hashes down from the end to cap. */
 typedef struct {
     char *bytes;
     uint32_t cap;

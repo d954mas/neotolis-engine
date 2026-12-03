@@ -300,7 +300,7 @@ static void assert_records_round_trip(const nt_gfx_capture_view_t *view) {
 /* A hash the label registry names prints as the name and parses back to the hash; the name stays with the
  * parsed strings, after the record strings. */
 static void test_hash_fields_print_registered_names(void) {
-    char long_name[200]; /* escapes, and longer than any fixed label width */
+    char long_name[200]; /* escapes, printed and parsed whole */
     memset(long_name, 'u', sizeof(long_name) - 1U);
     memcpy(long_name, "u\"\\\x80", 4);
     long_name[sizeof(long_name) - 1U] = '\0';

@@ -398,7 +398,7 @@ static void test_aliases_show_labels(void) {
     fi_file_close(&file);
 }
 
-/* A hash prints the name parsing registered for it: a program's sampler and the texture arguments of its draws. */
+/* A hash prints the name its frame holds: a program's sampler and the texture arguments of its draws. */
 static void test_hashes_print_their_names(void) {
     assert_holds(ask("record @142", true), "@142  INITIAL SAMPLER program=5 name=\"u_texture\" unit=1 ");
     assert_holds(ask("record @222", true), "@222  ARGUMENT TEXTURE_SET tex#1 name=\"u_texture\"\n");

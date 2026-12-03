@@ -1446,7 +1446,8 @@ records end `CONTEXT_LOST`; a sprite or text material resolved after it notes
 `nt_gfx_capture_text`, capture builds only) prints a capture view as lossless named
 text: a reader can rebuild every record field from it. It writes into the caller's
 buffer like `snprintf`, returning the bytes needed without the terminator, and
-allocates nothing. The text is the capture artifact: DevAPI returns it and clients
+allocates nothing. Name hashes print through the label registry, so a caller that measures
+and then writes does both on the frame thread, with no new label in between. The text is the capture artifact: DevAPI returns it and clients
 save it. One capture is one document; a capture file holds one or more documents
 back to back, so appending a frame or concatenating files keeps a file valid. Each
 document starts with its own version line and stays self-contained (its own initial
@@ -1548,7 +1549,7 @@ aliases, note strings as text, floats by their bits; a definition's label is its
 are backend state, none compared. A name hash prints as the frame's string with that XXH32, else as
 `0x<hash>`, also when two strings of the frame share it; the inspector never reads the label registry, so a
 file shows the names it holds and no other. Strings and names print whole in the query; only the window
-cuts it to fit. The diff finds each difference once and keeps it; the query and the window
+cuts them to fit. The diff finds each difference once and keeps it; the query and the window
 only print them, each changed field as `name A -> B` (`height 800 -> 720`, `ARGUMENT[1]: obj tex#1 -> tex#2`,
 `+NOTE_FIELD page=2`, a note value whose type changed with both types: `n U32 1 -> I32 1`). The query prints
 every changed value and note string whole, and a record only one side wrote as its row; the window cuts a
