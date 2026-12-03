@@ -842,6 +842,7 @@ static void test_compare_folds_one_operation(void) {
         TEST_ASSERT_EQUAL_STRING("x -2", change);
         fi_diff_free(&d);
         fi_file_close(&other);
+        fi_file_close(&s_file);
     }
 }
 
