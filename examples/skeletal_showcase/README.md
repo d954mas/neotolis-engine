@@ -439,11 +439,14 @@ tolerance 2, max fraction 0.005):
 - **WebGL2 Chromium (`--target web`):** **Knight** (`Knight Run` at `t=0.300 s`:
   `7,823` covered pixels, **0 mismatched**). Fox/CesiumMan/humanoid WebGL2
   pairs remain unverified.
-- **Stress gfx capture (`ntcapture 4`, 100 chars, 1 pass, native GL & WebGL2):**
+- **Stress gfx capture (`ntcapture 4`, 100 chars, 1 pass, native GL & WebGL2, pre-refactor `draw_list_skinned` baseline):**
   exactly 1 `TEXTURE_UPLOAD` (`2048 × 13` = 416.0 KiB), 1 `TEXTURE_SET`
   (`count=2`, surface + `u_skin_matrices`), 8 `DRAW_INDEXED_INSTANCED` calls
-  (`instances=100` each, packed contiguously at 6,400 B strides = 51,200 B in
-  one frame vertex buffer), zero redundant state churn.
+  (`instances=100` each, packed at 6,400 B strides = 51,200 B in one frame
+  vertex buffer), zero redundant state churn. After switching `Stress` to
+  direct `nt_mesh_renderer_draw_skinned` (2 shared instance blocks = `12,800 B`
+  at 100 chars, verified via `--frames` `buffer_bytes`/`frame_peak`), a fresh
+  `ntcapture 4` re-capture remains `unverified`.
 
 This covers unlit position deformation and batching; it does not verify
 lighting normals, cloth simulation, or the full context-loss/retry sequence.
@@ -509,7 +512,8 @@ and `mix` stay mostly scalar (input for #492).
 
 Imported Knight (`41J`, 2 bindings, 8 meshes = 4,276 verts / 14,136 indices per
 char), shared `2048 × 64` RGBA32F palette texture (2.0 MiB staging + 2.0 MiB GPU
-texture = 4.0 MiB total; 180 measured frames after warm-up):
+texture = 4.0 MiB total; pre-direct-instancing `draw_list_skinned` + `V1`
+baseline, 180 measured frames after warm-up):
 
 | Chars | Passes | Viewport | Draws | Instances | Palettes | Upload B (`occ`) | Sample / FK / Pal | Flush | GPU skinned | Frame |
 | ---: | ---: | :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: |
@@ -525,7 +529,7 @@ texture = 4.0 MiB total; 180 measured frames after warm-up):
   with `nt_mesh_renderer_draw_skinned` cut 3-pass `buffer_bytes` from `881,650`
   to `161,016 B` (−82%), `frame_peak` from `867,200` to `146,480 B` (−83%), and
   total GL calls from `263` to `120` (−54%), while tiling pose workspaces to 32
-  characters cut static `.bss` from `2.06 MiB` to `135 KiB`.
+  characters cut static `.bss` from `2.06 MiB` to `132 KiB`.
 - **Texture ring finding (tracked in #925):** `nt_skeletal_gpu_desc_t.texture_count`
   (`1..3`, default `1`) now supports ring-buffered palette textures over one
   shared CPU staging buffer (`--ring 1|2|3`). On GPU-bound native OpenGL
@@ -535,10 +539,12 @@ texture = 4.0 MiB total; 180 measured frames after warm-up):
 
 ### Skinning vertex shader A/B decision (`assets/shaders/common/skin.glsl`)
 
-Five variants compared on 512 Knight body+clothes characters = 4,096 instances
-= 6.57M skinned vertices across 3 passes (ABBA windows, 30 warm-up + 30
-measured frames per window; vertex-bound verified by `16×16` vs full viewport
-and `p=1/2/3` linear scaling):
+Four variants (`V0`, `V1`, `V1b`, `V2`) were measured dynamically on 512 Knight
+body+clothes characters = 4,096 instances = 6.57M skinned vertices across 3
+passes (ABBA windows, 30 warm-up + 30 measured frames per window; vertex-bound
+verified by `16×16` vs full viewport and `p=1/2/3` linear scaling), and a fifth
+algebraically identical variant (`V1d`) was verified statically on Mali-G76 via
+`malioc` and functionally via native GL tests:
 
 - `V0`: branch-free 2-fetch (always reads `a_skin_frames.xy` and `.zw`, lerps by `a_skin_alpha`).
 - `V1`: single program with `if (a_skin_alpha == 0.0)` around the 4-joint `mat4x3` blend (12 fetches on `alpha == 0`, 24 fetches on `alpha != 0`).
@@ -553,10 +559,10 @@ and `p=1/2/3` linear scaling):
 | `V0` (2-fetch) | 64 (50%) | 0 B | `9.30 / 8.00 / 12.00` (`T=12.0`) | `9.30 / 8.00 / 12.00` (`T=12.0`) | 0 `if`, `textures2D[].Load()` |
 | `V1` (`if alpha==0`) | 64 (50%) | 8 B | `5.63 / 8.00 / 6.00` (`LS=8.0`, −33%) | `9.47 / 12.00 / 12.00` (`LS,T=12.0`) | preserves `if (_a_skin_alpha == 0.0)` |
 | `V1b` (factored) | 64 (50%) | 4 B | `5.63 / 10.00 / 6.00` (`LS=10.0`, −17%) | `9.47 / 12.00 / 12.00` (`LS,T=12.0`) | preserves `if (_a_skin_alpha == 0.0)` |
-| **`V1d` (3-`vec4`, shipped)** | **64 (50%)** | **0 B** | **`5.53 / 8.00 / 6.00` (`LS=8.0`, −33%)** | **`8.50 / 8.00 / 12.00` (`T=12.0`)** | preserves `if (_a_skin_alpha != 0.0)` |
+| **`V1d` (3-`vec4`, shipped)** | **64 (50%)** | **0 B** | **`5.53 / 8.00 / 6.00` (`LS=8.0`, −33%)** | **`8.50 / 8.00 / 12.00` (`T=12.0`)** | `unverified` (not run in `WEBGL_debug_shaders`) |
 | `V2` (1-fetch) | 64 (50%) | 0 B | `5.37 / 7.00 / 6.00` (`LS=7.0`, −42%) | `5.37 / 7.00 / 6.00` (`LS=7.0`) | 0 `if`, `textures2D[].Load()` |
 
-**Dynamic ABBA medians (3 passes, 6.57M skinned vertices/frame; RTX 4080 = `GL_TIME_ELAPSED` GPU segment, Intel UHD WebGL2 = `requestAnimationFrame` wall frame time):**
+**Dynamic ABBA medians (`V0`/`V1`/`V1b`/`V2`, 3 passes, 6.57M skinned vertices/frame; RTX 4080 = `GL_TIME_ELAPSED` GPU segment, Intel UHD WebGL2 = `requestAnimationFrame` wall frame time; dynamic ABBA re-measurement of `V1d` remains `unverified`):**
 
 | Regime (viewport) | RTX 4080 GL `V0` (GPU) | RTX 4080 GL `V1` (GPU) | RTX 4080 GL `V2` (GPU) | Intel UHD WebGL2 `V0` (wall) | Intel UHD WebGL2 `V1` (wall) | Intel UHD WebGL2 `V1b` (wall) | Intel UHD WebGL2 `V2` (wall) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -565,16 +571,18 @@ and `p=1/2/3` linear scaling):
 | `α > 0` (`16×16`) | 1.454 ms | 1.469 ms (+1.1%) | — | 21.80 ms | **22.20 ms (+1.8%)** | 21.95 ms (+0.7%) | — |
 | `mixed 50/50` (`16×16`) | 1.456 ms | 1.468 ms (+0.8%) | — | 22.10 ms | **17.55 ms (−20.6%)** | 17.85 ms (−19.2%) | — |
 
-- **Decision:** ship **`V1`** inside the single `assets/shaders/common/skin.glsl`
+- **Decision:** ship **`V1d`** inside the single `assets/shaders/common/skin.glsl`
   program; do **not** add a second 1-fetch program (`V2`) yet. On weak/integrated
-  GPUs, `V1` captures −24% on `alpha == 0` and −21% on `mixed 50/50` (per-mesh
-  vertex counts of 56–1,141 are much larger than SIMD wave width, so waves stay
-  mostly uniform) with +1.8% on `alpha > 0` and zero pipeline/ABI split. Note
-  that on Intel UHD WebGL2 at 6.57M verts, `V1` still trails `V2` by `+2.90 ms`
-  (`+21.4%`, `16.45` vs `13.55 ms` wall time); whether mobile phone GPUs show a
-  similar gap under realistic budgets remains `unverified`. Re-open a dedicated
-  1-fetch program only if a sustained mobile-phone ABBA run measures **> 10%
-  skinned-pass AND > 0.5 ms absolute** loss of `V1` versus `V2`.
+  GPUs, the single-program `alpha == 0.0` fast path (`V1`) captured −24% on
+  `alpha == 0` and −21% on `mixed 50/50` (per-mesh vertex counts of 56–1,141
+  are much larger than SIMD wave width, so waves stay mostly uniform) with
+  +1.8% on `alpha > 0` and zero pipeline/ABI split, and `V1d` removes `V1`'s
+  8 B Mali-G76 stack spill statically (`0 B` spill, `LS` 12.0 → 8.0). Dynamic
+  RTX 4080 / Intel UHD WebGL2 ABBA re-measurement of `V1d` and sustained
+  mobile-phone runs remain `unverified` (on Intel UHD WebGL2 at 6.57M verts,
+  `V1` trailed `V2` by `+2.90 ms` / `+21.4%`). Re-open a dedicated 1-fetch
+  program only if a sustained mobile-phone ABBA run measures **> 10%
+  skinned-pass AND > 0.5 ms absolute** loss of `V1d` versus `V2`.
 
 ### Extended real-GPU `nt_skeletal_bank_bake` and WASM memory HWM
 

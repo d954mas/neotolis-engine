@@ -31,7 +31,16 @@ def gzip_size(path: Path) -> int:
 
 def undef_symbols(nm: str, archive: str) -> set[str]:
     out = run([nm, "--undefined-only", "--extern-only", archive])
-    return {parts[-1] for line in out.splitlines() if (parts := line.split()) and len(parts) >= 2 and parts[0] == "U"}
+    syms = set()
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] == "U":
+            sym = parts[-1]
+            # Mach-O / 32-bit COFF prefix C symbols with a single leading underscore.
+            if sym.startswith(("_nt_", "_sqrtf", "_sinf", "_cosf")):
+                sym = sym[1:]
+            syms.add(sym)
+    return syms
 
 
 def main():
@@ -42,7 +51,12 @@ def main():
     args = parser.parse_args()
     build = args.build_dir.resolve()
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-    assert "CMAKE_INTERPROCEDURAL_OPTIMIZATION:BOOL=ON" not in cache and "-flto" not in cache, "composition checks must run without LTO"
+    assert not re.search(r"^CMAKE_INTERPROCEDURAL_OPTIMIZATION(?:_[A-Z0-9_]+)?:\w+=(?:ON|TRUE|1|YES)\s*$", cache, re.M | re.I), "composition checks must run without LTO"
+    lto_flag = re.compile(r"(?:^|\s)-flto(?:=(?:thin|full))?(?:\s|$)")
+    assert not lto_flag.search(cache), "composition checks must run without LTO"
+    ninja_file = build / "build.ninja"
+    if ninja_file.is_file():
+        assert not lto_flag.search(ninja_file.read_text(encoding="utf-8")), "composition checks must run without LTO"
     run(["cmake", "--build", str(build), "--target", *TARGETS])
     executables = (build / "skeletal/executables.txt").read_text(encoding="utf-8").splitlines()
     assert len(executables) == len(TARGETS), executables

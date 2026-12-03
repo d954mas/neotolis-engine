@@ -964,11 +964,12 @@ typedef struct {
     bool force_grid;
 } real_bench_t;
 
-static float real_stage_sample(const real_bench_t *rb, uint32_t chars_n, int stage, uint32_t idx) {
+static float real_stage_sample(const real_bench_t *rb, uint32_t chars_n, uint16_t tracks, int stage, uint32_t idx) {
     const uint32_t c = idx % chars_n;
     const size_t jbase = (size_t)c * rb->skel->joint_count;
     if (stage == 0) {
-        return rb->trk[jbase].t[0];
+        const size_t t = idx % (uint32_t)tracks;
+        return rb->trk[(((t * chars_n) + c) * rb->skel->joint_count)].t[0];
     }
     if (stage == 1) {
         return rb->mixed[jbase].t[0];
@@ -1032,11 +1033,14 @@ static void real_fill_sample_times(const real_bench_t *rb, uint32_t chars_n, uin
 }
 
 static pct_t real_time_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t tracks, int stage) {
-    double *sample_times = (double *)malloc((size_t)tracks * chars_n * sizeof(double));
-    if (sample_times == NULL) {
-        abort();
+    /* Small batches (C=1) step across a 64-row precomputed timestamp ring so L1 does not pin to 2 samples. */
+    const uint32_t time_rows = (chars_n < 64U) ? 64U : 1U;
+    const uint32_t row_mask = time_rows - 1U;
+    const size_t row_stride = (size_t)tracks * chars_n;
+    double *sample_times = (double *)xmalloc(time_rows * row_stride * sizeof(double));
+    for (uint32_t row = 0; row < time_rows; ++row) {
+        real_fill_sample_times(rb, chars_n, tracks, row * 7U, &sample_times[row * row_stride]);
     }
-    real_fill_sample_times(rb, chars_n, tracks, 0U, sample_times);
 
     /* Warm-up full chain so caches and inputs are valid. */
     real_run_stage(rb, chars_n, tracks, 0, sample_times);
@@ -1051,10 +1055,12 @@ static pct_t real_time_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t 
     double per = 0.0;
     while (probe <= 10000000U) {
         const double c0 = get_time_sec();
+        float acc = 0.0F;
         for (uint32_t f = 0; f < probe; ++f) {
-            real_run_stage(rb, chars_n, tracks, stage, sample_times);
-            s_real_sink += real_stage_sample(rb, chars_n, stage, f);
+            real_run_stage(rb, chars_n, tracks, stage, &sample_times[(size_t)(f & row_mask) * row_stride]);
+            acc += real_stage_sample(rb, chars_n, tracks, stage, f);
         }
+        s_real_sink = acc;
         const double cal = get_time_sec() - c0;
         if (cal >= 0.001) {
             per = cal / (double)probe;
@@ -1069,13 +1075,18 @@ static pct_t real_time_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t 
     double reps[REAL_REPS];
     for (int r = 0; r < REAL_REPS; ++r) {
         if (stage == 0) {
-            real_fill_sample_times(rb, chars_n, tracks, (uint32_t)r * 19U, sample_times);
+            for (uint32_t row = 0; row < time_rows; ++row) {
+                real_fill_sample_times(rb, chars_n, tracks, ((uint32_t)r * 19U) + (row * 7U), &sample_times[row * row_stride]);
+            }
         }
         const double t0 = get_time_sec();
+        float acc = 0.0F;
         for (uint32_t f = 0; f < batch; ++f) {
-            real_run_stage(rb, chars_n, tracks, stage, sample_times);
-            s_real_sink += real_stage_sample(rb, chars_n, stage, f + (uint32_t)r);
+            real_run_stage(rb, chars_n, tracks, stage, &sample_times[(size_t)(f & row_mask) * row_stride]);
+            acc += real_stage_sample(rb, chars_n, tracks, stage, f + (uint32_t)r);
         }
+        s_real_sink = acc;
+        (void)s_real_sink;
         const double elapsed = get_time_sec() - t0;
         reps[r] = (elapsed * 1e9) / denom;
     }
@@ -1090,6 +1101,10 @@ static uint8_t *load_pack_entry(const char *pack_path, const char *resource_id, 
     }
     (void)fseek(f, 0, SEEK_END);
     const long fsz = ftell(f);
+    if (fsz < (long)sizeof(NtPackHeader)) {
+        (void)fclose(f);
+        return NULL;
+    }
     (void)fseek(f, 0, SEEK_SET);
     uint8_t *buf = (uint8_t *)xmalloc((size_t)fsz);
     if (fread(buf, 1, (size_t)fsz, f) != (size_t)fsz) {
@@ -1101,10 +1116,18 @@ static uint8_t *load_pack_entry(const char *pack_path, const char *resource_id, 
     const uint64_t want = nt_hash64_str(resource_id).value;
     NtPackHeader hdr;
     memcpy(&hdr, buf, sizeof(hdr));
+    if (sizeof(NtPackHeader) + ((size_t)hdr.asset_count * sizeof(NtAssetEntry)) > (size_t)fsz) {
+        free(buf);
+        return NULL;
+    }
     for (uint16_t i = 0; i < hdr.asset_count; ++i) {
         NtAssetEntry e;
         memcpy(&e, buf + sizeof(NtPackHeader) + ((size_t)i * sizeof(NtAssetEntry)), sizeof(e));
         if (e.resource_id == want && e.asset_type == asset_type) {
+            if ((uint64_t)e.offset + (uint64_t)e.size > (uint64_t)fsz) {
+                free(buf);
+                return NULL;
+            }
             uint8_t *out = (uint8_t *)xmalloc(e.size);
             memcpy(out, buf + e.offset, e.size);
             free(buf);
@@ -1269,6 +1292,13 @@ static int run_real_bench(const char *pack_dir) {
             nt_skeletal_clip_t clip;
             unpack_nskl(sk_buf, &skel);
             unpack_nskn(sn_buf, &skin);
+            if (skel.joint_count > MAX_JOINTS || skin.palette_count > MAX_JOINTS) {
+                (void)fprintf(stderr, "skeletal_layout: %s exceeds MAX_JOINTS (%u/%u > %u)\n", k_imported[i].label, (unsigned)skel.joint_count, (unsigned)skin.palette_count, (unsigned)MAX_JOINTS);
+                free(sk_buf);
+                free(sn_buf);
+                free(cl_buf);
+                continue;
+            }
             NtAnmHeader ch;
             memcpy(&ch, cl_buf, sizeof(ch));
             const size_t dec_sz = (size_t)nt_anm_decoded_size(&ch);

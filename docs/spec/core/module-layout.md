@@ -164,9 +164,11 @@ skinned instance layout and list, consumes the existing render components plus
 Its current `PUBLIC` CMake dependencies include the chain
 `nt_skinned_mesh_renderer → nt_skin_comp → nt_deformation_binding → nt_gfx_interface`.
 Both variants pack instances into gfx frame storage; they link no extra module for it.
-Static archive linking can still discard unused CPU kernel objects. The
-composition-symbol checks that prove the intended variants without LTO are
-planned (#488).
+Static archive linking can still discard unused CPU kernel objects. No-LTO
+composition checks (`tests/submodule/skeletal`,
+`scripts/check_skeletal_composition.py`, run in `check.sh --push`, CI
+`native-debug`, and CI `wasm-release`) verify the five link variants and all
+seven archive boundaries.
 
 `nt_postfx_blur` is a gaussian blur helper, not a post-processing graph. It
 borrows a ready source texture and valid temp and destination targets for each

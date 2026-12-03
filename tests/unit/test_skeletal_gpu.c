@@ -463,6 +463,39 @@ static void test_shutdown_after_gfx_shutdown_asserts(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
     s_gpu.textures[0] = (nt_texture_t){0};
 }
+
+static void test_init_rejects_texture_count_above_max(void) {
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_init(&s_gpu, &(nt_skeletal_gpu_desc_t){.width = 12, .height = 2, .texture_count = (uint8_t)(NT_SKELETAL_GPU_MAX_TEXTURES + 1U)}));
+}
+
+static void test_double_init_asserts(void) {
+    gpu_init(12, 2);
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_init(&s_gpu, &(nt_skeletal_gpu_desc_t){.width = 12, .height = 2}));
+}
+
+static void test_restore_after_gfx_shutdown_asserts(void) {
+    gpu_init(12, 2);
+    nt_gfx_shutdown();
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_restore_gpu(&s_gpu));
+    nt_assert_handler = NULL;
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
+    s_gpu.textures[0] = (nt_texture_t){0};
+}
+
+static void test_reserve_and_flush_before_first_gfx_begin_frame_assert(void) {
+    nt_gfx_end_frame();
+    nt_gfx_shutdown();
+    nt_gfx_fake_reset();
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
+    gpu_init(12, 2);
+    nt_deformation_binding_t b;
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b));
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_flush(&s_gpu));
+}
 #endif
 // #endregion
 
@@ -564,6 +597,10 @@ int main(void) {
     RUN_TEST(test_flush_without_begin_frame_asserts);
     RUN_TEST(test_flush_missing_texture_after_restore_asserts);
     RUN_TEST(test_shutdown_after_gfx_shutdown_asserts);
+    RUN_TEST(test_init_rejects_texture_count_above_max);
+    RUN_TEST(test_double_init_asserts);
+    RUN_TEST(test_restore_after_gfx_shutdown_asserts);
+    RUN_TEST(test_reserve_and_flush_before_first_gfx_begin_frame_assert);
     RUN_TEST(test_restore_asserts_on_a_width_the_restored_context_rejects);
 #endif
     return UNITY_END();

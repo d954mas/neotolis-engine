@@ -39,15 +39,6 @@ static uint32_t skel_take_slot(uint32_t size) {
     return id;
 }
 
-static void skel_release_slot(uint32_t id) {
-    NT_ASSERT(s_assets.slots != NULL && "nt_skeletal_assets_shutdown ran before a skeletal deactivator");
-    NT_ASSERT(nt_pool_valid(&s_assets.pool, id) && "skeletal handle is not live");
-    nt_skeletal_slot_t *slot = &s_assets.slots[nt_pool_slot_index(id)];
-    free(slot->mem);
-    memset(slot, 0, sizeof(*slot));
-    nt_pool_free(&s_assets.pool, id);
-}
-
 /* The slot behind a ready resource of one asset type, both asserted. */
 static const nt_skeletal_slot_t *skel_view_slot(nt_resource_t handle, uint8_t asset_type) {
     NT_ASSERT(nt_resource_get_asset_type(handle) == asset_type && "skeletal view: handle is not a resource of the requested type");
@@ -172,11 +163,18 @@ uint32_t nt_skeletal_assets_activate_clip(const uint8_t *data, uint32_t size) {
     nt_skeletal_clip_decode(data, slot->mem, decoded_size, &slot->view.clip);
     return id;
 }
-
-void nt_skeletal_assets_deactivate(uint32_t runtime_handle) { skel_release_slot(runtime_handle); }
 // #endregion
 
 // #region lifecycle and views
+void nt_skeletal_assets_deactivate(uint32_t runtime_handle) {
+    NT_ASSERT(s_assets.slots != NULL && "nt_skeletal_assets_shutdown ran before a skeletal deactivator");
+    NT_ASSERT(nt_pool_valid(&s_assets.pool, runtime_handle) && "skeletal handle is not live");
+    nt_skeletal_slot_t *slot = &s_assets.slots[nt_pool_slot_index(runtime_handle)];
+    free(slot->mem);
+    memset(slot, 0, sizeof(*slot));
+    nt_pool_free(&s_assets.pool, runtime_handle);
+}
+
 void nt_skeletal_assets_init(uint16_t max_assets) {
     NT_ASSERT(s_assets.slots == NULL && "nt_skeletal_assets_init called twice");
 

@@ -88,9 +88,11 @@ void nt_skeletal_gpu_restore_gpu(nt_skeletal_gpu_t *gpu) {
 // #endregion
 
 // #region frame
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
 void nt_skeletal_gpu_begin_frame(nt_skeletal_gpu_t *gpu) {
     NT_ASSERT(gpu != NULL);
     NT_ASSERT(gpu->staging != NULL && "nt_skeletal_gpu_begin_frame: pool not initialized");
+    NT_ASSERT(g_nt_gfx.initialized && g_nt_gfx.counters.frame_sequence != 0U && "skeletal_gpu: call nt_gfx_begin_frame first");
     /* Repeated preparation can overwrite ranges already used by this frame's draws. */
     NT_ASSERT(gpu->gfx_frame != g_nt_gfx.counters.frame_sequence && "skeletal_gpu: begin_frame twice in one gfx frame");
     if (gpu->gfx_frame != 0U && gpu->texture_count > 1U) {
@@ -105,7 +107,7 @@ void nt_skeletal_gpu_begin_frame(nt_skeletal_gpu_t *gpu) {
 nt_skeletal_mat34_t *nt_skeletal_gpu_reserve(nt_skeletal_gpu_t *restrict gpu, uint16_t count, nt_deformation_binding_t *restrict out_binding) {
     NT_ASSERT(gpu != NULL);
     NT_ASSERT(gpu->staging != NULL && "nt_skeletal_gpu_reserve: pool not initialized");
-    NT_ASSERT(gpu->gfx_frame == g_nt_gfx.counters.frame_sequence && "skeletal_gpu: call nt_skeletal_gpu_begin_frame first");
+    NT_ASSERT(g_nt_gfx.initialized && gpu->gfx_frame != 0U && gpu->gfx_frame == g_nt_gfx.counters.frame_sequence && "skeletal_gpu: call nt_skeletal_gpu_begin_frame first");
     NT_ASSERT(out_binding != NULL);
     NT_ASSERT(count > 0);
     const uint16_t width = gpu->width;
@@ -132,7 +134,7 @@ nt_skeletal_mat34_t *nt_skeletal_gpu_reserve(nt_skeletal_gpu_t *restrict gpu, ui
 void nt_skeletal_gpu_flush(nt_skeletal_gpu_t *gpu) {
     NT_ASSERT(gpu != NULL);
     NT_ASSERT(gpu->staging != NULL && "nt_skeletal_gpu_flush: pool not initialized");
-    NT_ASSERT(gpu->gfx_frame == g_nt_gfx.counters.frame_sequence && "skeletal_gpu: call nt_skeletal_gpu_begin_frame first");
+    NT_ASSERT(g_nt_gfx.initialized && gpu->gfx_frame != 0U && gpu->gfx_frame == g_nt_gfx.counters.frame_sequence && "skeletal_gpu: call nt_skeletal_gpu_begin_frame first");
     const uint16_t rows = (uint16_t)(gpu->cursor_y + (gpu->cursor_x > 0 ? 1 : 0));
     if (rows > 0 && !g_nt_gfx.context_lost) {
         const nt_texture_t tex = gpu->textures[gpu->texture_index];

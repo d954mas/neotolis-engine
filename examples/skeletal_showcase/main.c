@@ -2943,7 +2943,7 @@ static void stress_prepare(void) {
     double sample_sec = 0.0;
     double fk_sec = 0.0;
     double pal_sec = 0.0;
-    /* Tiled stage loops keep working poses in L2 (135 KiB vs 2.06 MiB BSS) with 4 timer calls per 32-char tile. */
+    /* Tiled stage loops keep working poses in L2 (132 KiB vs 2.06 MiB BSS) with 4 timer calls per 32-char tile. */
     for (uint32_t base = 0; base < visible; base += STRESS_TILE) {
         const uint32_t n = (visible - base < STRESS_TILE) ? (visible - base) : STRESS_TILE;
         const double t0 = nt_time_now();
@@ -3168,18 +3168,20 @@ static void frame(void) {
     }
     nt_gfx_end_frame();
     const bool stress_active = s_scene_registry[s_active_scene].draw == stress_draw;
-    bool got_gpu = false;
+    double frame_gpu_sum = 0.0;
+    uint32_t frame_gpu_n = 0;
     if (stress_active) {
         uint64_t gpu_ns = 0;
         while (nt_gfx_poll_segment_time_ns("stress_skinned", &gpu_ns)) {
             s_stress_scene.gpu_ms = (double)gpu_ns / 1000000.0;
-            got_gpu = true;
+            frame_gpu_sum += s_stress_scene.gpu_ms;
+            ++frame_gpu_n;
         }
-        if (!got_gpu && !nt_gfx_is_gpu_timing_supported()) {
+        if (frame_gpu_n == 0U && !nt_gfx_is_gpu_timing_supported()) {
             s_stress_scene.gpu_ms = -1.0;
         }
     }
-    const bool frames_ready = ready && (stress_active ? stress_ready() : ordering_ready());
+    const bool frames_ready = draw_stage && (stress_active ? stress_ready() : ordering_ready());
 #ifndef NT_PLATFORM_WEB
     if (stress_active && frames_ready && s_stress_frame.ready && nt_example_frames_measuring()) {
         const double joints_total = (double)s_stress_scene.visible * (double)s_stress_scene.skel->joint_count;
@@ -3191,9 +3193,9 @@ static void frame(void) {
             ++s_stress_scene.vis_frames;
         }
         s_stress_scene.sum_flush_ms += s_stress_scene.flush_ms;
-        if (got_gpu) {
-            s_stress_scene.sum_gpu_ms += s_stress_scene.gpu_ms;
-            ++s_stress_scene.gpu_samples;
+        if (frame_gpu_n > 0U) {
+            s_stress_scene.sum_gpu_ms += frame_gpu_sum;
+            s_stress_scene.gpu_samples += frame_gpu_n;
         }
         ++s_stress_scene.meas_frames;
         if (nt_example_frames_is_last()) {
@@ -3209,7 +3211,8 @@ static void frame(void) {
         }
     }
 #else
-    (void)got_gpu;
+    (void)frame_gpu_sum;
+    (void)frame_gpu_n;
 #endif
     nt_example_frames_end(frames_ready);
     if (render_enabled) {
