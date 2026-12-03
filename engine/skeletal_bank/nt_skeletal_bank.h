@@ -16,11 +16,12 @@
 /* Per-clip timing and layout entry written into caller-owned clip_storage. */
 typedef struct {
     double duration;
+    double inv_step; /* (sample_count - 1) / duration when sample_count >= 2, else 0 */
     uint32_t sample_count;
     uint32_t first_frame; /* global frame index of sample 0 */
 } nt_skeletal_bank_clip_t;
 
-_Static_assert(sizeof(nt_skeletal_bank_clip_t) == 16, "nt_skeletal_bank_clip_t is 16 bytes");
+_Static_assert(sizeof(nt_skeletal_bank_clip_t) == 24, "nt_skeletal_bank_clip_t is 24 bytes");
 
 /* Skeleton, binding, and clip views are borrowed only during nt_skeletal_bank_bake. */
 typedef struct {
@@ -37,10 +38,10 @@ typedef struct {
 
 /* Caller-owned bank; zero-initialize before first bake. Fields are read-only outside bake/shutdown. */
 typedef struct {
-    const nt_skeletal_bank_clip_t *clips; /* borrowed desc->clip_storage; NULL when empty/lost */
+    const nt_skeletal_bank_clip_t *clips; /* borrowed desc->clip_storage; NULL before first bake or after shutdown */
     uint32_t clip_count;
     uint32_t frame_count;
-    nt_texture_t texture; /* owned GPU texture (INVALID when empty/lost); destroyed by bake/shutdown */
+    nt_texture_t texture; /* owned GPU texture (INVALID on context loss); destroyed by bake/shutdown */
     uint16_t width;
     uint16_t height;
     uint16_t frames_per_row;
@@ -50,8 +51,9 @@ typedef struct {
 /* Validates preconditions before mutating bank, replaces any prior texture/husk,
  * bakes all clip frames into one transient staging workspace, uploads one NEAREST
  * texture, and frees staging. Call before the first nt_gfx_begin_pass or after
- * nt_gfx_end_frame. On context loss zeroes bank (texture INVALID); check
- * nt_gfx_texture_ready(bank.texture) and call bake again after restore. */
+ * nt_gfx_end_frame. On context loss fills clip_storage and layout with texture
+ * INVALID so lookup stays safe while lost; check nt_gfx_texture_ready(bank.texture)
+ * and call bake again after restore. */
 void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc_t *desc);
 
 /* Pure O(1) lookup for clip_index at time in [0, clip.duration] seconds; no

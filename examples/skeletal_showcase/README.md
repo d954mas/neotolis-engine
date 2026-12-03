@@ -409,4 +409,5 @@ repetitions on Windows x86_64):
 | KayKit Knight | 41 | 41 | 7 | 268 | `2048×17` (16) | 544.0 KB | 0.308 ms | 272.0 KB | 0.605 ms | 2.22 | 0.000965 |
 
 No allocations occur after `nt_skeletal_bank_bake` frees its single transient staging workspace.
-GPU texture upload time and real WebGL2 browser crowd rendering remain for #479.
+Captured with a one-off native harness outside the repo; committed reproducible benchmarks, GPU
+texture upload time, and real WebGL2 browser crowd rendering land in #487 and #479.

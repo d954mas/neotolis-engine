@@ -30,6 +30,27 @@
 #define NT_TEST_LSAN_ENABLE() ((void)0)
 #endif
 
+static bool s_lsan_disabled;
+
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
+static void test_lsan_begin_death(void) {
+    if (!s_lsan_disabled) {
+        NT_TEST_LSAN_DISABLE();
+        s_lsan_disabled = true;
+    }
+}
+#endif
+
+static void test_lsan_end_death(void) {
+    if (s_lsan_disabled) {
+        NT_TEST_LSAN_ENABLE();
+        s_lsan_disabled = false;
+    }
+}
+
+/* File-scope static zero bank guarantees tail-padding bytes are zeroed under C17. */
+static const nt_skeletal_bank_t k_zero_bank = {0};
+
 #define TEST_RIG_ID UINT64_C(0x5B4A39281706F5E4)
 
 /* 3-joint asymmetric hierarchy (helper root 0 + two skinned joints 1, 2) with P = 2 != J = 3. */
@@ -150,6 +171,7 @@ void setUp(void) {
 }
 
 void tearDown(void) {
+    test_lsan_end_death();
     nt_assert_handler = NULL;
     if (g_nt_gfx.initialized) {
         nt_gfx_shutdown();
@@ -240,8 +262,7 @@ static void test_bake_fp32_layout_asymmetric_palette_parity_and_zero_tail(void) 
 
     nt_skeletal_bank_shutdown(&bank);
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_texture_destroy_count());
-    const nt_skeletal_bank_t zero = {0};
-    TEST_ASSERT_EQUAL_MEMORY(&zero, &bank, sizeof(bank));
+    TEST_ASSERT_EQUAL_MEMORY(&k_zero_bank, &bank, sizeof(bank));
 }
 
 static void test_bake_width_zero_respects_max_texture_size_and_lost_caps(void) {
@@ -266,19 +287,33 @@ static void test_bake_width_zero_respects_max_texture_size_and_lost_caps(void) {
     TEST_ASSERT_EQUAL_UINT16(1024U, bank.width);
     nt_skeletal_bank_shutdown(&bank);
 
-    /* Context lost during caps probe (max_texture_size == 0): width = 0 validates against default 2048 and leaves bank zeroed. */
+    /* Context lost during caps probe (max_texture_size == 0): width = 0 takes default 2048, keeps layout, texture INVALID. */
     nt_gfx_fake_set_context_lost(true);
     next_frame();
     g_nt_gfx.gpu_caps.max_texture_size = 0U;
     nt_skeletal_bank_bake(&bank,
                           &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = clips, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 0U});
-    const nt_skeletal_bank_t zero = {0};
-    TEST_ASSERT_EQUAL_MEMORY(&zero, &bank, sizeof(bank));
+    TEST_ASSERT_EQUAL_UINT16(2048U, bank.width);
+    TEST_ASSERT_EQUAL_UINT32(0U, bank.texture.id);
+    TEST_ASSERT_EQUAL_UINT32(1U, bank.clip_count);
+    const nt_deformation_binding_t lost_b = nt_skeletal_bank_lookup(&bank, 0U, 0.5);
+    TEST_ASSERT_EQUAL_UINT32(0U, lost_b.texture.id);
     nt_skeletal_bank_shutdown(&bank);
 
+    /* Hand-built static clip (!has_rows, sample_count = 2, duration = 0) collapses to 1 stored frame matching nt_skeletal_sample. */
     g_nt_gfx.gpu_caps.max_texture_size = saved_max;
     nt_gfx_fake_set_context_lost(false);
     next_frame();
+    nt_skeletal_clip_t static2 = make_clip1_static(0.0);
+    static2.sample_count = 2U;
+    const nt_skeletal_clip_t *static_clips[1] = {&static2};
+    nt_skeletal_bank_bake(
+        &bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = static_clips, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 12U});
+    TEST_ASSERT_EQUAL_UINT32(1U, bank.frame_count);
+    TEST_ASSERT_EQUAL_UINT32(1U, bank.clips[0].sample_count);
+    const nt_deformation_binding_t sb = nt_skeletal_bank_lookup(&bank, 0U, 0.0);
+    TEST_ASSERT_TRUE(sb.alpha == 0.0F);
+    nt_skeletal_bank_shutdown(&bank);
 }
 
 static void test_bank_retains_no_asset_pointers_after_bake(void) {
@@ -623,22 +658,26 @@ static void test_context_loss_and_r6_rebake_replaces_layout_format_and_frees_hus
     nt_skeletal_bank_shutdown(&bank);
 }
 
-static void test_loss_before_and_during_bake_zeroes_bank_frees_husk_and_retries(void) {
+static void test_loss_before_and_during_bake_keeps_layout_frees_husk_and_retries(void) {
     const nt_skeletal_skeleton_t skel = make_skeleton();
     const nt_skin_binding_t bind = make_binding_a();
     const nt_skeletal_clip_t c0 = make_clip0();
     const nt_skeletal_clip_t *clips[1] = {&c0};
     nt_skeletal_bank_clip_t storage[1];
     const nt_skeletal_bank_desc_t desc = {.skeleton = &skel, .binding = &bind, .clips = clips, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 12U};
-    const nt_skeletal_bank_t zero = {0};
 
-    /* Case 1: loss hits inside nt_gfx_make_texture (on default sampler create) -> bank stays completely zeroed. */
+    /* Case 1: loss hits inside nt_gfx_make_texture -> texture INVALID, clip table/layout stay valid so lookup does not trap. */
     nt_skeletal_bank_t bank = {0};
     nt_gfx_fake_lose_context_on_sampler_create();
     nt_skeletal_bank_bake(&bank, &desc);
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
-    TEST_ASSERT_EQUAL_MEMORY(&zero, &bank, sizeof(bank));
+    TEST_ASSERT_EQUAL_UINT32(0U, bank.texture.id);
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(bank.texture));
+    TEST_ASSERT_EQUAL_UINT32(1U, bank.clip_count);
+    const nt_deformation_binding_t b_during = nt_skeletal_bank_lookup(&bank, 0U, 0.5);
+    TEST_ASSERT_EQUAL_UINT32(0U, b_during.texture.id);
+    TEST_ASSERT_EQUAL_UINT16(6U, b_during.x0);
+    TEST_ASSERT_EQUAL_UINT16(1U, b_during.y1);
 
     /* Restore and bake a live texture, then lose context so bank holds a non-zero husk. */
     nt_gfx_fake_set_context_lost(false);
@@ -653,12 +692,15 @@ static void test_loss_before_and_during_bake_zeroes_bank_frees_husk_and_retries(
     uint16_t th = 0U;
     TEST_ASSERT_TRUE(nt_gfx_texture_size(husk, &tw, &th));
 
-    /* Case 2: bake while context_lost is already latched destroys the husk, skips upload, and zeroes bank. */
+    /* Case 2: bake while context_lost is already latched destroys the husk, skips upload, keeps clip table/layout, texture INVALID. */
     const uint32_t creates_before = nt_gfx_fake_texture_create_count();
     nt_skeletal_bank_bake(&bank, &desc);
     TEST_ASSERT_EQUAL_UINT32(creates_before, nt_gfx_fake_texture_create_count());
-    TEST_ASSERT_EQUAL_MEMORY(&zero, &bank, sizeof(bank));
+    TEST_ASSERT_EQUAL_UINT32(0U, bank.texture.id);
+    TEST_ASSERT_EQUAL_UINT32(1U, bank.clip_count);
     TEST_ASSERT_FALSE(nt_gfx_texture_size(husk, &tw, &th));
+    const nt_deformation_binding_t b_before = nt_skeletal_bank_lookup(&bank, 0U, 0.5);
+    TEST_ASSERT_EQUAL_UINT32(0U, b_before.texture.id);
 
     /* Restore and retry: succeeds. */
     nt_gfx_fake_set_context_lost(false);
@@ -667,6 +709,7 @@ static void test_loss_before_and_during_bake_zeroes_bank_frees_husk_and_retries(
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(bank.texture));
 
     nt_skeletal_bank_shutdown(&bank);
+    TEST_ASSERT_EQUAL_MEMORY(&k_zero_bank, &bank, sizeof(bank));
 }
 
 static void test_shutdown_zero_and_double_call_and_post_gfx_empty(void) {
@@ -727,7 +770,8 @@ static void test_bake_asserts_preserve_live_bank_on_width_and_height_overflow(vo
     /* height > UINT16_MAX asserts even while context_lost bypasses max_texture_size. */
     nt_gfx_fake_set_context_lost(true);
     next_frame();
-    const nt_skeletal_clip_t tall = {.rig_compat_id = {.value = TEST_RIG_ID}, .duration = 1.0, .base = k_rest, .sample_count = 65536U, .joint_count = 3U};
+    const nt_skeletal_clip_t tall = {
+        .rig_compat_id = {.value = TEST_RIG_ID}, .duration = 1.0, .base = k_rest, .blocks = k_clip0_blocks, .t_joint = k_clip0_t_joint, .sample_count = 65536U, .joint_count = 3U, .n_t = 1U};
     const nt_skeletal_clip_t *tall_clips[1] = {&tall};
     NT_TEST_EXPECT_ASSERT(nt_skeletal_bank_bake(
         &bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = tall_clips, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 6U}));
@@ -857,11 +901,11 @@ static void test_bake_fp16_asserts_on_linear_negative_overflow_and_per_axis_tole
     const nt_skeletal_clip_t *huge_clips[1] = {&huge_clip};
 
     nt_test_assert_install();
-    NT_TEST_LSAN_DISABLE();
+    test_lsan_begin_death();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_bank_bake(
         &bank, &(nt_skeletal_bank_desc_t){
                    .skeleton = &skel, .binding = &bind, .clips = huge_clips, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 1.0F}));
-    NT_TEST_LSAN_ENABLE();
+    test_lsan_end_death();
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "65504"));
 
     /* Unconditional FP16 per-axis translation tolerance: test both X (row 0) and Z (row 2) at cm magnitude ~100 (ULP 0.0625). */
@@ -870,20 +914,20 @@ static void test_bake_fp16_asserts_on_linear_negative_overflow_and_per_axis_tole
     nt_skeletal_clip_t cm_clip = make_clip1_static(0.0);
     cm_clip.base = cm_base;
     const nt_skeletal_clip_t *cm_clips[1] = {&cm_clip};
-    NT_TEST_LSAN_DISABLE();
+    test_lsan_begin_death();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_bank_bake(
         &bank, &(nt_skeletal_bank_desc_t){
                    .skeleton = &skel, .binding = &bind, .clips = cm_clips, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 0.001F}));
-    NT_TEST_LSAN_ENABLE();
+    test_lsan_end_death();
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "fp16_tolerance"));
 
     cm_base[1].t[0] = k_rest[1].t[0];
     cm_base[1].t[2] = 100.23F;
-    NT_TEST_LSAN_DISABLE();
+    test_lsan_begin_death();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_bank_bake(
         &bank, &(nt_skeletal_bank_desc_t){
                    .skeleton = &skel, .binding = &bind, .clips = cm_clips, .clip_storage = storage, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 0.001F}));
-    NT_TEST_LSAN_ENABLE();
+    test_lsan_end_death();
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "fp16_tolerance"));
 }
 
@@ -944,7 +988,7 @@ int main(void) {
     RUN_TEST(test_lookup_row_crossing_snap_thresholds_first_frame_and_single_sample);
     RUN_TEST(test_lookup_integrates_with_tracks_advance_loop_and_reverse);
     RUN_TEST(test_context_loss_and_r6_rebake_replaces_layout_format_and_frees_husks);
-    RUN_TEST(test_loss_before_and_during_bake_zeroes_bank_frees_husk_and_retries);
+    RUN_TEST(test_loss_before_and_during_bake_keeps_layout_frees_husk_and_retries);
     RUN_TEST(test_shutdown_zero_and_double_call_and_post_gfx_empty);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_bake_asserts_preserve_live_bank_on_width_and_height_overflow);

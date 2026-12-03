@@ -237,9 +237,11 @@ typedef struct {
  * phase-identical. */
 static inline uint32_t nt_skeletal_grid_index(double time, double inv_step, uint32_t sample_count, float *out_u) {
     NT_ASSERT(sample_count >= 2U);
+    NT_ASSERT(out_u != NULL);
     const uint32_t last = sample_count - 1U;
 
     double f = time * inv_step;
+    NT_ASSERT(f >= 0.0);
     /* inv_step is a rounded quotient, so duration * inv_step can land a ulp
      * past the last sample; without the clamp u would extrapolate. */
     if (f > (double)last) {
