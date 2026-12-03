@@ -130,11 +130,12 @@ TIDY_FILES="$(printf '%s\n' "$CHANGED_FILES" \
 CHANGED_HEADERS="$(printf '%s\n' "$CHANGED_FILES" | grep '\.h$' | grep -v 'deps/' || true)"
 # #endregion
 
-# tidy-ci DB = native-debug preset + devapi groups ON. Mirrors the ci.yml "lint"
-# job (Format & Tidy -> Configure step) so devapi TUs land in compile_commands.json
-# with correct flags. Keep the flag list in sync with .github/workflows/ci.yml.
+# The devapi groups CI's native-debug build and lint job turn ON: the tidy-ci DB
+# gets them so devapi TUs land in compile_commands.json with correct flags, and
+# native-debug gets them so devapi-driven tests run here too. Keep the list in
+# sync with .github/workflows/ci.yml.
 TIDY_CI_DIR="build/_cmake/tidy-ci"
-TIDY_CI_FLAGS=(
+DEVAPI_FLAGS=(
     -DNT_DEVAPI_ENABLED=ON
     -DNT_DEVAPI_GROUP_UI=ON
     -DNT_DEVAPI_GROUP_OBS=ON
@@ -146,7 +147,7 @@ ensure_tidy_ci() {
     local db="$TIDY_CI_DIR/compile_commands.json"
     if needs_fresh "$TIDY_CI_DIR" || [ ! -f "$db" ]; then
         echo "Configuring $TIDY_CI_DIR from scratch (devapi groups ON to match CI lint)..."
-        cmake --preset native-debug -B "$TIDY_CI_DIR" "${TIDY_CI_FLAGS[@]}" --fresh > /dev/null
+        cmake --preset native-debug -B "$TIDY_CI_DIR" "${DEVAPI_FLAGS[@]}" --fresh > /dev/null
         return
     fi
     # Stale DB silently SKIPS new TUs in tidy (fail-open) — reconfigure when any
@@ -156,7 +157,7 @@ ensure_tidy_ci() {
         \( -name CMakeLists.txt -o -name '*.cmake' -o -name CMakePresets.json \) -newer "$db" -print -quit 2>/dev/null || true)"
     if [ -n "$stale" ]; then
         echo "tidy-ci DB stale (newer: $stale) — reconfiguring..."
-        cmake --preset native-debug -B "$TIDY_CI_DIR" "${TIDY_CI_FLAGS[@]}" > /dev/null
+        cmake --preset native-debug -B "$TIDY_CI_DIR" "${DEVAPI_FLAGS[@]}" > /dev/null
     fi
 }
 
@@ -221,6 +222,14 @@ if [ ! -f "$NATIVE_BUILD_DIR/CMakeCache.txt" ]; then
     echo "  cmake --preset native-debug"
     exit 1
 fi
+for flag in "${DEVAPI_FLAGS[@]}"; do
+    flag="${flag#-D}"
+    if ! grep -q "^${flag%%=*}:BOOL=${flag#*=}$" "$NATIVE_BUILD_DIR/CMakeCache.txt"; then
+        echo "Configuring $NATIVE_BUILD_DIR with the devapi groups ON, as CI's native-debug..."
+        cmake --preset native-debug "${DEVAPI_FLAGS[@]}" > /dev/null
+        break
+    fi
+done
 cmake --build "$NATIVE_BUILD_DIR"
 ok
 

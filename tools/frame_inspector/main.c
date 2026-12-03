@@ -1,6 +1,6 @@
 /* Frame inspector: opens capture files (render architecture, "Capture text") and shows what each recorded
  * frame did. Usage: frame_inspector [file...] [--frame INDEX] [--base INDEX] [--page frames|commands|info|compare|init|end]
- * [--select RECORD [--object FIELD]] [--filter TEXT] [--monkey SECONDS [SEED]] [--script FILE]; Open... adds more files.
+ * [--select RECORD [--object FIELD]] [--filter TEXT] [--monkey SECONDS [SEED]] [--devapi]; Open... adds more files.
  * --frame takes the frame's index across the files (query frames lists them), --select a record's @ number in that frame.
  * Run it by its path: its asset pack is found next to argv[0].
  * Pages: Frames (per-file tracks of draw calls, GL calls, upload and records on one zoomable axis, and a table),
@@ -18,19 +18,21 @@
  *   by D/P/Enter/Backspace, a filter change. A place is the page, the frame, every filter and the selection. Steps
  *   through a list (Up/Down, PgUp/PgDn, Home/End) and folds are no jumps.
  * - The status line says what a click on the hovered item does, else the keys of the page, from one key table.
- * --monkey drives random clicks, drags, wheel and keys for that long and prints the frame times. --script FILE
- * runs the steps of FILE as a bot (bot input, so the real mouse and keys are shut out) and exits 1 at the first
- * failed step: click TEXT [N] [shift] / dbl TEXT [N] / hover TEXT [N] (the N-th clickable item whose text starts with
- * TEXT as a word, once it stops moving), absent TEXT (no such item), key [alt+][ctrl+][shift+]NAME, type TEXT (ASCII),
- * expect KEY=VALUE... (page, frame, selected, anchor, filter, find, draws, problems, view, range, back, fwd, rows,
- * shown, base, status; KEY~TEXT: contains TEXT); # starts a comment. A window closed before the end fails it too.
- * Automated runs drop the side effects the UI asks for: dialog, clipboard, closing a file.
+ * --monkey drives random clicks, drags, wheel and keys for that long and prints the frame times; its random clicks
+ * drop the side effects the UI asks for (dialog, clipboard, closing a file). --devapi (devapi builds with the ui
+ * group) lets a bot drive the window as a person does, on the NT_DEVAPI_PORT port: ui.tree finds items by the text
+ * they show, ui.click and input.* act, inspector.state answers with the place, history and status line.
+ * tools/devapi/ui_script.py runs the tests/frame_inspector scenarios this way.
  * Without a window, for scripts and agents: frame_inspector query FILE... [--frame INDEX] COMMAND [ARGS]
  * answers one command; frame_inspector --serve FILE... [--frame INDEX] answers a command per stdin line,
  * each answer between a "> command" line and a "= ok" or "= error" line. Answers are "key value  # meaning" lines; help lists the commands:
  * frames, frame, summary, groups, record @N, state @N|init|end [all], find TEXT, list KEY (a summary key),
  * compare INDEX [GROUP], object @N[.FIELD]. */
 
+#ifdef NT_DEVAPI_ENABLED
+#include "devapi/nt_devapi.h"
+#include "devapi/nt_devapi_net.h"
+#endif
 #include "app/nt_app.h"
 #include "atlas/nt_atlas.h"
 #include "clipboard/nt_clipboard.h"
@@ -717,25 +719,21 @@ static void para(const nt_ui_label_style_t *style, const char *fmt, ...) {
 #define COLUMN_(gap) CLAY({.layout = {.layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = (gap)}})
 #define CELL_(w) CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(w), CLAY_SIZING_FIT(0)}}})
 
-static void script_seen(uint32_t id, const char *text);
-
-/* Every clickable item steps its id here: its text finds it for --script, and while hovered the status line says
- * what a click on it does. */
-static nt_ui_interaction_t vitem(uint32_t id, const char *text, const char *hint, va_list args) NT_PRINTF_ATTR(3, 0);
-static nt_ui_interaction_t vitem(uint32_t id, const char *text, const char *hint, va_list args) {
+/* Every clickable item steps its id here: while hovered, the status line says what a click on it does. */
+static nt_ui_interaction_t vitem(uint32_t id, const char *hint, va_list args) NT_PRINTF_ATTR(2, 0);
+static nt_ui_interaction_t vitem(uint32_t id, const char *hint, va_list args) {
     const nt_ui_interaction_t ev = nt_ui_step(s_ctx, id, NULL);
-    script_seen(id, text);
     if (ev.hovered) {
         (void)vsnprintf(s.hint, sizeof(s.hint), hint, args);
     }
     return ev;
 }
 
-static nt_ui_interaction_t item(uint32_t id, const char *text, const char *hint, ...) NT_PRINTF_ATTR(3, 4);
-static nt_ui_interaction_t item(uint32_t id, const char *text, const char *hint, ...) {
+static nt_ui_interaction_t item(uint32_t id, const char *hint, ...) NT_PRINTF_ATTR(2, 3);
+static nt_ui_interaction_t item(uint32_t id, const char *hint, ...) {
     va_list args;
     va_start(args, hint);
-    const nt_ui_interaction_t ev = vitem(id, text, hint, args);
+    const nt_ui_interaction_t ev = vitem(id, hint, args);
     va_end(args);
     return ev;
 }
@@ -746,7 +744,7 @@ static nt_ui_interaction_t boxed(const char *label, const nt_ui_label_style_t *s
     const uint32_t id = next_id();
     va_list args;
     va_start(args, hint);
-    const nt_ui_interaction_t ev = vitem(id, label, hint, args);
+    const nt_ui_interaction_t ev = vitem(id, hint, args);
     va_end(args);
     CLAY({.id = (Clay_ElementId){.id = id}, .layout = {.padding = {6, 6, 2, 2}}, .backgroundColor = active ? k_select : (ev.hovered ? k_hover : k_panel), .cornerRadius = CLAY_CORNER_RADIUS(3)}) {
         text(label, style);
@@ -784,7 +782,7 @@ static void record_link(const char *label, uint32_t record) {
 /* A record link that takes its line's width and wraps: the record panel's lines. */
 static void record_line(const char *label, uint32_t record) {
     const uint32_t id = next_id();
-    const nt_ui_interaction_t ev = item(id, label, "click: open @%u in Commands", record);
+    const nt_ui_interaction_t ev = item(id, "click: open @%u in Commands", record);
     CLAY({.id = (Clay_ElementId){.id = id}, .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .padding = {4, 4, 1, 1}}, .backgroundColor = ev.hovered ? k_hover : k_panel}) {
         text(label, &k_link_wrap);
     }
@@ -986,7 +984,6 @@ static void tracks_input(void) {
         for (int t = 0; t < TRACK_COUNT; t++) {
             const uint32_t id = track_id(f, (track_t)t);
             const nt_ui_interaction_t ev = nt_ui_step(s_ctx, id, NULL); /* a canvas: its hint names the frame under the pointer */
-            script_seen(id, k_track_names[t]);
             if (ev.pressed_now) {
                 s.drag_first = s.axis_first;
             }
@@ -1020,7 +1017,7 @@ static void tracks_input(void) {
 static void strip_input(float *thumb_x, float *thumb_w) {
     const uint32_t id = nt_ui_id("axis_strip");
     const nt_ui_bbox_t box = nt_ui_get_bbox(s_ctx, id);
-    const nt_ui_interaction_t ev = item(id, "strip", "drag the thumb: pan the frames; click beside it: centre there");
+    const nt_ui_interaction_t ev = item(id, "drag the thumb: pan the frames; click beside it: centre there");
     const double most = (double)axis_frames();
     const double first = axis_hold(s.axis_first);
     const float width = box.found && box.width > 0.0F ? box.width : 1.0F;
@@ -1167,7 +1164,7 @@ static void declare_frame_table(void) {
             const uint32_t id = next_id();
             char what[32];
             (void)snprintf(what, sizeof(what), "frame %llu", (unsigned long long)fr->view.counters.frame_sequence);
-            const nt_ui_interaction_t ev = item(id, what, "click: select %s; double-click or Enter: open it in Commands", what);
+            const nt_ui_interaction_t ev = item(id, "click: select %s; double-click or Enter: open it in Commands", what);
             if (ev.clicked) {
                 pick_frame(f, k);
             }
@@ -1383,9 +1380,7 @@ static void declare_timeline(const fi_frame_t *fr) {
             const bool selected = c == selected_column;
             const uint32_t target = targets[c];
             const uint32_t id = next_id();
-            char what[32];
-            (void)snprintf(what, sizeof(what), "slice @%u", target);
-            const nt_ui_interaction_t ev = item(id, what, "click: open @%u in Commands (the first draw of this slice, else its first record)", target);
+            const nt_ui_interaction_t ev = item(id, "click: open @%u in Commands (the first draw of this slice, else its first record)", target);
             if (ev.clicked) {
                 select_record(target);
             }
@@ -1441,7 +1436,6 @@ static void declare_tree_bar(void) {
         style.text = k_text;
         style.placeholder = k_dim;
         const uint32_t find_id = nt_ui_id("filter");
-        script_seen(find_id, "find text");
         if (nt_ui_input_text(s_ctx, NT_UI_DATA_LAYER(LAYER_RECT), LAYER_TEXT, find_id, s.at.f.find, sizeof(s.at.f.find), &(nt_ui_input_props_t){.placeholder = "find text"}, &style,
                              &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(22)}}}, true, NULL)) {
             s.jump = s.jump || !s.find_editing; /* one edit of the box is one jump: Back restores the text before it */
@@ -1511,6 +1505,16 @@ static void record_cells(const fi_frame_t *fr, uint32_t id, const char *body) {
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(ROW_H)}, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) { text(body, row_style(fr, id)); }
 }
 
+/* A tree row's item, the row or a leaf's gutter: the hint names the row and where Enter goes from it. */
+static nt_ui_interaction_t row_item(const fi_frame_t *fr, uint32_t ui, uint32_t id, uint32_t follow) {
+    char name[48];
+    row_name(id, name, sizeof(name));
+    if (follow == FI_NONE) {
+        return item(ui, "click: select %s; Shift+click: select a range", name);
+    }
+    return item(ui, "click: select %s; Shift+click: select a range; double-click or Enter: @%u, %s", name, follow, fi_joined(fr, id) != FI_NONE ? "the draw it joined" : "what broke its merge");
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void declare_tree(void) {
     const fi_frame_t *fr = frame_sel();
@@ -1555,21 +1559,12 @@ static void declare_tree(void) {
                     const uint32_t row_id = nt_ui_vlist_item_id(s_ctx, k);
                     const uint32_t fold_id = nt_ui_child_id(row_id, "fold");
                     const bool parent = r != FI_NONE && r + 1U < fr->row_count && fr->depth[r + 1U] > fr->depth[r];
+                    const uint32_t follow = follow_target(fr, id);
+                    const nt_ui_interaction_t ev = row_item(fr, row_id, id, follow);
                     char name[48];
                     row_name(id, name, sizeof(name));
-                    const uint32_t follow = follow_target(fr, id);
-                    char hint[160];
-                    if (follow != FI_NONE) {
-                        (void)snprintf(hint, sizeof(hint), "click: select %s; Shift+click: select a range; double-click or Enter: @%u, %s", name, follow,
-                                       fi_joined(fr, id) != FI_NONE ? "the draw it joined" : "what broke its merge");
-                    } else {
-                        (void)snprintf(hint, sizeof(hint), "click: select %s; Shift+click: select a range", name);
-                    }
-                    const nt_ui_interaction_t ev = item(row_id, name, "%s", hint);
-                    char fold[64];
-                    (void)snprintf(fold, sizeof(fold), "fold %s", name);
                     const nt_ui_interaction_t fold_ev =
-                        parent ? item(fold_id, fold, "click: %s %s", s.collapsed[r] != 0 ? "unfold" : "fold", name) : item(fold_id, "", "%s", hint); /* a leaf's gutter selects its row */
+                        parent ? item(fold_id, "click: %s %s", s.collapsed[r] != 0 ? "unfold" : "fold", name) : row_item(fr, fold_id, id, follow); /* a leaf's gutter selects its row */
                     if (fold_ev.clicked && parent) {
                         s.collapsed[r] ^= 1U;
                         s.dirty = true;
@@ -1644,7 +1639,7 @@ static void card(fi_query_t q, const char *value, const char *label, const char 
     const bool any = records > 0;
     nt_ui_interaction_t ev = {0};
     if (any) { /* a card that counts nothing is no link */
-        ev = item(id, label, "click: show its %llu record%s in Commands: %s", (unsigned long long)records, records == 1 ? "" : "s", label);
+        ev = item(id, "click: show its %llu record%s in Commands: %s", (unsigned long long)records, records == 1 ? "" : "s", label);
     }
     if (ev.clicked) {
         s.jump = true;
@@ -2361,16 +2356,14 @@ static void declare_compare_list(void) {
                 const cmp_row_t *row = &s_cmp.rows[k];
                 const uint32_t row_id = nt_ui_vlist_item_id(s_ctx, k);
                 id_scope(row_id); /* the row's links take ids from its own, as list rows recycle theirs */
-                /* The rows a click folds or unfolds: their script text and hint, by kind. */
-                static const char *const k_fold_text[] = {[CMP_FULL] = "fold runs", [CMP_SAME] = "same requests", [CMP_SHIFT] = "changed alike"};
+                /* The rows a click folds or unfolds: their hint, by kind. */
                 static const char *const k_fold_hint[] = {
                     [CMP_FULL] = "fold the runs of same and alike requests again", [CMP_SAME] = "show every request of the group", [CMP_SHIFT] = "show every request of the group"};
                 nt_ui_interaction_t ev = {0};
                 if (row->kind == CMP_GROUP) {
-                    const fi_diff_group_t *dg = &s_cmp.diff.group[row->a];
-                    ev = item(row_id, dg->b != FI_NONE ? b->group_key[dg->b] : a->group_key[dg->a], "click: %s the group's requests", s_cmp.open[row->a] != 0 ? "fold" : "show");
+                    ev = item(row_id, "click: %s the group's requests", s_cmp.open[row->a] != 0 ? "fold" : "show");
                 } else if (row->kind == CMP_FULL || row->kind == CMP_SAME || row->kind == CMP_SHIFT) {
-                    ev = item(row_id, k_fold_text[row->kind], "click: %s", k_fold_hint[row->kind]);
+                    ev = item(row_id, "click: %s", k_fold_hint[row->kind]);
                 }
                 const bool fold = row->kind == CMP_GROUP || row->kind == CMP_FULL || row->kind == CMP_SAME || row->kind == CMP_SHIFT;
                 CLAY({.id = (Clay_ElementId){.id = row_id},
@@ -3033,95 +3026,11 @@ static void declare_status(void) {
 }
 // #endregion
 
-// #region script
-/* --script FILE: one step at a time, as a bot (see the file comment). A click finds its item by the text the item
- * declared last frame, moves the bot mouse to the item's box, presses and releases; every input step then lets
- * two frames pass, so an expectation reads the window after the step took effect. */
-enum { SCRIPT_READ, SCRIPT_FIND, SCRIPT_PRESS, SCRIPT_RELEASE, SCRIPT_KEYS_UP };
-enum { STEP_CLICK, STEP_DBL, STEP_HOVER, STEP_ABSENT }; /* the item steps, in the order of their names */
-static struct {
-    bool on, failed, done;
-    const char *path;
-    char *text; /* the whole file; lines are cut in place as they run */
-    char *next;
-    uint32_t line;
-    uint32_t wait; /* frames to let pass before the next step */
-    int phase;
-    int mode; /* the item step running */
-    char target[128];
-    uint32_t nth, seen, found; /* found: the id of the nth item whose text starts with target, 0 before */
-    uint32_t tries;            /* frames the click has looked for its item: a list may still scroll to it */
-    nt_ui_bbox_t box;          /* the item's box last frame */
-    bool shift;                /* the click holds Shift */
-    uint8_t keys[4];           /* the keys the last key step holds, released the next frame */
-    uint32_t key_count;
-} s_script;
-
-static void script_seen(uint32_t id, const char *text) {
-    const size_t len = strlen(s_script.target);
-    if (s_script.phase == SCRIPT_FIND && s_script.found == 0 && id != 0 && strncmp(text, s_script.target, len) == 0 && (text[len] == '\0' || text[len] == ' ') && ++s_script.seen == s_script.nth) {
-        s_script.found = id;
-    }
-}
-
-static void script_fail(const char *fmt, ...) NT_PRINTF_ATTR(1, 2);
-static void script_fail(const char *fmt, ...) {
-    char buf[512];
-    va_list args;
-    va_start(args, fmt);
-    (void)vsnprintf(buf, sizeof(buf), fmt, args);
-    va_end(args);
-    (void)fprintf(stderr, "frame_inspector: script %s:%u: %s\n", s_script.path, s_script.line, buf);
-    s_script.failed = true;
-    s_script.done = true;
-    nt_app_quit();
-}
-
-/* The next word of a line, NULL at its end; "quotes" keep spaces inside a word and are dropped. */
-static char *script_word(char **p) {
-    char *start = *p;
-    while (*start == ' ' || *start == '\t') {
-        start++;
-    }
-    if (*start == '\0') {
-        *p = start;
-        return NULL;
-    }
-    char *out = start;
-    char *in = start;
-    bool quoted = false;
-    for (; *in != '\0' && (quoted || (*in != ' ' && *in != '\t')); in++) {
-        if (*in == '"') {
-            quoted = !quoted;
-        } else {
-            *out++ = *in;
-        }
-    }
-    *p = *in != '\0' ? in + 1 : in;
-    *out = '\0';
-    return start;
-}
-
-static bool script_key(const char *name, uint8_t *key) {
-    static const struct {
-        const char *name;
-        nt_key_t key;
-    } k_names[] = {{"left", NT_KEY_ARROW_LEFT},     {"right", NT_KEY_ARROW_RIGHT}, {"up", NT_KEY_ARROW_UP}, {"down", NT_KEY_ARROW_DOWN}, {"enter", NT_KEY_ENTER},    {"esc", NT_KEY_ESCAPE},
-                   {"backspace", NT_KEY_BACKSPACE}, {"home", NT_KEY_HOME},         {"end", NT_KEY_END},     {"pgup", NT_KEY_PAGE_UP},    {"pgdn", NT_KEY_PAGE_DOWN}, {"tab", NT_KEY_TAB}};
-    if (name[0] >= 'a' && name[0] <= 'z' && name[1] == '\0') {
-        *key = (uint8_t)(NT_KEY_A + (name[0] - 'a'));
-        return true;
-    }
-    for (uint32_t k = 0; k < sizeof(k_names) / sizeof(k_names[0]); k++) {
-        if (strcmp(name, k_names[k].name) == 0) {
-            *key = (uint8_t)k_names[k].key;
-            return true;
-        }
-    }
-    return false;
-}
-
+// #region devapi
 static const char *const k_page_names[PAGE_COUNT] = {"frames", "commands", "info", "compare", "init", "end"};
+
+#ifdef NT_DEVAPI_ENABLED
+static bool s_devapi_listen; /* --devapi */
 
 static uint32_t frame_index(uint32_t file, uint32_t frame) {
     for (uint32_t f = 0; f < file; f++) {
@@ -3130,311 +3039,67 @@ static uint32_t frame_index(uint32_t file, uint32_t frame) {
     return frame;
 }
 
-/* The window's value of an expectation's key, as the script writes it; false for an unknown key. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static bool script_value(const char *key, char *buf, size_t size) {
+/* inspector.state: the place, history and status line a bot checks after its input. */
+static bool cmd_state(const cJSON *params, cJSON *result, nt_devapi_error *err, void *user_data) {
     static const char *const k_views[VIEW_COUNT] = {"logical", "raw", "gl"};
-    if (strcmp(key, "page") == 0) {
-        (void)snprintf(buf, size, "%s", k_page_names[s.at.page]);
-    } else if (strcmp(key, "frame") == 0) {
-        (void)snprintf(buf, size, "%u", frame_index(s.at.file, s.at.frame));
-    } else if (strcmp(key, "base") == 0) {
-        (void)snprintf(buf, size, "%s", "none");
-        if (s.base_file != FI_NONE) {
-            (void)snprintf(buf, size, "%u", frame_index(s.base_file, s.base_frame));
-        }
-    } else if (strcmp(key, "selected") == 0) {
-        row_name(s.at.selected, buf, size);
-    } else if (strcmp(key, "anchor") == 0) {
-        row_name(s.at.anchor, buf, size);
-    } else if (strcmp(key, "filter") == 0) {
-        (void)snprintf(buf, size, "%s", s.at.f.query.kind != FI_Q_NONE ? s.at.f.label : "");
-    } else if (strcmp(key, "find") == 0) {
-        (void)snprintf(buf, size, "%s", s.at.f.find);
-    } else if (strcmp(key, "draws") == 0 || strcmp(key, "problems") == 0) {
-        (void)snprintf(buf, size, "%d", key[0] == 'd' ? s.at.f.draws_only : s.at.f.problems);
-    } else if (strcmp(key, "view") == 0) {
-        (void)snprintf(buf, size, "%s", k_views[s.at.view]);
-    } else if (strcmp(key, "range") == 0) {
-        (void)snprintf(buf, size, "%s", s.at.f.range_end != 0 ? "set" : "none");
-    } else if (strcmp(key, "back") == 0 || strcmp(key, "fwd") == 0) {
-        (void)snprintf(buf, size, "%u", key[0] == 'b' ? s.history_count : s.future_count);
-    } else if (strcmp(key, "shown") == 0) {
-        (void)snprintf(buf, size, "%d", s.at.selected != FI_NONE && vis_index_of(s.at.selected) != FI_NONE);
-    } else if (strcmp(key, "rows") == 0) {
-        (void)snprintf(buf, size, "%u", s.vis_count);
-    } else if (strcmp(key, "status") == 0) { /* both lines of it */
-        hint_line(buf, size);
-        const size_t len = strlen(buf);
-        if (len + 3U < size) {
-            buf[len] = ' ';
-            keys_line(buf + len + 1U, size - len - 1U);
-        }
+    (void)params;
+    (void)err;
+    (void)user_data;
+    char buf[640];
+    (void)cJSON_AddStringToObject(result, "page", k_page_names[s.at.page]);
+    (void)cJSON_AddNumberToObject(result, "frame", frame_index(s.at.file, s.at.frame));
+    if (s.base_file != FI_NONE) {
+        (void)cJSON_AddNumberToObject(result, "base", frame_index(s.base_file, s.base_frame));
     } else {
-        return false;
+        (void)cJSON_AddStringToObject(result, "base", "none");
     }
+    row_name(s.at.selected, buf, sizeof(buf));
+    (void)cJSON_AddStringToObject(result, "selected", buf);
+    row_name(s.at.anchor, buf, sizeof(buf));
+    (void)cJSON_AddStringToObject(result, "anchor", buf);
+    (void)cJSON_AddStringToObject(result, "filter", s.at.f.query.kind != FI_Q_NONE ? s.at.f.label : "");
+    (void)cJSON_AddStringToObject(result, "find", s.at.f.find);
+    (void)cJSON_AddNumberToObject(result, "draws", s.at.f.draws_only);
+    (void)cJSON_AddNumberToObject(result, "problems", s.at.f.problems);
+    (void)cJSON_AddStringToObject(result, "view", k_views[s.at.view]);
+    (void)cJSON_AddStringToObject(result, "range", s.at.f.range_end != 0 ? "set" : "none");
+    (void)cJSON_AddNumberToObject(result, "back", s.history_count);
+    (void)cJSON_AddNumberToObject(result, "fwd", s.future_count);
+    (void)cJSON_AddNumberToObject(result, "shown", s.at.selected != FI_NONE && vis_index_of(s.at.selected) != FI_NONE);
+    (void)cJSON_AddNumberToObject(result, "rows", s.vis_count);
+    (void)cJSON_AddStringToObject(result, "hint", s.hint);
+    hint_line(buf, sizeof(buf));
+    const size_t len = strlen(buf);
+    buf[len] = len + 2U < sizeof(buf) ? ' ' : '\0';
+    keys_line(buf + len + 1U, sizeof(buf) - len - 1U);
+    (void)cJSON_AddStringToObject(result, "status", buf);
     return true;
 }
 
-/* expect KEY=VALUE or KEY~TEXT (contains), each word of the line. */
-static void script_expect(char *p) {
-    char actual[640];
-    for (char *word = script_word(&p); word != NULL && !s_script.failed; word = script_word(&p)) {
-        const size_t at = strcspn(word, "=~");
-        if (word[at] == '\0') {
-            script_fail("expect needs KEY=VALUE or KEY~TEXT, not %s", word);
-            return;
-        }
-        const bool contains = word[at] == '~';
-        word[at] = '\0';
-        const char *want = word + at + 1;
-        if (!script_value(word, actual, sizeof(actual))) {
-            script_fail("unknown expect key %s", word);
-        } else if (contains ? strstr(actual, want) == NULL : strcmp(actual, want) != 0) {
-            script_fail("expected %s%c%s, got \"%s\"", word, contains ? '~' : '=', want, actual);
-        }
-    }
-}
+static const nt_devapi_command k_inspector_cmds[] = {
+    {.method = "inspector.state",
+     .summary = "the window's place (page, frame, selection, filters), Back/Forward depth, the hovered item's hint and both status lines",
+     .params_shape = "{}",
+     .result_shape = "{page,frame,base,selected,anchor,filter,find,draws,problems,view,range,back,fwd,shown,rows,hint,status}",
+     .fn = cmd_state},
+};
 
-/* The step's item: TEXT, then N (the N-th item whose text starts with TEXT as a word, from 1) and, for a click,
- * the word shift. Any other word fails the step. */
-static bool script_target(const char *cmd, char *p, bool shift_ok) {
-    const char *target = script_word(&p);
-    if (target == NULL) {
-        script_fail("%s needs a text", cmd);
-        return false;
-    }
-    (void)snprintf(s_script.target, sizeof(s_script.target), "%s", target);
-    s_script.nth = 1;
-    s_script.shift = false;
-    for (const char *word = script_word(&p); word != NULL; word = script_word(&p)) {
-        char *end = NULL;
-        const unsigned long nth = strtoul(word, &end, 10);
-        if (shift_ok && strcmp(word, "shift") == 0) {
-            s_script.shift = true;
-        } else if (isdigit((unsigned char)word[0]) && *end == '\0' && nth >= 1 && nth < 100000) {
-            s_script.nth = (uint32_t)nth;
-        } else {
-            script_fail("%s %s: unexpected word %s", cmd, target, word);
-            return false;
-        }
-    }
-    s_script.seen = 0;
-    s_script.found = 0;
-    s_script.tries = 0;
-    s_script.box = (nt_ui_bbox_t){0};
-    s_script.phase = SCRIPT_FIND; /* this frame's items declare their text */
-    return true;
-}
-
-static bool script_key_step(char *p) {
-    char *spec = script_word(&p);
-    if (spec == NULL || script_word(&p) != NULL) {
-        script_fail("key needs one [alt+][ctrl+][shift+]NAME");
-        return false;
-    }
-    s_script.key_count = 0;
-    for (char *plus = strchr(spec, '+'); plus != NULL; plus = strchr(spec, '+')) {
-        *plus = '\0';
-        nt_key_t mod = NT_KEY_COUNT;
-        mod = strcmp(spec, "alt") == 0 ? NT_KEY_LALT : mod;
-        mod = strcmp(spec, "ctrl") == 0 ? NT_KEY_LCTRL : mod;
-        mod = strcmp(spec, "shift") == 0 ? NT_KEY_LSHIFT : mod;
-        if (mod == NT_KEY_COUNT || s_script.key_count == 3U) {
-            script_fail("unknown modifier %s", spec);
-            return false;
-        }
-        s_script.keys[s_script.key_count++] = (uint8_t)mod;
-        spec = plus + 1;
-    }
-    if (!script_key(spec, &s_script.keys[s_script.key_count])) {
-        script_fail("unknown key %s", spec);
-        return false;
-    }
-    s_script.key_count++;
-    for (uint32_t k = 0; k < s_script.key_count; k++) {
-        nt_input_inject((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {s_script.keys[k], true}});
-    }
-    s_script.phase = SCRIPT_KEYS_UP;
-    return true;
-}
-
-static bool script_type(char *p) {
-    const char *typed = script_word(&p);
-    if (typed == NULL || script_word(&p) != NULL) {
-        script_fail("type needs one TEXT (quote it to keep spaces)");
-        return false;
-    }
-    for (const char *c = typed; *c != '\0'; c++) {
-        if ((uint8_t)*c >= 0x80U) { /* a byte of UTF-8 is no code point */
-            script_fail("type takes ASCII text only");
-            return false;
-        }
-    }
-    for (const char *c = typed; *c != '\0'; c++) {
-        nt_input_inject((nt_input_event_t){.kind = NT_INPUT_EV_CHAR, .cp = (uint8_t)*c});
-    }
-    s_script.wait = 2;
-    return true;
-}
-
-/* The item a step found, once its box stops moving (a list may still scroll to it) and while it is on screen. */
-static bool script_found(nt_ui_bbox_t *out) {
-    const nt_ui_bbox_t box = s_script.found != 0 ? nt_ui_get_bbox(s_ctx, s_script.found) : (nt_ui_bbox_t){0};
-    const bool still = box.found && box.x == s_script.box.x && box.y == s_script.box.y && box.width == s_script.box.width;
-    s_script.box = box;
-    if (!still && ++s_script.tries < 120U) {
-        s_script.seen = 0;
-        s_script.found = 0;
-        return false;
-    }
-    const float x = box.x + (box.width * 0.5F);
-    const float y = box.y + (box.height * 0.5F);
-    if (!box.found) {
-        script_fail("no clickable item \"%s\" (#%u) on page %s: %u seen", s_script.target, s_script.nth, k_page_names[s.at.page], s_script.seen);
-    } else if (!still) {
-        script_fail("item \"%s\" (#%u) still moves after %u frames", s_script.target, s_script.nth, s_script.tries);
-    } else if (x < 0.0F || y < 0.0F || x >= s.fb_w || y >= (float)g_nt_window.fb_height) {
-        script_fail("item \"%s\" (#%u) is off screen at %.0f,%.0f", s_script.target, s_script.nth, (double)x, (double)y);
-    } else {
-        *out = box;
-        return true;
-    }
-    return false;
-}
-
-static void script_inject_mouse(nt_input_event_kind_t kind, float x, float y, uint8_t buttons) {
-    nt_input_inject((nt_input_event_t){.kind = (uint8_t)kind, .mouse = {.x = x, .y = y, .buttons = buttons}});
-}
-
-/* Runs before the poll: input steps inject this frame's input; reading runs steps until one needs frames. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void script_step(void) {
-    if (!s_script.on || s_script.done) {
-        return;
-    }
-    if (s_script.wait > 0) {
-        s_script.wait--;
-        return;
-    }
-    switch (s_script.phase) {
-    case SCRIPT_FIND: {
-        if (s_script.mode == STEP_ABSENT) { /* one frame of items is the answer */
-            if (s_script.found != 0) {
-                script_fail("item \"%s\" is on page %s", s_script.target, k_page_names[s.at.page]);
-            }
-            s_script.phase = SCRIPT_READ;
-            break;
-        }
-        nt_ui_bbox_t box = {0};
-        if (!script_found(&box)) {
-            return;
-        }
-        script_inject_mouse(NT_INPUT_EV_MOUSE_MOVE, box.x + (box.width * 0.5F), box.y + (box.height * 0.5F), 0);
-        if (s_script.shift) {
-            nt_input_inject((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {NT_KEY_LSHIFT, true}});
-        }
-        s_script.phase = SCRIPT_PRESS;
-        return;
-    }
-    case SCRIPT_PRESS: /* last frame's layout had the pointer over the item: a list clips the rows it scrolls past */
-        if (nt_ui_pointer_hot(s_ctx, 0).id != s_script.found) {
-            script_fail("item \"%s\" (#%u) is not under the pointer: clipped or covered", s_script.target, s_script.nth);
-            return;
-        }
-        if (s_script.mode == STEP_HOVER) { /* that frame declared its hint */
-            s_script.phase = SCRIPT_READ;
-            break;
-        }
-        script_inject_mouse(NT_INPUT_EV_MOUSE_BUTTONS, 0.0F, 0.0F, 1);
-        s_script.phase = SCRIPT_RELEASE;
-        return;
-    case SCRIPT_RELEASE: {
-        const bool again = s_script.mode == STEP_DBL;
-        script_inject_mouse(NT_INPUT_EV_MOUSE_BUTTONS, 0.0F, 0.0F, 0);
-        s_script.mode = again ? STEP_CLICK : s_script.mode;
-        s_script.phase = again ? SCRIPT_PRESS : SCRIPT_READ;
-        s_script.wait = again ? 0U : 2U;
-        if (s_script.shift) { /* held through the release, which is the click */
-            s_script.keys[0] = NT_KEY_LSHIFT;
-            s_script.key_count = 1;
-            s_script.phase = SCRIPT_KEYS_UP;
-            s_script.wait = 0;
-        }
-        return;
-    }
-    case SCRIPT_KEYS_UP:
-        for (uint32_t k = s_script.key_count; k-- > 0;) {
-            nt_input_inject((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {s_script.keys[k], false}});
-        }
-        s_script.phase = SCRIPT_READ;
-        s_script.wait = 2;
-        return;
-    default:
-        break;
-    }
-    static const char *const k_steps[] = {"click", "dbl", "hover", "absent"};
-    while (!s_script.done && s_script.next != NULL && *s_script.next != '\0') {
-        char *line = s_script.next;
-        char *end = line + strcspn(line, "\r\n");
-        s_script.next = *end != '\0' ? end + 1 + (end[0] == '\r' && end[1] == '\n' ? 1 : 0) : end;
-        *end = '\0';
-        s_script.line++;
-        char *p = line;
-        const char *cmd = script_word(&p);
-        if (cmd == NULL || cmd[0] == '#') {
-            continue;
-        }
-        if (strcmp(cmd, "expect") == 0) {
-            script_expect(p);
-            continue;
-        }
-        for (uint32_t m = 0; m < sizeof(k_steps) / sizeof(k_steps[0]); m++) {
-            if (strcmp(cmd, k_steps[m]) == 0) {
-                s_script.mode = (int)m;
-                (void)script_target(cmd, p, m == STEP_CLICK);
-                return;
-            }
-        }
-        if (strcmp(cmd, "key") == 0) {
-            (void)script_key_step(p);
-            return;
-        }
-        if (strcmp(cmd, "type") == 0) {
-            (void)script_type(p);
-            return;
-        }
-        script_fail("unknown step %s", cmd);
-        return;
-    }
-    if (!s_script.done && !s_script.failed) {
-        (void)printf("frame_inspector: script %s passed (%u lines)\n", s_script.path, s_script.line);
-    }
-    if (!s_script.done) {
-        s_script.done = true;
-        nt_app_quit();
+/* A devapi build keeps the registry live; only --devapi opens the listener a bot drives the window through, on the
+ * NT_DEVAPI_PORT port, so a plain run listens on nothing. */
+static void devapi_start(void) {
+    static nt_devapi_ui_context contexts[1];
+    const nt_result_t init = nt_devapi_init();
+    NT_ASSERT(init == NT_OK);
+    nt_devapi_register_default();
+    nt_devapi_register(k_inspector_cmds, NT_COUNTOF(k_inspector_cmds), NULL);
+    contexts[0] = (nt_devapi_ui_context){.name = "inspector", .ctx = s_ctx};
+    nt_devapi_ui_set_contexts(contexts, 1);
+    uint16_t port = 0;
+    if (s_devapi_listen && !(nt_devapi_net_port_from_env(NT_DEVAPI_DEFAULT_PORT, &port) && nt_devapi_net_start(port))) {
+        nt_log_error("frame_inspector: --devapi: no listener (NT_DEVAPI_PORT is no port, or port %u is taken)", port);
     }
 }
-
-static void script_load(const char *path) {
-    s_script.on = true;
-    s_script.path = path;
-    const nt_fs_request_t req = nt_fs_read_file(path);
-    uint32_t size = 0;
-    uint8_t *data = nt_fs_state(req) == NT_FS_STATE_DONE ? nt_fs_take_data(req, &size) : NULL;
-    nt_fs_free(req);
-    s_script.text = (char *)calloc((size_t)size + 1U, 1);
-    NT_ASSERT(s_script.text != NULL);
-    if (data == NULL) { /* the window shows nothing to test: fail on the first frame */
-        s_script.failed = true;
-        (void)fprintf(stderr, "frame_inspector: cannot read script %s\n", path);
-    } else {
-        memcpy(s_script.text, data, size);
-        free(data);
-    }
-    s_script.next = s_script.text;
-    s_script.wait = 3; /* the first frames load the font and lay the window out */
-}
+#endif
 // #endregion
 
 // #region frame
@@ -3540,9 +3205,10 @@ static void try_bind(void) {
     }
 }
 
-/* Side effects the UI asked for, run between frames; an automated run (monkey, script) drops them. */
+/* Side effects the UI asked for, run between frames; the monkey's random clicks drop them. A devapi bot gets them
+ * as a person does. */
 static void run_requests(void) {
-    const bool automated = s_monkey.on || s_script.on;
+    const bool automated = s_monkey.on;
     if (!automated && s.open_requested) {
         open_files(); /* the dialog blocks the loop until it closes */
     }
@@ -3579,9 +3245,11 @@ static void ui_keys(void) {
 static void frame(void) {
     run_requests();
     nt_window_poll();
+#ifdef NT_DEVAPI_ENABLED
+    nt_devapi_update(); /* the bot's input of this frame, before the poll publishes it */
+#endif
     nt_gfx_begin_frame();
     const place_t before = s.at;
-    script_step(); /* bot input before the poll publishes this frame's input */
     nt_input_poll();
     read_keys();
     if (s_monkey.on) {
@@ -3657,6 +3325,9 @@ static void frame(void) {
     }
     nt_gfx_end_pass();
     nt_gfx_end_frame();
+#ifdef NT_DEVAPI_ENABLED
+    nt_devapi_frame_rendered();
+#endif
     nt_window_swap_buffers();
 }
 // #endregion
@@ -3688,8 +3359,10 @@ static void parse_args(int argc, char *argv[]) {
             filter = argv[++a];
         } else if (strcmp(arg, "--object") == 0 && value) {
             object = argv[++a];
-        } else if (strcmp(arg, "--script") == 0 && value) {
-            script_load(argv[++a]);
+#ifdef NT_DEVAPI_ENABLED
+        } else if (strcmp(arg, "--devapi") == 0) {
+            s_devapi_listen = true;
+#endif
         } else if (strcmp(arg, "--monkey") == 0 && value) {
             s_monkey.on = true;
             s_monkey.seconds = strtod(argv[++a], NULL);
@@ -3699,9 +3372,7 @@ static void parse_args(int argc, char *argv[]) {
             }
             s_monkey.seed = s_monkey.seed != 0 ? s_monkey.seed : 1U;
         } else if (strncmp(arg, "--", 2) == 0) {
-            nt_log_error(
-                "frame_inspector: unknown option %s (--frame N, --base N, --page frames|commands|info|compare|init|end, --select N, --object FIELD, --filter TEXT, --monkey S [SEED], --script FILE)",
-                arg);
+            nt_log_error("frame_inspector: unknown option %s (--frame N, --base N, --page frames|commands|info|compare|init|end, --select N, --object FIELD, --filter TEXT, --monkey S [SEED])", arg);
         } else {
             add_file(arg);
         }
@@ -3906,9 +3577,9 @@ int main(int argc, char *argv[]) {
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 128, .measure_cache_size = 1024});
     nt_resource_set_activate_time_budget(0);
 
-    if (s_script.on) {
-        nt_input_set_player_enabled(false); /* the script is the only input: a real mouse over the window cannot move its pointer */
-    }
+#ifdef NT_DEVAPI_ENABLED
+    devapi_start();
+#endif
     nt_app_run(frame);
     if (s_monkey.on) {
         (void)printf("monkey: %u frames, %.2f ms average, %.2f ms worst\n", s_monkey.frames, s_monkey.frames > 0 ? s_monkey.total_ms / s_monkey.frames : 0.0, s_monkey.worst_ms);
@@ -3939,7 +3610,10 @@ int main(int argc, char *argv[]) {
     nt_window_shutdown();
     nt_fs_shutdown();
     nt_engine_shutdown();
-    free(s_script.text);
-    return s_script.on && (s_script.failed || !s_script.done) ? 1 : 0; /* a window closed mid-script fails it */
+#ifdef NT_DEVAPI_ENABLED
+    nt_devapi_net_stop();
+    nt_devapi_shutdown();
+#endif
+    return 0;
 }
 // #endregion

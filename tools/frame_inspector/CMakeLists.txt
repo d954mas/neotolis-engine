@@ -19,6 +19,10 @@ target_link_libraries(frame_inspector PRIVATE
     nt_render nt_hash nt_memory
     nt_gfx nt_http_stub nt_fs nt_file_dialog nt_clipboard nt_platform nt_basisu_transcoder_stub nt_meshwire_stub
 )
+# With the devapi ui group the window is driven over devapi: ui.tree finds items, ui.click clicks them.
+if(NT_DEVAPI_ENABLED AND NT_DEVAPI_GROUP_UI)
+    target_link_libraries(frame_inspector PRIVATE nt_devapi_net nt_devapi_default)
+endif()
 nt_set_warning_flags(frame_inspector)
 nt_set_sanitizer_flags(frame_inspector)
 set_target_properties(frame_inspector PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${FRAME_INSPECTOR_OUTPUT_DIR}")

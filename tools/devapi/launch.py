@@ -6,8 +6,8 @@ A scenario module defines run(client, out_dir) and ends with
 and runs from the repo root as `python -m tools.devapi.scenarios.<name> [options]`:
 
   --target native  (default) launch the native devapi_host (--host-bin, default the devapi-smoke build)
-                   on a free loopback port passed as NT_DEVAPI_PORT; or attach to a running host
-                   with --port N.
+                   on a free loopback port passed as NT_DEVAPI_PORT, with the arguments after `--`; or
+                   attach to a running host with --port N.
   --target web     serve the wasm build (--web-dir, default the wasm-debug build) on a free loopback
                    port and drive it in headless Chromium (playwright-python, the web CI job's pinned
                    dependency: tools/devapi/requirements-web.txt).
@@ -64,7 +64,7 @@ def _run_native(args, run) -> None:
     port = _free_port()
     # cwd = the host's directory, so a host that loads relative asset packs finds them.
     try:
-        proc = subprocess.Popen([host_bin], cwd=os.path.dirname(host_bin), env=dict(os.environ, NT_DEVAPI_PORT=str(port)))
+        proc = subprocess.Popen([host_bin, *args.host_args], cwd=os.path.dirname(host_bin), env=dict(os.environ, NT_DEVAPI_PORT=str(port)))
     except OSError as exc:
         raise LaunchError(f"cannot start {host_bin}: {exc}") from exc
     try:
@@ -173,6 +173,7 @@ def main(run) -> int:
     ap.add_argument("--host-bin", help="native: devapi_host executable to launch")
     ap.add_argument("--web-dir", help="web: directory with the wasm build's index.html")
     ap.add_argument("--out", default=os.path.join(REPO_ROOT, "build", "devapi-out"), help="artifact directory")
+    ap.add_argument("host_args", nargs="*", help="native: arguments for the launched host, after --")
     args = ap.parse_args()
     out_dir = os.path.abspath(args.out)
     scenario = functools.partial(run, out_dir=out_dir)

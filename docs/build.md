@@ -359,7 +359,7 @@ relinked executables cause false failures. `build/.check.lock` rejects a second
 check with exit 2; remove it only after confirming the owner is dead.
 
 The default gate checks module composition, EM_JS_DEPS, doc links/spec-index
-coverage, CRT pins, the GL call funnel (`scripts/check_gl_calls.py`), the UI input router (`scripts/check_ui_input.py`) and test registration; builds native-debug; runs ctest; and
+coverage, CRT pins, the GL call funnel (`scripts/check_gl_calls.py`), the UI input router (`scripts/check_ui_input.py`) and test registration; builds native-debug with the devapi groups CI's native-debug turns ON (it reconfigures a cache without them), so DevAPI-driven tests run locally too; runs ctest; and
 checks changed files with clang-format/clang-tidy. A changed header also lints
 every TU that includes it (native-debug's ninja deps) plus the DevAPI-only TUs;
 a header no deps mention, and `--full`, lint the whole tree. The check scripts' own tests run when `scripts/`, `cmake/` or
@@ -509,6 +509,17 @@ python -m tools.devapi.scenarios.capture_demo --host-bin "$PWD/build/examples/de
 ```
 
 On Windows the binary is `devapi_host.exe`.
+
+`tools/devapi/ui_script.py` runs a text UI scenario against any host with the ui group: it finds a label in
+`ui.tree` by its text, clicks it with `ui.click`, presses keys with `input.*` and checks `expect` lines against the
+host's state command. The Frame Inspector scenarios (`tests/frame_inspector/*.txt`, display ctests
+`test_frame_inspector_*_native`) run this way in a native-debug build with the devapi ui group:
+
+```bash
+python -m tools.devapi.ui_script --script tests/frame_inspector/commands.txt --state inspector.state \
+    --host-bin "$PWD/build/tools/frame_inspector/native-debug/frame_inspector" -- \
+    "$PWD/tests/fixtures/gfx_frame_native_skeletal.ntcapture.txt" --page commands --devapi
+```
 
 CI `web-smoke` builds a wasm-debug host with every group (this reconfigures the shared wasm-debug cache)
 and runs those eight scenarios plus `web_demo` and `record_demo` on it:
