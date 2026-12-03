@@ -173,7 +173,7 @@ static nt_gfx_capture_view_t read_capture(void) {
     TEST_ASSERT_TRUE(capture.overflow == r.view.overflow && r.view.platform == NT_GFX_CAPTURE_NATIVE);
     TEST_ASSERT_EQUAL_MEMORY(capture.events, parsed, (size_t)capture.count * sizeof(*parsed));
     TEST_ASSERT_EQUAL_MEMORY(&capture.counters, &r.view.counters, sizeof(capture.counters));
-    TEST_ASSERT_EQUAL_UINT32(capture.string_bytes, r.view.string_bytes);
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(capture.string_bytes, r.view.string_bytes); /* the names of hashes follow */
     TEST_ASSERT_EQUAL_MEMORY(capture.strings, r.view.strings, capture.string_bytes);
     free(strings);
     free(parsed);

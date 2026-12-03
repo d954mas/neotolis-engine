@@ -1034,6 +1034,24 @@ static bool read_i32(line_t *l, int32_t *out) {
     return true;
 }
 
+/* A quoted name stands for its hash: the record keeps the hash, the strings keep the name, stacked down from
+ * the end so record strings keep their offsets. */
+static bool read_hash_name(line_t *l, strings_t *strings, uint64_t *v) {
+    const uint32_t used = strings->used;
+    nt_gfx_capture_string_t str = 0;
+    if (!read_string(l, strings, &str)) {
+        return false;
+    }
+    const uint32_t len = (uint32_t)strlen(strings->bytes + str);
+    *v = nt_hash32(strings->bytes + str, len).value;
+    if (len > 0) {
+        strings->cap -= len + 1U;
+        memmove(strings->bytes + strings->cap, strings->bytes + str, len + 1U);
+    }
+    strings->used = used;
+    return true;
+}
+
 /* Fields in table order, each optional; an issued call's lists set its arg_count. */
 static bool read_fields(line_t *l, strings_t *strings, nt_gfx_event_t *e, shape_t shape) {
     const bool issued = issued_call(e);
@@ -1050,21 +1068,7 @@ static bool read_fields(line_t *l, strings_t *strings, nt_gfx_event_t *e, shape_
         }
         switch ((nt_gfx_field_type_t)f->type) {
         case NT_GFX_FIELD_U32:
-            if (f->meaning == NT_GFX_MEANING_HASH && l->p < l->end && *l->p == '"') {
-                /* A name stands for its hash; the record keeps the hash, the strings keep the name. */
-                const uint32_t used = strings->used;
-                nt_gfx_capture_string_t str = 0;
-                ok = read_string(l, strings, &str);
-                const uint32_t len = ok ? (uint32_t)strlen(strings->bytes + str) : 0U;
-                v = ok ? nt_hash32(strings->bytes + str, len).value : 0U;
-                if (len > 0) {
-                    strings->cap -= len + 1U;
-                    memmove(strings->bytes + strings->cap, strings->bytes + str, len + 1U);
-                }
-                strings->used = used;
-            } else {
-                ok = read_uint(l, UINT32_MAX, &v);
-            }
+            ok = f->meaning == NT_GFX_MEANING_HASH && l->p < l->end && *l->p == '"' ? read_hash_name(l, strings, &v) : read_uint(l, UINT32_MAX, &v);
             memcpy(at, &(uint32_t){(uint32_t)v}, sizeof(uint32_t));
             break;
         case NT_GFX_FIELD_I32:

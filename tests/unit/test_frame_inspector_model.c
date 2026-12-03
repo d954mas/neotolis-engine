@@ -894,11 +894,16 @@ static void test_names_come_from_their_frame(void) {
         TEST_ASSERT_NOT_NULL(texts[k]);
         (void)nt_gfx_capture_format(&view, texts[k], len + 1);
     }
-    nt_hash_shutdown(); /* the names below come from the text alone */
-    char *second = strstr(texts[1], "u_3ce60");
-    memcpy(second, "u_a21b6", 7);
-    memcpy(strstr(second + 7, "u_3ce60"), "u_a21b6", 7);
-    memcpy(strstr(texts[2], "u_3ce60"), "u_a21b6", 7);
+    nt_hash_shutdown();                                                                /* the names below come from the text alone */
+    char *names[3] = {strstr(texts[1], "u_3ce60"), NULL, strstr(texts[2], "u_3ce60")}; /* the second name: B */
+    names[1] = strstr(names[0] + 1, "u_3ce60");
+    for (uint32_t k = 0; k < 3U; k++) {
+        names[k][2] = 'a'; /* u_3ce60 -> u_a21b6, one length */
+        names[k][3] = '2';
+        names[k][4] = '1';
+        names[k][5] = 'b';
+        names[k][6] = '6';
+    }
     const char *want[3] = {"u_3ce60", "u_a21b6", NULL};
     for (uint32_t k = 0; k < 3U; k++) {
         fi_file_t file = {0};
