@@ -286,7 +286,7 @@ static void assert_records_round_trip(const nt_gfx_capture_view_t *view) {
     const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(text, strlen(text), parsed, view->count, s_parsed, sizeof(s_parsed));
     TEST_ASSERT_NULL(r.error);
     TEST_ASSERT_EQUAL_UINT32(view->count, r.view.count);
-    TEST_ASSERT_EQUAL_UINT32(view->string_bytes, r.view.string_bytes);
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(view->string_bytes, r.view.string_bytes); /* the names of hashes follow */
     TEST_ASSERT_EQUAL_MEMORY(view->strings, r.view.strings, view->string_bytes);
     TEST_ASSERT_EQUAL_UINT32(view->execute_begin, r.view.execute_begin);
     TEST_ASSERT_EQUAL_UINT32(view->execute_end, r.view.execute_end);
@@ -297,7 +297,8 @@ static void assert_records_round_trip(const nt_gfx_capture_view_t *view) {
     free(text);
 }
 
-/* A hash the label registry names prints as the name and parses back to the hash, taking no string bytes. */
+/* A hash the label registry names prints as the name and parses back to the hash; the name stays with the
+ * parsed strings, after the record strings. */
 static void test_hash_fields_print_registered_names(void) {
     char long_name[200]; /* escapes, and longer than any fixed label width */
     memset(long_name, 'u', sizeof(long_name) - 1U);

@@ -932,11 +932,13 @@ static bool read_float(line_t *l, float *out) {
     return true;
 }
 
-/* The caller's string bytes the document fills; used counts bytes[0], the "" of offset 0. */
+/* The caller's string bytes the document fills; used counts bytes[0], the "" of offset 0. Names of hashes
+ * stack down from the end to cap, so record strings keep the offsets the capture gave them. */
 typedef struct {
     char *bytes;
     uint32_t cap;
     uint32_t used;
+    uint32_t end;
 } strings_t;
 
 /* The string byte at l->p and the text it takes (itself or \xNN, never NUL); -1 when it is none. */
@@ -1049,11 +1051,16 @@ static bool read_fields(line_t *l, strings_t *strings, nt_gfx_event_t *e, shape_
         switch ((nt_gfx_field_type_t)f->type) {
         case NT_GFX_FIELD_U32:
             if (f->meaning == NT_GFX_MEANING_HASH && l->p < l->end && *l->p == '"') {
-                /* A name stands for its hash; its bytes are only borrowed from the strings. */
+                /* A name stands for its hash; the record keeps the hash, the strings keep the name. */
                 const uint32_t used = strings->used;
                 nt_gfx_capture_string_t str = 0;
                 ok = read_string(l, strings, &str);
-                v = ok ? nt_hash32_str(strings->bytes + str).value : 0U;
+                const uint32_t len = ok ? (uint32_t)strlen(strings->bytes + str) : 0U;
+                v = ok ? nt_hash32(strings->bytes + str, len).value : 0U;
+                if (len > 0) {
+                    strings->cap -= len + 1U;
+                    memmove(strings->bytes + strings->cap, strings->bytes + str, len + 1U);
+                }
                 strings->used = used;
             } else {
                 ok = read_uint(l, UINT32_MAX, &v);
@@ -1326,6 +1333,7 @@ static uint32_t read_records(line_t *l, const char **at, const char *end, string
     uint32_t count = 0;
     for (; count < records; count++) {
         const uint32_t used = strings->used;
+        const uint32_t names = strings->cap;
         l->p = *at;
         if (*at == end || is_document_start(*at, end)) {
             (void)fail(l, "truncated: fewer records than records=");
@@ -1336,6 +1344,7 @@ static uint32_t read_records(line_t *l, const char **at, const char *end, string
             continue;
         }
         strings->used = used;
+        strings->cap = names;
         return count;
     }
     if (*at < end && !is_document_start(*at, end)) {
@@ -1366,8 +1375,10 @@ nt_gfx_capture_parsed_t nt_gfx_capture_parse(const char *text, size_t len, nt_gf
         return r;
     }
     strings[0] = '\0';
-    strings_t pool = {.bytes = strings, .cap = string_cap, .used = 1};
+    strings_t pool = {.bytes = strings, .cap = string_cap, .used = 1, .end = string_cap};
     const uint32_t count = read_records(&l, &at, end, &pool, events, cap, records);
+    memmove(strings + pool.used, strings + pool.cap, pool.end - pool.cap); /* the names follow the record strings */
+    pool.used += pool.end - pool.cap;
     /* A valid prefix stays a usable view: the execution range is clipped to it. */
     view.events = events;
     view.count = count;

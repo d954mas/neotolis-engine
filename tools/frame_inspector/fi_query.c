@@ -2,7 +2,6 @@
 
 #include "core/nt_assert.h"
 #include "graphics/nt_gfx_capture_text.h"
-#include "hash/nt_hash.h"
 #include "log/nt_log.h"
 
 #include <ctype.h>
@@ -412,7 +411,7 @@ static void quoted_append(const char *text, char *buf, size_t size, size_t *at) 
 }
 
 /* A field's value as a reader names it, zero and false included: Compare prints both sides of a change. A name
- * hash prints as the name parsing registered for it. */
+ * hash prints as the frame's string for it. */
 static void field_value(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_gfx_capture_field_t *field, char *buf, size_t size, size_t *at) {
     const unsigned char *p = (const unsigned char *)e + field->offset;
     char text[FI_ALIAS_LEN + 16] = "?";
@@ -423,7 +422,7 @@ static void field_value(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_
     switch ((nt_gfx_field_type_t)field->type) {
     case NT_GFX_FIELD_U32: {
         memcpy(&v, p, sizeof(v));
-        const char *name = field->meaning == NT_GFX_MEANING_HASH ? nt_hash32_label((nt_hash32_t){v}) : NULL;
+        const char *name = field->meaning == NT_GFX_MEANING_HASH ? fi_hash_name(fr, v) : NULL;
         if (name != NULL) {
             quoted_append(name, buf, size, at);
             return;

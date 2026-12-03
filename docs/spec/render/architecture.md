@@ -1490,8 +1490,9 @@ counter <name>=<n>                       (one line per nonzero counter)
   SEGMENT_POLL) prints as the quoted string the `nt_hash` label registry holds for it
   (`name="u_texture"`), or as a number when nothing registered it. A capture build needs
   `NT_HASH_LABELS` (a configure-time `FATAL_ERROR`), so a capture never loses a name it
-  hashed with `nt_hash32_str`. The parser reads either form and hashes a string back with
-  `nt_hash32_str`; it borrows free string capacity for the name and keeps none.
+  hashed with `nt_hash32_str`. The parser reads either form: a quoted name sets the field to
+  its `nt_hash32` and stays in the parsed strings, after the record strings, so a record
+  string keeps its offset and a reader names the hash from the frame's own strings.
 - Indentation (two spaces per open marker and per parent operation) is cosmetic and
   capped at 32 levels, so the text grows linearly with records; `link` is
   authoritative.
@@ -1507,10 +1508,8 @@ both platforms.
 `nt_gfx_capture_parse(text, len, events, cap, strings, string_cap)` reads the document at
 the start of `text` (not terminated) back into records, strings and a view. The text is
 untrusted: nothing in it asserts, and every number, name, string and reference is checked
-against the record layout, so whatever it accepts formats without asserting. Its only
-allocation is the `nt_hash` label registry's: with `NT_HASH_LABELS`, each new quoted name
-is registered, a heap copy kept until `nt_hash_shutdown`, so the inspector can print it.
-Otherwise it allocates nothing: every record is one line and a document's strings never outgrow its text, so a
+against the record layout, so whatever it accepts formats without asserting. It allocates
+nothing: every record is one line and a document's strings never outgrow its text, so a
 caller sizes one record array from a file's line count and one string array from its length
 plus one, parses each document into the free tails and continues at `next` past the
 document's `count` records and `string_bytes`. One
@@ -1544,10 +1543,9 @@ break, GL call count, its fields and the records the request wrote (ARGUMENT, re
 DEFINITION by position, a note's NOTE_FIELDs by key, the n-th of a key with the n-th; not those of operations
 it ran, such as a texture's default sampler) field by field through the capture field table: handles as
 aliases, note strings as text, floats by their bits; a definition's label is its alias, and slots and GL names
-are backend state, none compared. A name hash prints as the string the inspector's label registry holds for it
-(parsing a quoted name registers it), else as `0x<hash>`. The registry is one per process and keeps the first
-string of a hash, so of two files whose different names share an XXH32 the later shows the earlier's name; such a
-pair of sampler or segment names is not expected in practice. A value prints whole in the query; only the window
+are backend state, none compared. A name hash prints as the frame's string with that XXH32, else as
+`0x<hash>`, also when two strings of the frame share it; the inspector never reads the label registry, so a
+file shows the names it holds and no other. A value prints whole in the query; only the window
 cuts it to fit. The diff finds each difference once and keeps it; the query and the window
 only print them, each changed field as `name A -> B` (`height 800 -> 720`, `ARGUMENT[1]: obj tex#1 -> tex#2`,
 `+NOTE_FIELD page=2`, a note value whose type changed with both types: `n U32 1 -> I32 1`). The query prints

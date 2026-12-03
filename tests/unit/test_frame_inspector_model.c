@@ -7,6 +7,7 @@
 #include "fs/nt_fs.h"
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_capture_text.h"
+#include "hash/nt_hash.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "unity.h"
 
@@ -872,6 +873,43 @@ static void test_compare_prints_long_names_whole(void) {
     TEST_ASSERT_EQUAL_STRING(want, change);
     fi_diff_free(&d);
     fi_file_close(&other);
+}
+
+/* Each frame names a hash with its own string: two files whose names share an XXH32 show their own, and a frame
+ * holding both names neither. */
+static void test_names_come_from_their_frame(void) {
+    nt_gfx_event_t ev[3];
+    ev[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_TEXTURE_SET, .object_kind = NT_GFX_OBJECT_PIPELINE, .object = 0x10001, .result = NT_GFX_RESULT_ACCEPTED};
+    ev[0].data.texture_set.count = 2;
+    const uint32_t hash = nt_hash32_str("u_3ce60").value; /* XXH32 of "u_a21b6" too */
+    for (uint32_t k = 1; k < 3U; k++) {
+        ev[k] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_ARGUMENT, .operation = NT_GFX_OP_TEXTURE_SET, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 0x20000U + k, .link = 1};
+        ev[k].data.texture_binding.name = hash;
+    }
+    const nt_gfx_capture_view_t view = {.events = ev, .count = 3, .strings = "", .string_bytes = 1};
+    const size_t len = nt_gfx_capture_format(&view, NULL, 0);
+    char *texts[3];
+    for (uint32_t k = 0; k < 3U; k++) {
+        texts[k] = (char *)malloc(len + 1);
+        TEST_ASSERT_NOT_NULL(texts[k]);
+        (void)nt_gfx_capture_format(&view, texts[k], len + 1);
+    }
+    nt_hash_shutdown(); /* the names below come from the text alone */
+    char *second = strstr(texts[1], "u_3ce60");
+    memcpy(second, "u_a21b6", 7);
+    memcpy(strstr(second + 7, "u_3ce60"), "u_a21b6", 7);
+    memcpy(strstr(texts[2], "u_3ce60"), "u_a21b6", 7);
+    const char *want[3] = {"u_3ce60", "u_a21b6", NULL};
+    for (uint32_t k = 0; k < 3U; k++) {
+        fi_file_t file = {0};
+        const fi_frame_t *fr = load(&file, texts[k], len);
+        if (want[k] != NULL) {
+            TEST_ASSERT_EQUAL_STRING(want[k], fi_hash_name(fr, hash));
+        } else {
+            TEST_ASSERT_NULL(fi_hash_name(fr, hash));
+        }
+        fi_file_close(&file);
+    }
 }
 
 /* Three draws that each issue one GL call more and change nothing else fold: native and web differ so. */
@@ -1896,6 +1934,7 @@ int main(void) {
     RUN_TEST(test_compare_folds_a_shift);
     RUN_TEST(test_compare_folds_one_operation);
     RUN_TEST(test_compare_prints_long_names_whole);
+    RUN_TEST(test_names_come_from_their_frame);
     RUN_TEST(test_compare_folds_calls_alone);
     RUN_TEST(test_compare_keeps_a_delta_no_int64_holds);
     RUN_TEST(test_compare_prints_a_negative_zero);
