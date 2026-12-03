@@ -258,6 +258,36 @@ void fi_file_close(fi_file_t *file) {
     memset(file, 0, sizeof(*file));
 }
 
+/* One "@N text" line at out[*at], cut with " ..." when the record's text does not fit what is left. */
+static void copy_line(const fi_frame_t *frame, uint32_t record, bool indent, char *out, size_t size, size_t *at) {
+    const char *line = NULL;
+    const size_t len = fi_record_text(frame, record, &line);
+    const size_t room = size - *at - 32U; /* the prefix and a cut mark */
+    const int n = snprintf(out + *at, size - *at, "%s@%u %.*s%s\n", indent ? "  " : "", record, (int)(len < room ? len : room), line, len < room ? "" : " ...");
+    *at += n > 0 && (size_t)n < size - *at ? (size_t)n : size - *at - 1U;
+}
+
+uint32_t fi_copy_text(const fi_frame_t *frame, uint32_t selected, bool range, uint32_t lo, uint32_t hi, char *out, size_t size, uint32_t *total) {
+    NT_ASSERT(size > 64U);
+    const uint32_t end = range ? hi + 1U : frame->view.count;
+    size_t at = 0;
+    uint32_t written = 0;
+    *total = 0;
+    out[0] = '\0';
+    for (uint32_t k = range ? lo : selected; k < end; k++) {
+        const uint32_t i = range ? frame->row[k] : k;
+        if (i >= FI_NODE_BASE || (!range && i != selected && frame->parent[i] != selected)) {
+            continue;
+        }
+        ++*total;
+        if (at + 64U < size) {
+            copy_line(frame, i, !range && i != selected, out, size, &at);
+            written++;
+        }
+    }
+    return written;
+}
+
 size_t fi_record_text(const fi_frame_t *frame, uint32_t record, const char **text) {
     const char *p = frame->line[record];
     const char *nl = memchr(p, '\n', (size_t)(frame->text_end - p));

@@ -34,6 +34,6 @@ key alt+left
 # A zero is no link: hovering it (the zero card beside the upload card) says nothing; a hovered link says what it
 # filters.
 hover 0 row "91.8 KiB"
-expect hint=
+absent "click:"
 hover "GL draw calls"
 expect status~"click: show its 9 records in Commands"

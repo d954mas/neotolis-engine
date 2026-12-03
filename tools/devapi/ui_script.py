@@ -10,11 +10,13 @@ One step per line; a line that starts with # is a comment; "quotes" keep spaces 
                            more than one left fails, unless N picks the N-th (from 1) in tree order
   dbl TEXT [N] [row R] [col C]     a double-click on it
   hover TEXT [N] [row R] [col C]   move the mouse over it
+  see TEXT [N] [row R] [col C]     it is visible and holds still
   absent TEXT              no visible label is TEXT or starts with TEXT and a space
   key [alt+][ctrl+][shift+]NAME   press and release (NAME: a letter, left, right, up, down, enter, esc,
                            backspace, home, end, pgup, pgdn, tab)
   type TEXT                type ASCII text
-  expect KEY=VALUE ...     each KEY of the host's state command (METHOD) equals VALUE; KEY~TEXT: contains TEXT
+  expect KEY=VALUE ...     each KEY of the host's state command (METHOD) equals VALUE; KEY~TEXT: contains TEXT;
+                           KEY!~TEXT: does not contain it
 
 A label is found once it is visible (not clipped by a scrolling list) and its bounds held still for a frame (a list
 scrolls smoothly). Two clicks on one spot are two clicks: the second waits out the double-click time. The first
@@ -89,12 +91,16 @@ class _Runner:
             self.client.wait_frames(1)
         self.fail(why or f'label "{t["text"]}" still moves after {_SETTLE} frames')
 
+    def move(self, at: dict) -> None:
+        """The mouse to a point of ui.tree's space: ui.scroll with no wheel maps it to the window as ui.click does."""
+        self.client.result("ui.scroll", {"id": at, "dx": 0, "dy": 0})
+
     def aim(self, t: dict) -> dict:
         """Move the mouse onto the label, and its center once a frame later it is still there: a late resize of
         the window moves every label after it held still."""
         at = self.find(t)
         for _ in range(_SETTLE):
-            self.client.result("input.move", at)
+            self.move(at)
             self.client.wait_frames(1)
             again = self.find(t)
             if again == at:
@@ -153,12 +159,14 @@ class _Runner:
         for word in words:
             at = min((i for i in (word.find("="), word.find("~")) if i >= 0), default=-1)
             if at < 0:
-                self.fail(f"expect needs KEY=VALUE or KEY~TEXT, not {word}")
-            key, op, want = word[:at], word[at], word[at + 1:]
+                self.fail(f"expect needs KEY=VALUE, KEY~TEXT or KEY!~TEXT, not {word}")
+            negate = word[at] == "~" and word[at - 1:at] == "!"
+            key, op, want = word[:at - 1 if negate else at], word[at - 1:at + 1] if negate else word[at], word[at + 1:]
             if key not in state:
                 self.fail(f"unknown expect key {key}")
             actual = str(state[key])
-            if (want not in actual) if op == "~" else (actual != want):
+            holds = want in actual if op == "~" else want not in actual if negate else actual == want
+            if not holds:
                 self.fail(f'expected {key}{op}{want}, got "{actual}" (status: {state.get("status", "")})')
 
     def step(self, words: list) -> None:
@@ -186,6 +194,8 @@ class _Runner:
         elif cmd == "hover":
             self.aim(self.target(cmd, args, False))
             self.client.wait_frames(1)  # the hovered item says its hint the frame after
+        elif cmd == "see":
+            self.find(self.target(cmd, args, False))
         elif cmd == "absent":
             if len(args) != 1:
                 self.fail("absent needs one TEXT")

@@ -1,0 +1,16 @@
+# A rejected frame (file 2: its header names an unknown platform) shows its error in Commands; frame steps and
+# Back/Forward still work there.
+expect page=commands frame=0 back=0
+key ctrl+right
+expect page=commands frame=1 back=1
+key ctrl+left
+expect frame=0 back=2
+key ctrl+right
+expect frame=1
+key alt+left
+expect frame=0
+key alt+right
+expect frame=1
+# The keys line names only keys that act here: no command-list keys on a rejected frame.
+expect status~"Ctrl+Left/Right"
+expect "status!~Esc: clear filters"

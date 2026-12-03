@@ -21,7 +21,8 @@
  * --monkey drives random clicks, drags, wheel and keys for that long and prints the frame times. --devapi (devapi
  * builds with the ui and time groups) lets a bot drive the window as a person does, on the NT_DEVAPI_PORT port:
  * ui.tree finds items by the text they show, ui.click and input.* act, inspector.state answers with the place,
- * history and status line. Both drop the side effects the UI asks for (dialog, clipboard, closing a file).
+ * history and status line. The monkey's random clicks drop the side effects the UI asks for (dialog, clipboard,
+ * closing a file); a bot gets them as a person does.
  * tools/devapi/ui_script.py runs the tests/frame_inspector scenarios this way.
  * Without a window, for scripts and agents: frame_inspector query FILE... [--frame INDEX] COMMAND [ARGS]
  * answers one command; frame_inspector --serve FILE... [--frame INDEX] answers a command per stdin line,
@@ -1548,8 +1549,10 @@ static void declare_tree(void) {
                     const float scrolled = scroll != NULL && scroll->pos[1] < 0.0F ? -scroll->pos[1] : 0.0F;
                     const uint32_t first = (uint32_t)ceilf(scrolled / ROW_H);
                     const uint32_t end = (uint32_t)((scrolled + height) / ROW_H);
-                    const bool top = at >= first + 3U || first == 0;
-                    const bool bottom = at + 3U < end || end >= s.vis_count;
+                    const uint32_t in_view = end > first ? end - first : 1U;
+                    const uint32_t margin = in_view > 7U ? 3U : (in_view - 1U) / 2U; /* a short list keeps what it can */
+                    const bool top = at >= first + margin || first == 0;
+                    const bool bottom = at + margin < end || end >= s.vis_count;
                     const bool shown = at == FI_NONE || (top && bottom);
                     if (!shown) {
                         nt_ui_scroll_to(s_ctx, list_id, 0.0F, -(float)(at > half ? at - half : 0U) * ROW_H); /* Clay sign: down is negative */
@@ -1994,58 +1997,65 @@ static bool in_range(const fi_frame_t *fr, uint32_t id) {
     return r != FI_NONE && r >= lo && r <= hi;
 }
 
-/* A number of the Shift range: filters Commands to the records it counts inside the range (logical rows lo..hi). */
-static void range_number(fi_query_t q, uint64_t value, const char *what, uint32_t lo, uint32_t hi) {
-    char buf[32];
-    (void)snprintf(buf, sizeof(buf), "%llu", (unsigned long long)value);
-    const fi_frame_t *fr = frame_sel();
-    uint32_t first = FI_NONE;
-    uint32_t last = FI_NONE;
-    for (uint32_t r = lo; r <= hi; r++) {
-        if (fr->row[r] < FI_NODE_BASE) {
-            first = first == FI_NONE ? fr->row[r] : first;
-            last = fr->row[r];
+/* A Shift range: logical rows lo..hi and the first and last record among them. */
+typedef struct {
+    uint32_t lo, hi, first, last;
+} range_t;
+
+static range_t range_of(const fi_frame_t *fr, uint32_t lo, uint32_t hi) {
+    range_t r = {.lo = lo, .hi = hi, .first = FI_NONE, .last = FI_NONE};
+    for (uint32_t k = lo; k <= hi; k++) {
+        if (fr->row[k] < FI_NODE_BASE) {
+            r.first = r.first == FI_NONE ? fr->row[k] : r.first;
+            r.last = fr->row[k];
         }
     }
+    return r;
+}
+
+/* A number of the Shift range: filters Commands to the records it counts inside the range. */
+static void range_number(fi_query_t q, uint64_t value, const char *what, const range_t *r) {
+    char buf[32];
+    (void)snprintf(buf, sizeof(buf), "%llu", (unsigned long long)value);
     char meaning[128];
-    (void)snprintf(meaning, sizeof(meaning), "%s in the rows of @%u..@%u", what, first, last);
-    query_link(buf, q, value, meaning, lo, hi + 1U);
+    (void)snprintf(meaning, sizeof(meaning), "%s in the rows of @%u..@%u", what, r->first, r->last);
+    query_link(buf, q, value, meaning, r->lo, r->hi + 1U);
 }
 
 /* What the rows from the anchor to the selection did, counted as the summary counts. */
 static void declare_range(const fi_frame_t *fr, uint32_t lo, uint32_t hi) {
     static struct {
-        uint32_t epoch, lo, hi, records;
+        uint32_t epoch, records;
+        range_t rows;
         fi_summary_t sum;
     } range = {.epoch = FI_NONE};
-    if (range.epoch != s.frame_epoch || range.lo != lo || range.hi != hi) {
+    if (range.epoch != s.frame_epoch || range.rows.lo != lo || range.rows.hi != hi) {
         range.epoch = s.frame_epoch;
-        range.lo = lo;
-        range.hi = hi;
+        range.rows = range_of(fr, lo, hi);
         range.records = fi_range(fr, lo, hi, &range.sum);
     }
     const fi_summary_t *sm = &range.sum;
     textf(&k_head, "%u records selected (Shift+click or Shift+Up/Down)", range.records);
     ROW_(0) {
-        range_number((fi_query_t){.kind = FI_Q_VERTICES}, sm->vertices.n, "draw requests", lo, hi);
+        range_number((fi_query_t){.kind = FI_Q_VERTICES}, sm->vertices.n, "draw requests", &range.rows);
         text(" draw requests -> ", &k_text);
-        range_number((fi_query_t){.kind = FI_Q_DRAW_CALL}, sm->draw_calls.n, "GL draw calls", lo, hi);
+        range_number((fi_query_t){.kind = FI_Q_DRAW_CALL}, sm->draw_calls.n, "GL draw calls", &range.rows);
         text(" GL draw calls, ", &k_text);
-        range_number((fi_query_t){.kind = FI_Q_MERGED}, sm->merged.n, "merged draws", lo, hi);
+        range_number((fi_query_t){.kind = FI_Q_MERGED}, sm->merged.n, "merged draws", &range.rows);
         text(" merged", &k_text);
     }
     ROW_(0) {
-        range_number((fi_query_t){.kind = FI_Q_GL_ANY}, sm->gl_any.n, "GL calls", lo, hi);
+        range_number((fi_query_t){.kind = FI_Q_GL_ANY}, sm->gl_any.n, "GL calls", &range.rows);
         text(" GL calls, ", &k_text);
-        range_number((fi_query_t){.kind = FI_Q_SKIP}, sm->skips.n, "GL calls left out by the GL cache", lo, hi);
+        range_number((fi_query_t){.kind = FI_Q_SKIP}, sm->skips.n, "GL calls left out by the GL cache", &range.rows);
         text(" left out by the GL cache", &k_text);
     }
     ROW_(0) {
-        range_number((fi_query_t){.kind = FI_Q_UPLOAD, .a = 2}, sm->upload[2].n, "upload calls", lo, hi);
+        range_number((fi_query_t){.kind = FI_Q_UPLOAD, .a = 2}, sm->upload[2].n, "upload calls", &range.rows);
         textf(&k_text, " upload calls, %.1f KiB", (double)sm->upload[2].sum / 1024.0);
     }
     ROW_(0) {
-        range_number((fi_query_t){.kind = FI_Q_PROBLEM}, sm->problems.n, "problems", lo, hi);
+        range_number((fi_query_t){.kind = FI_Q_PROBLEM}, sm->problems.n, "problems", &range.rows);
         text(" problems", sm->problems.n > 0 ? &k_bad : &k_text);
     }
     section("Requests by operation");
@@ -2056,7 +2066,7 @@ static void declare_range(const fi_frame_t *fr, uint32_t lo, uint32_t hi) {
             ROW_(6) {
                 CELL_(210) { text(nt_gfx_operation_name(op), &k_text); }
                 (void)snprintf(meaning, sizeof(meaning), "%s requests", nt_gfx_operation_name(op));
-                range_number((fi_query_t){.kind = FI_Q_OP_ANY, .a = op}, requests, meaning, lo, hi);
+                range_number((fi_query_t){.kind = FI_Q_OP_ANY, .a = op}, requests, meaning, &range.rows);
             }
         }
     }
@@ -2839,36 +2849,6 @@ static void move(int64_t delta) {
     s.follow = true;
 }
 
-/* The selected record and the records it caused, or every record of a Shift range, as capture text, for an issue
- * or a PR. Returns the records written; *total counts the records there were. */
-static uint32_t copy_text(const fi_frame_t *fr, char *out, size_t size, uint32_t *total) {
-    uint32_t lo = 0;
-    uint32_t hi = 0;
-    const bool range = range_rows(fr, &lo, &hi);
-    const uint32_t end = range ? hi + 1U : fr->view.count;
-    size_t at = 0;
-    uint32_t written = 0;
-    *total = 0;
-    out[0] = '\0';
-    for (uint32_t k = range ? lo : s.at.selected; k < end; k++) {
-        const uint32_t i = range ? fr->row[k] : k;
-        if (i >= FI_NODE_BASE || (!range && i != s.at.selected && fr->parent[i] != s.at.selected)) {
-            continue;
-        }
-        ++*total;
-        if (at + 64U >= size) {
-            continue;
-        }
-        const char *line = NULL;
-        const size_t len = fi_record_text(fr, i, &line);
-        const size_t room = size - at - 32U; /* the prefix and a cut mark */
-        const int n = snprintf(out + at, size - at, "%s@%u %.*s%s\n", range || i == s.at.selected ? "" : "  ", i, (int)(len < room ? len : room), line, len < room ? "" : " ...");
-        at += n > 0 && (size_t)n < size - at ? (size_t)n : size - at - 1U;
-        written++;
-    }
-    return written;
-}
-
 static void step_frame(int dir) {
     int64_t f = s.at.file;
     int64_t k = (int64_t)s.at.frame + dir;
@@ -2985,16 +2965,18 @@ static void run_binding(const binding_t *b) {
     }
 }
 
+/* The binding acts on the page: the Commands-only keys need the command list, which a rejected frame has not. */
+static bool binding_on(const binding_t *b, int page) { return (b->pages & ON_(page)) != 0 && (b->pages != ON_(PAGE_COMMANDS) || frame_ok(frame_sel())); }
+
 static void handle_keys(void) {
     if (s.file_count == 0) {
         return;
     }
-    const bool list = frame_ok(frame_sel()); /* the Commands keys act on the command list */
-    const int page = s.at.page;              /* a key that changes the page does not run the new page's binding */
+    const int page = s.at.page; /* a key that changes the page does not run the new page's binding */
     for (uint32_t k = 0; k < sizeof(k_bindings) / sizeof(k_bindings[0]); k++) {
         const binding_t *b = &k_bindings[k];
         const bool mods = s_keys.alt == ((b->mods & MOD_ALT) != 0) && s_keys.ctrl == ((b->mods & MOD_CTRL) != 0) && (!s_keys.shift || (b->mods & MOD_SHIFT) != 0);
-        if (s_keys.pressed[b->key] && mods && (b->pages & ON_(page)) != 0 && (page != PAGE_COMMANDS || list)) {
+        if (s_keys.pressed[b->key] && mods && binding_on(b, page)) {
             run_binding(b);
         }
     }
@@ -3015,18 +2997,23 @@ static void keys_line(char *out, size_t size) {
         at += (size_t)snprintf(out, size, "wheel: zoom   drag, Shift+wheel or the strip: pan   ");
     }
     for (uint32_t k = 0; s.file_count > 0 && k < sizeof(k_bindings) / sizeof(k_bindings[0]) && at < size; k++) {
-        if (k_bindings[k].hint != NULL && (k_bindings[k].pages & ON_(s.at.page)) != 0) {
+        if (k_bindings[k].hint != NULL && binding_on(&k_bindings[k], s.at.page)) {
             const int n = snprintf(out + at, size - at, "%s   ", k_bindings[k].hint);
             at += n > 0 ? (size_t)n : 0U;
         }
     }
 }
 
-/* One line for the hint, cut to the width so hovering never moves the rows above; then the page's keys. */
+/* The hint line as the window shows it: cut to the width, so hovering never moves the rows above. */
+static void shown_hint(char *buf, size_t size) {
+    hint_line(buf, size);
+    fit_text(buf, size, s.fb_w - 20.0F);
+}
+
+/* The hint line, then the page's keys. */
 static void declare_status(void) {
     char buf[512];
-    hint_line(buf, sizeof(buf));
-    fit_text(buf, sizeof(buf), s.fb_w - 20.0F);
+    shown_hint(buf, sizeof(buf));
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(ROW_H)}}}) { text(buf, &k_text); }
         keys_line(buf, sizeof(buf));
@@ -3048,7 +3035,8 @@ static uint32_t frame_index(uint32_t file, uint32_t frame) {
     return frame;
 }
 
-/* inspector.state: the place, history and status line a bot checks after its input. */
+/* inspector.state: what a bot cannot read from ui.tree: the place, the Back/Forward depth and the listed rows; plus
+ * the status line as drawn (ui.tree keeps 63 bytes of a label). */
 static bool cmd_state(const cJSON *params, cJSON *result, nt_devapi_error *err, void *user_data) {
     static const char *const k_views[VIEW_COUNT] = {"logical", "raw", "gl"};
     (void)params;
@@ -3074,10 +3062,8 @@ static bool cmd_state(const cJSON *params, cJSON *result, nt_devapi_error *err, 
     (void)cJSON_AddStringToObject(result, "range", s.at.f.range_end != 0 ? "set" : "none");
     (void)cJSON_AddNumberToObject(result, "back", s.history_count);
     (void)cJSON_AddNumberToObject(result, "fwd", s.future_count);
-    (void)cJSON_AddNumberToObject(result, "shown", s.at.selected != FI_NONE && vis_index_of(s.at.selected) != FI_NONE);
     (void)cJSON_AddNumberToObject(result, "rows", s.vis_count);
-    (void)cJSON_AddStringToObject(result, "hint", s.hint);
-    hint_line(buf, sizeof(buf));
+    shown_hint(buf, sizeof(buf));
     const size_t len = strlen(buf);
     buf[len] = len + 2U < sizeof(buf) ? ' ' : '\0';
     keys_line(buf + len + 1U, sizeof(buf) - len - 1U);
@@ -3087,9 +3073,9 @@ static bool cmd_state(const cJSON *params, cJSON *result, nt_devapi_error *err, 
 
 static const nt_devapi_command k_inspector_cmds[] = {
     {.method = "inspector.state",
-     .summary = "the window's place (page, frame, selection, filters), Back/Forward depth, the hovered item's hint and both status lines",
+     .summary = "the window's place (page, frame, selection, filters), Back/Forward depth, listed rows and the status line as drawn",
      .params_shape = "{}",
-     .result_shape = "{page,frame,base,selected,anchor,filter,find,draws,problems,view,range,back,fwd,shown,rows,hint,status}",
+     .result_shape = "{page,frame,base,selected,anchor,filter,find,draws,problems,view,range,back,fwd,rows,status}",
      .fn = cmd_state},
 };
 
@@ -3246,17 +3232,21 @@ static void try_bind(void) {
     }
 }
 
-/* Side effects the UI asked for, run between frames. Automated runs (the monkey, a devapi bot) drop them: a test
- * must not overwrite the clipboard or block on a file dialog; the status line still says what a person would get. */
+/* Side effects the UI asked for, run between frames; the monkey's random clicks drop them. A devapi bot gets them as
+ * a person does. */
 static void run_requests(void) {
-    const bool automated = s_monkey.on || s_devapi_listen;
+    const bool automated = s_monkey.on;
     if (!automated && s.open_requested) {
         open_files(); /* the dialog blocks the loop until it closes */
     }
     if (s.copy_requested && s.file_count > 0) {
         static char out[32768];
         uint32_t total = 0;
-        const uint32_t n = copy_text(frame_sel(), out, sizeof(out), &total);
+        const fi_frame_t *fr = frame_sel();
+        uint32_t lo = 0;
+        uint32_t hi = 0;
+        const bool range = range_rows(fr, &lo, &hi);
+        const uint32_t n = fi_copy_text(fr, s.at.selected, range, lo, hi, out, sizeof(out), &total);
         if (!automated) {
             nt_clipboard_set_text(out);
         }

@@ -331,6 +331,10 @@ typedef struct {
 uint32_t fi_counter_rows(const fi_frame_t *frame, fi_counter_row_t rows[FI_COUNTER_ROWS]);
 /* The record's line text and its length. */
 size_t fi_record_text(const fi_frame_t *frame, uint32_t record, const char **text);
+/* Records as capture text for an issue or a PR, one "@N text" line each: with range, every record of the logical
+ * rows lo..hi; else the selected record and, indented, the records it caused. A line too long for what is left is
+ * cut with " ..."; records past the end of out are left out. Returns the records written; *total counts them all. */
+uint32_t fi_copy_text(const fi_frame_t *frame, uint32_t selected, bool range, uint32_t lo, uint32_t hi, char *out, size_t size, uint32_t *total);
 
 /* Two frames compared group by group (groups with requests: B's in order, then those only A has); requests
  * (OP and NOTE records) align like a text diff, paired by kind, operation, aliases (pipe#9) and note label.

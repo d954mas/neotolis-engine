@@ -1540,8 +1540,8 @@ accepted only in the formatter's order, each at most once.
 its pages, keys and one click rule for every page are described in its `main.c`. With `--devapi`
 (devapi builds with the ui and time groups) the scenarios in `tests/frame_inspector` drive its window over devapi, as a
 person does: `tools/devapi/ui_script.py` finds items in `ui.tree` by the text they show, clicks them with
-`ui.click` and checks `inspector.state` (place, Back/Forward depth, status line); the window then drops the side
-effects a click asks for (clipboard, file dialog, closing a file) and only says them in the status line. Its `query` and `--serve` modes print the
+`ui.click` and checks `inspector.state` (place, Back/Forward depth, status line). The window acts as it does for a
+person, side effects (clipboard, file dialog, closing a file) included; only `--monkey` drops them. Its `query` and `--serve` modes print the
 window's records, state and numbers (one list for both) as key-value text without a window,
 so a script or an agent reads what the window shows; the window adds its sentences. Two frames, of one
 run or of two (native and web, before and after a change), compare by number keys and by group (marker

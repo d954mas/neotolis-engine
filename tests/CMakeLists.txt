@@ -427,6 +427,7 @@ if(NOT EMSCRIPTEN)
             nt_frame_inspector_script(history ${_fi_native} --page commands)
             nt_frame_inspector_script(frames ${_fi_native} ${_fi_web} --page frames)
             nt_frame_inspector_script(compare ${_fi_native} ${_fi_web_skeletal} --frame 0 --base 1 --page compare)
+            nt_frame_inspector_script(rejected ${_fi_native} "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_rejected.ntcapture.txt" --page commands)
             # A step the bot cannot run fails the run: the message names the file and line.
             nt_frame_inspector_script(fails ${_fi_native} --page commands)
             set_tests_properties(test_frame_inspector_fails_native PROPERTIES PASS_REGULAR_EXPRESSION "fails.txt:3: click draws: unexpected word 0")

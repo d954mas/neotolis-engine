@@ -133,11 +133,14 @@ CHANGED_HEADERS="$(printf '%s\n' "$CHANGED_FILES" | grep '\.h$' | grep -v 'deps/
 # The devapi groups CI's native-debug build and lint job turn ON: the tidy-ci DB
 # gets them so devapi TUs land in compile_commands.json with correct flags, and
 # native-debug gets them so devapi-driven tests run here too. Keep the list in
-# sync with .github/workflows/ci.yml.
+# sync with .github/workflows/ci.yml; TIME and INPUT (ON by default there) are
+# named because the scenarios need them and a local cache may have them OFF.
 TIDY_CI_DIR="build/_cmake/tidy-ci"
 DEVAPI_FLAGS=(
     -DNT_DEVAPI_ENABLED=ON
     -DNT_DEVAPI_GROUP_UI=ON
+    -DNT_DEVAPI_GROUP_TIME=ON
+    -DNT_DEVAPI_GROUP_INPUT=ON
     -DNT_DEVAPI_GROUP_OBS=ON
     -DNT_DEVAPI_GROUP_ENTITY_WRITE=ON
     -DNT_DEVAPI_GROUP_CAPTURE=ON

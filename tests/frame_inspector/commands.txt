@@ -44,14 +44,12 @@ expect draws=0 back=10
 key alt+left
 expect draws=1 back=9
 
-# A Shift range (rows show draws and their GL calls): Ctrl+C copies every row of @204..@209,
-# GL calls included, as the range summary counts them.
+# A Shift range (rows show draws and their GL calls); what Ctrl+C copies of it is fi_copy_text's, tested with the
+# model, so the scenario leaves the clipboard alone.
 click @204
 key shift+down
 key shift+down
 expect selected=@209 anchor=@204
-key ctrl+c
-expect status~"copied 11 records"
 
 # One edit of the find box is one jump. Esc in the box only leaves it (the box owns the keys); the next Esc clears
 # the filters as a jump, and Back brings the text back.
