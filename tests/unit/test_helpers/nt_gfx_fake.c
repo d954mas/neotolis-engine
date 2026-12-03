@@ -115,6 +115,9 @@ static uint16_t s_fake_last_pass_height;
 static nt_pass_desc_t s_fake_last_pass_desc;
 static nt_clear_desc_t s_fake_last_clear_desc;
 static nt_texture_desc_t s_fake_last_texture_desc;
+static bool s_fake_capture_texture_data;
+static uint8_t *s_fake_last_texture_data;
+static size_t s_fake_last_texture_data_size;
 static nt_buffer_desc_t s_fake_last_buffer_desc;
 static uint32_t s_fake_last_color_texture_backend;
 static uint32_t s_fake_last_depth_texture_backend;
@@ -186,6 +189,9 @@ uint16_t nt_gfx_fake_last_pass_height(void) { return s_fake_last_pass_height; }
 nt_pass_desc_t nt_gfx_fake_last_pass_desc(void) { return s_fake_last_pass_desc; }
 nt_clear_desc_t nt_gfx_fake_last_clear_desc(void) { return s_fake_last_clear_desc; }
 nt_texture_desc_t nt_gfx_fake_last_texture_desc(void) { return s_fake_last_texture_desc; }
+void nt_gfx_fake_capture_texture_data(bool enabled) { s_fake_capture_texture_data = enabled; }
+const void *nt_gfx_fake_last_texture_data(void) { return s_fake_last_texture_data; }
+size_t nt_gfx_fake_last_texture_data_size(void) { return s_fake_last_texture_data_size; }
 nt_buffer_desc_t nt_gfx_fake_last_buffer_desc(void) { return s_fake_last_buffer_desc; }
 uint32_t nt_gfx_fake_last_color_texture_backend(void) { return s_fake_last_color_texture_backend; }
 uint32_t nt_gfx_fake_last_depth_texture_backend(void) { return s_fake_last_depth_texture_backend; }
@@ -243,6 +249,10 @@ void nt_gfx_fake_reset(void) {
     s_fake_last_pass_desc = (nt_pass_desc_t){0};
     s_fake_last_clear_desc = (nt_clear_desc_t){0};
     s_fake_last_texture_desc = (nt_texture_desc_t){0};
+    s_fake_capture_texture_data = false;
+    free(s_fake_last_texture_data);
+    s_fake_last_texture_data = NULL;
+    s_fake_last_texture_data_size = 0;
     s_fake_last_buffer_desc = (nt_buffer_desc_t){0};
     s_fake_last_color_texture_backend = 0;
     s_fake_last_depth_texture_backend = 0;
@@ -552,6 +562,21 @@ void nt_gfx_backend_destroy_buffer(uint32_t backend_handle) {
 bool nt_gfx_backend_create_texture(const nt_texture_desc_t *desc, uint32_t slot) {
     NT_ASSERT(slot > 0 && slot <= s_fake_max_textures && !s_fake_texture_live[slot] && "create_texture: the record at the frontend slot must be empty");
     s_fake_last_texture_desc = *desc;
+    if (s_fake_capture_texture_data) {
+        free(s_fake_last_texture_data);
+        s_fake_last_texture_data = NULL;
+        s_fake_last_texture_data_size = 0;
+        if (desc->data != NULL) {
+            const uint64_t bytes = nt_texture_level_bytes(desc->format, desc->width, desc->height);
+            if (bytes > 0U && bytes <= SIZE_MAX) {
+                s_fake_last_texture_data = (uint8_t *)malloc((size_t)bytes);
+                if (s_fake_last_texture_data != NULL) {
+                    memcpy(s_fake_last_texture_data, desc->data, (size_t)bytes);
+                    s_fake_last_texture_data_size = (size_t)bytes;
+                }
+            }
+        }
+    }
     s_fake_texture_create_count++;
     if (s_fake_context_lost) {
         return false; /* glGenTextures returns no name on a lost context */
