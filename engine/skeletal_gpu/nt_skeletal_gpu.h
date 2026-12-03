@@ -5,25 +5,12 @@
 
 #include "core/nt_types.h"
 #include "graphics/nt_gfx.h"
+#include "skeletal/nt_deformation_binding.h"
 #include "skeletal/nt_skeletal.h"
 
 /* CPU palettes share one RGBA32F texture: begin_frame -> reserve* -> flush -> consuming passes.
  * Each P-entry palette occupies 3*P contiguous texels in one row; texel (x + 3p + r, y) holds row r of B[p].
  * Bindings expire at begin_frame or graphics invalidation; they carry no stamp. begin_frame asserts once per gfx frame. */
-
-/* Borrowed texture + two frame origins; CPU palettes have x1 == x0, y1 == y0,
- * alpha 0; bank lookups fill both origins. Origins are x/y pairs, not a linear
- * index: the shader fetches with an ivec2 and the vertex attribute types have
- * no 32-bit integer. */
-typedef struct {
-    nt_texture_t texture;
-    uint16_t x0, y0, x1, y1;
-    float alpha;
-} nt_deformation_binding_t;
-
-#ifndef __cplusplus
-_Static_assert(sizeof(nt_deformation_binding_t) == 16, "nt_deformation_binding_t is 16 bytes");
-#endif
 
 /* width = 3 * max palette count makes every frame one row: no row tail is
  * wasted in the texture or in the flush upload. */

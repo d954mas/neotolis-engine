@@ -499,10 +499,9 @@ if(NOT EMSCRIPTEN)
 
     add_executable(test_skeletal_bank_native unit/test_skeletal_bank_native.c)
     target_link_libraries(test_skeletal_bank_native PRIVATE
-        nt_skeletal_bank nt_skinned_mesh_renderer nt_render nt_gfx nt_basisu_transcoder_stub
-        nt_window nt_input nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
-        nt_drawable_comp nt_skin_comp nt_material nt_resource nt_hash nt_http_stub nt_fs_stub
-        nt_log unity glad nt_meshwire_stub
+        nt_skeletal_bank nt_skinned_mesh_renderer nt_render nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
+        nt_drawable_comp nt_skin_comp nt_material nt_resource nt_hash nt_gfx nt_basisu_transcoder_stub
+        nt_window nt_input nt_http_stub nt_fs_stub nt_log unity glad nt_meshwire_stub
     )
     target_compile_definitions(test_skeletal_bank_native PRIVATE _CRT_SECURE_NO_WARNINGS)
     nt_setup_test_target(test_skeletal_bank_native WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

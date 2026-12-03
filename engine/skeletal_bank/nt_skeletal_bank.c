@@ -16,15 +16,60 @@
 /* Each palette entry occupies 3 RGBA texels in one row (matching skeletal_gpu and skin.glsl). */
 _Static_assert(sizeof(nt_skeletal_mat34_t) == (size_t)3U * NT_SKELETAL_BANK_TEXEL_LANES * sizeof(float), "one palette entry is three RGBA32F texels");
 
+typedef enum {
+    FP16_PACK_OK = 0,
+    FP16_PACK_RANGE_ERR = 1,
+    FP16_PACK_TOL_ERR = 2,
+} fp16_pack_status_t;
+
 static size_t format_texel_bytes(nt_texture_format_t format) {
     return (format == NT_TEXTURE_FORMAT_RGBA16F) ? (NT_SKELETAL_BANK_TEXEL_LANES * sizeof(uint16_t)) : (NT_SKELETAL_BANK_TEXEL_LANES * sizeof(float));
 }
 
-// #region lifecycle
+/* Packs one palette frame into FP16 staging; returns an error code so the caller frees staging before asserting. */
+static fp16_pack_status_t pack_frame_fp16(const nt_skeletal_mat34_t *palette, uint16_t palette_count, float tol, uint16_t *dst) {
+    (void)tol;
+    for (uint16_t p = 0U; p < palette_count; ++p) {
+        for (uint32_t r = 0U; r < 3U; ++r) {
+            for (uint32_t c = 0U; c < 4U; ++c) {
+                const float v = palette[p].r[r][c];
+                if (!nt_skeletal_finite((double)v) || fabsf(v) > NT_SKELETAL_BANK_FP16_MAX) {
+                    return FP16_PACK_RANGE_ERR;
+                }
+                const uint16_t h = nt_f32_to_f16(v);
+#if NT_SKELETAL_CHECKS
+                if (c == 3U && fabsf(nt_f16_to_f32(h) - v) > tol) {
+                    return FP16_PACK_TOL_ERR;
+                }
+#endif
+                dst[((size_t)p * 12U) + ((size_t)r * 4U) + c] = h;
+            }
+        }
+    }
+    return FP16_PACK_OK;
+}
+
+static nt_skeletal_bank_clip_t *alloc_clip_table(const nt_skeletal_clip_t *const *clips, uint32_t clip_count) {
+    nt_skeletal_bank_clip_t *table = (nt_skeletal_bank_clip_t *)calloc(clip_count, sizeof(nt_skeletal_bank_clip_t));
+    NT_ASSERT(table != NULL && "skeletal_bank: clip descriptor allocation failed");
+    uint32_t cursor = 0U;
+    for (uint32_t c = 0U; c < clip_count; ++c) {
+        table[c] = (nt_skeletal_bank_clip_t){
+            .duration = clips[c]->duration,
+            .sample_count = clips[c]->sample_count,
+            .first_frame = cursor,
+        };
+        cursor += clips[c]->sample_count;
+    }
+    return table;
+}
+
+// #region bake
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
-void nt_skeletal_bank_init(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc_t *desc) {
+void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc_t *desc) {
     NT_ASSERT(bank != NULL);
     NT_ASSERT(desc != NULL);
+    NT_ASSERT(g_nt_gfx.initialized && "nt_skeletal_bank_bake: nt_gfx_init must run first");
     NT_ASSERT(desc->skeleton != NULL);
     NT_ASSERT(desc->binding != NULL);
     NT_ASSERT(desc->clips != NULL);
@@ -42,8 +87,8 @@ void nt_skeletal_bank_init(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
     NT_ASSERT(bind->remap != NULL && bind->inverse_bind != NULL);
     NT_ASSERT(bind->rig_compat_id.value == skel->rig_compat_id.value && "skeletal_bank: binding rig_compat_id mismatch");
 
-    /* A lost context or uninitialized/stub gfx reports max_texture_size 0; fall back to WebGL 2 minimum. */
-    const uint32_t max_size = g_nt_gfx.initialized ? nt_gfx_gpu_caps()->max_texture_size : 0U;
+    /* A context lost during the caps probe reports 0; WebGL 2 guarantees at least 2048. */
+    const uint32_t max_size = nt_gfx_gpu_caps()->max_texture_size;
     uint32_t width = desc->width;
     if (width == 0U) {
         width = (max_size != 0U && max_size < NT_SKELETAL_BANK_DEFAULT_WIDTH) ? max_size : NT_SKELETAL_BANK_DEFAULT_WIDTH;
@@ -63,41 +108,124 @@ void nt_skeletal_bank_init(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
         NT_ASSERT(clip->base != NULL);
         NT_ASSERT(clip->sample_count >= 1U);
         NT_ASSERT(nt_skeletal_finite(clip->duration) && clip->duration >= 0.0);
-        NT_ASSERT((clip->sample_count == 1U || clip->duration > 0.0) && "skeletal_bank: sampled clip requires duration > 0");
+        const bool has_rows = (clip->n_t | clip->n_q | clip->n_s) != 0U;
+        NT_ASSERT((!has_rows || (clip->sample_count >= 2U && clip->blocks != NULL)) && "skeletal_bank: sampled rows require sample_count >= 2 and blocks");
+        NT_ASSERT((clip->sample_count == 1U || (clip->duration > 0.0 && nt_skeletal_finite((double)(clip->sample_count - 1U) / clip->duration))) &&
+                  "skeletal_bank: sampled clip requires valid duration > 0");
         frames_total += (uint64_t)clip->sample_count;
     }
     NT_ASSERT(frames_total >= 1U && frames_total <= UINT32_MAX && "skeletal_bank: total frames exceed uint32");
 
     const uint64_t height = (frames_total + (uint64_t)fpr - 1U) / (uint64_t)fpr;
     NT_ASSERT(height >= 1U && height <= UINT16_MAX && "skeletal_bank: height exceeds uint16 origin range");
-    NT_ASSERT((!g_nt_gfx.initialized || g_nt_gfx.context_lost || max_size == 0U || (width <= max_size && height <= max_size)) && "skeletal_bank: dimensions exceed max_texture_size");
+    NT_ASSERT((g_nt_gfx.context_lost || (width <= max_size && height <= max_size)) && "skeletal_bank: dimensions exceed max_texture_size");
 
-    const uint64_t staging_bytes = (uint64_t)width * height * (uint64_t)format_texel_bytes(desc->format);
-    NT_ASSERT(staging_bytes <= (uint64_t)SIZE_MAX && "skeletal_bank: staging size overflows size_t");
+    const size_t texel_bytes = format_texel_bytes(desc->format);
+    const uint64_t staging_bytes = (uint64_t)width * height * (uint64_t)texel_bytes;
+    const uint64_t local_bytes = (uint64_t)skel->joint_count * (uint64_t)sizeof(nt_skeletal_trs_t);
+    const uint64_t model_bytes = (uint64_t)skel->joint_count * (uint64_t)sizeof(nt_skeletal_mat34_t);
+    const uint64_t palette_bytes = (uint64_t)bind->palette_count * (uint64_t)sizeof(nt_skeletal_mat34_t);
+    const uint64_t total_bytes = staging_bytes + local_bytes + model_bytes + palette_bytes;
+    NT_ASSERT(total_bytes <= (uint64_t)SIZE_MAX && "skeletal_bank: bake workspace overflows size_t");
 
-    /* Allocate only after every precondition has passed so assert-trip tests leak nothing. */
-    nt_skeletal_bank_clip_t *clips = (nt_skeletal_bank_clip_t *)calloc(desc->clip_count, sizeof(nt_skeletal_bank_clip_t));
-    NT_ASSERT(clips != NULL && "skeletal_bank: clip descriptor allocation failed");
-
-    uint32_t cursor = 0U;
-    for (uint32_t c = 0U; c < desc->clip_count; ++c) {
-        clips[c].clip = *desc->clips[c];
-        clips[c].first_frame = cursor;
-        cursor += clips[c].clip.sample_count;
+    /* Destroy any previous texture/husk before allocating new GPU storage. */
+    if (bank->texture.id != 0U) {
+        nt_gfx_destroy_texture(bank->texture);
+        bank->texture = (nt_texture_t){0};
     }
 
-    memset(bank, 0, sizeof(*bank));
-    bank->skeleton = *skel;
-    bank->binding = *bind;
-    bank->clips = clips;
-    bank->clip_count = desc->clip_count;
-    bank->frame_count = (uint32_t)frames_total;
-    bank->format = desc->format;
-    bank->width = (uint16_t)width;
-    bank->height = (uint16_t)height;
-    bank->frames_per_row = (uint16_t)fpr;
-    bank->fp16_tolerance = desc->fp16_tolerance;
-    bank->label = desc->label;
+    if (g_nt_gfx.context_lost) {
+        nt_skeletal_bank_clip_t *table = alloc_clip_table(desc->clips, desc->clip_count);
+        free(bank->clips);
+        *bank = (nt_skeletal_bank_t){
+            .clips = table,
+            .clip_count = desc->clip_count,
+            .frame_count = (uint32_t)frames_total,
+            .texture = {0},
+            .width = (uint16_t)width,
+            .height = (uint16_t)height,
+            .frames_per_row = (uint16_t)fpr,
+            .texels_per_frame = (uint16_t)texels_per_frame,
+        };
+        return;
+    }
+
+    /* Single zeroed allocation keeps unused row tails deterministic and frees in one call. */
+    uint8_t *work = (uint8_t *)calloc(1U, (size_t)total_bytes);
+    NT_ASSERT(work != NULL && "skeletal_bank: bake staging allocation failed");
+
+    uint8_t *staging = work;
+    nt_skeletal_trs_t *local = (nt_skeletal_trs_t *)(void *)(work + staging_bytes);
+    nt_skeletal_mat34_t *model = (nt_skeletal_mat34_t *)(void *)(work + staging_bytes + local_bytes);
+    nt_skeletal_mat34_t *palette = (nt_skeletal_mat34_t *)(void *)(work + staging_bytes + local_bytes + model_bytes);
+
+    fp16_pack_status_t pack_status = FP16_PACK_OK;
+    uint32_t cursor = 0U;
+    for (uint32_t c = 0U; c < desc->clip_count && pack_status == FP16_PACK_OK; ++c) {
+        const nt_skeletal_clip_t *clip = desc->clips[c];
+        const uint32_t samples = clip->sample_count;
+        for (uint32_t i = 0U; i < samples; ++i) {
+            double time = 0.0;
+            if (samples > 1U) {
+                time = (i == samples - 1U) ? clip->duration : (((double)i / (double)(samples - 1U)) * clip->duration);
+            }
+            nt_skeletal_sample(clip, time, local);
+            nt_skeletal_fk(skel, local, model, 0U, skel->joint_count);
+            nt_skin_palette_build(bind, model, skel->joint_count, palette, bind->palette_count);
+
+            const uint32_t g = cursor + i;
+            const uint32_t x = (g % fpr) * texels_per_frame;
+            const uint32_t y = g / fpr;
+            const size_t texel_offset = ((size_t)y * (size_t)width) + (size_t)x;
+            uint8_t *dst = staging + (texel_offset * texel_bytes);
+
+            if (desc->format == NT_TEXTURE_FORMAT_RGBA32F) {
+                memcpy(dst, palette, (size_t)palette_bytes);
+            } else {
+                pack_status = pack_frame_fp16(palette, bind->palette_count, desc->fp16_tolerance, (uint16_t *)(void *)dst);
+                if (pack_status != FP16_PACK_OK) {
+                    break;
+                }
+            }
+        }
+        cursor += samples;
+    }
+
+    if (pack_status != FP16_PACK_OK) {
+        free(work);
+        NT_ASSERT(pack_status != FP16_PACK_RANGE_ERR && "skeletal_bank: FP16 matrix entry exceeds 65504 or is non-finite");
+        NT_ASSERT(pack_status != FP16_PACK_TOL_ERR && "skeletal_bank: FP16 translation quantization error exceeds fp16_tolerance");
+    }
+
+    const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){
+        .width = (uint16_t)width,
+        .height = (uint16_t)height,
+        .format = desc->format,
+        .min_filter = NT_FILTER_NEAREST,
+        .mag_filter = NT_FILTER_NEAREST,
+        .wrap_u = NT_WRAP_CLAMP_TO_EDGE,
+        .wrap_v = NT_WRAP_CLAMP_TO_EDGE,
+        .data = staging,
+        .level_count = 1U,
+        .gen_mipmaps = false,
+        .label = desc->label != NULL ? desc->label : "skeletal_bank",
+    });
+    free(work);
+
+    NT_ASSERT((tex.id != 0U || g_nt_gfx.context_lost) && "skeletal_bank: bank texture creation failed");
+
+    nt_skeletal_bank_clip_t *table = alloc_clip_table(desc->clips, desc->clip_count);
+    free(bank->clips);
+    *bank = (nt_skeletal_bank_t){
+        .clips = table,
+        .clip_count = desc->clip_count,
+        .frame_count = (uint32_t)frames_total,
+        .texture = tex,
+        .width = (uint16_t)width,
+        .height = (uint16_t)height,
+        .frames_per_row = (uint16_t)fpr,
+        .texels_per_frame = (uint16_t)texels_per_frame,
+    };
 }
 
 void nt_skeletal_bank_shutdown(nt_skeletal_bank_t *bank) {
@@ -112,151 +240,29 @@ void nt_skeletal_bank_shutdown(nt_skeletal_bank_t *bank) {
 }
 // #endregion
 
-// #region bake
-/* Writes one palette frame into FP16 staging; returns false on range (> 65504 / non-finite)
- * or translation quantization error > tol so the caller frees staging before asserting. */
-static bool pack_frame_fp16(const nt_skeletal_mat34_t *palette, uint16_t palette_count, float tol, uint16_t *dst, bool *out_range_ok, bool *out_tol_ok) {
-    for (uint16_t p = 0U; p < palette_count; ++p) {
-        for (int r = 0; r < 3; ++r) {
-            for (int c = 0; c < 4; ++c) {
-                const float v = palette[p].r[r][c];
-                if (!nt_skeletal_finite((double)v) || fabsf(v) > NT_SKELETAL_BANK_FP16_MAX) {
-                    *out_range_ok = false;
-                    return false;
-                }
-                const uint16_t h = nt_f32_to_f16(v);
-                if (c == 3 && fabsf(nt_f16_to_f32(h) - v) > tol) {
-                    *out_tol_ok = false;
-                    return false;
-                }
-                dst[((size_t)p * 12U) + ((size_t)r * 4U) + (size_t)c] = h;
-            }
-        }
-    }
-    return true;
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
-void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank) {
-    NT_ASSERT(bank != NULL);
-    NT_ASSERT(bank->clips != NULL && bank->clip_count >= 1U);
-    NT_ASSERT(g_nt_gfx.initialized && "nt_skeletal_bank_bake: nt_gfx_init must run first");
-
-    if (bank->texture.id != 0U) {
-        nt_gfx_destroy_texture(bank->texture);
-        bank->texture = (nt_texture_t){0};
-    }
-    if (g_nt_gfx.context_lost) {
-        return;
-    }
-
-    const uint32_t max_size = nt_gfx_gpu_caps()->max_texture_size;
-    NT_ASSERT((max_size == 0U || (bank->width <= max_size && bank->height <= max_size)) && "skeletal_bank: dimensions exceed max_texture_size");
-
-    const uint16_t joint_count = bank->skeleton.joint_count;
-    const uint16_t palette_count = bank->binding.palette_count;
-    const uint32_t texels_per_frame = 3U * (uint32_t)palette_count;
-    const uint32_t fpr = bank->frames_per_row;
-    const size_t texel_bytes = format_texel_bytes(bank->format);
-
-    const uint64_t staging_bytes = (uint64_t)bank->width * (uint64_t)bank->height * (uint64_t)texel_bytes;
-    const uint64_t local_bytes = (uint64_t)joint_count * (uint64_t)sizeof(nt_skeletal_trs_t);
-    const uint64_t model_bytes = (uint64_t)joint_count * (uint64_t)sizeof(nt_skeletal_mat34_t);
-    const uint64_t palette_bytes = (uint64_t)palette_count * (uint64_t)sizeof(nt_skeletal_mat34_t);
-    const uint64_t total_bytes = staging_bytes + local_bytes + model_bytes + palette_bytes;
-    NT_ASSERT(total_bytes <= (uint64_t)SIZE_MAX && "skeletal_bank: bake workspace overflows size_t");
-
-    /* Single zeroed allocation keeps unused row tails deterministic and frees in one call. */
-    uint8_t *work = (uint8_t *)calloc(1U, (size_t)total_bytes);
-    NT_ASSERT(work != NULL && "skeletal_bank: bake staging allocation failed");
-
-    uint8_t *staging = work;
-    nt_skeletal_trs_t *local = (nt_skeletal_trs_t *)(void *)(work + staging_bytes);
-    nt_skeletal_mat34_t *model = (nt_skeletal_mat34_t *)(void *)(work + staging_bytes + local_bytes);
-    nt_skeletal_mat34_t *palette = (nt_skeletal_mat34_t *)(void *)(work + staging_bytes + local_bytes + model_bytes);
-
-    bool range_ok = true;
-    bool tol_ok = true;
-    for (uint32_t c = 0U; c < bank->clip_count && range_ok && tol_ok; ++c) {
-        const nt_skeletal_bank_clip_t *entry = &bank->clips[c];
-        const nt_skeletal_clip_t *clip = &entry->clip;
-        const uint32_t samples = clip->sample_count;
-        for (uint32_t i = 0U; i < samples; ++i) {
-            double time = 0.0;
-            if (samples > 1U) {
-                time = (i == samples - 1U) ? clip->duration : (((double)i * clip->duration) / (double)(samples - 1U));
-            }
-            nt_skeletal_sample(clip, time, local);
-            nt_skeletal_fk(&bank->skeleton, local, model, 0U, joint_count);
-            nt_skin_palette_build(&bank->binding, model, joint_count, palette, palette_count);
-
-            const uint32_t g = entry->first_frame + i;
-            const uint32_t x = (g % fpr) * texels_per_frame;
-            const uint32_t y = g / fpr;
-            const size_t texel_offset = ((size_t)y * (size_t)bank->width) + (size_t)x;
-            uint8_t *dst = staging + (texel_offset * texel_bytes);
-
-            if (bank->format == NT_TEXTURE_FORMAT_RGBA32F) {
-                memcpy(dst, palette, (size_t)palette_bytes);
-            } else {
-                if (!pack_frame_fp16(palette, palette_count, bank->fp16_tolerance, (uint16_t *)(void *)dst, &range_ok, &tol_ok)) {
-                    break;
-                }
-            }
-        }
-    }
-
-    if (!range_ok || !tol_ok) {
-        free(work);
-        NT_ASSERT(range_ok && "skeletal_bank: FP16 matrix entry exceeds 65504 or is non-finite");
-        NT_ASSERT(tol_ok && "skeletal_bank: FP16 translation quantization error exceeds fp16_tolerance");
-        return;
-    }
-
-    const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){
-        .width = bank->width,
-        .height = bank->height,
-        .format = bank->format,
-        .min_filter = NT_FILTER_NEAREST,
-        .mag_filter = NT_FILTER_NEAREST,
-        .wrap_u = NT_WRAP_CLAMP_TO_EDGE,
-        .wrap_v = NT_WRAP_CLAMP_TO_EDGE,
-        .data = staging,
-        .level_count = 1U,
-        .gen_mipmaps = false,
-        .label = bank->label != NULL ? bank->label : "skeletal_bank",
-    });
-    free(work);
-
-    NT_ASSERT((tex.id != 0U || g_nt_gfx.context_lost) && "skeletal_bank: bank texture creation failed");
-    bank->texture = tex;
-}
-// #endregion
-
 // #region lookup
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
-nt_skeletal_bank_lookup_t nt_skeletal_bank_lookup(const nt_skeletal_bank_t *bank, uint32_t clip_index, double time) {
+nt_deformation_binding_t nt_skeletal_bank_lookup(const nt_skeletal_bank_t *bank, uint32_t clip_index, double time) {
     NT_ASSERT(bank != NULL);
     NT_ASSERT(bank->clips != NULL);
     NT_ASSERT(clip_index < bank->clip_count);
 
     const nt_skeletal_bank_clip_t *entry = &bank->clips[clip_index];
-    const nt_skeletal_clip_t *clip = &entry->clip;
     NT_ASSERT(nt_skeletal_finite(time));
-    NT_ASSERT(time >= 0.0 && time <= clip->duration);
+    NT_ASSERT(time >= 0.0 && time <= entry->duration);
 
-    const uint32_t texels_per_frame = 3U * (uint32_t)bank->binding.palette_count;
+    const uint32_t texels_per_frame = bank->texels_per_frame;
     const uint32_t fpr = bank->frames_per_row;
 
-    if (clip->sample_count == 1U) {
+    if (entry->sample_count == 1U) {
         const uint32_t g = entry->first_frame;
         const uint16_t x = (uint16_t)((g % fpr) * texels_per_frame);
         const uint16_t y = (uint16_t)(g / fpr);
-        return (nt_skeletal_bank_lookup_t){.x0 = x, .y0 = y, .x1 = x, .y1 = y, .alpha = 0.0F};
+        return (nt_deformation_binding_t){.texture = bank->texture, .x0 = x, .y0 = y, .x1 = x, .y1 = y, .alpha = 0.0F};
     }
 
-    const uint32_t last = clip->sample_count - 1U;
-    const double inv_step = (double)last / clip->duration;
+    const uint32_t last = entry->sample_count - 1U;
+    const double inv_step = (double)last / entry->duration;
     double f = time * inv_step;
     if (f > (double)last) {
         f = (double)last;
@@ -275,19 +281,29 @@ nt_skeletal_bank_lookup_t nt_skeletal_bank_lookup(const nt_skeletal_bank_t *bank
     }
 
     uint32_t g0 = entry->first_frame + i;
-    uint32_t g1 = g0 + 1U;
-    if (alpha == 0.0F) {
-        g1 = g0;
-    } else if (alpha == 1.0F) {
-        g0 = g1;
+    if (alpha == 1.0F) {
+        g0++;
         alpha = 0.0F;
     }
 
-    return (nt_skeletal_bank_lookup_t){
-        .x0 = (uint16_t)((g0 % fpr) * texels_per_frame),
-        .y0 = (uint16_t)(g0 / fpr),
-        .x1 = (uint16_t)((g1 % fpr) * texels_per_frame),
-        .y1 = (uint16_t)(g1 / fpr),
+    const uint32_t col0 = g0 % fpr;
+    const uint32_t row0 = g0 / fpr;
+    uint32_t col1 = col0;
+    uint32_t row1 = row0;
+    if (alpha != 0.0F) {
+        col1 = col0 + 1U;
+        if (col1 == fpr) {
+            col1 = 0U;
+            row1++;
+        }
+    }
+
+    return (nt_deformation_binding_t){
+        .texture = bank->texture,
+        .x0 = (uint16_t)(col0 * texels_per_frame),
+        .y0 = (uint16_t)row0,
+        .x1 = (uint16_t)(col1 * texels_per_frame),
+        .y1 = (uint16_t)row1,
         .alpha = alpha,
     };
 }

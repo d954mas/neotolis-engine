@@ -403,10 +403,10 @@ repetitions on Windows x86_64):
 
 | Workload | J | P | Clips | Frames | Texture (`fpr`) | FP32 bytes | FP32 bake | FP16 bytes | FP16 bake | Max `\|B\|` | Max FP16 `\|Δt\|` |
 | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| §18 synthetic (`100J, 20×60`) | 100 | 100 | 20 | 1200 | `2048×200` (6) | 6400.0 KB | 2.592 ms | 3200.0 KB | 5.757 ms | 7.58 | 0.001953 |
-| Fox (cm scale) | 25 | 24 | 3 | 130 | `2048×5` (28) | 160.0 KB | 0.039 ms | 80.0 KB | 0.165 ms | 88.64 | 0.029655 |
-| CesiumMan | 21 | 19 | 1 | 49 | `2048×2` (35) | 64.0 KB | 0.014 ms | 32.0 KB | 0.041 ms | 1.00 | 0.000244 |
-| KayKit Knight | 41 | 41 | 7 | 268 | `2048×17` (16) | 544.0 KB | 0.171 ms | 272.0 KB | 0.571 ms | 2.22 | 0.000965 |
+| Benchmark workload (`100J, 20×60`) | 100 | 100 | 20 | 1200 | `2048×200` (6) | 6400.0 KB | 3.560 ms | 3200.0 KB | 7.029 ms | 7.58 | 0.001953 |
+| Fox (cm scale) | 25 | 24 | 3 | 130 | `2048×5` (28) | 160.0 KB | 0.055 ms | 80.0 KB | 0.204 ms | 88.64 | 0.029655 |
+| CesiumMan | 21 | 19 | 1 | 49 | `2048×2` (35) | 64.0 KB | 0.051 ms | 32.0 KB | 0.069 ms | 1.00 | 0.000244 |
+| KayKit Knight | 41 | 41 | 7 | 268 | `2048×17` (16) | 544.0 KB | 0.308 ms | 272.0 KB | 0.605 ms | 2.22 | 0.000965 |
 
 No allocations occur after `nt_skeletal_bank_bake` frees its single transient staging workspace.
 GPU texture upload time and real WebGL2 browser crowd rendering remain for #479.

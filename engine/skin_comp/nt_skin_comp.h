@@ -3,7 +3,7 @@
 
 #include "core/nt_types.h"
 #include "entity/nt_entity.h"
-#include "skeletal_gpu/nt_skeletal_gpu.h"
+#include "skeletal/nt_deformation_binding.h"
 
 /* One by-value deformation binding per skinned mesh entity. The game rewrites
  * it every frame after reserving the frame (skeletal spec, GPU preparation);
