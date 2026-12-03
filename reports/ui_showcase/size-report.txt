@@ -1,5 +1,5 @@
 # Size Report: ui_showcase (wasm-analysis-paired)
-# Commit: f4bcf53
+# Commit: a2bcdc5
 
 ## WASM Section Sizes
 
@@ -13,11 +13,11 @@ Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                 126 B
-Code              388443 B
+Code              388417 B
 Data               41814 B
 Custom             11357 B
 ---------------- ----------
-TOTAL             443342 B
+TOTAL             443316 B
 
 ## Top 30 Functions by Size
 
@@ -27,7 +27,7 @@ TOTAL             443342 B
 16947 B   dispatch_command
 13117 B   create_gpu
 10055 B   input_field
- 9171 B   main
+ 9141 B   main
  8771 B   Clay__ConfigureOpenElementPtr
  8243 B   nt_ui_rich_text_markup
  6042 B   Clay__SizeContainersAlongAxis
@@ -55,7 +55,7 @@ TOTAL             443342 B
  2410 B   menu_im_row
 
 Total functions: 355
-Total code size: 387820 B
+Total code size: 387794 B
 
 ## Built Engine Archives
 
@@ -81,7 +81,7 @@ libnt_entity.a              6334 B
 libnt_font.a               63786 B
 libnt_gfx.a               114280 B
 libnt_gfx_stub.a            6948 B
-libnt_hash.a                4468 B
+libnt_hash.a                4170 B
 libnt_http.a               18266 B
 libnt_http_stub.a          13176 B
 libnt_input.a              14540 B
@@ -117,7 +117,7 @@ libnt_sprite_renderer.a    16182 B
 libnt_text_renderer.a       7482 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                362222 B
+libnt_ui.a                362252 B
 libnt_ui_rich.a            39674 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
@@ -126,7 +126,7 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2646268 B
+TOTAL (archives)         2646000 B
 
 ## Data Segments Summary
 
