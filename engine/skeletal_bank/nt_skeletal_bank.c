@@ -89,8 +89,9 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
                   "skeletal_bank: sampled rows require joint index tables");
         /* Clips with no sampled rows are constant (matching nt_skeletal_sample) and store one frame. */
         const uint32_t stored = has_rows ? clip->sample_count : 1U;
+        NT_ASSERT((stored == 1U || clip->duration > 0.0) && "skeletal_bank: sampled clip requires valid duration > 0");
         const double inv_step = (stored > 1U) ? ((double)(stored - 1U) / clip->duration) : 0.0;
-        NT_ASSERT((stored == 1U || (clip->duration > 0.0 && nt_skeletal_finite(inv_step))) && "skeletal_bank: sampled clip requires valid duration > 0");
+        NT_ASSERT((stored == 1U || nt_skeletal_finite(inv_step)) && "skeletal_bank: sampled clip requires valid duration > 0");
         NT_ASSERT(frames_total + (uint64_t)stored <= UINT32_MAX && "skeletal_bank: total frames exceed uint32");
         desc->clip_storage[c] = (nt_skeletal_bank_clip_t){
             .duration = clip->duration,

@@ -1,7 +1,6 @@
 #include "nt_skin_native_fixture.h"
 
 #include "nt_mesh_format.h"
-#include "nt_pack_format.h"
 #include "nt_vertex_locations.h"
 
 #include <stdio.h>
