@@ -13,7 +13,8 @@ expect page=frames frame=1 back=1 fwd=2
 key enter
 expect page=commands frame=1 back=2 fwd=0
 
-# Ctrl+Left/Right and the < > buttons step frames across files ("<" alone is the 2nd item: "< back" is first).
+# Ctrl+Left/Right and the < > buttons step frames across files ("<" is the button's whole text; "< back" only starts
+# with it).
 key ctrl+left
 expect frame=0 back=3
 key ctrl+right

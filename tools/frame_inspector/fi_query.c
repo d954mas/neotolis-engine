@@ -883,6 +883,9 @@ static void operation_numbers(numbers_t *ns) {
     ns->section = FI_SECTION_OPERATIONS;
     for (uint32_t op = 0; op < NT_GFX_OP_COUNT; op++) {
         const char *name = nt_gfx_operation_name(op);
+        (void)snprintf(key, sizeof(key), "op.%s.requests", name);
+        (void)snprintf(meaning, sizeof(meaning), "%s requests, whatever their result", name);
+        number(ns, (fi_query_t){.kind = FI_Q_OP_ANY, .a = op}, false, key, meaning);
         for (uint32_t r = 0; r < FI_RESULTS; r++) {
             (void)snprintf(key, sizeof(key), "op.%s.%s", name, nt_gfx_result_name(r));
             (void)snprintf(meaning, sizeof(meaning), "%s requests that ended %s%s", name, nt_gfx_result_name(r), r == NT_GFX_RESULT_CACHE ? " (already set, merged or found)" : "");

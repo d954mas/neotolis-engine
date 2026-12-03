@@ -10,7 +10,8 @@ key alt+left
 click "previous draw"
 expect selected=@209
 key alt+left
-click @680
+# The panel's link, not the tree row that shows the same number.
+click @680 col "GL calls and records it"
 expect selected=@680
 key alt+left
 

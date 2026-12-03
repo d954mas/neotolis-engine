@@ -18,10 +18,10 @@
  *   by D/P/Enter/Backspace, a filter change. A place is the page, the frame, every filter and the selection. Steps
  *   through a list (Up/Down, PgUp/PgDn, Home/End) and folds are no jumps.
  * - The status line says what a click on the hovered item does, else the keys of the page, from one key table.
- * --monkey drives random clicks, drags, wheel and keys for that long and prints the frame times; its random clicks
- * drop the side effects the UI asks for (dialog, clipboard, closing a file). --devapi (devapi builds with the ui
- * group) lets a bot drive the window as a person does, on the NT_DEVAPI_PORT port: ui.tree finds items by the text
- * they show, ui.click and input.* act, inspector.state answers with the place, history and status line.
+ * --monkey drives random clicks, drags, wheel and keys for that long and prints the frame times. --devapi (devapi
+ * builds with the ui and time groups) lets a bot drive the window as a person does, on the NT_DEVAPI_PORT port:
+ * ui.tree finds items by the text they show, ui.click and input.* act, inspector.state answers with the place,
+ * history and status line. Both drop the side effects the UI asks for (dialog, clipboard, closing a file).
  * tools/devapi/ui_script.py runs the tests/frame_inspector scenarios this way.
  * Without a window, for scripts and agents: frame_inspector query FILE... [--frame INDEX] COMMAND [ARGS]
  * answers one command; frame_inspector --serve FILE... [--frame INDEX] answers a command per stdin line,
@@ -29,8 +29,9 @@
  * frames, frame, summary, groups, record @N, state @N|init|end [all], find TEXT, list KEY (a summary key),
  * compare INDEX [GROUP], object @N[.FIELD]. */
 
-#ifdef NT_DEVAPI_ENABLED
+#ifdef NT_DEVAPI_GROUP_UI
 #include "devapi/nt_devapi.h"
+#include "devapi/nt_devapi_groups.h"
 #include "devapi/nt_devapi_net.h"
 #endif
 #include "app/nt_app.h"
@@ -49,7 +50,6 @@
 #include "graphics/nt_gfx_capture_text.h"
 #include "hash/nt_hash.h"
 #include "input/nt_input.h"
-#include "input/nt_input_feed.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
 #include "material/nt_program_ref.h"
@@ -66,6 +66,7 @@
 #include "ui/nt_ui_label.h"
 #include "ui/nt_ui_scale.h"
 #include "ui/nt_ui_scroll.h"
+#include "ui/nt_ui_state.h"
 #include "ui/nt_ui_vlist.h"
 #include "window/nt_window.h"
 
@@ -542,7 +543,7 @@ static void show_row(uint32_t id) {
 static void select_record(uint32_t id) {
     const fi_frame_t *fr = frame_sel();
     s.jump = true;
-    if (id < fr->view.count && !passes(fr, id)) {
+    if (id < fr->view.count ? !passes(fr, id) : filtering() || s.at.view != VIEW_LOGICAL) { /* a node shows only in the unfiltered tree */
         clear_filters();
         s.at.view = VIEW_LOGICAL;
     }
@@ -561,12 +562,15 @@ static bool same_place(const place_t *a, const place_t *b) {
 
 /* A new jump drops the places Forward would return to. */
 static void push_place(const place_t *p) {
+    s.future_count = 0;
+    if (s.history_count > 0 && same_place(&s.history[s.history_count - 1U], p)) {
+        return; /* Back from here would land where Back already lands */
+    }
     if (s.history_count == HISTORY) {
         memmove(s.history, s.history + 1, (HISTORY - 1U) * sizeof(place_t));
         s.history_count--;
     }
     s.history[s.history_count++] = *p;
-    s.future_count = 0;
 }
 
 static void go_to(const place_t *p) {
@@ -1538,8 +1542,14 @@ static void declare_tree(void) {
                 if (s.follow && s.at.selected != FI_NONE && !s.dirty && listed) { /* after the rows rebuild */
                     const uint32_t at = vis_nearest(fr, s.at.selected);
                     const uint32_t half = (uint32_t)(height / ROW_H) / 2U;
-                    const bool top = at >= range.first + 3U || range.first == 0; /* at the list's ends no margin is left to keep */
-                    const bool bottom = at + 3U <= range.last || range.last + 1U >= s.vis_count;
+                    /* The rows in full view (the vlist range adds off-screen overscan rows); at the list's ends no margin
+                     * is left to keep. */
+                    const nt_ui_scroll_state_t *scroll = (const nt_ui_scroll_state_t *)nt_ui_state_find(s_ctx, list_id);
+                    const float scrolled = scroll != NULL && scroll->pos[1] < 0.0F ? -scroll->pos[1] : 0.0F;
+                    const uint32_t first = (uint32_t)ceilf(scrolled / ROW_H);
+                    const uint32_t end = (uint32_t)((scrolled + height) / ROW_H);
+                    const bool top = at >= first + 3U || first == 0;
+                    const bool bottom = at + 3U < end || end >= s.vis_count;
                     const bool shown = at == FI_NONE || (top && bottom);
                     if (!shown) {
                         nt_ui_scroll_to(s_ctx, list_id, 0.0F, -(float)(at > half ? at - half : 0U) * ROW_H); /* Clay sign: down is negative */
@@ -1815,9 +1825,6 @@ static void declare_funnel(const fi_frame_t *fr) {
     }
 }
 
-/* Which buffers received the uploaded bytes, the biggest first: as an object row of the record panel, the name links
- * to the buffer's definition and the record count filters Commands to the records that name it. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static bool names(const fi_named_t *named, uint32_t n, const fi_named_t *o) {
     for (uint32_t j = 0; j < n; j++) {
         if (named[j].kind == o->kind && named[j].object == o->object) {
@@ -1847,6 +1854,8 @@ static void buffer_records(const fi_frame_t *fr, uint32_t n, uint32_t *definitio
     }
 }
 
+/* Which buffers received the uploaded bytes, the biggest first: as an object row of the record panel, the name links
+ * to the buffer's definition and the record count filters Commands to the records that name it. */
 static void declare_uploads_by_buffer(const fi_frame_t *fr) {
     enum { SHOWN = 16 };
     static struct {
@@ -2985,7 +2994,7 @@ static void handle_keys(void) {
     for (uint32_t k = 0; k < sizeof(k_bindings) / sizeof(k_bindings[0]); k++) {
         const binding_t *b = &k_bindings[k];
         const bool mods = s_keys.alt == ((b->mods & MOD_ALT) != 0) && s_keys.ctrl == ((b->mods & MOD_CTRL) != 0) && (!s_keys.shift || (b->mods & MOD_SHIFT) != 0);
-        if (s_keys.pressed[b->key] && mods && (b->pages & ON_(page)) != 0 && (b->pages == ALL_PAGES || list)) {
+        if (s_keys.pressed[b->key] && mods && (b->pages & ON_(page)) != 0 && (page != PAGE_COMMANDS || list)) {
             run_binding(b);
         }
     }
@@ -3029,9 +3038,9 @@ static void declare_status(void) {
 // #region devapi
 static const char *const k_page_names[PAGE_COUNT] = {"frames", "commands", "info", "compare", "init", "end"};
 
-#ifdef NT_DEVAPI_ENABLED
-static bool s_devapi_listen; /* --devapi */
+static bool s_devapi_listen; /* --devapi: a bot drives the window */
 
+#ifdef NT_DEVAPI_GROUP_UI
 static uint32_t frame_index(uint32_t file, uint32_t frame) {
     for (uint32_t f = 0; f < file; f++) {
         frame += s.files[f].frame_count;
@@ -3084,22 +3093,54 @@ static const nt_devapi_command k_inspector_cmds[] = {
      .fn = cmd_state},
 };
 
-/* A devapi build keeps the registry live; only --devapi opens the listener a bot drives the window through, on the
- * NT_DEVAPI_PORT port, so a plain run listens on nothing. */
-static void devapi_start(void) {
+/* --devapi: the listener a bot drives the window through, on the NT_DEVAPI_PORT port, with the commands it needs:
+ * frame.wait, input.*, ui.tree/ui.click and inspector.state. */
+static bool devapi_start(void) {
     static nt_devapi_ui_context contexts[1];
     const nt_result_t init = nt_devapi_init();
     NT_ASSERT(init == NT_OK);
-    nt_devapi_register_default();
+    uint16_t port = 0;
+    if (!nt_devapi_net_port_from_env(NT_DEVAPI_DEFAULT_PORT, &port) || !nt_devapi_net_start(port)) {
+        nt_log_error("frame_inspector: --devapi: no listener (NT_DEVAPI_PORT is no port, or port %u is taken)", port);
+        nt_devapi_shutdown();
+        return false;
+    }
+    nt_devapi_register_time();
+    nt_devapi_register_input();
+    nt_devapi_register_ui();
     nt_devapi_register(k_inspector_cmds, NT_COUNTOF(k_inspector_cmds), NULL);
     contexts[0] = (nt_devapi_ui_context){.name = "inspector", .ctx = s_ctx};
     nt_devapi_ui_set_contexts(contexts, 1);
-    uint16_t port = 0;
-    if (s_devapi_listen && !(nt_devapi_net_port_from_env(NT_DEVAPI_DEFAULT_PORT, &port) && nt_devapi_net_start(port))) {
-        nt_log_error("frame_inspector: --devapi: no listener (NT_DEVAPI_PORT is no port, or port %u is taken)", port);
-    }
+    return true;
 }
 #endif
+
+/* The bot's input of this frame, before the poll publishes it. */
+static void devapi_frame_begin(void) {
+#ifdef NT_DEVAPI_GROUP_UI
+    if (s_devapi_listen) {
+        nt_devapi_update();
+    }
+#endif
+}
+
+/* After the frame's draws, before the swap: a capture reads the back buffer here. */
+static void devapi_frame_end(void) {
+#ifdef NT_DEVAPI_GROUP_UI
+    if (s_devapi_listen) {
+        nt_devapi_frame_rendered();
+    }
+#endif
+}
+
+static void devapi_stop(void) {
+#ifdef NT_DEVAPI_GROUP_UI
+    if (s_devapi_listen) {
+        nt_devapi_net_stop();
+        nt_devapi_shutdown();
+    }
+#endif
+}
 // #endregion
 
 // #region frame
@@ -3205,10 +3246,10 @@ static void try_bind(void) {
     }
 }
 
-/* Side effects the UI asked for, run between frames; the monkey's random clicks drop them. A devapi bot gets them
- * as a person does. */
+/* Side effects the UI asked for, run between frames. Automated runs (the monkey, a devapi bot) drop them: a test
+ * must not overwrite the clipboard or block on a file dialog; the status line still says what a person would get. */
 static void run_requests(void) {
-    const bool automated = s_monkey.on;
+    const bool automated = s_monkey.on || s_devapi_listen;
     if (!automated && s.open_requested) {
         open_files(); /* the dialog blocks the loop until it closes */
     }
@@ -3245,9 +3286,7 @@ static void ui_keys(void) {
 static void frame(void) {
     run_requests();
     nt_window_poll();
-#ifdef NT_DEVAPI_ENABLED
-    nt_devapi_update(); /* the bot's input of this frame, before the poll publishes it */
-#endif
+    devapi_frame_begin();
     nt_gfx_begin_frame();
     const place_t before = s.at;
     nt_input_poll();
@@ -3325,9 +3364,7 @@ static void frame(void) {
     }
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-#ifdef NT_DEVAPI_ENABLED
-    nt_devapi_frame_rendered();
-#endif
+    devapi_frame_end();
     nt_window_swap_buffers();
 }
 // #endregion
@@ -3359,7 +3396,7 @@ static void parse_args(int argc, char *argv[]) {
             filter = argv[++a];
         } else if (strcmp(arg, "--object") == 0 && value) {
             object = argv[++a];
-#ifdef NT_DEVAPI_ENABLED
+#ifdef NT_DEVAPI_GROUP_UI
         } else if (strcmp(arg, "--devapi") == 0) {
             s_devapi_listen = true;
 #endif
@@ -3577,14 +3614,17 @@ int main(int argc, char *argv[]) {
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 128, .measure_cache_size = 1024});
     nt_resource_set_activate_time_budget(0);
 
-#ifdef NT_DEVAPI_ENABLED
-    devapi_start();
+#ifdef NT_DEVAPI_GROUP_UI
+    if (s_devapi_listen && !devapi_start()) {
+        return 1; /* the bot would wait for a listener that never comes */
+    }
 #endif
     nt_app_run(frame);
     if (s_monkey.on) {
         (void)printf("monkey: %u frames, %.2f ms average, %.2f ms worst\n", s_monkey.frames, s_monkey.frames > 0 ? s_monkey.total_ms / s_monkey.frames : 0.0, s_monkey.worst_ms);
     }
 
+    devapi_stop(); /* its ui context is s_ctx */
     nt_ui_destroy_context(s_ctx);
     free(s_ui_arena);
     nt_ui_module_shutdown();
@@ -3610,10 +3650,6 @@ int main(int argc, char *argv[]) {
     nt_window_shutdown();
     nt_fs_shutdown();
     nt_engine_shutdown();
-#ifdef NT_DEVAPI_ENABLED
-    nt_devapi_net_stop();
-    nt_devapi_shutdown();
-#endif
     return 0;
 }
 // #endregion

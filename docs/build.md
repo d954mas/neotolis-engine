@@ -510,10 +510,11 @@ python -m tools.devapi.scenarios.capture_demo --host-bin "$PWD/build/examples/de
 
 On Windows the binary is `devapi_host.exe`.
 
-`tools/devapi/ui_script.py` runs a text UI scenario against any host with the ui group: it finds a label in
+`tools/devapi/ui_script.py` runs a text UI scenario against any host with the ui and time groups: it finds a label in
 `ui.tree` by its text, clicks it with `ui.click`, presses keys with `input.*` and checks `expect` lines against the
 host's state command. The Frame Inspector scenarios (`tests/frame_inspector/*.txt`, display ctests
-`test_frame_inspector_*_native`) run this way in a native-debug build with the devapi ui group:
+`test_frame_inspector_*_native`) run this way in a native-debug build with the devapi ui and time groups (on Windows
+the binary is `frame_inspector.exe`):
 
 ```bash
 python -m tools.devapi.ui_script --script tests/frame_inspector/commands.txt --state inspector.state \

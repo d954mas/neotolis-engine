@@ -8,9 +8,9 @@
 # The cheap gates (module composition, EM_JS_DEPS, doc links, CRT pins) run in EVERY mode —
 # they cost seconds and previously CI-only failures came exactly from skipping them.
 # Remaining known CI-only class: GNU ld link order, checked by Linux lld --warn-backrefs (see AGENTS.md).
-# All tidy runs use the tidy-ci DB (native-debug + devapi groups ON) so the lint
-# matches the CI lint job exactly — devapi TUs are absent from the plain
-# native-debug compile DB and would otherwise be silently skipped.
+# All tidy runs use the tidy-ci DB (native-debug + devapi groups ON, configured
+# --fresh from the flag list) so the lint matches the CI lint job exactly, whatever
+# a developer's native-debug cache holds.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

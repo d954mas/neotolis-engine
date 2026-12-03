@@ -17,12 +17,14 @@ One step per line; a line that starts with # is a comment; "quotes" keep spaces 
   expect KEY=VALUE ...     each KEY of the host's state command (METHOD) equals VALUE; KEY~TEXT: contains TEXT
 
 A label is found once it is visible (not clipped by a scrolling list) and its bounds held still for a frame (a list
-scrolls smoothly). The first failing step ends the run with FILE:LINE and exit 1; launch options are
-tools/devapi/launch.py's (the host gets the arguments after --).
+scrolls smoothly). Two clicks on one spot are two clicks: the second waits out the double-click time. The first
+failing step ends the run with FILE:LINE and exit 1; launch options are tools/devapi/launch.py's (the host gets the
+arguments after --, and runs in its own directory: give it absolute paths).
 """
 import argparse
 import shlex
 import sys
+import time
 
 from . import launch
 from .client import DevApiClient
@@ -31,6 +33,8 @@ _KEYS = {"left": "ARROW_LEFT", "right": "ARROW_RIGHT", "up": "ARROW_UP", "down":
          "backspace": "BACKSPACE", "home": "HOME", "end": "END", "pgup": "PAGE_UP", "pgdn": "PAGE_DOWN", "tab": "TAB"}
 _MODS = {"alt": "LALT", "ctrl": "LCTRL", "shift": "LSHIFT"}
 _SETTLE = 120  # frames a label may take to show and stop moving
+_DOUBLE_CLICK_S = 0.5  # the hosts' double-click time
+_TEXT_CAP = 62  # ui.tree keeps 63 bytes of a label: a longer TEXT could match a cut label exactly
 
 
 class _Runner:
@@ -39,6 +43,7 @@ class _Runner:
         self.path = path
         self.state = state
         self.line = 0
+        self.last_click = (None, 0.0)  # (where, when) of the last click step
 
     def fail(self, message: str) -> None:
         raise AssertionError(f"{self.path}:{self.line}: {message}")
@@ -49,31 +54,38 @@ class _Runner:
         exact = [n for n in nodes if n["text"] == text]
         return exact or [n for n in nodes if n["text"].startswith(text + " ")]
 
+    def visible(self) -> list:
+        return [n for n in self.client.ui_tree()["nodes"] if n["visible"]]
+
     def pick(self, t: dict):
-        """(the label's bounds, None) for this tree, or (None, why not)."""
-        nodes = [n for n in self.client.ui_tree()["nodes"] if n["visible"]]
-        found = self.match(nodes, t["text"])
+        """(the label's bounds, None) for this tree, or (None, why not, whether more than one matched)."""
+        nodes = self.visible()
+        scoped = nodes
         for axis, size, anchor in t["scope"]:
             anchors = self.match(nodes, anchor)
             if len(anchors) != 1:
-                return None, f'{len(anchors)} labels "{anchor}" to align with, not one'
+                return None, f'{len(anchors)} labels "{anchor}" to align with, not one', len(anchors) > 1
             a = anchors[0]["bounds"]
-            found = [n for n in found if n["bounds"][axis] < a[axis] + a[size] and a[axis] < n["bounds"][axis] + n["bounds"][size]]
+            scoped = [n for n in scoped if n["bounds"][axis] < a[axis] + a[size] and a[axis] < n["bounds"][axis] + n["bounds"][size]]
+        found = self.match(scoped, t["text"])
         if t["nth"] is None and len(found) > 1:
-            return None, f'{len(found)} labels "{t["text"]}": pick one with N, row or col'
+            return None, f'{len(found)} labels "{t["text"]}": pick one with N, row or col', True
         nth = t["nth"] or 1
         if len(found) < nth:
-            return None, f'no visible label "{t["text"]}" (#{nth}): {len(found)} shown'
-        return found[nth - 1]["bounds"], None
+            return None, f'no visible label "{t["text"]}" (#{nth}): {len(found)} shown', False
+        return found[nth - 1]["bounds"], None, False
 
     def find(self, t: dict) -> dict:
-        """The label's center once it shows and its bounds held still between two frames."""
-        last, why = None, ""
+        """The label's center once it shows and its bounds held still between two frames. Ambiguity that holds for
+        two frames fails at once: waiting does not make a step name one label."""
+        last, why, ambiguous = None, "", False
         for _ in range(_SETTLE):
-            node, why = self.pick(t)
+            node, why_now, ambiguous_now = self.pick(t)
             if node is not None and node == last:
                 return {"x": node["x"] + node["w"] / 2, "y": node["y"] + node["h"] / 2}
-            last = node
+            if ambiguous_now and ambiguous and why_now == why:
+                self.fail(why_now)
+            last, why, ambiguous = node, why_now, ambiguous_now
             self.client.wait_frames(1)
         self.fail(why or f'label "{t["text"]}" still moves after {_SETTLE} frames')
 
@@ -93,6 +105,8 @@ class _Runner:
     def target(self, cmd: str, words: list, shift_ok: bool) -> dict:
         if not words:
             self.fail(f"{cmd} needs a text")
+        if len(words[0].encode()) > _TEXT_CAP:
+            self.fail(f"{cmd}: TEXT longer than {_TEXT_CAP} bytes; ui.tree cuts labels there")
         t = {"text": words[0], "nth": None, "shift": False, "scope": []}
         rest = iter(words[1:])
         for word in rest:
@@ -110,7 +124,11 @@ class _Runner:
         return t
 
     def click(self, at: dict) -> None:
+        where, when = self.last_click
+        if where == at:  # a second click step on the spot is a click, not the second half of a double-click
+            time.sleep(max(0.0, when + _DOUBLE_CLICK_S + 0.05 - time.monotonic()))
         self.client.ui_click(at)
+        self.last_click = (at, time.monotonic())
         self.client.wait_frames(3)  # press, release, then a frame that shows what the click did
 
     def key(self, words: list) -> None:
@@ -158,17 +176,23 @@ class _Runner:
                 self.client.wait_frames(1)
         elif cmd == "dbl":
             at = self.aim(self.target(cmd, args, False))
-            self.client.ui_click(at)
-            self.client.wait_frames(2)
             self.click(at)
+            first = self.last_click[1]
+            self.client.ui_click(at)
+            if time.monotonic() - first > _DOUBLE_CLICK_S * 0.8:
+                self.fail(f"the two clicks took {time.monotonic() - first:.2f} s: the host is too slow for a double-click")
+            self.last_click = (None, 0.0)
+            self.client.wait_frames(3)
         elif cmd == "hover":
             self.aim(self.target(cmd, args, False))
             self.client.wait_frames(1)  # the hovered item says its hint the frame after
         elif cmd == "absent":
             if len(args) != 1:
                 self.fail("absent needs one TEXT")
-            if self.match([n for n in self.client.ui_tree()["nodes"] if n["visible"]], args[0]):
-                self.fail(f'label "{args[0]}" is shown')
+            for _ in range(2):  # two frames: a list that still scrolls could hide it for one
+                if self.match(self.visible(), args[0]):
+                    self.fail(f'label "{args[0]}" is shown')
+                self.client.wait_frames(1)
         elif cmd == "key":
             self.key(args)
         elif cmd == "type":
@@ -184,7 +208,10 @@ class _Runner:
         self.client.wait_frames(3)  # the first frames load the font and lay the window out
         with open(self.path, encoding="utf-8") as f:
             for self.line, text in enumerate(f, 1):
-                words = [] if text.lstrip().startswith("#") else shlex.split(text)
+                try:
+                    words = [] if text.lstrip().startswith("#") else shlex.split(text)
+                except ValueError as exc:
+                    self.fail(f"cannot split the line: {exc}")
                 if words:
                     self.step(words)
         print(f"{self.path}: {self.line} lines passed")
