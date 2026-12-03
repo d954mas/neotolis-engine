@@ -1115,9 +1115,8 @@ static void test_compare_names_an_argument_by_place(void) {
     fi_file_close(&other);
 }
 
-/* "u_3ce60" and "u_a21b6" share one XXH32 hash. */
-static const char k_sampler_strings[] = "\0u_texture\0u_3ce60\0u_a21b6\0u_skin";
-enum { STR_TEXTURE = 1, STR_COLLIDE_A = 11, STR_COLLIDE_B = 19, STR_SKIN = 27 };
+static const char k_sampler_strings[] = "\0u_texture\0u_skin";
+enum { STR_TEXTURE = 1, STR_SKIN = 11 };
 
 static nt_gfx_event_t sampler_record(uint32_t program, uint32_t name) {
     nt_gfx_event_t e = {.kind = NT_GFX_EVENT_INITIAL, .operation = NT_GFX_OP_SAMPLER};
@@ -1164,22 +1163,15 @@ static void assert_row_holds(const fi_frame_t *fr, uint32_t record, const char *
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(row, want), row);
 }
 
-/* A sampler hash prints the name the frame's sampler records hold; a hash no record names, or two names share,
- * prints as the hash. */
+/* A sampler hash prints the name the frame's sampler records hold; a hash no record names prints as the hash. */
 static void test_sampler_hashes_print_their_names(void) {
-    const uint32_t texture = nt_hash32_str("u_texture").value;
-    const uint32_t collide = nt_hash32_str("u_3ce60").value;
-    TEST_ASSERT_EQUAL_HEX32(collide, nt_hash32_str("u_a21b6").value);
-    const nt_gfx_event_t samplers[3] = {sampler_record(1, STR_TEXTURE), sampler_record(2, STR_COLLIDE_A), sampler_record(3, STR_COLLIDE_B)};
-    const nt_gfx_event_t names[3] = {texture_argument(NT_GFX_EVENT_ARGUMENT, texture), texture_argument(NT_GFX_EVENT_ARGUMENT, collide), texture_argument(NT_GFX_EVENT_SKIP, 0x1234abcdU)};
+    const nt_gfx_event_t sampler = sampler_record(1, STR_TEXTURE);
+    const nt_gfx_event_t names[2] = {texture_argument(NT_GFX_EVENT_ARGUMENT, nt_hash32_str("u_texture").value), texture_argument(NT_GFX_EVENT_SKIP, 0x1234abcdU)};
     size_t len = 0;
-    char *text = texture_set_text(samplers, 3, names, 3, &len);
+    char *text = texture_set_text(&sampler, 1, names, 2, &len);
     const fi_frame_t *fr = load(&s_file, text, len);
-    assert_row_holds(fr, 0, " name=\"u_texture\"");
-    assert_row_holds(fr, 4, " name=\"u_texture\"");
-    assert_row_holds(fr, 5, " name=0x5e0060bc");
-    assert_row_holds(fr, 6, " name=0x1234abcd");
-    TEST_ASSERT_NULL(fi_hash_name(fr, collide));
+    assert_row_holds(fr, 2, " name=\"u_texture\"");
+    assert_row_holds(fr, 3, " name=0x1234abcd");
     fi_file_close(&s_file);
 }
 
@@ -1223,7 +1215,7 @@ static void test_compare_prints_sampler_names(void) {
     fi_file_close(&s_file);
 }
 
-/* A frame that defines a render target and two textures under handles from base,then a note naming one of the
+/* A frame that defines a render target and two textures under handles from base, then a note naming one of the
  * textures (`page`) and, on native, a buffer read of the render target or the default framebuffer. */
 static const fi_frame_t *read_and_note_frame(fi_file_t *file, nt_gfx_event_t *ev, uint32_t base, uint32_t page, bool screen) {
     uint32_t n = 0;

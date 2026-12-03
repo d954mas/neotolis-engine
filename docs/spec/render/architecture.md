@@ -1379,7 +1379,7 @@ need capacity sized for them.
 ### Capture strings and object labels
 
 Every string of a capture (note labels, keys and string values, marker names, object
-labels) lives in the frame's strings: NUL-terminated bytes back to back, starting with
+labels, sampler names) lives in the frame's strings: NUL-terminated bytes back to back, starting with
 the `""` of offset 0. A record names a string by its offset
 (`nt_gfx_capture_string_t`); offset 0 means none. `nt_gfx_capture_view_t.strings`
 and `string_bytes` hold them next to the records. A string is appended before its
@@ -1539,8 +1539,8 @@ DEFINITION by position, a note's NOTE_FIELDs by key, the n-th of a key with the 
 it ran, such as a texture's default sampler) field by field through the capture field table: handles as
 aliases, note strings as text, floats by their bits; a definition's label is its alias, and slots and GL names
 are backend state, none compared. A name hash prints as the string whose `nt_hash32_str` it is, among the
-frame's sampler names (`name="u_texture"`); a hash no sampler record of the frame names, or two different names
-share, prints as `0x<hash>`. The diff finds each difference once and keeps it; the query and the window
+frame's sampler names (`name="u_texture"`), the first such name on a 32-bit collision; a hash no sampler record of
+the frame names prints as `0x<hash>`. The diff finds each difference once and keeps it; the query and the window
 only print them, each changed field as `name A -> B` (`height 800 -> 720`, `ARGUMENT[1]: obj tex#1 -> tex#2`,
 `+NOTE_FIELD page=2`, a note value whose type changed with both types: `n U32 1 -> I32 1`). The query prints
 every changed value and note string whole, and a record only one side wrote as its row; the window cuts a

@@ -282,6 +282,7 @@ static uint32_t sampler_names(const nt_gfx_capture_view_t *capture, nt_program_t
             continue;
         }
         TEST_ASSERT_NOT_EQUAL_UINT32(0, event->data.program_sampler.name);
+        TEST_ASSERT_EQUAL_UINT32(0, event->link); /* begin_frame writes them outside any operation */
         const char *name = capture->strings + event->data.program_sampler.name;
         TEST_ASSERT_EQUAL_INT(nt_gfx_test_program_sampler_unit(program, nt_hash32_str(name)), (int)event->data.program_sampler.unit);
         for (uint32_t k = 0; k < 3; k++) {
@@ -335,7 +336,8 @@ static void test_sampler_name_overflow_drops_its_record(void) {
     nt_gfx_shutdown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
     desc.capture_capacity = 4096;
-    desc.capture_string_capacity = 4; /* "a" fits, "b[0]" does not */
+    /* The "" at 0 and the engine's frame uniform buffer label come first; then the first name fits, no second. */
+    desc.capture_string_capacity = (uint32_t)(1U + sizeof("frame_uniform") + sizeof("b[0]"));
     nt_gfx_init(&desc);
     nt_gfx_begin_frame();
     nt_program_t program = make_sampler_program(false);
@@ -346,7 +348,8 @@ static void test_sampler_name_overflow_drops_its_record(void) {
     nt_gfx_begin_frame();
     nt_gfx_capture_view_t capture = read_capture();
     TEST_ASSERT_TRUE(capture.overflow);
-    TEST_ASSERT_LESS_THAN_UINT32(7, sampler_names(&capture, program));
+    const uint32_t seen = sampler_names(&capture, program);
+    TEST_ASSERT_TRUE(seen == 1U || seen == 2U); /* exactly a or b[0]: reflection order is the driver's */
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- one walk checks three argument kinds

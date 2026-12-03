@@ -366,7 +366,7 @@ typedef struct {
     uint16_t max_vertex_inputs;
     uint16_t max_render_targets;      /* default: 16 */
     uint32_t capture_capacity;        /* event records of one frame, default: 0, below 2^24; init allocates two halves */
-    uint32_t capture_string_capacity; /* string bytes of one frame (labels, note text), default: 0; nonzero iff capture_capacity is */
+    uint32_t capture_string_capacity; /* string bytes of one frame (labels, sampler names, note text), default: 0; nonzero iff capture_capacity is */
     uint32_t stream_capacity;         /* draw-phase command bytes of one frame, default: 32 KiB; allocated once at init */
     /* Frame storage bytes per frame by stream (NT_GFX_FRAME_*), default: 0 (disabled) except the
      * uniform stream, which every pass's Globals block uses: 16 KiB;

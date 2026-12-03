@@ -498,10 +498,9 @@ fi_alias_t fi_alias(const fi_frame_t *frame, uint32_t kind, uint32_t object) {
     return k != 0 ? (fi_alias_t){frame->alias_label[k - 1U], frame->alias_ordinal[k - 1U]} : (fi_alias_t){"", 0};
 }
 
-static bool is_sampler_name(const nt_gfx_event_t *e) { return e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_SAMPLER && e->data.program_sampler.name != 0; }
+static bool is_sampler_name(const nt_gfx_event_t *e) { return e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_SAMPLER; }
 
-/* Records carry a sampler by the hash of its name; the frame's sampler records hold the names. Two programs may
- * use two names of one hash (each resolves its own), so such a hash stays unnamed. */
+/* Records carry a sampler by the hash of its name; the frame's sampler records hold the names. */
 static void index_names(fi_frame_t *fr) {
     const nt_gfx_event_t *ev = fr->view.events;
     uint32_t cap = 0;
@@ -514,16 +513,7 @@ static void index_names(fi_frame_t *fr) {
             continue;
         }
         const char *text = fr->view.strings + ev[i].data.program_sampler.name;
-        const uint32_t hash = nt_hash32_str(text).value;
-        uint32_t k = 0;
-        while (k < fr->name_count && fr->name[k].hash != hash) {
-            k++;
-        }
-        if (k == fr->name_count) {
-            fr->name[fr->name_count++] = (fi_name_t){hash, text};
-        } else if (fr->name[k].text != NULL && strcmp(fr->name[k].text, text) != 0) {
-            fr->name[k].text = NULL;
-        }
+        fr->name[fr->name_count++] = (fi_name_t){nt_hash32_str(text).value, text};
     }
 }
 

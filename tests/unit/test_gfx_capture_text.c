@@ -555,7 +555,7 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         uint32_t cap;
     } rows[] = {
         {"ntcapture 1\n", "1\n", 0, -1, 4},
-        {"ntcapture 4\n", "4\n", 0, -1, 4}, /* sampler names became strings in 5: no older version reads */
+        {"ntcapture 4\n", "4\n", 0, -1, 4}, /* only the current version reads */
         {"nt\n", "nt", 0, -1, 4},
         {NT_HEADER_ "counter bogus=1\n0 OP op=PASS\n1 OP op=PASS\n", "bogus", 0, -1, 4},
         {"ntcapture 5\nframe sequence=1 platform=native records=1 overflow=0 execute=0..2\n0 OP op=PASS\n", "\n0 OP", 0, -1, 4},
