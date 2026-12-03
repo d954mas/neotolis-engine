@@ -64,6 +64,8 @@ def run(client, out_dir):
     gpu, _ = _capture_stage(client, np, Image)
     client.ui_click(REFERENCE_ID)
     client.wait_frames(3)
+    if _has_play_button(client):
+        raise AssertionError("Clicking CPU reference did not restore CPU reference mode after capture")
     if before != after:
         raise AssertionError(f"The pose moved between captures ({before} -> {after}); enable CPU reference first so the player pauses")
     if gpu.shape != cpu.shape or gpu.size == 0:

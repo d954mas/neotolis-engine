@@ -98,11 +98,11 @@ lifetime, and naming vocabulary.
 | `engine/ui` | [ui/nt-ui.md](ui/nt-ui.md) (`nt_ui`), [ui/radial-widgets.md](ui/radial-widgets.md), [ui/rich-text.md](ui/rich-text.md) (optional `nt_ui_rich` / `nt_ui_rich_fx`) |
 | `engine/input` | [io/input.md](io/input.md); automation: [debug/logging-errors-debugging.md](debug/logging-errors-debugging.md) |
 | *(audio — planned module, no dir yet)* | [io/audio.md](io/audio.md) |
-| `engine/skeletal` | [skeletal/skeletal-animation.md](skeletal/skeletal-animation.md) (`nt_skeletal.h` pose ABI/FK/rig identity, skin binding + palette, clip sampling, `nt_skeletal_clip_decode`) |
+| `engine/skeletal` | [skeletal/skeletal-animation.md](skeletal/skeletal-animation.md) (`nt_skeletal.h` pose ABI/FK/rig identity, skin binding + palette, clip sampling, `nt_skeletal_clip_decode`, `nt_deformation_binding.h`) |
 | `engine/skeletal_assets` | [skeletal/skeletal-animation.md, Resources and lifetimes](skeletal/skeletal-animation.md#resources-and-lifetimes) (NSKL/NSKN/NANM activators and views), [assets/resource.md](assets/resource.md) (activator contract) |
 | Frame storage (`nt_gfx_frame_alloc`, `engine/graphics`) | [render/architecture.md](render/architecture.md#frame-storage) (streams, alignment, capacity, upload, restore) |
 | Capture notes and markers (`NT_GFX_NOTE`, `NT_GFX_MARKER_PUSH`) | [render/architecture.md](render/architecture.md#notes-and-markers) |
-| `engine/skeletal_gpu`, `engine/skin_comp` | [skeletal/skeletal-animation.md, GPU preparation](skeletal/skeletal-animation.md#gpu-preparation) (frame staging/upload, `nt_deformation_binding.h`, skin component) |
+| `engine/skeletal_gpu`, `engine/skin_comp` | [skeletal/skeletal-animation.md, GPU preparation](skeletal/skeletal-animation.md#gpu-preparation) (frame staging/upload, skin component) |
 | `engine/skeletal_bank` | [skeletal/skeletal-animation.md, Baked playback: runtime banks](skeletal/skeletal-animation.md#baked-playback-runtime-banks) (runtime bank FP32/FP16 bake, lookup, context-loss rebake) |
 | `engine/fs`, `engine/http` | [assets/async-loading.md](assets/async-loading.md) (pack I/O), [core/module-layout.md](core/module-layout.md) (swappable) |
 | `engine/time` | [runtime/frame-lifecycle.md](runtime/frame-lifecycle.md) |

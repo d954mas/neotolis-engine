@@ -15,6 +15,7 @@
 #define TEXEL_FLOATS 4U
 
 static nt_skeletal_gpu_t s_gpu;
+static nt_skeletal_gpu_t s_gpu_b;
 
 void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
@@ -22,10 +23,12 @@ void setUp(void) {
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 8});
     nt_skin_comp_init(&(nt_skin_comp_desc_t){.capacity = 4});
     memset(&s_gpu, 0, sizeof(s_gpu));
+    memset(&s_gpu_b, 0, sizeof(s_gpu_b));
 }
 
 void tearDown(void) {
     nt_assert_handler = NULL;
+    nt_skeletal_gpu_shutdown(&s_gpu_b);
     nt_skeletal_gpu_shutdown(&s_gpu);
     nt_skin_comp_shutdown();
     nt_entity_shutdown();
@@ -424,34 +427,107 @@ static void test_reserve_asserts_when_the_texture_is_full(void) {
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b));
 }
+
+static void test_reserve_without_begin_frame_asserts(void) {
+    gpu_init(12, 2);
+    nt_deformation_binding_t b;
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b));
+}
+
+static void test_flush_without_begin_frame_asserts(void) {
+    gpu_init(12, 2);
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_flush(&s_gpu));
+}
+
+static void test_flush_missing_texture_after_restore_asserts(void) {
+    gpu_init(12, 2);
+    nt_gfx_fake_set_context_lost(true);
+    nt_skeletal_gpu_restore_gpu(&s_gpu);
+    nt_gfx_fake_set_context_lost(false);
+    next_frame();
+    nt_deformation_binding_t b;
+    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b);
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_flush(&s_gpu));
+}
+
+static void test_shutdown_after_gfx_shutdown_asserts(void) {
+    gpu_init(12, 2);
+    nt_gfx_shutdown();
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_shutdown(&s_gpu));
+    nt_assert_handler = NULL;
+    /* Re-init gfx so tearDown cleans up cleanly. */
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
+    s_gpu.textures[0] = (nt_texture_t){0};
+}
 #endif
 // #endregion
 
 static void test_two_independent_pools_coexist(void) {
-    nt_skeletal_gpu_t pool_a = {0};
-    nt_skeletal_gpu_t pool_b = {0};
-    nt_skeletal_gpu_init(&pool_a, &(nt_skeletal_gpu_desc_t){.width = 12, .height = 2});
-    nt_skeletal_gpu_init(&pool_b, &(nt_skeletal_gpu_desc_t){.width = 24, .height = 1});
-    TEST_ASSERT_EQUAL_UINT16(12, pool_a.width);
-    TEST_ASSERT_EQUAL_UINT16(24, pool_b.width);
-    TEST_ASSERT_NOT_EQUAL_UINT32(pool_a.texture.id, pool_b.texture.id);
+    nt_skeletal_gpu_init(&s_gpu, &(nt_skeletal_gpu_desc_t){.width = 12, .height = 2});
+    nt_skeletal_gpu_init(&s_gpu_b, &(nt_skeletal_gpu_desc_t){.width = 24, .height = 1});
+    TEST_ASSERT_EQUAL_UINT16(12, s_gpu.width);
+    TEST_ASSERT_EQUAL_UINT16(24, s_gpu_b.width);
+    TEST_ASSERT_TRUE(s_gpu.staging != s_gpu_b.staging);
+    TEST_ASSERT_NOT_EQUAL_UINT32(s_gpu.textures[0].id, s_gpu_b.textures[0].id);
     nt_gfx_end_frame();
     nt_gfx_begin_frame();
-    nt_skeletal_gpu_begin_frame(&pool_a);
-    nt_skeletal_gpu_begin_frame(&pool_b);
+    nt_skeletal_gpu_begin_frame(&s_gpu);
+    nt_skeletal_gpu_begin_frame(&s_gpu_b);
     nt_deformation_binding_t ba;
     nt_deformation_binding_t bb;
-    (void)nt_skeletal_gpu_reserve(&pool_a, 2, &ba);
-    (void)nt_skeletal_gpu_reserve(&pool_b, 3, &bb);
-    TEST_ASSERT_EQUAL_UINT32(pool_a.texture.id, ba.texture.id);
-    TEST_ASSERT_EQUAL_UINT32(pool_b.texture.id, bb.texture.id);
-    TEST_ASSERT_EQUAL_UINT16(6, pool_a.cursor_x);
-    TEST_ASSERT_EQUAL_UINT16(9, pool_b.cursor_x);
-    nt_skeletal_gpu_flush(&pool_a);
-    nt_skeletal_gpu_flush(&pool_b);
+    nt_skeletal_mat34_t *pa = nt_skeletal_gpu_reserve(&s_gpu, 2, &ba);
+    nt_skeletal_mat34_t *pb = nt_skeletal_gpu_reserve(&s_gpu_b, 3, &bb);
+    TEST_ASSERT_EQUAL_PTR(s_gpu.staging, pa);
+    TEST_ASSERT_EQUAL_PTR(s_gpu_b.staging, pb);
+    TEST_ASSERT_EQUAL_UINT32(s_gpu.textures[0].id, ba.texture.id);
+    TEST_ASSERT_EQUAL_UINT32(s_gpu_b.textures[0].id, bb.texture.id);
+    TEST_ASSERT_EQUAL_UINT16(6, s_gpu.cursor_x);
+    TEST_ASSERT_EQUAL_UINT16(9, s_gpu_b.cursor_x);
+    nt_skeletal_gpu_flush(&s_gpu);
+    nt_skeletal_gpu_flush(&s_gpu_b);
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_update_texture_count());
-    nt_skeletal_gpu_shutdown(&pool_b);
-    nt_skeletal_gpu_shutdown(&pool_a);
+    const nt_gfx_fake_update_texture_rect_t ra = nt_gfx_fake_update_texture_rect_at(0);
+    const nt_gfx_fake_update_texture_rect_t rb = nt_gfx_fake_update_texture_rect_at(1);
+    TEST_ASSERT_EQUAL_UINT16(12, ra.w);
+    TEST_ASSERT_EQUAL_PTR(s_gpu.staging, ra.data);
+    TEST_ASSERT_EQUAL_UINT16(24, rb.w);
+    TEST_ASSERT_EQUAL_PTR(s_gpu_b.staging, rb.data);
+    nt_skeletal_gpu_shutdown(&s_gpu_b);
+    nt_skeletal_gpu_shutdown(&s_gpu_b);
+    TEST_ASSERT_NULL(s_gpu_b.staging);
+    TEST_ASSERT_NOT_NULL(s_gpu.staging);
+}
+
+static void test_ring_buffered_textures_rotate_and_restore(void) {
+    nt_skeletal_gpu_init(&s_gpu, &(nt_skeletal_gpu_desc_t){.width = 12, .height = 2, .texture_count = 3, .label = "crowd_ring"});
+    TEST_ASSERT_EQUAL_UINT32(3, nt_gfx_fake_texture_create_count());
+    TEST_ASSERT_EQUAL_UINT8(3, s_gpu.texture_count);
+    TEST_ASSERT_EQUAL_STRING("crowd_ring", nt_gfx_fake_last_texture_desc().label);
+    const uint32_t t0 = s_gpu.textures[0].id;
+    const uint32_t t1 = s_gpu.textures[1].id;
+    const uint32_t t2 = s_gpu.textures[2].id;
+    TEST_ASSERT_TRUE(t0 != 0U && t1 != 0U && t2 != 0U && t0 != t1 && t1 != t2 && t0 != t2);
+
+    const uint32_t expected[4] = {t0, t1, t2, t0};
+    for (uint32_t f = 0; f < 4U; ++f) {
+        next_frame();
+        nt_deformation_binding_t b;
+        (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b);
+        TEST_ASSERT_EQUAL_UINT32(expected[f], b.texture.id);
+        nt_skeletal_gpu_flush(&s_gpu);
+    }
+    TEST_ASSERT_EQUAL_UINT32(4, nt_gfx_fake_update_texture_count());
+
+    nt_skeletal_gpu_restore_gpu(&s_gpu);
+    TEST_ASSERT_EQUAL_UINT32(3, nt_gfx_fake_texture_destroy_count());
+    TEST_ASSERT_EQUAL_UINT32(6, nt_gfx_fake_texture_create_count());
+    TEST_ASSERT_NOT_EQUAL_UINT32(t0, s_gpu.textures[0].id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(t1, s_gpu.textures[1].id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(t2, s_gpu.textures[2].id);
 }
 
 int main(void) {
@@ -460,6 +536,7 @@ int main(void) {
     RUN_TEST(test_init_width_zero_is_min_2048_max_texture_size);
     RUN_TEST(test_init_width_zero_with_unknown_caps_takes_the_default);
     RUN_TEST(test_two_independent_pools_coexist);
+    RUN_TEST(test_ring_buffered_textures_rotate_and_restore);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_init_rejects_zero_height);
 #endif
@@ -483,6 +560,10 @@ int main(void) {
     RUN_TEST(test_reserve_rejects_a_frame_wider_than_the_texture);
     RUN_TEST(test_second_begin_frame_in_one_gfx_frame_asserts);
     RUN_TEST(test_reserve_asserts_when_the_texture_is_full);
+    RUN_TEST(test_reserve_without_begin_frame_asserts);
+    RUN_TEST(test_flush_without_begin_frame_asserts);
+    RUN_TEST(test_flush_missing_texture_after_restore_asserts);
+    RUN_TEST(test_shutdown_after_gfx_shutdown_asserts);
     RUN_TEST(test_restore_asserts_on_a_width_the_restored_context_rejects);
 #endif
     return UNITY_END();

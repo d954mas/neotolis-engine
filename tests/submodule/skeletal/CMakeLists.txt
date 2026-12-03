@@ -58,6 +58,6 @@ nt_add_skeletal_composition(skeletal_baked_render 3)
 nt_add_skeletal_composition(skeletal_full 4)
 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/archives.txt"
-    CONTENT "$<TARGET_FILE:nt_skeletal>\n$<TARGET_FILE:nt_skeletal_bank>\n$<TARGET_FILE:nt_mesh_renderer>\n$<TARGET_FILE:nt_skin_comp>\n$<TARGET_FILE:nt_skeletal_gpu>\n$<TARGET_FILE:nt_skinned_mesh_renderer>\n")
+    CONTENT "$<TARGET_FILE:nt_skeletal>\n$<TARGET_FILE:nt_skeletal_bank>\n$<TARGET_FILE:nt_mesh_renderer>\n$<TARGET_FILE:nt_skin_comp>\n$<TARGET_FILE:nt_skeletal_gpu>\n$<TARGET_FILE:nt_skinned_mesh_renderer>\n$<TARGET_FILE:nt_skeletal_assets>\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/executables.txt"
     CONTENT "$<TARGET_FILE:skeletal_none>\n$<TARGET_FILE:skeletal_cpu>\n$<TARGET_FILE:skeletal_cpu_render>\n$<TARGET_FILE:skeletal_baked_render>\n$<TARGET_FILE:skeletal_full>\n")

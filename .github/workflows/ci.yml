@@ -436,6 +436,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/nt_llvm_toolchain.cmake -G Ninja
           cmake --build build/submodule-test
           ./build/submodule-test/submodule_test
+          python3 scripts/check_skeletal_composition.py build/submodule-test
 
   # Compile and link only: no other job builds the Windows recorder backend (Media Foundation).
   windows-recorder:

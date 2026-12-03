@@ -21,7 +21,7 @@
  *
  *   nt_resource_register_type(NT_ASSET_SKELETON,
  *       &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skeleton,
- *                                 .deactivate = nt_skeletal_assets_deactivate_skeleton});
+ *                                 .deactivate = nt_skeletal_assets_deactivate});
  *
  * Views are borrowed and live until their asset is deactivated (unmount,
  * reload, shutdown), so the game refetches them after nt_resource_step
@@ -51,11 +51,10 @@ void nt_skeletal_assets_shutdown(void);
 /* ---- Activators (nt_activate_fn / nt_deactivate_fn, registered by the app) ---- */
 
 uint32_t nt_skeletal_assets_activate_skeleton(const uint8_t *data, uint32_t size);
-void nt_skeletal_assets_deactivate_skeleton(uint32_t runtime_handle);
 uint32_t nt_skeletal_assets_activate_skin_binding(const uint8_t *data, uint32_t size);
-void nt_skeletal_assets_deactivate_skin_binding(uint32_t runtime_handle);
 uint32_t nt_skeletal_assets_activate_clip(const uint8_t *data, uint32_t size);
-void nt_skeletal_assets_deactivate_clip(uint32_t runtime_handle);
+/* Shared deactivator for all three skeletal asset types (one pool). */
+void nt_skeletal_assets_deactivate(uint32_t runtime_handle);
 
 /* ---- Views ----
  *

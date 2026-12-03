@@ -1086,6 +1086,8 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
     nt_builder_import_rig(&scene, 1, &clothes_rig);
 
     TEST_ASSERT_EQUAL_HEX64(body_rig.skeleton.rig_compat_id.value, clothes_rig.skeleton.rig_compat_id.value);
+    TEST_ASSERT_EQUAL_UINT16(41U, body_rig.skeleton.joint_count);
+    TEST_ASSERT_EQUAL_UINT16(41U, clothes_rig.skeleton.joint_count);
     TEST_ASSERT_EQUAL_UINT16(41U, body_rig.palette_count);
     TEST_ASSERT_EQUAL_UINT16(41U, clothes_rig.palette_count);
     for (uint16_t p = 0; p < 41U; ++p) {
@@ -1147,16 +1149,23 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
         free(mbuf);
     }
 
-    /* Adversarial non-interchangeability & rest-pose correctness on both clothes meshes
-     * (1-bone helmet + multi-bone cape): at rest, pal[1] must invert invC so every clothes
-     * vertex sits inside the character's rest envelope (y in [0.4, 2.7] m, |x|,|z| < 1.0 m),
+    /* Adversarial non-interchangeability & exact rest-pose identity on both clothes meshes
+     * (1-bone helmet + multi-bone cape): at rest, G_rest * IB_1 = C (scale 1.25, rotY 20 deg,
+     * t=(0.3, 0.25, -0.2)), so pal[1] * pos_mesh must equal C * pos_mesh for every vertex,
      * while skinning with body binding pal[0] diverges > 0.5 m on both helmet and cape. */
+    const float c_theta = 20.0F * (3.14159265358979323846F / 180.0F);
+    const nt_skeletal_trs_t c_trs = {
+        .t = {0.3F, 0.25F, -0.2F},
+        .q = {0.0F, sinf(c_theta * 0.5F), 0.0F, cosf(c_theta * 0.5F)},
+        .s = {1.25F, 1.25F, 1.25F},
+    };
+    nt_skeletal_mat34_t mat_c;
+    nt_skeletal_mat34_from_trs(&c_trs, &mat_c);
     nt_skeletal_mat34_t rest_model[41];
     nt_skeletal_mat34_t pal[2][41];
     nt_skeletal_fk(&body_rig.skeleton, body_rig.skeleton.rest, rest_model, 0U, 41U);
     nt_skin_palette_build(&skins[0], rest_model, 41U, pal[0], 41U);
     nt_skin_palette_build(&skins[1], rest_model, 41U, pal[1], 41U);
-    /* Verify pal[1] * C^-1 reproduces exact rest identity on the clothes transform C. */
     float max_wrong_delta[2] = {0.0F, 0.0F};
     for (uint32_t cm = 0; cm < 2U; ++cm) {
         const unpacked_mesh_t *mesh = &meshes[6U + cm];
@@ -1165,11 +1174,11 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
             float bad_p[3];
             (void)skin_vertex_dist(mesh, v, pal[1], good_p);
             (void)skin_vertex_dist(mesh, v, pal[0], bad_p);
-            /* Helmet sits above chest (y > 1.0 m); cape sits on torso (y in [0.1, 1.5] m). */
-            if (cm == 0U) {
-                TEST_ASSERT_TRUE(good_p[1] > 1.0F && good_p[1] < 2.8F && fabsf(good_p[0]) < 1.0F && fabsf(good_p[2]) < 1.0F);
-            } else {
-                TEST_ASSERT_TRUE(good_p[1] > 0.05F && good_p[1] < 1.6F && fabsf(good_p[0]) < 1.0F && fabsf(good_p[2]) < 1.0F);
+            float pm[3];
+            memcpy(pm, mesh->verts + ((size_t)v * mesh->stride) + mesh->pos_off, sizeof(pm));
+            for (uint32_t r = 0; r < 3U; ++r) {
+                const float expect = (mat_c.r[r][0] * pm[0]) + (mat_c.r[r][1] * pm[1]) + (mat_c.r[r][2] * pm[2]) + mat_c.r[r][3];
+                TEST_ASSERT_TRUE(fabsf(good_p[r] - expect) < 0.015F);
             }
             const float dx = good_p[0] - bad_p[0];
             const float dy = good_p[1] - bad_p[1];

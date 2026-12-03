@@ -219,10 +219,12 @@ flag.
 ## Real kernels: native and WASM (#487, 2026-12-03)
 
 `skeletal_layout --real [--pack-dir <dir>]` times the production kernels
-(`nt_skeletal_sample` on real decoded `NANM`, `nt_skeletal_mix`,
-`nt_skeletal_fk`, and `nt_skin_palette_build` with reversed `remap[]`) over both
-the dense synthetic spec matrix (`J ∈ {30, 60, 100}`, `C ∈ {1, 100, 1000}`,
-`T ∈ {1, 2, 4}`) and real decoded sparse clips from `skeletal_showcase`.
+(`nt_skeletal_sample`, `nt_skeletal_mix`, `nt_skeletal_fk`, and
+`nt_skin_palette_build` with reversed `remap[]`) over both the dense synthetic
+spec matrix (`T=1` across `J ∈ {30, 60, 100}, C ∈ {1, 100, 1000}` plus
+`T ∈ {1, 2, 4}` mix scaling at `J=60, C=1000`, built directly in the decoded
+`nt_skeletal_clip_t` layout) and real decoded `NANM` sparse clips from
+`skeletal_showcase`.
 
 - **Machine:** Windows 11 x86_64, Intel Core i9-14900HX, pinned to core 0 at
   High priority (`SetThreadAffinityMask(1)` + `HIGH_PRIORITY_CLASS`).

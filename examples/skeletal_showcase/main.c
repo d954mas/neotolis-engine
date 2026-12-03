@@ -105,10 +105,10 @@ _Alignas(max_align_t) static uint8_t s_scratch_mem[SCRATCH_ARENA_SIZE];
 #define MIX_ENTITY_COUNT (MIX_MESH_COUNT * MIX_CHARACTER_COUNT)
 #define STRESS_MAX_CHARS 512U
 #define STRESS_MAX_PASSES 3U
-#define STRESS_ENTITY_COUNT (STRESS_MAX_CHARS * KNIGHT_MESH_COUNT)
+#define STRESS_TILE 32U
 #define SHOWCASE_GPU_WIDTH 2048U
 #define SHOWCASE_GPU_HEIGHT 64U /* 2048 / (3*41) = 16 palettes/row -> 1024 palettes (512 2-binding chars) */
-#define SHOWCASE_ENTITY_COUNT (SKELETAL_SHOWCASE_MAX_INSTANCES + KNIGHT_MESH_COUNT + MIX_ENTITY_COUNT + STRESS_ENTITY_COUNT)
+#define SHOWCASE_ENTITY_COUNT (SKELETAL_SHOWCASE_MAX_INSTANCES + KNIGHT_MESH_COUNT + MIX_ENTITY_COUNT)
 
 static const float s_mix_positions[MIX_CHARACTER_COUNT][3] = {{0.0F, 0.0F, 0.0F}, {-2.2F, 0.0F, 0.0F}, {2.2F, 0.0F, 0.0F}, {0.0F, 0.0F, 2.2F}};
 
@@ -263,7 +263,6 @@ static bool s_cpu_reference;
 static bool s_show_bones;
 static nt_entity_t s_mesh_entities[KNIGHT_MESH_COUNT];
 static nt_entity_t s_mix_entities[MIX_CHARACTER_COUNT][MIX_MESH_COUNT];
-static nt_entity_t s_stress_entities[STRESS_MAX_CHARS][KNIGHT_MESH_COUNT];
 static nt_entity_t s_order_entities[SKELETAL_SHOWCASE_MAX_INSTANCES];
 static nt_skeletal_track_t s_order_tracks[SKELETAL_SHOWCASE_MAX_INSTANCES];
 static int s_order_count = 17;
@@ -322,6 +321,7 @@ typedef struct {
     double gpu_ms;
     /* Accumulators for --frames summary */
     uint32_t meas_frames;
+    uint32_t vis_frames;
     double sum_sample_ns_j;
     double sum_fk_ns_j;
     double sum_pal_ns_e;
@@ -332,8 +332,9 @@ typedef struct {
 
 static stress_scene_state_t s_stress_scene = {.init_count = 100, .init_passes = 1, .init_culling = true};
 static nt_skeletal_gpu_t s_skeletal_gpu;
-static nt_skeletal_trs_t s_stress_local[STRESS_MAX_CHARS][SKELETAL_SHOWCASE_MAX_JOINTS];
-static nt_skeletal_mat34_t s_stress_model[STRESS_MAX_CHARS][SKELETAL_SHOWCASE_MAX_JOINTS];
+static nt_instance_layout_t s_stress_layout;
+static nt_skeletal_trs_t s_stress_local[STRESS_TILE][SKELETAL_SHOWCASE_MAX_JOINTS];
+static nt_skeletal_mat34_t s_stress_model[STRESS_TILE][SKELETAL_SHOWCASE_MAX_JOINTS];
 
 typedef struct {
     uint8_t *data;   /* owned interleaved vertices and indices */
@@ -1316,33 +1317,10 @@ static void ordering_update(void) {
 // #region stress
 static nt_resource_t knight_mesh_resource(uint32_t index) { return index < MIX_MESH_COUNT ? s_mix_mesh_resource[index] : s_knight_clothes_mesh_resource[index - MIX_MESH_COUNT]; }
 
-static float single_clip_cull_radius(const nt_skeletal_skeleton_t *skel, const nt_skeletal_clip_t *clip, const nt_skin_binding_t *body_skin, const nt_skin_binding_t *clothes_skin) {
-    float reach = body_skin->reach;
-    if (clothes_skin != NULL && clothes_skin->reach > reach) {
-        reach = clothes_skin->reach;
-    }
-    if (clip != NULL) {
-        const float base_r = clip->r_joints + (reach * clip->s_max);
-        /* Full-radius 4/255 margin covers interpolation arc between sub-samples and weight rounding. */
-        return base_r * (1.0F + (4.0F / 255.0F));
-    }
-    float r_root = 0.0F;
-    if (skel != NULL) {
-        for (uint16_t j = 0; j < skel->joint_count; ++j) {
-            if (skel->parent[j] == NT_SKELETAL_NO_PARENT) {
-                const float *t = skel->rest[j].t;
-                const float d = sqrtf((t[0] * t[0]) + (t[1] * t[1]) + (t[2] * t[2]));
-                if (d > r_root) {
-                    r_root = d;
-                }
-            }
-        }
-    }
-    float any = body_skin->any_pose_radius;
-    if (clothes_skin != NULL && clothes_skin->any_pose_radius > any) {
-        any = clothes_skin->any_pose_radius;
-    }
-    return (r_root + any) * (1.0F + (4.0F / 255.0F));
+static float single_clip_cull_radius(const nt_skeletal_clip_t *clip, const nt_skin_binding_t *body_skin, const nt_skin_binding_t *clothes_skin) {
+    const float reach = (clothes_skin->reach > body_skin->reach) ? clothes_skin->reach : body_skin->reach;
+    /* Full-radius 4/255 margin covers interpolation arc between sub-samples and weight rounding. */
+    return (clip->r_joints + (reach * clip->s_max)) * (1.0F + (4.0F / 255.0F));
 }
 
 static void stress_init_tracks(void) {
@@ -1364,6 +1342,7 @@ static void stress_reset(void) {
     s_stress_scene.paused = false;
     s_stress_scene.gpu_ms = -1.0;
     s_stress_scene.meas_frames = 0;
+    s_stress_scene.vis_frames = 0;
     s_stress_scene.sum_sample_ns_j = 0.0;
     s_stress_scene.sum_fk_ns_j = 0.0;
     s_stress_scene.sum_pal_ns_e = 0.0;
@@ -1374,13 +1353,20 @@ static void stress_reset(void) {
     s_fit_pending = true;
 }
 
+static uint32_t stress_max_chars_for_gpu(void);
+
 static void stress_update(void) {
+    const uint32_t max_chars = stress_max_chars_for_gpu();
+    if (max_chars > 0U && s_stress_scene.count > (int)max_chars) {
+        s_stress_scene.count = (int)max_chars;
+        s_fit_pending = true;
+    }
     const nt_skeletal_clip_t *clip = s_stress_scene.clip;
     if (clip != NULL) {
         for (int i = 0; i < s_stress_scene.count; ++i) {
             if (s_stress_scene.tracks[i].duration != clip->duration) {
                 s_stress_scene.tracks[i].duration = clip->duration;
-                s_stress_scene.tracks[i].time = fmod(((double)i * 0.037) + 0.011, clip->duration);
+                s_stress_scene.tracks[i].time = clip->duration > 0.0 ? fmod(((double)i * 0.037) + 0.011, clip->duration) : 0.0;
             }
             s_stress_scene.tracks[i].speed = s_stress_scene.paused ? 0.0F : 1.0F;
         }
@@ -1659,7 +1645,7 @@ static nt_material_t make_mesh_material(nt_resource_t texture) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void init_mesh_scene(void) {
+static void init_mesh_scene(uint8_t ring_textures) {
     nt_result_t result = nt_entity_init(&(nt_entity_desc_t){.max_entities = SHOWCASE_ENTITY_COUNT});
     NT_ASSERT(result == NT_OK);
     result = nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = SHOWCASE_ENTITY_COUNT});
@@ -1673,9 +1659,10 @@ static void init_mesh_scene(void) {
     result = nt_skin_comp_init(&(nt_skin_comp_desc_t){.capacity = SHOWCASE_ENTITY_COUNT});
     NT_ASSERT(result == NT_OK);
     /* Default width = min(2048, max_texture_size): 16 palettes of 41 joints per row at 2048. */
-    nt_skeletal_gpu_init(&s_skeletal_gpu, &(nt_skeletal_gpu_desc_t){.width = 0, .height = SHOWCASE_GPU_HEIGHT});
+    nt_skeletal_gpu_init(&s_skeletal_gpu, &(nt_skeletal_gpu_desc_t){.width = 0, .height = SHOWCASE_GPU_HEIGHT, .texture_count = ring_textures});
     /* Static meshes are only the CPU reference: body and clothes parts. */
     nt_mesh_renderer_init();
+    s_stress_layout = nt_gfx_make_instance_layout(&nt_skinned_mesh_instance_layout);
     for (uint32_t i = 0; i < SHOWCASE_ENTITY_COUNT; ++i) {
         const nt_entity_t e = nt_entity_create();
         if (i < KNIGHT_MESH_COUNT) {
@@ -1683,12 +1670,9 @@ static void init_mesh_scene(void) {
         } else if (i < KNIGHT_MESH_COUNT + SKELETAL_SHOWCASE_MAX_INSTANCES) {
             const uint32_t index = i - KNIGHT_MESH_COUNT;
             s_order_entities[index] = e;
-        } else if (i < KNIGHT_MESH_COUNT + SKELETAL_SHOWCASE_MAX_INSTANCES + MIX_ENTITY_COUNT) {
+        } else {
             const uint32_t index = i - (KNIGHT_MESH_COUNT + SKELETAL_SHOWCASE_MAX_INSTANCES);
             s_mix_entities[index / MIX_MESH_COUNT][index % MIX_MESH_COUNT] = e;
-        } else {
-            const uint32_t index = i - (KNIGHT_MESH_COUNT + SKELETAL_SHOWCASE_MAX_INSTANCES + MIX_ENTITY_COUNT);
-            s_stress_entities[index / KNIGHT_MESH_COUNT][index % KNIGHT_MESH_COUNT] = e;
         }
         bool added = nt_transform_comp_add(e);
         NT_ASSERT(added);
@@ -1704,22 +1688,17 @@ static void init_mesh_scene(void) {
             const uint32_t index = i - KNIGHT_MESH_COUNT;
             const uint32_t row = index / 16U;
             nt_transform_comp_set_position(e, (float)(index % 16U) * 5.0F, 0, (float)row * 5.0F);
-        } else if (i >= KNIGHT_MESH_COUNT + SKELETAL_SHOWCASE_MAX_INSTANCES && i < KNIGHT_MESH_COUNT + SKELETAL_SHOWCASE_MAX_INSTANCES + MIX_ENTITY_COUNT) {
+        } else if (i >= KNIGHT_MESH_COUNT + SKELETAL_SHOWCASE_MAX_INSTANCES) {
             const uint32_t index = i - (KNIGHT_MESH_COUNT + SKELETAL_SHOWCASE_MAX_INSTANCES);
             const uint32_t character = index / MIX_MESH_COUNT;
             nt_transform_comp_set_position(e, s_mix_positions[character][0], s_mix_positions[character][1], s_mix_positions[character][2]);
-        } else if (i >= KNIGHT_MESH_COUNT + SKELETAL_SHOWCASE_MAX_INSTANCES + MIX_ENTITY_COUNT) {
-            const uint32_t index = i - (KNIGHT_MESH_COUNT + SKELETAL_SHOWCASE_MAX_INSTANCES + MIX_ENTITY_COUNT);
-            const uint32_t character = index / KNIGHT_MESH_COUNT;
-            const uint32_t col = character % 16U;
-            const uint32_t row = character / 16U;
-            const float px = (float)col * 2.4F;
-            const float pz = (float)row * 2.4F;
-            s_stress_scene.positions[character][0] = px;
-            s_stress_scene.positions[character][1] = 0.0F;
-            s_stress_scene.positions[character][2] = pz;
-            nt_transform_comp_set_position(e, px, 0.0F, pz);
         }
+    }
+    for (uint32_t c = 0; c < STRESS_MAX_CHARS; ++c) {
+        const uint32_t row = c / 16U;
+        s_stress_scene.positions[c][0] = (float)(c % 16U) * 2.4F;
+        s_stress_scene.positions[c][1] = 0.0F;
+        s_stress_scene.positions[c][2] = (float)row * 2.4F;
     }
     nt_transform_comp_update();
     init_humanoid_meshes();
@@ -2213,16 +2192,13 @@ static void ordering_declare_controls(void) {
 }
 
 static uint32_t stress_max_chars_for_gpu(void) {
-    if (!s_skeletal_gpu.initialized || s_stress_scene.body_skin == NULL || s_stress_scene.clothes_skin == NULL) {
+    if (s_skeletal_gpu.staging == NULL || s_stress_scene.body_skin == NULL || s_stress_scene.clothes_skin == NULL) {
         return STRESS_MAX_CHARS;
     }
     const uint32_t max_p = (s_stress_scene.body_skin->palette_count > s_stress_scene.clothes_skin->palette_count) ? (uint32_t)s_stress_scene.body_skin->palette_count
                                                                                                                   : (uint32_t)s_stress_scene.clothes_skin->palette_count;
     const uint32_t fpr = (max_p > 0U) ? ((uint32_t)s_skeletal_gpu.width / (3U * max_p)) : 0U;
     const uint32_t cap = (fpr * (uint32_t)s_skeletal_gpu.height) / 2U;
-    if (cap == 0U) {
-        return 1U;
-    }
     return cap < STRESS_MAX_CHARS ? cap : STRESS_MAX_CHARS;
 }
 
@@ -2245,15 +2221,15 @@ static void stress_declare_controls(void) {
     char text[128];
     const bool enabled = !s_skip_scene_interaction_this_frame;
     const int max_chars = (int)stress_max_chars_for_gpu();
-    if (s_stress_scene.count > max_chars) {
+    if (max_chars > 0 && s_stress_scene.count > max_chars) {
         s_stress_scene.count = max_chars;
     }
     const Clay_ElementDeclaration row = {.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIXED(30)}}};
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 8}}) {
         (void)snprintf(text, sizeof text, "Characters: %d (2 bindings, 8 meshes)", s_stress_scene.count);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(13.0F, NT_RGBA8(145, 215, 255, 255)));
-        if (nt_ui_slider_int(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("stress/count"), NULL, &s_stress_scene.count, 1, max_chars, 1, &s_slider_style,
-                             &(const Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(34)}}}, enabled)) {
+        if (nt_ui_slider_int(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("stress/count"), NULL, &s_stress_scene.count, 1, max_chars > 1 ? max_chars : 2, 1, &s_slider_style,
+                             &(const Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(34)}}}, enabled && max_chars > 1)) {
             s_fit_pending = true;
         }
         (void)snprintf(text, sizeof text, "Passes: %d (shared palette upload)", s_stress_scene.passes);
@@ -2290,7 +2266,8 @@ static void stress_declare_controls(void) {
         (void)snprintf(text, sizeof text, "Row occupancy: %.1f%%", (double)s_stress_scene.occupancy_pct);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
         const uint32_t gpu_buf_bytes = (uint32_t)s_skeletal_gpu.width * (uint32_t)s_skeletal_gpu.height * 16U;
-        (void)snprintf(text, sizeof text, "GPU staging+tex: %.1f MiB", (double)(gpu_buf_bytes * 2U) / (1024.0 * 1024.0));
+        const uint32_t total_bufs = 1U + (uint32_t)s_skeletal_gpu.texture_count;
+        (void)snprintf(text, sizeof text, "GPU staging+%utex: %.1f MiB", (unsigned)s_skeletal_gpu.texture_count, (double)(gpu_buf_bytes * total_bufs) / (1024.0 * 1024.0));
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(160, 180, 205, 255)));
     }
 }
@@ -2889,8 +2866,9 @@ static void ordering_draw(void) {
 }
 
 static struct {
-    nt_render_item_t items[STRESS_ENTITY_COUNT];
-    uint32_t count;
+    uint32_t body_offset;
+    uint32_t clothes_offset;
+    uint32_t visible;
     bool ready;
 } s_stress_frame;
 
@@ -2905,6 +2883,15 @@ static bool stress_ready(void) {
         }
     }
     return true;
+}
+
+static void stress_pack_instance(nt_skinned_mesh_instance_t *dst, const float pos[3], const nt_deformation_binding_t *b) {
+    *dst = (nt_skinned_mesh_instance_t){
+        .world_rows = {{1.0F, 0.0F, 0.0F, pos[0]}, {0.0F, 1.0F, 0.0F, pos[1]}, {0.0F, 0.0F, 1.0F, pos[2]}},
+        .skin_origins = {b->x0, b->y0, b->x1, b->y1},
+        .skin_alpha = b->alpha,
+        .color = 0xFFFFFFFFU,
+    };
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -2924,7 +2911,7 @@ static void stress_prepare(void) {
     if (char_count > max_chars) {
         char_count = max_chars;
     }
-    const float radius = single_clip_cull_radius(skel, clip, body_skin, clothes_skin);
+    const float radius = single_clip_cull_radius(clip, body_skin, clothes_skin);
 
     stage_frustum_t frustum;
     if (s_stress_scene.culling) {
@@ -2943,47 +2930,51 @@ static void stress_prepare(void) {
     }
 
     nt_skeletal_gpu_begin_frame(&s_skeletal_gpu);
-    /* Stage-separated loops keep nt_time_now() to 4 calls per frame rather than 4 per character. */
-    const double t0 = nt_time_now();
-    for (uint32_t i = 0; i < visible; ++i) {
-        nt_skeletal_sample(clip, s_stress_scene.tracks[vis_idx[i]].time, s_stress_local[i]);
+    /* Direct instancing: 6 body meshes share one visible-character instance block, and 2 clothes meshes share a second, packed once for all passes. */
+    nt_skinned_mesh_instance_t *body_inst = NULL;
+    nt_skinned_mesh_instance_t *clothes_inst = NULL;
+    if (visible > 0U) {
+        const uint32_t block_bytes = visible * (uint32_t)sizeof(nt_skinned_mesh_instance_t);
+        body_inst = (nt_skinned_mesh_instance_t *)nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX, block_bytes * 2U, 4U, &s_stress_frame.body_offset);
+        clothes_inst = body_inst + visible;
+        s_stress_frame.clothes_offset = s_stress_frame.body_offset + block_bytes;
     }
-    const double t1 = nt_time_now();
-    for (uint32_t i = 0; i < visible; ++i) {
-        nt_skeletal_fk(skel, s_stress_local[i], s_stress_model[i], 0U, skel->joint_count);
+
+    double sample_sec = 0.0;
+    double fk_sec = 0.0;
+    double pal_sec = 0.0;
+    /* Tiled stage loops keep working poses in L2 (135 KiB vs 2.06 MiB BSS) with 4 timer calls per 32-char tile. */
+    for (uint32_t base = 0; base < visible; base += STRESS_TILE) {
+        const uint32_t n = (visible - base < STRESS_TILE) ? (visible - base) : STRESS_TILE;
+        const double t0 = nt_time_now();
+        for (uint32_t i = 0; i < n; ++i) {
+            nt_skeletal_sample(clip, s_stress_scene.tracks[vis_idx[base + i]].time, s_stress_local[i]);
+        }
+        const double t1 = nt_time_now();
+        for (uint32_t i = 0; i < n; ++i) {
+            nt_skeletal_fk(skel, s_stress_local[i], s_stress_model[i], 0U, skel->joint_count);
+        }
+        const double t2 = nt_time_now();
+        for (uint32_t i = 0; i < n; ++i) {
+            const uint32_t c = vis_idx[base + i];
+            nt_deformation_binding_t body_b;
+            nt_deformation_binding_t clothes_b;
+            nt_skeletal_mat34_t *body_pal = nt_skeletal_gpu_reserve(&s_skeletal_gpu, body_skin->palette_count, &body_b);
+            nt_skin_palette_build(body_skin, s_stress_model[i], skel->joint_count, body_pal, body_skin->palette_count);
+            nt_skeletal_mat34_t *clothes_pal = nt_skeletal_gpu_reserve(&s_skeletal_gpu, clothes_skin->palette_count, &clothes_b);
+            nt_skin_palette_build(clothes_skin, s_stress_model[i], skel->joint_count, clothes_pal, clothes_skin->palette_count);
+            stress_pack_instance(&body_inst[base + i], s_stress_scene.positions[c], &body_b);
+            stress_pack_instance(&clothes_inst[base + i], s_stress_scene.positions[c], &clothes_b);
+        }
+        const double t3 = nt_time_now();
+        sample_sec += t1 - t0;
+        fk_sec += t2 - t1;
+        pal_sec += t3 - t2;
     }
-    const double t2 = nt_time_now();
-    for (uint32_t i = 0; i < visible; ++i) {
-        const uint32_t c = vis_idx[i];
-        nt_deformation_binding_t *body_b = nt_skin_comp_handle(s_stress_entities[c][0]);
-        nt_deformation_binding_t *clothes_b = nt_skin_comp_handle(s_stress_entities[c][MIX_MESH_COUNT]);
-        nt_skeletal_mat34_t *body_pal = nt_skeletal_gpu_reserve(&s_skeletal_gpu, body_skin->palette_count, body_b);
-        nt_skin_palette_build(body_skin, s_stress_model[i], skel->joint_count, body_pal, body_skin->palette_count);
-        nt_skeletal_mat34_t *clothes_pal = nt_skeletal_gpu_reserve(&s_skeletal_gpu, clothes_skin->palette_count, clothes_b);
-        nt_skin_palette_build(clothes_skin, s_stress_model[i], skel->joint_count, clothes_pal, clothes_skin->palette_count);
-    }
-    const double t3 = nt_time_now();
 
     const double tf0 = nt_time_now();
     nt_skeletal_gpu_flush(&s_skeletal_gpu);
     const double tf1 = nt_time_now();
-
-    uint32_t item_count = 0;
-    for (uint32_t m = 0; m < KNIGHT_MESH_COUNT; ++m) {
-        const nt_mesh_t mesh = (nt_mesh_t){nt_resource_get(knight_mesh_resource(m))};
-        const uint32_t batch_key = nt_mesh_renderer_batch_key(s_mix_material, mesh);
-        const uint32_t src_mesh = m < MIX_MESH_COUNT ? 0U : MIX_MESH_COUNT;
-        for (uint32_t i = 0; i < visible; ++i) {
-            const uint32_t c = vis_idx[i];
-            const nt_entity_t e = s_stress_entities[c][m];
-            if (m != src_mesh) {
-                *nt_skin_comp_handle(e) = *nt_skin_comp_handle(s_stress_entities[c][src_mesh]);
-            }
-            *nt_mesh_comp_handle(e) = mesh;
-            *nt_material_comp_handle(e) = s_mix_material;
-            s_stress_frame.items[item_count++] = (nt_render_item_t){.entity = e.id, .batch_key = batch_key};
-        }
-    }
 
     const uint32_t rows = (uint32_t)s_skeletal_gpu.cursor_y + (s_skeletal_gpu.cursor_x > 0U ? 1U : 0U);
     const uint32_t uploaded_texels = rows * (uint32_t)s_skeletal_gpu.width;
@@ -2994,11 +2985,11 @@ static void stress_prepare(void) {
     s_stress_scene.palette_entries = palette_entries;
     s_stress_scene.upload_bytes = uploaded_texels * 16U;
     s_stress_scene.occupancy_pct = uploaded_texels > 0U ? (100.0F * (float)(palette_entries * 3U) / (float)uploaded_texels) : 0.0F;
-    s_stress_scene.sample_ms = (t1 - t0) * 1000.0;
-    s_stress_scene.fk_ms = (t2 - t1) * 1000.0;
-    s_stress_scene.palette_ms = (t3 - t2) * 1000.0;
+    s_stress_scene.sample_ms = sample_sec * 1000.0;
+    s_stress_scene.fk_ms = fk_sec * 1000.0;
+    s_stress_scene.palette_ms = pal_sec * 1000.0;
     s_stress_scene.flush_ms = (tf1 - tf0) * 1000.0;
-    s_stress_frame.count = item_count;
+    s_stress_frame.visible = visible;
     s_stress_frame.ready = true;
 }
 
@@ -3013,8 +3004,16 @@ static void stress_draw(void) {
     const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
     const uint64_t instances_before = g_nt_gfx.counters.instances;
     nt_gfx_begin_segment("stress_skinned");
-    for (int pass = 0; pass < s_stress_scene.passes; ++pass) {
-        nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, s_stress_frame.items, s_stress_frame.count);
+    if (s_stress_frame.visible > 0U) {
+        const nt_buffer_t buf = nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX);
+        const nt_texture_t def_tex = s_skeletal_gpu.textures[s_skeletal_gpu.texture_index];
+        for (int pass = 0; pass < s_stress_scene.passes; ++pass) {
+            for (uint32_t m = 0; m < KNIGHT_MESH_COUNT; ++m) {
+                const nt_mesh_t mesh = (nt_mesh_t){nt_resource_get(knight_mesh_resource(m))};
+                const uint32_t offset = m < MIX_MESH_COUNT ? s_stress_frame.body_offset : s_stress_frame.clothes_offset;
+                nt_mesh_renderer_draw_skinned(mesh, s_mix_material, def_tex, s_stress_layout, buf, offset, s_stress_frame.visible);
+            }
+        }
     }
     nt_gfx_end_segment();
     s_stress_scene.draws = nt_gfx_draw_calls(&g_nt_gfx.counters) - draws_before;
@@ -3172,24 +3171,24 @@ static void frame(void) {
     bool got_gpu = false;
     if (stress_active) {
         uint64_t gpu_ns = 0;
-        if (nt_gfx_poll_segment_time_ns("stress_skinned", &gpu_ns)) {
+        while (nt_gfx_poll_segment_time_ns("stress_skinned", &gpu_ns)) {
             s_stress_scene.gpu_ms = (double)gpu_ns / 1000000.0;
             got_gpu = true;
-        } else if (!nt_gfx_is_gpu_timing_supported()) {
+        }
+        if (!got_gpu && !nt_gfx_is_gpu_timing_supported()) {
             s_stress_scene.gpu_ms = -1.0;
         }
     }
     const bool frames_ready = ready && (stress_active ? stress_ready() : ordering_ready());
 #ifndef NT_PLATFORM_WEB
-    if (stress_active && frames_ready && nt_example_frames_measuring()) {
+    if (stress_active && frames_ready && s_stress_frame.ready && nt_example_frames_measuring()) {
         const double joints_total = (double)s_stress_scene.visible * (double)s_stress_scene.skel->joint_count;
         const double entries_total = (double)s_stress_scene.palette_entries;
-        if (joints_total > 0.0) {
+        if (joints_total > 0.0 && entries_total > 0.0) {
             s_stress_scene.sum_sample_ns_j += (s_stress_scene.sample_ms * 1e6) / joints_total;
             s_stress_scene.sum_fk_ns_j += (s_stress_scene.fk_ms * 1e6) / joints_total;
-        }
-        if (entries_total > 0.0) {
             s_stress_scene.sum_pal_ns_e += (s_stress_scene.palette_ms * 1e6) / entries_total;
+            ++s_stress_scene.vis_frames;
         }
         s_stress_scene.sum_flush_ms += s_stress_scene.flush_ms;
         if (got_gpu) {
@@ -3199,12 +3198,13 @@ static void frame(void) {
         ++s_stress_scene.meas_frames;
         if (nt_example_frames_is_last()) {
             const double mf = (double)s_stress_scene.meas_frames;
+            const double vf = s_stress_scene.vis_frames > 0U ? (double)s_stress_scene.vis_frames : 1.0;
             const double gpu_avg = s_stress_scene.gpu_samples > 0U ? s_stress_scene.sum_gpu_ms / (double)s_stress_scene.gpu_samples : -1.0;
-            (void)printf("[stress] chars=%d passes=%d cull=%d small_vp=%d visible=%u culled=%u draws=%u instances=%u palettes=%u upload_bytes=%u occ=%.1f%% sample_ns_j=%.2f fk_ns_j=%.2f "
+            (void)printf("[stress] chars=%d passes=%d ring=%u cull=%d small_vp=%d visible=%u culled=%u draws=%u instances=%u palettes=%u upload_bytes=%u occ=%.1f%% sample_ns_j=%.2f fk_ns_j=%.2f "
                          "pal_ns_e=%.2f flush_ms=%.3f gpu_ms=%.3f\n",
-                         s_stress_scene.count, s_stress_scene.passes, (int)s_stress_scene.culling, (int)s_stress_scene.viewport_small, s_stress_scene.visible, s_stress_scene.culled,
-                         s_stress_scene.draws, s_stress_scene.instances, s_stress_scene.palettes, s_stress_scene.upload_bytes, (double)s_stress_scene.occupancy_pct,
-                         s_stress_scene.sum_sample_ns_j / mf, s_stress_scene.sum_fk_ns_j / mf, s_stress_scene.sum_pal_ns_e / mf, s_stress_scene.sum_flush_ms / mf, gpu_avg);
+                         s_stress_scene.count, s_stress_scene.passes, (unsigned)s_skeletal_gpu.texture_count, (int)s_stress_scene.culling, (int)s_stress_scene.viewport_small, s_stress_scene.visible,
+                         s_stress_scene.culled, s_stress_scene.draws, s_stress_scene.instances, s_stress_scene.palettes, s_stress_scene.upload_bytes, (double)s_stress_scene.occupancy_pct,
+                         s_stress_scene.sum_sample_ns_j / vf, s_stress_scene.sum_fk_ns_j / vf, s_stress_scene.sum_pal_ns_e / vf, s_stress_scene.sum_flush_ms / mf, gpu_avg);
             (void)fflush(stdout);
         }
     }
@@ -3285,9 +3285,8 @@ int main(int argc, char *argv[]) {
     gfx_desc.max_pipelines = 32;
     gfx_desc.max_buffers = 128;
     gfx_desc.max_textures = 16;
-    /* Worst frame: Stress, STRESS_MAX_PASSES passes of STRESS_MAX_CHARS * KNIGHT_MESH_COUNT skinned instances. */
-    gfx_desc.frame_capacity[NT_GFX_FRAME_VERTEX] =
-        (STRESS_MAX_PASSES * STRESS_MAX_CHARS * KNIGHT_MESH_COUNT * (uint32_t)sizeof(nt_skinned_mesh_instance_t)) + SKELETAL_SHOWCASE_UI_VERTEX_BYTES + SKELETAL_SHOWCASE_SHAPE_VERTEX_BYTES;
+    /* Worst frame: Stress direct instancing (2 bindings * STRESS_MAX_CHARS = 64 KiB, reused across passes). */
+    gfx_desc.frame_capacity[NT_GFX_FRAME_VERTEX] = (STRESS_MAX_CHARS * 2U * (uint32_t)sizeof(nt_skinned_mesh_instance_t)) + SKELETAL_SHOWCASE_UI_VERTEX_BYTES + SKELETAL_SHOWCASE_SHAPE_VERTEX_BYTES;
     gfx_desc.frame_capacity[NT_GFX_FRAME_INDEX] = SKELETAL_SHOWCASE_UI_INDEX_BYTES;
     nt_gfx_init(&gfx_desc);
     nt_http_init();
@@ -3302,9 +3301,9 @@ int main(int argc, char *argv[]) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
     /* Capacity counts every skeletal asset of the mounted packs: an NSKL and an NSKN per imported rig plus the clips. */
     nt_skeletal_assets_init(SKELETAL_ASSET_COUNT);
-    nt_resource_register_type(NT_ASSET_SKELETON, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skeleton, .deactivate = nt_skeletal_assets_deactivate_skeleton});
-    nt_resource_register_type(NT_ASSET_SKIN_BINDING, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skin_binding, .deactivate = nt_skeletal_assets_deactivate_skin_binding});
-    nt_resource_register_type(NT_ASSET_CLIP, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_clip, .deactivate = nt_skeletal_assets_deactivate_clip});
+    nt_resource_register_type(NT_ASSET_SKELETON, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skeleton, .deactivate = nt_skeletal_assets_deactivate});
+    nt_resource_register_type(NT_ASSET_SKIN_BINDING, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skin_binding, .deactivate = nt_skeletal_assets_deactivate});
+    nt_resource_register_type(NT_ASSET_CLIP, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_clip, .deactivate = nt_skeletal_assets_deactivate});
     nt_atlas_init();
     nt_material_init(&(nt_material_desc_t){.max_materials = 24});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
@@ -3372,7 +3371,13 @@ int main(int argc, char *argv[]) {
 #endif
 
     init_humanoid();
-    init_mesh_scene();
+    uint32_t ring = nt_example_arg_u32(argc, argv, "--ring", 1U);
+    if (ring < 1U) {
+        ring = 1U;
+    } else if (ring > NT_SKELETAL_GPU_MAX_TEXTURES) {
+        ring = NT_SKELETAL_GPU_MAX_TEXTURES;
+    }
+    init_mesh_scene((uint8_t)ring);
     ordering_reset();
     init_ui_styles();
     s_skinned_scene.player.rig = RIG_FOX;

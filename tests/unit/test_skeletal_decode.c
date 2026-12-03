@@ -176,7 +176,7 @@ void test_literal_wire_decodes_and_activates(void) {
     const nt_skeletal_clip_t *activated = nt_skeletal_assets_clip(publish_clip(id));
     memset(payload, 0xA5, sizeof(payload));
     check_blocks(activated);
-    nt_skeletal_assets_deactivate_clip(id);
+    nt_skeletal_assets_deactivate(id);
     free(storage);
 }
 

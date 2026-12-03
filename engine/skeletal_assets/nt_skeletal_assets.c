@@ -68,8 +68,8 @@ static void skl_check(const uint8_t *data, uint32_t size, NtSklHeader *out) {
      * parents, sibling contiguity, root chaining and the last root closing at
      * joint_count, and it is what makes FK's parent-before-child read safe.
      * Each subtree is popped once, so the walk is O(J) amortized. */
-    const uint16_t *parents = (const uint16_t *)(data + sizeof(NtSklHeader));
-    const uint16_t *ends = parents + out->joint_count;
+    const uint16_t *parents = (const uint16_t *)(data + NT_SKL_PARENT_OFFSET);
+    const uint16_t *ends = (const uint16_t *)(data + NT_SKL_SUBTREE_END_OFFSET(out->joint_count));
     uint32_t top = NT_SKELETAL_NO_PARENT;
     for (uint32_t j = 0; j < out->joint_count; ++j) {
         const uint16_t parent = parents[j];
@@ -105,8 +105,6 @@ uint32_t nt_skeletal_assets_activate_skeleton(const uint8_t *data, uint32_t size
     };
     return id;
 }
-
-void nt_skeletal_assets_deactivate_skeleton(uint32_t runtime_handle) { skel_release_slot(runtime_handle); }
 // #endregion
 
 // #region NSKN skin binding
@@ -135,8 +133,6 @@ uint32_t nt_skeletal_assets_activate_skin_binding(const uint8_t *data, uint32_t 
     };
     return id;
 }
-
-void nt_skeletal_assets_deactivate_skin_binding(uint32_t runtime_handle) { skel_release_slot(runtime_handle); }
 // #endregion
 
 // #region NANM clip
@@ -177,7 +173,7 @@ uint32_t nt_skeletal_assets_activate_clip(const uint8_t *data, uint32_t size) {
     return id;
 }
 
-void nt_skeletal_assets_deactivate_clip(uint32_t runtime_handle) { skel_release_slot(runtime_handle); }
+void nt_skeletal_assets_deactivate(uint32_t runtime_handle) { skel_release_slot(runtime_handle); }
 // #endregion
 
 // #region lifecycle and views

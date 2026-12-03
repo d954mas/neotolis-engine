@@ -1,6 +1,7 @@
 #ifndef NT_SKELETAL_FORMAT_H
 #define NT_SKELETAL_FORMAT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /*

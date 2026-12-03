@@ -964,25 +964,29 @@ typedef struct {
     bool force_grid;
 } real_bench_t;
 
-static void real_run_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t tracks, int stage, uint32_t frame) {
+static float real_stage_sample(const real_bench_t *rb, uint32_t chars_n, int stage, uint32_t idx) {
+    const uint32_t c = idx % chars_n;
+    const size_t jbase = (size_t)c * rb->skel->joint_count;
+    if (stage == 0) {
+        return rb->trk[jbase].t[0];
+    }
+    if (stage == 1) {
+        return rb->mixed[jbase].t[0];
+    }
+    if (stage == 2) {
+        return rb->model[jbase].r[0][3];
+    }
+    return rb->pal[(size_t)c * rb->skin->palette_count].r[0][3];
+}
+
+static void real_run_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t tracks, int stage, const double *sample_times) {
     const uint16_t jn = rb->skel->joint_count;
     if (stage == 0) {
         for (uint16_t t = 0; t < tracks; ++t) {
             const nt_skeletal_clip_t *clip = rb->clips[t];
-            const uint32_t intervals = clip->sample_count > 1U ? (clip->sample_count - 1U) : 1U;
-            const double step = clip->duration / (double)intervals;
+            const double *times = &sample_times[(size_t)t * chars_n];
             for (uint32_t c = 0; c < chars_n; ++c) {
-                double tm;
-                if (rb->force_grid) {
-                    const uint32_t idx = (frame + c + t) % clip->sample_count;
-                    tm = (idx == intervals) ? clip->duration : ((double)idx * step);
-                } else {
-                    /* Guaranteed interior fractional time (0.20..0.80 of a grid interval): never snaps to u==0/1. */
-                    const uint32_t idx = (frame + c + (t * 7U)) % intervals;
-                    const double frac = 0.23 + (0.51 * ((double)((c * 31U + frame * 13U + t * 17U) & 1023U) / 1024.0));
-                    tm = ((double)idx + frac) * step;
-                }
-                nt_skeletal_sample(clip, tm, &rb->trk[(((size_t)t * chars_n) + c) * jn]);
+                nt_skeletal_sample(clip, times[c], &rb->trk[(((size_t)t * chars_n) + c) * jn]);
             }
         }
     } else if (stage == 1) {
@@ -1007,21 +1011,49 @@ static void real_run_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t tr
     }
 }
 
-static pct_t real_time_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t tracks, int stage) {
-    /* Warm-up full chain so caches and inputs are valid. */
-    real_run_stage(rb, chars_n, tracks, 0, 0U);
-    if (tracks > 1U) {
-        real_run_stage(rb, chars_n, tracks, 1, 0U);
+static void real_fill_sample_times(const real_bench_t *rb, uint32_t chars_n, uint16_t tracks, uint32_t seed, double *out_times) {
+    for (uint16_t t = 0; t < tracks; ++t) {
+        const nt_skeletal_clip_t *clip = rb->clips[t];
+        const uint32_t intervals = clip->sample_count > 1U ? (clip->sample_count - 1U) : 1U;
+        const double step = clip->duration / (double)intervals;
+        double *times = &out_times[(size_t)t * chars_n];
+        for (uint32_t c = 0; c < chars_n; ++c) {
+            if (rb->force_grid) {
+                const uint32_t idx = (seed + c + t) % clip->sample_count;
+                times[c] = (idx == intervals) ? clip->duration : ((double)idx * step);
+            } else {
+                /* Guaranteed interior fractional time (0.23..0.74 of a grid interval): never snaps to u==0/1. */
+                const uint32_t idx = (seed + c + (t * 7U)) % intervals;
+                const double frac = 0.23 + (0.51 * ((double)((c * 31U + seed * 13U + t * 17U) & 1023U) / 1024.0));
+                times[c] = ((double)idx + frac) * step;
+            }
+        }
     }
-    real_run_stage(rb, chars_n, tracks, 2, 0U);
-    real_run_stage(rb, chars_n, tracks, 3, 0U);
+}
 
+static pct_t real_time_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t tracks, int stage) {
+    double *sample_times = (double *)malloc((size_t)tracks * chars_n * sizeof(double));
+    if (sample_times == NULL) {
+        abort();
+    }
+    real_fill_sample_times(rb, chars_n, tracks, 0U, sample_times);
+
+    /* Warm-up full chain so caches and inputs are valid. */
+    real_run_stage(rb, chars_n, tracks, 0, sample_times);
+    if (tracks > 1U) {
+        real_run_stage(rb, chars_n, tracks, 1, sample_times);
+    }
+    real_run_stage(rb, chars_n, tracks, 2, sample_times);
+    real_run_stage(rb, chars_n, tracks, 3, sample_times);
+
+    static volatile float s_real_sink;
     uint32_t probe = 1U;
     double per = 0.0;
     while (probe <= 10000000U) {
         const double c0 = get_time_sec();
         for (uint32_t f = 0; f < probe; ++f) {
-            real_run_stage(rb, chars_n, tracks, stage, f);
+            real_run_stage(rb, chars_n, tracks, stage, sample_times);
+            s_real_sink += real_stage_sample(rb, chars_n, stage, f);
         }
         const double cal = get_time_sec() - c0;
         if (cal >= 0.001) {
@@ -1035,24 +1067,19 @@ static pct_t real_time_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t 
     const double denom = (double)batch * (double)chars_n * denom_unit;
 
     double reps[REAL_REPS];
-    static volatile float s_real_sink;
     for (int r = 0; r < REAL_REPS; ++r) {
+        if (stage == 0) {
+            real_fill_sample_times(rb, chars_n, tracks, (uint32_t)r * 19U, sample_times);
+        }
         const double t0 = get_time_sec();
         for (uint32_t f = 0; f < batch; ++f) {
-            real_run_stage(rb, chars_n, tracks, stage, f + ((uint32_t)r * 19U));
+            real_run_stage(rb, chars_n, tracks, stage, sample_times);
+            s_real_sink += real_stage_sample(rb, chars_n, stage, f + (uint32_t)r);
         }
         const double elapsed = get_time_sec() - t0;
         reps[r] = (elapsed * 1e9) / denom;
-        if (stage == 0) {
-            s_real_sink += rb->trk[0].t[0];
-        } else if (stage == 1) {
-            s_real_sink += rb->mixed[0].t[0];
-        } else if (stage == 2) {
-            s_real_sink += rb->model[0].r[0][3];
-        } else {
-            s_real_sink += rb->pal[0].r[0][3];
-        }
     }
+    free(sample_times);
     return compute_pcts(reps);
 }
 

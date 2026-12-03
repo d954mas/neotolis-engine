@@ -283,8 +283,13 @@ Controls:
   evaluates one pose (`sample → FK`), and builds two palettes (body + clothes)
   into the shared `2048 × 64` RGBA32F dynamic palette texture (16 palettes/row →
   1,024 palettes max = 512 two-binding characters).
-- `Passes` (`1..3`, default 1): submits the same draw list P times after a
-  single `nt_skeletal_gpu_flush()` to measure multi-pass upload reuse.
+- `Passes` (`1..3`, default 1): submits the same direct-instanced draws P times
+  after a single `nt_skeletal_gpu_flush(&gpu)` to measure multi-pass upload and
+  instance-buffer reuse (all 6 body meshes share one `visible`-instance block
+  and both clothes meshes share a second, packed once via `nt_gfx_frame_alloc`
+  and drawn with `nt_mesh_renderer_draw_skinned` — 64 KiB max vs 768 KiB with
+  per-entity `draw_list_skinned`, cutting vertex-buffer upload bytes by 82% and
+  GL calls by 54% at 3 passes).
 - `Radius culling`: single-clip frustum sphere test (`(r_joints + max(reach) * s_max)
   * (1 + 4/255)`) before `sample`/`FK`/`palette` work; culled characters
   advance only their lightweight track clock.
@@ -296,8 +301,8 @@ framework): visible/culled counts, separate `Sample`, `FK`, `Pal` (with `ns/j`
 and `ns/e`), `Flush`, `GPU skinned` segment time, draws, instances, palette
 count, upload bytes, row occupancy, and resident staging+texture memory. Native
 CLI flags for scripted runs: `--scene stress --frames N --chars C --passes P
---cull 0|1 --viewport-small 0|1` (prints one steady-state summary line at the
-end of the `--frames` window).
+--ring 1|2|3 --cull 0|1 --viewport-small 0|1` (prints one steady-state summary
+line at the end of the `--frames` window).
 
 ## Shell
 
@@ -504,8 +509,7 @@ and `mix` stay mostly scalar (input for #492).
 
 Imported Knight (`41J`, 2 bindings, 8 meshes = 4,276 verts / 14,136 indices per
 char), shared `2048 × 64` RGBA32F palette texture (2.0 MiB staging + 2.0 MiB GPU
-texture = 4.0 MiB total; stage-separated loops with 4 `nt_time_now()` calls per
-frame, 180 measured frames after warm-up):
+texture = 4.0 MiB total; 180 measured frames after warm-up):
 
 | Chars | Passes | Viewport | Draws | Instances | Palettes | Upload B (`occ`) | Sample / FK / Pal | Flush | GPU skinned | Frame |
 | ---: | ---: | :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: |
@@ -516,24 +520,30 @@ frame, 180 measured frames after warm-up):
 | 512 | 1 | `16×16` | 8 | 4,096 | 1,024 | 2,097,152 B (96.1%) | 2.25 / 10.61 / 2.80 | 0.433 ms | 0.531 ms | 0.951 ms |
 | 512 | 3 | `16×16` | 24 | 12,288 | 1,024 | 2,097,152 B (96.1%) | 2.31 / 10.04 / 2.90 | 1.264 ms | 1.438 ms | 1.864 ms |
 
-- **Separate finding (tracked in #925):** `nt_skeletal_gpu_flush` uploads into
-  one single-buffered `RGBA32F` texture via `glTexSubImage2D`. At `512` chars
-  (`2.0 MiB` upload), increasing passes from 1 to 3 (identical upload size!)
-  raised CPU `Flush` time from `0.468 ms` to `1.204 ms` (+2.6×) because the
-  driver stalls waiting for the previous frame's GPU draws on the same texture
-  before overwriting it. Double/ring-buffered palette textures are tracked in
-  #925.
+- **Direct instancing vs `draw_list_skinned`:** switching `Stress` from 4,096
+  per-mesh ECS entities to 2 shared `nt_gfx_frame_alloc` instance blocks drawn
+  with `nt_mesh_renderer_draw_skinned` cut 3-pass `buffer_bytes` from `881,650`
+  to `161,016 B` (−82%), `frame_peak` from `867,200` to `146,480 B` (−83%), and
+  total GL calls from `263` to `120` (−54%), while tiling pose workspaces to 32
+  characters cut static `.bss` from `2.06 MiB` to `135 KiB`.
+- **Texture ring finding (tracked in #925):** `nt_skeletal_gpu_desc_t.texture_count`
+  (`1..3`, default `1`) now supports ring-buffered palette textures over one
+  shared CPU staging buffer (`--ring 1|2|3`). On GPU-bound native OpenGL
+  (`512` chars / 3 passes), `ring=1/2/3` all tracked `gpu_ms` closely due to
+  driver swapchain backpressure rather than single-texture hazard alone; WebGL2
+  and mobile driver behavior remain tracked in #925.
 
 ### Skinning vertex shader A/B decision (`assets/shaders/common/skin.glsl`)
 
-Four variants compared on 512 Knight body+clothes characters = 4,096 instances
+Five variants compared on 512 Knight body+clothes characters = 4,096 instances
 = 6.57M skinned vertices across 3 passes (ABBA windows, 30 warm-up + 30
 measured frames per window; vertex-bound verified by `16×16` vs full viewport
 and `p=1/2/3` linear scaling):
 
 - `V0`: branch-free 2-fetch (always reads `a_skin_frames.xy` and `.zw`, lerps by `a_skin_alpha`).
-- `V1` (**shipped**): single program with `if (a_skin_alpha == 0.0)` around the 4-joint blend (12 fetches on `alpha == 0`, 24 fetches on `alpha != 0`).
+- `V1`: single program with `if (a_skin_alpha == 0.0)` around the 4-joint `mat4x3` blend (12 fetches on `alpha == 0`, 24 fetches on `alpha != 0`).
 - `V1b`: factored `m0`, early return on `a_skin_alpha == 0.0`, else `m1` + lerp.
+- `V1d` (**shipped**): algebraically identical bilinear 3-`vec4` row accumulation (`r0, r1, r2` over `frame0`, then `if (a_skin_alpha != 0.0)` scale by `1 - a_skin_alpha` + accumulate `frame1` with `a_weights * a_skin_alpha`, single final `mat4x3` transpose) — eliminates the 8 B Mali-G76 stack spill of `V1` and lowers both shortest- and longest-path static cycles.
 - `V2`: throwaway 1-fetch control (upper bound of a dedicated second program).
 
 **Static analysis (`malioc` Mali-G76 r0p0 Bifrost + Chromium `WEBGL_debug_shaders` ANGLE D3D11 `vs_5_0`):**
@@ -541,9 +551,10 @@ and `p=1/2/3` linear scaling):
 | Variant | Mali-G76 Regs (occ) | Stack spill | Shortest `A / LS / T` (bound) | Longest `A / LS / T` (bound) | ANGLE HLSL lowering |
 | :--- | :--- | ---: | :--- | :--- | :--- |
 | `V0` (2-fetch) | 64 (50%) | 0 B | `9.30 / 8.00 / 12.00` (`T=12.0`) | `9.30 / 8.00 / 12.00` (`T=12.0`) | 0 `if`, `textures2D[].Load()` |
-| `V1` (`if alpha==0`) | 64 (50%) | 8 B | `5.63 / 8.00 / 6.00` (`LS=8.0`, **−33%**) | `9.47 / 12.00 / 12.00` (`LS,T=12.0`) | preserves `if (_a_skin_alpha == 0.0)` |
+| `V1` (`if alpha==0`) | 64 (50%) | 8 B | `5.63 / 8.00 / 6.00` (`LS=8.0`, −33%) | `9.47 / 12.00 / 12.00` (`LS,T=12.0`) | preserves `if (_a_skin_alpha == 0.0)` |
 | `V1b` (factored) | 64 (50%) | 4 B | `5.63 / 10.00 / 6.00` (`LS=10.0`, −17%) | `9.47 / 12.00 / 12.00` (`LS,T=12.0`) | preserves `if (_a_skin_alpha == 0.0)` |
-| `V2` (1-fetch) | 64 (50%) | 0 B | `5.37 / 7.00 / 6.00` (`LS=7.0`, **−42%**) | `5.37 / 7.00 / 6.00` (`LS=7.0`) | 0 `if`, `textures2D[].Load()` |
+| **`V1d` (3-`vec4`, shipped)** | **64 (50%)** | **0 B** | **`5.53 / 8.00 / 6.00` (`LS=8.0`, −33%)** | **`8.50 / 8.00 / 12.00` (`T=12.0`)** | preserves `if (_a_skin_alpha != 0.0)` |
+| `V2` (1-fetch) | 64 (50%) | 0 B | `5.37 / 7.00 / 6.00` (`LS=7.0`, −42%) | `5.37 / 7.00 / 6.00` (`LS=7.0`) | 0 `if`, `textures2D[].Load()` |
 
 **Dynamic ABBA medians (3 passes, 6.57M skinned vertices/frame; RTX 4080 = `GL_TIME_ELAPSED` GPU segment, Intel UHD WebGL2 = `requestAnimationFrame` wall frame time):**
 
@@ -598,13 +609,13 @@ Emscripten 7.0.0, `Release`, no LTO, `NT_ASSERT_MODE=1` TRAP,
 
 | Target | Included modules | Raw `.wasm` | `.wasm.gz` | Delta vs `skeletal_none` (raw / gz) | Verified absent symbols |
 | :--- | :--- | ---: | ---: | ---: | :--- |
-| `skeletal_none` | ordinary `nt_mesh_renderer` baseline | 15,641 B | 7,932 B | — | all `nt_skeletal*`, `nt_skin_*`, `draw_list_skinned` |
-| `skeletal_cpu` | headless `nt_skeletal` only | 16,730 B | 8,020 B | (no gfx/renderer) | `nt_resource_*`, `nt_gfx_*`, `skeletal_assets/gpu/bank`, `skin_comp` |
-| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,145 B | 11,588 B | **+7,504 B / +3,656 B** | `nt_skeletal_bank_*` |
+| `skeletal_none` | ordinary `nt_mesh_renderer` baseline | 15,641 B | 7,932 B | — | all `nt_skeletal*`, `nt_skin_*`, `nt_skinned_*`, `draw*_skinned` |
+| `skeletal_cpu` | headless `nt_skeletal` only | 16,730 B | 8,020 B | (no gfx/renderer) | `nt_resource_*`, `nt_gfx_*`, `nt_mesh_renderer_*`, `skeletal_assets/gpu/bank`, `skin_comp` |
+| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,434 B | 11,723 B | **+7,793 B / +3,791 B** | `nt_skeletal_bank_*` |
 | `skeletal_baked_render` | bank + skinned renderer (no CPU mix/GPU) | 23,103 B | 11,581 B | **+7,462 B / +3,649 B** | `nt_skeletal_gpu_*`, `nt_skeletal_assets_*`, `mix`/`override`/`clip_decode` |
-| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 26,013 B | 13,028 B | **+10,372 B / +5,096 B** | — |
+| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 26,300 B | 13,177 B | **+10,659 B / +5,245 B** | — |
 
 Per-module raw WASM code bytes from `skeletal_full.map`: `libnt_skeletal.a`
 6,045 B, `libnt_skeletal_bank.a` 2,553 B, `libnt_skinned_mesh_renderer.a`
-2,540 B, `libnt_skeletal_assets.a` 1,272 B, `libnt_skeletal_gpu.a` 744 B,
+2,540 B, `libnt_skeletal_assets.a` 1,271 B, `libnt_skeletal_gpu.a` 1,059 B,
 `libnt_skin_comp.a` 501 B.
