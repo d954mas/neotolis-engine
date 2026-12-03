@@ -1,11 +1,10 @@
 # Frames over a native file (frame 0) and a web file (frames 1, 2): a row click selects the frame, a double-click
 # or Enter opens it in Commands; every frame switch and page switch is a jump.
 expect page=frames frame=0 back=0
-# A table row by its frame cell. "5" first shows there; with frame 5 current, "6" shows first on the tracks (three)
-# and as frame 5's GL calls.
-click 5
+# A table row by its cell in the frame column.
+click 5 col frame
 expect page=frames frame=1 back=1
-dbl 6 5
+dbl 6 col frame
 expect page=commands frame=2 back=3
 key alt+left
 expect page=frames frame=2
@@ -21,7 +20,7 @@ key ctrl+right
 expect frame=1
 click >
 expect frame=2
-click < 2
+click <
 expect frame=1 back=6
 
 # Tabs are jumps; B sets the base on any page.

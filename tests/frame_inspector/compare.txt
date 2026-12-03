@@ -3,13 +3,13 @@
 expect page=compare frame=0 base=1 back=0
 
 # A B link opens the record in Commands on this frame.
-click @197 2
+click @197 col @B
 expect page=commands frame=0 selected=@197 back=1
 key alt+left
 expect page=compare frame=0 back=0
 
 # An A link opens frame A, which becomes the current frame; Back returns to B.
-click @197
+click @197 col @A
 expect page=commands frame=1 selected=@197 base=1 back=1
 key alt+left
 expect page=compare frame=0 base=1

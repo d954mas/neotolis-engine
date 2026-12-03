@@ -429,6 +429,8 @@ if(NOT EMSCRIPTEN)
             # A step the bot cannot run fails the run: the message names the file and line.
             nt_frame_inspector_script(fails ${_fi_native} --page commands)
             set_tests_properties(test_frame_inspector_fails_native PROPERTIES PASS_REGULAR_EXPRESSION "fails.txt:3: click draws: unexpected word 0")
+            nt_frame_inspector_script(ambiguous ${_fi_native} --select 204)
+            set_tests_properties(test_frame_inspector_ambiguous_native PROPERTIES PASS_REGULAR_EXPRESSION "ambiguous.txt:2: 2 labels \"@204\": pick one")
         endif()
         add_test(NAME test_frame_inspector_monkey_native COMMAND frame_inspector ${_fi_native} ${_fi_web} ${_fi_web_skeletal} --monkey 10 846)
         set_tests_properties(test_frame_inspector_monkey_native PROPERTIES TIMEOUT 120 RESOURCE_LOCK gl_display LABELS display)

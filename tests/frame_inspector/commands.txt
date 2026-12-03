@@ -74,16 +74,16 @@ expect draws=1 back=10
 # Steps, Home/End and folds are no jumps; a click on the selected row is no jump either.
 key esc
 expect draws=0 back=11
-click @204
+click @204 1
 expect selected=@204 back=12
-click @204
+click @204 1
 expect back=12
 key down
 expect selected=@664 back=12
 # (@664 is the GL draw call inside @204)
 
 # Shift+click selects a range; the click is a jump.
-click @204
+click @204 1
 click @664 shift
 expect selected=@664 anchor=@204 back=14
 
@@ -105,7 +105,7 @@ expect selected=@224
 # The status line says what a click on the hovered item does.
 hover draws
 expect status~"click: show only draws"
-hover @224
+hover @224 1
 expect status~"double-click or Enter: @223"
 
 # Home/End and a fold are steps too.

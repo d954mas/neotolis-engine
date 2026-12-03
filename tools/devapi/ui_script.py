@@ -4,10 +4,13 @@
 
 One step per line; a line that starts with # is a comment; "quotes" keep spaces inside a word:
 
-  click TEXT [N] [shift]   click the N-th (from 1) visible label whose text is TEXT or starts with TEXT and a space
-  dbl TEXT [N]             a double-click on it
-  hover TEXT [N]           move the mouse over it
-  absent TEXT              no visible label starts with TEXT
+  click TEXT [N] [row R] [col C] [shift]
+                           click the visible label whose text is TEXT, else that starts with TEXT and a space;
+                           row R / col C keep the ones that overlap the row / column of the one label R / C;
+                           more than one left fails, unless N picks the N-th (from 1) in tree order
+  dbl TEXT [N] [row R] [col C]     a double-click on it
+  hover TEXT [N] [row R] [col C]   move the mouse over it
+  absent TEXT              no visible label is TEXT or starts with TEXT and a space
   key [alt+][ctrl+][shift+]NAME   press and release (NAME: a letter, left, right, up, down, enter, esc,
                            backspace, home, end, pgup, pgdn, tab)
   type TEXT                type ASCII text
@@ -40,36 +43,71 @@ class _Runner:
     def fail(self, message: str) -> None:
         raise AssertionError(f"{self.path}:{self.line}: {message}")
 
-    def hits(self, target: str) -> list:
-        nodes = self.client.ui_tree()["nodes"]
-        return [n for n in nodes if n["visible"] and (n["text"] == target or n["text"].startswith(target + " "))]
+    @staticmethod
+    def match(nodes: list, text: str) -> list:
+        """Labels that are TEXT; when none is, labels that start with TEXT and a space."""
+        exact = [n for n in nodes if n["text"] == text]
+        return exact or [n for n in nodes if n["text"].startswith(text + " ")]
 
-    def find(self, target: str, nth: int) -> dict:
+    def pick(self, t: dict):
+        """(the label's bounds, None) for this tree, or (None, why not)."""
+        nodes = [n for n in self.client.ui_tree()["nodes"] if n["visible"]]
+        found = self.match(nodes, t["text"])
+        for axis, size, anchor in t["scope"]:
+            anchors = self.match(nodes, anchor)
+            if len(anchors) != 1:
+                return None, f'{len(anchors)} labels "{anchor}" to align with, not one'
+            a = anchors[0]["bounds"]
+            found = [n for n in found if n["bounds"][axis] < a[axis] + a[size] and a[axis] < n["bounds"][axis] + n["bounds"][size]]
+        if t["nth"] is None and len(found) > 1:
+            return None, f'{len(found)} labels "{t["text"]}": pick one with N, row or col'
+        nth = t["nth"] or 1
+        if len(found) < nth:
+            return None, f'no visible label "{t["text"]}" (#{nth}): {len(found)} shown'
+        return found[nth - 1]["bounds"], None
+
+    def find(self, t: dict) -> dict:
         """The label's center once it shows and its bounds held still between two frames."""
-        last = None
+        last, why = None, ""
         for _ in range(_SETTLE):
-            found = self.hits(target)
-            node = found[nth - 1]["bounds"] if len(found) >= nth else None
+            node, why = self.pick(t)
             if node is not None and node == last:
                 return {"x": node["x"] + node["w"] / 2, "y": node["y"] + node["h"] / 2}
             last = node
             self.client.wait_frames(1)
-        if last is None:
-            self.fail(f'no visible label "{target}" (#{nth}): {len(found)} shown')
-        self.fail(f'label "{target}" (#{nth}) still moves after {_SETTLE} frames')
+        self.fail(why or f'label "{t["text"]}" still moves after {_SETTLE} frames')
 
-    def target(self, cmd: str, words: list, shift_ok: bool):
+    def aim(self, t: dict) -> dict:
+        """Move the mouse onto the label, and its center once a frame later it is still there: a late resize of
+        the window moves every label after it held still."""
+        at = self.find(t)
+        for _ in range(_SETTLE):
+            self.client.result("input.move", at)
+            self.client.wait_frames(1)
+            again = self.find(t)
+            if again == at:
+                return at
+            at = again
+        self.fail(f'label "{t["text"]}" moves away from the mouse')
+
+    def target(self, cmd: str, words: list, shift_ok: bool) -> dict:
         if not words:
             self.fail(f"{cmd} needs a text")
-        text, nth, shift = words[0], 1, False
-        for word in words[1:]:
+        t = {"text": words[0], "nth": None, "shift": False, "scope": []}
+        rest = iter(words[1:])
+        for word in rest:
             if shift_ok and word == "shift":
-                shift = True
+                t["shift"] = True
             elif word.isdigit() and int(word) >= 1:
-                nth = int(word)
+                t["nth"] = int(word)
+            elif word in ("row", "col"):
+                anchor = next(rest, None)
+                if anchor is None:
+                    self.fail(f"{cmd} {t['text']}: {word} needs a text")
+                t["scope"].append(("y", "h", anchor) if word == "row" else ("x", "w", anchor))
             else:
-                self.fail(f"{cmd} {text}: unexpected word {word}")
-        return text, nth, shift
+                self.fail(f"{cmd} {t['text']}: unexpected word {word}")
+        return t
 
     def click(self, at: dict) -> None:
         self.client.ui_click(at)
@@ -103,35 +141,34 @@ class _Runner:
                 self.fail(f"unknown expect key {key}")
             actual = str(state[key])
             if (want not in actual) if op == "~" else (actual != want):
-                self.fail(f'expected {key}{op}{want}, got "{actual}"')
+                self.fail(f'expected {key}{op}{want}, got "{actual}" (status: {state.get("status", "")})')
 
     def step(self, words: list) -> None:
         cmd, args = words[0], words[1:]
         if cmd == "expect":
             self.expect(args)
         elif cmd == "click":
-            text, nth, shift = self.target(cmd, args, True)
-            at = self.find(text, nth)
-            if shift:  # held through the release, which is the click
+            t = self.target(cmd, args, True)
+            at = self.aim(t)
+            if t["shift"]:  # held through the release, which is the click
                 self.client.key("LSHIFT", down=True)
             self.click(at)
-            if shift:
+            if t["shift"]:
                 self.client.key("LSHIFT", down=False)
                 self.client.wait_frames(1)
         elif cmd == "dbl":
-            text, nth, _ = self.target(cmd, args, False)
-            at = self.find(text, nth)
+            at = self.aim(self.target(cmd, args, False))
             self.client.ui_click(at)
             self.client.wait_frames(2)
             self.click(at)
         elif cmd == "hover":
-            text, nth, _ = self.target(cmd, args, False)
-            self.client.result("input.move", self.find(text, nth))
-            self.client.wait_frames(2)  # the hovered item says its hint the frame after
+            self.aim(self.target(cmd, args, False))
+            self.client.wait_frames(1)  # the hovered item says its hint the frame after
         elif cmd == "absent":
-            text, _, _ = self.target(cmd, args, False)
-            if self.hits(text):
-                self.fail(f'label "{text}" is shown')
+            if len(args) != 1:
+                self.fail("absent needs one TEXT")
+            if self.match([n for n in self.client.ui_tree()["nodes"] if n["visible"]], args[0]):
+                self.fail(f'label "{args[0]}" is shown')
         elif cmd == "key":
             self.key(args)
         elif cmd == "type":

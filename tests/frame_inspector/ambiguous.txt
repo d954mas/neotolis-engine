@@ -1,0 +1,2 @@
+# Two visible labels show @204 (its tree row and the panel title): a click must say which, so the run fails.
+click @204

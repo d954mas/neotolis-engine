@@ -36,7 +36,7 @@ key shift+down
 key shift+down
 key shift+down
 expect selected=@224 anchor=@204
-click 3
+click 3 1
 expect filter="draw requests in the rows of @204..@224" range=set draws=0 rows=3
 key alt+left
 expect range=none draws=1 anchor=@204

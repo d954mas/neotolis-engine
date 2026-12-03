@@ -10,8 +10,8 @@ click "38 merged"
 expect page=commands filter="38 merged into the previous draw (no GL call)" rows=38
 key alt+left
 
-# A number of the numbers section: draw requests (the third "47": a card line and a sentence come first).
-click 47 3
+# A number of the numbers section, on the row it counts.
+click 47 row "draw requests (ACCEPTED or CACHE)"
 expect page=commands filter="draw requests (ACCEPTED or CACHE)" rows=47
 key alt+left
 
@@ -31,8 +31,9 @@ key alt+right
 expect page=commands rows=38 filter="38 merged into the previous draw (no GL call)"
 key alt+left
 
-# A zero is no link: hovering it says nothing; a hovered link says what it filters.
-hover 0
+# A zero is no link: hovering it (the zero card beside the upload card) says nothing; a hovered link says what it
+# filters.
+hover 0 row "91.8 KiB"
 expect hint=
 hover "GL draw calls"
 expect status~"click: show its 9 records in Commands"
