@@ -9,20 +9,22 @@
 # it up automatically; engine library targets that expose test surface
 # get it explicitly so their compilation matches.
 
+# Portable gfx fake used by both native unit tests and Emscripten Node unit tests.
+add_library(nt_gfx_fake STATIC
+    ../engine/graphics/nt_gfx.c
+    ../engine/graphics/nt_gfx_frame.c
+    unit/test_helpers/nt_gfx_fake.c
+)
+target_include_directories(nt_gfx_fake PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+target_link_libraries(nt_gfx_fake PUBLIC nt_core nt_pool nt_hash nt_gfx_interface nt_log_interface nt_basisu_transcoder_interface nt_meshwire_interface)
+target_compile_definitions(nt_gfx_fake PRIVATE NT_LOG_DOMAIN_DEFAULT="gfx_fake" NT_TEST_ACCESS)
+nt_set_warning_flags(nt_gfx_fake)
+nt_set_sanitizer_flags(nt_gfx_fake)
+
 if(NOT EMSCRIPTEN)
     # Tests-wide define + engine libs that have a test surface. New module
     # with test surface? Add its target name to NT_TEST_ACCESS_LIBS below.
     add_compile_definitions(NT_TEST_ACCESS)
-    add_library(nt_gfx_fake STATIC
-        ../engine/graphics/nt_gfx.c
-        ../engine/graphics/nt_gfx_frame.c
-        unit/test_helpers/nt_gfx_fake.c
-    )
-    target_include_directories(nt_gfx_fake PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/unit")
-    target_link_libraries(nt_gfx_fake PUBLIC nt_core nt_pool nt_hash nt_gfx_interface nt_log_interface nt_basisu_transcoder_interface nt_meshwire_interface)
-    target_compile_definitions(nt_gfx_fake PRIVATE NT_LOG_DOMAIN_DEFAULT="gfx_fake")
-    nt_set_warning_flags(nt_gfx_fake)
-    nt_set_sanitizer_flags(nt_gfx_fake)
     set(NT_TEST_ACCESS_LIBS
         nt_atlas nt_ui nt_ui_rich nt_gfx nt_gfx_fake nt_font nt_text_renderer
         nt_resource nt_sprite_renderer nt_mesh_renderer nt_debug_overlay
@@ -480,7 +482,7 @@ if(NOT EMSCRIPTEN)
     nt_setup_test_target(test_shape_renderer_native)
     set_property(TEST test_shape_renderer_native APPEND PROPERTY LABELS native)
 
-    add_executable(test_skinned_mesh_renderer_native unit/test_skinned_mesh_renderer_native.c)
+    add_executable(test_skinned_mesh_renderer_native unit/test_skinned_mesh_renderer_native.c unit/test_helpers/nt_skin_native_fixture.c)
     target_link_libraries(test_skinned_mesh_renderer_native PRIVATE
         nt_skinned_mesh_renderer nt_render nt_gfx nt_basisu_transcoder_stub
         nt_window nt_input nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
@@ -488,8 +490,20 @@ if(NOT EMSCRIPTEN)
         nt_log unity glad nt_meshwire_stub
     )
     target_compile_definitions(test_skinned_mesh_renderer_native PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_include_directories(test_skinned_mesh_renderer_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     nt_setup_test_target(test_skinned_mesh_renderer_native WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_property(TEST test_skinned_mesh_renderer_native APPEND PROPERTY LABELS native)
+
+    add_executable(test_skeletal_bank_native unit/test_skeletal_bank_native.c unit/test_helpers/nt_skin_native_fixture.c)
+    target_link_libraries(test_skeletal_bank_native PRIVATE
+        nt_skeletal_bank nt_skinned_mesh_renderer nt_render nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
+        nt_drawable_comp nt_skin_comp nt_material nt_resource nt_hash nt_gfx nt_basisu_transcoder_stub
+        nt_window nt_input nt_http_stub nt_fs_stub nt_log unity glad nt_meshwire_stub
+    )
+    target_compile_definitions(test_skeletal_bank_native PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_include_directories(test_skeletal_bank_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+    nt_setup_test_target(test_skeletal_bank_native WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_property(TEST test_skeletal_bank_native APPEND PROPERTY LABELS native)
 
     add_executable(test_sprite_renderer_native unit/test_sprite_renderer_native.c unit/test_helpers/ui_atlas.c)
     target_link_libraries(test_sprite_renderer_native PRIVATE
@@ -1734,6 +1748,27 @@ if(EMSCRIPTEN)
 else()
     target_link_libraries(test_skeletal_decode PRIVATE nt_fs_stub)
     nt_setup_test_target(test_skeletal_decode)
+endif()
+
+# Runtime-baked matrix banks (FP32/FP16 bake, lookup, R6 rebake, context loss) on native and Node/WASM.
+add_executable(test_skeletal_bank unit/test_skeletal_bank.c unit/test_helpers/nt_assert_trap.c)
+target_include_directories(test_skeletal_bank PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+target_link_libraries(test_skeletal_bank PRIVATE nt_skeletal_bank nt_half nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_log_stub unity)
+if(EMSCRIPTEN)
+    target_compile_definitions(test_skeletal_bank PRIVATE NT_TEST_ACCESS)
+    nt_set_warning_flags(test_skeletal_bank)
+    nt_set_sanitizer_flags(test_skeletal_bank)
+    set_target_properties(test_skeletal_bank PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/build/tests/${NT_PRESET_NAME}"
+    )
+    target_link_options(test_skeletal_bank PRIVATE "SHELL:-sENVIRONMENT=node")
+    if(NT_NODE_EXECUTABLE)
+        add_test(NAME test_skeletal_bank COMMAND "${NT_NODE_EXECUTABLE}" "$<TARGET_FILE:test_skeletal_bank>")
+    else()
+        message(STATUS "Node.js not found; skipping CTest registration for test_skeletal_bank")
+    endif()
+else()
+    nt_setup_test_target(test_skeletal_bank)
 endif()
 
 # Crash output survives on EVERY test exe, incl. raw add_executable targets

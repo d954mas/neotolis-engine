@@ -66,6 +66,10 @@ uint16_t nt_gfx_fake_last_pass_height(void);
 nt_pass_desc_t nt_gfx_fake_last_pass_desc(void);
 nt_clear_desc_t nt_gfx_fake_last_clear_desc(void);
 nt_texture_desc_t nt_gfx_fake_last_texture_desc(void);
+/* Opt-in copy of the base-level pixels handed to the last create_texture; freed by nt_gfx_fake_reset. */
+void nt_gfx_fake_capture_texture_data(bool enabled);
+const void *nt_gfx_fake_last_texture_data(void);
+size_t nt_gfx_fake_last_texture_data_size(void);
 /* Desc of the last buffer create the backend saw, failed ones included; pointers are borrowed. */
 nt_buffer_desc_t nt_gfx_fake_last_buffer_desc(void);
 /* Texture backends passed to the last render-target create; 0 = absent. */

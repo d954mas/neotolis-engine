@@ -65,37 +65,6 @@ void nt_skin_palette_build(const nt_skin_binding_t *binding, const nt_skeletal_m
 // #endregion
 
 // #region clip sampling
-/* Grid interval holding time: index i and interpolant u in [0, 1]. A time that
- * lands on the grid yields u == 0, or u == 1 at the very end, which the caller
- * turns into an exact copy of a stored sample. */
-static uint32_t nt_skeletal_grid_index(double time, double inv_step, uint32_t sample_count, float *out_u) {
-    NT_ASSERT(sample_count >= 2U);
-    const uint32_t last = sample_count - 1U;
-
-    double f = time * inv_step;
-    /* inv_step is a rounded quotient, so duration * inv_step can land a ulp
-     * past the last sample; without the clamp u would extrapolate. */
-    if (f > (double)last) {
-        f = (double)last;
-    }
-
-    uint32_t i = (uint32_t)f; /* time >= 0, so truncation is the floor */
-    if (i >= last) {
-        i = last - 1U;
-    }
-    float u = (float)(f - (double)i);
-    /* time * inv_step lands a ulp off an integer for most grid times of a
-     * non-binary duration; the snap keeps those exact copies instead of lerps.
-     * 2^-20 of one grid interval is far below any authored key spacing. */
-    if (u < 0x1p-20F) {
-        u = 0.0F;
-    } else if (u > 1.0F - 0x1p-20F) {
-        u = 1.0F;
-    }
-    *out_u = u;
-    return i;
-}
-
 /* q and -q are the same rotation: the sign that makes the largest component
  * positive, ties broken by the first maximum in x,y,z,w order. */
 static float nt_skeletal_canonical_sign(const float q[4]) {

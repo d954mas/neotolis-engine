@@ -138,10 +138,16 @@ Every gfx pool sized by `nt_gfx_desc_t` (`max_shaders`, `max_programs`,
 the budget is configuration, not a runtime outcome.
 
 Frame-scoped values are plain values with no generation: a frame storage offset
-(`nt_gfx_frame_alloc`) and a deformation binding (`nt_skeletal_gpu_reserve`)
+(`nt_gfx_frame_alloc`) and a dynamic deformation binding (`nt_skeletal_gpu_reserve`)
 stay valid until the owning module's next `begin_frame` (`nt_gfx_begin_frame`
-for offsets); a restore invalidates a binding. The values carry no stamp;
-each module asserts only its frame order (one `begin_frame` per gfx frame).
+for offsets); a context loss/restore invalidates a binding. These values carry
+no stamp; each module asserts only its frame order (one `begin_frame` per gfx
+frame).
+
+A bank deformation binding (`nt_skeletal_bank_lookup`) is not frame-scoped: it
+carries the bank's generational `nt_texture_t` handle plus plain texel origins
+and `alpha` with no stamp, survives `begin_frame`, and stays valid until the
+next `nt_skeletal_bank_bake`, `nt_skeletal_bank_shutdown`, or context loss.
 
 ### Program handles
 

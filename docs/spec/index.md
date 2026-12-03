@@ -64,7 +64,7 @@ The chapters below define engine behavior.
 | [io/audio.md](io/audio.md) | Platform-agnostic audio module, clips, voices, JS bridge |
 | [debug/logging-errors-debugging.md](debug/logging-errors-debugging.md) | Logging, asserts, errors, debug overlay, and the dev-only devapi |
 | [debug/recorder.md](debug/recorder.md) | Dev-only video recorder: call placement, frame selection, audio sync, backends, devapi `record.*` |
-| [skeletal/skeletal-animation.md](skeletal/skeletal-animation.md) | Skeletal animation: NSKL/NANM/NSKN assets, pose ABI, tracks, FK, GPU staging, skinned mesh renderer, bounds, `mix`/`override` composition; runtime banks planned, additive after v1 |
+| [skeletal/skeletal-animation.md](skeletal/skeletal-animation.md) | Skeletal animation: NSKL/NANM/NSKN assets, pose ABI, tracks, FK, GPU staging, runtime banks, skinned mesh renderer, bounds, `mix`/`override` composition; additive after v1 |
 | [ui/nt-ui.md](ui/nt-ui.md) | `nt_ui`: Clay dependency contract, transforms, interaction, widgets, scroll, popups, menus |
 | [ui/radial-widgets.md](ui/radial-widgets.md) | Radial widgets and the custom-attr image path rationale |
 | [ui/rich-text.md](ui/rich-text.md) | Rich text: run-list, solver, decoration, effects, z-layers |
@@ -102,8 +102,8 @@ lifetime, and naming vocabulary.
 | `engine/skeletal_assets` | [skeletal/skeletal-animation.md, Resources and lifetimes](skeletal/skeletal-animation.md#resources-and-lifetimes) (NSKL/NSKN/NANM activators and views), [assets/resource.md](assets/resource.md) (activator contract) |
 | Frame storage (`nt_gfx_frame_alloc`, `engine/graphics`) | [render/architecture.md](render/architecture.md#frame-storage) (streams, alignment, capacity, upload, restore) |
 | Capture notes and markers (`NT_GFX_NOTE`, `NT_GFX_MARKER_PUSH`) | [render/architecture.md](render/architecture.md#notes-and-markers) |
-| `engine/skeletal_gpu`, `engine/skin_comp` | [skeletal/skeletal-animation.md, GPU preparation](skeletal/skeletal-animation.md#gpu-preparation) (frame staging/upload, `nt_deformation_binding_t`, skin component) |
-| *(`engine/skeletal_bank` — planned, epic #472)* | [skeletal/skeletal-animation.md](skeletal/skeletal-animation.md) |
+| `engine/skeletal_gpu`, `engine/skin_comp` | [skeletal/skeletal-animation.md, GPU preparation](skeletal/skeletal-animation.md#gpu-preparation) (frame staging/upload, `nt_deformation_binding.h`, skin component) |
+| `engine/skeletal_bank` | [skeletal/skeletal-animation.md, Baked playback: runtime banks](skeletal/skeletal-animation.md#baked-playback-runtime-banks) (runtime bank FP32/FP16 bake, lookup, context-loss rebake) |
 | `engine/fs`, `engine/http` | [assets/async-loading.md](assets/async-loading.md) (pack I/O), [core/module-layout.md](core/module-layout.md) (swappable) |
 | `engine/time` | [runtime/frame-lifecycle.md](runtime/frame-lifecycle.md) |
 | `engine/window`, `engine/platform`, `engine/file_dialog` | [runtime/platform.md](runtime/platform.md) |
