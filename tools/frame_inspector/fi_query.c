@@ -295,12 +295,6 @@ static const char *float_text(float f, char out[24]) {
 /* Render target 0 is the default framebuffer; every other handle 0 binds nothing. */
 static const char *zero_handle(uint32_t kind) { return kind == NT_GFX_OBJECT_RENDER_TARGET ? "default framebuffer" : "unbound"; }
 
-static void quoted_text(const char *s, char *buf, size_t size) {
-    char text[FI_ALIAS_LEN];
-    (void)fi_one_line(s, text, sizeof(text) - 2U, FI_TEXT_QUOTED);
-    (void)snprintf(buf, size, "\"%s\"", text);
-}
-
 /* One value as a reader names it. */
 static void value_text(const fi_frame_t *fr, uint8_t meaning, uint8_t sub, uint32_t v, char *buf, size_t size) {
     char named[64];
@@ -314,12 +308,7 @@ static void value_text(const fi_frame_t *fr, uint8_t meaning, uint8_t sub, uint3
         }
         return;
     case NT_GFX_MEANING_HASH:
-        name = nt_hash32_label((nt_hash32_t){v}); /* parsing a quoted hash registered its name */
-        if (name != NULL) {
-            quoted_text(name, buf, size);
-        } else {
-            (void)snprintf(buf, size, "0x%08x", v);
-        }
+        (void)snprintf(buf, size, "0x%08x", v);
         return;
     case NT_GFX_MEANING_VALUE:
         name = domain_name(sub, v, named, sizeof(named));
@@ -415,53 +404,66 @@ static void float_list(const unsigned char *p, uint32_t capacity, char *buf, siz
     appendf(buf, size, &at, "]");
 }
 
-/* A field's value as a reader names it, zero and false included: Compare prints both sides of a change. */
-static void field_value(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_gfx_capture_field_t *field, char *buf, size_t size) {
+/* A text quoted and whole, so Compare never shows two different strings alike. */
+static void quoted_append(const char *text, char *buf, size_t size, size_t *at) {
+    appendf(buf, size, at, "\"");
+    *at += fi_one_line(text, *at < size ? buf + *at : NULL, *at < size ? size - *at : 0U, FI_TEXT_QUOTED);
+    appendf(buf, size, at, "\"");
+}
+
+/* A field's value as a reader names it, zero and false included: Compare prints both sides of a change. A name
+ * hash prints as the name parsing registered for it. */
+static void field_value(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_gfx_capture_field_t *field, char *buf, size_t size, size_t *at) {
     const unsigned char *p = (const unsigned char *)e + field->offset;
+    char text[FI_ALIAS_LEN + 16] = "?";
     uint32_t v = 0;
     uint64_t wide = 0;
     float real = 0.0F;
     bool flag = false;
     switch ((nt_gfx_field_type_t)field->type) {
-    case NT_GFX_FIELD_U32:
+    case NT_GFX_FIELD_U32: {
         memcpy(&v, p, sizeof(v));
-        if (field->meaning == NT_GFX_MEANING_BOOL) {
-            (void)snprintf(buf, size, "%s", v != 0 ? "true" : "false");
-        } else if (field->meaning == NT_GFX_MEANING_GL_NAME && v != 0) {
-            gl_name_text(fr, e, field->offset, v, buf, size);
-        } else {
-            value_text(fr, field->meaning, field->sub, v, buf, size);
+        const char *name = field->meaning == NT_GFX_MEANING_HASH ? nt_hash32_label((nt_hash32_t){v}) : NULL;
+        if (name != NULL) {
+            quoted_append(name, buf, size, at);
+            return;
         }
-        return;
+        if (field->meaning == NT_GFX_MEANING_BOOL) {
+            (void)snprintf(text, sizeof(text), "%s", v != 0 ? "true" : "false");
+        } else if (field->meaning == NT_GFX_MEANING_GL_NAME && v != 0) {
+            gl_name_text(fr, e, field->offset, v, text, sizeof(text));
+        } else {
+            value_text(fr, field->meaning, field->sub, v, text, sizeof(text));
+        }
+        break;
+    }
     case NT_GFX_FIELD_I32:
         memcpy(&v, p, sizeof(v));
-        (void)snprintf(buf, size, "%d", (int32_t)v);
-        return;
+        (void)snprintf(text, sizeof(text), "%d", (int32_t)v);
+        break;
     case NT_GFX_FIELD_U64:
         memcpy(&wide, p, sizeof(wide));
-        (void)snprintf(buf, size, "%llu", (unsigned long long)wide);
-        return;
-    case NT_GFX_FIELD_F32: {
-        char digits[24];
+        (void)snprintf(text, sizeof(text), "%llu", (unsigned long long)wide);
+        break;
+    case NT_GFX_FIELD_F32:
         memcpy(&real, p, sizeof(real));
-        (void)snprintf(buf, size, "%s", float_text(real, digits));
-        return;
-    }
+        (void)float_text(real, text);
+        break;
     case NT_GFX_FIELD_BOOL:
         memcpy(&flag, p, sizeof(flag));
-        (void)snprintf(buf, size, "%s", flag ? "true" : "false");
-        return;
+        (void)snprintf(text, sizeof(text), "%s", flag ? "true" : "false");
+        break;
     case NT_GFX_FIELD_F32S:
-        float_list(p, field->size, buf, size);
-        return;
+        float_list(p, field->size, text, sizeof(text));
+        break;
     case NT_GFX_FIELD_STR:
         memcpy(&v, p, sizeof(v));
-        quoted_text(fr->view.strings + v, buf, size);
+        quoted_append(fr->view.strings + v, buf, size, at);
         return;
-    case NT_GFX_FIELD_U32S:
-        break; /* issued calls only: call_text */
+    case NT_GFX_FIELD_U32S: /* issued calls only: call_text */
+        break;
     }
-    (void)snprintf(buf, size, "?");
+    appendf(buf, size, at, "%s", text);
 }
 
 /* One data field, named and decoded: left out when all its bits are zero (a -0 shows), a flag by its name
@@ -475,15 +477,16 @@ static void field_text(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_g
     if (field->type == NT_GFX_FIELD_U32S || (zero && !bare && !shows_zero(field, request))) {
         return; /* zero, or a GL call's arguments: call_text */
     }
-    char value[FI_ALIAS_LEN + 16];
-    field_value(fr, e, field, value, sizeof(value));
     if (field->meaning == NT_GFX_MEANING_BOOL || field->type == NT_GFX_FIELD_BOOL) {
         appendf(buf, size, at, " %s", field->name);
-    } else if (bare) {
-        appendf(buf, size, at, " %s", value);
-    } else {
-        appendf(buf, size, at, " %s=%s", field->name, value);
+        return;
     }
+    if (bare) {
+        appendf(buf, size, at, " ");
+    } else {
+        appendf(buf, size, at, " %s=", field->name);
+    }
+    field_value(fr, e, field, buf, size, at);
 }
 
 /* The record's data fields by the capture field table, named and decoded; only: the one field to print, NULL for
@@ -990,10 +993,10 @@ static void side_text(const fi_frame_t *fr, uint32_t i, uint8_t field, const nt_
         return;
     }
     if (entry != NULL) {
-        field_value(fr, e, entry, value, sizeof(value));
-    } else { /* the object */
-        value_text(fr, NT_GFX_MEANING_HANDLE, e->object_kind, e->object, value, sizeof(value));
+        field_value(fr, e, entry, buf, size, at);
+        return;
     }
+    value_text(fr, NT_GFX_MEANING_HANDLE, e->object_kind, e->object, value, sizeof(value)); /* the object */
     appendf(buf, size, at, "%s", value);
 }
 

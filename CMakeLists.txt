@@ -101,6 +101,9 @@ option(NT_GFX_GPU_TIMING_ENABLED "Build optional GPU timer queries and segment l
 option(NT_GFX_CAPTURE_ENABLED "Record bounded graphics command traces." OFF)
 # Every nt_hash*_str call then records its string under a spinlock, so nt_hash*_label can name the hash.
 option(NT_HASH_LABELS "Build the hash-to-string label registry." OFF)
+if(NT_GFX_CAPTURE_ENABLED AND NOT NT_HASH_LABELS)
+    message(FATAL_ERROR "NT_GFX_CAPTURE_ENABLED needs NT_HASH_LABELS: captures print sampler, texture and segment names through the label registry.")
+endif()
 set(NT_GFX_MAX_VERTEX_STREAMS "8" CACHE STRING "Frame vertex streams the game can size in nt_gfx_desc_t.frame_capacity, 1-32.")
 if(NOT NT_GFX_MAX_VERTEX_STREAMS MATCHES "^[1-9][0-9]?$" OR NT_GFX_MAX_VERTEX_STREAMS GREATER 32)
     message(FATAL_ERROR "NT_GFX_MAX_VERTEX_STREAMS must be 1-32.")

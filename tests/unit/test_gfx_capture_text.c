@@ -312,8 +312,8 @@ static void test_hash_fields_print_registered_names(void) {
     ev[2].data.texture_binding.name = 7;
     const nt_gfx_capture_view_t view = {.events = ev, .count = 3, .strings = "", .string_bytes = 1};
     char *text = format_all(&view);
-    TEST_ASSERT_NOT_NULL(strstr(text, NT_HASH_LABELS ? "0 SKIP op=TEXTURE_SET result=INACTIVE name=\"u_texture\"\n" : " name=2847690556\n"));
-    TEST_ASSERT_EQUAL(NT_HASH_LABELS, strstr(text, " name=\"u\\x22\\x5c\\x80uuu") != NULL);
+    TEST_ASSERT_NOT_NULL(strstr(text, "0 SKIP op=TEXTURE_SET result=INACTIVE name=\"u_texture\"\n"));
+    TEST_ASSERT_NOT_NULL(strstr(text, " name=\"u\\x22\\x5c\\x80uuu"));
     TEST_ASSERT_NOT_NULL(strstr(text, " name=7\n"));
     free(text);
     assert_records_round_trip(&view);

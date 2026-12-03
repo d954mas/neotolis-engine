@@ -1488,8 +1488,9 @@ counter <name>=<n>                       (one line per nonzero counter)
   record's `label` prints last, omitted when empty.
 - A name hash (`name` of INITIAL/SAMPLER, texture-set ARGUMENT and SKIP, SEGMENT_BEGIN,
   SEGMENT_POLL) prints as the quoted string the `nt_hash` label registry holds for it
-  (`name="u_texture"`), or as a number when the build has no `NT_HASH_LABELS` or nothing
-  registered it. The parser reads either form and hashes a string back with
+  (`name="u_texture"`), or as a number when nothing registered it. A capture build needs
+  `NT_HASH_LABELS` (a configure-time `FATAL_ERROR`), so a capture never loses a name it
+  hashed with `nt_hash32_str`. The parser reads either form and hashes a string back with
   `nt_hash32_str`; it borrows free string capacity for the name and keeps none.
 - Indentation (two spaces per open marker and per parent operation) is cosmetic and
   capped at 32 levels, so the text grows linearly with records; `link` is
@@ -1544,7 +1545,10 @@ DEFINITION by position, a note's NOTE_FIELDs by key, the n-th of a key with the 
 it ran, such as a texture's default sampler) field by field through the capture field table: handles as
 aliases, note strings as text, floats by their bits; a definition's label is its alias, and slots and GL names
 are backend state, none compared. A name hash prints as the string the inspector's label registry holds for it
-(parsing a quoted name registers it), else as `0x<hash>`. The diff finds each difference once and keeps it; the query and the window
+(parsing a quoted name registers it), else as `0x<hash>`. The registry is one per process and keeps the first
+string of a hash, so of two files whose different names share an XXH32 the later shows the earlier's name; such a
+pair of sampler or segment names is not expected in practice. A value prints whole in the query; only the window
+cuts it to fit. The diff finds each difference once and keeps it; the query and the window
 only print them, each changed field as `name A -> B` (`height 800 -> 720`, `ARGUMENT[1]: obj tex#1 -> tex#2`,
 `+NOTE_FIELD page=2`, a note value whose type changed with both types: `n U32 1 -> I32 1`). The query prints
 every changed value and note string whole, and a record only one side wrote as its row; the window cuts a

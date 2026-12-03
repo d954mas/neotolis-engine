@@ -842,7 +842,36 @@ static void test_compare_folds_one_operation(void) {
         TEST_ASSERT_EQUAL_STRING("x -2", change);
         fi_diff_free(&d);
         fi_file_close(&other);
+        fi_file_close(&s_file);
     }
+}
+
+/* Two names alike for their first 150 bytes print whole on both sides of a change. */
+static void test_compare_prints_long_names_whole(void) {
+    char name[2][160];
+    nt_gfx_event_t ev[2][2];
+    for (uint32_t k = 0; k < 2U; k++) {
+        memset(name[k], 'u', sizeof(name[k]) - 1U);
+        name[k][150] = k == 0 ? 'a' : 'b';
+        name[k][sizeof(name[k]) - 1U] = '\0';
+        ev[k][0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_TEXTURE_SET, .object_kind = NT_GFX_OBJECT_PIPELINE, .object = 0x10001, .result = NT_GFX_RESULT_ACCEPTED};
+        ev[k][0].data.texture_set.count = 1;
+        ev[k][1] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_ARGUMENT, .operation = NT_GFX_OP_TEXTURE_SET, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 0x20001, .link = 1};
+        ev[k][1].data.texture_binding.name = nt_hash32_str(name[k]).value;
+    }
+    const fi_frame_t *a = load_events(&s_file, ev[0], 2, NULL);
+    fi_file_t other = {0};
+    const fi_frame_t *b = load_events(&other, ev[1], 2, NULL);
+    fi_diff_t d;
+    fi_diff(a, b, &d);
+    TEST_ASSERT_EQUAL_UINT8(FI_DIFF_CHANGED, d.row[0].kind);
+    char want[400];
+    (void)snprintf(want, sizeof(want), "ARGUMENT[0]: name \"%s\" -> \"%s\"", name[0], name[1]);
+    char change[400];
+    TEST_ASSERT_EQUAL_size_t(strlen(want), fi_change_text(a, b, &d, &d.row[0], change, sizeof(change)));
+    TEST_ASSERT_EQUAL_STRING(want, change);
+    fi_diff_free(&d);
+    fi_file_close(&other);
 }
 
 /* Three draws that each issue one GL call more and change nothing else fold: native and web differ so. */
@@ -1866,6 +1895,7 @@ int main(void) {
     RUN_TEST(test_compare_aligns_requests_and_names_changes);
     RUN_TEST(test_compare_folds_a_shift);
     RUN_TEST(test_compare_folds_one_operation);
+    RUN_TEST(test_compare_prints_long_names_whole);
     RUN_TEST(test_compare_folds_calls_alone);
     RUN_TEST(test_compare_keeps_a_delta_no_int64_holds);
     RUN_TEST(test_compare_prints_a_negative_zero);

@@ -715,7 +715,9 @@ integers, so a raw int cannot be passed where an identity is expected. The
 `nt_hash*_str` call records an exact copy of its string under a spinlock (the first
 string of a hash stays), and `nt_hash*_label` returns it, NULL for an unknown hash or
 with the option OFF. Copies live until `nt_hash_shutdown`, so a transient or unbounded
-string is hashed with `nt_hash32`/`nt_hash64` instead.
+string is hashed with `nt_hash32`/`nt_hash64` instead. In a labels build the first call
+with a new string allocates; later calls take the lock and probe. This is debug-build
+cost by design: release builds turn the option off, and nothing then allocates.
 Signatures: `engine/hash/nt_hash.h`.
 
 CRC32 remains in `shared/` for pack data checksum -- different purpose (error detection vs identity hashing).
