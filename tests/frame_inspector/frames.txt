@@ -1,0 +1,31 @@
+# Frames over a native file (frame 0) and a web file (frames 1, 2): a row click selects the frame, a double-click
+# or Enter opens it in Commands; every frame switch and page switch is a jump.
+expect page=frames frame=0 back=0
+click "frame 5"
+expect page=frames frame=1 back=1
+dbl "frame 6"
+expect page=commands frame=2 back=3
+key alt+left
+expect page=frames frame=2
+key alt+left
+expect page=frames frame=1 back=1 fwd=2
+key enter
+expect page=commands frame=1 back=2 fwd=0
+
+# Ctrl+Left/Right and the < > buttons step frames across files ("<" alone is the 2nd item: "< back" is first).
+key ctrl+left
+expect frame=0 back=3
+key ctrl+right
+expect frame=1
+click >
+expect frame=2
+click < 2
+expect frame=1 back=6
+
+# Tabs are jumps; B sets the base on any page.
+key b
+expect base=1
+click Information
+expect page=info back=7
+key alt+left
+expect page=commands

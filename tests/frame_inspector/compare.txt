@@ -1,0 +1,28 @@
+# Compare native frame 0 (B, the current frame) against web frame 1 (the base A). Each request row has an A link
+# then a B link.
+expect page=compare frame=0 base=1 back=0
+
+# A B link opens the record in Commands on this frame.
+click @197 2
+expect page=commands frame=0 selected=@197 back=1
+key alt+left
+expect page=compare frame=0 back=0
+
+# An A link opens frame A, which becomes the current frame; Back returns to B.
+click @197
+expect page=commands frame=1 selected=@197 base=1 back=1
+key alt+left
+expect page=compare frame=0 base=1
+
+# A run of same requests unfolds the group; "fold runs" exists only then and folds it again.
+click "same requests"
+click "fold runs"
+click "same requests"
+click "showing what differs"
+click "showing all"
+
+# B on the base frame clears the base.
+key ctrl+right
+expect frame=1
+key b
+expect base=none

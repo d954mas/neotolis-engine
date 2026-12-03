@@ -405,6 +405,23 @@ if(NOT EMSCRIPTEN)
                  COMMAND ${CMAKE_COMMAND} -DINSPECTOR=$<TARGET_FILE:frame_inspector> -DCAPTURE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_native_skeletal.ntcapture.txt
                          -DWORK=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/frame_inspector_serve.cmake)
         set_tests_properties(test_frame_inspector_serve PROPERTIES TIMEOUT 120)
+        # The window driven by --script (tests/frame_inspector/*.txt) and by --monkey: real GLFW/GL, so display tests.
+        set(_fi_native "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_native_skeletal.ntcapture.txt")
+        set(_fi_web "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frames_web.ntcapture.txt")
+        set(_fi_web_skeletal "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_web_skeletal.ntcapture.txt")
+        function(nt_frame_inspector_script name)
+            add_test(NAME test_frame_inspector_${name}_native
+                     COMMAND frame_inspector ${ARGN} --script ${CMAKE_CURRENT_SOURCE_DIR}/frame_inspector/${name}.txt)
+            set_tests_properties(test_frame_inspector_${name}_native PROPERTIES TIMEOUT 120 RESOURCE_LOCK gl_display LABELS display)
+        endfunction()
+        nt_frame_inspector_script(commands ${_fi_native} --page commands)
+        nt_frame_inspector_script(panel ${_fi_native} --select 224)
+        nt_frame_inspector_script(information ${_fi_native} --page info)
+        nt_frame_inspector_script(state ${_fi_native} --page init)
+        nt_frame_inspector_script(frames ${_fi_native} ${_fi_web} --page frames)
+        nt_frame_inspector_script(compare ${_fi_native} ${_fi_web_skeletal} --frame 0 --base 1 --page compare)
+        add_test(NAME test_frame_inspector_monkey_native COMMAND frame_inspector ${_fi_native} ${_fi_web} ${_fi_web_skeletal} --monkey 20 846)
+        set_tests_properties(test_frame_inspector_monkey_native PROPERTIES TIMEOUT 120 RESOURCE_LOCK gl_display LABELS display)
     endif()
 
     add_executable(test_gfx unit/test_gfx.c)

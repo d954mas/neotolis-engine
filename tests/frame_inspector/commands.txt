@@ -1,0 +1,69 @@
+# Commands on the native skeletal fixture: jumps push history, steps do not, Back restores the whole place.
+expect page=commands selected=none back=0
+key d
+expect selected=@204 back=1
+key d
+expect selected=@209 back=2
+key shift+d
+expect selected=@204 back=3
+key alt+left
+expect selected=@209 back=2 fwd=1
+key alt+right
+expect selected=@204 back=3 fwd=0
+
+# Up/Down step without history.
+key down
+key down
+expect back=3
+
+# A toggle is a jump; with draws only, a row click selects in place and is a jump too.
+click draws
+expect draws=1 back=4
+click @233
+expect selected=@233 back=5
+
+# Enter follows a merged draw to the draw it joined, then a new draw to the record that broke its merge. That
+# record is not a draw: the jump clears the filter, and Back brings it back.
+key enter
+expect selected=@224 back=6
+key enter
+expect selected=@223 draws=0 back=7
+key alt+left
+expect selected=@224 draws=1
+key alt+right
+expect selected=@223 draws=0
+key backspace
+expect selected=@216 back=8
+
+# Esc clears filters as a jump; with none set it is no jump.
+key esc
+expect back=8
+click draws
+key esc
+expect draws=0 back=10
+key alt+left
+expect draws=1 back=9
+
+# A Shift range (rows show draws and their GL calls): Ctrl+C copies every row of @204..@209,
+# GL calls included, as the range summary counts them.
+click @204
+key shift+down
+key shift+down
+expect selected=@209 anchor=@204
+key ctrl+c
+expect status~"copied 11 records"
+
+# One edit of the find box is one jump; Esc in the box clears the filters as a jump, and Back brings the text back.
+key esc
+click "find text"
+type sprite
+type _vi
+expect find=sprite_vi back=12
+key esc
+expect find= back=13
+key alt+left
+expect find=sprite_vi
+key alt+left
+expect find= draws=0 back=11
+key alt+left
+expect draws=1 back=10

@@ -1,0 +1,25 @@
+# Information on the native skeletal fixture: every link acts on one click and Back returns to the page.
+expect page=info back=0
+click "GL draw calls"
+expect page=commands filter="GL draw calls" rows=9 back=1
+key alt+left
+expect page=info filter= back=0 fwd=1
+
+# A sentence filters to the records it describes.
+click "38 merged"
+expect page=commands filter="38 merged into the previous draw (no GL call)" rows=38
+key alt+left
+
+# A number of the numbers section: draw requests.
+click 47
+expect page=commands rows=47
+key alt+left
+
+# Uploads by buffer: the name opens the buffer's definition, the count filters to the records naming it.
+click buf/frame_vertex#1
+expect page=commands selected=@42
+key alt+left
+click "14 records"
+expect page=commands filter="records naming buf/frame_vertex#1" rows=14
+key alt+left
+expect page=info back=0 fwd=1

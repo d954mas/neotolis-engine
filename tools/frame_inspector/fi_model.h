@@ -40,7 +40,7 @@ typedef enum {
 /* What a summary number counts; the same query filters the tree to the records behind it. */
 typedef enum {
     FI_Q_NONE,
-    FI_Q_OP,          /* a = operation, b = result */
+    FI_Q_OP,          /* a = operation, b = result, FI_RESULTS: any result */
     FI_Q_OP_NESTED,   /* a = operation: issued inside another operation */
     FI_Q_OP_CALLS,    /* a = operation: issued GL calls linked to it */
     FI_Q_OP_SKIPS,    /* a = operation: backend SKIP records linked to it */

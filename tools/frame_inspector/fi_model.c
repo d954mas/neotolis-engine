@@ -1483,6 +1483,13 @@ static void add_contributions(const fi_frame_t *fr, fi_summary_t *s, const fi_qu
 }
 
 fi_cell_t fi_cell(const fi_frame_t *frame, fi_query_t q) {
+    if (q.kind == FI_Q_OP && q.b == FI_RESULTS && q.a < NT_GFX_OP_COUNT && frame->view.events != NULL) { /* requests of any result: the sum of the results */
+        fi_cell_t any = {0};
+        for (uint32_t r = 0; r < FI_RESULTS; r++) {
+            any.n += frame->summary.op[q.a][r].n;
+        }
+        return any;
+    }
     const fi_cell_t *c = frame->view.events != NULL ? cell_in((fi_summary_t *)&frame->summary, frame->group_count, q) : NULL;
     return c != NULL ? *c : (fi_cell_t){0};
 }
@@ -1490,6 +1497,10 @@ fi_cell_t fi_cell(const fi_frame_t *frame, fi_query_t q) {
 bool fi_matches(const fi_frame_t *frame, uint32_t record, fi_query_t q) {
     if (q.kind == FI_Q_OBJECT) {
         return names_object(frame, record, q.b, q.a);
+    }
+    if (q.kind == FI_Q_OP && q.b == FI_RESULTS) {
+        const nt_gfx_event_t *e = &frame->view.events[record];
+        return e->kind == NT_GFX_EVENT_OP && e->operation == q.a;
     }
     fi_query_t qs[FI_MAX_CONTRIB];
     uint64_t sums[FI_MAX_CONTRIB];

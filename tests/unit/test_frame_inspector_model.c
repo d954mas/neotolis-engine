@@ -357,6 +357,7 @@ static void test_each_number_counts_the_records_its_query_selects(void) {
     const fi_query_t queries[] = {
         {.kind = FI_Q_OP, .a = NT_GFX_OP_DRAW, .b = NT_GFX_RESULT_CACHE},
         {.kind = FI_Q_OP, .a = NT_GFX_OP_DRAW, .b = NT_GFX_RESULT_ACCEPTED},
+        {.kind = FI_Q_OP, .a = NT_GFX_OP_DRAW, .b = FI_RESULTS}, /* requests of any result */
         {.kind = FI_Q_MERGED},
         {.kind = FI_Q_VERTICES},
         {.kind = FI_Q_INSTANCES},
