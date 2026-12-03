@@ -31,8 +31,6 @@ extern nt_gfx_capture_state_t g_nt_gfx_capture;
 #if NT_GFX_CAPTURE_ENABLED
 void nt_gfx_backend_capture_initial_state(void);
 nt_gfx_event_t *nt_gfx_capture_reserve_recording(void);
-/* Take a record's strings before reserving the record: a string that does not fit sets overflow. */
-nt_gfx_capture_string_t nt_gfx_capture_string(const char *s);
 /* Zeroes the next record in place; the caller publishes it by advancing count.
  * NULL when not recording or full; a full array marks overflow, and nothing appends after it.
  * Only the recording test is inline: every GL call of an unrecorded frame pays one branch. */

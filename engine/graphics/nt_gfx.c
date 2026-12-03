@@ -322,7 +322,7 @@ nt_gfx_capture_view_t nt_gfx_capture_read(void) { return g_nt_gfx_capture.done; 
 
 /* The string's offset in the recording frame's strings: 0 for NULL or "", and when nothing records. Appended
  * before its record: a string that does not fit sets overflow, so its record is never reserved. */
-nt_gfx_capture_string_t nt_gfx_capture_string(const char *s) {
+static nt_gfx_capture_string_t capture_string(const char *s) {
     nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
     if (!g_nt_gfx.capture_recording || capture->view.overflow || s == NULL || s[0] == '\0') {
         return 0;
@@ -340,7 +340,7 @@ nt_gfx_capture_string_t nt_gfx_capture_string(const char *s) {
 
 static nt_gfx_capture_string_t capture_note_text(const char *s) {
     NT_ASSERT(s != NULL && "capture note: NULL string");
-    return nt_gfx_capture_string(s);
+    return capture_string(s);
 }
 
 static void copy_note_field(nt_gfx_event_t *dst, const nt_gfx_note_field_t *src) {
@@ -401,7 +401,7 @@ void nt_gfx_marker_push(const char *name) {
     /* Checked in every frame, not only recorded ones: a missing name must not wait for a capture. */
     NT_ASSERT(name != NULL && "nt_gfx_marker_push: name is required");
     g_nt_gfx_capture.marker_depth++;
-    const nt_gfx_capture_string_t label = nt_gfx_capture_string(name);
+    const nt_gfx_capture_string_t label = capture_string(name);
     nt_gfx_event_t *event = nt_gfx_capture_reserve();
     if (event != NULL) {
         event->note.kind = NT_GFX_EVENT_MARKER_PUSH;
@@ -443,7 +443,7 @@ static void capture_sampler_desc(nt_gfx_event_t *event, const nt_sampler_desc_t 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- one record schema per owned resource kind
 static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) {
     uint32_t slot = nt_pool_slot_index(id);
-    const nt_gfx_capture_string_t label = nt_gfx_capture_string(object_label(kind, id));
+    const nt_gfx_capture_string_t label = capture_string(object_label(kind, id));
     NT_GFX_RECORD(
         NT_GFX_EVENT_DEFINITION, NT_GFX_OP_CREATE, event->object_kind = (uint8_t)kind; event->object = id; switch (kind) {
             case NT_GFX_OBJECT_SHADER:

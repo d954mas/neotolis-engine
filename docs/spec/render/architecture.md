@@ -1182,7 +1182,7 @@ frame recording at that moment finish and records nothing after it. `nt_gfx_init
 never records. `nt_gfx_desc_t.capture_capacity` sets the records of one frame (default
 zero, below 2^24 because a link must fit a stream op word); a request or continuous
 mode without capacity asserts. `capture_string_capacity` sets the string bytes of one frame
-(labels, sampler names and note text, see "Capture strings and object labels"); it is nonzero exactly when
+(labels and note text, see "Capture strings and object labels"); it is nonzero exactly when
 `capture_capacity` is. Capture-OFF builds ignore both fields. Init reserves two halves of
 records and two of string bytes in one allocation: one half of each holds the last finished
 frame while the other records. There is no growth or allocation while recording. Each pointer-free POD
@@ -1288,7 +1288,7 @@ the request-only fields 0.
 | pipeline state | `depth_test`, `depth_write`, `depth_func` (GL), `cull` (0 none, 1 back, 2 front), `blend`, `src_rgb`, `dst_rgb`, `src_alpha`, `dst_alpha` (GL blend factors), `op_rgb`, `op_alpha` (GL blend equations), `polygon_offset`, `blend_color`, `offset_factor`, `offset_units` |
 | INITIAL/STATE, FRONTEND | `context_lost` |
 | INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `width`, `height` (framebuffer size), `upload_vertex_array`, `array_buffer` (GL names) |
-| INITIAL/SAMPLER | `program` (slot), `name` (string: the uniform name the backend reflected, an array element with its `[i]`; never empty), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `location` |
+| INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `location` |
 | INITIAL/TEXTURE | `unit`, `texture`, `sampler` (GL names) |
 | PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`; INITIAL/PASS holds the cached clear values only |
 | VIEWPORT, SCISSOR, READ_PIXELS, TEXTURE_UPLOAD (OP and INITIAL) | `x`, `y`, `width`, `height` (signed) |
@@ -1329,10 +1329,8 @@ frames) and the frontend resource definitions follow, then the backend
 `INITIAL/STATE` record (`NT_GFX_INITIAL_BACKEND`) and the backend's own definitions.
 While the context is known lost, the backend records hold the dead names of the
 lost context. Among INITIAL records, `detail` is meaningful only on INITIAL/STATE.
-Program publication and initial state include `INITIAL/SAMPLER` records: the begin_frame
-that finishes a program's link writes them, outside any operation, and so does every
-snapshot for each live program. The backend keeps each sampler's reflected name for
-them in capture builds (program state, fixed per program, not capture storage).
+Program publication and initial state include `INITIAL/SAMPLER` records. These
+INITIAL records can occur inside CREATE when the program first becomes available.
 Inactive texture-set names emit SKIP/INACTIVE; cache skips are distinct from invalid
 requests.
 
@@ -1379,7 +1377,7 @@ need capacity sized for them.
 ### Capture strings and object labels
 
 Every string of a capture (note labels, keys and string values, marker names, object
-labels, sampler names) lives in the frame's strings: NUL-terminated bytes back to back, starting with
+labels) lives in the frame's strings: NUL-terminated bytes back to back, starting with
 the `""` of offset 0. A record names a string by its offset
 (`nt_gfx_capture_string_t`); offset 0 means none. `nt_gfx_capture_view_t.strings`
 and `string_bytes` hold them next to the records. A string is appended before its
@@ -1391,8 +1389,8 @@ storage: capture builds keep the pointer per live object and copy the text into 
 recorded frame. A create's resource `DEFINITION` and every later begin_frame snapshot
 carry it in its `label` field; the OP record of the create does not. A pipeline, shared
 by equal descs, is named by its program; samplers, shared by key, and instance layouts
-have no name. `capture_string_capacity` covers the snapshot's labels and sampler names
-plus the frame's note text: a sprite note takes 21 bytes plus its material label.
+have no name. `capture_string_capacity` covers the snapshot's labels plus the frame's
+note text: a sprite note takes 21 bytes plus its material label.
 
 A note describes the frontend records after it until the next note or marker.
 Immediate operations (creates, uploads) record their backend calls at the call,
@@ -1485,9 +1483,14 @@ counter <name>=<n>                       (one line per nonzero counter)
   Floats print as the shortest `%g` (6 to 9 significant digits) that reads back
   to the same float32, including `-0` and `inf`, always with `.` as the decimal point;
   NaN prints as `nan:0x<bits>`.
-- Strings (note labels, keys and string values, marker names, object labels, sampler
-  names) are double-quoted; `"`, `\` and bytes outside 0x20..0x7e print as `\xNN`. A resource
+- Strings (note labels, keys and string values, marker names, object labels) are
+  double-quoted; `"`, `\` and bytes outside 0x20..0x7e print as `\xNN`. A resource
   record's `label` prints last, omitted when empty.
+- A name hash (`name` of INITIAL/SAMPLER, texture-set ARGUMENT and SKIP, SEGMENT_*) prints
+  as the quoted string the `nt_hash` label registry holds for it (`name="u_texture"`), or as
+  a number when the build has no `NT_HASH_LABELS` or no registered string hashes to it.
+  The parser reads either form and hashes a string back with `nt_hash32_str`; the name
+  takes no capture string bytes.
 - Indentation (two spaces per open marker and per parent operation) is cosmetic and
   capped at 32 levels, so the text grows linearly with records; `link` is
   authoritative.
@@ -1538,9 +1541,8 @@ break, GL call count, its fields and the records the request wrote (ARGUMENT, re
 DEFINITION by position, a note's NOTE_FIELDs by key, the n-th of a key with the n-th; not those of operations
 it ran, such as a texture's default sampler) field by field through the capture field table: handles as
 aliases, note strings as text, floats by their bits; a definition's label is its alias, and slots and GL names
-are backend state, none compared. A name hash prints as the string whose `nt_hash32_str` it is, among the
-frame's sampler names (`name="u_texture"`), the first such name on a 32-bit collision; a hash no sampler record of
-the frame names prints as `0x<hash>`. The diff finds each difference once and keeps it; the query and the window
+are backend state, none compared. A name hash prints as the string the inspector's label registry holds for it
+(parsing a quoted name registers it), else as `0x<hash>`. The diff finds each difference once and keeps it; the query and the window
 only print them, each changed field as `name A -> B` (`height 800 -> 720`, `ARGUMENT[1]: obj tex#1 -> tex#2`,
 `+NOTE_FIELD page=2`, a note value whose type changed with both types: `n U32 1 -> I32 1`). The query prints
 every changed value and note string whole, and a record only one side wrote as its row; the window cuts a

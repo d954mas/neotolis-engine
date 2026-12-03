@@ -1,6 +1,7 @@
 #include "graphics/nt_gfx_capture_text.h"
 
 #include "core/nt_assert.h"
+#include "hash/nt_hash.h"
 #include "log/nt_log.h"
 
 #include <inttypes.h>
@@ -186,7 +187,7 @@ static const field_t k_backend_state[] = {NT_GL_NAME_(backend_state, program, PR
                                           NT_GL_NAME_(backend_state, upload_vertex_array, VERTEX_ARRAY),
                                           NT_GL_NAME_(backend_state, array_buffer, BUFFER)};
 static const field_t k_texture_unit[] = {NT_N_(texture_unit, unit), NT_GL_NAME_(texture_unit, texture, TEXTURE), NT_GL_NAME_(texture_unit, sampler, SAMPLER)};
-static const field_t k_program_sampler[] = {NT_F_(program_sampler, program, U32, SLOT, NT_GFX_OBJECT_PROGRAM), NT_F_(program_sampler, name, STR, PLAIN, 0), NT_N_(program_sampler, unit),
+static const field_t k_program_sampler[] = {NT_F_(program_sampler, program, U32, SLOT, NT_GFX_OBJECT_PROGRAM), NT_F_(program_sampler, name, U32, HASH, 0), NT_N_(program_sampler, unit),
                                             NT_ENUM_(program_sampler, sampler_class, SAMPLER_CLASS), NT_F_(program_sampler, location, I32, PLAIN, 0)};
 #undef NT_AT_
 #undef NT_ONE_
@@ -541,6 +542,20 @@ static void put_integer(text_t *t, const field_t *f, const unsigned char *at) {
     }
 }
 
+/* A hash the label registry names prints as that string, which the parser hashes back; a label cut short to
+ * the registry's width no longer hashes to v and stays a number. */
+static bool put_hash_label(text_t *t, const field_t *f, const unsigned char *at) {
+    uint32_t v = 0;
+    memcpy(&v, at, sizeof(v));
+    const char *label = nt_hash32_label((nt_hash32_t){v});
+    if (label == NULL || nt_hash32(label, (uint32_t)strlen(label)).value != v) {
+        return false;
+    }
+    put(t, " %s=", f->name);
+    put_string(t, label);
+    return true;
+}
+
 static void put_fields(text_t *t, const nt_gfx_capture_view_t *view, const nt_gfx_event_t *e, shape_t shape) {
     const bool issued = issued_call(e);
     const unsigned char *base = (const unsigned char *)e;
@@ -551,6 +566,10 @@ static void put_fields(text_t *t, const nt_gfx_capture_view_t *view, const nt_gf
         float real = 0.0F;
         switch ((nt_gfx_field_type_t)f->type) {
         case NT_GFX_FIELD_U32:
+            if (f->meaning != NT_GFX_MEANING_HASH || !put_hash_label(t, f, at)) {
+                put_integer(t, f, at);
+            }
+            break;
         case NT_GFX_FIELD_BOOL:
         case NT_GFX_FIELD_I32:
             put_integer(t, f, at);
@@ -1030,7 +1049,16 @@ static bool read_fields(line_t *l, strings_t *strings, nt_gfx_event_t *e, shape_
         }
         switch ((nt_gfx_field_type_t)f->type) {
         case NT_GFX_FIELD_U32:
-            ok = read_uint(l, UINT32_MAX, &v);
+            if (f->meaning == NT_GFX_MEANING_HASH && l->p < l->end && *l->p == '"') {
+                /* A name stands for its hash; its bytes are only borrowed from the strings. */
+                const uint32_t used = strings->used;
+                nt_gfx_capture_string_t str = 0;
+                ok = read_string(l, strings, &str);
+                v = ok ? nt_hash32_str(strings->bytes + str).value : 0U;
+                strings->used = used;
+            } else {
+                ok = read_uint(l, UINT32_MAX, &v);
+            }
             memcpy(at, &(uint32_t){(uint32_t)v}, sizeof(uint32_t));
             break;
         case NT_GFX_FIELD_I32:

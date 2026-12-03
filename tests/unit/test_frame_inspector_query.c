@@ -398,28 +398,15 @@ static void test_aliases_show_labels(void) {
     fi_file_close(&file);
 }
 
-/* Every sampler hash of both recorded skeletal frames prints its uniform name; three programs share u_texture. */
-static void test_sampler_hashes_print_their_names(void) {
+/* A hash prints the name parsing registered for it: a program's sampler and the texture arguments of its draws. */
+static void test_hashes_print_their_names(void) {
+#if NT_HASH_LABELS
     assert_holds(ask("record @142", true), "@142  INITIAL SAMPLER program=5 name=\"u_texture\" unit=1 ");
-    assert_holds(ask("record @222", true), " name=\"u_texture\"");
-    static fi_file_t web;
-    TEST_ASSERT_EQUAL(NT_OK, nt_fs_init());
-    const bool opened = fi_file_open(&web, NT_WEB_FIXTURE);
-    nt_fs_shutdown();
-    TEST_ASSERT_TRUE(opened);
-    const fi_frame_t *frames[2] = {&s_file.frames[0], &web.frames[0]};
-    for (uint32_t f = 0; f < 2U; f++) {
-        uint32_t names = 0;
-        for (uint32_t i = 0; i < frames[f]->view.count; i++) {
-            const nt_gfx_event_t *e = &frames[f]->view.events[i];
-            if (e->kind == NT_GFX_EVENT_ARGUMENT && e->operation == NT_GFX_OP_TEXTURE_SET) {
-                TEST_ASSERT_NOT_NULL(fi_hash_name(frames[f], e->data.texture_binding.name));
-                names++;
-            }
-        }
-        TEST_ASSERT_GREATER_THAN_UINT32(0, names);
-    }
-    fi_file_close(&web);
+    assert_holds(ask("record @222", true), "@222  ARGUMENT TEXTURE_SET tex#1 name=\"u_texture\"\n");
+    assert_holds(ask("record @268", true), " name=\"u_curve_texture\"");
+#else
+    TEST_IGNORE_MESSAGE("NT_HASH_LABELS is off: hashes print as 0x");
+#endif
 }
 
 /* Rows name every captured value by its field: packed backend state, pipeline state, engine enums, flag sets,
@@ -528,7 +515,7 @@ int main(void) {
     RUN_TEST(test_native_and_web_align);
     RUN_TEST(test_compare_names_groups_only_one_frame_has);
     RUN_TEST(test_aliases_show_labels);
-    RUN_TEST(test_sampler_hashes_print_their_names);
+    RUN_TEST(test_hashes_print_their_names);
     RUN_TEST(test_rows_decode_captured_values);
     RUN_TEST(test_state_of_a_gl_call_is_its_request_state);
     RUN_TEST(test_a_command_without_calls_takes_the_stream_point);

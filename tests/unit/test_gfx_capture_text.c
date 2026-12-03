@@ -4,6 +4,7 @@
 
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_capture_text.h"
+#include "hash/nt_hash.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "unity.h"
 
@@ -294,6 +295,27 @@ static void assert_records_round_trip(const nt_gfx_capture_view_t *view) {
     TEST_ASSERT_EQUAL_MEMORY(&view->counters, &r.view.counters, sizeof(view->counters));
     free(parsed);
     free(text);
+}
+
+/* A hash the label registry names prints as the name and parses back to the hash, taking no string bytes. */
+static void test_hash_fields_print_registered_names(void) {
+    char long_name[128];
+    memset(long_name, 'u', sizeof(long_name) - 1U);
+    long_name[sizeof(long_name) - 1U] = '\0';
+    nt_gfx_event_t ev[3];
+    for (uint32_t i = 0; i < 3U; i++) {
+        ev[i] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_SKIP, .operation = NT_GFX_OP_TEXTURE_SET, .result = NT_GFX_RESULT_INACTIVE};
+    }
+    ev[0].data.texture_binding.name = nt_hash32_str("u_texture").value;
+    ev[1].data.texture_binding.name = nt_hash32_str(long_name).value; /* the registry keeps it cut short */
+    ev[2].data.texture_binding.name = 7;
+    const nt_gfx_capture_view_t view = {.events = ev, .count = 3, .strings = "", .string_bytes = 1};
+    char *text = format_all(&view);
+    TEST_ASSERT_NOT_NULL(strstr(text, NT_HASH_LABELS ? "0 SKIP op=TEXTURE_SET result=INACTIVE name=\"u_texture\"\n" : " name=2847690556\n"));
+    TEST_ASSERT_NULL(strstr(text, "uuuu"));
+    TEST_ASSERT_NOT_NULL(strstr(text, " name=7\n"));
+    free(text);
+    assert_records_round_trip(&view);
 }
 
 static void test_a_recorded_frame_round_trips(void) {
@@ -714,6 +736,7 @@ int main(void) {
     RUN_TEST(test_deep_markers_cap_the_indent);
     RUN_TEST(test_a_recorded_frame_prints_one_line_per_record);
     RUN_TEST(test_text_round_trips);
+    RUN_TEST(test_hash_fields_print_registered_names);
     RUN_TEST(test_a_recorded_frame_round_trips);
     RUN_TEST(test_extremes_round_trip);
     RUN_TEST(test_every_arm_round_trips);

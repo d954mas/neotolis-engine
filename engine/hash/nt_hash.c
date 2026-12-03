@@ -52,9 +52,8 @@ nt_hash64_t nt_hash64_str(const char *s) {
  * ============================================================================
  *
  * Problem:
- *   tests/CMakeLists.txt compiles nt_hash.c with NT_HASH_LABELS=1, so the
- *   label functions are active for every consumer of nt_hash — including the
- *   multi-threaded builder. nt_hash64_str() internally calls
+ *   With the NT_HASH_LABELS option on, the label functions are active for
+ *   every consumer of nt_hash — including the multi-threaded builder. nt_hash64_str() internally calls
  *   nt_hash_register_label64(), which mutates global tables. Without
  *   protection this is a data-race (concurrent reads/writes to s_labels*,
  *   counts, capacity) and a use-after-free (another thread holds a pointer

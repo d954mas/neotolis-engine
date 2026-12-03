@@ -5,10 +5,8 @@
 
 #include "core/nt_types.h"
 
-/* ---- Compile-time label toggle (default off) ---- */
-
 #ifndef NT_HASH_LABELS
-#define NT_HASH_LABELS 0
+#error "NT_HASH_LABELS must be defined by the nt_core target"
 #endif
 
 /* Initial debug label budget. When NT_HASH_LABELS is enabled, tables may grow

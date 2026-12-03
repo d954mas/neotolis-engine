@@ -259,7 +259,7 @@ counter gl.glViewport=2
 219 OP op=PIPELINE obj=PIPELINE:65545 result=ACCEPTED
 220 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 221 OP op=TEXTURE_SET obj=PIPELINE:65545 result=ACCEPTED count=1
-222   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@221 name=2847690556
+222   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@221 name="u_texture"
 223 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=ACCEPTED
 224 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED count=6 vertices=4 instances=1 vertex_input=65542
 225 NOTE label="sprite"
@@ -268,7 +268,7 @@ counter gl.glViewport=2
 228 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 229 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 230 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-231   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@230 name=2847690556
+231   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@230 name="u_texture"
 232 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 233 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@224 first=6 count=6 vertices=4 instances=1 vertex_input=65542
 234 NOTE label="sprite"
@@ -277,7 +277,7 @@ counter gl.glViewport=2
 237 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 238 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 239 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-240   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@239 name=2847690556
+240   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@239 name="u_texture"
 241 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 242 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@224 first=12 count=6 vertices=4 instances=1 vertex_input=65542
 243 NOTE label="sprite"
@@ -286,7 +286,7 @@ counter gl.glViewport=2
 246 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 247 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 248 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-249   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@248 name=2847690556
+249   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@248 name="u_texture"
 250 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 251 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@224 first=18 count=6 vertices=4 instances=1 vertex_input=65542
 252 NOTE label="sprite"
@@ -295,7 +295,7 @@ counter gl.glViewport=2
 255 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 256 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 257 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-258   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@257 name=2847690556
+258   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@257 name="u_texture"
 259 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 260 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@224 first=24 count=6 vertices=4 instances=1 vertex_input=65542
 261 OP op=CREATE obj=PIPELINE:65546 result=CACHE program=65544
@@ -305,7 +305,7 @@ counter gl.glViewport=2
 265 OP op=PIPELINE obj=PIPELINE:65546 result=ACCEPTED
 266 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 267 OP op=TEXTURE_SET obj=PIPELINE:65546 result=ACCEPTED count=1
-268   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@267 name=2054201044
+268   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@267 name="u_curve_texture"
 269 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=ACCEPTED
 270 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=ACCEPTED first=30 count=144 vertices=96 instances=1 vertex_input=65543
 271 NOTE label="text"
@@ -314,7 +314,7 @@ counter gl.glViewport=2
 274 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 275 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 276 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-277   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@276 name=2054201044
+277   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@276 name="u_curve_texture"
 278 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 279 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@270 first=174 count=30 vertices=20 instances=1 vertex_input=65543
 280 NOTE label="text"
@@ -323,7 +323,7 @@ counter gl.glViewport=2
 283 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 284 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 285 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-286   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@285 name=2054201044
+286   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@285 name="u_curve_texture"
 287 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 288 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@270 first=204 count=84 vertices=56 instances=1 vertex_input=65543
 289 NOTE label="text"
@@ -332,7 +332,7 @@ counter gl.glViewport=2
 292 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 293 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 294 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-295   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@294 name=2054201044
+295   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@294 name="u_curve_texture"
 296 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 297 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@270 first=288 count=72 vertices=48 instances=1 vertex_input=65543
 298 NOTE label="text"
@@ -341,7 +341,7 @@ counter gl.glViewport=2
 301 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 302 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 303 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-304   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@303 name=2054201044
+304   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@303 name="u_curve_texture"
 305 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 306 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@270 first=360 count=78 vertices=52 instances=1 vertex_input=65543
 307 NOTE label="text"
@@ -350,7 +350,7 @@ counter gl.glViewport=2
 310 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 311 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 312 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-313   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@312 name=2054201044
+313   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@312 name="u_curve_texture"
 314 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 315 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@270 first=438 count=414 vertices=276 instances=1 vertex_input=65543
 316 NOTE label="text"
@@ -359,7 +359,7 @@ counter gl.glViewport=2
 319 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 320 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 321 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-322   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@321 name=2054201044
+322   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@321 name="u_curve_texture"
 323 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 324 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@270 first=852 count=192 vertices=128 instances=1 vertex_input=65543
 325 NOTE label="text"
@@ -368,7 +368,7 @@ counter gl.glViewport=2
 328 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 329 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 330 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-331   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@330 name=2054201044
+331   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@330 name="u_curve_texture"
 332 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 333 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@270 first=1044 count=240 vertices=160 instances=1 vertex_input=65543
 334 NOTE label="text"
@@ -377,7 +377,7 @@ counter gl.glViewport=2
 337 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 338 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 339 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-340   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@339 name=2054201044
+340   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@339 name="u_curve_texture"
 341 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 342 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@270 first=1284 count=48 vertices=32 instances=1 vertex_input=65543
 343 NOTE label="text"
@@ -386,7 +386,7 @@ counter gl.glViewport=2
 346 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 347 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 348 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-349   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@348 name=2054201044
+349   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@348 name="u_curve_texture"
 350 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 351 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@270 first=1332 count=30 vertices=20 instances=1 vertex_input=65543
 352 OP op=SCISSOR result=ACCEPTED y=26 width=1280 height=550
@@ -397,7 +397,7 @@ counter gl.glViewport=2
 357 OP op=PIPELINE obj=PIPELINE:65545 result=ACCEPTED
 358 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 359 OP op=TEXTURE_SET obj=PIPELINE:65545 result=ACCEPTED count=1
-360   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@359 name=2847690556
+360   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@359 name="u_texture"
 361 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=ACCEPTED
 362 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=1362 count=6 vertices=4 instances=1 vertex_input=65542
 363 NOTE label="sprite"
@@ -406,7 +406,7 @@ counter gl.glViewport=2
 366 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 367 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 368 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-369   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@368 name=2847690556
+369   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@368 name="u_texture"
 370 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 371 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@362 first=1368 count=6 vertices=4 instances=1 vertex_input=65542
 372 NOTE label="sprite"
@@ -415,7 +415,7 @@ counter gl.glViewport=2
 375 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 376 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 377 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-378   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@377 name=2847690556
+378   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@377 name="u_texture"
 379 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 380 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@362 first=1374 count=6 vertices=4 instances=1 vertex_input=65542
 381 NOTE label="sprite"
@@ -424,7 +424,7 @@ counter gl.glViewport=2
 384 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 385 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 386 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-387   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@386 name=2847690556
+387   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@386 name="u_texture"
 388 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 389 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@362 first=1380 count=6 vertices=4 instances=1 vertex_input=65542
 390 NOTE label="sprite"
@@ -433,7 +433,7 @@ counter gl.glViewport=2
 393 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 394 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 395 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-396   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@395 name=2847690556
+396   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@395 name="u_texture"
 397 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 398 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@362 first=1386 count=6 vertices=4 instances=1 vertex_input=65542
 399 NOTE label="sprite"
@@ -442,7 +442,7 @@ counter gl.glViewport=2
 402 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 403 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 404 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-405   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@404 name=2847690556
+405   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@404 name="u_texture"
 406 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 407 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@362 first=1392 count=54 vertices=16 instances=1 vertex_input=65542
 408 NOTE label="sprite"
@@ -451,7 +451,7 @@ counter gl.glViewport=2
 411 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 412 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 413 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-414   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@413 name=2847690556
+414   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@413 name="u_texture"
 415 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 416 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@362 first=1446 count=54 vertices=16 instances=1 vertex_input=65542
 417 NOTE label="sprite"
@@ -460,7 +460,7 @@ counter gl.glViewport=2
 420 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 421 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 422 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-423   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@422 name=2847690556
+423   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@422 name="u_texture"
 424 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 425 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@362 first=1500 count=54 vertices=16 instances=1 vertex_input=65542
 426 NOTE label="sprite"
@@ -469,7 +469,7 @@ counter gl.glViewport=2
 429 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 430 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 431 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-432   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@431 name=2847690556
+432   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@431 name="u_texture"
 433 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 434 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@362 first=1554 count=54 vertices=16 instances=1 vertex_input=65542
 435 NOTE label="sprite"
@@ -478,7 +478,7 @@ counter gl.glViewport=2
 438 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 439 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 440 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-441   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@440 name=2847690556
+441   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@440 name="u_texture"
 442 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 443 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@362 first=1608 count=54 vertices=16 instances=1 vertex_input=65542
 444 NOTE label="sprite"
@@ -487,7 +487,7 @@ counter gl.glViewport=2
 447 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 448 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 449 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-450   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@449 name=2847690556
+450   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@449 name="u_texture"
 451 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 452 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@362 first=1662 count=54 vertices=16 instances=1 vertex_input=65542
 453 NOTE label="text"
@@ -496,7 +496,7 @@ counter gl.glViewport=2
 456 OP op=PIPELINE obj=PIPELINE:65546 result=ACCEPTED
 457 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 458 OP op=TEXTURE_SET obj=PIPELINE:65546 result=ACCEPTED count=1
-459   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@458 name=2054201044
+459   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@458 name="u_curve_texture"
 460 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=ACCEPTED
 461 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=ACCEPTED first=1716 count=18 vertices=12 instances=1 vertex_input=65543
 462 NOTE label="text"
@@ -505,7 +505,7 @@ counter gl.glViewport=2
 465 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 466 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 467 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-468   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@467 name=2054201044
+468   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@467 name="u_curve_texture"
 469 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 470 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=1734 count=54 vertices=36 instances=1 vertex_input=65543
 471 NOTE label="text"
@@ -514,7 +514,7 @@ counter gl.glViewport=2
 474 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 475 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 476 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-477   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@476 name=2054201044
+477   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@476 name="u_curve_texture"
 478 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 479 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=1788 count=66 vertices=44 instances=1 vertex_input=65543
 480 NOTE label="text"
@@ -523,7 +523,7 @@ counter gl.glViewport=2
 483 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 484 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 485 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-486   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@485 name=2054201044
+486   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@485 name="u_curve_texture"
 487 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 488 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=1854 count=24 vertices=16 instances=1 vertex_input=65543
 489 NOTE label="text"
@@ -532,7 +532,7 @@ counter gl.glViewport=2
 492 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 493 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 494 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-495   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@494 name=2054201044
+495   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@494 name="u_curve_texture"
 496 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 497 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=1878 count=24 vertices=16 instances=1 vertex_input=65543
 498 NOTE label="text"
@@ -541,7 +541,7 @@ counter gl.glViewport=2
 501 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 502 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 503 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-504   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@503 name=2054201044
+504   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@503 name="u_curve_texture"
 505 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 506 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=1902 count=48 vertices=32 instances=1 vertex_input=65543
 507 NOTE label="text"
@@ -550,7 +550,7 @@ counter gl.glViewport=2
 510 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 511 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 512 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-513   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@512 name=2054201044
+513   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@512 name="u_curve_texture"
 514 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 515 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=1950 count=78 vertices=52 instances=1 vertex_input=65543
 516 NOTE label="text"
@@ -559,7 +559,7 @@ counter gl.glViewport=2
 519 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 520 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 521 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-522   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@521 name=2054201044
+522   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@521 name="u_curve_texture"
 523 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 524 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=2028 count=42 vertices=28 instances=1 vertex_input=65543
 525 NOTE label="text"
@@ -568,7 +568,7 @@ counter gl.glViewport=2
 528 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 529 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 530 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-531   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@530 name=2054201044
+531   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@530 name="u_curve_texture"
 532 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 533 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=2070 count=72 vertices=48 instances=1 vertex_input=65543
 534 NOTE label="text"
@@ -577,7 +577,7 @@ counter gl.glViewport=2
 537 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 538 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 539 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-540   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@539 name=2054201044
+540   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@539 name="u_curve_texture"
 541 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 542 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=2142 count=66 vertices=44 instances=1 vertex_input=65543
 543 NOTE label="text"
@@ -586,7 +586,7 @@ counter gl.glViewport=2
 546 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 547 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 548 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-549   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@548 name=2054201044
+549   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@548 name="u_curve_texture"
 550 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 551 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=2208 count=168 vertices=112 instances=1 vertex_input=65543
 552 NOTE label="text"
@@ -595,7 +595,7 @@ counter gl.glViewport=2
 555 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 556 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 557 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-558   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@557 name=2054201044
+558   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@557 name="u_curve_texture"
 559 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 560 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=2376 count=42 vertices=28 instances=1 vertex_input=65543
 561 NOTE label="text"
@@ -604,7 +604,7 @@ counter gl.glViewport=2
 564 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 565 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 566 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-567   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@566 name=2054201044
+567   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@566 name="u_curve_texture"
 568 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 569 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=2418 count=42 vertices=28 instances=1 vertex_input=65543
 570 NOTE label="text"
@@ -613,7 +613,7 @@ counter gl.glViewport=2
 573 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 574 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 575 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-576   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@575 name=2054201044
+576   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@575 name="u_curve_texture"
 577 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 578 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=2460 count=42 vertices=28 instances=1 vertex_input=65543
 579 NOTE label="text"
@@ -622,7 +622,7 @@ counter gl.glViewport=2
 582 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 583 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 584 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-585   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@584 name=2054201044
+585   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@584 name="u_curve_texture"
 586 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 587 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=2502 count=180 vertices=120 instances=1 vertex_input=65543
 588 NOTE label="text"
@@ -631,7 +631,7 @@ counter gl.glViewport=2
 591 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
 592 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 593 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-594   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@593 name=2054201044
+594   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@593 name="u_curve_texture"
 595 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
 596 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@461 first=2682 count=96 vertices=64 instances=1 vertex_input=65543
 597 OP op=SCISSOR_ENABLE result=ACCEPTED
@@ -646,7 +646,7 @@ counter gl.glViewport=2
 606 OP op=PIPELINE obj=PIPELINE:65545 result=ACCEPTED
 607 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 608 OP op=TEXTURE_SET obj=PIPELINE:65545 result=ACCEPTED count=1
-609   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@608 name=2847690556
+609   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@608 name="u_texture"
 610 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=ACCEPTED
 611 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=2778 count=6 vertices=4 instances=1 vertex_input=65542
 612 OP op=SCISSOR_ENABLE result=ACCEPTED
@@ -658,7 +658,7 @@ counter gl.glViewport=2
 618 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 619 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 620 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-621   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@620 name=2847690556
+621   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@620 name="u_texture"
 622 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 623 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=2784 count=6 vertices=4 instances=1 vertex_input=65542
 624 OP op=SCISSOR_ENABLE result=ACCEPTED
@@ -670,7 +670,7 @@ counter gl.glViewport=2
 630 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
 631 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
 632 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-633   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@632 name=2847690556
+633   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@632 name="u_texture"
 634 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
 635 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=2790 count=6 vertices=4 instances=1 vertex_input=65542
 636 OP op=SCISSOR_ENABLE result=ACCEPTED

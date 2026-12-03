@@ -2,6 +2,7 @@
 
 #include "core/nt_assert.h"
 #include "graphics/nt_gfx_capture_text.h"
+#include "hash/nt_hash.h"
 #include "log/nt_log.h"
 
 #include <ctype.h>
@@ -313,7 +314,7 @@ static void value_text(const fi_frame_t *fr, uint8_t meaning, uint8_t sub, uint3
         }
         return;
     case NT_GFX_MEANING_HASH:
-        name = fi_hash_name(fr, v);
+        name = nt_hash32_label((nt_hash32_t){v}); /* parsing a quoted hash registered its name */
         if (name != NULL) {
             quoted_text(name, buf, size);
         } else {

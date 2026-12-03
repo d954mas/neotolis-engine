@@ -109,10 +109,6 @@ typedef struct {
     uint8_t deferred_delete;                               /* bit 0 vs, bit 1 fs: the stage handle is gone, the last holding link deletes it */
     uint32_t block_sizes[NT_GFX_MAX_UNIFORM_BUFFER_SLOTS]; /* GL_UNIFORM_BLOCK_DATA_SIZE per bound slot; 0 = none */
     const char *label;                                     /* debug name; static storage */
-#if NT_GFX_CAPTURE_ENABLED
-    /* Per unit, for the capture snapshot; apart from sampler_units so the hash scan stays dense. */
-    char sampler_names[NT_GFX_MAX_TEXTURE_SLOTS][NT_GFX_GL_MAX_UNIFORM_NAME];
-#endif
 } nt_gfx_gl_program_t;
 
 /* What a pointer call needs, packed: nt_vertex_attr_t pads its enum to 12 bytes. */
@@ -258,8 +254,7 @@ static void capture_program_definition(uint32_t i) {
     const nt_gfx_gl_program_t *program = &s_programs[i];
     NT_GFX_RECORD(NT_GFX_EVENT_DEFINITION, NT_GFX_OP_STATE, event->detail = NT_GFX_OBJECT_PROGRAM; event->data.backend_resource.slot = i; event->data.backend_resource.gl_name = program->program;);
     for (uint32_t u = 0; u < program->sampler_count; u++) {
-        const nt_gfx_capture_string_t name = nt_gfx_capture_string(program->sampler_names[u]);
-        NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_SAMPLER, event->data.program_sampler.program = i; event->data.program_sampler.name = name;
+        NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_SAMPLER, event->data.program_sampler.program = i; event->data.program_sampler.name = program->sampler_units[u].name_hash;
                       event->data.program_sampler.location = program->sampler_units[u].location; event->data.program_sampler.unit = u;
                       event->data.program_sampler.sampler_class = program->sampler_units[u].sampler_class;);
     }
@@ -1609,9 +1604,6 @@ static bool nt_gfx_gl_reflect_uniforms(GLuint program, nt_gfx_gl_program_t *rec)
                 rec->sampler_units[unit].name_hash = nt_hash32_str(uname).value;
                 rec->sampler_units[unit].location = loc;
                 rec->sampler_units[unit].sampler_class = (uint8_t)sampler_class;
-#if NT_GFX_CAPTURE_ENABLED
-                memcpy(rec->sampler_names[unit], uname, strlen(uname) + 1U);
-#endif
                 rec->sampler_count++;
             }
         }
