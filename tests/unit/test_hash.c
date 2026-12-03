@@ -127,12 +127,12 @@ void test_label_disabled_returns_null(void) {
     nt_hash64_t h64 = nt_hash64_str("disabled_label");
     TEST_ASSERT_NULL(nt_hash64_label(h64));
 #else
-    /* With labels enabled, test explicit register + lookup instead */
-    nt_hash32_t h32 = nt_hash32("manual", 6);
-    nt_hash_register_label32(h32, "manual_label");
-    const char *label = nt_hash32_label(h32);
-    TEST_ASSERT_NOT_NULL(label);
-    TEST_ASSERT_EQUAL_STRING("manual_label", label);
+    /* Two strings with one XXH32: the first registered stays. */
+    const nt_hash32_t h32 = nt_hash32_str("u_3ce60");
+    TEST_ASSERT_EQUAL_UINT32(h32.value, nt_hash32_str("u_a21b6").value);
+    TEST_ASSERT_EQUAL_STRING("u_3ce60", nt_hash32_label(h32));
+    /* Hashing without _str registers nothing. */
+    TEST_ASSERT_NULL(nt_hash32_label(nt_hash32("unregistered", 12)));
 #endif
 }
 
@@ -144,6 +144,7 @@ void test_label_table_fills(void) {
     nt_hash64_t first64 = {0};
     nt_hash64_t last64 = {0};
     char last_label[32] = {0};
+    const char *kept = nt_hash32_label(nt_hash32_str("kept_across_growth")); /* stays valid as the table grows */
 
     for (uint32_t i = 0; i < LABEL_COUNT; i++) {
         char label[32];
@@ -166,6 +167,7 @@ void test_label_table_fills(void) {
     TEST_ASSERT_EQUAL_STRING("grow_label_0", nt_hash64_label(first64));
     TEST_ASSERT_EQUAL_STRING(last_label, nt_hash32_label(last32));
     TEST_ASSERT_EQUAL_STRING(last_label, nt_hash64_label(last64));
+    TEST_ASSERT_EQUAL_STRING("kept_across_growth", kept);
 #else
     TEST_IGNORE_MESSAGE("NT_HASH_LABELS not enabled");
 #endif

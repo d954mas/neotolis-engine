@@ -22,26 +22,6 @@ nt_hash64_t nt_hash64(const void *data, uint32_t size) {
     return (nt_hash64_t){XXH64(data, (size_t)size, 0)};
 }
 
-/* ---- String helpers ---- */
-
-nt_hash32_t nt_hash32_str(const char *s) {
-    NT_ASSERT(s != NULL);
-    nt_hash32_t h = nt_hash32((const void *)s, (uint32_t)strlen(s));
-#if NT_HASH_LABELS
-    nt_hash_register_label32(h, s);
-#endif
-    return h;
-}
-
-nt_hash64_t nt_hash64_str(const char *s) {
-    NT_ASSERT(s != NULL);
-    nt_hash64_t h = nt_hash64((const void *)s, (uint32_t)strlen(s));
-#if NT_HASH_LABELS
-    nt_hash_register_label64(h, s);
-#endif
-    return h;
-}
-
 /* ---- Label system ---- */
 
 #if NT_HASH_LABELS
@@ -88,6 +68,7 @@ static label_entry_t *label_slot(const label_table_t *t, uint64_t hash) {
 
 static void label_grow(label_table_t *t) {
     const label_table_t old = *t;
+    NT_ASSERT(old.capacity <= UINT32_MAX / 2U && "hash labels: table too large");
     t->capacity = old.capacity != 0 ? old.capacity * 2U : 256U;
     t->slots = (label_entry_t *)calloc(t->capacity, sizeof(*t->slots));
     NT_ASSERT(t->slots != NULL && "hash labels: out of memory");
@@ -102,11 +83,12 @@ static void label_grow(label_table_t *t) {
 static void label_register(label_table_t *t, uint64_t hash, const char *label) {
     NT_ASSERT(label != NULL);
     label_lock();
-    if (t->count >= t->capacity / 2U) {
-        label_grow(t);
-    }
-    label_entry_t *slot = label_slot(t, hash);
-    if (slot->label == NULL) {
+    label_entry_t *slot = t->capacity != 0 ? label_slot(t, hash) : NULL;
+    if (slot == NULL || slot->label == NULL) {
+        if (t->count >= t->capacity / 2U) {
+            label_grow(t);
+            slot = label_slot(t, hash);
+        }
         const size_t size = strlen(label) + 1U;
         slot->label = (char *)malloc(size);
         NT_ASSERT(slot->label != NULL && "hash labels: out of memory");
@@ -132,10 +114,6 @@ static void label_free(label_table_t *t) {
     *t = (label_table_t){0};
 }
 
-void nt_hash_register_label32(nt_hash32_t hash, const char *label) { label_register(&s_labels32, hash.value, label); }
-
-void nt_hash_register_label64(nt_hash64_t hash, const char *label) { label_register(&s_labels64, hash.value, label); }
-
 const char *nt_hash32_label(nt_hash32_t hash) { return label_find(&s_labels32, hash.value); }
 
 const char *nt_hash64_label(nt_hash64_t hash) { return label_find(&s_labels64, hash.value); }
@@ -159,16 +137,6 @@ void nt_hash_shutdown(void) {
 }
 
 #else /* NT_HASH_LABELS == 0 */
-
-void nt_hash_register_label32(nt_hash32_t hash, const char *label) {
-    (void)hash;
-    (void)label;
-}
-
-void nt_hash_register_label64(nt_hash64_t hash, const char *label) {
-    (void)hash;
-    (void)label;
-}
 
 const char *nt_hash32_label(nt_hash32_t hash) {
     (void)hash;
@@ -194,3 +162,23 @@ nt_result_t nt_hash_init(const nt_hash_desc_t *desc) {
 void nt_hash_shutdown(void) { s_initialized = false; }
 
 #endif /* NT_HASH_LABELS */
+
+/* ---- String helpers ---- */
+
+nt_hash32_t nt_hash32_str(const char *s) {
+    NT_ASSERT(s != NULL);
+    nt_hash32_t h = nt_hash32((const void *)s, (uint32_t)strlen(s));
+#if NT_HASH_LABELS
+    label_register(&s_labels32, h.value, s);
+#endif
+    return h;
+}
+
+nt_hash64_t nt_hash64_str(const char *s) {
+    NT_ASSERT(s != NULL);
+    nt_hash64_t h = nt_hash64((const void *)s, (uint32_t)strlen(s));
+#if NT_HASH_LABELS
+    label_register(&s_labels64, h.value, s);
+#endif
+    return h;
+}

@@ -35,8 +35,7 @@ nt_hash64_t nt_hash64(const void *data, uint32_t size);
 
 /* ---- Label API ---- */
 
-void nt_hash_register_label32(nt_hash32_t hash, const char *label);
-void nt_hash_register_label64(nt_hash64_t hash, const char *label);
+/* The string an nt_hash*_str call hashed to this value (the first one); NULL when none or NT_HASH_LABELS is off. */
 const char *nt_hash32_label(nt_hash32_t hash);
 const char *nt_hash64_label(nt_hash64_t hash);
 

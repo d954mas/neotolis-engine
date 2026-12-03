@@ -171,7 +171,7 @@ class Checks:
                    "NT_RESOURCE_TIMING_ENABLED": "ON", "NT_LOG_MIN_LEVEL": "1", "NT_UI_TIMING_ENABLED": "ON", "NT_GFX_GPU_TIMING_ENABLED": "ON",
                    "NT_GFX_CAPTURE_ENABLED": "ON",
                    "NT_INTROSPECT_ENABLED": "OFF", "NT_INTROSPECT_WRITE_ENABLED": "OFF",
-                   "NT_METRICS_ENABLED": "ON", "NT_LOG_RING_ENABLED": "ON"},
+                   "NT_METRICS_ENABLED": "ON", "NT_LOG_RING_ENABLED": "ON", "NT_HASH_LABELS": "ON"},
         }
         policies["trap"] = dict(policies["on"], NT_ASSERT_MODE="1", NT_UI_CHECKS="ON")
 

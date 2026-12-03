@@ -1506,8 +1506,10 @@ both platforms.
 `nt_gfx_capture_parse(text, len, events, cap, strings, string_cap)` reads the document at
 the start of `text` (not terminated) back into records, strings and a view. The text is
 untrusted: nothing in it asserts, and every number, name, string and reference is checked
-against the record layout, so whatever it accepts formats without asserting. It allocates
-nothing: every record is one line and a document's strings never outgrow its text, so a
+against the record layout, so whatever it accepts formats without asserting. Its only
+allocation is the `nt_hash` label registry's: with `NT_HASH_LABELS`, each new quoted name
+is registered, a heap copy kept until `nt_hash_shutdown`, so the inspector can print it.
+Otherwise it allocates nothing: every record is one line and a document's strings never outgrow its text, so a
 caller sizes one record array from a file's line count and one string array from its length
 plus one, parses each document into the free tails and continues at `next` past the
 document's `count` records and `string_bytes`. One
