@@ -162,7 +162,7 @@ both defines `NT_MESH_RENDERER_SKINNED` twice and is unsupported). The skinned t
 skinned instance layout and list, consumes the existing render components plus
 `skin_comp`, and does not sample animation or select a graphics implementation.
 Its current `PUBLIC` CMake dependencies include the chain
-`nt_skinned_mesh_renderer → nt_skin_comp → nt_skeletal_gpu → nt_skeletal`.
+`nt_skinned_mesh_renderer → nt_skin_comp → nt_deformation_binding → nt_gfx_interface`.
 Both variants pack instances into gfx frame storage; they link no extra module for it.
 Static archive linking can still discard unused CPU kernel objects. The
 composition-symbol checks that prove the intended variants without LTO are
