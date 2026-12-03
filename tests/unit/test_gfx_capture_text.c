@@ -147,7 +147,7 @@ static void build_records(nt_gfx_event_t *ev) {
     ev[24].field.value.handle.id = 65539;
 }
 
-static const char *const k_expected = "ntcapture 4\n"
+static const char *const k_expected = "ntcapture 5\n"
                                       "frame sequence=9 platform=native records=25 overflow=1 execute=12..13\n"
                                       "counter vertices=4\n"
                                       "counter buffer_upload_bytes=1099511627776\n"
@@ -504,8 +504,8 @@ static void test_writers_fill_their_fields(void) {
 }
 
 static void test_documents_parse_back_to_back(void) {
-    const char *bad = "ntcapture 4\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\n0 OP op=PASS\n1 OP op=NO_SUCH_OP\n";
-    const char *web_head = "ntcapture 4\nframe sequence=9 platform=web";
+    const char *bad = "ntcapture 5\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\n0 OP op=PASS\n1 OP op=NO_SUCH_OP\n";
+    const char *web_head = "ntcapture 5\nframe sequence=9 platform=web";
     const char *tail = strstr(k_expected, " records="); /* the same records, recorded on the other platform */
     const size_t len = strlen(k_expected) + strlen(bad) + strlen(web_head) + strlen(tail);
     char *text = (char *)malloc(len + 1U);
@@ -542,7 +542,7 @@ static void test_documents_parse_back_to_back(void) {
     free(text);
 }
 
-#define NT_HEADER_ "ntcapture 4\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\n"
+#define NT_HEADER_ "ntcapture 5\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\n"
 
 /* Each outcome: rejected (NULL events) or the records kept, and where the error points (`at`: its first
  * occurrence in the text; NULL: the end of the text). */
@@ -555,10 +555,10 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         uint32_t cap;
     } rows[] = {
         {"ntcapture 1\n", "1\n", 0, -1, 4},
-        {"ntcapture 3\n", "3\n", 0, -1, 4}, /* the record layout changed in 4: no older version reads */
+        {"ntcapture 4\n", "4\n", 0, -1, 4}, /* sampler names became strings in 5: no older version reads */
         {"nt\n", "nt", 0, -1, 4},
         {NT_HEADER_ "counter bogus=1\n0 OP op=PASS\n1 OP op=PASS\n", "bogus", 0, -1, 4},
-        {"ntcapture 4\nframe sequence=1 platform=native records=1 overflow=0 execute=0..2\n0 OP op=PASS\n", "\n0 OP", 0, -1, 4},
+        {"ntcapture 5\nframe sequence=1 platform=native records=1 overflow=0 execute=0..2\n0 OP op=PASS\n", "\n0 OP", 0, -1, 4},
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=NO_SUCH_OP\n", "NO_SUCH", 0, 1, 4},
         {NT_HEADER_ "0 OP op=PASS\n", NULL, 0, 1, 4},
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=PASS", "1 OP", 0, 1, 4},
@@ -582,8 +582,8 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         {NT_HEADER_ "0 OP op=CLEAR clear_depth=1..5\n", "1..5", 0, 0, 4},
         {NT_HEADER_ "0 OP op=CLEAR clear_depth=1e100\n", "1e100", 0, 0, 4},
         {NT_HEADER_ "counter frame_bytes.99=5\n0 OP op=PASS\n1 OP op=PASS\n", "99=", 2, -1, 4},
-        {"ntcapture 4\nframe sequence=1 platform=native records=0 overflow=2 execute=0..0\n", "2 exec", 0, -1, 4},
-        {"ntcapture 4\nframe sequence=1 platform=mars records=0 overflow=0 execute=0..0\n", "mars", 0, -1, 4},
+        {"ntcapture 5\nframe sequence=1 platform=native records=0 overflow=2 execute=0..0\n", "2 exec", 0, -1, 4},
+        {"ntcapture 5\nframe sequence=1 platform=mars records=0 overflow=0 execute=0..0\n", "mars", 0, -1, 4},
     };
     for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
         nt_gfx_event_t ev[4];
@@ -600,7 +600,7 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         TEST_ASSERT_EQUAL_UINT64_MESSAGE(len, r.next, rows[i].text);
     }
     /* A valid prefix keeps the execution range inside its records. */
-    const char *cut = "ntcapture 4\nframe sequence=1 platform=native records=3 overflow=0 execute=1..3\n0 OP op=PASS\n1 OP op=PASS\n2 OP op=NO\n";
+    const char *cut = "ntcapture 5\nframe sequence=1 platform=native records=3 overflow=0 execute=1..3\n0 OP op=PASS\n1 OP op=PASS\n2 OP op=NO\n";
     nt_gfx_event_t ev[3];
     const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(cut, strlen(cut), ev, 3, s_parsed, sizeof(s_parsed));
     TEST_ASSERT_EQUAL_UINT32(2, r.view.count);

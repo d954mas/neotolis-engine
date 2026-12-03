@@ -109,6 +109,12 @@ typedef struct {
     uint64_t bytes;
 } fi_buffer_upload_t;
 
+/* A string the frame recorded for a hash its records carry; NULL when two strings share the hash. */
+typedef struct {
+    uint32_t hash;
+    const char *text;
+} fi_name_t;
+
 /* What a GL name stood for at one record: the frontend object it belonged to then, an engine-internal object
  * by its role, or nothing the frame recorded. */
 typedef enum { FI_GL_UNKNOWN, FI_GL_OBJECT, FI_GL_UPLOAD_VAO, FI_GL_TIMER_QUERY } fi_gl_owner_t;
@@ -146,7 +152,8 @@ typedef struct {
     uint8_t *alias_kind;
     const char **alias_label;                /* the frame's strings, a content name, or "" when unlabeled */
     char (*content_label)[FI_CONTENT_LABEL]; /* per sampler or instance layout definition: its content name */
-    uint32_t content_count;
+    fi_name_t *name;                         /* sampler names the frame recorded, one per hash */
+    uint32_t content_count, name_count;
     uint32_t *def;                     /* per operation on an object: the object's latest definition before it, FI_NONE */
     uint32_t *gl_first;                /* per record: its first gl_ref; record count + 1 entries */
     fi_gl_ref_t *gl_ref;               /* every GL name of every record, resolved at its record */
@@ -241,6 +248,8 @@ typedef struct {
 } fi_alias_t;
 
 fi_alias_t fi_alias(const fi_frame_t *frame, uint32_t kind, uint32_t object);
+/* The string the frame recorded whose nt_hash32_str is hash; NULL when none or two (see Capture text). */
+const char *fi_hash_name(const fi_frame_t *frame, uint32_t hash);
 /* What fi_one_line escapes besides control bytes: nothing (a file name), quote and backslash (a quoted string),
  * or also space, '#' and non-ASCII bytes (a token: an alias label or a key, so text splits on spaces and '#' ends a label). */
 typedef enum { FI_TEXT_PLAIN, FI_TEXT_QUOTED, FI_TEXT_TOKEN } fi_text_t;

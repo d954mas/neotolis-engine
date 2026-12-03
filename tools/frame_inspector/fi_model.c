@@ -3,6 +3,7 @@
 #include "core/nt_assert.h"
 #include "fs/nt_fs.h"
 #include "graphics/nt_gfx_capture_text.h"
+#include "hash/nt_hash.h"
 #include "nt_texture_format.h"
 
 #include <stddef.h>
@@ -238,6 +239,7 @@ void fi_file_close(fi_file_t *file) {
         free(fr->alias_ordinal);
         free((void *)fr->alias_label);
         free(fr->content_label);
+        free(fr->name);
         free(fr->alias_slot);
         free(fr->alias_kind);
         free(fr->def);
@@ -494,6 +496,44 @@ static uint32_t *alias_slot(const fi_frame_t *fr, uint32_t kind, uint32_t object
 fi_alias_t fi_alias(const fi_frame_t *frame, uint32_t kind, uint32_t object) {
     const uint32_t k = frame->alias_slot != NULL ? *alias_slot(frame, kind, object) : 0U;
     return k != 0 ? (fi_alias_t){frame->alias_label[k - 1U], frame->alias_ordinal[k - 1U]} : (fi_alias_t){"", 0};
+}
+
+static bool is_sampler_name(const nt_gfx_event_t *e) { return e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_SAMPLER && e->data.program_sampler.name != 0; }
+
+/* Records carry a sampler by the hash of its name; the frame's sampler records hold the names. Two programs may
+ * use two names of one hash (each resolves its own), so such a hash stays unnamed. */
+static void index_names(fi_frame_t *fr) {
+    const nt_gfx_event_t *ev = fr->view.events;
+    uint32_t cap = 0;
+    for (uint32_t i = 0; i < fr->view.count; i++) {
+        cap += is_sampler_name(&ev[i]);
+    }
+    fr->name = (fi_name_t *)fi_alloc(cap, sizeof(fi_name_t));
+    for (uint32_t i = 0; i < fr->view.count; i++) {
+        if (!is_sampler_name(&ev[i])) {
+            continue;
+        }
+        const char *text = fr->view.strings + ev[i].data.program_sampler.name;
+        const uint32_t hash = nt_hash32_str(text).value;
+        uint32_t k = 0;
+        while (k < fr->name_count && fr->name[k].hash != hash) {
+            k++;
+        }
+        if (k == fr->name_count) {
+            fr->name[fr->name_count++] = (fi_name_t){hash, text};
+        } else if (fr->name[k].text != NULL && strcmp(fr->name[k].text, text) != 0) {
+            fr->name[k].text = NULL;
+        }
+    }
+}
+
+const char *fi_hash_name(const fi_frame_t *frame, uint32_t hash) {
+    for (uint32_t k = 0; k < frame->name_count; k++) {
+        if (frame->name[k].hash == hash) {
+            return frame->name[k].text;
+        }
+    }
+    return NULL;
 }
 
 /* The handles a record names, as kinds and offsets into it: its object, then its HANDLE fields (capture field
@@ -2068,6 +2108,7 @@ static void index_frame(fi_frame_t *fr) {
     build_rows(fr);
     index_handles(fr);
     index_gl_names(fr);
+    index_names(fr);
     for (uint32_t i = 0; i < n; i++) {
         fr->cause[i] = FI_NONE;
     }

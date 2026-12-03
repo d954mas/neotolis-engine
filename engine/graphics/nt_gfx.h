@@ -827,7 +827,8 @@ typedef union {
                 uint32_t unit, texture, sampler; /* GL names */
             } texture_unit;
             struct {
-                uint32_t program, name, unit, sampler_class;
+                uint32_t program, unit, sampler_class;
+                nt_gfx_capture_string_t name; /* the reflected uniform name, an array element with its [i] */
                 int32_t location;
             } program_sampler;
         } data;

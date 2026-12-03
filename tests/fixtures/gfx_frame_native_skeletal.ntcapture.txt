@@ -1,4 +1,4 @@
-ntcapture 4
+ntcapture 5
 frame sequence=1009 platform=native records=714 overflow=0 execute=639..714
 counter vertices=5251
 counter indices=19176
@@ -178,14 +178,14 @@ counter gl.glViewport=2
 138 DEFINITION op=STATE resource=PROGRAM slot=3 gl_name=8
 139 DEFINITION op=STATE resource=PROGRAM slot=4 gl_name=9
 140 DEFINITION op=STATE resource=PROGRAM slot=5 gl_name=17
-141 INITIAL op=SAMPLER program=5 name=3428070614
-142 INITIAL op=SAMPLER program=5 name=2847690556 unit=1 location=1
+141 INITIAL op=SAMPLER program=5 name="u_skin_matrices"
+142 INITIAL op=SAMPLER program=5 name="u_texture" unit=1 location=1
 143 DEFINITION op=STATE resource=PROGRAM slot=6 gl_name=18
-144 INITIAL op=SAMPLER program=6 name=2847690556
+144 INITIAL op=SAMPLER program=6 name="u_texture"
 145 DEFINITION op=STATE resource=PROGRAM slot=7 gl_name=19
-146 INITIAL op=SAMPLER program=7 name=2847690556
+146 INITIAL op=SAMPLER program=7 name="u_texture"
 147 DEFINITION op=STATE resource=PROGRAM slot=8 gl_name=20
-148 INITIAL op=SAMPLER program=8 name=2054201044
+148 INITIAL op=SAMPLER program=8 name="u_curve_texture"
 149 DEFINITION op=STATE resource=BUFFER slot=1 gl_name=1
 150 DEFINITION op=STATE resource=BUFFER slot=2 gl_name=2
 151 DEFINITION op=STATE resource=BUFFER slot=3 gl_name=3

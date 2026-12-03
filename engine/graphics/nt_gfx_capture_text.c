@@ -186,7 +186,7 @@ static const field_t k_backend_state[] = {NT_GL_NAME_(backend_state, program, PR
                                           NT_GL_NAME_(backend_state, upload_vertex_array, VERTEX_ARRAY),
                                           NT_GL_NAME_(backend_state, array_buffer, BUFFER)};
 static const field_t k_texture_unit[] = {NT_N_(texture_unit, unit), NT_GL_NAME_(texture_unit, texture, TEXTURE), NT_GL_NAME_(texture_unit, sampler, SAMPLER)};
-static const field_t k_program_sampler[] = {NT_F_(program_sampler, program, U32, SLOT, NT_GFX_OBJECT_PROGRAM), NT_F_(program_sampler, name, U32, HASH, 0), NT_N_(program_sampler, unit),
+static const field_t k_program_sampler[] = {NT_F_(program_sampler, program, U32, SLOT, NT_GFX_OBJECT_PROGRAM), NT_F_(program_sampler, name, STR, PLAIN, 0), NT_N_(program_sampler, unit),
                                             NT_ENUM_(program_sampler, sampler_class, SAMPLER_CLASS), NT_F_(program_sampler, location, I32, PLAIN, 0)};
 #undef NT_AT_
 #undef NT_ONE_
@@ -742,7 +742,7 @@ size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_
     if (cap > 0) {
         out[0] = '\0';
     }
-    put(&t, "ntcapture 4\n");
+    put(&t, "ntcapture 5\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32 "\n", view->counters.frame_sequence,
         NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);
     put_counters(&t, &view->counters);
@@ -1269,7 +1269,7 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
-    if (!take(l, "4") || l->p != l->end) {
+    if (!take(l, "5") || l->p != l->end) {
         return fail(l, "unsupported ntcapture version");
     }
     *at = l->end + 1;

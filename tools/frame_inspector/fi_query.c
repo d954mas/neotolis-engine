@@ -294,6 +294,12 @@ static const char *float_text(float f, char out[24]) {
 /* Render target 0 is the default framebuffer; every other handle 0 binds nothing. */
 static const char *zero_handle(uint32_t kind) { return kind == NT_GFX_OBJECT_RENDER_TARGET ? "default framebuffer" : "unbound"; }
 
+static void quoted_text(const char *s, char *buf, size_t size) {
+    char text[FI_ALIAS_LEN];
+    (void)fi_one_line(s, text, sizeof(text) - 2U, FI_TEXT_QUOTED);
+    (void)snprintf(buf, size, "\"%s\"", text);
+}
+
 /* One value as a reader names it. */
 static void value_text(const fi_frame_t *fr, uint8_t meaning, uint8_t sub, uint32_t v, char *buf, size_t size) {
     char named[64];
@@ -307,7 +313,12 @@ static void value_text(const fi_frame_t *fr, uint8_t meaning, uint8_t sub, uint3
         }
         return;
     case NT_GFX_MEANING_HASH:
-        (void)snprintf(buf, size, "0x%08x", v);
+        name = fi_hash_name(fr, v);
+        if (name != NULL) {
+            quoted_text(name, buf, size);
+        } else {
+            (void)snprintf(buf, size, "0x%08x", v);
+        }
         return;
     case NT_GFX_MEANING_VALUE:
         name = domain_name(sub, v, named, sizeof(named));
@@ -410,7 +421,6 @@ static void field_value(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_
     uint64_t wide = 0;
     float real = 0.0F;
     bool flag = false;
-    char text[FI_ALIAS_LEN];
     switch ((nt_gfx_field_type_t)field->type) {
     case NT_GFX_FIELD_U32:
         memcpy(&v, p, sizeof(v));
@@ -445,8 +455,7 @@ static void field_value(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_
         return;
     case NT_GFX_FIELD_STR:
         memcpy(&v, p, sizeof(v));
-        (void)fi_one_line(fr->view.strings + v, text, sizeof(text) - 2U, FI_TEXT_QUOTED);
-        (void)snprintf(buf, size, "\"%s\"", text);
+        quoted_text(fr->view.strings + v, buf, size);
         return;
     case NT_GFX_FIELD_U32S:
         break; /* issued calls only: call_text */

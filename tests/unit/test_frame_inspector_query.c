@@ -377,7 +377,7 @@ static void test_aliases_show_labels(void) {
     memcpy(label + 99, "\\x0a", 4); /* its escape is the last that fits */
     label[sizeof(label) - 1U] = '\0';
     const int len = snprintf(text, sizeof(text),
-                             "ntcapture 4\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
+                             "ntcapture 5\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
                              "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
                              "3 OP op=UBO obj=BUFFER:65538\n",
                              label);
@@ -396,6 +396,30 @@ static void test_aliases_show_labels(void) {
     TEST_ASSERT_EQUAL_STRING("\\x0a#1", alias + strlen(alias) - 6U); /* the only one with its label: still numbered */
     TEST_ASSERT_EQUAL_MEMORY("buf/xxxx", alias, 8);
     fi_file_close(&file);
+}
+
+/* Every sampler hash of both recorded skeletal frames prints its uniform name; three programs share u_texture. */
+static void test_sampler_hashes_print_their_names(void) {
+    assert_holds(ask("record @142", true), "@142  INITIAL SAMPLER program=5 name=\"u_texture\" unit=1 ");
+    assert_holds(ask("record @222", true), " name=\"u_texture\"");
+    static fi_file_t web;
+    TEST_ASSERT_EQUAL(NT_OK, nt_fs_init());
+    const bool opened = fi_file_open(&web, NT_WEB_FIXTURE);
+    nt_fs_shutdown();
+    TEST_ASSERT_TRUE(opened);
+    const fi_frame_t *frames[2] = {&s_file.frames[0], &web.frames[0]};
+    for (uint32_t f = 0; f < 2U; f++) {
+        uint32_t names = 0;
+        for (uint32_t i = 0; i < frames[f]->view.count; i++) {
+            const nt_gfx_event_t *e = &frames[f]->view.events[i];
+            if (e->kind == NT_GFX_EVENT_ARGUMENT && e->operation == NT_GFX_OP_TEXTURE_SET) {
+                TEST_ASSERT_NOT_NULL(fi_hash_name(frames[f], e->data.texture_binding.name));
+                names++;
+            }
+        }
+        TEST_ASSERT_GREATER_THAN_UINT32(0, names);
+    }
+    fi_file_close(&web);
 }
 
 /* Rows name every captured value by its field: packed backend state, pipeline state, engine enums, flag sets,
@@ -504,6 +528,7 @@ int main(void) {
     RUN_TEST(test_native_and_web_align);
     RUN_TEST(test_compare_names_groups_only_one_frame_has);
     RUN_TEST(test_aliases_show_labels);
+    RUN_TEST(test_sampler_hashes_print_their_names);
     RUN_TEST(test_rows_decode_captured_values);
     RUN_TEST(test_state_of_a_gl_call_is_its_request_state);
     RUN_TEST(test_a_command_without_calls_takes_the_stream_point);

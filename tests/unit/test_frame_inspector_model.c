@@ -1115,7 +1115,115 @@ static void test_compare_names_an_argument_by_place(void) {
     fi_file_close(&other);
 }
 
-/* A frame that defines a render target and two textures under handles from base, then a note naming one of the
+/* "u_3ce60" and "u_a21b6" share one XXH32 hash. */
+static const char k_sampler_strings[] = "\0u_texture\0u_3ce60\0u_a21b6\0u_skin";
+enum { STR_TEXTURE = 1, STR_COLLIDE_A = 11, STR_COLLIDE_B = 19, STR_SKIN = 27 };
+
+static nt_gfx_event_t sampler_record(uint32_t program, uint32_t name) {
+    nt_gfx_event_t e = {.kind = NT_GFX_EVENT_INITIAL, .operation = NT_GFX_OP_SAMPLER};
+    e.data.program_sampler.program = program;
+    e.data.program_sampler.name = name;
+    return e;
+}
+
+static nt_gfx_event_t texture_argument(uint8_t kind, uint32_t name) {
+    nt_gfx_event_t e = {.kind = kind, .operation = NT_GFX_OP_TEXTURE_SET, .link = 1};
+    if (kind == NT_GFX_EVENT_ARGUMENT) {
+        e.object_kind = NT_GFX_OBJECT_TEXTURE;
+        e.object = 0x20001;
+    } else {
+        e.result = NT_GFX_RESULT_INACTIVE;
+    }
+    e.data.texture_binding.name = name;
+    return e;
+}
+
+/* Frame text for a texture set (one row per name, after its OP at index `op`), behind `samplers` sampler records. */
+static char *texture_set_text(const nt_gfx_event_t *samplers, uint32_t sampler_count, const nt_gfx_event_t *names, uint32_t name_count, size_t *len) {
+    nt_gfx_event_t ev[8];
+    if (sampler_count > 0) {
+        memcpy(ev, samplers, sampler_count * sizeof(*ev));
+    }
+    ev[sampler_count] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_TEXTURE_SET, .object_kind = NT_GFX_OBJECT_PIPELINE, .object = 0x10001, .result = NT_GFX_RESULT_ACCEPTED};
+    ev[sampler_count].data.texture_set.count = name_count;
+    for (uint32_t k = 0; k < name_count; k++) {
+        ev[sampler_count + 1U + k] = names[k];
+        ev[sampler_count + 1U + k].link = sampler_count + 1U;
+    }
+    const nt_gfx_capture_view_t view = {.events = ev, .count = sampler_count + 1U + name_count, .strings = k_sampler_strings, .string_bytes = sizeof(k_sampler_strings)};
+    *len = nt_gfx_capture_format(&view, NULL, 0);
+    char *text = (char *)malloc(*len + 1);
+    TEST_ASSERT_NOT_NULL(text);
+    nt_gfx_capture_format(&view, text, *len + 1);
+    return text;
+}
+
+static void assert_row_holds(const fi_frame_t *fr, uint32_t record, const char *want) {
+    char row[256];
+    fi_row_text(fr, record, row, sizeof(row));
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(row, want), row);
+}
+
+/* A sampler hash prints the name the frame's sampler records hold; a hash no record names, or two names share,
+ * prints as the hash. */
+static void test_sampler_hashes_print_their_names(void) {
+    const uint32_t texture = nt_hash32_str("u_texture").value;
+    const uint32_t collide = nt_hash32_str("u_3ce60").value;
+    TEST_ASSERT_EQUAL_HEX32(collide, nt_hash32_str("u_a21b6").value);
+    const nt_gfx_event_t samplers[3] = {sampler_record(1, STR_TEXTURE), sampler_record(2, STR_COLLIDE_A), sampler_record(3, STR_COLLIDE_B)};
+    const nt_gfx_event_t names[3] = {texture_argument(NT_GFX_EVENT_ARGUMENT, texture), texture_argument(NT_GFX_EVENT_ARGUMENT, collide), texture_argument(NT_GFX_EVENT_SKIP, 0x1234abcdU)};
+    size_t len = 0;
+    char *text = texture_set_text(samplers, 3, names, 3, &len);
+    const fi_frame_t *fr = load(&s_file, text, len);
+    assert_row_holds(fr, 0, " name=\"u_texture\"");
+    assert_row_holds(fr, 4, " name=\"u_texture\"");
+    assert_row_holds(fr, 5, " name=0x5e0060bc");
+    assert_row_holds(fr, 6, " name=0x1234abcd");
+    TEST_ASSERT_NULL(fi_hash_name(fr, collide));
+    fi_file_close(&s_file);
+}
+
+/* Each frame names hashes by its own sampler records only. */
+static void test_sampler_names_belong_to_their_frame(void) {
+    const nt_gfx_event_t sampler = sampler_record(1, STR_TEXTURE);
+    const nt_gfx_event_t name = texture_argument(NT_GFX_EVENT_ARGUMENT, nt_hash32_str("u_texture").value);
+    size_t len[2] = {0};
+    char *named = texture_set_text(&sampler, 1, &name, 1, &len[0]);
+    char *unnamed = texture_set_text(NULL, 0, &name, 1, &len[1]);
+    char *text = (char *)malloc(len[0] + len[1] + 1U);
+    TEST_ASSERT_NOT_NULL(text);
+    memcpy(text, named, len[0]);
+    memcpy(text + len[0], unnamed, len[1] + 1U);
+    free(named);
+    free(unnamed);
+    fi_file_load(&s_file, "test", text, len[0] + len[1]);
+    TEST_ASSERT_EQUAL_UINT32(2, s_file.frame_count);
+    assert_row_holds(&s_file.frames[0], 2, " name=\"u_texture\"");
+    assert_row_holds(&s_file.frames[1], 1, " name=0xa9bc4f3c");
+    fi_file_close(&s_file);
+}
+
+/* A texture set whose sampler changed prints both names. */
+static void test_compare_prints_sampler_names(void) {
+    const nt_gfx_event_t samplers[2] = {sampler_record(1, STR_TEXTURE), sampler_record(1, STR_SKIN)};
+    const nt_gfx_event_t name[2] = {texture_argument(NT_GFX_EVENT_ARGUMENT, nt_hash32_str("u_texture").value), texture_argument(NT_GFX_EVENT_ARGUMENT, nt_hash32_str("u_skin").value)};
+    size_t len[2] = {0};
+    char *text[2] = {texture_set_text(samplers, 2, &name[0], 1, &len[0]), texture_set_text(samplers, 2, &name[1], 1, &len[1])};
+    const fi_frame_t *a = load(&s_file, text[0], len[0]);
+    fi_file_t other = {0};
+    const fi_frame_t *b = load(&other, text[1], len[1]);
+    fi_diff_t d;
+    fi_diff(a, b, &d);
+    TEST_ASSERT_EQUAL_UINT32(1, d.row_count);
+    char change[128];
+    fi_change_text(a, b, &d, &d.row[0], change, sizeof(change));
+    TEST_ASSERT_EQUAL_STRING("ARGUMENT[0]: name \"u_texture\" -> \"u_skin\"", change);
+    fi_diff_free(&d);
+    fi_file_close(&other);
+    fi_file_close(&s_file);
+}
+
+/* A frame that defines a render target and two textures under handles from base,then a note naming one of the
  * textures (`page`) and, on native, a buffer read of the render target or the default framebuffer. */
 static const fi_frame_t *read_and_note_frame(fi_file_t *file, nt_gfx_event_t *ev, uint32_t base, uint32_t page, bool screen) {
     uint32_t n = 0;
@@ -1571,7 +1679,7 @@ static void test_damage_stays_inside_its_document(void) {
     memcpy(text, one, len);
     memcpy(text + len, one, len);
     free(one);
-    text[10] = '9'; /* "ntcapture 4" becomes an unknown version */
+    text[10] = '9'; /* "ntcapture 5" becomes an unknown version */
     fi_file_load(&s_file, "test", text, len * 2);
     TEST_ASSERT_EQUAL_UINT32(2, s_file.frame_count);
     TEST_ASSERT_NULL(s_file.frames[0].view.events);
@@ -1872,6 +1980,9 @@ int main(void) {
     RUN_TEST(test_compare_prints_every_note_change_whole);
     RUN_TEST(test_compare_pairs_handles_by_alias);
     RUN_TEST(test_compare_names_an_argument_by_place);
+    RUN_TEST(test_sampler_hashes_print_their_names);
+    RUN_TEST(test_sampler_names_belong_to_their_frame);
+    RUN_TEST(test_compare_prints_sampler_names);
     RUN_TEST(test_compare_names_note_handles_and_read_sources);
     RUN_TEST(test_nested_records_take_the_top_request_state);
     RUN_TEST(test_note_handles_number_their_objects);

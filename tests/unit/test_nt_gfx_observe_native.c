@@ -1,6 +1,8 @@
 #include <stdlib.h>
+#include <string.h>
 
 #include "graphics/nt_gfx.h"
+#include "graphics/nt_gfx_internal.h"
 #include "pool/nt_pool.h"
 #include "test_helpers/nt_gfx_test_frame.h"
 #include "test_helpers/nt_gfx_test_notes.h"
@@ -250,19 +252,47 @@ static void test_capture_publishes_attachment_mappings_and_skip_reasons(void) {
     nt_gfx_destroy_render_target(target);
 }
 
-static void test_new_program_defines_sampler_names(void) {
+/* Samplers a and b[2]; record_link also records the frame whose begin_frame finishes the link (a parallel-compile
+ * driver may take several). */
+static nt_program_t make_sampler_program(bool record_link) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){gl_Position=vec4(0.0);}"});
-    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){
-        .type = NT_SHADER_FRAGMENT, .source = "precision mediump float; uniform sampler2D a; uniform sampler2D b; out vec4 color; void main(){color=texture(a,vec2(0.0))+texture(b,vec2(0.0));}"});
+    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT,
+                                                            .source = "precision mediump float; uniform sampler2D a; uniform sampler2D b[2]; out vec4 color;"
+                                                                      "void main(){color=texture(a,vec2(0.0))+texture(b[0],vec2(0.0))+texture(b[1],vec2(0.0));}"});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    /* Record the frame whose begin_frame finishes the link; a parallel-compile driver may take several. */
     const struct timespec link_start = nt_test_link_wait_start();
     do {
         nt_test_link_wait_check(&link_start);
-        nt_gfx_capture_request();
+        if (record_link) {
+            nt_gfx_capture_request();
+        }
         nt_gfx_end_frame();
         nt_gfx_begin_frame();
     } while (!nt_gfx_program_ready(program));
+    return program;
+}
+
+/* Each sampler record names its uniform, and that name's hash is the program's sampler at the record's unit. */
+static uint32_t sampler_names(const nt_gfx_capture_view_t *capture, nt_program_t program) {
+    static const char *const names[] = {"a", "b[0]", "b[1]"};
+    uint32_t seen = 0;
+    for (uint32_t i = 0; i < capture->count; i++) {
+        const nt_gfx_event_t *event = &capture->events[i];
+        if (event->kind != NT_GFX_EVENT_INITIAL || event->operation != NT_GFX_OP_SAMPLER) {
+            continue;
+        }
+        TEST_ASSERT_NOT_EQUAL_UINT32(0, event->data.program_sampler.name);
+        const char *name = capture->strings + event->data.program_sampler.name;
+        TEST_ASSERT_EQUAL_INT(nt_gfx_test_program_sampler_unit(program, nt_hash32_str(name)), (int)event->data.program_sampler.unit);
+        for (uint32_t k = 0; k < 3; k++) {
+            seen |= strcmp(name, names[k]) == 0 ? 1U << k : 0U;
+        }
+    }
+    return seen;
+}
+
+static void test_new_program_defines_sampler_names(void) {
+    nt_program_t program = make_sampler_program(true);
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
@@ -270,33 +300,53 @@ static void test_new_program_defines_sampler_names(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame();
     nt_gfx_capture_view_t capture = read_capture();
-    uint32_t names = 0;
-    uint32_t units = 0;
     uint32_t pipeline_states = 0;
     for (uint32_t i = 0; i < capture.count; i++) {
         const nt_gfx_event_t *event = &capture.events[i];
         /* Every operation ended, and every gfx record's operation came before it. */
         TEST_ASSERT_TRUE(event->kind != NT_GFX_EVENT_OP || event->result != NT_GFX_RESULT_NONE);
         TEST_ASSERT_TRUE(event->kind > NT_GFX_EVENT_ARGUMENT || event->link <= i);
-        if (event->kind == NT_GFX_EVENT_INITIAL && event->operation == NT_GFX_OP_SAMPLER) {
-            if (event->data.program_sampler.name == nt_hash32_str("a").value) {
-                names |= 1;
-            }
-            if (event->data.program_sampler.name == nt_hash32_str("b").value) {
-                names |= 2;
-            }
-            units |= 1U << event->data.program_sampler.unit;
-        }
         /* Pipeline state is defined once, by the backend, in its slots and enums. */
         if (event->kind == NT_GFX_EVENT_DEFINITION && event->operation == NT_GFX_OP_PIPELINE) {
             TEST_ASSERT_EQUAL(NT_GFX_OBJECT_NONE, event->object_kind);
             pipeline_states++;
         }
     }
-    TEST_ASSERT_EQUAL_UINT32(3, names);
-    TEST_ASSERT_EQUAL_UINT32(3, units);
+    TEST_ASSERT_EQUAL_UINT32(7, sampler_names(&capture, program));
     TEST_ASSERT_EQUAL_UINT32(1, pipeline_states);
     TEST_ASSERT_FALSE(capture.overflow);
+}
+
+/* A program linked before the capture: only the snapshot can name its samplers. */
+static void test_snapshot_names_samplers_of_a_linked_program(void) {
+    nt_program_t program = make_sampler_program(false);
+    nt_gfx_capture_request();
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    nt_gfx_capture_view_t capture = read_capture();
+    TEST_ASSERT_FALSE(capture.overflow);
+    TEST_ASSERT_EQUAL_UINT32(7, sampler_names(&capture, program));
+}
+
+/* A sampler name that does not fit ends the capture before its record: no record names nothing. */
+static void test_sampler_name_overflow_drops_its_record(void) {
+    nt_gfx_shutdown();
+    nt_gfx_desc_t desc = nt_gfx_desc_defaults();
+    desc.capture_capacity = 4096;
+    desc.capture_string_capacity = 4; /* "a" fits, "b[0]" does not */
+    nt_gfx_init(&desc);
+    nt_gfx_begin_frame();
+    nt_program_t program = make_sampler_program(false);
+    nt_gfx_capture_request();
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    nt_gfx_capture_view_t capture = read_capture();
+    TEST_ASSERT_TRUE(capture.overflow);
+    TEST_ASSERT_LESS_THAN_UINT32(7, sampler_names(&capture, program));
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- one walk checks three argument kinds
@@ -1124,6 +1174,8 @@ int main(void) {
 #if NT_GFX_CAPTURE_ENABLED
     RUN_TEST(test_capture_publishes_attachment_mappings_and_skip_reasons);
     RUN_TEST(test_new_program_defines_sampler_names);
+    RUN_TEST(test_snapshot_names_samplers_of_a_linked_program);
+    RUN_TEST(test_sampler_name_overflow_drops_its_record);
     RUN_TEST(test_issued_calls_record_floats_names_and_payloads);
     RUN_TEST(test_frame_storage_upload_is_issued_before_the_replayed_draw);
     RUN_TEST(test_complete_capture_matches_gl_counters);
