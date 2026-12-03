@@ -1139,27 +1139,81 @@ static uint8_t *load_pack_entry(const char *pack_path, const char *resource_id, 
     return NULL;
 }
 
-static void unpack_nskl(const uint8_t *buf, nt_skeletal_skeleton_t *out) {
+static bool unpack_nskl(const uint8_t *buf, uint32_t size, nt_skeletal_skeleton_t *out) {
+    if (size < sizeof(NtSklHeader)) {
+        return false;
+    }
     NtSklHeader h;
     memcpy(&h, buf, sizeof(h));
+    if (h.magic != NT_SKL_MAGIC || h.version != NT_SKELETAL_FORMAT_VERSION || h.joint_count == 0U || h.joint_count > MAX_JOINTS || (uint64_t)size != NT_SKL_SIZE(h.joint_count)) {
+        return false;
+    }
     const size_t jn = h.joint_count;
+    const uint16_t *parent = (const uint16_t *)(const void *)(buf + NT_SKL_PARENT_OFFSET);
+    const uint16_t *subtree_end = (const uint16_t *)(const void *)(buf + NT_SKL_SUBTREE_END_OFFSET(jn));
+    for (uint32_t j = 0; j < h.joint_count; ++j) {
+        if ((parent[j] != NT_SKELETAL_NO_PARENT && parent[j] >= j) || subtree_end[j] <= j || subtree_end[j] > h.joint_count) {
+            return false;
+        }
+    }
     out->rig_compat_id = (nt_hash64_t){h.rig_compat_id};
     out->joint_count = h.joint_count;
-    out->parent = (const uint16_t *)(const void *)(buf + NT_SKL_PARENT_OFFSET);
-    out->subtree_end = (const uint16_t *)(const void *)(buf + NT_SKL_SUBTREE_END_OFFSET(jn));
+    out->parent = parent;
+    out->subtree_end = subtree_end;
     out->joint_id = (const uint32_t *)(const void *)(buf + NT_SKL_JOINT_ID_OFFSET(jn));
     out->rest = (const nt_skeletal_trs_t *)(const void *)(buf + NT_SKL_REST_OFFSET(jn));
+    return true;
 }
 
-static void unpack_nskn(const uint8_t *buf, nt_skin_binding_t *out) {
+static bool unpack_nskn(const uint8_t *buf, uint32_t size, uint16_t joint_count, nt_skin_binding_t *out) {
+    if (size < sizeof(NtSknHeader)) {
+        return false;
+    }
     NtSknHeader h;
     memcpy(&h, buf, sizeof(h));
+    if (h.magic != NT_SKN_MAGIC || h.version != NT_SKELETAL_FORMAT_VERSION || h.palette_count == 0U || h.palette_count > MAX_JOINTS || (uint64_t)size != NT_SKN_SIZE(h.palette_count)) {
+        return false;
+    }
+    const uint16_t *remap = (const uint16_t *)(const void *)(buf + NT_SKN_REMAP_OFFSET(h.palette_count));
+    for (uint16_t p = 0; p < h.palette_count; ++p) {
+        if (remap[p] >= joint_count) {
+            return false;
+        }
+    }
     out->rig_compat_id = (nt_hash64_t){h.rig_compat_id};
     out->palette_count = h.palette_count;
     out->reach = h.reach;
     out->any_pose_radius = h.any_pose_radius;
     out->inverse_bind = (const nt_skeletal_mat34_t *)(const void *)(buf + NT_SKN_INVERSE_BIND_OFFSET);
-    out->remap = (const uint16_t *)(const void *)(buf + NT_SKN_REMAP_OFFSET(h.palette_count));
+    out->remap = remap;
+    return true;
+}
+
+static bool validate_nanm(const uint8_t *buf, uint32_t size, uint16_t joint_count, NtAnmHeader *out) {
+    if (size < sizeof(NtAnmHeader)) {
+        return false;
+    }
+    memcpy(out, buf, sizeof(*out));
+    if (out->magic != NT_ANM_MAGIC || out->version != NT_SKELETAL_FORMAT_VERSION || out->joint_count == 0U || out->joint_count != joint_count || out->sample_count == 0U) {
+        return false;
+    }
+    if (!nt_skeletal_finite((double)out->duration) || out->duration < 0.0F || (uint64_t)size != nt_anm_size(out) || nt_anm_decoded_size(out) > UINT32_MAX) {
+        return false;
+    }
+    const bool sampled = (out->n_t | out->n_q | out->n_s) != 0U;
+    if (sampled && (out->sample_count < 2U || out->duration <= 0.0F)) {
+        return false;
+    }
+    const size_t rows = (size_t)out->n_t + out->n_q + out->n_s;
+    const uint8_t *table = buf + size - (rows * sizeof(uint16_t));
+    for (size_t k = 0; k < rows; ++k) {
+        uint16_t joint = 0;
+        memcpy(&joint, table + (k * sizeof(joint)), sizeof(joint));
+        if (joint >= out->joint_count) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -1251,6 +1305,7 @@ static int run_real_bench(const char *pack_dir) {
     (void)printf("\n");
     (void)fflush(stdout);
 
+    int pack_errors = 0;
     if (pack_dir != NULL) {
         char rig_pack[512];
         char clip_pack[512];
@@ -1282,6 +1337,7 @@ static int run_real_bench(const char *pack_dir) {
             uint8_t *cl_buf = load_pack_entry(clip_pack, k_imported[i].clip_id, (uint8_t)NT_ASSET_CLIP, &cl_sz);
             if (sk_buf == NULL || sn_buf == NULL || cl_buf == NULL) {
                 (void)fprintf(stderr, "skeletal_layout: missing pack entry for %s in %s\n", k_imported[i].label, pack_dir);
+                ++pack_errors;
                 free(sk_buf);
                 free(sn_buf);
                 free(cl_buf);
@@ -1289,18 +1345,25 @@ static int run_real_bench(const char *pack_dir) {
             }
             nt_skeletal_skeleton_t skel;
             nt_skin_binding_t skin;
-            nt_skeletal_clip_t clip;
-            unpack_nskl(sk_buf, &skel);
-            unpack_nskn(sn_buf, &skin);
-            if (skel.joint_count > MAX_JOINTS || skin.palette_count > MAX_JOINTS) {
-                (void)fprintf(stderr, "skeletal_layout: %s exceeds MAX_JOINTS (%u/%u > %u)\n", k_imported[i].label, (unsigned)skel.joint_count, (unsigned)skin.palette_count, (unsigned)MAX_JOINTS);
+            NtAnmHeader ch;
+            if (!unpack_nskl(sk_buf, sk_sz, &skel) || !unpack_nskn(sn_buf, sn_sz, skel.joint_count, &skin) || !validate_nanm(cl_buf, cl_sz, skel.joint_count, &ch)) {
+                (void)fprintf(stderr, "skeletal_layout: invalid skeletal wire payload or joint count mismatch for %s\n", k_imported[i].label);
+                ++pack_errors;
                 free(sk_buf);
                 free(sn_buf);
                 free(cl_buf);
                 continue;
             }
-            NtAnmHeader ch;
-            memcpy(&ch, cl_buf, sizeof(ch));
+            if (skel.rig_compat_id.value != skin.rig_compat_id.value || skel.rig_compat_id.value != ch.rig_compat_id) {
+                (void)fprintf(stderr, "skeletal_layout: rig_compat_id mismatch for %s (skel=0x%016llx skin=0x%016llx clip=0x%016llx)\n", k_imported[i].label,
+                              (unsigned long long)skel.rig_compat_id.value, (unsigned long long)skin.rig_compat_id.value, (unsigned long long)ch.rig_compat_id);
+                ++pack_errors;
+                free(sk_buf);
+                free(sn_buf);
+                free(cl_buf);
+                continue;
+            }
+            nt_skeletal_clip_t clip;
             const size_t dec_sz = (size_t)nt_anm_decoded_size(&ch);
             void *dec = xmalloc(dec_sz);
             nt_skeletal_clip_decode(cl_buf, dec, dec_sz, &clip);
@@ -1326,7 +1389,7 @@ static int run_real_bench(const char *pack_dir) {
     free(rb.mixed);
     free(rb.model);
     free(rb.pal);
-    return 0;
+    return pack_errors != 0 ? 1 : 0;
 }
 // #endregion
 

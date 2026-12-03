@@ -301,8 +301,10 @@ framework): visible/culled counts, separate `Sample`, `FK`, `Pal` (with `ns/j`
 and `ns/e`), `Flush`, `GPU skinned` segment time, draws, instances, palette
 count, upload bytes, row occupancy, and resident staging+texture memory. Native
 CLI flags for scripted runs: `--scene stress --frames N --chars C --passes P
---ring 1|2|3 --cull 0|1 --viewport-small 0|1` (prints one steady-state summary
-line at the end of the `--frames` window).
+--cull 0|1 --viewport-small 0|1` (prints one steady-state summary line including
+`gpu_ms` and collected `gpu_samples` at the end of the `--frames` window, using
+a separate `"stress_skinned_meas"` GPU segment so warm-up queries cannot mix
+into measured averages).
 
 ## Shell
 
@@ -530,21 +532,24 @@ baseline, 180 measured frames after warm-up):
   to `161,016 B` (−82%), `frame_peak` from `867,200` to `146,480 B` (−83%), and
   total GL calls from `263` to `120` (−54%), while tiling pose workspaces to 32
   characters cut static `.bss` from `2.06 MiB` to `132 KiB`.
-- **Texture ring finding (tracked in #925):** `nt_skeletal_gpu_desc_t.texture_count`
-  (`1..3`, default `1`) now supports ring-buffered palette textures over one
-  shared CPU staging buffer (`--ring 1|2|3`). On GPU-bound native OpenGL
-  (`512` chars / 3 passes), `ring=1/2/3` all tracked `gpu_ms` closely due to
-  driver swapchain backpressure rather than single-texture hazard alone; WebGL2
-  and mobile driver behavior remain tracked in #925.
+- **Texture ring finding (deferred to #925):** a prototype 1..3 texture ring
+  inside `nt_skeletal_gpu_t` was tested on GPU-bound native OpenGL (`512` chars
+  / 3 passes), where `ring=1/2/3` all tracked `gpu_ms` closely due to driver
+  swapchain backpressure while tripling GPU palette memory at `ring=3`. Because
+  no win was confirmed on native and WebGL2/mobile remain open, `nt_skeletal_gpu_t`
+  keeps a single preallocated RGBA32F texture; ring buffering stays deferred to
+  #925 until a real game and target device show a measured need.
 
 ### Skinning vertex shader A/B decision (`assets/shaders/common/skin.glsl`)
 
-Four variants (`V0`, `V1`, `V1b`, `V2`) were measured dynamically on 512 Knight
-body+clothes characters = 4,096 instances = 6.57M skinned vertices across 3
-passes (ABBA windows, 30 warm-up + 30 measured frames per window; vertex-bound
-verified by `16×16` vs full viewport and `p=1/2/3` linear scaling), and a fifth
-algebraically identical variant (`V1d`) was verified statically on Mali-G76 via
-`malioc` and functionally via native GL tests:
+Four earlier variants (`V0`, `V1`, `V1b`, `V2`) were measured dynamically on 512
+Knight body+clothes characters = 4,096 instances = 6.57M skinned vertices across
+3 passes (ABBA windows, 30 warm-up + 30 measured frames per window; vertex-bound
+verified by `16×16` vs full viewport and `p=1/2/3` linear scaling). The shipped
+shader (`V1d`) refactors the same single-program `alpha == 0` fast path into
+bilinear 3-`vec4` row accumulation and is verified statically on Mali-G76 via
+`malioc` and functionally via native GL tests; dynamic ABBA re-measurement of
+`V1d` remains `unverified`:
 
 - `V0`: branch-free 2-fetch (always reads `a_skin_frames.xy` and `.zw`, lerps by `a_skin_alpha`).
 - `V1`: single program with `if (a_skin_alpha == 0.0)` around the 4-joint `mat4x3` blend (12 fetches on `alpha == 0`, 24 fetches on `alpha != 0`).
@@ -562,7 +567,7 @@ algebraically identical variant (`V1d`) was verified statically on Mali-G76 via
 | **`V1d` (3-`vec4`, shipped)** | **64 (50%)** | **0 B** | **`5.53 / 8.00 / 6.00` (`LS=8.0`, −33%)** | **`8.50 / 8.00 / 12.00` (`T=12.0`)** | `unverified` (not run in `WEBGL_debug_shaders`) |
 | `V2` (1-fetch) | 64 (50%) | 0 B | `5.37 / 7.00 / 6.00` (`LS=7.0`, −42%) | `5.37 / 7.00 / 6.00` (`LS=7.0`) | 0 `if`, `textures2D[].Load()` |
 
-**Dynamic ABBA medians (`V0`/`V1`/`V1b`/`V2`, 3 passes, 6.57M skinned vertices/frame; RTX 4080 = `GL_TIME_ELAPSED` GPU segment, Intel UHD WebGL2 = `requestAnimationFrame` wall frame time; dynamic ABBA re-measurement of `V1d` remains `unverified`):**
+**Pre-`V1d` dynamic ABBA medians (`V0`/`V1`/`V1b`/`V2` only, 3 passes, 6.57M skinned vertices/frame; RTX 4080 = `GL_TIME_ELAPSED` GPU segment, Intel UHD WebGL2 = `requestAnimationFrame` wall frame time; dynamic ABBA of shipped `V1d` is `unverified`):**
 
 | Regime (viewport) | RTX 4080 GL `V0` (GPU) | RTX 4080 GL `V1` (GPU) | RTX 4080 GL `V2` (GPU) | Intel UHD WebGL2 `V0` (wall) | Intel UHD WebGL2 `V1` (wall) | Intel UHD WebGL2 `V1b` (wall) | Intel UHD WebGL2 `V2` (wall) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -572,17 +577,15 @@ algebraically identical variant (`V1d`) was verified statically on Mali-G76 via
 | `mixed 50/50` (`16×16`) | 1.456 ms | 1.468 ms (+0.8%) | — | 22.10 ms | **17.55 ms (−20.6%)** | 17.85 ms (−19.2%) | — |
 
 - **Decision:** ship **`V1d`** inside the single `assets/shaders/common/skin.glsl`
-  program; do **not** add a second 1-fetch program (`V2`) yet. On weak/integrated
-  GPUs, the single-program `alpha == 0.0` fast path (`V1`) captured −24% on
-  `alpha == 0` and −21% on `mixed 50/50` (per-mesh vertex counts of 56–1,141
-  are much larger than SIMD wave width, so waves stay mostly uniform) with
-  +1.8% on `alpha > 0` and zero pipeline/ABI split, and `V1d` removes `V1`'s
-  8 B Mali-G76 stack spill statically (`0 B` spill, `LS` 12.0 → 8.0). Dynamic
-  RTX 4080 / Intel UHD WebGL2 ABBA re-measurement of `V1d` and sustained
-  mobile-phone runs remain `unverified` (on Intel UHD WebGL2 at 6.57M verts,
-  `V1` trailed `V2` by `+2.90 ms` / `+21.4%`). Re-open a dedicated 1-fetch
-  program only if a sustained mobile-phone ABBA run measures **> 10%
-  skinned-pass AND > 0.5 ms absolute** loss of `V1d` versus `V2`.
+  program; do **not** add a second 1-fetch program (`V2`) yet. `V1d` keeps the
+  single-program ABI with zero pipeline/material split and is verified statically
+  on Arm `malioc` Mali-G76 with `0 B` stack spill (`5.53/8.00/6.00` shortest and
+  `8.50/8.00/12.00` longest `A/LS/T` cycles, vs `8 B` spill and `LS=12.0` on
+  `V1`) and functionally via native GL tests. Dynamic desktop/WebGL2 ABBA runs
+  of `V1d`, ANGLE HLSL lowering, and sustained mobile-phone runs remain
+  `unverified`. Re-open a dedicated 1-fetch program only if a sustained
+  mobile-phone ABBA run measures **> 10% skinned-pass AND > 0.5 ms absolute**
+  loss of `V1d` versus `V2`.
 
 ### Extended real-GPU `nt_skeletal_bank_bake` and WASM memory HWM
 
@@ -619,11 +622,11 @@ Emscripten 7.0.0, `Release`, no LTO, `NT_ASSERT_MODE=1` TRAP,
 | :--- | :--- | ---: | ---: | ---: | :--- |
 | `skeletal_none` | ordinary `nt_mesh_renderer` baseline | 15,641 B | 7,932 B | — | all `nt_skeletal*`, `nt_skin_*`, `nt_skinned_*`, `draw*_skinned` |
 | `skeletal_cpu` | headless `nt_skeletal` only | 16,730 B | 8,020 B | (no gfx/renderer) | `nt_resource_*`, `nt_gfx_*`, `nt_mesh_renderer_*`, `skeletal_assets/gpu/bank`, `skin_comp` |
-| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,434 B | 11,723 B | **+7,793 B / +3,791 B** | `nt_skeletal_bank_*` |
+| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,255 B | 11,657 B | **+7,614 B / +3,725 B** | `nt_skeletal_bank_*` |
 | `skeletal_baked_render` | bank + skinned renderer (no CPU mix/GPU) | 23,103 B | 11,581 B | **+7,462 B / +3,649 B** | `nt_skeletal_gpu_*`, `nt_skeletal_assets_*`, `mix`/`override`/`clip_decode` |
-| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 26,300 B | 13,177 B | **+10,659 B / +5,245 B** | — |
+| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 26,123 B | 13,101 B | **+10,482 B / +5,169 B** | — |
 
 Per-module raw WASM code bytes from `skeletal_full.map`: `libnt_skeletal.a`
 6,045 B, `libnt_skeletal_bank.a` 2,553 B, `libnt_skinned_mesh_renderer.a`
-2,540 B, `libnt_skeletal_assets.a` 1,271 B, `libnt_skeletal_gpu.a` 1,059 B,
+2,540 B, `libnt_skeletal_assets.a` 1,271 B, `libnt_skeletal_gpu.a` 907 B,
 `libnt_skin_comp.a` 501 B.

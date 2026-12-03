@@ -222,13 +222,13 @@ The game stores mode and pending intent; the engine never switches by distance, 
 
 ## GPU preparation
 
-`nt_skin_palette_build(binding, model, model_count, out, capacity)` computes B without uploads. `skeletal_gpu` (`engine/skeletal_gpu`) provides a caller-owned pool `nt_skeletal_gpu_t` (symmetric with `nt_skeletal_bank_t`, no hidden module singleton): each initialized pool owns **one** CPU staging buffer (`width × height` RGBA32F texels; `width = 0` → `min(2048, gpu_caps.max_texture_size)`, the rule of [Baked playback: runtime banks](#baked-playback-runtime-banks)) and a ring of `texture_count` (0 → 1, valid `1..NT_SKELETAL_GPU_MAX_TEXTURES = 3`) preallocated RGBA32F textures (NEAREST, no mips, optional static `label`), exposing read-only `.staging`, `.textures[]`, `.texture_count`, `.texture_index`, `.width`, `.height`, `.cursor_x`, and `.cursor_y`. Per frame: `begin_frame → reserve* → flush → all passes`.
+`nt_skin_palette_build(binding, model, model_count, out, capacity)` computes B without uploads. `skeletal_gpu` (`engine/skeletal_gpu`) provides a caller-owned pool `nt_skeletal_gpu_t` (symmetric with `nt_skeletal_bank_t`, no hidden module singleton): each initialized pool owns **one** CPU staging buffer (`width × height` RGBA32F texels; `width = 0` → `min(2048, gpu_caps.max_texture_size)`, the rule of [Baked playback: runtime banks](#baked-playback-runtime-banks)) and **one** preallocated RGBA32F texture (NEAREST, no mips, optional static `label`), exposing read-only `.staging`, `.texture`, `.width`, `.height`, `.cursor_x`, and `.cursor_y`. Per frame: `begin_frame → reserve* → flush → all passes`.
 
-- `nt_skeletal_gpu_init(&gpu, &desc)` initializes a zeroed pool (`gpu->staging == NULL`), allocates staging, and creates `texture_count` textures. Asserts on a failed staging allocation, on dimensions above `max_texture_size` (a context lost during the caps probe reports 0: `width = 0` then takes 2048, the WebGL 2 minimum), and on texture creation failing on a live context. `nt_skeletal_gpu_shutdown(&gpu)` destroys any live textures (asserting `g_nt_gfx.initialized` — call before `nt_gfx_shutdown` and outside active passes, matching `nt_skeletal_bank_shutdown`), frees staging, and zeroes the struct (idempotent).
-- `nt_skeletal_gpu_begin_frame(&gpu)` advances the texture ring (when `texture_count > 1` after the first frame) and resets the pool's frame cursor to `(0, 0)`. Once per gfx frame after `nt_gfx_begin_frame`; a second call on the same pool in one gfx frame asserts to prevent resetting ranges already used by this frame's draws.
-- `nt_skeletal_gpu_reserve(&gpu, count, &binding)` places a frame of `3·count` texels at the cursor under the texel layout of [Baked playback: runtime banks](#baked-playback-runtime-banks) — a frame that does not fit the current row starts the next one — writes `{textures[texture_index], x0, y0, x1 = x0, y1 = y0, alpha = 0}` and returns the staging pointer of that frame, which the game hands to `nt_skin_palette_build(..., out = ptr, capacity = count)`. Zero-copy: the game keeps no palette buffer, and a palette that must outlive the frame (the continuous bridge, after v1, #485) is the game's own copy. No GL call. Asserts: `begin_frame` called this gfx frame, `count > 0`, `3·count ≤ width`, capacity (no growth, no eviction).
-- `nt_skeletal_gpu_flush(&gpu)` uploads every row touched since `begin_frame` to `textures[texture_index]` as one rectangle `(0, 0, width, rows)` through `nt_gfx_update_texture` (one call; none when nothing was reserved or while `context_lost`). Asserts `begin_frame` called this gfx frame and `tex.id != 0` when uploading on a live context. The unreserved tail of the last row rides along — complete rows carry packing tails anyway and nothing reads them; `width = 3·P_max` makes every frame one row and removes both. Once per frame between the last palette write and the first pass; a second call re-uploads the same bytes.
-- `nt_skeletal_gpu_restore_gpu(&gpu)` asserts `g_nt_gfx.initialized` and destroys/recreates every texture in the pool's ring; staging survives but the next frame rewrites it (the frame order of [Resources and lifetimes](#resources-and-lifetimes)). A loss during it leaves the texture 0 and the next context restore calls it again; `reserve` and `flush` keep working meanwhile and upload nothing.
+- `nt_skeletal_gpu_init(&gpu, &desc)` initializes a zeroed pool (`gpu->staging == NULL`), allocates staging, and creates one texture. Asserts on a failed staging allocation, on dimensions above `max_texture_size` (a context lost during the caps probe reports 0: `width = 0` then takes 2048, the WebGL 2 minimum), and on texture creation failing on a live context. `nt_skeletal_gpu_shutdown(&gpu)` destroys the live texture (asserting `g_nt_gfx.initialized` — call before `nt_gfx_shutdown` and outside active passes, matching `nt_skeletal_bank_shutdown`), frees staging, and zeroes the struct (idempotent).
+- `nt_skeletal_gpu_begin_frame(&gpu)` resets the pool's frame cursor to `(0, 0)`. Once per gfx frame after `nt_gfx_begin_frame`; a second call on the same pool in one gfx frame asserts to prevent resetting ranges already used by this frame's draws.
+- `nt_skeletal_gpu_reserve(&gpu, count, &binding)` places a frame of `3·count` texels at the cursor under the texel layout of [Baked playback: runtime banks](#baked-playback-runtime-banks) — a frame that does not fit the current row starts the next one — writes `{texture, x0, y0, x1 = x0, y1 = y0, alpha = 0}` and returns the staging pointer of that frame, which the game hands to `nt_skin_palette_build(..., out = ptr, capacity = count)`. Zero-copy: the game keeps no palette buffer, and a palette that must outlive the frame (the continuous bridge, after v1, #485) is the game's own copy. No GL call. Asserts: `begin_frame` called this gfx frame, `count > 0`, `3·count ≤ width`, capacity (no growth, no eviction).
+- `nt_skeletal_gpu_flush(&gpu)` uploads every row touched since `begin_frame` to `gpu->texture` as one rectangle `(0, 0, width, rows)` through `nt_gfx_update_texture` (one call; none when nothing was reserved or while `context_lost`). Asserts `begin_frame` called this gfx frame and `gpu->texture.id != 0` when uploading on a live context. The unreserved tail of the last row rides along — complete rows carry packing tails anyway and nothing reads them; `width = 3·P_max` makes every frame one row and removes both. Once per frame between the last palette write and the first pass; a second call re-uploads the same bytes.
+- `nt_skeletal_gpu_restore_gpu(&gpu)` asserts `g_nt_gfx.initialized` and destroys/recreates `gpu->texture`; staging survives but the next frame rewrites it (the frame order of [Resources and lifetimes](#resources-and-lifetimes)). A loss during it leaves the texture 0 and the next context restore calls it again; `reserve` and `flush` keep working meanwhile and upload nothing.
 
 `nt_deformation_binding_t` lives in `engine/skeletal/nt_deformation_binding.h` (as the header-only `nt_deformation_binding` CMake INTERFACE target, included by `nt_skeletal_gpu.h`, `nt_skeletal_bank.h`, and `nt_skin_comp.h`); `nt_skeletal_bank_lookup` returns it directly.
 
@@ -279,18 +279,16 @@ the mesh's vertex input feeds every stream at its pack location; no material
 maps them. The instance offsets stay the renderer's implementation. A shader
 that does not read the skin streams ignores them, so a skinned MESH still draws
 through the plain instance layout and `nt_mesh_renderer_draw_list`. The program's
-non-sampler uniforms must fit the backend's 16-entry cache. Measured in #487 (`malioc` Mali-G76, Chromium WebGL2 ANGLE D3D11 Intel UHD,
-native GL RTX 4080; see `examples/skeletal_showcase/README.md`), the
-single-program `alpha == 0.0` fast path (`V1`, skipping frame 1 when
-`a_skin_alpha == 0.0`) captured −24 % on WebGL2 vertex-bound `alpha == 0`
-(−21 % mixed 50/50, +1.8 % on `alpha > 0`); refactoring that same fast path to
-bilinear 3-`vec4` row accumulation (`V1d`, shipped in `skin.glsl`, branching on
-`a_skin_alpha != 0.0`) eliminates Mali-G76 stack spilling completely (`0 B`
-spill, `5.53/8.00/6.00` shortest and `8.50/8.00/12.00` longest `A/LS/T` cycles;
-dynamic WebGL2/native ABBA re-measurement of `V1d` vs `V1` remains `unverified`)
-without a second program. A dedicated 1-fetch program is warranted only if a
-sustained mobile-phone ABBA run later shows > 10 % skinned-pass and > 0.5 ms
-absolute regression against a 1-fetch variant.
+non-sampler uniforms must fit the backend's 16-entry cache. Shipped
+`assets/shaders/common/skin.glsl` (`V1d`, bilinear 3-`vec4` row accumulation
+branching on `a_skin_alpha != 0.0`) is verified statically on Arm `malioc`
+(Mali-G76: `0 B` stack spill, `5.53/8.00/6.00` shortest and `8.50/8.00/12.00`
+longest `A/LS/T` cycles) and functionally via native GL tests without a second
+program; dynamic desktop/WebGL2 ABBA re-measurement of `V1d` and sustained
+mobile-phone runs remain `unverified` (see `examples/skeletal_showcase/README.md`
+for the pre-`V1d` `V0`/`V1`/`V1b`/`V2` A/B data). A dedicated 1-fetch program
+is warranted only if a sustained mobile-phone ABBA run later shows > 10 %
+skinned-pass and > 0.5 ms absolute regression against a 1-fetch variant.
 
 **Sampler set.** The program samples `u_skin_matrices` as a `highp sampler2D`;
 the material does not declare it and declares only its surface textures, within

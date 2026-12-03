@@ -1191,7 +1191,8 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
         TEST_ASSERT_TRUE_MESSAGE(max_wrong_delta[cm] > 0.5F, "clothes binding must diverge strongly from body binding");
     }
 
-    /* Exhaustive single-clip culling soundness & tightness over all 8 meshes (4,276 verts) and dense clip times. */
+    /* Selective time sampling (1/8-interval sub-samples, including mid-quarters between the importer's 1/4 grid)
+     * across all 8 packed meshes (4,276 verts) checks single-clip culling soundness and tightness. */
     const float max_reach = (skins[0].reach > skins[1].reach) ? skins[0].reach : skins[1].reach;
     for (uint32_t c = 0; c < 2U; ++c) {
         (void)snprintf(rid, sizeof(rid), "kaykit/c%u.nanm", c);
@@ -1212,7 +1213,7 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
             (clip.r_joints + (skins[0].reach * clip.s_max)) * (1.0F + (4.0F / 255.0F)),
             (clip.r_joints + (skins[1].reach * clip.s_max)) * (1.0F + (4.0F / 255.0F)),
         };
-        const uint32_t steps = ((clip.sample_count - 1U) * 4U) + 1U;
+        const uint32_t steps = ((clip.sample_count - 1U) * 8U) + 1U;
         float actual_max = 0.0F;
         float slot_max[2] = {0.0F, 0.0F};
         nt_skeletal_trs_t local[41];
