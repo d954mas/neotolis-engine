@@ -20,7 +20,7 @@ REFERENCE_ID = "skinned/reference"
 
 def _pose(client):
     labels = [n["text"] for n in client.ui_tree()["nodes"] if n.get("visible") and n.get("text")]
-    model = next((name for name in ("Fox", "CesiumMan", "Humanoid") if name + " v" in labels), None)
+    model = next((name for name in ("Fox", "CesiumMan", "Humanoid", "Knight") if name + " v" in labels), None)
     pose = next((match for label in labels if (match := re.fullmatch(r"(.+)  ([0-9.]+) / ([0-9.]+) s", label))), None)
     if model is None or pose is None:
         raise AssertionError("Select Skinned Meshes and keep Controls visible to record model, clip and time")

@@ -1,5 +1,5 @@
 add_executable(skeletal_layout main.c)
-target_link_libraries(skeletal_layout PRIVATE nt_skeletal nt_hash nt_core nt_log_stub)
+target_link_libraries(skeletal_layout PRIVATE nt_skeletal nt_shared nt_hash nt_core nt_log_stub)
 if(NOT WIN32)
     target_link_libraries(skeletal_layout PRIVATE m)
 endif()

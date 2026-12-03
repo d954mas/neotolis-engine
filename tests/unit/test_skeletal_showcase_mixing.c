@@ -352,8 +352,8 @@ static void test_culling_radius_pads_normalized_uint8_weights(void) {
     s_frame_uniforms.view_proj[10] = 1.0F;
     s_frame_uniforms.view_proj[15] = 1.0F;
     const float center[3] = {1.0F + unpadded + (0.5F * margin), 0.0F, 0.0F};
-    TEST_ASSERT_FALSE(mixing_sphere_visible(center, unpadded));
-    TEST_ASSERT_TRUE(mixing_sphere_visible(center, mixing_culling_radius()));
+    TEST_ASSERT_FALSE(stage_sphere_visible(center, unpadded));
+    TEST_ASSERT_TRUE(stage_sphere_visible(center, mixing_culling_radius()));
 }
 
 int main(void) {

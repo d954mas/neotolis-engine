@@ -340,6 +340,7 @@ if [ "$MODE" = "push" ]; then
     cmake --build "$SUBMODULE_DIR"
     "./$SUBMODULE_DIR/submodule_test"
     python scripts/check_ui_composition.py "$SUBMODULE_DIR"
+    python scripts/check_skeletal_composition.py "$SUBMODULE_DIR"
     ok
 
     step "diagnostics configuration and runtime matrix"

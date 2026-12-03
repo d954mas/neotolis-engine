@@ -40,6 +40,13 @@ mat4x3 nt_skin_joint_pair(int joint) {
 }
 
 mat4x3 nt_skin_blended_matrix() {
+    if (a_skin_alpha == 0.0) {
+        ivec2 frame0 = ivec2(a_skin_frames.xy);
+        return a_weights.x * nt_skin_joint_matrix(int(a_joints.x + 0.5), frame0) +
+               a_weights.y * nt_skin_joint_matrix(int(a_joints.y + 0.5), frame0) +
+               a_weights.z * nt_skin_joint_matrix(int(a_joints.z + 0.5), frame0) +
+               a_weights.w * nt_skin_joint_matrix(int(a_joints.w + 0.5), frame0);
+    }
     return a_weights.x * nt_skin_joint_pair(int(a_joints.x + 0.5)) +
            a_weights.y * nt_skin_joint_pair(int(a_joints.y + 0.5)) +
            a_weights.z * nt_skin_joint_pair(int(a_joints.z + 0.5)) +

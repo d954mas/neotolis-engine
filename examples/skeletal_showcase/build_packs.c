@@ -52,6 +52,9 @@ typedef struct {
     const char *binding_id;
     const mesh_desc_t *meshes;
     uint32_t mesh_count;
+    const char *clothes_binding_id; /* optional second skin (skin 1) on the same rig */
+    const mesh_desc_t *clothes_meshes;
+    uint32_t clothes_mesh_count;
     const char *texture_id;
     bool has_normal; /* the scene API asserts on a layout stream the primitive lacks */
     float sample_fps;
@@ -122,6 +125,23 @@ static void add_character(NtBuilderContext *rig_ctx, NtBuilderContext *clip_ctx,
         }
     }
 
+    if (desc->clothes_binding_id != NULL) {
+        NT_BUILD_ASSERT(desc->clothes_mesh_count > 0 && desc->clothes_meshes != NULL);
+        nt_builder_rig_t clothes_rig;
+        nt_builder_import_rig(&scene, 1, &clothes_rig);
+        NT_BUILD_ASSERT(clothes_rig.skeleton.rig_compat_id.value == rig.skeleton.rig_compat_id.value && "skeletal_showcase: clothes skin must share the body rig_compat_id");
+        NT_BUILD_ASSERT(clothes_rig.palette_count <= SKELETAL_SHOWCASE_MAX_PALETTE);
+        nt_builder_add_scene_skin_binding(rig_ctx, &clothes_rig, desc->clothes_binding_id);
+        for (uint32_t m = 0; m < desc->clothes_mesh_count; ++m) {
+            const uint32_t node = skinned_node(&scene, clothes_rig.skin_index, desc->clothes_meshes[m].node_name);
+            const uint32_t selected_mesh = scene.nodes[node].mesh_index;
+            NT_BUILD_ASSERT(scene.meshes[selected_mesh].primitive_count == 1 && "skeletal_showcase: selected clothes mesh must contain exactly one primitive");
+            nt_builder_add_scene_skinned_mesh(rig_ctx, &clothes_rig, selected_mesh, 0, NT_BUILDER_SKIN_DROP_TOLERANCE, desc->clothes_meshes[m].resource_id, &mesh_opts);
+            NT_BUILD_ASSERT(scene.meshes[selected_mesh].material_index == scene.meshes[mesh].material_index && "skeletal_showcase: clothes mesh parts must share one material");
+        }
+        nt_builder_free_rig(&clothes_rig);
+    }
+
     const uint32_t material = scene.meshes[mesh].material_index;
     NT_BUILD_ASSERT(material < scene.material_count);
     const nt_glb_material_t *surface = &scene.materials[material];
@@ -171,6 +191,10 @@ static const mesh_desc_t k_kaykit_meshes[] = {
     {"Knight_ArmLeft", "skeletal_showcase/kaykit/arm_left.mesh"}, {"Knight_ArmRight", "skeletal_showcase/kaykit/arm_right.mesh"}, {"Knight_Body", "skeletal_showcase/kaykit/body.mesh"},
     {"Knight_Head", "skeletal_showcase/kaykit/head.mesh"},        {"Knight_LegLeft", "skeletal_showcase/kaykit/leg_left.mesh"},   {"Knight_LegRight", "skeletal_showcase/kaykit/leg_right.mesh"},
 };
+static const mesh_desc_t k_kaykit_clothes_meshes[] = {
+    {"Knight_Helmet", "skeletal_showcase/kaykit/helmet.mesh"},
+    {"Knight_Cape", "skeletal_showcase/kaykit/cape.mesh"},
+};
 
 static const character_desc_t k_fox = {
     .glb_path = "examples/skeletal_showcase/raw/Fox.glb",
@@ -204,6 +228,9 @@ static const character_desc_t k_kaykit = {
     .binding_id = "skeletal_showcase/kaykit.nskn",
     .meshes = k_kaykit_meshes,
     .mesh_count = (uint32_t)(sizeof k_kaykit_meshes / sizeof k_kaykit_meshes[0]),
+    .clothes_binding_id = "skeletal_showcase/kaykit_clothes.nskn",
+    .clothes_meshes = k_kaykit_clothes_meshes,
+    .clothes_mesh_count = (uint32_t)(sizeof k_kaykit_clothes_meshes / sizeof k_kaykit_clothes_meshes[0]),
     .texture_id = "skeletal_showcase/kaykit.texture",
     .has_normal = true,
     .sample_fps = 30.0F,

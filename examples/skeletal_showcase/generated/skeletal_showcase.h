@@ -11,7 +11,9 @@
 #define ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_ARM_LEFT_MESH ((nt_hash64_t){0xBA4A45FF24BA6F37ULL}) /* skeletal_showcase/kaykit/arm_left.mesh */
 #define ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_ARM_RIGHT_MESH ((nt_hash64_t){0xDEF00D87172D59FBULL}) /* skeletal_showcase/kaykit/arm_right.mesh */
 #define ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_BODY_MESH ((nt_hash64_t){0xA551F1AF96F5A446ULL}) /* skeletal_showcase/kaykit/body.mesh */
+#define ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_CAPE_MESH ((nt_hash64_t){0xF886848FD673D3E9ULL}) /* skeletal_showcase/kaykit/cape.mesh */
 #define ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_HEAD_MESH ((nt_hash64_t){0x840EDED2785BC330ULL}) /* skeletal_showcase/kaykit/head.mesh */
+#define ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_HELMET_MESH ((nt_hash64_t){0x92559C3DF8D4C134ULL}) /* skeletal_showcase/kaykit/helmet.mesh */
 #define ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_LEG_LEFT_MESH ((nt_hash64_t){0xD33808EC4F81E135ULL}) /* skeletal_showcase/kaykit/leg_left.mesh */
 #define ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_LEG_RIGHT_MESH ((nt_hash64_t){0x9DF2A7448B7B06B9ULL}) /* skeletal_showcase/kaykit/leg_right.mesh */
 
@@ -55,6 +57,7 @@
 #define ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_CESIUMMAN_NSKN ((nt_hash64_t){0x5B791ADC7059049CULL}) /* skeletal_showcase/cesiumman.nskn */
 #define ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_FOX_NSKN ((nt_hash64_t){0xC0CD48D1A0A26281ULL}) /* skeletal_showcase/fox.nskn */
 #define ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_KAYKIT_NSKN ((nt_hash64_t){0x0622615F4B30D8C2ULL}) /* skeletal_showcase/kaykit.nskn */
+#define ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_KAYKIT_CLOTHES_NSKN ((nt_hash64_t){0x7AE22E7DD0B22343ULL}) /* skeletal_showcase/kaykit_clothes.nskn */
 
 #if NT_HASH_LABELS
 static inline void skeletal_showcase_register_labels(void) {
@@ -80,9 +83,12 @@ static inline void skeletal_showcase_register_labels(void) {
     (void)nt_hash64_str("skeletal_showcase/kaykit/arm_left.mesh");
     (void)nt_hash64_str("skeletal_showcase/kaykit/arm_right.mesh");
     (void)nt_hash64_str("skeletal_showcase/kaykit/body.mesh");
+    (void)nt_hash64_str("skeletal_showcase/kaykit/cape.mesh");
     (void)nt_hash64_str("skeletal_showcase/kaykit/head.mesh");
+    (void)nt_hash64_str("skeletal_showcase/kaykit/helmet.mesh");
     (void)nt_hash64_str("skeletal_showcase/kaykit/leg_left.mesh");
     (void)nt_hash64_str("skeletal_showcase/kaykit/leg_right.mesh");
+    (void)nt_hash64_str("skeletal_showcase/kaykit_clothes.nskn");
     (void)nt_hash64_str("skeletal_showcase/tint.texture");
     (void)nt_hash64_str("skeletal_showcase/white.texture");
     (void)nt_hash64_str("skeletal_showcase_ui");

@@ -19,10 +19,13 @@
 /* clang-format off */
 #include "nt_builder.h"
 #include "nt_builder_internal.h"
+#include "nt_mesh_format.h"
 #include "nt_pack_format.h"
 #include "nt_skeletal_format.h"
+#include "nt_vertex_locations.h"
 #include "hash/nt_hash.h"
 #include "log/nt_log.h"
+#include "meshwire/nt_meshwire.h"
 #include "skeletal/nt_skeletal.h"
 #include "test_helpers/build_assert_trap.h"
 #include "test_helpers/rigged_glb.h"
@@ -103,7 +106,7 @@ static void assert_close(double expected, double actual, double tolerance) {
 
 /* The payload of the pack's asset with this resource id, so a test reads the
  * bytes the build shipped. Caller frees. */
-static uint8_t *read_pack_clip(const char *pack_path, const char *resource_id, uint32_t *out_size) {
+static uint8_t *read_pack_asset(const char *pack_path, const char *resource_id, uint8_t asset_type, uint32_t *out_size) {
     FILE *f = fopen(pack_path, "rb");
     TEST_ASSERT_NOT_NULL(f);
     TEST_ASSERT_EQUAL(0, fseek(f, 0, SEEK_END));
@@ -121,7 +124,7 @@ static uint8_t *read_pack_clip(const char *pack_path, const char *resource_id, u
     for (uint16_t i = 0; i < hdr.asset_count; i++) {
         NtAssetEntry entry;
         memcpy(&entry, file + sizeof(NtPackHeader) + ((size_t)i * sizeof(NtAssetEntry)), sizeof(entry));
-        if (entry.resource_id != want || entry.asset_type != (uint8_t)NT_ASSET_CLIP) {
+        if (entry.resource_id != want || entry.asset_type != asset_type) {
             continue;
         }
         TEST_ASSERT_TRUE((size_t)entry.offset + entry.size <= (size_t)file_size);
@@ -131,15 +134,20 @@ static uint8_t *read_pack_clip(const char *pack_path, const char *resource_id, u
         TEST_ASSERT_NOT_NULL(payload);
         memcpy(payload, file + entry.offset, entry.size);
         free(file);
-        NtAnmHeader h;
-        memcpy(&h, payload, sizeof(h));
-        TEST_ASSERT_EQUAL_UINT64(entry.size, nt_anm_size(&h));
         *out_size = entry.size;
         return payload;
     }
     free(file);
-    TEST_FAIL_MESSAGE("the pack holds no clip with the requested id");
+    TEST_FAIL_MESSAGE("the pack holds no asset with the requested id");
     return NULL;
+}
+
+static uint8_t *read_pack_clip(const char *pack_path, const char *resource_id, uint32_t *out_size) {
+    uint8_t *payload = read_pack_asset(pack_path, resource_id, (uint8_t)NT_ASSET_CLIP, out_size);
+    NtAnmHeader h;
+    memcpy(&h, payload, sizeof(h));
+    TEST_ASSERT_EQUAL_UINT64(*out_size, nt_anm_size(&h));
+    return payload;
 }
 
 /* One fixture export: writes the glb with opts (rig and clip from the same
@@ -992,6 +1000,229 @@ void test_showcase_clips_export_at_authored_fps(void) {
         nt_builder_free_glb_scene(&scene);
     }
 }
+/* Two bindings (body skin 0 + clothes skin 1) on one imported skeleton: verify
+ * equal rig_compat_id, distinct remap/inverse_bind, non-interchangeability of
+ * bindings, and exhaustive single-clip radius culling soundness across all
+ * packed vertices (after UINT8 weight quantization) and dense clip times. */
+typedef struct {
+    uint8_t *verts;
+    uint32_t vertex_count;
+    uint32_t stride;
+    uint32_t pos_off;
+    uint32_t j_off;
+    uint32_t w_off;
+    uint32_t skin_slot;
+} unpacked_mesh_t;
+
+static void unpack_packed_mesh(const uint8_t *wire, unpacked_mesh_t *out) {
+    NtMeshAssetHeader hdr;
+    memcpy(&hdr, wire, sizeof(hdr));
+    const NtStreamDesc *streams = (const NtStreamDesc *)(wire + sizeof(hdr));
+    const uint32_t prefix = (uint32_t)sizeof(hdr) + (hdr.stream_count * (uint32_t)sizeof(*streams));
+    uint32_t elem_sizes[NT_MESH_MAX_STREAMS];
+    uint32_t stride = 0;
+    out->pos_off = out->j_off = out->w_off = UINT32_MAX;
+    for (uint32_t i = 0; i < hdr.stream_count; ++i) {
+        elem_sizes[i] = nt_stream_type_size(streams[i].type) * streams[i].count;
+        if (streams[i].location == NT_LOC_POSITION) {
+            out->pos_off = stride;
+        } else if (streams[i].location == NT_LOC_JOINTS) {
+            out->j_off = stride;
+        } else if (streams[i].location == NT_LOC_WEIGHTS) {
+            out->w_off = stride;
+        }
+        stride += elem_sizes[i];
+    }
+    TEST_ASSERT_TRUE(out->pos_off != UINT32_MAX && out->j_off != UINT32_MAX && out->w_off != UINT32_MAX);
+    out->verts = (uint8_t *)malloc(hdr.vertex_data_size);
+    TEST_ASSERT_NOT_NULL(out->verts);
+    if (hdr.vertex_wire == NT_MESH_WIRE_VTX_SOA) {
+        TEST_ASSERT_TRUE(nt_meshwire_reinterleave(out->verts, wire + prefix, hdr.vertex_count, elem_sizes, hdr.stream_count));
+    } else {
+        memcpy(out->verts, wire + prefix, hdr.vertex_data_size);
+    }
+    out->vertex_count = hdr.vertex_count;
+    out->stride = stride;
+}
+
+static void unpack_packed_skin(const uint8_t *payload, uint32_t size, nt_skin_binding_t *out) {
+    NtSknHeader hdr;
+    memcpy(&hdr, payload, sizeof(hdr));
+    TEST_ASSERT_EQUAL_UINT64(size, NT_SKN_SIZE(hdr.palette_count));
+    out->rig_compat_id = (nt_hash64_t){hdr.rig_compat_id};
+    out->palette_count = hdr.palette_count;
+    out->reach = hdr.reach;
+    out->any_pose_radius = hdr.any_pose_radius;
+    out->inverse_bind = (const nt_skeletal_mat34_t *)(const void *)(payload + sizeof(NtSknHeader));
+    out->remap = (const uint16_t *)(const void *)(payload + sizeof(NtSknHeader) + ((size_t)hdr.palette_count * sizeof(nt_skeletal_mat34_t)));
+}
+
+static float skin_vertex_dist(const unpacked_mesh_t *m, uint32_t v, const nt_skeletal_mat34_t *palette, float out_pos[3]) {
+    const uint8_t *row = m->verts + ((size_t)v * m->stride);
+    float pos[3];
+    memcpy(pos, row + m->pos_off, sizeof(pos));
+    out_pos[0] = out_pos[1] = out_pos[2] = 0.0F;
+    for (uint32_t lane = 0; lane < 4U; ++lane) {
+        const float w = (float)row[m->w_off + lane] / 255.0F;
+        const nt_skeletal_mat34_t *mat = &palette[row[m->j_off + lane]];
+        for (uint32_t r = 0; r < 3U; ++r) {
+            out_pos[r] += w * ((mat->r[r][0] * pos[0]) + (mat->r[r][1] * pos[1]) + (mat->r[r][2] * pos[2]) + mat->r[r][3]);
+        }
+    }
+    return sqrtf((out_pos[0] * out_pos[0]) + (out_pos[1] * out_pos[1]) + (out_pos[2] * out_pos[2]));
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void test_kaykit_two_bindings_and_culling_soundness(void) {
+    static const char *const k_body_nodes[6] = {"Knight_ArmLeft", "Knight_ArmRight", "Knight_Body", "Knight_Head", "Knight_LegLeft", "Knight_LegRight"};
+    static const char *const k_clothes_nodes[2] = {"Knight_Helmet", "Knight_Cape"};
+    static const char *const k_clips[2] = {"Running_A", "Jump_Full_Short"};
+
+    nt_glb_scene_t scene;
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&scene, "examples/skeletal_showcase/raw/KayKit_Knight_Mixing.glb"));
+    nt_builder_rig_t body_rig;
+    nt_builder_rig_t clothes_rig;
+    nt_builder_import_rig(&scene, 0, &body_rig);
+    nt_builder_import_rig(&scene, 1, &clothes_rig);
+
+    TEST_ASSERT_EQUAL_HEX64(body_rig.skeleton.rig_compat_id.value, clothes_rig.skeleton.rig_compat_id.value);
+    TEST_ASSERT_EQUAL_UINT16(41U, body_rig.palette_count);
+    TEST_ASSERT_EQUAL_UINT16(41U, clothes_rig.palette_count);
+    for (uint16_t p = 0; p < 41U; ++p) {
+        TEST_ASSERT_EQUAL_UINT16(body_rig.palette_joint[40U - p], clothes_rig.palette_joint[p]);
+    }
+
+    NtStreamLayout layout[5] = {
+        {"POSITION", NT_STREAM_FLOAT32, 3, false, 0, NT_LOC_POSITION}, {"NORMAL", NT_STREAM_FLOAT32, 3, false, 0, NT_LOC_NORMAL}, {"TEXCOORD_0", NT_STREAM_FLOAT32, 2, false, 0, NT_LOC_UV0},
+        {"JOINTS", NT_STREAM_UINT8, 4, false, 0, NT_LOC_JOINTS},       {"WEIGHTS", NT_STREAM_UINT8, 4, true, 0, NT_LOC_WEIGHTS},
+    };
+    const nt_mesh_opts_t mesh_opts = {.layout = layout, .stream_count = 5, .tangent_mode = NT_TANGENT_AUTO};
+
+    (void)remove(PACK_PATH);
+    NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
+    TEST_ASSERT_NOT_NULL(ctx);
+    nt_builder_add_scene_skin_binding(ctx, &body_rig, "kaykit/body.nskn");
+    nt_builder_add_scene_skin_binding(ctx, &clothes_rig, "kaykit/clothes.nskn");
+    char rid[64];
+    for (uint32_t m = 0; m < 8U; ++m) {
+        const char *name = (m < 6U) ? k_body_nodes[m] : k_clothes_nodes[m - 6U];
+        const nt_builder_rig_t *rig = (m < 6U) ? &body_rig : &clothes_rig;
+        uint32_t mesh_idx = UINT32_MAX;
+        for (uint32_t n = 0; n < scene.node_count; ++n) {
+            if (scene.nodes[n].skin_index == rig->skin_index && scene.nodes[n].name != NULL && strcmp(scene.nodes[n].name, name) == 0) {
+                mesh_idx = scene.nodes[n].mesh_index;
+                break;
+            }
+        }
+        TEST_ASSERT_TRUE(mesh_idx != UINT32_MAX);
+        (void)snprintf(rid, sizeof(rid), "kaykit/m%u.mesh", m);
+        nt_builder_add_scene_skinned_mesh(ctx, rig, mesh_idx, 0, NT_BUILDER_SKIN_DROP_TOLERANCE, rid, &mesh_opts);
+    }
+    for (uint32_t c = 0; c < 2U; ++c) {
+        nt_builder_clip_report_t rep;
+        (void)snprintf(rid, sizeof(rid), "kaykit/c%u.nanm", c);
+        nt_builder_add_scene_clip(ctx, &scene, k_clips[c], &body_rig, 30.0F, KHRONOS_Q_BITS, rid, &rep);
+    }
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
+    nt_builder_free_pack(ctx);
+
+    uint32_t skin_sz[2];
+    uint8_t *skin_buf[2] = {
+        read_pack_asset(PACK_PATH, "kaykit/body.nskn", (uint8_t)NT_ASSET_SKIN_BINDING, &skin_sz[0]),
+        read_pack_asset(PACK_PATH, "kaykit/clothes.nskn", (uint8_t)NT_ASSET_SKIN_BINDING, &skin_sz[1]),
+    };
+    nt_skin_binding_t skins[2];
+    unpack_packed_skin(skin_buf[0], skin_sz[0], &skins[0]);
+    unpack_packed_skin(skin_buf[1], skin_sz[1], &skins[1]);
+    TEST_ASSERT_TRUE(skins[0].reach > 0.0F && skins[1].reach > 0.0F);
+    TEST_ASSERT_TRUE(fabsf(skins[0].reach - skins[1].reach) > 0.05F);
+
+    unpacked_mesh_t meshes[8];
+    for (uint32_t m = 0; m < 8U; ++m) {
+        (void)snprintf(rid, sizeof(rid), "kaykit/m%u.mesh", m);
+        uint32_t msz = 0;
+        uint8_t *mbuf = read_pack_asset(PACK_PATH, rid, (uint8_t)NT_ASSET_MESH, &msz);
+        unpack_packed_mesh(mbuf, &meshes[m]);
+        meshes[m].skin_slot = (m < 6U) ? 0U : 1U;
+        free(mbuf);
+    }
+
+    /* Adversarial non-interchangeability: skinning helmet with body binding diverges > 0.5 m. */
+    nt_skeletal_mat34_t rest_model[41];
+    nt_skeletal_mat34_t pal[2][41];
+    nt_skeletal_fk(&body_rig.skeleton, body_rig.skeleton.rest, rest_model, 0U, 41U);
+    nt_skin_palette_build(&skins[0], rest_model, 41U, pal[0], 41U);
+    nt_skin_palette_build(&skins[1], rest_model, 41U, pal[1], 41U);
+    float max_wrong_delta = 0.0F;
+    for (uint32_t v = 0; v < meshes[6].vertex_count; ++v) {
+        float good_p[3];
+        float bad_p[3];
+        (void)skin_vertex_dist(&meshes[6], v, pal[1], good_p);
+        (void)skin_vertex_dist(&meshes[6], v, pal[0], bad_p);
+        const float dx = good_p[0] - bad_p[0];
+        const float dy = good_p[1] - bad_p[1];
+        const float dz = good_p[2] - bad_p[2];
+        const float d = sqrtf((dx * dx) + (dy * dy) + (dz * dz));
+        if (d > max_wrong_delta) {
+            max_wrong_delta = d;
+        }
+    }
+    TEST_ASSERT_TRUE_MESSAGE(max_wrong_delta > 0.5F, "clothes binding must diverge strongly from body binding");
+
+    /* Exhaustive single-clip culling soundness & tightness over all 8 meshes (4,276 verts) and dense clip times. */
+    const float max_reach = (skins[0].reach > skins[1].reach) ? skins[0].reach : skins[1].reach;
+    for (uint32_t c = 0; c < 2U; ++c) {
+        (void)snprintf(rid, sizeof(rid), "kaykit/c%u.nanm", c);
+        uint32_t csz = 0;
+        uint8_t *cbuf = read_pack_clip(PACK_PATH, rid, &csz);
+        NtAnmHeader chdr;
+        memcpy(&chdr, cbuf, sizeof(chdr));
+        const size_t dsz = (size_t)nt_anm_decoded_size(&chdr);
+        void *decoded = malloc(dsz);
+        TEST_ASSERT_NOT_NULL(decoded);
+        nt_skeletal_clip_t clip;
+        nt_skeletal_clip_decode(cbuf, decoded, dsz, &clip);
+
+        const float base_r = clip.r_joints + (max_reach * clip.s_max);
+        /* UINT8 weight quantization moves a vertex by at most 4/255 of reach*s_max. */
+        const float padded_r = base_r + ((4.0F / 255.0F) * max_reach * clip.s_max);
+        const uint32_t steps = ((clip.sample_count - 1U) * 4U) + 1U;
+        float actual_max = 0.0F;
+        nt_skeletal_trs_t local[41];
+        nt_skeletal_mat34_t model[41];
+        for (uint32_t s = 0; s < steps; ++s) {
+            const double t = (s + 1U == steps) ? clip.duration : (((double)s / (double)(steps - 1U)) * clip.duration);
+            nt_skeletal_sample(&clip, t, local);
+            nt_skeletal_fk(&body_rig.skeleton, local, model, 0U, 41U);
+            nt_skin_palette_build(&skins[0], model, 41U, pal[0], 41U);
+            nt_skin_palette_build(&skins[1], model, 41U, pal[1], 41U);
+            for (uint32_t m = 0; m < 8U; ++m) {
+                for (uint32_t v = 0; v < meshes[m].vertex_count; ++v) {
+                    float p3[3];
+                    const float dist = skin_vertex_dist(&meshes[m], v, pal[meshes[m].skin_slot], p3);
+                    if (dist > actual_max) {
+                        actual_max = dist;
+                    }
+                }
+            }
+        }
+        (void)printf("kaykit 2-skin culling [%s]: actual_max=%.4f base_r=%.4f padded_r=%.4f tightness=%.3fx (reach_body=%.4f reach_clothes=%.4f wrong_skin_delta=%.3f)\n", k_clips[c],
+                     (double)actual_max, (double)base_r, (double)padded_r, (double)(padded_r / actual_max), (double)skins[0].reach, (double)skins[1].reach, (double)max_wrong_delta);
+        TEST_ASSERT_TRUE_MESSAGE(actual_max <= padded_r, "single-clip culling radius violated by a packed vertex");
+        TEST_ASSERT_TRUE_MESSAGE((padded_r / actual_max) < 2.0F, "culling bound unexpectedly loose (>2x)");
+        free(decoded);
+        free(cbuf);
+    }
+
+    for (uint32_t m = 0; m < 8U; ++m) {
+        free(meshes[m].verts);
+    }
+    free(skin_buf[0]);
+    free(skin_buf[1]);
+    nt_builder_free_rig(&clothes_rig);
+    nt_builder_free_rig(&body_rig);
+    nt_builder_free_glb_scene(&scene);
+}
 // #endregion
 
 int main(void) {
@@ -1017,5 +1248,6 @@ int main(void) {
     RUN_TEST(test_an_unmatched_name_is_rejected);
     RUN_TEST(test_clip_from_another_glb_maps_by_name_and_parent);
     RUN_TEST(test_showcase_clips_export_at_authored_fps);
+    RUN_TEST(test_kaykit_two_bindings_and_culling_soundness);
     return UNITY_END();
 }
