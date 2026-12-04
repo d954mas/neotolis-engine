@@ -134,8 +134,7 @@ CHANGED_HEADERS="$(printf '%s\n' "$CHANGED_FILES" | grep '\.h$' | grep -v 'deps/
 # gets them so devapi TUs land in compile_commands.json with correct flags, and
 # the devapi-driven Frame Inspector scenarios build and run in that tree, while
 # native-debug stays a capture build without devapi (CI's native-release job).
-# Keep the list in sync with .github/workflows/ci.yml; TIME and INPUT (ON by
-# default there) are named because the scenarios need them.
+# Keep the list in sync with .github/workflows/ci.yml (the native-debug and lint jobs).
 TIDY_CI_DIR="build/_cmake/tidy-ci"
 DEVAPI_FLAGS=(
     -DNT_DEVAPI_ENABLED=ON
@@ -298,7 +297,7 @@ collect_ctest
 # The Frame Inspector scenarios drive its window over devapi (tools/devapi/ui_script.py), so they build and run in
 # the devapi tree; after the native-debug ctest, as two display test runs must not overlap. In default mode only
 # when the change set touches what they drive.
-FI_RELEVANT='^(tools/frame_inspector/|tools/devapi/|engine/(ui|devapi|input|window)/|tests/frame_inspector/|tests/fixtures/gfx_frame|tests/CMakeLists)'
+FI_RELEVANT='^(tools/frame_inspector/|tools/devapi/|engine/(ui|devapi|input|window|graphics|render|renderers|font)/|deps/clay/|tests/frame_inspector/|tests/fixtures/gfx_frame|tests/CMakeLists|cmake/|CMakeLists\.txt$|CMakePresets\.json$|scripts/check\.sh$)'
 if [ "$MODE" != "default" ] || printf '%s\n' "$CHANGED_NAMES_ALL" | grep -qE "$FI_RELEVANT"; then
     step "frame inspector scenarios (tidy-ci, devapi ON)"
     cmake --build "$TIDY_CI_DIR" --target frame_inspector

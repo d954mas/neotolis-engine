@@ -1,0 +1,3 @@
+# see TEXT means exactly one such label: @204 shows twice (its tree row and the panel title), so the step fails.
+see @204 2
+see @204

@@ -54,7 +54,8 @@ uint32_t fi_numbers(const fi_frame_t *frame, bool all, fi_number_t out[FI_NUMBER
 /* The same number in another frame: keys are the same on every frame. */
 uint64_t fi_number_in(const fi_frame_t *frame, const fi_number_t *number);
 /* B's numbers with each one's value in A, for Compare: order runs by section and, in each, by the size of
- * the change, biggest first, so equal numbers come last. */
+ * the change, biggest first, so equal numbers come last. An operation's requests whatever their result are left
+ * out: their change shows as the change of each result. */
 typedef struct {
     fi_number_t number[FI_NUMBERS];
     uint64_t was[FI_NUMBERS];

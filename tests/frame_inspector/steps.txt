@@ -1,6 +1,18 @@
-# A step from a selection the filter hides goes to the listed row after it, not to the first row of the list.
-expect selected=@300
+# A step from a selection the filters hide starts next to the listed row nearest to it, on its side: Down selects
+# that row when it comes after the selection. Nearest in the list's order: logical rows in the logical view (@663,
+# a GL call inside the UBO request @203, comes before draw @204), record numbers in raw order (@664 follows @663).
+expect selected=@663
 click draws
-expect draws=1 selected=@300
+expect draws=1 selected=@663
 key down
-expect selected=@306
+expect selected=@204
+key alt+left
+expect draws=0 selected=@663
+click "raw order"
+click draws
+expect view=raw draws=1 selected=@663
+key down
+expect selected=@664
+# A binding's modifiers are held exactly: Ctrl+Down is no step.
+key ctrl+down
+expect selected=@664

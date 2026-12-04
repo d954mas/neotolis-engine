@@ -15,8 +15,9 @@
  *   what Enter does: opens a frame in Commands, follows a draw to the draw it joined or to what broke its merge.
  * - A toggle (a boxed word) changes how the page shows; a page button switches the page.
  * - Back (Alt+Left) returns to the place before every jump: a link, a page or frame switch, a selection by click or
- *   by D/P/Enter/Backspace, a filter change. A place is the page, the frame, every filter and the selection. Steps
- *   through a list (Up/Down, PgUp/PgDn, Home/End) and folds are no jumps.
+ *   by D/P/Enter/Backspace, a filter change. A place is the page, the frame, the view, every filter, the selection
+ *   and its Shift anchor. Steps through a list (Up/Down, PgUp/PgDn, Home/End) and folds are no jumps; a run of
+ *   frame steps (Ctrl+Left/Right) is one jump.
  * - The status line says what a click on the hovered item does, else the keys of the page, from one key table.
  * --monkey drives random clicks, drags, wheel and keys for that long and prints the frame times. --devapi (devapi
  * builds with the ui and time groups; other builds exit with an error) lets a bot drive the window as a person does,
@@ -173,6 +174,7 @@ static struct {
     place_t at;
     place_t history[HISTORY]; /* places left by a jump, for Back */
     place_t future[HISTORY];
+    place_t run_at; /* the place the last frame step left: a frame step from there continues its run */
     uint32_t file_count;
     uint32_t hover_file, hover_frame;
     uint32_t history_count;
@@ -185,9 +187,11 @@ static struct {
     uint32_t id_seed, cell_seq;     /* positional ids: next_id counts from the scope's seed */
     uint32_t frame_epoch;           /* changes with the selected frame; keys the caches */
     uint32_t base_file, base_frame; /* Compare's frame A, base_file FI_NONE without one */
-    float fb_w, fb_h;
+    float fb_w;
     bool state_all;
-    bool step;         /* this frame's change of place is a step (arrows, Back/Forward, more typing in the find box): no Back step for it */
+    /* This frame's change of place is a step (arrows, Back/Forward, more typing in the find box, the next frame step
+     * of a run): no Back step for it. One flag per frame: a click in the frame of a key step is no jump either. */
+    bool step;
     bool find_editing; /* the find box is being edited: its first edit was the jump */
     bool axis_fit;     /* every frame shows, as files come and go */
     bool axis_dragged; /* a track or the strip holds the axis this frame: no spring back */
@@ -195,7 +199,6 @@ static struct {
     bool follow; /* scroll the tree to the selection, or to its top without one */
     /* Side effects the UI asks for, run between frames (run_requests). */
     bool open_requested;
-    bool copy_requested;
     bool compare_all; /* Compare lists equal numbers and groups too */
     char hint[256];   /* what a click on the hovered item does, declared by the item this frame */
     char notice[96];  /* what the last Ctrl+C did, until notice_until */
@@ -221,6 +224,18 @@ static struct {
     uint32_t row_count;
     bool dirty;
 } s_cmp = {.base_file = FI_NONE};
+
+/* What the selected-command panel needs from whole-frame scans, computed once per selection, not per UI frame. */
+static struct {
+    uint32_t epoch, at;
+    fi_state_view_t st; /* compared with the previous draw and the previous GL draw */
+    fi_verdict_t verdict;
+    uint32_t children[40];
+    uint32_t child_count, child_total;
+    uint32_t gl_draw;           /* a merged draw's GL draw call */
+    fi_named_t named[FI_NAMED]; /* the objects it names, each with its definition and the records that name it */
+    uint32_t named_count, named_def[FI_NAMED], named_records[FI_NAMED];
+} s_panel = {.epoch = FI_NONE};
 
 _Alignas(max_align_t) static uint8_t s_scratch_mem[(size_t)4U * 1024U * 1024U]; /* frame scratch: UI text and Clay data */
 static nt_ui_context_t *s_ctx;
@@ -253,7 +268,7 @@ static bool frame_ok(const fi_frame_t *fr) { return fr->view.events != NULL; }
 // #region monkey
 /* --monkey SECONDS [SEED]: random clicks, double-clicks, drags, wheel and keys every frame, to shake out
  * crashes and slow frames; the run prints frame times and exits. It drops the side effects the UI asks for
- * (run_requests): no dialog, clipboard or closed file. */
+ * (run_requests and Ctrl+C): no dialog, clipboard or closed file. */
 static struct {
     bool on;
     double seconds;
@@ -451,18 +466,30 @@ static uint32_t vis_index_of(uint32_t id) {
     return FI_NONE;
 }
 
-/* The listed row of the selection, else the listed row nearest to its logical row: a filter that hides the selected
- * record keeps the list at its place rather than at an old scroll offset. */
+/* Where a row stands in the list's order: its logical row in the logical view; its record number in raw order and GL
+ * calls, a node's the first record under it. */
+static uint32_t list_order(const fi_frame_t *fr, uint32_t id) {
+    if (s.at.view == VIEW_LOGICAL) {
+        return fi_row_of(fr, id);
+    }
+    for (uint32_t r = fi_row_of(fr, id); id >= FI_NODE_BASE && r + 1U < fr->row_count;) {
+        id = fr->row[++r];
+    }
+    return id;
+}
+
+/* The listed row of the selection, else the listed row nearest to it in the list's order: a filter that hides the
+ * selected record keeps the list at its place rather than at an old scroll offset. */
 static uint32_t vis_nearest(const fi_frame_t *fr, uint32_t id) {
     const uint32_t at = vis_index_of(id);
     if (at != FI_NONE || s.vis_count == 0) {
         return at;
     }
-    const uint32_t row = fi_row_of(fr, id);
+    const uint32_t row = list_order(fr, id);
     uint32_t best = 0;
     uint32_t gap = UINT32_MAX;
     for (uint32_t k = 0; k < s.vis_count; k++) {
-        const uint32_t r = fi_row_of(fr, s.vis[k]);
+        const uint32_t r = list_order(fr, s.vis[k]);
         const uint32_t d = r > row ? r - row : row - r;
         best = d < gap ? k : best;
         gap = d < gap ? d : gap;
@@ -481,23 +508,23 @@ static void clear_filters(void) {
     filters_changed();
 }
 
-/* A group filter follows its group into the new frame: group numbers are per frame. */
+/* The filters stay, but for a number that means nothing in the new frame: a range's counted rows of the old frame,
+ * handles name objects of one file, and a group the new frame has not (group numbers are per frame). */
 static void select_frame(uint32_t file, uint32_t frame) {
     const fi_frame_t *was = s.at.f.query.kind == FI_Q_GROUP ? frame_sel() : NULL;
-    const bool object_elsewhere = s.at.f.query.kind == FI_Q_OBJECT && file != s.at.file; /* handles name objects of one file */
+    const bool object_elsewhere = s.at.f.query.kind == FI_Q_OBJECT && file != s.at.file;
     s.at.file = file;
     s.at.frame = frame;
     s.frame_epoch++;
     s.click_target = 0; /* a row of the old frame */
     const fi_frame_t *fr = frame_sel();
-    if (object_elsewhere || s.at.f.range_end != 0) { /* a range number counted rows of the old frame */
-        clear_filters();
-    }
     if (was != NULL) {
         s.at.f.query.a = frame_ok(fr) ? fi_group_in(fr, was, s.at.f.query.a) : FI_NONE;
-        if (s.at.f.query.a == FI_NONE) {
-            clear_filters();
-        }
+    }
+    if (object_elsewhere || s.at.f.range_end != 0 || (was != NULL && s.at.f.query.a == FI_NONE)) {
+        s.at.f.query = (fi_query_t){0};
+        s.at.f.range_lo = 0;
+        s.at.f.range_end = 0;
     }
     const uint32_t rows = fr->row_count + fr->view.count + 1U;
     free(s.collapsed);
@@ -630,14 +657,15 @@ static void apply_query(fi_query_t q, const char *label, uint32_t lo, uint32_t e
     filters_changed();
 }
 
-/* B on any page makes the selected frame the base A; on the base itself it clears it. */
+static bool is_base(void) { return s.base_file == s.at.file && s.base_frame == s.at.frame; }
+
+/* B on any page makes the selected frame the base A; on the base itself it clears it. A rejected frame is no base:
+ * there B acts only on the base. */
+static bool base_toggles(void) { return is_base() || frame_ok(frame_sel()); }
+
 static void toggle_base(void) {
-    if (s.base_file == s.at.file && s.base_frame == s.at.frame) {
-        s.base_file = FI_NONE;
-    } else if (frame_ok(frame_sel())) {
-        s.base_file = s.at.file;
-        s.base_frame = s.at.frame;
-    }
+    s.base_file = is_base() ? FI_NONE : s.at.file;
+    s.base_frame = s.at.frame;
 }
 // #endregion
 
@@ -948,16 +976,13 @@ static uint32_t column_pick(const fi_file_t *file, track_t t, uint32_t first, ui
     return pick;
 }
 
-/* Enter or a double-click on a frame: the selected frame in Commands. */
-static void open_frame(void) { s.at.page = PAGE_COMMANDS; }
-
 /* A click selects a frame; a double-click opens it. */
 static void pick_frame(uint32_t f, uint32_t k) {
     if (f != s.at.file || k != s.at.frame) {
         select_frame(f, k); /* it forgets the last click: its rows are gone */
     }
     if (double_click(CLICK_TAG(CLICK_FRAME) | ((uint64_t)f << 32U) | k)) {
-        open_frame();
+        s.at.page = PAGE_COMMANDS; /* a double-click opens the frame, as Enter does */
     }
 }
 
@@ -1224,8 +1249,8 @@ static void declare_frames(void) {
                     s.axis_fit = true;
                 }
                 text("blue: current   green: base A of Compare   red: rejected   orange: overflow or merge rule stale", &k_dim);
-                const bool is_base = s.base_file == s.at.file && s.base_frame == s.at.frame;
-                if (button(is_base ? "clear base (B)" : "set base (B)", &k_text, is_base, is_base ? "clear Compare's base frame A" : "make this frame Compare's base frame A")) {
+                const bool base = is_base();
+                if (base_toggles() && button(base ? "clear base (B)" : "set base (B)", &k_text, base, base ? "clear Compare's base frame A" : "make this frame Compare's base frame A")) {
                     toggle_base();
                 }
             } else {
@@ -1488,7 +1513,6 @@ static Clay_Color row_background(const fi_frame_t *fr, uint32_t id, bool hovered
 }
 
 static void panel_cache(const fi_frame_t *fr, uint32_t at);
-static uint32_t panel_prev_draw(void);
 static float list_height(uint32_t slot_id);
 static nt_ui_vlist_style_t list_style(float height);
 
@@ -1527,6 +1551,9 @@ static void declare_tree(void) {
         const uint32_t list_id = nt_ui_id("tree");
         const uint32_t slot_id = nt_ui_id("tree_slot");
         CLAY({.id = (Clay_ElementId){.id = slot_id}, .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .clip = {.vertical = true}}) {
+            if (s.dirty) {
+                rebuild_rows(); /* after this frame's keys and clicks above: the list never shows rows they replaced */
+            }
             const float height = list_height(slot_id);
             const nt_ui_vlist_style_t vstyle = list_style(height);
             const nt_ui_vlist_range_t range = nt_ui_vlist_begin(s_ctx, NULL, list_id, s.vis_count, ROW_H, NT_UI_AXIS_Y, &vstyle,
@@ -1534,7 +1561,7 @@ static void declare_tree(void) {
             /* Scroll requests wait for a list that exists: on the window's first frame there is none to scroll. */
             const bool listed = nt_ui_get_bbox(s_ctx, slot_id).found;
             {
-                if (s.follow && !s.dirty && listed) {                                                   /* after the rows rebuild */
+                if (s.follow && listed) {
                     const uint32_t at = s.at.selected != FI_NONE ? vis_nearest(fr, s.at.selected) : 0U; /* no selection: the top */
                     const uint32_t half = (uint32_t)(height / ROW_H) / 2U;
                     /* The rows in full view (the vlist range adds off-screen overscan rows); at the list's ends no margin
@@ -1558,7 +1585,7 @@ static void declare_tree(void) {
                 uint32_t compared = FI_NONE;
                 if (s.at.selected < fr->view.count && fi_is_draw(&fr->view.events[s.at.selected])) {
                     panel_cache(fr, s.at.selected);
-                    compared = panel_prev_draw();
+                    compared = s_panel.st.was;
                 }
                 for (uint32_t k = range.first; k <= range.last && k < s.vis_count; ++k) {
                     const uint32_t id = s.vis[k];
@@ -1940,7 +1967,6 @@ static void declare_groups(const fi_frame_t *fr) {
 static void declare_counters(const fi_frame_t *fr);
 static void declare_details(const fi_frame_t *fr);
 static void declare_state(const fi_frame_t *fr, const fi_state_view_t *st, bool *all);
-static const fi_state_view_t *panel_state(const fi_frame_t *fr, uint32_t at);
 static void declare_raw(const fi_frame_t *fr, uint32_t id);
 static void link_line(const fi_frame_t *fr, const char *what, uint32_t record);
 
@@ -2086,7 +2112,8 @@ static void declare_selection(void) {
     } else {
         declare_details(fr);
         if (s.at.selected < fr->view.count) {
-            declare_state(fr, panel_state(fr, s.at.selected), &s.state_all);
+            panel_cache(fr, s.at.selected);
+            declare_state(fr, &s_panel.st, &s.state_all);
             declare_raw(fr, s.at.selected);
         }
     }
@@ -2462,20 +2489,6 @@ static void link_line(const fi_frame_t *fr, const char *what, uint32_t record) {
     link_text(what, record, body);
 }
 
-/* What the selected-command panel needs from whole-frame scans, computed once per selection, not per UI frame. */
-static struct {
-    uint32_t epoch, at;
-    fi_state_view_t st; /* compared with the previous draw and the previous GL draw */
-    fi_verdict_t verdict;
-    uint32_t children[40];
-    uint32_t child_count, child_total;
-    uint32_t gl_draw;           /* a merged draw's GL draw call */
-    fi_named_t named[FI_NAMED]; /* the objects it names, each with its definition and the records that name it */
-    uint32_t named_count, named_def[FI_NAMED], named_records[FI_NAMED];
-} s_panel = {.epoch = FI_NONE};
-
-static uint32_t panel_prev_draw(void) { return s_panel.st.was; }
-
 /* The filter line of an object: its name, a link to its definition, its GL name; built from the shown frame, so
  * it never names a record of the frame it was set in. */
 static void declare_object_filter(const fi_frame_t *fr) {
@@ -2522,11 +2535,6 @@ static void panel_cache(const fi_frame_t *fr, uint32_t at) {
     s_panel.gl_draw = fi_gl_draw(fr, at);
     s_panel.named_count = fi_named_objects(fr, at, s_panel.named);
     object_records(fr, s_panel.named, s_panel.named_count, s_panel.named_def, s_panel.named_records);
-}
-
-static const fi_state_view_t *panel_state(const fi_frame_t *fr, uint32_t at) {
-    panel_cache(fr, at);
-    return &s_panel.st;
 }
 
 /* For a draw, the answer to "did it cost a GL draw call, and why": merged, or new and what broke the merge. */
@@ -2789,7 +2797,7 @@ static int64_t step_origin(int dir) {
     }
     const fi_frame_t *fr = frame_sel();
     const uint32_t k = vis_nearest(fr, s.at.selected);
-    const bool after = fi_row_of(fr, s.vis[k]) > fi_row_of(fr, s.at.selected); /* the nearest row comes after it */
+    const bool after = list_order(fr, s.vis[k]) > list_order(fr, s.at.selected); /* the nearest row comes after it */
     return (int64_t)k - (after == (dir > 0) ? dir : 0);
 }
 
@@ -2836,7 +2844,9 @@ static void step_frame(int dir) {
         f++;
     }
     if (k >= 0 && f < (int64_t)s.file_count) {
+        s.step = s.step || same_place(&s.at, &s.run_at); /* a run of frame steps is one jump, as one edit of the find box */
         select_frame((uint32_t)f, (uint32_t)k);
+        s.run_at = s.at;
     }
 }
 
@@ -2887,6 +2897,28 @@ static const binding_t k_bindings[] = {
     {NT_KEY_C, MOD_CTRL, ON_(PAGE_COMMANDS), ACT_COPY, 0, "Ctrl+C: copy the selection or the range"},
 };
 
+/* Ctrl+C: the selected record or the Shift range's records as capture text; the monkey drops the clipboard. */
+static void copy_selection(const fi_frame_t *fr) {
+    static char out[32768];
+    uint32_t total = 0;
+    uint32_t lo = 0;
+    uint32_t hi = 0;
+    const bool range = range_rows(fr, &lo, &hi);
+    const uint32_t n = range || s.at.selected < fr->view.count ? fi_copy_text(fr, s.at.selected, range, lo, hi, out, sizeof(out), &total) : 0U;
+    if (n == 0) {
+        return; /* a node, or a range of nodes: the clipboard keeps what it held */
+    }
+    if (!s_monkey.on) {
+        nt_clipboard_set_text(out);
+    }
+    if (n == total) {
+        (void)snprintf(s.notice, sizeof(s.notice), "copied %u record%s as capture text", n, n == 1 ? "" : "s");
+    } else { /* the clipboard text has a limit */
+        (void)snprintf(s.notice, sizeof(s.notice), "copied %u of %u records as capture text: the rest did not fit", n, total);
+    }
+    s.notice_until = nt_time_now() + 3.0;
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void run_binding(const binding_t *b) {
     const fi_frame_t *fr = frame_sel();
@@ -2906,7 +2938,7 @@ static void run_binding(const binding_t *b) {
         toggle_base();
         break;
     case ACT_OPEN_FRAME:
-        open_frame();
+        s.at.page = PAGE_COMMANDS;
         break;
     case ACT_MOVE:
         move(b->arg);
@@ -2926,12 +2958,9 @@ static void run_binding(const binding_t *b) {
     case ACT_CLEAR:
         clear_filters();
         break;
-    case ACT_COPY: {
-        uint32_t lo = 0;
-        uint32_t hi = 0;
-        s.copy_requested = sel < fr->view.count || range_rows(fr, &lo, &hi);
+    case ACT_COPY:
+        copy_selection(fr);
         break;
-    }
     }
     if (to != FI_NONE) {
         select_record(to);
@@ -2939,7 +2968,7 @@ static void run_binding(const binding_t *b) {
 }
 
 /* The binding acts on the page: the Commands-only keys need the command list, which a rejected frame has not. */
-static bool binding_on(const binding_t *b, int page) { return (b->pages & ON_(page)) != 0 && (b->pages != ON_(PAGE_COMMANDS) || frame_ok(frame_sel())); }
+static bool binding_on(const binding_t *b, int page) { return (b->pages & ON_(page)) != 0 && (b->pages != ON_(PAGE_COMMANDS) || frame_ok(frame_sel())) && (b->action != ACT_BASE || base_toggles()); }
 
 static void handle_keys(void) {
     if (s.file_count == 0) {
@@ -3199,35 +3228,16 @@ static void try_bind(void) {
     }
 }
 
-/* Side effects the UI asked for, run between frames; the monkey's random clicks drop them. A devapi bot gets them as
- * a person does. */
+/* Side effects the UI asked for that change the files, run between frames; the monkey's random clicks drop them. A
+ * devapi bot gets them as a person does. */
 static void run_requests(void) {
     if (!s_monkey.on && s.open_requested) {
         open_files(); /* the dialog blocks the loop until it closes */
-    }
-    if (s.copy_requested && s.file_count > 0) {
-        static char out[32768];
-        uint32_t total = 0;
-        const fi_frame_t *fr = frame_sel();
-        uint32_t lo = 0;
-        uint32_t hi = 0;
-        const bool range = range_rows(fr, &lo, &hi);
-        const uint32_t n = fi_copy_text(fr, s.at.selected, range, lo, hi, out, sizeof(out), &total);
-        if (!s_monkey.on) {
-            nt_clipboard_set_text(out);
-        }
-        if (n == total) {
-            (void)snprintf(s.notice, sizeof(s.notice), "copied %u record%s as capture text", n, n == 1 ? "" : "s");
-        } else { /* the clipboard text has a limit */
-            (void)snprintf(s.notice, sizeof(s.notice), "copied %u of %u records as capture text: the rest did not fit", n, total);
-        }
-        s.notice_until = nt_time_now() + 3.0;
     }
     if (!s_monkey.on && s.close_file != FI_NONE) {
         close_file(s.close_file);
     }
     s.open_requested = false;
-    s.copy_requested = false;
     s.close_file = FI_NONE;
 }
 
@@ -3256,7 +3266,7 @@ static void frame(void) {
     try_bind();
     nt_font_step();
     if (s.dirty) {
-        rebuild_rows();
+        rebuild_rows(); /* keys move over the rows the last frame's clicks left */
     }
     const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 1600);
     const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 900);
@@ -3296,13 +3306,7 @@ static void frame(void) {
             s_ctx,
             &(nt_ui_frame_desc_t){
                 .layout_w = scale.logical_w, .layout_h = scale.logical_h, .dt = g_nt_app.dt, .pointers = &pointer, .pointer_count = 1, .viewport = nt_ui_viewport_from_scale(&scale, g_nt_window.dpr)});
-        if (s.dirty) {
-            rebuild_rows(); /* keys move over the rows the last click left */
-        }
         ui_keys();
-        if (s.dirty) {
-            rebuild_rows();
-        }
         declare_ui();
         nt_ui_end(s_ctx);
     } else {
@@ -3363,7 +3367,8 @@ static void parse_args(int argc, char *argv[]) {
             }
             s_monkey.seed = s_monkey.seed != 0 ? s_monkey.seed : 1U;
         } else if (strncmp(arg, "--", 2) == 0) {
-            nt_log_error("frame_inspector: unknown option %s (--frame N, --base N, --page frames|commands|info|compare|init|end, --select N, --object FIELD, --filter TEXT, --monkey S [SEED])", arg);
+            nt_log_error(
+                "frame_inspector: unknown option %s (--frame N, --base N, --page frames|commands|info|compare|init|end, --select N, --object FIELD, --filter TEXT, --monkey S [SEED], --devapi)", arg);
         } else {
             add_file(arg);
         }

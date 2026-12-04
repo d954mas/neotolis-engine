@@ -941,7 +941,13 @@ uint64_t fi_number_in(const fi_frame_t *frame, const fi_number_t *number) {
 static uint64_t gap(uint64_t x, uint64_t y) { return x > y ? x - y : y - x; }
 
 void fi_number_diff(const fi_frame_t *a, const fi_frame_t *b, fi_number_diff_t *out) {
-    out->count = fi_numbers(b, true, out->number);
+    const uint32_t n = fi_numbers(b, true, out->number);
+    out->count = 0;
+    for (uint32_t k = 0; k < n; k++) { /* an operation's requests change as their results do: one line per change */
+        if (out->number[k].q.kind != FI_Q_OP_ANY) {
+            out->number[out->count++] = out->number[k];
+        }
+    }
     for (uint32_t k = 0; k < out->count; k++) { /* fi_numbers lists them by section: sort inside each */
         out->was[k] = fi_number_in(a, &out->number[k]);
         const uint64_t change = gap(out->was[k], out->number[k].value);

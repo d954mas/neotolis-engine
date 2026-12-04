@@ -3,7 +3,7 @@ expect page=info back=0
 click "GL draw calls"
 expect page=commands filter="GL draw calls" rows=9 back=1
 key alt+left
-expect page=info filter= back=0 fwd=1
+expect page=info filter= back=0 fwd=1 rows=525
 
 # A sentence filters to the records it describes.
 click "38 merged"
@@ -31,9 +31,11 @@ key alt+right
 expect page=commands rows=38 filter="38 merged into the previous draw (no GL call)"
 key alt+left
 
-# A zero is no link: hovering it (the zero card beside the upload card) says nothing; a hovered link says what it
-# filters.
+# A zero is no link: hovering it (the zero card beside the upload card, a zero of the operations table) says
+# nothing; a hovered link says what it filters.
 hover 0 row "91.8 KiB"
+absent "click:"
+hover 0 row PASS col CACHE
 absent "click:"
 hover "GL draw calls"
 expect status~"click: show its 9 records in Commands"

@@ -14,7 +14,7 @@ key enter
 expect page=commands frame=1 back=2 fwd=0
 
 # Ctrl+Left/Right and the < > buttons step frames across files ("<" is the button's whole text; "< back" only starts
-# with it).
+# with it). A run of frame steps is one jump: Back returns to the frame before the run.
 key ctrl+left
 expect frame=0 back=3
 key ctrl+right
@@ -22,12 +22,25 @@ expect frame=1
 click >
 expect frame=2
 click <
-expect frame=1 back=6
+expect frame=1 back=3
 
 # Tabs are jumps; B sets the base on any page.
 key b
 expect base=1
 click Information
-expect page=info back=7
+expect page=info back=3
 key alt+left
-expect page=commands
+expect page=commands frame=1 back=2
+key alt+left
+expect page=frames frame=1 back=1
+
+# A group filter drops when the next frame has not the group (the web frame has only the group without a note);
+# the other filters stay.
+key ctrl+left
+click Information
+click 19 row "> sprite"
+expect page=commands frame=0 filter~sprite rows=19
+click draws
+key ctrl+right
+expect frame=1 filter= draws=1
+

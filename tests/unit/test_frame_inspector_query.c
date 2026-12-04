@@ -289,6 +289,11 @@ static void test_compare_tells_what_differs(void) {
         TEST_ASSERT_EQUAL_STRING(a_numbers[k].key, b_numbers[k].key);
         TEST_ASSERT_EQUAL_UINT64_MESSAGE(a_numbers[k].value, fi_number_in(a, &b_numbers[k]), a_numbers[k].key);
     }
+    static fi_number_diff_t nd;
+    fi_number_diff(a, b, &nd);
+    for (uint32_t k = 0; k < nd.count; k++) { /* an operation's requests change only as their results do: one line */
+        TEST_ASSERT_NOT_EQUAL(FI_Q_OP_ANY, nd.number[k].q.kind);
+    }
     const char *text = ask("compare 0", true);
     const char *vertices = strstr(text, "\nvertices                                   5251       5650        +399  # ");
     const char *indices = strstr(text, "\nindices                                   19176      19519        +343  # ");

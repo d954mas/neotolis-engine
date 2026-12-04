@@ -365,8 +365,8 @@ every TU that includes it (native-debug's ninja deps) plus the DevAPI-only TUs;
 a header no deps mention, and `--full`, lint the whole tree. The check scripts' own tests run when `scripts/`, `cmake/` or
 `tools/devapi/` change; CI runs them on every push. The atlas geometry tests run when builder/atlas paths change, or
 always with `--push`/`--full`. The DevAPI-driven Frame Inspector scenarios build and run in `build/_cmake/tidy-ci`
-(native-debug with CI's DevAPI groups) when Frame Inspector, DevAPI, UI, input or window paths change, or always with
-`--push`/`--full`. Warm checks are much faster than the initial pack
+(native-debug with CI's DevAPI groups) when Frame Inspector, DevAPI, UI, input, window, graphics, render, font,
+Clay or build paths change, or always with `--push`/`--full`. Warm checks are much faster than the initial pack
 encode. Vendored dependencies follow upstream style and are excluded from
 format/tidy; review changes to them separately.
 

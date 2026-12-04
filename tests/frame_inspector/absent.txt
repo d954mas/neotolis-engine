@@ -1,0 +1,3 @@
+# absent fails while the label shows: the draws toggle shows on Commands.
+expect page=commands
+absent draws

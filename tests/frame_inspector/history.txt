@@ -20,3 +20,12 @@ key up
 expect selected=@204 back=2
 key alt+left
 expect selected=none back=0
+# Forward passes over a place the arrows already stepped to as well: with nothing else ahead it does nothing.
+click @204 1
+click @664
+key alt+left
+expect selected=@204 back=1 fwd=1
+key down
+expect selected=@664
+key alt+right
+expect selected=@664 back=1 fwd=0

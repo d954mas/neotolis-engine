@@ -45,3 +45,11 @@ click 13
 expect filter="GL calls in the rows of @204..@224" range=set rows=13
 key esc
 expect filter= range=none
+
+# A jump to a node (Backspace from note @216 to its phase) opens the logical tree: a node shows only there.
+click @224 1
+click "inside"
+click "raw order"
+expect selected=@216 view=raw
+key backspace
+expect view=logical

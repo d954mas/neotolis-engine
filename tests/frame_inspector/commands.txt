@@ -14,7 +14,7 @@ expect selected=@204 back=3 fwd=0
 # Up/Down step without history.
 key down
 key down
-expect back=3
+expect selected=@205 back=3
 
 # A toggle is a jump; with draws only, a row click selects in place and is a jump too.
 click draws
@@ -60,8 +60,16 @@ type _vi
 expect find=sprite_vi back=12
 key esc
 expect find=sprite_vi back=12
+# The box lost the keys: a new edit is a new jump.
+click sprite_vi
+key end
+type x
+expect find=sprite_vix back=13
 key esc
-expect find= back=13
+key esc
+expect find= back=14
+key alt+left
+expect find=sprite_vix
 key alt+left
 expect find=sprite_vi
 key alt+left
@@ -95,10 +103,15 @@ expect problems=0 view=raw
 key alt+left
 expect view=logical
 
-# A double-click on a merged draw does what Enter does: the draw it joined.
+# A double-click on a merged draw does what Enter does: the draw it joined. A Shift+click ends the double-click a
+# click began: a click right after it selects its row.
 click draws
 dbl @233
 expect selected=@224
+click @233 1
+click @224 1 shift
+click @233 1
+expect selected=@233 anchor=none
 
 # The status line says what a click on the hovered item does.
 hover draws
@@ -108,6 +121,8 @@ expect status~"double-click or Enter: @223"
 
 # Home/End and a fold are steps too.
 key home
+expect selected=@204
 key end
+expect selected=@712
 key left
-expect back=17
+expect back=20
