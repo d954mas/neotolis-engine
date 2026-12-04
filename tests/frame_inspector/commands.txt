@@ -115,9 +115,9 @@ expect selected=@233 anchor=none
 
 # The status line says what a click on the hovered item does.
 hover draws
-expect status~"click: show only draws"
+expect hint~"click: show only draws"
 hover @224 1
-expect status~"double-click or Enter: @223"
+expect hint~"double-click or Enter: @223"
 
 # Home/End and a fold are steps too.
 key home

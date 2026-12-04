@@ -731,7 +731,9 @@ and stops a fling (Android `RecyclerView`): the program takes the scroll. A newe
 `nt_ui_scroll_to` replaces a waiting one; a drag, a thumb or a wheel on the container drops it.
 A wheel also ends a `nt_ui_scroll_to` or reveal on its way and goes on from where the content is
 (browsers, Flutter), so the user's scroll wins. A reveal may be called any time, before the
-container's first declaration too.
+container's first declaration too. It scrolls that container alone, not a scroll nested in or
+around it; an element never declared inside it keeps the request waiting until a newer one
+replaces it.
 
 ## Virtual list
 
@@ -747,14 +749,17 @@ never the row count, and so are the non-evicting `nt_ui_state` cells of stateful
 visible window must stay below the ring; exceeding it asserts before two visible rows can alias a slot.
 Because ids follow the screen SLOT, the game dispatches per-row ACTIONS by the ABSOLUTE index and
 keeps per-row PERSISTENT state game-owned (keyed by absolute index), never hung off the recycled
-id — transient UI state (hover/press) follows the slot, standard IM virtualization. Both axes (Y
+id — transient UI state (hover/press) follows the slot, standard IM virtualization. A row is
+revealed by its index (`nt_ui_vlist_reveal`), never by its recycled id. Both axes (Y
 default, X). The general `nt_ui_child_id(parent_id, "label")` helper derives a per-widget id from a
 parent scope + a string label (fmix-folded, never 0), so game code derives child ids without
 inventing numeric salts.
 
 A virtual list knows its content length this frame (`padding + count × (item_extent + gap) − gap`)
-and gives it to its scroll, so a count change clamps the offset and sizes the bar at once, not a
-frame late from Clay's last layout. `nt_ui_vlist_reveal(ctx, id, index, align, margin)` reveals a
+and gives it to its scroll, so a count change clamps the scroll's bounds and target and sizes the
+bar at once, not a frame late from Clay's last layout; a rubber-band style then springs the offset
+back to the new end, a hard edge clamps it that frame. The visible window starts past the leading
+padding. `nt_ui_vlist_reveal(ctx, id, index, align, margin)` reveals a
 row by index under the same rules (see "Reveal"). A row needs no layout: its span is
 `padding + index × (item_extent + gap)` along the axis against this frame's `count`, so a request
 before `nt_ui_vlist_begin` lands that frame once the list has been laid out, even in the frame its

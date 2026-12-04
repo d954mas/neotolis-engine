@@ -847,7 +847,7 @@ static void scroll_reveal_apply(nt_ui_scroll_state_t *s, const nt_ui_scroll_styl
             return; /* waits for rows */
         }
         const uint32_t r = s->reveal < rows->count ? s->reveal : rows->count - 1U;
-        lo[rows->axis] = (float)((double)rows->lead + ((double)r * (double)rows->stride)); /* double: exact rows past 2^24 */
+        lo[rows->axis] = (float)((double)rows->lead + ((double)r * (double)rows->stride)); /* double: one rounding at huge counts */
         len[rows->axis] = rows->extent;
     } else {
         const Clay_ElementData el = Clay_GetElementData((Clay_ElementId){.id = s->reveal});

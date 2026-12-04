@@ -108,7 +108,7 @@ nt_ui_vlist_range_t nt_ui_vlist_begin(nt_ui_context_t *ctx, const nt_ui_element_
     sd.layout.childGap = gap_px; /* vlist owns inter-row spacing — renders the gap the stride alone can't */
     const Clay_Padding pad = sd.layout.padding;
     const float lead_pad = (float)((axis == NT_UI_AXIS_X) ? pad.left : pad.top);
-    const float rows_len = (count > 0U) ? (((float)count * safe_extent) - gap) : 0.0F;
+    const float rows_len = (count > 0U) ? (float)(((double)count * (double)safe_extent) - (double)gap) : 0.0F; /* double: one rounding at huge counts */
     const nt_ui_scroll_rows_t rows = {.count = count,
                                       .stride = safe_extent,
                                       .extent = item_extent,
@@ -124,7 +124,7 @@ nt_ui_vlist_range_t nt_ui_vlist_begin(nt_ui_context_t *ctx, const nt_ui_element_
     const nt_ui_scroll_state_t *s = (const nt_ui_scroll_state_t *)nt_ui_state_find(ctx, id);
     const float pos = (s != NULL) ? s->pos[(axis == NT_UI_AXIS_X) ? 0 : 1] : 0.0F;
 
-    nt_ui_vlist_range_t r = vlist_window(pos, viewport, safe_extent, count, st.overscan);
+    nt_ui_vlist_range_t r = vlist_window(pos + lead_pad, viewport, safe_extent, count, st.overscan); /* row 0 starts past the padding */
 
     /* Visible rows must not alias the same recycled Clay id. */
     const uint64_t want = (r.first <= r.last) ? ((uint64_t)r.last - r.first + 1U) : 0U;

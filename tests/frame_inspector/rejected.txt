@@ -14,8 +14,8 @@ key alt+right
 expect frame=1
 # The keys line names only keys that act here: no command-list keys on a rejected frame, and no B: a rejected frame
 # is no base.
-expect status~"Ctrl+Left/Right"
-expect "status!~Esc: clear filters"
-expect "status!~B: set"
+expect keys~"Ctrl+Left/Right"
+expect "keys!~Esc: clear filters"
+expect "keys!~B: set"
 key b
 expect base=none

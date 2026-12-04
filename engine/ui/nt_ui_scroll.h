@@ -101,7 +101,8 @@ void nt_ui_scroll_to(nt_ui_context_t *ctx, uint32_t id, float x, float y);
  * nt_ui_scroll_to does. The request waits until the container and the element have a layout (one declared for
  * the first time this frame has it from the next), then aims once by last frame's layout and stops a fling.
  * A newer reveal or nt_ui_scroll_to replaces a waiting one; a drag, a thumb or a wheel on the container drops
- * it. Callable any time, before the container's first declaration too. */
+ * it. Callable any time, before the container's first declaration too. It scrolls `id` alone, not a scroll
+ * nested in or around it; an element never declared inside it keeps the request waiting. */
 void nt_ui_scroll_reveal(nt_ui_context_t *ctx, uint32_t id, uint32_t element_id, nt_ui_reveal_t align, float margin);
 
 #ifdef NT_TEST_ACCESS

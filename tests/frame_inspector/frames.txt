@@ -34,6 +34,18 @@ expect page=commands frame=1 back=2
 key alt+left
 expect page=frames frame=1 back=1
 
+# Any other jump ends a run: back on the place the run left, a frame step starts a new run Back returns from.
+key ctrl+left
+expect frame=0 back=2
+click Information
+click Frames
+expect page=frames frame=0 back=4
+key ctrl+right
+expect frame=1 back=5
+key alt+left
+expect page=frames frame=0
+key ctrl+right
+
 # A group filter drops when the next frame has not the group (the web frame has only the group without a note);
 # the other filters stay.
 key ctrl+left

@@ -38,4 +38,4 @@ absent "click:"
 hover 0 row PASS col CACHE
 absent "click:"
 hover "GL draw calls"
-expect status~"click: show its 9 records in Commands"
+expect hint~"click: show its 9 records in Commands"

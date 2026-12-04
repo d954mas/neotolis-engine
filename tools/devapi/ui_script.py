@@ -169,7 +169,7 @@ class _Runner:
             actual = str(state[key])
             holds = want in actual if op == "~" else want not in actual if negate else actual == want
             if not holds:
-                self.fail(f'expected {key}{op}{want}, got "{actual}" (status: {state.get("status", "")})')
+                self.fail(f'expected {key}{op}{want}, got "{actual}"')
 
     def step(self, words: list) -> None:
         cmd, args = words[0], words[1:]

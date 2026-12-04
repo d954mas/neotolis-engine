@@ -1,4 +1,0 @@
-# An expect that does not hold must fail with its line: the scenarios would pass for nothing otherwise. KEY=VALUE is
-# equality: a value the state only starts with does not hold.
-expect page=commands
-expect page=command

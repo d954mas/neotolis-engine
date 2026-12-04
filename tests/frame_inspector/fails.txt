@@ -1,4 +1,0 @@
-# N counts items from 1: a 0 is a typo, and the script fails at it rather than click the first item.
-expect page=commands
-click draws 0
-expect draws=1

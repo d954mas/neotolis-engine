@@ -873,8 +873,6 @@ static void insight(fi_query_t q, const char *link, const char *after, const nt_
 // #endregion
 
 // #region frame tracks
-static const char *const k_track_names[TRACK_COUNT] = {"GL draw calls", "GL calls", "upload KiB", "records"};
-
 static uint64_t track_value(const fi_frame_t *fr, track_t t) {
     if (!frame_ok(fr)) {
         return 0;
@@ -1087,6 +1085,7 @@ static void track_labels(const char *name, const char *value, const nt_ui_label_
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void declare_track(uint32_t f, track_t t, uint64_t max, uint32_t step) {
     NT_ASSERT(t < TRACK_COUNT);
+    static const char *const k_track_names[TRACK_COUNT] = {"GL draw calls", "GL calls", "upload KiB", "records"};
     const fi_file_t *file = &s.files[f];
     const uint32_t hovered = s.hover_file == f ? s.hover_frame : FI_NONE;
     uint32_t at = f == s.at.file ? s.at.frame : FI_NONE;
@@ -1534,9 +1533,7 @@ static void record_cells(const fi_frame_t *fr, uint32_t id, const char *body) {
 }
 
 /* A tree row's item, the row or a leaf's gutter: the hint names the row and where Enter goes from it. */
-static nt_ui_interaction_t row_item(const fi_frame_t *fr, uint32_t ui, uint32_t id, uint32_t follow) {
-    char name[48];
-    row_name(id, name, sizeof(name));
+static nt_ui_interaction_t row_item(const fi_frame_t *fr, uint32_t ui, uint32_t id, const char *name, uint32_t follow) {
     if (follow == FI_NONE) {
         return item(ui, "click: select %s; Shift+click: select a range", name);
     }
@@ -1581,11 +1578,11 @@ static void declare_tree(void) {
                     const uint32_t fold_id = nt_ui_child_id(row_id, "fold");
                     const bool parent = r != FI_NONE && r + 1U < fr->row_count && fr->depth[r + 1U] > fr->depth[r];
                     const uint32_t follow = follow_target(fr, id);
-                    const nt_ui_interaction_t ev = row_item(fr, row_id, id, follow);
                     char name[48];
                     row_name(id, name, sizeof(name));
+                    const nt_ui_interaction_t ev = row_item(fr, row_id, id, name, follow);
                     const nt_ui_interaction_t fold_ev =
-                        parent ? item(fold_id, "click: %s %s", s.collapsed[r] != 0 ? "unfold" : "fold", name) : row_item(fr, fold_id, id, follow); /* a leaf's gutter selects its row */
+                        parent ? item(fold_id, "click: %s %s", s.collapsed[r] != 0 ? "unfold" : "fold", name) : row_item(fr, fold_id, id, name, follow); /* a leaf's gutter selects its row */
                     if (fold_ev.clicked && parent) {
                         s.collapsed[r] ^= 1U;
                         s.dirty = true;
@@ -3042,19 +3039,18 @@ static bool cmd_state(const cJSON *params, cJSON *result, nt_devapi_error *err, 
     (void)cJSON_AddNumberToObject(result, "back", s.history_count);
     (void)cJSON_AddNumberToObject(result, "fwd", s.future_count);
     (void)cJSON_AddNumberToObject(result, "rows", s.vis_count);
-    shown_hint(buf, sizeof(buf) / 2U); /* the keys get the other half */
-    const size_t len = strlen(buf);
-    buf[len] = ' ';
-    keys_line(buf + len + 1U, sizeof(buf) - len - 1U);
-    (void)cJSON_AddStringToObject(result, "status", buf);
+    shown_hint(buf, sizeof(buf));
+    (void)cJSON_AddStringToObject(result, "hint", buf);
+    keys_line(buf, sizeof(buf));
+    (void)cJSON_AddStringToObject(result, "keys", buf);
     return true;
 }
 
 static const nt_devapi_command k_inspector_cmds[] = {
     {.method = "inspector.state",
-     .summary = "the window's place (page, frame, selection, filters), Back/Forward depth, listed rows and the status line as drawn",
+     .summary = "the window's place (page, frame, selection, filters), Back/Forward depth, listed rows and the status line as drawn: its hint and its keys",
      .params_shape = "{}",
-     .result_shape = "{page,frame,base,selected,anchor,filter,find,draws,problems,view,range,back,fwd,rows,status}",
+     .result_shape = "{page,frame,base,selected,anchor,filter,find,draws,problems,view,range,back,fwd,rows,hint,keys}",
      .fn = cmd_state},
 };
 
@@ -3301,6 +3297,9 @@ static void frame(void) {
     }
     if (!s.step && !same_place(&before, &s.at)) { /* every other change of place is a jump Back returns from */
         push_place(&before);
+    }
+    if (!same_place(&s.at, &s.run_at)) {
+        s.run_at.page = PAGE_COUNT; /* any other change of place ends the run: coming back to its place starts none */
     }
     s.step = false;
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {k_bg.r / 255.0F, k_bg.g / 255.0F, k_bg.b / 255.0F, 1.0F}, .clear_depth = 1.0F});
