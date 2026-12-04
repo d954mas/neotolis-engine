@@ -51,7 +51,7 @@ expect draws=1 back=9
 click @204
 key shift+down
 key shift+down
-expect selected=@209 anchor=@204
+expect selected=@209 anchor=@204 back=10
 
 # Typing in the find box is one jump while the place stays where the typing left it. Esc in the box only leaves it
 # (the box owns the keys); the next Esc clears the filters as a jump, and Back brings the text back.
@@ -59,9 +59,9 @@ key esc
 click "find text"
 type sprite
 type _vi
-expect find=sprite_vi back=12
+expect find=sprite_vi back=12 "keys=Esc: leave the find box"
 key esc
-expect find=sprite_vi back=12
+expect find=sprite_vi back=12 "keys~Esc: clear filters"
 # The box lost the keys, the place did not change: more typing continues the jump.
 click sprite_vi
 key end

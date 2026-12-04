@@ -433,6 +433,7 @@ typedef struct nt_ui_probe_node_t {
     char label[NT_UI_PROBE_TEXT_CAP];   /* first text-child caption, distinct from text */
     char role_name[NT_UI_PROBE_ID_CAP]; /* registered def->name when role==WIDGET, else "" */
     float bounds[4];                    /* x, y, w, h in framebuffer px (Y-up) */
+    float shown[4];                     /* the part of bounds no ancestor clip hides, same space; meaningful when visible */
     uint16_t id_string_len;
     uint16_t text_len;
     uint16_t label_len;

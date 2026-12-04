@@ -334,6 +334,33 @@ static void test_click_collapsed_id_bad_params(void) {
     assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"collapsed\"}}"));
 }
 
+/* A row half under a clip's edge: a 100x100 clip at (BBOX_X, BBOX_Y), its child 60 high at y 70, 30 of it inside. */
+static void declare_half_clipped_tree(void) {
+    nt_arena_reset(&g_nt_mem_scratch);
+    nt_pointer_t mouse = {0};
+    mouse.x = -100.0F;
+    mouse.y = -100.0F;
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = LAYOUT_W, .layout_h = LAYOUT_H, .pointers = &mouse, .pointer_count = 1});
+    CLAY({.id = CLAY_ID("clipper"),
+          .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
+          .layout = {.sizing = {CLAY_SIZING_FIXED(100), CLAY_SIZING_FIXED(100)}, .padding = {.top = 70}},
+          .clip = {.horizontal = true, .vertical = true}}) {
+        CLAY({.id = CLAY_ID("half_row"), .layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(60)}}}) {}
+    }
+    nt_ui_end(s_fx.ctx);
+}
+
+/* ui.click(id) presses the center of what the clip leaves, inside the list, not the row's center past its edge. */
+static void test_click_half_clipped_id_lands_inside_the_clip(void) {
+    declare_half_clipped_tree();
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"half_row\"}}")));
+    advance();
+    nt_pointer_t *slot = inject_slot();
+    TEST_ASSERT_NOT_NULL(slot);
+    TEST_ASSERT_TRUE(near_eq(slot->x, BBOX_X + 40.0F));
+    TEST_ASSERT_TRUE(near_eq(slot->y, BBOX_Y + 85.0F)); /* the row's center would be y 100, the clip's edge */
+}
+
 /* String-id click resolves to the bbox CENTER in device (Y-down) space — the reference the {x,y}
    Y-up flip must match. Read it back from the injected pointer slot after an advance. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -667,6 +694,7 @@ int main(void) {
     RUN_TEST(test_drag_huge_span_moves_stay_finite);
     RUN_TEST(test_scroll_preflights_both_entries);
     RUN_TEST(test_move_lands_at_device_center_without_button);
+    RUN_TEST(test_click_half_clipped_id_lands_inside_the_clip);
     RUN_TEST(test_drag_frames_over_cap_bad_params);
     RUN_TEST(test_drag_at_cap_reserves_whole);
     RUN_TEST(test_drag_over_reserve_no_partial_inject);

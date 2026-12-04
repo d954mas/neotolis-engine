@@ -5,9 +5,10 @@ expect page=commands filter="GL draw calls" rows=9 back=1
 key alt+left
 expect page=info filter= back=0 fwd=1 rows=525
 
-# A sentence filters to the records it describes.
+# A sentence filters to the records it describes; the filter's label leaves its count out, which a frame switch
+# would make stale.
 click "38 merged"
-expect page=commands filter="38 merged into the previous draw (no GL call)" rows=38
+expect page=commands filter="merged into the previous draw (no GL call)" rows=38
 key alt+left
 
 # A number of the numbers section, on the row it counts.
@@ -28,7 +29,7 @@ expect page=info back=0 fwd=1
 click "38 merged"
 key alt+left
 key alt+right
-expect page=commands rows=38 filter="38 merged into the previous draw (no GL call)"
+expect page=commands rows=38 filter="merged into the previous draw (no GL call)"
 key alt+left
 
 # A zero is no link: hovering it (the zero card beside the upload card, a zero of the operations table) says

@@ -16,9 +16,9 @@
  * - A toggle (a boxed word) changes how the page shows; a page button switches the page.
  * - Back (Alt+Left) returns to the place before every jump: a link, a page or frame switch, a selection by click or
  *   by D/P/Enter/Backspace, a filter change. A place is the page, the frame, the view, every filter, the selection
- *   and its Shift anchor. Steps through a list (Up/Down, PgUp/PgDn, Home/End) and folds are no jumps. A run of
- *   frame steps (Ctrl+Left/Right), or of typing in the find box, is one jump; any other change of place ends it.
- *   Closing a file clears Back and Forward.
+ *   and its Shift anchor. Steps through a list (Up/Down, PgUp/PgDn, Home/End) and folds are no jumps; a click in
+ *   the frame of a step is a jump from where the step landed. A run of frame steps (Ctrl+Left/Right), or of typing
+ *   in the find box, is one jump; any other change of place ends it. Closing a file clears Back and Forward.
  * - The status line says what a click on the hovered item does, else the keys of the page, from one key table.
  * --monkey drives random clicks, drags, wheel and keys for that long and prints the frame times. --devapi (devapi
  * builds with the ui and time groups; other builds exit with an error) lets a bot drive the window as a person does,
@@ -196,9 +196,6 @@ static struct {
     uint32_t base_file, base_frame; /* Compare's frame A, base_file FI_NONE without one */
     float fb_w;
     bool state_all;
-    /* This frame's change of place is a step (arrows, Back/Forward, the next change of a run): no Back step for it.
-     * One flag per frame: a click in the frame of a key step is no jump either. */
-    bool step;
     bool axis_fit;     /* every frame shows, as files come and go */
     bool axis_dragged; /* a track or the strip holds the axis this frame: no spring back */
     bool dirty;
@@ -572,13 +569,6 @@ static bool same_place(const place_t *a, const place_t *b) {
 }
 
 /* A new jump drops the places Forward would return to. */
-/* A change of `kind` in a frame that started where the run of that kind left is a step of it; any other starts a new
- * run. The caller sets s.run.end once the change is made. */
-static void continue_run(int kind) {
-    s.step = s.step || (s.run.kind == kind && same_place(&s.frame_start, &s.run.end));
-    s.run.kind = kind;
-}
-
 static void push_place(const place_t *p) {
     s.future_count = 0;
     if (s.history_count > 0 && same_place(&s.history[s.history_count - 1U], p)) {
@@ -589,6 +579,24 @@ static void push_place(const place_t *p) {
         s.history_count--;
     }
     s.history[s.history_count++] = *p;
+}
+
+/* A jump made so far this frame leaves its Back step, and the frame's start moves to where it landed. A step (arrows,
+ * Back/Forward, the next change of a run) leaves none: it commits before it changes the place and sets s.frame_start =
+ * s.at after, so a jump later in the frame (a click after a key) leaves from the step's place. */
+static void commit_jumps(void) {
+    if (!same_place(&s.frame_start, &s.at)) {
+        push_place(&s.frame_start);
+    }
+    s.frame_start = s.at;
+}
+
+/* A change of `kind` from where the run of that kind left (`from`) is a step of it; any other starts a new run. The
+ * caller sets s.run.end once the change is made. */
+static bool continue_run(int kind, const place_t *from) {
+    const bool step = s.run.kind == kind && same_place(from, &s.run.end);
+    s.run.kind = kind;
+    return step;
 }
 
 static void go_to(const place_t *p) {
@@ -607,7 +615,7 @@ static void go_to(const place_t *p) {
 /* History holds file and frame numbers: closing a file drops it (close_file). Back and Forward pass over a place
  * the arrows already stepped to, so each changes the place. */
 static void go_back(void) {
-    s.step = true;
+    commit_jumps();
     while (s.history_count > 0 && same_place(&s.history[s.history_count - 1U], &s.at)) {
         s.history_count--;
     }
@@ -615,10 +623,11 @@ static void go_back(void) {
         s.future[s.future_count++] = s.at;
         go_to(&s.history[--s.history_count]);
     }
+    s.frame_start = s.at;
 }
 
 static void go_forward(void) {
-    s.step = true;
+    commit_jumps();
     while (s.future_count > 0 && same_place(&s.future[s.future_count - 1U], &s.at)) {
         s.future_count--;
     }
@@ -626,6 +635,7 @@ static void go_forward(void) {
         s.history[s.history_count++] = s.at;
         go_to(&s.future[--s.future_count]);
     }
+    s.frame_start = s.at;
 }
 
 /* Fold every operation and group, leaving the frame's phases open: the list then reads as an outline. */
@@ -893,10 +903,14 @@ static void number(fi_query_t q, uint64_t value, const char *meaning) {
     query_link(buf, q, fi_cell(frame_sel(), q).n, meaning, 0, 0);
 }
 
-/* A sentence that filters the tree to the records it describes, then plain words that may carry a kind's color. */
-static void insight(fi_query_t q, const char *link, const char *after, const nt_ui_label_style_t *after_style) {
+/* A sentence that filters the tree to the records it describes: the link is `n` and `words`, then plain words that
+ * may carry a kind's color. The filter's label leaves `n` out: it counts this frame, and the filter outlives a frame
+ * switch. */
+static void insight(fi_query_t q, uint64_t n, const char *words, const char *after, const nt_ui_label_style_t *after_style) {
+    char link[192];
     char meaning[256];
-    (void)snprintf(meaning, sizeof(meaning), "%s%s", link, after != NULL ? after : "");
+    (void)snprintf(link, sizeof(link), "%llu %s", (unsigned long long)n, words);
+    (void)snprintf(meaning, sizeof(meaning), "%s%s", words, after != NULL ? after : "");
     ROW_(0) {
         query_link(link, q, fi_cell(frame_sel(), q).n, meaning, 0, 0);
         if (after != NULL) {
@@ -1850,9 +1864,12 @@ static void declare_tree_bar(void) {
         const uint32_t find_id = nt_ui_id("filter");
         if (nt_ui_input_text(s_ctx, NT_UI_DATA_LAYER(LAYER_RECT), LAYER_TEXT, find_id, s.at.f.find, sizeof(s.at.f.find), &(nt_ui_input_props_t){.placeholder = "find text"}, &style,
                              &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(22)}}}, true, NULL)) {
-            continue_run(RUN_FIND); /* typing is one jump: Back restores the text before it */
+            const bool step = continue_run(RUN_FIND, &s.frame_start); /* typing is one jump: Back restores the text before it */
             filters_changed();
             s.run.end = s.at;
+            if (step) {
+                s.frame_start = s.at; /* the box already holds the edit: no jump before it to leave its Back step */
+            }
         }
     }
     ROW_(6) {
@@ -2071,18 +2088,16 @@ static void declare_draw_equation(const fi_frame_t *fr) {
     char buf[160];
     textf(&k_text, "%llu draw requests -> %llu GL draw calls:", (unsigned long long)sm->vertices.n, (unsigned long long)sm->draw_calls.n);
     if (sm->merged.n > 0) {
-        (void)snprintf(buf, sizeof(buf), "%llu merged into the previous draw (no GL call)", (unsigned long long)sm->merged.n);
-        insight((fi_query_t){.kind = FI_Q_MERGED}, buf, NULL, NULL);
+        insight((fi_query_t){.kind = FI_Q_MERGED}, sm->merged.n, "merged into the previous draw (no GL call)", NULL, NULL);
     }
     for (uint32_t b = FI_BREAK_COMMAND; b < FI_BREAK_COUNT; b++) {
         if (sm->brk[b].n > 0) {
-            (void)snprintf(buf, sizeof(buf), "%llu new GL draws: %s", (unsigned long long)sm->brk[b].n, fi_break_name((fi_break_t)b));
-            insight((fi_query_t){.kind = FI_Q_BREAK, .a = b}, buf, NULL, NULL);
+            (void)snprintf(buf, sizeof(buf), "new GL draws: %s", fi_break_name((fi_break_t)b));
+            insight((fi_query_t){.kind = FI_Q_BREAK, .a = b}, sm->brk[b].n, buf, NULL, NULL);
         }
     }
     if (instanced > 0) {
-        (void)snprintf(buf, sizeof(buf), "%llu instanced (instanced draws never merge)", (unsigned long long)instanced);
-        insight((fi_query_t){.kind = FI_Q_INSTANCES}, buf, NULL, NULL);
+        insight((fi_query_t){.kind = FI_Q_INSTANCES}, instanced, "instanced (instanced draws never merge)", NULL, NULL);
     }
 }
 
@@ -2118,19 +2133,17 @@ static void declare_insights(const fi_frame_t *fr) {
     for (uint32_t op = 0; op < NT_GFX_OP_COUNT; op++) {
         for (uint32_t r = NT_GFX_RESULT_INACTIVE; r < FI_RESULTS; r++) {
             if (sm->op[op][r].n > 0) {
-                (void)snprintf(buf, sizeof(buf), "%llu %s requests", (unsigned long long)sm->op[op][r].n, nt_gfx_operation_name(op));
+                (void)snprintf(buf, sizeof(buf), "%s requests", nt_gfx_operation_name(op));
                 (void)snprintf(label, sizeof(label), " ended %s", nt_gfx_result_name(r));
-                insight((fi_query_t){.kind = FI_Q_OP, .a = op, .b = (uint8_t)r}, buf, label, &k_bad);
+                insight((fi_query_t){.kind = FI_Q_OP, .a = op, .b = (uint8_t)r}, sm->op[op][r].n, buf, label, &k_bad);
             }
         }
     }
     if (sm->skips.n > 0) {
-        (void)snprintf(buf, sizeof(buf), "%llu GL calls", (unsigned long long)sm->skips.n);
-        insight((fi_query_t){.kind = FI_Q_SKIP}, buf, " skipped (SKIP): GL already held that state", &k_skip);
+        insight((fi_query_t){.kind = FI_Q_SKIP}, sm->skips.n, "GL calls", " skipped (SKIP): GL already held that state", &k_skip);
     }
     if (sm->drops.n > 0) {
-        (void)snprintf(buf, sizeof(buf), "%llu renderer drops", (unsigned long long)sm->drops.n);
-        insight((fi_query_t){.kind = FI_Q_DROP}, buf, NULL, NULL);
+        insight((fi_query_t){.kind = FI_Q_DROP}, sm->drops.n, "renderer drops", NULL, NULL);
     }
     if (!fr->view.overflow && counters_differ(fr)) {
         text("the frame's counters differ from its records: see Counters check", &k_bad);
@@ -2803,18 +2816,19 @@ static void move(int64_t delta) {
     if (s.vis_count == 0) {
         return;
     }
+    commit_jumps();
     const bool shift = s_keys.shift;
     if (!shift) {
         s.at.anchor = FI_NONE;
     } else if (s.at.anchor == FI_NONE) {
         s.at.anchor = s.at.selected;
     }
-    s.step = true;
     int64_t k = step_origin(delta > 0 ? 1 : -1) + delta;
     k = k < 0 ? 0 : k;
     k = k >= (int64_t)s.vis_count ? (int64_t)s.vis_count - 1 : k;
     s.at.selected = s.vis[k];
     s.follow = FOLLOW_STEP;
+    s.frame_start = s.at;
 }
 
 static void step_frame(int dir) {
@@ -2829,9 +2843,15 @@ static void step_frame(int dir) {
         f++;
     }
     if (k >= 0 && f < (int64_t)s.file_count) {
-        continue_run(RUN_FRAMES); /* a run of frame steps is one jump */
+        const bool step = continue_run(RUN_FRAMES, &s.at); /* a run of frame steps is one jump */
+        if (step) {
+            commit_jumps();
+        }
         select_frame((uint32_t)f, (uint32_t)k);
         s.run.end = s.at;
+        if (step) {
+            s.frame_start = s.at;
+        }
     }
 }
 
@@ -2976,6 +2996,10 @@ static void handle_keys(void) {
 
 /* Its second: the keys of the page. */
 static void keys_line(char *out, size_t size) {
+    if (nt_ui_wants_keyboard(s_ctx)) { /* the find box owns the keys: its Esc only leaves it */
+        (void)snprintf(out, size, "Esc: leave the find box");
+        return;
+    }
     size_t at = 0;
     out[0] = '\0';
     if (s.at.page == PAGE_FRAMES) {
@@ -3300,13 +3324,10 @@ static void frame(void) {
     } else {
         handle_keys(); /* no UI frame while assets load: last frame's key owner is stale and nothing else owns the keys */
     }
-    if (!s.step && !same_place(&s.frame_start, &s.at)) { /* every other change of place is a jump Back returns from */
-        push_place(&s.frame_start);
-    }
+    commit_jumps(); /* every other change of place is a jump Back returns from */
     if (!same_place(&s.at, &s.run.end)) {
         s.run.kind = RUN_NONE; /* any other change of place ends the run: coming back to its place starts none */
     }
-    s.step = false;
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {k_bg.r / 255.0F, k_bg.g / 255.0F, k_bg.b / 255.0F, 1.0F}, .clear_depth = 1.0F});
     if (can_render) {
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms, sizeof(uniforms));
@@ -3400,7 +3421,8 @@ static void parse_args(int argc, char *argv[]) {
         s.dirty = true;
     }
     if (select != NULL && frame_ok(fr) && record < fr->view.count) {
-        select_record(record);
+        show_row(record); /* not select_record: --filter and --object stay though they hide it */
+        s.at.page = PAGE_COMMANDS;
     } else if (select != NULL) {
         nt_log_error("frame_inspector: frame %llu has no record %s", (unsigned long long)fr->view.counters.frame_sequence, select);
     }

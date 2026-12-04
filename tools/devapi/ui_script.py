@@ -18,8 +18,8 @@ One step per line; a line that starts with # is a comment; "quotes" keep spaces 
   expect KEY=VALUE ...     each KEY of the host's state command (METHOD) equals VALUE; KEY~TEXT: contains TEXT;
                            KEY!~TEXT: does not contain it
 
-A label is found once it is visible (not clipped by a scrolling list) and its bounds held still for a frame (a list
-scrolls smoothly). Two click steps on one label are two clicks: the second waits out the double-click time, since
+A label is found once some of it is visible (not wholly clipped by a scrolling list) and its bounds held still for a
+frame (a list scrolls smoothly); a click lands in the middle of its visible part. Two click steps on one label are two clicks: the second waits out the double-click time, since
 the host takes two clicks on one item within it as a double-click wherever the item moved. The first
 failing step ends the run with FILE:LINE and exit 1; launch options are tools/devapi/launch.py's (the host gets the
 arguments after --, and runs in its own directory: give it absolute paths).
@@ -58,10 +58,13 @@ class _Runner:
         return exact or [n for n in nodes if n["text"].startswith(text + " ")]
 
     def visible(self) -> list:
-        return [n for n in self.client.ui_tree()["nodes"] if n["visible"]]
+        tree = self.client.ui_tree()
+        if tree["truncated"]:  # a label below the cut would be absent and unclickable for no reason the scenario shows
+            self.fail("ui.tree is cut at its depth limit")
+        return [n for n in tree["nodes"] if n["visible"]]
 
     def pick(self, t: dict):
-        """(the label's bounds, None) for this tree, or (None, why not, whether more than one matched)."""
+        """(the label's visible part, None) for this tree, or (None, why not, whether more than one matched)."""
         nodes = self.visible()
         scoped = nodes
         for axis, size, anchor in t["scope"]:
@@ -78,7 +81,7 @@ class _Runner:
         nth = t["nth"] or 1
         if len(found) < nth:
             return None, f'no visible label "{t["text"]}" (#{nth}): {len(found)} shown', False
-        return found[nth - 1]["bounds"], None, False
+        return found[nth - 1]["shown"], None, False
 
     def find(self, t: dict) -> dict:
         """The label's center once it shows and its bounds held still between two frames. Ambiguity that holds for
@@ -114,8 +117,7 @@ class _Runner:
     def target(self, cmd: str, words: list, shift_ok: bool) -> dict:
         if not words:
             self.fail(f"{cmd} needs a text")
-        if len(words[0].encode()) > _TEXT_CAP:
-            self.fail(f"{cmd}: TEXT longer than {_TEXT_CAP} bytes; ui.tree cuts labels there")
+        self.text_fits(cmd, words[0])
         t = {"text": words[0], "nth": None, "shift": False, "scope": [], "count": cmd == "see"}
         rest = iter(words[1:])
         for word in rest:
@@ -132,17 +134,19 @@ class _Runner:
                 self.fail(f"{cmd} {t['text']}: unexpected word {word}")
         return t
 
-    def click(self, t: dict, at: dict) -> float:
-        """Clicks the label at `at`; returns when the click was sent."""
+    def text_fits(self, cmd: str, text: str) -> None:
+        if len(text.encode()) > _TEXT_CAP:
+            self.fail(f"{cmd}: TEXT longer than {_TEXT_CAP} bytes; ui.tree cuts labels there")
+
+    def click(self, t: dict, at: dict) -> None:
+        """Clicks the label at `at`."""
         label = (t["text"], t["nth"], tuple(t["scope"]))
         last, when = self.last_click
         if last == label:  # a second click step on the label is a click, not the second half of a double-click
             time.sleep(max(0.0, when + _DOUBLE_CLICK_S + 0.05 - time.monotonic()))
-        sent = time.monotonic()
         self.client.ui_click(at)
         self.client.wait_frames(3)  # press, release, then a frame that shows what the click did
         self.last_click = (label, time.monotonic())  # once the host took it: the click lands a frame or two after the call
-        return sent
 
     def key(self, words: list) -> None:
         if len(words) != 1:
@@ -192,10 +196,8 @@ class _Runner:
         elif cmd == "dbl":
             t = self.target(cmd, args, False)
             at = self.aim(t)
-            first = self.click(t, at)
-            self.client.ui_click(at)
-            if time.monotonic() - first > _DOUBLE_CLICK_S * 0.8:
-                self.fail(f"the two clicks took {time.monotonic() - first:.2f} s: the host is too slow for a double-click")
+            self.click(t, at)
+            self.client.ui_click(at)  # the host's clock judges the pair; the next expect shows what it made of it
             self.last_click = (None, 0.0)
             self.client.wait_frames(3)
         elif cmd == "hover":
@@ -206,6 +208,7 @@ class _Runner:
         elif cmd == "absent":
             if len(args) != 1:
                 self.fail("absent needs one TEXT")
+            self.text_fits(cmd, args[0])
             for _ in range(2):  # two frames: a list that still scrolls could hide it for one
                 if self.match(self.visible(), args[0]):
                     self.fail(f'label "{args[0]}" is shown')

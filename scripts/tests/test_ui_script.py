@@ -11,12 +11,15 @@ class FakeClient:
 
     def __init__(self, labels, state=None):
         self.nodes = [{"text": t, "visible": True, "bounds": {"x": 0, "y": 20 * i, "w": 50, "h": 20}} for i, t in enumerate(labels)]
+        for n in self.nodes:
+            n["shown"] = dict(n["bounds"])
+        self.truncated = False
         self.state = state or {}
         self.clicks = []
         self.frames = 0
 
     def ui_tree(self, ctx=None):
-        return {"nodes": self.nodes}
+        return {"truncated": self.truncated, "nodes": self.nodes}
 
     def result(self, method, params=None):
         return self.state if method == "state" else {}
@@ -58,6 +61,24 @@ class UiScriptTests(unittest.TestCase):
         client = FakeClient(["a", "b"])
         self.run_script("click b\n", client)
         self.assertEqual([{"x": 25, "y": 30}], client.clicks)
+
+    def test_a_click_hits_the_middle_of_the_visible_part(self):
+        # A row half under a list's edge: its center is past the edge, outside the list.
+        client = FakeClient(["a", "b"])
+        client.nodes[1]["shown"] = {"x": 0, "y": 20, "w": 50, "h": 6}
+        self.run_script("click b\n", client)
+        self.assertEqual([{"x": 25, "y": 23}], client.clicks)
+
+    def test_a_cut_tree_fails(self):
+        # A label below the cut is missing: absent would pass and click would fail for no reason the scenario shows.
+        client = FakeClient(["a"])
+        client.truncated = True
+        self.assertIn(":1: ui.tree is cut", self.fails("absent b\n", client))
+
+    def test_absent_text_past_the_cap_fails(self):
+        # ui.tree cuts a label at 62 bytes: a longer TEXT matches nothing and absent would pass whatever shows.
+        long = "x" * 63
+        self.assertIn(":1: absent: TEXT longer than 62 bytes", self.fails(f"absent {long}\n", FakeClient([long[:62]])))
 
     def test_a_bad_word_fails_with_its_line(self):
         # N counts from 1: a 0 is a typo, not the first label.

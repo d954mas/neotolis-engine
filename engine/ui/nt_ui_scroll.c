@@ -192,8 +192,11 @@ static void scroll_integrate(nt_ui_scroll_state_t *s, const float wheel[2], floa
                 s->pos[a] = edge;
             }
         } else {
-            /* In-bounds: keep target inside so the next wheel/scroll-to starts clamped. */
-            s->target[a] = nt_ui_clampf(s->target[a], lo, hi);
+            /* In-bounds: keep target inside so the next wheel/scroll-to starts clamped; not before the container is
+             * measured, when the bounds are 0 and a pending scroll-to target would end at 0. */
+            if (container[a] > 0.0F) {
+                s->target[a] = nt_ui_clampf(s->target[a], lo, hi);
+            }
             s->pos[a] = nt_ui_clampf(s->pos[a], lo, hi);
         }
         /* raw tracks the settled pos so the NEXT drag anchors from the rest point (not a stale overdrag). */

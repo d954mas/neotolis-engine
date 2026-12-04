@@ -934,6 +934,7 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
                     /* visible = on-projector (3D behind-camera flags false) AND !offscreen AND not
                      * clipped out by an ancestor clip AND opacity > min. */
                     bool visible = bounds_ok && !offscreen;
+                    memcpy(node->shown, node->bounds, sizeof node->shown);
                     if (visible && stack[top].clip_valid && item != NULL) {
                         const float ix0 = (bx > stack[top].clip_x) ? bx : stack[top].clip_x;
                         const float iy0 = (by > stack[top].clip_y) ? by : stack[top].clip_y;
@@ -941,6 +942,8 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
                         const float iy1 = (by + bh < stack[top].clip_y + stack[top].clip_h) ? (by + bh) : (stack[top].clip_y + stack[top].clip_h);
                         if (ix1 <= ix0 || iy1 <= iy0) {
                             visible = false; /* fully clipped out */
+                        } else if (stack[top].elem_idx >= 0 && stack[top].elem_idx < baked_count) {
+                            (void)probe_fill_bounds(ctx, stack[top].elem_idx, ix0, iy0, ix1 - ix0, iy1 - iy0, node->shown); /* what the clip leaves */
                         }
                     }
                     if (visible && stack[top].elem_idx >= 0 && stack[top].elem_idx < baked_count) {
