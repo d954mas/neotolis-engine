@@ -155,15 +155,16 @@ backend reads the window through `nt_gfx`, so its executable links `nt_gfx`, not
 executable links it (the frame inspector does); the browser has no filesystem, so wasm defines no
 target.
 
-`engine/renderers/nt_mesh_renderer` is one source built as two link-selected
-variant targets: `nt_mesh_renderer` and `nt_skinned_mesh_renderer`. Each target
-sets the variant for its consumers; an executable links exactly one (linking
-both defines `NT_MESH_RENDERER_SKINNED` twice and is unsupported). The skinned target is not a separate module: it adds the
-skinned instance layout and list, consumes the existing render components plus
-`skin_comp`, and does not sample animation or select a graphics implementation.
+`engine/renderers/nt_mesh_renderer` builds `nt_mesh_renderer` once, with its
+direct skinned draw (`nt_mesh_renderer_draw_skinned`) in a separate translation
+unit so non-skinned builds omit it at archive link time and direct skinned
+builds do not link `nt_skin_comp`. `nt_skinned_mesh_renderer` is a separate
+additive ECS adapter module layered on `nt_mesh_renderer` and `nt_skin_comp`
+(`nt_skinned_mesh_renderer_init` / `shutdown` / `draw_list`); it does not
+sample animation or select a graphics implementation.
 Its current `PUBLIC` CMake dependencies include the chain
 `nt_skinned_mesh_renderer → nt_skin_comp → nt_deformation_binding → nt_gfx_interface`.
-Both variants pack instances into gfx frame storage; they link no extra module for it.
+Both pack instances into gfx frame storage; they link no extra module for it.
 WASM `--gc-sections` discards unused CPU kernel functions. No-LTO
 composition checks (`tests/submodule/skeletal`,
 `scripts/check_skeletal_composition.py`, run in `check.sh --push`, CI

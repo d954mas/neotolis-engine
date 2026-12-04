@@ -18,6 +18,7 @@
 #include "mesh_comp/nt_mesh_comp.h"
 #include "log/nt_log.h"
 #include "renderers/nt_mesh_renderer.h"
+#include "renderers/nt_skinned_mesh_renderer.h"
 #include "resource/nt_resource.h"
 #include "skin_comp/nt_skin_comp.h"
 #include "transform_comp/nt_transform_comp.h"
@@ -182,7 +183,7 @@ static void begin_storage_frame(void) {
 static void record_skinned_list(const nt_render_item_t *items, uint32_t count) {
     nt_test_frame_next();
     s_draw_mark = nt_gfx_fake_draw_trace_count();
-    nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, items, count);
+    nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, count);
 }
 
 /* One gfx frame drawing a single list in one pass, executed before it returns. */
@@ -209,6 +210,7 @@ void setUp(void) {
     nt_skin_comp_init(&(nt_skin_comp_desc_t){.capacity = 16});
     nt_material_init(&(nt_material_desc_t){.max_materials = 16});
     nt_mesh_renderer_init();
+    nt_skinned_mesh_renderer_init();
     nt_test_frame_begin_pass();
     nt_gfx_fake_draw_trace_reset(true);
     s_draw_mark = 0;
@@ -216,6 +218,7 @@ void setUp(void) {
 
 void tearDown(void) {
     nt_test_frame_teardown();
+    nt_skinned_mesh_renderer_shutdown();
     nt_mesh_renderer_shutdown();
     nt_material_shutdown();
     nt_skin_comp_shutdown();
@@ -421,7 +424,7 @@ void test_draw_list_asserts_on_an_item_without_drawable(void) {
     nt_render_item_t item = make_item(entity, material, mesh);
 
     begin_storage_frame();
-    NT_TEST_EXPECT_ASSERT(nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, &item, 1));
+    NT_TEST_EXPECT_ASSERT(nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "no drawable component"));
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
 }
@@ -442,7 +445,7 @@ void test_draw_list_asserts_on_an_item_without_transform(void) {
     nt_render_item_t item = make_item(entity, material, mesh);
 
     begin_storage_frame();
-    NT_TEST_EXPECT_ASSERT(nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, &item, 1));
+    NT_TEST_EXPECT_ASSERT(nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "no transform component"));
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
 }
@@ -497,7 +500,7 @@ void test_draw_list_asserts_on_a_stale_leader_in_a_reused_slot(void) {
     TEST_ASSERT_EQUAL_UINT16(nt_entity_index(stale), nt_entity_index(reused));
 
     begin_storage_frame();
-    NT_TEST_EXPECT_ASSERT(nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, &item, 1));
+    NT_TEST_EXPECT_ASSERT(nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1));
     TEST_ASSERT_EQUAL_STRING("nt_entity_is_alive(entity)", nt_test_assert_last_expr);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
 }
@@ -511,7 +514,7 @@ void test_draw_list_asserts_on_a_leader_without_skin(void) {
     nt_render_item_t item = make_item(entity, material, mesh);
 
     begin_storage_frame();
-    NT_TEST_EXPECT_ASSERT(nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, &item, 1));
+    NT_TEST_EXPECT_ASSERT(nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1));
     TEST_ASSERT_EQUAL_STRING("idx != NT_INVALID_COMP_INDEX", nt_test_assert_last_expr);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
 }
@@ -527,7 +530,7 @@ void test_draw_list_asserts_on_a_follower_without_skin(void) {
     const nt_render_item_t items[2] = {make_item(leader, material, mesh), make_item(follower, material, mesh)};
 
     begin_storage_frame();
-    NT_TEST_EXPECT_ASSERT(nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, items, 2));
+    NT_TEST_EXPECT_ASSERT(nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, 2));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "no skin component"));
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
 }
@@ -543,7 +546,7 @@ void test_draw_list_asserts_on_a_destroyed_follower(void) {
     nt_entity_destroy(follower);
 
     begin_storage_frame();
-    NT_TEST_EXPECT_ASSERT(nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, items, 2));
+    NT_TEST_EXPECT_ASSERT(nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, 2));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "no skin component"));
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
 }
@@ -660,7 +663,7 @@ void test_skinned_mesh_stream_cannot_overlap_the_color_location(void) {
 
     begin_storage_frame();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    NT_TEST_EXPECT_ASSERT(nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, &item, 1));
+    NT_TEST_EXPECT_ASSERT(nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "share a location"));
 }
 
@@ -705,12 +708,12 @@ void test_skinned_draws_route_to_their_stream(void) {
 
     nt_test_frame_next();
     const uint32_t general = g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].used;
-    nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX + 1, &item, 1);
+    nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX + 1, &item, 1);
     TEST_ASSERT_EQUAL_UINT32(general, g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].used);
     TEST_ASSERT_EQUAL_UINT32(sizeof(nt_skinned_mesh_instance_t), g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX + 1].used);
     NT_TEST_EXPECT_ASSERT(nt_mesh_renderer_draw_skinned(mesh, material, texture, skinned_layout(), nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX + 1), 0, 2));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "instances lie outside"));
-    NT_TEST_EXPECT_ASSERT(nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_INDEX, &item, 1));
+    NT_TEST_EXPECT_ASSERT(nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_INDEX, &item, 1));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "not a frame vertex stream"));
     nt_test_frame_next();
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_buffer_backend_id(nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX + 1)), nt_gfx_fake_last_instance_buffer());
@@ -727,7 +730,7 @@ void test_skinned_vertex_input_versions_per_stream(void) {
     for (uint32_t pass = 0; pass < 2; pass++) {
         for (uint32_t k = 0; k < 2; k++) {
             nt_test_frame_next();
-            nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX + k, &item, 1);
+            nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX + k, &item, 1);
             nt_test_frame_next();
             TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_buffer_backend_id(nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX + k)), nt_gfx_fake_last_instance_buffer());
         }
@@ -764,7 +767,7 @@ void test_lists_read_the_deformation_texture_at_the_call(void) {
     nt_gfx_fake_reset();
     record_skinned_list(&item, 1);
     nt_skin_comp_handle(entity)->texture = texture_b;
-    nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, &item, 1);
+    nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1);
     nt_test_frame_next();
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_bound_texture_count());
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(texture_a), nt_gfx_fake_bound_texture_at(0));
@@ -809,7 +812,7 @@ static void test_list_on_a_lost_context_skips_its_handle_checks(void) {
     (void)nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .size = 8}); /* the failed create latches the loss */
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
     const nt_render_item_t item = {.entity = 0xFFFFU};
-    nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, &item, 1);
+    nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1);
     nt_gfx_fake_set_context_lost(false);
 }
 
@@ -824,7 +827,7 @@ void test_skinned_and_plain_lists_share_one_pipeline(void) {
 
     nt_test_frame_next();
     s_draw_mark = nt_gfx_fake_draw_trace_count();
-    nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, &skinned, 1);
+    nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &skinned, 1);
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &plain, 1);
     nt_test_frame_next();
     TEST_ASSERT_EQUAL_UINT32(2, drawn_calls());

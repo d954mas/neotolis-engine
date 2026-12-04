@@ -10,6 +10,7 @@
 #include "material_comp/nt_material_comp.h"
 #include "mesh_comp/nt_mesh_comp.h"
 #include "renderers/nt_mesh_renderer.h"
+#include "renderers/nt_skinned_mesh_renderer.h"
 #include "resource/nt_resource.h"
 #include "skin_comp/nt_skin_comp.h"
 #include "test_helpers/nt_gfx_test_desc.h"
@@ -211,7 +212,7 @@ static void render_entity(nt_entity_t entity, nt_material_t material, nt_mesh_t 
     nt_gfx_begin_frame();
     begin_target_pass();
     if (skinned) {
-        nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, &item, 1);
+        nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1);
     } else {
         nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1);
     }
@@ -230,7 +231,7 @@ static void render_list(const nt_render_item_t *items, uint32_t count, bool skin
     const uint32_t draws = nt_gfx_draw_calls(&g_nt_gfx.counters);
     const uint64_t instances = g_nt_gfx.counters.instances;
     if (skinned) {
-        nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, items, count);
+        nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, count);
     } else {
         nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, count);
     }
@@ -369,6 +370,7 @@ void setUp(void) {
     nt_material_init(&(nt_material_desc_t){.max_materials = 16});
     s_initialized = true;
     nt_mesh_renderer_init();
+    nt_skinned_mesh_renderer_init();
 
     TEST_ASSERT_TRUE_MESSAGE(nt_skin_native_load_sources(&skin_source, &reference_source, &fragment_source), "failed to load native skinned-renderer shader fixtures");
 
@@ -408,6 +410,7 @@ void tearDown(void) {
     if (!s_initialized) {
         return;
     }
+    nt_skinned_mesh_renderer_shutdown();
     nt_mesh_renderer_shutdown();
     nt_material_shutdown();
     nt_skin_comp_shutdown();

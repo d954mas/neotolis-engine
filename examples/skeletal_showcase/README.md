@@ -635,14 +635,17 @@ Emscripten 7.0.0, `Release`, no LTO, `NT_ASSERT_MODE=1` TRAP,
 | :--- | :--- | ---: | ---: | ---: | :--- |
 | `skeletal_none` | ordinary `nt_mesh_renderer` baseline | 15,650 B | 7,940 B | — | all `nt_skeletal*`, `nt_skin_*`, `nt_skinned_*`, `draw*_skinned` |
 | `skeletal_cpu` | headless `nt_skeletal` only | 16,730 B | 8,020 B | (no gfx/renderer) | `nt_resource_*`, `nt_gfx_*`, `nt_mesh_renderer_*`, `skeletal_assets/gpu/bank`, `skin_comp` |
-| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,752 B | 11,856 B | **+8,102 B / +3,916 B** | `nt_skeletal_bank_*` |
-| `skeletal_baked_render` | bank + skinned renderer (no CPU mix/GPU) | 23,142 B | 11,613 B | **+7,492 B / +3,673 B** | `nt_skeletal_gpu_*`, `nt_skeletal_assets_*`, `mix`/`override`/`clip_decode` |
-| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 26,614 B | 13,298 B | **+10,964 B / +5,358 B** | — |
+| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,778 B | 11,865 B | **+8,128 B / +3,925 B** | `nt_skeletal_bank_*` |
+| `skeletal_baked_render` | bank + skinned renderer (no CPU mix/GPU) | 23,176 B | 11,576 B | **+7,526 B / +3,636 B** | `nt_skeletal_gpu_*`, `nt_skeletal_assets_*`, `mix`/`override`/`clip_decode` |
+| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 26,640 B | 13,315 B | **+10,990 B / +5,375 B** | — |
 
-Per-module raw WASM code bytes from `skeletal_full.map` (retaining activators,
-`deactivate`, view getters, `restore_gpu`, `draw_list_skinned`, and
-`draw_skinned`): `libnt_skeletal.a` 6,045 B (excluding `--gc-sections`-stripped
-`nt_skeletal_rig_compat_id` 806 B and `nt_skeletal_mat34_from_mat4` 140 B),
-`libnt_skinned_mesh_renderer.a` 3,429 B, `libnt_skeletal_bank.a` 2,553 B,
-`libnt_skeletal_assets.a` 1,596 B, `libnt_skeletal_gpu.a` 1,096 B,
-`libnt_skin_comp.a` 529 B.
+The table retains activators, `deactivate`, view getters, `restore_gpu`,
+`nt_skinned_mesh_renderer_draw_list`, and `nt_mesh_renderer_draw_skinned`
+(while `skeletal_none` omits `nt_mesh_renderer_draw_skinned.c.o` at archive
+link time, keeping 0 B overhead). Pre-split `skeletal_full.map` code breakdown
+on `996206058` (`libnt_skeletal.a` 6,045 B excluding `--gc-sections`-stripped
+`nt_skeletal_rig_compat_id` 806 B and `nt_skeletal_mat34_from_mat4` 140 B,
+`libnt_skeletal_bank.a` 2,553 B, `libnt_skeletal_assets.a` 1,596 B,
+`libnt_skeletal_gpu.a` 1,096 B, `libnt_skin_comp.a` 529 B) is unchanged for
+the five skeletal/component libraries; `nt_mesh_renderer` and additive
+`nt_skinned_mesh_renderer` now split the renderer across two archives.

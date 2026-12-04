@@ -41,6 +41,7 @@
 #include "render/nt_render_defs.h"
 #include "renderers/nt_mesh_renderer.h"
 #include "renderers/nt_shape_renderer.h"
+#include "renderers/nt_skinned_mesh_renderer.h"
 #include "renderers/nt_sprite_renderer.h"
 #include "renderers/nt_text_renderer.h"
 #include "resource/nt_resource.h"
@@ -1660,6 +1661,7 @@ static void init_mesh_scene(void) {
     nt_skeletal_gpu_init(&s_skeletal_gpu, &(nt_skeletal_gpu_desc_t){.width = 0, .height = SHOWCASE_GPU_HEIGHT});
     /* Static meshes are only the CPU reference: body and clothes parts. */
     nt_mesh_renderer_init();
+    nt_skinned_mesh_renderer_init();
     s_stress_layout = nt_gfx_make_instance_layout(&nt_skinned_mesh_instance_layout);
     for (uint32_t i = 0; i < SHOWCASE_ENTITY_COUNT; ++i) {
         const nt_entity_t e = nt_entity_create();
@@ -1757,6 +1759,7 @@ static void restore_mesh_scene(void) {
 
 #ifndef NT_PLATFORM_WEB
 static void shutdown_mesh_scene(void) {
+    nt_skinned_mesh_renderer_shutdown();
     nt_mesh_renderer_shutdown();
     nt_skeletal_gpu_shutdown(&s_skeletal_gpu);
     for (uint32_t i = 0; i < 3; ++i) {
@@ -2725,7 +2728,7 @@ static void skinned_draw(void) {
     if (s_skinned_frame.cpu) {
         nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, s_skinned_frame.items, s_skinned_frame.count);
     } else {
-        nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, s_skinned_frame.items, s_skinned_frame.count);
+        nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, s_skinned_frame.items, s_skinned_frame.count);
     }
     if (s_show_bones) {
         draw_skinned_bones();
@@ -2795,7 +2798,7 @@ static void mixing_draw(void) {
         return;
     }
     draw_ground(s_fit_scale);
-    nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, s_mixing_frame.items, s_mixing_frame.count);
+    nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, s_mixing_frame.items, s_mixing_frame.count);
 }
 
 static bool ordering_ready(void) {
@@ -2854,7 +2857,7 @@ static void ordering_draw(void) {
         }
         const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
         const uint64_t instances_before = g_nt_gfx.counters.instances;
-        nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, items, count);
+        nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, count);
         s_order_stats.draws[pass] = nt_gfx_draw_calls(&g_nt_gfx.counters) - draws_before;
         s_order_stats.instances[pass] = (uint32_t)(g_nt_gfx.counters.instances - instances_before);
         s_order_stats.expected[pass] = s_order_mode == 0 || (pass == 1 && s_order_mode == 2) ? 1U : count;

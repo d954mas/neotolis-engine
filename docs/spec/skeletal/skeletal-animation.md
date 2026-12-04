@@ -34,7 +34,7 @@ grid-snapped frames, two-frame fetch + lerp for interpolated baked frames):
 - **CPU:** clips → sampled track poses → mix/override (additive after v1) → procedural edits/IK → FK → skinning palette → `skeletal_gpu` staging → GPU (frame1 = frame0, alpha 0).
 - **Baked:** bank (matrices per frame, baked once) → clip time → two frame origins + alpha → GPU.
 
-The skinned mesh renderer (the `nt_skinned_mesh_renderer` target of the mesh renderer) draws meshes with joint indices and weights from prepared deformation data. It never discovers the animation source.
+Skinned drawing (`nt_mesh_renderer_draw_skinned` in `nt_mesh_renderer`, plus the additive ECS adapter `nt_skinned_mesh_renderer`) draws meshes with joint indices and weights from prepared deformation data. It never discovers the animation source.
 
 ## Principles and boundaries
 
@@ -246,27 +246,30 @@ Dynamic CPU bindings (`nt_skeletal_gpu_reserve`) are valid until that pool's nex
 
 ## Renderer
 
-The skinned part of `nt_mesh_renderer.h` exists only in the
-`nt_skinned_mesh_renderer` target, which links instead of `nt_mesh_renderer`.
-`nt_mesh_renderer_draw_list_skinned(stream, items, count)` consumes existing 16-byte
-render items in the given order; through entity it reads
-mesh/material/world/color and `skin_comp`, packs each run's instances into frame
-vertex stream `stream` and records its draw.
+`nt_mesh_renderer` (`renderers/nt_mesh_renderer.h`) provides direct
 `nt_mesh_renderer_draw_skinned(mesh, material, deformation, layout, buffer,
-offset, count)` draws instances the caller packed, with no entity component
+offset, count)` (in its own translation unit, with no `skin_comp` dependency
+and no renderer init requirement) to draw caller-packed instances
 ([Mesh draws](../render/architecture.md#mesh-draws)).
+`nt_skinned_mesh_renderer` (`renderers/nt_skinned_mesh_renderer.h`) is an
+additive ECS adapter layered on `nt_mesh_renderer` and `nt_skin_comp`:
+`nt_skinned_mesh_renderer_init()` / `shutdown()` manage its registered instance
+layout, and `nt_skinned_mesh_renderer_draw_list(stream, items, count)` consumes
+existing 16-byte render items in the given order, reading
+mesh/material/world/color and `skin_comp`, packing each run's instances into
+frame vertex stream `stream`, and recording its draw.
 No sampling, FK, mode selection, culling or sorting.
 
 **Choosing ECS vs direct submission.** Use `skin_comp` +
-`nt_mesh_renderer_draw_list_skinned` when a character is a **single skinned
+`nt_skinned_mesh_renderer_draw_list` when a character is a **single skinned
 mesh** (or when heterogeneous single-mesh entities share a sorted render list
 and benefit from `devapi` skin introspection). When a character has **multiple
 skinned meshes, multiple skin bindings, or multiple render passes** (or for
-crowds), use a game-owned character array and submit directly via
+crowds), link only `nt_mesh_renderer` and submit directly via
 `nt_mesh_renderer_draw_skinned`: pack one `nt_skinned_mesh_instance_t[]` block
 per binding via `nt_gfx_frame_alloc` and reuse that block across all meshes on
-that binding and across every pass (avoiding per-mesh ECS entities, duplicated
-transforms/bindings, and per-pass re-packing).
+that binding and across every pass (avoiding per-mesh ECS entities, `skin_comp`,
+duplicated transforms/bindings, and per-pass re-packing).
 
 **One skinning vertex program per pass, with a single-frame fast path on `a_skin_alpha == 0.0`.**
 `assets/shaders/common/skin.glsl` branches on the per-instance attribute
@@ -317,7 +320,7 @@ per-instance. Only adjacent compatible items merge; the game's order wins.
 **Instance layout** (`nt_skinned_mesh_instance_t`, 64 B) carries three world
 rows, four UINT16 frame origin coordinates, one float alpha and the drawable
 color as normalized RGBA8 (see [color](../render/architecture.md#color)).
-`nt_mesh_renderer_draw_list_skinned` reads each item's skin binding through the
+`nt_skinned_mesh_renderer_draw_list` reads each item's skin binding through the
 skin view, as it reads transform and drawable; each run's leader goes through the
 asserting accessors (liveness and presence), and on a live context an item without
 `skin_comp` asserts. Followers get presence checks only, no liveness check: items are live entities of the
@@ -516,11 +519,13 @@ glTF is the normative source reference; import selects the canonical rig (skin/n
 
 - `skeletal` (`engine/skeletal`, five separate CMake targets in one directory — `nt_deformation_binding`, `nt_skeletal`, `nt_skeletal_assets`, `nt_skeletal_gpu`, `nt_skeletal_bank`): `nt_skeletal` (`nt_skeletal.h`) holds the pose ABI, skeleton view, 3×4 kernels, FK, rig identity, skin binding view and palette build, plus sample, `nt_skeletal_clip_decode` and `tracks_advance`; `mix` and `override`; additive after v1, #552. `nt_deformation_binding` (`nt_deformation_binding.h`) is the header-only ABI target. No socket or bounds helper: both are products the game writes ([Coordinate spaces](#coordinate-spaces), [Bounds and culling](#bounds-and-culling)).
 - `skeletal_bank` (`nt_skeletal_bank` in `engine/skeletal`): bank bake/lookup/shutdown over `nt_skeletal`, `nt_deformation_binding` (interface → `nt_gfx_interface`), and `nt_half` (private). Links neither `resource`, `skeletal_assets`, nor `skeletal_gpu`, and calls no `libm` directly.
-- `skeletal_gpu` (`nt_skeletal_gpu` in `engine/skeletal`): frame staging/upload ([GPU preparation](#gpu-preparation)); depends on `nt_deformation_binding` (interface → `nt_gfx_interface`) and on `skeletal` for the matrix layout.
+- `skeletal_gpu` (`nt_skeletal_gpu` in `engine/skeletal`): frame staging/upload ([GPU preparation](#gpu-preparation)); depends on `nt_core` and `nt_deformation_binding` (interface → `nt_gfx_interface`) and shares `nt_skeletal_mat34.h` with `nt_skeletal` without linking `nt_skeletal`, `nt_hash`, or `libm`.
 - `skin_comp` (`engine/skin_comp`, one module `nt_skin_comp`): the by-value binding component ([GPU preparation](#gpu-preparation)) over `comp_storage` and `nt_deformation_binding` (without pulling `nt_skeletal_gpu`).
-- skinned mesh renderer (`engine/renderers`, target `nt_skinned_mesh_renderer`
-  built from the mesh renderer source; links instead of `nt_mesh_renderer`):
-  instanced drawing over prepared deformation bindings ([Renderer](#renderer)).
+- skinned mesh renderer (`engine/renderers`, additive target
+  `nt_skinned_mesh_renderer` layered on `nt_mesh_renderer` + `nt_skin_comp`):
+  ECS instanced list drawing over prepared deformation bindings ([Renderer](#renderer));
+  direct `nt_mesh_renderer_draw_skinned` lives in `nt_mesh_renderer` in its own
+  translation unit without `skin_comp`.
   Its public static-link chain is
   `nt_skinned_mesh_renderer → nt_skin_comp → nt_deformation_binding → nt_gfx_interface`
   (baked-only builds link `nt_skeletal_bank` without `nt_skeletal_gpu`).

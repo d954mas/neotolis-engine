@@ -89,7 +89,7 @@ if(NOT EMSCRIPTEN)
 
     # Frame staging + upload of CPU palettes and the by-value skin component, on the gfx fake.
     add_executable(test_skeletal_gpu unit/test_skeletal_gpu.c unit/test_helpers/nt_assert_trap.c)
-    target_link_libraries(test_skeletal_gpu PRIVATE nt_skeletal_gpu nt_skin_comp nt_entity nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_log_stub unity)
+    target_link_libraries(test_skeletal_gpu PRIVATE nt_skeletal_gpu nt_skeletal nt_skin_comp nt_entity nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_log_stub unity)
     target_include_directories(test_skeletal_gpu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     nt_setup_test_target(test_skeletal_gpu)
 

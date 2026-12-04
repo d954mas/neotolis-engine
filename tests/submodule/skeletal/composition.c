@@ -34,6 +34,7 @@
 #include "skeletal/nt_skeletal_bank.h"
 #endif
 #if NT_SKEL_COMP_MODE >= 2
+#include "renderers/nt_skinned_mesh_renderer.h"
 #include "skin_comp/nt_skin_comp.h"
 #endif
 
@@ -55,7 +56,7 @@ static palette_fn volatile s_palette = nt_skin_palette_build;
 #endif
 #if NT_SKEL_COMP_MODE >= 2
 typedef void (*draw_skinned_fn)(nt_mesh_t, nt_material_t, nt_texture_t, nt_instance_layout_t, nt_buffer_t, uint32_t, uint32_t);
-static draw_list_fn volatile s_draw_skinned = nt_mesh_renderer_draw_list_skinned;
+static draw_list_fn volatile s_draw_skinned = nt_skinned_mesh_renderer_draw_list;
 static draw_skinned_fn volatile s_draw_skinned_direct = nt_mesh_renderer_draw_skinned;
 #endif
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
@@ -220,6 +221,9 @@ int main(int argc, char **argv) {
 #endif
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_mesh_renderer_init();
+#if NT_SKEL_COMP_MODE >= 2
+    nt_skinned_mesh_renderer_init();
+#endif
     nt_gfx_begin_frame();
     const nt_entity_t e = nt_entity_create();
     (void)nt_transform_comp_add(e);
@@ -242,6 +246,9 @@ int main(int argc, char **argv) {
 
 #if NT_SKEL_COMP_MODE != 1
     nt_gfx_end_frame();
+#if NT_SKEL_COMP_MODE >= 2
+    nt_skinned_mesh_renderer_shutdown();
+#endif
     nt_mesh_renderer_shutdown();
     nt_material_shutdown();
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4

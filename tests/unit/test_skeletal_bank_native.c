@@ -8,6 +8,7 @@
 #include "material_comp/nt_material_comp.h"
 #include "mesh_comp/nt_mesh_comp.h"
 #include "renderers/nt_mesh_renderer.h"
+#include "renderers/nt_skinned_mesh_renderer.h"
 #include "resource/nt_resource.h"
 #include "skeletal/nt_skeletal.h"
 #include "skeletal/nt_skeletal_bank.h"
@@ -134,7 +135,7 @@ static void render_single(nt_entity_t entity, nt_material_t material, nt_mesh_t 
     nt_gfx_begin_frame();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0.0F, 0.0F, 0.0F, 0.0F}, .clear_depth = 1.0F});
     if (skinned) {
-        nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, &item, 1U);
+        nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1U);
     } else {
         nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1U);
     }
@@ -199,6 +200,7 @@ void setUp(void) {
     nt_material_init(&(nt_material_desc_t){.max_materials = 16});
     s_initialized = true;
     nt_mesh_renderer_init();
+    nt_skinned_mesh_renderer_init();
 
     TEST_ASSERT_TRUE_MESSAGE(nt_skin_native_load_sources(&skin_source, &ref_source, &frag_source), "failed to load native skeletal bank shader fixtures");
 
@@ -226,6 +228,7 @@ void tearDown(void) {
         return;
     }
     nt_skeletal_bank_shutdown(&s_bank);
+    nt_skinned_mesh_renderer_shutdown();
     nt_mesh_renderer_shutdown();
     nt_material_shutdown();
     nt_skin_comp_shutdown();

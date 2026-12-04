@@ -9,6 +9,7 @@
 #include "nt_mesh_format.h"
 #include "nt_vertex_locations.h"
 #include "renderers/nt_mesh_renderer.h"
+#include "renderers/nt_skinned_mesh_renderer.h"
 #include "skin_comp/nt_skin_comp.h"
 #include "transform_comp/nt_transform_comp.h"
 
@@ -150,9 +151,11 @@ static void start_modules(void) {
     (void)nt_drawable_comp_init(&(nt_drawable_comp_desc_t){.capacity = 16});
     (void)nt_skin_comp_init(&(nt_skin_comp_desc_t){.capacity = 16});
     nt_mesh_renderer_init();
+    nt_skinned_mesh_renderer_init();
 }
 
 static void stop_modules(void) {
+    nt_skinned_mesh_renderer_shutdown();
     nt_mesh_renderer_shutdown();
     nt_skin_comp_shutdown();
     nt_drawable_comp_shutdown();
@@ -183,7 +186,7 @@ static uint32_t draw_and_check(nt_render_target_t target, nt_texture_t deformati
     const uint64_t instances = g_nt_gfx.counters.instances;
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, mesh_items, 2);
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &colorless_item, 1);
-    nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX + 1, skinned_items, 2); /* a stream per instance layout: the quad's vertex inputs never switch */
+    nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX + 1, skinned_items, 2); /* a stream per instance layout: the quad's vertex inputs never switch */
     /* One instanced draw per list: the two mesh and two skinned instances each share a run. */
     const bool batched = nt_gfx_draw_calls(&g_nt_gfx.counters) == draws + 3 && g_nt_gfx.counters.instances == instances + 5;
     nt_gfx_end_pass();
