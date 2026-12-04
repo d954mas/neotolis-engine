@@ -2871,18 +2871,10 @@ static struct {
     bool ready;
 } s_stress_frame;
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT macro expansions inflate the score.
 static bool stress_ready(void) {
     if (s_stress_scene.skel == NULL || s_stress_scene.body_skin == NULL || s_stress_scene.clothes_skin == NULL || s_stress_scene.clip == NULL || g_nt_gfx.context_lost || s_stage_bbox.height <= 1.0F ||
         !nt_resource_is_ready(s_texture_resource[RIG_KNIGHT]) || !nt_gfx_program_ready(s_skin_program.program)) {
-        return false;
-    }
-    const nt_skeletal_skeleton_t *skel = s_stress_scene.skel;
-    const nt_skeletal_clip_t *clip = s_stress_scene.clip;
-    const nt_skin_binding_t *body_skin = s_stress_scene.body_skin;
-    const nt_skin_binding_t *clothes_skin = s_stress_scene.clothes_skin;
-    /* Verify rig/clip/binding compatibility and workspace bounds before sampling into fixed-size tile buffers. */
-    if (skel->joint_count > SKELETAL_SHOWCASE_MAX_JOINTS || clip->joint_count != skel->joint_count || clip->rig_compat_id.value != skel->rig_compat_id.value ||
-        body_skin->rig_compat_id.value != skel->rig_compat_id.value || clothes_skin->rig_compat_id.value != skel->rig_compat_id.value) {
         return false;
     }
     for (uint32_t m = 0; m < KNIGHT_MESH_COUNT; ++m) {
@@ -2890,6 +2882,14 @@ static bool stress_ready(void) {
             return false;
         }
     }
+    const nt_skeletal_skeleton_t *skel = s_stress_scene.skel;
+    const nt_skeletal_clip_t *clip = s_stress_scene.clip;
+    const nt_skin_binding_t *body_skin = s_stress_scene.body_skin;
+    const nt_skin_binding_t *clothes_skin = s_stress_scene.clothes_skin;
+    /* Loaded assets must match rig_compat_id and fit the fixed tile buffers; fail loudly instead of stalling --frames. */
+    NT_ASSERT(skel->joint_count <= SKELETAL_SHOWCASE_MAX_JOINTS && "stress: skeleton exceeds pose buffer capacity");
+    NT_ASSERT(clip->joint_count == skel->joint_count && clip->rig_compat_id.value == skel->rig_compat_id.value && "stress: clip does not match skeleton");
+    NT_ASSERT(body_skin->rig_compat_id.value == skel->rig_compat_id.value && clothes_skin->rig_compat_id.value == skel->rig_compat_id.value && "stress: skin binding does not match skeleton");
     return true;
 }
 
