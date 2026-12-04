@@ -564,7 +564,7 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
     render_list(skin_items, 3U, true, s_actual, &draws);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(3U, draws, "A/B/A deformation textures must split into 3 draws");
 
-    /* CPU references for each of the 3 distinct poses with the same u_surface material. */
+    /* CPU references for each of the 3 distinct poses (constant surface color, no u_surface). */
     nt_skeletal_mat34_t p1[2];
     nt_skeletal_mat34_t p2[2];
     nt_skeletal_mat34_t p_st[2];

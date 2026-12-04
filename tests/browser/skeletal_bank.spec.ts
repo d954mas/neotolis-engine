@@ -15,12 +15,8 @@ test('skeletal bank covers row-crossing, static clip, loop wrap and reverse play
     return hooks?.ready && hooks.programs_ready();
   });
 
-  /* 0x80000000: probe programs are still linking. Otherwise:
-   * bit 0: row-crossing RGBA16F lookup (y0=0, y1=1, alpha=0.5)
-   * bit 1: single-frame clip (sample_count==1)
-   * bit 2: forward loop wrap past duration
-   * bit 3: reverse playback + reverse loop wrap and non-looping reverse clamp
-   * bit 4: all 4 instances batched into 1 instanced draw call */
+  /* 0x80000000: programs still linking. Bits 0..3: row-crossing, static 1-frame,
+   * forward wrap, reverse wrap+clamp; bit 4: all 4 instances in 1 instanced draw call. */
   const NOT_READY = 0x80000000;
   const probe = () =>
     page.evaluate(() => {

@@ -508,9 +508,9 @@ tolerance 2, max fraction 0.005):
     (`instances=100` each, packed at 6,400 B strides = 51,200 B in one frame
     vertex buffer), zero redundant state churn.
   - Direct `nt_mesh_renderer_draw_skinned` Baked FP16 (`ntcapture 5`, 512 chars, 1 pass, native GL, #479):
-    **0 `TEXTURE_UPLOAD`** (`0 B` palette upload), 2 bank textures bound (`body_bank` across 6 meshes, `clothes_bank` across 2 meshes), and **8 `DRAW_INDEXED_INSTANCED`** calls (`instances=512` each = 4,096 instances total). A fresh `ntcapture` re-capture of the direct `draw_skinned` **CPU path** remains `unverified`.
+    **0 `TEXTURE_UPLOAD`** (`0 B` palette upload), 2 bank textures bound (`body` bank across 6 meshes, `clothes` bank across 2 meshes), and **8 `DRAW_INDEXED_INSTANCED`** calls (`instances=512` each = 4,096 instances total). A fresh `ntcapture` re-capture of the direct `draw_skinned` **CPU path** remains `unverified`.
 - **Baked Crowd scenario (`tools/devapi/scenarios/skeletal_baked_crowd.py`, #479):**
-  passed on both **native GL** (`native-debug`) and **WebGL2 Chromium** (`--target web` on `wasm-debug` with ASan+UBSan): verifies 1-bank-per-binding batching (`draws=8/8`, `pal=0`, all 7 Knight clips) on the exact `skeletal_showcase/stage` 3D crop, live `RGBA16F` ↔ `RGBA32F` rebake (exact 2× texture bytes, incremented bake counter `bk`, intact `draws=8/8`), paused non-zero-phase `Path` switches (`Baked → CPU → Mixed 50/50 → Baked`, `pal: 0 → >0 → 0`, exact `t0` preserved and paused Baked vs CPU silhouette IoU > 0.85), single-character `NPC #0 on CPU` override (`draws=16/16`), and on WebGL2 real `WEBGL_lose_context` (`isContextLost() === true` observed → `restoreContext()` → `isContextLost() === false` → incremented post-restore bake counter `bk`, `ready=1`, `draws=8/8`, `pal=0`, non-empty 3D stage).
+  passed on both **native GL** (`native-debug`) and **WebGL2 Chromium** (`--target web` on `wasm-debug` with ASan+UBSan), reading the normal `Controls` panel: verifies 1-bank-per-binding batching (`Draws: 8`, `Palette up: 0.0 KiB`, all 7 Knight clips) on the exact `skeletal_showcase/stage` 3D crop, live `RGBA16F` ↔ `RGBA32F` rebake (exact 2× `VRAM` KiB, incremented `Bakes`, intact `Draws: 8`), paused non-zero-phase `Path` switches (`Baked → CPU → Mixed 50/50 → Baked`, `Palette up: 0.0 → >0 → 0.0 KiB`, `Draws: 8 / 8 / 16 / 8`, exact `NPC #0 time` preserved and paused Baked vs CPU silhouette IoU > 0.85), single-character `NPC #0 on CPU` override (`Draws: 16`), and on WebGL2 real `WEBGL_lose_context` (`isContextLost() === true` observed → `restoreContext()` → `isContextLost() === false` → incremented `Bakes`, `Ready: yes`, `Draws: 8`, `Palette up: 0.0 KiB`, non-empty 3D stage).
 
 ```bash
 python -m tools.devapi.scenarios.skeletal_baked_crowd --host-bin build/examples/skeletal_showcase/native-debug/skeletal_showcase.exe --out build/skeletal-baked-native
@@ -547,10 +547,13 @@ No allocations occur after `nt_skeletal_bank_bake` frees its single transient st
   `NT_ASSERT_MODE=1` TRAP, `NT_SKELETAL_CHECKS=OFF`), Emscripten 7.0.0 (`-O3`,
   scalar and `-msimd128`), Node v26.13.1, Arm `malioc` v2026.5.0
   (`Mali-G76` r0p0 Bifrost, driver r51p0).
-- **Mobile phone status (verified, #479):** Stage C sustained warm ABBA runs
-  on Huawei P40 (`ANA-NX9`, Kirin 990, Mali-G76 MP16, Chromium 156, vsync-off)
-  are recorded under [Stage C: Mobile phone](#stage-c-mobile-phone-huawei-p40--mali-g76-mp16)
-  below, following [measuring performance on phones](../../docs/perf-measurement.md).
+- **Mobile phone status (short ABBA measured, #479):** a short 60 s/arm warm
+  ABBA run (`512 × 1`) and 12 s scaling calibration windows (`256`–`2,048`) on
+  Huawei P40 (`ANA-NX9`, Kirin 990, Mali-G76 MP16, Chromium 156, vsync-off) are
+  recorded under [Stage C: Mobile phone](#stage-c-mobile-phone-huawei-p40--mali-g76-mp16)
+  below; a full 5–10 min/arm matched-temperature sustained run per
+  [measuring performance on phones](../../docs/perf-measurement.md) and a direct
+  `V1d` vs `V2` A/B on Mali remain open.
 
 ### Real-kernel CPU and WASM summary
 
@@ -647,20 +650,21 @@ measurements across PC native GL, Intel UHD WebGL2, and Huawei P40 Mali-G76:
 | `α > 0` (`16×16`) | 1.454 ms | 1.469 ms (+1.1%) | — | 21.80 ms | **22.20 ms (+1.8%)** | 21.95 ms (+0.7%) | — |
 | `mixed 50/50` (`16×16`) | 1.456 ms | 1.468 ms (+0.8%) | — | 22.10 ms | **17.55 ms (−20.6%)** | 17.85 ms (−19.2%) | — |
 
-- **Decision:** ship **`V1d`** inside the single `assets/shaders/common/skin.glsl`
-  program; do **not** add a second 1-fetch program (`V2`). `V1d` keeps the
-  single-program ABI with zero pipeline/material split and is verified statically
-  on Arm `malioc` Mali-G76 with `0 B` stack spill (`5.53/8.00/6.00` shortest and
-  `8.50/8.00/12.00` longest `A/LS/T` cycles, vs `8 B` spill and `LS=12.0` on
-  `V1`), functionally via native GL tests (plus WebGL2 DevAPI smoke), in
+- **Decision:** keep **`V1d`** inside the single `assets/shaders/common/skin.glsl`
+  program for now; do **not** add a second 1-fetch program (`V2`) yet. `V1d`
+  keeps the single-program ABI with zero pipeline/material split and is verified
+  statically on Arm `malioc` Mali-G76 with `0 B` stack spill (`5.53/8.00/6.00`
+  shortest and `8.50/8.00/12.00` longest `A/LS/T` cycles, vs `8 B` spill and
+  `LS=12.0` on `V1`), functionally via native GL tests, real-WebGL2 Playwright
+  probe (`tests/browser/skeletal_bank.spec.ts`), and WebGL2 DevAPI smoke, in
   `WEBGL_debug_shaders` ANGLE D3D11 HLSL lowering (branch preserved),
   dynamically in PC native GL and Intel UHD WebGL2 ABBA runs (`−20.8%` to
-  `−23.7%` frame time on `alpha == 0`), and in warm sustained Huawei P40 /
-  Mali-G76 MP16 `512 × 1` ABBA runs (#479, see Stage C below: `11.20` vs `11.11
-  FPS/100MHz` for 24-fetch vs 12-fetch at `512 × 1` — shorter 12 s calibration
-  windows were mixed — and `+6.9%` over CPU at `10.48 FPS/100MHz`, so a
-  dedicated 1-fetch `V2` program is not warranted; strict `V1d` vs `V2`
-  branch-only A/B on Mali remains unmeasured).
+  `−23.7%` frame time on `alpha == 0`), and in a short 60 s/arm warm Huawei P40
+  / Mali-G76 MP16 `512 × 1` ABBA run (#479, see Stage C below: `11.20` vs
+  `11.11 FPS/100MHz` for 24-fetch vs 12-fetch at `512 × 1` — shorter 12 s
+  scaling windows were mixed — and `+6.9%` over CPU at `10.48 FPS/100MHz`). A
+  full 5–10 min/arm matched-temperature sustained mobile run and a strict `V1d`
+  vs `V2` branch-only A/B on Mali remain open.
 
 ### Extended real-GPU `nt_skeletal_bank_bake` and WASM memory HWM
 
@@ -714,11 +718,15 @@ the five skeletal/component libraries; `nt_mesh_renderer` and additive
 
 ## Baked crowd & CPU vs Baked comparison (#479)
 
-All Stage A and Stage B runs below exercise the **shipped `V1d` shader** and
+All Stage A, B, and C runs below exercise the **shipped `V1d` shader** and
 direct `nt_mesh_renderer_draw_skinned` submission on the imported two-binding
 KayKit Knight (`41J`, 2 bindings, 8 skinned meshes = 4,276 vertices / 14,136
 indices per character, `--cull 0`). Per-frame **palette uploads** and
-**instance-buffer uploads** are reported separately.
+**instance-buffer uploads** are reported separately. In the tables below,
+`Standalone path storage` lists each path's own storage (`544 KiB` / `1,088 KiB`
+for the two Knight banks in a baked-only app with no `nt_skeletal_gpu`);
+`skeletal_showcase` itself keeps its `16.0 MiB` dynamic pool resident until
+shutdown for the CPU comparison scenes and adds the shared banks on top.
 
 ### Stage A: PC Native GL (`native-release` + `NT_GFX_GPU_TIMING_ENABLED=ON`, RTX 4080)
 
@@ -729,26 +737,26 @@ before unifying both paths at `2,048` characters (`2048 × 256` = `16.0 MiB`
 resident); `nt_skeletal_gpu_flush` uploads only occupied rows, so per-frame
 upload bytes at `100`–`512` are identical on the unified `2,048` build.
 
-| Workload (`Chars × Passes`, vp) | Path / LOD | CPU Frame | Skeletal prep | Flush | GPU skinned | Palette up / Inst up | Resident skin mem |
+| Workload (`Chars × Passes`, vp) | Path / LOD | CPU Frame | Skeletal prep | Flush | GPU skinned | Palette up / Inst up | Standalone path storage |
 | :--- | :--- | ---: | :--- | ---: | ---: | ---: | ---: |
 | `100 × 1` (full) | CPU | 0.180 ms | 2.2 / 10.6 / 2.9 ns | 0.015 ms | 0.122 ms | 416 / 12.5 KiB | 4.0 MiB (pre-unify) |
-| `100 × 1` (full) | Baked FP16 (24-fetch) | 0.088 ms | 12.2 ns/c (0.001 ms) | 0 | 0.105 ms | 0 / 12.5 KiB | 544 KiB (0 CPU) |
-| `100 × 1` (full) | Baked FP16 All-LOD (12-fetch) | 0.087 ms | 12.4 ns/c (0.001 ms) | 0 | 0.090 ms | 0 / 12.5 KiB | 544 KiB (0 CPU) |
+| `100 × 1` (full) | Baked FP16 (24-fetch) | 0.088 ms | 12.2 ns/c (0.001 ms) | 0 | 0.105 ms | 0 / 12.5 KiB | 544 KiB (2 banks) |
+| `100 × 1` (full) | Baked FP16 All-LOD (12-fetch) | 0.087 ms | 12.4 ns/c (0.001 ms) | 0 | 0.090 ms | 0 / 12.5 KiB | 544 KiB (2 banks) |
 | `256 × 1` (full) | CPU | 0.691 ms | 2.2 / 10.6 / 2.9 ns | 0.421 ms | 0.330 ms | 1,024 / 32.0 KiB | 4.0 MiB (pre-unify) |
-| `256 × 1` (full) | Baked FP16 (24-fetch) | 0.093 ms | 14.3 ns/c (0.004 ms) | 0 | 0.233 ms | 0 / 32.0 KiB | 544 KiB (0 CPU) |
-| `256 × 1` (full) | Baked FP16 All-LOD (12-fetch) | 0.096 ms | 13.7 ns/c (0.004 ms) | 0 | 0.225 ms | 0 / 32.0 KiB | 544 KiB (0 CPU) |
+| `256 × 1` (full) | Baked FP16 (24-fetch) | 0.093 ms | 14.3 ns/c (0.004 ms) | 0 | 0.233 ms | 0 / 32.0 KiB | 544 KiB (2 banks) |
+| `256 × 1` (full) | Baked FP16 All-LOD (12-fetch) | 0.096 ms | 13.7 ns/c (0.004 ms) | 0 | 0.225 ms | 0 / 32.0 KiB | 544 KiB (2 banks) |
 | `512 × 1` (full) | CPU | 1.058 ms | 2.20 / 10.59 / 2.89 ns | 0.596 ms | 0.578 ms | 2,048 / 64.0 KiB | 4.0 MiB (pre-unify) |
-| `512 × 1` (full) | Baked FP32 (24-fetch) | 0.105 ms | 10.0 ns/c (0.005 ms) | 0 | 0.609 ms | 0 / 64.0 KiB | 1,088 KiB (0 CPU) |
-| `512 × 1` (full) | Baked FP16 (24-fetch) | 0.105 ms | 11.3 ns/c (0.006 ms) | 0 | 0.605 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
-| `512 × 1` (full) | Baked FP16 Mixed (50/50) | 0.109 ms | 10.8 ns/c (0.006 ms) | 0 | 0.566 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
-| `512 × 1` (full) | Baked FP16 All-LOD (12-fetch) | 0.111 ms | 11.4 ns/c (0.006 ms) | 0 | 0.573 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
+| `512 × 1` (full) | Baked FP32 (24-fetch) | 0.105 ms | 10.0 ns/c (0.005 ms) | 0 | 0.609 ms | 0 / 64.0 KiB | 1,088 KiB (2 banks) |
+| `512 × 1` (full) | Baked FP16 (24-fetch) | 0.105 ms | 11.3 ns/c (0.006 ms) | 0 | 0.605 ms | 0 / 64.0 KiB | 544 KiB (2 banks) |
+| `512 × 1` (full) | Baked FP16 Mixed (50/50) | 0.109 ms | 10.8 ns/c (0.006 ms) | 0 | 0.566 ms | 0 / 64.0 KiB | 544 KiB (2 banks) |
+| `512 × 1` (full) | Baked FP16 All-LOD (12-fetch) | 0.111 ms | 11.4 ns/c (0.006 ms) | 0 | 0.573 ms | 0 / 64.0 KiB | 544 KiB (2 banks) |
 | `512 × 3` (full / `16×16`) | CPU | 1.938 / 2.021 ms | 2.2 / 10.6 / 2.9 ns | 1.453 / 1.469 ms | 1.408 / 1.598 ms | 2,048 / 64.0 KiB | 4.0 MiB (pre-unify) |
-| `512 × 3` (full / `16×16`) | Baked FP32 (24-fetch) | 0.163 / 0.154 ms | ~11 ns/c (0.006 ms) | 0 | 1.603 / 1.512 ms | 0 / 64.0 KiB | 1,088 KiB (0 CPU) |
-| `512 × 3` (full / `16×16`) | Baked FP16 (24-fetch) | 0.164 / 0.158 ms | ~11 ns/c (0.006 ms) | 0 | 1.569 / 1.570 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
-| `512 × 3` (full / `16×16`) | Baked FP16 Mixed (50/50) | 0.160 / 0.152 ms | ~11 ns/c (0.006 ms) | 0 | 1.553 / 1.442 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
-| `512 × 3` (full / `16×16`) | Baked FP16 All-LOD (12-fetch) | 0.155 / 0.165 ms | ~11 ns/c (0.006 ms) | 0 | 1.577 / 1.580 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
+| `512 × 3` (full / `16×16`) | Baked FP32 (24-fetch) | 0.163 / 0.154 ms | ~11 ns/c (0.006 ms) | 0 | 1.603 / 1.512 ms | 0 / 64.0 KiB | 1,088 KiB (2 banks) |
+| `512 × 3` (full / `16×16`) | Baked FP16 (24-fetch) | 0.164 / 0.158 ms | ~11 ns/c (0.006 ms) | 0 | 1.569 / 1.570 ms | 0 / 64.0 KiB | 544 KiB (2 banks) |
+| `512 × 3` (full / `16×16`) | Baked FP16 Mixed (50/50) | 0.160 / 0.152 ms | ~11 ns/c (0.006 ms) | 0 | 1.553 / 1.442 ms | 0 / 64.0 KiB | 544 KiB (2 banks) |
+| `512 × 3` (full / `16×16`) | Baked FP16 All-LOD (12-fetch) | 0.155 / 0.165 ms | ~11 ns/c (0.006 ms) | 0 | 1.577 / 1.580 ms | 0 / 64.0 KiB | 544 KiB (2 banks) |
 | `2,048 × 1` (unified build, 30f) | CPU | 4.642 ms | 3.22 / 14.99 / 4.52 ns | 2.184 ms | n/a (timer off) | **8,192** / 256 KiB | 16.0 MiB (CPU+GPU) |
-| `2,048 × 1` (unified build, 30f) | Baked FP16 (24-fetch) | **0.149 ms** (31×) | 14.2 ns/c (0.029 ms) | 0 | n/a (timer off) | **0** / 256 KiB | 544 KiB (0 CPU) |
+| `2,048 × 1` (unified build, 30f) | Baked FP16 (24-fetch) | **0.149 ms** (31×) | 14.2 ns/c (0.029 ms) | 0 | n/a (timer off) | **0** / 256 KiB | 544 KiB (2 banks) |
 
 High-count Baked FP16 scaling (1 pass, full viewport, `--cull 0`, RTX 4080; `4,096` row measured on pre-unification `4,096`-cap build):
 
@@ -762,21 +770,21 @@ High-count Baked FP16 scaling (1 pass, full viewport, `--cull 0`, RTX 4080; `4,0
 
 Sustained `requestAnimationFrame` wall frame time (`--disable-gpu-vsync`, 60 warm-up + 120 measured frames per window, ABBA forward + reverse order at `512 × 3`, `--cull 0`; measured on the pre-unification `2048 × 64` / `4,096`-cap build):
 
-| Workload (`Chars × Passes`) | Path / LOD | Mean wall ms (ABBA fwd / rev) | FPS | WASM CPU skeletal prep | Palette up / Inst up | Resident skin mem |
+| Workload (`Chars × Passes`) | Path / LOD | Mean wall ms (ABBA fwd / rev) | FPS | WASM CPU skeletal prep | Palette up / Inst up | Standalone path storage |
 | :--- | :--- | ---: | ---: | :--- | ---: | ---: |
 | `512 × 1` (full) | CPU | 7.22 ms | 138.5 | 0.755 ms (`0.060 + 0.270 + 0.340 + 0.085`) | 2,048 / 64 KiB | 4.0 MiB (pre-unify) |
-| `512 × 1` (full) | Baked FP32 (24-fetch) | 9.42 ms | 106.2 | 0.015 ms (29 ns/c) | 0 / 64 KiB | 1,088 KiB |
-| `512 × 1` (full) | Baked FP16 (24-fetch) | 6.27 ms | 159.5 | 0.005 ms (10 ns/c) | 0 / 64 KiB | 544 KiB |
-| `512 × 1` (full) | Baked FP16 Mixed (50/50) | 5.79 ms | 172.8 | 0.010 ms (20 ns/c) | 0 / 64 KiB | 544 KiB |
-| `512 × 1` (full) | Baked FP16 All-LOD (12-fetch) | **5.04 ms** | **198.3** | 0.015 ms (29 ns/c) | 0 / 64 KiB | 544 KiB |
+| `512 × 1` (full) | Baked FP32 (24-fetch) | 9.42 ms | 106.2 | 0.015 ms (29 ns/c) | 0 / 64 KiB | 1,088 KiB (2 banks) |
+| `512 × 1` (full) | Baked FP16 (24-fetch) | 6.27 ms | 159.5 | 0.005 ms (10 ns/c) | 0 / 64 KiB | 544 KiB (2 banks) |
+| `512 × 1` (full) | Baked FP16 Mixed (50/50) | 5.79 ms | 172.8 | 0.010 ms (20 ns/c) | 0 / 64 KiB | 544 KiB (2 banks) |
+| `512 × 1` (full) | Baked FP16 All-LOD (12-fetch) | **5.04 ms** | **198.3** | 0.015 ms (29 ns/c) | 0 / 64 KiB | 544 KiB (2 banks) |
 | `512 × 3` (full, ABBA) | CPU | **15.10 ms** (`15.30 / 14.89`) | 66.2 | ~0.680 ms (`sample+FK+pal+flush`) | 2,048 / 64 KiB | 4.0 MiB (pre-unify) |
-| `512 × 3` (full, ABBA) | Baked FP32 (24-fetch) | 18.52 ms (`19.29 / 17.75`) | 54.0 | 0.012 ms | 0 / 64 KiB | 1,088 KiB |
-| `512 × 3` (full, ABBA) | Baked FP16 (24-fetch) | 18.89 ms (`19.56 / 18.21`) | 52.9 | 0.008 ms | 0 / 64 KiB | 544 KiB |
-| `512 × 3` (full, ABBA) | Baked FP16 Mixed (50/50) | 16.95 ms (`17.79 / 16.10`) | 59.0 | 0.008 ms | 0 / 64 KiB | 544 KiB |
-| `512 × 3` (full, ABBA) | Baked FP16 All-LOD (12-fetch) | **14.96 ms** (`15.38 / 14.54`) | **66.8** | 0.010 ms | 0 / 64 KiB | 544 KiB |
-| `1,024 × 1` (full) | Baked FP16 24-fetch → All-LOD | 12.96 → **9.89 ms** (−23.7%) | 77.2 → **101.1** | 0.015–0.020 ms (15–20 ns/c) | 0 / 128 KiB | 544 KiB |
-| `2,048 × 1` (full) | Baked FP16 24-fetch → All-LOD | 25.14 → **19.32 ms** (−23.2%) | 39.8 → **51.8** | 0.030–0.035 ms (15–17 ns/c) | 0 / 256 KiB | 544 KiB |
-| `4,096* × 1` (full) | Baked FP16 24-fetch → All-LOD | 50.03 → **38.29 ms** (−23.5%) | 20.0 → **26.1** | 0.075–0.145 ms (18–35 ns/c) | 0 / 512 KiB | 544 KiB |
+| `512 × 3` (full, ABBA) | Baked FP32 (24-fetch) | 18.52 ms (`19.29 / 17.75`) | 54.0 | 0.012 ms | 0 / 64 KiB | 1,088 KiB (2 banks) |
+| `512 × 3` (full, ABBA) | Baked FP16 (24-fetch) | 18.89 ms (`19.56 / 18.21`) | 52.9 | 0.008 ms | 0 / 64 KiB | 544 KiB (2 banks) |
+| `512 × 3` (full, ABBA) | Baked FP16 Mixed (50/50) | 16.95 ms (`17.79 / 16.10`) | 59.0 | 0.008 ms | 0 / 64 KiB | 544 KiB (2 banks) |
+| `512 × 3` (full, ABBA) | Baked FP16 All-LOD (12-fetch) | **14.96 ms** (`15.38 / 14.54`) | **66.8** | 0.010 ms | 0 / 64 KiB | 544 KiB (2 banks) |
+| `1,024 × 1` (full) | Baked FP16 24-fetch → All-LOD | 12.96 → **9.89 ms** (−23.7%) | 77.2 → **101.1** | 0.015–0.020 ms (15–20 ns/c) | 0 / 128 KiB | 544 KiB (2 banks) |
+| `2,048 × 1` (full) | Baked FP16 24-fetch → All-LOD | 25.14 → **19.32 ms** (−23.2%) | 39.8 → **51.8** | 0.030–0.035 ms (15–17 ns/c) | 0 / 256 KiB | 544 KiB (2 banks) |
+| `4,096* × 1` (full) | Baked FP16 24-fetch → All-LOD | 50.03 → **38.29 ms** (−23.5%) | 20.0 → **26.1** | 0.075–0.145 ms (18–35 ns/c) | 0 / 512 KiB | 544 KiB (2 banks) |
 
 Key Stage A & B findings:
 

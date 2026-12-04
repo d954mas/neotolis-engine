@@ -267,10 +267,7 @@ static void stop_modules(void) {
     nt_entity_shutdown();
 }
 
-/* Bit 0: row-crossing (y0=0, y1=1, alpha=0.5) matches CPU lerp ref;
- * Bit 1: single-frame static clip (sample_count==1, y0=2, alpha=0) matches CPU ref;
- * Bit 2: forward loop wrap (0.90 + 0.30 -> 0.20 s) matches CPU lerp ref;
- * Bit 3: reverse playback + reverse wrap (0.10 - 0.25 -> 0.85 s) & non-looping reverse clamp to 0;
+/* Bits 0..3: row-crossing (y0=0,y1=1,a=0.5), static 1-frame (y0=2), forward wrap (0.9+0.3->0.2), reverse wrap+clamp (0.1-0.25->0.85/0).
  * Bit 4: all 4 instances batched into 1 instanced draw call. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static uint32_t run_bank_probe(nt_render_target_t target) {

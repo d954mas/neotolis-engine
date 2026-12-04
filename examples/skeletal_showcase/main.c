@@ -3337,14 +3337,6 @@ static bool baked_crowd_assets_ready(void) {
     return true;
 }
 
-static bool baked_crowd_ready(void) {
-    if (!baked_crowd_assets_ready()) {
-        return false;
-    }
-    const bool needs_banks = s_baked_crowd.play_mode != CROWD_PLAY_CPU && !(s_baked_crowd.count == 1 && s_baked_crowd.npc0_cpu);
-    return !needs_banks || knight_banks_ready();
-}
-
 static uint32_t s_baked_crowd_vis_idx[BAKED_CROWD_MAX_NPCS];
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -3583,7 +3575,7 @@ static void stress_prepare(void) {
         double sample_sec = 0.0;
         double fk_sec = 0.0;
         double pal_sec = 0.0;
-        /* Tiled stage loops keep working poses in L2 (132 KiB vs 2.06 MiB BSS) with 4 timer calls per 32-char tile. */
+        /* Tiled stage loops keep working poses in L2 (132 KiB vs 8.25 MiB BSS) with 4 timer calls per 32-char tile. */
         for (uint32_t base = 0; base < visible; base += STRESS_TILE) {
             const uint32_t n = (visible - base < STRESS_TILE) ? (visible - base) : STRESS_TILE;
             const double t0 = nt_time_now();
@@ -3871,7 +3863,7 @@ static void frame(void) {
     if (stress_active) {
         scene_ready = stress_ready() && s_stress_frame.ready;
     } else if (baked_crowd_active) {
-        scene_ready = baked_crowd_ready() && s_baked_crowd.ready;
+        scene_ready = s_baked_crowd.ready;
     }
     const bool frames_ready = draw_stage && scene_ready;
 #ifndef NT_PLATFORM_WEB
