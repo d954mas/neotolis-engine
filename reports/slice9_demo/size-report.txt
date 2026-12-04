@@ -1,5 +1,5 @@
 # Size Report: slice9_demo (wasm-analysis-paired)
-# Commit: a2bcdc5
+# Commit: ae729ff
 
 ## WASM Section Sizes
 
@@ -93,7 +93,7 @@ libnt_material.a            3782 B
 libnt_material_comp.a       2118 B
 libnt_memory.a              1184 B
 libnt_mesh_comp.a           2042 B
-libnt_mesh_renderer.a       3500 B
+libnt_mesh_renderer.a       5358 B
 libnt_meshwire.a            3334 B
 libnt_meshwire_encoder.a    3520 B
 libnt_meshwire_stub.a        736 B
@@ -106,11 +106,11 @@ libnt_render.a              7724 B
 libnt_resource.a          213774 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a            8146 B
-libnt_skeletal_assets.a     3866 B
+libnt_skeletal_assets.a     3430 B
 libnt_skeletal_bank.a       3880 B
-libnt_skeletal_gpu.a        2636 B
+libnt_skeletal_gpu.a        2488 B
 libnt_skin_comp.a           2252 B
-libnt_skinned_mesh_renderer.a    5862 B
+libnt_skinned_mesh_renderer.a    2656 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         8748 B
 libnt_sprite_renderer.a    16182 B
@@ -126,7 +126,7 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2646000 B
+TOTAL (archives)         2644068 B
 
 ## Data Segments Summary
 
