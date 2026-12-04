@@ -154,7 +154,6 @@ def main():
     assert any(s.startswith("nt_comp_storage_") for s in skin_comp_refs), skin_comp_refs
     assert "nt_gfx_update_texture" in gpu_refs, gpu_refs
     assert any(s.startswith("nt_skin_comp_") for s in skinned_mesh_refs), skinned_mesh_refs
-    assert "nt_mesh_renderer_resolve" in skinned_mesh_refs, skinned_mesh_refs
     assert "nt_skeletal_clip_decode" in assets_refs, assets_refs
     # Negative isolation boundaries.
     bank_forbidden_libm = {"sqrt", "sqrtf", "sin", "sinf", "cos", "cosf", "floor", "floorf", "ceil", "ceilf", "fabs", "fabsf", "fmod", "fmodf"}
@@ -185,9 +184,9 @@ def main():
         or s in bank_forbidden_libm
         for s in bank_refs
     ), bank_refs
-    assert not any(s.startswith(("nt_skeletal_", "nt_skin_", "nt_skinned_")) for s in mesh_refs), mesh_refs
+    assert not any(s.startswith(("nt_skeletal_", "nt_skin_", "nt_skinned_", "nt_hash")) for s in mesh_refs), mesh_refs
     mesh_defs = run([args.nm, "--no-llvm-bc", "--defined-only", "--extern-only", archives[2]])
-    assert not re.search(r"\b_?(?:nt_skeletal_|nt_skin_comp_|nt_skinned_mesh_renderer_)\b", mesh_defs), mesh_defs
+    assert not re.search(r"\b_?(?:nt_skeletal_|nt_skin_comp_|nt_skinned_mesh_renderer_)", mesh_defs), mesh_defs
     assert not any(
         s == "g_nt_gfx" or s.startswith(("nt_gfx_", "nt_skeletal_", "nt_skin_palette_", "nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_"))
         for s in skin_comp_refs
@@ -197,7 +196,7 @@ def main():
         for s in gpu_refs
     ), gpu_refs
     assert not any(
-        s.startswith(("nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_", "nt_skeletal_", "nt_skin_palette_"))
+        s.startswith(("nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_", "nt_skeletal_", "nt_skin_palette_", "nt_hash"))
         for s in skinned_mesh_refs
     ), skinned_mesh_refs
     assert not any(

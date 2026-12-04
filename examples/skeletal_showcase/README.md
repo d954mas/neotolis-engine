@@ -635,9 +635,9 @@ Emscripten 7.0.0, `Release`, no LTO, `NT_ASSERT_MODE=1` TRAP,
 | :--- | :--- | ---: | ---: | ---: | :--- |
 | `skeletal_none` | ordinary `nt_mesh_renderer` baseline | 15,650 B | 7,940 B | — | all `nt_skeletal*`, `nt_skin_*`, `nt_skinned_*`, `draw*_skinned` |
 | `skeletal_cpu` | headless `nt_skeletal` only | 16,730 B | 8,020 B | (no gfx/renderer) | `nt_resource_*`, `nt_gfx_*`, `nt_mesh_renderer_*`, `skeletal_assets/gpu/bank`, `skin_comp` |
-| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,778 B | 11,865 B | **+8,128 B / +3,925 B** | `nt_skeletal_bank_*` |
-| `skeletal_baked_render` | bank + skinned renderer (no CPU mix/GPU) | 23,176 B | 11,576 B | **+7,526 B / +3,636 B** | `nt_skeletal_gpu_*`, `nt_skeletal_assets_*`, `mix`/`override`/`clip_decode` |
-| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 26,640 B | 13,315 B | **+10,990 B / +5,375 B** | — |
+| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,113 B | 11,521 B | **+7,463 B / +3,581 B** | `nt_skeletal_bank_*` |
+| `skeletal_baked_render` | bank + skinned renderer (no CPU mix/GPU) | 22,511 B | 11,228 B | **+6,861 B / +3,288 B** | `nt_skeletal_gpu_*`, `nt_skeletal_assets_*`, `mix`/`override`/`clip_decode` |
+| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 25,975 B | 12,975 B | **+10,325 B / +5,035 B** | — |
 
 The table retains activators, `deactivate`, view getters, `restore_gpu`,
 `nt_skinned_mesh_renderer_draw_list`, and `nt_mesh_renderer_draw_skinned`

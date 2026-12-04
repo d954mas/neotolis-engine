@@ -16,7 +16,6 @@ nt_add_module(nt_mesh_renderer LOG_DOMAIN "mesh_renderer"
 target_link_libraries(nt_mesh_renderer PUBLIC
     nt_core nt_render nt_entity nt_transform_comp nt_mesh_comp nt_material_comp nt_drawable_comp nt_material nt_resource
 )
-target_link_libraries(nt_mesh_renderer PRIVATE nt_hash)
 # Note: nt_gfx linkage provided by consumer (game links nt_gfx, tests link nt_gfx_fake)
 
 # Additive ECS skinned-list adapter layered on nt_mesh_renderer + nt_skin_comp.
@@ -27,7 +26,6 @@ nt_add_module(nt_skinned_mesh_renderer LOG_DOMAIN "skinned_mesh_renderer"
 target_link_libraries(nt_skinned_mesh_renderer PUBLIC
     nt_mesh_renderer nt_skin_comp
 )
-target_link_libraries(nt_skinned_mesh_renderer PRIVATE nt_hash)
 # Note: nt_gfx linkage provided by consumer (game links nt_gfx, tests link nt_gfx_fake)
 
 nt_add_module(nt_text_renderer LOG_DOMAIN "text_renderer"

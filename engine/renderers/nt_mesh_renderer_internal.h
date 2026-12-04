@@ -7,6 +7,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* Precomputed XXH32("u_skin_matrices", 15, 0) -- avoids per-draw hashing and
+ * NT_HASH_LABELS locking/allocation on the draw hot path while keeping direct
+ * nt_mesh_renderer_draw_skinned init-free. */
+#define NT_MESH_RENDERER_SKIN_NAME_HASH UINT32_C(0xCC5434D6)
+
 /* Internal to engine/renderers/ -- shared by nt_mesh_renderer,
  * nt_mesh_renderer_draw_skinned, and nt_skinned_mesh_renderer. */
 typedef struct {

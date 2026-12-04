@@ -2250,7 +2250,7 @@ static void stress_declare_controls(void) {
             nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
             (void)snprintf(text, sizeof text, "FK:     %.3f ms (%.1f ns/j)", s_stress_scene.fk_ms, fk_ns);
             nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
-            (void)snprintf(text, sizeof text, "Pal:    %.3f ms (%.1f ns/e)", s_stress_scene.palette_ms, pal_ns);
+            (void)snprintf(text, sizeof text, "Palette + instance packing: %.3f ms (%.1f ns/e)", s_stress_scene.palette_ms, pal_ns);
             nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
             (void)snprintf(text, sizeof text, "Flush:  %.3f ms", s_stress_scene.flush_ms);
             nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
@@ -2876,6 +2876,15 @@ static bool stress_ready(void) {
         !nt_resource_is_ready(s_texture_resource[RIG_KNIGHT]) || !nt_gfx_program_ready(s_skin_program.program)) {
         return false;
     }
+    const nt_skeletal_skeleton_t *skel = s_stress_scene.skel;
+    const nt_skeletal_clip_t *clip = s_stress_scene.clip;
+    const nt_skin_binding_t *body_skin = s_stress_scene.body_skin;
+    const nt_skin_binding_t *clothes_skin = s_stress_scene.clothes_skin;
+    /* Verify rig/clip/binding compatibility and workspace bounds before sampling into fixed-size tile buffers. */
+    if (skel->joint_count > SKELETAL_SHOWCASE_MAX_JOINTS || clip->joint_count != skel->joint_count || clip->rig_compat_id.value != skel->rig_compat_id.value ||
+        body_skin->rig_compat_id.value != skel->rig_compat_id.value || clothes_skin->rig_compat_id.value != skel->rig_compat_id.value) {
+        return false;
+    }
     for (uint32_t m = 0; m < KNIGHT_MESH_COUNT; ++m) {
         if (!nt_resource_is_ready(knight_mesh_resource(m))) {
             return false;
@@ -3218,7 +3227,7 @@ static void frame(void) {
         const double vf = s_stress_scene.vis_frames > 0U ? (double)s_stress_scene.vis_frames : 1.0;
         const double gpu_avg = s_stress_scene.gpu_samples > 0U ? s_stress_scene.sum_gpu_ms / (double)s_stress_scene.gpu_samples : -1.0;
         (void)printf("[stress] chars=%d passes=%d cull=%d small_vp=%d visible=%u culled=%u draws=%u instances=%u palettes=%u upload_bytes=%u occ=%.1f%% sample_ns_j=%.2f fk_ns_j=%.2f "
-                     "pal_ns_e=%.2f flush_ms=%.3f gpu_ms=%.3f gpu_samples=%u\n",
+                     "pal_pack_ns_e=%.2f flush_ms=%.3f gpu_ms=%.3f gpu_samples=%u\n",
                      s_stress_scene.count, s_stress_scene.passes, (int)s_stress_scene.culling, (int)s_stress_scene.viewport_small, s_stress_scene.visible, s_stress_scene.culled, s_stress_scene.draws,
                      s_stress_scene.instances, s_stress_scene.palettes, s_stress_scene.upload_bytes, (double)s_stress_scene.occupancy_pct, s_stress_scene.sum_sample_ns_j / vf,
                      s_stress_scene.sum_fk_ns_j / vf, s_stress_scene.sum_pal_ns_e / vf, s_stress_scene.sum_flush_ms / mf, gpu_avg, s_stress_scene.gpu_samples);

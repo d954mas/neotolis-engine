@@ -4,7 +4,6 @@
 #include "core/nt_assert.h"
 #include "drawable_comp/nt_drawable_comp.h"
 #include "graphics/nt_gfx.h"
-#include "hash/nt_hash.h"
 #include "material/nt_material.h"
 #include "material_comp/nt_material_comp.h"
 #include "mesh_comp/nt_mesh_comp.h"
@@ -16,13 +15,11 @@
 
 static struct {
     nt_instance_layout_t layout;
-    uint32_t skin_name_hash;
 } s_skinned_mesh_renderer; /* layout.id != 0 between init and shutdown */
 
 void nt_skinned_mesh_renderer_init(void) {
     NT_ASSERT(s_skinned_mesh_renderer.layout.id == 0);
     s_skinned_mesh_renderer.layout = nt_gfx_make_instance_layout(&nt_skinned_mesh_instance_layout);
-    s_skinned_mesh_renderer.skin_name_hash = nt_hash32_str("u_skin_matrices").value;
 }
 
 void nt_skinned_mesh_renderer_shutdown(void) { memset(&s_skinned_mesh_renderer, 0, sizeof(s_skinned_mesh_renderer)); }
@@ -54,7 +51,7 @@ void nt_skinned_mesh_renderer_draw_list(uint32_t stream, const nt_render_item_t 
     const nt_drawable_comp_view_t drawable_view = nt_drawable_comp_view();
     const nt_skin_comp_view_t skin_view = nt_skin_comp_view();
     nt_mesh_draw_t draw = {.instance_layout = s_skinned_mesh_renderer.layout, .instances = nt_gfx_frame_buffer(stream)};
-    nt_gfx_texture_binding_t skin = {.name = {.value = s_skinned_mesh_renderer.skin_name_hash}, .sampler = NT_SAMPLER_DEFAULT};
+    nt_gfx_texture_binding_t skin = {.name = {.value = NT_MESH_RENDERER_SKIN_NAME_HASH}, .sampler = NT_SAMPLER_DEFAULT};
     for (uint32_t run_start = 0, run_end = 0; run_start < count; run_start = run_end) {
         const nt_entity_t leader = {.id = items[run_start].entity};
         skin.texture = nt_skin_comp_handle(leader)->texture;
