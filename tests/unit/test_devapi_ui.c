@@ -347,6 +347,19 @@ static void test_click_string_id_lands_at_device_center(void) {
     TEST_ASSERT_TRUE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
 }
 
+/* ui.move puts the mouse where ui.click would press, with no button: a hover. */
+static void test_move_lands_at_device_center_without_button(void) {
+    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"ui.move\",\"params\":{\"id\":\"widget\"}}"));
+    TEST_ASSERT_EQUAL_INT(1, cJSON_GetObjectItemCaseSensitive(ok_result(root), "queued")->valueint);
+    cJSON_Delete(root);
+    advance();
+    nt_pointer_t *slot = inject_slot();
+    TEST_ASSERT_NOT_NULL(slot);
+    TEST_ASSERT_TRUE(near_eq(slot->x, DEVICE_CENTER_X));
+    TEST_ASSERT_TRUE(near_eq(slot->y, DEVICE_CENTER_Y));
+    TEST_ASSERT_FALSE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
+}
+
 /* ---- ui.click {x,y} Y-up flip — THE original-bug regression ---- */
 
 /* Feed the node's Y-up bounds CENTER straight into ui.click({x,y}); after the one documented
@@ -653,6 +666,7 @@ int main(void) {
     RUN_TEST(test_drag_lands_exactly_on_to);
     RUN_TEST(test_drag_huge_span_moves_stay_finite);
     RUN_TEST(test_scroll_preflights_both_entries);
+    RUN_TEST(test_move_lands_at_device_center_without_button);
     RUN_TEST(test_drag_frames_over_cap_bad_params);
     RUN_TEST(test_drag_at_cap_reserves_whole);
     RUN_TEST(test_drag_over_reserve_no_partial_inject);

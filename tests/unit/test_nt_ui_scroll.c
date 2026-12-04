@@ -43,10 +43,13 @@ static const nt_ui_scroll_style_t s_physics_style = {
 
 static void arb_scene_reset(void);
 
+static int s_rv_axis = 1; /* reveal tests: the axis along the items (1: rows) */
+
 void setUp(void) {
     nt_test_assert_install();
     ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
     arb_scene_reset();
+    s_rv_axis = 1;
 }
 
 void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }
@@ -320,7 +323,6 @@ static void test_scroll_childoffset_from_our_pos(void) {
  * columns), padding 10 before and after: item i spans [10 + 100 i, 110 + 100 i) of a 1020 px content, so the last
  * offset is -820. Across, the items sit past a 50 px padding: past the view on the axis that does not scroll. ---- */
 #define REVEAL_FLAGS (NT_UI_SCROLL_FLAG_REVEAL | NT_UI_SCROLL_FLAG_REVEAL_ROW)
-static int s_rv_axis = 1;
 
 static void reveal_frame(nt_pointer_t *p, const nt_ui_scroll_style_t *style) {
     const bool y = s_rv_axis == 1;
@@ -481,6 +483,18 @@ static void test_scroll_reveal_from_where_headed(void) {
     reveal_frame(&p, &style);
     reveal_state()->target[1] = -600.0F; /* a wheel ease on its way down, item 0 still shows */
     TEST_ASSERT_TRUE(ui_fx_float_near(reveal_item(&p, &style, 0U, NT_UI_REVEAL_NEAREST, 0.0F), -10.0F, 0.5F));
+}
+
+/* nt_ui_scroll_to before the container's first declaration lands once it has a layout, as a reveal does. */
+static void test_scroll_to_before_declaration(void) {
+    nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
+    style.wheel_ease_speed = 0.0F;
+    nt_pointer_t p = {0};
+    nt_ui_scroll_to(s_fx.ctx, SCROLL_ID, 0.0F, -300.0F);
+    for (int f = 0; f < 3; ++f) {
+        reveal_frame(&p, &style);
+    }
+    TEST_ASSERT_TRUE(ui_fx_float_near(reveal_state()->pos[1], -300.0F, 0.5F));
 }
 
 /* A reveal stops a fling, even of an item that already shows. */
@@ -3656,6 +3670,7 @@ int main(void) {
     RUN_TEST(test_scroll_reveal_user_wins);
     RUN_TEST(test_scroll_reveal_from_where_headed);
     RUN_TEST(test_scroll_reveal_stops_fling);
+    RUN_TEST(test_scroll_to_before_declaration);
     RUN_TEST(test_scroll_reveal_thumb_drops);
     RUN_TEST(test_scroll_empty_press_claims_report_no_hold);
     RUN_TEST(test_scrollbar_auto_only_on_overflow);

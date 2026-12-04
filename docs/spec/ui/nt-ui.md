@@ -643,7 +643,8 @@ mapping flip sign. The four-behavior feel model lives in `nt_ui_scroll_style_t`
 tunables: momentum/fling (exponential velocity decay by `friction`), overscroll
 rubber-band + critically-damped bounce-back (`rubber_band_c` / `bounce_speed`),
 smooth wheel (ease toward target by `wheel_ease_speed`, 0 = instant, no teleport),
-and animated `nt_ui_scroll_to`. Release-fling velocity is tracked over a time window,
+and animated `nt_ui_scroll_to` (callable any time, before the container's first declaration
+too). Release-fling velocity is tracked over a time window,
 not a per-frame delta: a moving frame blends toward the
 instantaneous sample, a zero-delta frame decays toward 0, so a fling survives pointer
 events arriving slower than the render loop instead of depending on release-frame parity.
@@ -732,8 +733,9 @@ and stops a fling (Android `RecyclerView`): the program takes the scroll. A newe
 A wheel also ends a `nt_ui_scroll_to` or reveal on its way and goes on from where the content is
 (browsers, Flutter), so the user's scroll wins. A reveal may be called any time, before the
 container's first declaration too. It scrolls that container alone, not a scroll nested in or
-around it; an element never declared inside it keeps the request waiting until a newer one
-replaces it.
+around it. An element declared nowhere keeps the request waiting until a newer one replaces it;
+one declared outside the container is a caller bug (Clay offers no cheap ancestry test, so the
+container scrolls to a meaningless offset).
 
 ## Virtual list
 

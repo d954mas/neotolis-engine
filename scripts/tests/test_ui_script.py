@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from tools.devapi.ui_script import _Runner
 
@@ -85,6 +86,24 @@ class UiScriptTests(unittest.TestCase):
         self.assertLess(client.frames, 10)  # at once: waiting does not make a step name one label
         self.run_script("click @204 2\n", client)
         self.assertEqual([{"x": 25, "y": 30}], client.clicks)
+
+    def test_a_second_click_on_a_label_waits_out_the_double_click_time(self):
+        # The host takes two clicks on one item as a double-click wherever it moved: the label moves after the click.
+        client = FakeClient(["a", "b"])
+
+        def click_and_swap(at, hold=None, ctx=None):
+            client.clicks.append(at)
+            client.nodes[0]["text"], client.nodes[1]["text"] = client.nodes[1]["text"], client.nodes[0]["text"]
+            return {}
+
+        client.ui_click = click_and_swap
+        sleeps = []
+        with mock.patch("tools.devapi.ui_script.time.sleep", lambda d: sleeps.append((len(client.clicks), d))):
+            self.run_script("click b\nclick b\nclick a\n", client)
+        self.assertEqual([{"x": 25, "y": 30}, {"x": 25, "y": 10}, {"x": 25, "y": 10}], client.clicks)
+        self.assertEqual(1, len(sleeps))
+        self.assertEqual(1, sleeps[0][0])  # before the second click on b, not before a's click where b was
+        self.assertGreater(sleeps[0][1], 0.4)
 
 
 if __name__ == "__main__":

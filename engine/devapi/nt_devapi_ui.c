@@ -311,6 +311,25 @@ static bool cmd_ui_click(const cJSON *params, cJSON *result, nt_devapi_error *er
     return true;
 }
 
+/* ui.move: resolve id|{x,y} center -> MOVE there, no button: a hover. */
+static bool cmd_ui_move(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
+    nt_ui_context_t *ctx = resolve_ctx(params, err);
+    if (ctx == NULL) {
+        return false;
+    }
+    float cx;
+    float cy;
+    if (!resolve_target(params, "id", ctx, &cx, &cy, err)) {
+        return false;
+    }
+    if (!nt_devapi_input_sched_can_reserve(1U)) {
+        return nt_devapi_fail(err, "ui.move: inject schedule overflow");
+    }
+    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = cx, .y = cy, .buttons = 0}}, 0);
+    devapi_add_number(result, "queued", 1.0);
+    return true;
+}
+
 /* ui.scroll: resolve id|{x,y} center -> MOVE there + wheel(dx,dy) notches via the inject path
    (reuse the positioned input.wheel form). Whole-or-nothing: MOVE + wheel reserved together. */
 static bool cmd_ui_scroll(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
@@ -422,6 +441,13 @@ static const nt_devapi_command k_ui_cmds[] = {
         .params_shape = "{id:string|{x,y}, hold?:number, ctx?:string}",
         .result_shape = "{queued:number}",
         .fn = cmd_ui_click,
+    },
+    {
+        .method = "ui.move",
+        .summary = "resolve id (or Y-up {x,y}, origin bottom-left) -> element center -> synthetic mouse move there, no button: a hover (fire-and-forget)",
+        .params_shape = "{id:string|{x,y}, ctx?:string}",
+        .result_shape = "{queued:number}",
+        .fn = cmd_ui_move,
     },
     {
         .method = "ui.scroll",

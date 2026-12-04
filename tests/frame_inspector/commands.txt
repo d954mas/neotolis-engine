@@ -16,9 +16,11 @@ key down
 key down
 expect selected=@205 back=3
 
-# A toggle is a jump; with draws only, a row click selects in place and is a jump too.
+# A toggle is a jump; with draws only, a row click selects in place and is a jump too. Esc is a key only while a
+# filter is on.
+expect "keys!~Esc: clear filters"
 click draws
-expect draws=1 back=4
+expect draws=1 back=4 "keys~Esc: clear filters"
 click @233
 expect selected=@233 back=5
 
@@ -51,8 +53,8 @@ key shift+down
 key shift+down
 expect selected=@209 anchor=@204
 
-# One edit of the find box is one jump. Esc in the box only leaves it (the box owns the keys); the next Esc clears
-# the filters as a jump, and Back brings the text back.
+# Typing in the find box is one jump while the place stays where the typing left it. Esc in the box only leaves it
+# (the box owns the keys); the next Esc clears the filters as a jump, and Back brings the text back.
 key esc
 click "find text"
 type sprite
@@ -60,18 +62,28 @@ type _vi
 expect find=sprite_vi back=12
 key esc
 expect find=sprite_vi back=12
-# The box lost the keys: a new edit is a new jump.
+# The box lost the keys, the place did not change: more typing continues the jump.
 click sprite_vi
 key end
 type x
-expect find=sprite_vix back=13
+expect find=sprite_vix back=12
+# Any other change of place ends it, a step too, and coming back to its place starts none: then typing is a new jump.
+key esc
+key alt+left
+expect find= back=11
+key alt+right
+expect find=sprite_vix back=12
+click sprite_vix
+key end
+type y
+expect find=sprite_vixy back=13
 key esc
 key esc
 expect find= back=14
 key alt+left
-expect find=sprite_vix
+expect find=sprite_vixy
 key alt+left
-expect find=sprite_vi
+expect find=sprite_vix
 key alt+left
 expect find= draws=0 back=11
 key alt+left

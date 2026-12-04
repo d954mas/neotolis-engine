@@ -94,7 +94,7 @@ void nt_ui_scroll_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
 void nt_ui_scroll_end(nt_ui_context_t *ctx);
 
 /* Set the target offset (Clay sign: negative = down/right) and ease there; a wheel on the container ends it.
- * No-op if the container's state cell does not yet exist (call after first declaration). */
+ * Callable any time, before the container's first declaration too. */
 void nt_ui_scroll_to(nt_ui_context_t *ctx, uint32_t id, float x, float y);
 /* Scrolls container `id` so element `element_id`, declared inside it, shows whole with `margin` px clear of
  * each edge (less where the container has no room), on the axes the container scrolls, easing as
@@ -102,7 +102,8 @@ void nt_ui_scroll_to(nt_ui_context_t *ctx, uint32_t id, float x, float y);
  * the first time this frame has it from the next), then aims once by last frame's layout and stops a fling.
  * A newer reveal or nt_ui_scroll_to replaces a waiting one; a drag, a thumb or a wheel on the container drops
  * it. Callable any time, before the container's first declaration too. It scrolls `id` alone, not a scroll
- * nested in or around it; an element never declared inside it keeps the request waiting. */
+ * nested in or around it. An element declared nowhere keeps the request waiting; one declared outside the
+ * container is a caller bug (the container scrolls to a meaningless offset). */
 void nt_ui_scroll_reveal(nt_ui_context_t *ctx, uint32_t id, uint32_t element_id, nt_ui_reveal_t align, float margin);
 
 #ifdef NT_TEST_ACCESS

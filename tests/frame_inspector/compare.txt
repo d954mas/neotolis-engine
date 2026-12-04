@@ -22,7 +22,7 @@ click "... 3 same requests"
 click "showing what differs"
 # A zero is no link: hovering it says nothing.
 hover 0 1 row "renderer drops"
-absent "click:"
+expect "hint!~click:"
 click "showing all"
 
 # B on the base frame clears the base.

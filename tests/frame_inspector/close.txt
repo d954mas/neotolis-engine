@@ -1,0 +1,10 @@
+# Closing a file clears Back/Forward and ends a run of frame steps: the next step is a new jump Back returns from.
+expect page=frames frame=0 back=0
+key ctrl+right
+expect frame=1 back=1
+click x 2
+expect frame=1 back=0
+key ctrl+left
+expect frame=0 back=1
+key alt+left
+expect frame=1

@@ -12,6 +12,8 @@
 #include "ui/nt_ui_internal.h"
 #include "ui/nt_ui_state.h"
 
+_Static_assert(sizeof(nt_ui_scroll_state_t) <= NT_UI_STATE_PAYLOAD_MAX, "nt_ui_scroll_state_t rides one nt_ui_state cell");
+
 const nt_ui_widget_def_t NT_UI_SCROLL_DEF = {
     .name = "nt_scroll",
     .pill_color = 0xFF40C0B0U,
@@ -842,7 +844,6 @@ static void scroll_reveal_apply(nt_ui_scroll_state_t *s, const nt_ui_scroll_styl
     float lo[2] = {0.0F, 0.0F};
     float len[2] = {0.0F, 0.0F};
     if ((s->flags & NT_UI_SCROLL_FLAG_REVEAL_ROW) != 0U) {
-        NT_ASSERT(rows != NULL && "nt_ui_vlist_reveal: id is a scroll, not a vlist");
         if (rows->count == 0U) {
             return; /* waits for rows */
         }
@@ -934,10 +935,13 @@ void nt_ui_internal_scroll_begin(nt_ui_context_t *ctx, const nt_ui_element_data_
     if (thumb_drag) {
         wheel[s->bar_axis - 1U] = 0.0F; /* the thumb holds this axis */
     }
-    if (dragging || thumb_drag || wheel[0] != 0.0F || wheel[1] != 0.0F) {
-        s->flags &= (uint8_t)~(NT_UI_SCROLL_FLAG_REVEAL | NT_UI_SCROLL_FLAG_REVEAL_ROW); /* the user's scroll wins */
-    } else if ((s->flags & (NT_UI_SCROLL_FLAG_REVEAL | NT_UI_SCROLL_FLAG_REVEAL_ROW)) != 0U) {
-        scroll_reveal_apply(s, style, &cbb, content, container, rows);
+    if ((s->flags & (NT_UI_SCROLL_FLAG_REVEAL | NT_UI_SCROLL_FLAG_REVEAL_ROW)) != 0U) {
+        NT_ASSERT(((s->flags & NT_UI_SCROLL_FLAG_REVEAL_ROW) == 0U || rows != NULL) && "nt_ui_vlist_reveal: id is a scroll, not a vlist");
+        if (dragging || thumb_drag || wheel[0] != 0.0F || wheel[1] != 0.0F) {
+            s->flags &= (uint8_t)~(NT_UI_SCROLL_FLAG_REVEAL | NT_UI_SCROLL_FLAG_REVEAL_ROW); /* the user's scroll wins */
+        } else {
+            scroll_reveal_apply(s, style, &cbb, content, container, rows);
+        }
     }
 
     scroll_integrate(s, wheel, ctx->frame_dt, content, container, style, dragging);
@@ -976,10 +980,7 @@ void nt_ui_scroll_to(nt_ui_context_t *ctx, uint32_t id, float x, float y) {
     NT_ASSERT(ctx != NULL && "nt_ui_scroll_to: ctx must be non-NULL");
     NT_ASSERT(id != 0U && "nt_ui_scroll_to: id must be non-zero");
     NT_ASSERT(isfinite(x) && isfinite(y) && "nt_ui_scroll_to: target must be finite");
-    nt_ui_scroll_state_t *s = (nt_ui_scroll_state_t *)nt_ui_state_find(ctx, id);
-    if (s == NULL) {
-        return; /* container not yet declared this run; caller scrolls after first frame */
-    }
+    nt_ui_scroll_state_t *s = scroll_cell(ctx, id);
     s->target[0] = x;
     s->target[1] = y;
     s->flags = (uint8_t)((s->flags | NT_UI_SCROLL_FLAG_SCROLL_TO) & ~(NT_UI_SCROLL_FLAG_REVEAL | NT_UI_SCROLL_FLAG_REVEAL_ROW)); /* the newest request wins */

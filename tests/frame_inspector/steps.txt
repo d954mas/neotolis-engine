@@ -16,3 +16,17 @@ expect selected=@664
 # A binding's modifiers are held exactly: Ctrl+Down is no step.
 key ctrl+down
 expect selected=@664
+# A node the raw order hides stands before its first record: Down selects that record, Up the record before it.
+key esc
+click logical
+expect view=logical draws=0
+key home
+click "  game calls"
+click "raw order"
+expect view=raw selected="game calls"
+key down
+expect selected=@195
+key alt+left
+expect selected="game calls"
+key up
+expect selected=@194

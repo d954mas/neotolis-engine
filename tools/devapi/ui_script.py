@@ -10,16 +10,17 @@ One step per line; a line that starts with # is a comment; "quotes" keep spaces 
                            more than one left fails, unless N picks the N-th (from 1) in tree order
   dbl TEXT [N] [row R] [col C]     a double-click on it
   hover TEXT [N] [row R] [col C]   move the mouse over it
-  see TEXT [N] [row R] [col C]     exactly N (default 1) visible labels match, and they hold still
+  see TEXT [N] [row R] [col C]     exactly N (default 1) visible labels match, and the N-th holds still
   absent TEXT              no visible label is TEXT or starts with TEXT and a space
   key [alt+][ctrl+][shift+]NAME   press and release (NAME: a letter, left, right, up, down, enter, esc,
-                           backspace, home, end, pgup, pgdn, tab)
+                           backspace, home, end, pgdn)
   type TEXT                type ASCII text
   expect KEY=VALUE ...     each KEY of the host's state command (METHOD) equals VALUE; KEY~TEXT: contains TEXT;
                            KEY!~TEXT: does not contain it
 
 A label is found once it is visible (not clipped by a scrolling list) and its bounds held still for a frame (a list
-scrolls smoothly). Two clicks on one spot are two clicks: the second waits out the double-click time. The first
+scrolls smoothly). Two click steps on one label are two clicks: the second waits out the double-click time, since
+the host takes two clicks on one item within it as a double-click wherever the item moved. The first
 failing step ends the run with FILE:LINE and exit 1; launch options are tools/devapi/launch.py's (the host gets the
 arguments after --, and runs in its own directory: give it absolute paths).
 """
@@ -32,7 +33,7 @@ from . import launch
 from .client import DevApiClient
 
 _KEYS = {"left": "ARROW_LEFT", "right": "ARROW_RIGHT", "up": "ARROW_UP", "down": "ARROW_DOWN", "enter": "ENTER", "esc": "ESCAPE",
-         "backspace": "BACKSPACE", "home": "HOME", "end": "END", "pgup": "PAGE_UP", "pgdn": "PAGE_DOWN", "tab": "TAB"}
+         "backspace": "BACKSPACE", "home": "HOME", "end": "END", "pgdn": "PAGE_DOWN"}
 _MODS = {"alt": "LALT", "ctrl": "LCTRL", "shift": "LSHIFT"}
 _SETTLE = 120  # frames a label may take to show and stop moving
 _DOUBLE_CLICK_S = 0.5  # the hosts' double-click time
@@ -45,7 +46,7 @@ class _Runner:
         self.path = path
         self.state = state
         self.line = 0
-        self.last_click = (None, 0.0)  # (where, when) of the last click step
+        self.last_click = (None, 0.0)  # (which label, when the host took it) of the last click step
 
     def fail(self, message: str) -> None:
         raise AssertionError(f"{self.path}:{self.line}: {message}")
@@ -94,8 +95,8 @@ class _Runner:
         self.fail(why or f'label "{t["text"]}" still moves after {_SETTLE} frames')
 
     def move(self, at: dict) -> None:
-        """The mouse to a point of ui.tree's space: ui.scroll with no wheel maps it to the window as ui.click does."""
-        self.client.result("ui.scroll", {"id": at, "dx": 0, "dy": 0})
+        """The mouse to a point of ui.tree's space, with no button."""
+        self.client.result("ui.move", {"id": at})
 
     def aim(self, t: dict) -> dict:
         """Move the mouse onto the label, and its center once a frame later it is still there: a late resize of
@@ -131,13 +132,17 @@ class _Runner:
                 self.fail(f"{cmd} {t['text']}: unexpected word {word}")
         return t
 
-    def click(self, at: dict) -> None:
-        where, when = self.last_click
-        if where == at:  # a second click step on the spot is a click, not the second half of a double-click
+    def click(self, t: dict, at: dict) -> float:
+        """Clicks the label at `at`; returns when the click was sent."""
+        label = (t["text"], t["nth"], tuple(t["scope"]))
+        last, when = self.last_click
+        if last == label:  # a second click step on the label is a click, not the second half of a double-click
             time.sleep(max(0.0, when + _DOUBLE_CLICK_S + 0.05 - time.monotonic()))
+        sent = time.monotonic()
         self.client.ui_click(at)
-        self.last_click = (at, time.monotonic())
         self.client.wait_frames(3)  # press, release, then a frame that shows what the click did
+        self.last_click = (label, time.monotonic())  # once the host took it: the click lands a frame or two after the call
+        return sent
 
     def key(self, words: list) -> None:
         if len(words) != 1:
@@ -180,14 +185,14 @@ class _Runner:
             at = self.aim(t)
             if t["shift"]:  # held through the release, which is the click
                 self.client.key("LSHIFT", down=True)
-            self.click(at)
+            self.click(t, at)
             if t["shift"]:
                 self.client.key("LSHIFT", down=False)
                 self.client.wait_frames(1)
         elif cmd == "dbl":
-            at = self.aim(self.target(cmd, args, False))
-            self.click(at)
-            first = self.last_click[1]
+            t = self.target(cmd, args, False)
+            at = self.aim(t)
+            first = self.click(t, at)
             self.client.ui_click(at)
             if time.monotonic() - first > _DOUBLE_CLICK_S * 0.8:
                 self.fail(f"the two clicks took {time.monotonic() - first:.2f} s: the host is too slow for a double-click")

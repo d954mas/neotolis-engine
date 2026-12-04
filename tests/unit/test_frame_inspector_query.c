@@ -102,9 +102,17 @@ static void test_copy_text_lists_the_range_or_the_selection(void) {
     TEST_ASSERT_EQUAL_STRING_LEN("@224 ", out, 5);
     TEST_ASSERT_NOT_NULL(strstr(out, "\n  @680 ")); /* a GL call @224 caused */
 
-    char small[100];
-    TEST_ASSERT_LESS_THAN_UINT32(11, fi_copy_text(fr, 209, true, lo, hi, small, sizeof(small), &total));
+    char small[100]; /* the cut: a line too long for what is left ends with " ...", the records after it are left out */
+    const uint32_t cut = fi_copy_text(fr, 209, true, lo, hi, small, sizeof(small), &total);
+    TEST_ASSERT_LESS_THAN_UINT32(11, cut);
     TEST_ASSERT_EQUAL_UINT32(11, total);
+    TEST_ASSERT_LESS_THAN(sizeof(small), strlen(small) + 1U);
+    uint32_t cut_lines = 0;
+    for (const char *p = small; *p != '\0'; p++) {
+        cut_lines += *p == '\n' ? 1U : 0U;
+    }
+    TEST_ASSERT_EQUAL_UINT32(cut, cut_lines);
+    TEST_ASSERT_EQUAL_STRING(" ...\n", small + strlen(small) - 5U);
 }
 
 /* Every number summary prints has a key, and list KEY prints exactly the records it counts. */
@@ -291,6 +299,7 @@ static void test_compare_tells_what_differs(void) {
     }
     static fi_number_diff_t nd;
     fi_number_diff(a, b, &nd);
+    TEST_ASSERT_GREATER_THAN_UINT32(0, nd.count);
     for (uint32_t k = 0; k < nd.count; k++) { /* an operation's requests change only as their results do: one line */
         TEST_ASSERT_NOT_EQUAL(FI_Q_OP_ANY, nd.number[k].q.kind);
     }

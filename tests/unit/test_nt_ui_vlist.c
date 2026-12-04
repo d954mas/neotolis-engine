@@ -28,9 +28,12 @@
 alignas(NT_UI_ARENA_ALIGN) static uint8_t s_arena[NT_UI_TEST_ARENA_SIZE];
 static ui_walker_fixture_t s_fx;
 
+static bool s_rv_hard_edge; /* reveal tests: rubber_band_c 0 */
+
 void setUp(void) {
     nt_test_assert_install();
     ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
+    s_rv_hard_edge = false;
 }
 
 void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }
@@ -198,9 +201,7 @@ static nt_ui_vlist_range_t vlist_frame(nt_ui_axis_t axis, uint32_t count, float 
 }
 
 /* ---- reveal: a 200 px list, gap 4, rows of `extent` (stride extent + 4), instant ease; padding 8 before and 20
- * after the rows down, 12 and 16 across ---- */
-
-static bool s_rv_hard_edge;
+ * after the rows down, 12 and 24 across ---- */
 
 static float reveal_list_frame(nt_ui_axis_t axis, uint32_t count, float extent) {
     nt_pointer_t p = {0};
@@ -212,7 +213,7 @@ static float reveal_list_frame(nt_ui_axis_t axis, uint32_t count, float extent) 
         if (s_rv_hard_edge) {
             st.scroll.rubber_band_c = 0.0F;
         }
-        const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(VL_VIEW), CLAY_SIZING_FIXED(VL_VIEW)}, .padding = {.left = 12, .right = 16, .top = 8, .bottom = 20}}};
+        const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(VL_VIEW), CLAY_SIZING_FIXED(VL_VIEW)}, .padding = {.left = 12, .right = 24, .top = 8, .bottom = 20}}};
         const nt_ui_vlist_range_t r = nt_ui_vlist_begin(s_fx.ctx, NULL, VL_ID, count, extent, axis, &st, &decl);
         for (uint32_t i = r.first; i <= r.last && i < count; ++i) {
             const Clay_Sizing rs = (axis == NT_UI_AXIS_X) ? (Clay_Sizing){CLAY_SIZING_FIXED(extent), CLAY_SIZING_GROW(0)} : (Clay_Sizing){CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(extent)};
@@ -232,13 +233,14 @@ static bool reveal_waiting(void) {
 
 /* A row by index on either axis, padding and gap in the stride: asked before the list exists it waits for the
  * list's layout, then lands the next frame; asked before begin it lands that frame. 100 rows of 40: row r spans
- * [lead + 44 r, lead + 44 r + 40) of a 4424 px content (lead + 4396 + trail), so the last offset is -4224. */
+ * [lead + 44 r, lead + 44 r + 40) of a lead + 4396 + trail px content, so the last offset is that less the view. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) — inflated by the TEST_ASSERT macro expansion
 static void test_vlist_reveal_row(void) {
     static const nt_ui_axis_t k_axes[] = {NT_UI_AXIS_Y, NT_UI_AXIS_X};
     for (uint32_t k = 0; k < 2U; ++k) {
         const nt_ui_axis_t ax = k_axes[k];
         const float lead = (ax == NT_UI_AXIS_X) ? 12.0F : 8.0F;
+        const float last = lead + 4396.0F + ((ax == NT_UI_AXIS_X) ? 24.0F : 20.0F) - 200.0F;
         ui_walker_fixture_shutdown(&s_fx);
         ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
         nt_ui_vlist_reveal(s_fx.ctx, VL_ID, 50U, NT_UI_REVEAL_NEAREST, 0.0F);
@@ -255,7 +257,7 @@ static void test_vlist_reveal_row(void) {
         nt_ui_vlist_reveal(s_fx.ctx, VL_ID, 10U, NT_UI_REVEAL_CENTER, 0.0F);
         TEST_ASSERT_TRUE(fabsf(reveal_list_frame(ax, 100U, 40.0F) + (lead + 360.0F)) < 0.5F); /* row 10 centered */
         nt_ui_vlist_reveal(s_fx.ctx, VL_ID, 99U, NT_UI_REVEAL_CENTER, 0.0F);                  /* centered past the content's end: the last offset */
-        TEST_ASSERT_TRUE(fabsf(reveal_list_frame(ax, 100U, 40.0F) - -4224.0F) < 0.5F);
+        TEST_ASSERT_TRUE(fabsf(reveal_list_frame(ax, 100U, 40.0F) + last) < 0.5F);
         nt_ui_vlist_reveal(s_fx.ctx, VL_ID, 0U, NT_UI_REVEAL_NEAREST, 0.0F); /* behind: row 0's start at the near edge */
         TEST_ASSERT_TRUE(fabsf(reveal_list_frame(ax, 100U, 40.0F) + lead) < 0.5F);
         nt_ui_vlist_reveal(s_fx.ctx, VL_ID, 500U, NT_UI_REVEAL_NEAREST, 0.0F); /* past the end: the last row */

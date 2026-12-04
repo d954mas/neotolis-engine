@@ -16,14 +16,15 @@
  * - A toggle (a boxed word) changes how the page shows; a page button switches the page.
  * - Back (Alt+Left) returns to the place before every jump: a link, a page or frame switch, a selection by click or
  *   by D/P/Enter/Backspace, a filter change. A place is the page, the frame, the view, every filter, the selection
- *   and its Shift anchor. Steps through a list (Up/Down, PgUp/PgDn, Home/End) and folds are no jumps; a run of
- *   frame steps (Ctrl+Left/Right) is one jump.
+ *   and its Shift anchor. Steps through a list (Up/Down, PgUp/PgDn, Home/End) and folds are no jumps. A run of
+ *   frame steps (Ctrl+Left/Right), or of typing in the find box, is one jump; any other change of place ends it.
+ *   Closing a file clears Back and Forward.
  * - The status line says what a click on the hovered item does, else the keys of the page, from one key table.
  * --monkey drives random clicks, drags, wheel and keys for that long and prints the frame times. --devapi (devapi
  * builds with the ui and time groups; other builds exit with an error) lets a bot drive the window as a person does,
  * on the NT_DEVAPI_PORT port:
- * ui.tree finds items by the text they show, ui.click and input.* act, inspector.state answers with the place,
- * history and status line. The monkey's random clicks drop the side effects the UI asks for (dialog, clipboard,
+ * ui.tree finds items by the text they show, ui.click, ui.move and input.* act, inspector.state answers with the
+ * place, history and status line. The monkey's random clicks drop the side effects the UI asks for (dialog, clipboard,
  * closing a file); a bot gets them as a person does.
  * tools/devapi/ui_script.py runs the tests/frame_inspector scenarios this way.
  * Without a window, for scripts and agents: frame_inspector query FILE... [--frame INDEX] COMMAND [ARGS]
@@ -137,7 +138,8 @@ typedef enum { VIEW_LOGICAL, VIEW_RAW, VIEW_GL, VIEW_COUNT } view_t;
  * frame, its start and end state. */
 typedef enum { PAGE_FRAMES, PAGE_COMMANDS, PAGE_INFO, PAGE_COMPARE, PAGE_INIT, PAGE_END, PAGE_COUNT } page_t;
 typedef enum { TRACK_DRAW_CALLS, TRACK_GL_CALLS, TRACK_UPLOAD, TRACK_RECORDS, TRACK_COUNT } track_t;
-enum { FOLLOW_NONE, FOLLOW_STEP, FOLLOW_JUMP }; /* s.follow: a step scrolls the least, a jump centers */
+enum { RUN_NONE, RUN_FRAMES, RUN_FIND };        /* s.run: what a run of changes that is one jump is made of */
+enum { FOLLOW_NONE, FOLLOW_STEP, FOLLOW_JUMP }; /* s.follow: a key that moves the selection scrolls the least; a link, Back or a filter centers */
 
 /* What Commands lists: every filter, so Back brings a filtered list back. */
 typedef struct {
@@ -175,7 +177,11 @@ static struct {
     place_t at;
     place_t history[HISTORY]; /* places left by a jump, for Back */
     place_t future[HISTORY];
-    place_t run_at; /* the place the last frame step left: a frame step from there continues its run */
+    place_t frame_start; /* where this frame started: the place a jump leaves */
+    struct {
+        int kind;
+        place_t end; /* the place the run's last change left: a change of its kind from there continues it */
+    } run;
     uint32_t file_count;
     uint32_t hover_file, hover_frame;
     uint32_t history_count;
@@ -190,10 +196,9 @@ static struct {
     uint32_t base_file, base_frame; /* Compare's frame A, base_file FI_NONE without one */
     float fb_w;
     bool state_all;
-    /* This frame's change of place is a step (arrows, Back/Forward, more typing in the find box, the next frame step
-     * of a run): no Back step for it. One flag per frame: a click in the frame of a key step is no jump either. */
+    /* This frame's change of place is a step (arrows, Back/Forward, the next change of a run): no Back step for it.
+     * One flag per frame: a click in the frame of a key step is no jump either. */
     bool step;
-    bool find_editing; /* the find box is being edited: its first edit was the jump */
     bool axis_fit;     /* every frame shows, as files come and go */
     bool axis_dragged; /* a track or the strip holds the axis this frame: no spring back */
     bool dirty;
@@ -567,6 +572,13 @@ static bool same_place(const place_t *a, const place_t *b) {
 }
 
 /* A new jump drops the places Forward would return to. */
+/* A change of `kind` in a frame that started where the run of that kind left is a step of it; any other starts a new
+ * run. The caller sets s.run.end once the change is made. */
+static void continue_run(int kind) {
+    s.step = s.step || (s.run.kind == kind && same_place(&s.frame_start, &s.run.end));
+    s.run.kind = kind;
+}
+
 static void push_place(const place_t *p) {
     s.future_count = 0;
     if (s.history_count > 0 && same_place(&s.history[s.history_count - 1U], p)) {
@@ -709,6 +721,7 @@ static void close_file(uint32_t f) {
     s.file_count--;
     s.history_count = 0;
     s.future_count = 0;
+    s.run.kind = RUN_NONE;
     s.base_file = s.base_file == f ? FI_NONE : s.base_file - (s.base_file != FI_NONE && s.base_file > f ? 1U : 0U);
     s_cmp.base_file = FI_NONE; /* a file opened later takes the closed one's numbers */
     if (!current) {
@@ -718,6 +731,8 @@ static void close_file(uint32_t f) {
     clear_filters();
     if (s.file_count > 0) {
         select_frame(0, 0);
+    } else {
+        s.at = (place_t){.selected = FI_NONE, .anchor = FI_NONE}; /* no file: no place */
     }
 }
 // #endregion
@@ -1815,7 +1830,7 @@ static void declare_tree_bar(void) {
         text("  view:", &k_dim);
         static const char *const k_view_hints[VIEW_COUNT] = {"the logical tree", "every record in capture order", "only the GL calls"};
         for (int v = 0; v < VIEW_COUNT; v++) {
-            if (button(k_views[v], &k_text, s.at.view == (view_t)v, k_view_hints[v])) {
+            if (button(k_views[v], &k_text, s.at.view == (view_t)v, k_view_hints[v]) && s.at.view != (view_t)v) {
                 s.at.view = (view_t)v;
                 filters_changed();
             }
@@ -1835,9 +1850,9 @@ static void declare_tree_bar(void) {
         const uint32_t find_id = nt_ui_id("filter");
         if (nt_ui_input_text(s_ctx, NT_UI_DATA_LAYER(LAYER_RECT), LAYER_TEXT, find_id, s.at.f.find, sizeof(s.at.f.find), &(nt_ui_input_props_t){.placeholder = "find text"}, &style,
                              &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(22)}}}, true, NULL)) {
-            s.step = s.step || s.find_editing; /* one edit of the box is one jump: Back restores the text before it */
-            s.find_editing = true;
+            continue_run(RUN_FIND); /* typing is one jump: Back restores the text before it */
             filters_changed();
+            s.run.end = s.at;
         }
     }
     ROW_(6) {
@@ -2765,7 +2780,9 @@ static int64_t step_origin(int dir) {
     }
     const fi_frame_t *fr = frame_sel();
     const uint32_t k = vis_nearest(fr, s.at.selected);
-    const bool after = list_order(fr, s.vis[k]) > list_order(fr, s.at.selected); /* the nearest row comes after it */
+    const uint32_t near = list_order(fr, s.vis[k]);
+    const uint32_t me = list_order(fr, s.at.selected);
+    const bool after = near > me || (near == me && s.at.selected >= FI_NODE_BASE); /* a hidden node stands before its first record */
     return (int64_t)k - (after == (dir > 0) ? dir : 0);
 }
 
@@ -2812,9 +2829,9 @@ static void step_frame(int dir) {
         f++;
     }
     if (k >= 0 && f < (int64_t)s.file_count) {
-        s.step = s.step || same_place(&s.at, &s.run_at); /* a run of frame steps is one jump, as one edit of the find box */
+        continue_run(RUN_FRAMES); /* a run of frame steps is one jump */
         select_frame((uint32_t)f, (uint32_t)k);
-        s.run_at = s.at;
+        s.run.end = s.at;
     }
 }
 
@@ -2829,6 +2846,7 @@ static void fold_selected(bool fold) {
 /* The key table: handle_keys runs it and the status line prints it, so a hint names only what its key does. A
  * binding's mods must be held exactly, except Shift where MOD_SHIFT lets the action read it. */
 enum { MOD_ALT = 1, MOD_CTRL = 2, MOD_SHIFT = 4 };
+enum { NEEDS_FRAME = 1, NEEDS_BASE = 2, NEEDS_FILTER = 4 }; /* a readable frame; B toggles here; a filter to clear */
 #define ALL_PAGES ((1U << PAGE_COUNT) - 1U)
 #define ON_(page) (1U << (page))
 typedef enum { ACT_BACK, ACT_FORWARD, ACT_FRAME, ACT_BASE, ACT_OPEN_FRAME, ACT_MOVE, ACT_FOLD, ACT_OP, ACT_PARENT, ACT_FOLLOW, ACT_CLEAR, ACT_COPY } action_t;
@@ -2837,32 +2855,33 @@ typedef struct {
     nt_key_t key;
     uint8_t mods;
     uint8_t pages;
+    uint8_t needs; /* NEEDS_*: what the key needs to act */
     uint8_t action;
     int32_t arg;
     const char *hint; /* NULL: the binding before it names it */
 } binding_t;
 
 static const binding_t k_bindings[] = {
-    {NT_KEY_ARROW_LEFT, MOD_ALT, ALL_PAGES, ACT_BACK, 0, "Alt+Left/Right: back/forward"},
-    {NT_KEY_ARROW_RIGHT, MOD_ALT, ALL_PAGES, ACT_FORWARD, 0, NULL},
-    {NT_KEY_ARROW_LEFT, MOD_CTRL, ALL_PAGES, ACT_FRAME, -1, "Ctrl+Left/Right: previous/next frame"},
-    {NT_KEY_ARROW_RIGHT, MOD_CTRL, ALL_PAGES, ACT_FRAME, 1, NULL},
-    {NT_KEY_B, 0, ALL_PAGES, ACT_BASE, 0, "B: set or clear Compare's base frame A"},
-    {NT_KEY_ENTER, 0, ON_(PAGE_FRAMES), ACT_OPEN_FRAME, 0, "Enter: open the frame in Commands"},
-    {NT_KEY_ARROW_DOWN, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, 1, "Up/Down/PgUp/PgDn/Home/End: select (Shift: a range)"},
-    {NT_KEY_ARROW_UP, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, -1, NULL},
-    {NT_KEY_PAGE_DOWN, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, 30, NULL},
-    {NT_KEY_PAGE_UP, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, -30, NULL},
-    {NT_KEY_HOME, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, -TO_END_, NULL},
-    {NT_KEY_END, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_MOVE, TO_END_, NULL},
-    {NT_KEY_ARROW_LEFT, 0, ON_(PAGE_COMMANDS), ACT_FOLD, 1, "Left/Right: fold/unfold"},
-    {NT_KEY_ARROW_RIGHT, 0, ON_(PAGE_COMMANDS), ACT_FOLD, 0, NULL},
-    {NT_KEY_D, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_OP, NT_GFX_OP_DRAW, "D/P: next draw/pass (Shift: previous)"},
-    {NT_KEY_P, MOD_SHIFT, ON_(PAGE_COMMANDS), ACT_OP, NT_GFX_OP_PASS, NULL},
-    {NT_KEY_BACKSPACE, 0, ON_(PAGE_COMMANDS), ACT_PARENT, 0, "Backspace: parent"},
-    {NT_KEY_ENTER, 0, ON_(PAGE_COMMANDS), ACT_FOLLOW, 0, "Enter: the draw it joined or what broke its merge"},
-    {NT_KEY_ESCAPE, 0, ON_(PAGE_COMMANDS), ACT_CLEAR, 0, "Esc: clear filters"},
-    {NT_KEY_C, MOD_CTRL, ON_(PAGE_COMMANDS), ACT_COPY, 0, "Ctrl+C: copy the selection or the range"},
+    {NT_KEY_ARROW_LEFT, MOD_ALT, ALL_PAGES, 0, ACT_BACK, 0, "Alt+Left/Right: back/forward"},
+    {NT_KEY_ARROW_RIGHT, MOD_ALT, ALL_PAGES, 0, ACT_FORWARD, 0, NULL},
+    {NT_KEY_ARROW_LEFT, MOD_CTRL, ALL_PAGES, 0, ACT_FRAME, -1, "Ctrl+Left/Right: previous/next frame"},
+    {NT_KEY_ARROW_RIGHT, MOD_CTRL, ALL_PAGES, 0, ACT_FRAME, 1, NULL},
+    {NT_KEY_B, 0, ALL_PAGES, NEEDS_BASE, ACT_BASE, 0, "B: set or clear Compare's base frame A"},
+    {NT_KEY_ENTER, 0, ON_(PAGE_FRAMES), 0, ACT_OPEN_FRAME, 0, "Enter: open the frame in Commands"},
+    {NT_KEY_ARROW_DOWN, MOD_SHIFT, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_MOVE, 1, "Up/Down/PgUp/PgDn/Home/End: select (Shift: a range)"},
+    {NT_KEY_ARROW_UP, MOD_SHIFT, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_MOVE, -1, NULL},
+    {NT_KEY_PAGE_DOWN, MOD_SHIFT, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_MOVE, 30, NULL},
+    {NT_KEY_PAGE_UP, MOD_SHIFT, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_MOVE, -30, NULL},
+    {NT_KEY_HOME, MOD_SHIFT, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_MOVE, -TO_END_, NULL},
+    {NT_KEY_END, MOD_SHIFT, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_MOVE, TO_END_, NULL},
+    {NT_KEY_ARROW_LEFT, 0, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_FOLD, 1, "Left/Right: fold/unfold"},
+    {NT_KEY_ARROW_RIGHT, 0, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_FOLD, 0, NULL},
+    {NT_KEY_D, MOD_SHIFT, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_OP, NT_GFX_OP_DRAW, "D/P: next draw/pass (Shift: previous)"},
+    {NT_KEY_P, MOD_SHIFT, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_OP, NT_GFX_OP_PASS, NULL},
+    {NT_KEY_BACKSPACE, 0, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_PARENT, 0, "Backspace: parent"},
+    {NT_KEY_ENTER, 0, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_FOLLOW, 0, "Enter: the draw it joined or what broke its merge"},
+    {NT_KEY_ESCAPE, 0, ON_(PAGE_COMMANDS), NEEDS_FRAME | NEEDS_FILTER, ACT_CLEAR, 0, "Esc: clear filters"},
+    {NT_KEY_C, MOD_CTRL, ON_(PAGE_COMMANDS), NEEDS_FRAME, ACT_COPY, 0, "Ctrl+C: copy the selection or the range"},
 };
 
 /* Ctrl+C: the selected record or the Shift range's records as capture text; the monkey drops the clipboard. */
@@ -2936,7 +2955,10 @@ static void run_binding(const binding_t *b) {
 }
 
 /* The binding acts on the page: the Commands-only keys need the command list, which a rejected frame has not. */
-static bool binding_on(const binding_t *b, int page) { return (b->pages & ON_(page)) != 0 && (b->pages != ON_(PAGE_COMMANDS) || frame_ok(frame_sel())) && (b->action != ACT_BASE || base_toggles()); }
+static bool binding_on(const binding_t *b, int page) {
+    return (b->pages & ON_(page)) != 0 && ((b->needs & NEEDS_FRAME) == 0 || frame_ok(frame_sel())) && ((b->needs & NEEDS_BASE) == 0 || base_toggles()) &&
+           ((b->needs & NEEDS_FILTER) == 0 || filtering());
+}
 
 static void handle_keys(void) {
     if (s.file_count == 0) {
@@ -3211,7 +3233,6 @@ static void run_requests(void) {
 /* After nt_ui_begin, which fixed this frame's key owner: a focused field's keys stay its. */
 static void ui_keys(void) {
     if (!nt_ui_wants_keyboard(s_ctx)) {
-        s.find_editing = false;
         handle_keys();
     }
 }
@@ -3221,7 +3242,7 @@ static void frame(void) {
     nt_window_poll();
     devapi_frame_begin();
     nt_gfx_begin_frame();
-    const place_t before = s.at;
+    s.frame_start = s.at;
     nt_input_poll();
     read_keys();
     if (s_monkey.on) {
@@ -3279,11 +3300,11 @@ static void frame(void) {
     } else {
         handle_keys(); /* no UI frame while assets load: last frame's key owner is stale and nothing else owns the keys */
     }
-    if (!s.step && !same_place(&before, &s.at)) { /* every other change of place is a jump Back returns from */
-        push_place(&before);
+    if (!s.step && !same_place(&s.frame_start, &s.at)) { /* every other change of place is a jump Back returns from */
+        push_place(&s.frame_start);
     }
-    if (!same_place(&s.at, &s.run_at)) {
-        s.run_at.page = PAGE_COUNT; /* any other change of place ends the run: coming back to its place starts none */
+    if (!same_place(&s.at, &s.run.end)) {
+        s.run.kind = RUN_NONE; /* any other change of place ends the run: coming back to its place starts none */
     }
     s.step = false;
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {k_bg.r / 255.0F, k_bg.g / 255.0F, k_bg.b / 255.0F, 1.0F}, .clear_depth = 1.0F});
@@ -3481,6 +3502,7 @@ int main(int argc, char *argv[]) {
         return run_query(argc, argv);
     }
     nt_engine_config_t config = {.app_name = "frame_inspector"};
+    s.at.selected = FI_NONE;
     s.at.anchor = FI_NONE;
     s.axis_fit = true;
     s.flash = FI_NONE;
