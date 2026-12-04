@@ -299,9 +299,9 @@ Controls:
 
 Live metrics use existing `nt_time_now()`, `g_nt_gfx.counters`, and
 `nt_gfx_begin_segment` / `nt_gfx_poll_segment_time_ns` (no separate perf
-framework): visible/culled counts, separate `Sample`, `FK`,
-`Palette + instance packing` (with `ns/j` and `ns/e`), `Flush`, `GPU skinned`
-segment time, draws, instances, palette
+framework): visible/culled counts, smoothed `Frame` ms/FPS, separate `Sample`,
+`FK`, `Palette + instance packing` (with `ns/j` and `ns/e`), `Flush`,
+`GPU timer` segment time, draws, instances, palette
 count, upload bytes, row occupancy, and resident staging+texture memory. Native
 CLI flags for scripted runs: `--scene stress --frames N --chars C --passes P
 --cull 0|1 --viewport-small 0|1` (prints one steady-state summary line including

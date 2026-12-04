@@ -316,6 +316,7 @@ typedef struct {
     double fk_ms;
     double palette_ms;
     double flush_ms;
+    double frame_ms;
     double gpu_ms;
     /* Accumulators for --frames summary */
     uint32_t meas_frames;
@@ -1350,6 +1351,7 @@ static void stress_reset(void) {
     s_stress_scene.passes = s_stress_scene.init_passes;
     s_stress_scene.culling = s_stress_scene.init_culling;
     s_stress_scene.paused = false;
+    s_stress_scene.frame_ms = 0.0;
     s_stress_scene.gpu_ms = -1.0;
     s_stress_scene.meas_frames = 0;
     s_stress_scene.vis_frames = 0;
@@ -1366,6 +1368,10 @@ static void stress_reset(void) {
 static uint32_t stress_max_chars_for_gpu(void);
 
 static void stress_update(void) {
+    const double dt_ms = (double)g_nt_app.dt * 1000.0;
+    if (dt_ms > 0.0) {
+        s_stress_scene.frame_ms = s_stress_scene.frame_ms > 0.0 ? (s_stress_scene.frame_ms * 0.9) + (dt_ms * 0.1) : dt_ms;
+    }
     const uint32_t max_chars = stress_max_chars_for_gpu();
     if (max_chars > 0U && s_stress_scene.count > (int)max_chars) {
         s_stress_scene.count = (int)max_chars;
@@ -2211,10 +2217,10 @@ static uint32_t stress_max_chars_for_gpu(void) {
 
 static void format_stress_gpu_time(char *text, size_t capacity) {
 #if !NT_GFX_GPU_TIMING_ENABLED
-    (void)snprintf(text, capacity, "unavailable (compiled OFF)");
+    (void)snprintf(text, capacity, "off (build flag)");
 #else
     if (!nt_gfx_is_gpu_timing_supported()) {
-        (void)snprintf(text, capacity, "unavailable");
+        (void)snprintf(text, capacity, "unsupported");
     } else if (s_stress_scene.gpu_ms < 0.0) {
         (void)snprintf(text, capacity, "pending");
     } else {
@@ -2252,6 +2258,9 @@ static void stress_declare_controls(void) {
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(240, 246, 255, 255)));
         /* Hide live wall-clock timings under --frames so pixel checksums stay deterministic. */
         if (!nt_example_frames_on()) {
+            const double fps = s_stress_scene.frame_ms > 0.0 ? 1000.0 / s_stress_scene.frame_ms : 0.0;
+            (void)snprintf(text, sizeof text, "Frame:  %.1f ms (%.0f FPS)", s_stress_scene.frame_ms, fps);
+            nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(240, 246, 255, 255)));
             const double joints_total = (double)s_stress_scene.visible * (s_stress_scene.skel != NULL ? (double)s_stress_scene.skel->joint_count : 41.0);
             const double entries_total = (double)s_stress_scene.palette_entries;
             const double sample_ns = joints_total > 0.0 ? (s_stress_scene.sample_ms * 1e6) / joints_total : 0.0;
@@ -2267,8 +2276,8 @@ static void stress_declare_controls(void) {
             nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
             char gpu_buf[48];
             format_stress_gpu_time(gpu_buf, sizeof gpu_buf);
-            (void)snprintf(text, sizeof text, "GPU skinned: %s", gpu_buf);
-            nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(240, 246, 255, 255)));
+            (void)snprintf(text, sizeof text, "GPU timer: %s", gpu_buf);
+            nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
         }
         (void)snprintf(text, sizeof text, "Draws: %u  Instances: %u", s_stress_scene.draws, s_stress_scene.instances);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
