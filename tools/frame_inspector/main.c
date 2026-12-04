@@ -2990,6 +2990,7 @@ static void handle_keys(void) {
         const bool mods = s_keys.alt == ((b->mods & MOD_ALT) != 0) && s_keys.ctrl == ((b->mods & MOD_CTRL) != 0) && (!s_keys.shift || (b->mods & MOD_SHIFT) != 0);
         if (s_keys.pressed[b->key] && mods && binding_on(b, page)) {
             run_binding(b);
+            commit_jumps(); /* each key's jump is its own Back step, apart from a click later in the frame */
         }
     }
 }
