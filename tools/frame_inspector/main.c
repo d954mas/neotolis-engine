@@ -19,7 +19,8 @@
  *   through a list (Up/Down, PgUp/PgDn, Home/End) and folds are no jumps.
  * - The status line says what a click on the hovered item does, else the keys of the page, from one key table.
  * --monkey drives random clicks, drags, wheel and keys for that long and prints the frame times. --devapi (devapi
- * builds with the ui and time groups) lets a bot drive the window as a person does, on the NT_DEVAPI_PORT port:
+ * builds with the ui and time groups; other builds exit with an error) lets a bot drive the window as a person does,
+ * on the NT_DEVAPI_PORT port:
  * ui.tree finds items by the text they show, ui.click and input.* act, inspector.state answers with the place,
  * history and status line. The monkey's random clicks drop the side effects the UI asks for (dialog, clipboard,
  * closing a file); a bot gets them as a person does.
@@ -67,7 +68,6 @@
 #include "ui/nt_ui_label.h"
 #include "ui/nt_ui_scale.h"
 #include "ui/nt_ui_scroll.h"
-#include "ui/nt_ui_state.h"
 #include "ui/nt_ui_vlist.h"
 #include "window/nt_window.h"
 
@@ -187,13 +187,12 @@ static struct {
     uint32_t base_file, base_frame; /* Compare's frame A, base_file FI_NONE without one */
     float fb_w, fb_h;
     bool state_all;
-    bool jump;         /* this frame jumped: the frame's end puts the place it left in history, if it changed */
+    bool step;         /* this frame's change of place is a step (arrows, Back/Forward, more typing in the find box): no Back step for it */
     bool find_editing; /* the find box is being edited: its first edit was the jump */
     bool axis_fit;     /* every frame shows, as files come and go */
     bool axis_dragged; /* a track or the strip holds the axis this frame: no spring back */
     bool dirty;
-    bool follow;     /* scroll the tree to the selection */
-    bool scroll_top; /* a new frame opens at its first row */
+    bool follow; /* scroll the tree to the selection, or to its top without one */
     /* Side effects the UI asks for, run between frames (run_requests). */
     bool open_requested;
     bool copy_requested;
@@ -471,10 +470,10 @@ static uint32_t vis_nearest(const fi_frame_t *fr, uint32_t id) {
     return best;
 }
 
-/* Rows change under a new filter set: the list keeps the selection in view. */
+/* Rows change under a new filter set: the list keeps the selection in view, or starts at its top. */
 static void filters_changed(void) {
     s.dirty = true;
-    s.follow = s.at.selected != FI_NONE;
+    s.follow = true;
 }
 
 static void clear_filters(void) {
@@ -519,7 +518,7 @@ static void select_frame(uint32_t file, uint32_t frame) {
     s.vis_count = 0;
     s.flash = FI_NONE;
     s.dirty = true;
-    s.scroll_top = true;
+    s.follow = true; /* a new frame opens at its first row */
 }
 
 /* Selects a row, unfolding its ancestors and lighting it; ends a Shift range. */
@@ -543,7 +542,6 @@ static void show_row(uint32_t id) {
  * clears them, so the jump lands on a row that shows; the place it left keeps them for Back. */
 static void select_record(uint32_t id) {
     const fi_frame_t *fr = frame_sel();
-    s.jump = true;
     if (id < fr->view.count ? !passes(fr, id) : filtering() || s.at.view != VIEW_LOGICAL) { /* a node shows only in the unfiltered tree */
         clear_filters();
         s.at.view = VIEW_LOGICAL;
@@ -587,8 +585,13 @@ static void go_to(const place_t *p) {
     s.at.anchor = p->anchor;
 }
 
-/* History holds file and frame numbers: closing a file drops it (close_file). */
+/* History holds file and frame numbers: closing a file drops it (close_file). Back and Forward pass over a place
+ * the arrows already stepped to, so each changes the place. */
 static void go_back(void) {
+    s.step = true;
+    while (s.history_count > 0 && same_place(&s.history[s.history_count - 1U], &s.at)) {
+        s.history_count--;
+    }
     if (s.history_count > 0) {
         s.future[s.future_count++] = s.at;
         go_to(&s.history[--s.history_count]);
@@ -596,6 +599,10 @@ static void go_back(void) {
 }
 
 static void go_forward(void) {
+    s.step = true;
+    while (s.future_count > 0 && same_place(&s.future[s.future_count - 1U], &s.at)) {
+        s.future_count--;
+    }
     if (s.future_count > 0) {
         s.history[s.history_count++] = s.at;
         go_to(&s.future[--s.future_count]);
@@ -812,7 +819,6 @@ static void query_link(const char *label, fi_query_t q, uint64_t records, const 
     }
     const bool on = same_query(s.at.f.query, q) && s.at.f.range_lo == lo && s.at.f.range_end == end;
     if (boxed(label, &k_link, on, "click: show its %llu record%s in Commands: %s", (unsigned long long)records, records == 1 ? "" : "s", meaning).clicked) {
-        s.jump = true;
         apply_query(q, meaning, lo, end);
     }
 }
@@ -943,15 +949,11 @@ static uint32_t column_pick(const fi_file_t *file, track_t t, uint32_t first, ui
 }
 
 /* Enter or a double-click on a frame: the selected frame in Commands. */
-static void open_frame(void) {
-    s.jump = true;
-    s.at.page = PAGE_COMMANDS;
-}
+static void open_frame(void) { s.at.page = PAGE_COMMANDS; }
 
 /* A click selects a frame; a double-click opens it. */
 static void pick_frame(uint32_t f, uint32_t k) {
     if (f != s.at.file || k != s.at.frame) {
-        s.jump = true;
         select_frame(f, k); /* it forgets the last click: its rows are gone */
     }
     if (double_click(CLICK_TAG(CLICK_FRAME) | ((uint64_t)f << 32U) | k)) {
@@ -1421,19 +1423,16 @@ static void declare_tree_bar(void) {
         static const char *const k_view_hints[VIEW_COUNT] = {"the logical tree", "every record in capture order", "only the GL calls"};
         for (int v = 0; v < VIEW_COUNT; v++) {
             if (button(k_views[v], &k_text, s.at.view == (view_t)v, k_view_hints[v])) {
-                s.jump = true;
                 s.at.view = (view_t)v;
                 filters_changed();
             }
         }
         text("  only:", &k_dim);
         if (button("draws", &k_text, s.at.f.draws_only, "show only draws and their GL draw calls, or everything again")) {
-            s.jump = true;
             s.at.f.draws_only = !s.at.f.draws_only;
             filters_changed();
         }
         if (button("problems", &k_text, s.at.f.problems, "show only drops and failed requests, or everything again")) {
-            s.jump = true;
             s.at.f.problems = !s.at.f.problems;
             filters_changed();
         }
@@ -1443,7 +1442,7 @@ static void declare_tree_bar(void) {
         const uint32_t find_id = nt_ui_id("filter");
         if (nt_ui_input_text(s_ctx, NT_UI_DATA_LAYER(LAYER_RECT), LAYER_TEXT, find_id, s.at.f.find, sizeof(s.at.f.find), &(nt_ui_input_props_t){.placeholder = "find text"}, &style,
                              &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(22)}}}, true, NULL)) {
-            s.jump = s.jump || !s.find_editing; /* one edit of the box is one jump: Back restores the text before it */
+            s.step = s.step || s.find_editing; /* one edit of the box is one jump: Back restores the text before it */
             s.find_editing = true;
             filters_changed();
         }
@@ -1457,7 +1456,6 @@ static void declare_tree_bar(void) {
             }
             textf(&k_dim, "(%u of %u records)", s.vis_count, frame_sel()->view.count);
             if (button("clear", &k_text, false, "show every record again")) {
-                s.jump = true;
                 clear_filters();
             }
         } else {
@@ -1535,18 +1533,14 @@ static void declare_tree(void) {
                                                                 &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(height)}}, .backgroundColor = k_panel});
             /* Scroll requests wait for a list that exists: on the window's first frame there is none to scroll. */
             const bool listed = nt_ui_get_bbox(s_ctx, slot_id).found;
-            if (s.scroll_top && listed) {
-                nt_ui_scroll_to(s_ctx, list_id, 0.0F, 0.0F);
-                s.scroll_top = false;
-            }
             {
-                if (s.follow && s.at.selected != FI_NONE && !s.dirty && listed) { /* after the rows rebuild */
-                    const uint32_t at = vis_nearest(fr, s.at.selected);
+                if (s.follow && !s.dirty && listed) {                                                   /* after the rows rebuild */
+                    const uint32_t at = s.at.selected != FI_NONE ? vis_nearest(fr, s.at.selected) : 0U; /* no selection: the top */
                     const uint32_t half = (uint32_t)(height / ROW_H) / 2U;
                     /* The rows in full view (the vlist range adds off-screen overscan rows); at the list's ends no margin
                      * is left to keep. */
-                    const nt_ui_scroll_state_t *scroll = (const nt_ui_scroll_state_t *)nt_ui_state_find(s_ctx, list_id);
-                    const float scrolled = scroll != NULL && scroll->pos[1] < 0.0F ? -scroll->pos[1] : 0.0F;
+                    const float pos = nt_ui_scroll_pos(s_ctx, list_id).y;
+                    const float scrolled = pos < 0.0F ? -pos : 0.0F;
                     const uint32_t first = (uint32_t)ceilf(scrolled / ROW_H);
                     const uint32_t end = (uint32_t)((scrolled + height) / ROW_H);
                     const uint32_t in_view = end > first ? end - first : 1U;
@@ -1582,14 +1576,12 @@ static void declare_tree(void) {
                         s.collapsed[r] ^= 1U;
                         s.dirty = true;
                     } else if ((ev.clicked || fold_ev.clicked) && s_keys.shift) {
-                        s.jump = true;
                         s.click_target = 0; /* the next click starts a new double-click */
                         s.at.anchor = s.at.anchor != FI_NONE ? s.at.anchor : s.at.selected;
                         s.at.selected = id;
                     } else if ((ev.clicked || fold_ev.clicked) && double_click(CLICK_TAG(CLICK_RECORD) | id) && follow != FI_NONE) {
                         select_record(follow);
                     } else if (ev.clicked || fold_ev.clicked) {
-                        s.jump = true;
                         s.at.anchor = FI_NONE;
                         s.at.selected = id;
                     }
@@ -1655,7 +1647,6 @@ static void card(fi_query_t q, const char *value, const char *label, const char 
         ev = item(id, "click: show its %llu record%s in Commands: %s", (unsigned long long)records, records == 1 ? "" : "s", label);
     }
     if (ev.clicked) {
-        s.jump = true;
         apply_query(q, label, 0, 0);
     }
     Clay_Color background = ev.hovered ? k_hover : k_bg;
@@ -1837,42 +1828,50 @@ static bool names(const fi_named_t *named, uint32_t n, const fi_named_t *o) {
     return false;
 }
 
-/* Per uploaded buffer of the first n: its latest definition and the records that name it, in one pass, as the
- * panel's objects. */
-static void buffer_records(const fi_frame_t *fr, uint32_t n, uint32_t *definition, uint32_t *records) {
+/* Per object of the n: its latest definition and the records that name it, in one pass over the frame. */
+static void object_records(const fi_frame_t *fr, const fi_named_t *objects, uint32_t n, uint32_t *definition, uint32_t *records) {
     for (uint32_t k = 0; k < n; k++) {
         definition[k] = FI_NONE;
         records[k] = 0;
     }
-    for (uint32_t i = 0; i < fr->view.count; i++) {
+    for (uint32_t i = 0; n > 0 && i < fr->view.count; i++) {
         const nt_gfx_event_t *e = &fr->view.events[i];
-        const bool defines = e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_BUFFER;
+        const bool defines = e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE;
         fi_named_t named[FI_NAMED];
         const uint32_t m = fi_named_objects(fr, i, named);
         for (uint32_t k = 0; k < n; k++) {
-            const fi_named_t o = {.kind = NT_GFX_OBJECT_BUFFER, .object = fr->buffer_upload[k].object};
-            definition[k] = defines && e->object == o.object ? i : definition[k];
-            records[k] += names(named, m, &o) ? 1U : 0U;
+            definition[k] = defines && e->object_kind == objects[k].kind && e->object == objects[k].object ? i : definition[k];
+            records[k] += names(named, m, &objects[k]) ? 1U : 0U;
         }
     }
 }
 
 /* Which buffers received the uploaded bytes, the biggest first: as an object row of the record panel, the name links
  * to the buffer's definition and the record count filters Commands to the records that name it. */
+enum { UPLOADS_SHOWN = 16 };
+
+/* Per uploaded buffer of the first n: its latest definition and the records that name it. */
+static void upload_records(const fi_frame_t *fr, uint32_t n, uint32_t *definition, uint32_t *records) {
+    fi_named_t buffer[UPLOADS_SHOWN];
+    for (uint32_t k = 0; k < n; k++) {
+        buffer[k] = (fi_named_t){.kind = NT_GFX_OBJECT_BUFFER, .object = fr->buffer_upload[k].object};
+    }
+    object_records(fr, buffer, n, definition, records);
+}
+
 static void declare_uploads_by_buffer(const fi_frame_t *fr) {
-    enum { SHOWN = 16 };
     static struct {
         uint32_t epoch;
-        uint32_t definition[SHOWN];
-        uint32_t records[SHOWN];
+        uint32_t definition[UPLOADS_SHOWN];
+        uint32_t records[UPLOADS_SHOWN];
     } c = {.epoch = FI_NONE};
     if (fr->buffer_upload_count == 0) {
         return;
     }
-    const uint32_t shown = fr->buffer_upload_count < SHOWN ? fr->buffer_upload_count : SHOWN;
+    const uint32_t shown = fr->buffer_upload_count < UPLOADS_SHOWN ? fr->buffer_upload_count : UPLOADS_SHOWN;
     if (c.epoch != s.frame_epoch) {
         c.epoch = s.frame_epoch;
-        buffer_records(fr, shown, c.definition, c.records);
+        upload_records(fr, shown, c.definition, c.records);
     }
     section("Uploads by buffer");
     char alias[FI_ALIAS_LEN];
@@ -1895,8 +1894,8 @@ static void declare_uploads_by_buffer(const fi_frame_t *fr) {
             query_link(buf, (fi_query_t){.kind = FI_Q_OBJECT, .a = u->object, .b = NT_GFX_OBJECT_BUFFER}, c.records[k], meaning, 0, 0);
         }
     }
-    if (fr->buffer_upload_count > SHOWN) {
-        textf(&k_dim, "... %u more buffers", fr->buffer_upload_count - SHOWN);
+    if (fr->buffer_upload_count > UPLOADS_SHOWN) {
+        textf(&k_dim, "... %u more buffers", fr->buffer_upload_count - UPLOADS_SHOWN);
     }
 }
 
@@ -2222,8 +2221,13 @@ static void compare_cache(const fi_frame_t *a, const fi_frame_t *b) {
     }
 }
 
-/* A link of side A (0) or B (1): one click opens its record, or its number's records, in that frame. */
+/* A link of side A (0) or B (1): one click opens its record, or its number's records, in that frame. A number
+ * of no records is no link. */
 static void compare_link(const char *label, uint32_t side, uint32_t record, fi_query_t q, uint64_t records, const char *meaning) {
+    if (record == FI_NONE && records == 0) {
+        no_link(label);
+        return;
+    }
     const char *frame = side == 0 ? "frame A (it becomes the current frame; Back returns to B)" : "frame B";
     const nt_ui_interaction_t ev = record != FI_NONE ? boxed(label, &k_link, false, "click: open @%u of %s in Commands", record, frame)
                                                      : boxed(label, &k_link, false, "click: show its %llu record%s of %s in Commands", (unsigned long long)records, records == 1 ? "" : "s", frame);
@@ -2232,7 +2236,6 @@ static void compare_link(const char *label, uint32_t side, uint32_t record, fi_q
     }
     const uint32_t file = side == 0 ? s.base_file : s.at.file;
     const uint32_t at = side == 0 ? s.base_frame : s.at.frame;
-    s.jump = true;
     if (file != s.at.file || at != s.at.frame) {
         select_frame(file, at);
     }
@@ -2251,26 +2254,15 @@ static void declare_compare_number(const fi_frame_t *a, const fi_frame_t *b, uin
     for (uint32_t side = 0; side < 2U; side++) {
         const uint64_t v = side == 0 ? was : x->value;
         (void)snprintf(buf, sizeof(buf), "%llu", (unsigned long long)v);
-        CELL_(100) {
-            const uint64_t records = fi_cell(side == 0 ? a : b, x->q).n;
-            if (records == 0) {
-                no_link(buf);
-            } else {
-                compare_link(buf, side, FI_NONE, x->q, records, x->meaning);
-            }
-        }
+        CELL_(100) { compare_link(buf, side, FI_NONE, x->q, fi_cell(side == 0 ? a : b, x->q).n, x->meaning); }
     }
     (void)snprintf(buf, sizeof(buf), "%+lld", (long long)(x->value - was));
     CELL_(100) { text(x->value == was ? "" : buf, &k_changed); }
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void declare_compare_group(const fi_frame_t *a, const fi_frame_t *b, uint32_t g, bool clicked) {
+static void declare_compare_group(const fi_frame_t *a, const fi_frame_t *b, uint32_t g) {
     const fi_diff_group_t *dg = &s_cmp.diff.group[g];
-    if (clicked) {
-        s_cmp.open[g] ^= 1U;
-        s_cmp.dirty = true;
-    }
     CELL_(20) { text(s_cmp.open[g] != 0 ? "-" : "+", &k_head); }
     CELL_(300) { textf(&k_head, "%.40s", dg->b != FI_NONE ? b->group_key[dg->b] : a->group_key[dg->a]); }
     char buf[256];
@@ -2384,6 +2376,12 @@ static void declare_compare_list(void) {
                 } else if (row->kind == CMP_FULL || row->kind == CMP_SAME || row->kind == CMP_SHIFT) {
                     ev = item(row_id, "click: %s", k_fold_hint[row->kind]);
                 }
+                if (ev.clicked && row->kind == CMP_GROUP) {
+                    s_cmp.open[row->a] ^= 1U;
+                } else if (ev.clicked) { /* a full group folds its runs again; a run unfolds them */
+                    s_cmp.full[row->a] = row->kind == CMP_FULL ? 0U : 1U;
+                }
+                s_cmp.dirty = s_cmp.dirty || ev.clicked;
                 const bool fold = row->kind == CMP_GROUP || row->kind == CMP_FULL || row->kind == CMP_SAME || row->kind == CMP_SHIFT;
                 CLAY({.id = (Clay_ElementId){.id = row_id},
                       .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(ROW_H)}, .childGap = 4, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
@@ -2408,16 +2406,12 @@ static void declare_compare_list(void) {
                     case CMP_FULL:
                         CELL_(40) {}
                         text("every request of the group shows (click: fold the runs of same and alike requests again)", &k_dim);
-                        if (ev.clicked) {
-                            s_cmp.full[row->a] = 0;
-                            s_cmp.dirty = true;
-                        }
                         break;
                     case CMP_NUMBER:
                         declare_compare_number(a, b, row->a);
                         break;
                     case CMP_GROUP:
-                        declare_compare_group(a, b, row->a, ev.clicked);
+                        declare_compare_group(a, b, row->a);
                         break;
                     case CMP_DIFF:
                         declare_compare_diff(a, b, row->a, width);
@@ -2425,10 +2419,6 @@ static void declare_compare_list(void) {
                     case CMP_SAME:
                         CELL_(40) {}
                         textf(&k_dim, "... %u same requests (click: show every request of the group)", row->n);
-                        if (ev.clicked) {
-                            s_cmp.full[row->a] = 1;
-                            s_cmp.dirty = true;
-                        }
                         break;
                     case CMP_SHIFT: {
                         char shift[256];
@@ -2436,10 +2426,6 @@ static void declare_compare_list(void) {
                         CELL_(20) {}
                         CELL_(20) { text("~", &k_changed); }
                         textf(&k_changed, "%u requests changed alike: %s (click: show every request of the group)", row->n, shift);
-                        if (ev.clicked) {
-                            s_cmp.full[row->a] = 1;
-                            s_cmp.dirty = true;
-                        }
                         break;
                     }
                     }
@@ -2490,26 +2476,6 @@ static struct {
 
 static uint32_t panel_prev_draw(void) { return s_panel.st.was; }
 
-/* Per object the selected record names: its latest definition and the records that name it, in one pass. */
-static void panel_objects(const fi_frame_t *fr, uint32_t at) {
-    s_panel.named_count = fi_named_objects(fr, at, s_panel.named);
-    for (uint32_t k = 0; k < s_panel.named_count; k++) {
-        s_panel.named_def[k] = FI_NONE;
-        s_panel.named_records[k] = 0;
-    }
-    for (uint32_t i = 0; s_panel.named_count > 0 && i < fr->view.count; i++) {
-        const nt_gfx_event_t *e = &fr->view.events[i];
-        const bool definition = e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE;
-        fi_named_t named[FI_NAMED];
-        const uint32_t m = fi_named_objects(fr, i, named);
-        for (uint32_t k = 0; k < s_panel.named_count; k++) {
-            const fi_named_t *o = &s_panel.named[k];
-            s_panel.named_def[k] = definition && e->object_kind == o->kind && e->object == o->object ? i : s_panel.named_def[k];
-            s_panel.named_records[k] += names(named, m, o) ? 1U : 0U;
-        }
-    }
-}
-
 /* The filter line of an object: its name, a link to its definition, its GL name; built from the shown frame, so
  * it never names a record of the frame it was set in. */
 static void declare_object_filter(const fi_frame_t *fr) {
@@ -2554,7 +2520,8 @@ static void panel_cache(const fi_frame_t *fr, uint32_t at) {
     }
     s_panel.verdict = fi_verdict(fr, at);
     s_panel.gl_draw = fi_gl_draw(fr, at);
-    panel_objects(fr, at);
+    s_panel.named_count = fi_named_objects(fr, at, s_panel.named);
+    object_records(fr, s_panel.named, s_panel.named_count, s_panel.named_def, s_panel.named_records);
 }
 
 static const fi_state_view_t *panel_state(const fi_frame_t *fr, uint32_t at) {
@@ -2809,17 +2776,28 @@ static bool is_op_in(const fi_frame_t *fr, uint32_t id, uint32_t lo, uint32_t hi
     return id < fr->view.count && fr->view.events[id].kind == NT_GFX_EVENT_OP && fr->view.events[id].operation >= lo && fr->view.events[id].operation <= hi;
 }
 
+/* Where a step in direction dir (+1/-1) starts: the selection's listed row; without a selection, before the first row
+ * going down and after the last going up; a selection the filters or a fold hide stands next to the listed row nearest
+ * to it, on its side, so the first step selects the row after it (or before it). */
+static int64_t step_origin(int dir) {
+    const uint32_t at = vis_index_of(s.at.selected);
+    if (at != FI_NONE) {
+        return at;
+    }
+    if (s.at.selected == FI_NONE || s.vis_count == 0) {
+        return dir > 0 ? -1 : (int64_t)s.vis_count;
+    }
+    const fi_frame_t *fr = frame_sel();
+    const uint32_t k = vis_nearest(fr, s.at.selected);
+    const bool after = fi_row_of(fr, s.vis[k]) > fi_row_of(fr, s.at.selected); /* the nearest row comes after it */
+    return (int64_t)k - (after == (dir > 0) ? dir : 0);
+}
+
 /* D/P: a jump to the next visible row (dir +1/-1) that is an operation in [lo, hi]. */
 static void jump_to_op(int dir, uint32_t lo, uint32_t hi) {
     const fi_frame_t *fr = frame_sel();
-    const uint32_t at = vis_index_of(s.at.selected);
-    int64_t k = (int64_t)at;
-    if (at == FI_NONE) {
-        k = dir > 0 ? -1 : (int64_t)s.vis_count;
-    }
-    for (k += dir; k >= 0 && k < (int64_t)s.vis_count; k += dir) {
+    for (int64_t k = step_origin(dir) + dir; k >= 0 && k < (int64_t)s.vis_count; k += dir) {
         if (is_op_in(fr, s.vis[k], lo, hi)) {
-            s.jump = true;
             s.at.anchor = FI_NONE;
             s.at.selected = s.vis[k];
             s.follow = true;
@@ -2838,11 +2816,8 @@ static void move(int64_t delta) {
     } else if (s.at.anchor == FI_NONE) {
         s.at.anchor = s.at.selected;
     }
-    const uint32_t at = vis_index_of(s.at.selected);
-    int64_t k = (int64_t)at + delta;
-    if (at == FI_NONE) { /* from before the first row going down, from after the last going up */
-        k = delta > 0 ? delta - 1 : (int64_t)s.vis_count + delta;
-    }
+    s.step = true;
+    int64_t k = step_origin(delta > 0 ? 1 : -1) + delta;
     k = k < 0 ? 0 : k;
     k = k >= (int64_t)s.vis_count ? (int64_t)s.vis_count - 1 : k;
     s.at.selected = s.vis[k];
@@ -2861,7 +2836,6 @@ static void step_frame(int dir) {
         f++;
     }
     if (k >= 0 && f < (int64_t)s.file_count) {
-        s.jump = true;
         select_frame((uint32_t)f, (uint32_t)k);
     }
 }
@@ -2950,7 +2924,6 @@ static void run_binding(const binding_t *b) {
         to = sel != FI_NONE ? follow_target(fr, sel) : FI_NONE;
         break;
     case ACT_CLEAR:
-        s.jump = true;
         clear_filters();
         break;
     case ACT_COPY: {
@@ -2982,13 +2955,6 @@ static void handle_keys(void) {
     }
 }
 
-/* The status line's first line: the last Ctrl+C's notice, then what a click on the hovered item does. */
-static void hint_line(char *out, size_t size) {
-    const bool notice = s.notice[0] != '\0' && nt_time_now() < s.notice_until;
-    const char *hint = s.file_count == 0 && s.hint[0] == '\0' ? "Open... picks capture files; frame_inspector file... opens them at start." : s.hint;
-    (void)snprintf(out, size, "%s%s%s", notice ? s.notice : "", notice ? "   " : "", hint);
-}
-
 /* Its second: the keys of the page. */
 static void keys_line(char *out, size_t size) {
     size_t at = 0;
@@ -3004,9 +2970,12 @@ static void keys_line(char *out, size_t size) {
     }
 }
 
-/* The hint line as the window shows it: cut to the width, so hovering never moves the rows above. */
+/* The status line's first line as the window shows it: the last Ctrl+C's notice, then what a click on the hovered
+ * item does, cut to the width so hovering never moves the rows above. */
 static void shown_hint(char *buf, size_t size) {
-    hint_line(buf, size);
+    const bool notice = s.notice[0] != '\0' && nt_time_now() < s.notice_until;
+    const char *hint = s.file_count == 0 && s.hint[0] == '\0' ? "Open... picks capture files; frame_inspector file... opens them at start." : s.hint;
+    (void)snprintf(buf, size, "%s%s%s", notice ? s.notice : "", notice ? "   " : "", hint);
     fit_text(buf, size, s.fb_w - 20.0F);
 }
 
@@ -3028,12 +2997,6 @@ static const char *const k_page_names[PAGE_COUNT] = {"frames", "commands", "info
 static bool s_devapi_listen; /* --devapi: a bot drives the window */
 
 #ifdef NT_DEVAPI_GROUP_UI
-static uint32_t frame_index(uint32_t file, uint32_t frame) {
-    for (uint32_t f = 0; f < file; f++) {
-        frame += s.files[f].frame_count;
-    }
-    return frame;
-}
 
 /* inspector.state: what a bot cannot read from ui.tree: the place, the Back/Forward depth and the listed rows; plus
  * the status line as drawn (ui.tree keeps 63 bytes of a label). */
@@ -3044,9 +3007,9 @@ static bool cmd_state(const cJSON *params, cJSON *result, nt_devapi_error *err, 
     (void)user_data;
     char buf[640];
     (void)cJSON_AddStringToObject(result, "page", k_page_names[s.at.page]);
-    (void)cJSON_AddNumberToObject(result, "frame", frame_index(s.at.file, s.at.frame));
+    (void)cJSON_AddNumberToObject(result, "frame", (double)fi_frame_index(s.files, s.at.file, s.at.frame));
     if (s.base_file != FI_NONE) {
-        (void)cJSON_AddNumberToObject(result, "base", frame_index(s.base_file, s.base_frame));
+        (void)cJSON_AddNumberToObject(result, "base", (double)fi_frame_index(s.files, s.base_file, s.base_frame));
     } else {
         (void)cJSON_AddStringToObject(result, "base", "none");
     }
@@ -3063,9 +3026,9 @@ static bool cmd_state(const cJSON *params, cJSON *result, nt_devapi_error *err, 
     (void)cJSON_AddNumberToObject(result, "back", s.history_count);
     (void)cJSON_AddNumberToObject(result, "fwd", s.future_count);
     (void)cJSON_AddNumberToObject(result, "rows", s.vis_count);
-    shown_hint(buf, sizeof(buf));
+    shown_hint(buf, sizeof(buf) / 2U); /* the keys get the other half */
     const size_t len = strlen(buf);
-    buf[len] = len + 2U < sizeof(buf) ? ' ' : '\0';
+    buf[len] = ' ';
     keys_line(buf + len + 1U, sizeof(buf) - len - 1U);
     (void)cJSON_AddStringToObject(result, "status", buf);
     return true;
@@ -3098,6 +3061,11 @@ static bool devapi_start(void) {
     contexts[0] = (nt_devapi_ui_context){.name = "inspector", .ctx = s_ctx};
     nt_devapi_ui_set_contexts(contexts, 1);
     return true;
+}
+#else
+static bool devapi_start(void) {
+    nt_log_error("frame_inspector: --devapi needs a build with the devapi ui group (NT_DEVAPI_GROUP_UI)");
+    return false;
 }
 #endif
 
@@ -3168,7 +3136,6 @@ static void declare_menu(void) {
         text("  ", &k_dim);
         for (int p = 0; p < PAGE_COUNT; p++) {
             if (button(k_pages[p], &k_head, s.at.page == p, k_page_hints[p]) && s.file_count > 0) {
-                s.jump = true;
                 s.at.page = p;
             }
         }
@@ -3235,8 +3202,7 @@ static void try_bind(void) {
 /* Side effects the UI asked for, run between frames; the monkey's random clicks drop them. A devapi bot gets them as
  * a person does. */
 static void run_requests(void) {
-    const bool automated = s_monkey.on;
-    if (!automated && s.open_requested) {
+    if (!s_monkey.on && s.open_requested) {
         open_files(); /* the dialog blocks the loop until it closes */
     }
     if (s.copy_requested && s.file_count > 0) {
@@ -3247,7 +3213,7 @@ static void run_requests(void) {
         uint32_t hi = 0;
         const bool range = range_rows(fr, &lo, &hi);
         const uint32_t n = fi_copy_text(fr, s.at.selected, range, lo, hi, out, sizeof(out), &total);
-        if (!automated) {
+        if (!s_monkey.on) {
             nt_clipboard_set_text(out);
         }
         if (n == total) {
@@ -3257,7 +3223,7 @@ static void run_requests(void) {
         }
         s.notice_until = nt_time_now() + 3.0;
     }
-    if (!automated && s.close_file != FI_NONE) {
+    if (!s_monkey.on && s.close_file != FI_NONE) {
         close_file(s.close_file);
     }
     s.open_requested = false;
@@ -3342,10 +3308,10 @@ static void frame(void) {
     } else {
         handle_keys(); /* no UI frame while assets load: last frame's key owner is stale and nothing else owns the keys */
     }
-    if (s.jump && !same_place(&before, &s.at)) { /* a jump that changed nothing leaves no Back step */
+    if (!s.step && !same_place(&before, &s.at)) { /* every other change of place is a jump Back returns from */
         push_place(&before);
     }
-    s.jump = false;
+    s.step = false;
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {k_bg.r / 255.0F, k_bg.g / 255.0F, k_bg.b / 255.0F, 1.0F}, .clear_depth = 1.0F});
     if (can_render) {
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms, sizeof(uniforms));
@@ -3386,10 +3352,8 @@ static void parse_args(int argc, char *argv[]) {
             filter = argv[++a];
         } else if (strcmp(arg, "--object") == 0 && value) {
             object = argv[++a];
-#ifdef NT_DEVAPI_GROUP_UI
         } else if (strcmp(arg, "--devapi") == 0) {
             s_devapi_listen = true;
-#endif
         } else if (strcmp(arg, "--monkey") == 0 && value) {
             s_monkey.on = true;
             s_monkey.seconds = strtod(argv[++a], NULL);
@@ -3604,11 +3568,9 @@ int main(int argc, char *argv[]) {
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 128, .measure_cache_size = 1024});
     nt_resource_set_activate_time_budget(0);
 
-#ifdef NT_DEVAPI_GROUP_UI
     if (s_devapi_listen && !devapi_start()) {
         return 1; /* the bot would wait for a listener that never comes */
     }
-#endif
     nt_app_run(frame);
     if (s_monkey.on) {
         (void)printf("monkey: %u frames, %.2f ms average, %.2f ms worst\n", s_monkey.frames, s_monkey.frames > 0 ? s_monkey.total_ms / s_monkey.frames : 0.0, s_monkey.worst_ms);

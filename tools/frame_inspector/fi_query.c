@@ -1556,13 +1556,6 @@ static bool key_query(const fi_frame_t *fr, const char *key, fi_query_t *q) {
 }
 
 // #region compare
-static uint64_t frame_index(const fi_session_t *q, uint32_t file, uint32_t frame) {
-    uint64_t index = frame;
-    for (uint32_t f = 0; f < file; f++) {
-        index += q->files[f].frame_count;
-    }
-    return index;
-}
 
 static void put_side(fi_out_t *out, const char *name, uint64_t index, const fi_file_t *file, const fi_frame_t *fr) {
     put(out, "%s frame %llu  # sequence %llu, file %s, %s, %u records\n", name, (unsigned long long)index, (unsigned long long)fr->view.counters.frame_sequence, file->name,
@@ -1706,7 +1699,7 @@ static bool cmd_compare(const fi_session_t *q, const fi_frame_t *fr, const char 
     const fi_frame_t *base = &q->files[file].frames[frame];
     put(out, "# key A B delta  # meaning, for what differs: the biggest change first in each section\n");
     put_side(out, "a", index, &q->files[file], base);
-    put_side(out, "b", frame_index(q, q->file, q->frame), &q->files[q->file], fr);
+    put_side(out, "b", fi_frame_index(q->files, q->file, q->frame), &q->files[q->file], fr);
     fi_diff_t d;
     fi_diff(base, fr, &d);
     bool ok = true;

@@ -875,6 +875,12 @@ void nt_ui_scroll_to(nt_ui_context_t *ctx, uint32_t id, float x, float y) {
     s->flags |= NT_UI_SCROLL_FLAG_SCROLL_TO;
 }
 
+Clay_Vector2 nt_ui_scroll_pos(nt_ui_context_t *ctx, uint32_t id) {
+    NT_ASSERT(ctx != NULL && "nt_ui_scroll_pos: ctx must be non-NULL");
+    const nt_ui_scroll_state_t *s = (const nt_ui_scroll_state_t *)nt_ui_state_find(ctx, id);
+    return s != NULL ? (Clay_Vector2){s->pos[0], s->pos[1]} : (Clay_Vector2){0};
+}
+
 /* Lightweight scroll for engine-internal clip panes (inspector) with no widget style / bar. Drives
  * the same integrator + drag gesture as game containers off prev-frame Clay dims: instant wheel,
  * 1:1 pointer/touch drag with friction fling on release, hard edge clamp (no rubber/bounce).

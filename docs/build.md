@@ -359,12 +359,14 @@ relinked executables cause false failures. `build/.check.lock` rejects a second
 check with exit 2; remove it only after confirming the owner is dead.
 
 The default gate checks module composition, EM_JS_DEPS, doc links/spec-index
-coverage, CRT pins, the GL call funnel (`scripts/check_gl_calls.py`), the UI input router (`scripts/check_ui_input.py`) and test registration; builds native-debug with the devapi groups CI's native-debug turns ON (it reconfigures a cache without them), so DevAPI-driven tests run locally too; runs ctest; and
+coverage, CRT pins, the GL call funnel (`scripts/check_gl_calls.py`), the UI input router (`scripts/check_ui_input.py`) and test registration; builds native-debug (a capture build without DevAPI, as CI's native-release job); runs ctest; and
 checks changed files with clang-format/clang-tidy. A changed header also lints
 every TU that includes it (native-debug's ninja deps) plus the DevAPI-only TUs;
 a header no deps mention, and `--full`, lint the whole tree. The check scripts' own tests run when `scripts/`, `cmake/` or
 `tools/devapi/` change; CI runs them on every push. The atlas geometry tests run when builder/atlas paths change, or
-always with `--push`/`--full`. Warm checks are much faster than the initial pack
+always with `--push`/`--full`. The DevAPI-driven Frame Inspector scenarios build and run in `build/_cmake/tidy-ci`
+(native-debug with CI's DevAPI groups) when Frame Inspector, DevAPI, UI, input or window paths change, or always with
+`--push`/`--full`. Warm checks are much faster than the initial pack
 encode. Vendored dependencies follow upstream style and are excluded from
 format/tidy; review changes to them separately.
 
@@ -514,12 +516,12 @@ On Windows the binary is `devapi_host.exe`.
 `ui.tree` by its text, clicks it with `ui.click` (it moves the mouse with `ui.scroll`, which maps `ui.tree`
 coordinates to the window the same way), presses keys with `input.*` and checks `expect` lines against the host's
 state command. The Frame Inspector scenarios (`tests/frame_inspector/*.txt`, display ctests
-`test_frame_inspector_*_native`) run this way in a native-debug build with the devapi ui and time groups (on Windows
-the binary is `frame_inspector.exe`):
+`test_frame_inspector_*_native`) run this way in a native-debug build with the devapi ui and time groups, such as the
+gate's `tidy-ci` tree (on Windows the binary is `frame_inspector.exe`):
 
 ```bash
 python -m tools.devapi.ui_script --script tests/frame_inspector/commands.txt --state inspector.state \
-    --host-bin "$PWD/build/tools/frame_inspector/native-debug/frame_inspector" -- \
+    --host-bin "$PWD/build/tools/frame_inspector/tidy-ci/frame_inspector" -- \
     "$PWD/tests/fixtures/gfx_frame_native_skeletal.ntcapture.txt" --page commands --devapi
 ```
 

@@ -643,7 +643,7 @@ mapping flip sign. The four-behavior feel model lives in `nt_ui_scroll_style_t`
 tunables: momentum/fling (exponential velocity decay by `friction`), overscroll
 rubber-band + critically-damped bounce-back (`rubber_band_c` / `bounce_speed`),
 smooth wheel (ease toward target by `wheel_ease_speed`, 0 = instant, no teleport),
-and animated `nt_ui_scroll_to`. Release-fling velocity is tracked over a time window,
+and animated `nt_ui_scroll_to`; `nt_ui_scroll_pos` reads the offset shown (a virtual list's too, by its id). Release-fling velocity is tracked over a time window,
 not a per-frame delta: a moving frame blends toward the
 instantaneous sample, a zero-delta frame decays toward 0, so a fling survives pointer
 events arriving slower than the render loop instead of depending on release-frame parity.

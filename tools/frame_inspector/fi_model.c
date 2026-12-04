@@ -1987,6 +1987,14 @@ bool fi_frame_at(const fi_file_t *files, uint32_t count, uint64_t index, uint32_
     }
     return false;
 }
+
+uint64_t fi_frame_index(const fi_file_t *files, uint32_t file, uint32_t frame) {
+    uint64_t index = frame;
+    for (uint32_t f = 0; f < file; f++) {
+        index += files[f].frame_count;
+    }
+    return index;
+}
 // #endregion
 
 /* Records are parsed into zeroed storage, so equal arguments are equal bytes. */

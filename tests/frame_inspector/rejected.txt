@@ -3,6 +3,7 @@
 expect page=commands frame=0 back=0
 key ctrl+right
 expect page=commands frame=1 back=1
+see "frame rejected:"
 key ctrl+left
 expect frame=0 back=2
 key ctrl+right

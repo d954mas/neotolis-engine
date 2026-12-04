@@ -10,7 +10,7 @@ One step per line; a line that starts with # is a comment; "quotes" keep spaces 
                            more than one left fails, unless N picks the N-th (from 1) in tree order
   dbl TEXT [N] [row R] [col C]     a double-click on it
   hover TEXT [N] [row R] [col C]   move the mouse over it
-  see TEXT [N] [row R] [col C]     it is visible and holds still
+  see TEXT [N] [row R] [col C]     exactly N (default 1) visible labels match, and they hold still
   absent TEXT              no visible label is TEXT or starts with TEXT and a space
   key [alt+][ctrl+][shift+]NAME   press and release (NAME: a letter, left, right, up, down, enter, esc,
                            backspace, home, end, pgup, pgdn, tab)
@@ -70,6 +70,8 @@ class _Runner:
             a = anchors[0]["bounds"]
             scoped = [n for n in scoped if n["bounds"][axis] < a[axis] + a[size] and a[axis] < n["bounds"][axis] + n["bounds"][size]]
         found = self.match(scoped, t["text"])
+        if t["count"] and len(found) != (t["nth"] or 1):  # see: a count, and a list that still scrolls may change it
+            return None, f'{len(found)} visible labels "{t["text"]}", not {t["nth"] or 1}', False
         if t["nth"] is None and len(found) > 1:
             return None, f'{len(found)} labels "{t["text"]}": pick one with N, row or col', True
         nth = t["nth"] or 1
@@ -113,7 +115,7 @@ class _Runner:
             self.fail(f"{cmd} needs a text")
         if len(words[0].encode()) > _TEXT_CAP:
             self.fail(f"{cmd}: TEXT longer than {_TEXT_CAP} bytes; ui.tree cuts labels there")
-        t = {"text": words[0], "nth": None, "shift": False, "scope": []}
+        t = {"text": words[0], "nth": None, "shift": False, "scope": [], "count": cmd == "see"}
         rest = iter(words[1:])
         for word in rest:
             if shift_ok and word == "shift":

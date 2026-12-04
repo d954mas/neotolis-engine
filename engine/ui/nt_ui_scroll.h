@@ -86,6 +86,8 @@ void nt_ui_scroll_end(nt_ui_context_t *ctx);
 /* Set the target offset (Clay sign: negative = down/right) and ease there.
  * No-op if the container's state cell does not yet exist (call after first declaration). */
 void nt_ui_scroll_to(nt_ui_context_t *ctx, uint32_t id, float x, float y);
+/* The offset the container shows (Clay sign); {0, 0} before its first declaration. */
+Clay_Vector2 nt_ui_scroll_pos(nt_ui_context_t *ctx, uint32_t id);
 
 #ifdef NT_TEST_ACCESS
 /* Physics-only probe: drives the static integrator directly so unit tests can

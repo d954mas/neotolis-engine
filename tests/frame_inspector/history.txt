@@ -13,3 +13,10 @@ key alt+left
 expect selected=@204 back=1
 key alt+left
 expect selected=none back=0
+# The arrows step back onto @204 while Back holds it on top: Back passes over that copy and still changes the place.
+click @204 1
+click @664
+key up
+expect selected=@204 back=2
+key alt+left
+expect selected=none back=0

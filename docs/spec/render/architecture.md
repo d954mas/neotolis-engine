@@ -1538,7 +1538,7 @@ accepted only in the formatter's order, each at most once.
 
 `tools/frame_inspector` (native capture builds) reads capture files through this parser;
 its pages, keys and one click rule for every page are described in its `main.c`. With `--devapi`
-(devapi builds with the ui and time groups) the scenarios in `tests/frame_inspector` drive its window over devapi, as a
+(devapi builds with the ui and time groups; other builds exit with an error) the scenarios in `tests/frame_inspector` drive its window over devapi, as a
 person does: `tools/devapi/ui_script.py` finds items in `ui.tree` by the text they show, clicks them with
 `ui.click` and checks `inspector.state` (place, Back/Forward depth, status line). The window acts as it does for a
 person, side effects (clipboard, file dialog, closing a file) included; only `--monkey` drops them. Its `query` and `--serve` modes print the

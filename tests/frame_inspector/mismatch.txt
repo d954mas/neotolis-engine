@@ -1,0 +1,3 @@
+# An expect that does not hold must fail with its line: the scenarios would pass for nothing otherwise.
+expect page=commands
+expect page=info

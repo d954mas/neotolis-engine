@@ -1,0 +1,6 @@
+# A step from a selection the filter hides goes to the listed row after it, not to the first row of the list.
+expect selected=@300
+click draws
+expect draws=1 selected=@300
+key down
+expect selected=@306

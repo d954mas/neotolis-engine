@@ -304,13 +304,15 @@ static void test_scroll_childoffset_from_our_pos(void) {
 
     nt_pointer_t p = {0};
     p.active = true;
-    scroll_frame(&p, &style); /* create the container + state cell */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_pos(s_fx.ctx, SCROLL_ID).y, 0.0F, 0.001F)); /* no container yet */
+    scroll_frame(&p, &style);                                                                  /* create the container + state cell */
 
     nt_ui_scroll_to(s_fx.ctx, SCROLL_ID, 0.0F, -150.0F);
     scroll_frame(&p, &style); /* integrate eases pos toward target, feeds childOffset */
 
     const nt_ui_bbox_t content = nt_ui_get_bbox(s_fx.ctx, CLAY_ID("content").id);
-    TEST_ASSERT_TRUE(content.found && ui_fx_float_near(content.y, -150.0F, 1.0F)); /* the layout got our pos */
+    TEST_ASSERT_TRUE(content.found && ui_fx_float_near(content.y, -150.0F, 1.0F));                /* the layout got our pos */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_pos(s_fx.ctx, SCROLL_ID).y, content.y, 0.5F)); /* and reads it back */
 }
 
 /* ---- a scroll claim is not a gesture press: it must not report the hold left in its pointer slot ---- */

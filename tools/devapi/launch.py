@@ -175,6 +175,8 @@ def main(run) -> int:
     ap.add_argument("--out", default=os.path.join(REPO_ROOT, "build", "devapi-out"), help="artifact directory")
     ap.add_argument("host_args", nargs="*", help="native: arguments for the launched host, after --")
     args = ap.parse_args()
+    if args.host_args and (args.port is not None or args.target == "web"):
+        ap.error("host arguments after -- reach only a host this launcher starts: not with --port or --target web")
     out_dir = os.path.abspath(args.out)
     scenario = functools.partial(run, out_dir=out_dir)
     try:

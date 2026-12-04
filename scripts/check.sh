@@ -132,9 +132,10 @@ CHANGED_HEADERS="$(printf '%s\n' "$CHANGED_FILES" | grep '\.h$' | grep -v 'deps/
 
 # The devapi groups CI's native-debug build and lint job turn ON: the tidy-ci DB
 # gets them so devapi TUs land in compile_commands.json with correct flags, and
-# native-debug gets them so devapi-driven tests run here too. Keep the list in
-# sync with .github/workflows/ci.yml; TIME and INPUT (ON by default there) are
-# named because the scenarios need them and a local cache may have them OFF.
+# the devapi-driven Frame Inspector scenarios build and run in that tree, while
+# native-debug stays a capture build without devapi (CI's native-release job).
+# Keep the list in sync with .github/workflows/ci.yml; TIME and INPUT (ON by
+# default there) are named because the scenarios need them.
 TIDY_CI_DIR="build/_cmake/tidy-ci"
 DEVAPI_FLAGS=(
     -DNT_DEVAPI_ENABLED=ON
@@ -225,14 +226,6 @@ if [ ! -f "$NATIVE_BUILD_DIR/CMakeCache.txt" ]; then
     echo "  cmake --preset native-debug"
     exit 1
 fi
-for flag in "${DEVAPI_FLAGS[@]}"; do
-    flag="${flag#-D}"
-    if ! grep -q "^${flag%%=*}:BOOL=${flag#*=}$" "$NATIVE_BUILD_DIR/CMakeCache.txt"; then
-        echo "Configuring $NATIVE_BUILD_DIR with the devapi groups ON, as CI's native-debug..."
-        cmake --preset native-debug "${DEVAPI_FLAGS[@]}" > /dev/null
-        break
-    fi
-done
 cmake --build "$NATIVE_BUILD_DIR"
 ok
 
@@ -301,6 +294,19 @@ else
 fi
 
 collect_ctest
+
+# The Frame Inspector scenarios drive its window over devapi (tools/devapi/ui_script.py), so they build and run in
+# the devapi tree; after the native-debug ctest, as two display test runs must not overlap. In default mode only
+# when the change set touches what they drive.
+FI_RELEVANT='^(tools/frame_inspector/|tools/devapi/|engine/(ui|devapi|input|window)/|tests/frame_inspector/|tests/fixtures/gfx_frame|tests/CMakeLists)'
+if [ "$MODE" != "default" ] || printf '%s\n' "$CHANGED_NAMES_ALL" | grep -qE "$FI_RELEVANT"; then
+    step "frame inspector scenarios (tidy-ci, devapi ON)"
+    cmake --build "$TIDY_CI_DIR" --target frame_inspector
+    ctest --test-dir "$TIDY_CI_DIR" --output-on-failure --no-tests=error -R '^test_frame_inspector_.*_native$' -E monkey
+    ok
+else
+    echo "(no Frame Inspector, devapi or UI paths in the change set — its devapi scenarios defer to --push/--full)"
+fi
 
 if [ "$MODE" = "push" ]; then
     # Release compiles the ENGINE TUs with NDEBUG and explicit TRAP asserts (NT_ASSERT_FULL-only code drops

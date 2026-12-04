@@ -1,0 +1,13 @@
+# One capture opened twice: frames 0 and 1 have the same rows. Back to a row of another frame shows the row, even
+# when the list stood where that row would show.
+click raw
+key end
+expect frame=0 view=raw selected=@713
+key ctrl+right
+expect frame=1 view=raw selected=none
+key end
+expect frame=1 selected=@713
+key alt+left
+expect frame=0 selected=@713
+# Its list row and the panel title.
+see @713 2
