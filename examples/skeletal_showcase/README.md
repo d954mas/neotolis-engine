@@ -427,22 +427,23 @@ python -m tools.devapi.scenarios.skeletal_mixing --port 17890 --out build/skelet
 `--target web --web-dir build/examples/skeletal_showcase/wasm-debug` runs it on WebGL2. The JSON report records visible alpha, slot count, snapshot bytes,
 scene bytes and repeated handoff count alongside the PNGs.
 
-The mixing scenario passed on native and WebGL2 for all five modes. Both runs
-observed `Frozen snapshot source; handoffs 1` at alpha zero and multiple later
+The mixing scenario passed on native and WebGL2 for all five modes (pre-`V1d` /
+single-skin Knight baseline; re-run `unverified`). Both runs observed
+`Frozen snapshot source; handoffs 1` at alpha zero and multiple later
 handoffs with unchanged snapshot and scene byte counts. The two high-contrast
 midpoints also passed on both backends with alpha between 0.45 and 0.70.
 
 Verification of the deformation comparison (`skeletal_compare`, channel
 tolerance 2, max fraction 0.005):
 
-- **Native GL:** 0 mismatched pixels for Fox Walk, CesiumMan, the procedural
-  humanoid (shared and independent clothes), and the two-binding imported
-  **Knight** (`Knight Run` at `t=0.200 s`, 8 meshes / 2 bindings on 1 pose,
-  pre-`V1d` `V1` baseline: `9,677` covered pixels, **0 mismatched**; shipped
-  `V1d` is verified on native GL via `test_skinned_mesh_renderer_native` across
-  all 4 weight lanes and mixed `alpha == 0` / `alpha > 0` draws, while a fresh
-  Knight `skeletal_compare` capture on `V1d` remains `unverified`). The ordering
-  table was checked for N=17 with two passes.
+- **Native GL (pre-`V1d` `V1` baseline):** 0 mismatched pixels for Fox Walk,
+  CesiumMan, the procedural humanoid (shared and independent clothes), and the
+  two-binding imported **Knight** (`Knight Run` at `t=0.200 s`, 8 meshes / 2
+  bindings on 1 pose: `9,677` covered pixels, **0 mismatched**; shipped `V1d`
+  is verified on native GL via `test_skinned_mesh_renderer_native` across all 4
+  independent weight lanes and mixed `alpha == 0` / `alpha > 0` draws, while a
+  fresh Knight `skeletal_compare` capture on `V1d` remains `unverified`). The
+  ordering table was checked for N=17 with two passes.
 - **WebGL2 Chromium (`--target web`, pre-`V1d` `V1` baseline):** **Knight**
   (`Knight Run` at `t=0.300 s`: `7,823` covered pixels, **0 mismatched**).
   Re-capture on shipped `V1d` (and Fox/CesiumMan/humanoid WebGL2 pairs) remains
@@ -494,8 +495,9 @@ No allocations occur after `nt_skeletal_bank_bake` frees its single transient st
 ### Real-kernel CPU and WASM summary
 
 Full 21-rep tables (`p50 [IQR]`, with `p95/max` printed by the tool, pinned
-core 0, High priority, hash-spaced interior fractional non-grid sample times)
-and `llvm-objdump` / `wasm-dis` findings live in
+core 0, High priority, hash-spaced interior fractional non-grid sample times;
+measured on commit `3a68d6d85` before hoisting `sample_times[]` out of the
+timed loop in `2771bcb3c`) and `llvm-objdump` / `wasm-dis` findings live in
 [tools/research/skeletal_layout/RESULTS.md](../../tools/research/skeletal_layout/RESULTS.md).
 Key medians (`J=60, C=100` dense synthetic and `C=100` imported Knight Run):
 
@@ -536,7 +538,8 @@ baseline, 180 measured frames after warm-up):
   switching `Stress` from 4,096 per-mesh ECS entities to 2 shared
   `nt_gfx_frame_alloc` instance blocks drawn with `nt_mesh_renderer_draw_skinned`
   cut 3-pass `buffer_bytes` from `881,650` to `161,016 B` (−82%), `frame_peak`
-  from `867,200` to `146,480 B` (−83%), and total GL calls from `263` to `120`
+  from `867,200` to `146,480 B` (−83%) (pre-`10b0947fe`, before hiding live HUD
+  timing labels under `--frames`), and total GL calls from `263` to `120`
   (−54%), while tiling pose workspaces to 32 characters cut static `.bss` from
   `2.06 MiB` to `132 KiB`. Re-measuring the 6-row steady-state `Sample/FK/Pal`,
   `Flush`, `GPU skinned`, and `Frame` timing table above after direct
@@ -552,9 +555,10 @@ baseline, 180 measured frames after warm-up):
 ### Skinning vertex shader A/B decision (`assets/shaders/common/skin.glsl`)
 
 Four earlier variants (`V0`, `V1`, `V1b`, `V2`) were measured dynamically on 512
-Knight body+clothes characters = 4,096 instances = 6.57M skinned vertices across
-3 passes (ABBA windows, 30 warm-up + 30 measured frames per window; vertex-bound
-verified by `16×16` vs full viewport and `p=1/2/3` linear scaling). The shipped
+Knight body+clothes characters = 4,096 instances/pass (12,288 instances / 6.57M
+skinned vertices across 3 passes; ABBA windows, 30 warm-up + 30 measured frames
+per window; vertex-bound verified by `16×16` vs full viewport and `p=1/2/3`
+linear scaling). The shipped
 shader (`V1d`) refactors the same single-program `alpha == 0` fast path into
 bilinear 3-`vec4` row accumulation and is verified statically on Mali-G76 via
 `malioc` and functionally via native GL tests; dynamic ABBA re-measurement of
@@ -631,12 +635,14 @@ Emscripten 7.0.0, `Release`, no LTO, `NT_ASSERT_MODE=1` TRAP,
 | :--- | :--- | ---: | ---: | ---: | :--- |
 | `skeletal_none` | ordinary `nt_mesh_renderer` baseline | 15,650 B | 7,940 B | — | all `nt_skeletal*`, `nt_skin_*`, `nt_skinned_*`, `draw*_skinned` |
 | `skeletal_cpu` | headless `nt_skeletal` only | 16,730 B | 8,020 B | (no gfx/renderer) | `nt_resource_*`, `nt_gfx_*`, `nt_mesh_renderer_*`, `skeletal_assets/gpu/bank`, `skin_comp` |
-| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,773 B | 11,880 B | **+8,123 B / +3,940 B** | `nt_skeletal_bank_*` |
+| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,752 B | 11,856 B | **+8,102 B / +3,916 B** | `nt_skeletal_bank_*` |
 | `skeletal_baked_render` | bank + skinned renderer (no CPU mix/GPU) | 23,142 B | 11,613 B | **+7,492 B / +3,673 B** | `nt_skeletal_gpu_*`, `nt_skeletal_assets_*`, `mix`/`override`/`clip_decode` |
-| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 26,635 B | 13,320 B | **+10,985 B / +5,380 B** | — |
+| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 26,614 B | 13,298 B | **+10,964 B / +5,358 B** | — |
 
 Per-module raw WASM code bytes from `skeletal_full.map` (retaining activators,
 `deactivate`, view getters, `restore_gpu`, `draw_list_skinned`, and
-`draw_skinned`): `libnt_skeletal.a` 6,045 B, `libnt_skinned_mesh_renderer.a`
-3,429 B, `libnt_skeletal_bank.a` 2,553 B, `libnt_skeletal_assets.a` 1,596 B,
-`libnt_skeletal_gpu.a` 1,114 B, `libnt_skin_comp.a` 529 B.
+`draw_skinned`): `libnt_skeletal.a` 6,045 B (excluding `--gc-sections`-stripped
+`nt_skeletal_rig_compat_id` 806 B and `nt_skeletal_mat34_from_mat4` 140 B),
+`libnt_skinned_mesh_renderer.a` 3,429 B, `libnt_skeletal_bank.a` 2,553 B,
+`libnt_skeletal_assets.a` 1,596 B, `libnt_skeletal_gpu.a` 1,096 B,
+`libnt_skin_comp.a` 529 B.

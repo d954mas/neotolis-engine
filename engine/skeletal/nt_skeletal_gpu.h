@@ -17,9 +17,8 @@
 /* width = 3 * max palette count makes every frame one row: no row tail is
  * wasted in the texture or in the flush upload. */
 typedef struct {
-    uint16_t width;    /* texels per row; 0 = min(2048, gpu_caps.max_texture_size) */
-    uint16_t height;   /* rows; capacity = width * height texels, overflow asserts */
-    const char *label; /* optional static debug label; NULL uses "skeletal_gpu_palettes" */
+    uint16_t width;  /* texels per row; 0 = min(2048, gpu_caps.max_texture_size) */
+    uint16_t height; /* rows; capacity = width * height texels, overflow asserts */
 } nt_skeletal_gpu_desc_t;
 
 /* 2048 x 4 texels = 128 KiB staging + 128 KiB texture: 24 frames of 100 joints; raise height for crowds. */
@@ -30,7 +29,6 @@ static inline nt_skeletal_gpu_desc_t nt_skeletal_gpu_desc_defaults(void) { retur
 typedef struct {
     float *staging;     /* width * height RGBA32F texels (4 floats each); NULL before init or after shutdown */
     uint64_t gfx_frame; /* gfx frame_sequence of the last begin_frame */
-    const char *label;
     nt_texture_t texture;
     uint16_t width;
     uint16_t height;
@@ -60,7 +58,8 @@ void nt_skeletal_gpu_begin_frame(nt_skeletal_gpu_t *gpu);
  * to fill (nt_skin_palette_build with capacity = count). Writes the binding of
  * that frame (borrowing gpu->texture). No GL call.
  * Asserts: begin_frame called this gfx frame, count > 0, 3*count <= width,
- * capacity. Valid until this pool's next begin_frame. */
+ * capacity. Valid until this pool's next begin_frame or shutdown, whichever
+ * happens first. */
 nt_skeletal_mat34_t *nt_skeletal_gpu_reserve(nt_skeletal_gpu_t *restrict gpu, uint16_t count, nt_deformation_binding_t *restrict out_binding);
 
 /* Uploads every row touched since begin_frame to gpu->texture as one rectangle

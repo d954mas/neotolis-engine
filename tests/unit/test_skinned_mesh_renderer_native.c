@@ -30,12 +30,12 @@ enum { RT_W = 96, RT_H = 96, VERTEX_COUNT = NT_SKIN_NATIVE_VERTEX_COUNT, FRAME_B
 
 typedef nt_skin_native_vertex_t test_vertex_t;
 
-/* Non-zero weights across all four lanes exercise every unrolled fetch lane in skin.glsl. */
+/* Distinct joint pairs and distinct weights across all four lanes catch any jx/w copy-paste bug in skin.glsl. */
 static const test_vertex_t k_bar[VERTEX_COUNT] = {
-    {{-0.72F, -0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 0, 0, 0}, {100, 50, 60, 45}},
-    {{0.72F, -0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 1}, {40, 100, 24, 91}},
-    {{0.72F, 0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 1}, {40, 100, 24, 91}},
-    {{-0.72F, 0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 0, 0, 0}, {100, 50, 60, 45}},
+    {{-0.72F, -0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 0, 1, 1}, {40, 55, 70, 90}},
+    {{0.72F, -0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 1}, {40, 55, 70, 90}},
+    {{0.72F, 0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 1}, {40, 55, 70, 90}},
+    {{-0.72F, 0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 0, 1, 1}, {40, 55, 70, 90}},
 };
 
 static const test_vertex_t k_guard_bar[VERTEX_COUNT] = {

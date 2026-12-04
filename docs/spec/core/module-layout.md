@@ -164,7 +164,7 @@ skinned instance layout and list, consumes the existing render components plus
 Its current `PUBLIC` CMake dependencies include the chain
 `nt_skinned_mesh_renderer → nt_skin_comp → nt_deformation_binding → nt_gfx_interface`.
 Both variants pack instances into gfx frame storage; they link no extra module for it.
-Static archive linking can still discard unused CPU kernel objects. No-LTO
+WASM `--gc-sections` discards unused CPU kernel functions. No-LTO
 composition checks (`tests/submodule/skeletal`,
 `scripts/check_skeletal_composition.py`, run in `check.sh --push`, CI
 `native-debug`, and CI `wasm-release`) verify the five link variants and all

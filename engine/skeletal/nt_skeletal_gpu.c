@@ -21,7 +21,7 @@ static void create_texture(nt_skeletal_gpu_t *gpu) {
         .mag_filter = NT_FILTER_NEAREST,
         .wrap_u = NT_WRAP_CLAMP_TO_EDGE,
         .wrap_v = NT_WRAP_CLAMP_TO_EDGE,
-        .label = gpu->label,
+        .label = "skeletal_gpu_palettes",
     });
     /* make_texture asserts a size above max_texture_size, so only a lost context leaves no texture. */
     NT_ASSERT((gpu->texture.id != 0 || g_nt_gfx.context_lost) && "skeletal_gpu: palette texture creation failed");
@@ -46,7 +46,6 @@ void nt_skeletal_gpu_init(nt_skeletal_gpu_t *gpu, const nt_skeletal_gpu_desc_t *
     NT_ASSERT((g_nt_gfx.context_lost || (width <= max_size && desc->height <= max_size)) && "skeletal_gpu: palette texture exceeds max_texture_size");
     gpu->width = (uint16_t)width;
     gpu->height = desc->height;
-    gpu->label = desc->label != NULL ? desc->label : "skeletal_gpu_palettes";
 
     size_t texels = (size_t)gpu->width * gpu->height;
     gpu->staging = (float *)calloc(texels, NT_SKELETAL_GPU_TEXEL_FLOATS * sizeof(float));

@@ -101,6 +101,12 @@ static void test_init_width_zero_is_min_2048_max_texture_size(void) {
     /* The fake reports max_texture_size 4096. */
     gpu_init(0, 1);
     TEST_ASSERT_EQUAL_UINT16(2048, nt_gfx_fake_last_texture_desc().width);
+    const uint32_t saved_max = g_nt_gfx.gpu_caps.max_texture_size;
+    g_nt_gfx.gpu_caps.max_texture_size = 1024U;
+    nt_skeletal_gpu_init(&s_gpu_b, &(nt_skeletal_gpu_desc_t){.width = 0, .height = 1});
+    g_nt_gfx.gpu_caps.max_texture_size = saved_max;
+    TEST_ASSERT_EQUAL_UINT16(1024, s_gpu_b.width);
+    TEST_ASSERT_EQUAL_UINT16(1024, nt_gfx_fake_last_texture_desc().width);
 }
 
 /* A context lost during the caps probe reports max_texture_size 0; the default width still applies. */
@@ -318,6 +324,8 @@ static void test_a_loss_during_restore_is_retried_by_the_next_one(void) {
     nt_skeletal_gpu_restore_gpu(&s_gpu);
     (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, b.texture.id);
+    nt_skeletal_gpu_flush(&s_gpu);
+    TEST_ASSERT_EQUAL_UINT32(uploads + 1U, nt_gfx_fake_update_texture_count());
 }
 // #endregion
 
@@ -488,10 +496,6 @@ static void test_shutdown_after_gfx_shutdown_asserts(void) {
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_shutdown(&s_gpu));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "call before nt_gfx_shutdown"));
-    nt_assert_handler = NULL;
-    /* Re-init gfx so tearDown cleans up cleanly. */
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
-    s_gpu.texture = (nt_texture_t){0};
 }
 
 static void test_double_init_asserts(void) {
@@ -507,9 +511,19 @@ static void test_restore_after_gfx_shutdown_asserts(void) {
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_restore_gpu(&s_gpu));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "nt_gfx_init must be active"));
-    nt_assert_handler = NULL;
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
-    s_gpu.texture = (nt_texture_t){0};
+}
+
+static void test_uninitialized_pool_and_oversized_init_assert(void) {
+    nt_deformation_binding_t b;
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_begin_frame(&s_gpu_b));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "pool not initialized"));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(&s_gpu_b, 1, &b));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "pool not initialized"));
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_flush(&s_gpu_b));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "pool not initialized"));
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_init(&s_gpu_b, &(nt_skeletal_gpu_desc_t){.width = 8192, .height = 1}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "exceeds max_texture_size"));
 }
 
 static void test_begin_reserve_and_flush_before_first_gfx_begin_frame_assert(void) {
@@ -533,8 +547,7 @@ static void test_begin_reserve_and_flush_before_first_gfx_begin_frame_assert(voi
 static void test_two_independent_pools_coexist(void) {
     nt_skeletal_gpu_init(&s_gpu, &(nt_skeletal_gpu_desc_t){.width = 12, .height = 2});
     TEST_ASSERT_EQUAL_STRING("skeletal_gpu_palettes", nt_gfx_fake_last_texture_desc().label);
-    nt_skeletal_gpu_init(&s_gpu_b, &(nt_skeletal_gpu_desc_t){.width = 24, .height = 1, .label = "pool_b"});
-    TEST_ASSERT_EQUAL_STRING("pool_b", nt_gfx_fake_last_texture_desc().label);
+    nt_skeletal_gpu_init(&s_gpu_b, &(nt_skeletal_gpu_desc_t){.width = 24, .height = 1});
     TEST_ASSERT_EQUAL_UINT16(12, s_gpu.width);
     TEST_ASSERT_EQUAL_UINT16(24, s_gpu_b.width);
     TEST_ASSERT_TRUE(s_gpu.staging != s_gpu_b.staging);
@@ -563,8 +576,9 @@ static void test_two_independent_pools_coexist(void) {
     TEST_ASSERT_EQUAL_UINT16(24, rb.w);
     TEST_ASSERT_EQUAL_PTR(s_gpu_b.staging, rb.data);
     nt_skeletal_gpu_shutdown(&s_gpu_b);
+    const nt_skeletal_gpu_t zero = {0};
+    TEST_ASSERT_EQUAL_MEMORY(&zero, &s_gpu_b, sizeof(zero));
     nt_skeletal_gpu_shutdown(&s_gpu_b);
-    TEST_ASSERT_NULL(s_gpu_b.staging);
     TEST_ASSERT_NOT_NULL(s_gpu.staging);
 }
 
@@ -604,6 +618,7 @@ int main(void) {
     RUN_TEST(test_shutdown_after_gfx_shutdown_asserts);
     RUN_TEST(test_double_init_asserts);
     RUN_TEST(test_restore_after_gfx_shutdown_asserts);
+    RUN_TEST(test_uninitialized_pool_and_oversized_init_assert);
     RUN_TEST(test_begin_reserve_and_flush_before_first_gfx_begin_frame_assert);
     RUN_TEST(test_restore_asserts_on_a_width_the_restored_context_rejects);
 #endif

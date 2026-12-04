@@ -1138,6 +1138,7 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
     unpack_packed_skin(skin_buf[1], skin_sz[1], &skins[1]);
     TEST_ASSERT_EQUAL_HEX64(body_rig.skeleton.rig_compat_id.value, skins[0].rig_compat_id.value);
     TEST_ASSERT_EQUAL_HEX64(body_rig.skeleton.rig_compat_id.value, skins[1].rig_compat_id.value);
+    TEST_ASSERT_TRUE(skins[0].any_pose_radius > 0.0F && skins[1].any_pose_radius > 0.0F);
     TEST_ASSERT_TRUE(skins[0].reach > 0.0F && skins[1].reach > 0.0F);
     TEST_ASSERT_TRUE(fabsf(skins[0].reach - skins[1].reach) > 0.05F);
 

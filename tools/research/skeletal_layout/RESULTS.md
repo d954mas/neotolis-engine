@@ -235,6 +235,9 @@ spec matrix (`T=1` across `J ∈ {30, 60, 100}, C ∈ {1, 100, 1000}` plus
   the tool), deterministic hash-spaced interior fractional non-grid sample times
   (`u ∈ [0.23, 0.74)` per character/frame) so the `u == 0` exact-grid `memcpy`
   fast path is not accidentally benchmarked, plus one explicit exact-grid check.
+  The 2026-12-03 tables below were measured on commit `3a68d6d85` (before
+  hoisting `sample_times[]` out of the timed loop in `2771bcb3c`; re-run on the
+  hoisted harness remains `unverified`).
 
 ### Dense synthetic spec matrix (`T=1`, 100% animated T/Q/S, reversed remap)
 
@@ -287,8 +290,8 @@ set) increases L3/bandwidth pressure and raises per-track sample cost from
 
 - **Cold TRAP blocks:** all four kernels (`nt_skeletal_sample`, `nt_skeletal_mix`,
   `nt_skeletal_fk`, `nt_skin_palette_build`) emit exactly **1 cold trap block**
-  (`ud2` on x86-64, `unreachable` on WASM), confirming TRAP checks stay off the
-  hot path.
+  (`ud2` on x86-64, `unreachable` on WASM), confirming TRAP failure paths stay
+  consolidated off the hot path.
 - **Automatic SLP vectorization:** on x86-64 Clang vectorizes all four kernels
   (`palette`: 47 vec / 12 scalar; `FK`: 88 / 82; `sample`: 49 / 58; `mix`: 93 / 42).
   Under WASM `-msimd128`, LLVM SLP-vectorizes `nt_skeletal_mat34_mul` inside

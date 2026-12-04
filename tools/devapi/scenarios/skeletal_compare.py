@@ -56,14 +56,19 @@ def run(client, out_dir):
     if _has_play_button(client):
         raise AssertionError("Enable CPU reference before running skeletal_compare (Play/Pause button is still visible)")
     cpu, background = _capture_stage(client, np, Image)
-    client.ui_click(REFERENCE_ID)
-    client.wait_frames(3)
-    if not _has_play_button(client):
-        raise AssertionError("Clicking CPU reference did not switch to GPU skinning (Play/Pause button did not appear)")
-    after = _pose(client)
-    gpu, _ = _capture_stage(client, np, Image)
-    client.ui_click(REFERENCE_ID)
-    client.wait_frames(3)
+    toggled = False
+    try:
+        client.ui_click(REFERENCE_ID)
+        toggled = True
+        client.wait_frames(3)
+        if not _has_play_button(client):
+            raise AssertionError("Clicking CPU reference did not switch to GPU skinning (Play/Pause button did not appear)")
+        after = _pose(client)
+        gpu, _ = _capture_stage(client, np, Image)
+    finally:
+        if toggled:
+            client.ui_click(REFERENCE_ID)
+            client.wait_frames(3)
     if _has_play_button(client):
         raise AssertionError("Clicking CPU reference did not restore CPU reference mode after capture")
     if before != after:

@@ -80,6 +80,9 @@ function mat4TransformNormal(m, n) {
 
 function readAccessorFloats(accIdx, comps) {
   const acc = json.accessors[accIdx];
+  if (!acc || acc.componentType !== 5126 || acc.sparse || acc.bufferView === undefined || acc.count === 0) {
+    throw new Error(`Unsupported accessor ${accIdx}`);
+  }
   const bv = json.bufferViews[acc.bufferView];
   const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
   const stride = bv.byteStride ?? comps * 4;
@@ -121,6 +124,9 @@ if (json.skins.length === 1) {
       const node = json.nodes[n];
       if (node.matrix) {
         throw new Error(`Unsupported matrix transform on node ${node.name ?? n}`);
+      }
+      if (node.scale && (node.scale[0] <= 0 || node.scale[0] !== node.scale[1] || node.scale[1] !== node.scale[2])) {
+        throw new Error(`Unsupported non-uniform or negative scale on node ${node.name ?? n}`);
       }
       m = mat4Mul(m, mat4FromTrs(node.translation, node.rotation, node.scale));
     }
@@ -248,10 +254,11 @@ if (json.skins.length === 1) {
   json.buffers[0].byteLength = bin.length;
 }
 
-if (!json.asset.generator.includes("Neotolis mixing showcase")) {
-  json.asset.generator = `${json.asset.generator}; Neotolis mixing showcase: rotation-only joints, detached root, two skins`;
-} else if (!json.asset.generator.includes("two skins")) {
-  json.asset.generator = `${json.asset.generator}, two skins`;
+const gen = json.asset?.generator ?? "";
+if (!gen.includes("Neotolis mixing showcase")) {
+  json.asset.generator = gen ? `${gen}; Neotolis mixing showcase: rotation-only joints, detached root, two skins` : "Neotolis mixing showcase: rotation-only joints, detached root, two skins";
+} else if (!gen.includes("two skins")) {
+  json.asset.generator = `${gen}, two skins`;
 }
 
 const encoded = Buffer.from(JSON.stringify(json));

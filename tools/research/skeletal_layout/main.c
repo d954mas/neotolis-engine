@@ -1116,7 +1116,9 @@ static uint8_t *load_pack_entry(const char *pack_path, const char *resource_id, 
     const uint64_t want = nt_hash64_str(resource_id).value;
     NtPackHeader hdr;
     memcpy(&hdr, buf, sizeof(hdr));
-    if (hdr.magic != NT_PACK_MAGIC || hdr.version != NT_PACK_VERSION || sizeof(NtPackHeader) + ((size_t)hdr.asset_count * sizeof(NtAssetEntry)) > (size_t)fsz) {
+    const size_t min_hdr = sizeof(NtPackHeader) + ((size_t)hdr.asset_count * sizeof(NtAssetEntry));
+    if (hdr.magic != NT_PACK_MAGIC || hdr.version != NT_PACK_VERSION || (uint64_t)hdr.total_size != (uint64_t)fsz || (uint64_t)hdr.header_size < (uint64_t)min_hdr ||
+        (uint64_t)hdr.header_size > (uint64_t)fsz) {
         free(buf);
         return NULL;
     }
@@ -1124,7 +1126,7 @@ static uint8_t *load_pack_entry(const char *pack_path, const char *resource_id, 
         NtAssetEntry e;
         memcpy(&e, buf + sizeof(NtPackHeader) + ((size_t)i * sizeof(NtAssetEntry)), sizeof(e));
         if (e.resource_id == want && e.asset_type == asset_type) {
-            if (e.size == 0U || (uint64_t)e.offset + (uint64_t)e.size > (uint64_t)fsz) {
+            if (e.size == 0U || e.offset < hdr.header_size || (uint64_t)e.offset + (uint64_t)e.size > (uint64_t)fsz) {
                 free(buf);
                 return NULL;
             }
@@ -1319,8 +1321,16 @@ static int run_real_bench(const char *pack_dir) {
     if (pack_dir != NULL) {
         char rig_pack[512];
         char clip_pack[512];
-        (void)snprintf(rig_pack, sizeof rig_pack, "%s/skeletal_showcase.ntpack", pack_dir);
-        (void)snprintf(clip_pack, sizeof clip_pack, "%s/skeletal_showcase_clips.ntpack", pack_dir);
+        const int r1 = snprintf(rig_pack, sizeof rig_pack, "%s/skeletal_showcase.ntpack", pack_dir);
+        const int r2 = snprintf(clip_pack, sizeof clip_pack, "%s/skeletal_showcase_clips.ntpack", pack_dir);
+        if (r1 < 0 || (size_t)r1 >= sizeof rig_pack || r2 < 0 || (size_t)r2 >= sizeof clip_pack) {
+            (void)fprintf(stderr, "skeletal_layout: --pack-dir path too long\n");
+            free(rb.trk);
+            free(rb.mixed);
+            free(rb.model);
+            free(rb.pal);
+            return 1;
+        }
 
         static const struct {
             const char *label;
@@ -1419,8 +1429,8 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    if (pack_dir != NULL && !real_mode) {
-        (void)fprintf(stderr, "usage: skeletal_layout [--quick] [--real [--pack-dir <dir>]]\n");
+    if ((pack_dir != NULL && !real_mode) || (quick && real_mode)) {
+        (void)fprintf(stderr, "usage: skeletal_layout [--quick | --real [--pack-dir <dir>]]\n");
         return 1;
     }
     if (real_mode) {

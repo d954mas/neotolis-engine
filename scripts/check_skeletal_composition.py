@@ -30,11 +30,12 @@ def gzip_size(path: Path) -> int:
 
 
 def undef_symbols(nm: str, archive: str) -> set[str]:
-    out = run([nm, "--undefined-only", "--extern-only", archive])
+    # --no-llvm-bc enforces binary-level no-LTO (llvm-nm refuses LLVM bitcode objects).
+    out = run([nm, "--no-llvm-bc", "--undefined-only", "--extern-only", archive])
     syms = set()
     for line in out.splitlines():
         parts = line.split()
-        if len(parts) >= 2 and parts[0] == "U":
+        if len(parts) >= 2 and parts[0] in ("U", "w"):
             sym = parts[-1]
             # Mach-O / 32-bit COFF prefix C symbols with a single leading underscore.
             if sym.startswith("_") and not sym.startswith("__"):
@@ -153,16 +154,34 @@ def main():
     # Negative isolation boundaries.
     bank_forbidden_libm = {"sqrt", "sqrtf", "sin", "sinf", "cos", "cosf", "floor", "floorf", "ceil", "ceilf", "fabs", "fabsf", "fmod", "fmodf"}
     assert not any(
-        s == "g_nt_gfx" or s.startswith(("nt_resource_", "nt_gfx_", "nt_mesh_renderer_", "nt_skin_comp_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skeletal_bank_"))
+        s == "g_nt_gfx"
+        or s.startswith(
+            (
+                "nt_resource_",
+                "nt_gfx_",
+                "nt_log_",
+                "nt_material_",
+                "nt_entity_",
+                "nt_comp_storage_",
+                "nt_pool_",
+                "nt_mesh_renderer_",
+                "nt_skin_comp_",
+                "nt_skeletal_assets_",
+                "nt_skeletal_gpu_",
+                "nt_skeletal_bank_",
+            )
+        )
         for s in skel_refs
     ), skel_refs
     assert not any(
-        s.startswith(("nt_resource_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skin_comp_"))
-        or s in ("nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode")
+        s.startswith(("nt_resource_", "nt_mesh_renderer_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skin_comp_"))
+        or s in ("nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode", "nt_skeletal_rig_compat_id", "nt_hash64")
         or s in bank_forbidden_libm
         for s in bank_refs
     ), bank_refs
     assert not any(s.startswith(("nt_skeletal_", "nt_skin_", "nt_skinned_")) for s in mesh_refs), mesh_refs
+    mesh_defs = run([args.nm, "--no-llvm-bc", "--defined-only", "--extern-only", archives[2]])
+    assert not re.search(r"\b_?(?:nt_skeletal_|nt_skin_|nt_skinned_|nt_mesh_renderer_draw(?:_list)?_skinned)\b", mesh_defs), mesh_defs
     assert not any(
         s == "g_nt_gfx" or s.startswith(("nt_gfx_", "nt_skeletal_", "nt_skin_palette_", "nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_"))
         for s in skin_comp_refs
