@@ -361,6 +361,7 @@ static nt_skeletal_clip_t s_humanoid_clip;
 static const uint16_t s_motion_joints[6] = {2, 4, 6, 10, 13, 17};
 static float s_motion_blocks[49][6][4];
 static bool s_independent_clothes;
+static bool s_explode_knight;
 static nt_skeletal_mat34_t s_clothes_model[SKELETAL_SHOWCASE_MAX_JOINTS];
 static nt_skeletal_skeleton_t s_humanoid; /* the code-defined rig over the static arrays above */
 static uint32_t s_humanoid_joint_ids[HUMANOID_JOINT_COUNT];
@@ -861,7 +862,10 @@ static void player_update(character_player_t *p) {
         fit_rig(s_rig_names[p->rig], p->skel);
     }
 }
-static void skinned_reset(void) { player_reset(&s_skinned_scene.player); }
+static void skinned_reset(void) {
+    s_explode_knight = false;
+    player_reset(&s_skinned_scene.player);
+}
 
 static void skinned_update(void) {
     character_player_t *p = &s_skinned_scene.player;
@@ -2159,7 +2163,8 @@ static void skinned_declare_controls(void) {
             (void)nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("skinned/independent"), "Independent clothes", &s_independent_clothes, &s_checkbox_style, &row, true);
         }
         if (p->rig == RIG_KNIGHT) {
-            nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), "2 bindings (body + clothes) on 1 pose", label_style(11.0F, NT_RGBA8(160, 180, 205, 255)));
+            (void)nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("skinned/explode"), "Explode 8 meshes", &s_explode_knight, &s_checkbox_style, &row, true);
+            nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), "2 bindings (6 body + 2 clothes) on 1 pose", label_style(11.0F, NT_RGBA8(160, 180, 205, 255)));
         }
     }
 }
@@ -2661,16 +2666,39 @@ static void skinned_prepare(void) {
             source->reference = NT_MESH_INVALID;
         }
     }
+    static const float k_knight_explode[KNIGHT_MESH_COUNT][3] = {
+        {0.55F, 0.05F, 0.0F},   /* arm left (+X) */
+        {-0.55F, 0.05F, 0.0F},  /* arm right (-X) */
+        {0.0F, 0.0F, 0.0F},     /* body */
+        {0.0F, 0.38F, 0.0F},    /* head (+Y) */
+        {0.25F, -0.35F, 0.0F},  /* leg left (+X, -Y) */
+        {-0.25F, -0.35F, 0.0F}, /* leg right (-X, -Y) */
+        {0.0F, 0.85F, 0.0F},    /* helmet (binding 1, +Y) */
+        {0.0F, 0.10F, -0.60F},  /* cape (binding 1, -Z) */
+    };
     const bool cpu = s_cpu_reference;
     const float q[4] = {0, sinf(angle * 0.5F), 0, cosf(angle * 0.5F)};
+    const float cos_a = cosf(angle);
+    const float sin_a = sinf(angle);
     for (uint32_t i = 0; i < count; ++i) {
         if (cpu && sources[i]->data != NULL) {
             deform_cpu_mesh(sources[i], skins[i], models[i], p->skel->joint_count);
         }
         const nt_entity_t e = s_mesh_entities[i];
+        float px = world_pos[0];
+        float py = world_pos[1];
+        float pz = world_pos[2];
+        if (knight && s_explode_knight) {
+            const float ox = k_knight_explode[i][0];
+            const float oz = k_knight_explode[i][2];
+            px += (ox * cos_a) + (oz * sin_a);
+            py += k_knight_explode[i][1];
+            pz += (-ox * sin_a) + (oz * cos_a);
+        }
         nt_transform_comp_set_rotation(e, q);
-        nt_transform_comp_set_position(e, world_pos[0], world_pos[1], world_pos[2]);
+        nt_transform_comp_set_position(e, px, py, pz);
         nt_transform_comp_set_scale(e, world_scale, world_scale, world_scale);
+        nt_drawable_comp_set_color(e, (knight && s_explode_knight && i >= MIX_MESH_COUNT) ? NT_RGBA8(155, 225, 255, 255) : 0xFFFFFFFFU);
     }
     nt_transform_comp_update();
     uint32_t ready = 0;
