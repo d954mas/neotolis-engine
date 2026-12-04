@@ -547,13 +547,14 @@ No allocations occur after `nt_skeletal_bank_bake` frees its single transient st
   `NT_ASSERT_MODE=1` TRAP, `NT_SKELETAL_CHECKS=OFF`), Emscripten 7.0.0 (`-O3`,
   scalar and `-msimd128`), Node v26.13.1, Arm `malioc` v2026.5.0
   (`Mali-G76` r0p0 Bifrost, driver r51p0).
-- **Mobile phone status (short ABBA measured, #479):** a short 60 s/arm warm
-  ABBA run (`512 × 1`) and 12 s scaling calibration windows (`256`–`2,048`) on
-  Huawei P40 (`ANA-NX9`, Kirin 990, Mali-G76 MP16, Chromium 156, vsync-off) are
-  recorded under [Stage C: Mobile phone](#stage-c-mobile-phone-huawei-p40--mali-g76-mp16)
-  below; a full 5–10 min/arm matched-temperature sustained run per
-  [measuring performance on phones](../../docs/perf-measurement.md) and a direct
-  `V1d` vs `V2` A/B on Mali remain open.
+- **Mobile phone status (verified, #479):** Huawei P40 (`ANA-NX9`, Kirin 990,
+  Mali-G76 MP16, Chromium 156, vsync-off) measurements under
+  [Stage C: Mobile phone](#stage-c-mobile-phone-huawei-p40--mali-g76-mp16) cover
+  a full 5 min/arm warm sustained ABBA of shipped `V1d` vs 1-fetch `V2`
+  (closing the second-shader decision per
+  [measuring performance on phones](../../docs/perf-measurement.md)) plus a
+  short 60 s/arm warm CPU-vs-Baked ABBA (`512 × 1`) and 12 s scaling windows
+  (`256`–`2,048`). A 5–10 min/arm sustained CPU-vs-Baked ABBA remains optional.
 
 ### Real-kernel CPU and WASM summary
 
@@ -650,21 +651,23 @@ measurements across PC native GL, Intel UHD WebGL2, and Huawei P40 Mali-G76:
 | `α > 0` (`16×16`) | 1.454 ms | 1.469 ms (+1.1%) | — | 21.80 ms | **22.20 ms (+1.8%)** | 21.95 ms (+0.7%) | — |
 | `mixed 50/50` (`16×16`) | 1.456 ms | 1.468 ms (+0.8%) | — | 22.10 ms | **17.55 ms (−20.6%)** | 17.85 ms (−19.2%) | — |
 
-- **Decision:** keep **`V1d`** inside the single `assets/shaders/common/skin.glsl`
-  program for now; do **not** add a second 1-fetch program (`V2`) yet. `V1d`
-  keeps the single-program ABI with zero pipeline/material split and is verified
+- **Decision:** ship **`V1d`** inside the single `assets/shaders/common/skin.glsl`
+  program; do **not** add a second 1-fetch program (`V2`). `V1d` keeps the
+  single-program ABI with zero pipeline/material split and is verified
   statically on Arm `malioc` Mali-G76 with `0 B` stack spill (`5.53/8.00/6.00`
   shortest and `8.50/8.00/12.00` longest `A/LS/T` cycles, vs `8 B` spill and
   `LS=12.0` on `V1`), functionally via native GL tests, real-WebGL2 Playwright
   probe (`tests/browser/skeletal_bank.spec.ts`), and WebGL2 DevAPI smoke, in
   `WEBGL_debug_shaders` ANGLE D3D11 HLSL lowering (branch preserved),
   dynamically in PC native GL and Intel UHD WebGL2 ABBA runs (`−20.8%` to
-  `−23.7%` frame time on `alpha == 0`), and in a short 60 s/arm warm Huawei P40
-  / Mali-G76 MP16 `512 × 1` ABBA run (#479, see Stage C below: `11.20` vs
-  `11.11 FPS/100MHz` for 24-fetch vs 12-fetch at `512 × 1` — shorter 12 s
-  scaling windows were mixed — and `+6.9%` over CPU at `10.48 FPS/100MHz`). A
-  full 5–10 min/arm matched-temperature sustained mobile run and a strict `V1d`
-  vs `V2` branch-only A/B on Mali remain open.
+  `−23.7%` frame time on `alpha == 0`), in a short 60 s/arm warm Huawei P40 /
+  Mali-G76 MP16 `512 × 1` CPU-vs-Baked ABBA run (`11.20` vs `11.11 FPS/100MHz`
+  for 24-fetch vs 12-fetch, `+6.9%` over CPU at `10.48`), and in a full
+  5 min/arm warm sustained Huawei P40 / Mali-G76 MP16 direct **`V1d` vs `V2`**
+  ABBA run (see Stage C below: **`11.236` vs `11.279 FPS/100MHz` mean**,
+  **`11.235` vs `11.238` median** = `+0.38%` / `+0.03%`, and at matched
+  `600.0 MHz` `67.19` vs `67.03 FPS` full vp / `70.30` vs `70.05–70.28 FPS`
+  `16×16` vp — zero measurable branch penalty on Mali-G76).
 
 ### Extended real-GPU `nt_skeletal_bank_bake` and WASM memory HWM
 
@@ -848,6 +851,23 @@ shorter than the 5–10 min/arm matched-temperature sustained protocol in
 | `1,024 × 1` (full) | `5.49` (`200.2 ms`, `6.4 + 0.9 ms`, 4 MiB up) | `5.32` (`199.0 ms`, `0.2 ms`, 0 B up) | `5.32` (`159.9 ms`, `0.2 ms`, 0 B up) |
 | `2,048 × 1` (full) | `2.55` (`372.4 ms`, `13.1 + 1.9 ms`, 8 MiB up) | `2.65` (`387.4 ms`, `0.3 ms`, 0 B up) | `2.67` (`343.3 ms`, `0.3 ms`, 0 B up) |
 
+**Direct `V1d` vs `V2` warm sustained ABBA (`512 × 1` pass, Baked FP16 All
+12-fetch, `--cull 0`, 5 min/arm × `V1d → V2 → V2 → V1d` after >10 min warm-up,
+10 s ticks = 120 ticks total, fresh Chromium process per arm, byte-identical
+`-O3` `index.wasm`/`index.js` differing only in the 6-line `if (a_skin_alpha !=
+0.0)` branch inside `skeletal_showcase.ntpack`):**
+
+| Arm (5 min / 30 ticks) | FPS mean | GPU MHz mean | **FPS / 100 MHz** (mean / med) | p95 med | p99 med | `> 33 ms` | `shell_frame` (`bat`) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `A1` (`V1d`) | 67.19 | 600.0 | **11.199** / 11.232 | 18.6 ms | 48.2 ms | 1.7% | `37.98 → 39.21 °C` (`39–40 °C`) |
+| `B1` (`V2`) | 67.03 | 600.0 | **11.173** / 11.181 | 18.7 ms | 47.9 ms | 1.8% | `38.89 → 39.51 °C` (`40 °C`) |
+| `B2` (`V2`) | 51.42 | 451.8 | **11.385** / 11.361 | 18.6 ms | 42.1 ms | 19.9% | `39.26 → 39.62 °C` (`40 °C`, peak `40.57 °C`) |
+| `A2` (`V1d`) | 31.70 | 281.5 | **11.273** / 11.243 | 37.5 ms | 53.1 ms | 45.5% | `39.27 → 37.95 °C` (`40 → 39 °C`) |
+| **All 60 ticks `V1d` vs `V2`** | 49.45 vs 59.23 | 440.7 vs 525.9 | **11.236 vs 11.279** (**+0.38%**, med **+0.03%**) | 21.0 vs 18.7 ms | 49.8 vs 47.9 ms | 23.6% vs 10.8% | `38.80` vs `39.54 °C` mean |
+| **Matched `600 MHz` (`A1` vs `B1`)** | **67.19 vs 67.03** | **600.0 vs 600.0** | **11.199 vs 11.173** (**−0.24%**) | **18.6 vs 18.7 ms** | **48.2 vs 47.9 ms** | **1.7% vs 1.8%** | `38.0–39.2` vs `38.9–39.5 °C` |
+| **Matched `~270 MHz` (`A2` 29t vs `B2` 12t)** | **30.50 vs 30.51** | 270.5 vs 267.8 | **11.279 vs 11.394** (**+1.0%**) | **37.5 vs 37.2 ms** | **53.2 vs 52.8 ms** | — | `38.0–39.3` vs `39.6–40.6 °C` |
+| **Warm `16×16` vp (`600 MHz`, 60 s/arm)** | **70.30** (`A2`) vs **70.28 / 70.05** (`B1/B2`) | **600.0** | **11.717** vs **11.714 / 11.676** (**−0.2%**) | **17.4** vs **17.8 / 17.6 ms** | **31.5** vs **32.2 / 33.5 ms** | **0.6%** vs **0.6 / 1.2%** | `37.8–38.4 °C` (`A1` hit a system 14.4 FPS/509 MHz throttle) |
+
 Key Stage C mobile findings (#479 / #487):
 
 - **Baked beats CPU on mobile CPU budget, upload traffic, and `512 × 1` pacing:**
@@ -864,18 +884,18 @@ Key Stage C mobile findings (#479 / #487):
   slightly ahead at `256` vs 24-fetch and `1,024`, behind at `256` vs 12-fetch,
   `512`, and `2,048`), and `p95` favors Baked everywhere except `2,048 × 1`
   24-fetch (`387.4 ms` vs CPU `372.4 ms`, whereas 12-fetch led at `343.3 ms`).
-- **Clock normalization caught thermal/governor drift:** raw FPS rose ~20%
-  between forward and reverse ABBA halves as `shell_frame` cooled from `45.1°C`
-  to `39.6°C` and GPU clocks rose `211 → 265 MHz`, while `FPS/100MHz` stayed
-  consistent within ~1–2% across both halves.
-- **Keep one shipped shader (`V1d`) now; direct `V2` A/B remains open:** in the
-  60 s/arm `512 × 1` Mali-G76 MP16 ABBA run, `24-fetch` (`11.20 FPS/100MHz`)
-  and `12-fetch` (`11.11 FPS/100MHz`) matched within `< 1%` (with `16×16`
-  matching full viewport, though 12 s calibration windows saw `+13%` at
-  `256 × 1` and `+3%` at `512 × 1` `16×16`), pointing to the 4,276-vertex
-  Knight mesh being largely vertex-throughput bound on Mali-G76. Keeping a
-  single shader (`V1d`) without an engine-side vertical `RGBA16F GL_LINEAR`
-  bank or 2-bone LOD is justified for now; a strict matched-temperature direct
-  A/B against a separate 1-fetch `V2` shader variant on Mali remains open.
-  Game-side **mesh-LOD** (fewer vertices for distant crowds using the existing
-  `NSKN`/bank) is the primary lever for higher mobile crowd counts.
+- **Clock normalization caught thermal/governor drift in both runs:** in the
+  60 s/arm CPU-vs-Baked run raw FPS rose ~20% as `shell_frame` cooled `45.1 →
+  39.6 °C` while `FPS/100MHz` stayed within 1–2%; in the 5 min/arm `V1d` vs `V2`
+  run the thermal daemon stepped GPU clocks from `600` to `~270 MHz` mid-`B2`
+  (`shell 40.1 °C`), making naive raw FPS diverge by 20% while `FPS/100MHz`
+  stayed locked at `11.20–11.39` across both regimes.
+- **No vertical `RGBA16F GL_LINEAR` bank, no second 1-fetch shader (`V2`), and
+  no engine-side 2-bone LOD (closed):** the full 5 min/arm sustained Mali-G76
+  ABBA proves `V1d` (`alpha == 0`) matches a branch-free 1-fetch `V2` shader
+  within **`+0.38%` mean / `+0.03%` median `FPS/100MHz`** (`−0.24%` at exact
+  `600.0 MHz`, `−0.2%` in `16×16` vertex isolation), and `24-fetch` vs
+  `12-fetch` also matched within `< 1%` at `512 × 1`. One shipped `skin.glsl`
+  (`V1d`) carries zero measurable mobile branch cost; game-side **mesh-LOD**
+  (fewer vertices for distant crowds using the existing `NSKN`/bank) is the
+  primary lever for higher mobile crowd counts.
