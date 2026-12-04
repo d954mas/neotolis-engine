@@ -1322,13 +1322,24 @@ static float single_clip_cull_radius(const nt_skeletal_clip_t *clip, const nt_sk
     return (clip->r_joints + (reach * clip->s_max)) * (1.0F + (4.0F / 255.0F));
 }
 
+static double stress_track_phase(uint32_t i, double dur) {
+    /* Multiplicative hash avoids 16-column row/column wave aliasing across the crowd grid. */
+    const double u = (double)(((i + 1U) * 2654435761U) >> 16U) / 65536.0;
+    return u * dur;
+}
+
+static float stress_track_speed(uint32_t i) {
+    const float u = (float)(((i + 1U) * 2246822519U) >> 16U) / 65535.0F;
+    return 0.85F + (0.30F * u);
+}
+
 static void stress_init_tracks(void) {
     const double dur = (s_stress_scene.clip != NULL && s_stress_scene.clip->duration > 0.0) ? s_stress_scene.clip->duration : 0.8;
     for (uint32_t i = 0; i < STRESS_MAX_CHARS; ++i) {
         s_stress_scene.tracks[i] = (nt_skeletal_track_t){
-            .time = fmod(((double)i * 0.037) + 0.011, dur),
+            .time = stress_track_phase(i, dur),
             .duration = dur,
-            .speed = 1.0F,
+            .speed = stress_track_speed(i),
             .flags = NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING,
         };
     }
@@ -1365,9 +1376,9 @@ static void stress_update(void) {
         for (int i = 0; i < s_stress_scene.count; ++i) {
             if (s_stress_scene.tracks[i].duration != clip->duration) {
                 s_stress_scene.tracks[i].duration = clip->duration;
-                s_stress_scene.tracks[i].time = clip->duration > 0.0 ? fmod(((double)i * 0.037) + 0.011, clip->duration) : 0.0;
+                s_stress_scene.tracks[i].time = clip->duration > 0.0 ? stress_track_phase((uint32_t)i, clip->duration) : 0.0;
             }
-            s_stress_scene.tracks[i].speed = s_stress_scene.paused ? 0.0F : 1.0F;
+            s_stress_scene.tracks[i].speed = s_stress_scene.paused ? 0.0F : stress_track_speed((uint32_t)i);
         }
         nt_skeletal_tracks_advance(s_stress_scene.tracks, (uint32_t)s_stress_scene.count, (double)g_nt_app.dt);
     }
