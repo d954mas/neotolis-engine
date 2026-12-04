@@ -38,3 +38,4 @@ target_link_libraries(submodule_test PRIVATE
 )
 
 add_subdirectory(ui)
+add_subdirectory(skeletal)

@@ -215,3 +215,93 @@ mix in V8 costs about 1.3x native (4.1 / 3.2 ns pinned native at T=1 / 4).
 `-msimd128` changes nothing measurable: the autovectorizer leaves the mix
 loop scalar, so wasm SIMD gains need the hand-written kernels of #492, not a
 flag.
+
+## Real kernels: native and WASM (#487, 2026-12-03)
+
+`skeletal_layout --real [--pack-dir <dir>]` times the production kernels
+(`nt_skeletal_sample`, `nt_skeletal_mix`, `nt_skeletal_fk`, and
+`nt_skin_palette_build` with reversed `remap[]`) over both the dense synthetic
+spec matrix (`T=1` across `J ∈ {30, 60, 100}, C ∈ {1, 100, 1000}` plus
+`T ∈ {1, 2, 4}` mix scaling at `J=60, C=1000`, built directly in the decoded
+`nt_skeletal_clip_t` layout) and real decoded `NANM` sparse clips from
+`skeletal_showcase`.
+
+- **Machine:** Windows 11 x86_64, Intel Core i9-14900HX, pinned to core 0 at
+  High priority (`SetThreadAffinityMask(1)` + `HIGH_PRIORITY_CLASS`).
+- **Compilers / runtimes:** Clang 23.1.6 (`native-release`, `-O3 -DNDEBUG`,
+  `NT_ASSERT_MODE=1` TRAP, `NT_SKELETAL_CHECKS=0`); Emscripten 7.0.0 (`-O3`,
+  scalar and `-msimd128`) executed in Node v26.13.1.
+- **Method:** 21 repetitions (reporting `p50 [IQR]`, with `p95/max` printed by
+  the tool), deterministic hash-spaced interior fractional non-grid sample times
+  (`u ∈ [0.23, 0.74)` per character/frame) so the `u == 0` exact-grid `memcpy`
+  fast path is not accidentally benchmarked, plus one explicit exact-grid check.
+  The 2026-12-03 tables below were measured on commit `3a68d6d85` (before
+  hoisting `sample_times[]` out of the timed loop in `2771bcb3c`; re-run on the
+  hoisted harness remains `unverified`).
+
+### Dense synthetic spec matrix (`T=1`, 100% animated T/Q/S, reversed remap)
+
+Units: `sample` and `FK` in **ns/joint**; `palette` in **ns/palette entry** (`p50 [IQR]`).
+
+| J | C | Native sample | Native FK | Native palette | WASM scalar sample | WASM scalar FK | WASM scalar palette | WASM simd128 sample | WASM simd128 FK | WASM simd128 palette |
+|--:|--:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 30 | 1 | 5.78 [5.68–5.81] | 7.44 [7.40–7.51] | 2.68 [2.64–2.70] | 6.96 [6.63–8.03] | 9.00 [8.88–9.13] | 5.89 [5.78–5.98] | 6.96 [6.69–8.23] | 8.19 [8.04–8.26] | 3.13 [3.10–3.22] |
+| 30 | 100 | 5.62 [5.60–5.68] | 7.50 [7.46–7.54] | 2.66 [2.64–2.70] | 6.70 [6.56–6.81] | 8.91 [8.74–9.04] | 5.85 [5.80–5.96] | 6.56 [6.47–6.61] | 8.37 [8.16–8.57] | 3.29 [3.24–3.32] |
+| 30 | 1000 | 5.69 [5.59–5.78] | 7.55 [7.50–7.63] | 3.26 [3.24–3.30] | 6.57 [6.39–6.66] | 9.19 [8.93–9.28] | 6.42 [6.27–6.48] | 7.02 [6.82–7.25] | 8.75 [8.36–9.06] | 3.60 [3.54–3.66] |
+| 60 | 1 | 5.40 [5.38–5.45] | 7.74 [7.68–7.83] | 2.71 [2.70–2.73] | 6.38 [6.30–6.47] | 9.00 [8.82–9.20] | 5.74 [5.68–5.83] | 6.74 [6.52–6.96] | 8.24 [8.06–8.30] | 3.03 [2.99–3.07] |
+| 60 | 100 | 5.49 [5.41–5.60] | 7.65 [7.61–7.78] | 2.73 [2.71–2.76] | 6.30 [6.24–6.36] | 8.96 [8.88–9.05] | 5.88 [5.77–5.99] | 6.47 [6.40–6.56] | 8.07 [7.95–8.19] | 3.03 [3.02–3.12] |
+| 60 | 1000 | 5.52 [5.47–5.57] | 7.77 [7.66–7.94] | 2.98 [2.92–3.04] | 6.46 [6.37–6.53] | 9.09 [9.01–9.27] | 6.15 [6.00–6.23] | 6.59 [6.48–6.78] | 8.28 [8.08–8.59] | 3.44 [3.40–3.54] |
+| 100 | 1 | 5.24 [5.11–5.34] | 7.65 [7.54–7.89] | 2.71 [2.67–2.76] | 6.37 [6.28–6.49] | 9.05 [8.93–9.22] | 5.84 [5.74–5.98] | 6.25 [6.21–6.29] | 8.01 [7.88–8.19] | 2.85 [2.83–2.87] |
+| 100 | 100 | 5.27 [5.23–5.36] | 7.70 [7.61–7.81] | 2.80 [2.75–2.87] | 6.29 [6.20–6.38] | 9.26 [9.09–9.47] | 5.93 [5.80–5.97] | 6.10 [6.05–6.25] | 8.27 [8.02–8.39] | 2.96 [2.93–2.98] |
+| 100 | 1000 | 5.89 [5.70–5.94] | 7.90 [7.82–8.15] | 3.14 [3.05–3.33] | 6.68 [6.55–6.78] | 9.55 [9.36–9.70] | 6.37 [6.32–6.53] | 6.53 [6.47–6.60] | 8.30 [8.15–8.55] | 3.29 [3.23–3.34] |
+
+Exact-grid fast-path check (`J=60, C=100, u == 0` memcpy): **2.04 [2.02–2.09] ns/j**
+native (2.7x faster than fractional `5.49 ns/j`), **2.52 [2.50–2.55] ns/j** WASM
+scalar, **2.57 [2.56–2.60] ns/j** WASM simd128. On `C=1` WASM batches, short
+loop timing exhibits wider tails (`p95/max` up to `13.10/13.54` scalar and
+`11.90/15.53` simd128 on `J=30, C=1`), while `C=100` and `C=1000` IQRs stay
+tight.
+
+### Mix scaling (`J=60, C=1000`, real `nt_skeletal_sample` + `nt_skeletal_mix`)
+
+| T | Native sample (ns/j) | Native mix/input (ns/(j·in)) | WASM scalar sample | WASM scalar mix/input | WASM simd128 sample | WASM simd128 mix/input |
+|--:|---:|---:|---:|---:|---:|---:|
+| 1 | 5.65 | 4.18 [4.11–4.21] | 6.71 | 6.07 [5.78–6.31] | 6.41 | 5.63 [5.49–5.90] |
+| 2 | 10.92 | 3.66 [3.49–3.68] | 13.42 | 5.04 [4.92–5.12] | 12.83 | 4.86 [4.73–4.91] |
+| 4 | 27.20 | 3.58 [3.48–3.67] | 27.96 | 4.72 [4.70–4.81] | 29.45 | 4.61 [4.56–4.86] |
+
+At `C=1000, J=60`, even `T=1` (`2.4 MB` pose array) and `T=2` (`4.8 MB`) exceed
+the i9-14900HX 2 MiB per-core L2 cache; scaling to `T=4` (`9.6 MB` pose working
+set) increases L3/bandwidth pressure and raises per-track sample cost from
+`5.65` to `6.80 ns/j/track`.
+
+### Real imported sparse clips (decoded `NANM`, `C=100`, fractional non-grid times)
+
+| Asset | J | P | `n_t/n_q/n_s` | Decoded B | Native sample / FK / pal | WASM scalar sample / FK / pal | WASM simd128 sample / FK / pal |
+|:------|--:|--:|:--------------|----------:|:-------------------------|:------------------------------|:-------------------------------|
+| Fox Walk | 25 | 24 | 1/20/0 | 7,018 | 3.21 / 7.90 / 2.80 | 4.05 / 9.46 / 6.16 | 3.76 / 8.39 / 3.22 |
+| CesiumMan | 21 | 19 | 19/19/19 | 38,194 | 5.38 / 7.66 / 2.91 | 6.91 / 10.11 / 7.06 | 6.27 / 8.07 / 3.33 |
+| Knight Run (body) | 41 | 41 | 1/22/0 | 10,786 | 2.11 / 10.47 / 2.73 | 3.44 / 13.93 / 6.78 | 2.65 / 11.05 / 3.15 |
+| Knight Run (clothes) | 41 | 41 | 1/22/0 | 10,786 | 2.10 / 10.32 / 2.72 | 3.15 / 14.34 / 9.24* | 2.61 / 11.97 / 3.16 |
+
+*\*The `9.24 ns/e` WASM scalar clothes reading is a run-to-run outlier versus `6.78 ns/e` on the same-size `41`-entry body binding; the steady scalar-to-simd128 palette speedup is ~2×.*
+
+### Codegen inspection (`llvm-objdump` / `wasm-dis`) and takeaways for #492
+
+- **Cold TRAP blocks:** all four kernels (`nt_skeletal_sample`, `nt_skeletal_mix`,
+  `nt_skeletal_fk`, `nt_skin_palette_build`) emit exactly **1 cold trap block**
+  (`ud2` on x86-64, `unreachable` on WASM), confirming TRAP failure paths stay
+  consolidated off the hot path.
+- **Automatic SLP vectorization:** on x86-64 Clang vectorizes all four kernels
+  (`palette`: 47 vec / 12 scalar; `FK`: 88 / 82; `sample`: 49 / 58; `mix`: 93 / 42).
+  Under WASM `-msimd128`, LLVM SLP-vectorizes `nt_skeletal_mat34_mul` inside
+  `nt_skin_palette_build` (`33 v128 / 9 f32`), cutting palette build time nearly
+  in half (`5.88 → 3.03 ns/e` at `J=60, C=100`; Knight body `6.78 → 3.15 ns/e`).
+  `FK` gains ~10% (`53 v128 / 53 f32`), while `sample` (`24 v128 / 56 f32`) and
+  `mix` (`17 v128 / 74 f32`) stay mostly scalar — explicit SIMD work in #492
+  should focus on `sample`, `mix`, and `FK`.
+- **Hierarchy depth dominates real FK:** Knight (`41` joints, deep serial spine/limb
+  chains) runs `FK` at `10.47 ns/j` native vs `7.5–7.9 ns/j` on synthetic/Fox/CesiumMan
+  (+35%), while sparse channel coding cuts Knight `sample` to `2.11 ns/j` (vs
+  `5.49 ns/j` dense). Sparse sampling is already cheaper than FK on real assets,
+  confirming no caller-owned sampling cache is needed.

@@ -1,10 +1,9 @@
-#include "skeletal_assets/nt_skeletal_assets.h"
+#include "skeletal/nt_skeletal_assets.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 #include "core/nt_assert.h"
-#include "log/nt_log.h"
 #include "nt_pack_format.h"
 #include "nt_skeletal_format.h"
 #include "pool/nt_pool.h"
@@ -39,15 +38,6 @@ static uint32_t skel_take_slot(uint32_t size) {
     return id;
 }
 
-static void skel_release_slot(uint32_t id) {
-    NT_ASSERT(s_assets.slots != NULL && "nt_skeletal_assets_shutdown ran before a skeletal deactivator");
-    NT_ASSERT(nt_pool_valid(&s_assets.pool, id) && "skeletal handle is not live");
-    nt_skeletal_slot_t *slot = &s_assets.slots[nt_pool_slot_index(id)];
-    free(slot->mem);
-    memset(slot, 0, sizeof(*slot));
-    nt_pool_free(&s_assets.pool, id);
-}
-
 /* The slot behind a ready resource of one asset type, both asserted. */
 static const nt_skeletal_slot_t *skel_view_slot(nt_resource_t handle, uint8_t asset_type) {
     NT_ASSERT(nt_resource_get_asset_type(handle) == asset_type && "skeletal view: handle is not a resource of the requested type");
@@ -68,8 +58,8 @@ static void skl_check(const uint8_t *data, uint32_t size, NtSklHeader *out) {
      * parents, sibling contiguity, root chaining and the last root closing at
      * joint_count, and it is what makes FK's parent-before-child read safe.
      * Each subtree is popped once, so the walk is O(J) amortized. */
-    const uint16_t *parents = (const uint16_t *)(data + sizeof(NtSklHeader));
-    const uint16_t *ends = parents + out->joint_count;
+    const uint16_t *parents = (const uint16_t *)(data + NT_SKL_PARENT_OFFSET);
+    const uint16_t *ends = (const uint16_t *)(data + NT_SKL_SUBTREE_END_OFFSET(out->joint_count));
     uint32_t top = NT_SKELETAL_NO_PARENT;
     for (uint32_t j = 0; j < out->joint_count; ++j) {
         const uint16_t parent = parents[j];
@@ -97,16 +87,14 @@ uint32_t nt_skeletal_assets_activate_skeleton(const uint8_t *data, uint32_t size
     const size_t joints = header.joint_count;
     slot->view.skeleton = (nt_skeletal_skeleton_t){
         .rig_compat_id = (nt_hash64_t){.value = header.rig_compat_id},
-        .parent = (const uint16_t *)(mem + sizeof(NtSklHeader)),
-        .subtree_end = (const uint16_t *)(mem + sizeof(NtSklHeader) + (2U * joints)),
-        .joint_id = (const uint32_t *)(mem + sizeof(NtSklHeader) + (4U * joints)),
-        .rest = (const nt_skeletal_trs_t *)(mem + sizeof(NtSklHeader) + (8U * joints)),
+        .parent = (const uint16_t *)(mem + NT_SKL_PARENT_OFFSET),
+        .subtree_end = (const uint16_t *)(mem + NT_SKL_SUBTREE_END_OFFSET(joints)),
+        .joint_id = (const uint32_t *)(mem + NT_SKL_JOINT_ID_OFFSET(joints)),
+        .rest = (const nt_skeletal_trs_t *)(mem + NT_SKL_REST_OFFSET(joints)),
         .joint_count = header.joint_count,
     };
     return id;
 }
-
-void nt_skeletal_assets_deactivate_skeleton(uint32_t runtime_handle) { skel_release_slot(runtime_handle); }
 // #endregion
 
 // #region NSKN skin binding
@@ -127,16 +115,14 @@ uint32_t nt_skeletal_assets_activate_skin_binding(const uint8_t *data, uint32_t 
     const uint8_t *mem = (const uint8_t *)slot->mem;
     slot->view.binding = (nt_skin_binding_t){
         .rig_compat_id = (nt_hash64_t){.value = header.rig_compat_id},
-        .inverse_bind = (const nt_skeletal_mat34_t *)(mem + sizeof(NtSknHeader)),
-        .remap = (const uint16_t *)(mem + sizeof(NtSknHeader) + (48U * (size_t)header.palette_count)),
+        .inverse_bind = (const nt_skeletal_mat34_t *)(mem + NT_SKN_INVERSE_BIND_OFFSET),
+        .remap = (const uint16_t *)(mem + NT_SKN_REMAP_OFFSET(header.palette_count)),
         .reach = header.reach,
         .any_pose_radius = header.any_pose_radius,
         .palette_count = header.palette_count,
     };
     return id;
 }
-
-void nt_skeletal_assets_deactivate_skin_binding(uint32_t runtime_handle) { skel_release_slot(runtime_handle); }
 // #endregion
 
 // #region NANM clip
@@ -176,11 +162,18 @@ uint32_t nt_skeletal_assets_activate_clip(const uint8_t *data, uint32_t size) {
     nt_skeletal_clip_decode(data, slot->mem, decoded_size, &slot->view.clip);
     return id;
 }
-
-void nt_skeletal_assets_deactivate_clip(uint32_t runtime_handle) { skel_release_slot(runtime_handle); }
 // #endregion
 
 // #region lifecycle and views
+void nt_skeletal_assets_deactivate(uint32_t runtime_handle) {
+    NT_ASSERT(s_assets.slots != NULL && "nt_skeletal_assets_shutdown ran before a skeletal deactivator");
+    NT_ASSERT(nt_pool_valid(&s_assets.pool, runtime_handle) && "skeletal handle is not live");
+    nt_skeletal_slot_t *slot = &s_assets.slots[nt_pool_slot_index(runtime_handle)];
+    free(slot->mem);
+    memset(slot, 0, sizeof(*slot));
+    nt_pool_free(&s_assets.pool, runtime_handle);
+}
+
 void nt_skeletal_assets_init(uint16_t max_assets) {
     NT_ASSERT(s_assets.slots == NULL && "nt_skeletal_assets_init called twice");
 

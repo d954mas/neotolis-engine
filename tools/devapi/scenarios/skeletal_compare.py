@@ -20,7 +20,7 @@ REFERENCE_ID = "skinned/reference"
 
 def _pose(client):
     labels = [n["text"] for n in client.ui_tree()["nodes"] if n.get("visible") and n.get("text")]
-    model = next((name for name in ("Fox", "CesiumMan", "Humanoid") if name + " v" in labels), None)
+    model = next((name for name in ("Fox", "CesiumMan", "Humanoid", "Knight") if name + " v" in labels), None)
     pose = next((match for label in labels if (match := re.fullmatch(r"(.+)  ([0-9.]+) / ([0-9.]+) s", label))), None)
     if model is None or pose is None:
         raise AssertionError("Select Skinned Meshes and keep Controls visible to record model, clip and time")
@@ -41,6 +41,10 @@ def _capture_stage(client, np, Image):
     return frame[y:y + h, x:x + w], frame[0, 0]
 
 
+def _has_play_button(client):
+    return any(n.get("visible") and n.get("text") in ("Play", "Pause") for n in client.ui_tree()["nodes"])
+
+
 def run(client, out_dir):
     client.set_player_enabled(False)  # a real mouse over the window would hide the bot's clicks
     import numpy as np
@@ -49,13 +53,24 @@ def run(client, out_dir):
     output = Path(out_dir)
     output.mkdir(parents=True, exist_ok=True)
     before = _pose(client)
+    if _has_play_button(client):
+        raise AssertionError("Enable CPU reference before running skeletal_compare (Play/Pause button is still visible)")
     cpu, background = _capture_stage(client, np, Image)
-    client.ui_click(REFERENCE_ID)
-    client.wait_frames(3)
-    after = _pose(client)
-    gpu, _ = _capture_stage(client, np, Image)
-    client.ui_click(REFERENCE_ID)
-    client.wait_frames(3)
+    toggled = False
+    try:
+        client.ui_click(REFERENCE_ID)
+        toggled = True
+        client.wait_frames(3)
+        if not _has_play_button(client):
+            raise AssertionError("Clicking CPU reference did not switch to GPU skinning (Play/Pause button did not appear)")
+        after = _pose(client)
+        gpu, _ = _capture_stage(client, np, Image)
+    finally:
+        if toggled:
+            client.ui_click(REFERENCE_ID)
+            client.wait_frames(3)
+    if _has_play_button(client):
+        raise AssertionError("Clicking CPU reference did not restore CPU reference mode after capture")
     if before != after:
         raise AssertionError(f"The pose moved between captures ({before} -> {after}); enable CPU reference first so the player pauses")
     if gpu.shape != cpu.shape or gpu.size == 0:

@@ -10,6 +10,7 @@
 #include "material_comp/nt_material_comp.h"
 #include "mesh_comp/nt_mesh_comp.h"
 #include "renderers/nt_mesh_renderer.h"
+#include "renderers/nt_skinned_mesh_renderer.h"
 #include "resource/nt_resource.h"
 #include "skin_comp/nt_skin_comp.h"
 #include "test_helpers/nt_gfx_test_desc.h"
@@ -30,11 +31,12 @@ enum { RT_W = 96, RT_H = 96, VERTEX_COUNT = NT_SKIN_NATIVE_VERTEX_COUNT, FRAME_B
 
 typedef nt_skin_native_vertex_t test_vertex_t;
 
+/* Distinct joint pairs and distinct weights across all four lanes catch any jx/w copy-paste bug in skin.glsl. */
 static const test_vertex_t k_bar[VERTEX_COUNT] = {
-    {{-0.72F, -0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 0}, {255, 0, 0, 0}},
-    {{0.72F, -0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 0}, {64, 191, 0, 0}},
-    {{0.72F, 0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 0}, {64, 191, 0, 0}},
-    {{-0.72F, 0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 0}, {255, 0, 0, 0}},
+    {{-0.72F, -0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 0, 1, 1}, {40, 55, 70, 90}},
+    {{0.72F, -0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 1}, {40, 55, 70, 90}},
+    {{0.72F, 0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 1, 0, 1}, {40, 55, 70, 90}},
+    {{-0.72F, 0.16F, 0.0F}, {0.36F, 0.48F, 0.8F}, {0.8F, -0.6F, 0.0F, 1.0F}, {0, 0, 1, 1}, {40, 55, 70, 90}},
 };
 
 static const test_vertex_t k_guard_bar[VERTEX_COUNT] = {
@@ -210,7 +212,7 @@ static void render_entity(nt_entity_t entity, nt_material_t material, nt_mesh_t 
     nt_gfx_begin_frame();
     begin_target_pass();
     if (skinned) {
-        nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, &item, 1);
+        nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1);
     } else {
         nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1);
     }
@@ -229,7 +231,7 @@ static void render_list(const nt_render_item_t *items, uint32_t count, bool skin
     const uint32_t draws = nt_gfx_draw_calls(&g_nt_gfx.counters);
     const uint64_t instances = g_nt_gfx.counters.instances;
     if (skinned) {
-        nt_mesh_renderer_draw_list_skinned(NT_GFX_FRAME_VERTEX, items, count);
+        nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, count);
     } else {
         nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, count);
     }
@@ -367,6 +369,7 @@ void setUp(void) {
     nt_material_init(&(nt_material_desc_t){.max_materials = 16});
     s_initialized = true;
     nt_mesh_renderer_init();
+    nt_skinned_mesh_renderer_init();
 
     TEST_ASSERT_TRUE_MESSAGE(nt_skin_native_load_sources(&skin_source, &reference_source, &fragment_source), "failed to load native skinned-renderer shader fixtures");
 
@@ -406,6 +409,7 @@ void tearDown(void) {
     if (!s_initialized) {
         return;
     }
+    nt_skinned_mesh_renderer_shutdown();
     nt_mesh_renderer_shutdown();
     nt_material_shutdown();
     nt_skin_comp_shutdown();
@@ -439,9 +443,10 @@ void tearDown(void) {
 }
 
 static void test_palette_frames_and_interpolation_match_cpu_reference(void) {
-    const nt_deformation_binding_t cases[3] = {
+    const nt_deformation_binding_t cases[4] = {
         {.texture = {0}, .x0 = 0, .y0 = 0, .x1 = 0, .y1 = 0, .alpha = 0.0F},
         {.texture = {0}, .x0 = 3, .y0 = 1, .x1 = 3, .y1 = 1, .alpha = 0.0F},
+        {.texture = {0}, .x0 = 0, .y0 = 0, .x1 = 3, .y1 = 1, .alpha = 0.0F}, /* alpha==0 must ignore distinct frame1 */
         {.texture = {0}, .x0 = 0, .y0 = 0, .x1 = 3, .y1 = 1, .alpha = 0.25F},
     };
     nt_mesh_t skinned_mesh = make_mesh(k_bar);
@@ -460,7 +465,7 @@ static void test_palette_frames_and_interpolation_match_cpu_reference(void) {
     nt_transform_comp_set_scale(skinned_entity, 0.75F, 0.75F, 0.75F);
     nt_transform_comp_update();
 
-    for (uint8_t i = 0; i < 3; i++) {
+    for (uint8_t i = 0; i < 4; i++) {
         nt_deformation_binding_t binding = cases[i];
         binding.texture = s_palette;
         *nt_skin_comp_handle(skinned_entity) = binding;
@@ -678,6 +683,51 @@ static void test_game_layout_values_reach_the_shader_per_instance(void) {
     nt_gfx_destroy_buffer(buffer);
 }
 
+static void test_skinned_instances_mix_zero_and_nonzero_alpha_in_one_draw(void) {
+    nt_mesh_t mesh = make_mesh(k_bar);
+    const nt_deformation_binding_t b_zero = {.texture = s_palette, .x0 = 0, .y0 = 0, .x1 = 3, .y1 = 1, .alpha = 0.0F};
+    const nt_deformation_binding_t b_lerp = {.texture = s_palette, .x0 = 0, .y0 = 0, .x1 = 3, .y1 = 1, .alpha = 0.25F};
+    test_vertex_t ref_zero_verts[VERTEX_COUNT];
+    test_vertex_t ref_lerp_verts[VERTEX_COUNT];
+    deform_vertices(b_zero, false, ref_zero_verts);
+    deform_vertices(b_lerp, false, ref_lerp_verts);
+    nt_mesh_t ref_zero_mesh = make_mesh(ref_zero_verts);
+    nt_mesh_t ref_lerp_mesh = make_mesh(ref_lerp_verts);
+
+    for (int mode = 0; mode < 3; ++mode) {
+        nt_material_t skin_mat = make_skinned_material((float)mode);
+        nt_material_t ref_mat = make_reference_material((float)mode);
+        nt_entity_t first = make_entity(mesh, skin_mat, &b_zero);
+        nt_entity_t second = make_entity(mesh, skin_mat, &b_lerp);
+        nt_entity_t ref_first = make_entity(ref_zero_mesh, ref_mat, NULL);
+        nt_entity_t ref_second = make_entity(ref_lerp_mesh, ref_mat, NULL);
+        nt_transform_comp_set_position(first, 0.0F, 0.45F, 0.0F);
+        nt_transform_comp_set_position(second, 0.0F, -0.45F, 0.0F);
+        nt_transform_comp_set_position(ref_first, 0.0F, 0.45F, 0.0F);
+        nt_transform_comp_set_position(ref_second, 0.0F, -0.45F, 0.0F);
+        nt_transform_comp_update();
+
+        const uint32_t skin_key = nt_mesh_renderer_batch_key(skin_mat, mesh);
+        const nt_render_item_t skin_items[2] = {{.entity = first.id, .batch_key = skin_key}, {.entity = second.id, .batch_key = skin_key}};
+        render_list(skin_items, 2, true, s_actual);
+
+        const nt_render_item_t ref_items[2] = {
+            {.entity = ref_first.id, .batch_key = nt_mesh_renderer_batch_key(ref_mat, ref_zero_mesh)},
+            {.entity = ref_second.id, .batch_key = nt_mesh_renderer_batch_key(ref_mat, ref_lerp_mesh)},
+        };
+        nt_gfx_end_frame();
+        nt_gfx_begin_frame();
+        begin_target_pass();
+        nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, ref_items, 2);
+        nt_gfx_end_pass();
+        nt_gfx_end_frame();
+        const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, s_expected, FRAME_BYTES);
+        nt_gfx_begin_frame();
+        TEST_ASSERT_TRUE(read);
+        assert_cpu_gpu_frames_agree();
+    }
+}
+
 int main(void) {
     /* One hidden window and GL context serve every test; setUp/tearDown reset only engine state. */
     if (!glfwInit()) {
@@ -691,6 +741,7 @@ int main(void) {
     RUN_TEST(test_degenerate_normal_and_tangent_guards_are_finite_and_deterministic);
     RUN_TEST(test_mesh_instances_draw_their_own_colors);
     RUN_TEST(test_skinned_instances_draw_their_own_colors);
+    RUN_TEST(test_skinned_instances_mix_zero_and_nonzero_alpha_in_one_draw);
     RUN_TEST(test_owned_instances_draw_from_their_offset);
     RUN_TEST(test_game_layout_values_reach_the_shader_per_instance);
     int failures = UNITY_END();

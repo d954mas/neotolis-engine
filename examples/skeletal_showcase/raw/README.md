@@ -40,15 +40,20 @@ https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 .
 The upstream SHA-256 is
 `60428e3abc09ba83e595d256e3af8c5c976b46cdae599f0802fc82b4a3445168`;
 the derived SHA-256 is
-`dcffe6ea63ba68ad17e9b3a82838fac49b3e4159219c5ed0ff629c740f979ec9`.
+`159bba3a2d959c6877d26876db4e99e2fb72e781683f8895d6fa26f9088568cf`.
 `KayKit-LICENSE.txt` records its CC0 terms.
 
 The committed derivative is made by `prepare_kaykit_mixing.mjs`: it detaches
 the authored `root` from the identity `Rig` wrapper and keeps root translation,
-joint rotations and the original six skinned meshes. It removes authored
-non-root translations and all scale channels. This explicit content edit makes
-the composed-pose bound `any_pose_radius + max(r_root)` valid; the original
-asset animates hips, IK controls and small scale noise and cannot use that
-formula. The packed clips are Idle, Walking_A, Running_A, Jump_Full_Short,
-Unarmed_Melee_Attack_Punch_A, Death_A and Lie_StandUp, sampled at their authored
-30 fps. No runtime importer or retargeting is involved.
+joint rotations and the original six skinned meshes on `skin 0`. It also adds
+`skin 1` (`Rig_Clothes`) over the same 41-joint rig with reversed joint order
+(distinct `remap[]`) and a non-identity mesh bind space `C` (scale 1.25, Y
+rotation 20 deg, translation `(+0.30, +0.25, -0.20)`), skinning `Knight_Helmet`
+(bound to `head`) and `Knight_Cape` (blended across `chest`, `spine` and `hips`)
+with `inverse_bind_1 = inverse_bind_0 * C` and `p_mesh = inverse(C) * p_skel`.
+It removes authored non-root translations and all scale channels. This explicit
+content edit makes the composed-pose bound `any_pose_radius + max(r_root)`
+valid; the original asset animates hips, IK controls and small scale noise and
+cannot use that formula. The packed clips are Idle, Walking_A, Running_A,
+Jump_Full_Short, Unarmed_Melee_Attack_Punch_A, Death_A and Lie_StandUp, sampled
+at their authored 30 fps. No runtime importer or retargeting is involved.

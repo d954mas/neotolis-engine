@@ -1,4 +1,4 @@
-#include "skeletal_bank/nt_skeletal_bank.h"
+#include "skeletal/nt_skeletal_bank.h"
 
 #include <stdbool.h>
 #include <stddef.h>

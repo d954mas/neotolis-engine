@@ -22,7 +22,7 @@
 #endif
 
 /* clang-format off */
-#include "skeletal_assets/nt_skeletal_assets.h"
+#include "skeletal/nt_skeletal_assets.h"
 #include "resource/nt_resource.h"
 #include "hash/nt_hash.h"
 #include "nt_builder.h"
@@ -317,7 +317,7 @@ void test_skeleton_round_trip(void) {
         ASSERT_BITS_EQUAL(k_rest[j].s, view->rest[j].s, 3);
     }
 
-    nt_skeletal_assets_deactivate_skeleton(handle);
+    nt_skeletal_assets_deactivate(handle);
     free(payload);
 }
 
@@ -342,7 +342,7 @@ void test_skin_binding_round_trip(void) {
         TEST_ASSERT_EQUAL_MEMORY(&k_inverse_bind[p], &view->inverse_bind[p], sizeof(nt_skeletal_mat34_t));
     }
 
-    nt_skeletal_assets_deactivate_skin_binding(handle);
+    nt_skeletal_assets_deactivate(handle);
     free(payload);
 }
 
@@ -386,7 +386,7 @@ void test_clip_round_trip_tables(void) {
         assert_row_near(&k_s_row0[(size_t)i * 3U], block + 14, 3, T_S_TOLERANCE);
     }
 
-    nt_skeletal_assets_deactivate_clip(handle);
+    nt_skeletal_assets_deactivate(handle);
     free(payload);
 }
 
@@ -426,7 +426,7 @@ void test_clip_samples_grid_times_exactly(void) {
         ASSERT_BITS_EQUAL(k_rest[3].s, pose[3].s, 3); /* no row */
     }
 
-    nt_skeletal_assets_deactivate_clip(handle);
+    nt_skeletal_assets_deactivate(handle);
     free(payload);
 }
 
@@ -454,7 +454,7 @@ void test_clip_interpolates_between_samples(void) {
     ASSERT_BITS_EQUAL(k_const_t0, pose[0].t, 3);
     ASSERT_BITS_EQUAL(k_base[3].s, pose[3].s, 3);
 
-    nt_skeletal_assets_deactivate_clip(handle);
+    nt_skeletal_assets_deactivate(handle);
     free(payload);
 }
 // #endregion
@@ -528,7 +528,7 @@ void test_skeleton_structure_asserts(void) {
     memcpy(buf, valid, size);
     const uint32_t handle = nt_skeletal_assets_activate_skeleton(buf, size);
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, handle, "a valid skeleton still activates");
-    nt_skeletal_assets_deactivate_skeleton(handle);
+    nt_skeletal_assets_deactivate(handle);
 
     free(buf);
     free(valid);
@@ -558,12 +558,12 @@ void test_skin_binding_structure_asserts(void) {
     wr_u32(buf + 20, 0x7FC00000U);
     const uint32_t nan_handle = nt_skeletal_assets_activate_skin_binding(buf, size);
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, nan_handle, "a NaN any_pose_radius is not the activator's business");
-    nt_skeletal_assets_deactivate_skin_binding(nan_handle);
+    nt_skeletal_assets_deactivate(nan_handle);
 
     memcpy(buf, valid, size);
     const uint32_t handle = nt_skeletal_assets_activate_skin_binding(buf, size);
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, handle, "a valid binding still activates");
-    nt_skeletal_assets_deactivate_skin_binding(handle);
+    nt_skeletal_assets_deactivate(handle);
 
     free(buf);
     free(valid);
@@ -616,12 +616,12 @@ void test_clip_header_asserts(void) {
     wr_u32(buf + ANM_HDR_S_MAX, 0x7F800000U);
     const uint32_t bounds_handle = nt_skeletal_assets_activate_clip(buf, size);
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, bounds_handle, "broken bounds are not the activator's business");
-    nt_skeletal_assets_deactivate_clip(bounds_handle);
+    nt_skeletal_assets_deactivate(bounds_handle);
 
     memcpy(buf, valid, size);
     const uint32_t handle = nt_skeletal_assets_activate_clip(buf, size);
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, handle, "a valid clip still activates");
-    nt_skeletal_assets_deactivate_clip(handle);
+    nt_skeletal_assets_deactivate(handle);
 
     free(buf);
     free(valid);
@@ -648,7 +648,7 @@ void test_clip_write_index_asserts(void) {
     memcpy(buf, valid, size);
     const uint32_t handle = nt_skeletal_assets_activate_clip(buf, size);
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, handle, "a valid clip still activates");
-    nt_skeletal_assets_deactivate_clip(handle);
+    nt_skeletal_assets_deactivate(handle);
 
     free(buf);
     free(valid);
@@ -693,7 +693,7 @@ void test_clip_sampled_rows_need_a_grid(void) {
     const uint32_t valid_size = build_one_row_clip(&valid, 2U, 1.0F);
     const uint32_t handle = nt_skeletal_assets_activate_clip(valid, valid_size);
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, handle, "two samples over a positive duration activate");
-    nt_skeletal_assets_deactivate_clip(handle);
+    nt_skeletal_assets_deactivate(handle);
     free(valid);
 }
 
@@ -708,7 +708,7 @@ void test_pool_overflow_asserts(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32(0, handle);
     NT_TEST_EXPECT_ASSERT(nt_skeletal_assets_activate_clip(payload, size));
 
-    nt_skeletal_assets_deactivate_clip(handle);
+    nt_skeletal_assets_deactivate(handle);
     free(payload);
 }
 #endif
@@ -789,9 +789,9 @@ void test_two_packs_share_one_skeleton(void) {
     uint8_t *pack_b = read_file_bytes(path_b, &size_b);
 
     /* Exactly how an application wires the three pairs up. */
-    nt_resource_register_type(NT_ASSET_SKELETON, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skeleton, .deactivate = nt_skeletal_assets_deactivate_skeleton});
-    nt_resource_register_type(NT_ASSET_SKIN_BINDING, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skin_binding, .deactivate = nt_skeletal_assets_deactivate_skin_binding});
-    nt_resource_register_type(NT_ASSET_CLIP, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_clip, .deactivate = nt_skeletal_assets_deactivate_clip});
+    nt_resource_register_type(NT_ASSET_SKELETON, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skeleton, .deactivate = nt_skeletal_assets_deactivate});
+    nt_resource_register_type(NT_ASSET_SKIN_BINDING, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skin_binding, .deactivate = nt_skeletal_assets_deactivate});
+    nt_resource_register_type(NT_ASSET_CLIP, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_clip, .deactivate = nt_skeletal_assets_deactivate});
 
     const nt_hash32_t pid_a = nt_hash32_str("skeletal_pack_a");
     const nt_hash32_t pid_b = nt_hash32_str("skeletal_pack_b");

@@ -139,10 +139,10 @@ the budget is configuration, not a runtime outcome.
 
 Frame-scoped values are plain values with no generation: a frame storage offset
 (`nt_gfx_frame_alloc`) and a dynamic deformation binding (`nt_skeletal_gpu_reserve`)
-stay valid until the owning module's next `begin_frame` (`nt_gfx_begin_frame`
-for offsets); a context loss/restore invalidates a binding. These values carry
-no stamp; each module asserts only its frame order (one `begin_frame` per gfx
-frame).
+stay valid until the owning pool's next `begin_frame` (`nt_gfx_begin_frame` for
+offsets; `nt_skeletal_gpu_begin_frame(&gpu)` for dynamic bindings); a context
+loss/restore invalidates a binding. These values carry no stamp; each owner
+asserts only its frame order (one `begin_frame` per gfx frame).
 
 A bank deformation binding (`nt_skeletal_bank_lookup`) is not frame-scoped: it
 carries the bank's generational `nt_texture_t` handle plus plain texel origins

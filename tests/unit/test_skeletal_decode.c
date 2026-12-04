@@ -9,7 +9,7 @@
 #include "nt_skeletal_format.h"
 #include "resource/nt_resource.h"
 #include "skeletal/nt_skeletal.h"
-#include "skeletal_assets/nt_skeletal_assets.h"
+#include "skeletal/nt_skeletal_assets.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "unity.h"
 
@@ -176,7 +176,7 @@ void test_literal_wire_decodes_and_activates(void) {
     const nt_skeletal_clip_t *activated = nt_skeletal_assets_clip(publish_clip(id));
     memset(payload, 0xA5, sizeof(payload));
     check_blocks(activated);
-    nt_skeletal_assets_deactivate_clip(id);
+    nt_skeletal_assets_deactivate(id);
     free(storage);
 }
 

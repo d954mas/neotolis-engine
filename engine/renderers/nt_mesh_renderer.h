@@ -10,11 +10,6 @@
 
 #include <stddef.h>
 
-/* Must come from the target compile-defines: nt_mesh_renderer (0) or nt_skinned_mesh_renderer (1). */
-#ifndef NT_MESH_RENDERER_SKINNED
-#error "NT_MESH_RENDERER_SKINNED not defined -- link nt_mesh_renderer or nt_skinned_mesh_renderer"
-#endif
-
 _Static_assert(NT_POOL_SLOT_SHIFT == 16 && NT_POOL_SLOT_MASK == UINT16_MAX, "mesh batch key requires 16-bit pool slots");
 
 /* Handles must match the item's current bindings at draw_list. Store the returned
@@ -68,8 +63,7 @@ void nt_mesh_renderer_draw(nt_mesh_t mesh, nt_material_t material, nt_instance_l
  * item's current bindings; items may be NULL only when count is 0. */
 void nt_mesh_renderer_draw_list(uint32_t stream, const nt_render_item_t *items, uint32_t count);
 
-#if NT_MESH_RENDERER_SKINNED
-/* One GPU instance (NT_INST_LOC_* world rows 8-10, color 11, skin origins 12, skin alpha 13);
+/* One GPU skinned instance (NT_INST_LOC_* world rows 8-10, color 11, skin origins 12, skin alpha 13);
  * the instance buffer stride is its size. */
 typedef struct {
     float world_rows[3][4];
@@ -82,19 +76,13 @@ _Static_assert(sizeof(nt_skinned_mesh_instance_t) == 64 && offsetof(nt_skinned_m
                    offsetof(nt_skinned_mesh_instance_t, color) == 60,
                "skinned mesh instance layout");
 
-/* The engine skinned instance layout (nt_skinned_mesh_instance_t), registered by init. */
+/* The engine skinned instance layout (nt_skinned_mesh_instance_t). Pass to
+ * nt_gfx_make_instance_layout for direct draws, or use nt_skinned_mesh_renderer for ECS lists. */
 extern const nt_vertex_layout_t nt_skinned_mesh_instance_layout;
 
 /* nt_mesh_renderer_draw with a deformation texture, drawn as u_skin_matrices, which the material
  * (common/skin.glsl) does not declare. Call after preparing deformation bindings (nt_skeletal_gpu_flush
- * for CPU palettes, or nt_skeletal_bank_bake for runtime banks). */
+ * for CPU palettes, or nt_skeletal_bank_bake for runtime banks). Requires no skin_comp or init. */
 void nt_mesh_renderer_draw_skinned(nt_mesh_t mesh, nt_material_t material, nt_texture_t deformation, nt_instance_layout_t layout, nt_buffer_t instances, uint32_t offset, uint32_t count);
-
-/* nt_mesh_renderer_draw_list for skinned items: runs also split on the deformation texture,
- * drawn as each run's u_skin_matrices draw texture, and every item also needs a skin component
- * with a current deformation binding. Call after preparing deformation bindings (nt_skeletal_gpu_flush
- * for CPU palettes; render/architecture.md, Draw-phase command stream). */
-void nt_mesh_renderer_draw_list_skinned(uint32_t stream, const nt_render_item_t *items, uint32_t count);
-#endif
 
 #endif /* NT_MESH_RENDERER_H */

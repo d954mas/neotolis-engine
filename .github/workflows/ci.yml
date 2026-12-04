@@ -214,10 +214,11 @@ jobs:
           name: basisu-goldens
           path: build/tests/basisu_golden
 
-      - name: Verify optional UI composition in WASM release
+      - name: Verify optional UI and skeletal composition in WASM release
         run: |
           cmake -S tests/submodule -B build/_cmake/ui-composition-wasm-release -G Ninja -DCMAKE_TOOLCHAIN_FILE="$EMSDK/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake" -DENGINE_ROOT="$PWD" -DCMAKE_BUILD_TYPE=Release -DNT_BUILD_TESTS=OFF -DNT_FONT_EMBOLDEN_ENABLED=OFF -DNT_UI_CLAY_DEBUG_VIEW=OFF -DNT_UI_DEBUG_TOOLS=OFF
           python3 scripts/check_ui_composition.py build/_cmake/ui-composition-wasm-release --nm "$EMSDK/upstream/bin/llvm-nm"
+          python3 scripts/check_skeletal_composition.py build/_cmake/ui-composition-wasm-release --nm "$EMSDK/upstream/bin/llvm-nm"
 
       - name: Build optional UI features in WASM release
         run: |
@@ -435,6 +436,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/nt_llvm_toolchain.cmake -G Ninja
           cmake --build build/submodule-test
           ./build/submodule-test/submodule_test
+          python3 scripts/check_skeletal_composition.py build/submodule-test
 
   # Compile and link only: no other job builds the Windows recorder backend (Media Foundation).
   windows-recorder:

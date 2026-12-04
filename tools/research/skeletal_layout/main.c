@@ -14,14 +14,20 @@
 #include <time.h>
 #endif
 
+#include "hash/nt_hash.h"
+#include "nt_pack_format.h"
+#include "nt_skeletal_format.h"
 #include "skeletal/nt_skeletal.h"
 
 #define MAX_JOINTS 100U
 #define MAX_CHARS 1000U
 #define MAX_TRACKS 4U
 #define BENCH_REPS 5
+#define REAL_REPS 21
+#define REAL_CLIP_SAMPLES 61U
 /* Three stages at ~16.7 ms each keep a measured (config, layout) near 50 ms. */
 #define STAGE_SECONDS 0.0167
+#define REAL_STAGE_SECONDS 0.008
 #define RIG_SEED 0x9E3779B97F4A7C15ULL
 
 // #region timing
@@ -858,15 +864,577 @@ static void run_config(const bench_t *b, const rig_t *rig, uint32_t chars_n, uin
 }
 // #endregion
 
+// #region real-kernel benchmark
+typedef struct {
+    double p25;
+    double p50;
+    double p75;
+    double p95;
+    double max;
+} pct_t;
+
+static pct_t compute_pcts(const double v[REAL_REPS]) {
+    double a[REAL_REPS];
+    memcpy(a, v, sizeof(a));
+    for (int i = 1; i < REAL_REPS; ++i) {
+        const double key = a[i];
+        int k = i - 1;
+        while (k >= 0 && a[k] > key) {
+            a[k + 1] = a[k];
+            --k;
+        }
+        a[k + 1] = key;
+    }
+    return (pct_t){
+        .p25 = a[REAL_REPS / 4],
+        .p50 = a[REAL_REPS / 2],
+        .p75 = a[(REAL_REPS * 3) / 4],
+        .p95 = a[(REAL_REPS * 19) / 20],
+        .max = a[REAL_REPS - 1],
+    };
+}
+
+typedef struct {
+    nt_skeletal_clip_t view;
+    float *blocks;
+    uint16_t *t_joint;
+    uint16_t *q_joint;
+    uint16_t *s_joint;
+} synth_clip_t;
+
+static void synth_clip_build(synth_clip_t *out, const rig_t *rig, uint64_t seed) {
+    const uint16_t jn = rig->view.joint_count;
+    const size_t stride = (size_t)10U * jn;
+    out->blocks = (float *)xmalloc((size_t)REAL_CLIP_SAMPLES * stride * sizeof(float));
+    out->t_joint = (uint16_t *)xmalloc(jn * sizeof(uint16_t));
+    out->q_joint = (uint16_t *)xmalloc(jn * sizeof(uint16_t));
+    out->s_joint = (uint16_t *)xmalloc(jn * sizeof(uint16_t));
+    for (uint16_t j = 0; j < jn; ++j) {
+        out->t_joint[j] = j;
+        out->q_joint[j] = j;
+        out->s_joint[j] = j;
+    }
+    uint64_t s = seed;
+    const size_t q_off = (size_t)3U * jn;
+    const size_t s_off = q_off + ((size_t)4U * jn);
+    for (uint32_t f = 0; f < REAL_CLIP_SAMPLES; ++f) {
+        float *blk = out->blocks + ((size_t)f * stride);
+        for (uint16_t j = 0; j < jn; ++j) {
+            nt_skeletal_trs_t trs;
+            random_trs(&s, &trs);
+            memcpy(blk + ((size_t)3U * j), trs.t, sizeof(trs.t));
+            memcpy(blk + q_off + ((size_t)4U * j), trs.q, sizeof(trs.q));
+            memcpy(blk + s_off + ((size_t)3U * j), trs.s, sizeof(trs.s));
+        }
+    }
+    out->view = (nt_skeletal_clip_t){
+        .rig_compat_id = rig->view.rig_compat_id,
+        .duration = 2.0,
+        .base = rig->view.rest,
+        .blocks = out->blocks,
+        .t_joint = out->t_joint,
+        .q_joint = out->q_joint,
+        .s_joint = out->s_joint,
+        .s_max = 1.0F,
+        .sample_count = REAL_CLIP_SAMPLES,
+        .joint_count = jn,
+        .n_t = jn,
+        .n_q = jn,
+        .n_s = jn,
+    };
+}
+
+static void synth_clip_free(synth_clip_t *c) {
+    free(c->blocks);
+    free(c->t_joint);
+    free(c->q_joint);
+    free(c->s_joint);
+    memset(c, 0, sizeof(*c));
+}
+
+typedef struct {
+    const nt_skeletal_skeleton_t *skel;
+    const nt_skin_binding_t *skin;
+    const nt_skeletal_clip_t *clips[MAX_TRACKS];
+    nt_skeletal_trs_t *trk;     /* MAX_TRACKS * MAX_CHARS * MAX_JOINTS */
+    nt_skeletal_trs_t *mixed;   /* MAX_CHARS * MAX_JOINTS */
+    nt_skeletal_mat34_t *model; /* MAX_CHARS * MAX_JOINTS */
+    nt_skeletal_mat34_t *pal;   /* MAX_CHARS * MAX_JOINTS */
+    float gain[MAX_TRACKS];
+    bool force_grid;
+} real_bench_t;
+
+static float real_stage_sample(const real_bench_t *rb, uint32_t chars_n, uint16_t tracks, int stage, uint32_t idx) {
+    const uint32_t c = idx % chars_n;
+    const size_t jbase = (size_t)c * rb->skel->joint_count;
+    if (stage == 0) {
+        const size_t t = idx % (uint32_t)tracks;
+        return rb->trk[(((t * chars_n) + c) * rb->skel->joint_count)].t[0];
+    }
+    if (stage == 1) {
+        return rb->mixed[jbase].t[0];
+    }
+    if (stage == 2) {
+        return rb->model[jbase].r[0][3];
+    }
+    return rb->pal[(size_t)c * rb->skin->palette_count].r[0][3];
+}
+
+static void real_run_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t tracks, int stage, const double *sample_times) {
+    const uint16_t jn = rb->skel->joint_count;
+    if (stage == 0) {
+        for (uint16_t t = 0; t < tracks; ++t) {
+            const nt_skeletal_clip_t *clip = rb->clips[t];
+            const double *times = &sample_times[(size_t)t * chars_n];
+            for (uint32_t c = 0; c < chars_n; ++c) {
+                nt_skeletal_sample(clip, times[c], &rb->trk[(((size_t)t * chars_n) + c) * jn]);
+            }
+        }
+    } else if (stage == 1) {
+        for (uint32_t c = 0; c < chars_n; ++c) {
+            nt_skeletal_mix_input_t inputs[MAX_TRACKS];
+            for (uint16_t t = 0; t < tracks; ++t) {
+                inputs[t] = (nt_skeletal_mix_input_t){&rb->trk[(((size_t)t * chars_n) + c) * jn], NULL, rb->gain[t]};
+            }
+            nt_skeletal_mix(inputs, tracks, rb->skel->rest, jn, &rb->mixed[(size_t)c * jn]);
+        }
+    } else if (stage == 2) {
+        const nt_skeletal_trs_t *src = (tracks > 1U) ? rb->mixed : rb->trk;
+        for (uint32_t c = 0; c < chars_n; ++c) {
+            const size_t base = (size_t)c * jn;
+            nt_skeletal_fk(rb->skel, &src[base], &rb->model[base], 0U, jn);
+        }
+    } else {
+        const uint16_t pn = rb->skin->palette_count;
+        for (uint32_t c = 0; c < chars_n; ++c) {
+            nt_skin_palette_build(rb->skin, &rb->model[(size_t)c * jn], jn, &rb->pal[(size_t)c * pn], pn);
+        }
+    }
+}
+
+static void real_fill_sample_times(const real_bench_t *rb, uint32_t chars_n, uint16_t tracks, uint32_t seed, double *out_times) {
+    for (uint16_t t = 0; t < tracks; ++t) {
+        const nt_skeletal_clip_t *clip = rb->clips[t];
+        const uint32_t intervals = clip->sample_count > 1U ? (clip->sample_count - 1U) : 1U;
+        const double step = clip->duration / (double)intervals;
+        double *times = &out_times[(size_t)t * chars_n];
+        for (uint32_t c = 0; c < chars_n; ++c) {
+            if (rb->force_grid) {
+                const uint32_t idx = (seed + c + t) % clip->sample_count;
+                times[c] = (idx == intervals) ? clip->duration : ((double)idx * step);
+            } else {
+                /* Guaranteed interior fractional time (0.23..0.74 of a grid interval): never snaps to u==0/1. */
+                const uint32_t idx = (seed + c + (t * 7U)) % intervals;
+                const double frac = 0.23 + (0.51 * ((double)((c * 31U + seed * 13U + t * 17U) & 1023U) / 1024.0));
+                times[c] = ((double)idx + frac) * step;
+            }
+        }
+    }
+}
+
+static pct_t real_time_stage(const real_bench_t *rb, uint32_t chars_n, uint16_t tracks, int stage) {
+    /* Small batches (C=1) step across a 64-row precomputed timestamp ring so L1 does not pin to 2 samples. */
+    const uint32_t time_rows = (chars_n < 64U) ? 64U : 1U;
+    const uint32_t row_mask = time_rows - 1U;
+    const size_t row_stride = (size_t)tracks * chars_n;
+    double *sample_times = (double *)xmalloc(time_rows * row_stride * sizeof(double));
+    for (uint32_t row = 0; row < time_rows; ++row) {
+        real_fill_sample_times(rb, chars_n, tracks, row * 7U, &sample_times[row * row_stride]);
+    }
+
+    /* Warm-up full chain so caches and inputs are valid. */
+    real_run_stage(rb, chars_n, tracks, 0, sample_times);
+    if (tracks > 1U) {
+        real_run_stage(rb, chars_n, tracks, 1, sample_times);
+    }
+    real_run_stage(rb, chars_n, tracks, 2, sample_times);
+    real_run_stage(rb, chars_n, tracks, 3, sample_times);
+
+    static volatile float s_real_sink;
+    uint32_t probe = 1U;
+    double per = 0.0;
+    while (probe <= 10000000U) {
+        const double c0 = get_time_sec();
+        float acc = 0.0F;
+        for (uint32_t f = 0; f < probe; ++f) {
+            real_run_stage(rb, chars_n, tracks, stage, &sample_times[(size_t)(f & row_mask) * row_stride]);
+            acc += real_stage_sample(rb, chars_n, tracks, stage, f);
+        }
+        s_real_sink = acc;
+        const double cal = get_time_sec() - c0;
+        if (cal >= 0.001) {
+            per = cal / (double)probe;
+            break;
+        }
+        probe *= 4U;
+    }
+    const uint32_t batch = (per > 0.0) ? clamp_batch(REAL_STAGE_SECONDS / per) : 1U;
+    const double denom_unit = (stage == 3) ? (double)rb->skin->palette_count : (double)rb->skel->joint_count;
+    const double denom = (double)batch * (double)chars_n * denom_unit;
+
+    double reps[REAL_REPS];
+    for (int r = 0; r < REAL_REPS; ++r) {
+        if (stage == 0) {
+            for (uint32_t row = 0; row < time_rows; ++row) {
+                real_fill_sample_times(rb, chars_n, tracks, ((uint32_t)r * 19U) + (row * 7U), &sample_times[row * row_stride]);
+            }
+        }
+        const double t0 = get_time_sec();
+        float acc = 0.0F;
+        for (uint32_t f = 0; f < batch; ++f) {
+            real_run_stage(rb, chars_n, tracks, stage, &sample_times[(size_t)(f & row_mask) * row_stride]);
+            acc += real_stage_sample(rb, chars_n, tracks, stage, f + (uint32_t)r);
+        }
+        s_real_sink = acc;
+        (void)s_real_sink;
+        const double elapsed = get_time_sec() - t0;
+        reps[r] = (elapsed * 1e9) / denom;
+    }
+    free(sample_times);
+    return compute_pcts(reps);
+}
+
+static uint8_t *load_pack_entry(const char *pack_path, const char *resource_id, uint8_t asset_type, uint32_t *out_size) {
+    FILE *f = fopen(pack_path, "rb");
+    if (f == NULL) {
+        return NULL;
+    }
+    (void)fseek(f, 0, SEEK_END);
+    const long fsz = ftell(f);
+    if (fsz < (long)sizeof(NtPackHeader)) {
+        (void)fclose(f);
+        return NULL;
+    }
+    (void)fseek(f, 0, SEEK_SET);
+    uint8_t *buf = (uint8_t *)xmalloc((size_t)fsz);
+    if (fread(buf, 1, (size_t)fsz, f) != (size_t)fsz) {
+        free(buf);
+        (void)fclose(f);
+        return NULL;
+    }
+    (void)fclose(f);
+    const uint64_t want = nt_hash64_str(resource_id).value;
+    NtPackHeader hdr;
+    memcpy(&hdr, buf, sizeof(hdr));
+    const size_t min_hdr = sizeof(NtPackHeader) + ((size_t)hdr.asset_count * sizeof(NtAssetEntry));
+    if (hdr.magic != NT_PACK_MAGIC || hdr.version != NT_PACK_VERSION || (uint64_t)hdr.total_size != (uint64_t)fsz || (uint64_t)hdr.header_size < (uint64_t)min_hdr ||
+        (uint64_t)hdr.header_size > (uint64_t)fsz) {
+        free(buf);
+        return NULL;
+    }
+    for (uint16_t i = 0; i < hdr.asset_count; ++i) {
+        NtAssetEntry e;
+        memcpy(&e, buf + sizeof(NtPackHeader) + ((size_t)i * sizeof(NtAssetEntry)), sizeof(e));
+        if (e.resource_id == want && e.asset_type == asset_type) {
+            if (e.size == 0U || e.offset < hdr.header_size || (uint64_t)e.offset + (uint64_t)e.size > (uint64_t)fsz) {
+                free(buf);
+                return NULL;
+            }
+            uint8_t *out = (uint8_t *)xmalloc(e.size);
+            memcpy(out, buf + e.offset, e.size);
+            free(buf);
+            *out_size = e.size;
+            return out;
+        }
+    }
+    free(buf);
+    return NULL;
+}
+
+static bool unpack_nskl(const uint8_t *buf, uint32_t size, nt_skeletal_skeleton_t *out) {
+    if (size < sizeof(NtSklHeader)) {
+        return false;
+    }
+    NtSklHeader h;
+    memcpy(&h, buf, sizeof(h));
+    if (h.magic != NT_SKL_MAGIC || h.version != NT_SKELETAL_FORMAT_VERSION || h.joint_count == 0U || h.joint_count > MAX_JOINTS || (uint64_t)size != NT_SKL_SIZE(h.joint_count)) {
+        return false;
+    }
+    const size_t jn = h.joint_count;
+    const uint16_t *parent = (const uint16_t *)(const void *)(buf + NT_SKL_PARENT_OFFSET);
+    const uint16_t *subtree_end = (const uint16_t *)(const void *)(buf + NT_SKL_SUBTREE_END_OFFSET(jn));
+    uint32_t top = NT_SKELETAL_NO_PARENT;
+    for (uint32_t j = 0; j < h.joint_count; ++j) {
+        const uint16_t p = parent[j];
+        const uint16_t end = subtree_end[j];
+        if ((uint32_t)end <= j || (uint32_t)end > h.joint_count) {
+            return false;
+        }
+        while (top != NT_SKELETAL_NO_PARENT && (uint32_t)subtree_end[top] <= j) {
+            top = parent[top];
+        }
+        if ((uint32_t)p != top || (p != NT_SKELETAL_NO_PARENT && end > subtree_end[p])) {
+            return false;
+        }
+        top = j;
+    }
+    out->rig_compat_id = (nt_hash64_t){h.rig_compat_id};
+    out->joint_count = h.joint_count;
+    out->parent = parent;
+    out->subtree_end = subtree_end;
+    out->joint_id = (const uint32_t *)(const void *)(buf + NT_SKL_JOINT_ID_OFFSET(jn));
+    out->rest = (const nt_skeletal_trs_t *)(const void *)(buf + NT_SKL_REST_OFFSET(jn));
+    return true;
+}
+
+static bool unpack_nskn(const uint8_t *buf, uint32_t size, uint16_t joint_count, nt_skin_binding_t *out) {
+    if (size < sizeof(NtSknHeader)) {
+        return false;
+    }
+    NtSknHeader h;
+    memcpy(&h, buf, sizeof(h));
+    if (h.magic != NT_SKN_MAGIC || h.version != NT_SKELETAL_FORMAT_VERSION || h.palette_count == 0U || h.palette_count > MAX_JOINTS || (uint64_t)size != NT_SKN_SIZE(h.palette_count)) {
+        return false;
+    }
+    const uint16_t *remap = (const uint16_t *)(const void *)(buf + NT_SKN_REMAP_OFFSET(h.palette_count));
+    for (uint16_t p = 0; p < h.palette_count; ++p) {
+        if (remap[p] >= joint_count) {
+            return false;
+        }
+    }
+    out->rig_compat_id = (nt_hash64_t){h.rig_compat_id};
+    out->palette_count = h.palette_count;
+    out->reach = h.reach;
+    out->any_pose_radius = h.any_pose_radius;
+    out->inverse_bind = (const nt_skeletal_mat34_t *)(const void *)(buf + NT_SKN_INVERSE_BIND_OFFSET);
+    out->remap = remap;
+    return true;
+}
+
+static bool validate_nanm(const uint8_t *buf, uint32_t size, uint16_t joint_count, NtAnmHeader *out) {
+    if (size < sizeof(NtAnmHeader)) {
+        return false;
+    }
+    memcpy(out, buf, sizeof(*out));
+    if (out->magic != NT_ANM_MAGIC || out->version != NT_SKELETAL_FORMAT_VERSION || out->joint_count == 0U || out->joint_count != joint_count || out->sample_count == 0U) {
+        return false;
+    }
+    if (!nt_skeletal_finite((double)out->duration) || out->duration < 0.0F || (uint64_t)size != nt_anm_size(out) || nt_anm_decoded_size(out) > UINT32_MAX) {
+        return false;
+    }
+    const bool sampled = (out->n_t | out->n_q | out->n_s) != 0U;
+    if (sampled && (out->sample_count < 2U || out->duration <= 0.0F)) {
+        return false;
+    }
+    const size_t rows = (size_t)out->n_t + out->n_q + out->n_s;
+    const uint8_t *table = buf + size - (rows * sizeof(uint16_t));
+    for (size_t k = 0; k < rows; ++k) {
+        uint16_t joint = 0;
+        memcpy(&joint, table + (k * sizeof(joint)), sizeof(joint));
+        if (joint >= out->joint_count) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static int run_real_bench(const char *pack_dir) {
+    static const uint16_t joint_set[3] = {30U, 60U, 100U};
+    static const uint32_t char_set[3] = {1U, 100U, 1000U};
+
+    const size_t poses = (size_t)MAX_CHARS * MAX_JOINTS;
+    real_bench_t rb = {0};
+    rb.trk = (nt_skeletal_trs_t *)xmalloc((size_t)MAX_TRACKS * poses * sizeof(nt_skeletal_trs_t));
+    rb.mixed = (nt_skeletal_trs_t *)xmalloc(poses * sizeof(nt_skeletal_trs_t));
+    rb.model = (nt_skeletal_mat34_t *)xmalloc(poses * sizeof(nt_skeletal_mat34_t));
+    rb.pal = (nt_skeletal_mat34_t *)xmalloc(poses * sizeof(nt_skeletal_mat34_t));
+    for (uint32_t t = 0; t < MAX_TRACKS; ++t) {
+        rb.gain[t] = 1.0F / (float)(t + 1U);
+    }
+
+    (void)printf("# Real-kernel benchmark (AoS 40 B, %d reps, fractional non-grid times)\n\n", REAL_REPS);
+    (void)printf("## Dense synthetic spec matrix (T=1, 100%% animated T/Q/S, reversed remap)\n");
+    (void)printf("| J | C | sample p50 [IQR] p95/max (ns/j) | FK p50 [IQR] p95/max (ns/j) | palette p50 [IQR] p95/max (ns/e) |\n");
+    (void)printf("|--:|--:|:--------------------------------|:----------------------------|:---------------------------------|\n");
+
+    double exact_grid_p50 = 0.0;
+    pct_t exact_grid = {0};
+    pct_t mix_s[3] = {0};
+    pct_t mix_m[3] = {0};
+
+    uint16_t remap[MAX_JOINTS];
+    nt_skeletal_mat34_t inv_bind[MAX_JOINTS];
+    for (int ji = 0; ji < 3; ++ji) {
+        rig_t rig;
+        rig_build(&rig, joint_set[ji], RIG_SEED);
+        const uint16_t jn = rig.view.joint_count;
+        uint64_t ib_seed = RIG_SEED ^ 0x55AA55AA55AA55AAULL;
+        for (uint16_t p = 0; p < jn; ++p) {
+            remap[p] = (uint16_t)(jn - 1U - p);
+            nt_skeletal_trs_t trs;
+            random_trs(&ib_seed, &trs);
+            nt_skeletal_mat34_from_trs(&trs, &inv_bind[p]);
+        }
+        const nt_skin_binding_t skin = {.rig_compat_id = rig.view.rig_compat_id, .remap = remap, .inverse_bind = inv_bind, .palette_count = jn};
+        synth_clip_t sclip[MAX_TRACKS];
+        for (uint32_t t = 0; t < MAX_TRACKS; ++t) {
+            synth_clip_build(&sclip[t], &rig, RIG_SEED ^ ((uint64_t)(t + 1U) * 0x9E3779B97F4A7C15ULL));
+            rb.clips[t] = &sclip[t].view;
+        }
+        rb.skel = &rig.view;
+        rb.skin = &skin;
+        rb.force_grid = false;
+
+        for (int ci = 0; ci < 3; ++ci) {
+            const pct_t ps = real_time_stage(&rb, char_set[ci], 1U, 0);
+            const pct_t pf = real_time_stage(&rb, char_set[ci], 1U, 2);
+            const pct_t pp = real_time_stage(&rb, char_set[ci], 1U, 3);
+            (void)printf("| %u | %u | %.2f [%.2f-%.2f] %.2f/%.2f | %.2f [%.2f-%.2f] %.2f/%.2f | %.2f [%.2f-%.2f] %.2f/%.2f |\n", (unsigned)jn, (unsigned)char_set[ci], ps.p50, ps.p25, ps.p75, ps.p95,
+                         ps.max, pf.p50, pf.p25, pf.p75, pf.p95, pf.max, pp.p50, pp.p25, pp.p75, pp.p95, pp.max);
+            (void)fflush(stdout);
+        }
+
+        if (jn == 60U) {
+            rb.force_grid = true;
+            exact_grid = real_time_stage(&rb, 100U, 1U, 0);
+            exact_grid_p50 = exact_grid.p50;
+            rb.force_grid = false;
+            static const uint16_t tset[3] = {1U, 2U, 4U};
+            for (int ti = 0; ti < 3; ++ti) {
+                mix_s[ti] = real_time_stage(&rb, 1000U, tset[ti], 0);
+                mix_m[ti] = real_time_stage(&rb, 1000U, tset[ti], 1);
+            }
+        }
+
+        for (uint32_t t = 0; t < MAX_TRACKS; ++t) {
+            synth_clip_free(&sclip[t]);
+        }
+    }
+
+    (void)printf("\nExact-grid fast path check (J=60, C=100, u==0 memcpy): sample p50=%.2f [%.2f-%.2f] p95=%.2f ns/j\n", exact_grid_p50, exact_grid.p25, exact_grid.p75, exact_grid.p95);
+    (void)printf("\n## Mix scaling (J=60, C=1000, real nt_skeletal_mix)\n");
+    (void)printf("| T | sample p50 (ns/j) | mix p50 (ns/j) | mix/input p50 [IQR] p95/max (ns/(j*in)) |\n");
+    (void)printf("|--:|------------------:|---------------:|:----------------------------------------|\n");
+    {
+        static const uint16_t tset[3] = {1U, 2U, 4U};
+        for (int ti = 0; ti < 3; ++ti) {
+            const uint16_t tn = tset[ti];
+            (void)printf("| %u | %.2f | %.2f | %.2f [%.2f-%.2f] %.2f/%.2f |\n", (unsigned)tn, mix_s[ti].p50, mix_m[ti].p50, mix_m[ti].p50 / (double)tn, mix_m[ti].p25 / (double)tn,
+                         mix_m[ti].p75 / (double)tn, mix_m[ti].p95 / (double)tn, mix_m[ti].max / (double)tn);
+        }
+    }
+    (void)printf("\n");
+    (void)fflush(stdout);
+
+    int pack_errors = 0;
+    if (pack_dir != NULL) {
+        char rig_pack[512];
+        char clip_pack[512];
+        const int r1 = snprintf(rig_pack, sizeof rig_pack, "%s/skeletal_showcase.ntpack", pack_dir);
+        const int r2 = snprintf(clip_pack, sizeof clip_pack, "%s/skeletal_showcase_clips.ntpack", pack_dir);
+        if (r1 < 0 || (size_t)r1 >= sizeof rig_pack || r2 < 0 || (size_t)r2 >= sizeof clip_pack) {
+            (void)fprintf(stderr, "skeletal_layout: --pack-dir path too long\n");
+            free(rb.trk);
+            free(rb.mixed);
+            free(rb.model);
+            free(rb.pal);
+            return 1;
+        }
+
+        static const struct {
+            const char *label;
+            const char *skel_id;
+            const char *skin_id;
+            const char *clip_id;
+        } k_imported[] = {
+            {"Fox Walk", "skeletal_showcase/fox.nskl", "skeletal_showcase/fox.nskn", "skeletal_showcase/fox/walk.nanm"},
+            {"CesiumMan", "skeletal_showcase/cesiumman.nskl", "skeletal_showcase/cesiumman.nskn", "skeletal_showcase/cesiumman.nanm"},
+            {"Knight Run (body)", "skeletal_showcase/kaykit.nskl", "skeletal_showcase/kaykit.nskn", "skeletal_showcase/kaykit/run.nanm"},
+            {"Knight Run (clothes)", "skeletal_showcase/kaykit.nskl", "skeletal_showcase/kaykit_clothes.nskn", "skeletal_showcase/kaykit/run.nanm"},
+        };
+
+        (void)printf("## Real imported sparse clips (decoded NANM, C=100, fractional non-grid times)\n");
+        (void)printf("| Asset | J | P | n_t/n_q/n_s | decoded B | sample p50 [IQR] (ns/j) | FK p50 [IQR] (ns/j) | palette p50 [IQR] (ns/e) |\n");
+        (void)printf("|:------|--:|--:|:------------|----------:|:------------------------|:--------------------|:-------------------------|\n");
+
+        for (size_t i = 0; i < sizeof k_imported / sizeof k_imported[0]; ++i) {
+            uint32_t sk_sz = 0;
+            uint32_t sn_sz = 0;
+            uint32_t cl_sz = 0;
+            uint8_t *sk_buf = load_pack_entry(rig_pack, k_imported[i].skel_id, (uint8_t)NT_ASSET_SKELETON, &sk_sz);
+            uint8_t *sn_buf = load_pack_entry(rig_pack, k_imported[i].skin_id, (uint8_t)NT_ASSET_SKIN_BINDING, &sn_sz);
+            uint8_t *cl_buf = load_pack_entry(clip_pack, k_imported[i].clip_id, (uint8_t)NT_ASSET_CLIP, &cl_sz);
+            if (sk_buf == NULL || sn_buf == NULL || cl_buf == NULL) {
+                (void)fprintf(stderr, "skeletal_layout: missing pack entry for %s in %s\n", k_imported[i].label, pack_dir);
+                ++pack_errors;
+                free(sk_buf);
+                free(sn_buf);
+                free(cl_buf);
+                continue;
+            }
+            nt_skeletal_skeleton_t skel;
+            nt_skin_binding_t skin;
+            NtAnmHeader ch;
+            if (!unpack_nskl(sk_buf, sk_sz, &skel) || !unpack_nskn(sn_buf, sn_sz, skel.joint_count, &skin) || !validate_nanm(cl_buf, cl_sz, skel.joint_count, &ch)) {
+                (void)fprintf(stderr, "skeletal_layout: invalid skeletal wire payload or joint count mismatch for %s\n", k_imported[i].label);
+                ++pack_errors;
+                free(sk_buf);
+                free(sn_buf);
+                free(cl_buf);
+                continue;
+            }
+            if (skel.rig_compat_id.value != skin.rig_compat_id.value || skel.rig_compat_id.value != ch.rig_compat_id) {
+                (void)fprintf(stderr, "skeletal_layout: rig_compat_id mismatch for %s (skel=0x%016llx skin=0x%016llx clip=0x%016llx)\n", k_imported[i].label,
+                              (unsigned long long)skel.rig_compat_id.value, (unsigned long long)skin.rig_compat_id.value, (unsigned long long)ch.rig_compat_id);
+                ++pack_errors;
+                free(sk_buf);
+                free(sn_buf);
+                free(cl_buf);
+                continue;
+            }
+            nt_skeletal_clip_t clip;
+            const size_t dec_sz = (size_t)nt_anm_decoded_size(&ch);
+            void *dec = xmalloc(dec_sz);
+            nt_skeletal_clip_decode(cl_buf, dec, dec_sz, &clip);
+
+            rb.skel = &skel;
+            rb.skin = &skin;
+            rb.clips[0] = &clip;
+            rb.force_grid = false;
+            const pct_t ps = real_time_stage(&rb, 100U, 1U, 0);
+            const pct_t pf = real_time_stage(&rb, 100U, 1U, 2);
+            const pct_t pp = real_time_stage(&rb, 100U, 1U, 3);
+            (void)printf("| %s | %u | %u | %u/%u/%u | %zu | %.2f [%.2f-%.2f] | %.2f [%.2f-%.2f] | %.2f [%.2f-%.2f] |\n", k_imported[i].label, (unsigned)skel.joint_count, (unsigned)skin.palette_count,
+                         (unsigned)clip.n_t, (unsigned)clip.n_q, (unsigned)clip.n_s, dec_sz, ps.p50, ps.p25, ps.p75, pf.p50, pf.p25, pf.p75, pp.p50, pp.p25, pp.p75);
+            (void)fflush(stdout);
+            free(dec);
+            free(sk_buf);
+            free(sn_buf);
+            free(cl_buf);
+        }
+    }
+
+    free(rb.trk);
+    free(rb.mixed);
+    free(rb.model);
+    free(rb.pal);
+    return pack_errors != 0 ? 1 : 0;
+}
+// #endregion
+
 int main(int argc, char **argv) {
     int quick = 0;
+    int real_mode = 0;
+    const char *pack_dir = NULL;
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--quick") == 0) {
             quick = 1;
+        } else if (strcmp(argv[i], "--real") == 0) {
+            real_mode = 1;
+        } else if (strcmp(argv[i], "--pack-dir") == 0 && i + 1 < argc) {
+            pack_dir = argv[++i];
         } else {
-            (void)fprintf(stderr, "usage: skeletal_layout [--quick]\n");
+            (void)fprintf(stderr, "usage: skeletal_layout [--quick] [--real [--pack-dir <dir>]]\n");
             return 1;
         }
+    }
+    if ((pack_dir != NULL && !real_mode) || (quick && real_mode)) {
+        (void)fprintf(stderr, "usage: skeletal_layout [--quick | --real [--pack-dir <dir>]]\n");
+        return 1;
+    }
+    if (real_mode) {
+        return run_real_bench(pack_dir);
     }
 
     static const uint16_t joint_set[3] = {30U, 60U, 100U};

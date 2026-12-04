@@ -265,7 +265,7 @@ Publication change detection uses three pieces of state: published asset identit
 A plain activator (`activate`/`deactivate`, no resolve callbacks) turns the payload
 into a self-contained runtime object and never reads the pack blob again. MESH
 owns GPU buffers; the skeletal types (`NSKL`, `NSKN`, `NANM`,
-`engine/skeletal_assets`) own one CPU allocation per canonical asset (NANM: the
+`nt_skeletal_assets` in `engine/skeletal`) own one CPU allocation per canonical asset (NANM: the
 decoded clip, not the payload).
 BLOB owns its payload bytes.
 Aliases share their canonical owner's object.
@@ -345,7 +345,7 @@ Frame storage needs no game restore: the `nt_gfx_begin_frame` that restores the
 context makes new frame buffers, and that frame's allocations reach them.
 Draw entry points that check handles before gfx (`nt_mesh_renderer_draw`,
 `nt_mesh_renderer_draw_skinned`, `nt_mesh_renderer_draw_list`,
-`nt_mesh_renderer_draw_list_skinned`, `nt_postfx_blur_gaussian`) return at
+`nt_skinned_mesh_renderer_draw_list`, `nt_postfx_blur_gaussian`) return at
 once while `g_nt_gfx.context_lost`, so a game may keep calling them through a loss,
 including after a restore that met a second loss and left handles 0.
 `nt_sprite_renderer_set_material` accepts a material whose relink met that loss;

@@ -347,13 +347,20 @@ static void test_culling_radius_pads_normalized_uint8_weights(void) {
     const float margin = s_test_skin.any_pose_radius * (4.0F / 255.0F);
     TEST_ASSERT_TRUE(fabsf(mixing_culling_radius() - (unpadded + margin)) < 1e-6F);
     memset(s_frame_uniforms.view_proj, 0, sizeof s_frame_uniforms.view_proj);
-    s_frame_uniforms.view_proj[0] = 1.0F;
-    s_frame_uniforms.view_proj[5] = 1.0F;
-    s_frame_uniforms.view_proj[10] = 1.0F;
-    s_frame_uniforms.view_proj[15] = 1.0F;
-    const float center[3] = {1.0F + unpadded + (0.5F * margin), 0.0F, 0.0F};
-    TEST_ASSERT_FALSE(mixing_sphere_visible(center, unpadded));
-    TEST_ASSERT_TRUE(mixing_sphere_visible(center, mixing_culling_radius()));
+    /* Scale rows by 2 so unnormalized plane extraction (len == 2) fails the boundary check. */
+    s_frame_uniforms.view_proj[0] = 2.0F;
+    s_frame_uniforms.view_proj[5] = 2.0F;
+    s_frame_uniforms.view_proj[10] = 2.0F;
+    s_frame_uniforms.view_proj[15] = 2.0F;
+    const float center_x[3] = {1.0F + unpadded + (0.5F * margin), 0.0F, 0.0F};
+    const float center_ny[3] = {0.0F, -(1.0F + unpadded + (0.5F * margin)), 0.0F};
+    const float center_nz[3] = {0.0F, 0.0F, -(1.0F + unpadded + (0.5F * margin))};
+    TEST_ASSERT_FALSE(stage_sphere_visible(center_x, unpadded));
+    TEST_ASSERT_TRUE(stage_sphere_visible(center_x, mixing_culling_radius()));
+    TEST_ASSERT_FALSE(stage_sphere_visible(center_ny, unpadded));
+    TEST_ASSERT_TRUE(stage_sphere_visible(center_ny, mixing_culling_radius()));
+    TEST_ASSERT_FALSE(stage_sphere_visible(center_nz, unpadded));
+    TEST_ASSERT_TRUE(stage_sphere_visible(center_nz, mixing_culling_radius()));
 }
 
 int main(void) {

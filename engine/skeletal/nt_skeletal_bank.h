@@ -4,8 +4,8 @@
 #include <stdint.h>
 
 #include "graphics/nt_gfx.h"
+#include "skeletal/nt_deformation_binding.h"
 #include "skeletal/nt_skeletal.h"
-#include "skin_comp/nt_deformation_binding.h"
 
 /*
  * Runtime-baked GPU skinning-matrix banks for crowds (skeletal spec, Baked

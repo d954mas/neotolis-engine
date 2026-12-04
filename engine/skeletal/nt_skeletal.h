@@ -7,6 +7,7 @@
 
 #include "core/nt_assert.h"
 #include "hash/nt_hash.h"
+#include "skeletal/nt_skeletal_mat34.h"
 
 /*
  * nt_skeletal — pose ABI, skeleton view, 3x4 affine kernels, FK, rig identity,
@@ -42,17 +43,6 @@ _Static_assert(offsetof(nt_skeletal_trs_t, t) == 0, "pose ABI: t at offset 0");
 _Static_assert(offsetof(nt_skeletal_trs_t, q) == 12, "pose ABI: q at offset 12");
 _Static_assert(offsetof(nt_skeletal_trs_t, s) == 28, "pose ABI: s at offset 28");
 _Static_assert(_Alignof(nt_skeletal_trs_t) == 4, "pose ABI: alignment 4");
-#endif
-
-/* Affine 3x4, column-vector convention, rows [m_r0 m_r1 m_r2 m_r3]:
- * r[i][3] is translation. Preserves the shear that hierarchical TRS produces. */
-typedef struct {
-    float r[3][4];
-} nt_skeletal_mat34_t;
-
-#ifndef __cplusplus
-_Static_assert(sizeof(nt_skeletal_mat34_t) == 48, "pose ABI: nt_skeletal_mat34_t is 48 bytes");
-_Static_assert(_Alignof(nt_skeletal_mat34_t) == 4, "pose ABI: mat34 alignment 4");
 #endif
 
 #define NT_SKELETAL_NO_PARENT UINT16_MAX
