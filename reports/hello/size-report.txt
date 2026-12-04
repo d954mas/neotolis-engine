@@ -1,5 +1,5 @@
 # Size Report: hello (wasm-analysis-paired)
-# Commit: 7eecdf7
+# Commit: c23dc20
 
 ## WASM Section Sizes
 
@@ -13,11 +13,11 @@ Memory                 7 B
 Global                 8 B
 Export                21 B
 Elem                  14 B
-Code               17913 B
+Code               17939 B
 Data                1888 B
 Custom               923 B
 ---------------- ----------
-TOTAL              21005 B
+TOTAL              21031 B
 
 ## Top 30 Functions by Size
 
@@ -26,7 +26,7 @@ TOTAL              21005 B
  4233 B   nt_window_web_on_input
  3148 B   fmt_fp
  2599 B   printf_core
- 2206 B   frame
+ 2232 B   frame
  1088 B   apply_buttons_mask
   686 B   pop_arg_long_double
   408 B   nt_app_web_frame
@@ -54,7 +54,7 @@ TOTAL              21005 B
     2 B   __wasm_call_ctors
 
 Total functions: 29
-Total code size: 17865 B
+Total code size: 17891 B
 
 ## Built Engine Archives
 
