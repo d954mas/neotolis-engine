@@ -370,28 +370,7 @@ static void monkey_frame_time(void) {
 }
 // #endregion
 
-// #region helpers
-
-/* A file name shortened in the middle, so both its start and its extension stay readable. */
-static void short_name(const char *name, char *buf, size_t size) {
-    const size_t n = strlen(name);
-    if (n < 40) {
-        (void)snprintf(buf, size, "%s", name);
-    } else {
-        (void)snprintf(buf, size, "%.18s...%s", name, name + n - 18);
-    }
-}
-
-/* The badge's color: a skip, redundant work (CACHE), a failure. */
-static const nt_ui_label_style_t *result_style(const nt_gfx_event_t *e) {
-    if (e->kind == NT_GFX_EVENT_SKIP) {
-        return &k_skip;
-    }
-    return e->result == NT_GFX_RESULT_CACHE ? &k_warn : &k_bad;
-}
-// #endregion
-
-// #region visible rows
+// #region navigation
 static bool filtering(void) { return s.at.f.query.kind != FI_Q_NONE || s.at.f.find[0] != '\0' || s.at.f.problems || s.at.f.draws_only || s.at.f.range_end != 0; }
 
 static bool passes(const fi_frame_t *fr, uint32_t i) {
@@ -668,6 +647,28 @@ static void toggle_base(void) {
     s.base_file = is_base() ? FI_NONE : s.at.file;
     s.base_frame = s.at.frame;
 }
+
+/* A Shift range spans logical rows, folded ones included. */
+static bool range_rows(const fi_frame_t *fr, uint32_t *lo, uint32_t *hi) {
+    if (s.at.anchor == FI_NONE || s.at.selected == FI_NONE || s.at.anchor == s.at.selected) {
+        return false;
+    }
+    const uint32_t a = fi_row_of(fr, s.at.anchor);
+    const uint32_t b = fi_row_of(fr, s.at.selected);
+    if (a == FI_NONE || b == FI_NONE) {
+        return false;
+    }
+    *lo = a < b ? a : b;
+    *hi = a < b ? b : a;
+    return true;
+}
+
+static bool in_range(const fi_frame_t *fr, uint32_t id) {
+    uint32_t lo = 0;
+    uint32_t hi = 0;
+    const uint32_t r = range_rows(fr, &lo, &hi) ? fi_row_of(fr, id) : FI_NONE;
+    return r != FI_NONE && r >= lo && r <= hi;
+}
 // #endregion
 
 // #region files
@@ -722,6 +723,24 @@ static void close_file(uint32_t f) {
 // #endregion
 
 // #region widgets
+/* A file name shortened in the middle, so both its start and its extension stay readable. */
+static void short_name(const char *name, char *buf, size_t size) {
+    const size_t n = strlen(name);
+    if (n < 40) {
+        (void)snprintf(buf, size, "%s", name);
+    } else {
+        (void)snprintf(buf, size, "%.18s...%s", name, name + n - 18);
+    }
+}
+
+/* The badge's color: a skip, redundant work (CACHE), a failure. */
+static const nt_ui_label_style_t *result_style(const nt_gfx_event_t *e) {
+    if (e->kind == NT_GFX_EVENT_SKIP) {
+        return &k_skip;
+    }
+    return e->result == NT_GFX_RESULT_CACHE ? &k_warn : &k_bad;
+}
+
 /* Positional ids count from a scope's seed, as ImGui's PushID: an item that comes and goes shifts only the ids
  * after it in its scope. */
 static void id_scope(uint32_t seed) {
@@ -870,9 +889,29 @@ static void insight(fi_query_t q, const char *link, const char *after, const nt_
         }
     }
 }
+
+static void section(const char *title) {
+    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .padding = {0, 0, 10, 2}}}) { para(&k_head, "%s", title); }
+}
+
+/* A list's height from last frame's layout of its GROW slot. The slot clips, so the list never props it open; a growing
+ * list instead makes Clay shrink its tall content in float, which at a million pixels takes tens of thousands of steps. */
+static float list_height(uint32_t slot_id) {
+    const nt_ui_bbox_t slot = nt_ui_get_bbox(s_ctx, slot_id);
+    const float h = slot.found ? slot.height : (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 900) - 200.0F;
+    return h > ROW_H ? h : ROW_H;
+}
+
+/* The vlist recycles row ids over a ring that must outnumber the rows on screen. */
+static nt_ui_vlist_style_t list_style(float height) {
+    nt_ui_vlist_style_t style = nt_ui_vlist_style_defaults();
+    const uint32_t rows = (uint32_t)(height / ROW_H) + 2U + (2U * (uint32_t)style.overscan);
+    style.id_ring = rows + 16U > style.id_ring ? rows + 16U : style.id_ring;
+    return style;
+}
 // #endregion
 
-// #region frame tracks
+// #region frames page
 static uint64_t track_value(const fi_frame_t *fr, track_t t) {
     if (!frame_ok(fr)) {
         return 0;
@@ -1284,7 +1323,338 @@ static void declare_frames(void) {
 }
 // #endregion
 
-// #region tree
+// #region record pane
+static bool names(const fi_named_t *named, uint32_t n, const fi_named_t *o) {
+    for (uint32_t j = 0; j < n; j++) {
+        if (named[j].kind == o->kind && named[j].object == o->object) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Per object of the n: its latest definition and the records that name it, in one pass over the frame. */
+static void object_records(const fi_frame_t *fr, const fi_named_t *objects, uint32_t n, uint32_t *definition, uint32_t *records) {
+    for (uint32_t k = 0; k < n; k++) {
+        definition[k] = FI_NONE;
+        records[k] = 0;
+    }
+    for (uint32_t i = 0; n > 0 && i < fr->view.count; i++) {
+        const nt_gfx_event_t *e = &fr->view.events[i];
+        const bool defines = e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE;
+        fi_named_t named[FI_NAMED];
+        const uint32_t m = fi_named_objects(fr, i, named);
+        for (uint32_t k = 0; k < n; k++) {
+            definition[k] = defines && e->object_kind == objects[k].kind && e->object == objects[k].object ? i : definition[k];
+            records[k] += names(named, m, &objects[k]) ? 1U : 0U;
+        }
+    }
+}
+
+/* A record as a link: @N and its text. */
+static void link_text(const char *what, uint32_t record, const char *body) {
+    char buf[512];
+    (void)snprintf(buf, sizeof(buf), "%s@%u  %s", what, record, body);
+    record_line(buf, record);
+}
+
+static void link_line(const fi_frame_t *fr, const char *what, uint32_t record) {
+    char body[400];
+    fi_row_text(fr, record, body, sizeof(body));
+    link_text(what, record, body);
+}
+
+/* The filter line of an object: its name, a link to its definition, its GL name; built from the shown frame, so
+ * it never names a record of the frame it was set in. */
+static void declare_object_filter(const fi_frame_t *fr) {
+    static struct {
+        uint32_t epoch;
+        fi_query_t q;
+        fi_object_t o;
+    } c = {.epoch = FI_NONE};
+    if (c.epoch != s.frame_epoch || !same_query(c.q, s.at.f.query)) {
+        c.epoch = s.frame_epoch;
+        c.q = s.at.f.query;
+        c.o = fi_object(fr, s.at.f.query.b, s.at.f.query.a);
+    }
+    char alias[FI_ALIAS_LEN];
+    fi_alias_text(fr, s.at.f.query.b, s.at.f.query.a, alias, sizeof(alias));
+    textf(&k_text, "showing records naming %s:", alias);
+    if (c.o.definition != FI_NONE) {
+        char what[24];
+        (void)snprintf(what, sizeof(what), "defined @%u", c.o.definition);
+        record_link(what, c.o.definition);
+    } else {
+        text("no definition in this frame", &k_dim);
+    }
+    if (c.o.gl_name != 0) {
+        textf(&k_text, "GL name %u", c.o.gl_name);
+    }
+}
+
+static void panel_cache(const fi_frame_t *fr, uint32_t at) {
+    if (s_panel.epoch == s.frame_epoch && s_panel.at == at) {
+        return;
+    }
+    s_panel.epoch = s.frame_epoch;
+    s_panel.at = at;
+    fi_state_at(fr, at, &s_panel.st);
+    s_panel.child_count = 0;
+    s_panel.child_total = 0;
+    for (uint32_t i = at + 1U; i < fr->view.count; i++) {
+        if (fr->parent[i] == at && s_panel.child_total++ < 40U) {
+            s_panel.children[s_panel.child_count++] = i;
+        }
+    }
+    s_panel.verdict = fi_verdict(fr, at);
+    s_panel.gl_draw = fi_gl_draw(fr, at);
+    s_panel.named_count = fi_named_objects(fr, at, s_panel.named);
+    object_records(fr, s_panel.named, s_panel.named_count, s_panel.named_def, s_panel.named_records);
+}
+
+/* For a draw, the answer to "did it cost a GL draw call, and why": merged, or new and what broke the merge. */
+static void declare_verdict(const fi_frame_t *fr, uint32_t id) {
+    panel_cache(fr, id);
+    const fi_verdict_t *v = &s_panel.verdict;
+    switch ((fi_verdict_kind_t)v->kind) {
+    case FI_VERDICT_MERGED:
+        para(&k_warn, "MERGED: no new GL draw call; its range joined an earlier draw");
+        if (fi_joined(fr, id) != FI_NONE) {
+            link_line(fr, "joined ", fi_joined(fr, id));
+        }
+        if (s_panel.gl_draw != FI_NONE) {
+            link_line(fr, "GL draw ", s_panel.gl_draw);
+        }
+        break;
+    case FI_VERDICT_FAILED:
+        para(&k_bad, "%s: nothing drawn", nt_gfx_result_name(fr->view.events[id].result));
+        break;
+    case FI_VERDICT_NEW:
+        ROW_(0) {
+            textf(&k_head, "NEW GL draw call %u of ", v->ordinal);
+            number((fi_query_t){.kind = FI_Q_DRAW_CALL}, nt_gfx_draw_calls(&fr->view.counters), "GL draw calls issued");
+        }
+        if (!fi_is_mergeable_draw(&fr->view.events[id])) {
+            para(&k_text, "instanced draws never merge: joining them would change gl_InstanceID");
+        } else if (fr->brk[id] != FI_BREAK_NONE) {
+            para(&k_warn, "not merged: %s", fi_break_name((fi_break_t)fr->brk[id]));
+            if (fr->cause[id] != FI_NONE) {
+                link_line(fr, "because of ", fr->cause[id]);
+            }
+        }
+        break;
+    case FI_VERDICT_NOT_DRAW:
+        break;
+    }
+}
+
+/* One object the selected record names: the name links to its definition, as every record link does; the record
+ * count filters Commands to the records that name it, as a number on Information does. */
+static void object_row(const fi_frame_t *fr, uint32_t k) {
+    const fi_named_t *o = &s_panel.named[k];
+    char buf[FI_ALIAS_LEN + 64];
+    char alias[FI_ALIAS_LEN];
+    char count[32];
+    fi_alias_text(fr, o->kind, o->object, alias, sizeof(alias));
+    (void)snprintf(buf, sizeof(buf), "%s: %s", o->field, alias);
+    (void)snprintf(count, sizeof(count), "%u record%s", s_panel.named_records[k], s_panel.named_records[k] == 1 ? "" : "s");
+    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = 6, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+        if (s_panel.named_def[k] != FI_NONE) {
+            record_line(buf, s_panel.named_def[k]);
+        } else {
+            CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .padding = {4, 4, 1, 1}}}) { text(buf, &k_wrap); }
+        }
+        char meaning[FI_ALIAS_LEN + 32U];
+        naming(fr, o->kind, o->object, meaning, sizeof(meaning));
+        query_link(count, (fi_query_t){.kind = FI_Q_OBJECT, .a = o->object, .b = o->kind}, s_panel.named_records[k], meaning, 0, 0);
+    }
+}
+
+static void declare_objects(const fi_frame_t *fr, uint32_t id) {
+    panel_cache(fr, id);
+    for (uint32_t k = 0; k < s_panel.named_count; k++) {
+        if (k == 0) {
+            section("Objects it names");
+        }
+        object_row(fr, k);
+    }
+}
+
+static void declare_details(const fi_frame_t *fr) {
+    const uint32_t id = s.at.selected;
+    if (id == FI_NONE) {
+        text("Click a row to see it here; -/+ folds.", &k_dim);
+        return;
+    }
+    if (id >= FI_NODE_BASE) {
+        text(fi_node_name((fi_node_t)(id - FI_NODE_BASE)), &k_head);
+        return;
+    }
+    char body[600];
+    fi_row_text(fr, id, body, sizeof(body));
+    textf(&k_head, "@%u", id);
+    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}}}) { text(body, &k_wrap); }
+    declare_verdict(fr, id);
+    if (fr->parent[id] < FI_NODE_BASE) {
+        link_line(fr, "inside ", fr->parent[id]);
+    } else {
+        textf(&k_dim, "phase: %s", fi_node_name((fi_node_t)(fr->parent[id] - FI_NODE_BASE)));
+    }
+    const uint32_t g = fr->group[id];
+    const fi_cell_t *metrics = &fr->summary.group[(size_t)g * FI_METRIC_COUNT];
+    ROW_(6) { /* as a group row of Information: its numbers filter */
+        textf(&k_dim, "group %s:", fr->group_key[g]);
+        for (uint32_t m = 0; m < FI_METRIC_COUNT; m++) {
+            const uint64_t value = m == FI_METRIC_BYTES ? metrics[m].sum : metrics[m].n;
+            if (value > 0) {
+                char buf[48];
+                char meaning[FI_KEY_LEN + 16];
+                (void)snprintf(buf, sizeof(buf), "%llu %s", (unsigned long long)value, fi_metric_names[m]);
+                (void)snprintf(meaning, sizeof(meaning), "%s of %s", fi_metric_names[m], fr->group_key[g]);
+                query_link(buf, (fi_query_t){.kind = FI_Q_GROUP, .a = g, .b = (uint8_t)m}, metrics[m].n, meaning, 0, 0);
+            }
+        }
+    }
+    declare_objects(fr, id);
+    for (uint32_t k = 0; k < s_panel.child_count; k++) {
+        if (k == 0) {
+            section("GL calls and records it caused");
+        }
+        link_line(fr, "", s_panel.children[k]);
+    }
+    if (s_panel.child_total > s_panel.child_count) {
+        textf(&k_dim, "... %u more", s_panel.child_total - s_panel.child_count);
+    }
+}
+
+/* The record exactly as captured, last: everything above is read from it. */
+static void declare_raw(const fi_frame_t *fr, uint32_t id) {
+    const char *line = NULL;
+    const size_t len = fi_record_text(fr, id, &line);
+    char buf[1024];
+    (void)snprintf(buf, sizeof(buf), "%.*s%s", (int)(len > 900 ? 900 : len), line, len > 900 ? " ..." : "");
+    section("Record as captured");
+    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}}}) { text(buf, &k_wrap); }
+    const nt_gfx_event_t *e = &fr->view.events[id];
+    if (e->kind <= NT_GFX_EVENT_ARGUMENT && e->object_kind != 0 && e->object_kind < FI_OBJECTS && e->object != 0) {
+        char alias[FI_ALIAS_LEN];
+        fi_alias_text(fr, e->object_kind, e->object, alias, sizeof(alias));
+        textf(&k_dim, "obj %u is %s", e->object, alias);
+    }
+}
+// #endregion
+
+// #region gl state table
+static void state_line(const fi_frame_t *fr, const fi_state_line_t *l) {
+    ROW_(6) {
+        const nt_ui_label_style_t *style = l->inherited ? &k_dim : &k_text;
+        CELL_(210) { text(l->name, l->changed ? &k_changed : style); }
+        char body[400];
+        if (l->now == FI_NONE) {
+            text("unset", &k_dim);
+        } else {
+            fi_state_value(fr, l, l->now, body, sizeof(body));
+            link_text(l->inherited ? "inherited " : "", l->now, body);
+        }
+    }
+    if (l->changed && l->before != FI_NONE) {
+        ROW_(6) {
+            CELL_(210) { text("  was", &k_changed); }
+            char body[400];
+            fi_state_value(fr, l, l->before, body, sizeof(body));
+            link_text("", l->before, body);
+        }
+    }
+}
+
+/* Request and GL state of a view; violet marks a value that differs from the record it is compared with.
+ * `all` shows unchanged GL state too. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void declare_state(const fi_frame_t *fr, const fi_state_view_t *st, bool *all) {
+    static fi_state_line_t lines[FI_STATE_LINES];
+    const uint32_t n = fi_state_lines(fr, st, *all, lines);
+    const bool compared = st->was != FI_NONE;
+    char title[96];
+    char prefix[48];
+    const bool link_was = st->compare == FI_COMPARE_PREVIOUS_DRAW; /* the frame start is only a point in time */
+    (void)snprintf(title, sizeof(title), "Engine state  (violet: a different value than at the %s)", fi_compare_name(st->compare, false));
+    section(compared ? title : "Engine state");
+    if (compared && link_was) {
+        (void)snprintf(prefix, sizeof(prefix), "%s ", fi_compare_name(st->compare, false));
+        link_line(fr, prefix, st->was);
+    }
+    uint32_t k = 0;
+    for (; k < n && !lines[k].gl; k++) {
+        state_line(fr, &lines[k]);
+    }
+    const uint32_t prev_issue = st->was_gl_at;
+    (void)snprintf(title, sizeof(title), "GL state  (violet: a different value than at the %s)", fi_compare_name(st->compare, true));
+    section(prev_issue != FI_NONE ? title : "GL state");
+    if (prev_issue != FI_NONE) {
+        if (button(*all ? "show changes only" : "show all GL state", &k_text, false, *all ? "show only the state that changed" : "show every GL state, changed or not")) {
+            *all = !*all;
+        }
+        if (link_was) {
+            (void)snprintf(prefix, sizeof(prefix), "%s ", fi_compare_name(st->compare, true));
+            link_line(fr, prefix, prev_issue);
+        }
+    }
+    const uint32_t shown = n - k;
+    for (; k < n; k++) {
+        state_line(fr, &lines[k]);
+    }
+    if (st->gl.full) {
+        text("more GL state than the inspector tracks: the rest is not shown", &k_warn);
+    }
+    if (shown == 0 && prev_issue != FI_NONE) {
+        textf(&k_dim, "no GL state changed since the %s", fi_compare_name(st->compare, true));
+    }
+}
+// #endregion
+
+// #region counters
+static void counter_row(const char *name, uint64_t counter, uint64_t recount, bool bytes) {
+    ROW_(8) {
+        CELL_(190) { text(name, counter != recount ? &k_bad : &k_text); }
+        CELL_(170) {
+            if (bytes) {
+                textf(&k_text, "%llu (%.1f KiB)", (unsigned long long)counter, (double)counter / 1024.0);
+            } else {
+                textf(&k_text, "%llu", (unsigned long long)counter);
+            }
+        }
+        if (counter != recount) {
+            textf(&k_bad, "records give %llu", (unsigned long long)recount);
+        }
+    }
+}
+
+static void declare_counters(const fi_frame_t *fr) {
+    const nt_gfx_counters_t *c = &fr->view.counters;
+    static fi_counter_row_t rows[FI_COUNTER_ROWS];
+    const uint32_t n = fi_counter_rows(fr, rows);
+    section("Counters check");
+    text("The frame's counters against a recount from its", &k_dim);
+    text("records: a difference is a capture or inspector bug.", &k_dim);
+    if (fr->view.overflow) {
+        text("events truncated, counters complete: no check", &k_warn);
+    }
+    ROW_(8) {
+        CELL_(190) { text("stream bytes", &k_text); }
+        textf(&k_text, "%u (counter only: command sizes are not recorded)", c->stream_bytes);
+    }
+    for (int pass = 0; pass < 2; pass++) { /* differences first */
+        for (uint32_t k = 0; k < n; k++) {
+            const bool differs = !fr->view.overflow && rows[k].counter != rows[k].recount;
+            if (differs == (pass == 0) && (rows[k].counter != 0 || rows[k].recount != 0)) {
+                counter_row(rows[k].name, rows[k].counter, fr->view.overflow ? rows[k].counter : rows[k].recount, rows[k].bytes);
+            }
+        }
+    }
+}
+// #endregion
+
+// #region commands list
 /* Spector's colors: state changes green, redundant work orange (CACHE, backend SKIP), failures red;
  * draws and clears get a blue background (row_background). */
 static const nt_ui_label_style_t *row_style(const fi_frame_t *fr, uint32_t id) {
@@ -1432,8 +1802,6 @@ static void declare_timeline(const fi_frame_t *fr) {
     }
 }
 
-static void declare_object_filter(const fi_frame_t *fr);
-
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void declare_tree_bar(void) {
     static const char *const k_views[VIEW_COUNT] = {"logical", "raw order", "GL calls"};
@@ -1497,8 +1865,6 @@ static void declare_tree_bar(void) {
     }
 }
 
-static bool in_range(const fi_frame_t *fr, uint32_t id);
-
 static Clay_Color row_background(const fi_frame_t *fr, uint32_t id, bool hovered) {
     if (s.flash == id && nt_time_now() < s.flash_until) {
         return k_select_border;
@@ -1511,10 +1877,6 @@ static Clay_Color row_background(const fi_frame_t *fr, uint32_t id, bool hovered
     }
     return id < FI_NODE_BASE && draws_pixels(fr, id) ? k_draw_bg : k_panel;
 }
-
-static void panel_cache(const fi_frame_t *fr, uint32_t at);
-static float list_height(uint32_t slot_id);
-static nt_ui_vlist_style_t list_style(float height);
 
 /* The record number, the badge (result) and the row text: the cells every record row shows. */
 static void record_cells(const fi_frame_t *fr, uint32_t id, const char *body) {
@@ -1621,11 +1983,7 @@ static void declare_tree(void) {
 }
 // #endregion
 
-// #region summary
-static void section(const char *title) {
-    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .padding = {0, 0, 10, 2}}}) { para(&k_head, "%s", title); }
-}
-
+// #region information page
 static bool counters_differ(const fi_frame_t *fr) {
     static fi_counter_row_t rows[FI_COUNTER_ROWS];
     const uint32_t n = fi_counter_rows(fr, rows);
@@ -1830,33 +2188,6 @@ static void declare_funnel(const fi_frame_t *fr) {
     }
 }
 
-static bool names(const fi_named_t *named, uint32_t n, const fi_named_t *o) {
-    for (uint32_t j = 0; j < n; j++) {
-        if (named[j].kind == o->kind && named[j].object == o->object) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* Per object of the n: its latest definition and the records that name it, in one pass over the frame. */
-static void object_records(const fi_frame_t *fr, const fi_named_t *objects, uint32_t n, uint32_t *definition, uint32_t *records) {
-    for (uint32_t k = 0; k < n; k++) {
-        definition[k] = FI_NONE;
-        records[k] = 0;
-    }
-    for (uint32_t i = 0; n > 0 && i < fr->view.count; i++) {
-        const nt_gfx_event_t *e = &fr->view.events[i];
-        const bool defines = e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE;
-        fi_named_t named[FI_NAMED];
-        const uint32_t m = fi_named_objects(fr, i, named);
-        for (uint32_t k = 0; k < n; k++) {
-            definition[k] = defines && e->object_kind == objects[k].kind && e->object == objects[k].object ? i : definition[k];
-            records[k] += names(named, m, &objects[k]) ? 1U : 0U;
-        }
-    }
-}
-
 /* Which buffers received the uploaded bytes, the biggest first: as an object row of the record panel, the name links
  * to the buffer's definition and the record count filters Commands to the records that name it. */
 enum { UPLOADS_SHOWN = 16 };
@@ -1948,12 +2279,6 @@ static void declare_groups(const fi_frame_t *fr) {
     }
 }
 
-static void declare_counters(const fi_frame_t *fr);
-static void declare_details(const fi_frame_t *fr);
-static void declare_state(const fi_frame_t *fr, const fi_state_view_t *st, bool *all);
-static void declare_raw(const fi_frame_t *fr, uint32_t id);
-static void link_line(const fi_frame_t *fr, const char *what, uint32_t record);
-
 /* Information: the frame's numbers in one readable column; a click on a number shows its records. */
 static void declare_info_page(void) {
     const fi_frame_t *fr = frame_sel();
@@ -1982,28 +2307,6 @@ static void declare_info_page(void) {
         }
     }
     nt_ui_scroll_end(s_ctx);
-}
-
-/* A Shift range spans logical rows, folded ones included. */
-static bool range_rows(const fi_frame_t *fr, uint32_t *lo, uint32_t *hi) {
-    if (s.at.anchor == FI_NONE || s.at.selected == FI_NONE || s.at.anchor == s.at.selected) {
-        return false;
-    }
-    const uint32_t a = fi_row_of(fr, s.at.anchor);
-    const uint32_t b = fi_row_of(fr, s.at.selected);
-    if (a == FI_NONE || b == FI_NONE) {
-        return false;
-    }
-    *lo = a < b ? a : b;
-    *hi = a < b ? b : a;
-    return true;
-}
-
-static bool in_range(const fi_frame_t *fr, uint32_t id) {
-    uint32_t lo = 0;
-    uint32_t hi = 0;
-    const uint32_t r = range_rows(fr, &lo, &hi) ? fi_row_of(fr, id) : FI_NONE;
-    return r != FI_NONE && r >= lo && r <= hi;
 }
 
 /* A Shift range: logical rows lo..hi and the first and last record among them. */
@@ -2103,23 +2406,9 @@ static void declare_selection(void) {
     }
     nt_ui_scroll_end(s_ctx);
 }
+// #endregion
 
-/* A list's height from last frame's layout of its GROW slot. The slot clips, so the list never props it open; a growing
- * list instead makes Clay shrink its tall content in float, which at a million pixels takes tens of thousands of steps. */
-static float list_height(uint32_t slot_id) {
-    const nt_ui_bbox_t slot = nt_ui_get_bbox(s_ctx, slot_id);
-    const float h = slot.found ? slot.height : (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 900) - 200.0F;
-    return h > ROW_H ? h : ROW_H;
-}
-
-/* The vlist recycles row ids over a ring that must outnumber the rows on screen. */
-static nt_ui_vlist_style_t list_style(float height) {
-    nt_ui_vlist_style_t style = nt_ui_vlist_style_defaults();
-    const uint32_t rows = (uint32_t)(height / ROW_H) + 2U + (2U * (uint32_t)style.overscan);
-    style.id_ring = rows + 16U > style.id_ring ? rows + 16U : style.id_ring;
-    return style;
-}
-
+// #region init and end pages
 /* Init and End state show one view: the state at the frame's start, and at its end compared with the start. */
 static void declare_frame_state(const fi_frame_t *fr, bool end) {
     static struct {
@@ -2151,7 +2440,7 @@ static void declare_frame_state(const fi_frame_t *fr, bool end) {
 }
 // #endregion
 
-// #region compare
+// #region compare page
 static const fi_frame_t *base_frame(void) { return &s.files[s.base_file].frames[s.base_frame]; }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -2453,311 +2742,6 @@ static void declare_compare_page(void) {
             text("No base frame. On Frames pick a frame and press B (or set base): it becomes A, and the frame you pick next is B.", &k_dim);
         } else {
             declare_compare_list();
-        }
-    }
-}
-
-// #endregion
-
-// #region details
-/* A record as a link: @N and its text. */
-static void link_text(const char *what, uint32_t record, const char *body) {
-    char buf[512];
-    (void)snprintf(buf, sizeof(buf), "%s@%u  %s", what, record, body);
-    record_line(buf, record);
-}
-
-static void link_line(const fi_frame_t *fr, const char *what, uint32_t record) {
-    char body[400];
-    fi_row_text(fr, record, body, sizeof(body));
-    link_text(what, record, body);
-}
-
-/* The filter line of an object: its name, a link to its definition, its GL name; built from the shown frame, so
- * it never names a record of the frame it was set in. */
-static void declare_object_filter(const fi_frame_t *fr) {
-    static struct {
-        uint32_t epoch;
-        fi_query_t q;
-        fi_object_t o;
-    } c = {.epoch = FI_NONE};
-    if (c.epoch != s.frame_epoch || !same_query(c.q, s.at.f.query)) {
-        c.epoch = s.frame_epoch;
-        c.q = s.at.f.query;
-        c.o = fi_object(fr, s.at.f.query.b, s.at.f.query.a);
-    }
-    char alias[FI_ALIAS_LEN];
-    fi_alias_text(fr, s.at.f.query.b, s.at.f.query.a, alias, sizeof(alias));
-    textf(&k_text, "showing records naming %s:", alias);
-    if (c.o.definition != FI_NONE) {
-        char what[24];
-        (void)snprintf(what, sizeof(what), "defined @%u", c.o.definition);
-        record_link(what, c.o.definition);
-    } else {
-        text("no definition in this frame", &k_dim);
-    }
-    if (c.o.gl_name != 0) {
-        textf(&k_text, "GL name %u", c.o.gl_name);
-    }
-}
-
-static void panel_cache(const fi_frame_t *fr, uint32_t at) {
-    if (s_panel.epoch == s.frame_epoch && s_panel.at == at) {
-        return;
-    }
-    s_panel.epoch = s.frame_epoch;
-    s_panel.at = at;
-    fi_state_at(fr, at, &s_panel.st);
-    s_panel.child_count = 0;
-    s_panel.child_total = 0;
-    for (uint32_t i = at + 1U; i < fr->view.count; i++) {
-        if (fr->parent[i] == at && s_panel.child_total++ < 40U) {
-            s_panel.children[s_panel.child_count++] = i;
-        }
-    }
-    s_panel.verdict = fi_verdict(fr, at);
-    s_panel.gl_draw = fi_gl_draw(fr, at);
-    s_panel.named_count = fi_named_objects(fr, at, s_panel.named);
-    object_records(fr, s_panel.named, s_panel.named_count, s_panel.named_def, s_panel.named_records);
-}
-
-/* For a draw, the answer to "did it cost a GL draw call, and why": merged, or new and what broke the merge. */
-static void declare_verdict(const fi_frame_t *fr, uint32_t id) {
-    panel_cache(fr, id);
-    const fi_verdict_t *v = &s_panel.verdict;
-    switch ((fi_verdict_kind_t)v->kind) {
-    case FI_VERDICT_MERGED:
-        para(&k_warn, "MERGED: no new GL draw call; its range joined an earlier draw");
-        if (fi_joined(fr, id) != FI_NONE) {
-            link_line(fr, "joined ", fi_joined(fr, id));
-        }
-        if (s_panel.gl_draw != FI_NONE) {
-            link_line(fr, "GL draw ", s_panel.gl_draw);
-        }
-        break;
-    case FI_VERDICT_FAILED:
-        para(&k_bad, "%s: nothing drawn", nt_gfx_result_name(fr->view.events[id].result));
-        break;
-    case FI_VERDICT_NEW:
-        ROW_(0) {
-            textf(&k_head, "NEW GL draw call %u of ", v->ordinal);
-            number((fi_query_t){.kind = FI_Q_DRAW_CALL}, nt_gfx_draw_calls(&fr->view.counters), "GL draw calls issued");
-        }
-        if (!fi_is_mergeable_draw(&fr->view.events[id])) {
-            para(&k_text, "instanced draws never merge: joining them would change gl_InstanceID");
-        } else if (fr->brk[id] != FI_BREAK_NONE) {
-            para(&k_warn, "not merged: %s", fi_break_name((fi_break_t)fr->brk[id]));
-            if (fr->cause[id] != FI_NONE) {
-                link_line(fr, "because of ", fr->cause[id]);
-            }
-        }
-        break;
-    case FI_VERDICT_NOT_DRAW:
-        break;
-    }
-}
-
-/* One object the selected record names: the name links to its definition, as every record link does; the record
- * count filters Commands to the records that name it, as a number on Information does. */
-static void object_row(const fi_frame_t *fr, uint32_t k) {
-    const fi_named_t *o = &s_panel.named[k];
-    char buf[FI_ALIAS_LEN + 64];
-    char alias[FI_ALIAS_LEN];
-    char count[32];
-    fi_alias_text(fr, o->kind, o->object, alias, sizeof(alias));
-    (void)snprintf(buf, sizeof(buf), "%s: %s", o->field, alias);
-    (void)snprintf(count, sizeof(count), "%u record%s", s_panel.named_records[k], s_panel.named_records[k] == 1 ? "" : "s");
-    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = 6, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
-        if (s_panel.named_def[k] != FI_NONE) {
-            record_line(buf, s_panel.named_def[k]);
-        } else {
-            CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .padding = {4, 4, 1, 1}}}) { text(buf, &k_wrap); }
-        }
-        char meaning[FI_ALIAS_LEN + 32U];
-        naming(fr, o->kind, o->object, meaning, sizeof(meaning));
-        query_link(count, (fi_query_t){.kind = FI_Q_OBJECT, .a = o->object, .b = o->kind}, s_panel.named_records[k], meaning, 0, 0);
-    }
-}
-
-static void declare_objects(const fi_frame_t *fr, uint32_t id) {
-    panel_cache(fr, id);
-    for (uint32_t k = 0; k < s_panel.named_count; k++) {
-        if (k == 0) {
-            section("Objects it names");
-        }
-        object_row(fr, k);
-    }
-}
-
-static void declare_details(const fi_frame_t *fr) {
-    const uint32_t id = s.at.selected;
-    if (id == FI_NONE) {
-        text("Click a row to see it here; -/+ folds.", &k_dim);
-        return;
-    }
-    if (id >= FI_NODE_BASE) {
-        text(fi_node_name((fi_node_t)(id - FI_NODE_BASE)), &k_head);
-        return;
-    }
-    char body[600];
-    fi_row_text(fr, id, body, sizeof(body));
-    textf(&k_head, "@%u", id);
-    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}}}) { text(body, &k_wrap); }
-    declare_verdict(fr, id);
-    if (fr->parent[id] < FI_NODE_BASE) {
-        link_line(fr, "inside ", fr->parent[id]);
-    } else {
-        textf(&k_dim, "phase: %s", fi_node_name((fi_node_t)(fr->parent[id] - FI_NODE_BASE)));
-    }
-    const uint32_t g = fr->group[id];
-    const fi_cell_t *metrics = &fr->summary.group[(size_t)g * FI_METRIC_COUNT];
-    ROW_(6) { /* as a group row of Information: its numbers filter */
-        textf(&k_dim, "group %s:", fr->group_key[g]);
-        for (uint32_t m = 0; m < FI_METRIC_COUNT; m++) {
-            const uint64_t value = m == FI_METRIC_BYTES ? metrics[m].sum : metrics[m].n;
-            if (value > 0) {
-                char buf[48];
-                char meaning[FI_KEY_LEN + 16];
-                (void)snprintf(buf, sizeof(buf), "%llu %s", (unsigned long long)value, fi_metric_names[m]);
-                (void)snprintf(meaning, sizeof(meaning), "%s of %s", fi_metric_names[m], fr->group_key[g]);
-                query_link(buf, (fi_query_t){.kind = FI_Q_GROUP, .a = g, .b = (uint8_t)m}, metrics[m].n, meaning, 0, 0);
-            }
-        }
-    }
-    declare_objects(fr, id);
-    for (uint32_t k = 0; k < s_panel.child_count; k++) {
-        if (k == 0) {
-            section("GL calls and records it caused");
-        }
-        link_line(fr, "", s_panel.children[k]);
-    }
-    if (s_panel.child_total > s_panel.child_count) {
-        textf(&k_dim, "... %u more", s_panel.child_total - s_panel.child_count);
-    }
-}
-
-/* The record exactly as captured, last: everything above is read from it. */
-static void declare_raw(const fi_frame_t *fr, uint32_t id) {
-    const char *line = NULL;
-    const size_t len = fi_record_text(fr, id, &line);
-    char buf[1024];
-    (void)snprintf(buf, sizeof(buf), "%.*s%s", (int)(len > 900 ? 900 : len), line, len > 900 ? " ..." : "");
-    section("Record as captured");
-    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}}}) { text(buf, &k_wrap); }
-    const nt_gfx_event_t *e = &fr->view.events[id];
-    if (e->kind <= NT_GFX_EVENT_ARGUMENT && e->object_kind != 0 && e->object_kind < FI_OBJECTS && e->object != 0) {
-        char alias[FI_ALIAS_LEN];
-        fi_alias_text(fr, e->object_kind, e->object, alias, sizeof(alias));
-        textf(&k_dim, "obj %u is %s", e->object, alias);
-    }
-}
-// #endregion
-
-// #region state
-static void state_line(const fi_frame_t *fr, const fi_state_line_t *l) {
-    ROW_(6) {
-        const nt_ui_label_style_t *style = l->inherited ? &k_dim : &k_text;
-        CELL_(210) { text(l->name, l->changed ? &k_changed : style); }
-        char body[400];
-        if (l->now == FI_NONE) {
-            text("unset", &k_dim);
-        } else {
-            fi_state_value(fr, l, l->now, body, sizeof(body));
-            link_text(l->inherited ? "inherited " : "", l->now, body);
-        }
-    }
-    if (l->changed && l->before != FI_NONE) {
-        ROW_(6) {
-            CELL_(210) { text("  was", &k_changed); }
-            char body[400];
-            fi_state_value(fr, l, l->before, body, sizeof(body));
-            link_text("", l->before, body);
-        }
-    }
-}
-
-/* Request and GL state of a view; violet marks a value that differs from the record it is compared with.
- * `all` shows unchanged GL state too. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void declare_state(const fi_frame_t *fr, const fi_state_view_t *st, bool *all) {
-    static fi_state_line_t lines[FI_STATE_LINES];
-    const uint32_t n = fi_state_lines(fr, st, *all, lines);
-    const bool compared = st->was != FI_NONE;
-    char title[96];
-    char prefix[48];
-    const bool link_was = st->compare == FI_COMPARE_PREVIOUS_DRAW; /* the frame start is only a point in time */
-    (void)snprintf(title, sizeof(title), "Engine state  (violet: a different value than at the %s)", fi_compare_name(st->compare, false));
-    section(compared ? title : "Engine state");
-    if (compared && link_was) {
-        (void)snprintf(prefix, sizeof(prefix), "%s ", fi_compare_name(st->compare, false));
-        link_line(fr, prefix, st->was);
-    }
-    uint32_t k = 0;
-    for (; k < n && !lines[k].gl; k++) {
-        state_line(fr, &lines[k]);
-    }
-    const uint32_t prev_issue = st->was_gl_at;
-    (void)snprintf(title, sizeof(title), "GL state  (violet: a different value than at the %s)", fi_compare_name(st->compare, true));
-    section(prev_issue != FI_NONE ? title : "GL state");
-    if (prev_issue != FI_NONE) {
-        if (button(*all ? "show changes only" : "show all GL state", &k_text, false, *all ? "show only the state that changed" : "show every GL state, changed or not")) {
-            *all = !*all;
-        }
-        if (link_was) {
-            (void)snprintf(prefix, sizeof(prefix), "%s ", fi_compare_name(st->compare, true));
-            link_line(fr, prefix, prev_issue);
-        }
-    }
-    const uint32_t shown = n - k;
-    for (; k < n; k++) {
-        state_line(fr, &lines[k]);
-    }
-    if (st->gl.full) {
-        text("more GL state than the inspector tracks: the rest is not shown", &k_warn);
-    }
-    if (shown == 0 && prev_issue != FI_NONE) {
-        textf(&k_dim, "no GL state changed since the %s", fi_compare_name(st->compare, true));
-    }
-}
-// #endregion
-
-// #region counters
-static void counter_row(const char *name, uint64_t counter, uint64_t recount, bool bytes) {
-    ROW_(8) {
-        CELL_(190) { text(name, counter != recount ? &k_bad : &k_text); }
-        CELL_(170) {
-            if (bytes) {
-                textf(&k_text, "%llu (%.1f KiB)", (unsigned long long)counter, (double)counter / 1024.0);
-            } else {
-                textf(&k_text, "%llu", (unsigned long long)counter);
-            }
-        }
-        if (counter != recount) {
-            textf(&k_bad, "records give %llu", (unsigned long long)recount);
-        }
-    }
-}
-
-static void declare_counters(const fi_frame_t *fr) {
-    const nt_gfx_counters_t *c = &fr->view.counters;
-    static fi_counter_row_t rows[FI_COUNTER_ROWS];
-    const uint32_t n = fi_counter_rows(fr, rows);
-    section("Counters check");
-    text("The frame's counters against a recount from its", &k_dim);
-    text("records: a difference is a capture or inspector bug.", &k_dim);
-    if (fr->view.overflow) {
-        text("events truncated, counters complete: no check", &k_warn);
-    }
-    ROW_(8) {
-        CELL_(190) { text("stream bytes", &k_text); }
-        textf(&k_text, "%u (counter only: command sizes are not recorded)", c->stream_bytes);
-    }
-    for (int pass = 0; pass < 2; pass++) { /* differences first */
-        for (uint32_t k = 0; k < n; k++) {
-            const bool differs = !fr->view.overflow && rows[k].counter != rows[k].recount;
-            if (differs == (pass == 0) && (rows[k].counter != 0 || rows[k].recount != 0)) {
-                counter_row(rows[k].name, rows[k].counter, fr->view.overflow ? rows[k].counter : rows[k].recount, rows[k].bytes);
-            }
         }
     }
 }
@@ -3109,7 +3093,7 @@ static void devapi_stop(void) {
 }
 // #endregion
 
-// #region frame
+// #region frame loop
 /* The selected frame, with previous/next. */
 static void declare_frame_picker(void) {
     text("  ", &k_dim);
