@@ -12,6 +12,11 @@ nt_set_sanitizer_flags(fi_model)
 
 add_executable(frame_inspector main.c)
 target_include_directories(frame_inspector PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/generated")
+# --devapi drives the window over devapi (ui.tree finds items, ui.click clicks them, frame.wait waits): only the
+# groups that needs, listed before the engine libraries they use.
+if(NT_DEVAPI_ENABLED AND NT_DEVAPI_GROUP_UI AND NT_DEVAPI_GROUP_TIME)
+    target_link_libraries(frame_inspector PRIVATE nt_devapi_net nt_devapi_time nt_devapi_ui nt_devapi_input)
+endif()
 target_link_libraries(frame_inspector PRIVATE
     fi_model nt_version
     nt_core nt_app nt_input nt_window nt_math nt_log nt_time nt_resource

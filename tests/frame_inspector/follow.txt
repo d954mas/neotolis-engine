@@ -1,0 +1,59 @@
+# One capture opened twice: frames 0 and 1 have the same rows.
+# A step scrolls the list the least that keeps 3 rows clear past the selection (36 rows show): @40 puts @43 at the
+# bottom edge, so @8..@43 show; a centered @40 would hide the top rows.
+click raw
+key home
+key pgdn
+expect selected=@30
+see @0
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+expect selected=@40
+see @43
+absent @44
+see @8
+absent @7
+# Back to a row of another frame shows the row, even when the list stood where that row would show.
+key end
+expect frame=0 view=raw selected=@713
+key ctrl+right
+expect frame=1 view=raw selected=none
+# A new frame opens at its first row.
+see @0
+key end
+expect frame=1 selected=@713
+key alt+left
+expect frame=0 selected=@713
+# Its list row and the panel title.
+see @713 2
+
+# A frame switch keeps the filters, but for a number that counts nothing in the new frame: a Shift range's rows, and
+# an object of another file (handles name objects of one file).
+click logical
+click draws
+key home
+key shift+down
+key shift+down
+key shift+down
+key shift+down
+expect selected=@224 anchor=@204
+click 3 1
+expect filter="draw requests in the rows of @204..@224" range=set
+key ctrl+right
+expect frame=1 filter= range=none
+click Information
+click "14 records"
+expect page=commands filter="records naming buf/frame_vertex#1"
+click "find text"
+type frame
+key esc
+key ctrl+left
+expect frame=0 filter= find=frame

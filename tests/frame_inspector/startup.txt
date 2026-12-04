@@ -1,0 +1,5 @@
+# --select and --filter together keep both: the filter stays though it hides the selected record (@663, a GL call
+# inside a UBO request), and a step goes on from that record.
+expect page=commands find=glDrawElements selected=@663
+key down
+expect find=glDrawElements selected~@

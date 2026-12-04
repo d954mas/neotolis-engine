@@ -48,13 +48,14 @@ typedef struct {
     bool sum; /* the value is the query's sum (bytes, vertices), not its record count */
     uint64_t value;
 } fi_number_t;
-#define FI_NUMBERS (32U + (FI_OBJECTS * FI_RES_COUNT * 2U) + ((uint32_t)NT_GFX_OP_COUNT * (FI_RESULTS + 3U)) + (uint32_t)NT_GFX_GL_COUNT)
+#define FI_NUMBERS (32U + (FI_OBJECTS * FI_RES_COUNT * 2U) + ((uint32_t)NT_GFX_OP_COUNT * (FI_RESULTS + 4U)) + (uint32_t)NT_GFX_GL_COUNT)
 /* all: zeros too, so a key stays valid on any frame; without it only the numbers worth showing. */
 uint32_t fi_numbers(const fi_frame_t *frame, bool all, fi_number_t out[FI_NUMBERS]);
 /* The same number in another frame: keys are the same on every frame. */
 uint64_t fi_number_in(const fi_frame_t *frame, const fi_number_t *number);
 /* B's numbers with each one's value in A, for Compare: order runs by section and, in each, by the size of
- * the change, biggest first, so equal numbers come last. */
+ * the change, biggest first, so equal numbers come last. An operation's requests whatever their result are left
+ * out: their change shows as the change of each result. */
 typedef struct {
     fi_number_t number[FI_NUMBERS];
     uint64_t was[FI_NUMBERS];

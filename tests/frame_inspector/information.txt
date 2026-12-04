@@ -1,0 +1,42 @@
+# Information on the native skeletal fixture: every link acts on one click and Back returns to the page.
+expect page=info back=0
+click "GL draw calls"
+expect page=commands filter="GL draw calls" rows=9 back=1
+key alt+left
+expect page=info filter= back=0 fwd=1 rows=525
+
+# A sentence filters to the records it describes; the filter's label leaves its count out, which a frame switch
+# would make stale.
+click "38 merged"
+expect page=commands filter="merged into the previous draw (no GL call)" rows=38
+key alt+left
+
+# A number of the numbers section, on the row it counts.
+click 47 row "draw requests (ACCEPTED or CACHE)"
+expect page=commands filter="draw requests (ACCEPTED or CACHE)" rows=47
+key alt+left
+
+# Uploads by buffer: the name opens the buffer's definition, the count filters to the records naming it.
+click buf/frame_vertex#1
+expect page=commands selected=@42
+key alt+left
+click "14 records"
+expect page=commands filter="records naming buf/frame_vertex#1" rows=14
+key alt+left
+expect page=info back=0 fwd=1
+
+# Back and Forward restore the filter of each place, not only clear it.
+click "38 merged"
+key alt+left
+key alt+right
+expect page=commands rows=38 filter="merged into the previous draw (no GL call)"
+key alt+left
+
+# A zero is no link: hovering it (the zero card beside the upload card, a zero of the operations table) says
+# nothing; a hovered link says what it filters.
+hover 0 row "91.8 KiB"
+expect "hint!~click:"
+hover 0 row PASS col CACHE
+expect "hint!~click:"
+hover "GL draw calls"
+expect hint~"click: show its 9 records in Commands"

@@ -1,0 +1,32 @@
+# Compare native frame 0 (B, the current frame) against web frame 1 (the base A). Each request row has an A link
+# then a B link.
+expect page=compare frame=0 base=1 back=0
+
+# A B link opens the record in Commands on this frame.
+click @197 col @B
+expect page=commands frame=0 selected=@197 back=1
+key alt+left
+expect page=compare frame=0 back=0
+
+# An A link opens frame A, which becomes the current frame; Back returns to B.
+click @197 col @A
+expect page=commands frame=1 selected=@197 base=1 back=1
+key alt+left
+expect page=compare frame=0 base=1
+
+# A run of same requests unfolds the group; the "every request of the group shows" row exists only then and folds it again.
+click "... 3 same requests"
+click "every request of the group shows"
+absent "every request of the group shows"
+click "... 3 same requests"
+click "showing what differs"
+# A zero is no link: hovering it says nothing.
+hover 0 1 row "renderer drops"
+expect "hint!~click:"
+click "showing all"
+
+# B on the base frame clears the base.
+key ctrl+right
+expect frame=1
+key b
+expect base=none

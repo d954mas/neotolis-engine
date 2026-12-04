@@ -1,0 +1,19 @@
+# Init and End state on the native skeletal fixture: a state line opens its record in Commands, inside the folded
+# snapshot too, and Back returns to the page.
+expect page=init back=0
+click "inherited @114" row UseProgram
+expect page=commands selected=@114 back=1
+# The selected row shows on screen, not only in the list: its tree row and the panel title, two labels.
+see @114 2
+key alt+left
+expect page=init
+click "End state"
+expect page=end back=1
+click "show all GL state"
+click "show changes only"
+click @606
+expect page=commands selected=@606 back=2
+# The selected row shows on screen, not only in the list: its tree row and the panel title, two labels.
+see @606 2
+key alt+left
+expect page=end

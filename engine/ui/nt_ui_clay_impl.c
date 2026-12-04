@@ -795,6 +795,45 @@ static bool probe_fill_bounds(const nt_ui_context_t *ctx, int32_t elem_idx, floa
     return probe_fill_bounds_3d(m, ctx->view_proj, vw, vh, corners, bounds);
 }
 
+/* Intersects r with c in place (x, y, w, h); an empty result has a zero w or h. */
+static void probe_rect_clip(float r[4], const float c[4]) {
+    const float x0 = fmaxf(r[0], c[0]);
+    const float y0 = fmaxf(r[1], c[1]);
+    const float x1 = fminf(r[0] + r[2], c[0] + c[2]);
+    const float y1 = fminf(r[1] + r[3], c[1] + c[3]);
+    r[0] = x0;
+    r[1] = y0;
+    r[2] = fmaxf(x1 - x0, 0.0F);
+    r[3] = fmaxf(y1 - y0, 0.0F);
+}
+
+/* The part of an element's projected bounds the draw shows: the viewport, then each clip ancestor's box under the
+ * ancestor's own transform (the scissor it draws with), up the clip ids Clay gave, which a floating element takes from
+ * its attach parent. The same chain hit-tests walk. Returns false when nothing is left. */
+static bool probe_fill_shown(const nt_ui_context_t *ctx, int32_t elem_idx, const float bounds[4], float shown[4]) {
+    const Clay_Context *cc = ctx->clay;
+    const float view[4] = {0.0F, 0.0F, nt_ui_clay_priv_layout_width(ctx->clay), nt_ui_clay_priv_layout_height(ctx->clay)};
+    memcpy(shown, bounds, 4U * sizeof(float));
+    probe_rect_clip(shown, view);
+    int32_t idx = elem_idx;
+    while (shown[2] > 0.0F && shown[3] > 0.0F && idx < cc->layoutElementClipElementIds.length) {
+        const int32_t clip_id = cc->layoutElementClipElementIds.internalArray[idx];
+        if (clip_id == 0) {
+            break;
+        }
+        const Clay_LayoutElementHashMapItem *clip = Clay__GetHashMapItem((uint32_t)clip_id);
+        NT_ASSERT(clip != &Clay_LayoutElementHashMapItem_DEFAULT && "probe: a clip id names no element of the frame");
+        idx = (int32_t)(clip->layoutElement - cc->layoutElements.internalArray);
+        float box[4];
+        if (!probe_fill_bounds(ctx, idx, clip->boundingBox.x, clip->boundingBox.y, clip->boundingBox.width, clip->boundingBox.height, box)) {
+            shown[2] = 0.0F; /* the clip is behind the camera: so is what it holds */
+            break;
+        }
+        probe_rect_clip(shown, box);
+    }
+    return shown[2] > 0.0F && shown[3] > 0.0F;
+}
+
 /* Coarse role for an unregistered, non-text element (text leaves resolve to ROLE_TEXT earlier). */
 static nt_ui_probe_role_t probe_role_from_mask(uint8_t config_mask) {
     if ((config_mask & (1U << 3U)) != 0U) { /* Image */
@@ -836,10 +875,8 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
     struct {
         int32_t elem_idx;
         int32_t child_cursor;
-        int32_t out_index;                    /* row this frame wrote, or -1 if skipped (e.g. inspector-owned) */
-        uint32_t id;                          /* this node's id (parent link for children) */
-        bool clip_valid;                      /* an ancestor clip rect is in effect */
-        float clip_x, clip_y, clip_w, clip_h; /* inherited ancestor-clip intersection (Clay Y-down) */
+        int32_t out_index; /* row this frame wrote, or -1 if skipped (e.g. inspector-owned) */
+        uint32_t id;       /* this node's id (parent link for children) */
     } stack[STACK_CAP];
     int32_t sp = 0;
     int32_t last_root = -1; /* highest root index entered; (last_root+1 < roots) means a root went unvisited */
@@ -855,7 +892,6 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
         stack[sp].child_cursor = -1;
         stack[sp].out_index = -1;
         stack[sp].id = 0U;
-        stack[sp].clip_valid = false;
         sp++;
 
         while (sp > 0 && written < cap) {
@@ -865,11 +901,6 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
                 // #region node-fill
                 const uint8_t config_mask = inspector_element_config_mask(el);
                 const bool is_text = (uint8_t)Clay__ElementHasConfig(el, CLAY__ELEMENT_CONFIG_TYPE_TEXT) != 0U;
-                bool clip_child_valid = stack[top].clip_valid;
-                float clip_cx = stack[top].clip_x;
-                float clip_cy = stack[top].clip_y;
-                float clip_cw = stack[top].clip_w;
-                float clip_ch = stack[top].clip_h;
 
                 if (cdv_is_inspector_owned_id(el->id)) {
                     /* Skip engine chrome but still descend; descendants inherit THIS frame's parent
@@ -893,14 +924,12 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
                     float by = 0.0F;
                     float bw = 0.0F;
                     float bh = 0.0F;
-                    bool offscreen = false;
                     Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(el->id);
                     if (item != NULL) {
                         bx = item->boundingBox.x;
                         by = item->boundingBox.y;
                         bw = item->boundingBox.width;
                         bh = item->boundingBox.height;
-                        offscreen = Clay__ElementIsOffscreen(&item->boundingBox);
                     }
                     /* Bounds = AABB of the 4 projected corners (2D-affine for 2D ctx, CPU
                      * corner->NDC->px for 3D ctx). bounds_ok=false flags a behind-camera corner. */
@@ -931,18 +960,8 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
 
                     node->enabled = nt_ui_internal_widget_enabled(ctx, el->id);
 
-                    /* visible = on-projector (3D behind-camera flags false) AND !offscreen AND not
-                     * clipped out by an ancestor clip AND opacity > min. */
-                    bool visible = bounds_ok && !offscreen;
-                    if (visible && stack[top].clip_valid && item != NULL) {
-                        const float ix0 = (bx > stack[top].clip_x) ? bx : stack[top].clip_x;
-                        const float iy0 = (by > stack[top].clip_y) ? by : stack[top].clip_y;
-                        const float ix1 = (bx + bw < stack[top].clip_x + stack[top].clip_w) ? (bx + bw) : (stack[top].clip_x + stack[top].clip_w);
-                        const float iy1 = (by + bh < stack[top].clip_y + stack[top].clip_h) ? (by + bh) : (stack[top].clip_y + stack[top].clip_h);
-                        if (ix1 <= ix0 || iy1 <= iy0) {
-                            visible = false; /* fully clipped out */
-                        }
-                    }
+                    /* visible = on-projector (3D behind-camera flags false) AND some of it shown AND opacity > min. */
+                    bool visible = bounds_ok && probe_fill_shown(ctx, stack[top].elem_idx, node->bounds, node->shown);
                     if (visible && stack[top].elem_idx >= 0 && stack[top].elem_idx < baked_count) {
                         if (ctx->tree_baked[stack[top].elem_idx].opacity <= NT_UI_PROBE_OPACITY_MIN) {
                             visible = false;
@@ -954,26 +973,6 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
                     stack[top].out_index = (int32_t)written;
                     stack[top].id = el->id;
                     written++;
-
-                    /* A clip node intersects its own bbox into the inherited clip rect for descendants. */
-                    if ((config_mask & (1U << 5U)) != 0U && item != NULL) { /* Clip */
-                        if (clip_child_valid) {
-                            const float nx0 = (bx > clip_cx) ? bx : clip_cx;
-                            const float ny0 = (by > clip_cy) ? by : clip_cy;
-                            const float nx1 = (bx + bw < clip_cx + clip_cw) ? (bx + bw) : (clip_cx + clip_cw);
-                            const float ny1 = (by + bh < clip_cy + clip_ch) ? (by + bh) : (clip_cy + clip_ch);
-                            clip_cx = nx0;
-                            clip_cy = ny0;
-                            clip_cw = (nx1 > nx0) ? (nx1 - nx0) : 0.0F;
-                            clip_ch = (ny1 > ny0) ? (ny1 - ny0) : 0.0F;
-                        } else {
-                            clip_child_valid = true;
-                            clip_cx = bx;
-                            clip_cy = by;
-                            clip_cw = bw;
-                            clip_ch = bh;
-                        }
-                    }
 
                     /* Label = first text-child caption on the enclosing emitted parent. */
                     if (is_text && top > 0 && stack[top - 1].out_index >= 0) {
@@ -995,12 +994,6 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
                         continue;
                     }
                 }
-                /* Stash the clip rect to inherit to children via the push below. */
-                stack[top].clip_valid = clip_child_valid;
-                stack[top].clip_x = clip_cx;
-                stack[top].clip_y = clip_cy;
-                stack[top].clip_w = clip_cw;
-                stack[top].clip_h = clip_ch;
                 // #endregion
             }
             // #region child-push
@@ -1017,11 +1010,6 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
                 stack[sp].child_cursor = -1;
                 stack[sp].out_index = -1;
                 stack[sp].id = stack[top].id; /* parent link for the child's node-fill */
-                stack[sp].clip_valid = stack[top].clip_valid;
-                stack[sp].clip_x = stack[top].clip_x;
-                stack[sp].clip_y = stack[top].clip_y;
-                stack[sp].clip_w = stack[top].clip_w;
-                stack[sp].clip_h = stack[top].clip_h;
                 sp++;
             } else {
                 sp--;

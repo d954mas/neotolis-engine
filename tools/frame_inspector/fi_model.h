@@ -41,6 +41,7 @@ typedef enum {
 typedef enum {
     FI_Q_NONE,
     FI_Q_OP,          /* a = operation, b = result */
+    FI_Q_OP_ANY,      /* a = operation: its requests, whatever their result */
     FI_Q_OP_NESTED,   /* a = operation: issued inside another operation */
     FI_Q_OP_CALLS,    /* a = operation: issued GL calls linked to it */
     FI_Q_OP_SKIPS,    /* a = operation: backend SKIP records linked to it */
@@ -84,6 +85,7 @@ typedef struct {
 
 typedef struct {
     fi_cell_t op[NT_GFX_OP_COUNT][FI_RESULTS];
+    fi_cell_t op_any[NT_GFX_OP_COUNT];
     fi_cell_t op_nested[NT_GFX_OP_COUNT];
     fi_cell_t op_calls[NT_GFX_OP_COUNT];
     fi_cell_t op_skips[NT_GFX_OP_COUNT];
@@ -184,6 +186,8 @@ void fi_file_close(fi_file_t *file);
 /* The index-th frame of the files in their order, counting rejected ones: the frame's address. Sequences
  * repeat once files of two runs are joined. False past the last frame or for a rejected header. */
 bool fi_frame_at(const fi_file_t *files, uint32_t count, uint64_t index, uint32_t *file, uint32_t *frame);
+/* The address fi_frame_at reads: the frame's index across the files before it. */
+uint64_t fi_frame_index(const fi_file_t *files, uint32_t file, uint32_t frame);
 
 /* Request state at an operation: for each piece of frontend binding state, the OP (or frontend INITIAL)
  * record that set it, FI_NONE when unset. Pass-scoped pieces reset at every PASS. */
@@ -329,6 +333,10 @@ typedef struct {
 uint32_t fi_counter_rows(const fi_frame_t *frame, fi_counter_row_t rows[FI_COUNTER_ROWS]);
 /* The record's line text and its length. */
 size_t fi_record_text(const fi_frame_t *frame, uint32_t record, const char **text);
+/* Records as capture text for an issue or a PR, one "@N text" line each: with range, every record of the logical
+ * rows lo..hi; else the selected record and, indented, the records it caused. A line too long for what is left is
+ * cut with " ..."; records past the end of out are left out. Returns the records written; *total counts them all. */
+uint32_t fi_copy_text(const fi_frame_t *frame, uint32_t selected, bool range, uint32_t lo, uint32_t hi, char *out, size_t size, uint32_t *total);
 
 /* Two frames compared group by group (groups with requests: B's in order, then those only A has); requests
  * (OP and NOTE records) align like a text diff, paired by kind, operation, aliases (pipe#9) and note label.

@@ -78,6 +78,43 @@ static void test_commands_answer_and_reject_bad_input(void) {
     TEST_ASSERT_GREATER_THAN_size_t(strlen(ask("state @700", true)), all);
 }
 
+/* Ctrl+C's text: a Shift range copies every record of its rows in row order; a selection copies the record and,
+ * indented, the records it caused; records past the end of the buffer are counted, not written. */
+static void test_copy_text_lists_the_range_or_the_selection(void) {
+    static char out[32768];
+    const fi_frame_t *fr = &s_file.frames[0];
+    uint32_t total = 0;
+    const uint32_t lo = fi_row_of(fr, 204);
+    const uint32_t hi = fi_row_of(fr, 209);
+    TEST_ASSERT_EQUAL_UINT32(11, fi_copy_text(fr, 209, true, lo, hi, out, sizeof(out), &total));
+    TEST_ASSERT_EQUAL_UINT32(11, total);
+    TEST_ASSERT_EQUAL_STRING_LEN("@204 ", out, 5);
+    TEST_ASSERT_NOT_NULL(strstr(out, "\n@209 "));
+    uint32_t lines = 0;
+    for (const char *p = out; *p != '\0'; p++) {
+        lines += *p == '\n' ? 1U : 0U;
+    }
+    TEST_ASSERT_EQUAL_UINT32(11, lines);
+
+    const uint32_t n = fi_copy_text(fr, 224, false, 0, 0, out, sizeof(out), &total);
+    TEST_ASSERT_EQUAL_UINT32(total, n);
+    TEST_ASSERT_GREATER_THAN_UINT32(1, n);
+    TEST_ASSERT_EQUAL_STRING_LEN("@224 ", out, 5);
+    TEST_ASSERT_NOT_NULL(strstr(out, "\n  @680 ")); /* a GL call @224 caused */
+
+    char small[100]; /* the cut: a line too long for what is left ends with " ...", the records after it are left out */
+    const uint32_t cut = fi_copy_text(fr, 209, true, lo, hi, small, sizeof(small), &total);
+    TEST_ASSERT_LESS_THAN_UINT32(11, cut);
+    TEST_ASSERT_EQUAL_UINT32(11, total);
+    TEST_ASSERT_LESS_THAN(sizeof(small), strlen(small) + 1U);
+    uint32_t cut_lines = 0;
+    for (const char *p = small; *p != '\0'; p++) {
+        cut_lines += *p == '\n' ? 1U : 0U;
+    }
+    TEST_ASSERT_EQUAL_UINT32(cut, cut_lines);
+    TEST_ASSERT_EQUAL_STRING(" ...\n", small + strlen(small) - 5U);
+}
+
 /* Every number summary prints has a key, and list KEY prints exactly the records it counts. */
 static void test_every_number_lists_its_records(void) {
     static fi_number_t numbers[FI_NUMBERS];
@@ -259,6 +296,12 @@ static void test_compare_tells_what_differs(void) {
     for (uint32_t k = 0; k < n; k++) { /* keys line up, and a number read in the other frame is that frame's own */
         TEST_ASSERT_EQUAL_STRING(a_numbers[k].key, b_numbers[k].key);
         TEST_ASSERT_EQUAL_UINT64_MESSAGE(a_numbers[k].value, fi_number_in(a, &b_numbers[k]), a_numbers[k].key);
+    }
+    static fi_number_diff_t nd;
+    fi_number_diff(a, b, &nd);
+    TEST_ASSERT_GREATER_THAN_UINT32(0, nd.count);
+    for (uint32_t k = 0; k < nd.count; k++) { /* an operation's requests change only as their results do: one line */
+        TEST_ASSERT_NOT_EQUAL(FI_Q_OP_ANY, nd.number[k].q.kind);
     }
     const char *text = ask("compare 0", true);
     const char *vertices = strstr(text, "\nvertices                                   5251       5650        +399  # ");
@@ -500,6 +543,7 @@ static void test_every_gl_name_has_an_owner(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_commands_answer_and_reject_bad_input);
+    RUN_TEST(test_copy_text_lists_the_range_or_the_selection);
     RUN_TEST(test_every_number_lists_its_records);
     RUN_TEST(test_groups_add_up_to_the_frame);
     RUN_TEST(test_record_tells_merged_and_broken_draws);

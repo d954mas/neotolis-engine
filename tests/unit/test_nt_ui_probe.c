@@ -236,6 +236,93 @@ static void test_collect_visible_clip_opacity(void) {
     /* the invisible node is STILL emitted, carrying visible=false. */
 }
 
+/* shown: a child half under its clip's edge reports the part the clip leaves; an unclipped node's shown is its
+ * bounds. Layout: a 100x100 clip at the top-left, its child 60 high at y 70 (30 of it inside). */
+static void test_collect_shown_is_the_unclipped_part(void) {
+    nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &mouse, .pointer_count = 1});
+    CLAY({.id = CLAY_ID("clipper"), .layout = {.sizing = {CLAY_SIZING_FIXED(100), CLAY_SIZING_FIXED(100)}, .padding = {.top = 70}}, .clip = {.horizontal = true, .vertical = true}}) {
+        CLAY({.id = CLAY_ID("half_row"), .layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(60)}}}) {}
+    }
+    nt_ui_end(s_fx.ctx);
+
+    uint32_t count = 0;
+    const uint32_t n = nt_ui_probe_collect(s_fx.ctx, s_nodes, NT_UI_PROBE_MAX_NODES, &count, NULL);
+    const nt_ui_probe_node_t *row = find_node(s_nodes, n, nt_ui_id("half_row"));
+    const nt_ui_probe_node_t *clip = find_node(s_nodes, n, nt_ui_id("clipper"));
+    TEST_ASSERT_NOT_NULL(row);
+    TEST_ASSERT_NOT_NULL(clip);
+    TEST_ASSERT_TRUE(row->visible);
+    TEST_ASSERT_TRUE(fabsf(row->bounds[3] - 60.0F) < 0.01F);
+    TEST_ASSERT_TRUE(fabsf(row->shown[3] - 30.0F) < 0.01F);               /* layout y 70..100 */
+    TEST_ASSERT_TRUE(fabsf(row->shown[1] - (SCREEN_H - 100.0F)) < 0.01F); /* Y-up: its bottom is the clip's */
+    TEST_ASSERT_TRUE(fabsf(row->shown[2] - 80.0F) < 0.01F);
+    for (int k = 0; k < 4; ++k) {
+        TEST_ASSERT_TRUE(fabsf(clip->shown[k] - clip->bounds[k]) < 0.01F); /* no clip above it */
+    }
+}
+
+static bool near(float a, float b) { return fabsf(a - b) < 0.01F; }
+
+/* shown follows the draw: a child slid +80 past its 100-wide clip shows x 80..100, not its untransformed overlap
+ * (0..100) slid along to 80..180. */
+static void test_collect_shown_of_a_slid_child(void) {
+    nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
+    nt_ui_transform_t slide = nt_ui_transform_defaults();
+    slide.offset_x = 80.0F;
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &mouse, .pointer_count = 1});
+    CLAY({.id = CLAY_ID("clipper"), .layout = {.sizing = {CLAY_SIZING_FIXED(100), CLAY_SIZING_FIXED(100)}}, .clip = {.horizontal = true, .vertical = true}}) {
+        CLAY({.id = CLAY_ID("slid"), .layout = {.sizing = {CLAY_SIZING_FIXED(100), CLAY_SIZING_FIXED(60)}}, .userData = (void *)NT_UI_DATA_XFORM(0U, &slide, 1.0F)}) {}
+    }
+    nt_ui_end(s_fx.ctx);
+
+    uint32_t count = 0;
+    const uint32_t n = nt_ui_probe_collect(s_fx.ctx, s_nodes, NT_UI_PROBE_MAX_NODES, &count, NULL);
+    const nt_ui_probe_node_t *slid = find_node(s_nodes, n, nt_ui_id("slid"));
+    TEST_ASSERT_NOT_NULL(slid);
+    TEST_ASSERT_TRUE(slid->visible);
+    TEST_ASSERT_TRUE(near(slid->bounds[0], 80.0F));
+    TEST_ASSERT_TRUE(near(slid->shown[0], 80.0F));
+    TEST_ASSERT_TRUE(near(slid->shown[2], 20.0F));
+}
+
+/* A floating element clipped to its attach parent's clip shows only inside it, though the walk enters it as a root. */
+static void test_collect_shown_of_a_floating_clipped_to_its_parent(void) {
+    nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &mouse, .pointer_count = 1});
+    CLAY({.id = CLAY_ID("clipper"), .layout = {.sizing = {CLAY_SIZING_FIXED(100), CLAY_SIZING_FIXED(100)}}, .clip = {.horizontal = true, .vertical = true}}) {
+        CLAY({.id = CLAY_ID("pop"),
+              .layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(20)}},
+              .floating = {.attachTo = CLAY_ATTACH_TO_PARENT, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT, .offset = {.x = 60}}}) {}
+    }
+    nt_ui_end(s_fx.ctx);
+
+    uint32_t count = 0;
+    const uint32_t n = nt_ui_probe_collect(s_fx.ctx, s_nodes, NT_UI_PROBE_MAX_NODES, &count, NULL);
+    const nt_ui_probe_node_t *pop = find_node(s_nodes, n, nt_ui_id("pop"));
+    TEST_ASSERT_NOT_NULL(pop);
+    TEST_ASSERT_TRUE(pop->visible);
+    TEST_ASSERT_TRUE(near(pop->bounds[2], 80.0F));
+    TEST_ASSERT_TRUE(near(pop->shown[0], 60.0F));
+    TEST_ASSERT_TRUE(near(pop->shown[2], 40.0F)); /* x 60..100 */
+}
+
+/* The window's edge clips too: an element 30 of 80 inside the right edge shows those 30. */
+static void test_collect_shown_at_the_window_edge(void) {
+    nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &mouse, .pointer_count = 1});
+    CLAY({.id = CLAY_ID("edge"), .layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(20)}}, .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = SCREEN_W - 30.0F}}}) {}
+    nt_ui_end(s_fx.ctx);
+
+    uint32_t count = 0;
+    const uint32_t n = nt_ui_probe_collect(s_fx.ctx, s_nodes, NT_UI_PROBE_MAX_NODES, &count, NULL);
+    const nt_ui_probe_node_t *edge = find_node(s_nodes, n, nt_ui_id("edge"));
+    TEST_ASSERT_NOT_NULL(edge);
+    TEST_ASSERT_TRUE(edge->visible);
+    TEST_ASSERT_TRUE(near(edge->shown[0], SCREEN_W - 30.0F));
+    TEST_ASSERT_TRUE(near(edge->shown[2], 30.0F));
+}
+
 /* role: a registered widget reports role=WIDGET + def->name; an unregistered box falls back. */
 static void test_collect_role_from_def_name(void) {
     nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
@@ -506,6 +593,10 @@ int main(void) {
     RUN_TEST(test_collect_cap_truncation_signaled);
     RUN_TEST(test_collect_id_string_copied);
     RUN_TEST(test_collect_visible_clip_opacity);
+    RUN_TEST(test_collect_shown_is_the_unclipped_part);
+    RUN_TEST(test_collect_shown_of_a_slid_child);
+    RUN_TEST(test_collect_shown_of_a_floating_clipped_to_its_parent);
+    RUN_TEST(test_collect_shown_at_the_window_edge);
     RUN_TEST(test_collect_role_from_def_name);
     RUN_TEST(test_collect_parent_children);
     RUN_TEST(test_collect_label_distinct_from_text);

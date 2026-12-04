@@ -1,0 +1,55 @@
+# The record panel of draw @224 on the native skeletal fixture: names open records, numbers filter, all one click.
+expect page=commands selected=@224 back=0
+click "inside"
+expect selected=@216 back=1
+key alt+left
+expect selected=@224 back=0
+click "because of"
+expect selected=@223
+key alt+left
+click "previous draw"
+expect selected=@209
+key alt+left
+# The panel's link, not the tree row that shows the same number.
+click @680 col "GL calls and records it"
+expect selected=@680
+key alt+left
+
+# The object a field names: its name opens the definition, its count filters to the records naming it.
+click "obj:"
+expect selected=@31
+key alt+left
+click "59 records"
+expect filter="records naming pipe/skeletal_showcase/sprite#1" rows=59
+key alt+left
+
+# The group line: each number filters to the group's records.
+click "19 requests"
+expect filter="requests of > sprite" rows=19
+key alt+left
+expect selected=@224 filter= back=0
+
+# A Shift range: its numbers filter to what they count inside the range; Back and Esc drop the range filter.
+click draws
+click @204
+key shift+down
+key shift+down
+key shift+down
+key shift+down
+expect selected=@224 anchor=@204
+click 3 1
+expect filter="draw requests in the rows of @204..@224" range=set draws=0 rows=3
+key alt+left
+expect range=none draws=1 anchor=@204
+click 13
+expect filter="GL calls in the rows of @204..@224" range=set rows=13
+key esc
+expect filter= range=none
+
+# A jump to a node (Backspace from note @216 to its phase) opens the logical tree: a node shows only there.
+click @224 1
+click "inside"
+click "raw order"
+expect selected=@216 view=raw
+key backspace
+expect view=logical

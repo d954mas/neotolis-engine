@@ -258,6 +258,36 @@ void fi_file_close(fi_file_t *file) {
     memset(file, 0, sizeof(*file));
 }
 
+/* One "@N text" line at out[*at], cut with " ..." when the record's text does not fit what is left. */
+static void copy_line(const fi_frame_t *frame, uint32_t record, bool indent, char *out, size_t size, size_t *at) {
+    const char *line = NULL;
+    const size_t len = fi_record_text(frame, record, &line);
+    const size_t room = size - *at - 32U; /* the prefix and a cut mark */
+    const int n = snprintf(out + *at, size - *at, "%s@%u %.*s%s\n", indent ? "  " : "", record, (int)(len < room ? len : room), line, len < room ? "" : " ...");
+    *at += n > 0 && (size_t)n < size - *at ? (size_t)n : size - *at - 1U;
+}
+
+uint32_t fi_copy_text(const fi_frame_t *frame, uint32_t selected, bool range, uint32_t lo, uint32_t hi, char *out, size_t size, uint32_t *total) {
+    NT_ASSERT(size > 64U);
+    const uint32_t end = range ? hi + 1U : frame->view.count;
+    size_t at = 0;
+    uint32_t written = 0;
+    *total = 0;
+    out[0] = '\0';
+    for (uint32_t k = range ? lo : selected; k < end; k++) {
+        const uint32_t i = range ? frame->row[k] : k;
+        if (i >= FI_NODE_BASE || (!range && i != selected && frame->parent[i] != selected)) {
+            continue;
+        }
+        ++*total;
+        if (at + 64U < size) {
+            copy_line(frame, i, !range && i != selected, out, size, &at);
+            written++;
+        }
+    }
+    return written;
+}
+
 size_t fi_record_text(const fi_frame_t *frame, uint32_t record, const char **text) {
     const char *p = frame->line[record];
     const char *nl = memchr(p, '\n', (size_t)(frame->text_end - p));
@@ -1344,6 +1374,7 @@ static uint32_t contributions(const fi_frame_t *fr, uint32_t i, fi_query_t *q, u
     case NT_GFX_EVENT_OP: {
         const uint32_t result = e->result < FI_RESULTS ? e->result : NT_GFX_RESULT_UNKNOWN;
         FI_ADD_(FI_Q_OP, e->operation, result, 0);
+        FI_ADD_(FI_Q_OP_ANY, e->operation, 0, 0);
         if (e->link != 0) {
             FI_ADD_(FI_Q_OP_NESTED, e->operation, 0, 0);
         }
@@ -1429,6 +1460,8 @@ static fi_cell_t *cell_in(fi_summary_t *s, uint32_t group_count, fi_query_t q) {
     switch ((fi_query_kind_t)q.kind) {
     case FI_Q_OP:
         return op && q.b < FI_RESULTS ? &s->op[q.a][q.b] : NULL;
+    case FI_Q_OP_ANY:
+        return op ? &s->op_any[q.a] : NULL;
     case FI_Q_OP_NESTED:
         return op ? &s->op_nested[q.a] : NULL;
     case FI_Q_OP_CALLS:
@@ -1953,6 +1986,14 @@ bool fi_frame_at(const fi_file_t *files, uint32_t count, uint64_t index, uint32_
         }
     }
     return false;
+}
+
+uint64_t fi_frame_index(const fi_file_t *files, uint32_t file, uint32_t frame) {
+    uint64_t index = frame;
+    for (uint32_t f = 0; f < file; f++) {
+        index += files[f].frame_count;
+    }
+    return index;
 }
 // #endregion
 

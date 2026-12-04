@@ -47,6 +47,7 @@ nt_ui_vlist_style_t nt_ui_vlist_style_defaults(void);
  *     every row index that lands on the same slot).
  *   - Keep per-row PERSISTENT values game-owned (arrays/bitsets keyed by absolute index, re-fed each
  *     frame) — never hang them off the recycled id.
+ *   - Reveal a row by its absolute index (nt_ui_vlist_reveal), never by its recycled id.
  *   - Transient UI state (hover / press anim / focus / capture) follows the screen SLOT, not the row
  *     content — standard immediate-mode virtualization.
  * id_ring MUST exceed the max visible window; begin asserts on overflow. */
@@ -71,6 +72,12 @@ nt_ui_vlist_range_t nt_ui_vlist_begin(nt_ui_context_t *ctx, const nt_ui_element_
 
 /* Emits the trailing spacer and closes the scroll. */
 void nt_ui_vlist_end(nt_ui_context_t *ctx);
+
+/* Scrolls vlist `id` so row `index` shows whole with `margin` px clear of each edge, by nt_ui_scroll_reveal's
+ * rules. Rows need no layout: a request before nt_ui_vlist_begin aims at it, this frame, once the list has been
+ * laid out, by this frame's count, so a list whose count just changed lands on the row. An index past the end
+ * shows the last row; an empty list keeps the request until it has rows. */
+void nt_ui_vlist_reveal(nt_ui_context_t *ctx, uint32_t id, uint32_t index, nt_ui_reveal_t align, float margin);
 
 /* Per-item id for the row currently being emitted (reads the active-vlist base id + id_ring). Use for
  * any per-row widget's id; the id RECYCLES by the ring (see the recycling contract above) so transient

@@ -30,18 +30,28 @@ extern const nt_ui_widget_def_t NT_UI_SCROLLBAR_DEF;
 /* Scroll-to active: ease pos toward target, clear on arrival. */
 #define NT_UI_SCROLL_FLAG_SCROLL_TO ((uint8_t)(1U << 0))
 /* Bit 1 is taken: NT_UI_SCROLL_FLAG_PANE (nt_ui_scroll.c). */
+/* A reveal waits: of the element `reveal` names (nt_ui_scroll_reveal), or of row `reveal` (nt_ui_vlist_reveal). */
+#define NT_UI_SCROLL_FLAG_REVEAL ((uint8_t)(1U << 2))
+#define NT_UI_SCROLL_FLAG_REVEAL_ROW ((uint8_t)(1U << 3))
+
+/* Where a reveal leaves the item: NEAREST scrolls as little as shows it (browser block "nearest", Qt
+ * EnsureVisible), CENTER centers it. Either leaves an item that already shows, margin included, where it is. */
+typedef enum { NT_UI_REVEAL_NEAREST = 0, NT_UI_REVEAL_CENTER } nt_ui_reveal_t;
 
 /* Per-container retained state in the nt_ui_state pool. pos/vel/target in Clay's
- * negative-down sign convention. 44B; under NT_UI_STATE_PAYLOAD_MAX. */
+ * negative-down sign convention. 52B; under NT_UI_STATE_PAYLOAD_MAX. */
 typedef struct {
-    float pos[2];     /* DISPLAY offset fed to clip.childOffset (raw clamped/rubber-banded) */
-    float raw[2];     /* un-rubber-banded scroll pos: accumulates finger 1:1 even past the edge (drag anchor) */
-    float vel[2];     /* momentum velocity (px/s), sampled from drag for the release fling */
-    float target[2];  /* smooth-wheel + scroll-to target */
-    float idle;       /* seconds since last scroll activity (AUTO_HIDE linger; dt-accumulated, no wall clock) */
-    float thumb_grab; /* offset of the press point within the thumb (track-axis px); set on thumb-press */
+    float pos[2];        /* DISPLAY offset fed to clip.childOffset (raw clamped/rubber-banded) */
+    float raw[2];        /* un-rubber-banded scroll pos: accumulates finger 1:1 even past the edge (drag anchor) */
+    float vel[2];        /* momentum velocity (px/s), sampled from drag for the release fling */
+    float target[2];     /* smooth-wheel + scroll-to target */
+    float idle;          /* seconds since last scroll activity (AUTO_HIDE linger; dt-accumulated, no wall clock) */
+    float thumb_grab;    /* offset of the press point within the thumb (track-axis px); set on thumb-press */
+    uint32_t reveal;     /* a waiting reveal's element id or row index (NT_UI_SCROLL_FLAG_REVEAL*) */
+    float reveal_margin; /* its margin, px */
     uint8_t flags;
-    uint8_t bar_axis; /* 1 + axis while the owner drags this scroll by a thumb; 0 = content drag */
+    uint8_t bar_axis;     /* 1 + axis while the owner drags this scroll by a thumb; 0 = content drag */
+    uint8_t reveal_align; /* its nt_ui_reveal_t */
 } nt_ui_scroll_state_t;
 
 /* Scrollbar visibility (defined here so the style stays one struct). Bars always float
@@ -83,9 +93,18 @@ void nt_ui_scroll_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
  * a floating declared after them in the same band. */
 void nt_ui_scroll_end(nt_ui_context_t *ctx);
 
-/* Set the target offset (Clay sign: negative = down/right) and ease there.
- * No-op if the container's state cell does not yet exist (call after first declaration). */
+/* Set the target offset (Clay sign: negative = down/right) and ease there; a wheel on the container ends it.
+ * Callable any time, before the container's first declaration too. */
 void nt_ui_scroll_to(nt_ui_context_t *ctx, uint32_t id, float x, float y);
+/* Scrolls container `id` so element `element_id`, declared inside it, shows whole with `margin` px clear of
+ * each edge (less where the container has no room), on the axes the container scrolls, easing as
+ * nt_ui_scroll_to does. The request waits until the container and the element have a layout (one declared for
+ * the first time this frame has it from the next), then aims once by last frame's layout and stops a fling.
+ * A newer reveal or nt_ui_scroll_to replaces a waiting one; a drag, a thumb or a wheel on the container drops
+ * it. Callable any time, before the container's first declaration too. It scrolls `id` alone, not a scroll
+ * nested in or around it. An element declared nowhere keeps the request waiting; one declared outside the
+ * container is a caller bug (the container scrolls to a meaningless offset). */
+void nt_ui_scroll_reveal(nt_ui_context_t *ctx, uint32_t id, uint32_t element_id, nt_ui_reveal_t align, float margin);
 
 #ifdef NT_TEST_ACCESS
 /* Physics-only probe: drives the static integrator directly so unit tests can
@@ -93,6 +112,7 @@ void nt_ui_scroll_to(nt_ui_context_t *ctx, uint32_t id, float x, float y);
  * Reads physics settings from style for the duration of the call. */
 void nt_ui_scroll_test_integrate(nt_ui_scroll_state_t *s, const float wheel[2], float dt, const float content[2], const float container[2], const nt_ui_scroll_style_t *style, bool dragging);
 float nt_ui_scroll_test_rubber_band(float d, float dim);
+
 /* The id of a scroll's x (0) / y (1) bar: its track element and hit record. */
 uint32_t nt_ui_scroll_test_bar_id(uint32_t scroll_id, int axis);
 #endif

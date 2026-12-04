@@ -643,7 +643,8 @@ mapping flip sign. The four-behavior feel model lives in `nt_ui_scroll_style_t`
 tunables: momentum/fling (exponential velocity decay by `friction`), overscroll
 rubber-band + critically-damped bounce-back (`rubber_band_c` / `bounce_speed`),
 smooth wheel (ease toward target by `wheel_ease_speed`, 0 = instant, no teleport),
-and animated `nt_ui_scroll_to`. Release-fling velocity is tracked over a time window,
+and animated `nt_ui_scroll_to` (callable any time, before the container's first declaration
+too). Release-fling velocity is tracked over a time window,
 not a per-frame delta: a moving frame blends toward the
 instantaneous sample, a zero-delta frame decays toward 0, so a fling survives pointer
 events arriving slower than the render loop instead of depending on release-frame parity.
@@ -715,6 +716,27 @@ thin bar gets a wider touch target from the style's `bar_hit_pad` (default 12, a
 "Scissor limitation" note below still holds (AABB clip of a rotated scroll
 container is unchanged).
 
+**Reveal.** `nt_ui_scroll_reveal(ctx, id, element_id, align, margin)` scrolls a container so an
+element declared inside it shows whole with `margin` px clear of each edge, on the axes the
+container scrolls (browser `scrollIntoView` with `scroll-margin`, Qt `ScrollHint`, Unreal
+`ScrollWidgetIntoView`, ImGui `ScrollToItem`). `NT_UI_REVEAL_NEAREST` scrolls the least that
+shows it, for keyboard steps; `NT_UI_REVEAL_CENTER` centers it, for jumps. Either leaves an
+element that already shows, margin included, where it is, measured from where the container is
+headed (its target), so a wheel ease still on its way cannot carry the element off. The margin
+shrinks to half the room the view has around the element, so a short view centers it instead; an
+element longer than the view shows its start; the offset stays inside the content. The request
+rides the container's state cell (no new storage) and waits until the container and the element
+have a layout (one declared for the first time this frame has it from the next), so a caller never
+retries; then `nt_ui_scroll_begin` aims once by last frame's layout, eases like `nt_ui_scroll_to`
+and stops a fling (Android `RecyclerView`): the program takes the scroll. A newer reveal or
+`nt_ui_scroll_to` replaces a waiting one; a drag, a thumb or a wheel on the container drops it.
+A wheel also ends a `nt_ui_scroll_to` or reveal on its way and goes on from where the content is
+(browsers, Flutter), so the user's scroll wins. A reveal may be called any time, before the
+container's first declaration too. It scrolls that container alone, not a scroll nested in or
+around it. An element declared nowhere keeps the request waiting until a newer one replaces it;
+one declared outside the container is a caller bug (Clay offers no cheap ancestry test, so the
+container scrolls to a meaningless offset).
+
 ## Virtual list
 
 `nt_ui_vlist_begin` / `nt_ui_vlist_end` is a code-first virtualized-list
@@ -729,10 +751,23 @@ never the row count, and so are the non-evicting `nt_ui_state` cells of stateful
 visible window must stay below the ring; exceeding it asserts before two visible rows can alias a slot.
 Because ids follow the screen SLOT, the game dispatches per-row ACTIONS by the ABSOLUTE index and
 keeps per-row PERSISTENT state game-owned (keyed by absolute index), never hung off the recycled
-id — transient UI state (hover/press) follows the slot, standard IM virtualization. Both axes (Y
+id — transient UI state (hover/press) follows the slot, standard IM virtualization. A row is
+revealed by its index (`nt_ui_vlist_reveal`), never by its recycled id. Both axes (Y
 default, X). The general `nt_ui_child_id(parent_id, "label")` helper derives a per-widget id from a
 parent scope + a string label (fmix-folded, never 0), so game code derives child ids without
 inventing numeric salts.
+
+A virtual list knows its content length this frame (`padding + count × (item_extent + gap) − gap`)
+and gives it to its scroll, so a count change clamps the scroll's bounds and target and sizes the
+bar at once, not a frame late from Clay's last layout; a rubber-band style then springs the offset
+back to the new end, a hard edge clamps it that frame. The visible window starts past the leading
+padding. `nt_ui_vlist_reveal(ctx, id, index, align, margin)` reveals a
+row by index under the same rules (see "Reveal"). A row needs no layout: its span is
+`padding + index × (item_extent + gap)` along the axis against this frame's `count`, so a request
+before `nt_ui_vlist_begin` lands that frame once the list has been laid out, even in the frame its
+count grows. An index past the end shows the last row; an empty list keeps the request until it
+has rows (Android `LinearLayoutManager` keeps a pending position the same way). A row reveal on a
+plain scroll container asserts at its begin.
 
 `style.gap` must be finite and in `[0, UINT16_MAX]`; invalid values assert
 before the scroll opens. Its fractional part is discarded once, and the same

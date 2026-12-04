@@ -1,0 +1,58 @@
+# Frames over a native file (frame 0) and a web file (frames 1, 2): a row click selects the frame, a double-click
+# or Enter opens it in Commands; every frame switch and page switch is a jump.
+expect page=frames frame=0 back=0
+# A table row by its cell in the frame column.
+click 5 col frame
+expect page=frames frame=1 back=1
+dbl 6 col frame
+expect page=commands frame=2 back=3
+key alt+left
+expect page=frames frame=2
+key alt+left
+expect page=frames frame=1 back=1 fwd=2
+key enter
+expect page=commands frame=1 back=2 fwd=0
+
+# Ctrl+Left/Right and the < > buttons step frames across files ("<" is the button's whole text; "< back" only starts
+# with it). A run of frame steps is one jump: Back returns to the frame before the run.
+key ctrl+left
+expect frame=0 back=3
+key ctrl+right
+expect frame=1
+click >
+expect frame=2
+click <
+expect frame=1 back=3
+
+# Tabs are jumps; B sets the base on any page.
+key b
+expect base=1
+click Information
+expect page=info back=3
+key alt+left
+expect page=commands frame=1 back=2
+key alt+left
+expect page=frames frame=1 back=1
+
+# Any other jump ends a run: back on the place the run left, a frame step starts a new run Back returns from.
+key ctrl+left
+expect frame=0 back=2
+click Information
+click Frames
+expect page=frames frame=0 back=4
+key ctrl+right
+expect frame=1 back=5
+key alt+left
+expect page=frames frame=0
+key ctrl+right
+
+# A group filter drops when the next frame has not the group (the web frame has only the group without a note);
+# the other filters stay.
+key ctrl+left
+click Information
+click 19 row "> sprite"
+expect page=commands frame=0 filter~sprite rows=19
+click draws
+key ctrl+right
+expect frame=1 filter= draws=1
+

@@ -8,9 +8,9 @@
 # The cheap gates (module composition, EM_JS_DEPS, doc links, CRT pins) run in EVERY mode —
 # they cost seconds and previously CI-only failures came exactly from skipping them.
 # Remaining known CI-only class: GNU ld link order, checked by Linux lld --warn-backrefs (see AGENTS.md).
-# All tidy runs use the tidy-ci DB (native-debug + devapi groups ON) so the lint
-# matches the CI lint job exactly — devapi TUs are absent from the plain
-# native-debug compile DB and would otherwise be silently skipped.
+# All tidy runs use the tidy-ci DB (native-debug + devapi groups ON, configured
+# --fresh from the flag list) so the lint matches the CI lint job exactly, whatever
+# a developer's native-debug cache holds.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -130,13 +130,17 @@ TIDY_FILES="$(printf '%s\n' "$CHANGED_FILES" \
 CHANGED_HEADERS="$(printf '%s\n' "$CHANGED_FILES" | grep '\.h$' | grep -v 'deps/' || true)"
 # #endregion
 
-# tidy-ci DB = native-debug preset + devapi groups ON. Mirrors the ci.yml "lint"
-# job (Format & Tidy -> Configure step) so devapi TUs land in compile_commands.json
-# with correct flags. Keep the flag list in sync with .github/workflows/ci.yml.
+# The devapi groups CI's native-debug build and lint job turn ON: the tidy-ci DB
+# gets them so devapi TUs land in compile_commands.json with correct flags, and
+# the devapi-driven Frame Inspector scenarios build and run in that tree, while
+# native-debug stays a capture build without devapi (CI's native-release job).
+# Keep the list in sync with .github/workflows/ci.yml (the native-debug and lint jobs).
 TIDY_CI_DIR="build/_cmake/tidy-ci"
-TIDY_CI_FLAGS=(
+DEVAPI_FLAGS=(
     -DNT_DEVAPI_ENABLED=ON
     -DNT_DEVAPI_GROUP_UI=ON
+    -DNT_DEVAPI_GROUP_TIME=ON
+    -DNT_DEVAPI_GROUP_INPUT=ON
     -DNT_DEVAPI_GROUP_OBS=ON
     -DNT_DEVAPI_GROUP_ENTITY_WRITE=ON
     -DNT_DEVAPI_GROUP_CAPTURE=ON
@@ -146,7 +150,7 @@ ensure_tidy_ci() {
     local db="$TIDY_CI_DIR/compile_commands.json"
     if needs_fresh "$TIDY_CI_DIR" || [ ! -f "$db" ]; then
         echo "Configuring $TIDY_CI_DIR from scratch (devapi groups ON to match CI lint)..."
-        cmake --preset native-debug -B "$TIDY_CI_DIR" "${TIDY_CI_FLAGS[@]}" --fresh > /dev/null
+        cmake --preset native-debug -B "$TIDY_CI_DIR" "${DEVAPI_FLAGS[@]}" --fresh > /dev/null
         return
     fi
     # Stale DB silently SKIPS new TUs in tidy (fail-open) — reconfigure when any
@@ -156,7 +160,7 @@ ensure_tidy_ci() {
         \( -name CMakeLists.txt -o -name '*.cmake' -o -name CMakePresets.json \) -newer "$db" -print -quit 2>/dev/null || true)"
     if [ -n "$stale" ]; then
         echo "tidy-ci DB stale (newer: $stale) — reconfiguring..."
-        cmake --preset native-debug -B "$TIDY_CI_DIR" "${TIDY_CI_FLAGS[@]}" > /dev/null
+        cmake --preset native-debug -B "$TIDY_CI_DIR" "${DEVAPI_FLAGS[@]}" > /dev/null
     fi
 }
 
@@ -289,6 +293,19 @@ else
 fi
 
 collect_ctest
+
+# The Frame Inspector scenarios drive its window over devapi (tools/devapi/ui_script.py), so they build and run in
+# the devapi tree; after the native-debug ctest, as two display test runs must not overlap. In default mode only
+# when the change set touches what they drive.
+FI_RELEVANT='^(tools/frame_inspector/|tools/devapi/|engine/(ui|devapi|input|window|graphics|render|renderers|font)/|deps/clay/|tests/frame_inspector/|tests/fixtures/gfx_frame|tests/CMakeLists|cmake/|CMakeLists\.txt$|CMakePresets\.json$|scripts/check\.sh$)'
+if [ "$MODE" != "default" ] || printf '%s\n' "$CHANGED_NAMES_ALL" | grep -qE "$FI_RELEVANT"; then
+    step "frame inspector scenarios (tidy-ci, devapi ON)"
+    cmake --build "$TIDY_CI_DIR" --target frame_inspector
+    ctest --test-dir "$TIDY_CI_DIR" --output-on-failure --no-tests=error -R '^test_frame_inspector_.*_native$' -E monkey
+    ok
+else
+    echo "(no Frame Inspector, devapi or UI paths in the change set — its devapi scenarios defer to --push/--full)"
+fi
 
 if [ "$MODE" = "push" ]; then
     # Release compiles the ENGINE TUs with NDEBUG and explicit TRAP asserts (NT_ASSERT_FULL-only code drops

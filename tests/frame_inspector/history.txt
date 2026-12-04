@@ -1,0 +1,31 @@
+# Back always changes the place: a jump from a place Back already holds on top leaves no second copy of it.
+expect page=commands back=0
+click @204 1
+expect selected=@204 back=1
+click @664
+expect selected=@664 back=2
+# A step back onto @204, then a jump away: the place it leaves is @204 again, already on top.
+key up
+expect selected=@204 back=2
+click @199
+expect selected=@199 back=2
+key alt+left
+expect selected=@204 back=1
+key alt+left
+expect selected=none back=0
+# The arrows step back onto @204 while Back holds it on top: Back passes over that copy and still changes the place.
+click @204 1
+click @664
+key up
+expect selected=@204 back=2
+key alt+left
+expect selected=none back=0
+# Forward passes over a place the arrows already stepped to as well: with nothing else ahead it does nothing.
+click @204 1
+click @664
+key alt+left
+expect selected=@204 back=1 fwd=1
+key down
+expect selected=@664
+key alt+right
+expect selected=@664 back=1 fwd=0

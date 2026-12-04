@@ -405,6 +405,36 @@ if(NOT EMSCRIPTEN)
                  COMMAND ${CMAKE_COMMAND} -DINSPECTOR=$<TARGET_FILE:frame_inspector> -DCAPTURE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_native_skeletal.ntcapture.txt
                          -DWORK=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/frame_inspector_serve.cmake)
         set_tests_properties(test_frame_inspector_serve PROPERTIES TIMEOUT 120)
+        # The window as a user drives it: tools/devapi/ui_script.py runs tests/frame_inspector/*.txt over devapi
+        # (ui.tree finds a label, ui.click clicks it, inspector.state answers expect), and --monkey clicks at
+        # random. Real GLFW/GL, so display tests.
+        set(_fi_native "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_native_skeletal.ntcapture.txt")
+        set(_fi_web "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frames_web.ntcapture.txt")
+        set(_fi_web_skeletal "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_web_skeletal.ntcapture.txt")
+        if(NT_DEVAPI_ENABLED AND NT_DEVAPI_GROUP_UI AND NT_DEVAPI_GROUP_TIME)
+            find_package(Python3 REQUIRED COMPONENTS Interpreter)
+            function(nt_frame_inspector_script name)
+                add_test(NAME test_frame_inspector_${name}_native
+                         COMMAND "${Python3_EXECUTABLE}" -m tools.devapi.ui_script --script ${CMAKE_CURRENT_SOURCE_DIR}/frame_inspector/${name}.txt
+                                 --state inspector.state --host-bin $<TARGET_FILE:frame_inspector> -- ${ARGN} --devapi
+                         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+                set_tests_properties(test_frame_inspector_${name}_native PROPERTIES TIMEOUT 120 RESOURCE_LOCK gl_display LABELS display)
+            endfunction()
+            nt_frame_inspector_script(commands ${_fi_native} --page commands)
+            nt_frame_inspector_script(panel ${_fi_native} --select 224)
+            nt_frame_inspector_script(information ${_fi_native} --page info)
+            nt_frame_inspector_script(state ${_fi_native} --page init)
+            nt_frame_inspector_script(history ${_fi_native} --page commands)
+            nt_frame_inspector_script(follow ${_fi_native} ${_fi_native} --page commands)
+            nt_frame_inspector_script(steps ${_fi_native} --select 663)
+            nt_frame_inspector_script(startup ${_fi_native} --select 663 --filter glDrawElements)
+            nt_frame_inspector_script(frames ${_fi_native} ${_fi_web} --page frames)
+            nt_frame_inspector_script(close ${_fi_web} ${_fi_native} --page frames)
+            nt_frame_inspector_script(compare ${_fi_native} ${_fi_web_skeletal} --frame 0 --base 1 --page compare)
+            nt_frame_inspector_script(rejected ${_fi_native} "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_rejected.ntcapture.txt" --page commands)
+        endif()
+        add_test(NAME test_frame_inspector_monkey_native COMMAND frame_inspector ${_fi_native} ${_fi_web} ${_fi_web_skeletal} --monkey 10 846)
+        set_tests_properties(test_frame_inspector_monkey_native PROPERTIES TIMEOUT 120 RESOURCE_LOCK gl_display LABELS display)
     endif()
 
     add_executable(test_gfx unit/test_gfx.c)

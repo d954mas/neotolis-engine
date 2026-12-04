@@ -133,6 +133,12 @@ static cJSON *node_to_json(const nt_ui_probe_node_t *n) {
     devapi_add_number(b, "y", (double)n->bounds[1]);
     devapi_add_number(b, "w", (double)n->bounds[2]);
     devapi_add_number(b, "h", (double)n->bounds[3]);
+    cJSON *sh = cJSON_AddObjectToObject(obj, "shown");
+    NT_ASSERT(sh != NULL);
+    devapi_add_number(sh, "x", (double)n->shown[0]);
+    devapi_add_number(sh, "y", (double)n->shown[1]);
+    devapi_add_number(sh, "w", (double)n->shown[2]);
+    devapi_add_number(sh, "h", (double)n->shown[3]);
     return obj;
 }
 
@@ -241,13 +247,13 @@ static bool resolve_target(const cJSON *params, const char *key, nt_ui_context_t
         }
         /* A behind-camera 3D node / collapsed element has a zero rect (visible=false); its center would
            resolve to a screen corner, so fail loudly instead of clicking the wrong point. */
-        if (hit->bounds[2] <= 0.0F || hit->bounds[3] <= 0.0F) {
-            return nt_devapi_fail(err, "ui: target id is offscreen or behind camera");
+        if (!hit->visible || hit->shown[2] <= 0.0F || hit->shown[3] <= 0.0F) {
+            return nt_devapi_fail(err, "ui: target id is offscreen, clipped out or behind camera");
         }
-        /* bounds are {x,y,w,h} Y-up layout px -> center, then the SAME Y-up->Y-down flip the {x,y}
-           path uses (layout_y = layout_h - y_up) so id and {x,y} resolve identically. */
-        const float yup_cx = hit->bounds[0] + (hit->bounds[2] * 0.5F);
-        const float yup_cy = hit->bounds[1] + (hit->bounds[3] * 0.5F);
+        /* The center of the part a clip leaves ({x,y,w,h} Y-up layout px): a row half under a list's edge takes the
+           press inside the list. Then the SAME Y-up->Y-down flip the {x,y} path uses (layout_y = layout_h - y_up). */
+        const float yup_cx = hit->shown[0] + (hit->shown[2] * 0.5F);
+        const float yup_cy = hit->shown[1] + (hit->shown[3] * 0.5F);
         float lw = 0.0F;
         float lh = 0.0F;
         nt_ui_context_layout_size(ctx, &lw, &lh);
@@ -308,6 +314,25 @@ static bool cmd_ui_click(const cJSON *params, cJSON *result, nt_devapi_error *er
     nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = cx, .y = cy, .buttons = 1U}}, 0);
     nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_BUTTONS, .mouse = {.buttons = 0}}, hold);
     devapi_add_number(result, "queued", 2.0);
+    return true;
+}
+
+/* ui.move: resolve id|{x,y} center -> MOVE there, no button: a hover. */
+static bool cmd_ui_move(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
+    nt_ui_context_t *ctx = resolve_ctx(params, err);
+    if (ctx == NULL) {
+        return false;
+    }
+    float cx;
+    float cy;
+    if (!resolve_target(params, "id", ctx, &cx, &cy, err)) {
+        return false;
+    }
+    if (!nt_devapi_input_sched_can_reserve(1U)) {
+        return nt_devapi_fail(err, "ui.move: inject schedule overflow");
+    }
+    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = cx, .y = cy, .buttons = 0}}, 0);
+    devapi_add_number(result, "queued", 1.0);
     return true;
 }
 
@@ -396,7 +421,7 @@ static const nt_devapi_command k_ui_cmds[] = {
         .params_shape = "{ctx?:string}",
         .result_shape =
             "{space:string,origin:string,y_axis:string,width:number,height:number,dpr:number,projection:string,viewport?:{x,y,w,h},truncated:bool,nodes:[{id,parent,role,id_string,text,label,"
-            "child_count,visible,enabled,bounds}]}",
+            "child_count,visible,enabled,bounds,shown}]}",
         .fn = cmd_ui_tree,
     },
     {
@@ -405,7 +430,7 @@ static const nt_devapi_command k_ui_cmds[] = {
         .params_shape = "{id:string, ctx?:string}",
         .result_shape =
             "{space:string,origin:string,y_axis:string,width:number,height:number,dpr:number,projection:string,viewport?:{x,y,w,h},truncated:bool,node:{id,parent,role,id_string,text,label,"
-            "child_count,visible,enabled,bounds}}",
+            "child_count,visible,enabled,bounds,shown}}",
         .fn = cmd_ui_element,
     },
     {
@@ -422,6 +447,13 @@ static const nt_devapi_command k_ui_cmds[] = {
         .params_shape = "{id:string|{x,y}, hold?:number, ctx?:string}",
         .result_shape = "{queued:number}",
         .fn = cmd_ui_click,
+    },
+    {
+        .method = "ui.move",
+        .summary = "resolve id (or Y-up {x,y}, origin bottom-left) -> element center -> synthetic mouse move there, no button: a hover (fire-and-forget)",
+        .params_shape = "{id:string|{x,y}, ctx?:string}",
+        .result_shape = "{queued:number}",
+        .fn = cmd_ui_move,
     },
     {
         .method = "ui.scroll",

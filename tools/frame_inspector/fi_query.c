@@ -883,6 +883,9 @@ static void operation_numbers(numbers_t *ns) {
     ns->section = FI_SECTION_OPERATIONS;
     for (uint32_t op = 0; op < NT_GFX_OP_COUNT; op++) {
         const char *name = nt_gfx_operation_name(op);
+        (void)snprintf(key, sizeof(key), "op.%s.requests", name);
+        (void)snprintf(meaning, sizeof(meaning), "%s requests, whatever their result", name);
+        number(ns, (fi_query_t){.kind = FI_Q_OP_ANY, .a = op}, false, key, meaning);
         for (uint32_t r = 0; r < FI_RESULTS; r++) {
             (void)snprintf(key, sizeof(key), "op.%s.%s", name, nt_gfx_result_name(r));
             (void)snprintf(meaning, sizeof(meaning), "%s requests that ended %s%s", name, nt_gfx_result_name(r), r == NT_GFX_RESULT_CACHE ? " (already set, merged or found)" : "");
@@ -938,7 +941,13 @@ uint64_t fi_number_in(const fi_frame_t *frame, const fi_number_t *number) {
 static uint64_t gap(uint64_t x, uint64_t y) { return x > y ? x - y : y - x; }
 
 void fi_number_diff(const fi_frame_t *a, const fi_frame_t *b, fi_number_diff_t *out) {
-    out->count = fi_numbers(b, true, out->number);
+    const uint32_t n = fi_numbers(b, true, out->number);
+    out->count = 0;
+    for (uint32_t k = 0; k < n; k++) { /* an operation's requests change as their results do: one line per change */
+        if (out->number[k].q.kind != FI_Q_OP_ANY) {
+            out->number[out->count++] = out->number[k];
+        }
+    }
     for (uint32_t k = 0; k < out->count; k++) { /* fi_numbers lists them by section: sort inside each */
         out->was[k] = fi_number_in(a, &out->number[k]);
         const uint64_t change = gap(out->was[k], out->number[k].value);
@@ -1553,13 +1562,6 @@ static bool key_query(const fi_frame_t *fr, const char *key, fi_query_t *q) {
 }
 
 // #region compare
-static uint64_t frame_index(const fi_session_t *q, uint32_t file, uint32_t frame) {
-    uint64_t index = frame;
-    for (uint32_t f = 0; f < file; f++) {
-        index += q->files[f].frame_count;
-    }
-    return index;
-}
 
 static void put_side(fi_out_t *out, const char *name, uint64_t index, const fi_file_t *file, const fi_frame_t *fr) {
     put(out, "%s frame %llu  # sequence %llu, file %s, %s, %u records\n", name, (unsigned long long)index, (unsigned long long)fr->view.counters.frame_sequence, file->name,
@@ -1703,7 +1705,7 @@ static bool cmd_compare(const fi_session_t *q, const fi_frame_t *fr, const char 
     const fi_frame_t *base = &q->files[file].frames[frame];
     put(out, "# key A B delta  # meaning, for what differs: the biggest change first in each section\n");
     put_side(out, "a", index, &q->files[file], base);
-    put_side(out, "b", frame_index(q, q->file, q->frame), &q->files[q->file], fr);
+    put_side(out, "b", fi_frame_index(q->files, q->file, q->frame), &q->files[q->file], fr);
     fi_diff_t d;
     fi_diff(base, fr, &d);
     bool ok = true;
