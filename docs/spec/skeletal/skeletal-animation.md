@@ -300,9 +300,9 @@ branching on `a_skin_alpha != 0.0`) is verified statically on Arm `malioc`
 longest `A/LS/T` cycles), functionally via native GL tests (plus WebGL2 DevAPI
 smoke), in ANGLE D3D11 HLSL lowering (`WEBGL_debug_shaders` preserves
 `if ((_a_skin_alpha != 0.0))`), and dynamically in PC native GL, Intel UHD
-WebGL2, and warm sustained Huawei P40 / Mali-G76 MP16 ABBA runs (#479,
-`11.20` vs `11.11 FPS/100MHz` for 24-fetch vs 12-fetch — vertex-bound proxy
-showing negligible fetch cost — and `+6.9%` over CPU at `10.48 FPS/100MHz`)
+WebGL2, and warm sustained Huawei P40 / Mali-G76 MP16 `512 × 1` ABBA runs (#479,
+`11.20` vs `11.11 FPS/100MHz` for 24-fetch vs 12-fetch at `512 × 1` — shorter
+12 s calibration windows were mixed — and `+6.9%` over CPU at `10.48 FPS/100MHz`)
 without a second program (see `examples/skeletal_showcase/README.md`). A
 dedicated 1-fetch `V2` program is not warranted (strict `V1d` vs `V2`
 branch-only A/B on Mali remains unmeasured).

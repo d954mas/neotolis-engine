@@ -1493,7 +1493,7 @@ static void baked_crowd_sync_assignments(bool preserve_phase) {
         s_baked_crowd.clip_slot[i] = slot;
         const nt_skeletal_clip_t *clip = s_baked_crowd.clips[slot];
         const double dur = clip != NULL ? clip->duration : 0.0;
-        const double time = preserve_phase ? s_baked_crowd.tracks[i].time : stress_track_phase(i, dur);
+        const double time = (preserve_phase && s_baked_crowd.tracks[i].duration == dur && dur > 0.0) ? s_baked_crowd.tracks[i].time : stress_track_phase(i, dur);
         s_baked_crowd.tracks[i] = (nt_skeletal_track_t){.time = time, .duration = dur, .speed = stress_track_speed(i), .flags = flags};
     }
 }
@@ -1516,11 +1516,13 @@ static void baked_crowd_update(void) {
         assets_loaded = s_baked_crowd.clips[i] != NULL;
     }
     if (assets_loaded) {
-        if (s_baked_crowd.tracks[0].duration == 0.0) {
-            baked_crowd_sync_assignments(false);
-        }
         const uint32_t count = (uint32_t)s_baked_crowd.count;
         for (uint32_t i = 0; i < count; ++i) {
+            const nt_skeletal_clip_t *clip = s_baked_crowd.clips[s_baked_crowd.clip_slot[i]];
+            if (s_baked_crowd.tracks[i].duration != clip->duration) {
+                s_baked_crowd.tracks[i].duration = clip->duration;
+                s_baked_crowd.tracks[i].time = stress_track_phase(i, clip->duration);
+            }
             s_baked_crowd.tracks[i].speed = s_baked_crowd.paused ? 0.0F : stress_track_speed(i);
             s_baked_crowd.tracks[i].flags = NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING;
         }

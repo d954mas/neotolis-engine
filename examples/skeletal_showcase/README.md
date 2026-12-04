@@ -324,8 +324,9 @@ Controls:
   dynamic palette texture = 4,096 palettes; `flush` uploads only the occupied
   rows), `Baked FP32` (`1..2048` chars, 2 banks = `1,088 KiB`), or `Baked FP16`
   (`1..2048` chars, 2 banks = `544 KiB`).
-- `Nearest LOD` (baked modes): `Off (24-fetch)`, `Far half (mixed)` (near half
-  24-fetch, far half snapped to 12-fetch), or `All (12-fetch)`.
+- `Nearest LOD` (baked modes): `Off (24-fetch)`, `Far half (mixed)` (fixed
+  grid split: first half of visible grid rows — the far half under the default
+  `+Z` camera — snapped to 12-fetch, remaining half 24-fetch), or `All (12-fetch)`.
 - `Characters` slider + exact preset buttons (`100 / 256 / 512 / 1024 / 1536 /
   2048`, available in both CPU and Baked modes for 1:1 comparison): active
   prefix of preallocated 8-mesh characters; grid width scales automatically
@@ -649,13 +650,13 @@ measurements across PC native GL, Intel UHD WebGL2, and Huawei P40 Mali-G76:
   `8.50/8.00/12.00` longest `A/LS/T` cycles, vs `8 B` spill and `LS=12.0` on
   `V1`), functionally via native GL tests (plus WebGL2 DevAPI smoke), in
   `WEBGL_debug_shaders` ANGLE D3D11 HLSL lowering (branch preserved),
-  dynamically in PC native GL and Intel UHD WebGL2 ABBA runs (`-23.5%` frame
-  time on `alpha == 0`), and in warm sustained Huawei P40 / Mali-G76 MP16 ABBA
-  runs (#479, see Stage C below: `11.20` vs `11.11 FPS/100MHz` for 24-fetch vs
-  12-fetch — vertex-bound proxy confirming negligible fetch overhead — and
-  `+6.9%` over CPU at `10.48 FPS/100MHz`, so a dedicated 1-fetch `V2` program
-  is not warranted; strict `V1d` vs `V2` branch-only A/B on Mali remains
-  unmeasured).
+  dynamically in PC native GL and Intel UHD WebGL2 ABBA runs (`−20.8%` to
+  `−23.7%` frame time on `alpha == 0`), and in warm sustained Huawei P40 /
+  Mali-G76 MP16 `512 × 1` ABBA runs (#479, see Stage C below: `11.20` vs `11.11
+  FPS/100MHz` for 24-fetch vs 12-fetch at `512 × 1` — shorter 12 s calibration
+  windows were mixed — and `+6.9%` over CPU at `10.48 FPS/100MHz`, so a
+  dedicated 1-fetch `V2` program is not warranted; strict `V1d` vs `V2`
+  branch-only A/B on Mali remains unmeasured).
 
 ### Extended real-GPU `nt_skeletal_bank_bake` and WASM memory HWM
 
@@ -786,9 +787,10 @@ Key Stage A & B findings:
   second 12-`Load()` `f_nt_skin_accum_frame` call. On Intel UHD WebGL2
   (vertex-bound, confirmed by `16×16` matching full viewport), 24-fetch adds
   `+24–31%` wall time over 12-fetch, 50/50 mixed cuts half of that delta, and
-  nearest-frame 12-fetch LOD saves **−23.5% frame time (+30.5% FPS)** across
-  `512 × 3`, `1,024`, `2,048`, and `4,096*` characters — matching/beating CPU
-  wall time (`14.96` vs `15.10 ms`) at `512 × 3` in 8 draws.
+  nearest-frame 12-fetch LOD saves **−20.8% frame time (+26.3% FPS)** at
+  `512 × 3` (matching/beating CPU wall time `14.96` vs `15.10 ms` in 24 draws =
+  8/pass) and **−23.2% to −23.7% (+30.2% to +31.0% FPS)** across `1,024`,
+  `2,048`, and `4,096*` 1-pass runs (8 draws).
 - **Rebake note:** cold/1-pass bake of `2 × 7` Knight clips takes `~0.6–1.2 ms`
   in WebGL2; live rebaking in the middle of a saturated 3-pass frame causes a
   one-time D3D11 pipeline sync stall (`75–134 ms`), confirming bake belongs at
@@ -830,21 +832,27 @@ wasm-release -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_CORE=ON
 
 Key Stage C mobile findings & closed decisions (#479 / #487):
 
-- **Baked beats CPU on mobile pacing, work/clock, CPU budget, and memory:**
-  on Mali-G76 MP16 at `512 × 1`, Baked FP16 delivers **+6.9% `FPS/100MHz`**
-  (`11.20` vs `10.48`), cuts **`p95` frame time by ~49%** (`44–56 ms` vs
-  `85–112 ms`) and **`p99` by ~43%** (`71–79 ms` vs `124–142 ms`) by
-  eliminating the `2 MiB/frame` `texSubImage2D` flush stall, cuts WASM CPU
-  skeletal work by **~50×** (`3.2–6.0 ms` → `0.1 ms`, and `15.0 ms → 0.3 ms` at
-  2,048 chars), and shrinks skinning memory from `16 MiB` to `544 KiB`.
+- **Baked beats CPU on mobile pacing, CPU budget, memory, and sustained `512 × 1` work/clock:**
+  in the 60 s sustained Mali-G76 MP16 ABBA run at `512 × 1`, Baked FP16 delivers
+  **+6.9% `FPS/100MHz`** (`11.20` vs `10.48`), cuts **`p95` frame time by ~49%**
+  (`44–56 ms` vs `85–112 ms`) and **`p99` by ~43%** (`71–79 ms` vs
+  `124–142 ms`) by eliminating the `2 MiB/frame` `texSubImage2D` flush stall,
+  cuts WASM CPU skeletal work by **~50×** (`3.2–6.0 ms` → `0.1 ms`, and
+  `15.0 ms → 0.3 ms` at 2,048 chars), and shrinks skinning memory from `16 MiB`
+  to `544 KiB`. Shorter 12 s calibration windows are mixed on raw `FPS/100MHz`
+  (CPU slightly ahead at `256` vs 24-fetch and `1,024`, behind at `256` vs
+  12-fetch, `512`, and `2,048`), while Baked consistently wins CPU time,
+  upload bytes, and `p95` pacing.
 - **Clock normalization caught thermal/governor drift:** raw FPS rose ~20%
   between forward and reverse ABBA halves as `shell_frame` cooled from `45.1°C`
   to `39.6°C` and GPU clocks rose `211 → 265 MHz`, while `FPS/100MHz` stayed
   consistent within ~1–2% across both halves.
 - **No vertical `RGBA16F GL_LINEAR` bank, no second 1-fetch shader (`V2`), and
-  no engine-side 2-bone LOD:** on Mali-G76 MP16, `24-fetch` (`11.20
-  FPS/100MHz`) and `12-fetch` (`11.11 FPS/100MHz`) match within noise (< 1%),
-  and `16×16` matches full viewport — proving Mali-G76 is vertex-throughput
-  bound on the 4,276-vertex Knight mesh rather than `texelFetch`-limited.
-  Game-side **mesh-LOD** (fewer vertices for distant crowds using the existing
-  `NSKN`/bank) is the primary lever for higher mobile crowd counts.
+  no engine-side 2-bone LOD:** in the warm sustained `512 × 1` Mali-G76 MP16
+  ABBA run, `24-fetch` (`11.20 FPS/100MHz`) and `12-fetch` (`11.11 FPS/100MHz`)
+  matched within noise (`< 1%`, with `16×16` matching full viewport — though
+  shorter 12 s calibration windows saw `+13%` at `256 × 1` and `+3%` at
+  `512 × 1` `16×16`), indicating the 4,276-vertex Knight mesh is primarily
+  vertex-throughput bound on Mali-G76. Game-side **mesh-LOD** (fewer vertices
+  for distant crowds using the existing `NSKN`/bank) is the primary lever for
+  higher mobile crowd counts.
