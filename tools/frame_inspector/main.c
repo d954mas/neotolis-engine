@@ -1557,11 +1557,13 @@ static void declare_tree(void) {
             }
             const float height = list_height(slot_id);
             const nt_ui_vlist_style_t vstyle = list_style(height);
-            const uint32_t at = s.at.selected != FI_NONE ? vis_nearest(fr, s.at.selected) : 0U; /* no selection: the top */
-            if (s.follow != FOLLOW_NONE && at != FI_NONE) {
-                nt_ui_vlist_reveal(s_ctx, list_id, at, s.follow == FOLLOW_STEP ? NT_UI_REVEAL_NEAREST : NT_UI_REVEAL_CENTER, 3.0F * ROW_H);
+            if (s.follow != FOLLOW_NONE) {
+                const uint32_t at = s.at.selected != FI_NONE ? vis_nearest(fr, s.at.selected) : 0U; /* no selection: the top */
+                if (at != FI_NONE) {
+                    nt_ui_vlist_reveal(s_ctx, list_id, at, s.follow == FOLLOW_STEP ? NT_UI_REVEAL_NEAREST : NT_UI_REVEAL_CENTER, 3.0F * ROW_H);
+                }
+                s.follow = FOLLOW_NONE;
             }
-            s.follow = FOLLOW_NONE;
             const nt_ui_vlist_range_t range = nt_ui_vlist_begin(s_ctx, NULL, list_id, s.vis_count, ROW_H, NT_UI_AXIS_Y, &vstyle,
                                                                 &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(height)}}, .backgroundColor = k_panel});
             {

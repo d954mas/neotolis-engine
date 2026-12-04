@@ -1494,7 +1494,18 @@ static void render_scroll(nt_ui_context_t *ctx, tab_state_t *st) {
     }
 }
 
-static bool modal_action_btn(nt_ui_context_t *ctx, uint32_t id, const char *text);
+/* A labelled action button (modal bodies, the virtual list's jumps). */
+static bool action_btn(nt_ui_context_t *ctx, uint32_t id, const char *text) {
+    /* FIT width (min 140) so the longest label ("Show nested") fits; 16px side padding gives breathing room. */
+    nt_ui_button_begin(ctx, NT_UI_DATA_LAYER(LAYER_IMG), id, g_current->btn_primary,
+                       &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIT(.min = 140), CLAY_SIZING_FIXED(56)},
+                                                             .padding = {.left = 16, .right = 16, .top = 8, .bottom = 8},
+                                                             .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
+                                                  .cornerRadius = CLAY_CORNER_RADIUS(8)},
+                       true);
+    nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), text, g_current->body);
+    return nt_ui_button_end(ctx);
+}
 
 /* Virtualized list: two nt_ui_vlist clippers over a 10k-row dataset (a vertical column + a
  * horizontal strip). Each owns ONE scroll / ONE Clay clip; cost ~ the visible window, not 10k.
@@ -1531,13 +1542,14 @@ static void render_vlist(nt_ui_context_t *ctx, tab_state_t *st) {
             static const uint32_t k_jumps[] = {0U, VLIST_COUNT / 2U, VLIST_COUNT - 1U};
             static const char *const k_names[] = {"First row", "Row 5000", "Last row"};
             for (uint32_t j = 0; j < 3U; ++j) {
-                if (modal_action_btn(ctx, nt_ui_child_id(s_id_vlist_y, k_names[j]), k_names[j])) {
+                if (action_btn(ctx, nt_ui_child_id(s_id_vlist_y, k_names[j]), k_names[j])) {
                     s_vlist_cursor = k_jumps[j];
                     nt_ui_vlist_reveal(ctx, s_id_vlist_y, s_vlist_cursor, NT_UI_REVEAL_CENTER, 0.0F);
                 }
             }
         }
-        const int step = (nt_input_key_is_pressed(NT_KEY_ARROW_DOWN) ? 1 : 0) - (nt_input_key_is_pressed(NT_KEY_ARROW_UP) ? 1 : 0);
+        /* Arrows yield to the UI's keyboard owner, as the global hotkeys do. */
+        const int step = nt_ui_wants_keyboard(ctx) ? 0 : ((nt_input_key_is_pressed(NT_KEY_ARROW_DOWN) ? 1 : 0) - (nt_input_key_is_pressed(NT_KEY_ARROW_UP) ? 1 : 0));
         if ((step > 0 && s_vlist_cursor + 1U < VLIST_COUNT) || (step < 0 && s_vlist_cursor > 0U)) {
             s_vlist_cursor = (uint32_t)((int64_t)s_vlist_cursor + step);
             nt_ui_vlist_reveal(ctx, s_id_vlist_y, s_vlist_cursor, NT_UI_REVEAL_NEAREST, 2.0F * row_h); /* two rows of context past the cursor */
@@ -1700,19 +1712,6 @@ static nt_ui_modal_anim_t modal_param_anim(int type, int edge, float scale_start
     return a;
 }
 
-/* A labelled action button inside a modal body. */
-static bool modal_action_btn(nt_ui_context_t *ctx, uint32_t id, const char *text) {
-    /* FIT width (min 140) so the longest label ("Show nested") fits; 16px side padding gives breathing room. */
-    nt_ui_button_begin(ctx, NT_UI_DATA_LAYER(LAYER_IMG), id, g_current->btn_primary,
-                       &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIT(.min = 140), CLAY_SIZING_FIXED(56)},
-                                                             .padding = {.left = 16, .right = 16, .top = 8, .bottom = 8},
-                                                             .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
-                                                  .cornerRadius = CLAY_CORNER_RADIUS(8)},
-                       true);
-    nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), text, g_current->body);
-    return nt_ui_button_end(ctx);
-}
-
 /* Tab body: description + the trigger only. The modal is declared at ROOT in render_modal_overlay
  * so its floating panel is never clipped by the stage scissor; this fn must NOT call nt_ui_modal_begin. */
 static void render_modals(nt_ui_context_t *ctx, tab_state_t *st) {
@@ -1754,13 +1753,13 @@ static void render_modal_overlay(nt_ui_context_t *ctx, tab_state_t *st) {
             nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "This is a modal dialog. The backdrop blocks the base UI and world.", g_current->body);
 
             CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 12}}) {
-                if (modal_action_btn(ctx, s_id_modal_ok_btn, "OK")) {
+                if (action_btn(ctx, s_id_modal_ok_btn, "OK")) {
                     nt_ui_close(ctx, s_id_modal_confirm);
                 }
-                if (modal_action_btn(ctx, s_id_modal_cancel_btn, "Cancel")) {
+                if (action_btn(ctx, s_id_modal_cancel_btn, "Cancel")) {
                     nt_ui_close(ctx, s_id_modal_confirm);
                 }
-                if (modal_action_btn(ctx, s_id_modal_nested_btn, "Show nested")) {
+                if (action_btn(ctx, s_id_modal_nested_btn, "Show nested")) {
                     nt_ui_modal_open(ctx, s_id_modal_nested);
                 }
             }
@@ -1772,7 +1771,7 @@ static void render_modal_overlay(nt_ui_context_t *ctx, tab_state_t *st) {
                       .cornerRadius = CLAY_CORNER_RADIUS(12)}) {
                     nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Nested modal (depth 2)", g_current->h1);
                     nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Esc closes only this top modal.", g_current->body);
-                    if (modal_action_btn(ctx, s_id_modal_nested_close_btn, "Close")) {
+                    if (action_btn(ctx, s_id_modal_nested_close_btn, "Close")) {
                         nt_ui_close(ctx, s_id_modal_nested);
                     }
                 }

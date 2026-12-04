@@ -588,14 +588,14 @@ void nt_ui_internal_apply_scissor_logical_to_physical(const nt_ui_target_t *targ
  * Feed the result to clip.childOffset. */
 Clay_Vector2 nt_ui_internal_scroll_pane_offset(nt_ui_context_t *ctx, uint32_t id);
 
-/* A vlist's rows for a waiting row reveal: this frame's count, the row stride and extent, the padding before the
- * first row and the content length along `axis` (0 = x, 1 = y). */
+/* A vlist's rows along `axis` (0 = x, 1 = y): this frame's count, row stride and extent, the padding before the
+ * first row and the content length, which the scroll clamps to (Clay's is last frame's). */
 typedef struct {
     uint32_t count;
     float stride, extent, lead, content;
     uint8_t axis;
 } nt_ui_scroll_rows_t;
-/* nt_ui_scroll_begin for a vlist: `rows` resolves a row reveal (NULL for a plain container). */
+/* nt_ui_scroll_begin for a vlist: `rows` gives its content length and resolves a row reveal (NULL for a plain container). */
 void nt_ui_internal_scroll_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t id, const nt_ui_scroll_style_t *style, const Clay_ElementDeclaration *decl,
                                  const nt_ui_scroll_rows_t *rows);
 /* Records a reveal for the container's next begin: of element `what`, or of row `what` of a vlist. */

@@ -93,14 +93,15 @@ void nt_ui_scroll_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
  * a floating declared after them in the same band. */
 void nt_ui_scroll_end(nt_ui_context_t *ctx);
 
-/* Set the target offset (Clay sign: negative = down/right) and ease there.
+/* Set the target offset (Clay sign: negative = down/right) and ease there; a wheel on the container ends it.
  * No-op if the container's state cell does not yet exist (call after first declaration). */
 void nt_ui_scroll_to(nt_ui_context_t *ctx, uint32_t id, float x, float y);
 /* Scrolls container `id` so element `element_id`, declared inside it, shows whole with `margin` px clear of
  * each edge (less where the container has no room), on the axes the container scrolls, easing as
- * nt_ui_scroll_to does. The request waits for the layout of both (a container or an element declared for the
- * first time this frame shows from the next) and holds until the element shows; a newer reveal replaces it,
- * a drag or a wheel on the container drops it. Callable any time, before the container's first declaration too. */
+ * nt_ui_scroll_to does. The request waits until the container and the element have a layout (one declared for
+ * the first time this frame has it from the next), then aims once by last frame's layout and stops a fling.
+ * A newer reveal or nt_ui_scroll_to replaces a waiting one; a drag, a thumb or a wheel on the container drops
+ * it. Callable any time, before the container's first declaration too. */
 void nt_ui_scroll_reveal(nt_ui_context_t *ctx, uint32_t id, uint32_t element_id, nt_ui_reveal_t align, float margin);
 
 #ifdef NT_TEST_ACCESS
@@ -109,9 +110,7 @@ void nt_ui_scroll_reveal(nt_ui_context_t *ctx, uint32_t id, uint32_t element_id,
  * Reads physics settings from style for the duration of the call. */
 void nt_ui_scroll_test_integrate(nt_ui_scroll_state_t *s, const float wheel[2], float dt, const float content[2], const float container[2], const nt_ui_scroll_style_t *style, bool dragging);
 float nt_ui_scroll_test_rubber_band(float d, float dim);
-/* Reveal math on one axis: the offset (Clay sign) that shows content span [lo, lo + len) in a view of `view`
- * px over `content` px, from offset `pos`. */
-float nt_ui_scroll_test_reveal(float pos, float view, float content, float lo, float len, nt_ui_reveal_t align, float margin);
+
 /* The id of a scroll's x (0) / y (1) bar: its track element and hit record. */
 uint32_t nt_ui_scroll_test_bar_id(uint32_t scroll_id, int axis);
 #endif

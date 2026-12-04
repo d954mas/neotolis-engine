@@ -73,8 +73,9 @@ nt_ui_vlist_range_t nt_ui_vlist_begin(nt_ui_context_t *ctx, const nt_ui_element_
 void nt_ui_vlist_end(nt_ui_context_t *ctx);
 
 /* Scrolls vlist `id` so row `index` shows whole with `margin` px clear of each edge, by nt_ui_scroll_reveal's
- * rules: a request before the list's nt_ui_vlist_begin applies at it, this frame; a row past the list's end
- * shows its last row. Rows need no layout: a list whose count just changed still lands on the row. */
+ * rules. Rows need no layout: a request before nt_ui_vlist_begin aims at it, this frame, once the list has been
+ * laid out, by this frame's count, so a list whose count just changed lands on the row. An index past the end
+ * shows the last row; an empty list keeps the request until it has rows. */
 void nt_ui_vlist_reveal(nt_ui_context_t *ctx, uint32_t id, uint32_t index, nt_ui_reveal_t align, float margin);
 
 /* Per-item id for the row currently being emitted (reads the active-vlist base id + id_ring). Use for
