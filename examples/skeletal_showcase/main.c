@@ -314,18 +314,22 @@ static const char *const s_stress_lod_names[STRESS_LOD_COUNT] = {"Off (24-fetch)
 static const char *const s_stress_lod_cli[STRESS_LOD_COUNT] = {"off", "mixed", "all"};
 
 typedef struct {
+    nt_skeletal_bank_t body;
+    nt_skeletal_bank_t clothes;
+    nt_skeletal_bank_clip_t body_clips[MIX_CLIP_COUNT];
+    nt_skeletal_bank_clip_t clothes_clips[MIX_CLIP_COUNT];
+    nt_texture_format_t format;
+    uint32_t bake_count;
+    double bake_ms;
+} knight_banks_t;
+
+typedef struct {
     nt_skeletal_track_t tracks[STRESS_MAX_CHARS];
     const nt_skeletal_skeleton_t *skel;
     const nt_skin_binding_t *body_skin;
     const nt_skin_binding_t *clothes_skin;
     const nt_skeletal_clip_t *clip;
     const nt_skeletal_clip_t *clips[MIX_CLIP_COUNT];
-    nt_skeletal_bank_t body_bank;
-    nt_skeletal_bank_t clothes_bank;
-    nt_skeletal_bank_clip_t body_bank_clips[MIX_CLIP_COUNT];
-    nt_skeletal_bank_clip_t clothes_bank_clips[MIX_CLIP_COUNT];
-    nt_texture_format_t baked_format;
-    double bank_bake_ms;
     int init_count;
     int init_passes;
     bool init_culling;
@@ -387,14 +391,7 @@ typedef struct {
     const nt_skin_binding_t *body_skin;
     const nt_skin_binding_t *clothes_skin;
     const nt_skeletal_clip_t *clips[MIX_CLIP_COUNT];
-    nt_skeletal_bank_t body_bank;
-    nt_skeletal_bank_t clothes_bank;
-    nt_skeletal_bank_clip_t body_clips[MIX_CLIP_COUNT];
-    nt_skeletal_bank_clip_t clothes_clips[MIX_CLIP_COUNT];
     nt_texture_format_t format;
-    nt_texture_format_t baked_format;
-    uint32_t bake_count;
-    double bank_bake_ms;
     int count;
     crowd_play_mode_t play_mode;
     bool paused;
@@ -406,7 +403,6 @@ typedef struct {
     uint32_t baked_vis;
     uint32_t cpu_vis;
     uint32_t draws;
-    uint32_t expected_draws;
     uint32_t instances;
     uint32_t palette_upload_bytes;
     uint32_t instance_upload_bytes;
@@ -414,6 +410,7 @@ typedef struct {
     bool ready;
 } baked_crowd_scene_state_t;
 
+static knight_banks_t s_knight_banks;
 static stress_scene_state_t s_stress_scene = {.init_count = 100, .init_passes = 1, .init_culling = true, .init_mode = STRESS_MODE_CPU, .init_lod = STRESS_LOD_OFF};
 static baked_crowd_scene_state_t s_baked_crowd;
 static nt_entity_t s_baked_crowd_entities[BAKED_CROWD_MAX_NPCS][KNIGHT_MESH_COUNT];
@@ -2015,10 +2012,8 @@ static void restore_mesh_scene(void) {
 static void shutdown_mesh_scene(void) {
     nt_skinned_mesh_renderer_shutdown();
     nt_mesh_renderer_shutdown();
-    nt_skeletal_bank_shutdown(&s_stress_scene.body_bank);
-    nt_skeletal_bank_shutdown(&s_stress_scene.clothes_bank);
-    nt_skeletal_bank_shutdown(&s_baked_crowd.body_bank);
-    nt_skeletal_bank_shutdown(&s_baked_crowd.clothes_bank);
+    nt_skeletal_bank_shutdown(&s_knight_banks.body);
+    nt_skeletal_bank_shutdown(&s_knight_banks.clothes);
     nt_skeletal_gpu_shutdown(&s_skeletal_gpu);
     for (uint32_t i = 0; i < 3; ++i) {
         nt_gfx_destroy_mesh(s_procedural_mesh[i]);
@@ -2464,6 +2459,46 @@ static uint32_t bank_texture_bytes(const nt_skeletal_bank_t *bank, nt_texture_fo
     return (uint32_t)bank->width * (uint32_t)bank->height * bpt;
 }
 
+static bool knight_banks_ready(void) { return nt_gfx_texture_ready(s_knight_banks.body.texture) && nt_gfx_texture_ready(s_knight_banks.clothes.texture); }
+
+static uint32_t knight_banks_bytes(void) {
+    if (!knight_banks_ready()) {
+        return 0U;
+    }
+    return bank_texture_bytes(&s_knight_banks.body, s_knight_banks.format) + bank_texture_bytes(&s_knight_banks.clothes, s_knight_banks.format);
+}
+
+static void ensure_knight_banks(const nt_skeletal_skeleton_t *skel, const nt_skin_binding_t *body_skin, const nt_skin_binding_t *clothes_skin, const nt_skeletal_clip_t *const clips[MIX_CLIP_COUNT],
+                                nt_texture_format_t target_fmt) {
+    if (s_knight_banks.format == target_fmt && knight_banks_ready()) {
+        return;
+    }
+    const double t0 = nt_time_now();
+    nt_skeletal_bank_bake(&s_knight_banks.body, &(nt_skeletal_bank_desc_t){
+                                                    .skeleton = skel,
+                                                    .binding = body_skin,
+                                                    .clips = clips,
+                                                    .clip_storage = s_knight_banks.body_clips,
+                                                    .clip_count = MIX_CLIP_COUNT,
+                                                    .format = target_fmt,
+                                                    .fp16_tolerance = KNIGHT_FP16_TOLERANCE,
+                                                    .label = "knight_body_bank",
+                                                });
+    nt_skeletal_bank_bake(&s_knight_banks.clothes, &(nt_skeletal_bank_desc_t){
+                                                       .skeleton = skel,
+                                                       .binding = clothes_skin,
+                                                       .clips = clips,
+                                                       .clip_storage = s_knight_banks.clothes_clips,
+                                                       .clip_count = MIX_CLIP_COUNT,
+                                                       .format = target_fmt,
+                                                       .fp16_tolerance = KNIGHT_FP16_TOLERANCE,
+                                                       .label = "knight_clothes_bank",
+                                                   });
+    s_knight_banks.bake_ms = (nt_time_now() - t0) * 1000.0;
+    s_knight_banks.format = target_fmt;
+    ++s_knight_banks.bake_count;
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void baked_crowd_declare_controls(void) {
     char text[160];
@@ -2498,22 +2533,22 @@ static void baked_crowd_declare_controls(void) {
         (void)nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("baked_crowd/culling"), "Radius culling", &s_baked_crowd.culling, &s_checkbox_style, &row, enabled);
         (void)nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("baked_crowd/paused"), "Pause", &s_baked_crowd.paused, &s_checkbox_style, &row, enabled);
 
-        const uint32_t bank_bytes = bank_texture_bytes(&s_baked_crowd.body_bank, s_baked_crowd.baked_format) + bank_texture_bytes(&s_baked_crowd.clothes_bank, s_baked_crowd.baked_format);
-        const uint32_t bank_frames = s_baked_crowd.body_bank.frame_count + s_baked_crowd.clothes_bank.frame_count;
-        const bool ready = nt_gfx_texture_ready(s_baked_crowd.body_bank.texture) && nt_gfx_texture_ready(s_baked_crowd.clothes_bank.texture);
+        const uint32_t bank_bytes = knight_banks_bytes();
+        const uint32_t bank_frames = s_knight_banks.body.frame_count + s_knight_banks.clothes.frame_count;
+        const bool ready = knight_banks_ready();
         const char *fmt_label = "NONE";
-        if (s_baked_crowd.baked_format == NT_TEXTURE_FORMAT_RGBA16F) {
+        if (ready && s_knight_banks.format == NT_TEXTURE_FORMAT_RGBA16F) {
             fmt_label = "RGBA16F";
-        } else if (s_baked_crowd.baked_format == NT_TEXTURE_FORMAT_RGBA32F) {
+        } else if (ready && s_knight_banks.format == NT_TEXTURE_FORMAT_RGBA32F) {
             fmt_label = "RGBA32F";
         }
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), "Bank (2x7 clips)", label_style(13.0F, NT_RGBA8(145, 215, 255, 255)));
-        (void)snprintf(text, sizeof text, "Fmt: %s  Ready: %s", fmt_label, ready ? "yes" : "no");
+        (void)snprintf(text, sizeof text, "Fmt: %s  Ready: %s  Bakes: %u", fmt_label, ready ? "yes" : "no", s_knight_banks.bake_count);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(240, 246, 255, 255)));
         (void)snprintf(text, sizeof text, "VRAM: %.1f KiB  Frames: %u", (double)bank_bytes / 1024.0, bank_frames);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(190, 205, 225, 255)));
         if (!nt_example_frames_on()) {
-            (void)snprintf(text, sizeof text, "Bake: %.2f ms  Prep: %.3f ms", s_baked_crowd.bank_bake_ms, s_baked_crowd.prep_ms);
+            (void)snprintf(text, sizeof text, "Bake: %.2f ms  Prep: %.3f ms", s_knight_banks.bake_ms, s_baked_crowd.prep_ms);
             nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(190, 205, 225, 255)));
         }
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), "Crowd Metrics", label_style(13.0F, NT_RGBA8(145, 215, 255, 255)));
@@ -2522,6 +2557,8 @@ static void baked_crowd_declare_controls(void) {
         (void)snprintf(text, sizeof text, "Culled: %u  Draws: %u  Inst: %u", s_baked_crowd.culled, s_baked_crowd.draws, s_baked_crowd.instances);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(190, 205, 225, 255)));
         (void)snprintf(text, sizeof text, "Palette up: %.1f KiB  Inst up: %.1f KiB", (double)s_baked_crowd.palette_upload_bytes / 1024.0, (double)s_baked_crowd.instance_upload_bytes / 1024.0);
+        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(190, 205, 225, 255)));
+        (void)snprintf(text, sizeof text, "NPC #0 time: %.3f s", s_baked_crowd.tracks[0].time);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(190, 205, 225, 255)));
     }
 }
@@ -2633,7 +2670,7 @@ static void stress_declare_controls(void) {
                 const double lookup_ns = s_stress_scene.visible > 0U ? (s_stress_scene.lookup_pack_ms * 1e6) / (double)s_stress_scene.visible : 0.0;
                 (void)snprintf(text, sizeof text, "Lookup+pack: %.3f ms (%.0f ns/c)", s_stress_scene.lookup_pack_ms, lookup_ns);
                 nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(190, 205, 225, 255)));
-                (void)snprintf(text, sizeof text, "Bank bake (2x7 clips): %.2f ms", s_stress_scene.bank_bake_ms);
+                (void)snprintf(text, sizeof text, "Bank bake (2x7 clips): %.2f ms", s_knight_banks.bake_ms);
                 nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(190, 205, 225, 255)));
             }
             char gpu_buf[48];
@@ -2654,8 +2691,8 @@ static void stress_declare_controls(void) {
         } else {
             (void)snprintf(text, sizeof text, "Fetch 1x: %u  2x: %u", s_stress_scene.single_fetch_count, s_stress_scene.dual_fetch_count);
             nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(190, 205, 225, 255)));
-            const uint32_t b_bytes = bank_texture_bytes(&s_stress_scene.body_bank, s_stress_scene.baked_format) + bank_texture_bytes(&s_stress_scene.clothes_bank, s_stress_scene.baked_format);
-            (void)snprintf(text, sizeof text, "Resident 2 banks: %.1f KiB (0 CPU)", (double)b_bytes / 1024.0);
+            const uint32_t b_bytes = knight_banks_bytes();
+            (void)snprintf(text, sizeof text, "Shared 2 banks: %.1f KiB", (double)b_bytes / 1024.0);
             nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(160, 180, 205, 255)));
         }
     }
@@ -2798,27 +2835,6 @@ static void declare_ui(const nt_ui_scale_t *scale) {
                 if (scene->draw == mixing_draw && s_mixing_scene.show_sources) {
                     nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), "Active previews: result center | source left | target right | action front", label_style(12.0F, NT_RGBA8(145, 215, 255, 255)));
                 }
-#ifdef NT_DEVAPI_ENABLED
-                if (scene->draw == baked_crowd_draw) {
-                    const uint32_t b_bytes = bank_texture_bytes(&s_baked_crowd.body_bank, s_baked_crowd.baked_format) + bank_texture_bytes(&s_baked_crowd.clothes_bank, s_baked_crowd.baked_format);
-                    const bool b_ready = nt_gfx_texture_ready(s_baked_crowd.body_bank.texture) && nt_gfx_texture_ready(s_baked_crowd.clothes_bank.texture);
-                    const char *fmt_s = "NONE";
-                    if (s_baked_crowd.baked_format == NT_TEXTURE_FORMAT_RGBA16F) {
-                        fmt_s = "FP16";
-                    } else if (s_baked_crowd.baked_format == NT_TEXTURE_FORMAT_RGBA32F) {
-                        fmt_s = "FP32";
-                    }
-                    /* Keep each label under 63 chars so devapi UI text inspection never truncates fields. */
-                    char status1[96];
-                    char status2[96];
-                    (void)snprintf(status1, sizeof status1, "crowd1 draws=%u/%u pal=%u inst=%u %s r=%d", s_baked_crowd.draws, s_baked_crowd.expected_draws, s_baked_crowd.palette_upload_bytes,
-                                   s_baked_crowd.instance_upload_bytes, fmt_s, b_ready ? 1 : 0);
-                    (void)snprintf(status2, sizeof status2, "crowd2 bytes=%u baked=%u cpu=%u bk=%u t0=%.3f", b_bytes, s_baked_crowd.baked_vis, s_baked_crowd.cpu_vis, s_baked_crowd.bake_count,
-                                   s_baked_crowd.tracks[0].time);
-                    nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), status1, label_style(11.0F, NT_RGBA8(145, 215, 255, 255)));
-                    nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), status2, label_style(11.0F, NT_RGBA8(145, 215, 255, 255)));
-                }
-#endif
                 CLAY({.id = CLAY_ID(STAGE_ID), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}}) {}
             }
             if (s_show_controls) {
@@ -3321,50 +3337,20 @@ static bool baked_crowd_assets_ready(void) {
     return true;
 }
 
-static bool baked_crowd_banks_ready(void) { return nt_gfx_texture_ready(s_baked_crowd.body_bank.texture) && nt_gfx_texture_ready(s_baked_crowd.clothes_bank.texture); }
-
-static bool baked_crowd_ready(void) { return baked_crowd_assets_ready() && baked_crowd_banks_ready(); }
-
-static void baked_crowd_ensure_banks(void) {
-    const bool need_bake = s_baked_crowd.baked_format != s_baked_crowd.format || !baked_crowd_banks_ready();
-    if (!need_bake) {
-        return;
+static bool baked_crowd_ready(void) {
+    if (!baked_crowd_assets_ready()) {
+        return false;
     }
-    const double t0 = nt_time_now();
-    nt_skeletal_bank_bake(&s_baked_crowd.body_bank, &(nt_skeletal_bank_desc_t){
-                                                        .skeleton = s_baked_crowd.skel,
-                                                        .binding = s_baked_crowd.body_skin,
-                                                        .clips = s_baked_crowd.clips,
-                                                        .clip_storage = s_baked_crowd.body_clips,
-                                                        .clip_count = MIX_CLIP_COUNT,
-                                                        .format = s_baked_crowd.format,
-                                                        .fp16_tolerance = KNIGHT_FP16_TOLERANCE,
-                                                        .label = "crowd_body",
-                                                    });
-    nt_skeletal_bank_bake(&s_baked_crowd.clothes_bank, &(nt_skeletal_bank_desc_t){
-                                                           .skeleton = s_baked_crowd.skel,
-                                                           .binding = s_baked_crowd.clothes_skin,
-                                                           .clips = s_baked_crowd.clips,
-                                                           .clip_storage = s_baked_crowd.clothes_clips,
-                                                           .clip_count = MIX_CLIP_COUNT,
-                                                           .format = s_baked_crowd.format,
-                                                           .fp16_tolerance = KNIGHT_FP16_TOLERANCE,
-                                                           .label = "crowd_clothes",
-                                                       });
-    s_baked_crowd.bank_bake_ms = (nt_time_now() - t0) * 1000.0;
-    s_baked_crowd.baked_format = s_baked_crowd.format;
-    ++s_baked_crowd.bake_count;
+    const bool needs_banks = s_baked_crowd.play_mode != CROWD_PLAY_CPU && !(s_baked_crowd.count == 1 && s_baked_crowd.npc0_cpu);
+    return !needs_banks || knight_banks_ready();
 }
 
 static uint32_t s_baked_crowd_vis_idx[BAKED_CROWD_MAX_NPCS];
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void baked_crowd_prepare(void) {
     s_baked_crowd.ready = false;
     if (!baked_crowd_assets_ready()) {
-        return;
-    }
-    baked_crowd_ensure_banks();
-    if (!baked_crowd_banks_ready()) {
         return;
     }
     int rect[4];
@@ -3381,6 +3367,7 @@ static void baked_crowd_prepare(void) {
     uint32_t visible = 0U;
     uint32_t culled = 0U;
     bool any_cpu = false;
+    bool any_baked = false;
     for (uint32_t i = 0; i < count; ++i) {
         float pos[3];
         baked_crowd_npc_pos(i, pos);
@@ -3395,6 +3382,15 @@ static void baked_crowd_prepare(void) {
         s_baked_crowd_vis_idx[visible++] = i;
         if (s_baked_crowd.is_cpu[i]) {
             any_cpu = true;
+        } else {
+            any_baked = true;
+        }
+    }
+
+    if (any_baked) {
+        ensure_knight_banks(skel, body_skin, clothes_skin, s_baked_crowd.clips, s_baked_crowd.format);
+        if (!knight_banks_ready()) {
+            return;
         }
     }
 
@@ -3423,8 +3419,8 @@ static void baked_crowd_prepare(void) {
             ++cpu_vis;
         } else {
             const double t_primary = s_baked_crowd.tracks[i].time;
-            body_b = nt_skeletal_bank_lookup(&s_baked_crowd.body_bank, slot0, t_primary);
-            clothes_b = nt_skeletal_bank_lookup(&s_baked_crowd.clothes_bank, slot0, t_primary);
+            body_b = nt_skeletal_bank_lookup(&s_knight_banks.body, slot0, t_primary);
+            clothes_b = nt_skeletal_bank_lookup(&s_knight_banks.clothes, slot0, t_primary);
             ++baked_vis;
         }
         /* Refresh every visible entity binding each frame (even while paused) so rebaked textures propagate. */
@@ -3459,22 +3455,15 @@ static void baked_crowd_draw(void) {
     }
     const uint32_t visible = s_baked_crowd.visible;
     uint32_t item_count = 0U;
-    uint32_t expected_runs = 0U;
     for (uint32_t m = 0; m < KNIGHT_MESH_COUNT; ++m) {
         const nt_mesh_t mesh = (nt_mesh_t){nt_resource_get(knight_mesh_resource(m))};
         const nt_material_t mat = s_skin_material[RIG_KNIGHT];
         const uint32_t batch_key = nt_mesh_renderer_batch_key(mat, mesh);
-        uint32_t prev_tex = 0U;
         for (uint32_t k = 0; k < visible; ++k) {
             const uint32_t npc = s_baked_crowd_vis_idx[k];
             const nt_entity_t e = s_baked_crowd_entities[npc][m];
             *nt_mesh_comp_handle(e) = mesh;
             *nt_material_comp_handle(e) = mat;
-            const uint32_t tex_id = nt_skin_comp_handle(e)->texture.id;
-            if (k == 0U || tex_id != prev_tex) {
-                ++expected_runs;
-                prev_tex = tex_id;
-            }
             s_baked_crowd_items[item_count++] = (nt_render_item_t){.entity = e.id, .batch_key = batch_key};
         }
     }
@@ -3482,7 +3471,6 @@ static void baked_crowd_draw(void) {
     const uint64_t instances_before = g_nt_gfx.counters.instances;
     nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, s_baked_crowd_items, item_count);
     s_baked_crowd.draws = nt_gfx_draw_calls(&g_nt_gfx.counters) - draws_before;
-    s_baked_crowd.expected_draws = expected_runs;
     s_baked_crowd.instances = (uint32_t)(g_nt_gfx.counters.instances - instances_before);
 }
 
@@ -3522,36 +3510,6 @@ static bool stress_ready(void) {
     return true;
 }
 
-static void stress_ensure_banks(void) {
-    const nt_texture_format_t target_fmt = (s_stress_scene.mode == STRESS_MODE_BAKED_FP16) ? NT_TEXTURE_FORMAT_RGBA16F : NT_TEXTURE_FORMAT_RGBA32F;
-    if (s_stress_scene.baked_format == target_fmt && nt_gfx_texture_ready(s_stress_scene.body_bank.texture) && nt_gfx_texture_ready(s_stress_scene.clothes_bank.texture)) {
-        return;
-    }
-    const double t0 = nt_time_now();
-    nt_skeletal_bank_bake(&s_stress_scene.body_bank, &(nt_skeletal_bank_desc_t){
-                                                         .skeleton = s_stress_scene.skel,
-                                                         .binding = s_stress_scene.body_skin,
-                                                         .clips = s_stress_scene.clips,
-                                                         .clip_storage = s_stress_scene.body_bank_clips,
-                                                         .clip_count = MIX_CLIP_COUNT,
-                                                         .format = target_fmt,
-                                                         .fp16_tolerance = KNIGHT_FP16_TOLERANCE,
-                                                         .label = "stress_body_bank",
-                                                     });
-    nt_skeletal_bank_bake(&s_stress_scene.clothes_bank, &(nt_skeletal_bank_desc_t){
-                                                            .skeleton = s_stress_scene.skel,
-                                                            .binding = s_stress_scene.clothes_skin,
-                                                            .clips = s_stress_scene.clips,
-                                                            .clip_storage = s_stress_scene.clothes_bank_clips,
-                                                            .clip_count = MIX_CLIP_COUNT,
-                                                            .format = target_fmt,
-                                                            .fp16_tolerance = KNIGHT_FP16_TOLERANCE,
-                                                            .label = "stress_clothes_bank",
-                                                        });
-    s_stress_scene.bank_bake_ms = (nt_time_now() - t0) * 1000.0;
-    s_stress_scene.baked_format = target_fmt;
-}
-
 static void stress_pack_instance(nt_skinned_mesh_instance_t *dst, const float pos[3], const nt_deformation_binding_t *b) {
     *dst = (nt_skinned_mesh_instance_t){
         .world_rows = {{1.0F, 0.0F, 0.0F, pos[0]}, {0.0F, 1.0F, 0.0F, pos[1]}, {0.0F, 0.0F, 1.0F, pos[2]}},
@@ -3569,8 +3527,9 @@ static void stress_prepare(void) {
     }
     const bool is_baked = s_stress_scene.mode != STRESS_MODE_CPU;
     if (is_baked) {
-        stress_ensure_banks();
-        if (!nt_gfx_texture_ready(s_stress_scene.body_bank.texture) || !nt_gfx_texture_ready(s_stress_scene.clothes_bank.texture)) {
+        const nt_texture_format_t target_fmt = (s_stress_scene.mode == STRESS_MODE_BAKED_FP16) ? NT_TEXTURE_FORMAT_RGBA16F : NT_TEXTURE_FORMAT_RGBA32F;
+        ensure_knight_banks(s_stress_scene.skel, s_stress_scene.body_skin, s_stress_scene.clothes_skin, s_stress_scene.clips, target_fmt);
+        if (!knight_banks_ready()) {
             return;
         }
     }
@@ -3683,8 +3642,8 @@ static void stress_prepare(void) {
             float pos[3];
             stress_char_pos(c, grid_cols, pos);
             const double t = s_stress_scene.tracks[c].time;
-            nt_deformation_binding_t body_b = nt_skeletal_bank_lookup(&s_stress_scene.body_bank, MIX_CLIP_RUN, t);
-            nt_deformation_binding_t clothes_b = nt_skeletal_bank_lookup(&s_stress_scene.clothes_bank, MIX_CLIP_RUN, t);
+            nt_deformation_binding_t body_b = nt_skeletal_bank_lookup(&s_knight_banks.body, MIX_CLIP_RUN, t);
+            nt_deformation_binding_t clothes_b = nt_skeletal_bank_lookup(&s_knight_banks.clothes, MIX_CLIP_RUN, t);
             /* Grid rows grow toward +Z (toward default camera), so i < mixed_split is the far half. */
             if (s_stress_scene.lod == STRESS_LOD_ALL || (s_stress_scene.lod == STRESS_LOD_MIXED && i < mixed_split)) {
                 body_b = baked_snap_nearest(body_b);
@@ -3731,8 +3690,8 @@ static void stress_draw(void) {
     if (s_stress_frame.visible > 0U) {
         const nt_buffer_t buf = nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX);
         const bool is_baked = s_stress_scene.mode != STRESS_MODE_CPU;
-        const nt_texture_t body_tex = is_baked ? s_stress_scene.body_bank.texture : s_skeletal_gpu.texture;
-        const nt_texture_t clothes_tex = is_baked ? s_stress_scene.clothes_bank.texture : s_skeletal_gpu.texture;
+        const nt_texture_t body_tex = is_baked ? s_knight_banks.body.texture : s_skeletal_gpu.texture;
+        const nt_texture_t clothes_tex = is_baked ? s_knight_banks.clothes.texture : s_skeletal_gpu.texture;
         for (int pass = 0; pass < s_stress_scene.passes; ++pass) {
             for (uint32_t m = 0; m < KNIGHT_MESH_COUNT; ++m) {
                 const nt_mesh_t mesh = (nt_mesh_t){nt_resource_get(knight_mesh_resource(m))};
@@ -3957,9 +3916,7 @@ static void frame(void) {
         const double mf = (double)s_stress_scene.meas_frames;
         const double vf = s_stress_scene.vis_frames > 0U ? (double)s_stress_scene.vis_frames : 1.0;
         const double gpu_avg = s_stress_scene.gpu_samples > 0U ? s_stress_scene.sum_gpu_ms / (double)s_stress_scene.gpu_samples : -1.0;
-        const uint32_t bank_bytes = s_stress_scene.mode != STRESS_MODE_CPU
-                                        ? (bank_texture_bytes(&s_stress_scene.body_bank, s_stress_scene.baked_format) + bank_texture_bytes(&s_stress_scene.clothes_bank, s_stress_scene.baked_format))
-                                        : 0U;
+        const uint32_t bank_bytes = s_stress_scene.mode != STRESS_MODE_CPU ? knight_banks_bytes() : 0U;
         (void)printf("[stress] mode=%s lod=%s chars=%d passes=%d cull=%d small_vp=%d visible=%u culled=%u draws=%u instances=%u palettes=%u pal_up=%u inst_up=%u bank_bytes=%u occ=%.1f%% "
                      "sample_ns_j=%.2f fk_ns_j=%.2f pal_pack_ns_e=%.2f flush_ms=%.3f lookup_pack_ns_c=%.1f f1=%u f2=%u gpu_ms=%.3f gpu_samples=%u\n",
                      s_stress_mode_cli[s_stress_scene.mode], s_stress_lod_cli[s_stress_scene.lod], s_stress_scene.count, s_stress_scene.passes, (int)s_stress_scene.culling,

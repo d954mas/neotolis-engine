@@ -21,8 +21,12 @@ from ..transport import PlaywrightTransport
 SCENES = ("Skeleton & Pose", "Skinned Meshes", "Order & Instancing", "Mixing & Crossfades", "Baked Crowd", "Stress")
 PLAY_MODES = ("Baked", "CPU", "Mixed 50/50")
 
-_STATUS1_RE = re.compile(r"^crowd1 draws=(\d+)/(\d+) pal=(\d+) inst=(\d+) (FP16|FP32|NONE) r=(\d+)$")
-_STATUS2_RE = re.compile(r"^crowd2 bytes=(\d+) baked=(\d+) cpu=(\d+) bk=(\d+) t0=([0-9.]+)$")
+_FMT_RE = re.compile(r"^Fmt: (RGBA16F|RGBA32F|NONE)  Ready: (yes|no)  Bakes: (\d+)$")
+_VRAM_RE = re.compile(r"^VRAM: ([0-9.]+) KiB  Frames: (\d+)$")
+_VIS_RE = re.compile(r"^Visible: (\d+) \(Baked (\d+) / CPU (\d+)\)$")
+_DRAWS_RE = re.compile(r"^Culled: (\d+)  Draws: (\d+)  Inst: (\d+)$")
+_UP_RE = re.compile(r"^Palette up: ([0-9.]+) KiB  Inst up: ([0-9.]+) KiB$")
+_T0_RE = re.compile(r"^NPC #0 time: ([0-9.]+) s$")
 
 
 def _texts(client):
@@ -66,28 +70,38 @@ def _wait_for_ui(client, max_frames=600):
 
 
 def _parse_status(client):
-    m1 = None
-    m2 = None
+    m_fmt = m_vram = m_vis = m_draws = m_up = m_t0 = None
     for text in _texts(client):
-        if m1 is None:
-            m1 = _STATUS1_RE.match(text)
-        if m2 is None:
-            m2 = _STATUS2_RE.match(text)
-    if m1 is None or m2 is None:
+        if m_fmt is None:
+            m_fmt = _FMT_RE.match(text)
+        if m_vram is None:
+            m_vram = _VRAM_RE.match(text)
+        if m_vis is None:
+            m_vis = _VIS_RE.match(text)
+        if m_draws is None:
+            m_draws = _DRAWS_RE.match(text)
+        if m_up is None:
+            m_up = _UP_RE.match(text)
+        if m_t0 is None:
+            m_t0 = _T0_RE.match(text)
+    if None in (m_fmt, m_vram, m_vis, m_draws, m_up, m_t0):
         return None
     return {
-        "raw": f"{m1.group(0)} | {m2.group(0)}",
-        "draws": int(m1.group(1)),
-        "expected": int(m1.group(2)),
-        "pal_up": int(m1.group(3)),
-        "inst_up": int(m1.group(4)),
-        "fmt": m1.group(5),
-        "ready": int(m1.group(6)),
-        "bank_bytes": int(m2.group(1)),
-        "baked": int(m2.group(2)),
-        "cpu": int(m2.group(3)),
-        "bk": int(m2.group(4)),
-        "t0": float(m2.group(5)),
+        "raw": f"{m_fmt.group(0)} | {m_vram.group(0)} | {m_vis.group(0)} | {m_draws.group(0)} | {m_up.group(0)} | {m_t0.group(0)}",
+        "fmt": m_fmt.group(1),
+        "ready": m_fmt.group(2) == "yes",
+        "bk": int(m_fmt.group(3)),
+        "vram_kib": float(m_vram.group(1)),
+        "frames": int(m_vram.group(2)),
+        "visible": int(m_vis.group(1)),
+        "baked": int(m_vis.group(2)),
+        "cpu": int(m_vis.group(3)),
+        "culled": int(m_draws.group(1)),
+        "draws": int(m_draws.group(2)),
+        "instances": int(m_draws.group(3)),
+        "pal_up_kib": float(m_up.group(1)),
+        "inst_up_kib": float(m_up.group(2)),
+        "t0": float(m_t0.group(1)),
     }
 
 
@@ -153,23 +167,23 @@ def run(client, out_dir):
     _select_scene(client, "Baked Crowd")
     st_init = _wait_status(
         client,
-        lambda s: s["ready"] == 1 and s["draws"] == 8 and s["draws"] == s["expected"] and s["pal_up"] == 0 and s["baked"] == 36 and s["cpu"] == 0 and s["fmt"] == "FP16" and s["bk"] >= 1,
+        lambda s: s["ready"] and s["draws"] == 8 and s["pal_up_kib"] == 0.0 and s["baked"] == 36 and s["cpu"] == 0 and s["fmt"] == "RGBA16F" and s["bk"] >= 1,
         "Baked Crowd initial 1-bank FP16 ready",
     )
     cap_baked, cov_baked, _ = _stage_crop_and_capture(client, output, "baked_fp16")
 
-    # Live RGBA16F -> RGBA32F rebake (exact 2x bytes, incremented bake count, draws intact) and restore
+    # Live RGBA16F -> RGBA32F rebake (exact 2x KiB, incremented bake count, draws intact) and restore
     _click_id(client, "baked_crowd/format")
     st_fp32 = _wait_status(
         client,
-        lambda s: s["ready"] == 1 and s["fmt"] == "FP32" and s["bank_bytes"] == st_init["bank_bytes"] * 2 and s["bk"] > st_init["bk"] and s["draws"] == 8 and s["draws"] == s["expected"] and s["baked"] == 36 and s["pal_up"] == 0,
+        lambda s: s["ready"] and s["fmt"] == "RGBA32F" and abs(s["vram_kib"] - st_init["vram_kib"] * 2.0) < 0.2 and s["bk"] > st_init["bk"] and s["draws"] == 8 and s["baked"] == 36 and s["pal_up_kib"] == 0.0,
         "RGBA32F live rebake",
     )
     cap_fp32, _, _ = _stage_crop_and_capture(client, output, "baked_fp32")
     _click_id(client, "baked_crowd/format")
     st_fp16 = _wait_status(
         client,
-        lambda s: s["ready"] == 1 and s["fmt"] == "FP16" and s["bank_bytes"] == st_init["bank_bytes"] and s["bk"] > st_fp32["bk"] and s["draws"] == 8 and s["draws"] == s["expected"] and s["baked"] == 36 and s["pal_up"] == 0,
+        lambda s: s["ready"] and s["fmt"] == "RGBA16F" and abs(s["vram_kib"] - st_init["vram_kib"]) < 0.2 and s["bk"] > st_fp32["bk"] and s["draws"] == 8 and s["baked"] == 36 and s["pal_up_kib"] == 0.0,
         "RGBA16F restore",
     )
 
@@ -183,7 +197,7 @@ def run(client, out_dir):
     _select_combo(client, PLAY_MODES, "CPU")
     st_cpu = _wait_status(
         client,
-        lambda s: s["cpu"] == 36 and s["baked"] == 0 and s["pal_up"] > 0 and s["draws"] == 8 and s["draws"] == s["expected"],
+        lambda s: s["cpu"] == 36 and s["baked"] == 0 and s["pal_up_kib"] > 0.0 and s["draws"] == 8,
         "Path -> CPU switch",
     )
     if abs(st_cpu["t0"] - t_frozen) > 0.002:
@@ -196,7 +210,7 @@ def run(client, out_dir):
     _select_combo(client, PLAY_MODES, "Mixed 50/50")
     st_mixed = _wait_status(
         client,
-        lambda s: s["cpu"] == 18 and s["baked"] == 18 and s["pal_up"] > 0 and s["draws"] == 16 and s["draws"] == s["expected"],
+        lambda s: s["cpu"] == 18 and s["baked"] == 18 and s["pal_up_kib"] > 0.0 and s["draws"] == 16,
         "Path -> Mixed 50/50",
     )
     if abs(st_mixed["t0"] - t_frozen) > 0.002:
@@ -205,7 +219,7 @@ def run(client, out_dir):
     _select_combo(client, PLAY_MODES, "Baked")
     st_baked_back = _wait_status(
         client,
-        lambda s: s["baked"] == 36 and s["cpu"] == 0 and s["pal_up"] == 0 and s["draws"] == 8 and s["draws"] == s["expected"],
+        lambda s: s["baked"] == 36 and s["cpu"] == 0 and s["pal_up_kib"] == 0.0 and s["draws"] == 8,
         "Path -> Baked restore",
     )
     if abs(st_baked_back["t0"] - t_frozen) > 0.002:
@@ -215,14 +229,14 @@ def run(client, out_dir):
     _click_id(client, "baked_crowd/npc0_cpu")
     st_npc0 = _wait_status(
         client,
-        lambda s: s["cpu"] == 1 and s["baked"] == 35 and s["pal_up"] > 0 and s["draws"] == 16 and s["draws"] == s["expected"],
+        lambda s: s["cpu"] == 1 and s["baked"] == 35 and s["pal_up_kib"] > 0.0 and s["draws"] == 16,
         "NPC #0 on CPU",
     )
     _click_id(client, "baked_crowd/npc0_cpu")
     _click_id(client, "baked_crowd/paused")
     st_pre_loss = _wait_status(
         client,
-        lambda s: s["baked"] == 36 and s["cpu"] == 0 and s["pal_up"] == 0 and s["ready"] == 1,
+        lambda s: s["baked"] == 36 and s["cpu"] == 0 and s["pal_up_kib"] == 0.0 and s["ready"],
         "restore live baked crowd",
     )
 
@@ -257,7 +271,7 @@ def run(client, out_dir):
             raise AssertionError("WebGL2 context remained lost after restoreContext()")
         st_restored = _wait_status(
             client,
-            lambda s: s["bk"] > bk_before and s["ready"] == 1 and s["draws"] == 8 and s["draws"] == s["expected"] and s["pal_up"] == 0 and s["baked"] == 36,
+            lambda s: s["bk"] > bk_before and s["ready"] and s["draws"] == 8 and s["pal_up_kib"] == 0.0 and s["baked"] == 36,
             f"WebGL2 post-restore bank rebake (bk > {bk_before})",
             max_frames=300,
         )

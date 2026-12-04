@@ -78,6 +78,7 @@ static nt_shader_t s_skin_vs;
 static nt_shader_t s_ref_vs;
 static nt_shader_t s_fs;
 static nt_shader_t s_surf_fs;
+static nt_shader_t s_surf_ref_fs;
 static nt_program_t s_skin_program;
 static nt_program_t s_ref_program;
 static nt_program_t s_surf_skin_program;
@@ -262,6 +263,9 @@ void tearDown(void) {
     }
     nt_gfx_destroy_program(s_ref_program);
     nt_gfx_destroy_program(s_skin_program);
+    if (s_surf_ref_fs.id != 0U) {
+        nt_gfx_destroy_shader(s_surf_ref_fs);
+    }
     if (s_surf_fs.id != 0U) {
         nt_gfx_destroy_shader(s_surf_fs);
     }
@@ -274,6 +278,7 @@ void tearDown(void) {
     s_surf_skin_program = (nt_program_t){0};
     s_ref_program = (nt_program_t){0};
     s_skin_program = (nt_program_t){0};
+    s_surf_ref_fs = (nt_shader_t){0};
     s_surf_fs = (nt_shader_t){0};
     s_fs = (nt_shader_t){0};
     s_ref_vs = (nt_shader_t){0};
@@ -487,9 +492,18 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
                                       "    vec3 surf = texelFetch(u_surface, ivec2(0, 0), 0).rgb;\n"
                                       "    frag_color = vec4(v_position_probe * surf, 1.0);\n"
                                       "}\n";
+    /* Independent constant surface color so a broken u_surface bind on the skinned path cannot hide behind a matching broken ref. */
+    static const char k_surf_ref_frag[] = "precision highp float;\n"
+                                          "in vec3 v_position_probe;\n"
+                                          "out vec4 frag_color;\n"
+                                          "void main() {\n"
+                                          "    const vec3 surf = vec3(180.0 / 255.0, 120.0 / 255.0, 220.0 / 255.0);\n"
+                                          "    frag_color = vec4(v_position_probe * surf, 1.0);\n"
+                                          "}\n";
     s_surf_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = k_surf_frag, .label = "bank_surf_fs"});
+    s_surf_ref_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = k_surf_ref_frag, .label = "bank_surf_ref_fs"});
     s_surf_skin_program = nt_gfx_make_program(s_skin_vs, s_surf_fs, NULL);
-    s_surf_ref_program = nt_gfx_make_program(s_ref_vs, s_surf_fs, NULL);
+    s_surf_ref_program = nt_gfx_make_program(s_ref_vs, s_surf_ref_fs, NULL);
     TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_surf_skin_program.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_surf_ref_program.id);
 
@@ -534,8 +548,6 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
     });
     const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){
         .program = s_surf_ref_program,
-        .textures = {{.name = "u_surface", .resource = surf_res}},
-        .texture_count = 1U,
         .cull_mode = NT_CULL_NONE,
     });
 
