@@ -1,5 +1,5 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: ae729ff
+# Commit: 7eecdf7
 
 ## WASM Section Sizes
 
@@ -13,11 +13,11 @@ Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  60 B
-Code              407294 B
+Code              408491 B
 Data              219379 B
 Custom             12987 B
 ---------------- ----------
-TOTAL             641121 B
+TOTAL             642318 B
 
 ## Top 30 Functions by Size
 
@@ -26,7 +26,7 @@ TOTAL             641121 B
 94393 B   frame
 31604 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27271 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
-20579 B   ui_panel
+21776 B   ui_panel
 19154 B   dispatch_command
 17257 B   nt_gfx_activate_texture
 10374 B   main
@@ -55,7 +55,7 @@ TOTAL             641121 B
  2404 B   select_level
 
 Total functions: 253
-Total code size: 406851 B
+Total code size: 408048 B
 
 ## Built Engine Archives
 
@@ -117,7 +117,7 @@ libnt_sprite_renderer.a    16182 B
 libnt_text_renderer.a       7482 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                362252 B
+libnt_ui.a                364380 B
 libnt_ui_rich.a            39674 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
@@ -126,7 +126,7 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2644068 B
+TOTAL (archives)         2646196 B
 
 ## Data Segments Summary
 
