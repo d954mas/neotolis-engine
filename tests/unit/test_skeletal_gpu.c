@@ -7,7 +7,7 @@
 #include "entity/nt_entity.h"
 #include "graphics/nt_gfx.h"
 #include "skeletal/nt_skeletal.h"
-#include "skeletal_gpu/nt_skeletal_gpu.h"
+#include "skeletal/nt_skeletal_gpu.h"
 #include "skin_comp/nt_skin_comp.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "unity.h"
@@ -28,6 +28,10 @@ void setUp(void) {
 
 void tearDown(void) {
     nt_assert_handler = NULL;
+    if (!g_nt_gfx.initialized) {
+        s_gpu.texture = (nt_texture_t){0};
+        s_gpu_b.texture = (nt_texture_t){0};
+    }
     nt_skeletal_gpu_shutdown(&s_gpu_b);
     nt_skeletal_gpu_shutdown(&s_gpu);
     nt_skin_comp_shutdown();
@@ -117,6 +121,12 @@ static void test_init_width_zero_with_unknown_caps_takes_the_default(void) {
 static void test_init_rejects_zero_height(void) {
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_init(&s_gpu, &(nt_skeletal_gpu_desc_t){.width = 12, .height = 0}));
+}
+
+static void test_init_rejects_width_below_three(void) {
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_init(&s_gpu, &(nt_skeletal_gpu_desc_t){.width = 2, .height = 1}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "at least one 3-texel"));
 }
 #endif
 // #endregion
@@ -433,12 +443,30 @@ static void test_reserve_without_begin_frame_asserts(void) {
     nt_deformation_binding_t b;
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "call nt_skeletal_gpu_begin_frame first"));
+    /* Also verify stale gfx_frame from frame N is rejected on frame N+1. */
+    nt_assert_handler = NULL;
+    next_frame();
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "call nt_skeletal_gpu_begin_frame first"));
 }
 
 static void test_flush_without_begin_frame_asserts(void) {
     gpu_init(12, 2);
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_flush(&s_gpu));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "call nt_skeletal_gpu_begin_frame first"));
+    /* Also verify stale gfx_frame from frame N is rejected on frame N+1. */
+    nt_assert_handler = NULL;
+    next_frame();
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_flush(&s_gpu));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "call nt_skeletal_gpu_begin_frame first"));
 }
 
 static void test_flush_missing_texture_after_restore_asserts(void) {
@@ -451,6 +479,7 @@ static void test_flush_missing_texture_after_restore_asserts(void) {
     (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b);
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_flush(&s_gpu));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "texture missing after restore"));
 }
 
 static void test_shutdown_after_gfx_shutdown_asserts(void) {
@@ -458,6 +487,7 @@ static void test_shutdown_after_gfx_shutdown_asserts(void) {
     nt_gfx_shutdown();
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_shutdown(&s_gpu));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "call before nt_gfx_shutdown"));
     nt_assert_handler = NULL;
     /* Re-init gfx so tearDown cleans up cleanly. */
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
@@ -468,6 +498,7 @@ static void test_double_init_asserts(void) {
     gpu_init(12, 2);
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_init(&s_gpu, &(nt_skeletal_gpu_desc_t){.width = 12, .height = 2}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "already initialized"));
 }
 
 static void test_restore_after_gfx_shutdown_asserts(void) {
@@ -475,12 +506,13 @@ static void test_restore_after_gfx_shutdown_asserts(void) {
     nt_gfx_shutdown();
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_restore_gpu(&s_gpu));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "nt_gfx_init must be active"));
     nt_assert_handler = NULL;
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
     s_gpu.texture = (nt_texture_t){0};
 }
 
-static void test_reserve_and_flush_before_first_gfx_begin_frame_assert(void) {
+static void test_begin_reserve_and_flush_before_first_gfx_begin_frame_assert(void) {
     nt_gfx_end_frame();
     nt_gfx_shutdown();
     nt_gfx_fake_reset();
@@ -488,8 +520,12 @@ static void test_reserve_and_flush_before_first_gfx_begin_frame_assert(void) {
     gpu_init(12, 2);
     nt_deformation_binding_t b;
     nt_test_assert_install();
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_begin_frame(&s_gpu));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "call nt_gfx_begin_frame first"));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "call nt_skeletal_gpu_begin_frame first"));
     NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_flush(&s_gpu));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "call nt_skeletal_gpu_begin_frame first"));
 }
 #endif
 // #endregion
@@ -540,6 +576,7 @@ int main(void) {
     RUN_TEST(test_two_independent_pools_coexist);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_init_rejects_zero_height);
+    RUN_TEST(test_init_rejects_width_below_three);
 #endif
     RUN_TEST(test_reserve_packs_frames_row_major_without_spanning);
     RUN_TEST(test_reserve_wraps_a_frame_that_does_not_fit_the_row);
@@ -567,7 +604,7 @@ int main(void) {
     RUN_TEST(test_shutdown_after_gfx_shutdown_asserts);
     RUN_TEST(test_double_init_asserts);
     RUN_TEST(test_restore_after_gfx_shutdown_asserts);
-    RUN_TEST(test_reserve_and_flush_before_first_gfx_begin_frame_assert);
+    RUN_TEST(test_begin_reserve_and_flush_before_first_gfx_begin_frame_assert);
     RUN_TEST(test_restore_asserts_on_a_width_the_restored_context_rejects);
 #endif
     return UNITY_END();

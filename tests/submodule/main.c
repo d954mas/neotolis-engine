@@ -8,7 +8,7 @@
 #include "log/nt_log.h"
 #include "pool/nt_pool.h"
 #include "resource/nt_resource.h"
-#include "skeletal_bank/nt_skeletal_bank.h"
+#include "skeletal/nt_skeletal_bank.h"
 #include "skin_comp/nt_skin_comp.h"
 #include "time/nt_time.h"
 

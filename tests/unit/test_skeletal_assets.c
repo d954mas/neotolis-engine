@@ -22,7 +22,7 @@
 #endif
 
 /* clang-format off */
-#include "skeletal_assets/nt_skeletal_assets.h"
+#include "skeletal/nt_skeletal_assets.h"
 #include "resource/nt_resource.h"
 #include "hash/nt_hash.h"
 #include "nt_builder.h"

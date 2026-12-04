@@ -45,8 +45,8 @@
 #include "renderers/nt_text_renderer.h"
 #include "resource/nt_resource.h"
 #include "skeletal/nt_skeletal.h"
-#include "skeletal_assets/nt_skeletal_assets.h"
-#include "skeletal_gpu/nt_skeletal_gpu.h"
+#include "skeletal/nt_skeletal_assets.h"
+#include "skeletal/nt_skeletal_gpu.h"
 #include "skin_comp/nt_skin_comp.h"
 #include "time/nt_time.h"
 #include "transform_comp/nt_transform_comp.h"
@@ -106,7 +106,6 @@ _Alignas(max_align_t) static uint8_t s_scratch_mem[SCRATCH_ARENA_SIZE];
 #define STRESS_MAX_CHARS 512U
 #define STRESS_MAX_PASSES 3U
 #define STRESS_TILE 32U
-#define SHOWCASE_GPU_WIDTH 2048U
 #define SHOWCASE_GPU_HEIGHT 64U /* 2048 / (3*41) = 16 palettes/row -> 1024 palettes (512 2-binding chars) */
 #define SHOWCASE_ENTITY_COUNT (SKELETAL_SHOWCASE_MAX_INSTANCES + KNIGHT_MESH_COUNT + MIX_ENTITY_COUNT)
 
@@ -2177,7 +2176,7 @@ static void ordering_declare_controls(void) {
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12, NT_RGBA8(190, 205, 225, 255)));
         (void)snprintf(text, sizeof text, "Palette bytes: %u", s_order_stats.palettes * HUMANOID_JOINT_COUNT * 48U);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12, NT_RGBA8(190, 205, 225, 255)));
-        const uint32_t gpu_w = s_skeletal_gpu.width > 0U ? (uint32_t)s_skeletal_gpu.width : SHOWCASE_GPU_WIDTH;
+        const uint32_t gpu_w = (uint32_t)s_skeletal_gpu.width;
         const uint32_t palettes_per_row = gpu_w / (3U * HUMANOID_JOINT_COUNT);
         const uint32_t palette_rows = (palettes_per_row > 0U) ? ((s_order_stats.palettes + palettes_per_row - 1U) / palettes_per_row) : 0U;
         (void)snprintf(text, sizeof text, "Upload bytes: %u", palette_rows * gpu_w * 16U);
@@ -2217,6 +2216,7 @@ static void stress_declare_controls(void) {
     const int max_chars = (int)stress_max_chars_for_gpu();
     if (max_chars > 0 && s_stress_scene.count > max_chars) {
         s_stress_scene.count = max_chars;
+        s_fit_pending = true;
     }
     const Clay_ElementDeclaration row = {.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIXED(30)}}};
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 8}}) {
@@ -2236,23 +2236,26 @@ static void stress_declare_controls(void) {
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), "Metrics (CPU path)", label_style(14.0F, NT_RGBA8(145, 215, 255, 255)));
         (void)snprintf(text, sizeof text, "Visible: %u  Culled: %u", s_stress_scene.visible, s_stress_scene.culled);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(240, 246, 255, 255)));
-        const double joints_total = (double)s_stress_scene.visible * (s_stress_scene.skel != NULL ? (double)s_stress_scene.skel->joint_count : 41.0);
-        const double entries_total = (double)s_stress_scene.palette_entries;
-        const double sample_ns = joints_total > 0.0 ? (s_stress_scene.sample_ms * 1e6) / joints_total : 0.0;
-        const double fk_ns = joints_total > 0.0 ? (s_stress_scene.fk_ms * 1e6) / joints_total : 0.0;
-        const double pal_ns = entries_total > 0.0 ? (s_stress_scene.palette_ms * 1e6) / entries_total : 0.0;
-        (void)snprintf(text, sizeof text, "Sample: %.3f ms (%.1f ns/j)", s_stress_scene.sample_ms, sample_ns);
-        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
-        (void)snprintf(text, sizeof text, "FK:     %.3f ms (%.1f ns/j)", s_stress_scene.fk_ms, fk_ns);
-        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
-        (void)snprintf(text, sizeof text, "Pal:    %.3f ms (%.1f ns/e)", s_stress_scene.palette_ms, pal_ns);
-        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
-        (void)snprintf(text, sizeof text, "Flush:  %.3f ms", s_stress_scene.flush_ms);
-        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
-        char gpu_buf[48];
-        format_stress_gpu_time(gpu_buf, sizeof gpu_buf);
-        (void)snprintf(text, sizeof text, "GPU skinned: %s", gpu_buf);
-        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(240, 246, 255, 255)));
+        /* Hide live wall-clock timings under --frames so pixel checksums stay deterministic. */
+        if (!nt_example_frames_on()) {
+            const double joints_total = (double)s_stress_scene.visible * (s_stress_scene.skel != NULL ? (double)s_stress_scene.skel->joint_count : 41.0);
+            const double entries_total = (double)s_stress_scene.palette_entries;
+            const double sample_ns = joints_total > 0.0 ? (s_stress_scene.sample_ms * 1e6) / joints_total : 0.0;
+            const double fk_ns = joints_total > 0.0 ? (s_stress_scene.fk_ms * 1e6) / joints_total : 0.0;
+            const double pal_ns = entries_total > 0.0 ? (s_stress_scene.palette_ms * 1e6) / entries_total : 0.0;
+            (void)snprintf(text, sizeof text, "Sample: %.3f ms (%.1f ns/j)", s_stress_scene.sample_ms, sample_ns);
+            nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
+            (void)snprintf(text, sizeof text, "FK:     %.3f ms (%.1f ns/j)", s_stress_scene.fk_ms, fk_ns);
+            nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
+            (void)snprintf(text, sizeof text, "Pal:    %.3f ms (%.1f ns/e)", s_stress_scene.palette_ms, pal_ns);
+            nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
+            (void)snprintf(text, sizeof text, "Flush:  %.3f ms", s_stress_scene.flush_ms);
+            nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
+            char gpu_buf[48];
+            format_stress_gpu_time(gpu_buf, sizeof gpu_buf);
+            (void)snprintf(text, sizeof text, "GPU skinned: %s", gpu_buf);
+            nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(240, 246, 255, 255)));
+        }
         (void)snprintf(text, sizeof text, "Draws: %u  Instances: %u", s_stress_scene.draws, s_stress_scene.instances);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(190, 205, 225, 255)));
         (void)snprintf(text, sizeof text, "Palettes: %u  Upload: %.1f KiB", s_stress_scene.palettes, (double)s_stress_scene.upload_bytes / 1024.0);

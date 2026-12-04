@@ -9,7 +9,7 @@
 #include "graphics/nt_gfx.h"
 #include "nt_half.h"
 #include "skeletal/nt_skeletal.h"
-#include "skeletal_bank/nt_skeletal_bank.h"
+#include "skeletal/nt_skeletal_bank.h"
 #include "unity.h"
 
 /* FP16 death tests longjmp out of pack_frame_fp16 while transient bake work is live on heap. */

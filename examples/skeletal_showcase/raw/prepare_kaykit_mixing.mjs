@@ -119,6 +119,9 @@ if (json.skins.length === 1) {
     let m = mat4Identity();
     for (const n of chain) {
       const node = json.nodes[n];
+      if (node.matrix) {
+        throw new Error(`Unsupported matrix transform on node ${node.name ?? n}`);
+      }
       m = mat4Mul(m, mat4FromTrs(node.translation, node.rotation, node.scale));
     }
     return m;
@@ -237,6 +240,7 @@ if (json.skins.length === 1) {
     delete node.rotation;
     delete node.scale;
     node.skin = skin1Idx;
+    json.nodes[rigNode].children ??= [];
     if (!json.nodes[rigNode].children.includes(nodeIdx)) {
       json.nodes[rigNode].children.push(nodeIdx);
     }

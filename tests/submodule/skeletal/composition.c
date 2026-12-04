@@ -27,11 +27,11 @@
 #include "skeletal/nt_skeletal.h"
 #endif
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
-#include "skeletal_assets/nt_skeletal_assets.h"
-#include "skeletal_gpu/nt_skeletal_gpu.h"
+#include "skeletal/nt_skeletal_assets.h"
+#include "skeletal/nt_skeletal_gpu.h"
 #endif
 #if NT_SKEL_COMP_MODE == 3 || NT_SKEL_COMP_MODE == 4
-#include "skeletal_bank/nt_skeletal_bank.h"
+#include "skeletal/nt_skeletal_bank.h"
 #endif
 #if NT_SKEL_COMP_MODE >= 2
 #include "skin_comp/nt_skin_comp.h"
@@ -54,15 +54,26 @@ static mix_fn volatile s_mix = nt_skeletal_mix;
 static palette_fn volatile s_palette = nt_skin_palette_build;
 #endif
 #if NT_SKEL_COMP_MODE >= 2
+typedef void (*draw_skinned_fn)(nt_mesh_t, nt_material_t, nt_texture_t, nt_instance_layout_t, nt_buffer_t, uint32_t, uint32_t);
 static draw_list_fn volatile s_draw_skinned = nt_mesh_renderer_draw_list_skinned;
+static draw_skinned_fn volatile s_draw_skinned_direct = nt_mesh_renderer_draw_skinned;
 #endif
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
 typedef uint32_t (*act_fn)(const uint8_t *, uint32_t);
-typedef void (*gpu_flush_fn)(nt_skeletal_gpu_t *);
+typedef void (*deact_fn)(uint32_t);
+typedef const nt_skeletal_skeleton_t *(*view_skel_fn)(nt_resource_t);
+typedef const nt_skin_binding_t *(*view_skin_fn)(nt_resource_t);
+typedef const nt_skeletal_clip_t *(*view_clip_fn)(nt_resource_t);
+typedef void (*gpu_op_fn)(nt_skeletal_gpu_t *);
 static act_fn volatile s_act_skel = nt_skeletal_assets_activate_skeleton;
 static act_fn volatile s_act_skin = nt_skeletal_assets_activate_skin_binding;
 static act_fn volatile s_act_clip = nt_skeletal_assets_activate_clip;
-static gpu_flush_fn volatile s_gpu_flush = nt_skeletal_gpu_flush;
+static deact_fn volatile s_deact = nt_skeletal_assets_deactivate;
+static view_skel_fn volatile s_view_skel = nt_skeletal_assets_skeleton;
+static view_skin_fn volatile s_view_skin = nt_skeletal_assets_skin_binding;
+static view_clip_fn volatile s_view_clip = nt_skeletal_assets_clip;
+static gpu_op_fn volatile s_gpu_flush = nt_skeletal_gpu_flush;
+static gpu_op_fn volatile s_gpu_restore = nt_skeletal_gpu_restore_gpu;
 #endif
 #if NT_SKEL_COMP_MODE == 3 || NT_SKEL_COMP_MODE == 4
 typedef void (*bank_bake_fn)(nt_skeletal_bank_t *, const nt_skeletal_bank_desc_t *);
@@ -188,20 +199,21 @@ int main(int argc, char **argv) {
     g_nt_gfx.initialized = true;
     g_nt_gfx.context_lost = true;
     g_nt_gfx.gpu_caps.max_texture_size = 2048U;
-    g_nt_gfx.counters.frame_sequence = 1U;
+    g_nt_gfx.last_frame.frame_sequence = 1U;
+    g_nt_gfx.counters.frame_sequence = 2U;
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 4});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 4});
     nt_mesh_comp_init(&(nt_mesh_comp_desc_t){.capacity = 4});
     nt_material_comp_init(&(nt_material_comp_desc_t){.capacity = 4});
     nt_drawable_comp_init(&(nt_drawable_comp_desc_t){.capacity = 4});
 #if NT_SKEL_COMP_MODE >= 2
-    if (s_draw_skinned == NULL) {
+    if (s_draw_skinned == NULL || s_draw_skinned_direct == NULL) {
         return 2;
     }
     nt_skin_comp_init(&(nt_skin_comp_desc_t){.capacity = 4});
 #endif
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
-    if (s_act_skel == NULL || s_act_skin == NULL || s_act_clip == NULL) {
+    if (s_act_skel == NULL || s_act_skin == NULL || s_act_clip == NULL || s_deact == NULL || s_view_skel == NULL || s_view_skin == NULL || s_view_clip == NULL || s_gpu_restore == NULL) {
         return 3;
     }
     nt_skeletal_assets_init(4U);

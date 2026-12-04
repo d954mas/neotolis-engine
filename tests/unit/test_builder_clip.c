@@ -1002,8 +1002,8 @@ void test_showcase_clips_export_at_authored_fps(void) {
 }
 /* Two bindings (body skin 0 + clothes skin 1) on one imported skeleton: verify
  * equal rig_compat_id, distinct remap/inverse_bind, non-interchangeability of
- * bindings, and exhaustive single-clip radius culling soundness across all
- * packed vertices (after UINT8 weight quantization) and dense clip times. */
+ * bindings, and single-clip radius culling soundness across all packed vertices
+ * (after UINT8 weight quantization) with selective 1/8-interval time sampling. */
 typedef struct {
     uint8_t *verts;
     uint32_t vertex_count;
@@ -1136,6 +1136,8 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
     nt_skin_binding_t skins[2];
     unpack_packed_skin(skin_buf[0], skin_sz[0], &skins[0]);
     unpack_packed_skin(skin_buf[1], skin_sz[1], &skins[1]);
+    TEST_ASSERT_EQUAL_HEX64(body_rig.skeleton.rig_compat_id.value, skins[0].rig_compat_id.value);
+    TEST_ASSERT_EQUAL_HEX64(body_rig.skeleton.rig_compat_id.value, skins[1].rig_compat_id.value);
     TEST_ASSERT_TRUE(skins[0].reach > 0.0F && skins[1].reach > 0.0F);
     TEST_ASSERT_TRUE(fabsf(skins[0].reach - skins[1].reach) > 0.05F);
 

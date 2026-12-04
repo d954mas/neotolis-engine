@@ -48,11 +48,13 @@ first, which is how the showcase exercises "a clip from another pack on an
 already-loaded skeleton". `raw/README.md` lists the raw inputs and their
 attribution.
 
-Each glb is parsed once; its rig is imported with the default selection (skin 0,
-no cut) and fed to both builder contexts. The skinned mesh is primitive 0 of the
-mesh of the node that instantiates skin 0, exported with `POSITION`, `JOINTS`
-and `WEIGHTS`, float32 `TEXCOORD_0` and, for CesiumMan and KayKit, `NORMAL`
-(the Fox primitive has none). Base-color textures come from each primitive
+Each glb is parsed once; its primary rig is imported with the default selection
+(skin 0, no cut), and KayKit Knight additionally imports `skin 1`
+(`kaykit_clothes.nskn`) with its two garment meshes (`helmet.mesh`, `cape.mesh`),
+fed to both builder contexts. Skinned meshes are primitive 0 of each skin-bound
+node (`Fox`, `CesiumMan`, 6 Knight body meshes on `skin 0`, 2 Knight garment
+meshes on `skin 1`), exported with `POSITION`, `JOINTS` and `WEIGHTS`, float32
+`TEXCOORD_0` and, for CesiumMan and KayKit, `NORMAL` (the Fox primitive has none). Base-color textures come from each primitive
 material and ship uncompressed with mipmaps. Both CPU and GPU use the same textured
 unlit shading; normals are not used. The Khronos clips are sampled at 24 fps
 and KayKit at 30 fps; the builder prints
@@ -435,12 +437,16 @@ tolerance 2, max fraction 0.005):
 
 - **Native GL:** 0 mismatched pixels for Fox Walk, CesiumMan, the procedural
   humanoid (shared and independent clothes), and the two-binding imported
-  **Knight** (`Knight Run` at `t=0.200 s`, 8 meshes / 2 bindings on 1 pose:
-  `9,677` covered pixels, **0 mismatched**). The ordering table was checked for
-  N=17 with two passes.
-- **WebGL2 Chromium (`--target web`):** **Knight** (`Knight Run` at `t=0.300 s`:
-  `7,823` covered pixels, **0 mismatched**). Fox/CesiumMan/humanoid WebGL2
-  pairs remain unverified.
+  **Knight** (`Knight Run` at `t=0.200 s`, 8 meshes / 2 bindings on 1 pose,
+  pre-`V1d` `V1` baseline: `9,677` covered pixels, **0 mismatched**; shipped
+  `V1d` is verified on native GL via `test_skinned_mesh_renderer_native` across
+  all 4 weight lanes and mixed `alpha == 0` / `alpha > 0` draws, while a fresh
+  Knight `skeletal_compare` capture on `V1d` remains `unverified`). The ordering
+  table was checked for N=17 with two passes.
+- **WebGL2 Chromium (`--target web`, pre-`V1d` `V1` baseline):** **Knight**
+  (`Knight Run` at `t=0.300 s`: `7,823` covered pixels, **0 mismatched**).
+  Re-capture on shipped `V1d` (and Fox/CesiumMan/humanoid WebGL2 pairs) remains
+  `unverified`.
 - **Stress gfx capture (`ntcapture 4`, 100 chars, 1 pass, native GL & WebGL2, pre-refactor `draw_list_skinned` baseline):**
   exactly 1 `TEXTURE_UPLOAD` (`2048 × 13` = 416.0 KiB), 1 `TEXTURE_SET`
   (`count=2`, surface + `u_skin_matrices`), 8 `DRAW_INDEXED_INSTANCED` calls
@@ -526,12 +532,15 @@ baseline, 180 measured frames after warm-up):
 | 512 | 1 | `16×16` | 8 | 4,096 | 1,024 | 2,097,152 B (96.1%) | 2.25 / 10.61 / 2.80 | 0.433 ms | 0.531 ms | 0.951 ms |
 | 512 | 3 | `16×16` | 24 | 12,288 | 1,024 | 2,097,152 B (96.1%) | 2.31 / 10.04 / 2.90 | 1.264 ms | 1.438 ms | 1.864 ms |
 
-- **Direct instancing vs `draw_list_skinned`:** switching `Stress` from 4,096
-  per-mesh ECS entities to 2 shared `nt_gfx_frame_alloc` instance blocks drawn
-  with `nt_mesh_renderer_draw_skinned` cut 3-pass `buffer_bytes` from `881,650`
-  to `161,016 B` (−82%), `frame_peak` from `867,200` to `146,480 B` (−83%), and
-  total GL calls from `263` to `120` (−54%), while tiling pose workspaces to 32
-  characters cut static `.bss` from `2.06 MiB` to `132 KiB`.
+- **Direct instancing vs `draw_list_skinned` (`512` chars, `3` passes):**
+  switching `Stress` from 4,096 per-mesh ECS entities to 2 shared
+  `nt_gfx_frame_alloc` instance blocks drawn with `nt_mesh_renderer_draw_skinned`
+  cut 3-pass `buffer_bytes` from `881,650` to `161,016 B` (−82%), `frame_peak`
+  from `867,200` to `146,480 B` (−83%), and total GL calls from `263` to `120`
+  (−54%), while tiling pose workspaces to 32 characters cut static `.bss` from
+  `2.06 MiB` to `132 KiB`. Re-measuring the 6-row steady-state `Sample/FK/Pal`,
+  `Flush`, `GPU skinned`, and `Frame` timing table above after direct
+  instancing + tiling + `V1d` remains `unverified`.
 - **Texture ring finding (deferred to #925):** a prototype 1..3 texture ring
   inside `nt_skeletal_gpu_t` was tested on GPU-bound native OpenGL (`512` chars
   / 3 passes), where `ring=1/2/3` all tracked `gpu_ms` closely due to driver
@@ -620,13 +629,14 @@ Emscripten 7.0.0, `Release`, no LTO, `NT_ASSERT_MODE=1` TRAP,
 
 | Target | Included modules | Raw `.wasm` | `.wasm.gz` | Delta vs `skeletal_none` (raw / gz) | Verified absent symbols |
 | :--- | :--- | ---: | ---: | ---: | :--- |
-| `skeletal_none` | ordinary `nt_mesh_renderer` baseline | 15,641 B | 7,932 B | — | all `nt_skeletal*`, `nt_skin_*`, `nt_skinned_*`, `draw*_skinned` |
+| `skeletal_none` | ordinary `nt_mesh_renderer` baseline | 15,650 B | 7,940 B | — | all `nt_skeletal*`, `nt_skin_*`, `nt_skinned_*`, `draw*_skinned` |
 | `skeletal_cpu` | headless `nt_skeletal` only | 16,730 B | 8,020 B | (no gfx/renderer) | `nt_resource_*`, `nt_gfx_*`, `nt_mesh_renderer_*`, `skeletal_assets/gpu/bank`, `skin_comp` |
-| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,255 B | 11,657 B | **+7,614 B / +3,725 B** | `nt_skeletal_bank_*` |
-| `skeletal_baked_render` | bank + skinned renderer (no CPU mix/GPU) | 23,103 B | 11,581 B | **+7,462 B / +3,649 B** | `nt_skeletal_gpu_*`, `nt_skeletal_assets_*`, `mix`/`override`/`clip_decode` |
-| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 26,123 B | 13,101 B | **+10,482 B / +5,169 B** | — |
+| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,773 B | 11,880 B | **+8,123 B / +3,940 B** | `nt_skeletal_bank_*` |
+| `skeletal_baked_render` | bank + skinned renderer (no CPU mix/GPU) | 23,142 B | 11,613 B | **+7,492 B / +3,673 B** | `nt_skeletal_gpu_*`, `nt_skeletal_assets_*`, `mix`/`override`/`clip_decode` |
+| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 26,635 B | 13,320 B | **+10,985 B / +5,380 B** | — |
 
-Per-module raw WASM code bytes from `skeletal_full.map`: `libnt_skeletal.a`
-6,045 B, `libnt_skeletal_bank.a` 2,553 B, `libnt_skinned_mesh_renderer.a`
-2,540 B, `libnt_skeletal_assets.a` 1,271 B, `libnt_skeletal_gpu.a` 907 B,
-`libnt_skin_comp.a` 501 B.
+Per-module raw WASM code bytes from `skeletal_full.map` (retaining activators,
+`deactivate`, view getters, `restore_gpu`, `draw_list_skinned`, and
+`draw_skinned`): `libnt_skeletal.a` 6,045 B, `libnt_skinned_mesh_renderer.a`
+3,429 B, `libnt_skeletal_bank.a` 2,553 B, `libnt_skeletal_assets.a` 1,596 B,
+`libnt_skeletal_gpu.a` 1,114 B, `libnt_skin_comp.a` 529 B.

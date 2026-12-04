@@ -1116,7 +1116,7 @@ static uint8_t *load_pack_entry(const char *pack_path, const char *resource_id, 
     const uint64_t want = nt_hash64_str(resource_id).value;
     NtPackHeader hdr;
     memcpy(&hdr, buf, sizeof(hdr));
-    if (sizeof(NtPackHeader) + ((size_t)hdr.asset_count * sizeof(NtAssetEntry)) > (size_t)fsz) {
+    if (hdr.magic != NT_PACK_MAGIC || hdr.version != NT_PACK_VERSION || sizeof(NtPackHeader) + ((size_t)hdr.asset_count * sizeof(NtAssetEntry)) > (size_t)fsz) {
         free(buf);
         return NULL;
     }
@@ -1124,7 +1124,7 @@ static uint8_t *load_pack_entry(const char *pack_path, const char *resource_id, 
         NtAssetEntry e;
         memcpy(&e, buf + sizeof(NtPackHeader) + ((size_t)i * sizeof(NtAssetEntry)), sizeof(e));
         if (e.resource_id == want && e.asset_type == asset_type) {
-            if ((uint64_t)e.offset + (uint64_t)e.size > (uint64_t)fsz) {
+            if (e.size == 0U || (uint64_t)e.offset + (uint64_t)e.size > (uint64_t)fsz) {
                 free(buf);
                 return NULL;
             }
@@ -1151,10 +1151,20 @@ static bool unpack_nskl(const uint8_t *buf, uint32_t size, nt_skeletal_skeleton_
     const size_t jn = h.joint_count;
     const uint16_t *parent = (const uint16_t *)(const void *)(buf + NT_SKL_PARENT_OFFSET);
     const uint16_t *subtree_end = (const uint16_t *)(const void *)(buf + NT_SKL_SUBTREE_END_OFFSET(jn));
+    uint32_t top = NT_SKELETAL_NO_PARENT;
     for (uint32_t j = 0; j < h.joint_count; ++j) {
-        if ((parent[j] != NT_SKELETAL_NO_PARENT && parent[j] >= j) || subtree_end[j] <= j || subtree_end[j] > h.joint_count) {
+        const uint16_t p = parent[j];
+        const uint16_t end = subtree_end[j];
+        if ((uint32_t)end <= j || (uint32_t)end > h.joint_count) {
             return false;
         }
+        while (top != NT_SKELETAL_NO_PARENT && (uint32_t)subtree_end[top] <= j) {
+            top = parent[top];
+        }
+        if ((uint32_t)p != top || (p != NT_SKELETAL_NO_PARENT && end > subtree_end[p])) {
+            return false;
+        }
+        top = j;
     }
     out->rig_compat_id = (nt_hash64_t){h.rig_compat_id};
     out->joint_count = h.joint_count;
@@ -1408,6 +1418,10 @@ int main(int argc, char **argv) {
             (void)fprintf(stderr, "usage: skeletal_layout [--quick] [--real [--pack-dir <dir>]]\n");
             return 1;
         }
+    }
+    if (pack_dir != NULL && !real_mode) {
+        (void)fprintf(stderr, "usage: skeletal_layout [--quick] [--real [--pack-dir <dir>]]\n");
+        return 1;
     }
     if (real_mode) {
         return run_real_bench(pack_dir);

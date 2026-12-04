@@ -1,10 +1,9 @@
-#include "skeletal_assets/nt_skeletal_assets.h"
+#include "skeletal/nt_skeletal_assets.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 #include "core/nt_assert.h"
-#include "log/nt_log.h"
 #include "nt_pack_format.h"
 #include "nt_skeletal_format.h"
 #include "pool/nt_pool.h"

@@ -37,7 +37,7 @@ def undef_symbols(nm: str, archive: str) -> set[str]:
         if len(parts) >= 2 and parts[0] == "U":
             sym = parts[-1]
             # Mach-O / 32-bit COFF prefix C symbols with a single leading underscore.
-            if sym.startswith(("_nt_", "_sqrtf", "_sinf", "_cosf")):
+            if sym.startswith("_") and not sym.startswith("__"):
                 sym = sym[1:]
             syms.add(sym)
     return syms
@@ -52,7 +52,7 @@ def main():
     build = args.build_dir.resolve()
     cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
     assert not re.search(r"^CMAKE_INTERPROCEDURAL_OPTIMIZATION(?:_[A-Z0-9_]+)?:\w+=(?:ON|TRUE|1|YES)\s*$", cache, re.M | re.I), "composition checks must run without LTO"
-    lto_flag = re.compile(r"(?:^|\s)-flto(?:=(?:thin|full))?(?:\s|$)")
+    lto_flag = re.compile(r"(?:^|[\s=;,])-flto(?:=[^\s;]+)?(?=[\s;]|$)", re.M)
     assert not lto_flag.search(cache), "composition checks must run without LTO"
     ninja_file = build / "build.ninja"
     if ninja_file.is_file():
@@ -90,14 +90,34 @@ def main():
                 forbidden = [n for n in names if n.startswith(("nt_resource_", "nt_gfx_", "nt_mesh_renderer_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skin_comp_"))]
                 assert not forbidden, forbidden
             elif target == "skeletal_cpu_render":
-                assert {"nt_skeletal_sample", "nt_skeletal_fk", "nt_skeletal_gpu_flush", "nt_skeletal_assets_activate_clip", "nt_mesh_renderer_draw_list_skinned"} <= names
+                assert {
+                    "nt_skeletal_sample",
+                    "nt_skeletal_fk",
+                    "nt_skeletal_gpu_flush",
+                    "nt_skeletal_gpu_restore_gpu",
+                    "nt_skeletal_assets_activate_clip",
+                    "nt_skeletal_assets_deactivate",
+                    "nt_skeletal_assets_skeleton",
+                    "nt_mesh_renderer_draw_skinned",
+                    "nt_mesh_renderer_draw_list_skinned",
+                } <= names
                 assert not any(n.startswith("nt_skeletal_bank_") for n in names)
             elif target == "skeletal_baked_render":
-                assert {"nt_skeletal_bank_bake", "nt_skeletal_bank_lookup", "nt_mesh_renderer_draw_list_skinned"} <= names
+                assert {"nt_skeletal_bank_bake", "nt_skeletal_bank_lookup", "nt_mesh_renderer_draw_skinned", "nt_mesh_renderer_draw_list_skinned"} <= names
                 assert not any(n.startswith(("nt_skeletal_gpu_", "nt_skeletal_assets_")) for n in names)
                 assert not ({"nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode"} & names), sorted({"nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode"} & names)
             elif target == "skeletal_full":
-                assert {"nt_skeletal_sample", "nt_skeletal_gpu_flush", "nt_skeletal_bank_bake", "nt_skeletal_assets_activate_clip", "nt_mesh_renderer_draw_list_skinned"} <= names
+                assert {
+                    "nt_skeletal_sample",
+                    "nt_skeletal_gpu_flush",
+                    "nt_skeletal_gpu_restore_gpu",
+                    "nt_skeletal_bank_bake",
+                    "nt_skeletal_assets_activate_clip",
+                    "nt_skeletal_assets_deactivate",
+                    "nt_skeletal_assets_skeleton",
+                    "nt_mesh_renderer_draw_skinned",
+                    "nt_mesh_renderer_draw_list_skinned",
+                } <= names
 
             raw_sz = wasm_path.stat().st_size
             gz_sz = gzip_size(wasm_path)
@@ -131,16 +151,34 @@ def main():
     assert any(s.startswith("nt_skin_comp_") for s in skinned_mesh_refs), skinned_mesh_refs
     assert "nt_skeletal_clip_decode" in assets_refs, assets_refs
     # Negative isolation boundaries.
-    assert not any(s.startswith(("nt_resource_", "nt_gfx_", "nt_mesh_renderer_", "nt_skin_comp_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skeletal_bank_")) for s in skel_refs), skel_refs
+    bank_forbidden_libm = {"sqrt", "sqrtf", "sin", "sinf", "cos", "cosf", "floor", "floorf", "ceil", "ceilf", "fabs", "fabsf", "fmod", "fmodf"}
     assert not any(
-        s.startswith(("nt_resource_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skin_comp_")) or s in ("nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode", "sqrtf", "sinf", "cosf")
+        s == "g_nt_gfx" or s.startswith(("nt_resource_", "nt_gfx_", "nt_mesh_renderer_", "nt_skin_comp_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skeletal_bank_"))
+        for s in skel_refs
+    ), skel_refs
+    assert not any(
+        s.startswith(("nt_resource_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skin_comp_"))
+        or s in ("nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode")
+        or s in bank_forbidden_libm
         for s in bank_refs
     ), bank_refs
     assert not any(s.startswith(("nt_skeletal_", "nt_skin_", "nt_skinned_")) for s in mesh_refs), mesh_refs
-    assert not any(s.startswith(("nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_")) for s in skin_comp_refs), skin_comp_refs
-    assert not any(s.startswith(("nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_", "nt_skeletal_", "nt_skin_comp_")) for s in gpu_refs), gpu_refs
-    assert not any(s.startswith(("nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_", "nt_skeletal_")) for s in skinned_mesh_refs), skinned_mesh_refs
-    assert not any(s.startswith(("nt_gfx_", "nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skin_comp_")) for s in assets_refs), assets_refs
+    assert not any(
+        s == "g_nt_gfx" or s.startswith(("nt_gfx_", "nt_skeletal_", "nt_skin_palette_", "nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_"))
+        for s in skin_comp_refs
+    ), skin_comp_refs
+    assert not any(
+        s.startswith(("nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_", "nt_skeletal_", "nt_skin_comp_", "nt_skin_palette_"))
+        for s in gpu_refs
+    ), gpu_refs
+    assert not any(
+        s.startswith(("nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_", "nt_skeletal_", "nt_skin_palette_"))
+        for s in skinned_mesh_refs
+    ), skinned_mesh_refs
+    assert not any(
+        s == "g_nt_gfx" or s.startswith(("nt_gfx_", "nt_log_", "nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skin_comp_"))
+        for s in assets_refs
+    ), assets_refs
     if sizes:
         print("PASS: skeletal link compositions, WASM symbol isolation, and archive boundaries verified")
     else:

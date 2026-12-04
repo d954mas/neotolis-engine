@@ -9,7 +9,7 @@
 #include "nt_skeletal_format.h"
 #include "resource/nt_resource.h"
 #include "skeletal/nt_skeletal.h"
-#include "skeletal_assets/nt_skeletal_assets.h"
+#include "skeletal/nt_skeletal_assets.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "unity.h"
 

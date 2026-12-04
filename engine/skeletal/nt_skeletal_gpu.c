@@ -1,4 +1,4 @@
-#include "skeletal_gpu/nt_skeletal_gpu.h"
+#include "skeletal/nt_skeletal_gpu.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +42,7 @@ void nt_skeletal_gpu_init(nt_skeletal_gpu_t *gpu, const nt_skeletal_gpu_desc_t *
     if (width == 0) {
         width = (max_size != 0 && max_size < NT_SKELETAL_GPU_DEFAULT_WIDTH) ? max_size : NT_SKELETAL_GPU_DEFAULT_WIDTH;
     }
+    NT_ASSERT(width >= 3U && "skeletal_gpu: width must fit at least one 3-texel palette entry");
     NT_ASSERT((g_nt_gfx.context_lost || (width <= max_size && desc->height <= max_size)) && "skeletal_gpu: palette texture exceeds max_texture_size");
     gpu->width = (uint16_t)width;
     gpu->height = desc->height;
@@ -84,7 +85,8 @@ void nt_skeletal_gpu_restore_gpu(nt_skeletal_gpu_t *gpu) {
 void nt_skeletal_gpu_begin_frame(nt_skeletal_gpu_t *gpu) {
     NT_ASSERT(gpu != NULL);
     NT_ASSERT(gpu->staging != NULL && "nt_skeletal_gpu_begin_frame: pool not initialized");
-    NT_ASSERT(g_nt_gfx.initialized && g_nt_gfx.counters.frame_sequence != 0U && "skeletal_gpu: call nt_gfx_begin_frame first");
+    /* nt_gfx_init opens frame 1 with last_frame.frame_sequence == 0; the first nt_gfx_begin_frame moves it to >= 1. */
+    NT_ASSERT(g_nt_gfx.initialized && g_nt_gfx.last_frame.frame_sequence != 0U && "skeletal_gpu: call nt_gfx_begin_frame first");
     /* Repeated preparation can overwrite ranges already used by this frame's draws. */
     NT_ASSERT(gpu->gfx_frame != g_nt_gfx.counters.frame_sequence && "skeletal_gpu: begin_frame twice in one gfx frame");
     gpu->gfx_frame = g_nt_gfx.counters.frame_sequence;
