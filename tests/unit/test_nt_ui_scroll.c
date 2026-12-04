@@ -304,15 +304,106 @@ static void test_scroll_childoffset_from_our_pos(void) {
 
     nt_pointer_t p = {0};
     p.active = true;
-    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_pos(s_fx.ctx, SCROLL_ID).y, 0.0F, 0.001F)); /* no container yet */
-    scroll_frame(&p, &style);                                                                  /* create the container + state cell */
+    scroll_frame(&p, &style); /* create the container + state cell */
 
     nt_ui_scroll_to(s_fx.ctx, SCROLL_ID, 0.0F, -150.0F);
     scroll_frame(&p, &style); /* integrate eases pos toward target, feeds childOffset */
 
     const nt_ui_bbox_t content = nt_ui_get_bbox(s_fx.ctx, CLAY_ID("content").id);
-    TEST_ASSERT_TRUE(content.found && ui_fx_float_near(content.y, -150.0F, 1.0F));                /* the layout got our pos */
-    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_pos(s_fx.ctx, SCROLL_ID).y, content.y, 0.5F)); /* and reads it back */
+    TEST_ASSERT_TRUE(content.found && ui_fx_float_near(content.y, -150.0F, 1.0F)); /* the layout got our pos */
+    const nt_ui_scroll_state_t *st = (const nt_ui_scroll_state_t *)nt_ui_state_find(s_fx.ctx, SCROLL_ID);
+    TEST_ASSERT_TRUE(ui_fx_float_near(st->pos[1], content.y, 0.5F));
+}
+
+/* ---- reveal: the math on one axis (Clay sign: the offset is minus the distance scrolled) ---- */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) — inflated by the TEST_ASSERT macro expansion
+static void test_scroll_reveal_math(void) {
+    /* A 200 px view over 1000 px; a 40 px span at 500. */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(0.0F, 200.0F, 1000.0F, 500.0F, 40.0F, NT_UI_REVEAL_NEAREST, 0.0F), -340.0F, 0.001F));    /* below: its end at the bottom edge */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(-800.0F, 200.0F, 1000.0F, 500.0F, 40.0F, NT_UI_REVEAL_NEAREST, 0.0F), -500.0F, 0.001F)); /* above: at the top edge */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(-400.0F, 200.0F, 1000.0F, 500.0F, 40.0F, NT_UI_REVEAL_NEAREST, 0.0F), -400.0F, 0.001F)); /* shows: stays */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(-400.0F, 200.0F, 1000.0F, 500.0F, 40.0F, NT_UI_REVEAL_CENTER, 0.0F), -400.0F, 0.001F));  /* CENTER leaves a shown span too */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(0.0F, 200.0F, 1000.0F, 500.0F, 40.0F, NT_UI_REVEAL_CENTER, 0.0F), -420.0F, 0.001F));     /* centered */
+    /* The margin: 60 px clear below; a span inside the view but within the margin moves. */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(0.0F, 200.0F, 1000.0F, 500.0F, 40.0F, NT_UI_REVEAL_NEAREST, 60.0F), -400.0F, 0.001F));
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(-380.0F, 200.0F, 1000.0F, 500.0F, 40.0F, NT_UI_REVEAL_NEAREST, 60.0F), -400.0F, 0.001F));
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(-460.0F, 200.0F, 1000.0F, 500.0F, 40.0F, NT_UI_REVEAL_NEAREST, 60.0F), -440.0F, 0.001F)); /* above, 60 px clear */
+    /* A margin the view has no room for shrinks to half the room: (200 - 40) / 2 = 80, the span centers. */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(0.0F, 200.0F, 1000.0F, 500.0F, 40.0F, NT_UI_REVEAL_NEAREST, 500.0F), -420.0F, 0.001F));
+    /* The content's ends clamp: a span at the end stops at the last offset, one at the start at 0. */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(0.0F, 200.0F, 1000.0F, 960.0F, 40.0F, NT_UI_REVEAL_CENTER, 60.0F), -800.0F, 0.001F));
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(-800.0F, 200.0F, 1000.0F, 0.0F, 40.0F, NT_UI_REVEAL_NEAREST, 60.0F), 0.0F, 0.001F));
+    /* A span longer than the view shows its start, either way. */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(0.0F, 200.0F, 1000.0F, 500.0F, 300.0F, NT_UI_REVEAL_NEAREST, 10.0F), -500.0F, 0.001F));
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(0.0F, 200.0F, 1000.0F, 500.0F, 300.0F, NT_UI_REVEAL_CENTER, 10.0F), -500.0F, 0.001F));
+    /* Content shorter than the view never scrolls. */
+    TEST_ASSERT_TRUE(ui_fx_float_near(nt_ui_scroll_test_reveal(0.0F, 200.0F, 150.0F, 120.0F, 20.0F, NT_UI_REVEAL_CENTER, 0.0F), 0.0F, 0.001F));
+}
+
+#define REVEAL_ITEMS 10U
+#define REVEAL_ITEM_H 100.0F
+#define REVEAL_FLAGS (NT_UI_SCROLL_FLAG_REVEAL | NT_UI_SCROLL_FLAG_REVEAL_ROW)
+
+/* A 200x200 scroll over ten 100 px items, "item" 0..9. */
+static void reveal_frame(nt_pointer_t *p, const nt_ui_scroll_style_t *style) {
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}}) {
+        nt_ui_scroll_begin(s_fx.ctx, NULL, SCROLL_ID, style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}});
+        for (uint32_t i = 0; i < REVEAL_ITEMS; ++i) {
+            CLAY({.id = CLAY_IDI("item", i), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(REVEAL_ITEM_H)}}}) {}
+        }
+        nt_ui_scroll_end(s_fx.ctx);
+    }
+    nt_ui_end(s_fx.ctx);
+}
+
+/* An element reveal asked before the container exists waits for its layout, then scrolls the least that shows it
+ * and ends; a later reveal of a shown element leaves the offset alone. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) — inflated by the TEST_ASSERT macro expansion
+static void test_scroll_reveal_element(void) {
+    nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
+    style.wheel_ease_speed = 0.0F; /* lands in one step */
+    nt_pointer_t p = {0};
+    nt_ui_scroll_reveal(s_fx.ctx, SCROLL_ID, CLAY_IDI("item", 7).id, NT_UI_REVEAL_NEAREST, 0.0F);
+    reveal_frame(&p, &style); /* no layout yet: waits */
+    const nt_ui_scroll_state_t *st = (const nt_ui_scroll_state_t *)nt_ui_state_find(s_fx.ctx, SCROLL_ID);
+    TEST_ASSERT_TRUE(ui_fx_float_near(st->pos[1], 0.0F, 0.001F));
+    TEST_ASSERT_TRUE((st->flags & REVEAL_FLAGS) != 0U);
+    reveal_frame(&p, &style);
+    reveal_frame(&p, &style);
+    st = (const nt_ui_scroll_state_t *)nt_ui_state_find(s_fx.ctx, SCROLL_ID);
+    TEST_ASSERT_TRUE(ui_fx_float_near(st->pos[1], -600.0F, 0.5F)); /* item 7's end (800) at the bottom edge */
+    TEST_ASSERT_TRUE((st->flags & REVEAL_FLAGS) == 0U);
+    const nt_ui_bbox_t item = nt_ui_get_bbox(s_fx.ctx, CLAY_IDI("item", 7).id);
+    const nt_ui_bbox_t view = nt_ui_get_bbox(s_fx.ctx, SCROLL_ID);
+    TEST_ASSERT_TRUE(ui_fx_float_near(item.y + item.height, view.y + view.height, 0.5F));
+
+    nt_ui_scroll_reveal(s_fx.ctx, SCROLL_ID, CLAY_IDI("item", 6).id, NT_UI_REVEAL_CENTER, 0.0F); /* shows: stays */
+    reveal_frame(&p, &style);
+    st = (const nt_ui_scroll_state_t *)nt_ui_state_find(s_fx.ctx, SCROLL_ID);
+    TEST_ASSERT_TRUE(ui_fx_float_near(st->pos[1], -600.0F, 0.5F));
+    nt_ui_scroll_reveal(s_fx.ctx, SCROLL_ID, CLAY_IDI("item", 2).id, NT_UI_REVEAL_CENTER, 0.0F);
+    reveal_frame(&p, &style);
+    reveal_frame(&p, &style);
+    st = (const nt_ui_scroll_state_t *)nt_ui_state_find(s_fx.ctx, SCROLL_ID);
+    TEST_ASSERT_TRUE(ui_fx_float_near(st->pos[1], -150.0F, 0.5F)); /* item 2 (200..300) centered */
+}
+
+/* A wheel on the container drops a waiting reveal: the user's scroll wins. */
+static void test_scroll_reveal_wheel_drops(void) {
+    nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
+    style.wheel_ease_speed = 0.0F;
+    nt_pointer_t p = {.x = 100.0F, .y = 100.0F, .active = true};
+    reveal_frame(&p, &style);
+    reveal_frame(&p, &style);
+    nt_ui_scroll_reveal(s_fx.ctx, SCROLL_ID, CLAY_ID("never_declared").id, NT_UI_REVEAL_NEAREST, 0.0F); /* waits for good */
+    reveal_frame(&p, &style);
+    const nt_ui_scroll_state_t *st = (const nt_ui_scroll_state_t *)nt_ui_state_find(s_fx.ctx, SCROLL_ID);
+    TEST_ASSERT_TRUE((st->flags & REVEAL_FLAGS) != 0U);
+    p.wheel_dy = 1.0F;
+    reveal_frame(&p, &style);
+    st = (const nt_ui_scroll_state_t *)nt_ui_state_find(s_fx.ctx, SCROLL_ID);
+    TEST_ASSERT_TRUE((st->flags & REVEAL_FLAGS) == 0U);
 }
 
 /* ---- a scroll claim is not a gesture press: it must not report the hold left in its pointer slot ---- */
@@ -3441,6 +3532,9 @@ int main(void) {
     RUN_TEST(test_scroll_wheel_sign);
     RUN_TEST(test_scroll_wheel_applied_once);
     RUN_TEST(test_scroll_childoffset_from_our_pos);
+    RUN_TEST(test_scroll_reveal_math);
+    RUN_TEST(test_scroll_reveal_element);
+    RUN_TEST(test_scroll_reveal_wheel_drops);
     RUN_TEST(test_scroll_empty_press_claims_report_no_hold);
     RUN_TEST(test_scrollbar_auto_only_on_overflow);
     RUN_TEST(test_scrollbar_always_shows);

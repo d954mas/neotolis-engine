@@ -461,6 +461,7 @@ static uint32_t s_id_vlist_y, s_id_vlist_x; /* 10k-row windowed lists (vertical 
  * re-fed into the row bg each frame. 10k bits = 1250 B. */
 #define SHOWCASE_VLIST_COUNT 10000
 static uint32_t s_vlist_sel[(SHOWCASE_VLIST_COUNT + 31) / 32];
+static uint32_t s_vlist_cursor; /* the keyboard cursor row of the vertical list (absolute index) */
 static inline bool vlist_sel_get(uint32_t i) { return (s_vlist_sel[i >> 5U] & (1U << (i & 31U))) != 0U; }
 static inline void vlist_sel_toggle(uint32_t i) { s_vlist_sel[i >> 5U] ^= (1U << (i & 31U)); }
 /* Portable popcount (no toolchain __builtin_*): the select-all readout sums the selection bitset. */
@@ -1493,11 +1494,14 @@ static void render_scroll(nt_ui_context_t *ctx, tab_state_t *st) {
     }
 }
 
+static bool modal_action_btn(nt_ui_context_t *ctx, uint32_t id, const char *text);
+
 /* Virtualized list: two nt_ui_vlist clippers over a 10k-row dataset (a vertical column + a
  * horizontal strip). Each owns ONE scroll / ONE Clay clip; cost ~ the visible window, not 10k.
  * The game loops first..last and keys each row with nt_ui_vlist_item_id; ids RECYCLE by a ring, so
  * the vertical rows are clickable selectables whose selection is stored GAME-side by ABSOLUTE index
- * (s_vlist_sel) — selection persists across scroll even though the row ids recycle. */
+ * (s_vlist_sel) — selection persists across scroll even though the row ids recycle. Up/Down move a
+ * cursor the list follows by the least scroll (NT_UI_REVEAL_NEAREST); the jump buttons center it. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void render_vlist(nt_ui_context_t *ctx, tab_state_t *st) {
     (void)st;
@@ -1513,12 +1517,30 @@ static void render_vlist(nt_ui_context_t *ctx, tab_state_t *st) {
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 12}}) {
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "10,000 rows, windowed to the viewport -- cost ~ visible count, not 10k.", g_current->body);
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Click a row to select; selection keys on the absolute index, so it survives scroll while ids recycle.", g_current->caption);
+        nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Up/Down move the cursor: the list scrolls the least that keeps two rows past it. The buttons center a row.", g_current->caption);
 
         /* Total selected across the WHOLE dataset (game-owned, absolute) — proves persistence beyond
          * the visible window. Popcount over the bitset is ~313 words, trivial. */
         uint32_t sel_total = 0U;
         for (size_t w = 0; w < (sizeof s_vlist_sel / sizeof s_vlist_sel[0]); ++w) {
             sel_total += vlist_popcount_u32(s_vlist_sel[w]);
+        }
+
+        /* Reveal requests before the list's begin apply this frame. */
+        CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .childGap = 8}}) {
+            static const uint32_t k_jumps[] = {0U, VLIST_COUNT / 2U, VLIST_COUNT - 1U};
+            static const char *const k_names[] = {"First row", "Row 5000", "Last row"};
+            for (uint32_t j = 0; j < 3U; ++j) {
+                if (modal_action_btn(ctx, nt_ui_child_id(s_id_vlist_y, k_names[j]), k_names[j])) {
+                    s_vlist_cursor = k_jumps[j];
+                    nt_ui_vlist_reveal(ctx, s_id_vlist_y, s_vlist_cursor, NT_UI_REVEAL_CENTER, 0.0F);
+                }
+            }
+        }
+        const int step = (nt_input_key_is_pressed(NT_KEY_ARROW_DOWN) ? 1 : 0) - (nt_input_key_is_pressed(NT_KEY_ARROW_UP) ? 1 : 0);
+        if ((step > 0 && s_vlist_cursor + 1U < VLIST_COUNT) || (step < 0 && s_vlist_cursor > 0U)) {
+            s_vlist_cursor = (uint32_t)((int64_t)s_vlist_cursor + step);
+            nt_ui_vlist_reveal(ctx, s_id_vlist_y, s_vlist_cursor, NT_UI_REVEAL_NEAREST, 2.0F * row_h); /* two rows of context past the cursor */
         }
 
         /* Vertical 10k-row column of selectable rows. */
@@ -1538,6 +1560,8 @@ static void render_vlist(nt_ui_context_t *ctx, tab_state_t *st) {
             Clay_Color row_bg = ((i & 1U) != 0U) ? g_current->list_bg : g_current->panel; /* zebra stripe */
             if (selected) {
                 row_bg = g_current->list_sel;
+            } else if (i == s_vlist_cursor) {
+                row_bg = g_current->accent;
             } else if (ev.hovered) {
                 row_bg = g_current->panel_alt;
             }

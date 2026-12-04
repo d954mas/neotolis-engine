@@ -16,6 +16,7 @@
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_anim.h"
 #include "ui/nt_ui_inspector.h"
+#include "ui/nt_ui_scroll.h"
 #include "ui/nt_ui_state.h"
 
 /* Depth (not count) — independent of max_elements; deep nests are rare. */
@@ -586,6 +587,19 @@ void nt_ui_internal_apply_scissor_logical_to_physical(const nt_ui_target_t *targ
  * the custom scroll integrator off prev-frame dims + wheel, on the axes its clip config enables.
  * Feed the result to clip.childOffset. */
 Clay_Vector2 nt_ui_internal_scroll_pane_offset(nt_ui_context_t *ctx, uint32_t id);
+
+/* A vlist's rows for a waiting row reveal: this frame's count, the row stride and extent, the padding before the
+ * first row and the content length along `axis` (0 = x, 1 = y). */
+typedef struct {
+    uint32_t count;
+    float stride, extent, lead, content;
+    uint8_t axis;
+} nt_ui_scroll_rows_t;
+/* nt_ui_scroll_begin for a vlist: `rows` resolves a row reveal (NULL for a plain container). */
+void nt_ui_internal_scroll_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t id, const nt_ui_scroll_style_t *style, const Clay_ElementDeclaration *decl,
+                                 const nt_ui_scroll_rows_t *rows);
+/* Records a reveal for the container's next begin: of element `what`, or of row `what` of a vlist. */
+void nt_ui_internal_scroll_reveal(nt_ui_context_t *ctx, uint32_t id, uint32_t what, bool row, nt_ui_reveal_t align, float margin);
 
 /* State-pool tag of a scroll cell (game scrolls and inspector panes). */
 #define NT_UI_SCROLL_TAG NT_UI_STATE_TAG('s', 'c', 'r', 'l')

@@ -137,6 +137,7 @@ typedef enum { VIEW_LOGICAL, VIEW_RAW, VIEW_GL, VIEW_COUNT } view_t;
  * frame, its start and end state. */
 typedef enum { PAGE_FRAMES, PAGE_COMMANDS, PAGE_INFO, PAGE_COMPARE, PAGE_INIT, PAGE_END, PAGE_COUNT } page_t;
 typedef enum { TRACK_DRAW_CALLS, TRACK_GL_CALLS, TRACK_UPLOAD, TRACK_RECORDS, TRACK_COUNT } track_t;
+enum { FOLLOW_NONE, FOLLOW_STEP, FOLLOW_JUMP }; /* s.follow: a step scrolls the least, a jump centers */
 
 /* What Commands lists: every filter, so Back brings a filtered list back. */
 typedef struct {
@@ -196,7 +197,7 @@ static struct {
     bool axis_fit;     /* every frame shows, as files come and go */
     bool axis_dragged; /* a track or the strip holds the axis this frame: no spring back */
     bool dirty;
-    bool follow; /* scroll the tree to the selection, or to its top without one */
+    uint8_t follow; /* scroll the tree to the selection, or to its top without one (FOLLOW_*) */
     /* Side effects the UI asks for, run between frames (run_requests). */
     bool open_requested;
     bool compare_all; /* Compare lists equal numbers and groups too */
@@ -500,7 +501,7 @@ static uint32_t vis_nearest(const fi_frame_t *fr, uint32_t id) {
 /* Rows change under a new filter set: the list keeps the selection in view, or starts at its top. */
 static void filters_changed(void) {
     s.dirty = true;
-    s.follow = true;
+    s.follow = FOLLOW_JUMP;
 }
 
 static void clear_filters(void) {
@@ -545,7 +546,7 @@ static void select_frame(uint32_t file, uint32_t frame) {
     s.vis_count = 0;
     s.flash = FI_NONE;
     s.dirty = true;
-    s.follow = true; /* a new frame opens at its first row */
+    s.follow = FOLLOW_JUMP; /* a new frame opens at its first row */
 }
 
 /* Selects a row, unfolding its ancestors and lighting it; ends a Shift range. */
@@ -560,7 +561,7 @@ static void show_row(uint32_t id) {
     s.at.anchor = FI_NONE;
     s.at.selected = id;
     s.dirty = true;
-    s.follow = true;
+    s.follow = FOLLOW_JUMP;
     s.flash = id;
     s.flash_until = nt_time_now() + 0.8;
 }
@@ -1556,30 +1557,14 @@ static void declare_tree(void) {
             }
             const float height = list_height(slot_id);
             const nt_ui_vlist_style_t vstyle = list_style(height);
+            const uint32_t at = s.at.selected != FI_NONE ? vis_nearest(fr, s.at.selected) : 0U; /* no selection: the top */
+            if (s.follow != FOLLOW_NONE && at != FI_NONE) {
+                nt_ui_vlist_reveal(s_ctx, list_id, at, s.follow == FOLLOW_STEP ? NT_UI_REVEAL_NEAREST : NT_UI_REVEAL_CENTER, 3.0F * ROW_H);
+            }
+            s.follow = FOLLOW_NONE;
             const nt_ui_vlist_range_t range = nt_ui_vlist_begin(s_ctx, NULL, list_id, s.vis_count, ROW_H, NT_UI_AXIS_Y, &vstyle,
                                                                 &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(height)}}, .backgroundColor = k_panel});
-            /* Scroll requests wait for a list that exists: on the window's first frame there is none to scroll. */
-            const bool listed = nt_ui_get_bbox(s_ctx, slot_id).found;
             {
-                if (s.follow && listed) {
-                    const uint32_t at = s.at.selected != FI_NONE ? vis_nearest(fr, s.at.selected) : 0U; /* no selection: the top */
-                    const uint32_t half = (uint32_t)(height / ROW_H) / 2U;
-                    /* The rows in full view (the vlist range adds off-screen overscan rows); at the list's ends no margin
-                     * is left to keep. */
-                    const float pos = nt_ui_scroll_pos(s_ctx, list_id).y;
-                    const float scrolled = pos < 0.0F ? -pos : 0.0F;
-                    const uint32_t first = (uint32_t)ceilf(scrolled / ROW_H);
-                    const uint32_t end = (uint32_t)((scrolled + height) / ROW_H);
-                    const uint32_t in_view = end > first ? end - first : 1U;
-                    const uint32_t margin = in_view > 7U ? 3U : (in_view - 1U) / 2U; /* a short list keeps what it can */
-                    const bool top = at >= first + margin || first == 0;
-                    const bool bottom = at + margin < end || end >= s.vis_count;
-                    const bool shown = at == FI_NONE || (top && bottom);
-                    if (!shown) {
-                        nt_ui_scroll_to(s_ctx, list_id, 0.0F, -(float)(at > half ? at - half : 0U) * ROW_H); /* Clay sign: down is negative */
-                    }
-                    s.follow = !shown; /* until the row shows: a list that just appeared may not take the first request */
-                }
                 char buf[640];
                 /* The draw the selected one is compared with, tagged in the gutter. */
                 uint32_t compared = FI_NONE;
@@ -2808,7 +2793,7 @@ static void jump_to_op(int dir, uint32_t lo, uint32_t hi) {
         if (is_op_in(fr, s.vis[k], lo, hi)) {
             s.at.anchor = FI_NONE;
             s.at.selected = s.vis[k];
-            s.follow = true;
+            s.follow = FOLLOW_STEP;
             return;
         }
     }
@@ -2829,7 +2814,7 @@ static void move(int64_t delta) {
     k = k < 0 ? 0 : k;
     k = k >= (int64_t)s.vis_count ? (int64_t)s.vis_count - 1 : k;
     s.at.selected = s.vis[k];
-    s.follow = true;
+    s.follow = FOLLOW_STEP;
 }
 
 static void step_frame(int dir) {

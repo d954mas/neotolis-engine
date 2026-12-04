@@ -197,6 +197,50 @@ static nt_ui_vlist_range_t vlist_frame(nt_ui_axis_t axis, uint32_t count, float 
     return r;
 }
 
+static float vlist_pos(void) {
+    const nt_ui_scroll_state_t *st = (const nt_ui_scroll_state_t *)nt_ui_state_find(s_fx.ctx, VL_ID);
+    return st != NULL ? st->pos[1] : 0.0F;
+}
+
+/* Frames until a default-style ease settles. */
+static void vlist_settle(uint32_t count) {
+    for (int f = 0; f < 120; ++f) {
+        (void)vlist_frame(NT_UI_AXIS_Y, count, 40.0F);
+    }
+}
+
+/* ---- reveal: a row by index, 40 px rows in a 200 px view ---- */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) — inflated by the TEST_ASSERT macro expansion
+static void test_vlist_reveal_row(void) {
+    nt_ui_vlist_reveal(s_fx.ctx, VL_ID, 50U, NT_UI_REVEAL_NEAREST, 0.0F); /* before the list exists */
+    vlist_settle(100U);
+    TEST_ASSERT_TRUE(fabsf(vlist_pos() - -1840.0F) < 0.5F); /* row 50 ends (2040) at the bottom edge */
+    const nt_ui_bbox_t row = nt_ui_get_bbox(s_fx.ctx, nt_ui_vlist_item_id_of(VL_ID, 50U, VL_RING));
+    const nt_ui_bbox_t view = nt_ui_get_bbox(s_fx.ctx, VL_ID);
+    TEST_ASSERT_TRUE(row.found && fabsf((row.y + row.height) - (view.y + view.height)) < 0.5F);
+
+    nt_ui_vlist_reveal(s_fx.ctx, VL_ID, 47U, NT_UI_REVEAL_CENTER, 0.0F); /* shows: stays */
+    vlist_settle(100U);
+    TEST_ASSERT_TRUE(fabsf(vlist_pos() - -1840.0F) < 0.5F);
+    nt_ui_vlist_reveal(s_fx.ctx, VL_ID, 49U, NT_UI_REVEAL_NEAREST, 80.0F); /* within 80 px of the bottom: moves */
+    vlist_settle(100U);
+    TEST_ASSERT_TRUE(fabsf(vlist_pos() - -1880.0F) < 0.5F); /* 49 ends at 2000, 80 px clear: 2080 at the bottom edge */
+    nt_ui_vlist_reveal(s_fx.ctx, VL_ID, 10U, NT_UI_REVEAL_CENTER, 0.0F);
+    vlist_settle(100U);
+    TEST_ASSERT_TRUE(fabsf(vlist_pos() - -320.0F) < 0.5F);                 /* row 10 (400..440) centered */
+    nt_ui_vlist_reveal(s_fx.ctx, VL_ID, 500U, NT_UI_REVEAL_NEAREST, 0.0F); /* past the end: the last row */
+    vlist_settle(100U);
+    TEST_ASSERT_TRUE(fabsf(vlist_pos() - -3800.0F) < 0.5F);
+}
+
+/* A row reveal asked with the frame that grows the list lands on the row: rows need no layout. */
+static void test_vlist_reveal_grown_list(void) {
+    vlist_settle(10U);
+    nt_ui_vlist_reveal(s_fx.ctx, VL_ID, 80U, NT_UI_REVEAL_NEAREST, 0.0F);
+    vlist_settle(100U);
+    TEST_ASSERT_TRUE(fabsf(vlist_pos() - -3040.0F) < 0.5F); /* row 80 ends (3240) at the bottom edge */
+}
+
 /* ---- (e) both axes: the layout direction follows the axis ---- */
 static void test_vlist_axis_y_layout(void) {
     /* Y list: consecutive rows stack on Y (same X). */
@@ -479,6 +523,8 @@ int main(void) {
     RUN_TEST(test_vlist_axis_y_layout);
     RUN_TEST(test_vlist_axis_x_layout);
     RUN_TEST(test_vlist_spacer_content_size);
+    RUN_TEST(test_vlist_reveal_row);
+    RUN_TEST(test_vlist_reveal_grown_list);
     RUN_TEST(test_vlist_spacer_content_size_x);
     RUN_TEST(test_vlist_gap_renders);
     RUN_TEST(test_vlist_max_gap_renders);

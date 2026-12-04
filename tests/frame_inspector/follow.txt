@@ -1,6 +1,27 @@
-# One capture opened twice: frames 0 and 1 have the same rows. Back to a row of another frame shows the row, even
-# when the list stood where that row would show.
+# One capture opened twice: frames 0 and 1 have the same rows.
+# A step scrolls the list the least that keeps 3 rows clear past the selection (36 rows show): @40 puts @43 at the
+# bottom edge and keeps the top rows a centered @40 would hide.
 click raw
+key home
+key pgdn
+expect selected=@30
+see @0
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+expect selected=@40
+see @43
+absent @45
+see @9
+absent @7
+# Back to a row of another frame shows the row, even when the list stood where that row would show.
 key end
 expect frame=0 view=raw selected=@713
 key ctrl+right

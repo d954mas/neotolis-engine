@@ -772,8 +772,118 @@ static void scrollbar_emit_axis(nt_ui_context_t *ctx, uint32_t scroll_id, int ax
     }
 }
 
+// #region reveal
+/* Reveal math on one axis: `pos` while the span [lo, lo + len) shows with `margin` clear of both edges, else the
+ * offset that shows it nearest or centered, inside the content. The margin shrinks to half the room the view has
+ * around the span; a span longer than the view shows its start. */
+static float reveal_offset(float pos, float view, float content, float lo, float len, nt_ui_reveal_t align, float margin) {
+    const float room = (view - len) * 0.5F;
+    const float m = fminf(margin, fmaxf(room, 0.0F));
+    float at = -pos; /* the distance scrolled */
+    if (lo - m >= at && lo + len + m <= at + view) {
+        return pos;
+    }
+    if (len > view) {
+        at = lo;
+    } else if (align == NT_UI_REVEAL_CENTER) {
+        at = lo + ((len - view) * 0.5F);
+    } else {
+        at = lo - m < at ? lo - m : lo + len + m - view;
+    }
+    return -nt_ui_clampf(at, 0.0F, content > view ? content - view : 0.0F);
+}
+
+static nt_ui_scroll_state_t *scroll_cell(nt_ui_context_t *ctx, uint32_t id) {
+    const bool fresh_state = nt_ui_state_find(ctx, id) == NULL;
+    nt_ui_scroll_state_t *s = nt_ui_state(ctx, id, (uint32_t)sizeof *s, NT_UI_SCROLL_TAG);
+    NT_ASSERT(s != NULL && "nt_ui_scroll: state pool returned NULL");
+    if (fresh_state) {
+        s->idle = NT_UI_SCROLL_BORN_IDLE; /* born idle: AUTO_HIDE bar starts hidden, no frame-1 flash (any activity resets to 0) */
+    }
+    return s;
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) — inflated by the NT_ASSERT macro expansion
+void nt_ui_internal_scroll_reveal(nt_ui_context_t *ctx, uint32_t id, uint32_t what, bool row, nt_ui_reveal_t align, float margin) {
+    NT_ASSERT(ctx != NULL && "nt_ui_scroll_reveal: ctx must be non-NULL");
+    NT_ASSERT(id != 0U && "nt_ui_scroll_reveal: id must be non-zero");
+    NT_ASSERT((align == NT_UI_REVEAL_NEAREST || align == NT_UI_REVEAL_CENTER) && "nt_ui_scroll_reveal: align must be an nt_ui_reveal_t");
+    NT_ASSERT(isfinite(margin) && margin >= 0.0F && "nt_ui_scroll_reveal: margin must be finite >= 0");
+    nt_ui_scroll_state_t *s = scroll_cell(ctx, id);
+    s->reveal = what;
+    s->reveal_margin = margin;
+    s->reveal_align = (uint8_t)align;
+    s->flags = (uint8_t)((s->flags & ~(NT_UI_SCROLL_FLAG_REVEAL | NT_UI_SCROLL_FLAG_REVEAL_ROW)) | (row ? NT_UI_SCROLL_FLAG_REVEAL_ROW : NT_UI_SCROLL_FLAG_REVEAL));
+}
+
+void nt_ui_scroll_reveal(nt_ui_context_t *ctx, uint32_t id, uint32_t element_id, nt_ui_reveal_t align, float margin) {
+    NT_ASSERT(element_id != 0U && "nt_ui_scroll_reveal: element_id must be non-zero");
+    nt_ui_internal_scroll_reveal(ctx, id, element_id, false, align, margin);
+}
+
+/* A waiting reveal, against last frame's layout (a vlist's rows against this frame's count): aims the target at
+ * the item and ends once the item shows from where the container is headed. Waits while the container or the
+ * element has no layout. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void scroll_reveal_apply(nt_ui_scroll_state_t *s, const nt_ui_scroll_style_t *style, const Clay_ElementData *cbb, const float content[2], const float container[2],
+                                const nt_ui_scroll_rows_t *rows) {
+    const bool row = (s->flags & NT_UI_SCROLL_FLAG_REVEAL_ROW) != 0U;
+    float lo[2] = {0.0F, 0.0F};
+    float len[2] = {0.0F, 0.0F};
+    float extent[2] = {content[0], content[1]};
+    bool axes[2] = {style->scroll_x, style->scroll_y};
+    if (row) {
+        NT_ASSERT(rows != NULL && "nt_ui_vlist_reveal: id is a scroll, not a vlist");
+        if (rows->count == 0U) {
+            s->flags &= (uint8_t)~NT_UI_SCROLL_FLAG_REVEAL_ROW; /* no row to show */
+            return;
+        }
+        const uint32_t r = s->reveal < rows->count ? s->reveal : rows->count - 1U;
+        const int a = rows->axis;
+        lo[a] = rows->lead + ((float)r * rows->stride);
+        len[a] = rows->extent;
+        extent[a] = rows->content;
+        axes[1 - a] = false;
+    } else {
+        const Clay_ElementData el = Clay_GetElementData((Clay_ElementId){.id = s->reveal});
+        if (!el.found || !cbb->found) {
+            return;
+        }
+        lo[0] = el.boundingBox.x - cbb->boundingBox.x - s->pos[0]; /* content space: the layout ran at pos */
+        lo[1] = el.boundingBox.y - cbb->boundingBox.y - s->pos[1];
+        len[0] = el.boundingBox.width;
+        len[1] = el.boundingBox.height;
+    }
+    bool shows = true;
+    for (int a = 0; a < 2; ++a) {
+        if (!axes[a]) {
+            continue;
+        }
+        if (!(container[a] > 0.0F)) {
+            return; /* not laid out yet */
+        }
+        const float from = (s->flags & NT_UI_SCROLL_FLAG_SCROLL_TO) != 0U ? s->target[a] : s->pos[a];
+        const float to = reveal_offset(from, container[a], extent[a], lo[a], len[a], (nt_ui_reveal_t)s->reveal_align, s->reveal_margin);
+        if (fabsf(to - from) > NT_UI_SCROLL_POS_EPS) {
+            s->target[a] = to;
+            shows = false;
+        }
+    }
+    if (shows) {
+        s->flags &= (uint8_t)~(NT_UI_SCROLL_FLAG_REVEAL | NT_UI_SCROLL_FLAG_REVEAL_ROW);
+    } else {
+        s->flags |= NT_UI_SCROLL_FLAG_SCROLL_TO; /* held: a target the content of last frame clamps is aimed again */
+    }
+}
+// #endregion
+
 void nt_ui_scroll_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t id, const nt_ui_scroll_style_t *style, const Clay_ElementDeclaration *decl) {
+    nt_ui_internal_scroll_begin(ctx, data, id, style, decl, NULL);
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void nt_ui_internal_scroll_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t id, const nt_ui_scroll_style_t *style, const Clay_ElementDeclaration *decl,
+                                 const nt_ui_scroll_rows_t *rows) {
     NT_ASSERT(ctx != NULL && "nt_ui_scroll_begin: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_scroll_begin: must be called between nt_ui_begin and nt_ui_end on the active ctx");
     NT_ASSERT(id != 0U && "nt_ui_scroll_begin: id must be non-zero");
@@ -807,12 +917,7 @@ void nt_ui_scroll_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
             ctx->wheel_owner[i][a] = (ctx->wheel_owner[i][a] == id) ? 0U : ctx->wheel_owner[i][a];
         }
     }
-    const bool fresh_state = nt_ui_state_find(ctx, id) == NULL;
-    nt_ui_scroll_state_t *s = nt_ui_state(ctx, id, (uint32_t)sizeof *s, NT_UI_SCROLL_TAG);
-    NT_ASSERT(s != NULL && "nt_ui_scroll_begin: state pool returned NULL");
-    if (fresh_state) {
-        s->idle = NT_UI_SCROLL_BORN_IDLE; /* born idle: AUTO_HIDE bar starts hidden, no frame-1 flash (any activity resets to 0) */
-    }
+    nt_ui_scroll_state_t *s = scroll_cell(ctx, id);
 
     /* Clamp bounds from Clay's post-layout measurement (found==false on frame 1 ->
      * dims 0 -> bounds default to 0, accepted 1-frame lag). */
@@ -828,6 +933,11 @@ void nt_ui_scroll_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     const bool thumb_drag = scrollbar_drive(ctx, id, style, s, content, container, &cbb);
     if (thumb_drag) {
         wheel[s->bar_axis - 1U] = 0.0F; /* the thumb holds this axis */
+    }
+    if (dragging || thumb_drag || wheel[0] != 0.0F || wheel[1] != 0.0F) {
+        s->flags &= (uint8_t)~(NT_UI_SCROLL_FLAG_REVEAL | NT_UI_SCROLL_FLAG_REVEAL_ROW); /* the user's scroll wins */
+    } else if ((s->flags & (NT_UI_SCROLL_FLAG_REVEAL | NT_UI_SCROLL_FLAG_REVEAL_ROW)) != 0U) {
+        scroll_reveal_apply(s, style, &cbb, content, container, rows);
     }
 
     scroll_integrate(s, wheel, ctx->frame_dt, content, container, style, dragging);
@@ -875,12 +985,6 @@ void nt_ui_scroll_to(nt_ui_context_t *ctx, uint32_t id, float x, float y) {
     s->flags |= NT_UI_SCROLL_FLAG_SCROLL_TO;
 }
 
-Clay_Vector2 nt_ui_scroll_pos(nt_ui_context_t *ctx, uint32_t id) {
-    NT_ASSERT(ctx != NULL && "nt_ui_scroll_pos: ctx must be non-NULL");
-    const nt_ui_scroll_state_t *s = (const nt_ui_scroll_state_t *)nt_ui_state_find(ctx, id);
-    return s != NULL ? (Clay_Vector2){s->pos[0], s->pos[1]} : (Clay_Vector2){0};
-}
-
 /* Lightweight scroll for engine-internal clip panes (inspector) with no widget style / bar. Drives
  * the same integrator + drag gesture as game containers off prev-frame Clay dims: instant wheel,
  * 1:1 pointer/touch drag with friction fling on release, hard edge clamp (no rubber/bounce).
@@ -914,5 +1018,6 @@ void nt_ui_scroll_test_integrate(nt_ui_scroll_state_t *s, const float wheel[2], 
     scroll_integrate(s, wheel, dt, content, container, style, dragging);
 }
 float nt_ui_scroll_test_rubber_band(float d, float dim) { return nt_ui_rubber_band(d, dim, 0.55F); }
+float nt_ui_scroll_test_reveal(float pos, float view, float content, float lo, float len, nt_ui_reveal_t align, float margin) { return reveal_offset(pos, view, content, lo, len, align, margin); }
 uint32_t nt_ui_scroll_test_bar_id(uint32_t scroll_id, int axis) { return scrollbar_id(scroll_id, axis); }
 #endif

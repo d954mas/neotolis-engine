@@ -643,7 +643,7 @@ mapping flip sign. The four-behavior feel model lives in `nt_ui_scroll_style_t`
 tunables: momentum/fling (exponential velocity decay by `friction`), overscroll
 rubber-band + critically-damped bounce-back (`rubber_band_c` / `bounce_speed`),
 smooth wheel (ease toward target by `wheel_ease_speed`, 0 = instant, no teleport),
-and animated `nt_ui_scroll_to`; `nt_ui_scroll_pos` reads the offset shown (a virtual list's too, by its id). Release-fling velocity is tracked over a time window,
+and animated `nt_ui_scroll_to`. Release-fling velocity is tracked over a time window,
 not a per-frame delta: a moving frame blends toward the
 instantaneous sample, a zero-delta frame decays toward 0, so a fling survives pointer
 events arriving slower than the render loop instead of depending on release-frame parity.
@@ -715,6 +715,21 @@ thin bar gets a wider touch target from the style's `bar_hit_pad` (default 12, a
 "Scissor limitation" note below still holds (AABB clip of a rotated scroll
 container is unchanged).
 
+**Reveal.** `nt_ui_scroll_reveal(ctx, id, element_id, align, margin)` scrolls a container so an
+element declared inside it shows whole with `margin` px clear of each edge, on the axes the
+container scrolls (browser `scrollIntoView` with `scroll-margin`, Qt `ScrollHint`, Unreal
+`ScrollWidgetIntoView`). `NT_UI_REVEAL_NEAREST` scrolls the least that shows it, for keyboard
+steps; `NT_UI_REVEAL_CENTER` centers it, for jumps. Either leaves an element that already shows,
+margin included, where it is. The margin shrinks to half the room the view has around the element,
+so a short view centers it instead; an element longer than the view shows its start; the offset
+stays inside the content. The request rides the container's state cell (no new storage) and is
+resolved in `nt_ui_scroll_begin` against last frame's layout, as the clamp dims are: a container or
+an element declared for the first time shows from the next frame, so a caller never retries. It
+eases like `nt_ui_scroll_to` and holds until the element shows from where the container is headed,
+which re-aims a target the content of last frame clamped. A newer reveal replaces it; a drag, a
+thumb or a wheel on the container drops it, so the user's scroll wins. It may be called any time,
+before the container's first declaration too.
+
 ## Virtual list
 
 `nt_ui_vlist_begin` / `nt_ui_vlist_end` is a code-first virtualized-list
@@ -733,6 +748,13 @@ id — transient UI state (hover/press) follows the slot, standard IM virtualiza
 default, X). The general `nt_ui_child_id(parent_id, "label")` helper derives a per-widget id from a
 parent scope + a string label (fmix-folded, never 0), so game code derives child ids without
 inventing numeric salts.
+
+`nt_ui_vlist_reveal(ctx, id, index, align, margin)` reveals a row by index under the same rules
+(see "Reveal"). A row needs no layout: its span is `padding + index × (item_extent + gap)` along
+the axis against this frame's `count`, so a request before `nt_ui_vlist_begin` is aimed the same
+frame, a list whose count just grew lands on the row as its content grows, and an index past the
+end shows the last row. A row
+reveal on a plain scroll container asserts.
 
 `style.gap` must be finite and in `[0, UINT16_MAX]`; invalid values assert
 before the scroll opens. Its fractional part is discarded once, and the same

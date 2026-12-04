@@ -106,7 +106,16 @@ nt_ui_vlist_range_t nt_ui_vlist_begin(nt_ui_context_t *ctx, const nt_ui_element_
     Clay_ElementDeclaration sd = (decl != NULL) ? *decl : (Clay_ElementDeclaration){0};
     sd.layout.layoutDirection = (axis == NT_UI_AXIS_X) ? CLAY_LEFT_TO_RIGHT : CLAY_TOP_TO_BOTTOM;
     sd.layout.childGap = gap_px; /* vlist owns inter-row spacing — renders the gap the stride alone can't */
-    nt_ui_scroll_begin(ctx, data, id, &ss, &sd);
+    const Clay_Padding pad = sd.layout.padding;
+    const float lead_pad = (float)((axis == NT_UI_AXIS_X) ? pad.left : pad.top);
+    const float rows_len = (count > 0U) ? (((float)count * safe_extent) - gap) : 0.0F;
+    const nt_ui_scroll_rows_t rows = {.count = count,
+                                      .stride = safe_extent,
+                                      .extent = item_extent,
+                                      .lead = lead_pad,
+                                      .content = lead_pad + rows_len + (float)((axis == NT_UI_AXIS_X) ? pad.right : pad.bottom),
+                                      .axis = (axis == NT_UI_AXIS_X) ? 0U : 1U};
+    nt_ui_internal_scroll_begin(ctx, data, id, &ss, &sd, &rows);
 
     /* Viewport at a 1-frame lag (prev-frame bbox); 0 on frame 1 -> a safe small default window. The
      * scroll pos is THIS frame's (post-integrate) so the window tracks the clip childOffset. */
@@ -156,6 +165,8 @@ void nt_ui_vlist_end(nt_ui_context_t *ctx) {
     nt_ui_scroll_end(ctx);
     ctx->pending_vlist.active = false;
 }
+
+void nt_ui_vlist_reveal(nt_ui_context_t *ctx, uint32_t id, uint32_t index, nt_ui_reveal_t align, float margin) { nt_ui_internal_scroll_reveal(ctx, id, index, true, align, margin); }
 
 uint32_t nt_ui_vlist_item_id(nt_ui_context_t *ctx, uint32_t index) {
     NT_ASSERT(ctx != NULL && "nt_ui_vlist_item_id: ctx must be non-NULL");
