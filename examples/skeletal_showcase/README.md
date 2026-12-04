@@ -25,7 +25,7 @@ cmake --build --preset wasm-debug --target skeletal_showcase
 ```
 
 The scene list contains `Skeleton & Pose`, `Skinned Meshes`, `Order &
-Instancing`, `Mixing & Crossfades` and `Stress`. The top selector selects a
+Instancing`, `Mixing & Crossfades`, `Baked Crowd` and `Stress`. The top selector selects a
 scene; the right panel holds the scene's controls. Stage
 orbit is owned by the shell: drag with the left mouse button inside the stage,
 drag with the right mouse button to pan, and use the wheel to zoom. UI controls
@@ -219,8 +219,10 @@ It does not test transitions between two `nt_gfx_begin_pass` calls. Both draws
 reuse one palette upload. Per-pass counters show measured draw calls and
 instances plus the expected count for that completed frame, excluding UI.
 
-The shared dynamic palette texture is 2048 by 64 RGBA32F texels (2.0 MiB CPU
-staging + 2.0 MiB GPU texture = 4.0 MiB total). Each 21-joint humanoid palette uses 63 texels
+The shared dynamic palette texture is 2048 by 256 RGBA32F texels (8.0 MiB CPU
+staging + 8.0 MiB GPU texture = 16.0 MiB total; sized for 2,048 two-binding
+Knight characters in `Stress`, while `nt_skeletal_gpu_flush` uploads only the
+occupied rows). Each 21-joint humanoid palette uses 63 texels
 (1008 useful bytes), so 32 palettes fit in one row (`ceil(N / 32) * 32768`
 upload bytes for N independent palettes). Both views together draw 2N instances.
 
@@ -271,43 +273,87 @@ while removing authored non-root translations and scale channels;
 that changes non-root translation or local scale cannot reuse this bound
 without a game-supplied radius or disabled culling.
 
-## Stress
+## Baked Crowd
 
-Initial CPU-path stress scene (#487) for the imported two-binding KayKit Knight
-character (41 joints, 2 `NSKN` bindings on 1 `NSKL` pose, 8 skinned meshes =
-4,276 vertices / 14,136 indices per character). Baked crowds are added later in
-#479.
+Demonstrates runtime-baked GPU crowds (`nt_skeletal_bank`), live
+`RGBA16F` ↔ `RGBA32F` rebaking, and explicit `Baked ↔ CPU` switching on the
+full imported KayKit Knight character (41 joints, 2 `NSKN` bindings `body` +
+`clothes`, 8 skinned meshes, all 7 clips baked into one bank per binding).
+
+This scene exercises the ECS `skin_comp` + `nt_skinned_mesh_renderer_draw_list`
+path (one `skin_comp` per mesh entity, refreshed every frame before list
+submission). For production multi-mesh characters or large crowds, see `Stress`
+below for the direct `nt_mesh_renderer_draw_skinned` pattern.
 
 Controls:
 
-- `Characters` (`1..512`, default 100): active prefix of preallocated 8-mesh
-  characters; each visible character advances its own `Knight Run` track,
-  evaluates one pose (`sample → FK`), and builds two palettes (body + clothes)
-  into the shared `2048 × 64` RGBA32F dynamic palette texture (16 palettes/row →
-  1,024 palettes max = 512 two-binding characters).
+- `NPCs` (`1..256`, default `36` in a `6×6` square grid): active prefix of
+  preallocated NPCs using a contiguous SoA `tracks[]` array.
+- `Path`: `Baked` / `CPU` / `Mixed 50/50` — explicit hard switch preserving
+  clip, track phase, and world TRS with zero material changes and zero
+  allocations. When all visible NPCs are baked, `nt_skeletal_gpu` is never
+  called (`Palette up: 0.0 KiB`).
+- `Format`: `RGBA16F` (`fp16_tolerance = 0.005F`, `544 KiB`) ↔ `RGBA32F`
+  (`1,088 KiB`), triggering an in-place `nt_skeletal_bank_bake` (exact 2×
+  texture byte change).
+- `NPC #0 on CPU`: switches only NPC `#0` to the CPU dynamic palette path while
+  the rest of the crowd stays baked in the same scene.
+- `Radius culling` and `Pause`: frustum sphere culling and freeze-frame toggle
+  for comparing `Baked ↔ CPU` or `RGBA16F ↔ RGBA32F` on the same pose.
+
+Edge-case coverage (two-bank A/B/A batch splits + surface-sampler reapply,
+row-crossing frames, `sample_count == 1` clips, reverse wrap, nearest-frame
+LOD, and same-bank baked crossfade) lives in the real-GL native integration
+suite [test_skeletal_bank_native.c](../../tests/unit/test_skeletal_bank_native.c),
+keeping the interactive `Baked Crowd` controls focused on the game pattern.
+`baked_snap_nearest` (7 lines) stays in game code (used by `Stress` Nearest
+LOD) rather than `nt_deformation_binding.h`.
+
+## Stress
+
+CPU-path (#487) and baked-crowd (#479) stress scene for the imported two-binding
+KayKit Knight character (41 joints, 2 `NSKN` bindings on 1 `NSKL` pose, 8
+skinned meshes = 4,276 vertices / 14,136 indices per character), using direct
+instanced submission (`nt_mesh_renderer_draw_skinned` over two shared
+`nt_gfx_frame_alloc` instance blocks — one for the 6 body meshes, one for the 2
+clothes meshes).
+
+Controls:
+
+- `Path`: `CPU` (`1..2048` chars, backed by the shared `2048 × 256` RGBA32F
+  dynamic palette texture = 4,096 palettes; `flush` uploads only the occupied
+  rows), `Baked FP32` (`1..2048` chars, 2 banks = `1,088 KiB`), or `Baked FP16`
+  (`1..2048` chars, 2 banks = `544 KiB`).
+- `Nearest LOD` (baked modes): `Off (24-fetch)`, `Far half (mixed)` (near half
+  24-fetch, far half snapped to 12-fetch), or `All (12-fetch)`.
+- `Characters` slider + exact preset buttons (`100 / 256 / 512 / 1024 / 1536 /
+  2048`, available in both CPU and Baked modes for 1:1 comparison): active
+  prefix of preallocated 8-mesh characters; grid width scales automatically
+  (`16` cols for `≤ 512`, `32` for `≤ 1024`, `48` for `≤ 2048`).
 - `Passes` (`1..3`, default 1): submits the same direct-instanced draws P times
-  after a single `nt_skeletal_gpu_flush(&gpu)` to measure multi-pass upload and
-  instance-buffer reuse (all 6 body meshes share one `visible`-instance block
-  and both clothes meshes share a second, packed once via `nt_gfx_frame_alloc`
-  and drawn with `nt_mesh_renderer_draw_skinned` — 64 KiB max vs 768 KiB with
-  per-entity `draw_list_skinned`, cutting vertex-buffer upload bytes by 82% and
-  GL calls by 54% at 3 passes).
+  after a single palette flush (CPU) or zero palette uploads (Baked), reusing
+  both instance blocks across all meshes on each binding and across every pass
+  (cutting vertex-buffer upload bytes by 82% and GL calls by 54% at 3 passes vs
+  per-entity `draw_list_skinned`).
 - `Radius culling`: single-clip frustum sphere test (`(r_joints + max(reach) * s_max)
-  * (1 + 4/255)`) before `sample`/`FK`/`palette` work; culled characters
-  advance only their lightweight track clock.
-- `Pause`: freezes track clocks while keeping draw submission live.
+  * (1 + 4/255)`) before `sample`/`FK`/`palette` or bank lookup; culled
+  characters advance only their lightweight track clock.
+- `Pause` and `16x16 viewport`: freezes track clocks or shrinks the stage
+  viewport to isolate vertex/skinning cost from fragment fill.
 
 Live metrics use existing `nt_time_now()`, `g_nt_gfx.counters`, and
 `nt_gfx_begin_segment` / `nt_gfx_poll_segment_time_ns` (no separate perf
-framework): visible/culled counts, smoothed `Frame` ms/FPS, separate `Sample`,
-`FK`, `Palette + instance packing` (with `ns/j` and `ns/e`), `Flush`,
-`GPU timer` segment time, draws, instances, palette
-count, upload bytes, row occupancy, and resident staging+texture memory. Native
-CLI flags for scripted runs: `--scene stress --frames N --chars C --passes P
---cull 0|1 --viewport-small 0|1` (prints one steady-state summary line including
-`gpu_ms` and collected `gpu_samples` at the end of the `--frames` window, using
-a separate `"stress_skinned_meas"` GPU segment so warm-up queries cannot mix
-into measured averages).
+framework): visible/culled counts, smoothed `Frame` ms/FPS, separate CPU
+(`Sample`, `FK`, `Palette+pack`, `Flush`) or Baked (`Lookup+pack`, `Bank bake`,
+`Fetch 1x / 2x`) timings, `GPU timer` segment time, draws, instances, separated
+`Palette up` vs `Inst up` bytes, and resident staging+texture or bank memory.
+Native CLI flags for scripted runs:
+- `Stress`: `--scene stress --mode cpu|baked-fp32|baked-fp16 --lod off|mixed|all --frames N --chars C --passes P --cull 0|1 --viewport-small 0|1`
+  (prints one steady-state summary line including `gpu_ms` and collected
+  `gpu_samples` at the end of the `--frames` window, using a separate
+  `"stress_skinned_meas"` GPU segment so warm-up queries cannot mix into
+  measured averages).
+- `Baked Crowd`: `--scene baked_crowd [--frames N]` (selects the scene on startup).
 
 ## Shell
 
@@ -412,9 +458,10 @@ document.body.append(image);
 ```
 
 `--target web --web-dir build/examples/skeletal_showcase/wasm-debug` runs it on a
-WebGL2 build through `tools/devapi/launch.py` instead.
-Context-loss restoration is reviewed in code; a full loss/retry run remains
-outside this showcase's evidence.
+WebGL2 build through `tools/devapi/launch.py` instead. Real WebGL2
+`WEBGL_lose_context` → `restoreContext` bank rebake is verified by
+`skeletal_baked_crowd.py` below; full loss/retry across `Skinned Meshes` and
+dynamic CPU palettes remains outside this scenario.
 
 The mixing scene has a parallel reusable scenario. It selects the scene,
 enables source previews, captures all five modes plus the Run-to-Death and
@@ -449,17 +496,24 @@ tolerance 2, max fraction 0.005):
   (`Knight Run` at `t=0.300 s`: `7,823` covered pixels, **0 mismatched**).
   Re-capture on shipped `V1d` (and Fox/CesiumMan/humanoid WebGL2 pairs) remains
   `unverified`.
-- **Stress gfx capture (`ntcapture 4`, 100 chars, 1 pass, native GL & WebGL2, pre-refactor `draw_list_skinned` baseline):**
-  exactly 1 `TEXTURE_UPLOAD` (`2048 × 13` = 416.0 KiB), 1 `TEXTURE_SET`
-  (`count=2`, surface + `u_skin_matrices`), 8 `DRAW_INDEXED_INSTANCED` calls
-  (`instances=100` each, packed at 6,400 B strides = 51,200 B in one frame
-  vertex buffer), zero redundant state churn. After switching `Stress` to
-  direct `nt_mesh_renderer_draw_skinned` (2 shared instance blocks = `12,800 B`
-  at 100 chars, verified via `--frames` `buffer_bytes`/`frame_peak`), a fresh
-  `ntcapture 4` re-capture remains `unverified`.
+- **Stress gfx capture:**
+  - Pre-refactor `draw_list_skinned` CPU baseline (`ntcapture 4`, 100 chars, 1 pass, native GL & WebGL2):
+    exactly 1 `TEXTURE_UPLOAD` (`2048 × 13` = 416.0 KiB), 1 `TEXTURE_SET`
+    (`count=2`, surface + `u_skin_matrices`), 8 `DRAW_INDEXED_INSTANCED` calls
+    (`instances=100` each, packed at 6,400 B strides = 51,200 B in one frame
+    vertex buffer), zero redundant state churn.
+  - Direct `nt_mesh_renderer_draw_skinned` Baked FP16 (`ntcapture 5`, 512 chars, 1 pass, native GL, #479):
+    **0 `TEXTURE_UPLOAD`** (`0 B` palette upload), 2 bank textures bound (`body_bank` across 6 meshes, `clothes_bank` across 2 meshes), and **8 `DRAW_INDEXED_INSTANCED`** calls (`instances=512` each = 4,096 instances total). A fresh `ntcapture` re-capture of the direct `draw_skinned` **CPU path** remains `unverified`.
+- **Baked Crowd scenario (`tools/devapi/scenarios/skeletal_baked_crowd.py`, #479):**
+  passed on both **native GL** (`native-debug`) and **WebGL2 Chromium** (`--target web` on `wasm-debug` with ASan+UBSan): verifies 1-bank-per-binding batching (`draws=8/8`, `pal=0`, all 7 Knight clips) on the exact `skeletal_showcase/stage` 3D crop, live `RGBA16F` ↔ `RGBA32F` rebake (exact 2× texture bytes, incremented bake counter `bk`, intact `draws=8/8`), paused non-zero-phase `Path` switches (`Baked → CPU → Mixed 50/50 → Baked`, `pal: 0 → >0 → 0`, exact `t0` preserved and paused Baked vs CPU silhouette IoU > 0.85), single-character `NPC #0 on CPU` override (`draws=16/16`), and on WebGL2 real `WEBGL_lose_context` (`isContextLost() === true` observed → `restoreContext()` → `isContextLost() === false` → incremented post-restore bake counter `bk`, `ready=1`, `draws=8/8`, `pal=0`, non-empty 3D stage).
 
-This covers unlit position deformation and batching; it does not verify
-lighting normals, cloth simulation, or the full context-loss/retry sequence.
+```bash
+python -m tools.devapi.scenarios.skeletal_baked_crowd --host-bin build/examples/skeletal_showcase/native-debug/skeletal_showcase.exe --out build/skeletal-baked-native
+python -m tools.devapi.scenarios.skeletal_baked_crowd --target web --web-dir build/examples/skeletal_showcase/wasm-debug --out build/skeletal-baked-web
+```
+
+This covers unlit position deformation, batching, baked crowds, and WebGL2
+context-loss bank restoration; lighting normals remain outside this showcase.
 
 ## Runtime bank bake measurements (#478)
 
@@ -488,10 +542,10 @@ No allocations occur after `nt_skeletal_bank_bake` frees its single transient st
   `NT_ASSERT_MODE=1` TRAP, `NT_SKELETAL_CHECKS=OFF`), Emscripten 7.0.0 (`-O3`,
   scalar and `-msimd128`), Node v26.13.1, Arm `malioc` v2026.5.0
   (`Mali-G76` r0p0 Bifrost, driver r51p0).
-- **Mobile phone status (`unverified`):** per [measuring performance on phones](../../docs/perf-measurement.md),
-  PC measurements and static `malioc` analysis do not replace sustained ABBA
-  phone runs (FPS/GPU MHz). Phone verification remains `unverified` and is
-  required before any future second-shader decision.
+- **Mobile phone status (verified, #479):** Stage C sustained warm ABBA runs
+  on Huawei P40 (`ANA-NX9`, Kirin 990, Mali-G76 MP16, Chromium 156, vsync-off)
+  are recorded under [Stage C: Mobile phone](#stage-c-mobile-phone-huawei-p40--mali-g76-mp16)
+  below, following [measuring performance on phones](../../docs/perf-measurement.md).
 
 ### Real-kernel CPU and WASM summary
 
@@ -542,9 +596,8 @@ baseline, 180 measured frames after warm-up):
   from `867,200` to `146,480 B` (−83%) (pre-`10b0947fe`, before hiding live HUD
   timing labels under `--frames`), and total GL calls from `263` to `120`
   (−54%), while tiling pose workspaces to 32 characters cut static `.bss` from
-  `2.06 MiB` to `132 KiB`. Re-measuring the 6-row steady-state `Sample/FK/Pal`,
-  `Flush`, `GPU skinned`, and `Frame` timing table above after direct
-  instancing + tiling + `V1d` remains `unverified`.
+  `2.06 MiB` to `132 KiB`. Post-refactor steady-state timings on shipped `V1d`
+  and direct instancing are recorded under [Baked crowd & CPU vs Baked comparison (#479)](#baked-crowd--cpu-vs-baked-comparison-479).
 - **Texture ring finding (deferred to #925):** a prototype 1..3 texture ring
   inside `nt_skeletal_gpu_t` was tested on GPU-bound native OpenGL (`512` chars
   / 3 passes), where `ring=1/2/3` all tracked `gpu_ms` closely due to driver
@@ -561,9 +614,8 @@ skinned vertices across 3 passes; ABBA windows, 30 warm-up + 30 measured frames
 per window; vertex-bound verified by `16×16` vs full viewport and `p=1/2/3`
 linear scaling). The shipped
 shader (`V1d`) refactors the same single-program `alpha == 0` fast path into
-bilinear 3-`vec4` row accumulation and is verified statically on Mali-G76 via
-`malioc` and functionally via native GL tests; dynamic ABBA re-measurement of
-`V1d` remains `unverified`:
+bilinear 3-`vec4` row accumulation; see Stage A/B/C below for dynamic `V1d`
+measurements across PC native GL, Intel UHD WebGL2, and Huawei P40 Mali-G76:
 
 - `V0`: branch-free 2-fetch (always reads `a_skin_frames.xy` and `.zw`, lerps by `a_skin_alpha`).
 - `V1`: single program with `if (a_skin_alpha == 0.0)` around the 4-joint `mat4x3` blend (12 fetches on `alpha == 0`, 24 fetches on `alpha != 0`).
@@ -578,10 +630,10 @@ bilinear 3-`vec4` row accumulation and is verified statically on Mali-G76 via
 | `V0` (2-fetch) | 64 (50%) | 0 B | `9.30 / 8.00 / 12.00` (`T=12.0`) | `9.30 / 8.00 / 12.00` (`T=12.0`) | 0 `if`, `textures2D[].Load()` |
 | `V1` (`if alpha==0`) | 64 (50%) | 8 B | `5.63 / 8.00 / 6.00` (`LS=8.0`, −33%) | `9.47 / 12.00 / 12.00` (`LS,T=12.0`) | preserves `if (_a_skin_alpha == 0.0)` |
 | `V1b` (factored) | 64 (50%) | 4 B | `5.63 / 10.00 / 6.00` (`LS=10.0`, −17%) | `9.47 / 12.00 / 12.00` (`LS,T=12.0`) | preserves `if (_a_skin_alpha == 0.0)` |
-| **`V1d` (3-`vec4`, shipped)** | **64 (50%)** | **0 B** | **`5.53 / 8.00 / 6.00` (`LS=8.0`, −33%)** | **`8.50 / 8.00 / 12.00` (`T=12.0`)** | `unverified` (not run in `WEBGL_debug_shaders`) |
+| **`V1d` (3-`vec4`, shipped)** | **64 (50%)** | **0 B** | **`5.53 / 8.00 / 6.00` (`LS=8.0`, −33%)** | **`8.50 / 8.00 / 12.00` (`T=12.0`)** | **preserves `if ((_a_skin_alpha != 0.0))` around 2nd 12-`Load()` call (#479)** |
 | `V2` (1-fetch) | 64 (50%) | 0 B | `5.37 / 7.00 / 6.00` (`LS=7.0`, −42%) | `5.37 / 7.00 / 6.00` (`LS=7.0`) | 0 `if`, `textures2D[].Load()` |
 
-**Pre-`V1d` dynamic ABBA medians (`V0`/`V1`/`V1b`/`V2` only, 3 passes, 6.57M skinned vertices/frame; RTX 4080 = `GL_TIME_ELAPSED` GPU segment, Intel UHD WebGL2 = `requestAnimationFrame` wall frame time; dynamic ABBA of shipped `V1d` is `unverified`):**
+**Pre-`V1d` dynamic ABBA medians (`V0`/`V1`/`V1b`/`V2` only, 3 passes, 6.57M skinned vertices/frame; RTX 4080 = `GL_TIME_ELAPSED` GPU segment, Intel UHD WebGL2 = `requestAnimationFrame` wall frame time; shipped `V1d` dynamic results are in Stage A/B/C below):**
 
 | Regime (viewport) | RTX 4080 GL `V0` (GPU) | RTX 4080 GL `V1` (GPU) | RTX 4080 GL `V2` (GPU) | Intel UHD WebGL2 `V0` (wall) | Intel UHD WebGL2 `V1` (wall) | Intel UHD WebGL2 `V1b` (wall) | Intel UHD WebGL2 `V2` (wall) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -591,15 +643,19 @@ bilinear 3-`vec4` row accumulation and is verified statically on Mali-G76 via
 | `mixed 50/50` (`16×16`) | 1.456 ms | 1.468 ms (+0.8%) | — | 22.10 ms | **17.55 ms (−20.6%)** | 17.85 ms (−19.2%) | — |
 
 - **Decision:** ship **`V1d`** inside the single `assets/shaders/common/skin.glsl`
-  program; do **not** add a second 1-fetch program (`V2`) yet. `V1d` keeps the
+  program; do **not** add a second 1-fetch program (`V2`). `V1d` keeps the
   single-program ABI with zero pipeline/material split and is verified statically
   on Arm `malioc` Mali-G76 with `0 B` stack spill (`5.53/8.00/6.00` shortest and
   `8.50/8.00/12.00` longest `A/LS/T` cycles, vs `8 B` spill and `LS=12.0` on
-  `V1`) and functionally via native GL tests. Dynamic desktop/WebGL2 ABBA runs
-  of `V1d`, ANGLE HLSL lowering, and sustained mobile-phone runs remain
-  `unverified`. Re-open a dedicated 1-fetch program only if a sustained
-  mobile-phone ABBA run measures **> 10% skinned-pass AND > 0.5 ms absolute**
-  loss of `V1d` versus `V2`.
+  `V1`), functionally via native GL tests (plus WebGL2 DevAPI smoke), in
+  `WEBGL_debug_shaders` ANGLE D3D11 HLSL lowering (branch preserved),
+  dynamically in PC native GL and Intel UHD WebGL2 ABBA runs (`-23.5%` frame
+  time on `alpha == 0`), and in warm sustained Huawei P40 / Mali-G76 MP16 ABBA
+  runs (#479, see Stage C below: `11.20` vs `11.11 FPS/100MHz` for 24-fetch vs
+  12-fetch — vertex-bound proxy confirming negligible fetch overhead — and
+  `+6.9%` over CPU at `10.48 FPS/100MHz`, so a dedicated 1-fetch `V2` program
+  is not warranted; strict `V1d` vs `V2` branch-only A/B on Mali remains
+  unmeasured).
 
 ### Extended real-GPU `nt_skeletal_bank_bake` and WASM memory HWM
 
@@ -650,3 +706,145 @@ on `996206058` (`libnt_skeletal.a` 6,045 B excluding `--gc-sections`-stripped
 `libnt_skeletal_gpu.a` 1,096 B, `libnt_skin_comp.a` 529 B) is unchanged for
 the five skeletal/component libraries; `nt_mesh_renderer` and additive
 `nt_skinned_mesh_renderer` now split the renderer across two archives.
+
+## Baked crowd & CPU vs Baked comparison (#479)
+
+All Stage A and Stage B runs below exercise the **shipped `V1d` shader** and
+direct `nt_mesh_renderer_draw_skinned` submission on the imported two-binding
+KayKit Knight (`41J`, 2 bindings, 8 skinned meshes = 4,276 vertices / 14,136
+indices per character, `--cull 0`). Per-frame **palette uploads** and
+**instance-buffer uploads** are reported separately.
+
+### Stage A: PC Native GL (`native-release` + `NT_GFX_GPU_TIMING_ENABLED=ON`, RTX 4080)
+
+180 measured frames after warm-up (`--frames 180 --cull 0`). Note: the `100`–`512`
+and `4,096`-char rows below were measured on the pre-unification `2048 × 64`
+CPU pool (`4.0 MiB` resident, `512` CPU cap) with a temporary `4,096` baked cap
+before unifying both paths at `2,048` characters (`2048 × 256` = `16.0 MiB`
+resident); `nt_skeletal_gpu_flush` uploads only occupied rows, so per-frame
+upload bytes at `100`–`512` are identical on the unified `2,048` build.
+
+| Workload (`Chars × Passes`, vp) | Path / LOD | CPU Frame | Skeletal prep | Flush | GPU skinned | Palette up / Inst up | Resident skin mem |
+| :--- | :--- | ---: | :--- | ---: | ---: | ---: | ---: |
+| `100 × 1` (full) | CPU | 0.180 ms | 2.2 / 10.6 / 2.9 ns | 0.015 ms | 0.122 ms | 416 / 12.5 KiB | 4.0 MiB (pre-unify) |
+| `100 × 1` (full) | Baked FP16 (24-fetch) | 0.088 ms | 12.2 ns/c (0.001 ms) | 0 | 0.105 ms | 0 / 12.5 KiB | 544 KiB (0 CPU) |
+| `100 × 1` (full) | Baked FP16 All-LOD (12-fetch) | 0.087 ms | 12.4 ns/c (0.001 ms) | 0 | 0.090 ms | 0 / 12.5 KiB | 544 KiB (0 CPU) |
+| `256 × 1` (full) | CPU | 0.691 ms | 2.2 / 10.6 / 2.9 ns | 0.421 ms | 0.330 ms | 1,024 / 32.0 KiB | 4.0 MiB (pre-unify) |
+| `256 × 1` (full) | Baked FP16 (24-fetch) | 0.093 ms | 14.3 ns/c (0.004 ms) | 0 | 0.233 ms | 0 / 32.0 KiB | 544 KiB (0 CPU) |
+| `256 × 1` (full) | Baked FP16 All-LOD (12-fetch) | 0.096 ms | 13.7 ns/c (0.004 ms) | 0 | 0.225 ms | 0 / 32.0 KiB | 544 KiB (0 CPU) |
+| `512 × 1` (full) | CPU | 1.058 ms | 2.20 / 10.59 / 2.89 ns | 0.596 ms | 0.578 ms | 2,048 / 64.0 KiB | 4.0 MiB (pre-unify) |
+| `512 × 1` (full) | Baked FP32 (24-fetch) | 0.105 ms | 10.0 ns/c (0.005 ms) | 0 | 0.609 ms | 0 / 64.0 KiB | 1,088 KiB (0 CPU) |
+| `512 × 1` (full) | Baked FP16 (24-fetch) | 0.105 ms | 11.3 ns/c (0.006 ms) | 0 | 0.605 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
+| `512 × 1` (full) | Baked FP16 Mixed (50/50) | 0.109 ms | 10.8 ns/c (0.006 ms) | 0 | 0.566 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
+| `512 × 1` (full) | Baked FP16 All-LOD (12-fetch) | 0.111 ms | 11.4 ns/c (0.006 ms) | 0 | 0.573 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
+| `512 × 3` (full / `16×16`) | CPU | 1.938 / 2.021 ms | 2.2 / 10.6 / 2.9 ns | 1.453 / 1.469 ms | 1.408 / 1.598 ms | 2,048 / 64.0 KiB | 4.0 MiB (pre-unify) |
+| `512 × 3` (full / `16×16`) | Baked FP32 (24-fetch) | 0.163 / 0.154 ms | ~11 ns/c (0.006 ms) | 0 | 1.603 / 1.512 ms | 0 / 64.0 KiB | 1,088 KiB (0 CPU) |
+| `512 × 3` (full / `16×16`) | Baked FP16 (24-fetch) | 0.164 / 0.158 ms | ~11 ns/c (0.006 ms) | 0 | 1.569 / 1.570 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
+| `512 × 3` (full / `16×16`) | Baked FP16 Mixed (50/50) | 0.160 / 0.152 ms | ~11 ns/c (0.006 ms) | 0 | 1.553 / 1.442 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
+| `512 × 3` (full / `16×16`) | Baked FP16 All-LOD (12-fetch) | 0.155 / 0.165 ms | ~11 ns/c (0.006 ms) | 0 | 1.577 / 1.580 ms | 0 / 64.0 KiB | 544 KiB (0 CPU) |
+| `2,048 × 1` (unified build, 30f) | CPU | 4.642 ms | 3.22 / 14.99 / 4.52 ns | 2.184 ms | n/a (timer off) | **8,192** / 256 KiB | 16.0 MiB (CPU+GPU) |
+| `2,048 × 1` (unified build, 30f) | Baked FP16 (24-fetch) | **0.149 ms** (31×) | 14.2 ns/c (0.029 ms) | 0 | n/a (timer off) | **0** / 256 KiB | 544 KiB (0 CPU) |
+
+High-count Baked FP16 scaling (1 pass, full viewport, `--cull 0`, RTX 4080; `4,096` row measured on pre-unification `4,096`-cap build):
+
+| Chars | Draws | Instances | Skinned verts | LOD | CPU Frame | Lookup+pack | GPU skinned | Palette up / Inst up |
+| ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: | ---: |
+| 1,024 | 8 | 8,192 | 4.38M | Off (24-fetch) / All (12-fetch) | 0.141 / 0.193 ms | 12.1 / 16.5 ns/c | 1.159 / 1.095 ms | 0 / 128 KiB |
+| 2,048 | 8 | 16,384 | 8.76M | Off (24-fetch) / All (12-fetch) | 0.232 / 0.209 ms | ~13 ns/c | 2.029 / 2.041 ms | 0 / 256 KiB |
+| 4,096* | 8 | 32,768 | 17.51M | Off (24-fetch) / All (12-fetch) | 0.422 / 0.381 ms | 14.7 / 15.1 ns/c (0.060 ms) | 4.321 / 4.122 ms | 0 / 512 KiB |
+
+### Stage B: PC WebGL2 (`wasm-release`, Intel UHD `0x0000A788` ANGLE D3D11 `vs_5_0`/`ps_5_0`)
+
+Sustained `requestAnimationFrame` wall frame time (`--disable-gpu-vsync`, 60 warm-up + 120 measured frames per window, ABBA forward + reverse order at `512 × 3`, `--cull 0`; measured on the pre-unification `2048 × 64` / `4,096`-cap build):
+
+| Workload (`Chars × Passes`) | Path / LOD | Mean wall ms (ABBA fwd / rev) | FPS | WASM CPU skeletal prep | Palette up / Inst up | Resident skin mem |
+| :--- | :--- | ---: | ---: | :--- | ---: | ---: |
+| `512 × 1` (full) | CPU | 7.22 ms | 138.5 | 0.755 ms (`0.060 + 0.270 + 0.340 + 0.085`) | 2,048 / 64 KiB | 4.0 MiB (pre-unify) |
+| `512 × 1` (full) | Baked FP32 (24-fetch) | 9.42 ms | 106.2 | 0.015 ms (29 ns/c) | 0 / 64 KiB | 1,088 KiB |
+| `512 × 1` (full) | Baked FP16 (24-fetch) | 6.27 ms | 159.5 | 0.005 ms (10 ns/c) | 0 / 64 KiB | 544 KiB |
+| `512 × 1` (full) | Baked FP16 Mixed (50/50) | 5.79 ms | 172.8 | 0.010 ms (20 ns/c) | 0 / 64 KiB | 544 KiB |
+| `512 × 1` (full) | Baked FP16 All-LOD (12-fetch) | **5.04 ms** | **198.3** | 0.015 ms (29 ns/c) | 0 / 64 KiB | 544 KiB |
+| `512 × 3` (full, ABBA) | CPU | **15.10 ms** (`15.30 / 14.89`) | 66.2 | ~0.680 ms (`sample+FK+pal+flush`) | 2,048 / 64 KiB | 4.0 MiB (pre-unify) |
+| `512 × 3` (full, ABBA) | Baked FP32 (24-fetch) | 18.52 ms (`19.29 / 17.75`) | 54.0 | 0.012 ms | 0 / 64 KiB | 1,088 KiB |
+| `512 × 3` (full, ABBA) | Baked FP16 (24-fetch) | 18.89 ms (`19.56 / 18.21`) | 52.9 | 0.008 ms | 0 / 64 KiB | 544 KiB |
+| `512 × 3` (full, ABBA) | Baked FP16 Mixed (50/50) | 16.95 ms (`17.79 / 16.10`) | 59.0 | 0.008 ms | 0 / 64 KiB | 544 KiB |
+| `512 × 3` (full, ABBA) | Baked FP16 All-LOD (12-fetch) | **14.96 ms** (`15.38 / 14.54`) | **66.8** | 0.010 ms | 0 / 64 KiB | 544 KiB |
+| `1,024 × 1` (full) | Baked FP16 24-fetch → All-LOD | 12.96 → **9.89 ms** (−23.7%) | 77.2 → **101.1** | 0.015–0.020 ms (15–20 ns/c) | 0 / 128 KiB | 544 KiB |
+| `2,048 × 1` (full) | Baked FP16 24-fetch → All-LOD | 25.14 → **19.32 ms** (−23.2%) | 39.8 → **51.8** | 0.030–0.035 ms (15–17 ns/c) | 0 / 256 KiB | 544 KiB |
+| `4,096* × 1` (full) | Baked FP16 24-fetch → All-LOD | 50.03 → **38.29 ms** (−23.5%) | 20.0 → **26.1** | 0.075–0.145 ms (18–35 ns/c) | 0 / 512 KiB | 544 KiB |
+
+Key Stage A & B findings:
+
+- **CPU prep collapse:** at 512 characters, baked playback cuts CPU skeletal
+  work by **~10× on native** (`1.058 ms → 0.105 ms` total frame; `0.006 ms`
+  lookup+pack; **31× at 2,048 chars**: `4.642 ms → 0.149 ms`) and **~60× in
+  WASM** (`~0.680 ms → 0.010 ms`), eliminates the `2,048–8,192 KiB/frame`
+  `texSubImage2D` palette upload (`0 B`), and keeps resident bank memory at
+  `544 KiB` FP16 (`0 B` CPU) vs `4.0–16.0 MiB` dynamic staging+texture.
+- **`V1d` ANGLE HLSL & hardware early-out verified:** `WEBGL_debug_shaders`
+  confirms ANGLE D3D11 preserves `if ((_a_skin_alpha != 0.0))` around the
+  second 12-`Load()` `f_nt_skin_accum_frame` call. On Intel UHD WebGL2
+  (vertex-bound, confirmed by `16×16` matching full viewport), 24-fetch adds
+  `+24–31%` wall time over 12-fetch, 50/50 mixed cuts half of that delta, and
+  nearest-frame 12-fetch LOD saves **−23.5% frame time (+30.5% FPS)** across
+  `512 × 3`, `1,024`, `2,048`, and `4,096*` characters — matching/beating CPU
+  wall time (`14.96` vs `15.10 ms`) at `512 × 3` in 8 draws.
+- **Rebake note:** cold/1-pass bake of `2 × 7` Knight clips takes `~0.6–1.2 ms`
+  in WebGL2; live rebaking in the middle of a saturated 3-pass frame causes a
+  one-time D3D11 pipeline sync stall (`75–134 ms`), confirming bake belongs at
+  load/transition boundaries rather than mid-action frames.
+
+### Stage C: Mobile phone (Huawei P40 / Mali-G76 MP16)
+
+Measured on **Huawei P40 `ANA-NX9`** (Kirin 990, Mali-G76 MP16, Android 10,
+Chromium `156.0.8078.0`, `ANGLE (ARM, Mali-G76, OpenGL ES 3.2)`, `720×1242`
+canvas at `dpr=3`), single optimized `-O3` WASM build (`cmake --preset
+wasm-release -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_CORE=ON
+-DNT_DEVAPI_GROUP_UI=ON -DNT_UI_DEBUG_TOOLS=ON -DNT_METRICS_ENABLED=ON`,
+`NT_ASSERT_MODE=1`, `NT_SKELETAL_CHECKS=OFF`) for all arms, vsync-off via
+`/data/local/tmp/chrome-command-line` (`_ --disable-gpu-vsync
+--disable-frame-rate-limit`, removed after the run), following
+[measuring performance on phones](../../docs/perf-measurement.md).
+(`FPS / 100 MHz` below is the mean of the six 10 s tick ratios per arm.)
+
+**Warm sustained ABBA (`512 × 1` pass, 4,096 inst / 2.19M verts, `--cull 0`,
+60 s per arm × fwd + rev, 10 s ticks, GPU clock via
+`/sys/class/devfreq/gpufreq/cur_freq`, `shell_frame` HAL temp `45.1 → 39.6 °C`):**
+
+| Path / LOD | FPS (fwd / rev, avg) | GPU MHz (fwd / rev) | **FPS / 100 MHz** (fwd / rev, **avg**) | p95 ms (fwd / rev) | p99 ms (fwd / rev) | WASM CPU prep (`512` chars) | Palette up |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- | ---: |
+| CPU | 21.84 / 26.58 (24.21) | 211.4 / 250.2 | 10.34 / 10.62 (**10.48**) | 111.5 / 84.9 ms | 141.8 / 123.6 ms | `3.2–6.0 ms` + `0.5–42.9 ms` flush stall | 2,048 KiB |
+| Baked FP32 (24-fetch) | 24.34 / 28.91 (26.62) | 215.7 / 260.1 | 11.28 / 11.12 (**11.20**, +6.9%) | 56.4 / 51.5 ms | 86.8 / 62.0 ms | `0.1–0.6 ms` | 0 B |
+| Baked FP16 (24-fetch) | 24.51 / 29.61 (27.06) | 219.9 / 263.4 | 11.15 / 11.24 (**11.20**, +6.9%) | **56.2 / 44.2 ms** | **79.2 / 71.2 ms** | **`0.1 ms`** (~50×) | 0 B |
+| Baked FP16 Mixed (50/50) | 24.76 / 29.55 (27.16) | 220.3 / 271.3 | 11.24 / 10.90 (**11.07**, +5.6%) | 56.5 / 51.5 ms | 89.9 / 73.2 ms | `0.1 ms` | 0 B |
+| Baked FP16 All-LOD (12-fetch) | 28.78 / 29.72 (29.25) | 260.7 / 266.7 | 11.08 / 11.14 (**11.11**, +6.0%) | **55.9 / 43.9 ms** | **78.3 / 68.5 ms** | **`0.1 ms`** | 0 B |
+
+**Scaling & `16×16` vertex-isolation calibration (`12 s` warm windows, `shell 42.2–44.7 °C`, `GPU ~195–225 MHz`):**
+
+| Workload | CPU `FPS/100MHz` (`p95`, CPU+flush) | Baked FP16 24-fetch (`p95`, prep) | Baked FP16 12-fetch (`p95`, prep) |
+| :--- | :--- | :--- | :--- |
+| `256 × 1` (full) | `20.40` (`55.6 ms`, `3.1 + 16.4 ms`) | `19.27` (`38.0 ms`, `0.2 ms`) | **`21.83`** (`37.6 ms`, `0.1 ms`) |
+| `512 × 1` (`16×16` vp) | `10.68` (`95.1 ms`, `3.4 + 4.3 ms`) | `11.45` (`72.8 ms`, `0.1 ms`) | **`11.80`** (`55.9 ms`, `0.1 ms`) |
+| `1,024 × 1` (full) | `5.49` (`200.2 ms`, `6.4 + 0.9 ms`, 4 MiB up) | `5.32` (`199.0 ms`, `0.2 ms`, 0 B up) | `5.32` (`159.9 ms`, `0.2 ms`, 0 B up) |
+| `2,048 × 1` (full) | `2.55` (`372.4 ms`, `13.1 + 1.9 ms`, 8 MiB up) | `2.65` (`387.4 ms`, `0.3 ms`, 0 B up) | `2.67` (`343.3 ms`, `0.3 ms`, 0 B up) |
+
+Key Stage C mobile findings & closed decisions (#479 / #487):
+
+- **Baked beats CPU on mobile pacing, work/clock, CPU budget, and memory:**
+  on Mali-G76 MP16 at `512 × 1`, Baked FP16 delivers **+6.9% `FPS/100MHz`**
+  (`11.20` vs `10.48`), cuts **`p95` frame time by ~49%** (`44–56 ms` vs
+  `85–112 ms`) and **`p99` by ~43%** (`71–79 ms` vs `124–142 ms`) by
+  eliminating the `2 MiB/frame` `texSubImage2D` flush stall, cuts WASM CPU
+  skeletal work by **~50×** (`3.2–6.0 ms` → `0.1 ms`, and `15.0 ms → 0.3 ms` at
+  2,048 chars), and shrinks skinning memory from `16 MiB` to `544 KiB`.
+- **Clock normalization caught thermal/governor drift:** raw FPS rose ~20%
+  between forward and reverse ABBA halves as `shell_frame` cooled from `45.1°C`
+  to `39.6°C` and GPU clocks rose `211 → 265 MHz`, while `FPS/100MHz` stayed
+  consistent within ~1–2% across both halves.
+- **No vertical `RGBA16F GL_LINEAR` bank, no second 1-fetch shader (`V2`), and
+  no engine-side 2-bone LOD:** on Mali-G76 MP16, `24-fetch` (`11.20
+  FPS/100MHz`) and `12-fetch` (`11.11 FPS/100MHz`) match within noise (< 1%),
+  and `16×16` matches full viewport — proving Mali-G76 is vertex-throughput
+  bound on the 4,276-vertex Knight mesh rather than `texelFetch`-limited.
+  Game-side **mesh-LOD** (fewer vertices for distant crowds using the existing
+  `NSKN`/bank) is the primary lever for higher mobile crowd counts.

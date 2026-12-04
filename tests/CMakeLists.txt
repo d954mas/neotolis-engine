@@ -496,7 +496,7 @@ if(NOT EMSCRIPTEN)
 
     add_executable(test_skeletal_bank_native unit/test_skeletal_bank_native.c unit/test_helpers/nt_skin_native_fixture.c)
     target_link_libraries(test_skeletal_bank_native PRIVATE
-        nt_skeletal_bank nt_skinned_mesh_renderer nt_render nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
+        nt_skeletal_bank nt_skeletal_gpu nt_skinned_mesh_renderer nt_render nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
         nt_drawable_comp nt_skin_comp nt_material nt_resource nt_hash nt_gfx nt_basisu_transcoder_stub
         nt_window nt_input nt_http_stub nt_fs_stub nt_log unity glad nt_meshwire_stub
     )
@@ -683,7 +683,7 @@ if(NOT EMSCRIPTEN)
         nt_material nt_shared nt_atlas nt_skeletal nt_skeletal_assets
         nt_sprite_renderer nt_text_renderer nt_font nt_ui nt_shape_renderer
         nt_render nt_hash nt_memory nt_entity nt_transform_comp nt_drawable_comp
-        nt_mesh_comp nt_material_comp nt_skin_comp nt_skeletal_gpu
+        nt_mesh_comp nt_material_comp nt_skin_comp nt_skeletal_gpu nt_skeletal_bank
         nt_skinned_mesh_renderer nt_gfx_fake nt_http_stub nt_fs_stub nt_platform
         nt_basisu_transcoder_stub nt_meshwire_stub unity
     )

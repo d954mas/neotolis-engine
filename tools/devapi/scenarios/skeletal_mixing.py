@@ -18,7 +18,7 @@ from ..client import DevApiResultError
 
 
 MODES = ("Crossfade", "Blend space", "Partial body", "Override", "Interruption")
-SCENES = ("Skeleton & Pose", "Skinned Meshes", "Order & Instancing", "Mixing & Crossfades")
+SCENES = ("Skeleton & Pose", "Skinned Meshes", "Order & Instancing", "Mixing & Crossfades", "Baked Crowd", "Stress")
 
 
 def _texts(client):
