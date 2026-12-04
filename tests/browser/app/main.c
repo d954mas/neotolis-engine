@@ -57,6 +57,7 @@
 #include <emscripten/heap.h> /* crash probe grows the heap */
 uint32_t nt_test_shape_stroke_probe(void);
 uint32_t nt_test_mesh_color_probe(void);
+uint32_t nt_test_skeletal_bank_probe(void);
 #endif
 
 #include "clay.h"
@@ -1103,7 +1104,8 @@ EM_JS(void, nt_test_install_io_hooks, (void), {
         'http_verify_echo': function() { return _nt_test_http_verify_echo(); },
         'http_free': function() { _nt_test_http_free(); },
         'crash_load': function() { return UTF8ToString(_nt_test_crash_load()); },
-        'crash_clear': function() { _nt_test_crash_clear(); }
+        'crash_clear': function() { _nt_test_crash_clear(); },
+        'skeletal_bank_probe': function() { return _nt_test_skeletal_bank_probe() >>> 0; }
     });
 })
 /* clang-format on */

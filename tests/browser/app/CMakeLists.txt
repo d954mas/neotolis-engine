@@ -10,18 +10,39 @@ set(UI_SHOWCASE_PACK_DIR "${CMAKE_SOURCE_DIR}/build/examples/ui_showcase")
 # produces it, the wasm configure of the same set copies it, other sets never see it.
 set(BROWSER_FIXTURE_PACK_DIR "${CMAKE_SOURCE_DIR}/build/tests/browser/fixtures/${NT_BASISU_SET_TAG}")
 
+# Embed assets/shaders/common/skin.glsl at configure time so browser_smoke (including tidy-ci) tests the exact engine shader.
+set(SKIN_GLSL_SOURCE "${CMAKE_SOURCE_DIR}/assets/shaders/common/skin.glsl")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SKIN_GLSL_SOURCE}")
+file(READ "${SKIN_GLSL_SOURCE}" _skin_glsl_src)
+string(REPLACE "#pragma once" "" _skin_glsl_src "${_skin_glsl_src}")
+string(REPLACE "#include \"nt/locations.glsl\"" "" _skin_glsl_src "${_skin_glsl_src}")
+string(HEX "${_skin_glsl_src}" _skin_glsl_hex)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _skin_glsl_bytes "${_skin_glsl_hex}")
+set(_skin_glsl_hdr "${CMAKE_CURRENT_BINARY_DIR}/generated/nt_skin_glsl_embed.h")
+set(_skin_glsl_content "/* Generated from assets/shaders/common/skin.glsl */\nstatic const char k_nt_skin_glsl[] = {${_skin_glsl_bytes}0x00};\n")
+set(_skin_glsl_existing "")
+if(EXISTS "${_skin_glsl_hdr}")
+    file(READ "${_skin_glsl_hdr}" _skin_glsl_existing)
+endif()
+if(NOT _skin_glsl_existing STREQUAL _skin_glsl_content)
+    file(WRITE "${_skin_glsl_hdr}" "${_skin_glsl_content}")
+endif()
+
 # EXCLUDE_FROM_ALL: browser tests build this target explicitly; regular game builds omit its hooks.
-add_executable(browser_smoke EXCLUDE_FROM_ALL main.c shape_probe.c mesh_probe.c)
+add_executable(browser_smoke EXCLUDE_FROM_ALL main.c shape_probe.c mesh_probe.c skeletal_bank_probe.c)
 target_link_libraries(browser_smoke PRIVATE
     nt_core nt_app nt_input nt_window nt_math nt_log nt_time nt_resource
     nt_material nt_shared nt_atlas
     nt_ui_rich nt_sprite_renderer nt_text_renderer nt_shape_renderer nt_font nt_ui
     nt_render nt_hash nt_memory nt_metrics
-    nt_skinned_mesh_renderer
+    nt_skinned_mesh_renderer nt_skeletal nt_skeletal_bank
 )
 target_compile_definitions(browser_smoke PRIVATE NT_TEST_PRESET_NAME="${NT_PRESET_NAME}")
-# Reuse the showcase's generated asset header (ui_showcase.h).
-target_include_directories(browser_smoke PRIVATE "${CMAKE_SOURCE_DIR}/examples/ui_showcase/generated")
+# Reuse the showcase's generated asset header (ui_showcase.h) and the embedded skin.glsl header.
+target_include_directories(browser_smoke PRIVATE
+    "${CMAKE_SOURCE_DIR}/examples/ui_showcase/generated"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated"
+)
 if(TARGET ui_showcase_pack_build)
     add_dependencies(browser_smoke ui_showcase_pack_build)
 endif()
