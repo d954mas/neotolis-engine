@@ -19,10 +19,15 @@ typedef struct {
     char *strings;          /* the strings half that records, swapped with events */
     uint32_t capacity;
     uint32_t string_capacity;
-    nt_gfx_capture_view_t view; /* the recording frame, empty when none records; events unset */
+    nt_gfx_capture_view_t view; /* the recording frame, empty when none records; events and payload_bytes unset; series set in a replay frame */
     nt_gfx_capture_view_t done; /* the last finished frame */
     nt_gfx_event_t *call;       /* issued-call record being filled; NULL when not recording */
     uint32_t link;              /* stamped on every reserved record: index + 1 of the open operation's OP record, or the executing command's */
+    uint8_t *payload;           /* the caller's storage of the current or last run */
+    uint32_t payload_capacity;  /* payload bytes up to the index, which grows down from there */
+    uint32_t payload_bytes;     /* the run's payload so far */
+    uint32_t index_count;       /* entries of the run's index */
+    uint64_t run;               /* sequence of the run's first frame while replay frames open; 0 otherwise */
 } nt_gfx_capture_state_t;
 
 extern nt_gfx_capture_state_t g_nt_gfx_capture;

@@ -109,7 +109,12 @@ static const field_t k_key_buffer_range[] = {NT_KEY_(0, "slot", PLAIN, 0), NT_KE
 static const field_t k_key_texture[] = {NT_KEY_(0, "texture", GL_NAME, NT_GFX_GL_OBJECT_TEXTURE), NT_KEY_(1, "unit", PLAIN, 0)};
 static const field_t k_key_sampler[] = {NT_KEY_(0, "sampler", GL_NAME, NT_GFX_GL_OBJECT_SAMPLER), NT_KEY_(1, "unit", PLAIN, 0)};
 static const field_t k_shader[] = {NT_GL_NAME_(shader, gl_name, SHADER), NT_ENUM_(shader, stage, SHADER_TYPE), NT_LABEL_(shader)};
-static const field_t k_program[] = {NT_SLOT_(program, PROGRAM), NT_HANDLE_(program, vertex_shader, SHADER), NT_HANDLE_(program, fragment_shader, SHADER), NT_LABEL_(program)};
+static const field_t k_program[] = {NT_SLOT_(program, PROGRAM),
+                                    NT_HANDLE_(program, vertex_shader, SHADER),
+                                    NT_HANDLE_(program, fragment_shader, SHADER),
+                                    NT_F_(program, vertex_glsl, PAYLOAD, PLAIN, 0),
+                                    NT_F_(program, fragment_glsl, PAYLOAD, PLAIN, 0),
+                                    NT_LABEL_(program)};
 static const field_t k_pipeline[] = {NT_SLOT_(pipeline, PIPELINE), NT_HANDLE_(pipeline, program, PROGRAM), NT_LABEL_(pipeline)};
 static const field_t k_vertex_input[] = {NT_SLOT_(vertex_input, VERTEX_INPUT), NT_HANDLE_(vertex_input, vertex_buffer, BUFFER), NT_HANDLE_(vertex_input, index_buffer, BUFFER),
                                          NT_ENUM_(vertex_input, index_type, INDEX_TYPE), NT_LABEL_(vertex_input)};
@@ -402,6 +407,8 @@ size_t nt_gfx_capture_field_bytes(const field_t *f) {
     case NT_GFX_FIELD_U32S:
     case NT_GFX_FIELD_F32S:
         return (size_t)f->size * sizeof(uint32_t);
+    case NT_GFX_FIELD_PAYLOAD:
+        return sizeof(nt_gfx_payload_ref_t);
     default:
         return sizeof(uint32_t);
     }
@@ -555,6 +562,17 @@ static bool put_hash_label(text_t *t, const field_t *f, const unsigned char *at)
     return true;
 }
 
+/* A reference names bytes inside this view's payload, or is all zero. */
+static void put_payload_ref(text_t *t, const nt_gfx_capture_view_t *view, const field_t *f, const unsigned char *at) {
+    nt_gfx_payload_ref_t ref = {0};
+    memcpy(&ref, at, sizeof(ref));
+    NT_ASSERT((ref.bytes != 0 || (ref.offset == 0 && ref.hash == 0)) && "capture text: a payload reference without bytes");
+    NT_ASSERT((uint64_t)ref.offset + ref.bytes <= view->payload_bytes && "capture text: a payload reference outside the payload");
+    if (ref.bytes != 0) {
+        put(t, " %s=%" PRIu32 "+%" PRIu32 ":%016" PRIx64, f->name, ref.offset, ref.bytes, ref.hash);
+    }
+}
+
 static void put_fields(text_t *t, const nt_gfx_capture_view_t *view, const nt_gfx_event_t *e, shape_t shape) {
     const bool issued = issued_call(e);
     const unsigned char *base = (const unsigned char *)e;
@@ -601,6 +619,9 @@ static void put_fields(text_t *t, const nt_gfx_capture_view_t *view, const nt_gf
             }
             break;
         }
+        case NT_GFX_FIELD_PAYLOAD:
+            put_payload_ref(t, view, f, at);
+            break;
         }
     }
 }
@@ -760,9 +781,10 @@ size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_
     if (cap > 0) {
         out[0] = '\0';
     }
-    put(&t, "ntcapture 5\n");
+    put(&t, "ntcapture 6\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32 "\n", view->counters.frame_sequence,
         NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);
+    put(&t, "payload series=%" PRIu64 " bytes=%" PRIu32 "\n", view->series, view->payload_bytes);
     put_counters(&t, &view->counters);
     uint32_t markers = 0;
     for (uint32_t i = 0; i < view->count; i++) {
@@ -1051,8 +1073,31 @@ static bool read_hash_name(line_t *l, strings_t *strings, uint64_t *v) {
     return true;
 }
 
+/* `offset+bytes:hash`, the hash 16 hex digits, naming bytes inside the document's payload. */
+static bool read_payload_ref(line_t *l, uint32_t payload_bytes, unsigned char *at) {
+    const char *start = l->p;
+    nt_gfx_payload_ref_t ref = {0};
+    if (!read_u32(l, &ref.offset) || !expect(l, "+") || !read_u32(l, &ref.bytes) || !expect(l, ":")) {
+        return false;
+    }
+    for (uint32_t i = 0; i < 16; i++) {
+        const int d = l->p < l->end ? hex_digit(*l->p) : -1;
+        if (d < 0) {
+            return fail(l, "bad payload hash");
+        }
+        ref.hash = (ref.hash << 4) | (uint64_t)d;
+        l->p++;
+    }
+    if (ref.bytes == 0 || (uint64_t)ref.offset + ref.bytes > payload_bytes) {
+        l->p = start;
+        return fail(l, "payload reference outside payload bytes=");
+    }
+    memcpy(at, &ref, sizeof(ref));
+    return true;
+}
+
 /* Fields in table order, each optional; an issued call's lists set its arg_count. */
-static bool read_fields(line_t *l, strings_t *strings, nt_gfx_event_t *e, shape_t shape) {
+static bool read_fields(line_t *l, strings_t *strings, nt_gfx_event_t *e, shape_t shape, uint32_t payload_bytes) {
     const bool issued = issued_call(e);
     unsigned char *base = (unsigned char *)e;
     for (uint32_t i = 0; i < shape.count; i++) {
@@ -1101,6 +1146,9 @@ static bool read_fields(line_t *l, strings_t *strings, nt_gfx_event_t *e, shape_
             memcpy(at, &str, sizeof(str));
             break;
         }
+        case NT_GFX_FIELD_PAYLOAD:
+            ok = read_payload_ref(l, payload_bytes, at);
+            break;
         }
         if (!ok) {
             return false;
@@ -1152,7 +1200,7 @@ static bool read_detail(line_t *l, nt_gfx_event_t *e, const nt_gfx_event_t *even
     return false;
 }
 
-static bool read_gfx(line_t *l, strings_t *strings, nt_gfx_event_t *events, uint32_t index) {
+static bool read_gfx(line_t *l, strings_t *strings, nt_gfx_event_t *events, uint32_t index, uint32_t payload_bytes) {
     nt_gfx_event_t *e = &events[index];
     uint32_t v = 0;
     if (!expect(l, " op=") || !NT_READ_NAME_(l, s_operation_names, &v)) {
@@ -1174,7 +1222,7 @@ static bool read_gfx(line_t *l, strings_t *strings, nt_gfx_event_t *events, uint
     if (!read_detail(l, e, events, index) || (take(l, " link=@") && !read_ref(l, events, index, false, &e->link))) {
         return false;
     }
-    return read_fields(l, strings, e, record_shape(e));
+    return read_fields(l, strings, e, record_shape(e), payload_bytes);
 }
 
 static bool read_note_field(line_t *l, strings_t *strings, nt_gfx_event_t *e) {
@@ -1206,7 +1254,7 @@ static bool read_note_field(line_t *l, strings_t *strings, nt_gfx_event_t *e) {
     return false;
 }
 
-static bool read_record(line_t *l, strings_t *strings, nt_gfx_event_t *events, uint32_t index) {
+static bool read_record(line_t *l, strings_t *strings, nt_gfx_event_t *events, uint32_t index, uint32_t payload_bytes) {
     nt_gfx_event_t *e = &events[index];
     memset(e, 0, sizeof(*e));
     const char *start = l->p;
@@ -1240,7 +1288,7 @@ static bool read_record(line_t *l, strings_t *strings, nt_gfx_event_t *events, u
     case NT_GFX_EVENT_MARKER_POP:
         return at_end(l);
     default:
-        return read_gfx(l, strings, events, index);
+        return read_gfx(l, strings, events, index, payload_bytes);
     }
 }
 
@@ -1306,7 +1354,7 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
-    if (!take(l, "5") || l->p != l->end) {
+    if (!take(l, "6") || l->p != l->end) {
         return fail(l, "unsupported ntcapture version");
     }
     *at = l->end + 1;
@@ -1321,6 +1369,13 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     view->platform = (nt_gfx_capture_platform_t)platform;
     view->overflow = overflow != 0;
     *at = l->end + 1;
+    if (!open_line(l, *at, end) || !expect(l, "payload series=") || !read_uint(l, UINT64_MAX, &view->series) || !expect(l, " bytes=") || !read_u32(l, &view->payload_bytes) || !at_end(l)) {
+        return false;
+    }
+    if ((view->series == 0 && view->payload_bytes != 0) || view->series > view->counters.frame_sequence) {
+        return fail(l, "payload of no run, or a run starting after its frame");
+    }
+    *at = l->end + 1;
     while ((size_t)(end - *at) >= 8 && memcmp(*at, "counter ", 8) == 0) {
         if (!open_line(l, *at, end) || !expect(l, "counter ") || !read_counter(l, &view->counters)) {
             return false;
@@ -1332,7 +1387,7 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
 
 /* The records= lines from *at into events[0..cap); returns how many parsed, the first failure in l. A failed
  * line's strings are dropped with it. */
-static uint32_t read_records(line_t *l, const char **at, const char *end, strings_t *strings, nt_gfx_event_t *events, uint32_t cap, uint32_t records) {
+static uint32_t read_records(line_t *l, const char **at, const char *end, strings_t *strings, nt_gfx_event_t *events, uint32_t cap, uint32_t records, uint32_t payload_bytes) {
     uint32_t count = 0;
     for (; count < records; count++) {
         const uint32_t used = strings->used;
@@ -1342,7 +1397,7 @@ static uint32_t read_records(line_t *l, const char **at, const char *end, string
             (void)fail(l, "truncated: fewer records than records=");
         } else if (count == cap) {
             (void)fail(l, "capacity: more records than the array holds");
-        } else if (open_line(l, *at, end) && read_record(l, strings, events, count)) {
+        } else if (open_line(l, *at, end) && read_record(l, strings, events, count, payload_bytes)) {
             *at = l->end + 1;
             continue;
         }
@@ -1379,7 +1434,7 @@ nt_gfx_capture_parsed_t nt_gfx_capture_parse(const char *text, size_t len, nt_gf
     }
     strings[0] = '\0';
     strings_t pool = {.bytes = strings, .cap = string_cap, .used = 1};
-    const uint32_t count = read_records(&l, &at, end, &pool, events, cap, records);
+    const uint32_t count = read_records(&l, &at, end, &pool, events, cap, records, view.payload_bytes);
     memmove(strings + pool.used, strings + pool.cap, string_cap - pool.cap); /* the names follow the record strings */
     pool.used += string_cap - pool.cap;
     /* A valid prefix stays a usable view: the execution range is clipped to it. */

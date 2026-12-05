@@ -22,7 +22,8 @@ typedef enum {
     NT_GFX_FIELD_BOOL,
     NT_GFX_FIELD_U32S, /* a list: trailing zeros trimmed, except the elements an issued call counts */
     NT_GFX_FIELD_F32S,
-    NT_GFX_FIELD_STR, /* nt_gfx_capture_string_t */
+    NT_GFX_FIELD_STR,     /* nt_gfx_capture_string_t */
+    NT_GFX_FIELD_PAYLOAD, /* nt_gfx_payload_ref_t */
 } nt_gfx_field_type_t;
 
 /* What a field's value is; sub narrows it. */

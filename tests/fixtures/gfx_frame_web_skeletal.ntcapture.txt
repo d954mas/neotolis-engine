@@ -1,5 +1,6 @@
-ntcapture 5
+ntcapture 6
 frame sequence=235 platform=web records=714 overflow=0 execute=639..714
+payload series=0 bytes=0
 counter vertices=5251
 counter indices=19176
 counter instances=63

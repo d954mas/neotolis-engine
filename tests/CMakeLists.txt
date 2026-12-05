@@ -384,7 +384,7 @@ if(NOT EMSCRIPTEN)
     nt_setup_test_target(test_gfx_observe)
 
     if(NT_GFX_CAPTURE_ENABLED)
-        add_executable(test_gfx_capture_text unit/test_gfx_capture_text.c)
+        add_executable(test_gfx_capture_text unit/test_gfx_capture_text.c unit/test_helpers/nt_assert_trap.c)
         target_link_libraries(test_gfx_capture_text PRIVATE nt_gfx_capture_text nt_gfx_fake nt_basisu_transcoder_stub nt_log unity nt_meshwire_stub)
         target_compile_definitions(test_gfx_capture_text PRIVATE _CRT_SECURE_NO_WARNINGS NT_CAPTURE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frames_web.ntcapture.txt")
         nt_setup_test_target(test_gfx_capture_text)

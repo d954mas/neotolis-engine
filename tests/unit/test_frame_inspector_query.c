@@ -414,16 +414,17 @@ static void test_compare_names_groups_only_one_frame_has(void) {
 /* A labeled handle shows kind, label and number as one token: a space or control byte shows escaped, and a label
  * too long for the alias is cut on a whole escape, never into the number. */
 static void test_aliases_show_labels(void) {
-    char text[512];
+    char text[1024];
     char label[210];
     memset(label, 'x', sizeof(label) - 1U);
     memcpy(label + 99, "\\x0a", 4); /* its escape is the last that fits */
     label[sizeof(label) - 1U] = '\0';
-    const int len = snprintf(text, sizeof(text),
-                             "ntcapture 5\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
-                             "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
-                             "3 OP op=UBO obj=BUFFER:65538\n",
-                             label);
+    const int len =
+        snprintf(text, sizeof(text),
+                 "ntcapture 6\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
+                 "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
+                 "3 OP op=UBO obj=BUFFER:65538\n",
+                 label);
     fi_file_t file = {0};
     char *owned = (char *)malloc((size_t)len);
     TEST_ASSERT_NOT_NULL(owned);

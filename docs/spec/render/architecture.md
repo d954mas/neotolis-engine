@@ -547,7 +547,7 @@ Policy: the stream executes once per frame, in `nt_gfx_end_frame`, so no write
 ever lands between draws of one frame: every write of a frame precedes all its
 draws and lands one frame after the previous frame read the buffer. Per-frame
 data lives in frame storage (below): it is written to CPU staging at any point
-of the frame and reaches its buffer in one upload per stream, before the replay.
+of the frame and reaches its buffer in one upload per stream, before the execution.
 The sprite, text and shape renderers write their geometry to frame storage, so a
 frame drawn by engine renderers alone uploads it once, in `nt_gfx_end_frame`.
 
@@ -593,7 +593,7 @@ layout, and never ends a draw merge. `end_frame` sends everything allocated in
 the frame; bytes allocated after it would never reach the GPU, so the next
 `begin_frame` asserts on them.
 `nt_gfx_end_frame` sends each stream's bytes with one buffer update, then
-replays: fill an allocation before `nt_gfx_end_frame`. Offsets and pointers stay
+executes the recorded commands: fill an allocation before `nt_gfx_end_frame`. Offsets and pointers stay
 valid until the next `nt_gfx_begin_frame`, which empties the storage. Alignment padding is
 zeroed once at init and keeps old payload bytes afterwards; consumers read only
 the bytes they allocated.
@@ -1117,12 +1117,13 @@ alignment padding included. Each upload writes it, so it is final after
 end_frame. A
 frame storage upload is an `NT_GFX_OP_BUFFER_UPLOAD` operation on the stream's
 buffer, recorded inside the execution that sends it, so a capture shows each
-upload before the replayed draws that read it.
+upload before the executed draws that read it.
 
 Backends without GL (the test fake) issue no GL calls, so `gl[]` and the
 upload fields stay zero there. `NT_GFX_CAPTURE_ENABLED` is a numeric interface
 definition published by the interface target, so every consumer sees the same
-configuration; `nt_gfx_capture_request`, `nt_gfx_capture_set_continuous`,
+configuration; `nt_gfx_capture_request`, `nt_gfx_capture_replay_begin`,
+`nt_gfx_capture_replay_end`, `nt_gfx_capture_set_continuous`,
 `nt_gfx_capture_read`, `nt_gfx_note_record`, `nt_gfx_marker_push` and
 `nt_gfx_marker_pop` exist only when it is 1.
 
@@ -1207,7 +1208,38 @@ recording is not readable. Keep a capture by copying the metadata, `count` recor
 `string_bytes` strings, with `events` and `strings` pointing at the copies. An empty view (before any
 recorded frame finished) has a NULL pointer. The view retains its frame's counters
 (and so its `frame_sequence`) by value even after later frames overwrite
-`g_nt_gfx.last_frame`. The stub never begins a frame, so both switches are inert there.
+`g_nt_gfx.last_frame`. The stub never begins a frame, so every capture switch is inert there.
+
+A replay run is a series of consecutive recorded frames that also carry what replaying
+their requests needs beyond the records, starting with the source of every program they
+define. `nt_gfx_capture_replay_begin(storage, capacity)` makes every frame from the next
+begin_frame a replay frame until `nt_gfx_capture_replay_end`, which makes the replay frame
+recording at the call the run's last (with none opened yet, the run records nothing and
+`storage` is free on return). The caller counts frames: for N frames it ends the run while
+the Nth records. A run's frames absorb trace requests (a request made while a run is active
+records nothing more, even in the run's last frame) and continuous mode; after the run,
+continuous mode records trace frames again. Storage is bytes of any alignment. Begin asserts
+without capture capacity, with NULL storage, and while a run is active or its last frame
+records; end asserts without an active run.
+
+A run's frames share one payload in `storage`. It only grows, so a frame's references stay
+valid in every later frame of the run: bytes below a published view's `payload_bytes` never
+change and the caller may read them while the run records; the caller writes nothing in
+`storage` until the begin_frame that publishes the run's last frame. Shutdown inside a run
+drops the frame recording; the payload stays in `storage`. A view's `series` names its run by
+the sequence of the run's first frame, unique within one `nt_gfx` lifetime; a trace frame has
+`series` and `payload_bytes` 0. The caller keeps `storage` itself; the run's payload file is
+`storage` up to the last frame's `payload_bytes`.
+
+The payload is content-addressed like a pack: equal bytes are stored once per run. The run's
+index grows down from the top of `storage` and shares the gap with the payload, 16 bytes per
+distinct entry; bytes that do not fit get no reference, and smaller later ones may still land.
+Every DEFINITION of a live program (the snapshot's, its create's and the one of a finished
+link) references its vertex and fragment sources; a definition missing either carries
+`UNKNOWN`. Capture builds with `capture_capacity` keep each shader's source on the heap from
+`nt_gfx_make_shader`, shared by every program linked from it, so a program
+keeps the sources of stages destroyed after its link. The sources are `desc->source` as
+passed, without the `#version` line the backend adds.
 
 Every recorded public operation produces exactly one OP record at the call,
 carrying its request arguments; when the call returns, the record holds its outcome
@@ -1258,7 +1290,7 @@ or fence (`glFenceSync`) is a presence bit, and indexed offsets are byte offsets
 Output pointers are presence bits; their written values are not recorded. Readback, timer-query and debug-group calls are
 issued calls too and are recorded like any other.
 Float arguments occupy `backend.values` in float argument order. `arg_count` holds how many integer arguments (low nibble) and float values (high nibble) a call set, so trailing zeros stay distinguishable from absent arguments. `backend.bytes` is actual CPU upload payload, zero for NULL storage.
-No event borrows upload memory, shader source or caller labels: strings are copied into the frame's strings.
+No event borrows upload memory, shader source or caller labels: strings are copied into the frame's strings, and a replay run's stage sources into its payload.
 
 Every data field has one meaning. `nt_gfx_capture_fields(e, &fields)`
 (`graphics/nt_gfx_capture_text.h`) returns a gfx record's fields in text order,
@@ -1273,7 +1305,7 @@ the request-only fields 0.
 | Record | Fields |
 |---|---|
 | CREATE, SHADER | `gl_name` (GL shader, definition), `stage` (`nt_shader_type_t`, request), `label` |
-| CREATE, PROGRAM | `slot`, `vertex_shader`, `fragment_shader` (shader handles, request), `label` |
+| CREATE, PROGRAM | `slot`, `vertex_shader`, `fragment_shader` (shader handles, request), `vertex_glsl`, `fragment_glsl` (payload references to the stage sources, definition in a replay frame), `label` |
 | CREATE, PIPELINE | `slot`, `program` (program handle), `label` |
 | CREATE, VERTEX_INPUT | `slot`, `vertex_buffer`, `index_buffer` (buffer handles), `index_type` (`NT_INDEX_*`, definition), `label` |
 | CREATE, BUFFER | `size` (bytes), `slot`, `type`, `usage`, `index_type`, `data` (initial data present, request), `label` |
@@ -1305,9 +1337,10 @@ the request-only fields 0.
 | SKIP with a call (`detail`: the skipped call) | its cache key: `glUseProgram` `program`; `glBindVertexArray` `vertex_array`; `glVertexAttribPointer` `vertex_array`, `buffer` (GL names), `offset`, `layout` (instance layout slot); `glBindBuffer` `buffer`; `glBindBufferRange` `slot`, `offset`, `size`; `glBindTexture` `texture`, `unit`; `glBindSampler` `sampler`, `unit` |
 
 Every other record has no data fields. A husk's definition carries `slot` or
-`gl_name` 0. Shader, program and vertex-input definitions carry result `UNKNOWN`:
-the frontend retains no shader stage or source, program stage pair or vertex-input
-layout, so those fields are absent, not zero. A vertex input created during a
+`gl_name` 0. Shader and vertex-input definitions carry result `UNKNOWN`: the
+frontend retains no shader stage or vertex-input layout, so those fields are absent,
+not zero. A program definition carries `UNKNOWN` unless it references both stage
+sources: in a trace frame, when the payload ran out, and for a husk. A vertex input created during a
 recorded frame follows its definition with `DEFINITION/ATTRIBUTE` records for its
 per-vertex attributes (divisor 0, naming the vertex buffer handle). An instance
 layout (`NT_GFX_OBJECT_INSTANCE_LAYOUT`) is defined at registration and in the
@@ -1448,14 +1481,16 @@ text: a reader can rebuild every record field from it. It writes into the caller
 buffer like `snprintf`, returning the bytes needed without the terminator, and
 allocates nothing. Name hashes print through the label registry, so a caller that measures
 and then writes does both on the frame thread, with no new label in between. The text is the capture artifact: DevAPI returns it and clients
-save it. One capture is one document; a capture file holds one or more documents
-back to back, so appending a frame or concatenating files keeps a file valid. Each
-document starts with its own version line and stays self-contained (its own initial
-snapshot, record indices and links).
+save it. One captured frame is one document; a capture file holds one or more documents
+back to back, so appending a frame or concatenating files keeps a file valid. Each document
+starts with its own version line and stays self-contained (its own initial snapshot, record
+indices and links). A replay run's payload is a separate byte file the run's documents
+reference.
 
 ```text
-ntcapture 5
+ntcapture 6
 frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>
+payload series=<n> bytes=<n>
 counter <name>=<n>                       (one line per nonzero counter)
 <index> <indent><KIND> op=<OP> [obj=<KIND>:<handle>] [result=<R>] [<detail>] [link=@<index>] <fields> [label="<text>"]
 <index> <indent>NOTE label="<text>"
@@ -1496,6 +1531,12 @@ counter <name>=<n>                       (one line per nonzero counter)
   hashed with `nt_hash32_str`. The parser reads either form: a quoted name sets the field to
   its `nt_hash32` and stays in the parsed strings, after the record strings, so a record
   string keeps its offset and a reader names the hash from the frame's own strings.
+- `payload series=` is the view's `series`, 0 outside a replay run.
+- A payload reference (`vertex_glsl`, `fragment_glsl`) prints as `<offset>+<bytes>:<hash>`:
+  bytes `[offset, offset + bytes)` of the run's payload and their XXH64 as 16 lowercase hex
+  digits. It is omitted when all zero; one that prints has `bytes` above 0 and ends inside
+  `bytes=`. The text never holds payload bytes: who reads them checks the hash. Offsets are
+  decimal of no fixed width in the grammar; the parser reads 32-bit values.
 - Indentation (two spaces per open marker and per parent operation) is cosmetic and
   capped at 32 levels, so the text grows linearly with records; `link` is
   authoritative.
@@ -1511,16 +1552,16 @@ both platforms.
 `nt_gfx_capture_parse(text, len, events, cap, strings, string_cap)` reads the document at
 the start of `text` (not terminated) back into records, strings and a view. The text is
 untrusted: nothing in it asserts, and every number, name, string and reference is checked
-against the record layout, so whatever it accepts formats without asserting. It allocates
-nothing: every record is one line and a document's strings never outgrow its text, so a
-caller sizes one record array from a file's line count and one string array from its length
-plus one, parses each document into the free tails and continues at `next` past the
-document's `count` records and `string_bytes`. One
+against the record layout and the payload size, so whatever it accepts formats without
+asserting. It allocates nothing: every record is one line and a document's strings never
+outgrow its text, so a caller sizes one record array from a file's line count and one string
+array from its length plus one, parses each document into the free tails and continues at
+`next` past the document's `count` records and `string_bytes`. One
 rule decides what survives an error, reported as a static message and a byte offset
 (`error`, `error_at`):
 
-- an error in the header (version line, frame line, counters) rejects the document:
-  `view.events` is NULL;
+- an error in the header (version line, frame line, payload line, counters) rejects the
+  document: `view.events` is NULL;
 - an error in a record line, an unknown name included, keeps the records before it,
   with the execution range clipped to them and its strings dropped; so do a missing
   last newline, fewer lines than `records=`, an array of fewer than `records=` elements

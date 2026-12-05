@@ -2286,10 +2286,18 @@ static bool same_note_value(const fi_frame_t *fa, const nt_gfx_event_t *e, const
 }
 
 /* One data field of two records of one shape: a handle by alias, a slot, a GL name (backend state) and a
- * definition's label (its alias) always alike, any other by its bytes. */
+ * definition's label (its alias) always alike, payload bytes by size and hash (not where they sit), any other
+ * by its bytes. */
 static bool same_field(const fi_frame_t *fa, const nt_gfx_event_t *e, const fi_frame_t *fb, const nt_gfx_event_t *f, const nt_gfx_capture_field_t *x) {
     if (x->meaning == NT_GFX_MEANING_HANDLE) {
         return same_handle(fa, x->sub, handle_at(e, x->offset), fb, handle_at(f, x->offset));
+    }
+    if (x->type == NT_GFX_FIELD_PAYLOAD) {
+        nt_gfx_payload_ref_t ra = {0};
+        nt_gfx_payload_ref_t rb = {0};
+        memcpy(&ra, (const unsigned char *)e + x->offset, sizeof(ra));
+        memcpy(&rb, (const unsigned char *)f + x->offset, sizeof(rb));
+        return ra.bytes == rb.bytes && ra.hash == rb.hash;
     }
     if (x->meaning == NT_GFX_MEANING_SLOT || x->meaning == NT_GFX_MEANING_GL_NAME || x->type == NT_GFX_FIELD_STR) {
         return true;
