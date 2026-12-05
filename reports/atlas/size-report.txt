@@ -1,5 +1,5 @@
 # Size Report: atlas (wasm-analysis-paired)
-# Commit: 70004e0
+# Commit: 6906855
 
 ## WASM Section Sizes
 
