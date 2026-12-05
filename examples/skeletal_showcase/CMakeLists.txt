@@ -17,7 +17,7 @@ target_link_libraries(skeletal_showcase PRIVATE
     nt_sprite_renderer nt_text_renderer nt_font nt_ui nt_shape_renderer
     nt_render nt_hash nt_memory
     nt_entity nt_transform_comp nt_drawable_comp nt_mesh_comp nt_material_comp
-    nt_skin_comp nt_skeletal_gpu nt_skeletal_bank nt_skinned_mesh_renderer
+    nt_mesh_renderer nt_skeletal_gpu
 )
 target_include_directories(skeletal_showcase PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/generated")
 
@@ -58,11 +58,20 @@ nt_example_packs(
     PACK_DIR "${SKELETAL_SHOWCASE_PACK_DIR}"
     ASSETS_DIR "${SKELETAL_SHOWCASE_ASSETS_DIR}"
     GENERATED_DIR generated
-    PACKS skeletal_showcase.ntpack skeletal_showcase_clips.ntpack
+    PACKS skeletal_showcase.ntpack skeletal_showcase_clips.ntpack skeletal_showcase_extra_clips.ntpack
 )
 
-if(NT_CDN_URL)
+if(EMSCRIPTEN AND NT_CDN_URL)
     target_compile_definitions(skeletal_showcase PRIVATE NT_CDN_URL="${NT_CDN_URL}")
 endif()
 
 nt_configure_shell(skeletal_showcase TITLE "Skeletal showcase - Neotolis Engine")
+
+# Keep attribution beside both native and web distributions, not just in source.
+configure_file(CREDITS.md "${SKELETAL_SHOWCASE_OUTPUT_DIR}/CREDITS.md" COPYONLY)
+configure_file(README.md "${SKELETAL_SHOWCASE_OUTPUT_DIR}/README.md" COPYONLY)
+file(GLOB SKELETAL_LICENSES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/licenses/*")
+foreach(SKELETAL_LICENSE IN LISTS SKELETAL_LICENSES)
+    get_filename_component(SKELETAL_LICENSE_NAME "${SKELETAL_LICENSE}" NAME)
+    configure_file("${SKELETAL_LICENSE}" "${SKELETAL_SHOWCASE_OUTPUT_DIR}/licenses/${SKELETAL_LICENSE_NAME}" COPYONLY)
+endforeach()

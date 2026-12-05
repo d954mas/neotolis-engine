@@ -8,8 +8,8 @@
 #include "log/nt_log.h"
 #include "pool/nt_pool.h"
 #include "resource/nt_resource.h"
-#include "skeletal/nt_skeletal_bank.h"
-#include "skin_comp/nt_skin_comp.h"
+#include "skeletal/nt_skeletal_assets.h"
+#include "skeletal/nt_skeletal_gpu.h"
 #include "time/nt_time.h"
 
 int main(void) {
@@ -31,18 +31,15 @@ int main(void) {
         return 1;
     }
 
-    nt_skin_comp_desc_t skin_desc = nt_skin_comp_desc_defaults();
-    if (nt_skin_comp_init(&skin_desc) != NT_OK) {
-        return 1;
-    }
     nt_skeletal_bank_t bank = {0};
     nt_skeletal_bank_shutdown(&bank);
 
     nt_resource_desc_t res_desc = {0};
     nt_resource_init(&res_desc);
+    nt_skeletal_assets_init(4U);
 
     nt_resource_shutdown();
-    nt_skin_comp_shutdown();
+    nt_skeletal_assets_shutdown();
     nt_entity_shutdown();
     nt_gfx_shutdown();
 

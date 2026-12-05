@@ -191,7 +191,7 @@ shutdown/init, even if every pack is later unmounted. Repeated registration
 asserts, including an identical description. No replace, freeze or finalize API
 exists; parsing and publication do not change type descriptions.
 
-Atlas init registers its description. The game registers the gfx and BLOB
+Atlas init (`nt_atlas_init`) and skeletal assets init (`nt_skeletal_assets_init`) register their own descriptions. The game registers the gfx and BLOB
 activators it uses before mounting packs. Font init is independent of the registry.
 Simple virtual providers use the empty default without explicit registration.
 Packs are trusted output of the engine builder. Before an activator runs, the
@@ -280,9 +280,19 @@ and all AUX resolve/post-resolve passes complete. Requested resources do not ret
 bytes passed to `nt_resource_parse_pack` remain borrowed until unmount or
 shutdown and are never evicted by the registry.
 
-Explicit unmount deactivates canonical runtime objects once and releases their
-asset records and pack data. Owned per-slot auxiliary data is updated or cleaned
-up by the next resolve, or cleaned up during shutdown.
+Explicit file-pack unmount (`nt_resource_unmount`) and type invalidation
+(`nt_resource_invalidate`) deactivate affected canonical runtime objects once,
+whereas virtual `nt_resource_unregister` and virtual unmount never deactivate
+caller-owned runtime objects. In all three cases, any resource slot whose
+published winner was released or invalidated immediately clears
+`runtime_handle` and `resolve_asset_idx` (resetting its state to `REGISTERED`
+and bumping `publication_epoch` so `nt_resource_is_ready()` immediately returns
+false before the next `nt_resource_step()`), and any non-ready texture slots
+holding a revoked placeholder texture's substituted `runtime_handle` are also
+cleared to `0`. Unmount releases its asset records and pack data; owned per-slot
+auxiliary data is updated or cleaned up by the next resolve (which also bumps
+`publication_epoch` when cleanup removes stale `user_data`), or cleaned up
+during shutdown.
 
 `nt_blob` owns a fixed-capacity generational pool independent of the registry.
 The game calls `nt_blob_init(max_blobs)` and registers `nt_blob_activate` /
@@ -333,8 +343,7 @@ sources inside their restore entry points. Until those links finish (at startup 
 after a restore), shape flush drops its queued shapes and `nt_postfx_blur_gaussian`
 validates its pass, records nothing and returns false, leaving `dest` unwritten. A loss during a restore latches in
 gfx, and the next context restore calls the entry points again; owners keep no
-retry state. `nt_mesh_renderer` (either target),
-`nt_sprite_renderer`, and `nt_text_renderer` borrow game material programs:
+retry state. `nt_mesh_renderer`, `nt_sprite_renderer`, and `nt_text_renderer` borrow game material programs:
 the game relinks them. The
 mesh, sprite and text renderers have no restore entry point: they
 own no buffer, they ask gfx for their pipelines again (the loss freed them), the sprite and text vertex-input
@@ -345,7 +354,7 @@ Frame storage needs no game restore: the `nt_gfx_begin_frame` that restores the
 context makes new frame buffers, and that frame's allocations reach them.
 Draw entry points that check handles before gfx (`nt_mesh_renderer_draw`,
 `nt_mesh_renderer_draw_skinned`, `nt_mesh_renderer_draw_list`,
-`nt_skinned_mesh_renderer_draw_list`, `nt_postfx_blur_gaussian`) return at
+`nt_postfx_blur_gaussian`) return at
 once while `g_nt_gfx.context_lost`, so a game may keep calling them through a loss,
 including after a restore that met a second loss and left handles 0.
 `nt_sprite_renderer_set_material` accepts a material whose relink met that loss;
@@ -443,12 +452,12 @@ virtual-name lookup remains a scan. Parsing reserves a suffix of the stack and
 uses it to translate manifest ordinals without allocating a separate map.
 
 Before releasing an index, invalidate matching published-winner and auxiliary
-source indices in its requested slot. This preserves change detection even if
-the same name and runtime handle reuse that index before the next step. Copy-out
-user_data survives until normal resolve cleanup/rebuild. Metadata getters return
-NULL after release until the next publication. A released BLOB handle is stale;
-consumers reacquire the runtime object after the next resource step. Published
-handle/state and the publication epoch remain owned by the resolve pass.
+source indices in its requested slot, and clear the slot's published
+handle/state immediately (bumping `publication_epoch`) so no caller can read a
+deactivated runtime handle before the next step. Copy-out `user_data` survives
+until normal resolve cleanup/rebuild. Metadata getters return NULL after release
+until the next publication. A released BLOB handle is stale; consumers reacquire
+the runtime object after the next resource step.
 
 ## Asset types
 

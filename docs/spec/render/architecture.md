@@ -428,11 +428,12 @@ vertex input and records its draw, and the front-end drops the equal binds and
 merges the contiguous draws.
 
 The mesh renderer keeps no bind tracking: every run binds its pipeline and
-vertex input, and the front-end drops the equal ones. It skips only
-`nt_material_apply` between runs of one call that keep the material and the draw
-texture; a skinned deformation-only change applies again, and the front-end drops
-the unchanged params bind. Inside one call the pipeline follows from the material, so a program change is
-a material change. A core draw call applies its material every time.
+vertex input, and the front-end drops the equal ones. Inside `draw_list`, it
+skips `nt_material_apply` between runs that keep the material, since the
+pipeline follows from the material (a program change is a material change).
+Core draw calls (`nt_mesh_renderer_draw` and `nt_mesh_renderer_draw_skinned`)
+apply their material every time, and the front-end drops unchanged params/texture
+binds.
 Texture and sampler travel together in one `nt_gfx_texture_binding_t`; a material
 without an override selects the texture's asset default. At every material
 transition the renderer resolves the material's declared `nt_resource_t` texture
@@ -663,13 +664,12 @@ rebuilding; procedural objects are recreated by the game.
 The mesh renderer records its draws at the call, in the current pass.
 `nt_mesh_renderer` (`renderers/nt_mesh_renderer.h`) provides static `draw` /
 `draw_list` and direct `nt_mesh_renderer_draw_skinned` (in its own translation
-unit, so non-skinned builds omit it and direct skinned builds do not link
-`nt_skin_comp`). `nt_skinned_mesh_renderer`
-(`renderers/nt_skinned_mesh_renderer.h`) is an additive ECS adapter layered on
-`nt_mesh_renderer` and `nt_skin_comp`. `nt_mesh_renderer_init()` (and
-`nt_skinned_mesh_renderer_init()` when using the skinned ECS list) runs after
-`nt_gfx_init` and registers the renderer's instance layout; a new `nt_gfx_init`
-invalidates handles, so the game calls shutdown before it and init again after.
+unit, so non-skinned builds omit it at archive link time).
+`nt_mesh_renderer_init()` runs after `nt_gfx_init` and registers the static
+instance layout; callers using `nt_mesh_renderer_draw_skinned` register
+`nt_gfx_make_instance_layout(&nt_skinned_mesh_instance_layout)` once after
+`nt_gfx_init`. A new `nt_gfx_init` invalidates handles, so the game calls
+shutdown before it and init again after.
 Plain and skinned draws share the same pipeline/material resolution. The entry
 points:
 
@@ -689,8 +689,9 @@ points:
   fighter_layout = nt_gfx_make_instance_layout(&desc); /* once after every nt_gfx_init; keep the handle */
   nt_mesh_renderer_draw_skinned(mesh, material, deformation, fighter_layout, buffer, offset, count);
   ```
-  Equal descriptors share one registered handle. The skinned core draws `deformation` as its
-  `u_skin_matrices` draw texture
+  Equal descriptors share one registered handle. The skinned core asserts
+  `nt_gfx_texture_ready(deformation)` (when `!g_nt_gfx.context_lost`) and draws
+  `deformation` as its `u_skin_matrices` draw texture
   ([material, MaterialAsset purpose](material.md#materialasset-purpose)).
   `buffer` is a frame vertex stream's buffer (`nt_gfx_frame_buffer`, the
   instances the caller wrote this frame) or a caller-owned `NT_BUFFER_VERTEX`
@@ -702,14 +703,10 @@ points:
   them; a game that does that every frame builds its own per-offset vertex
   inputs over the mesh buffers and draws them with `nt_gfx_*` directly (see
   Vertex inputs, Persistent instance data). After a context loss the caller recreates and refills its buffer;
-- the ECS adapters, `nt_mesh_renderer_draw_list(stream, items, count)` and, in
-  `nt_skinned_mesh_renderer`, `nt_skinned_mesh_renderer_draw_list(stream, items,
-  count)`, split the items into runs of adjacent equal batch keys (the skinned
-  list also splits on the deformation texture), allocate and pack each run's
-  instances in `stream` from the transform, drawable (and skin) components, and
-  record it as the core does with the engine head layout (the skinned list:
-  the run's deformation texture
-  as its `u_skin_matrices` draw texture);
+- the static ECS adapter, `nt_mesh_renderer_draw_list(stream, items, count)`,
+  splits the items into runs of adjacent equal batch keys, allocates and packs
+  each run's instances in `stream` from the transform and drawable components,
+  and records it as the core does with the engine head layout;
 
 The core's instances are filled before `nt_gfx_end_frame` (see Frame
 storage). One allocation may be drawn any number of times in any passes of the
@@ -746,26 +743,27 @@ nt_gfx_begin_frame();
 nt_skeletal_gpu_begin_frame(&gpu);
 
 /* Palettes, then one flush before the first skinned draw samples them. */
+uint32_t skin_offset = 0;
+nt_skinned_mesh_instance_t *inst = nt_gfx_frame_alloc(GAME_STREAM_MAIN, character_count * sizeof(*inst), 4, &skin_offset);
 for (uint32_t i = 0; i < character_count; i++) {
-    nt_skeletal_mat34_t *palette = nt_skeletal_gpu_reserve(&gpu, palette_count, nt_skin_comp_handle(characters[i]));
+    nt_deformation_binding_t binding;
+    nt_skeletal_mat34_t *palette = nt_skeletal_gpu_reserve(&gpu, palette_count, &binding);
     nt_skin_palette_build(skin, model[i], joint_count, palette, palette_count);
+    pack_skinned_instance(&inst[i], world[i], &binding, color[i]);
 }
 nt_skeletal_gpu_flush(&gpu);
 
-/* Game-owned passes; each list is read and packed when it is drawn, into its pass's stream:
- * enum { GAME_STREAM_GENERAL = NT_GFX_FRAME_VERTEX, GAME_STREAM_MAIN, GAME_STREAM_SHADOW, // + CASCADES - 1
- *        GAME_STREAM_COUNT = GAME_STREAM_SHADOW + CASCADES }; */
-bind_shadow_materials();
+/* Game-owned passes; reuse the same packed skinned instances across shadow cascades and main pass. */
+const nt_buffer_t inst_buf = nt_gfx_frame_buffer(GAME_STREAM_MAIN);
 for (uint32_t c = 0; c < CASCADES; c++) {
     nt_gfx_begin_pass(&shadow_pass[c]);
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &views[c], sizeof(view_t)); /* copied into frame storage */
-    nt_skinned_mesh_renderer_draw_list(GAME_STREAM_SHADOW + c, shadow_items, shadow_count);
+    nt_mesh_renderer_draw_skinned(mesh, shadow_mat, gpu.texture, skin_layout, inst_buf, skin_offset, character_count);
     nt_gfx_end_pass();
 }
-bind_surface_materials();
 nt_gfx_begin_pass(&main_pass);
 nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &views[CASCADES], sizeof(view_t));
-nt_skinned_mesh_renderer_draw_list(GAME_STREAM_MAIN, skinned_items, skinned_count);
+nt_mesh_renderer_draw_skinned(mesh, surface_mat, gpu.texture, skin_layout, inst_buf, skin_offset, character_count);
 nt_mesh_renderer_draw_list(GAME_STREAM_MAIN, static_items, static_count);
 nt_gfx_end_pass();
 nt_gfx_end_frame(); /* uploads frame storage, then executes the passes */
@@ -1710,7 +1708,7 @@ geometry.
 Not all renderers carry the same weight. The engine ships three classes; copying patterns across classes is a common mistake.
 
 **Building blocks** — direct GPU primitives (`nt_gfx_draw_indexed`,
-`nt_mesh_renderer`, and the additive ECS adapter `nt_skinned_mesh_renderer`). Single pipeline, fixed
+`nt_mesh_renderer`, including direct `nt_mesh_renderer_draw_skinned`). Single pipeline, fixed
 pattern, one instanced draw per compatible run (see items-sorting-batching.md),
 packed into frame storage or a caller buffer and recorded at the call. Use for 3D
 meshes, custom geometry, anything where the game owns batching strategy. Stay

@@ -100,9 +100,10 @@ alive, neither binding changes, and neither referenced live resource is
 destroyed or has its slot reused. The material, its textures and the mesh stay
 live until the frame executes (see [Mesh draws](architecture.md#mesh-draws)).
 
-`nt_skinned_mesh_renderer_draw_list` uses the same material/mesh token, then additionally
-splits runs when the deformation texture changes. Frame origins and alpha stay
-per-instance; equal tokens do not require them to match. See
+Skinned meshes draw directly through `nt_mesh_renderer_draw_skinned`: the caller
+groups compatible `(mesh, material, deformation texture)` instances into one
+buffer run; frame origins and alpha stay per-instance so equal batches do not
+require matching poses or frames. See
 [Skeletal animation — Renderer](../skeletal/skeletal-animation.md#renderer).
 
 `nt_sprite_renderer_batch_key(material, page_resource)` packs the material's

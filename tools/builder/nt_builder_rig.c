@@ -368,13 +368,7 @@ void nt_builder_import_rig(const nt_glb_scene_t *scene, uint32_t skin_index, nt_
         .rest = rest,
         .joint_count = (uint16_t)joint_count,
     };
-    {
-        const uint32_t scratch_size = NT_SKELETAL_RIG_ID_BYTES(joint_count);
-        void *scratch = malloc(scratch_size);
-        NT_BUILD_ASSERT(scratch && "import_rig: alloc failed (OOM)");
-        out->skeleton.rig_compat_id = nt_skeletal_rig_compat_id(&out->skeleton, scratch, scratch_size);
-        free(scratch);
-    }
+    out->skeleton.rig_compat_id = nt_skeletal_rig_compat_id(&out->skeleton);
     out->scene = scene;
     out->palette_joint = palette_joint;
     out->skin_index = skin_index;

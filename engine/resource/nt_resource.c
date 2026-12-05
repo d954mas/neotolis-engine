@@ -47,11 +47,12 @@ static struct {
     uint32_t free_asset_count;
     uint32_t slot_map[NT_SLOT_MAP_SIZE];
     uint32_t slot_count;
-    uint32_t next_mount_seq;       /* monotonic counter for mount order tiebreak */
-    uint32_t asset_hwm;            /* high-water mark in assets[] */
-    uint32_t publication_epoch;    /* bumps when published slot view changes */
-    uint64_t placeholder_texture;  /* resource_id for fallback texture, 0 = none */
-    float activate_time_budget_ms; /* per-step time limit, 0 = unlimited */
+    uint32_t next_mount_seq;             /* monotonic counter for mount order tiebreak */
+    uint32_t asset_hwm;                  /* high-water mark in assets[] */
+    uint32_t publication_epoch;          /* bumps when published slot view changes */
+    uint64_t placeholder_texture;        /* resource_id for fallback texture, 0 = none */
+    uint32_t published_placeholder_slot; /* slot index whose handle was substituted as fallback, 0 = none */
+    float activate_time_budget_ms;       /* per-step time limit, 0 = unlimited */
     /* Retry policy (global) */
     uint32_t retry_max_attempts; /* 0 = infinite */
     uint32_t retry_base_delay_ms;
@@ -165,15 +166,48 @@ static uint16_t asset_alloc(void) {
     return idx;
 }
 
+static void resource_bump_publication_epoch(void) {
+    s_resource.publication_epoch++;
+    if (s_resource.publication_epoch == 0) {
+        s_resource.publication_epoch = 1; /* skip 0: subscribers init last_seen=0 and "0 == 0" must mean "never observed" */
+    }
+}
+
+/* Missing texture slots hold the placeholder's runtime_handle with resolve_asset_idx == UINT16_MAX;
+ * clear those substituted handles once when the slot that published them is released or invalidated. */
+static void clear_placeholder_fallbacks(uint32_t slot_index, uint32_t handle) {
+    if (handle == 0 || slot_index == 0 || slot_index != s_resource.published_placeholder_slot) {
+        return;
+    }
+    s_resource.published_placeholder_slot = 0;
+    for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
+        NtResourceSlot *slot = &s_resource.slots[si];
+        if (slot->asset_type == NT_ASSET_TEXTURE && slot->resolve_asset_idx == UINT16_MAX && slot->runtime_handle == handle) {
+            slot->runtime_handle = 0;
+        }
+    }
+}
+
 static void asset_free(uint16_t idx) {
     NtAssetMeta *meta = &s_resource.assets[idx];
     NT_ASSERT(meta->resource_id != 0);
     uint32_t si = slot_map_find(meta->resource_id);
     if (si != 0) {
         NtResourceSlot *slot = &s_resource.slots[si];
-        /* Reuse can preserve both index and handle; invalidate the old identity first. */
+        /* Reuse can preserve both index and handle; invalidate the old identity first.
+         * Clear the published handle/state too so unmount/unregister never leaves a
+         * deactivated runtime handle observable before the next nt_resource_step. */
         if (slot->resolve_asset_idx == idx) {
+            const uint32_t old_handle = slot->runtime_handle;
             slot->resolve_asset_idx = UINT16_MAX;
+            if (slot->runtime_handle != 0 || slot->state != NT_ASSET_STATE_REGISTERED) {
+                slot->runtime_handle = 0;
+                slot->state = NT_ASSET_STATE_REGISTERED;
+                resource_bump_publication_epoch();
+            }
+            if (slot->asset_type == NT_ASSET_TEXTURE && old_handle != 0) {
+                clear_placeholder_fallbacks(si, old_handle);
+            }
         }
         if (slot->user_data_asset_idx == idx) {
             slot->user_data_asset_idx = UINT16_MAX;
@@ -187,13 +221,6 @@ static void asset_free(uint16_t idx) {
 /* ---- Time helper ---- */
 
 static uint32_t resource_get_time_ms(void) { return (uint32_t)(nt_time_now() * 1000.0); }
-
-static void resource_bump_publication_epoch(void) {
-    s_resource.publication_epoch++;
-    if (s_resource.publication_epoch == 0) {
-        s_resource.publication_epoch = 1; /* skip 0: subscribers init last_seen=0 and "0 == 0" must mean "never observed" */
-    }
-}
 
 static bool slot_user_data_synced_for(const NtResourceSlot *slot, uint16_t asset_idx) { return slot->user_data != NULL && slot->user_data_asset_idx == asset_idx; }
 
@@ -311,6 +338,7 @@ static void resource_resolve_pass(void) {
     // #endregion
 
     // #region texture placeholder fallback
+    s_resource.published_placeholder_slot = 0;
     if (s_resource.placeholder_texture != 0) {
         uint32_t ph_si = slot_map_find(s_resource.placeholder_texture);
         uint32_t ph_handle = 0;
@@ -327,6 +355,7 @@ static void resource_resolve_pass(void) {
                 }
                 if (slot->asset_type == NT_ASSET_TEXTURE) {
                     tmp->candidate_runtime_handle = ph_handle;
+                    s_resource.published_placeholder_slot = ph_si;
                 }
             }
         }
@@ -374,10 +403,12 @@ static void resource_resolve_pass(void) {
             tmp->post_resolve_pending = 1;
         }
 
+        bool aux_cleaned = false;
         if (!next_has_real_winner && slot->user_data != NULL) {
             entry->on_cleanup(slot->user_data);
             slot->user_data = NULL;
             slot->user_data_asset_idx = UINT16_MAX;
+            aux_cleaned = true;
         }
 
         uint8_t next_state = tmp->scan_state;
@@ -387,7 +418,7 @@ static void resource_resolve_pass(void) {
             next_state = NT_ASSET_STATE_LOADING;
         }
 
-        const bool publication_changed = next_asset_idx != slot->resolve_asset_idx || next_handle != slot->runtime_handle || next_state != slot->state || needs_aux_sync;
+        const bool publication_changed = next_asset_idx != slot->resolve_asset_idx || next_handle != slot->runtime_handle || next_state != slot->state || needs_aux_sync || aux_cleaned;
 
         slot->resolve_asset_idx = next_has_real_winner ? next_asset_idx : UINT16_MAX;
         slot->runtime_handle = next_handle;
@@ -1546,6 +1577,34 @@ void nt_resource_invalidate(uint8_t asset_type) {
         schedule_pack_redownload_if_needed(&s_resource.packs[meta->pack_index]);
         meta->state = NT_ASSET_STATE_REGISTERED;
         meta->runtime_handle = 0;
+    }
+
+    /* Pass 2: Clear published slots whose winning owner was invalidated so no
+     * caller observes a deactivated runtime handle before the next step. */
+    bool cleared = false;
+    for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
+        NtResourceSlot *slot = &s_resource.slots[si];
+        if (slot->asset_type != asset_type || slot->resolve_asset_idx >= s_resource.asset_hwm) {
+            continue;
+        }
+        const NtAssetMeta *winner = &s_resource.assets[slot->resolve_asset_idx];
+        const NtAssetMeta *owner = &s_resource.assets[winner->owner_asset];
+        if (owner->state == NT_ASSET_STATE_READY) {
+            continue;
+        }
+        const uint32_t old_handle = slot->runtime_handle;
+        slot->resolve_asset_idx = UINT16_MAX;
+        if (slot->runtime_handle != 0 || slot->state != NT_ASSET_STATE_REGISTERED) {
+            slot->runtime_handle = 0;
+            slot->state = NT_ASSET_STATE_REGISTERED;
+            cleared = true;
+        }
+        if (asset_type == NT_ASSET_TEXTURE && old_handle != 0) {
+            clear_placeholder_fallbacks(si, old_handle);
+        }
+    }
+    if (cleared) {
+        resource_bump_publication_epoch();
     }
 
     s_resource.needs_resolve = true;

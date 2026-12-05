@@ -86,7 +86,7 @@ lifetime, and naming vocabulary.
 | `engine/comp_storage` | [data/component-storage.md](data/component-storage.md) |
 | `engine/transform_comp` | [data/transform.md](data/transform.md) |
 | `engine/drawable_comp`, `engine/mesh_comp`, `engine/material_comp`, `engine/sprite_comp` | [render/render-components.md](render/render-components.md) |
-| `engine/render`, `engine/renderers` | [render/architecture.md](render/architecture.md), [render/items-sorting-batching.md](render/items-sorting-batching.md); skinned target `nt_skinned_mesh_renderer`: [skeletal/skeletal-animation.md, Renderer](skeletal/skeletal-animation.md#renderer) |
+| `engine/render`, `engine/renderers` | [render/architecture.md](render/architecture.md), [render/items-sorting-batching.md](render/items-sorting-batching.md); skinned draw (`nt_mesh_renderer_draw_skinned`): [skeletal/skeletal-animation.md, Renderer](skeletal/skeletal-animation.md#renderer) |
 | `engine/graphics` | [render/architecture.md](render/architecture.md), [core/module-layout.md](core/module-layout.md) |
 | `engine/sort` | [render/items-sorting-batching.md](render/items-sorting-batching.md) |
 | `engine/material` | [render/material.md](render/material.md), [render/shader.md](render/shader.md) |
@@ -98,10 +98,9 @@ lifetime, and naming vocabulary.
 | `engine/ui` | [ui/nt-ui.md](ui/nt-ui.md) (`nt_ui`), [ui/radial-widgets.md](ui/radial-widgets.md), [ui/rich-text.md](ui/rich-text.md) (optional `nt_ui_rich` / `nt_ui_rich_fx`) |
 | `engine/input` | [io/input.md](io/input.md); automation: [debug/logging-errors-debugging.md](debug/logging-errors-debugging.md) |
 | *(audio — planned module, no dir yet)* | [io/audio.md](io/audio.md) |
-| `engine/skeletal` | [skeletal/skeletal-animation.md](skeletal/skeletal-animation.md) (five separate CMake targets in one directory: `nt_deformation_binding`, `nt_skeletal`, `nt_skeletal_assets`, `nt_skeletal_gpu`, `nt_skeletal_bank`), [assets/resource.md](assets/resource.md) (activator contract) |
+| `engine/skeletal` | [skeletal/skeletal-animation.md](skeletal/skeletal-animation.md) (three separate CMake targets in one directory: `nt_skeletal`, `nt_skeletal_assets`, `nt_skeletal_gpu`), [assets/resource.md](assets/resource.md) (activator contract) |
 | Frame storage (`nt_gfx_frame_alloc`, `engine/graphics`) | [render/architecture.md](render/architecture.md#frame-storage) (streams, alignment, capacity, upload, restore) |
 | Capture notes and markers (`NT_GFX_NOTE`, `NT_GFX_MARKER_PUSH`) | [render/architecture.md](render/architecture.md#notes-and-markers) |
-| `engine/skin_comp` | [skeletal/skeletal-animation.md, GPU preparation](skeletal/skeletal-animation.md#gpu-preparation) (by-value deformation binding ECS component) |
 | `engine/fs`, `engine/http` | [assets/async-loading.md](assets/async-loading.md) (pack I/O), [core/module-layout.md](core/module-layout.md) (swappable) |
 | `engine/time` | [runtime/frame-lifecycle.md](runtime/frame-lifecycle.md) |
 | `engine/window`, `engine/platform`, `engine/file_dialog` | [runtime/platform.md](runtime/platform.md) |

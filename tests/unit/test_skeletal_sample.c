@@ -316,114 +316,72 @@ void test_a_single_sample_clip_with_a_duration_applies_its_base_at_any_time(void
     TEST_ASSERT_EQUAL_MEMORY(g_one_base, &out, sizeof(out));
 }
 
-/* ---- Track clock ---- */
+/* ---- Playback clock ---- */
 
-static nt_skeletal_track_t make_track(double time, double duration, float speed, uint32_t flags) {
-    nt_skeletal_track_t t = {0};
-    t.time = time;
-    t.duration = duration;
-    t.speed = speed;
-    t.flags = flags;
-    return t;
-}
-
-void test_a_looping_track_wraps_forward(void) {
-    nt_skeletal_track_t tracks[2];
-    tracks[0] = make_track(1.5, 2.0, 1.0F, NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING);
+void test_a_looping_clock_wraps_forward(void) {
+    ASSERT_DOUBLE_NEAR(0.5, nt_skeletal_advance_time(1.5, 2.0, 1.0, true), 1e-12);
     /* 2.5 durations in one step: the floor/modulo takes them all at once. */
-    tracks[1] = make_track(0.0, 2.0, 5.0F, NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING);
-
-    nt_skeletal_tracks_advance(tracks, 2, 1.0);
-    ASSERT_DOUBLE_NEAR(0.5, tracks[0].time, 1e-12);
-    ASSERT_DOUBLE_NEAR(1.0, tracks[1].time, 1e-12);
+    ASSERT_DOUBLE_NEAR(1.0, nt_skeletal_advance_time(0.0, 2.0, 5.0, true), 1e-12);
 }
 
-void test_a_looping_track_wraps_backwards_and_lands_on_zero_at_a_full_cycle(void) {
-    nt_skeletal_track_t tracks[2];
-    tracks[0] = make_track(0.5, 2.0, -1.0F, NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING);
-    tracks[1] = make_track(0.0, 2.0, 2.0F, NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING);
-
-    nt_skeletal_tracks_advance(tracks, 2, 1.0);
-    ASSERT_DOUBLE_NEAR(1.5, tracks[0].time, 1e-12);
-    ASSERT_DOUBLE_NEAR(0.0, tracks[1].time, 1e-12);
+void test_a_looping_clock_wraps_backwards_and_lands_on_zero_at_a_full_cycle(void) {
+    ASSERT_DOUBLE_NEAR(1.5, nt_skeletal_advance_time(0.5, 2.0, -1.0, true), 1e-12);
+    ASSERT_DOUBLE_NEAR(0.0, nt_skeletal_advance_time(0.0, 2.0, 2.0, true), 1e-12);
 }
 
-void test_a_non_looping_track_clamps_at_both_ends(void) {
-    nt_skeletal_track_t tracks[2];
-    tracks[0] = make_track(1.9, 2.0, 1.0F, NT_SKELETAL_TRACK_OCCUPIED);
-    tracks[1] = make_track(0.4, 2.0, -3.0F, NT_SKELETAL_TRACK_OCCUPIED);
-
-    nt_skeletal_tracks_advance(tracks, 2, 1.0);
-    ASSERT_DOUBLE_NEAR(2.0, tracks[0].time, 1e-12);
-    ASSERT_DOUBLE_NEAR(0.0, tracks[1].time, 1e-12);
+void test_a_non_looping_clock_clamps_at_both_ends(void) {
+    ASSERT_DOUBLE_NEAR(2.0, nt_skeletal_advance_time(1.9, 2.0, 1.0, false), 1e-12);
+    ASSERT_DOUBLE_NEAR(0.0, nt_skeletal_advance_time(0.4, 2.0, -3.0, false), 1e-12);
 }
 
-void test_speed_zero_holds_and_duration_zero_stays_at_zero(void) {
-    nt_skeletal_track_t tracks[2];
-    tracks[0] = make_track(1.234, 2.0, 0.0F, NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING);
-    tracks[1] = make_track(5.0, 0.0, 1.0F, NT_SKELETAL_TRACK_OCCUPIED);
-
-    nt_skeletal_tracks_advance(tracks, 2, 10.0);
-    ASSERT_DOUBLE_NEAR(1.234, tracks[0].time, 1e-12);
-    ASSERT_DOUBLE_NEAR(0.0, tracks[1].time, 1e-12);
+void test_delta_zero_holds_and_duration_zero_stays_at_zero(void) {
+    ASSERT_DOUBLE_NEAR(1.234, nt_skeletal_advance_time(1.234, 2.0, 0.0, true), 1e-12);
+    ASSERT_DOUBLE_NEAR(0.0, nt_skeletal_advance_time(5.0, 0.0, 10.0, false), 1e-12);
 }
 
-/* Reversing the clock must undo the same number of steps exactly, which is the
+/* Reversing the delta must undo the same number of steps exactly, which is the
  * property a scrubbing or ping-pong game relies on. The numbers are binary
  * exact, so the wrap arithmetic has to return the original time bit for bit. */
-void test_reversing_the_speed_returns_a_track_to_its_start(void) {
+void test_reversing_the_delta_returns_time_to_its_start(void) {
     const uint32_t k_steps = 7;
-    nt_skeletal_track_t tracks[2];
-    tracks[0] = make_track(0.5, 2.0, 1.0F, NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING);
+    double loop_t = 0.5;
     /* Non-looping: the seven forward steps of 0.125 s stay inside [0, 2], so no
      * clamp swallows part of the excursion. */
-    tracks[1] = make_track(0.5, 2.0, 0.5F, NT_SKELETAL_TRACK_OCCUPIED);
+    double clamp_t = 0.5;
 
     for (uint32_t i = 0; i < k_steps; ++i) {
-        nt_skeletal_tracks_advance(tracks, 2, 0.25);
+        loop_t = nt_skeletal_advance_time(loop_t, 2.0, 0.25, true);
+        clamp_t = nt_skeletal_advance_time(clamp_t, 2.0, 0.125, false);
     }
-    ASSERT_DOUBLE_NEAR(0.25, tracks[0].time, 1e-12); /* 0.5 + 1.75 wraps once */
-    ASSERT_DOUBLE_NEAR(1.375, tracks[1].time, 1e-12);
+    ASSERT_DOUBLE_NEAR(0.25, loop_t, 1e-12); /* 0.5 + 1.75 wraps once */
+    ASSERT_DOUBLE_NEAR(1.375, clamp_t, 1e-12);
 
-    tracks[0].speed = -1.0F;
-    tracks[1].speed = -0.5F;
     for (uint32_t i = 0; i < k_steps; ++i) {
-        nt_skeletal_tracks_advance(tracks, 2, 0.25);
+        loop_t = nt_skeletal_advance_time(loop_t, 2.0, -0.25, true);
+        clamp_t = nt_skeletal_advance_time(clamp_t, 2.0, -0.125, false);
     }
-    TEST_ASSERT_TRUE_MESSAGE(tracks[0].time == 0.5, "the looping track returns to its start");
-    TEST_ASSERT_TRUE_MESSAGE(tracks[1].time == 0.5, "the non-looping track returns to its start");
+    TEST_ASSERT_TRUE_MESSAGE(loop_t == 0.5, "the looping clock returns to its start");
+    TEST_ASSERT_TRUE_MESSAGE(clamp_t == 0.5, "the non-looping clock returns to its start");
 }
 
 /* Five cycles of reverse in one step: the floor/modulo takes them all at once
  * instead of subtracting duration repeatedly. */
-void test_a_looping_track_wraps_several_cycles_backwards(void) {
-    nt_skeletal_track_t track = make_track(0.5, 2.0, -5.0F, NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING);
-
-    nt_skeletal_tracks_advance(&track, 1, 1.0);
-    ASSERT_DOUBLE_NEAR(1.5, track.time, 1e-12);
-}
+void test_a_looping_clock_wraps_several_cycles_backwards(void) { ASSERT_DOUBLE_NEAR(1.5, nt_skeletal_advance_time(0.5, 2.0, -5.0, true), 1e-12); }
 
 /* Non-binary duration and step: after three reverse frames the quotient and the
  * product round so that the residue comes back as the duration itself, which is
  * the start of the next cycle, not a time past its end. */
-void test_a_looping_track_restarts_when_the_residue_lands_on_the_duration(void) {
-    nt_skeletal_track_t track = make_track(0.0, 0.35, -7.0F, NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING);
-
+void test_a_looping_clock_restarts_when_the_residue_lands_on_the_duration(void) {
+    double t = 0.0;
     for (uint32_t i = 0; i < 3U; ++i) {
-        nt_skeletal_tracks_advance(&track, 1, 1.0 / 60.0);
-        TEST_ASSERT_TRUE_MESSAGE(track.time >= 0.0 && track.time < track.duration, "a looping track stays inside [0, duration)");
+        t = nt_skeletal_advance_time(t, 0.35, -7.0 / 60.0, true);
+        TEST_ASSERT_TRUE_MESSAGE(t >= 0.0 && t < 0.35, "a looping clock stays inside [0, duration)");
     }
-    TEST_ASSERT_TRUE_MESSAGE(track.time == 0.0, "the residue of a full reverse cycle restarts the cycle at 0");
-}
-
-void test_an_unoccupied_track_is_untouched(void) {
-    nt_skeletal_track_t tracks[2];
-    tracks[0] = make_track(7.5, 2.0, 1.0F, 0);
-    tracks[1] = make_track(0.25, 2.0, 1.0F, NT_SKELETAL_TRACK_OCCUPIED);
-
-    nt_skeletal_tracks_advance(tracks, 2, 0.5);
-    ASSERT_DOUBLE_NEAR(7.5, tracks[0].time, 1e-12);
-    ASSERT_DOUBLE_NEAR(0.75, tracks[1].time, 1e-12);
+    TEST_ASSERT_TRUE_MESSAGE(t == 0.0, "the residue of a full reverse cycle restarts the cycle at 0");
+    /* duration == 0 returns 0 even when looping, and a sub-ulp negative wrap snaps to 0 instead of returning duration. */
+    TEST_ASSERT_TRUE_MESSAGE(nt_skeletal_advance_time(0.25, 0.0, 0.5, true) == 0.0, "looping duration == 0 returns 0");
+    const double tiny_neg = nt_skeletal_advance_time(0.0, 1.0, -1e-20, true);
+    TEST_ASSERT_TRUE_MESSAGE(tiny_neg >= 0.0 && tiny_neg < 1.0, "sub-ulp negative wrap stays in [0, duration)");
 }
 
 /* ---- Contracts ---- */
@@ -458,30 +416,29 @@ void test_sample_traps_on_a_row_without_a_grid(void) {
     ASSERT_TRAPPED_ON("clip->sample_count >= 2U && clip->duration > 0.0");
 }
 
-void test_tracks_advance_traps_on_negative_dt(void) {
-    nt_skeletal_track_t track = make_track(0.0, 1.0, 1.0F, NT_SKELETAL_TRACK_OCCUPIED);
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_tracks_advance(&track, 1, -1.0));
-    ASSERT_TRAPPED_ON("dt >= 0.0");
+void test_advance_time_traps_on_negative_duration(void) {
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, -1.0, 0.5, false));
+    ASSERT_TRAPPED_ON("duration >= 0.0");
 }
 
-/* A non-finite dt reaches the same int64 conversion a non-finite speed does. */
-void test_tracks_advance_traps_on_a_non_finite_dt(void) {
-    nt_skeletal_track_t track = make_track(0.0, 1.0, 1.0F, NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING);
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_tracks_advance(&track, 1, (double)INFINITY));
-    ASSERT_TRAPPED_ON("nt_skeletal_finite(dt)");
-}
-
-/* A non-finite speed would make the cycle count's conversion to int64 undefined,
+/* Non-finite inputs would make the cycle count's conversion to int64 undefined,
  * which traps on wasm instead of wrapping. */
-void test_tracks_advance_traps_on_a_non_finite_speed(void) {
-    nt_skeletal_track_t track = make_track(0.0, 1.0, 0.0F, NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING);
-    track.speed = NAN;
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_tracks_advance(&track, 1, 1.0));
-    ASSERT_TRAPPED_ON("nt_skeletal_finite((double)track->speed)");
+void test_advance_time_traps_on_non_finite_inputs(void) {
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time((double)NAN, 1.0, 0.5, true));
+    ASSERT_TRAPPED_ON("nt_skeletal_finite(time)");
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, (double)NAN, 0.5, true));
+    ASSERT_TRAPPED_ON("nt_skeletal_finite(duration)");
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, (double)INFINITY, 0.5, true));
+    ASSERT_TRAPPED_ON("nt_skeletal_finite(duration)");
+}
 
-    track.speed = INFINITY;
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_tracks_advance(&track, 1, 1.0));
-    ASSERT_TRAPPED_ON("nt_skeletal_finite((double)track->speed)");
+void test_advance_time_traps_on_non_finite_delta_and_cycle_overflow(void) {
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, 1.0, (double)INFINITY, true));
+    ASSERT_TRAPPED_ON("nt_skeletal_finite(delta)");
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, 1.0, (double)NAN, true));
+    ASSERT_TRAPPED_ON("nt_skeletal_finite(delta)");
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, 1e-20, 1.0, true));
+    ASSERT_TRAPPED_ON("cycles");
 }
 #endif
 
@@ -498,21 +455,20 @@ int main(void) {
     RUN_TEST(test_a_wide_pair_takes_the_short_way);
     RUN_TEST(test_a_single_sample_clip_of_duration_zero_applies_its_base);
     RUN_TEST(test_a_single_sample_clip_with_a_duration_applies_its_base_at_any_time);
-    RUN_TEST(test_a_looping_track_wraps_forward);
-    RUN_TEST(test_a_looping_track_wraps_backwards_and_lands_on_zero_at_a_full_cycle);
-    RUN_TEST(test_a_non_looping_track_clamps_at_both_ends);
-    RUN_TEST(test_speed_zero_holds_and_duration_zero_stays_at_zero);
-    RUN_TEST(test_reversing_the_speed_returns_a_track_to_its_start);
-    RUN_TEST(test_a_looping_track_wraps_several_cycles_backwards);
-    RUN_TEST(test_a_looping_track_restarts_when_the_residue_lands_on_the_duration);
-    RUN_TEST(test_an_unoccupied_track_is_untouched);
+    RUN_TEST(test_a_looping_clock_wraps_forward);
+    RUN_TEST(test_a_looping_clock_wraps_backwards_and_lands_on_zero_at_a_full_cycle);
+    RUN_TEST(test_a_non_looping_clock_clamps_at_both_ends);
+    RUN_TEST(test_delta_zero_holds_and_duration_zero_stays_at_zero);
+    RUN_TEST(test_reversing_the_delta_returns_time_to_its_start);
+    RUN_TEST(test_a_looping_clock_wraps_several_cycles_backwards);
+    RUN_TEST(test_a_looping_clock_restarts_when_the_residue_lands_on_the_duration);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_sample_traps_outside_the_clip);
     RUN_TEST(test_sample_traps_when_the_output_overlaps_the_base);
     RUN_TEST(test_sample_traps_on_a_row_without_a_grid);
-    RUN_TEST(test_tracks_advance_traps_on_negative_dt);
-    RUN_TEST(test_tracks_advance_traps_on_a_non_finite_dt);
-    RUN_TEST(test_tracks_advance_traps_on_a_non_finite_speed);
+    RUN_TEST(test_advance_time_traps_on_negative_duration);
+    RUN_TEST(test_advance_time_traps_on_non_finite_inputs);
+    RUN_TEST(test_advance_time_traps_on_non_finite_delta_and_cycle_overflow);
 #endif
     return UNITY_END();
 }

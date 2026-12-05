@@ -29,6 +29,15 @@ def gzip_size(path: Path) -> int:
     return len(gzip.compress(path.read_bytes(), compresslevel=9))
 
 
+def normalize_symbol(sym: str) -> str:
+    # Strip Windows DLL import prefix (__imp_) and Mach-O / 32-bit COFF leading underscore.
+    if sym.startswith("__imp_"):
+        sym = sym[6:]
+    if sym.startswith("_") and not sym.startswith("__"):
+        sym = sym[1:]
+    return sym
+
+
 def undef_symbols(nm: str, archive: str) -> set[str]:
     # --no-llvm-bc enforces binary-level no-LTO (llvm-nm refuses LLVM bitcode objects).
     out = run([nm, "--no-llvm-bc", "--undefined-only", "--extern-only", archive])
@@ -36,12 +45,39 @@ def undef_symbols(nm: str, archive: str) -> set[str]:
     for line in out.splitlines():
         parts = line.split()
         if len(parts) >= 2 and parts[0] in ("U", "w"):
-            sym = parts[-1]
-            # Mach-O / 32-bit COFF prefix C symbols with a single leading underscore.
-            if sym.startswith("_") and not sym.startswith("__"):
-                sym = sym[1:]
-            syms.add(sym)
+            syms.add(normalize_symbol(parts[-1]))
     return syms
+
+
+def symbols_by_member(nm: str, archive: str, defined: bool) -> dict[str, set[str]]:
+    flag = "--defined-only" if defined else "--undefined-only"
+    out = run([nm, "--no-llvm-bc", flag, "--extern-only", archive])
+    members: dict[str, set[str]] = {}
+    current = None
+    for line in out.splitlines():
+        stripped = line.strip()
+        if stripped.endswith(":"):
+            name = Path(stripped[:-1]).name
+            current = name.split(".", 1)[0]
+            members.setdefault(current, set())
+            continue
+        if current is None:
+            continue
+        parts = stripped.split()
+        if defined:
+            if len(parts) >= 3 and parts[1] not in ("U", "w"):
+                members[current].add(normalize_symbol(parts[-1]))
+        elif len(parts) >= 2 and parts[0] in ("U", "w"):
+            members[current].add(normalize_symbol(parts[-1]))
+    return members
+
+
+def undef_symbols_by_member(nm: str, archive: str) -> dict[str, set[str]]:
+    return symbols_by_member(nm, archive, defined=False)
+
+
+def defined_symbols_by_member(nm: str, archive: str) -> dict[str, set[str]]:
+    return symbols_by_member(nm, archive, defined=True)
 
 
 def main():
@@ -91,7 +127,7 @@ def main():
                 forbidden = [
                     n
                     for n in names
-                    if n.startswith(("nt_resource_", "nt_gfx_", "nt_mesh_renderer_", "nt_skinned_mesh_renderer_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skin_comp_"))
+                    if n.startswith(("nt_resource_", "nt_gfx_", "nt_mesh_renderer_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skeletal_bank_"))
                 ]
                 assert not forbidden, forbidden
             elif target == "skeletal_cpu_render":
@@ -103,12 +139,12 @@ def main():
                     "nt_skeletal_assets_activate_clip",
                     "nt_skeletal_assets_deactivate",
                     "nt_skeletal_assets_skeleton",
+                    "nt_skeletal_assets_clip",
                     "nt_mesh_renderer_draw_skinned",
-                    "nt_skinned_mesh_renderer_draw_list",
                 } <= names
                 assert not any(n.startswith("nt_skeletal_bank_") for n in names)
             elif target == "skeletal_baked_render":
-                assert {"nt_skeletal_bank_bake", "nt_skeletal_bank_lookup", "nt_mesh_renderer_draw_skinned", "nt_skinned_mesh_renderer_draw_list"} <= names
+                assert {"nt_skeletal_bank_bake", "nt_skeletal_bank_lookup", "nt_mesh_renderer_draw_skinned"} <= names
                 assert not any(n.startswith(("nt_skeletal_gpu_", "nt_skeletal_assets_")) for n in names)
                 assert not ({"nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode"} & names), sorted({"nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode"} & names)
             elif target == "skeletal_full":
@@ -120,8 +156,8 @@ def main():
                     "nt_skeletal_assets_activate_clip",
                     "nt_skeletal_assets_deactivate",
                     "nt_skeletal_assets_skeleton",
+                    "nt_skeletal_assets_clip",
                     "nt_mesh_renderer_draw_skinned",
-                    "nt_skinned_mesh_renderer_draw_list",
                 } <= names
 
             raw_sz = wasm_path.stat().st_size
@@ -139,24 +175,38 @@ def main():
 
     assert args.nm, "llvm-nm is required for archive dependency checks"
     archives = (build / "skeletal/archives.txt").read_text(encoding="utf-8").splitlines()
-    assert len(archives) == 7, archives
+    assert len(archives) == 4, archives
     skel_refs = undef_symbols(args.nm, archives[0])
-    bank_refs = undef_symbols(args.nm, archives[1])
+    gpu_members = undef_symbols_by_member(args.nm, archives[1])
+    gpu_defs_by_member = defined_symbols_by_member(args.nm, archives[1])
+    assert {"nt_skeletal_gpu", "nt_skeletal_bank"} <= set(gpu_members), gpu_members
+    assert {"nt_skeletal_gpu", "nt_skeletal_bank"} <= set(gpu_defs_by_member), gpu_defs_by_member
+    gpu_refs = gpu_members["nt_skeletal_gpu"]
+    bank_refs = gpu_members["nt_skeletal_bank"]
+    gpu_defs = gpu_defs_by_member["nt_skeletal_gpu"]
+    bank_defs = gpu_defs_by_member["nt_skeletal_bank"]
+    assert not (gpu_refs & bank_defs), sorted(gpu_refs & bank_defs)
+    assert not (bank_refs & gpu_defs), sorted(bank_refs & gpu_defs)
+    mesh_members = undef_symbols_by_member(args.nm, archives[2])
+    mesh_defs_by_member = defined_symbols_by_member(args.nm, archives[2])
+    assert {"nt_mesh_renderer", "nt_mesh_renderer_draw_skinned"} <= set(mesh_members), mesh_members
+    assert {"nt_mesh_renderer", "nt_mesh_renderer_draw_skinned"} <= set(mesh_defs_by_member), mesh_defs_by_member
+    assert not (mesh_members["nt_mesh_renderer"] & mesh_defs_by_member["nt_mesh_renderer_draw_skinned"]), sorted(
+        mesh_members["nt_mesh_renderer"] & mesh_defs_by_member["nt_mesh_renderer_draw_skinned"]
+    )
     mesh_refs = undef_symbols(args.nm, archives[2])
-    skin_comp_refs = undef_symbols(args.nm, archives[3])
-    gpu_refs = undef_symbols(args.nm, archives[4])
-    skinned_mesh_refs = undef_symbols(args.nm, archives[5])
-    assets_refs = undef_symbols(args.nm, archives[6])
-    # Positive controls: each archive must report expected external references.
-    assert "nt_hash64" in skel_refs, skel_refs
+    assets_refs = undef_symbols(args.nm, archives[3])
+    # Positive controls: each archive/member must report expected external references.
+    assert {"nt_hash64_init", "nt_hash64_update", "nt_hash64_finish"} <= skel_refs, skel_refs
     assert "nt_gfx_make_texture" in bank_refs, bank_refs
-    assert "nt_gfx_draw_indexed_instanced" in mesh_refs, mesh_refs
-    assert any(s.startswith("nt_comp_storage_") for s in skin_comp_refs), skin_comp_refs
     assert "nt_gfx_update_texture" in gpu_refs, gpu_refs
-    assert any(s.startswith("nt_skin_comp_") for s in skinned_mesh_refs), skinned_mesh_refs
+    assert "nt_gfx_draw_indexed_instanced" in mesh_refs, mesh_refs
     assert "nt_skeletal_clip_decode" in assets_refs, assets_refs
     # Negative isolation boundaries.
     bank_forbidden_libm = {"sqrt", "sqrtf", "sin", "sinf", "cos", "cosf", "floor", "floorf", "ceil", "ceilf", "fabs", "fabsf", "fmod", "fmodf"}
+    hot_forbidden_heap = {"malloc", "calloc", "realloc", "free", "aligned_alloc"}
+    assert not (skel_refs & hot_forbidden_heap), sorted(skel_refs & hot_forbidden_heap)
+    assert not (mesh_refs & hot_forbidden_heap), sorted(mesh_refs & hot_forbidden_heap)
     assert not any(
         s == "g_nt_gfx"
         or s.startswith(
@@ -169,8 +219,6 @@ def main():
                 "nt_comp_storage_",
                 "nt_pool_",
                 "nt_mesh_renderer_",
-                "nt_skinned_mesh_renderer_",
-                "nt_skin_comp_",
                 "nt_skeletal_assets_",
                 "nt_skeletal_gpu_",
                 "nt_skeletal_bank_",
@@ -179,8 +227,8 @@ def main():
         for s in skel_refs
     ), skel_refs
     assert not any(
-        s.startswith(("nt_resource_", "nt_mesh_renderer_", "nt_skinned_mesh_renderer_", "nt_skeletal_assets_", "nt_skeletal_gpu_", "nt_skin_comp_"))
-        or s in ("nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode", "nt_skeletal_rig_compat_id", "nt_hash64")
+        s.startswith(("nt_resource_", "nt_mesh_renderer_", "nt_skeletal_assets_", "nt_skeletal_gpu_"))
+        or s in ("nt_skeletal_mix", "nt_skeletal_override", "nt_skeletal_clip_decode", "nt_skeletal_rig_compat_id", "nt_hash64", "nt_hash64_init")
         or s in bank_forbidden_libm
         for s in bank_refs
     ), bank_refs
@@ -188,19 +236,11 @@ def main():
     mesh_defs = run([args.nm, "--no-llvm-bc", "--defined-only", "--extern-only", archives[2]])
     assert not re.search(r"\b_?(?:nt_skeletal_|nt_skin_comp_|nt_skinned_mesh_renderer_)", mesh_defs), mesh_defs
     assert not any(
-        s == "g_nt_gfx" or s.startswith(("nt_gfx_", "nt_skeletal_", "nt_skin_palette_", "nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_"))
-        for s in skin_comp_refs
-    ), skin_comp_refs
-    assert not any(
-        s.startswith(("nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_", "nt_skeletal_", "nt_skin_comp_", "nt_skin_palette_", "nt_hash")) or s in bank_forbidden_libm
+        s.startswith(("nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_", "nt_skeletal_", "nt_skin_palette_", "nt_hash")) or s in bank_forbidden_libm
         for s in gpu_refs
     ), gpu_refs
     assert not any(
-        s.startswith(("nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skeletal_assets_", "nt_skeletal_", "nt_skin_palette_", "nt_hash"))
-        for s in skinned_mesh_refs
-    ), skinned_mesh_refs
-    assert not any(
-        s == "g_nt_gfx" or s.startswith(("nt_gfx_", "nt_log_", "nt_skeletal_gpu_", "nt_skeletal_bank_", "nt_skin_comp_"))
+        s == "g_nt_gfx" or s.startswith(("nt_gfx_", "nt_log_", "nt_skeletal_gpu_", "nt_skeletal_bank_"))
         for s in assets_refs
     ), assets_refs
     if sizes:

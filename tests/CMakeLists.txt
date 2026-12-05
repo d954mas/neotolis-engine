@@ -27,8 +27,7 @@ if(NOT EMSCRIPTEN)
     add_compile_definitions(NT_TEST_ACCESS)
     set(NT_TEST_ACCESS_LIBS
         nt_atlas nt_ui nt_ui_rich nt_gfx nt_gfx_fake nt_font nt_text_renderer
-        nt_resource nt_sprite_renderer nt_mesh_renderer nt_debug_overlay
-        nt_skinned_mesh_renderer
+        nt_resource nt_skeletal_assets nt_sprite_renderer nt_mesh_renderer nt_debug_overlay
         nt_shape_renderer nt_postfx_blur nt_memory nt_metrics
         nt_builder
     )
@@ -87,9 +86,9 @@ if(NOT EMSCRIPTEN)
     target_include_directories(test_skin PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     nt_setup_test_target(test_skin)
 
-    # Frame staging + upload of CPU palettes and the by-value skin component, on the gfx fake.
+    # Frame staging + upload of CPU palettes on the gfx fake.
     add_executable(test_skeletal_gpu unit/test_skeletal_gpu.c unit/test_helpers/nt_assert_trap.c)
-    target_link_libraries(test_skeletal_gpu PRIVATE nt_skeletal_gpu nt_skeletal nt_skin_comp nt_entity nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_log_stub unity)
+    target_link_libraries(test_skeletal_gpu PRIVATE nt_skeletal_gpu nt_skeletal nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_log_stub unity)
     target_include_directories(test_skeletal_gpu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     nt_setup_test_target(test_skeletal_gpu)
 
@@ -514,9 +513,9 @@ if(NOT EMSCRIPTEN)
 
     add_executable(test_skinned_mesh_renderer_native unit/test_skinned_mesh_renderer_native.c unit/test_helpers/nt_skin_native_fixture.c)
     target_link_libraries(test_skinned_mesh_renderer_native PRIVATE
-        nt_skinned_mesh_renderer nt_render nt_gfx nt_basisu_transcoder_stub
+        nt_mesh_renderer nt_skeletal_gpu nt_render nt_gfx nt_basisu_transcoder_stub
         nt_window nt_input nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
-        nt_drawable_comp nt_skin_comp nt_material nt_resource nt_hash nt_http_stub nt_fs_stub
+        nt_drawable_comp nt_material nt_resource nt_hash nt_http_stub nt_fs_stub
         nt_log unity glad nt_meshwire_stub
     )
     target_compile_definitions(test_skinned_mesh_renderer_native PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -526,14 +525,26 @@ if(NOT EMSCRIPTEN)
 
     add_executable(test_skeletal_bank_native unit/test_skeletal_bank_native.c unit/test_helpers/nt_skin_native_fixture.c)
     target_link_libraries(test_skeletal_bank_native PRIVATE
-        nt_skeletal_bank nt_skeletal_gpu nt_skinned_mesh_renderer nt_render nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
-        nt_drawable_comp nt_skin_comp nt_material nt_resource nt_hash nt_gfx nt_basisu_transcoder_stub
+        nt_skeletal_gpu nt_mesh_renderer nt_render nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
+        nt_drawable_comp nt_material nt_resource nt_hash nt_gfx nt_basisu_transcoder_stub
         nt_window nt_input nt_http_stub nt_fs_stub nt_log unity glad nt_meshwire_stub
     )
     target_compile_definitions(test_skeletal_bank_native PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_include_directories(test_skeletal_bank_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     nt_setup_test_target(test_skeletal_bank_native WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_property(TEST test_skeletal_bank_native APPEND PROPERTY LABELS native)
+
+    # Real-GL skeletal v1 integration gate: sequential DEPTH24-only -> Color passes sharing one prepared frame binding.
+    add_executable(test_skeletal_v1_gate_native unit/test_skeletal_v1_gate_native.c unit/test_helpers/nt_skin_native_fixture.c)
+    target_link_libraries(test_skeletal_v1_gate_native PRIVATE
+        nt_skeletal_gpu nt_mesh_renderer nt_render nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
+        nt_drawable_comp nt_material nt_resource nt_hash nt_gfx nt_basisu_transcoder_stub
+        nt_window nt_input nt_http_stub nt_fs_stub nt_log unity glad nt_meshwire_stub
+    )
+    target_compile_definitions(test_skeletal_v1_gate_native PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_include_directories(test_skeletal_v1_gate_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+    nt_setup_test_target(test_skeletal_v1_gate_native WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_property(TEST test_skeletal_v1_gate_native APPEND PROPERTY LABELS native)
 
     add_executable(test_sprite_renderer_native unit/test_sprite_renderer_native.c unit/test_helpers/ui_atlas.c)
     target_link_libraries(test_sprite_renderer_native PRIVATE
@@ -713,8 +724,8 @@ if(NOT EMSCRIPTEN)
         nt_material nt_shared nt_atlas nt_skeletal nt_skeletal_assets
         nt_sprite_renderer nt_text_renderer nt_font nt_ui nt_shape_renderer
         nt_render nt_hash nt_memory nt_entity nt_transform_comp nt_drawable_comp
-        nt_mesh_comp nt_material_comp nt_skin_comp nt_skeletal_gpu nt_skeletal_bank
-        nt_skinned_mesh_renderer nt_gfx_fake nt_http_stub nt_fs_stub nt_platform
+        nt_mesh_comp nt_material_comp nt_skeletal_gpu nt_mesh_renderer
+        nt_gfx_fake nt_http_stub nt_fs_stub nt_platform
         nt_basisu_transcoder_stub nt_meshwire_stub unity
     )
     nt_setup_test_target(test_skeletal_showcase_mixing)
@@ -1081,7 +1092,7 @@ if(NOT EMSCRIPTEN)
             target_link_libraries(test_devapi_obs PRIVATE
                 nt_devapi_obs nt_devapi cjson nt_window_stub nt_app_stub
                 nt_log_ring nt_metrics
-                nt_introspect nt_entity nt_transform_comp nt_drawable_comp nt_mesh_comp nt_material_comp nt_skin_comp nt_comp_storage
+                nt_introspect nt_entity nt_transform_comp nt_drawable_comp nt_mesh_comp nt_material_comp nt_comp_storage
                 nt_material nt_pool nt_resource nt_math nt_shared
                 nt_gfx_fake nt_basisu_transcoder_stub nt_input nt_http_stub nt_fs_stub
                 nt_core nt_log nt_hash unity
@@ -1461,8 +1472,8 @@ if(NOT EMSCRIPTEN)
     # --- Skinned mesh renderer tests ---
     add_executable(test_skinned_mesh_renderer unit/test_skinned_mesh_renderer.c unit/test_helpers/nt_assert_trap.c)
     target_link_libraries(test_skinned_mesh_renderer PRIVATE
-        nt_skinned_mesh_renderer nt_render nt_gfx_fake nt_basisu_transcoder_stub
-        nt_entity nt_transform_comp nt_mesh_comp nt_material_comp nt_drawable_comp nt_skin_comp
+        nt_mesh_renderer nt_skeletal_gpu nt_render nt_gfx_fake nt_basisu_transcoder_stub
+        nt_entity nt_transform_comp nt_mesh_comp nt_material_comp nt_drawable_comp
         nt_material nt_resource nt_hash nt_http_stub nt_fs_stub nt_log unity nt_meshwire_stub
     )
     target_compile_definitions(test_skinned_mesh_renderer PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -1764,6 +1775,10 @@ add_executable(test_skeletal_decode unit/test_skeletal_decode.c unit/test_helper
 target_include_directories(test_skeletal_decode PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit" "${CMAKE_SOURCE_DIR}/shared/include")
 target_link_libraries(test_skeletal_decode PRIVATE nt_skeletal_assets nt_resource nt_skeletal nt_hash nt_http_stub nt_log_stub unity)
 if(EMSCRIPTEN)
+    if(TARGET nt_skeletal_assets)
+        target_compile_definitions(nt_skeletal_assets PRIVATE NT_TEST_ACCESS)
+    endif()
+    target_compile_definitions(test_skeletal_decode PRIVATE NT_TEST_ACCESS)
     nt_set_warning_flags(test_skeletal_decode)
     nt_set_sanitizer_flags(test_skeletal_decode)
     set_target_properties(test_skeletal_decode PROPERTIES
@@ -1783,7 +1798,7 @@ endif()
 # Runtime-baked matrix banks (FP32/FP16 bake, lookup, R6 rebake, context loss) on native and Node/WASM.
 add_executable(test_skeletal_bank unit/test_skeletal_bank.c unit/test_helpers/nt_assert_trap.c)
 target_include_directories(test_skeletal_bank PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
-target_link_libraries(test_skeletal_bank PRIVATE nt_skeletal_bank nt_half nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_log_stub unity)
+target_link_libraries(test_skeletal_bank PRIVATE nt_skeletal_gpu nt_half nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_log_stub unity)
 if(EMSCRIPTEN)
     target_compile_definitions(test_skeletal_bank PRIVATE NT_TEST_ACCESS)
     nt_set_warning_flags(test_skeletal_bank)
@@ -1799,6 +1814,38 @@ if(EMSCRIPTEN)
     endif()
 else()
     nt_setup_test_target(test_skeletal_bank)
+endif()
+
+# Integrated skeletal v1 gate (reload, R6 + replacement bank, entity reuse, loss/restore, multipass, overflow,
+# and zero hot-path heap via --wrap on non-ASan Linux and WASM Release).
+add_executable(test_skeletal_v1_gate unit/test_skeletal_v1_gate.c unit/test_helpers/nt_assert_trap.c)
+target_include_directories(test_skeletal_v1_gate PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit" "${CMAKE_SOURCE_DIR}/shared/include")
+target_link_libraries(test_skeletal_v1_gate PRIVATE
+    nt_skeletal_gpu nt_skeletal_assets nt_mesh_renderer
+    nt_transform_comp nt_drawable_comp nt_mesh_comp nt_material_comp
+    nt_material nt_render nt_entity nt_comp_storage nt_resource nt_skeletal nt_half
+    nt_crc32 nt_pool nt_hash nt_gfx_fake nt_http_stub nt_basisu_transcoder_stub nt_meshwire_stub nt_log_stub unity
+)
+if(EMSCRIPTEN OR (UNIX AND NOT APPLE))
+    target_compile_definitions(test_skeletal_v1_gate PRIVATE $<$<NOT:$<CONFIG:Debug>>:NT_TEST_WRAP_ALLOC=1>)
+    target_link_options(test_skeletal_v1_gate PRIVATE $<$<NOT:$<CONFIG:Debug>>:-Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free>)
+endif()
+if(EMSCRIPTEN)
+    target_compile_definitions(test_skeletal_v1_gate PRIVATE NT_TEST_ACCESS)
+    nt_set_warning_flags(test_skeletal_v1_gate)
+    nt_set_sanitizer_flags(test_skeletal_v1_gate)
+    set_target_properties(test_skeletal_v1_gate PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/build/tests/${NT_PRESET_NAME}"
+    )
+    target_link_options(test_skeletal_v1_gate PRIVATE "SHELL:-sENVIRONMENT=node")
+    if(NT_NODE_EXECUTABLE)
+        add_test(NAME test_skeletal_v1_gate COMMAND "${NT_NODE_EXECUTABLE}" "$<TARGET_FILE:test_skeletal_v1_gate>")
+    else()
+        message(STATUS "Node.js not found; skipping CTest registration for test_skeletal_v1_gate")
+    endif()
+else()
+    target_link_libraries(test_skeletal_v1_gate PRIVATE nt_fs_stub)
+    nt_setup_test_target(test_skeletal_v1_gate)
 endif()
 
 # Crash output survives on EVERY test exe, incl. raw add_executable targets

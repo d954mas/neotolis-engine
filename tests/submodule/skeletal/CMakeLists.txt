@@ -21,11 +21,11 @@ function(nt_add_skeletal_composition name mode)
         if(mode EQUAL 0)
             target_link_libraries(${name} PRIVATE nt_mesh_renderer)
         elseif(mode EQUAL 2)
-            target_link_libraries(${name} PRIVATE nt_skinned_mesh_renderer nt_skeletal_gpu nt_skeletal_assets nt_skeletal)
+            target_link_libraries(${name} PRIVATE nt_mesh_renderer nt_skeletal_gpu nt_skeletal_assets nt_skeletal)
         elseif(mode EQUAL 3)
-            target_link_libraries(${name} PRIVATE nt_skinned_mesh_renderer nt_skeletal_bank)
+            target_link_libraries(${name} PRIVATE nt_mesh_renderer nt_skeletal_gpu)
         elseif(mode EQUAL 4)
-            target_link_libraries(${name} PRIVATE nt_skinned_mesh_renderer nt_skeletal_bank nt_skeletal_gpu nt_skeletal_assets nt_skeletal)
+            target_link_libraries(${name} PRIVATE nt_mesh_renderer nt_skeletal_gpu nt_skeletal_assets nt_skeletal)
         endif()
         target_link_libraries(${name} PRIVATE
             nt_material nt_resource nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
@@ -58,6 +58,6 @@ nt_add_skeletal_composition(skeletal_baked_render 3)
 nt_add_skeletal_composition(skeletal_full 4)
 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/archives.txt"
-    CONTENT "$<TARGET_FILE:nt_skeletal>\n$<TARGET_FILE:nt_skeletal_bank>\n$<TARGET_FILE:nt_mesh_renderer>\n$<TARGET_FILE:nt_skin_comp>\n$<TARGET_FILE:nt_skeletal_gpu>\n$<TARGET_FILE:nt_skinned_mesh_renderer>\n$<TARGET_FILE:nt_skeletal_assets>\n")
+    CONTENT "$<TARGET_FILE:nt_skeletal>\n$<TARGET_FILE:nt_skeletal_gpu>\n$<TARGET_FILE:nt_mesh_renderer>\n$<TARGET_FILE:nt_skeletal_assets>\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/executables.txt"
     CONTENT "$<TARGET_FILE:skeletal_none>\n$<TARGET_FILE:skeletal_cpu>\n$<TARGET_FILE:skeletal_cpu_render>\n$<TARGET_FILE:skeletal_baked_render>\n$<TARGET_FILE:skeletal_full>\n")

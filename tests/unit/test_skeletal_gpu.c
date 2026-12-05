@@ -4,11 +4,9 @@
 #include <string.h>
 
 #include "core/nt_assert.h"
-#include "entity/nt_entity.h"
 #include "graphics/nt_gfx.h"
 #include "skeletal/nt_skeletal.h"
 #include "skeletal/nt_skeletal_gpu.h"
-#include "skin_comp/nt_skin_comp.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "unity.h"
 
@@ -20,8 +18,6 @@ static nt_skeletal_gpu_t s_gpu_b;
 void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
     nt_gfx_begin_frame();
-    nt_entity_init(&(nt_entity_desc_t){.max_entities = 8});
-    nt_skin_comp_init(&(nt_skin_comp_desc_t){.capacity = 4});
     memset(&s_gpu, 0, sizeof(s_gpu));
     memset(&s_gpu_b, 0, sizeof(s_gpu_b));
 }
@@ -34,8 +30,6 @@ void tearDown(void) {
     }
     nt_skeletal_gpu_shutdown(&s_gpu_b);
     nt_skeletal_gpu_shutdown(&s_gpu);
-    nt_skin_comp_shutdown();
-    nt_entity_shutdown();
     nt_gfx_shutdown();
     nt_gfx_fake_reset();
 }
@@ -329,74 +323,6 @@ static void test_a_loss_during_restore_is_retried_by_the_next_one(void) {
 }
 // #endregion
 
-// #region skin_comp
-static void test_skin_comp_add_starts_from_the_zero_binding(void) {
-    nt_entity_t e = nt_entity_create();
-    TEST_ASSERT_TRUE(nt_skin_comp_add(e));
-    TEST_ASSERT_TRUE(nt_skin_comp_has(e));
-    nt_deformation_binding_t zero = {0};
-    TEST_ASSERT_EQUAL_MEMORY(&zero, nt_skin_comp_handle(e), sizeof(zero));
-}
-
-static void test_skin_comp_swap_and_pop_keeps_every_remaining_value(void) {
-    gpu_init(12, 1);
-    nt_entity_t e0 = nt_entity_create();
-    nt_entity_t e1 = nt_entity_create();
-    nt_entity_t e2 = nt_entity_create();
-    nt_skin_comp_add(e0);
-    nt_skin_comp_add(e1);
-    nt_skin_comp_add(e2);
-    /* Live bindings from the module, so a destroy in remove would reach the fake. */
-    next_frame();
-    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, nt_skin_comp_handle(e0));
-    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, nt_skin_comp_handle(e1));
-    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, nt_skin_comp_handle(e2));
-    nt_skin_comp_handle(e1)->alpha = 0.5F;
-    nt_skin_comp_handle(e2)->alpha = 0.75F;
-    nt_deformation_binding_t b1 = *nt_skin_comp_handle(e1);
-    nt_deformation_binding_t b2 = *nt_skin_comp_handle(e2);
-    TEST_ASSERT_EQUAL_UINT16(6, b2.x0);
-
-    nt_skin_comp_remove(e0); /* the last slot moves into slot 0 */
-    TEST_ASSERT_FALSE(nt_skin_comp_has(e0));
-    TEST_ASSERT_EQUAL_MEMORY(&b1, nt_skin_comp_handle(e1), sizeof(b1));
-    TEST_ASSERT_EQUAL_MEMORY(&b2, nt_skin_comp_handle(e2), sizeof(b2));
-    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_texture_destroy_count());
-    nt_skin_comp_remove(e2);
-    nt_skin_comp_remove(e1);
-    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_texture_destroy_count());
-
-    /* Slot reuse starts from the zero binding again. */
-    nt_entity_t e3 = nt_entity_create();
-    nt_skin_comp_add(e3);
-    nt_deformation_binding_t zero = {0};
-    TEST_ASSERT_EQUAL_MEMORY(&zero, nt_skin_comp_handle(e3), sizeof(zero));
-}
-
-static void test_skin_comp_entity_destroy_frees_the_slot(void) {
-    /* Capacity 4: a slot leaked by a missing on_destroy would fail the fifth add. */
-    for (int i = 0; i < 5; i++) {
-        nt_entity_t e = nt_entity_create();
-        TEST_ASSERT_TRUE(nt_skin_comp_add(e));
-        nt_entity_destroy(e);
-        TEST_ASSERT_FALSE(nt_skin_comp_has(e));
-    }
-}
-
-static void test_skin_comp_holds_a_reserved_binding_by_value(void) {
-    gpu_init(12, 1);
-    nt_entity_t e = nt_entity_create();
-    nt_skin_comp_add(e);
-    next_frame();
-    (void)nt_skeletal_gpu_reserve(&s_gpu, 2, nt_skin_comp_handle(e));
-    TEST_ASSERT_EQUAL_UINT16(0, nt_skin_comp_handle(e)->x0);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_skin_comp_handle(e)->texture.id);
-    nt_deformation_binding_t b;
-    (void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b);
-    TEST_ASSERT_EQUAL_UINT16(6, b.x0);
-}
-// #endregion
-
 // #region asserts
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
 static void test_reserve_rejects_zero_count(void) {
@@ -603,10 +529,6 @@ int main(void) {
     RUN_TEST(test_restore_recreates_the_texture_and_new_bindings_use_it);
     RUN_TEST(test_restore_when_inactive_is_a_no_op);
     RUN_TEST(test_a_loss_during_restore_is_retried_by_the_next_one);
-    RUN_TEST(test_skin_comp_add_starts_from_the_zero_binding);
-    RUN_TEST(test_skin_comp_swap_and_pop_keeps_every_remaining_value);
-    RUN_TEST(test_skin_comp_entity_destroy_frees_the_slot);
-    RUN_TEST(test_skin_comp_holds_a_reserved_binding_by_value);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_reserve_rejects_zero_count);
     RUN_TEST(test_reserve_rejects_a_frame_wider_than_the_texture);

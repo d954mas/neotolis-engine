@@ -180,10 +180,30 @@ void test_shutdown_forgets_labels(void) {
     TEST_ASSERT_EQUAL_STRING(NT_HASH_LABELS ? "before_shutdown" : NULL, nt_hash32_label(nt_hash32_str("before_shutdown")));
 }
 
+void test_hash64_streaming_matches_oneshot(void) {
+    static const uint8_t data[] = "The quick brown fox jumps over the lazy dog! 0123456789abcdef";
+    const uint32_t len = (uint32_t)(sizeof(data) - 1U);
+    const nt_hash64_t expected = nt_hash64(data, len);
+
+    nt_hash64_state_t st;
+    nt_hash64_init(&st);
+    nt_hash64_update(&st, NULL, 0U);
+    nt_hash64_update(&st, data, 1U);
+    nt_hash64_update(&st, data + 1U, 17U);
+    nt_hash64_update(&st, data + 18U, 32U);
+    nt_hash64_update(&st, data + 50U, len - 50U);
+    TEST_ASSERT_EQUAL_HEX64(expected.value, nt_hash64_finish(&st).value);
+
+    nt_hash64_state_t empty;
+    nt_hash64_init(&empty);
+    TEST_ASSERT_EQUAL_HEX64(nt_hash64_str("").value, nt_hash64_finish(&empty).value);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_hash32_known_vector);
     RUN_TEST(test_hash64_known_vector);
+    RUN_TEST(test_hash64_streaming_matches_oneshot);
     RUN_TEST(test_hash32_str_wrapper);
     RUN_TEST(test_hash64_str_wrapper);
     RUN_TEST(test_hash32_empty);

@@ -25,7 +25,7 @@ void nt_mesh_renderer_draw_skinned(nt_mesh_t mesh, nt_material_t material, nt_te
     if (g_nt_gfx.context_lost) {
         return;
     }
-    NT_ASSERT(deformation.id != 0 && "skinned draw requires a deformation texture");
+    NT_ASSERT(nt_gfx_texture_ready(deformation) && "skinned draw requires a ready deformation texture");
     const nt_gfx_texture_binding_t skin = {.name = {.value = NT_MESH_RENDERER_SKIN_NAME_HASH}, .texture = deformation, .sampler = NT_SAMPLER_DEFAULT};
     nt_mesh_renderer_draw_one(mesh, material, layout, instances, offset, count, &skin);
 }

@@ -76,13 +76,13 @@ _Static_assert(sizeof(nt_skinned_mesh_instance_t) == 64 && offsetof(nt_skinned_m
                    offsetof(nt_skinned_mesh_instance_t, color) == 60,
                "skinned mesh instance layout");
 
-/* The engine skinned instance layout (nt_skinned_mesh_instance_t). Pass to
- * nt_gfx_make_instance_layout for direct draws, or use nt_skinned_mesh_renderer for ECS lists. */
+/* The engine skinned instance layout (nt_skinned_mesh_instance_t). Register once
+ * after nt_gfx_init with nt_gfx_make_instance_layout(&nt_skinned_mesh_instance_layout). */
 extern const nt_vertex_layout_t nt_skinned_mesh_instance_layout;
 
-/* nt_mesh_renderer_draw with a deformation texture, drawn as u_skin_matrices, which the material
- * (common/skin.glsl) does not declare. Call after preparing deformation bindings (nt_skeletal_gpu_flush
- * for CPU palettes, or nt_skeletal_bank_bake for runtime banks). Requires no skin_comp or init. */
+/* nt_mesh_renderer_draw with a ready deformation texture, drawn as u_skin_matrices, which the
+ * material (common/skin.glsl) does not declare. Call after preparing deformation bindings
+ * (nt_skeletal_gpu_flush for CPU palettes, or nt_skeletal_bank_bake for runtime banks). */
 void nt_mesh_renderer_draw_skinned(nt_mesh_t mesh, nt_material_t material, nt_texture_t deformation, nt_instance_layout_t layout, nt_buffer_t instances, uint32_t offset, uint32_t count);
 
 #endif /* NT_MESH_RENDERER_H */

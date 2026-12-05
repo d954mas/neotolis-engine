@@ -24,7 +24,6 @@ typedef struct {
     nt_skeletal_trs_t rest[SKELETAL_RIG_JOINT_COUNT];
     nt_skeletal_mat34_t inverse_bind_a[SKELETAL_RIG_PALETTE_A_COUNT];
     nt_skeletal_mat34_t inverse_bind_b[SKELETAL_RIG_PALETTE_B_COUNT];
-    uint8_t rig_scratch[NT_SKELETAL_RIG_ID_BYTES(SKELETAL_RIG_JOINT_COUNT)];
 } skeletal_rig_t;
 
 /* Fills the view (including rig_compat_id) and the bind pose. The caller owns

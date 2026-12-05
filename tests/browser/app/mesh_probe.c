@@ -9,8 +9,6 @@
 #include "nt_mesh_format.h"
 #include "nt_vertex_locations.h"
 #include "renderers/nt_mesh_renderer.h"
-#include "renderers/nt_skinned_mesh_renderer.h"
-#include "skin_comp/nt_skin_comp.h"
 #include "transform_comp/nt_transform_comp.h"
 
 #include <stdbool.h>
@@ -112,7 +110,7 @@ static nt_material_t make_material(nt_program_t program) {
     return nt_material_create(&desc);
 }
 
-static nt_render_item_t make_item(nt_mesh_t mesh, nt_material_t material, float x, float y, uint32_t color, const nt_deformation_binding_t *binding) {
+static nt_render_item_t make_item(nt_mesh_t mesh, nt_material_t material, float x, float y, uint32_t color) {
     nt_entity_t entity = nt_entity_create();
     nt_transform_comp_add(entity);
     nt_mesh_comp_add(entity);
@@ -122,10 +120,6 @@ static nt_render_item_t make_item(nt_mesh_t mesh, nt_material_t material, float 
     *nt_material_comp_handle(entity) = material;
     nt_drawable_comp_set_color(entity, color);
     nt_transform_comp_set_position(entity, x, y, 0.0F);
-    if (binding != NULL) {
-        nt_skin_comp_add(entity);
-        *nt_skin_comp_handle(entity) = *binding;
-    }
     return (nt_render_item_t){.entity = entity.id, .batch_key = nt_mesh_renderer_batch_key(material, mesh)};
 }
 
@@ -143,21 +137,21 @@ static bool pixel_is(const uint8_t *frame, float x, float y, uint32_t rgba) {
     return true;
 }
 
+static nt_instance_layout_t s_skin_layout;
+
 static void start_modules(void) {
     (void)nt_entity_init(&(nt_entity_desc_t){.max_entities = 16});
     (void)nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 16});
     (void)nt_mesh_comp_init(&(nt_mesh_comp_desc_t){.capacity = 16});
     (void)nt_material_comp_init(&(nt_material_comp_desc_t){.capacity = 16});
     (void)nt_drawable_comp_init(&(nt_drawable_comp_desc_t){.capacity = 16});
-    (void)nt_skin_comp_init(&(nt_skin_comp_desc_t){.capacity = 16});
     nt_mesh_renderer_init();
-    nt_skinned_mesh_renderer_init();
+    s_skin_layout = nt_gfx_make_instance_layout(&nt_skinned_mesh_instance_layout);
 }
 
 static void stop_modules(void) {
-    nt_skinned_mesh_renderer_shutdown();
+    s_skin_layout = (nt_instance_layout_t){0};
     nt_mesh_renderer_shutdown();
-    nt_skin_comp_shutdown();
     nt_drawable_comp_shutdown();
     nt_material_comp_shutdown();
     nt_mesh_comp_shutdown();
@@ -167,27 +161,34 @@ static void stop_modules(void) {
 
 /* Bit 0: tinted mesh instance; 1: white mesh instance of the same run; 2: mesh shader without
  * a_color; 3: tinted skinned instance (another tint, so the rows cannot stand in for each other);
- * 4: white skinned instance of the same run; 5: each list drew as one instanced draw. */
+ * 4: white skinned instance of the same run; 5: each draw call batched as expected. */
 static uint32_t draw_and_check(nt_render_target_t target, nt_texture_t deformation) {
-    const nt_deformation_binding_t binding = {.texture = deformation};
     const uint32_t tint = nt_color_pack((const float[4]){0.1F, 0.2F, 0.3F, 0.5F}); /* alpha 128: blending is off, so it reaches the target */
     const uint32_t skinned_tint = nt_color_pack((const float[4]){0.3F, 0.2F, 0.1F, 0.5F});
     nt_mesh_t quad = make_quad();
     nt_material_t mesh_material = make_material(s_program[PROBE_MESH]);
     nt_material_t colorless_material = make_material(s_program[PROBE_COLORLESS]);
     nt_material_t skinned_material = make_material(s_program[PROBE_SKINNED]);
-    const nt_render_item_t mesh_items[2] = {make_item(quad, mesh_material, -0.5F, 0.5F, tint, NULL), make_item(quad, mesh_material, 0.5F, 0.5F, 0xFFFFFFFFU, NULL)};
-    const nt_render_item_t colorless_item = make_item(quad, colorless_material, 0.0F, 0.0F, tint, NULL);
-    const nt_render_item_t skinned_items[2] = {make_item(quad, skinned_material, -0.5F, -0.5F, skinned_tint, &binding), make_item(quad, skinned_material, 0.5F, -0.5F, 0xFFFFFFFFU, &binding)};
+    const nt_render_item_t mesh_items[2] = {make_item(quad, mesh_material, -0.5F, 0.5F, tint), make_item(quad, mesh_material, 0.5F, 0.5F, 0xFFFFFFFFU)};
+    const nt_render_item_t colorless_item = make_item(quad, colorless_material, 0.0F, 0.0F, tint);
     nt_transform_comp_update();
+
+    uint32_t skin_off = 0U;
+    nt_skinned_mesh_instance_t *skin_inst = (nt_skinned_mesh_instance_t *)nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX + 1, 2U * (uint32_t)sizeof(*skin_inst), 4U, &skin_off);
+    static const float w0[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -0.5F, -0.5F, 0, 1};
+    static const float w1[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5F, -0.5F, 0, 1};
+    skin_inst[0] = (nt_skinned_mesh_instance_t){.color = skinned_tint};
+    skin_inst[1] = (nt_skinned_mesh_instance_t){.color = 0xFFFFFFFFU};
+    nt_mesh_instance_world_rows(skin_inst[0].world_rows, w0);
+    nt_mesh_instance_world_rows(skin_inst[1].world_rows, w1);
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1.0F});
     const uint32_t draws = nt_gfx_draw_calls(&g_nt_gfx.counters);
     const uint64_t instances = g_nt_gfx.counters.instances;
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, mesh_items, 2);
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &colorless_item, 1);
-    nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX + 1, skinned_items, 2); /* a stream per instance layout: the quad's vertex inputs never switch */
-    /* One instanced draw per list: the two mesh and two skinned instances each share a run. */
+    nt_mesh_renderer_draw_skinned(quad, skinned_material, deformation, s_skin_layout, nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX + 1), skin_off, 2);
+    /* One instanced draw per batch: the two mesh and two skinned instances each share a draw. */
     const bool batched = nt_gfx_draw_calls(&g_nt_gfx.counters) == draws + 3 && g_nt_gfx.counters.instances == instances + 5;
     nt_gfx_end_pass();
     nt_gfx_end_frame();

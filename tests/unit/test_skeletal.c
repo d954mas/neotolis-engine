@@ -299,16 +299,7 @@ static void make_vector_rig(vector_rig_t *r) {
     vector_rig_rebind(r);
 }
 
-static uint64_t vector_rig_id(const vector_rig_t *r) {
-    uint8_t scratch[RIG_VECTOR_BYTES];
-    return nt_skeletal_rig_compat_id(&r->skel, scratch, (uint32_t)sizeof(scratch)).value;
-}
-
-void test_rig_id_bytes(void) {
-    TEST_ASSERT_EQUAL_UINT32(8U, NT_SKELETAL_RIG_ID_BYTES(0));
-    TEST_ASSERT_EQUAL_UINT32(422U, NT_SKELETAL_RIG_ID_BYTES(9));
-    TEST_ASSERT_EQUAL_UINT32(3014618U, NT_SKELETAL_RIG_ID_BYTES(UINT16_MAX));
-}
+static uint64_t vector_rig_id(const vector_rig_t *r) { return nt_skeletal_rig_compat_id(&r->skel).value; }
 
 void test_rig_compat_id_published_vector(void) {
     /* Byte table (little-endian, packed):
@@ -333,10 +324,9 @@ void test_rig_compat_id_published_vector(void) {
     vector_rig_t rig;
     make_vector_rig(&rig);
 
-    uint8_t scratch[RIG_VECTOR_BYTES];
-    const nt_hash64_t id = nt_skeletal_rig_compat_id(&rig.skel, scratch, (uint32_t)sizeof(scratch));
+    const nt_hash64_t id = nt_skeletal_rig_compat_id(&rig.skel);
 
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, scratch, RIG_VECTOR_BYTES);
+    TEST_ASSERT_EQUAL_HEX64(nt_hash64(expected, RIG_VECTOR_BYTES).value, id.value);
     TEST_ASSERT_EQUAL_HEX64(0x03E59E1475239034ULL, id.value);
 }
 
@@ -354,23 +344,33 @@ void test_rig_compat_id_ignores_quaternion_sign(void) {
 /* The tie rule picks the FIRST maximum in x, y, z, w order, so a |z| == |w| tie
  * is decided by z's sign and w takes the flip. */
 void test_rig_compat_id_tie_break_follows_the_earlier_component(void) {
-    /* header 8 + joint 0's 46 + joint 1's id 4 + parent 2 + t 12. */
-    enum { JOINT1_Q_OFFSET = 8 + 46 + 4 + 2 + 12 };
-    static const uint8_t expected_q[16] = {
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, /* x, y = 0 */
-        0xF3, 0x04, 0x35, 0x3F,                         /* z = +0.70710678 */
-        0xF3, 0x04, 0x35, 0xBF,                         /* w = -0.70710678 */
+    /* Expected canonical stream for joint 1 q = (0, 0, +0.70710678, -0.70710678):
+     * if w won the tie-break instead of z, bytes would encode (-z, +w) and hash differently. */
+    static const uint8_t expected[RIG_VECTOR_BYTES] = {
+        0x4E, 0x52, 0x49, 0x47, 0x01, 0x01, 0x02, 0x00,                                                 /* header */
+        0x11, 0x11, 0x11, 0x11, 0xFF, 0xFF,                                                             /* joint 0: id, parent */
+        0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x40, 0x40,                         /* t 1, 2, 3 */
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x3F, /* q 0, 0, 0, 1 */
+        0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x80, 0x3F,                         /* s 1, 1, 1 */
+        0x22, 0x22, 0x22, 0x22, 0x00, 0x00,                                                             /* joint 1: id, parent */
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3F,                         /* t 0, +0, 0.5 */
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF3, 0x04, 0x35, 0x3F, 0xF3, 0x04, 0x35, 0xBF, /* q 0, 0, +0.7071, -0.7071 */
+        0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x80, 0x3F,                         /* s 1, 1, 1 */
     };
 
-    vector_rig_t rig;
-    make_vector_rig(&rig);
-    rig.rest[1].q[2] = -0.70710678F;
-    rig.rest[1].q[3] = 0.70710678F;
+    vector_rig_t flipped;
+    make_vector_rig(&flipped);
+    flipped.rest[1].q[2] = -0.70710678F;
+    flipped.rest[1].q[3] = 0.70710678F;
 
-    uint8_t scratch[RIG_VECTOR_BYTES];
-    (void)nt_skeletal_rig_compat_id(&rig.skel, scratch, (uint32_t)sizeof(scratch));
+    vector_rig_t canonical;
+    make_vector_rig(&canonical);
+    canonical.rest[1].q[2] = 0.70710678F;
+    canonical.rest[1].q[3] = -0.70710678F;
 
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(expected_q, &scratch[JOINT1_Q_OFFSET], sizeof(expected_q));
+    const uint64_t expected_id = nt_hash64(expected, RIG_VECTOR_BYTES).value;
+    TEST_ASSERT_EQUAL_HEX64(expected_id, vector_rig_id(&flipped));
+    TEST_ASSERT_EQUAL_HEX64(expected_id, vector_rig_id(&canonical));
 }
 
 /* An identity quaternion written as (0, 0, 0, -1) is the same rotation; the -0
@@ -391,10 +391,8 @@ void test_rig_compat_id_of_an_empty_rig_is_the_header(void) {
     make_vector_rig(&rig);
     rig.skel.joint_count = 0;
 
-    uint8_t scratch[8];
-    const nt_hash64_t id = nt_skeletal_rig_compat_id(&rig.skel, scratch, (uint32_t)sizeof(scratch));
+    const nt_hash64_t id = nt_skeletal_rig_compat_id(&rig.skel);
 
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(header, scratch, sizeof(header));
     TEST_ASSERT_EQUAL_HEX64(nt_hash64(header, sizeof(header)).value, id.value);
 }
 
@@ -434,23 +432,14 @@ void test_rig_compat_id_changes_with_the_rig(void) {
 }
 
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
-void test_rig_compat_id_traps_on_small_scratch(void) {
-    vector_rig_t rig;
-    make_vector_rig(&rig);
-    uint8_t scratch[RIG_VECTOR_BYTES];
-
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_rig_compat_id(&rig.skel, scratch, RIG_VECTOR_BYTES - 1));
-}
-
 /* A non-finite rest value has no canonical binary32 form, so the id would not
  * identify the data it was hashed from. */
 void test_rig_compat_id_traps_on_non_finite_rest(void) {
     vector_rig_t rig;
     make_vector_rig(&rig);
     rig.rest[1].t[0] = NAN;
-    uint8_t scratch[RIG_VECTOR_BYTES];
 
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_rig_compat_id(&rig.skel, scratch, (uint32_t)sizeof(scratch)));
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_rig_compat_id(&rig.skel));
 }
 
 /* Preorder is what lets FK write model[j] while it reads model[parent[j]]. */
@@ -582,7 +571,6 @@ int main(void) {
     RUN_TEST(test_fk_single_root_range_equals_full_pass);
     RUN_TEST(test_fk_leaf_range_equals_full_pass);
     RUN_TEST(test_fk_root_range_ending_mid_subtree_equals_full_pass);
-    RUN_TEST(test_rig_id_bytes);
     RUN_TEST(test_rig_compat_id_published_vector);
     RUN_TEST(test_rig_compat_id_ignores_quaternion_sign);
     RUN_TEST(test_rig_compat_id_tie_break_follows_the_earlier_component);
@@ -593,7 +581,6 @@ int main(void) {
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_fk_traps_on_invalid_ranges);
     RUN_TEST(test_fk_traps_on_overlap);
-    RUN_TEST(test_rig_compat_id_traps_on_small_scratch);
     RUN_TEST(test_rig_compat_id_traps_on_non_finite_rest);
     RUN_TEST(test_mat34_mul_traps_on_alias);
     RUN_TEST(test_fk_traps_on_forward_parent);

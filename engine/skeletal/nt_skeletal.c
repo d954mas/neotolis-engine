@@ -446,93 +446,87 @@ static uint32_t nt_skeletal_put_f32(uint8_t *bytes, uint32_t offset, float v) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nt_hash64_t nt_skeletal_rig_compat_id(const nt_skeletal_skeleton_t *skel, void *scratch, uint32_t scratch_size) {
+nt_hash64_t nt_skeletal_rig_compat_id(const nt_skeletal_skeleton_t *skel) {
     NT_ASSERT(skel != NULL);
     NT_ASSERT(skel->parent != NULL);
     NT_ASSERT(skel->joint_id != NULL);
     NT_ASSERT(skel->rest != NULL);
-    NT_ASSERT(scratch != NULL);
 
-    const uint32_t size = NT_SKELETAL_RIG_ID_BYTES(skel->joint_count);
-    NT_ASSERT(scratch_size >= size);
+    nt_hash64_state_t hash;
+    nt_hash64_init(&hash);
 
-    uint8_t *bytes = (uint8_t *)scratch;
+    uint8_t header[8];
     uint32_t offset = 0;
-    offset = nt_skeletal_put_u8(bytes, offset, (uint8_t)'N');
-    offset = nt_skeletal_put_u8(bytes, offset, (uint8_t)'R');
-    offset = nt_skeletal_put_u8(bytes, offset, (uint8_t)'I');
-    offset = nt_skeletal_put_u8(bytes, offset, (uint8_t)'G');
-    offset = nt_skeletal_put_u8(bytes, offset, (uint8_t)NT_SKELETAL_RIG_SCHEMA_VERSION);
-    offset = nt_skeletal_put_u8(bytes, offset, (uint8_t)NT_SKELETAL_RIG_CONVENTION_GLTF);
-    offset = nt_skeletal_put_u16(bytes, offset, skel->joint_count);
+    offset = nt_skeletal_put_u8(header, offset, (uint8_t)'N');
+    offset = nt_skeletal_put_u8(header, offset, (uint8_t)'R');
+    offset = nt_skeletal_put_u8(header, offset, (uint8_t)'I');
+    offset = nt_skeletal_put_u8(header, offset, (uint8_t)'G');
+    offset = nt_skeletal_put_u8(header, offset, (uint8_t)NT_SKELETAL_RIG_SCHEMA_VERSION);
+    offset = nt_skeletal_put_u8(header, offset, (uint8_t)NT_SKELETAL_RIG_CONVENTION_GLTF);
+    offset = nt_skeletal_put_u16(header, offset, skel->joint_count);
+    NT_ASSERT(offset == sizeof(header));
+    nt_hash64_update(&hash, header, (uint32_t)sizeof(header));
 
+    uint8_t entry[46];
     for (uint16_t j = 0; j < skel->joint_count; ++j) {
         const nt_skeletal_trs_t *rest = &skel->rest[j];
-        offset = nt_skeletal_put_u32(bytes, offset, skel->joint_id[j]);
-        offset = nt_skeletal_put_u16(bytes, offset, skel->parent[j]);
+        offset = 0;
+        offset = nt_skeletal_put_u32(entry, offset, skel->joint_id[j]);
+        offset = nt_skeletal_put_u16(entry, offset, skel->parent[j]);
         for (int c = 0; c < 3; ++c) {
-            offset = nt_skeletal_put_f32(bytes, offset, rest->t[c]);
+            offset = nt_skeletal_put_f32(entry, offset, rest->t[c]);
         }
         const float sign = nt_skeletal_canonical_sign(rest->q);
         for (int c = 0; c < 4; ++c) {
-            offset = nt_skeletal_put_f32(bytes, offset, rest->q[c] * sign);
+            offset = nt_skeletal_put_f32(entry, offset, rest->q[c] * sign);
         }
         for (int c = 0; c < 3; ++c) {
-            offset = nt_skeletal_put_f32(bytes, offset, rest->s[c]);
+            offset = nt_skeletal_put_f32(entry, offset, rest->s[c]);
         }
+        NT_ASSERT(offset == sizeof(entry));
+        nt_hash64_update(&hash, entry, (uint32_t)sizeof(entry));
     }
 
-    NT_ASSERT(offset == size);
-    return nt_hash64(bytes, size);
+    return nt_hash64_finish(&hash);
 }
 // #endregion
 
-// #region tracks
+// #region clock
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_skeletal_tracks_advance(nt_skeletal_track_t *tracks, uint32_t count, double dt) {
-    NT_ASSERT(tracks != NULL);
-    NT_ASSERT(dt >= 0.0);
+double nt_skeletal_advance_time(double time, double duration, double delta, bool looping) {
+    NT_ASSERT(nt_skeletal_finite(time));
+    NT_ASSERT(nt_skeletal_finite(duration) && duration >= 0.0);
     /* A non-finite step would reach the int64 cast of the cycle count below. */
-    NT_ASSERT(nt_skeletal_finite(dt));
+    NT_ASSERT(nt_skeletal_finite(delta));
 
-    for (uint32_t i = 0; i < count; ++i) {
-        nt_skeletal_track_t *track = &tracks[i];
-        if ((track->flags & NT_SKELETAL_TRACK_OCCUPIED) == 0U) {
-            continue;
-        }
-        NT_ASSERT(track->duration >= 0.0);
-        NT_ASSERT(nt_skeletal_finite((double)track->speed));
-
-        if (track->duration == 0.0) {
-            track->time = 0.0;
-            continue;
-        }
-
-        double time = track->time + ((double)track->speed * dt);
-        if ((track->flags & NT_SKELETAL_TRACK_LOOPING) != 0U) {
-            /* Floor/modulo rather than repeated subtraction: reverse playback
-             * and a step spanning several cycles both normalize in one go. */
-            const double cycles = time / track->duration;
-            /* The int64 cast is undefined past 2^63 and traps on wasm; only a
-             * caller passing an absurd dt or a sub-attosecond duration gets there. */
-            NT_ASSERT(cycles > -9.2e18 && cycles < 9.2e18);
-            double whole = (double)(int64_t)cycles;
-            if (whole > cycles) {
-                whole -= 1.0;
-            }
-            time -= whole * track->duration;
-            /* The quotient and the product round, so an exact cycle boundary
-             * can come back as duration or a hair below zero; the cycle starts
-             * over at 0 either way. */
-            if (time < 0.0 || time >= track->duration) {
-                time = 0.0;
-            }
-        } else if (time < 0.0) {
-            time = 0.0;
-        } else if (time > track->duration) {
-            time = track->duration;
-        }
-        track->time = time;
+    if (duration == 0.0) {
+        return 0.0;
     }
+
+    double next = time + delta;
+    if (looping) {
+        /* Floor/modulo rather than repeated subtraction: reverse playback
+         * and a step spanning several cycles both normalize in one go. */
+        const double cycles = next / duration;
+        /* The int64 cast is undefined past 2^63 and traps on wasm; only a
+         * caller passing an absurd delta or a sub-attosecond duration gets there. */
+        NT_ASSERT(cycles > -9.2e18 && cycles < 9.2e18);
+        double whole = (double)(int64_t)cycles;
+        if (whole > cycles) {
+            whole -= 1.0;
+        }
+        next -= whole * duration;
+        /* The quotient and the product round, so an exact cycle boundary
+         * can come back as duration or a hair below zero; the cycle starts
+         * over at 0 either way. */
+        if (next < 0.0 || next >= duration) {
+            next = 0.0;
+        }
+    } else if (next < 0.0) {
+        next = 0.0;
+    } else if (next > duration) {
+        next = duration;
+    }
+    return next;
 }
 // #endregion
