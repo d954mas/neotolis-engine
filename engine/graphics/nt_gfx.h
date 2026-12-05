@@ -702,6 +702,12 @@ typedef enum {
 /* A string of a capture: its offset in the view's strings. 0 is the leading "", which stands for none. */
 typedef uint32_t nt_gfx_capture_string_t;
 
+/* Bytes of a replay run's payload and their XXH64; all zero stands for none. */
+typedef struct {
+    uint32_t offset, bytes;
+    uint64_t hash;
+} nt_gfx_payload_ref_t;
+
 /* Pointer-free records. Each public operation is one OP record: the request at the call, its
  * result (and a creator's handle) once the call returns. Every gfx record names its operation by
  * link = OP record index + 1 (0: none); notes and markers have no link and overlay its bytes, so
@@ -736,6 +742,7 @@ typedef union {
             struct {
                 uint32_t slot, vertex_shader, fragment_shader;
                 nt_gfx_capture_string_t label;
+                nt_gfx_payload_ref_t vertex_glsl, fragment_glsl; /* definition in a replay frame: the stage sources */
             } program;
             struct {
                 uint32_t slot, program;
@@ -878,12 +885,21 @@ typedef struct {
     uint32_t string_bytes;
     uint32_t execute_begin, execute_end; /* records of the end_frame stream execution, frame storage uploads included; 0 until it ran */
     nt_gfx_counters_t counters;          /* the finished frame's */
+    uint64_t series;                     /* a replay frame's run: the sequence of its first frame; 0 in a trace frame */
+    uint32_t payload_bytes;              /* the run's payload bytes when the frame was published; references stay below */
 } nt_gfx_capture_view_t;
 
 #if NT_GFX_CAPTURE_ENABLED
 /* One-shot: the next frame records, starting at the begin_frame that opens it.
  * Requires nonzero init capacity. The stub is inert. */
 void nt_gfx_capture_request(void);
+/* Every frame from the next begin_frame until nt_gfx_capture_replay_end records as a replay frame of one run,
+ * whose frames share one content-addressed payload in storage (8-aligned; its index takes part of capacity).
+ * Storage is pinned until the begin_frame that publishes the run's last frame; bytes below a published view's
+ * payload_bytes never change. Requires nonzero init capacity; the stub is inert. */
+void nt_gfx_capture_replay_begin(void *storage, uint32_t capacity);
+/* The replay frame recording now is its run's last; if none opened yet, storage is free on return. */
+void nt_gfx_capture_replay_end(void);
 /* While on, every frame from the next begin_frame records; off lets the frame recording now finish.
  * On requires nonzero init capacity; the stub is inert. Init and shutdown turn it off. */
 void nt_gfx_capture_set_continuous(bool on);

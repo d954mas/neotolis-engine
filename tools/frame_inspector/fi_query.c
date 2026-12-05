@@ -459,6 +459,12 @@ static void field_value(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_
         memcpy(&v, p, sizeof(v));
         quoted_append(fr->view.strings + v, buf, size, at);
         return;
+    case NT_GFX_FIELD_PAYLOAD: {
+        nt_gfx_payload_ref_t ref = {0};
+        memcpy(&ref, p, sizeof(ref));
+        (void)snprintf(text, sizeof(text), "%u+%u:%016llx", ref.offset, ref.bytes, (unsigned long long)ref.hash);
+        break;
+    }
     case NT_GFX_FIELD_U32S: /* issued calls only: call_text */
         break;
     }

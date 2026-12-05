@@ -197,6 +197,16 @@ typedef struct {
     nt_sampler_desc_t desc; /* recorded for context-loss recreate */
 } nt_gfx_sampler_entry_t;
 
+#if NT_GFX_CAPTURE_ENABLED
+/* A stage's source for replay runs, kept with capture_capacity: its shader and every program linked from it
+ * hold one reference, so a program keeps the sources of stages destroyed after the link. */
+typedef struct {
+    uint32_t refs, bytes;
+    uint64_t hash;
+    char text[]; /* bytes, then a terminator */
+} nt_gfx_source_t;
+#endif
+
 static struct {
     nt_pool_t shader_pool;
     nt_pool_t program_pool;
@@ -217,6 +227,8 @@ static struct {
 #if NT_GFX_CAPTURE_ENABLED
     /* Desc labels of pool objects by kind and slot, for the capture; samplers keep theirs in sampler_cache. */
     const char **labels[NT_GFX_OBJECT_RENDER_TARGET + 1];
+    nt_gfx_source_t **shader_sources;       /* by shader slot; entries NULL without capture_capacity */
+    nt_gfx_source_t *(*program_sources)[2]; /* by program slot: vertex, fragment */
 #endif
 
     /* Sampler cache (dedup by descriptor; samplers are immutable after create
@@ -311,6 +323,24 @@ nt_gfx_event_t *nt_gfx_capture_reserve_recording(void) {
 void nt_gfx_capture_request(void) {
     NT_ASSERT(g_nt_gfx_capture.capacity > 0 && "capture_request: nt_gfx_desc_t.capture_capacity is 0");
     g_nt_gfx_capture.request_pending = true;
+}
+
+void nt_gfx_capture_replay_begin(void *storage, uint32_t capacity) {
+    nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
+    NT_ASSERT(capture->capacity > 0 && "capture_replay_begin: nt_gfx_desc_t.capture_capacity is 0");
+    NT_ASSERT(storage != NULL && ((uintptr_t)storage & (_Alignof(nt_gfx_payload_ref_t) - 1U)) == 0 && "capture_replay_begin: storage is NULL or not 8-aligned");
+    NT_ASSERT(capture->run == 0 && capture->view.series == 0 && "capture_replay_begin: a replay run is active or its last frame records");
+    capture->payload = (uint8_t *)storage;
+    capture->payload_capacity = capacity & ~(uint32_t)(_Alignof(nt_gfx_payload_ref_t) - 1U); /* the index grows down from here */
+    capture->payload_bytes = 0;
+    capture->index_count = 0;
+    capture->run = g_nt_gfx.counters.frame_sequence + 1U; /* open_frame is the only step of the sequence */
+}
+
+void nt_gfx_capture_replay_end(void) {
+    nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
+    NT_ASSERT(capture->run != 0 && "capture_replay_end: no replay run is active");
+    capture->run = 0;
 }
 
 void nt_gfx_capture_set_continuous(bool on) {
@@ -424,6 +454,69 @@ static uint32_t render_target_attachment_format(uint32_t rt_slot, int attachment
     return s_gfx.render_target_metas[rt_slot].attachments[attachment].id != 0 ? render_target_attachment_meta(rt_slot, attachment)->format : 0;
 }
 
+static nt_gfx_source_t *source_keep(const char *text) {
+    if (g_nt_gfx_capture.capacity == 0) {
+        return NULL;
+    }
+    const size_t bytes = strlen(text);
+    nt_gfx_source_t *source = (nt_gfx_source_t *)malloc(sizeof(nt_gfx_source_t) + bytes + 1);
+    NT_ASSERT(source != NULL && "gfx capture: out of memory for a shader source");
+    source->refs = 1;
+    source->bytes = (uint32_t)bytes;
+    source->hash = nt_hash64(text, (uint32_t)bytes).value;
+    memcpy(source->text, text, bytes + 1);
+    return source;
+}
+
+static void source_drop(nt_gfx_source_t **ref) {
+    if (*ref != NULL && --(*ref)->refs == 0) {
+        free(*ref);
+    }
+    *ref = NULL;
+}
+
+static void share_program_sources(uint32_t slot, uint32_t vs_slot, uint32_t fs_slot) {
+    nt_gfx_source_t **own = s_gfx.program_sources[slot];
+    own[0] = s_gfx.shader_sources[vs_slot];
+    own[1] = s_gfx.shader_sources[fs_slot];
+    for (uint32_t i = 0; i < 2U; i++) {
+        if (own[i] != NULL) {
+            own[i]->refs++;
+        }
+    }
+}
+
+static void drop_program_sources(uint32_t slot) {
+    source_drop(&s_gfx.program_sources[slot][0]);
+    source_drop(&s_gfx.program_sources[slot][1]);
+}
+#define NT_GFX_KEEP_SHADER_SOURCE(slot, text) (s_gfx.shader_sources[slot] = source_keep(text))
+#define NT_GFX_DROP_SHADER_SOURCE(slot) source_drop(&s_gfx.shader_sources[slot])
+#define NT_GFX_SHARE_PROGRAM_SOURCES(slot, vs_slot, fs_slot) share_program_sources(slot, vs_slot, fs_slot)
+#define NT_GFX_DROP_PROGRAM_SOURCES(slot) drop_program_sources(slot)
+
+/* The run's reference to bytes: equal bytes already in the payload, else appended. Payload and index share the
+ * gap between them; bytes that do not fit get no reference. */
+static nt_gfx_payload_ref_t payload_put(const void *bytes, uint32_t n, uint64_t hash) {
+    nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
+    nt_gfx_payload_ref_t *index = (nt_gfx_payload_ref_t *)(void *)(capture->payload + capture->payload_capacity) - capture->index_count;
+    for (uint32_t i = 0; i < capture->index_count; i++) {
+        if (index[i].hash == hash && index[i].bytes == n && memcmp(capture->payload + index[i].offset, bytes, n) == 0) {
+            return index[i];
+        }
+    }
+    const uint64_t gap_end = capture->payload_capacity - ((uint64_t)capture->index_count * sizeof(nt_gfx_payload_ref_t));
+    if (n == 0 || (uint64_t)capture->payload_bytes + n + sizeof(nt_gfx_payload_ref_t) > gap_end) {
+        return (nt_gfx_payload_ref_t){0};
+    }
+    const nt_gfx_payload_ref_t ref = {.offset = capture->payload_bytes, .bytes = n, .hash = hash};
+    memcpy(capture->payload + ref.offset, bytes, n);
+    index[-1] = ref;
+    capture->index_count++;
+    capture->payload_bytes += n;
+    return ref;
+}
+
 /* Objects shared by key (samplers) and instance layouts have no name of their own; a pipeline is its program's. */
 static const char *object_label(nt_gfx_object_kind_t kind, uint32_t id) {
     if (kind == NT_GFX_OBJECT_PIPELINE) {
@@ -444,6 +537,13 @@ static void capture_sampler_desc(nt_gfx_event_t *event, const nt_sampler_desc_t 
 static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) {
     uint32_t slot = nt_pool_slot_index(id);
     const nt_gfx_capture_string_t label = capture_string(object_label(kind, id));
+    nt_gfx_payload_ref_t sources[2] = {{0}};
+    if (kind == NT_GFX_OBJECT_PROGRAM && g_nt_gfx_capture.view.series != 0 && program_has_gpu(slot)) { /* a husk has no sources */
+        for (uint32_t i = 0; i < 2U; i++) {
+            const nt_gfx_source_t *source = s_gfx.program_sources[slot][i];
+            sources[i] = payload_put(source->text, source->bytes, source->hash);
+        }
+    }
     NT_GFX_RECORD(
         NT_GFX_EVENT_DEFINITION, NT_GFX_OP_CREATE, event->object_kind = (uint8_t)kind; event->object = id; switch (kind) {
             case NT_GFX_OBJECT_SHADER:
@@ -454,7 +554,9 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
             case NT_GFX_OBJECT_PROGRAM:
                 event->data.program.slot = program_has_gpu(slot) ? slot : 0;
                 event->data.program.label = label;
-                event->result = NT_GFX_RESULT_UNKNOWN;
+                event->data.program.vertex_glsl = sources[0];
+                event->data.program.fragment_glsl = sources[1];
+                event->result = sources[0].bytes != 0 && sources[1].bytes != 0 ? NT_GFX_RESULT_NONE : NT_GFX_RESULT_UNKNOWN;
                 break;
             case NT_GFX_OBJECT_PIPELINE:
                 event->data.pipeline.slot = slot;
@@ -562,6 +664,10 @@ static void capture_initial_state(void) {
 #else
 #define NT_GFX_DEFINE_RESOURCE(kind, id) ((void)0)
 #define NT_GFX_DEFINE_CREATED(kind, id, label) ((void)0)
+#define NT_GFX_KEEP_SHADER_SOURCE(slot, text) ((void)0)
+#define NT_GFX_DROP_SHADER_SOURCE(slot) ((void)0)
+#define NT_GFX_SHARE_PROGRAM_SOURCES(slot, vs_slot, fs_slot) ((void)0)
+#define NT_GFX_DROP_PROGRAM_SOURCES(slot) ((void)0)
 #endif
 
 /* The next frame starts at once: gfx work is always inside a frame between init and shutdown. */
@@ -633,6 +739,9 @@ void nt_gfx_init(const nt_gfx_desc_t *desc) {
             NT_ASSERT(s_gfx.labels[k] != NULL && "gfx init: out of memory");
         }
     }
+    s_gfx.shader_sources = (nt_gfx_source_t **)calloc((size_t)desc->max_shaders + 1U, sizeof(nt_gfx_source_t *));
+    s_gfx.program_sources = (nt_gfx_source_t * (*)[2]) calloc((size_t)desc->max_programs + 1U, sizeof(*s_gfx.program_sources));
+    NT_ASSERT(s_gfx.shader_sources != NULL && s_gfx.program_sources != NULL && "gfx init: out of memory");
 #endif
 
     /* The init frame only loads: passes wait for the host's begin_frame. */
@@ -714,6 +823,17 @@ void nt_gfx_shutdown(void) {
             nt_gfx_backend_destroy_texture(i);
         }
     }
+#if NT_GFX_CAPTURE_ENABLED
+    /* By slot, not by GPU state: husks and stages still hold sources. */
+    for (uint32_t i = 1; i <= s_gfx.program_pool.capacity; i++) {
+        drop_program_sources(i);
+    }
+    for (uint32_t i = 1; i <= s_gfx.shader_pool.capacity; i++) {
+        source_drop(&s_gfx.shader_sources[i]);
+    }
+    free((void *)s_gfx.shader_sources);
+    free((void *)s_gfx.program_sources);
+#endif
 
     nt_gfx_backend_shutdown();
 
@@ -904,6 +1024,9 @@ void nt_gfx_begin_frame(void) {
 #if defined(NT_PLATFORM_WEB)
         capture->done.platform = NT_GFX_CAPTURE_WEB;
 #endif
+        if (capture->done.series != 0) {
+            capture->done.payload_bytes = capture->payload_bytes;
+        }
         capture->view = (nt_gfx_capture_view_t){0};
         capture->events = capture->events == capture->base ? capture->base + capture->capacity : capture->base;
         char *const strings = (char *)(capture->base + ((size_t)capture->capacity * 2U));
@@ -924,8 +1047,9 @@ void nt_gfx_begin_frame(void) {
     open_frame();
 #if NT_GFX_CAPTURE_ENABLED
     /* Opened after the wipe and before the restore: the snapshot shows the tables the frame starts from. */
-    if (g_nt_gfx_capture.request_pending || g_nt_gfx.capture_continuous) {
+    if (g_nt_gfx_capture.request_pending || g_nt_gfx_capture.run != 0 || g_nt_gfx.capture_continuous) {
         g_nt_gfx_capture.request_pending = false;
+        g_nt_gfx_capture.view.series = g_nt_gfx_capture.run;
         g_nt_gfx.capture_recording = true;
         g_nt_gfx_capture.strings[0] = '\0';
         g_nt_gfx_capture.view.string_bytes = 1;
@@ -1185,6 +1309,7 @@ static nt_gfx_result_t make_shader(const nt_shader_desc_t *desc, nt_shader_t *ou
 
     uint32_t slot = nt_pool_slot_index(id);
     s_gfx.shader_backends[slot] = backend;
+    NT_GFX_KEEP_SHADER_SOURCE(slot, desc->source);
 
     out->id = id;
     NT_GFX_DEFINE_CREATED(NT_GFX_OBJECT_SHADER, id, desc->label);
@@ -1226,6 +1351,7 @@ static nt_gfx_result_t make_program(nt_shader_t vs, nt_shader_t fs, const char *
 
     /* Reading link status now would block until the driver finishes; begin_frame finishes it. */
     s_gfx.program_states[nt_pool_slot_index(id)] = NT_GFX_PROGRAM_LINKING;
+    NT_GFX_SHARE_PROGRAM_SOURCES(nt_pool_slot_index(id), nt_pool_slot_index(vs.id), nt_pool_slot_index(fs.id));
 
     out->id = id;
     NT_GFX_DEFINE_CREATED(NT_GFX_OBJECT_PROGRAM, id, label);
@@ -1735,6 +1861,7 @@ static nt_gfx_result_t destroy_shader(nt_shader_t shd) {
     uint32_t slot = nt_pool_slot_index(shd.id);
     nt_gfx_backend_destroy_shader(s_gfx.shader_backends[slot]);
     s_gfx.shader_backends[slot] = 0;
+    NT_GFX_DROP_SHADER_SOURCE(slot);
     nt_pool_free(&s_gfx.shader_pool, shd.id);
     return NT_GFX_RESULT_ACCEPTED;
 }
@@ -1776,6 +1903,7 @@ static nt_gfx_result_t destroy_program(nt_program_t prog) {
         nt_gfx_backend_destroy_program(slot);
     }
     s_gfx.program_states[slot] = NT_GFX_PROGRAM_NONE;
+    NT_GFX_DROP_PROGRAM_SOURCES(slot);
     nt_pool_free(&s_gfx.program_pool, prog.id);
     return NT_GFX_RESULT_ACCEPTED;
 }

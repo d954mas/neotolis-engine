@@ -30,6 +30,8 @@ void nt_gfx_begin_frame(void) {}
 void nt_gfx_end_frame(void) {}
 #if NT_GFX_CAPTURE_ENABLED
 void nt_gfx_capture_request(void) {}
+void nt_gfx_capture_replay_begin(void *storage, uint32_t capacity) { (void)storage, (void)capacity; }
+void nt_gfx_capture_replay_end(void) {}
 nt_gfx_capture_view_t nt_gfx_capture_read(void) { return (nt_gfx_capture_view_t){0}; }
 void nt_gfx_capture_set_continuous(bool on) { (void)on; }
 void nt_gfx_note_record(const char *label, const nt_gfx_note_field_t *fields, uint32_t count) {
