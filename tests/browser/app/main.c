@@ -58,6 +58,9 @@
 uint32_t nt_test_shape_stroke_probe(void);
 uint32_t nt_test_mesh_color_probe(void);
 uint32_t nt_test_skeletal_bank_probe(void);
+uint32_t nt_test_skeletal_v1_multipass_probe(void);
+uint32_t nt_test_skeletal_v1_restore_probe(int step);
+void nt_test_skeletal_probe_on_restore(void);
 #endif
 
 #include "clay.h"
@@ -1105,7 +1108,9 @@ EM_JS(void, nt_test_install_io_hooks, (void), {
         'http_free': function() { _nt_test_http_free(); },
         'crash_load': function() { return UTF8ToString(_nt_test_crash_load()); },
         'crash_clear': function() { _nt_test_crash_clear(); },
-        'skeletal_bank_probe': function() { return _nt_test_skeletal_bank_probe() >>> 0; }
+        'skeletal_bank_probe': function() { return _nt_test_skeletal_bank_probe() >>> 0; },
+        'skeletal_v1_multipass_probe': function() { return _nt_test_skeletal_v1_multipass_probe() >>> 0; },
+        'skeletal_v1_restore_probe': function(step) { return _nt_test_skeletal_v1_restore_probe(step) >>> 0; }
     });
 })
 /* clang-format on */
@@ -1241,6 +1246,9 @@ static bool gpu_restore_step(void) {
     ok = mesh_probe_create() && ok;
     probe_programs_destroy();
     ok = probe_programs_create() && ok;
+#if defined(__EMSCRIPTEN__)
+    nt_test_skeletal_probe_on_restore();
+#endif
     return ok;
 }
 
@@ -1467,6 +1475,9 @@ int main(int argc, char *argv[]) {
     nt_input_init();
 
     nt_gfx_desc_t gfx_desc = nt_gfx_desc_defaults();
+    gfx_desc.max_shaders = 48;
+    gfx_desc.max_programs = 24;
+    gfx_desc.max_pipelines = 24;
     gfx_desc.capture_capacity = 16384;
     gfx_desc.capture_string_capacity = 512U * 1024U;
     gfx_desc.frame_capacity[NT_GFX_FRAME_VERTEX] = 512U * 1024U; /* the mesh probe's instances, the sprites, the text and the shape probe */
@@ -1486,7 +1497,7 @@ int main(int argc, char *argv[]) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
     nt_atlas_init();
 
-    nt_material_init(&(nt_material_desc_t){.max_materials = 5}); /* sprite, text, the mesh color probe's three */
+    nt_material_init(&(nt_material_desc_t){.max_materials = 8}); /* sprite, text, mesh/skeletal probes */
     nt_font_init(&(nt_font_desc_t){.max_fonts = 5});             /* base + 4 rich faces */
 
     nt_shape_renderer_init();

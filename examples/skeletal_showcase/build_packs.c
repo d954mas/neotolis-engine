@@ -60,6 +60,8 @@ typedef struct {
     float sample_fps;
     const clip_desc_t *clips;
     uint32_t clip_count;
+    const clip_desc_t *extra_clips;
+    uint32_t extra_clip_count;
 } character_desc_t;
 
 /* Packed weights are shared by the GPU shader and the CPU reference. */
@@ -97,7 +99,7 @@ static void print_clip_report(const char *resource_id, const nt_builder_clip_rep
  * export of the character: skeleton, binding and primitive 0 of each selected
  * skinned mesh into rig_ctx, the clips into clip_ctx. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void add_character(NtBuilderContext *rig_ctx, NtBuilderContext *clip_ctx, const character_desc_t *desc) {
+static void add_character(NtBuilderContext *rig_ctx, NtBuilderContext *clip_ctx, NtBuilderContext *extra_clip_ctx, const character_desc_t *desc) {
     nt_glb_scene_t scene;
     const nt_build_result_t parsed = nt_builder_parse_glb_scene(&scene, desc->glb_path);
     NT_BUILD_ASSERT(parsed == NT_BUILD_OK && "skeletal_showcase: glb parse failed");
@@ -160,6 +162,12 @@ static void add_character(NtBuilderContext *rig_ctx, NtBuilderContext *clip_ctx,
         nt_builder_add_scene_clip(clip_ctx, &scene, desc->clips[c].animation, &rig, desc->sample_fps, 12, desc->clips[c].resource_id, &report);
         print_clip_report(desc->clips[c].resource_id, &report);
     }
+    for (uint32_t c = 0; c < desc->extra_clip_count; c++) {
+        NT_BUILD_ASSERT(extra_clip_ctx != NULL);
+        nt_builder_clip_report_t report;
+        nt_builder_add_scene_clip(extra_clip_ctx, &scene, desc->extra_clips[c].animation, &rig, desc->sample_fps, 12, desc->extra_clips[c].resource_id, &report);
+        print_clip_report(desc->extra_clips[c].resource_id, &report);
+    }
 
     nt_builder_free_rig(&rig);
     nt_builder_free_glb_scene(&scene);
@@ -183,6 +191,11 @@ static const clip_desc_t k_kaykit_clips[] = {
     {"Unarmed_Melee_Attack_Punch_A", "skeletal_showcase/kaykit/punch.nanm"},
     {"Death_A", "skeletal_showcase/kaykit/death.nanm"},
     {"Lie_StandUp", "skeletal_showcase/kaykit/stand_up.nanm"},
+};
+
+/* Optional R6 clip mounted on demand during playback without rebuilding the character. */
+static const clip_desc_t k_kaykit_extra_clips[] = {
+    {"Cheer", "skeletal_showcase/kaykit/cheer.nanm"},
 };
 
 static const mesh_desc_t k_fox_meshes[] = {{NULL, "skeletal_showcase/fox.mesh"}};
@@ -236,6 +249,8 @@ static const character_desc_t k_kaykit = {
     .sample_fps = 30.0F,
     .clips = k_kaykit_clips,
     .clip_count = (uint32_t)(sizeof k_kaykit_clips / sizeof k_kaykit_clips[0]),
+    .extra_clips = k_kaykit_extra_clips,
+    .extra_clip_count = (uint32_t)(sizeof k_kaykit_extra_clips / sizeof k_kaykit_extra_clips[0]),
 };
 
 static bool finish(NtBuilderContext *ctx, const char *name) {
@@ -283,6 +298,15 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     nt_builder_set_header_dir(clip_ctx, HEADER_DIR);
+
+    NtBuilderContext *extra_clip_ctx = nt_builder_start_pack(pack_path(out_dir, "skeletal_showcase_extra_clips.ntpack"));
+    if (extra_clip_ctx == NULL) {
+        (void)fprintf(stderr, "Failed to start skeletal_showcase_extra_clips.ntpack\n");
+        nt_builder_free_pack(clip_ctx);
+        nt_builder_free_pack(rig_ctx);
+        return 1;
+    }
+    nt_builder_set_header_dir(extra_clip_ctx, HEADER_DIR);
 
     nt_builder_add_shader(rig_ctx, "assets/shaders/sprite.vert", NT_BUILD_SHADER_VERTEX);
     nt_builder_add_shader(rig_ctx, "assets/shaders/sprite.frag", NT_BUILD_SHADER_FRAGMENT);
@@ -334,15 +358,20 @@ int main(int argc, char *argv[]) {
 
     nt_builder_add_font(rig_ctx, FONT_PATH, &(nt_font_opts_t){.charset = NT_CHARSET_ASCII, .resource_name = "skeletal_showcase/font"});
 
-    add_character(rig_ctx, clip_ctx, &k_fox);
-    add_character(rig_ctx, clip_ctx, &k_cesiumman);
-    add_character(rig_ctx, clip_ctx, &k_kaykit);
+    add_character(rig_ctx, clip_ctx, NULL, &k_fox);
+    add_character(rig_ctx, clip_ctx, NULL, &k_cesiumman);
+    add_character(rig_ctx, clip_ctx, extra_clip_ctx, &k_kaykit);
 
     if (!finish(rig_ctx, "skeletal_showcase.ntpack")) {
+        nt_builder_free_pack(extra_clip_ctx);
         nt_builder_free_pack(clip_ctx);
         return 1;
     }
     if (!finish(clip_ctx, "skeletal_showcase_clips.ntpack")) {
+        nt_builder_free_pack(extra_clip_ctx);
+        return 1;
+    }
+    if (!finish(extra_clip_ctx, "skeletal_showcase_extra_clips.ntpack")) {
         return 1;
     }
 

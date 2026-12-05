@@ -13,9 +13,10 @@ cmake --build --preset native-debug --target skeletal_showcase
 cd build/examples/skeletal_showcase/native-debug && ./skeletal_showcase.exe
 ```
 
-The packs are loaded from `assets/skeletal_showcase.ntpack` and
-`assets/skeletal_showcase_clips.ntpack` relative to the working directory, so
-run the executable from its own build directory.
+The packs are loaded from `assets/skeletal_showcase.ntpack`,
+`assets/skeletal_showcase_clips.ntpack`, and (on demand for R6)
+`assets/skeletal_showcase_extra_clips.ntpack` relative to the working directory,
+so run the executable from its own build directory.
 
 The WASM shell is built after the native packs exist:
 
@@ -23,6 +24,9 @@ The WASM shell is built after the native packs exist:
 cmake --preset wasm-debug
 cmake --build --preset wasm-debug --target skeletal_showcase
 ```
+
+The build also copies `CREDITS.md`, `README.md`, and `licenses/` alongside the
+shell output (`site_promo/index.md` carries the site copy).
 
 The scene list contains `Skeleton & Pose`, `Skinned Meshes`, `Order &
 Instancing`, `Mixing & Crossfades`, `Baked Crowd` and `Stress`. The top selector selects a
@@ -33,7 +37,7 @@ do not move the camera.
 
 ## Packs
 
-`build_packs.c` builds two packs. The rig pack, `skeletal_showcase.ntpack`,
+`build_packs.c` builds three packs. The rig pack, `skeletal_showcase.ntpack`,
 holds the sprite and text shaders, the UI atlas, the font, the two Khronos rigs,
 and the KayKit Knight rig. Each imported rig has an NSKL skeleton, NSKN skin
 binding and skinned MESH assets; KayKit Knight imports two NSKN bindings sharing
@@ -42,11 +46,15 @@ one 41-joint NSKL pose (`kaykit.nskn` for 6 body meshes on `skin 0`, and
 reversed joint remap order and a non-identity mesh bind space `C`, identical
 `rig_compat_id = 0xBCBA9BB7CCF7501A`). The clips pack,
 `skeletal_showcase_clips.ntpack`, holds the four Khronos clips (Fox `Survey`,
-`Walk`, `Run` and the CesiumMan walk) plus seven KayKit clips. Both packs mount at init, and
-the Skinned Meshes scene plays the clips of the second pack on the skeletons of the
-first, which is how the showcase exercises "a clip from another pack on an
-already-loaded skeleton". `raw/README.md` lists the raw inputs and their
-attribution.
+`Walk`, `Run` and the CesiumMan walk) plus seven KayKit clips. Both mount at
+init, and `Skinned Meshes` plays clips from the second pack on skeletons of the
+first (and can reload the clips pack live during playback). The optional third
+pack, `skeletal_showcase_extra_clips.ntpack`, holds `Knight Cheer (extra)`
+(`skeletal_showcase/kaykit/cheer.nanm`, 30 fps, `q_bits = 12`, 8.36 KB raw /
+3.47 KB gzip) exported from the same `raw/KayKit_Knight_Mixing.glb`; it stays
+unmounted at startup until mounted on demand via `Mount +Cheer` (R6: adding a
+clip pack at runtime without rebuilding the character). `raw/README.md` and
+`CREDITS.md` list the raw inputs and their attribution.
 
 Each glb is parsed once; its primary rig is imported with the default selection
 (skin 0, no cut), and KayKit Knight additionally imports `skin 1`
@@ -119,13 +127,13 @@ axes in RGB.
 
 ## Skinned Meshes
 
-The scene owns one character track. Every frame the example refetches the
-selected skeleton and clip views right after `resource_step`, before the controls
-and the scene read them; the scene then writes `track.speed` and `track.flags` from the controls, calls
-`nt_skeletal_tracks_advance` with the frame `dt`, samples the clip at
-`track.time` with `nt_skeletal_sample` and runs `nt_skeletal_fk` (over the
-rest pose when no clip is selected). The stage draws the mesh with depth test
-and depth writes. `Bones` enables the bone overlay; the humanoid also shows a hand marker.
+The scene owns one character clock (`time`, `duration`). Every frame the example
+refetches the selected skeleton and clip views right after `resource_step`,
+before the controls and the scene read them; the scene then advances `time`
+via `nt_skeletal_advance_time(time, duration, dt * speed, loop)`, samples the
+clip with `nt_skeletal_sample` and runs `nt_skeletal_fk` (over the rest pose
+when no clip is selected). The stage draws the mesh with depth test and depth
+writes. `Bones` enables the bone overlay; the humanoid also shows a hand marker.
 
 Controls, top to bottom:
 
@@ -151,10 +159,18 @@ Controls, top to bottom:
   without a scrubbable range (no clip, or a clip with a single reachable
   sample).
 - `Speed x0.00..2.00`: the speed magnitude, step 0.05.
-- `Loop`: sets `NT_SKELETAL_TRACK_LOOPING`; off, the track clamps to
-  `[0, duration]` and holds.
+- `Loop`: passes `looping = true` to `nt_skeletal_advance_time`; off, the clock
+  clamps to `[0, duration]` and holds.
 - `Reverse`: negates the speed. Pause, step, loop and clamp all follow the
   sign.
+- `Reload clips`: queues an unmount + remount of `skeletal_showcase_clips.ntpack`
+  at the top of the next frame (before `nt_resource_step()` and `refresh_views()`)
+  while playback is running, proving view refetch across reload without stale
+  pointers or crashes.
+- `Mount +Cheer` / `Unmount extra`: mounts or unmounts the optional third pack
+  `skeletal_showcase_extra_clips.ntpack` at runtime (R6), adding
+  `Knight Cheer (extra)` to the `Clip` dropdown on the running Knight without
+  rebuilding the rig.
 - The status line `<clip>  time / duration s` is the read-out for checks; `no
   clip` while none is selected.
 
@@ -207,17 +223,23 @@ The game submits items in the displayed order without sorting. Alternating
 meshes uses body and a shirt mesh in the body's authored space under the same
 inverse binds; alternating materials uses two actual material handles.
 
-| Mode | Pass 1 draws | Pass 2 draws |
+| Mode | Pass 1 (Depth) draws | Pass 2 (Color) draws |
 | --- | --- | --- |
 | Grouped | 1 | 1 |
 | Alternating meshes | N | N |
-| Alternating materials | N | 1 |
+| Alternating materials | 1 | N |
 
-`Two passes` draws the same poses/world transforms into two viewports within
-one gfx pass. Pass 2 assigns one tint material and rebuilds the batch keys.
-It does not test transitions between two `nt_gfx_begin_pass` calls. Both draws
-reuse one palette upload. Per-pass counters show measured draw calls and
-instances plus the expected count for that completed frame, excluding UI.
+`Two passes (Depth + Color)` executes two real sequential
+`nt_gfx_begin_pass`/`nt_gfx_end_pass` passes over the single
+`nt_skeletal_gpu_flush()` performed in `ordering_prepare()`: Pass 1 renders to
+an offscreen `512×512` `DEPTH24`-only `nt_render_target_t` using a single
+skinned depth material (`skinned.vert` + depth fragment shader, 0 surface
+textures — collapsing alternating materials to 1 draw), and Pass 2 renders the
+Color pass on the left half of the stage plus a linearized depth-texture
+preview quad on the right half, reading the exact same `skin_comp` bindings
+with zero extra palette uploads (`glTexSubImage2D = 1`). Per-pass counters show
+measured draw calls and instances plus the expected count for that completed
+frame, excluding UI.
 
 The shared dynamic palette texture is 2048 by 256 RGBA32F texels (8.0 MiB CPU
 staging + 8.0 MiB GPU texture = 16.0 MiB total; sized for 2,048 two-binding
@@ -281,22 +303,30 @@ full imported KayKit Knight character (41 joints, 2 `NSKN` bindings `body` +
 `clothes`, 8 skinned meshes, all 7 clips baked into one shared bank pair reused
 with `Stress`). In `CPU` mode the scene draws without requiring ready banks.
 
-This scene exercises the ECS `skin_comp` + `nt_skinned_mesh_renderer_draw_list`
-path (one `skin_comp` per mesh entity, refreshed every frame before list
-submission). For production multi-mesh characters or large crowds, see `Stress`
-below for the direct `nt_mesh_renderer_draw_skinned` pattern.
+All skinned scenes submit through the unified direct
+`nt_mesh_renderer_draw_skinned` API (packing `nt_skinned_mesh_instance_t`
+blocks into gfx frame storage), while `Baked Crowd` keeps one `nt_entity` +
+`nt_transform_comp` per NPC to exercise entity destroy/respawn slot reuse.
 
 Controls:
 
 - `NPCs` (`1..256`, default `36` in a `6×6` square grid): active prefix of
-  preallocated NPCs using a contiguous SoA `tracks[]` array.
+  preallocated NPCs using game-owned `times[]` / `durations[]` arrays.
 - `Path`: `Baked` / `CPU` / `Mixed 50/50` — explicit hard switch preserving
-  clip, track phase, and world TRS with zero material changes and zero
+  clip, phase, and world TRS with zero material changes and zero
   allocations. When all visible NPCs are baked, `nt_skeletal_gpu` is never
   called (`Palette up: 0.0 KiB`).
 - `Format`: `RGBA16F` (`fp16_tolerance = 0.005F`, `544 KiB`) ↔ `RGBA32F`
   (`1,088 KiB`), triggering an in-place `nt_skeletal_bank_bake` (exact 2×
   texture byte change).
+- `Respawn NPCs`: destroys and recreates all `s_baked_crowd_entities` in place,
+  exercising `nt_entity` + `nt_transform_comp` swap-and-pop and slot reuse
+  (increments `Respawns`).
+- `Mount +Cheer` & `Swap bank (+Cheer)` / `Revert bank (7)`: mounts the R6
+  extra clip pack (`skeletal_showcase_extra_clips.ntpack`) and bakes a
+  replacement 8-clip bank pair (`Bank (2x8 clips)`), verifies
+  `nt_gfx_texture_ready`, swaps it live, and shuts down the previous bank
+  (increments `Swaps`, 0 palette uploads).
 - `NPC #0 on CPU`: switches only NPC `#0` to the CPU dynamic palette path while
   the rest of the crowd stays baked in the same scene.
 - `Radius culling` and `Pause`: frustum sphere culling and freeze-frame toggle
@@ -486,29 +516,22 @@ single-skin Knight baseline; re-run `unverified`). Both runs observed
 handoffs with unchanged snapshot and scene byte counts. The two high-contrast
 midpoints also passed on both backends with alpha between 0.45 and 0.70.
 
-Verification of the deformation comparison (`skeletal_compare`, channel
+Verification of the deformation comparison (`skeletal_compare` and `skeletal_v1_gate`, channel
 tolerance 2, max fraction 0.005):
 
-- **Native GL (pre-`V1d` `V1` baseline):** 0 mismatched pixels for Fox Walk,
-  CesiumMan, the procedural humanoid (shared and independent clothes), and the
-  two-binding imported **Knight** (`Knight Run` at `t=0.200 s`, 8 meshes / 2
-  bindings on 1 pose: `9,677` covered pixels, **0 mismatched**; shipped `V1d`
-  is verified on native GL via `test_skinned_mesh_renderer_native` across all 4
-  independent weight lanes and mixed `alpha == 0` / `alpha > 0` draws, while a
-  fresh Knight `skeletal_compare` capture on `V1d` remains `unverified`). The
-  ordering table was checked for N=17 with two passes.
-- **WebGL2 Chromium (`--target web`, pre-`V1d` `V1` baseline):** **Knight**
-  (`Knight Run` at `t=0.300 s`: `7,823` covered pixels, **0 mismatched**).
-  Re-capture on shipped `V1d` (and Fox/CesiumMan/humanoid WebGL2 pairs) remains
-  `unverified`.
+- **Native GL:** 0 mismatched pixels for Fox Walk, CesiumMan, the procedural
+  humanoid (shared and independent clothes), and the two-binding imported
+  **Knight** on shipped `V1d` (see [v1 Integration Gate (#488)](#v1-integration-gate-488)
+  below). The ordering table was checked for N=17 with two passes.
+- **WebGL2 Chromium (`--target web`):** **Knight** verified on shipped `V1d`
+  with 0 mismatched pixels (see [v1 Integration Gate (#488)](#v1-integration-gate-488)
+  below; Fox/CesiumMan/humanoid WebGL2 pairs were not separately re-captured).
 - **Stress gfx capture:**
-  - Pre-refactor `draw_list_skinned` CPU baseline (`ntcapture 4`, 100 chars, 1 pass, native GL & WebGL2):
-    exactly 1 `TEXTURE_UPLOAD` (`2048 × 13` = 416.0 KiB), 1 `TEXTURE_SET`
-    (`count=2`, surface + `u_skin_matrices`), 8 `DRAW_INDEXED_INSTANCED` calls
-    (`instances=100` each, packed at 6,400 B strides = 51,200 B in one frame
-    vertex buffer), zero redundant state churn.
-  - Direct `nt_mesh_renderer_draw_skinned` Baked FP16 (`ntcapture 5`, 512 chars, 1 pass, native GL, #479):
-    **0 `TEXTURE_UPLOAD`** (`0 B` palette upload), 2 bank textures bound (`body` bank across 6 meshes, `clothes` bank across 2 meshes), and **8 `DRAW_INDEXED_INSTANCED`** calls (`instances=512` each = 4,096 instances total). A fresh `ntcapture` re-capture of the direct `draw_skinned` **CPU path** remains `unverified`.
+  - Direct `nt_mesh_renderer_draw_skinned` CPU & Baked FP16 (`ntcapture 5`,
+    100 chars, 1 pass, native GL & WebGL2): verified in `skeletal_v1_gate.py`
+    (CPU: 1 `glTexSubImage2D` upload / 8 `DRAW_INDEXED_INSTANCED`; Baked FP16:
+    0 `glTexSubImage2D` / 8 `DRAW_INDEXED_INSTANCED`), plus Baked FP16 at 512
+    chars (`0 B` palette upload, 2 bank textures bound, 8 draws = 4,096 instances).
 - **Baked Crowd scenario (`tools/devapi/scenarios/skeletal_baked_crowd.py`, #479):**
   passed on both **native GL** (`native-debug`) and **WebGL2 Chromium** (`--target web` on `wasm-debug` with ASan+UBSan), reading the normal `Controls` panel: verifies 1-bank-per-binding batching (`Draws: 8`, `Palette up: 0.0 KiB`, all 7 Knight clips) on the exact `skeletal_showcase/stage` 3D crop, live `RGBA16F` ↔ `RGBA32F` rebake (exact 2× `VRAM` KiB, incremented `Bakes`, intact `Draws: 8`), paused non-zero-phase `Path` switches (`Baked → CPU → Mixed 50/50 → Baked`, `Palette up: 0.0 → >0 → 0.0 KiB`, `Draws: 8 / 8 / 16 / 8`, exact `NPC #0 time` preserved and paused Baked vs CPU silhouette IoU > 0.85), single-character `NPC #0 on CPU` override (`Draws: 16`), and on WebGL2 real `WEBGL_lose_context` (`isContextLost() === true` observed → `restoreContext()` → `isContextLost() === false` → incremented `Bakes`, `Ready: yes`, `Draws: 8`, `Palette up: 0.0 KiB`, non-empty 3D stage).
 
@@ -673,7 +696,7 @@ measurements across PC native GL, Intel UHD WebGL2, and Huawei P40 Mali-G76:
 
 CPU bake + live `nt_gfx_make_texture` (`width = 0` → 2048, median of 7 after 1
 warm-up; replacement-bank peak = 2× live GPU texture + 1× transient staging +
-2× `clip_storage`):
+2× clip metadata table):
 
 | Workload | J / P | Clips / Frames | Texture (`occ`) | FP32 / FP16 tex | Native GL FP32 / FP16 | WebGL2 FP32 / FP16 | Repl. peak FP32 / FP16 |
 | :--- | :---: | :---: | :--- | ---: | ---: | ---: | ---: |
@@ -702,22 +725,20 @@ Emscripten 7.0.0, `Release`, no LTO, `NT_ASSERT_MODE=1` TRAP,
 
 | Target | Included modules | Raw `.wasm` | `.wasm.gz` | Delta vs `skeletal_none` (raw / gz) | Verified absent symbols |
 | :--- | :--- | ---: | ---: | ---: | :--- |
-| `skeletal_none` | ordinary `nt_mesh_renderer` baseline | 15,650 B | 7,940 B | — | all `nt_skeletal*`, `nt_skin_*`, `nt_skinned_*`, `draw*_skinned` |
-| `skeletal_cpu` | headless `nt_skeletal` only | 16,730 B | 8,020 B | (no gfx/renderer) | `nt_resource_*`, `nt_gfx_*`, `nt_mesh_renderer_*`, `skeletal_assets/gpu/bank`, `skin_comp` |
-| `skeletal_cpu_render` | CPU + assets + GPU + skinned renderer | 23,113 B | 11,521 B | **+7,463 B / +3,581 B** | `nt_skeletal_bank_*` |
-| `skeletal_baked_render` | bank + skinned renderer (no CPU mix/GPU) | 22,511 B | 11,228 B | **+6,861 B / +3,288 B** | `nt_skeletal_gpu_*`, `nt_skeletal_assets_*`, `mix`/`override`/`clip_decode` |
-| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 25,975 B | 12,975 B | **+10,325 B / +5,035 B** | — |
+| `skeletal_none` | ordinary `nt_mesh_renderer` baseline | 17,547 B | 8,819 B | — | all `nt_skeletal*`, `nt_skin_*`, `nt_skinned_*`, `draw*_skinned` |
+| `skeletal_cpu` | headless `nt_skeletal` only | 16,116 B | 8,094 B | (no gfx/renderer) | `nt_resource_*`, `nt_gfx_*`, `nt_mesh_renderer_*`, `skeletal_assets/gpu/bank` |
+| `skeletal_cpu_render` | CPU + assets + GPU + direct skinned draw | 24,764 B | 12,313 B | **+7,217 B / +3,494 B** | `nt_skeletal_bank_*` |
+| `skeletal_baked_render` | bank + direct skinned draw (no CPU mix/GPU) | 23,782 B | 11,839 B | **+6,235 B / +3,020 B** | `nt_skeletal_gpu_*`, `nt_skeletal_assets_*`, `mix`/`override`/`clip_decode` |
+| `skeletal_full` | full v1 (CPU + bank + assets + GPU + render) | 27,529 B | 13,686 B | **+9,982 B / +4,867 B** | — |
 
-The table retains activators, `deactivate`, view getters, `restore_gpu`,
-`nt_skinned_mesh_renderer_draw_list`, and `nt_mesh_renderer_draw_skinned`
-(while `skeletal_none` omits `nt_mesh_renderer_draw_skinned.c.o` at archive
-link time, keeping 0 B overhead). Pre-split `skeletal_full.map` code breakdown
-on `996206058` (`libnt_skeletal.a` 6,045 B excluding `--gc-sections`-stripped
-`nt_skeletal_rig_compat_id` 806 B and `nt_skeletal_mat34_from_mat4` 140 B,
-`libnt_skeletal_bank.a` 2,553 B, `libnt_skeletal_assets.a` 1,596 B,
-`libnt_skeletal_gpu.a` 1,096 B, `libnt_skin_comp.a` 529 B) is unchanged for
-the five skeletal/component libraries; `nt_mesh_renderer` and additive
-`nt_skinned_mesh_renderer` now split the renderer across two archives.
+The table retains activators, `deactivate`, view getters, `restore_gpu`, and
+`nt_mesh_renderer_draw_skinned` (while `skeletal_none` omits
+`nt_mesh_renderer_draw_skinned.c.o` at archive link time, keeping 0 B overhead).
+All skeletal runtime modules now live in **three** CMake targets in
+`engine/skeletal/` (`nt_skeletal`, `nt_skeletal_assets`, `nt_skeletal_gpu` with
+`nt_skeletal_gpu.c` and `nt_skeletal_bank.c` isolated in separate TUs inside
+`libnt_skeletal_gpu.a`) plus `nt_mesh_renderer_draw_skinned.c` inside
+`nt_mesh_renderer`.
 
 ## Baked crowd & CPU vs Baked comparison (#479)
 
@@ -899,3 +920,65 @@ Key Stage C mobile findings (#479 / #487):
   (`V1d`) carries zero measurable mobile branch cost; game-side **mesh-LOD**
   (fewer vertices for distant crowds using the existing `NSKN`/bank) is the
   primary lever for higher mobile crowd counts.
+
+## v1 Integration Gate (#488)
+
+Closing epic #472 adds automated CI gates and full showcase verification across
+native OpenGL and WebGL2:
+
+- **Integrated C gate (`tests/unit/test_skeletal_v1_gate.c`, native + Node/WASM):**
+  runs under `-Wl,--wrap=malloc/calloc/realloc/free` in `wasm-release` and Linux
+  `native-release-test` (with a hook self-check so a 0 count cannot be a silent
+  no-op) to prove **0 hot-path heap allocations** across full steady v1 frames
+  (CPU mix/override + `nt_skeletal_gpu` + `nt_skeletal_bank` + sequential
+  2-pass Depth/Color + direct `nt_mesh_renderer_draw_skinned`), balanced 1-alloc
+  bank metadata lifetime (freed on re-bake/shutdown), live clip-pack reload
+  during playback without stale views or pool growth, R6 extra clip pack mount
+  + replacement bank swap, entity destroy/respawn slot reuse, 10 context-loss /
+  restore cycles under tight texture/shader pools (`max_textures = 2`), and
+  capacity-overflow assertions.
+- **Native GL sequential 2-pass gate (`tests/unit/test_skeletal_v1_gate_native.c`):**
+  verifies real OpenGL sequential `DEPTH24`-only pass → Color pass reading the
+  exact same prepared bindings (`glTexSubImage2D` delta = 1 for CPU, 0 for
+  Baked), matching CPU-deformed color and depth references.
+- **WebGL2 Playwright smoke (`tests/browser/skeletal_bank.spec.ts` on `browser_smoke`):**
+  verifies real Chromium WebGL2 sequential `DEPTH24`-only + Color 2-pass with
+  1 `glTexSubImage2D` upload and real `WEBGL_lose_context` → `restoreContext`
+  recovery of both `nt_skeletal_gpu` and `nt_skeletal_bank` against CPU
+  references.
+- **No-LTO composition & static zero-heap archive check (`scripts/check_skeletal_composition.py`):**
+  verified in `wasm-release` without LTO (`skeletal_none` 8,819 B gz,
+  `skeletal_cpu_render` +3,494 B gz, `skeletal_baked_render` +3,020 B gz,
+  `skeletal_full` +4,867 B gz) plus per-TU isolation inside `libnt_skeletal_gpu.a`
+  and negative `llvm-nm` assertions that `libnt_skeletal.a` and
+  `libnt_mesh_renderer.a` reference zero `malloc`/`calloc`/`realloc`/`free`
+  symbols. Full `skeletal_showcase` (`wasm-release`): `index.wasm` 417.5 KB raw
+  / 163.7 KB gz, `index.js` 21.2 KB raw / 8.7 KB gz, packs 1.51 MB raw /
+  318.7 KB gz (`skeletal_showcase.ntpack` 281.6 KB gz,
+  `skeletal_showcase_clips.ntpack` 33.7 KB gz,
+  `skeletal_showcase_extra_clips.ntpack` 3.5 KB gz).
+- **Showcase end-to-end DevAPI gate (`tools/devapi/scenarios/skeletal_v1_gate.py`,
+  verified on native GL + real Chromium WebGL2):** exercises all six scenes,
+  live `Reload clips` (verifying reloaded clip readiness and time advancement),
+  R6 `Mount +Cheer` + `Knight Cheer (extra)`, shipped **`V1d` GPU-vs-CPU
+  parity** on the 2-binding 8-mesh Knight (`0 / 8,040` mismatched pixels on
+  native GL, `0 / 7,191` on WebGL2), `Order & Instancing` 2-pass `ntcapture 5`
+  (`accepted.PASS = 2`, `gl.glTexSubImage2D = 1`, `32,768 B`, `Pass 1 Depth 1/1`
+  + `Pass 2 Color 17/17`), `Baked Crowd` replacement bank swap
+  (`Bank (2x8 clips)`, `Swaps: 1`), `Respawn NPCs` (`Respawns: 1`), `Stress`
+  direct `nt_mesh_renderer_draw_skinned` `ntcapture 5` (`CPU`: `glTexSubImage2D = 1`
+  / `425,984 B` / 8 instanced draws; `Baked FP16`: `0` / `0 B` / 8 instanced
+  draws), zero unexpected console/page errors, and 6 real `WEBGL_lose_context` →
+  `restoreContext` recoveries across every scene and mode.
+- **Unverified:** a full 5–10 min/arm matched-temperature sustained mobile-phone
+  CPU-vs-Baked ABBA (Stage C holds the 60 s/arm Mali-G76 run plus the full
+  5 min/arm sustained `V1d` vs `V2` ABBA; run per `docs/perf-measurement.md`
+  when a dedicated phone session is scheduled).
+
+## Outside v1 (Extensions)
+
+The showcase demonstrates v1 only; post-v1 extensions are tracked separately in
+the skeletal specification: IK (#481), retargeting (#483), additive composition
+(#552), root motion and event traversal (#491), explicit SIMD pose layout (#492),
+resident-memory clip codec (#493), evaluation-rate LOD (#494), optional reusable
+animation player (#569), ragdoll, and continuous bridge.

@@ -96,9 +96,9 @@ static void test_zero_gain_track_stays_occupied_and_advances(void) {
     s_mixing_scene.slots[0].gain = 1.0F;
     s_mixing_scene.slots[1].gain = 0.0F;
     mixing_advance_tracks(0.25);
-    TEST_ASSERT_TRUE(fabs(s_mixing_scene.slots[0].track.time - 0.25) < 1e-12);
-    TEST_ASSERT_TRUE(fabs(s_mixing_scene.slots[1].track.time - 0.25) < 1e-12);
-    TEST_ASSERT_BITS_HIGH(NT_SKELETAL_TRACK_OCCUPIED, s_mixing_scene.slots[1].track.flags);
+    TEST_ASSERT_TRUE(fabs(s_mixing_scene.slots[0].time - 0.25) < 1e-12);
+    TEST_ASSERT_TRUE(fabs(s_mixing_scene.slots[1].time - 0.25) < 1e-12);
+    TEST_ASSERT_TRUE(s_mixing_scene.slots[1].occupied);
 }
 
 static void test_assigning_an_occupied_slot_asserts(void) {
@@ -117,7 +117,7 @@ static void test_interruption_captures_exact_signal_before_reuse(void) {
     s_mixing_scene.pending_target = MIX_CLIP_JUMP;
     mixing_process_interruption(signal);
     TEST_ASSERT_EQUAL_MEMORY(signal, s_mixing_scene.snapshot, sizeof signal);
-    TEST_ASSERT_EQUAL_UINT32(0, s_mixing_scene.slots[0].track.flags);
+    TEST_ASSERT_FALSE(s_mixing_scene.slots[0].occupied);
     TEST_ASSERT_EQUAL_INT(MIX_CLIP_JUMP, s_mixing_scene.slots[1].clip);
     TEST_ASSERT_TRUE(s_mixing_scene.using_snapshot);
     TEST_ASSERT_TRUE(fabsf(s_mixing_scene.transition_elapsed) < 1e-6F);
@@ -160,9 +160,9 @@ static void test_fallen_to_stand_starts_from_the_final_death_pose(void) {
     mixing_fallen_to_stand();
     TEST_ASSERT_EQUAL_INT(MIX_CLIP_DEATH, s_mixing_scene.slots[0].clip);
     TEST_ASSERT_EQUAL_INT(MIX_CLIP_STAND_UP, s_mixing_scene.slots[1].clip);
-    TEST_ASSERT_TRUE(s_mixing_scene.slots[0].track.time == s_mixing_scene.slots[0].track.duration);
-    TEST_ASSERT_BITS_LOW(NT_SKELETAL_TRACK_LOOPING, s_mixing_scene.slots[0].track.flags);
-    TEST_ASSERT_BITS_LOW(NT_SKELETAL_TRACK_LOOPING, s_mixing_scene.slots[1].track.flags);
+    TEST_ASSERT_TRUE(s_mixing_scene.slots[0].time == s_mixing_scene.slots[0].duration);
+    TEST_ASSERT_FALSE(s_mixing_scene.slots[0].looping);
+    TEST_ASSERT_FALSE(s_mixing_scene.slots[1].looping);
 
     nt_arena_reset(&g_nt_mem_scratch);
     mixing_update();
@@ -172,7 +172,7 @@ static void test_fallen_to_stand_starts_from_the_final_death_pose(void) {
     nt_arena_reset(&g_nt_mem_scratch);
     mixing_update();
     TEST_ASSERT_EQUAL_INT(MIX_CLIP_STAND_UP, s_mixing_scene.slots[0].clip);
-    TEST_ASSERT_EQUAL_UINT32(0U, s_mixing_scene.slots[1].track.flags);
+    TEST_ASSERT_FALSE(s_mixing_scene.slots[1].occupied);
 }
 
 static void test_get_up_requires_a_completed_death(void) {
@@ -180,7 +180,7 @@ static void test_get_up_requires_a_completed_death(void) {
     mixing_pair(MIX_CLIP_RUN, MIX_CLIP_DEATH);
     TEST_ASSERT_FALSE(mixing_can_get_up());
 
-    s_mixing_scene.slots[1].track.time = s_mixing_scene.slots[1].track.duration;
+    s_mixing_scene.slots[1].time = s_mixing_scene.slots[1].duration;
     s_mixing_scene.transition_elapsed = s_mixing_scene.transition_duration;
     nt_arena_reset(&g_nt_mem_scratch);
     mixing_update();
@@ -214,7 +214,7 @@ static void test_partial_body_uses_joint_weights_and_releases_the_source(void) {
     nt_arena_reset(&g_nt_mem_scratch);
     mixing_update();
     TEST_ASSERT_EQUAL_INT(MIX_CLIP_RUN, s_mixing_scene.slots[0].clip);
-    TEST_ASSERT_EQUAL_UINT32(0U, s_mixing_scene.slots[1].track.flags);
+    TEST_ASSERT_FALSE(s_mixing_scene.slots[1].occupied);
 }
 
 static void test_override_strength_is_independent_of_base_gain_and_releases_the_source(void) {
@@ -242,7 +242,7 @@ static void test_override_strength_is_independent_of_base_gain_and_releases_the_
     nt_arena_reset(&g_nt_mem_scratch);
     mixing_update();
     TEST_ASSERT_EQUAL_INT(MIX_CLIP_RUN, s_mixing_scene.slots[0].clip);
-    TEST_ASSERT_EQUAL_UINT32(0U, s_mixing_scene.slots[1].track.flags);
+    TEST_ASSERT_FALSE(s_mixing_scene.slots[1].occupied);
 }
 
 static void test_interruption_controller_preserves_the_visible_pose_at_handoff(void) {
@@ -304,7 +304,7 @@ static void test_zero_duration_interruption_displays_new_target_immediately(void
     mixing_update();
     TEST_ASSERT_TRUE(fabsf(s_mixing_scene.final_pose[0].t[0] - (float)MIX_CLIP_JUMP) < 1e-6F);
     TEST_ASSERT_EQUAL_INT(MIX_CLIP_JUMP, s_mixing_scene.slots[0].clip);
-    TEST_ASSERT_EQUAL_UINT32(0, s_mixing_scene.slots[1].track.flags);
+    TEST_ASSERT_FALSE(s_mixing_scene.slots[1].occupied);
     TEST_ASSERT_FALSE(s_mixing_scene.using_snapshot);
     TEST_ASSERT_NOT_NULL(s_mixing_scene.draw_model[1]);
     TEST_ASSERT_NULL(s_mixing_scene.draw_model[2]);
@@ -336,7 +336,7 @@ static void test_completed_crossfade_shows_only_live_source(void) {
     nt_arena_reset(&g_nt_mem_scratch);
     mixing_update();
     TEST_ASSERT_EQUAL_INT(MIX_CLIP_RUN, s_mixing_scene.slots[0].clip);
-    TEST_ASSERT_EQUAL_UINT32(0, s_mixing_scene.slots[1].track.flags);
+    TEST_ASSERT_FALSE(s_mixing_scene.slots[1].occupied);
     TEST_ASSERT_NOT_NULL(s_mixing_scene.draw_model[1]);
     TEST_ASSERT_NULL(s_mixing_scene.draw_model[2]);
 }

@@ -35,7 +35,7 @@ target_link_libraries(browser_smoke PRIVATE
     nt_material nt_shared nt_atlas
     nt_ui_rich nt_sprite_renderer nt_text_renderer nt_shape_renderer nt_font nt_ui
     nt_render nt_hash nt_memory nt_metrics
-    nt_skinned_mesh_renderer nt_skeletal nt_skeletal_bank
+    nt_mesh_renderer nt_skeletal nt_skeletal_gpu
 )
 target_compile_definitions(browser_smoke PRIVATE NT_TEST_PRESET_NAME="${NT_PRESET_NAME}")
 # Reuse the showcase's generated asset header (ui_showcase.h) and the embedded skin.glsl header.
