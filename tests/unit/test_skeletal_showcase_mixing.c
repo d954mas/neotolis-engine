@@ -363,6 +363,62 @@ static void test_culling_radius_pads_normalized_uint8_weights(void) {
     TEST_ASSERT_TRUE(stage_sphere_visible(center_nz, mixing_culling_radius()));
 }
 
+static void test_baked_crowd_slot_assignment_gates_baked_on_bank_and_allows_cpu(void) {
+    memset(&s_baked_crowd, 0, sizeof s_baked_crowd);
+    memset(&s_knight_banks, 0, sizeof s_knight_banks);
+    s_baked_crowd.count = 12;
+    s_baked_crowd.skel = &s_test_skeleton;
+    for (uint32_t i = 0; i < MIX_CLIP_COUNT; ++i) {
+        s_baked_crowd.clips[i] = &s_test_clips[i];
+    }
+    nt_skeletal_clip_t extra_clip = s_test_clips[0];
+    extra_clip.duration = 2.5;
+    s_baked_crowd.extra_clip = &extra_clip;
+    s_baked_crowd.want_extra_bank = true;
+
+    /* 7-clip bank (e.g. after a failed 8-clip swap): Baked NPCs must NOT receive slot 7. */
+    s_knight_banks.clip_count = MIX_CLIP_COUNT;
+    s_baked_crowd.play_mode = CROWD_PLAY_BAKED;
+    baked_crowd_sync_assignments(true);
+    for (uint32_t i = 0; i < (uint32_t)s_baked_crowd.count; ++i) {
+        TEST_ASSERT_FALSE(s_baked_crowd.is_cpu[i]);
+        TEST_ASSERT_LESS_THAN_UINT8(MIX_CLIP_COUNT, s_baked_crowd.clip_slot[i]);
+    }
+
+    /* CPU mode with the same 7-clip bank: CPU NPCs immediately receive slot 7 (Cheer). */
+    s_baked_crowd.play_mode = CROWD_PLAY_CPU;
+    baked_crowd_sync_assignments(true);
+    TEST_ASSERT_EQUAL_UINT8(KNIGHT_EXTRA_BANK_SLOT, s_baked_crowd.clip_slot[0]);
+    TEST_ASSERT_EQUAL_UINT8(KNIGHT_EXTRA_BANK_SLOT, s_baked_crowd.clip_slot[6]);
+
+    /* Mixed 50/50 with 7-clip bank: CPU half gets slot 7, baked half stays < 7. */
+    s_baked_crowd.play_mode = CROWD_PLAY_MIXED;
+    baked_crowd_sync_assignments(true);
+    TEST_ASSERT_TRUE(s_baked_crowd.is_cpu[0]);
+    TEST_ASSERT_EQUAL_UINT8(KNIGHT_EXTRA_BANK_SLOT, s_baked_crowd.clip_slot[0]);
+    TEST_ASSERT_FALSE(s_baked_crowd.is_cpu[6]);
+    TEST_ASSERT_LESS_THAN_UINT8(MIX_CLIP_COUNT, s_baked_crowd.clip_slot[6]);
+
+    /* Once both banks hold 8 clips, baked NPCs receive slot 7 too. */
+    s_knight_banks.clip_count = KNIGHT_MAX_BANK_CLIPS;
+    s_baked_crowd.play_mode = CROWD_PLAY_BAKED;
+    baked_crowd_sync_assignments(true);
+    TEST_ASSERT_EQUAL_UINT8(KNIGHT_EXTRA_BANK_SLOT, s_baked_crowd.clip_slot[0]);
+    TEST_ASSERT_EQUAL_UINT8(KNIGHT_EXTRA_BANK_SLOT, s_baked_crowd.clip_slot[6]);
+}
+
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
+static void test_validate_clip_for_rig_traps_on_mismatch(void) {
+    nt_skeletal_clip_t bad_id = s_test_clips[0];
+    bad_id.rig_compat_id.value = 12345ULL;
+    NT_TEST_EXPECT_ASSERT(validate_clip_for_rig(&s_test_skeleton, &bad_id));
+
+    nt_skeletal_clip_t bad_joints = s_test_clips[0];
+    bad_joints.joint_count = 99U;
+    NT_TEST_EXPECT_ASSERT(validate_clip_for_rig(&s_test_skeleton, &bad_joints));
+}
+#endif
+
 int main(void) {
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem); /* the showcase's buffer */
     UNITY_BEGIN();
@@ -385,6 +441,10 @@ int main(void) {
     RUN_TEST(test_crossfade_uses_source_and_target_in_the_declared_order);
     RUN_TEST(test_completed_crossfade_shows_only_live_source);
     RUN_TEST(test_culling_radius_pads_normalized_uint8_weights);
+    RUN_TEST(test_baked_crowd_slot_assignment_gates_baked_on_bank_and_allows_cpu);
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
+    RUN_TEST(test_validate_clip_for_rig_traps_on_mismatch);
+#endif
     const int result = UNITY_END();
     return result;
 }

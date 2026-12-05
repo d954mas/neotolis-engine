@@ -47,11 +47,12 @@ static struct {
     uint32_t free_asset_count;
     uint32_t slot_map[NT_SLOT_MAP_SIZE];
     uint32_t slot_count;
-    uint32_t next_mount_seq;       /* monotonic counter for mount order tiebreak */
-    uint32_t asset_hwm;            /* high-water mark in assets[] */
-    uint32_t publication_epoch;    /* bumps when published slot view changes */
-    uint64_t placeholder_texture;  /* resource_id for fallback texture, 0 = none */
-    float activate_time_budget_ms; /* per-step time limit, 0 = unlimited */
+    uint32_t next_mount_seq;             /* monotonic counter for mount order tiebreak */
+    uint32_t asset_hwm;                  /* high-water mark in assets[] */
+    uint32_t publication_epoch;          /* bumps when published slot view changes */
+    uint64_t placeholder_texture;        /* resource_id for fallback texture, 0 = none */
+    uint32_t published_placeholder_slot; /* slot index whose handle was substituted as fallback, 0 = none */
+    float activate_time_budget_ms;       /* per-step time limit, 0 = unlimited */
     /* Retry policy (global) */
     uint32_t retry_max_attempts; /* 0 = infinite */
     uint32_t retry_base_delay_ms;
@@ -173,11 +174,12 @@ static void resource_bump_publication_epoch(void) {
 }
 
 /* Missing texture slots hold the placeholder's runtime_handle with resolve_asset_idx == UINT16_MAX;
- * clear those substituted handles immediately when their backing texture is released or invalidated. */
-static void clear_placeholder_fallbacks(uint32_t handle) {
-    if (handle == 0 || s_resource.placeholder_texture == 0) {
+ * clear those substituted handles once when the slot that published them is released or invalidated. */
+static void clear_placeholder_fallbacks(uint32_t slot_index, uint32_t handle) {
+    if (handle == 0 || slot_index == 0 || slot_index != s_resource.published_placeholder_slot) {
         return;
     }
+    s_resource.published_placeholder_slot = 0;
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
         NtResourceSlot *slot = &s_resource.slots[si];
         if (slot->asset_type == NT_ASSET_TEXTURE && slot->resolve_asset_idx == UINT16_MAX && slot->runtime_handle == handle) {
@@ -204,7 +206,7 @@ static void asset_free(uint16_t idx) {
                 resource_bump_publication_epoch();
             }
             if (slot->asset_type == NT_ASSET_TEXTURE && old_handle != 0) {
-                clear_placeholder_fallbacks(old_handle);
+                clear_placeholder_fallbacks(si, old_handle);
             }
         }
         if (slot->user_data_asset_idx == idx) {
@@ -336,6 +338,7 @@ static void resource_resolve_pass(void) {
     // #endregion
 
     // #region texture placeholder fallback
+    s_resource.published_placeholder_slot = 0;
     if (s_resource.placeholder_texture != 0) {
         uint32_t ph_si = slot_map_find(s_resource.placeholder_texture);
         uint32_t ph_handle = 0;
@@ -352,6 +355,7 @@ static void resource_resolve_pass(void) {
                 }
                 if (slot->asset_type == NT_ASSET_TEXTURE) {
                     tmp->candidate_runtime_handle = ph_handle;
+                    s_resource.published_placeholder_slot = ph_si;
                 }
             }
         }
@@ -1596,7 +1600,7 @@ void nt_resource_invalidate(uint8_t asset_type) {
             cleared = true;
         }
         if (asset_type == NT_ASSET_TEXTURE && old_handle != 0) {
-            clear_placeholder_fallbacks(old_handle);
+            clear_placeholder_fallbacks(si, old_handle);
         }
     }
     if (cleared) {

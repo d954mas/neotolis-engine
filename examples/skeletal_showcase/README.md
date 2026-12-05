@@ -969,7 +969,8 @@ native OpenGL and WebGL2:
   direct `nt_mesh_renderer_draw_skinned` `ntcapture 5` (`CPU`: `glTexSubImage2D = 1`
   / `425,984 B` / 8 instanced draws; `Baked FP16`: `0` / `0 B` / 8 instanced
   draws), zero unexpected console/page errors, and 6 real `WEBGL_lose_context` →
-  `restoreContext` recoveries across every scene and mode.
+  `restoreContext` recoveries across 5 scenes (Skinned, Order 2-pass, Mixing,
+  Baked Crowd, and Stress CPU & Baked FP16).
 - **Unverified:** a full 5–10 min/arm matched-temperature sustained mobile-phone
   CPU-vs-Baked ABBA (Stage C holds the 60 s/arm Mali-G76 run plus the full
   5 min/arm sustained `V1d` vs `V2` ABBA; run per `docs/perf-measurement.md`

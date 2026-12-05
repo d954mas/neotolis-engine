@@ -896,16 +896,52 @@ static const nt_skeletal_clip_t *player_clip_view(int clip) {
     return nt_skeletal_assets_clip(s_clip_resource[clip]);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT macro expansions inflate the score.
+static void validate_clip_for_rig(const nt_skeletal_skeleton_t *skel, const nt_skeletal_clip_t *clip) {
+    if (skel == NULL || clip == NULL) {
+        return;
+    }
+    NT_ASSERT(skel->joint_count <= SKELETAL_SHOWCASE_MAX_JOINTS && "skeletal_showcase: rig exceeds pose buffer capacity");
+    NT_ASSERT(clip->rig_compat_id.value == skel->rig_compat_id.value && "skeletal_showcase: clip rig_compat_id mismatch");
+    NT_ASSERT(clip->joint_count == skel->joint_count && "skeletal_showcase: clip joint_count mismatch");
+}
+
 /* Views are borrowed: refetched once per frame after resource_step, before the UI and the scenes read them. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void refresh_views(void) {
     character_player_t *p = &s_skinned_scene.player;
     s_skeleton_scene.view = rig_view(s_skeleton_scene.rig_source);
     p->skel = rig_view(p->rig);
     p->clip_view = p->clip >= 0 ? player_clip_view(p->clip) : NULL;
+    validate_clip_for_rig(p->skel, p->clip_view);
+
     s_mixing_scene.skel = nt_skeletal_assets_skeleton(s_rig_resource[RIG_KNIGHT]);
     s_mixing_scene.skin = nt_skeletal_assets_skin_binding(s_skin_resource[RIG_KNIGHT]);
+    bool all_mix_clips = true;
+    float mix_root_radius = 0.0F;
     for (uint32_t i = 0; i < MIX_CLIP_COUNT; ++i) {
         s_mixing_scene.clips[i] = nt_skeletal_assets_clip(s_clip_resource[KNIGHT_CLIP_FIRST + i]);
+        validate_clip_for_rig(s_mixing_scene.skel, s_mixing_scene.clips[i]);
+        if (s_mixing_scene.clips[i] == NULL) {
+            all_mix_clips = false;
+        } else {
+            mix_root_radius = fmaxf(mix_root_radius, s_mixing_scene.clips[i]->r_root);
+        }
+    }
+    if (all_mix_clips) {
+        s_mixing_scene.root_radius = mix_root_radius;
+        for (uint32_t i = 0; i < MIX_TRACK_COUNT; ++i) {
+            if (!s_mixing_scene.slots[i].occupied) {
+                continue;
+            }
+            const double new_dur = s_mixing_scene.clips[s_mixing_scene.slots[i].clip]->duration;
+            if (s_mixing_scene.slots[i].duration != new_dur) {
+                s_mixing_scene.slots[i].duration = new_dur;
+                if (s_mixing_scene.slots[i].time > new_dur || s_mixing_scene.slots[i].time < 0.0) {
+                    s_mixing_scene.slots[i].time = 0.0;
+                }
+            }
+        }
     }
     s_stress_scene.skel = s_mixing_scene.skel;
     s_stress_scene.body_skin = s_mixing_scene.skin;
@@ -919,6 +955,7 @@ static void refresh_views(void) {
     s_baked_crowd.body_skin = s_mixing_scene.skin;
     s_baked_crowd.clothes_skin = s_stress_scene.clothes_skin;
     s_baked_crowd.extra_clip = nt_skeletal_assets_clip(s_clip_resource[KNIGHT_CLIP_EXTRA]);
+    validate_clip_for_rig(s_baked_crowd.skel, s_baked_crowd.extra_clip);
 }
 
 // #region playback
@@ -1557,8 +1594,10 @@ static void baked_crowd_respawn_entities(void) {
 static void baked_crowd_sync_assignments(bool preserve_phase) {
     const uint32_t count = (uint32_t)s_baked_crowd.count;
     const uint32_t half = count / 2U;
-    /* Only assign slot 7 after both banks actually hold 8 clips so a failed swap never looks up out of range. */
-    const bool use_extra = s_baked_crowd.want_extra_bank && s_baked_crowd.extra_clip != NULL && s_knight_banks.clip_count == KNIGHT_MAX_BANK_CLIPS;
+    /* CPU NPCs can play Cheer as soon as extra_clip is ready; baked NPCs wait until
+     * both banks actually hold 8 clips so a failed swap never looks up out of range. */
+    const bool cpu_use_extra = s_baked_crowd.want_extra_bank && s_baked_crowd.extra_clip != NULL;
+    const bool baked_use_extra = cpu_use_extra && s_knight_banks.clip_count == KNIGHT_MAX_BANK_CLIPS;
     /* Base bank covers 7 Knight clips (NPCs play the 5 active cycles); R6 bank adds slot 7 (Cheer). */
     const uint8_t active_clips = 5U;
     for (uint32_t i = 0; i < BAKED_CROWD_MAX_NPCS; ++i) {
@@ -1573,6 +1612,7 @@ static void baked_crowd_sync_assignments(bool preserve_phase) {
         }
         s_baked_crowd.is_cpu[i] = cpu;
 
+        const bool use_extra = cpu ? cpu_use_extra : baked_use_extra;
         const uint8_t slot = (use_extra && (i % 6U) == 0U) ? (uint8_t)KNIGHT_EXTRA_BANK_SLOT : (uint8_t)(i % active_clips);
         s_baked_crowd.clip_slot[i] = slot;
         const nt_skeletal_clip_t *clip = baked_crowd_clip_view(slot);
@@ -2858,9 +2898,7 @@ static void baked_crowd_declare_controls(void) {
             if (text_button_fixed_ex(nt_ui_id("baked_crowd/swap_bank"), s_baked_crowd.want_extra_bank ? "Revert bank (7)" : "Swap bank (+Cheer)", s_baked_crowd.want_extra_bank, can_swap, 128.0F,
                                      28.0F)) {
                 s_baked_crowd.want_extra_bank = !s_baked_crowd.want_extra_bank;
-                if (!s_baked_crowd.want_extra_bank || s_knight_banks.clip_count == KNIGHT_MAX_BANK_CLIPS) {
-                    baked_crowd_sync_assignments(true);
-                }
+                baked_crowd_sync_assignments(true);
             }
         }
         if (nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("baked_crowd/npc0_cpu"), "NPC #0 on CPU", &s_baked_crowd.npc0_cpu, &s_checkbox_style, &row, enabled)) {

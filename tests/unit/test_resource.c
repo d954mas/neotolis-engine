@@ -3607,6 +3607,35 @@ static void test_placeholder_file_unmount_and_invalidate_clear_fallback_before_s
     (void)remove("build/test_ph_imm.ntpack");
 }
 
+static void test_placeholder_disabled_before_revoke_and_unrelated_same_handle_slot(void) {
+    /* Clearing placeholder_texture to 0 before unmounting/invalidating its pack still clears
+     * already-published fallbacks before step(); unregistering an unrelated virtual texture
+     * that shares the same GPU handle must NOT clear the placeholder fallbacks. */
+    const nt_hash32_t vpack = nt_hash32_str("ph_dis_vpack");
+    const nt_hash64_t ph_id = nt_hash64_str("ph_dis_tex");
+    const nt_hash64_t other_id = nt_hash64_str("ph_dis_other");
+    const nt_hash64_t miss_id = nt_hash64_str("ph_dis_missing");
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(vpack, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(vpack, ph_id, NT_ASSET_TEXTURE, 905));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(vpack, other_id, NT_ASSET_TEXTURE, 905));
+    nt_resource_set_placeholder_texture(ph_id);
+    const nt_resource_t other = nt_resource_request(other_id, NT_ASSET_TEXTURE);
+    const nt_resource_t missing = nt_resource_request(miss_id, NT_ASSET_TEXTURE);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL_UINT32(905, nt_resource_get(other));
+    TEST_ASSERT_EQUAL_UINT32(905, nt_resource_get(missing));
+
+    /* Revoking the unrelated slot with the same GPU handle keeps the placeholder fallback live. */
+    nt_resource_unregister(vpack, other_id);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(other));
+    TEST_ASSERT_EQUAL_UINT32(905, nt_resource_get(missing));
+
+    /* Disabling placeholder_texture before unmounting the placeholder pack still clears missing before step. */
+    nt_resource_set_placeholder_texture((nt_hash64_t){0});
+    nt_resource_unmount(vpack);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(missing));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_request_invalid_type_asserts_before_slot_creation);
@@ -3616,6 +3645,7 @@ int main(void) {
     RUN_TEST(test_aux_backed_unmount_cleanup_bumps_epoch_on_step);
     RUN_TEST(test_placeholder_unmount_and_unregister_clear_fallback_before_step);
     RUN_TEST(test_placeholder_file_unmount_and_invalidate_clear_fallback_before_step);
+    RUN_TEST(test_placeholder_disabled_before_revoke_and_unrelated_same_handle_slot);
     RUN_TEST(test_font_entry_bytes_are_pure_and_stay_evicted_on_gpu_invalidation);
     RUN_TEST(test_blob_alias_payload_survives_pack_eviction);
     RUN_TEST(test_type_registration_rejects_identical_repeat_before_mount);
