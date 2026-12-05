@@ -165,15 +165,29 @@ static uint16_t asset_alloc(void) {
     return idx;
 }
 
+static void resource_bump_publication_epoch(void) {
+    s_resource.publication_epoch++;
+    if (s_resource.publication_epoch == 0) {
+        s_resource.publication_epoch = 1; /* skip 0: subscribers init last_seen=0 and "0 == 0" must mean "never observed" */
+    }
+}
+
 static void asset_free(uint16_t idx) {
     NtAssetMeta *meta = &s_resource.assets[idx];
     NT_ASSERT(meta->resource_id != 0);
     uint32_t si = slot_map_find(meta->resource_id);
     if (si != 0) {
         NtResourceSlot *slot = &s_resource.slots[si];
-        /* Reuse can preserve both index and handle; invalidate the old identity first. */
+        /* Reuse can preserve both index and handle; invalidate the old identity first.
+         * Clear the published handle/state too so unmount/unregister never leaves a
+         * deactivated runtime handle observable before the next nt_resource_step. */
         if (slot->resolve_asset_idx == idx) {
             slot->resolve_asset_idx = UINT16_MAX;
+            if (slot->runtime_handle != 0 || slot->state != NT_ASSET_STATE_REGISTERED) {
+                slot->runtime_handle = 0;
+                slot->state = NT_ASSET_STATE_REGISTERED;
+                resource_bump_publication_epoch();
+            }
         }
         if (slot->user_data_asset_idx == idx) {
             slot->user_data_asset_idx = UINT16_MAX;
@@ -187,13 +201,6 @@ static void asset_free(uint16_t idx) {
 /* ---- Time helper ---- */
 
 static uint32_t resource_get_time_ms(void) { return (uint32_t)(nt_time_now() * 1000.0); }
-
-static void resource_bump_publication_epoch(void) {
-    s_resource.publication_epoch++;
-    if (s_resource.publication_epoch == 0) {
-        s_resource.publication_epoch = 1; /* skip 0: subscribers init last_seen=0 and "0 == 0" must mean "never observed" */
-    }
-}
 
 static bool slot_user_data_synced_for(const NtResourceSlot *slot, uint16_t asset_idx) { return slot->user_data != NULL && slot->user_data_asset_idx == asset_idx; }
 

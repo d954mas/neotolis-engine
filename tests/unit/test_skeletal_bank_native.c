@@ -9,12 +9,10 @@
 #include "mesh_comp/nt_mesh_comp.h"
 #include "nt_pack_format.h"
 #include "renderers/nt_mesh_renderer.h"
-#include "renderers/nt_skinned_mesh_renderer.h"
 #include "resource/nt_resource.h"
 #include "skeletal/nt_skeletal.h"
 #include "skeletal/nt_skeletal_bank.h"
 #include "skeletal/nt_skeletal_gpu.h"
-#include "skin_comp/nt_skin_comp.h"
 #include "test_helpers/nt_gfx_test_desc.h"
 #include "test_helpers/nt_skin_native_fixture.h"
 #include "transform_comp/nt_transform_comp.h"
@@ -84,14 +82,67 @@ static nt_program_t s_ref_program;
 static nt_program_t s_surf_skin_program;
 static nt_program_t s_surf_ref_program;
 static nt_texture_t s_surf_tex;
+static nt_instance_layout_t s_skin_layout;
 static nt_skeletal_bank_t s_bank;
 static nt_skeletal_bank_t s_bank_b;
-static nt_skeletal_bank_clip_t s_bank_clips[2];
-static nt_skeletal_bank_clip_t s_bank_b_clips[2];
 static nt_skeletal_gpu_t s_gpu;
 static uint8_t s_actual[FRAME_BYTES];
 static uint8_t s_expected[FRAME_BYTES];
 static bool s_initialized;
+
+typedef struct {
+    float x;
+    float y;
+    float scale;
+    nt_deformation_binding_t binding;
+} skinned_draw_entry_t;
+
+static void fill_skinned_instance(nt_skinned_mesh_instance_t *dst, float x, float y, float scale, const nt_deformation_binding_t *b) {
+    const float world[16] = {
+        scale, 0.0F, 0.0F, 0.0F, 0.0F, scale, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, x, y, 0.0F, 1.0F,
+    };
+    nt_mesh_instance_world_rows(dst->world_rows, world);
+    dst->skin_origins[0] = b->x0;
+    dst->skin_origins[1] = b->y0;
+    dst->skin_origins[2] = b->x1;
+    dst->skin_origins[3] = b->y1;
+    dst->skin_alpha = b->alpha;
+    dst->color = 0xFFFFFFFFU;
+}
+
+static void render_skinned_entries_in_current_frame(nt_mesh_t mesh, nt_material_t material, const skinned_draw_entry_t *entries, uint32_t count, uint8_t out[FRAME_BYTES], uint32_t *out_draws) {
+    const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0.0F, 0.0F, 0.0F, 0.0F}, .clear_depth = 1.0F});
+    uint32_t i = 0U;
+    while (i < count) {
+        const nt_texture_t tex = entries[i].binding.texture;
+        uint32_t run = 1U;
+        while (i + run < count && entries[i + run].binding.texture.id == tex.id) {
+            run++;
+        }
+        uint32_t offset = 0U;
+        nt_skinned_mesh_instance_t *inst = (nt_skinned_mesh_instance_t *)nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX, run * (uint32_t)sizeof(nt_skinned_mesh_instance_t), 4U, &offset);
+        for (uint32_t k = 0U; k < run; ++k) {
+            fill_skinned_instance(&inst[k], entries[i + k].x, entries[i + k].y, entries[i + k].scale, &entries[i + k].binding);
+        }
+        nt_mesh_renderer_draw_skinned(mesh, material, tex, s_skin_layout, nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX), offset, run);
+        i += run;
+    }
+    nt_gfx_end_pass();
+    if (out_draws != NULL) {
+        *out_draws = nt_gfx_draw_calls(&g_nt_gfx.counters) - draws_before;
+    }
+    nt_gfx_end_frame();
+    const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, out, FRAME_BYTES);
+    nt_gfx_begin_frame();
+    TEST_ASSERT_TRUE(read);
+}
+
+static void render_skinned_entries(nt_mesh_t mesh, nt_material_t material, const skinned_draw_entry_t *entries, uint32_t count, uint8_t out[FRAME_BYTES], uint32_t *out_draws) {
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    render_skinned_entries_in_current_frame(mesh, material, entries, count, out, out_draws);
+}
 
 static float dot3(const float a[3], const float b[3]) { return (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]); }
 
@@ -139,16 +190,12 @@ static void cpu_deform_pair(const nt_skeletal_mat34_t b0[2], const nt_skeletal_m
     }
 }
 
-static void render_single(nt_entity_t entity, nt_material_t material, nt_mesh_t mesh, bool skinned, uint8_t out[FRAME_BYTES]) {
+static void render_static_single(nt_entity_t entity, nt_material_t material, nt_mesh_t mesh, uint8_t out[FRAME_BYTES]) {
     const nt_render_item_t item = {.entity = entity.id, .batch_key = nt_mesh_renderer_batch_key(material, mesh)};
     nt_gfx_end_frame();
     nt_gfx_begin_frame();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0.0F, 0.0F, 0.0F, 0.0F}, .clear_depth = 1.0F});
-    if (skinned) {
-        nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1U);
-    } else {
-        nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1U);
-    }
+    nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1U);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, out, FRAME_BYTES);
@@ -176,7 +223,7 @@ static void assert_frames_agree(const uint8_t actual[FRAME_BYTES], const uint8_t
     TEST_ASSERT_LESS_OR_EQUAL_UINT32_MESSAGE(covered / 200U, mismatched, "GPU bank skinning differs from CPU reference");
 }
 
-static nt_entity_t make_entity(nt_mesh_t mesh, nt_material_t material, const nt_deformation_binding_t *binding) {
+static nt_entity_t make_entity(nt_mesh_t mesh, nt_material_t material) {
     const nt_entity_t e = nt_entity_create();
     TEST_ASSERT_TRUE(nt_transform_comp_add(e));
     TEST_ASSERT_TRUE(nt_mesh_comp_add(e));
@@ -185,10 +232,6 @@ static nt_entity_t make_entity(nt_mesh_t mesh, nt_material_t material, const nt_
     *nt_mesh_comp_handle(e) = mesh;
     *nt_material_comp_handle(e) = material;
     nt_drawable_comp_set_color(e, 0xFFFFFFFFU);
-    if (binding != NULL) {
-        TEST_ASSERT_TRUE(nt_skin_comp_add(e));
-        *nt_skin_comp_handle(e) = *binding;
-    }
     nt_transform_comp_update();
     return e;
 }
@@ -205,11 +248,10 @@ void setUp(void) {
     nt_mesh_comp_init(&(nt_mesh_comp_desc_t){.capacity = 32});
     nt_material_comp_init(&(nt_material_comp_desc_t){.capacity = 32});
     nt_drawable_comp_init(&(nt_drawable_comp_desc_t){.capacity = 32});
-    nt_skin_comp_init(&(nt_skin_comp_desc_t){.capacity = 32});
     nt_material_init(&(nt_material_desc_t){.max_materials = 16});
     s_initialized = true;
     nt_mesh_renderer_init();
-    nt_skinned_mesh_renderer_init();
+    s_skin_layout = nt_gfx_make_instance_layout(&nt_skinned_mesh_instance_layout);
 
     TEST_ASSERT_TRUE_MESSAGE(nt_skin_native_load_sources(&skin_source, &ref_source, &frag_source), "failed to load native skeletal bank shader fixtures");
 
@@ -239,16 +281,15 @@ void tearDown(void) {
     nt_skeletal_bank_shutdown(&s_bank_b);
     nt_skeletal_bank_shutdown(&s_bank);
     nt_skeletal_gpu_shutdown(&s_gpu);
-    nt_skinned_mesh_renderer_shutdown();
     nt_mesh_renderer_shutdown();
     nt_material_shutdown();
-    nt_skin_comp_shutdown();
     nt_drawable_comp_shutdown();
     nt_material_comp_shutdown();
     nt_mesh_comp_shutdown();
     nt_transform_comp_shutdown();
     nt_entity_shutdown();
     nt_resource_shutdown();
+    s_skin_layout = (nt_instance_layout_t){0};
     if (s_surf_tex.id != 0U) {
         nt_gfx_destroy_texture(s_surf_tex);
     }
@@ -288,13 +329,13 @@ void tearDown(void) {
     s_initialized = false;
 }
 
-static void compare_all_probes(nt_entity_t e_skin, nt_mesh_t skinned_mesh, nt_entity_t e_ref, nt_mesh_t ref_mesh, const nt_material_t skin_mats[3], const nt_material_t ref_mats[3]) {
+static void compare_all_probes(nt_deformation_binding_t binding, nt_mesh_t skinned_mesh, nt_entity_t e_ref, nt_mesh_t ref_mesh, const nt_material_t skin_mats[3], const nt_material_t ref_mats[3]) {
+    const skinned_draw_entry_t entry = {.x = 0.0F, .y = 0.0F, .scale = 1.0F, .binding = binding};
     /* Probe modes 0 (position), 1 (normal), 2 (tangent) verify all 3 matrix rows and linear basis. */
     for (uint32_t mode = 0U; mode < 3U; ++mode) {
-        *nt_material_comp_handle(e_skin) = skin_mats[mode];
         *nt_material_comp_handle(e_ref) = ref_mats[mode];
-        render_single(e_skin, skin_mats[mode], skinned_mesh, true, s_actual);
-        render_single(e_ref, ref_mats[mode], ref_mesh, false, s_expected);
+        render_skinned_entries(skinned_mesh, skin_mats[mode], &entry, 1U, s_actual, NULL);
+        render_static_single(e_ref, ref_mats[mode], ref_mesh, s_expected);
         assert_frames_agree(s_actual, s_expected);
     }
 }
@@ -338,7 +379,6 @@ static void verify_bank_format_on_gpu(nt_texture_format_t format) {
         .skeleton = &skel,
         .binding = &bind,
         .clips = clips,
-        .clip_storage = s_bank_clips,
         .clip_count = 2U,
         .format = format,
         .width = 12U, /* fpr = 2 -> frames 1 and 2 cross row 0 -> row 1 */
@@ -361,7 +401,6 @@ static void verify_bank_format_on_gpu(nt_texture_format_t format) {
     const nt_deformation_binding_t b_mid = nt_skeletal_bank_lookup(&s_bank, 0U, 0.5);
     TEST_ASSERT_EQUAL_UINT16(0U, b_mid.y0);
     TEST_ASSERT_EQUAL_UINT16(1U, b_mid.y1);
-    const nt_entity_t e_skin = make_entity(skinned_mesh, skin_mats[0], &b_mid);
 
     nt_skeletal_mat34_t p1[2];
     nt_skeletal_mat34_t p2[2];
@@ -370,20 +409,19 @@ static void verify_bank_format_on_gpu(nt_texture_format_t format) {
     test_vertex_t ref_verts[VERTEX_COUNT];
     cpu_deform_pair(p1, p2, 0.5F, ref_verts);
     const nt_mesh_t ref_mesh_mid = nt_skin_native_make_mesh(ref_verts);
-    const nt_entity_t e_ref_mid = make_entity(ref_mesh_mid, ref_mats[0], NULL);
-    compare_all_probes(e_skin, skinned_mesh, e_ref_mid, ref_mesh_mid, skin_mats, ref_mats);
+    const nt_entity_t e_ref_mid = make_entity(ref_mesh_mid, ref_mats[0]);
+    compare_all_probes(b_mid, skinned_mesh, e_ref_mid, ref_mesh_mid, skin_mats, ref_mats);
 
     /* 2. Static clip (sample_count == 1) on row 2 across all 3 probes. */
     const nt_deformation_binding_t b_st = nt_skeletal_bank_lookup(&s_bank, 1U, 0.0);
     TEST_ASSERT_EQUAL_UINT16(2U, b_st.y0);
-    *nt_skin_comp_handle(e_skin) = b_st;
 
     nt_skeletal_mat34_t p_st[2];
     cpu_palette_at(&skel, &bind, &c1, 0.0, p_st);
     cpu_deform_pair(p_st, p_st, 0.0F, ref_verts);
     const nt_mesh_t ref_mesh_st = nt_skin_native_make_mesh(ref_verts);
-    const nt_entity_t e_ref_st = make_entity(ref_mesh_st, ref_mats[0], NULL);
-    compare_all_probes(e_skin, skinned_mesh, e_ref_st, ref_mesh_st, skin_mats, ref_mats);
+    const nt_entity_t e_ref_st = make_entity(ref_mesh_st, ref_mats[0]);
+    compare_all_probes(b_st, skinned_mesh, e_ref_st, ref_mesh_st, skin_mats, ref_mats);
 
     /* 3. Rebake with swapped clip order {c1, c0} replaces texture and shifts c0 to first_frame = 1; verify against explicit CPU refs. */
     const nt_texture_t before_tex = s_bank.texture;
@@ -393,10 +431,8 @@ static void verify_bank_format_on_gpu(nt_texture_format_t format) {
     nt_skeletal_bank_bake(&s_bank, &desc_swapped);
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(s_bank.texture));
     TEST_ASSERT_NOT_EQUAL_UINT32(before_tex.id, s_bank.texture.id);
-    *nt_skin_comp_handle(e_skin) = nt_skeletal_bank_lookup(&s_bank, 0U, 0.0);
-    compare_all_probes(e_skin, skinned_mesh, e_ref_st, ref_mesh_st, skin_mats, ref_mats);
-    *nt_skin_comp_handle(e_skin) = nt_skeletal_bank_lookup(&s_bank, 1U, 0.5);
-    compare_all_probes(e_skin, skinned_mesh, e_ref_mid, ref_mesh_mid, skin_mats, ref_mats);
+    compare_all_probes(nt_skeletal_bank_lookup(&s_bank, 0U, 0.0), skinned_mesh, e_ref_st, ref_mesh_st, skin_mats, ref_mats);
+    compare_all_probes(nt_skeletal_bank_lookup(&s_bank, 1U, 0.5), skinned_mesh, e_ref_mid, ref_mesh_mid, skin_mats, ref_mats);
 
     nt_skeletal_bank_shutdown(&s_bank);
 }
@@ -450,39 +486,27 @@ static nt_skeletal_clip_t make_test_clip_static(void) {
     };
 }
 
-static nt_entity_t make_entity_at(nt_mesh_t mesh, nt_material_t material, const nt_deformation_binding_t *binding, float x, float y, float scale) {
-    const nt_entity_t e = make_entity(mesh, material, binding);
+static nt_entity_t make_entity_at(nt_mesh_t mesh, nt_material_t material, float x, float y, float scale) {
+    const nt_entity_t e = make_entity(mesh, material);
     nt_transform_comp_set_position(e, x, y, 0.0F);
     nt_transform_comp_set_scale(e, scale, scale, 1.0F);
     nt_transform_comp_update();
     return e;
 }
 
-static void render_list_in_current_frame(const nt_render_item_t *items, uint32_t count, bool skinned, uint8_t out[FRAME_BYTES], uint32_t *out_draws) {
-    const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
+static void render_static_list(const nt_render_item_t *items, uint32_t count, uint8_t out[FRAME_BYTES]) {
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0.0F, 0.0F, 0.0F, 0.0F}, .clear_depth = 1.0F});
-    if (skinned) {
-        nt_skinned_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, count);
-    } else {
-        nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, count);
-    }
+    nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, count);
     nt_gfx_end_pass();
-    if (out_draws != NULL) {
-        *out_draws = nt_gfx_draw_calls(&g_nt_gfx.counters) - draws_before;
-    }
     nt_gfx_end_frame();
     const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, out, FRAME_BYTES);
     nt_gfx_begin_frame();
     TEST_ASSERT_TRUE(read);
 }
 
-static void render_list(const nt_render_item_t *items, uint32_t count, bool skinned, uint8_t out[FRAME_BYTES], uint32_t *out_draws) {
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame();
-    render_list_in_current_frame(items, count, skinned, out, out_draws);
-}
-
-/* Proves A/B/A deformation-texture split on identical batch_key reapplies both u_skin_matrices and material u_surface. */
+/* Proves A/B/A deformation-texture calls on one material reapply both u_skin_matrices and material u_surface. */
 static void test_bank_native_aba_split_and_sampler_reapply(void) {
     static const char k_surf_frag[] = "precision highp float;\n"
                                       "in vec3 v_position_probe;\n"
@@ -531,13 +555,9 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
     const nt_skeletal_clip_t *clips_a[1] = {&c_dyn};
     const nt_skeletal_clip_t *clips_b[1] = {&c_st};
     nt_skeletal_bank_bake(
-        &s_bank,
-        &(nt_skeletal_bank_desc_t){
-            .skeleton = &skel, .binding = &bind, .clips = clips_a, .clip_storage = s_bank_clips, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 0.002F});
+        &s_bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = clips_a, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 0.002F});
     nt_skeletal_bank_bake(
-        &s_bank_b,
-        &(nt_skeletal_bank_desc_t){
-            .skeleton = &skel, .binding = &bind, .clips = clips_b, .clip_storage = s_bank_b_clips, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 0.002F});
+        &s_bank_b, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = clips_b, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 0.002F});
 
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
     const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){
@@ -551,17 +571,14 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
         .cull_mode = NT_CULL_NONE,
     });
 
-    const nt_deformation_binding_t b_a0 = nt_skeletal_bank_lookup(&s_bank, 0U, 0.5);
-    const nt_deformation_binding_t b_b = nt_skeletal_bank_lookup(&s_bank_b, 0U, 0.0);
-    const nt_deformation_binding_t b_a1 = nt_skeletal_bank_lookup(&s_bank, 0U, 1.0);
-    const nt_entity_t e0 = make_entity_at(skinned_mesh, skin_mat, &b_a0, 0.0F, -0.58F, 0.45F);
-    const nt_entity_t e1 = make_entity_at(skinned_mesh, skin_mat, &b_b, 0.0F, 0.0F, 0.45F);
-    const nt_entity_t e2 = make_entity_at(skinned_mesh, skin_mat, &b_a1, 0.0F, 0.58F, 0.45F);
-    const uint32_t bk = nt_mesh_renderer_batch_key(skin_mat, skinned_mesh);
-    const nt_render_item_t skin_items[3] = {{.entity = e0.id, .batch_key = bk}, {.entity = e1.id, .batch_key = bk}, {.entity = e2.id, .batch_key = bk}};
+    const skinned_draw_entry_t entries[3] = {
+        {.x = 0.0F, .y = -0.58F, .scale = 0.45F, .binding = nt_skeletal_bank_lookup(&s_bank, 0U, 0.5)},
+        {.x = 0.0F, .y = 0.0F, .scale = 0.45F, .binding = nt_skeletal_bank_lookup(&s_bank_b, 0U, 0.0)},
+        {.x = 0.0F, .y = 0.58F, .scale = 0.45F, .binding = nt_skeletal_bank_lookup(&s_bank, 0U, 1.0)},
+    };
 
     uint32_t draws = 0U;
-    render_list(skin_items, 3U, true, s_actual, &draws);
+    render_skinned_entries(skinned_mesh, skin_mat, entries, 3U, s_actual, &draws);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(3U, draws, "A/B/A deformation textures must split into 3 draws");
 
     /* CPU references for each of the 3 distinct poses (constant surface color, no u_surface). */
@@ -582,15 +599,15 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
     const nt_mesh_t m0 = nt_skin_native_make_mesh(v0);
     const nt_mesh_t m1 = nt_skin_native_make_mesh(v1);
     const nt_mesh_t m2 = nt_skin_native_make_mesh(v2);
-    const nt_entity_t r0 = make_entity_at(m0, ref_mat, NULL, 0.0F, -0.58F, 0.45F);
-    const nt_entity_t r1 = make_entity_at(m1, ref_mat, NULL, 0.0F, 0.0F, 0.45F);
-    const nt_entity_t r2 = make_entity_at(m2, ref_mat, NULL, 0.0F, 0.58F, 0.45F);
+    const nt_entity_t r0 = make_entity_at(m0, ref_mat, 0.0F, -0.58F, 0.45F);
+    const nt_entity_t r1 = make_entity_at(m1, ref_mat, 0.0F, 0.0F, 0.45F);
+    const nt_entity_t r2 = make_entity_at(m2, ref_mat, 0.0F, 0.58F, 0.45F);
     const nt_render_item_t ref_items[3] = {
         {.entity = r0.id, .batch_key = nt_mesh_renderer_batch_key(ref_mat, m0)},
         {.entity = r1.id, .batch_key = nt_mesh_renderer_batch_key(ref_mat, m1)},
         {.entity = r2.id, .batch_key = nt_mesh_renderer_batch_key(ref_mat, m2)},
     };
-    render_list(ref_items, 3U, false, s_expected, NULL);
+    render_static_list(ref_items, 3U, s_expected);
     assert_frames_agree(s_actual, s_expected);
 }
 
@@ -602,35 +619,31 @@ static void test_bank_native_single_bank_batching(void) {
     const nt_skeletal_clip_t c_st = make_test_clip_static();
     const nt_skeletal_clip_t *clips[2] = {&c_dyn, &c_st};
     nt_skeletal_bank_bake(
-        &s_bank, &(nt_skeletal_bank_desc_t){
-                     .skeleton = &skel, .binding = &bind, .clips = clips, .clip_storage = s_bank_clips, .clip_count = 2U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 0.002F});
+        &s_bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = clips, .clip_count = 2U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 0.002F});
 
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
     const float params[4] = {0.0F, 0.0F, 0.0F, 0.0F};
     const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){.program = s_skin_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
     const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.program = s_ref_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
 
-    /* Reverse track advancing backwards from 0.1 s wraps into [0, duration) cleanly. */
-    nt_skeletal_track_t rev = {.time = 0.1, .duration = c_dyn.duration, .speed = -1.0F, .flags = NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING};
-    nt_skeletal_tracks_advance(&rev, 1U, 0.25);
-    TEST_ASSERT_TRUE(rev.time >= 0.0 && rev.time < c_dyn.duration);
+    /* Reverse clock advancing backwards from 0.1 s wraps into [0, duration) cleanly. */
+    const double rev_time = nt_skeletal_advance_time(0.1, c_dyn.duration, -0.25, true);
+    TEST_ASSERT_TRUE(rev_time >= 0.0 && rev_time < c_dyn.duration);
 
     const nt_deformation_binding_t binds[4] = {
         nt_skeletal_bank_lookup(&s_bank, 0U, 0.0),
         nt_skeletal_bank_lookup(&s_bank, 0U, 0.5), /* row-crossing alpha=0.5 */
         nt_skeletal_bank_lookup(&s_bank, 1U, 0.0), /* sample_count == 1 */
-        nt_skeletal_bank_lookup(&s_bank, 0U, rev.time),
+        nt_skeletal_bank_lookup(&s_bank, 0U, rev_time),
     };
     static const float k_pos[4][2] = {{-0.45F, -0.45F}, {0.45F, -0.45F}, {-0.45F, 0.45F}, {0.45F, 0.45F}};
-    const uint32_t bk = nt_mesh_renderer_batch_key(skin_mat, skinned_mesh);
-    nt_render_item_t skin_items[4];
+    skinned_draw_entry_t entries[4];
     for (uint32_t i = 0; i < 4U; ++i) {
-        const nt_entity_t e = make_entity_at(skinned_mesh, skin_mat, &binds[i], k_pos[i][0], k_pos[i][1], 0.42F);
-        skin_items[i] = (nt_render_item_t){.entity = e.id, .batch_key = bk};
+        entries[i] = (skinned_draw_entry_t){.x = k_pos[i][0], .y = k_pos[i][1], .scale = 0.42F, .binding = binds[i]};
     }
 
     uint32_t draws = 0U;
-    render_list(skin_items, 4U, true, s_actual, &draws);
+    render_skinned_entries(skinned_mesh, skin_mat, entries, 4U, s_actual, &draws);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, draws, "different frames/alphas/clips on one bank must stay 1 draw");
 
     nt_skeletal_mat34_t p0[2];
@@ -643,8 +656,8 @@ static void test_bank_native_single_bank_batching(void) {
     cpu_palette_at(&skel, &bind, &c_dyn, 2.0 / 3.0, p2);
     cpu_palette_at(&skel, &bind, &c_dyn, 1.0, p3);
     cpu_palette_at(&skel, &bind, &c_st, 0.0, pst);
-    /* rev.time == 0.85 -> frame 2 (2/3) to frame 3 (1.0), alpha = (0.85 * 3 - 2) = 0.55 */
-    const float rev_alpha = (float)((rev.time * 3.0) - 2.0);
+    /* rev_time == 0.85 -> frame 2 (2/3) to frame 3 (1.0), alpha = (0.85 * 3 - 2) = 0.55 */
+    const float rev_alpha = (float)((rev_time * 3.0) - 2.0);
     test_vertex_t rv[4][VERTEX_COUNT];
     cpu_deform_pair(p0, p0, 0.0F, rv[0]);
     cpu_deform_pair(p1, p2, 0.5F, rv[1]);
@@ -653,32 +666,28 @@ static void test_bank_native_single_bank_batching(void) {
     nt_render_item_t ref_items[4];
     for (uint32_t i = 0; i < 4U; ++i) {
         const nt_mesh_t m = nt_skin_native_make_mesh(rv[i]);
-        const nt_entity_t r = make_entity_at(m, ref_mat, NULL, k_pos[i][0], k_pos[i][1], 0.42F);
+        const nt_entity_t r = make_entity_at(m, ref_mat, k_pos[i][0], k_pos[i][1], 0.42F);
         ref_items[i] = (nt_render_item_t){.entity = r.id, .batch_key = nt_mesh_renderer_batch_key(ref_mat, m)};
     }
-    render_list(ref_items, 4U, false, s_expected, NULL);
+    render_static_list(ref_items, 4U, s_expected);
     assert_frames_agree(s_actual, s_expected);
 }
 
-/* Proves explicit hard switch CPU <-> Baked on one entity/material: grid-time cross-path parity + fractional per-path parity. */
+/* Proves explicit hard switch CPU <-> Baked on one mesh/material: grid-time cross-path parity + fractional per-path parity. */
 static void test_bank_native_hard_switch_cpu_baked(void) {
     const nt_skeletal_skeleton_t skel = make_test_skel();
     const nt_skin_binding_t bind = make_test_bind();
     const nt_skeletal_clip_t c_dyn = make_test_clip_dyn();
     const nt_skeletal_clip_t *clips[1] = {&c_dyn};
     nt_skeletal_gpu_init(&s_gpu, &(nt_skeletal_gpu_desc_t){.width = 16U, .height = 4U});
-    nt_skeletal_bank_bake(
-        &s_bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = clips, .clip_storage = s_bank_clips, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 12U});
+    nt_skeletal_bank_bake(&s_bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = clips, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 12U});
 
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
     const float params[4] = {0.0F, 0.0F, 0.0F, 0.0F};
     const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){.program = s_skin_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
     const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.program = s_ref_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
-    const nt_deformation_binding_t init_b = nt_skeletal_bank_lookup(&s_bank, 0U, 0.0);
-    const nt_entity_t e = make_entity(skinned_mesh, mat, &init_b);
-    const nt_render_item_t item = {.entity = e.id, .batch_key = nt_mesh_renderer_batch_key(mat, skinned_mesh)};
 
-    /* 1. Grid time (t = 2/3 s, alpha == 0): CPU and Baked render identical pixels on the same entity/material. */
+    /* 1. Grid time (t = 2/3 s, alpha == 0): CPU and Baked render identical pixels on the same mesh/material. */
     const double t_grid = 2.0 / 3.0;
     uint8_t cpu_grid[FRAME_BYTES];
     uint8_t baked_grid[FRAME_BYTES];
@@ -689,19 +698,18 @@ static void test_bank_native_hard_switch_cpu_baked(void) {
     nt_skeletal_mat34_t *pal = nt_skeletal_gpu_reserve(&s_gpu, bind.palette_count, &cpu_b);
     cpu_palette_at(&skel, &bind, &c_dyn, t_grid, pal);
     nt_skeletal_gpu_flush(&s_gpu);
-    *nt_skin_comp_handle(e) = cpu_b;
-    render_list_in_current_frame(&item, 1U, true, cpu_grid, NULL);
+    skinned_draw_entry_t entry = {.x = 0.0F, .y = 0.0F, .scale = 1.0F, .binding = cpu_b};
+    render_skinned_entries_in_current_frame(skinned_mesh, mat, &entry, 1U, cpu_grid, NULL);
 
-    /* Hard switch CPU -> Baked without touching material or entity transform. */
-    *nt_skin_comp_handle(e) = nt_skeletal_bank_lookup(&s_bank, 0U, t_grid);
-    TEST_ASSERT_EQUAL_UINT32(mat.id, nt_material_comp_handle(e)->id);
-    render_list(&item, 1U, true, baked_grid, NULL);
+    /* Hard switch CPU -> Baked without touching material or transform. */
+    entry.binding = nt_skeletal_bank_lookup(&s_bank, 0U, t_grid);
+    render_skinned_entries(skinned_mesh, mat, &entry, 1U, baked_grid, NULL);
     assert_frames_agree(baked_grid, cpu_grid);
 
     /* 2. Fractional time (t = 0.5 s): Baked matches matrix-lerp ref, then hard switch back to CPU matches CPU TRS ref. */
     const double t_frac = 0.5;
-    *nt_skin_comp_handle(e) = nt_skeletal_bank_lookup(&s_bank, 0U, t_frac);
-    render_list(&item, 1U, true, s_actual, NULL);
+    entry.binding = nt_skeletal_bank_lookup(&s_bank, 0U, t_frac);
+    render_skinned_entries(skinned_mesh, mat, &entry, 1U, s_actual, NULL);
     nt_skeletal_mat34_t p1[2];
     nt_skeletal_mat34_t p2[2];
     cpu_palette_at(&skel, &bind, &c_dyn, 1.0 / 3.0, p1);
@@ -709,8 +717,8 @@ static void test_bank_native_hard_switch_cpu_baked(void) {
     test_vertex_t v_lerp[VERTEX_COUNT];
     cpu_deform_pair(p1, p2, 0.5F, v_lerp);
     const nt_mesh_t m_lerp = nt_skin_native_make_mesh(v_lerp);
-    const nt_entity_t r_lerp = make_entity(m_lerp, ref_mat, NULL);
-    render_single(r_lerp, ref_mat, m_lerp, false, s_expected);
+    const nt_entity_t r_lerp = make_entity(m_lerp, ref_mat);
+    render_static_single(r_lerp, ref_mat, m_lerp, s_expected);
     assert_frames_agree(s_actual, s_expected);
 
     nt_gfx_end_frame();
@@ -719,16 +727,15 @@ static void test_bank_native_hard_switch_cpu_baked(void) {
     pal = nt_skeletal_gpu_reserve(&s_gpu, bind.palette_count, &cpu_b);
     cpu_palette_at(&skel, &bind, &c_dyn, t_frac, pal);
     nt_skeletal_gpu_flush(&s_gpu);
-    *nt_skin_comp_handle(e) = cpu_b;
-    TEST_ASSERT_EQUAL_UINT32(mat.id, nt_material_comp_handle(e)->id);
-    render_list_in_current_frame(&item, 1U, true, s_actual, NULL);
+    entry.binding = cpu_b;
+    render_skinned_entries_in_current_frame(skinned_mesh, mat, &entry, 1U, s_actual, NULL);
     nt_skeletal_mat34_t p_cpu[2];
     cpu_palette_at(&skel, &bind, &c_dyn, t_frac, p_cpu);
     test_vertex_t v_cpu[VERTEX_COUNT];
     cpu_deform_pair(p_cpu, p_cpu, 0.0F, v_cpu);
     const nt_mesh_t m_cpu = nt_skin_native_make_mesh(v_cpu);
-    const nt_entity_t r_cpu = make_entity(m_cpu, ref_mat, NULL);
-    render_single(r_cpu, ref_mat, m_cpu, false, s_expected);
+    const nt_entity_t r_cpu = make_entity(m_cpu, ref_mat);
+    render_static_single(r_cpu, ref_mat, m_cpu, s_expected);
     assert_frames_agree(s_actual, s_expected);
 }
 
@@ -740,8 +747,7 @@ static void test_bank_native_nearest_lod_and_baked_crossfade(void) {
     const nt_skeletal_clip_t c_st = make_test_clip_static();
     const nt_skeletal_clip_t *clips[2] = {&c_dyn, &c_st};
     nt_skeletal_bank_bake(
-        &s_bank, &(nt_skeletal_bank_desc_t){
-                     .skeleton = &skel, .binding = &bind, .clips = clips, .clip_storage = s_bank_clips, .clip_count = 2U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 0.002F});
+        &s_bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = clips, .clip_count = 2U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 0.002F});
 
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
     const float params[4] = {0.0F, 0.0F, 0.0F, 0.0F};
@@ -760,14 +766,14 @@ static void test_bank_native_nearest_lod_and_baked_crossfade(void) {
     const nt_deformation_binding_t b_st = nt_skeletal_bank_lookup(&s_bank, 1U, 0.0);
     const nt_deformation_binding_t b_xfade = {.texture = s_bank.texture, .x0 = b_near.x0, .y0 = b_near.y0, .x1 = b_st.x0, .y1 = b_st.y0, .alpha = 0.4F};
 
-    const nt_entity_t e0 = make_entity_at(skinned_mesh, skin_mat, &b_near, 0.0F, -0.58F, 0.45F);
-    const nt_entity_t e1 = make_entity_at(skinned_mesh, skin_mat, &b_interp, 0.0F, 0.0F, 0.45F);
-    const nt_entity_t e2 = make_entity_at(skinned_mesh, skin_mat, &b_xfade, 0.0F, 0.58F, 0.45F);
-    const uint32_t bk = nt_mesh_renderer_batch_key(skin_mat, skinned_mesh);
-    const nt_render_item_t skin_items[3] = {{.entity = e0.id, .batch_key = bk}, {.entity = e1.id, .batch_key = bk}, {.entity = e2.id, .batch_key = bk}};
+    const skinned_draw_entry_t entries[3] = {
+        {.x = 0.0F, .y = -0.58F, .scale = 0.45F, .binding = b_near},
+        {.x = 0.0F, .y = 0.0F, .scale = 0.45F, .binding = b_interp},
+        {.x = 0.0F, .y = 0.58F, .scale = 0.45F, .binding = b_xfade},
+    };
 
     uint32_t draws = 0U;
-    render_list(skin_items, 3U, true, s_actual, &draws);
+    render_skinned_entries(skinned_mesh, skin_mat, entries, 3U, s_actual, &draws);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, draws, "nearest-LOD + interpolated + baked crossfade on one bank must share 1 draw");
 
     nt_skeletal_mat34_t p1[2];
@@ -784,10 +790,10 @@ static void test_bank_native_nearest_lod_and_baked_crossfade(void) {
     nt_render_item_t ref_items[3];
     for (uint32_t i = 0; i < 3U; ++i) {
         const nt_mesh_t m = nt_skin_native_make_mesh(rv[i]);
-        const nt_entity_t r = make_entity_at(m, ref_mat, NULL, 0.0F, k_y[i], 0.45F);
+        const nt_entity_t r = make_entity_at(m, ref_mat, 0.0F, k_y[i], 0.45F);
         ref_items[i] = (nt_render_item_t){.entity = r.id, .batch_key = nt_mesh_renderer_batch_key(ref_mat, m)};
     }
-    render_list(ref_items, 3U, false, s_expected, NULL);
+    render_static_list(ref_items, 3U, s_expected);
     assert_frames_agree(s_actual, s_expected);
 }
 

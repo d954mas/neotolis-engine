@@ -156,20 +156,18 @@ executable links it (the frame inspector does); the browser has no filesystem, s
 target.
 
 `engine/renderers/nt_mesh_renderer` builds `nt_mesh_renderer` once, with its
-direct skinned draw (`nt_mesh_renderer_draw_skinned`) in a separate translation
-unit so non-skinned builds omit it at archive link time and direct skinned
-builds do not link `nt_skin_comp`. `nt_skinned_mesh_renderer` is a separate
-additive ECS adapter module layered on `nt_mesh_renderer` and `nt_skin_comp`
-(`nt_skinned_mesh_renderer_init` / `shutdown` / `draw_list`); it does not
-sample animation or select a graphics implementation.
-Its current `PUBLIC` CMake dependencies include the chain
-`nt_skinned_mesh_renderer → nt_skin_comp → nt_deformation_binding → nt_gfx_interface`.
-Both pack instances into gfx frame storage; they link no extra module for it.
+direct skinned draw (`nt_mesh_renderer_draw_skinned` and
+`nt_skinned_mesh_instance_layout`) in a separate translation unit so
+non-skinned builds omit it at archive link time. Skinned drawing packs
+instances into gfx frame storage (or a caller-owned vertex buffer) and links
+no extra ECS skin component or adapter target.
 WASM `--gc-sections` discards unused CPU kernel functions. No-LTO
 composition checks (`tests/submodule/skeletal`,
 `scripts/check_skeletal_composition.py`, run in `check.sh --push`, CI
 `native-debug`, and CI `wasm-release`) verify the five link variants and all
-seven archive boundaries.
+four archive boundaries (`nt_skeletal`, `nt_skeletal_assets`,
+`nt_skeletal_gpu`, and `nt_mesh_renderer`), including per-TU isolation between
+`nt_skeletal_gpu.c` and `nt_skeletal_bank.c` inside `libnt_skeletal_gpu.a`.
 
 `nt_postfx_blur` is a gaussian blur helper, not a post-processing graph. It
 borrows a ready source texture and valid temp and destination targets for each

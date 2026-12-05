@@ -12,8 +12,8 @@
  * nt_mesh_renderer_draw_skinned init-free. */
 #define NT_MESH_RENDERER_SKIN_NAME_HASH UINT32_C(0xCC5434D6)
 
-/* Internal to engine/renderers/ -- shared by nt_mesh_renderer,
- * nt_mesh_renderer_draw_skinned, and nt_skinned_mesh_renderer. */
+/* Internal to engine/renderers/ -- shared by nt_mesh_renderer and
+ * nt_mesh_renderer_draw_skinned. */
 typedef struct {
     nt_material_t material;
     nt_mesh_t mesh;

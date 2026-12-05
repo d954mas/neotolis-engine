@@ -11,6 +11,8 @@
 
 /* ---- Hash functions (xxHash backend) ---- */
 
+_Static_assert(sizeof(nt_hash64_state_t) == sizeof(XXH64_state_t) && _Alignof(nt_hash64_state_t) >= _Alignof(XXH64_state_t), "nt_hash64_state_t must match XXH64_state_t");
+
 nt_hash32_t nt_hash32(const void *data, uint32_t size) {
     NT_ASSERT(data != NULL);
     return (nt_hash32_t){XXH32(data, (size_t)size, 0)};
@@ -19,6 +21,32 @@ nt_hash32_t nt_hash32(const void *data, uint32_t size) {
 nt_hash64_t nt_hash64(const void *data, uint32_t size) {
     NT_ASSERT(data != NULL);
     return (nt_hash64_t){XXH64(data, (size_t)size, 0)};
+}
+
+void nt_hash64_init(nt_hash64_state_t *state) {
+    NT_ASSERT(state != NULL);
+    XXH64_state_t st;
+    XXH64_reset(&st, 0);
+    memcpy(state, &st, sizeof(st));
+}
+
+void nt_hash64_update(nt_hash64_state_t *state, const void *data, uint32_t size) {
+    NT_ASSERT(state != NULL);
+    NT_ASSERT(data != NULL || size == 0U);
+    if (size == 0U) {
+        return;
+    }
+    XXH64_state_t st;
+    memcpy(&st, state, sizeof(st));
+    XXH64_update(&st, data, (size_t)size);
+    memcpy(state, &st, sizeof(st));
+}
+
+nt_hash64_t nt_hash64_finish(const nt_hash64_state_t *state) {
+    NT_ASSERT(state != NULL);
+    XXH64_state_t st;
+    memcpy(&st, state, sizeof(st));
+    return (nt_hash64_t){XXH64_digest(&st)};
 }
 
 /* ---- Label system ---- */

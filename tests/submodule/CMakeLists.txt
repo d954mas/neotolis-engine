@@ -14,8 +14,8 @@ add_subdirectory(${ENGINE_ROOT} ${CMAKE_BINARY_DIR}/engine)
 add_executable(submodule_test main.c)
 nt_set_sanitizer_flags(submodule_test)
 target_link_libraries(submodule_test PRIVATE
-    nt_skeletal_bank
-    nt_skin_comp
+    nt_skeletal_gpu
+    nt_skeletal_assets
     nt_gfx_stub
     nt_basisu_transcoder_stub
     nt_resource

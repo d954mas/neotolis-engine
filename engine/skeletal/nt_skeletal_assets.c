@@ -38,11 +38,17 @@ static uint32_t skel_take_slot(uint32_t size) {
     return id;
 }
 
-/* The slot behind a ready resource of one asset type, both asserted. */
+/* Returns NULL when handle is invalid or not ready; asserts matching asset_type on non-zero handles. */
 static const nt_skeletal_slot_t *skel_view_slot(nt_resource_t handle, uint8_t asset_type) {
+    if (handle.id == 0U) {
+        return NULL;
+    }
     NT_ASSERT(nt_resource_get_asset_type(handle) == asset_type && "skeletal view: handle is not a resource of the requested type");
+    if (!nt_resource_is_ready(handle)) {
+        return NULL;
+    }
     const uint32_t id = nt_resource_get(handle);
-    NT_ASSERT(nt_pool_valid(&s_assets.pool, id) && "skeletal view on an unready asset");
+    NT_ASSERT(nt_pool_valid(&s_assets.pool, id) && "skeletal view: ready asset has invalid pool id");
     return &s_assets.slots[nt_pool_slot_index(id)];
 }
 // #endregion
@@ -180,6 +186,10 @@ void nt_skeletal_assets_init(uint16_t max_assets) {
     nt_pool_init(&s_assets.pool, max_assets);
     s_assets.slots = (nt_skeletal_slot_t *)calloc((size_t)max_assets + 1U, sizeof(nt_skeletal_slot_t));
     NT_ASSERT(s_assets.slots);
+
+    nt_resource_register_type(NT_ASSET_SKELETON, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skeleton, .deactivate = nt_skeletal_assets_deactivate});
+    nt_resource_register_type(NT_ASSET_SKIN_BINDING, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skin_binding, .deactivate = nt_skeletal_assets_deactivate});
+    nt_resource_register_type(NT_ASSET_CLIP, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_clip, .deactivate = nt_skeletal_assets_deactivate});
 }
 
 void nt_skeletal_assets_shutdown(void) {
@@ -193,9 +203,18 @@ void nt_skeletal_assets_shutdown(void) {
     memset(&s_assets, 0, sizeof(s_assets));
 }
 
-const nt_skeletal_skeleton_t *nt_skeletal_assets_skeleton(nt_resource_t skeleton) { return &skel_view_slot(skeleton, NT_ASSET_SKELETON)->view.skeleton; }
+const nt_skeletal_skeleton_t *nt_skeletal_assets_skeleton(nt_resource_t skeleton) {
+    const nt_skeletal_slot_t *slot = skel_view_slot(skeleton, NT_ASSET_SKELETON);
+    return slot != NULL ? &slot->view.skeleton : NULL;
+}
 
-const nt_skin_binding_t *nt_skeletal_assets_skin_binding(nt_resource_t binding) { return &skel_view_slot(binding, NT_ASSET_SKIN_BINDING)->view.binding; }
+const nt_skin_binding_t *nt_skeletal_assets_skin_binding(nt_resource_t binding) {
+    const nt_skeletal_slot_t *slot = skel_view_slot(binding, NT_ASSET_SKIN_BINDING);
+    return slot != NULL ? &slot->view.binding : NULL;
+}
 
-const nt_skeletal_clip_t *nt_skeletal_assets_clip(nt_resource_t clip) { return &skel_view_slot(clip, NT_ASSET_CLIP)->view.clip; }
+const nt_skeletal_clip_t *nt_skeletal_assets_clip(nt_resource_t clip) {
+    const nt_skeletal_slot_t *slot = skel_view_slot(clip, NT_ASSET_CLIP);
+    return slot != NULL ? &slot->view.clip : NULL;
+}
 // #endregion

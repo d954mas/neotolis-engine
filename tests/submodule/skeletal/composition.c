@@ -1,8 +1,8 @@
 /* Skeletal link-composition witnesses:
  *   0 = no-animation baseline (ordinary mesh renderer)
  *   1 = headless CPU only (nt_skeletal, no gfx/resource)
- *   2 = CPU + render (skeletal + assets + gpu + skinned renderer, no bank)
- *   3 = baked + render (skeletal_bank + skinned renderer, no skeletal_gpu/assets)
+ *   2 = CPU + render (skeletal + assets + skeletal_gpu + draw_skinned, no bank)
+ *   3 = baked + render (skeletal_bank + draw_skinned, no skeletal_gpu/assets)
  *   4 = full v1 (CPU + bank + render)
  */
 
@@ -33,10 +33,6 @@
 #if NT_SKEL_COMP_MODE == 3 || NT_SKEL_COMP_MODE == 4
 #include "skeletal/nt_skeletal_bank.h"
 #endif
-#if NT_SKEL_COMP_MODE >= 2
-#include "renderers/nt_skinned_mesh_renderer.h"
-#include "skin_comp/nt_skin_comp.h"
-#endif
 
 static volatile float s_checksum;
 
@@ -56,7 +52,6 @@ static palette_fn volatile s_palette = nt_skin_palette_build;
 #endif
 #if NT_SKEL_COMP_MODE >= 2
 typedef void (*draw_skinned_fn)(nt_mesh_t, nt_material_t, nt_texture_t, nt_instance_layout_t, nt_buffer_t, uint32_t, uint32_t);
-static draw_list_fn volatile s_draw_skinned = nt_skinned_mesh_renderer_draw_list;
 static draw_skinned_fn volatile s_draw_skinned_direct = nt_mesh_renderer_draw_skinned;
 #endif
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
@@ -105,8 +100,7 @@ static float run_cpu_witness(double dt) {
 
     nt_skeletal_skeleton_t skel = {.parent = parent, .subtree_end = subtree_end, .joint_id = joint_id, .rest = rest, .joint_count = 2};
 #if NT_SKEL_COMP_MODE == 1
-    uint8_t rig_scratch[NT_SKELETAL_RIG_ID_BYTES(2)];
-    skel.rig_compat_id = nt_skeletal_rig_compat_id(&skel, rig_scratch, sizeof rig_scratch);
+    skel.rig_compat_id = nt_skeletal_rig_compat_id(&skel);
 #else
     /* Packed-asset runtime builds read rig_compat_id from NSKL/NSKN/NANM headers. */
     skel.rig_compat_id = (nt_hash64_t){0x123456789ABCDEF0ULL};
@@ -130,15 +124,14 @@ static float run_cpu_witness(double dt) {
         .palette_count = 2,
     };
 
-    nt_skeletal_track_t track = {.time = 0.0, .duration = clip.duration, .speed = 1.0F, .flags = NT_SKELETAL_TRACK_OCCUPIED | NT_SKELETAL_TRACK_LOOPING};
-    nt_skeletal_tracks_advance(&track, 1U, dt);
+    const double time = nt_skeletal_advance_time(0.0, clip.duration, dt, true);
 
     float sum = 0.0F;
 #if NT_SKEL_COMP_MODE == 1 || NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
     nt_skeletal_trs_t sampled[2];
     nt_skeletal_trs_t mixed[2];
     nt_skeletal_trs_t final_local[2];
-    s_sample(&clip, track.time, sampled);
+    s_sample(&clip, time, sampled);
     const nt_skeletal_mix_input_t inputs[2] = {{.pose = rest, .weights = NULL, .gain = 0.25F}, {.pose = sampled, .weights = NULL, .gain = 0.75F}};
     s_mix(inputs, 2U, rest, 2U, mixed);
     nt_skeletal_override(mixed, sampled, NULL, 0.5F, 2U, final_local);
@@ -164,18 +157,16 @@ static float run_cpu_witness(double dt) {
 
 #if NT_SKEL_COMP_MODE == 3 || NT_SKEL_COMP_MODE == 4
     nt_skeletal_bank_t bank = {0};
-    nt_skeletal_bank_clip_t clip_storage[1];
     const nt_skeletal_clip_t *clips[1] = {&clip};
     s_bank_bake(&bank, &(nt_skeletal_bank_desc_t){
                            .skeleton = &skel,
                            .binding = &binding,
                            .clips = clips,
-                           .clip_storage = clip_storage,
                            .clip_count = 1U,
                            .format = NT_TEXTURE_FORMAT_RGBA32F,
                            .width = 0,
                        });
-    const nt_deformation_binding_t bdef = s_bank_lookup(&bank, 0U, track.time);
+    const nt_deformation_binding_t bdef = s_bank_lookup(&bank, 0U, time);
     sum += (float)bdef.x1 + bdef.alpha;
     nt_skeletal_bank_shutdown(&bank);
 #endif
@@ -202,16 +193,17 @@ int main(int argc, char **argv) {
     g_nt_gfx.gpu_caps.max_texture_size = 2048U;
     g_nt_gfx.last_frame.frame_sequence = 1U;
     g_nt_gfx.counters.frame_sequence = 2U;
+    nt_resource_init(&(nt_resource_desc_t){0});
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 4});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 4});
     nt_mesh_comp_init(&(nt_mesh_comp_desc_t){.capacity = 4});
     nt_material_comp_init(&(nt_material_comp_desc_t){.capacity = 4});
     nt_drawable_comp_init(&(nt_drawable_comp_desc_t){.capacity = 4});
 #if NT_SKEL_COMP_MODE >= 2
-    if (s_draw_skinned == NULL || s_draw_skinned_direct == NULL) {
+    if (s_draw_skinned_direct == NULL) {
         return 2;
     }
-    nt_skin_comp_init(&(nt_skin_comp_desc_t){.capacity = 4});
+    (void)nt_gfx_make_instance_layout(&nt_skinned_mesh_instance_layout);
 #endif
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
     if (s_act_skel == NULL || s_act_skin == NULL || s_act_clip == NULL || s_deact == NULL || s_view_skel == NULL || s_view_skin == NULL || s_view_clip == NULL || s_gpu_restore == NULL) {
@@ -221,18 +213,12 @@ int main(int argc, char **argv) {
 #endif
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_mesh_renderer_init();
-#if NT_SKEL_COMP_MODE >= 2
-    nt_skinned_mesh_renderer_init();
-#endif
     nt_gfx_begin_frame();
     const nt_entity_t e = nt_entity_create();
     (void)nt_transform_comp_add(e);
     (void)nt_mesh_comp_add(e);
     (void)nt_material_comp_add(e);
     (void)nt_drawable_comp_add(e);
-#if NT_SKEL_COMP_MODE >= 2
-    (void)nt_skin_comp_add(e);
-#endif
     /* Mode 0 varies via transform_comp; skeletal modes fix the transform so dt
      * must flow through skeletal evaluation to produce distinct checksums. */
     nt_transform_comp_set_position(e, (NT_SKEL_COMP_MODE == 0) ? (float)dt : 1.0F, 0.0F, 0.0F);
@@ -246,16 +232,11 @@ int main(int argc, char **argv) {
 
 #if NT_SKEL_COMP_MODE != 1
     nt_gfx_end_frame();
-#if NT_SKEL_COMP_MODE >= 2
-    nt_skinned_mesh_renderer_shutdown();
-#endif
     nt_mesh_renderer_shutdown();
     nt_material_shutdown();
+    nt_resource_shutdown();
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
     nt_skeletal_assets_shutdown();
-#endif
-#if NT_SKEL_COMP_MODE >= 2
-    nt_skin_comp_shutdown();
 #endif
     nt_drawable_comp_shutdown();
     nt_material_comp_shutdown();

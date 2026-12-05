@@ -515,7 +515,13 @@ static void clip_pose(int clip, double time, nt_skeletal_trs_t *out) {
 }
 
 typedef struct {
-    nt_skeletal_track_t tracks[CLIP_COUNT];
+    double time;
+    double duration;
+    bool occupied;
+} hero_track_t;
+
+typedef struct {
+    hero_track_t tracks[CLIP_COUNT];
     nt_skeletal_trs_t sampled[CLIP_COUNT][J];
     nt_skeletal_trs_t capture[J];
     nt_skeletal_trs_t snapshot[J];
@@ -533,9 +539,17 @@ static void hero_compose(hero_t *h) {
     nt_skeletal_mix(inputs, 2, g_defaults, J, h->final);
 }
 
+static void hero_advance(hero_t *h, double dt) {
+    for (int c = 0; c < CLIP_COUNT; ++c) {
+        if (h->tracks[c].occupied) {
+            h->tracks[c].time = nt_skeletal_advance_time(h->tracks[c].time, h->tracks[c].duration, dt, true);
+        }
+    }
+}
+
 static void hero_sample(hero_t *h) {
     for (int c = 0; c < CLIP_COUNT; ++c) {
-        if ((h->tracks[c].flags & NT_SKELETAL_TRACK_OCCUPIED) != 0U) {
+        if (h->tracks[c].occupied) {
             clip_pose(c, h->tracks[c].time, h->sampled[c]);
         }
     }
@@ -545,23 +559,23 @@ void test_interruption_recipe_is_continuous_at_the_handoff_and_reuses_one_snapsh
     hero_t *h = &g_hero;
     memset(h, 0, sizeof(*h));
     for (int c = 0; c < CLIP_COUNT; ++c) {
-        h->tracks[c] = (nt_skeletal_track_t){0.0, 2.0 + (0.5 * c), 1.0F, NT_SKELETAL_TRACK_LOOPING};
+        h->tracks[c] = (hero_track_t){.time = 0.0, .duration = 2.0 + (0.5 * c), .occupied = false};
     }
-    h->tracks[CLIP_WALK].flags |= NT_SKELETAL_TRACK_OCCUPIED;
-    h->tracks[CLIP_RUN].flags |= NT_SKELETAL_TRACK_OCCUPIED;
-    h->tracks[CLIP_WAVE].flags |= NT_SKELETAL_TRACK_OCCUPIED;
+    h->tracks[CLIP_WALK].occupied = true;
+    h->tracks[CLIP_RUN].occupied = true;
+    h->tracks[CLIP_WAVE].occupied = true;
     const double dt = 1.0 / 60.0;
 
     /* A walk -> run crossfade halfway through when the jump arrives. */
     const nt_skeletal_mix_input_t loco[2] = {{h->sampled[CLIP_WALK], NULL, 0.5F}, {h->sampled[CLIP_RUN], NULL, 0.5F}};
-    nt_skeletal_tracks_advance(h->tracks, CLIP_COUNT, dt);
+    hero_advance(h, dt);
     hero_sample(h);
     nt_skeletal_mix(loco, 2, g_defaults, J, h->signal);
     hero_compose(h);
 
     // #region first interruption: walk/run crossfade -> jump
-    nt_skeletal_tracks_advance(h->tracks, CLIP_COUNT, dt);
-    h->tracks[CLIP_JUMP].flags |= NT_SKELETAL_TRACK_OCCUPIED;
+    hero_advance(h, dt);
+    h->tracks[CLIP_JUMP].occupied = true;
     hero_sample(h);
     /* What this update would have shown without the interruption. */
     nt_skeletal_mix(loco, 2, g_defaults, J, h->capture);
@@ -571,8 +585,8 @@ void test_interruption_recipe_is_continuous_at_the_handoff_and_reuses_one_snapsh
     memcpy(expected_final, h->final, sizeof(expected_final));
 
     memcpy(h->snapshot, h->capture, sizeof(h->capture));
-    h->tracks[CLIP_WALK].flags = 0U;
-    h->tracks[CLIP_RUN].flags = 0U;
+    h->tracks[CLIP_WALK].occupied = false;
+    h->tracks[CLIP_RUN].occupied = false;
     nt_skeletal_override(h->snapshot, h->sampled[CLIP_JUMP], NULL, 0.0F, J, h->signal);
     hero_compose(h);
     ASSERT_POSE_BITS(h->capture, h->signal, J);
@@ -582,12 +596,12 @@ void test_interruption_recipe_is_continuous_at_the_handoff_and_reuses_one_snapsh
     // #region ramp toward the jump, then a second interruption -> roll
     const float a = 0.5F;
     for (int frame = 0; frame < 2; ++frame) {
-        nt_skeletal_tracks_advance(h->tracks, CLIP_COUNT, dt);
+        hero_advance(h, dt);
         hero_sample(h);
     }
 
-    nt_skeletal_tracks_advance(h->tracks, CLIP_COUNT, dt);
-    h->tracks[CLIP_ROLL].flags |= NT_SKELETAL_TRACK_OCCUPIED;
+    hero_advance(h, dt);
+    h->tracks[CLIP_ROLL].occupied = true;
     hero_sample(h);
     const double wave_time = h->tracks[CLIP_WAVE].time;
     nt_skeletal_override(h->snapshot, h->sampled[CLIP_JUMP], NULL, a, J, h->capture);
@@ -596,7 +610,7 @@ void test_interruption_recipe_is_continuous_at_the_handoff_and_reuses_one_snapsh
     memcpy(expected_final, h->final, sizeof(expected_final));
 
     memcpy(h->snapshot, h->capture, sizeof(h->capture));
-    h->tracks[CLIP_JUMP].flags = 0U;
+    h->tracks[CLIP_JUMP].occupied = false;
     nt_skeletal_override(h->snapshot, h->sampled[CLIP_ROLL], NULL, 0.0F, J, h->signal);
     hero_compose(h);
     ASSERT_POSE_BITS(h->capture, h->signal, J);

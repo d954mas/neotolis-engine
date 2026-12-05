@@ -21,6 +21,9 @@ static size_t format_texel_bytes(nt_texture_format_t format) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inside matrix loop
 static void pack_frame_fp16(const nt_skeletal_mat34_t *palette, uint16_t palette_count, float tol, uint16_t *dst) {
+#if !NT_SKELETAL_CHECKS
+    (void)tol;
+#endif
     for (uint16_t p = 0U; p < palette_count; ++p) {
         for (uint32_t r = 0U; r < 3U; ++r) {
             for (uint32_t c = 0U; c < 4U; ++c) {
@@ -28,10 +31,12 @@ static void pack_frame_fp16(const nt_skeletal_mat34_t *palette, uint16_t palette
                 /* Signed range comparison rejects NaN, +-Inf, and |v| > 65504 without libm. */
                 NT_ASSERT(v >= -NT_SKELETAL_BANK_FP16_MAX && v <= NT_SKELETAL_BANK_FP16_MAX && "skeletal_bank: FP16 matrix entry exceeds 65504 or is non-finite");
                 const uint16_t h = nt_f32_to_f16(v);
-                if (c == 3U) {
+#if NT_SKELETAL_CHECKS
+                if (c == 3U && tol > 0.0F) {
                     const float d = nt_f16_to_f32(h) - v;
                     NT_ASSERT(d >= -tol && d <= tol && "skeletal_bank: FP16 translation quantization error exceeds fp16_tolerance");
                 }
+#endif
                 dst[((size_t)p * 12U) + ((size_t)r * 4U) + c] = h;
             }
         }
@@ -47,11 +52,10 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
     NT_ASSERT(desc->skeleton != NULL);
     NT_ASSERT(desc->binding != NULL);
     NT_ASSERT(desc->clips != NULL);
-    NT_ASSERT(desc->clip_storage != NULL);
     NT_ASSERT(desc->clip_count >= 1U);
     NT_ASSERT(desc->format == NT_TEXTURE_FORMAT_RGBA32F || desc->format == NT_TEXTURE_FORMAT_RGBA16F);
     if (desc->format == NT_TEXTURE_FORMAT_RGBA16F) {
-        NT_ASSERT(nt_skeletal_finite((double)desc->fp16_tolerance) && desc->fp16_tolerance > 0.0F && "skeletal_bank: RGBA16F requires finite fp16_tolerance > 0");
+        NT_ASSERT(nt_skeletal_finite((double)desc->fp16_tolerance) && desc->fp16_tolerance >= 0.0F && "skeletal_bank: RGBA16F fp16_tolerance must be finite and >= 0");
     }
 
     const nt_skeletal_skeleton_t *skel = desc->skeleton;
@@ -73,32 +77,23 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
     NT_ASSERT(texels_per_frame <= width && "skeletal_bank: frame wider than bank texture");
     const uint32_t fpr = width / texels_per_frame;
 
-    /* Pass 1: validate clips and populate clip_storage once as the single source of frame ranges. */
+    /* Pass 1: validate clips and compute total frames before allocating. */
     uint64_t frames_total = 0U;
     for (uint32_t c = 0U; c < desc->clip_count; ++c) {
         const nt_skeletal_clip_t *clip = desc->clips[c];
         NT_ASSERT(clip != NULL);
         NT_ASSERT(clip->rig_compat_id.value == skel->rig_compat_id.value && "skeletal_bank: clip rig_compat_id mismatch");
         NT_ASSERT(clip->joint_count == skel->joint_count && "skeletal_bank: clip joint_count mismatch");
-        NT_ASSERT(clip->base != NULL);
         NT_ASSERT(clip->sample_count >= 1U);
         NT_ASSERT(nt_skeletal_finite(clip->duration) && clip->duration >= 0.0);
         const bool has_rows = (clip->n_t | clip->n_q | clip->n_s) != 0U;
-        NT_ASSERT((!has_rows || (clip->sample_count >= 2U && clip->blocks != NULL)) && "skeletal_bank: sampled rows require sample_count >= 2 and blocks");
-        NT_ASSERT((clip->n_t == 0U || clip->t_joint != NULL) && (clip->n_q == 0U || clip->q_joint != NULL) && (clip->n_s == 0U || clip->s_joint != NULL) &&
-                  "skeletal_bank: sampled rows require joint index tables");
+        NT_ASSERT((!has_rows || clip->sample_count >= 2U) && "skeletal_bank: sampled rows require sample_count >= 2");
         /* Clips with no sampled rows are constant (matching nt_skeletal_sample) and store one frame. */
         const uint32_t stored = has_rows ? clip->sample_count : 1U;
         NT_ASSERT((stored == 1U || clip->duration > 0.0) && "skeletal_bank: sampled clip requires valid duration > 0");
         const double inv_step = (stored > 1U) ? ((double)(stored - 1U) / clip->duration) : 0.0;
         NT_ASSERT((stored == 1U || nt_skeletal_finite(inv_step)) && "skeletal_bank: sampled clip requires valid duration > 0");
         NT_ASSERT(frames_total + (uint64_t)stored <= UINT32_MAX && "skeletal_bank: total frames exceed uint32");
-        desc->clip_storage[c] = (nt_skeletal_bank_clip_t){
-            .duration = clip->duration,
-            .inv_step = inv_step,
-            .sample_count = stored,
-            .first_frame = (uint32_t)frames_total,
-        };
         frames_total += (uint64_t)stored;
     }
 
@@ -115,12 +110,30 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
     const uint64_t total_bytes = staging_bytes + local_bytes + model_bytes + palette_bytes;
     NT_ASSERT(total_bytes <= (uint64_t)SIZE_MAX && "skeletal_bank: bake workspace overflows size_t");
 
-    /* Destroy any previous texture/husk before allocating new GPU storage. */
+    /* Allocate and populate the bank-owned clip table after all preconditions pass. */
+    nt_skeletal_bank_clip_t *new_clips = (nt_skeletal_bank_clip_t *)calloc(desc->clip_count, sizeof(*new_clips));
+    NT_ASSERT(new_clips != NULL && "skeletal_bank: clip table allocation failed");
+    uint32_t frame_cursor = 0U;
+    for (uint32_t c = 0U; c < desc->clip_count; ++c) {
+        const nt_skeletal_clip_t *clip = desc->clips[c];
+        const bool has_rows = (clip->n_t | clip->n_q | clip->n_s) != 0U;
+        const uint32_t stored = has_rows ? clip->sample_count : 1U;
+        new_clips[c] = (nt_skeletal_bank_clip_t){
+            .duration = clip->duration,
+            .inv_step = (stored > 1U) ? ((double)(stored - 1U) / clip->duration) : 0.0,
+            .sample_count = stored,
+            .first_frame = frame_cursor,
+        };
+        frame_cursor += stored;
+    }
+
+    /* Destroy any previous texture/husk and clip table before allocating new GPU storage. */
     if (bank->texture.id != 0U) {
         nt_gfx_destroy_texture(bank->texture);
     }
+    free(bank->clips);
 
-    /* Pass 2: bake frames directly from the populated clip_storage ranges. */
+    /* Pass 2: bake frames directly from the populated clip table. */
     nt_texture_t tex = {0};
     if (!g_nt_gfx.context_lost) {
         /* Single zeroed allocation keeps unused row tails deterministic and frees in one call. */
@@ -134,7 +147,7 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
 
         for (uint32_t c = 0U; c < desc->clip_count; ++c) {
             const nt_skeletal_clip_t *clip = desc->clips[c];
-            const nt_skeletal_bank_clip_t *entry = &desc->clip_storage[c];
+            const nt_skeletal_bank_clip_t *entry = &new_clips[c];
             for (uint32_t i = 0U; i < entry->sample_count; ++i) {
                 double time = 0.0;
                 if (entry->sample_count > 1U) {
@@ -176,7 +189,7 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
     }
 
     *bank = (nt_skeletal_bank_t){
-        .clips = desc->clip_storage,
+        .clips = new_clips,
         .clip_count = desc->clip_count,
         .frame_count = (uint32_t)frames_total,
         .texture = tex,
@@ -193,6 +206,7 @@ void nt_skeletal_bank_shutdown(nt_skeletal_bank_t *bank) {
         NT_ASSERT(g_nt_gfx.initialized && "nt_skeletal_bank_shutdown: call before nt_gfx_shutdown while texture is valid");
         nt_gfx_destroy_texture(bank->texture);
     }
+    free(bank->clips);
     memset(bank, 0, sizeof(*bank));
 }
 // #endregion

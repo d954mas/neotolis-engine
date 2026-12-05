@@ -84,7 +84,7 @@ void skeletal_rig_asymmetric(skeletal_rig_t *out) {
     out->skel.joint_id = out->joint_id;
     out->skel.rest = out->rest;
     out->skel.joint_count = SKELETAL_RIG_JOINT_COUNT;
-    out->skel.rig_compat_id = nt_skeletal_rig_compat_id(&out->skel, out->rig_scratch, (uint32_t)sizeof(out->rig_scratch));
+    out->skel.rig_compat_id = nt_skeletal_rig_compat_id(&out->skel);
 }
 
 /* cglm reference path: the kernels under test must never be verified against

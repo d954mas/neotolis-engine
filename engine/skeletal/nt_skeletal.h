@@ -305,46 +305,20 @@ void nt_skeletal_mix(const nt_skeletal_mix_input_t *inputs, uint32_t input_count
 void nt_skeletal_override(const nt_skeletal_trs_t *base, const nt_skeletal_trs_t *top, const float *mask, float alpha, uint16_t joint_count, nt_skeletal_trs_t *out);
 // #endregion
 
-// #region tracks
-/* Playback state of one clip assignment, owned by the game in a fixed-capacity
- * array. The engine has no player object: assign, release and crossfade ramps
- * are field writes in game code, and this struct holds no clip, pose, resource
- * or GPU pointer; which clip a track plays and how much it weighs are the
- * game's own records. duration is fixed for the assignment and is the clip's,
- * so the clock needs no clip view. */
-typedef struct {
-    double time;     /* seconds in [0, duration] */
-    double duration; /* seconds, >= 0; 0 is a static pose */
-    float speed;     /* time scale, may be negative; 0 pauses */
-    uint32_t flags;  /* NT_SKELETAL_TRACK_* */
-} nt_skeletal_track_t;
-
-/* Slot is in use. Occupancy is not gain: a gain-0 track keeps its cycle
- * synchronized, and only the game releases a slot. */
-#define NT_SKELETAL_TRACK_OCCUPIED (1U << 0)
-/* Time wraps into [0, duration) instead of clamping to [0, duration]. */
-#define NT_SKELETAL_TRACK_LOOPING (1U << 1)
-
-/* Advances the clock of every occupied track by speed * dt and nothing else:
- * no callback, no event, no clip access. A finite dt >= 0 is asserted, and for
- * every occupied track a duration >= 0, a finite speed and a cycle count inside
- * the int64 range. */
-void nt_skeletal_tracks_advance(nt_skeletal_track_t *tracks, uint32_t count, double dt);
+// #region clock
+/* Advances playback time by delta (typically speed * dt, may be negative).
+ * duration == 0 returns 0. Looping wraps into [0, duration); non-looping
+ * clamps to [0, duration]. Asserts finite time, finite duration >= 0, finite
+ * delta, and a wrapped cycle count inside the int64 range. */
+double nt_skeletal_advance_time(double time, double duration, double delta, bool looping);
 // #endregion
 
-/* Bytes the rig identity hashes over: 8 header + 46 per joint. */
-#define NT_SKELETAL_RIG_ID_BYTES(joint_count) (8U + (46U * (uint32_t)(joint_count)))
-
-/* rig_compat_id of the skeleton: hash64 over the canonical little-endian byte
- * schema (tag "NRIG", schema version, convention id, joint count, then per
- * joint in index order the stable id, the parent index and the rest TRS as
- * canonical binary32). scratch is caller storage of at least
- * NT_SKELETAL_RIG_ID_BYTES(skel->joint_count) bytes (asserted); the function writes
- * the schema into it and retains no pointer. 46 B per joint is 3 MB at
- * UINT16_MAX joints, so the scratch belongs on the heap or in a sized pool,
- * never on the WASM stack or in the frame scratch arena. Activation/build time
- * only, never a frame operation. Ignores skel->rig_compat_id, which is the
- * output slot this value fills. */
-nt_hash64_t nt_skeletal_rig_compat_id(const nt_skeletal_skeleton_t *skel, void *scratch, uint32_t scratch_size);
+/* rig_compat_id of the skeleton: streaming hash64 over the canonical
+ * little-endian byte schema (tag "NRIG", schema version, convention id, joint
+ * count, then per joint in index order the stable id, the parent index and the
+ * rest TRS as canonical binary32). Zero heap, fixed 46 B stack buffer.
+ * Activation/build time only, never a frame operation. Ignores
+ * skel->rig_compat_id, which is the output slot this value fills. */
+nt_hash64_t nt_skeletal_rig_compat_id(const nt_skeletal_skeleton_t *skel);
 
 #endif /* NT_SKELETAL_H */

@@ -299,7 +299,7 @@ void test_rig_compat_id_matches_the_hand_written_schema(void) {
     nt_builder_rig_t rig;
     import_fixture_rig(&scene, &rig);
 
-    uint8_t expected[NT_SKELETAL_RIG_ID_BYTES(RIG_JOINT_COUNT)];
+    uint8_t expected[8U + (46U * RIG_JOINT_COUNT)];
     uint32_t off = 0;
     off = rig_put_u8(expected, off, (uint8_t)'N');
     off = rig_put_u8(expected, off, (uint8_t)'R');

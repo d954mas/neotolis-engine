@@ -280,9 +280,13 @@ and all AUX resolve/post-resolve passes complete. Requested resources do not ret
 bytes passed to `nt_resource_parse_pack` remain borrowed until unmount or
 shutdown and are never evicted by the registry.
 
-Explicit unmount deactivates canonical runtime objects once and releases their
-asset records and pack data. Owned per-slot auxiliary data is updated or cleaned
-up by the next resolve, or cleaned up during shutdown.
+Explicit unmount deactivates canonical runtime objects once, immediately clears
+`runtime_handle` and `resolve_asset_idx` on any resource slot whose published
+winner belonged to the unmounted pack (resetting its state to `REGISTERED` and
+bumping `publication_epoch` so `nt_resource_is_ready()` immediately returns
+false before the next `nt_resource_step()`), and releases their asset records
+and pack data. Owned per-slot auxiliary data is updated or cleaned up by the
+next resolve, or cleaned up during shutdown.
 
 `nt_blob` owns a fixed-capacity generational pool independent of the registry.
 The game calls `nt_blob_init(max_blobs)` and registers `nt_blob_activate` /
@@ -333,8 +337,7 @@ sources inside their restore entry points. Until those links finish (at startup 
 after a restore), shape flush drops its queued shapes and `nt_postfx_blur_gaussian`
 validates its pass, records nothing and returns false, leaving `dest` unwritten. A loss during a restore latches in
 gfx, and the next context restore calls the entry points again; owners keep no
-retry state. `nt_mesh_renderer` (either target),
-`nt_sprite_renderer`, and `nt_text_renderer` borrow game material programs:
+retry state. `nt_mesh_renderer`, `nt_sprite_renderer`, and `nt_text_renderer` borrow game material programs:
 the game relinks them. The
 mesh, sprite and text renderers have no restore entry point: they
 own no buffer, they ask gfx for their pipelines again (the loss freed them), the sprite and text vertex-input
@@ -345,7 +348,7 @@ Frame storage needs no game restore: the `nt_gfx_begin_frame` that restores the
 context makes new frame buffers, and that frame's allocations reach them.
 Draw entry points that check handles before gfx (`nt_mesh_renderer_draw`,
 `nt_mesh_renderer_draw_skinned`, `nt_mesh_renderer_draw_list`,
-`nt_skinned_mesh_renderer_draw_list`, `nt_postfx_blur_gaussian`) return at
+`nt_postfx_blur_gaussian`) return at
 once while `g_nt_gfx.context_lost`, so a game may keep calling them through a loss,
 including after a restore that met a second loss and left handles 0.
 `nt_sprite_renderer_set_material` accepts a material whose relink met that loss;
