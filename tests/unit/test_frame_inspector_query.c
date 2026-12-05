@@ -411,6 +411,41 @@ static void test_compare_names_groups_only_one_frame_has(void) {
     assert_holds(text, "\n- @200    -       ");
 }
 
+/* A payload reference prints as offset+bytes:hash and compares by size and hash, not by where it sits. */
+static void test_payload_refs_print_and_compare_by_content(void) {
+    static const char *const k_ref[3] = {"0+12:00000000000000ab", "40+12:00000000000000ab", "40+12:00000000000000ac"};
+    fi_file_t file[3] = {{0}};
+    for (uint32_t k = 0; k < 3U; k++) {
+        char text[512];
+        const int len = snprintf(text, sizeof(text),
+                                 "ntcapture 6\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=1 bytes=64\n0 OP op=CREATE obj=PROGRAM:65537\n"
+                                 "1 DEFINITION op=CREATE obj=PROGRAM:65537 link=@0 slot=1 vertex_glsl=%s fragment_glsl=%s\n",
+                                 k_ref[k], k_ref[k]);
+        char *owned = (char *)malloc((size_t)len);
+        TEST_ASSERT_NOT_NULL(owned);
+        memcpy(owned, text, (size_t)len);
+        fi_file_load(&file[k], "payload", owned, (size_t)len);
+        TEST_ASSERT_NULL(file[k].frames[0].error);
+    }
+    fi_session_t session = {.files = &file[1], .file_count = 1};
+    s_out.len = 0;
+    TEST_ASSERT_TRUE(fi_query(&session, "record @1", &s_out));
+    assert_holds(s_out.text, "vertex_glsl=40+12:00000000000000ab fragment_glsl=40+12:00000000000000ab");
+    for (uint32_t k = 1; k < 3U; k++) {
+        fi_diff_t d;
+        fi_diff(&file[0].frames[0], &file[k].frames[0], &d);
+        uint32_t differ = 0;
+        for (uint32_t g = 0; g < d.group_count; g++) {
+            differ += d.group[g].differ;
+        }
+        TEST_ASSERT_EQUAL_UINT32(k == 1 ? 0U : 1U, differ);
+        fi_diff_free(&d);
+    }
+    for (uint32_t k = 0; k < 3U; k++) {
+        fi_file_close(&file[k]);
+    }
+}
+
 /* A labeled handle shows kind, label and number as one token: a space or control byte shows escaped, and a label
  * too long for the alias is cut on a whole escape, never into the number. */
 static void test_aliases_show_labels(void) {
@@ -556,6 +591,7 @@ int main(void) {
     RUN_TEST(test_native_and_web_align);
     RUN_TEST(test_compare_names_groups_only_one_frame_has);
     RUN_TEST(test_aliases_show_labels);
+    RUN_TEST(test_payload_refs_print_and_compare_by_content);
     RUN_TEST(test_hashes_print_their_names);
     RUN_TEST(test_rows_decode_captured_values);
     RUN_TEST(test_state_of_a_gl_call_is_its_request_state);

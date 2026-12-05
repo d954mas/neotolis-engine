@@ -1186,11 +1186,13 @@ mode without capacity asserts. `capture_string_capacity` sets the string bytes o
 (labels and note text, see "Capture strings and object labels"); it is nonzero exactly when
 `capture_capacity` is. Capture-OFF builds ignore both fields. Init reserves two halves of
 records and two of string bytes in one allocation: one half of each holds the last finished
-frame while the other records. There is no growth or allocation while recording. Each pointer-free POD
+frame while the other records. There is no growth or allocation while recording, apart from the copy of
+its source each `nt_gfx_make_shader` keeps for replay runs. Each pointer-free POD
 event is 104 bytes, including padding; 16384 records per frame reserve 3.25 MiB, plus
 twice `capture_string_capacity`. Gfx
 records keep `operation`, `object_kind`, `result` and `arg_count` in one byte each.
-Other storage consists of fixed control state and counter snapshots.
+Other storage consists of fixed control state, counter snapshots and, for replay runs, a
+source pointer per shader slot and two per program slot.
 All record bytes are initialized before publication. A recorded frame starts at
 the begin_frame that opens it and first snapshots
 inherited state, including one definition per live resource (plus
@@ -1216,9 +1218,10 @@ define. `nt_gfx_capture_replay_begin(storage, capacity)` makes every frame from 
 begin_frame a replay frame until `nt_gfx_capture_replay_end`, which makes the replay frame
 recording at the call the run's last (with none opened yet, the run records nothing and
 `storage` is free on return). The caller counts frames: for N frames it ends the run while
-the Nth records. A run's frames absorb trace requests (a request made while a run is active
-records nothing more, even in the run's last frame) and continuous mode; after the run,
-continuous mode records trace frames again. Storage is bytes of any alignment. Begin asserts
+the Nth records. A request asks for the next frame in a run too: a replay frame meets it,
+and one made in the run's last frame records the frame after it as a trace frame. Replay
+frames absorb continuous mode; after the run, continuous mode records trace frames again.
+Storage is bytes of any alignment. Begin asserts
 without capture capacity, with NULL storage, and while a run is active or its last frame
 records; end asserts without an active run.
 
@@ -1531,7 +1534,9 @@ counter <name>=<n>                       (one line per nonzero counter)
   hashed with `nt_hash32_str`. The parser reads either form: a quoted name sets the field to
   its `nt_hash32` and stays in the parsed strings, after the record strings, so a record
   string keeps its offset and a reader names the hash from the frame's own strings.
-- `payload series=` is the view's `series`, 0 outside a replay run.
+- `payload series=` is the view's `series`, 0 outside a replay run. The parser rejects a
+  document whose `bytes=` is above 0 with `series` 0, or whose `series` is above its frame's
+  sequence.
 - A payload reference (`vertex_glsl`, `fragment_glsl`) prints as `<offset>+<bytes>:<hash>`:
   bytes `[offset, offset + bytes)` of the run's payload and their XXH64 as 16 lowercase hex
   digits. It is omitted when all zero; one that prints has `bytes` above 0 and ends inside
@@ -1601,7 +1606,7 @@ every changed value and note string whole, and a record only one side wrote as i
 change to its row with `...`. Three or more changed requests of one operation that differ alike (only integer
 fields of the request, by the same signed amounts, and the same result, merge break and GL-call changes; a
 request whose only change is its result, merge break or GL calls too), with only same requests between them, print as one line
-(`~ 17 requests: first +6`): one draw's count shifts the offset of every later draw in the frame stream. Handles compare as aliases: an object's kind, label and number
+(`~ 17 requests: first +6`): one draw's count shifts the offset of every later draw in the frame stream. Payload references compare by size and hash, not by where they sit. Handles compare as aliases: an object's kind, label and number
 among the frame's objects of that kind and label, counted by first use in the frame's work, then in the
 snapshot (`vi/mesh#3`, unlabeled `vi#3`); samplers and instance layouts, shared by content, take it as their label
 (`smp/linear_mip_linear_repeat#1`, `layout/44B:1-4~ac44#1`: stride and locations, then a hash of the attributes'
