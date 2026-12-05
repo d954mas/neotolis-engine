@@ -49,8 +49,9 @@ def undef_symbols(nm: str, archive: str) -> set[str]:
     return syms
 
 
-def undef_symbols_by_member(nm: str, archive: str) -> dict[str, set[str]]:
-    out = run([nm, "--no-llvm-bc", "--undefined-only", "--extern-only", archive])
+def symbols_by_member(nm: str, archive: str, defined: bool) -> dict[str, set[str]]:
+    flag = "--defined-only" if defined else "--undefined-only"
+    out = run([nm, "--no-llvm-bc", flag, "--extern-only", archive])
     members: dict[str, set[str]] = {}
     current = None
     for line in out.splitlines():
@@ -63,9 +64,20 @@ def undef_symbols_by_member(nm: str, archive: str) -> dict[str, set[str]]:
         if current is None:
             continue
         parts = stripped.split()
-        if len(parts) >= 2 and parts[0] in ("U", "w"):
+        if defined:
+            if len(parts) >= 3 and parts[1] not in ("U", "w"):
+                members[current].add(normalize_symbol(parts[-1]))
+        elif len(parts) >= 2 and parts[0] in ("U", "w"):
             members[current].add(normalize_symbol(parts[-1]))
     return members
+
+
+def undef_symbols_by_member(nm: str, archive: str) -> dict[str, set[str]]:
+    return symbols_by_member(nm, archive, defined=False)
+
+
+def defined_symbols_by_member(nm: str, archive: str) -> dict[str, set[str]]:
+    return symbols_by_member(nm, archive, defined=True)
 
 
 def main():
@@ -127,6 +139,7 @@ def main():
                     "nt_skeletal_assets_activate_clip",
                     "nt_skeletal_assets_deactivate",
                     "nt_skeletal_assets_skeleton",
+                    "nt_skeletal_assets_clip",
                     "nt_mesh_renderer_draw_skinned",
                 } <= names
                 assert not any(n.startswith("nt_skeletal_bank_") for n in names)
@@ -143,6 +156,7 @@ def main():
                     "nt_skeletal_assets_activate_clip",
                     "nt_skeletal_assets_deactivate",
                     "nt_skeletal_assets_skeleton",
+                    "nt_skeletal_assets_clip",
                     "nt_mesh_renderer_draw_skinned",
                 } <= names
 
@@ -164,9 +178,22 @@ def main():
     assert len(archives) == 4, archives
     skel_refs = undef_symbols(args.nm, archives[0])
     gpu_members = undef_symbols_by_member(args.nm, archives[1])
+    gpu_defs_by_member = defined_symbols_by_member(args.nm, archives[1])
     assert {"nt_skeletal_gpu", "nt_skeletal_bank"} <= set(gpu_members), gpu_members
+    assert {"nt_skeletal_gpu", "nt_skeletal_bank"} <= set(gpu_defs_by_member), gpu_defs_by_member
     gpu_refs = gpu_members["nt_skeletal_gpu"]
     bank_refs = gpu_members["nt_skeletal_bank"]
+    gpu_defs = gpu_defs_by_member["nt_skeletal_gpu"]
+    bank_defs = gpu_defs_by_member["nt_skeletal_bank"]
+    assert not (gpu_refs & bank_defs), sorted(gpu_refs & bank_defs)
+    assert not (bank_refs & gpu_defs), sorted(bank_refs & gpu_defs)
+    mesh_members = undef_symbols_by_member(args.nm, archives[2])
+    mesh_defs_by_member = defined_symbols_by_member(args.nm, archives[2])
+    assert {"nt_mesh_renderer", "nt_mesh_renderer_draw_skinned"} <= set(mesh_members), mesh_members
+    assert {"nt_mesh_renderer", "nt_mesh_renderer_draw_skinned"} <= set(mesh_defs_by_member), mesh_defs_by_member
+    assert not (mesh_members["nt_mesh_renderer"] & mesh_defs_by_member["nt_mesh_renderer_draw_skinned"]), sorted(
+        mesh_members["nt_mesh_renderer"] & mesh_defs_by_member["nt_mesh_renderer_draw_skinned"]
+    )
     mesh_refs = undef_symbols(args.nm, archives[2])
     assets_refs = undef_symbols(args.nm, archives[3])
     # Positive controls: each archive/member must report expected external references.

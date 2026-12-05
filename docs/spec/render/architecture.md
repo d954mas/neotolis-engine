@@ -428,11 +428,12 @@ vertex input and records its draw, and the front-end drops the equal binds and
 merges the contiguous draws.
 
 The mesh renderer keeps no bind tracking: every run binds its pipeline and
-vertex input, and the front-end drops the equal ones. It skips only
-`nt_material_apply` between runs of one call that keep the material and the draw
-texture; a skinned deformation-only change applies again, and the front-end drops
-the unchanged params bind. Inside one call the pipeline follows from the material, so a program change is
-a material change. A core draw call applies its material every time.
+vertex input, and the front-end drops the equal ones. Inside `draw_list`, it
+skips `nt_material_apply` between runs that keep the material, since the
+pipeline follows from the material (a program change is a material change).
+Core draw calls (`nt_mesh_renderer_draw` and `nt_mesh_renderer_draw_skinned`)
+apply their material every time, and the front-end drops unchanged params/texture
+binds.
 Texture and sampler travel together in one `nt_gfx_texture_binding_t`; a material
 without an override selects the texture's asset default. At every material
 transition the renderer resolves the material's declared `nt_resource_t` texture

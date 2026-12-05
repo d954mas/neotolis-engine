@@ -10,7 +10,6 @@
 #include "nt_vertex_locations.h"
 #include "renderers/nt_mesh_renderer.h"
 #include "skeletal/nt_skeletal.h"
-#include "skeletal/nt_skeletal_bank.h"
 #include "skeletal/nt_skeletal_gpu.h"
 #include "transform_comp/nt_transform_comp.h"
 

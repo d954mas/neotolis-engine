@@ -344,6 +344,20 @@ void test_rig_compat_id_ignores_quaternion_sign(void) {
 /* The tie rule picks the FIRST maximum in x, y, z, w order, so a |z| == |w| tie
  * is decided by z's sign and w takes the flip. */
 void test_rig_compat_id_tie_break_follows_the_earlier_component(void) {
+    /* Expected canonical stream for joint 1 q = (0, 0, +0.70710678, -0.70710678):
+     * if w won the tie-break instead of z, bytes would encode (-z, +w) and hash differently. */
+    static const uint8_t expected[RIG_VECTOR_BYTES] = {
+        0x4E, 0x52, 0x49, 0x47, 0x01, 0x01, 0x02, 0x00,                                                 /* header */
+        0x11, 0x11, 0x11, 0x11, 0xFF, 0xFF,                                                             /* joint 0: id, parent */
+        0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x40, 0x40,                         /* t 1, 2, 3 */
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x3F, /* q 0, 0, 0, 1 */
+        0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x80, 0x3F,                         /* s 1, 1, 1 */
+        0x22, 0x22, 0x22, 0x22, 0x00, 0x00,                                                             /* joint 1: id, parent */
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3F,                         /* t 0, +0, 0.5 */
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF3, 0x04, 0x35, 0x3F, 0xF3, 0x04, 0x35, 0xBF, /* q 0, 0, +0.7071, -0.7071 */
+        0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x80, 0x3F,                         /* s 1, 1, 1 */
+    };
+
     vector_rig_t flipped;
     make_vector_rig(&flipped);
     flipped.rest[1].q[2] = -0.70710678F;
@@ -354,11 +368,9 @@ void test_rig_compat_id_tie_break_follows_the_earlier_component(void) {
     canonical.rest[1].q[2] = 0.70710678F;
     canonical.rest[1].q[3] = -0.70710678F;
 
-    TEST_ASSERT_EQUAL_HEX64(vector_rig_id(&canonical), vector_rig_id(&flipped));
-    /* Must differ from the (+z, +w) rig, proving w took the flip. */
-    vector_rig_t base;
-    make_vector_rig(&base);
-    TEST_ASSERT_NOT_EQUAL_UINT64(vector_rig_id(&base), vector_rig_id(&flipped));
+    const uint64_t expected_id = nt_hash64(expected, RIG_VECTOR_BYTES).value;
+    TEST_ASSERT_EQUAL_HEX64(expected_id, vector_rig_id(&flipped));
+    TEST_ASSERT_EQUAL_HEX64(expected_id, vector_rig_id(&canonical));
 }
 
 /* An identity quaternion written as (0, 0, 0, -1) is the same rotation; the -0

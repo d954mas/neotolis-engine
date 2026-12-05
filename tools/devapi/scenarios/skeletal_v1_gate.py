@@ -339,7 +339,12 @@ def run(client, out_dir):
     mix_cap = _capture_stage(client, output, "04_mixing")
     mix_restore = None
     if _webgl_lose_and_restore(client):
+        ntcap_mix = _record_one_frame(client)
+        mix_inst = _counter(ntcap_mix, "accepted.DRAW_INDEXED_INSTANCED")
+        if mix_inst < 6:
+            raise AssertionError(f"Mixing post-restore drew too few skinned submeshes: {mix_inst}")
         mix_restore = _capture_stage(client, output, "04_mixing_webgl_restored")
+        mix_restore["instanced_draws"] = mix_inst
     report["scenes"]["mixing"] = {"capture": mix_cap, "webgl_restore": mix_restore}
 
     # 5. Baked Crowd: R6 replacement bank swap (+Cheer -> 2x8 -> revert 2x7), entity respawn, hard switch, WebGL2 restore

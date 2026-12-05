@@ -45,14 +45,6 @@ void nt_skeletal_assets_init(uint16_t max_assets);
  * deactivate callback arriving after this call asserts. */
 void nt_skeletal_assets_shutdown(void);
 
-/* ---- Activators (registered by nt_skeletal_assets_init; exposed for direct tests) ---- */
-
-uint32_t nt_skeletal_assets_activate_skeleton(const uint8_t *data, uint32_t size);
-uint32_t nt_skeletal_assets_activate_skin_binding(const uint8_t *data, uint32_t size);
-uint32_t nt_skeletal_assets_activate_clip(const uint8_t *data, uint32_t size);
-/* Shared deactivator for all three skeletal asset types (one pool). */
-void nt_skeletal_assets_deactivate(uint32_t runtime_handle);
-
 /* ---- Views ----
  *
  * Returns NULL when the handle is invalid (id == 0) or not yet ready.
@@ -62,5 +54,16 @@ void nt_skeletal_assets_deactivate(uint32_t runtime_handle);
 const nt_skeletal_skeleton_t *nt_skeletal_assets_skeleton(nt_resource_t skeleton);
 const nt_skin_binding_t *nt_skeletal_assets_skin_binding(nt_resource_t binding);
 const nt_skeletal_clip_t *nt_skeletal_assets_clip(nt_resource_t clip);
+
+// #region test_access
+#ifdef NT_TEST_ACCESS
+/* Activators are registered internally by nt_skeletal_assets_init; exposed
+ * only under NT_TEST_ACCESS for direct wire-validation unit tests. */
+uint32_t nt_skeletal_assets_activate_skeleton(const uint8_t *data, uint32_t size);
+uint32_t nt_skeletal_assets_activate_skin_binding(const uint8_t *data, uint32_t size);
+uint32_t nt_skeletal_assets_activate_clip(const uint8_t *data, uint32_t size);
+void nt_skeletal_assets_deactivate(uint32_t runtime_handle);
+#endif /* NT_TEST_ACCESS */
+// #endregion
 
 #endif /* NT_SKELETAL_ASSETS_H */

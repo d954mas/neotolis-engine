@@ -800,15 +800,26 @@ void test_two_packs_share_one_skeleton(void) {
     const nt_resource_t rig = nt_resource_request(nt_builder_normalize_and_hash("rigs/hero.nskl"), NT_ASSET_SKELETON);
     const nt_resource_t run = nt_resource_request(nt_builder_normalize_and_hash("clips/run.nanm"), NT_ASSET_CLIP);
     const nt_resource_t walk = nt_resource_request(nt_builder_normalize_and_hash("clips/walk.nanm"), NT_ASSET_CLIP);
+    const nt_resource_t missing_bind = nt_resource_request(nt_builder_normalize_and_hash("skins/missing.nskn"), NT_ASSET_SKIN_BINDING);
     /* Invalid or not-yet-ready handles return NULL instead of trapping. */
     TEST_ASSERT_NULL(nt_skeletal_assets_skeleton((nt_resource_t){0}));
+    TEST_ASSERT_NULL(nt_skeletal_assets_skin_binding((nt_resource_t){0}));
+    TEST_ASSERT_NULL(nt_skeletal_assets_clip((nt_resource_t){0}));
     TEST_ASSERT_NULL(nt_skeletal_assets_skeleton(rig));
+    TEST_ASSERT_NULL(nt_skeletal_assets_skin_binding(missing_bind));
     TEST_ASSERT_NULL(nt_skeletal_assets_clip(walk));
     nt_resource_step();
 
     TEST_ASSERT_TRUE_MESSAGE(nt_resource_is_ready(rig), "skeleton ready");
     TEST_ASSERT_TRUE_MESSAGE(nt_resource_is_ready(run), "clip from pack A ready");
     TEST_ASSERT_TRUE_MESSAGE(nt_resource_is_ready(walk), "clip from pack B ready");
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
+    /* Non-zero handle of a different asset type (or invalid non-zero slot) asserts. */
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_assets_clip(rig));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_assets_skeleton(run));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_assets_skin_binding(rig));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_assets_skeleton((nt_resource_t){0xDEADBEEFU}));
+#endif
 
     const nt_skeletal_skeleton_t *skeleton = nt_skeletal_assets_skeleton(rig);
     const nt_skeletal_clip_t *clip_run = nt_skeletal_assets_clip(run);

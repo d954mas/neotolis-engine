@@ -11,7 +11,7 @@
 #include "mesh_comp/nt_mesh_comp.h"
 #include "renderers/nt_mesh_renderer.h"
 #include "resource/nt_resource.h"
-#include "skeletal/nt_deformation_binding.h"
+#include "skeletal/nt_skeletal_gpu.h"
 #include "test_helpers/nt_gfx_test_desc.h"
 #include "test_helpers/nt_skin_native_fixture.h"
 #include "transform_comp/nt_transform_comp.h"

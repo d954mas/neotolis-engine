@@ -305,6 +305,7 @@ void test_indexed_and_nonindexed_meshes_use_matching_draw_paths(void) {
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_draw_trace_at(1).num_indices);
 }
 
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
 void test_zero_and_destroyed_deformation_texture_assert(void) {
     nt_mesh_t mesh = make_mesh();
     nt_material_t material = make_material(nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1));
@@ -332,6 +333,7 @@ void test_skinned_mesh_stream_cannot_overlap_the_color_location(void) {
     NT_TEST_EXPECT_ASSERT(record_skinned_draw(NT_GFX_FRAME_VERTEX, mesh, material, texture, 1));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "share a location"));
 }
+#endif
 
 /* The core draws caller-packed skinned instances with no entity component and binds the
  * deformation as its draw texture; one allocation serves two passes and uploads once. */
@@ -496,8 +498,12 @@ void test_core_draw_appends_the_deformation_to_the_material_set(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id((nt_texture_t){.id = nt_resource_get(surface)}), nt_gfx_fake_bound_texture_at(0));
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(texture), nt_gfx_fake_bound_texture_at(1));
 
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
     NT_TEST_EXPECT_ASSERT(core_draw_frame(mesh, stale, texture));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "appears more than once"));
+#else
+    (void)stale;
+#endif
 }
 
 #if NT_GFX_CAPTURE_ENABLED
@@ -536,8 +542,10 @@ int main(void) {
     RUN_TEST(test_separate_frames_replay_supplied_texture_set);
     RUN_TEST(test_material_transition_reapplies_complete_surface_and_skin_set);
     RUN_TEST(test_indexed_and_nonindexed_meshes_use_matching_draw_paths);
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_zero_and_destroyed_deformation_texture_assert);
     RUN_TEST(test_skinned_mesh_stream_cannot_overlap_the_color_location);
+#endif
     RUN_TEST(test_core_draw_binds_the_deformation_draw_texture_across_passes);
     RUN_TEST(test_skinned_draws_route_to_their_stream);
     RUN_TEST(test_skinned_vertex_input_versions_per_stream);

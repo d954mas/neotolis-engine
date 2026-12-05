@@ -381,10 +381,12 @@ static void resource_resolve_pass(void) {
             tmp->post_resolve_pending = 1;
         }
 
+        bool aux_cleaned = false;
         if (!next_has_real_winner && slot->user_data != NULL) {
             entry->on_cleanup(slot->user_data);
             slot->user_data = NULL;
             slot->user_data_asset_idx = UINT16_MAX;
+            aux_cleaned = true;
         }
 
         uint8_t next_state = tmp->scan_state;
@@ -394,7 +396,7 @@ static void resource_resolve_pass(void) {
             next_state = NT_ASSET_STATE_LOADING;
         }
 
-        const bool publication_changed = next_asset_idx != slot->resolve_asset_idx || next_handle != slot->runtime_handle || next_state != slot->state || needs_aux_sync;
+        const bool publication_changed = next_asset_idx != slot->resolve_asset_idx || next_handle != slot->runtime_handle || next_state != slot->state || needs_aux_sync || aux_cleaned;
 
         slot->resolve_asset_idx = next_has_real_winner ? next_asset_idx : UINT16_MAX;
         slot->runtime_handle = next_handle;
@@ -1553,6 +1555,30 @@ void nt_resource_invalidate(uint8_t asset_type) {
         schedule_pack_redownload_if_needed(&s_resource.packs[meta->pack_index]);
         meta->state = NT_ASSET_STATE_REGISTERED;
         meta->runtime_handle = 0;
+    }
+
+    /* Pass 2: Clear published slots whose winning owner was invalidated so no
+     * caller observes a deactivated runtime handle before the next step. */
+    bool cleared = false;
+    for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
+        NtResourceSlot *slot = &s_resource.slots[si];
+        if (slot->asset_type != asset_type || slot->resolve_asset_idx >= s_resource.asset_hwm) {
+            continue;
+        }
+        const NtAssetMeta *winner = &s_resource.assets[slot->resolve_asset_idx];
+        const NtAssetMeta *owner = &s_resource.assets[winner->owner_asset];
+        if (owner->state == NT_ASSET_STATE_READY) {
+            continue;
+        }
+        slot->resolve_asset_idx = UINT16_MAX;
+        if (slot->runtime_handle != 0 || slot->state != NT_ASSET_STATE_REGISTERED) {
+            slot->runtime_handle = 0;
+            slot->state = NT_ASSET_STATE_REGISTERED;
+            cleared = true;
+        }
+    }
+    if (cleared) {
+        resource_bump_publication_epoch();
     }
 
     s_resource.needs_resolve = true;

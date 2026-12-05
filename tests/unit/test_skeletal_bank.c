@@ -9,7 +9,7 @@
 #include "graphics/nt_gfx.h"
 #include "nt_half.h"
 #include "skeletal/nt_skeletal.h"
-#include "skeletal/nt_skeletal_bank.h"
+#include "skeletal/nt_skeletal_gpu.h"
 #include "unity.h"
 
 /* FP16 death tests longjmp out of pack_frame_fp16 while transient bake work is live on heap. */
@@ -383,7 +383,7 @@ static void test_bake_fp16_matches_nt_half_bits_zeros_tail_and_checks_translatio
     nt_skeletal_bank_t bank = {0};
     nt_skeletal_bank_desc_t desc = nt_skeletal_bank_desc_defaults();
     TEST_ASSERT_EQUAL(NT_TEXTURE_FORMAT_RGBA16F, desc.format);
-    TEST_ASSERT_TRUE(desc.fp16_tolerance == 0.0F);
+    TEST_ASSERT_TRUE(desc.fp16_tolerance == 0.005F);
     desc.skeleton = &skel;
     desc.binding = &bind;
     desc.clips = clips;
@@ -792,6 +792,30 @@ static void test_bake_asserts_on_rig_id_joint_count_and_bad_clip_shapes(void) {
     bad_clip.duration = 0.0;
     expect_bake_assert(&bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = bad_clips, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 12U},
                        "valid duration");
+
+    /* Malformed clip pointers must assert upfront in Pass 1 even when context_lost skips Pass 2,
+     * and must not mutate an already-baked bank. */
+    nt_skeletal_bank_bake(&bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = one, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 12U});
+    const nt_texture_t prev_tex = bank.texture;
+    const nt_skeletal_bank_clip_t *prev_clips = bank.clips;
+
+    bad_clip = c0;
+    bad_clip.base = NULL;
+    expect_bake_assert(&bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = bad_clips, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 12U}, "base pose");
+    TEST_ASSERT_EQUAL_UINT32(prev_tex.id, bank.texture.id);
+    TEST_ASSERT_EQUAL_PTR(prev_clips, bank.clips);
+
+    nt_gfx_fake_set_context_lost(true);
+    next_frame();
+    bad_clip = c0;
+    bad_clip.blocks = NULL;
+    expect_bake_assert(&bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = bad_clips, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 12U}, "blocks");
+    bad_clip = c0;
+    bad_clip.t_joint = NULL;
+    expect_bake_assert(&bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = bad_clips, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 12U}, "t_joint");
+    nt_gfx_fake_set_context_lost(false);
+    next_frame();
+    nt_skeletal_bank_shutdown(&bank);
 }
 
 static void test_bake_asserts_on_bad_desc_tolerance_and_gfx_order(void) {
@@ -842,6 +866,13 @@ static void test_bake_fp16_asserts_on_linear_negative_overflow_and_per_axis_tole
     test_lsan_begin_death();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_bank_bake(
         &bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = huge_clips, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 1.0F}));
+    test_lsan_end_death();
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "65504"));
+
+    /* Overflow > 65504 asserts unconditionally even when fp16_tolerance == 0.0F disables the error check. */
+    test_lsan_begin_death();
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_bank_bake(
+        &bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = huge_clips, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 12U, .fp16_tolerance = 0.0F}));
     test_lsan_end_death();
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "65504"));
 

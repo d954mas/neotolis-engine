@@ -9,7 +9,7 @@
 #include "pool/nt_pool.h"
 #include "resource/nt_resource.h"
 #include "skeletal/nt_skeletal_assets.h"
-#include "skeletal/nt_skeletal_bank.h"
+#include "skeletal/nt_skeletal_gpu.h"
 #include "time/nt_time.h"
 
 int main(void) {

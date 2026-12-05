@@ -6,7 +6,6 @@
 nt_add_module(nt_skeletal LOG_DOMAIN "skeletal"
     nt_skeletal.c
     nt_skeletal.h
-    nt_skeletal_mat34.h
 )
 target_link_libraries(nt_skeletal PUBLIC nt_core nt_hash)
 # The clip decoder reads the NANM wire format.
@@ -29,12 +28,9 @@ target_link_libraries(nt_skeletal_assets PUBLIC nt_skeletal nt_resource)
 target_link_libraries(nt_skeletal_assets PRIVATE nt_pool nt_shared)
 
 nt_add_module(nt_skeletal_gpu LOG_DOMAIN "skeletal_gpu"
-    nt_deformation_binding.h
     nt_skeletal_gpu.c
     nt_skeletal_gpu.h
     nt_skeletal_bank.c
-    nt_skeletal_bank.h
-    nt_skeletal_mat34.h
 )
 target_link_libraries(nt_skeletal_gpu PUBLIC nt_core nt_skeletal nt_gfx_interface)
 target_link_libraries(nt_skeletal_gpu PRIVATE nt_half)

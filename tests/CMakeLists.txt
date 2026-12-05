@@ -27,7 +27,7 @@ if(NOT EMSCRIPTEN)
     add_compile_definitions(NT_TEST_ACCESS)
     set(NT_TEST_ACCESS_LIBS
         nt_atlas nt_ui nt_ui_rich nt_gfx nt_gfx_fake nt_font nt_text_renderer
-        nt_resource nt_sprite_renderer nt_mesh_renderer nt_debug_overlay
+        nt_resource nt_skeletal_assets nt_sprite_renderer nt_mesh_renderer nt_debug_overlay
         nt_shape_renderer nt_postfx_blur nt_memory nt_metrics
         nt_builder
     )
@@ -1775,6 +1775,10 @@ add_executable(test_skeletal_decode unit/test_skeletal_decode.c unit/test_helper
 target_include_directories(test_skeletal_decode PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit" "${CMAKE_SOURCE_DIR}/shared/include")
 target_link_libraries(test_skeletal_decode PRIVATE nt_skeletal_assets nt_resource nt_skeletal nt_hash nt_http_stub nt_log_stub unity)
 if(EMSCRIPTEN)
+    if(TARGET nt_skeletal_assets)
+        target_compile_definitions(nt_skeletal_assets PRIVATE NT_TEST_ACCESS)
+    endif()
+    target_compile_definitions(test_skeletal_decode PRIVATE NT_TEST_ACCESS)
     nt_set_warning_flags(test_skeletal_decode)
     nt_set_sanitizer_flags(test_skeletal_decode)
     set_target_properties(test_skeletal_decode PROPERTIES

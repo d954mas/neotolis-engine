@@ -378,6 +378,10 @@ void test_a_looping_clock_restarts_when_the_residue_lands_on_the_duration(void) 
         TEST_ASSERT_TRUE_MESSAGE(t >= 0.0 && t < 0.35, "a looping clock stays inside [0, duration)");
     }
     TEST_ASSERT_TRUE_MESSAGE(t == 0.0, "the residue of a full reverse cycle restarts the cycle at 0");
+    /* duration == 0 returns 0 even when looping, and a sub-ulp negative wrap snaps to 0 instead of returning duration. */
+    TEST_ASSERT_TRUE_MESSAGE(nt_skeletal_advance_time(0.25, 0.0, 0.5, true) == 0.0, "looping duration == 0 returns 0");
+    const double tiny_neg = nt_skeletal_advance_time(0.0, 1.0, -1e-20, true);
+    TEST_ASSERT_TRUE_MESSAGE(tiny_neg >= 0.0 && tiny_neg < 1.0, "sub-ulp negative wrap stays in [0, duration)");
 }
 
 /* ---- Contracts ---- */
@@ -422,10 +426,19 @@ void test_advance_time_traps_on_negative_duration(void) {
 void test_advance_time_traps_on_non_finite_inputs(void) {
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time((double)NAN, 1.0, 0.5, true));
     ASSERT_TRAPPED_ON("nt_skeletal_finite(time)");
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, (double)NAN, 0.5, true));
+    ASSERT_TRAPPED_ON("nt_skeletal_finite(duration)");
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, (double)INFINITY, 0.5, true));
+    ASSERT_TRAPPED_ON("nt_skeletal_finite(duration)");
+}
+
+void test_advance_time_traps_on_non_finite_delta_and_cycle_overflow(void) {
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, 1.0, (double)INFINITY, true));
     ASSERT_TRAPPED_ON("nt_skeletal_finite(delta)");
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, 1.0, (double)NAN, true));
     ASSERT_TRAPPED_ON("nt_skeletal_finite(delta)");
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, 1e-20, 1.0, true));
+    ASSERT_TRAPPED_ON("cycles");
 }
 #endif
 
@@ -455,6 +468,7 @@ int main(void) {
     RUN_TEST(test_sample_traps_on_a_row_without_a_grid);
     RUN_TEST(test_advance_time_traps_on_negative_duration);
     RUN_TEST(test_advance_time_traps_on_non_finite_inputs);
+    RUN_TEST(test_advance_time_traps_on_non_finite_delta_and_cycle_overflow);
 #endif
     return UNITY_END();
 }

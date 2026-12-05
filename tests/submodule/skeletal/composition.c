@@ -26,12 +26,11 @@
 #if NT_SKEL_COMP_MODE >= 1
 #include "skeletal/nt_skeletal.h"
 #endif
-#if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
-#include "skeletal/nt_skeletal_assets.h"
+#if NT_SKEL_COMP_MODE >= 2
 #include "skeletal/nt_skeletal_gpu.h"
 #endif
-#if NT_SKEL_COMP_MODE == 3 || NT_SKEL_COMP_MODE == 4
-#include "skeletal/nt_skeletal_bank.h"
+#if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
+#include "skeletal/nt_skeletal_assets.h"
 #endif
 
 static volatile float s_checksum;
@@ -55,16 +54,10 @@ typedef void (*draw_skinned_fn)(nt_mesh_t, nt_material_t, nt_texture_t, nt_insta
 static draw_skinned_fn volatile s_draw_skinned_direct = nt_mesh_renderer_draw_skinned;
 #endif
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
-typedef uint32_t (*act_fn)(const uint8_t *, uint32_t);
-typedef void (*deact_fn)(uint32_t);
 typedef const nt_skeletal_skeleton_t *(*view_skel_fn)(nt_resource_t);
 typedef const nt_skin_binding_t *(*view_skin_fn)(nt_resource_t);
 typedef const nt_skeletal_clip_t *(*view_clip_fn)(nt_resource_t);
 typedef void (*gpu_op_fn)(nt_skeletal_gpu_t *);
-static act_fn volatile s_act_skel = nt_skeletal_assets_activate_skeleton;
-static act_fn volatile s_act_skin = nt_skeletal_assets_activate_skin_binding;
-static act_fn volatile s_act_clip = nt_skeletal_assets_activate_clip;
-static deact_fn volatile s_deact = nt_skeletal_assets_deactivate;
 static view_skel_fn volatile s_view_skel = nt_skeletal_assets_skeleton;
 static view_skin_fn volatile s_view_skin = nt_skeletal_assets_skin_binding;
 static view_clip_fn volatile s_view_clip = nt_skeletal_assets_clip;
@@ -206,7 +199,7 @@ int main(int argc, char **argv) {
     (void)nt_gfx_make_instance_layout(&nt_skinned_mesh_instance_layout);
 #endif
 #if NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4
-    if (s_act_skel == NULL || s_act_skin == NULL || s_act_clip == NULL || s_deact == NULL || s_view_skel == NULL || s_view_skin == NULL || s_view_clip == NULL || s_gpu_restore == NULL) {
+    if (s_view_skel == NULL || s_view_skin == NULL || s_view_clip == NULL || s_gpu_restore == NULL) {
         return 3;
     }
     nt_skeletal_assets_init(4U);

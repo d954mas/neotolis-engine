@@ -236,8 +236,8 @@ an offscreen `512×512` `DEPTH24`-only `nt_render_target_t` using a single
 skinned depth material (`skinned.vert` + depth fragment shader, 0 surface
 textures — collapsing alternating materials to 1 draw), and Pass 2 renders the
 Color pass on the left half of the stage plus a linearized depth-texture
-preview quad on the right half, reading the exact same `skin_comp` bindings
-with zero extra palette uploads (`glTexSubImage2D = 1`). Per-pass counters show
+preview quad on the right half, reading the exact same prepared deformation bindings
+and packed instance slice with zero extra palette uploads (`glTexSubImage2D = 1`). Per-pass counters show
 measured draw calls and instances plus the expected count for that completed
 frame, excluding UI.
 
@@ -341,7 +341,7 @@ LOD, and same-bank baked crossfade) and
 real WebGL2 in CI: row-crossing, `sample_count == 1`, forward loop wrap,
 reverse playback/wrap, and single-draw batching through `skin.glsl`).
 `baked_snap_nearest` (7 lines) stays in game code (used by `Stress` Nearest
-LOD) rather than `nt_deformation_binding.h`.
+LOD) rather than `nt_skeletal_gpu.h`.
 
 ## Stress
 

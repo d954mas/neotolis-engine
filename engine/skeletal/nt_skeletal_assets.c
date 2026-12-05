@@ -8,6 +8,12 @@
 #include "nt_skeletal_format.h"
 #include "pool/nt_pool.h"
 
+#ifdef NT_TEST_ACCESS
+#define NT_SKEL_ASSETS_LINK
+#else
+#define NT_SKEL_ASSETS_LINK static
+#endif
+
 // #region module state
 /* One pool for all three asset types: the resource layer already types the
  * handle, so a slot only has to hold its allocation and its view. */
@@ -80,7 +86,7 @@ static void skl_check(const uint8_t *data, uint32_t size, NtSklHeader *out) {
     }
 }
 
-uint32_t nt_skeletal_assets_activate_skeleton(const uint8_t *data, uint32_t size) {
+NT_SKEL_ASSETS_LINK uint32_t nt_skeletal_assets_activate_skeleton(const uint8_t *data, uint32_t size) {
     NT_ASSERT(s_assets.slots != NULL && "nt_skeletal_assets_init must run before the skeletal activators");
 
     NtSklHeader header = {0};
@@ -109,7 +115,7 @@ static void skn_check(const uint8_t *data, uint32_t size, NtSknHeader *out) {
     NT_ASSERT(out->palette_count != 0 && (uint64_t)size == NT_SKN_SIZE(out->palette_count) && "skin binding size does not match its palette count");
 }
 
-uint32_t nt_skeletal_assets_activate_skin_binding(const uint8_t *data, uint32_t size) {
+NT_SKEL_ASSETS_LINK uint32_t nt_skeletal_assets_activate_skin_binding(const uint8_t *data, uint32_t size) {
     NT_ASSERT(s_assets.slots != NULL && "nt_skeletal_assets_init must run before the skeletal activators");
 
     NtSknHeader header = {0};
@@ -146,7 +152,7 @@ static void anm_check_header(const uint8_t *data, uint32_t size, NtAnmHeader *ou
     NT_ASSERT((!sampled || (out->sample_count >= 2U && out->duration > 0.0F)) && "clip sampled rows need two samples over a positive duration");
 }
 
-uint32_t nt_skeletal_assets_activate_clip(const uint8_t *data, uint32_t size) {
+NT_SKEL_ASSETS_LINK uint32_t nt_skeletal_assets_activate_clip(const uint8_t *data, uint32_t size) {
     NT_ASSERT(s_assets.slots != NULL && "nt_skeletal_assets_init must run before the skeletal activators");
 
     NtAnmHeader header = {0};
@@ -171,7 +177,7 @@ uint32_t nt_skeletal_assets_activate_clip(const uint8_t *data, uint32_t size) {
 // #endregion
 
 // #region lifecycle and views
-void nt_skeletal_assets_deactivate(uint32_t runtime_handle) {
+NT_SKEL_ASSETS_LINK void nt_skeletal_assets_deactivate(uint32_t runtime_handle) {
     NT_ASSERT(s_assets.slots != NULL && "nt_skeletal_assets_shutdown ran before a skeletal deactivator");
     NT_ASSERT(nt_pool_valid(&s_assets.pool, runtime_handle) && "skeletal handle is not live");
     nt_skeletal_slot_t *slot = &s_assets.slots[nt_pool_slot_index(runtime_handle)];

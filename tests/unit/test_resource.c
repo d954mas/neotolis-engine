@@ -3445,9 +3445,119 @@ static void test_request_invalid_type_asserts_before_slot_creation(void) {
     TEST_ASSERT_EQUAL_UINT32(0, nt_resource_find(name).id);
 }
 
+static void test_unmount_clears_winner_immediately_and_keeps_loser_slot(void) {
+    const nt_hash32_t low_pack = nt_hash32_str("imm_low");
+    const nt_hash32_t high_pack = nt_hash32_str("imm_high");
+    const nt_hash64_t rid = nt_hash64_str("imm_shared");
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(low_pack, 1));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(high_pack, 10));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(low_pack, rid, NT_ASSET_MESH, 11));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(high_pack, rid, NT_ASSET_MESH, 22));
+    const nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
+    nt_resource_step();
+    TEST_ASSERT_TRUE(nt_resource_is_ready(h));
+    TEST_ASSERT_EQUAL_UINT32(22, nt_resource_get(h));
+
+    /* Unmounting the losing pack leaves the winning slot and epoch untouched before step. */
+    const uint32_t epoch_before_loser = nt_resource_publication_epoch();
+    nt_resource_unmount(low_pack);
+    TEST_ASSERT_TRUE(nt_resource_is_ready(h));
+    TEST_ASSERT_EQUAL_UINT32(22, nt_resource_get(h));
+    TEST_ASSERT_EQUAL_UINT32(epoch_before_loser, nt_resource_publication_epoch());
+
+    /* Unmounting the winning pack immediately clears handle/state and bumps epoch before step. */
+    nt_resource_unmount(high_pack);
+    TEST_ASSERT_FALSE(nt_resource_is_ready(h));
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(h));
+    TEST_ASSERT_EQUAL(NT_ASSET_STATE_REGISTERED, nt_resource_get_state(h));
+    TEST_ASSERT_NOT_EQUAL_UINT32(epoch_before_loser, nt_resource_publication_epoch());
+}
+
+static void test_unregister_virtual_clears_slot_immediately_before_step(void) {
+    const nt_hash32_t pack = nt_hash32_str("imm_unreg_pack");
+    const nt_hash64_t rid = nt_hash64_str("imm_unreg_res");
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pack, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pack, rid, NT_ASSET_MESH, 77));
+    const nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
+    nt_resource_step();
+    TEST_ASSERT_TRUE(nt_resource_is_ready(h));
+    const uint32_t epoch_before = nt_resource_publication_epoch();
+
+    nt_resource_unregister(pack, rid);
+    TEST_ASSERT_FALSE(nt_resource_is_ready(h));
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(h));
+    TEST_ASSERT_EQUAL(NT_ASSET_STATE_REGISTERED, nt_resource_get_state(h));
+    TEST_ASSERT_NOT_EQUAL_UINT32(epoch_before, nt_resource_publication_epoch());
+}
+
+static void test_invalidate_clears_slot_immediately_before_step_and_skips_virtual(void) {
+    s_activate_call_count = 0;
+    s_deactivate_call_count = 0;
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
+
+    const nt_hash32_t fpack = nt_hash32_str("imm_inv_file");
+    const nt_hash32_t vpack = nt_hash32_str("imm_inv_virt");
+    const nt_hash64_t frid = nt_hash64_str("imm_inv_fres");
+    const nt_hash64_t vrid = nt_hash64_str("imm_inv_vres");
+
+    write_test_pack_file("build/test_imm_inv.ntpack", frid.value, NT_ASSET_MESH);
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(fpack, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(fpack, "build/test_imm_inv.ntpack"));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(vpack, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(vpack, vrid, NT_ASSET_MESH, 55));
+
+    const nt_resource_t fh = nt_resource_request(frid, NT_ASSET_MESH);
+    const nt_resource_t vh = nt_resource_request(vrid, NT_ASSET_MESH);
+    nt_resource_step();
+    nt_resource_step();
+    TEST_ASSERT_TRUE(nt_resource_is_ready(fh));
+    TEST_ASSERT_TRUE(nt_resource_is_ready(vh));
+    const uint32_t epoch_before = nt_resource_publication_epoch();
+
+    /* Before nt_resource_step, the invalidated file slot is cleared immediately while virtual stays live. */
+    nt_resource_invalidate(NT_ASSET_MESH);
+    TEST_ASSERT_FALSE(nt_resource_is_ready(fh));
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(fh));
+    TEST_ASSERT_EQUAL(NT_ASSET_STATE_REGISTERED, nt_resource_get_state(fh));
+    TEST_ASSERT_NOT_EQUAL_UINT32(epoch_before, nt_resource_publication_epoch());
+    TEST_ASSERT_TRUE(nt_resource_is_ready(vh));
+    TEST_ASSERT_EQUAL_UINT32(55, nt_resource_get(vh));
+
+    (void)remove("build/test_imm_inv.ntpack");
+}
+
+static void test_aux_backed_unmount_cleanup_bumps_epoch_on_step(void) {
+    reset_resolve_state();
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup, .behavior_flags = NT_RESOURCE_BEHAVIOR_AUX_BACKED});
+
+    const nt_hash32_t pack = nt_hash32_str("imm_aux_pack");
+    const nt_hash64_t rid = nt_hash64_str("imm_aux_res");
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pack, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pack, rid, NT_ASSET_MESH, 88));
+    const nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
+    nt_resource_step();
+    TEST_ASSERT_NOT_NULL(nt_resource_peek_user_data(h));
+
+    /* Unmount clears handle immediately and bumps epoch; step runs on_cleanup and bumps epoch again. */
+    const uint32_t epoch_ready = nt_resource_publication_epoch();
+    nt_resource_unmount(pack);
+    const uint32_t epoch_after_unmount = nt_resource_publication_epoch();
+    TEST_ASSERT_NOT_EQUAL_UINT32(epoch_ready, epoch_after_unmount);
+    TEST_ASSERT_NOT_NULL(nt_resource_peek_user_data(h));
+
+    nt_resource_step();
+    TEST_ASSERT_NULL(nt_resource_peek_user_data(h));
+    TEST_ASSERT_EQUAL_UINT32(1, s_cleanup_call_count);
+    TEST_ASSERT_NOT_EQUAL_UINT32(epoch_after_unmount, nt_resource_publication_epoch());
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_request_invalid_type_asserts_before_slot_creation);
+    RUN_TEST(test_unmount_clears_winner_immediately_and_keeps_loser_slot);
+    RUN_TEST(test_unregister_virtual_clears_slot_immediately_before_step);
+    RUN_TEST(test_invalidate_clears_slot_immediately_before_step_and_skips_virtual);
+    RUN_TEST(test_aux_backed_unmount_cleanup_bumps_epoch_on_step);
     RUN_TEST(test_font_entry_bytes_are_pure_and_stay_evicted_on_gpu_invalidation);
     RUN_TEST(test_blob_alias_payload_survives_pack_eviction);
     RUN_TEST(test_type_registration_rejects_identical_repeat_before_mount);

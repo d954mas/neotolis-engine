@@ -32,7 +32,6 @@
 #include "resource/nt_resource.h"
 #include "skeletal/nt_skeletal.h"
 #include "skeletal/nt_skeletal_assets.h"
-#include "skeletal/nt_skeletal_bank.h"
 #include "skeletal/nt_skeletal_gpu.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
