@@ -167,9 +167,8 @@ uint8_t nt_resource_get_state(nt_resource_t handle);
  * for invalid handles. Useful for runtime type checks at API
  * boundaries (e.g. nt_atlas_*() asserting it received an atlas resource). */
 uint8_t nt_resource_get_asset_type(nt_resource_t handle);
-/* Advances only during resolve when a published winner, state or auxiliary payload changes.
- * Release invalidates source indices immediately;
- * publication and epoch changes follow in nt_resource_step(). */
+/* Advances during resolve when a published winner, state, or auxiliary payload changes,
+ * and immediately on unmount, unregister, or invalidate when a published slot is cleared. */
 uint32_t nt_resource_publication_epoch(void);
 
 /* Get metadata for a resource by kind hash. Returns pointer to metadata bytes

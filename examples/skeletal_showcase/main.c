@@ -931,6 +931,7 @@ static void player_deselect_clip(character_player_t *p) {
 
 static void player_select_clip(character_player_t *p, int clip, const nt_skeletal_clip_t *view) {
     NT_ASSERT(view->rig_compat_id.value == p->skel->rig_compat_id.value && "skeletal_showcase: clip pairs with the selected rig");
+    NT_ASSERT(view->joint_count == p->skel->joint_count && view->joint_count <= SKELETAL_SHOWCASE_MAX_JOINTS && "skeletal_showcase: clip joint count matches rig and pose buffer");
     p->clip = clip;
     p->clip_view = view;
     p->time = 0.0;
@@ -954,7 +955,13 @@ static int clip_last_frame(const character_player_t *p) { return (int)p->clip_vi
 static void player_seek_frame(character_player_t *p, int frame) { p->time = (double)frame * clip_step(p->clip_view); }
 
 /* The nearest reachable sample; the clock sits between two while playing. */
-static int player_frame(const character_player_t *p) { return (int)fmin(round(p->time / clip_step(p->clip_view)), (double)clip_last_frame(p)); }
+static int player_frame(const character_player_t *p) {
+    const double step = clip_step(p->clip_view);
+    if (step <= 0.0) {
+        return 0;
+    }
+    return (int)fmin(round(p->time / step), (double)clip_last_frame(p));
+}
 
 /* A seek to the adjacent sample in frame arithmetic: a step through advance
  * lands one ulp short of the wrap point for many clip lengths. Paused between
@@ -964,8 +971,13 @@ static void player_step(character_player_t *p) {
         return;
     }
     p->paused = true;
+    const double step = clip_step(p->clip_view);
+    if (step <= 0.0) {
+        p->time = 0.0;
+        return;
+    }
     const int n = clip_last_frame(p) + 1;
-    const double f = p->time / clip_step(p->clip_view); /* the epsilon absorbs the rounding of a grid-exact seek */
+    const double f = p->time / step; /* the epsilon absorbs the rounding of a grid-exact seek */
     const int next = p->reverse ? (int)ceil(f - 1e-6) - 1 : (int)floor(f + 1e-6) + 1;
     player_seek_frame(p, p->loop ? (next + n) % n : (int)fmin(fmax(next, 0), n - 1));
 }
@@ -979,11 +991,17 @@ static void player_reset(character_player_t *p) {
     s_fit_pending = true;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT macro expansions inflate the score.
 static void player_update(character_player_t *p) {
     if (p->skel == NULL) {
         return;
     }
+    NT_ASSERT(p->skel->joint_count <= SKELETAL_SHOWCASE_MAX_JOINTS && "skeletal_showcase: rig exceeds pose buffer capacity");
     if (p->clip_view != NULL) {
+        /* Re-validate on every frame so a reloaded clip pack under the same resource id
+         * cannot sample an incompatible rig or overflow p->local. */
+        NT_ASSERT(p->clip_view->rig_compat_id.value == p->skel->rig_compat_id.value && "skeletal_showcase: clip rig_compat_id mismatch");
+        NT_ASSERT(p->clip_view->joint_count == p->skel->joint_count && "skeletal_showcase: clip joint_count mismatch");
         if (p->duration != p->clip_view->duration) {
             p->duration = p->clip_view->duration;
             if (p->time > p->duration || p->time < 0.0) {
@@ -1539,7 +1557,8 @@ static void baked_crowd_respawn_entities(void) {
 static void baked_crowd_sync_assignments(bool preserve_phase) {
     const uint32_t count = (uint32_t)s_baked_crowd.count;
     const uint32_t half = count / 2U;
-    const bool use_extra = s_baked_crowd.want_extra_bank && s_baked_crowd.extra_clip != NULL;
+    /* Only assign slot 7 after both banks actually hold 8 clips so a failed swap never looks up out of range. */
+    const bool use_extra = s_baked_crowd.want_extra_bank && s_baked_crowd.extra_clip != NULL && s_knight_banks.clip_count == KNIGHT_MAX_BANK_CLIPS;
     /* Base bank covers 7 Knight clips (NPCs play the 5 active cycles); R6 bank adds slot 7 (Cheer). */
     const uint8_t active_clips = 5U;
     for (uint32_t i = 0; i < BAKED_CROWD_MAX_NPCS; ++i) {
@@ -2839,7 +2858,9 @@ static void baked_crowd_declare_controls(void) {
             if (text_button_fixed_ex(nt_ui_id("baked_crowd/swap_bank"), s_baked_crowd.want_extra_bank ? "Revert bank (7)" : "Swap bank (+Cheer)", s_baked_crowd.want_extra_bank, can_swap, 128.0F,
                                      28.0F)) {
                 s_baked_crowd.want_extra_bank = !s_baked_crowd.want_extra_bank;
-                baked_crowd_sync_assignments(true);
+                if (!s_baked_crowd.want_extra_bank || s_knight_banks.clip_count == KNIGHT_MAX_BANK_CLIPS) {
+                    baked_crowd_sync_assignments(true);
+                }
             }
         }
         if (nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("baked_crowd/npc0_cpu"), "NPC #0 on CPU", &s_baked_crowd.npc0_cpu, &s_checkbox_style, &row, enabled)) {
@@ -3822,9 +3843,13 @@ static void baked_crowd_prepare(void) {
 
     if (baked_vis > 0U) {
         const uint32_t target_clips = (s_baked_crowd.want_extra_bank && s_baked_crowd.extra_clip != NULL) ? KNIGHT_MAX_BANK_CLIPS : MIX_CLIP_COUNT;
+        const uint32_t prev_clips = s_knight_banks.clip_count;
         ensure_knight_banks(skel, body_skin, clothes_skin, s_baked_crowd.clips, s_baked_crowd.extra_clip, target_clips, s_baked_crowd.format);
         if (!knight_banks_ready()) {
             return;
+        }
+        if (s_knight_banks.clip_count != prev_clips) {
+            baked_crowd_sync_assignments(true);
         }
     }
 

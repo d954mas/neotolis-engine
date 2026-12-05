@@ -3551,6 +3551,62 @@ static void test_aux_backed_unmount_cleanup_bumps_epoch_on_step(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32(epoch_after_unmount, nt_resource_publication_epoch());
 }
 
+static void test_placeholder_unmount_and_unregister_clear_fallback_before_step(void) {
+    /* Virtual placeholder unregister clears substituted fallback handle immediately before step. */
+    const nt_hash32_t vpack = nt_hash32_str("ph_imm_vpack");
+    const nt_hash64_t ph_id = nt_hash64_str("ph_imm_tex");
+    const nt_hash64_t miss_id = nt_hash64_str("ph_imm_missing");
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(vpack, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(vpack, ph_id, NT_ASSET_TEXTURE, 901));
+    nt_resource_set_placeholder_texture(ph_id);
+    const nt_resource_t missing = nt_resource_request(miss_id, NT_ASSET_TEXTURE);
+    nt_resource_step();
+    TEST_ASSERT_FALSE(nt_resource_is_ready(missing));
+    TEST_ASSERT_EQUAL_UINT32(901, nt_resource_get(missing));
+
+    nt_resource_unregister(vpack, ph_id);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(missing));
+
+    /* Re-register and test virtual pack unmount. */
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(vpack, ph_id, NT_ASSET_TEXTURE, 902));
+    nt_resource_step();
+    TEST_ASSERT_EQUAL_UINT32(902, nt_resource_get(missing));
+
+    nt_resource_unmount(vpack);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(missing));
+}
+
+static void test_placeholder_file_unmount_and_invalidate_clear_fallback_before_step(void) {
+    s_activate_call_count = 0;
+    s_deactivate_call_count = 0;
+    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
+
+    const nt_hash32_t fpack = nt_hash32_str("ph_imm_fpack");
+    const nt_hash64_t ph_id = nt_hash64_str("ph_imm_ftex");
+    const nt_hash64_t miss_id = nt_hash64_str("ph_imm_fmissing");
+    write_test_pack_file("build/test_ph_imm.ntpack", ph_id.value, NT_ASSET_TEXTURE);
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(fpack, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(fpack, "build/test_ph_imm.ntpack"));
+    nt_resource_set_placeholder_texture(ph_id);
+    const nt_resource_t missing = nt_resource_request(miss_id, NT_ASSET_TEXTURE);
+    nt_resource_step();
+    nt_resource_step();
+    TEST_ASSERT_EQUAL_UINT32(0xBEEF, nt_resource_get(missing));
+
+    /* Invalidate clears substituted fallback immediately before step. */
+    nt_resource_invalidate(NT_ASSET_TEXTURE);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(missing));
+
+    /* Re-activate and verify file-pack unmount clears fallback immediately before step. */
+    nt_resource_step();
+    nt_resource_step();
+    TEST_ASSERT_EQUAL_UINT32(0xBEEF, nt_resource_get(missing));
+    nt_resource_unmount(fpack);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(missing));
+
+    (void)remove("build/test_ph_imm.ntpack");
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_request_invalid_type_asserts_before_slot_creation);
@@ -3558,6 +3614,8 @@ int main(void) {
     RUN_TEST(test_unregister_virtual_clears_slot_immediately_before_step);
     RUN_TEST(test_invalidate_clears_slot_immediately_before_step_and_skips_virtual);
     RUN_TEST(test_aux_backed_unmount_cleanup_bumps_epoch_on_step);
+    RUN_TEST(test_placeholder_unmount_and_unregister_clear_fallback_before_step);
+    RUN_TEST(test_placeholder_file_unmount_and_invalidate_clear_fallback_before_step);
     RUN_TEST(test_font_entry_bytes_are_pure_and_stay_evicted_on_gpu_invalidation);
     RUN_TEST(test_blob_alias_payload_survives_pack_eviction);
     RUN_TEST(test_type_registration_rejects_identical_repeat_before_mount);

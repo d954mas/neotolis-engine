@@ -172,6 +172,20 @@ static void resource_bump_publication_epoch(void) {
     }
 }
 
+/* Missing texture slots hold the placeholder's runtime_handle with resolve_asset_idx == UINT16_MAX;
+ * clear those substituted handles immediately when their backing texture is released or invalidated. */
+static void clear_placeholder_fallbacks(uint32_t handle) {
+    if (handle == 0 || s_resource.placeholder_texture == 0) {
+        return;
+    }
+    for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
+        NtResourceSlot *slot = &s_resource.slots[si];
+        if (slot->asset_type == NT_ASSET_TEXTURE && slot->resolve_asset_idx == UINT16_MAX && slot->runtime_handle == handle) {
+            slot->runtime_handle = 0;
+        }
+    }
+}
+
 static void asset_free(uint16_t idx) {
     NtAssetMeta *meta = &s_resource.assets[idx];
     NT_ASSERT(meta->resource_id != 0);
@@ -182,11 +196,15 @@ static void asset_free(uint16_t idx) {
          * Clear the published handle/state too so unmount/unregister never leaves a
          * deactivated runtime handle observable before the next nt_resource_step. */
         if (slot->resolve_asset_idx == idx) {
+            const uint32_t old_handle = slot->runtime_handle;
             slot->resolve_asset_idx = UINT16_MAX;
             if (slot->runtime_handle != 0 || slot->state != NT_ASSET_STATE_REGISTERED) {
                 slot->runtime_handle = 0;
                 slot->state = NT_ASSET_STATE_REGISTERED;
                 resource_bump_publication_epoch();
+            }
+            if (slot->asset_type == NT_ASSET_TEXTURE && old_handle != 0) {
+                clear_placeholder_fallbacks(old_handle);
             }
         }
         if (slot->user_data_asset_idx == idx) {
@@ -1570,11 +1588,15 @@ void nt_resource_invalidate(uint8_t asset_type) {
         if (owner->state == NT_ASSET_STATE_READY) {
             continue;
         }
+        const uint32_t old_handle = slot->runtime_handle;
         slot->resolve_asset_idx = UINT16_MAX;
         if (slot->runtime_handle != 0 || slot->state != NT_ASSET_STATE_REGISTERED) {
             slot->runtime_handle = 0;
             slot->state = NT_ASSET_STATE_REGISTERED;
             cleared = true;
+        }
+        if (asset_type == NT_ASSET_TEXTURE && old_handle != 0) {
+            clear_placeholder_fallbacks(old_handle);
         }
     }
     if (cleared) {

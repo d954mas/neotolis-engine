@@ -697,6 +697,74 @@ static void test_loss_before_and_during_bake_keeps_layout_frees_husk_and_retries
     TEST_ASSERT_EQUAL_MEMORY(&k_zero_bank, &bank, sizeof(bank));
 }
 
+/* Two-bank replacement swap (R6): if context loss hits while creating the second
+ * bank's texture, rolling back both fresh banks keeps the prior banks intact and
+ * avoids leaking the first fresh texture slot. */
+static void test_two_bank_replacement_swap_loss_on_second_texture_keeps_old_banks_intact(void) {
+    const nt_skeletal_skeleton_t skel = make_skeleton();
+    const nt_skin_binding_t bind_a = make_binding_a();
+    const nt_skin_binding_t bind_b = make_binding_b();
+    const nt_skeletal_clip_t c0 = make_clip0();
+    const nt_skeletal_clip_t c2 = make_clip2();
+    const nt_skeletal_clip_t *one[1] = {&c0};
+    const nt_skeletal_clip_t *two[2] = {&c0, &c2};
+
+    nt_skeletal_bank_t bank_a = {0};
+    nt_skeletal_bank_t bank_b = {0};
+    nt_skeletal_bank_bake(&bank_a, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind_a, .clips = one, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 16U});
+    nt_skeletal_bank_bake(&bank_b, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind_b, .clips = one, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 16U});
+    const nt_texture_t old_a = bank_a.texture;
+    const nt_texture_t old_b = bank_b.texture;
+
+    nt_skeletal_bank_t next_a = {0};
+    nt_skeletal_bank_t next_b = {0};
+    nt_skeletal_bank_bake(&next_a, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind_a, .clips = two, .clip_count = 2U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 16U});
+    TEST_ASSERT_TRUE(nt_gfx_texture_ready(next_a.texture));
+
+    /* Lose the GL context mid-frame before creating the second bank's texture (before
+     * begin_frame latches g_nt_gfx.context_lost): old banks still pass texture_ready(),
+     * while next_b's texture creation fails and returns INVALID. */
+    nt_gfx_fake_set_context_lost(true);
+    nt_skeletal_bank_bake(&next_b, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind_b, .clips = two, .clip_count = 2U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 16U});
+    TEST_ASSERT_FALSE(nt_gfx_texture_ready(next_b.texture));
+    TEST_ASSERT_TRUE(nt_gfx_texture_ready(bank_a.texture));
+    TEST_ASSERT_TRUE(nt_gfx_texture_ready(bank_b.texture));
+
+    /* Roll back both replacement banks; old 1-clip banks remain intact and safe to look up. */
+    const nt_texture_t leaked_a = next_a.texture;
+    nt_skeletal_bank_shutdown(&next_a);
+    nt_skeletal_bank_shutdown(&next_b);
+    uint16_t tw = 0U;
+    uint16_t th = 0U;
+    TEST_ASSERT_FALSE(nt_gfx_texture_size(leaked_a, &tw, &th));
+    TEST_ASSERT_EQUAL_UINT32(1U, bank_a.clip_count);
+    TEST_ASSERT_EQUAL_UINT32(1U, bank_b.clip_count);
+    TEST_ASSERT_EQUAL_UINT32(old_a.id, bank_a.texture.id);
+    TEST_ASSERT_EQUAL_UINT32(old_b.id, bank_b.texture.id);
+    (void)nt_skeletal_bank_lookup(&bank_a, 0U, 0.5);
+    (void)nt_skeletal_bank_lookup(&bank_b, 0U, 0.5);
+
+    /* After context loss latches and restores, retrying the 2-clip swap succeeds. */
+    next_frame();
+    nt_gfx_fake_set_context_lost(false);
+    next_frame();
+    nt_skeletal_bank_bake(&next_a, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind_a, .clips = two, .clip_count = 2U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 16U});
+    nt_skeletal_bank_bake(&next_b, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind_b, .clips = two, .clip_count = 2U, .format = NT_TEXTURE_FORMAT_RGBA16F, .width = 16U});
+    TEST_ASSERT_TRUE(nt_gfx_texture_ready(next_a.texture));
+    TEST_ASSERT_TRUE(nt_gfx_texture_ready(next_b.texture));
+    nt_skeletal_bank_shutdown(&bank_a);
+    nt_skeletal_bank_shutdown(&bank_b);
+    bank_a = next_a;
+    bank_b = next_b;
+    TEST_ASSERT_EQUAL_UINT32(2U, bank_a.clip_count);
+    TEST_ASSERT_EQUAL_UINT32(2U, bank_b.clip_count);
+    (void)nt_skeletal_bank_lookup(&bank_a, 1U, 0.5);
+    (void)nt_skeletal_bank_lookup(&bank_b, 1U, 0.5);
+
+    nt_skeletal_bank_shutdown(&bank_a);
+    nt_skeletal_bank_shutdown(&bank_b);
+}
+
 static void test_shutdown_zero_and_double_call_and_post_gfx_empty(void) {
     nt_skeletal_bank_t zero = {0};
     nt_skeletal_bank_shutdown(&zero);
@@ -959,6 +1027,7 @@ int main(void) {
     RUN_TEST(test_lookup_integrates_with_advance_time_loop_and_reverse);
     RUN_TEST(test_context_loss_and_r6_rebake_replaces_layout_format_and_frees_husks);
     RUN_TEST(test_loss_before_and_during_bake_keeps_layout_frees_husk_and_retries);
+    RUN_TEST(test_two_bank_replacement_swap_loss_on_second_texture_keeps_old_banks_intact);
     RUN_TEST(test_shutdown_zero_and_double_call_and_post_gfx_empty);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_bake_asserts_on_width_and_height_overflow);

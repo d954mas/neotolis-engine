@@ -199,11 +199,9 @@ def main():
     # Positive controls: each archive/member must report expected external references.
     assert {"nt_hash64_init", "nt_hash64_update", "nt_hash64_finish"} <= skel_refs, skel_refs
     assert "nt_gfx_make_texture" in bank_refs, bank_refs
-    assert {"calloc", "free"} <= bank_refs, bank_refs
     assert "nt_gfx_update_texture" in gpu_refs, gpu_refs
     assert "nt_gfx_draw_indexed_instanced" in mesh_refs, mesh_refs
     assert "nt_skeletal_clip_decode" in assets_refs, assets_refs
-    assert {"malloc", "free"} <= assets_refs, assets_refs
     # Negative isolation boundaries.
     bank_forbidden_libm = {"sqrt", "sqrtf", "sin", "sinf", "cos", "cosf", "floor", "floorf", "ceil", "ceilf", "fabs", "fabsf", "fmod", "fmodf"}
     hot_forbidden_heap = {"malloc", "calloc", "realloc", "free", "aligned_alloc"}

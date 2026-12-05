@@ -280,16 +280,19 @@ and all AUX resolve/post-resolve passes complete. Requested resources do not ret
 bytes passed to `nt_resource_parse_pack` remain borrowed until unmount or
 shutdown and are never evicted by the registry.
 
-Explicit unmount (`nt_resource_unmount`), virtual unregister
-(`nt_resource_unregister`), and type invalidation (`nt_resource_invalidate`)
-deactivate affected canonical runtime objects once, immediately clear
-`runtime_handle` and `resolve_asset_idx` on any resource slot whose published
-winner was released or invalidated (resetting its state to `REGISTERED` and
-bumping `publication_epoch` so `nt_resource_is_ready()` immediately returns
-false before the next `nt_resource_step()`), and release any unmounted asset
-records and pack data. Owned per-slot auxiliary data is updated or cleaned up by
-the next resolve (which also bumps `publication_epoch` when cleanup removes
-stale `user_data`), or cleaned up during shutdown.
+Explicit file-pack unmount (`nt_resource_unmount`) and type invalidation
+(`nt_resource_invalidate`) deactivate affected canonical runtime objects once,
+whereas virtual `nt_resource_unregister` and virtual unmount never deactivate
+caller-owned runtime objects. In all three cases, any resource slot whose
+published winner was released or invalidated immediately clears
+`runtime_handle` and `resolve_asset_idx` (resetting its state to `REGISTERED`
+and bumping `publication_epoch` so `nt_resource_is_ready()` immediately returns
+false before the next `nt_resource_step()`), and any non-ready texture slots
+holding a revoked placeholder texture's substituted `runtime_handle` are also
+cleared to `0`. Unmount releases its asset records and pack data; owned per-slot
+auxiliary data is updated or cleaned up by the next resolve (which also bumps
+`publication_epoch` when cleanup removes stale `user_data`), or cleaned up
+during shutdown.
 
 `nt_blob` owns a fixed-capacity generational pool independent of the registry.
 The game calls `nt_blob_init(max_blobs)` and registers `nt_blob_activate` /

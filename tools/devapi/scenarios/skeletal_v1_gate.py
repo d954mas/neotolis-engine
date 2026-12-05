@@ -3,7 +3,8 @@
 Verifies all six scenes, clip-pack live reload, R6 extra clip pack mount and
 replacement bank swap, entity destroy/respawn, sequential DEPTH24 + Color
 two-pass rendering (with ntcapture pass + glTexSubImage2D proof), Stress direct
-instancing, and real WEBGL_lose_context -> restoreContext in every mode on web.
+instancing (CPU and Baked FP16), GPU-vs-CPU parity via skeletal_compare, and
+six WEBGL_lose_context -> restoreContext cycles across five scenes on web.
 
 Run from the repository root:
   python -m tools.devapi.scenarios.skeletal_v1_gate --host-bin build/examples/skeletal_showcase/skeletal-devapi/skeletal_showcase.exe --out build/skeletal-v1-native
@@ -22,6 +23,7 @@ from PIL import Image
 from .. import launch
 from ..client import DevApiResultError
 from ..transport import PlaywrightTransport
+from . import skeletal_compare
 
 SCENES = (
     "Skeleton & Pose",
@@ -104,28 +106,18 @@ def _select_combo_v(client, options, target):
 
 
 def _compare_gpu_vs_cpu(client, out_dir, name):
-    """Compare paused GPU skinning vs CPU reference on Skinned Meshes (channel tol=2, max_frac=0.5%)."""
-    import numpy as np
-
-    # Enable CPU reference (auto-pauses player), capture CPU, toggle off for GPU, capture GPU, leave GPU active.
-    _click_id(client, "skinned/reference")
+    """Delegate paused GPU-vs-CPU parity check to skeletal_compare (verifies toggle + pose stability)."""
+    compare_dir = out_dir / name
+    _click_id(client, skeletal_compare.REFERENCE_ID)
     client.wait_frames(6)
-    cpu_info = _capture_stage(client, out_dir, f"{name}_cpu")
-    cpu = np.array(Image.open(cpu_info["path"]).convert("RGB"))
-    _click_id(client, "skinned/reference")
-    client.wait_frames(6)
-    gpu_info = _capture_stage(client, out_dir, f"{name}_gpu")
-    gpu = np.array(Image.open(gpu_info["path"]).convert("RGB"))
-    if gpu.shape != cpu.shape or gpu.size == 0:
-        raise AssertionError(f"{name}: GPU/CPU stage shape mismatch {gpu.shape} vs {cpu.shape}")
-    bg = gpu[0, 0]
-    covered = np.any(gpu != bg, axis=2) | np.any(cpu != bg, axis=2)
-    mismatched = np.any(np.abs(gpu.astype(int) - cpu.astype(int)) > 2, axis=2) & covered
-    cov = int(covered.sum())
-    bad = int(mismatched.sum())
-    if cov < 400 or (bad / cov) > 0.005:
-        raise AssertionError(f"{name}: GPU/CPU V1d mismatch {bad}/{cov} ({100.0 * bad / max(cov, 1):.3f}%)")
-    return {"covered_pixels": cov, "mismatched_pixels": bad, "mismatch_fraction": round(bad / cov, 6)}
+    try:
+        skeletal_compare.run(client, compare_dir)
+    finally:
+        _click_id(client, skeletal_compare.REFERENCE_ID)
+        client.wait_frames(6)
+    if not skeletal_compare._has_play_button(client):
+        raise AssertionError(f"{name}: failed to restore GPU skinning mode after skeletal_compare")
+    return json.loads((compare_dir / "result.json").read_text(encoding="utf-8"))
 
 
 def _select_scene(client, target):
@@ -437,7 +429,10 @@ def run(client, out_dir):
     if console_errors:
         raise AssertionError(f"Unexpected browser console/page errors: {console_errors}")
     (output / "result.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(f"PASS skeletal_v1_gate ({report['target']}): all 6 scenes, reload, R6 swap, respawn, 2-pass ntcapture, stress direct instancing" + (", and WebGL2 context loss/restore across all modes" if is_web else ""))
+    print(
+        f"PASS skeletal_v1_gate ({report['target']}): 6 scenes, reload, R6 swap, respawn, 2-pass ntcapture, stress direct instancing (CPU/Baked FP16)"
+        + (", and 6 WebGL2 context loss/restore cycles across 5 scenes" if is_web else "")
+    )
     return report
 
 
