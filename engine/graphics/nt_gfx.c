@@ -322,16 +322,18 @@ nt_gfx_event_t *nt_gfx_capture_reserve_recording(void) {
 
 void nt_gfx_capture_request(void) {
     NT_ASSERT(g_nt_gfx_capture.capacity > 0 && "capture_request: nt_gfx_desc_t.capture_capacity is 0");
-    g_nt_gfx_capture.request_pending = true;
+    if (g_nt_gfx_capture.run == 0) { /* a run's frames absorb it, its last frame included */
+        g_nt_gfx_capture.request_pending = true;
+    }
 }
 
 void nt_gfx_capture_replay_begin(void *storage, uint32_t capacity) {
     nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
     NT_ASSERT(capture->capacity > 0 && "capture_replay_begin: nt_gfx_desc_t.capture_capacity is 0");
-    NT_ASSERT(storage != NULL && ((uintptr_t)storage & (_Alignof(nt_gfx_payload_ref_t) - 1U)) == 0 && "capture_replay_begin: storage is NULL or not 8-aligned");
+    NT_ASSERT(storage != NULL && "capture_replay_begin: storage is NULL");
     NT_ASSERT(capture->run == 0 && capture->view.series == 0 && "capture_replay_begin: a replay run is active or its last frame records");
     capture->payload = (uint8_t *)storage;
-    capture->payload_capacity = capacity & ~(uint32_t)(_Alignof(nt_gfx_payload_ref_t) - 1U); /* the index grows down from here */
+    capture->payload_capacity = capacity;
     capture->payload_bytes = 0;
     capture->index_count = 0;
     capture->run = g_nt_gfx.counters.frame_sequence + 1U; /* open_frame is the only step of the sequence */
@@ -499,10 +501,12 @@ static void drop_program_sources(uint32_t slot) {
  * gap between them; bytes that do not fit get no reference. */
 static nt_gfx_payload_ref_t payload_put(const void *bytes, uint32_t n, uint64_t hash) {
     nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
-    nt_gfx_payload_ref_t *index = (nt_gfx_payload_ref_t *)(void *)(capture->payload + capture->payload_capacity) - capture->index_count;
-    for (uint32_t i = 0; i < capture->index_count; i++) {
-        if (index[i].hash == hash && index[i].bytes == n && memcmp(capture->payload + index[i].offset, bytes, n) == 0) {
-            return index[i];
+    uint8_t *const top = capture->payload + capture->payload_capacity; /* index entries are copied: storage is bytes of any alignment */
+    for (uint32_t i = 1; i <= capture->index_count; i++) {
+        nt_gfx_payload_ref_t entry;
+        memcpy(&entry, top - ((size_t)i * sizeof(entry)), sizeof(entry));
+        if (entry.hash == hash && entry.bytes == n && memcmp(capture->payload + entry.offset, bytes, n) == 0) {
+            return entry;
         }
     }
     const uint64_t gap_end = capture->payload_capacity - ((uint64_t)capture->index_count * sizeof(nt_gfx_payload_ref_t));
@@ -511,8 +515,8 @@ static nt_gfx_payload_ref_t payload_put(const void *bytes, uint32_t n, uint64_t 
     }
     const nt_gfx_payload_ref_t ref = {.offset = capture->payload_bytes, .bytes = n, .hash = hash};
     memcpy(capture->payload + ref.offset, bytes, n);
-    index[-1] = ref;
     capture->index_count++;
+    memcpy(top - ((size_t)capture->index_count * sizeof(ref)), &ref, sizeof(ref));
     capture->payload_bytes += n;
     return ref;
 }
@@ -537,13 +541,6 @@ static void capture_sampler_desc(nt_gfx_event_t *event, const nt_sampler_desc_t 
 static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) {
     uint32_t slot = nt_pool_slot_index(id);
     const nt_gfx_capture_string_t label = capture_string(object_label(kind, id));
-    nt_gfx_payload_ref_t sources[2] = {{0}};
-    if (kind == NT_GFX_OBJECT_PROGRAM && g_nt_gfx_capture.view.series != 0 && program_has_gpu(slot)) { /* a husk has no sources */
-        for (uint32_t i = 0; i < 2U; i++) {
-            const nt_gfx_source_t *source = s_gfx.program_sources[slot][i];
-            sources[i] = payload_put(source->text, source->bytes, source->hash);
-        }
-    }
     NT_GFX_RECORD(
         NT_GFX_EVENT_DEFINITION, NT_GFX_OP_CREATE, event->object_kind = (uint8_t)kind; event->object = id; switch (kind) {
             case NT_GFX_OBJECT_SHADER:
@@ -554,9 +551,12 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
             case NT_GFX_OBJECT_PROGRAM:
                 event->data.program.slot = program_has_gpu(slot) ? slot : 0;
                 event->data.program.label = label;
-                event->data.program.vertex_glsl = sources[0];
-                event->data.program.fragment_glsl = sources[1];
-                event->result = sources[0].bytes != 0 && sources[1].bytes != 0 ? NT_GFX_RESULT_NONE : NT_GFX_RESULT_UNKNOWN;
+                if (g_nt_gfx_capture.view.series != 0 && program_has_gpu(slot)) { /* inside the record: no record, no bytes; a husk has no sources */
+                    nt_gfx_source_t *const *sources = s_gfx.program_sources[slot];
+                    event->data.program.vertex_glsl = payload_put(sources[0]->text, sources[0]->bytes, sources[0]->hash);
+                    event->data.program.fragment_glsl = payload_put(sources[1]->text, sources[1]->bytes, sources[1]->hash);
+                }
+                event->result = event->data.program.vertex_glsl.bytes != 0 && event->data.program.fragment_glsl.bytes != 0 ? NT_GFX_RESULT_NONE : NT_GFX_RESULT_UNKNOWN;
                 break;
             case NT_GFX_OBJECT_PIPELINE:
                 event->data.pipeline.slot = slot;

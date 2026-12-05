@@ -894,7 +894,7 @@ typedef struct {
  * Requires nonzero init capacity. The stub is inert. */
 void nt_gfx_capture_request(void);
 /* Every frame from the next begin_frame until nt_gfx_capture_replay_end records as a replay frame of one run,
- * whose frames share one content-addressed payload in storage (8-aligned; its index takes part of capacity).
+ * whose frames share one content-addressed payload in storage (its index takes part of capacity).
  * Storage is pinned until the begin_frame that publishes the run's last frame; bytes below a published view's
  * payload_bytes never change. Requires nonzero init capacity; the stub is inert. */
 void nt_gfx_capture_replay_begin(void *storage, uint32_t capacity);

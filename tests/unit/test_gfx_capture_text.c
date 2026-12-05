@@ -512,7 +512,7 @@ static void test_every_shape_round_trips(void) {
         ev[count++] = e;
     }
     TEST_ASSERT_GREATER_THAN_UINT32(30, count);
-    const nt_gfx_capture_view_t view = {.events = ev, .count = count, .strings = s_strings, .string_bytes = s_string_bytes, .series = 1, .payload_bytes = UINT32_MAX};
+    const nt_gfx_capture_view_t view = {.events = ev, .count = count, .strings = s_strings, .string_bytes = s_string_bytes, .counters.frame_sequence = 1, .series = 1, .payload_bytes = UINT32_MAX};
     assert_records_round_trip(&view);
     free(ev);
 }
@@ -620,7 +620,9 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         {NT_HEADER_ "counter bogus=1\n0 OP op=PASS\n1 OP op=PASS\n", "bogus", 0, -1, 4},
         {"ntcapture 6\nframe sequence=1 platform=native records=1 overflow=0 execute=0..2\npayload series=0 bytes=0\n0 OP op=PASS\n", "\npayload", 0, -1, 4},
         {"ntcapture 6\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=x\n", "x\n", 0, -1, 4},
-        {NT_HEADER_ "0 OP op=PASS\n1 OP op=PASS\nbinary\n", "binary", 0, 2, 4}, /* nothing follows the records */
+        {"ntcapture 6\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=1\n", "=1\n", 2, -1, 4}, /* a trace frame has no payload */
+        {"ntcapture 6\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=2 bytes=0\n", "=0\n", 2, -1, 4}, /* a run starts at or before its frame */
+        {NT_HEADER_ "0 OP op=PASS\n1 OP op=PASS\nbinary\n", "binary", 0, 2, 4},                                                            /* nothing follows the records */
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=NO_SUCH_OP\n", "NO_SUCH", 0, 1, 4},
         {NT_HEADER_ "0 OP op=PASS\n", NULL, 0, 1, 4},
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=PASS", "1 OP", 0, 1, 4},
@@ -734,7 +736,7 @@ static void test_a_saved_web_file_round_trips(void) {
 }
 
 // #region replay run
-static _Alignas(8) uint8_t s_payload[4096];
+static uint8_t s_payload[4096];
 
 static nt_shader_t shader(nt_shader_type_t type, const char *source) { return nt_gfx_make_shader(&(nt_shader_desc_t){.type = type, .source = source}); }
 
@@ -873,15 +875,55 @@ static void test_a_full_payload_leaves_a_program_without_sources(void) {
     free(format_all(&view));
 }
 
-/* Storage is 8-aligned; storage without room for one index entry holds no source. */
+/* Storage of any alignment holds sources; storage without room for one index entry holds none. */
 static void test_storage_alignment_and_size(void) {
     const nt_program_t prog = program("va", "fa");
-    NT_TEST_EXPECT_ASSERT(nt_gfx_capture_replay_begin(s_payload + 1, 200));
+    const nt_gfx_capture_view_t odd = one_frame_run(s_payload + 1, 200);
+    const nt_gfx_event_t *d[2];
+    TEST_ASSERT_EQUAL_UINT32(2, program_definitions(&odd, prog, d, 2));
+    assert_source(&odd, s_payload + 1, d[0]->data.program.vertex_glsl, "va");
+    assert_source(&odd, s_payload + 1, d[0]->data.program.fragment_glsl, "fa");
     const nt_gfx_capture_view_t view = one_frame_run(s_payload, 15);
     TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
-    const nt_gfx_event_t *d[2];
-    TEST_ASSERT_EQUAL_UINT32(2, program_definitions(&view, prog, d, 2));
+    TEST_ASSERT_EQUAL_UINT32(1, program_definitions(&view, prog, d, 2));
     assert_no_sources(d[0]);
+}
+
+/* A frame out of records writes no bytes for the definitions it drops. */
+static void test_dropped_definitions_write_no_payload(void) {
+    nt_gfx_shutdown();
+    nt_gfx_desc_t desc = nt_gfx_desc_defaults();
+    desc.capture_capacity = 1;
+    desc.capture_string_capacity = 64;
+    nt_gfx_init(&desc);
+    nt_gfx_begin_frame();
+    (void)program("va", "fa");
+    const nt_gfx_capture_view_t view = one_frame_run(s_payload, sizeof(s_payload));
+    TEST_ASSERT_TRUE(view.overflow);
+    TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
+}
+
+/* A request in a run's last frame: made before the end, the run absorbs it; made after, the next frame records. */
+static void test_a_request_in_the_last_frame(void) {
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+    next_frame();
+    nt_gfx_capture_request();
+    nt_gfx_capture_replay_end();
+    next_frame();
+    const nt_gfx_capture_view_t last = nt_gfx_capture_read();
+    TEST_ASSERT_TRUE(last.series != 0);
+    next_frame();
+    TEST_ASSERT_EQUAL_UINT64(last.counters.frame_sequence, nt_gfx_capture_read().counters.frame_sequence);
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+    next_frame();
+    nt_gfx_capture_replay_end();
+    nt_gfx_capture_request();
+    next_frame();
+    const uint64_t run_last = nt_gfx_capture_read().counters.frame_sequence;
+    TEST_ASSERT_TRUE(nt_gfx_capture_read().series != 0);
+    next_frame();
+    TEST_ASSERT_EQUAL_UINT64(0, nt_gfx_capture_read().series);
+    TEST_ASSERT_EQUAL_UINT64(run_last + 1U, nt_gfx_capture_read().counters.frame_sequence);
 }
 
 /* Trace requests and continuous mode made during a run are absorbed by its frames: the request does not wait for the run. */
@@ -1062,6 +1104,8 @@ int main(void) {
     RUN_TEST(test_a_full_payload_leaves_a_program_without_sources);
     RUN_TEST(test_storage_alignment_and_size);
     RUN_TEST(test_a_run_absorbs_trace_requests);
+    RUN_TEST(test_a_request_in_the_last_frame);
+    RUN_TEST(test_dropped_definitions_write_no_payload);
     RUN_TEST(test_a_run_begins_and_ends_once);
     RUN_TEST(test_runs_restart_in_the_same_storage);
     RUN_TEST(test_programs_remade_after_a_loss_reuse_their_bytes);

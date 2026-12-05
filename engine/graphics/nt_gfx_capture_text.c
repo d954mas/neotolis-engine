@@ -1372,6 +1372,9 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     if (!open_line(l, *at, end) || !expect(l, "payload series=") || !read_uint(l, UINT64_MAX, &view->series) || !expect(l, " bytes=") || !read_u32(l, &view->payload_bytes) || !at_end(l)) {
         return false;
     }
+    if ((view->series == 0 && view->payload_bytes != 0) || view->series > view->counters.frame_sequence) {
+        return fail(l, "payload of no run, or a run starting after its frame");
+    }
     *at = l->end + 1;
     while ((size_t)(end - *at) >= 8 && memcmp(*at, "counter ", 8) == 0) {
         if (!open_line(l, *at, end) || !expect(l, "counter ") || !read_counter(l, &view->counters)) {

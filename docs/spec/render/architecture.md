@@ -1218,10 +1218,11 @@ define. `nt_gfx_capture_replay_begin(storage, capacity)` makes every frame from 
 begin_frame a replay frame until `nt_gfx_capture_replay_end`, which makes the replay frame
 recording at the call the run's last (with none opened yet, the run records nothing and
 `storage` is free on return). The caller counts frames: for N frames it ends the run while
-the Nth records. A run's frames absorb trace requests (a request made during a run is not
-deferred) and continuous mode; after the run, continuous mode records trace frames again.
-Begin asserts without capture capacity, with NULL or not 8-aligned storage, and while a run
-is active or its last frame records; end asserts without an active run.
+the Nth records. A run's frames absorb trace requests (a request made while a run is active
+records nothing more, even in the run's last frame) and continuous mode; after the run,
+continuous mode records trace frames again. Storage is bytes of any alignment. Begin asserts
+without capture capacity, with NULL storage, and while a run is active or its last frame
+records; end asserts without an active run.
 
 A run's frames share one payload in `storage`. It only grows, so a frame's references stay
 valid in every later frame of the run: bytes below a published view's `payload_bytes` never
