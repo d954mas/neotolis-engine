@@ -1,61 +1,61 @@
 # Size Report: skeletal_showcase (wasm-analysis-paired)
-# Commit: c23dc20
+# Commit: 70004e0
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 459 B
-Import               591 B
-Function             342 B
+Type                 461 B
+Import               626 B
+Function             344 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                35 B
-Elem                 156 B
-Code              386983 B
-Data               26660 B
-Custom             10343 B
+Elem                 148 B
+Code              400563 B
+Data               28934 B
+Custom             10537 B
 ---------------- ----------
-TOTAL             425590 B
+TOTAL             441669 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-75905 B   frame
-21566 B   main
-19157 B   dispatch_command
+69805 B   frame
+21553 B   main
+19156 B   dispatch_command
 13114 B   create_gpu
- 9408 B   mixing_declare_controls
+ 9578 B   mixing_declare_controls
  8771 B   Clay__ConfigureOpenElementPtr
  6933 B   nt_ui_combo_begin
- 6518 B   skinned_prepare
+ 6832 B   nt_resource_step
+ 6577 B   skinned_prepare
  6262 B   slider_core
  6205 B   nt_ui_internal_scroll_begin
  6042 B   Clay__SizeContainersAlongAxis
  5644 B   Clay__InitializeEphemeralMemory
- 5631 B   declare_properties
- 5542 B   stress_declare_controls
- 5285 B   mixing_update
+ 5582 B   baked_crowd_declare_controls
+ 5550 B   stress_declare_controls
+ 5512 B   mixing_update
+ 5509 B   declare_properties
+ 4876 B   skinned_declare_controls
  4569 B   nt_window_web_on_input
  4495 B   make_humanoid_mesh
- 4045 B   skinned_declare_controls
  4019 B   Clay__MeasureTextCached
- 3586 B   nt_http_request_ex
+ 3594 B   nt_http_request_ex
  3372 B   Clay__CloseElement
  3361 B   upload_glyph
  3252 B   nt_ui_label
+ 3233 B   baked_crowd_prepare
  3065 B   nt_gfx_make_texture
- 3028 B   fmt_fp
- 2996 B   baked_crowd_declare_controls
- 2911 B   nt_material_apply
- 2907 B   stress_prepare
- 2555 B   atlas_on_resolve
- 2485 B   nt_ui_checkbox
+ 3030 B   fmt_fp
+ 2936 B   stress_prepare
+ 2754 B   mixing_prepare
 
-Total functions: 340
-Total code size: 386401 B
+Total functions: 342
+Total code size: 399970 B
 
 ## Built Engine Archives
 
@@ -81,7 +81,7 @@ libnt_entity.a              6334 B
 libnt_font.a               63786 B
 libnt_gfx.a               114280 B
 libnt_gfx_stub.a            6948 B
-libnt_hash.a                4170 B
+libnt_hash.a                6038 B
 libnt_http.a               18266 B
 libnt_http_stub.a          13176 B
 libnt_input.a              14540 B
@@ -93,7 +93,7 @@ libnt_material.a            3782 B
 libnt_material_comp.a       2118 B
 libnt_memory.a              1184 B
 libnt_mesh_comp.a           2042 B
-libnt_mesh_renderer.a       5358 B
+libnt_mesh_renderer.a       4752 B
 libnt_meshwire.a            3334 B
 libnt_meshwire_encoder.a    3520 B
 libnt_meshwire_stub.a        736 B
@@ -103,14 +103,11 @@ libnt_pool.a                1418 B
 libnt_postfx_blur.a         6720 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          213774 B
+libnt_resource.a          214820 B
 libnt_shape_renderer.a    911290 B
-libnt_skeletal.a            8146 B
-libnt_skeletal_assets.a     3430 B
-libnt_skeletal_bank.a       3880 B
-libnt_skeletal_gpu.a        2488 B
-libnt_skin_comp.a           2252 B
-libnt_skinned_mesh_renderer.a    2656 B
+libnt_skeletal.a            8200 B
+libnt_skeletal_assets.a     3930 B
+libnt_skeletal_gpu.a        6490 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         8748 B
 libnt_sprite_renderer.a    16182 B
@@ -126,9 +123,9 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2646196 B
+TOTAL (archives)         2644272 B
 
 ## Data Segments Summary
 
-Segments: 100
-Total data size: 25952 B
+Segments: 101
+Total data size: 28220 B
