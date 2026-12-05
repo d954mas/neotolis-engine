@@ -1925,7 +1925,7 @@ void nt_gfx_backend_bind_vertex_input(uint32_t backend_handle, uint32_t layout_s
         }
         vi->instance_layout = (uint8_t)layout_slot;
     }
-    /* Another VAO's replay may have left a foreign ARRAY_BUFFER bound. */
+    /* Another VAO's execution may have left a foreign ARRAY_BUFFER bound. */
     bind_array_buffer(buf);
     vi->instance_buffer = buf;
     vi->instance_offset = byte_offset;

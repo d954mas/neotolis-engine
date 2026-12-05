@@ -546,7 +546,7 @@ Policy: the stream executes once per frame, in `nt_gfx_end_frame`, so no write
 ever lands between draws of one frame: every write of a frame precedes all its
 draws and lands one frame after the previous frame read the buffer. Per-frame
 data lives in frame storage (below): it is written to CPU staging at any point
-of the frame and reaches its buffer in one upload per stream, before the replay.
+of the frame and reaches its buffer in one upload per stream, before the execution.
 The sprite, text and shape renderers write their geometry to frame storage, so a
 frame drawn by engine renderers alone uploads it once, in `nt_gfx_end_frame`.
 
@@ -592,7 +592,7 @@ layout, and never ends a draw merge. `end_frame` sends everything allocated in
 the frame; bytes allocated after it would never reach the GPU, so the next
 `begin_frame` asserts on them.
 `nt_gfx_end_frame` sends each stream's bytes with one buffer update, then
-replays: fill an allocation before `nt_gfx_end_frame`. Offsets and pointers stay
+executes the recorded commands: fill an allocation before `nt_gfx_end_frame`. Offsets and pointers stay
 valid until the next `nt_gfx_begin_frame`, which empties the storage. Alignment padding is
 zeroed once at init and keeps old payload bytes afterwards; consumers read only
 the bytes they allocated.
@@ -1119,7 +1119,7 @@ alignment padding included. Each upload writes it, so it is final after
 end_frame. A
 frame storage upload is an `NT_GFX_OP_BUFFER_UPLOAD` operation on the stream's
 buffer, recorded inside the execution that sends it, so a capture shows each
-upload before the replayed draws that read it.
+upload before the executed draws that read it.
 
 Backends without GL (the test fake) issue no GL calls, so `gl[]` and the
 upload fields stay zero there. `NT_GFX_CAPTURE_ENABLED` is a numeric interface

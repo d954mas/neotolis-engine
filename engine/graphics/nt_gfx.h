@@ -1238,7 +1238,7 @@ void nt_gfx_update_buffer(nt_buffer_t buf, uint32_t offset, const void *data, ui
  *
  * Per-frame vertex, index and uniform data at any point of the frame. Allocate and fill between
  * nt_gfx_begin_frame and nt_gfx_end_frame, which uploads each stream once before the
- * replay. Each vertex stream is its own buffer starting at offset 0 every frame: a pass that
+ * execution. Each vertex stream is its own buffer starting at offset 0 every frame: a pass that
  * writes its instances to its own stream keeps their offsets while its counts stay. Offsets and pointers are valid until the next nt_gfx_begin_frame. Align vertex data read by index
  * to its stride (vertex i at i * stride; indices are absolute), instance data to 4
  * and indices to 4 (first_index = offset / 4). The uniform stream is filled by
