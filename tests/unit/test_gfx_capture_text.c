@@ -651,6 +651,9 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         /* A payload reference names bytes below bytes=, a hash of 16 hex digits. */
         {"ntcapture 6\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10\n0 DEFINITION op=CREATE obj=PROGRAM:1 vertex_glsl=4+7:0000000000000001\n", "4+7",
          0, 0, 4},
+        {"ntcapture 6\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=4294967295\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
+         "vertex_glsl=4294967295+1:0000000000000001\n",
+         "4294967295+", 0, 0, 4},
         {"ntcapture 6\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10\n0 DEFINITION op=CREATE obj=PROGRAM:1 vertex_glsl=0+0:0000000000000000\n", "0+0",
          0, 0, 4},
         {"ntcapture 6\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10\n0 DEFINITION op=CREATE obj=PROGRAM:1 vertex_glsl=0+1:00000000000000g1\n", "g1", 0,
@@ -891,7 +894,7 @@ static void test_storage_alignment_and_size(void) {
 
 /* A frame out of records writes no bytes for the definitions it drops. */
 static void test_dropped_definitions_write_no_payload(void) {
-    nt_gfx_shutdown();
+    tearDown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
     desc.capture_capacity = 1;
     desc.capture_string_capacity = 64;
@@ -903,27 +906,59 @@ static void test_dropped_definitions_write_no_payload(void) {
     TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
 }
 
-/* A request in a run's last frame: made before the end, the run absorbs it; made after, the next frame records. */
-static void test_a_request_in_the_last_frame(void) {
+/* A request asks for the next frame in a run too: made in the run's last frame, before or after the end, it
+ * records the frame after the run; with a run that opened no frame, the next frame. */
+static void test_a_request_asks_for_the_next_frame(void) {
+    for (uint32_t order = 0; order < 2U; order++) {
+        nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+        next_frame();
+        if (order == 0) {
+            nt_gfx_capture_request();
+            nt_gfx_capture_replay_end();
+        } else {
+            nt_gfx_capture_replay_end();
+            nt_gfx_capture_request();
+        }
+        next_frame();
+        const uint64_t run_last = nt_gfx_capture_read().counters.frame_sequence;
+        TEST_ASSERT_TRUE(nt_gfx_capture_read().series != 0);
+        next_frame();
+        TEST_ASSERT_EQUAL_UINT64(0, nt_gfx_capture_read().series);
+        TEST_ASSERT_EQUAL_UINT64(run_last + 1U, nt_gfx_capture_read().counters.frame_sequence);
+    }
+    const uint64_t trace = nt_gfx_capture_read().counters.frame_sequence;
     nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
-    next_frame();
     nt_gfx_capture_request();
     nt_gfx_capture_replay_end();
+    next_frame();
+    next_frame();
+    TEST_ASSERT_EQUAL_UINT64(0, nt_gfx_capture_read().series);
+    TEST_ASSERT_EQUAL_UINT64(trace + 2U, nt_gfx_capture_read().counters.frame_sequence);
+}
+
+/* Sources follow the recording frame, not the run: a trace frame recording when the run begins defines its
+ * programs without them, and the run's last frame defines its programs with them after the end. */
+static void test_sources_follow_the_recording_frame(void) {
+    nt_gfx_capture_set_continuous(true);
+    next_frame();
+    nt_gfx_capture_set_continuous(false);
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+    const nt_program_t early = program("ve", "fe");
+    next_frame();
+    const nt_gfx_capture_view_t trace = nt_gfx_capture_read();
+    TEST_ASSERT_EQUAL_UINT64(0, trace.series);
+    const nt_gfx_event_t *d[2];
+    TEST_ASSERT_EQUAL_UINT32(1, program_definitions(&trace, early, d, 2));
+    assert_no_sources(d[0]);
+    free(format_all(&trace));
+    nt_gfx_capture_replay_end();
+    const nt_program_t late = program("vl", "fl");
     next_frame();
     const nt_gfx_capture_view_t last = nt_gfx_capture_read();
     TEST_ASSERT_TRUE(last.series != 0);
-    next_frame();
-    TEST_ASSERT_EQUAL_UINT64(last.counters.frame_sequence, nt_gfx_capture_read().counters.frame_sequence);
-    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
-    next_frame();
-    nt_gfx_capture_replay_end();
-    nt_gfx_capture_request();
-    next_frame();
-    const uint64_t run_last = nt_gfx_capture_read().counters.frame_sequence;
-    TEST_ASSERT_TRUE(nt_gfx_capture_read().series != 0);
-    next_frame();
-    TEST_ASSERT_EQUAL_UINT64(0, nt_gfx_capture_read().series);
-    TEST_ASSERT_EQUAL_UINT64(run_last + 1U, nt_gfx_capture_read().counters.frame_sequence);
+    TEST_ASSERT_EQUAL_UINT32(1, program_definitions(&last, late, d, 2));
+    assert_source(&last, s_payload, d[0]->data.program.vertex_glsl, "vl");
+    assert_source(&last, s_payload, d[0]->data.program.fragment_glsl, "fl");
 }
 
 /* Trace requests and continuous mode made during a run are absorbed by its frames: the request does not wait for the run. */
@@ -960,6 +995,7 @@ static void test_a_run_begins_and_ends_once(void) {
     NT_TEST_EXPECT_ASSERT(nt_gfx_capture_replay_end());
     next_frame();
     TEST_ASSERT_TRUE(nt_gfx_capture_read().series != 0);
+    NT_TEST_EXPECT_ASSERT(nt_gfx_capture_replay_begin(NULL, 16));
     nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload)); /* storage is free again */
     nt_gfx_capture_replay_end();
 }
@@ -991,6 +1027,8 @@ static void test_runs_restart_in_the_same_storage(void) {
     next_frame();
     tearDown();
     setUp();
+    TEST_ASSERT_EQUAL_UINT64(0, nt_gfx_capture_read().counters.frame_sequence);
+    memset(s_payload, 0, sizeof(s_payload));
     const nt_program_t remade = program("va", "fa");
     const nt_gfx_capture_view_t fresh = one_frame_run(s_payload, sizeof(s_payload));
     TEST_ASSERT_TRUE(fresh.series != 0);
@@ -1104,7 +1142,8 @@ int main(void) {
     RUN_TEST(test_a_full_payload_leaves_a_program_without_sources);
     RUN_TEST(test_storage_alignment_and_size);
     RUN_TEST(test_a_run_absorbs_trace_requests);
-    RUN_TEST(test_a_request_in_the_last_frame);
+    RUN_TEST(test_a_request_asks_for_the_next_frame);
+    RUN_TEST(test_sources_follow_the_recording_frame);
     RUN_TEST(test_dropped_definitions_write_no_payload);
     RUN_TEST(test_a_run_begins_and_ends_once);
     RUN_TEST(test_runs_restart_in_the_same_storage);

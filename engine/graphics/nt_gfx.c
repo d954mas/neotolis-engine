@@ -322,9 +322,7 @@ nt_gfx_event_t *nt_gfx_capture_reserve_recording(void) {
 
 void nt_gfx_capture_request(void) {
     NT_ASSERT(g_nt_gfx_capture.capacity > 0 && "capture_request: nt_gfx_desc_t.capture_capacity is 0");
-    if (g_nt_gfx_capture.run == 0) { /* a run's frames absorb it, its last frame included */
-        g_nt_gfx_capture.request_pending = true;
-    }
+    g_nt_gfx_capture.request_pending = true;
 }
 
 void nt_gfx_capture_replay_begin(void *storage, uint32_t capacity) {
