@@ -13,11 +13,10 @@ extern nt_gfx_device_info_t g_nt_gfx_device_info;
 #if NT_GFX_CAPTURE_ENABLED
 /* One texture, buffer or the window color in a replay run: how the frame first accesses it, and its last read. */
 typedef struct {
-    uint32_t mark_frame;          /* low bits of the frame_sequence of its first access; marks only in replay frames */
-    uint8_t clears;               /* that access is a pass clearing it whole */
-    uint32_t cached;              /* the handle payload holds the bytes of */
-    uint64_t series;              /* the run of payload; 0 = nothing cached */
+    uint64_t mark_frame;          /* frame_sequence of its first access in a replay frame */
     nt_gfx_payload_ref_t payload; /* the bytes since the object's last write */
+    uint32_t cached;              /* the handle payload holds the bytes of in this run; 0 = none */
+    bool clears;                  /* that access is a pass clearing it whole */
 } nt_gfx_content_entry_t;
 
 typedef struct {
@@ -38,9 +37,9 @@ typedef struct {
     uint32_t index_count;             /* entries of the run's index */
     uint64_t run;                     /* sequence of the run's first frame while replay frames open; 0 otherwise */
     nt_gfx_points_t points;           /* the current or last run's */
-    nt_gfx_content_entry_t *textures; /* by slot, with buffers and window last: one allocation with capture capacity */
+    nt_gfx_content_entry_t *textures; /* by slot, then buffers by slot: one allocation with capture capacity */
     nt_gfx_content_entry_t *buffers;
-    nt_gfx_content_entry_t *window;
+    nt_gfx_content_entry_t window;
 } nt_gfx_capture_state_t;
 
 extern nt_gfx_capture_state_t g_nt_gfx_capture;

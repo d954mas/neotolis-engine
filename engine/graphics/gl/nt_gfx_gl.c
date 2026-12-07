@@ -163,9 +163,6 @@ static nt_gfx_gl_readback_t *s_readbacks; /* indexed by buffer slot */
 #endif
 static GLuint s_bound_framebuffer;
 static GLbitfield s_pass_discard;
-#if NT_GFX_CAPTURE_ENABLED && defined(NT_PLATFORM_WEB)
-static GLuint s_content_fbo; /* reads texture levels in replay frames; made on first use, dies with its context */
-#endif
 
 static nt_gfx_desc_t s_init_desc; /* resolved desc: defaults applied, used everywhere */
 
@@ -673,9 +670,6 @@ static void nt_gfx_gl_init_context_features(void) {
     if (s_ebo_upload_vao == 0) {
         assert_name_failed_on_loss("glGenVertexArrays upload", NULL);
     }
-#if NT_GFX_CAPTURE_ENABLED && defined(NT_PLATFORM_WEB)
-    s_content_fbo = 0; /* died with the previous context; the next content read makes it */
-#endif
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
@@ -745,12 +739,6 @@ void nt_gfx_backend_shutdown(void) {
         NT_GL_DELETE(glDeleteVertexArrays, 1, &s_ebo_upload_vao);
     }
     s_ebo_upload_vao = 0;
-#if NT_GFX_CAPTURE_ENABLED && defined(NT_PLATFORM_WEB)
-    if (s_content_fbo != 0 && !nt_gfx_gl_ctx_query_lost()) {
-        NT_GL_DELETE(glDeleteFramebuffers, 1, &s_content_fbo);
-    }
-    s_content_fbo = 0;
-#endif
 
     nt_gfx_gl_ctx_destroy();
 }
@@ -1093,6 +1081,15 @@ void nt_gfx_backend_set_scissor_enabled(bool enabled) {
 
 void nt_gfx_backend_set_viewport(int x, int y, int w, int h) { gl_set_viewport(x, y, w, h); }
 
+/* A read is good when GL reports no error and the context lives; an error on a live context is a bug. Call it
+ * after draining stale errors and issuing the read. */
+static bool gl_read_ok(void) {
+    const bool error = NT_GL_RET0(glGetError) != GL_NO_ERROR;
+    const bool lost = nt_gfx_gl_ctx_query_lost();
+    NT_ASSERT((!error || lost) && "read: GL error on a live context");
+    return !error && !lost;
+}
+
 /* Raw GL readback, bottom-left origin. Y-flip to top-left is done once in
  * the shared layer (nt_gfx_read_pixels). rgba8 rows are 4*w bytes -> already
  * 4-aligned; set GL_PACK_ALIGNMENT=4 explicitly so it never depends on state. */
@@ -1106,13 +1103,7 @@ bool nt_gfx_backend_read_pixels(uint32_t render_target_backend, int x, int y, in
     /* Drain any stale GL error so the post-read check is attributable to THIS readback. */
     nt_gfx_gl_drain_errors();
     NT_GL(glReadPixels, x, y, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE, out_rgba8);
-    /* A GL error here means a lost context (asserted below); false keeps the capture from encoding
-       the untouched buffer. */
-    const bool ok = NT_GL_RET0(glGetError) == GL_NO_ERROR;
-    if (!ok) {
-        const bool lost = nt_gfx_gl_ctx_query_lost();
-        NT_ASSERT(lost && "read_pixels: GL error on a live context");
-    }
+    const bool ok = gl_read_ok(); /* false keeps a capture from encoding the untouched buffer */
     if (fbo != 0) {
         NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, 0);
     }
@@ -2265,16 +2256,6 @@ void nt_gfx_backend_destroy_texture(uint32_t backend_handle) {
 
 // #region replay-frame content reads
 #if NT_GFX_CAPTURE_ENABLED
-/* A read's GL error is a lost context; on a live one it is a bug. */
-static bool content_read_ok(void) {
-    const bool ok = NT_GL_RET0(glGetError) == GL_NO_ERROR;
-    if (!ok) {
-        const bool lost = nt_gfx_gl_ctx_query_lost();
-        NT_ASSERT(lost && "content read: GL error on a live context");
-    }
-    return ok && !nt_gfx_gl_ctx_query_lost();
-}
-
 #if defined(NT_PLATFORM_WEB)
 /* readPixels returns RGBA of the attachment's component type; these formats narrow back to their stored layout
  * exactly. Depth, SRGB8, RGB9E5 and compressed formats are not color-renderable in WebGL2. */
@@ -2304,7 +2285,7 @@ static uint16_t widened_half(uint32_t f) {
     if (exp == 0xFFU) {
         return (uint16_t)(sign | 0x7C00U | (mant >> 13) | (mant != 0 && (mant >> 13) == 0 ? 1U : 0U)); /* NaN stays NaN */
     }
-    if (exp == 0) {
+    if (exp < 103U) { /* zero: the smallest binary16 subnormal widens to exponent 103 */
         return (uint16_t)sign;
     }
     if (exp >= 113U) {
@@ -2315,35 +2296,22 @@ static uint16_t widened_half(uint32_t f) {
 
 /* RGBA texels of the read type in place to the stored layout: the stored texel is never larger than the read one. */
 static void narrow_texels(nt_texture_format_t format, uint8_t *bytes, uint32_t texels) {
-    for (uint32_t i = 0; i < texels; i++) {
-        switch (format) {
-        case NT_TEXTURE_FORMAT_RGB8:
-        case NT_TEXTURE_FORMAT_RG8:
-        case NT_TEXTURE_FORMAT_R8: {
-            const uint32_t comps = format == NT_TEXTURE_FORMAT_RGB8 ? 3U : format == NT_TEXTURE_FORMAT_RG8 ? 2U : 1U;
+    if (format == NT_TEXTURE_FORMAT_RGB8 || format == NT_TEXTURE_FORMAT_RG8 || format == NT_TEXTURE_FORMAT_R8) {
+        const uint32_t comps = (uint32_t)nt_texture_level_bytes(format, 1, 1);
+        for (uint32_t i = 0; i < texels; i++) {
             memmove(bytes + ((size_t)i * comps), bytes + ((size_t)i * 4U), comps);
-            break;
         }
-        case NT_TEXTURE_FORMAT_RG16UI:
-            for (uint32_t c = 0; c < 2U; c++) {
+    } else if (format == NT_TEXTURE_FORMAT_RG16UI || format == NT_TEXTURE_FORMAT_RGBA16F) {
+        const uint32_t comps = format == NT_TEXTURE_FORMAT_RG16UI ? 2U : 4U; /* 32-bit read components to 16-bit stored ones */
+        for (uint32_t i = 0; i < texels; i++) {
+            for (uint32_t c = 0; c < comps; c++) {
                 uint32_t v = 0;
                 memcpy(&v, bytes + ((size_t)i * 16U) + ((size_t)c * 4U), sizeof(v));
-                const uint16_t narrow = (uint16_t)v;
-                memcpy(bytes + ((size_t)i * 4U) + ((size_t)c * 2U), &narrow, sizeof(narrow));
+                const uint16_t narrow = format == NT_TEXTURE_FORMAT_RG16UI ? (uint16_t)v : widened_half(v);
+                memcpy(bytes + ((((size_t)i * comps) + c) * 2U), &narrow, sizeof(narrow));
             }
-            break;
-        case NT_TEXTURE_FORMAT_RGBA16F:
-            for (uint32_t c = 0; c < 4U; c++) {
-                uint32_t v = 0;
-                memcpy(&v, bytes + ((size_t)i * 16U) + ((size_t)c * 4U), sizeof(v));
-                const uint16_t half = widened_half(v);
-                memcpy(bytes + ((size_t)i * 8U) + ((size_t)c * 2U), &half, sizeof(half));
-            }
-            break;
-        default:
-            return; /* RGBA8, SRGB8_ALPHA8 and RGBA32F are read as stored */
         }
-    }
+    } /* RGBA8, SRGB8_ALPHA8 and RGBA32F are read as stored */
 }
 #endif
 
@@ -2375,8 +2343,11 @@ uint64_t nt_gfx_backend_texture_read_bytes(uint32_t slot, nt_texture_format_t fo
             GLint compressed = 0;
             GLint size = 0;
             NT_GL(glGetTexLevelParameteriv, GL_TEXTURE_2D, (GLint)level, GL_TEXTURE_COMPRESSED, &compressed);
-            NT_GL(glGetTexLevelParameteriv, GL_TEXTURE_2D, (GLint)level, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
-            if (compressed != GL_TRUE || (uint64_t)size != level_bytes) {
+            if (compressed != GL_TRUE) {
+                return 0;
+            }
+            NT_GL(glGetTexLevelParameteriv, GL_TEXTURE_2D, (GLint)level, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size); /* an error on an uncompressed level */
+            if ((uint64_t)size != level_bytes) {
                 return 0;
             }
         }
@@ -2393,27 +2364,25 @@ uint32_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, 
     nt_gfx_gl_drain_errors();
     NT_GL(glPixelStorei, GL_PACK_ALIGNMENT, 1);
 #if defined(NT_PLATFORM_WEB)
-    if (s_content_fbo == 0) {
-        NT_GL_GEN(glGenFramebuffers, 1, &s_content_fbo);
-        if (s_content_fbo == 0) {
-            assert_name_failed_on_loss("glGenFramebuffers content", NULL);
-            return 0;
-        }
+    GLuint fbo = 0; /* one per read: reads are rare, and a kept one would need a life across context loss */
+    NT_GL_GEN(glGenFramebuffers, 1, &fbo);
+    if (fbo == 0) {
+        assert_name_failed_on_loss("glGenFramebuffers content", NULL);
+        return 0;
     }
     const bool integer = format == NT_TEXTURE_FORMAT_RG16UI;
-    const bool real = format == NT_TEXTURE_FORMAT_RGBA16F || format == NT_TEXTURE_FORMAT_RGBA32F;
-    NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, s_content_fbo); /* GL_READ_FRAMEBUFFER attachment fails on some drivers */
+    const GLenum type = format == NT_TEXTURE_FORMAT_RGBA16F || format == NT_TEXTURE_FORMAT_RGBA32F ? GL_FLOAT : GL_UNSIGNED_BYTE;
+    NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, fbo); /* GL_READ_FRAMEBUFFER attachment fails on some drivers */
     for (uint8_t level = 0; level < levels; level++) {
         const uint32_t w = nt_texture_level_extent(width, level);
         const uint32_t h = nt_texture_level_extent(height, level);
         NT_GL(glFramebufferTexture2D, GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_texture_gl[slot], (GLint)level);
-        NT_GL(glReadPixels, 0, 0, (GLsizei)w, (GLsizei)h, integer ? GL_RGBA_INTEGER : GL_RGBA, integer ? GL_UNSIGNED_INT : real ? GL_FLOAT : GL_UNSIGNED_BYTE, at);
+        NT_GL(glReadPixels, 0, 0, (GLsizei)w, (GLsizei)h, integer ? GL_RGBA_INTEGER : GL_RGBA, integer ? GL_UNSIGNED_INT : type, at);
         narrow_texels(format, at, w * h);
         at += stored_level_bytes(format, w, h);
     }
-    /* A kept attachment would hold a destroyed texture's storage alive. */
-    NT_GL(glFramebufferTexture2D, GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0U, 0);
     NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, s_bound_framebuffer);
+    NT_GL_DELETE(glDeleteFramebuffers, 1, &fbo);
 #else
     nt_gfx_gl_bind_texture_for_upload(s_texture_gl[slot]);
     for (uint8_t level = 0; level < levels; level++) {
@@ -2429,7 +2398,7 @@ uint32_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, 
 #endif
     NT_GL(glPixelStorei, GL_PACK_ALIGNMENT, 4);
     (void)gl;
-    return content_read_ok() ? (uint32_t)(at - (uint8_t *)out) : 0U;
+    return gl_read_ok() ? (uint32_t)(at - (uint8_t *)out) : 0U;
 }
 
 bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out) {
@@ -2439,7 +2408,7 @@ bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out) {
     NT_GL(glBindBuffer, GL_COPY_READ_BUFFER, s_buffer_gl[slot]);
     NT_GL(glGetBufferSubData, GL_COPY_READ_BUFFER, (GLintptr)0, (GLsizeiptr)size, out);
     NT_GL(glBindBuffer, GL_COPY_READ_BUFFER, 0U);
-    return content_read_ok();
+    return gl_read_ok();
 }
 
 void nt_gfx_backend_window_extent(uint16_t *width, uint16_t *height) {

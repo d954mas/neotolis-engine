@@ -1749,7 +1749,7 @@ static void test_shader_name_and_readback_failures_on_a_live_context_assert(void
     NT_TEST_EXPECT_ASSERT((void)nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, 1, 1, pixel, sizeof(pixel)));
     glad_glReadPixels = s_read_pixels;
     glad_glGetError = s_get_error;
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read_pixels: GL error on a live context"));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read: GL error on a live context"));
     TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
     nt_gfx_begin_frame();
 }

@@ -734,6 +734,36 @@ static void test_compare_aligns_requests_and_names_changes(void) {
     fi_file_close(&split);
 }
 
+/* A replay frame's CONTENT reads are capture work, not requests: against a trace of the same frame it differs nowhere. */
+static void test_contents_are_not_requests(void) {
+    size_t len = 0;
+    char *text = record(compare_body, &len);
+    const fi_frame_t *a = load(&s_file, text, len);
+    static uint8_t s_payload[1U << 16];
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    nt_gfx_capture_replay_end();
+    compare_body();
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    const nt_gfx_capture_view_t view = nt_gfx_capture_read();
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, view.counters.accepted[NT_GFX_OP_CONTENT]);
+    len = nt_gfx_capture_format(&view, NULL, 0);
+    text = (char *)malloc(len + 1);
+    TEST_ASSERT_NOT_NULL(text);
+    nt_gfx_capture_format(&view, text, len + 1);
+    fi_file_t replay = {0};
+    const fi_frame_t *b = load(&replay, text, len);
+    fi_diff_t d;
+    fi_diff(a, b, &d);
+    for (uint32_t r = 0; r < d.row_count; r++) {
+        TEST_ASSERT_EQUAL_UINT8(FI_DIFF_SAME, d.row[r].kind);
+    }
+    fi_diff_free(&d);
+    fi_file_close(&replay);
+}
+
 /* A pass, then five draws of one pipeline and vertex input end to end; the first draws `grow` more indices, so
  * every later one starts `grow` later. `call`: the fourth draw issues a GL call. */
 static uint32_t shift_body(nt_gfx_event_t *ev, uint32_t grow, bool call) {
@@ -1943,6 +1973,7 @@ int main(void) {
     RUN_TEST(test_a_silent_request_takes_its_stream_point);
     RUN_TEST(test_a_silent_request_runs_after_the_immediate_calls);
     RUN_TEST(test_compare_aligns_requests_and_names_changes);
+    RUN_TEST(test_contents_are_not_requests);
     RUN_TEST(test_compare_folds_a_shift);
     RUN_TEST(test_compare_folds_one_operation);
     RUN_TEST(test_compare_prints_long_names_whole);

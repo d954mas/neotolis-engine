@@ -19,8 +19,7 @@
 #include <string.h>
 
 #if NT_GFX_CAPTURE_ENABLED && defined(NT_PLATFORM_WEB)
-/* emsdk's libwebgl2.js implements it, but GLES3/gl3.h does not declare it. */
-extern void glGetBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, void *data);
+#include <webgl/webgl2.h> /* glGetBufferSubData: WebGL2 has it, GLES3/gl3.h does not */
 #endif
 
 /* A distinct pointer type, so an offset into a bound buffer records as bytes, not presence. */

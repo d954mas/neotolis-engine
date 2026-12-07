@@ -119,7 +119,9 @@ continues the previous one record nothing new (see Binding dedup and draw
 merge). `nt_gfx_end_frame` first uploads the frame storage (see Frame storage), then
 executes the stream in call order. Nothing is recorded outside a frame. Capture
 builds keep the link of the recording operation in bits 8-31 of each command's op
-word, so the stream has the same size with capture ON and OFF.
+word, so the stream has the same size with capture ON and OFF; a replay frame also
+reads resource contents right before the stream and at each pass end (see Resource
+contents).
 
 Every other operation is immediate: creates, destroys, buffer and texture
 updates, activation, queries, the GPU timing toggle and polling.
@@ -1337,7 +1339,7 @@ the request-only fields 0.
 | SEGMENT_BEGIN, SEGMENT_POLL | `name` (hash) |
 | the four draws | `first`, `count`, `vertices`, `instances`, `vertex_input` (handle) |
 | CLEAR | `clear_color`, `clear_depth`, `color`, `depth` |
-| CONTENT | `payload` (the object's bytes, Resource contents), `status` (1 CAPTURED, 2 SKIPPED_CLEARED, 3 UNSUPPORTED, 4 BUDGET, 5 LOST), `width`, `height` (the window's extent; 0 for a texture or buffer) |
+| CONTENT | `payload` (the object's bytes, Resource contents), `status` (1 CAPTURED, 2 SKIPPED_CLEARED, 3 UNSUPPORTED, 4 BUDGET, 5 LOST) |
 | BACKEND | `args`, `values`, `bytes` |
 | SKIP with a call (`detail`: the skipped call) | its cache key: `glUseProgram` `program`; `glBindVertexArray` `vertex_array`; `glVertexAttribPointer` `vertex_array`, `buffer` (GL names), `offset`, `layout` (instance layout slot); `glBindBuffer` `buffer`; `glBindBufferRange` `slot`, `offset`, `size`; `glBindTexture` `texture`, `unit`; `glBindSampler` `sampler`, `unit` |
 
@@ -1403,8 +1405,9 @@ start, the executing `nt_gfx_end_pass` request at a pass end. Every object the f
   execution only pass attachments change. The set is marked while the frame records: the active
   entries of every texture set, the vertex and index buffers of every bound vertex input, instance
   buffers, the attachments of every pass target and the window color of every window pass. The
-  frame's first access decides: a pass that loads nothing (`load_color`/`load_depth` false) clears
-  the whole attachment, so one it accesses first is `SKIPPED_CLEARED`; anything else is read.
+  frame's first access decides: a pass clears whole each attachment it does not load
+  (`load_color` or `load_depth` false), so an attachment the frame first accesses that way is
+  `SKIPPED_CLEARED`; anything else is read.
   Marking is conservative: a bind without a draw reads a resource the frame did not need, never
   the reverse. Frame storage is recorded from its staging, `[0, used)` of each stream with used
   bytes, never read from the GPU. Records come in this order: frame storage, buffers, the window
@@ -1417,12 +1420,12 @@ start, the executing `nt_gfx_end_pass` request at a pass end. Every object the f
   GL upload type: DEPTH16 as `uint16`, DEPTH24 as normalized `uint32` (`GL_UNSIGNED_INT`), DEPTH32F
   as `float`. A buffer's payload is the whole buffer; its definition names the size, as a texture's
   names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
-  channel; on web the resolved image of a multisampled canvas), and the record's `width` and
-  `height` give its extent as the pass executed. Window depth is not recorded.
+  channel; on web the resolved image of a multisampled canvas) at the window framebuffer's extent,
+  which the frame's initial backend state holds. Window depth is not recorded.
 - **Statuses.** `CAPTURED` holds the bytes. `SKIPPED_CLEARED` is the stream-start rule above.
   `UNSUPPORTED`: the platform cannot read the format exactly, or the window has no pixels.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
-  zeros: only `CAPTURED` carries a payload reference.
+  zeros: only `CAPTURED` carries a payload reference, and an empty buffer has none.
 
 | Contents | native GL 3.3 | WebGL2 |
 |---|---|---|
@@ -1436,9 +1439,10 @@ start, the executing `nt_gfx_end_pass` request at a pass end. Every object the f
 | window color | `glReadPixels` RGBA bytes | the same |
 
 - **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
-  not read again. `update_texture` and `update_buffer` invalidate it; so does every executed pass
-  for its attachments, and only that pass's own successful read without a discard renews them; a
-  context loss drops every entry; a texture made in a freed slot is another handle. Pass ends
+  not read again; each run starts empty. `update_texture` and `update_buffer` invalidate it; so
+  does every executed pass for its attachments, and only that pass's own successful read without
+  a discard renews them; the begin_frame that takes a context loss drops every entry; a texture
+  made in a freed slot is another handle. Pass ends
   always read the device. Equal bytes are stored once by the run's content-addressed payload, so
   a static scene stores each pass result once.
 - **No record, no read.** When the records run out nothing more is read. Reads add records (one
@@ -1450,11 +1454,11 @@ start, the executing `nt_gfx_end_pass` request at a pass end. Every object the f
   then take the stored reference, so near the end of the storage a read may report `BUDGET` for
   bytes the payload already holds. CPU bytes (sources, frame storage) are looked up first.
 - **Context loss.** A frame lost at its begin_frame marks nothing; its initial state shows
-  `context_lost`. A loss during the frame makes every later read `LOST`, and the read latches it
-  as `nt_gfx_read_pixels` does.
+  `context_lost`. A loss during the frame makes every later read `LOST` and its `CONTENT` end
+  `CONTEXT_LOST`; the read latches the loss as `nt_gfx_read_pixels` does.
 - **Timing.** Reads are synchronous, so replay frames run slower than other frames and do not
-  represent timing. Their counters include the reads: `CONTENT` in `accepted[]`, their calls in
-  `gl[]`. Frame compare skips `CONTENT` operations, and the inspector counts their calls apart
+  represent timing. Their counters include the reads: `CONTENT` in `accepted[]` unless it lost
+  the context, their calls in `gl[]`. Frame compare skips `CONTENT` operations, and the inspector counts their calls apart
   from the game's groups. Builds without capture have no `CONTENT` operation and no read calls.
 
 ### Notes and markers

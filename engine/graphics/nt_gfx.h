@@ -851,9 +851,8 @@ typedef union {
                 int32_t location;
             } program_sampler;
             struct {                          /* CONTENT: one object's bytes at the point its link names */
-                nt_gfx_payload_ref_t payload; /* stored bytes; zero unless CAPTURED */
+                nt_gfx_payload_ref_t payload; /* stored bytes; zero unless CAPTURED, and for an empty buffer */
                 uint32_t status;              /* nt_gfx_content_status_t */
-                uint32_t width, height;       /* the window's extent at the read; an object's definition holds its own */
             } content;
         } data;
     };

@@ -1,10 +1,12 @@
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
 #include "nt_texture_format.h"
+#include "window/nt_window.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef __EMSCRIPTEN__
@@ -53,7 +55,8 @@ NT_TEST_KEEPALIVE double nt_test_contents_value(int index) { return index >= 0 &
 #if NT_GFX_CAPTURE_ENABLED
 enum { WIN = 16 };
 
-static _Alignas(16) uint8_t s_storage[32U << 20]; /* the window color at a pass end is the canvas size */
+enum { STORAGE = 32U << 20 }; /* the window color at a pass end is the canvas size */
+static uint8_t *s_storage;    /* made on the first probe: the app's other pages need no 32 MB */
 static nt_program_t s_float_program;
 static nt_program_t s_uint_program;
 static nt_program_t s_vertex_program;
@@ -243,14 +246,15 @@ static void judge(const scene_t *s, const nt_gfx_capture_view_t *v) {
     s_values[CONTENTS_VERTEX_BUFFER] = verdict(content(v, NT_GFX_OBJECT_BUFFER, s->vbo.id, 0), k_positions, sizeof(k_positions));
     s_values[CONTENTS_INDEX_BUFFER] = verdict(content(v, NT_GFX_OBJECT_BUFFER, s->ibo.id, 0), k_indices, sizeof(k_indices));
     const nt_gfx_event_t *window = content(v, NT_GFX_OBJECT_NONE, 0, 1); /* 0 is its stream-start record: the pass clears it */
-    s_values[CONTENTS_WINDOW_PASS_END] = verdict(window, NULL, window != NULL ? window->data.content.width * window->data.content.height * 4U : 0U);
+    s_values[CONTENTS_WINDOW_PASS_END] = verdict(window, NULL, g_nt_window.fb_width * g_nt_window.fb_height * 4U);
 }
 #endif
 
 #if NT_GFX_CAPTURE_ENABLED
-/* In an open frame: makes the programs once; false while any still links. */
+/* In an open frame: makes the storage and programs once; false while any program still links. */
 static bool programs_ready(void) {
     if (!s_made) {
+        s_storage = (uint8_t *)malloc(STORAGE);
         s_float_program = make_program(k_vs_fullscreen, "precision mediump float; uniform sampler2D tex; out vec4 color; void main(){color=texture(tex,vec2(0.5));}");
         s_uint_program =
             make_program(k_vs_fullscreen, "precision mediump float; precision mediump usampler2D; uniform usampler2D tex; out vec4 color; void main(){color=vec4(texture(tex,vec2(0.5)))/65535.0;}");
@@ -263,7 +267,7 @@ static bool programs_ready(void) {
 #ifdef __EMSCRIPTEN__
 /* Synchronous: the context reports the loss at once, while its lost event is still queued. */
 EM_JS(void, contents_lose_context, (void), {
-    const loss = document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context');
+    const loss = GLctx.getExtension('WEBGL_lose_context');
     if (loss) {
         loss.loseContext();
     }
@@ -288,7 +292,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_lost_probe(void) {
     const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = k_texels});
     const nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_float_program});
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
-    nt_gfx_capture_replay_begin(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
+    nt_gfx_capture_replay_begin(s_storage, STORAGE, NT_GFX_POINTS_EVERY_PASS);
     nt_gfx_end_frame();
     nt_gfx_begin_frame();
     nt_gfx_capture_replay_end();
@@ -329,7 +333,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_probe(void) {
     scene_draw(s);
     nt_gfx_end_frame();
     const bool before = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, WIN, WIN, s_pixels[0], sizeof(s_pixels[0]));
-    nt_gfx_capture_replay_begin(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
+    nt_gfx_capture_replay_begin(s_storage, STORAGE, NT_GFX_POINTS_EVERY_PASS);
     nt_gfx_begin_frame();
     nt_gfx_capture_replay_end();
     scene_draw(s);

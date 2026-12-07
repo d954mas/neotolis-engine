@@ -517,18 +517,67 @@ static void test_native_formats_read_stored_bytes(void) {
     }
 }
 
-/* A window pass that loads reads the window color at stream start, at the window's extent. */
+/* A window pass that loads reads the window color at stream start: the last frame's pixels at the window's extent. */
 static void test_a_loading_window_pass_reads_the_window(void) {
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.2F, 0.4F, 0.6F, 1.0F}, .clear_depth = 1.0F});
+    nt_gfx_end_pass();
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.load_color = true, .clear_depth = 1.0F});
     nt_gfx_end_pass();
     const nt_gfx_capture_view_t view = run_close();
-    const nt_gfx_event_t *e = content_kind(&view, NT_GFX_OBJECT_NONE, 0, 0);
-    TEST_ASSERT_EQUAL_UINT32(NT_GFX_OBJECT_NONE, e->object_kind);
-    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_CAPTURED, e->data.content.status);
-    TEST_ASSERT_EQUAL_UINT32((uint32_t)g_nt_window.fb_width, e->data.content.width);
-    TEST_ASSERT_EQUAL_UINT32((uint32_t)g_nt_window.fb_height, e->data.content.height);
-    TEST_ASSERT_EQUAL_UINT32(e->data.content.width * e->data.content.height * 4U, e->data.content.payload.bytes);
+    const uint32_t texels = g_nt_window.fb_width * g_nt_window.fb_height;
+    uint8_t *expected = (uint8_t *)malloc((size_t)texels * 4U);
+    TEST_ASSERT_NOT_NULL(expected);
+    for (uint32_t i = 0; i < texels; i++) {
+        memcpy(expected + ((size_t)i * 4U), (const uint8_t[4]){51, 102, 153, 255}, 4);
+    }
+    assert_captured(content_kind(&view, NT_GFX_OBJECT_NONE, 0, 0), s_storage, expected, texels * 4U);
+    free(expected);
+}
+
+/* update_texture and update_buffer make the next stream start read the new bytes, not the run's cached ones. */
+static void test_updates_are_read_again(void) {
+    uint8_t texels[2][16];
+    fill(texels[0], sizeof(texels[0]), 1);
+    fill(texels[1], sizeof(texels[1]), 90);
+    const float positions[2][6] = {{-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F}, {-1.0F, -1.0F, 1.0F, -1.0F, -1.0F, 1.0F}};
+    const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = texels[0]});
+    const nt_buffer_t vbo = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .data = positions[0], .size = sizeof(positions[0])});
+    const nt_vertex_input_t vi =
+        nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.layout = {.attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 2}}, .attr_count = 1, .stride = 8}, .vertex_buffer = vbo});
+    const nt_pipeline_t pip = make_pipeline("layout(location=0) in vec2 pos; void main(){gl_Position=vec4(pos,0.0,1.0);}", k_fs_sample);
+    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
+    for (uint32_t frame = 0; frame < 2; frame++) {
+        if (frame == 1) {
+            nt_gfx_update_texture(tex, 0, 0, 2, 2, texels[1]);
+            nt_gfx_update_buffer(vbo, 0, positions[1], sizeof(positions[1]));
+        }
+        sample_in_window_pass(pip, vi, tex);
+        const nt_gfx_capture_view_t view = frame == 0 ? run_next() : run_close();
+        assert_captured(content(&view, tex.id, 0), s_storage, texels[frame], sizeof(texels[frame]));
+        assert_captured(content_kind(&view, NT_GFX_OBJECT_BUFFER, vbo.id, 0), s_storage, positions[frame], sizeof(positions[frame]));
+    }
+}
+
+/* A pass-end read with no discard after it is the target's cached bytes: the next frame samples it without a read. */
+static void test_a_pass_end_read_renews_the_cache(void) {
+    const nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8});
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
+    const nt_pipeline_t pip = make_pipeline(k_vs_fullscreen, k_fs_sample);
+    const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
+    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0.0F, 1.0F, 0.0F, 1.0F}});
+    nt_gfx_end_pass();
+    const nt_gfx_capture_view_t one = run_next();
+    sample_in_window_pass(pip, vi, color);
+    const nt_gfx_capture_view_t two = run_close();
+    const nt_gfx_event_t *pass_end = content(&one, color.id, 1);
+    const uint32_t at = content_at(&two, color.id, 0);
+    TEST_ASSERT_LESS_THAN_UINT32(two.count, at);
+    TEST_ASSERT_EQUAL_UINT32(0, calls_under(&two, at, NT_GFX_GL_glGetTexImage));
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_CAPTURED, two.events[at].data.content.status);
+    TEST_ASSERT_EQUAL_UINT32(pass_end->data.content.payload.offset, two.events[at].data.content.payload.offset);
+    TEST_ASSERT_EQUAL_UINT32(pass_end->data.content.payload.bytes, two.events[at].data.content.payload.bytes);
 }
 
 /* No record, no read: a frame out of records reads nothing into the payload. */
@@ -578,6 +627,8 @@ int main(void) {
     RUN_TEST(test_a_static_run_reads_and_stores_once);
     RUN_TEST(test_native_formats_read_stored_bytes);
     RUN_TEST(test_a_loading_window_pass_reads_the_window);
+    RUN_TEST(test_updates_are_read_again);
+    RUN_TEST(test_a_pass_end_read_renews_the_cache);
     RUN_TEST(test_no_record_no_read);
 #endif
     const int failures = UNITY_END();
