@@ -244,6 +244,29 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
     const uint32_t joint_count = clip->joint_count;
     const size_t stride = ((size_t)3U * clip->n_t) + ((size_t)4U * clip->n_q) + ((size_t)3U * clip->n_s);
     NT_BUILD_ASSERT((stride == 0 || (clip->blocks && clip->sample_count >= 2 && clip->duration > 0.0)) && "sampled rows need frame blocks, at least two samples and a positive duration");
+
+    const uint8_t root_flags = clip->root_motion.flags;
+    NT_BUILD_ASSERT(((uint32_t)root_flags & ~(uint32_t)NT_SKELETAL_ROOT_VALID_MASK) == 0U && "clip root_motion flags contain unknown bits");
+    NT_BUILD_ASSERT(!((root_flags & NT_SKELETAL_ROOT_YAW) && (root_flags & NT_SKELETAL_ROOT_ROT)) && "clip root_motion YAW and ROT are mutually exclusive");
+    const bool has_root = clip->root_motion.samples != NULL;
+    NT_BUILD_ASSERT((!has_root || (clip->root_motion.sample_count == clip->sample_count && clip->sample_count >= 2 && clip->duration > 0.0 && clip->root_motion.duration == clip->duration)) &&
+                    "clip root_motion curve requires sample_count >= 2 matching clip over positive duration");
+    NT_BUILD_ASSERT((has_root || clip->root_motion.sample_count == 0U) && "clip root_motion sample_count without samples");
+    if (has_root) {
+        const nt_skeletal_rigid_t *r0 = &clip->root_motion.samples[0];
+        NT_BUILD_ASSERT(r0->t[0] == 0.0F && r0->t[1] == 0.0F && r0->t[2] == 0.0F && r0->q[0] == 0.0F && r0->q[1] == 0.0F && r0->q[2] == 0.0F && r0->q[3] == 1.0F &&
+                        "clip root_motion R(0) must be exact identity");
+        for (uint32_t i = 0; i < clip->sample_count; ++i) {
+            NT_BUILD_ASSERT(nt_builder_finite_n(clip->root_motion.samples[i].t, 3U) && nt_builder_finite_n(clip->root_motion.samples[i].q, 4U) &&
+                            nt_builder_unit_quat(clip->root_motion.samples[i].q) && "clip root_motion sample must be finite rigid transform");
+        }
+    }
+    NT_BUILD_ASSERT((clip->event_count == 0 || clip->events != NULL) && "clip event_count without events");
+    for (uint32_t i = 0; i < clip->event_count; ++i) {
+        const float t = clip->events[i].time;
+        NT_BUILD_ASSERT(nt_builder_finite(t) && t >= 0.0F && t <= duration && "clip event time must be finite and in [0, duration]");
+        NT_BUILD_ASSERT((i == 0 || clip->events[i - 1U].time <= t) && "clip events must be sorted ascending by time");
+    }
     // #endregion
 
     // #region header and payload
@@ -260,6 +283,9 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
         .n_t = clip->n_t,
         .n_q = clip->n_q,
         .n_s = clip->n_s,
+        .event_count = clip->event_count,
+        .root_flags = root_flags,
+        .has_root_curve = has_root ? 1U : 0U,
         ._pad = 0,
     };
     /* Both limits are checked before any row is read. */
@@ -282,6 +308,16 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
     w = clip_encode_ranges(clip, clip->n_t, stride, 0, t_range, w);
     w = clip_encode_ranges(clip, clip->n_s, stride, ((size_t)3U * clip->n_t) + ((size_t)4U * clip->n_q), s_range, w);
     w = clip_encode_quats(clip, q_bits, stride, w);
+    if (has_root) {
+        const size_t root_bytes = (size_t)clip->sample_count * sizeof(nt_skeletal_rigid_t);
+        memcpy(w, clip->root_motion.samples, root_bytes);
+        w += root_bytes;
+    }
+    if (clip->event_count != 0) {
+        const size_t event_bytes = (size_t)clip->event_count * sizeof(nt_skeletal_event_t);
+        memcpy(w, clip->events, event_bytes);
+        w += event_bytes;
+    }
     if (clip->n_t != 0) {
         memcpy(w, clip->t_joint, (size_t)clip->n_t * sizeof(uint16_t));
         w += (size_t)clip->n_t * sizeof(uint16_t);

@@ -363,6 +363,7 @@ static const uint8_t *clip_decode_quats(const uint8_t *rows, uint32_t n, uint32_
     return rows + ((size_t)n * samples);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t storage_size, nt_skeletal_clip_t *out) {
     NT_ASSERT(payload != NULL && storage != NULL && out != NULL);
     NT_ASSERT(((uintptr_t)storage & 3U) == 0U && "decoded clip storage must be 4-aligned");
@@ -374,9 +375,13 @@ void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t stora
     const uint32_t samples = header.sample_count;
     const size_t stride = ((size_t)3U * header.n_t) + ((size_t)4U * header.n_q) + ((size_t)3U * header.n_s);
     const size_t base_size = (size_t)header.joint_count * sizeof(nt_skeletal_trs_t);
+    const size_t root_size = (header.has_root_curve != 0U) ? ((size_t)samples * sizeof(nt_skeletal_rigid_t)) : 0U;
+    const size_t event_size = (size_t)header.event_count * sizeof(nt_skeletal_event_t);
     uint8_t *base = (uint8_t *)storage;
     float *blocks = (float *)(base + base_size);
-    uint8_t *tables = (uint8_t *)(blocks + ((size_t)samples * stride));
+    uint8_t *root_dst = (uint8_t *)(blocks + ((size_t)samples * stride));
+    uint8_t *event_dst = root_dst + root_size;
+    uint8_t *tables = event_dst + event_size;
 
     const uint8_t *src = payload + sizeof(NtAnmHeader);
     memcpy(base, src, base_size);
@@ -387,6 +392,14 @@ void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t stora
     rows = clip_decode_ranges(t_range, rows, header.n_t, samples, blocks, stride);
     rows = clip_decode_ranges(s_range, rows, header.n_s, samples, blocks + ((size_t)3U * header.n_t) + ((size_t)4U * header.n_q), stride);
     rows = clip_decode_quats(rows, header.n_q, samples, blocks + ((size_t)3U * header.n_t), stride);
+    if (root_size != 0U) {
+        memcpy(root_dst, rows, root_size);
+        rows += root_size;
+    }
+    if (event_size != 0U) {
+        memcpy(event_dst, rows, event_size);
+        rows += event_size;
+    }
     memcpy(tables, rows, ((size_t)header.n_t + header.n_q + header.n_s) * sizeof(uint16_t));
 
     *out = (nt_skeletal_clip_t){
@@ -397,6 +410,14 @@ void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t stora
         .t_joint = (const uint16_t *)tables,
         .q_joint = (const uint16_t *)tables + header.n_t,
         .s_joint = (const uint16_t *)tables + header.n_t + header.n_q,
+        .root_motion =
+            {
+                .duration = (double)header.duration,
+                .samples = (root_size != 0U) ? (const nt_skeletal_rigid_t *)(void *)root_dst : NULL,
+                .sample_count = (root_size != 0U) ? samples : 0U,
+                .flags = header.root_flags,
+            },
+        .events = (event_size != 0U) ? (const nt_skeletal_event_t *)(void *)event_dst : NULL,
         .r_joints = header.r_joints,
         .r_root = header.r_root,
         .s_max = header.s_max,
@@ -405,6 +426,7 @@ void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t stora
         .n_t = header.n_t,
         .n_q = header.n_q,
         .n_s = header.n_s,
+        .event_count = header.event_count,
     };
 }
 // #endregion

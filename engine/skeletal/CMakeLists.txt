@@ -5,11 +5,10 @@
 
 nt_add_module(nt_skeletal LOG_DOMAIN "skeletal"
     nt_skeletal.c
+    nt_skeletal_motion.c
     nt_skeletal.h
 )
-target_link_libraries(nt_skeletal PUBLIC nt_core nt_hash)
-# The clip decoder reads the NANM wire format.
-target_link_libraries(nt_skeletal PRIVATE nt_shared)
+target_link_libraries(nt_skeletal PUBLIC nt_core nt_hash nt_shared)
 # The sampler's nlerp normalizes with sqrtf; on Linux/GNU ld libm is separate
 # from libc (Windows/macOS fold it in). PUBLIC so a test over hand-built clip
 # views links it too. Mirrors engine/math + engine/metrics.

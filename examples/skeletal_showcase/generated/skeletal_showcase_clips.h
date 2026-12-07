@@ -10,7 +10,10 @@
 #define ASSET_CLIP_SKELETAL_SHOWCASE_FOX_RUN_NANM ((nt_hash64_t){0x6B32754A517465D0ULL}) /* skeletal_showcase/fox/run.nanm */
 #define ASSET_CLIP_SKELETAL_SHOWCASE_FOX_SURVEY_NANM ((nt_hash64_t){0x49712E760C0B1C57ULL}) /* skeletal_showcase/fox/survey.nanm */
 #define ASSET_CLIP_SKELETAL_SHOWCASE_FOX_WALK_NANM ((nt_hash64_t){0x662B2E245C8FCAC7ULL}) /* skeletal_showcase/fox/walk.nanm */
+#define ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_AIM_YAW_NANM ((nt_hash64_t){0x26329CB28C9DDA77ULL}) /* skeletal_showcase/kaykit/aim_yaw.nanm */
 #define ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_DEATH_NANM ((nt_hash64_t){0x276AC3F3F59A3135ULL}) /* skeletal_showcase/kaykit/death.nanm */
+#define ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_DODGE_BACK_EXTRACTED_NANM ((nt_hash64_t){0x4613D60DFA039D56ULL}) /* skeletal_showcase/kaykit/dodge_back_extracted.nanm */
+#define ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_DODGE_BACK_RETAINED_NANM ((nt_hash64_t){0x6D7340EECF60E903ULL}) /* skeletal_showcase/kaykit/dodge_back_retained.nanm */
 #define ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_IDLE_NANM ((nt_hash64_t){0x41ACB05F33082E0AULL}) /* skeletal_showcase/kaykit/idle.nanm */
 #define ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_JUMP_NANM ((nt_hash64_t){0x8D4FB543761A2C13ULL}) /* skeletal_showcase/kaykit/jump.nanm */
 #define ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_PUNCH_NANM ((nt_hash64_t){0x59E5A05CE9FAA8C9ULL}) /* skeletal_showcase/kaykit/punch.nanm */
@@ -24,7 +27,10 @@ static inline void skeletal_showcase_clips_register_labels(void) {
     (void)nt_hash64_str("skeletal_showcase/fox/run.nanm");
     (void)nt_hash64_str("skeletal_showcase/fox/survey.nanm");
     (void)nt_hash64_str("skeletal_showcase/fox/walk.nanm");
+    (void)nt_hash64_str("skeletal_showcase/kaykit/aim_yaw.nanm");
     (void)nt_hash64_str("skeletal_showcase/kaykit/death.nanm");
+    (void)nt_hash64_str("skeletal_showcase/kaykit/dodge_back_extracted.nanm");
+    (void)nt_hash64_str("skeletal_showcase/kaykit/dodge_back_retained.nanm");
     (void)nt_hash64_str("skeletal_showcase/kaykit/idle.nanm");
     (void)nt_hash64_str("skeletal_showcase/kaykit/jump.nanm");
     (void)nt_hash64_str("skeletal_showcase/kaykit/punch.nanm");

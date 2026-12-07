@@ -1795,6 +1795,27 @@ else()
     nt_setup_test_target(test_skeletal_decode)
 endif()
 
+# Root-motion and event consumers over prepared time spans (native and Node/WASM).
+add_executable(test_skeletal_motion unit/test_skeletal_motion.c unit/test_helpers/nt_assert_trap.c)
+target_include_directories(test_skeletal_motion PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+target_link_libraries(test_skeletal_motion PRIVATE nt_skeletal_gpu nt_skeletal nt_hash nt_half nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_log_stub unity)
+if(EMSCRIPTEN)
+    target_compile_definitions(test_skeletal_motion PRIVATE NT_TEST_ACCESS)
+    nt_set_warning_flags(test_skeletal_motion)
+    nt_set_sanitizer_flags(test_skeletal_motion)
+    set_target_properties(test_skeletal_motion PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/build/tests/${NT_PRESET_NAME}"
+    )
+    target_link_options(test_skeletal_motion PRIVATE "SHELL:-sENVIRONMENT=node")
+    if(NT_NODE_EXECUTABLE)
+        add_test(NAME test_skeletal_motion COMMAND "${NT_NODE_EXECUTABLE}" "$<TARGET_FILE:test_skeletal_motion>")
+    else()
+        message(STATUS "Node.js not found; skipping CTest registration for test_skeletal_motion")
+    endif()
+else()
+    nt_setup_test_target(test_skeletal_motion)
+endif()
+
 # Runtime-baked matrix banks (FP32/FP16 bake, lookup, R6 rebake, context loss) on native and Node/WASM.
 add_executable(test_skeletal_bank unit/test_skeletal_bank.c unit/test_helpers/nt_assert_trap.c)
 target_include_directories(test_skeletal_bank PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")

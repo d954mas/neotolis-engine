@@ -149,8 +149,8 @@ static const struct {
 #define CLIP_COUNT ((int)(sizeof s_clips / sizeof s_clips[0]))
 #define KNIGHT_CLIP_EXTRA ((int)(KNIGHT_CLIP_FIRST + MIX_CLIP_COUNT))
 _Static_assert(KNIGHT_CLIP_FIRST + MIX_CLIP_COUNT + 1U < (uint32_t)CLIP_COUNT, "s_clips Knight block must cover MIX_CLIP_COUNT + extra");
-/* 3 skeletons + 4 skin bindings (incl. kaykit_clothes) + all non-procedural clips (unmount frees before remount). */
-#define SKELETAL_ASSET_COUNT ((uint32_t)(3U + 4U + (uint32_t)(CLIP_COUNT - 1)))
+/* 3 skeletons + 4 skin bindings (incl. kaykit_clothes) + all non-procedural clips + 3 root-motion clips. */
+#define SKELETAL_ASSET_COUNT ((uint32_t)(3U + 4U + (uint32_t)(CLIP_COUNT - 1) + 3U))
 
 static const char *const s_joint_names[HUMANOID_JOINT_COUNT] = {
     "pelvis",        "spine",      "chest",      "neck",      "head",      "left_clavicle", "left_upper_arm", "left_forearm", "left_hand",  "right_clavicle", "right_upper_arm",
@@ -461,6 +461,72 @@ static nt_skeletal_mat34_t s_humanoid_inverse[2][HUMANOID_JOINT_COUNT];
 static nt_skeletal_clip_t s_humanoid_clip;
 static const uint16_t s_motion_joints[6] = {2, 4, 6, 10, 13, 17};
 static float s_motion_blocks[49][6][4];
+#define RM_CURVED_SAMPLES 49U
+#define RM_CURVED_EVENT_COUNT 5U
+static nt_skeletal_clip_t s_humanoid_curved_clip;
+static const uint16_t s_curved_t_joints[1] = {0};
+static const uint16_t s_curved_q_joints[4] = {6, 10, 13, 17};
+static float s_curved_blocks[RM_CURVED_SAMPLES][3 + (4 * 4)];
+static nt_skeletal_rigid_t s_curved_root[RM_CURVED_SAMPLES];
+static nt_skeletal_event_t s_curved_events[RM_CURVED_EVENT_COUNT];
+
+typedef enum {
+    RM_CLIP_DODGE = 0,
+    RM_CLIP_AIM,
+    RM_CLIP_CURVED,
+    RM_CLIP_COUNT,
+} rm_clip_id_t;
+
+#define RM_EVENT_LOG_CAP 8U
+#define RM_TRAIL_CAP 128U
+
+typedef struct {
+    uint32_t id;
+    int64_t cycle;
+    double unwrapped;
+} rm_event_log_entry_t;
+
+typedef struct {
+    const nt_skeletal_clip_t *dodge_ret;
+    const nt_skeletal_clip_t *dodge_ext;
+    const nt_skeletal_clip_t *aim_yaw;
+    rm_clip_id_t clip_id;
+    bool extracted;
+    bool use_baked;
+    bool apply_delta;
+    bool paused;
+    bool loop;
+    bool reverse;
+    float speed;
+    double time;
+    double duration;
+    int64_t last_cycles;
+    nt_skeletal_rigid_t world;
+    nt_skeletal_rigid_t last_delta;
+    float trail[RM_TRAIL_CAP][3];
+    uint32_t trail_count;
+    rm_event_log_entry_t log[RM_EVENT_LOG_CAP];
+    uint32_t log_head;
+    uint32_t log_count;
+    uint32_t total_events;
+} root_motion_scene_state_t;
+
+static root_motion_scene_state_t s_rm_scene = {
+    .clip_id = RM_CLIP_DODGE,
+    .extracted = true,
+    .apply_delta = true,
+    .loop = true,
+    .speed = 1.0F,
+    .world = {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
+    .last_delta = {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
+};
+
+static struct {
+    nt_skeletal_bank_t body;
+    nt_skeletal_bank_t clothes;
+} s_rm_banks;
+
+static nt_resource_t s_rm_clip_resource[3]; /* 0=dodge_ret, 1=dodge_ext, 2=aim_yaw */
 static bool s_independent_clothes;
 static bool s_explode_knight;
 static nt_skeletal_mat34_t s_clothes_model[SKELETAL_SHOWCASE_MAX_JOINTS];
@@ -563,6 +629,11 @@ static void stress_update(void);
 static void stress_declare_controls(void);
 static void stress_prepare(void);
 static void stress_draw(void);
+static void root_motion_reset(void);
+static void root_motion_update(void);
+static void root_motion_declare_controls(void);
+static void root_motion_prepare(void);
+static void root_motion_draw(void);
 
 static const skeletal_scene_desc_t s_scene_registry[] = {
     {
@@ -623,6 +694,16 @@ static const skeletal_scene_desc_t s_scene_registry[] = {
         .declare_controls = stress_declare_controls,
         .prepare = stress_prepare,
         .draw = stress_draw,
+    },
+    {
+        .title = "Root Motion",
+        .description = "Prepared time spans, extracted rigid root-motion deltas (XZ, YAW, curved C^k), and half-open event traversal across CPU and baked banks.",
+        .source = "nt_skeletal_motion + nt_skeletal_bank | examples/skeletal_showcase/main.c [root motion]",
+        .reset = root_motion_reset,
+        .update = root_motion_update,
+        .declare_controls = root_motion_declare_controls,
+        .prepare = root_motion_prepare,
+        .draw = root_motion_draw,
     },
 };
 #define SKELETAL_SCENE_COUNT ((int)(sizeof s_scene_registry / sizeof s_scene_registry[0]))
@@ -956,6 +1037,12 @@ static void refresh_views(void) {
     s_baked_crowd.clothes_skin = s_stress_scene.clothes_skin;
     s_baked_crowd.extra_clip = nt_skeletal_assets_clip(s_clip_resource[KNIGHT_CLIP_EXTRA]);
     validate_clip_for_rig(s_baked_crowd.skel, s_baked_crowd.extra_clip);
+    s_rm_scene.dodge_ret = nt_skeletal_assets_clip(s_rm_clip_resource[0]);
+    s_rm_scene.dodge_ext = nt_skeletal_assets_clip(s_rm_clip_resource[1]);
+    s_rm_scene.aim_yaw = nt_skeletal_assets_clip(s_rm_clip_resource[2]);
+    validate_clip_for_rig(s_mixing_scene.skel, s_rm_scene.dodge_ret);
+    validate_clip_for_rig(s_mixing_scene.skel, s_rm_scene.dodge_ext);
+    validate_clip_for_rig(s_mixing_scene.skel, s_rm_scene.aim_yaw);
 }
 
 // #region playback
@@ -2012,6 +2099,61 @@ static void init_humanoid_meshes(void) {
             make_offset_quat(angles, s_motion_blocks[f][row]);
         }
     }
+    /* Curved-walk humanoid clip: simultaneous XZ + YAW arc (45 deg, R = 2.4 m) with
+     * vertical pelvis bob retained in the pose and 5 footstep/seam events.
+     * Float-exact duration matches NANM clips so 1.60F event lies within [0, duration]. */
+    const double curved_dur = (double)1.60F;
+    const float arc_rad = GLM_PIf * 0.25F;
+    const float arc_radius = 2.4F;
+    for (uint32_t f = 0; f < RM_CURVED_SAMPLES; ++f) {
+        const float u = (float)f / (float)(RM_CURVED_SAMPLES - 1U);
+        const float phase = u * 2.0F * GLM_PIf;
+        const float yaw = u * arc_rad;
+        float *row = s_curved_blocks[f];
+        /* Pelvis translation: Y bob retained in pose, XZ kept at rest origin. */
+        row[0] = s_rest[0].t[0];
+        row[1] = s_rest[0].t[1] + (0.12F * sinf(2.0F * phase));
+        row[2] = s_rest[0].t[2];
+        const float arm_swing = 0.45F * sinf(phase);
+        const float leg_swing = 0.50F * sinf(phase);
+        const float a0[3] = {arm_swing, 0.0F, 0.0F};
+        const float a1[3] = {-arm_swing, 0.0F, 0.0F};
+        const float a2[3] = {-leg_swing, 0.0F, 0.0F};
+        const float a3[3] = {leg_swing, 0.0F, 0.0F};
+        make_offset_quat(a0, &row[3]);
+        make_offset_quat(a1, &row[7]);
+        make_offset_quat(a2, &row[11]);
+        make_offset_quat(a3, &row[15]);
+        if (f == 0U) {
+            s_curved_root[f] = (nt_skeletal_rigid_t){.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
+        } else {
+            s_curved_root[f] = (nt_skeletal_rigid_t){
+                .t = {arc_radius * (1.0F - cosf(yaw)), 0.0F, arc_radius * sinf(yaw)},
+                .q = {0.0F, sinf(yaw * 0.5F), 0.0F, cosf(yaw * 0.5F)},
+            };
+        }
+    }
+    s_curved_events[0] = (nt_skeletal_event_t){.time = 0.0F, .id = nt_hash32_str("seam").value};
+    s_curved_events[1] = (nt_skeletal_event_t){.time = 0.40F, .id = nt_hash32_str("foot_l").value};
+    s_curved_events[2] = (nt_skeletal_event_t){.time = 0.80F, .id = nt_hash32_str("mid").value};
+    s_curved_events[3] = (nt_skeletal_event_t){.time = 1.20F, .id = nt_hash32_str("foot_r").value};
+    s_curved_events[4] = (nt_skeletal_event_t){.time = 1.60F, .id = nt_hash32_str("end_seam").value};
+    s_humanoid_curved_clip = (nt_skeletal_clip_t){
+        .rig_compat_id = s_humanoid.rig_compat_id,
+        .duration = curved_dur,
+        .base = s_rest,
+        .blocks = &s_curved_blocks[0][0],
+        .t_joint = s_curved_t_joints,
+        .q_joint = s_curved_q_joints,
+        .root_motion = {.duration = curved_dur, .samples = s_curved_root, .sample_count = RM_CURVED_SAMPLES, .flags = NT_SKELETAL_ROOT_XZ | NT_SKELETAL_ROOT_YAW},
+        .events = s_curved_events,
+        .s_max = 1.0F,
+        .sample_count = RM_CURVED_SAMPLES,
+        .joint_count = HUMANOID_JOINT_COUNT,
+        .n_t = 1U,
+        .n_q = 4U,
+        .event_count = RM_CURVED_EVENT_COUNT,
+    };
     make_humanoid_mesh(&s_cpu_mesh[RIG_HUMANOID], false, false, model);
     make_humanoid_mesh(&s_cpu_mesh[CPU_CLOTHES], true, true, model);
     make_humanoid_mesh(&s_cpu_mesh[CPU_ORDER_CLOTHES], true, false, model);
@@ -2244,6 +2386,8 @@ static void restore_mesh_scene(void) {
     /* Release dead bank husks immediately so texture slots do not linger while another scene is active. */
     nt_skeletal_bank_shutdown(&s_knight_banks.body);
     nt_skeletal_bank_shutdown(&s_knight_banks.clothes);
+    nt_skeletal_bank_shutdown(&s_rm_banks.body);
+    nt_skeletal_bank_shutdown(&s_rm_banks.clothes);
     destroy_order_depth_gpu();
     create_order_depth_gpu();
     nt_program_ref_drop(&s_skin_program);
@@ -2271,6 +2415,8 @@ static void shutdown_mesh_scene(void) {
     nt_mesh_renderer_shutdown();
     nt_skeletal_bank_shutdown(&s_knight_banks.body);
     nt_skeletal_bank_shutdown(&s_knight_banks.clothes);
+    nt_skeletal_bank_shutdown(&s_rm_banks.body);
+    nt_skeletal_bank_shutdown(&s_rm_banks.clothes);
     destroy_order_depth_gpu();
     nt_material_destroy(s_order_depth.depth_material);
     nt_skeletal_gpu_shutdown(&s_skeletal_gpu);
@@ -2319,6 +2465,8 @@ static bool apply_pending_pack_actions(void) {
         /* Drop baked banks so they rebake once reloaded clips become ready. */
         nt_skeletal_bank_shutdown(&s_knight_banks.body);
         nt_skeletal_bank_shutdown(&s_knight_banks.clothes);
+        nt_skeletal_bank_shutdown(&s_rm_banks.body);
+        nt_skeletal_bank_shutdown(&s_rm_banks.clothes);
         ++s_clips_reload_count;
     }
     if (s_pending_toggle_extra) {
@@ -4224,6 +4372,446 @@ static void stress_draw(void) {
     s_stress_scene.instances = (uint32_t)(g_nt_gfx.counters.instances - instances_before);
 }
 
+// #region root motion
+static const char *const s_rm_clip_names[RM_CLIP_COUNT] = {
+    "Knight Dodge (XZ)",
+    "Knight Aim (YAW)",
+    "Humanoid Curved (XZ+YAW)",
+};
+
+static const char *rm_event_name(uint32_t id, char fallback[16]) {
+    static const char *const k_names[] = {"seam", "launch", "apex", "land", "aim_turn", "aim_hold", "foot_l", "mid", "foot_r", "end_seam"};
+    for (uint32_t i = 0; i < (uint32_t)(sizeof k_names / sizeof k_names[0]); ++i) {
+        if (nt_hash32_str(k_names[i]).value == id) {
+            return k_names[i];
+        }
+    }
+    (void)snprintf(fallback, 16U, "#%08X", id);
+    return fallback;
+}
+
+static nt_skeletal_rigid_t rm_rigid_mul(nt_skeletal_rigid_t a, nt_skeletal_rigid_t b) {
+    const float qx = a.q[0];
+    const float qy = a.q[1];
+    const float qz = a.q[2];
+    const float qw = a.q[3];
+    const float vx = b.t[0];
+    const float vy = b.t[1];
+    const float vz = b.t[2];
+    const float tx = 2.0F * ((qy * vz) - (qz * vy));
+    const float ty = 2.0F * ((qz * vx) - (qx * vz));
+    const float tz = 2.0F * ((qx * vy) - (qy * vx));
+
+    nt_skeletal_rigid_t out;
+    out.t[0] = a.t[0] + vx + (qw * tx) + ((qy * tz) - (qz * ty));
+    out.t[1] = a.t[1] + vy + (qw * ty) + ((qz * tx) - (qx * tz));
+    out.t[2] = a.t[2] + vz + (qw * tz) + ((qx * ty) - (qy * tx));
+
+    const float rx = (qw * b.q[0]) + (qx * b.q[3]) + (qy * b.q[2]) - (qz * b.q[1]);
+    const float ry = (qw * b.q[1]) - (qx * b.q[2]) + (qy * b.q[3]) + (qz * b.q[0]);
+    const float rz = (qw * b.q[2]) + (qx * b.q[1]) - (qy * b.q[0]) + (qz * b.q[3]);
+    const float rw = (qw * b.q[3]) - (qx * b.q[0]) - (qy * b.q[1]) - (qz * b.q[2]);
+    const float len = sqrtf((rx * rx) + (ry * ry) + (rz * rz) + (rw * rw));
+    const float inv = len > 0.0F ? (1.0F / len) : 1.0F;
+    out.q[0] = rx * inv;
+    out.q[1] = ry * inv;
+    out.q[2] = rz * inv;
+    out.q[3] = rw * inv;
+    return out;
+}
+
+static float rm_rigid_yaw_deg(const nt_skeletal_rigid_t *r) {
+    const float siny = 2.0F * ((r->q[3] * r->q[1]) + (r->q[0] * r->q[2]));
+    const float cosy = 1.0F - (2.0F * ((r->q[1] * r->q[1]) + (r->q[2] * r->q[2])));
+    return atan2f(siny, cosy) * (180.0F / GLM_PIf);
+}
+
+static void rm_rigid_world_rows(float dst[3][4], const nt_skeletal_rigid_t *r) {
+    const float x = r->q[0];
+    const float y = r->q[1];
+    const float z = r->q[2];
+    const float w = r->q[3];
+    const float xx = x * x;
+    const float yy = y * y;
+    const float zz = z * z;
+    const float xy = x * y;
+    const float xz = x * z;
+    const float yz = y * z;
+    const float wx = w * x;
+    const float wy = w * y;
+    const float wz = w * z;
+    dst[0][0] = 1.0F - (2.0F * (yy + zz));
+    dst[0][1] = 2.0F * (xy - wz);
+    dst[0][2] = 2.0F * (xz + wy);
+    dst[0][3] = r->t[0];
+    dst[1][0] = 2.0F * (xy + wz);
+    dst[1][1] = 1.0F - (2.0F * (xx + zz));
+    dst[1][2] = 2.0F * (yz - wx);
+    dst[1][3] = r->t[1];
+    dst[2][0] = 2.0F * (xz - wy);
+    dst[2][1] = 2.0F * (yz + wx);
+    dst[2][2] = 1.0F - (2.0F * (xx + yy));
+    dst[2][3] = r->t[2];
+}
+
+static void rm_reset_transform(void) {
+    s_rm_scene.world = (nt_skeletal_rigid_t){.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
+    s_rm_scene.last_delta = s_rm_scene.world;
+    s_rm_scene.last_cycles = 0;
+    s_rm_scene.trail[0][0] = 0.0F;
+    s_rm_scene.trail[0][1] = 0.03F;
+    s_rm_scene.trail[0][2] = 0.0F;
+    s_rm_scene.trail_count = 1U;
+    s_rm_scene.log_head = 0U;
+    s_rm_scene.log_count = 0U;
+    s_rm_scene.total_events = 0U;
+}
+
+static void rm_push_trail(const float pos[3]) {
+    if (s_rm_scene.trail_count > 0U) {
+        const float *prev = s_rm_scene.trail[s_rm_scene.trail_count - 1U];
+        const float dx = pos[0] - prev[0];
+        const float dz = pos[2] - prev[2];
+        if ((dx * dx) + (dz * dz) < 0.0004F) {
+            return;
+        }
+    }
+    if (s_rm_scene.trail_count >= RM_TRAIL_CAP) {
+        memmove(s_rm_scene.trail, s_rm_scene.trail + 1, (RM_TRAIL_CAP - 1U) * sizeof s_rm_scene.trail[0]);
+        s_rm_scene.trail_count = RM_TRAIL_CAP - 1U;
+    }
+    s_rm_scene.trail[s_rm_scene.trail_count][0] = pos[0];
+    s_rm_scene.trail[s_rm_scene.trail_count][1] = 0.03F;
+    s_rm_scene.trail[s_rm_scene.trail_count][2] = pos[2];
+    ++s_rm_scene.trail_count;
+}
+
+static void rm_push_event(const nt_skeletal_event_hit_t *hit) {
+    s_rm_scene.log[s_rm_scene.log_head] = (rm_event_log_entry_t){
+        .id = hit->id,
+        .cycle = hit->cycle,
+        .unwrapped = hit->unwrapped_time,
+    };
+    s_rm_scene.log_head = (s_rm_scene.log_head + 1U) % RM_EVENT_LOG_CAP;
+    if (s_rm_scene.log_count < RM_EVENT_LOG_CAP) {
+        ++s_rm_scene.log_count;
+    }
+    ++s_rm_scene.total_events;
+}
+
+static const nt_skeletal_clip_t *rm_active_clip(void) {
+    switch (s_rm_scene.clip_id) {
+    case RM_CLIP_DODGE:
+        return s_rm_scene.extracted ? s_rm_scene.dodge_ext : s_rm_scene.dodge_ret;
+    case RM_CLIP_AIM:
+        return s_rm_scene.aim_yaw;
+    case RM_CLIP_CURVED:
+        return &s_humanoid_curved_clip;
+    default:
+        return NULL;
+    }
+}
+
+static bool rm_can_use_baked(void) { return s_rm_scene.clip_id == RM_CLIP_AIM || (s_rm_scene.clip_id == RM_CLIP_DODGE && s_rm_scene.extracted); }
+
+static uint16_t rm_bank_slot(void) { return s_rm_scene.clip_id == RM_CLIP_AIM ? 1U : 0U; }
+
+static bool rm_ensure_banks(void) {
+    if (nt_gfx_texture_ready(s_rm_banks.body.texture) && nt_gfx_texture_ready(s_rm_banks.clothes.texture)) {
+        return true;
+    }
+    if (g_nt_gfx.context_lost || s_mixing_scene.skel == NULL || s_mixing_scene.skin == NULL || s_stress_scene.clothes_skin == NULL || s_rm_scene.dodge_ext == NULL || s_rm_scene.aim_yaw == NULL) {
+        return false;
+    }
+    const nt_skeletal_clip_t *clips[2] = {s_rm_scene.dodge_ext, s_rm_scene.aim_yaw};
+    nt_skeletal_bank_desc_t bd = nt_skeletal_bank_desc_defaults();
+    bd.skeleton = s_mixing_scene.skel;
+    bd.binding = s_mixing_scene.skin;
+    bd.clips = clips;
+    bd.clip_count = 2U;
+    bd.format = NT_TEXTURE_FORMAT_RGBA16F;
+    bd.label = "rm_knight_body";
+    nt_skeletal_bank_bake(&s_rm_banks.body, &bd);
+
+    nt_skeletal_bank_desc_t cd = bd;
+    cd.binding = s_stress_scene.clothes_skin;
+    cd.label = "rm_knight_clothes";
+    nt_skeletal_bank_bake(&s_rm_banks.clothes, &cd);
+    return nt_gfx_texture_ready(s_rm_banks.body.texture) && nt_gfx_texture_ready(s_rm_banks.clothes.texture);
+}
+
+static void rm_apply_camera_fit(void) {
+    if (s_rm_scene.clip_id == RM_CLIP_CURVED) {
+        set_camera_fit((float[3]){0.0F, 1.8F, 0.0F}, 1.8F);
+    } else {
+        set_camera_fit((float[3]){0.0F, 1.3F, 0.0F}, 1.4F);
+    }
+    s_camera_yaw = 0.75F;
+    s_camera_pitch = 0.35F;
+}
+
+static void root_motion_reset(void) {
+    s_rm_scene.clip_id = RM_CLIP_DODGE;
+    s_rm_scene.extracted = true;
+    s_rm_scene.use_baked = false;
+    s_rm_scene.apply_delta = true;
+    s_rm_scene.paused = false;
+    s_rm_scene.loop = true;
+    s_rm_scene.reverse = false;
+    s_rm_scene.speed = 1.0F;
+    s_rm_scene.time = 0.0;
+    s_rm_scene.duration = 0.0;
+    rm_reset_transform();
+    s_fit_pending = true;
+}
+
+static void rm_select_clip(rm_clip_id_t next) {
+    s_rm_scene.clip_id = next;
+    s_rm_scene.time = 0.0;
+    if (!rm_can_use_baked()) {
+        s_rm_scene.use_baked = false;
+    }
+    rm_reset_transform();
+    s_fit_pending = true;
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void root_motion_update(void) {
+    if (s_fit_pending) {
+        s_fit_pending = false;
+        rm_apply_camera_fit();
+    }
+    const nt_skeletal_clip_t *clip = rm_active_clip();
+    if (clip == NULL) {
+        return;
+    }
+    if (s_rm_scene.duration != clip->duration) {
+        s_rm_scene.duration = clip->duration;
+        if (s_rm_scene.time < 0.0 || s_rm_scene.time > clip->duration) {
+            s_rm_scene.time = 0.0;
+        }
+    }
+    const bool baked_active = s_rm_scene.use_baked && rm_can_use_baked() && rm_ensure_banks();
+    const nt_skeletal_root_motion_t *rm = NULL;
+    const nt_skeletal_event_t *events = NULL;
+    uint32_t event_count = 0U;
+    if (baked_active) {
+        const uint16_t slot = rm_bank_slot();
+        rm = nt_skeletal_bank_root_motion(&s_rm_banks.body, slot);
+        events = nt_skeletal_bank_events(&s_rm_banks.body, slot, &event_count);
+    } else {
+        rm = clip->root_motion.samples != NULL ? &clip->root_motion : NULL;
+        events = clip->events;
+        event_count = clip->event_count;
+    }
+
+    if (s_rm_scene.paused || clip->duration <= 0.0) {
+        s_rm_scene.last_delta = (nt_skeletal_rigid_t){.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
+        s_rm_scene.last_cycles = 0;
+        return;
+    }
+
+    const double signed_dt = (double)g_nt_app.dt * (double)s_rm_scene.speed * (s_rm_scene.reverse ? -1.0 : 1.0);
+    double prev = s_rm_scene.time;
+    if (s_rm_scene.loop && prev >= clip->duration) {
+        prev = 0.0;
+    }
+    const nt_skeletal_time_span_t span = nt_skeletal_advance_span(prev, clip->duration, signed_dt, s_rm_scene.loop);
+    s_rm_scene.time = span.cur;
+    s_rm_scene.last_cycles = span.cycles;
+    s_rm_scene.last_delta = nt_skeletal_root_motion_delta(rm, &span);
+    if (s_rm_scene.apply_delta && rm != NULL) {
+        s_rm_scene.world = rm_rigid_mul(s_rm_scene.world, s_rm_scene.last_delta);
+        rm_push_trail(s_rm_scene.world.t);
+    }
+
+    nt_skeletal_event_iter_t it = nt_skeletal_events_begin(events, event_count, &span);
+    nt_skeletal_event_hit_t hit;
+    while (nt_skeletal_events_next(&it, &hit)) {
+        rm_push_event(&hit);
+    }
+}
+
+static struct {
+    skinned_draw_item_t items[KNIGHT_MESH_COUNT];
+    uint32_t count;
+    bool ready;
+} s_rm_frame;
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void root_motion_prepare(void) {
+    s_rm_frame.ready = false;
+    s_rm_frame.count = 0U;
+    const nt_skeletal_clip_t *clip = rm_active_clip();
+    if (clip == NULL || g_nt_gfx.context_lost || s_stage_bbox.height <= 1.0F) {
+        return;
+    }
+    float world_rows[3][4];
+    rm_rigid_world_rows(world_rows, &s_rm_scene.world);
+
+    if (s_rm_scene.clip_id == RM_CLIP_CURVED) {
+        if (s_procedural_mesh[0].id == 0U) {
+            return;
+        }
+        nt_skeletal_trs_t local[SKELETAL_SHOWCASE_MAX_JOINTS];
+        nt_skeletal_mat34_t model[SKELETAL_SHOWCASE_MAX_JOINTS];
+        nt_skeletal_sample(clip, s_rm_scene.time, local);
+        nt_skeletal_fk(&s_humanoid, local, model, 0U, HUMANOID_JOINT_COUNT);
+        nt_skeletal_gpu_begin_frame(&s_skeletal_gpu);
+        nt_deformation_binding_t binding;
+        nt_skeletal_mat34_t *pal = nt_skeletal_gpu_reserve(&s_skeletal_gpu, s_humanoid_skin[0].palette_count, &binding);
+        nt_skin_palette_build(&s_humanoid_skin[0], model, HUMANOID_JOINT_COUNT, pal, s_humanoid_skin[0].palette_count);
+        nt_skeletal_gpu_flush(&s_skeletal_gpu);
+        s_rm_frame.items[0] = (skinned_draw_item_t){
+            .mesh = s_procedural_mesh[0],
+            .material = s_skin_material[RIG_HUMANOID],
+            .binding = binding,
+            .color = 0xFFFFFFFFU,
+        };
+        memcpy(s_rm_frame.items[0].world_rows, world_rows, sizeof world_rows);
+        s_rm_frame.count = 1U;
+        s_rm_frame.ready = true;
+        return;
+    }
+
+    const nt_skeletal_skeleton_t *skel = s_mixing_scene.skel;
+    const nt_skin_binding_t *body_skin = s_mixing_scene.skin;
+    const nt_skin_binding_t *clothes_skin = s_stress_scene.clothes_skin;
+    if (skel == NULL || body_skin == NULL || clothes_skin == NULL) {
+        return;
+    }
+    for (uint32_t m = 0U; m < KNIGHT_MESH_COUNT; ++m) {
+        if (!nt_resource_is_ready(knight_mesh_resource(m))) {
+            return;
+        }
+    }
+
+    nt_deformation_binding_t body_b;
+    nt_deformation_binding_t clothes_b;
+    if (s_rm_scene.use_baked && rm_can_use_baked() && rm_ensure_banks()) {
+        const uint16_t slot = rm_bank_slot();
+        body_b = nt_skeletal_bank_lookup(&s_rm_banks.body, slot, s_rm_scene.time);
+        clothes_b = nt_skeletal_bank_lookup(&s_rm_banks.clothes, slot, s_rm_scene.time);
+    } else {
+        nt_skeletal_trs_t local[SKELETAL_SHOWCASE_MAX_JOINTS];
+        nt_skeletal_mat34_t model[SKELETAL_SHOWCASE_MAX_JOINTS];
+        nt_skeletal_sample(clip, s_rm_scene.time, local);
+        nt_skeletal_fk(skel, local, model, 0U, skel->joint_count);
+        nt_skeletal_gpu_begin_frame(&s_skeletal_gpu);
+        nt_skeletal_mat34_t *body_pal = nt_skeletal_gpu_reserve(&s_skeletal_gpu, body_skin->palette_count, &body_b);
+        nt_skin_palette_build(body_skin, model, skel->joint_count, body_pal, body_skin->palette_count);
+        nt_skeletal_mat34_t *clothes_pal = nt_skeletal_gpu_reserve(&s_skeletal_gpu, clothes_skin->palette_count, &clothes_b);
+        nt_skin_palette_build(clothes_skin, model, skel->joint_count, clothes_pal, clothes_skin->palette_count);
+        nt_skeletal_gpu_flush(&s_skeletal_gpu);
+    }
+
+    for (uint32_t m = 0U; m < KNIGHT_MESH_COUNT; ++m) {
+        s_rm_frame.items[m] = (skinned_draw_item_t){
+            .mesh = (nt_mesh_t){nt_resource_get(knight_mesh_resource(m))},
+            .material = s_skin_material[RIG_KNIGHT],
+            .binding = m < MIX_MESH_COUNT ? body_b : clothes_b,
+            .color = 0xFFFFFFFFU,
+        };
+        memcpy(s_rm_frame.items[m].world_rows, world_rows, sizeof world_rows);
+    }
+    s_rm_frame.count = KNIGHT_MESH_COUNT;
+    s_rm_frame.ready = true;
+}
+
+static void root_motion_draw(void) {
+    draw_ground(s_fit_scale);
+    /* Draw trajectory trail and current heading arrow on the ground plane. */
+    for (uint32_t i = 1U; i < s_rm_scene.trail_count; ++i) {
+        nt_shape_renderer_line(s_rm_scene.trail[i - 1U], s_rm_scene.trail[i], 0.03F * s_fit_scale, NT_RGBA8(64, 224, 255, 255));
+    }
+    const nt_skeletal_rigid_t fwd_local = {.t = {0.0F, 0.0F, 0.85F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
+    const nt_skeletal_rigid_t tip = rm_rigid_mul(s_rm_scene.world, fwd_local);
+    float base[3] = {s_rm_scene.world.t[0], 0.05F, s_rm_scene.world.t[2]};
+    float head[3] = {tip.t[0], 0.05F, tip.t[2]};
+    nt_shape_renderer_line(base, head, 0.04F * s_fit_scale, NT_RGBA8(255, 200, 60, 255));
+    nt_shape_renderer_sphere(base, 0.08F * s_fit_scale, NULL, NT_RGBA8(255, 110, 80, 255));
+    if (s_rm_frame.ready) {
+        draw_skinned_list(s_rm_frame.items, s_rm_frame.count);
+    }
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void root_motion_declare_controls(void) {
+    char text[160];
+    const bool enabled = !s_skip_scene_interaction_this_frame;
+    const Clay_ElementDeclaration row = {.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIXED(24)}}};
+    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 5}}) {
+        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), "Clip", label_style(12.0F, NT_RGBA8(145, 215, 255, 255)));
+        if (nt_ui_combo_begin(s_ui, NULL, 4U, nt_ui_id("rm/clip"), s_rm_clip_names[s_rm_scene.clip_id], &s_joint_combo_style)) {
+            for (uint32_t i = 0; i < RM_CLIP_COUNT; ++i) {
+                if (nt_ui_combo_selectable(s_ui, i, s_rm_clip_names[i], i == (uint32_t)s_rm_scene.clip_id) && i != (uint32_t)s_rm_scene.clip_id) {
+                    rm_select_clip((rm_clip_id_t)i);
+                }
+            }
+            nt_ui_combo_end(s_ui);
+        }
+        CLAY({.layout = {.layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 5}}) {
+            if (text_button_fixed(nt_ui_id("rm/play"), s_rm_scene.paused ? "Play" : "Pause", s_rm_scene.paused, 110.0F, 28.0F)) {
+                s_rm_scene.paused = !s_rm_scene.paused;
+            }
+            if (text_button_fixed(nt_ui_id("rm/reset_xform"), "Reset Xform", false, 132.0F, 28.0F)) {
+                rm_reset_transform();
+            }
+        }
+        (void)nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("rm/loop"), "Loop", &s_rm_scene.loop, &s_checkbox_style, &row, enabled);
+        (void)nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("rm/reverse"), "Reverse", &s_rm_scene.reverse, &s_checkbox_style, &row, enabled);
+        if (s_rm_scene.clip_id == RM_CLIP_DODGE &&
+            nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("rm/extracted"), "Extracted root (XZ)", &s_rm_scene.extracted, &s_checkbox_style, &row, enabled)) {
+            if (!s_rm_scene.extracted) {
+                s_rm_scene.use_baked = false;
+            }
+            rm_reset_transform();
+        }
+        (void)nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("rm/apply_delta"), "Apply delta to world", &s_rm_scene.apply_delta, &s_checkbox_style, &row, enabled);
+        if (rm_can_use_baked()) {
+            (void)nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("rm/baked"), "Baked bank (RGBA16F)", &s_rm_scene.use_baked, &s_checkbox_style, &row, enabled);
+        }
+
+        (void)snprintf(text, sizeof text, "Speed: %.2fx", (double)s_rm_scene.speed);
+        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(145, 215, 255, 255)));
+        (void)nt_ui_slider_float(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("rm/speed"), NULL, &s_rm_scene.speed, 0.1F, 6.0F, 0.1F, &s_slider_style,
+                                 &(const Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(26)}}}, enabled);
+
+        float norm_t = s_rm_scene.duration > 0.0 ? (float)(s_rm_scene.time / s_rm_scene.duration) : 0.0F;
+        (void)snprintf(text, sizeof text, "Seek (0 delta/events): %.3f / %.3f s", s_rm_scene.time, s_rm_scene.duration);
+        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(145, 215, 255, 255)));
+        if (nt_ui_slider_float(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("rm/seek"), NULL, &norm_t, 0.0F, 1.0F, 0.01F, &s_slider_style,
+                               &(const Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(26)}}}, enabled) &&
+            s_rm_scene.duration > 0.0) {
+            s_rm_scene.paused = true;
+            s_rm_scene.time = (double)norm_t * s_rm_scene.duration;
+            s_rm_scene.last_delta = (nt_skeletal_rigid_t){.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
+            s_rm_scene.last_cycles = 0;
+        }
+
+        const bool baked_on = s_rm_scene.use_baked && rm_can_use_baked() && nt_gfx_texture_ready(s_rm_banks.body.texture) && nt_gfx_texture_ready(s_rm_banks.clothes.texture);
+        (void)snprintf(text, sizeof text, "Source: %s  k=%+lld", baked_on ? "Baked bank" : "CPU", (long long)s_rm_scene.last_cycles);
+        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(240, 246, 255, 255)));
+        (void)snprintf(text, sizeof text, "World: (%.2f, %.2f)  yaw %.1f deg", (double)s_rm_scene.world.t[0], (double)s_rm_scene.world.t[2], (double)rm_rigid_yaw_deg(&s_rm_scene.world));
+        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(240, 246, 255, 255)));
+        (void)snprintf(text, sizeof text, "Delta: (%.3f, %.3f)  dyaw %.2f deg", (double)s_rm_scene.last_delta.t[0], (double)s_rm_scene.last_delta.t[2],
+                       (double)rm_rigid_yaw_deg(&s_rm_scene.last_delta));
+        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(190, 205, 225, 255)));
+
+        (void)snprintf(text, sizeof text, "Events (%u total)", s_rm_scene.total_events);
+        nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(13.0F, NT_RGBA8(145, 215, 255, 255)));
+        const uint32_t show = s_rm_scene.log_count < 6U ? s_rm_scene.log_count : 6U;
+        for (uint32_t i = 0U; i < show; ++i) {
+            const uint32_t idx = (s_rm_scene.log_head + RM_EVENT_LOG_CAP - 1U - i) % RM_EVENT_LOG_CAP;
+            const rm_event_log_entry_t *e = &s_rm_scene.log[idx];
+            char fallback[16];
+            (void)snprintf(text, sizeof text, "c%+lld u=%.3f  %s", (long long)e->cycle, e->unwrapped, rm_event_name(e->id, fallback));
+            nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(190, 205, 225, 255)));
+        }
+    }
+}
+// #endregion
+
 static void end_stage(void) {
     nt_shape_renderer_flush();
     nt_gfx_set_scissor_enabled(false);
@@ -4396,6 +4984,8 @@ static void frame(void) {
         scene_ready = stress_ready() && s_stress_frame.ready;
     } else if (baked_crowd_active) {
         scene_ready = s_baked_crowd.ready;
+    } else if (s_scene_registry[s_active_scene].draw == root_motion_draw) {
+        scene_ready = s_rm_frame.ready;
     }
     const bool frames_ready = draw_stage && scene_ready;
 #ifndef NT_PLATFORM_WEB
@@ -4463,14 +5053,21 @@ static void frame(void) {
 static int select_initial_scene_from_cli(int argc, char *argv[]) {
     bool cli_stress = false;
     bool cli_baked_crowd = false;
+    bool cli_root_motion = false;
     for (int i = 1; i + 1 < argc; ++i) {
         if (strcmp(argv[i], "--scene") == 0) {
             if (strcmp(argv[i + 1], "stress") == 0) {
                 cli_stress = true;
                 cli_baked_crowd = false;
+                cli_root_motion = false;
             } else if (strcmp(argv[i + 1], "baked_crowd") == 0) {
                 cli_baked_crowd = true;
                 cli_stress = false;
+                cli_root_motion = false;
+            } else if (strcmp(argv[i + 1], "root_motion") == 0) {
+                cli_root_motion = true;
+                cli_stress = false;
+                cli_baked_crowd = false;
             }
         } else if (strcmp(argv[i], "--mode") == 0) {
             bool matched = false;
@@ -4522,6 +5119,8 @@ static int select_initial_scene_from_cli(int argc, char *argv[]) {
         target_draw = stress_draw;
     } else if (cli_baked_crowd) {
         target_draw = baked_crowd_draw;
+    } else if (cli_root_motion) {
+        target_draw = root_motion_draw;
     } else if (nt_example_frames_on()) {
         target_draw = ordering_draw;
     }
@@ -4601,6 +5200,9 @@ int main(int argc, char *argv[]) {
             s_clip_resource[i] = nt_resource_request(s_clips[i].id, NT_ASSET_CLIP);
         }
     }
+    s_rm_clip_resource[0] = nt_resource_request(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_DODGE_BACK_RETAINED_NANM, NT_ASSET_CLIP);
+    s_rm_clip_resource[1] = nt_resource_request(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_DODGE_BACK_EXTRACTED_NANM, NT_ASSET_CLIP);
+    s_rm_clip_resource[2] = nt_resource_request(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_AIM_YAW_NANM, NT_ASSET_CLIP);
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){.blend = nt_blend_alpha_premultiplied(), .cull_mode = NT_CULL_NONE, .label = "skeletal_showcase_sprite"});
     s_text_material = nt_material_create(&(nt_material_create_desc_t){.blend = nt_blend_alpha_premultiplied(), .cull_mode = NT_CULL_NONE, .label = "skeletal_showcase_text"});
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 256, .measure_cache_size = 256});
@@ -4638,6 +5240,7 @@ int main(int argc, char *argv[]) {
     skinned_reset();
     mixing_reset();
     baked_crowd_reset();
+    root_motion_reset();
     switch_scene(select_initial_scene_from_cli(argc, argv));
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();

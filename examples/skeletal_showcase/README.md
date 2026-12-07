@@ -29,7 +29,7 @@ The build also copies `CREDITS.md`, `README.md`, and `licenses/` alongside the
 shell output (`site_promo/index.md` carries the site copy).
 
 The scene list contains `Skeleton & Pose`, `Skinned Meshes`, `Order &
-Instancing`, `Mixing & Crossfades`, `Baked Crowd` and `Stress`. The top selector selects a
+Instancing`, `Mixing & Crossfades`, `Baked Crowd`, `Stress` and `Root Motion`. The top selector selects a
 scene; the right panel holds the scene's controls. Stage
 orbit is owned by the shell: drag with the left mouse button inside the stage,
 drag with the right mouse button to pan, and use the wheel to zoom. UI controls
@@ -389,6 +389,31 @@ Native CLI flags for scripted runs:
   `"stress_skinned_meas"` GPU segment so warm-up queries cannot mix into
   measured averages).
 - `Baked Crowd`: `--scene baked_crowd [--frames N]` (selects the scene on startup).
+- `Root Motion`: `--scene root_motion [--frames N]` (selects the scene on startup).
+
+### Root Motion
+
+Demonstrates prepared time spans (`nt_skeletal_advance_span`), extracted rigid
+root-motion deltas (`nt_skeletal_root_motion_delta`), and half-open unwrapped
+event traversal (`nt_skeletal_events_begin` / `nt_skeletal_events_next`) over
+both decoded CPU clips and baked banks (`nt_skeletal_bank_root_motion` /
+`nt_skeletal_bank_events`):
+
+- `Knight Dodge (XZ)`: compares `Dodge_Backward` extracted with
+  `NT_SKELETAL_ROOT_XZ` against the retained clip (`Extracted root (XZ)` toggle),
+  with events at `0.000 s` (`seam`), `0.033 s` (`launch`), `0.200 s` (`apex`),
+  and `0.400 s` (`land`).
+- `Knight Aim (YAW)`: plays `2H_Ranged_Aiming` extracted with
+  `NT_SKELETAL_ROOT_YAW` (non-identity net cycle yaw `C.q != I`) and events at
+  `0.000 s` (`seam`), `0.400 s` (`aim_turn`), and `1.200 s` (`aim_hold`).
+- `Humanoid Curved (XZ+YAW)`: procedural curved walk on the `Humanoid` rig with
+  simultaneous `XZ | YAW` root arc (`45°`, radius `2.4 m` per cycle, looping a
+  circle via `C^k`), pelvis `Y` bob retained in pose, and seam + footstep events
+  (`seam`, `foot_l`, `mid`, `foot_r`, `end_seam`).
+- Controls: `Play`/`Pause`, `Reset Xform`, `Loop`, `Reverse`, `Apply delta to
+  world`, `Baked bank (RGBA16F)` (Knight extracted clips), `Speed` (`0.1x..6.0x`
+  for multi-wrap), `Seek` (sets time directly with zero delta and zero events),
+  and live world pose / delta / event log readouts.
 
 ## Shell
 

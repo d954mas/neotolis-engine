@@ -175,11 +175,11 @@ static void fixture_clip(nt_skeletal_clip_t *clip) {
     clip->n_s = 1;
 }
 
-/* Hand-computed offsets of the fixture clip: header 44, three base entries,
+/* Hand-computed offsets of the fixture clip: header 48, three base entries,
  * T and S ranges (24 bytes per row), the T, S and Q delta rows (6 bytes per
  * row and sample), one k byte per Q sample, then the three joint tables. */
 enum {
-    FIX_OFF_BASE = 44,
+    FIX_OFF_BASE = 48,
     FIX_OFF_T_RANGE = FIX_OFF_BASE + (CLIP_JOINTS * 40),
     FIX_OFF_S_RANGE = FIX_OFF_T_RANGE + (2 * 24),
     FIX_OFF_ROWS = FIX_OFF_S_RANGE + 24,
@@ -384,7 +384,7 @@ void test_encode_clip_single_sample_has_no_blocks(void) {
     nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size);
     TEST_ASSERT_NOT_NULL(payload);
 
-    TEST_ASSERT_EQUAL_UINT32(44U + 40U, size);
+    TEST_ASSERT_EQUAL_UINT32(48U + 40U, size);
     NtAnmHeader header;
     memcpy(&header, payload, sizeof(header));
     TEST_ASSERT_EQUAL_UINT32(1U, header.sample_count);
@@ -393,7 +393,7 @@ void test_encode_clip_single_sample_has_no_blocks(void) {
     TEST_ASSERT_EQUAL_UINT16(0, header.n_q);
     TEST_ASSERT_EQUAL_UINT16(0, header.n_s);
     for (size_t c = 0; c < 3; c++) {
-        TEST_ASSERT_EQUAL_HEX32(f32_bits(k_base[0].t[c]), rd_u32(payload + 44 + (4 * c)));
+        TEST_ASSERT_EQUAL_HEX32(f32_bits(k_base[0].t[c]), rd_u32(payload + 48 + (4 * c)));
     }
 
     free(payload);
@@ -659,7 +659,7 @@ void test_encode_clip_smallest_three_round_trip(void) {
         uint8_t *payload = NULL;
         uint32_t size = 0;
         nt_builder_encode_clip(&clip, k_bits[b], &payload, &size);
-        TEST_ASSERT_EQUAL_UINT8_ARRAY(k_sweep_k, payload + 44 + 40 + ((size_t)SWEEP_SAMPLES * 6U), SWEEP_SAMPLES);
+        TEST_ASSERT_EQUAL_UINT8_ARRAY(k_sweep_k, payload + 48 + 40 + ((size_t)SWEEP_SAMPLES * 6U), SWEEP_SAMPLES);
 
         NtAnmHeader header;
         memcpy(&header, payload, sizeof(header));

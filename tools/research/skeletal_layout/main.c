@@ -1209,11 +1209,11 @@ static bool validate_nanm(const uint8_t *buf, uint32_t size, uint16_t joint_coun
     if (out->magic != NT_ANM_MAGIC || out->version != NT_SKELETAL_FORMAT_VERSION || out->joint_count == 0U || out->joint_count != joint_count || out->sample_count == 0U) {
         return false;
     }
-    if (!nt_skeletal_finite((double)out->duration) || out->duration < 0.0F || (uint64_t)size != nt_anm_size(out) || nt_anm_decoded_size(out) > UINT32_MAX) {
+    if (!nt_skeletal_finite((double)out->duration) || out->duration < 0.0F || out->has_root_curve > 1U || (uint64_t)size != nt_anm_size(out) || nt_anm_decoded_size(out) > UINT32_MAX) {
         return false;
     }
-    const bool sampled = (out->n_t | out->n_q | out->n_s) != 0U;
-    if (sampled && (out->sample_count < 2U || out->duration <= 0.0F)) {
+    const bool grid_needed = ((out->n_t | out->n_q | out->n_s) != 0U) || (out->has_root_curve != 0U);
+    if (grid_needed && (out->sample_count < 2U || out->duration <= 0.0F)) {
         return false;
     }
     const size_t rows = (size_t)out->n_t + out->n_q + out->n_s;

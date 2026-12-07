@@ -118,9 +118,14 @@ static inline nt_skeletal_bank_desc_t nt_skeletal_bank_desc_defaults(void) {
     };
 }
 
+/* Private per-clip root-motion/event table stored inside bank->clips when any
+ * baked clip carries root motion or events (NULL otherwise). */
+struct nt_skeletal_bank_motion_s;
+
 /* Caller-owned bank; zero-initialize before first bake. Fields are read-only outside bake/shutdown. */
 typedef struct {
-    nt_skeletal_bank_clip_t *clips; /* bank-owned array of clip_count entries; NULL before first bake or after shutdown */
+    nt_skeletal_bank_clip_t *clips;                 /* bank-owned single allocation (clip table + optional motion/events); NULL before first bake or after shutdown */
+    const struct nt_skeletal_bank_motion_s *motion; /* non-owning pointer into bank->clips when any clip has root motion or events, else NULL */
     uint32_t clip_count;
     uint32_t frame_count;
     nt_texture_t texture; /* owned GPU texture; check nt_gfx_texture_ready(bank.texture) (a post-bake loss leaves a non-zero husk) */
@@ -132,9 +137,11 @@ typedef struct {
 
 /* Replaces any prior texture/husk and owned clip table, bakes all clip frames
  * into one transient staging workspace, uploads one NEAREST texture, and frees
- * staging. Call before the first nt_gfx_begin_pass or after nt_gfx_end_frame.
- * On context loss populates clip timing and layout with texture INVALID so
- * lookup stays safe while lost; check nt_gfx_texture_ready(bank.texture) and
+ * staging. Copies any clip root-motion curves and events into bank->clips so
+ * baked crowds can unload CPU clip packs afterwards. Call before the first
+ * nt_gfx_begin_pass or after nt_gfx_end_frame. On context loss populates clip
+ * timing, layout, and motion/events with texture INVALID so lookup and motion
+ * getters stay safe while lost; check nt_gfx_texture_ready(bank.texture) and
  * rebake after restore. */
 void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc_t *desc);
 
@@ -143,6 +150,16 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
  * valid until the next nt_skeletal_bank_bake, nt_skeletal_bank_shutdown, or
  * graphics context loss. */
 nt_deformation_binding_t nt_skeletal_bank_lookup(const nt_skeletal_bank_t *bank, uint32_t clip_index, double time);
+
+/* Borrowed root-motion curve for clip_index, or NULL when that clip has no
+ * root-motion curve. Valid until the next nt_skeletal_bank_bake or
+ * nt_skeletal_bank_shutdown (survives context loss). */
+const nt_skeletal_root_motion_t *nt_skeletal_bank_root_motion(const nt_skeletal_bank_t *bank, uint32_t clip_index);
+
+/* Borrowed sorted event array for clip_index; writes *out_count (required) and
+ * returns NULL when count is 0. Valid until the next nt_skeletal_bank_bake or
+ * nt_skeletal_bank_shutdown (survives context loss). */
+const nt_skeletal_event_t *nt_skeletal_bank_events(const nt_skeletal_bank_t *bank, uint32_t clip_index, uint32_t *out_count);
 
 /* Destroys bank->texture (if valid), frees bank->clips, and zeroes bank;
  * idempotent on a zeroed bank. When bank->texture is valid, call before

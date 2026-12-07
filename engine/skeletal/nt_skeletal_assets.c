@@ -144,12 +144,13 @@ static void anm_check_header(const uint8_t *data, uint32_t size, NtAnmHeader *ou
     NT_ASSERT(out->joint_count != 0 && out->sample_count != 0 && "clip has no joints or samples");
     /* duration sizes the grid the sampler indexes, so it is structure. */
     NT_ASSERT(nt_skeletal_finite((double)out->duration) && out->duration >= 0.0F && "clip duration is negative or not finite");
+    NT_ASSERT(out->has_root_curve <= 1U && "clip has_root_curve must be 0 or 1");
     NT_ASSERT((uint64_t)size == nt_anm_size(out) && "clip size does not match its counts");
     NT_ASSERT(nt_anm_decoded_size(out) <= UINT32_MAX && "decoded clip exceeds 4 GB");
-    /* Interpolation reads two adjacent grid entries, so a row needs a second
-     * sample and an interval to step through. */
-    const bool sampled = (out->n_t | out->n_q | out->n_s) != 0U;
-    NT_ASSERT((!sampled || (out->sample_count >= 2U && out->duration > 0.0F)) && "clip sampled rows need two samples over a positive duration");
+    /* Interpolation reads two adjacent grid entries, so sampled rows or a root
+     * curve need a second sample and a positive duration to step through. */
+    const bool grid_needed = ((out->n_t | out->n_q | out->n_s) != 0U) || (out->has_root_curve != 0U);
+    NT_ASSERT((!grid_needed || (out->sample_count >= 2U && out->duration > 0.0F)) && "clip sampled rows or root curve need two samples over a positive duration");
 }
 
 NT_SKEL_ASSETS_LINK uint32_t nt_skeletal_assets_activate_clip(const uint8_t *data, uint32_t size) {
