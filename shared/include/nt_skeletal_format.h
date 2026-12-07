@@ -26,20 +26,6 @@
 /* One exact version for all three payloads; a change requires rebuilt packs. */
 #define NT_SKELETAL_FORMAT_VERSION 8
 
-/* Root-motion extraction flags shared between builder options, NANM header,
- * and runtime views. YAW and ROT are mutually exclusive. */
-enum {
-    NT_SKELETAL_ROOT_NONE = 0U,
-    NT_SKELETAL_ROOT_TX = 1U << 0,
-    NT_SKELETAL_ROOT_TY = 1U << 1,
-    NT_SKELETAL_ROOT_TZ = 1U << 2,
-    NT_SKELETAL_ROOT_YAW = 1U << 3,
-    NT_SKELETAL_ROOT_ROT = 1U << 4,
-    NT_SKELETAL_ROOT_XZ = NT_SKELETAL_ROOT_TX | NT_SKELETAL_ROOT_TZ,
-    NT_SKELETAL_ROOT_XYZ = NT_SKELETAL_ROOT_TX | NT_SKELETAL_ROOT_TY | NT_SKELETAL_ROOT_TZ,
-    NT_SKELETAL_ROOT_VALID_MASK = NT_SKELETAL_ROOT_XYZ | NT_SKELETAL_ROOT_YAW | NT_SKELETAL_ROOT_ROT,
-};
-
 // #region NSKL skeleton
 /*
  * NtSklHeader (16 bytes), then in joint index order (J = joint_count):
@@ -149,9 +135,8 @@ typedef struct {
     uint16_t n_q;           /* 38 */
     uint16_t n_s;           /* 40 */
     uint16_t event_count;   /* 42:  sorted clip events (0 = none) */
-    uint8_t root_flags;     /* 44:  NT_SKELETAL_ROOT_* policy applied by builder (0 = retained) */
-    uint8_t has_root_curve; /* 45:  0 = none, 1 = root_samples[sample_count] present */
-    uint16_t _pad;          /* 46:  zero */
+    uint8_t has_root_curve; /* 44:  0 = none, 1 = root_samples[sample_count] present */
+    uint8_t _pad[3];        /* 45:  zero */
 } NtAnmHeader;
 
 typedef struct {

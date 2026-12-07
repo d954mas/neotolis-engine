@@ -218,7 +218,6 @@ void test_clip_with_root_motion_and_events_decodes_and_activates(void) {
     header.n_q = 0;
     header.n_s = 0;
     header.has_root_curve = 1;
-    header.root_flags = NT_SKELETAL_ROOT_TX;
     header.event_count = 2;
 
     const uint64_t wire_u64 = nt_anm_size(&header);
@@ -244,7 +243,6 @@ void test_clip_with_root_motion_and_events_decodes_and_activates(void) {
     TEST_ASSERT_NULL(direct.blocks);
     TEST_ASSERT_NOT_NULL(direct.root_motion.samples);
     TEST_ASSERT_EQUAL_UINT32(SAMPLES, direct.root_motion.sample_count);
-    TEST_ASSERT_EQUAL_UINT8(NT_SKELETAL_ROOT_TX, direct.root_motion.flags);
     TEST_ASSERT_EQUAL_MEMORY(k_rm, direct.root_motion.samples, sizeof(k_rm));
     TEST_ASSERT_EQUAL_UINT16(2U, direct.event_count);
     TEST_ASSERT_NOT_NULL(direct.events);
@@ -272,7 +270,6 @@ void test_clip_with_root_motion_and_events_decodes_and_activates(void) {
     comb.n_q = 0;
     comb.n_s = 0;
     comb.has_root_curve = 1;
-    comb.root_flags = NT_SKELETAL_ROOT_TX;
     comb.event_count = 2;
     const uint64_t comb_wire = nt_anm_size(&comb);
     const uint64_t comb_dec = nt_anm_decoded_size(&comb);

@@ -15,16 +15,6 @@
 /* Each palette entry occupies 3 RGBA texels in one row (matching skeletal_gpu and skin.glsl). */
 _Static_assert(sizeof(nt_skeletal_mat34_t) == (size_t)3U * NT_SKELETAL_BANK_TEXEL_LANES * sizeof(float), "one palette entry is three RGBA32F texels");
 
-typedef struct nt_skeletal_bank_motion_s {
-    nt_skeletal_root_motion_t root_motion;
-    const nt_skeletal_event_t *events;
-    uint16_t event_count;
-} nt_skeletal_bank_motion_t;
-
-_Static_assert((sizeof(nt_skeletal_bank_clip_t) % _Alignof(nt_skeletal_bank_motion_t)) == 0U, "bank motion table must be naturally aligned after clips[]");
-_Static_assert((sizeof(nt_skeletal_bank_motion_t) % _Alignof(nt_skeletal_rigid_t)) == 0U, "bank root samples must be naturally aligned after motion[]");
-_Static_assert((sizeof(nt_skeletal_rigid_t) % _Alignof(nt_skeletal_event_t)) == 0U, "bank events must be naturally aligned after root samples");
-
 static size_t format_texel_bytes(nt_texture_format_t format) {
     return (format == NT_TEXTURE_FORMAT_RGBA16F) ? (NT_SKELETAL_BANK_TEXEL_LANES * sizeof(uint16_t)) : (NT_SKELETAL_BANK_TEXEL_LANES * sizeof(float));
 }
@@ -87,10 +77,8 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
     NT_ASSERT(texels_per_frame <= width && "skeletal_bank: frame wider than bank texture");
     const uint32_t fpr = width / texels_per_frame;
 
-    /* Pass 1: validate clips and compute total frames + optional motion metadata before allocating. */
+    /* Pass 1: validate clips and compute total frames before allocating. */
     uint64_t frames_total = 0U;
-    uint64_t total_root_samples = 0U;
-    uint64_t total_events = 0U;
     for (uint32_t c = 0U; c < desc->clip_count; ++c) {
         const nt_skeletal_clip_t *clip = desc->clips[c];
         NT_ASSERT(clip != NULL);
@@ -105,13 +93,6 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
         NT_ASSERT((clip->n_t == 0U || clip->t_joint != NULL) && "skeletal_bank: sampled t rows require t_joint");
         NT_ASSERT((clip->n_q == 0U || clip->q_joint != NULL) && "skeletal_bank: sampled q rows require q_joint");
         NT_ASSERT((clip->n_s == 0U || clip->s_joint != NULL) && "skeletal_bank: sampled s rows require s_joint");
-        const bool has_rm = clip->root_motion.samples != NULL;
-        NT_ASSERT((!has_rm || (clip->root_motion.sample_count >= 2U && clip->duration > 0.0 && clip->root_motion.duration == clip->duration)) && "skeletal_bank: invalid clip root_motion");
-        NT_ASSERT((has_rm || clip->root_motion.sample_count == 0U) && "skeletal_bank: root_motion sample_count without samples");
-        NT_ASSERT((clip->event_count == 0U || clip->events != NULL) && "skeletal_bank: clip event_count without events");
-        /* uint32 clip_count * uint32 sample_count <= (2^32 - 1)^2 < UINT64_MAX. */
-        total_root_samples += (uint64_t)clip->root_motion.sample_count;
-        total_events += (uint64_t)clip->event_count;
         /* Clips with no sampled rows are constant (matching nt_skeletal_sample) and store one frame. */
         const uint32_t stored = has_rows ? clip->sample_count : 1U;
         NT_ASSERT((stored == 1U || clip->duration > 0.0) && "skeletal_bank: sampled clip requires valid duration > 0");
@@ -120,7 +101,6 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
         NT_ASSERT(frames_total + (uint64_t)stored <= UINT32_MAX && "skeletal_bank: total frames exceed uint32");
         frames_total += (uint64_t)stored;
     }
-    const bool has_any_motion = (total_root_samples | total_events) != 0U;
 
     const uint64_t height = (frames_total + (uint64_t)fpr - 1U) / (uint64_t)fpr;
     NT_ASSERT(height >= 1U && height <= UINT16_MAX && "skeletal_bank: height exceeds uint16 origin range");
@@ -135,33 +115,9 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
     const uint64_t total_bytes = staging_bytes + local_bytes + model_bytes + palette_bytes;
     NT_ASSERT(total_bytes <= (uint64_t)SIZE_MAX && "skeletal_bank: bake workspace overflows size_t");
 
-    /* Single metadata allocation holds clips[], plus optional motion[], R[], and events[]. */
-    const uint64_t clips_bytes = (uint64_t)desc->clip_count * (uint64_t)sizeof(nt_skeletal_bank_clip_t);
-    uint64_t meta_bytes = clips_bytes;
-    uint64_t motion_table_bytes = 0U;
-    uint64_t rm_bytes = 0U;
-    if (has_any_motion) {
-        motion_table_bytes = (uint64_t)desc->clip_count * (uint64_t)sizeof(nt_skeletal_bank_motion_t);
-        NT_ASSERT(total_root_samples <= (UINT64_MAX / (uint64_t)sizeof(nt_skeletal_rigid_t)) && "skeletal_bank: root sample bytes overflow");
-        rm_bytes = total_root_samples * (uint64_t)sizeof(nt_skeletal_rigid_t);
-        NT_ASSERT(total_events <= (UINT64_MAX / (uint64_t)sizeof(nt_skeletal_event_t)) && "skeletal_bank: event bytes overflow");
-        const uint64_t ev_bytes = total_events * (uint64_t)sizeof(nt_skeletal_event_t);
-        NT_ASSERT(meta_bytes <= (UINT64_MAX - motion_table_bytes) && "skeletal_bank: metadata bytes overflow");
-        meta_bytes += motion_table_bytes;
-        NT_ASSERT(meta_bytes <= (UINT64_MAX - rm_bytes) && "skeletal_bank: metadata bytes overflow");
-        meta_bytes += rm_bytes;
-        NT_ASSERT(meta_bytes <= (UINT64_MAX - ev_bytes) && "skeletal_bank: metadata bytes overflow");
-        meta_bytes += ev_bytes;
-    }
-    NT_ASSERT(meta_bytes <= (uint64_t)SIZE_MAX && "skeletal_bank: metadata allocation overflows size_t");
-
-    /* Allocate and populate the bank-owned clip + optional motion table after all preconditions pass. */
-    uint8_t *meta = (uint8_t *)calloc(1U, (size_t)meta_bytes);
-    NT_ASSERT(meta != NULL && "skeletal_bank: clip table allocation failed");
-    nt_skeletal_bank_clip_t *new_clips = (nt_skeletal_bank_clip_t *)(void *)meta;
-    nt_skeletal_bank_motion_t *new_motion = has_any_motion ? (nt_skeletal_bank_motion_t *)(void *)(meta + clips_bytes) : NULL;
-    nt_skeletal_rigid_t *rm_dst = has_any_motion ? (nt_skeletal_rigid_t *)(void *)(meta + clips_bytes + motion_table_bytes) : NULL;
-    nt_skeletal_event_t *ev_dst = has_any_motion ? (nt_skeletal_event_t *)(void *)(meta + clips_bytes + motion_table_bytes + rm_bytes) : NULL;
+    /* Allocate and populate the bank-owned clip table after all preconditions pass. */
+    nt_skeletal_bank_clip_t *new_clips = (nt_skeletal_bank_clip_t *)calloc(desc->clip_count, sizeof(*new_clips));
+    NT_ASSERT(new_clips != NULL && "skeletal_bank: clip table allocation failed");
 
     uint32_t frame_cursor = 0U;
     for (uint32_t c = 0U; c < desc->clip_count; ++c) {
@@ -175,25 +131,6 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
             .first_frame = frame_cursor,
         };
         frame_cursor += stored;
-        if (has_any_motion) {
-            if (clip->root_motion.samples != NULL) {
-                const uint32_t n = clip->root_motion.sample_count;
-                memcpy(rm_dst, clip->root_motion.samples, (size_t)n * sizeof(nt_skeletal_rigid_t));
-                new_motion[c].root_motion = (nt_skeletal_root_motion_t){
-                    .duration = clip->root_motion.duration,
-                    .samples = rm_dst,
-                    .sample_count = n,
-                    .flags = clip->root_motion.flags,
-                };
-                rm_dst += n;
-            }
-            if (clip->event_count != 0U) {
-                memcpy(ev_dst, clip->events, (size_t)clip->event_count * sizeof(nt_skeletal_event_t));
-                new_motion[c].events = ev_dst;
-                new_motion[c].event_count = clip->event_count;
-                ev_dst += clip->event_count;
-            }
-        }
     }
 
     /* Destroy any previous texture/husk and clip table before allocating new GPU storage. */
@@ -259,7 +196,6 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
 
     *bank = (nt_skeletal_bank_t){
         .clips = new_clips,
-        .motion = new_motion,
         .clip_count = desc->clip_count,
         .frame_count = (uint32_t)frames_total,
         .texture = tex,
@@ -329,26 +265,5 @@ nt_deformation_binding_t nt_skeletal_bank_lookup(const nt_skeletal_bank_t *bank,
         .y1 = (uint16_t)row1,
         .alpha = alpha,
     };
-}
-
-const nt_skeletal_root_motion_t *nt_skeletal_bank_root_motion(const nt_skeletal_bank_t *bank, uint32_t clip_index) {
-    NT_ASSERT(bank != NULL);
-    NT_ASSERT(clip_index < bank->clip_count);
-    if (bank->motion == NULL || bank->motion[clip_index].root_motion.samples == NULL) {
-        return NULL;
-    }
-    return &bank->motion[clip_index].root_motion;
-}
-
-const nt_skeletal_event_t *nt_skeletal_bank_events(const nt_skeletal_bank_t *bank, uint32_t clip_index, uint32_t *out_count) {
-    NT_ASSERT(bank != NULL);
-    NT_ASSERT(out_count != NULL);
-    NT_ASSERT(clip_index < bank->clip_count);
-    if (bank->motion == NULL || bank->motion[clip_index].event_count == 0U) {
-        *out_count = 0U;
-        return NULL;
-    }
-    *out_count = bank->motion[clip_index].event_count;
-    return bank->motion[clip_index].events;
 }
 // #endregion

@@ -119,11 +119,12 @@ def main():
             wasm_path = Path(paths[1])
             names = {line.split(":", 1)[1] for line in Path(paths[2]).read_text(encoding="utf-8").splitlines() if ":" in line}
             motion_api = {
-                "nt_skeletal_advance_span",
                 "nt_skeletal_root_motion_sample",
                 "nt_skeletal_root_motion_delta",
                 "nt_skeletal_events_begin",
                 "nt_skeletal_events_next",
+                "nt_skeletal_motion_bank_size",
+                "nt_skeletal_motion_bank_build",
             }
             assert not (motion_api & names), (target, sorted(motion_api & names))
             if target == "skeletal_none":
@@ -189,11 +190,12 @@ def main():
     assert {"nt_skeletal", "nt_skeletal_motion"} <= set(skel_members), skel_members
     assert {"nt_skeletal", "nt_skeletal_motion"} <= set(skel_defs_by_member), skel_defs_by_member
     motion_api = {
-        "nt_skeletal_advance_span",
         "nt_skeletal_root_motion_sample",
         "nt_skeletal_root_motion_delta",
         "nt_skeletal_events_begin",
         "nt_skeletal_events_next",
+        "nt_skeletal_motion_bank_size",
+        "nt_skeletal_motion_bank_build",
     }
     assert motion_api <= skel_defs_by_member["nt_skeletal_motion"], sorted(motion_api - skel_defs_by_member["nt_skeletal_motion"])
     assert not (skel_members["nt_skeletal"] & skel_defs_by_member["nt_skeletal_motion"]), sorted(

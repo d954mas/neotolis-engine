@@ -236,15 +236,18 @@ _Static_assert(sizeof(nt_skeletal_event_t) == 8, "pose ABI: nt_skeletal_event_t 
 _Static_assert(_Alignof(nt_skeletal_event_t) == 4, "pose ABI: event alignment 4");
 #endif
 
-/* Prepared root-motion curve view borrowed from a clip or bank.
+/* Prepared root-motion curve view borrowed from a clip or motion bank.
  * samples == NULL (sample_count == 0) means no curve (retained or constant-identity).
  * Otherwise samples[0] = identity and samples[sample_count - 1] = C = R(duration). */
 typedef struct {
     double duration;                    /* seconds, matches clip duration */
     const nt_skeletal_rigid_t *samples; /* sample_count entries on [0, duration], or NULL */
     uint32_t sample_count;              /* 0 = none, else >= 2 */
-    uint8_t flags;                      /* NT_SKELETAL_ROOT_* policy applied by builder */
 } nt_skeletal_root_motion_t;
+
+#ifndef __cplusplus
+_Static_assert(sizeof(nt_skeletal_root_motion_t) == (sizeof(void *) == 4U ? 16U : 24U), "pose ABI: nt_skeletal_root_motion_t has no dead trailing bytes");
+#endif
 
 typedef struct {
     nt_hash64_t rig_compat_id;     /* rig this clip plays on */
@@ -351,20 +354,6 @@ void nt_skeletal_override(const nt_skeletal_trs_t *base, const nt_skeletal_trs_t
 // #endregion
 
 // #region clock
-/* Advances playback time by delta (typically speed * dt, may be negative).
- * duration == 0 returns 0. Looping wraps into [0, duration); non-looping
- * clamps to [0, duration]. Asserts finite time, finite duration >= 0, finite
- * delta, and a wrapped cycle count inside the int64 range. */
-double nt_skeletal_advance_time(double time, double duration, double delta, bool looping);
-// #endregion
-
-// #region motion and events
-/*
- * Root-motion and event consumers over prepared time spans (nt_skeletal_motion.c,
- * separate TU inside nt_skeletal so non-LTO builds that omit motion/events link
- * zero bytes of this code). Pure, stateless, zero heap, no callbacks.
- */
-
 /* Prepared playback time span produced by nt_skeletal_advance_span.
  * Unwrapped start is prev; unwrapped end is cycles * duration + cur. */
 typedef struct {
@@ -375,14 +364,26 @@ typedef struct {
     bool looping;
 } nt_skeletal_time_span_t;
 
-/* Advances playback time by delta and records the unwrapped time span and
- * signed cycle crossings k. duration == 0 returns an empty zero span. For
- * duration > 0, asserts time in [0, duration], finite delta, and a wrapped
- * cycle count |cycles| < 2^51 (exact double integer range). Looping normalizes
- * time == duration to 0 before stepping; sub-ulp reverse steps from 0 that
- * round cur to duration resolve to a stationary empty span rather than
- * inventing a full reverse cycle. */
+/* Advances playback time by delta (typically speed * dt, may be negative) and
+ * records the unwrapped time span and signed cycle crossings k. duration == 0
+ * returns an empty zero span. For duration > 0, asserts time in [0, duration],
+ * finite delta, and a wrapped cycle count |cycles| < 2^51 (exact double integer
+ * range). Looping normalizes time == duration to 0 before stepping; sub-ulp
+ * reverse steps from 0 that round cur to duration resolve to a stationary empty
+ * span rather than inventing a full reverse cycle. */
 nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, double delta, bool looping);
+
+/* Convenience clock returning nt_skeletal_advance_span(time, duration, delta, looping).cur
+ * for callers that do not consume root motion or events. */
+double nt_skeletal_advance_time(double time, double duration, double delta, bool looping);
+// #endregion
+
+// #region motion and events
+/*
+ * Root-motion, event consumers, and CPU motion banks (nt_skeletal_motion.c,
+ * separate TU inside nt_skeletal so non-LTO builds that omit motion/events link
+ * zero bytes of this code). Pure, stateless, zero heap, no callbacks.
+ */
 
 /* Evaluates R(time) at time in [0, rm->duration] with exact copies at grid
  * samples and T lerp + shortest-path Q nlerp between them. Returns identity
@@ -404,7 +405,7 @@ typedef struct {
     double unwrapped_time; /* cycle * duration + (double)events[index].time */
 } nt_skeletal_event_hit_t;
 
-/* Stack-allocated pull iterator over a clip or bank's sorted event array.
+/* Stack-allocated pull iterator over a clip or motion bank's sorted event array.
  * Borrows `events` for the lifetime of iteration; caller frees nothing. */
 typedef struct {
     const nt_skeletal_event_t *events;
@@ -432,6 +433,33 @@ nt_skeletal_event_iter_t nt_skeletal_events_begin(const nt_skeletal_event_t *eve
  * traversal order (ascending forward, descending reverse). Returns false when
  * no hits remain. */
 bool nt_skeletal_events_next(nt_skeletal_event_iter_t *iter, nt_skeletal_event_hit_t *out_hit);
+
+/* One clip's copied root-motion curve and sorted event table inside a motion bank. */
+typedef struct {
+    nt_skeletal_root_motion_t root_motion; /* samples == NULL when the clip has no root curve */
+    const nt_skeletal_event_t *events;     /* NULL when event_count == 0 */
+    uint16_t event_count;
+} nt_skeletal_motion_clip_t;
+
+/* Non-owning view into caller-provided storage built by nt_skeletal_motion_bank_build.
+ * Holds zero heap ownership and zero GPU state: one motion bank can serve multiple
+ * GPU skin banks (e.g. body + clothes) and survives CPU clip unload and context loss. */
+typedef struct {
+    const nt_skeletal_motion_clip_t *clips; /* [clip_count] inside caller storage */
+    uint32_t clip_count;
+} nt_skeletal_motion_bank_t;
+
+/* Exact caller storage size in bytes required by nt_skeletal_motion_bank_build
+ * for clips[0..clip_count). Asserts clips != NULL, clip_count >= 1, valid clip
+ * root_motion/event invariants, and total size <= SIZE_MAX. */
+size_t nt_skeletal_motion_bank_size(const nt_skeletal_clip_t *const *clips, uint32_t clip_count);
+
+/* Deep-copies root_motion samples and events from clips[0..clip_count) into
+ * caller-owned storage (aligned to _Alignof(nt_skeletal_motion_clip_t), size >=
+ * nt_skeletal_motion_bank_size(clips, clip_count), disjoint from every source
+ * root_motion.samples and events array) and writes the view to *out. Borrows
+ * clips only during this call; caller owns and frees storage. */
+void nt_skeletal_motion_bank_build(const nt_skeletal_clip_t *const *clips, uint32_t clip_count, void *storage, size_t storage_size, nt_skeletal_motion_bank_t *out);
 // #endregion
 
 /* rig_compat_id of the skeleton: streaming hash64 over the canonical

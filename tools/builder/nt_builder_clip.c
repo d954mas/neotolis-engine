@@ -991,7 +991,6 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
                 .duration = (double)duration,
                 .samples = has_root_curve ? root_samples : NULL,
                 .sample_count = has_root_curve ? n_grid : 0U,
-                .flags = (uint8_t)root_extract,
             },
         .events = clip_events,
         .sample_count = (sampled || has_root_curve) ? n_grid : 1U,

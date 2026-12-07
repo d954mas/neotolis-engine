@@ -415,7 +415,6 @@ void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t stora
                 .duration = (double)header.duration,
                 .samples = (root_size != 0U) ? (const nt_skeletal_rigid_t *)(void *)root_dst : NULL,
                 .sample_count = (root_size != 0U) ? samples : 0U,
-                .flags = header.root_flags,
             },
         .events = (event_size != 0U) ? (const nt_skeletal_event_t *)(void *)event_dst : NULL,
         .r_joints = header.r_joints,
@@ -515,40 +514,56 @@ nt_hash64_t nt_skeletal_rig_compat_id(const nt_skeletal_skeleton_t *skel) {
 
 // #region clock
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-double nt_skeletal_advance_time(double time, double duration, double delta, bool looping) {
+nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, double delta, bool looping) {
     NT_ASSERT(nt_skeletal_finite(time));
     NT_ASSERT(nt_skeletal_finite(duration) && duration >= 0.0);
-    /* A non-finite step would reach the int64 cast of the cycle count below. */
     NT_ASSERT(nt_skeletal_finite(delta));
 
     if (duration == 0.0) {
-        return 0.0;
+        return (nt_skeletal_time_span_t){.prev = 0.0, .cur = 0.0, .duration = 0.0, .cycles = 0, .looping = looping};
     }
 
-    double next = time + delta;
+    NT_ASSERT(time >= 0.0 && time <= duration);
+
     if (looping) {
-        /* Floor/modulo rather than repeated subtraction: reverse playback
-         * and a step spanning several cycles both normalize in one go. */
-        const double cycles = next / duration;
-        /* The int64 cast is undefined past 2^63 and traps on wasm; only a
-         * caller passing an absurd delta or a sub-attosecond duration gets there. */
-        NT_ASSERT(cycles > -9.2e18 && cycles < 9.2e18);
-        double whole = (double)(int64_t)cycles;
-        if (whole > cycles) {
-            whole -= 1.0;
+        const double prev = (time == duration) ? 0.0 : time;
+        if (delta == 0.0) {
+            return (nt_skeletal_time_span_t){.prev = prev, .cur = prev, .duration = duration, .cycles = 0, .looping = true};
         }
-        next -= whole * duration;
-        /* The quotient and the product round, so an exact cycle boundary
-         * can come back as duration or a hair below zero; the cycle starts
-         * over at 0 either way. */
-        if (next < 0.0 || next >= duration) {
-            next = 0.0;
+        const double next = prev + delta;
+        const double cycles_d = next / duration;
+        /* Exact integer cycle count requires |cycles| < 2^51 (leaves headroom below
+         * double's 2^53 consecutive-integer limit for exact quotient recovery). */
+        NT_ASSERT(cycles_d > -2251799813685248.0 && cycles_d < 2251799813685248.0);
+        const double rem = fmod(next, duration);
+        /* fmod is exact in IEEE 754, so (next/duration - rem/duration) sits within
+         * 0.25 of the true truncated integer quotient for all |cycles| < 2^51. */
+        const double q_est = cycles_d - (rem / duration);
+        int64_t k = (int64_t)((q_est >= 0.0) ? (q_est + 0.5) : (q_est - 0.5));
+        double cur = rem;
+        if (cur < 0.0) {
+            cur += duration;
+            k -= 1;
+            /* A sub-ulp negative remainder from 0 rounds cur onto duration;
+             * normalize back to 0 and cancel the borrowed cycle. */
+            if (cur >= duration) {
+                cur = 0.0;
+                k += 1;
+            }
+        } else if (cur == 0.0) {
+            cur = 0.0;
         }
-    } else if (next < 0.0) {
-        next = 0.0;
-    } else if (next > duration) {
-        next = duration;
+        return (nt_skeletal_time_span_t){.prev = prev, .cur = cur, .duration = duration, .cycles = k, .looping = true};
     }
-    return next;
+
+    double cur = time + delta;
+    if (cur < 0.0) {
+        cur = 0.0;
+    } else if (cur > duration) {
+        cur = duration;
+    }
+    return (nt_skeletal_time_span_t){.prev = time, .cur = cur, .duration = duration, .cycles = 0, .looping = false};
 }
+
+double nt_skeletal_advance_time(double time, double duration, double delta, bool looping) { return nt_skeletal_advance_span(time, duration, delta, looping).cur; }
 // #endregion

@@ -342,8 +342,8 @@ static void print_clip_details(const uint8_t *asset_data, uint32_t asset_size) {
     memcpy(&header, asset_data, sizeof(header));
     NT_LOG_INFO("    NANM v%u joints:%u rig:0x%016llX bytes:%u (expect %llu) decoded:%llu", header.version, header.joint_count, (unsigned long long)header.rig_compat_id, asset_size,
                 (unsigned long long)nt_anm_size(&header), (unsigned long long)nt_anm_decoded_size(&header));
-    NT_LOG_INFO("    duration:%.3fs samples:%u sampled rows t:%u q:%u s:%u root_flags:0x%02X root_curve:%u events:%u", (double)header.duration, header.sample_count, header.n_t, header.n_q, header.n_s,
-                header.root_flags, header.has_root_curve, header.event_count);
+    NT_LOG_INFO("    duration:%.3fs samples:%u sampled rows t:%u q:%u s:%u root_curve:%u events:%u", (double)header.duration, header.sample_count, header.n_t, header.n_q, header.n_s,
+                header.has_root_curve, header.event_count);
     NT_LOG_INFO("    bounds r_joints:%g r_root:%g s_max:%g", (double)header.r_joints, (double)header.r_root, (double)header.s_max);
 }
 

@@ -734,7 +734,6 @@ void test_clip_sampled_rows_need_a_grid(void) {
     free(rm_bad);
 
     hdr.has_root_curve = 1;
-    hdr.root_flags = NT_SKELETAL_ROOT_TX;
     sz = (uint32_t)nt_anm_size(&hdr);
     uint8_t *rm_ok = (uint8_t *)calloc(sz, 1);
     TEST_ASSERT_NOT_NULL(rm_ok);

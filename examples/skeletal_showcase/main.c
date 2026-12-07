@@ -524,6 +524,8 @@ static root_motion_scene_state_t s_rm_scene = {
 static struct {
     nt_skeletal_bank_t body;
     nt_skeletal_bank_t clothes;
+    nt_skeletal_motion_bank_t motion;
+    void *motion_storage;
 } s_rm_banks;
 
 static nt_resource_t s_rm_clip_resource[3]; /* 0=dodge_ret, 1=dodge_ext, 2=aim_yaw */
@@ -2145,7 +2147,7 @@ static void init_humanoid_meshes(void) {
         .blocks = &s_curved_blocks[0][0],
         .t_joint = s_curved_t_joints,
         .q_joint = s_curved_q_joints,
-        .root_motion = {.duration = curved_dur, .samples = s_curved_root, .sample_count = RM_CURVED_SAMPLES, .flags = NT_SKELETAL_ROOT_XZ | NT_SKELETAL_ROOT_YAW},
+        .root_motion = {.duration = curved_dur, .samples = s_curved_root, .sample_count = RM_CURVED_SAMPLES},
         .events = s_curved_events,
         .s_max = 1.0F,
         .sample_count = RM_CURVED_SAMPLES,
@@ -2417,6 +2419,9 @@ static void shutdown_mesh_scene(void) {
     nt_skeletal_bank_shutdown(&s_knight_banks.clothes);
     nt_skeletal_bank_shutdown(&s_rm_banks.body);
     nt_skeletal_bank_shutdown(&s_rm_banks.clothes);
+    free(s_rm_banks.motion_storage);
+    s_rm_banks.motion_storage = NULL;
+    s_rm_banks.motion = (nt_skeletal_motion_bank_t){0};
     destroy_order_depth_gpu();
     nt_material_destroy(s_order_depth.depth_material);
     nt_skeletal_gpu_shutdown(&s_skeletal_gpu);
@@ -2467,6 +2472,9 @@ static bool apply_pending_pack_actions(void) {
         nt_skeletal_bank_shutdown(&s_knight_banks.clothes);
         nt_skeletal_bank_shutdown(&s_rm_banks.body);
         nt_skeletal_bank_shutdown(&s_rm_banks.clothes);
+        free(s_rm_banks.motion_storage);
+        s_rm_banks.motion_storage = NULL;
+        s_rm_banks.motion = (nt_skeletal_motion_bank_t){0};
         ++s_clips_reload_count;
     }
     if (s_pending_toggle_extra) {
@@ -4480,13 +4488,19 @@ static bool rm_can_use_baked(void) { return s_rm_scene.clip_id == RM_CLIP_AIM ||
 static uint16_t rm_bank_slot(void) { return s_rm_scene.clip_id == RM_CLIP_AIM ? 1U : 0U; }
 
 static bool rm_ensure_banks(void) {
-    if (nt_gfx_texture_ready(s_rm_banks.body.texture) && nt_gfx_texture_ready(s_rm_banks.clothes.texture)) {
+    if (s_rm_banks.motion_storage != NULL && nt_gfx_texture_ready(s_rm_banks.body.texture) && nt_gfx_texture_ready(s_rm_banks.clothes.texture)) {
         return true;
     }
     if (g_nt_gfx.context_lost || s_mixing_scene.skel == NULL || s_mixing_scene.skin == NULL || s_stress_scene.clothes_skin == NULL || s_rm_scene.dodge_ext == NULL || s_rm_scene.aim_yaw == NULL) {
         return false;
     }
     const nt_skeletal_clip_t *clips[2] = {s_rm_scene.dodge_ext, s_rm_scene.aim_yaw};
+    if (s_rm_banks.motion_storage == NULL) {
+        const size_t motion_bytes = nt_skeletal_motion_bank_size(clips, 2U);
+        s_rm_banks.motion_storage = malloc(motion_bytes);
+        NT_ASSERT(s_rm_banks.motion_storage != NULL);
+        nt_skeletal_motion_bank_build(clips, 2U, s_rm_banks.motion_storage, motion_bytes, &s_rm_banks.motion);
+    }
     nt_skeletal_bank_desc_t bd = nt_skeletal_bank_desc_defaults();
     bd.skeleton = s_mixing_scene.skel;
     bd.binding = s_mixing_scene.skin;
@@ -4560,8 +4574,10 @@ static void root_motion_update(void) {
     uint32_t event_count = 0U;
     if (baked_active) {
         const uint16_t slot = rm_bank_slot();
-        rm = nt_skeletal_bank_root_motion(&s_rm_banks.body, slot);
-        events = nt_skeletal_bank_events(&s_rm_banks.body, slot, &event_count);
+        const nt_skeletal_motion_clip_t *mc = &s_rm_banks.motion.clips[slot];
+        rm = mc->root_motion.samples != NULL ? &mc->root_motion : NULL;
+        events = mc->events;
+        event_count = mc->event_count;
     } else {
         rm = clip->root_motion.samples != NULL ? &clip->root_motion : NULL;
         events = clip->events;

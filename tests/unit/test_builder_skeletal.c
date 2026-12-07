@@ -314,7 +314,8 @@ void test_encode_clip_header_counts(void) {
     TEST_ASSERT_EQUAL_UINT16(2, header.n_t);
     TEST_ASSERT_EQUAL_UINT16(1, header.n_q);
     TEST_ASSERT_EQUAL_UINT16(1, header.n_s);
-    TEST_ASSERT_EQUAL_UINT16(0, header._pad);
+    TEST_ASSERT_EQUAL_UINT8(0, header.has_root_curve);
+    TEST_ASSERT_TRUE(header._pad[0] == 0U && header._pad[1] == 0U && header._pad[2] == 0U);
 
     free(payload);
 }
@@ -641,7 +642,6 @@ void test_encode_clip_expanded_limit(void) {
         .duration = clip.duration,
         .samples = &k_one_rm,
         .sample_count = clip.sample_count,
-        .flags = NT_SKELETAL_ROOT_TX,
     };
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "clip payload exceeds 4 GB");
     TEST_ASSERT_NULL(payload);

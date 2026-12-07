@@ -1349,7 +1349,6 @@ void test_root_extraction_kaykit_dodge_aim_and_events(void) {
     /* Dodge_Backward extracted XZ: R(0)=I, R(D).z ~= -0.65, r_root drops near 0. */
     TEST_ASSERT_NULL(v_ret.root_motion.samples);
     TEST_ASSERT_NOT_NULL(v_ext.root_motion.samples);
-    TEST_ASSERT_EQUAL_UINT8(NT_SKELETAL_ROOT_XZ, v_ext.root_motion.flags);
     TEST_ASSERT_EQUAL_UINT32(v_ext.sample_count, v_ext.root_motion.sample_count);
     const nt_skeletal_rigid_t r0 = v_ext.root_motion.samples[0];
     const nt_skeletal_rigid_t r_end = v_ext.root_motion.samples[v_ext.root_motion.sample_count - 1U];
@@ -1399,7 +1398,6 @@ void test_root_extraction_kaykit_dodge_aim_and_events(void) {
 
     /* 2H_Ranged_Aiming extracted YAW: non-identity cycle yaw C.q. */
     TEST_ASSERT_NOT_NULL(v_aim.root_motion.samples);
-    TEST_ASSERT_EQUAL_UINT8(NT_SKELETAL_ROOT_YAW, v_aim.root_motion.flags);
     const nt_skeletal_rigid_t aim_c = v_aim.root_motion.samples[v_aim.root_motion.sample_count - 1U];
     TEST_ASSERT_TRUE(fabsf(aim_c.q[1]) > 0.20F);
     TEST_ASSERT_TRUE(fabsf(aim_c.q[0]) < 1e-6F && fabsf(aim_c.q[2]) < 1e-6F);
@@ -1408,7 +1406,6 @@ void test_root_extraction_kaykit_dodge_aim_and_events(void) {
     /* Running_A has zero XZ travel -> folds to has_root_curve == 0 while keeping Y bob in pose. */
     TEST_ASSERT_NULL(v_run.root_motion.samples);
     TEST_ASSERT_EQUAL_UINT32(0U, v_run.root_motion.sample_count);
-    TEST_ASSERT_EQUAL_UINT8(NT_SKELETAL_ROOT_XZ, v_run.root_motion.flags);
     TEST_ASSERT_TRUE(v_run.r_root >= 0.049F);
 
     free(dec_run);

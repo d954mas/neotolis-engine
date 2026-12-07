@@ -215,7 +215,7 @@ static uint32_t build_nanm(uint8_t *out, uint64_t rig_id, float duration, float 
         .n_t = 1U,
         .n_q = 0U,
         .n_s = 0U,
-        ._pad = 0U,
+        ._pad = {0U, 0U, 0U},
     };
     const float t_range[1][3][2] = {{{tx_offset, tx_step}, {0.5F, 0.0F}, {0.0F, 0.0F}}};
     const uint16_t t_rows[1][3][GATE_SAMPLES] = {{{0U, 100U, 100U}, {0U, 0U, 0U}, {0U, 0U, 0U}}};

@@ -185,6 +185,10 @@ void test_advance_span_forward_reverse_multiwrap_and_boundaries(void) {
     s = nt_skeletal_advance_span(0.0, 3.0, -4503599627370496.0, true); /* -2^52 = -1501199875790166 * 3 + 2 */
     assert_eq_i64(-1501199875790166LL, s.cycles);
     assert_near_d(2.0, s.cur, 1e-12);
+
+    /* advance_time shares the exact same clock implementation as advance_span. */
+    assert_near_d(1.0, nt_skeletal_advance_time(0.0, 3.0, 4503599627370496.0, true), 1e-12);
+    assert_near_d(2.0, nt_skeletal_advance_time(0.0, 3.0, -4503599627370496.0, true), 1e-12);
 }
 // #endregion
 
@@ -205,7 +209,6 @@ static void build_curved_rm(nt_skeletal_rigid_t samples[11], nt_skeletal_root_mo
         .duration = 1.0,
         .samples = samples,
         .sample_count = 11U,
-        .flags = NT_SKELETAL_ROOT_XZ | NT_SKELETAL_ROOT_YAW,
     };
 }
 
@@ -231,7 +234,7 @@ void test_root_motion_curved_cycle_multiwrap_reverse_and_fps_invariance(void) {
         make_yaw_rigid(1000000.0F, 0.0F, 0.0F, 45.0),
         make_yaw_rigid(1000000.0F, 0.0F, 0.01F, 45.0),
     };
-    const nt_skeletal_root_motion_t far_rm = {.duration = 1.0, .samples = far_samples, .sample_count = 2U, .flags = NT_SKELETAL_ROOT_XZ};
+    const nt_skeletal_root_motion_t far_rm = {.duration = 1.0, .samples = far_samples, .sample_count = 2U};
     const nt_skeletal_time_span_t far_sp = nt_skeletal_advance_span(0.0, 1.0, 1.0, false);
     const nt_skeletal_rigid_t far_delta = nt_skeletal_root_motion_delta(&far_rm, &far_sp);
     const double expected_comp = 0.01 * sqrt(0.5);
@@ -280,7 +283,7 @@ void test_root_motion_curved_cycle_multiwrap_reverse_and_fps_invariance(void) {
         {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
         {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
     };
-    const nt_skeletal_root_motion_t id_rm = {.duration = 1.0, .samples = id_samples, .sample_count = 2U, .flags = NT_SKELETAL_ROOT_TX};
+    const nt_skeletal_root_motion_t id_rm = {.duration = 1.0, .samples = id_samples, .sample_count = 2U};
     const nt_skeletal_time_span_t min_k_sp = {.prev = 0.0, .cur = 0.0, .duration = 1.0, .cycles = INT64_MIN, .looping = true};
     assert_rigid_near(id_samples[0], nt_skeletal_root_motion_delta(&id_rm, &min_k_sp), 1e-6, 1e-6);
 }
@@ -307,7 +310,7 @@ void test_root_motion_sample_shortest_path_opposite_hemispheres(void) {
         {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
         {.t = {2.0F, 0.0F, 0.0F}, .q = {0.0F, 1.0F, 0.0F, 0.0F}},
     };
-    const nt_skeletal_root_motion_t tie_rm = {.duration = 1.0, .samples = tie_samples, .sample_count = 2U, .flags = NT_SKELETAL_ROOT_YAW};
+    const nt_skeletal_root_motion_t tie_rm = {.duration = 1.0, .samples = tie_samples, .sample_count = 2U};
     const nt_skeletal_rigid_t tie_mid = nt_skeletal_root_motion_sample(&tie_rm, 0.5);
     const double tie_norm =
         ((double)tie_mid.q[0] * (double)tie_mid.q[0]) + ((double)tie_mid.q[1] * (double)tie_mid.q[1]) + ((double)tie_mid.q[2] * (double)tie_mid.q[2]) + ((double)tie_mid.q[3] * (double)tie_mid.q[3]);
@@ -504,6 +507,12 @@ void test_bank_copies_root_motion_and_events_and_survives_unload_and_context_los
     nt_skeletal_event_hit_t cpu_hits[16];
     const uint32_t cpu_hit_count = collect_all(clip0.events, clip0.event_count, &sp, cpu_hits, 16U);
 
+    const size_t mb_size = nt_skeletal_motion_bank_size(clips, 2U);
+    void *mb_storage = malloc(mb_size);
+    TEST_ASSERT_NOT_NULL(mb_storage);
+    nt_skeletal_motion_bank_t motion_bank = {0};
+    nt_skeletal_motion_bank_build(clips, 2U, mb_storage, mb_size, &motion_bank);
+
     nt_skeletal_bank_t bank = {0};
     nt_skeletal_bank_desc_t desc = nt_skeletal_bank_desc_defaults();
     desc.skeleton = &skel;
@@ -511,70 +520,53 @@ void test_bank_copies_root_motion_and_events_and_survives_unload_and_context_los
     desc.clips = clips;
     desc.clip_count = 2U;
     nt_skeletal_bank_bake(&bank, &desc);
-    TEST_ASSERT_NOT_NULL(bank.motion);
     TEST_ASSERT_EQUAL_UINT32(1U, bank.clips[0].sample_count); /* static pose = 1 GPU frame */
 
-    /* Poison and free source arrays to prove baked bank retains zero asset pointers. */
+    /* Poison and free source arrays to prove motion bank retains zero asset pointers. */
     memset(src_rm, 0xCC, 11U * sizeof(*src_rm));
     memset(src_ev, 0xCC, 2U * sizeof(*src_ev));
     free(src_rm);
     free(src_ev);
 
-    const nt_skeletal_root_motion_t *bank_rm0 = nt_skeletal_bank_root_motion(&bank, 0U);
-    TEST_ASSERT_NOT_NULL(bank_rm0);
-    TEST_ASSERT_EQUAL_UINT32(11U, bank_rm0->sample_count);
-    TEST_ASSERT_NULL(nt_skeletal_bank_root_motion(&bank, 1U));
+    TEST_ASSERT_EQUAL_UINT32(2U, motion_bank.clip_count);
+    TEST_ASSERT_NOT_NULL(motion_bank.clips[0].root_motion.samples);
+    TEST_ASSERT_EQUAL_UINT32(11U, motion_bank.clips[0].root_motion.sample_count);
+    TEST_ASSERT_NULL(motion_bank.clips[1].root_motion.samples);
+    TEST_ASSERT_EQUAL_UINT32(0U, motion_bank.clips[1].root_motion.sample_count);
 
-    uint32_t ev_count0 = 0U;
-    uint32_t ev_count1 = 99U;
-    const nt_skeletal_event_t *bank_ev0 = nt_skeletal_bank_events(&bank, 0U, &ev_count0);
-    const nt_skeletal_event_t *bank_ev1 = nt_skeletal_bank_events(&bank, 1U, &ev_count1);
-    TEST_ASSERT_NOT_NULL(bank_ev0);
-    TEST_ASSERT_EQUAL_UINT32(2U, ev_count0);
-    TEST_ASSERT_NULL(bank_ev1);
-    TEST_ASSERT_EQUAL_UINT32(0U, ev_count1);
+    TEST_ASSERT_NOT_NULL(motion_bank.clips[0].events);
+    TEST_ASSERT_EQUAL_UINT16(2U, motion_bank.clips[0].event_count);
+    TEST_ASSERT_NULL(motion_bank.clips[1].events);
+    TEST_ASSERT_EQUAL_UINT16(0U, motion_bank.clips[1].event_count);
 
-    const nt_skeletal_rigid_t bank_delta = nt_skeletal_root_motion_delta(bank_rm0, &sp);
+    const nt_skeletal_rigid_t bank_delta = nt_skeletal_root_motion_delta(&motion_bank.clips[0].root_motion, &sp);
     TEST_ASSERT_EQUAL_MEMORY(&cpu_delta, &bank_delta, sizeof(cpu_delta));
     nt_skeletal_event_hit_t bank_hits[16];
-    const uint32_t bank_hit_count = collect_all(bank_ev0, ev_count0, &sp, bank_hits, 16U);
+    const uint32_t bank_hit_count = collect_all(motion_bank.clips[0].events, motion_bank.clips[0].event_count, &sp, bank_hits, 16U);
     TEST_ASSERT_EQUAL_UINT32(cpu_hit_count, bank_hit_count);
     TEST_ASSERT_EQUAL_MEMORY(cpu_hits, bank_hits, (size_t)cpu_hit_count * sizeof(cpu_hits[0]));
 
-    /* Bank without any motion/events keeps bank.motion == NULL (zero extra bytes). */
+    /* Motion bank over a plain clip with no root motion or events stays compact and NULL-safe. */
     const nt_skeletal_clip_t *plain_clips[1] = {&clip1};
+    const size_t plain_mb_size = nt_skeletal_motion_bank_size(plain_clips, 1U);
+    TEST_ASSERT_TRUE(plain_mb_size == sizeof(nt_skeletal_motion_clip_t));
+    nt_skeletal_motion_clip_t plain_storage[1];
+    nt_skeletal_motion_bank_t plain_mb = {0};
+    nt_skeletal_motion_bank_build(plain_clips, 1U, plain_storage, sizeof(plain_storage), &plain_mb);
+    TEST_ASSERT_NULL(plain_mb.clips[0].root_motion.samples);
+    TEST_ASSERT_NULL(plain_mb.clips[0].events);
+    TEST_ASSERT_EQUAL_UINT16(0U, plain_mb.clips[0].event_count);
+
+    /* GPU context loss leaves the CPU motion bank completely untouched. */
+    g_nt_gfx.context_lost = true;
     desc.clips = plain_clips;
     desc.clip_count = 1U;
     nt_skeletal_bank_bake(&bank, &desc);
-    TEST_ASSERT_NULL(bank.motion);
-    TEST_ASSERT_NULL(nt_skeletal_bank_root_motion(&bank, 0U));
-
-    /* Context loss before bake still populates motion/events on the husk! */
-    nt_skeletal_rigid_t rm_buf[11];
-    nt_skeletal_root_motion_t rm_husk;
-    build_curved_rm(rm_buf, &rm_husk);
-    const nt_skeletal_event_t ev_husk[1] = {{.time = 0.25F, .id = 55U}};
-    const nt_skeletal_clip_t clip_husk = {
-        .rig_compat_id = skel.rig_compat_id,
-        .duration = 1.0,
-        .base = k_rest,
-        .root_motion = rm_husk,
-        .events = ev_husk,
-        .sample_count = 11U,
-        .joint_count = 2U,
-        .event_count = 1U,
-    };
-    const nt_skeletal_clip_t *husk_clips[1] = {&clip_husk};
-    g_nt_gfx.context_lost = true;
-    desc.clips = husk_clips;
-    desc.clip_count = 1U;
-    nt_skeletal_bank_bake(&bank, &desc);
     TEST_ASSERT_EQUAL_UINT32(0U, bank.texture.id);
-    TEST_ASSERT_NOT_NULL(nt_skeletal_bank_root_motion(&bank, 0U));
-    uint32_t husk_ev_count = 0U;
-    TEST_ASSERT_NOT_NULL(nt_skeletal_bank_events(&bank, 0U, &husk_ev_count));
-    TEST_ASSERT_EQUAL_UINT32(1U, husk_ev_count);
+    const nt_skeletal_rigid_t post_loss_delta = nt_skeletal_root_motion_delta(&motion_bank.clips[0].root_motion, &sp);
+    TEST_ASSERT_EQUAL_MEMORY(&cpu_delta, &post_loss_delta, sizeof(cpu_delta));
     g_nt_gfx.context_lost = false;
+    free(mb_storage);
 
     /* FP16 tolerance tightening: a retained clip traveling 30 m fails default 0.005F FP16
      * tolerance (half step at 30 is 0.015625 > 0.005), while extracting root motion leaves
@@ -611,7 +603,7 @@ void test_bank_copies_root_motion_and_events_and_survives_unload_and_context_los
         .rig_compat_id = skel.rig_compat_id,
         .duration = 1.0,
         .base = k_rest,
-        .root_motion = {.duration = 1.0, .samples = extracted_rm, .sample_count = 2U, .flags = NT_SKELETAL_ROOT_TZ},
+        .root_motion = {.duration = 1.0, .samples = extracted_rm, .sample_count = 2U},
         .sample_count = 2U,
         .joint_count = 2U,
     };
@@ -645,8 +637,8 @@ void test_motion_and_bank_invalid_args_assert(void) {
         {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
         {.t = {1.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
     };
-    const nt_skeletal_root_motion_t bad_count = {.duration = 1.0, .samples = two, .sample_count = 1U, .flags = NT_SKELETAL_ROOT_TX};
-    const nt_skeletal_root_motion_t ok_rm = {.duration = 1.0, .samples = two, .sample_count = 2U, .flags = NT_SKELETAL_ROOT_TX};
+    const nt_skeletal_root_motion_t bad_count = {.duration = 1.0, .samples = two, .sample_count = 1U};
+    const nt_skeletal_root_motion_t ok_rm = {.duration = 1.0, .samples = two, .sample_count = 2U};
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(&bad_count, 0.5));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(&ok_rm, -0.1));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(&ok_rm, 1.1));
@@ -655,64 +647,42 @@ void test_motion_and_bank_invalid_args_assert(void) {
     const nt_skeletal_time_span_t sp = nt_skeletal_advance_span(0.0, 1.0, 0.5, true);
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_events_begin(NULL, 1U, &sp));
 
-    /* bank Pass-1 validation asserts and preserves previous bank */
-    nt_gfx_desc_t gfx_desc = nt_gfx_desc_defaults();
-    nt_gfx_init(&gfx_desc);
-    static const uint16_t k_parent[1] = {NT_SKELETAL_NO_PARENT};
-    static const uint16_t k_sub[1] = {1U};
-    static const uint32_t k_jid[1] = {0x1111U};
+    /* motion_bank preconditions (size, clip invariants, alignment, capacity, aliasing) */
     static const nt_skeletal_trs_t k_rest[1] = {{{0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 0.0F, 1.0F}, {1.0F, 1.0F, 1.0F}}};
-    static const uint16_t k_pal[1] = {0U};
-    static const nt_skeletal_mat34_t k_ibm[1] = {{.r = {{1.0F, 0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F, 0.0F}}}};
-    nt_skeletal_skeleton_t skel = {
-        .parent = k_parent,
-        .subtree_end = k_sub,
-        .joint_id = k_jid,
-        .rest = k_rest,
-        .joint_count = 1U,
-    };
-    skel.rig_compat_id = nt_skeletal_rig_compat_id(&skel);
-    const nt_skin_binding_t bind = {
-        .rig_compat_id = skel.rig_compat_id,
-        .remap = k_pal,
-        .inverse_bind = k_ibm,
-        .palette_count = 1U,
-    };
     const nt_skeletal_clip_t good_clip = {
-        .rig_compat_id = skel.rig_compat_id,
         .duration = 1.0,
         .base = k_rest,
-        .sample_count = 1U,
+        .root_motion = ok_rm,
+        .sample_count = 2U,
         .joint_count = 1U,
     };
     const nt_skeletal_clip_t *good_list[1] = {&good_clip};
-    nt_skeletal_bank_t bank = {0};
-    nt_skeletal_bank_desc_t desc = nt_skeletal_bank_desc_defaults();
-    desc.skeleton = &skel;
-    desc.binding = &bind;
-    desc.clips = good_list;
-    desc.clip_count = 1U;
-    nt_skeletal_bank_bake(&bank, &desc);
-    const uint32_t orig_tex = bank.texture.id;
-    TEST_ASSERT_NOT_EQUAL_UINT32(0U, orig_tex);
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_motion_bank_size(NULL, 1U));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_motion_bank_size(good_list, 0U));
 
     nt_skeletal_clip_t bad_rm_clip = good_clip;
-    bad_rm_clip.sample_count = 2U;
     bad_rm_clip.root_motion = bad_count;
     const nt_skeletal_clip_t *bad_list[1] = {&bad_rm_clip};
-    desc.clips = bad_list;
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_bank_bake(&bank, &desc));
-    TEST_ASSERT_EQUAL_UINT32(orig_tex, bank.texture.id); /* previous bank preserved */
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_motion_bank_size(bad_list, 1U));
 
     nt_skeletal_clip_t bad_ev_clip = good_clip;
     bad_ev_clip.event_count = 2U;
     bad_ev_clip.events = NULL;
     bad_list[0] = &bad_ev_clip;
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_bank_bake(&bank, &desc));
-    TEST_ASSERT_EQUAL_UINT32(orig_tex, bank.texture.id);
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_motion_bank_size(bad_list, 1U));
 
-    nt_skeletal_bank_shutdown(&bank);
-    nt_gfx_shutdown();
+    const size_t needed = nt_skeletal_motion_bank_size(good_list, 1U);
+    uint8_t *buf = (uint8_t *)malloc(needed + 16U);
+    TEST_ASSERT_NOT_NULL(buf);
+    nt_skeletal_motion_bank_t mb = {0};
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_motion_bank_build(good_list, 1U, buf + 1U, needed, &mb)); /* misaligned */
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_motion_bank_build(good_list, 1U, buf, needed - 1U, &mb)); /* too small */
+    /* Overlapping storage with source root_motion.samples must assert. */
+    nt_skeletal_clip_t alias_clip = good_clip;
+    alias_clip.root_motion.samples = (const nt_skeletal_rigid_t *)(void *)buf;
+    const nt_skeletal_clip_t *alias_list[1] = {&alias_clip};
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_motion_bank_build(alias_list, 1U, buf, needed, &mb));
+    free(buf);
 }
 #endif
 // #endregion

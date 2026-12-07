@@ -245,9 +245,6 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
     const size_t stride = ((size_t)3U * clip->n_t) + ((size_t)4U * clip->n_q) + ((size_t)3U * clip->n_s);
     NT_BUILD_ASSERT((stride == 0 || (clip->blocks && clip->sample_count >= 2 && clip->duration > 0.0)) && "sampled rows need frame blocks, at least two samples and a positive duration");
 
-    const uint8_t root_flags = clip->root_motion.flags;
-    NT_BUILD_ASSERT(((uint32_t)root_flags & ~(uint32_t)NT_SKELETAL_ROOT_VALID_MASK) == 0U && "clip root_motion flags contain unknown bits");
-    NT_BUILD_ASSERT(!((root_flags & NT_SKELETAL_ROOT_YAW) && (root_flags & NT_SKELETAL_ROOT_ROT)) && "clip root_motion YAW and ROT are mutually exclusive");
     const bool has_root = clip->root_motion.samples != NULL;
     NT_BUILD_ASSERT((!has_root || (clip->root_motion.sample_count == clip->sample_count && clip->sample_count >= 2 && clip->duration > 0.0 && clip->root_motion.duration == clip->duration)) &&
                     "clip root_motion curve requires sample_count >= 2 matching clip over positive duration");
@@ -270,9 +267,8 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
         .n_q = clip->n_q,
         .n_s = clip->n_s,
         .event_count = clip->event_count,
-        .root_flags = root_flags,
         .has_root_curve = has_root ? 1U : 0U,
-        ._pad = 0,
+        ._pad = {0, 0, 0},
     };
     /* Both limits are checked before any row, root sample, or event is read. */
     const uint64_t size64 = nt_anm_size(&header);

@@ -666,6 +666,21 @@ typedef struct {
     float root_origin_t[3]; /* extracted translation at t = 0 (re-origined out of pose); {0,0,0} when retained */
 } nt_builder_clip_report_t;
 
+/* Root-motion extraction flags for nt_builder_clip_opts_t.root_extract.
+ * Build-time policy only (runtime reads only whether a root curve exists).
+ * YAW and ROT are mutually exclusive. */
+enum {
+    NT_SKELETAL_ROOT_NONE = 0U,
+    NT_SKELETAL_ROOT_TX = 1U << 0,
+    NT_SKELETAL_ROOT_TY = 1U << 1,
+    NT_SKELETAL_ROOT_TZ = 1U << 2,
+    NT_SKELETAL_ROOT_YAW = 1U << 3,
+    NT_SKELETAL_ROOT_ROT = 1U << 4,
+    NT_SKELETAL_ROOT_XZ = NT_SKELETAL_ROOT_TX | NT_SKELETAL_ROOT_TZ,
+    NT_SKELETAL_ROOT_XYZ = NT_SKELETAL_ROOT_TX | NT_SKELETAL_ROOT_TY | NT_SKELETAL_ROOT_TZ,
+    NT_SKELETAL_ROOT_VALID_MASK = NT_SKELETAL_ROOT_XYZ | NT_SKELETAL_ROOT_YAW | NT_SKELETAL_ROOT_ROT,
+};
+
 /* One authored event attached to a clip at build time. */
 typedef struct {
     float time;       /* seconds in [0, shipped duration]; finite */

@@ -398,8 +398,8 @@ Native CLI flags for scripted runs:
 Demonstrates prepared time spans (`nt_skeletal_advance_span`), extracted rigid
 root-motion deltas (`nt_skeletal_root_motion_delta`), and half-open unwrapped
 event traversal (`nt_skeletal_events_begin` / `nt_skeletal_events_next`) over
-both decoded CPU clips and baked banks (`nt_skeletal_bank_root_motion` /
-`nt_skeletal_bank_events`):
+both decoded CPU clips and baked playback (`nt_skeletal_motion_bank_t` shared
+across body and clothes GPU banks):
 
 - `Knight Dodge (XZ)`: compares `Dodge_Backward` extracted with
   `NT_SKELETAL_ROOT_XZ` against the retained clip (`Extracted root (XZ)` toggle),
