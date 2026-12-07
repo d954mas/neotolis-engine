@@ -643,8 +643,8 @@ typedef enum { NT_GFX_GL_NONE = 0, NT_GFX_GL_CALLS(NT_GFX_GL_CALL_ENUM_) NT_GFX_
  * Backends without GL (the test fake) leave gl[] and uploads zero.
  * Vertices/indices multiply by instance count; instances counts instanced draws only.
  * accepted[] counts public operations by nt_gfx_operation_t that ended ACCEPTED,
- * nested ones included (default samplers, cascaded destroys), and a replay frame's CONTENT reads; gl[] counts every issued GL call by nt_gfx_gl_call_t; uploads count calls with a
- * non-NULL payload and their bytes (NULL storage and generated mips excluded). */
+ * nested ones included (default samplers, cascaded destroys), and a replay frame's recorded CONTENT reads that did not lose the context; gl[] counts every issued GL call by nt_gfx_gl_call_t; uploads
+ * count calls with a non-NULL payload and their bytes (NULL storage and generated mips excluded). */
 typedef struct {
     uint64_t frame_sequence;
     uint64_t vertices;
@@ -851,7 +851,7 @@ typedef union {
                 int32_t location;
             } program_sampler;
             struct {                          /* CONTENT: one object's bytes at the point its link names */
-                nt_gfx_payload_ref_t payload; /* stored bytes; zero unless CAPTURED, and for an empty buffer */
+                nt_gfx_payload_ref_t payload; /* stored bytes; zero unless CAPTURED, and zero for an empty buffer */
                 uint32_t status;              /* nt_gfx_content_status_t */
             } content;
         } data;

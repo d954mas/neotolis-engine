@@ -711,7 +711,7 @@ static void content_mark(nt_gfx_content_entry_t *entry, bool clears) {
     }
 }
 
-/* Frame storage is read from its staging, never from the GPU. */
+/* Frame storage is not marked: capture_stream_contents records each stream with used bytes from its staging. */
 static void content_mark_buffer(uint32_t id) {
     const uint32_t slot = nt_pool_slot_index(id);
     if (id != 0 && s_gfx.buffer_metas[slot].frame_stream == 0) {
@@ -739,7 +739,7 @@ static void content_mark_pass(const nt_pass_desc_t *desc) {
 }
 
 /* The bytes of a texture, a buffer or (kind NONE) the window color as RGBA8 into the payload; *out holds them when
- * CAPTURED. Frame storage comes from its staging; an empty buffer is CAPTURED with no bytes. */
+ * CAPTURED. Frame storage comes from its staging, also on a lost context; an empty buffer is CAPTURED with no bytes. */
 static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t slot, nt_gfx_payload_ref_t *out) {
     if (kind == NT_GFX_OBJECT_BUFFER && s_gfx.buffer_metas[slot].frame_stream != 0) {
         const nt_gfx_frame_storage_t *storage = &g_nt_gfx_frame_storage[s_gfx.buffer_metas[slot].frame_stream - 1U];
@@ -768,7 +768,7 @@ static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t 
         need = (uint64_t)width * height * 4U;
     }
     if (need == 0) {
-        return kind == NT_GFX_OBJECT_BUFFER ? NT_GFX_CONTENT_CAPTURED : NT_GFX_CONTENT_UNSUPPORTED; /* a minimized window has no pixels */
+        return kind == NT_GFX_OBJECT_BUFFER ? NT_GFX_CONTENT_CAPTURED : NT_GFX_CONTENT_UNSUPPORTED; /* a format this platform cannot read, or a minimized window */
     }
     uint8_t *const at = payload_reserve(need);
     if (at == NULL) {

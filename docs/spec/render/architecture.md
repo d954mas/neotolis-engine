@@ -120,8 +120,8 @@ merge). `nt_gfx_end_frame` first uploads the frame storage (see Frame storage), 
 executes the stream in call order. Nothing is recorded outside a frame. Capture
 builds keep the link of the recording operation in bits 8-31 of each command's op
 word, so the stream has the same size with capture ON and OFF; a replay frame also
-reads resource contents right before the stream and at each pass end (see Resource
-contents).
+reads resource contents right before the stream and, with `NT_GFX_POINTS_EVERY_PASS`, at each
+pass end (see Resource contents).
 
 Every other operation is immediate: creates, destroys, buffer and texture
 updates, activation, queries, the GPU timing toggle and polling.
@@ -1268,9 +1268,10 @@ BACKEND and backend SKIP records it produces when the stream executes in
 `nt_gfx_end_frame` link to that operation. A merged draw issues one call that
 links to the first draw; each draw it joined ends CACHE and keeps that draw's
 link in `detail`. The view's `execute_begin` and `execute_end` delimit the records
-of that execution, frame storage uploads included (both 0 until the recorded
-frame's `end_frame`), so a capture reads as call-order records, then the execution
-in command order, then the work after `end_frame`.
+of that execution, a replay frame's stream-start contents and frame storage uploads included
+(both 0 until the recorded frame's `end_frame`), so a capture reads as call-order records, then
+the execution (stream-start contents, uploads, commands in order), then the work after
+`end_frame`.
 A stage destroyed while a pending link holds it records its `glDeleteShader` where
 that link resolves: among these link records, or inside the program's DESTROY operation; a lost
 context records none. A program's DEFINITION does not imply readiness: one recorded while it links carries
@@ -1402,9 +1403,10 @@ start, the executing `nt_gfx_end_pass` request at a pass end. The window color's
 object (kind NONE, handle 0). Every object the frame reads has one `CONTENT` record at stream
 start, so a document says what it holds and what it lacks.
 
-- **Stream start** is right before the stream executes, inside the execution range: every
-  immediate write (creates, `update_buffer`, `update_texture`) precedes it, and inside the
-  execution only pass attachments change. The set is marked while the frame records: the active
+- **Stream start** opens the execution range, before `end_frame` uploads frame storage: every
+  other immediate write (creates, `update_buffer`, `update_texture`) precedes it, and after it only
+  the frame storage buffers (recorded from staging, below) and pass attachments change. The window
+  color it reads is what a loading window pass finds, which presentation does not preserve. The set is marked while the frame records: the active
   entries of every texture set, the vertex and index buffers of every bound vertex input, instance
   buffers, the attachments of every pass target and the window color of every window pass. The
   frame's first access decides: a pass clears whole each attachment it does not load
@@ -1443,8 +1445,8 @@ start, so a document says what it holds and what it lacks.
 
 - **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
   not read again; each run starts empty. `update_texture` and `update_buffer` invalidate it; so
-  does every executed pass for its attachments, and only that pass's own successful read without
-  a discard renews them; the begin_frame that takes a context loss drops every entry; a texture
+  does every executed pass for its attachments, until a later successful read renews them: that
+  pass's own end read when it does not discard, or a later frame's stream-start read; the begin_frame that takes a context loss drops every entry; a texture
   made in a freed slot is another handle. Pass ends
   always read the device. Equal bytes are stored once by the run's content-addressed payload, so
   a static scene stores each pass result once.
@@ -1459,7 +1461,7 @@ start, so a document says what it holds and what it lacks.
   bytes the payload already holds. CPU bytes (sources, frame storage) are looked up first.
 - **Context loss.** A frame lost at its begin_frame marks nothing; its initial state shows
   `context_lost`. A loss during the frame makes every later read `LOST` and its `CONTENT` end
-  `CONTEXT_LOST`; the read latches the loss as `nt_gfx_read_pixels` does. A run-cache answer
+  `CONTEXT_LOST`, and a pass begun on the lost context records no pass-end contents; the read latches the loss as `nt_gfx_read_pixels` does. A run-cache answer
   touches no device: before the loss is latched it stays `CAPTURED`, the bytes the stream starts
   from.
 - **Timing.** Reads are synchronous, so replay frames run slower than other frames and do not

@@ -347,7 +347,7 @@ static void test_buffers_and_frame_storage_match_the_draws(void) {
     TEST_ASSERT_EQUAL_UINT32(3, calls_in(&views[0], NT_GFX_GL_glGetBufferSubData));
 }
 
-/* A pass that writes a texture after its stream-start read leaves no stale cache, with or without its read. */
+/* A pass that writes a texture after its stream-start read leaves no stale cache: with no pass-end read, or with one before a discard. */
 static void test_a_written_target_is_read_again(void) {
     const nt_gfx_points_t points[2] = {NT_GFX_POINTS_STREAM_START, NT_GFX_POINTS_EVERY_PASS};
     const nt_pipeline_t pip = make_pipeline(k_vs_fullscreen, k_fs_sample);
@@ -494,7 +494,7 @@ static void test_reads_land_after_odd_blobs_at_any_alignment(void) {
         texels[i] = (float)i * 0.25F;
     }
     const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA32F, .data = texels});
-    /* An odd-length source goes into the payload before the texture. */
+    /* The program's sources (109 + 104 bytes) leave the payload at an odd length before the texture. */
     const nt_pipeline_t pip = make_pipeline(k_vs_fullscreen, "precision mediump float;uniform sampler2D tex;out vec4 color;void main(){color=texture(tex,vec2(0.5));} ");
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     for (uint32_t shift = 0; shift < 4; shift++) {

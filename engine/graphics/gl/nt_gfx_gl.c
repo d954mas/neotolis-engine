@@ -2297,7 +2297,7 @@ static uint16_t widened_half(uint32_t f) {
     return (uint16_t)(sign | ((0x800000U | mant) >> (126U - exp))); /* a binary16 subnormal */
 }
 
-/* RGBA texels of the read type in place to the stored layout: the stored texel is never larger than the read one. */
+/* Narrows RGBA texels of the read type to the stored layout in place: the stored texel is never larger than the read one. */
 static void narrow_texels(nt_texture_format_t format, uint8_t *bytes, uint32_t texels) {
     if (format == NT_TEXTURE_FORMAT_RGB8 || format == NT_TEXTURE_FORMAT_RG8 || format == NT_TEXTURE_FORMAT_R8) {
         const uint32_t comps = (uint32_t)nt_texture_level_bytes(format, 1, 1);

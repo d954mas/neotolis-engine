@@ -434,7 +434,7 @@ static void test_draw_buffers_is_not_a_draw_call(void) {
     const fi_frame_t *fr = load_events(&s_file, ev, 2, NULL);
     TEST_ASSERT_EQUAL_UINT64(1, fi_cell(fr, (fi_query_t){.kind = FI_Q_DRAW_CALL}).n);
 }
-/* A replay frame's read calls count in gl[] and under CONTENT, never in the game's groups. */
+/* A replay frame's read calls count in gl[], never in the game's group calls. */
 static void test_content_calls_stay_out_of_groups(void) {
     nt_gfx_event_t ev[4];
     memset(ev, 0, sizeof(ev));

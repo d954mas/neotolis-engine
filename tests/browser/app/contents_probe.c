@@ -27,7 +27,7 @@ double nt_test_contents_value(int index);
 #define CONTENTS_NOT_READY 0x80000000U  /* programs still linking: the spec polls again */
 #define CONTENTS_NO_CAPTURE 0x40000000U /* a build without capture records nothing */
 
-/* Result slots the spec reads: CAPTURED and equal bytes = 1, a status otherwise (negative), absent = 0. */
+/* Result slots the spec reads: 1 = CAPTURED with the expected bytes, negative otherwise (see verdict), 0 = the case did not run. */
 enum {
     CONTENTS_RGBA8_LEVELS,
     CONTENTS_RGB8,
@@ -109,7 +109,7 @@ static void add_sampled(scene_t *s, nt_texture_format_t format, uint16_t width, 
         t->bytes += (uint32_t)nt_texture_level_bytes(format, nt_texture_level_extent(width, level), nt_texture_level_extent(height, level));
     }
     fill(t->data, t->bytes, s->sampled_count * 11U);
-    if (format == NT_TEXTURE_FORMAT_RGBA16F) { /* +-0, subnormals, the largest finite and infinities: every class narrows exactly */
+    if (format == NT_TEXTURE_FORMAT_RGBA16F) { /* -0, both subnormal ends, the largest finite and both infinities: every class narrows exactly */
         static const uint16_t k_halves[8] = {0x3E00, 0x8000, 0x7BFF, 0x0001, 0x7C00, 0xFC00, 0x03FF, 0x3C00};
         memcpy(t->data, k_halves, sizeof(k_halves));
     }
@@ -171,7 +171,7 @@ static void scene_destroy(scene_t *s) {
     }
 }
 
-/* One frame's passes: three cleared targets, then the window samples every texture and draws the mesh. */
+/* One frame's passes: cleared targets (RGBA16F only with the float render cap), then the window samples every texture and draws the mesh. */
 static void scene_draw(const scene_t *s) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s->rt8, .clear_color = {64.0F / 255.0F, 128.0F / 255.0F, 191.0F / 255.0F, 1.0F}});
     nt_gfx_end_pass();
@@ -206,8 +206,8 @@ static const nt_gfx_event_t *content(const nt_gfx_capture_view_t *v, nt_gfx_obje
     return NULL;
 }
 
-/* 1 when CAPTURED with exactly the expected bytes; -status otherwise; -100 for no record; -300 - n for n bytes;
- * -10000 - 1000 * i - value for the first differing byte i. */
+/* 1 when CAPTURED with exactly the expected bytes; -status otherwise; -100 for no record; -200 when only the size is
+ * checked and differs; -300 - n for n bytes; -10000 - 1000 * i - value for the first differing byte i. */
 static double verdict(const nt_gfx_event_t *e, const void *expected, uint32_t bytes) {
     if (e == NULL) {
         return -100.0;
