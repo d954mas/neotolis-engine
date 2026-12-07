@@ -928,6 +928,27 @@ static void test_dropped_definitions_write_no_payload(void) {
     TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
 }
 
+/* A loss in the restore that makes the frame-storage buffers leaves streams with staging bytes and no buffer:
+ * a replay frame records no CONTENT for them, as there is no object to name. */
+static void test_frame_storage_without_a_buffer_records_nothing(void) {
+    nt_gfx_fake_set_context_lost(true);
+    next_frame(); /* begin_frame takes the loss */
+    nt_gfx_fake_set_context_lost(false);
+    nt_gfx_fake_lose_context_on_buffer_creates(1); /* the restore's first frame-storage buffer */
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
+    next_frame(); /* the run's frame */
+    uint32_t offset = 0;
+    memset(nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX, 16, 4, &offset), 7, 16);
+    nt_gfx_capture_replay_end();
+    next_frame();
+    const nt_gfx_capture_view_t view = nt_gfx_capture_read();
+    TEST_ASSERT_NOT_EQUAL_UINT64(0, view.series);
+    for (uint32_t i = 0; i < view.count; i++) {
+        const nt_gfx_event_t *e = &view.events[i];
+        TEST_ASSERT_FALSE(e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == NT_GFX_OBJECT_BUFFER && e->object == 0);
+    }
+}
+
 /* A request asks for the next frame in a run too: made in the run's last frame, before or after the end, it
  * records the frame after the run; with a run that opened no frame, the next frame. */
 static void test_a_request_asks_for_the_next_frame(void) {
@@ -1165,6 +1186,7 @@ int main(void) {
     RUN_TEST(test_storage_alignment_and_size);
     RUN_TEST(test_a_run_absorbs_trace_requests);
     RUN_TEST(test_a_request_asks_for_the_next_frame);
+    RUN_TEST(test_frame_storage_without_a_buffer_records_nothing);
     RUN_TEST(test_sources_follow_the_recording_frame);
     RUN_TEST(test_dropped_definitions_write_no_payload);
     RUN_TEST(test_a_run_begins_and_ends_once);

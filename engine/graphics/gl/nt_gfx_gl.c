@@ -1084,10 +1084,13 @@ void nt_gfx_backend_set_viewport(int x, int y, int w, int h) { gl_set_viewport(x
 /* A read is good when GL reports no error and the context lives; an error on a live context is a bug. Call it
  * after draining stale errors and issuing the read. */
 static bool gl_read_ok(void) {
-    const bool error = NT_GL_RET0(glGetError) != GL_NO_ERROR;
+    const GLenum error = NT_GL_RET0(glGetError);
     const bool lost = nt_gfx_gl_ctx_query_lost();
-    NT_ASSERT((!error || lost) && "read: GL error on a live context");
-    return !error && !lost;
+    if (error != GL_NO_ERROR && !lost) {
+        NT_LOG_ERROR("read: gl_error=0x%04X", (unsigned)error);
+    }
+    NT_ASSERT((error == GL_NO_ERROR || lost) && "read: GL error on a live context");
+    return error == GL_NO_ERROR && !lost;
 }
 
 /* Raw GL readback, bottom-left origin. Y-flip to top-left is done once in
@@ -2383,8 +2386,7 @@ uint32_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, 
         assert_name_failed_on_loss("glGenFramebuffers content", NULL);
         return 0;
     }
-    NT_GL(glPixelStorei, GL_PACK_ALIGNMENT, 1);
-    const bool integer = format == NT_TEXTURE_FORMAT_RG16UI;
+    const bool integer = format == NT_TEXTURE_FORMAT_RG16UI; /* RGBA rows: the default pack alignment holds */
     const GLenum type = format == NT_TEXTURE_FORMAT_RGBA16F || format == NT_TEXTURE_FORMAT_RGBA32F ? GL_FLOAT : GL_UNSIGNED_BYTE;
     NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, fbo); /* GL_READ_FRAMEBUFFER attachment fails on some drivers */
     for (uint8_t level = 0; level < levels; level++) {
@@ -2413,8 +2415,8 @@ uint32_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, 
         at += stored_level_bytes(format, w, h);
     }
     give_back_unit(unit);
-#endif
     NT_GL(glPixelStorei, GL_PACK_ALIGNMENT, 4);
+#endif
     return gl_read_ok() ? (uint32_t)(at - (uint8_t *)out) : 0U;
 }
 

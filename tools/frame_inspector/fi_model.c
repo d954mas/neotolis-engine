@@ -755,7 +755,8 @@ static void name_alias(fi_frame_t *fr, uint32_t i, uint32_t a) {
 }
 
 /* Aliases: every handle the records name, in order of first use after the snapshot, then the snapshot's, so a
- * live object the frame never touches shifts no number; a definition's label names its object. */
+ * live object the frame never touches shifts no number; CONTENT records last, so a replay frame numbers objects as
+ * a trace of it does. A definition's label names its object. */
 static void index_aliases(fi_frame_t *fr) {
     const uint32_t n = fr->view.count;
     const nt_gfx_event_t *ev = fr->view.events;
@@ -777,9 +778,13 @@ static void index_aliases(fi_frame_t *fr) {
     fr->alias_mask = slots - 1U;
     const uint32_t snapshot = snapshot_length(ev, n);
     uint32_t count = 0;
-    for (uint32_t s = 0; s < n; s++) {
-        const uint32_t i = s < n - snapshot ? snapshot + s : s - (n - snapshot);
+    for (uint32_t s = 0; s < 2U * n; s++) {
+        const uint32_t t = s % n;
+        const uint32_t i = t < n - snapshot ? snapshot + t : t - (n - snapshot);
         const nt_gfx_event_t *e = &ev[i];
+        if ((e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT) != (s >= n)) {
+            continue;
+        }
         const handles_t h = handles_of(e);
         for (uint32_t k = 0; k < h.count; k++) {
             const uint32_t object = handle_at(e, h.at[k]);

@@ -1412,7 +1412,8 @@ start, so a document says what it holds and what it lacks.
   `SKIPPED_CLEARED`; anything else is read.
   Marking is conservative: a bind without a draw reads a resource the frame did not need, never
   the reverse. Frame storage is recorded from its staging, `[0, used)` of each stream with used
-  bytes, never read from the GPU, also on a lost context. Records come in this order: frame storage, buffers, the window
+  bytes, never read from the GPU, also on a lost context; a stream without a buffer (its creation
+  met a lost context) has no record. Records come in this order: frame storage, buffers, the window
   color, textures.
 - **A pass end** records the target's color and depth textures, or the window color, before
   `nt_gfx_backend_end_pass` applies the pass's discard. Whether the pass discards them is in the
@@ -1420,7 +1421,7 @@ start, so a document says what it holds and what it lacks.
 - **Layout.** A texture's payload holds every level it has back to back (generated mips
   included), laid out as `nt_texture_desc_t.data` takes levels, rows bottom-up as GL stores them (unlike `nt_gfx_read_pixels`); depth is stored in its
   GL upload type: DEPTH16 as `uint16`, DEPTH24 as normalized `uint32` (`GL_UNSIGNED_INT`), DEPTH32F
-  as `float`. A buffer's payload is the whole buffer; its definition names the size, as a texture's
+  as `float`. A buffer's payload is the whole buffer (frame storage: its `[0, used)`); its definition names the size, as a texture's
   names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
   channel; on web the resolved image of a multisampled canvas) at the window framebuffer's extent,
   which the frame's initial backend state holds. Window depth is not recorded.
@@ -1688,7 +1689,7 @@ fields of the request, by the same signed amounts, and the same result, merge br
 request whose only change is its result, merge break or GL calls too), with only same requests between them, print as one line
 (`~ 17 requests: first +6`): one draw's count shifts the offset of every later draw in the frame stream. Payload references compare by size and hash, not by where they sit. Handles compare as aliases: an object's kind, label and number
 among the frame's objects of that kind and label, counted by first use in the frame's work, then in the
-snapshot (`vi/mesh#3`, unlabeled `vi#3`); samplers and instance layouts, shared by content, take it as their label
+snapshot, then in a replay frame's contents (`vi/mesh#3`, unlabeled `vi#3`); samplers and instance layouts, shared by content, take it as their label
 (`smp/linear_mip_linear_repeat#1`, `layout/44B:1-4~ac44#1`: stride and locations, then a hash of the attributes'
 locations, types, counts, normalization and offsets, which its ATTRIBUTE definitions print). Runs whose handles differ still pair, a live object the frame never
 uses shifts no number, and an object of another label shifts none of this label's; a renamed object is another

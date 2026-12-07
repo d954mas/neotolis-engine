@@ -1607,6 +1607,19 @@ static void test_handles_without_definitions_get_aliases(void) {
     TEST_ASSERT_EQUAL_UINT32(1, fi_alias(fr, NT_GFX_OBJECT_SAMPLER, 3).ordinal);
 }
 
+/* A replay frame reads texture 9, known only from the snapshot: it keeps the number a trace of the frame gives it. */
+static void test_contents_number_objects_last(void) {
+    nt_gfx_event_t ev[3] = {
+        {.kind = NT_GFX_EVENT_DEFINITION, .operation = NT_GFX_OP_CREATE, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 7},
+        {.kind = NT_GFX_EVENT_DEFINITION, .operation = NT_GFX_OP_CREATE, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 9},
+        {.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_CONTENT, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 9, .result = NT_GFX_RESULT_ACCEPTED},
+    };
+    ev[2].data.content.status = NT_GFX_CONTENT_SKIPPED_CLEARED;
+    const fi_frame_t *fr = load_events(&s_file, ev, 3, NULL);
+    TEST_ASSERT_EQUAL_UINT32(1, fi_alias(fr, NT_GFX_OBJECT_TEXTURE, 7).ordinal);
+    TEST_ASSERT_EQUAL_UINT32(2, fi_alias(fr, NT_GFX_OBJECT_TEXTURE, 9).ordinal);
+}
+
 /* Matches inside the changed middle: A's VIEWPORTs (v) and SCISSORs (s) "svvs" against B's "vvsv" keep the
  * one longest common run "vvs", in order. */
 static void test_compare_keeps_the_longest_common_run(void) {
@@ -2021,6 +2034,7 @@ int main(void) {
     RUN_TEST(test_compare_pairs_objects_by_label);
     RUN_TEST(test_compare_pairs_one_label_by_number);
     RUN_TEST(test_handles_without_definitions_get_aliases);
+    RUN_TEST(test_contents_number_objects_last);
     RUN_TEST(test_compare_keeps_the_longest_common_run);
     RUN_TEST(test_compare_aligns_up_to_its_edit_limit);
     return UNITY_END();

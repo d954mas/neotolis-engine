@@ -759,7 +759,7 @@ static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t 
         format = (nt_texture_format_t)meta->format;
         width = meta->width;
         height = meta->height;
-        levels = meta->mip_count > 1 ? meta->mip_count : 1;
+        levels = meta->mip_count;
         need = nt_gfx_backend_texture_read_bytes(slot, format, width, height, levels);
     } else if (kind == NT_GFX_OBJECT_BUFFER) {
         need = s_gfx.buffer_metas[slot].size;
@@ -831,7 +831,7 @@ static void content_stream_pool(nt_gfx_object_kind_t kind, const nt_pool_t *pool
 static void capture_stream_contents(void) {
     for (uint32_t s = 0; s < NT_GFX_FRAME_STREAM_COUNT; s++) {
         const uint32_t id = g_nt_gfx_frame_storage[s].buffer.id;
-        if (g_nt_gfx_frame_storage[s].used != 0) {
+        if (g_nt_gfx_frame_storage[s].used != 0 && id != 0) { /* no buffer: its creation met a lost context */
             content_record(NT_GFX_OBJECT_BUFFER, id, &g_nt_gfx_capture.buffers[nt_pool_slot_index(id)], false, false);
         }
     }
