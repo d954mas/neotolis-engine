@@ -349,7 +349,7 @@ static void test_hash_fields_print_registered_names(void) {
 
 /* A record the parser drops leaves no name behind. */
 static void test_a_dropped_record_keeps_no_name(void) {
-    const char *text = "ntcapture 7\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0 points=NONE\n"
+    const char *text = "ntcapture 7\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n"
                        "0 SKIP op=TEXTURE_SET result=INACTIVE name=\"abc\"\n1 SKIP op=TEXTURE_SET result=INACTIVE name=\"def\" bogus=1\n";
     nt_gfx_event_t ev[2];
     const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(text, strlen(text), ev, 2, s_parsed, sizeof(s_parsed));
@@ -579,7 +579,7 @@ static void test_writers_fill_their_fields(void) {
 }
 
 static void test_documents_parse_back_to_back(void) {
-    const char *bad = "ntcapture 7\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0 points=NONE\n0 OP op=PASS\n1 OP op=NO_SUCH_OP\n";
+    const char *bad = "ntcapture 7\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 OP op=PASS\n1 OP op=NO_SUCH_OP\n";
     const char *web_head = "ntcapture 7\nframe sequence=9 platform=web";
     const char *tail = strstr(k_expected, " records="); /* the same records, recorded on the other platform */
     const size_t len = strlen(k_expected) + strlen(bad) + strlen(web_head) + strlen(tail);
@@ -617,7 +617,7 @@ static void test_documents_parse_back_to_back(void) {
     free(text);
 }
 
-#define NT_HEADER_ "ntcapture 7\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0 points=NONE\n"
+#define NT_HEADER_ "ntcapture 7\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n"
 
 /* Each outcome: rejected (NULL events) or the records kept, and where the error points (`at`: its first
  * occurrence in the text; NULL: the end of the text). */
@@ -633,13 +633,13 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         {"ntcapture 5\n", "5\n", 0, -1, 4}, /* only the current version reads */
         {"nt\n", "nt", 0, -1, 4},
         {NT_HEADER_ "counter bogus=1\n0 OP op=PASS\n1 OP op=PASS\n", "bogus", 0, -1, 4},
-        {"ntcapture 7\nframe sequence=1 platform=native records=1 overflow=0 execute=0..2\npayload series=0 bytes=0 points=NONE\n0 OP op=PASS\n", "\npayload", 0, -1, 4},
+        {"ntcapture 7\nframe sequence=1 platform=native records=1 overflow=0 execute=0..2\npayload series=0 bytes=0\n0 OP op=PASS\n", "\npayload", 0, -1, 4},
         {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=x\n", "x\n", 0, -1, 4},
-        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=1 points=NONE\n", "NONE\n", 4, -1, 4}, /* a trace frame has no payload */
+        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=1\n", "1\n", 1, -1, 4}, /* a trace frame has no payload */
         {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=2 bytes=0 points=STREAM_START\n", "START\n", 5, -1,
-         4},                                                                                                                                                   /* a run starts at or before its frame */
-        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=0 points=EVERY_PASS\n", "PASS\n", 4, -1, 4}, /* a trace frame records no contents */
-        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=1 bytes=0 points=NONE\n", "NONE\n", 4, -1, 4},       /* a replay frame names its points */
+         4}, /* a run starts at or before its frame */
+        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=0 points=EVERY_PASS\n", " points", 0, -1, 4}, /* a trace frame records no contents */
+        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=1 bytes=0\n", "bytes=0\n", 7, -1, 4},                 /* a replay frame names its points */
         {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=1 bytes=0 points=SOME\n", "SOME", 0, -1, 4},
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=PASS\nbinary\n", "binary", 0, 2, 4}, /* nothing follows the records */
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=NO_SUCH_OP\n", "NO_SUCH", 0, 1, 4},
@@ -696,7 +696,7 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         TEST_ASSERT_EQUAL_UINT64_MESSAGE(len, r.next, rows[i].text);
     }
     /* A valid prefix keeps the execution range inside its records. */
-    const char *cut = "ntcapture 7\nframe sequence=1 platform=native records=3 overflow=0 execute=1..3\npayload series=0 bytes=0 points=NONE\n0 OP op=PASS\n1 OP op=PASS\n2 OP op=NO\n";
+    const char *cut = "ntcapture 7\nframe sequence=1 platform=native records=3 overflow=0 execute=1..3\npayload series=0 bytes=0\n0 OP op=PASS\n1 OP op=PASS\n2 OP op=NO\n";
     nt_gfx_event_t ev[3];
     const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(cut, strlen(cut), ev, 3, s_parsed, sizeof(s_parsed));
     TEST_ASSERT_EQUAL_UINT32(2, r.view.count);

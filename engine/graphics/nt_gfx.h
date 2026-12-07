@@ -889,7 +889,6 @@ enum {
 
 /* Which contents a replay run records besides its trace (see Frame observation, Resource contents). */
 typedef enum {
-    NT_GFX_POINTS_NONE,         /* a trace frame */
     NT_GFX_POINTS_STREAM_START, /* every resource the stream reads, as at its start */
     NT_GFX_POINTS_EVERY_PASS,   /* and the attachments of every pass at its end, before discard */
 } nt_gfx_points_t;
@@ -898,7 +897,7 @@ typedef enum {
 typedef enum {
     NT_GFX_CONTENT_CAPTURED = 1,
     NT_GFX_CONTENT_SKIPPED_CLEARED, /* the frame first accesses it through a pass that clears it whole */
-    NT_GFX_CONTENT_UNSUPPORTED,     /* this platform cannot read the format exactly */
+    NT_GFX_CONTENT_UNSUPPORTED,     /* this platform cannot read the format exactly, or the window has no pixels */
     NT_GFX_CONTENT_BUDGET,          /* the run's storage has no room for it */
     NT_GFX_CONTENT_LOST,            /* the context was lost */
 } nt_gfx_content_status_t;
@@ -920,7 +919,7 @@ typedef struct {
     nt_gfx_counters_t counters;          /* the finished frame's */
     uint64_t series;                     /* a replay frame's run: the sequence of its first frame; 0 in a trace frame */
     uint32_t payload_bytes;              /* the run's payload bytes when the frame was published; references stay below */
-    nt_gfx_points_t points;              /* the contents the run records; NONE in a trace frame */
+    nt_gfx_points_t points;              /* the contents the run records; meaningless while series is 0 */
 } nt_gfx_capture_view_t;
 
 #if NT_GFX_CAPTURE_ENABLED

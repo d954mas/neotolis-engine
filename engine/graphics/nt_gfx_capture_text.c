@@ -50,7 +50,7 @@ static const char *const s_note_type_names[] = {
 #undef NT_NAME_
 
 static const char *const s_platform_names[] = {[NT_GFX_CAPTURE_NATIVE] = "native", [NT_GFX_CAPTURE_WEB] = "web"};
-static const char *const s_points_names[] = {[NT_GFX_POINTS_NONE] = "NONE", [NT_GFX_POINTS_STREAM_START] = "STREAM_START", [NT_GFX_POINTS_EVERY_PASS] = "EVERY_PASS"};
+static const char *const s_points_names[] = {[NT_GFX_POINTS_STREAM_START] = "STREAM_START", [NT_GFX_POINTS_EVERY_PASS] = "EVERY_PASS"};
 static const char *const s_layer_names[] = {[NT_GFX_INITIAL_FRONTEND] = "FRONTEND", [NT_GFX_INITIAL_BACKEND] = "BACKEND"};
 
 _Static_assert(sizeof(s_kind_names) / sizeof(s_kind_names[0]) == NT_GFX_EVENT_MARKER_POP + 1, "every event kind has a name");
@@ -790,7 +790,11 @@ size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_
     put(&t, "ntcapture 7\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32 "\n", view->counters.frame_sequence,
         NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);
-    put(&t, "payload series=%" PRIu64 " bytes=%" PRIu32 " points=%s\n", view->series, view->payload_bytes, NT_TABLE_NAME_(s_points_names, (uint32_t)view->points));
+    put(&t, "payload series=%" PRIu64 " bytes=%" PRIu32, view->series, view->payload_bytes);
+    if (view->series != 0) {
+        put(&t, " points=%s", NT_TABLE_NAME_(s_points_names, (uint32_t)view->points));
+    }
+    put(&t, "\n");
     put_counters(&t, &view->counters);
     uint32_t markers = 0;
     for (uint32_t i = 0; i < view->count; i++) {
@@ -1376,13 +1380,13 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     view->overflow = overflow != 0;
     *at = l->end + 1;
     uint32_t points = 0;
-    if (!open_line(l, *at, end) || !expect(l, "payload series=") || !read_uint(l, UINT64_MAX, &view->series) || !expect(l, " bytes=") || !read_u32(l, &view->payload_bytes) || !expect(l, " points=") ||
-        !NT_READ_NAME_(l, s_points_names, &points) || !at_end(l)) {
+    if (!open_line(l, *at, end) || !expect(l, "payload series=") || !read_uint(l, UINT64_MAX, &view->series) || !expect(l, " bytes=") || !read_u32(l, &view->payload_bytes) ||
+        (view->series != 0 && (!expect(l, " points=") || !NT_READ_NAME_(l, s_points_names, &points))) || !at_end(l)) {
         return false;
     }
     view->points = (nt_gfx_points_t)points;
-    if ((view->series == 0 && view->payload_bytes != 0) || view->series > view->counters.frame_sequence || (view->series == 0) != (view->points == NT_GFX_POINTS_NONE)) {
-        return fail(l, "payload of no run, a run starting after its frame, or points that disagree with the run");
+    if ((view->series == 0 && view->payload_bytes != 0) || view->series > view->counters.frame_sequence) {
+        return fail(l, "payload of no run, or a run starting after its frame");
     }
     *at = l->end + 1;
     while ((size_t)(end - *at) >= 8 && memcmp(*at, "counter ", 8) == 0) {

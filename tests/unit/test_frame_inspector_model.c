@@ -434,6 +434,32 @@ static void test_draw_buffers_is_not_a_draw_call(void) {
     const fi_frame_t *fr = load_events(&s_file, ev, 2, NULL);
     TEST_ASSERT_EQUAL_UINT64(1, fi_cell(fr, (fi_query_t){.kind = FI_Q_DRAW_CALL}).n);
 }
+/* A replay frame's read calls count in gl[] and under CONTENT, never in the game's groups. */
+static void test_content_calls_stay_out_of_groups(void) {
+    nt_gfx_event_t ev[4];
+    memset(ev, 0, sizeof(ev));
+    ev[0].kind = NT_GFX_EVENT_OP;
+    ev[0].operation = NT_GFX_OP_CONTENT;
+    ev[0].object_kind = NT_GFX_OBJECT_BUFFER;
+    ev[0].result = NT_GFX_RESULT_ACCEPTED;
+    ev[0].data.content.status = NT_GFX_CONTENT_CAPTURED;
+    ev[1].kind = NT_GFX_EVENT_BACKEND;
+    ev[1].operation = NT_GFX_OP_CONTENT;
+    ev[1].detail = NT_GFX_GL_glGetBufferSubData;
+    ev[1].link = 1;
+    ev[2].kind = NT_GFX_EVENT_OP;
+    ev[2].operation = NT_GFX_OP_VIEWPORT;
+    ev[2].result = NT_GFX_RESULT_ACCEPTED;
+    ev[3] = ev[1];
+    ev[3].operation = NT_GFX_OP_VIEWPORT;
+    ev[3].detail = NT_GFX_GL_glViewport;
+    ev[3].link = 3;
+    const fi_frame_t *fr = load_events(&s_file, ev, 4, NULL);
+    TEST_ASSERT_EQUAL_UINT64(2, fi_cell(fr, (fi_query_t){.kind = FI_Q_GL_ANY}).n);
+    TEST_ASSERT_EQUAL_UINT32(fr->group[1], fr->group[3]);
+    TEST_ASSERT_EQUAL_UINT64(1, fi_cell(fr, (fi_query_t){.kind = FI_Q_GROUP, .a = fr->group[3], .b = FI_METRIC_CALLS}).n);
+}
+
 /* Real captures (web clears; a native skeletal_showcase frame with merged draws): every frame's counters
  * rebuild from its records and its merges follow the rule. */
 static void test_real_captures_recount(void) {
@@ -1974,6 +2000,7 @@ int main(void) {
     RUN_TEST(test_a_silent_request_runs_after_the_immediate_calls);
     RUN_TEST(test_compare_aligns_requests_and_names_changes);
     RUN_TEST(test_contents_are_not_requests);
+    RUN_TEST(test_content_calls_stay_out_of_groups);
     RUN_TEST(test_compare_folds_a_shift);
     RUN_TEST(test_compare_folds_one_operation);
     RUN_TEST(test_compare_prints_long_names_whole);

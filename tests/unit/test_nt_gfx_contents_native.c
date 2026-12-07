@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "graphics/nt_gfx.h"
+#include "graphics/nt_gfx_capture_text.h"
 #include "hash/nt_hash.h"
 #include "pool/nt_pool.h"
 #include "test_helpers/nt_gfx_test_frame.h"
@@ -118,6 +119,33 @@ static uint32_t calls_in(const nt_gfx_capture_view_t *v, nt_gfx_gl_call_t call) 
     return n;
 }
 
+/* The view formats to capture text that parses back whole, read calls and CONTENT records included. */
+static void assert_text_round_trip(const nt_gfx_capture_view_t *v) {
+    const size_t len = nt_gfx_capture_format(v, NULL, 0);
+    char *text = (char *)malloc(len + 1);
+    nt_gfx_event_t *events = (nt_gfx_event_t *)malloc((size_t)v->count * sizeof(nt_gfx_event_t));
+    char *strings = (char *)malloc(1U << 16);
+    TEST_ASSERT_TRUE(text != NULL && events != NULL && strings != NULL);
+    nt_gfx_capture_format(v, text, len + 1);
+    const nt_gfx_capture_parsed_t parsed = nt_gfx_capture_parse(text, len, events, v->count, strings, 1U << 16);
+    TEST_ASSERT_NULL_MESSAGE(parsed.error, parsed.error);
+    TEST_ASSERT_EQUAL_UINT32(v->count, parsed.view.count);
+    TEST_ASSERT_EQUAL_UINT32(v->points, parsed.view.points);
+    free(strings);
+    free(events);
+    free(text);
+}
+
+/* Issued calls of one kind under the game's requests: CONTENT reads excluded. */
+static uint32_t game_calls(const nt_gfx_capture_view_t *v, nt_gfx_gl_call_t call) {
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < v->count; i++) {
+        const nt_gfx_event_t *e = &v->events[i];
+        n += e->kind == NT_GFX_EVENT_BACKEND && e->detail == (uint32_t)call && e->link != 0 && v->events[e->link - 1U].operation != NT_GFX_OP_CONTENT ? 1U : 0U;
+    }
+    return n;
+}
+
 static void fill(uint8_t *bytes, uint32_t n, uint32_t seed) {
     for (uint32_t i = 0; i < n; i++) {
         bytes[i] = (uint8_t)((i * 37U) + seed);
@@ -147,6 +175,22 @@ static void test_texture_levels_read_exactly(void) {
     for (uint32_t i = 0; i < view.count; i++) {
         TEST_ASSERT_FALSE(view.events[i].kind == NT_GFX_EVENT_OP && view.events[i].operation == NT_GFX_OP_CONTENT && view.events[i].link != 0);
     }
+}
+
+/* The frame's first access decides: a target sampled before a pass clears it is read at stream start. */
+static void test_the_first_access_decides(void) {
+    uint8_t data[64];
+    fill(data, sizeof(data), 11);
+    const nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .data = data});
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
+    const nt_pipeline_t pip = make_pipeline(k_vs_fullscreen, k_fs_sample);
+    const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
+    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
+    sample_in_window_pass(pip, vi, color);
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {1.0F, 0.0F, 0.0F, 1.0F}});
+    nt_gfx_end_pass();
+    const nt_gfx_capture_view_t view = run_close();
+    assert_captured(content(&view, color.id, 0), s_storage, data, sizeof(data));
 }
 
 /* A target first cleared skips its stream-start read; every pass end reads before the discard. */
@@ -196,6 +240,7 @@ static void test_pass_ends_read_before_discard(void) {
     uint32_t unit = 0;
     memcpy(&unit, s_storage + depth1->data.content.payload.offset, sizeof(unit));
     TEST_ASSERT_UINT32_WITHIN(1U, 4194304U, unit >> 8);
+    assert_text_round_trip(&view);
 }
 
 /* Depth reads the same stored units at a pass end and at a later run's stream start. */
@@ -334,6 +379,31 @@ static void test_a_written_target_is_read_again(void) {
         nt_gfx_destroy_render_target(rt);
         nt_gfx_destroy_texture(color);
     }
+}
+
+/* Reads give the active texture unit back: the game's requests issue the calls a trace frame of them issues. */
+static void test_reads_leave_the_game_calls_unchanged(void) {
+    uint8_t data[2][16];
+    fill(data[0], sizeof(data[0]), 4);
+    fill(data[1], sizeof(data[1]), 8);
+    const nt_texture_t a = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = data[0]});
+    const nt_texture_t b = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = data[1]});
+    const nt_pipeline_t pip = make_pipeline(k_vs_fullscreen, k_fs_sample);
+    const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
+    nt_gfx_capture_request();
+    for (uint32_t frame = 0; frame < 2; frame++) { /* the second frame records */
+        sample_in_window_pass(pip, vi, a);
+        sample_in_window_pass(pip, vi, b);
+        nt_gfx_end_frame();
+        nt_gfx_begin_frame();
+    }
+    const uint32_t trace = game_calls((const nt_gfx_capture_view_t[]){nt_gfx_capture_read()}, NT_GFX_GL_glActiveTexture);
+    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
+    sample_in_window_pass(pip, vi, a);
+    sample_in_window_pass(pip, vi, b);
+    const nt_gfx_capture_view_t replay = run_close();
+    TEST_ASSERT_GREATER_THAN_UINT32(0, calls_in(&replay, NT_GFX_GL_glGetTexImage));
+    TEST_ASSERT_EQUAL_UINT32(trace, game_calls(&replay, NT_GFX_GL_glActiveTexture));
 }
 
 /* A replay frame restores the GL state its reads change and leaves the next frame's pixels as they were. */
@@ -513,6 +583,7 @@ static void test_native_formats_read_stored_bytes(void) {
             continue; /* the driver decompressed the blocks on upload */
         }
         assert_captured(e, s_storage, data, bytes);
+        assert_text_round_trip(&view);
         nt_gfx_destroy_texture(tex);
     }
 }
@@ -616,11 +687,13 @@ int main(void) {
     UNITY_BEGIN();
 #if NT_GFX_CAPTURE_ENABLED
     RUN_TEST(test_texture_levels_read_exactly);
+    RUN_TEST(test_the_first_access_decides);
     RUN_TEST(test_pass_ends_read_before_discard);
     RUN_TEST(test_depth_formats_read_stored_units);
     RUN_TEST(test_a_new_texture_in_a_cached_slot_is_read);
     RUN_TEST(test_buffers_and_frame_storage_match_the_draws);
     RUN_TEST(test_a_written_target_is_read_again);
+    RUN_TEST(test_reads_leave_the_game_calls_unchanged);
     RUN_TEST(test_a_replay_frame_leaves_rendering_unchanged);
     RUN_TEST(test_budget_leaves_contents_out_one_by_one);
     RUN_TEST(test_reads_land_after_odd_blobs_at_any_alignment);

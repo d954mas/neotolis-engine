@@ -1037,7 +1037,7 @@ the backend has asked the browser (a live failure asserted there), so the
 frontend sets `g_nt_gfx.context_lost` without a query of its own, logs the one
 error and ends `CONTEXT_LOST`, and every later call takes its lost path. The
 frontend asks the browser itself only at init (after the capability probe), in
-begin_frame while lost, in the restore and after a backend read that reported success. An owner therefore
+begin_frame while lost and in the restore; a backend read asks after its own error check. An owner therefore
 creates in a straight line: once a shader create met the loss, the program,
 pipeline and vertex input built on it end `CONTEXT_LOST` instead of asserting on
 their 0 dependencies, and the draws take the lost path too. Operations issued
@@ -1194,7 +1194,8 @@ event is 104 bytes, including padding; 16384 records per frame reserve 3.25 MiB,
 twice `capture_string_capacity`. Gfx
 records keep `operation`, `object_kind`, `result` and `arg_count` in one byte each.
 Other storage consists of fixed control state, counter snapshots and, for replay runs, a
-source pointer per shader slot and two per program slot.
+source pointer per shader slot and two per program slot, and one allocation at init of a
+32-byte content entry per texture and buffer slot (Resource contents).
 All record bytes are initialized before publication. A recorded frame starts at
 the begin_frame that opens it and first snapshots
 inherited state, including one definition per live resource (plus
@@ -1224,7 +1225,7 @@ the Nth records. A request asks for the next frame in a run too: a replay frame 
 and one made in the run's last frame records the frame after it as a trace frame. Replay
 frames absorb continuous mode; after the run, continuous mode records trace frames again.
 `points` selects the resource contents every frame of the run records (Resource contents) and
-is the view's `points` (`NONE` in a trace frame). Storage is bytes of any alignment. Begin asserts
+is the view's `points`, which means nothing in a trace frame. Storage is bytes of any alignment. Begin asserts
 without capture capacity, with NULL storage, with `points` other than `STREAM_START` or
 `EVERY_PASS`, and while a run is active or its last frame records; end asserts without an active run.
 
@@ -1397,8 +1398,9 @@ A replay frame also records resource contents: the bytes of every resource its s
 stream start, and with `NT_GFX_POINTS_EVERY_PASS` the attachments of every pass as the device
 produced them, before discard. `NT_GFX_POINTS_STREAM_START` records the first set only. Each read is
 one `CONTENT` operation; its GL calls link to it, and its own `link` names the point: 0 at stream
-start, the executing `nt_gfx_end_pass` request at a pass end. Every object the frame reads has one
-`CONTENT` record at stream start, so a document says what it holds and what it lacks.
+start, the executing `nt_gfx_end_pass` request at a pass end. The window color's `CONTENT` has no
+object (kind NONE, handle 0). Every object the frame reads has one `CONTENT` record at stream
+start, so a document says what it holds and what it lacks.
 
 - **Stream start** is right before the stream executes, inside the execution range: every
   immediate write (creates, `update_buffer`, `update_texture`) precedes it, and inside the
@@ -1410,13 +1412,13 @@ start, the executing `nt_gfx_end_pass` request at a pass end. Every object the f
   `SKIPPED_CLEARED`; anything else is read.
   Marking is conservative: a bind without a draw reads a resource the frame did not need, never
   the reverse. Frame storage is recorded from its staging, `[0, used)` of each stream with used
-  bytes, never read from the GPU. Records come in this order: frame storage, buffers, the window
+  bytes, never read from the GPU, also on a lost context. Records come in this order: frame storage, buffers, the window
   color, textures.
 - **A pass end** records the target's color and depth textures, or the window color, before
   `nt_gfx_backend_end_pass` applies the pass's discard. Whether the pass discards them is in the
   PASS record the `END_PASS` closes.
-- **Layout.** A texture's payload holds all its levels back to back, as `nt_texture_desc_t.data`
-  takes them, rows bottom-up as GL stores them (unlike `nt_gfx_read_pixels`); depth is stored in its
+- **Layout.** A texture's payload holds every level it has back to back (generated mips
+  included), laid out as `nt_texture_desc_t.data` takes levels, rows bottom-up as GL stores them (unlike `nt_gfx_read_pixels`); depth is stored in its
   GL upload type: DEPTH16 as `uint16`, DEPTH24 as normalized `uint32` (`GL_UNSIGNED_INT`), DEPTH32F
   as `float`. A buffer's payload is the whole buffer; its definition names the size, as a texture's
   names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
@@ -1449,16 +1451,19 @@ start, the executing `nt_gfx_end_pass` request at a pass end. Every object the f
   operation and its calls per object), so a replay frame needs more `capture_capacity` than a
   trace of the same frame.
 - **Budget.** Contents that do not fit leave out one by one; smaller ones after them may still
-  land. A GPU read reserves its bytes, 16-byte alignment and one index entry in the gap before it
+  land. A GPU read reserves the bytes it reads (on web in the read format, up to four times the
+  stored bytes before narrowing), 16-byte alignment and one index entry in the gap before it
   reads (web typed-array views of the heap need aligned addresses); bytes equal to stored ones
   then take the stored reference, so near the end of the storage a read may report `BUDGET` for
   bytes the payload already holds. CPU bytes (sources, frame storage) are looked up first.
 - **Context loss.** A frame lost at its begin_frame marks nothing; its initial state shows
   `context_lost`. A loss during the frame makes every later read `LOST` and its `CONTENT` end
-  `CONTEXT_LOST`; the read latches the loss as `nt_gfx_read_pixels` does.
+  `CONTEXT_LOST`; the read latches the loss as `nt_gfx_read_pixels` does. A run-cache answer
+  touches no device: before the loss is latched it stays `CAPTURED`, the bytes the stream starts
+  from.
 - **Timing.** Reads are synchronous, so replay frames run slower than other frames and do not
-  represent timing. Their counters include the reads: `CONTENT` in `accepted[]` unless it lost
-  the context, their calls in `gl[]`. Frame compare skips `CONTENT` operations, and the inspector counts their calls apart
+  represent timing. Their counters include the reads: a recorded `CONTENT` in `accepted[]` unless
+  it lost the context (with no record there is no operation), their calls in `gl[]`. Frame compare skips `CONTENT` operations, and the inspector counts their calls apart
   from the game's groups. Builds without capture have no `CONTENT` operation and no read calls.
 
 ### Notes and markers
@@ -1567,7 +1572,7 @@ reference.
 ```text
 ntcapture 7
 frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>
-payload series=<n> bytes=<n> points=<NONE|STREAM_START|EVERY_PASS>
+payload series=<n> bytes=<n>[ points=<STREAM_START|EVERY_PASS>]
 counter <name>=<n>                       (one line per nonzero counter)
 <index> <indent><KIND> op=<OP> [obj=<KIND>:<handle>] [result=<R>] [<detail>] [link=@<index>] <fields> [label="<text>"]
 <index> <indent>NOTE label="<text>"
@@ -1608,10 +1613,10 @@ counter <name>=<n>                       (one line per nonzero counter)
   hashed with `nt_hash32_str`. The parser reads either form: a quoted name sets the field to
   its `nt_hash32` and stays in the parsed strings, after the record strings, so a record
   string keeps its offset and a reader names the hash from the frame's own strings.
-- `payload series=` is the view's `series`, 0 outside a replay run; `points=` is the view's
-  `points`, the contents the run records (`NONE` in a trace frame). The parser rejects a document
-  whose `bytes=` is above 0 with `series` 0, whose `series` is above its frame's sequence, or whose
-  `points` is `NONE` exactly when `series` is not 0.
+- `payload series=` is the view's `series`, 0 outside a replay run; `points=`, present exactly
+  when `series` is not 0, is the view's `points`, the contents the run records. The parser rejects
+  a document whose `bytes=` is above 0 with `series` 0 or whose `series` is above its frame's
+  sequence.
 - A payload reference (`vertex_glsl`, `fragment_glsl`, a CONTENT's `payload`) prints as `<offset>+<bytes>:<hash>`:
   bytes `[offset, offset + bytes)` of the run's payload and their XXH64 as 16 lowercase hex
   digits. It is omitted when all zero; one that prints has `bytes` above 0 and ends inside

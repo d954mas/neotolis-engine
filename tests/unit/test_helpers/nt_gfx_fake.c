@@ -443,7 +443,7 @@ bool nt_gfx_backend_read_pixels(uint32_t render_target_backend, int x, int y, in
             p[i + 3U] = 0xFFU;
         }
     }
-    return true; /* synthetic fill always writes the full buffer. */
+    return !s_fake_context_lost; /* as the GL backend: a read on a lost context fails */
 }
 
 #if !defined(NT_PLATFORM_WEB)

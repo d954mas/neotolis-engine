@@ -1,6 +1,6 @@
 ntcapture 7
 frame sequence=5 platform=web records=29 overflow=0 execute=23..29
-payload series=0 bytes=0 points=NONE
+payload series=0 bytes=0
 counter stream_bytes=88
 counter accepted.PASS=1
 counter accepted.END_PASS=1
@@ -42,7 +42,7 @@ counter gl.glEnable=1
 28   BACKEND op=STATE call=glClear link=@21 args=[16384]
 ntcapture 7
 frame sequence=6 platform=web records=29 overflow=0 execute=23..29
-payload series=0 bytes=0 points=NONE
+payload series=0 bytes=0
 counter stream_bytes=88
 counter accepted.PASS=1
 counter accepted.END_PASS=1

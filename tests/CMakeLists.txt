@@ -495,7 +495,7 @@ if(NOT EMSCRIPTEN)
     # Replay-frame resource contents read from a real GL context.
     add_executable(test_nt_gfx_contents_native unit/test_nt_gfx_contents_native.c)
     target_include_directories(test_nt_gfx_contents_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit)
-    target_link_libraries(test_nt_gfx_contents_native PRIVATE nt_gfx nt_basisu_transcoder_stub nt_window nt_input nt_log unity glad nt_meshwire_stub)
+    target_link_libraries(test_nt_gfx_contents_native PRIVATE $<TARGET_NAME_IF_EXISTS:nt_gfx_capture_text> nt_gfx nt_basisu_transcoder_stub nt_window nt_input nt_log unity glad nt_meshwire_stub)
     nt_setup_test_target(test_nt_gfx_contents_native)
     set_property(TEST test_nt_gfx_contents_native APPEND PROPERTY LABELS native)
 
