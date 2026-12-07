@@ -91,7 +91,6 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
     uint64_t frames_total = 0U;
     uint64_t total_root_samples = 0U;
     uint64_t total_events = 0U;
-    bool has_any_motion = false;
     for (uint32_t c = 0U; c < desc->clip_count; ++c) {
         const nt_skeletal_clip_t *clip = desc->clips[c];
         NT_ASSERT(clip != NULL);
@@ -110,16 +109,9 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
         NT_ASSERT((!has_rm || (clip->root_motion.sample_count >= 2U && clip->duration > 0.0 && clip->root_motion.duration == clip->duration)) && "skeletal_bank: invalid clip root_motion");
         NT_ASSERT((has_rm || clip->root_motion.sample_count == 0U) && "skeletal_bank: root_motion sample_count without samples");
         NT_ASSERT((clip->event_count == 0U || clip->events != NULL) && "skeletal_bank: clip event_count without events");
-        if (has_rm) {
-            NT_ASSERT(total_root_samples <= (UINT64_MAX - (uint64_t)clip->root_motion.sample_count) && "skeletal_bank: total root samples overflow");
-            total_root_samples += (uint64_t)clip->root_motion.sample_count;
-            has_any_motion = true;
-        }
-        if (clip->event_count != 0U) {
-            NT_ASSERT(total_events <= (UINT64_MAX - (uint64_t)clip->event_count) && "skeletal_bank: total events overflow");
-            total_events += (uint64_t)clip->event_count;
-            has_any_motion = true;
-        }
+        /* uint32 clip_count * uint32 sample_count <= (2^32 - 1)^2 < UINT64_MAX. */
+        total_root_samples += (uint64_t)clip->root_motion.sample_count;
+        total_events += (uint64_t)clip->event_count;
         /* Clips with no sampled rows are constant (matching nt_skeletal_sample) and store one frame. */
         const uint32_t stored = has_rows ? clip->sample_count : 1U;
         NT_ASSERT((stored == 1U || clip->duration > 0.0) && "skeletal_bank: sampled clip requires valid duration > 0");
@@ -128,6 +120,7 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
         NT_ASSERT(frames_total + (uint64_t)stored <= UINT32_MAX && "skeletal_bank: total frames exceed uint32");
         frames_total += (uint64_t)stored;
     }
+    const bool has_any_motion = (total_root_samples | total_events) != 0U;
 
     const uint64_t height = (frames_total + (uint64_t)fpr - 1U) / (uint64_t)fpr;
     NT_ASSERT(height >= 1U && height <= UINT16_MAX && "skeletal_bank: height exceeds uint16 origin range");

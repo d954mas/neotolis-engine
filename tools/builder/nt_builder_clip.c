@@ -898,11 +898,11 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
      * order the file lists its channels in. */
     nt_skeletal_trs_t *base = (nt_skeletal_trs_t *)malloc((size_t)joints * sizeof(nt_skeletal_trs_t));
     uint16_t *tables = (uint16_t *)malloc((size_t)channel_count * sizeof(uint16_t));
-    uint32_t *row_track = (uint32_t *)malloc((size_t)channel_count * sizeof(uint32_t));
-    NT_BUILD_ASSERT(base && tables && row_track && "add_scene_clip: alloc failed (OOM)");
+    const float **row_src = (const float **)malloc((size_t)channel_count * sizeof(const float *));
+    NT_BUILD_ASSERT(base && tables && row_src && "add_scene_clip: alloc failed (OOM)");
     memcpy(base, skel->rest, (size_t)joints * sizeof(nt_skeletal_trs_t));
     uint16_t *const table[3] = {tables, tables + joints, tables + ((size_t)2U * joints)};
-    uint32_t *const rows[3] = {row_track, row_track + joints, row_track + ((size_t)2U * joints)};
+    const float **const rows[3] = {row_src, row_src + joints, row_src + ((size_t)2U * joints)};
     uint16_t n_rows[3] = {0, 0, 0};
     for (uint32_t c = 0; c < 3U * joints; c++) {
         if (root_extract != NT_SKELETAL_ROOT_NONE && c < 2U) {
@@ -911,7 +911,7 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
                     memcpy(base[0].t, root_rem_t, 3U * sizeof(float));
                 } else {
                     table[0][n_rows[0]] = 0U;
-                    rows[0][n_rows[0]] = UINT32_MAX; /* sentinel: source is root_rem_t */
+                    rows[0][n_rows[0]] = root_rem_t;
                     n_rows[0]++;
                 }
             } else {
@@ -919,7 +919,7 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
                     memcpy(base[0].q, root_rem_q, 4U * sizeof(float));
                 } else {
                     table[1][n_rows[1]] = 0U;
-                    rows[1][n_rows[1]] = UINT32_MAX; /* sentinel: source is root_rem_q */
+                    rows[1][n_rows[1]] = root_rem_q;
                     n_rows[1]++;
                 }
             }
@@ -931,6 +931,7 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
         }
         const uint32_t kind = tracks[t].kind;
         const uint32_t joint = tracks[t].joint;
+        const float *track_data = samples + ((size_t)t * n_grid * 4U);
         if (still[t]) {
             float *lane = base[joint].t;
             if (kind == 1U) {
@@ -938,11 +939,11 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
             } else if (kind == 2U) {
                 lane = base[joint].s;
             }
-            memcpy(lane, samples + ((size_t)t * n_grid * 4U), tracks[t].comps * sizeof(float));
+            memcpy(lane, track_data, tracks[t].comps * sizeof(float));
             continue;
         }
         table[kind][n_rows[kind]] = (uint16_t)joint;
-        rows[kind][n_rows[kind]] = t;
+        rows[kind][n_rows[kind]] = track_data;
         n_rows[kind]++;
     }
     const size_t stride = ((size_t)3U * n_rows[0]) + ((size_t)4U * n_rows[1]) + ((size_t)3U * n_rows[2]);
@@ -953,18 +954,12 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
         for (uint32_t kind = 0; kind < 3; kind++) {
             const uint32_t comps = (kind == 1U) ? 4U : 3U;
             for (uint32_t k = 0; k < n_rows[kind]; k++) {
-                const uint32_t src_track = rows[kind][k];
-                const float *src_ptr = NULL;
-                if (src_track == UINT32_MAX) {
-                    src_ptr = (kind == 0U) ? (root_rem_t + ((size_t)i * 3U)) : (root_rem_q + ((size_t)i * 4U));
-                } else {
-                    src_ptr = samples + ((size_t)src_track * n_grid * 4U) + ((size_t)i * comps);
-                }
-                memcpy(w, src_ptr, comps * sizeof(float));
+                memcpy(w, rows[kind][k] + ((size_t)i * comps), comps * sizeof(float));
                 w += comps;
             }
         }
     }
+    free((void *)row_src);
     free(root_rem_q);
     free(root_rem_t);
     free(samples);
@@ -1052,7 +1047,6 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
     nt_builder_add_entry(ctx, resource_id, NT_BUILD_ASSET_CLIP, NULL, payload, payload_size, nt_hash64(payload, payload_size).value);
     // #endregion
 
-    free(row_track);
     free(tables);
     free(base);
     free(still);

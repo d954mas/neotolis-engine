@@ -4391,32 +4391,12 @@ static const char *rm_event_name(uint32_t id, char fallback[16]) {
 }
 
 static nt_skeletal_rigid_t rm_rigid_mul(nt_skeletal_rigid_t a, nt_skeletal_rigid_t b) {
-    const float qx = a.q[0];
-    const float qy = a.q[1];
-    const float qz = a.q[2];
-    const float qw = a.q[3];
-    const float vx = b.t[0];
-    const float vy = b.t[1];
-    const float vz = b.t[2];
-    const float tx = 2.0F * ((qy * vz) - (qz * vy));
-    const float ty = 2.0F * ((qz * vx) - (qx * vz));
-    const float tz = 2.0F * ((qx * vy) - (qy * vx));
-
+    vec3 rot_bt;
+    glm_quat_rotatev(a.q, b.t, rot_bt);
     nt_skeletal_rigid_t out;
-    out.t[0] = a.t[0] + vx + (qw * tx) + ((qy * tz) - (qz * ty));
-    out.t[1] = a.t[1] + vy + (qw * ty) + ((qz * tx) - (qx * tz));
-    out.t[2] = a.t[2] + vz + (qw * tz) + ((qx * ty) - (qy * tx));
-
-    const float rx = (qw * b.q[0]) + (qx * b.q[3]) + (qy * b.q[2]) - (qz * b.q[1]);
-    const float ry = (qw * b.q[1]) - (qx * b.q[2]) + (qy * b.q[3]) + (qz * b.q[0]);
-    const float rz = (qw * b.q[2]) + (qx * b.q[1]) - (qy * b.q[0]) + (qz * b.q[3]);
-    const float rw = (qw * b.q[3]) - (qx * b.q[0]) - (qy * b.q[1]) - (qz * b.q[2]);
-    const float len = sqrtf((rx * rx) + (ry * ry) + (rz * rz) + (rw * rw));
-    const float inv = len > 0.0F ? (1.0F / len) : 1.0F;
-    out.q[0] = rx * inv;
-    out.q[1] = ry * inv;
-    out.q[2] = rz * inv;
-    out.q[3] = rw * inv;
+    glm_vec3_add(a.t, rot_bt, out.t);
+    glm_quat_mul(a.q, b.q, out.q);
+    glm_quat_normalize(out.q);
     return out;
 }
 
@@ -4427,31 +4407,14 @@ static float rm_rigid_yaw_deg(const nt_skeletal_rigid_t *r) {
 }
 
 static void rm_rigid_world_rows(float dst[3][4], const nt_skeletal_rigid_t *r) {
-    const float x = r->q[0];
-    const float y = r->q[1];
-    const float z = r->q[2];
-    const float w = r->q[3];
-    const float xx = x * x;
-    const float yy = y * y;
-    const float zz = z * z;
-    const float xy = x * y;
-    const float xz = x * z;
-    const float yz = y * z;
-    const float wx = w * x;
-    const float wy = w * y;
-    const float wz = w * z;
-    dst[0][0] = 1.0F - (2.0F * (yy + zz));
-    dst[0][1] = 2.0F * (xy - wz);
-    dst[0][2] = 2.0F * (xz + wy);
-    dst[0][3] = r->t[0];
-    dst[1][0] = 2.0F * (xy + wz);
-    dst[1][1] = 1.0F - (2.0F * (xx + zz));
-    dst[1][2] = 2.0F * (yz - wx);
-    dst[1][3] = r->t[1];
-    dst[2][0] = 2.0F * (xz - wy);
-    dst[2][1] = 2.0F * (yz + wx);
-    dst[2][2] = 1.0F - (2.0F * (xx + yy));
-    dst[2][3] = r->t[2];
+    const nt_skeletal_trs_t trs = {
+        .t = {r->t[0], r->t[1], r->t[2]},
+        .q = {r->q[0], r->q[1], r->q[2], r->q[3]},
+        .s = {1.0F, 1.0F, 1.0F},
+    };
+    nt_skeletal_mat34_t m;
+    nt_skeletal_mat34_from_trs(&trs, &m);
+    memcpy(dst, m.r, sizeof m.r);
 }
 
 static void rm_reset_transform(void) {
@@ -4765,6 +4728,7 @@ static void root_motion_declare_controls(void) {
             if (!s_rm_scene.extracted) {
                 s_rm_scene.use_baked = false;
             }
+            s_rm_scene.time = 0.0;
             rm_reset_transform();
         }
         (void)nt_ui_checkbox(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("rm/apply_delta"), "Apply delta to world", &s_rm_scene.apply_delta, &s_checkbox_style, &row, enabled);

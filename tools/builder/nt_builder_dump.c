@@ -321,14 +321,25 @@ static void print_skin_binding_details(const uint8_t *asset_data, uint32_t asset
 }
 
 static void print_clip_details(const uint8_t *asset_data, uint32_t asset_size) {
-    if (!asset_data || asset_size < sizeof(NtAnmHeader)) {
+    if (!asset_data || asset_size < 6U) {
+        return;
+    }
+    uint32_t magic = 0;
+    uint16_t version = 0;
+    memcpy(&magic, asset_data, sizeof(magic));
+    memcpy(&version, asset_data + sizeof(magic), sizeof(version));
+    if (magic != NT_ANM_MAGIC) {
+        return;
+    }
+    if (version != NT_SKELETAL_FORMAT_VERSION) {
+        NT_LOG_INFO("    NANM v%u (expected v%u; rebuild pack) bytes:%u", version, NT_SKELETAL_FORMAT_VERSION, asset_size);
+        return;
+    }
+    if (asset_size < sizeof(NtAnmHeader)) {
         return;
     }
     NtAnmHeader header;
     memcpy(&header, asset_data, sizeof(header));
-    if (header.magic != NT_ANM_MAGIC) {
-        return;
-    }
     NT_LOG_INFO("    NANM v%u joints:%u rig:0x%016llX bytes:%u (expect %llu) decoded:%llu", header.version, header.joint_count, (unsigned long long)header.rig_compat_id, asset_size,
                 (unsigned long long)nt_anm_size(&header), (unsigned long long)nt_anm_decoded_size(&header));
     NT_LOG_INFO("    duration:%.3fs samples:%u sampled rows t:%u q:%u s:%u root_flags:0x%02X root_curve:%u events:%u", (double)header.duration, header.sample_count, header.n_t, header.n_q, header.n_s,

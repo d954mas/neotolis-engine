@@ -295,15 +295,14 @@ static uint32_t event_upper_bound(const nt_skeletal_event_t *events, uint32_t co
     return lo;
 }
 
-/* Computes [lo, hi) index slice for iter->cycle and advances past empty cycles
- * (at most 2 boundary cycles can be empty when event_count > 0). */
+/* Computes [lo, hi) index slice for iter->cycle in O(1) using bounds
+ * precomputed by nt_skeletal_events_begin, advancing past empty boundary cycles. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void events_prepare_cycle(nt_skeletal_event_iter_t *iter) {
-    const double d = iter->span.duration;
     if (iter->dir > 0) {
         while (iter->cycle <= iter->end_cycle) {
-            const uint32_t lo = (iter->cycle == 0) ? event_upper_bound(iter->events, iter->event_count, iter->span.prev, d) : 0U;
-            const uint32_t hi = (iter->cycle == iter->end_cycle) ? event_upper_bound(iter->events, iter->event_count, iter->span.cur, d) : iter->event_count;
+            const uint32_t lo = (iter->cycle == 0) ? iter->start_bound : 0U;
+            const uint32_t hi = (iter->cycle == iter->end_cycle) ? iter->end_bound : iter->event_count;
             if (lo < hi) {
                 iter->cursor = lo;
                 iter->slice_end = hi;
@@ -322,8 +321,8 @@ static void events_prepare_cycle(nt_skeletal_event_iter_t *iter) {
         uint32_t lo = 0U;
         uint32_t hi = iter->event_count;
         if (!iter->span.looping) {
-            lo = event_lower_bound(iter->events, iter->event_count, iter->span.cur, d);
-            hi = event_lower_bound(iter->events, iter->event_count, iter->span.prev, d);
+            lo = iter->end_bound;
+            hi = iter->start_bound;
         } else if (iter->cycle < iter->span.cycles) {
             /* Trailing seam slice at cycle = k - 1 when cur == 0: events at e == D
              * sit at (k - 1)*D + D = k*D, which is the closed lower endpoint. */
@@ -331,13 +330,13 @@ static void events_prepare_cycle(nt_skeletal_event_iter_t *iter) {
             hi = iter->event_count;
         } else {
             if (iter->cycle == 0) {
-                hi = event_lower_bound(iter->events, iter->event_count, iter->span.prev, d);
+                hi = iter->start_bound;
             } else if (iter->cycle == -1 && iter->span.prev == 0.0) {
                 /* (-1)*D + D = 0.0 == prev is excluded by the half-open upper bound. */
                 hi = iter->seam_start;
             }
             if (iter->cycle == iter->span.cycles) {
-                lo = event_lower_bound(iter->events, iter->event_count, iter->span.cur, d);
+                lo = iter->end_bound;
             }
         }
         if (lo < hi) {
@@ -371,13 +370,18 @@ nt_skeletal_event_iter_t nt_skeletal_events_begin(const nt_skeletal_event_t *eve
         return iter;
     }
 
+    const double d = span->duration;
     const bool forward = (span->cycles > 0) || (span->cycles == 0 && span->cur > span->prev);
     iter.dir = forward ? 1 : -1;
     iter.cycle = 0;
     if (forward) {
+        iter.start_bound = event_upper_bound(events, event_count, span->prev, d);
+        iter.end_bound = event_upper_bound(events, event_count, span->cur, d);
         iter.end_cycle = span->cycles;
     } else {
-        iter.seam_start = span->looping ? event_lower_bound(events, event_count, span->duration, span->duration) : event_count;
+        iter.start_bound = event_lower_bound(events, event_count, span->prev, d);
+        iter.end_bound = event_lower_bound(events, event_count, span->cur, d);
+        iter.seam_start = span->looping ? event_lower_bound(events, event_count, d, d) : event_count;
         const bool has_seam_end = span->looping && span->cur == 0.0 && iter.seam_start < event_count;
         /* Guard against INT64_MIN - 1 underflow; advance_span caps cycles well inside int64. */
         NT_ASSERT(!has_seam_end || span->cycles > INT64_MIN);

@@ -411,6 +411,8 @@ typedef struct {
     int64_t end_cycle;
     uint32_t event_count;
     uint32_t seam_start;
+    uint32_t start_bound;
+    uint32_t end_bound;
     uint32_t cursor;
     uint32_t slice_end;
     int8_t dir; /* +1 forward, -1 reverse, 0 done */

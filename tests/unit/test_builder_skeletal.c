@@ -627,6 +627,24 @@ void test_encode_clip_expanded_limit(void) {
     clip.n_s = 0;
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "decoded clip exceeds 4 GB");
     TEST_ASSERT_NULL(payload);
+
+    /* Root-motion curve exceeding 4 GB (153391690 * 28 > UINT32_MAX) must reject
+     * on header size before reading root_motion.samples[0..sample_count-1]. */
+    static const nt_skeletal_rigid_t k_one_rm = {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
+    fixture_clip(&clip);
+    clip.sample_count = 153391690U;
+    clip.n_t = 0;
+    clip.n_q = 0;
+    clip.n_s = 0;
+    clip.blocks = NULL;
+    clip.root_motion = (nt_skeletal_root_motion_t){
+        .duration = clip.duration,
+        .samples = &k_one_rm,
+        .sample_count = clip.sample_count,
+        .flags = NT_SKELETAL_ROOT_TX,
+    };
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "clip payload exceeds 4 GB");
+    TEST_ASSERT_NULL(payload);
 }
 // #endregion
 
