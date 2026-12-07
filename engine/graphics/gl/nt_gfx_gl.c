@@ -163,6 +163,9 @@ static nt_gfx_gl_readback_t *s_readbacks; /* indexed by buffer slot */
 #endif
 static GLuint s_bound_framebuffer;
 static GLbitfield s_pass_discard;
+#if NT_GFX_CAPTURE_ENABLED && defined(NT_PLATFORM_WEB)
+static GLuint s_content_fbo; /* reads texture levels in replay frames; made on first use, dies with its context */
+#endif
 
 static nt_gfx_desc_t s_init_desc; /* resolved desc: defaults applied, used everywhere */
 
@@ -670,6 +673,9 @@ static void nt_gfx_gl_init_context_features(void) {
     if (s_ebo_upload_vao == 0) {
         assert_name_failed_on_loss("glGenVertexArrays upload", NULL);
     }
+#if NT_GFX_CAPTURE_ENABLED && defined(NT_PLATFORM_WEB)
+    s_content_fbo = 0; /* died with the previous context; the next content read makes it */
+#endif
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
@@ -739,6 +745,12 @@ void nt_gfx_backend_shutdown(void) {
         NT_GL_DELETE(glDeleteVertexArrays, 1, &s_ebo_upload_vao);
     }
     s_ebo_upload_vao = 0;
+#if NT_GFX_CAPTURE_ENABLED && defined(NT_PLATFORM_WEB)
+    if (s_content_fbo != 0 && !nt_gfx_gl_ctx_query_lost()) {
+        NT_GL_DELETE(glDeleteFramebuffers, 1, &s_content_fbo);
+    }
+    s_content_fbo = 0;
+#endif
 
     nt_gfx_gl_ctx_destroy();
 }
@@ -2250,6 +2262,192 @@ void nt_gfx_backend_destroy_texture(uint32_t backend_handle) {
     NT_GL_DELETE(glDeleteTextures, 1, &tex);
     s_texture_gl[backend_handle] = 0;
 }
+
+// #region replay-frame content reads
+#if NT_GFX_CAPTURE_ENABLED
+/* A read's GL error is a lost context; on a live one it is a bug. */
+static bool content_read_ok(void) {
+    const bool ok = NT_GL_RET0(glGetError) == GL_NO_ERROR;
+    if (!ok) {
+        const bool lost = nt_gfx_gl_ctx_query_lost();
+        NT_ASSERT(lost && "content read: GL error on a live context");
+    }
+    return ok && !nt_gfx_gl_ctx_query_lost();
+}
+
+#if defined(NT_PLATFORM_WEB)
+/* readPixels returns RGBA of the attachment's component type; these formats narrow back to their stored layout
+ * exactly. Depth, SRGB8, RGB9E5 and compressed formats are not color-renderable in WebGL2. */
+static uint32_t web_read_texel_bytes(nt_texture_format_t format) {
+    switch (format) {
+    case NT_TEXTURE_FORMAT_RGBA8:
+    case NT_TEXTURE_FORMAT_SRGB8_ALPHA8:
+    case NT_TEXTURE_FORMAT_RGB8:
+    case NT_TEXTURE_FORMAT_RG8:
+    case NT_TEXTURE_FORMAT_R8:
+        return 4U;
+    case NT_TEXTURE_FORMAT_RG16UI:
+        return 16U;
+    case NT_TEXTURE_FORMAT_RGBA16F:
+    case NT_TEXTURE_FORMAT_RGBA32F:
+        return g_nt_gfx.gpu_caps.has_float_render_target ? 16U : 0U;
+    default:
+        return 0U;
+    }
+}
+
+/* Exact for every float widened from a binary16 value (the only floats an RGBA16F read returns). */
+static uint16_t widened_half(uint32_t f) {
+    const uint32_t sign = (f >> 16) & 0x8000U;
+    const uint32_t exp = (f >> 23) & 0xFFU;
+    const uint32_t mant = f & 0x7FFFFFU;
+    if (exp == 0xFFU) {
+        return (uint16_t)(sign | 0x7C00U | (mant >> 13) | (mant != 0 && (mant >> 13) == 0 ? 1U : 0U)); /* NaN stays NaN */
+    }
+    if (exp == 0) {
+        return (uint16_t)sign;
+    }
+    if (exp >= 113U) {
+        return (uint16_t)(sign | ((exp - 112U) << 10) | (mant >> 13));
+    }
+    return (uint16_t)(sign | ((0x800000U | mant) >> (126U - exp))); /* a binary16 subnormal */
+}
+
+/* RGBA texels of the read type in place to the stored layout: the stored texel is never larger than the read one. */
+static void narrow_texels(nt_texture_format_t format, uint8_t *bytes, uint32_t texels) {
+    for (uint32_t i = 0; i < texels; i++) {
+        switch (format) {
+        case NT_TEXTURE_FORMAT_RGB8:
+        case NT_TEXTURE_FORMAT_RG8:
+        case NT_TEXTURE_FORMAT_R8: {
+            const uint32_t comps = format == NT_TEXTURE_FORMAT_RGB8 ? 3U : format == NT_TEXTURE_FORMAT_RG8 ? 2U : 1U;
+            memmove(bytes + ((size_t)i * comps), bytes + ((size_t)i * 4U), comps);
+            break;
+        }
+        case NT_TEXTURE_FORMAT_RG16UI:
+            for (uint32_t c = 0; c < 2U; c++) {
+                uint32_t v = 0;
+                memcpy(&v, bytes + ((size_t)i * 16U) + ((size_t)c * 4U), sizeof(v));
+                const uint16_t narrow = (uint16_t)v;
+                memcpy(bytes + ((size_t)i * 4U) + ((size_t)c * 2U), &narrow, sizeof(narrow));
+            }
+            break;
+        case NT_TEXTURE_FORMAT_RGBA16F:
+            for (uint32_t c = 0; c < 4U; c++) {
+                uint32_t v = 0;
+                memcpy(&v, bytes + ((size_t)i * 16U) + ((size_t)c * 4U), sizeof(v));
+                const uint16_t half = widened_half(v);
+                memcpy(bytes + ((size_t)i * 8U) + ((size_t)c * 2U), &half, sizeof(half));
+            }
+            break;
+        default:
+            return; /* RGBA8, SRGB8_ALPHA8 and RGBA32F are read as stored */
+        }
+    }
+}
+#endif
+
+/* Stored bytes of one level: the upload layout; depth in its GL upload type. */
+static uint64_t stored_level_bytes(nt_texture_format_t format, uint32_t width, uint32_t height) {
+    if (nt_texture_format_is_depth(format)) {
+        return (uint64_t)width * height * (format == NT_TEXTURE_FORMAT_DEPTH16 ? 2U : 4U);
+    }
+    return nt_texture_level_bytes(format, width, height);
+}
+
+uint64_t nt_gfx_backend_texture_read_bytes(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels) {
+    uint64_t bytes = 0;
+#if defined(NT_PLATFORM_WEB)
+    (void)slot;
+    const uint32_t texel = web_read_texel_bytes(format);
+    for (uint8_t level = 0; level < levels && texel != 0; level++) {
+        bytes += (uint64_t)nt_texture_level_extent(width, level) * nt_texture_level_extent(height, level) * texel;
+    }
+#else
+    const nt_gfx_gl_fmt_t gl = nt_gfx_gl_texture_format(format);
+    if (gl.compressed) {
+        nt_gfx_gl_bind_texture_for_upload(s_texture_gl[slot]);
+    }
+    for (uint8_t level = 0; level < levels; level++) {
+        const uint64_t level_bytes = stored_level_bytes(format, nt_texture_level_extent(width, level), nt_texture_level_extent(height, level));
+        if (gl.compressed) {
+            /* A driver that decompressed on upload (ETC2, ASTC on desktop) no longer holds the blocks. */
+            GLint compressed = 0;
+            GLint size = 0;
+            NT_GL(glGetTexLevelParameteriv, GL_TEXTURE_2D, (GLint)level, GL_TEXTURE_COMPRESSED, &compressed);
+            NT_GL(glGetTexLevelParameteriv, GL_TEXTURE_2D, (GLint)level, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
+            if (compressed != GL_TRUE || (uint64_t)size != level_bytes) {
+                return 0;
+            }
+        }
+        bytes += level_bytes;
+    }
+#endif
+    return bytes;
+}
+
+uint32_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, void *out) {
+    NT_ASSERT(slot != 0 && slot <= s_init_desc.max_textures && s_texture_gl[slot] != 0 && "read_texture: requires a live record");
+    const nt_gfx_gl_fmt_t gl = nt_gfx_gl_texture_format(format);
+    uint8_t *at = (uint8_t *)out;
+    nt_gfx_gl_drain_errors();
+    NT_GL(glPixelStorei, GL_PACK_ALIGNMENT, 1);
+#if defined(NT_PLATFORM_WEB)
+    if (s_content_fbo == 0) {
+        NT_GL_GEN(glGenFramebuffers, 1, &s_content_fbo);
+        if (s_content_fbo == 0) {
+            assert_name_failed_on_loss("glGenFramebuffers content", NULL);
+            return 0;
+        }
+    }
+    const bool integer = format == NT_TEXTURE_FORMAT_RG16UI;
+    const bool real = format == NT_TEXTURE_FORMAT_RGBA16F || format == NT_TEXTURE_FORMAT_RGBA32F;
+    NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, s_content_fbo); /* GL_READ_FRAMEBUFFER attachment fails on some drivers */
+    for (uint8_t level = 0; level < levels; level++) {
+        const uint32_t w = nt_texture_level_extent(width, level);
+        const uint32_t h = nt_texture_level_extent(height, level);
+        NT_GL(glFramebufferTexture2D, GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_texture_gl[slot], (GLint)level);
+        NT_GL(glReadPixels, 0, 0, (GLsizei)w, (GLsizei)h, integer ? GL_RGBA_INTEGER : GL_RGBA, integer ? GL_UNSIGNED_INT : real ? GL_FLOAT : GL_UNSIGNED_BYTE, at);
+        narrow_texels(format, at, w * h);
+        at += stored_level_bytes(format, w, h);
+    }
+    /* A kept attachment would hold a destroyed texture's storage alive. */
+    NT_GL(glFramebufferTexture2D, GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0U, 0);
+    NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, s_bound_framebuffer);
+#else
+    nt_gfx_gl_bind_texture_for_upload(s_texture_gl[slot]);
+    for (uint8_t level = 0; level < levels; level++) {
+        const uint32_t w = nt_texture_level_extent(width, level);
+        const uint32_t h = nt_texture_level_extent(height, level);
+        if (gl.compressed) {
+            NT_GL(glGetCompressedTexImage, GL_TEXTURE_2D, (GLint)level, at);
+        } else {
+            NT_GL(glGetTexImage, GL_TEXTURE_2D, (GLint)level, gl.format, gl.type, at);
+        }
+        at += stored_level_bytes(format, w, h);
+    }
+#endif
+    NT_GL(glPixelStorei, GL_PACK_ALIGNMENT, 4);
+    (void)gl;
+    return content_read_ok() ? (uint32_t)(at - (uint8_t *)out) : 0U;
+}
+
+bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out) {
+    NT_ASSERT(slot != 0 && slot <= s_init_desc.max_buffers && s_buffer_gl[slot] != 0 && "read_buffer: requires a live record");
+    nt_gfx_gl_drain_errors();
+    /* The copy target binds any buffer kind and touches neither the VAO's index binding nor the cached array buffer. */
+    NT_GL(glBindBuffer, GL_COPY_READ_BUFFER, s_buffer_gl[slot]);
+    NT_GL(glGetBufferSubData, GL_COPY_READ_BUFFER, (GLintptr)0, (GLsizeiptr)size, out);
+    NT_GL(glBindBuffer, GL_COPY_READ_BUFFER, 0U);
+    return content_read_ok();
+}
+
+void nt_gfx_backend_window_extent(uint16_t *width, uint16_t *height) {
+    *width = (uint16_t)g_nt_window.fb_width;
+    *height = (uint16_t)g_nt_window.fb_height;
+}
+#endif
+// #endregion
 
 static const GLenum s_rt_attachment_points[NT_GFX_RT_ATTACHMENTS] = {GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT};
 

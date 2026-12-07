@@ -1,2 +1,2 @@
-ntcapture 6
+ntcapture 7
 frame sequence=5 platform=nope records=0 overflow=0 execute=0..0

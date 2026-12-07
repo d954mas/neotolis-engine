@@ -9,6 +9,24 @@
 
 #if NT_GFX_CAPTURE_ENABLED
 void nt_gfx_backend_capture_initial_state(void) {}
+/* No GPU storage: textures read as UNSUPPORTED, buffers as zeros (tests of the fake check records, not bytes). */
+uint64_t nt_gfx_backend_texture_read_bytes(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels) {
+    (void)slot, (void)format, (void)width, (void)height, (void)levels;
+    return 0;
+}
+uint32_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, void *out) {
+    (void)slot, (void)format, (void)width, (void)height, (void)levels, (void)out;
+    return 0;
+}
+bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out) {
+    (void)slot;
+    memset(out, 0, size);
+    return true;
+}
+void nt_gfx_backend_window_extent(uint16_t *width, uint16_t *height) {
+    *width = 0;
+    *height = 0;
+}
 #endif
 
 // #region sampler units

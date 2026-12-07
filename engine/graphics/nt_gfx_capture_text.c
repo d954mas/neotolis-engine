@@ -26,6 +26,7 @@ static const char *const s_operation_names[NT_GFX_OP_COUNT] = {
 #if !defined(NT_PLATFORM_WEB)
     NT_NAME_(NT_GFX_OP_, BUFFER_READ), NT_NAME_(NT_GFX_OP_, BUFFER_WAIT),
 #endif
+    NT_NAME_(NT_GFX_OP_, CONTENT),
 };
 
 static const char *const s_kind_names[] = {
@@ -49,6 +50,7 @@ static const char *const s_note_type_names[] = {
 #undef NT_NAME_
 
 static const char *const s_platform_names[] = {[NT_GFX_CAPTURE_NATIVE] = "native", [NT_GFX_CAPTURE_WEB] = "web"};
+static const char *const s_points_names[] = {[NT_GFX_POINTS_NONE] = "NONE", [NT_GFX_POINTS_STREAM_START] = "STREAM_START", [NT_GFX_POINTS_EVERY_PASS] = "EVERY_PASS"};
 static const char *const s_layer_names[] = {[NT_GFX_INITIAL_FRONTEND] = "FRONTEND", [NT_GFX_INITIAL_BACKEND] = "BACKEND"};
 
 _Static_assert(sizeof(s_kind_names) / sizeof(s_kind_names[0]) == NT_GFX_EVENT_MARKER_POP + 1, "every event kind has a name");
@@ -56,6 +58,7 @@ _Static_assert(sizeof(s_object_names) / sizeof(s_object_names[0]) == NT_GFX_OBJE
 _Static_assert(sizeof(s_result_names) / sizeof(s_result_names[0]) == NT_GFX_RESULT_UNKNOWN + 1, "every result has a name");
 _Static_assert(sizeof(s_note_type_names) / sizeof(s_note_type_names[0]) == NT_GFX_NOTE_HANDLE + 1, "every note type has a name");
 _Static_assert(sizeof(s_platform_names) / sizeof(s_platform_names[0]) == NT_GFX_CAPTURE_WEB + 1, "every platform has a name");
+_Static_assert(sizeof(s_points_names) / sizeof(s_points_names[0]) == NT_GFX_POINTS_EVERY_PASS + 1, "every point set has a name");
 
 #define NT_GFX_GL_CALL_NAME_(name) #name,
 static const char *const s_gl_call_names[NT_GFX_GL_COUNT] = {NULL, NT_GFX_GL_CALLS(NT_GFX_GL_CALL_NAME_)};
@@ -158,6 +161,7 @@ static const field_t k_texture_set[] = {NT_N_(texture_set, count)};
 static const field_t k_texture_binding[] = {NT_F_(texture_binding, name, U32, HASH, 0), NT_HANDLE_(texture_binding, sampler, SAMPLER)};
 static const field_t k_instance_binding[] = {NT_HANDLE_(instance_binding, buffer, BUFFER), NT_HANDLE_(instance_binding, layout, INSTANCE_LAYOUT), NT_F_(instance_binding, offset, U32, PLAIN, 0)};
 static const field_t k_ubo[] = {NT_N_(ubo, slot), NT_F_(ubo, offset, U32, PLAIN, 0), NT_F_(ubo, size, U32, PLAIN, 0)};
+static const field_t k_content[] = {NT_F_(content, payload, PAYLOAD, PLAIN, 0), NT_ENUM_(content, status, CONTENT_STATUS), NT_N_(content, width), NT_N_(content, height)};
 static const field_t k_segment[] = {NT_F_(segment, name, U32, HASH, 0)};
 static const field_t k_draw[] = {NT_N_(draw, first), NT_N_(draw, count), NT_N_(draw, vertices), NT_N_(draw, instances), NT_HANDLE_(draw, vertex_input, VERTEX_INPUT)};
 static const field_t k_pass[] = {
@@ -320,6 +324,8 @@ static shape_t operation_shape(const nt_gfx_event_t *e) {
         return NT_SHAPE_(k_instance_binding);
     case NT_GFX_OP_UBO:
         return NT_SHAPE_(k_ubo);
+    case NT_GFX_OP_CONTENT:
+        return NT_SHAPE_(k_content);
     case NT_GFX_OP_SEGMENT_BEGIN:
     case NT_GFX_OP_SEGMENT_POLL:
         return NT_SHAPE_(k_segment);
@@ -781,10 +787,10 @@ size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_
     if (cap > 0) {
         out[0] = '\0';
     }
-    put(&t, "ntcapture 6\n");
+    put(&t, "ntcapture 7\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32 "\n", view->counters.frame_sequence,
         NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);
-    put(&t, "payload series=%" PRIu64 " bytes=%" PRIu32 "\n", view->series, view->payload_bytes);
+    put(&t, "payload series=%" PRIu64 " bytes=%" PRIu32 " points=%s\n", view->series, view->payload_bytes, NT_TABLE_NAME_(s_points_names, (uint32_t)view->points));
     put_counters(&t, &view->counters);
     uint32_t markers = 0;
     for (uint32_t i = 0; i < view->count; i++) {
@@ -1354,7 +1360,7 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
-    if (!take(l, "6") || l->p != l->end) {
+    if (!take(l, "7") || l->p != l->end) {
         return fail(l, "unsupported ntcapture version");
     }
     *at = l->end + 1;
@@ -1369,11 +1375,14 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     view->platform = (nt_gfx_capture_platform_t)platform;
     view->overflow = overflow != 0;
     *at = l->end + 1;
-    if (!open_line(l, *at, end) || !expect(l, "payload series=") || !read_uint(l, UINT64_MAX, &view->series) || !expect(l, " bytes=") || !read_u32(l, &view->payload_bytes) || !at_end(l)) {
+    uint32_t points = 0;
+    if (!open_line(l, *at, end) || !expect(l, "payload series=") || !read_uint(l, UINT64_MAX, &view->series) || !expect(l, " bytes=") || !read_u32(l, &view->payload_bytes) || !expect(l, " points=") ||
+        !NT_READ_NAME_(l, s_points_names, &points) || !at_end(l)) {
         return false;
     }
-    if ((view->series == 0 && view->payload_bytes != 0) || view->series > view->counters.frame_sequence) {
-        return fail(l, "payload of no run, or a run starting after its frame");
+    view->points = (nt_gfx_points_t)points;
+    if ((view->series == 0 && view->payload_bytes != 0) || view->series > view->counters.frame_sequence || (view->series == 0) != (view->points == NT_GFX_POINTS_NONE)) {
+        return fail(l, "payload of no run, a run starting after its frame, or points that disagree with the run");
     }
     *at = l->end + 1;
     while ((size_t)(end - *at) >= 8 && memcmp(*at, "counter ", 8) == 0) {

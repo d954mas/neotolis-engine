@@ -18,6 +18,11 @@
 #include <stdint.h>
 #include <string.h>
 
+#if NT_GFX_CAPTURE_ENABLED && defined(NT_PLATFORM_WEB)
+/* emsdk's libwebgl2.js implements it, but GLES3/gl3.h does not declare it. */
+extern void glGetBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, void *data);
+#endif
+
 /* A distinct pointer type, so an offset into a bound buffer records as bytes, not presence. */
 typedef const struct nt_gl_offset_tag *nt_gl_offset_t;
 static inline nt_gl_offset_t nt_gl_offset(uintptr_t bytes) { return (nt_gl_offset_t)bytes; } // NOLINT(performance-no-int-to-ptr)

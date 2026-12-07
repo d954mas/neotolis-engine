@@ -1,0 +1,349 @@
+#include "graphics/nt_gfx.h"
+#include "hash/nt_hash.h"
+#include "nt_texture_format.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#define NT_TEST_KEEPALIVE EMSCRIPTEN_KEEPALIVE
+#else
+#define NT_TEST_KEEPALIVE
+#endif
+
+/* WebGL2 proof of replay-frame resource contents: what readPixels returns narrows exactly to each stored
+ * layout, formats WebGL2 cannot read report UNSUPPORTED, and the replay frame leaves the next frame's pixels
+ * unchanged (see Frame observation, Resource contents). */
+
+uint32_t nt_test_contents_probe(void);
+uint32_t nt_test_contents_lost_probe(void);
+double nt_test_contents_value(int index);
+
+#define CONTENTS_NOT_READY 0x80000000U  /* programs still linking: the spec polls again */
+#define CONTENTS_NO_CAPTURE 0x40000000U /* a build without capture records nothing */
+
+/* Result slots the spec reads: CAPTURED and equal bytes = 1, a status otherwise (negative), absent = 0. */
+enum {
+    CONTENTS_RGBA8_LEVELS,
+    CONTENTS_RGB8,
+    CONTENTS_RG8,
+    CONTENTS_R8,
+    CONTENTS_SRGB8_ALPHA8,
+    CONTENTS_RG16UI,
+    CONTENTS_RGBA16F,
+    CONTENTS_SRGB8,
+    CONTENTS_COMPRESSED,
+    CONTENTS_DEPTH_PASS_END,
+    CONTENTS_HALF_PASS_END,
+    CONTENTS_VERTEX_BUFFER,
+    CONTENTS_INDEX_BUFFER,
+    CONTENTS_WINDOW_PASS_END,
+    CONTENTS_SAME_PIXELS,
+    CONTENTS_RGBA8_PASS_END,
+    CONTENTS_COUNT,
+};
+
+static double s_values[CONTENTS_COUNT];
+
+NT_TEST_KEEPALIVE double nt_test_contents_value(int index) { return index >= 0 && index < CONTENTS_COUNT ? s_values[index] : -1000.0; }
+
+#if NT_GFX_CAPTURE_ENABLED
+enum { WIN = 16 };
+
+static _Alignas(16) uint8_t s_storage[32U << 20]; /* the window color at a pass end is the canvas size */
+static nt_program_t s_float_program;
+static nt_program_t s_uint_program;
+static nt_program_t s_vertex_program;
+static bool s_made;
+
+static const char *const k_vs_fullscreen = "void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}";
+
+static nt_program_t make_program(const char *vs_source, const char *fs_source) {
+    const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
+    const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_source});
+    const nt_program_t program = nt_gfx_make_program(vs, fs, "contents_probe");
+    nt_gfx_destroy_shader(vs);
+    nt_gfx_destroy_shader(fs);
+    return program;
+}
+
+typedef struct {
+    nt_texture_format_t format;
+    uint16_t width, height;
+    uint8_t levels;
+    bool uint_sampler;
+    uint8_t data[160];
+    uint32_t bytes;
+    nt_texture_t texture;
+} sampled_t;
+
+typedef struct {
+    sampled_t sampled[9];
+    uint32_t sampled_count;
+    nt_texture_t color8, color16f, depth;
+    nt_render_target_t rt8, rt16f, rt_depth;
+    nt_pipeline_t float_pip, uint_pip, vertex_pip;
+    nt_vertex_input_t empty_vi, mesh_vi;
+    nt_buffer_t vbo, ibo;
+} scene_t;
+
+static const float k_positions[6] = {-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F};
+static const uint16_t k_indices[4] = {0, 1, 2, 0};
+
+static void fill(uint8_t *bytes, uint32_t n, uint32_t seed) {
+    for (uint32_t i = 0; i < n; i++) {
+        bytes[i] = (uint8_t)((i * 37U) + seed);
+    }
+}
+
+static void add_sampled(scene_t *s, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, bool uint_sampler) {
+    sampled_t *t = &s->sampled[s->sampled_count++];
+    *t = (sampled_t){.format = format, .width = width, .height = height, .levels = levels, .uint_sampler = uint_sampler};
+    for (uint8_t level = 0; level < levels; level++) {
+        t->bytes += (uint32_t)nt_texture_level_bytes(format, nt_texture_level_extent(width, level), nt_texture_level_extent(height, level));
+    }
+    fill(t->data, t->bytes, s->sampled_count * 11U);
+    if (format == NT_TEXTURE_FORMAT_RGBA16F) { /* +-0, subnormals, the largest finite and infinities: every class narrows exactly */
+        static const uint16_t k_halves[8] = {0x3E00, 0x8000, 0x7BFF, 0x0001, 0x7C00, 0xFC00, 0x03FF, 0x3C00};
+        memcpy(t->data, k_halves, sizeof(k_halves));
+    }
+    t->texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = width, .height = height, .format = format, .data = t->data, .level_count = levels});
+}
+
+static void scene_make(scene_t *s) {
+    const nt_gfx_gpu_caps_t *caps = nt_gfx_gpu_caps();
+    add_sampled(s, NT_TEXTURE_FORMAT_RGBA8, 4, 4, 3, false);
+    add_sampled(s, NT_TEXTURE_FORMAT_RGB8, 3, 3, 1, false);
+    add_sampled(s, NT_TEXTURE_FORMAT_RG8, 3, 3, 1, false);
+    add_sampled(s, NT_TEXTURE_FORMAT_R8, 3, 3, 1, false);
+    add_sampled(s, NT_TEXTURE_FORMAT_SRGB8_ALPHA8, 2, 2, 1, false);
+    add_sampled(s, NT_TEXTURE_FORMAT_RG16UI, 2, 2, 1, true);
+    add_sampled(s, NT_TEXTURE_FORMAT_RGBA16F, 2, 1, 1, false);
+    add_sampled(s, NT_TEXTURE_FORMAT_SRGB8, 2, 2, 1, false);
+    if (caps->has_astc || caps->has_etc2 || caps->has_bc7) {
+        nt_texture_format_t compressed = NT_TEXTURE_FORMAT_BC7_RGBA;
+        if (caps->has_astc) {
+            compressed = NT_TEXTURE_FORMAT_ASTC_4x4_RGBA;
+        } else if (caps->has_etc2) {
+            compressed = NT_TEXTURE_FORMAT_ETC2_RGBA8;
+        }
+        add_sampled(s, compressed, 4, 4, 1, false);
+    }
+    s->color8 = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8});
+    s->rt8 = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = s->color8});
+    if (caps->has_float_render_target) {
+        s->color16f = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 1, .format = NT_TEXTURE_FORMAT_RGBA16F});
+        s->rt16f = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = s->color16f});
+    }
+    s->depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_DEPTH24});
+    s->rt_depth = nt_gfx_make_render_target(&(nt_render_target_desc_t){.depth = s->depth});
+    s->float_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_float_program});
+    s->uint_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_uint_program});
+    s->vertex_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_vertex_program});
+    s->empty_vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
+    s->vbo = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_IMMUTABLE, .data = k_positions, .size = sizeof(k_positions)});
+    s->ibo = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_INDEX, .usage = NT_USAGE_IMMUTABLE, .data = k_indices, .size = sizeof(k_indices), .index_type = NT_INDEX_UINT16});
+    s->mesh_vi = nt_gfx_make_vertex_input(
+        &(nt_vertex_input_desc_t){.layout = {.attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 2}}, .attr_count = 1, .stride = 8}, .vertex_buffer = s->vbo, .index_buffer = s->ibo});
+}
+
+static void scene_destroy(scene_t *s) {
+    nt_gfx_destroy_vertex_input(s->mesh_vi);
+    nt_gfx_destroy_vertex_input(s->empty_vi);
+    nt_gfx_destroy_buffer(s->vbo);
+    nt_gfx_destroy_buffer(s->ibo);
+    nt_gfx_destroy_render_target(s->rt_depth);
+    nt_gfx_destroy_texture(s->depth);
+    if (s->rt16f.id != 0) {
+        nt_gfx_destroy_render_target(s->rt16f);
+        nt_gfx_destroy_texture(s->color16f);
+    }
+    nt_gfx_destroy_render_target(s->rt8);
+    nt_gfx_destroy_texture(s->color8);
+    for (uint32_t i = 0; i < s->sampled_count; i++) {
+        nt_gfx_destroy_texture(s->sampled[i].texture);
+    }
+}
+
+/* One frame's passes: three cleared targets, then the window samples every texture and draws the mesh. */
+static void scene_draw(const scene_t *s) {
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s->rt8, .clear_color = {64.0F / 255.0F, 128.0F / 255.0F, 191.0F / 255.0F, 1.0F}});
+    nt_gfx_end_pass();
+    if (s->rt16f.id != 0) {
+        nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s->rt16f, .clear_color = {1.5F, -0.0F, 65504.0F, 0x1p-24F}});
+        nt_gfx_end_pass();
+    }
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s->rt_depth, .clear_depth = 0.25F});
+    nt_gfx_end_pass();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.0F, 0.0F, 0.0F, 1.0F}, .clear_depth = 1.0F});
+    nt_gfx_bind_vertex_input(s->empty_vi);
+    for (uint32_t i = 0; i < s->sampled_count; i++) {
+        nt_gfx_bind_pipeline(s->sampled[i].uint_sampler ? s->uint_pip : s->float_pip);
+        const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("tex"), .texture = s->sampled[i].texture};
+        nt_gfx_apply_texture_bindings(&binding, 1);
+        nt_gfx_draw(0, 3);
+    }
+    nt_gfx_bind_pipeline(s->vertex_pip);
+    nt_gfx_bind_vertex_input(s->mesh_vi);
+    nt_gfx_draw_indexed(0, 3, 3);
+    nt_gfx_end_pass();
+}
+
+/* Handles of different kinds can be equal numbers: a record names its object by kind and handle. */
+static const nt_gfx_event_t *content(const nt_gfx_capture_view_t *v, nt_gfx_object_kind_t kind, uint32_t object, uint32_t nth) {
+    for (uint32_t i = 0; i < v->count; i++) {
+        const nt_gfx_event_t *e = &v->events[i];
+        if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == (uint8_t)kind && e->object == object && nth-- == 0) {
+            return e;
+        }
+    }
+    return NULL;
+}
+
+/* 1 when CAPTURED with exactly the expected bytes; -status otherwise; -100 for no record; -300 - n for n bytes;
+ * -10000 - 1000 * i - value for the first differing byte i. */
+static double verdict(const nt_gfx_event_t *e, const void *expected, uint32_t bytes) {
+    if (e == NULL) {
+        return -100.0;
+    }
+    if (e->data.content.status != NT_GFX_CONTENT_CAPTURED) {
+        return -(double)e->data.content.status;
+    }
+    if (expected == NULL) {
+        return e->data.content.payload.bytes == bytes ? 1.0 : -200.0;
+    }
+    if (e->data.content.payload.bytes != bytes) {
+        return -300.0 - e->data.content.payload.bytes;
+    }
+    for (uint32_t i = 0; i < bytes; i++) {
+        if (s_storage[e->data.content.payload.offset + i] != ((const uint8_t *)expected)[i]) {
+            return -10000.0 - (i * 1000.0) - s_storage[e->data.content.payload.offset + i];
+        }
+    }
+    return 1.0;
+}
+
+static void judge(const scene_t *s, const nt_gfx_capture_view_t *v) {
+    for (uint32_t i = 0; i < s->sampled_count; i++) {
+        s_values[i] = verdict(content(v, NT_GFX_OBJECT_TEXTURE, s->sampled[i].texture.id, 0), s->sampled[i].data, s->sampled[i].bytes);
+    }
+    uint8_t rgba8[64];
+    for (uint32_t i = 0; i < 16; i++) {
+        memcpy(rgba8 + ((size_t)i * 4U), (const uint8_t[4]){64, 128, 191, 255}, 4); /* the clear's k/255 values store exactly */
+    }
+    s_values[CONTENTS_RGBA8_PASS_END] = verdict(content(v, NT_GFX_OBJECT_TEXTURE, s->color8.id, 1), rgba8, sizeof(rgba8));
+    if (s->rt16f.id != 0) {
+        const uint16_t halves[8] = {0x3E00, 0x8000, 0x7BFF, 0x0001, 0x3E00, 0x8000, 0x7BFF, 0x0001};
+        s_values[CONTENTS_HALF_PASS_END] = verdict(content(v, NT_GFX_OBJECT_TEXTURE, s->color16f.id, 1), halves, sizeof(halves));
+    }
+    s_values[CONTENTS_DEPTH_PASS_END] = verdict(content(v, NT_GFX_OBJECT_TEXTURE, s->depth.id, 1), NULL, 0);
+    s_values[CONTENTS_VERTEX_BUFFER] = verdict(content(v, NT_GFX_OBJECT_BUFFER, s->vbo.id, 0), k_positions, sizeof(k_positions));
+    s_values[CONTENTS_INDEX_BUFFER] = verdict(content(v, NT_GFX_OBJECT_BUFFER, s->ibo.id, 0), k_indices, sizeof(k_indices));
+    const nt_gfx_event_t *window = content(v, NT_GFX_OBJECT_NONE, 0, 1); /* 0 is its stream-start record: the pass clears it */
+    s_values[CONTENTS_WINDOW_PASS_END] = verdict(window, NULL, window != NULL ? window->data.content.width * window->data.content.height * 4U : 0U);
+}
+#endif
+
+#if NT_GFX_CAPTURE_ENABLED
+/* In an open frame: makes the programs once; false while any still links. */
+static bool programs_ready(void) {
+    if (!s_made) {
+        s_float_program = make_program(k_vs_fullscreen, "precision mediump float; uniform sampler2D tex; out vec4 color; void main(){color=texture(tex,vec2(0.5));}");
+        s_uint_program =
+            make_program(k_vs_fullscreen, "precision mediump float; precision mediump usampler2D; uniform usampler2D tex; out vec4 color; void main(){color=vec4(texture(tex,vec2(0.5)))/65535.0;}");
+        s_vertex_program = make_program("layout(location=0) in vec2 pos; void main(){gl_Position=vec4(pos,0.0,1.0);}", "precision mediump float; out vec4 color; void main(){color=vec4(0.5);}");
+        s_made = true;
+    }
+    return nt_gfx_program_ready(s_float_program) && nt_gfx_program_ready(s_uint_program) && nt_gfx_program_ready(s_vertex_program);
+}
+
+#ifdef __EMSCRIPTEN__
+/* Synchronous: the context reports the loss at once, while its lost event is still queued. */
+EM_JS(void, contents_lose_context, (void), {
+    const loss = document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context');
+    if (loss) {
+        loss.loseContext();
+    }
+})
+#else
+static void contents_lose_context(void) {}
+#endif
+#endif
+
+/* A loss between recording and execution: the replay frame's reads report LOST, its texture's and its window's.
+ * Returns the texture status | the window pass-end status << 8. */
+NT_TEST_KEEPALIVE uint32_t nt_test_contents_lost_probe(void) {
+#if !NT_GFX_CAPTURE_ENABLED
+    return CONTENTS_NO_CAPTURE;
+#else
+    nt_gfx_begin_frame();
+    if (!programs_ready()) {
+        nt_gfx_end_frame();
+        return CONTENTS_NOT_READY;
+    }
+    static const uint8_t k_texels[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = k_texels});
+    const nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_float_program});
+    const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
+    nt_gfx_capture_replay_begin(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    nt_gfx_capture_replay_end();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
+    nt_gfx_bind_pipeline(pip);
+    nt_gfx_bind_vertex_input(vi);
+    const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("tex"), .texture = tex};
+    nt_gfx_apply_texture_bindings(&binding, 1);
+    nt_gfx_draw(0, 3);
+    nt_gfx_end_pass();
+    contents_lose_context();
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    const nt_gfx_capture_view_t view = nt_gfx_capture_read();
+    const nt_gfx_event_t *texture = content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0);
+    const nt_gfx_event_t *window = content(&view, NT_GFX_OBJECT_NONE, 0, 1);
+    nt_gfx_end_frame();
+    return (texture != NULL ? texture->data.content.status : 0xFFU) | ((window != NULL ? window->data.content.status : 0xFFU) << 8);
+#endif
+}
+
+NT_TEST_KEEPALIVE uint32_t nt_test_contents_probe(void) {
+    memset(s_values, 0, sizeof(s_values));
+#if !NT_GFX_CAPTURE_ENABLED
+    return CONTENTS_NO_CAPTURE;
+#else
+    nt_gfx_begin_frame();
+    if (!programs_ready()) {
+        nt_gfx_end_frame();
+        return CONTENTS_NOT_READY;
+    }
+    static scene_t s_scene;
+    scene_t *s = &s_scene;
+    memset(s, 0, sizeof(*s));
+    scene_make(s);
+    /* The same frame before, during and after a replay frame. */
+    static uint8_t s_pixels[2][WIN * WIN * 4];
+    scene_draw(s);
+    nt_gfx_end_frame();
+    const bool before = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, WIN, WIN, s_pixels[0], sizeof(s_pixels[0]));
+    nt_gfx_capture_replay_begin(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
+    nt_gfx_begin_frame();
+    nt_gfx_capture_replay_end();
+    scene_draw(s);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    const nt_gfx_capture_view_t view = nt_gfx_capture_read();
+    judge(s, &view);
+    scene_draw(s);
+    nt_gfx_end_frame();
+    const bool after = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, WIN, WIN, s_pixels[1], sizeof(s_pixels[1]));
+    s_values[CONTENTS_SAME_PIXELS] = before && after && memcmp(s_pixels[0], s_pixels[1], sizeof(s_pixels[0])) == 0 ? 1.0 : -1.0;
+    nt_gfx_begin_frame();
+    scene_destroy(s);
+    nt_gfx_end_frame();
+    return s->sampled_count;
+#endif
+}

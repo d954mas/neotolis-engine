@@ -183,10 +183,11 @@ static const struct {
     [NT_GFX_DOMAIN_VERTEX_TYPE] = FI_NAMES_("FLOAT", "HALF", "UINT8", "INT8", "UINT16", "INT16"),
     [NT_GFX_DOMAIN_CULL_MODE] = FI_NAMES_("NONE", "BACK", "FRONT"),
     [NT_GFX_DOMAIN_SAMPLER_CLASS] = FI_NAMES_("FLOAT", "SHADOW", "UINT"),
+    [NT_GFX_DOMAIN_CONTENT_STATUS] = FI_NAMES_("NONE", "CAPTURED", "SKIPPED_CLEARED", "UNSUPPORTED", "BUDGET", "LOST"),
 };
 #undef FI_NAMES_
 _Static_assert(NT_TEXTURE_FORMAT_RGB9E5 == 21 && NT_FILTER_LINEAR_MIPMAP_LINEAR == 5 && NT_WRAP_MIRRORED_REPEAT == 2 && NT_COMPARE_NEVER == 8 && NT_VERTEX_INT16 == 5 && NT_USAGE_STREAM == 2 &&
-                   NT_INDEX_UINT32 == 2 && NT_SHADER_FRAGMENT == 1,
+                   NT_INDEX_UINT32 == 2 && NT_SHADER_FRAGMENT == 1 && NT_GFX_CONTENT_LOST == 5,
                "frame inspector: an engine enum changed; update k_engine_enums");
 #if !defined(NT_PLATFORM_WEB)
 _Static_assert(NT_BUFFER_READBACK == 2, "frame inspector: a buffer type changed; update k_engine_enums");

@@ -29,7 +29,7 @@ if(NOT _skin_glsl_existing STREQUAL _skin_glsl_content)
 endif()
 
 # EXCLUDE_FROM_ALL: browser tests build this target explicitly; regular game builds omit its hooks.
-add_executable(browser_smoke EXCLUDE_FROM_ALL main.c shape_probe.c mesh_probe.c skeletal_bank_probe.c)
+add_executable(browser_smoke EXCLUDE_FROM_ALL main.c shape_probe.c mesh_probe.c skeletal_bank_probe.c contents_probe.c)
 target_link_libraries(browser_smoke PRIVATE
     nt_core nt_app nt_input nt_window nt_math nt_log nt_time nt_resource
     nt_material nt_shared nt_atlas

@@ -1214,16 +1214,17 @@ recorded frame finished) has a NULL pointer. The view retains its frame's counte
 
 A replay run is a series of consecutive recorded frames that also carry what replaying
 their requests needs beyond the records, starting with the source of every program they
-define. `nt_gfx_capture_replay_begin(storage, capacity)` makes every frame from the next
+define. `nt_gfx_capture_replay_begin(storage, capacity, points)` makes every frame from the next
 begin_frame a replay frame until `nt_gfx_capture_replay_end`, which makes the replay frame
 recording at the call the run's last (with none opened yet, the run records nothing and
 `storage` is free on return). The caller counts frames: for N frames it ends the run while
 the Nth records. A request asks for the next frame in a run too: a replay frame meets it,
 and one made in the run's last frame records the frame after it as a trace frame. Replay
 frames absorb continuous mode; after the run, continuous mode records trace frames again.
-Storage is bytes of any alignment. Begin asserts
-without capture capacity, with NULL storage, and while a run is active or its last frame
-records; end asserts without an active run.
+`points` selects the resource contents every frame of the run records (Resource contents) and
+is the view's `points` (`NONE` in a trace frame). Storage is bytes of any alignment. Begin asserts
+without capture capacity, with NULL storage, with `points` other than `STREAM_START` or
+`EVERY_PASS`, and while a run is active or its last frame records; end asserts without an active run.
 
 A run's frames share one payload in `storage`. It only grows, so a frame's references stay
 valid in every later frame of the run: bytes below a published view's `payload_bytes` never
@@ -1336,6 +1337,7 @@ the request-only fields 0.
 | SEGMENT_BEGIN, SEGMENT_POLL | `name` (hash) |
 | the four draws | `first`, `count`, `vertices`, `instances`, `vertex_input` (handle) |
 | CLEAR | `clear_color`, `clear_depth`, `color`, `depth` |
+| CONTENT | `payload` (the object's bytes, Resource contents), `status` (1 CAPTURED, 2 SKIPPED_CLEARED, 3 UNSUPPORTED, 4 BUDGET, 5 LOST), `width`, `height` (the window's extent; 0 for a texture or buffer) |
 | BACKEND | `args`, `values`, `bytes` |
 | SKIP with a call (`detail`: the skipped call) | its cache key: `glUseProgram` `program`; `glBindVertexArray` `vertex_array`; `glVertexAttribPointer` `vertex_array`, `buffer` (GL names), `offset`, `layout` (instance layout slot); `glBindBuffer` `buffer`; `glBindBufferRange` `slot`, `offset`, `size`; `glBindTexture` `texture`, `unit`; `glBindSampler` `sampler`, `unit` |
 
@@ -1386,6 +1388,74 @@ after a context loss. Uniform-block bindings are not recorded: a pass binds ever
 ends `CACHE` matches this state or one set earlier in the frame. Inherited
 layouts unavailable in existing CPU state are explicitly unknown. Capture
 never adds a GL-state mirror of its own or queries GL to reconstruct state.
+
+### Resource contents
+
+A replay frame also records resource contents: the bytes of every resource its stream reads, as at
+stream start, and with `NT_GFX_POINTS_EVERY_PASS` the attachments of every pass as the device
+produced them, before discard. `NT_GFX_POINTS_STREAM_START` records the first set only. Each read is
+one `CONTENT` operation; its GL calls link to it, and its own `link` names the point: 0 at stream
+start, the executing `nt_gfx_end_pass` request at a pass end. Every object the frame reads has one
+`CONTENT` record at stream start, so a document says what it holds and what it lacks.
+
+- **Stream start** is right before the stream executes, inside the execution range: every
+  immediate write (creates, `update_buffer`, `update_texture`) precedes it, and inside the
+  execution only pass attachments change. The set is marked while the frame records: the active
+  entries of every texture set, the vertex and index buffers of every bound vertex input, instance
+  buffers, the attachments of every pass target and the window color of every window pass. The
+  frame's first access decides: a pass that loads nothing (`load_color`/`load_depth` false) clears
+  the whole attachment, so one it accesses first is `SKIPPED_CLEARED`; anything else is read.
+  Marking is conservative: a bind without a draw reads a resource the frame did not need, never
+  the reverse. Frame storage is recorded from its staging, `[0, used)` of each stream with used
+  bytes, never read from the GPU. Records come in this order: frame storage, buffers, the window
+  color, textures.
+- **A pass end** records the target's color and depth textures, or the window color, before
+  `nt_gfx_backend_end_pass` applies the pass's discard. Whether the pass discards them is in the
+  PASS record the `END_PASS` closes.
+- **Layout.** A texture's payload holds all its levels back to back, as `nt_texture_desc_t.data`
+  takes them, rows bottom-up as GL stores them (unlike `nt_gfx_read_pixels`); depth is stored in its
+  GL upload type: DEPTH16 as `uint16`, DEPTH24 as normalized `uint32` (`GL_UNSIGNED_INT`), DEPTH32F
+  as `float`. A buffer's payload is the whole buffer; its definition names the size, as a texture's
+  names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
+  channel; on web the resolved image of a multisampled canvas), and the record's `width` and
+  `height` give its extent as the pass executed. Window depth is not recorded.
+- **Statuses.** `CAPTURED` holds the bytes. `SKIPPED_CLEARED` is the stream-start rule above.
+  `UNSUPPORTED`: the platform cannot read the format exactly, or the window has no pixels.
+  `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
+  zeros: only `CAPTURED` carries a payload reference.
+
+| Contents | native GL 3.3 | WebGL2 |
+|---|---|---|
+| buffers | `glGetBufferSubData` through `GL_COPY_READ_BUFFER` | the same (`getBufferSubData`) |
+| RGBA8, SRGB8_ALPHA8, RGB8, RG8, R8 | `glGetTexImage` | `readPixels` RGBA bytes per level, narrowed; sRGB bytes as stored |
+| RG16UI | `glGetTexImage` | `readPixels` `RGBA_INTEGER`, narrowed |
+| RGBA16F, RGBA32F | `glGetTexImage` | `readPixels` `FLOAT` with the float render cap, RGBA16F narrowed exactly (except NaN payload bits); `UNSUPPORTED` without it |
+| DEPTH16/24/32F | `glGetTexImage` in stored units | `UNSUPPORTED` |
+| SRGB8, RGB9E5 | `glGetTexImage` | `UNSUPPORTED` |
+| compressed | `glGetCompressedTexImage` when the driver keeps the blocks; `UNSUPPORTED` when it decompressed them (desktop ETC2, ASTC) | `UNSUPPORTED` |
+| window color | `glReadPixels` RGBA bytes | the same |
+
+- **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
+  not read again. `update_texture` and `update_buffer` invalidate it; so does every executed pass
+  for its attachments, and only that pass's own successful read without a discard renews them; a
+  context loss drops every entry; a texture made in a freed slot is another handle. Pass ends
+  always read the device. Equal bytes are stored once by the run's content-addressed payload, so
+  a static scene stores each pass result once.
+- **No record, no read.** When the records run out nothing more is read. Reads add records (one
+  operation and its calls per object), so a replay frame needs more `capture_capacity` than a
+  trace of the same frame.
+- **Budget.** Contents that do not fit leave out one by one; smaller ones after them may still
+  land. A GPU read reserves its bytes, 16-byte alignment and one index entry in the gap before it
+  reads (web typed-array views of the heap need aligned addresses); bytes equal to stored ones
+  then take the stored reference, so near the end of the storage a read may report `BUDGET` for
+  bytes the payload already holds. CPU bytes (sources, frame storage) are looked up first.
+- **Context loss.** A frame lost at its begin_frame marks nothing; its initial state shows
+  `context_lost`. A loss during the frame makes every later read `LOST`, and the read latches it
+  as `nt_gfx_read_pixels` does.
+- **Timing.** Reads are synchronous, so replay frames run slower than other frames and do not
+  represent timing. Their counters include the reads: `CONTENT` in `accepted[]`, their calls in
+  `gl[]`. Frame compare skips `CONTENT` operations, and the inspector counts their calls apart
+  from the game's groups. Builds without capture have no `CONTENT` operation and no read calls.
 
 ### Notes and markers
 
@@ -1491,9 +1561,9 @@ indices and links). A replay run's payload is a separate byte file the run's doc
 reference.
 
 ```text
-ntcapture 6
+ntcapture 7
 frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>
-payload series=<n> bytes=<n>
+payload series=<n> bytes=<n> points=<NONE|STREAM_START|EVERY_PASS>
 counter <name>=<n>                       (one line per nonzero counter)
 <index> <indent><KIND> op=<OP> [obj=<KIND>:<handle>] [result=<R>] [<detail>] [link=@<index>] <fields> [label="<text>"]
 <index> <indent>NOTE label="<text>"
@@ -1534,10 +1604,11 @@ counter <name>=<n>                       (one line per nonzero counter)
   hashed with `nt_hash32_str`. The parser reads either form: a quoted name sets the field to
   its `nt_hash32` and stays in the parsed strings, after the record strings, so a record
   string keeps its offset and a reader names the hash from the frame's own strings.
-- `payload series=` is the view's `series`, 0 outside a replay run. The parser rejects a
-  document whose `bytes=` is above 0 with `series` 0, or whose `series` is above its frame's
-  sequence.
-- A payload reference (`vertex_glsl`, `fragment_glsl`) prints as `<offset>+<bytes>:<hash>`:
+- `payload series=` is the view's `series`, 0 outside a replay run; `points=` is the view's
+  `points`, the contents the run records (`NONE` in a trace frame). The parser rejects a document
+  whose `bytes=` is above 0 with `series` 0, whose `series` is above its frame's sequence, or whose
+  `points` is `NONE` exactly when `series` is not 0.
+- A payload reference (`vertex_glsl`, `fragment_glsl`, a CONTENT's `payload`) prints as `<offset>+<bytes>:<hash>`:
   bytes `[offset, offset + bytes)` of the run's payload and their XXH64 as 16 lowercase hex
   digits. It is omitted when all zero; one that prints has `bytes` above 0 and ends inside
   `bytes=`. The text never holds payload bytes: who reads them checks the hash. Offsets are

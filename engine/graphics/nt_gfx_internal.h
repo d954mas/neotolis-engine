@@ -11,6 +11,15 @@ extern nt_gfx_device_info_t g_nt_gfx_device_info;
 
 // #region observation storage and owning-site counters
 #if NT_GFX_CAPTURE_ENABLED
+/* One texture, buffer or the window color in a replay run: how the frame first accesses it, and its last read. */
+typedef struct {
+    uint32_t mark_frame;          /* low bits of the frame_sequence of its first access; marks only in replay frames */
+    uint8_t clears;               /* that access is a pass clearing it whole */
+    uint32_t cached;              /* the handle payload holds the bytes of */
+    uint64_t series;              /* the run of payload; 0 = nothing cached */
+    nt_gfx_payload_ref_t payload; /* the bytes since the object's last write */
+} nt_gfx_content_entry_t;
+
 typedef struct {
     bool request_pending;   /* the next frame records */
     uint32_t marker_depth;  /* tracked in every frame, recorded or not */
@@ -19,15 +28,19 @@ typedef struct {
     char *strings;          /* the strings half that records, swapped with events */
     uint32_t capacity;
     uint32_t string_capacity;
-    nt_gfx_capture_view_t view; /* the recording frame, empty when none records; events and payload_bytes unset; series set in a replay frame */
-    nt_gfx_capture_view_t done; /* the last finished frame */
-    nt_gfx_event_t *call;       /* issued-call record being filled; NULL when not recording */
-    uint32_t link;              /* stamped on every reserved record: index + 1 of the open operation's OP record, or the executing command's */
-    uint8_t *payload;           /* the caller's storage of the current or last run */
-    uint32_t payload_capacity;  /* payload bytes up to the index, which grows down from there */
-    uint32_t payload_bytes;     /* the run's payload so far */
-    uint32_t index_count;       /* entries of the run's index */
-    uint64_t run;               /* sequence of the run's first frame while replay frames open; 0 otherwise */
+    nt_gfx_capture_view_t view;       /* the recording frame, empty when none records; events and payload_bytes unset; series set in a replay frame */
+    nt_gfx_capture_view_t done;       /* the last finished frame */
+    nt_gfx_event_t *call;             /* issued-call record being filled; NULL when not recording */
+    uint32_t link;                    /* stamped on every reserved record: index + 1 of the open operation's OP record, or the executing command's */
+    uint8_t *payload;                 /* the caller's storage of the current or last run */
+    uint32_t payload_capacity;        /* payload bytes up to the index, which grows down from there */
+    uint32_t payload_bytes;           /* the run's payload so far */
+    uint32_t index_count;             /* entries of the run's index */
+    uint64_t run;                     /* sequence of the run's first frame while replay frames open; 0 otherwise */
+    nt_gfx_points_t points;           /* the current or last run's */
+    nt_gfx_content_entry_t *textures; /* by slot, with buffers and window last: one allocation with capture capacity */
+    nt_gfx_content_entry_t *buffers;
+    nt_gfx_content_entry_t *window;
 } nt_gfx_capture_state_t;
 
 extern nt_gfx_capture_state_t g_nt_gfx_capture;
@@ -35,6 +48,15 @@ extern nt_gfx_capture_state_t g_nt_gfx_capture;
 
 #if NT_GFX_CAPTURE_ENABLED
 void nt_gfx_backend_capture_initial_state(void);
+/* Replay-frame content reads (see Frame observation, Resource contents). */
+/* Bytes a read of the texture needs in the payload gap; 0 = this platform or driver cannot read its storage exactly. */
+uint64_t nt_gfx_backend_texture_read_bytes(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels);
+/* Every level into out (16-byte aligned) in nt_texture_desc_t.data layout; returns the stored bytes, 0 on a context loss. */
+uint32_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, void *out);
+/* False on a context loss. */
+bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out);
+/* The window framebuffer's extent, as a window pass executing now targets it. */
+void nt_gfx_backend_window_extent(uint16_t *width, uint16_t *height);
 nt_gfx_event_t *nt_gfx_capture_reserve_recording(void);
 /* Zeroes the next record in place; the caller publishes it by advancing count.
  * NULL when not recording or full; a full array marks overflow, and nothing appends after it.

@@ -942,6 +942,12 @@ static const fi_call_t k_calls[NT_GFX_GL_COUNT] = {
     [NT_GFX_GL_glUseProgram] = FI_CALL_(FI_N_(PROGRAM)),
     [NT_GFX_GL_glVertexAttribPointer] = FI_CALL_(FI_U_, FI_U_, FI_E_, FI_D_(FI_DOMAIN_GL_BOOL), FI_U_, FI_U_),
     [NT_GFX_GL_glViewport] = FI_CALL_(FI_I_, FI_I_, FI_U_, FI_U_),
+    [NT_GFX_GL_glGetBufferSubData] = FI_CALL_(FI_E_, FI_U_, FI_U_, FI_P_),
+#if !defined(NT_PLATFORM_WEB)
+    [NT_GFX_GL_glGetCompressedTexImage] = FI_CALL_(FI_E_, FI_U_, FI_P_),
+    [NT_GFX_GL_glGetTexImage] = FI_CALL_(FI_E_, FI_U_, FI_E_, FI_E_, FI_P_),
+    [NT_GFX_GL_glGetTexLevelParameteriv] = FI_CALL_(FI_E_, FI_U_, FI_E_, FI_P_),
+#endif
 };
 #undef FI_MAKE_
 #undef FI_GEN_
@@ -1407,14 +1413,18 @@ static uint32_t contributions(const fi_frame_t *fr, uint32_t i, fi_query_t *q, u
         }
         break;
     }
-    case NT_GFX_EVENT_BACKEND:
+    case NT_GFX_EVENT_BACKEND: {
+        /* A content read's calls count under CONTENT, never in the game's groups. */
+        const bool content = op != FI_NONE && fr->view.events[op].operation == NT_GFX_OP_CONTENT;
         FI_ADD_(FI_Q_GL_CALL, e->detail, 0, 0);
         FI_ADD_(FI_Q_GL_ANY, 0, 0, 0);
         if (fi_is_draw_call(e->detail)) {
             FI_ADD_(FI_Q_DRAW_CALL, 0, 0, 0);
             FI_ADD_(FI_Q_GROUP, g, FI_METRIC_DRAW_CALLS, 0);
         }
-        FI_ADD_(FI_Q_GROUP, g, FI_METRIC_CALLS, 0);
+        if (!content) {
+            FI_ADD_(FI_Q_GROUP, g, FI_METRIC_CALLS, 0);
+        }
         if (op != FI_NONE) {
             FI_ADD_(FI_Q_OP_CALLS, fr->view.events[op].operation, 0, 0);
         }
@@ -1425,6 +1435,7 @@ static uint32_t contributions(const fi_frame_t *fr, uint32_t i, fi_query_t *q, u
             FI_ADD_(FI_Q_GROUP, g, FI_METRIC_BYTES, e->data.backend.bytes);
         }
         break;
+    }
     case NT_GFX_EVENT_SKIP:
         FI_ADD_(FI_Q_SKIP, 0, 0, 0);
         if (op != FI_NONE) {
@@ -2184,7 +2195,8 @@ typedef struct {
     uint32_t *calls;
 } side_t;
 
-static bool is_request(const nt_gfx_event_t *e) { return e->kind == NT_GFX_EVENT_OP || e->kind == NT_GFX_EVENT_NOTE; }
+/* A replay frame's content reads are capture work, not requests: frames with other points still compare. */
+static bool is_request(const nt_gfx_event_t *e) { return (e->kind == NT_GFX_EVENT_OP && e->operation != NT_GFX_OP_CONTENT) || e->kind == NT_GFX_EVENT_NOTE; }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void side_build(side_t *s, const fi_frame_t *fr) {
