@@ -53,7 +53,6 @@ static double s_values[CONTENTS_COUNT];
 NT_TEST_KEEPALIVE double nt_test_contents_value(int index) { return index >= 0 && index < CONTENTS_COUNT ? s_values[index] : -1000.0; }
 
 #if NT_GFX_CAPTURE_ENABLED
-enum { WIN = 16 };
 
 enum { STORAGE = 32U << 20 }; /* the window color at a pass end is the canvas size */
 static uint8_t *s_storage;    /* made on the first probe: the app's other pages need no 32 MB */
@@ -93,7 +92,7 @@ typedef struct {
     nt_buffer_t vbo, ibo;
 } scene_t;
 
-static const float k_positions[6] = {-1.0F, -1.0F, 3.0F, -1.0F, -1.0F, 3.0F};
+static const float k_positions[6] = {-1.0F, -1.0F, 1.0F, -1.0F, -1.0F, 1.0F}; /* the lower-left half: a row flip shows */
 static const uint16_t k_indices[4] = {0, 1, 2, 0};
 
 static void fill(uint8_t *bytes, uint32_t n, uint32_t seed) {
@@ -229,7 +228,8 @@ static double verdict(const nt_gfx_event_t *e, const void *expected, uint32_t by
     return 1.0;
 }
 
-static void judge(const scene_t *s, const nt_gfx_capture_view_t *v) {
+/* window: the same scene's pixels as nt_gfx_read_pixels gives them, rows top-down. */
+static void judge(const scene_t *s, const nt_gfx_capture_view_t *v, const uint8_t *window) {
     for (uint32_t i = 0; i < s->sampled_count; i++) {
         s_values[i] = verdict(content(v, NT_GFX_OBJECT_TEXTURE, s->sampled[i].texture.id, 0), s->sampled[i].data, s->sampled[i].bytes);
     }
@@ -245,8 +245,15 @@ static void judge(const scene_t *s, const nt_gfx_capture_view_t *v) {
     s_values[CONTENTS_DEPTH_PASS_END] = verdict(content(v, NT_GFX_OBJECT_TEXTURE, s->depth.id, 1), NULL, 0);
     s_values[CONTENTS_VERTEX_BUFFER] = verdict(content(v, NT_GFX_OBJECT_BUFFER, s->vbo.id, 0), k_positions, sizeof(k_positions));
     s_values[CONTENTS_INDEX_BUFFER] = verdict(content(v, NT_GFX_OBJECT_BUFFER, s->ibo.id, 0), k_indices, sizeof(k_indices));
-    const nt_gfx_event_t *window = content(v, NT_GFX_OBJECT_NONE, 0, 1); /* 0 is its stream-start record: the pass clears it */
-    s_values[CONTENTS_WINDOW_PASS_END] = verdict(window, NULL, g_nt_window.fb_width * g_nt_window.fb_height * 4U);
+    const size_t row = (size_t)g_nt_window.fb_width * 4U;
+    const uint32_t rows = g_nt_window.fb_height;
+    uint8_t *bottom_up = (uint8_t *)malloc(row * rows);
+    for (uint32_t r = 0; r < rows; r++) {
+        memcpy(bottom_up + ((rows - 1U - r) * row), window + (r * row), row);
+    }
+    /* 1 is the pass-end record: the stream-start one is cleared */
+    s_values[CONTENTS_WINDOW_PASS_END] = verdict(content(v, NT_GFX_OBJECT_NONE, 0, 1), bottom_up, (uint32_t)(row * rows));
+    free(bottom_up);
 }
 #endif
 
@@ -329,10 +336,13 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_probe(void) {
     memset(s, 0, sizeof(*s));
     scene_make(s);
     /* The same frame before, during and after a replay frame. */
-    static uint8_t s_pixels[2][WIN * WIN * 4];
+    const int w = (int)g_nt_window.fb_width;
+    const int h = (int)g_nt_window.fb_height;
+    const uint32_t size = (uint32_t)w * (uint32_t)h * 4U;
+    uint8_t *pixels[2] = {(uint8_t *)malloc(size), (uint8_t *)malloc(size)};
     scene_draw(s);
     nt_gfx_end_frame();
-    const bool before = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, WIN, WIN, s_pixels[0], sizeof(s_pixels[0]));
+    const bool before = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, w, h, pixels[0], size);
     nt_gfx_capture_replay_begin(s_storage, STORAGE, NT_GFX_POINTS_EVERY_PASS);
     nt_gfx_begin_frame();
     nt_gfx_capture_replay_end();
@@ -340,11 +350,13 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_probe(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame();
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
-    judge(s, &view);
+    judge(s, &view, pixels[0]);
     scene_draw(s);
     nt_gfx_end_frame();
-    const bool after = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, WIN, WIN, s_pixels[1], sizeof(s_pixels[1]));
-    s_values[CONTENTS_SAME_PIXELS] = before && after && memcmp(s_pixels[0], s_pixels[1], sizeof(s_pixels[0])) == 0 ? 1.0 : -1.0;
+    const bool after = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, w, h, pixels[1], size);
+    s_values[CONTENTS_SAME_PIXELS] = before && after && memcmp(pixels[0], pixels[1], size) == 0 ? 1.0 : -1.0;
+    free(pixels[0]);
+    free(pixels[1]);
     nt_gfx_begin_frame();
     scene_destroy(s);
     nt_gfx_end_frame();
