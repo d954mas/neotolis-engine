@@ -32,25 +32,12 @@ static inline nt_gl_offset_t nt_gl_offset(uintptr_t bytes) { return (nt_gl_offse
 #define NT_GL_COUNT_(call) ((void)g_nt_gfx.counters.gl[call]++)
 
 /* One count per call with non-NULL data; NULL storage does not count. */
-static inline void nt_gl_count_buffer_upload(const void *data, uint64_t bytes) {
+static inline void nt_gl_count_upload(const void *data, uint64_t bytes, uint64_t *calls, uint64_t *sum) {
     if (data == NULL) {
         return;
     }
-    g_nt_gfx.counters.buffer_upload_calls++;
-    g_nt_gfx.counters.buffer_upload_bytes += bytes;
-#if NT_GFX_CAPTURE_ENABLED
-    if (g_nt_gfx_capture.call != NULL) {
-        g_nt_gfx_capture.call->data.backend.bytes = bytes;
-    }
-#endif
-}
-
-static inline void nt_gl_count_texture_upload(const void *data, uint64_t bytes) {
-    if (data == NULL) {
-        return;
-    }
-    g_nt_gfx.counters.texture_upload_calls++;
-    g_nt_gfx.counters.texture_upload_bytes += bytes;
+    (*calls)++;
+    *sum += bytes;
 #if NT_GFX_CAPTURE_ENABLED
     if (g_nt_gfx_capture.call != NULL) {
         g_nt_gfx_capture.call->data.backend.bytes = bytes;
@@ -61,6 +48,23 @@ static inline void nt_gl_count_texture_upload(const void *data, uint64_t bytes) 
 
 // #region recording (capture builds)
 #if NT_GFX_CAPTURE_ENABLED
+/* Issued-call records are filled in place: open reserves the next slot, commit publishes it. */
+static inline void nt_gfx_capture_open_call(nt_gfx_gl_call_t call) {
+    nt_gfx_event_t *event = nt_gfx_capture_reserve();
+    if (event == NULL) {
+        return;
+    }
+    event->kind = NT_GFX_EVENT_BACKEND;
+    event->operation = (uint8_t)NT_GFX_OP_STATE;
+    event->detail = (uint32_t)call;
+    g_nt_gfx_capture.call = event;
+}
+static inline void nt_gfx_capture_commit_call(void) {
+    if (g_nt_gfx_capture.call != NULL) {
+        g_nt_gfx_capture.view.count++;
+        g_nt_gfx_capture.call = NULL;
+    }
+}
 /* The put helpers run only while a call record is open: the NT_GL_* forms check once per call. */
 static inline void nt_gl_put_unsigned(uint64_t value) {
     nt_gfx_event_t *call = g_nt_gfx_capture.call;
@@ -85,19 +89,18 @@ static inline void nt_gl_put_names(GLsizei count, const GLuint *names) {
         nt_gl_put_unsigned(names[i]);
     }
 }
-static inline void nt_gl_close(void) { nt_gfx_capture_commit_call(); }
 static inline GLint nt_gl_close_int(GLint result) {
     if (g_nt_gfx_capture.call != NULL) {
         nt_gl_put_signed(result);
     }
-    nt_gl_close();
+    nt_gfx_capture_commit_call();
     return result;
 }
 static inline GLuint nt_gl_close_uint(GLuint result) {
     if (g_nt_gfx_capture.call != NULL) {
         nt_gl_put_unsigned(result);
     }
-    nt_gl_close();
+    nt_gfx_capture_commit_call();
     return result;
 }
 /* A returned mapping records as a presence bit. */
@@ -105,7 +108,7 @@ static inline void *nt_gl_close_pointer(void *result) {
     if (g_nt_gfx_capture.call != NULL) {
         nt_gl_put_pointer(result);
     }
-    nt_gl_close();
+    nt_gfx_capture_commit_call();
     return result;
 }
 
@@ -115,7 +118,7 @@ static inline GLsync nt_gl_close_sync(GLsync result) {
     if (g_nt_gfx_capture.call != NULL) {
         nt_gl_put_pointer(result);
     }
-    nt_gl_close();
+    nt_gfx_capture_commit_call();
     return result;
 }
 #endif
@@ -170,7 +173,7 @@ static inline void nt_gl_put_callback(nt_gl_callback_t callback) { nt_gl_put_uns
 #define NT_GL_RECORDING_() (g_nt_gfx_capture.call != NULL)
 #define NT_GL_ARGS_(...) (NT_GL_RECORDING_() ? (NT_GL_CAT(NT_GL_EACH_, NT_GL_NARGS(__VA_ARGS__))(__VA_ARGS__)) : (void)0)
 #define NT_GL_NAMES_(count, names) (NT_GL_RECORDING_() ? nt_gl_put_names((count), (names)) : (void)0)
-#define NT_GL_CLOSE_() nt_gl_close()
+#define NT_GL_CLOSE_() nt_gfx_capture_commit_call()
 #if defined(NT_PLATFORM_WEB)
 #define NT_GL_CLOSE_RESULT_(result) _Generic((result), GLboolean: nt_gl_close_uint, GLint: nt_gl_close_int, GLuint: nt_gl_close_uint)(result)
 #else
@@ -199,8 +202,12 @@ static inline void nt_gl_put_callback(nt_gl_callback_t callback) { nt_gl_put_uns
 #define NT_GL0(fn) (NT_GL_OPEN_(NT_GFX_GL_##fn), NT_GL_CLOSE_(), fn())
 #define NT_GL_RET(fn, ...) (NT_GL_OPEN_(NT_GFX_GL_##fn), NT_GL_ARGS_(__VA_ARGS__), NT_GL_CLOSE_RESULT_(fn(__VA_ARGS__)))
 #define NT_GL_RET0(fn) (NT_GL_OPEN_(NT_GFX_GL_##fn), NT_GL_CLOSE_RESULT_(fn()))
-#define NT_GL_BUFFER_UPLOAD(data, bytes, fn, ...) (NT_GL_OPEN_(NT_GFX_GL_##fn), nt_gl_count_buffer_upload((data), (bytes)), NT_GL_ARGS_(__VA_ARGS__), NT_GL_CLOSE_(), fn(__VA_ARGS__))
-#define NT_GL_TEXTURE_UPLOAD(data, bytes, fn, ...) (NT_GL_OPEN_(NT_GFX_GL_##fn), nt_gl_count_texture_upload((data), (bytes)), NT_GL_ARGS_(__VA_ARGS__), NT_GL_CLOSE_(), fn(__VA_ARGS__))
+#define NT_GL_BUFFER_UPLOAD(data, bytes, fn, ...)                                                                                                                                                      \
+    (NT_GL_OPEN_(NT_GFX_GL_##fn), nt_gl_count_upload((data), (bytes), &g_nt_gfx.counters.buffer_upload_calls, &g_nt_gfx.counters.buffer_upload_bytes), NT_GL_ARGS_(__VA_ARGS__), NT_GL_CLOSE_(),       \
+     fn(__VA_ARGS__))
+#define NT_GL_TEXTURE_UPLOAD(data, bytes, fn, ...)                                                                                                                                                     \
+    (NT_GL_OPEN_(NT_GFX_GL_##fn), nt_gl_count_upload((data), (bytes), &g_nt_gfx.counters.texture_upload_calls, &g_nt_gfx.counters.texture_upload_bytes), NT_GL_ARGS_(__VA_ARGS__), NT_GL_CLOSE_(),     \
+     fn(__VA_ARGS__))
 /* The count and every name must fit backend.args[12]; counts are constants at every site. */
 #define NT_GL_NAMES_FIT_(count)                                                                                                                                                                        \
     ((void)sizeof(struct {                                                                                                                                                                             \

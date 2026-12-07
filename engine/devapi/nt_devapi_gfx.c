@@ -99,10 +99,8 @@ static void store_frame(const nt_gfx_capture_view_t *view, uint32_t sim_frame, b
 
 static void note_sim_frame(uint64_t sequence) { s_ring.sim[sequence % NT_DEVAPI_GFX_SIM_FRAMES] = (sim_entry){sequence, g_nt_app.frame}; }
 
-static bool sim_known(uint64_t sequence) { return s_ring.sim[sequence % NT_DEVAPI_GFX_SIM_FRAMES].sequence == sequence; }
-
 static uint32_t sim_frame_of(uint64_t sequence) {
-    NT_ASSERT(sim_known(sequence) && "gfx recording: no sim frame noted for a stored frame");
+    NT_ASSERT(s_ring.sim[sequence % NT_DEVAPI_GFX_SIM_FRAMES].sequence == sequence && "gfx recording: no sim frame noted for a stored frame");
     return s_ring.sim[sequence % NT_DEVAPI_GFX_SIM_FRAMES].frame;
 }
 

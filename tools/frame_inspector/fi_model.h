@@ -105,9 +105,9 @@ typedef struct {
     uint32_t draws, merged, gl_draws;
 } fi_tally_t;
 
-/* Bytes uploaded into one buffer by issued calls, and the first operation that uploaded them. */
+/* Bytes uploaded into one buffer by issued calls. */
 typedef struct {
-    uint32_t object, first, calls;
+    uint32_t object, calls;
     uint64_t bytes;
 } fi_buffer_upload_t;
 

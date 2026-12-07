@@ -1090,7 +1090,7 @@ static bool gl_read_ok(void) {
         NT_LOG_ERROR("read: gl_error=0x%04X", (unsigned)error);
     }
     NT_ASSERT((error == GL_NO_ERROR || lost) && "read: GL error on a live context");
-    return error == GL_NO_ERROR && !lost;
+    return !lost; /* the assert leaves an error only on a lost context */
 }
 
 /* Raw GL readback, bottom-left origin. Y-flip to top-left is done once in

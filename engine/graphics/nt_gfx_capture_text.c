@@ -535,8 +535,6 @@ static void put_list(text_t *t, const char *key, const unsigned char *at, nt_gfx
     put(t, "]");
 }
 
-/* Zero scalars are omitted; an issued call's lists print exactly their counted elements, so a zero argument stays visible. */
-/* A nonzero integer field: unsigned, bool or signed. */
 /* A nonzero integer field: unsigned, bool or signed; each read at its own width. */
 static void put_integer(text_t *t, const field_t *f, const unsigned char *at) {
     if (f->type == NT_GFX_FIELD_I32) {
@@ -579,6 +577,7 @@ static void put_payload_ref(text_t *t, const nt_gfx_capture_view_t *view, const 
     }
 }
 
+/* Zero scalars are omitted; an issued call's lists print exactly their counted elements, so a zero argument stays visible. */
 static void put_fields(text_t *t, const nt_gfx_capture_view_t *view, const nt_gfx_event_t *e, shape_t shape) {
     const bool issued = issued_call(e);
     const unsigned char *base = (const unsigned char *)e;
@@ -633,7 +632,8 @@ static void put_fields(text_t *t, const nt_gfx_capture_view_t *view, const nt_gf
 }
 
 /* An issued call sets only the arguments it counts; other records count none. */
-static void assert_args_counted(const nt_gfx_event_t *e, bool issued) {
+static void assert_args_counted(const nt_gfx_event_t *e) {
+    const bool issued = issued_call(e);
     NT_ASSERT((issued || e->arg_count == 0) && "capture text: only issued calls count arguments");
     bool counted = true;
     for (uint32_t i = issued ? e->arg_count & 0x0FU : NT_COUNT_(e->data.backend.args); i < NT_COUNT_(e->data.backend.args); i++) {
@@ -739,7 +739,7 @@ static void put_record(text_t *t, const nt_gfx_capture_view_t *view, uint32_t in
     }
     const shape_t shape = record_shape(e);
     assert_data_in_shape(e, shape);
-    assert_args_counted(e, issued_call(e));
+    assert_args_counted(e);
     put(t, " op=%s", NT_TABLE_NAME_(s_operation_names, e->operation));
     if (e->object_kind != NT_GFX_OBJECT_NONE || e->object != 0) {
         put(t, " obj=%s:%" PRIu32, NT_TABLE_NAME_(s_object_names, e->object_kind), e->object);
@@ -784,9 +784,6 @@ static void put_counters(text_t *t, const nt_gfx_counters_t *c) {
 size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_t cap) {
     NT_ASSERT(view != NULL && (out != NULL || cap == 0));
     text_t t = {.out = out, .cap = cap, .len = 0};
-    if (cap > 0) {
-        out[0] = '\0';
-    }
     put(&t, "ntcapture 7\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32 "\n", view->counters.frame_sequence,
         NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);

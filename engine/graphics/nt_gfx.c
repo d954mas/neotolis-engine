@@ -442,22 +442,13 @@ void nt_gfx_marker_push(const char *name) {
     NT_ASSERT(name != NULL && "nt_gfx_marker_push: name is required");
     g_nt_gfx_capture.marker_depth++;
     const nt_gfx_capture_string_t label = capture_string(name);
-    nt_gfx_event_t *event = nt_gfx_capture_reserve();
-    if (event != NULL) {
-        event->note.kind = NT_GFX_EVENT_MARKER_PUSH;
-        event->note.label = label;
-        g_nt_gfx_capture.view.count++;
-    }
+    NT_GFX_RECORD(NT_GFX_EVENT_MARKER_PUSH, 0, event->note.label = label);
 }
 
 void nt_gfx_marker_pop(void) {
     NT_ASSERT(g_nt_gfx_capture.marker_depth > 0 && "nt_gfx_marker_pop: no open marker");
     g_nt_gfx_capture.marker_depth--;
-    nt_gfx_event_t *event = nt_gfx_capture_reserve();
-    if (event != NULL) {
-        event->kind = NT_GFX_EVENT_MARKER_POP;
-        g_nt_gfx_capture.view.count++;
-    }
+    NT_GFX_RECORD(NT_GFX_EVENT_MARKER_POP, 0, (void)0);
 }
 
 static uint32_t render_target_attachment_format(uint32_t rt_slot, int attachment) {
@@ -1425,7 +1416,6 @@ const uint8_t *nt_gfx_wait_readback(nt_buffer_t buf) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
 static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
     NT_ASSERT((s_gfx.render_state == NT_GFX_STATE_IDLE || s_gfx.render_state == NT_GFX_STATE_DRAWN) && "begin_pass: needs an open frame with no open pass");
-    NT_ASSERT(desc != NULL);
     NT_ASSERT((desc->target.id != 0 || !desc->discard_color) && "begin_pass: discarding the window color loses the presented frame");
     /* Bound state is pass-scoped: the pass clear touches draw state. */
     s_gfx.bound_pipeline = 0;
@@ -1466,16 +1456,16 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
 }
 
 void nt_gfx_begin_pass(const nt_pass_desc_t *desc) {
-    NT_GFX_BEGIN_REQUEST(
-        NT_GFX_OP_PASS, NT_GFX_OBJECT_NONE, 0, if (desc != NULL) {
-            event->data.pass.target = desc->target.id;
-            memcpy(event->data.pass.color, desc->clear_color, sizeof(event->data.pass.color));
-            event->data.pass.depth = desc->clear_depth;
-            event->data.pass.load_color = desc->load_color;
-            event->data.pass.load_depth = desc->load_depth;
-            event->data.pass.discard_color = desc->discard_color;
-            event->data.pass.discard_depth = desc->discard_depth;
-        });
+    NT_ASSERT(desc != NULL);
+    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_PASS, NT_GFX_OBJECT_NONE, 0, {
+        event->data.pass.target = desc->target.id;
+        memcpy(event->data.pass.color, desc->clear_color, sizeof(event->data.pass.color));
+        event->data.pass.depth = desc->clear_depth;
+        event->data.pass.load_color = desc->load_color;
+        event->data.pass.load_depth = desc->load_depth;
+        event->data.pass.discard_color = desc->discard_color;
+        event->data.pass.discard_depth = desc->discard_depth;
+    });
     NT_GFX_END(begin_pass(desc));
 }
 
@@ -1519,7 +1509,6 @@ void nt_gfx_clear(const nt_clear_desc_t *desc) {
 /* ---- Resource creation ---- */
 
 static nt_gfx_result_t make_shader(const nt_shader_desc_t *desc, nt_shader_t *out) {
-    NT_ASSERT(desc != NULL);
 
     if (g_nt_gfx.context_lost) {
         return NT_GFX_RESULT_CONTEXT_LOST;
@@ -1543,7 +1532,8 @@ static nt_gfx_result_t make_shader(const nt_shader_desc_t *desc, nt_shader_t *ou
 }
 
 nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc) {
-    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_CREATE, NT_GFX_OBJECT_SHADER, 0, if (desc != NULL) { event->data.shader.stage = (uint32_t)desc->type; });
+    NT_ASSERT(desc != NULL);
+    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_CREATE, NT_GFX_OBJECT_SHADER, 0, { event->data.shader.stage = (uint32_t)desc->type; });
     nt_shader_t result = {0};
     NT_GFX_END_OBJECT(make_shader(desc, &result), result.id);
     return result;
@@ -1656,7 +1646,6 @@ static void assert_layout_webgl2_rules(const nt_vertex_layout_t *layout) {
 static nt_gfx_result_t make_pipeline(const nt_pipeline_desc_t *desc, nt_pipeline_t *out) {
     /* Everything a caller controls is a developer error and traps. A lost context returns an
      * invalid handle the caller retries on a later frame; the backend create only fills a record. */
-    NT_ASSERT(desc != NULL);
     /* Context loss leaves programs without a GPU object, so without this every renderer
      * would trap on the program assert below. */
     if (g_nt_gfx.context_lost) {
@@ -1689,7 +1678,8 @@ static nt_gfx_result_t make_pipeline(const nt_pipeline_desc_t *desc, nt_pipeline
 }
 
 nt_pipeline_t nt_gfx_make_pipeline(const nt_pipeline_desc_t *desc) {
-    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_CREATE, NT_GFX_OBJECT_PIPELINE, 0, if (desc != NULL) { event->data.pipeline.program = desc->program.id; });
+    NT_ASSERT(desc != NULL);
+    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_CREATE, NT_GFX_OBJECT_PIPELINE, 0, { event->data.pipeline.program = desc->program.id; });
     nt_pipeline_t result = {0};
     NT_GFX_END_OBJECT(make_pipeline(desc, &result), result.id);
     return result;
@@ -1698,7 +1688,6 @@ nt_pipeline_t nt_gfx_make_pipeline(const nt_pipeline_desc_t *desc) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
 static nt_gfx_result_t make_vertex_input(const nt_vertex_input_desc_t *desc, nt_vertex_input_t *out) {
     /* Caller errors trap; only a lost context returns an invalid handle. */
-    NT_ASSERT(desc != NULL);
     if (g_nt_gfx.context_lost) {
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
@@ -1760,11 +1749,11 @@ static nt_gfx_result_t make_vertex_input(const nt_vertex_input_desc_t *desc, nt_
 }
 
 nt_vertex_input_t nt_gfx_make_vertex_input(const nt_vertex_input_desc_t *desc) {
-    NT_GFX_BEGIN_REQUEST(
-        NT_GFX_OP_CREATE, NT_GFX_OBJECT_VERTEX_INPUT, 0, if (desc != NULL) {
-            event->data.vertex_input.vertex_buffer = desc->vertex_buffer.id;
-            event->data.vertex_input.index_buffer = desc->index_buffer.id;
-        });
+    NT_ASSERT(desc != NULL);
+    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_CREATE, NT_GFX_OBJECT_VERTEX_INPUT, 0, {
+        event->data.vertex_input.vertex_buffer = desc->vertex_buffer.id;
+        event->data.vertex_input.index_buffer = desc->index_buffer.id;
+    });
     nt_vertex_input_t result = {0};
     NT_GFX_END_OBJECT(make_vertex_input(desc, &result), result.id);
     return result;
@@ -1826,7 +1815,6 @@ nt_instance_layout_t nt_gfx_make_instance_layout(const nt_vertex_layout_t *layou
 }
 
 static nt_gfx_result_t make_buffer(const nt_buffer_desc_t *desc, nt_buffer_t *out) {
-    NT_ASSERT(desc != NULL);
 #if !defined(NT_PLATFORM_WEB)
     NT_ASSERT((desc->type != NT_BUFFER_READBACK || desc->data == NULL) && "make_buffer: the GPU writes a readback buffer");
 #endif
@@ -1858,14 +1846,14 @@ static nt_gfx_result_t make_buffer(const nt_buffer_desc_t *desc, nt_buffer_t *ou
 }
 
 nt_buffer_t nt_gfx_make_buffer(const nt_buffer_desc_t *desc) {
-    NT_GFX_BEGIN_REQUEST(
-        NT_GFX_OP_CREATE, NT_GFX_OBJECT_BUFFER, 0, if (desc != NULL) {
-            event->data.buffer.size = desc->size;
-            event->data.buffer.type = (uint32_t)desc->type;
-            event->data.buffer.usage = (uint32_t)desc->usage;
-            event->data.buffer.index_type = desc->index_type;
-            event->data.buffer.data = desc->data != NULL;
-        });
+    NT_ASSERT(desc != NULL);
+    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_CREATE, NT_GFX_OBJECT_BUFFER, 0, {
+        event->data.buffer.size = desc->size;
+        event->data.buffer.type = (uint32_t)desc->type;
+        event->data.buffer.usage = (uint32_t)desc->usage;
+        event->data.buffer.index_type = desc->index_type;
+        event->data.buffer.data = desc->data != NULL;
+    });
     nt_buffer_t result = {0};
     NT_GFX_END_OBJECT(make_buffer(desc, &result), result.id);
     return result;
@@ -1892,7 +1880,6 @@ static bool texture_compressed_format_supported(nt_texture_format_t format) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t *out) {
-    NT_ASSERT(desc != NULL);
     /* First: a lost probe reports zero caps, so the caps asserts below would fire falsely. */
     if (g_nt_gfx.context_lost) {
         return NT_GFX_RESULT_CONTEXT_LOST;
@@ -2001,14 +1988,14 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
 }
 
 nt_texture_t nt_gfx_make_texture(const nt_texture_desc_t *desc) {
-    NT_GFX_BEGIN_REQUEST(
-        NT_GFX_OP_CREATE, NT_GFX_OBJECT_TEXTURE, 0, if (desc != NULL) {
-            event->data.texture.width = desc->width;
-            event->data.texture.height = desc->height;
-            event->data.texture.format = (uint32_t)desc->format;
-            event->data.texture.levels = desc->level_count;
-            event->data.texture.gen_mipmaps = desc->gen_mipmaps;
-        });
+    NT_ASSERT(desc != NULL);
+    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_CREATE, NT_GFX_OBJECT_TEXTURE, 0, {
+        event->data.texture.width = desc->width;
+        event->data.texture.height = desc->height;
+        event->data.texture.format = (uint32_t)desc->format;
+        event->data.texture.levels = desc->level_count;
+        event->data.texture.gen_mipmaps = desc->gen_mipmaps;
+    });
     nt_texture_t result = {0};
     NT_GFX_END_OBJECT(make_texture(desc, &result), result.id);
     return result;
@@ -2016,7 +2003,6 @@ nt_texture_t nt_gfx_make_texture(const nt_texture_desc_t *desc) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static nt_gfx_result_t make_render_target(const nt_render_target_desc_t *desc, nt_render_target_t *out) {
-    NT_ASSERT(desc != NULL);
     if (g_nt_gfx.context_lost) {
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
@@ -2064,11 +2050,11 @@ static nt_gfx_result_t make_render_target(const nt_render_target_desc_t *desc, n
 }
 
 nt_render_target_t nt_gfx_make_render_target(const nt_render_target_desc_t *desc) {
-    NT_GFX_BEGIN_REQUEST(
-        NT_GFX_OP_CREATE, NT_GFX_OBJECT_RENDER_TARGET, 0, if (desc != NULL) {
-            event->data.render_target.color = desc->color.id;
-            event->data.render_target.depth = desc->depth.id;
-        });
+    NT_ASSERT(desc != NULL);
+    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_CREATE, NT_GFX_OBJECT_RENDER_TARGET, 0, {
+        event->data.render_target.color = desc->color.id;
+        event->data.render_target.depth = desc->depth.id;
+    });
     nt_render_target_t result = {0};
     NT_GFX_END_OBJECT(make_render_target(desc, &result), result.id);
     return result;
@@ -2683,7 +2669,6 @@ _Static_assert(NT_FILTER_LINEAR_MIPMAP_LINEAR < 8 && NT_FILTER_LINEAR < 2 && NT_
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) — cache hit / miss / lazy-recreate paths
 static nt_gfx_result_t make_sampler(const nt_sampler_desc_t *desc, nt_sampler_t *out) {
-    NT_ASSERT(desc != NULL);
     /* Unsigned: nt_compare_func_t and nt_texture_filter_t are signed under the
      * MSVC ABI, where a negative cast would pass an upper-bound-only check. */
     NT_ASSERT((uint32_t)desc->mag_filter <= NT_FILTER_LINEAR && "sampler mag_filter must be NEAREST or LINEAR");
@@ -2725,11 +2710,11 @@ static nt_gfx_result_t make_sampler(const nt_sampler_desc_t *desc, nt_sampler_t 
 }
 
 nt_sampler_t nt_gfx_make_sampler(const nt_sampler_desc_t *desc) {
-    NT_GFX_BEGIN_REQUEST(
-        NT_GFX_OP_CREATE, NT_GFX_OBJECT_SAMPLER, 0, if (desc != NULL) {
-            const nt_sampler_desc_t normalized = sampler_normalize(desc);
-            capture_sampler_desc(event, &normalized);
-        });
+    NT_ASSERT(desc != NULL);
+    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_CREATE, NT_GFX_OBJECT_SAMPLER, 0, {
+        const nt_sampler_desc_t normalized = sampler_normalize(desc);
+        capture_sampler_desc(event, &normalized);
+    });
     nt_sampler_t result = {0};
     NT_GFX_END_OBJECT(make_sampler(desc, &result), result.id);
     return result;

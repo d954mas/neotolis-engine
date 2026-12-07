@@ -24,7 +24,7 @@ static void *fi_alloc(size_t count, size_t size) {
 static bool is_instanced(uint32_t op) { return op == NT_GFX_OP_DRAW_INSTANCED || op == NT_GFX_OP_DRAW_INDEXED_INSTANCED; }
 static bool is_indexed(uint32_t op) { return op == NT_GFX_OP_DRAW_INDEXED || op == NT_GFX_OP_DRAW_INDEXED_INSTANCED; }
 static bool is_gfx(const nt_gfx_event_t *e) { return e->kind <= NT_GFX_EVENT_ARGUMENT; }
-static bool in_execute(const fi_frame_t *fr, uint32_t i) { return fr->view.execute_end != 0 && i >= fr->view.execute_begin && i < fr->view.execute_end; }
+static bool in_execute(const fi_frame_t *fr, uint32_t i) { return i >= fr->view.execute_begin && i < fr->view.execute_end; }
 
 bool fi_is_draw(const nt_gfx_event_t *e) {
     return e->kind == NT_GFX_EVENT_OP &&
@@ -40,7 +40,7 @@ bool fi_is_draw_call(uint32_t call) {
 /* The OP a gfx record belongs to, or FI_NONE. */
 static uint32_t owner(const fi_frame_t *fr, uint32_t i) {
     const nt_gfx_event_t *e = &fr->view.events[i];
-    return is_gfx(e) && e->link != 0 && e->link - 1U < fr->view.count ? e->link - 1U : FI_NONE;
+    return is_gfx(e) && e->link != 0 ? e->link - 1U : FI_NONE; /* the parser keeps link on an earlier OP record */
 }
 
 /* The top-level operation a record belongs to, itself when it has no owner. */
@@ -75,13 +75,13 @@ static uint64_t definition_bytes(const nt_gfx_event_t *e) {
 const char *fi_node_name(fi_node_t node) {
     static const char *const k_names[FI_NODE_COUNT] = {
         "begin_frame: inherited state, finished links", "inherited state (snapshot)", "finished program links", "game calls", "end_frame: frame storage upload", "after end_frame", "frame"};
-    return node < FI_NODE_COUNT ? k_names[node] : "?";
+    return k_names[node];
 }
 
 const char *fi_break_name(fi_break_t brk) {
     static const char *const k_names[FI_BREAK_COUNT] = {
         "merged", "a command recorded between", "a different draw function", "the previous draw is instanced", "the range does not continue", "the summed count exceeds GLsizei"};
-    return brk < FI_BREAK_COUNT ? k_names[brk] : "?";
+    return k_names[brk];
 }
 
 static uint32_t table_size(uint32_t entries) {
@@ -161,7 +161,7 @@ void fi_file_load(fi_file_t *file, const char *name, char *text, size_t len) {
     file->len = len;
     /* Records are the lines that start with their index: a file of empty lines asks for no memory. A document's
      * strings never outgrow its text. */
-    uint32_t records = 1;
+    uint32_t records = 0;
     for (size_t i = 0; i < len; i++) {
         records += (i == 0 || text[i - 1] == '\n') && text[i] >= '0' && text[i] <= '9';
     }
@@ -194,9 +194,6 @@ void fi_file_load(fi_file_t *file, const char *name, char *text, size_t len) {
             string_used += r.view.string_bytes;
             index_lines(fr, text + at, text + at + r.next);
             index_frame(fr);
-        }
-        if (r.next == 0) {
-            break;
         }
         for (size_t i = 0; i < r.next; i++) {
             base_line += text[at + i] == '\n';
@@ -346,7 +343,7 @@ static void assign_parents(fi_frame_t *fr, uint32_t *stack, uint32_t *slot, uint
     uint32_t remake = 0; /* frame storage buffers begin_frame still remakes after a restored context */
     for (uint32_t i = 0; i < n; i++) {
         const nt_gfx_event_t *e = &ev[i];
-        if (i == fr->view.execute_begin && fr->view.execute_end != 0) {
+        if (i == fr->view.execute_begin) {
             note = FI_NONE; /* end_frame's work belongs to no note */
         }
         uint32_t phase = FI_NODE_BASE + FI_NODE_CALLS;
@@ -371,7 +368,7 @@ static void assign_parents(fi_frame_t *fr, uint32_t *stack, uint32_t *slot, uint
             note = i;
             break;
         case NT_GFX_EVENT_NOTE_FIELD:
-            parent = note != FI_NONE && i > 0 && (ev[i - 1].kind == NT_GFX_EVENT_NOTE || ev[i - 1].kind == NT_GFX_EVENT_NOTE_FIELD) ? note : scope;
+            parent = note != FI_NONE ? note : scope; /* the parser keeps a field right after its note */
             break;
         default: {
             const bool op = e->kind == NT_GFX_EVENT_OP;
@@ -382,7 +379,7 @@ static void assign_parents(fi_frame_t *fr, uint32_t *stack, uint32_t *slot, uint
             if (op && e->link == 0 && e->operation == NT_GFX_OP_CONTEXT) {
                 remake = e->result == NT_GFX_RESULT_ACCEPTED ? NT_GFX_FRAME_STREAM_COUNT : 0U;
             }
-            if (owner(fr, i) != FI_NONE && owner(fr, i) < i) {
+            if (owner(fr, i) != FI_NONE) {
                 parent = owner(fr, i);
             } else if (op && (storage || e->operation == NT_GFX_OP_CONTEXT || e->operation == NT_GFX_OP_TIMER_DISJOINT)) {
                 parent = FI_NODE_BASE + FI_NODE_BEGIN_FRAME; /* only begin_frame restores, remakes and checks the timer */
@@ -489,7 +486,7 @@ uint32_t fi_parent(const fi_frame_t *frame, uint32_t id) {
 
 uint32_t fi_joined(const fi_frame_t *frame, uint32_t record) {
     const nt_gfx_event_t *e = &frame->view.events[record];
-    return fi_is_draw(e) && e->result == NT_GFX_RESULT_CACHE && e->detail > 0 && e->detail <= frame->view.count ? e->detail - 1U : FI_NONE;
+    return fi_is_draw(e) && e->result == NT_GFX_RESULT_CACHE && e->detail > 0 ? e->detail - 1U : FI_NONE;
 }
 
 uint32_t fi_gl_draw(const fi_frame_t *frame, uint32_t record) {
@@ -594,13 +591,13 @@ static void add_handle(handles_t *h, uint32_t kind, size_t at, const char *field
 
 static handles_t handles_of(const nt_gfx_event_t *e) {
     handles_t h = {0};
-    if (e->kind == NT_GFX_EVENT_NOTE_FIELD && e->field.type == NT_GFX_NOTE_HANDLE && e->field.value.handle.kind < FI_OBJECTS) {
+    if (e->kind == NT_GFX_EVENT_NOTE_FIELD && e->field.type == NT_GFX_NOTE_HANDLE) {
         add_handle(&h, e->field.value.handle.kind, offsetof(nt_gfx_event_t, field.value.handle.id), "value");
     }
     if (!is_gfx(e)) {
         return h;
     }
-    if (e->object_kind != 0 && e->object_kind < FI_OBJECTS) {
+    if (e->object_kind != 0) {
         add_handle(&h, e->object_kind, offsetof(nt_gfx_event_t, object), "obj");
     }
     const nt_gfx_capture_field_t *f = NULL;
@@ -796,7 +793,7 @@ static void index_aliases(fi_frame_t *fr) {
                 fr->alias_label[count - 1U] = "";
             }
         }
-        if (e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind != 0 && e->object_kind < FI_OBJECTS && e->object != 0) {
+        if (e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind != 0 && e->object != 0) {
             name_alias(fr, i, *alias_slot(fr, e->object_kind, e->object) - 1U);
         }
     }
@@ -819,13 +816,13 @@ static void index_handles(fi_frame_t *fr) {
         if (e->kind == NT_GFX_EVENT_BACKEND && e->data.backend.bytes > 0 && op != FI_NONE && fr->view.events[op].object_kind == NT_GFX_OBJECT_BUFFER && fr->view.events[op].object != 0) {
             const uint32_t k = *alias_slot(fr, NT_GFX_OBJECT_BUFFER, fr->view.events[op].object) - 1U; /* the op came first */
             if (upload[k] == 0) {
-                fr->buffer_upload[fr->buffer_upload_count++] = (fi_buffer_upload_t){.object = fr->view.events[op].object, .first = op};
+                fr->buffer_upload[fr->buffer_upload_count++] = (fi_buffer_upload_t){.object = fr->view.events[op].object};
                 upload[k] = fr->buffer_upload_count;
             }
             fr->buffer_upload[upload[k] - 1U].bytes += e->data.backend.bytes;
             fr->buffer_upload[upload[k] - 1U].calls++;
         }
-        if (!is_gfx(e) || e->object_kind == 0 || e->object_kind >= FI_OBJECTS || e->object == 0) {
+        if (!is_gfx(e) || e->object_kind == 0 || e->object == 0) {
             continue;
         }
         const uint32_t k = *alias_slot(fr, e->object_kind, e->object) - 1U;
@@ -966,14 +963,14 @@ static const fi_call_t k_calls[NT_GFX_GL_COUNT] = {
 #undef FI_N_
 
 fi_arg_t fi_call_arg(uint32_t call, uint32_t k) {
-    const fi_call_t *c = call < NT_GFX_GL_COUNT ? &k_calls[call] : &(fi_call_t){0};
+    const fi_call_t *c = &k_calls[call];
     if (k < c->count) {
         return c->args[k];
     }
     return c->repeat && c->count > 0 ? c->args[c->count - 1U] : (fi_arg_t){FI_ARG_PLAIN, 0};
 }
 
-static bool creates_names(uint32_t call) { return call < NT_GFX_GL_COUNT && k_calls[call].creates; }
+static bool creates_names(uint32_t call) { return k_calls[call].creates; }
 // #endregion
 
 // #region gl names
@@ -986,7 +983,7 @@ static uint8_t gl_kind_of(uint32_t kind) {
                                              [NT_GFX_OBJECT_SAMPLER] = NT_GFX_GL_OBJECT_SAMPLER,
                                              [NT_GFX_OBJECT_VERTEX_INPUT] = NT_GFX_GL_OBJECT_VERTEX_ARRAY,
                                              [NT_GFX_OBJECT_RENDER_TARGET] = NT_GFX_GL_OBJECT_FRAMEBUFFER};
-    return kind < FI_OBJECTS ? k_gl[kind] : (uint8_t)NT_GFX_GL_OBJECT_NONE;
+    return k_gl[kind];
 }
 
 /* The GL names a record holds: its GL_NAME fields, then an issued call's name arguments. */
@@ -1082,7 +1079,7 @@ static void learn_definition(gl_owners_t *o, const nt_gfx_event_t *e, const nt_g
         return;
     }
     const uint32_t v = backend_of(e);
-    if (e->operation != NT_GFX_OP_CREATE || e->object_kind >= FI_OBJECTS || e->object == 0) {
+    if (e->operation != NT_GFX_OP_CREATE || e->object == 0) {
         return;
     }
     if (e->object_kind == NT_GFX_OBJECT_SHADER || e->object_kind == NT_GFX_OBJECT_SAMPLER) { /* backend_of: their GL name */
@@ -1111,7 +1108,7 @@ static gl_owner_t created_owner(const fi_frame_t *fr, uint32_t i, uint8_t gl, ui
             }
         }
     }
-    const bool restore = op != FI_NONE && ev[op].kind == NT_GFX_EVENT_OP && ev[op].operation == NT_GFX_OP_CONTEXT;
+    const bool restore = op != FI_NONE && ev[op].operation == NT_GFX_OP_CONTEXT;
     return (gl_owner_t){.owner = restore && gl == NT_GFX_GL_OBJECT_VERTEX_ARRAY ? FI_GL_UPLOAD_VAO : FI_GL_UNKNOWN};
 }
 
@@ -1323,7 +1320,7 @@ static void check_merges(fi_frame_t *fr) {
     uint64_t chain_count = 0;
     for (uint32_t i = 0; i < fr->view.count; i++) {
         const nt_gfx_event_t *e = &ev[i];
-        const bool mergeable = e->kind == NT_GFX_EVENT_OP && e->link == 0 && (e->operation == NT_GFX_OP_DRAW || e->operation == NT_GFX_OP_DRAW_INDEXED);
+        const bool mergeable = e->link == 0 && fi_is_mergeable_draw(e);
         if (!mergeable || (e->result != NT_GFX_RESULT_ACCEPTED && e->result != NT_GFX_RESULT_CACHE)) {
             if (records_command(e, timing)) {
                 last = i;
@@ -1383,7 +1380,7 @@ static uint32_t contributions(const fi_frame_t *fr, uint32_t i, fi_query_t *q, u
     } while (0)
     switch (e->kind) {
     case NT_GFX_EVENT_OP: {
-        const uint32_t result = e->result < FI_RESULTS ? e->result : NT_GFX_RESULT_UNKNOWN;
+        const uint32_t result = e->result;
         FI_ADD_(FI_Q_OP, e->operation, result, 0);
         FI_ADD_(FI_Q_OP_ANY, e->operation, 0, 0);
         if (e->link != 0) {
@@ -1409,7 +1406,7 @@ static uint32_t contributions(const fi_frame_t *fr, uint32_t i, fi_query_t *q, u
                 FI_ADD_(FI_Q_BREAK, fr->brk[i], 0, 0);
             }
         }
-        if (e->operation == NT_GFX_OP_DESTROY && result == NT_GFX_RESULT_ACCEPTED && e->object_kind < FI_OBJECTS) {
+        if (e->operation == NT_GFX_OP_DESTROY && result == NT_GFX_RESULT_ACCEPTED) {
             const nt_gfx_event_t *def = fr->def[i] != FI_NONE ? &fr->view.events[fr->def[i]] : NULL;
             FI_ADD_(FI_Q_RESOURCE, e->object_kind, FI_RES_DESTROYED, def != NULL && backend_of(def) != 0 ? definition_bytes(def) : 0); /* a husk held nothing */
         }
@@ -1448,8 +1445,8 @@ static uint32_t contributions(const fi_frame_t *fr, uint32_t i, fi_query_t *q, u
         }
         break;
     case NT_GFX_EVENT_DEFINITION:
-        if (e->operation == NT_GFX_OP_CREATE && e->object_kind != NT_GFX_OBJECT_NONE && e->object_kind < FI_OBJECTS) { /* ATTRIBUTE records name their object too */
-            if (fr->parent[i] == FI_NODE_BASE + FI_NODE_SNAPSHOT && backend_of(e) != 0) {                              /* a husk defines backend 0 */
+        if (e->operation == NT_GFX_OP_CREATE && e->object_kind != NT_GFX_OBJECT_NONE) {   /* ATTRIBUTE records name their object too */
+            if (fr->parent[i] == FI_NODE_BASE + FI_NODE_SNAPSHOT && backend_of(e) != 0) { /* a husk defines backend 0 */
                 FI_ADD_(FI_Q_RESOURCE, e->object_kind, FI_RES_LIVE, definition_bytes(e));
             } else if (op != FI_NONE && fr->view.events[op].operation == NT_GFX_OP_CREATE) {
                 FI_ADD_(FI_Q_RESOURCE, e->object_kind, FI_RES_CREATED, definition_bytes(e));
@@ -1919,7 +1916,7 @@ void fi_state_at(const fi_frame_t *frame, uint32_t at, fi_state_view_t *out) {
      * compares with the draw it sits on. Operations recorded at end_frame (the upload) top at execute_begin or later. */
     const uint8_t result = frame->view.events[request].result; /* a request that failed never reached the stream */
     const bool silent = gl_anchor == request && streamed(&frame->view.events[request]) && (result == NT_GFX_RESULT_ACCEPTED || result == NT_GFX_RESULT_CACHE) && !in_execute(frame, out->gl_at);
-    const bool executes = silent && frame->view.execute_begin > 0 && frame->view.execute_end != 0;
+    const bool executes = silent && frame->view.execute_begin > 0;
     uint32_t point = executes ? frame->view.execute_begin - 1U : FI_NONE; /* nothing issued before it: after the game's calls */
     for (uint32_t i = frame->view.execute_begin; executes && i < frame->view.execute_end; i++) {
         const uint32_t top = top_request(frame, i);
@@ -2622,14 +2619,6 @@ static bool align(emit_t *o, int32_t n, int32_t m, int32_t *trace) {
     return aligned;
 }
 
-static uint32_t key_hash(const char *key) {
-    uint32_t h = 2166136261U;
-    for (const char *c = key; *c != '\0'; c++) {
-        h = (h ^ (uint8_t)*c) * 16777619U;
-    }
-    return h;
-}
-
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void fi_diff(const fi_frame_t *a, const fi_frame_t *b, fi_diff_t *out) {
     side_t sa;
@@ -2640,7 +2629,7 @@ void fi_diff(const fi_frame_t *a, const fi_frame_t *b, fi_diff_t *out) {
     const uint32_t slots = table_size(a->group_count);
     uint32_t *slot = (uint32_t *)fi_alloc(slots, sizeof(uint32_t));
     for (uint32_t g = 0; g < a->group_count; g++) {
-        uint32_t h = key_hash(a->group_key[g]);
+        uint32_t h = string_hash(a->group_key[g]);
         while (slot[h & (slots - 1U)] != 0) {
             h++;
         }
@@ -2654,7 +2643,7 @@ void fi_diff(const fi_frame_t *a, const fi_frame_t *b, fi_diff_t *out) {
     for (uint32_t g = 0; g < b->group_count; g++) {
         const uint32_t m = sb.start[g + 1U] - sb.start[g];
         uint32_t found = FI_NONE;
-        for (uint32_t h = key_hash(b->group_key[g]); slot[h & (slots - 1U)] != 0 && found == FI_NONE; h++) {
+        for (uint32_t h = string_hash(b->group_key[g]); slot[h & (slots - 1U)] != 0 && found == FI_NONE; h++) {
             const uint32_t k = slot[h & (slots - 1U)] - 1U;
             found = same_group(a, k, b, g) ? k : FI_NONE;
         }

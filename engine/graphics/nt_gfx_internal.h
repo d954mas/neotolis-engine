@@ -61,25 +61,6 @@ nt_gfx_event_t *nt_gfx_capture_reserve_recording(void);
  * NULL when not recording or full; a full array marks overflow, and nothing appends after it.
  * Only the recording test is inline: every GL call of an unrecorded frame pays one branch. */
 static inline nt_gfx_event_t *nt_gfx_capture_reserve(void) { return g_nt_gfx.capture_recording ? nt_gfx_capture_reserve_recording() : NULL; }
-/* Issued-call records are filled in place: open reserves the next slot, commit publishes it. */
-static inline void nt_gfx_capture_open_call(nt_gfx_gl_call_t call) {
-    nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
-    capture->call = NULL;
-    nt_gfx_event_t *event = nt_gfx_capture_reserve();
-    if (event == NULL) {
-        return;
-    }
-    event->kind = NT_GFX_EVENT_BACKEND;
-    event->operation = (uint8_t)NT_GFX_OP_STATE;
-    event->detail = (uint32_t)call;
-    capture->call = event;
-}
-static inline void nt_gfx_capture_commit_call(void) {
-    if (g_nt_gfx_capture.call != NULL) {
-        g_nt_gfx_capture.view.count++;
-        g_nt_gfx_capture.call = NULL;
-    }
-}
 /* Arguments and record construction disappear entirely in capture-OFF builds. */
 #define NT_GFX_RECORD(event_kind, event_operation, ...)                                                                                                                                                \
     do {                                                                                                                                                                                               \

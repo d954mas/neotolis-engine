@@ -213,7 +213,7 @@ typedef enum { CMP_TITLE, CMP_NUMBER_HEAD, CMP_NUMBER, CMP_DIFF_HEAD, CMP_GROUP,
 typedef struct {
     uint8_t kind; /* cmp_kind_t */
     uint32_t a;   /* title: section (FI_SECTION_GL + 1: groups); number: its index; group, full, same, shift: the group; diff: its row */
-    uint32_t b;   /* same, shift: the run's first row */
+    uint32_t b;   /* shift: the run's first row */
     uint32_t n;   /* same: the run's rows; shift: its changed requests */
 } cmp_row_t;
 
@@ -1274,7 +1274,7 @@ static void declare_frame_table(void) {
                 CELL_(k_w[0]) { textf(style, "%u%s", k + 1U, f == s.base_file && k == s.base_frame ? " A" : ""); }
                 CELL_(k_w[1]) { textf(style, "%llu", (unsigned long long)fr->view.counters.frame_sequence); }
                 if (!frame_ok(fr)) {
-                    textf(&k_bad, "rejected: %s", fr->error != NULL ? fr->error : "?");
+                    textf(&k_bad, "rejected: %s", fr->error);
                 } else {
                     CELL_(k_w[2]) { textf(style, "%llu", (unsigned long long)fr->summary.draw_calls.n); }
                     CELL_(k_w[3]) { textf(style, "%llu", (unsigned long long)fr->summary.vertices.n); }
@@ -1565,7 +1565,7 @@ static void declare_raw(const fi_frame_t *fr, uint32_t id) {
     section("Record as captured");
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}}}) { text(buf, &k_wrap); }
     const nt_gfx_event_t *e = &fr->view.events[id];
-    if (e->kind <= NT_GFX_EVENT_ARGUMENT && e->object_kind != 0 && e->object_kind < FI_OBJECTS && e->object != 0) {
+    if (e->kind <= NT_GFX_EVENT_ARGUMENT && e->object_kind != 0 && e->object != 0) {
         char alias[FI_ALIAS_LEN];
         fi_alias_text(fr, e->object_kind, e->object, alias, sizeof(alias));
         textf(&k_dim, "obj %u is %s", e->object, alias);
@@ -1717,7 +1717,7 @@ static const nt_ui_label_style_t *row_style(const fi_frame_t *fr, uint32_t id) {
 
 static bool draws_pixels(const fi_frame_t *fr, uint32_t id) {
     const nt_gfx_event_t *e = &fr->view.events[id];
-    return id < fr->view.count && (fi_is_draw(e) || (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CLEAR));
+    return fi_is_draw(e) || (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CLEAR);
 }
 
 /* Where Enter or a double-click on a record goes: the draw it joined, else the record that broke its merge. */
@@ -2063,7 +2063,7 @@ static void card(fi_query_t q, const char *value, const char *label, const char 
 
 static void declare_card(const fi_frame_t *fr) {
     const fi_summary_t *sm = &fr->summary;
-    char detail[4][48];
+    char detail[3][48];
     char value[4][24];
     (void)snprintf(value[0], sizeof(value[0]), "%llu", (unsigned long long)sm->draw_calls.n);
     (void)snprintf(value[1], sizeof(value[1]), "%llu", (unsigned long long)sm->gl_any.n);
@@ -2072,12 +2072,11 @@ static void declare_card(const fi_frame_t *fr) {
     (void)snprintf(detail[0], sizeof(detail[0]), "%llu requests, %llu merged", (unsigned long long)sm->vertices.n, (unsigned long long)sm->merged.n);
     (void)snprintf(detail[1], sizeof(detail[1]), "%llu skipped by GL cache", (unsigned long long)sm->skips.n);
     (void)snprintf(detail[2], sizeof(detail[2]), "in %llu upload calls", (unsigned long long)sm->upload[2].n);
-    (void)snprintf(detail[3], sizeof(detail[3]), "drops and failed requests");
     ROW_(6) {
         card((fi_query_t){.kind = FI_Q_DRAW_CALL}, value[0], "GL draw calls", detail[0]);
         card((fi_query_t){.kind = FI_Q_GL_ANY}, value[1], "GL calls", detail[1]);
         card((fi_query_t){.kind = FI_Q_UPLOAD, .a = 2}, value[2], "uploaded", detail[2]);
-        card((fi_query_t){.kind = FI_Q_PROBLEM}, value[3], "problems", detail[3]);
+        card((fi_query_t){.kind = FI_Q_PROBLEM}, value[3], "problems", "drops and failed requests");
     }
 }
 
@@ -2509,7 +2508,7 @@ static void compare_rows(const fi_frame_t *a, const fi_frame_t *b) {
         for (uint32_t r = dg->first; s_cmp.open[g] != 0 && r < dg->first + dg->count;) {
             const fi_fold_t f = s_cmp.full[g] == 0 ? fi_fold(a, b, d, dg, r) : (fi_fold_t){.kind = FI_FOLD_NONE, .end = r + 1U, .count = 1};
             if (f.kind == FI_FOLD_SAME) {
-                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SAME, .a = g, .b = r, .n = f.count};
+                s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SAME, .a = g, .n = f.count};
             } else if (f.kind == FI_FOLD_SHIFT) {
                 s_cmp.rows[s_cmp.row_count++] = (cmp_row_t){.kind = CMP_SHIFT, .a = g, .b = r, .n = f.count};
             } else {
@@ -2929,7 +2928,6 @@ static void copy_selection(const fi_frame_t *fr) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void run_binding(const binding_t *b) {
     const fi_frame_t *fr = frame_sel();
-    const uint32_t sel = s.at.selected;
     uint32_t to = FI_NONE;
     switch ((action_t)b->action) {
     case ACT_BACK:
@@ -2957,10 +2955,10 @@ static void run_binding(const binding_t *b) {
         jump_to_op(s_keys.shift ? -1 : 1, (uint32_t)b->arg, b->arg == NT_GFX_OP_DRAW ? NT_GFX_OP_DRAW_INDEXED_INSTANCED : (uint32_t)b->arg);
         break;
     case ACT_PARENT:
-        to = sel != FI_NONE ? fi_parent(fr, sel) : FI_NONE;
+        to = fi_parent(fr, s.at.selected);
         break;
     case ACT_FOLLOW:
-        to = sel != FI_NONE ? follow_target(fr, sel) : FI_NONE;
+        to = follow_target(fr, s.at.selected);
         break;
     case ACT_CLEAR:
         clear_filters();
@@ -3203,7 +3201,7 @@ static void declare_ui(void) {
                 CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}}) { declare_frames(); }
             } else if (!frame_ok(frame_sel())) {
                 const fi_frame_t *fr = frame_sel();
-                textf(&k_bad, "frame rejected: %s at line %u:%u", fr->error != NULL ? fr->error : "?", fr->error_line, fr->error_col);
+                textf(&k_bad, "frame rejected: %s at line %u:%u", fr->error, fr->error_line, fr->error_col);
             } else if (s.at.page == PAGE_COMMANDS) {
                 declare_tree();
                 id_scope(nt_ui_id("panel"));
@@ -3270,9 +3268,11 @@ static void frame(void) {
     s.frame_start = s.at;
     nt_input_poll();
     read_keys();
+    const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 1600);
+    const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 900);
     if (s_monkey.on) {
         monkey_frame_time();
-        monkey_input(s.fb_w > 0.0F ? s.fb_w : 1600.0F, (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 900));
+        monkey_input(fb_w, fb_h);
     }
     nt_arena_reset(&g_nt_mem_scratch);
     nt_resource_step();
@@ -3281,8 +3281,6 @@ static void frame(void) {
     if (s.dirty) {
         rebuild_rows(); /* keys move over the rows the last frame's clicks left */
     }
-    const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 1600);
-    const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 900);
     s.fb_w = fb_w;
     const nt_ui_scale_t scale = nt_ui_compute_scale(&(nt_ui_scale_desc_t){.ref_w = fb_w, .ref_h = fb_h, .mode = NT_UI_SCALE_EXPAND}, fb_w, fb_h);
     const nt_ui_scale_ortho_t ortho = nt_ui_scale_ortho(&scale);
@@ -3303,7 +3301,7 @@ static void frame(void) {
 
     const nt_material_info_t *sprite = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *txt = nt_material_get_info(s_text_material);
-    const bool can_render = s_bound_atlas && s_bound_font && sprite != NULL && nt_gfx_program_ready(sprite->program) && txt != NULL && nt_gfx_program_ready(txt->program);
+    const bool can_render = s_bound_atlas && s_bound_font && nt_gfx_program_ready(sprite->program) && nt_gfx_program_ready(txt->program);
     /* The wheel over the tracks (last frame's layout) belongs to the frame axis: the UI gets the pointer without it. */
     nt_pointer_t pointer = *frame_pointer();
     const nt_ui_bbox_t tracks = nt_ui_get_bbox(s_ctx, CLAY_ID("tracks").id);
@@ -3559,9 +3557,7 @@ int main(int argc, char *argv[]) {
     ui.state_slots = 2048U;
     const size_t arena = nt_ui_min_arena_size(&ui);
     s_ui_arena = malloc(arena);
-    NT_ASSERT(s_ui_arena != NULL && ((uintptr_t)s_ui_arena % NT_UI_ARENA_ALIGN) == 0);
-    s_ctx = nt_ui_create_context(s_ui_arena, arena, &ui);
-    NT_ASSERT(s_ctx != NULL);
+    s_ctx = nt_ui_create_context(s_ui_arena, arena, &ui); /* asserts a missing or misaligned arena */
 
     /* The pack sits next to the executable, so the inspector opens files from any directory. */
     char pack[1024];

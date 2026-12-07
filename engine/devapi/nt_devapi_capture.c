@@ -42,7 +42,8 @@ static capture_ctx s_capture;
 
 // #region reply producer
 /* Fused alpha-strip + box-average: rgba8 src -> RGB dst, dst dims = w/factor x h/factor.
-   factor==1 is a plain strip (1x1 box). Integer-only, no heap. */
+   factor==1 is a plain strip (1x1 box). Integer-only, no heap. dst may be src: output pixel k ends
+   at byte 3k+3, and every later pixel reads from byte 4(k+1) on. */
 static void strip_and_box(const uint8_t *src, uint32_t w, uint32_t h, uint32_t factor, uint8_t *dst) {
     uint32_t ow = w / factor;
     uint32_t oh = h / factor;
@@ -108,24 +109,18 @@ static bool capture_produce(const capture_ctx *c, cJSON *result) {
     }
 
     uint32_t rgb_len = out_w * out_h * 3U;
-    uint8_t *rgb = (uint8_t *)malloc((size_t)rgb_len);
-    if (rgb == NULL) {
-        free(rgba);
-        return false;
-    }
-    strip_and_box(rgba, c->w, c->h, c->factor, rgb);
-    free(rgba);
+    strip_and_box(rgba, c->w, c->h, c->factor, rgba);
 
     /* PNG is bounded by the raw RGB size + a small header overhead in the worst (uncompressible) case;
        size the encode buffer generously and let fpng's own cap-check fail-early if it overruns. */
     uint32_t png_cap = rgb_len + (rgb_len / 2U) + 1024U;
     uint8_t *png = (uint8_t *)malloc((size_t)png_cap);
     if (png == NULL) {
-        free(rgb);
+        free(rgba);
         return false;
     }
-    uint32_t png_len = nt_fpng_encode_rgb(rgb, out_w, out_h, png, png_cap);
-    free(rgb);
+    uint32_t png_len = nt_fpng_encode_rgb(rgba, out_w, out_h, png, png_cap);
+    free(rgba);
     if (png_len == 0U) {
         free(png);
         return false;
@@ -181,16 +176,11 @@ static bool parse_scale(const cJSON *params, uint32_t *factor, nt_devapi_error *
     if (!cJSON_IsNumber(js)) {
         return nt_devapi_fail(err, who);
     }
-    double v = js->valuedouble;
-    if (v == 1.0) {
-        *factor = 1U;
-    } else if (v == 2.0) {
-        *factor = 2U;
-    } else if (v == 4.0) {
-        *factor = 4U;
-    } else {
+    const double v = js->valuedouble;
+    if (v != 1.0 && v != 2.0 && v != 4.0) {
         return nt_devapi_fail(err, who);
     }
+    *factor = (uint32_t)v;
     return true;
 }
 

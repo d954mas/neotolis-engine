@@ -617,8 +617,7 @@ const char *fi_result_word(const nt_gfx_event_t *e) {
         }
         return e->operation == NT_GFX_OP_CREATE ? "found" : "already set";
     }
-    const char *name = nt_gfx_result_name(e->result);
-    return name != NULL ? name : "?";
+    return nt_gfx_result_name(e->result);
 }
 // #endregion
 
@@ -1246,7 +1245,7 @@ static void cmd_frames(const fi_session_t *q, fi_out_t *out) {
             const fi_frame_t *fr = &file->frames[k];
             const char mark = f == q->file && k == q->frame ? '*' : ' ';
             if (fr->view.events == NULL) {
-                put(out, "%c %u rejected  # %s\n", mark, index, fr->error != NULL ? fr->error : "?");
+                put(out, "%c %u rejected  # %s\n", mark, index, fr->error);
                 continue;
             }
             const fi_summary_t *sm = &fr->summary;
@@ -1825,7 +1824,7 @@ bool fi_query(fi_session_t *session, const char *text, fi_out_t *out) {
     }
     const fi_frame_t *fr = &session->files[session->file].frames[session->frame];
     if (fr->view.events == NULL) {
-        put(out, "error: the frame's header was rejected: %s\n", fr->error != NULL ? fr->error : "?");
+        put(out, "error: the frame's header was rejected: %s\n", fr->error);
         return false;
     }
     if (strcmp(command, "summary") == 0) {
