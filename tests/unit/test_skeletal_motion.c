@@ -176,6 +176,15 @@ void test_advance_span_forward_reverse_multiwrap_and_boundaries(void) {
     assert_near_d(0.2, s.prev, 1e-15);
     assert_near_d(0.0, s.cur, 1e-15);
     assert_eq_i64(0, s.cycles);
+
+    /* Large cycle count within exact < 2^51 range preserves exact cycles and remainder. */
+    s = nt_skeletal_advance_span(0.0, 3.0, 4503599627370496.0, true); /* 2^52 = 1501199875790165 * 3 + 1 */
+    assert_eq_i64(1501199875790165LL, s.cycles);
+    assert_near_d(1.0, s.cur, 1e-12);
+
+    s = nt_skeletal_advance_span(0.0, 3.0, -4503599627370496.0, true); /* -2^52 = -1501199875790166 * 3 + 2 */
+    assert_eq_i64(-1501199875790166LL, s.cycles);
+    assert_near_d(2.0, s.cur, 1e-12);
 }
 // #endregion
 
@@ -213,6 +222,22 @@ void test_root_motion_curved_cycle_multiwrap_reverse_and_fps_invariance(void) {
     assert_rigid_exact_identity(nt_skeletal_root_motion_sample(NULL, 0.5));
     const nt_skeletal_time_span_t s_zero = nt_skeletal_advance_span(0.37, 1.0, 0.0, true);
     assert_rigid_exact_identity(nt_skeletal_root_motion_delta(&rm, &s_zero));
+    /* Empty zero-duration span returns identity even when rm->duration > 0. */
+    const nt_skeletal_time_span_t s_empty_zero_dur = nt_skeletal_advance_span(0.0, 0.0, 0.0, false);
+    assert_rigid_exact_identity(nt_skeletal_root_motion_delta(&rm, &s_empty_zero_dur));
+
+    /* Same-cycle delta subtracts before rotating: no FP32 cancellation at large offsets. */
+    const nt_skeletal_rigid_t far_samples[2] = {
+        make_yaw_rigid(1000000.0F, 0.0F, 0.0F, 45.0),
+        make_yaw_rigid(1000000.0F, 0.0F, 0.01F, 45.0),
+    };
+    const nt_skeletal_root_motion_t far_rm = {.duration = 1.0, .samples = far_samples, .sample_count = 2U, .flags = NT_SKELETAL_ROOT_XZ};
+    const nt_skeletal_time_span_t far_sp = nt_skeletal_advance_span(0.0, 1.0, 1.0, false);
+    const nt_skeletal_rigid_t far_delta = nt_skeletal_root_motion_delta(&far_rm, &far_sp);
+    const double expected_comp = 0.01 * sqrt(0.5);
+    assert_near_d(-expected_comp, (double)far_delta.t[0], 1e-5);
+    assert_near_d(0.0, (double)far_delta.t[1], 1e-5);
+    assert_near_d(expected_comp, (double)far_delta.t[2], 1e-5);
 
     /* FPS-independence: 60 small steps over 7.45 s == 1 single big step of 7.45 s! */
     nt_skeletal_rigid_t accum_small = {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
@@ -602,6 +627,7 @@ void test_bank_copies_root_motion_and_events_and_survives_unload_and_context_los
 }
 
 #if NT_SKELETAL_CHECKS && (NT_ASSERT_MODE == NT_ASSERT_FULL)
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_motion_and_bank_invalid_args_assert(void) {
     /* advance_span preconditions (duration == 0.0 is a valid static pose; prev == duration normalizes to 0 on loop) */
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, -0.1, 0.1, true));
@@ -610,6 +636,9 @@ void test_motion_and_bank_invalid_args_assert(void) {
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(1.1, 1.0, 0.1, true));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(1.1, 1.0, 0.1, false));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, 1.0, (double)NAN, true));
+    /* Cycles outside exact double integer range (< 2^51) must assert rather than silently drop phase/cycles. */
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, 3.0, 18014398509481984.0, true)); /* 2^54 / 3 > 2^51 */
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, 3.0, 72057594037927936.0, true)); /* 2^56 / 3 > 2^51 */
 
     /* root_motion_sample preconditions */
     const nt_skeletal_rigid_t two[2] = {

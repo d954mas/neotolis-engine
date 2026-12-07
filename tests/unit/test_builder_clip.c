@@ -1520,6 +1520,127 @@ void test_root_extraction_and_events_reject_invalid_opts(void) {
     nt_builder_free_rig(&rig);
     nt_builder_free_glb_scene(&scene);
 }
+
+static void write_const_root_glb(const char *path) {
+    /* Minimal GLB with one "Root" node and two constant LINEAR animations:
+     * "ConstTX" holds x=10 across [0, 1] s; "ConstRot" holds q and -q across [0, 1] s. */
+    const float bin_floats[] = {
+        0.0F,  1.0F,                                 /* times (offset 0, 8 bytes) */
+        10.0F, 0.0F,  0.0F, 10.0F,       0.0F, 0.0F, /* ConstTX values (offset 8, 24 bytes) */
+        0.0F,  0.5F,  0.0F, 0.8660254F,              /* ConstRot key 0 (offset 32, 32 bytes) */
+        0.0F,  -0.5F, 0.0F, -0.8660254F,             /* ConstRot key 1 (antipodal) */
+    };
+    static const char k_json[] = "{\"asset\":{\"version\":\"2.0\"},"
+                                 "\"nodes\":[{\"name\":\"Root\"}],"
+                                 "\"buffers\":[{\"byteLength\":64}],"
+                                 "\"bufferViews\":["
+                                 "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":8},"
+                                 "{\"buffer\":0,\"byteOffset\":8,\"byteLength\":24},"
+                                 "{\"buffer\":0,\"byteOffset\":32,\"byteLength\":32}],"
+                                 "\"accessors\":["
+                                 "{\"bufferView\":0,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\",\"min\":[0],\"max\":[1]},"
+                                 "{\"bufferView\":1,\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"},"
+                                 "{\"bufferView\":2,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"}],"
+                                 "\"animations\":["
+                                 "{\"name\":\"ConstTX\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"translation\"}}],"
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":1}]},"
+                                 "{\"name\":\"ConstRot\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"rotation\"}}],"
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":2}]}]}";
+    const uint32_t json_raw = (uint32_t)strlen(k_json);
+    const uint32_t json_pad = (json_raw + 3U) & ~3U;
+    const uint32_t bin_len = (uint32_t)sizeof(bin_floats);
+    const uint32_t total_len = 12U + 8U + json_pad + 8U + bin_len;
+
+    FILE *f = fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL(f);
+    const uint32_t hdr[3] = {0x46546C67U, 2U, total_len};
+    const uint32_t jhdr[2] = {json_pad, 0x4E4F534AU};
+    const uint32_t bhdr[2] = {bin_len, 0x004E4942U};
+    TEST_ASSERT_EQUAL_UINT64(3U, fwrite(hdr, sizeof(uint32_t), 3U, f));
+    TEST_ASSERT_EQUAL_UINT64(2U, fwrite(jhdr, sizeof(uint32_t), 2U, f));
+    TEST_ASSERT_EQUAL_UINT64(json_raw, fwrite(k_json, 1U, json_raw, f));
+    for (uint32_t i = json_raw; i < json_pad; ++i) {
+        TEST_ASSERT_NOT_EQUAL(EOF, fputc(' ', f));
+    }
+    TEST_ASSERT_EQUAL_UINT64(2U, fwrite(bhdr, sizeof(uint32_t), 2U, f));
+    TEST_ASSERT_EQUAL_UINT64(bin_len, fwrite(bin_floats, 1U, bin_len, f));
+    TEST_ASSERT_EQUAL(0, fclose(f));
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
+    const rigged_glb_opts_t rig_opts = {0};
+    rigged_glb_write(RIG_GLB, &rig_opts);
+    const char *const const_glb = "test_builder_clip_const_root.glb";
+    write_const_root_glb(const_glb);
+
+    nt_glb_scene_t rig_scene;
+    nt_glb_scene_t clip_scene;
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&rig_scene, RIG_GLB));
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&clip_scene, const_glb));
+    nt_builder_rig_t rig;
+    nt_builder_import_rig(&rig_scene, 0, &rig);
+
+    /* Perturb rest[0].q slightly within rig-import tolerance (|q|^2 - 1 = 4e-4 < 1e-3):
+     * translation-only root extraction must preserve rest[0].q bits untouched. */
+    nt_skeletal_trs_t *rest_copy = (nt_skeletal_trs_t *)malloc((size_t)rig.skeleton.joint_count * sizeof(*rest_copy));
+    TEST_ASSERT_NOT_NULL(rest_copy);
+    memcpy(rest_copy, rig.skeleton.rest, (size_t)rig.skeleton.joint_count * sizeof(*rest_copy));
+    rest_copy[0].q[0] = 0.0F;
+    rest_copy[0].q[1] = 0.0F;
+    rest_copy[0].q[2] = 0.0F;
+    rest_copy[0].q[3] = 1.0002F;
+    nt_builder_rig_t perturbed_rig = rig;
+    perturbed_rig.skeleton.rest = rest_copy;
+
+    (void)remove(PACK_PATH);
+    NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
+    const nt_builder_clip_opts_t tx_opts = {.root_extract = NT_SKELETAL_ROOT_TX};
+    const nt_builder_clip_opts_t rot_opts = {.root_extract = NT_SKELETAL_ROOT_ROT};
+    nt_builder_clip_report_t rep_tx = {0};
+    nt_builder_clip_report_t rep_rot = {0};
+    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstTX", &perturbed_rig, 30.0F, Q_BITS, "const/tx", &tx_opts, &rep_tx);
+    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstRot", &rig, 30.0F, Q_BITS, "const/rot", &rot_opts, &rep_rot);
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
+    nt_builder_free_pack(ctx);
+
+    uint32_t sz_tx = 0;
+    uint32_t sz_rot = 0;
+    uint8_t *buf_tx = read_pack_clip(PACK_PATH, "const/tx", &sz_tx);
+    uint8_t *buf_rot = read_pack_clip(PACK_PATH, "const/rot", &sz_rot);
+    NtAnmHeader h_tx;
+    NtAnmHeader h_rot;
+    memcpy(&h_tx, buf_tx, sizeof(h_tx));
+    memcpy(&h_rot, buf_rot, sizeof(h_rot));
+    void *dec_tx = malloc((size_t)nt_anm_decoded_size(&h_tx));
+    void *dec_rot = malloc((size_t)nt_anm_decoded_size(&h_rot));
+    TEST_ASSERT_TRUE(dec_tx && dec_rot);
+    nt_skeletal_clip_t v_tx;
+    nt_skeletal_clip_t v_rot;
+    nt_skeletal_clip_decode(buf_tx, dec_tx, (size_t)nt_anm_decoded_size(&h_tx), &v_tx);
+    nt_skeletal_clip_decode(buf_rot, dec_rot, (size_t)nt_anm_decoded_size(&h_rot), &v_rot);
+
+    /* Constant LINEAR translation (x=10 at 0 and 1 s, 30 fps) folds completely: no root curve. */
+    TEST_ASSERT_NULL(v_tx.root_motion.samples);
+    TEST_ASSERT_EQUAL_UINT32(0U, v_tx.root_motion.sample_count);
+    TEST_ASSERT_EQUAL_UINT32(1U, v_tx.sample_count);
+    TEST_ASSERT_EQUAL_MEMORY(rest_copy[0].q, v_tx.base[0].q, 4U * sizeof(float));
+
+    /* Constant antipodal LINEAR rotation (q and -q at 0 and 1 s, 30 fps) folds completely. */
+    TEST_ASSERT_NULL(v_rot.root_motion.samples);
+    TEST_ASSERT_EQUAL_UINT32(0U, v_rot.root_motion.sample_count);
+    TEST_ASSERT_EQUAL_UINT32(1U, v_rot.sample_count);
+
+    free(dec_rot);
+    free(dec_tx);
+    free(buf_rot);
+    free(buf_tx);
+    free(rest_copy);
+    nt_builder_free_rig(&rig);
+    nt_builder_free_glb_scene(&clip_scene);
+    nt_builder_free_glb_scene(&rig_scene);
+    (void)remove(const_glb);
+}
 // #endregion
 // #endregion
 
@@ -1550,5 +1671,6 @@ int main(void) {
     RUN_TEST(test_root_extraction_kaykit_dodge_aim_and_events);
     RUN_TEST(test_root_extraction_cesiumman_z_up_and_offset_origin);
     RUN_TEST(test_root_extraction_and_events_reject_invalid_opts);
+    RUN_TEST(test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q);
     return UNITY_END();
 }

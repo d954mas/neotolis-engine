@@ -30,21 +30,26 @@ nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, d
         }
         const double next = prev + delta;
         const double cycles_d = next / duration;
-        /* Guard int64 cast against overflow/wasm trap, matching nt_skeletal_advance_time. */
-        NT_ASSERT(cycles_d > -9.2e18 && cycles_d < 9.2e18);
-        int64_t k = (int64_t)cycles_d;
-        if ((double)k > cycles_d) {
-            k -= 1;
-        }
-        double cur = next - ((double)k * duration);
+        /* Exact integer cycle count requires |cycles| < 2^51 (leaves headroom below
+         * double's 2^53 consecutive-integer limit for exact quotient recovery). */
+        NT_ASSERT(cycles_d > -2251799813685248.0 && cycles_d < 2251799813685248.0);
+        const double rem = fmod(next, duration);
+        /* fmod is exact in IEEE 754, so (next/duration - rem/duration) sits within
+         * 0.25 of the true truncated integer quotient for all |cycles| < 2^51. */
+        const double q_est = cycles_d - (rem / duration);
+        int64_t k = (int64_t)((q_est >= 0.0) ? (q_est + 0.5) : (q_est - 0.5));
+        double cur = rem;
         if (cur < 0.0) {
+            cur += duration;
+            k -= 1;
+            /* A sub-ulp negative remainder from 0 rounds cur onto duration;
+             * normalize back to 0 and cancel the borrowed cycle. */
+            if (cur >= duration) {
+                cur = 0.0;
+                k += 1;
+            }
+        } else if (cur == 0.0) {
             cur = 0.0;
-        } else if (cur >= duration) {
-            /* Rounding onto the upper boundary completes the cycle at 0;
-             * incrementing k keeps k*duration + cur consistent (a sub-ulp
-             * negative step from 0 resolves to a stationary empty span). */
-            cur = 0.0;
-            k += 1;
         }
         return (nt_skeletal_time_span_t){.prev = prev, .cur = cur, .duration = duration, .cycles = k, .looping = true};
     }
@@ -99,6 +104,18 @@ static void rigid_quat_rotate(const float q[4], const float v[3], float out[3]) 
     out[2] = v[2] + (q[3] * tz) + ((q[0] * ty) - (q[1] * tx));
 }
 
+static void rigid_quat_mul(const float a[4], const float b[4], float out[4]) {
+    const float qx = (a[3] * b[0]) + (a[0] * b[3]) + (a[1] * b[2]) - (a[2] * b[1]);
+    const float qy = (a[3] * b[1]) - (a[0] * b[2]) + (a[1] * b[3]) + (a[2] * b[0]);
+    const float qz = (a[3] * b[2]) + (a[0] * b[1]) - (a[1] * b[0]) + (a[2] * b[3]);
+    const float qw = (a[3] * b[3]) - (a[0] * b[0]) - (a[1] * b[1]) - (a[2] * b[2]);
+    const float inv = 1.0F / sqrtf((qx * qx) + (qy * qy) + (qz * qz) + (qw * qw));
+    out[0] = qx * inv;
+    out[1] = qy * inv;
+    out[2] = qz * inv;
+    out[3] = qw * inv;
+}
+
 static nt_skeletal_rigid_t rigid_mul(nt_skeletal_rigid_t a, nt_skeletal_rigid_t b) {
     float rot_bt[3];
     rigid_quat_rotate(a.q, b.t, rot_bt);
@@ -107,16 +124,7 @@ static nt_skeletal_rigid_t rigid_mul(nt_skeletal_rigid_t a, nt_skeletal_rigid_t 
     out.t[0] = a.t[0] + rot_bt[0];
     out.t[1] = a.t[1] + rot_bt[1];
     out.t[2] = a.t[2] + rot_bt[2];
-
-    const float qx = (a.q[3] * b.q[0]) + (a.q[0] * b.q[3]) + (a.q[1] * b.q[2]) - (a.q[2] * b.q[1]);
-    const float qy = (a.q[3] * b.q[1]) - (a.q[0] * b.q[2]) + (a.q[1] * b.q[3]) + (a.q[2] * b.q[0]);
-    const float qz = (a.q[3] * b.q[2]) + (a.q[0] * b.q[1]) - (a.q[1] * b.q[0]) + (a.q[2] * b.q[3]);
-    const float qw = (a.q[3] * b.q[3]) - (a.q[0] * b.q[0]) - (a.q[1] * b.q[1]) - (a.q[2] * b.q[2]);
-    const float inv = 1.0F / sqrtf((qx * qx) + (qy * qy) + (qz * qz) + (qw * qw));
-    out.q[0] = qx * inv;
-    out.q[1] = qy * inv;
-    out.q[2] = qz * inv;
-    out.q[3] = qw * inv;
+    rigid_quat_mul(a.q, b.q, out.q);
     return out;
 }
 
@@ -214,19 +222,25 @@ nt_skeletal_rigid_t nt_skeletal_root_motion_delta(const nt_skeletal_root_motion_
     }
     NT_ASSERT(rm->sample_count >= 2U);
     NT_ASSERT(nt_skeletal_finite(rm->duration) && rm->duration > 0.0);
-    NT_ASSERT(span->duration == rm->duration);
-
     if (span->cycles == 0 && span->prev == span->cur) {
         return rigid_identity();
     }
+    NT_ASSERT(span->duration == rm->duration);
 
     const nt_skeletal_rigid_t r_prev = nt_skeletal_root_motion_sample(rm, span->prev);
     const nt_skeletal_rigid_t r_cur = nt_skeletal_root_motion_sample(rm, span->cur);
-    const nt_skeletal_rigid_t inv_prev = rigid_inverse(r_prev);
     if (span->cycles == 0) {
-        return rigid_mul(inv_prev, r_cur);
+        /* Subtract before rotating to avoid FP32 cancellation at large root offsets
+         * and save one quaternion rotation on the common same-cycle path. */
+        const float inv_q[4] = {-r_prev.q[0], -r_prev.q[1], -r_prev.q[2], r_prev.q[3]};
+        const float diff[3] = {r_cur.t[0] - r_prev.t[0], r_cur.t[1] - r_prev.t[1], r_cur.t[2] - r_prev.t[2]};
+        nt_skeletal_rigid_t out;
+        rigid_quat_rotate(inv_q, diff, out.t);
+        rigid_quat_mul(inv_q, r_cur.q, out.q);
+        return out;
     }
 
+    const nt_skeletal_rigid_t inv_prev = rigid_inverse(r_prev);
     const nt_skeletal_rigid_t cycle_xf = rm->samples[rm->sample_count - 1U];
 #if NT_SKELETAL_CHECKS
     rigid_check(&cycle_xf);

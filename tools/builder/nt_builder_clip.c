@@ -261,10 +261,15 @@ static void clip_slerp(const double *a, const double *b_in, double u, double *ou
     if (dot > 1.0) {
         dot = 1.0;
     }
-    /* u == 0 returns key a bit for bit rather than sin(theta) / sin(theta) of
-     * it; u == 1 (reached by rounding only) returns b in a's hemisphere. */
-    if (u == 0.0 || u == 1.0) {
-        memcpy(out, (u == 0.0) ? a : b, 4U * sizeof(double));
+    /* Identical or antipodal endpoints hold a bit for bit so constant rotation
+     * tracks do not pick up 1e-16 rounding noise that defeats stillness folding;
+     * u == 0 returns a and u == 1 returns b in a's hemisphere. */
+    if (u == 0.0 || (a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3])) {
+        memcpy(out, a, 4U * sizeof(double));
+        return;
+    }
+    if (u == 1.0) {
+        memcpy(out, b, 4U * sizeof(double));
         return;
     }
     double wa = 1.0 - u;
@@ -320,7 +325,7 @@ static void clip_eval(const clip_track_t *track, double time, double *out) {
             clip_slerp(key0, key1, u, out);
         } else {
             for (uint32_t c = 0; c < comps; c++) {
-                out[c] = ((1.0 - u) * key0[c]) + (u * key1[c]);
+                out[c] = (key0[c] == key1[c]) ? key0[c] : (((1.0 - u) * key0[c]) + (u * key1[c]));
             }
         }
         return;
@@ -441,7 +446,7 @@ static nt_skeletal_event_t *clip_prepare_events(const char *label, const nt_buil
     return out;
 }
 
-static void clip_eval_root_source(const nt_skeletal_skeleton_t *skel, const clip_track_t *tracks, const uint32_t *track_of, double time, double out_t[3], double out_q[4]) {
+static void clip_eval_root_t(const nt_skeletal_skeleton_t *skel, const clip_track_t *tracks, const uint32_t *track_of, double time, double out_t[3]) {
     if (track_of[0] != UINT32_MAX) {
         clip_eval_checked(&tracks[track_of[0]], time, out_t);
     } else {
@@ -449,26 +454,22 @@ static void clip_eval_root_source(const nt_skeletal_skeleton_t *skel, const clip
             out_t[c] = (double)skel->rest[0].t[c];
         }
     }
-    if (track_of[1] != UINT32_MAX) {
-        clip_eval_checked(&tracks[track_of[1]], time, out_q);
-    } else {
-        for (int c = 0; c < 4; ++c) {
-            out_q[c] = (double)skel->rest[0].q[c];
-        }
-        clip_normalize4(out_q);
-    }
 }
 
 /* Extracts selected components of joint 0 onto the uniform grid into R[n_grid]
  * (R[0] = identity, R[n_grid - 1] = C) and writes the residual local root pose
- * L'_0 into rem_t[n_grid * 3] and rem_q[n_grid * 4]. Returns true if R[i] moves
- * away from identity at any grid sample. */
+ * L'_0 into rem_t[n_grid * 3] and, when rem_q != NULL (rotation extracted from
+ * an animated joint-0 rotation track), rem_q[n_grid * 4]. Returns true if R[i]
+ * moves away from identity at any grid sample. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static bool clip_extract_root(const char *label, const nt_skeletal_skeleton_t *skel, const clip_track_t *tracks, const uint32_t *track_of, uint32_t root_extract, uint32_t n_grid, float duration,
                               nt_skeletal_rigid_t *root_samples, float *rem_t, float *rem_q, float out_origin_t[3], bool *out_rem_t_still, bool *out_rem_q_still) {
     double src_t0[3] = {0.0, 0.0, 0.0};
     double src_q0[4] = {0.0, 0.0, 0.0, 1.0};
-    clip_eval_root_source(skel, tracks, track_of, 0.0, src_t0, src_q0);
+    clip_eval_root_t(skel, tracks, track_of, 0.0, src_t0);
+    if (rem_q != NULL) {
+        clip_eval_checked(&tracks[track_of[1]], 0.0, src_q0);
+    }
     const double inv_q0[4] = {-src_q0[0], -src_q0[1], -src_q0[2], src_q0[3]};
 
     double t0_ext[3] = {0.0, 0.0, 0.0};
@@ -485,36 +486,39 @@ static bool clip_extract_root(const char *label, const nt_skeletal_skeleton_t *s
         const double time = clip_grid_time(i, n_grid, duration);
         double src_t[3] = {0.0, 0.0, 0.0};
         double src_q[4] = {0.0, 0.0, 0.0, 1.0};
-        clip_eval_root_source(skel, tracks, track_of, time, src_t, src_q);
+        clip_eval_root_t(skel, tracks, track_of, time, src_t);
 
         double q_ext[4] = {0.0, 0.0, 0.0, 1.0};
-        const bool same_q0 = (src_q[0] == src_q0[0] && src_q[1] == src_q0[1] && src_q[2] == src_q0[2] && src_q[3] == src_q0[3]) ||
-                             (src_q[0] == -src_q0[0] && src_q[1] == -src_q0[1] && src_q[2] == -src_q0[2] && src_q[3] == -src_q0[3]);
-        if (i > 0U && !same_q0 && (root_extract & (NT_SKELETAL_ROOT_YAW | NT_SKELETAL_ROOT_ROT)) != 0U) {
-            double q_rel[4];
-            clip_quat_mul(src_q, inv_q0, q_rel);
-            clip_normalize4(q_rel);
-            if ((root_extract & NT_SKELETAL_ROOT_ROT) != 0U) {
-                memcpy(q_ext, q_rel, sizeof(q_ext));
-            } else {
-                const double yw2 = (q_rel[1] * q_rel[1]) + (q_rel[3] * q_rel[3]);
-                if (yw2 < CLIP_YAW_MIN_YW2) {
-                    NT_BUILD_FAIL("root yaw extraction is singular (180 deg flip)",
-                                  "%s: root Y-axis yaw extraction is ill-conditioned at %.9g s (y^2+w^2=%g < %g); use NT_SKELETAL_ROOT_ROT or omit YAW", label, time, yw2, CLIP_YAW_MIN_YW2);
+        if (rem_q != NULL) {
+            clip_eval_checked(&tracks[track_of[1]], time, src_q);
+            const bool same_q0 = (src_q[0] == src_q0[0] && src_q[1] == src_q0[1] && src_q[2] == src_q0[2] && src_q[3] == src_q0[3]) ||
+                                 (src_q[0] == -src_q0[0] && src_q[1] == -src_q0[1] && src_q[2] == -src_q0[2] && src_q[3] == -src_q0[3]);
+            if (i > 0U && !same_q0) {
+                double q_rel[4];
+                clip_quat_mul(src_q, inv_q0, q_rel);
+                clip_normalize4(q_rel);
+                if ((root_extract & NT_SKELETAL_ROOT_ROT) != 0U) {
+                    memcpy(q_ext, q_rel, sizeof(q_ext));
+                } else {
+                    const double yw2 = (q_rel[1] * q_rel[1]) + (q_rel[3] * q_rel[3]);
+                    if (yw2 < CLIP_YAW_MIN_YW2) {
+                        NT_BUILD_FAIL("root yaw extraction is singular (180 deg flip)",
+                                      "%s: root Y-axis yaw extraction is ill-conditioned at %.9g s (y^2+w^2=%g < %g); use NT_SKELETAL_ROOT_ROT or omit YAW", label, time, yw2, CLIP_YAW_MIN_YW2);
+                    }
+                    const double inv = 1.0 / sqrt(yw2);
+                    q_ext[0] = 0.0;
+                    q_ext[1] = q_rel[1] * inv;
+                    q_ext[2] = 0.0;
+                    q_ext[3] = q_rel[3] * inv;
                 }
-                const double inv = 1.0 / sqrt(yw2);
-                q_ext[0] = 0.0;
-                q_ext[1] = q_rel[1] * inv;
-                q_ext[2] = 0.0;
-                q_ext[3] = q_rel[3] * inv;
-            }
-            const double dot = (q_ext[0] * prev_q_ext[0]) + (q_ext[1] * prev_q_ext[1]) + (q_ext[2] * prev_q_ext[2]) + (q_ext[3] * prev_q_ext[3]);
-            if (dot < 0.0) {
-                for (int c = 0; c < 4; ++c) {
-                    q_ext[c] = -q_ext[c];
+                const double dot = (q_ext[0] * prev_q_ext[0]) + (q_ext[1] * prev_q_ext[1]) + (q_ext[2] * prev_q_ext[2]) + (q_ext[3] * prev_q_ext[3]);
+                if (dot < 0.0) {
+                    for (int c = 0; c < 4; ++c) {
+                        q_ext[c] = -q_ext[c];
+                    }
                 }
+                memcpy(prev_q_ext, q_ext, sizeof(prev_q_ext));
             }
-            memcpy(prev_q_ext, q_ext, sizeof(prev_q_ext));
         }
 
         double t_ext[3] = {0.0, 0.0, 0.0};
@@ -546,25 +550,31 @@ static bool clip_extract_root(const char *label, const nt_skeletal_skeleton_t *s
         }
 
         /* Residual local root pose: L'_0 = inverse(R_ext) * L_0 (in skeleton space). */
-        const double inv_q_ext[4] = {-q_ext[0], -q_ext[1], -q_ext[2], q_ext[3]};
         const double rem_t_skel[3] = {src_t[0] - t_ext[0], src_t[1] - t_ext[1], src_t[2] - t_ext[2]};
-        double rem_t_d[3];
-        clip_quat_rotate(inv_q_ext, rem_t_skel, rem_t_d);
-        for (int c = 0; c < 3; ++c) {
-            rem_t[((size_t)i * 3U) + (size_t)c] = clip_canon_zero((float)rem_t_d[c]);
-        }
+        if (rem_q != NULL) {
+            const double inv_q_ext[4] = {-q_ext[0], -q_ext[1], -q_ext[2], q_ext[3]};
+            double rem_t_d[3];
+            clip_quat_rotate(inv_q_ext, rem_t_skel, rem_t_d);
+            for (int c = 0; c < 3; ++c) {
+                rem_t[((size_t)i * 3U) + (size_t)c] = clip_canon_zero((float)rem_t_d[c]);
+            }
 
-        double rem_q_d[4];
-        if ((root_extract & NT_SKELETAL_ROOT_ROT) != 0U) {
-            /* Algebraically inv(q_rel) * q(t) == q(0); write directly so float
-             * rounding noise cannot defeat stillness folding. */
-            memcpy(rem_q_d, src_q0, sizeof(rem_q_d));
+            double rem_q_d[4];
+            if ((root_extract & NT_SKELETAL_ROOT_ROT) != 0U) {
+                /* Algebraically inv(q_rel) * q(t) == q(0); write directly so float
+                 * rounding noise cannot defeat stillness folding. */
+                memcpy(rem_q_d, src_q0, sizeof(rem_q_d));
+            } else {
+                clip_quat_mul(inv_q_ext, src_q, rem_q_d);
+                clip_normalize4(rem_q_d);
+            }
+            for (int c = 0; c < 4; ++c) {
+                rem_q[((size_t)i * 4U) + (size_t)c] = (float)rem_q_d[c];
+            }
         } else {
-            clip_quat_mul(inv_q_ext, src_q, rem_q_d);
-            clip_normalize4(rem_q_d);
-        }
-        for (int c = 0; c < 4; ++c) {
-            rem_q[((size_t)i * 4U) + (size_t)c] = (float)rem_q_d[c];
+            for (int c = 0; c < 3; ++c) {
+                rem_t[((size_t)i * 3U) + (size_t)c] = clip_canon_zero((float)rem_t_skel[c]);
+            }
         }
     }
 
@@ -574,7 +584,7 @@ static bool clip_extract_root(const char *label, const nt_skeletal_skeleton_t *s
         if (t_still && !clip_same(rem_t, rem_t + ((size_t)i * 3U), 3U, false)) {
             t_still = false;
         }
-        if (q_still && !clip_same(rem_q, rem_q + ((size_t)i * 4U), 4U, false) && !clip_same(rem_q, rem_q + ((size_t)i * 4U), 4U, true)) {
+        if (rem_q != NULL && q_still && !clip_same(rem_q, rem_q + ((size_t)i * 4U), 4U, false) && !clip_same(rem_q, rem_q + ((size_t)i * 4U), 4U, true)) {
             q_still = false;
         }
     }
@@ -865,12 +875,14 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
 
     /* Channel-major per track, one grid of n_grid samples each; rows are
      * transposed into sample-major blocks once the still ones are known. */
+    const bool rewrite_root_t = root_extract != NT_SKELETAL_ROOT_NONE;
+    const bool rewrite_root_q = (root_extract & (NT_SKELETAL_ROOT_YAW | NT_SKELETAL_ROOT_ROT)) != 0U && track_of[1] != UINT32_MAX;
     float *samples = (float *)calloc((size_t)track_count * n_grid * 4U, sizeof(float));
     bool *still = (bool *)calloc(track_count, sizeof(bool));
     NT_BUILD_ASSERT(samples && still && "add_scene_clip: alloc failed (OOM)");
     bool sampled = false;
     for (uint32_t t = 0; t < track_count; t++) {
-        if (root_extract != NT_SKELETAL_ROOT_NONE && tracks[t].joint == 0U && (tracks[t].kind == 0U || tracks[t].kind == 1U)) {
+        if (tracks[t].joint == 0U && ((rewrite_root_t && tracks[t].kind == 0U) || (rewrite_root_q && tracks[t].kind == 1U))) {
             continue;
         }
         still[t] = clip_fill_track(&tracks[t], n_grid, duration, samples + ((size_t)t * n_grid * 4U));
@@ -884,11 +896,14 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
     bool has_root_curve = false;
     bool root_rem_t_still = true;
     bool root_rem_q_still = true;
-    if (root_extract != NT_SKELETAL_ROOT_NONE) {
+    if (rewrite_root_t) {
         root_samples = (nt_skeletal_rigid_t *)malloc((size_t)n_grid * sizeof(nt_skeletal_rigid_t));
         root_rem_t = (float *)malloc((size_t)n_grid * 3U * sizeof(float));
-        root_rem_q = (float *)malloc((size_t)n_grid * 4U * sizeof(float));
-        NT_BUILD_ASSERT(root_samples && root_rem_t && root_rem_q && "add_scene_clip: alloc failed (OOM)");
+        NT_BUILD_ASSERT(root_samples && root_rem_t && "add_scene_clip: alloc failed (OOM)");
+        if (rewrite_root_q) {
+            root_rem_q = (float *)malloc((size_t)n_grid * 4U * sizeof(float));
+            NT_BUILD_ASSERT(root_rem_q && "add_scene_clip: alloc failed (OOM)");
+        }
         has_root_curve = clip_extract_root(label, skel, tracks, track_of, root_extract, n_grid, duration, root_samples, root_rem_t, root_rem_q, root_origin_t, &root_rem_t_still, &root_rem_q_still);
         sampled = sampled || !root_rem_t_still || !root_rem_q_still;
     }
@@ -905,23 +920,23 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
     const float **const rows[3] = {row_src, row_src + joints, row_src + ((size_t)2U * joints)};
     uint16_t n_rows[3] = {0, 0, 0};
     for (uint32_t c = 0; c < 3U * joints; c++) {
-        if (root_extract != NT_SKELETAL_ROOT_NONE && c < 2U) {
-            if (c == 0U) {
-                if (root_rem_t_still) {
-                    memcpy(base[0].t, root_rem_t, 3U * sizeof(float));
-                } else {
-                    table[0][n_rows[0]] = 0U;
-                    rows[0][n_rows[0]] = root_rem_t;
-                    n_rows[0]++;
-                }
+        if (rewrite_root_t && c == 0U) {
+            if (root_rem_t_still) {
+                memcpy(base[0].t, root_rem_t, 3U * sizeof(float));
             } else {
-                if (root_rem_q_still) {
-                    memcpy(base[0].q, root_rem_q, 4U * sizeof(float));
-                } else {
-                    table[1][n_rows[1]] = 0U;
-                    rows[1][n_rows[1]] = root_rem_q;
-                    n_rows[1]++;
-                }
+                table[0][n_rows[0]] = 0U;
+                rows[0][n_rows[0]] = root_rem_t;
+                n_rows[0]++;
+            }
+            continue;
+        }
+        if (rewrite_root_q && c == 1U) {
+            if (root_rem_q_still) {
+                memcpy(base[0].q, root_rem_q, 4U * sizeof(float));
+            } else {
+                table[1][n_rows[1]] = 0U;
+                rows[1][n_rows[1]] = root_rem_q;
+                n_rows[1]++;
             }
             continue;
         }

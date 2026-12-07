@@ -378,9 +378,10 @@ typedef struct {
 /* Advances playback time by delta and records the unwrapped time span and
  * signed cycle crossings k. duration == 0 returns an empty zero span. For
  * duration > 0, asserts time in [0, duration], finite delta, and a wrapped
- * cycle count in the int64 range. Looping normalizes time == duration to 0
- * before stepping; sub-ulp reverse steps from 0 that round cur to duration
- * resolve to a stationary empty span rather than inventing a full reverse cycle. */
+ * cycle count |cycles| < 2^51 (exact double integer range). Looping normalizes
+ * time == duration to 0 before stepping; sub-ulp reverse steps from 0 that
+ * round cur to duration resolve to a stationary empty span rather than
+ * inventing a full reverse cycle. */
 nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, double delta, bool looping);
 
 /* Evaluates R(time) at time in [0, rm->duration] with exact copies at grid
@@ -391,7 +392,8 @@ nt_skeletal_rigid_t nt_skeletal_root_motion_sample(const nt_skeletal_root_motion
 /* Local-frame SE(3) root-motion delta over span: inverse(R(prev)) * C^k * R(cur),
  * where C = rm->samples[rm->sample_count - 1]. Returns exact identity when
  * rm == NULL, rm->samples == NULL, or the span is empty (prev == cur && cycles == 0);
- * otherwise asserts rm->sample_count >= 2, rm->duration > 0, and span->duration == rm->duration. */
+ * asserts rm->sample_count >= 2 and rm->duration > 0 for non-NULL samples, and
+ * span->duration == rm->duration when the span is non-empty. */
 nt_skeletal_rigid_t nt_skeletal_root_motion_delta(const nt_skeletal_root_motion_t *rm, const nt_skeletal_time_span_t *span);
 
 /* One crossed event yielded by nt_skeletal_events_next. */
