@@ -46,7 +46,9 @@ one 41-joint NSKL pose (`kaykit.nskn` for 6 body meshes on `skin 0`, and
 reversed joint remap order and a non-identity mesh bind space `C`, identical
 `rig_compat_id = 0xBCBA9BB7CCF7501A`). The clips pack,
 `skeletal_showcase_clips.ntpack`, holds the four Khronos clips (Fox `Survey`,
-`Walk`, `Run` and the CesiumMan walk) plus seven KayKit clips. Both mount at
+`Walk`, `Run` and the CesiumMan walk) plus ten KayKit clips (seven core clips
+and three root-motion clips: `dodge_back_retained`, `dodge_back_extracted`,
+`aim_yaw`). Both mount at
 init, and `Skinned Meshes` plays clips from the second pack on skeletons of the
 first (and can reload the clips pack live during playback). The optional third
 pack, `skeletal_showcase_extra_clips.ntpack`, holds `Knight Cheer (extra)`

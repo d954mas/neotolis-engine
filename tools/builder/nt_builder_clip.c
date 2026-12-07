@@ -42,9 +42,10 @@
 static float clip_canon_zero(float v) { return (v == 0.0F) ? 0.0F : v; }
 
 static void clip_quat_mul(const double a[4], const double b[4], double out[4]) {
-    out[0] = (a[3] * b[0]) + (a[0] * b[3]) + (a[1] * b[2]) - (a[2] * b[1]);
-    out[1] = (a[3] * b[1]) - (a[0] * b[2]) + (a[1] * b[3]) + (a[2] * b[0]);
-    out[2] = (a[3] * b[2]) + (a[0] * b[1]) - (a[1] * b[0]) + (a[2] * b[3]);
+    /* Pair cancelling terms so q * conj(q) yields exact zeros for non-axis rotations. */
+    out[0] = ((a[3] * b[0]) + (a[0] * b[3])) + ((a[1] * b[2]) - (a[2] * b[1]));
+    out[1] = ((a[3] * b[1]) + (a[1] * b[3])) + ((a[2] * b[0]) - (a[0] * b[2]));
+    out[2] = ((a[3] * b[2]) + (a[2] * b[3])) + ((a[0] * b[1]) - (a[1] * b[0]));
     out[3] = (a[3] * b[3]) - (a[0] * b[0]) - (a[1] * b[1]) - (a[2] * b[2]);
 }
 
@@ -487,7 +488,9 @@ static bool clip_extract_root(const char *label, const nt_skeletal_skeleton_t *s
         clip_eval_root_source(skel, tracks, track_of, time, src_t, src_q);
 
         double q_ext[4] = {0.0, 0.0, 0.0, 1.0};
-        if (i > 0U && (root_extract & (NT_SKELETAL_ROOT_YAW | NT_SKELETAL_ROOT_ROT)) != 0U) {
+        const bool same_q0 = (src_q[0] == src_q0[0] && src_q[1] == src_q0[1] && src_q[2] == src_q0[2] && src_q[3] == src_q0[3]) ||
+                             (src_q[0] == -src_q0[0] && src_q[1] == -src_q0[1] && src_q[2] == -src_q0[2] && src_q[3] == -src_q0[3]);
+        if (i > 0U && !same_q0 && (root_extract & (NT_SKELETAL_ROOT_YAW | NT_SKELETAL_ROOT_ROT)) != 0U) {
             double q_rel[4];
             clip_quat_mul(src_q, inv_q0, q_rel);
             clip_normalize4(q_rel);

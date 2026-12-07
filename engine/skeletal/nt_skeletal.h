@@ -390,7 +390,8 @@ nt_skeletal_rigid_t nt_skeletal_root_motion_sample(const nt_skeletal_root_motion
 
 /* Local-frame SE(3) root-motion delta over span: inverse(R(prev)) * C^k * R(cur),
  * where C = rm->samples[rm->sample_count - 1]. Returns exact identity when
- * rm == NULL, rm->samples == NULL, span->duration == 0, or the span is empty. */
+ * rm == NULL, rm->samples == NULL, or the span is empty (prev == cur && cycles == 0);
+ * otherwise asserts rm->sample_count >= 2, rm->duration > 0, and span->duration == rm->duration. */
 nt_skeletal_rigid_t nt_skeletal_root_motion_delta(const nt_skeletal_root_motion_t *rm, const nt_skeletal_time_span_t *span);
 
 /* One crossed event yielded by nt_skeletal_events_next. */
