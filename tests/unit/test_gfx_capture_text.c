@@ -8,6 +8,7 @@
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "unity.h"
+#include "window/nt_window.h"
 
 static nt_program_t s_program;
 
@@ -928,6 +929,35 @@ static void test_dropped_definitions_write_no_payload(void) {
     TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
 }
 
+/* The window color reads at the window's size: an empty window is CAPTURED with no bytes, like an empty buffer, and
+ * one the storage cannot hold is BUDGET. */
+static void test_the_window_reads_at_its_size(void) {
+    const struct {
+        uint32_t side, capacity, status, bytes;
+    } k_cases[] = {{0, sizeof(s_payload), NT_GFX_CONTENT_CAPTURED, 0}, {2, sizeof(s_payload), NT_GFX_CONTENT_CAPTURED, 16}, {2, 31, NT_GFX_CONTENT_BUDGET, 0}};
+    for (uint32_t c = 0; c < sizeof(k_cases) / sizeof(k_cases[0]); c++) {
+        g_nt_window.fb_width = k_cases[c].side;
+        g_nt_window.fb_height = k_cases[c].side;
+        nt_gfx_capture_replay_begin(s_payload, k_cases[c].capacity, NT_GFX_POINTS_STREAM_START);
+        next_frame();
+        nt_gfx_capture_replay_end();
+        nt_gfx_begin_pass(&(nt_pass_desc_t){.load_color = true}); /* a loading pass reads the window */
+        nt_gfx_end_pass();
+        next_frame();
+        const nt_gfx_capture_view_t view = nt_gfx_capture_read();
+        const nt_gfx_event_t *window = NULL;
+        for (uint32_t i = 0; i < view.count && window == NULL; i++) {
+            const nt_gfx_event_t *e = &view.events[i];
+            window = e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == NT_GFX_OBJECT_NONE ? e : NULL;
+        }
+        TEST_ASSERT_NOT_NULL(window);
+        TEST_ASSERT_EQUAL_UINT32(k_cases[c].status, window->data.content.status);
+        TEST_ASSERT_EQUAL_UINT32(k_cases[c].bytes, window->data.content.payload.bytes);
+    }
+    g_nt_window.fb_width = 0;
+    g_nt_window.fb_height = 0;
+}
+
 /* A loss in the restore that makes the frame-storage buffers leaves streams with staging bytes and no buffer:
  * a replay frame records no CONTENT for them, as there is no object to name. */
 static void test_frame_storage_without_a_buffer_records_nothing(void) {
@@ -1186,6 +1216,7 @@ int main(void) {
     RUN_TEST(test_storage_alignment_and_size);
     RUN_TEST(test_a_run_absorbs_trace_requests);
     RUN_TEST(test_a_request_asks_for_the_next_frame);
+    RUN_TEST(test_the_window_reads_at_its_size);
     RUN_TEST(test_frame_storage_without_a_buffer_records_nothing);
     RUN_TEST(test_sources_follow_the_recording_frame);
     RUN_TEST(test_dropped_definitions_write_no_payload);

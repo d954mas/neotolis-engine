@@ -14,6 +14,7 @@
 #include "nt_mesh_format.h"
 #include "nt_shader_format.h"
 #include "nt_texture_format.h"
+#include "window/nt_window.h"
 
 // #region pipeline identity
 /* ---- Pipeline identity ----
@@ -728,7 +729,7 @@ static void content_mark_pass(const nt_pass_desc_t *desc) {
 }
 
 /* The bytes of a texture, a buffer or (kind NONE) the window color as RGBA8 into the payload; *out holds them when
- * CAPTURED. Frame storage comes from its staging, also on a lost context; an empty buffer is CAPTURED with no bytes. */
+ * CAPTURED. Frame storage comes from its staging, also on a lost context; an empty buffer or window is CAPTURED with no bytes. */
 static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t slot, nt_gfx_payload_ref_t *out) {
     if (kind == NT_GFX_OBJECT_BUFFER && s_gfx.buffer_metas[slot].frame_stream != 0) {
         const nt_gfx_frame_storage_t *storage = &g_nt_gfx_frame_storage[s_gfx.buffer_metas[slot].frame_stream - 1U];
@@ -746,23 +747,17 @@ static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t 
         const nt_gfx_texture_meta_t *meta = &s_gfx.texture_metas[slot];
         status = nt_gfx_backend_read_texture(slot, (nt_texture_format_t)meta->format, meta->width, meta->height, meta->mip_count, at, room, &bytes);
     } else {
-        uint16_t width = 0;
-        uint16_t height = 0;
-        uint64_t need = 0;
-        if (kind == NT_GFX_OBJECT_BUFFER) {
-            need = s_gfx.buffer_metas[slot].size;
-        } else {
-            nt_gfx_backend_window_extent(&width, &height);
-            need = (uint64_t)width * height * 4U;
-        }
+        const uint32_t width = g_nt_window.fb_width; /* the size a window pass targets: it changes only between frames */
+        const uint32_t height = g_nt_window.fb_height;
+        const uint64_t need = kind == NT_GFX_OBJECT_BUFFER ? s_gfx.buffer_metas[slot].size : (uint64_t)width * height * 4U;
         if (need == 0) {
-            return kind == NT_GFX_OBJECT_BUFFER ? NT_GFX_CONTENT_CAPTURED : NT_GFX_CONTENT_UNSUPPORTED; /* an empty buffer, or a minimized window */
+            return NT_GFX_CONTENT_CAPTURED;
         }
         if (need > room) {
             return NT_GFX_CONTENT_BUDGET;
         }
         bytes = (uint32_t)need;
-        const bool live = kind == NT_GFX_OBJECT_BUFFER ? nt_gfx_backend_read_buffer(slot, bytes, at) : nt_gfx_backend_read_pixels(0, 0, 0, width, height, at);
+        const bool live = kind == NT_GFX_OBJECT_BUFFER ? nt_gfx_backend_read_buffer(slot, bytes, at) : nt_gfx_backend_read_pixels(0, 0, 0, (int)width, (int)height, at);
         status = live ? NT_GFX_CONTENT_CAPTURED : NT_GFX_CONTENT_LOST;
     }
     if (status == NT_GFX_CONTENT_LOST) {

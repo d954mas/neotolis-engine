@@ -53,8 +53,6 @@ void nt_gfx_backend_capture_initial_state(void);
 nt_gfx_content_status_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, void *out, uint64_t room, uint32_t *bytes);
 /* False on a context loss. */
 bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out);
-/* The window framebuffer's extent, as a window pass executing now targets it. */
-void nt_gfx_backend_window_extent(uint16_t *width, uint16_t *height);
 nt_gfx_event_t *nt_gfx_capture_reserve_recording(void);
 /* Zeroes the next record in place; the caller publishes it by advancing count.
  * NULL when not recording or full; a full array marks overflow, and nothing appends after it.

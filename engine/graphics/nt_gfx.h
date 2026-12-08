@@ -851,7 +851,7 @@ typedef union {
                 int32_t location;
             } program_sampler;
             struct {                          /* CONTENT: one object's bytes at the point its link names */
-                nt_gfx_payload_ref_t payload; /* stored bytes; zero unless CAPTURED, and zero for an empty buffer */
+                nt_gfx_payload_ref_t payload; /* stored bytes; zero unless CAPTURED, and zero for an empty buffer or window */
                 uint32_t status;              /* nt_gfx_content_status_t */
             } content;
         } data;
@@ -897,7 +897,7 @@ typedef enum {
 typedef enum {
     NT_GFX_CONTENT_CAPTURED = 1,
     NT_GFX_CONTENT_SKIPPED_CLEARED, /* the frame first accesses it through a pass that clears it whole */
-    NT_GFX_CONTENT_UNSUPPORTED,     /* this platform or driver cannot read the storage exactly, or the window has no pixels */
+    NT_GFX_CONTENT_UNSUPPORTED,     /* this platform or driver cannot read the storage exactly */
     NT_GFX_CONTENT_BUDGET,          /* the run's storage has no room for it */
     NT_GFX_CONTENT_LOST,            /* the context was lost */
 } nt_gfx_content_status_t;

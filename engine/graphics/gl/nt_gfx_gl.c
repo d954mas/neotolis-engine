@@ -2427,11 +2427,6 @@ bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out) {
     NT_GL(glBindBuffer, GL_COPY_READ_BUFFER, 0U);
     return gl_read_ok();
 }
-
-void nt_gfx_backend_window_extent(uint16_t *width, uint16_t *height) {
-    *width = (uint16_t)g_nt_window.fb_width;
-    *height = (uint16_t)g_nt_window.fb_height;
-}
 #endif
 // #endregion
 

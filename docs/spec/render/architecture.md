@@ -1428,9 +1428,9 @@ record at stream start, so a document says what it holds and what it lacks.
   channel; on web the resolved image of a multisampled canvas), rows bottom-up like a texture's, at
   the window framebuffer's extent when the stream executes. Window depth is not recorded.
 - **Statuses.** `CAPTURED` holds the bytes. `SKIPPED_CLEARED` is the stream-start rule above.
-  `UNSUPPORTED`: the platform cannot read the format exactly, or the window has no pixels.
+  `UNSUPPORTED`: the platform cannot read the format exactly.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
-  zeros: only `CAPTURED` carries a payload reference, and an empty buffer has none.
+  zeros: only `CAPTURED` carries a payload reference, and an empty buffer or window (0x0) has none.
 
 | Contents | native GL 3.3 | WebGL2 |
 |---|---|---|
