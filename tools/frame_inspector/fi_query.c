@@ -100,6 +100,8 @@ static const struct {
     {0x822BU, "GL_RG8"},
     {0x823AU, "GL_RG16UI"},
     {0x8370U, "GL_MIRRORED_REPEAT"},
+    {0x86A0U, "GL_TEXTURE_COMPRESSED_IMAGE_SIZE"},
+    {0x86A1U, "GL_TEXTURE_COMPRESSED"},
     {0x8814U, "GL_RGBA32F"},
     {0x881AU, "GL_RGBA16F"},
     {0x884CU, "GL_TEXTURE_COMPARE_MODE"},
@@ -183,10 +185,11 @@ static const struct {
     [NT_GFX_DOMAIN_VERTEX_TYPE] = FI_NAMES_("FLOAT", "HALF", "UINT8", "INT8", "UINT16", "INT16"),
     [NT_GFX_DOMAIN_CULL_MODE] = FI_NAMES_("NONE", "BACK", "FRONT"),
     [NT_GFX_DOMAIN_SAMPLER_CLASS] = FI_NAMES_("FLOAT", "SHADOW", "UINT"),
+    [NT_GFX_DOMAIN_CONTENT_STATUS] = FI_NAMES_("NONE", "CAPTURED", "SKIPPED_CLEARED", "UNSUPPORTED", "BUDGET", "LOST"),
 };
 #undef FI_NAMES_
 _Static_assert(NT_TEXTURE_FORMAT_RGB9E5 == 21 && NT_FILTER_LINEAR_MIPMAP_LINEAR == 5 && NT_WRAP_MIRRORED_REPEAT == 2 && NT_COMPARE_NEVER == 8 && NT_VERTEX_INT16 == 5 && NT_USAGE_STREAM == 2 &&
-                   NT_INDEX_UINT32 == 2 && NT_SHADER_FRAGMENT == 1,
+                   NT_INDEX_UINT32 == 2 && NT_SHADER_FRAGMENT == 1 && NT_GFX_CONTENT_LOST == 5,
                "frame inspector: an engine enum changed; update k_engine_enums");
 #if !defined(NT_PLATFORM_WEB)
 _Static_assert(NT_BUFFER_READBACK == 2, "frame inspector: a buffer type changed; update k_engine_enums");
@@ -332,6 +335,7 @@ static void gl_name_text(const fi_frame_t *fr, const nt_gfx_event_t *e, size_t a
     const char *role = NULL;
     role = ref.owner == FI_GL_UPLOAD_VAO ? "upload VAO" : role;
     role = ref.owner == FI_GL_TIMER_QUERY ? "timer query" : role;
+    role = ref.owner == FI_GL_CONTENT_READ ? "content read" : role;
     char alias[FI_ALIAS_LEN];
     if (ref.owner == FI_GL_OBJECT && !(ref.kind == e->object_kind && ref.object == e->object)) {
         fi_alias_text(fr, ref.kind, ref.object, alias, sizeof(alias));
@@ -614,8 +618,7 @@ const char *fi_result_word(const nt_gfx_event_t *e) {
         }
         return e->operation == NT_GFX_OP_CREATE ? "found" : "already set";
     }
-    const char *name = nt_gfx_result_name(e->result);
-    return name != NULL ? name : "?";
+    return nt_gfx_result_name(e->result);
 }
 // #endregion
 
@@ -1243,7 +1246,7 @@ static void cmd_frames(const fi_session_t *q, fi_out_t *out) {
             const fi_frame_t *fr = &file->frames[k];
             const char mark = f == q->file && k == q->frame ? '*' : ' ';
             if (fr->view.events == NULL) {
-                put(out, "%c %u rejected  # %s\n", mark, index, fr->error != NULL ? fr->error : "?");
+                put(out, "%c %u rejected  # %s\n", mark, index, fr->error);
                 continue;
             }
             const fi_summary_t *sm = &fr->summary;
@@ -1744,7 +1747,7 @@ static void cmd_help(fi_out_t *out) {
              "# objects: kind/label#N (buf/frame_uniform#1), kind#N when unlabeled; samplers and instance layouts, shared by\n"
              "# content, by their content (smp/linear_mip_linear_repeat#1, layout/44B:1-4~ac44#1); N counts first use in the frame's work,\n"
              "# then the snapshot's, per kind and label. A GL name reads with the object it belonged to at that record\n"
-             "# (glUseProgram(19 prog/sprite#1)), or its role (upload VAO, timer query); a bare number: the frame never said.\n"
+             "# (glUseProgram(19 prog/sprite#1)), or its role (upload VAO, timer query, content read); a bare number: the frame never said.\n"
              "# badges: [merged] joined the previous GL draw, [already set] the engine held that state, [found] a cached\n"
              "# object, [GL skipped] the GL cache held that value (its cache key follows the call name).\n");
 }
@@ -1822,7 +1825,7 @@ bool fi_query(fi_session_t *session, const char *text, fi_out_t *out) {
     }
     const fi_frame_t *fr = &session->files[session->file].frames[session->frame];
     if (fr->view.events == NULL) {
-        put(out, "error: the frame's header was rejected: %s\n", fr->error != NULL ? fr->error : "?");
+        put(out, "error: the frame's header was rejected: %s\n", fr->error);
         return false;
     }
     if (strcmp(command, "summary") == 0) {

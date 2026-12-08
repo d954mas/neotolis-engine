@@ -478,7 +478,7 @@ typedef struct {
 } nt_clear_desc_t;
 
 // #region frame counters and observation
-/* Public operations (BEGIN/END pairs) and the record-only STATE marker. */
+/* Public operations (BEGIN/END pairs), a replay frame's CONTENT reads and the record-only STATE marker. */
 typedef enum {
     NT_GFX_OP_PASS,
     NT_GFX_OP_END_PASS,
@@ -512,6 +512,9 @@ typedef enum {
 #if !defined(NT_PLATFORM_WEB)
     NT_GFX_OP_BUFFER_READ,
     NT_GFX_OP_BUFFER_WAIT,
+#endif
+#if NT_GFX_CAPTURE_ENABLED
+    NT_GFX_OP_CONTENT, /* a replay frame's read of resource contents; never a game request */
 #endif
     NT_GFX_OP_COUNT
 } nt_gfx_operation_t;
@@ -609,13 +612,23 @@ typedef enum {
     X(glVertexAttribDivisor)                                                                                                                                                                           \
     X(glVertexAttribPointer)                                                                                                                                                                           \
     X(glViewport)                                                                                                                                                                                      \
-    NT_GFX_GL_READBACK_CALLS(X)
+    NT_GFX_GL_READBACK_CALLS(X)                                                                                                                                                                        \
+    NT_GFX_GL_CONTENT_CALLS(X)
 
 /* Buffer readback is native only: WebGL has no buffer mapping. */
 #if defined(NT_PLATFORM_WEB)
 #define NT_GFX_GL_READBACK_CALLS(X)
 #else
 #define NT_GFX_GL_READBACK_CALLS(X) X(glBufferStorage) X(glClientWaitSync) X(glDeleteSync) X(glFenceSync) X(glMapBufferRange)
+#endif
+
+/* Replay-frame content reads exist only in capture builds; native reads texture storage directly. */
+#if !NT_GFX_CAPTURE_ENABLED
+#define NT_GFX_GL_CONTENT_CALLS(X)
+#elif defined(NT_PLATFORM_WEB)
+#define NT_GFX_GL_CONTENT_CALLS(X) X(glGetBufferSubData)
+#else
+#define NT_GFX_GL_CONTENT_CALLS(X) X(glGetBufferSubData) X(glGetCompressedTexImage) X(glGetTexImage) X(glGetTexLevelParameteriv)
 #endif
 
 /* Issued-call detail (NT_GFX_GL_<name>). Integer args follow the GL signature;
@@ -630,8 +643,8 @@ typedef enum { NT_GFX_GL_NONE = 0, NT_GFX_GL_CALLS(NT_GFX_GL_CALL_ENUM_) NT_GFX_
  * Backends without GL (the test fake) leave gl[] and uploads zero.
  * Vertices/indices multiply by instance count; instances counts instanced draws only.
  * accepted[] counts public operations by nt_gfx_operation_t that ended ACCEPTED,
- * nested ones included (default samplers, cascaded destroys); gl[] counts every issued GL call by nt_gfx_gl_call_t; uploads count calls with a
- * non-NULL payload and their bytes (NULL storage and generated mips excluded). */
+ * nested ones included (default samplers, cascaded destroys), and a replay frame's recorded CONTENT operations whose status is not LOST; gl[] counts every issued GL call by nt_gfx_gl_call_t; uploads
+ * count calls with a non-NULL payload and their bytes (NULL storage and generated mips excluded). */
 typedef struct {
     uint64_t frame_sequence;
     uint64_t vertices;
@@ -837,6 +850,10 @@ typedef union {
                 uint32_t program, name, unit, sampler_class;
                 int32_t location;
             } program_sampler;
+            struct {                          /* CONTENT: one object's bytes at the point its link names */
+                nt_gfx_payload_ref_t payload; /* stored bytes; zero unless CAPTURED, and zero for an empty buffer or window */
+                uint32_t status;              /* nt_gfx_content_status_t */
+            } content;
         } data;
     };
     struct {
@@ -870,6 +887,21 @@ enum {
     NT_GFX_INITIAL_BACKEND = 1,
 };
 
+/* Which contents a replay run records besides its trace (see render architecture, Resource contents). */
+typedef enum {
+    NT_GFX_POINTS_STREAM_START, /* every resource the stream reads, as at its start */
+    NT_GFX_POINTS_EVERY_PASS,   /* and the attachments of every pass at its end, before discard */
+} nt_gfx_points_t;
+
+/* The outcome of one content read; zero is never recorded. */
+typedef enum {
+    NT_GFX_CONTENT_CAPTURED = 1,
+    NT_GFX_CONTENT_SKIPPED_CLEARED, /* the frame first accesses it through a pass that clears it whole */
+    NT_GFX_CONTENT_UNSUPPORTED,     /* this platform or driver cannot read the storage exactly */
+    NT_GFX_CONTENT_BUDGET,          /* the run's storage has no room for it */
+    NT_GFX_CONTENT_LOST,            /* the context was lost */
+} nt_gfx_content_status_t;
+
 /* The platform a capture was recorded on: web names are a subset of native ones (see Capture text). */
 typedef enum {
     NT_GFX_CAPTURE_NATIVE,
@@ -883,10 +915,11 @@ typedef struct {
     uint32_t count;
     const char *strings; /* the frame's strings, NUL-terminated back to back; strings[0] is "" */
     uint32_t string_bytes;
-    uint32_t execute_begin, execute_end; /* records of the end_frame stream execution, frame storage uploads included; 0 until it ran */
+    uint32_t execute_begin, execute_end; /* records of the end_frame stream execution, stream-start contents and frame storage uploads included; 0 until it ran */
     nt_gfx_counters_t counters;          /* the finished frame's */
     uint64_t series;                     /* a replay frame's run: the sequence of its first frame; 0 in a trace frame */
     uint32_t payload_bytes;              /* the run's payload bytes when the frame was published; references stay below */
+    nt_gfx_points_t points;              /* the contents the run records; meaningless while series is 0 */
 } nt_gfx_capture_view_t;
 
 #if NT_GFX_CAPTURE_ENABLED
@@ -894,10 +927,11 @@ typedef struct {
  * Requires nonzero init capacity. The stub is inert. */
 void nt_gfx_capture_request(void);
 /* Every frame from the next begin_frame until nt_gfx_capture_replay_end records as a replay frame of one run,
- * whose frames share one content-addressed payload in storage (its index takes part of capacity).
- * Storage is pinned until the begin_frame that publishes the run's last frame; bytes below a published view's
- * payload_bytes never change. Requires nonzero init capacity; the stub is inert. */
-void nt_gfx_capture_replay_begin(void *storage, uint32_t capacity);
+ * whose frames share one content-addressed payload in storage (its index takes part of capacity) and record
+ * the resource contents points selects. Storage is pinned until the begin_frame that publishes the run's last
+ * frame; bytes below a published view's payload_bytes never change. Requires nonzero init capacity; the stub
+ * is inert. */
+void nt_gfx_capture_replay_begin(void *storage, uint32_t capacity, nt_gfx_points_t points);
 /* The replay frame recording now is its run's last; if none opened yet, storage is free on return. */
 void nt_gfx_capture_replay_end(void);
 /* While on, every frame from the next begin_frame records; off lets the frame recording now finish.
@@ -1209,7 +1243,7 @@ void nt_gfx_draw_indexed_instanced(uint32_t first_index, uint32_t num_indices, u
 /* Reads an (x,y,w,h) sub-rect of `src` (0 = the window) into caller-owned `out`, only between
  * nt_gfx_end_frame and the next nt_gfx_begin_frame (the window: before the swap). (x, y) is the
  * rect's bottom-left corner, as in GL; `out` is rgba8 (row pitch w*4), TOP-LEFT origin (y-flipped
- * once here), straight alpha. A render target needs an RGBA8 color attachment the rect fits in;
+ * once here), straight alpha. The rect fits in the source; a render target needs an RGBA8 color attachment;
  * after a pass that discarded its color the content is undefined. w<=0 || h<=0 and
  * w*h*4 > out_cap assert; returns false on a lost context. */
 bool nt_gfx_read_pixels(nt_render_target_t src, int x, int y, int w, int h, uint8_t *out, uint32_t out_cap);

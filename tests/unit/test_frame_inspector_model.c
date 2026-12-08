@@ -434,6 +434,32 @@ static void test_draw_buffers_is_not_a_draw_call(void) {
     const fi_frame_t *fr = load_events(&s_file, ev, 2, NULL);
     TEST_ASSERT_EQUAL_UINT64(1, fi_cell(fr, (fi_query_t){.kind = FI_Q_DRAW_CALL}).n);
 }
+/* A replay frame's read calls count in gl[], never in the game's group calls. */
+static void test_content_calls_stay_out_of_groups(void) {
+    nt_gfx_event_t ev[4];
+    memset(ev, 0, sizeof(ev));
+    ev[0].kind = NT_GFX_EVENT_OP;
+    ev[0].operation = NT_GFX_OP_CONTENT;
+    ev[0].object_kind = NT_GFX_OBJECT_BUFFER;
+    ev[0].result = NT_GFX_RESULT_ACCEPTED;
+    ev[0].data.content.status = NT_GFX_CONTENT_CAPTURED;
+    ev[1].kind = NT_GFX_EVENT_BACKEND;
+    ev[1].operation = NT_GFX_OP_CONTENT;
+    ev[1].detail = NT_GFX_GL_glGetBufferSubData;
+    ev[1].link = 1;
+    ev[2].kind = NT_GFX_EVENT_OP;
+    ev[2].operation = NT_GFX_OP_VIEWPORT;
+    ev[2].result = NT_GFX_RESULT_ACCEPTED;
+    ev[3] = ev[1];
+    ev[3].operation = NT_GFX_OP_VIEWPORT;
+    ev[3].detail = NT_GFX_GL_glViewport;
+    ev[3].link = 3;
+    const fi_frame_t *fr = load_events(&s_file, ev, 4, NULL);
+    TEST_ASSERT_EQUAL_UINT64(2, fi_cell(fr, (fi_query_t){.kind = FI_Q_GL_ANY}).n);
+    TEST_ASSERT_EQUAL_UINT32(fr->group[1], fr->group[3]);
+    TEST_ASSERT_EQUAL_UINT64(1, fi_cell(fr, (fi_query_t){.kind = FI_Q_GROUP, .a = fr->group[3], .b = FI_METRIC_CALLS}).n);
+}
+
 /* Real captures (web clears; a native skeletal_showcase frame with merged draws): every frame's counters
  * rebuild from its records and its merges follow the rule. */
 static void test_real_captures_recount(void) {
@@ -732,6 +758,36 @@ static void test_compare_aligns_requests_and_names_changes(void) {
     }
     fi_diff_free(&d);
     fi_file_close(&split);
+}
+
+/* A replay frame's CONTENT reads are capture work, not requests: against a trace of the same frame it differs nowhere. */
+static void test_contents_are_not_requests(void) {
+    size_t len = 0;
+    char *text = record(compare_body, &len);
+    const fi_frame_t *a = load(&s_file, text, len);
+    static uint8_t s_payload[1U << 16];
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    nt_gfx_capture_replay_end();
+    compare_body();
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    const nt_gfx_capture_view_t view = nt_gfx_capture_read();
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, view.counters.accepted[NT_GFX_OP_CONTENT]);
+    len = nt_gfx_capture_format(&view, NULL, 0);
+    text = (char *)malloc(len + 1);
+    TEST_ASSERT_NOT_NULL(text);
+    nt_gfx_capture_format(&view, text, len + 1);
+    fi_file_t replay = {0};
+    const fi_frame_t *b = load(&replay, text, len);
+    fi_diff_t d;
+    fi_diff(a, b, &d);
+    for (uint32_t r = 0; r < d.row_count; r++) {
+        TEST_ASSERT_EQUAL_UINT8(FI_DIFF_SAME, d.row[r].kind);
+    }
+    fi_diff_free(&d);
+    fi_file_close(&replay);
 }
 
 /* A pass, then five draws of one pipeline and vertex input end to end; the first draws `grow` more indices, so
@@ -1551,6 +1607,19 @@ static void test_handles_without_definitions_get_aliases(void) {
     TEST_ASSERT_EQUAL_UINT32(1, fi_alias(fr, NT_GFX_OBJECT_SAMPLER, 3).ordinal);
 }
 
+/* A replay frame reads texture 9, known only from the snapshot: it keeps the number a trace of the frame gives it. */
+static void test_contents_number_objects_last(void) {
+    nt_gfx_event_t ev[3] = {
+        {.kind = NT_GFX_EVENT_DEFINITION, .operation = NT_GFX_OP_CREATE, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 7},
+        {.kind = NT_GFX_EVENT_DEFINITION, .operation = NT_GFX_OP_CREATE, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 9},
+        {.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_CONTENT, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 9, .result = NT_GFX_RESULT_ACCEPTED},
+    };
+    ev[2].data.content.status = NT_GFX_CONTENT_SKIPPED_CLEARED;
+    const fi_frame_t *fr = load_events(&s_file, ev, 3, NULL);
+    TEST_ASSERT_EQUAL_UINT32(1, fi_alias(fr, NT_GFX_OBJECT_TEXTURE, 7).ordinal);
+    TEST_ASSERT_EQUAL_UINT32(2, fi_alias(fr, NT_GFX_OBJECT_TEXTURE, 9).ordinal);
+}
+
 /* Matches inside the changed middle: A's VIEWPORTs (v) and SCISSORs (s) "svvs" against B's "vvsv" keep the
  * one longest common run "vvs", in order. */
 static void test_compare_keeps_the_longest_common_run(void) {
@@ -1650,7 +1719,7 @@ static void test_damage_stays_inside_its_document(void) {
     memcpy(text, one, len);
     memcpy(text + len, one, len);
     free(one);
-    text[10] = '9'; /* "ntcapture 6" becomes an unknown version */
+    text[10] = '9'; /* "ntcapture 7" becomes an unknown version */
     fi_file_load(&s_file, "test", text, len * 2);
     TEST_ASSERT_EQUAL_UINT32(2, s_file.frame_count);
     TEST_ASSERT_NULL(s_file.frames[0].view.events);
@@ -1824,6 +1893,18 @@ static void test_a_restore_makes_the_upload_vao(void) {
     TEST_ASSERT_EQUAL_STRING("glGenVertexArrays(1,1 upload VAO)", row);
 }
 
+/* A GL name made under a CONTENT record has the content read's role (a web texture read's own framebuffer). */
+static void test_a_content_read_owns_its_framebuffer(void) {
+    nt_gfx_event_t ev[2];
+    memset(ev, 0, sizeof(ev));
+    ev[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_CONTENT, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 0x10001U, .result = NT_GFX_RESULT_ACCEPTED};
+    ev[1] = gl_call(0, NT_GFX_GL_glGenFramebuffers, 1, 1);
+    const fi_frame_t *fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 2, .strings = "", .string_bytes = 1});
+    char row[256];
+    fi_row_text(fr, 1, row, sizeof(row));
+    TEST_ASSERT_EQUAL_STRING("glGenFramebuffers(1,1 content read)", row);
+}
+
 /* A draw-phase request whose execution issued no GL call, with nothing issued before it, sits after the frame storage
  * upload and before the next request's calls. */
 static void test_a_silent_request_takes_its_stream_point(void) {
@@ -1937,12 +2018,15 @@ int main(void) {
     RUN_TEST(test_an_overflowed_frame_opens);
     RUN_TEST(test_gl_names_follow_their_objects);
     RUN_TEST(test_a_restore_makes_the_upload_vao);
+    RUN_TEST(test_a_content_read_owns_its_framebuffer);
     RUN_TEST(test_a_lazy_sampler_takes_its_name);
     RUN_TEST(test_a_failed_create_owns_no_name);
     RUN_TEST(test_shared_objects_take_their_content_as_name);
     RUN_TEST(test_a_silent_request_takes_its_stream_point);
     RUN_TEST(test_a_silent_request_runs_after_the_immediate_calls);
     RUN_TEST(test_compare_aligns_requests_and_names_changes);
+    RUN_TEST(test_contents_are_not_requests);
+    RUN_TEST(test_content_calls_stay_out_of_groups);
     RUN_TEST(test_compare_folds_a_shift);
     RUN_TEST(test_compare_folds_one_operation);
     RUN_TEST(test_compare_prints_long_names_whole);
@@ -1963,6 +2047,7 @@ int main(void) {
     RUN_TEST(test_compare_pairs_objects_by_label);
     RUN_TEST(test_compare_pairs_one_label_by_number);
     RUN_TEST(test_handles_without_definitions_get_aliases);
+    RUN_TEST(test_contents_number_objects_last);
     RUN_TEST(test_compare_keeps_the_longest_common_run);
     RUN_TEST(test_compare_aligns_up_to_its_edit_limit);
     return UNITY_END();

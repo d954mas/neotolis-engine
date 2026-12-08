@@ -111,6 +111,9 @@ void nt_gfx_frame_execute(void) {
     g_nt_gfx.counters.stream_bytes += g_nt_gfx_stream.used * 4U;
     g_nt_gfx_stream.used = 0;
     g_nt_gfx_stream.merge_end = 0; /* an executed draw is never extended */
+#if NT_GFX_CAPTURE_ENABLED
+    const nt_gfx_cmd_begin_pass_t *pass = NULL; /* the open pass; a lost begin_pass leaves an END_PASS without one */
+#endif
     while (w < end) {
 #if NT_GFX_CAPTURE_ENABLED
         const uint32_t word = *w++;
@@ -124,9 +127,18 @@ void nt_gfx_frame_execute(void) {
             const nt_gfx_cmd_begin_pass_t *c = (const nt_gfx_cmd_begin_pass_t *)w;
             nt_gfx_backend_begin_pass(&c->desc, c->render_target, c->width, c->height);
             w += NT_GFX_CMD_WORDS(sizeof(*c));
+#if NT_GFX_CAPTURE_ENABLED
+            pass = c;
+#endif
             break;
         }
         case NT_GFX_CMD_END_PASS:
+#if NT_GFX_CAPTURE_ENABLED
+            if (g_nt_gfx_capture.view.series != 0 && pass != NULL) {
+                nt_gfx_capture_pass_contents(pass); /* before the backend discards attachments */
+            }
+            pass = NULL;
+#endif
             nt_gfx_backend_end_pass();
             break;
         case NT_GFX_CMD_CLEAR:

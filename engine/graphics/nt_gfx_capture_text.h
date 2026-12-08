@@ -68,6 +68,7 @@ typedef enum {
     NT_GFX_DOMAIN_GL_BLEND_FACTOR, /* GLenum, and GL_ZERO / GL_ONE for 0 / 1 */
     NT_GFX_DOMAIN_GL_TEXTURE_UNIT, /* GL_TEXTURE0 + n */
     NT_GFX_DOMAIN_LOCATIONS,       /* a flag set: bit n is attribute location n */
+    NT_GFX_DOMAIN_CONTENT_STATUS,  /* nt_gfx_content_status_t */
     NT_GFX_DOMAIN_COUNT,
 } nt_gfx_capture_domain_t;
 

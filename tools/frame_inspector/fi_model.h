@@ -20,7 +20,7 @@ typedef enum {
     FI_NODE_SNAPSHOT,      /* inherited state recorded by the begin_frame that opens the frame */
     FI_NODE_PROGRAM_LINKS, /* links that begin_frame finished */
     FI_NODE_CALLS,
-    FI_NODE_END_FRAME, /* frame storage uploads, then the command stream execution */
+    FI_NODE_END_FRAME, /* a replay frame's stream-start contents, frame storage uploads, then the command stream execution */
     FI_NODE_AFTER,
     FI_NODE_FRAME, /* the root: every phase sits under it, so one fold folds the frame */
     FI_NODE_COUNT,
@@ -105,9 +105,9 @@ typedef struct {
     uint32_t draws, merged, gl_draws;
 } fi_tally_t;
 
-/* Bytes uploaded into one buffer by issued calls, and the first operation that uploaded them. */
+/* Bytes uploaded into one buffer by issued calls. */
 typedef struct {
-    uint32_t object, first, calls;
+    uint32_t object, calls;
     uint64_t bytes;
 } fi_buffer_upload_t;
 
@@ -119,7 +119,7 @@ typedef struct {
 
 /* What a GL name stood for at one record: the frontend object it belonged to then, an engine-internal object
  * by its role, or nothing the frame recorded. */
-typedef enum { FI_GL_UNKNOWN, FI_GL_OBJECT, FI_GL_UPLOAD_VAO, FI_GL_TIMER_QUERY } fi_gl_owner_t;
+typedef enum { FI_GL_UNKNOWN, FI_GL_OBJECT, FI_GL_UPLOAD_VAO, FI_GL_TIMER_QUERY, FI_GL_CONTENT_READ } fi_gl_owner_t;
 typedef struct {
     uint16_t at;   /* the name's byte offset in the record */
     uint8_t owner; /* fi_gl_owner_t */

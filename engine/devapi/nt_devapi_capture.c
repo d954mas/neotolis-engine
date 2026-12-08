@@ -181,16 +181,11 @@ static bool parse_scale(const cJSON *params, uint32_t *factor, nt_devapi_error *
     if (!cJSON_IsNumber(js)) {
         return nt_devapi_fail(err, who);
     }
-    double v = js->valuedouble;
-    if (v == 1.0) {
-        *factor = 1U;
-    } else if (v == 2.0) {
-        *factor = 2U;
-    } else if (v == 4.0) {
-        *factor = 4U;
-    } else {
+    const double v = js->valuedouble;
+    if (v != 1.0 && v != 2.0 && v != 4.0) {
         return nt_devapi_fail(err, who);
     }
+    *factor = (uint32_t)v;
     return true;
 }
 

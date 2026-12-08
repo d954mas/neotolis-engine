@@ -9,6 +9,17 @@
 
 #if NT_GFX_CAPTURE_ENABLED
 void nt_gfx_backend_capture_initial_state(void) {}
+/* No GPU storage: textures read as UNSUPPORTED, buffers as zeros (tests of the fake check records, not bytes). */
+// NOLINTNEXTLINE(readability-non-const-parameter) -- the backend contract writes bytes on CAPTURED
+nt_gfx_content_status_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, void *out, uint64_t room, uint32_t *bytes) {
+    (void)slot, (void)format, (void)width, (void)height, (void)levels, (void)out, (void)room, (void)bytes;
+    return NT_GFX_CONTENT_UNSUPPORTED;
+}
+bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out) {
+    (void)slot;
+    memset(out, 0, size);
+    return true;
+}
 #endif
 
 // #region sampler units
@@ -425,7 +436,7 @@ bool nt_gfx_backend_read_pixels(uint32_t render_target_backend, int x, int y, in
             p[i + 3U] = 0xFFU;
         }
     }
-    return true; /* synthetic fill always writes the full buffer. */
+    return !s_fake_context_lost; /* as the GL backend: a read on a lost context fails */
 }
 
 #if !defined(NT_PLATFORM_WEB)

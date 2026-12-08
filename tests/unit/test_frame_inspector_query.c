@@ -418,7 +418,7 @@ static void test_payload_refs_print_and_compare_by_content(void) {
     for (uint32_t k = 0; k < 3U; k++) {
         char text[512];
         const int len = snprintf(text, sizeof(text),
-                                 "ntcapture 6\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=1 bytes=64\n0 OP op=CREATE obj=PROGRAM:65537\n"
+                                 "ntcapture 7\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=1 bytes=64 points=STREAM_START\n0 OP op=CREATE obj=PROGRAM:65537\n"
                                  "1 DEFINITION op=CREATE obj=PROGRAM:65537 link=@0 slot=1 vertex_glsl=%s fragment_glsl=%s\n",
                                  k_ref[k], k_ref[k]);
         char *owned = (char *)malloc((size_t)len);
@@ -456,7 +456,7 @@ static void test_aliases_show_labels(void) {
     label[sizeof(label) - 1U] = '\0';
     const int len =
         snprintf(text, sizeof(text),
-                 "ntcapture 6\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
+                 "ntcapture 7\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
                  "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
                  "3 OP op=UBO obj=BUFFER:65538\n",
                  label);

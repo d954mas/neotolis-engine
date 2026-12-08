@@ -8,6 +8,7 @@
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "unity.h"
+#include "window/nt_window.h"
 
 static nt_program_t s_program;
 
@@ -154,9 +155,9 @@ static void build_records(nt_gfx_event_t *ev) {
     ev[25].data.program.label = add_string("pbr");
 }
 
-static const char *const k_expected = "ntcapture 6\n"
+static const char *const k_expected = "ntcapture 7\n"
                                       "frame sequence=9 platform=native records=26 overflow=1 execute=12..13\n"
-                                      "payload series=9 bytes=300\n"
+                                      "payload series=9 bytes=300 points=STREAM_START\n"
                                       "counter vertices=4\n"
                                       "counter buffer_upload_bytes=1099511627776\n"
                                       "counter accepted.DRAW_INDEXED=1\n"
@@ -191,8 +192,16 @@ static const char *const k_expected = "ntcapture 6\n"
 
 static nt_gfx_capture_view_t hand_built_view(nt_gfx_event_t *ev) {
     build_records(ev);
-    nt_gfx_capture_view_t view = {
-        .overflow = true, .events = ev, .count = NT_RECORD_COUNT, .execute_begin = 12, .execute_end = 13, .strings = s_strings, .string_bytes = s_string_bytes, .series = 9, .payload_bytes = 300};
+    nt_gfx_capture_view_t view = {.overflow = true,
+                                  .events = ev,
+                                  .count = NT_RECORD_COUNT,
+                                  .execute_begin = 12,
+                                  .execute_end = 13,
+                                  .strings = s_strings,
+                                  .string_bytes = s_string_bytes,
+                                  .series = 9,
+                                  .payload_bytes = 300,
+                                  .points = NT_GFX_POINTS_STREAM_START};
     view.counters.frame_sequence = 9;
     view.counters.vertices = 4;
     view.counters.buffer_upload_bytes = 1ULL << 40;
@@ -341,7 +350,7 @@ static void test_hash_fields_print_registered_names(void) {
 
 /* A record the parser drops leaves no name behind. */
 static void test_a_dropped_record_keeps_no_name(void) {
-    const char *text = "ntcapture 6\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n"
+    const char *text = "ntcapture 7\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n"
                        "0 SKIP op=TEXTURE_SET result=INACTIVE name=\"abc\"\n1 SKIP op=TEXTURE_SET result=INACTIVE name=\"def\" bogus=1\n";
     nt_gfx_event_t ev[2];
     const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(text, strlen(text), ev, 2, s_parsed, sizeof(s_parsed));
@@ -512,7 +521,14 @@ static void test_every_shape_round_trips(void) {
         ev[count++] = e;
     }
     TEST_ASSERT_GREATER_THAN_UINT32(30, count);
-    const nt_gfx_capture_view_t view = {.events = ev, .count = count, .strings = s_strings, .string_bytes = s_string_bytes, .counters.frame_sequence = 1, .series = 1, .payload_bytes = UINT32_MAX};
+    const nt_gfx_capture_view_t view = {.events = ev,
+                                        .count = count,
+                                        .strings = s_strings,
+                                        .string_bytes = s_string_bytes,
+                                        .counters.frame_sequence = 1,
+                                        .series = 1,
+                                        .payload_bytes = UINT32_MAX,
+                                        .points = NT_GFX_POINTS_STREAM_START};
     assert_records_round_trip(&view);
     free(ev);
 }
@@ -564,8 +580,8 @@ static void test_writers_fill_their_fields(void) {
 }
 
 static void test_documents_parse_back_to_back(void) {
-    const char *bad = "ntcapture 6\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 OP op=PASS\n1 OP op=NO_SUCH_OP\n";
-    const char *web_head = "ntcapture 6\nframe sequence=9 platform=web";
+    const char *bad = "ntcapture 7\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 OP op=PASS\n1 OP op=NO_SUCH_OP\n";
+    const char *web_head = "ntcapture 7\nframe sequence=9 platform=web";
     const char *tail = strstr(k_expected, " records="); /* the same records, recorded on the other platform */
     const size_t len = strlen(k_expected) + strlen(bad) + strlen(web_head) + strlen(tail);
     char *text = (char *)malloc(len + 1U);
@@ -602,7 +618,7 @@ static void test_documents_parse_back_to_back(void) {
     free(text);
 }
 
-#define NT_HEADER_ "ntcapture 6\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n"
+#define NT_HEADER_ "ntcapture 7\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n"
 
 /* Each outcome: rejected (NULL events) or the records kept, and where the error points (`at`: its first
  * occurrence in the text; NULL: the end of the text). */
@@ -618,11 +634,15 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         {"ntcapture 5\n", "5\n", 0, -1, 4}, /* only the current version reads */
         {"nt\n", "nt", 0, -1, 4},
         {NT_HEADER_ "counter bogus=1\n0 OP op=PASS\n1 OP op=PASS\n", "bogus", 0, -1, 4},
-        {"ntcapture 6\nframe sequence=1 platform=native records=1 overflow=0 execute=0..2\npayload series=0 bytes=0\n0 OP op=PASS\n", "\npayload", 0, -1, 4},
-        {"ntcapture 6\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=x\n", "x\n", 0, -1, 4},
-        {"ntcapture 6\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=1\n", "=1\n", 2, -1, 4}, /* a trace frame has no payload */
-        {"ntcapture 6\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=2 bytes=0\n", "=0\n", 2, -1, 4}, /* a run starts at or before its frame */
-        {NT_HEADER_ "0 OP op=PASS\n1 OP op=PASS\nbinary\n", "binary", 0, 2, 4},                                                            /* nothing follows the records */
+        {"ntcapture 7\nframe sequence=1 platform=native records=1 overflow=0 execute=0..2\npayload series=0 bytes=0\n0 OP op=PASS\n", "\npayload", 0, -1, 4},
+        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=x\n", "x\n", 0, -1, 4},
+        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=1\n", "1\n", 1, -1, 4}, /* a trace frame has no payload */
+        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=2 bytes=0 points=STREAM_START\n", "START\n", 5, -1,
+         4}, /* a run starts at or before its frame */
+        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=0 points=EVERY_PASS\n", " points", 0, -1, 4}, /* a trace frame records no contents */
+        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=1 bytes=0\n", "bytes=0\n", 7, -1, 4},                 /* a replay frame names its points */
+        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=1 bytes=0 points=SOME\n", "SOME", 0, -1, 4},
+        {NT_HEADER_ "0 OP op=PASS\n1 OP op=PASS\nbinary\n", "binary", 0, 2, 4}, /* nothing follows the records */
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=NO_SUCH_OP\n", "NO_SUCH", 0, 1, 4},
         {NT_HEADER_ "0 OP op=PASS\n", NULL, 0, 1, 4},
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=PASS", "1 OP", 0, 1, 4},
@@ -646,18 +666,21 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         {NT_HEADER_ "0 OP op=CLEAR clear_depth=1..5\n", "1..5", 0, 0, 4},
         {NT_HEADER_ "0 OP op=CLEAR clear_depth=1e100\n", "1e100", 0, 0, 4},
         {NT_HEADER_ "counter frame_bytes.99=5\n0 OP op=PASS\n1 OP op=PASS\n", "99=", 2, -1, 4},
-        {"ntcapture 6\nframe sequence=1 platform=native records=0 overflow=2 execute=0..0\n", "2 exec", 0, -1, 4},
-        {"ntcapture 6\nframe sequence=1 platform=mars records=0 overflow=0 execute=0..0\n", "mars", 0, -1, 4},
+        {"ntcapture 7\nframe sequence=1 platform=native records=0 overflow=2 execute=0..0\n", "2 exec", 0, -1, 4},
+        {"ntcapture 7\nframe sequence=1 platform=mars records=0 overflow=0 execute=0..0\n", "mars", 0, -1, 4},
         /* A payload reference names bytes below bytes=, a hash of 16 hex digits. */
-        {"ntcapture 6\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10\n0 DEFINITION op=CREATE obj=PROGRAM:1 vertex_glsl=4+7:0000000000000001\n", "4+7",
-         0, 0, 4},
-        {"ntcapture 6\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=4294967295\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
+        {"ntcapture 7\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
+         "vertex_glsl=4+7:0000000000000001\n",
+         "4+7", 0, 0, 4},
+        {"ntcapture 7\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=4294967295 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
          "vertex_glsl=4294967295+1:0000000000000001\n",
          "4294967295+", 0, 0, 4},
-        {"ntcapture 6\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10\n0 DEFINITION op=CREATE obj=PROGRAM:1 vertex_glsl=0+0:0000000000000000\n", "0+0",
-         0, 0, 4},
-        {"ntcapture 6\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10\n0 DEFINITION op=CREATE obj=PROGRAM:1 vertex_glsl=0+1:00000000000000g1\n", "g1", 0,
-         0, 4},
+        {"ntcapture 7\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
+         "vertex_glsl=0+0:0000000000000000\n",
+         "0+0", 0, 0, 4},
+        {"ntcapture 7\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
+         "vertex_glsl=0+1:00000000000000g1\n",
+         "g1", 0, 0, 4},
     };
     for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
         nt_gfx_event_t ev[4];
@@ -674,7 +697,7 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         TEST_ASSERT_EQUAL_UINT64_MESSAGE(len, r.next, rows[i].text);
     }
     /* A valid prefix keeps the execution range inside its records. */
-    const char *cut = "ntcapture 6\nframe sequence=1 platform=native records=3 overflow=0 execute=1..3\npayload series=0 bytes=0\n0 OP op=PASS\n1 OP op=PASS\n2 OP op=NO\n";
+    const char *cut = "ntcapture 7\nframe sequence=1 platform=native records=3 overflow=0 execute=1..3\npayload series=0 bytes=0\n0 OP op=PASS\n1 OP op=PASS\n2 OP op=NO\n";
     nt_gfx_event_t ev[3];
     const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(cut, strlen(cut), ev, 3, s_parsed, sizeof(s_parsed));
     TEST_ASSERT_EQUAL_UINT32(2, r.view.count);
@@ -752,7 +775,7 @@ static void next_frame(void) {
 
 /* Records one replay frame into storage and returns it published. */
 static nt_gfx_capture_view_t one_frame_run(void *storage, uint32_t capacity) {
-    nt_gfx_capture_replay_begin(storage, capacity);
+    nt_gfx_capture_replay_begin(storage, capacity, NT_GFX_POINTS_STREAM_START);
     next_frame();
     nt_gfx_capture_replay_end();
     next_frame();
@@ -803,7 +826,7 @@ static void test_a_run_writes_each_source_once(void) {
     nt_gfx_destroy_shader(vs);
     nt_gfx_destroy_shader(fs1);
     nt_gfx_destroy_shader(fs2);
-    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     next_frame(); /* opens the run's first frame; the links of p1 and p2 finish in it */
     next_frame();
     const nt_gfx_capture_view_t first = nt_gfx_capture_read();
@@ -906,11 +929,61 @@ static void test_dropped_definitions_write_no_payload(void) {
     TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
 }
 
+/* The window color reads at the window's size: an empty window is CAPTURED with no bytes, like an empty buffer, and
+ * one the storage cannot hold is BUDGET. */
+static void test_the_window_reads_at_its_size(void) {
+    const struct {
+        uint32_t side, capacity, status, bytes;
+    } k_cases[] = {{0, sizeof(s_payload), NT_GFX_CONTENT_CAPTURED, 0}, {2, sizeof(s_payload), NT_GFX_CONTENT_CAPTURED, 16}, {2, 31, NT_GFX_CONTENT_BUDGET, 0}};
+    for (uint32_t c = 0; c < sizeof(k_cases) / sizeof(k_cases[0]); c++) {
+        g_nt_window.fb_width = k_cases[c].side;
+        g_nt_window.fb_height = k_cases[c].side;
+        nt_gfx_capture_replay_begin(s_payload, k_cases[c].capacity, NT_GFX_POINTS_STREAM_START);
+        next_frame();
+        nt_gfx_capture_replay_end();
+        nt_gfx_begin_pass(&(nt_pass_desc_t){.load_color = true}); /* a loading pass reads the window */
+        nt_gfx_end_pass();
+        next_frame();
+        const nt_gfx_capture_view_t view = nt_gfx_capture_read();
+        const nt_gfx_event_t *window = NULL;
+        for (uint32_t i = 0; i < view.count && window == NULL; i++) {
+            const nt_gfx_event_t *e = &view.events[i];
+            window = e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == NT_GFX_OBJECT_NONE ? e : NULL;
+        }
+        TEST_ASSERT_NOT_NULL(window);
+        TEST_ASSERT_EQUAL_UINT32(k_cases[c].status, window->data.content.status);
+        TEST_ASSERT_EQUAL_UINT32(k_cases[c].bytes, window->data.content.payload.bytes);
+    }
+    g_nt_window.fb_width = 0;
+    g_nt_window.fb_height = 0;
+}
+
+/* A loss in the restore that makes the frame-storage buffers leaves streams with staging bytes and no buffer:
+ * a replay frame records no CONTENT for them, as there is no object to name. */
+static void test_frame_storage_without_a_buffer_records_nothing(void) {
+    nt_gfx_fake_set_context_lost(true);
+    next_frame(); /* begin_frame takes the loss */
+    nt_gfx_fake_set_context_lost(false);
+    nt_gfx_fake_lose_context_on_buffer_creates(1); /* the restore's first frame-storage buffer: the loss latches and no stream gets one */
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
+    next_frame(); /* the run's frame */
+    uint32_t offset = 0;
+    memset(nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX, 16, 4, &offset), 7, 16);
+    nt_gfx_capture_replay_end();
+    next_frame();
+    const nt_gfx_capture_view_t view = nt_gfx_capture_read();
+    TEST_ASSERT_NOT_EQUAL_UINT64(0, view.series);
+    for (uint32_t i = 0; i < view.count; i++) {
+        const nt_gfx_event_t *e = &view.events[i];
+        TEST_ASSERT_FALSE(e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == NT_GFX_OBJECT_BUFFER && e->object == 0);
+    }
+}
+
 /* A request asks for the next frame in a run too: made in the run's last frame, before or after the end, it
  * records the frame after the run; with a run that opened no frame, the next frame. */
 static void test_a_request_asks_for_the_next_frame(void) {
     for (uint32_t order = 0; order < 2U; order++) {
-        nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+        nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
         next_frame();
         if (order == 0) {
             nt_gfx_capture_request();
@@ -927,7 +1000,7 @@ static void test_a_request_asks_for_the_next_frame(void) {
         TEST_ASSERT_EQUAL_UINT64(run_last + 1U, nt_gfx_capture_read().counters.frame_sequence);
     }
     const uint64_t trace = nt_gfx_capture_read().counters.frame_sequence;
-    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     nt_gfx_capture_request();
     nt_gfx_capture_replay_end();
     next_frame();
@@ -942,7 +1015,7 @@ static void test_sources_follow_the_recording_frame(void) {
     nt_gfx_capture_set_continuous(true);
     next_frame();
     nt_gfx_capture_set_continuous(false);
-    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     const nt_program_t early = program("ve", "fe");
     next_frame();
     const nt_gfx_capture_view_t trace = nt_gfx_capture_read();
@@ -963,7 +1036,7 @@ static void test_sources_follow_the_recording_frame(void) {
 
 /* Trace requests and continuous mode made during a run are absorbed by its frames: the request does not wait for the run. */
 static void test_a_run_absorbs_trace_requests(void) {
-    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     next_frame();
     nt_gfx_capture_request();
     nt_gfx_capture_set_continuous(true);
@@ -980,23 +1053,23 @@ static void test_a_run_absorbs_trace_requests(void) {
 
 /* A run ended before its first frame records nothing; begin asserts while a run is active or its last frame records. */
 static void test_a_run_begins_and_ends_once(void) {
-    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     nt_gfx_capture_replay_end();
-    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     nt_gfx_capture_replay_end();
     next_frame();
     next_frame();
     TEST_ASSERT_EQUAL_UINT64(0, nt_gfx_capture_read().counters.frame_sequence); /* nothing recorded */
-    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
-    NT_TEST_EXPECT_ASSERT(nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload)));
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
+    NT_TEST_EXPECT_ASSERT(nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START));
     next_frame();
     nt_gfx_capture_replay_end();
-    NT_TEST_EXPECT_ASSERT(nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload)));
+    NT_TEST_EXPECT_ASSERT(nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START));
     NT_TEST_EXPECT_ASSERT(nt_gfx_capture_replay_end());
     next_frame();
     TEST_ASSERT_TRUE(nt_gfx_capture_read().series != 0);
-    NT_TEST_EXPECT_ASSERT(nt_gfx_capture_replay_begin(NULL, 16));
-    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload)); /* storage is free again */
+    NT_TEST_EXPECT_ASSERT(nt_gfx_capture_replay_begin(NULL, 16, NT_GFX_POINTS_STREAM_START));
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START); /* storage is free again */
     nt_gfx_capture_replay_end();
 }
 
@@ -1023,7 +1096,7 @@ static void test_runs_restart_in_the_same_storage(void) {
     assert_source(&again, s_payload, d[0]->data.program.fragment_glsl, "fa");
 
     nt_gfx_capture_set_continuous(false);
-    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     next_frame();
     tearDown();
     setUp();
@@ -1040,7 +1113,7 @@ static void test_runs_restart_in_the_same_storage(void) {
 /* Programs remade after a context loss inside a run reference the bytes their texts already have in the run. */
 static void test_programs_remade_after_a_loss_reuse_their_bytes(void) {
     const nt_program_t before = program("kept vertex", "kept fragment");
-    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload));
+    nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     next_frame();
     next_frame();
     const nt_gfx_capture_view_t first = nt_gfx_capture_read();
@@ -1143,6 +1216,8 @@ int main(void) {
     RUN_TEST(test_storage_alignment_and_size);
     RUN_TEST(test_a_run_absorbs_trace_requests);
     RUN_TEST(test_a_request_asks_for_the_next_frame);
+    RUN_TEST(test_the_window_reads_at_its_size);
+    RUN_TEST(test_frame_storage_without_a_buffer_records_nothing);
     RUN_TEST(test_sources_follow_the_recording_frame);
     RUN_TEST(test_dropped_definitions_write_no_payload);
     RUN_TEST(test_a_run_begins_and_ends_once);

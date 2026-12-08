@@ -16,7 +16,7 @@ add_library(nt_gfx_fake STATIC
     unit/test_helpers/nt_gfx_fake.c
 )
 target_include_directories(nt_gfx_fake PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/unit")
-target_link_libraries(nt_gfx_fake PUBLIC nt_core nt_pool nt_hash nt_gfx_interface nt_log_interface nt_basisu_transcoder_interface nt_meshwire_interface)
+target_link_libraries(nt_gfx_fake PUBLIC nt_core nt_pool nt_hash nt_gfx_interface nt_log_interface nt_window_stub nt_basisu_transcoder_interface nt_meshwire_interface)
 target_compile_definitions(nt_gfx_fake PRIVATE NT_LOG_DOMAIN_DEFAULT="gfx_fake" NT_TEST_ACCESS)
 nt_set_warning_flags(nt_gfx_fake)
 nt_set_sanitizer_flags(nt_gfx_fake)
@@ -491,6 +491,13 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(test_nt_gfx_observe_native PRIVATE $<TARGET_NAME_IF_EXISTS:nt_gfx_capture_text> nt_gfx nt_basisu_transcoder_stub nt_window nt_input nt_log unity glad nt_meshwire_stub)
     nt_setup_test_target(test_nt_gfx_observe_native)
     set_property(TEST test_nt_gfx_observe_native APPEND PROPERTY LABELS native)
+
+    # Replay-frame resource contents read from a real GL context.
+    add_executable(test_nt_gfx_contents_native unit/test_nt_gfx_contents_native.c)
+    target_include_directories(test_nt_gfx_contents_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit)
+    target_link_libraries(test_nt_gfx_contents_native PRIVATE $<TARGET_NAME_IF_EXISTS:nt_gfx_capture_text> nt_gfx nt_basisu_transcoder_stub nt_window nt_input nt_log unity glad nt_meshwire_stub)
+    nt_setup_test_target(test_nt_gfx_contents_native)
+    set_property(TEST test_nt_gfx_contents_native APPEND PROPERTY LABELS native)
 
     add_executable(test_nt_gfx_render_target_native unit/test_nt_gfx_render_target_native.c unit/test_helpers/nt_assert_trap.c)
     target_include_directories(test_nt_gfx_render_target_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit)
