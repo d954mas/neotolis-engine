@@ -988,8 +988,8 @@ passes the window framebuffer size, `g_nt_window.fb_width/fb_height`, each at
 most 65535 (the pass command holds 16 bits). Window passes, window reads and
 the capture use that size for the whole frame; gfx reads no window state. Work
 between init and the first begin_frame (init itself, pre-loop loading) is the
-first frame. It has no window size (0 x 0): a window pass there draws nothing
-and a window read asserts. Teardown work after the last callback lands in a
+first frame. It has no window size (0 x 0) and starts ended, so it holds no
+pass; a window read there asserts. Teardown work after the last callback lands in a
 frame that `nt_gfx_shutdown` discards unpublished. Frames are a host contract in every
 build, independent of simulation time; app/gfx never close one implicitly.
 
@@ -1079,8 +1079,8 @@ before the record emits none; a record whose queries surface the loss is followe
 by `WebGL context lost`, not a trap; log floor NONE removes the records and their error
 queries.
 
-Initial context creation failure is fatal: backend init asserts after the
-platform logs the failure. Web logs the context attributes the engine sets and
+Initial context creation failure is fatal. Web: backend init asserts after the
+platform logs the failure; it logs the context attributes the engine sets and
 every nonempty browser creation-error status in order (Chromium sends the
 provider failure before `blocked`), preceded by `no WebGL2RenderingContext`
 when the JavaScript API is absent (not a hardware-support claim), `<empty>` when
