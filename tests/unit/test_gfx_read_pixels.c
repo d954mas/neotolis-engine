@@ -5,7 +5,9 @@
 #include "graphics/nt_gfx.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "unity.h"
+#include "window/nt_window.h"
 
+#include <limits.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -15,6 +17,8 @@ void setUp(void) {
     nt_gfx_init(&desc);
     nt_gfx_begin_frame();
     nt_gfx_end_frame();
+    g_nt_window.fb_width = 8;
+    g_nt_window.fb_height = 8;
 }
 void tearDown(void) { nt_gfx_shutdown(); }
 
@@ -89,11 +93,22 @@ void test_read_pixels_asserts_on_a_bad_size(void) {
     }
 }
 
+/* The window is 8x8 here: a rect past any edge is a caller bug, as for a render target. */
+void test_read_pixels_asserts_on_a_rect_outside_the_window(void) {
+    uint8_t buf[4 * 4];
+    const int rects[][4] = {{-1, 0, 1, 1}, {0, -1, 1, 1}, {7, 0, 2, 1}, {0, 7, 1, 2}, {INT_MAX, 0, 1, 1}};
+    for (size_t i = 0; i < sizeof(rects) / sizeof(rects[0]); i++) {
+        NT_TEST_EXPECT_ASSERT((void)nt_gfx_read_pixels((nt_render_target_t){0}, rects[i][0], rects[i][1], rects[i][2], rects[i][3], buf, (uint32_t)sizeof(buf)));
+        TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read_pixels: rect outside the window"));
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_read_pixels_asserts_on_a_too_small_cap);
     RUN_TEST(test_read_pixels_top_left_orientation);
     RUN_TEST(test_read_pixels_channel_layout_rgba8);
     RUN_TEST(test_read_pixels_asserts_on_a_bad_size);
+    RUN_TEST(test_read_pixels_asserts_on_a_rect_outside_the_window);
     return UNITY_END();
 }

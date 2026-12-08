@@ -1296,7 +1296,8 @@ void nt_gfx_end_frame(void) {
  * read_pixels checks the loss first; native readback never sees one. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
 static uint32_t read_source_slot(nt_render_target_t src, int x, int y, int w, int h) {
-    if (src.id == 0) {
+    if (src.id == 0) { /* w and h are positive here; 64-bit sums cannot overflow */
+        NT_ASSERT(x >= 0 && y >= 0 && (int64_t)x + w <= (int64_t)g_nt_window.fb_width && (int64_t)y + h <= (int64_t)g_nt_window.fb_height && "read_pixels: rect outside the window");
         return 0;
     }
     NT_ASSERT(nt_pool_valid(&s_gfx.render_target_pool, src.id) && "read_pixels: invalid render target");

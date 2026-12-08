@@ -9,6 +9,7 @@
 #include "test_helpers/nt_gfx_test_frame.h"
 #include "test_helpers/nt_gfx_test_notes.h"
 #include "unity.h"
+#include "window/nt_window.h"
 
 static uint32_t s_error_logs;
 static nt_program_t s_draw_program; /* linked by setUp's begin_frame */
@@ -287,9 +288,13 @@ static void test_a_sampler_recreate_and_a_readback_latch_a_loss(void) {
     nt_gfx_end_frame();
     TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
     uint8_t pixel[4];
+    g_nt_window.fb_width = 1;
+    g_nt_window.fb_height = 1;
     nt_gfx_fake_set_context_lost(true);
     TEST_ASSERT_FALSE(nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, 1, 1, pixel, sizeof(pixel)));
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
+    g_nt_window.fb_width = 0;
+    g_nt_window.fb_height = 0;
     nt_gfx_begin_frame();
 }
 
