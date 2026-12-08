@@ -854,104 +854,6 @@ static void test_input_describe(void) {
     cJSON_Delete(root);
 }
 
-#if NT_INPUT_GAMEPAD_ENABLED
-static void gamepad_handoff(bool client_loss) {
-    nt_gamepad_report_t held = {.down = NT_GAMEPAD_SOUTH};
-    nt_input_gamepad_feed(4, 2, 1, &held, false);
-    nt_input_gamepad_feed(5, 2, 1, &held, false);
-    advance();
-    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.set_player_enabled\",\"params\":{\"enabled\":false}}")));
-    TEST_ASSERT_TRUE(nt_input_gamepad_reserve_bot(0));
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_GAMEPAD_CONNECT, .gamepad.slot = 0}, 0);
-    tick_no_advance();
-    TEST_ASSERT_EQUAL_UINT16(2, g_nt_input.gamepads[0].vid);
-    advance();
-    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
-    tick_no_advance(); /* N+1 is a publication even on a frozen tick. */
-    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
-    nt_input_event_t button = {.kind = NT_INPUT_EV_GAMEPAD_BUTTON, .gamepad = {.slot = 0, .button = NT_GAMEPAD_SOUTH, .down = true}};
-    nt_devapi_input_sched(button, 0);
-    button.gamepad.down = false;
-    nt_devapi_input_sched(button, 10);
-    advance();
-    nt_input_gamepad_remove(5);
-    if (client_loss) {
-        nt_devapi_run_reset_hooks();
-    } else {
-        cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.set_player_enabled\",\"params\":{\"enabled\":true}}")));
-    }
-    tick_no_advance();
-    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, g_nt_input.gamepads[0].released);
-    nt_input_gamepad_feed(4, 2, 1, &held, true);
-    advance();
-    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
-    if (NT_INPUT_MAX_GAMEPADS > 1) {
-        TEST_ASSERT_FALSE(g_nt_input.gamepads[1].connected);
-    }
-    TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].pressed);
-    for (unsigned i = 0; i < 11; ++i) {
-        advance();
-        TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, g_nt_input.gamepads[0].down);
-        TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].released);
-    }
-}
-
-static void test_gamepad_gate_handoff(void) { gamepad_handoff(false); }
-static void test_gamepad_client_handoff(void) { gamepad_handoff(true); }
-
-static void test_gamepad_reset_with_open_gate(void) {
-    if (NT_INPUT_MAX_GAMEPADS < 2) {
-        TEST_IGNORE_MESSAGE("Requires 2 gamepad slots");
-    }
-    nt_gamepad_report_t sample = {0};
-    nt_input_gamepad_feed(9, 0, 0, &sample, false);
-    TEST_ASSERT_TRUE(nt_input_gamepad_reserve_bot(1));
-    nt_input_inject((nt_input_event_t){.kind = NT_INPUT_EV_GAMEPAD_CONNECT, .gamepad.slot = 1});
-    advance();
-    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.set_player_enabled\",\"params\":{\"enabled\":true}}")));
-    tick_no_advance();
-    TEST_ASSERT_TRUE(g_nt_input.gamepads[1].connected);
-    nt_devapi_run_reset_hooks();
-    sample.down = NT_GAMEPAD_SOUTH;
-    nt_input_gamepad_feed(9, 0, 0, &sample, false);
-    tick_no_advance();
-    TEST_ASSERT_FALSE(g_nt_input.gamepads[1].connected);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, g_nt_input.gamepads[0].pressed);
-}
-
-static void test_gamepad_disconnect_drops_only_old_slot_commands(void) {
-    nt_input_event_t connect = {.kind = NT_INPUT_EV_GAMEPAD_CONNECT};
-    nt_input_event_t up = {.kind = NT_INPUT_EV_GAMEPAD_BUTTON, .gamepad.button = NT_GAMEPAD_SOUTH};
-    const uint8_t last = NT_INPUT_MAX_GAMEPADS - 1;
-    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
-        TEST_ASSERT_TRUE(nt_input_gamepad_reserve_bot(i));
-        connect.gamepad.slot = (uint8_t)i;
-        nt_input_inject(connect);
-        up.gamepad.slot = (uint8_t)i;
-        up.gamepad.down = true;
-        nt_input_inject(up);
-        up.gamepad.down = false;
-        nt_devapi_input_sched(up, 2);
-    }
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_GAMEPAD_DISCONNECT, .gamepad.slot = last}, 0);
-    up.gamepad.slot = last;
-    nt_devapi_input_sched(up, 0); /* due after its owner's disconnect in the same tick */
-    advance();
-    TEST_ASSERT_TRUE(nt_input_gamepad_reserve_bot(last));
-    connect.gamepad.slot = last;
-    nt_input_inject(connect);
-    up.gamepad.down = true;
-    nt_input_inject(up);
-    advance();
-    advance();
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, g_nt_input.gamepads[last].down);
-    if (last > 0) {
-        TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, g_nt_input.gamepads[0].released);
-    }
-}
-#endif
-
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_input_group_registers);
@@ -1004,12 +906,6 @@ int main(void) {
     RUN_TEST(test_sched_pause_freeze);
     RUN_TEST(test_reset_drops_schedule_keeps_applied_input);
     RUN_TEST(test_reset_reenables_player);
-#if NT_INPUT_GAMEPAD_ENABLED
-    RUN_TEST(test_gamepad_gate_handoff);
-    RUN_TEST(test_gamepad_client_handoff);
-    RUN_TEST(test_gamepad_reset_with_open_gate);
-    RUN_TEST(test_gamepad_disconnect_drops_only_old_slot_commands);
-#endif
     RUN_TEST(test_sched_hold_releases_after_n_advances);
     RUN_TEST(test_sched_click_default_hold);
     RUN_TEST(test_sched_gesture_ordered_across_frames);

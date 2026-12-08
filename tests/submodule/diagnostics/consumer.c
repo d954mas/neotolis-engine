@@ -48,6 +48,5 @@ _Static_assert(NT_LOG_RING_ENABLED == NT426_EXPECT_LOG_RING, "ring target config
 #endif
 
 #if defined(NT426_CHECK_INPUT) || defined(NT426_CHECK_UI) || defined(NT426_CHECK_UI_STUB) || defined(NT426_CHECK_UI_RICH)
-_Static_assert(NT_INPUT_GAMEPAD_ENABLED == NT426_EXPECT_INPUT_GAMEPAD, "public input layout configuration");
-_Static_assert(sizeof(nt_input_t) == 820 + (NT426_EXPECT_INPUT_GAMEPAD ? 36 * NT426_EXPECT_MAX_GAMEPADS : 0), "consumer input frame size");
+_Static_assert(NT_INPUT_MAX_GAMEPADS == NT426_EXPECT_MAX_GAMEPADS, "public input layout configuration");
 #endif

@@ -56,14 +56,16 @@ if(NT_GFX_WEB_GL_DEBUG AND NOT EMSCRIPTEN)
         "(NT_GFX_NATIVE_GL_DEBUG).")
 endif()
 
+# Gamepad slots in the public input frame; 0 builds no gamepad code. The define lives on nt_core
+# (engine/core/CMakeLists.txt) so every input and UI consumer shares one nt_input_t layout.
+set(NT_INPUT_MAX_GAMEPADS "0" CACHE STRING "Gamepad slots in the input frame, 0-32 (0 = none).")
+if(NOT NT_INPUT_MAX_GAMEPADS MATCHES "^[0-9][0-9]?$" OR NT_INPUT_MAX_GAMEPADS GREATER 32)
+    message(FATAL_ERROR "NT_INPUT_MAX_GAMEPADS must be 0-32.")
+endif()
+
 # Inspector + hit-zone overlay; OFF strips ~30 KB binary and ~9 KB ctx state.
 # The 0/1 define is attached PUBLIC to the nt_ui target inside engine/ui/CMakeLists.txt
 # so external consumers see the same value via target_link_libraries.
-option(NT_INPUT_GAMEPAD_ENABLED "Publish standard gamepad input." OFF)
-set(NT_INPUT_MAX_GAMEPADS "4" CACHE STRING "Maximum simultaneously published gamepads, 1-32.")
-if(NOT NT_INPUT_MAX_GAMEPADS MATCHES "^[1-9][0-9]?$" OR NT_INPUT_MAX_GAMEPADS GREATER 32)
-    message(FATAL_ERROR "NT_INPUT_MAX_GAMEPADS must be 1-32.")
-endif()
 option(NT_FONT_EMBOLDEN_ENABLED "Build synthetic font weight and outline support." OFF)
 
 option(NT_UI_CLAY_DEBUG_VIEW "Build the upstream Clay debug view." OFF)

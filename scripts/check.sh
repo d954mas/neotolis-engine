@@ -134,10 +134,11 @@ CHANGED_HEADERS="$(printf '%s\n' "$CHANGED_FILES" | grep '\.h$' | grep -v 'deps/
 # gets them so devapi TUs land in compile_commands.json with correct flags, and
 # the devapi-driven Frame Inspector scenarios build and run in that tree, while
 # native-debug stays a capture build without devapi (CI's native-release job).
+# Gamepads are ON there too, so tidy and the test-registration gate see the gamepad code and tests.
 # Keep the list in sync with .github/workflows/ci.yml (the native-debug and lint jobs).
 TIDY_CI_DIR="build/_cmake/tidy-ci"
 DEVAPI_FLAGS=(
-    -DNT_INPUT_GAMEPAD_ENABLED=ON
+    -DNT_INPUT_MAX_GAMEPADS=4
     -DNT_DEVAPI_ENABLED=ON
     -DNT_DEVAPI_GROUP_UI=ON
     -DNT_DEVAPI_GROUP_TIME=ON

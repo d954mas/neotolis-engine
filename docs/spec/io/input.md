@@ -26,14 +26,11 @@ may keep the canvas focused across an app or tab switch.
 
 ## Gamepads
 
-Enable `NT_INPUT_GAMEPAD_ENABLED` when configuring the engine to read
-`g_nt_input.gamepads` after the usual input poll. The game sets its frame capacity
-at build time with `NT_INPUT_MAX_GAMEPADS` (1–32, default 4). For example,
-`-DNT_INPUT_GAMEPAD_ENABLED=ON -DNT_INPUT_MAX_GAMEPADS=8` publishes slots 0–7.
-Physical input requires a platform adapter (Windows #955, Web #956). The adapter
-tracks connected devices beyond the frame capacity and resubmits them as slots open.
-Gamepads coexist with keys, pointers and text. Each slot has a connection flag, VID/PID (0/0 when
-unknown), six float axes and three 14-bit button masks. For example:
+Set `NT_INPUT_MAX_GAMEPADS` (0–32, default 0) when configuring the engine to read
+`g_nt_input.gamepads` after the usual input poll. For example, `-DNT_INPUT_MAX_GAMEPADS=4`
+publishes slots 0–3; 0 builds no gamepad code. Physical input requires a platform adapter
+(Windows, Web). Gamepads coexist with keys, pointers and text. Each slot has a connection flag,
+VID/PID (0/0 when unknown), six float axes and three 14-bit button masks. For example:
 
 ```c
 const nt_gamepad_t *pad = &g_nt_input.gamepads[player_slot];
@@ -46,41 +43,30 @@ Both shoulders, back/start, both stick clicks and the four d-pad directions are
 digital. Sticks range from −1 to +1, right/down positive. Triggers range from 0
 to 1. The game chooses its deadzone, response curve and digital trigger threshold.
 
-The input core compares each normalized sample with the previous accepted sample.
-An ordinary first connection with a button held sets both `down` and `pressed`.
-A press and release observed between two publications set both edges; repeated
-held samples leave the edges clear. Motion wholly between hardware samples may
-go unobserved. Edges clear after each input poll; the last axes and held mask persist.
+The adapter feeds every connected device on each sampling pass with a normalized sample; values
+outside these ranges assert. The input core compares each sample with the previous accepted one.
+A first connection with a button held sets both `down` and `pressed`. A press and release
+observed between two publications set both edges; repeated held samples leave the edges clear.
+Motion wholly between hardware samples may go unobserved. Edges clear after each input poll; the
+last axes and held mask persist.
 
-Slots identify connections for their lifetime. Two identical devices have independent
-slots. The platform reports removals before reusing an index and resubmits still-connected
-candidates when all slots are occupied. Removing a device publishes one disconnected
-frame with its VID/PID, zero axes and a release for every held button. Its slot becomes
-available after this publication even if it held no buttons. Other devices keep their slots.
+Slots identify connections for their lifetime. Two identical devices have independent slots.
+The adapter reports a removal before reusing a connection id. Removing a device publishes one
+disconnected frame with its VID/PID, zero axes and a release for every held button. Its slot
+becomes available after this publication even if it held no buttons. Other devices keep their
+slots. A device that finds every slot taken is ignored; the adapter keeps feeding it, and it is
+admitted, as a new connection, once a slot opens.
 
-Loss of gameplay focus keeps the physical connection, releases held controls once and
-zeros its axes. The first sample for each restored device sets down and axes with no
-new edges. A device discovered during reconciliation keeps that status until it
-disconnects, so its first accepted sample is a baseline even if it had to wait for
-a slot. A later ordinary connection again reports an initial hold as pressed.
-On Web the body and game canvas share gamepad focus. Pointer and keyboard blur follow
-their own rules.
+Loss of gameplay focus keeps the connection, releases held controls once and zeros the axes.
+Closing the player gate (a bot drives the host) keeps the published pad state as it is.
+Connections still come and go during either. When both focus and the gate are back, each
+connection's first sample is a baseline: it sets `down` and the axes, publishes a release for a
+button let go in the meantime, and never a press. A device that the adapter first reports after
+the return is a new connection, so a button held on it reads pressed; a blur and refocus inside
+one frame publish the blur's `released` together with the baseline's `down`.
 
-Closing the player gate preserves applied input. Hardware topology continues to change
-while the gate is closed; physical controls and blur cannot change a bot's slot.
-A bot can reserve a free slot, or take a physical slot while the gate is closed.
-The outgoing owner gets its disconnected publication N before the replacement
-appears at N+1. The surviving physical connection retains its original slot.
-Reopening the gate or losing the bot client cancels that client's pending pad input
-and releases its virtual owners. A still-present physical pad resumes from a fresh
-baseline sample; unplugged devices stay gone. These boundaries count input polls,
-including frozen ticks. DevAPI schedules count simulation advances.
-
-On Win64 and wasm32, the OFF frame is 820 bytes. ON adds 36 bytes per configured slot
-to each core frame and to DevAPI's last-advancing snapshot (964 bytes per frame
-with four slots, 1108 with eight). The core also uses 8 bytes per slot for bookkeeping
-and 2 bytes for focus and reconciliation. The compact private event stays at 24 bytes; DevAPI's
-256 scheduled entries remain 28 bytes each (7168 bytes total).
+On Win64 and wasm32, the frame without gamepads is 820 bytes; each slot adds 36 bytes to it
+(964 bytes with four slots). The core keeps 8 bytes per slot for bookkeeping.
 
 ## Cursor modes
 

@@ -152,19 +152,13 @@ typedef struct {
     nt_button_state_t buttons[NT_BUTTON_MAX];
 } nt_pointer_t;
 
-#ifndef NT_INPUT_GAMEPAD_ENABLED
-#error "NT_INPUT_GAMEPAD_ENABLED must be defined by the engine target (0/1)"
-#elif NT_INPUT_GAMEPAD_ENABLED != 0 && NT_INPUT_GAMEPAD_ENABLED != 1
-#error "NT_INPUT_GAMEPAD_ENABLED must be 0 or 1"
-#endif
-
-#if NT_INPUT_GAMEPAD_ENABLED
+/* Gamepad slots in the frame; 0 builds none. The engine target defines it for every consumer, so all
+   of them see one nt_input_t layout. */
 #ifndef NT_INPUT_MAX_GAMEPADS
-#error "NT_INPUT_MAX_GAMEPADS must be defined by the engine target"
-#elif NT_INPUT_MAX_GAMEPADS < 1 || NT_INPUT_MAX_GAMEPADS > 32
-#error "NT_INPUT_MAX_GAMEPADS must be 1-32"
+#error "NT_INPUT_MAX_GAMEPADS must be defined by the engine target (0 = no gamepads)"
 #endif
 
+#if NT_INPUT_MAX_GAMEPADS
 typedef enum {
     NT_GAMEPAD_SOUTH = 1U << 0,
     NT_GAMEPAD_EAST = 1U << 1,
@@ -217,7 +211,7 @@ typedef struct {
     bool key_released[NT_KEY_COUNT];
     uint32_t chars[NT_INPUT_CHAR_MAX]; /* typed this frame, in order; nt_input_pop_char reads them */
     uint32_t char_count;
-#if NT_INPUT_GAMEPAD_ENABLED
+#if NT_INPUT_MAX_GAMEPADS
     nt_gamepad_t gamepads[NT_INPUT_MAX_GAMEPADS];
 #endif
 } nt_input_t;

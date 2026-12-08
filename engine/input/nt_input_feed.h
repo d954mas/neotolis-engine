@@ -19,12 +19,6 @@ typedef enum {
     NT_INPUT_EV_WHEEL, /* notches, on the mouse */
     NT_INPUT_EV_FOCUS_LOST,
     NT_INPUT_EV_POINTER_CANCEL, /* a platform cancel: the mouse when contact.type is NT_POINTER_MOUSE, else the contact contact.id */
-#if NT_INPUT_GAMEPAD_ENABLED
-    NT_INPUT_EV_GAMEPAD_CONNECT,
-    NT_INPUT_EV_GAMEPAD_DISCONNECT,
-    NT_INPUT_EV_GAMEPAD_BUTTON,
-    NT_INPUT_EV_GAMEPAD_AXIS,
-#endif
 } nt_input_event_kind_t;
 
 typedef struct {
@@ -49,39 +43,22 @@ typedef struct {
         struct {
             float dx, dy;
         } wheel;
-#if NT_INPUT_GAMEPAD_ENABLED
-        struct {
-            uint8_t slot, axis;
-            uint16_t button;
-            bool down;
-            float value;
-        } gamepad;
-#endif
     };
 } nt_input_event_t;
 
-#if NT_INPUT_GAMEPAD_ENABLED
+#if NT_INPUT_MAX_GAMEPADS
 typedef struct {
-    float axes[NT_GAMEPAD_AXIS_COUNT];
-    uint16_t down;
+    float axes[NT_GAMEPAD_AXIS_COUNT]; /* normalized as published: sticks -1..1, triggers 0..1 */
+    uint16_t down;                     /* nt_gamepad_button_t bits */
 } nt_gamepad_report_t;
 
-/* Game-thread reports use a nonzero connection key. Send remove before reusing the key.
-   Retry overflow devices on later polls. Keep discovered_on_reconcile with each connection
-   until remove: the core uses it only on first admission, which can happen on a retry. */
-void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report, bool discovered_on_reconcile);
+/* A platform adapter feeds every connected device on each sampling pass, keyed by a nonzero
+   connection id, and reports its removal before reusing the id. A device that finds no free slot is
+   admitted by a later feed. While focus is lost or the player gate is closed, feeds only keep the
+   connection; the first sample after both return is a baseline. */
+void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report);
 void nt_input_gamepad_remove(uint32_t device);
 void nt_input_gamepad_focus(bool focused);
-/* Consume once per focused sampling pass, even with no known pads. When true, reconcile
-   topology and mark newly discovered connections with discovered_on_reconcile. */
-bool nt_input_gamepad_take_reconcile(void);
-
-/* Reserve at command acceptance; inject CONNECT on the scheduled advance. A takeover
-   first publishes the old owner's disconnect. A busy/retiring slot rejects the reservation. */
-bool nt_input_gamepad_reserve_bot(unsigned slot);
-void nt_input_gamepad_revoke_bots(void); /* Client loss also revokes while the gate is already open. */
-
-static inline bool nt_input_event_is_gamepad(uint8_t kind) { return kind >= NT_INPUT_EV_GAMEPAD_CONNECT && kind <= NT_INPUT_EV_GAMEPAD_AXIS; }
 #endif
 
 /* A real device event: dropped while the player gate is closed. */
@@ -92,6 +69,6 @@ void nt_input_inject(nt_input_event_t e);
 
 /* Closed while a bot drives the host, so a real mouse cannot move the bot's pointer. Closing releases
    nothing: whoever pressed releases. */
-bool nt_input_set_player_enabled(bool enabled); /* Returns true when the gate changed. */
+void nt_input_set_player_enabled(bool enabled);
 
 #endif /* NT_INPUT_FEED_H */

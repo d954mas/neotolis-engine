@@ -32,36 +32,11 @@ static nt_input_event_t contact_ev(nt_input_event_kind_t kind, uint32_t id, floa
     return (nt_input_event_t){.kind = (uint8_t)kind, .contact = {id, x, y, 1.0F, type, buttons}};
 }
 
-#if NT_INPUT_GAMEPAD_ENABLED
-static bool scheduled_pad_matches(const nt_input_event_t *ev, unsigned slots) { return nt_input_event_is_gamepad(ev->kind) && (slots & (1U << ev->gamepad.slot)) != 0; }
-
-static void drop_scheduled_pads(unsigned slots) {
-    uint32_t out = 0;
-    for (uint32_t i = 0; i < s_sched_count; ++i) {
-        if (!scheduled_pad_matches(&s_sched[i].ev, slots)) {
-            s_sched[out++] = s_sched[i];
-        }
-    }
-    s_sched_count = out;
-}
-#endif
-
 /* Release due entries in enqueue order (preserves bot event ordering); survivors decrement + compact. */
 static void sched_tick(void) {
-#if NT_INPUT_GAMEPAD_ENABLED
-    unsigned retired = 0;
-#endif
     uint32_t out = 0;
     for (uint32_t i = 0; i < s_sched_count; i++) {
         if (s_sched[i].frames_remaining == 0) {
-#if NT_INPUT_GAMEPAD_ENABLED
-            if (retired && scheduled_pad_matches(&s_sched[i].ev, retired)) {
-                continue;
-            }
-            if (s_sched[i].ev.kind == NT_INPUT_EV_GAMEPAD_DISCONNECT) {
-                retired |= 1U << s_sched[i].ev.gamepad.slot;
-            }
-#endif
             nt_input_inject(s_sched[i].ev); /* due: release, do NOT carry forward. */
             continue;
         }
@@ -69,11 +44,6 @@ static void sched_tick(void) {
         s_sched[out++] = s_sched[i]; /* survivor: decrement + compact down. */
     }
     s_sched_count = out;
-#if NT_INPUT_GAMEPAD_ENABLED
-    if (retired) {
-        drop_scheduled_pads(retired); /* Also discard survivors earlier in enqueue order. */
-    }
-#endif
 }
 
 /* Real sim-advance = g_nt_app.frame changed since last update. Seeded at register so the
@@ -112,13 +82,7 @@ static void nt_devapi_input_update(void) {
    locks the player out). No clock re-seed: a native reset runs mid-tick, after frame++. */
 static void nt_devapi_input_reset(void) {
     s_sched_count = 0;
-#if NT_INPUT_GAMEPAD_ENABLED
-    if (!nt_input_set_player_enabled(true)) {
-        nt_input_gamepad_revoke_bots();
-    }
-#else
     nt_input_set_player_enabled(true);
-#endif
 }
 // #endregion
 
@@ -541,13 +505,7 @@ static bool cmd_input_set_player_enabled(const cJSON *params, cJSON *result, nt_
         return nt_devapi_fail(err, "input.set_player_enabled: enabled must be a bool");
     }
     bool enabled = cJSON_IsTrue(e);
-#if NT_INPUT_GAMEPAD_ENABLED
-    if (nt_input_set_player_enabled(enabled) && enabled) {
-        drop_scheduled_pads(UINT32_MAX);
-    }
-#else
     nt_input_set_player_enabled(enabled);
-#endif
     devapi_add_bool(result, "enabled", enabled);
     return true;
 }

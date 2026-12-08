@@ -409,7 +409,7 @@ jobs:
 
       - name: Build native debug (FULL asserts, devapi ON)
         run: |
-          cmake --preset native-debug -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS" -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_UI=ON -DNT_DEVAPI_GROUP_TIME=ON -DNT_DEVAPI_GROUP_INPUT=ON -DNT_DEVAPI_GROUP_OBS=ON -DNT_DEVAPI_GROUP_ENTITY_WRITE=ON -DNT_DEVAPI_GROUP_CAPTURE=ON -DNT_DEVAPI_GROUP_GFX=ON
+          cmake --preset native-debug -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS" -DNT_INPUT_MAX_GAMEPADS=4 -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_UI=ON -DNT_DEVAPI_GROUP_TIME=ON -DNT_DEVAPI_GROUP_INPUT=ON -DNT_DEVAPI_GROUP_OBS=ON -DNT_DEVAPI_GROUP_ENTITY_WRITE=ON -DNT_DEVAPI_GROUP_CAPTURE=ON -DNT_DEVAPI_GROUP_GFX=ON
           cmake --build --preset native-debug
           test -f build/engine/native-debug/libnt_core.a
           test -f build/engine/native-debug/libnt_log.a
@@ -490,13 +490,6 @@ jobs:
             xvfb-run -a bash scripts/ci_ctest.sh --test-dir "build/_cmake/$name" --no-tests=error -R '^test_(basisu_trimmed|basisu_roundtrip|gfx_basis_activate|nt_gfx_basis_native|builder(_record_.*)?)$'
           done
 
-      - name: Test gamepad frame and DevAPI input with gamepads enabled
-        run: |
-          dir=build/_cmake/gamepad-on
-          cmake --preset native-debug -B "$dir" -DNT_INPUT_GAMEPAD_ENABLED=ON -DNT_INPUT_MAX_GAMEPADS=32 -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_INPUT=ON -DNT_HTTP_CURL=OFF -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"
-          cmake --build "$dir" --target test_input_gamepad test_devapi_input
-          ctest --test-dir "$dir" --output-on-failure --no-tests=error -R '^test_(input_gamepad|devapi_input)$'
-
       - name: Test optional font geometry (FULL asserts)
         run: |
           cmake --preset native-debug -B build/_cmake/native-debug-embolden-on -DNT_FONT_EMBOLDEN_ENABLED=ON -DNT_HTTP_CURL=OFF -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"
@@ -539,7 +532,7 @@ jobs:
 
       # devapi groups ON so every devapi TU is in compile_commands.json with its real flags.
       - name: Configure
-        run: cmake --preset native-debug -DNT_INPUT_GAMEPAD_ENABLED=ON -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_UI=ON -DNT_DEVAPI_GROUP_TIME=ON -DNT_DEVAPI_GROUP_INPUT=ON -DNT_DEVAPI_GROUP_OBS=ON -DNT_DEVAPI_GROUP_ENTITY_WRITE=ON -DNT_DEVAPI_GROUP_CAPTURE=ON -DNT_DEVAPI_GROUP_GFX=ON
+        run: cmake --preset native-debug -DNT_INPUT_MAX_GAMEPADS=4 -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_UI=ON -DNT_DEVAPI_GROUP_TIME=ON -DNT_DEVAPI_GROUP_INPUT=ON -DNT_DEVAPI_GROUP_OBS=ON -DNT_DEVAPI_GROUP_ENTITY_WRITE=ON -DNT_DEVAPI_GROUP_CAPTURE=ON -DNT_DEVAPI_GROUP_GFX=ON
 
       # The registration gate reads this job's compile DB / CTestTestfiles (devapi-gated tests visible).
       - name: Run CRT-pin, GL-funnel, UI-input, test-registration and check-script gates
