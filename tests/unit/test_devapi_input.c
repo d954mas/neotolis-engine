@@ -886,7 +886,9 @@ static void gamepad_handoff(bool client_loss) {
     nt_input_gamepad_feed(4, 2, 1, &held, true);
     advance();
     TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
-    TEST_ASSERT_FALSE(g_nt_input.gamepads[1].connected);
+    if (NT_INPUT_MAX_GAMEPADS > 1) {
+        TEST_ASSERT_FALSE(g_nt_input.gamepads[1].connected);
+    }
     TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].pressed);
     for (unsigned i = 0; i < 11; ++i) {
         advance();
@@ -899,6 +901,9 @@ static void test_gamepad_gate_handoff(void) { gamepad_handoff(false); }
 static void test_gamepad_client_handoff(void) { gamepad_handoff(true); }
 
 static void test_gamepad_reset_with_open_gate(void) {
+    if (NT_INPUT_MAX_GAMEPADS < 2) {
+        TEST_IGNORE_MESSAGE("Requires 2 gamepad slots");
+    }
     nt_gamepad_report_t sample = {0};
     nt_input_gamepad_feed(9, 0, 0, &sample, false);
     TEST_ASSERT_TRUE(nt_input_gamepad_reserve_bot(1));
@@ -918,29 +923,32 @@ static void test_gamepad_reset_with_open_gate(void) {
 static void test_gamepad_disconnect_drops_only_old_slot_commands(void) {
     nt_input_event_t connect = {.kind = NT_INPUT_EV_GAMEPAD_CONNECT};
     nt_input_event_t up = {.kind = NT_INPUT_EV_GAMEPAD_BUTTON, .gamepad.button = NT_GAMEPAD_SOUTH};
-    for (uint8_t i = 0; i < 2; ++i) {
+    const uint8_t last = NT_INPUT_MAX_GAMEPADS - 1;
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
         TEST_ASSERT_TRUE(nt_input_gamepad_reserve_bot(i));
-        connect.gamepad.slot = i;
+        connect.gamepad.slot = (uint8_t)i;
         nt_input_inject(connect);
-        up.gamepad.slot = i;
+        up.gamepad.slot = (uint8_t)i;
         up.gamepad.down = true;
         nt_input_inject(up);
         up.gamepad.down = false;
         nt_devapi_input_sched(up, 2);
     }
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_GAMEPAD_DISCONNECT, .gamepad.slot = 0}, 0);
-    up.gamepad.slot = 0;
+    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_GAMEPAD_DISCONNECT, .gamepad.slot = last}, 0);
+    up.gamepad.slot = last;
     nt_devapi_input_sched(up, 0); /* due after its owner's disconnect in the same tick */
     advance();
-    TEST_ASSERT_TRUE(nt_input_gamepad_reserve_bot(0));
-    connect.gamepad.slot = 0;
+    TEST_ASSERT_TRUE(nt_input_gamepad_reserve_bot(last));
+    connect.gamepad.slot = last;
     nt_input_inject(connect);
     up.gamepad.down = true;
     nt_input_inject(up);
     advance();
     advance();
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, g_nt_input.gamepads[0].down);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, g_nt_input.gamepads[1].released);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, g_nt_input.gamepads[last].down);
+    if (last > 0) {
+        TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, g_nt_input.gamepads[0].released);
+    }
 }
 #endif
 

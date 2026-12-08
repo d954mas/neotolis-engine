@@ -60,6 +60,10 @@ endif()
 # The 0/1 define is attached PUBLIC to the nt_ui target inside engine/ui/CMakeLists.txt
 # so external consumers see the same value via target_link_libraries.
 option(NT_INPUT_GAMEPAD_ENABLED "Publish standard gamepad input." OFF)
+set(NT_INPUT_MAX_GAMEPADS "4" CACHE STRING "Maximum simultaneously published gamepads, 1-32.")
+if(NOT NT_INPUT_MAX_GAMEPADS MATCHES "^[1-9][0-9]?$" OR NT_INPUT_MAX_GAMEPADS GREATER 32)
+    message(FATAL_ERROR "NT_INPUT_MAX_GAMEPADS must be 1-32.")
+endif()
 option(NT_FONT_EMBOLDEN_ENABLED "Build synthetic font weight and outline support." OFF)
 
 option(NT_UI_CLAY_DEBUG_VIEW "Build the upstream Clay debug view." OFF)

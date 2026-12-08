@@ -159,7 +159,11 @@ typedef struct {
 #endif
 
 #if NT_INPUT_GAMEPAD_ENABLED
-#define NT_INPUT_MAX_GAMEPADS 4
+#ifndef NT_INPUT_MAX_GAMEPADS
+#error "NT_INPUT_MAX_GAMEPADS must be defined by the engine target"
+#elif NT_INPUT_MAX_GAMEPADS < 1 || NT_INPUT_MAX_GAMEPADS > 32
+#error "NT_INPUT_MAX_GAMEPADS must be 1-32"
+#endif
 
 typedef enum {
     NT_GAMEPAD_SOUTH = 1U << 0,

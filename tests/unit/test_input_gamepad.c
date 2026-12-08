@@ -39,25 +39,28 @@ static void test_detach_and_overflow(void) {
     nt_gamepad_report_t opposite = held;
     opposite.axes[NT_GAMEPAD_LEFT_X] = -held.axes[NT_GAMEPAD_LEFT_X];
     const uint16_t vid = 0x54c;
-    for (uint32_t id = 1; id <= 5; ++id) {
-        nt_gamepad_report_t sample = id == 2 ? opposite : held;
-        sample.axes[NT_GAMEPAD_LEFT_TRIGGER] = (float)(id - 1U) * 0.25F;
+    const unsigned removed_slot = NT_INPUT_MAX_GAMEPADS / 2;
+    const uint32_t removed_id = removed_slot + 1U;
+    const uint32_t overflow_id = NT_INPUT_MAX_GAMEPADS + 1U;
+    for (uint32_t id = 1; id <= overflow_id; ++id) {
+        nt_gamepad_report_t sample = id == removed_id ? opposite : held;
+        sample.axes[NT_GAMEPAD_LEFT_TRIGGER] = (float)(id - 1U) / NT_INPUT_MAX_GAMEPADS;
         nt_input_gamepad_feed(id, vid, 1, &sample, false);
     }
-    opposite.axes[NT_GAMEPAD_LEFT_TRIGGER] = 0.25F;
+    opposite.axes[NT_GAMEPAD_LEFT_TRIGGER] = (float)removed_slot / NT_INPUT_MAX_GAMEPADS;
     nt_input_poll();
-    TEST_ASSERT_EQUAL_MEMORY(opposite.axes, g_nt_input.gamepads[1].axes, sizeof(opposite.axes));
-    nt_input_gamepad_remove(2);
-    nt_input_gamepad_feed(2, vid, 1, &opposite, false); /* platform index reused before publication */
+    TEST_ASSERT_EQUAL_MEMORY(opposite.axes, g_nt_input.gamepads[removed_slot].axes, sizeof(opposite.axes));
+    nt_input_gamepad_remove(removed_id);
+    nt_input_gamepad_feed(removed_id, vid, 1, &opposite, false); /* platform index reused before publication */
     nt_input_poll();
-    const nt_gamepad_t *slot = &g_nt_input.gamepads[1];
+    const nt_gamepad_t *slot = &g_nt_input.gamepads[removed_slot];
     TEST_ASSERT_FALSE(slot->connected);
     TEST_ASSERT_EQUAL_UINT16(vid, slot->vid);
     TEST_ASSERT_EQUAL_UINT16(0, slot->down);
     TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, slot->released);
     const float zero[NT_GAMEPAD_AXIS_COUNT] = {0};
     TEST_ASSERT_EQUAL_MEMORY(zero, slot->axes, sizeof(zero));
-    nt_input_gamepad_feed(5, 0, 0, &held, false); /* existing candidate sampled again */
+    nt_input_gamepad_feed(overflow_id, 0, 0, &held, false); /* existing candidate sampled again */
     nt_input_poll();
     TEST_ASSERT_TRUE(slot->connected);
     TEST_ASSERT_EQUAL_UINT16(0, slot->vid);
@@ -65,15 +68,51 @@ static void test_detach_and_overflow(void) {
     TEST_ASSERT_EQUAL_UINT16(0, slot->released);
     for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
         TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, g_nt_input.gamepads[i].down);
-        if (i != 1) {
-            const float trigger = (float)i * 0.25F;
+        if (i != removed_slot) {
+            const float trigger = (float)i / NT_INPUT_MAX_GAMEPADS;
             TEST_ASSERT_EQUAL_MEMORY(&trigger, &g_nt_input.gamepads[i].axes[NT_GAMEPAD_LEFT_TRIGGER], sizeof(trigger));
             TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[i].pressed | g_nt_input.gamepads[i].released);
         }
     }
 }
 
+static void test_refocus_replacement_waits_for_slot(void) {
+    const nt_gamepad_report_t up = {0};
+    const uint32_t replacement = NT_INPUT_MAX_GAMEPADS + 1U;
+    for (uint32_t id = 1; id <= NT_INPUT_MAX_GAMEPADS; ++id) {
+        nt_input_gamepad_feed(id, 0, 0, &up, false);
+    }
+    nt_input_poll();
+    nt_input_gamepad_focus(false);
+    nt_input_poll();
+    nt_input_gamepad_focus(true);
+    const bool discovered_on_reconcile = nt_input_gamepad_take_reconcile();
+    TEST_ASSERT_TRUE(discovered_on_reconcile);
+    nt_input_gamepad_remove(1);
+    nt_input_gamepad_feed(replacement, 0, 0, &held, discovered_on_reconcile);
+    nt_input_poll();
+    const nt_gamepad_t *slot = &g_nt_input.gamepads[0];
+    TEST_ASSERT_FALSE(slot->connected);
+
+    TEST_ASSERT_FALSE(nt_input_gamepad_take_reconcile());
+    nt_input_gamepad_feed(replacement, 0, 0, &held, discovered_on_reconcile);
+    nt_input_poll();
+    TEST_ASSERT_TRUE(slot->connected);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, slot->down);
+    TEST_ASSERT_EQUAL_UINT16(0, slot->pressed | slot->released);
+
+    nt_input_gamepad_feed(replacement, 0, 0, &up, discovered_on_reconcile);
+    nt_input_poll();
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, slot->released);
+    nt_input_gamepad_feed(replacement, 0, 0, &held, discovered_on_reconcile);
+    nt_input_poll();
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, slot->pressed);
+}
+
 static void test_refocus_baselines_each_connection(void) {
+    if (NT_INPUT_MAX_GAMEPADS < 4) {
+        TEST_IGNORE_MESSAGE("Requires 4 gamepad slots");
+    }
     nt_input_gamepad_feed(1, 0, 0, &held, false);
     nt_input_gamepad_feed(2, 0, 0, &held, false);
     nt_input_poll();
@@ -110,6 +149,9 @@ static void test_refocus_baselines_each_connection(void) {
 }
 
 static void test_reserved_bot_and_neutral_disconnect(void) {
+    if (NT_INPUT_MAX_GAMEPADS < 2) {
+        TEST_IGNORE_MESSAGE("Requires 2 gamepad slots");
+    }
     const nt_gamepad_report_t idle = {0};
     TEST_ASSERT_TRUE(nt_input_gamepad_reserve_bot(0));
     nt_input_gamepad_feed(1, 0, 0, &idle, false);
@@ -129,6 +171,9 @@ static void test_reserved_bot_and_neutral_disconnect(void) {
 }
 
 static void test_takeover_and_background_return(void) {
+    if (NT_INPUT_MAX_GAMEPADS < 2) {
+        TEST_IGNORE_MESSAGE("Requires 2 gamepad slots");
+    }
     nt_input_gamepad_feed(25, 1, 2, &held, false);
     nt_input_gamepad_feed(17, 1, 2, &held, false);
     nt_input_poll();
@@ -185,6 +230,9 @@ static void test_cancel_pending_owner_after_disconnect_publication(void) {
 }
 
 static void test_gate_freezes_physical_controls_and_tracks_unplug_under_bot(void) {
+    if (NT_INPUT_MAX_GAMEPADS < 3) {
+        TEST_IGNORE_MESSAGE("Requires 3 gamepad slots");
+    }
     nt_gamepad_report_t up = {0};
     nt_input_gamepad_feed(1, 1, 2, &held, false);
     nt_input_gamepad_feed(2, 1, 2, &held, false);
@@ -222,6 +270,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_observed_edges_and_steady_axes);
     RUN_TEST(test_detach_and_overflow);
+    RUN_TEST(test_refocus_replacement_waits_for_slot);
     RUN_TEST(test_refocus_baselines_each_connection);
     RUN_TEST(test_reserved_bot_and_neutral_disconnect);
     RUN_TEST(test_takeover_and_background_return);

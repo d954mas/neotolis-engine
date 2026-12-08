@@ -543,7 +543,7 @@ static bool cmd_input_set_player_enabled(const cJSON *params, cJSON *result, nt_
     bool enabled = cJSON_IsTrue(e);
 #if NT_INPUT_GAMEPAD_ENABLED
     if (nt_input_set_player_enabled(enabled) && enabled) {
-        drop_scheduled_pads((1U << NT_INPUT_MAX_GAMEPADS) - 1U);
+        drop_scheduled_pads(UINT32_MAX);
     }
 #else
     nt_input_set_player_enabled(enabled);

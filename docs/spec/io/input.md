@@ -27,8 +27,12 @@ may keep the canvas focused across an app or tab switch.
 ## Gamepads
 
 Enable `NT_INPUT_GAMEPAD_ENABLED` when configuring the engine to read
-`g_nt_input.gamepads[0..3]` after the usual input poll. The four fixed slots coexist
-with keys, pointers and text. Each slot has a connection flag, VID/PID (0/0 when
+`g_nt_input.gamepads` after the usual input poll. The game sets its frame capacity
+at build time with `NT_INPUT_MAX_GAMEPADS` (1–32, default 4). For example,
+`-DNT_INPUT_GAMEPAD_ENABLED=ON -DNT_INPUT_MAX_GAMEPADS=8` publishes slots 0–7.
+Physical input requires a platform adapter (Windows #955, Web #956). The adapter
+tracks connected devices beyond the frame capacity and resubmits them as slots open.
+Gamepads coexist with keys, pointers and text. Each slot has a connection flag, VID/PID (0/0 when
 unknown), six float axes and three 14-bit button masks. For example:
 
 ```c
@@ -56,7 +60,9 @@ available after this publication even if it held no buttons. Other devices keep 
 
 Loss of gameplay focus keeps the physical connection, releases held controls once and
 zeros its axes. The first sample for each restored device sets down and axes with no
-new edges. A later ordinary connection again reports an initial hold as pressed.
+new edges. A device discovered during reconciliation keeps that status until it
+disconnects, so its first accepted sample is a baseline even if it had to wait for
+a slot. A later ordinary connection again reports an initial hold as pressed.
 On Web the body and game canvas share gamepad focus. Pointer and keyboard blur follow
 their own rules.
 
@@ -70,10 +76,10 @@ and releases its virtual owners. A still-present physical pad resumes from a fre
 baseline sample; unplugged devices stay gone. These boundaries count input polls,
 including frozen ticks. DevAPI schedules count simulation advances.
 
-On Win64 and wasm32, the default OFF frame is 820 bytes. ON adds four 36-byte slots,
-giving 964 bytes. Both core frames and DevAPI's last-advancing snapshot grow by
-144 bytes each. Slot bookkeeping and focus/reconciliation flags occupy another
-34 bytes in the core. The compact private event stays at 24 bytes; DevAPI's
+On Win64 and wasm32, the OFF frame is 820 bytes. ON adds 36 bytes per configured slot
+to each core frame and to DevAPI's last-advancing snapshot (964 bytes per frame
+with four slots, 1108 with eight). The core also uses 8 bytes per slot for bookkeeping
+and 2 bytes for focus and reconciliation. The compact private event stays at 24 bytes; DevAPI's
 256 scheduled entries remain 28 bytes each (7168 bytes total).
 
 ## Cursor modes

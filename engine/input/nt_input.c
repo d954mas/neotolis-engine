@@ -224,7 +224,7 @@ void nt_input_gamepad_remove(uint32_t device) {
     }
 }
 
-void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report, bool reconciliation) {
+void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report, bool discovered_on_reconcile) {
     NT_ASSERT(device != 0 && report != NULL);
     if (!s_player_enabled) {
         return;
@@ -245,7 +245,7 @@ void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt
     gamepad_slot_t *owner = &s_slots[slot];
     if (!owner->device) {
         owner->device = device;
-        owner->baseline = reconciliation || !s_gamepad_focused;
+        owner->baseline = discovered_on_reconcile || !s_gamepad_focused;
     }
     nt_gamepad_t *pad = &s_next.gamepads[slot];
     pad->connected = true;

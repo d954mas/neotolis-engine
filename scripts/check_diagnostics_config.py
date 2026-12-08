@@ -175,7 +175,7 @@ class Checks:
                    "NT_INTROSPECT_ENABLED": "OFF", "NT_INTROSPECT_WRITE_ENABLED": "OFF",
                    "NT_METRICS_ENABLED": "ON", "NT_LOG_RING_ENABLED": "ON", "NT_HASH_LABELS": "ON", "NT_INPUT_GAMEPAD_ENABLED": "ON"},
         }
-        policies["trap"] = dict(policies["on"], NT_ASSERT_MODE="1", NT_UI_CHECKS="ON")
+        policies["trap"] = dict(policies["on"], NT_ASSERT_MODE="1", NT_UI_CHECKS="ON", NT_INPUT_MAX_GAMEPADS="8")
 
         def check_policy(name, settings):
             build = work / name
@@ -207,7 +207,7 @@ class Checks:
         defaults = {"NT_ASSERT_MODE": "1", "NT_UI_CHECKS": "OFF", "NT_SKELETAL_CHECKS": "OFF", "NT_GFX_NATIVE_GL_DEBUG": "OFF",
                     "NT_LOG_RING_ENABLED": "OFF", "NT_METRICS_ENABLED": "OFF", "NT_INTROSPECT_ENABLED": "OFF",
                     "NT_INTROSPECT_WRITE_ENABLED": "OFF", "NT_HASH_LABELS": "OFF", "NT_HTTP_CURL": "OFF",
-                    "NT_GFX_CAPTURE_ENABLED": "OFF"}
+                    "NT_GFX_CAPTURE_ENABLED": "OFF", "NT_INPUT_GAMEPAD_ENABLED": "OFF", "NT_INPUT_MAX_GAMEPADS": "4"}
 
         def check_defaults(name, project, build_type, settings):
             build = work / name

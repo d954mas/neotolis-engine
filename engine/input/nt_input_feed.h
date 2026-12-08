@@ -67,12 +67,13 @@ typedef struct {
 } nt_gamepad_report_t;
 
 /* Game-thread reports use a nonzero connection key. Send remove before reusing the key.
-   Sample eligible overflow devices again on later polls. The core chooses their slots. */
-void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report, bool reconciliation);
+   Retry overflow devices on later polls. Keep discovered_on_reconcile with each connection
+   until remove: the core uses it only on first admission, which can happen on a retry. */
+void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report, bool discovered_on_reconcile);
 void nt_input_gamepad_remove(uint32_t device);
 void nt_input_gamepad_focus(bool focused);
-/* Consume once per focused sampling pass, even with no known pads. Reconcile topology and
-   pass true for newly discovered devices in that pass so their first hold is a baseline. */
+/* Consume once per focused sampling pass, even with no known pads. When true, reconcile
+   topology and mark newly discovered connections with discovered_on_reconcile. */
 bool nt_input_gamepad_take_reconcile(void);
 
 /* Reserve at command acceptance; inject CONNECT on the scheduled advance. A takeover
