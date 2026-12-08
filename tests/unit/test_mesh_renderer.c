@@ -197,7 +197,7 @@ static nt_entity_t create_test_entity(nt_mesh_t mesh, nt_material_t mat) {
 static void begin_storage_frame(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 static uint32_t s_draw_mark; /* fake draw trace length when the last draw_list began */
@@ -239,7 +239,7 @@ void setUp(void) {
     s_test_tex_pack_created = false;
     nt_gfx_init(&NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 32, .max_programs = 64, .max_pipelines = 64, .max_buffers = 256, .max_textures = 32,
                                   .max_meshes = 32, .max_vertex_inputs = TEST_MAX_VERTEX_INPUTS, .max_render_targets = 16));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 64});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 64});
@@ -1054,7 +1054,7 @@ void test_real_restore_rebinds_new_stream_and_owned_buffers(void) {
 
     nt_test_frame_close();
     nt_gfx_fake_lose_and_restore_context();
-    nt_gfx_begin_frame(); /* restores: every vertex input is freed, frame buffers are new */
+    nt_gfx_begin_frame(0, 0); /* restores: every vertex input is freed, frame buffers are new */
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     /* The game reloads what it owns: mesh, program and its instance buffer. */
     nt_gfx_deactivate_mesh(mesh.id);
@@ -1811,7 +1811,7 @@ void test_restored_context_notes_unreconstructed_mesh(void) {
 
     nt_test_frame_close();
     nt_gfx_fake_lose_and_restore_context();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     nt_material_set_program(mat, create_test_program());
     nt_gfx_end_frame();

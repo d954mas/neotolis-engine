@@ -53,7 +53,7 @@ static void frame_with(bool advance, const char *marker) {
         g_nt_app.frame++;
     }
     nt_devapi_update();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     if (marker != NULL) {
         nt_gfx_marker_push(marker);
         nt_gfx_marker_pop();
@@ -307,7 +307,7 @@ static void run_row(const switch_row *row) {
     if (row->at == AT_BEFORE_BEGIN) {
         apply(row->switches, row->at);
     }
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     if (row->at == AT_MID_FRAME) {
         apply(row->switches, row->at);
     }
@@ -431,7 +431,7 @@ static void test_the_first_frame_after_registration_knows_its_advance(void) {
     g_nt_app.frame++;
     nt_devapi_update();
     record(true);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_end_frame();
     frame(true);
     frame(false);

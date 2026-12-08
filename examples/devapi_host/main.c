@@ -213,7 +213,7 @@ static void frame(void) {
     nt_window_poll();
     /* Between frames, before nt_gfx_begin_frame; before nt_input_poll so injected rising edges survive the edge-clear. */
     nt_devapi_update();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_input_poll();
 
     /* Build the hud tree AFTER input_poll so this frame's (possibly injected) pointer drives the

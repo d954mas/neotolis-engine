@@ -1,3 +1,5 @@
+#define NT_TEST_FRAME_WINDOW /* nt_gfx_test_frame.h opens frames on the real window */
+
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_frame.h"
 #include "graphics/nt_gfx_internal.h"
@@ -50,7 +52,7 @@ static void read_after_frame(nt_render_target_t src, int width, int height, uint
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     TEST_ASSERT_TRUE(nt_gfx_read_pixels(src, 0, 0, width, height, out, out_cap));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 void setUp(void) {
@@ -61,7 +63,7 @@ void setUp(void) {
     desc.game_blocks[0] = "Frame";
     desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 8U * 1024U; /* a Draw block per probe draw */
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
     s_invalidate = glad_glInvalidateFramebuffer;
     s_invalidate_count = 0;
@@ -435,7 +437,7 @@ static GLint blend_value_in_pass(nt_program_t prog, nt_blend_state_t blend, GLen
     glGetIntegerv(query, &actual);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     return actual;
 }
 
@@ -1574,7 +1576,7 @@ static void assert_reflection_query_failure_asserts(GLenum skipped_query) {
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
     desc.max_programs = 2;
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     uint32_t vs = nt_gfx_backend_create_shader(&(nt_shader_desc_t){
         .type = NT_SHADER_VERTEX,
@@ -1751,7 +1753,7 @@ static void test_shader_name_and_readback_failures_on_a_live_context_assert(void
     glad_glGetError = s_get_error;
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read: GL error on a live context"));
     TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 static GLenum GLAD_API_PTR framebuffer_unsupported(GLenum target) {
@@ -2107,7 +2109,7 @@ static void test_read_pixels_to_buffer_gives_bottom_up_bgra(void) {
     TEST_ASSERT_TRUE(nt_gfx_read_pixels(target.target, 0, 0, 5, 3, again, sizeof(again)));
     TEST_ASSERT_EQUAL_UINT8_ARRAY(top_down, again, sizeof(again));
     TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_destroy_buffer(buf);
     destroy_test_target(&target);
 }
@@ -2132,7 +2134,7 @@ static void test_readback_buffer_contract_asserts(void) {
     expect_readback_assert("read_pixels_to_buffer: the buffer is smaller than w*h*4");
     nt_gfx_read_pixels_to_buffer((nt_render_target_t){0}, 0, 0, 2, 2, buf);
     TEST_ASSERT_NOT_NULL(nt_gfx_wait_readback(buf));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0, 0, 0, 1}, .clear_depth = 1.0F});
     nt_gfx_destroy_buffer(buf); /* exempt from the frame rule */
     nt_gfx_end_pass();
@@ -2190,7 +2192,7 @@ static void test_pass_discard_maps_attachments_and_finishes_before_unbind(void) 
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(2, s_invalidate_count);
     destroy_test_target(&target);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.discard_depth = true});
     nt_gfx_end_pass();

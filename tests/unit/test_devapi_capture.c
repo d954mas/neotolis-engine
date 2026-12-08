@@ -30,7 +30,7 @@ void setUp(void) {
     /* frame_rendered runs between end_frame and the swap, where readback is allowed. */
     const nt_gfx_desc_t gfx_desc = nt_gfx_desc_defaults();
     nt_gfx_init(&gfx_desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_end_frame();
 }
 

@@ -283,7 +283,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_lost_probe(void) {
 #if !NT_GFX_CAPTURE_ENABLED
     return CONTENTS_NO_CAPTURE;
 #else
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (!programs_ready()) {
         nt_gfx_end_frame();
         return CONTENTS_NOT_READY;
@@ -294,12 +294,12 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_lost_probe(void) {
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_gfx_capture_replay_begin(s_storage, STORAGE, NT_GFX_POINTS_EVERY_PASS);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_replay_end();
     sample_in_window_pass(pip, vi, tex);
     contents_lose_context();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
     const nt_gfx_event_t *texture = content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0);
     const nt_gfx_event_t *window = content(&view, NT_GFX_OBJECT_NONE, 0, 1);
@@ -313,11 +313,11 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_lost_probe(void) {
 static uint32_t budget_run(uint32_t capacity, nt_pipeline_t pip, nt_vertex_input_t vi, nt_texture_t tex, const uint8_t *texels, uint32_t bytes) {
     nt_gfx_capture_replay_begin(s_storage, capacity, NT_GFX_POINTS_STREAM_START);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_replay_end();
     sample_in_window_pass(pip, vi, tex);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
     const nt_gfx_event_t *e = content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0);
     if (e == NULL) {
@@ -334,7 +334,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
 #if !NT_GFX_CAPTURE_ENABLED
     return CONTENTS_NO_CAPTURE;
 #else
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (!programs_ready()) {
         nt_gfx_end_frame();
         return CONTENTS_NOT_READY;
@@ -348,10 +348,10 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
     /* A run that reads nothing: its payload is the live programs' sources, which every run stores first. */
     nt_gfx_capture_replay_begin(s_storage, STORAGE, NT_GFX_POINTS_STREAM_START);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_replay_end();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const uint32_t sources = nt_gfx_capture_read().payload_bytes;
     /* The read starts up to 3 bytes past the sources, and up to INDEX_MAX source entries and its own entry take the
      * storage end: room is NEED..NEED+1027 in the first run and NEED-1028..NEED-1 in the second, each over 1000 bytes
@@ -368,7 +368,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_probe(void) {
 #if !NT_GFX_CAPTURE_ENABLED
     return CONTENTS_NO_CAPTURE;
 #else
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (!programs_ready()) {
         nt_gfx_end_frame();
         return CONTENTS_NOT_READY;
@@ -385,11 +385,11 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_probe(void) {
     nt_gfx_end_frame();
     const bool before = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, w, h, pixels[0], size);
     nt_gfx_capture_replay_begin(s_storage, STORAGE, NT_GFX_POINTS_EVERY_PASS);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_replay_end();
     scene_draw(s);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
     judge(s, &view, pixels[0]);
     scene_draw(s);

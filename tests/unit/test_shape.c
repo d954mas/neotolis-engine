@@ -22,14 +22,14 @@ void setUp(void) {
     /* A test is one frame, and every flush of it adds to frame storage. */
     desc.frame_capacity[NT_GFX_FRAME_VERTEX] = 4U * 1024U * 1024U;
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_reset();
     /* The shape programs' Draw block: every flush must bind it, or its draws assert. */
     nt_gfx_fake_set_block(NT_GFX_SLOT_DRAW, 96);
     nt_shape_renderer_init();
     /* The fake finishes the renderer's program links at the next begin_frame. */
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     /* Enter frame/pass so flush->draw_indexed doesn't assert */
     nt_test_frame_begin_pass();
 }
@@ -117,11 +117,11 @@ void test_shape_restore_rebuilds_stream_vertex_inputs(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     nt_gfx_fake_lose_and_restore_context();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     nt_shape_renderer_restore_gpu();
     nt_gfx_end_frame(); /* program links finish in begin_frame */
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     const uint32_t binds = nt_gfx_fake_bind_vertex_input_count();
     nt_shape_renderer_set_stream(NT_GFX_FRAME_VERTEX + 1);
@@ -568,7 +568,7 @@ void test_shape_loss_during_restore_is_retried_by_the_next_one(void) {
 
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_set_context_lost(true);
     nt_shape_renderer_restore_gpu();
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
@@ -584,11 +584,11 @@ void test_shape_loss_during_restore_is_retried_by_the_next_one(void) {
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_draw_trace_count());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     nt_shape_renderer_restore_gpu();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     TEST_ASSERT_EQUAL_MEMORY(vp, nt_shape_renderer_test_vp(), sizeof(vp));
     TEST_ASSERT_FALSE(nt_shape_renderer_test_depth_enabled());
@@ -760,7 +760,7 @@ static void test_unlinked_programs_drop_queued_shapes(void) {
     nt_test_frame_close();
     nt_shape_renderer_shutdown();
     nt_gfx_fake_hold_program_links(true);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_shape_renderer_init();
     nt_test_frame_begin_pass();
     nt_gfx_fake_draw_trace_reset(true);

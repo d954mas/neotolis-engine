@@ -28,18 +28,18 @@ static nt_render_target_t make_target(nt_texture_t color, nt_texture_t depth) { 
 static void lose_context(void) {
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 static void restore_context(void) {
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 4));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_reset();
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
 }
@@ -75,6 +75,32 @@ static void test_depth_only_target_passes_its_size_to_the_pass(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(depth), nt_gfx_fake_last_depth_texture_backend());
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_depth = 1.0F});
+    nt_gfx_end_pass();
+    nt_gfx_end_frame();
+    TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_render_target_backend_id(rt), nt_gfx_fake_last_pass_target());
+    TEST_ASSERT_EQUAL_UINT16(48, nt_gfx_fake_last_pass_width());
+    TEST_ASSERT_EQUAL_UINT16(16, nt_gfx_fake_last_pass_height());
+}
+
+/* A window pass takes the size its frame began with, whichever pass ran before it, and a target pass keeps its own. */
+static void test_window_pass_takes_the_frame_window_size(void) {
+    nt_texture_t color = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 48, 16);
+    nt_render_target_t rt = make_target(color, NO_TEXTURE);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(320, 200);
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt});
+    nt_gfx_end_pass();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
+    nt_gfx_end_pass();
+    nt_gfx_end_frame();
+    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_last_pass_target());
+    TEST_ASSERT_EQUAL_UINT16(320, nt_gfx_fake_last_pass_width());
+    TEST_ASSERT_EQUAL_UINT16(200, nt_gfx_fake_last_pass_height());
+
+    nt_gfx_begin_frame(320, 200);
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
+    nt_gfx_end_pass();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt});
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_render_target_backend_id(rt), nt_gfx_fake_last_pass_target());
@@ -313,7 +339,7 @@ static void test_context_restore_waits_after_a_restore_that_leaves_the_backend_l
     nt_gfx_fake_set_context_lost(false);
     for (int i = 0; i < 4; i++) {
         nt_gfx_end_frame();
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(0, 0);
     }
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
     TEST_ASSERT_FALSE(g_nt_gfx.context_restored);
@@ -340,7 +366,7 @@ static void test_context_restore_waits_while_backend_remains_lost(void) {
     TEST_ASSERT_TRUE(nt_gfx_test_scissor_enabled());
     lose_context();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
     TEST_ASSERT_FALSE(g_nt_gfx.context_restored);
@@ -411,7 +437,7 @@ static void test_read_pixels_asserts_inside_a_frame(void) {
 
     nt_gfx_end_frame();
     TEST_ASSERT_TRUE(nt_gfx_read_pixels(rt, 0, 0, 1, 1, pixel, sizeof(pixel)));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 /* A depth-only target has no color to read. */
@@ -424,7 +450,7 @@ static void test_read_pixels_asserts_on_depth_only_source(void) {
     nt_gfx_end_frame();
     NT_TEST_EXPECT_ASSERT(nt_gfx_read_pixels(rt, 0, 0, 1, 1, pixel, sizeof(pixel)));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read_pixels: the source needs an RGBA8 color attachment"));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 /* WebGL reads RGBA/UNSIGNED_BYTE only from a normalized color buffer: a half-float target is rejected. */
@@ -435,7 +461,7 @@ static void test_read_pixels_asserts_on_half_float_source(void) {
     nt_gfx_end_frame();
     NT_TEST_EXPECT_ASSERT(nt_gfx_read_pixels(rt, 0, 0, 1, 1, pixel, sizeof(pixel)));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read_pixels: the source needs an RGBA8 color attachment"));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 static void test_read_pixels_asserts_on_a_rect_outside_the_target(void) {
@@ -449,7 +475,7 @@ static void test_read_pixels_asserts_on_a_rect_outside_the_target(void) {
         NT_TEST_EXPECT_ASSERT(nt_gfx_read_pixels(rt, rects[i][0], rects[i][1], rects[i][2], rects[i][3], pixels, sizeof(pixels)));
         TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read_pixels: rect outside the render target"));
     }
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 static void test_read_pixels_asserts_on_a_destroyed_source(void) {
@@ -460,7 +486,7 @@ static void test_read_pixels_asserts_on_a_destroyed_source(void) {
     nt_gfx_end_frame();
     NT_TEST_EXPECT_ASSERT(nt_gfx_read_pixels(rt, 0, 0, 1, 1, pixel, sizeof(pixel)));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read_pixels: invalid render target"));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 /* A rect touching the far corner is inside: the bounds are exclusive of width and height only. */
@@ -477,7 +503,7 @@ static void test_read_pixels_reads_an_rgba8_target_between_frames(void) {
         TEST_ASSERT_EQUAL_HEX8(0x40, pixels[(i * 4U) + 2U]);
         TEST_ASSERT_EQUAL_HEX8(0xFF, pixels[(i * 4U) + 3U]);
     }
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 // #endregion
 
@@ -759,6 +785,7 @@ int main(void) {
     RUN_TEST(test_color_only_target_borrows_its_texture);
     RUN_TEST(test_depth_only_target_passes_its_size_to_the_pass);
     RUN_TEST(test_color_depth_target_passes_both_backends);
+    RUN_TEST(test_window_pass_takes_the_frame_window_size);
     RUN_TEST(test_half_float_color_is_accepted);
     RUN_TEST(test_make_asserts_on_attachment_misuse);
     RUN_TEST(test_make_asserts_on_texture_husk);

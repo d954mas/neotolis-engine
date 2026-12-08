@@ -397,7 +397,7 @@ EMSCRIPTEN_KEEPALIVE int nt_test_gpu_supported(void) { return nt_gfx_is_gpu_timi
 /* JS calls probes between rAF frames, after the app frame's end_frame: a probe that draws runs as
  * its own frame and returns with it ended. */
 EMSCRIPTEN_KEEPALIVE int nt_test_float_probe(int use_texture) {
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const nt_gfx_gpu_caps_t *caps = nt_gfx_gpu_caps();
     if ((use_texture != 0 && !caps->has_float_texture_linear) || (use_texture == 0 && !caps->has_float_render_target)) {
         nt_gfx_end_frame();
@@ -502,7 +502,7 @@ EMSCRIPTEN_KEEPALIVE int nt_test_basis_build_codecs(void) { return (NT_BASISU_HA
  * through a 1x1 render target with an explicit-LOD sampler override. 0xFFFFFFFF = fixture not ready
  * or readback failed. */
 static unsigned int probe_texel(nt_texture_t tex, int level, float size, float scale) {
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (tex.id == 0 || !nt_gfx_texture_ready(tex)) {
         nt_gfx_end_frame();
         return 0xFFFFFFFFU;
@@ -565,7 +565,7 @@ static void probe_begin_frame(int capture) {
 #else
     (void)capture;
 #endif
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
@@ -693,7 +693,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
     nt_gfx_destroy_render_target(prepass);
     nt_gfx_destroy_texture(color);
     nt_gfx_destroy_texture(depth);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_end_frame();
     return result;
 }
@@ -727,7 +727,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_observe_probe(int mode) {
     }
 #endif
     /* Close the frame JS called into, so the probe's work is one frame of its own. */
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const uint8_t pixels[16] = {64, 128, 192, 255, 64, 128, 192, 255, 64, 128, 192, 255, 64, 128, 192, 255};
     nt_buffer_t buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = 16});
     nt_gfx_update_buffer(buffer, 0, pixels, 16);
@@ -770,7 +770,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_observe_probe(int mode) {
     nt_gfx_destroy_texture(texture);
     nt_gfx_destroy_texture(spare);
     nt_gfx_destroy_buffer(buffer);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_end_frame();
     const nt_gfx_counters_t counters = g_nt_gfx.last_frame;
     s_observe_values[1] = NT_GFX_CAPTURE_ENABLED;
@@ -817,12 +817,12 @@ EMSCRIPTEN_KEEPALIVE double nt_test_gpu_command(int operation, int segment) {
     switch (operation) {
     /* Segment commands are recorded; a frame of their own executes their GL work before the hook returns. */
     case 0:
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
         nt_gfx_begin_segment(names[segment]);
         nt_gfx_end_frame();
         break;
     case 1:
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
         nt_gfx_end_segment();
         nt_gfx_end_frame();
         break;
@@ -833,7 +833,7 @@ EMSCRIPTEN_KEEPALIVE double nt_test_gpu_command(int operation, int segment) {
         nt_gfx_set_gpu_timing_enabled(true);
         break;
     case 4:
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
         nt_gfx_end_frame();
         break;
     case 5: {
@@ -1262,7 +1262,7 @@ static bool gpu_restore_step(void) {
 
 static void frame(void) {
     nt_window_poll();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 #if defined(__EMSCRIPTEN__)
     if (g_nt_gfx.last_frame.frame_sequence == s_nt_restore_sequence) {
         s_nt_restore_frames++;

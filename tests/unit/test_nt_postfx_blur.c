@@ -38,7 +38,7 @@ static nt_render_target_t make_blur_target(uint16_t width, uint16_t height) {
 
 void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 8, .max_pipelines = 8, .max_buffers = 8, .max_textures = 12, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 4));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_reset();
     nt_gfx_fake_set_samplers((const char *const[]){"u_source"}, 1);
     /* The blur program's Draw block: every pass must bind it, or its draw asserts. */
@@ -46,7 +46,7 @@ void setUp(void) {
     nt_postfx_blur_init();
     /* The fake finishes the blur program's link at the next begin_frame. */
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_draw_trace_reset(true);
 }
 
@@ -324,18 +324,18 @@ static void test_blur_records_nothing_and_says_so_while_its_program_links(void) 
     nt_gfx_fake_hold_program_links(true);
     nt_postfx_blur_restore_gpu();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 
     TEST_ASSERT_FALSE(nt_postfx_blur_gaussian(&pass));
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_draw_trace_count());
 
     nt_gfx_fake_hold_program_links(false);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(nt_postfx_blur_gaussian(&pass));
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 static void test_blur_binds_its_own_nearest_clamp_sampler(void) {
@@ -384,12 +384,12 @@ static void test_a_loss_during_restore_is_retried_by_the_next_one(void) {
     nt_gfx_fake_draw_trace_reset(true);
     nt_postfx_blur_gaussian(&pass);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_postfx_blur_gaussian(&pass);
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_draw_trace_count());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     nt_postfx_blur_restore_gpu();
     TEST_ASSERT_FALSE(nt_gfx_render_target_valid(pass.temp));
@@ -400,7 +400,7 @@ static void test_a_loss_during_restore_is_retried_by_the_next_one(void) {
 
     nt_gfx_fake_draw_trace_reset(true);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_postfx_blur_gaussian(&pass);
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());

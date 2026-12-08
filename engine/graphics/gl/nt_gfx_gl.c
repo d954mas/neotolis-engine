@@ -17,7 +17,6 @@
 #if NT_GFX_CAPTURE_ENABLED && defined(NT_PLATFORM_WEB)
 #include "nt_half.h"
 #endif
-#include "window/nt_window.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -291,8 +290,7 @@ static void capture_pipeline_definition(uint32_t slot) {
 void nt_gfx_backend_capture_initial_state(void) {
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_STATE, event->data.backend_state.program = s_gl_cache.program; event->data.backend_state.vertex_array = s_gl_cache.vao;
                   event->data.backend_state.framebuffer = s_bound_framebuffer; event->data.backend_state.active_texture = s_gl_cache.active_texture_unit;
-                  event->data.backend_state.width = g_nt_window.fb_width; event->data.backend_state.height = g_nt_window.fb_height; event->data.backend_state.upload_vertex_array = s_ebo_upload_vao;
-                  event->data.backend_state.array_buffer = s_gl_cache.array_buffer; event->detail = NT_GFX_INITIAL_BACKEND;);
+                  event->data.backend_state.upload_vertex_array = s_ebo_upload_vao; event->data.backend_state.array_buffer = s_gl_cache.array_buffer; event->detail = NT_GFX_INITIAL_BACKEND;);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_VIEWPORT, event->data.rect.x = s_gl_cache.viewport[0]; event->data.rect.y = s_gl_cache.viewport[1]; event->data.rect.width = s_gl_cache.viewport[2];
                   event->data.rect.height = s_gl_cache.viewport[3]);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_PASS, memcpy(event->data.pass.color, s_gl_cache.clear_color, sizeof(event->data.pass.color)); event->data.pass.depth = s_gl_cache.clear_depth;);
@@ -986,20 +984,16 @@ static void invalidate_attachments(GLbitfield mask) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint16_t width, uint16_t height) {
     NT_ASSERT(desc != NULL);
-    GLsizei viewport_w = (GLsizei)g_nt_window.fb_width;
-    GLsizei viewport_h = (GLsizei)g_nt_window.fb_height;
     GLuint fbo = 0;
     if (render_target_backend != 0) {
         NT_ASSERT(render_target_backend <= s_init_desc.max_render_targets && s_render_target_gl[render_target_backend] != 0 && "begin_pass: requires a live render target");
         fbo = s_render_target_gl[render_target_backend];
-        viewport_w = (GLsizei)width;
-        viewport_h = (GLsizei)height;
     }
     if (s_bound_framebuffer != fbo) {
         NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, fbo);
         s_bound_framebuffer = fbo;
     }
-    gl_set_viewport(0, 0, (int)viewport_w, (int)viewport_h);
+    gl_set_viewport(0, 0, (int)width, (int)height);
     /* Stencil has no pass API; it shares the depth lifetime so a packed depth-stencil buffer is dropped whole. */
     s_pass_discard = (desc->discard_color ? GL_COLOR_BUFFER_BIT : 0U) | (desc->discard_depth ? GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT : 0U);
     GLbitfield clear = 0;

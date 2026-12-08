@@ -38,7 +38,7 @@ counter gl.glEnable=9
 counter gl.glScissor=2
 counter gl.glUseProgram=7
 counter gl.glViewport=2
-0 INITIAL op=STATE layer=FRONTEND
+0 INITIAL op=STATE layer=FRONTEND width=1280 height=720
 1 INITIAL op=SCISSOR_ENABLE
 2 INITIAL op=SCISSOR y=26 width=1280 height=550
 3 DEFINITION op=CREATE obj=SHADER:65537 result=UNKNOWN gl_name=6 label="shape_fs"
@@ -152,7 +152,7 @@ counter gl.glViewport=2
 111 DEFINITION op=ATTRIBUTE obj=INSTANCE_LAYOUT:6 offset=48 stride=64 location=12 type=4 count=4 divisor=1
 112 DEFINITION op=ATTRIBUTE obj=INSTANCE_LAYOUT:6 offset=56 stride=64 location=13 count=1 divisor=1
 113 DEFINITION op=ATTRIBUTE obj=INSTANCE_LAYOUT:6 offset=60 stride=64 location=11 type=2 count=4 normalized=1 divisor=1
-114 INITIAL op=STATE layer=BACKEND program=52 vertex_array=68 active_texture=33984 width=1280 height=720 upload_vertex_array=2 array_buffer=5
+114 INITIAL op=STATE layer=BACKEND program=52 vertex_array=68 active_texture=33984 upload_vertex_array=2 array_buffer=5
 115 INITIAL op=VIEWPORT width=1280 height=720
 116 INITIAL op=PASS color=[0.035,0.05,0.08,1] depth=1
 117 INITIAL op=PIPELINE program_gl=52 depth_func=515 blend=1 src_rgb=1 dst_rgb=771 src_alpha=1 dst_alpha=771 op_rgb=32774 op_alpha=32774 offset_factor=1 offset_units=1

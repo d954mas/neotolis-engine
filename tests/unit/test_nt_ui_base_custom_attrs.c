@@ -186,7 +186,7 @@ static void test_geometry_widget_shares_base_batch_aligned(void) {
     /* A fresh frame: the second walk's vertices start where the first walk's did. */
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     declare_mixed_frame(mat, true);
     nt_ui_walk(s_fx.ctx, &target);

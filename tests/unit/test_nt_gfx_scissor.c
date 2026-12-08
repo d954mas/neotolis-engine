@@ -12,7 +12,7 @@
 
 void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 4, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 16));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
 }
@@ -81,11 +81,11 @@ static void test_context_restore_resets_the_scissor_mirror(void) {
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_set_scissor_enabled_count());
 
     nt_gfx_fake_set_context_lost(true);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
     TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
 

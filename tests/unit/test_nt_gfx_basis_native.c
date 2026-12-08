@@ -1,4 +1,6 @@
 /* System headers before Unity to avoid noreturn / __declspec conflict on MSVC */
+#define NT_TEST_FRAME_WINDOW /* nt_gfx_test_frame.h opens frames on the real window */
+
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -43,7 +45,7 @@ static nt_basisu_info_t s_info;
 
 void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 16, .max_programs = 8, .max_pipelines = 8, .max_buffers = 8, .max_textures = 16, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 4));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
 }
 
@@ -197,7 +199,7 @@ static void render_sampled(nt_texture_t tex, nt_sampler_t sampler, uint16_t rt_w
     nt_gfx_destroy_program(prog);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(read);
 }
 

@@ -146,7 +146,7 @@ void setUp(void) {
     nt_gfx_desc_t gfx = nt_gfx_desc_defaults();
     gfx.max_programs = 8;
     nt_gfx_init(&gfx);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_http_init();
     nt_fs_init();
     nt_blob_init(2);
@@ -249,10 +249,10 @@ static void test_context_restore_reassigns_existing_material_handles(void) {
 
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     drop_programs();
     nt_resource_invalidate(NT_ASSET_SHADER_CODE);

@@ -30,7 +30,7 @@ void setUp(void) {
     s_vi = nt_gfx_make_vertex_input(
         &(nt_vertex_input_desc_t){.layout = {.attr_count = 1, .stride = 12, .attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 3}}}, .vertex_buffer = s_vbo, .index_buffer = ibo});
     s_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = nt_gfx_fake_make_program(NULL, 0)});
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 static void reset_compare_bodies(void);
@@ -47,10 +47,10 @@ void tearDown(void) {
 static char *record(void (*body)(void), size_t *len) {
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     body();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
     TEST_ASSERT_NOT_NULL(view.events);
     *len = nt_gfx_capture_format(&view, NULL, 0);
@@ -768,11 +768,11 @@ static void test_contents_are_not_requests(void) {
     static uint8_t s_payload[1U << 16];
     nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_capture_replay_end();
     compare_body();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
     TEST_ASSERT_NOT_EQUAL_UINT32(0, view.counters.accepted[NT_GFX_OP_CONTENT]);
     len = nt_gfx_capture_format(&view, NULL, 0);

@@ -463,7 +463,7 @@ static void setup_with_gfx_desc(const nt_gfx_desc_t *gfx_desc) {
     s_radial_shared_program = NT_PROGRAM_INVALID;
 
     nt_gfx_init(gfx_desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_atlas_init();
 
@@ -2053,7 +2053,7 @@ void test_sprite_renderer_draws_after_context_restore_without_a_restore_call(voi
 
     nt_gfx_fake_set_context_lost(false);
     nt_test_frame_close();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     nt_test_frame_begin_pass();
     const nt_program_t relinked = nt_gfx_fake_make_program(NULL, 0);
@@ -2108,7 +2108,7 @@ void test_sprite_renderer_reselect_after_program_destroyed_in_frame_draws_nothin
     const nt_material_t mat = create_test_material();
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_sprite_renderer_set_material(mat);
     nt_gfx_destroy_program(nt_material_get_info(mat)->program);
     nt_sprite_renderer_set_material(mat);

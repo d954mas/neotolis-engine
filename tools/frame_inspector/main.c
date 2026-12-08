@@ -3264,7 +3264,7 @@ static void frame(void) {
     run_requests();
     nt_window_poll();
     devapi_frame_begin();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     s.frame_start = s.at;
     nt_input_poll();
     read_keys();

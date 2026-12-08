@@ -2,6 +2,8 @@
  * is written while the draw is recorded, and the draw executes after the write. */
 
 /* System headers before Unity to avoid noreturn / __declspec conflict on MSVC */
+#define NT_TEST_FRAME_WINDOW /* nt_gfx_test_frame.h opens frames on the real window */
+
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,7 +50,7 @@ static nt_material_t s_material;
 
 void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 2, .max_pipelines = 2, .max_buffers = 8, .max_textures = 4, .max_meshes = 2, .max_vertex_inputs = 4, .max_render_targets = 2));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 2});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
@@ -106,7 +108,7 @@ void test_cold_glyph_misses_draw_in_their_first_frame(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const bool read = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, (int)w, (int)h, s_pixels, sizeof(s_pixels));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE_MESSAGE(read, "framebuffer larger than the capture buffer");
     TEST_ASSERT_EQUAL_UINT32(GL_NO_ERROR, glGetError());
 

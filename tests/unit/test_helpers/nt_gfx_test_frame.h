@@ -7,6 +7,15 @@
 #include <stdbool.h>
 #include <time.h>
 
+/* A native test opens its frames on the real window: it defines NT_TEST_FRAME_WINDOW before including this header.
+ * Fake tests have no window. */
+#ifdef NT_TEST_FRAME_WINDOW
+#include "window/nt_window.h"
+#define NT_TEST_FRAME_WINDOW_SIZE g_nt_window.fb_width, g_nt_window.fb_height
+#else
+#define NT_TEST_FRAME_WINDOW_SIZE 0, 0
+#endif
+
 /* Frame helpers for fake-based renderer tests: the fake observes a frame once nt_gfx_end_frame
  * has executed it. Each test file is its own executable, so one flag per header include is enough. */
 
@@ -19,7 +28,7 @@ static inline void nt_test_frame_begin_pass(void) {
 }
 
 static inline void nt_test_frame_open(void) {
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(NT_TEST_FRAME_WINDOW_SIZE);
     nt_test_frame_begin_pass();
 }
 
@@ -61,7 +70,7 @@ static inline void nt_test_gfx_link_wait(nt_program_t program) {
     const struct timespec start = nt_test_link_wait_start();
     for (;;) {
         nt_gfx_end_frame();
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(NT_TEST_FRAME_WINDOW_SIZE);
         if (nt_gfx_program_ready(program)) {
             return;
         }

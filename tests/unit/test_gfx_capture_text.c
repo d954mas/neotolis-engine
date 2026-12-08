@@ -8,7 +8,6 @@
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "unity.h"
-#include "window/nt_window.h"
 
 static nt_program_t s_program;
 
@@ -20,7 +19,7 @@ void setUp(void) {
     desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 4096;
     nt_gfx_init(&desc);
     s_program = nt_gfx_fake_make_program(NULL, 0);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 void tearDown(void) {
@@ -122,10 +121,10 @@ static void build_records(nt_gfx_event_t *ev) {
     ev[15].data.attribute.count = 2;
     ev[16] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_INITIAL, .operation = NT_GFX_OP_STATE, .detail = NT_GFX_INITIAL_BACKEND};
     ev[16].data.backend_state.program = 4;
-    ev[16].data.backend_state.width = 640;
-    ev[16].data.backend_state.height = 480;
     ev[17] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_INITIAL, .operation = NT_GFX_OP_STATE, .detail = NT_GFX_INITIAL_FRONTEND};
     ev[17].data.frontend.context_lost = true;
+    ev[17].data.frontend.width = 640;
+    ev[17].data.frontend.height = 480;
     ev[18] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_CLEAR, .result = NT_GFX_RESULT_ACCEPTED};
     ev[18].data.clear.clear_color[0] = float_from_bits(0x7fc00001U);
     ev[18].data.clear.clear_depth = 0.5F;
@@ -179,8 +178,8 @@ static const char *const k_expected = "ntcapture 7\n"
                                       "13   DEFINITION op=CREATE obj=TEXTURE:65539 slot=2 width=13 height=7 format=1 levels=1 sampler=5 label=\"albedo\"\n"
                                       "14   DEFINITION op=STATE resource=TEXTURE slot=2 gl_name=11\n"
                                       "15   DEFINITION op=ATTRIBUTE obj=VERTEX_INPUT:65540 buffer=65541 stride=16 location=1 type=3 count=2\n"
-                                      "16   INITIAL op=STATE layer=BACKEND program=4 width=640 height=480\n"
-                                      "17   INITIAL op=STATE layer=FRONTEND context_lost=1\n"
+                                      "16   INITIAL op=STATE layer=BACKEND program=4\n"
+                                      "17   INITIAL op=STATE layer=FRONTEND context_lost=1 width=640 height=480\n"
                                       "18   OP op=CLEAR result=ACCEPTED clear_color=[nan:0x7fc00001] clear_depth=0.5 color=1\n"
                                       "19 MARKER_POP\n"
                                       "20   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65539 link=@0 name=42 sampler=3\n"
@@ -268,13 +267,13 @@ static uint32_t count_lines(const char *text, const char *prefix) {
 static void test_a_recorded_frame_prints_one_line_per_record(void) {
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_program});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
     TEST_ASSERT_GREATER_THAN_UINT32(0, view.count);
     char *text = format_all(&view);
@@ -363,7 +362,7 @@ static void test_a_dropped_record_keeps_no_name(void) {
 static void test_a_recorded_frame_round_trips(void) {
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     NT_GFX_MARKER_PUSH("scene");
     NT_GFX_NOTE("mesh", NT_NOTE_U32("material", 3), NT_NOTE_STR("drop", "none"));
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_program});
@@ -373,7 +372,7 @@ static void test_a_recorded_frame_round_trips(void) {
     nt_gfx_end_pass();
     NT_GFX_MARKER_POP();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
     TEST_ASSERT_GREATER_THAN_UINT32(0, view.count);
     assert_records_round_trip(&view);
@@ -538,7 +537,7 @@ static void test_every_shape_round_trips(void) {
 static void test_writers_fill_their_fields(void) {
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     const nt_sampler_desc_t sd = {.min_filter = NT_FILTER_LINEAR_MIPMAP_NEAREST, .mag_filter = NT_FILTER_LINEAR, .wrap_u = NT_WRAP_REPEAT, .wrap_v = NT_WRAP_MIRRORED_REPEAT};
     const nt_sampler_t smp = nt_gfx_make_sampler(&sd);
     const uint8_t pixel[4] = {0};
@@ -548,7 +547,7 @@ static void test_writers_fill_their_fields(void) {
     nt_gfx_set_scissor(-3, 4, 5, 6);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
     free(format_all(&view));
     uint32_t seen = 0;
@@ -770,7 +769,7 @@ static nt_program_t program(const char *vs, const char *fs) { return nt_gfx_make
 
 static void next_frame(void) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 /* Records one replay frame into storage and returns it published. */
@@ -922,7 +921,7 @@ static void test_dropped_definitions_write_no_payload(void) {
     desc.capture_capacity = 1;
     desc.capture_string_capacity = 64;
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     (void)program("va", "fa");
     const nt_gfx_capture_view_t view = one_frame_run(s_payload, sizeof(s_payload));
     TEST_ASSERT_TRUE(view.overflow);
@@ -936,10 +935,9 @@ static void test_the_window_reads_at_its_size(void) {
         uint32_t side, capacity, status, bytes;
     } k_cases[] = {{0, sizeof(s_payload), NT_GFX_CONTENT_CAPTURED, 0}, {2, sizeof(s_payload), NT_GFX_CONTENT_CAPTURED, 16}, {2, 31, NT_GFX_CONTENT_BUDGET, 0}};
     for (uint32_t c = 0; c < sizeof(k_cases) / sizeof(k_cases[0]); c++) {
-        g_nt_window.fb_width = k_cases[c].side;
-        g_nt_window.fb_height = k_cases[c].side;
         nt_gfx_capture_replay_begin(s_payload, k_cases[c].capacity, NT_GFX_POINTS_STREAM_START);
-        next_frame();
+        nt_gfx_end_frame();
+        nt_gfx_begin_frame(k_cases[c].side, k_cases[c].side);
         nt_gfx_capture_replay_end();
         nt_gfx_begin_pass(&(nt_pass_desc_t){.load_color = true}); /* a loading pass reads the window */
         nt_gfx_end_pass();
@@ -954,8 +952,6 @@ static void test_the_window_reads_at_its_size(void) {
         TEST_ASSERT_EQUAL_UINT32(k_cases[c].status, window->data.content.status);
         TEST_ASSERT_EQUAL_UINT32(k_cases[c].bytes, window->data.content.payload.bytes);
     }
-    g_nt_window.fb_width = 0;
-    g_nt_window.fb_height = 0;
 }
 
 /* A loss in the restore that makes the frame-storage buffers leaves streams with staging bytes and no buffer:

@@ -63,7 +63,7 @@ void setUp(void) {
                                   .max_render_targets = 4));
     const nt_vertex_layout_t inst = inst_layout();
     s_inst = nt_gfx_make_instance_layout(&inst);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_reset();
 }
 
@@ -108,7 +108,7 @@ static void init_with_streams(uint32_t count) {
     nt_gfx_init(&desc);
     const nt_vertex_layout_t inst = inst_layout();
     s_inst = nt_gfx_make_instance_layout(&inst);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_reset();
 }
 
@@ -229,7 +229,7 @@ void test_instanced_bind_asserts_on_caller_errors(void) {
 void test_instance_range_follows_frame_buffer_replacement(void) {
     nt_gfx_end_frame();
     nt_gfx_fake_lose_and_restore_context();
-    nt_gfx_begin_frame(); /* restores: the frame buffers are new */
+    nt_gfx_begin_frame(0, 0); /* restores: the frame buffers are new */
     nt_vertex_input_t vi = make_vi(make_vbo(), (nt_buffer_t){0});
     nt_buffer_t own = make_instance_buffer();
     nt_pipeline_t pip = make_test_pipeline();
@@ -345,13 +345,13 @@ void test_instance_layout_dedupes_equal_layouts(void) {
 void test_instance_layout_lifetime(void) {
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame(); /* latches the loss */
+    nt_gfx_begin_frame(0, 0); /* latches the loss */
     const nt_vertex_layout_t other = {.attr_count = 1, .stride = 8, .attrs = {{.location = 6, .type = NT_VERTEX_FLOAT, .count = 2}}};
     const nt_instance_layout_t lost = nt_gfx_make_instance_layout(&other);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, lost.id);
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame(); /* recovery completes */
+    nt_gfx_begin_frame(0, 0); /* recovery completes */
     nt_vertex_input_t vi = make_vi(make_vbo(), (nt_buffer_t){0});
     begin_test_pass();
     nt_gfx_bind_vertex_input_instanced(vi, lost, frame0(), 0);
@@ -404,7 +404,7 @@ void test_destroy_instance_buffer_keeps_vi(void) {
     bind_inst(vi, instances, 0);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_destroy_buffer(instances);
     TEST_ASSERT_TRUE(nt_gfx_vertex_input_valid(vi));
     begin_test_pass();
@@ -471,7 +471,7 @@ static void test_direct_mesh_owns_layout_and_skips_lost_buffers(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_mesh_vertex_input(mesh, frame0()).id);
     nt_gfx_end_frame();
     nt_gfx_fake_lose_and_restore_context();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_NOT_NULL(nt_gfx_get_mesh_info(mesh));
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_mesh_vertex_input(mesh, frame0()).id);
     nt_gfx_destroy_mesh(mesh);
@@ -656,7 +656,7 @@ void test_instanced_bind_names_its_buffer(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const uint32_t first = nt_gfx_fake_last_instance_buffer();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     begin_test_pass();
     bind_inst(vi, nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX + 2), 32);
     nt_gfx_end_pass();
@@ -704,7 +704,7 @@ void test_plain_bind_of_an_instanced_vi_asserts(void) {
     EXPECT_ASSERT(nt_gfx_bind_vertex_input(inst));
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     begin_test_pass();
     EXPECT_ASSERT(nt_gfx_bind_vertex_input(inst));
     nt_gfx_end_pass();
@@ -933,7 +933,7 @@ void test_bind_during_a_lost_frame_records_nothing(void) {
     const nt_buffer_t frame = frame0();
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame(); /* latches the loss, frees vertex-input slots */
+    nt_gfx_begin_frame(0, 0); /* latches the loss, frees vertex-input slots */
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     bind_inst(inst, frame, 0);
     nt_gfx_bind_vertex_input(plain);
@@ -950,10 +950,10 @@ void test_vi_slots_freed_by_context_loss(void) {
 
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame(); /* latches the loss, frees vertex-input slots */
+    nt_gfx_begin_frame(0, 0); /* latches the loss, frees vertex-input slots */
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame(); /* recovery completes */
+    nt_gfx_begin_frame(0, 0); /* recovery completes */
 
     TEST_ASSERT_FALSE(nt_gfx_vertex_input_valid(vi));
     begin_test_pass();
@@ -961,7 +961,7 @@ void test_vi_slots_freed_by_context_loss(void) {
     nt_gfx_end_pass();
     nt_gfx_destroy_vertex_input(vi); /* stale: tolerated no-op, also after a pass */
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 
     /* Buffers survive as husks; recreate before baking new vertex inputs. */
     nt_gfx_destroy_buffer(vbo);

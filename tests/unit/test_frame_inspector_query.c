@@ -488,7 +488,7 @@ static void test_hashes_print_their_names(void) {
  * handles in notes, GL call arguments and cache keys; the record page keeps the line as captured. */
 static void test_rows_decode_captured_values(void) {
     assert_holds(ask("record @114", true), "@114  INITIAL STATE BACKEND program=19 prog/skeletal_showcase/sprite#1 vertex_array=7 vi/sprite_vi#1 active_texture=GL_TEXTURE0 "
-                                           "width=1280 height=800 upload_vertex_array=1 upload VAO array_buffer=3 buf/frame_vertex#1\n");
+                                           "upload_vertex_array=1 upload VAO array_buffer=3 buf/frame_vertex#1\n");
     assert_holds(ask("record @114", true), "\ncaptured INITIAL op=STATE layer=BACKEND program=19 vertex_array=7 active_texture=33984 ");
     assert_holds(ask("record @117", true), "INITIAL PIPELINE program_gl=19 prog/skeletal_showcase/sprite#1 depth_func=GL_LEQUAL blend src_rgb=GL_ONE dst_rgb=GL_ONE_MINUS_SRC_ALPHA ");
     assert_holds(ask("record @79", true), "DEFINITION CREATE smp/linear_mip_linear_repeat#1 gl_name=2 min_filter=LINEAR_MIPMAP_LINEAR mag_filter=LINEAR wrap_u=REPEAT wrap_v=REPEAT\n");

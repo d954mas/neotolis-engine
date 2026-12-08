@@ -496,7 +496,7 @@ static void draw_shapes(void) {
 static void frame(void) {
     nt_window_poll();
     nt_example_frames_begin();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (!nt_example_frames_on()) {
         nt_input_poll();
     }

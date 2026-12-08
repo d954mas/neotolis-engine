@@ -64,7 +64,7 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem); /* NT_UI_DATA_LAYER / NT_UI_DATA_FULL allocate here. */
     nt_gfx_init(
         &NT_GFX_TEST_DESC(.max_shaders = 32, .max_programs = 16, .max_pipelines = 16, .max_buffers = 64, .max_textures = 32, .max_meshes = 16, .max_vertex_inputs = 16, .max_render_targets = 16));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_atlas_init();
     nt_font_init(&(nt_font_desc_t){.max_fonts = 16}); /* rich multi-face tests create up to 6 distinct fonts */
@@ -128,7 +128,7 @@ void ui_walker_fixture_next_frame(ui_walker_fixture_t *fx) {
     if (!fx->frame_ended) {
         ui_walker_fixture_end_frame(fx);
     }
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_begin_pass(&FIXTURE_PASS);
     fx->frame_ended = false;
 }

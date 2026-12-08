@@ -166,9 +166,10 @@ needed and free bytes and stops the program because
 the capacity is the game's budget. `nt_gfx_counters_t.stream_bytes` reports the
 bytes the frame recorded, to size the capacity from a real scene.
 
-GL `begin_pass`
-reads the window framebuffer size at execution, which equals the size at the
-call: the window size changes only in `nt_window_poll`, between frames. GL errors
+Every pass command carries its viewport size: a target pass the render
+target's, a window pass the window framebuffer size its frame began with (see
+Frame observation). The backend sets the viewport from the command and never
+reads the window. GL errors
 and backend asserts without a front-end equivalent fire at execution, inside
 `nt_gfx_end_frame`; see Frame observation for counters and capture.
 
@@ -741,7 +742,7 @@ data and view uniform blocks. `nt_gfx_begin_frame` empties frame storage;
 palette flush precedes the first skinned draw:
 
 ```c
-nt_gfx_begin_frame();
+nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 nt_skeletal_gpu_begin_frame(&gpu);
 
 /* Palettes, then one flush before the first skinned draw samples them. */
@@ -982,7 +983,11 @@ All gfx work between `nt_gfx_init` and `nt_gfx_shutdown` happens inside a
 is the only counter boundary: `nt_gfx_init` opens the first frame, and every
 begin_frame closes the open frame and at once opens the next. The host calls
 `nt_gfx_begin_frame` once at the start of each frame callback, before any other
-gfx use (resource and font steps included), also when nothing renders. Work
+gfx use (resource and font steps included), also when nothing renders. It
+passes the window framebuffer size, `g_nt_window.fb_width/fb_height`, each at
+most 65535 (the pass command holds 16 bits). Window passes, window reads and
+the capture use that size for the whole frame; gfx does not depend on the
+window module. Work
 between init and the first begin_frame (init itself, pre-loop loading) is the
 first frame; teardown work after the last callback lands in a frame that
 `nt_gfx_shutdown` discards unpublished. Frames are a host contract in every
@@ -1326,8 +1331,8 @@ the request-only fields 0.
 | DEFINITION/PIPELINE | `slot` (the backend pipeline slot), `program_slot`, then the pipeline state |
 | INITIAL/PIPELINE | `program_gl` (the current GL program), then the pipeline state |
 | pipeline state | `depth_test`, `depth_write`, `depth_func` (GL), `cull` (0 none, 1 back, 2 front), `blend`, `src_rgb`, `dst_rgb`, `src_alpha`, `dst_alpha` (GL blend factors), `op_rgb`, `op_alpha` (GL blend equations), `polygon_offset`, `blend_color`, `offset_factor`, `offset_units` |
-| INITIAL/STATE, FRONTEND | `context_lost` |
-| INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `width`, `height` (framebuffer size), `upload_vertex_array`, `array_buffer` (GL names) |
+| INITIAL/STATE, FRONTEND | `context_lost`, `width`, `height` (the window framebuffer size the frame began with) |
+| INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `upload_vertex_array`, `array_buffer` (GL names) |
 | INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `location` |
 | INITIAL/TEXTURE | `unit`, `texture`, `sampler` (GL names) |
 | PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`; INITIAL/PASS holds the cached clear values only |

@@ -26,7 +26,10 @@ void nt_gfx_shutdown(void) { g_nt_gfx = (nt_gfx_t){0}; }
 
 const nt_gfx_gpu_caps_t *nt_gfx_gpu_caps(void) { return &g_nt_gfx.gpu_caps; }
 
-void nt_gfx_begin_frame(void) {}
+void nt_gfx_begin_frame(uint32_t fb_width, uint32_t fb_height) {
+    (void)fb_width;
+    (void)fb_height;
+}
 void nt_gfx_end_frame(void) {}
 #if NT_GFX_CAPTURE_ENABLED
 void nt_gfx_capture_request(void) {}

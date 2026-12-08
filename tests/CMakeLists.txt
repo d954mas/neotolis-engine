@@ -16,7 +16,7 @@ add_library(nt_gfx_fake STATIC
     unit/test_helpers/nt_gfx_fake.c
 )
 target_include_directories(nt_gfx_fake PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/unit")
-target_link_libraries(nt_gfx_fake PUBLIC nt_core nt_pool nt_hash nt_gfx_interface nt_log_interface nt_window_stub nt_basisu_transcoder_interface nt_meshwire_interface)
+target_link_libraries(nt_gfx_fake PUBLIC nt_core nt_pool nt_hash nt_gfx_interface nt_log_interface nt_basisu_transcoder_interface nt_meshwire_interface)
 target_compile_definitions(nt_gfx_fake PRIVATE NT_LOG_DOMAIN_DEFAULT="gfx_fake" NT_TEST_ACCESS)
 nt_set_warning_flags(nt_gfx_fake)
 nt_set_sanitizer_flags(nt_gfx_fake)

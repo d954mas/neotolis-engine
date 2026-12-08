@@ -14,7 +14,6 @@
 #include "nt_mesh_format.h"
 #include "nt_shader_format.h"
 #include "nt_texture_format.h"
-#include "window/nt_window.h"
 
 // #region pipeline identity
 /* ---- Pipeline identity ----
@@ -249,8 +248,9 @@ static struct {
 
     nt_gfx_render_state_t render_state;
     uint32_t active_render_target;
-    uint32_t bound_pipeline;     /* full handle of the bound pipeline, 0 = none */
-    uint32_t bound_vertex_input; /* full handle of the bound vertex input, 0 = none */
+    uint16_t window_width, window_height; /* the window framebuffer size begin_frame took */
+    uint32_t bound_pipeline;              /* full handle of the bound pipeline, 0 = none */
+    uint32_t bound_vertex_input;          /* full handle of the bound vertex input, 0 = none */
     /* Last fused bind on the bound vertex input; layout 0 = plain bind. A vertex input change
      * clears the layout; the buffer stays the pass's last validated one (the frame rule keeps it alive). */
     uint32_t bound_instance_layout;
@@ -664,7 +664,8 @@ static void capture_instance_layout(uint32_t id) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- diagnostic record macros expand at owning sites
 static void capture_initial_state(void) {
     /* Pass-scoped mirrors are discarded by the first begin_pass, so only frame-crossing state is recorded. */
-    NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_STATE, event->detail = NT_GFX_INITIAL_FRONTEND; event->data.frontend.context_lost = g_nt_gfx.context_lost;);
+    NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_STATE, event->detail = NT_GFX_INITIAL_FRONTEND; event->data.frontend.context_lost = g_nt_gfx.context_lost;
+                  event->data.frontend.width = s_gfx.window_width; event->data.frontend.height = s_gfx.window_height;);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_SCISSOR_ENABLE, event->data.toggle.on = s_gfx.scissor_enabled);
     /* The carried-over scissor box explains an equal set_scissor that ends CACHE in the capture. */
     if (s_gfx.scissor_rect[2] < 0) {
@@ -747,8 +748,8 @@ static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t 
         const nt_gfx_texture_meta_t *meta = &s_gfx.texture_metas[slot];
         status = nt_gfx_backend_read_texture(slot, (nt_texture_format_t)meta->format, meta->width, meta->height, meta->mip_count, at, room, &bytes);
     } else {
-        const uint32_t width = g_nt_window.fb_width; /* the size a window pass targets: it changes only between frames */
-        const uint32_t height = g_nt_window.fb_height;
+        const uint32_t width = s_gfx.window_width;
+        const uint32_t height = s_gfx.window_height;
         const uint64_t need = kind == NT_GFX_OBJECT_BUFFER ? s_gfx.buffer_metas[slot].size : (uint64_t)width * height * 4U;
         if (need == 0) {
             return NT_GFX_CONTENT_CAPTURED;
@@ -1197,14 +1198,17 @@ static nt_gfx_result_t restore_context(void) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- diagnostic record and assert macros expand at owning sites
-void nt_gfx_begin_frame(void) {
+void nt_gfx_begin_frame(uint32_t fb_width, uint32_t fb_height) {
     NT_ASSERT(g_nt_gfx.initialized);
     NT_ASSERT(s_gfx.render_state == NT_GFX_STATE_ENDED && "begin_frame: the open frame has no nt_gfx_end_frame");
+    NT_ASSERT(fb_width <= UINT16_MAX && fb_height <= UINT16_MAX && "begin_frame: the window size exceeds the 16-bit pass size");
 #if NT_GFX_CAPTURE_ENABLED
     /* The capture runs begin_frame to begin_frame: a group may wrap post-render work, never a frame boundary. */
     NT_ASSERT(g_nt_gfx_capture.marker_depth == 0 && "begin_frame: a capture marker is still open");
 #endif
     s_gfx.render_state = NT_GFX_STATE_IDLE;
+    s_gfx.window_width = (uint16_t)fb_width;
+    s_gfx.window_height = (uint16_t)fb_height;
     age_stage_buffer();
     nt_gfx_frame_begin();
     memset(s_gfx.staged_blocks, 0, sizeof(s_gfx.staged_blocks));
@@ -1297,7 +1301,7 @@ void nt_gfx_end_frame(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
 static uint32_t read_source_slot(nt_render_target_t src, int x, int y, int w, int h) {
     if (src.id == 0) { /* w and h are positive here; 64-bit sums cannot overflow */
-        NT_ASSERT(x >= 0 && y >= 0 && (int64_t)x + w <= (int64_t)g_nt_window.fb_width && (int64_t)y + h <= (int64_t)g_nt_window.fb_height && "read_pixels: rect outside the window");
+        NT_ASSERT(x >= 0 && y >= 0 && (int64_t)x + w <= (int64_t)s_gfx.window_width && (int64_t)y + h <= (int64_t)s_gfx.window_height && "read_pixels: rect outside the window");
         return 0;
     }
     NT_ASSERT(nt_pool_valid(&s_gfx.render_target_pool, src.id) && "read_pixels: invalid render target");
@@ -1418,8 +1422,8 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
     }
 
     uint32_t render_target_backend = 0;
-    uint16_t width = 0;
-    uint16_t height = 0;
+    uint16_t width = s_gfx.window_width;
+    uint16_t height = s_gfx.window_height;
     if (desc->target.id != 0) {
         NT_ASSERT(nt_pool_valid(&s_gfx.render_target_pool, desc->target.id) && "begin_pass: invalid render target");
         render_target_backend = nt_pool_slot_index(desc->target.id);

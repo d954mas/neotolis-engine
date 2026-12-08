@@ -12,6 +12,7 @@
 #include "skeletal/nt_skeletal.h"
 #include "skeletal/nt_skeletal_gpu.h"
 #include "transform_comp/nt_transform_comp.h"
+#include "window/nt_window.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -463,13 +464,13 @@ static uint32_t run_bank_probe(nt_render_target_t target) {
     const bool read_actual = nt_gfx_read_pixels(target, 0, 0, BANK_RT_W, BANK_RT_H, s_actual, sizeof(s_actual));
 
     /* Pass 2: 4 independent CPU-deformed reference meshes. */
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {0.0F, 0.0F, 0.0F, 0.0F}, .clear_depth = 1.0F});
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, ref_items, 4U);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const bool read_expected = nt_gfx_read_pixels(target, 0, 0, BANK_RT_W, BANK_RT_H, s_expected, sizeof(s_expected));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     uint32_t mask = batched ? (1U << 4U) : 0U;
     if (read_actual && read_expected) {
@@ -498,7 +499,7 @@ static uint32_t run_bank_probe(nt_render_target_t target) {
 }
 
 NT_TEST_KEEPALIVE uint32_t nt_test_skeletal_bank_probe(void) {
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (!bank_programs_ready()) {
         nt_gfx_end_frame();
         return BANK_PROBE_NOT_READY;
@@ -516,7 +517,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_skeletal_bank_probe(void) {
     nt_gfx_destroy_texture(depth);
     nt_gfx_destroy_texture(color);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_end_frame();
     return mask;
 }
@@ -574,7 +575,7 @@ static void make_v1_rig_views(nt_skeletal_skeleton_t *out_skel, nt_skin_binding_
 }
 
 static bool blit_depth_to_rt(nt_render_target_t color_rt, nt_texture_t depth_tex, uint8_t out_rgba[BANK_FRAME_BYTES]) {
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (!nt_gfx_program_ready(s_depth_blit_program)) {
         nt_gfx_end_frame();
         return false;
@@ -690,7 +691,7 @@ static uint32_t run_v1_multipass_probe(nt_render_target_t depth_rt, nt_texture_t
     const bool read_ad = blit_depth_to_rt(color_rt, depth_tex, s_actual_depth);
 
     /* Reference Depth -> Color passes. */
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = depth_rt, .clear_depth = 1.0F});
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, ref_d_items, 2U);
     nt_gfx_end_pass();
@@ -707,7 +708,7 @@ static uint32_t run_v1_multipass_probe(nt_render_target_t depth_rt, nt_texture_t
     nt_gfx_end_frame();
     const bool read_ec = nt_gfx_read_pixels(color_rt, 0, 0, BANK_RT_W, BANK_RT_H, s_expected, sizeof(s_expected));
     const bool read_ed = blit_depth_to_rt(color_rt, depth_tex, s_expected_depth);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     uint32_t mask = 0U;
     if (read_ac && read_ec) {
@@ -744,7 +745,7 @@ static uint32_t run_v1_multipass_probe(nt_render_target_t depth_rt, nt_texture_t
 }
 
 NT_TEST_KEEPALIVE uint32_t nt_test_skeletal_v1_multipass_probe(void) {
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (!bank_programs_ready()) {
         nt_gfx_end_frame();
         return BANK_PROBE_NOT_READY;
@@ -772,7 +773,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_skeletal_v1_multipass_probe(void) {
     nt_gfx_destroy_render_target(depth_rt);
     nt_gfx_destroy_texture(depth_only_tex);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_end_frame();
     return mask;
 }
@@ -830,13 +831,13 @@ static uint32_t verify_restore_render(nt_render_target_t target) {
     nt_gfx_end_frame();
     const bool read_a = nt_gfx_read_pixels(target, 0, 0, BANK_RT_W, BANK_RT_H, s_actual, sizeof(s_actual));
 
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {0.0F, 0.0F, 0.0F, 0.0F}, .clear_depth = 1.0F});
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, ref_items, 2U);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const bool read_e = nt_gfx_read_pixels(target, 0, 0, BANK_RT_W, BANK_RT_H, s_expected, sizeof(s_expected));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     uint32_t mask = 0U;
     if (read_a && read_e) {
@@ -868,7 +869,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_skeletal_v1_restore_probe(int step) {
         }
         return 1U;
     }
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (!bank_programs_ready()) {
         nt_gfx_end_frame();
         return BANK_PROBE_NOT_READY;
@@ -933,7 +934,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_skeletal_v1_restore_probe(int step) {
     nt_gfx_destroy_texture(depth);
     nt_gfx_destroy_texture(color);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_end_frame();
     return mask;
 }

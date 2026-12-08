@@ -1,3 +1,5 @@
+#define NT_TEST_FRAME_WINDOW /* nt_gfx_test_frame.h opens frames on the real window */
+
 #include <stdlib.h>
 
 #include "graphics/nt_gfx.h"
@@ -112,7 +114,7 @@ void setUp(void) {
     desc.frame_capacity[NT_GFX_FRAME_VERTEX + 1] = 4096;
     desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 4096;
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     s_buffer_data = glad_glBufferData;
     s_buffer_sub_data = glad_glBufferSubData;
     s_use_program = glad_glUseProgram;
@@ -213,14 +215,14 @@ static uint32_t captured_calls(nt_gfx_gl_call_t call) {
 static void test_capture_publishes_attachment_mappings_and_skip_reasons(void) {
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 13, .height = 7, .format = NT_TEXTURE_FORMAT_RGBA8});
     nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_set_scissor_enabled(false);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
     TEST_ASSERT_FALSE(capture.overflow);
     uint32_t texture_slot = 0;
@@ -261,14 +263,14 @@ static void test_new_program_defines_sampler_names(void) {
         nt_test_link_wait_check(&link_start);
         nt_gfx_capture_request();
         nt_gfx_end_frame();
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     } while (!nt_gfx_program_ready(program));
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
     uint32_t names = 0;
     uint32_t units = 0;
@@ -304,14 +306,14 @@ static void test_issued_calls_record_floats_names_and_payloads(void) {
     const uint8_t data[16] = {0};
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_buffer_t buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = sizeof(data), .data = data});
     /* Still bound from the create: the update records a SKIP of glBindBuffer. */
     nt_gfx_update_buffer(buffer, 0, data, sizeof(data));
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.25F, 0.5F, 0.75F, 1.0F}, .clear_depth = 1.0F});
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
     TEST_ASSERT_FALSE(capture.overflow);
     uint32_t generated = 0;
@@ -358,7 +360,7 @@ static void test_frame_storage_upload_is_issued_before_the_replayed_draw(void) {
     nt_test_gfx_link_wait(program);
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     uint32_t offset = 0;
@@ -369,7 +371,7 @@ static void test_frame_storage_upload_is_issued_before_the_replayed_draw(void) {
     nt_gfx_draw(0, 3);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
     TEST_ASSERT_FALSE(capture.overflow);
     uint32_t upload = UINT32_MAX;
@@ -492,7 +494,7 @@ static void test_complete_capture_matches_gl_counters(void) {
         nt_test_link_wait_check(&link_start);
         nt_gfx_capture_request();
         nt_gfx_end_frame();
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     } while (!nt_gfx_program_ready(program));
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
@@ -512,7 +514,7 @@ static void test_complete_capture_matches_gl_counters(void) {
     uint8_t pixel[4] = {0};
     (void)nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, 1, 1, pixel, sizeof(pixel));
     nt_gfx_destroy_buffer(buffer);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
     uint32_t recorded[NT_GFX_GL_COUNT] = {0};
     uint32_t total = 0;
@@ -564,7 +566,7 @@ static void test_merged_draws_link_to_the_first_draw(void) {
     nt_vertex_input_t indexed = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.index_buffer = ibo});
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
     nt_gfx_bind_vertex_input(plain);
@@ -579,7 +581,7 @@ static void test_merged_draws_link_to_the_first_draw(void) {
     nt_gfx_draw_indexed(6, 3, 3);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
     TEST_ASSERT_FALSE(capture.overflow);
     uint32_t draw[4];
@@ -640,14 +642,14 @@ static nt_gfx_capture_view_t record_first_texture(uint32_t capacity, nt_texture_
     desc.capture_capacity = capacity;
     desc.capture_string_capacity = 16384;
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     *texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = pixels});
     (void)nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = 16});
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     return nt_gfx_capture_read();
 }
 
@@ -701,7 +703,7 @@ static void test_overflow_inside_an_operation_keeps_recorded_results(void) {
 static void test_shutdown_while_recording_writes_no_record(void) {
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_buffer_t buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = 16});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, buffer.id);
     const nt_gfx_capture_view_t open = nt_test_capture_open();
@@ -715,7 +717,7 @@ static void test_shutdown_while_recording_writes_no_record(void) {
     desc.capture_capacity = 4096;
     desc.capture_string_capacity = 16384;
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t view = nt_gfx_capture_read();
     TEST_ASSERT_EQUAL_UINT32(0, view.count);
     TEST_ASSERT_NULL(view.events);
@@ -735,13 +737,13 @@ static void test_pass_actions_capture_values_and_attachment_enums(void) {
     }
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.load_depth = true, .discard_depth = true});
     TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
     nt_gfx_end_pass();
     TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
     TEST_ASSERT_FALSE(capture.overflow);
     nt_gfx_event_t begin = {0};
@@ -776,7 +778,7 @@ static void test_pass_actions_capture_values_and_attachment_enums(void) {
 static void test_explicit_clear_records_issued_calls_and_skips_empty_selections(void) {
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     const nt_clear_desc_t expected = {.color = true, .depth = true, .clear_color = {0.25F, 0.5F, 0.75F, 1}, .clear_depth = 0.5F};
     nt_clear_desc_t desc = expected;
@@ -789,7 +791,7 @@ static void test_explicit_clear_records_issued_calls_and_skips_empty_selections(
     TEST_ASSERT_EQUAL_MEMORY(before, g_nt_gfx.counters.gl, sizeof(before));
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_EQUAL_UINT32(3, g_nt_gfx.last_frame.accepted[NT_GFX_OP_CLEAR]);
     TEST_ASSERT_EQUAL_UINT32(3, g_nt_gfx.last_frame.gl[NT_GFX_GL_glClear]);
     TEST_ASSERT_EQUAL_UINT32(3, captured_calls(NT_GFX_GL_glClear));
@@ -815,13 +817,13 @@ static void test_explicit_clear_records_issued_calls_and_skips_empty_selections(
 static void test_readback_is_recorded_as_issued_call(void) {
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     uint8_t pixel[4] = {0};
     TEST_ASSERT_TRUE(nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, 1, 1, pixel, sizeof(pixel)));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
     uint32_t reads = 0;
     for (uint32_t i = 0; i < capture.count; i++) {
@@ -841,13 +843,13 @@ static void test_buffer_read_names_its_source(void) {
     const nt_buffer_t buf = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_READBACK, .size = 16});
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_depth = 1.0F});
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     nt_gfx_read_pixels_to_buffer(target, 1, 0, 1, 2, buf);
     TEST_ASSERT_NOT_NULL(nt_gfx_wait_readback(buf));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const nt_gfx_capture_view_t capture = read_capture();
     uint32_t reads = 0;
     for (uint32_t i = 0; i < capture.count; i++) {
@@ -870,7 +872,7 @@ static void test_payloads_before_render_land_in_their_frame(void) {
     TEST_ASSERT_EQUAL_UINT64(0, g_nt_gfx.counters.buffer_upload_calls);
     nt_gfx_update_buffer(buffer, 0, data, 16);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_EQUAL_UINT64(16, g_nt_gfx.last_frame.buffer_upload_bytes);
 
     nt_gfx_update_buffer(buffer, 0, data, sizeof(data));
@@ -880,7 +882,7 @@ static void test_payloads_before_render_land_in_their_frame(void) {
     TEST_ASSERT_EQUAL_UINT64(76, live.buffer_upload_bytes);
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_draw_calls(&live));
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const nt_gfx_counters_t *end = &g_nt_gfx.last_frame;
     TEST_ASSERT_EQUAL_UINT64(76, end->buffer_upload_bytes);
     /* Both frames together saw every payload the driver received. */
@@ -894,10 +896,10 @@ static void test_r8_odd_width_update_counts_exact_bytes(void) {
     nt_texture_t texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 3, .height = 3, .format = NT_TEXTURE_FORMAT_R8, .data = pixels});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, texture.id);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_update_texture(texture, 0, 1, 3, 1, pixels);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_EQUAL_UINT64(1, g_nt_gfx.last_frame.texture_upload_calls);
     TEST_ASSERT_EQUAL_UINT64(3, g_nt_gfx.last_frame.texture_upload_bytes);
 }
@@ -916,7 +918,7 @@ static void test_texture_mips_storage_and_subrect_payloads(void) {
     TEST_ASSERT_EQUAL_UINT64(s_texture_calls, live.texture_upload_calls);
     TEST_ASSERT_EQUAL_UINT64(s_texture_bytes, live.texture_upload_bytes);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 /* Injected GL_OUT_OF_MEMORY after a real upload verifies no glGetError polling
@@ -924,13 +926,13 @@ static void test_texture_mips_storage_and_subrect_payloads(void) {
 static void test_texture_create_reads_no_gl_error(void) {
     const uint8_t pixels[64] = {0};
     nt_gfx_end_frame();
-    nt_gfx_begin_frame(); /* init drains errors; measure the create's frame alone */
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height); /* init drains errors; measure the create's frame alone */
     s_upload_error = GL_OUT_OF_MEMORY;
     nt_texture_t texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .data = pixels});
     s_upload_error = s_pending_error = GL_NO_ERROR;
     TEST_ASSERT_NOT_EQUAL_UINT32(0, texture.id);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const nt_gfx_counters_t *snapshot = &g_nt_gfx.last_frame;
     TEST_ASSERT_EQUAL_UINT32(0, snapshot->gl[NT_GFX_GL_glGetError]);
     TEST_ASSERT_EQUAL_UINT64(1, snapshot->texture_upload_calls);
@@ -953,7 +955,7 @@ static void test_repeated_frames_separate_requests_from_issued_calls(void) {
     nt_gfx_capture_request();
 #endif
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     for (uint32_t frame = 0; frame < 2; frame++) {
         s_program_calls = s_vao_calls = s_ubo_calls = 0;
         nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
@@ -966,7 +968,7 @@ static void test_repeated_frames_separate_requests_from_issued_calls(void) {
         nt_gfx_draw(0, 3);
         nt_gfx_end_pass();
         nt_gfx_end_frame();
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 #if NT_GFX_CAPTURE_ENABLED
         if (frame == 1) {
             nt_gfx_capture_view_t capture = read_capture();
@@ -1001,7 +1003,7 @@ static void test_repeated_frames_separate_requests_from_issued_calls(void) {
         /* An empty frame starts the next recording only after this one was read. */
         nt_gfx_capture_request();
         nt_gfx_end_frame();
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 #endif
     }
 }
@@ -1021,7 +1023,7 @@ static void test_compressed_mips_use_issued_block_sizes(void) {
     nt_texture_t texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 8, .height = 4, .format = format, .level_count = 4, .data = blocks});
     TEST_ASSERT_NOT_EQUAL(0, texture.id);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_counters_t counters = g_nt_gfx.last_frame;
     TEST_ASSERT_EQUAL_UINT64(4, counters.texture_upload_calls);
     TEST_ASSERT_EQUAL_UINT64(80, counters.texture_upload_bytes);
@@ -1049,13 +1051,13 @@ static void test_a_captured_vertex_input_names_its_instance_tuple(void) {
     nt_gfx_end_pass();
     nt_gfx_capture_request();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     memset(nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX + 1, 32, 4, &offset), 0, 32);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_vertex_input_instanced(vi, layout, instances, offset + 16U);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
     bool layout_defined = false;
     bool vao_defined = false;
@@ -1104,7 +1106,7 @@ static void test_attribute_pointer_calls_are_counted_per_issue(void) {
     nt_gfx_bind_vertex_input_instanced(vi, layout, nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX), offset + 16U);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_counters_t counters = g_nt_gfx.last_frame;
     /* One pointer at creation, one for the first instanced bind, one for the move to 16. */
     TEST_ASSERT_EQUAL_UINT32(0, offset);
