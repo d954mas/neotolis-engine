@@ -400,9 +400,9 @@ static uint32_t run_bank_probe(nt_render_target_t target) {
         return 0U;
     }
 
-    const double fwd_t = nt_skeletal_advance_time(0.90, c_dyn.duration, 0.30, true);
-    const double rev_t = nt_skeletal_advance_time(0.10, c_dyn.duration, -0.25, true);
-    const double rev_clamp_t = nt_skeletal_advance_time(0.10, c_dyn.duration, -0.25, false);
+    const double fwd_t = nt_skeletal_advance_span(0.90, c_dyn.duration, 0.30, true).cur;
+    const double rev_t = nt_skeletal_advance_span(0.10, c_dyn.duration, -0.25, true).cur;
+    const double rev_clamp_t = nt_skeletal_advance_span(0.10, c_dyn.duration, -0.25, false).cur;
 
     const nt_deformation_binding_t b_row = nt_skeletal_bank_lookup(&bank, 0U, 0.5);
     const nt_deformation_binding_t b_st = nt_skeletal_bank_lookup(&bank, 1U, 0.0);

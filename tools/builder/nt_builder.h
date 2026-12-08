@@ -647,14 +647,15 @@ void nt_builder_add_scene_skin_binding(NtBuilderContext *ctx, const nt_builder_r
 /* What the clip export measured, so the build script decides whether the
  * sample rate was enough: the builder never fails a build on interpolation
  * error. Both errors compare the runtime (nt_skeletal_sample on the encoded
- * clip, then FK) against the exact glTF curves (evaluated in double, then the
- * same FK) over the dense set of the clip export. cpu_error_lin is the largest
- * Frobenius distance between the 3x3 parts of any joint's model matrix, a
- * unitless number the developer scales by their own reach; cpu_error_t is the
+ * clip, then FK; multiplied on the left by Translate(root_origin_t) * R(t) when
+ * root motion is extracted) against the exact glTF curves (evaluated in double,
+ * then the same FK) over the dense set of the clip export. cpu_error_lin is the
+ * largest Frobenius distance between the 3x3 parts of any joint's model matrix,
+ * a unitless number the developer scales by their own reach; cpu_error_t is the
  * largest translation distance in scene units. Each maximum carries the time
  * and joint it was found at; (0, 0) when the error is zero everywhere. */
 typedef struct {
-    uint32_t sample_count; /* frames + 1, or 1 when no channel is sampled */
+    uint32_t sample_count; /* frames + 1, or 1 when neither pose rows nor a root curve exist */
     float duration;        /* frames / sample_fps */
     float cpu_error_lin;
     double worst_time_lin;
@@ -662,25 +663,70 @@ typedef struct {
     float cpu_error_t;
     double worst_time_t;
     uint16_t worst_joint_t;
+    float root_origin_t[3]; /* extracted translation at t = 0 (re-origined out of pose); {0,0,0} when retained */
 } nt_builder_clip_report_t;
+
+/* Root-motion extraction flags for nt_builder_clip_opts_t.root_extract.
+ * Build-time policy only (runtime reads only whether a root curve exists).
+ * YAW and ROT are mutually exclusive. */
+enum {
+    NT_BUILDER_ROOT_NONE = 0U,
+    NT_BUILDER_ROOT_TX = 1U << 0,
+    NT_BUILDER_ROOT_TY = 1U << 1,
+    NT_BUILDER_ROOT_TZ = 1U << 2,
+    NT_BUILDER_ROOT_YAW = 1U << 3,
+    NT_BUILDER_ROOT_ROT = 1U << 4,
+    NT_BUILDER_ROOT_XZ = NT_BUILDER_ROOT_TX | NT_BUILDER_ROOT_TZ,
+    NT_BUILDER_ROOT_XYZ = NT_BUILDER_ROOT_TX | NT_BUILDER_ROOT_TY | NT_BUILDER_ROOT_TZ,
+};
+
+/* One authored event attached to a clip at build time. */
+typedef struct {
+    float time;       /* seconds in [0, shipped duration]; finite */
+    const char *name; /* non-NULL, non-empty; hashed via nt_hash32_str */
+} nt_builder_clip_event_t;
+
+/* Per-clip import options (NULL = nt_builder_clip_opts_defaults(): 30 fps,
+ * 12-bit rotation quantization, root motion retained in pose, 0 events).
+ * Construct via nt_builder_clip_opts_defaults() or set sample_fps and q_bits
+ * explicitly; zero-init fails loudly on sample_fps == 0. */
+typedef struct {
+    float sample_fps;      /* uniform sample grid rate (> 0, finite) */
+    uint32_t q_bits;       /* rotation precision in [4, 16] */
+    uint32_t root_extract; /* NT_BUILDER_ROOT_* bitmask; YAW and ROT mutually exclusive */
+    const nt_builder_clip_event_t *events;
+    uint32_t event_count; /* <= UINT16_MAX */
+} nt_builder_clip_opts_t;
+
+static inline nt_builder_clip_opts_t nt_builder_clip_opts_defaults(void) {
+    return (nt_builder_clip_opts_t){
+        .sample_fps = 30.0F,
+        .q_bits = 12U,
+        .root_extract = NT_BUILDER_ROOT_NONE,
+        .events = NULL,
+        .event_count = 0U,
+    };
+}
 
 /* Exports the glTF animation named animation_name (NULL and "" are one name,
  * the unnamed animation) as an absolute clip on the rig; exactly one animation
  * of the scene must carry the name. Channels map to joints by name hash, the
  * same path for the rig's own scene and for another scene: every animated node
  * must be a rig joint and, unless its joint is a root, hang under the node its
- * joint's parent is named after. The grid step is 1 / sample_fps (up to the
- * float rounding of the shipped duration): frames = round(source_duration *
- * sample_fps), at least one, duration = frames / sample_fps and sample_count =
- * frames + 1 when any channel is sampled, else 1. A channel whose grid samples
- * are all still is written into the base pose instead of shipping a row, and a
- * channel the animation does not touch keeps the rig's rest there. Sampled
- * rows are quantized (T/S 16 bit per track range, Q smallest-three) and decode
- * once to FP32 at activation; q_bits (4..16) is the rotation precision, worst
- * case per sample about 141 deg / (2^(q_bits-1) - 1). report receives what the export
+ * joint's parent is named after. opts (NULL = nt_builder_clip_opts_defaults())
+ * sets sample_fps, q_bits (4..16, worst case per sample about 141 deg /
+ * (2^(q_bits-1) - 1)), optional root-bone extraction into R(t), and author
+ * events. The grid step is 1 / sample_fps (up to the float rounding of the
+ * shipped duration): frames = round(source_duration * sample_fps), at least
+ * one, duration = frames / sample_fps and sample_count = frames + 1 when any
+ * channel or extracted root curve is sampled, else 1. A channel whose grid
+ * samples are all still is written into the base pose instead of shipping a
+ * row, and a channel the animation does not touch keeps the rig's rest there.
+ * Sampled rows are quantized (T/S 16 bit per track range, Q smallest-three)
+ * and decode once to FP32 at activation. report receives what the export
  * measured on the decoded rows. Content errors log a diagnostic and assert;
  * the builder spec (Builder validation) lists every one. */
-void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, float sample_fps, uint32_t q_bits, const char *resource_id,
+void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, const char *resource_id, const nt_builder_clip_opts_t *opts,
                                nt_builder_clip_report_t *report);
 
 /* Encodes and registers a skeleton; skel->rig_compat_id is written as given,

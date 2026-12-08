@@ -179,7 +179,8 @@ static void fixture_export_bits(fixture_export_t *fx, const rigged_glb_opts_t *r
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
     TEST_ASSERT_NOT_NULL(ctx);
-    nt_builder_add_scene_clip(ctx, clip_scene, "Clip", &fx->rig, fps, q_bits, CLIP_ID, &fx->report);
+    const nt_builder_clip_opts_t c_opts = {.sample_fps = fps, .q_bits = q_bits};
+    nt_builder_add_scene_clip(ctx, clip_scene, "Clip", &fx->rig, CLIP_ID, &c_opts, &fx->report);
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
 
@@ -831,11 +832,16 @@ void test_bad_arguments_are_rejected(void) {
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
     nt_builder_clip_report_t report;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 0.0F, Q_BITS, CLIP_ID, &report), "sample_fps must be finite and positive");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, NAN, Q_BITS, CLIP_ID, &report), "sample_fps must be finite and positive");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 1e30F, Q_BITS, CLIP_ID, &report), "overflows the sample grid");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 1e-40F, Q_BITS, CLIP_ID, &report), "sample_fps gives no finite grid");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, NULL), "invalid add_scene_clip args");
+    const nt_builder_clip_opts_t o_zero = {.sample_fps = 0.0F, .q_bits = Q_BITS};
+    const nt_builder_clip_opts_t o_nan = {.sample_fps = NAN, .q_bits = Q_BITS};
+    const nt_builder_clip_opts_t o_huge = {.sample_fps = 1e30F, .q_bits = Q_BITS};
+    const nt_builder_clip_opts_t o_tiny = {.sample_fps = 1e-40F, .q_bits = Q_BITS};
+    const nt_builder_clip_opts_t o_ok = {.sample_fps = FPS, .q_bits = Q_BITS};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_zero, &report), "sample_fps must be finite and positive");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_nan, &report), "sample_fps must be finite and positive");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_huge, &report), "overflows the sample grid");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_tiny, &report), "sample_fps gives no finite grid");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_ok, NULL), "invalid add_scene_clip args");
     nt_builder_free_pack(ctx);
     nt_builder_free_rig(&rig);
     nt_builder_free_glb_scene(&scene);
@@ -854,7 +860,8 @@ void test_an_unmatched_name_is_rejected(void) {
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
     nt_builder_clip_report_t report;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Nope", &rig, FPS, Q_BITS, CLIP_ID, &report), "exactly one animation must carry the requested name");
+    const nt_builder_clip_opts_t c_opts = {.sample_fps = FPS, .q_bits = Q_BITS};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Nope", &rig, CLIP_ID, &c_opts, &report), "exactly one animation must carry the requested name");
     TEST_ASSERT_EQUAL_UINT32(2, s_log_warnings); /* the one animation, then the verdict */
     TEST_ASSERT_NOT_NULL(strstr(s_log_last, "0 of the scene's 1 animations are named Nope"));
     nt_builder_free_rig(&rig);
@@ -863,7 +870,7 @@ void test_an_unmatched_name_is_rejected(void) {
     s_log_warnings = 0;
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&scene, "examples/skeletal_showcase/raw/Fox.glb"));
     nt_builder_import_rig(&scene, 0, &rig);
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, NULL, &rig, FPS, Q_BITS, CLIP_ID, &report), "exactly one animation must carry the requested name");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, NULL, &rig, CLIP_ID, &c_opts, &report), "exactly one animation must carry the requested name");
     TEST_ASSERT_EQUAL_UINT32(4, s_log_warnings); /* Survey, Walk, Run, then the verdict */
     TEST_ASSERT_NOT_NULL(strstr(s_log_last, "0 of the scene's 3 animations are named (unnamed)"));
     nt_builder_free_pack(ctx);
@@ -938,7 +945,8 @@ void test_showcase_clips_export_at_authored_fps(void) {
         (void)remove(PACK_PATH);
         NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
         nt_builder_clip_report_t report;
-        nt_builder_add_scene_clip(ctx, &scene, asset->name, &rig, asset->sample_fps, KHRONOS_Q_BITS, CLIP_ID, &report);
+        const nt_builder_clip_opts_t c_opts = {.sample_fps = asset->sample_fps, .q_bits = KHRONOS_Q_BITS};
+        nt_builder_add_scene_clip(ctx, &scene, asset->name, &rig, CLIP_ID, &c_opts, &report);
         TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
         nt_builder_free_pack(ctx);
         TEST_ASSERT_EQUAL_UINT32(asset->snapped ? 1U : 0U, s_log_warnings);
@@ -1123,7 +1131,7 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
     for (uint32_t c = 0; c < 2U; ++c) {
         nt_builder_clip_report_t rep;
         (void)snprintf(rid, sizeof(rid), "kaykit/c%u.nanm", c);
-        nt_builder_add_scene_clip(ctx, &scene, k_clips[c], &body_rig, 30.0F, KHRONOS_Q_BITS, rid, &rep);
+        nt_builder_add_scene_clip(ctx, &scene, k_clips[c], &body_rig, rid, NULL, &rep);
     }
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
@@ -1261,6 +1269,451 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
     nt_builder_free_rig(&body_rig);
     nt_builder_free_glb_scene(&scene);
 }
+
+// #region root motion and events
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void test_root_extraction_kaykit_dodge_aim_and_events(void) {
+    nt_glb_scene_t scene;
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&scene, "examples/skeletal_showcase/raw/KayKit_Knight_Mixing.glb"));
+    nt_builder_rig_t rig;
+    nt_builder_import_rig(&scene, 0, &rig);
+
+    /* Pick two simultaneous event names where hash(first) > hash(second) so a
+     * buggy hash-keyed sort would flip author order. */
+    const char *tie_a = "ev_alpha";
+    const char *tie_b = "ev_beta";
+    if (nt_hash32_str(tie_a).value < nt_hash32_str(tie_b).value) {
+        const char *tmp = tie_a;
+        tie_a = tie_b;
+        tie_b = tmp;
+    }
+    TEST_ASSERT_TRUE(nt_hash32_str(tie_a).value > nt_hash32_str(tie_b).value);
+
+    const nt_builder_clip_event_t dodge_events[4] = {
+        {.time = 0.20F, .name = tie_a},
+        {.time = 0.40F, .name = "land"},
+        {.time = 0.0F, .name = "seam"},
+        {.time = 0.20F, .name = tie_b},
+    };
+    const nt_builder_clip_opts_t dodge_opts = {
+        .sample_fps = 30.0F,
+        .q_bits = KHRONOS_Q_BITS,
+        .root_extract = NT_BUILDER_ROOT_XZ,
+        .events = dodge_events,
+        .event_count = 4U,
+    };
+    const nt_builder_clip_opts_t aim_opts = {.sample_fps = 30.0F, .q_bits = KHRONOS_Q_BITS, .root_extract = NT_BUILDER_ROOT_YAW};
+    const nt_builder_clip_opts_t aim_rot_opts = {.sample_fps = 30.0F, .q_bits = KHRONOS_Q_BITS, .root_extract = NT_BUILDER_ROOT_XYZ | NT_BUILDER_ROOT_ROT};
+    const nt_builder_clip_opts_t run_opts = {.sample_fps = 30.0F, .q_bits = KHRONOS_Q_BITS, .root_extract = NT_BUILDER_ROOT_XZ};
+
+    (void)remove(PACK_PATH);
+    NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
+    TEST_ASSERT_NOT_NULL(ctx);
+    nt_builder_clip_report_t rep_ret = {0};
+    nt_builder_clip_report_t rep_ext = {0};
+    nt_builder_clip_report_t rep_aim = {0};
+    nt_builder_clip_report_t rep_aim_rot = {0};
+    nt_builder_clip_report_t rep_run = {0};
+    nt_builder_add_scene_clip(ctx, &scene, "Dodge_Backward", &rig, "rm/dodge_ret", NULL, &rep_ret);
+    nt_builder_add_scene_clip(ctx, &scene, "Dodge_Backward", &rig, "rm/dodge_ext", &dodge_opts, &rep_ext);
+    nt_builder_add_scene_clip(ctx, &scene, "2H_Ranged_Aiming", &rig, "rm/aim_yaw", &aim_opts, &rep_aim);
+    nt_builder_add_scene_clip(ctx, &scene, "2H_Ranged_Aiming", &rig, "rm/aim_rot", &aim_rot_opts, &rep_aim_rot);
+    nt_builder_add_scene_clip(ctx, &scene, "Running_A", &rig, "rm/run_xz", &run_opts, &rep_run);
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
+    nt_builder_free_pack(ctx);
+    TEST_ASSERT_TRUE(rep_aim_rot.cpu_error_lin < 0.01F && rep_aim_rot.cpu_error_t < 0.005F);
+
+    uint32_t sz_ret = 0;
+    uint32_t sz_ext = 0;
+    uint32_t sz_aim = 0;
+    uint32_t sz_run = 0;
+    uint8_t *buf_ret = read_pack_clip(PACK_PATH, "rm/dodge_ret", &sz_ret);
+    uint8_t *buf_ext = read_pack_clip(PACK_PATH, "rm/dodge_ext", &sz_ext);
+    uint8_t *buf_aim = read_pack_clip(PACK_PATH, "rm/aim_yaw", &sz_aim);
+    uint8_t *buf_run = read_pack_clip(PACK_PATH, "rm/run_xz", &sz_run);
+
+    NtAnmHeader h_ret;
+    NtAnmHeader h_ext;
+    NtAnmHeader h_aim;
+    NtAnmHeader h_run;
+    memcpy(&h_ret, buf_ret, sizeof(h_ret));
+    memcpy(&h_ext, buf_ext, sizeof(h_ext));
+    memcpy(&h_aim, buf_aim, sizeof(h_aim));
+    memcpy(&h_run, buf_run, sizeof(h_run));
+
+    void *dec_ret = malloc((size_t)nt_anm_decoded_size(&h_ret));
+    void *dec_ext = malloc((size_t)nt_anm_decoded_size(&h_ext));
+    void *dec_aim = malloc((size_t)nt_anm_decoded_size(&h_aim));
+    void *dec_run = malloc((size_t)nt_anm_decoded_size(&h_run));
+    TEST_ASSERT_TRUE(dec_ret && dec_ext && dec_aim && dec_run);
+
+    nt_skeletal_clip_t v_ret;
+    nt_skeletal_clip_t v_ext;
+    nt_skeletal_clip_t v_aim;
+    nt_skeletal_clip_t v_run;
+    nt_skeletal_clip_decode(buf_ret, dec_ret, (size_t)nt_anm_decoded_size(&h_ret), &v_ret);
+    nt_skeletal_clip_decode(buf_ext, dec_ext, (size_t)nt_anm_decoded_size(&h_ext), &v_ext);
+    nt_skeletal_clip_decode(buf_aim, dec_aim, (size_t)nt_anm_decoded_size(&h_aim), &v_aim);
+    nt_skeletal_clip_decode(buf_run, dec_run, (size_t)nt_anm_decoded_size(&h_run), &v_run);
+
+    /* Dodge_Backward extracted XZ: R(0)=I, R(D).z ~= -0.65, r_root drops near 0. */
+    TEST_ASSERT_NULL(v_ret.root_samples);
+    TEST_ASSERT_NOT_NULL(v_ext.root_samples);
+    const nt_skeletal_rigid_t r0 = v_ext.root_samples[0];
+    const nt_skeletal_rigid_t r_end = v_ext.root_samples[v_ext.sample_count - 1U];
+    TEST_ASSERT_TRUE(r0.t[0] == 0.0F && r0.t[1] == 0.0F && r0.t[2] == 0.0F && r0.q[0] == 0.0F && r0.q[1] == 0.0F && r0.q[2] == 0.0F && r0.q[3] == 1.0F);
+    assert_close(-0.65, (double)r_end.t[2], 1e-3);
+    TEST_ASSERT_TRUE(v_ret.r_root > 0.60F);
+    TEST_ASSERT_TRUE(v_ext.r_root < 0.05F);
+    TEST_ASSERT_TRUE(rep_ext.cpu_error_t < 0.02F && rep_ext.cpu_error_lin < 0.05F);
+
+    /* Verify end-to-end model pose equivalence R(t) * G_ext(t) == G_ret(t) across interior times. */
+    const uint16_t jcount = rig.skeleton.joint_count;
+    nt_skeletal_trs_t *loc_ret = (nt_skeletal_trs_t *)malloc((size_t)jcount * sizeof(*loc_ret));
+    nt_skeletal_trs_t *loc_ext = (nt_skeletal_trs_t *)malloc((size_t)jcount * sizeof(*loc_ext));
+    nt_skeletal_mat34_t *g_ret = (nt_skeletal_mat34_t *)malloc((size_t)jcount * sizeof(*g_ret));
+    nt_skeletal_mat34_t *g_ext = (nt_skeletal_mat34_t *)malloc((size_t)jcount * sizeof(*g_ext));
+    TEST_ASSERT_TRUE(loc_ret && loc_ext && g_ret && g_ext);
+    for (uint32_t s = 0; s <= 10U; ++s) {
+        const double t = ((double)s / 10.0) * v_ext.duration;
+        nt_skeletal_sample(&v_ret, t, loc_ret);
+        nt_skeletal_sample(&v_ext, t, loc_ext);
+        nt_skeletal_fk(&rig.skeleton, loc_ret, g_ret, 0U, jcount);
+        nt_skeletal_fk(&rig.skeleton, loc_ext, g_ext, 0U, jcount);
+        const nt_skeletal_rigid_t rm = nt_skeletal_root_motion_sample(v_ext.root_samples, v_ext.sample_count, v_ext.duration, t);
+        const nt_skeletal_trs_t rm_trs = {.t = {rm.t[0], rm.t[1], rm.t[2]}, .q = {rm.q[0], rm.q[1], rm.q[2], rm.q[3]}, .s = {1.0F, 1.0F, 1.0F}};
+        nt_skeletal_mat34_t rm_m;
+        nt_skeletal_mat34_from_trs(&rm_trs, &rm_m);
+        for (uint16_t j = 0; j < jcount; ++j) {
+            nt_skeletal_mat34_t recon;
+            nt_skeletal_mat34_mul(&rm_m, &g_ext[j], &recon);
+            for (int r = 0; r < 3; ++r) {
+                for (int c = 0; c < 4; ++c) {
+                    assert_close((double)g_ret[j].r[r][c], (double)recon.r[r][c], 1e-3);
+                }
+            }
+        }
+    }
+    free(g_ext);
+    free(g_ret);
+    free(loc_ext);
+    free(loc_ret);
+
+    /* Events sorted ascending by time with author order preserved on equal time. */
+    TEST_ASSERT_EQUAL_UINT16(4U, v_ext.event_count);
+    TEST_ASSERT_NOT_NULL(v_ext.events);
+    TEST_ASSERT_EQUAL_UINT32(nt_hash32_str("seam").value, v_ext.events[0].id);
+    TEST_ASSERT_EQUAL_UINT32(nt_hash32_str(tie_a).value, v_ext.events[1].id);
+    TEST_ASSERT_EQUAL_UINT32(nt_hash32_str(tie_b).value, v_ext.events[2].id);
+    TEST_ASSERT_EQUAL_UINT32(nt_hash32_str("land").value, v_ext.events[3].id);
+    ASSERT_F32(0.0F, v_ext.events[0].time);
+    ASSERT_F32(0.20F, v_ext.events[1].time);
+    ASSERT_F32(0.20F, v_ext.events[2].time);
+    ASSERT_F32(0.40F, v_ext.events[3].time);
+
+    /* 2H_Ranged_Aiming extracted YAW: non-identity cycle yaw C.q. */
+    TEST_ASSERT_NOT_NULL(v_aim.root_samples);
+    const nt_skeletal_rigid_t aim_c = v_aim.root_samples[v_aim.sample_count - 1U];
+    TEST_ASSERT_TRUE(fabsf(aim_c.q[1]) > 0.20F);
+    TEST_ASSERT_TRUE(fabsf(aim_c.q[0]) < 1e-6F && fabsf(aim_c.q[2]) < 1e-6F);
+    TEST_ASSERT_TRUE(rep_aim.cpu_error_lin < 0.05F && rep_aim.cpu_error_t < 0.02F);
+
+    /* Running_A has zero XZ travel -> folds to has_root_curve == 0 while keeping Y bob in pose. */
+    TEST_ASSERT_NULL(v_run.root_samples);
+    TEST_ASSERT_TRUE(v_run.r_root >= 0.049F);
+
+    free(dec_run);
+    free(dec_aim);
+    free(dec_ext);
+    free(dec_ret);
+    free(buf_run);
+    free(buf_aim);
+    free(buf_ext);
+    free(buf_ret);
+    nt_builder_free_rig(&rig);
+    nt_builder_free_glb_scene(&scene);
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void test_root_extraction_cesiumman_z_up_and_offset_origin(void) {
+    /* CesiumMan has Z_UP non-identity root rest rotation; YAW and ROT extraction preserve it. */
+    nt_glb_scene_t cm_scene;
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&cm_scene, "examples/skeletal_showcase/raw/CesiumMan.glb"));
+    nt_builder_rig_t cm_rig;
+    nt_builder_import_rig(&cm_scene, 0, &cm_rig);
+    (void)remove(PACK_PATH);
+    NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
+    const nt_builder_clip_opts_t yaw_opts = {.sample_fps = 24.0F, .q_bits = KHRONOS_Q_BITS, .root_extract = NT_BUILDER_ROOT_XZ | NT_BUILDER_ROOT_YAW};
+    const nt_builder_clip_opts_t rot_opts = {.sample_fps = 24.0F, .q_bits = KHRONOS_Q_BITS, .root_extract = NT_BUILDER_ROOT_XYZ | NT_BUILDER_ROOT_ROT};
+    nt_builder_clip_report_t rep_yaw = {0};
+    nt_builder_clip_report_t rep_rot = {0};
+    nt_builder_add_scene_clip(ctx, &cm_scene, NULL, &cm_rig, "cm/yaw", &yaw_opts, &rep_yaw);
+    nt_builder_add_scene_clip(ctx, &cm_scene, NULL, &cm_rig, "cm/rot", &rot_opts, &rep_rot);
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
+    nt_builder_free_pack(ctx);
+    TEST_ASSERT_TRUE(rep_yaw.cpu_error_lin < 0.02F && rep_yaw.cpu_error_t < 0.01F);
+    TEST_ASSERT_TRUE(rep_rot.cpu_error_lin < 0.02F && rep_rot.cpu_error_t < 0.01F);
+    nt_builder_free_rig(&cm_rig);
+    nt_builder_free_glb_scene(&cm_scene);
+
+    /* Offset root translation (fixture with root_translation=true) reports root_origin_t and
+     * reconstructs G_ex via Translate(root_origin_t) * R(t) * G_rt. */
+    const rigged_glb_opts_t glb_opts = {.animation = true, .root_translation = true};
+    rigged_glb_write(RIG_GLB, &glb_opts);
+    nt_glb_scene_t fx_scene;
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&fx_scene, RIG_GLB));
+    nt_builder_rig_t fx_rig;
+    nt_builder_import_rig(&fx_scene, 0, &fx_rig);
+    (void)remove(PACK_PATH);
+    ctx = nt_builder_start_pack(PACK_PATH);
+    const nt_builder_clip_opts_t ret_opts = {.sample_fps = FPS, .q_bits = Q_BITS};
+    const nt_builder_clip_opts_t xyz_opts = {.sample_fps = FPS, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_XYZ};
+    nt_builder_clip_report_t rep_ret = {0};
+    nt_builder_clip_report_t rep_xyz = {0};
+    nt_builder_add_scene_clip(ctx, &fx_scene, "Clip", &fx_rig, "fx/ret", &ret_opts, &rep_ret);
+    nt_builder_add_scene_clip(ctx, &fx_scene, "Clip", &fx_rig, CLIP_ID, &xyz_opts, &rep_xyz);
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
+    nt_builder_free_pack(ctx);
+    TEST_ASSERT_TRUE(fabsf(rep_xyz.cpu_error_lin - rep_ret.cpu_error_lin) < 1e-3F);
+    TEST_ASSERT_TRUE(fabsf(rep_xyz.cpu_error_t - rep_ret.cpu_error_t) < 1e-3F);
+    TEST_ASSERT_TRUE(rep_ret.root_origin_t[0] == 0.0F && rep_ret.root_origin_t[1] == 0.0F && rep_ret.root_origin_t[2] == 0.0F);
+    assert_close(1.0, (double)rep_xyz.root_origin_t[0], 1e-6);
+    assert_close(-2.0, (double)rep_xyz.root_origin_t[1], 1e-6);
+    assert_close(2.0, (double)rep_xyz.root_origin_t[2], 1e-6);
+    nt_builder_free_rig(&fx_rig);
+    nt_builder_free_glb_scene(&fx_scene);
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void test_root_extraction_and_events_reject_invalid_opts(void) {
+    const rigged_glb_opts_t glb_opts = {.animation = true};
+    rigged_glb_write(RIG_GLB, &glb_opts);
+    nt_glb_scene_t scene;
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&scene, RIG_GLB));
+    nt_builder_rig_t rig;
+    nt_builder_import_rig(&scene, 0, &rig);
+    (void)remove(PACK_PATH);
+    NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
+    nt_builder_clip_report_t report;
+
+    const nt_builder_clip_opts_t bad_bits = {.sample_fps = FPS, .q_bits = Q_BITS, .root_extract = 1U << 7};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &bad_bits, &report), "unknown flags");
+    const nt_builder_clip_opts_t both_rot = {.sample_fps = FPS, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_YAW | NT_BUILDER_ROOT_ROT};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &both_rot, &report), "mutually exclusive");
+    const nt_builder_clip_opts_t null_ev = {.sample_fps = FPS, .q_bits = Q_BITS, .events = NULL, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &null_ev, &report), "events array is NULL");
+    const nt_builder_clip_opts_t too_many = {.sample_fps = FPS, .q_bits = Q_BITS, .events = NULL, .event_count = (uint32_t)UINT16_MAX + 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &too_many, &report), "UINT16_MAX");
+
+    const nt_builder_clip_event_t ev_null_name = {.time = 0.1F, .name = NULL};
+    const nt_builder_clip_opts_t o_null_name = {.sample_fps = FPS, .q_bits = Q_BITS, .events = &ev_null_name, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_null_name, &report), "NULL or empty name");
+    const nt_builder_clip_event_t ev_empty_name = {.time = 0.1F, .name = ""};
+    const nt_builder_clip_opts_t o_empty_name = {.sample_fps = FPS, .q_bits = Q_BITS, .events = &ev_empty_name, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_empty_name, &report), "NULL or empty name");
+    const nt_builder_clip_event_t ev_neg = {.time = -0.01F, .name = "neg"};
+    const nt_builder_clip_opts_t o_neg = {.sample_fps = FPS, .q_bits = Q_BITS, .events = &ev_neg, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_neg, &report), "outside [0, duration]");
+    const nt_builder_clip_event_t ev_past = {.time = 1.5F, .name = "past"};
+    const nt_builder_clip_opts_t o_past = {.sample_fps = FPS, .q_bits = Q_BITS, .events = &ev_past, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_past, &report), "outside [0, duration]");
+    const nt_builder_clip_event_t ev_nan = {.time = NAN, .name = "nan"};
+    const nt_builder_clip_opts_t o_nan = {.sample_fps = FPS, .q_bits = Q_BITS, .events = &ev_nan, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_nan, &report), "outside [0, duration]");
+
+    /* Multi-root rig rejected when root_extract != 0. */
+    uint16_t multi_sub[4] = {1U, 2U, 3U, 4U};
+    nt_builder_rig_t multi_rig = rig;
+    multi_rig.skeleton.subtree_end = multi_sub;
+    const nt_builder_clip_opts_t xz = {.sample_fps = FPS, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_XZ};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &multi_rig, CLIP_ID, &xz, &report), "single-root rig");
+
+    nt_builder_free_pack(ctx);
+    nt_builder_free_rig(&rig);
+    nt_builder_free_glb_scene(&scene);
+}
+
+static void write_const_root_glb(const char *path) {
+    /* Minimal 1-node GLB with constant, yaw, and 180-deg flip root animations. */
+    const float bin_floats[] = {
+        0.0F,  1.0F,                                              /* times (offset 0, 8 B) */
+        10.0F, 0.0F,        0.0F, 10.0F,       0.0F, 0.0F,        /* ConstTX (offset 8, 24 B) */
+        0.0F,  0.5F,        0.0F, 0.8660254F,                     /* ConstRot key 0 (offset 32, 32 B) */
+        0.0F,  -0.5F,       0.0F, -0.8660254F,                    /* ConstRot key 1 */
+        0.0F,  0.0F,        0.0F, 1.0F,                           /* PureYaw key 0 (offset 64, 32 B) */
+        0.0F,  0.70710678F, 0.0F, 0.70710678F,                    /* PureYaw key 1 (90 deg Y) */
+        0.0F,  0.0F,        0.0F, 1.0F,                           /* FlipX180 key 0 (offset 96, 32 B) */
+        1.0F,  0.0F,        0.0F, 0.0F,                           /* FlipX180 key 1 (180 deg X -> y=w=0) */
+        0.0F,  0.0F,        0.0F, 10.0F,       0.0F, 0.0F,  0.0F, /* ConstCubicTX key 0 (offset 128, 72 B) */
+        0.0F,  0.0F,        0.0F, 0.0F,        0.0F, 10.0F, 0.0F, /* ConstCubicTX key 1 */
+        0.0F,  0.0F,        0.0F, 0.0F,
+    };
+    static const char k_json[] = "{\"asset\":{\"version\":\"2.0\"},"
+                                 "\"nodes\":[{\"name\":\"Root\"}],"
+                                 "\"buffers\":[{\"byteLength\":200}],"
+                                 "\"bufferViews\":["
+                                 "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":8},"
+                                 "{\"buffer\":0,\"byteOffset\":8,\"byteLength\":24},"
+                                 "{\"buffer\":0,\"byteOffset\":32,\"byteLength\":32},"
+                                 "{\"buffer\":0,\"byteOffset\":64,\"byteLength\":32},"
+                                 "{\"buffer\":0,\"byteOffset\":96,\"byteLength\":32},"
+                                 "{\"buffer\":0,\"byteOffset\":128,\"byteLength\":72}],"
+                                 "\"accessors\":["
+                                 "{\"bufferView\":0,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\",\"min\":[0],\"max\":[1]},"
+                                 "{\"bufferView\":1,\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"},"
+                                 "{\"bufferView\":2,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"},"
+                                 "{\"bufferView\":3,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"},"
+                                 "{\"bufferView\":4,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"},"
+                                 "{\"bufferView\":5,\"componentType\":5126,\"count\":6,\"type\":\"VEC3\"}],"
+                                 "\"animations\":["
+                                 "{\"name\":\"ConstTX\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"translation\"}}],"
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":1}]},"
+                                 "{\"name\":\"ConstRot\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"rotation\"}}],"
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":2}]},"
+                                 "{\"name\":\"PureYaw\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"rotation\"}}],"
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":3}]},"
+                                 "{\"name\":\"FlipX180\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"rotation\"}}],"
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":4}]},"
+                                 "{\"name\":\"ConstCubicTX\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"translation\"}}],"
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"CUBICSPLINE\",\"output\":5}]}]}";
+    const uint32_t json_raw = (uint32_t)strlen(k_json);
+    const uint32_t json_pad = (json_raw + 3U) & ~3U;
+    const uint32_t bin_len = (uint32_t)sizeof(bin_floats);
+    const uint32_t total_len = 12U + 8U + json_pad + 8U + bin_len;
+
+    FILE *f = fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL(f);
+    const uint32_t hdr[3] = {0x46546C67U, 2U, total_len};
+    const uint32_t jhdr[2] = {json_pad, 0x4E4F534AU};
+    const uint32_t bhdr[2] = {bin_len, 0x004E4942U};
+    TEST_ASSERT_EQUAL_UINT64(3U, fwrite(hdr, sizeof(uint32_t), 3U, f));
+    TEST_ASSERT_EQUAL_UINT64(2U, fwrite(jhdr, sizeof(uint32_t), 2U, f));
+    TEST_ASSERT_EQUAL_UINT64(json_raw, fwrite(k_json, 1U, json_raw, f));
+    for (uint32_t i = json_raw; i < json_pad; ++i) {
+        TEST_ASSERT_NOT_EQUAL(EOF, fputc(' ', f));
+    }
+    TEST_ASSERT_EQUAL_UINT64(2U, fwrite(bhdr, sizeof(uint32_t), 2U, f));
+    TEST_ASSERT_EQUAL_UINT64(bin_len, fwrite(bin_floats, 1U, bin_len, f));
+    TEST_ASSERT_EQUAL(0, fclose(f));
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
+    const rigged_glb_opts_t rig_opts = {0};
+    rigged_glb_write(RIG_GLB, &rig_opts);
+    const char *const const_glb = TMP_DIR "/test_builder_clip_const_root.glb";
+    write_const_root_glb(const_glb);
+
+    nt_glb_scene_t rig_scene;
+    nt_glb_scene_t clip_scene;
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&rig_scene, RIG_GLB));
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&clip_scene, const_glb));
+    nt_builder_rig_t rig;
+    nt_builder_import_rig(&rig_scene, 0, &rig);
+
+    /* Perturb rest[0].q slightly within rig-import tolerance (|q|^2 - 1 = 4e-4 < 1e-3):
+     * translation-only root extraction must preserve rest[0].q bits untouched. */
+    nt_skeletal_trs_t *rest_copy = (nt_skeletal_trs_t *)malloc((size_t)rig.skeleton.joint_count * sizeof(*rest_copy));
+    TEST_ASSERT_NOT_NULL(rest_copy);
+    memcpy(rest_copy, rig.skeleton.rest, (size_t)rig.skeleton.joint_count * sizeof(*rest_copy));
+    rest_copy[0].q[0] = 0.0F;
+    rest_copy[0].q[1] = 0.0F;
+    rest_copy[0].q[2] = 0.0F;
+    rest_copy[0].q[3] = 1.0002F;
+    nt_builder_rig_t perturbed_rig = rig;
+    perturbed_rig.skeleton.rest = rest_copy;
+
+    (void)remove(PACK_PATH);
+    NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
+    const nt_builder_clip_opts_t tx_opts = {.sample_fps = 30.0F, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_TX};
+    const nt_builder_clip_opts_t rot_opts = {.sample_fps = 30.0F, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_ROT};
+    const nt_builder_clip_opts_t yaw_opts = {.sample_fps = 30.0F, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_YAW};
+    nt_builder_clip_report_t rep_tx = {0};
+    nt_builder_clip_report_t rep_rot = {0};
+    nt_builder_clip_report_t rep_yaw = {0};
+    nt_builder_clip_report_t rep_cubic = {0};
+    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstTX", &perturbed_rig, "const/tx", &tx_opts, &rep_tx);
+    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstRot", &rig, "const/rot", &rot_opts, &rep_rot);
+    nt_builder_add_scene_clip(ctx, &clip_scene, "PureYaw", &rig, "const/yaw", &yaw_opts, &rep_yaw);
+    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstCubicTX", &rig, "const/cubic_tx", &tx_opts, &rep_cubic);
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
+    nt_builder_free_pack(ctx);
+
+    /* 180-deg X flip has y^2 + w^2 == 0 -> YAW extraction rejects as singular on a fresh ctx. */
+    const char *const bad_pack = TMP_DIR "/test_builder_clip_flip_bad.ntpack";
+    (void)remove(bad_pack);
+    NtBuilderContext *bad_ctx = nt_builder_start_pack(bad_pack);
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(bad_ctx, &clip_scene, "FlipX180", &rig, "const/flip", &yaw_opts, &rep_yaw), "singular");
+    nt_builder_free_pack(bad_ctx);
+    (void)remove(bad_pack);
+
+    uint32_t sz_tx = 0;
+    uint32_t sz_rot = 0;
+    uint32_t sz_yaw = 0;
+    uint32_t sz_cubic = 0;
+    uint8_t *buf_tx = read_pack_clip(PACK_PATH, "const/tx", &sz_tx);
+    uint8_t *buf_rot = read_pack_clip(PACK_PATH, "const/rot", &sz_rot);
+    uint8_t *buf_yaw = read_pack_clip(PACK_PATH, "const/yaw", &sz_yaw);
+    uint8_t *buf_cubic = read_pack_clip(PACK_PATH, "const/cubic_tx", &sz_cubic);
+    NtAnmHeader h_tx;
+    NtAnmHeader h_rot;
+    NtAnmHeader h_yaw;
+    NtAnmHeader h_cubic;
+    memcpy(&h_tx, buf_tx, sizeof(h_tx));
+    memcpy(&h_rot, buf_rot, sizeof(h_rot));
+    memcpy(&h_yaw, buf_yaw, sizeof(h_yaw));
+    memcpy(&h_cubic, buf_cubic, sizeof(h_cubic));
+    void *dec_tx = malloc((size_t)nt_anm_decoded_size(&h_tx));
+    void *dec_rot = malloc((size_t)nt_anm_decoded_size(&h_rot));
+    void *dec_yaw = malloc((size_t)nt_anm_decoded_size(&h_yaw));
+    void *dec_cubic = malloc((size_t)nt_anm_decoded_size(&h_cubic));
+    TEST_ASSERT_TRUE(dec_tx && dec_rot && dec_yaw && dec_cubic);
+    nt_skeletal_clip_t v_tx;
+    nt_skeletal_clip_t v_rot;
+    nt_skeletal_clip_t v_yaw;
+    nt_skeletal_clip_t v_cubic;
+    nt_skeletal_clip_decode(buf_tx, dec_tx, (size_t)nt_anm_decoded_size(&h_tx), &v_tx);
+    nt_skeletal_clip_decode(buf_rot, dec_rot, (size_t)nt_anm_decoded_size(&h_rot), &v_rot);
+    nt_skeletal_clip_decode(buf_yaw, dec_yaw, (size_t)nt_anm_decoded_size(&h_yaw), &v_yaw);
+    nt_skeletal_clip_decode(buf_cubic, dec_cubic, (size_t)nt_anm_decoded_size(&h_cubic), &v_cubic);
+
+    /* Constant LINEAR translation (x=10 at 0 and 1 s, 30 fps) folds completely: no root curve, re-origined at P_0=(10,0,0). */
+    TEST_ASSERT_NULL(v_tx.root_samples);
+    TEST_ASSERT_EQUAL_UINT32(1U, v_tx.sample_count);
+    ASSERT_F32(10.0F, rep_tx.root_origin_t[0]);
+    ASSERT_F32(0.0F, v_tx.base[0].t[0]);
+    TEST_ASSERT_EQUAL_MEMORY(rest_copy[0].q, v_tx.base[0].q, 4U * sizeof(float));
+
+    /* Constant CUBICSPLINE translation (x=10, zero tangents, 30 fps) folds completely: no root curve. */
+    TEST_ASSERT_NULL(v_cubic.root_samples);
+    TEST_ASSERT_EQUAL_UINT32(1U, v_cubic.sample_count);
+    ASSERT_F32(10.0F, rep_cubic.root_origin_t[0]);
+
+    /* Constant antipodal LINEAR rotation (q and -q at 0 and 1 s, 30 fps) folds completely. */
+    TEST_ASSERT_NULL(v_rot.root_samples);
+    TEST_ASSERT_EQUAL_UINT32(1U, v_rot.sample_count);
+
+    /* Pure Y-axis rotation under NT_BUILDER_ROOT_YAW extracts into root_samples and folds residual Q completely (n_q == 0). */
+    TEST_ASSERT_NOT_NULL(v_yaw.root_samples);
+    TEST_ASSERT_EQUAL_UINT32(31U, v_yaw.sample_count);
+    TEST_ASSERT_EQUAL_UINT16(0U, v_yaw.n_q);
+    TEST_ASSERT_NULL(v_yaw.blocks);
+
+    free(dec_cubic);
+    free(dec_yaw);
+    free(dec_rot);
+    free(dec_tx);
+    free(buf_cubic);
+    free(buf_yaw);
+    free(buf_rot);
+    free(buf_tx);
+    free(rest_copy);
+    nt_builder_free_rig(&rig);
+    nt_builder_free_glb_scene(&clip_scene);
+    nt_builder_free_glb_scene(&rig_scene);
+    (void)remove(const_glb);
+}
+// #endregion
 // #endregion
 
 int main(void) {
@@ -1287,5 +1740,9 @@ int main(void) {
     RUN_TEST(test_clip_from_another_glb_maps_by_name_and_parent);
     RUN_TEST(test_showcase_clips_export_at_authored_fps);
     RUN_TEST(test_kaykit_two_bindings_and_culling_soundness);
+    RUN_TEST(test_root_extraction_kaykit_dodge_aim_and_events);
+    RUN_TEST(test_root_extraction_cesiumman_z_up_and_offset_origin);
+    RUN_TEST(test_root_extraction_and_events_reject_invalid_opts);
+    RUN_TEST(test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q);
     return UNITY_END();
 }

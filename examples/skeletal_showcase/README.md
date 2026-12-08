@@ -29,7 +29,7 @@ The build also copies `CREDITS.md`, `README.md`, and `licenses/` alongside the
 shell output (`site_promo/index.md` carries the site copy).
 
 The scene list contains `Skeleton & Pose`, `Skinned Meshes`, `Order &
-Instancing`, `Mixing & Crossfades`, `Baked Crowd` and `Stress`. The top selector selects a
+Instancing`, `Mixing & Crossfades`, `Baked Crowd`, `Stress` and `Root Motion`. The top selector selects a
 scene; the right panel holds the scene's controls. Stage
 orbit is owned by the shell: drag with the left mouse button inside the stage,
 drag with the right mouse button to pan, and use the wheel to zoom. UI controls
@@ -46,7 +46,9 @@ one 41-joint NSKL pose (`kaykit.nskn` for 6 body meshes on `skin 0`, and
 reversed joint remap order and a non-identity mesh bind space `C`, identical
 `rig_compat_id = 0xBCBA9BB7CCF7501A`). The clips pack,
 `skeletal_showcase_clips.ntpack`, holds the four Khronos clips (Fox `Survey`,
-`Walk`, `Run` and the CesiumMan walk) plus seven KayKit clips. Both mount at
+`Walk`, `Run` and the CesiumMan walk) plus ten KayKit clips (seven core clips
+and three root-motion clips: `dodge_back_retained`, `dodge_back_extracted`,
+`aim_yaw`). Both mount at
 init, and `Skinned Meshes` plays clips from the second pack on skeletons of the
 first (and can reload the clips pack live during playback). The optional third
 pack, `skeletal_showcase_extra_clips.ntpack`, holds `Knight Cheer (extra)`
@@ -130,7 +132,7 @@ axes in RGB.
 The scene owns one character clock (`time`, `duration`). Every frame the example
 refetches the selected skeleton and clip views right after `resource_step`,
 before the controls and the scene read them; the scene then advances `time`
-via `nt_skeletal_advance_time(time, duration, dt * speed, loop)`, samples the
+via `nt_skeletal_advance_span(time, duration, dt * speed, loop).cur`, samples the
 clip with `nt_skeletal_sample` and runs `nt_skeletal_fk` (over the rest pose
 when no clip is selected). The stage draws the mesh with depth test and depth
 writes. `Bones` enables the bone overlay; the humanoid also shows a hand marker.
@@ -159,7 +161,7 @@ Controls, top to bottom:
   without a scrubbable range (no clip, or a clip with a single reachable
   sample).
 - `Speed x0.00..2.00`: the speed magnitude, step 0.05.
-- `Loop`: passes `looping = true` to `nt_skeletal_advance_time`; off, the clock
+- `Loop`: passes `looping = true` to `nt_skeletal_advance_span`; off, the clock
   clamps to `[0, duration]` and holds.
 - `Reverse`: negates the speed. Pause, step, loop and clamp all follow the
   sign.
@@ -389,6 +391,30 @@ Native CLI flags for scripted runs:
   `"stress_skinned_meas"` GPU segment so warm-up queries cannot mix into
   measured averages).
 - `Baked Crowd`: `--scene baked_crowd [--frames N]` (selects the scene on startup).
+- `Root Motion`: `--scene root_motion [--frames N]` (selects the scene on startup).
+
+## Root Motion
+
+Demonstrates prepared time spans (`nt_skeletal_advance_span`), extracted rigid
+root-motion deltas (`nt_skeletal_root_motion_delta`), and half-open unwrapped
+event traversal (`nt_skeletal_events_begin` / `nt_skeletal_events_next`) over
+both CPU and baked-bank rendering paths:
+
+- `Knight Dodge (XZ)`: compares `Dodge_Backward` extracted with
+  `NT_BUILDER_ROOT_XZ` against the retained clip (`Extracted root (XZ)` toggle),
+  with events at `0.000 s` (`seam`), `0.033 s` (`launch`), `0.200 s` (`apex`),
+  and `0.400 s` (`land`).
+- `Knight Aim (YAW)`: plays `2H_Ranged_Aiming` extracted with
+  `NT_BUILDER_ROOT_YAW` (non-identity net cycle yaw `C.q != I`) and events at
+  `0.000 s` (`seam`), `0.400 s` (`aim_turn`), and `1.200 s` (`aim_hold`).
+- `Humanoid Curved (XZ+YAW)`: procedural curved walk on the `Humanoid` rig with
+  simultaneous `XZ | YAW` root arc (`45°`, radius `2.4 m` per cycle, looping a
+  circle via `C^k`), pelvis `Y` bob retained in pose, and seam + footstep events
+  (`seam`, `foot_l`, `mid`, `foot_r`, `end_seam`).
+- Controls: `Play`/`Pause`, `Reset Xform`, `Loop`, `Reverse`, `Apply delta to
+  world`, `Baked bank (RGBA16F)` (Knight extracted clips), `Speed` (`0.1x..6.0x`
+  for multi-wrap), `Seek` (sets time directly with zero delta and zero events),
+  and live world pose / delta / event log readouts.
 
 ## Shell
 
@@ -978,8 +1004,8 @@ native OpenGL and WebGL2:
 
 ## Outside v1 (Extensions)
 
-The showcase demonstrates v1 only; post-v1 extensions are tracked separately in
-the skeletal specification: IK (#481), retargeting (#483), additive composition
-(#552), root motion and event traversal (#491), explicit SIMD pose layout (#492),
+The showcase demonstrates v1 plus post-v1 root motion and events (#491); remaining
+post-v1 extensions are tracked separately in the skeletal specification: IK (#481),
+retargeting (#483), additive composition (#552), explicit SIMD pose layout (#492),
 resident-memory clip codec (#493), evaluation-rate LOD (#494), optional reusable
 animation player (#569), ragdoll, and continuous bridge.

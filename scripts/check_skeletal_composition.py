@@ -118,6 +118,16 @@ def main():
             assert paths[0] == executable and len(paths) == 3
             wasm_path = Path(paths[1])
             names = {line.split(":", 1)[1] for line in Path(paths[2]).read_text(encoding="utf-8").splitlines() if ":" in line}
+            motion_api = {
+                "nt_skeletal_root_motion_sample",
+                "nt_skeletal_root_motion_delta",
+                "nt_skeletal_events_begin",
+                "nt_skeletal_events_next",
+            }
+            assert not (motion_api & names), (target, sorted(motion_api & names))
+            map_path = build / "skeletal/out" / f"{target}.map"
+            assert map_path.exists(), f"missing linker map: {map_path}"
+            assert "nt_skeletal_motion.c.o" not in map_path.read_text(encoding="utf-8"), (target, "pulled nt_skeletal_motion.c.o")
             if target == "skeletal_none":
                 assert "nt_mesh_renderer_draw_list" in names, "positive control missing from skeletal_none"
                 forbidden = [n for n in names if n.startswith(("nt_skeletal", "nt_skin_", "nt_skinned_")) or n == "nt_mesh_renderer_draw_skinned"]
@@ -176,6 +186,23 @@ def main():
     assert args.nm, "llvm-nm is required for archive dependency checks"
     archives = (build / "skeletal/archives.txt").read_text(encoding="utf-8").splitlines()
     assert len(archives) == 4, archives
+    skel_members = undef_symbols_by_member(args.nm, archives[0])
+    skel_defs_by_member = defined_symbols_by_member(args.nm, archives[0])
+    assert {"nt_skeletal", "nt_skeletal_motion"} <= set(skel_members), skel_members
+    assert {"nt_skeletal", "nt_skeletal_motion"} <= set(skel_defs_by_member), skel_defs_by_member
+    motion_api = {
+        "nt_skeletal_root_motion_sample",
+        "nt_skeletal_root_motion_delta",
+        "nt_skeletal_events_begin",
+        "nt_skeletal_events_next",
+    }
+    assert motion_api <= skel_defs_by_member["nt_skeletal_motion"], sorted(motion_api - skel_defs_by_member["nt_skeletal_motion"])
+    assert not (skel_members["nt_skeletal"] & skel_defs_by_member["nt_skeletal_motion"]), sorted(
+        skel_members["nt_skeletal"] & skel_defs_by_member["nt_skeletal_motion"]
+    )
+    assert not (skel_members["nt_skeletal_motion"] & skel_defs_by_member["nt_skeletal"]), sorted(
+        skel_members["nt_skeletal_motion"] & skel_defs_by_member["nt_skeletal"]
+    )
     skel_refs = undef_symbols(args.nm, archives[0])
     gpu_members = undef_symbols_by_member(args.nm, archives[1])
     gpu_defs_by_member = defined_symbols_by_member(args.nm, archives[1])
@@ -187,6 +214,7 @@ def main():
     bank_defs = gpu_defs_by_member["nt_skeletal_bank"]
     assert not (gpu_refs & bank_defs), sorted(gpu_refs & bank_defs)
     assert not (bank_refs & gpu_defs), sorted(bank_refs & gpu_defs)
+    assert not (bank_refs & skel_defs_by_member["nt_skeletal_motion"]), sorted(bank_refs & skel_defs_by_member["nt_skeletal_motion"])
     mesh_members = undef_symbols_by_member(args.nm, archives[2])
     mesh_defs_by_member = defined_symbols_by_member(args.nm, archives[2])
     assert {"nt_mesh_renderer", "nt_mesh_renderer_draw_skinned"} <= set(mesh_members), mesh_members
@@ -239,6 +267,7 @@ def main():
         s.startswith(("nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_", "nt_skeletal_", "nt_skin_palette_", "nt_hash")) or s in bank_forbidden_libm
         for s in gpu_refs
     ), gpu_refs
+    assert not (assets_refs & skel_defs_by_member["nt_skeletal_motion"]), sorted(assets_refs & skel_defs_by_member["nt_skeletal_motion"])
     assert not any(
         s == "g_nt_gfx" or s.startswith(("nt_gfx_", "nt_log_", "nt_skeletal_gpu_", "nt_skeletal_bank_"))
         for s in assets_refs

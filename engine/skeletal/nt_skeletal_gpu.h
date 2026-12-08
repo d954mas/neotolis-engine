@@ -118,9 +118,9 @@ static inline nt_skeletal_bank_desc_t nt_skeletal_bank_desc_defaults(void) {
     };
 }
 
-/* Caller-owned bank; zero-initialize before first bake. Fields are read-only outside bake/shutdown. */
+/* Caller-owned GPU skinning bank; zero-initialize before first bake. Fields are read-only outside bake/shutdown. */
 typedef struct {
-    nt_skeletal_bank_clip_t *clips; /* bank-owned array of clip_count entries; NULL before first bake or after shutdown */
+    nt_skeletal_bank_clip_t *clips; /* bank-owned [clip_count] timing table; NULL before first bake or after shutdown */
     uint32_t clip_count;
     uint32_t frame_count;
     nt_texture_t texture; /* owned GPU texture; check nt_gfx_texture_ready(bank.texture) (a post-bake loss leaves a non-zero husk) */

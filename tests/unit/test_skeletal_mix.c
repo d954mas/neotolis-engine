@@ -542,7 +542,7 @@ static void hero_compose(hero_t *h) {
 static void hero_advance(hero_t *h, double dt) {
     for (int c = 0; c < CLIP_COUNT; ++c) {
         if (h->tracks[c].occupied) {
-            h->tracks[c].time = nt_skeletal_advance_time(h->tracks[c].time, h->tracks[c].duration, dt, true);
+            h->tracks[c].time = nt_skeletal_advance_span(h->tracks[c].time, h->tracks[c].duration, dt, true).cur;
         }
     }
 }

@@ -15,7 +15,7 @@
 
 /* Two T rows, three Q rows, one S row over three samples. Three Q rows make
  * S * n_q odd, so the joint tables start at an odd offset. */
-enum { JOINTS = 4, SAMPLES = 3, N_T = 2, N_Q = 3, N_S = 1, STRIDE = 21, STORAGE_BYTES = 424, WIRE_BYTES = 405 };
+enum { JOINTS = 4, SAMPLES = 3, N_T = 2, N_Q = 3, N_S = 1, STRIDE = 21, STORAGE_BYTES = 424, WIRE_BYTES = 409 };
 
 static const nt_skeletal_trs_t k_base[JOINTS] = {
     {{1.25F, -2.5F, 3.75F}, {0.0F, 0.0F, 0.0F, 1.0F}, {1.0F, 1.0F, 1.0F}},
@@ -202,6 +202,124 @@ void test_static_clip_preserves_base_and_has_no_blocks(void) {
     free(storage);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void test_clip_with_root_motion_and_events_decodes_and_activates(void) {
+    static const nt_skeletal_rigid_t k_rm[SAMPLES] = {
+        {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
+        {.t = {0.5F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
+        {.t = {1.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
+    };
+    static const NtAnmEvent k_ev[2] = {
+        {.time = 0.0F, .id = 0x11111111U},
+        {.time = 0.5F, .id = 0x22222222U},
+    };
+    NtAnmHeader header = fixture_header();
+    header.n_t = 0;
+    header.n_q = 0;
+    header.n_s = 0;
+    header.has_root_curve = 1;
+    header.event_count = 2;
+
+    const uint64_t wire_u64 = nt_anm_size(&header);
+    const uint64_t dec_u64 = nt_anm_decoded_size(&header);
+    TEST_ASSERT_TRUE(wire_u64 == sizeof(NtAnmHeader) + sizeof(k_base) + sizeof(k_rm) + sizeof(k_ev));
+    TEST_ASSERT_TRUE(dec_u64 == sizeof(k_base) + sizeof(k_rm) + sizeof(k_ev));
+
+    uint8_t *payload = (uint8_t *)malloc((size_t)wire_u64);
+    uint8_t *storage = (uint8_t *)malloc((size_t)dec_u64);
+    TEST_ASSERT_NOT_NULL(payload);
+    TEST_ASSERT_NOT_NULL(storage);
+    uint8_t *w = payload;
+    memcpy(w, &header, sizeof(header));
+    w += sizeof(header);
+    memcpy(w, k_base, sizeof(k_base));
+    w += sizeof(k_base);
+    memcpy(w, k_rm, sizeof(k_rm));
+    w += sizeof(k_rm);
+    memcpy(w, k_ev, sizeof(k_ev));
+
+    nt_skeletal_clip_t direct;
+    nt_skeletal_clip_decode(payload, storage, (size_t)dec_u64, &direct);
+    TEST_ASSERT_NULL(direct.blocks);
+    TEST_ASSERT_NOT_NULL(direct.root_samples);
+    TEST_ASSERT_EQUAL_UINT32(SAMPLES, direct.sample_count);
+    TEST_ASSERT_EQUAL_MEMORY(k_rm, direct.root_samples, sizeof(k_rm));
+    TEST_ASSERT_EQUAL_UINT16(2U, direct.event_count);
+    TEST_ASSERT_NOT_NULL(direct.events);
+    TEST_ASSERT_TRUE(direct.events[0].time == 0.0F);
+    TEST_ASSERT_EQUAL_HEX32(0x11111111U, direct.events[0].id);
+    TEST_ASSERT_TRUE(direct.events[1].time == 0.5F);
+    TEST_ASSERT_EQUAL_HEX32(0x22222222U, direct.events[1].id);
+
+    const uint32_t id = nt_skeletal_assets_activate_clip(payload, (uint32_t)wire_u64);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0U, id);
+    const nt_skeletal_clip_t *act = nt_skeletal_assets_clip(publish_clip(id));
+    memset(payload, 0xA5, (size_t)wire_u64); /* copy-out proof */
+    TEST_ASSERT_NOT_NULL(act->root_samples);
+    TEST_ASSERT_EQUAL_MEMORY(k_rm, act->root_samples, sizeof(k_rm));
+    TEST_ASSERT_EQUAL_UINT16(2U, act->event_count);
+    TEST_ASSERT_EQUAL_HEX32(0x22222222U, act->events[1].id);
+
+    nt_skeletal_assets_deactivate(id);
+    free(storage);
+    free(payload);
+
+    /* Combined clip: sampled T + Q row (odd q_index = 3 bytes puts wire root_samples
+     * and events at odd byte offsets) + trailing 4-byte storage canary after u16 joint tables. */
+    NtAnmHeader comb = fixture_header();
+    comb.n_t = 1;
+    comb.n_q = 1;
+    comb.n_s = 0;
+    comb.has_root_curve = 1;
+    comb.event_count = 2;
+    const uint64_t comb_wire = nt_anm_size(&comb);
+    const uint64_t comb_dec = nt_anm_decoded_size(&comb);
+    uint8_t *cpay = (uint8_t *)calloc((size_t)comb_wire, 1U);
+    uint8_t *csto = (uint8_t *)malloc((size_t)comb_dec + 4U);
+    TEST_ASSERT_TRUE(cpay && csto);
+    memset(csto, 0xCD, (size_t)comb_dec + 4U);
+    uint8_t *cw = cpay;
+    memcpy(cw, &comb, sizeof(comb));
+    cw += sizeof(comb);
+    memcpy(cw, k_base, sizeof(k_base));
+    cw += sizeof(k_base);
+    cw += 24U;                  /* t_range (lo=0, step=0) */
+    cw += (size_t)SAMPLES * 6U; /* t_rows (zeros) */
+    cw += (size_t)SAMPLES * 6U; /* q_rows (zeros -> identity with k=3) */
+    memset(cw, 3, SAMPLES);     /* q_index: 3 bytes (odd offset!) */
+    cw += SAMPLES;
+    memcpy(cw, k_rm, sizeof(k_rm));
+    cw += sizeof(k_rm);
+    memcpy(cw, k_ev, sizeof(k_ev));
+    cw += sizeof(k_ev);
+    const uint16_t j_tables[2] = {1U, 0U}; /* t_joint[0]=1, q_joint[0]=0 */
+    memcpy(cw, j_tables, sizeof(j_tables));
+
+    nt_skeletal_clip_t cdirect;
+    nt_skeletal_clip_decode(cpay, csto, (size_t)comb_dec, &cdirect);
+    TEST_ASSERT_NOT_NULL(cdirect.blocks);
+    TEST_ASSERT_NOT_NULL(cdirect.t_joint);
+    TEST_ASSERT_NOT_NULL(cdirect.q_joint);
+    TEST_ASSERT_EQUAL_UINT16(1U, cdirect.t_joint[0]);
+    TEST_ASSERT_EQUAL_UINT16(0U, cdirect.q_joint[0]);
+    TEST_ASSERT_EQUAL_MEMORY(k_rm, cdirect.root_samples, sizeof(k_rm));
+    TEST_ASSERT_EQUAL_HEX32(0x22222222U, cdirect.events[1].id);
+    for (uint32_t k = 0; k < 4U; ++k) {
+        TEST_ASSERT_EQUAL_UINT8(0xCDU, csto[(size_t)comb_dec + k]);
+    }
+    const uint32_t cid = nt_skeletal_assets_activate_clip(cpay, (uint32_t)comb_wire);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0U, cid);
+    nt_skeletal_assets_deactivate(cid);
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
+    /* Corrupt trailing q_joint past joint_count: activator reads data + size - 2*rows. */
+    const uint16_t bad_j = JOINTS;
+    memcpy(cpay + comb_wire - sizeof(bad_j), &bad_j, sizeof(bad_j));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_assets_activate_clip(cpay, (uint32_t)comb_wire));
+#endif
+    free(csto);
+    free(cpay);
+}
+
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
 /* The decoded storage must hold the whole clip and be 4-aligned. */
 void test_decoder_rejects_small_or_misaligned_storage(void) {
@@ -225,11 +343,11 @@ void test_expanded_size_limit_precedes_array_access(void) {
     header.n_t = 1;
     header.n_q = 0;
     header.n_s = 0;
-    TEST_ASSERT_TRUE(nt_anm_size(&header) == UINT64_C(2400000110));
+    TEST_ASSERT_TRUE(nt_anm_size(&header) == UINT64_C(2400000114));
     TEST_ASSERT_TRUE(nt_anm_decoded_size(&header) == UINT64_C(4800000042));
     /* Only the header is backed: the limit check must precede any array
      * access even when the declared wire size itself fits uint32. */
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_assets_activate_clip((const uint8_t *)&header, UINT32_C(2400000110)));
+    NT_TEST_EXPECT_ASSERT(nt_skeletal_assets_activate_clip((const uint8_t *)&header, UINT32_C(2400000114)));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "UINT32_MAX"));
 }
 #endif
@@ -238,6 +356,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_literal_wire_decodes_and_activates);
     RUN_TEST(test_static_clip_preserves_base_and_has_no_blocks);
+    RUN_TEST(test_clip_with_root_motion_and_events_decodes_and_activates);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_decoder_rejects_small_or_misaligned_storage);
     RUN_TEST(test_expanded_size_limit_precedes_array_access);

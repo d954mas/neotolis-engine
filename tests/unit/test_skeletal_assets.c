@@ -225,7 +225,7 @@ static uint8_t *encode_fixture_clip(uint32_t *out_size) {
  * them (two T and one S range, five delta rows, two k bytes per sample); the
  * rejection tests patch bytes through these. */
 enum {
-    ANM_OFF_BASE = 44,
+    ANM_OFF_BASE = 48,
     ANM_OFF_RANGES = ANM_OFF_BASE + (CLIP_JOINTS * 40),
     ANM_OFF_ROWS = ANM_OFF_RANGES + (3 * 24),
     ANM_OFF_Q_INDEX = ANM_OFF_ROWS + (5 * CLIP_SAMPLES * 6),
@@ -696,6 +696,68 @@ void test_clip_sampled_rows_need_a_grid(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, handle, "two samples over a positive duration activate");
     nt_skeletal_assets_deactivate(handle);
     free(valid);
+
+    /* Root curve without sampled joint tracks still requires a >=2 sample grid over duration > 0,
+     * and has_root_curve must be 0 or 1. */
+    NtAnmHeader hdr;
+    memset(&hdr, 0, sizeof(hdr));
+    hdr.magic = NT_ANM_MAGIC;
+    hdr.version = NT_SKELETAL_FORMAT_VERSION;
+    hdr.joint_count = 1;
+    hdr.sample_count = 1;
+    hdr.duration = 1.0F;
+    hdr.has_root_curve = 1;
+    uint32_t sz = (uint32_t)nt_anm_size(&hdr);
+    uint8_t *rm_bad = (uint8_t *)calloc(sz, 1);
+    TEST_ASSERT_NOT_NULL(rm_bad);
+    memcpy(rm_bad, &hdr, sizeof(hdr));
+    EXPECT_CLIP_ASSERTS(rm_bad, sz); /* root curve with 1 sample */
+    free(rm_bad);
+
+    hdr.sample_count = 2;
+    hdr.duration = 0.0F;
+    hdr.has_root_curve = 1;
+    sz = (uint32_t)nt_anm_size(&hdr);
+    rm_bad = (uint8_t *)calloc(sz, 1);
+    TEST_ASSERT_NOT_NULL(rm_bad);
+    memcpy(rm_bad, &hdr, sizeof(hdr));
+    EXPECT_CLIP_ASSERTS(rm_bad, sz); /* root curve with zero duration */
+    free(rm_bad);
+
+    hdr.duration = 1.0F;
+    hdr.has_root_curve = 2;
+    sz = (uint32_t)nt_anm_size(&hdr);
+    rm_bad = (uint8_t *)calloc(sz, 1);
+    TEST_ASSERT_NOT_NULL(rm_bad);
+    memcpy(rm_bad, &hdr, sizeof(hdr));
+    EXPECT_CLIP_ASSERTS(rm_bad, sz); /* invalid has_root_curve flag */
+    free(rm_bad);
+
+    hdr.has_root_curve = 1;
+    hdr.event_count = 2;
+    sz = (uint32_t)nt_anm_size(&hdr);
+    uint8_t *rm_ok = (uint8_t *)calloc(sz, 1);
+    TEST_ASSERT_NOT_NULL(rm_ok);
+    memcpy(rm_ok, &hdr, sizeof(hdr));
+    memcpy(rm_ok + sizeof(hdr), &k_rest[0], sizeof(k_rest[0]));
+    /* Locked structure-only activator contract: corrupt root_samples (NaN/non-unit)
+     * and unsorted/NaN/out-of-range events must activate untouched. */
+    const nt_skeletal_rigid_t bad_rm[2] = {
+        {.t = {NAN, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 0.0F}},
+        {.t = {1.0F, INFINITY, 0.0F}, .q = {9.0F, 0.0F, 0.0F, 0.0F}},
+    };
+    const NtAnmEvent bad_ev[2] = {
+        {.time = 9.0F, .id = 1U},
+        {.time = NAN, .id = 2U},
+    };
+    uint8_t *w = rm_ok + sizeof(hdr) + sizeof(k_rest[0]);
+    memcpy(w, bad_rm, sizeof(bad_rm));
+    w += sizeof(bad_rm);
+    memcpy(w, bad_ev, sizeof(bad_ev));
+    const uint32_t rm_handle = nt_skeletal_assets_activate_clip(rm_ok, sz);
+    TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, rm_handle, "static-pose clip with corrupt root/event values activates untouched");
+    nt_skeletal_assets_deactivate(rm_handle);
+    free(rm_ok);
 }
 
 #if NT_ASSERT_MODE == NT_ASSERT_FULL

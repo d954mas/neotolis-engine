@@ -626,7 +626,7 @@ static void test_bank_native_single_bank_batching(void) {
     const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.program = s_ref_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
 
     /* Reverse clock advancing backwards from 0.1 s wraps into [0, duration) cleanly. */
-    const double rev_time = nt_skeletal_advance_time(0.1, c_dyn.duration, -0.25, true);
+    const double rev_time = nt_skeletal_advance_span(0.1, c_dyn.duration, -0.25, true).cur;
     TEST_ASSERT_TRUE(rev_time >= 0.0 && rev_time < c_dyn.duration);
 
     const nt_deformation_binding_t binds[4] = {

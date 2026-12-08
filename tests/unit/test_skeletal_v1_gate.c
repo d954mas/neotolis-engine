@@ -215,7 +215,7 @@ static uint32_t build_nanm(uint8_t *out, uint64_t rig_id, float duration, float 
         .n_t = 1U,
         .n_q = 0U,
         .n_s = 0U,
-        ._pad = 0U,
+        ._pad = {0U, 0U, 0U},
     };
     const float t_range[1][3][2] = {{{tx_offset, tx_step}, {0.5F, 0.0F}, {0.0F, 0.0F}}};
     const uint16_t t_rows[1][3][GATE_SAMPLES] = {{{0U, 100U, 100U}, {0U, 0U, 0U}, {0U, 0U, 0U}}};
@@ -519,8 +519,8 @@ static void test_v1_steady_frame_zero_hot_heap_and_multipass(void) {
         clips[0] = nt_skeletal_assets_clip(r_ca);
         clips[1] = nt_skeletal_assets_clip(r_cb);
 
-        time_a = nt_skeletal_advance_time(time_a, clips[0]->duration, 0.016, true);
-        time_b = nt_skeletal_advance_time(time_b, clips[1]->duration, 0.016, true);
+        time_a = nt_skeletal_advance_span(time_a, clips[0]->duration, 0.016, true).cur;
+        time_b = nt_skeletal_advance_span(time_b, clips[1]->duration, 0.016, true).cur;
         nt_skeletal_trs_t pose_a[GATE_JOINTS];
         nt_skeletal_trs_t pose_b[GATE_JOINTS];
         nt_skeletal_trs_t mixed[GATE_JOINTS];
@@ -624,7 +624,7 @@ static void test_clip_reload_during_playback_no_stale_views_or_growth(void) {
         nt_resource_step();
         TEST_ASSERT_FALSE(nt_resource_is_ready(r_ca));
         /* Clock state owns no pack pointers: advancing across unload stays valid. */
-        clip_time = nt_skeletal_advance_time(clip_time, clip_duration, 0.05, true);
+        clip_time = nt_skeletal_advance_span(clip_time, clip_duration, 0.05, true).cur;
 
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(p_clips, 100));
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(p_clips, s_clips_pack, s_clips_pack_size));
@@ -954,7 +954,7 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
         nt_gfx_end_frame();
         TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_draw_calls(&g_nt_gfx.counters) - draws_before);
         TEST_ASSERT_EQUAL_UINT32(1U, (uint32_t)(g_nt_gfx.counters.instances - insts_before));
-        clip_time = nt_skeletal_advance_time(clip_time, clips[0]->duration, 0.05, true);
+        clip_time = nt_skeletal_advance_span(clip_time, clips[0]->duration, 0.05, true).cur;
     }
 
     TEST_ASSERT_EQUAL_INT32(live_before, s_live_allocs);

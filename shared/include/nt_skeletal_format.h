@@ -24,7 +24,7 @@
 #define NT_ANM_MAGIC NT_SKELETAL_FOURCC('N', 'A', 'N', 'M')
 
 /* One exact version for all three payloads; a change requires rebuilt packs. */
-#define NT_SKELETAL_FORMAT_VERSION 7
+#define NT_SKELETAL_FORMAT_VERSION 8
 
 // #region NSKL skeleton
 /*
@@ -85,17 +85,23 @@ typedef struct {
 
 // #region NANM clip
 /*
- * NtAnmHeader (44 bytes), then without padding (S = sample_count; every read is
+ * NtAnmHeader (48 bytes), then without padding (S = sample_count; every read is
  * a memcpy, so no array needs alignment):
  *
- *   float    base[joint_count][10]     local pose AoS t[3] q[4] s[3]
- *   float    t_range[n_t][3][2]        {lo, step} per component
- *   float    s_range[n_s][3][2]
- *   uint16_t t_rows[n_t][3][S]         u, delta-coded over time
- *   uint16_t s_rows[n_s][3][S]
- *   uint16_t q_rows[n_q][3][S]         int16 two's complement, delta-coded
- *   uint8_t  q_index[n_q][S]           dropped component k in the low 2 bits
- *   uint16_t t_joint[n_t], q_joint[n_q], s_joint[n_s]
+ *   float      base[joint_count][10]                 local pose AoS t[3] q[4] s[3]
+ *   float      t_range[n_t][3][2]                    {lo, step} per component
+ *   float      s_range[n_s][3][2]
+ *   uint16_t   t_rows[n_t][3][S]                     u, delta-coded over time
+ *   uint16_t   s_rows[n_s][3][S]
+ *   uint16_t   q_rows[n_q][3][S]                     int16 two's complement, delta-coded
+ *   uint8_t    q_index[n_q][S]                       dropped component k in the low 2 bits
+ *   float      root_samples[has_root_curve ? S : 0][7]  raw FP32 rigid R(t) = {t[3], q[4]}, R(0)=I, R(D)=C
+ *   NtAnmEvent events[event_count]                   sorted ascending by time ({float time; uint32_t id;})
+ *   uint16_t   t_joint[n_t], q_joint[n_q], s_joint[n_s]
+ *
+ * Placing root_samples and events before the u16 joint tables matches the
+ * 4-aligned decoded storage layout and keeps the joint tables at the end of
+ * the payload (data + size - 2 * rows).
  *
  * Every row stream holds the wrapping uint16 difference from the previous
  * sample of its track (the first from 0). A T/S component is lo + u * step.
@@ -105,10 +111,11 @@ typedef struct {
  *
  * Payload size is exactly nt_anm_size(header). base is the rig's rest pose
  * with every constant channel written in: a sample starts as a copy of it and
- * the sampled rows overwrite their joint components. Sampled rows share one
- * uniform grid of sample_count samples over [0, duration]; the runtime holds no
- * authored keys, so a stepped source is evaluated onto the grid by the builder.
- * A clip with no row ships sample_count 1 and may still carry a duration.
+ * the sampled rows overwrite their joint components. Sampled rows and
+ * root_samples share one uniform grid of sample_count samples over
+ * [0, duration]; the runtime holds no authored keys, so a stepped source is
+ * evaluated onto the grid by the builder. A clip with neither sampled rows nor
+ * a root curve ships sample_count 1 and may still carry a duration and events.
  *
  * The three bounds are the builder's measurements over the clip's own poses
  * (skeletal spec, Bounds and culling); the encoder writes what it is given.
@@ -118,8 +125,8 @@ typedef struct {
     uint32_t magic;         /* 0:   NT_ANM_MAGIC */
     uint16_t version;       /* 4:   NT_SKELETAL_FORMAT_VERSION */
     uint16_t joint_count;   /* 6:   >= 1, must match the skeleton at bind time */
-    uint32_t sample_count;  /* 8:   samples on the uniform grid, >= 1; >= 2 when any row exists */
-    float duration;         /* 12:  seconds, finite and >= 0; > 0 when any row exists */
+    uint32_t sample_count;  /* 8:   samples on the uniform grid, >= 1; >= 2 when any row or root curve exists */
+    float duration;         /* 12:  seconds, finite and >= 0; > 0 when any row or root curve exists */
     uint64_t rig_compat_id; /* 16:  rig this clip plays on */
     float r_joints;         /* 24:  skeleton space, finite and >= 0 */
     float r_root;           /* 28:  skeleton space, finite and >= 0 */
@@ -127,8 +134,15 @@ typedef struct {
     uint16_t n_t;           /* 36:  sampled joint rows per component kind */
     uint16_t n_q;           /* 38 */
     uint16_t n_s;           /* 40 */
-    uint16_t _pad;          /* 42:  zero */
+    uint16_t event_count;   /* 42:  sorted clip events (0 = none) */
+    uint8_t has_root_curve; /* 44:  0 = none, 1 = root_samples[sample_count] present */
+    uint8_t _pad[3];        /* 45:  zero */
 } NtAnmHeader;
+
+typedef struct {
+    float time;  /* seconds in [0, duration], sorted ascending */
+    uint32_t id; /* nt_hash32_str(name) */
+} NtAnmEvent;
 #pragma pack(pop)
 
 /* Largest stored Q component magnitude: the fixed scale of every q_bits. */
@@ -139,19 +153,27 @@ typedef struct {
 static inline uint64_t nt_anm_size(const NtAnmHeader *header) {
     const uint64_t rows = (uint64_t)header->n_t + header->n_q + header->n_s;
     const uint64_t samples = header->sample_count;
+    const uint64_t root_bytes = (header->has_root_curve != 0U) ? (28ULL * samples) : 0ULL;
+    const uint64_t event_bytes = 8ULL * (uint64_t)header->event_count;
     uint64_t size = sizeof(NtAnmHeader);
     size += 40ULL * header->joint_count;
     size += 24ULL * ((uint64_t)header->n_t + header->n_s);
     size += 6ULL * samples * rows;
     size += samples * header->n_q;
+    size += root_bytes;
+    size += event_bytes;
     size += 2ULL * rows;
     return size;
 }
 
-/* Headerless caller storage: FP32 base and samples, then the u16 joint tables. */
+/* Headerless caller storage: FP32 base, blocks, optional root_samples and
+ * events (all 4-aligned), then the u16 joint tables at the end. */
 static inline uint64_t nt_anm_decoded_size(const NtAnmHeader *header) {
+    const uint64_t samples = header->sample_count;
     const uint64_t stride = (3ULL * header->n_t) + (4ULL * header->n_q) + (3ULL * header->n_s);
-    return (40ULL * header->joint_count) + (4ULL * header->sample_count * stride) + (2ULL * ((uint64_t)header->n_t + header->n_q + header->n_s));
+    const uint64_t root_bytes = (header->has_root_curve != 0U) ? (28ULL * samples) : 0ULL;
+    const uint64_t event_bytes = 8ULL * (uint64_t)header->event_count;
+    return (40ULL * header->joint_count) + (4ULL * samples * stride) + root_bytes + event_bytes + (2ULL * ((uint64_t)header->n_t + header->n_q + header->n_s));
 }
 // #endregion
 
@@ -160,7 +182,8 @@ static inline uint64_t nt_anm_decoded_size(const NtAnmHeader *header) {
 #ifndef __cplusplus
 _Static_assert(sizeof(NtSklHeader) == 16, "NtSklHeader must be 16 bytes");
 _Static_assert(sizeof(NtSknHeader) == 24, "NtSknHeader must be 24 bytes");
-_Static_assert(sizeof(NtAnmHeader) == 44, "NtAnmHeader must be 44 bytes");
+_Static_assert(sizeof(NtAnmHeader) == 48, "NtAnmHeader must be 48 bytes");
+_Static_assert(sizeof(NtAnmEvent) == 8, "NtAnmEvent must be 8 bytes");
 #endif
 
 #endif /* NT_SKELETAL_FORMAT_H */

@@ -215,21 +215,43 @@ void nt_skin_palette_build(const nt_skin_binding_t *binding, const nt_skeletal_m
  * no channel is sampled; a builder invariant, not checked at activation, is
  * that no joint component has two rows.
  */
+/* Rigid transform (translation + unit xyzw quaternion) for prepared root-motion
+ * curves R(t) and extracted per-step deltas. */
 typedef struct {
-    nt_hash64_t rig_compat_id;     /* rig this clip plays on */
-    double duration;               /* seconds, >= 0; > 0 when any row exists */
-    const nt_skeletal_trs_t *base; /* joint_count entries */
-    const float *blocks;           /* sample_count frame blocks, see above */
-    const uint16_t *t_joint;       /* joint of sampled t row k */
-    const uint16_t *q_joint;       /* joint of sampled q row k */
-    const uint16_t *s_joint;       /* joint of sampled s row k */
+    float t[3];
+    float q[4];
+} nt_skeletal_rigid_t;
+
+/* Authored clip event on [0, duration], sorted ascending by time. */
+typedef struct {
+    float time;  /* seconds in [0, duration]; procedural clips must satisfy (double)time <= duration */
+    uint32_t id; /* nt_hash32_str(name) */
+} nt_skeletal_event_t;
+
+#ifndef __cplusplus
+_Static_assert(sizeof(nt_skeletal_rigid_t) == 28, "pose ABI: nt_skeletal_rigid_t is 28 bytes");
+_Static_assert(_Alignof(nt_skeletal_rigid_t) == 4, "pose ABI: rigid alignment 4");
+_Static_assert(sizeof(nt_skeletal_event_t) == 8, "pose ABI: nt_skeletal_event_t is 8 bytes");
+_Static_assert(_Alignof(nt_skeletal_event_t) == 4, "pose ABI: event alignment 4");
+#endif
+
+typedef struct {
+    nt_hash64_t rig_compat_id;               /* rig this clip plays on */
+    double duration;                         /* seconds, >= 0; > 0 when any row or root curve exists */
+    const nt_skeletal_trs_t *base;           /* joint_count entries */
+    const float *blocks;                     /* sample_count frame blocks, see above */
+    const uint16_t *t_joint;                 /* joint of sampled t row k */
+    const uint16_t *q_joint;                 /* joint of sampled q row k */
+    const uint16_t *s_joint;                 /* joint of sampled s row k */
+    const nt_skeletal_rigid_t *root_samples; /* sample_count entries on [0, duration] (R[0]=I, R[N-1]=C), or NULL */
+    const nt_skeletal_event_t *events;       /* sorted ascending by time; NULL when event_count == 0 */
     /* The builder's three clip bounds (skeletal spec, Bounds and culling). */
     float r_joints;
     float r_root;
     float s_max;
-    uint32_t sample_count;  /* samples on the uniform grid over [0, duration], >= 1; >= 2 when any row exists */
-    uint16_t joint_count;   /* joints the clip and its poses address */
-    uint16_t n_t, n_q, n_s; /* sampled rows per component kind */
+    uint32_t sample_count;               /* samples on the uniform grid over [0, duration], >= 1; >= 2 when any row or root curve exists */
+    uint16_t joint_count;                /* joints the clip and its poses address */
+    uint16_t n_t, n_q, n_s, event_count; /* sampled rows per kind and event count */
 } nt_skeletal_clip_t;
 
 /* Grid interval holding time: index i and interpolant u in [0, 1] over
@@ -318,11 +340,82 @@ void nt_skeletal_override(const nt_skeletal_trs_t *base, const nt_skeletal_trs_t
 // #endregion
 
 // #region clock
-/* Advances playback time by delta (typically speed * dt, may be negative).
- * duration == 0 returns 0. Looping wraps into [0, duration); non-looping
- * clamps to [0, duration]. Asserts finite time, finite duration >= 0, finite
- * delta, and a wrapped cycle count inside the int64 range. */
-double nt_skeletal_advance_time(double time, double duration, double delta, bool looping);
+/* Prepared playback time span produced by nt_skeletal_advance_span.
+ * Unwrapped start is prev; unwrapped end is cycles * duration + cur. */
+typedef struct {
+    double prev;     /* [0, duration] ([0, duration) when looping && duration > 0) */
+    double cur;      /* [0, duration] ([0, duration) when looping && duration > 0) */
+    double duration; /* seconds, >= 0 */
+    int32_t cycles;  /* signed cycle crossings k (0 when !looping or duration == 0; |k| < 2^26) */
+    bool looping;
+} nt_skeletal_time_span_t;
+
+/* Advances playback time by delta (typically speed * dt, may be negative) and
+ * records the unwrapped time span and signed cycle crossings k. Asserts finite
+ * time, finite duration >= 0, and finite delta unconditionally; duration == 0
+ * returns an empty span (prev=cur=duration=0, cycles=0, looping preserved).
+ * For duration > 0, asserts time in [0, duration] and (when looping)
+ * |cycles| < 2^26. Looping normalizes time == duration to 0 before stepping;
+ * sub-ulp reverse steps from 0 that round cur to duration resolve to a
+ * stationary empty span rather than inventing a full reverse cycle. Callers
+ * that only need the new time read .cur. */
+nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, double delta, bool looping);
+// #endregion
+
+// #region motion and events
+/*
+ * Root-motion and event consumers over prepared time spans (nt_skeletal_motion.c,
+ * separate TU inside nt_skeletal so non-LTO builds that omit motion/events link
+ * zero bytes of this code). Pure, stateless, zero heap, no callbacks.
+ */
+
+/* Evaluates R(time) over samples[0..sample_count) on [0, duration] with exact
+ * copies at grid samples and T lerp + shortest-path Q nlerp between them.
+ * Asserts finite duration >= 0 and time in [0, duration], then returns identity
+ * immediately when samples == NULL (ignoring sample_count, so callers may pass
+ * clip->root_samples and clip->sample_count directly); otherwise asserts
+ * sample_count >= 2, duration > 0, and finite inv_step. */
+nt_skeletal_rigid_t nt_skeletal_root_motion_sample(const nt_skeletal_rigid_t *samples, uint32_t sample_count, double duration, double time);
+
+/* Local-frame SE(3) root-motion delta over span: inverse(R(prev)) * C^k * R(cur),
+ * where C = samples[sample_count - 1]. Returns exact identity immediately when
+ * samples == NULL (ignoring sample_count) or the span is empty
+ * (prev == cur && cycles == 0); otherwise asserts sample_count >= 2,
+ * span->duration > 0, and finite inv_step. */
+nt_skeletal_rigid_t nt_skeletal_root_motion_delta(const nt_skeletal_rigid_t *samples, uint32_t sample_count, const nt_skeletal_time_span_t *span);
+
+/* One crossed event yielded by nt_skeletal_events_next. Unwrapped timestamp if
+ * needed is (double)hit.cycle * span.duration + (double)events[hit.index].time. */
+typedef struct {
+    uint32_t id;
+    uint32_t index; /* index into the source events[] array */
+    int32_t cycle;  /* unwrapped cycle where this event fired */
+} nt_skeletal_event_hit_t;
+
+/* Stack-allocated pull iterator over a sorted event array.
+ * Borrows `events` for the lifetime of iteration; caller frees nothing. */
+typedef struct {
+    const nt_skeletal_event_t *events;
+    uint32_t event_count;
+    int32_t cycle;
+    int32_t end_cycle;
+    uint32_t cursor;    /* forward: next idx in [0, N); reverse: 1 + next idx in (0, N] */
+    uint32_t end_index; /* stop cursor at end_cycle (forward: exclusive idx; reverse: inclusive last idx) */
+    int8_t dir;         /* +1 forward, -1 reverse, 0 done */
+} nt_skeletal_event_iter_t;
+
+/* Begins traversing sorted events across span: forward (prev, cur], reverse
+ * [cur, prev) on the unwrapped timeline u = cycle * duration + time. Every
+ * authored event fires once per wrap seam without duplication across adjacent
+ * frames or turnaround (e == 0 at cycle*D, e == duration at (cycle+1)*D with
+ * hit.cycle = cycle); non-looping evaluates cycle 0 only. events may be NULL
+ * when event_count == 0. */
+nt_skeletal_event_iter_t nt_skeletal_events_begin(const nt_skeletal_event_t *events, uint32_t event_count, const nt_skeletal_time_span_t *span);
+
+/* Advances the iterator and writes the next hit to out_hit in chronological
+ * traversal order (ascending forward, descending reverse). Returns false when
+ * no hits remain. */
+bool nt_skeletal_events_next(nt_skeletal_event_iter_t *iter, nt_skeletal_event_hit_t *out_hit);
 // #endregion
 
 /* rig_compat_id of the skeleton: streaming hash64 over the canonical
