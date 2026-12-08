@@ -1521,35 +1521,41 @@ void test_root_extraction_and_events_reject_invalid_opts(void) {
 }
 
 static void write_const_root_glb(const char *path) {
-    /* Minimal GLB with one "Root" node and four LINEAR animations:
+    /* Minimal GLB with one "Root" node and animations covering root-extraction folding:
      * "ConstTX": x=10 across [0, 1] s; "ConstRot": q and -q across [0, 1] s;
      * "PureYaw": 0 -> 90 deg around Y (tests stillness folding under YAW);
-     * "FlipX180": 0 -> 180 deg around X (tests YAW singularity rejection). */
+     * "FlipX180": 0 -> 180 deg around X (tests YAW singularity rejection);
+     * "ConstCubicTX": CUBICSPLINE x=10 with zero tangents across [0, 1] s. */
     const float bin_floats[] = {
-        0.0F,  1.0F,                                       /* times (offset 0, 8 B) */
-        10.0F, 0.0F,        0.0F, 10.0F,       0.0F, 0.0F, /* ConstTX (offset 8, 24 B) */
-        0.0F,  0.5F,        0.0F, 0.8660254F,              /* ConstRot key 0 (offset 32, 32 B) */
-        0.0F,  -0.5F,       0.0F, -0.8660254F,             /* ConstRot key 1 */
-        0.0F,  0.0F,        0.0F, 1.0F,                    /* PureYaw key 0 (offset 64, 32 B) */
-        0.0F,  0.70710678F, 0.0F, 0.70710678F,             /* PureYaw key 1 (90 deg Y) */
-        0.0F,  0.0F,        0.0F, 1.0F,                    /* FlipX180 key 0 (offset 96, 32 B) */
-        1.0F,  0.0F,        0.0F, 0.0F,                    /* FlipX180 key 1 (180 deg X -> y=w=0) */
+        0.0F,  1.0F,                                              /* times (offset 0, 8 B) */
+        10.0F, 0.0F,        0.0F, 10.0F,       0.0F, 0.0F,        /* ConstTX (offset 8, 24 B) */
+        0.0F,  0.5F,        0.0F, 0.8660254F,                     /* ConstRot key 0 (offset 32, 32 B) */
+        0.0F,  -0.5F,       0.0F, -0.8660254F,                    /* ConstRot key 1 */
+        0.0F,  0.0F,        0.0F, 1.0F,                           /* PureYaw key 0 (offset 64, 32 B) */
+        0.0F,  0.70710678F, 0.0F, 0.70710678F,                    /* PureYaw key 1 (90 deg Y) */
+        0.0F,  0.0F,        0.0F, 1.0F,                           /* FlipX180 key 0 (offset 96, 32 B) */
+        1.0F,  0.0F,        0.0F, 0.0F,                           /* FlipX180 key 1 (180 deg X -> y=w=0) */
+        0.0F,  0.0F,        0.0F, 10.0F,       0.0F, 0.0F,  0.0F, /* ConstCubicTX key 0 (offset 128, 72 B) */
+        0.0F,  0.0F,        0.0F, 0.0F,        0.0F, 10.0F, 0.0F, /* ConstCubicTX key 1 */
+        0.0F,  0.0F,        0.0F, 0.0F,
     };
     static const char k_json[] = "{\"asset\":{\"version\":\"2.0\"},"
                                  "\"nodes\":[{\"name\":\"Root\"}],"
-                                 "\"buffers\":[{\"byteLength\":128}],"
+                                 "\"buffers\":[{\"byteLength\":200}],"
                                  "\"bufferViews\":["
                                  "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":8},"
                                  "{\"buffer\":0,\"byteOffset\":8,\"byteLength\":24},"
                                  "{\"buffer\":0,\"byteOffset\":32,\"byteLength\":32},"
                                  "{\"buffer\":0,\"byteOffset\":64,\"byteLength\":32},"
-                                 "{\"buffer\":0,\"byteOffset\":96,\"byteLength\":32}],"
+                                 "{\"buffer\":0,\"byteOffset\":96,\"byteLength\":32},"
+                                 "{\"buffer\":0,\"byteOffset\":128,\"byteLength\":72}],"
                                  "\"accessors\":["
                                  "{\"bufferView\":0,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\",\"min\":[0],\"max\":[1]},"
                                  "{\"bufferView\":1,\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"},"
                                  "{\"bufferView\":2,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"},"
                                  "{\"bufferView\":3,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"},"
-                                 "{\"bufferView\":4,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"}],"
+                                 "{\"bufferView\":4,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"},"
+                                 "{\"bufferView\":5,\"componentType\":5126,\"count\":6,\"type\":\"VEC3\"}],"
                                  "\"animations\":["
                                  "{\"name\":\"ConstTX\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"translation\"}}],"
                                  "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":1}]},"
@@ -1558,7 +1564,9 @@ static void write_const_root_glb(const char *path) {
                                  "{\"name\":\"PureYaw\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"rotation\"}}],"
                                  "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":3}]},"
                                  "{\"name\":\"FlipX180\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"rotation\"}}],"
-                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":4}]}]}";
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":4}]},"
+                                 "{\"name\":\"ConstCubicTX\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"translation\"}}],"
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"CUBICSPLINE\",\"output\":5}]}]}";
     const uint32_t json_raw = (uint32_t)strlen(k_json);
     const uint32_t json_pad = (json_raw + 3U) & ~3U;
     const uint32_t bin_len = (uint32_t)sizeof(bin_floats);
@@ -1614,9 +1622,11 @@ void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
     nt_builder_clip_report_t rep_tx = {0};
     nt_builder_clip_report_t rep_rot = {0};
     nt_builder_clip_report_t rep_yaw = {0};
+    nt_builder_clip_report_t rep_cubic = {0};
     nt_builder_add_scene_clip(ctx, &clip_scene, "ConstTX", &perturbed_rig, 30.0F, Q_BITS, "const/tx", &tx_opts, &rep_tx);
     nt_builder_add_scene_clip(ctx, &clip_scene, "ConstRot", &rig, 30.0F, Q_BITS, "const/rot", &rot_opts, &rep_rot);
     nt_builder_add_scene_clip(ctx, &clip_scene, "PureYaw", &rig, 30.0F, Q_BITS, "const/yaw", &yaw_opts, &rep_yaw);
+    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstCubicTX", &rig, 30.0F, Q_BITS, "const/cubic_tx", &tx_opts, &rep_cubic);
     /* 180-deg X flip has y^2 + w^2 == 0 -> YAW extraction rejects as singular. */
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &clip_scene, "FlipX180", &rig, 30.0F, Q_BITS, "const/flip", &yaw_opts, &rep_yaw), "singular");
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
@@ -1625,30 +1635,41 @@ void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
     uint32_t sz_tx = 0;
     uint32_t sz_rot = 0;
     uint32_t sz_yaw = 0;
+    uint32_t sz_cubic = 0;
     uint8_t *buf_tx = read_pack_clip(PACK_PATH, "const/tx", &sz_tx);
     uint8_t *buf_rot = read_pack_clip(PACK_PATH, "const/rot", &sz_rot);
     uint8_t *buf_yaw = read_pack_clip(PACK_PATH, "const/yaw", &sz_yaw);
+    uint8_t *buf_cubic = read_pack_clip(PACK_PATH, "const/cubic_tx", &sz_cubic);
     NtAnmHeader h_tx;
     NtAnmHeader h_rot;
     NtAnmHeader h_yaw;
+    NtAnmHeader h_cubic;
     memcpy(&h_tx, buf_tx, sizeof(h_tx));
     memcpy(&h_rot, buf_rot, sizeof(h_rot));
     memcpy(&h_yaw, buf_yaw, sizeof(h_yaw));
+    memcpy(&h_cubic, buf_cubic, sizeof(h_cubic));
     void *dec_tx = malloc((size_t)nt_anm_decoded_size(&h_tx));
     void *dec_rot = malloc((size_t)nt_anm_decoded_size(&h_rot));
     void *dec_yaw = malloc((size_t)nt_anm_decoded_size(&h_yaw));
-    TEST_ASSERT_TRUE(dec_tx && dec_rot && dec_yaw);
+    void *dec_cubic = malloc((size_t)nt_anm_decoded_size(&h_cubic));
+    TEST_ASSERT_TRUE(dec_tx && dec_rot && dec_yaw && dec_cubic);
     nt_skeletal_clip_t v_tx;
     nt_skeletal_clip_t v_rot;
     nt_skeletal_clip_t v_yaw;
+    nt_skeletal_clip_t v_cubic;
     nt_skeletal_clip_decode(buf_tx, dec_tx, (size_t)nt_anm_decoded_size(&h_tx), &v_tx);
     nt_skeletal_clip_decode(buf_rot, dec_rot, (size_t)nt_anm_decoded_size(&h_rot), &v_rot);
     nt_skeletal_clip_decode(buf_yaw, dec_yaw, (size_t)nt_anm_decoded_size(&h_yaw), &v_yaw);
+    nt_skeletal_clip_decode(buf_cubic, dec_cubic, (size_t)nt_anm_decoded_size(&h_cubic), &v_cubic);
 
     /* Constant LINEAR translation (x=10 at 0 and 1 s, 30 fps) folds completely: no root curve. */
     TEST_ASSERT_NULL(v_tx.root_samples);
     TEST_ASSERT_EQUAL_UINT32(1U, v_tx.sample_count);
     TEST_ASSERT_EQUAL_MEMORY(rest_copy[0].q, v_tx.base[0].q, 4U * sizeof(float));
+
+    /* Constant CUBICSPLINE translation (x=10, zero tangents, 30 fps) folds completely: no root curve. */
+    TEST_ASSERT_NULL(v_cubic.root_samples);
+    TEST_ASSERT_EQUAL_UINT32(1U, v_cubic.sample_count);
 
     /* Constant antipodal LINEAR rotation (q and -q at 0 and 1 s, 30 fps) folds completely. */
     TEST_ASSERT_NULL(v_rot.root_samples);
@@ -1660,9 +1681,11 @@ void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
     TEST_ASSERT_EQUAL_UINT16(0U, v_yaw.n_q);
     TEST_ASSERT_NULL(v_yaw.blocks);
 
+    free(dec_cubic);
     free(dec_yaw);
     free(dec_rot);
     free(dec_tx);
+    free(buf_cubic);
     free(buf_yaw);
     free(buf_rot);
     free(buf_tx);

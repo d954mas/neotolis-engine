@@ -341,7 +341,11 @@ static void clip_eval(const clip_track_t *track, double time, double *out) {
     const double *v1 = key1 + comps;
     const double *m1 = key1; /* in-tangent of key k + 1 */
     for (uint32_t c = 0; c < comps; c++) {
-        out[c] = (h00 * v0[c]) + (h10 * dt * m0[c]) + (h01 * v1[c]) + (h11 * dt * m1[c]);
+        if (v0[c] == v1[c] && m0[c] == 0.0 && m1[c] == 0.0) {
+            out[c] = v0[c];
+        } else {
+            out[c] = (h00 * v0[c]) + (h10 * dt * m0[c]) + (h01 * v1[c]) + (h11 * dt * m1[c]);
+        }
     }
     if (track->kind == 1U) {
         clip_normalize4(out);
@@ -655,7 +659,7 @@ static void clip_pass_time(clip_pass_t *p, double time) {
     // #region error and bounds
     nt_skeletal_mat34_t p0_r;
     if (p->root_extract != 0U) {
-        const nt_skeletal_rigid_t r_rt = nt_skeletal_root_motion_sample(p->view->root_samples, p->view->root_samples != NULL ? p->view->sample_count : 0U, p->view->duration, time);
+        const nt_skeletal_rigid_t r_rt = nt_skeletal_root_motion_sample(p->view->root_samples, p->view->sample_count, p->view->duration, time);
         const nt_skeletal_trs_t p0_r_trs = {
             .t = {p->root_origin_t[0] + r_rt.t[0], p->root_origin_t[1] + r_rt.t[1], p->root_origin_t[2] + r_rt.t[2]},
             .q = {r_rt.q[0], r_rt.q[1], r_rt.q[2], r_rt.q[3]},

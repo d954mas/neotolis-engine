@@ -1076,7 +1076,10 @@ static double clip_step(const nt_skeletal_clip_t *c) { return c->sample_count > 
 /* Looping, the last reachable sample is the one before the wrap point. */
 static int clip_last_frame(const character_player_t *p) { return (int)p->clip_view->sample_count - 1 - (p->loop && p->clip_view->sample_count > 1 ? 1 : 0); }
 
-static void player_seek_frame(character_player_t *p, int frame) { p->time = (double)frame * clip_step(p->clip_view); }
+static void player_seek_frame(character_player_t *p, int frame) {
+    const int last = (int)p->clip_view->sample_count - 1;
+    p->time = (p->clip_view->sample_count > 1U && frame >= last) ? p->clip_view->duration : (double)frame * clip_step(p->clip_view);
+}
 
 /* The nearest reachable sample; the clock sits between two while playing. */
 static int player_frame(const character_player_t *p) {
@@ -4569,8 +4572,7 @@ static void root_motion_update(void) {
     const nt_skeletal_time_span_t span = nt_skeletal_advance_span(s_rm_scene.time, clip->duration, signed_dt, s_rm_scene.loop);
     s_rm_scene.time = span.cur;
     s_rm_scene.last_cycles = span.cycles;
-    const uint32_t rm_count = (clip->root_samples != NULL) ? clip->sample_count : 0U;
-    s_rm_scene.last_delta = nt_skeletal_root_motion_delta(clip->root_samples, rm_count, &span);
+    s_rm_scene.last_delta = nt_skeletal_root_motion_delta(clip->root_samples, clip->sample_count, &span);
     if (s_rm_scene.apply_delta && clip->root_samples != NULL) {
         s_rm_scene.world = rm_rigid_mul(s_rm_scene.world, s_rm_scene.last_delta);
         rm_push_trail(s_rm_scene.world.t);

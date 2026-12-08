@@ -303,9 +303,15 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
     w = clip_encode_ranges(clip, clip->n_s, stride, ((size_t)3U * clip->n_t) + ((size_t)4U * clip->n_q), s_range, w);
     w = clip_encode_quats(clip, q_bits, stride, w);
     if (has_root) {
-        const size_t root_bytes = (size_t)clip->sample_count * sizeof(nt_skeletal_rigid_t);
-        memcpy(w, clip->root_samples, root_bytes);
-        w += root_bytes;
+        /* Write canonical +0.0F bits for R(0) = I so -0.0F from callers cannot alter the pack hash. */
+        const nt_skeletal_rigid_t canonical_r0 = {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
+        memcpy(w, &canonical_r0, sizeof(canonical_r0));
+        w += sizeof(canonical_r0);
+        if (clip->sample_count > 1U) {
+            const size_t rest_bytes = (size_t)(clip->sample_count - 1U) * sizeof(nt_skeletal_rigid_t);
+            memcpy(w, &clip->root_samples[1], rest_bytes);
+            w += rest_bytes;
+        }
     }
     if (clip->event_count != 0) {
         const size_t event_bytes = (size_t)clip->event_count * sizeof(nt_skeletal_event_t);

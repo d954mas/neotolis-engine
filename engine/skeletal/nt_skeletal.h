@@ -369,15 +369,17 @@ nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, d
 
 /* Evaluates R(time) over samples[0..sample_count) on [0, duration] with exact
  * copies at grid samples and T lerp + shortest-path Q nlerp between them.
- * Returns identity when samples == NULL (asserts sample_count == 0); otherwise
- * asserts sample_count >= 2, finite duration > 0, finite inv_step, and time in
- * [0, duration]. */
+ * Returns identity immediately when samples == NULL (ignoring sample_count, so
+ * callers may pass clip->root_samples and clip->sample_count directly);
+ * otherwise asserts sample_count >= 2, finite duration > 0, finite inv_step,
+ * and time in [0, duration]. */
 nt_skeletal_rigid_t nt_skeletal_root_motion_sample(const nt_skeletal_rigid_t *samples, uint32_t sample_count, double duration, double time);
 
 /* Local-frame SE(3) root-motion delta over span: inverse(R(prev)) * C^k * R(cur),
- * where C = samples[sample_count - 1]. Returns exact identity when samples == NULL
- * or the span is empty (prev == cur && cycles == 0); otherwise asserts
- * sample_count >= 2, span->duration > 0, and finite inv_step. */
+ * where C = samples[sample_count - 1]. Returns exact identity immediately when
+ * samples == NULL (ignoring sample_count) or the span is empty
+ * (prev == cur && cycles == 0); otherwise asserts sample_count >= 2,
+ * span->duration > 0, and finite inv_step. */
 nt_skeletal_rigid_t nt_skeletal_root_motion_delta(const nt_skeletal_rigid_t *samples, uint32_t sample_count, const nt_skeletal_time_span_t *span);
 
 /* One crossed event yielded by nt_skeletal_events_next. */
@@ -388,7 +390,7 @@ typedef struct {
     double unwrapped_time; /* cycle * duration + (double)events[index].time */
 } nt_skeletal_event_hit_t;
 
-/* Stack-allocated pull iterator over a sorted event array (56 bytes).
+/* Stack-allocated pull iterator over a sorted event array (48 bytes).
  * Borrows `events` for the lifetime of iteration; caller frees nothing. */
 typedef struct {
     double duration;
@@ -396,16 +398,13 @@ typedef struct {
     int64_t end_cycle;
     const nt_skeletal_event_t *events;
     uint32_t event_count;
-    uint32_t seam_start;
-    uint32_t end_bound;
-    uint32_t cursor;
-    uint32_t slice_end;
-    int8_t dir;    /* +1 forward, -1 reverse, 0 done */
-    uint8_t flags; /* internal reverse-seam state */
+    uint32_t cursor;    /* forward: next idx in [0, N); reverse: 1 + next idx in (0, N] */
+    uint32_t end_index; /* exclusive stop index at end_cycle */
+    int8_t dir;         /* +1 forward, -1 reverse, 0 done */
 } nt_skeletal_event_iter_t;
 
 #ifndef __cplusplus
-_Static_assert(sizeof(nt_skeletal_event_iter_t) == 56, "nt_skeletal_event_iter_t stays 56 bytes");
+_Static_assert(sizeof(nt_skeletal_event_iter_t) == 48, "nt_skeletal_event_iter_t stays 48 bytes");
 #endif
 
 /* Begins traversing sorted events across span: forward (prev, cur], reverse

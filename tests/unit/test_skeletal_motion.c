@@ -246,10 +246,12 @@ void test_root_motion_curved_cycle_multiwrap_reverse_and_fps_invariance(void) {
     build_curved_rm(samples);
     const double dur = 1.0;
 
-    /* NULL / stationary / zero-duration fast paths return bit-exact identity. */
+    /* NULL (with either 0 or nonzero pose sample_count) / stationary / zero-duration fast paths return bit-exact identity. */
     const nt_skeletal_time_span_t s_step = nt_skeletal_advance_span(0.2, dur, 0.3, true);
     assert_rigid_exact_identity(nt_skeletal_root_motion_delta(NULL, 0U, &s_step));
+    assert_rigid_exact_identity(nt_skeletal_root_motion_delta(NULL, 11U, &s_step));
     assert_rigid_exact_identity(nt_skeletal_root_motion_sample(NULL, 0U, dur, 0.5));
+    assert_rigid_exact_identity(nt_skeletal_root_motion_sample(NULL, 11U, dur, 0.5));
     const nt_skeletal_time_span_t s_zero = nt_skeletal_advance_span(0.37, dur, 0.0, true);
     assert_rigid_exact_identity(nt_skeletal_root_motion_delta(samples, 11U, &s_zero));
     const nt_skeletal_time_span_t s_empty_zero_dur = nt_skeletal_advance_span(0.0, 0.0, 0.0, false);
@@ -609,14 +611,12 @@ void test_motion_invalid_args_assert(void) {
         {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
         {.t = {1.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
     };
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(NULL, 1U, 1.0, 0.5));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(two, 1U, 1.0, 0.5));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(two, 2U, 1.0, -0.1));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(two, 2U, 1.0, 1.1));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(two, 2U, 1e-320, 0.0)); /* non-finite inv_step */
 
     const nt_skeletal_time_span_t sp = nt_skeletal_advance_span(0.0, 1.0, 0.5, true);
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_delta(NULL, 2U, &sp));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_delta(two, 1U, &sp));
 
     /* Unconditional events_begin preconditions. */

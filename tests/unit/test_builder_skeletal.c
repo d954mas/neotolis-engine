@@ -704,6 +704,25 @@ void test_encode_clip_root_samples_events_wire_and_asserts(void) {
     clip.events = k_unsorted;
     clip.event_count = 2U;
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "sorted ascending");
+
+    /* -0.0F in R(0) (e.g. from conjugating identity quat) must encode bit-identically to +0.0F. */
+    fixture_clip(&clip);
+    clip.root_samples = k_rm;
+    uint8_t *pos_buf = NULL;
+    uint32_t pos_size = 0;
+    nt_builder_encode_clip(&clip, CLIP_Q_BITS, &pos_buf, &pos_size);
+
+    nt_skeletal_rigid_t neg_zero_rm[CLIP_SAMPLES];
+    memcpy(neg_zero_rm, k_rm, sizeof(neg_zero_rm));
+    neg_zero_rm[0] = (nt_skeletal_rigid_t){.t = {-0.0F, -0.0F, -0.0F}, .q = {-0.0F, -0.0F, -0.0F, 1.0F}};
+    clip.root_samples = neg_zero_rm;
+    uint8_t *neg_buf = NULL;
+    uint32_t neg_size = 0;
+    nt_builder_encode_clip(&clip, CLIP_Q_BITS, &neg_buf, &neg_size);
+    TEST_ASSERT_EQUAL_UINT32(pos_size, neg_size);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(pos_buf, neg_buf, pos_size);
+    free(pos_buf);
+    free(neg_buf);
 }
 // #endregion
 
