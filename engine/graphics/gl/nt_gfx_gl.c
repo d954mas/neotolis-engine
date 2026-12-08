@@ -2338,53 +2338,48 @@ static uint64_t stored_level_bytes(nt_texture_format_t format, uint32_t width, u
     return nt_texture_level_bytes(format, width, height);
 }
 
-uint64_t nt_gfx_backend_texture_read_bytes(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels) {
+#if !defined(NT_PLATFORM_WEB)
+/* Stored bytes of every level of the bound texture; 0 when a driver that decompressed on upload (ETC2, ASTC on
+ * desktop) no longer holds the blocks, whose size query would be an error. */
+static uint64_t bound_stored_bytes(nt_texture_format_t format, bool compressed, uint16_t width, uint16_t height, uint8_t levels) {
     uint64_t bytes = 0;
-#if defined(NT_PLATFORM_WEB)
-    (void)slot;
-    const uint32_t texel = web_read_texel_bytes(format);
-    for (uint8_t level = 0; level < levels && texel != 0; level++) {
-        bytes += (uint64_t)nt_texture_level_extent(width, level) * nt_texture_level_extent(height, level) * texel;
-    }
-#else
-    const nt_gfx_gl_fmt_t gl = nt_gfx_gl_texture_format(format);
-    const GLenum unit = s_gl_cache.active_texture_unit;
-    if (gl.compressed) {
-        nt_gfx_gl_bind_texture_for_upload(s_texture_gl[slot]);
-    }
     for (uint8_t level = 0; level < levels; level++) {
         const uint64_t level_bytes = stored_level_bytes(format, nt_texture_level_extent(width, level), nt_texture_level_extent(height, level));
-        if (gl.compressed) {
-            /* A driver that decompressed on upload (ETC2, ASTC on desktop) no longer holds the blocks; its size
-             * query would be an error. */
-            GLint compressed = 0;
+        if (compressed) {
+            GLint kept = 0;
             GLint size = 0;
-            NT_GL(glGetTexLevelParameteriv, GL_TEXTURE_2D, (GLint)level, GL_TEXTURE_COMPRESSED, &compressed);
-            if (compressed == GL_TRUE) {
+            NT_GL(glGetTexLevelParameteriv, GL_TEXTURE_2D, (GLint)level, GL_TEXTURE_COMPRESSED, &kept);
+            if (kept == GL_TRUE) {
                 NT_GL(glGetTexLevelParameteriv, GL_TEXTURE_2D, (GLint)level, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
             }
             if ((uint64_t)size != level_bytes) {
-                bytes = 0;
-                break;
+                return 0;
             }
         }
         bytes += level_bytes;
     }
-    give_back_unit(unit);
-#endif
     return bytes;
 }
+#endif
 
-uint32_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, void *out) {
+nt_gfx_content_status_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, void *out, uint64_t room, uint32_t *bytes) {
     NT_ASSERT(slot != 0 && slot <= s_init_desc.max_textures && s_texture_gl[slot] != 0 && "read_texture: requires a live record");
     uint8_t *at = (uint8_t *)out;
+    uint64_t need = 0;
     nt_gfx_gl_drain_errors();
 #if defined(NT_PLATFORM_WEB)
+    const uint32_t texel = web_read_texel_bytes(format);
+    for (uint8_t level = 0; level < levels; level++) { /* the read layout, narrowed in place to the stored one */
+        need += (uint64_t)nt_texture_level_extent(width, level) * nt_texture_level_extent(height, level) * texel;
+    }
+    if (need == 0 || need > room) {
+        return need == 0 ? NT_GFX_CONTENT_UNSUPPORTED : NT_GFX_CONTENT_BUDGET;
+    }
     GLuint fbo = 0; /* one per read: reads are rare, and a kept one would need a life across context loss */
     NT_GL_GEN(glGenFramebuffers, 1, &fbo);
     if (fbo == 0) {
         assert_name_failed_on_loss("glGenFramebuffers content", NULL);
-        return 0;
+        return NT_GFX_CONTENT_LOST;
     }
     const bool integer = format == NT_TEXTURE_FORMAT_RG16UI; /* RGBA rows: the default pack alignment holds */
     const GLenum type = format == NT_TEXTURE_FORMAT_RGBA16F || format == NT_TEXTURE_FORMAT_RGBA32F ? GL_FLOAT : GL_UNSIGNED_BYTE;
@@ -2402,8 +2397,13 @@ uint32_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, 
 #else
     const nt_gfx_gl_fmt_t gl = nt_gfx_gl_texture_format(format);
     const GLenum unit = s_gl_cache.active_texture_unit;
-    NT_GL(glPixelStorei, GL_PACK_ALIGNMENT, 1);
     nt_gfx_gl_bind_texture_for_upload(s_texture_gl[slot]);
+    need = bound_stored_bytes(format, gl.compressed, width, height, levels);
+    if (need == 0 || need > room) {
+        give_back_unit(unit);
+        return need == 0 ? NT_GFX_CONTENT_UNSUPPORTED : NT_GFX_CONTENT_BUDGET;
+    }
+    NT_GL(glPixelStorei, GL_PACK_ALIGNMENT, 1); /* every pack read sets the alignment it needs */
     for (uint8_t level = 0; level < levels; level++) {
         const uint32_t w = nt_texture_level_extent(width, level);
         const uint32_t h = nt_texture_level_extent(height, level);
@@ -2415,9 +2415,12 @@ uint32_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, 
         at += stored_level_bytes(format, w, h);
     }
     give_back_unit(unit);
-    NT_GL(glPixelStorei, GL_PACK_ALIGNMENT, 4);
 #endif
-    return gl_read_ok() ? (uint32_t)(at - (uint8_t *)out) : 0U;
+    if (!gl_read_ok()) {
+        return NT_GFX_CONTENT_LOST;
+    }
+    *bytes = (uint32_t)(at - (uint8_t *)out);
+    return NT_GFX_CONTENT_CAPTURED;
 }
 
 bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out) {

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 type ContentsHooks = {
   ready: boolean;
@@ -15,26 +15,32 @@ const SLOT = {
   depth_pass_end: 9, half_pass_end: 10, vertex_buffer: 11, index_buffer: 12, window_pass_end: 13, same_pixels: 14, rgba8_pass_end: 15,
 };
 const UNSUPPORTED = -3;
+const NOT_READY = 0x80000000;
+const NO_CAPTURE = 0x40000000;
 
-test('replay-frame contents narrow WebGL2 reads exactly and leave the next frame unchanged', async ({ page }) => {
-  test.setTimeout(120_000);
-  const errors: string[] = [];
+/* Loads the app and polls the probe until its programs link; skips a build without capture. Page errors land in errors. */
+async function runProbe(page: Page, name: 'contents_probe' | 'contents_lost_probe', errors: string[]): Promise<number> {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
   await page.waitForFunction(() => {
     const hooks = (window as unknown as { __nt?: ContentsHooks }).__nt;
     return hooks?.ready && hooks.programs_ready();
   });
-  const NOT_READY = 0x80000000;
-  const NO_CAPTURE = 0x40000000;
   const probe = () =>
-    page.evaluate(() => {
-      const fn = (window as unknown as { __nt?: ContentsHooks }).__nt?.contents_probe;
+    page.evaluate(n => {
+      const fn = (window as unknown as { __nt?: ContentsHooks }).__nt?.[n];
       return fn ? fn() >>> 0 : -1;
-    });
-  let sampled = NOT_READY;
-  await expect.poll(async () => (sampled = await probe())).not.toBe(NOT_READY);
-  test.skip(sampled === NO_CAPTURE, 'a build without capture records no contents');
+    }, name);
+  let result = NOT_READY;
+  await expect.poll(async () => (result = await probe())).not.toBe(NOT_READY);
+  test.skip(result === NO_CAPTURE, 'a build without capture records no contents');
+  return result;
+}
+
+test('replay-frame contents narrow WebGL2 reads exactly and leave the next frame unchanged', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  const sampled = await runProbe(page, 'contents_probe', errors);
   expect(sampled).toBeGreaterThanOrEqual(8); /* -1: the probe hook is missing */
   const v = await page.evaluate(count => {
     const hooks = (window as unknown as { __nt: ContentsHooks }).__nt;
@@ -67,22 +73,7 @@ test('replay-frame contents narrow WebGL2 reads exactly and leave the next frame
 test('a context lost before the replay frame executes reports LOST, not zeros', async ({ page }) => {
   test.setTimeout(60_000);
   const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/');
-  await page.waitForFunction(() => {
-    const hooks = (window as unknown as { __nt?: ContentsHooks }).__nt;
-    return hooks?.ready && hooks.programs_ready();
-  });
-  const NOT_READY = 0x80000000;
-  const NO_CAPTURE = 0x40000000;
-  const probe = () =>
-    page.evaluate(() => {
-      const fn = (window as unknown as { __nt?: ContentsHooks }).__nt?.contents_lost_probe;
-      return fn ? fn() >>> 0 : -1;
-    });
-  let result = NOT_READY;
-  await expect.poll(async () => (result = await probe())).not.toBe(NOT_READY);
-  test.skip(result === NO_CAPTURE, 'a build without capture records no contents');
+  const result = await runProbe(page, 'contents_lost_probe', errors);
   const LOST = 5;
   expect(result & 0xff, 'the sampled texture').toBe(LOST);
   expect(result >>> 8, 'the window at its pass end').toBe(LOST);

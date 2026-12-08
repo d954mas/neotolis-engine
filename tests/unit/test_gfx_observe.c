@@ -488,7 +488,7 @@ static void test_clear_copies_requests_and_skips_known_loss(void) {
     nt_gfx_fake_set_context_lost(true);
     record_next_frame();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_clear(NULL);
+    nt_gfx_clear(&(nt_clear_desc_t){.color = true});
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     nt_gfx_begin_frame();

@@ -1425,8 +1425,8 @@ start, so a document says what it holds and what it lacks.
   GL upload type: DEPTH16 as `uint16`, DEPTH24 as normalized `uint32` (`GL_UNSIGNED_INT`), DEPTH32F
   as `float`. A buffer's payload is the whole buffer (frame storage: its `[0, used)`); its definition names the size, as a texture's
   names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
-  channel; on web the resolved image of a multisampled canvas) at the window framebuffer's extent,
-  which the frame's initial backend state holds. Window depth is not recorded.
+  channel; on web the resolved image of a multisampled canvas), rows bottom-up like a texture's, at
+  the window framebuffer's extent when the stream executes. Window depth is not recorded.
 - **Statuses.** `CAPTURED` holds the bytes. `SKIPPED_CLEARED` is the stream-start rule above.
   `UNSUPPORTED`: the platform cannot read the format exactly, or the window has no pixels.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
@@ -1446,7 +1446,7 @@ start, so a document says what it holds and what it lacks.
 - **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
   not read again; each run starts empty. `update_texture` and `update_buffer` invalidate it; so
   does every executed pass for its attachments, until a later successful read renews them: that
-  pass's own end read when it does not discard, or a later frame's stream-start read; the begin_frame that takes a context loss drops every entry; a texture
+  pass's own end read when it does not discard, or a later frame's stream-start read. A context loss needs no reset: its objects are husks, which no stream reads; a texture
   made in a freed slot is another handle. Pass ends
   always read the device. Equal bytes are stored once by the run's content-addressed payload, so
   a static scene stores each pass result once.

@@ -74,7 +74,7 @@ static uint64_t definition_bytes(const nt_gfx_event_t *e) {
 
 const char *fi_node_name(fi_node_t node) {
     static const char *const k_names[FI_NODE_COUNT] = {
-        "begin_frame: inherited state, finished links", "inherited state (snapshot)", "finished program links", "game calls", "end_frame: frame storage upload", "after end_frame", "frame"};
+        "begin_frame: inherited state, finished links", "inherited state (snapshot)", "finished program links", "game calls", "end_frame: contents, frame storage, stream", "after end_frame", "frame"};
     return k_names[node];
 }
 

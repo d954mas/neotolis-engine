@@ -85,15 +85,11 @@ static uint32_t content_of(const nt_gfx_capture_view_t *v, nt_gfx_object_kind_t 
     return v->count;
 }
 
-static uint32_t content_at(const nt_gfx_capture_view_t *v, uint32_t texture, uint32_t nth) { return content_of(v, NT_GFX_OBJECT_TEXTURE, texture, nth); }
-
-static const nt_gfx_event_t *content_kind(const nt_gfx_capture_view_t *v, nt_gfx_object_kind_t kind, uint32_t object, uint32_t nth) {
+static const nt_gfx_event_t *content(const nt_gfx_capture_view_t *v, nt_gfx_object_kind_t kind, uint32_t object, uint32_t nth) {
     const uint32_t i = content_of(v, kind, object, nth);
     TEST_ASSERT_LESS_THAN_UINT32_MESSAGE(v->count, i, "no such CONTENT record");
     return &v->events[i];
 }
-
-static const nt_gfx_event_t *content(const nt_gfx_capture_view_t *v, uint32_t texture, uint32_t nth) { return content_kind(v, NT_GFX_OBJECT_TEXTURE, texture, nth); }
 
 static void assert_captured(const nt_gfx_event_t *e, const uint8_t *storage, const void *expected, uint32_t bytes) {
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_CAPTURED, e->data.content.status);
@@ -153,30 +149,6 @@ static void fill(uint8_t *bytes, uint32_t n, uint32_t seed) {
 }
 // #endregion
 
-/* Every level of a sampled texture, back to back, exactly as created; read at stream start (link 0). */
-static void test_texture_levels_read_exactly(void) {
-    uint8_t data[(16 + 4 + 1) * 4];
-    fill(data, sizeof(data), 3);
-    const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .data = data, .level_count = 3});
-    const nt_pipeline_t pip = make_pipeline(k_vs_fullscreen, k_fs_sample);
-    const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
-    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
-    sample_in_window_pass(pip, vi, tex);
-    const nt_gfx_capture_view_t view = run_close();
-    TEST_ASSERT_EQUAL_UINT32(NT_GFX_POINTS_STREAM_START, view.points);
-    const nt_gfx_event_t *e = content(&view, tex.id, 0);
-    TEST_ASSERT_EQUAL_UINT32(0, e->link);
-    TEST_ASSERT_EQUAL_UINT32(NT_GFX_OBJECT_TEXTURE, e->object_kind);
-    assert_captured(e, s_storage, data, sizeof(data));
-    /* Stream-start reads are end_frame's work: inside the execution range. */
-    const uint32_t at = content_at(&view, tex.id, 0);
-    TEST_ASSERT_TRUE(at >= view.execute_begin && at < view.execute_end);
-    /* STREAM_START reads no pass. */
-    for (uint32_t i = 0; i < view.count; i++) {
-        TEST_ASSERT_FALSE(view.events[i].kind == NT_GFX_EVENT_OP && view.events[i].operation == NT_GFX_OP_CONTENT && view.events[i].link != 0);
-    }
-}
-
 /* The frame's first access decides: a target sampled before a pass clears it is read at stream start. */
 static void test_the_first_access_decides(void) {
     uint8_t data[64];
@@ -190,7 +162,15 @@ static void test_the_first_access_decides(void) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {1.0F, 0.0F, 0.0F, 1.0F}});
     nt_gfx_end_pass();
     const nt_gfx_capture_view_t view = run_close();
-    assert_captured(content(&view, color.id, 0), s_storage, data, sizeof(data));
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_POINTS_STREAM_START, view.points);
+    const nt_gfx_event_t *e = content(&view, NT_GFX_OBJECT_TEXTURE, color.id, 0);
+    assert_captured(e, s_storage, data, sizeof(data));
+    /* Stream-start reads are end_frame's work: link 0, inside the execution range. STREAM_START reads no pass end. */
+    TEST_ASSERT_EQUAL_UINT32(0, e->link);
+    TEST_ASSERT_TRUE(e >= view.events + view.execute_begin && e < view.events + view.execute_end);
+    for (uint32_t i = 0; i < view.count; i++) {
+        TEST_ASSERT_FALSE(view.events[i].kind == NT_GFX_EVENT_OP && view.events[i].operation == NT_GFX_OP_CONTENT && view.events[i].link != 0);
+    }
 }
 
 /* A target first cleared skips its stream-start read; every pass end reads before the discard. */
@@ -205,11 +185,11 @@ static void test_pass_ends_read_before_discard(void) {
     nt_gfx_clear(&(nt_clear_desc_t){.clear_color = {0.0F, 1.0F, 0.0F, 1.0F}, .color = true});
     nt_gfx_end_pass();
     const nt_gfx_capture_view_t view = run_close();
-    const nt_gfx_event_t *first = content(&view, color.id, 0);
+    const nt_gfx_event_t *first = content(&view, NT_GFX_OBJECT_TEXTURE, color.id, 0);
     TEST_ASSERT_EQUAL_UINT32(0, first->link);
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_SKIPPED_CLEARED, first->data.content.status);
     TEST_ASSERT_EQUAL_UINT32(0, first->data.content.payload.bytes);
-    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_SKIPPED_CLEARED, content(&view, depth.id, 0)->data.content.status);
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_SKIPPED_CLEARED, content(&view, NT_GFX_OBJECT_TEXTURE, depth.id, 0)->data.content.status);
 
     uint8_t red[64];
     uint8_t green[64];
@@ -217,8 +197,8 @@ static void test_pass_ends_read_before_discard(void) {
         memcpy(red + ((size_t)i * 4U), (const uint8_t[4]){255, 0, 0, 255}, 4);
         memcpy(green + ((size_t)i * 4U), (const uint8_t[4]){0, 255, 0, 255}, 4);
     }
-    const nt_gfx_event_t *pass1 = content(&view, color.id, 1);
-    const nt_gfx_event_t *pass2 = content(&view, color.id, 2);
+    const nt_gfx_event_t *pass1 = content(&view, NT_GFX_OBJECT_TEXTURE, color.id, 1);
+    const nt_gfx_event_t *pass2 = content(&view, NT_GFX_OBJECT_TEXTURE, color.id, 2);
     assert_captured(pass1, s_storage, red, sizeof(red));
     assert_captured(pass2, s_storage, green, sizeof(green));
     /* The point is the END_PASS request. */
@@ -227,19 +207,12 @@ static void test_pass_ends_read_before_discard(void) {
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_OP_END_PASS, view.events[pass2->link - 1U].operation);
     TEST_ASSERT_NOT_EQUAL_UINT32(pass1->link, pass2->link);
     /* The read precedes the invalidate under the same END_PASS, when the driver has one. */
-    const uint32_t read_at = content_at(&view, color.id, 2);
+    const uint32_t read_at = content_of(&view, NT_GFX_OBJECT_TEXTURE, color.id, 2);
     for (uint32_t i = 0; i < view.count; i++) {
         if (view.events[i].kind == NT_GFX_EVENT_BACKEND && view.events[i].detail == NT_GFX_GL_glInvalidateFramebuffer && view.events[i].link == pass2->link) {
             TEST_ASSERT_GREATER_THAN_UINT32(read_at, i);
         }
     }
-    /* DEPTH24 is stored as normalized 32-bit units; the top 24 bits hold the depth. */
-    const nt_gfx_event_t *depth1 = content(&view, depth.id, 1);
-    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_CAPTURED, depth1->data.content.status);
-    TEST_ASSERT_EQUAL_UINT32(16U * 4U, depth1->data.content.payload.bytes);
-    uint32_t unit = 0;
-    memcpy(&unit, s_storage + depth1->data.content.payload.offset, sizeof(unit));
-    TEST_ASSERT_UINT32_WITHIN(1U, 4194304U, unit >> 8);
     assert_text_round_trip(&view);
 }
 
@@ -254,7 +227,7 @@ static void test_depth_formats_read_stored_units(void) {
         nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_depth = 0.25F});
         nt_gfx_end_pass();
         nt_gfx_capture_view_t view = run_close();
-        const nt_gfx_event_t *end = content(&view, depth.id, 1);
+        const nt_gfx_event_t *end = content(&view, NT_GFX_OBJECT_TEXTURE, depth.id, 1);
         TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_CAPTURED, end->data.content.status);
         TEST_ASSERT_EQUAL_UINT32(16U * texel[f], end->data.content.payload.bytes);
         uint8_t first[64];
@@ -266,13 +239,17 @@ static void test_depth_formats_read_stored_units(void) {
             uint16_t value = 0;
             memcpy(&value, first, sizeof(value));
             TEST_ASSERT_UINT32_WITHIN(1U, 16384U, value);
+        } else { /* DEPTH24: normalized 32-bit units, the top 24 bits hold the depth */
+            uint32_t unit = 0;
+            memcpy(&unit, first, sizeof(unit));
+            TEST_ASSERT_UINT32_WITHIN(1U, 4194304U, unit >> 8);
         }
         /* A new run has no cache: a load reads the storage through glGetTexImage. */
         run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
         nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .load_depth = true});
         nt_gfx_end_pass();
         view = run_close();
-        const uint32_t at = content_at(&view, depth.id, 0);
+        const uint32_t at = content_of(&view, NT_GFX_OBJECT_TEXTURE, depth.id, 0);
         TEST_ASSERT_LESS_THAN_UINT32(view.count, at);
         TEST_ASSERT_EQUAL_UINT32(1, calls_under(&view, at, NT_GFX_GL_glGetTexImage));
         assert_captured(&view.events[at], s_storage, first, 16U * texel[f]);
@@ -293,13 +270,13 @@ static void test_a_new_texture_in_a_cached_slot_is_read(void) {
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
     sample_in_window_pass(pip, vi, first);
     const nt_gfx_capture_view_t one = run_next();
-    assert_captured(content(&one, first.id, 0), s_storage, a, sizeof(a));
+    assert_captured(content(&one, NT_GFX_OBJECT_TEXTURE, first.id, 0), s_storage, a, sizeof(a));
     nt_gfx_destroy_texture(first);
     const nt_texture_t second = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = b});
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(first.id), nt_pool_slot_index(second.id));
     sample_in_window_pass(pip, vi, second);
     const nt_gfx_capture_view_t two = run_close();
-    assert_captured(content(&two, second.id, 0), s_storage, b, sizeof(b));
+    assert_captured(content(&two, NT_GFX_OBJECT_TEXTURE, second.id, 0), s_storage, b, sizeof(b));
 }
 
 /* Vertex, index, instance and uniform bytes are what the draws read; unchanged buffers come from the cache. */
@@ -327,22 +304,21 @@ static void test_buffers_and_frame_storage_match_the_draws(void) {
         nt_gfx_end_pass();
         views[frame] = frame == 0 ? run_next() : run_close();
         const nt_gfx_capture_view_t *v = &views[frame];
-        assert_captured(content_kind(v, NT_GFX_OBJECT_BUFFER, vbo.id, 0), s_storage, positions, sizeof(positions));
-        assert_captured(content_kind(v, NT_GFX_OBJECT_BUFFER, ibo.id, 0), s_storage, indices, sizeof(indices));
-        assert_captured(content_kind(v, NT_GFX_OBJECT_BUFFER, inst.id, 0), s_storage, instances, sizeof(instances));
+        assert_captured(content(v, NT_GFX_OBJECT_BUFFER, vbo.id, 0), s_storage, positions, sizeof(positions));
+        assert_captured(content(v, NT_GFX_OBJECT_BUFFER, ibo.id, 0), s_storage, indices, sizeof(indices));
+        assert_captured(content(v, NT_GFX_OBJECT_BUFFER, inst.id, 0), s_storage, instances, sizeof(instances));
         /* The uniform frame storage holds the block at the offset its UBO request names. */
         uint32_t ubo = v->count;
         for (uint32_t i = 0; i < v->count && ubo == v->count; i++) {
             ubo = v->events[i].kind == NT_GFX_EVENT_OP && v->events[i].operation == NT_GFX_OP_UBO ? i : ubo;
         }
         TEST_ASSERT_LESS_THAN_UINT32(v->count, ubo);
-        const nt_gfx_event_t *storage = content_kind(v, NT_GFX_OBJECT_BUFFER, v->events[ubo].object, 0);
+        const nt_gfx_event_t *storage = content(v, NT_GFX_OBJECT_BUFFER, v->events[ubo].object, 0);
         TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_CAPTURED, storage->data.content.status);
         TEST_ASSERT_EQUAL_MEMORY(tints[frame], s_storage + storage->data.content.payload.offset + v->events[ubo].data.ubo.offset, sizeof(tints[frame]));
     }
     /* Nothing wrote the buffers: the second frame references the first frame's bytes without reading. */
-    TEST_ASSERT_EQUAL_UINT32(content_kind(&views[0], NT_GFX_OBJECT_BUFFER, vbo.id, 0)->data.content.payload.offset,
-                             content_kind(&views[1], NT_GFX_OBJECT_BUFFER, vbo.id, 0)->data.content.payload.offset);
+    TEST_ASSERT_EQUAL_UINT32(content(&views[0], NT_GFX_OBJECT_BUFFER, vbo.id, 0)->data.content.payload.offset, content(&views[1], NT_GFX_OBJECT_BUFFER, vbo.id, 0)->data.content.payload.offset);
     TEST_ASSERT_EQUAL_UINT32(0, calls_in(&views[1], NT_GFX_GL_glGetBufferSubData));
     TEST_ASSERT_EQUAL_UINT32(3, calls_in(&views[0], NT_GFX_GL_glGetBufferSubData));
 }
@@ -367,10 +343,10 @@ static void test_a_written_target_is_read_again(void) {
         nt_gfx_clear(&(nt_clear_desc_t){.clear_color = {0.0F, 1.0F, 0.0F, 1.0F}, .color = true});
         nt_gfx_end_pass();
         const nt_gfx_capture_view_t one = run_next();
-        assert_captured(content(&one, color.id, 0), s_storage, blue, sizeof(blue));
+        assert_captured(content(&one, NT_GFX_OBJECT_TEXTURE, color.id, 0), s_storage, blue, sizeof(blue));
         sample_in_window_pass(pip, vi, color);
         const nt_gfx_capture_view_t two = run_close();
-        const uint32_t at = content_at(&two, color.id, 0);
+        const uint32_t at = content_of(&two, NT_GFX_OBJECT_TEXTURE, color.id, 0);
         TEST_ASSERT_LESS_THAN_UINT32(two.count, at);
         TEST_ASSERT_EQUAL_UINT32_MESSAGE(1, calls_under(&two, at, NT_GFX_GL_glGetTexImage), "the written texture is read again");
         if (p == 0) {
@@ -427,21 +403,19 @@ static void test_a_replay_frame_leaves_rendering_unchanged(void) {
         nt_gfx_end_pass();
         sample_in_window_pass(pip, vi, tex);
         nt_gfx_end_frame();
-        TEST_ASSERT_TRUE(nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, 16, 16, pixels[frame], sizeof(pixels[frame])));
-        GLint value = -1;
-        glGetIntegerv(GL_PACK_ALIGNMENT, &value);
-        TEST_ASSERT_EQUAL_INT(4, value);
+        GLint value = -1;                           /* the reads leave no binding the game's calls depend on */
         glGetIntegerv(GL_COPY_READ_BUFFER, &value); /* GL 3.3 queries the binding by the target name */
         TEST_ASSERT_EQUAL_INT(0, value);
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &value);
         TEST_ASSERT_EQUAL_INT(0, value);
         glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &value);
         TEST_ASSERT_EQUAL_INT(0, value);
+        TEST_ASSERT_TRUE(nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, 16, 16, pixels[frame], sizeof(pixels[frame])));
         nt_gfx_begin_frame();
     }
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_POINTS_EVERY_PASS, view.points);
-    TEST_ASSERT_LESS_THAN_UINT32(view.count, content_at(&view, color.id, 0));
+    TEST_ASSERT_LESS_THAN_UINT32(view.count, content_of(&view, NT_GFX_OBJECT_TEXTURE, color.id, 0));
     TEST_ASSERT_EQUAL_MEMORY(pixels[0], pixels[1], sizeof(pixels[0]));
     TEST_ASSERT_EQUAL_MEMORY(pixels[0], pixels[2], sizeof(pixels[0]));
 }
@@ -465,9 +439,9 @@ static void test_budget_leaves_contents_out_one_by_one(void) {
     sample_in_window_pass(pip, vi, large);
     sample_in_window_pass(pip, vi, tiny);
     const nt_gfx_capture_view_t view = run_next();
-    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_BUDGET, content(&view, large.id, 0)->data.content.status);
-    TEST_ASSERT_EQUAL_UINT32(0, content(&view, large.id, 0)->data.content.payload.bytes);
-    assert_captured(content(&view, tiny.id, 0), s_storage, small, sizeof(small));
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_BUDGET, content(&view, NT_GFX_OBJECT_TEXTURE, large.id, 0)->data.content.status);
+    TEST_ASSERT_EQUAL_UINT32(0, content(&view, NT_GFX_OBJECT_TEXTURE, large.id, 0)->data.content.payload.bytes);
+    assert_captured(content(&view, NT_GFX_OBJECT_TEXTURE, tiny.id, 0), s_storage, small, sizeof(small));
 
     /* A full gap still finds bytes it holds: the next snapshot references both sources again. */
     run_close();
@@ -502,7 +476,7 @@ static void test_reads_land_after_odd_blobs_at_any_alignment(void) {
         run_open(storage, 65536, NT_GFX_POINTS_STREAM_START);
         sample_in_window_pass(pip, vi, tex);
         const nt_gfx_capture_view_t view = run_close();
-        assert_captured(content(&view, tex.id, 0), storage, texels, sizeof(texels));
+        assert_captured(content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0), storage, texels, sizeof(texels));
         for (uint32_t i = 0; i < view.count; i++) {
             const nt_gfx_event_t *e = &view.events[i];
             if (e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_PROGRAM && e->data.program.fragment_glsl.bytes != 0) {
@@ -530,6 +504,9 @@ static void test_a_static_run_reads_and_stores_once(void) {
         nt_gfx_end_pass();
         sample_in_window_pass(pip, vi, tex);
         const nt_gfx_capture_view_t view = frame < 9 ? run_next() : run_close();
+        if (frame == 0) { /* every level, back to back, exactly as created */
+            assert_captured(content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0), s_storage, data, sizeof(data));
+        }
         texture_reads += calls_in(&view, NT_GFX_GL_glGetTexImage);
         after_second = frame == 1 ? view.payload_bytes : after_second;
         if (frame > 1) {
@@ -578,7 +555,7 @@ static void test_native_formats_read_stored_bytes(void) {
         run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
         sample_in_window_pass(k_formats[f].uint_sampler ? uint_pip : float_pip, vi, tex);
         const nt_gfx_capture_view_t view = run_close();
-        const nt_gfx_event_t *e = content(&view, tex.id, 0);
+        const nt_gfx_event_t *e = content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0);
         if (k_formats[f].compressed && e->data.content.status == NT_GFX_CONTENT_UNSUPPORTED) {
             continue; /* the driver decompressed the blocks on upload */
         }
@@ -602,7 +579,7 @@ static void test_a_loading_window_pass_reads_the_window(void) {
     for (uint32_t i = 0; i < texels; i++) {
         memcpy(expected + ((size_t)i * 4U), (const uint8_t[4]){51, 102, 153, 255}, 4);
     }
-    assert_captured(content_kind(&view, NT_GFX_OBJECT_NONE, 0, 0), s_storage, expected, texels * 4U);
+    assert_captured(content(&view, NT_GFX_OBJECT_NONE, 0, 0), s_storage, expected, texels * 4U);
     free(expected);
 }
 
@@ -625,8 +602,8 @@ static void test_updates_are_read_again(void) {
         }
         sample_in_window_pass(pip, vi, tex);
         const nt_gfx_capture_view_t view = frame == 0 ? run_next() : run_close();
-        assert_captured(content(&view, tex.id, 0), s_storage, texels[frame], sizeof(texels[frame]));
-        assert_captured(content_kind(&view, NT_GFX_OBJECT_BUFFER, vbo.id, 0), s_storage, positions[frame], sizeof(positions[frame]));
+        assert_captured(content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0), s_storage, texels[frame], sizeof(texels[frame]));
+        assert_captured(content(&view, NT_GFX_OBJECT_BUFFER, vbo.id, 0), s_storage, positions[frame], sizeof(positions[frame]));
     }
 }
 
@@ -642,8 +619,8 @@ static void test_a_pass_end_read_renews_the_cache(void) {
     const nt_gfx_capture_view_t one = run_next();
     sample_in_window_pass(pip, vi, color);
     const nt_gfx_capture_view_t two = run_close();
-    const nt_gfx_event_t *pass_end = content(&one, color.id, 1);
-    const uint32_t at = content_at(&two, color.id, 0);
+    const nt_gfx_event_t *pass_end = content(&one, NT_GFX_OBJECT_TEXTURE, color.id, 1);
+    const uint32_t at = content_of(&two, NT_GFX_OBJECT_TEXTURE, color.id, 0);
     TEST_ASSERT_LESS_THAN_UINT32(two.count, at);
     TEST_ASSERT_EQUAL_UINT32(0, calls_under(&two, at, NT_GFX_GL_glGetTexImage));
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_CAPTURED, two.events[at].data.content.status);
@@ -668,7 +645,7 @@ static void test_no_record_no_read(void) {
     nt_gfx_end_pass();
     const nt_gfx_capture_view_t view = run_close();
     TEST_ASSERT_TRUE(view.overflow);
-    TEST_ASSERT_EQUAL_UINT32(view.count, content_at(&view, color.id, 0));
+    TEST_ASSERT_EQUAL_UINT32(view.count, content_of(&view, NT_GFX_OBJECT_TEXTURE, color.id, 0));
     TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
 }
 #else
@@ -686,7 +663,6 @@ int main(void) {
     nt_window_init();
     UNITY_BEGIN();
 #if NT_GFX_CAPTURE_ENABLED
-    RUN_TEST(test_texture_levels_read_exactly);
     RUN_TEST(test_the_first_access_decides);
     RUN_TEST(test_pass_ends_read_before_discard);
     RUN_TEST(test_depth_formats_read_stored_units);

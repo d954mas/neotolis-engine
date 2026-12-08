@@ -20,7 +20,7 @@ typedef enum {
     FI_NODE_SNAPSHOT,      /* inherited state recorded by the begin_frame that opens the frame */
     FI_NODE_PROGRAM_LINKS, /* links that begin_frame finished */
     FI_NODE_CALLS,
-    FI_NODE_END_FRAME, /* frame storage uploads, then the command stream execution */
+    FI_NODE_END_FRAME, /* a replay frame's stream-start contents, frame storage uploads, then the command stream execution */
     FI_NODE_AFTER,
     FI_NODE_FRAME, /* the root: every phase sits under it, so one fold folds the frame */
     FI_NODE_COUNT,

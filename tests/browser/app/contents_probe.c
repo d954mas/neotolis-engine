@@ -152,24 +152,6 @@ static void scene_make(scene_t *s) {
         &(nt_vertex_input_desc_t){.layout = {.attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 2}}, .attr_count = 1, .stride = 8}, .vertex_buffer = s->vbo, .index_buffer = s->ibo});
 }
 
-static void scene_destroy(scene_t *s) {
-    nt_gfx_destroy_vertex_input(s->mesh_vi);
-    nt_gfx_destroy_vertex_input(s->empty_vi);
-    nt_gfx_destroy_buffer(s->vbo);
-    nt_gfx_destroy_buffer(s->ibo);
-    nt_gfx_destroy_render_target(s->rt_depth);
-    nt_gfx_destroy_texture(s->depth);
-    if (s->rt16f.id != 0) {
-        nt_gfx_destroy_render_target(s->rt16f);
-        nt_gfx_destroy_texture(s->color16f);
-    }
-    nt_gfx_destroy_render_target(s->rt8);
-    nt_gfx_destroy_texture(s->color8);
-    for (uint32_t i = 0; i < s->sampled_count; i++) {
-        nt_gfx_destroy_texture(s->sampled[i].texture);
-    }
-}
-
 /* One frame's passes: cleared targets (RGBA16F only with the float render cap), then the window samples every texture and draws the mesh. */
 static void scene_draw(const scene_t *s) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s->rt8, .clear_color = {64.0F / 255.0F, 128.0F / 255.0F, 191.0F / 255.0F, 1.0F}});
@@ -205,17 +187,14 @@ static const nt_gfx_event_t *content(const nt_gfx_capture_view_t *v, nt_gfx_obje
     return NULL;
 }
 
-/* 1 when CAPTURED with exactly the expected bytes; -status otherwise; -100 for no record; -200 when only the size is
- * checked and differs; -300 - n for n bytes; -10000 - 1000 * i - value for the first differing byte i. */
+/* 1 when CAPTURED with exactly the expected bytes; -status otherwise; -100 for no record; -300 - n for n bytes;
+ * -10000 - 1000 * i - value for the first differing byte i. */
 static double verdict(const nt_gfx_event_t *e, const void *expected, uint32_t bytes) {
     if (e == NULL) {
         return -100.0;
     }
     if (e->data.content.status != NT_GFX_CONTENT_CAPTURED) {
         return -(double)e->data.content.status;
-    }
-    if (expected == NULL) {
-        return e->data.content.payload.bytes == bytes ? 1.0 : -200.0;
     }
     if (e->data.content.payload.bytes != bytes) {
         return -300.0 - e->data.content.payload.bytes;
@@ -331,9 +310,8 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_probe(void) {
         nt_gfx_end_frame();
         return CONTENTS_NOT_READY;
     }
-    static scene_t s_scene;
+    static scene_t s_scene; /* one probe per page: the spec polls only until the programs link */
     scene_t *s = &s_scene;
-    memset(s, 0, sizeof(*s));
     scene_make(s);
     /* The same frame before, during and after a replay frame. */
     const int w = (int)g_nt_window.fb_width;
@@ -357,9 +335,6 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_probe(void) {
     s_values[CONTENTS_SAME_PIXELS] = before && after && memcmp(pixels[0], pixels[1], size) == 0 ? 1.0 : -1.0;
     free(pixels[0]);
     free(pixels[1]);
-    nt_gfx_begin_frame();
-    scene_destroy(s);
-    nt_gfx_end_frame();
     return s->sampled_count;
 #endif
 }

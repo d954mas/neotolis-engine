@@ -10,13 +10,10 @@
 #if NT_GFX_CAPTURE_ENABLED
 void nt_gfx_backend_capture_initial_state(void) {}
 /* No GPU storage: textures read as UNSUPPORTED, buffers as zeros (tests of the fake check records, not bytes). */
-uint64_t nt_gfx_backend_texture_read_bytes(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels) {
-    (void)slot, (void)format, (void)width, (void)height, (void)levels;
-    return 0;
-}
-uint32_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, void *out) {
-    (void)slot, (void)format, (void)width, (void)height, (void)levels, (void)out;
-    return 0;
+// NOLINTNEXTLINE(readability-non-const-parameter) -- the backend contract writes bytes on CAPTURED
+nt_gfx_content_status_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, void *out, uint64_t room, uint32_t *bytes) {
+    (void)slot, (void)format, (void)width, (void)height, (void)levels, (void)out, (void)room, (void)bytes;
+    return NT_GFX_CONTENT_UNSUPPORTED;
 }
 bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out) {
     (void)slot;
