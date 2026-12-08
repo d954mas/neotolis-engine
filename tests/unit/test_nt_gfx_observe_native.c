@@ -355,7 +355,7 @@ static void test_frame_storage_upload_is_issued_before_the_replayed_draw(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){gl_Position=vec4(0.0);}"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "precision mediump float; out vec4 color; void main(){color=vec4(1.0);}"});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_request();
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
@@ -556,7 +556,7 @@ static void test_merged_draws_link_to_the_first_draw(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){gl_Position=vec4(0.0);}"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "precision mediump float; out vec4 color; void main(){color=vec4(1.0);}"});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     nt_vertex_input_t plain = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_vertex_input_t other = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
@@ -944,7 +944,7 @@ static void test_repeated_frames_separate_requests_from_issued_calls(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_source});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     const float block[16] = {0};

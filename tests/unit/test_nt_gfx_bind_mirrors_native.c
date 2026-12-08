@@ -85,7 +85,7 @@ static nt_pipeline_t make_red_pipeline(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
 }
 
@@ -116,7 +116,7 @@ static nt_pipeline_t make_pipeline_ex(const char *vs_src, const char *fs_src, bo
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_src});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
         .program = program,
         .depth_test = depth_test,
@@ -474,7 +474,7 @@ static nt_pipeline_t make_offset_pipeline(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_offset_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
 }
 
@@ -878,7 +878,7 @@ static void test_empty_vertex_input_draws_fullscreen(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vertexid_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
 
@@ -1493,7 +1493,7 @@ static void test_destroy_current_program_then_relink_reissues_use_program(void) 
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     nt_program_t prog_p = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog_p);
+    nt_test_gfx_link_wait(prog_p, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pip_p = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog_p});
     nt_vertex_input_t vi = make_vi(make_vbo(s_full), (nt_buffer_t){0});
 
@@ -1520,7 +1520,7 @@ static void test_destroy_current_program_then_relink_reissues_use_program(void) 
     TEST_ASSERT_EQUAL_INT(0, current_program);
 
     nt_program_t prog_q = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog_q);
+    nt_test_gfx_link_wait(prog_q, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pip_q = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog_q});
     TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip_q));
 

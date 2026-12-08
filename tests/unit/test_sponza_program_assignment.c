@@ -113,7 +113,7 @@ static void load_all_stages(void) {
 /* Assignment happens when a link starts; the link finishes at a later begin_frame. */
 static void wait_scene_links(void) {
     for (uint32_t type = 0; type < 3U; type++) {
-        nt_test_gfx_link_wait(s_programs[type].program);
+        nt_test_gfx_link_wait(s_programs[type].program, 0, 0);
     }
 }
 
@@ -219,7 +219,7 @@ static void test_shader_pairs_arrive_in_separate_steps(void) {
     nt_resource_step();
     link_programs();
     TEST_ASSERT_FALSE(nt_gfx_program_ready(nt_material_get_info(s_materials[0])->program));
-    nt_test_gfx_link_wait(nt_material_get_info(s_materials[0])->program);
+    nt_test_gfx_link_wait(nt_material_get_info(s_materials[0])->program, 0, 0);
     TEST_ASSERT_EQUAL_UINT32(0, nt_material_get_info(s_materials[1])->program.id);
     TEST_ASSERT_EQUAL_UINT32(0, nt_material_get_info(s_materials[2])->program.id);
     assert_idle_link();

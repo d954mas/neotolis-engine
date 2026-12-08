@@ -574,12 +574,6 @@ if(NOT EMSCRIPTEN)
     nt_setup_test_target(test_text_renderer_native)
     set_property(TEST test_text_renderer_native APPEND PROPERTY LABELS native)
 
-    # Real-GL tests open the nt_gfx_test_frame.h frames on the real window.
-    foreach(native_frame_test test_nt_gfx_basis_native test_nt_gfx_bind_mirrors_native test_nt_gfx_contents_native test_nt_gfx_frame_storage_native
-                              test_nt_gfx_observe_native test_nt_gfx_render_target_native test_sprite_renderer_native test_text_renderer_native)
-        target_compile_definitions(${native_frame_test} PRIVATE NT_TEST_FRAME_WINDOW)
-    endforeach()
-
     # --- Post-FX blur tests ---
     add_executable(test_nt_postfx_blur unit/test_nt_postfx_blur.c unit/test_helpers/nt_assert_trap.c)
     target_link_libraries(test_nt_postfx_blur PRIVATE nt_postfx_blur nt_gfx_fake nt_basisu_transcoder_stub nt_log_stub unity nt_meshwire_stub)
@@ -1070,7 +1064,7 @@ if(NOT EMSCRIPTEN)
         # (g_nt_gfx.last_frame draw_calls -> 0 for render.info; no font/material chain).
         if(NT_DEVAPI_GROUP_TIME)
             add_executable(test_devapi_time unit/test_devapi_time.c)
-            target_link_libraries(test_devapi_time PRIVATE nt_devapi_time nt_devapi cjson nt_window_stub nt_app_stub nt_gfx_fake nt_basisu_transcoder_stub nt_core nt_log_stub unity nt_meshwire_stub)
+            target_link_libraries(test_devapi_time PRIVATE nt_devapi_time nt_devapi cjson nt_app_stub nt_gfx_fake nt_basisu_transcoder_stub nt_core nt_log_stub unity nt_meshwire_stub)
             target_compile_definitions(test_devapi_time PRIVATE
                 _CRT_SECURE_NO_WARNINGS NT_DEVAPI_ENABLED=1
             )
@@ -1103,7 +1097,7 @@ if(NOT EMSCRIPTEN)
         if(NT_DEVAPI_GROUP_OBS)
             add_executable(test_devapi_obs unit/test_devapi_obs.c)
             target_link_libraries(test_devapi_obs PRIVATE
-                nt_devapi_obs nt_devapi cjson nt_window_stub nt_app_stub
+                nt_devapi_obs nt_devapi cjson nt_app_stub
                 nt_log_ring nt_metrics
                 nt_introspect nt_entity nt_transform_comp nt_drawable_comp nt_mesh_comp nt_material_comp nt_comp_storage
                 nt_material nt_pool nt_resource nt_math nt_shared
@@ -1123,7 +1117,7 @@ if(NOT EMSCRIPTEN)
         if(NT_DEVAPI_GROUP_ENTITY_WRITE)
             add_executable(test_devapi_entity_write unit/test_devapi_entity_write.c)
             target_link_libraries(test_devapi_entity_write PRIVATE
-                nt_devapi_entity_write nt_devapi cjson nt_window_stub nt_app_stub
+                nt_devapi_entity_write nt_devapi cjson nt_app_stub
                 nt_introspect nt_entity nt_transform_comp nt_drawable_comp nt_comp_storage
                 nt_resource nt_math nt_shared
                 nt_gfx_fake nt_basisu_transcoder_stub nt_input nt_http_stub nt_fs_stub
@@ -1156,7 +1150,7 @@ if(NOT EMSCRIPTEN)
         if(NT_DEVAPI_GROUP_GFX)
             add_executable(test_devapi_gfx unit/test_devapi_gfx.c unit/test_helpers/nt_assert_trap.c)
             target_link_libraries(test_devapi_gfx PRIVATE
-                nt_devapi cjson nt_window_stub nt_app_stub nt_gfx_capture_text
+                nt_devapi cjson nt_app_stub nt_gfx_capture_text
                 nt_gfx_fake nt_basisu_transcoder_stub nt_core nt_log unity nt_meshwire_stub)
             target_compile_definitions(test_devapi_gfx PRIVATE
                 _CRT_SECURE_NO_WARNINGS NT_DEVAPI_ENABLED=1 NT_DEVAPI_GROUP_GFX=1 NT_LOG_DOMAIN_DEFAULT="devapi"

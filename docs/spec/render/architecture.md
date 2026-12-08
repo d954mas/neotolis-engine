@@ -988,8 +988,9 @@ passes the window framebuffer size, `g_nt_window.fb_width/fb_height`, each at
 most 65535 (the pass command holds 16 bits). Window passes, window reads and
 the capture use that size for the whole frame; gfx reads no window state. Work
 between init and the first begin_frame (init itself, pre-loop loading) is the
-first frame; it has no window size (0 x 0), so it reads no window pixels; teardown work after the last callback lands in a frame that
-`nt_gfx_shutdown` discards unpublished. Frames are a host contract in every
+first frame. It has no window size (0 x 0): a window pass there draws nothing
+and a window read asserts. Teardown work after the last callback lands in a
+frame that `nt_gfx_shutdown` discards unpublished. Frames are a host contract in every
 build, independent of simulation time; app/gfx never close one implicitly.
 
 The host also calls `nt_gfx_end_frame` once per callback, also when nothing
@@ -1085,8 +1086,9 @@ provider failure before `blocked`), preceded by `no WebGL2RenderingContext`
 when the JavaScript API is absent (not a hardware-support claim), `<empty>` when
 none, cut to fit one log line. Native creates the context in `nt_window_init`,
 which also loads the GL entry points: it logs the GLFW error code and description
-or the GL loader failure and traps; gfx init asserts that GL is loaded. A
-failed recreation stays recoverable: the platform logs the cause, the frontend
+or the GL loader failure and traps; gfx init asserts that GL is loaded, so it
+requires a live context from `nt_window_init`. A failed recreation (web; native
+has no context loss) stays recoverable: the platform logs the cause, the frontend
 logs `context restore failed` and stays lost.
 
 A readback asks after every read as well: WebGL reports a loss once through
@@ -1431,7 +1433,7 @@ record at stream start, so a document says what it holds and what it lacks.
   as `float`. A buffer's payload is the whole buffer (frame storage: its `[0, used)`); its definition names the size, as a texture's
   names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
   channel; on web the resolved image of a multisampled canvas), rows bottom-up like a texture's, at
-  the window framebuffer's extent when the stream executes. Window depth is not recorded.
+  the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). Window depth is not recorded.
 - **Statuses.** `CAPTURED` holds the bytes. `SKIPPED_CLEARED` is the stream-start rule above.
   `UNSUPPORTED`: the platform cannot read the format exactly.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as

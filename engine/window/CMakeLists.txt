@@ -31,8 +31,7 @@ if(NOT EMSCRIPTEN)
     # PUBLIC: glfw propagates to all modules/examples that link nt_window,
     # so they never need to mention glfw themselves.
     target_link_libraries(nt_window PUBLIC glfw)
-    # The window creates the native GL context, so it also loads the GL entry points.
-    target_link_libraries(nt_window PRIVATE glad)
+    target_link_libraries(nt_window PRIVATE glad) # nt_window_init loads GL
     target_link_libraries(nt_window PRIVATE nt_log_interface)
     target_compile_definitions(nt_window PRIVATE NT_GFX_NATIVE_GL_DEBUG=$<BOOL:${NT_GFX_NATIVE_GL_DEBUG}>)
 endif()

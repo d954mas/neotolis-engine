@@ -82,9 +82,9 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
     fx->text_material = make_material(false);
     fx->text_material_b = make_material(false);
     /* Program links finish at a begin_frame, so wait for them before any pass. */
-    nt_test_gfx_link_wait(nt_material_get_info(fx->sprite_material)->program);
-    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material)->program);
-    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material_b)->program);
+    nt_test_gfx_link_wait(nt_material_get_info(fx->sprite_material)->program, 0, 0);
+    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material)->program, 0, 0);
+    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material_b)->program, 0, 0);
 
     /* Open a pass so sprite/text renderers can draw_indexed without
      * tripping the stub gfx backend's "no active pass" guard (mirrors the

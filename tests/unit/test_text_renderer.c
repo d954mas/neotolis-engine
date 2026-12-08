@@ -128,7 +128,7 @@ void test_program_ref_links_once_and_relinks_after_drop(void) {
     const nt_program_t first = ref.program;
     TEST_ASSERT_FALSE(nt_gfx_program_ready(first)); /* the link finishes at a begin_frame */
     TEST_ASSERT_FALSE(nt_program_ref_update(&ref));
-    nt_test_gfx_link_wait(first);
+    nt_test_gfx_link_wait(first, 0, 0);
     TEST_ASSERT_FALSE(nt_program_ref_update(&ref));
 
     /* Context dies: handles stay valid, GPU objects do not; the ref keeps its program. */
@@ -155,7 +155,7 @@ void test_program_ref_links_once_and_relinks_after_drop(void) {
 
     TEST_ASSERT_TRUE(nt_program_ref_update(&ref));
     TEST_ASSERT_NOT_EQUAL_UINT32(first.id, ref.program.id);
-    nt_test_gfx_link_wait(ref.program);
+    nt_test_gfx_link_wait(ref.program, 0, 0);
 
     nt_program_ref_drop(&ref);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
@@ -192,7 +192,7 @@ void setUp(void) {
     nt_font_step();
 
     const nt_material_t material = create_test_material_with_blend(nt_blend_alpha());
-    nt_test_gfx_link_wait(nt_material_get_info(material)->program);
+    nt_test_gfx_link_wait(nt_material_get_info(material)->program, 0, 0);
     select_material(material);
     nt_test_frame_begin_pass();
 }
@@ -749,7 +749,7 @@ void test_unready_font_skips_glyph_and_decoration_uploads(void) {
     nt_program_t relinked = nt_gfx_make_program(nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"}),
                                                 nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"}), NULL);
     nt_material_set_program(s_mat, relinked);
-    nt_test_gfx_link_wait(relinked);
+    nt_test_gfx_link_wait(relinked, 0, 0);
 
     s_error_count = 0;
     const uint32_t uploads = nt_gfx_fake_update_texture_count();
@@ -901,7 +901,7 @@ void test_context_loss_recovers_without_a_restore_call(void) {
     nt_program_t second = nt_gfx_make_program(nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"}),
                                               nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"}), NULL);
     nt_material_set_program(material, second);
-    nt_test_gfx_link_wait(second);
+    nt_test_gfx_link_wait(second, 0, 0);
     nt_font_step();
 
     nt_gfx_fake_reset();

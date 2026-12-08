@@ -281,7 +281,7 @@ static void test_restore_makes_new_buffers_and_a_lost_frame_uploads_nothing(void
     }
     /* A loss frees pipelines and vertex inputs: the draw state is made again, like a game would. */
     make_draw_state();
-    nt_test_gfx_link_wait(s_program);
+    nt_test_gfx_link_wait(s_program, 0, 0);
     (void)alloc_filled(NT_GFX_FRAME_VERTEX, 24, 4, 0);
     draw_pass();
     nt_gfx_end_frame();
