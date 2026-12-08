@@ -736,7 +736,7 @@ void test_encode_clip_root_samples_events_wire_and_asserts(void) {
     nt_skeletal_clip_t static_ev_clip = {
         .base = k_base,
         .events = k_ev,
-        .joint_count = FIXTURE_JOINTS,
+        .joint_count = CLIP_JOINTS,
         .sample_count = 1U,
         .event_count = 2U,
         .duration = 1.0,
