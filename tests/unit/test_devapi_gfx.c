@@ -53,7 +53,7 @@ static void frame_with(bool advance, const char *marker) {
         g_nt_app.frame++;
     }
     nt_devapi_update();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     if (marker != NULL) {
         nt_gfx_marker_push(marker);
         nt_gfx_marker_pop();
@@ -100,7 +100,7 @@ static uint64_t read_marked(const char *line, bool *marked) {
     if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "ok"))) {
         const cJSON *result = result_of(root);
         const char *text = cJSON_GetObjectItemCaseSensitive(result, "text")->valuestring;
-        TEST_ASSERT_EQUAL_STRING_LEN("ntcapture 7\n", text, 12);
+        TEST_ASSERT_EQUAL_STRING_LEN("ntcapture 8\n", text, 12);
         *marked = strstr(text, "MARKER_PUSH label=\"step\"") != NULL;
         sequence = (uint64_t)number(result, "sequence");
     }
@@ -307,7 +307,7 @@ static void run_row(const switch_row *row) {
     if (row->at == AT_BEFORE_BEGIN) {
         apply(row->switches, row->at);
     }
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     if (row->at == AT_MID_FRAME) {
         apply(row->switches, row->at);
     }
@@ -431,7 +431,7 @@ static void test_the_first_frame_after_registration_knows_its_advance(void) {
     g_nt_app.frame++;
     nt_devapi_update();
     record(true);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_end_frame();
     frame(true);
     frame(false);

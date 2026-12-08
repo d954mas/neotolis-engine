@@ -49,7 +49,7 @@ void setUp(void) {
     desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 4096;
     desc.game_blocks[0] = "Color";
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
 }
 
@@ -59,7 +59,7 @@ static nt_pipeline_t make_pipeline(const char *vs_src, const char *fs_src) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_src});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
 }
 
@@ -132,7 +132,7 @@ static void test_absolute_uint32_indices_over_two_strides_in_one_frame(void) {
     nt_gfx_end_frame();
     assert_red_left_green_right();
     TEST_ASSERT_EQUAL_UINT32(GL_NO_ERROR, glGetError());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 /* A block allocated after the first pass reaches its later draw, and each pass draws with
@@ -165,7 +165,7 @@ static void test_a_block_allocated_after_the_first_pass_reaches_a_later_draw(voi
     TEST_ASSERT_EQUAL_UINT32(1, g_nt_gfx.counters.accepted[NT_GFX_OP_BUFFER_UPLOAD]);
     assert_red_left_green_right();
     TEST_ASSERT_EQUAL_UINT32(GL_NO_ERROR, glGetError());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 /* A buffer write between two draws does not split the frame: both allocations
@@ -190,7 +190,7 @@ static void test_storage_allocated_around_a_buffer_write_draws_both_halves(void)
     nt_gfx_end_frame();
     assert_red_left_green_right();
     TEST_ASSERT_EQUAL_UINT32(GL_NO_ERROR, glGetError());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 /* The frame's index upload rewires no input: `own` keeps its own index buffer and
@@ -228,7 +228,7 @@ static void test_an_index_upload_leaves_a_bound_input_with_its_own_index_buffer(
     read_pixel((int)(g_nt_window.fb_width * 3U / 16U), (int)(g_nt_window.fb_height / 2U), left);
     TEST_ASSERT_EQUAL_UINT8(255, left[0]);
     TEST_ASSERT_EQUAL_UINT32(GL_NO_ERROR, glGetError());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 static const char *s_color_vs_src = "precision mediump float;\n"
@@ -300,7 +300,7 @@ static void test_a_buffer_write_between_two_draws_reaches_both(void) {
     nt_gfx_end_frame();
     assert_both_halves(0, 255);
     TEST_ASSERT_EQUAL_UINT32(GL_NO_ERROR, glGetError());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 static void test_a_texture_write_between_two_draws_reaches_both(void) {
@@ -326,7 +326,7 @@ static void test_a_texture_write_between_two_draws_reaches_both(void) {
     nt_gfx_end_frame();
     assert_both_halves(0, 255);
     TEST_ASSERT_EQUAL_UINT32(GL_NO_ERROR, glGetError());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 /* A write after end_frame belongs to the next frame: the executed frame keeps its pixels. */
@@ -349,7 +349,7 @@ static void test_a_buffer_write_after_end_frame_shows_in_the_next_frame(void) {
     nt_gfx_update_buffer(vbo, 0, vertices, sizeof(vertices));
     assert_both_halves(255, 0);
 
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     begin_black_pass();
     nt_gfx_bind_pipeline(pipeline);
     nt_gfx_bind_vertex_input(input);
@@ -358,7 +358,7 @@ static void test_a_buffer_write_after_end_frame_shows_in_the_next_frame(void) {
     nt_gfx_end_frame();
     assert_both_halves(0, 255);
     TEST_ASSERT_EQUAL_UINT32(GL_NO_ERROR, glGetError());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 int main(void) {

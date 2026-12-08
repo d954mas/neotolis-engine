@@ -5,6 +5,7 @@
 #include "graphics/nt_gfx.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <time.h>
 
 /* Frame helpers for fake-based renderer tests: the fake observes a frame once nt_gfx_end_frame
@@ -19,7 +20,7 @@ static inline void nt_test_frame_begin_pass(void) {
 }
 
 static inline void nt_test_frame_open(void) {
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0); /* the fake has no window */
     nt_test_frame_begin_pass();
 }
 
@@ -56,12 +57,13 @@ static inline void nt_test_link_wait_check(const struct timespec *start) {
     NT_ASSERT(now.tv_sec - start->tv_sec < 10 && "program link did not finish within 10 s");
 }
 
-/* In an open frame with no pass: starts frames until the program's link finished, leaving a frame open. */
-static inline void nt_test_gfx_link_wait(nt_program_t program) {
+/* In an open frame with no pass: starts fb_width x fb_height frames until the program's link finished,
+ * leaving a frame open. */
+static inline void nt_test_gfx_link_wait(nt_program_t program, uint32_t fb_width, uint32_t fb_height) {
     const struct timespec start = nt_test_link_wait_start();
     for (;;) {
         nt_gfx_end_frame();
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(fb_width, fb_height);
         if (nt_gfx_program_ready(program)) {
             return;
         }

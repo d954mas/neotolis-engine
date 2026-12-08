@@ -1,4 +1,4 @@
-ntcapture 7
+ntcapture 8
 frame sequence=5 platform=web records=29 overflow=0 execute=23..29
 payload series=0 bytes=0
 counter stream_bytes=88
@@ -11,11 +11,11 @@ counter gl.glClear=2
 counter gl.glClearColor=2
 counter gl.glDisable=1
 counter gl.glEnable=1
-0 INITIAL op=STATE layer=FRONTEND
+0 INITIAL op=STATE layer=FRONTEND width=1280 height=720
 1 INITIAL op=SCISSOR_ENABLE on=1
 2 INITIAL op=SCISSOR x=160 y=270 width=640 height=360
 3 DEFINITION op=CREATE obj=BUFFER:65537 size=16384 slot=1 usage=2 label="frame_uniform"
-4 INITIAL op=STATE layer=BACKEND active_texture=33984 width=1280 height=720 upload_vertex_array=2 array_buffer=3
+4 INITIAL op=STATE layer=BACKEND active_texture=33984 upload_vertex_array=2 array_buffer=3
 5 INITIAL op=VIEWPORT width=1280 height=720
 6 INITIAL op=PASS color=[0.9,0.55,0.1,1] depth=1
 7 INITIAL op=PIPELINE depth_write=1 depth_func=513 src_rgb=1 src_alpha=1 op_rgb=32774 op_alpha=32774
@@ -40,7 +40,7 @@ counter gl.glEnable=1
 26   BACKEND op=STATE call=glEnable link=@20 args=[3089]
 27   BACKEND op=STATE call=glClearColor link=@21 values=[0.9,0.55,0.1,1]
 28   BACKEND op=STATE call=glClear link=@21 args=[16384]
-ntcapture 7
+ntcapture 8
 frame sequence=6 platform=web records=29 overflow=0 execute=23..29
 payload series=0 bytes=0
 counter stream_bytes=88
@@ -53,11 +53,11 @@ counter gl.glClear=2
 counter gl.glClearColor=2
 counter gl.glDisable=1
 counter gl.glEnable=1
-0 INITIAL op=STATE layer=FRONTEND
+0 INITIAL op=STATE layer=FRONTEND width=1280 height=720
 1 INITIAL op=SCISSOR_ENABLE on=1
 2 INITIAL op=SCISSOR x=160 y=270 width=640 height=360
 3 DEFINITION op=CREATE obj=BUFFER:65537 size=16384 slot=1 usage=2 label="frame_uniform"
-4 INITIAL op=STATE layer=BACKEND active_texture=33984 width=1280 height=720 upload_vertex_array=2 array_buffer=3
+4 INITIAL op=STATE layer=BACKEND active_texture=33984 upload_vertex_array=2 array_buffer=3
 5 INITIAL op=VIEWPORT width=1280 height=720
 6 INITIAL op=PASS color=[0.9,0.55,0.1,1] depth=1
 7 INITIAL op=PIPELINE depth_write=1 depth_func=513 src_rgb=1 src_alpha=1 op_rgb=32774 op_alpha=32774

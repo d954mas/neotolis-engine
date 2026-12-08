@@ -4820,7 +4820,7 @@ static void frame(void) {
 #ifdef NT_DEVAPI_ENABLED
     nt_devapi_update();
 #endif
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         nt_resource_invalidate(NT_ASSET_TEXTURE);
         nt_resource_invalidate(NT_ASSET_MESH);

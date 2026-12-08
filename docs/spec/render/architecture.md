@@ -166,9 +166,10 @@ needed and free bytes and stops the program because
 the capacity is the game's budget. `nt_gfx_counters_t.stream_bytes` reports the
 bytes the frame recorded, to size the capacity from a real scene.
 
-GL `begin_pass`
-reads the window framebuffer size at execution, which equals the size at the
-call: the window size changes only in `nt_window_poll`, between frames. GL errors
+Every pass command carries its viewport size: a target pass the render
+target's, a window pass the window framebuffer size its frame began with (see
+Frame observation). The backend sets the viewport from the command and never
+reads the window. GL errors
 and backend asserts without a front-end equivalent fire at execution, inside
 `nt_gfx_end_frame`; see Frame observation for counters and capture.
 
@@ -741,7 +742,7 @@ data and view uniform blocks. `nt_gfx_begin_frame` empties frame storage;
 palette flush precedes the first skinned draw:
 
 ```c
-nt_gfx_begin_frame();
+nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 nt_skeletal_gpu_begin_frame(&gpu);
 
 /* Palettes, then one flush before the first skinned draw samples them. */
@@ -982,10 +983,14 @@ All gfx work between `nt_gfx_init` and `nt_gfx_shutdown` happens inside a
 is the only counter boundary: `nt_gfx_init` opens the first frame, and every
 begin_frame closes the open frame and at once opens the next. The host calls
 `nt_gfx_begin_frame` once at the start of each frame callback, before any other
-gfx use (resource and font steps included), also when nothing renders. Work
+gfx use (resource and font steps included), also when nothing renders. It
+passes the window framebuffer size, `g_nt_window.fb_width/fb_height`, each at
+most 65535 (the pass command holds 16 bits). Window passes, window reads and
+the capture use that size for the whole frame; gfx reads no window state. Work
 between init and the first begin_frame (init itself, pre-loop loading) is the
-first frame; teardown work after the last callback lands in a frame that
-`nt_gfx_shutdown` discards unpublished. Frames are a host contract in every
+first frame. It has no window size (0 x 0) and starts ended, so it holds no
+pass; a window read there asserts. Teardown work after the last callback lands in a
+frame that `nt_gfx_shutdown` discards unpublished. Frames are a host contract in every
 build, independent of simulation time; app/gfx never close one implicitly.
 
 The host also calls `nt_gfx_end_frame` once per callback, also when nothing
@@ -1074,14 +1079,16 @@ before the record emits none; a record whose queries surface the loss is followe
 by `WebGL context lost`, not a trap; log floor NONE removes the records and their error
 queries.
 
-Initial context creation failure is fatal: backend init asserts after the
-platform logs the failure. Web logs the context attributes the engine sets and
+Initial context creation failure is fatal. Web: backend init asserts after the
+platform logs the failure; it logs the context attributes the engine sets and
 every nonempty browser creation-error status in order (Chromium sends the
 provider failure before `blocked`), preceded by `no WebGL2RenderingContext`
 when the JavaScript API is absent (not a hardware-support claim), `<empty>` when
-none, cut to fit one log line; native logs the GL loader failure or the GLFW
-error code and description. A
-failed recreation stays recoverable: the platform logs the cause, the frontend
+none, cut to fit one log line. Native creates the context in `nt_window_init`,
+which also loads the GL entry points: it logs the GLFW error code and description
+or the GL loader failure and traps; gfx init asserts that GL is loaded, so it
+requires a live context from `nt_window_init`. A failed recreation (web; native
+has no context loss) stays recoverable: the platform logs the cause, the frontend
 logs `context restore failed` and stays lost.
 
 A readback asks after every read as well: WebGL reports a loss once through
@@ -1326,8 +1333,8 @@ the request-only fields 0.
 | DEFINITION/PIPELINE | `slot` (the backend pipeline slot), `program_slot`, then the pipeline state |
 | INITIAL/PIPELINE | `program_gl` (the current GL program), then the pipeline state |
 | pipeline state | `depth_test`, `depth_write`, `depth_func` (GL), `cull` (0 none, 1 back, 2 front), `blend`, `src_rgb`, `dst_rgb`, `src_alpha`, `dst_alpha` (GL blend factors), `op_rgb`, `op_alpha` (GL blend equations), `polygon_offset`, `blend_color`, `offset_factor`, `offset_units` |
-| INITIAL/STATE, FRONTEND | `context_lost` |
-| INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `width`, `height` (framebuffer size), `upload_vertex_array`, `array_buffer` (GL names) |
+| INITIAL/STATE, FRONTEND | `context_lost`, `width`, `height` (the window framebuffer size the frame began with) |
+| INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `upload_vertex_array`, `array_buffer` (GL names) |
 | INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `location` |
 | INITIAL/TEXTURE | `unit`, `texture`, `sampler` (GL names) |
 | PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`; INITIAL/PASS holds the cached clear values only |
@@ -1426,7 +1433,7 @@ record at stream start, so a document says what it holds and what it lacks.
   as `float`. A buffer's payload is the whole buffer (frame storage: its `[0, used)`); its definition names the size, as a texture's
   names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
   channel; on web the resolved image of a multisampled canvas), rows bottom-up like a texture's, at
-  the window framebuffer's extent when the stream executes. Window depth is not recorded.
+  the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). Window depth is not recorded.
 - **Statuses.** `CAPTURED` holds the bytes. `SKIPPED_CLEARED` is the stream-start rule above.
   `UNSUPPORTED`: the platform cannot read the format exactly.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
@@ -1574,7 +1581,7 @@ indices and links). A replay run's payload is a separate byte file the run's doc
 reference.
 
 ```text
-ntcapture 7
+ntcapture 8
 frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>
 payload series=<n> bytes=<n>[ points=<STREAM_START|EVERY_PASS>]
 counter <name>=<n>                       (one line per nonzero counter)

@@ -490,7 +490,7 @@ static void render_frame(void) {
 
 static void frame(void) {
     nt_window_poll();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         /* Materials keep their handles and draw again once their programs relink. */
         nt_shape_renderer_restore_gpu();

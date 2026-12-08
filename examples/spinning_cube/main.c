@@ -254,7 +254,7 @@ static void set_shape_color(void) { nt_drawable_comp_set_color(s_shape_entity, s
 
 static void frame(void) {
     nt_window_poll();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_input_poll();
     float dt = g_nt_app.dt;
 

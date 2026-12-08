@@ -205,19 +205,19 @@ static void begin_target_pass(void) { nt_gfx_begin_pass(&(nt_pass_desc_t){.targe
 static void render_static_entity(nt_entity_t entity, nt_material_t material, nt_mesh_t mesh, uint8_t out[FRAME_BYTES]) {
     const nt_render_item_t item = {.entity = entity.id, .batch_key = nt_mesh_renderer_batch_key(material, mesh)};
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     begin_target_pass();
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, out, FRAME_BYTES);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(read);
 }
 
 static void render_static_list(const nt_render_item_t *items, uint32_t count, uint8_t out[FRAME_BYTES]) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     begin_target_pass();
     const uint32_t draws = nt_gfx_draw_calls(&g_nt_gfx.counters);
     const uint64_t instances = g_nt_gfx.counters.instances;
@@ -227,7 +227,7 @@ static void render_static_list(const nt_render_item_t *items, uint32_t count, ui
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, out, FRAME_BYTES);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(read);
 }
 
@@ -243,7 +243,7 @@ static void fill_skin_inst_mat(nt_skinned_mesh_instance_t *dst, const float worl
 
 static void render_skinned_instances(nt_mesh_t mesh, nt_material_t material, nt_texture_t deformation, const nt_skinned_mesh_instance_t *instances, uint32_t count, uint8_t out[FRAME_BYTES]) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     begin_target_pass();
     const uint32_t draws = nt_gfx_draw_calls(&g_nt_gfx.counters);
     const uint64_t inst_count = g_nt_gfx.counters.instances;
@@ -256,7 +256,7 @@ static void render_skinned_instances(nt_mesh_t mesh, nt_material_t material, nt_
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, out, FRAME_BYTES);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(read);
 }
 
@@ -374,7 +374,7 @@ void setUp(void) {
     char *reference_source = NULL;
     char *fragment_source = NULL;
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 8, .max_buffers = 32, .max_textures = 8, .max_meshes = 16, .max_vertex_inputs = 64, .max_render_targets = 4));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 32});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 32});
@@ -560,14 +560,14 @@ static void test_mesh_instances_draw_their_own_colors(void) {
 /* Draws caller-owned instances in one frame; returns that frame's glVertexAttribPointer count. */
 static uint32_t render_owned(nt_mesh_t mesh, nt_material_t material, nt_buffer_t buffer, uint32_t first, uint32_t count, uint8_t out[FRAME_BYTES]) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     begin_target_pass();
     nt_mesh_renderer_draw(mesh, material, nt_gfx_make_instance_layout(&nt_mesh_instance_layout), buffer, first * (uint32_t)sizeof(nt_mesh_instance_t), count);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const uint32_t pointers = g_nt_gfx.counters.gl[NT_GFX_GL_glVertexAttribPointer];
     const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, out, FRAME_BYTES);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(read);
     return pointers;
 }
@@ -681,14 +681,14 @@ static void test_game_layout_values_reach_the_shader_per_instance(void) {
     }
     nt_buffer_t buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_IMMUTABLE, .data = instances, .size = sizeof(instances)});
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     begin_target_pass();
     nt_mesh_renderer_draw_skinned(mesh, material, s_palette, layout, buffer, 0, 2);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_draw_calls(&g_nt_gfx.counters));
     const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, s_actual, FRAME_BYTES);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(read);
     assert_two_instance_colors(s_expected, s_second_mask, s_actual, (const uint8_t[3]){255, 0, 0}, (const uint8_t[3]){0, 0, 255});
     nt_gfx_destroy_buffer(buffer);
@@ -726,13 +726,13 @@ static void test_skinned_instances_mix_zero_and_nonzero_alpha_in_one_draw(void) 
             {.entity = ref_second.id, .batch_key = nt_mesh_renderer_batch_key(ref_mat, ref_lerp_mesh)},
         };
         nt_gfx_end_frame();
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
         begin_target_pass();
         nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, ref_items, 2);
         nt_gfx_end_pass();
         nt_gfx_end_frame();
         const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, s_expected, FRAME_BYTES);
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
         TEST_ASSERT_TRUE(read);
         assert_cpu_gpu_frames_agree();
     }

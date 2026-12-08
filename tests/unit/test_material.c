@@ -33,7 +33,7 @@ void setUp(void) {
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_gfx_fake_reset();
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 32, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     init_material_defaults();
     s_vpack_counter = 0;
 }
@@ -437,7 +437,7 @@ static nt_texture_t make_test_texture(uint8_t marker) {
 /* A program sampling u_albedo (the material's) and u_page (a draw texture). */
 static nt_pipeline_t begin_apply_pass(void) {
     nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_albedo", "u_page"}, 2);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, 0, 0);
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     nt_test_frame_begin_pass();
     nt_gfx_bind_pipeline(pipeline);
@@ -468,7 +468,7 @@ void test_apply_binds_the_params_and_the_complete_texture_set(void) {
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_bound_texture_slot_at(1));
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(albedo), nt_gfx_fake_bound_texture_at(0));
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(page), nt_gfx_fake_bound_texture_at(1));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 /* A material without params unbinds the Material slot, so a program that reads it asserts
@@ -484,7 +484,7 @@ void test_apply_without_params_unbinds_the_material_slot(void) {
     nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 16);
     nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_page"}, 1);
     nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 0);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, 0, 0);
     nt_test_frame_begin_pass();
     nt_gfx_bind_pipeline(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program}));
     nt_gfx_bind_vertex_input(nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0}));
@@ -495,7 +495,7 @@ void test_apply_without_params_unbinds_the_material_slot(void) {
     NT_TEST_EXPECT_ASSERT(nt_gfx_draw(3, 3));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "uniform block the program uses"));
     nt_test_frame_close();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 void test_apply_asserts_too_many_draw_textures(void) {
@@ -506,13 +506,13 @@ void test_apply_asserts_too_many_draw_textures(void) {
     NT_TEST_EXPECT_ASSERT(nt_material_apply(mat, draws, NT_GFX_MAX_TEXTURE_SLOTS));
     NT_TEST_EXPECT_ASSERT(nt_material_apply(mat, NULL, 1));
     nt_test_frame_close();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 /* A pass whose program samples nothing, for materials without textures. */
 static void begin_params_pass(void) {
     nt_program_t program = nt_gfx_fake_make_program(NULL, 0);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, 0, 0);
     nt_test_frame_begin_pass();
     nt_gfx_bind_pipeline(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program}));
 }
@@ -538,7 +538,7 @@ void test_apply_snapshots_the_params(void) {
     TEST_ASSERT_EQUAL_MEMORY(changed, staging + nt_gfx_fake_ubo_bind_at(1).offset, sizeof(changed));
     TEST_ASSERT_EQUAL_MEMORY(s_params, staging + nt_gfx_fake_ubo_bind_at(2).offset, sizeof(s_params));
     TEST_ASSERT_TRUE(nt_gfx_fake_ubo_bind_at(2).offset > nt_gfx_fake_ubo_bind_at(1).offset);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 /* ---- Test 21: get_info returns NULL for invalid handle ---- */

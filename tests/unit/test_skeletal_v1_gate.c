@@ -512,7 +512,7 @@ static void test_v1_steady_frame_zero_hot_heap_and_multipass(void) {
             alloc_track_begin();
             alloc_track_reset_counts();
         }
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(0, 0);
         nt_resource_step();
         skel = nt_skeletal_assets_skeleton(r_skel);
         skin = nt_skeletal_assets_skin_binding(r_skin);
@@ -772,7 +772,7 @@ static void test_entity_destroy_and_slot_reuse_under_draw_skinned(void) {
 
     /* Warm up once (finishes async program link + lazy pipeline/vertex input), then churn with zero heap growth. */
     nt_transform_comp_update();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_skeletal_gpu_begin_frame(&gpu);
     nt_deformation_binding_t warm_b;
     (void)nt_skeletal_gpu_reserve(&gpu, GATE_PALETTE, &warm_b);
@@ -803,7 +803,7 @@ static void test_entity_destroy_and_slot_reuse_under_draw_skinned(void) {
             TEST_ASSERT_TRUE(fabsf(nt_transform_comp_world_matrix(ents[i])[12] - (float)i) < 1e-6F);
         }
 
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(0, 0);
         const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
         const uint64_t insts_before = g_nt_gfx.counters.instances;
         nt_skeletal_gpu_begin_frame(&gpu);
@@ -892,7 +892,7 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
 
         /* Lose context */
         nt_gfx_fake_set_context_lost(true);
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(0, 0);
         TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
         /* While lost, draw_skinned returns safely and skeletal_gpu/bank do not crash. */
         nt_skeletal_gpu_begin_frame(&gpu);
@@ -904,7 +904,7 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
 
         /* Restore context and recreate GPU resources. */
         nt_gfx_fake_set_context_lost(false);
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(0, 0);
         TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
         nt_skeletal_gpu_restore_gpu(&gpu);
         nt_skeletal_bank_bake(&bank, &(nt_skeletal_bank_desc_t){
@@ -928,7 +928,7 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
         nt_gfx_end_frame();
 
         /* Next frame finishes async program link so draw_skinned actually records a draw. */
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(0, 0);
         TEST_ASSERT_TRUE(nt_gfx_program_ready(prog));
         nt_deformation_binding_t b;
         if (!use_baked) {
@@ -975,7 +975,7 @@ static void test_capacity_overflows_assert(void) {
     init_v1_stack(2U);
     nt_skeletal_gpu_t gpu = {0};
     nt_skeletal_gpu_init(&gpu, &(nt_skeletal_gpu_desc_t){.width = 6, .height = 1}); /* fits exactly one 2-entry palette */
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_skeletal_gpu_begin_frame(&gpu);
     nt_deformation_binding_t b;
     (void)nt_skeletal_gpu_reserve(&gpu, 2U, &b);

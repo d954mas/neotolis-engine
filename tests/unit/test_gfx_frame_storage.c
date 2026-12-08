@@ -23,7 +23,7 @@ static void make_draw_state(void) {
 void setUp(void) {
     nt_gfx_init(&TEST_DESC);
     make_draw_state();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 void tearDown(void) {
@@ -33,7 +33,7 @@ void tearDown(void) {
 
 static void next_frame(void) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 static uint32_t alloc_filled(uint32_t stream, uint32_t size, uint32_t align, uint8_t value) {
@@ -99,7 +99,7 @@ static void test_zero_capacity_disables_the_stream(void) {
     nt_gfx_desc_t desc = TEST_DESC;
     desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 0;
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_NULL(g_nt_gfx_frame_storage[NT_GFX_FRAME_UNIFORM].staging);
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_frame_buffer(NT_GFX_FRAME_UNIFORM).id);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_frame_buffer(NT_GFX_FRAME_INDEX).id);
@@ -119,12 +119,12 @@ static void test_zero_capacity_disables_the_stream(void) {
 static void test_allocating_outside_the_frame_asserts_at_begin_frame(void) {
     nt_gfx_end_frame();
     (void)alloc_filled(NT_GFX_FRAME_VERTEX, 8, 4, 0);
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_frame());
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_frame(0, 0));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "outside begin_frame..end_frame"));
     nt_gfx_shutdown();
     nt_gfx_fake_reset();
     nt_gfx_init(&TEST_DESC);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 #endif
 
@@ -136,7 +136,7 @@ static void test_end_frame_publishes_use_and_begin_frame_empties_the_storage(voi
     TEST_ASSERT_EQUAL_UINT32(40, g_nt_gfx.counters.frame_bytes[NT_GFX_FRAME_VERTEX]);
     TEST_ASSERT_EQUAL_UINT32(8, g_nt_gfx.counters.frame_bytes[NT_GFX_FRAME_INDEX]);
     TEST_ASSERT_EQUAL_UINT32(16, g_nt_gfx.counters.frame_bytes[NT_GFX_FRAME_UNIFORM]);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_EQUAL_UINT32(40, g_nt_gfx.last_frame.frame_bytes[NT_GFX_FRAME_VERTEX]);
     TEST_ASSERT_EQUAL_UINT32(0, g_nt_gfx.counters.frame_bytes[NT_GFX_FRAME_VERTEX]);
     for (uint32_t s = 0; s < NT_GFX_FRAME_STREAM_COUNT; s++) {
@@ -158,7 +158,7 @@ static void test_execution_uploads_each_allocated_storage_once_before_its_draws(
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_last_update_buffer_offset());
     TEST_ASSERT_EQUAL_UINT32(24, nt_gfx_fake_last_update_buffer_size()); /* vertex streams upload last */
     TEST_ASSERT_EQUAL_PTR(g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].staging, nt_gfx_fake_last_update_buffer_data());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 static void test_end_frame_uploads_allocations_without_draws(void) {
@@ -185,7 +185,7 @@ static void test_end_frame_uploads_each_used_storage_once_including_bytes_after_
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_last_update_buffer_offset());
     TEST_ASSERT_EQUAL_UINT32(34, nt_gfx_fake_last_update_buffer_size());
     TEST_ASSERT_EQUAL_PTR(g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].staging, nt_gfx_fake_last_update_buffer_data());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 static void test_allocating_between_draws_keeps_the_merge(void) {
@@ -197,7 +197,7 @@ static void test_allocating_between_draws_keeps_the_merge(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_draw_trace_count());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 static void test_indexed_draws_read_the_index_storage_as_uint32(void) {
@@ -222,7 +222,7 @@ static void test_indexed_draws_read_the_index_storage_as_uint32(void) {
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_draw_trace_count());
     TEST_ASSERT_EQUAL_UINT8(NT_INDEX_UINT32, nt_gfx_fake_draw_trace_at(0).index_type);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 // #endregion
 
@@ -234,7 +234,7 @@ static void test_vertex_streams_allocate_and_upload_separately(void) {
     desc.frame_capacity[NT_GFX_FRAME_VERTEX + 2] = 256;
     nt_gfx_init(&desc);
     make_draw_state();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_NOT_EQUAL_UINT32(nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX).id, nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX + 1).id);
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_frame_buffer(NT_GFX_FRAME_VERTEX + 3).id);
     TEST_ASSERT_EQUAL_UINT32(0, alloc_filled(NT_GFX_FRAME_VERTEX, 24, 4, 0x11));
@@ -248,7 +248,7 @@ static void test_vertex_streams_allocate_and_upload_separately(void) {
     TEST_ASSERT_EQUAL_UINT32(0, g_nt_gfx.counters.frame_bytes[NT_GFX_FRAME_VERTEX + 2]);
     TEST_ASSERT_EQUAL_UINT32(48, nt_gfx_fake_last_update_buffer_size());
     TEST_ASSERT_EQUAL_PTR(g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX + 1].staging, nt_gfx_fake_last_update_buffer_data());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_EQUAL_UINT32(0, alloc_filled(NT_GFX_FRAME_VERTEX + 1, 8, 4, 0)); /* starts at 0 again */
     NT_TEST_EXPECT_ASSERT(alloc_filled(NT_GFX_FRAME_VERTEX + 2, 260, 4, 0));     /* its own budget */
     NT_TEST_EXPECT_ASSERT(nt_gfx_frame_buffer(NT_GFX_FRAME_STREAM_COUNT));
@@ -281,12 +281,12 @@ static void test_restore_makes_new_buffers_and_a_lost_frame_uploads_nothing(void
     }
     /* A loss frees pipelines and vertex inputs: the draw state is made again, like a game would. */
     make_draw_state();
-    nt_test_gfx_link_wait(s_program);
+    nt_test_gfx_link_wait(s_program, 0, 0);
     (void)alloc_filled(NT_GFX_FRAME_VERTEX, 24, 4, 0);
     draw_pass();
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(updates + 1U, nt_gfx_fake_update_buffer_count());
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 /* No spare buffer slot: the restore frees the wiped buffers before it makes new ones,
  * also when the first restore meets a new loss and a later one succeeds. */
@@ -296,7 +296,7 @@ static void test_a_retried_restore_reuses_the_frame_buffer_slots(void) {
     nt_gfx_desc_t desc = TEST_DESC;
     desc.max_buffers = 4; /* the four sized streams of TEST_DESC */
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_set_context_lost(true);
     next_frame();
     nt_gfx_fake_set_context_lost(false);

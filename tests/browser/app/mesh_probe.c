@@ -10,6 +10,7 @@
 #include "nt_vertex_locations.h"
 #include "renderers/nt_mesh_renderer.h"
 #include "transform_comp/nt_transform_comp.h"
+#include "window/nt_window.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -194,7 +195,7 @@ static uint32_t draw_and_check(nt_render_target_t target, nt_texture_t deformati
     nt_gfx_end_frame();
     uint8_t frame[RT_W * RT_H * 4U] = {0};
     const bool read = nt_gfx_read_pixels(target, 0, 0, RT_W, RT_H, frame, sizeof(frame));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     uint32_t mask = batched ? 1U << 5U : 0;
     if (read) {
@@ -212,7 +213,7 @@ static uint32_t draw_and_check(nt_render_target_t target, nt_texture_t deformati
 }
 
 NT_TEST_KEEPALIVE uint32_t nt_test_mesh_color_probe(void) {
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (!programs_ready()) {
         nt_gfx_end_frame();
         return MESH_PROBE_NOT_READY;
@@ -232,7 +233,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_mesh_color_probe(void) {
     nt_gfx_destroy_texture(depth);
     nt_gfx_destroy_texture(color);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_end_frame();
     return mask;
 }

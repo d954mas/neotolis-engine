@@ -27,7 +27,8 @@ platform_step         ← nt_window_poll: native pumps device events into the ne
                         frame (web DOM listeners already did); publishes window sizes
 nt_devapi_update      ← optional, dev-only: between frames, before nt_gfx_begin_frame
                         (stores the last finished capture, commands, injected input)
-nt_gfx_begin_frame    ← closes the previous frame into g_nt_gfx.last_frame, syncs
+nt_gfx_begin_frame    ← takes the window framebuffer size for the frame (g_nt_window.fb_*),
+                        closes the previous frame into g_nt_gfx.last_frame, syncs
                         context loss/restore, empties frame storage, opens this frame,
                         finishes program links (completed ones with parallel
                         compile; every pending one, blocking, without it);

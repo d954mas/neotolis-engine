@@ -34,7 +34,7 @@ static void wait_shape_links(void) {
         const bool drawn = nt_gfx_draw_calls(&g_nt_gfx.counters) != 0;
         nt_gfx_end_pass();
         nt_gfx_end_frame();
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
         if (drawn) {
             return;
         }
@@ -47,7 +47,7 @@ void setUp(void) {
     desc.frame_capacity[NT_GFX_FRAME_VERTEX] = 512U * 1024U;
     desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 16U * 1024U; /* a Draw block per settings change and pass */
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
 
     /* nt_gfx_shutdown releases the attachment textures. */
@@ -129,7 +129,7 @@ static void test_several_flushes_of_one_frame_render_in_place(void) {
 
 static void test_wire_circle_has_closed_outer_joins(void) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1.0F});
     nt_shape_renderer_circle_wire((float[3]){0, 0, 0}, 0.5F, (float[4]){0.70710678F, 0, 0, 0.70710678F}, 0.3F, NT_RGBA8(255, 255, 255, 255));
     nt_shape_renderer_flush();
@@ -144,7 +144,7 @@ static void test_wire_circle_has_closed_outer_joins(void) {
  * index offset. Its XY ring faces the identity camera. */
 static void test_wire_template_at_an_index_offset_renders(void) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1.0F});
     nt_shape_renderer_sphere_wire((float[3]){0, 0, 0}, 0.5F, NULL, 0.2F, NT_RGBA8(255, 255, 255, 255));
     nt_shape_renderer_flush();
@@ -186,7 +186,7 @@ static void test_pixel_width_is_constant_across_depth_and_restore(void) {
     nt_shape_renderer_set_width_units_pixels(RT_W, RT_H);
     nt_shape_renderer_restore_gpu();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1});
     nt_shape_renderer_line((float[3]){-0.75F, -0.5F, -2}, (float[3]){0.75F, -0.5F, -2}, 6, white);
     nt_shape_renderer_line((float[3]){-1.5F, 1, -4}, (float[3]){1.5F, 1, -4}, 6, white);
@@ -203,7 +203,7 @@ static void test_pixel_widths_share_a_flush_in_every_stroke_kind(void) {
     const float widths[2] = {6, 10};
     nt_shape_renderer_set_width_units_pixels(RT_W, RT_H);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1});
     for (int i = 0; i < 2; i++) {
         const float y = i == 0 ? 0.75F : -0.25F;
@@ -233,7 +233,7 @@ static void test_interleaved_types_keep_their_instances(void) {
     const float turn_y[4] = {0, 0.38268343F, 0, 0.92387953F};
     nt_shape_renderer_set_width_units_pixels(RT_W, RT_H);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1});
     nt_shape_renderer_cube((float[3]){-0.75F, -0.75F, 0}, (float[3]){0.2F, 0.2F, 0.2F}, turn_y, NT_RGBA8(255, 255, 0, 255));
     nt_shape_renderer_rect_wire((float[3]){-0.5F, 0.5F, 0}, (float[2]){0.5F, 0.25F}, NULL, 4, NT_RGBA8(255, 0, 0, 255));
@@ -274,7 +274,7 @@ static void test_pixel_join_bevel_is_bounded(void) {
     const float points[][3] = {{-0.6F, -0.4F, 0}, {0, 0.4F, 0}, {-0.5F, -0.4F, 0}};
     nt_shape_renderer_set_width_units_pixels(RT_W, RT_H);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1});
     nt_shape_renderer_polyline(points, 3, false, 8, NT_RGBA8(255, 255, 255, 255));
     nt_shape_renderer_flush();
@@ -289,7 +289,7 @@ static void test_pixel_line_clips_at_near_plane(void) {
     nt_shape_renderer_set_vp(perspective);
     nt_shape_renderer_set_width_units_pixels(RT_W, RT_H);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1});
     nt_shape_renderer_line((float[3]){-0.5F, 0, 0.2F}, (float[3]){0.75F, 0, -3}, 6, NT_RGBA8(255, 255, 255, 255));
     nt_shape_renderer_line((float[3]){-1, 0.5F, 0.2F}, (float[3]){1, 0.5F, -0.5F}, 6, NT_RGBA8(255, 255, 255, 255));
@@ -306,7 +306,7 @@ static void test_ortho_world_width_off_axis(void) {
     const float ortho[16] = {0.01F, 0, 0, 0, 0, 0.01F, 0, 0, 0, 0, -0.02F, 0, 0, 0, -0.8F, 1};
     nt_shape_renderer_set_vp(ortho);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1});
     nt_shape_renderer_line((float[3]){-90, 80, 0}, (float[3]){90, 80, 0}, 25, NT_RGBA8(255, 255, 255, 255));
     nt_shape_renderer_flush();
@@ -322,7 +322,7 @@ static void test_pixel_join_clips_hidden_neighbor(void) {
     nt_shape_renderer_set_vp(perspective);
     nt_shape_renderer_set_width_units_pixels(RT_W, RT_H);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1});
     nt_shape_renderer_polyline(points, 3, false, 6, NT_RGBA8(255, 255, 255, 255));
     nt_shape_renderer_flush();
@@ -336,7 +336,7 @@ static void test_pixel_join_clips_hidden_neighbor(void) {
 static void test_polyline_outer_corner_and_butt_end(void) {
     const float points[][3] = {{-0.5F, -0.5F, 0}, {0, -0.5F, 0}, {0, 0.5F, 0}};
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1});
     const float offscreen[][3] = {{-5, -5, 0}, {-4, -5, 0}};
     for (uint32_t i = 1; i < NT_SHAPE_RENDERER_MAX_POLYLINE_SEGMENTS; i++) {
@@ -353,7 +353,7 @@ static void test_polyline_outer_corner_and_butt_end(void) {
 static void test_pixel_width_uses_active_viewport_height(void) {
     nt_shape_renderer_set_width_units_pixels(RT_W, RT_H / 2);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0, 0, 0, 1}, .clear_depth = 1});
     nt_gfx_set_viewport(0, 0, RT_W, RT_H / 2);
     nt_shape_renderer_line((float[3]){-0.5F, 0, 0}, (float[3]){0.5F, 0, 0}, 6, NT_RGBA8(255, 255, 255, 255));

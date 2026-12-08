@@ -51,6 +51,7 @@ Platform module handles:
 
 - application startup/shutdown hooks
 - canvas/window integration
+- the native GL context: `nt_window_init` creates the window with a GL 3.3 core context, makes it current and loads the GL entry points; gfx renders into it (web: gfx creates the WebGL context on the canvas)
 - timing and frame delta
 - input event forwarding (native: `nt_window_poll` pumps it; web: the DOM listeners `nt_window_init` registers once per page feed it as events fire)
 - browser-specific bridges (JS interop)

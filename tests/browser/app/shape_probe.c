@@ -1,6 +1,7 @@
 #include "color/nt_color.h"
 #include "graphics/nt_gfx.h"
 #include "renderers/nt_shape_renderer.h"
+#include "window/nt_window.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -44,7 +45,7 @@ static bool read_probe_pass(nt_render_target_t target, uint8_t frame[RT_W * RT_H
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     bool read_ok = nt_gfx_read_pixels(target, 0, 0, RT_W, RT_H, frame, RT_W * RT_H * 4U);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     return read_ok;
 }
 
@@ -180,7 +181,7 @@ static bool probe_widths_share_a_flush(nt_render_target_t target) {
 }
 
 NT_TEST_KEEPALIVE uint32_t nt_test_shape_stroke_probe(void) {
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = RT_W, .height = RT_H, .format = NT_TEXTURE_FORMAT_RGBA8});
     nt_texture_t depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = RT_W, .height = RT_H, .format = NT_TEXTURE_FORMAT_DEPTH24});
     nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color, .depth = depth, .label = "shape_stroke_probe"});
@@ -206,7 +207,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_shape_stroke_probe(void) {
     nt_gfx_destroy_texture(depth);
     nt_gfx_destroy_texture(color);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_end_frame();
     return mask;
 }

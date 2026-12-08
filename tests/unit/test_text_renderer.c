@@ -82,7 +82,7 @@ static const uint8_t *text_vertices(void) { return g_nt_gfx_frame_storage[NT_GFX
 
 /* Opens the next frame with the same selection: frame storage starts empty. */
 static void open_frame(void) {
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_text_renderer_set_material(s_mat);
     nt_test_frame_begin_pass();
 }
@@ -128,20 +128,20 @@ void test_program_ref_links_once_and_relinks_after_drop(void) {
     const nt_program_t first = ref.program;
     TEST_ASSERT_FALSE(nt_gfx_program_ready(first)); /* the link finishes at a begin_frame */
     TEST_ASSERT_FALSE(nt_program_ref_update(&ref));
-    nt_test_gfx_link_wait(first);
+    nt_test_gfx_link_wait(first, 0, 0);
     TEST_ASSERT_FALSE(nt_program_ref_update(&ref));
 
     /* Context dies: handles stay valid, GPU objects do not; the ref keeps its program. */
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_set_context_lost(false);
     TEST_ASSERT_FALSE(nt_gfx_program_ready(first));
     TEST_ASSERT_FALSE(nt_program_ref_update(&ref));
     TEST_ASSERT_EQUAL_UINT32(first.id, ref.program.id);
 
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     nt_program_ref_drop(&ref);
     TEST_ASSERT_FALSE(nt_gfx_program_valid(first));
@@ -155,7 +155,7 @@ void test_program_ref_links_once_and_relinks_after_drop(void) {
 
     TEST_ASSERT_TRUE(nt_program_ref_update(&ref));
     TEST_ASSERT_NOT_EQUAL_UINT32(first.id, ref.program.id);
-    nt_test_gfx_link_wait(ref.program);
+    nt_test_gfx_link_wait(ref.program, 0, 0);
 
     nt_program_ref_drop(&ref);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
@@ -173,7 +173,7 @@ void setUp(void) {
     nt_gfx_fake_reset();
     nt_gfx_init(&NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 16, .max_programs = 8, .max_pipelines = 8, .max_buffers = 16, .max_textures = 32,
                                   .max_meshes = 8, .max_vertex_inputs = 16, .max_render_targets = 16));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_set_samplers((const char *const[]){"u_curve_texture"}, 1);
     nt_resource_init(&(nt_resource_desc_t){0});
 
@@ -192,7 +192,7 @@ void setUp(void) {
     nt_font_step();
 
     const nt_material_t material = create_test_material_with_blend(nt_blend_alpha());
-    nt_test_gfx_link_wait(nt_material_get_info(material)->program);
+    nt_test_gfx_link_wait(nt_material_get_info(material)->program, 0, 0);
     select_material(material);
     nt_test_frame_begin_pass();
 }
@@ -461,7 +461,7 @@ void test_draw_after_previous_frame_selection_asserts(void) {
     const nt_text_style_t style = plain();
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     NT_TEST_EXPECT_ASSERT(nt_text_renderer_draw(&style, s_identity, "AB"));
 }
@@ -744,18 +744,18 @@ void test_unready_font_skips_glyph_and_decoration_uploads(void) {
     style.font = font;
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame(); /* takes the loss and restores */
+    nt_gfx_begin_frame(0, 0); /* takes the loss and restores */
     /* The game relinks the material, so only the font gates the draws below. */
     nt_program_t relinked = nt_gfx_make_program(nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"}),
                                                 nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"}), NULL);
     nt_material_set_program(s_mat, relinked);
-    nt_test_gfx_link_wait(relinked);
+    nt_test_gfx_link_wait(relinked, 0, 0);
 
     s_error_count = 0;
     const uint32_t uploads = nt_gfx_fake_update_texture_count();
     const uint32_t binds = nt_gfx_fake_bound_texture_count();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_text_renderer_set_material(s_mat);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_text_renderer_draw(&style, s_identity, "ABC");
@@ -858,7 +858,7 @@ void test_vertex_input_create_that_meets_a_loss_draws_nothing(void) {
     nt_test_frame_close();
     nt_text_renderer_shutdown(); /* drops the vertex input built in setUp */
     nt_gfx_fake_draw_trace_reset(true);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_set_context_lost(true); /* after begin_frame, so the program still reads ready */
     const uint32_t creates = nt_gfx_fake_vertex_input_create_count();
     nt_text_renderer_set_material(s_mat);
@@ -887,13 +887,13 @@ void test_context_loss_recovers_without_a_restore_call(void) {
     nt_gfx_end_pass();
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(nt_gfx_program_valid(first));
     TEST_ASSERT_FALSE(nt_gfx_program_ready(first));
 
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_destroy_program(first);
     TEST_ASSERT_TRUE(nt_material_valid(material));
 
@@ -901,7 +901,7 @@ void test_context_loss_recovers_without_a_restore_call(void) {
     nt_program_t second = nt_gfx_make_program(nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"}),
                                               nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"}), NULL);
     nt_material_set_program(material, second);
-    nt_test_gfx_link_wait(second);
+    nt_test_gfx_link_wait(second, 0, 0);
     nt_font_step();
 
     nt_gfx_fake_reset();

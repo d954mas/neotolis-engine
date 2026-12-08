@@ -133,13 +133,13 @@ static void render_skinned_entries_in_current_frame(nt_mesh_t mesh, nt_material_
     }
     nt_gfx_end_frame();
     const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, out, FRAME_BYTES);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(read);
 }
 
 static void render_skinned_entries(nt_mesh_t mesh, nt_material_t material, const skinned_draw_entry_t *entries, uint32_t count, uint8_t out[FRAME_BYTES], uint32_t *out_draws) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     render_skinned_entries_in_current_frame(mesh, material, entries, count, out, out_draws);
 }
 
@@ -192,13 +192,13 @@ static void cpu_deform_pair(const nt_skeletal_mat34_t b0[2], const nt_skeletal_m
 static void render_static_single(nt_entity_t entity, nt_material_t material, nt_mesh_t mesh, uint8_t out[FRAME_BYTES]) {
     const nt_render_item_t item = {.entity = entity.id, .batch_key = nt_mesh_renderer_batch_key(material, mesh)};
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0.0F, 0.0F, 0.0F, 0.0F}, .clear_depth = 1.0F});
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1U);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, out, FRAME_BYTES);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(read);
 }
 
@@ -240,7 +240,7 @@ void setUp(void) {
     char *ref_source = NULL;
     char *frag_source = NULL;
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 8, .max_pipelines = 8, .max_buffers = 32, .max_textures = 16, .max_meshes = 16, .max_vertex_inputs = 64, .max_render_targets = 4));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 32});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 32});
@@ -495,13 +495,13 @@ static nt_entity_t make_entity_at(nt_mesh_t mesh, nt_material_t material, float 
 
 static void render_static_list(const nt_render_item_t *items, uint32_t count, uint8_t out[FRAME_BYTES]) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_target, .clear_color = {0.0F, 0.0F, 0.0F, 0.0F}, .clear_depth = 1.0F});
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, count);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const bool read = nt_gfx_read_pixels(s_target, 0, 0, RT_W, RT_H, out, FRAME_BYTES);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(read);
 }
 
@@ -691,7 +691,7 @@ static void test_bank_native_hard_switch_cpu_baked(void) {
     uint8_t cpu_grid[FRAME_BYTES];
     uint8_t baked_grid[FRAME_BYTES];
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_skeletal_gpu_begin_frame(&s_gpu);
     nt_deformation_binding_t cpu_b;
     nt_skeletal_mat34_t *pal = nt_skeletal_gpu_reserve(&s_gpu, bind.palette_count, &cpu_b);
@@ -721,7 +721,7 @@ static void test_bank_native_hard_switch_cpu_baked(void) {
     assert_frames_agree(s_actual, s_expected);
 
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_skeletal_gpu_begin_frame(&s_gpu);
     pal = nt_skeletal_gpu_reserve(&s_gpu, bind.palette_count, &cpu_b);
     cpu_palette_at(&skel, &bind, &c_dyn, t_frac, pal);

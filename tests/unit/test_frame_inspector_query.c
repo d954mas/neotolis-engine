@@ -418,7 +418,7 @@ static void test_payload_refs_print_and_compare_by_content(void) {
     for (uint32_t k = 0; k < 3U; k++) {
         char text[512];
         const int len = snprintf(text, sizeof(text),
-                                 "ntcapture 7\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=1 bytes=64 points=STREAM_START\n0 OP op=CREATE obj=PROGRAM:65537\n"
+                                 "ntcapture 8\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=1 bytes=64 points=STREAM_START\n0 OP op=CREATE obj=PROGRAM:65537\n"
                                  "1 DEFINITION op=CREATE obj=PROGRAM:65537 link=@0 slot=1 vertex_glsl=%s fragment_glsl=%s\n",
                                  k_ref[k], k_ref[k]);
         char *owned = (char *)malloc((size_t)len);
@@ -456,7 +456,7 @@ static void test_aliases_show_labels(void) {
     label[sizeof(label) - 1U] = '\0';
     const int len =
         snprintf(text, sizeof(text),
-                 "ntcapture 7\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
+                 "ntcapture 8\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
                  "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
                  "3 OP op=UBO obj=BUFFER:65538\n",
                  label);
@@ -488,7 +488,7 @@ static void test_hashes_print_their_names(void) {
  * handles in notes, GL call arguments and cache keys; the record page keeps the line as captured. */
 static void test_rows_decode_captured_values(void) {
     assert_holds(ask("record @114", true), "@114  INITIAL STATE BACKEND program=19 prog/skeletal_showcase/sprite#1 vertex_array=7 vi/sprite_vi#1 active_texture=GL_TEXTURE0 "
-                                           "width=1280 height=800 upload_vertex_array=1 upload VAO array_buffer=3 buf/frame_vertex#1\n");
+                                           "upload_vertex_array=1 upload VAO array_buffer=3 buf/frame_vertex#1\n");
     assert_holds(ask("record @114", true), "\ncaptured INITIAL op=STATE layer=BACKEND program=19 vertex_array=7 active_texture=33984 ");
     assert_holds(ask("record @117", true), "INITIAL PIPELINE program_gl=19 prog/skeletal_showcase/sprite#1 depth_func=GL_LEQUAL blend src_rgb=GL_ONE dst_rgb=GL_ONE_MINUS_SRC_ALPHA ");
     assert_holds(ask("record @79", true), "DEFINITION CREATE smp/linear_mip_linear_repeat#1 gl_name=2 min_filter=LINEAR_MIPMAP_LINEAR mag_filter=LINEAR wrap_u=REPEAT wrap_v=REPEAT\n");

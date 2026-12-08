@@ -801,8 +801,9 @@ typedef union {
             struct {
                 bool on;
             } toggle;
-            struct {
+            struct { /* INITIAL/STATE of the frontend: context loss and the frame's window framebuffer size */
                 bool context_lost;
+                uint32_t width, height;
             } frontend;
             struct {
                 uint32_t count;
@@ -840,8 +841,8 @@ typedef union {
             struct { /* DEFINITION/STATE: a backend slot's GL name; a vertex input adds its instance binding */
                 uint32_t slot, gl_name, instance_buffer, instance_offset, instance_layout;
             } backend_resource;
-            struct { /* INITIAL/STATE of the backend: cached GL names and the framebuffer size */
-                uint32_t program, vertex_array, framebuffer, active_texture, width, height, upload_vertex_array, array_buffer;
+            struct { /* INITIAL/STATE of the backend: cached GL names */
+                uint32_t program, vertex_array, framebuffer, active_texture, upload_vertex_array, array_buffer;
             } backend_state;
             struct {
                 uint32_t unit, texture, sampler; /* GL names */
@@ -1079,8 +1080,11 @@ const nt_gfx_device_info_t *nt_gfx_device_info(void);
  * begin_frame copies the counters into g_nt_gfx.last_frame, then resets
  * g_nt_gfx.counters. The loss sync takes the browser's loss events: a new loss wipes
  * every backend name and sets context_lost; while lost it restores once the browser
- * reports the context back and sets context_restored until the next begin_frame. */
-void nt_gfx_begin_frame(void);
+ * reports the context back and sets context_restored until the next begin_frame.
+ * fb_width x fb_height is the window framebuffer size in pixels for the whole frame (a host
+ * passes g_nt_window.fb_width/fb_height), each at most 65535: window passes and window
+ * reads use it. */
+void nt_gfx_begin_frame(uint32_t fb_width, uint32_t fb_height);
 /* Required once in every host iteration, also when nothing renders: after the last
  * end_pass and before nt_window_swap_buffers. Requires an open frame with no open pass.
  * Executes the frame's recorded draw-phase calls in call order. */
@@ -1243,7 +1247,8 @@ void nt_gfx_draw_indexed_instanced(uint32_t first_index, uint32_t num_indices, u
 /* Reads an (x,y,w,h) sub-rect of `src` (0 = the window) into caller-owned `out`, only between
  * nt_gfx_end_frame and the next nt_gfx_begin_frame (the window: before the swap). (x, y) is the
  * rect's bottom-left corner, as in GL; `out` is rgba8 (row pitch w*4), TOP-LEFT origin (y-flipped
- * once here), straight alpha. The rect fits in the source; a render target needs an RGBA8 color attachment;
+ * once here), straight alpha. The rect fits in the source (the window: the size the frame began with);
+ * a render target needs an RGBA8 color attachment;
  * after a pass that discarded its color the content is undefined. w<=0 || h<=0 and
  * w*h*4 > out_cap assert; returns false on a lost context. */
 bool nt_gfx_read_pixels(nt_render_target_t src, int x, int y, int w, int h, uint8_t *out, uint32_t out_cap);

@@ -152,7 +152,7 @@ static uint32_t drawn_instances(void) {
 static void begin_storage_frame(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 static void record_skinned_draw(uint32_t stream, nt_mesh_t mesh, nt_material_t material, nt_texture_t deformation, uint32_t count) {
@@ -179,7 +179,7 @@ void setUp(void) {
                                   .max_meshes = 8,
                                   /* 48 non-mesh inputs + the per-(mesh, stream) vertex inputs of 8 meshes. */
                                   .max_vertex_inputs = 96, .max_render_targets = 4));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 16});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 16});

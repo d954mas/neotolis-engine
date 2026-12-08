@@ -113,7 +113,7 @@ static void load_all_stages(void) {
 /* Assignment happens when a link starts; the link finishes at a later begin_frame. */
 static void wait_scene_links(void) {
     for (uint32_t type = 0; type < 3U; type++) {
-        nt_test_gfx_link_wait(s_programs[type].program);
+        nt_test_gfx_link_wait(s_programs[type].program, 0, 0);
     }
 }
 
@@ -146,7 +146,7 @@ void setUp(void) {
     nt_gfx_desc_t gfx = nt_gfx_desc_defaults();
     gfx.max_programs = 8;
     nt_gfx_init(&gfx);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_http_init();
     nt_fs_init();
     nt_blob_init(2);
@@ -219,7 +219,7 @@ static void test_shader_pairs_arrive_in_separate_steps(void) {
     nt_resource_step();
     link_programs();
     TEST_ASSERT_FALSE(nt_gfx_program_ready(nt_material_get_info(s_materials[0])->program));
-    nt_test_gfx_link_wait(nt_material_get_info(s_materials[0])->program);
+    nt_test_gfx_link_wait(nt_material_get_info(s_materials[0])->program, 0, 0);
     TEST_ASSERT_EQUAL_UINT32(0, nt_material_get_info(s_materials[1])->program.id);
     TEST_ASSERT_EQUAL_UINT32(0, nt_material_get_info(s_materials[2])->program.id);
     assert_idle_link();
@@ -249,10 +249,10 @@ static void test_context_restore_reassigns_existing_material_handles(void) {
 
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     drop_programs();
     nt_resource_invalidate(NT_ASSET_SHADER_CODE);

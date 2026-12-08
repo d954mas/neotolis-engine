@@ -758,7 +758,7 @@ static void test_content_is_generated_once_and_levels_reselect_instances(void) {
     nt_gfx_init(&gfx);
     nt_gfx_fake_reset();
     const nt_program_t noise_program = nt_gfx_fake_make_program(NULL, 0);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     start_content(noise_program);
     TEST_ASSERT_FALSE(s_generated);
     nt_gfx_end_frame();
@@ -928,7 +928,7 @@ static void test_grouped_packing_preserves_every_instance_and_lod(void) {
             expected_lods[subset / AST_MAX_SHAPES]++;
             expected_triangles += s_lod_indices[subset / AST_MAX_SHAPES] / 3U;
         }
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
         const uint32_t base = prepare_instances();
         const uint32_t bytes = (s_slot_count + 1U) * (uint32_t)sizeof(*expected);
         const asteroid_instance_t *actual = (const asteroid_instance_t *)(g_nt_gfx_frame_storage[AST_STREAM_INSTANCES].staging + base);
@@ -999,7 +999,7 @@ static void test_grouped_submission_draws_exact_runs_textures_offsets_and_scene_
     s_pipelines[1] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = nt_gfx_fake_make_program(NULL, 0)});
     s_pipelines[2] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = nt_gfx_fake_make_program(NULL, 0)});
     const nt_program_t noise_program = nt_gfx_fake_make_program(NULL, 0);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     start_content(noise_program);
     nt_gfx_end_frame();
     collect_pending_noise();
@@ -1013,11 +1013,11 @@ static void test_grouped_submission_draws_exact_runs_textures_offsets_and_scene_
         }
         begin = ends[run];
     }
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_end_frame();
     nt_gfx_fake_reset();
     nt_gfx_fake_draw_trace_reset(true);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     uint32_t base = 0;
     (void)nt_gfx_frame_alloc(AST_STREAM_INSTANCES, 96, 4, &base);
     s_slot_count = 0;

@@ -61,13 +61,13 @@ static nt_program_t make_program(const char *vs_src) {
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, program.id);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     return program;
 }
 
 void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 8, .max_buffers = 16, .max_textures = 4, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 2));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_atlas_init();
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 8});
@@ -114,7 +114,7 @@ static void capture_and_end_frame(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const bool read = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, (int)w, (int)h, s_pixels, sizeof(s_pixels));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE_MESSAGE(read, "framebuffer larger than the capture buffer");
     TEST_ASSERT_EQUAL_UINT32(GL_NO_ERROR, glGetError());
 }

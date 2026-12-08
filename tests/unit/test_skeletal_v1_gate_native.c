@@ -166,7 +166,7 @@ static void assert_images_match(const uint8_t actual[FRAME_BYTES], const uint8_t
 }
 
 static void blit_depth_to_color(nt_texture_t depth_tex, uint8_t out_rgba[FRAME_BYTES]) {
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_color_rt, .clear_color = {0.0F, 0.0F, 0.0F, 1.0F}, .clear_depth = 1.0F});
     nt_gfx_bind_pipeline(s_raw_pip);
     nt_gfx_bind_vertex_input(s_quad_vi);
@@ -184,7 +184,7 @@ void setUp(void) {
     char *fs_src = NULL;
     nt_gfx_init(
         &NT_GFX_TEST_DESC(.max_shaders = 16, .max_programs = 12, .max_pipelines = 16, .max_buffers = 32, .max_textures = 16, .max_meshes = 16, .max_vertex_inputs = 64, .max_render_targets = 4));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 16});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 16});
@@ -327,7 +327,7 @@ static void run_sequential_depth_and_color_passes(bool use_baked) {
     }
 
     /* Frame A: prepare bindings ONCE, then run sequential Pass 1 (DEPTH24-only) and Pass 2 (Color). */
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const uint32_t tex_sub_before = g_nt_gfx.counters.gl[NT_GFX_GL_glTexSubImage2D];
     nt_deformation_binding_t binding = {0};
     if (!use_baked) {
@@ -400,7 +400,7 @@ static void run_sequential_depth_and_color_passes(bool use_baked) {
     *nt_mesh_comp_handle(er) = ref_mesh;
     nt_transform_comp_update();
 
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     *nt_material_comp_handle(er) = ref_depth_mat;
     const nt_render_item_t ref_depth_item = {.entity = er.id, .batch_key = nt_mesh_renderer_batch_key(ref_depth_mat, ref_mesh)};
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_depth_only_rt, .clear_depth = 1.0F});

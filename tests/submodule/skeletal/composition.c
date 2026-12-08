@@ -206,7 +206,7 @@ int main(int argc, char **argv) {
 #endif
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_mesh_renderer_init();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     const nt_entity_t e = nt_entity_create();
     (void)nt_transform_comp_add(e);
     (void)nt_mesh_comp_add(e);

@@ -3649,7 +3649,7 @@ static void frame(void) {
 
     nt_window_poll();
     nt_example_frames_begin();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         nt_resource_invalidate(NT_ASSET_TEXTURE);
         /* Materials keep their handles and draw again once their programs relink. */

@@ -5,7 +5,6 @@
 #include "graphics/nt_gfx.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "unity.h"
-#include "window/nt_window.h"
 
 #include <limits.h>
 #include <stdint.h>
@@ -15,10 +14,8 @@
 void setUp(void) {
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(8, 8);
     nt_gfx_end_frame();
-    g_nt_window.fb_width = 8;
-    g_nt_window.fb_height = 8;
 }
 void tearDown(void) { nt_gfx_shutdown(); }
 

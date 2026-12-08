@@ -156,7 +156,7 @@ static const field_t k_read[] = {NT_RECT_, NT_HANDLE_(rect, source, RENDER_TARGE
 #endif
 #undef NT_RECT_
 static const field_t k_toggle[] = {NT_F_(toggle, on, BOOL, BOOL, 0)};
-static const field_t k_frontend[] = {NT_F_(frontend, context_lost, BOOL, BOOL, 0)};
+static const field_t k_frontend[] = {NT_F_(frontend, context_lost, BOOL, BOOL, 0), NT_N_(frontend, width), NT_N_(frontend, height)};
 static const field_t k_texture_set[] = {NT_N_(texture_set, count)};
 static const field_t k_texture_binding[] = {NT_F_(texture_binding, name, U32, HASH, 0), NT_HANDLE_(texture_binding, sampler, SAMPLER)};
 static const field_t k_instance_binding[] = {NT_HANDLE_(instance_binding, buffer, BUFFER), NT_HANDLE_(instance_binding, layout, INSTANCE_LAYOUT), NT_F_(instance_binding, offset, U32, PLAIN, 0)};
@@ -191,8 +191,6 @@ static const field_t k_backend_state[] = {NT_GL_NAME_(backend_state, program, PR
                                           NT_GL_NAME_(backend_state, vertex_array, VERTEX_ARRAY),
                                           NT_GL_NAME_(backend_state, framebuffer, FRAMEBUFFER),
                                           NT_ENUM_(backend_state, active_texture, GL_TEXTURE_UNIT),
-                                          NT_N_(backend_state, width),
-                                          NT_N_(backend_state, height),
                                           NT_GL_NAME_(backend_state, upload_vertex_array, VERTEX_ARRAY),
                                           NT_GL_NAME_(backend_state, array_buffer, BUFFER)};
 static const field_t k_texture_unit[] = {NT_N_(texture_unit, unit), NT_GL_NAME_(texture_unit, texture, TEXTURE), NT_GL_NAME_(texture_unit, sampler, SAMPLER)};
@@ -784,7 +782,7 @@ static void put_counters(text_t *t, const nt_gfx_counters_t *c) {
 size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_t cap) {
     NT_ASSERT(view != NULL && (out != NULL || cap == 0));
     text_t t = {.out = out, .cap = cap, .len = 0};
-    put(&t, "ntcapture 7\n");
+    put(&t, "ntcapture 8\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32 "\n", view->counters.frame_sequence,
         NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);
     put(&t, "payload series=%" PRIu64 " bytes=%" PRIu32, view->series, view->payload_bytes);
@@ -1361,7 +1359,7 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
-    if (!take(l, "7") || l->p != l->end) {
+    if (!take(l, "8") || l->p != l->end) {
         return fail(l, "unsupported ntcapture version");
     }
     *at = l->end + 1;

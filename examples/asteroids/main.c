@@ -2149,7 +2149,7 @@ static void frame(void) {
     s_frame_ms += (interval * 1000.0 - s_frame_ms) * 0.05;
     nt_window_poll();
     nt_example_frames_begin();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         restore_gpu();
     }

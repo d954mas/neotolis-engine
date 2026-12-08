@@ -30,7 +30,7 @@ void setUp(void) {
     /* frame_rendered runs between end_frame and the swap, where readback is allowed. */
     const nt_gfx_desc_t gfx_desc = nt_gfx_desc_defaults();
     nt_gfx_init(&gfx_desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_end_frame();
 }
 
@@ -71,11 +71,13 @@ static cJSON *capture_yield(const char *request) {
 
 static cJSON *result_of(cJSON *root) { return cJSON_GetObjectItemCaseSensitive(root, "result"); }
 
-/* Submit a capture, resize the framebuffer before the frame renders, return the reply (caller frees). */
+/* Submit a capture, render the next frame at the resized framebuffer, return the reply (caller frees). */
 static cJSON *render_resized(const char *request, uint32_t fb_w, uint32_t fb_h) {
     TEST_ASSERT_NULL(nt_devapi_submit(request));
     g_nt_window.fb_width = fb_w;
     g_nt_window.fb_height = fb_h;
+    nt_gfx_begin_frame(fb_w, fb_h);
+    nt_gfx_end_frame();
     nt_devapi_frame_rendered();
     const char *resp = drain();
     TEST_ASSERT_NOT_NULL(resp);
@@ -239,6 +241,11 @@ static void test_capture_frame_takes_the_rendered_size(void) {
     TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "ok")));
     TEST_ASSERT_EQUAL_INT(32, cJSON_GetObjectItemCaseSensitive(result_of(root), "width")->valueint);
     TEST_ASSERT_EQUAL_INT(16, cJSON_GetObjectItemCaseSensitive(result_of(root), "height")->valueint);
+    cJSON_Delete(root);
+    root = render_resized("{\"method\":\"capture.frame\"}", 96U, 64U); /* a grown frame reads past the old bounds */
+    TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "ok")));
+    TEST_ASSERT_EQUAL_INT(96, cJSON_GetObjectItemCaseSensitive(result_of(root), "width")->valueint);
+    TEST_ASSERT_EQUAL_INT(64, cJSON_GetObjectItemCaseSensitive(result_of(root), "height")->valueint);
     cJSON_Delete(root);
 }
 

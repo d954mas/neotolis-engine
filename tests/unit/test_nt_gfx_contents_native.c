@@ -30,7 +30,7 @@ void setUp(void) {
     desc.capture_string_capacity = 16384;
     desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 4096;
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 void tearDown(void) { nt_gfx_shutdown(); }
@@ -40,7 +40,7 @@ static nt_pipeline_t make_pipeline(const char *vs_source, const char *fs_source)
     const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
     const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_source});
     const nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
 }
 
@@ -48,13 +48,13 @@ static nt_pipeline_t make_pipeline(const char *vs_source, const char *fs_source)
 static void run_open(void *storage, uint32_t capacity, nt_gfx_points_t points) {
     nt_gfx_capture_replay_begin(storage, capacity, points);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 /* Publishes the run frame recording now and opens the next. */
 static nt_gfx_capture_view_t run_next(void) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     return nt_gfx_capture_read();
 }
 
@@ -372,7 +372,7 @@ static void test_reads_leave_the_game_unit_switches_unchanged(void) {
         sample_in_window_pass(pip, vi, a);
         sample_in_window_pass(pip, vi, b);
         nt_gfx_end_frame();
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     }
     const uint32_t trace = game_calls((const nt_gfx_capture_view_t[]){nt_gfx_capture_read()}, NT_GFX_GL_glActiveTexture);
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
@@ -397,7 +397,7 @@ static void test_a_replay_frame_leaves_rendering_unchanged(void) {
         if (frame == 1) {
             nt_gfx_capture_replay_begin(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
             nt_gfx_end_frame();
-            nt_gfx_begin_frame();
+            nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
             nt_gfx_capture_replay_end();
         }
         nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0.2F, 0.4F, 0.6F, 1.0F}});
@@ -405,7 +405,7 @@ static void test_a_replay_frame_leaves_rendering_unchanged(void) {
         sample_in_window_pass(pip, vi, tex);
         nt_gfx_end_frame();
         TEST_ASSERT_TRUE(nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, 16, 16, pixels[frame], sizeof(pixels[frame])));
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     }
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_POINTS_EVERY_PASS, view.points);
@@ -628,7 +628,7 @@ static void test_no_record_no_read(void) {
     desc.capture_capacity = 8;
     desc.capture_string_capacity = 256;
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     uint8_t data[16];
     fill(data, sizeof(data), 2);
     const nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = data});

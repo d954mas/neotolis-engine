@@ -304,7 +304,7 @@ The resource registry shuts down before the BLOB pool so deactivation can finish
 
 ## GPU context loss recovery
 
-`nt_gfx_begin_frame()`, the first gfx call of each host iteration, restores the
+`nt_gfx_begin_frame`, the first gfx call of each host iteration, restores the
 context and sets `g_nt_gfx.context_restored` until the next begin_frame. Detection
 follows the browser's loss events, so a loss and restore between two iterations
 still takes this path
@@ -312,7 +312,7 @@ still takes this path
 sees the flag before its resource step and before it builds anything for the
 iteration, so no render decision of the iteration describes the dead context.
 
-At the start of the iteration, right after `nt_gfx_begin_frame()` and before
+At the start of the iteration, right after `nt_gfx_begin_frame` and before
 `nt_resource_step()` and `nt_font_step()`, when `context_restored` is true, the
 game:
 

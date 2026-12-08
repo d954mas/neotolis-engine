@@ -1,7 +1,5 @@
 #include "graphics/gl/nt_gfx_gl_calls.h"
 #include "graphics/gl/nt_gfx_gl_ctx.h"
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
 
 #include "core/nt_assert.h"
 #include "log/nt_log.h"
@@ -18,19 +16,14 @@ static void copy_device_string(char *out, size_t cap, GLenum name) {
 
 bool nt_gfx_gl_ctx_create(const nt_gfx_desc_t *desc) {
     (void)desc;
-    /* Window + GL context already created by nt_window_init().
-       Load GL function pointers via glad. */
-    if (!gladLoadGL(glfwGetProcAddress)) {
-        NT_LOG_ERROR("GL-load: failed requested=3.3-core");
-        return false;
-    }
+    NT_ASSERT(GLAD_GL_VERSION_3_3 && "gfx init: nt_window_init creates the GL context and loads GL first");
     copy_device_string(g_nt_gfx_device_info.vendor, sizeof(g_nt_gfx_device_info.vendor), GL_VENDOR);
     copy_device_string(g_nt_gfx_device_info.renderer, sizeof(g_nt_gfx_device_info.renderer), GL_RENDERER);
     copy_device_string(g_nt_gfx_device_info.api_version, sizeof(g_nt_gfx_device_info.api_version), GL_VERSION);
     return true;
 }
 
-void nt_gfx_gl_ctx_destroy(void) { /* GL context destroyed with GLFW window in nt_window_shutdown() */ }
+void nt_gfx_gl_ctx_destroy(void) { /* nt_window_shutdown destroys the context with the window */ }
 
 /* Desktop GL contexts do not suffer context loss like WebGL */
 bool nt_gfx_gl_ctx_take_loss(void) { return false; }

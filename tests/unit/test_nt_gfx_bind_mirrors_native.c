@@ -52,7 +52,7 @@ void setUp(void) {
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
     desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 0; /* the raw backend recreate would orphan the stream's buffer */
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
 }
 
@@ -85,7 +85,7 @@ static nt_pipeline_t make_red_pipeline(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
 }
 
@@ -101,7 +101,7 @@ static uint8_t end_frame_center_red(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const uint8_t red = center_red();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     return red;
 }
 
@@ -116,7 +116,7 @@ static nt_pipeline_t make_pipeline_ex(const char *vs_src, const char *fs_src, bo
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_src});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
         .program = program,
         .depth_test = depth_test,
@@ -348,7 +348,7 @@ static void test_second_frame_issues_no_static_attrib_pointers(void) {
     nt_gfx_draw(0, 3);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     const uint32_t attrib_pointers = g_nt_gfx.counters.gl[NT_GFX_GL_glVertexAttribPointer];
     const uint32_t vao_binds = g_nt_gfx.counters.gl[NT_GFX_GL_glBindVertexArray];
@@ -387,7 +387,7 @@ static void init_with_vertex_streams(uint32_t count) {
         desc.frame_capacity[NT_GFX_FRAME_VERTEX + k] = 4096;
     }
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 typedef struct {
@@ -413,7 +413,7 @@ static uint32_t instanced_frame(nt_pipeline_t pip, const instanced_run_t *runs, 
     nt_gfx_end_frame();
     const uint32_t pointers = g_nt_gfx.counters.gl[NT_GFX_GL_glVertexAttribPointer];
     s_frame_buffer_binds = g_nt_gfx.counters.gl[NT_GFX_GL_glBindBuffer];
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     return pointers;
 }
 
@@ -474,7 +474,7 @@ static nt_pipeline_t make_offset_pipeline(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_offset_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
 }
 
@@ -552,7 +552,7 @@ static void test_caller_buffer_draws_without_re_point(void) {
         nt_gfx_end_frame();
         const uint32_t pointers = g_nt_gfx.counters.gl[NT_GFX_GL_glVertexAttribPointer];
         const uint8_t red = center_red();
-        nt_gfx_begin_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
         TEST_ASSERT_EQUAL_UINT8(0, first_red);
         if (frame == 0) {
             TEST_ASSERT_UINT8_WITHIN(1, 255, red);
@@ -658,7 +658,7 @@ static uint32_t layout_frame(nt_pipeline_t pip, nt_vertex_input_t vi, nt_instanc
     nt_gfx_end_frame();
     const uint32_t *gl = g_nt_gfx.counters.gl;
     const uint32_t calls = gl[NT_GFX_GL_glEnableVertexAttribArray] + gl[NT_GFX_GL_glVertexAttribDivisor] + gl[NT_GFX_GL_glVertexAttribPointer];
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     return calls;
 }
 
@@ -878,7 +878,7 @@ static void test_empty_vertex_input_draws_fullscreen(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vertexid_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
 
@@ -993,7 +993,7 @@ static void test_ground_state_disables_scissor(void) {
     nt_gfx_shutdown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
 
     TEST_ASSERT_EQUAL_INT(GL_FALSE, (int)glIsEnabled(GL_SCISSOR_TEST));
@@ -1027,7 +1027,7 @@ static void test_identical_second_frame_issues_no_bind_calls(void) {
     nt_gfx_end_pass();
 
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const uint32_t sampler_binds = g_nt_gfx.counters.gl[NT_GFX_GL_glBindSampler];
     install_state_counters();
     begin_black_pass();
@@ -1041,7 +1041,7 @@ static void test_identical_second_frame_issues_no_bind_calls(void) {
     nt_gfx_end_frame();
     /* Zero calls only counts if the frame still rendered what the first one did. */
     uint8_t red = center_red();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     TEST_ASSERT_UINT8_WITHIN(1, 255, red);
     TEST_ASSERT_EQUAL_UINT32(0, s_gl_calls.use_program);
@@ -1121,7 +1121,7 @@ static void test_pass_clear_after_depth_write_off(void) {
     nt_gfx_end_frame();
     uint8_t px[4] = {0, 0, 0, 0};
     bool read_ok = nt_gfx_read_pixels((nt_render_target_t){0}, 8, 8, 1, 1, px, sizeof(px));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     /* The far quad only survives the LESS test if the clear reset depth to 1.0. */
     TEST_ASSERT_TRUE(read_ok);
@@ -1179,7 +1179,7 @@ static void test_ground_state_after_reinit(void) {
     nt_gfx_shutdown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
     TEST_ASSERT_EQUAL_INT(GL_FALSE, (int)glIsEnabled(GL_BLEND));
 
@@ -1227,10 +1227,20 @@ static void test_viewport_dedup_and_resize(void) {
     nt_gfx_set_viewport(0, 0, 4, 4);
     nt_gfx_frame_execute();
     uint32_t after_new_rect = s_gl_calls.viewport;
+    nt_gfx_set_viewport(0, 0, (int)g_nt_window.fb_width, (int)g_nt_window.fb_height);
+    nt_gfx_frame_execute();
     nt_gfx_end_pass();
+    uint32_t after_window_rect = s_gl_calls.viewport;
 
-    const uint32_t saved_fb_width = g_nt_window.fb_width;
-    g_nt_window.fb_width = saved_fb_width + 1;
+    /* A resize reaches gfx as the next frame's window size; an unchanged size costs nothing. */
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+    begin_black_pass();
+    nt_gfx_frame_execute();
+    nt_gfx_end_pass();
+    uint32_t after_same_size = s_gl_calls.viewport;
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width + 1, g_nt_window.fb_height);
     begin_black_pass();
     nt_gfx_frame_execute();
     GLint viewport[4] = {0, 0, 0, 0};
@@ -1238,12 +1248,13 @@ static void test_viewport_dedup_and_resize(void) {
     nt_gfx_end_pass();
     remove_state_counters();
     uint32_t after_resize = s_gl_calls.viewport;
-    g_nt_window.fb_width = saved_fb_width;
 
     TEST_ASSERT_EQUAL_UINT32(1, after_same_rect);
     TEST_ASSERT_EQUAL_UINT32(2, after_new_rect);
-    TEST_ASSERT_EQUAL_UINT32(3, after_resize);
-    TEST_ASSERT_EQUAL_INT((int)saved_fb_width + 1, viewport[2]);
+    TEST_ASSERT_EQUAL_UINT32(3, after_window_rect);
+    TEST_ASSERT_EQUAL_UINT32(3, after_same_size);
+    TEST_ASSERT_EQUAL_UINT32(4, after_resize);
+    TEST_ASSERT_EQUAL_INT((int)g_nt_window.fb_width + 1, viewport[2]);
     TEST_ASSERT_EQUAL_INT((int)g_nt_window.fb_height, viewport[3]);
 }
 
@@ -1285,7 +1296,7 @@ static void test_ground_state_viewport_reissued_after_reinit(void) {
     nt_gfx_shutdown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
 
     install_state_counters();
@@ -1317,7 +1328,7 @@ static void test_recreate_all_resources_grounds_cache(void) {
     TEST_ASSERT_EQUAL_INT(GL_TRUE, (int)glIsEnabled(GL_BLEND));
 
     /* A real restore follows the loss wipe, which leaves no frontend object on a backend record. */
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_destroy_program(nt_gfx_pipeline_program(blend_pip));
     nt_gfx_destroy_buffer(vbo);
     TEST_ASSERT_TRUE(nt_gfx_backend_recreate_all_resources());
@@ -1482,7 +1493,7 @@ static void test_destroy_current_program_then_relink_reissues_use_program(void) 
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     nt_program_t prog_p = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog_p);
+    nt_test_gfx_link_wait(prog_p, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pip_p = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog_p});
     nt_vertex_input_t vi = make_vi(make_vbo(s_full), (nt_buffer_t){0});
 
@@ -1492,7 +1503,7 @@ static void test_destroy_current_program_then_relink_reissues_use_program(void) 
     nt_gfx_draw(0, 3);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     GLint old_program = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &old_program);
@@ -1509,7 +1520,7 @@ static void test_destroy_current_program_then_relink_reissues_use_program(void) 
     TEST_ASSERT_EQUAL_INT(0, current_program);
 
     nt_program_t prog_q = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog_q);
+    nt_test_gfx_link_wait(prog_q, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pip_q = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog_q});
     TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip_q));
 
@@ -1672,7 +1683,7 @@ static void test_equal_block_bind_skips_the_range_bind(void) {
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
     desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 4096;
     nt_gfx_init(&desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pip = make_pipeline_ex(s_vs_src, fs, false, false, false);
     nt_vertex_input_t vi = make_vi(make_vbo(s_full), (nt_buffer_t){0});
     float value[4] = {0};
@@ -1697,7 +1708,7 @@ static void test_equal_block_bind_skips_the_range_bind(void) {
     nt_gfx_end_frame();
     uint8_t px[4] = {0};
     TEST_ASSERT_TRUE(nt_gfx_read_pixels((nt_render_target_t){0}, 8, 8, 1, 1, px, sizeof(px)));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const uint8_t expected[4] = {64, 128, 191, 255};
     for (uint32_t i = 0; i < 4; i++) {
         TEST_ASSERT_UINT8_WITHIN(1, expected[i], px[i]);

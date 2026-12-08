@@ -26,7 +26,7 @@
 
 void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 16, .max_render_targets = 16));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_metrics_init();
 }
 
@@ -155,7 +155,7 @@ static void test_draw_records_a_text_draw(void) {
     nt_debug_overlay_init();
 
     const nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_curve_texture"}, 1);
-    nt_test_gfx_link_wait(program);
+    nt_test_gfx_link_wait(program, 0, 0);
     const nt_material_t material = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", .program = program, .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
     uint32_t blob_size = 0;
     uint8_t *blob = nt_test_font_blob('F', 'F', &blob_size); /* the HUD starts with "FPS:" */

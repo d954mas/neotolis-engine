@@ -17,7 +17,7 @@ static nt_skeletal_gpu_t s_gpu_b;
 
 void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     memset(&s_gpu, 0, sizeof(s_gpu));
     memset(&s_gpu_b, 0, sizeof(s_gpu_b));
 }
@@ -36,7 +36,7 @@ void tearDown(void) {
 
 static void next_frame(void) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_skeletal_gpu_begin_frame(&s_gpu);
 }
 
@@ -382,7 +382,7 @@ static void test_reserve_without_begin_frame_asserts(void) {
     nt_assert_handler = NULL;
     next_frame();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_gpu_reserve(&s_gpu, 1, &b));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "call nt_skeletal_gpu_begin_frame first"));
@@ -397,7 +397,7 @@ static void test_flush_without_begin_frame_asserts(void) {
     nt_assert_handler = NULL;
     next_frame();
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_test_assert_install();
     NT_TEST_EXPECT_ASSERT(nt_skeletal_gpu_flush(&s_gpu));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "call nt_skeletal_gpu_begin_frame first"));
@@ -479,7 +479,7 @@ static void test_two_independent_pools_coexist(void) {
     TEST_ASSERT_TRUE(s_gpu.staging != s_gpu_b.staging);
     TEST_ASSERT_NOT_EQUAL_UINT32(s_gpu.texture.id, s_gpu_b.texture.id);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_skeletal_gpu_begin_frame(&s_gpu);
     nt_skeletal_gpu_begin_frame(&s_gpu_b);
     nt_deformation_binding_t ba;

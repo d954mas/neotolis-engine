@@ -167,7 +167,7 @@ void setUp(void) {
     nt_gfx_desc_t gfx_desc = nt_gfx_desc_defaults();
     gfx_desc.max_textures = 8;
     nt_gfx_init(&gfx_desc);
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_capture_texture_data(true);
 }
 
@@ -182,7 +182,7 @@ void tearDown(void) {
 
 static void next_frame(void) {
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
+    nt_gfx_begin_frame(0, 0);
 }
 
 // #region layout and fp32/fp16 bake
