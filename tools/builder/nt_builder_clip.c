@@ -762,29 +762,30 @@ static void clip_dense_pass(clip_pass_t *p, uint32_t n_grid, float duration) {
 
 // #region export
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, float sample_fps, uint32_t q_bits, const char *resource_id,
-                               const nt_builder_clip_opts_t *opts, nt_builder_clip_report_t *report) {
+void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, const char *resource_id, const nt_builder_clip_opts_t *opts,
+                               nt_builder_clip_report_t *report) {
     NT_BUILD_ASSERT(ctx && scene && rig && resource_id && report && "invalid add_scene_clip args");
     const cgltf_data *data = (const cgltf_data *)scene->_internal;
     NT_BUILD_ASSERT(data && "add_scene_clip: scene is not parsed");
+    const nt_builder_clip_opts_t effective = (opts != NULL) ? *opts : nt_builder_clip_opts_defaults();
+    const float sample_fps = effective.sample_fps;
+    const uint32_t q_bits = effective.q_bits;
     if (!nt_builder_finite(sample_fps) || !(sample_fps > 0.0F)) {
         NT_BUILD_FAIL("sample_fps must be finite and positive", "add_scene_clip: sample_fps %g must be finite and positive", (double)sample_fps);
     }
     const uint32_t root_valid_mask = NT_BUILDER_ROOT_XYZ | NT_BUILDER_ROOT_YAW | NT_BUILDER_ROOT_ROT;
-    const uint32_t root_extract = (opts != NULL) ? opts->root_extract : NT_BUILDER_ROOT_NONE;
+    const uint32_t root_extract = effective.root_extract;
     if ((root_extract & ~root_valid_mask) != 0U) {
         NT_BUILD_FAIL("root_extract contains unknown flags", "add_scene_clip: root_extract 0x%X contains unknown bits", root_extract);
     }
     if ((root_extract & NT_BUILDER_ROOT_YAW) != 0U && (root_extract & NT_BUILDER_ROOT_ROT) != 0U) {
         NT_BUILD_FAIL("root_extract YAW and ROT are mutually exclusive", "add_scene_clip: root_extract 0x%X sets both YAW and ROT", root_extract);
     }
-    if (opts != NULL) {
-        if (opts->event_count > UINT16_MAX) {
-            NT_BUILD_FAIL("clip event_count exceeds UINT16_MAX", "add_scene_clip: event_count %u exceeds UINT16_MAX", opts->event_count);
-        }
-        if (opts->event_count != 0U && opts->events == NULL) {
-            NT_BUILD_FAIL("clip events array is NULL with non-zero event_count", "add_scene_clip: events is NULL while event_count is %u", opts->event_count);
-        }
+    if (effective.event_count > UINT16_MAX) {
+        NT_BUILD_FAIL("clip event_count exceeds UINT16_MAX", "add_scene_clip: event_count %u exceeds UINT16_MAX", effective.event_count);
+    }
+    if (effective.event_count != 0U && effective.events == NULL) {
+        NT_BUILD_FAIL("clip events array is NULL with non-zero event_count", "add_scene_clip: events is NULL while event_count is %u", effective.event_count);
     }
     /* NULL and "" are one name, the unnamed animation. */
     const char *want = animation_name ? animation_name : "";
@@ -883,8 +884,8 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
         NT_LOG_WARN("%s: %.9g s is %.4g frames at %g fps, not a whole number; the clip ships %u frames, %.9g s", label, (double)source_duration, frames_exact, (double)sample_fps, n_grid - 1U,
                     (double)duration);
     }
-    nt_skeletal_event_t *clip_events = clip_prepare_events(label, opts, duration);
-    const uint16_t event_count = (opts != NULL) ? (uint16_t)opts->event_count : 0U;
+    nt_skeletal_event_t *clip_events = clip_prepare_events(label, &effective, duration);
+    const uint16_t event_count = (uint16_t)effective.event_count;
 
     /* Channel-major per track, one grid of n_grid samples each; rows are
      * transposed into sample-major blocks once the still ones are known. */

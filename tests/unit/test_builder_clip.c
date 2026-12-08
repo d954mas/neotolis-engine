@@ -179,7 +179,8 @@ static void fixture_export_bits(fixture_export_t *fx, const rigged_glb_opts_t *r
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
     TEST_ASSERT_NOT_NULL(ctx);
-    nt_builder_add_scene_clip(ctx, clip_scene, "Clip", &fx->rig, fps, q_bits, CLIP_ID, NULL, &fx->report);
+    const nt_builder_clip_opts_t c_opts = {.sample_fps = fps, .q_bits = q_bits};
+    nt_builder_add_scene_clip(ctx, clip_scene, "Clip", &fx->rig, CLIP_ID, &c_opts, &fx->report);
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
 
@@ -831,11 +832,16 @@ void test_bad_arguments_are_rejected(void) {
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
     nt_builder_clip_report_t report;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 0.0F, Q_BITS, CLIP_ID, NULL, &report), "sample_fps must be finite and positive");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, NAN, Q_BITS, CLIP_ID, NULL, &report), "sample_fps must be finite and positive");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 1e30F, Q_BITS, CLIP_ID, NULL, &report), "overflows the sample grid");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, 1e-40F, Q_BITS, CLIP_ID, NULL, &report), "sample_fps gives no finite grid");
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, NULL, NULL), "invalid add_scene_clip args");
+    const nt_builder_clip_opts_t o_zero = {.sample_fps = 0.0F, .q_bits = Q_BITS};
+    const nt_builder_clip_opts_t o_nan = {.sample_fps = NAN, .q_bits = Q_BITS};
+    const nt_builder_clip_opts_t o_huge = {.sample_fps = 1e30F, .q_bits = Q_BITS};
+    const nt_builder_clip_opts_t o_tiny = {.sample_fps = 1e-40F, .q_bits = Q_BITS};
+    const nt_builder_clip_opts_t o_ok = {.sample_fps = FPS, .q_bits = Q_BITS};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_zero, &report), "sample_fps must be finite and positive");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_nan, &report), "sample_fps must be finite and positive");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_huge, &report), "overflows the sample grid");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_tiny, &report), "sample_fps gives no finite grid");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_ok, NULL), "invalid add_scene_clip args");
     nt_builder_free_pack(ctx);
     nt_builder_free_rig(&rig);
     nt_builder_free_glb_scene(&scene);
@@ -854,7 +860,8 @@ void test_an_unmatched_name_is_rejected(void) {
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
     nt_builder_clip_report_t report;
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Nope", &rig, FPS, Q_BITS, CLIP_ID, NULL, &report), "exactly one animation must carry the requested name");
+    const nt_builder_clip_opts_t c_opts = {.sample_fps = FPS, .q_bits = Q_BITS};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Nope", &rig, CLIP_ID, &c_opts, &report), "exactly one animation must carry the requested name");
     TEST_ASSERT_EQUAL_UINT32(2, s_log_warnings); /* the one animation, then the verdict */
     TEST_ASSERT_NOT_NULL(strstr(s_log_last, "0 of the scene's 1 animations are named Nope"));
     nt_builder_free_rig(&rig);
@@ -863,7 +870,7 @@ void test_an_unmatched_name_is_rejected(void) {
     s_log_warnings = 0;
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_parse_glb_scene(&scene, "examples/skeletal_showcase/raw/Fox.glb"));
     nt_builder_import_rig(&scene, 0, &rig);
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, NULL, &rig, FPS, Q_BITS, CLIP_ID, NULL, &report), "exactly one animation must carry the requested name");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, NULL, &rig, CLIP_ID, &c_opts, &report), "exactly one animation must carry the requested name");
     TEST_ASSERT_EQUAL_UINT32(4, s_log_warnings); /* Survey, Walk, Run, then the verdict */
     TEST_ASSERT_NOT_NULL(strstr(s_log_last, "0 of the scene's 3 animations are named (unnamed)"));
     nt_builder_free_pack(ctx);
@@ -938,7 +945,8 @@ void test_showcase_clips_export_at_authored_fps(void) {
         (void)remove(PACK_PATH);
         NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
         nt_builder_clip_report_t report;
-        nt_builder_add_scene_clip(ctx, &scene, asset->name, &rig, asset->sample_fps, KHRONOS_Q_BITS, CLIP_ID, NULL, &report);
+        const nt_builder_clip_opts_t c_opts = {.sample_fps = asset->sample_fps, .q_bits = KHRONOS_Q_BITS};
+        nt_builder_add_scene_clip(ctx, &scene, asset->name, &rig, CLIP_ID, &c_opts, &report);
         TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
         nt_builder_free_pack(ctx);
         TEST_ASSERT_EQUAL_UINT32(asset->snapped ? 1U : 0U, s_log_warnings);
@@ -1123,7 +1131,7 @@ void test_kaykit_two_bindings_and_culling_soundness(void) {
     for (uint32_t c = 0; c < 2U; ++c) {
         nt_builder_clip_report_t rep;
         (void)snprintf(rid, sizeof(rid), "kaykit/c%u.nanm", c);
-        nt_builder_add_scene_clip(ctx, &scene, k_clips[c], &body_rig, 30.0F, KHRONOS_Q_BITS, rid, NULL, &rep);
+        nt_builder_add_scene_clip(ctx, &scene, k_clips[c], &body_rig, rid, NULL, &rep);
     }
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
@@ -1288,13 +1296,15 @@ void test_root_extraction_kaykit_dodge_aim_and_events(void) {
         {.time = 0.20F, .name = tie_b},
     };
     const nt_builder_clip_opts_t dodge_opts = {
+        .sample_fps = 30.0F,
+        .q_bits = KHRONOS_Q_BITS,
         .root_extract = NT_BUILDER_ROOT_XZ,
         .events = dodge_events,
         .event_count = 4U,
     };
-    const nt_builder_clip_opts_t aim_opts = {.root_extract = NT_BUILDER_ROOT_YAW};
-    const nt_builder_clip_opts_t aim_rot_opts = {.root_extract = NT_BUILDER_ROOT_XYZ | NT_BUILDER_ROOT_ROT};
-    const nt_builder_clip_opts_t run_opts = {.root_extract = NT_BUILDER_ROOT_XZ};
+    const nt_builder_clip_opts_t aim_opts = {.sample_fps = 30.0F, .q_bits = KHRONOS_Q_BITS, .root_extract = NT_BUILDER_ROOT_YAW};
+    const nt_builder_clip_opts_t aim_rot_opts = {.sample_fps = 30.0F, .q_bits = KHRONOS_Q_BITS, .root_extract = NT_BUILDER_ROOT_XYZ | NT_BUILDER_ROOT_ROT};
+    const nt_builder_clip_opts_t run_opts = {.sample_fps = 30.0F, .q_bits = KHRONOS_Q_BITS, .root_extract = NT_BUILDER_ROOT_XZ};
 
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
@@ -1304,11 +1314,11 @@ void test_root_extraction_kaykit_dodge_aim_and_events(void) {
     nt_builder_clip_report_t rep_aim = {0};
     nt_builder_clip_report_t rep_aim_rot = {0};
     nt_builder_clip_report_t rep_run = {0};
-    nt_builder_add_scene_clip(ctx, &scene, "Dodge_Backward", &rig, 30.0F, KHRONOS_Q_BITS, "rm/dodge_ret", NULL, &rep_ret);
-    nt_builder_add_scene_clip(ctx, &scene, "Dodge_Backward", &rig, 30.0F, KHRONOS_Q_BITS, "rm/dodge_ext", &dodge_opts, &rep_ext);
-    nt_builder_add_scene_clip(ctx, &scene, "2H_Ranged_Aiming", &rig, 30.0F, KHRONOS_Q_BITS, "rm/aim_yaw", &aim_opts, &rep_aim);
-    nt_builder_add_scene_clip(ctx, &scene, "2H_Ranged_Aiming", &rig, 30.0F, KHRONOS_Q_BITS, "rm/aim_rot", &aim_rot_opts, &rep_aim_rot);
-    nt_builder_add_scene_clip(ctx, &scene, "Running_A", &rig, 30.0F, KHRONOS_Q_BITS, "rm/run_xz", &run_opts, &rep_run);
+    nt_builder_add_scene_clip(ctx, &scene, "Dodge_Backward", &rig, "rm/dodge_ret", NULL, &rep_ret);
+    nt_builder_add_scene_clip(ctx, &scene, "Dodge_Backward", &rig, "rm/dodge_ext", &dodge_opts, &rep_ext);
+    nt_builder_add_scene_clip(ctx, &scene, "2H_Ranged_Aiming", &rig, "rm/aim_yaw", &aim_opts, &rep_aim);
+    nt_builder_add_scene_clip(ctx, &scene, "2H_Ranged_Aiming", &rig, "rm/aim_rot", &aim_rot_opts, &rep_aim_rot);
+    nt_builder_add_scene_clip(ctx, &scene, "Running_A", &rig, "rm/run_xz", &run_opts, &rep_run);
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
     TEST_ASSERT_TRUE(rep_aim_rot.cpu_error_lin < 0.01F && rep_aim_rot.cpu_error_t < 0.005F);
@@ -1433,12 +1443,12 @@ void test_root_extraction_cesiumman_z_up_and_offset_origin(void) {
     nt_builder_import_rig(&cm_scene, 0, &cm_rig);
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
-    const nt_builder_clip_opts_t yaw_opts = {.root_extract = NT_BUILDER_ROOT_XZ | NT_BUILDER_ROOT_YAW};
-    const nt_builder_clip_opts_t rot_opts = {.root_extract = NT_BUILDER_ROOT_XYZ | NT_BUILDER_ROOT_ROT};
+    const nt_builder_clip_opts_t yaw_opts = {.sample_fps = 24.0F, .q_bits = KHRONOS_Q_BITS, .root_extract = NT_BUILDER_ROOT_XZ | NT_BUILDER_ROOT_YAW};
+    const nt_builder_clip_opts_t rot_opts = {.sample_fps = 24.0F, .q_bits = KHRONOS_Q_BITS, .root_extract = NT_BUILDER_ROOT_XYZ | NT_BUILDER_ROOT_ROT};
     nt_builder_clip_report_t rep_yaw = {0};
     nt_builder_clip_report_t rep_rot = {0};
-    nt_builder_add_scene_clip(ctx, &cm_scene, NULL, &cm_rig, 24.0F, KHRONOS_Q_BITS, "cm/yaw", &yaw_opts, &rep_yaw);
-    nt_builder_add_scene_clip(ctx, &cm_scene, NULL, &cm_rig, 24.0F, KHRONOS_Q_BITS, "cm/rot", &rot_opts, &rep_rot);
+    nt_builder_add_scene_clip(ctx, &cm_scene, NULL, &cm_rig, "cm/yaw", &yaw_opts, &rep_yaw);
+    nt_builder_add_scene_clip(ctx, &cm_scene, NULL, &cm_rig, "cm/rot", &rot_opts, &rep_rot);
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
     TEST_ASSERT_TRUE(rep_yaw.cpu_error_lin < 0.02F && rep_yaw.cpu_error_t < 0.01F);
@@ -1456,11 +1466,12 @@ void test_root_extraction_cesiumman_z_up_and_offset_origin(void) {
     nt_builder_import_rig(&fx_scene, 0, &fx_rig);
     (void)remove(PACK_PATH);
     ctx = nt_builder_start_pack(PACK_PATH);
-    const nt_builder_clip_opts_t xyz_opts = {.root_extract = NT_BUILDER_ROOT_XYZ};
+    const nt_builder_clip_opts_t ret_opts = {.sample_fps = FPS, .q_bits = Q_BITS};
+    const nt_builder_clip_opts_t xyz_opts = {.sample_fps = FPS, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_XYZ};
     nt_builder_clip_report_t rep_ret = {0};
     nt_builder_clip_report_t rep_xyz = {0};
-    nt_builder_add_scene_clip(ctx, &fx_scene, "Clip", &fx_rig, FPS, Q_BITS, "fx/ret", NULL, &rep_ret);
-    nt_builder_add_scene_clip(ctx, &fx_scene, "Clip", &fx_rig, FPS, Q_BITS, CLIP_ID, &xyz_opts, &rep_xyz);
+    nt_builder_add_scene_clip(ctx, &fx_scene, "Clip", &fx_rig, "fx/ret", &ret_opts, &rep_ret);
+    nt_builder_add_scene_clip(ctx, &fx_scene, "Clip", &fx_rig, CLIP_ID, &xyz_opts, &rep_xyz);
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
     TEST_ASSERT_TRUE(fabsf(rep_xyz.cpu_error_lin - rep_ret.cpu_error_lin) < 1e-3F);
@@ -1485,37 +1496,37 @@ void test_root_extraction_and_events_reject_invalid_opts(void) {
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
     nt_builder_clip_report_t report;
 
-    const nt_builder_clip_opts_t bad_bits = {.root_extract = 1U << 7};
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &bad_bits, &report), "unknown flags");
-    const nt_builder_clip_opts_t both_rot = {.root_extract = NT_BUILDER_ROOT_YAW | NT_BUILDER_ROOT_ROT};
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &both_rot, &report), "mutually exclusive");
-    const nt_builder_clip_opts_t null_ev = {.events = NULL, .event_count = 1U};
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &null_ev, &report), "events array is NULL");
-    const nt_builder_clip_opts_t too_many = {.events = NULL, .event_count = (uint32_t)UINT16_MAX + 1U};
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &too_many, &report), "UINT16_MAX");
+    const nt_builder_clip_opts_t bad_bits = {.sample_fps = FPS, .q_bits = Q_BITS, .root_extract = 1U << 7};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &bad_bits, &report), "unknown flags");
+    const nt_builder_clip_opts_t both_rot = {.sample_fps = FPS, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_YAW | NT_BUILDER_ROOT_ROT};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &both_rot, &report), "mutually exclusive");
+    const nt_builder_clip_opts_t null_ev = {.sample_fps = FPS, .q_bits = Q_BITS, .events = NULL, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &null_ev, &report), "events array is NULL");
+    const nt_builder_clip_opts_t too_many = {.sample_fps = FPS, .q_bits = Q_BITS, .events = NULL, .event_count = (uint32_t)UINT16_MAX + 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &too_many, &report), "UINT16_MAX");
 
     const nt_builder_clip_event_t ev_null_name = {.time = 0.1F, .name = NULL};
-    const nt_builder_clip_opts_t o_null_name = {.events = &ev_null_name, .event_count = 1U};
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &o_null_name, &report), "NULL or empty name");
+    const nt_builder_clip_opts_t o_null_name = {.sample_fps = FPS, .q_bits = Q_BITS, .events = &ev_null_name, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_null_name, &report), "NULL or empty name");
     const nt_builder_clip_event_t ev_empty_name = {.time = 0.1F, .name = ""};
-    const nt_builder_clip_opts_t o_empty_name = {.events = &ev_empty_name, .event_count = 1U};
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &o_empty_name, &report), "NULL or empty name");
+    const nt_builder_clip_opts_t o_empty_name = {.sample_fps = FPS, .q_bits = Q_BITS, .events = &ev_empty_name, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_empty_name, &report), "NULL or empty name");
     const nt_builder_clip_event_t ev_neg = {.time = -0.01F, .name = "neg"};
-    const nt_builder_clip_opts_t o_neg = {.events = &ev_neg, .event_count = 1U};
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &o_neg, &report), "outside [0, duration]");
+    const nt_builder_clip_opts_t o_neg = {.sample_fps = FPS, .q_bits = Q_BITS, .events = &ev_neg, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_neg, &report), "outside [0, duration]");
     const nt_builder_clip_event_t ev_past = {.time = 1.5F, .name = "past"};
-    const nt_builder_clip_opts_t o_past = {.events = &ev_past, .event_count = 1U};
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &o_past, &report), "outside [0, duration]");
+    const nt_builder_clip_opts_t o_past = {.sample_fps = FPS, .q_bits = Q_BITS, .events = &ev_past, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_past, &report), "outside [0, duration]");
     const nt_builder_clip_event_t ev_nan = {.time = NAN, .name = "nan"};
-    const nt_builder_clip_opts_t o_nan = {.events = &ev_nan, .event_count = 1U};
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &o_nan, &report), "outside [0, duration]");
+    const nt_builder_clip_opts_t o_nan = {.sample_fps = FPS, .q_bits = Q_BITS, .events = &ev_nan, .event_count = 1U};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, CLIP_ID, &o_nan, &report), "outside [0, duration]");
 
     /* Multi-root rig rejected when root_extract != 0. */
     uint16_t multi_sub[4] = {1U, 2U, 3U, 4U};
     nt_builder_rig_t multi_rig = rig;
     multi_rig.skeleton.subtree_end = multi_sub;
-    const nt_builder_clip_opts_t xz = {.root_extract = NT_BUILDER_ROOT_XZ};
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &multi_rig, FPS, Q_BITS, CLIP_ID, &xz, &report), "single-root rig");
+    const nt_builder_clip_opts_t xz = {.sample_fps = FPS, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_XZ};
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &multi_rig, CLIP_ID, &xz, &report), "single-root rig");
 
     nt_builder_free_pack(ctx);
     nt_builder_free_rig(&rig);
@@ -1614,17 +1625,17 @@ void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
 
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
-    const nt_builder_clip_opts_t tx_opts = {.root_extract = NT_BUILDER_ROOT_TX};
-    const nt_builder_clip_opts_t rot_opts = {.root_extract = NT_BUILDER_ROOT_ROT};
-    const nt_builder_clip_opts_t yaw_opts = {.root_extract = NT_BUILDER_ROOT_YAW};
+    const nt_builder_clip_opts_t tx_opts = {.sample_fps = 30.0F, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_TX};
+    const nt_builder_clip_opts_t rot_opts = {.sample_fps = 30.0F, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_ROT};
+    const nt_builder_clip_opts_t yaw_opts = {.sample_fps = 30.0F, .q_bits = Q_BITS, .root_extract = NT_BUILDER_ROOT_YAW};
     nt_builder_clip_report_t rep_tx = {0};
     nt_builder_clip_report_t rep_rot = {0};
     nt_builder_clip_report_t rep_yaw = {0};
     nt_builder_clip_report_t rep_cubic = {0};
-    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstTX", &perturbed_rig, 30.0F, Q_BITS, "const/tx", &tx_opts, &rep_tx);
-    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstRot", &rig, 30.0F, Q_BITS, "const/rot", &rot_opts, &rep_rot);
-    nt_builder_add_scene_clip(ctx, &clip_scene, "PureYaw", &rig, 30.0F, Q_BITS, "const/yaw", &yaw_opts, &rep_yaw);
-    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstCubicTX", &rig, 30.0F, Q_BITS, "const/cubic_tx", &tx_opts, &rep_cubic);
+    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstTX", &perturbed_rig, "const/tx", &tx_opts, &rep_tx);
+    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstRot", &rig, "const/rot", &rot_opts, &rep_rot);
+    nt_builder_add_scene_clip(ctx, &clip_scene, "PureYaw", &rig, "const/yaw", &yaw_opts, &rep_yaw);
+    nt_builder_add_scene_clip(ctx, &clip_scene, "ConstCubicTX", &rig, "const/cubic_tx", &tx_opts, &rep_cubic);
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
 
@@ -1632,7 +1643,7 @@ void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
     const char *const bad_pack = TMP_DIR "/test_builder_clip_flip_bad.ntpack";
     (void)remove(bad_pack);
     NtBuilderContext *bad_ctx = nt_builder_start_pack(bad_pack);
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(bad_ctx, &clip_scene, "FlipX180", &rig, 30.0F, Q_BITS, "const/flip", &yaw_opts, &rep_yaw), "singular");
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(bad_ctx, &clip_scene, "FlipX180", &rig, "const/flip", &yaw_opts, &rep_yaw), "singular");
     nt_builder_free_pack(bad_ctx);
     (void)remove(bad_pack);
 

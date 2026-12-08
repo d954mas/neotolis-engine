@@ -686,33 +686,48 @@ typedef struct {
     const char *name; /* non-NULL, non-empty; hashed via nt_hash32_str */
 } nt_builder_clip_event_t;
 
-/* Optional per-clip import policy (NULL = retain root motion in pose, 0 events). */
+/* Per-clip import options (NULL = nt_builder_clip_opts_defaults(): 30 fps,
+ * 12-bit rotation quantization, root motion retained in pose, 0 events).
+ * Construct via nt_builder_clip_opts_defaults() or set sample_fps and q_bits
+ * explicitly; zero-init fails loudly on sample_fps == 0. */
 typedef struct {
+    float sample_fps;      /* uniform sample grid rate (> 0, finite) */
+    uint32_t q_bits;       /* rotation precision in [4, 16] */
     uint32_t root_extract; /* NT_BUILDER_ROOT_* bitmask; YAW and ROT mutually exclusive */
     const nt_builder_clip_event_t *events;
     uint32_t event_count; /* <= UINT16_MAX */
 } nt_builder_clip_opts_t;
+
+static inline nt_builder_clip_opts_t nt_builder_clip_opts_defaults(void) {
+    return (nt_builder_clip_opts_t){
+        .sample_fps = 30.0F,
+        .q_bits = 12U,
+        .root_extract = NT_BUILDER_ROOT_NONE,
+        .events = NULL,
+        .event_count = 0U,
+    };
+}
 
 /* Exports the glTF animation named animation_name (NULL and "" are one name,
  * the unnamed animation) as an absolute clip on the rig; exactly one animation
  * of the scene must carry the name. Channels map to joints by name hash, the
  * same path for the rig's own scene and for another scene: every animated node
  * must be a rig joint and, unless its joint is a root, hang under the node its
- * joint's parent is named after. The grid step is 1 / sample_fps (up to the
- * float rounding of the shipped duration): frames = round(source_duration *
- * sample_fps), at least one, duration = frames / sample_fps and sample_count =
- * frames + 1 when any channel or extracted root curve is sampled, else 1. A
- * channel whose grid samples are all still is written into the base pose
- * instead of shipping a row, and a channel the animation does not touch keeps
- * the rig's rest there. Sampled rows are quantized (T/S 16 bit per track range,
- * Q smallest-three) and decode once to FP32 at activation; q_bits (4..16) is
- * the rotation precision, worst case per sample about 141 deg / (2^(q_bits-1) - 1).
- * opts (optional, NULL = retain root motion, no events) selects root-bone
- * component extraction into R(t) and attaches sorted events. report receives
- * what the export measured on the decoded rows. Content errors log a diagnostic
- * and assert; the builder spec (Builder validation) lists every one. */
-void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, float sample_fps, uint32_t q_bits, const char *resource_id,
-                               const nt_builder_clip_opts_t *opts, nt_builder_clip_report_t *report);
+ * joint's parent is named after. opts (NULL = nt_builder_clip_opts_defaults())
+ * sets sample_fps, q_bits (4..16, worst case per sample about 141 deg /
+ * (2^(q_bits-1) - 1)), optional root-bone extraction into R(t), and author
+ * events. The grid step is 1 / sample_fps (up to the float rounding of the
+ * shipped duration): frames = round(source_duration * sample_fps), at least
+ * one, duration = frames / sample_fps and sample_count = frames + 1 when any
+ * channel or extracted root curve is sampled, else 1. A channel whose grid
+ * samples are all still is written into the base pose instead of shipping a
+ * row, and a channel the animation does not touch keeps the rig's rest there.
+ * Sampled rows are quantized (T/S 16 bit per track range, Q smallest-three)
+ * and decode once to FP32 at activation. report receives what the export
+ * measured on the decoded rows. Content errors log a diagnostic and assert;
+ * the builder spec (Builder validation) lists every one. */
+void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scene, const char *animation_name, const nt_builder_rig_t *rig, const char *resource_id, const nt_builder_clip_opts_t *opts,
+                               nt_builder_clip_report_t *report);
 
 /* Encodes and registers a skeleton; skel->rig_compat_id is written as given,
  * so a procedural rig fills it first (skeletal spec, Skeleton (NSKL)). Joint

@@ -3353,7 +3353,7 @@ static void declare_ui(const nt_ui_scale_t *scale) {
                 nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), scene->description, label_style(13.0F, NT_RGBA8(165, 180, 200, 255)));
                 nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), "Camera: LMB orbit, RMB pan, wheel zoom", label_style(12.0F, NT_RGBA8(150, 170, 195, 255)));
                 nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), scene->source, label_style(11.0F, NT_RGBA8(120, 170, 205, 255)));
-                nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), "Outside v1 (post-v1 extensions): IK, ragdoll, retarget, additive, continuous bridge, resident codec, SIMD, root motion",
+                nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), "Outside v1 (post-v1 extensions): IK, ragdoll, retarget, additive, continuous bridge, resident codec, SIMD",
                             label_style(10.0F, NT_RGBA8(125, 145, 170, 255)));
                 if (s_order_two_passes && scene->draw == ordering_draw) {
                     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT}}) {
@@ -4707,7 +4707,7 @@ static void root_motion_declare_controls(void) {
             nt_ui_combo_end(s_ui);
         }
         CLAY({.layout = {.layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 5}}) {
-            if (text_button_fixed(nt_ui_id("rm/play"), s_rm_scene.paused ? "Play" : "Pause", s_rm_scene.paused, 110.0F, 28.0F)) {
+            if (text_button_fixed(nt_ui_id("rm/play"), s_rm_scene.paused ? "Play" : "Pause", !s_rm_scene.paused, 110.0F, 28.0F)) {
                 s_rm_scene.paused = !s_rm_scene.paused;
             }
             if (text_button_fixed(nt_ui_id("rm/reset_xform"), "Reset Xform", false, 132.0F, 28.0F)) {
@@ -4737,7 +4737,7 @@ static void root_motion_declare_controls(void) {
         float norm_t = s_rm_scene.duration > 0.0 ? (float)(s_rm_scene.time / s_rm_scene.duration) : 0.0F;
         (void)snprintf(text, sizeof text, "Seek (0 delta/events): %.3f / %.3f s", s_rm_scene.time, s_rm_scene.duration);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(12.0F, NT_RGBA8(145, 215, 255, 255)));
-        if (nt_ui_slider_float(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("rm/seek"), NULL, &norm_t, 0.0F, 1.0F, 0.01F, &s_slider_style,
+        if (nt_ui_slider_float(s_ui, NT_UI_DATA_LAYER(3), 4, nt_ui_id("rm/seek"), NULL, &norm_t, 0.0F, 1.0F, 0.0F, &s_slider_style,
                                &(const Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(26)}}}, enabled) &&
             s_rm_scene.duration > 0.0) {
             s_rm_scene.paused = true;

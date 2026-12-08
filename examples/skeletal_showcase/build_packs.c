@@ -159,14 +159,18 @@ static void add_character(NtBuilderContext *rig_ctx, NtBuilderContext *clip_ctx,
     nt_builder_add_texture_from_memory(rig_ctx, texture->data, texture->size, desc->texture_id, &texture_opts);
 
     for (uint32_t c = 0; c < desc->clip_count; c++) {
+        nt_builder_clip_opts_t clip_opts = desc->clips[c].opts != NULL ? *desc->clips[c].opts : nt_builder_clip_opts_defaults();
+        clip_opts.sample_fps = desc->sample_fps;
         nt_builder_clip_report_t report;
-        nt_builder_add_scene_clip(clip_ctx, &scene, desc->clips[c].animation, &rig, desc->sample_fps, 12, desc->clips[c].resource_id, desc->clips[c].opts, &report);
+        nt_builder_add_scene_clip(clip_ctx, &scene, desc->clips[c].animation, &rig, desc->clips[c].resource_id, &clip_opts, &report);
         print_clip_report(desc->clips[c].resource_id, &report);
     }
     for (uint32_t c = 0; c < desc->extra_clip_count; c++) {
         NT_BUILD_ASSERT(extra_clip_ctx != NULL);
+        nt_builder_clip_opts_t clip_opts = desc->extra_clips[c].opts != NULL ? *desc->extra_clips[c].opts : nt_builder_clip_opts_defaults();
+        clip_opts.sample_fps = desc->sample_fps;
         nt_builder_clip_report_t report;
-        nt_builder_add_scene_clip(extra_clip_ctx, &scene, desc->extra_clips[c].animation, &rig, desc->sample_fps, 12, desc->extra_clips[c].resource_id, desc->extra_clips[c].opts, &report);
+        nt_builder_add_scene_clip(extra_clip_ctx, &scene, desc->extra_clips[c].animation, &rig, desc->extra_clips[c].resource_id, &clip_opts, &report);
         print_clip_report(desc->extra_clips[c].resource_id, &report);
     }
 
@@ -191,11 +195,15 @@ static const nt_builder_clip_event_t k_dodge_events[] = {
     {.time = 0.40F, .name = "land"},
 };
 static const nt_builder_clip_opts_t k_dodge_retained_opts = {
+    .sample_fps = 30.0F,
+    .q_bits = 12U,
     .root_extract = NT_BUILDER_ROOT_NONE,
     .events = k_dodge_events,
     .event_count = (uint32_t)(sizeof k_dodge_events / sizeof k_dodge_events[0]),
 };
 static const nt_builder_clip_opts_t k_dodge_extracted_opts = {
+    .sample_fps = 30.0F,
+    .q_bits = 12U,
     .root_extract = NT_BUILDER_ROOT_XZ,
     .events = k_dodge_events,
     .event_count = (uint32_t)(sizeof k_dodge_events / sizeof k_dodge_events[0]),
@@ -206,6 +214,8 @@ static const nt_builder_clip_event_t k_aim_events[] = {
     {.time = 1.20F, .name = "aim_hold"},
 };
 static const nt_builder_clip_opts_t k_aim_yaw_opts = {
+    .sample_fps = 30.0F,
+    .q_bits = 12U,
     .root_extract = NT_BUILDER_ROOT_YAW,
     .events = k_aim_events,
     .event_count = (uint32_t)(sizeof k_aim_events / sizeof k_aim_events[0]),
