@@ -1454,11 +1454,13 @@ start, so a document says what it holds and what it lacks.
   operation and its calls per object), so a replay frame needs more `capture_capacity` than a
   trace of the same frame.
 - **Budget.** Contents that do not fit leave out one by one; smaller ones after them may still
-  land. A GPU read reserves the bytes it reads (on web in the read format, up to four times the
-  stored bytes before narrowing), 16-byte alignment and one index entry in the gap before it
+  land. A GPU read reserves the bytes it writes, 16-byte alignment and one index entry in the gap before it
   reads (web typed-array views of the heap need aligned addresses); bytes equal to stored ones
   then take the stored reference, so near the end of the storage a read may report `BUDGET` for
   bytes the payload already holds. CPU bytes (sources, frame storage) are looked up first.
+  On web a texture level reads in the read format (up to four times its stored bytes) at its
+  stored offset and narrows in place, so a texture reserves its largest stored prefix plus one
+  level's read.
 - **Context loss.** A frame lost at its begin_frame marks nothing; its initial state shows
   `context_lost`. A loss during the frame makes every later read `LOST` and its `CONTENT` end
   `CONTEXT_LOST`, and a pass begun on the lost context records no pass-end contents; the read latches the loss as `nt_gfx_read_pixels` does. A run-cache answer

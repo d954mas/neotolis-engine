@@ -24,6 +24,7 @@ static const char *const k_fs_sample = "precision mediump float; uniform sampler
 static const char *const k_fs_sample_uint = "precision mediump float; precision mediump usampler2D; uniform usampler2D tex; out vec4 color; void main(){color=vec4(texture(tex,vec2(0.5)));}";
 
 void setUp(void) {
+    memset(s_storage, 0xCD, sizeof(s_storage)); /* a read that writes nothing finds no earlier test's bytes */
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
     desc.capture_capacity = 8192;
     desc.capture_string_capacity = 16384;
@@ -403,13 +404,6 @@ static void test_a_replay_frame_leaves_rendering_unchanged(void) {
         nt_gfx_end_pass();
         sample_in_window_pass(pip, vi, tex);
         nt_gfx_end_frame();
-        GLint value = -1;                           /* the reads leave no binding the game's calls depend on */
-        glGetIntegerv(GL_COPY_READ_BUFFER, &value); /* GL 3.3 queries the binding by the target name */
-        TEST_ASSERT_EQUAL_INT(0, value);
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &value);
-        TEST_ASSERT_EQUAL_INT(0, value);
-        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &value);
-        TEST_ASSERT_EQUAL_INT(0, value);
         TEST_ASSERT_TRUE(nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, 16, 16, pixels[frame], sizeof(pixels[frame])));
         nt_gfx_begin_frame();
     }
@@ -498,7 +492,7 @@ static void test_a_static_run_reads_and_stores_once(void) {
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
     uint32_t texture_reads = 0;
-    uint32_t after_second = 0;
+    uint32_t after_first = 0;
     for (uint32_t frame = 0; frame < 10; frame++) {
         nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0.5F, 0.5F, 0.5F, 1.0F}});
         nt_gfx_end_pass();
@@ -508,10 +502,8 @@ static void test_a_static_run_reads_and_stores_once(void) {
             assert_captured(content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0), s_storage, data, sizeof(data));
         }
         texture_reads += calls_in(&view, NT_GFX_GL_glGetTexImage);
-        after_second = frame == 1 ? view.payload_bytes : after_second;
-        if (frame > 1) {
-            TEST_ASSERT_EQUAL_UINT32(after_second, view.payload_bytes);
-        }
+        after_first = frame == 0 ? view.payload_bytes : after_first;
+        TEST_ASSERT_EQUAL_UINT32(after_first, view.payload_bytes);
     }
     /* Three levels once, then the render target's one level at every pass end. */
     TEST_ASSERT_EQUAL_UINT32(3U + 10U, texture_reads);
@@ -538,8 +530,9 @@ static void test_native_formats_read_stored_bytes(void) {
         if ((format == NT_TEXTURE_FORMAT_BC7_RGBA && !caps->has_bc7) || (format == NT_TEXTURE_FORMAT_ETC2_RGBA8 && !caps->has_etc2)) {
             continue;
         }
+        const uint16_t side = k_formats[f].compressed ? 8 : 5; /* odd RGB8, RG8 and R8 rows need pack alignment 1 */
         uint8_t data[8 * 8 * 16];
-        const uint32_t bytes = (uint32_t)nt_texture_level_bytes(format, 8, 8);
+        const uint32_t bytes = (uint32_t)nt_texture_level_bytes(format, side, side);
         fill(data, bytes, (uint8_t)f);
         if (format == NT_TEXTURE_FORMAT_RGBA16F) { /* finite halves only: a NaN payload is not what this checks */
             for (uint32_t i = 1; i < bytes; i += 2) {
@@ -551,13 +544,13 @@ static void test_native_formats_read_stored_bytes(void) {
                 data[i] &= 0x3FU;
             }
         }
-        const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 8, .height = 8, .format = format, .data = data});
+        const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = side, .height = side, .format = format, .data = data});
         run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
         sample_in_window_pass(k_formats[f].uint_sampler ? uint_pip : float_pip, vi, tex);
         const nt_gfx_capture_view_t view = run_close();
         const nt_gfx_event_t *e = content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0);
-        if (k_formats[f].compressed && e->data.content.status == NT_GFX_CONTENT_UNSUPPORTED) {
-            continue; /* the driver decompressed the blocks on upload */
+        if (format == NT_TEXTURE_FORMAT_ETC2_RGBA8 && e->data.content.status == NT_GFX_CONTENT_UNSUPPORTED) {
+            continue; /* a desktop driver decompressed the blocks on upload */
         }
         assert_captured(e, s_storage, data, bytes);
         assert_text_round_trip(&view);

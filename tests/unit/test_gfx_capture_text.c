@@ -934,7 +934,7 @@ static void test_frame_storage_without_a_buffer_records_nothing(void) {
     nt_gfx_fake_set_context_lost(true);
     next_frame(); /* begin_frame takes the loss */
     nt_gfx_fake_set_context_lost(false);
-    nt_gfx_fake_lose_context_on_buffer_creates(1); /* the restore's first frame-storage buffer */
+    nt_gfx_fake_lose_context_on_buffer_creates(1); /* the restore's first frame-storage buffer: the loss latches and no stream gets one */
     nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     next_frame(); /* the run's frame */
     uint32_t offset = 0;

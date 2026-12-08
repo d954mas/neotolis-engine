@@ -81,10 +81,11 @@ test('a context lost before the replay frame executes reports LOST, not zeros', 
   expect(errors).toEqual([]);
 });
 
-test('a WebGL2 mip chain read needs room for its largest level read, not for every level read', async ({ page }) => {
+test('a WebGL2 mip chain read needs room for its largest stored prefix plus one level read', async ({ page }) => {
   test.setTimeout(60_000);
   const errors: string[] = [];
   const result = await runProbe(page, 'contents_budget_probe', errors);
-  expect(result, 'R8 64x64, seven levels: CAPTURED with the uploaded bytes (4 = BUDGET)').toBe(1);
+  expect(result & 0xff, 'RGB8 1024x1, 11 levels, room at least the need: CAPTURED with the uploaded bytes').toBe(1);
+  expect(result >>> 8, 'room below the need: BUDGET').toBe(4);
   expect(errors).toEqual([]);
 });

@@ -1893,6 +1893,18 @@ static void test_a_restore_makes_the_upload_vao(void) {
     TEST_ASSERT_EQUAL_STRING("glGenVertexArrays(1,1 upload VAO)", row);
 }
 
+/* A web texture read makes and deletes its own framebuffer under the CONTENT record. */
+static void test_a_content_read_owns_its_framebuffer(void) {
+    nt_gfx_event_t ev[2];
+    memset(ev, 0, sizeof(ev));
+    ev[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_CONTENT, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 0x10001U, .result = NT_GFX_RESULT_ACCEPTED};
+    ev[1] = gl_call(0, NT_GFX_GL_glGenFramebuffers, 1, 1);
+    const fi_frame_t *fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 2, .strings = "", .string_bytes = 1});
+    char row[256];
+    fi_row_text(fr, 1, row, sizeof(row));
+    TEST_ASSERT_EQUAL_STRING("glGenFramebuffers(1,1 content read)", row);
+}
+
 /* A draw-phase request whose execution issued no GL call, with nothing issued before it, sits after the frame storage
  * upload and before the next request's calls. */
 static void test_a_silent_request_takes_its_stream_point(void) {
@@ -2006,6 +2018,7 @@ int main(void) {
     RUN_TEST(test_an_overflowed_frame_opens);
     RUN_TEST(test_gl_names_follow_their_objects);
     RUN_TEST(test_a_restore_makes_the_upload_vao);
+    RUN_TEST(test_a_content_read_owns_its_framebuffer);
     RUN_TEST(test_a_lazy_sampler_takes_its_name);
     RUN_TEST(test_a_failed_create_owns_no_name);
     RUN_TEST(test_shared_objects_take_their_content_as_name);

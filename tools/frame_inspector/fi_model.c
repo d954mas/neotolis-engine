@@ -1108,6 +1108,9 @@ static gl_owner_t created_owner(const fi_frame_t *fr, uint32_t i, uint8_t gl, ui
             }
         }
     }
+    if (op != FI_NONE && ev[op].operation == NT_GFX_OP_CONTENT) {
+        return (gl_owner_t){.owner = FI_GL_CONTENT_READ}; /* a web texture read's temporary framebuffer */
+    }
     const bool restore = op != FI_NONE && ev[op].operation == NT_GFX_OP_CONTEXT;
     return (gl_owner_t){.owner = restore && gl == NT_GFX_GL_OBJECT_VERTEX_ARRAY ? FI_GL_UPLOAD_VAO : FI_GL_UNKNOWN};
 }

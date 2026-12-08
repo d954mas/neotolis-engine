@@ -14,7 +14,9 @@
 #include "graphics/nt_gfx_internal.h"
 #include "hash/nt_hash.h"
 #include "log/nt_log.h"
+#if NT_GFX_CAPTURE_ENABLED && defined(NT_PLATFORM_WEB)
 #include "nt_half.h"
+#endif
 #include "window/nt_window.h"
 
 #include <stdint.h>

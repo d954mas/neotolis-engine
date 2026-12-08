@@ -155,7 +155,7 @@ static void scene_make(scene_t *s) {
 
 /* One frame's passes: cleared targets (RGBA16F only with the float render cap), then the window samples every texture and draws the mesh. */
 static void scene_draw(const scene_t *s) {
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s->rt8, .clear_color = {64.0F / 255.0F, 128.0F / 255.0F, 191.0F / 255.0F, 1.0F}});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s->rt8, .clear_color = {64.0F / 255.0F, 128.0F / 255.0F, 191.0F / 255.0F, 1.0F}, .discard_color = true}); /* read before the discard */
     nt_gfx_end_pass();
     if (s->rt16f.id != 0) {
         nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s->rt16f, .clear_color = {1.5F, -0.0F, 65504.0F, 0x1p-24F}});
@@ -251,6 +251,17 @@ static bool programs_ready(void) {
     return nt_gfx_program_ready(s_float_program) && nt_gfx_program_ready(s_uint_program) && nt_gfx_program_ready(s_vertex_program);
 }
 
+/* A window pass that samples tex: binding it is the access the stream starts from. */
+static void sample_in_window_pass(nt_pipeline_t pip, nt_vertex_input_t vi, nt_texture_t tex) {
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
+    nt_gfx_bind_pipeline(pip);
+    nt_gfx_bind_vertex_input(vi);
+    const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("tex"), .texture = tex};
+    nt_gfx_apply_texture_bindings(&binding, 1);
+    nt_gfx_draw(0, 3);
+    nt_gfx_end_pass();
+}
+
 #ifdef __EMSCRIPTEN__
 /* Synchronous: the context reports the loss at once, while its lost event is still queued. */
 EM_JS(void, contents_lose_context, (void), {
@@ -283,13 +294,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_lost_probe(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame();
     nt_gfx_capture_replay_end();
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_bind_pipeline(pip);
-    nt_gfx_bind_vertex_input(vi);
-    const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("tex"), .texture = tex};
-    nt_gfx_apply_texture_bindings(&binding, 1);
-    nt_gfx_draw(0, 3);
-    nt_gfx_end_pass();
+    sample_in_window_pass(pip, vi, tex);
     contents_lose_context();
     nt_gfx_end_frame();
     nt_gfx_begin_frame();
@@ -301,9 +306,28 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_lost_probe(void) {
 #endif
 }
 
-/* A WebGL2 level read lands at the level's stored offset and narrows in place there, so an R8 mip chain needs room
- * for its largest stored prefix + level read (level 0's 16384 bytes), not for every level's read (21844 bytes).
- * Returns the texture's status: 1 = CAPTURED with the uploaded bytes, 0xFE other bytes, 0xFF no record. */
+#if NT_GFX_CAPTURE_ENABLED
+/* One replay run of a frame that samples tex: its CONTENT status, 0xFE for other bytes, 0xFF for no record. */
+static uint32_t budget_run(uint32_t capacity, nt_pipeline_t pip, nt_vertex_input_t vi, nt_texture_t tex, const uint8_t *texels, uint32_t bytes) {
+    nt_gfx_capture_replay_begin(s_storage, capacity, NT_GFX_POINTS_STREAM_START);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    nt_gfx_capture_replay_end();
+    sample_in_window_pass(pip, vi, tex);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame();
+    const nt_gfx_capture_view_t view = nt_gfx_capture_read();
+    const nt_gfx_event_t *e = content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0);
+    if (e == NULL) {
+        return 0xFFU;
+    }
+    return e->data.content.status == NT_GFX_CONTENT_CAPTURED && verdict(e, texels, bytes) != 1.0 ? 0xFEU : e->data.content.status;
+}
+#endif
+
+/* A WebGL2 level read lands at the level's stored offset and narrows in place there, so a mip chain needs room for its
+ * largest stored prefix + level read: 6142 bytes for RGB8 1024x1 with 11 levels, whose largest level read is 4096 and
+ * whose reads sum to 8188. Returns the status with room just above the need | the status with room below it << 8. */
 NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
 #if !NT_GFX_CAPTURE_ENABLED
     return CONTENTS_NO_CAPTURE;
@@ -313,10 +337,10 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
         nt_gfx_end_frame();
         return CONTENTS_NOT_READY;
     }
-    enum { SIDE = 64, LEVELS = 7, STORED = 5461, PEAK = SIDE * SIDE * 4, INDEX_MAX = 64 };
+    enum { WIDTH = 1024, LEVELS = 11, STORED = 6141, NEED = 6142, INDEX_MAX = 64, ENTRY = sizeof(nt_gfx_payload_ref_t) };
     static uint8_t s_texels[STORED];
     fill(s_texels, STORED, 3);
-    const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIDE, .height = SIDE, .format = NT_TEXTURE_FORMAT_R8, .data = s_texels, .level_count = LEVELS});
+    const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = WIDTH, .height = 1, .format = NT_TEXTURE_FORMAT_RGB8, .data = s_texels, .level_count = LEVELS});
     const nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_float_program});
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     /* A run that reads nothing: its payload is the live programs' sources, which every run stores first. */
@@ -327,28 +351,13 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame();
     const uint32_t sources = nt_gfx_capture_read().payload_bytes;
-    /* After the sources: up to 15 bytes to the 16-aligned read, the read's index entry and up to INDEX_MAX source entries,
-     * then PEAK, so the room lies between PEAK and PEAK + 16 * INDEX_MAX + 15. */
-    nt_gfx_capture_replay_begin(s_storage, sources + 15U + ((INDEX_MAX + 1U) * (uint32_t)sizeof(nt_gfx_payload_ref_t)) + PEAK, NT_GFX_POINTS_STREAM_START);
+    /* The read starts up to 15 bytes past the sources, and up to INDEX_MAX source entries and its own entry take the
+     * storage end: room is NEED..NEED+1039 in the first run and NEED-1040..NEED-1 in the second, both over 2000 bytes
+     * from 4096 and 8188. */
+    const uint32_t above = budget_run(sources + 15U + ((INDEX_MAX + 1U) * ENTRY) + NEED, pip, vi, tex, s_texels, STORED);
+    const uint32_t below = budget_run(sources + ENTRY + NEED - 1U, pip, vi, tex, s_texels, STORED);
     nt_gfx_end_frame();
-    nt_gfx_begin_frame();
-    nt_gfx_capture_replay_end();
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_bind_pipeline(pip);
-    nt_gfx_bind_vertex_input(vi);
-    const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("tex"), .texture = tex};
-    nt_gfx_apply_texture_bindings(&binding, 1);
-    nt_gfx_draw(0, 3);
-    nt_gfx_end_pass();
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame();
-    const nt_gfx_capture_view_t view = nt_gfx_capture_read();
-    const nt_gfx_event_t *e = content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0);
-    nt_gfx_end_frame();
-    if (e == NULL) {
-        return 0xFFU;
-    }
-    return e->data.content.status == NT_GFX_CONTENT_CAPTURED && verdict(e, s_texels, STORED) != 1.0 ? 0xFEU : e->data.content.status;
+    return above | (below << 8);
 #endif
 }
 

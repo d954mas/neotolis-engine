@@ -335,6 +335,7 @@ static void gl_name_text(const fi_frame_t *fr, const nt_gfx_event_t *e, size_t a
     const char *role = NULL;
     role = ref.owner == FI_GL_UPLOAD_VAO ? "upload VAO" : role;
     role = ref.owner == FI_GL_TIMER_QUERY ? "timer query" : role;
+    role = ref.owner == FI_GL_CONTENT_READ ? "content read" : role;
     char alias[FI_ALIAS_LEN];
     if (ref.owner == FI_GL_OBJECT && !(ref.kind == e->object_kind && ref.object == e->object)) {
         fi_alias_text(fr, ref.kind, ref.object, alias, sizeof(alias));
@@ -1746,7 +1747,7 @@ static void cmd_help(fi_out_t *out) {
              "# objects: kind/label#N (buf/frame_uniform#1), kind#N when unlabeled; samplers and instance layouts, shared by\n"
              "# content, by their content (smp/linear_mip_linear_repeat#1, layout/44B:1-4~ac44#1); N counts first use in the frame's work,\n"
              "# then the snapshot's, per kind and label. A GL name reads with the object it belonged to at that record\n"
-             "# (glUseProgram(19 prog/sprite#1)), or its role (upload VAO, timer query); a bare number: the frame never said.\n"
+             "# (glUseProgram(19 prog/sprite#1)), or its role (upload VAO, timer query, content read); a bare number: the frame never said.\n"
              "# badges: [merged] joined the previous GL draw, [already set] the engine held that state, [found] a cached\n"
              "# object, [GL skipped] the GL cache held that value (its cache key follows the call name).\n");
 }
