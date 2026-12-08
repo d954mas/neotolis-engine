@@ -524,8 +524,6 @@ static root_motion_scene_state_t s_rm_scene = {
 static struct {
     nt_skeletal_bank_t body;
     nt_skeletal_bank_t clothes;
-    nt_skeletal_motion_bank_t motion;
-    void *motion_storage;
 } s_rm_banks;
 
 static nt_resource_t s_rm_clip_resource[3]; /* 0=dodge_ret, 1=dodge_ext, 2=aim_yaw */
@@ -1136,7 +1134,7 @@ static void player_update(character_player_t *p) {
         }
         const float dir = p->reverse ? -p->speed_mag : p->speed_mag;
         const float speed = p->paused ? 0.0F : dir;
-        p->time = nt_skeletal_advance_time(p->time, p->duration, (double)g_nt_app.dt * (double)speed, p->loop);
+        p->time = nt_skeletal_advance_span(p->time, p->duration, (double)g_nt_app.dt * (double)speed, p->loop).cur;
         nt_skeletal_sample(p->clip_view, p->time, p->local);
     }
     nt_skeletal_fk(p->skel, p->clip_view != NULL ? p->local : p->skel->rest, p->model, 0, p->skel->joint_count);
@@ -1161,7 +1159,7 @@ static void skinned_update(void) {
         /* Independent clothes play the same clip 0.45 s ahead of the body. */
         nt_skeletal_trs_t local[SKELETAL_SHOWCASE_MAX_JOINTS];
         if (p->clip_view != NULL) {
-            const double time = nt_skeletal_advance_time(p->time, p->duration, 0.45, p->loop);
+            const double time = nt_skeletal_advance_span(p->time, p->duration, 0.45, p->loop).cur;
             nt_skeletal_sample(p->clip_view, time, local);
         }
         nt_skeletal_fk(&s_humanoid, p->clip_view != NULL ? local : s_rest, s_clothes_model, 0, HUMANOID_JOINT_COUNT);
@@ -1399,7 +1397,7 @@ static void mixing_advance_tracks(double dt) {
         if (!s_mixing_scene.slots[i].occupied) {
             continue;
         }
-        s_mixing_scene.slots[i].time = nt_skeletal_advance_time(s_mixing_scene.slots[i].time, s_mixing_scene.slots[i].duration, dt, s_mixing_scene.slots[i].looping);
+        s_mixing_scene.slots[i].time = nt_skeletal_advance_span(s_mixing_scene.slots[i].time, s_mixing_scene.slots[i].duration, dt, s_mixing_scene.slots[i].looping).cur;
     }
 }
 
@@ -1598,7 +1596,7 @@ static void ordering_reset(void) {
 static void ordering_update(void) {
     if (!s_order_paused) {
         for (int i = 0; i < s_order_count; ++i) {
-            s_order_times[i] = nt_skeletal_advance_time(s_order_times[i], s_humanoid_clip.duration, (double)g_nt_app.dt, true);
+            s_order_times[i] = nt_skeletal_advance_span(s_order_times[i], s_humanoid_clip.duration, (double)g_nt_app.dt, true).cur;
         }
     }
     if (s_fit_pending) {
@@ -1742,7 +1740,7 @@ static void baked_crowd_update(void) {
                 s_baked_crowd.times[i] = stress_track_phase(i, clip->duration);
             }
             if (!s_baked_crowd.paused) {
-                s_baked_crowd.times[i] = nt_skeletal_advance_time(s_baked_crowd.times[i], s_baked_crowd.durations[i], (double)g_nt_app.dt * (double)stress_track_speed(i), true);
+                s_baked_crowd.times[i] = nt_skeletal_advance_span(s_baked_crowd.times[i], s_baked_crowd.durations[i], (double)g_nt_app.dt * (double)stress_track_speed(i), true).cur;
             }
         }
     }
@@ -1836,7 +1834,7 @@ static void stress_advance_tracks(const nt_skeletal_clip_t *clip) {
     }
     if (!s_stress_scene.paused) {
         for (int i = 0; i < s_stress_scene.count; ++i) {
-            s_stress_scene.times[i] = nt_skeletal_advance_time(s_stress_scene.times[i], clip->duration, (double)g_nt_app.dt * (double)stress_track_speed((uint32_t)i), true);
+            s_stress_scene.times[i] = nt_skeletal_advance_span(s_stress_scene.times[i], clip->duration, (double)g_nt_app.dt * (double)stress_track_speed((uint32_t)i), true).cur;
         }
     }
 }
@@ -2147,7 +2145,7 @@ static void init_humanoid_meshes(void) {
         .blocks = &s_curved_blocks[0][0],
         .t_joint = s_curved_t_joints,
         .q_joint = s_curved_q_joints,
-        .root_motion = {.duration = curved_dur, .samples = s_curved_root, .sample_count = RM_CURVED_SAMPLES},
+        .root_samples = s_curved_root,
         .events = s_curved_events,
         .s_max = 1.0F,
         .sample_count = RM_CURVED_SAMPLES,
@@ -2419,9 +2417,6 @@ static void shutdown_mesh_scene(void) {
     nt_skeletal_bank_shutdown(&s_knight_banks.clothes);
     nt_skeletal_bank_shutdown(&s_rm_banks.body);
     nt_skeletal_bank_shutdown(&s_rm_banks.clothes);
-    free(s_rm_banks.motion_storage);
-    s_rm_banks.motion_storage = NULL;
-    s_rm_banks.motion = (nt_skeletal_motion_bank_t){0};
     destroy_order_depth_gpu();
     nt_material_destroy(s_order_depth.depth_material);
     nt_skeletal_gpu_shutdown(&s_skeletal_gpu);
@@ -2472,9 +2467,6 @@ static bool apply_pending_pack_actions(void) {
         nt_skeletal_bank_shutdown(&s_knight_banks.clothes);
         nt_skeletal_bank_shutdown(&s_rm_banks.body);
         nt_skeletal_bank_shutdown(&s_rm_banks.clothes);
-        free(s_rm_banks.motion_storage);
-        s_rm_banks.motion_storage = NULL;
-        s_rm_banks.motion = (nt_skeletal_motion_bank_t){0};
         ++s_clips_reload_count;
     }
     if (s_pending_toggle_extra) {
@@ -4488,19 +4480,13 @@ static bool rm_can_use_baked(void) { return s_rm_scene.clip_id == RM_CLIP_AIM ||
 static uint16_t rm_bank_slot(void) { return s_rm_scene.clip_id == RM_CLIP_AIM ? 1U : 0U; }
 
 static bool rm_ensure_banks(void) {
-    if (s_rm_banks.motion_storage != NULL && nt_gfx_texture_ready(s_rm_banks.body.texture) && nt_gfx_texture_ready(s_rm_banks.clothes.texture)) {
+    if (nt_gfx_texture_ready(s_rm_banks.body.texture) && nt_gfx_texture_ready(s_rm_banks.clothes.texture)) {
         return true;
     }
     if (g_nt_gfx.context_lost || s_mixing_scene.skel == NULL || s_mixing_scene.skin == NULL || s_stress_scene.clothes_skin == NULL || s_rm_scene.dodge_ext == NULL || s_rm_scene.aim_yaw == NULL) {
         return false;
     }
     const nt_skeletal_clip_t *clips[2] = {s_rm_scene.dodge_ext, s_rm_scene.aim_yaw};
-    if (s_rm_banks.motion_storage == NULL) {
-        const size_t motion_bytes = nt_skeletal_motion_bank_size(clips, 2U);
-        s_rm_banks.motion_storage = malloc(motion_bytes);
-        NT_ASSERT(s_rm_banks.motion_storage != NULL);
-        nt_skeletal_motion_bank_build(clips, 2U, s_rm_banks.motion_storage, motion_bytes, &s_rm_banks.motion);
-    }
     nt_skeletal_bank_desc_t bd = nt_skeletal_bank_desc_defaults();
     bd.skeleton = s_mixing_scene.skel;
     bd.binding = s_mixing_scene.skin;
@@ -4545,6 +4531,7 @@ static void root_motion_reset(void) {
 static void rm_select_clip(rm_clip_id_t next) {
     s_rm_scene.clip_id = next;
     s_rm_scene.time = 0.0;
+    s_rm_scene.duration = 0.0;
     if (!rm_can_use_baked()) {
         s_rm_scene.use_baked = false;
     }
@@ -4568,20 +4555,8 @@ static void root_motion_update(void) {
             s_rm_scene.time = 0.0;
         }
     }
-    const bool baked_active = s_rm_scene.use_baked && rm_can_use_baked() && rm_ensure_banks();
-    const nt_skeletal_root_motion_t *rm = NULL;
-    const nt_skeletal_event_t *events = NULL;
-    uint32_t event_count = 0U;
-    if (baked_active) {
-        const uint16_t slot = rm_bank_slot();
-        const nt_skeletal_motion_clip_t *mc = &s_rm_banks.motion.clips[slot];
-        rm = mc->root_motion.samples != NULL ? &mc->root_motion : NULL;
-        events = mc->events;
-        event_count = mc->event_count;
-    } else {
-        rm = clip->root_motion.samples != NULL ? &clip->root_motion : NULL;
-        events = clip->events;
-        event_count = clip->event_count;
+    if (s_rm_scene.use_baked && rm_can_use_baked()) {
+        (void)rm_ensure_banks();
     }
 
     if (s_rm_scene.paused || clip->duration <= 0.0) {
@@ -4591,20 +4566,17 @@ static void root_motion_update(void) {
     }
 
     const double signed_dt = (double)g_nt_app.dt * (double)s_rm_scene.speed * (s_rm_scene.reverse ? -1.0 : 1.0);
-    double prev = s_rm_scene.time;
-    if (s_rm_scene.loop && prev >= clip->duration) {
-        prev = 0.0;
-    }
-    const nt_skeletal_time_span_t span = nt_skeletal_advance_span(prev, clip->duration, signed_dt, s_rm_scene.loop);
+    const nt_skeletal_time_span_t span = nt_skeletal_advance_span(s_rm_scene.time, clip->duration, signed_dt, s_rm_scene.loop);
     s_rm_scene.time = span.cur;
     s_rm_scene.last_cycles = span.cycles;
-    s_rm_scene.last_delta = nt_skeletal_root_motion_delta(rm, &span);
-    if (s_rm_scene.apply_delta && rm != NULL) {
+    const uint32_t rm_count = (clip->root_samples != NULL) ? clip->sample_count : 0U;
+    s_rm_scene.last_delta = nt_skeletal_root_motion_delta(clip->root_samples, rm_count, &span);
+    if (s_rm_scene.apply_delta && clip->root_samples != NULL) {
         s_rm_scene.world = rm_rigid_mul(s_rm_scene.world, s_rm_scene.last_delta);
         rm_push_trail(s_rm_scene.world.t);
     }
 
-    nt_skeletal_event_iter_t it = nt_skeletal_events_begin(events, event_count, &span);
+    nt_skeletal_event_iter_t it = nt_skeletal_events_begin(clip->events, clip->event_count, &span);
     nt_skeletal_event_hit_t hit;
     while (nt_skeletal_events_next(&it, &hit)) {
         rm_push_event(&hit);

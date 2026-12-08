@@ -1347,11 +1347,10 @@ void test_root_extraction_kaykit_dodge_aim_and_events(void) {
     nt_skeletal_clip_decode(buf_run, dec_run, (size_t)nt_anm_decoded_size(&h_run), &v_run);
 
     /* Dodge_Backward extracted XZ: R(0)=I, R(D).z ~= -0.65, r_root drops near 0. */
-    TEST_ASSERT_NULL(v_ret.root_motion.samples);
-    TEST_ASSERT_NOT_NULL(v_ext.root_motion.samples);
-    TEST_ASSERT_EQUAL_UINT32(v_ext.sample_count, v_ext.root_motion.sample_count);
-    const nt_skeletal_rigid_t r0 = v_ext.root_motion.samples[0];
-    const nt_skeletal_rigid_t r_end = v_ext.root_motion.samples[v_ext.root_motion.sample_count - 1U];
+    TEST_ASSERT_NULL(v_ret.root_samples);
+    TEST_ASSERT_NOT_NULL(v_ext.root_samples);
+    const nt_skeletal_rigid_t r0 = v_ext.root_samples[0];
+    const nt_skeletal_rigid_t r_end = v_ext.root_samples[v_ext.sample_count - 1U];
     TEST_ASSERT_TRUE(r0.t[0] == 0.0F && r0.t[1] == 0.0F && r0.t[2] == 0.0F && r0.q[0] == 0.0F && r0.q[1] == 0.0F && r0.q[2] == 0.0F && r0.q[3] == 1.0F);
     assert_close(-0.65, (double)r_end.t[2], 1e-3);
     TEST_ASSERT_TRUE(v_ret.r_root > 0.60F);
@@ -1371,7 +1370,7 @@ void test_root_extraction_kaykit_dodge_aim_and_events(void) {
         nt_skeletal_sample(&v_ext, t, loc_ext);
         nt_skeletal_fk(&rig.skeleton, loc_ret, g_ret, 0U, jcount);
         nt_skeletal_fk(&rig.skeleton, loc_ext, g_ext, 0U, jcount);
-        const nt_skeletal_rigid_t rm = nt_skeletal_root_motion_sample(&v_ext.root_motion, t);
+        const nt_skeletal_rigid_t rm = nt_skeletal_root_motion_sample(v_ext.root_samples, v_ext.sample_count, v_ext.duration, t);
         const nt_skeletal_trs_t rm_trs = {.t = {rm.t[0], rm.t[1], rm.t[2]}, .q = {rm.q[0], rm.q[1], rm.q[2], rm.q[3]}, .s = {1.0F, 1.0F, 1.0F}};
         nt_skeletal_mat34_t rm_m;
         nt_skeletal_mat34_from_trs(&rm_trs, &rm_m);
@@ -1395,17 +1394,20 @@ void test_root_extraction_kaykit_dodge_aim_and_events(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_hash32_str(tie_a).value, v_ext.events[1].id);
     TEST_ASSERT_EQUAL_UINT32(nt_hash32_str(tie_b).value, v_ext.events[2].id);
     TEST_ASSERT_EQUAL_UINT32(nt_hash32_str("land").value, v_ext.events[3].id);
+    ASSERT_F32(0.0F, v_ext.events[0].time);
+    ASSERT_F32(0.20F, v_ext.events[1].time);
+    ASSERT_F32(0.20F, v_ext.events[2].time);
+    ASSERT_F32(0.40F, v_ext.events[3].time);
 
     /* 2H_Ranged_Aiming extracted YAW: non-identity cycle yaw C.q. */
-    TEST_ASSERT_NOT_NULL(v_aim.root_motion.samples);
-    const nt_skeletal_rigid_t aim_c = v_aim.root_motion.samples[v_aim.root_motion.sample_count - 1U];
+    TEST_ASSERT_NOT_NULL(v_aim.root_samples);
+    const nt_skeletal_rigid_t aim_c = v_aim.root_samples[v_aim.sample_count - 1U];
     TEST_ASSERT_TRUE(fabsf(aim_c.q[1]) > 0.20F);
     TEST_ASSERT_TRUE(fabsf(aim_c.q[0]) < 1e-6F && fabsf(aim_c.q[2]) < 1e-6F);
     TEST_ASSERT_TRUE(rep_aim.cpu_error_lin < 0.05F && rep_aim.cpu_error_t < 0.02F);
 
     /* Running_A has zero XZ travel -> folds to has_root_curve == 0 while keeping Y bob in pose. */
-    TEST_ASSERT_NULL(v_run.root_motion.samples);
-    TEST_ASSERT_EQUAL_UINT32(0U, v_run.root_motion.sample_count);
+    TEST_ASSERT_NULL(v_run.root_samples);
     TEST_ASSERT_TRUE(v_run.r_root >= 0.049F);
 
     free(dec_run);
@@ -1519,30 +1521,44 @@ void test_root_extraction_and_events_reject_invalid_opts(void) {
 }
 
 static void write_const_root_glb(const char *path) {
-    /* Minimal GLB with one "Root" node and two constant LINEAR animations:
-     * "ConstTX" holds x=10 across [0, 1] s; "ConstRot" holds q and -q across [0, 1] s. */
+    /* Minimal GLB with one "Root" node and four LINEAR animations:
+     * "ConstTX": x=10 across [0, 1] s; "ConstRot": q and -q across [0, 1] s;
+     * "PureYaw": 0 -> 90 deg around Y (tests stillness folding under YAW);
+     * "FlipX180": 0 -> 180 deg around X (tests YAW singularity rejection). */
     const float bin_floats[] = {
-        0.0F,  1.0F,                                 /* times (offset 0, 8 bytes) */
-        10.0F, 0.0F,  0.0F, 10.0F,       0.0F, 0.0F, /* ConstTX values (offset 8, 24 bytes) */
-        0.0F,  0.5F,  0.0F, 0.8660254F,              /* ConstRot key 0 (offset 32, 32 bytes) */
-        0.0F,  -0.5F, 0.0F, -0.8660254F,             /* ConstRot key 1 (antipodal) */
+        0.0F,  1.0F,                                       /* times (offset 0, 8 B) */
+        10.0F, 0.0F,        0.0F, 10.0F,       0.0F, 0.0F, /* ConstTX (offset 8, 24 B) */
+        0.0F,  0.5F,        0.0F, 0.8660254F,              /* ConstRot key 0 (offset 32, 32 B) */
+        0.0F,  -0.5F,       0.0F, -0.8660254F,             /* ConstRot key 1 */
+        0.0F,  0.0F,        0.0F, 1.0F,                    /* PureYaw key 0 (offset 64, 32 B) */
+        0.0F,  0.70710678F, 0.0F, 0.70710678F,             /* PureYaw key 1 (90 deg Y) */
+        0.0F,  0.0F,        0.0F, 1.0F,                    /* FlipX180 key 0 (offset 96, 32 B) */
+        1.0F,  0.0F,        0.0F, 0.0F,                    /* FlipX180 key 1 (180 deg X -> y=w=0) */
     };
     static const char k_json[] = "{\"asset\":{\"version\":\"2.0\"},"
                                  "\"nodes\":[{\"name\":\"Root\"}],"
-                                 "\"buffers\":[{\"byteLength\":64}],"
+                                 "\"buffers\":[{\"byteLength\":128}],"
                                  "\"bufferViews\":["
                                  "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":8},"
                                  "{\"buffer\":0,\"byteOffset\":8,\"byteLength\":24},"
-                                 "{\"buffer\":0,\"byteOffset\":32,\"byteLength\":32}],"
+                                 "{\"buffer\":0,\"byteOffset\":32,\"byteLength\":32},"
+                                 "{\"buffer\":0,\"byteOffset\":64,\"byteLength\":32},"
+                                 "{\"buffer\":0,\"byteOffset\":96,\"byteLength\":32}],"
                                  "\"accessors\":["
                                  "{\"bufferView\":0,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\",\"min\":[0],\"max\":[1]},"
                                  "{\"bufferView\":1,\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"},"
-                                 "{\"bufferView\":2,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"}],"
+                                 "{\"bufferView\":2,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"},"
+                                 "{\"bufferView\":3,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"},"
+                                 "{\"bufferView\":4,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"}],"
                                  "\"animations\":["
                                  "{\"name\":\"ConstTX\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"translation\"}}],"
                                  "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":1}]},"
                                  "{\"name\":\"ConstRot\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"rotation\"}}],"
-                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":2}]}]}";
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":2}]},"
+                                 "{\"name\":\"PureYaw\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"rotation\"}}],"
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":3}]},"
+                                 "{\"name\":\"FlipX180\",\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"rotation\"}}],"
+                                 "\"samplers\":[{\"input\":0,\"interpolation\":\"LINEAR\",\"output\":4}]}]}";
     const uint32_t json_raw = (uint32_t)strlen(k_json);
     const uint32_t json_pad = (json_raw + 3U) & ~3U;
     const uint32_t bin_len = (uint32_t)sizeof(bin_floats);
@@ -1568,7 +1584,7 @@ static void write_const_root_glb(const char *path) {
 void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
     const rigged_glb_opts_t rig_opts = {0};
     rigged_glb_write(RIG_GLB, &rig_opts);
-    const char *const const_glb = "test_builder_clip_const_root.glb";
+    const char *const const_glb = TMP_DIR "/test_builder_clip_const_root.glb";
     write_const_root_glb(const_glb);
 
     nt_glb_scene_t rig_scene;
@@ -1594,42 +1610,60 @@ void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
     const nt_builder_clip_opts_t tx_opts = {.root_extract = NT_SKELETAL_ROOT_TX};
     const nt_builder_clip_opts_t rot_opts = {.root_extract = NT_SKELETAL_ROOT_ROT};
+    const nt_builder_clip_opts_t yaw_opts = {.root_extract = NT_SKELETAL_ROOT_YAW};
     nt_builder_clip_report_t rep_tx = {0};
     nt_builder_clip_report_t rep_rot = {0};
+    nt_builder_clip_report_t rep_yaw = {0};
     nt_builder_add_scene_clip(ctx, &clip_scene, "ConstTX", &perturbed_rig, 30.0F, Q_BITS, "const/tx", &tx_opts, &rep_tx);
     nt_builder_add_scene_clip(ctx, &clip_scene, "ConstRot", &rig, 30.0F, Q_BITS, "const/rot", &rot_opts, &rep_rot);
+    nt_builder_add_scene_clip(ctx, &clip_scene, "PureYaw", &rig, 30.0F, Q_BITS, "const/yaw", &yaw_opts, &rep_yaw);
+    /* 180-deg X flip has y^2 + w^2 == 0 -> YAW extraction rejects as singular. */
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &clip_scene, "FlipX180", &rig, 30.0F, Q_BITS, "const/flip", &yaw_opts, &rep_yaw), "singular");
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
 
     uint32_t sz_tx = 0;
     uint32_t sz_rot = 0;
+    uint32_t sz_yaw = 0;
     uint8_t *buf_tx = read_pack_clip(PACK_PATH, "const/tx", &sz_tx);
     uint8_t *buf_rot = read_pack_clip(PACK_PATH, "const/rot", &sz_rot);
+    uint8_t *buf_yaw = read_pack_clip(PACK_PATH, "const/yaw", &sz_yaw);
     NtAnmHeader h_tx;
     NtAnmHeader h_rot;
+    NtAnmHeader h_yaw;
     memcpy(&h_tx, buf_tx, sizeof(h_tx));
     memcpy(&h_rot, buf_rot, sizeof(h_rot));
+    memcpy(&h_yaw, buf_yaw, sizeof(h_yaw));
     void *dec_tx = malloc((size_t)nt_anm_decoded_size(&h_tx));
     void *dec_rot = malloc((size_t)nt_anm_decoded_size(&h_rot));
-    TEST_ASSERT_TRUE(dec_tx && dec_rot);
+    void *dec_yaw = malloc((size_t)nt_anm_decoded_size(&h_yaw));
+    TEST_ASSERT_TRUE(dec_tx && dec_rot && dec_yaw);
     nt_skeletal_clip_t v_tx;
     nt_skeletal_clip_t v_rot;
+    nt_skeletal_clip_t v_yaw;
     nt_skeletal_clip_decode(buf_tx, dec_tx, (size_t)nt_anm_decoded_size(&h_tx), &v_tx);
     nt_skeletal_clip_decode(buf_rot, dec_rot, (size_t)nt_anm_decoded_size(&h_rot), &v_rot);
+    nt_skeletal_clip_decode(buf_yaw, dec_yaw, (size_t)nt_anm_decoded_size(&h_yaw), &v_yaw);
 
     /* Constant LINEAR translation (x=10 at 0 and 1 s, 30 fps) folds completely: no root curve. */
-    TEST_ASSERT_NULL(v_tx.root_motion.samples);
-    TEST_ASSERT_EQUAL_UINT32(0U, v_tx.root_motion.sample_count);
+    TEST_ASSERT_NULL(v_tx.root_samples);
     TEST_ASSERT_EQUAL_UINT32(1U, v_tx.sample_count);
     TEST_ASSERT_EQUAL_MEMORY(rest_copy[0].q, v_tx.base[0].q, 4U * sizeof(float));
 
     /* Constant antipodal LINEAR rotation (q and -q at 0 and 1 s, 30 fps) folds completely. */
-    TEST_ASSERT_NULL(v_rot.root_motion.samples);
-    TEST_ASSERT_EQUAL_UINT32(0U, v_rot.root_motion.sample_count);
+    TEST_ASSERT_NULL(v_rot.root_samples);
     TEST_ASSERT_EQUAL_UINT32(1U, v_rot.sample_count);
 
+    /* Pure Y-axis rotation under NT_SKELETAL_ROOT_YAW extracts into root_samples and folds residual Q completely (n_q == 0). */
+    TEST_ASSERT_NOT_NULL(v_yaw.root_samples);
+    TEST_ASSERT_EQUAL_UINT32(31U, v_yaw.sample_count);
+    TEST_ASSERT_EQUAL_UINT16(0U, v_yaw.n_q);
+    TEST_ASSERT_NULL(v_yaw.blocks);
+
+    free(dec_yaw);
     free(dec_rot);
     free(dec_tx);
+    free(buf_yaw);
     free(buf_rot);
     free(buf_tx);
     free(rest_copy);

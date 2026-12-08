@@ -319,24 +319,24 @@ void test_a_single_sample_clip_with_a_duration_applies_its_base_at_any_time(void
 /* ---- Playback clock ---- */
 
 void test_a_looping_clock_wraps_forward(void) {
-    ASSERT_DOUBLE_NEAR(0.5, nt_skeletal_advance_time(1.5, 2.0, 1.0, true), 1e-12);
+    ASSERT_DOUBLE_NEAR(0.5, nt_skeletal_advance_span(1.5, 2.0, 1.0, true).cur, 1e-12);
     /* 2.5 durations in one step: the floor/modulo takes them all at once. */
-    ASSERT_DOUBLE_NEAR(1.0, nt_skeletal_advance_time(0.0, 2.0, 5.0, true), 1e-12);
+    ASSERT_DOUBLE_NEAR(1.0, nt_skeletal_advance_span(0.0, 2.0, 5.0, true).cur, 1e-12);
 }
 
 void test_a_looping_clock_wraps_backwards_and_lands_on_zero_at_a_full_cycle(void) {
-    ASSERT_DOUBLE_NEAR(1.5, nt_skeletal_advance_time(0.5, 2.0, -1.0, true), 1e-12);
-    ASSERT_DOUBLE_NEAR(0.0, nt_skeletal_advance_time(0.0, 2.0, 2.0, true), 1e-12);
+    ASSERT_DOUBLE_NEAR(1.5, nt_skeletal_advance_span(0.5, 2.0, -1.0, true).cur, 1e-12);
+    ASSERT_DOUBLE_NEAR(0.0, nt_skeletal_advance_span(0.0, 2.0, 2.0, true).cur, 1e-12);
 }
 
 void test_a_non_looping_clock_clamps_at_both_ends(void) {
-    ASSERT_DOUBLE_NEAR(2.0, nt_skeletal_advance_time(1.9, 2.0, 1.0, false), 1e-12);
-    ASSERT_DOUBLE_NEAR(0.0, nt_skeletal_advance_time(0.4, 2.0, -3.0, false), 1e-12);
+    ASSERT_DOUBLE_NEAR(2.0, nt_skeletal_advance_span(1.9, 2.0, 1.0, false).cur, 1e-12);
+    ASSERT_DOUBLE_NEAR(0.0, nt_skeletal_advance_span(0.4, 2.0, -3.0, false).cur, 1e-12);
 }
 
 void test_delta_zero_holds_and_duration_zero_stays_at_zero(void) {
-    ASSERT_DOUBLE_NEAR(1.234, nt_skeletal_advance_time(1.234, 2.0, 0.0, true), 1e-12);
-    ASSERT_DOUBLE_NEAR(0.0, nt_skeletal_advance_time(5.0, 0.0, 10.0, false), 1e-12);
+    ASSERT_DOUBLE_NEAR(1.234, nt_skeletal_advance_span(1.234, 2.0, 0.0, true).cur, 1e-12);
+    ASSERT_DOUBLE_NEAR(0.0, nt_skeletal_advance_span(5.0, 0.0, 10.0, false).cur, 1e-12);
 }
 
 /* Reversing the delta must undo the same number of steps exactly, which is the
@@ -350,15 +350,15 @@ void test_reversing_the_delta_returns_time_to_its_start(void) {
     double clamp_t = 0.5;
 
     for (uint32_t i = 0; i < k_steps; ++i) {
-        loop_t = nt_skeletal_advance_time(loop_t, 2.0, 0.25, true);
-        clamp_t = nt_skeletal_advance_time(clamp_t, 2.0, 0.125, false);
+        loop_t = nt_skeletal_advance_span(loop_t, 2.0, 0.25, true).cur;
+        clamp_t = nt_skeletal_advance_span(clamp_t, 2.0, 0.125, false).cur;
     }
     ASSERT_DOUBLE_NEAR(0.25, loop_t, 1e-12); /* 0.5 + 1.75 wraps once */
     ASSERT_DOUBLE_NEAR(1.375, clamp_t, 1e-12);
 
     for (uint32_t i = 0; i < k_steps; ++i) {
-        loop_t = nt_skeletal_advance_time(loop_t, 2.0, -0.25, true);
-        clamp_t = nt_skeletal_advance_time(clamp_t, 2.0, -0.125, false);
+        loop_t = nt_skeletal_advance_span(loop_t, 2.0, -0.25, true).cur;
+        clamp_t = nt_skeletal_advance_span(clamp_t, 2.0, -0.125, false).cur;
     }
     TEST_ASSERT_TRUE_MESSAGE(loop_t == 0.5, "the looping clock returns to its start");
     TEST_ASSERT_TRUE_MESSAGE(clamp_t == 0.5, "the non-looping clock returns to its start");
@@ -366,7 +366,7 @@ void test_reversing_the_delta_returns_time_to_its_start(void) {
 
 /* Five cycles of reverse in one step: the floor/modulo takes them all at once
  * instead of subtracting duration repeatedly. */
-void test_a_looping_clock_wraps_several_cycles_backwards(void) { ASSERT_DOUBLE_NEAR(1.5, nt_skeletal_advance_time(0.5, 2.0, -5.0, true), 1e-12); }
+void test_a_looping_clock_wraps_several_cycles_backwards(void) { ASSERT_DOUBLE_NEAR(1.5, nt_skeletal_advance_span(0.5, 2.0, -5.0, true).cur, 1e-12); }
 
 /* Non-binary duration and step: after three reverse frames the quotient and the
  * product round so that the residue comes back as the duration itself, which is
@@ -374,13 +374,13 @@ void test_a_looping_clock_wraps_several_cycles_backwards(void) { ASSERT_DOUBLE_N
 void test_a_looping_clock_restarts_when_the_residue_lands_on_the_duration(void) {
     double t = 0.0;
     for (uint32_t i = 0; i < 3U; ++i) {
-        t = nt_skeletal_advance_time(t, 0.35, -7.0 / 60.0, true);
+        t = nt_skeletal_advance_span(t, 0.35, -7.0 / 60.0, true).cur;
         TEST_ASSERT_TRUE_MESSAGE(t >= 0.0 && t < 0.35, "a looping clock stays inside [0, duration)");
     }
     TEST_ASSERT_TRUE_MESSAGE(t == 0.0, "the residue of a full reverse cycle restarts the cycle at 0");
     /* duration == 0 returns 0 even when looping, and a sub-ulp negative wrap snaps to 0 instead of returning duration. */
-    TEST_ASSERT_TRUE_MESSAGE(nt_skeletal_advance_time(0.25, 0.0, 0.5, true) == 0.0, "looping duration == 0 returns 0");
-    const double tiny_neg = nt_skeletal_advance_time(0.0, 1.0, -1e-20, true);
+    TEST_ASSERT_TRUE_MESSAGE(nt_skeletal_advance_span(0.25, 0.0, 0.5, true).cur == 0.0, "looping duration == 0 returns 0");
+    const double tiny_neg = nt_skeletal_advance_span(0.0, 1.0, -1e-20, true).cur;
     TEST_ASSERT_TRUE_MESSAGE(tiny_neg >= 0.0 && tiny_neg < 1.0, "sub-ulp negative wrap stays in [0, duration)");
 }
 
@@ -417,27 +417,27 @@ void test_sample_traps_on_a_row_without_a_grid(void) {
 }
 
 void test_advance_time_traps_on_negative_duration(void) {
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, -1.0, 0.5, false));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, -1.0, 0.5, false));
     ASSERT_TRAPPED_ON("duration >= 0.0");
 }
 
 /* Non-finite inputs would make the cycle count's conversion to int64 undefined,
  * which traps on wasm instead of wrapping. */
 void test_advance_time_traps_on_non_finite_inputs(void) {
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time((double)NAN, 1.0, 0.5, true));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span((double)NAN, 1.0, 0.5, true));
     ASSERT_TRAPPED_ON("nt_skeletal_finite(time)");
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, (double)NAN, 0.5, true));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, (double)NAN, 0.5, true));
     ASSERT_TRAPPED_ON("nt_skeletal_finite(duration)");
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, (double)INFINITY, 0.5, true));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, (double)INFINITY, 0.5, true));
     ASSERT_TRAPPED_ON("nt_skeletal_finite(duration)");
 }
 
 void test_advance_time_traps_on_non_finite_delta_and_cycle_overflow(void) {
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, 1.0, (double)INFINITY, true));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, 1.0, (double)INFINITY, true));
     ASSERT_TRAPPED_ON("nt_skeletal_finite(delta)");
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, 1.0, (double)NAN, true));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, 1.0, (double)NAN, true));
     ASSERT_TRAPPED_ON("nt_skeletal_finite(delta)");
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_time(0.0, 1e-20, 1.0, true));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, 1e-20, 1.0, true));
     ASSERT_TRAPPED_ON("cycles");
 }
 #endif

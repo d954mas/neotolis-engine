@@ -416,8 +416,6 @@ static nt_skeletal_event_t *clip_prepare_events(const char *label, const nt_buil
         return NULL;
     }
     const uint32_t n = opts->event_count;
-    /* Validate every entry before heap allocation so NT_BUILD_FAIL assert tests
-     * never longjmp past live allocations under LeakSanitizer. */
     for (uint32_t i = 0; i < n; ++i) {
         const nt_builder_clip_event_t *ev = &opts->events[i];
         if (ev->name == NULL || ev->name[0] == '\0') {
@@ -489,11 +487,14 @@ static bool clip_extract_root(const char *label, const nt_skeletal_skeleton_t *s
         clip_eval_root_t(skel, tracks, track_of, time, src_t);
 
         double q_ext[4] = {0.0, 0.0, 0.0, 1.0};
+        bool copy_src_q0 = (root_extract & NT_SKELETAL_ROOT_ROT) != 0U;
         if (rem_q != NULL) {
             clip_eval_checked(&tracks[track_of[1]], time, src_q);
             const bool same_q0 = (src_q[0] == src_q0[0] && src_q[1] == src_q0[1] && src_q[2] == src_q0[2] && src_q[3] == src_q0[3]) ||
                                  (src_q[0] == -src_q0[0] && src_q[1] == -src_q0[1] && src_q[2] == -src_q0[2] && src_q[3] == -src_q0[3]);
-            if (i > 0U && !same_q0) {
+            if (same_q0) {
+                copy_src_q0 = true;
+            } else if (i > 0U) {
                 double q_rel[4];
                 clip_quat_mul(src_q, inv_q0, q_rel);
                 clip_normalize4(q_rel);
@@ -504,6 +505,9 @@ static bool clip_extract_root(const char *label, const nt_skeletal_skeleton_t *s
                     if (yw2 < CLIP_YAW_MIN_YW2) {
                         NT_BUILD_FAIL("root yaw extraction is singular (180 deg flip)",
                                       "%s: root Y-axis yaw extraction is ill-conditioned at %.9g s (y^2+w^2=%g < %g); use NT_SKELETAL_ROOT_ROT or omit YAW", label, time, yw2, CLIP_YAW_MIN_YW2);
+                    }
+                    if (q_rel[0] == 0.0 && q_rel[2] == 0.0) {
+                        copy_src_q0 = true;
                     }
                     const double inv = 1.0 / sqrt(yw2);
                     q_ext[0] = 0.0;
@@ -556,20 +560,23 @@ static bool clip_extract_root(const char *label, const nt_skeletal_skeleton_t *s
             double rem_t_d[3];
             clip_quat_rotate(inv_q_ext, rem_t_skel, rem_t_d);
             for (int c = 0; c < 3; ++c) {
+                if (!(fabs(rem_t_d[c]) <= (double)FLT_MAX)) {
+                    NT_BUILD_FAIL("residual root translation overflows float", "%s: residual root translation at %.9g s overflows float", label, time);
+                }
                 rem_t[((size_t)i * 3U) + (size_t)c] = clip_canon_zero((float)rem_t_d[c]);
             }
 
             double rem_q_d[4];
-            if ((root_extract & NT_SKELETAL_ROOT_ROT) != 0U) {
-                /* Algebraically inv(q_rel) * q(t) == q(0); write directly so float
-                 * rounding noise cannot defeat stillness folding. */
+            if (copy_src_q0) {
+                /* Algebraically inv(q_ext) * q(t) == q(0) for full ROT and pure Y-yaw;
+                 * write directly so 1e-17 rounding noise cannot defeat stillness folding. */
                 memcpy(rem_q_d, src_q0, sizeof(rem_q_d));
             } else {
                 clip_quat_mul(inv_q_ext, src_q, rem_q_d);
                 clip_normalize4(rem_q_d);
             }
             for (int c = 0; c < 4; ++c) {
-                rem_q[((size_t)i * 4U) + (size_t)c] = (float)rem_q_d[c];
+                rem_q[((size_t)i * 4U) + (size_t)c] = clip_canon_zero((float)rem_q_d[c]);
             }
         } else {
             for (int c = 0; c < 3; ++c) {
@@ -648,7 +655,7 @@ static void clip_pass_time(clip_pass_t *p, double time) {
     // #region error and bounds
     nt_skeletal_mat34_t p0_r;
     if (p->root_extract != 0U) {
-        const nt_skeletal_rigid_t r_rt = nt_skeletal_root_motion_sample(&p->view->root_motion, time);
+        const nt_skeletal_rigid_t r_rt = nt_skeletal_root_motion_sample(p->view->root_samples, p->view->root_samples != NULL ? p->view->sample_count : 0U, p->view->duration, time);
         const nt_skeletal_trs_t p0_r_trs = {
             .t = {p->root_origin_t[0] + r_rt.t[0], p->root_origin_t[1] + r_rt.t[1], p->root_origin_t[2] + r_rt.t[2]},
             .q = {r_rt.q[0], r_rt.q[1], r_rt.q[2], r_rt.q[3]},
@@ -758,8 +765,9 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
     if (!nt_builder_finite(sample_fps) || !(sample_fps > 0.0F)) {
         NT_BUILD_FAIL("sample_fps must be finite and positive", "add_scene_clip: sample_fps %g must be finite and positive", (double)sample_fps);
     }
+    const uint32_t root_valid_mask = NT_SKELETAL_ROOT_XYZ | NT_SKELETAL_ROOT_YAW | NT_SKELETAL_ROOT_ROT;
     const uint32_t root_extract = (opts != NULL) ? opts->root_extract : NT_SKELETAL_ROOT_NONE;
-    if ((root_extract & ~(uint32_t)NT_SKELETAL_ROOT_VALID_MASK) != 0U) {
+    if ((root_extract & ~root_valid_mask) != 0U) {
         NT_BUILD_FAIL("root_extract contains unknown flags", "add_scene_clip: root_extract 0x%X contains unknown bits", root_extract);
     }
     if ((root_extract & NT_SKELETAL_ROOT_YAW) != 0U && (root_extract & NT_SKELETAL_ROOT_ROT) != 0U) {
@@ -875,8 +883,8 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
 
     /* Channel-major per track, one grid of n_grid samples each; rows are
      * transposed into sample-major blocks once the still ones are known. */
-    const bool rewrite_root_t = root_extract != NT_SKELETAL_ROOT_NONE;
     const bool rewrite_root_q = (root_extract & (NT_SKELETAL_ROOT_YAW | NT_SKELETAL_ROOT_ROT)) != 0U && track_of[1] != UINT32_MAX;
+    const bool rewrite_root_t = ((root_extract & NT_SKELETAL_ROOT_XYZ) != 0U) || rewrite_root_q;
     float *samples = (float *)calloc((size_t)track_count * n_grid * 4U, sizeof(float));
     bool *still = (bool *)calloc(track_count, sizeof(bool));
     NT_BUILD_ASSERT(samples && still && "add_scene_clip: alloc failed (OOM)");
@@ -986,12 +994,7 @@ void nt_builder_add_scene_clip(NtBuilderContext *ctx, const nt_glb_scene_t *scen
         .t_joint = table[0],
         .q_joint = table[1],
         .s_joint = table[2],
-        .root_motion =
-            {
-                .duration = (double)duration,
-                .samples = has_root_curve ? root_samples : NULL,
-                .sample_count = has_root_curve ? n_grid : 0U,
-            },
+        .root_samples = has_root_curve ? root_samples : NULL,
         .events = clip_events,
         .sample_count = (sampled || has_root_curve) ? n_grid : 1U,
         .joint_count = (uint16_t)joints,

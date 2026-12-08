@@ -734,13 +734,28 @@ void test_clip_sampled_rows_need_a_grid(void) {
     free(rm_bad);
 
     hdr.has_root_curve = 1;
+    hdr.event_count = 2;
     sz = (uint32_t)nt_anm_size(&hdr);
     uint8_t *rm_ok = (uint8_t *)calloc(sz, 1);
     TEST_ASSERT_NOT_NULL(rm_ok);
     memcpy(rm_ok, &hdr, sizeof(hdr));
     memcpy(rm_ok + sizeof(hdr), &k_rest[0], sizeof(k_rest[0]));
+    /* Locked structure-only activator contract: corrupt root_samples (NaN/non-unit)
+     * and unsorted/NaN/out-of-range events must activate untouched. */
+    const nt_skeletal_rigid_t bad_rm[2] = {
+        {.t = {NAN, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 0.0F}},
+        {.t = {1.0F, INFINITY, 0.0F}, .q = {9.0F, 0.0F, 0.0F, 0.0F}},
+    };
+    const NtAnmEvent bad_ev[2] = {
+        {.time = 9.0F, .id = 1U},
+        {.time = NAN, .id = 2U},
+    };
+    uint8_t *w = rm_ok + sizeof(hdr) + sizeof(k_rest[0]);
+    memcpy(w, bad_rm, sizeof(bad_rm));
+    w += sizeof(bad_rm);
+    memcpy(w, bad_ev, sizeof(bad_ev));
     const uint32_t rm_handle = nt_skeletal_assets_activate_clip(rm_ok, sz);
-    TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, rm_handle, "static-pose clip with 2-sample root curve activates");
+    TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, rm_handle, "static-pose clip with corrupt root/event values activates untouched");
     nt_skeletal_assets_deactivate(rm_handle);
     free(rm_ok);
 }

@@ -123,8 +123,6 @@ def main():
                 "nt_skeletal_root_motion_delta",
                 "nt_skeletal_events_begin",
                 "nt_skeletal_events_next",
-                "nt_skeletal_motion_bank_size",
-                "nt_skeletal_motion_bank_build",
             }
             assert not (motion_api & names), (target, sorted(motion_api & names))
             if target == "skeletal_none":
@@ -194,8 +192,6 @@ def main():
         "nt_skeletal_root_motion_delta",
         "nt_skeletal_events_begin",
         "nt_skeletal_events_next",
-        "nt_skeletal_motion_bank_size",
-        "nt_skeletal_motion_bank_build",
     }
     assert motion_api <= skel_defs_by_member["nt_skeletal_motion"], sorted(motion_api - skel_defs_by_member["nt_skeletal_motion"])
     assert not (skel_members["nt_skeletal"] & skel_defs_by_member["nt_skeletal_motion"]), sorted(

@@ -117,7 +117,7 @@ static float run_cpu_witness(double dt) {
         .palette_count = 2,
     };
 
-    const double time = nt_skeletal_advance_time(0.0, clip.duration, dt, true);
+    const double time = nt_skeletal_advance_span(0.0, clip.duration, dt, true).cur;
 
     float sum = 0.0F;
 #if NT_SKEL_COMP_MODE == 1 || NT_SKEL_COMP_MODE == 2 || NT_SKEL_COMP_MODE == 4

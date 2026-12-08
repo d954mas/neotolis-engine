@@ -132,7 +132,7 @@ axes in RGB.
 The scene owns one character clock (`time`, `duration`). Every frame the example
 refetches the selected skeleton and clip views right after `resource_step`,
 before the controls and the scene read them; the scene then advances `time`
-via `nt_skeletal_advance_time(time, duration, dt * speed, loop)`, samples the
+via `nt_skeletal_advance_span(time, duration, dt * speed, loop).cur`, samples the
 clip with `nt_skeletal_sample` and runs `nt_skeletal_fk` (over the rest pose
 when no clip is selected). The stage draws the mesh with depth test and depth
 writes. `Bones` enables the bone overlay; the humanoid also shows a hand marker.
@@ -161,7 +161,7 @@ Controls, top to bottom:
   without a scrubbable range (no clip, or a clip with a single reachable
   sample).
 - `Speed x0.00..2.00`: the speed magnitude, step 0.05.
-- `Loop`: passes `looping = true` to `nt_skeletal_advance_time`; off, the clock
+- `Loop`: passes `looping = true` to `nt_skeletal_advance_span`; off, the clock
   clamps to `[0, duration]` and holds.
 - `Reverse`: negates the speed. Pause, step, loop and clamp all follow the
   sign.
@@ -398,8 +398,7 @@ Native CLI flags for scripted runs:
 Demonstrates prepared time spans (`nt_skeletal_advance_span`), extracted rigid
 root-motion deltas (`nt_skeletal_root_motion_delta`), and half-open unwrapped
 event traversal (`nt_skeletal_events_begin` / `nt_skeletal_events_next`) over
-both decoded CPU clips and baked playback (`nt_skeletal_motion_bank_t` shared
-across body and clothes GPU banks):
+both CPU and baked-bank rendering paths:
 
 - `Knight Dodge (XZ)`: compares `Dodge_Backward` extracted with
   `NT_SKELETAL_ROOT_XZ` against the retained clip (`Extracted root (XZ)` toggle),

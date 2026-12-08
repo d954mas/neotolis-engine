@@ -314,6 +314,7 @@ void test_encode_clip_header_counts(void) {
     TEST_ASSERT_EQUAL_UINT16(2, header.n_t);
     TEST_ASSERT_EQUAL_UINT16(1, header.n_q);
     TEST_ASSERT_EQUAL_UINT16(1, header.n_s);
+    TEST_ASSERT_EQUAL_UINT16(0, header.event_count);
     TEST_ASSERT_EQUAL_UINT8(0, header.has_root_curve);
     TEST_ASSERT_TRUE(header._pad[0] == 0U && header._pad[1] == 0U && header._pad[2] == 0U);
 
@@ -638,13 +639,71 @@ void test_encode_clip_expanded_limit(void) {
     clip.n_q = 0;
     clip.n_s = 0;
     clip.blocks = NULL;
-    clip.root_motion = (nt_skeletal_root_motion_t){
-        .duration = clip.duration,
-        .samples = &k_one_rm,
-        .sample_count = clip.sample_count,
-    };
+    clip.root_samples = &k_one_rm;
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "clip payload exceeds 4 GB");
     TEST_ASSERT_NULL(payload);
+}
+
+/* Pin NANM v8 root_samples + events wire layout (before trailing u16 joint tables)
+ * and every encoder invariant on root_samples and events. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void test_encode_clip_root_samples_events_wire_and_asserts(void) {
+    static const nt_skeletal_rigid_t k_rm[CLIP_SAMPLES] = {
+        {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
+        {.t = {0.5F, 0.0F, -0.25F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
+        {.t = {1.0F, 0.0F, -0.50F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
+    };
+    static const nt_skeletal_event_t k_ev[2] = {
+        {.time = 0.0F, .id = 0x10101010U},
+        {.time = 0.75F, .id = 0x20202020U},
+    };
+    nt_skeletal_clip_t clip;
+    fixture_clip(&clip);
+    clip.root_samples = k_rm;
+    clip.events = k_ev;
+    clip.event_count = 2U;
+
+    uint8_t *payload = NULL;
+    uint32_t size = 0;
+    nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size);
+    NtAnmHeader hdr;
+    memcpy(&hdr, payload, sizeof(hdr));
+    TEST_ASSERT_EQUAL_UINT8(1U, hdr.has_root_curve);
+    TEST_ASSERT_EQUAL_UINT16(2U, hdr.event_count);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)nt_anm_size(&hdr), size);
+
+    /* Wire order: ..., root_samples[S], events[E], u16 joint tables[n_t + n_q + n_s]. */
+    const size_t table_bytes = ((size_t)hdr.n_t + hdr.n_q + hdr.n_s) * sizeof(uint16_t);
+    const size_t ev_off = (size_t)size - table_bytes - sizeof(k_ev);
+    const size_t rm_off = ev_off - sizeof(k_rm);
+    TEST_ASSERT_EQUAL_MEMORY(k_rm, payload + rm_off, sizeof(k_rm));
+    TEST_ASSERT_EQUAL_MEMORY(k_ev, payload + ev_off, sizeof(k_ev));
+    free(payload);
+
+    /* Encoder invariants on root_samples and events. */
+    nt_skeletal_rigid_t bad_r0[CLIP_SAMPLES] = {k_rm[0], k_rm[1], k_rm[2]};
+    bad_r0[0].t[0] = 0.01F;
+    clip.root_samples = bad_r0;
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "R(0) must be exact identity");
+
+    nt_skeletal_rigid_t bad_q[CLIP_SAMPLES] = {k_rm[0], k_rm[1], k_rm[2]};
+    bad_q[1].q[3] = 2.0F;
+    clip.root_samples = bad_q;
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "finite rigid transform");
+
+    clip.root_samples = k_rm;
+    clip.events = NULL;
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "event_count without events");
+
+    static const nt_skeletal_event_t k_oob[1] = {{.time = 1.5F, .id = 1U}};
+    clip.events = k_oob;
+    clip.event_count = 1U;
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "in [0, duration]");
+
+    static const nt_skeletal_event_t k_unsorted[2] = {{.time = 0.8F, .id = 1U}, {.time = 0.2F, .id = 2U}};
+    clip.events = k_unsorted;
+    clip.event_count = 2U;
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "sorted ascending");
 }
 // #endregion
 
@@ -722,5 +781,6 @@ int main(void) {
     RUN_TEST(test_encode_clip_asserts_on_unquantizable_values);
     RUN_TEST(test_encode_clip_smallest_three_round_trip);
     RUN_TEST(test_encode_clip_expanded_limit);
+    RUN_TEST(test_encode_clip_root_samples_events_wire_and_asserts);
     return UNITY_END();
 }

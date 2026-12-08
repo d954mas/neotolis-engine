@@ -245,10 +245,8 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
     const size_t stride = ((size_t)3U * clip->n_t) + ((size_t)4U * clip->n_q) + ((size_t)3U * clip->n_s);
     NT_BUILD_ASSERT((stride == 0 || (clip->blocks && clip->sample_count >= 2 && clip->duration > 0.0)) && "sampled rows need frame blocks, at least two samples and a positive duration");
 
-    const bool has_root = clip->root_motion.samples != NULL;
-    NT_BUILD_ASSERT((!has_root || (clip->root_motion.sample_count == clip->sample_count && clip->sample_count >= 2 && clip->duration > 0.0 && clip->root_motion.duration == clip->duration)) &&
-                    "clip root_motion curve requires sample_count >= 2 matching clip over positive duration");
-    NT_BUILD_ASSERT((has_root || clip->root_motion.sample_count == 0U) && "clip root_motion sample_count without samples");
+    const bool has_root = clip->root_samples != NULL;
+    NT_BUILD_ASSERT((!has_root || (clip->sample_count >= 2 && clip->duration > 0.0)) && "clip root_samples require sample_count >= 2 over positive duration");
     NT_BUILD_ASSERT((clip->event_count == 0 || clip->events != NULL) && "clip event_count without events");
     // #endregion
 
@@ -275,12 +273,12 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
     NT_BUILD_ASSERT(size64 <= UINT32_MAX && "clip payload exceeds 4 GB");
     NT_BUILD_ASSERT(nt_anm_decoded_size(&header) <= UINT32_MAX && "decoded clip exceeds 4 GB");
     if (has_root) {
-        const nt_skeletal_rigid_t *r0 = &clip->root_motion.samples[0];
+        const nt_skeletal_rigid_t *r0 = &clip->root_samples[0];
         NT_BUILD_ASSERT(r0->t[0] == 0.0F && r0->t[1] == 0.0F && r0->t[2] == 0.0F && r0->q[0] == 0.0F && r0->q[1] == 0.0F && r0->q[2] == 0.0F && r0->q[3] == 1.0F &&
-                        "clip root_motion R(0) must be exact identity");
+                        "clip root_samples R(0) must be exact identity");
         for (uint32_t i = 0; i < clip->sample_count; ++i) {
-            NT_BUILD_ASSERT(nt_builder_finite_n(clip->root_motion.samples[i].t, 3U) && nt_builder_finite_n(clip->root_motion.samples[i].q, 4U) &&
-                            nt_builder_unit_quat(clip->root_motion.samples[i].q) && "clip root_motion sample must be finite rigid transform");
+            NT_BUILD_ASSERT(nt_builder_finite_n(clip->root_samples[i].t, 3U) && nt_builder_finite_n(clip->root_samples[i].q, 4U) && nt_builder_unit_quat(clip->root_samples[i].q) &&
+                            "clip root_samples entry must be finite rigid transform");
         }
     }
     for (uint32_t i = 0; i < clip->event_count; ++i) {
@@ -306,7 +304,7 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
     w = clip_encode_quats(clip, q_bits, stride, w);
     if (has_root) {
         const size_t root_bytes = (size_t)clip->sample_count * sizeof(nt_skeletal_rigid_t);
-        memcpy(w, clip->root_motion.samples, root_bytes);
+        memcpy(w, clip->root_samples, root_bytes);
         w += root_bytes;
     }
     if (clip->event_count != 0) {

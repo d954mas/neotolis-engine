@@ -410,12 +410,7 @@ void nt_skeletal_clip_decode(const uint8_t *payload, void *storage, size_t stora
         .t_joint = (const uint16_t *)tables,
         .q_joint = (const uint16_t *)tables + header.n_t,
         .s_joint = (const uint16_t *)tables + header.n_t + header.n_q,
-        .root_motion =
-            {
-                .duration = (double)header.duration,
-                .samples = (root_size != 0U) ? (const nt_skeletal_rigid_t *)(void *)root_dst : NULL,
-                .sample_count = (root_size != 0U) ? samples : 0U,
-            },
+        .root_samples = (root_size != 0U) ? (const nt_skeletal_rigid_t *)(void *)root_dst : NULL,
         .events = (event_size != 0U) ? (const nt_skeletal_event_t *)(void *)event_dst : NULL,
         .r_joints = header.r_joints,
         .r_root = header.r_root,
@@ -519,51 +514,99 @@ nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, d
     NT_ASSERT(nt_skeletal_finite(duration) && duration >= 0.0);
     NT_ASSERT(nt_skeletal_finite(delta));
 
+    nt_skeletal_time_span_t out;
     if (duration == 0.0) {
-        return (nt_skeletal_time_span_t){.prev = 0.0, .cur = 0.0, .duration = 0.0, .cycles = 0, .looping = looping};
+        out.prev = 0.0;
+        out.cur = 0.0;
+        out.duration = 0.0;
+        out.cycles = 0;
+        out.looping = looping;
+        return out;
     }
 
     NT_ASSERT(time >= 0.0 && time <= duration);
+    const double prev = (time == 0.0 || (looping && time == duration)) ? 0.0 : time;
 
     if (looping) {
-        const double prev = (time == duration) ? 0.0 : time;
         if (delta == 0.0) {
-            return (nt_skeletal_time_span_t){.prev = prev, .cur = prev, .duration = duration, .cycles = 0, .looping = true};
+            out.prev = prev;
+            out.cur = prev;
+            out.duration = duration;
+            out.cycles = 0;
+            out.looping = true;
+            return out;
         }
         const double next = prev + delta;
-        const double cycles_d = next / duration;
-        /* Exact integer cycle count requires |cycles| < 2^51 (leaves headroom below
-         * double's 2^53 consecutive-integer limit for exact quotient recovery). */
-        NT_ASSERT(cycles_d > -2251799813685248.0 && cycles_d < 2251799813685248.0);
-        const double rem = fmod(next, duration);
-        /* fmod is exact in IEEE 754, so (next/duration - rem/duration) sits within
-         * 0.25 of the true truncated integer quotient for all |cycles| < 2^51. */
-        const double q_est = cycles_d - (rem / duration);
-        int64_t k = (int64_t)((q_est >= 0.0) ? (q_est + 0.5) : (q_est - 0.5));
-        double cur = rem;
-        if (cur < 0.0) {
-            cur += duration;
-            k -= 1;
-            /* A sub-ulp negative remainder from 0 rounds cur onto duration;
-             * normalize back to 0 and cancel the borrowed cycle. */
+        double cur = 0.0;
+        int64_t k = 0;
+        if (next >= 0.0 && next < duration) {
+            cur = (next == 0.0) ? 0.0 : next;
+            k = 0;
+        } else if (next >= duration && (next - duration) < duration) {
+            /* Sterbenz's lemma: exact single forward wrap with zero division. */
+            cur = next - duration;
+            k = 1;
+        } else if (next < 0.0 && (next + duration) >= 0.0) {
+            cur = next + duration;
             if (cur >= duration) {
+                /* Sub-ulp negative step from 0 resolves to a stationary empty span. */
                 cur = 0.0;
-                k += 1;
+                k = 0;
+            } else {
+                k = -1;
             }
-        } else if (cur == 0.0) {
-            cur = 0.0;
+        } else {
+            const double cycles_d = next / duration;
+            /* |cycles| < 2^26 guarantees k fits in 26 bits so the Veltkamp split
+             * computes k * duration exactly using only native floor (no fmod). */
+            NT_ASSERT(cycles_d > -67108864.0 && cycles_d < 67108864.0);
+            const double k_d = floor(cycles_d);
+            k = (int64_t)k_d;
+            if (duration <= 1e299) {
+                const double split = 134217729.0 * duration;
+                const double d_hi = split - (split - duration);
+                const double d_lo = duration - d_hi;
+                cur = (next - (k_d * d_hi)) - (k_d * d_lo);
+            } else {
+                cur = next - (k_d * duration);
+            }
+            if (cur < 0.0) {
+                cur += duration;
+                k -= 1;
+                if (cur >= duration) {
+                    cur = 0.0;
+                    k += 1;
+                }
+            } else if (cur >= duration) {
+                cur -= duration;
+                k += 1;
+                if (cur < 0.0) {
+                    cur = 0.0;
+                }
+            }
+            if (cur == 0.0) {
+                cur = 0.0;
+            }
         }
-        return (nt_skeletal_time_span_t){.prev = prev, .cur = cur, .duration = duration, .cycles = k, .looping = true};
+        out.prev = prev;
+        out.cur = cur;
+        out.duration = duration;
+        out.cycles = k;
+        out.looping = true;
+        return out;
     }
 
-    double cur = time + delta;
-    if (cur < 0.0) {
+    double cur = prev + delta;
+    if (cur <= 0.0) {
         cur = 0.0;
     } else if (cur > duration) {
         cur = duration;
     }
-    return (nt_skeletal_time_span_t){.prev = time, .cur = cur, .duration = duration, .cycles = 0, .looping = false};
+    out.prev = prev;
+    out.cur = cur;
+    out.duration = duration;
+    out.cycles = 0;
+    out.looping = false;
+    return out;
 }
-
-double nt_skeletal_advance_time(double time, double duration, double delta, bool looping) { return nt_skeletal_advance_span(time, duration, delta, looping).cur; }
 // #endregion

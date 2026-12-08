@@ -3,13 +3,19 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <string.h>
+
+#include "core/nt_builtins.h"
 
 /*
- * Root-motion, event consumers, and CPU motion banks over prepared time spans.
+ * Root-motion and event consumers over prepared time spans.
  * Separate TU inside nt_skeletal with zero references to nt_skeletal.c so
  * non-LTO builds that omit motion/events link zero bytes of this file.
  */
+
+enum {
+    EV_FLAG_REV_PREV_ZERO = 1U << 0,
+    EV_FLAG_REV_SEAM_END = 1U << 1,
+};
 
 // #region span validation
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -65,7 +71,9 @@ static void rigid_quat_mul(const float a[4], const float b[4], float out[4]) {
     out[3] = qw * inv;
 }
 
-static nt_skeletal_rigid_t rigid_mul(nt_skeletal_rigid_t a, nt_skeletal_rigid_t b) {
+/* Kept out of line: only called on the cold cycle-wrap path, avoiding four
+ * inlined copies (~1.3 KiB WASM) inside nt_skeletal_root_motion_delta. */
+NT_NOINLINE static nt_skeletal_rigid_t rigid_mul(nt_skeletal_rigid_t a, nt_skeletal_rigid_t b) {
     float rot_bt[3];
     rigid_quat_rotate(a.q, b.t, rot_bt);
 
@@ -92,6 +100,12 @@ static nt_skeletal_rigid_t rigid_inverse(nt_skeletal_rigid_t a) {
 }
 
 static nt_skeletal_rigid_t rigid_pow(nt_skeletal_rigid_t base, int64_t k) {
+    if (k == 1) {
+        return base;
+    }
+    if (k == -1) {
+        return rigid_inverse(base);
+    }
     /* Unsigned negation avoids signed overflow UB on INT64_MIN. */
     uint64_t exp = (k < 0) ? (0ULL - (uint64_t)k) : (uint64_t)k;
     nt_skeletal_rigid_t step = (k < 0) ? rigid_inverse(base) : base;
@@ -110,41 +124,33 @@ static nt_skeletal_rigid_t rigid_pow(nt_skeletal_rigid_t base, int64_t k) {
 // #endregion
 
 // #region root motion
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nt_skeletal_rigid_t nt_skeletal_root_motion_sample(const nt_skeletal_root_motion_t *rm, double time) {
-    if (rm == NULL || rm->samples == NULL) {
-        return rigid_identity();
-    }
-    NT_ASSERT(rm->sample_count >= 2U);
-    NT_ASSERT(nt_skeletal_finite(rm->duration) && rm->duration > 0.0);
-    NT_ASSERT(nt_skeletal_finite(time) && time >= 0.0 && time <= rm->duration);
-
-    const double inv_step = (double)(rm->sample_count - 1U) / rm->duration;
+static void root_motion_sample_at(const nt_skeletal_rigid_t *samples, uint32_t sample_count, double inv_step, double time, nt_skeletal_rigid_t *out) {
     float u = 0.0F;
-    const uint32_t i = nt_skeletal_grid_index(time, inv_step, rm->sample_count, &u);
-    const nt_skeletal_rigid_t *a = &rm->samples[i];
-    const nt_skeletal_rigid_t *b = &rm->samples[i + 1U];
+    const uint32_t i = nt_skeletal_grid_index(time, inv_step, sample_count, &u);
+    const nt_skeletal_rigid_t *a = &samples[i];
+    const nt_skeletal_rigid_t *b = &samples[i + 1U];
 
     if (u == 0.0F) {
 #if NT_SKELETAL_CHECKS
         rigid_check(a);
 #endif
-        return *a;
+        *out = *a;
+        return;
     }
     if (u == 1.0F) {
 #if NT_SKELETAL_CHECKS
         rigid_check(b);
 #endif
-        return *b;
+        *out = *b;
+        return;
     }
 
 #if NT_SKELETAL_CHECKS
     rigid_check(a);
     rigid_check(b);
 #endif
-    nt_skeletal_rigid_t out;
     for (int c = 0; c < 3; ++c) {
-        out.t[c] = (a->t[c] * (1.0F - u)) + (b->t[c] * u);
+        out->t[c] = (a->t[c] * (1.0F - u)) + (b->t[c] * u);
     }
     const float d = (a->q[0] * b->q[0]) + (a->q[1] * b->q[1]) + (a->q[2] * b->q[2]) + (a->q[3] * b->q[3]);
     const float bu = copysignf(u, d);
@@ -156,28 +162,49 @@ nt_skeletal_rigid_t nt_skeletal_root_motion_sample(const nt_skeletal_root_motion
     }
     const float inv = 1.0F / sqrtf(len2);
     for (int c = 0; c < 4; ++c) {
-        out.q[c] = q[c] * inv;
+        out->q[c] = q[c] * inv;
     }
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+nt_skeletal_rigid_t nt_skeletal_root_motion_sample(const nt_skeletal_rigid_t *samples, uint32_t sample_count, double duration, double time) {
+    NT_ASSERT(nt_skeletal_finite(duration) && duration >= 0.0);
+    NT_ASSERT(nt_skeletal_finite(time));
+    if (samples == NULL) {
+        NT_ASSERT(sample_count == 0U);
+        return rigid_identity();
+    }
+    NT_ASSERT(sample_count >= 2U);
+    NT_ASSERT(duration > 0.0);
+    NT_ASSERT(time >= 0.0 && time <= duration);
+    const double inv_step = (double)(sample_count - 1U) / duration;
+    NT_ASSERT(nt_skeletal_finite(inv_step));
+
+    nt_skeletal_rigid_t out;
+    root_motion_sample_at(samples, sample_count, inv_step, time, &out);
     return out;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nt_skeletal_rigid_t nt_skeletal_root_motion_delta(const nt_skeletal_root_motion_t *rm, const nt_skeletal_time_span_t *span) {
+nt_skeletal_rigid_t nt_skeletal_root_motion_delta(const nt_skeletal_rigid_t *samples, uint32_t sample_count, const nt_skeletal_time_span_t *span) {
     validate_span(span);
 
-    if (rm == NULL || rm->samples == NULL) {
-        NT_ASSERT(rm == NULL || rm->sample_count == 0U);
+    if (samples == NULL) {
+        NT_ASSERT(sample_count == 0U);
         return rigid_identity();
     }
-    NT_ASSERT(rm->sample_count >= 2U);
-    NT_ASSERT(nt_skeletal_finite(rm->duration) && rm->duration > 0.0);
+    NT_ASSERT(sample_count >= 2U);
     if (span->cycles == 0 && span->prev == span->cur) {
         return rigid_identity();
     }
-    NT_ASSERT(span->duration == rm->duration);
+    NT_ASSERT(span->duration > 0.0);
+    const double inv_step = (double)(sample_count - 1U) / span->duration;
+    NT_ASSERT(nt_skeletal_finite(inv_step));
 
-    const nt_skeletal_rigid_t r_prev = nt_skeletal_root_motion_sample(rm, span->prev);
-    const nt_skeletal_rigid_t r_cur = nt_skeletal_root_motion_sample(rm, span->cur);
+    nt_skeletal_rigid_t r_prev;
+    nt_skeletal_rigid_t r_cur;
+    root_motion_sample_at(samples, sample_count, inv_step, span->prev, &r_prev);
+    root_motion_sample_at(samples, sample_count, inv_step, span->cur, &r_cur);
     if (span->cycles == 0) {
         /* Subtract before rotating to avoid FP32 cancellation at large root offsets
          * and save one quaternion rotation on the common same-cycle path. */
@@ -190,7 +217,7 @@ nt_skeletal_rigid_t nt_skeletal_root_motion_delta(const nt_skeletal_root_motion_
     }
 
     const nt_skeletal_rigid_t inv_prev = rigid_inverse(r_prev);
-    const nt_skeletal_rigid_t cycle_xf = rm->samples[rm->sample_count - 1U];
+    const nt_skeletal_rigid_t cycle_xf = samples[sample_count - 1U];
 #if NT_SKELETAL_CHECKS
     rigid_check(&cycle_xf);
 #endif
@@ -258,16 +285,15 @@ static uint32_t event_upper_bound(const nt_skeletal_event_t *events, uint32_t co
     return lo;
 }
 
-/* Computes [lo, hi) index slice for iter->cycle in O(1) using bounds
- * precomputed by nt_skeletal_events_begin, advancing past empty boundary cycles. */
+/* Advances iter->cycle past empty wrapped cycles (always cycle != 0; cycle 0 is
+ * primed directly in nt_skeletal_events_begin) using precomputed bounds in O(1). */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void events_prepare_cycle(nt_skeletal_event_iter_t *iter) {
+static void events_advance_cycle(nt_skeletal_event_iter_t *iter) {
     if (iter->dir > 0) {
         while (iter->cycle <= iter->end_cycle) {
-            const uint32_t lo = (iter->cycle == 0) ? iter->start_bound : 0U;
             const uint32_t hi = (iter->cycle == iter->end_cycle) ? iter->end_bound : iter->event_count;
-            if (lo < hi) {
-                iter->cursor = lo;
+            if (hi > 0U) {
+                iter->cursor = 0U;
                 iter->slice_end = hi;
                 return;
             }
@@ -280,25 +306,21 @@ static void events_prepare_cycle(nt_skeletal_event_iter_t *iter) {
         return;
     }
 
+    const bool seam_end = (iter->flags & EV_FLAG_REV_SEAM_END) != 0U;
+    const int64_t span_cycles = seam_end ? (iter->end_cycle + 1) : iter->end_cycle;
     while (iter->cycle >= iter->end_cycle) {
         uint32_t lo = 0U;
         uint32_t hi = iter->event_count;
-        if (!iter->span.looping) {
-            lo = iter->end_bound;
-            hi = iter->start_bound;
-        } else if (iter->cycle < iter->span.cycles) {
+        if (iter->cycle < span_cycles) {
             /* Trailing seam slice at cycle = k - 1 when cur == 0: events at e == D
              * sit at (k - 1)*D + D = k*D, which is the closed lower endpoint. */
             lo = iter->seam_start;
-            hi = iter->event_count;
         } else {
-            if (iter->cycle == 0) {
-                hi = iter->start_bound;
-            } else if (iter->cycle == -1 && iter->span.prev == 0.0) {
+            if (iter->cycle == -1 && (iter->flags & EV_FLAG_REV_PREV_ZERO) != 0U) {
                 /* (-1)*D + D = 0.0 == prev is excluded by the half-open upper bound. */
                 hi = iter->seam_start;
             }
-            if (iter->cycle == iter->span.cycles) {
+            if (iter->cycle == span_cycles) {
                 lo = iter->end_bound;
             }
         }
@@ -320,38 +342,96 @@ nt_skeletal_event_iter_t nt_skeletal_events_begin(const nt_skeletal_event_t *eve
     NT_ASSERT(events != NULL || event_count == 0U);
     validate_span(span);
 
-    nt_skeletal_event_iter_t iter = {
-        .events = events,
-        .span = *span,
-        .event_count = event_count,
-    };
-
-    if (event_count == 0U || span->duration == 0.0) {
-        return iter;
-    }
-    if (span->cycles == 0 && span->prev == span->cur) {
-        return iter;
+    if (event_count == 0U || span->duration == 0.0 || (span->cycles == 0 && span->prev == span->cur)) {
+        return (nt_skeletal_event_iter_t){.dir = 0};
     }
 
     const double d = span->duration;
     const bool forward = (span->cycles > 0) || (span->cycles == 0 && span->cur > span->prev);
-    iter.dir = forward ? 1 : -1;
-    iter.cycle = 0;
     if (forward) {
-        iter.start_bound = event_upper_bound(events, event_count, span->prev, d);
-        iter.end_bound = event_upper_bound(events, event_count, span->cur, d);
-        iter.end_cycle = span->cycles;
-    } else {
-        iter.start_bound = event_lower_bound(events, event_count, span->prev, d);
-        iter.end_bound = event_lower_bound(events, event_count, span->cur, d);
-        iter.seam_start = span->looping ? event_lower_bound(events, event_count, d, d) : event_count;
-        const bool has_seam_end = span->looping && span->cur == 0.0 && iter.seam_start < event_count;
-        /* Guard against INT64_MIN - 1 underflow; advance_span caps cycles well inside int64. */
-        NT_ASSERT(!has_seam_end || span->cycles > INT64_MIN);
-        iter.end_cycle = has_seam_end ? (span->cycles - 1) : span->cycles;
+        const uint32_t start_bound = event_upper_bound(events, event_count, span->prev, d);
+        if (span->cycles == 0) {
+            if (start_bound == event_count || (double)events[start_bound].time > span->cur) {
+                return (nt_skeletal_event_iter_t){.dir = 0};
+            }
+            const uint32_t end_bound = event_upper_bound(events, event_count, span->cur, d);
+            return (nt_skeletal_event_iter_t){
+                .duration = d,
+                .cycle = 0,
+                .end_cycle = 0,
+                .events = events,
+                .event_count = event_count,
+                .end_bound = end_bound,
+                .cursor = start_bound,
+                .slice_end = end_bound,
+                .dir = 1,
+            };
+        }
+        const uint32_t end_bound = event_upper_bound(events, event_count, span->cur, d);
+        nt_skeletal_event_iter_t iter = {
+            .duration = d,
+            .cycle = 0,
+            .end_cycle = span->cycles,
+            .events = events,
+            .event_count = event_count,
+            .end_bound = end_bound,
+            .cursor = start_bound,
+            .slice_end = event_count,
+            .dir = 1,
+        };
+        if (start_bound == event_count) {
+            iter.cycle = 1;
+            events_advance_cycle(&iter);
+        }
+        return iter;
     }
 
-    events_prepare_cycle(&iter);
+    const uint32_t start_bound = event_lower_bound(events, event_count, span->prev, d);
+    if (span->cycles == 0 && !(span->looping && span->cur == 0.0)) {
+        if (start_bound == 0U || (double)events[start_bound - 1U].time < span->cur) {
+            return (nt_skeletal_event_iter_t){.dir = 0};
+        }
+        const uint32_t end_bound = event_lower_bound(events, event_count, span->cur, d);
+        return (nt_skeletal_event_iter_t){
+            .duration = d,
+            .cycle = 0,
+            .end_cycle = 0,
+            .events = events,
+            .event_count = event_count,
+            .end_bound = end_bound,
+            .cursor = start_bound,
+            .slice_end = end_bound,
+            .dir = -1,
+        };
+    }
+
+    const uint32_t end_bound = event_lower_bound(events, event_count, span->cur, d);
+    const bool need_seam = span->looping && (span->cur == 0.0 || (span->prev == 0.0 && span->cycles < 0));
+    const uint32_t seam_start = need_seam ? event_lower_bound(events, event_count, d, d) : event_count;
+    const bool has_seam_end = span->looping && span->cur == 0.0 && seam_start < event_count;
+    NT_ASSERT(!has_seam_end || span->cycles > INT64_MIN);
+
+    nt_skeletal_event_iter_t iter = {
+        .duration = d,
+        .cycle = 0,
+        .end_cycle = has_seam_end ? (span->cycles - 1) : span->cycles,
+        .events = events,
+        .event_count = event_count,
+        .seam_start = seam_start,
+        .end_bound = end_bound,
+        .dir = -1,
+        .flags = (uint8_t)(((span->prev == 0.0) ? EV_FLAG_REV_PREV_ZERO : 0U) | (has_seam_end ? EV_FLAG_REV_SEAM_END : 0U)),
+    };
+    const uint32_t lo = (span->cycles == 0) ? end_bound : 0U;
+    if (lo < start_bound) {
+        iter.cursor = start_bound;
+        iter.slice_end = lo;
+    } else if (iter.end_cycle < 0) {
+        iter.cycle = -1;
+        events_advance_cycle(&iter);
+    } else {
+        iter.dir = 0;
+    }
     return iter;
 }
 
@@ -363,128 +443,24 @@ bool nt_skeletal_events_next(nt_skeletal_event_iter_t *iter, nt_skeletal_event_h
         return false;
     }
 
-    uint32_t idx = 0U;
-    if (iter->dir > 0) {
-        idx = iter->cursor++;
-    } else {
-        idx = --iter->cursor;
-    }
-
+    const uint32_t idx = (iter->dir > 0) ? (iter->cursor++) : (--iter->cursor);
     const nt_skeletal_event_t *ev = &iter->events[idx];
 #if NT_SKELETAL_CHECKS
-    event_check_at(iter->events, iter->event_count, idx, iter->span.duration);
+    event_check_at(iter->events, iter->event_count, idx, iter->duration);
 #endif
     out_hit->id = ev->id;
     out_hit->index = idx;
     out_hit->cycle = iter->cycle;
-    out_hit->unwrapped_time = ((double)iter->cycle * iter->span.duration) + (double)ev->time;
+    out_hit->unwrapped_time = ((double)iter->cycle * iter->duration) + (double)ev->time;
 
     if (iter->cursor == iter->slice_end) {
         if (iter->cycle == iter->end_cycle) {
             iter->dir = 0;
         } else {
             iter->cycle += iter->dir;
-            events_prepare_cycle(iter);
+            events_advance_cycle(iter);
         }
     }
     return true;
-}
-// #endregion
-
-// #region motion bank
-_Static_assert((sizeof(nt_skeletal_motion_clip_t) % _Alignof(nt_skeletal_rigid_t)) == 0U, "motion bank root samples must be naturally aligned after clips[]");
-_Static_assert((sizeof(nt_skeletal_rigid_t) % _Alignof(nt_skeletal_event_t)) == 0U, "motion bank events must be naturally aligned after root samples");
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static size_t motion_bank_measure(const nt_skeletal_clip_t *const *clips, uint32_t clip_count, size_t *out_clips_bytes, size_t *out_rm_bytes) {
-    NT_ASSERT(clips != NULL);
-    NT_ASSERT(clip_count >= 1U);
-
-    uint64_t total_root_samples = 0U;
-    uint64_t total_events = 0U;
-    for (uint32_t c = 0U; c < clip_count; ++c) {
-        const nt_skeletal_clip_t *clip = clips[c];
-        NT_ASSERT(clip != NULL);
-        NT_ASSERT(nt_skeletal_finite(clip->duration) && clip->duration >= 0.0);
-        const bool has_rm = clip->root_motion.samples != NULL;
-        NT_ASSERT(!has_rm || (clip->root_motion.sample_count >= 2U && clip->duration > 0.0 && clip->root_motion.duration == clip->duration));
-        NT_ASSERT(has_rm || clip->root_motion.sample_count == 0U);
-        NT_ASSERT(clip->event_count == 0U || clip->events != NULL);
-        total_root_samples += (uint64_t)clip->root_motion.sample_count;
-        total_events += (uint64_t)clip->event_count;
-    }
-
-    const uint64_t clips_bytes = (uint64_t)clip_count * (uint64_t)sizeof(nt_skeletal_motion_clip_t);
-    NT_ASSERT(total_root_samples <= (UINT64_MAX / (uint64_t)sizeof(nt_skeletal_rigid_t)));
-    const uint64_t rm_bytes = total_root_samples * (uint64_t)sizeof(nt_skeletal_rigid_t);
-    NT_ASSERT(total_events <= (UINT64_MAX / (uint64_t)sizeof(nt_skeletal_event_t)));
-    const uint64_t ev_bytes = total_events * (uint64_t)sizeof(nt_skeletal_event_t);
-    NT_ASSERT(clips_bytes <= (UINT64_MAX - rm_bytes));
-    const uint64_t clips_rm = clips_bytes + rm_bytes;
-    NT_ASSERT(clips_rm <= (UINT64_MAX - ev_bytes));
-    const uint64_t total_bytes = clips_rm + ev_bytes;
-    NT_ASSERT(total_bytes <= (uint64_t)SIZE_MAX);
-
-    if (out_clips_bytes != NULL) {
-        *out_clips_bytes = (size_t)clips_bytes;
-    }
-    if (out_rm_bytes != NULL) {
-        *out_rm_bytes = (size_t)rm_bytes;
-    }
-    return (size_t)total_bytes;
-}
-
-size_t nt_skeletal_motion_bank_size(const nt_skeletal_clip_t *const *clips, uint32_t clip_count) { return motion_bank_measure(clips, clip_count, NULL, NULL); }
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_skeletal_motion_bank_build(const nt_skeletal_clip_t *const *clips, uint32_t clip_count, void *storage, size_t storage_size, nt_skeletal_motion_bank_t *out) {
-    NT_ASSERT(storage != NULL);
-    NT_ASSERT(out != NULL);
-    NT_ASSERT(((uintptr_t)storage % _Alignof(nt_skeletal_motion_clip_t)) == 0U);
-
-    size_t clips_bytes = 0U;
-    size_t rm_bytes = 0U;
-    const size_t needed = motion_bank_measure(clips, clip_count, &clips_bytes, &rm_bytes);
-    NT_ASSERT(storage_size >= needed);
-
-    uint8_t *base = (uint8_t *)storage;
-    const uintptr_t dst_lo = (uintptr_t)base;
-    const uintptr_t dst_hi = dst_lo + needed;
-
-    memset(base, 0, clips_bytes);
-    nt_skeletal_motion_clip_t *out_clips = (nt_skeletal_motion_clip_t *)(void *)base;
-    nt_skeletal_rigid_t *rm_dst = (nt_skeletal_rigid_t *)(void *)(base + clips_bytes);
-    nt_skeletal_event_t *ev_dst = (nt_skeletal_event_t *)(void *)(base + clips_bytes + rm_bytes);
-
-    for (uint32_t c = 0U; c < clip_count; ++c) {
-        const nt_skeletal_clip_t *clip = clips[c];
-        if (clip->root_motion.samples != NULL) {
-            const uint32_t n = clip->root_motion.sample_count;
-            const size_t bytes = (size_t)n * sizeof(nt_skeletal_rigid_t);
-            const uintptr_t src_lo = (uintptr_t)clip->root_motion.samples;
-            NT_ASSERT(dst_hi <= src_lo || (src_lo + bytes) <= dst_lo);
-            memcpy(rm_dst, clip->root_motion.samples, bytes);
-            out_clips[c].root_motion = (nt_skeletal_root_motion_t){
-                .duration = clip->root_motion.duration,
-                .samples = rm_dst,
-                .sample_count = n,
-            };
-            rm_dst += n;
-        }
-        if (clip->event_count != 0U) {
-            const size_t bytes = (size_t)clip->event_count * sizeof(nt_skeletal_event_t);
-            const uintptr_t src_lo = (uintptr_t)clip->events;
-            NT_ASSERT(dst_hi <= src_lo || (src_lo + bytes) <= dst_lo);
-            memcpy(ev_dst, clip->events, bytes);
-            out_clips[c].events = ev_dst;
-            out_clips[c].event_count = clip->event_count;
-            ev_dst += clip->event_count;
-        }
-    }
-
-    *out = (nt_skeletal_motion_bank_t){
-        .clips = out_clips,
-        .clip_count = clip_count,
-    };
 }
 // #endregion

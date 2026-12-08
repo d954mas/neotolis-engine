@@ -241,9 +241,9 @@ void test_clip_with_root_motion_and_events_decodes_and_activates(void) {
     nt_skeletal_clip_t direct;
     nt_skeletal_clip_decode(payload, storage, (size_t)dec_u64, &direct);
     TEST_ASSERT_NULL(direct.blocks);
-    TEST_ASSERT_NOT_NULL(direct.root_motion.samples);
-    TEST_ASSERT_EQUAL_UINT32(SAMPLES, direct.root_motion.sample_count);
-    TEST_ASSERT_EQUAL_MEMORY(k_rm, direct.root_motion.samples, sizeof(k_rm));
+    TEST_ASSERT_NOT_NULL(direct.root_samples);
+    TEST_ASSERT_EQUAL_UINT32(SAMPLES, direct.sample_count);
+    TEST_ASSERT_EQUAL_MEMORY(k_rm, direct.root_samples, sizeof(k_rm));
     TEST_ASSERT_EQUAL_UINT16(2U, direct.event_count);
     TEST_ASSERT_NOT_NULL(direct.events);
     TEST_ASSERT_TRUE(direct.events[0].time == 0.0F);
@@ -255,8 +255,8 @@ void test_clip_with_root_motion_and_events_decodes_and_activates(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32(0U, id);
     const nt_skeletal_clip_t *act = nt_skeletal_assets_clip(publish_clip(id));
     memset(payload, 0xA5, (size_t)wire_u64); /* copy-out proof */
-    TEST_ASSERT_NOT_NULL(act->root_motion.samples);
-    TEST_ASSERT_EQUAL_MEMORY(k_rm, act->root_motion.samples, sizeof(k_rm));
+    TEST_ASSERT_NOT_NULL(act->root_samples);
+    TEST_ASSERT_EQUAL_MEMORY(k_rm, act->root_samples, sizeof(k_rm));
     TEST_ASSERT_EQUAL_UINT16(2U, act->event_count);
     TEST_ASSERT_EQUAL_HEX32(0x22222222U, act->events[1].id);
 
@@ -264,18 +264,20 @@ void test_clip_with_root_motion_and_events_decodes_and_activates(void) {
     free(storage);
     free(payload);
 
-    /* Combined clip: sampled T row + root_samples + events before trailing u16 t_joint. */
+    /* Combined clip: sampled T + Q row (odd q_index = 3 bytes puts wire root_samples
+     * and events at odd byte offsets) + trailing storage canary before u16 joint tables. */
     NtAnmHeader comb = fixture_header();
     comb.n_t = 1;
-    comb.n_q = 0;
+    comb.n_q = 1;
     comb.n_s = 0;
     comb.has_root_curve = 1;
     comb.event_count = 2;
     const uint64_t comb_wire = nt_anm_size(&comb);
     const uint64_t comb_dec = nt_anm_decoded_size(&comb);
     uint8_t *cpay = (uint8_t *)calloc((size_t)comb_wire, 1U);
-    uint8_t *csto = (uint8_t *)calloc((size_t)comb_dec, 1U);
+    uint8_t *csto = (uint8_t *)malloc((size_t)comb_dec + 4U);
     TEST_ASSERT_TRUE(cpay && csto);
+    memset(csto, 0xCD, (size_t)comb_dec + 4U);
     uint8_t *cw = cpay;
     memcpy(cw, &comb, sizeof(comb));
     cw += sizeof(comb);
@@ -283,25 +285,33 @@ void test_clip_with_root_motion_and_events_decodes_and_activates(void) {
     cw += sizeof(k_base);
     cw += 24U;                  /* t_range (lo=0, step=0) */
     cw += (size_t)SAMPLES * 6U; /* t_rows (zeros) */
+    cw += (size_t)SAMPLES * 6U; /* q_rows (zeros -> identity with k=3) */
+    memset(cw, 3, SAMPLES);     /* q_index: 3 bytes (odd offset!) */
+    cw += SAMPLES;
     memcpy(cw, k_rm, sizeof(k_rm));
     cw += sizeof(k_rm);
     memcpy(cw, k_ev, sizeof(k_ev));
     cw += sizeof(k_ev);
-    const uint16_t j0 = 1U;
-    memcpy(cw, &j0, sizeof(j0));
+    const uint16_t j_tables[2] = {1U, 0U}; /* t_joint[0]=1, q_joint[0]=0 */
+    memcpy(cw, j_tables, sizeof(j_tables));
 
     nt_skeletal_clip_t cdirect;
     nt_skeletal_clip_decode(cpay, csto, (size_t)comb_dec, &cdirect);
     TEST_ASSERT_NOT_NULL(cdirect.blocks);
     TEST_ASSERT_NOT_NULL(cdirect.t_joint);
+    TEST_ASSERT_NOT_NULL(cdirect.q_joint);
     TEST_ASSERT_EQUAL_UINT16(1U, cdirect.t_joint[0]);
-    TEST_ASSERT_EQUAL_MEMORY(k_rm, cdirect.root_motion.samples, sizeof(k_rm));
+    TEST_ASSERT_EQUAL_UINT16(0U, cdirect.q_joint[0]);
+    TEST_ASSERT_EQUAL_MEMORY(k_rm, cdirect.root_samples, sizeof(k_rm));
     TEST_ASSERT_EQUAL_HEX32(0x22222222U, cdirect.events[1].id);
+    for (uint32_t k = 0; k < 4U; ++k) {
+        TEST_ASSERT_EQUAL_UINT8(0xCDU, csto[(size_t)comb_dec + k]);
+    }
     const uint32_t cid = nt_skeletal_assets_activate_clip(cpay, (uint32_t)comb_wire);
     TEST_ASSERT_NOT_EQUAL_UINT32(0U, cid);
     nt_skeletal_assets_deactivate(cid);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
-    /* Corrupt trailing t_joint past joint_count: activator reads data + size - 2*rows. */
+    /* Corrupt trailing q_joint past joint_count: activator reads data + size - 2*rows. */
     const uint16_t bad_j = JOINTS;
     memcpy(cpay + comb_wire - sizeof(bad_j), &bad_j, sizeof(bad_j));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_assets_activate_clip(cpay, (uint32_t)comb_wire));

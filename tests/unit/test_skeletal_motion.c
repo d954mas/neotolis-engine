@@ -119,7 +119,7 @@ void setUp(void) { nt_assert_handler = NULL; }
 void tearDown(void) { nt_assert_handler = NULL; }
 
 // #region advance_span
-void test_advance_span_forward_reverse_multiwrap_and_boundaries(void) {
+void test_advance_span_forward_reverse_and_clamp(void) {
     /* Forward single and multi-wrap. */
     nt_skeletal_time_span_t s = nt_skeletal_advance_span(0.5, 2.0, 1.0, true);
     assert_near_d(0.5, s.prev, 1e-15);
@@ -149,22 +149,6 @@ void test_advance_span_forward_reverse_multiwrap_and_boundaries(void) {
     assert_near_d(1.9, s.cur, 1e-12);
     assert_eq_i64(-6, s.cycles);
 
-    /* Sub-ulp negative step from 0 rounds cur to duration -> cur=0, k=0 (no phantom -1 cycle). */
-    s = nt_skeletal_advance_span(0.0, 1.0, -1e-17, true);
-    TEST_ASSERT_TRUE(s.prev == 0.0 && s.cur == 0.0 && s.cycles == 0);
-
-    /* Looping with time == duration normalizes prev to 0 before stepping. */
-    s = nt_skeletal_advance_span(1.0, 1.0, 0.25, true);
-    assert_near_d(0.0, s.prev, 1e-15);
-    assert_near_d(0.25, s.cur, 1e-15);
-    assert_eq_i64(0, s.cycles);
-
-    /* delta == 0 pauses with zero cycles; duration == 0 returns empty span. */
-    s = nt_skeletal_advance_span(0.7, 2.0, 0.0, true);
-    TEST_ASSERT_TRUE(s.prev == 0.7 && s.cur == 0.7 && s.cycles == 0);
-    s = nt_skeletal_advance_span(5.0, 0.0, 10.0, false);
-    TEST_ASSERT_TRUE(s.prev == 0.0 && s.cur == 0.0 && s.duration == 0.0 && s.cycles == 0);
-
     /* Non-looping clamps at both ends with cycles == 0. */
     s = nt_skeletal_advance_span(1.8, 2.0, 0.5, false);
     assert_near_d(1.8, s.prev, 1e-15);
@@ -176,25 +160,75 @@ void test_advance_span_forward_reverse_multiwrap_and_boundaries(void) {
     assert_near_d(0.2, s.prev, 1e-15);
     assert_near_d(0.0, s.cur, 1e-15);
     assert_eq_i64(0, s.cycles);
+}
 
-    /* Large cycle count within exact < 2^51 range preserves exact cycles and remainder. */
-    s = nt_skeletal_advance_span(0.0, 3.0, 4503599627370496.0, true); /* 2^52 = 1501199875790165 * 3 + 1 */
-    assert_eq_i64(1501199875790165LL, s.cycles);
+static void assert_pos_zero_d(double actual) {
+    uint64_t bits = 0;
+    memcpy(&bits, &actual, sizeof(bits));
+    TEST_ASSERT_TRUE(bits == 0ULL);
+}
+
+void test_advance_span_boundaries_multiwrap_and_neg_zero(void) {
+    /* Sub-ulp negative step from 0 rounds cur to duration -> cur=0, k=0 (no phantom -1 cycle). */
+    nt_skeletal_time_span_t s = nt_skeletal_advance_span(0.0, 1.0, -1e-17, true);
+    assert_pos_zero_d(s.prev);
+    assert_pos_zero_d(s.cur);
+    assert_eq_i64(0, s.cycles);
+
+    /* Looping with time == duration normalizes prev to 0 before stepping. */
+    s = nt_skeletal_advance_span(1.0, 1.0, 0.25, true);
+    assert_near_d(0.0, s.prev, 1e-15);
+    assert_near_d(0.25, s.cur, 1e-15);
+    assert_eq_i64(0, s.cycles);
+
+    /* delta == 0 pauses with zero cycles; duration == 0 returns empty span. */
+    s = nt_skeletal_advance_span(0.7, 2.0, 0.0, true);
+    assert_near_d(0.7, s.prev, 0.0);
+    assert_near_d(0.7, s.cur, 0.0);
+    assert_eq_i64(0, s.cycles);
+    s = nt_skeletal_advance_span(5.0, 0.0, 10.0, false);
+    assert_pos_zero_d(s.prev);
+    assert_pos_zero_d(s.cur);
+    assert_pos_zero_d(s.duration);
+    assert_eq_i64(0, s.cycles);
+
+    /* Large cycle count within exact < 2^26 range preserves exact cycles and remainder. */
+    s = nt_skeletal_advance_span(0.0, 3.0, (3.0 * 10000000.0) + 1.0, true);
+    assert_eq_i64(10000000LL, s.cycles);
     assert_near_d(1.0, s.cur, 1e-12);
 
-    s = nt_skeletal_advance_span(0.0, 3.0, -4503599627370496.0, true); /* -2^52 = -1501199875790166 * 3 + 2 */
-    assert_eq_i64(-1501199875790166LL, s.cycles);
+    s = nt_skeletal_advance_span(0.0, 3.0, -((3.0 * 10000000.0) + 1.0), true);
+    assert_eq_i64(-10000001LL, s.cycles);
     assert_near_d(2.0, s.cur, 1e-12);
 
-    /* advance_time shares the exact same clock implementation as advance_span. */
-    assert_near_d(1.0, nt_skeletal_advance_time(0.0, 3.0, 4503599627370496.0, true), 1e-12);
-    assert_near_d(2.0, nt_skeletal_advance_time(0.0, 3.0, -4503599627370496.0, true), 1e-12);
+    /* Non-binary duration multi-wrap uses Veltkamp split matching exact fmod remainder
+     * (naive next - k*duration drifts by ~5.5e-10 here because 5e7 * (double)0.3 rounds). */
+    const double nonbin_delta = (0.3 * 50000000.0) + 0.1;
+    const double exact_rem = fmod(nonbin_delta, 0.3);
+    s = nt_skeletal_advance_span(0.0, 0.3, nonbin_delta, true);
+    assert_eq_i64(50000000LL, s.cycles);
+    assert_near_d(exact_rem, s.cur, 1e-15);
+
+    const double nonbin_neg = -nonbin_delta;
+    const double exact_neg_rem = fmod(nonbin_neg, 0.3) + 0.3;
+    s = nt_skeletal_advance_span(0.0, 0.3, nonbin_neg, true);
+    assert_eq_i64(-50000001LL, s.cycles);
+    assert_near_d(exact_neg_rem, s.cur, 1e-15);
+
+    /* Negative zero inputs canonicalize to +0.0. */
+    s = nt_skeletal_advance_span(-0.0, 1.0, 0.0, true);
+    assert_pos_zero_d(s.prev);
+    assert_pos_zero_d(s.cur);
+
+    s = nt_skeletal_advance_span(-0.0, 1.0, -0.0, false);
+    assert_pos_zero_d(s.prev);
+    assert_pos_zero_d(s.cur);
 }
 // #endregion
 
 // #region root motion
 /* Curved cycle: moves along an arc while turning +30 deg yaw per 1.0 s cycle. */
-static void build_curved_rm(nt_skeletal_rigid_t samples[11], nt_skeletal_root_motion_t *out) {
+static void build_curved_rm(nt_skeletal_rigid_t samples[11]) {
     for (uint32_t i = 0; i <= 10U; ++i) {
         const double u = (double)i / 10.0;
         const double yaw = 30.0 * u;
@@ -205,38 +239,29 @@ static void build_curved_rm(nt_skeletal_rigid_t samples[11], nt_skeletal_root_mo
         samples[i] = make_yaw_rigid(x, 0.0F, z, yaw);
     }
     samples[0] = (nt_skeletal_rigid_t){.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
-    *out = (nt_skeletal_root_motion_t){
-        .duration = 1.0,
-        .samples = samples,
-        .sample_count = 11U,
-    };
 }
 
 void test_root_motion_curved_cycle_multiwrap_reverse_and_fps_invariance(void) {
     nt_skeletal_rigid_t samples[11];
-    nt_skeletal_root_motion_t rm;
-    build_curved_rm(samples, &rm);
+    build_curved_rm(samples);
+    const double dur = 1.0;
 
-    /* NULL / empty / stationary fast paths return bit-exact identity. */
-    const nt_skeletal_time_span_t s_step = nt_skeletal_advance_span(0.2, 1.0, 0.3, true);
-    assert_rigid_exact_identity(nt_skeletal_root_motion_delta(NULL, &s_step));
-    const nt_skeletal_root_motion_t empty_rm = {.duration = 1.0, .samples = NULL, .sample_count = 0U};
-    assert_rigid_exact_identity(nt_skeletal_root_motion_delta(&empty_rm, &s_step));
-    assert_rigid_exact_identity(nt_skeletal_root_motion_sample(NULL, 0.5));
-    const nt_skeletal_time_span_t s_zero = nt_skeletal_advance_span(0.37, 1.0, 0.0, true);
-    assert_rigid_exact_identity(nt_skeletal_root_motion_delta(&rm, &s_zero));
-    /* Empty zero-duration span returns identity even when rm->duration > 0. */
+    /* NULL / stationary / zero-duration fast paths return bit-exact identity. */
+    const nt_skeletal_time_span_t s_step = nt_skeletal_advance_span(0.2, dur, 0.3, true);
+    assert_rigid_exact_identity(nt_skeletal_root_motion_delta(NULL, 0U, &s_step));
+    assert_rigid_exact_identity(nt_skeletal_root_motion_sample(NULL, 0U, dur, 0.5));
+    const nt_skeletal_time_span_t s_zero = nt_skeletal_advance_span(0.37, dur, 0.0, true);
+    assert_rigid_exact_identity(nt_skeletal_root_motion_delta(samples, 11U, &s_zero));
     const nt_skeletal_time_span_t s_empty_zero_dur = nt_skeletal_advance_span(0.0, 0.0, 0.0, false);
-    assert_rigid_exact_identity(nt_skeletal_root_motion_delta(&rm, &s_empty_zero_dur));
+    assert_rigid_exact_identity(nt_skeletal_root_motion_delta(samples, 11U, &s_empty_zero_dur));
 
     /* Same-cycle delta subtracts before rotating: no FP32 cancellation at large offsets. */
     const nt_skeletal_rigid_t far_samples[2] = {
         make_yaw_rigid(1000000.0F, 0.0F, 0.0F, 45.0),
         make_yaw_rigid(1000000.0F, 0.0F, 0.01F, 45.0),
     };
-    const nt_skeletal_root_motion_t far_rm = {.duration = 1.0, .samples = far_samples, .sample_count = 2U};
     const nt_skeletal_time_span_t far_sp = nt_skeletal_advance_span(0.0, 1.0, 1.0, false);
-    const nt_skeletal_rigid_t far_delta = nt_skeletal_root_motion_delta(&far_rm, &far_sp);
+    const nt_skeletal_rigid_t far_delta = nt_skeletal_root_motion_delta(far_samples, 2U, &far_sp);
     const double expected_comp = 0.01 * sqrt(0.5);
     assert_near_d(-expected_comp, (double)far_delta.t[0], 1e-5);
     assert_near_d(0.0, (double)far_delta.t[1], 1e-5);
@@ -248,34 +273,43 @@ void test_root_motion_curved_cycle_multiwrap_reverse_and_fps_invariance(void) {
     const double total_dt = 7.45;
     const uint32_t steps = 60U;
     for (uint32_t i = 0; i < steps; ++i) {
-        const nt_skeletal_time_span_t sp = nt_skeletal_advance_span(t, rm.duration, total_dt / (double)steps, true);
-        const nt_skeletal_rigid_t d = nt_skeletal_root_motion_delta(&rm, &sp);
+        const nt_skeletal_time_span_t sp = nt_skeletal_advance_span(t, dur, total_dt / (double)steps, true);
+        const nt_skeletal_rigid_t d = nt_skeletal_root_motion_delta(samples, 11U, &sp);
         accum_small = ref_rigid_mul(accum_small, d);
         t = sp.cur;
     }
-    const nt_skeletal_time_span_t sp_big = nt_skeletal_advance_span(0.25, rm.duration, total_dt, true);
+    const nt_skeletal_time_span_t sp_big = nt_skeletal_advance_span(0.25, dur, total_dt, true);
     assert_eq_i64(7, sp_big.cycles);
-    const nt_skeletal_rigid_t d_big = nt_skeletal_root_motion_delta(&rm, &sp_big);
+    const nt_skeletal_rigid_t d_big = nt_skeletal_root_motion_delta(samples, 11U, &sp_big);
     assert_rigid_near(accum_small, d_big, 5e-4, 5e-4);
 
     /* Reverse exact inverse: stepping forward 7.45 s then reverse -7.45 s returns to identity. */
-    const nt_skeletal_time_span_t sp_rev = nt_skeletal_advance_span(sp_big.cur, rm.duration, -total_dt, true);
+    const nt_skeletal_time_span_t sp_rev = nt_skeletal_advance_span(sp_big.cur, dur, -total_dt, true);
     assert_eq_i64(-7, sp_rev.cycles);
-    const nt_skeletal_rigid_t d_rev = nt_skeletal_root_motion_delta(&rm, &sp_rev);
+    const nt_skeletal_rigid_t d_rev = nt_skeletal_root_motion_delta(samples, 11U, &sp_rev);
     const nt_skeletal_rigid_t roundtrip = ref_rigid_mul(d_big, d_rev);
     assert_rigid_near((nt_skeletal_rigid_t){.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}}, roundtrip, 1e-4, 1e-4);
 
+    /* Single wrap k == +1 and k == -1 (fast paths in rigid_pow) cancel cleanly. */
+    const nt_skeletal_time_span_t sp_p1 = nt_skeletal_advance_span(0.2, dur, 1.0, true);
+    const nt_skeletal_time_span_t sp_m1 = nt_skeletal_advance_span(0.2, dur, -1.0, true);
+    assert_eq_i64(1, sp_p1.cycles);
+    assert_eq_i64(-1, sp_m1.cycles);
+    const nt_skeletal_rigid_t d_p1 = nt_skeletal_root_motion_delta(samples, 11U, &sp_p1);
+    const nt_skeletal_rigid_t d_m1 = nt_skeletal_root_motion_delta(samples, 11U, &sp_m1);
+    assert_rigid_near((nt_skeletal_rigid_t){.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}}, ref_rigid_mul(d_p1, d_m1), 1e-4, 1e-4);
+
     /* 12 cycles * 30 deg = 360 deg closes the circle back to origin (within float tolerance)! */
-    const nt_skeletal_time_span_t sp_circle = nt_skeletal_advance_span(0.0, rm.duration, 12.0, true);
+    const nt_skeletal_time_span_t sp_circle = nt_skeletal_advance_span(0.0, dur, 12.0, true);
     assert_eq_i64(12, sp_circle.cycles);
-    const nt_skeletal_rigid_t d_circle = nt_skeletal_root_motion_delta(&rm, &sp_circle);
+    const nt_skeletal_rigid_t d_circle = nt_skeletal_root_motion_delta(samples, 11U, &sp_circle);
     assert_rigid_near((nt_skeletal_rigid_t){.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}}, d_circle, 1e-3, 1e-4);
 
     /* Large multi-wrap k = +100 and k = -100 cancel to identity. */
-    const nt_skeletal_time_span_t sp_p100 = nt_skeletal_advance_span(0.15, rm.duration, 100.0, true);
-    const nt_skeletal_time_span_t sp_m100 = nt_skeletal_advance_span(0.15, rm.duration, -100.0, true);
-    const nt_skeletal_rigid_t d_p100 = nt_skeletal_root_motion_delta(&rm, &sp_p100);
-    const nt_skeletal_rigid_t d_m100 = nt_skeletal_root_motion_delta(&rm, &sp_m100);
+    const nt_skeletal_time_span_t sp_p100 = nt_skeletal_advance_span(0.15, dur, 100.0, true);
+    const nt_skeletal_time_span_t sp_m100 = nt_skeletal_advance_span(0.15, dur, -100.0, true);
+    const nt_skeletal_rigid_t d_p100 = nt_skeletal_root_motion_delta(samples, 11U, &sp_p100);
+    const nt_skeletal_rigid_t d_m100 = nt_skeletal_root_motion_delta(samples, 11U, &sp_m100);
     assert_rigid_near((nt_skeletal_rigid_t){.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}}, ref_rigid_mul(d_p100, d_m100), 5e-3, 1e-3);
 
     /* INT64_MIN cycle count must not trigger signed overflow UB in rigid_pow. */
@@ -283,9 +317,8 @@ void test_root_motion_curved_cycle_multiwrap_reverse_and_fps_invariance(void) {
         {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
         {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
     };
-    const nt_skeletal_root_motion_t id_rm = {.duration = 1.0, .samples = id_samples, .sample_count = 2U};
     const nt_skeletal_time_span_t min_k_sp = {.prev = 0.0, .cur = 0.0, .duration = 1.0, .cycles = INT64_MIN, .looping = true};
-    assert_rigid_near(id_samples[0], nt_skeletal_root_motion_delta(&id_rm, &min_k_sp), 1e-6, 1e-6);
+    assert_rigid_near(id_samples[0], nt_skeletal_root_motion_delta(id_samples, 2U, &min_k_sp), 1e-6, 1e-6);
 }
 
 void test_root_motion_sample_shortest_path_opposite_hemispheres(void) {
@@ -298,10 +331,8 @@ void test_root_motion_sample_shortest_path_opposite_hemispheres(void) {
     for (int c = 0; c < 4; ++c) {
         b_samples[1].q[c] = -b_samples[1].q[c];
     }
-    const nt_skeletal_root_motion_t rm_a = {.duration = 1.0, .samples = a_samples, .sample_count = 2U};
-    const nt_skeletal_root_motion_t rm_b = {.duration = 1.0, .samples = b_samples, .sample_count = 2U};
-    const nt_skeletal_rigid_t mid_a = nt_skeletal_root_motion_sample(&rm_a, 0.5);
-    const nt_skeletal_rigid_t mid_b = nt_skeletal_root_motion_sample(&rm_b, 0.5);
+    const nt_skeletal_rigid_t mid_a = nt_skeletal_root_motion_sample(a_samples, 2U, 1.0, 0.5);
+    const nt_skeletal_rigid_t mid_b = nt_skeletal_root_motion_sample(b_samples, 2U, 1.0, 0.5);
     assert_rigid_near(mid_a, mid_b, 1e-6, 1e-6);
     assert_rigid_near(make_yaw_rigid(0.5F, 0.0F, 0.0F, 30.0), mid_a, 1e-5, 1e-4);
 
@@ -310,12 +341,11 @@ void test_root_motion_sample_shortest_path_opposite_hemispheres(void) {
         {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
         {.t = {2.0F, 0.0F, 0.0F}, .q = {0.0F, 1.0F, 0.0F, 0.0F}},
     };
-    const nt_skeletal_root_motion_t tie_rm = {.duration = 1.0, .samples = tie_samples, .sample_count = 2U};
-    const nt_skeletal_rigid_t tie_mid = nt_skeletal_root_motion_sample(&tie_rm, 0.5);
+    const nt_skeletal_rigid_t tie_mid = nt_skeletal_root_motion_sample(tie_samples, 2U, 1.0, 0.5);
     const double tie_norm =
         ((double)tie_mid.q[0] * (double)tie_mid.q[0]) + ((double)tie_mid.q[1] * (double)tie_mid.q[1]) + ((double)tie_mid.q[2] * (double)tie_mid.q[2]) + ((double)tie_mid.q[3] * (double)tie_mid.q[3]);
     assert_near_d(1.0, tie_norm, 1e-5);
-    assert_rigid_exact_identity(nt_skeletal_root_motion_sample(&tie_rm, 1e-8));
+    assert_rigid_exact_identity(nt_skeletal_root_motion_sample(tie_samples, 2U, 1.0, 1e-8));
 }
 // #endregion
 
@@ -372,6 +402,22 @@ void test_events_seam_no_duplication_and_reverse_turnaround(void) {
     TEST_ASSERT_EQUAL_UINT32(1U, collect_all(ev_d, 1U, &f2, hits, 16U));
     assert_near_d(1.0, hits[0].unwrapped_time, 1e-15);
     TEST_ASSERT_EQUAL_UINT32(0U, collect_all(ev_d, 1U, &r1, hits, 16U));
+
+    /* Simultaneous distinct events at 0.0 and duration: exact (cycle, index) order on wrap seam.
+     * Forward wrap: closing cycle's duration (cycle=0, id=200) then opening cycle's 0.0 (cycle=1, id=100).
+     * Reverse into 0.0: opening cycle's 0.0 (cycle=0, id=100) then closing cycle's duration (cycle=-1, id=200). */
+    const nt_skeletal_event_t ev_both[2] = {{.time = 0.0F, .id = 100U}, {.time = 1.0F, .id = 200U}};
+    TEST_ASSERT_EQUAL_UINT32(2U, collect_all(ev_both, 2U, &f2, hits, 16U));
+    TEST_ASSERT_EQUAL_UINT32(200U, hits[0].id);
+    assert_eq_i64(0, hits[0].cycle);
+    TEST_ASSERT_EQUAL_UINT32(100U, hits[1].id);
+    assert_eq_i64(1, hits[1].cycle);
+
+    TEST_ASSERT_EQUAL_UINT32(2U, collect_all(ev_both, 2U, &r2, hits, 16U));
+    TEST_ASSERT_EQUAL_UINT32(100U, hits[0].id);
+    assert_eq_i64(0, hits[0].cycle);
+    TEST_ASSERT_EQUAL_UINT32(200U, hits[1].id);
+    assert_eq_i64(-1, hits[1].cycle);
 }
 
 void test_events_double_precision_simultaneous_multiwrap_and_nonlooping(void) {
@@ -449,9 +495,9 @@ void test_events_double_precision_simultaneous_multiwrap_and_nonlooping(void) {
 }
 // #endregion
 
-// #region CPU vs Baked bank parity & FP16 tolerance
+// #region baked bank FP16 tolerance with extracted root motion
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_bank_copies_root_motion_and_events_and_survives_unload_and_context_loss(void) {
+void test_bank_static_pose_with_root_samples_and_fp16_tolerance(void) {
     nt_gfx_desc_t gfx = nt_gfx_desc_defaults();
     nt_gfx_init(&gfx);
 
@@ -472,101 +518,27 @@ void test_bank_copies_root_motion_and_events_and_survives_unload_and_context_los
     };
     const nt_skin_binding_t bind = {.rig_compat_id = skel.rig_compat_id, .remap = k_remap, .inverse_bind = k_inv, .palette_count = 2U};
 
-    /* Clip 0: static pose (n_t=n_q=n_s=0) + moving curved root motion + 2 events!
-     * Clip 1: plain retained clip (no root motion, no events). */
-    nt_skeletal_rigid_t *src_rm = (nt_skeletal_rigid_t *)malloc(11U * sizeof(*src_rm));
-    nt_skeletal_event_t *src_ev = (nt_skeletal_event_t *)malloc(2U * sizeof(*src_ev));
-    TEST_ASSERT_TRUE(src_rm && src_ev);
-    nt_skeletal_root_motion_t rm_view;
-    build_curved_rm(src_rm, &rm_view);
-    src_ev[0] = (nt_skeletal_event_t){.time = 0.0F, .id = 77U};
-    src_ev[1] = (nt_skeletal_event_t){.time = 0.5F, .id = 88U};
-
+    /* Static-pose clip (n_t=n_q=n_s=0) with moving root_samples bakes as 1 GPU frame. */
+    nt_skeletal_rigid_t src_rm[11];
+    build_curved_rm(src_rm);
     const nt_skeletal_clip_t clip0 = {
         .rig_compat_id = skel.rig_compat_id,
         .duration = 1.0,
         .base = k_rest,
-        .root_motion = rm_view,
-        .events = src_ev,
+        .root_samples = src_rm,
         .sample_count = 11U,
         .joint_count = 2U,
-        .event_count = 2U,
     };
-    const nt_skeletal_clip_t clip1 = {
-        .rig_compat_id = skel.rig_compat_id,
-        .duration = 1.0,
-        .base = k_rest,
-        .sample_count = 1U,
-        .joint_count = 2U,
-    };
-    const nt_skeletal_clip_t *clips[2] = {&clip0, &clip1};
-
-    /* Compute CPU reference BEFORE poisoning/freeing source clip buffers. */
-    const nt_skeletal_time_span_t sp = nt_skeletal_advance_span(0.2, 1.0, 2.6, true);
-    const nt_skeletal_rigid_t cpu_delta = nt_skeletal_root_motion_delta(&clip0.root_motion, &sp);
-    nt_skeletal_event_hit_t cpu_hits[16];
-    const uint32_t cpu_hit_count = collect_all(clip0.events, clip0.event_count, &sp, cpu_hits, 16U);
-
-    const size_t mb_size = nt_skeletal_motion_bank_size(clips, 2U);
-    void *mb_storage = malloc(mb_size);
-    TEST_ASSERT_NOT_NULL(mb_storage);
-    nt_skeletal_motion_bank_t motion_bank = {0};
-    nt_skeletal_motion_bank_build(clips, 2U, mb_storage, mb_size, &motion_bank);
+    const nt_skeletal_clip_t *clips[1] = {&clip0};
 
     nt_skeletal_bank_t bank = {0};
     nt_skeletal_bank_desc_t desc = nt_skeletal_bank_desc_defaults();
     desc.skeleton = &skel;
     desc.binding = &bind;
     desc.clips = clips;
-    desc.clip_count = 2U;
-    nt_skeletal_bank_bake(&bank, &desc);
-    TEST_ASSERT_EQUAL_UINT32(1U, bank.clips[0].sample_count); /* static pose = 1 GPU frame */
-
-    /* Poison and free source arrays to prove motion bank retains zero asset pointers. */
-    memset(src_rm, 0xCC, 11U * sizeof(*src_rm));
-    memset(src_ev, 0xCC, 2U * sizeof(*src_ev));
-    free(src_rm);
-    free(src_ev);
-
-    TEST_ASSERT_EQUAL_UINT32(2U, motion_bank.clip_count);
-    TEST_ASSERT_NOT_NULL(motion_bank.clips[0].root_motion.samples);
-    TEST_ASSERT_EQUAL_UINT32(11U, motion_bank.clips[0].root_motion.sample_count);
-    TEST_ASSERT_NULL(motion_bank.clips[1].root_motion.samples);
-    TEST_ASSERT_EQUAL_UINT32(0U, motion_bank.clips[1].root_motion.sample_count);
-
-    TEST_ASSERT_NOT_NULL(motion_bank.clips[0].events);
-    TEST_ASSERT_EQUAL_UINT16(2U, motion_bank.clips[0].event_count);
-    TEST_ASSERT_NULL(motion_bank.clips[1].events);
-    TEST_ASSERT_EQUAL_UINT16(0U, motion_bank.clips[1].event_count);
-
-    const nt_skeletal_rigid_t bank_delta = nt_skeletal_root_motion_delta(&motion_bank.clips[0].root_motion, &sp);
-    TEST_ASSERT_EQUAL_MEMORY(&cpu_delta, &bank_delta, sizeof(cpu_delta));
-    nt_skeletal_event_hit_t bank_hits[16];
-    const uint32_t bank_hit_count = collect_all(motion_bank.clips[0].events, motion_bank.clips[0].event_count, &sp, bank_hits, 16U);
-    TEST_ASSERT_EQUAL_UINT32(cpu_hit_count, bank_hit_count);
-    TEST_ASSERT_EQUAL_MEMORY(cpu_hits, bank_hits, (size_t)cpu_hit_count * sizeof(cpu_hits[0]));
-
-    /* Motion bank over a plain clip with no root motion or events stays compact and NULL-safe. */
-    const nt_skeletal_clip_t *plain_clips[1] = {&clip1};
-    const size_t plain_mb_size = nt_skeletal_motion_bank_size(plain_clips, 1U);
-    TEST_ASSERT_TRUE(plain_mb_size == sizeof(nt_skeletal_motion_clip_t));
-    nt_skeletal_motion_clip_t plain_storage[1];
-    nt_skeletal_motion_bank_t plain_mb = {0};
-    nt_skeletal_motion_bank_build(plain_clips, 1U, plain_storage, sizeof(plain_storage), &plain_mb);
-    TEST_ASSERT_NULL(plain_mb.clips[0].root_motion.samples);
-    TEST_ASSERT_NULL(plain_mb.clips[0].events);
-    TEST_ASSERT_EQUAL_UINT16(0U, plain_mb.clips[0].event_count);
-
-    /* GPU context loss leaves the CPU motion bank completely untouched. */
-    g_nt_gfx.context_lost = true;
-    desc.clips = plain_clips;
     desc.clip_count = 1U;
     nt_skeletal_bank_bake(&bank, &desc);
-    TEST_ASSERT_EQUAL_UINT32(0U, bank.texture.id);
-    const nt_skeletal_rigid_t post_loss_delta = nt_skeletal_root_motion_delta(&motion_bank.clips[0].root_motion, &sp);
-    TEST_ASSERT_EQUAL_MEMORY(&cpu_delta, &post_loss_delta, sizeof(cpu_delta));
-    g_nt_gfx.context_lost = false;
-    free(mb_storage);
+    TEST_ASSERT_EQUAL_UINT32(1U, bank.clips[0].sample_count);
 
     /* FP16 tolerance tightening: a retained clip traveling 30 m fails default 0.005F FP16
      * tolerance (half step at 30 is 0.015625 > 0.005), while extracting root motion leaves
@@ -603,7 +575,7 @@ void test_bank_copies_root_motion_and_events_and_survives_unload_and_context_los
         .rig_compat_id = skel.rig_compat_id,
         .duration = 1.0,
         .base = k_rest,
-        .root_motion = {.duration = 1.0, .samples = extracted_rm, .sample_count = 2U},
+        .root_samples = extracted_rm,
         .sample_count = 2U,
         .joint_count = 2U,
     };
@@ -618,85 +590,71 @@ void test_bank_copies_root_motion_and_events_and_survives_unload_and_context_los
     nt_gfx_shutdown();
 }
 
-#if NT_SKELETAL_CHECKS && (NT_ASSERT_MODE == NT_ASSERT_FULL)
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_motion_and_bank_invalid_args_assert(void) {
-    /* advance_span preconditions (duration == 0.0 is a valid static pose; prev == duration normalizes to 0 on loop) */
+void test_motion_invalid_args_assert(void) {
+    /* Unconditional advance_span preconditions. */
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, -0.1, 0.1, true));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, (double)NAN, 0.1, true));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(-0.1, 1.0, 0.1, true));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(1.1, 1.0, 0.1, true));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(1.1, 1.0, 0.1, false));
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, 1.0, (double)NAN, true));
-    /* Cycles outside exact double integer range (< 2^51) must assert rather than silently drop phase/cycles. */
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, 3.0, 18014398509481984.0, true)); /* 2^54 / 3 > 2^51 */
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, 3.0, 72057594037927936.0, true)); /* 2^56 / 3 > 2^51 */
+    /* Cycles outside exact < 2^26 range must assert. */
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, 1.0, 67108864.0, true));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span(0.0, 3.0, 18014398509481984.0, true));
 
-    /* root_motion_sample preconditions */
+    /* Unconditional root_motion_sample & delta preconditions. */
     const nt_skeletal_rigid_t two[2] = {
         {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
         {.t = {1.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
     };
-    const nt_skeletal_root_motion_t bad_count = {.duration = 1.0, .samples = two, .sample_count = 1U};
-    const nt_skeletal_root_motion_t ok_rm = {.duration = 1.0, .samples = two, .sample_count = 2U};
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(&bad_count, 0.5));
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(&ok_rm, -0.1));
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(&ok_rm, 1.1));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(NULL, 1U, 1.0, 0.5));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(two, 1U, 1.0, 0.5));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(two, 2U, 1.0, -0.1));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(two, 2U, 1.0, 1.1));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(two, 2U, 1e-320, 0.0)); /* non-finite inv_step */
 
-    /* events_begin preconditions */
     const nt_skeletal_time_span_t sp = nt_skeletal_advance_span(0.0, 1.0, 0.5, true);
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_delta(NULL, 2U, &sp));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_delta(two, 1U, &sp));
+
+    /* Unconditional events_begin preconditions. */
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_events_begin(NULL, 1U, &sp));
 
-    /* motion_bank preconditions (size, clip invariants, alignment, capacity, aliasing) */
-    static const nt_skeletal_trs_t k_rest[1] = {{{0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 0.0F, 1.0F}, {1.0F, 1.0F, 1.0F}}};
-    const nt_skeletal_clip_t good_clip = {
-        .duration = 1.0,
-        .base = k_rest,
-        .root_motion = ok_rm,
-        .sample_count = 2U,
-        .joint_count = 1U,
+#if NT_SKELETAL_CHECKS
+    /* Numerical checks active under NT_SKELETAL_CHECKS=1. */
+    const nt_skeletal_rigid_t bad_q[2] = {
+        {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 2.0F}},
+        {.t = {1.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
     };
-    const nt_skeletal_clip_t *good_list[1] = {&good_clip};
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_motion_bank_size(NULL, 1U));
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_motion_bank_size(good_list, 0U));
+    const nt_skeletal_rigid_t bad_t[2] = {
+        {.t = {NAN, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
+        {.t = {1.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}},
+    };
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(bad_q, 2U, 1.0, 0.0));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_root_motion_sample(bad_t, 2U, 1.0, 0.5));
 
-    nt_skeletal_clip_t bad_rm_clip = good_clip;
-    bad_rm_clip.root_motion = bad_count;
-    const nt_skeletal_clip_t *bad_list[1] = {&bad_rm_clip};
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_motion_bank_size(bad_list, 1U));
-
-    nt_skeletal_clip_t bad_ev_clip = good_clip;
-    bad_ev_clip.event_count = 2U;
-    bad_ev_clip.events = NULL;
-    bad_list[0] = &bad_ev_clip;
-    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_motion_bank_size(bad_list, 1U));
-
-    const size_t needed = nt_skeletal_motion_bank_size(good_list, 1U);
-    uint8_t *buf = (uint8_t *)malloc(needed + 16U);
-    TEST_ASSERT_NOT_NULL(buf);
-    nt_skeletal_motion_bank_t mb = {0};
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_motion_bank_build(good_list, 1U, buf + 1U, needed, &mb)); /* misaligned */
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_motion_bank_build(good_list, 1U, buf, needed - 1U, &mb)); /* too small */
-    /* Overlapping storage with source root_motion.samples must assert. */
-    nt_skeletal_clip_t alias_clip = good_clip;
-    alias_clip.root_motion.samples = (const nt_skeletal_rigid_t *)(void *)buf;
-    const nt_skeletal_clip_t *alias_list[1] = {&alias_clip};
-    NT_TEST_EXPECT_ASSERT(nt_skeletal_motion_bank_build(alias_list, 1U, buf, needed, &mb));
-    free(buf);
+    const nt_skeletal_event_t unsorted_ev[2] = {{.time = 0.8F, .id = 1U}, {.time = 0.2F, .id = 2U}};
+    const nt_skeletal_event_t oob_ev[1] = {{.time = 2.0F, .id = 1U}};
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_events_begin(unsorted_ev, 2U, &sp));
+    NT_TEST_EXPECT_ASSERT((void)nt_skeletal_events_begin(oob_ev, 1U, &sp));
+#endif
 }
 #endif
 // #endregion
 
 int main(void) {
     UNITY_BEGIN();
-    RUN_TEST(test_advance_span_forward_reverse_multiwrap_and_boundaries);
+    RUN_TEST(test_advance_span_forward_reverse_and_clamp);
+    RUN_TEST(test_advance_span_boundaries_multiwrap_and_neg_zero);
     RUN_TEST(test_root_motion_curved_cycle_multiwrap_reverse_and_fps_invariance);
     RUN_TEST(test_root_motion_sample_shortest_path_opposite_hemispheres);
     RUN_TEST(test_events_seam_no_duplication_and_reverse_turnaround);
     RUN_TEST(test_events_double_precision_simultaneous_multiwrap_and_nonlooping);
-    RUN_TEST(test_bank_copies_root_motion_and_events_and_survives_unload_and_context_loss);
-#if NT_SKELETAL_CHECKS && (NT_ASSERT_MODE == NT_ASSERT_FULL)
-    RUN_TEST(test_motion_and_bank_invalid_args_assert);
+    RUN_TEST(test_bank_static_pose_with_root_samples_and_fp16_tolerance);
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
+    RUN_TEST(test_motion_invalid_args_assert);
 #endif
     return UNITY_END();
 }

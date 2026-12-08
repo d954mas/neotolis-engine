@@ -565,7 +565,7 @@ static void test_lookup_integrates_with_advance_time_loop_and_reverse(void) {
     nt_skeletal_bank_t bank = {0};
     nt_skeletal_bank_bake(&bank, &(nt_skeletal_bank_desc_t){.skeleton = &skel, .binding = &bind, .clips = clips, .clip_count = 1U, .format = NT_TEXTURE_FORMAT_RGBA32F, .width = 6U});
 
-    double t = nt_skeletal_advance_time(0.05, c0.duration, -0.15, true);
+    double t = nt_skeletal_advance_span(0.05, c0.duration, -0.15, true).cur;
     const nt_deformation_binding_t s = nt_skeletal_bank_lookup(&bank, 0U, t);
     TEST_ASSERT_EQUAL_UINT16(0U, s.x0);
     TEST_ASSERT_EQUAL_UINT16(2U, s.y0);
@@ -573,7 +573,7 @@ static void test_lookup_integrates_with_advance_time_loop_and_reverse(void) {
     TEST_ASSERT_EQUAL_UINT16(3U, s.y1);
     TEST_ASSERT_TRUE(fabsf(s.alpha - 0.7F) < 1e-4F);
 
-    t = nt_skeletal_advance_time(t, c0.duration, 5.0, false);
+    t = nt_skeletal_advance_span(t, c0.duration, 5.0, false).cur;
     const nt_deformation_binding_t clamped = nt_skeletal_bank_lookup(&bank, 0U, t);
     TEST_ASSERT_EQUAL_UINT16(0U, clamped.x0);
     TEST_ASSERT_EQUAL_UINT16(3U, clamped.y0);

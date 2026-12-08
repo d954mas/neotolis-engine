@@ -135,8 +135,7 @@ typedef struct {
  * staging. Call before the first nt_gfx_begin_pass or after nt_gfx_end_frame.
  * On context loss populates clip timing and layout with texture INVALID so
  * lookup stays safe while lost; check nt_gfx_texture_ready(bank.texture) and
- * rebake after restore. For CPU root motion and events independent of GPU skin
- * bindings, build an nt_skeletal_motion_bank_t from the same clips[]. */
+ * rebake after restore. */
 void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc_t *desc);
 
 /* Pure O(1) lookup for clip_index at time in [0, clip.duration] seconds; no
