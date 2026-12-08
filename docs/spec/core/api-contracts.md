@@ -513,7 +513,7 @@ Context loss latches at `nt_gfx_begin_frame`, at the start of the host
 iteration, or at the first backend call inside an iteration that fails on it;
 the execution of recorded commands in `nt_gfx_end_frame` creates no objects and
 latches nothing, so the next `nt_gfx_begin_frame` latches that loss. The exception is a replay
-frame's content reads (render architecture, Resource contents): a read that meets the loss latches it,
+frame's content reads ([render architecture, Resource contents](../render/architecture.md#resource-contents)): a read that meets the loss latches it,
 and a web texture read makes and deletes its own framebuffer. Calls after the latch take their lost path, and pass calls on a lost context keep
 their sequencing asserts and record nothing (see Passes and draw state). Work issued
 before the latch is issued but does nothing, and the next begin_frame that takes

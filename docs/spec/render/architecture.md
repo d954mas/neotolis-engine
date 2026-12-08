@@ -120,7 +120,7 @@ merge). `nt_gfx_end_frame` first uploads the frame storage (see Frame storage), 
 executes the stream in call order. Nothing is recorded outside a frame. Capture
 builds keep the link of the recording operation in bits 8-31 of each command's op
 word, so the stream has the same size with capture ON and OFF; a replay frame also
-reads resource contents right before the stream and, with `NT_GFX_POINTS_EVERY_PASS`, at each
+reads resource contents before those uploads and, with `NT_GFX_POINTS_EVERY_PASS`, at each
 pass end (see Resource contents).
 
 Every other operation is immediate: creates, destroys, buffer and texture
@@ -1267,9 +1267,9 @@ A recorded command carries the link of the operation that recorded it, so the
 BACKEND and backend SKIP records it produces when the stream executes in
 `nt_gfx_end_frame` link to that operation. A merged draw issues one call that
 links to the first draw; each draw it joined ends CACHE and keeps that draw's
-link in `detail`. The view's `execute_begin` and `execute_end` delimit the records
-of that execution, a replay frame's stream-start contents and frame storage uploads included
-(both 0 until the recorded frame's `end_frame`), so a capture reads as call-order records, then
+link in `detail`. The view's `execute_begin` and `execute_end` (both 0 until the recorded
+frame's `end_frame`) delimit the records of that execution, a replay frame's stream-start contents
+and frame storage uploads included, so a capture reads as call-order records, then
 the execution (stream-start contents, uploads, commands in order), then the work after
 `end_frame`.
 A stage destroyed while a pending link holds it records its `glDeleteShader` where
@@ -1400,11 +1400,11 @@ stream start, and with `NT_GFX_POINTS_EVERY_PASS` the attachments of every pass 
 produced them, before discard. `NT_GFX_POINTS_STREAM_START` records the first set only. Each read is
 one `CONTENT` operation; its GL calls link to it, and its own `link` names the point: 0 at stream
 start, the executing `nt_gfx_end_pass` request at a pass end. The window color's `CONTENT` has no
-object (kind NONE, handle 0). Every object the frame reads has one `CONTENT` record at stream
-start, so a document says what it holds and what it lacks.
+object (kind NONE, handle 0). Until the records run out, every object the frame reads has one `CONTENT`
+record at stream start, so a document says what it holds and what it lacks.
 
 - **Stream start** opens the execution range, before `end_frame` uploads frame storage: every
-  other immediate write (creates, `update_buffer`, `update_texture`) precedes it, and after it only
+  other immediate write issued before `end_frame` (creates, `update_buffer`, `update_texture`) precedes it, and after it only
   the frame storage buffers (recorded from staging, below) and pass attachments change. The window
   color it reads is what a loading window pass finds, which presentation does not preserve. The set is marked while the frame records: the active
   entries of every texture set, the vertex and index buffers of every bound vertex input, instance
@@ -1448,19 +1448,18 @@ start, so a document says what it holds and what it lacks.
   does every executed pass for its attachments, until a later successful read renews them: that
   pass's own end read when it does not discard, or a later frame's stream-start read. A context loss needs no reset: its objects are husks, which no stream reads; a texture
   made in a freed slot is another handle. Pass ends
-  always read the device. Equal bytes are stored once by the run's content-addressed payload, so
-  a static scene stores each pass result once.
+  always read the device. The payload stores equal bytes once, so a static scene stores each pass
+  result once.
 - **No record, no read.** When the records run out nothing more is read. Reads add records (one
   operation and its calls per object), so a replay frame needs more `capture_capacity` than a
   trace of the same frame.
-- **Budget.** Contents that do not fit leave out one by one; smaller ones after them may still
-  land. A GPU read reserves the bytes it writes, 16-byte alignment and one index entry in the gap before it
-  reads (web typed-array views of the heap need aligned addresses); bytes equal to stored ones
+- **Budget.** A GPU read reserves the bytes it writes, 4-byte alignment and one index entry in the gap
+  before it reads (web typed-array views of the heap drop a misaligned pointer's low bits); bytes equal to stored ones
   then take the stored reference, so near the end of the storage a read may report `BUDGET` for
   bytes the payload already holds. CPU bytes (sources, frame storage) are looked up first.
   On web a texture level reads in the read format (up to four times its stored bytes) at its
-  stored offset and narrows in place, so a texture reserves its largest stored prefix plus one
-  level's read.
+  stored offset and narrows in place, so a texture reserves the largest sum, over its levels, of the
+  stored bytes before a level and that level's read.
 - **Context loss.** A frame lost at its begin_frame marks nothing; its initial state shows
   `context_lost`. A loss during the frame makes every later read `LOST` and its `CONTENT` end
   `CONTEXT_LOST`, and a pass begun on the lost context records no pass-end contents; the read latches the loss as `nt_gfx_read_pixels` does. A run-cache answer
@@ -1711,7 +1710,8 @@ backend definition (`DEFINITION STATE`) gives a slot's GL name, and inside an op
 kind the slot is that object's before its frontend definition follows (nobody's when that create failed); the snapshot's definitions hold from its
 first record, as it describes one moment. A create call's names belong to its operation's object when that object
 has the names' GL kind, else to the object a later definition of the same operation gives them (a lazy sampler
-re-creation), else a vertex array a context restore makes is the upload VAO. GL hands out a deleted or lost name
+re-creation), else a vertex array a context restore makes is the upload VAO, and a framebuffer a `CONTENT` read
+makes is a content read (Resource contents). GL hands out a deleted or lost name
 again only through a create call, which owns it anew, so deletes and restores end nothing. Every query name is a
 timer query. A name nothing recorded reads as its number. An object a record
 names filters Commands to the records that name it, and `object @N[.FIELD]` lists them after the object's

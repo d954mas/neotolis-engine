@@ -643,7 +643,7 @@ typedef enum { NT_GFX_GL_NONE = 0, NT_GFX_GL_CALLS(NT_GFX_GL_CALL_ENUM_) NT_GFX_
  * Backends without GL (the test fake) leave gl[] and uploads zero.
  * Vertices/indices multiply by instance count; instances counts instanced draws only.
  * accepted[] counts public operations by nt_gfx_operation_t that ended ACCEPTED,
- * nested ones included (default samplers, cascaded destroys), and a replay frame's recorded CONTENT reads that did not lose the context; gl[] counts every issued GL call by nt_gfx_gl_call_t; uploads
+ * nested ones included (default samplers, cascaded destroys), and a replay frame's recorded CONTENT operations whose status is not LOST; gl[] counts every issued GL call by nt_gfx_gl_call_t; uploads
  * count calls with a non-NULL payload and their bytes (NULL storage and generated mips excluded). */
 typedef struct {
     uint64_t frame_sequence;
@@ -887,7 +887,7 @@ enum {
     NT_GFX_INITIAL_BACKEND = 1,
 };
 
-/* Which contents a replay run records besides its trace (see Frame observation, Resource contents). */
+/* Which contents a replay run records besides its trace (see render architecture, Resource contents). */
 typedef enum {
     NT_GFX_POINTS_STREAM_START, /* every resource the stream reads, as at its start */
     NT_GFX_POINTS_EVERY_PASS,   /* and the attachments of every pass at its end, before discard */
@@ -897,7 +897,7 @@ typedef enum {
 typedef enum {
     NT_GFX_CONTENT_CAPTURED = 1,
     NT_GFX_CONTENT_SKIPPED_CLEARED, /* the frame first accesses it through a pass that clears it whole */
-    NT_GFX_CONTENT_UNSUPPORTED,     /* this platform cannot read the format exactly, or the window has no pixels */
+    NT_GFX_CONTENT_UNSUPPORTED,     /* this platform or driver cannot read the storage exactly, or the window has no pixels */
     NT_GFX_CONTENT_BUDGET,          /* the run's storage has no room for it */
     NT_GFX_CONTENT_LOST,            /* the context was lost */
 } nt_gfx_content_status_t;
@@ -915,7 +915,7 @@ typedef struct {
     uint32_t count;
     const char *strings; /* the frame's strings, NUL-terminated back to back; strings[0] is "" */
     uint32_t string_bytes;
-    uint32_t execute_begin, execute_end; /* records of the end_frame stream execution, frame storage uploads included; 0 until it ran */
+    uint32_t execute_begin, execute_end; /* records of the end_frame stream execution, stream-start contents and frame storage uploads included; 0 until it ran */
     nt_gfx_counters_t counters;          /* the finished frame's */
     uint64_t series;                     /* a replay frame's run: the sequence of its first frame; 0 in a trace frame */
     uint32_t payload_bytes;              /* the run's payload bytes when the frame was published; references stay below */

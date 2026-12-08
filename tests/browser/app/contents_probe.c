@@ -17,8 +17,9 @@
 #endif
 
 /* WebGL2 proof of replay-frame resource contents: what readPixels returns narrows exactly to each stored
- * layout, formats WebGL2 cannot read report UNSUPPORTED, and the replay frame leaves the next frame's pixels
- * unchanged (see Frame observation, Resource contents). */
+ * layout, formats WebGL2 cannot read report UNSUPPORTED, the replay frame leaves the next frame's pixels
+ * unchanged, a loss before execution reports LOST, and a mip chain read gets the room it needs (see render
+ * architecture, Resource contents). */
 
 uint32_t nt_test_contents_probe(void);
 uint32_t nt_test_contents_lost_probe(void);
@@ -28,7 +29,8 @@ double nt_test_contents_value(int index);
 #define CONTENTS_NOT_READY 0x80000000U  /* programs still linking: the spec polls again */
 #define CONTENTS_NO_CAPTURE 0x40000000U /* a build without capture records nothing */
 
-/* Result slots the spec reads: 1 = CAPTURED with the expected bytes, negative otherwise (see verdict), 0 = the case did not run. */
+/* Result slots the spec reads: 1 = CAPTURED with the expected bytes, negative otherwise (see verdict); SAME_PIXELS 1 equal,
+ * -1 different; 0 = the case did not run. */
 enum {
     CONTENTS_RGBA8_LEVELS,
     CONTENTS_RGB8,
@@ -109,7 +111,7 @@ static void add_sampled(scene_t *s, nt_texture_format_t format, uint16_t width, 
         t->bytes += (uint32_t)nt_texture_level_bytes(format, nt_texture_level_extent(width, level), nt_texture_level_extent(height, level));
     }
     fill(t->data, t->bytes, s->sampled_count * 11U);
-    if (format == NT_TEXTURE_FORMAT_RGBA16F) { /* -0, both subnormal ends, the largest finite and both infinities: every class narrows exactly */
+    if (format == NT_TEXTURE_FORMAT_RGBA16F) { /* -0, both subnormal ends, the largest finite and both infinities: each of these classes narrows exactly */
         static const uint16_t k_halves[8] = {0x3E00, 0x8000, 0x7BFF, 0x0001, 0x7C00, 0xFC00, 0x03FF, 0x3C00};
         memcpy(t->data, k_halves, sizeof(k_halves));
     }
@@ -276,7 +278,7 @@ static void contents_lose_context(void) {}
 #endif
 
 /* A loss between recording and execution: the replay frame's reads report LOST, its texture's and its window's.
- * Returns the texture status | the window pass-end status << 8. */
+ * Returns the texture status | the window pass-end status << 8; 0xFF for a missing record. */
 NT_TEST_KEEPALIVE uint32_t nt_test_contents_lost_probe(void) {
 #if !NT_GFX_CAPTURE_ENABLED
     return CONTENTS_NO_CAPTURE;
@@ -325,9 +327,9 @@ static uint32_t budget_run(uint32_t capacity, nt_pipeline_t pip, nt_vertex_input
 }
 #endif
 
-/* A WebGL2 level read lands at the level's stored offset and narrows in place there, so a mip chain needs room for its
- * largest stored prefix + level read: 6142 bytes for RGB8 1024x1 with 11 levels, whose largest level read is 4096 and
- * whose reads sum to 8188. Returns the status with room just above the need | the status with room below it << 8. */
+/* A WebGL2 level read lands at the level's stored offset and narrows in place there, so a mip chain needs room for the
+ * largest sum of a level's offset and read: 6142 bytes for RGB8 1024x1 with 11 levels, whose largest level read is 4096
+ * and whose reads sum to 8188. Returns the status with room at least the need | the status with room below it << 8. */
 NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
 #if !NT_GFX_CAPTURE_ENABLED
     return CONTENTS_NO_CAPTURE;
@@ -351,10 +353,10 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame();
     const uint32_t sources = nt_gfx_capture_read().payload_bytes;
-    /* The read starts up to 15 bytes past the sources, and up to INDEX_MAX source entries and its own entry take the
-     * storage end: room is NEED..NEED+1039 in the first run and NEED-1040..NEED-1 in the second, both over 2000 bytes
-     * from 4096 and 8188. */
-    const uint32_t above = budget_run(sources + 15U + ((INDEX_MAX + 1U) * ENTRY) + NEED, pip, vi, tex, s_texels, STORED);
+    /* The read starts up to 3 bytes past the sources, and up to INDEX_MAX source entries and its own entry take the
+     * storage end: room is NEED..NEED+1027 in the first run and NEED-1028..NEED-1 in the second, each over 1000 bytes
+     * from 8188 and 4096. */
+    const uint32_t above = budget_run(sources + 3U + ((INDEX_MAX + 1U) * ENTRY) + NEED, pip, vi, tex, s_texels, STORED);
     const uint32_t below = budget_run(sources + ENTRY + NEED - 1U, pip, vi, tex, s_texels, STORED);
     nt_gfx_end_frame();
     return above | (below << 8);

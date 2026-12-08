@@ -530,12 +530,13 @@ static nt_gfx_payload_ref_t payload_put(const void *bytes, uint32_t n, uint64_t 
     return payload_append((const uint8_t *)bytes, n, hash);
 }
 
-/* Where a GPU read lands and the bytes *room it may fill, its index entry kept free: 16-byte aligned in absolute
- * address, because web typed-array views of the heap drop the low bits of a misaligned pointer. NULL when no room. */
+/* Where a GPU read lands and the bytes *room it may fill, its index entry kept free: 4-byte aligned in absolute
+ * address, because web typed-array views of the heap (4-byte float and uint elements at most) drop the low bits of a
+ * misaligned pointer. NULL when no room. */
 static uint8_t *payload_gap(uint64_t *room) {
     nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
     const uintptr_t base = (uintptr_t)capture->payload;
-    const uint64_t at = ((base + capture->payload_bytes + 15U) & ~(uintptr_t)15U) - base;
+    const uint64_t at = ((base + capture->payload_bytes + 3U) & ~(uintptr_t)3U) - base;
     const uint64_t end = payload_gap_end();
     *room = at + sizeof(nt_gfx_payload_ref_t) < end ? end - at - sizeof(nt_gfx_payload_ref_t) : 0U;
     return *room != 0 ? capture->payload + at : NULL;
@@ -691,7 +692,7 @@ static void capture_initial_state(void) {
 }
 
 // #region replay-frame contents
-/* The frame's first access decides an entry's stream-start status (see Frame observation, Resource contents). */
+/* The frame's first access decides an entry's stream-start status (see render architecture, Resource contents). */
 static void content_mark(nt_gfx_content_entry_t *entry, bool clears) {
     if (entry->mark_frame != g_nt_gfx.counters.frame_sequence) {
         entry->mark_frame = g_nt_gfx.counters.frame_sequence;
@@ -798,7 +799,7 @@ static void content_record(nt_gfx_object_kind_t kind, uint32_t id, nt_gfx_conten
     NT_GFX_END(result);
 }
 
-/* Every object the frame marked, as at stream start; an object the stream reads outlives end_frame. */
+/* Every object the frame marked, as at stream start; an object the stream reads lives until end_frame. */
 static void content_stream_pool(nt_gfx_object_kind_t kind, const nt_pool_t *pool, nt_gfx_content_entry_t *entries) {
     for (uint32_t i = 1; i <= pool->capacity; i++) {
         nt_gfx_content_entry_t *entry = &entries[i];

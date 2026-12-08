@@ -1916,7 +1916,8 @@ void fi_state_at(const fi_frame_t *frame, uint32_t at, fi_state_view_t *out) {
     }
     /* A draw-phase request whose execution issued nothing (a state already set, or cache skips only) sits at end_frame
      * after the frame storage upload and the requests before it: its GL state is the last call those issued, and it
-     * compares with the draw it sits on. Operations recorded at end_frame (the upload) top at execute_begin or later. */
+     * compares with the draw it sits on. Operations recorded at end_frame (stream-start contents, the upload) top at execute_begin
+     * or later. */
     const uint8_t result = frame->view.events[request].result; /* a request that failed never reached the stream */
     const bool silent = gl_anchor == request && streamed(&frame->view.events[request]) && (result == NT_GFX_RESULT_ACCEPTED || result == NT_GFX_RESULT_CACHE) && !in_execute(frame, out->gl_at);
     const bool executes = silent && frame->view.execute_begin > 0;

@@ -1893,7 +1893,7 @@ static void test_a_restore_makes_the_upload_vao(void) {
     TEST_ASSERT_EQUAL_STRING("glGenVertexArrays(1,1 upload VAO)", row);
 }
 
-/* A web texture read makes and deletes its own framebuffer under the CONTENT record. */
+/* A GL name made under a CONTENT record has the content read's role (a web texture read's own framebuffer). */
 static void test_a_content_read_owns_its_framebuffer(void) {
     nt_gfx_event_t ev[2];
     memset(ev, 0, sizeof(ev));

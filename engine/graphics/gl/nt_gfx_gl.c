@@ -2375,13 +2375,14 @@ nt_gfx_content_status_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_fo
         assert_name_failed_on_loss("glGenFramebuffers content", NULL);
         return NT_GFX_CONTENT_LOST;
     }
-    const bool integer = format == NT_TEXTURE_FORMAT_RG16UI; /* RGBA rows: the default pack alignment holds */
+    const bool integer = format == NT_TEXTURE_FORMAT_RG16UI;
     const GLenum type = format == NT_TEXTURE_FORMAT_RGBA16F || format == NT_TEXTURE_FORMAT_RGBA32F ? GL_FLOAT : GL_UNSIGNED_BYTE;
     NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, fbo); /* GL_READ_FRAMEBUFFER attachment fails on some drivers */
     for (uint8_t level = 0; level < levels; level++) {
         const uint32_t w = nt_texture_level_extent(width, level);
         const uint32_t h = nt_texture_level_extent(height, level);
         NT_GL(glFramebufferTexture2D, GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_texture_gl[slot], (GLint)level);
+        /* 4- or 16-byte texels: rows need no padding, as web never sets a pack alignment above 4 */
         NT_GL(glReadPixels, 0, 0, (GLsizei)w, (GLsizei)h, integer ? GL_RGBA_INTEGER : GL_RGBA, integer ? GL_UNSIGNED_INT : type, at);
         narrow_texels(format, at, w * h);
         at += stored_level_bytes(format, w, h);

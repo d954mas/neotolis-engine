@@ -10,7 +10,8 @@ type ContentsHooks = {
 };
 
 /* Result slots of contents_probe.c: 1 = CAPTURED with exactly the expected bytes, -status otherwise
- * (-3 UNSUPPORTED), at most -100 for a missing record or other bytes (see the probe), 0 = the case did not run. */
+ * (-3 UNSUPPORTED), at most -100 for a missing record or other bytes (see the probe), 0 = the case did not run;
+ * same_pixels: 1 equal, -1 different. */
 const SLOT = {
   rgba8_levels: 0, rgb8: 1, rg8: 2, r8: 3, srgb8_alpha8: 4, rg16ui: 5, rgba16f: 6, srgb8: 7, compressed: 8,
   depth_pass_end: 9, half_pass_end: 10, vertex_buffer: 11, index_buffer: 12, window_pass_end: 13, same_pixels: 14, rgba8_pass_end: 15,
@@ -81,7 +82,7 @@ test('a context lost before the replay frame executes reports LOST, not zeros', 
   expect(errors).toEqual([]);
 });
 
-test('a WebGL2 mip chain read needs room for its largest stored prefix plus one level read', async ({ page }) => {
+test('a WebGL2 mip chain read needs room for the largest sum of a level offset and its read', async ({ page }) => {
   test.setTimeout(60_000);
   const errors: string[] = [];
   const result = await runProbe(page, 'contents_budget_probe', errors);

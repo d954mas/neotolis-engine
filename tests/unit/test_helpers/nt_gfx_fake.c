@@ -9,7 +9,7 @@
 
 #if NT_GFX_CAPTURE_ENABLED
 void nt_gfx_backend_capture_initial_state(void) {}
-/* No GPU storage: textures read as UNSUPPORTED, buffers as zeros (tests of the fake check records, not bytes). */
+/* No GPU storage: textures and the window read as UNSUPPORTED, buffers as zeros (tests of the fake check records, not bytes). */
 // NOLINTNEXTLINE(readability-non-const-parameter) -- the backend contract writes bytes on CAPTURED
 nt_gfx_content_status_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, void *out, uint64_t room, uint32_t *bytes) {
     (void)slot, (void)format, (void)width, (void)height, (void)levels, (void)out, (void)room, (void)bytes;

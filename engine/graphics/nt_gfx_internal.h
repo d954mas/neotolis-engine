@@ -11,9 +11,9 @@ extern nt_gfx_device_info_t g_nt_gfx_device_info;
 
 // #region observation storage and owning-site counters
 #if NT_GFX_CAPTURE_ENABLED
-/* One texture, buffer or the window color in a replay run: how the frame first accesses it, and its last read. */
+/* One texture, buffer or the window color in a replay run: how the frame first accesses it, and the run's cached bytes of it. */
 typedef struct {
-    uint64_t mark_frame;          /* frame_sequence of its first access in a replay frame */
+    uint64_t mark_frame;          /* frame_sequence of the last replay frame that accessed it */
     nt_gfx_payload_ref_t payload; /* its bytes while cached names the object */
     uint32_t cached;              /* the handle payload holds the bytes of in this run; 0 = none */
     bool clears;                  /* that access is a pass clearing it whole */
@@ -47,8 +47,8 @@ extern nt_gfx_capture_state_t g_nt_gfx_capture;
 
 #if NT_GFX_CAPTURE_ENABLED
 void nt_gfx_backend_capture_initial_state(void);
-/* Replay-frame content reads (see Frame observation, Resource contents). */
-/* Every level into out (16-byte aligned) in nt_texture_desc_t.data layout when the read fits room: CAPTURED with the
+/* Replay-frame content reads (see render architecture, Resource contents). */
+/* Every level into out (4-byte aligned) in nt_texture_desc_t.data layout when the read fits room: CAPTURED with the
  * stored *bytes, UNSUPPORTED when this platform or driver cannot read the storage exactly, BUDGET, or LOST. */
 nt_gfx_content_status_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_format_t format, uint16_t width, uint16_t height, uint8_t levels, void *out, uint64_t room, uint32_t *bytes);
 /* False on a context loss. */

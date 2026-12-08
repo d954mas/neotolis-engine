@@ -14,7 +14,7 @@
 #include <glad/gl.h>
 
 /* Replay-frame resource contents on a real GL 3.3 context: what each read stores, when the run cache
- * answers instead, and that a replay frame leaves rendering untouched (see Frame observation, Resource contents). */
+ * answers instead, and that a replay frame leaves rendering untouched (see render architecture, Resource contents). */
 
 #if NT_GFX_CAPTURE_ENABLED
 static _Alignas(16) uint8_t s_storage[1U << 20];
@@ -75,7 +75,7 @@ static void sample_in_window_pass(nt_pipeline_t pip, nt_vertex_input_t vi, nt_te
 }
 
 /* The index of the nth CONTENT record of object (0: the window), or count. Handles of different kinds can be equal
- * numbers, and only textures, buffers and the window have contents: a buffer's handle is told apart by its kind. */
+ * numbers: a record matches by kind and handle. */
 static uint32_t content_of(const nt_gfx_capture_view_t *v, nt_gfx_object_kind_t kind, uint32_t object, uint32_t nth) {
     for (uint32_t i = 0; i < v->count; i++) {
         const nt_gfx_event_t *e = &v->events[i];
@@ -358,8 +358,8 @@ static void test_a_written_target_is_read_again(void) {
     }
 }
 
-/* Reads give the active texture unit back: the game's requests issue the calls a trace frame of them issues. */
-static void test_reads_leave_the_game_calls_unchanged(void) {
+/* Reads give the active texture unit back: the game's requests issue as many glActiveTexture calls as a trace frame. */
+static void test_reads_leave_the_game_unit_switches_unchanged(void) {
     uint8_t data[2][16];
     fill(data[0], sizeof(data[0]), 4);
     fill(data[1], sizeof(data[1]), 8);
@@ -383,7 +383,7 @@ static void test_reads_leave_the_game_calls_unchanged(void) {
     TEST_ASSERT_EQUAL_UINT32(trace, game_calls(&replay, NT_GFX_GL_glActiveTexture));
 }
 
-/* A replay frame restores the GL state its reads change and leaves the next frame's pixels as they were. */
+/* A replay frame restores the GL state its reads change and leaves its own and the next frame's pixels as they were. */
 static void test_a_replay_frame_leaves_rendering_unchanged(void) {
     uint8_t data[16];
     fill(data, sizeof(data), 40);
@@ -509,8 +509,8 @@ static void test_a_static_run_reads_and_stores_once(void) {
     TEST_ASSERT_EQUAL_UINT32(3U + 10U, texture_reads);
 }
 
-/* Every uncompressed format reads its stored bytes; a compressed one its blocks, or UNSUPPORTED when the driver
- * decompressed them. */
+/* Every uncompressed format reads its stored bytes; a compressed one its blocks; ETC2 may read UNSUPPORTED
+ * where a desktop driver decompressed it. */
 static void test_native_formats_read_stored_bytes(void) {
     const struct {
         nt_texture_format_t format;
@@ -530,7 +530,7 @@ static void test_native_formats_read_stored_bytes(void) {
         if ((format == NT_TEXTURE_FORMAT_BC7_RGBA && !caps->has_bc7) || (format == NT_TEXTURE_FORMAT_ETC2_RGBA8 && !caps->has_etc2)) {
             continue;
         }
-        const uint16_t side = k_formats[f].compressed ? 8 : 5; /* odd RGB8, RG8 and R8 rows need pack alignment 1 */
+        const uint16_t side = k_formats[f].compressed ? 8 : 5; /* 5-texel RGB8, SRGB8, RG8 and R8 rows are not 4-byte multiples */
         uint8_t data[8 * 8 * 16];
         const uint32_t bytes = (uint32_t)nt_texture_level_bytes(format, side, side);
         fill(data, bytes, (uint8_t)f);
@@ -662,7 +662,7 @@ int main(void) {
     RUN_TEST(test_a_new_texture_in_a_cached_slot_is_read);
     RUN_TEST(test_buffers_and_frame_storage_match_the_draws);
     RUN_TEST(test_a_written_target_is_read_again);
-    RUN_TEST(test_reads_leave_the_game_calls_unchanged);
+    RUN_TEST(test_reads_leave_the_game_unit_switches_unchanged);
     RUN_TEST(test_a_replay_frame_leaves_rendering_unchanged);
     RUN_TEST(test_budget_leaves_contents_out_one_by_one);
     RUN_TEST(test_reads_land_after_odd_blobs_at_any_alignment);
