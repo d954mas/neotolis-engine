@@ -14,6 +14,7 @@
 #include "graphics/nt_gfx_internal.h"
 #include "hash/nt_hash.h"
 #include "log/nt_log.h"
+#include "nt_half.h"
 #include "window/nt_window.h"
 
 #include <stdint.h>
@@ -2280,23 +2281,6 @@ static uint32_t web_read_texel_bytes(nt_texture_format_t format) {
     }
 }
 
-/* Exact for every float widened from a binary16 value (the only floats an RGBA16F read returns). */
-static uint16_t widened_half(uint32_t f) {
-    const uint32_t sign = (f >> 16) & 0x8000U;
-    const uint32_t exp = (f >> 23) & 0xFFU;
-    const uint32_t mant = f & 0x7FFFFFU;
-    if (exp == 0xFFU) {
-        return (uint16_t)(sign | 0x7C00U | (mant >> 13) | (mant != 0 && (mant >> 13) == 0 ? 1U : 0U)); /* NaN stays NaN */
-    }
-    if (exp < 103U) { /* zero: the smallest binary16 subnormal widens to exponent 103 */
-        return (uint16_t)sign;
-    }
-    if (exp >= 113U) {
-        return (uint16_t)(sign | ((exp - 112U) << 10) | (mant >> 13));
-    }
-    return (uint16_t)(sign | ((0x800000U | mant) >> (126U - exp))); /* a binary16 subnormal */
-}
-
 /* Narrows RGBA texels of the read type to the stored layout in place: the stored texel is never larger than the read one. */
 static void narrow_texels(nt_texture_format_t format, uint8_t *bytes, uint32_t texels) {
     if (format == NT_TEXTURE_FORMAT_RGB8 || format == NT_TEXTURE_FORMAT_RG8 || format == NT_TEXTURE_FORMAT_R8) {
@@ -2310,9 +2294,12 @@ static void narrow_texels(nt_texture_format_t format, uint8_t *bytes, uint32_t t
         const uint32_t comps = format == NT_TEXTURE_FORMAT_RG16UI ? 2U : 4U; /* 32-bit read components to 16-bit stored ones */
         for (uint32_t i = 0; i < texels; i++) {
             for (uint32_t c = 0; c < comps; c++) {
+                const uint8_t *read = bytes + ((size_t)i * 16U) + ((size_t)c * 4U);
                 uint32_t v = 0;
-                memcpy(&v, bytes + ((size_t)i * 16U) + ((size_t)c * 4U), sizeof(v));
-                const uint16_t narrow = format == NT_TEXTURE_FORMAT_RG16UI ? (uint16_t)v : widened_half(v);
+                float f = 0.0F;
+                memcpy(&v, read, sizeof(v));
+                memcpy(&f, read, sizeof(f));
+                const uint16_t narrow = format == NT_TEXTURE_FORMAT_RG16UI ? (uint16_t)v : nt_f32_to_f16(f); /* exact: f widened from a half */
                 memcpy(bytes + ((((size_t)i * comps) + c) * 2U), &narrow, sizeof(narrow));
             }
         }
@@ -2369,11 +2356,16 @@ nt_gfx_content_status_t nt_gfx_backend_read_texture(uint32_t slot, nt_texture_fo
     nt_gfx_gl_drain_errors();
 #if defined(NT_PLATFORM_WEB)
     const uint32_t texel = web_read_texel_bytes(format);
-    for (uint8_t level = 0; level < levels; level++) { /* the read layout, narrowed in place to the stored one */
-        need += (uint64_t)nt_texture_level_extent(width, level) * nt_texture_level_extent(height, level) * texel;
+    uint64_t stored = 0;
+    for (uint8_t level = 0; level < levels; level++) { /* each level reads at its stored offset and narrows in place */
+        const uint32_t w = nt_texture_level_extent(width, level);
+        const uint32_t h = nt_texture_level_extent(height, level);
+        const uint64_t end = stored + ((uint64_t)w * h * texel);
+        need = end > need ? end : need;
+        stored += stored_level_bytes(format, w, h);
     }
-    if (need == 0 || need > room) {
-        return need == 0 ? NT_GFX_CONTENT_UNSUPPORTED : NT_GFX_CONTENT_BUDGET;
+    if (texel == 0 || need > room) {
+        return texel == 0 ? NT_GFX_CONTENT_UNSUPPORTED : NT_GFX_CONTENT_BUDGET;
     }
     GLuint fbo = 0; /* one per read: reads are rare, and a kept one would need a life across context loss */
     NT_GL_GEN(glGenFramebuffers, 1, &fbo);

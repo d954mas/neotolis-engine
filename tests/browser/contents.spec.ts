@@ -6,6 +6,7 @@ type ContentsHooks = {
   contents_probe?: () => number;
   contents_value(index: number): number;
   contents_lost_probe?: () => number;
+  contents_budget_probe?: () => number;
 };
 
 /* Result slots of contents_probe.c: 1 = CAPTURED with exactly the expected bytes, -status otherwise
@@ -19,7 +20,7 @@ const NOT_READY = 0x80000000;
 const NO_CAPTURE = 0x40000000;
 
 /* Loads the app and polls the probe until its programs link; skips a build without capture. Page errors land in errors. */
-async function runProbe(page: Page, name: 'contents_probe' | 'contents_lost_probe', errors: string[]): Promise<number> {
+async function runProbe(page: Page, name: 'contents_probe' | 'contents_lost_probe' | 'contents_budget_probe', errors: string[]): Promise<number> {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
   await page.waitForFunction(() => {
@@ -77,5 +78,13 @@ test('a context lost before the replay frame executes reports LOST, not zeros', 
   const LOST = 5;
   expect(result & 0xff, 'the sampled texture').toBe(LOST);
   expect(result >>> 8, 'the window at its pass end').toBe(LOST);
+  expect(errors).toEqual([]);
+});
+
+test('a WebGL2 mip chain read needs room for its largest level read, not for every level read', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors: string[] = [];
+  const result = await runProbe(page, 'contents_budget_probe', errors);
+  expect(result, 'R8 64x64, seven levels: CAPTURED with the uploaded bytes (4 = BUDGET)').toBe(1);
   expect(errors).toEqual([]);
 });
