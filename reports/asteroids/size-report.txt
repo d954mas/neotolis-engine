@@ -1,5 +1,5 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: 9225db7
+# Commit: 298c00f
 
 ## WASM Section Sizes
 
@@ -13,17 +13,17 @@ Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  60 B
-Code              409238 B
+Code              409275 B
 Data              219399 B
 Custom             12987 B
 ---------------- ----------
-TOTAL             643085 B
+TOTAL             643122 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-94453 B   frame
+94503 B   frame
 31604 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27271 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
 21776 B   ui_panel
@@ -37,7 +37,7 @@ TOTAL             643085 B
  4569 B   nt_window_web_on_input
  4543 B   basist::transcode_uastc_to_etc1(basist::unpacked_uastc_block&, basist::color32 (*) [4], void*)
  4372 B   upload_glyph
- 4046 B   nt_gfx_end_frame
+ 4022 B   nt_gfx_end_frame
  4019 B   Clay__MeasureTextCached
  3917 B   basist::pack_eac(basist::eac_block&, unsigned char const*, unsigned int)
  3842 B   init_ui_styles
@@ -55,7 +55,7 @@ TOTAL             643085 B
  2404 B   select_level
 
 Total functions: 253
-Total code size: 408795 B
+Total code size: 408832 B
 
 ## Built Engine Archives
 
@@ -79,7 +79,7 @@ libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63786 B
-libnt_gfx.a               114492 B
+libnt_gfx.a               114512 B
 libnt_gfx_stub.a            6948 B
 libnt_hash.a                6038 B
 libnt_http.a               18266 B
@@ -123,7 +123,7 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2649974 B
+TOTAL (archives)         2649994 B
 
 ## Data Segments Summary
 

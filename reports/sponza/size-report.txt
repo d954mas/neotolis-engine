@@ -1,5 +1,5 @@
 # Size Report: sponza (wasm-analysis-paired)
-# Commit: 9225db7
+# Commit: 298c00f
 
 ## WASM Section Sizes
 
@@ -13,17 +13,17 @@ Memory                 7 B
 Global                 8 B
 Export                35 B
 Elem                  82 B
-Code              202848 B
+Code              202879 B
 Data              210858 B
 Custom             10348 B
 ---------------- ----------
-TOTAL             425206 B
+TOTAL             425237 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-37105 B   frame
+37136 B   frame
 31439 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27157 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
 17033 B   nt_gfx_activate_texture
@@ -55,7 +55,7 @@ TOTAL             425206 B
   770 B   __cxx_global_array_dtor
 
 Total functions: 158
-Total code size: 202586 B
+Total code size: 202617 B
 
 ## Built Engine Archives
 
@@ -79,7 +79,7 @@ libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63786 B
-libnt_gfx.a               114492 B
+libnt_gfx.a               114512 B
 libnt_gfx_stub.a            6948 B
 libnt_hash.a                6038 B
 libnt_http.a               18266 B
@@ -123,7 +123,7 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2649974 B
+TOTAL (archives)         2649994 B
 
 ## Data Segments Summary
 
