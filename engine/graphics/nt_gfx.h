@@ -801,7 +801,7 @@ typedef union {
             struct {
                 bool on;
             } toggle;
-            struct { /* INITIAL/STATE of the frontend: the frame's window framebuffer size */
+            struct { /* INITIAL/STATE of the frontend: context loss and the frame's window framebuffer size */
                 bool context_lost;
                 uint32_t width, height;
             } frontend;

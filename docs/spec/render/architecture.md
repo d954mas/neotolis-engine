@@ -986,10 +986,9 @@ begin_frame closes the open frame and at once opens the next. The host calls
 gfx use (resource and font steps included), also when nothing renders. It
 passes the window framebuffer size, `g_nt_window.fb_width/fb_height`, each at
 most 65535 (the pass command holds 16 bits). Window passes, window reads and
-the capture use that size for the whole frame; gfx does not depend on the
-window module. Work
+the capture use that size for the whole frame; gfx reads no window state. Work
 between init and the first begin_frame (init itself, pre-loop loading) is the
-first frame; teardown work after the last callback lands in a frame that
+first frame; it has no window size (0 x 0), so it reads no window pixels; teardown work after the last callback lands in a frame that
 `nt_gfx_shutdown` discards unpublished. Frames are a host contract in every
 build, independent of simulation time; app/gfx never close one implicitly.
 
@@ -1084,8 +1083,9 @@ platform logs the failure. Web logs the context attributes the engine sets and
 every nonempty browser creation-error status in order (Chromium sends the
 provider failure before `blocked`), preceded by `no WebGL2RenderingContext`
 when the JavaScript API is absent (not a hardware-support claim), `<empty>` when
-none, cut to fit one log line; native logs the GL loader failure or the GLFW
-error code and description. A
+none, cut to fit one log line. Native creates the context in `nt_window_init`,
+which also loads the GL entry points: it logs the GLFW error code and description
+or the GL loader failure and traps; gfx init asserts that GL is loaded. A
 failed recreation stays recoverable: the platform logs the cause, the frontend
 logs `context restore failed` and stays lost.
 
@@ -1579,7 +1579,7 @@ indices and links). A replay run's payload is a separate byte file the run's doc
 reference.
 
 ```text
-ntcapture 7
+ntcapture 8
 frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>
 payload series=<n> bytes=<n>[ points=<STREAM_START|EVERY_PASS>]
 counter <name>=<n>                       (one line per nonzero counter)

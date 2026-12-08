@@ -184,7 +184,7 @@ if(NOT EMSCRIPTEN)
 
     add_executable(test_nt_gfx_gpu_timing_native unit/test_nt_gfx_gpu_timing_native.c unit/test_helpers/nt_assert_trap.c)
     target_include_directories(test_nt_gfx_gpu_timing_native PRIVATE unit)
-    target_link_libraries(test_nt_gfx_gpu_timing_native PRIVATE nt_gfx nt_basisu_transcoder_stub nt_window_stub nt_log unity glad nt_meshwire_stub)
+    target_link_libraries(test_nt_gfx_gpu_timing_native PRIVATE nt_gfx nt_basisu_transcoder_stub nt_log unity glad nt_meshwire_stub)
     target_compile_definitions(test_nt_gfx_gpu_timing_native PRIVATE NT_LOG_DOMAIN="gfx_timer_test")
     nt_setup_test_target(test_nt_gfx_gpu_timing_native)
 
@@ -573,6 +573,12 @@ if(NOT EMSCRIPTEN)
     target_include_directories(test_text_renderer_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     nt_setup_test_target(test_text_renderer_native)
     set_property(TEST test_text_renderer_native APPEND PROPERTY LABELS native)
+
+    # Real-GL tests open the nt_gfx_test_frame.h frames on the real window.
+    foreach(native_frame_test test_nt_gfx_basis_native test_nt_gfx_bind_mirrors_native test_nt_gfx_contents_native test_nt_gfx_frame_storage_native
+                              test_nt_gfx_observe_native test_nt_gfx_render_target_native test_sprite_renderer_native test_text_renderer_native)
+        target_compile_definitions(${native_frame_test} PRIVATE NT_TEST_FRAME_WINDOW)
+    endforeach()
 
     # --- Post-FX blur tests ---
     add_executable(test_nt_postfx_blur unit/test_nt_postfx_blur.c unit/test_helpers/nt_assert_trap.c)

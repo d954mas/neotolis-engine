@@ -1,3 +1,4 @@
+#include <glad/gl.h>
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
@@ -303,6 +304,12 @@ void nt_window_init(void) {
     }
 
     glfwMakeContextCurrent(s_glfw_window);
+    /* The module that creates the context loads its entry points; gfx renders into it. */
+    if (!gladLoadGL(glfwGetProcAddress)) {
+        NT_LOG_ERROR("GL-load: failed requested=3.3-core");
+        glfwTerminate();
+        __builtin_trap();
+    }
 
     /* Query initial sizes via shared DPR logic (respects max_dpr) */
     sync_sizes();

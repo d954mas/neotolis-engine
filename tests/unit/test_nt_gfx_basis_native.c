@@ -1,6 +1,4 @@
 /* System headers before Unity to avoid noreturn / __declspec conflict on MSVC */
-#define NT_TEST_FRAME_WINDOW /* nt_gfx_test_frame.h opens frames on the real window */
-
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>

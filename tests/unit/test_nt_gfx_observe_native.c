@@ -1,5 +1,3 @@
-#define NT_TEST_FRAME_WINDOW /* nt_gfx_test_frame.h opens frames on the real window */
-
 #include <stdlib.h>
 
 #include "graphics/nt_gfx.h"

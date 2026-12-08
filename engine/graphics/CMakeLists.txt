@@ -46,8 +46,6 @@ else()
     )
     target_link_libraries(nt_gfx PUBLIC nt_core nt_pool nt_log_interface nt_hash nt_gfx_interface nt_basisu_transcoder_interface nt_meshwire_interface)
     target_link_libraries(nt_gfx PRIVATE glad)
-    # The native context loads GL through GLFW; the library resolves at exe link via nt_window.
-    target_include_directories(nt_gfx PRIVATE $<TARGET_PROPERTY:glfw,INTERFACE_INCLUDE_DIRECTORIES>)
     target_compile_definitions(nt_gfx PRIVATE NT_GFX_NATIVE_GL_DEBUG=$<BOOL:${NT_GFX_NATIVE_GL_DEBUG}>)
     find_package(OpenGL REQUIRED)
     target_link_libraries(nt_gfx PRIVATE OpenGL::GL)

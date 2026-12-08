@@ -2,8 +2,6 @@
  * uniform blocks allocated after the first pass, delta uploads mid-frame, and the
  * queue order of buffer and texture writes against the frame's draws. */
 
-#define NT_TEST_FRAME_WINDOW /* nt_gfx_test_frame.h opens frames on the real window */
-
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_frame.h"
 #include "test_helpers/nt_gfx_test_frame.h"

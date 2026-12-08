@@ -106,6 +106,21 @@ static void test_window_pass_takes_the_frame_window_size(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_render_target_backend_id(rt), nt_gfx_fake_last_pass_target());
     TEST_ASSERT_EQUAL_UINT16(48, nt_gfx_fake_last_pass_width());
     TEST_ASSERT_EQUAL_UINT16(16, nt_gfx_fake_last_pass_height());
+
+    nt_gfx_begin_frame(640, 360); /* a resized frame */
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
+    nt_gfx_end_pass();
+    nt_gfx_end_frame();
+    TEST_ASSERT_EQUAL_UINT16(640, nt_gfx_fake_last_pass_width());
+    TEST_ASSERT_EQUAL_UINT16(360, nt_gfx_fake_last_pass_height());
+}
+
+/* The pass command holds 16 bits, so a larger window size is a caller bug. */
+static void test_begin_frame_asserts_on_a_window_beyond_16_bits(void) {
+    nt_gfx_end_frame();
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_frame(65536U, 1U));
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_frame(1U, 65536U));
+    nt_gfx_begin_frame(65535U, 65535U);
 }
 
 static void test_color_depth_target_passes_both_backends(void) {
@@ -786,6 +801,7 @@ int main(void) {
     RUN_TEST(test_depth_only_target_passes_its_size_to_the_pass);
     RUN_TEST(test_color_depth_target_passes_both_backends);
     RUN_TEST(test_window_pass_takes_the_frame_window_size);
+    RUN_TEST(test_begin_frame_asserts_on_a_window_beyond_16_bits);
     RUN_TEST(test_half_float_color_is_accepted);
     RUN_TEST(test_make_asserts_on_attachment_misuse);
     RUN_TEST(test_make_asserts_on_texture_husk);

@@ -1,8 +1,6 @@
 /* Real-GL coverage for VI switching, isolated EBO data operations,
  * and binding preservation across rejected or failed operations. */
 
-#define NT_TEST_FRAME_WINDOW /* nt_gfx_test_frame.h opens frames on the real window */
-
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_frame.h"
 #include "graphics/nt_gfx_internal.h"
@@ -1229,9 +1227,18 @@ static void test_viewport_dedup_and_resize(void) {
     nt_gfx_set_viewport(0, 0, 4, 4);
     nt_gfx_frame_execute();
     uint32_t after_new_rect = s_gl_calls.viewport;
+    nt_gfx_set_viewport(0, 0, (int)g_nt_window.fb_width, (int)g_nt_window.fb_height);
+    nt_gfx_frame_execute();
     nt_gfx_end_pass();
+    uint32_t after_window_rect = s_gl_calls.viewport;
 
-    /* A resize reaches gfx as the next frame's window size. */
+    /* A resize reaches gfx as the next frame's window size; an unchanged size costs nothing. */
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+    begin_black_pass();
+    nt_gfx_frame_execute();
+    nt_gfx_end_pass();
+    uint32_t after_same_size = s_gl_calls.viewport;
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width + 1, g_nt_window.fb_height);
     begin_black_pass();
@@ -1244,7 +1251,9 @@ static void test_viewport_dedup_and_resize(void) {
 
     TEST_ASSERT_EQUAL_UINT32(1, after_same_rect);
     TEST_ASSERT_EQUAL_UINT32(2, after_new_rect);
-    TEST_ASSERT_EQUAL_UINT32(3, after_resize);
+    TEST_ASSERT_EQUAL_UINT32(3, after_window_rect);
+    TEST_ASSERT_EQUAL_UINT32(3, after_same_size);
+    TEST_ASSERT_EQUAL_UINT32(4, after_resize);
     TEST_ASSERT_EQUAL_INT((int)g_nt_window.fb_width + 1, viewport[2]);
     TEST_ASSERT_EQUAL_INT((int)g_nt_window.fb_height, viewport[3]);
 }

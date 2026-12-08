@@ -5,7 +5,7 @@ nt_declare_interface(nt_window)
 
 if(NOT EMSCRIPTEN)
     # glfw is the fixed native windowing dep (not a swappable nt_ module). Modules
-    # that include <GLFW/glfw3.h> (e.g. nt_gfx native ctx) get the include path from
+    # that include <GLFW/glfw3.h> (e.g. nt_clipboard native) get the include path from
     # the interface; the glfw library itself resolves at exe link via the real impl.
     target_include_directories(nt_window_interface INTERFACE
         $<TARGET_PROPERTY:glfw,INTERFACE_INCLUDE_DIRECTORIES>)
@@ -31,6 +31,8 @@ if(NOT EMSCRIPTEN)
     # PUBLIC: glfw propagates to all modules/examples that link nt_window,
     # so they never need to mention glfw themselves.
     target_link_libraries(nt_window PUBLIC glfw)
+    # The window creates the native GL context, so it also loads the GL entry points.
+    target_link_libraries(nt_window PRIVATE glad)
     target_link_libraries(nt_window PRIVATE nt_log_interface)
     target_compile_definitions(nt_window PRIVATE NT_GFX_NATIVE_GL_DEBUG=$<BOOL:${NT_GFX_NATIVE_GL_DEBUG}>)
 endif()

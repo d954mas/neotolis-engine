@@ -2,8 +2,6 @@
  * one draw_list with a plain (20 B) and a custom-attr (36 B) run, and immediate emits
  * that switch between the two materials inside one frame. */
 
-#define NT_TEST_FRAME_WINDOW /* nt_gfx_test_frame.h opens frames on the real window */
-
 #include "atlas/nt_atlas.h"
 #include "drawable_comp/nt_drawable_comp.h"
 #include "entity/nt_entity.h"

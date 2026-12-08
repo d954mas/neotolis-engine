@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <time.h>
 
-/* A native test opens its frames on the real window: it defines NT_TEST_FRAME_WINDOW before including this header.
+/* A native test opens its frames on the real window: its target defines NT_TEST_FRAME_WINDOW.
  * Fake tests have no window. */
 #ifdef NT_TEST_FRAME_WINDOW
 #include "window/nt_window.h"
