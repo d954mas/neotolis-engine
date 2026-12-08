@@ -46,6 +46,21 @@ typedef struct {
     };
 } nt_input_event_t;
 
+#if NT_INPUT_MAX_GAMEPADS
+typedef struct {
+    float axes[NT_GAMEPAD_AXIS_COUNT]; /* normalized as published: sticks -1..1, triggers 0..1 */
+    uint16_t down;                     /* nt_gamepad_button_t bits */
+} nt_gamepad_report_t;
+
+/* A platform adapter feeds every connected device on each sampling pass, keyed by a nonzero
+   connection id, and reports its removal before reusing the id. A device that finds no free slot is
+   admitted by a later feed. While focus is lost or the player gate is closed, feeds only keep the
+   connection; the first sample after both return is a baseline. */
+void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report);
+void nt_input_gamepad_remove(uint32_t device);
+void nt_input_gamepad_focus(bool focused);
+#endif
+
 /* A real device event: dropped while the player gate is closed. */
 void nt_input_feed(nt_input_event_t e);
 

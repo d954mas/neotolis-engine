@@ -120,6 +120,115 @@ static void cancel_buttons(nt_pointer_t *ptr) {
     ptr->pressure = 0.0F;
 }
 
+#if NT_INPUT_MAX_GAMEPADS
+typedef struct {
+    uint32_t device; /* 0: free; a removed device keeps the slot until its disconnect publishes */
+    bool baseline;   /* the next accepted sample sets the held state without a press */
+} gamepad_slot_t;
+
+static gamepad_slot_t s_slots[NT_INPUT_MAX_GAMEPADS];
+static bool s_gamepad_focused;
+
+static void gamepad_buttons(nt_gamepad_t *pad, uint16_t down) {
+    pad->pressed |= (uint16_t)(down & ~pad->down);
+    pad->released |= (uint16_t)(pad->down & ~down);
+    pad->down = down;
+}
+
+static void gamepad_neutral(nt_gamepad_t *pad) {
+    gamepad_buttons(pad, 0);
+    memset(pad->axes, 0, sizeof(pad->axes));
+}
+
+void nt_input_gamepad_remove(uint32_t device) {
+    NT_ASSERT(device != 0);
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        nt_gamepad_t *pad = &s_next.gamepads[i];
+        if (s_slots[i].device == device && pad->connected) {
+            gamepad_neutral(pad);
+            pad->connected = false; /* even a neutral pad publishes one disconnected frame */
+            return;
+        }
+    }
+}
+
+/* Normalized as the frame publishes it: the 14 named buttons, sticks -1..1, triggers 0..1. */
+static bool gamepad_report_valid(const nt_gamepad_report_t *report) {
+    bool valid = (report->down >> 14) == 0;
+    for (unsigned a = 0; a < NT_GAMEPAD_AXIS_COUNT; ++a) {
+        const float lo = a < NT_GAMEPAD_LEFT_TRIGGER ? -1.0F : 0.0F;
+        valid = valid && report->axes[a] >= lo && report->axes[a] <= 1.0F;
+    }
+    return valid;
+}
+
+/* The device's connected slot, else the first free one; a removed device's slot is not free until
+   its disconnect publishes. */
+static unsigned gamepad_slot_for(uint32_t device) {
+    unsigned slot = NT_INPUT_MAX_GAMEPADS;
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        if (s_slots[i].device == device && s_next.gamepads[i].connected) {
+            return i;
+        }
+        if (slot == NT_INPUT_MAX_GAMEPADS && !s_slots[i].device) {
+            slot = i;
+        }
+    }
+    return slot;
+}
+
+void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report) {
+    NT_ASSERT(device != 0 && report != NULL);
+    NT_ASSERT(gamepad_report_valid(report));
+    const unsigned slot = gamepad_slot_for(device);
+    if (slot == NT_INPUT_MAX_GAMEPADS) {
+        return; /* overflow: the adapter feeds it again later */
+    }
+    gamepad_slot_t *owner = &s_slots[slot];
+    nt_gamepad_t *pad = &s_next.gamepads[slot];
+    if (!owner->device) {
+        owner->device = device;
+        owner->baseline = false;
+    }
+    pad->connected = true;
+    pad->vid = vid;
+    pad->pid = pid;
+    if (!s_gamepad_focused || !s_player_enabled) {
+        return; /* held state waits for the baseline after the return */
+    }
+    if (owner->baseline) {
+        pad->released |= (uint16_t)(pad->down & ~report->down); /* a release is true; only a press would be stale */
+        pad->down = report->down;
+        owner->baseline = false;
+    } else {
+        gamepad_buttons(pad, report->down);
+    }
+    memcpy(pad->axes, report->axes, sizeof(pad->axes));
+}
+
+/* Focus loss releases held controls; the gate freezes them. Either way, each connection's next
+   accepted sample is a baseline. */
+static void gamepad_rebaseline(void) {
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        if (s_next.gamepads[i].connected) {
+            s_slots[i].baseline = true;
+            if (!s_gamepad_focused) {
+                gamepad_neutral(&s_next.gamepads[i]);
+            }
+        }
+    }
+}
+
+void nt_input_gamepad_focus(bool focused) {
+    if (focused != s_gamepad_focused) {
+        s_gamepad_focused = focused;
+        if (s_player_enabled) {
+            gamepad_rebaseline();
+        }
+    }
+}
+#endif
+
 /* ---- Lifecycle ---- */
 
 void nt_input_init(void) {
@@ -131,6 +240,10 @@ void nt_input_init(void) {
     s_waiting_cancel = 0U;
     s_char_read = 0;
     s_player_enabled = true;
+#if NT_INPUT_MAX_GAMEPADS
+    memset(s_slots, 0, sizeof(s_slots));
+    s_gamepad_focused = true;
+#endif
 }
 
 void nt_input_shutdown(void) { nt_input_init(); }
@@ -168,6 +281,18 @@ static void primary_update(void) {
 void nt_input_poll(void) {
     primary_update();
     g_nt_input = s_next;
+#if NT_INPUT_MAX_GAMEPADS
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        nt_gamepad_t *pad = &s_next.gamepads[i];
+        pad->pressed = 0;
+        pad->released = 0;
+        if (s_slots[i].device && !pad->connected) { /* the disconnect just published: free the slot */
+            s_slots[i].device = 0;
+            pad->vid = 0;
+            pad->pid = 0;
+        }
+    }
+#endif
     s_char_read = 0;
 
     /* Edges, deltas and text are per frame; a released pointer was published once and is gone now. */
@@ -389,4 +514,11 @@ void nt_input_feed(nt_input_event_t e) {
 
 void nt_input_inject(nt_input_event_t e) { apply(&e); }
 
-void nt_input_set_player_enabled(bool enabled) { s_player_enabled = enabled; }
+void nt_input_set_player_enabled(bool enabled) {
+#if NT_INPUT_MAX_GAMEPADS
+    if (enabled && !s_player_enabled) {
+        gamepad_rebaseline();
+    }
+#endif
+    s_player_enabled = enabled;
+}

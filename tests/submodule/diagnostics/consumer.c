@@ -25,6 +25,11 @@ _Static_assert(NT_UI_TIMING_ENABLED == NT426_EXPECT_UI_TIMING, "UI timing config
 #if defined(NT426_CHECK_UI_STUB)
 _Static_assert(NT_UI_DEBUG_TOOLS == 1, "UI stub keeps its existing probe contract");
 #endif
+#elif defined(NT426_CHECK_INPUT)
+#include "input/nt_input.h"
+#elif defined(NT426_CHECK_UI_RICH)
+#include "ui/nt_ui.h"
+#include "ui/nt_ui_rich_text.h"
 #elif defined(NT426_CHECK_RESOURCE)
 #include "resource/nt_resource.h"
 _Static_assert(NT_RESOURCE_TIMING_ENABLED == NT426_EXPECT_RESOURCE_TIMING, "resource timing configuration");
@@ -40,4 +45,8 @@ _Static_assert(NT_METRICS_ENABLED == NT426_EXPECT_METRICS, "metrics target confi
 _Static_assert(NT_LOG_RING_ENABLED == NT426_EXPECT_LOG_RING, "ring target configuration");
 #else
 #error "Select a diagnostics consumer"
+#endif
+
+#if defined(NT426_CHECK_INPUT) || defined(NT426_CHECK_UI) || defined(NT426_CHECK_UI_STUB) || defined(NT426_CHECK_UI_RICH)
+_Static_assert(NT_INPUT_MAX_GAMEPADS == NT426_EXPECT_MAX_GAMEPADS, "public input layout configuration");
 #endif

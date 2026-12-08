@@ -16,13 +16,57 @@ change (another monitor, browser zoom) maps input from the next frame. A GLFW ca
 `nt_input_poll` publishes that state for the frame and starts the next one, so the state the game
 reads changes only at the poll. Edges accumulate: a press and a release between two polls are both
 readable. `g_nt_input` is the whole published frame (pointers, primary, key state, the frame's
-typed characters); it and the query functions are read-only for their consumers.
+typed characters and optional gamepad slots); it and the query functions are read-only for their consumers.
 
 A focus loss is applied in that order: it releases all held input (while the bot drives, the gate
 drops it and the bot's input stays), and events after it apply after it. A release and a new press
 of one key in one frame therefore read pressed and released together, like any fast press and
 release inside one frame. On web a focus loss is a blur of the canvas or of the window: a browser
 may keep the canvas focused across an app or tab switch.
+
+## Gamepads
+
+Set `NT_INPUT_MAX_GAMEPADS` (0–32, default 0) when configuring the engine to read
+`g_nt_input.gamepads` after the usual input poll. For example, `-DNT_INPUT_MAX_GAMEPADS=4`
+publishes slots 0–3; 0 builds no gamepad code. Physical input requires a platform adapter
+(Windows, Web). Gamepads coexist with keys, pointers and text. Each slot has a connection flag,
+VID/PID (0/0 when unknown), six float axes and three 14-bit button masks. For example:
+
+```c
+const nt_gamepad_t *pad = &g_nt_input.gamepads[player_slot];
+bool jumped = (pad->pressed & NT_GAMEPAD_SOUTH) != 0;
+float aim_y = pad->axes[NT_GAMEPAD_RIGHT_Y];
+```
+
+South/east/west/north name positions, independent of the controller's labels.
+Both shoulders, back/start, both stick clicks and the four d-pad directions are
+digital. Sticks range from −1 to +1, right/down positive. Triggers range from 0
+to 1. The game chooses its deadzone, response curve and digital trigger threshold.
+
+The adapter feeds every connected device on each sampling pass with a normalized sample; values
+outside these ranges assert. The input core compares each sample with the previous accepted one.
+A first connection with a button held sets both `down` and `pressed`. A press and release
+observed between two publications set both edges; repeated held samples leave the edges clear.
+Motion wholly between hardware samples may go unobserved. Edges clear after each input poll; the
+last axes and held mask persist.
+
+Slots identify connections for their lifetime. Two identical devices have independent slots.
+The adapter reports a removal before reusing a connection id. Removing a device publishes one
+disconnected frame with its VID/PID, zero axes and a release for every held button. Its slot
+becomes available after this publication even if it held no buttons. Other devices keep their
+slots. A device that finds every slot taken is ignored; the adapter keeps feeding it, and it is
+admitted, as a new connection, once a slot opens.
+
+Loss of gameplay focus keeps the connection, releases held controls once and zeros the axes.
+Closing the player gate (a bot drives the host) keeps the published pad state as it is.
+Connections still come and go during either. When both focus and the gate are back, each
+connection's first sample is a baseline: it sets `down` and the axes, publishes a release for a
+button let go in the meantime, and never a press. A device that the adapter first reports after
+the return is a new connection, so a button held on it reads pressed; a blur and refocus inside
+one frame publish the blur's `released` together with the baseline's `down`.
+
+On Win64 and wasm32, the frame without gamepads is 820 bytes; each slot adds 36 bytes to it
+(964 bytes with four slots). The core keeps 8 bytes per slot for bookkeeping.
 
 ## Cursor modes
 
