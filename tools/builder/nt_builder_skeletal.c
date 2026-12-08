@@ -235,8 +235,9 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
     NT_BUILD_ASSERT(clip->sample_count >= 1 && "clip needs at least one sample");
     /* The header stores a float; a duration the float cannot hold would move
      * the grid the samples were taken on. */
-    const float duration = (float)clip->duration;
-    NT_BUILD_ASSERT(nt_builder_finite(duration) && duration >= 0.0F && (double)duration == clip->duration && "duration must be finite, non-negative and exactly representable as float");
+    const float raw_duration = (float)clip->duration;
+    NT_BUILD_ASSERT(nt_builder_finite(raw_duration) && raw_duration >= 0.0F && (double)raw_duration == clip->duration && "duration must be finite, non-negative and exactly representable as float");
+    const float duration = (raw_duration == 0.0F) ? 0.0F : raw_duration;
     NT_BUILD_ASSERT(nt_builder_finite(clip->r_joints) && clip->r_joints >= 0.0F && nt_builder_finite(clip->r_root) && clip->r_root >= 0.0F && nt_builder_finite(clip->s_max) && clip->s_max >= 0.0F &&
                     "clip bounds must be finite and non-negative");
     NT_BUILD_ASSERT((clip->n_t == 0 || clip->t_joint) && (clip->n_q == 0 || clip->q_joint) && (clip->n_s == 0 || clip->s_joint) && "a joint table is NULL while its row count is not");
@@ -303,20 +304,26 @@ void nt_builder_encode_clip(const nt_skeletal_clip_t *clip, uint32_t q_bits, uin
     w = clip_encode_ranges(clip, clip->n_s, stride, ((size_t)3U * clip->n_t) + ((size_t)4U * clip->n_q), s_range, w);
     w = clip_encode_quats(clip, q_bits, stride, w);
     if (has_root) {
-        /* Write canonical +0.0F bits for R(0) = I so -0.0F from callers cannot alter the pack hash. */
-        const nt_skeletal_rigid_t canonical_r0 = {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
-        memcpy(w, &canonical_r0, sizeof(canonical_r0));
-        w += sizeof(canonical_r0);
-        if (clip->sample_count > 1U) {
-            const size_t rest_bytes = (size_t)(clip->sample_count - 1U) * sizeof(nt_skeletal_rigid_t);
-            memcpy(w, &clip->root_samples[1], rest_bytes);
-            w += rest_bytes;
+        /* Canonicalize -0.0F -> +0.0F across root_samples so direct encode_clip callers get deterministic pack hashes. */
+        for (uint32_t i = 0; i < clip->sample_count; ++i) {
+            nt_skeletal_rigid_t r = clip->root_samples[i];
+            for (int c = 0; c < 3; ++c) {
+                r.t[c] = (r.t[c] == 0.0F) ? 0.0F : r.t[c];
+            }
+            for (int c = 0; c < 4; ++c) {
+                r.q[c] = (r.q[c] == 0.0F) ? 0.0F : r.q[c];
+            }
+            memcpy(w, &r, sizeof(r));
+            w += sizeof(r);
         }
     }
-    if (clip->event_count != 0) {
-        const size_t event_bytes = (size_t)clip->event_count * sizeof(nt_skeletal_event_t);
-        memcpy(w, clip->events, event_bytes);
-        w += event_bytes;
+    for (uint32_t i = 0; i < clip->event_count; ++i) {
+        const nt_skeletal_event_t ev = {
+            .time = (clip->events[i].time == 0.0F) ? 0.0F : clip->events[i].time,
+            .id = clip->events[i].id,
+        };
+        memcpy(w, &ev, sizeof(ev));
+        w += sizeof(ev);
     }
     if (clip->n_t != 0) {
         memcpy(w, clip->t_joint, (size_t)clip->n_t * sizeof(uint16_t));

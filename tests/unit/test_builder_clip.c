@@ -1288,13 +1288,13 @@ void test_root_extraction_kaykit_dodge_aim_and_events(void) {
         {.time = 0.20F, .name = tie_b},
     };
     const nt_builder_clip_opts_t dodge_opts = {
-        .root_extract = NT_SKELETAL_ROOT_XZ,
+        .root_extract = NT_BUILDER_ROOT_XZ,
         .events = dodge_events,
         .event_count = 4U,
     };
-    const nt_builder_clip_opts_t aim_opts = {.root_extract = NT_SKELETAL_ROOT_YAW};
-    const nt_builder_clip_opts_t aim_rot_opts = {.root_extract = NT_SKELETAL_ROOT_XYZ | NT_SKELETAL_ROOT_ROT};
-    const nt_builder_clip_opts_t run_opts = {.root_extract = NT_SKELETAL_ROOT_XZ};
+    const nt_builder_clip_opts_t aim_opts = {.root_extract = NT_BUILDER_ROOT_YAW};
+    const nt_builder_clip_opts_t aim_rot_opts = {.root_extract = NT_BUILDER_ROOT_XYZ | NT_BUILDER_ROOT_ROT};
+    const nt_builder_clip_opts_t run_opts = {.root_extract = NT_BUILDER_ROOT_XZ};
 
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
@@ -1378,7 +1378,9 @@ void test_root_extraction_kaykit_dodge_aim_and_events(void) {
             nt_skeletal_mat34_t recon;
             nt_skeletal_mat34_mul(&rm_m, &g_ext[j], &recon);
             for (int r = 0; r < 3; ++r) {
-                assert_close((double)g_ret[j].r[r][3], (double)recon.r[r][3], 1e-3);
+                for (int c = 0; c < 4; ++c) {
+                    assert_close((double)g_ret[j].r[r][c], (double)recon.r[r][c], 1e-3);
+                }
             }
         }
     }
@@ -1431,8 +1433,8 @@ void test_root_extraction_cesiumman_z_up_and_offset_origin(void) {
     nt_builder_import_rig(&cm_scene, 0, &cm_rig);
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
-    const nt_builder_clip_opts_t yaw_opts = {.root_extract = NT_SKELETAL_ROOT_XZ | NT_SKELETAL_ROOT_YAW};
-    const nt_builder_clip_opts_t rot_opts = {.root_extract = NT_SKELETAL_ROOT_XYZ | NT_SKELETAL_ROOT_ROT};
+    const nt_builder_clip_opts_t yaw_opts = {.root_extract = NT_BUILDER_ROOT_XZ | NT_BUILDER_ROOT_YAW};
+    const nt_builder_clip_opts_t rot_opts = {.root_extract = NT_BUILDER_ROOT_XYZ | NT_BUILDER_ROOT_ROT};
     nt_builder_clip_report_t rep_yaw = {0};
     nt_builder_clip_report_t rep_rot = {0};
     nt_builder_add_scene_clip(ctx, &cm_scene, NULL, &cm_rig, 24.0F, KHRONOS_Q_BITS, "cm/yaw", &yaw_opts, &rep_yaw);
@@ -1454,7 +1456,7 @@ void test_root_extraction_cesiumman_z_up_and_offset_origin(void) {
     nt_builder_import_rig(&fx_scene, 0, &fx_rig);
     (void)remove(PACK_PATH);
     ctx = nt_builder_start_pack(PACK_PATH);
-    const nt_builder_clip_opts_t xyz_opts = {.root_extract = NT_SKELETAL_ROOT_XYZ};
+    const nt_builder_clip_opts_t xyz_opts = {.root_extract = NT_BUILDER_ROOT_XYZ};
     nt_builder_clip_report_t rep_ret = {0};
     nt_builder_clip_report_t rep_xyz = {0};
     nt_builder_add_scene_clip(ctx, &fx_scene, "Clip", &fx_rig, FPS, Q_BITS, "fx/ret", NULL, &rep_ret);
@@ -1485,7 +1487,7 @@ void test_root_extraction_and_events_reject_invalid_opts(void) {
 
     const nt_builder_clip_opts_t bad_bits = {.root_extract = 1U << 7};
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &bad_bits, &report), "unknown flags");
-    const nt_builder_clip_opts_t both_rot = {.root_extract = NT_SKELETAL_ROOT_YAW | NT_SKELETAL_ROOT_ROT};
+    const nt_builder_clip_opts_t both_rot = {.root_extract = NT_BUILDER_ROOT_YAW | NT_BUILDER_ROOT_ROT};
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &both_rot, &report), "mutually exclusive");
     const nt_builder_clip_opts_t null_ev = {.events = NULL, .event_count = 1U};
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &rig, FPS, Q_BITS, CLIP_ID, &null_ev, &report), "events array is NULL");
@@ -1512,7 +1514,7 @@ void test_root_extraction_and_events_reject_invalid_opts(void) {
     uint16_t multi_sub[4] = {1U, 2U, 3U, 4U};
     nt_builder_rig_t multi_rig = rig;
     multi_rig.skeleton.subtree_end = multi_sub;
-    const nt_builder_clip_opts_t xz = {.root_extract = NT_SKELETAL_ROOT_XZ};
+    const nt_builder_clip_opts_t xz = {.root_extract = NT_BUILDER_ROOT_XZ};
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &scene, "Clip", &multi_rig, FPS, Q_BITS, CLIP_ID, &xz, &report), "single-root rig");
 
     nt_builder_free_pack(ctx);
@@ -1616,9 +1618,9 @@ void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
 
     (void)remove(PACK_PATH);
     NtBuilderContext *ctx = nt_builder_start_pack(PACK_PATH);
-    const nt_builder_clip_opts_t tx_opts = {.root_extract = NT_SKELETAL_ROOT_TX};
-    const nt_builder_clip_opts_t rot_opts = {.root_extract = NT_SKELETAL_ROOT_ROT};
-    const nt_builder_clip_opts_t yaw_opts = {.root_extract = NT_SKELETAL_ROOT_YAW};
+    const nt_builder_clip_opts_t tx_opts = {.root_extract = NT_BUILDER_ROOT_TX};
+    const nt_builder_clip_opts_t rot_opts = {.root_extract = NT_BUILDER_ROOT_ROT};
+    const nt_builder_clip_opts_t yaw_opts = {.root_extract = NT_BUILDER_ROOT_YAW};
     nt_builder_clip_report_t rep_tx = {0};
     nt_builder_clip_report_t rep_rot = {0};
     nt_builder_clip_report_t rep_yaw = {0};
@@ -1627,10 +1629,16 @@ void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
     nt_builder_add_scene_clip(ctx, &clip_scene, "ConstRot", &rig, 30.0F, Q_BITS, "const/rot", &rot_opts, &rep_rot);
     nt_builder_add_scene_clip(ctx, &clip_scene, "PureYaw", &rig, 30.0F, Q_BITS, "const/yaw", &yaw_opts, &rep_yaw);
     nt_builder_add_scene_clip(ctx, &clip_scene, "ConstCubicTX", &rig, 30.0F, Q_BITS, "const/cubic_tx", &tx_opts, &rep_cubic);
-    /* 180-deg X flip has y^2 + w^2 == 0 -> YAW extraction rejects as singular. */
-    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(ctx, &clip_scene, "FlipX180", &rig, 30.0F, Q_BITS, "const/flip", &yaw_opts, &rep_yaw), "singular");
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
     nt_builder_free_pack(ctx);
+
+    /* 180-deg X flip has y^2 + w^2 == 0 -> YAW extraction rejects as singular on a fresh ctx. */
+    const char *const bad_pack = TMP_DIR "/test_builder_clip_flip_bad.ntpack";
+    (void)remove(bad_pack);
+    NtBuilderContext *bad_ctx = nt_builder_start_pack(bad_pack);
+    EXPECT_BUILD_ASSERT_MATCH(nt_builder_add_scene_clip(bad_ctx, &clip_scene, "FlipX180", &rig, 30.0F, Q_BITS, "const/flip", &yaw_opts, &rep_yaw), "singular");
+    nt_builder_free_pack(bad_ctx);
+    (void)remove(bad_pack);
 
     uint32_t sz_tx = 0;
     uint32_t sz_rot = 0;
@@ -1662,20 +1670,23 @@ void test_root_extraction_constant_linear_folds_and_tx_preserves_rest_q(void) {
     nt_skeletal_clip_decode(buf_yaw, dec_yaw, (size_t)nt_anm_decoded_size(&h_yaw), &v_yaw);
     nt_skeletal_clip_decode(buf_cubic, dec_cubic, (size_t)nt_anm_decoded_size(&h_cubic), &v_cubic);
 
-    /* Constant LINEAR translation (x=10 at 0 and 1 s, 30 fps) folds completely: no root curve. */
+    /* Constant LINEAR translation (x=10 at 0 and 1 s, 30 fps) folds completely: no root curve, re-origined at P_0=(10,0,0). */
     TEST_ASSERT_NULL(v_tx.root_samples);
     TEST_ASSERT_EQUAL_UINT32(1U, v_tx.sample_count);
+    ASSERT_F32(10.0F, rep_tx.root_origin_t[0]);
+    ASSERT_F32(0.0F, v_tx.base[0].t[0]);
     TEST_ASSERT_EQUAL_MEMORY(rest_copy[0].q, v_tx.base[0].q, 4U * sizeof(float));
 
     /* Constant CUBICSPLINE translation (x=10, zero tangents, 30 fps) folds completely: no root curve. */
     TEST_ASSERT_NULL(v_cubic.root_samples);
     TEST_ASSERT_EQUAL_UINT32(1U, v_cubic.sample_count);
+    ASSERT_F32(10.0F, rep_cubic.root_origin_t[0]);
 
     /* Constant antipodal LINEAR rotation (q and -q at 0 and 1 s, 30 fps) folds completely. */
     TEST_ASSERT_NULL(v_rot.root_samples);
     TEST_ASSERT_EQUAL_UINT32(1U, v_rot.sample_count);
 
-    /* Pure Y-axis rotation under NT_SKELETAL_ROOT_YAW extracts into root_samples and folds residual Q completely (n_q == 0). */
+    /* Pure Y-axis rotation under NT_BUILDER_ROOT_YAW extracts into root_samples and folds residual Q completely (n_q == 0). */
     TEST_ASSERT_NOT_NULL(v_yaw.root_samples);
     TEST_ASSERT_EQUAL_UINT32(31U, v_yaw.sample_count);
     TEST_ASSERT_EQUAL_UINT16(0U, v_yaw.n_q);

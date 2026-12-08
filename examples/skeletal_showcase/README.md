@@ -401,11 +401,11 @@ event traversal (`nt_skeletal_events_begin` / `nt_skeletal_events_next`) over
 both CPU and baked-bank rendering paths:
 
 - `Knight Dodge (XZ)`: compares `Dodge_Backward` extracted with
-  `NT_SKELETAL_ROOT_XZ` against the retained clip (`Extracted root (XZ)` toggle),
+  `NT_BUILDER_ROOT_XZ` against the retained clip (`Extracted root (XZ)` toggle),
   with events at `0.000 s` (`seam`), `0.033 s` (`launch`), `0.200 s` (`apex`),
   and `0.400 s` (`land`).
 - `Knight Aim (YAW)`: plays `2H_Ranged_Aiming` extracted with
-  `NT_SKELETAL_ROOT_YAW` (non-identity net cycle yaw `C.q != I`) and events at
+  `NT_BUILDER_ROOT_YAW` (non-identity net cycle yaw `C.q != I`) and events at
   `0.000 s` (`seam`), `0.400 s` (`aim_turn`), and `1.200 s` (`aim_hold`).
 - `Humanoid Curved (XZ+YAW)`: procedural curved walk on the `Humanoid` rig with
   simultaneous `XZ | YAW` root arc (`45°`, radius `2.4 m` per cycle, looping a

@@ -125,6 +125,9 @@ def main():
                 "nt_skeletal_events_next",
             }
             assert not (motion_api & names), (target, sorted(motion_api & names))
+            map_path = build / "skeletal/out" / f"{target}.map"
+            assert map_path.exists(), f"missing linker map: {map_path}"
+            assert "nt_skeletal_motion.c.o" not in map_path.read_text(encoding="utf-8"), (target, "pulled nt_skeletal_motion.c.o")
             if target == "skeletal_none":
                 assert "nt_mesh_renderer_draw_list" in names, "positive control missing from skeletal_none"
                 forbidden = [n for n in names if n.startswith(("nt_skeletal", "nt_skin_", "nt_skinned_")) or n == "nt_mesh_renderer_draw_skinned"]
@@ -264,6 +267,7 @@ def main():
         s.startswith(("nt_skeletal_bank_", "nt_skeletal_assets_", "nt_resource_", "nt_skeletal_", "nt_skin_palette_", "nt_hash")) or s in bank_forbidden_libm
         for s in gpu_refs
     ), gpu_refs
+    assert not (assets_refs & skel_defs_by_member["nt_skeletal_motion"]), sorted(assets_refs & skel_defs_by_member["nt_skeletal_motion"])
     assert not any(
         s == "g_nt_gfx" or s.startswith(("nt_gfx_", "nt_log_", "nt_skeletal_gpu_", "nt_skeletal_bank_"))
         for s in assets_refs

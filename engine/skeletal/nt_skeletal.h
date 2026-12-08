@@ -224,7 +224,7 @@ typedef struct {
 
 /* Authored clip event on [0, duration], sorted ascending by time. */
 typedef struct {
-    float time;  /* seconds in [0, duration] */
+    float time;  /* seconds in [0, duration]; procedural clips must satisfy (double)time <= duration */
     uint32_t id; /* nt_hash32_str(name) */
 } nt_skeletal_event_t;
 
@@ -346,7 +346,7 @@ typedef struct {
     double prev;     /* [0, duration] ([0, duration) when looping && duration > 0) */
     double cur;      /* [0, duration] ([0, duration) when looping && duration > 0) */
     double duration; /* seconds, >= 0 */
-    int64_t cycles;  /* signed cycle crossings k (0 when !looping or duration == 0) */
+    int32_t cycles;  /* signed cycle crossings k (0 when !looping or duration == 0; |k| < 2^26) */
     bool looping;
 } nt_skeletal_time_span_t;
 
@@ -369,10 +369,10 @@ nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, d
 
 /* Evaluates R(time) over samples[0..sample_count) on [0, duration] with exact
  * copies at grid samples and T lerp + shortest-path Q nlerp between them.
- * Returns identity immediately when samples == NULL (ignoring sample_count, so
- * callers may pass clip->root_samples and clip->sample_count directly);
- * otherwise asserts sample_count >= 2, finite duration > 0, finite inv_step,
- * and time in [0, duration]. */
+ * Asserts finite duration >= 0 and time in [0, duration], then returns identity
+ * immediately when samples == NULL (ignoring sample_count, so callers may pass
+ * clip->root_samples and clip->sample_count directly); otherwise asserts
+ * sample_count >= 2, duration > 0, and finite inv_step. */
 nt_skeletal_rigid_t nt_skeletal_root_motion_sample(const nt_skeletal_rigid_t *samples, uint32_t sample_count, double duration, double time);
 
 /* Local-frame SE(3) root-motion delta over span: inverse(R(prev)) * C^k * R(cur),
@@ -382,30 +382,25 @@ nt_skeletal_rigid_t nt_skeletal_root_motion_sample(const nt_skeletal_rigid_t *sa
  * span->duration > 0, and finite inv_step. */
 nt_skeletal_rigid_t nt_skeletal_root_motion_delta(const nt_skeletal_rigid_t *samples, uint32_t sample_count, const nt_skeletal_time_span_t *span);
 
-/* One crossed event yielded by nt_skeletal_events_next. */
+/* One crossed event yielded by nt_skeletal_events_next. Unwrapped timestamp if
+ * needed is (double)hit.cycle * span.duration + (double)events[hit.index].time. */
 typedef struct {
     uint32_t id;
-    uint32_t index;        /* index into the source events[] array */
-    int64_t cycle;         /* unwrapped cycle where this event fired */
-    double unwrapped_time; /* cycle * duration + (double)events[index].time */
+    uint32_t index; /* index into the source events[] array */
+    int32_t cycle;  /* unwrapped cycle where this event fired */
 } nt_skeletal_event_hit_t;
 
-/* Stack-allocated pull iterator over a sorted event array (48 bytes).
+/* Stack-allocated pull iterator over a sorted event array.
  * Borrows `events` for the lifetime of iteration; caller frees nothing. */
 typedef struct {
-    double duration;
-    int64_t cycle;
-    int64_t end_cycle;
     const nt_skeletal_event_t *events;
     uint32_t event_count;
+    int32_t cycle;
+    int32_t end_cycle;
     uint32_t cursor;    /* forward: next idx in [0, N); reverse: 1 + next idx in (0, N] */
     uint32_t end_index; /* exclusive stop index at end_cycle */
     int8_t dir;         /* +1 forward, -1 reverse, 0 done */
 } nt_skeletal_event_iter_t;
-
-#ifndef __cplusplus
-_Static_assert(sizeof(nt_skeletal_event_iter_t) == 48, "nt_skeletal_event_iter_t stays 48 bytes");
-#endif
 
 /* Begins traversing sorted events across span: forward (prev, cur], reverse
  * [cur, prev) on the unwrapped timeline u = cycle * duration + time. Every

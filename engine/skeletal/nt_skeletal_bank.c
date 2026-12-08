@@ -118,7 +118,6 @@ void nt_skeletal_bank_bake(nt_skeletal_bank_t *bank, const nt_skeletal_bank_desc
     /* Allocate and populate the bank-owned clip table after all preconditions pass. */
     nt_skeletal_bank_clip_t *new_clips = (nt_skeletal_bank_clip_t *)calloc(desc->clip_count, sizeof(*new_clips));
     NT_ASSERT(new_clips != NULL && "skeletal_bank: clip table allocation failed");
-
     uint32_t frame_cursor = 0U;
     for (uint32_t c = 0U; c < desc->clip_count; ++c) {
         const nt_skeletal_clip_t *clip = desc->clips[c];

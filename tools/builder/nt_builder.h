@@ -670,14 +670,14 @@ typedef struct {
  * Build-time policy only (runtime reads only whether a root curve exists).
  * YAW and ROT are mutually exclusive. */
 enum {
-    NT_SKELETAL_ROOT_NONE = 0U,
-    NT_SKELETAL_ROOT_TX = 1U << 0,
-    NT_SKELETAL_ROOT_TY = 1U << 1,
-    NT_SKELETAL_ROOT_TZ = 1U << 2,
-    NT_SKELETAL_ROOT_YAW = 1U << 3,
-    NT_SKELETAL_ROOT_ROT = 1U << 4,
-    NT_SKELETAL_ROOT_XZ = NT_SKELETAL_ROOT_TX | NT_SKELETAL_ROOT_TZ,
-    NT_SKELETAL_ROOT_XYZ = NT_SKELETAL_ROOT_TX | NT_SKELETAL_ROOT_TY | NT_SKELETAL_ROOT_TZ,
+    NT_BUILDER_ROOT_NONE = 0U,
+    NT_BUILDER_ROOT_TX = 1U << 0,
+    NT_BUILDER_ROOT_TY = 1U << 1,
+    NT_BUILDER_ROOT_TZ = 1U << 2,
+    NT_BUILDER_ROOT_YAW = 1U << 3,
+    NT_BUILDER_ROOT_ROT = 1U << 4,
+    NT_BUILDER_ROOT_XZ = NT_BUILDER_ROOT_TX | NT_BUILDER_ROOT_TZ,
+    NT_BUILDER_ROOT_XYZ = NT_BUILDER_ROOT_TX | NT_BUILDER_ROOT_TY | NT_BUILDER_ROOT_TZ,
 };
 
 /* One authored event attached to a clip at build time. */
@@ -688,7 +688,7 @@ typedef struct {
 
 /* Optional per-clip import policy (NULL = retain root motion in pose, 0 events). */
 typedef struct {
-    uint32_t root_extract; /* NT_SKELETAL_ROOT_* bitmask; YAW and ROT mutually exclusive */
+    uint32_t root_extract; /* NT_BUILDER_ROOT_* bitmask; YAW and ROT mutually exclusive */
     const nt_builder_clip_event_t *events;
     uint32_t event_count; /* <= UINT16_MAX */
 } nt_builder_clip_opts_t;

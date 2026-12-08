@@ -528,17 +528,9 @@ nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, d
     const double prev = (time == 0.0 || (looping && time == duration)) ? 0.0 : time;
 
     if (looping) {
-        if (delta == 0.0) {
-            out.prev = prev;
-            out.cur = prev;
-            out.duration = duration;
-            out.cycles = 0;
-            out.looping = true;
-            return out;
-        }
         const double next = prev + delta;
         double cur = 0.0;
-        int64_t k = 0;
+        int32_t k = 0;
         if (next >= 0.0 && next < duration) {
             cur = (next == 0.0) ? 0.0 : next;
             k = 0;
@@ -556,20 +548,24 @@ nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, d
                 k = -1;
             }
         } else {
-            const double cycles_d = next / duration;
+            /* Scale by 2^-32 for extreme durations so 134217729.0 * d and k * d never overflow. */
+            const double scale = (duration > 1e299) ? 0x1p-32 : 1.0;
+            const double inv_scale = (duration > 1e299) ? 0x1p32 : 1.0;
+            const double d_s = duration * scale;
+            const double next_s = nt_skeletal_finite(next) ? (next * scale) : ((prev * scale) + (delta * scale));
+            const double cycles_d = next_s / d_s;
             /* |cycles| < 2^26 guarantees k fits in 26 bits so the Veltkamp split
-             * computes k * duration exactly using only native floor (no fmod). */
+             * computes k * d_s exactly without libm floor/fmod. */
             NT_ASSERT(cycles_d > -67108864.0 && cycles_d < 67108864.0);
-            const double k_d = floor(cycles_d);
-            k = (int64_t)k_d;
-            if (duration <= 1e299) {
-                const double split = 134217729.0 * duration;
-                const double d_hi = split - (split - duration);
-                const double d_lo = duration - d_hi;
-                cur = (next - (k_d * d_hi)) - (k_d * d_lo);
-            } else {
-                cur = next - (k_d * duration);
+            k = (int32_t)cycles_d;
+            if ((double)k > cycles_d) {
+                k -= 1;
             }
+            const double k_d = (double)k;
+            const double split = 134217729.0 * d_s;
+            const double d_hi = split - (split - d_s);
+            const double d_lo = d_s - d_hi;
+            cur = ((next_s - (k_d * d_hi)) - (k_d * d_lo)) * inv_scale;
             if (cur < 0.0) {
                 cur += duration;
                 k -= 1;
@@ -580,10 +576,8 @@ nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, d
             } else if (cur >= duration) {
                 cur -= duration;
                 k += 1;
-                if (cur < 0.0) {
-                    cur = 0.0;
-                }
             }
+            NT_ASSERT(k > -67108864 && k < 67108864);
             if (cur == 0.0) {
                 cur = 0.0;
             }

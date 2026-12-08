@@ -191,12 +191,12 @@ static const nt_builder_clip_event_t k_dodge_events[] = {
     {.time = 0.40F, .name = "land"},
 };
 static const nt_builder_clip_opts_t k_dodge_retained_opts = {
-    .root_extract = NT_SKELETAL_ROOT_NONE,
+    .root_extract = NT_BUILDER_ROOT_NONE,
     .events = k_dodge_events,
     .event_count = (uint32_t)(sizeof k_dodge_events / sizeof k_dodge_events[0]),
 };
 static const nt_builder_clip_opts_t k_dodge_extracted_opts = {
-    .root_extract = NT_SKELETAL_ROOT_XZ,
+    .root_extract = NT_BUILDER_ROOT_XZ,
     .events = k_dodge_events,
     .event_count = (uint32_t)(sizeof k_dodge_events / sizeof k_dodge_events[0]),
 };
@@ -206,7 +206,7 @@ static const nt_builder_clip_event_t k_aim_events[] = {
     {.time = 1.20F, .name = "aim_hold"},
 };
 static const nt_builder_clip_opts_t k_aim_yaw_opts = {
-    .root_extract = NT_SKELETAL_ROOT_YAW,
+    .root_extract = NT_BUILDER_ROOT_YAW,
     .events = k_aim_events,
     .event_count = (uint32_t)(sizeof k_aim_events / sizeof k_aim_events[0]),
 };

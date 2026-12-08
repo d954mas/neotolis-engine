@@ -481,9 +481,9 @@ typedef enum {
 #define RM_TRAIL_CAP 128U
 
 typedef struct {
-    uint32_t id;
-    int64_t cycle;
+    int32_t cycle;
     double unwrapped;
+    char label[16];
 } rm_event_log_entry_t;
 
 typedef struct {
@@ -500,10 +500,11 @@ typedef struct {
     float speed;
     double time;
     double duration;
-    int64_t last_cycles;
+    int32_t last_cycles;
     nt_skeletal_rigid_t world;
     nt_skeletal_rigid_t last_delta;
     float trail[RM_TRAIL_CAP][3];
+    uint32_t trail_head;
     uint32_t trail_count;
     rm_event_log_entry_t log[RM_EVENT_LOG_CAP];
     uint32_t log_head;
@@ -4427,6 +4428,7 @@ static void rm_reset_transform(void) {
     s_rm_scene.trail[0][0] = 0.0F;
     s_rm_scene.trail[0][1] = 0.03F;
     s_rm_scene.trail[0][2] = 0.0F;
+    s_rm_scene.trail_head = 1U;
     s_rm_scene.trail_count = 1U;
     s_rm_scene.log_head = 0U;
     s_rm_scene.log_count = 0U;
@@ -4435,29 +4437,29 @@ static void rm_reset_transform(void) {
 
 static void rm_push_trail(const float pos[3]) {
     if (s_rm_scene.trail_count > 0U) {
-        const float *prev = s_rm_scene.trail[s_rm_scene.trail_count - 1U];
+        const uint32_t prev_idx = (s_rm_scene.trail_head + RM_TRAIL_CAP - 1U) % RM_TRAIL_CAP;
+        const float *prev = s_rm_scene.trail[prev_idx];
         const float dx = pos[0] - prev[0];
         const float dz = pos[2] - prev[2];
         if ((dx * dx) + (dz * dz) < 0.0004F) {
             return;
         }
     }
-    if (s_rm_scene.trail_count >= RM_TRAIL_CAP) {
-        memmove(s_rm_scene.trail, s_rm_scene.trail + 1, (RM_TRAIL_CAP - 1U) * sizeof s_rm_scene.trail[0]);
-        s_rm_scene.trail_count = RM_TRAIL_CAP - 1U;
+    s_rm_scene.trail[s_rm_scene.trail_head][0] = pos[0];
+    s_rm_scene.trail[s_rm_scene.trail_head][1] = 0.03F;
+    s_rm_scene.trail[s_rm_scene.trail_head][2] = pos[2];
+    s_rm_scene.trail_head = (s_rm_scene.trail_head + 1U) % RM_TRAIL_CAP;
+    if (s_rm_scene.trail_count < RM_TRAIL_CAP) {
+        ++s_rm_scene.trail_count;
     }
-    s_rm_scene.trail[s_rm_scene.trail_count][0] = pos[0];
-    s_rm_scene.trail[s_rm_scene.trail_count][1] = 0.03F;
-    s_rm_scene.trail[s_rm_scene.trail_count][2] = pos[2];
-    ++s_rm_scene.trail_count;
 }
 
-static void rm_push_event(const nt_skeletal_event_hit_t *hit) {
-    s_rm_scene.log[s_rm_scene.log_head] = (rm_event_log_entry_t){
-        .id = hit->id,
-        .cycle = hit->cycle,
-        .unwrapped = hit->unwrapped_time,
-    };
+static void rm_push_event(const nt_skeletal_event_hit_t *hit, double unwrapped_time) {
+    char fallback[16];
+    rm_event_log_entry_t *entry = &s_rm_scene.log[s_rm_scene.log_head];
+    entry->cycle = hit->cycle;
+    entry->unwrapped = unwrapped_time;
+    (void)snprintf(entry->label, sizeof entry->label, "%s", rm_event_name(hit->id, fallback));
     s_rm_scene.log_head = (s_rm_scene.log_head + 1U) % RM_EVENT_LOG_CAP;
     if (s_rm_scene.log_count < RM_EVENT_LOG_CAP) {
         ++s_rm_scene.log_count;
@@ -4534,7 +4536,8 @@ static void root_motion_reset(void) {
 static void rm_select_clip(rm_clip_id_t next) {
     s_rm_scene.clip_id = next;
     s_rm_scene.time = 0.0;
-    s_rm_scene.duration = 0.0;
+    const nt_skeletal_clip_t *c = rm_active_clip();
+    s_rm_scene.duration = (c != NULL) ? c->duration : 0.0;
     if (!rm_can_use_baked()) {
         s_rm_scene.use_baked = false;
     }
@@ -4558,9 +4561,6 @@ static void root_motion_update(void) {
             s_rm_scene.time = 0.0;
         }
     }
-    if (s_rm_scene.use_baked && rm_can_use_baked()) {
-        (void)rm_ensure_banks();
-    }
 
     if (s_rm_scene.paused || clip->duration <= 0.0) {
         s_rm_scene.last_delta = (nt_skeletal_rigid_t){.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
@@ -4581,7 +4581,8 @@ static void root_motion_update(void) {
     nt_skeletal_event_iter_t it = nt_skeletal_events_begin(clip->events, clip->event_count, &span);
     nt_skeletal_event_hit_t hit;
     while (nt_skeletal_events_next(&it, &hit)) {
-        rm_push_event(&hit);
+        const double unwrapped = ((double)hit.cycle * span.duration) + (double)clip->events[hit.index].time;
+        rm_push_event(&hit, unwrapped);
     }
 }
 
@@ -4674,13 +4675,16 @@ static void root_motion_prepare(void) {
 static void root_motion_draw(void) {
     draw_ground(s_fit_scale);
     /* Draw trajectory trail and current heading arrow on the ground plane. */
+    const uint32_t trail_start = (s_rm_scene.trail_head + RM_TRAIL_CAP - s_rm_scene.trail_count) % RM_TRAIL_CAP;
     for (uint32_t i = 1U; i < s_rm_scene.trail_count; ++i) {
-        nt_shape_renderer_line(s_rm_scene.trail[i - 1U], s_rm_scene.trail[i], 0.03F * s_fit_scale, NT_RGBA8(64, 224, 255, 255));
+        const uint32_t a = (trail_start + i - 1U) % RM_TRAIL_CAP;
+        const uint32_t b = (trail_start + i) % RM_TRAIL_CAP;
+        nt_shape_renderer_line(s_rm_scene.trail[a], s_rm_scene.trail[b], 0.03F * s_fit_scale, NT_RGBA8(64, 224, 255, 255));
     }
-    const nt_skeletal_rigid_t fwd_local = {.t = {0.0F, 0.0F, 0.85F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
-    const nt_skeletal_rigid_t tip = rm_rigid_mul(s_rm_scene.world, fwd_local);
+    vec3 fwd_dir;
+    glm_quat_rotatev(s_rm_scene.world.q, (vec3){0.0F, 0.0F, 0.85F}, fwd_dir);
     float base[3] = {s_rm_scene.world.t[0], 0.05F, s_rm_scene.world.t[2]};
-    float head[3] = {tip.t[0], 0.05F, tip.t[2]};
+    float head[3] = {s_rm_scene.world.t[0] + fwd_dir[0], 0.05F, s_rm_scene.world.t[2] + fwd_dir[2]};
     nt_shape_renderer_line(base, head, 0.04F * s_fit_scale, NT_RGBA8(255, 200, 60, 255));
     nt_shape_renderer_sphere(base, 0.08F * s_fit_scale, NULL, NT_RGBA8(255, 110, 80, 255));
     if (s_rm_frame.ready) {
@@ -4744,7 +4748,7 @@ static void root_motion_declare_controls(void) {
         }
 
         const bool baked_on = s_rm_scene.use_baked && rm_can_use_baked() && nt_gfx_texture_ready(s_rm_banks.body.texture) && nt_gfx_texture_ready(s_rm_banks.clothes.texture);
-        (void)snprintf(text, sizeof text, "Source: %s  k=%+lld", baked_on ? "Baked bank" : "CPU", (long long)s_rm_scene.last_cycles);
+        (void)snprintf(text, sizeof text, "Source: %s  k=%+d", baked_on ? "Baked bank" : "CPU", s_rm_scene.last_cycles);
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(240, 246, 255, 255)));
         (void)snprintf(text, sizeof text, "World: (%.2f, %.2f)  yaw %.1f deg", (double)s_rm_scene.world.t[0], (double)s_rm_scene.world.t[2], (double)rm_rigid_yaw_deg(&s_rm_scene.world));
         nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(240, 246, 255, 255)));
@@ -4758,8 +4762,7 @@ static void root_motion_declare_controls(void) {
         for (uint32_t i = 0U; i < show; ++i) {
             const uint32_t idx = (s_rm_scene.log_head + RM_EVENT_LOG_CAP - 1U - i) % RM_EVENT_LOG_CAP;
             const rm_event_log_entry_t *e = &s_rm_scene.log[idx];
-            char fallback[16];
-            (void)snprintf(text, sizeof text, "c%+lld u=%.3f  %s", (long long)e->cycle, e->unwrapped, rm_event_name(e->id, fallback));
+            (void)snprintf(text, sizeof text, "c%+d u=%.3f  %s", e->cycle, e->unwrapped, e->label);
             nt_ui_label(s_ui, NT_UI_DATA_LAYER(4), text, label_style(11.0F, NT_RGBA8(190, 205, 225, 255)));
         }
     }
