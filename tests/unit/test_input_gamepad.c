@@ -86,7 +86,7 @@ static void test_neutral_removal_publishes_once(void) {
     nt_input_gamepad_feed(1, 0, 0, &idle);
     nt_input_poll();
     nt_input_gamepad_remove(1);
-    nt_input_gamepad_feed(2, 0, 0, &idle); /* slot 0 is still retiring */
+    nt_input_gamepad_feed(2, 0, 0, &idle); /* slot 0 still owes its disconnected frame */
     nt_input_poll();
     TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
     TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].released);
