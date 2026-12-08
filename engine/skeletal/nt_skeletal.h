@@ -351,12 +351,14 @@ typedef struct {
 } nt_skeletal_time_span_t;
 
 /* Advances playback time by delta (typically speed * dt, may be negative) and
- * records the unwrapped time span and signed cycle crossings k. duration == 0
- * returns an empty zero span. For duration > 0, asserts time in [0, duration],
- * finite delta, and a wrapped cycle count |cycles| < 2^26. Looping normalizes
- * time == duration to 0 before stepping; sub-ulp reverse steps from 0 that
- * round cur to duration resolve to a stationary empty span rather than
- * inventing a full reverse cycle. Callers that only need the new time read .cur. */
+ * records the unwrapped time span and signed cycle crossings k. Asserts finite
+ * time, finite duration >= 0, and finite delta unconditionally; duration == 0
+ * returns an empty span (prev=cur=duration=0, cycles=0, looping preserved).
+ * For duration > 0, asserts time in [0, duration] and (when looping)
+ * |cycles| < 2^26. Looping normalizes time == duration to 0 before stepping;
+ * sub-ulp reverse steps from 0 that round cur to duration resolve to a
+ * stationary empty span rather than inventing a full reverse cycle. Callers
+ * that only need the new time read .cur. */
 nt_skeletal_time_span_t nt_skeletal_advance_span(double time, double duration, double delta, bool looping);
 // #endregion
 
@@ -398,7 +400,7 @@ typedef struct {
     int32_t cycle;
     int32_t end_cycle;
     uint32_t cursor;    /* forward: next idx in [0, N); reverse: 1 + next idx in (0, N] */
-    uint32_t end_index; /* exclusive stop index at end_cycle */
+    uint32_t end_index; /* stop cursor at end_cycle (forward: exclusive idx; reverse: inclusive last idx) */
     int8_t dir;         /* +1 forward, -1 reverse, 0 done */
 } nt_skeletal_event_iter_t;
 

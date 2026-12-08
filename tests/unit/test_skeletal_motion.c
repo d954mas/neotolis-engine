@@ -1,14 +1,4 @@
-/* Root-motion and event consumers over prepared time spans:
- *   - nt_skeletal_advance_span: wrap, reverse, multi-wrap, clamp, sub-ulp boundary,
- *     extreme durations, -0.0 canonicalization, and |cycles| < 2^26 bounds
- *   - nt_skeletal_root_motion_sample & delta: straight, curved C^k, reverse inverse,
- *     multi-wrap, FPS-independence, opposite hemispheres, empty/NULL fast paths
- *   - nt_skeletal_events_begin/next: forward (u0, u1], reverse [u1, u0), double-precision
- *     boundaries, e == 0 and e == duration without duplication, turnaround at seam,
- *     simultaneous author order (incl. multi-tie seam), multi-wrap k = +-100, non-looping
- *   - Baked bank: static-pose + moving-root clip (1-frame collapse + lookup) and
- *     FP16 tolerance tightening after root extraction.
- */
+/* Unit tests for prepared time spans, root-motion deltas, and clip events. */
 
 #include <float.h>
 #include <math.h>
@@ -252,7 +242,7 @@ static void build_curved_rm(nt_skeletal_rigid_t samples[11]) {
         const double u = (double)i / 10.0;
         const double yaw = 30.0 * u;
         const double rad = yaw * (PI_D / 180.0);
-        /* Circular arc of radius R=2 around (-2, 0, 0) tangent to +Z at u=0. */
+        /* Circular arc of radius R=2 around (+2, 0, 0) tangent to +Z at u=0. */
         const float x = (float)(2.0 * (1.0 - cos(rad)));
         const float z = (float)(2.0 * sin(rad));
         samples[i] = make_yaw_rigid(x, 0.0F, z, yaw);
@@ -383,7 +373,7 @@ void test_events_seam_no_duplication_and_reverse_turnaround(void) {
     const nt_skeletal_event_t ev0[1] = {{.time = 0.0F, .id = 100U}};
     nt_skeletal_event_hit_t hits[16];
 
-    /* Forward 0.0 -> 0.5 -> 1.0 (=0.0, k=1) -> 1.5: total 1 hit at wrap 1.0. */
+    /* Forward 0.0 -> 0.5 -> 1.0 (=0.0, k=1): total 1 hit at wrap 1.0. */
     const nt_skeletal_time_span_t f1 = nt_skeletal_advance_span(0.0, 1.0, 0.5, true);
     TEST_ASSERT_EQUAL_UINT32(0U, collect_all(ev0, 1U, &f1, hits, 16U));
     const nt_skeletal_time_span_t f2 = nt_skeletal_advance_span(0.5, 1.0, 0.5, true);
@@ -627,7 +617,6 @@ void test_bank_static_pose_with_root_samples_and_fp16_tolerance(void) {
 }
 
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_motion_invalid_args_assert(void) {
     /* Unconditional advance_span preconditions. */

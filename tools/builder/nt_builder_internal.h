@@ -581,8 +581,9 @@ void nt_builder_decompose_trs(const float m[16], const char *name, nt_skeletal_t
  * finite and >= 0, a float-representable duration, q_bits 4..16); values
  * (finite samples, unit quaternions, unique joint ids, rig_compat_id) are the
  * producer's: the importer checks them once, with the node names its
- * diagnostics can show. The clip encoder also asserts its codec's one limit:
- * every T/S range decodes to finite floats. */
+ * diagnostics can show. The clip encoder also asserts finite decoded T/S ranges,
+ * valid root_samples (R(0) identity, finite t, unit q), and sorted finite events
+ * in [0, duration]. */
 void nt_builder_add_skin_binding(NtBuilderContext *ctx, const nt_skin_binding_t *binding, const char *resource_id);
 void nt_builder_encode_skeleton(const nt_skeletal_skeleton_t *skel, uint8_t **out, uint32_t *out_size);
 void nt_builder_encode_skin_binding(const nt_skin_binding_t *binding, uint8_t **out, uint32_t *out_size);

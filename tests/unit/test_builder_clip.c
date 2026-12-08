@@ -1523,11 +1523,7 @@ void test_root_extraction_and_events_reject_invalid_opts(void) {
 }
 
 static void write_const_root_glb(const char *path) {
-    /* Minimal GLB with one "Root" node and animations covering root-extraction folding:
-     * "ConstTX": x=10 across [0, 1] s; "ConstRot": q and -q across [0, 1] s;
-     * "PureYaw": 0 -> 90 deg around Y (tests stillness folding under YAW);
-     * "FlipX180": 0 -> 180 deg around X (tests YAW singularity rejection);
-     * "ConstCubicTX": CUBICSPLINE x=10 with zero tangents across [0, 1] s. */
+    /* Minimal 1-node GLB with constant, yaw, and 180-deg flip root animations. */
     const float bin_floats[] = {
         0.0F,  1.0F,                                              /* times (offset 0, 8 B) */
         10.0F, 0.0F,        0.0F, 10.0F,       0.0F, 0.0F,        /* ConstTX (offset 8, 24 B) */

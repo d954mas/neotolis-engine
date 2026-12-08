@@ -393,7 +393,7 @@ Native CLI flags for scripted runs:
 - `Baked Crowd`: `--scene baked_crowd [--frames N]` (selects the scene on startup).
 - `Root Motion`: `--scene root_motion [--frames N]` (selects the scene on startup).
 
-### Root Motion
+## Root Motion
 
 Demonstrates prepared time spans (`nt_skeletal_advance_span`), extracted rigid
 root-motion deltas (`nt_skeletal_root_motion_delta`), and half-open unwrapped
@@ -1004,8 +1004,8 @@ native OpenGL and WebGL2:
 
 ## Outside v1 (Extensions)
 
-The showcase demonstrates v1 only; post-v1 extensions are tracked separately in
-the skeletal specification: IK (#481), retargeting (#483), additive composition
-(#552), root motion and event traversal (#491), explicit SIMD pose layout (#492),
+The showcase demonstrates v1 plus post-v1 root motion and events (#491); remaining
+post-v1 extensions are tracked separately in the skeletal specification: IK (#481),
+retargeting (#483), additive composition (#552), explicit SIMD pose layout (#492),
 resident-memory clip codec (#493), evaluation-rate LOD (#494), optional reusable
 animation player (#569), ragdoll, and continuous bridge.

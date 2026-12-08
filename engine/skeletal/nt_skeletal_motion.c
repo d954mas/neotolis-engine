@@ -6,11 +6,8 @@
 
 #include "core/nt_builtins.h"
 
-/*
- * Root-motion and event consumers over prepared time spans.
- * Separate TU inside nt_skeletal with zero references to nt_skeletal.c so
- * non-LTO builds that omit motion/events link zero bytes of this file.
- */
+/* Separate TU with zero references to nt_skeletal.c so non-LTO builds
+ * that omit motion/events link zero bytes of this file. */
 
 // #region span validation
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -243,9 +240,8 @@ static void event_check_at(const nt_skeletal_event_t *events, uint32_t count, ui
 }
 #endif
 
-/* First index in [0, count) with (double)events[i].time > target (upper) or
- * >= target (!upper). Kept out of line so nt_skeletal_events_begin does not
- * inline 7 copies of the search loop. */
+/* First index in [0, count] with (double)events[i].time > target (upper) or
+ * >= target (!upper), or count if none. Out of line to avoid 7 inlined loops. */
 NT_NOINLINE static uint32_t event_bound(const nt_skeletal_event_t *events, uint32_t count, double target, bool upper, double duration) {
 #if !NT_SKELETAL_CHECKS
     (void)duration;

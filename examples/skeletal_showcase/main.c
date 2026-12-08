@@ -4674,7 +4674,6 @@ static void root_motion_prepare(void) {
 
 static void root_motion_draw(void) {
     draw_ground(s_fit_scale);
-    /* Draw trajectory trail and current heading arrow on the ground plane. */
     const uint32_t trail_start = (s_rm_scene.trail_head + RM_TRAIL_CAP - s_rm_scene.trail_count) % RM_TRAIL_CAP;
     for (uint32_t i = 1U; i < s_rm_scene.trail_count; ++i) {
         const uint32_t a = (trail_start + i - 1U) % RM_TRAIL_CAP;

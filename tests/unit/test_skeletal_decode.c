@@ -265,7 +265,7 @@ void test_clip_with_root_motion_and_events_decodes_and_activates(void) {
     free(payload);
 
     /* Combined clip: sampled T + Q row (odd q_index = 3 bytes puts wire root_samples
-     * and events at odd byte offsets) + trailing storage canary before u16 joint tables. */
+     * and events at odd byte offsets) + trailing 4-byte storage canary after u16 joint tables. */
     NtAnmHeader comb = fixture_header();
     comb.n_t = 1;
     comb.n_q = 1;

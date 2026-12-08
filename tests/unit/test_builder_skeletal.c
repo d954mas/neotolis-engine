@@ -631,7 +631,7 @@ void test_encode_clip_expanded_limit(void) {
     TEST_ASSERT_NULL(payload);
 
     /* Root-motion curve exceeding 4 GB (153391690 * 28 > UINT32_MAX) must reject
-     * on header size before reading root_motion.samples[0..sample_count-1]. */
+     * on header size before reading root_samples[0..sample_count-1]. */
     static const nt_skeletal_rigid_t k_one_rm = {.t = {0.0F, 0.0F, 0.0F}, .q = {0.0F, 0.0F, 0.0F, 1.0F}};
     fixture_clip(&clip);
     clip.sample_count = 153391690U;
@@ -706,7 +706,7 @@ void test_encode_clip_root_samples_events_wire_and_asserts(void) {
     clip.event_count = 2U;
     EXPECT_BUILD_ASSERT_MATCH(nt_builder_encode_clip(&clip, CLIP_Q_BITS, &payload, &size), "sorted ascending");
 
-    /* -0.0F across root_samples[0..N-1], events[].time, and duration must encode bit-identically to +0.0F. */
+    /* -0.0F across root_samples[0..N-1] and events[].time must encode bit-identically to +0.0F. */
     fixture_clip(&clip);
     clip.root_samples = k_rm;
     clip.events = k_ev;

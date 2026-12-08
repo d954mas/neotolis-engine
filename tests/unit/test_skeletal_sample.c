@@ -421,7 +421,7 @@ void test_advance_time_traps_on_negative_duration(void) {
     ASSERT_TRAPPED_ON("duration >= 0.0");
 }
 
-/* Non-finite inputs would make the cycle count's conversion to int64 undefined,
+/* Non-finite inputs would make the cycle count's conversion to int32 undefined,
  * which traps on wasm instead of wrapping. */
 void test_advance_time_traps_on_non_finite_inputs(void) {
     NT_TEST_EXPECT_ASSERT((void)nt_skeletal_advance_span((double)NAN, 1.0, 0.5, true));

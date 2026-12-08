@@ -460,11 +460,8 @@ static void clip_eval_root_t(const nt_skeletal_skeleton_t *skel, const clip_trac
     }
 }
 
-/* Extracts selected components of joint 0 onto the uniform grid into R[n_grid]
- * (R[0] = identity, R[n_grid - 1] = C) and writes the residual local root pose
- * L'_0 into rem_t[n_grid * 3] and, when rem_q != NULL (rotation extracted from
- * an animated joint-0 rotation track), rem_q[n_grid * 4]. Returns true if R[i]
- * moves away from identity at any grid sample. */
+/* Extracts joint 0 components into root_samples[n_grid] (R[0]=I, R[N-1]=C) and
+ * residual pose into rem_t / optional rem_q. Returns true if R leaves identity. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static bool clip_extract_root(const char *label, const nt_skeletal_skeleton_t *skel, const clip_track_t *tracks, const uint32_t *track_of, uint32_t root_extract, uint32_t n_grid, float duration,
                               nt_skeletal_rigid_t *root_samples, float *rem_t, float *rem_q, float out_origin_t[3], bool *out_rem_t_still, bool *out_rem_q_still) {
