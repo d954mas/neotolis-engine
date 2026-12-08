@@ -19,6 +19,12 @@ typedef enum {
     NT_INPUT_EV_WHEEL, /* notches, on the mouse */
     NT_INPUT_EV_FOCUS_LOST,
     NT_INPUT_EV_POINTER_CANCEL, /* a platform cancel: the mouse when contact.type is NT_POINTER_MOUSE, else the contact contact.id */
+#if NT_INPUT_GAMEPAD_ENABLED
+    NT_INPUT_EV_GAMEPAD_CONNECT,
+    NT_INPUT_EV_GAMEPAD_DISCONNECT,
+    NT_INPUT_EV_GAMEPAD_BUTTON,
+    NT_INPUT_EV_GAMEPAD_AXIS,
+#endif
 } nt_input_event_kind_t;
 
 typedef struct {
@@ -43,8 +49,39 @@ typedef struct {
         struct {
             float dx, dy;
         } wheel;
+#if NT_INPUT_GAMEPAD_ENABLED
+        struct {
+            uint8_t slot, axis;
+            uint16_t button;
+            bool down;
+            float value;
+        } gamepad;
+#endif
     };
 } nt_input_event_t;
+
+#if NT_INPUT_GAMEPAD_ENABLED
+typedef struct {
+    float axes[NT_GAMEPAD_AXIS_COUNT];
+    uint16_t down;
+} nt_gamepad_report_t;
+
+/* Game-thread reports use a nonzero connection key. Send remove before reusing the key.
+   Sample eligible overflow devices again on later polls. The core chooses their slots. */
+void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report, bool reconciliation);
+void nt_input_gamepad_remove(uint32_t device);
+void nt_input_gamepad_focus(bool focused);
+/* Consume once per focused sampling pass, even with no known pads. Reconcile topology and
+   pass true for newly discovered devices in that pass so their first hold is a baseline. */
+bool nt_input_gamepad_take_reconcile(void);
+
+/* Reserve at command acceptance; inject CONNECT on the scheduled advance. A takeover
+   first publishes the old owner's disconnect. A busy/retiring slot rejects the reservation. */
+bool nt_input_gamepad_reserve_bot(unsigned slot);
+void nt_input_gamepad_revoke_bots(void); /* Client loss also revokes while the gate is already open. */
+
+static inline bool nt_input_event_is_gamepad(uint8_t kind) { return kind >= NT_INPUT_EV_GAMEPAD_CONNECT && kind <= NT_INPUT_EV_GAMEPAD_AXIS; }
+#endif
 
 /* A real device event: dropped while the player gate is closed. */
 void nt_input_feed(nt_input_event_t e);
@@ -54,6 +91,6 @@ void nt_input_inject(nt_input_event_t e);
 
 /* Closed while a bot drives the host, so a real mouse cannot move the bot's pointer. Closing releases
    nothing: whoever pressed releases. */
-void nt_input_set_player_enabled(bool enabled);
+bool nt_input_set_player_enabled(bool enabled); /* Returns true when the gate changed. */
 
 #endif /* NT_INPUT_FEED_H */

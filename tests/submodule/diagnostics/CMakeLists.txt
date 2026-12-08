@@ -20,7 +20,7 @@ set(NT426_EXPECT_HASH_LABELS 0)
 if(NT_HASH_LABELS)
     set(NT426_EXPECT_HASH_LABELS 1)
 endif()
-foreach(_feature RESOURCE_TIMING UI_TIMING GFX_GPU_TIMING GFX_CAPTURE INTROSPECT INTROSPECT_WRITE METRICS LOG_RING)
+foreach(_feature INPUT_GAMEPAD RESOURCE_TIMING UI_TIMING GFX_GPU_TIMING GFX_CAPTURE INTROSPECT INTROSPECT_WRITE METRICS LOG_RING)
     if(NT_${_feature}_ENABLED)
         set(NT426_EXPECT_${_feature} 1)
     else()
@@ -45,6 +45,8 @@ nt426_consumer(parent_core CORE nt_core)
 nt426_consumer(parent_skeletal SKELETAL nt_skeletal)
 nt426_consumer(parent_resource RESOURCE nt_resource)
 nt426_consumer(parent_ui UI nt_ui_interface nt_shared)
+nt426_consumer(parent_input INPUT nt_input)
+nt426_consumer(parent_ui_rich UI_RICH nt_ui_rich)
 nt426_consumer(parent_gfx GFX nt_gfx_interface nt_shared)
 add_subdirectory(sibling)
 
@@ -68,6 +70,6 @@ add_executable(log_missing EXCLUDE_FROM_ALL log_missing.c)
 target_link_libraries(log_missing PRIVATE nt_log_interface)
 
 add_custom_target(diagnostics_config ALL DEPENDS
-    parent_log parent_core parent_skeletal parent_ui parent_gfx parent_resource
+    parent_log parent_core parent_skeletal parent_ui parent_ui_rich parent_input parent_gfx parent_resource
     sibling_core sibling_skeletal sibling_component sibling_metrics sibling_ring sibling_ui_stub log_real log_stub)
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/log_archive.path" CONTENT "$<TARGET_FILE:nt_log>")

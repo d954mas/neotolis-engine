@@ -352,6 +352,12 @@ if(NOT EMSCRIPTEN)
     )
     add_test(NAME test_input COMMAND test_input)
 
+    if(NT_INPUT_GAMEPAD_ENABLED)
+        add_executable(test_input_gamepad unit/test_input_gamepad.c)
+        target_link_libraries(test_input_gamepad PRIVATE nt_input nt_log_stub unity)
+        nt_setup_test_target(test_input_gamepad)
+    endif()
+
     # --- Input inject + player-gate tests ---
     add_executable(test_input_inject unit/test_input_inject.c unit/test_helpers/nt_assert_trap.c)
     target_link_libraries(test_input_inject PRIVATE nt_input nt_log_stub unity)

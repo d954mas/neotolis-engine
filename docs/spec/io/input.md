@@ -16,13 +16,65 @@ change (another monitor, browser zoom) maps input from the next frame. A GLFW ca
 `nt_input_poll` publishes that state for the frame and starts the next one, so the state the game
 reads changes only at the poll. Edges accumulate: a press and a release between two polls are both
 readable. `g_nt_input` is the whole published frame (pointers, primary, key state, the frame's
-typed characters); it and the query functions are read-only for their consumers.
+typed characters and optional gamepad slots); it and the query functions are read-only for their consumers.
 
 A focus loss is applied in that order: it releases all held input (while the bot drives, the gate
 drops it and the bot's input stays), and events after it apply after it. A release and a new press
 of one key in one frame therefore read pressed and released together, like any fast press and
 release inside one frame. On web a focus loss is a blur of the canvas or of the window: a browser
 may keep the canvas focused across an app or tab switch.
+
+## Gamepads
+
+Enable `NT_INPUT_GAMEPAD_ENABLED` when configuring the engine to read
+`g_nt_input.gamepads[0..3]` after the usual input poll. The four fixed slots coexist
+with keys, pointers and text. Each slot has a connection flag, VID/PID (0/0 when
+unknown), six float axes and three 14-bit button masks. For example:
+
+```c
+const nt_gamepad_t *pad = &g_nt_input.gamepads[player_slot];
+bool jumped = (pad->pressed & NT_GAMEPAD_SOUTH) != 0;
+float aim_y = pad->axes[NT_GAMEPAD_RIGHT_Y];
+```
+
+South/east/west/north name positions, independent of the controller's labels.
+Both shoulders, back/start, both stick clicks and the four d-pad directions are
+digital. Sticks range from −1 to +1, right/down positive. Triggers range from 0
+to 1. The game chooses its deadzone, response curve and digital trigger threshold.
+
+The input core compares each normalized sample with the previous accepted sample.
+An ordinary first connection with a button held sets both `down` and `pressed`.
+A press and release observed between two publications set both edges; repeated
+held samples leave the edges clear. Motion wholly between hardware samples may
+go unobserved. Edges clear after each input poll; the last axes and held mask persist.
+
+Slots identify connections for their lifetime. Two identical devices have independent
+slots. The platform reports removals before reusing an index and resubmits still-connected
+candidates when all slots are occupied. Removing a device publishes one disconnected
+frame with its VID/PID, zero axes and a release for every held button. Its slot becomes
+available after this publication even if it held no buttons. Other devices keep their slots.
+
+Loss of gameplay focus keeps the physical connection, releases held controls once and
+zeros its axes. The first sample for each restored device sets down and axes with no
+new edges. A later ordinary connection again reports an initial hold as pressed.
+On Web the body and game canvas share gamepad focus. Pointer and keyboard blur follow
+their own rules.
+
+Closing the player gate preserves applied input. Hardware topology continues to change
+while the gate is closed; physical controls and blur cannot change a bot's slot.
+A bot can reserve a free slot, or take a physical slot while the gate is closed.
+The outgoing owner gets its disconnected publication N before the replacement
+appears at N+1. The surviving physical connection retains its original slot.
+Reopening the gate or losing the bot client cancels that client's pending pad input
+and releases its virtual owners. A still-present physical pad resumes from a fresh
+baseline sample; unplugged devices stay gone. These boundaries count input polls,
+including frozen ticks. DevAPI schedules count simulation advances.
+
+On Win64 and wasm32, the default OFF frame is 820 bytes. ON adds four 36-byte slots,
+giving 964 bytes. Both core frames and DevAPI's last-advancing snapshot grow by
+144 bytes each. Slot bookkeeping and focus/reconciliation flags occupy another
+34 bytes in the core. The compact private event stays at 24 bytes; DevAPI's
+256 scheduled entries remain 28 bytes each (7168 bytes total).
 
 ## Cursor modes
 

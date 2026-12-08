@@ -120,6 +120,178 @@ static void cancel_buttons(nt_pointer_t *ptr) {
     ptr->pressure = 0.0F;
 }
 
+#if NT_INPUT_GAMEPAD_ENABLED
+enum { BOT_NONE, BOT_RESERVED, BOT_WAIT_DISCONNECT, BOT_LIVE };
+typedef struct {
+    uint32_t device; /* A surviving physical connection keeps its place during bot ownership. */
+    uint8_t bot;
+    bool retiring;
+    bool baseline;
+} gamepad_slot_t;
+
+static gamepad_slot_t s_slots[NT_INPUT_MAX_GAMEPADS];
+static bool s_gamepad_focused;
+static bool s_reconcile;
+
+static void gamepad_buttons(nt_gamepad_t *pad, uint16_t down) {
+    pad->pressed |= (uint16_t)(down & ~pad->down);
+    pad->released |= (uint16_t)(pad->down & ~down);
+    pad->down = down;
+}
+
+static void gamepad_neutral(nt_gamepad_t *pad) {
+    gamepad_buttons(pad, 0);
+    memset(pad->axes, 0, sizeof(pad->axes));
+}
+
+static void gamepad_disconnect(unsigned slot) {
+    nt_gamepad_t *pad = &s_next.gamepads[slot];
+    gamepad_neutral(pad);
+    pad->connected = false;
+    s_slots[slot].retiring = true; /* Even a neutral owner gets a disconnected publication. */
+}
+
+static void gamepad_drop_bot(unsigned slot) {
+    if (s_slots[slot].bot == BOT_LIVE) {
+        gamepad_disconnect(slot);
+    }
+    s_slots[slot].bot = BOT_NONE;
+}
+
+void nt_input_gamepad_revoke_bots(void) {
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        gamepad_drop_bot(i);
+    }
+}
+
+bool nt_input_gamepad_reserve_bot(unsigned slot) {
+    NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS);
+    gamepad_slot_t *owner = &s_slots[slot];
+    if (owner->bot != BOT_NONE || owner->retiring || (s_player_enabled && owner->device)) {
+        return false;
+    }
+    owner->bot = BOT_RESERVED;
+    return true;
+}
+
+static void gamepad_connect_bot(unsigned slot) {
+    gamepad_slot_t *owner = &s_slots[slot];
+    nt_gamepad_t *pad = &s_next.gamepads[slot];
+    NT_ASSERT(owner->bot == BOT_RESERVED);
+    if (pad->connected) {
+        gamepad_disconnect(slot);
+    }
+    if (owner->retiring) {
+        owner->bot = BOT_WAIT_DISCONNECT;
+    } else {
+        owner->bot = BOT_LIVE;
+        pad->connected = true;
+    }
+}
+
+static void gamepad_inject(const nt_input_event_t *ev) {
+    unsigned slot = ev->gamepad.slot;
+    NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS);
+    if (ev->kind == NT_INPUT_EV_GAMEPAD_CONNECT) {
+        gamepad_connect_bot(slot);
+        return;
+    }
+    if (ev->kind == NT_INPUT_EV_GAMEPAD_DISCONNECT) {
+        gamepad_drop_bot(slot);
+        return;
+    }
+    NT_ASSERT(s_slots[slot].bot == BOT_LIVE);
+    nt_gamepad_t *pad = &s_next.gamepads[slot];
+    if (ev->kind == NT_INPUT_EV_GAMEPAD_BUTTON) {
+        gamepad_buttons(pad, (uint16_t)(ev->gamepad.down ? pad->down | ev->gamepad.button : pad->down & ~ev->gamepad.button));
+        return;
+    }
+    NT_ASSERT(ev->gamepad.axis < NT_GAMEPAD_AXIS_COUNT);
+    pad->axes[ev->gamepad.axis] = ev->gamepad.value;
+}
+
+void nt_input_gamepad_remove(uint32_t device) {
+    NT_ASSERT(device != 0);
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        if (s_slots[i].device == device) {
+            s_slots[i].device = 0;
+            s_slots[i].baseline = false;
+            if (s_slots[i].bot != BOT_LIVE && s_next.gamepads[i].connected) {
+                gamepad_disconnect(i);
+            }
+            return;
+        }
+    }
+}
+
+void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report, bool reconciliation) {
+    NT_ASSERT(device != 0 && report != NULL);
+    if (!s_player_enabled) {
+        return;
+    }
+    unsigned slot = NT_INPUT_MAX_GAMEPADS;
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        if (s_slots[i].device == device) {
+            slot = i;
+            break;
+        }
+        if (slot == NT_INPUT_MAX_GAMEPADS && !s_slots[i].device && s_slots[i].bot == BOT_NONE && !s_slots[i].retiring) {
+            slot = i;
+        }
+    }
+    if (slot == NT_INPUT_MAX_GAMEPADS || s_slots[slot].retiring || s_slots[slot].bot != BOT_NONE) {
+        return;
+    }
+    gamepad_slot_t *owner = &s_slots[slot];
+    if (!owner->device) {
+        owner->device = device;
+        owner->baseline = reconciliation || !s_gamepad_focused;
+    }
+    nt_gamepad_t *pad = &s_next.gamepads[slot];
+    pad->connected = true;
+    pad->vid = vid;
+    pad->pid = pid;
+    if (s_gamepad_focused) {
+        if (owner->baseline) {
+            pad->down = report->down;
+            owner->baseline = false;
+        } else {
+            gamepad_buttons(pad, report->down);
+        }
+        memcpy(pad->axes, report->axes, sizeof(pad->axes));
+    }
+}
+
+static void gamepad_resume(void) {
+    s_reconcile = true;
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        if (s_slots[i].device) {
+            s_slots[i].baseline = true;
+            if (!s_gamepad_focused && s_next.gamepads[i].connected) {
+                gamepad_neutral(&s_next.gamepads[i]);
+            }
+        }
+    }
+}
+
+void nt_input_gamepad_focus(bool focused) {
+    if (focused != s_gamepad_focused) {
+        s_gamepad_focused = focused;
+        if (s_player_enabled) {
+            gamepad_resume();
+        }
+    }
+}
+
+bool nt_input_gamepad_take_reconcile(void) {
+    bool due = s_reconcile && s_player_enabled && s_gamepad_focused;
+    if (due) {
+        s_reconcile = false;
+    }
+    return due;
+}
+#endif
+
 /* ---- Lifecycle ---- */
 
 void nt_input_init(void) {
@@ -131,6 +303,11 @@ void nt_input_init(void) {
     s_waiting_cancel = 0U;
     s_char_read = 0;
     s_player_enabled = true;
+#if NT_INPUT_GAMEPAD_ENABLED
+    memset(s_slots, 0, sizeof(s_slots));
+    s_gamepad_focused = true;
+    s_reconcile = false;
+#endif
 }
 
 void nt_input_shutdown(void) { nt_input_init(); }
@@ -167,7 +344,27 @@ static void primary_update(void) {
 
 void nt_input_poll(void) {
     primary_update();
+#if NT_INPUT_GAMEPAD_ENABLED
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        if (s_slots[i].bot == BOT_WAIT_DISCONNECT && !s_slots[i].retiring) {
+            s_slots[i].bot = BOT_LIVE;
+            s_next.gamepads[i].connected = true;
+        }
+    }
+#endif
     g_nt_input = s_next;
+#if NT_INPUT_GAMEPAD_ENABLED
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        nt_gamepad_t *pad = &s_next.gamepads[i];
+        pad->pressed = 0;
+        pad->released = 0;
+        if (s_slots[i].retiring) {
+            s_slots[i].retiring = false;
+            pad->vid = 0;
+            pad->pid = 0;
+        }
+    }
+#endif
     s_char_read = 0;
 
     /* Edges, deltas and text are per frame; a released pointer was published once and is gone now. */
@@ -322,7 +519,7 @@ static void apply_focus_lost(void) {
 
 static void apply(const nt_input_event_t *e) {
     nt_pointer_t *m = &s_next.pointers[0];
-    switch ((nt_input_event_kind_t)e->kind) {
+    switch (e->kind) {
     case NT_INPUT_EV_KEY:
         apply_key((nt_key_t)e->key.key, e->key.down);
         break;
@@ -387,6 +584,24 @@ void nt_input_feed(nt_input_event_t e) {
     }
 }
 
-void nt_input_inject(nt_input_event_t e) { apply(&e); }
+void nt_input_inject(nt_input_event_t e) {
+#if NT_INPUT_GAMEPAD_ENABLED
+    if (nt_input_event_is_gamepad(e.kind)) {
+        gamepad_inject(&e);
+        return;
+    }
+#endif
+    apply(&e);
+}
 
-void nt_input_set_player_enabled(bool enabled) { s_player_enabled = enabled; }
+bool nt_input_set_player_enabled(bool enabled) {
+    bool changed = enabled != s_player_enabled;
+#if NT_INPUT_GAMEPAD_ENABLED
+    if (enabled && changed) {
+        nt_input_gamepad_revoke_bots();
+        gamepad_resume();
+    }
+#endif
+    s_player_enabled = enabled;
+    return changed;
+}

@@ -152,6 +152,42 @@ typedef struct {
     nt_button_state_t buttons[NT_BUTTON_MAX];
 } nt_pointer_t;
 
+#ifndef NT_INPUT_GAMEPAD_ENABLED
+#error "NT_INPUT_GAMEPAD_ENABLED must be defined by the engine target (0/1)"
+#elif NT_INPUT_GAMEPAD_ENABLED != 0 && NT_INPUT_GAMEPAD_ENABLED != 1
+#error "NT_INPUT_GAMEPAD_ENABLED must be 0 or 1"
+#endif
+
+#if NT_INPUT_GAMEPAD_ENABLED
+#define NT_INPUT_MAX_GAMEPADS 4
+
+typedef enum {
+    NT_GAMEPAD_SOUTH = 1U << 0,
+    NT_GAMEPAD_EAST = 1U << 1,
+    NT_GAMEPAD_WEST = 1U << 2,
+    NT_GAMEPAD_NORTH = 1U << 3,
+    NT_GAMEPAD_LEFT_SHOULDER = 1U << 4,
+    NT_GAMEPAD_RIGHT_SHOULDER = 1U << 5,
+    NT_GAMEPAD_BACK = 1U << 6,
+    NT_GAMEPAD_START = 1U << 7,
+    NT_GAMEPAD_LEFT_STICK = 1U << 8,
+    NT_GAMEPAD_RIGHT_STICK = 1U << 9,
+    NT_GAMEPAD_DPAD_UP = 1U << 10,
+    NT_GAMEPAD_DPAD_DOWN = 1U << 11,
+    NT_GAMEPAD_DPAD_LEFT = 1U << 12,
+    NT_GAMEPAD_DPAD_RIGHT = 1U << 13,
+} nt_gamepad_button_t;
+
+typedef enum { NT_GAMEPAD_LEFT_X, NT_GAMEPAD_LEFT_Y, NT_GAMEPAD_RIGHT_X, NT_GAMEPAD_RIGHT_Y, NT_GAMEPAD_LEFT_TRIGGER, NT_GAMEPAD_RIGHT_TRIGGER, NT_GAMEPAD_AXIS_COUNT } nt_gamepad_axis_t;
+
+typedef struct {
+    float axes[NT_GAMEPAD_AXIS_COUNT]; /* Sticks: right/down positive. Triggers: 0..1. */
+    uint16_t down, pressed, released;  /* nt_gamepad_button_t bits */
+    uint16_t vid, pid;
+    bool connected;
+} nt_gamepad_t;
+#endif
+
 /* ---- Global input state ---- */
 
 /* Typed UTF-32 characters per frame; later ones in the same frame are dropped. Fixed: it sizes the
@@ -177,6 +213,9 @@ typedef struct {
     bool key_released[NT_KEY_COUNT];
     uint32_t chars[NT_INPUT_CHAR_MAX]; /* typed this frame, in order; nt_input_pop_char reads them */
     uint32_t char_count;
+#if NT_INPUT_GAMEPAD_ENABLED
+    nt_gamepad_t gamepads[NT_INPUT_MAX_GAMEPADS];
+#endif
 } nt_input_t;
 
 extern nt_input_t g_nt_input;

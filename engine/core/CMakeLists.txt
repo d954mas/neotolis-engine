@@ -17,6 +17,7 @@ target_compile_definitions(nt_core PUBLIC
     NT_INTROSPECT_ENABLED=$<BOOL:${NT_INTROSPECT_ENABLED}>
     NT_INTROSPECT_WRITE_ENABLED=$<BOOL:${NT_INTROSPECT_WRITE_ENABLED}>
     NT_HASH_LABELS=$<BOOL:${NT_HASH_LABELS}>
+    NT_INPUT_GAMEPAD_ENABLED=$<BOOL:${NT_INPUT_GAMEPAD_ENABLED}>
 )
 
 # Build identity for nt_engine_build_string / _preset_string (used by engine.info, logs, game).

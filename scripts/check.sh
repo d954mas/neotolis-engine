@@ -137,6 +137,7 @@ CHANGED_HEADERS="$(printf '%s\n' "$CHANGED_FILES" | grep '\.h$' | grep -v 'deps/
 # Keep the list in sync with .github/workflows/ci.yml (the native-debug and lint jobs).
 TIDY_CI_DIR="build/_cmake/tidy-ci"
 DEVAPI_FLAGS=(
+    -DNT_INPUT_GAMEPAD_ENABLED=ON
     -DNT_DEVAPI_ENABLED=ON
     -DNT_DEVAPI_GROUP_UI=ON
     -DNT_DEVAPI_GROUP_TIME=ON
