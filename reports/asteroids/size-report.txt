@@ -1,5 +1,5 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: 6906855
+# Commit: 9225db7
 
 ## WASM Section Sizes
 
@@ -13,11 +13,11 @@ Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  60 B
-Code              409183 B
-Data              219379 B
+Code              409238 B
+Data              219399 B
 Custom             12987 B
 ---------------- ----------
-TOTAL             643010 B
+TOTAL             643085 B
 
 ## Top 30 Functions by Size
 
@@ -55,7 +55,7 @@ TOTAL             643010 B
  2404 B   select_level
 
 Total functions: 253
-Total code size: 408740 B
+Total code size: 408795 B
 
 ## Built Engine Archives
 
@@ -79,7 +79,7 @@ libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63786 B
-libnt_gfx.a               114280 B
+libnt_gfx.a               114492 B
 libnt_gfx_stub.a            6948 B
 libnt_hash.a                6038 B
 libnt_http.a               18266 B
@@ -105,8 +105,8 @@ libnt_recorder.a           16282 B
 libnt_render.a              7724 B
 libnt_resource.a          214820 B
 libnt_shape_renderer.a    911290 B
-libnt_skeletal.a            8200 B
-libnt_skeletal_assets.a     3930 B
+libnt_skeletal.a           13628 B
+libnt_skeletal_assets.a     3992 B
 libnt_skeletal_gpu.a        6490 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         8748 B
@@ -123,9 +123,9 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2644272 B
+TOTAL (archives)         2649974 B
 
 ## Data Segments Summary
 
 Segments: 186
-Total data size: 217980 B
+Total data size: 218000 B

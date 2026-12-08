@@ -1,5 +1,5 @@
 # Size Report: bench_shapes (wasm-analysis-paired)
-# Commit: 6906855
+# Commit: 9225db7
 
 ## WASM Section Sizes
 
@@ -13,17 +13,17 @@ Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                  24 B
-Code               79107 B
+Code               79105 B
 Data               14952 B
 Custom              4077 B
 ---------------- ----------
-TOTAL              99011 B
+TOTAL              99009 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-17911 B   frame
+17909 B   frame
 16245 B   main
  4554 B   nt_window_web_on_input
  2996 B   fmt_fp
@@ -55,7 +55,7 @@ TOTAL              99011 B
   412 B   nt_log_write
 
 Total functions: 94
-Total code size: 78945 B
+Total code size: 78943 B
 
 ## Built Engine Archives
 
@@ -79,7 +79,7 @@ libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63786 B
-libnt_gfx.a               114280 B
+libnt_gfx.a               114492 B
 libnt_gfx_stub.a            6948 B
 libnt_hash.a                6038 B
 libnt_http.a               18266 B
@@ -105,8 +105,8 @@ libnt_recorder.a           16282 B
 libnt_render.a              7724 B
 libnt_resource.a          214820 B
 libnt_shape_renderer.a    911290 B
-libnt_skeletal.a            8200 B
-libnt_skeletal_assets.a     3930 B
+libnt_skeletal.a           13628 B
+libnt_skeletal_assets.a     3992 B
 libnt_skeletal_gpu.a        6490 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         8748 B
@@ -123,7 +123,7 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2644272 B
+TOTAL (archives)         2649974 B
 
 ## Data Segments Summary
 
