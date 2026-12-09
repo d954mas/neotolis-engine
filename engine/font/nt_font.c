@@ -1183,7 +1183,7 @@ static void upload_glyph(nt_font_slot_t *slot, uint16_t cache_idx, const NtFontG
         s_curve_upload[(b * 4U) + 2] = nt_f32_to_f16((float)xband_offsets[b]);
         s_curve_upload[(b * 4U) + 3] = nt_f32_to_f16((float)xband_counts[b]);
     }
-    nt_gfx_update_texture(slot->curve_texture, 0, cache_idx, (uint16_t)needed_texels, 1, s_curve_upload);
+    nt_gfx_update_texture(slot->curve_texture, 0, 0, cache_idx, (uint16_t)needed_texels, 1, s_curve_upload);
 
     // #region Fill cache entry
     nt_font_cache_slot_t *cs = &slot->cache[cache_idx];

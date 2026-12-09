@@ -401,14 +401,17 @@ void test_asymmetric_blob_activates_with_a_full_chain(void) {
 
 // #region uncompressed fallback contract
 
-void test_rgba8_fallback_rejects_sub_updates(void) {
+void test_rgba8_fallback_takes_level_writes(void) {
     basis_fixture_t alpha = fixture_encode(16, 8, ANY_CODEC, true, NT_TEXTURE_FORMAT_RGBA8, true);
     set_caps(false, false, false);
     uint32_t handle = activate_expecting(&alpha, NT_TEXTURE_FORMAT_RGBA8);
     nt_texture_t tex = {.id = handle};
     static const uint8_t texel[4] = {9, 8, 7, 6};
-    /* Basis -> RGBA8 is an ordinary RGBA8 texture that happens to be mipped. */
-    EXPECT_ASSERT(nt_gfx_update_texture(tex, 0, 0, 1, 1, texel));
+    /* Basis -> RGBA8 is an ordinary RGBA8 texture that happens to be mipped: 16x8 has five levels. */
+    const uint32_t writes = nt_gfx_fake_update_texture_count();
+    nt_gfx_update_texture(tex, 4, 0, 0, 1, 1, texel);
+    TEST_ASSERT_EQUAL_UINT32(writes + 1, nt_gfx_fake_update_texture_count());
+    EXPECT_ASSERT(nt_gfx_update_texture(tex, 5, 0, 0, 1, 1, texel));
     nt_gfx_deactivate_texture(handle);
     fixture_free(&alpha);
 }
@@ -691,7 +694,7 @@ int main(void) {
     RUN_TEST(test_unaligned_blob_asserts);
     RUN_TEST(test_blob_without_mips_activates_as_one_level);
     RUN_TEST(test_asymmetric_blob_activates_with_a_full_chain);
-    RUN_TEST(test_rgba8_fallback_rejects_sub_updates);
+    RUN_TEST(test_rgba8_fallback_takes_level_writes);
     RUN_TEST(test_header_boundaries_assert_without_touching_the_pool);
     RUN_TEST(test_texture_loss_leaves_no_texture_and_allows_a_retry);
     RUN_TEST(test_sampler_loss_leaves_no_texture_and_allows_a_retry);

@@ -2035,7 +2035,7 @@ static void test_pass_load_preserves_color_and_depth_independently(void) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_depth = 0.25F});
     nt_gfx_end_pass();
     nt_gfx_frame_execute();
-    nt_gfx_update_texture(target.color, 0, 0, 2, 1, colors);
+    nt_gfx_update_texture(target.color, 0, 0, 0, 2, 1, colors);
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {1, 0, 0, 1}, .clear_depth = 0.75F, .load_color = true, .load_depth = true});
     nt_gfx_frame_execute();

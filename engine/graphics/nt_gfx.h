@@ -424,14 +424,14 @@ typedef struct {
 typedef struct {
     uint16_t width;
     uint16_t height;
-    const void *data;               /* raw pixel data; DEPTH* requires NULL */
+    const void *data;               /* raw pixel data; NULL = storage only, contents undefined until written; DEPTH* requires NULL */
     nt_texture_format_t format;     /* required */
     nt_texture_filter_t min_filter; /* default: NEAREST; RG16UI/DEPTH* require NEAREST */
     nt_texture_filter_t mag_filter; /* default: NEAREST; RG16UI/DEPTH* require NEAREST */
     nt_texture_wrap_t wrap_u;       /* default: NT_WRAP_CLAMP_TO_EDGE */
     nt_texture_wrap_t wrap_v;       /* default: NT_WRAP_CLAMP_TO_EDGE */
     bool gen_mipmaps;               /* DEPTH*, SRGB8 and RGB9E5 require false; RGBA32F requires float filtering + rendering caps */
-    /* 0 or 1 = base level only; N = data holds levels 0..N-1 back to back with
+    /* 0 or 1 = base level only; N = levels 0..N-1, back to back in data with
      * no padding (KTX/DDS layout). Any count from 1 to the full chain is legal. */
     uint8_t level_count;
     const char *label; /* debug name; static storage */
@@ -797,6 +797,7 @@ typedef union {
             struct {
                 int32_t x, y, width, height;
                 uint32_t source; /* BUFFER_READ: the render target it reads */
+                uint32_t level;  /* TEXTURE_UPLOAD: the mip level it writes */
             } rect;
             struct {
                 bool on;
@@ -1348,11 +1349,12 @@ bool nt_gfx_poll_segment_time_ns(const char *name, uint64_t *out_ns);
 void nt_gfx_set_gpu_timing_enabled(bool enabled);
 bool nt_gfx_is_gpu_timing_supported(void);
 
-/* ---- Texture update (uncompressed, non-mipmapped, non-depth textures only, level 0) ---- */
+/* ---- Texture update (uncompressed, non-depth textures only) ---- */
 
-/* Allowed at any time: a write before nt_gfx_end_frame lands before every draw of the frame, so
+/* Writes a rectangle of one existing level, inside max(1, size >> level); other levels keep their contents.
+ * Allowed at any time: a write before nt_gfx_end_frame lands before every draw of the frame, so
  * every draw reads the frame's last write; a write after it belongs to the next frame. */
-void nt_gfx_update_texture(nt_texture_t tex, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const void *data);
+void nt_gfx_update_texture(nt_texture_t tex, uint8_t level, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const void *data);
 
 /* ---- Meshes ---- */
 

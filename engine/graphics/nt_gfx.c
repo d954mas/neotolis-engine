@@ -1901,7 +1901,6 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
         NT_ASSERT(local_desc.level_count <= 1 && "depth texture mip levels are not supported");
     }
     if (local_desc.level_count > 1) {
-        NT_ASSERT(local_desc.data != NULL && "make_texture: level_count > 1 requires data");
         NT_ASSERT(!local_desc.gen_mipmaps && "make_texture: level_count > 1 cannot be combined with gen_mipmaps");
         NT_ASSERT(local_desc.level_count <= nt_texture_full_chain_levels(local_desc.width, local_desc.height) && "make_texture: level_count exceeds the full mip chain");
     }
@@ -3044,7 +3043,7 @@ bool nt_gfx_is_gpu_timing_supported(void) { return nt_gfx_backend_is_gpu_timing_
 /* ---- Texture update ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static nt_gfx_result_t update_texture(nt_texture_t tex, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const void *data) {
+static nt_gfx_result_t update_texture(nt_texture_t tex, uint8_t level, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const void *data) {
     if (g_nt_gfx.context_lost) {
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
@@ -3058,21 +3057,21 @@ static nt_gfx_result_t update_texture(nt_texture_t tex, uint16_t x, uint16_t y, 
     NT_ASSERT(data != NULL && "update_texture: NULL data pointer");
     NT_ASSERT(w > 0 && h > 0 && "update_texture: zero-size region");
     NT_ASSERT(!nt_texture_format_is_compressed((nt_texture_format_t)stored_format) && "update_texture: compressed textures cannot be sub-updated");
-    NT_ASSERT(s_gfx.texture_metas[slot].mip_count <= 1 && "update_texture: multi-level textures cannot be sub-updated -- recreate the texture");
     NT_ASSERT(!nt_texture_format_is_depth((nt_texture_format_t)stored_format) && "update_texture: depth texture updates are not supported");
-    NT_ASSERT(x + w <= s_gfx.texture_metas[slot].width && "update_texture: x+w exceeds texture width");
-    NT_ASSERT(y + h <= s_gfx.texture_metas[slot].height && "update_texture: y+h exceeds texture height");
+    NT_ASSERT(level < s_gfx.texture_metas[slot].mip_count && "update_texture: the texture has no such level");
+    NT_ASSERT((uint32_t)x + w <= nt_texture_level_extent(s_gfx.texture_metas[slot].width, level) && "update_texture: x+w exceeds the level width");
+    NT_ASSERT((uint32_t)y + h <= nt_texture_level_extent(s_gfx.texture_metas[slot].height, level) && "update_texture: y+h exceeds the level height");
     /* A husk here is a texture whose owner skipped the recreate contract -- a programmer error. */
     NT_ASSERT(s_gfx.texture_metas[slot].live && "update_texture: texture has no live backend -- recreate it after context restore");
     NT_GFX_CONTENT_HOOK(g_nt_gfx_capture.textures[slot].cached = 0);
-    nt_gfx_backend_update_texture(slot, x, y, w, h, (nt_texture_format_t)stored_format, data);
+    nt_gfx_backend_update_texture(slot, level, x, y, w, h, (nt_texture_format_t)stored_format, data);
     return NT_GFX_RESULT_ACCEPTED;
 }
 
-void nt_gfx_update_texture(nt_texture_t tex, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const void *data) {
+void nt_gfx_update_texture(nt_texture_t tex, uint8_t level, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const void *data) {
     NT_GFX_BEGIN_REQUEST(NT_GFX_OP_TEXTURE_UPLOAD, NT_GFX_OBJECT_TEXTURE, tex.id, event->data.rect.x = (int32_t)x; event->data.rect.y = (int32_t)y; event->data.rect.width = (int32_t)w;
-                         event->data.rect.height = (int32_t)h);
-    NT_GFX_END(update_texture(tex, x, y, w, h, data));
+                         event->data.rect.height = (int32_t)h; event->data.rect.level = level);
+    NT_GFX_END(update_texture(tex, level, x, y, w, h, data));
 }
 
 /* ---- Mesh side table helpers ---- */

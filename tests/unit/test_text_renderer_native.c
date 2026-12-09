@@ -94,7 +94,7 @@ static void assert_ndc_pixel(float x, float y, uint8_t r, uint8_t g, uint8_t b) 
 void test_cold_glyph_misses_draw_in_their_first_frame(void) {
     /* Every glyph row empty (row 0 is the tofu), so a draw that ran before its row arrived reads red. */
     static uint16_t zeros[(MAX_GLYPHS - 1) * 2048 * 4];
-    nt_gfx_update_texture(nt_font_get_curve_texture(s_font), 0, 1, 2048, MAX_GLYPHS - 1, zeros);
+    nt_gfx_update_texture(nt_font_get_curve_texture(s_font), 0, 0, 1, 2048, MAX_GLYPHS - 1, zeros);
 
     nt_text_renderer_set_material(s_material);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.0F, 0.0F, 0.0F, 1.0F}, .clear_depth = 1.0F});

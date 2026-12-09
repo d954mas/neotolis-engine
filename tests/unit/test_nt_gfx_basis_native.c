@@ -552,7 +552,7 @@ void test_srgb_updates_keep_the_interpretation(void) {
         }
     }
     nt_texture_t rgb = make_nearest(NT_TEXTURE_FORMAT_SRGB8, 5, 3, zeros);
-    nt_gfx_update_texture(rgb, 1, 0, 3, 3, patch_rgb);
+    nt_gfx_update_texture(rgb, 0, 1, 0, 3, 3, patch_rgb);
     render_sampled(rgb, NT_SAMPLER_DEFAULT, 5, 3, 5, 3, s_encode_fs);
     check_readback_rgba(want, 5, 3, 1);
     nt_gfx_destroy_texture(rgb);
