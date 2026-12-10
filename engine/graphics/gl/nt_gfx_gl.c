@@ -2195,12 +2195,12 @@ static GLuint nt_gfx_gl_create_texture_name(const nt_texture_desc_t *desc) {
         NT_GL(glPixelStorei, GL_UNPACK_ALIGNMENT, 4);
     }
 
-    /* Generate mipmaps after base level upload if requested and data present */
-    if (desc->gen_mipmaps && desc->data) {
+    /* Generate mipmaps after base level upload */
+    if (desc->gen_mipmaps) {
         NT_GL(glGenerateMipmap, GL_TEXTURE_2D);
     }
 
-    const uint8_t top_level = (desc->gen_mipmaps && desc->data) ? nt_texture_full_chain_levels(desc->width, desc->height) : levels;
+    const uint8_t top_level = desc->gen_mipmaps ? nt_texture_full_chain_levels(desc->width, desc->height) : levels;
     NT_GL(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, (GLint)(top_level - 1));
 
     /* A nonzero WebGL name can survive loss. Query it without waiting for uploads;

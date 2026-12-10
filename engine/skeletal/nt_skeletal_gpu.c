@@ -128,7 +128,7 @@ void nt_skeletal_gpu_flush(nt_skeletal_gpu_t *gpu) {
     const uint16_t rows = (uint16_t)(gpu->cursor_y + (gpu->cursor_x > 0 ? 1 : 0));
     if (rows > 0 && !g_nt_gfx.context_lost) {
         NT_ASSERT(gpu->texture.id != 0U && "skeletal_gpu: texture missing after restore -- call nt_skeletal_gpu_restore_gpu");
-        nt_gfx_update_texture(gpu->texture, 0, 0, 0, gpu->width, rows, gpu->staging);
+        nt_gfx_update_texture(gpu->texture, &(nt_texture_rect_t){.w = gpu->width, .h = rows}, gpu->staging);
     }
 }
 // #endregion

@@ -1963,7 +1963,7 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
     s_gfx.texture_metas[slot].format = (uint8_t)local_desc.format;
     /* Requested levels; driver upload failures are not polled. */
     uint8_t mip_count = local_desc.level_count > 1 ? local_desc.level_count : 1;
-    if (local_desc.gen_mipmaps && local_desc.data) {
+    if (local_desc.gen_mipmaps) {
         mip_count = nt_texture_full_chain_levels(local_desc.width, local_desc.height);
     }
     s_gfx.texture_metas[slot].mip_count = mip_count;
@@ -3068,10 +3068,10 @@ static nt_gfx_result_t update_texture(nt_texture_t tex, uint8_t level, uint16_t 
     return NT_GFX_RESULT_ACCEPTED;
 }
 
-void nt_gfx_update_texture(nt_texture_t tex, uint8_t level, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const void *data) {
-    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_TEXTURE_UPLOAD, NT_GFX_OBJECT_TEXTURE, tex.id, event->data.rect.x = (int32_t)x; event->data.rect.y = (int32_t)y; event->data.rect.width = (int32_t)w;
-                         event->data.rect.height = (int32_t)h; event->data.rect.level = level);
-    NT_GFX_END(update_texture(tex, level, x, y, w, h, data));
+void nt_gfx_update_texture(nt_texture_t tex, const nt_texture_rect_t *rect, const void *data) {
+    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_TEXTURE_UPLOAD, NT_GFX_OBJECT_TEXTURE, tex.id, event->data.rect.x = (int32_t)rect->x; event->data.rect.y = (int32_t)rect->y;
+                         event->data.rect.width = (int32_t)rect->w; event->data.rect.height = (int32_t)rect->h; event->data.rect.level = rect->level);
+    NT_GFX_END(update_texture(tex, rect->level, rect->x, rect->y, rect->w, rect->h, data));
 }
 
 /* ---- Mesh side table helpers ---- */

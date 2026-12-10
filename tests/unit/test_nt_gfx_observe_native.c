@@ -895,7 +895,7 @@ static void test_r8_odd_width_update_counts_exact_bytes(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32(0, texture.id);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_gfx_update_texture(texture, 0, 0, 1, 3, 1, pixels);
+    nt_gfx_update_texture(texture, &(nt_texture_rect_t){.y = 1, .w = 3, .h = 1}, pixels);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_EQUAL_UINT64(1, g_nt_gfx.last_frame.texture_upload_calls);
@@ -904,12 +904,12 @@ static void test_r8_odd_width_update_counts_exact_bytes(void) {
 
 static void test_texture_mips_storage_and_subrect_payloads(void) {
     const uint8_t pixels[84] = {0};
-    nt_texture_t storage = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8});
+    nt_texture_t storage = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .level_count = 3});
     TEST_ASSERT_TRUE(storage.id != 0);
     TEST_ASSERT_EQUAL_UINT64(0, g_nt_gfx.counters.texture_upload_calls);
     nt_texture_t texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .level_count = 3, .data = pixels});
     TEST_ASSERT_TRUE(texture.id != 0);
-    nt_gfx_update_texture(storage, 0, 1, 1, 2, 3, pixels);
+    nt_gfx_update_texture(storage, &(nt_texture_rect_t){.x = 1, .y = 1, .w = 2, .h = 3}, pixels);
     nt_gfx_counters_t live = g_nt_gfx.counters;
     TEST_ASSERT_EQUAL_UINT64(4, live.texture_upload_calls);
     TEST_ASSERT_EQUAL_UINT64(108, live.texture_upload_bytes);

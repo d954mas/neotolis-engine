@@ -125,7 +125,7 @@ static void add_sampled(scene_t *s, nt_texture_format_t format, uint16_t width, 
     for (uint8_t level = 0; level < levels; level++) {
         const uint16_t w = (uint16_t)nt_texture_level_extent(width, level);
         const uint16_t h = (uint16_t)nt_texture_level_extent(height, level);
-        nt_gfx_update_texture(t->texture, level, 0, 0, w, h, level_data);
+        nt_gfx_update_texture(t->texture, &(nt_texture_rect_t){.level = level, .w = w, .h = h}, level_data);
         level_data += nt_texture_level_bytes(format, w, h);
     }
 }

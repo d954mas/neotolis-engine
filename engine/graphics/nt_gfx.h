@@ -437,6 +437,12 @@ typedef struct {
     const char *label; /* debug name; static storage */
 } nt_texture_desc_t;
 
+/* The place nt_gfx_update_texture writes: one rectangle of one mip level. */
+typedef struct {
+    uint8_t level;       /* 0 = base level */
+    uint16_t x, y, w, h; /* in that level's texels, inside max(1, size >> level) */
+} nt_texture_rect_t;
+
 typedef struct {
     nt_texture_filter_t min_filter; /* default: NT_FILTER_NEAREST */
     nt_texture_filter_t mag_filter; /* default: NT_FILTER_NEAREST (NEAREST or LINEAR only) */
@@ -1351,10 +1357,10 @@ bool nt_gfx_is_gpu_timing_supported(void);
 
 /* ---- Texture update (uncompressed, non-depth textures only) ---- */
 
-/* Writes a rectangle of one existing level, inside max(1, size >> level); other levels keep their contents.
+/* Writes one rectangle of an existing level; other levels keep their contents.
  * Allowed at any time: a write before nt_gfx_end_frame lands before every draw of the frame, so
  * every draw reads the frame's last write; a write after it belongs to the next frame. */
-void nt_gfx_update_texture(nt_texture_t tex, uint8_t level, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const void *data);
+void nt_gfx_update_texture(nt_texture_t tex, const nt_texture_rect_t *rect, const void *data);
 
 /* ---- Meshes ---- */
 

@@ -545,7 +545,7 @@ static void test_writers_fill_their_fields(void) {
     (void)nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = pixel, .format = NT_TEXTURE_FORMAT_RGBA8, .gen_mipmaps = true});
     (void)nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_INDEX, .usage = NT_USAGE_STREAM, .size = 16, .index_type = NT_INDEX_UINT16});
     const nt_texture_t chain = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 8, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .level_count = 4});
-    nt_gfx_update_texture(chain, 2, 1, 0, 1, 1, pixel);
+    nt_gfx_update_texture(chain, &(nt_texture_rect_t){.level = 2, .x = 1, .w = 1, .h = 1}, pixel);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_set_scissor(-3, 4, 5, 6);
     nt_gfx_end_pass();

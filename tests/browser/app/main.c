@@ -733,7 +733,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_observe_probe(int mode) {
     nt_gfx_update_buffer(buffer, 0, pixels, 16);
     nt_texture_t texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = pixels});
     nt_texture_t spare = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8});
-    nt_gfx_update_texture(spare, 0, 0, 0, 2, 2, pixels);
+    nt_gfx_update_texture(spare, &(nt_texture_rect_t){.w = 2, .h = 2}, pixels);
     nt_gfx_counters_t preparation = g_nt_gfx.counters;
     nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8});
     if (color.id == 0) {
