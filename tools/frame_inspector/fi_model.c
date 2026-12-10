@@ -1787,6 +1787,7 @@ static void gl_drop(fi_gl_state_t *st, uint32_t call, uint32_t k0) {
 
 #define FI_GL_TEXTURE0 0x84C0U
 #define FI_GL_TEXTURE_2D 0x0DE1U
+#define FI_GL_TEXTURE_2D_ARRAY 0x8C1AU
 #define FI_GL_FRAMEBUFFER 0x8D40U
 #define FI_GL_ARRAY_BUFFER 0x8892U
 #define FI_GL_ELEMENT_ARRAY_BUFFER 0x8893U
@@ -1826,7 +1827,7 @@ void fi_gl_state(const fi_frame_t *frame, uint32_t at, fi_gl_state_t *out) {
             } else if (backend && e->operation == NT_GFX_OP_PIPELINE) {
                 gl_set(out, NT_GFX_GL_NONE, 0, 0, i, true); /* fixed-function cache in backend enums */
             } else if (backend && e->operation == NT_GFX_OP_TEXTURE) {
-                gl_set(out, NT_GFX_GL_glBindTexture, e->data.texture_unit.unit, FI_GL_TEXTURE_2D, i, true);
+                gl_set(out, NT_GFX_GL_glBindTexture, e->data.texture_unit.unit, e->data.texture_unit.texture_type == NT_TEXTURE_2D_ARRAY ? FI_GL_TEXTURE_2D_ARRAY : FI_GL_TEXTURE_2D, i, true);
                 gl_set(out, NT_GFX_GL_glBindSampler, e->data.texture_unit.unit, 0, i, true);
             }
             continue;

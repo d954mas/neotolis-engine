@@ -874,7 +874,8 @@ Destroying a live object from the first pass until `nt_gfx_end_frame` asserts
 (the frame rule, see Draw-phase command stream; readback buffers excepted).
 Physical texture/sampler GL bindings and GL uniform-block ranges remain context
 state. The backend deduplicates texture/sampler binds and uniform-block ranges across
-passes. Every uniform range uses the uniform frame buffer, and its recreation
+passes; it mirrors a texture binding per unit and texture type, as GL holds one per target,
+so a unit that alternates between a 2D texture and an array rebinds neither texture. Every uniform range uses the uniform frame buffer, and its recreation
 clears the range cache. A recorded block bind whose offset and size the slot
 already holds issues no `glBindBufferRange`. A depth clear forces the depth
 mask on and leaves it on; the pass's first pipeline bind sets its own mask.
@@ -1336,7 +1337,7 @@ the request-only fields 0.
 | INITIAL/STATE, FRONTEND | `context_lost`, `width`, `height` (the window framebuffer size the frame began with) |
 | INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `upload_vertex_array`, `array_buffer` (GL names) |
 | INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `texture_type` (0 2D, 1 2D array), `location` |
-| INITIAL/TEXTURE | `unit`, `texture`, `sampler` (GL names) |
+| INITIAL/TEXTURE | `unit`, `texture_type` (0 2D, 1 2D array), `texture`, `sampler` (GL names): what one target of the unit holds, and the unit's sampler. A unit always has its 2D record and one more record per other type bound on it; each carries the same sampler |
 | PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`; INITIAL/PASS holds the cached clear values only |
 | VIEWPORT and SCISSOR (OP and INITIAL), READ_PIXELS | `x`, `y`, `width`, `height` (signed) |
 | TEXTURE_UPLOAD | `x`, `y`, `width`, `height` (signed), `level` (the mip level written), `layer` (the array layer written) |

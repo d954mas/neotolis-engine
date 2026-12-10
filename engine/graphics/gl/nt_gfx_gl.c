@@ -155,7 +155,7 @@ static nt_gfx_gl_instance_layout_t s_instance_layouts[NT_GFX_MAX_INSTANCE_LAYOUT
 static GLuint *s_buffer_gl;        /* GL buffer names, indexed by slot */
 static GLenum *s_buffer_targets;   /* GL_ARRAY_BUFFER, GL_ELEMENT_ARRAY_BUFFER or GL_PIXEL_PACK_BUFFER */
 static GLuint *s_texture_gl;       /* GL texture names, indexed by slot */
-static GLenum *s_texture_targets;  /* GL_TEXTURE_2D or GL_TEXTURE_2D_ARRAY: a name keeps the target of its first bind */
+static uint8_t *s_texture_types;   /* nt_texture_type_t per slot: a name keeps the GL target of its first bind */
 static GLuint *s_render_target_gl; /* GL framebuffer names, indexed by slot */
 #if !defined(NT_PLATFORM_WEB)
 /* NT_BUFFER_READBACK: the mapping kept for the buffer's life and the fence of its last read. */
@@ -216,6 +216,8 @@ static bool s_timer_warned;          /* one-shot ring-full warning; reset on re-
  * is below the 16 fragment units WebGL2/GL 3.3 guarantee. */
 #define NT_GFX_GL_UPLOAD_TEXTURE_UNIT ((GLenum)(GL_TEXTURE0 + NT_GFX_MAX_TEXTURE_SLOTS))
 _Static_assert(NT_GFX_MAX_TEXTURE_SLOTS < 16, "scratch upload unit must stay inside the guaranteed unit range");
+#define NT_GFX_GL_TEXTURE_TYPES (NT_TEXTURE_2D_ARRAY + 1)
+static const GLenum k_texture_targets[NT_GFX_GL_TEXTURE_TYPES] = {[NT_TEXTURE_2D] = GL_TEXTURE_2D, [NT_TEXTURE_2D_ARRAY] = GL_TEXTURE_2D_ARRAY};
 
 static struct {
     GLuint vao;
@@ -243,8 +245,9 @@ static struct {
     float polygon_offset_factor;
     float polygon_offset_units;
     GLenum active_texture_unit;
-    /* GL name per sampling slot; uploads use the scratch unit and never touch these. */
-    GLuint bound_textures[NT_GFX_MAX_TEXTURE_SLOTS];
+    /* GL name per texture type and sampling slot: GL keeps one binding per target on a unit. Uploads use
+     * the scratch unit and never touch these. */
+    GLuint bound_textures[NT_GFX_GL_TEXTURE_TYPES][NT_GFX_MAX_TEXTURE_SLOTS];
     /* GL auto-unbinds a deleted sampler, so destroy_sampler mirrors that here. */
     GLuint bound_samplers[NT_GFX_MAX_TEXTURE_SLOTS];
     int viewport[4];
@@ -302,9 +305,14 @@ void nt_gfx_backend_capture_initial_state(void) {
             capture_pipeline_definition(i);
         }
     }
+    /* A unit's 2D record is always written: it carries the unit's sampler. Another type adds a record when bound. */
     for (uint32_t unit = 0; unit < NT_GFX_MAX_TEXTURE_SLOTS; unit++) {
-        NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_TEXTURE, event->data.texture_unit.unit = unit; event->data.texture_unit.texture = s_gl_cache.bound_textures[unit];
-                      event->data.texture_unit.sampler = s_gl_cache.bound_samplers[unit];);
+        for (uint32_t type = 0; type < NT_GFX_GL_TEXTURE_TYPES; type++) {
+            if (type == NT_TEXTURE_2D || s_gl_cache.bound_textures[type][unit] != 0) {
+                NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_TEXTURE, event->data.texture_unit.unit = unit; event->data.texture_unit.texture_type = type;
+                              event->data.texture_unit.texture = s_gl_cache.bound_textures[type][unit]; event->data.texture_unit.sampler = s_gl_cache.bound_samplers[unit];);
+            }
+        }
     }
     for (uint32_t i = 1; i <= s_init_desc.max_programs; i++) {
         const nt_gfx_gl_program_t *program = &s_programs[i];
@@ -376,9 +384,9 @@ const uint32_t *nt_gfx_backend_program_block_sizes(uint32_t program_backend) {
 uint32_t nt_gfx_gl_test_cached_vao(void) { return s_gl_cache.vao; }
 uint32_t nt_gfx_gl_test_cached_program(void) { return s_gl_cache.program; }
 
-uint32_t nt_gfx_gl_test_cached_texture(uint32_t slot) {
+uint32_t nt_gfx_gl_test_cached_texture(nt_texture_type_t type, uint32_t slot) {
     NT_ASSERT(slot < NT_GFX_MAX_TEXTURE_SLOTS && "cached_texture: slot out of range");
-    return s_gl_cache.bound_textures[slot];
+    return s_gl_cache.bound_textures[type][slot];
 }
 
 uint32_t nt_gfx_gl_test_cached_sampler(uint32_t slot) {
@@ -691,14 +699,14 @@ void nt_gfx_backend_init(const nt_gfx_desc_t *desc) {
     s_buffer_gl = (GLuint *)calloc(s_init_desc.max_buffers + 1, sizeof(GLuint));
     s_buffer_targets = (GLenum *)calloc(s_init_desc.max_buffers + 1, sizeof(GLenum));
     s_texture_gl = (GLuint *)calloc(s_init_desc.max_textures + 1, sizeof(GLuint));
-    s_texture_targets = (GLenum *)calloc(s_init_desc.max_textures + 1, sizeof(GLenum));
+    s_texture_types = (uint8_t *)calloc(s_init_desc.max_textures + 1, sizeof(uint8_t));
     s_render_target_gl = (GLuint *)calloc(s_init_desc.max_render_targets + 1, sizeof(GLuint));
 #if !defined(NT_PLATFORM_WEB)
     s_readbacks = (nt_gfx_gl_readback_t *)calloc(s_init_desc.max_buffers + 1, sizeof(nt_gfx_gl_readback_t));
     NT_ASSERT(s_readbacks && "gfx backend init: out of memory");
 #endif
     /* Init-time OOM on a few KB of tables is not a state a game can recover from. */
-    NT_ASSERT(s_programs && s_pipelines && s_vertex_inputs && s_buffer_gl && s_buffer_targets && s_texture_gl && s_texture_targets && s_render_target_gl && "gfx backend init: out of memory");
+    NT_ASSERT(s_programs && s_pipelines && s_vertex_inputs && s_buffer_gl && s_buffer_targets && s_texture_gl && s_texture_types && s_render_target_gl && "gfx backend init: out of memory");
 
     nt_gfx_gl_cache_ground_state();
 
@@ -723,7 +731,7 @@ void nt_gfx_backend_shutdown(void) {
     free(s_buffer_gl);
     free(s_buffer_targets);
     free(s_texture_gl);
-    free(s_texture_targets);
+    free(s_texture_types);
     free(s_render_target_gl);
 #if !defined(NT_PLATFORM_WEB)
     free(s_readbacks);
@@ -736,7 +744,7 @@ void nt_gfx_backend_shutdown(void) {
     s_buffer_gl = NULL;
     s_buffer_targets = NULL;
     s_texture_gl = NULL;
-    s_texture_targets = NULL;
+    s_texture_types = NULL;
     s_render_target_gl = NULL;
 
     s_bound_framebuffer = 0;
@@ -2151,10 +2159,11 @@ static nt_gfx_gl_fmt_t nt_gfx_gl_texture_format(nt_texture_format_t fmt) {
     }
 }
 
-static void nt_gfx_gl_forget_texture(GLuint tex) {
+/* A name is bound under its own type only, so no other row can hold it. */
+static void nt_gfx_gl_forget_texture(uint32_t type, GLuint tex) {
     for (uint32_t i = 0; i < NT_GFX_MAX_TEXTURE_SLOTS; i++) {
-        if (s_gl_cache.bound_textures[i] == tex) {
-            s_gl_cache.bound_textures[i] = 0;
+        if (s_gl_cache.bound_textures[type][i] == tex) {
+            s_gl_cache.bound_textures[type][i] = 0;
         }
     }
 }
@@ -2230,13 +2239,13 @@ static GLuint nt_gfx_gl_create_texture_name(const nt_texture_desc_t *desc, GLenu
 
 bool nt_gfx_backend_create_texture(const nt_texture_desc_t *desc, uint32_t slot) {
     NT_ASSERT(slot > 0 && slot <= s_init_desc.max_textures && s_texture_gl[slot] == 0 && "create_texture: the record at the frontend slot must be empty");
-    const GLenum target = desc->type == NT_TEXTURE_2D_ARRAY ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
+    const GLenum target = k_texture_targets[desc->type];
     GLuint tex = nt_gfx_gl_create_texture_name(desc, target);
     if (tex == 0) {
         return false;
     }
     s_texture_gl[slot] = tex;
-    s_texture_targets[slot] = target;
+    s_texture_types[slot] = (uint8_t)desc->type;
 
     NT_GFX_RECORD(NT_GFX_EVENT_DEFINITION, NT_GFX_OP_STATE, event->detail = NT_GFX_OBJECT_TEXTURE; event->data.backend_resource.slot = slot; event->data.backend_resource.gl_name = tex;);
     return true;
@@ -2247,7 +2256,7 @@ void nt_gfx_backend_update_texture(uint32_t backend_handle, uint8_t level, uint1
     NT_ASSERT(backend_handle != 0 && backend_handle <= s_init_desc.max_textures && "backend_update_texture: invalid handle");
     GLuint tex = s_texture_gl[backend_handle];
     NT_ASSERT(tex != 0 && "backend_update_texture: no GL texture at handle");
-    const GLenum target = s_texture_targets[backend_handle];
+    const GLenum target = k_texture_targets[s_texture_types[backend_handle]];
 
     nt_gfx_gl_bind_texture_for_upload(target, tex);
 
@@ -2272,7 +2281,7 @@ void nt_gfx_backend_update_texture(uint32_t backend_handle, uint8_t level, uint1
 void nt_gfx_backend_destroy_texture(uint32_t backend_handle) {
     NT_ASSERT(backend_handle != 0 && backend_handle <= s_init_desc.max_textures && s_texture_gl[backend_handle] != 0 && "destroy_texture: requires a live record");
     GLuint tex = s_texture_gl[backend_handle];
-    nt_gfx_gl_forget_texture(tex);
+    nt_gfx_gl_forget_texture(s_texture_types[backend_handle], tex);
     NT_GL_DELETE(glDeleteTextures, 1, &tex);
     s_texture_gl[backend_handle] = 0;
 }
@@ -2532,7 +2541,9 @@ static void bind_texture(uint32_t backend_handle, uint32_t slot) {
     NT_ASSERT(slot < NT_GFX_MAX_TEXTURE_SLOTS && "bind_texture: slot out of range");
     NT_ASSERT(backend_handle != 0 && backend_handle <= s_init_desc.max_textures && s_texture_gl[backend_handle] != 0 && "bind_texture: requires a live texture");
     GLuint tex = s_texture_gl[backend_handle];
-    if (s_gl_cache.bound_textures[slot] == tex) {
+    const uint32_t type = s_texture_types[backend_handle];
+    GLuint *bound = &s_gl_cache.bound_textures[type][slot];
+    if (*bound == tex) {
         NT_GFX_RECORD_CACHE_SKIP(NT_GFX_OP_TEXTURE, NT_GFX_GL_glBindTexture, tex, slot);
         return; /* already bound to this slot */
     }
@@ -2541,8 +2552,8 @@ static void bind_texture(uint32_t backend_handle, uint32_t slot) {
         NT_GL(glActiveTexture, unit);
         s_gl_cache.active_texture_unit = unit;
     }
-    NT_GL(glBindTexture, s_texture_targets[backend_handle], tex);
-    s_gl_cache.bound_textures[slot] = tex;
+    NT_GL(glBindTexture, k_texture_targets[type], tex);
+    *bound = tex;
 }
 
 /* Sampler objects (WebGL2 / GL 3.3+). The backend "handle" is the raw

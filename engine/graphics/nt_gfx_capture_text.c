@@ -195,7 +195,8 @@ static const field_t k_backend_state[] = {NT_GL_NAME_(backend_state, program, PR
                                           NT_ENUM_(backend_state, active_texture, GL_TEXTURE_UNIT),
                                           NT_GL_NAME_(backend_state, upload_vertex_array, VERTEX_ARRAY),
                                           NT_GL_NAME_(backend_state, array_buffer, BUFFER)};
-static const field_t k_texture_unit[] = {NT_N_(texture_unit, unit), NT_GL_NAME_(texture_unit, texture, TEXTURE), NT_GL_NAME_(texture_unit, sampler, SAMPLER)};
+static const field_t k_texture_unit[] = {NT_N_(texture_unit, unit), NT_ENUM_(texture_unit, texture_type, TEXTURE_TYPE), NT_GL_NAME_(texture_unit, texture, TEXTURE),
+                                         NT_GL_NAME_(texture_unit, sampler, SAMPLER)};
 static const field_t k_program_sampler[] = {NT_F_(program_sampler, program, U32, SLOT, NT_GFX_OBJECT_PROGRAM),
                                             NT_F_(program_sampler, name, U32, HASH, 0),
                                             NT_N_(program_sampler, unit),

@@ -1401,8 +1401,8 @@ static void test_gl_name_reuse_after_destroying_bound_texture(void) {
     backend_bind_texture_unit(keep, NT_SAMPLER_DEFAULT, 1);
 
     nt_gfx_destroy_texture(tex_a);
-    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_gl_test_cached_texture(0));
-    TEST_ASSERT_EQUAL_UINT32((uint32_t)name_keep, nt_gfx_gl_test_cached_texture(1));
+    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_gl_test_cached_texture(NT_TEXTURE_2D, 0));
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)name_keep, nt_gfx_gl_test_cached_texture(NT_TEXTURE_2D, 1));
 
     nt_texture_t tex_b = make_pixel_texture(white);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, tex_b.id);
@@ -1412,6 +1412,38 @@ static void test_gl_name_reuse_after_destroying_bound_texture(void) {
     backend_bind_texture_unit(tex_b, NT_SAMPLER_DEFAULT, 0);
     TEST_ASSERT_EQUAL_INT(name_b, texture_name_on_unit(0));
     TEST_ASSERT_EQUAL_UINT32(GL_NO_ERROR, glGetError());
+}
+
+/* GL keeps one binding per target on a unit: an array bound there leaves the unit's 2D texture in place. The
+ * mirror holds both, so alternating them on one unit binds each once; destroying one clears its cell alone. */
+static void test_one_unit_keeps_a_binding_per_texture_type(void) {
+    static const uint8_t white[4] = {255, 255, 255, 255};
+    static const uint8_t layers[2 * 4] = {0};
+    nt_texture_t flat = make_pixel_texture(white);
+    nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = layers, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = 2});
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, flat.id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, array.id);
+
+    install_state_counters();
+    backend_bind_texture_unit(flat, NT_SAMPLER_DEFAULT, 3);
+    backend_bind_texture_unit(array, NT_SAMPLER_DEFAULT, 3);
+    backend_bind_texture_unit(flat, NT_SAMPLER_DEFAULT, 3);
+    backend_bind_texture_unit(array, NT_SAMPLER_DEFAULT, 3);
+    remove_state_counters();
+    TEST_ASSERT_EQUAL_UINT32(2, s_gl_calls.bind_texture);
+
+    GLint gl_flat = 0;
+    GLint gl_array = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &gl_flat); /* unit 3 is still active */
+    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &gl_array);
+    TEST_ASSERT_NOT_EQUAL_INT(0, gl_flat);
+    TEST_ASSERT_NOT_EQUAL_INT(0, gl_array);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)gl_flat, nt_gfx_gl_test_cached_texture(NT_TEXTURE_2D, 3));
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)gl_array, nt_gfx_gl_test_cached_texture(NT_TEXTURE_2D_ARRAY, 3));
+
+    nt_gfx_destroy_texture(array);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)gl_flat, nt_gfx_gl_test_cached_texture(NT_TEXTURE_2D, 3));
+    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_gl_test_cached_texture(NT_TEXTURE_2D_ARRAY, 3));
 }
 
 /* update_texture and plain creation both upload on the scratch unit, so the
@@ -1785,6 +1817,7 @@ int main(void) {
     RUN_TEST(test_recreate_all_resources_grounds_cache);
     RUN_TEST(test_gl_name_reuse_after_destroying_bound_vertex_input);
     RUN_TEST(test_gl_name_reuse_after_destroying_bound_texture);
+    RUN_TEST(test_one_unit_keeps_a_binding_per_texture_type);
     RUN_TEST(test_update_texture_mid_pass_leaves_sampling_slot_bound);
     RUN_TEST(test_upload_burst_costs_one_active_texture_switch);
     RUN_TEST(test_destroy_current_program_then_relink_reissues_use_program);

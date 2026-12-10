@@ -866,8 +866,9 @@ typedef union {
             struct { /* INITIAL/STATE of the backend: cached GL names */
                 uint32_t program, vertex_array, framebuffer, active_texture, upload_vertex_array, array_buffer;
             } backend_state;
-            struct {
-                uint32_t unit, texture, sampler; /* GL names */
+            struct { /* what one target of a unit holds; the records of a unit share its sampler */
+                uint32_t unit, texture_type;
+                uint32_t texture, sampler; /* GL names */
             } texture_unit;
             struct {
                 uint32_t program, name, unit, sampler_class, texture_type;
