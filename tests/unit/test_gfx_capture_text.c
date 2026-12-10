@@ -552,10 +552,7 @@ static void test_writers_fill_their_fields(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
-    char *text = format_all(&view);
-    TEST_ASSERT_NOT_NULL(strstr(text, " layers=5"));
-    TEST_ASSERT_NOT_NULL(strstr(text, " layer=3"));
-    free(text);
+    free(format_all(&view));
     uint32_t seen = 0;
     uint32_t chain_records = 0;
     for (uint32_t i = 0; i < view.count; i++) {

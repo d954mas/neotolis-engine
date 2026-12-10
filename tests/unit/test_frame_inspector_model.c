@@ -636,6 +636,32 @@ static void test_gl_state_follows_issued_calls(void) {
     TEST_ASSERT_EQUAL_UINT32(1, st.count);
     TEST_ASSERT_EQUAL_UINT32(5, gl_slot(&st, NT_GFX_GL_glUseProgram, 0, 0)->record);
 }
+
+/* A unit's inherited records file under their own targets, and the state text names the array one. */
+static void test_gl_state_inherits_a_binding_per_texture_type(void) {
+    nt_gfx_event_t ev[3];
+    memset(ev, 0, sizeof(ev));
+    ev[0].kind = NT_GFX_EVENT_INITIAL;
+    ev[0].operation = NT_GFX_OP_STATE;
+    ev[0].detail = NT_GFX_INITIAL_BACKEND;
+    for (uint32_t k = 1; k < 3; k++) {
+        ev[k].kind = NT_GFX_EVENT_INITIAL;
+        ev[k].operation = NT_GFX_OP_TEXTURE;
+        ev[k].data.texture_unit.unit = 2;
+        ev[k].data.texture_unit.texture = 4 + k;
+    }
+    ev[2].data.texture_unit.texture_type = NT_TEXTURE_2D_ARRAY;
+    const fi_frame_t *fr = load_events(&s_file, ev, 3, NULL);
+    fi_gl_state_t st;
+    fi_gl_state(fr, 2, &st);
+    TEST_ASSERT_EQUAL_UINT32(1, gl_slot(&st, NT_GFX_GL_glBindTexture, 2, 0x0DE1)->record);
+    TEST_ASSERT_EQUAL_UINT32(2, gl_slot(&st, NT_GFX_GL_glBindTexture, 2, 0x8C1A)->record);
+    fi_session_t session = {.files = &s_file, .file_count = 1};
+    fi_out_t out = {0};
+    TEST_ASSERT_TRUE(fi_query(&session, "state end all", &out));
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(out.text, "texture unit 2 array"), out.text);
+    free(out.text);
+}
 // #endregion
 
 // #region compare
@@ -2013,6 +2039,7 @@ int main(void) {
     RUN_TEST(test_texture_sets_compare_by_textures);
     RUN_TEST(test_gl_slots_compare_by_name);
     RUN_TEST(test_gl_state_follows_issued_calls);
+    RUN_TEST(test_gl_state_inherits_a_binding_per_texture_type);
     RUN_TEST(test_damage_stays_inside_its_document);
     RUN_TEST(test_a_group_key_is_one_line);
     RUN_TEST(test_an_overflowed_frame_opens);

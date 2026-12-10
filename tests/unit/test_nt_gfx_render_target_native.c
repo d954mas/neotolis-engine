@@ -1340,6 +1340,32 @@ static void test_cube_array_sampler_types_assert_at_link(void) {
     nt_gfx_destroy_shader(vs);
 }
 
+/* Of the array samplers only the float one has a texture kind to bind; the shadow and integer forms assert at link. */
+static void test_shadow_and_integer_array_samplers_assert_at_link(void) {
+    static const char *vertex_source = "void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }\n";
+    static const char *fragment_sources[] = {
+        "uniform highp sampler2DArrayShadow u_layers;\n"
+        "out vec4 frag_color;\n"
+        "void main() { frag_color = vec4(texture(u_layers, vec4(0.0, 0.0, 0.0, 0.5))); }\n",
+        "uniform highp isampler2DArray u_layers;\n"
+        "out vec4 frag_color;\n"
+        "void main() { frag_color = vec4(texture(u_layers, vec3(0.0))); }\n",
+        "uniform highp usampler2DArray u_layers;\n"
+        "out vec4 frag_color;\n"
+        "void main() { frag_color = vec4(texture(u_layers, vec3(0.0))); }\n",
+    };
+    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
+    for (size_t i = 0; i < sizeof(fragment_sources) / sizeof(fragment_sources[0]); i++) {
+        nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_sources[i]});
+        nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
+        NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height));
+        TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "unsupported sampler type"));
+        nt_gfx_destroy_program(prog); /* else the next begin_frame finishes it again */
+        nt_gfx_destroy_shader(fs);
+    }
+    nt_gfx_destroy_shader(vs);
+}
+
 /* One sampler past the unit budget is a link failure, not a sampler on unit 0. */
 static void test_program_with_more_samplers_than_units_asserts(void) {
     _Static_assert(NT_GFX_MAX_TEXTURE_SLOTS == 8, "shader below declares NT_GFX_MAX_TEXTURE_SLOTS + 1 samplers");
@@ -1485,7 +1511,7 @@ static const char *const k_array_vs = "void main() {\n"
                                       "}\n";
 
 /* Draws the array so pixel (px, py) of a w * layers by rows rectangle shows one texel: layer px / w, column px % w. Rows
- * below h show level 0; the row at h shows row 0 of level 1, each of its texels two pixels wide. */
+ * below h show level 0; the row at h shows row 0 of level 1, its column halved and clamped to the level's width. */
 static void read_array_texels(nt_texture_t array, uint32_t w, uint32_t h, uint32_t layers, uint32_t rows, uint8_t *out, uint32_t out_cap) {
     char fragment_source[512];
     (void)snprintf(fragment_source, sizeof(fragment_source),
@@ -2501,6 +2527,7 @@ int main(void) {
     RUN_TEST(test_program_with_an_unsupported_sampler_type_asserts);
     RUN_TEST(test_program_with_a_desktop_only_sampler_type_asserts);
     RUN_TEST(test_cube_array_sampler_types_assert_at_link);
+    RUN_TEST(test_shadow_and_integer_array_samplers_assert_at_link);
     RUN_TEST(test_program_with_more_samplers_than_units_asserts);
     RUN_TEST(test_samplers_read_their_link_time_units_without_uniform_writes);
     RUN_TEST(test_two_draws_on_one_program_bind_at_their_queried_units);
