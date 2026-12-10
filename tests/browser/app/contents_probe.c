@@ -262,8 +262,8 @@ static bool programs_ready(void) {
         s_uint_program =
             make_program(k_vs_fullscreen, "precision mediump float; precision mediump usampler2D; uniform usampler2D tex; out vec4 color; void main(){color=vec4(texture(tex,vec2(0.5)))/65535.0;}");
         s_vertex_program = make_program("layout(location=0) in vec2 pos; void main(){gl_Position=vec4(pos,0.0,1.0);}", "precision mediump float; out vec4 color; void main(){color=vec4(0.5);}");
-        /* Window pixel (px, py) shows one texel of a 4x2 array: layer px / 4, column px % 4; rows 0 and 1 show level 0,
-         * the rows above show row 0 of level 1. */
+        /* Window pixel (px, py) shows one texel of a two-layer 4x2 array: layer min(px / 4, 1), column px % 4; rows 0 and 1
+         * show level 0, the rows above show row 0 of level 1 at half the column. */
         s_array_program = make_program(k_vs_fullscreen, "precision mediump float; uniform mediump sampler2DArray tex; out vec4 color; void main(){ivec2 p=ivec2(gl_FragCoord.xy);"
                                                         "int level=p.y>=2?1:0; color=texelFetch(tex,ivec3((p.x%4)>>level,level==1?0:p.y,min(p.x/4,1)),level);}");
         s_made = true;

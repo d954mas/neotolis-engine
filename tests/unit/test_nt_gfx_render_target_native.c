@@ -1544,7 +1544,7 @@ static const uint8_t *array_texel(const uint8_t *pixels, uint32_t width, uint32_
 /* An empty array takes a write per layer and level: each lands in its own layer, level and rectangle. */
 static void test_array_layers_and_levels_take_their_own_writes(void) {
     enum { W = 4, H = 2, LAYERS = 2 };
-    /* Two levels of a three-level chain under a mip filter: the array is complete only with its top level set. */
+    /* Two levels of a three-level chain under a mip filter: it samples only because creation sets GL_TEXTURE_MAX_LEVEL. */
     nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){
         .width = W, .height = H, .format = NT_TEXTURE_FORMAT_RGBA8, .min_filter = NT_FILTER_NEAREST_MIPMAP_NEAREST, .level_count = 2, .type = NT_TEXTURE_2D_ARRAY, .layers = LAYERS});
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(array));
@@ -1557,7 +1557,7 @@ static void test_array_layers_and_levels_take_their_own_writes(void) {
             nt_gfx_update_texture(array, (nt_texture_rect_t){.level = (uint8_t)level, .layer = (uint16_t)layer, .w = (uint16_t)(W >> level), .h = (uint16_t)(H >> level)}, texels);
         }
     }
-    /* A rectangle off the origin, on the second layer only. */
+    /* An offset write changes its own texels alone: the rest of that layer, the other layer and level 1 keep theirs. */
     static const uint8_t corner[2][4] = {{1, 2, 3, 255}, {4, 5, 6, 255}};
     nt_gfx_update_texture(array, (nt_texture_rect_t){.layer = 1, .x = 2, .y = 1, .w = 2, .h = 1}, corner);
 

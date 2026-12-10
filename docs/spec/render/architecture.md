@@ -203,7 +203,7 @@ after a loss. An invalid pipeline handle clears its mirror (the unbind); other
 invalid binds leave their mirrors unchanged. The GL backend keeps caches for
 physical GL state the front-end does not name: the program and VAO behind
 different pipelines and vertex inputs, the fixed-function difference between
-pipelines, the texture and sampler halves of a unit across passes, the
+pipelines, a unit's texture per type and its sampler across passes, the
 viewport, clear values, the active unit, the `GL_ARRAY_BUFFER` binding, the range
 each uniform-block slot holds, and the
 instance layout, buffer and offset each vertex input's VAO last received: a
@@ -1438,7 +1438,7 @@ record at stream start, so a document says what it holds and what it lacks.
   the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). Window depth is not recorded.
 - **Statuses.** `CAPTURED` holds the bytes. Texels the game never wrote into `data == NULL` storage are
   captured as the device holds them, so two captures of one scene may differ there. `SKIPPED_CLEARED` is the stream-start rule above.
-  `UNSUPPORTED`: the platform cannot read the format exactly.
+  `UNSUPPORTED`: the texture is an array, which is not read, or the platform cannot read the format exactly.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
   zeros: only `CAPTURED` carries a payload reference, and an empty buffer or window (0x0) has none.
 

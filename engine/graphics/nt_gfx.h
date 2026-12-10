@@ -431,7 +431,7 @@ typedef struct {
     uint16_t width;
     uint16_t height;
     /* raw pixel data; NULL = storage only, contents undefined until written; DEPTH* requires NULL.
-     * Aligned to one component: 2 bytes for RGBA16F and RG16UI, 4 for RGBA32F and RGB9E5. */
+     * Aligned to what the upload reads: 2 bytes for RGBA16F and RG16UI, 4 for RGBA32F and RGB9E5. */
     const void *data;
     nt_texture_format_t format;     /* required */
     nt_texture_filter_t min_filter; /* default: NEAREST; RG16UI/DEPTH* require NEAREST */
@@ -440,10 +440,10 @@ typedef struct {
     nt_texture_wrap_t wrap_v;       /* default: NT_WRAP_CLAMP_TO_EDGE */
     bool gen_mipmaps;               /* requires data; false for DEPTH*, RG16UI, SRGB8, RGB9E5 and compressed; RGBA16F needs the float rendering cap, RGBA32F float filtering too */
     /* 0 or 1 = base level only; N = levels 0..N-1, back to back in data with
-     * no padding (KTX/DDS layout). Up to the full chain; DEPTH* and RG16UI stay single-level. */
+     * no padding (the DDS layout of a 2D texture). Up to the full chain; DEPTH* and RG16UI stay single-level. */
     uint8_t level_count;
     nt_texture_type_t type; /* default: NT_TEXTURE_2D */
-    /* NT_TEXTURE_2D_ARRAY: 1..NT_GFX_MAX_ARRAY_LAYERS, uncompressed color formats only. A level of data is
+    /* NT_TEXTURE_2D_ARRAY: 1..NT_GFX_MAX_ARRAY_LAYERS, uncompressed color formats except RG16UI. A level of data is
      * its layers back to back (level, then layer, then row; not the DDS array order), so it takes
      * nt_texture_level_bytes * layers. NT_TEXTURE_2D: 0. */
     uint16_t layers;
@@ -469,7 +469,7 @@ typedef struct {
     const char *label; /* debug name for GL failure logs; not identity, so a capture names no sampler */
 } nt_sampler_desc_t;
 
-/* The target borrows live single-level textures of one size; an invalid handle
+/* The target borrows live single-level 2D textures of one size; an invalid handle
  * means the attachment is absent, and at least one must be present. */
 typedef struct {
     nt_texture_t color; /* INVALID, RGBA8 or RGBA16F */
@@ -923,7 +923,7 @@ typedef enum {
 typedef enum {
     NT_GFX_CONTENT_CAPTURED = 1,
     NT_GFX_CONTENT_SKIPPED_CLEARED, /* the frame first accesses it through a pass that clears it whole */
-    NT_GFX_CONTENT_UNSUPPORTED,     /* this platform or driver cannot read the storage exactly */
+    NT_GFX_CONTENT_UNSUPPORTED,     /* an array texture, or storage this platform or driver cannot read exactly */
     NT_GFX_CONTENT_BUDGET,          /* the run's storage has no room for it */
     NT_GFX_CONTENT_LOST,            /* the context was lost */
 } nt_gfx_content_status_t;

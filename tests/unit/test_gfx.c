@@ -1954,7 +1954,7 @@ void test_gfx_empty_chain_takes_writes_inside_each_level(void) {
     nt_gfx_destroy_texture(tex);
 }
 
-/* The layer count belongs to the array type alone, and array storage is uncompressed colour. */
+/* The layer count belongs to the array type alone, and array storage is uncompressed, non-integer colour. */
 void test_gfx_array_texture_declares_its_layers(void) {
     enable_compressed_caps();
     const uint32_t creates = nt_gfx_fake_texture_create_count();

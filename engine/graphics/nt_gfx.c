@@ -144,7 +144,7 @@ typedef struct {
     uint32_t size;
 } nt_gfx_block_binding_t;
 
-/* ---- Texture metadata (format + dimensions for update_texture validation) ---- */
+/* ---- Texture metadata (what the frontend validates texture requests against) ---- */
 
 typedef struct {
     uint16_t width;
@@ -223,7 +223,7 @@ static struct {
     nt_gfx_pipeline_key_t *pipeline_keys; /* exact desc identity per live slot; all-zero when free */
 
     nt_gfx_buffer_meta_t *buffer_metas;   /* minimal buffer metadata for runtime validation */
-    nt_gfx_texture_meta_t *texture_metas; /* format + dimensions for update_texture validation */
+    nt_gfx_texture_meta_t *texture_metas; /* per slot: what the frontend validates texture requests against */
     nt_gfx_vertex_input_meta_t *vertex_input_metas;
     nt_gfx_render_target_meta_t *render_target_metas;
 #if NT_GFX_CAPTURE_ENABLED
@@ -1871,8 +1871,8 @@ static bool texture_compressed_format_supported(nt_texture_format_t format) {
     }
 }
 
-/* The size of one stored component. The web GL glue turns the upload address into an index of that size,
- * so an unaligned pointer is rounded down and uploads other bytes with no error. */
+/* The size of the unit the upload reads: a 16-bit component, a float, a packed RGB9E5 texel. The web GL glue turns
+ * the address into an index of that size, so an unaligned pointer is rounded down and uploads other bytes. */
 static uint32_t texture_data_align(nt_texture_format_t format) {
     if (format == NT_TEXTURE_FORMAT_RGBA32F || format == NT_TEXTURE_FORMAT_RGB9E5) {
         return 4;
@@ -1899,7 +1899,7 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
     /* Compressed, depth and integer layers each need an upload path or a sampler type the engine lacks. */
     NT_ASSERT((local_desc.type != NT_TEXTURE_2D_ARRAY ||
                (!nt_texture_format_is_compressed(local_desc.format) && !nt_texture_format_is_depth(local_desc.format) && local_desc.format != NT_TEXTURE_FORMAT_RG16UI)) &&
-              "make_texture: an array texture takes an uncompressed color format");
+              "make_texture: an array texture takes an uncompressed, non-integer color format");
 
     /* Mipmaps require initial data — GL cannot generate from empty storage */
     NT_ASSERT((!local_desc.gen_mipmaps || local_desc.data) && "make_texture: gen_mipmaps requires data");
@@ -1950,7 +1950,7 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
 
     /* mag_filter: only NEAREST or LINEAR allowed */
     NT_ASSERT(local_desc.mag_filter <= NT_FILTER_LINEAR && "make_texture: mag_filter must be NEAREST or LINEAR");
-    NT_ASSERT(((uintptr_t)local_desc.data & (texture_data_align(local_desc.format) - 1U)) == 0 && "make_texture: data is not aligned to the format's component size");
+    NT_ASSERT(((uintptr_t)local_desc.data & (texture_data_align(local_desc.format) - 1U)) == 0 && "make_texture: data is not aligned -- 2 bytes for RGBA16F and RG16UI, 4 for RGBA32F and RGB9E5");
     // #endregion
 
     /* Pool exhaustion is a configuration error, not a backend allocation failure. */
@@ -3081,7 +3081,8 @@ static nt_gfx_result_t update_texture(nt_texture_t tex, nt_texture_rect_t rect, 
     uint8_t stored_format = s_gfx.texture_metas[slot].format;
     NT_ASSERT(nt_texture_format_valid((nt_texture_format_t)stored_format) && "update_texture: invalid stored format");
     NT_ASSERT(data != NULL && "update_texture: NULL data pointer");
-    NT_ASSERT(((uintptr_t)data & (texture_data_align((nt_texture_format_t)stored_format) - 1U)) == 0 && "update_texture: data is not aligned to the format's component size");
+    NT_ASSERT(((uintptr_t)data & (texture_data_align((nt_texture_format_t)stored_format) - 1U)) == 0 &&
+              "update_texture: data is not aligned -- 2 bytes for RGBA16F and RG16UI, 4 for RGBA32F and RGB9E5");
     NT_ASSERT(rect.w > 0 && rect.h > 0 && "update_texture: zero-size region");
     NT_ASSERT(!nt_texture_format_is_compressed((nt_texture_format_t)stored_format) && "update_texture: compressed textures cannot be sub-updated");
     NT_ASSERT(!nt_texture_format_is_depth((nt_texture_format_t)stored_format) && "update_texture: depth texture updates are not supported");

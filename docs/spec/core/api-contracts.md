@@ -364,16 +364,16 @@ compressed formats allow partial edge blocks.
 `sampler2DArray` with the layer as the third coordinate. `layers` is 1 to
 `NT_GFX_MAX_ARRAY_LAYERS` (256) for an array and 0 for a 2D texture; a count that
 disagrees with the type asserts. 256 is the layer count every GL 3.3 and WebGL 2 device
-supports, so `gpu_caps` has no layer limit. An array takes an uncompressed color format:
-a compressed, depth or `RG16UI` array asserts. A mip level shrinks width and height only,
-so every level has all `layers`. `gen_mipmaps` builds each layer's chain from that layer
-alone.
+supports, so `gpu_caps` has no layer limit. An array takes an uncompressed, non-integer
+color format: a compressed, depth or `RG16UI` array asserts. A mip level shrinks width
+and height only, so every level has all `layers`. `gen_mipmaps` builds each layer's
+chain from that layer alone.
 
 `level_count` is the number of mip levels the descriptor declares. `0` and `1` both
 mean base level only, `0` being the zero-init spelling. `N > 1` means levels `0..N-1`;
 level `L` measures `max(1, width >> L)` by `max(1, height >> L)`, and one image of it
 occupies `nt_texture_level_bytes` of that size. With `data`, the levels lie in it back to
-back with no padding (the KTX/DDS layout of a 2D texture). A level of an array is its
+back with no padding (the DDS layout of a 2D texture). A level of an array is its
 `layers` images back to back, layer 0 first, so it occupies `layers` times those bytes:
 the order is level, then layer, then row. A DDS array is laid out the other way, each
 layer's whole chain together, and needs reordering. Any count from 1 to the full chain
@@ -387,13 +387,14 @@ texel is written before a draw samples it: by `nt_gfx_update_texture`, which lan
 before every draw of its frame, or by an earlier pass that renders into the texture. A
 level may be filled in parts.
 
-`data` is aligned to the size of one stored component: 2 bytes for `RGBA16F` and
-`RG16UI`, 4 bytes for `RGBA32F` and `RGB9E5`. The byte formats take any address.
-Creation and `nt_gfx_update_texture` assert on it. The upload reads the components in
-place, and on web the address becomes an index of that size: an unaligned pointer would
-be rounded down and upload other bytes with no error. Texture data in a pack is aligned
-by the pack layout: an asset starts on a 4-byte boundary and the texture header is 28
-bytes.
+`data` is aligned to the unit the upload reads: the 16-bit component of `RGBA16F` and
+`RG16UI` (2 bytes), the float of `RGBA32F` and the packed texel of `RGB9E5` (4 bytes).
+The byte formats take any address. Creation and `nt_gfx_update_texture` assert on it.
+The upload reads those units in place, and on web the address becomes an index of that
+size: an unaligned pointer would be rounded down and upload other bytes with no error.
+Texture data in a pack sits at a 4-byte offset of the pack (an asset starts on a 4-byte
+boundary and the texture header is 28 bytes), so it is aligned when the pack bytes
+themselves start at a 4-byte aligned address.
 
 Creation is one shot: the handle is published after every declared level was issued
 and the default sampler was acquired. A context loss detected at the texture name or
@@ -469,8 +470,8 @@ A sampler's texture type and class are part of the linked interface:
 | `sampler2DArray` | 2D array | Comparison disabled |
 
 `isampler2D`, `sampler2DArrayShadow`, the integer array samplers and the cube and 3D
-samplers are rejected when the link finishes because the public texture formats and
-types cannot satisfy them.
+samplers assert when the link finishes because the public texture formats and types
+cannot satisfy them.
 
 ### Texture activation
 
