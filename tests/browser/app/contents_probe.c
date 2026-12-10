@@ -56,16 +56,6 @@ static double s_values[CONTENTS_COUNT];
 
 NT_TEST_KEEPALIVE double nt_test_contents_value(int index) { return index >= 0 && index < CONTENTS_COUNT ? s_values[index] : -1000.0; }
 
-#if NT_GFX_CAPTURE_ENABLED
-
-enum { STORAGE = 32U << 20 }; /* the window color at a pass end is the canvas size */
-static uint8_t *s_storage;    /* made on the first probe: the app's other pages need no 32 MB */
-static nt_program_t s_float_program;
-static nt_program_t s_uint_program;
-static nt_program_t s_vertex_program;
-static nt_program_t s_array_program;
-static bool s_made;
-
 static const char *const k_vs_fullscreen = "void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}";
 
 static nt_program_t make_program(const char *vs_source, const char *fs_source) {
@@ -77,12 +67,44 @@ static nt_program_t make_program(const char *vs_source, const char *fs_source) {
     return program;
 }
 
+/* A window pass that samples tex: binding it is the access the stream starts from. */
+static void sample_in_window_pass(nt_pipeline_t pip, nt_vertex_input_t vi, nt_texture_t tex) {
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
+    nt_gfx_bind_pipeline(pip);
+    nt_gfx_bind_vertex_input(vi);
+    const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("tex"), .texture = tex};
+    nt_gfx_apply_texture_bindings(&binding, 1);
+    nt_gfx_draw(0, 3);
+    nt_gfx_end_pass();
+}
+
+static nt_program_t s_array_program;
+
+static bool array_program_ready(void) {
+    if (s_array_program.id == 0) {
+        /* Window pixel (px, py) shows one texel of a two-layer 4x2 array: layer min(px / 4, 1), column px % 4; rows 0 and 1
+         * show level 0, the rows above show row 0 of level 1 at half the column. */
+        s_array_program = make_program(k_vs_fullscreen, "precision mediump float; uniform mediump sampler2DArray tex; out vec4 color; void main(){ivec2 p=ivec2(gl_FragCoord.xy);"
+                                                        "int level=p.y>=2?1:0; color=texelFetch(tex,ivec3((p.x%4)>>level,level==1?0:p.y,min(p.x/4,1)),level);}");
+    }
+    return nt_gfx_program_ready(s_array_program);
+}
+
+#if NT_GFX_CAPTURE_ENABLED
+
+enum { STORAGE = 32U << 20 }; /* the window color at a pass end is the canvas size */
+static uint8_t *s_storage;    /* made on the first probe: the app's other pages need no 32 MB */
+static nt_program_t s_float_program;
+static nt_program_t s_uint_program;
+static nt_program_t s_vertex_program;
+static bool s_made;
+
 typedef struct {
     nt_texture_format_t format;
     uint16_t width, height;
     uint8_t levels;
     bool uint_sampler;
-    uint8_t data[160];
+    _Alignas(uint32_t) uint8_t data[160];
     uint32_t bytes;
     nt_texture_t texture;
 } sampled_t;
@@ -262,24 +284,9 @@ static bool programs_ready(void) {
         s_uint_program =
             make_program(k_vs_fullscreen, "precision mediump float; precision mediump usampler2D; uniform usampler2D tex; out vec4 color; void main(){color=vec4(texture(tex,vec2(0.5)))/65535.0;}");
         s_vertex_program = make_program("layout(location=0) in vec2 pos; void main(){gl_Position=vec4(pos,0.0,1.0);}", "precision mediump float; out vec4 color; void main(){color=vec4(0.5);}");
-        /* Window pixel (px, py) shows one texel of a two-layer 4x2 array: layer min(px / 4, 1), column px % 4; rows 0 and 1
-         * show level 0, the rows above show row 0 of level 1 at half the column. */
-        s_array_program = make_program(k_vs_fullscreen, "precision mediump float; uniform mediump sampler2DArray tex; out vec4 color; void main(){ivec2 p=ivec2(gl_FragCoord.xy);"
-                                                        "int level=p.y>=2?1:0; color=texelFetch(tex,ivec3((p.x%4)>>level,level==1?0:p.y,min(p.x/4,1)),level);}");
         s_made = true;
     }
-    return nt_gfx_program_ready(s_float_program) && nt_gfx_program_ready(s_uint_program) && nt_gfx_program_ready(s_vertex_program) && nt_gfx_program_ready(s_array_program);
-}
-
-/* A window pass that samples tex: binding it is the access the stream starts from. */
-static void sample_in_window_pass(nt_pipeline_t pip, nt_vertex_input_t vi, nt_texture_t tex) {
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_bind_pipeline(pip);
-    nt_gfx_bind_vertex_input(vi);
-    const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("tex"), .texture = tex};
-    nt_gfx_apply_texture_bindings(&binding, 1);
-    nt_gfx_draw(0, 3);
-    nt_gfx_end_pass();
+    return nt_gfx_program_ready(s_float_program) && nt_gfx_program_ready(s_uint_program) && nt_gfx_program_ready(s_vertex_program);
 }
 
 #ifdef __EMSCRIPTEN__
@@ -381,14 +388,11 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
 #endif
 }
 
-/* An empty two-layer, two-level array takes a write per layer and level and one rectangle off the origin; the window then
- * shows every texel through sampler2DArray. Returns the pixels that differ from the writes (0xFF: no read). */
+/* WebGL2 proof of 2D array textures without capture: sub-updates on an empty chain, initial multi-level data on
+ * glTexImage3D (odd-width R8), and per-layer mipmap generation. Returns mismatched pixel count (0xFF: no read). */
 NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
-#if !NT_GFX_CAPTURE_ENABLED
-    return CONTENTS_NO_CAPTURE;
-#else
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    if (!programs_ready()) {
+    if (!array_program_ready()) {
         nt_gfx_end_frame();
         return CONTENTS_NOT_READY;
     }
@@ -424,8 +428,28 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
             wrong += memcmp(&pixels[(((size_t)(ROWS - 1U - py) * W * LAYERS) + px) * 4U], expected, 4) != 0 ? 1U : 0U;
         }
     }
+
+    /* Initial data (glTexImage3D) + per-layer gen_mipmaps on WebGL2. */
+    uint8_t mip_data[W * H * 4 * LAYERS];
+    for (uint32_t i = 0; i < W * H * LAYERS; i++) {
+        memcpy(&mip_data[(size_t)i * 4U], i < W * H ? (const uint8_t[4]){200, 0, 0, 255} : (const uint8_t[4]){0, 200, 0, 255}, 4);
+    }
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+    const nt_texture_t mipped =
+        nt_gfx_make_texture(&(nt_texture_desc_t){.width = W, .height = H, .data = mip_data, .format = NT_TEXTURE_FORMAT_RGBA8, .gen_mipmaps = true, .type = NT_TEXTURE_2D_ARRAY, .layers = LAYERS});
+    sample_in_window_pass(pip, vi, mipped);
+    nt_gfx_end_frame();
+    const bool read_mip = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, W * LAYERS, ROWS, pixels, sizeof(pixels));
+    if (!read_mip) {
+        return 0xFFU;
+    }
+    for (uint32_t py = 0; py < ROWS; py++) {
+        for (uint32_t px = 0; px < W * LAYERS; px++) {
+            const uint8_t expected[4] = {px < W ? 200 : 0, px < W ? 0 : 200, 0, 255};
+            wrong += memcmp(&pixels[(((size_t)(ROWS - 1U - py) * W * LAYERS) + px) * 4U], expected, 4) != 0 ? 1U : 0U;
+        }
+    }
     return wrong;
-#endif
 }
 
 NT_TEST_KEEPALIVE uint32_t nt_test_contents_probe(void) {

@@ -1874,10 +1874,34 @@ static bool texture_compressed_format_supported(nt_texture_format_t format) {
 /* The size of the unit the upload reads: a 16-bit component, a float, a packed RGB9E5 texel. The web GL glue turns
  * the address into an index of that size, so an unaligned pointer is rounded down and uploads other bytes. */
 static uint32_t texture_data_align(nt_texture_format_t format) {
-    if (format == NT_TEXTURE_FORMAT_RGBA32F || format == NT_TEXTURE_FORMAT_RGB9E5) {
+    switch (format) {
+    case NT_TEXTURE_FORMAT_RGBA32F:
+    case NT_TEXTURE_FORMAT_RGB9E5:
         return 4;
+    case NT_TEXTURE_FORMAT_RGBA16F:
+    case NT_TEXTURE_FORMAT_RG16UI:
+        return 2;
+    case NT_TEXTURE_FORMAT_INVALID:
+    case NT_TEXTURE_FORMAT_RGBA8:
+    case NT_TEXTURE_FORMAT_RGB8:
+    case NT_TEXTURE_FORMAT_RG8:
+    case NT_TEXTURE_FORMAT_R8:
+    case NT_TEXTURE_FORMAT_DEPTH16:
+    case NT_TEXTURE_FORMAT_DEPTH24:
+    case NT_TEXTURE_FORMAT_DEPTH32F:
+    case NT_TEXTURE_FORMAT_ETC2_RGB8:
+    case NT_TEXTURE_FORMAT_ETC2_RGBA8:
+    case NT_TEXTURE_FORMAT_BC7_RGBA:
+    case NT_TEXTURE_FORMAT_ASTC_4x4_RGBA:
+    case NT_TEXTURE_FORMAT_ETC2_SRGB8:
+    case NT_TEXTURE_FORMAT_ETC2_SRGB8_ALPHA8:
+    case NT_TEXTURE_FORMAT_BC7_SRGB_ALPHA:
+    case NT_TEXTURE_FORMAT_ASTC_4x4_SRGB8_ALPHA8:
+    case NT_TEXTURE_FORMAT_SRGB8_ALPHA8:
+    case NT_TEXTURE_FORMAT_SRGB8:
+        return 1;
     }
-    return (format == NT_TEXTURE_FORMAT_RGBA16F || format == NT_TEXTURE_FORMAT_RG16UI) ? 2 : 1;
+    return 1;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)

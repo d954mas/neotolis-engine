@@ -55,6 +55,11 @@ or free path. A good contract says "valid until X" and "freed by Y".
 Input pointers are borrowed only for the duration of the call unless the API
 says it copies, stores, consumes, or pins them.
 
+Pass small plain-value structs without an optional-NULL state (handles, hashes,
+views, small rectangles or ranges such as `nt_texture_rect_t`) by value so
+`NULL` cannot be represented. Pass descriptors (`*_desc_t`) and larger structs
+by `const` pointer.
+
 If the primary invalidation event cannot be named precisely, or the invalidating
 mutation set is open-ended, prefer a handle, caller-filled output, or explicit
 copy over returning a raw pointer. Multiple explicit events are OK when written

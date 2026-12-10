@@ -663,6 +663,7 @@ static void test_a_run_inherits_a_binding_per_texture_type(void) {
     sample_in_window_pass(pip_array, vi, array);
     const nt_gfx_capture_view_t view = run_close();
     uint32_t inherited[2] = {0, 0}; /* unit 0, by texture type */
+    uint32_t inherited_sampler[2] = {0, 0};
     uint32_t records = 0;
     for (uint32_t i = 0; i < view.count; i++) {
         const nt_gfx_event_t *e = &view.events[i];
@@ -670,6 +671,7 @@ static void test_a_run_inherits_a_binding_per_texture_type(void) {
             records++;
             if (e->data.texture_unit.unit == 0) {
                 inherited[e->data.texture_unit.texture_type] = e->data.texture_unit.texture;
+                inherited_sampler[e->data.texture_unit.texture_type] = e->data.texture_unit.sampler;
             }
         }
     }
@@ -685,6 +687,8 @@ static void test_a_run_inherits_a_binding_per_texture_type(void) {
     TEST_ASSERT_NOT_EQUAL_INT(0, bound[NT_TEXTURE_2D_ARRAY]);
     TEST_ASSERT_EQUAL_UINT32((uint32_t)bound[NT_TEXTURE_2D], inherited[NT_TEXTURE_2D]);
     TEST_ASSERT_EQUAL_UINT32((uint32_t)bound[NT_TEXTURE_2D_ARRAY], inherited[NT_TEXTURE_2D_ARRAY]);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, inherited_sampler[NT_TEXTURE_2D]);
+    TEST_ASSERT_EQUAL_UINT32(inherited_sampler[NT_TEXTURE_2D], inherited_sampler[NT_TEXTURE_2D_ARRAY]);
     assert_text_round_trip(&view);
 }
 

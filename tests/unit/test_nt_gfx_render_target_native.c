@@ -1548,6 +1548,10 @@ static void test_array_layers_and_levels_take_their_own_writes(void) {
     nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){
         .width = W, .height = H, .format = NT_TEXTURE_FORMAT_RGBA8, .min_filter = NT_FILTER_NEAREST_MIPMAP_NEAREST, .level_count = 2, .type = NT_TEXTURE_2D_ARRAY, .layers = LAYERS});
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(array));
+    /* Pin GL_TEXTURE_MAX_LEVEL directly: texelFetch bypasses sampler MIN_FILTER completeness on some drivers. */
+    GLint max_level = -1;
+    glGetTexParameteriv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, &max_level);
+    TEST_ASSERT_EQUAL_INT(1, max_level);
     for (uint32_t layer = 0; layer < LAYERS; layer++) {
         for (uint32_t level = 0; level < 2; level++) {
             uint8_t texels[W * H * 4];

@@ -590,7 +590,7 @@ bool nt_gfx_backend_create_texture(const nt_texture_desc_t *desc, uint32_t slot)
         return false; /* glGenTextures returns no name on a lost context */
     }
     if (s_fake_capture_texture_data && desc->data != NULL) {
-        const uint64_t bytes = nt_texture_level_bytes(desc->format, desc->width, desc->height);
+        const uint64_t bytes = nt_texture_level_bytes(desc->format, desc->width, desc->height) * (desc->layers != 0 ? desc->layers : 1U);
         if (bytes > 0U && bytes <= SIZE_MAX) {
             s_fake_last_texture_data = (uint8_t *)malloc((size_t)bytes);
             if (s_fake_last_texture_data != NULL) {

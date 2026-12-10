@@ -1315,9 +1315,17 @@ static void test_ground_state_viewport_reissued_after_reinit(void) {
 /* A raw backend recreate grounds the cache against the fresh context: state the
  * old lifetime left on is off, and the first bind that wants it says so again. */
 static void test_recreate_all_resources_grounds_cache(void) {
+    static const uint8_t layers[2 * 4] = {0};
     nt_pipeline_t blend_pip = make_pipeline_ex(s_vs_src, s_fs_src, false, true, true);
     nt_buffer_t vbo = make_vbo(s_full);
     nt_vertex_input_t vi = make_vi(vbo, (nt_buffer_t){0});
+    /* Create an array record directly in the backend so it stays bound across recreate without leaving a frontend husk. */
+    const nt_texture_desc_t array_desc = {.width = 1, .height = 1, .data = layers, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = 2};
+    TEST_ASSERT_TRUE(nt_gfx_backend_create_texture(&array_desc, 1));
+    const nt_sampler_t smp = nt_gfx_make_sampler(&(nt_sampler_desc_t){0});
+    nt_gfx_backend_bind_texture_unit(1, nt_gfx_test_sampler_backend_id(smp), 0);
+    const GLuint old_array_gl = nt_gfx_gl_test_cached_texture(NT_TEXTURE_2D_ARRAY, 0);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, old_array_gl);
 
     begin_black_pass();
     nt_gfx_bind_pipeline(blend_pip);
@@ -1332,18 +1340,23 @@ static void test_recreate_all_resources_grounds_cache(void) {
     nt_gfx_destroy_program(nt_gfx_pipeline_program(blend_pip));
     nt_gfx_destroy_buffer(vbo);
     TEST_ASSERT_TRUE(nt_gfx_backend_recreate_all_resources());
+    glDeleteTextures(1, &old_array_gl);
     TEST_ASSERT_EQUAL_INT(GL_FALSE, (int)glIsEnabled(GL_BLEND));
+    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_gl_test_cached_texture(NT_TEXTURE_2D_ARRAY, 0));
 
     nt_pipeline_t fresh_blend = make_pipeline_ex(s_vs_src, s_fs_src, false, true, true);
+    nt_texture_t fresh_array = nt_gfx_make_texture(&array_desc);
 
     /* After the recreate: it reloads glad and would drop the swapped pointers. */
     install_state_counters();
     begin_black_pass();
     nt_gfx_bind_pipeline(fresh_blend);
     nt_gfx_end_pass();
+    backend_bind_texture_unit(fresh_array, NT_SAMPLER_DEFAULT, 0);
     remove_state_counters();
 
     TEST_ASSERT_EQUAL_UINT32(1, s_gl_calls.enable_blend);
+    TEST_ASSERT_EQUAL_UINT32(1, s_gl_calls.bind_texture);
 }
 
 /* Deterministic half: destroying the bound vertex input clears the cached VAO
