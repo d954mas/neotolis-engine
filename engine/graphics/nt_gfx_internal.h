@@ -153,12 +153,12 @@ typedef enum {
     NT_GFX_SAMPLER_CLASS_FLOAT = 0,
     NT_GFX_SAMPLER_CLASS_SHADOW,
     NT_GFX_SAMPLER_CLASS_UINT,
-    NT_GFX_SAMPLER_CLASS_FLOAT_ARRAY, /* sampler2DArray */
 } nt_gfx_sampler_class_t;
 
 typedef struct {
     uint8_t unit;
     uint8_t sampler_class;
+    uint8_t texture_type; /* nt_texture_type_t the sampler takes */
 } nt_gfx_sampler_info_t;
 
 /* Slot a uniform block name binds to at link: the reserved names first, then the game's list

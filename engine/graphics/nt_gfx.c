@@ -2438,16 +2438,12 @@ static bool texture_sampler_compatible(uint32_t texture_slot, const nt_sampler_d
 
 static bool texture_matches_sampler_class(uint32_t texture_slot, const nt_sampler_desc_t *sampler, uint8_t sampler_class) {
     const uint8_t format = s_gfx.texture_metas[texture_slot].format;
-    const bool array = s_gfx.texture_metas[texture_slot].type == (uint8_t)NT_TEXTURE_2D_ARRAY;
     const bool depth = nt_texture_format_is_depth((nt_texture_format_t)format);
     const bool integer = format == (uint8_t)NT_TEXTURE_FORMAT_RG16UI;
     const bool compares = sampler->compare_func != NT_COMPARE_NONE;
-    /* An array is never depth or integer storage, so the shadow and integer classes reject it by format. */
     switch ((nt_gfx_sampler_class_t)sampler_class) {
     case NT_GFX_SAMPLER_CLASS_FLOAT:
-        return !array && !integer && !compares;
-    case NT_GFX_SAMPLER_CLASS_FLOAT_ARRAY:
-        return array; /* color storage: texture_sampler_compatible has rejected a comparing sampler */
+        return !integer && !compares;
     case NT_GFX_SAMPLER_CLASS_SHADOW:
         return depth && compares;
     case NT_GFX_SAMPLER_CLASS_UINT:
@@ -2520,6 +2516,7 @@ static nt_gfx_result_t apply_texture_bindings(const nt_gfx_texture_binding_t *bi
         NT_ASSERT(!texture_is_active_attachment(bindings[i].texture) && "apply_texture_bindings: cannot sample the active render target's attachment");
         const uint32_t texture_slot = nt_pool_slot_index(bindings[i].texture.id);
         NT_ASSERT(s_gfx.texture_metas[texture_slot].live && "apply_texture_bindings: texture has no live backend -- recreate it after context restore");
+        NT_ASSERT(s_gfx.texture_metas[texture_slot].type == info.texture_type && "apply_texture_bindings: texture type does not match the program sampler");
         NT_GFX_CONTENT_HOOK(content_mark(&g_nt_gfx_capture.textures[texture_slot], false));
         uint32_t sampler_backend = 0;
         const nt_gfx_result_t sampler_result = resolve_sampler_backend(texture_slot, bindings[i].sampler, info.sampler_class, &sampler_backend);

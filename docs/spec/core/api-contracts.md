@@ -447,7 +447,7 @@ Context loss means loss already latched, by `nt_gfx_begin_frame` or by a failed
 backend call; material transitions do not poll the platform. A set that changes
 no unit of the pass ends `CACHE` after its validation.
 
-The sampler class is part of the linked interface:
+A sampler's texture type and class are part of the linked interface:
 
 | Shader sampler | Required texture | Required sampler state |
 | --- | --- | --- |

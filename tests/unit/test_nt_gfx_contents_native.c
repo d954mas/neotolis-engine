@@ -646,8 +646,8 @@ static void test_a_pass_end_read_renews_the_cache(void) {
     TEST_ASSERT_EQUAL_UINT32(pass_end->data.content.payload.bytes, two.events[at].data.content.payload.bytes);
 }
 
-/* An array's contents are not read: its record says so and no read call follows it. The layer write's eleven
- * arguments format and parse back. */
+/* An array's contents are not read: its record says so and no read call follows it. The program's sampler record
+ * names the array type, and the layer write's eleven arguments format and parse back. */
 static void test_an_array_texture_reads_as_unsupported(void) {
     uint8_t data[2 * 4];
     fill(data, sizeof(data), 5);
@@ -661,6 +661,14 @@ static void test_an_array_texture_reads_as_unsupported(void) {
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_UNSUPPORTED, content(&view, NT_GFX_OBJECT_TEXTURE, array.id, 0)->data.content.status);
     TEST_ASSERT_EQUAL_UINT32(0, calls_in(&view, NT_GFX_GL_glGetTexImage));
     TEST_ASSERT_EQUAL_UINT32(1, calls_in(&view, NT_GFX_GL_glTexSubImage3D));
+    uint32_t array_samplers = 0;
+    for (uint32_t i = 0; i < view.count; i++) {
+        const nt_gfx_event_t *e = &view.events[i];
+        if (e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_SAMPLER && e->data.program_sampler.texture_type == NT_TEXTURE_2D_ARRAY) {
+            array_samplers++;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT32(1, array_samplers);
     assert_text_round_trip(&view);
 }
 

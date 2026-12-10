@@ -78,6 +78,7 @@ typedef struct {
     uint32_t name_hash;
     GLint location;
     uint8_t sampler_class;
+    uint8_t texture_type;
 } nt_gfx_gl_sampler_unit_t;
 
 typedef struct {
@@ -259,7 +260,7 @@ static void capture_program_definition(uint32_t i) {
     for (uint32_t u = 0; u < program->sampler_count; u++) {
         NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_SAMPLER, event->data.program_sampler.program = i; event->data.program_sampler.name = program->sampler_units[u].name_hash;
                       event->data.program_sampler.location = program->sampler_units[u].location; event->data.program_sampler.unit = u;
-                      event->data.program_sampler.sampler_class = program->sampler_units[u].sampler_class;);
+                      event->data.program_sampler.sampler_class = program->sampler_units[u].sampler_class; event->data.program_sampler.texture_type = program->sampler_units[u].texture_type;);
     }
 }
 
@@ -352,6 +353,7 @@ bool nt_gfx_backend_program_sampler_info(uint32_t program_backend, uint32_t name
         if (prog->sampler_units[i].name_hash == name_hash) {
             out_info->unit = i;
             out_info->sampler_class = prog->sampler_units[i].sampler_class;
+            out_info->texture_type = prog->sampler_units[i].texture_type;
             return true;
         }
     }
@@ -1480,7 +1482,7 @@ typedef enum { UNIFORM_NOT_SAMPLER, UNIFORM_SAMPLER, UNIFORM_SIGNED_SAMPLER, UNI
 
 /* Only these sampler types have a texture kind to bind; the rest would bind
  * silently wrong, so they are rejected at link instead. */
-static uniform_kind_t uniform_kind(GLenum utype, nt_gfx_sampler_class_t *out_class) {
+static uniform_kind_t uniform_kind(GLenum utype, nt_gfx_sampler_class_t *out_class, nt_texture_type_t *out_type) {
     switch (utype) {
     case GL_SAMPLER_2D:
         *out_class = NT_GFX_SAMPLER_CLASS_FLOAT;
@@ -1492,7 +1494,8 @@ static uniform_kind_t uniform_kind(GLenum utype, nt_gfx_sampler_class_t *out_cla
         *out_class = NT_GFX_SAMPLER_CLASS_UINT;
         return UNIFORM_SAMPLER;
     case GL_SAMPLER_2D_ARRAY:
-        *out_class = NT_GFX_SAMPLER_CLASS_FLOAT_ARRAY;
+        *out_class = NT_GFX_SAMPLER_CLASS_FLOAT;
+        *out_type = NT_TEXTURE_2D_ARRAY;
         return UNIFORM_SAMPLER;
     case GL_INT_SAMPLER_2D:
         return UNIFORM_SIGNED_SAMPLER;
@@ -1592,7 +1595,8 @@ static bool nt_gfx_gl_reflect_uniforms(GLuint program, nt_gfx_gl_program_t *rec)
             continue;
         }
         nt_gfx_sampler_class_t sampler_class = NT_GFX_SAMPLER_CLASS_FLOAT;
-        const uniform_kind_t kind = uniform_kind(utype, &sampler_class);
+        nt_texture_type_t texture_type = NT_TEXTURE_2D;
+        const uniform_kind_t kind = uniform_kind(utype, &sampler_class, &texture_type);
         if (kind == UNIFORM_NOT_SAMPLER) {
             /* Built-ins (gl_DepthRange) are not program inputs; anything else could never receive a value. */
             NT_GFX_PROGRAM_ASSERT(rec, "uniforms", strncmp(uname, "gl_", 3) == 0, "standalone non-sampler uniform", uname, utype);
@@ -1613,6 +1617,7 @@ static bool nt_gfx_gl_reflect_uniforms(GLuint program, nt_gfx_gl_program_t *rec)
                 rec->sampler_units[unit].name_hash = nt_hash32_str(uname).value;
                 rec->sampler_units[unit].location = loc;
                 rec->sampler_units[unit].sampler_class = (uint8_t)sampler_class;
+                rec->sampler_units[unit].texture_type = (uint8_t)texture_type;
                 rec->sampler_count++;
             }
         }

@@ -823,7 +823,7 @@ void test_gfx_apply_texture_bindings_rejects_duplicate_active_name_before_bind(v
 
 void test_gfx_apply_texture_bindings_enforces_uint_sampler_class(void) {
     const uint8_t sampler_class = NT_GFX_SAMPLER_CLASS_UINT;
-    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_ids"}, &sampler_class, 1);
+    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_ids"}, &sampler_class, NULL, 1);
     nt_test_gfx_link_wait(program, 0, 0);
     nt_texture_t color = make_binding_test_texture_format(NT_TEXTURE_FORMAT_RGBA8);
     nt_texture_t integer = make_binding_test_texture_format(NT_TEXTURE_FORMAT_RG16UI);
@@ -841,7 +841,7 @@ void test_gfx_apply_texture_bindings_enforces_uint_sampler_class(void) {
 
 void test_gfx_apply_texture_bindings_enforces_shadow_sampler_class(void) {
     const uint8_t sampler_class = NT_GFX_SAMPLER_CLASS_SHADOW;
-    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_shadow"}, &sampler_class, 1);
+    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_shadow"}, &sampler_class, NULL, 1);
     nt_test_gfx_link_wait(program, 0, 0);
     nt_texture_t depth = make_binding_test_texture_format(NT_TEXTURE_FORMAT_DEPTH24);
     nt_sampler_t compare = nt_gfx_make_sampler(&(nt_sampler_desc_t){
@@ -888,9 +888,9 @@ void test_gfx_apply_texture_bindings_enforces_float_sampler_class(void) {
 }
 
 /* sampler2DArray takes an array and nothing else; sampler2D takes no array. */
-void test_gfx_apply_texture_bindings_enforces_array_sampler_class(void) {
-    const uint8_t classes[2] = {NT_GFX_SAMPLER_CLASS_FLOAT_ARRAY, NT_GFX_SAMPLER_CLASS_FLOAT};
-    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_layers", "u_tex"}, classes, 2);
+void test_gfx_apply_texture_bindings_enforces_sampler_texture_type(void) {
+    const uint8_t types[2] = {NT_TEXTURE_2D_ARRAY, NT_TEXTURE_2D};
+    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_layers", "u_tex"}, NULL, types, 2);
     nt_test_gfx_link_wait(program, 0, 0);
     nt_texture_t flat = make_binding_test_texture_format(NT_TEXTURE_FORMAT_RGBA8);
     nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = 2});
@@ -1867,7 +1867,7 @@ void test_gfx_make_texture_compressed_binds_with_color_samplers(void) {
     end_texture_binding_test_pass();
 
     nt_gfx_begin_frame(0, 0);
-    nt_program_t uint_program = nt_gfx_fake_make_program_typed((const char *const[]){"u_ids"}, &uint_class, 1);
+    nt_program_t uint_program = nt_gfx_fake_make_program_typed((const char *const[]){"u_ids"}, &uint_class, NULL, 1);
     nt_test_gfx_link_wait(uint_program, 0, 0);
     begin_texture_binding_test_pass(uint_program);
     for (size_t i = 0; i < format_count; i++) {
@@ -4162,7 +4162,7 @@ int main(void) {
     RUN_TEST(test_gfx_apply_texture_bindings_enforces_uint_sampler_class);
     RUN_TEST(test_gfx_apply_texture_bindings_enforces_shadow_sampler_class);
     RUN_TEST(test_gfx_apply_texture_bindings_enforces_float_sampler_class);
-    RUN_TEST(test_gfx_apply_texture_bindings_enforces_array_sampler_class);
+    RUN_TEST(test_gfx_apply_texture_bindings_enforces_sampler_texture_type);
     RUN_TEST(test_gfx_apply_texture_bindings_requires_pass_and_pipeline);
     RUN_TEST(test_gfx_pipeline_change_preserves_texture_set_only_for_same_program);
     RUN_TEST(test_gfx_draws_require_complete_texture_set_for_bound_program);

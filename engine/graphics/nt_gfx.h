@@ -869,7 +869,7 @@ typedef union {
                 uint32_t unit, texture, sampler; /* GL names */
             } texture_unit;
             struct {
-                uint32_t program, name, unit, sampler_class;
+                uint32_t program, name, unit, sampler_class, texture_type;
                 int32_t location;
             } program_sampler;
             struct {                          /* CONTENT: one object's bytes at the point its link names */
