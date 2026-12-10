@@ -591,7 +591,7 @@ static void test_updates_are_read_again(void) {
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
     for (uint32_t frame = 0; frame < 2; frame++) {
         if (frame == 1) {
-            nt_gfx_update_texture(tex, &(nt_texture_rect_t){.w = 2, .h = 2}, texels[1]);
+            nt_gfx_update_texture(tex, (nt_texture_rect_t){.w = 2, .h = 2}, texels[1]);
             nt_gfx_update_buffer(vbo, 0, positions[1], sizeof(positions[1]));
         }
         sample_in_window_pass(pip, vi, tex);
@@ -615,11 +615,11 @@ static void test_per_level_writes_are_read_back(void) {
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     const uint8_t *level_texels = expected;
     for (uint32_t level = 0; level < LEVELS; level++) {
-        nt_gfx_update_texture(tex, &(nt_texture_rect_t){.level = (uint8_t)level, .w = k_extents[level][0], .h = k_extents[level][1]}, level_texels);
+        nt_gfx_update_texture(tex, (nt_texture_rect_t){.level = (uint8_t)level, .w = k_extents[level][0], .h = k_extents[level][1]}, level_texels);
         level_texels += (size_t)k_extents[level][0] * k_extents[level][1] * 3U;
     }
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
-    nt_gfx_update_texture(tex, &(nt_texture_rect_t){.level = 1, .x = 3, .y = 1, .w = 2, .h = 1}, patch); /* the end of level 1's second row */
+    nt_gfx_update_texture(tex, (nt_texture_rect_t){.level = 1, .x = 3, .y = 1, .w = 2, .h = 1}, patch); /* the end of level 1's second row */
     memcpy(expected + ((size_t)((10 * 4) + 5 + 3) * 3U), patch, sizeof(patch));
     sample_in_window_pass(pip, vi, tex);
     const nt_gfx_capture_view_t view = run_close();
@@ -697,7 +697,7 @@ static void test_an_array_texture_reads_as_unsupported(void) {
     const nt_pipeline_t pip = make_pipeline(k_vs_fullscreen, k_fs_sample_array);
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
-    nt_gfx_update_texture(array, &(nt_texture_rect_t){.layer = 1, .w = 1, .h = 1}, data);
+    nt_gfx_update_texture(array, (nt_texture_rect_t){.layer = 1, .w = 1, .h = 1}, data);
     sample_in_window_pass(pip, vi, array);
     const nt_gfx_capture_view_t view = run_close();
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_UNSUPPORTED, content(&view, NT_GFX_OBJECT_TEXTURE, array.id, 0)->data.content.status);

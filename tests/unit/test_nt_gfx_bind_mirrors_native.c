@@ -1465,7 +1465,7 @@ static void test_update_texture_mid_pass_leaves_sampling_slot_bound(void) {
     nt_texture_t created_mid_pass = make_pixel_texture(grey);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, created_mid_pass.id);
     TEST_ASSERT_EQUAL_INT(name_1, texture_name_on_unit(0));
-    nt_gfx_update_texture(tex_2, &(nt_texture_rect_t){.w = 1, .h = 1}, white);
+    nt_gfx_update_texture(tex_2, (nt_texture_rect_t){.w = 1, .h = 1}, white);
 
     GLint upload_unit = 0;
     glGetIntegerv(GL_ACTIVE_TEXTURE, &upload_unit);
@@ -1502,9 +1502,9 @@ static void test_upload_burst_costs_one_active_texture_switch(void) {
     backend_bind_texture_unit(tex_1, NT_SAMPLER_DEFAULT, 0);
 
     install_state_counters();
-    nt_gfx_update_texture(tex_2, &(nt_texture_rect_t){.w = 1, .h = 1}, white);
-    nt_gfx_update_texture(tex_3, &(nt_texture_rect_t){.w = 1, .h = 1}, white);
-    nt_gfx_update_texture(tex_2, &(nt_texture_rect_t){.w = 1, .h = 1}, grey);
+    nt_gfx_update_texture(tex_2, (nt_texture_rect_t){.w = 1, .h = 1}, white);
+    nt_gfx_update_texture(tex_3, (nt_texture_rect_t){.w = 1, .h = 1}, white);
+    nt_gfx_update_texture(tex_2, (nt_texture_rect_t){.w = 1, .h = 1}, grey);
     remove_state_counters();
     uint32_t burst_active = s_gl_calls.active_texture;
     uint32_t burst_bind = s_gl_calls.bind_texture;

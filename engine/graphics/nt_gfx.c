@@ -3069,7 +3069,7 @@ bool nt_gfx_is_gpu_timing_supported(void) { return nt_gfx_backend_is_gpu_timing_
 /* ---- Texture update ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static nt_gfx_result_t update_texture(nt_texture_t tex, uint8_t level, uint16_t layer, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const void *data) {
+static nt_gfx_result_t update_texture(nt_texture_t tex, nt_texture_rect_t rect, const void *data) {
     if (g_nt_gfx.context_lost) {
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
@@ -3082,24 +3082,24 @@ static nt_gfx_result_t update_texture(nt_texture_t tex, uint8_t level, uint16_t 
     NT_ASSERT(nt_texture_format_valid((nt_texture_format_t)stored_format) && "update_texture: invalid stored format");
     NT_ASSERT(data != NULL && "update_texture: NULL data pointer");
     NT_ASSERT(((uintptr_t)data & (texture_data_align((nt_texture_format_t)stored_format) - 1U)) == 0 && "update_texture: data is not aligned to the format's component size");
-    NT_ASSERT(w > 0 && h > 0 && "update_texture: zero-size region");
+    NT_ASSERT(rect.w > 0 && rect.h > 0 && "update_texture: zero-size region");
     NT_ASSERT(!nt_texture_format_is_compressed((nt_texture_format_t)stored_format) && "update_texture: compressed textures cannot be sub-updated");
     NT_ASSERT(!nt_texture_format_is_depth((nt_texture_format_t)stored_format) && "update_texture: depth texture updates are not supported");
-    NT_ASSERT(level < s_gfx.texture_metas[slot].mip_count && "update_texture: the texture has no such level");
-    NT_ASSERT(layer < (s_gfx.texture_metas[slot].layers != 0 ? s_gfx.texture_metas[slot].layers : 1U) && "update_texture: the texture has no such layer");
-    NT_ASSERT((uint32_t)x + w <= nt_texture_level_extent(s_gfx.texture_metas[slot].width, level) && "update_texture: x+w exceeds the level width");
-    NT_ASSERT((uint32_t)y + h <= nt_texture_level_extent(s_gfx.texture_metas[slot].height, level) && "update_texture: y+h exceeds the level height");
+    NT_ASSERT(rect.level < s_gfx.texture_metas[slot].mip_count && "update_texture: the texture has no such level");
+    NT_ASSERT(rect.layer < (s_gfx.texture_metas[slot].layers != 0 ? s_gfx.texture_metas[slot].layers : 1U) && "update_texture: the texture has no such layer");
+    NT_ASSERT((uint32_t)rect.x + rect.w <= nt_texture_level_extent(s_gfx.texture_metas[slot].width, rect.level) && "update_texture: x+w exceeds the level width");
+    NT_ASSERT((uint32_t)rect.y + rect.h <= nt_texture_level_extent(s_gfx.texture_metas[slot].height, rect.level) && "update_texture: y+h exceeds the level height");
     /* A husk here is a texture whose owner skipped the recreate contract -- a programmer error. */
     NT_ASSERT(s_gfx.texture_metas[slot].live && "update_texture: texture has no live backend -- recreate it after context restore");
     NT_GFX_CONTENT_HOOK(g_nt_gfx_capture.textures[slot].cached = 0);
-    nt_gfx_backend_update_texture(slot, level, layer, x, y, w, h, (nt_texture_format_t)stored_format, data);
+    nt_gfx_backend_update_texture(slot, rect, (nt_texture_format_t)stored_format, data);
     return NT_GFX_RESULT_ACCEPTED;
 }
 
-void nt_gfx_update_texture(nt_texture_t tex, const nt_texture_rect_t *rect, const void *data) {
-    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_TEXTURE_UPLOAD, NT_GFX_OBJECT_TEXTURE, tex.id, event->data.rect.x = (int32_t)rect->x; event->data.rect.y = (int32_t)rect->y;
-                         event->data.rect.width = (int32_t)rect->w; event->data.rect.height = (int32_t)rect->h; event->data.rect.level = rect->level; event->data.rect.layer = rect->layer);
-    NT_GFX_END(update_texture(tex, rect->level, rect->layer, rect->x, rect->y, rect->w, rect->h, data));
+void nt_gfx_update_texture(nt_texture_t tex, nt_texture_rect_t rect, const void *data) {
+    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_TEXTURE_UPLOAD, NT_GFX_OBJECT_TEXTURE, tex.id, event->data.rect.x = (int32_t)rect.x; event->data.rect.y = (int32_t)rect.y; event->data.rect.width = (int32_t)rect.w;
+                         event->data.rect.height = (int32_t)rect.h; event->data.rect.level = rect.level; event->data.rect.layer = rect.layer);
+    NT_GFX_END(update_texture(tex, rect, data));
 }
 
 /* ---- Mesh side table helpers ---- */

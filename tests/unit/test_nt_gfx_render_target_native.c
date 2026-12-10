@@ -1554,12 +1554,12 @@ static void test_array_layers_and_levels_take_their_own_writes(void) {
             for (uint32_t i = 0; i < W * H; i++) {
                 memcpy(&texels[(size_t)i * 4U], (const uint8_t[4]){(uint8_t)(40U + (layer * 100U)), (uint8_t)(60U + (level * 120U)), 0, 255}, 4);
             }
-            nt_gfx_update_texture(array, &(nt_texture_rect_t){.level = (uint8_t)level, .layer = (uint16_t)layer, .w = (uint16_t)(W >> level), .h = (uint16_t)(H >> level)}, texels);
+            nt_gfx_update_texture(array, (nt_texture_rect_t){.level = (uint8_t)level, .layer = (uint16_t)layer, .w = (uint16_t)(W >> level), .h = (uint16_t)(H >> level)}, texels);
         }
     }
     /* A rectangle off the origin, on the second layer only. */
     static const uint8_t corner[2][4] = {{1, 2, 3, 255}, {4, 5, 6, 255}};
-    nt_gfx_update_texture(array, &(nt_texture_rect_t){.layer = 1, .x = 2, .y = 1, .w = 2, .h = 1}, corner);
+    nt_gfx_update_texture(array, (nt_texture_rect_t){.layer = 1, .x = 2, .y = 1, .w = 2, .h = 1}, corner);
 
     uint8_t pixels[(W * LAYERS) * (H + 1) * 4];
     read_array_texels(array, W, H, LAYERS, H + 1, pixels, sizeof(pixels));
@@ -2221,7 +2221,7 @@ static void test_pass_load_preserves_color_and_depth_independently(void) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_depth = 0.25F});
     nt_gfx_end_pass();
     nt_gfx_frame_execute();
-    nt_gfx_update_texture(target.color, &(nt_texture_rect_t){.w = 2, .h = 1}, colors);
+    nt_gfx_update_texture(target.color, (nt_texture_rect_t){.w = 2, .h = 1}, colors);
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {1, 0, 0, 1}, .clear_depth = 0.75F, .load_color = true, .load_depth = true});
     nt_gfx_frame_execute();

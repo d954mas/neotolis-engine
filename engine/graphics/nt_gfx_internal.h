@@ -248,7 +248,7 @@ void nt_gfx_backend_update_buffer(uint32_t backend_handle, uint32_t offset, cons
  * holds its desc->layers images back to back. */
 bool nt_gfx_backend_create_texture(const nt_texture_desc_t *desc, uint32_t slot);
 void nt_gfx_backend_destroy_texture(uint32_t backend_handle);
-void nt_gfx_backend_update_texture(uint32_t backend_handle, uint8_t level, uint16_t layer, uint16_t x, uint16_t y, uint16_t w, uint16_t h, nt_texture_format_t format, const void *data);
+void nt_gfx_backend_update_texture(uint32_t backend_handle, nt_texture_rect_t rect, nt_texture_format_t format, const void *data);
 
 enum { NT_GFX_RT_COLOR, NT_GFX_RT_DEPTH, NT_GFX_RT_ATTACHMENTS };
 /* Builds an FBO over live texture backends; 0 = absent attachment. */

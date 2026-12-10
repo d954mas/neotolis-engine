@@ -292,7 +292,7 @@ void nt_gfx_set_gpu_timing_enabled(bool enabled) { (void)enabled; }
 
 bool nt_gfx_is_gpu_timing_supported(void) { return false; }
 
-void nt_gfx_update_texture(nt_texture_t tex, const nt_texture_rect_t *rect, const void *data) {
+void nt_gfx_update_texture(nt_texture_t tex, nt_texture_rect_t rect, const void *data) {
     (void)tex;
     (void)rect;
     (void)data;

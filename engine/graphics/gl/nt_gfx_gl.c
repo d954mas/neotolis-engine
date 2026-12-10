@@ -2252,7 +2252,7 @@ bool nt_gfx_backend_create_texture(const nt_texture_desc_t *desc, uint32_t slot)
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- diagnostic record and assert macros expand at owning sites
-void nt_gfx_backend_update_texture(uint32_t backend_handle, uint8_t level, uint16_t layer, uint16_t x, uint16_t y, uint16_t w, uint16_t h, nt_texture_format_t format, const void *data) {
+void nt_gfx_backend_update_texture(uint32_t backend_handle, nt_texture_rect_t rect, nt_texture_format_t format, const void *data) {
     NT_ASSERT(backend_handle != 0 && backend_handle <= s_init_desc.max_textures && "backend_update_texture: invalid handle");
     GLuint tex = s_texture_gl[backend_handle];
     NT_ASSERT(tex != 0 && "backend_update_texture: no GL texture at handle");
@@ -2266,11 +2266,11 @@ void nt_gfx_backend_update_texture(uint32_t backend_handle, uint8_t level, uint1
         NT_GL(glPixelStorei, GL_UNPACK_ALIGNMENT, 1);
     }
 
-    const uint64_t bytes = nt_texture_level_bytes(format, w, h);
+    const uint64_t bytes = nt_texture_level_bytes(format, rect.w, rect.h);
     if (target == GL_TEXTURE_2D_ARRAY) {
-        NT_GL_TEXTURE_UPLOAD(data, bytes, glTexSubImage3D, target, (GLint)level, (GLint)x, (GLint)y, (GLint)layer, (GLsizei)w, (GLsizei)h, 1, gl.format, gl.type, data);
+        NT_GL_TEXTURE_UPLOAD(data, bytes, glTexSubImage3D, target, (GLint)rect.level, (GLint)rect.x, (GLint)rect.y, (GLint)rect.layer, (GLsizei)rect.w, (GLsizei)rect.h, 1, gl.format, gl.type, data);
     } else {
-        NT_GL_TEXTURE_UPLOAD(data, bytes, glTexSubImage2D, GL_TEXTURE_2D, (GLint)level, (GLint)x, (GLint)y, (GLsizei)w, (GLsizei)h, gl.format, gl.type, data);
+        NT_GL_TEXTURE_UPLOAD(data, bytes, glTexSubImage2D, GL_TEXTURE_2D, (GLint)rect.level, (GLint)rect.x, (GLint)rect.y, (GLsizei)rect.w, (GLsizei)rect.h, gl.format, gl.type, data);
     }
 
     if (!gl.align4) {

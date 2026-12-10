@@ -1378,7 +1378,7 @@ bool nt_gfx_is_gpu_timing_supported(void);
 /* Writes one rectangle of an existing level of one layer from data, aligned as nt_texture_desc_t.data; the rest
  * of the texture keeps its contents. Allowed at any time: a write before nt_gfx_end_frame lands before every draw
  * of the frame, so every draw reads the frame's last write; a write after it belongs to the next frame. */
-void nt_gfx_update_texture(nt_texture_t tex, const nt_texture_rect_t *rect, const void *data);
+void nt_gfx_update_texture(nt_texture_t tex, nt_texture_rect_t rect, const void *data);
 
 /* ---- Meshes ---- */
 

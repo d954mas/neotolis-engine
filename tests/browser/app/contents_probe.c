@@ -127,7 +127,7 @@ static void add_sampled(scene_t *s, nt_texture_format_t format, uint16_t width, 
     for (uint8_t level = 0; level < levels; level++) {
         const uint16_t w = (uint16_t)nt_texture_level_extent(width, level);
         const uint16_t h = (uint16_t)nt_texture_level_extent(height, level);
-        nt_gfx_update_texture(t->texture, &(nt_texture_rect_t){.level = level, .w = w, .h = h}, level_data);
+        nt_gfx_update_texture(t->texture, (nt_texture_rect_t){.level = level, .w = w, .h = h}, level_data);
         level_data += nt_texture_level_bytes(format, w, h);
     }
 }
@@ -401,10 +401,10 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
             for (uint32_t i = 0; i < W * H; i++) {
                 memcpy(&texels[(size_t)i * 4U], (const uint8_t[4]){(uint8_t)(40U + (layer * 100U)), (uint8_t)(60U + (level * 120U)), 0, 255}, 4);
             }
-            nt_gfx_update_texture(array, &(nt_texture_rect_t){.level = (uint8_t)level, .layer = (uint16_t)layer, .w = (uint16_t)(W >> level), .h = (uint16_t)(H >> level)}, texels);
+            nt_gfx_update_texture(array, (nt_texture_rect_t){.level = (uint8_t)level, .layer = (uint16_t)layer, .w = (uint16_t)(W >> level), .h = (uint16_t)(H >> level)}, texels);
         }
     }
-    nt_gfx_update_texture(array, &(nt_texture_rect_t){.layer = 1, .x = 2, .y = 1, .w = 2, .h = 1}, k_corner);
+    nt_gfx_update_texture(array, (nt_texture_rect_t){.layer = 1, .x = 2, .y = 1, .w = 2, .h = 1}, k_corner);
     const nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_array_program});
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     sample_in_window_pass(pip, vi, array);
