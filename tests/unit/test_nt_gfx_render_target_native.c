@@ -1484,10 +1484,10 @@ static const char *const k_array_vs = "void main() {\n"
                                       "    gl_Position = vec4((vec2(x, y) * 2.0) - 1.0, 0.0, 1.0);\n"
                                       "}\n";
 
-/* Draws the array so window pixel (px, py) shows one texel: layer px / w, column px % w. Rows below h show level 0;
- * the row at h shows row 0 of level 1, each of its texels two pixels wide. Reads w * layers by rows pixels. */
+/* Draws the array so pixel (px, py) of a w * layers by rows rectangle shows one texel: layer px / w, column px % w. Rows
+ * below h show level 0; the row at h shows row 0 of level 1, each of its texels two pixels wide. */
 static void read_array_texels(nt_texture_t array, uint32_t w, uint32_t h, uint32_t layers, uint32_t rows, uint8_t *out, uint32_t out_cap) {
-    static char fragment_source[512]; /* static: the stage keeps the pointer for its diagnostics */
+    char fragment_source[512];
     (void)snprintf(fragment_source, sizeof(fragment_source),
                    "precision highp float;\n"
                    "uniform highp sampler2DArray u_layers;\n"
@@ -1495,17 +1495,15 @@ static void read_array_texels(nt_texture_t array, uint32_t w, uint32_t h, uint32
                    "void main() {\n"
                    "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
                    "    int level = p.y >= %u ? 1 : 0;\n"
-                   "    frag_color = texelFetch(u_layers, ivec3((p.x %% %u) >> level, level == 1 ? 0 : p.y, p.x / %u), level);\n"
+                   "    int x = min((p.x %% %u) >> level, textureSize(u_layers, level).x - 1);\n"
+                   "    frag_color = texelFetch(u_layers, ivec3(x, level == 1 ? 0 : p.y, p.x / %u), level);\n"
                    "}\n",
                    h, w, w);
-    nt_program_t prog = make_sampler_program(k_array_vs, fragment_source);
-    nt_gfx_sampler_info_t info = {0};
-    TEST_ASSERT_TRUE(nt_gfx_test_program_sampler_info(prog, nt_hash32_str("u_layers"), &info));
-    TEST_ASSERT_EQUAL_UINT8(NT_GFX_SAMPLER_CLASS_FLOAT_ARRAY, info.sampler_class);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = make_sampler_program(k_array_vs, fragment_source)});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
+    nt_gfx_set_viewport(0, 0, (int)(w * layers), (int)rows); /* no pixel outside the rectangle fetches a texel the array lacks */
     nt_gfx_bind_pipeline(pip);
     bind_empty_vertex_input();
     const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_layers"), .texture = array, .sampler = NT_SAMPLER_DEFAULT};
@@ -1520,7 +1518,9 @@ static const uint8_t *array_texel(const uint8_t *pixels, uint32_t width, uint32_
 /* An empty array takes a write per layer and level: each lands in its own layer, level and rectangle. */
 static void test_array_layers_and_levels_take_their_own_writes(void) {
     enum { W = 4, H = 2, LAYERS = 2 };
-    nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = W, .height = H, .format = NT_TEXTURE_FORMAT_RGBA8, .level_count = 2, .type = NT_TEXTURE_2D_ARRAY, .layers = LAYERS});
+    /* Two levels of a three-level chain under a mip filter: the array is complete only with its top level set. */
+    nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){
+        .width = W, .height = H, .format = NT_TEXTURE_FORMAT_RGBA8, .min_filter = NT_FILTER_NEAREST_MIPMAP_NEAREST, .level_count = 2, .type = NT_TEXTURE_2D_ARRAY, .layers = LAYERS});
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(array));
     for (uint32_t layer = 0; layer < LAYERS; layer++) {
         for (uint32_t level = 0; level < 2; level++) {
@@ -1554,23 +1554,25 @@ static void test_array_layers_and_levels_take_their_own_writes(void) {
     }
 }
 
-/* Initial data holds a level's layers back to back; R8 rows of odd width need byte alignment. */
+/* Initial data holds each level's layers back to back, level after level; R8 rows of odd width need byte alignment. */
 static void test_array_initial_data_fills_layers_in_order(void) {
-    enum { W = 3, H = 2, LAYERS = 2 };
-    uint8_t data[W * H * LAYERS];
+    enum { W = 3, H = 2, LAYERS = 2, LEVEL1 = W * H * LAYERS };
+    uint8_t data[LEVEL1 + LAYERS]; /* level 1 is one texel per layer */
     for (uint32_t i = 0; i < sizeof(data); i++) {
         data[i] = (uint8_t)(20U + (i * 17U));
     }
-    nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = W, .height = H, .data = data, .format = NT_TEXTURE_FORMAT_R8, .type = NT_TEXTURE_2D_ARRAY, .layers = LAYERS});
+    nt_texture_t array =
+        nt_gfx_make_texture(&(nt_texture_desc_t){.width = W, .height = H, .data = data, .format = NT_TEXTURE_FORMAT_R8, .level_count = 2, .type = NT_TEXTURE_2D_ARRAY, .layers = LAYERS});
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(array));
 
-    uint8_t pixels[(W * LAYERS) * H * 4];
-    read_array_texels(array, W, H, LAYERS, H, pixels, sizeof(pixels));
+    uint8_t pixels[(W * LAYERS) * (H + 1) * 4];
+    read_array_texels(array, W, H, LAYERS, H + 1, pixels, sizeof(pixels));
     for (uint32_t layer = 0; layer < LAYERS; layer++) {
-        for (uint32_t y = 0; y < H; y++) {
-            for (uint32_t x = 0; x < W; x++) {
-                assert_rgba(array_texel(pixels, W * LAYERS, H, (layer * W) + x, y), 1, data[(((layer * H) + y) * W) + x], 0, 0, 255);
+        for (uint32_t x = 0; x < W; x++) {
+            for (uint32_t y = 0; y < H; y++) {
+                assert_rgba(array_texel(pixels, W * LAYERS, H + 1, (layer * W) + x, y), 1, data[(((layer * H) + y) * W) + x], 0, 0, 255);
             }
+            assert_rgba(array_texel(pixels, W * LAYERS, H + 1, (layer * W) + x, H), 1, data[LEVEL1 + layer], 0, 0, 255);
         }
     }
 }

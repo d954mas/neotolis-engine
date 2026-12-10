@@ -2252,10 +2252,11 @@ void nt_gfx_backend_update_texture(uint32_t backend_handle, uint8_t level, uint1
         NT_GL(glPixelStorei, GL_UNPACK_ALIGNMENT, 1);
     }
 
+    const uint64_t bytes = nt_texture_level_bytes(format, w, h);
     if (target == GL_TEXTURE_2D_ARRAY) {
-        NT_GL_TEXTURE_UPLOAD(data, nt_texture_level_bytes(format, w, h), glTexSubImage3D, target, (GLint)level, (GLint)x, (GLint)y, (GLint)layer, (GLsizei)w, (GLsizei)h, 1, gl.format, gl.type, data);
+        NT_GL_TEXTURE_UPLOAD(data, bytes, glTexSubImage3D, target, (GLint)level, (GLint)x, (GLint)y, (GLint)layer, (GLsizei)w, (GLsizei)h, 1, gl.format, gl.type, data);
     } else {
-        NT_GL_TEXTURE_UPLOAD(data, nt_texture_level_bytes(format, w, h), glTexSubImage2D, GL_TEXTURE_2D, (GLint)level, (GLint)x, (GLint)y, (GLsizei)w, (GLsizei)h, gl.format, gl.type, data);
+        NT_GL_TEXTURE_UPLOAD(data, bytes, glTexSubImage2D, GL_TEXTURE_2D, (GLint)level, (GLint)x, (GLint)y, (GLsizei)w, (GLsizei)h, gl.format, gl.type, data);
     }
 
     if (!gl.align4) {

@@ -44,8 +44,8 @@ When enabled, the window requests a debug context and the backend installs a
 synchronous KHR_debug callback if the driver supports it. The callback logs
 messages and asserts on GL errors using the configured `NT_ASSERT_MODE`.
 
-`nt_gfx_make_texture` asserts on a zero size, dimensions above the GPU limit,
-unsupported compressed formats and a layer count that disagrees with the type: the game checks `gpu_caps` before it creates, so
+`nt_gfx_make_texture` asserts on a zero size, dimensions above the GPU limit and
+unsupported compressed formats: the game checks `gpu_caps` before it creates, so
 its invalid handle means only a lost context (a program also rejects a stage a
 loss discarded, see [shader](shader.md#runtime-objects-shadercode-program)). Pack
 bytes are the exception: the texture activator rejects such headers before the
@@ -1437,7 +1437,7 @@ record at stream start, so a document says what it holds and what it lacks.
   the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). Window depth is not recorded.
 - **Statuses.** `CAPTURED` holds the bytes. Texels the game never wrote into `data == NULL` storage are
   captured as the device holds them, so two captures of one scene may differ there. `SKIPPED_CLEARED` is the stream-start rule above.
-  `UNSUPPORTED`: the platform cannot read the format exactly, or the texture is a 2D array.
+  `UNSUPPORTED`: the platform cannot read the format exactly.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
   zeros: only `CAPTURED` carries a payload reference, and an empty buffer or window (0x0) has none.
 

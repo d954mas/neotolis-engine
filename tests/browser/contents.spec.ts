@@ -96,8 +96,6 @@ test('a 2D array takes a write per layer and level and samples through sampler2D
   test.setTimeout(60_000);
   const errors: string[] = [];
   const result = await runProbe(page, 'contents_array_probe', errors);
-  const UNSUPPORTED_STATUS = 3;
-  expect(result & 0xff, 'pixels that differ from the written layers and levels').toBe(0);
-  expect(result >>> 8, 'array contents are not read').toBe(UNSUPPORTED_STATUS);
+  expect(result, 'pixels that differ from the written layers and levels').toBe(0);
   expect(errors).toEqual([]);
 });

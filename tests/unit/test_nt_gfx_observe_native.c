@@ -930,8 +930,6 @@ static void test_array_uploads_count_every_layer(void) {
     nt_gfx_update_texture(array, &(nt_texture_rect_t){.level = 1, .layer = 2, .w = 2, .h = 1}, pixels);
     TEST_ASSERT_EQUAL_UINT64(3, g_nt_gfx.counters.texture_upload_calls);
     TEST_ASSERT_EQUAL_UINT64(128, g_nt_gfx.counters.texture_upload_bytes);
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 /* Injected GL_OUT_OF_MEMORY after a real upload verifies no glGetError polling

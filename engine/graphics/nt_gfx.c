@@ -1885,7 +1885,7 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
     NT_ASSERT(local_desc.width <= g_nt_gfx.gpu_caps.max_texture_size && local_desc.height <= g_nt_gfx.gpu_caps.max_texture_size && "make_texture: size exceeds gpu_caps.max_texture_size");
 
     NT_ASSERT(nt_texture_format_valid(local_desc.format) && "make_texture: format is required");
-    NT_ASSERT((local_desc.type == NT_TEXTURE_2D_ARRAY) == (local_desc.layers != 0) && "make_texture: layers is nonzero exactly for NT_TEXTURE_2D_ARRAY");
+    NT_ASSERT(local_desc.type == (local_desc.layers != 0 ? NT_TEXTURE_2D_ARRAY : NT_TEXTURE_2D) && "make_texture: layers is nonzero exactly for NT_TEXTURE_2D_ARRAY");
     NT_ASSERT(local_desc.layers <= NT_GFX_MAX_ARRAY_LAYERS && "make_texture: layers exceeds NT_GFX_MAX_ARRAY_LAYERS");
     /* Compressed, depth and integer layers each need an upload path or a sampler type the engine lacks. */
     NT_ASSERT((local_desc.type != NT_TEXTURE_2D_ARRAY ||

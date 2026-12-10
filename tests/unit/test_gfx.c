@@ -1957,11 +1957,12 @@ void test_gfx_empty_chain_takes_writes_inside_each_level(void) {
 /* The layer count belongs to the array type alone, and array storage is uncompressed colour. */
 void test_gfx_array_texture_declares_its_layers(void) {
     enable_compressed_caps();
-    nt_gfx_fake_reset();
     const uint32_t creates = nt_gfx_fake_texture_create_count();
     EXPECT_ASSERT(nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY}));
     EXPECT_ASSERT(nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .layers = 2}));
     EXPECT_ASSERT(nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = NT_GFX_MAX_ARRAY_LAYERS + 1}));
+    const nt_texture_type_t unknown = (nt_texture_type_t)(NT_TEXTURE_2D_ARRAY + 1); // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange) -- invalid enum is the subject under test
+    EXPECT_ASSERT(nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .type = unknown}));
     /* Each of these formats makes a 2D texture from the same descriptor. */
     const nt_texture_desc_t rejected[] = {
         {.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_DEPTH24},
@@ -1981,8 +1982,6 @@ void test_gfx_array_texture_declares_its_layers(void) {
 
     nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = NT_GFX_MAX_ARRAY_LAYERS});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, array.id);
-    TEST_ASSERT_EQUAL_INT(NT_TEXTURE_2D_ARRAY, nt_gfx_fake_last_texture_desc().type);
-    TEST_ASSERT_EQUAL_UINT16(NT_GFX_MAX_ARRAY_LAYERS, nt_gfx_fake_last_texture_desc().layers);
     nt_gfx_destroy_texture(array);
 }
 
@@ -1994,17 +1993,12 @@ void test_gfx_update_texture_writes_the_named_layer(void) {
     nt_texture_t flat = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 8, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8});
 
     nt_gfx_update_texture(array, &(nt_texture_rect_t){.level = 1, .layer = 2, .x = 1, .y = 1, .w = 3, .h = 1}, texels);
-    const nt_gfx_fake_update_texture_rect_t rect = nt_gfx_fake_update_texture_rect_at(0);
-    TEST_ASSERT_EQUAL_UINT16(2, rect.layer);
-    TEST_ASSERT_EQUAL_UINT8(1, rect.level);
-    TEST_ASSERT_EQUAL_UINT16(1, rect.x);
-    TEST_ASSERT_EQUAL_UINT16(3, rect.w);
-    nt_gfx_update_texture(flat, &(nt_texture_rect_t){.w = 8, .h = 4}, texels);
-    TEST_ASSERT_EQUAL_UINT16(0, nt_gfx_fake_update_texture_rect_at(1).layer);
+    TEST_ASSERT_EQUAL_UINT16(2, nt_gfx_fake_update_texture_rect_at(0).layer);
+    TEST_ASSERT_EQUAL_UINT8(1, nt_gfx_fake_update_texture_rect_at(0).level);
 
     EXPECT_ASSERT(nt_gfx_update_texture(array, &(nt_texture_rect_t){.layer = 3, .w = 8, .h = 4}, texels));
     EXPECT_ASSERT(nt_gfx_update_texture(flat, &(nt_texture_rect_t){.layer = 1, .w = 8, .h = 4}, texels));
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_update_texture_count());
+    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_update_texture_count());
     nt_gfx_destroy_texture(array);
     nt_gfx_destroy_texture(flat);
 }

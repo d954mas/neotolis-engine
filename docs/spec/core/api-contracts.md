@@ -351,8 +351,8 @@ WebGL 2, so it rejects `gen_mipmaps`.
 `GL_UNSIGNED_INT_5_9_9_9_REV` words). It is filterable everywhere and needs no
 capability bit, but it is not color-renderable in WebGL 2, so it rejects
 `gen_mipmaps`; a chain comes in through `level_count`. A shader that samples it
-declares `highp sampler2D`: GLSL ES samplers default to `lowp`, which only
-guarantees values up to 2.
+declares a `highp` sampler (`highp sampler2D`, `highp sampler2DArray`): `lowp`, the
+GLSL ES default of `sampler2D`, only guarantees values up to 2.
 
 `BC7_RGBA` and `BC7_SRGB_ALPHA` additionally require both base dimensions to be
 multiples of 4, including textures smaller than one block. This is the portable WebGL BPTC

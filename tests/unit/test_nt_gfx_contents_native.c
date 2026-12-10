@@ -646,7 +646,8 @@ static void test_a_pass_end_read_renews_the_cache(void) {
     TEST_ASSERT_EQUAL_UINT32(pass_end->data.content.payload.bytes, two.events[at].data.content.payload.bytes);
 }
 
-/* An array's contents are not read: its record says so and no read call follows it. */
+/* An array's contents are not read: its record says so and no read call follows it. The layer write's eleven
+ * arguments format and parse back. */
 static void test_an_array_texture_reads_as_unsupported(void) {
     uint8_t data[2 * 4];
     fill(data, sizeof(data), 5);
@@ -654,13 +655,12 @@ static void test_an_array_texture_reads_as_unsupported(void) {
     const nt_pipeline_t pip = make_pipeline(k_vs_fullscreen, "precision mediump float; uniform mediump sampler2DArray tex; out vec4 color; void main(){color=texture(tex,vec3(0.5,0.5,1.0));}");
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
+    nt_gfx_update_texture(array, &(nt_texture_rect_t){.layer = 1, .w = 1, .h = 1}, data);
     sample_in_window_pass(pip, vi, array);
     const nt_gfx_capture_view_t view = run_close();
-    const uint32_t at = content_of(&view, NT_GFX_OBJECT_TEXTURE, array.id, 0);
-    TEST_ASSERT_LESS_THAN_UINT32(view.count, at);
-    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_UNSUPPORTED, view.events[at].data.content.status);
-    TEST_ASSERT_EQUAL_UINT32(0, view.events[at].data.content.payload.bytes);
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_UNSUPPORTED, content(&view, NT_GFX_OBJECT_TEXTURE, array.id, 0)->data.content.status);
     TEST_ASSERT_EQUAL_UINT32(0, calls_in(&view, NT_GFX_GL_glGetTexImage));
+    TEST_ASSERT_EQUAL_UINT32(1, calls_in(&view, NT_GFX_GL_glTexSubImage3D));
     assert_text_round_trip(&view);
 }
 

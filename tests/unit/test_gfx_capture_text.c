@@ -533,7 +533,7 @@ static void test_every_shape_round_trips(void) {
 }
 
 /* Writers fill the fields their records print: a recorded frame formats (no byte outside a record's fields), and
- * the unpacked sampler, the texture and buffer requests, a texture write's level and a signed rectangle hold the
+ * the unpacked sampler, the texture and buffer requests, a texture write's level and layer and a signed rectangle hold the
  * values passed. */
 static void test_writers_fill_their_fields(void) {
     nt_gfx_capture_request();
@@ -557,6 +557,7 @@ static void test_writers_fill_their_fields(void) {
     TEST_ASSERT_NOT_NULL(strstr(text, " layer=3"));
     free(text);
     uint32_t seen = 0;
+    uint32_t chain_records = 0;
     for (uint32_t i = 0; i < view.count; i++) {
         const nt_gfx_event_t *e = &view.events[i];
         if (e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_SAMPLER && e->object == smp.id) {
@@ -572,11 +573,10 @@ static void test_writers_fill_their_fields(void) {
             TEST_ASSERT_EQUAL_INT32(1, e->data.rect.x);
             TEST_ASSERT_EQUAL_INT32(1, e->data.rect.width);
             seen |= 16U;
-        } else if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_TEXTURE && e->data.texture.levels > 1) {
+        } else if (e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_TEXTURE && e->object == chain.id) {
             TEST_ASSERT_EQUAL_UINT32(5, e->data.texture.layers);
-            seen |= 32U;
+            chain_records++;
         } else if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_TEXTURE) {
-            TEST_ASSERT_EQUAL_UINT32(0, e->data.texture.layers);
             TEST_ASSERT_TRUE(e->data.texture.gen_mipmaps);
             TEST_ASSERT_EQUAL_UINT32(NT_TEXTURE_FORMAT_RGBA8, e->data.texture.format);
             seen |= 2U;
@@ -592,7 +592,8 @@ static void test_writers_fill_their_fields(void) {
             seen |= 8U;
         }
     }
-    TEST_ASSERT_EQUAL_UINT32(63U, seen);
+    TEST_ASSERT_EQUAL_UINT32(31U, seen);
+    TEST_ASSERT_EQUAL_UINT32(2, chain_records); /* the request and the definition each state the layer count */
 }
 
 static void test_documents_parse_back_to_back(void) {

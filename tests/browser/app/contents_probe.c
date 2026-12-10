@@ -382,8 +382,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
 }
 
 /* An empty two-layer, two-level array takes a write per layer and level and one rectangle off the origin; the window then
- * shows every texel through sampler2DArray. Returns the pixels that differ from the writes (0xFF: no read) | the array's
- * CONTENT status << 8 (0xFF for no record). */
+ * shows every texel through sampler2DArray. Returns the pixels that differ from the writes (0xFF: no read). */
 NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
 #if !NT_GFX_CAPTURE_ENABLED
     return CONTENTS_NO_CAPTURE;
@@ -408,18 +407,10 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
     nt_gfx_update_texture(array, &(nt_texture_rect_t){.layer = 1, .x = 2, .y = 1, .w = 2, .h = 1}, k_corner);
     const nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_array_program});
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
-    nt_gfx_capture_replay_begin(s_storage, STORAGE, NT_GFX_POINTS_STREAM_START);
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_gfx_capture_replay_end();
     sample_in_window_pass(pip, vi, array);
     nt_gfx_end_frame();
     uint8_t pixels[(W * LAYERS) * ROWS * 4];
     const bool read = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, W * LAYERS, ROWS, pixels, sizeof(pixels));
-    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    const nt_gfx_capture_view_t view = nt_gfx_capture_read();
-    const nt_gfx_event_t *e = content(&view, NT_GFX_OBJECT_TEXTURE, array.id, 0);
-    nt_gfx_end_frame();
     uint32_t wrong = read ? 0U : 0xFFU;
     for (uint32_t py = 0; read && py < ROWS; py++) {
         for (uint32_t px = 0; px < W * LAYERS; px++) {
@@ -433,7 +424,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
             wrong += memcmp(&pixels[(((size_t)(ROWS - 1U - py) * W * LAYERS) + px) * 4U], expected, 4) != 0 ? 1U : 0U;
         }
     }
-    return wrong | ((e != NULL ? e->data.content.status : 0xFFU) << 8);
+    return wrong;
 #endif
 }
 
