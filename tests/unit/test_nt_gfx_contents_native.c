@@ -532,7 +532,7 @@ static void test_native_formats_read_stored_bytes(void) {
             continue;
         }
         const uint16_t side = k_formats[f].compressed ? 8 : 5; /* 5-texel RGB8, SRGB8, RG8 and R8 rows are not 4-byte multiples */
-        uint8_t data[8 * 8 * 16];
+        _Alignas(float) uint8_t data[8 * 8 * 16];
         const uint32_t bytes = (uint32_t)nt_texture_level_bytes(format, side, side);
         fill(data, bytes, (uint8_t)f);
         if (format == NT_TEXTURE_FORMAT_RGBA16F) { /* finite halves only: a NaN payload is not what this checks */

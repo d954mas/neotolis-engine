@@ -430,7 +430,9 @@ typedef struct {
 typedef struct {
     uint16_t width;
     uint16_t height;
-    const void *data;               /* raw pixel data; NULL = storage only, contents undefined until written; DEPTH* requires NULL */
+    /* raw pixel data; NULL = storage only, contents undefined until written; DEPTH* requires NULL.
+     * Aligned to one component: 2 bytes for RGBA16F and RG16UI, 4 for RGBA32F and RGB9E5. */
+    const void *data;
     nt_texture_format_t format;     /* required */
     nt_texture_filter_t min_filter; /* default: NEAREST; RG16UI/DEPTH* require NEAREST */
     nt_texture_filter_t mag_filter; /* default: NEAREST; RG16UI/DEPTH* require NEAREST */
@@ -1373,9 +1375,9 @@ bool nt_gfx_is_gpu_timing_supported(void);
 
 /* ---- Texture update (uncompressed, non-depth textures only) ---- */
 
-/* Writes one rectangle of an existing level of one layer; the rest of the texture keeps its contents.
- * Allowed at any time: a write before nt_gfx_end_frame lands before every draw of the frame, so
- * every draw reads the frame's last write; a write after it belongs to the next frame. */
+/* Writes one rectangle of an existing level of one layer from data, aligned as nt_texture_desc_t.data; the rest
+ * of the texture keeps its contents. Allowed at any time: a write before nt_gfx_end_frame lands before every draw
+ * of the frame, so every draw reads the frame's last write; a write after it belongs to the next frame. */
 void nt_gfx_update_texture(nt_texture_t tex, const nt_texture_rect_t *rect, const void *data);
 
 /* ---- Meshes ---- */

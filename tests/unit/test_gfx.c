@@ -2306,7 +2306,7 @@ static uint32_t fill_rgb9e5_blob(uint8_t *blob, uint32_t w, uint32_t h, uint16_t
 
 /* 3x2 RGB9E5 with its full chain: 3x2 then 1x1, 24 + 4 bytes. */
 void test_activate_texture_raw_chain_uploads_every_level(void) {
-    uint8_t blob[RGB9E5_BLOB_BYTES];
+    _Alignas(NtTextureAssetHeader) uint8_t blob[RGB9E5_BLOB_BYTES];
     uint32_t handle = nt_gfx_activate_texture(blob, fill_rgb9e5_blob(blob, 3, 2, 2, 24 + 4));
     TEST_ASSERT_NOT_EQUAL_UINT32(0, handle);
     const nt_texture_desc_t desc = nt_gfx_fake_last_texture_desc();
@@ -2337,6 +2337,32 @@ void test_activate_texture_raw_chain_with_gen_mipmaps_asserts(void) {
     ((NtTextureAssetHeader *)blob)->flags = NT_TEXTURE_FLAG_GEN_MIPMAPS;
     EXPECT_ASSERT((void)nt_gfx_activate_texture(blob, size));
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "level_count > 1 cannot be combined with gen_mipmaps"));
+}
+
+void test_texture_data_is_aligned_to_the_component_size(void) {
+    static const struct {
+        nt_texture_format_t format;
+        uint32_t align;
+    } k_cases[] = {{NT_TEXTURE_FORMAT_RGBA16F, 2}, {NT_TEXTURE_FORMAT_RG16UI, 2}, {NT_TEXTURE_FORMAT_RGBA32F, 4}, {NT_TEXTURE_FORMAT_RGB9E5, 4}};
+    static const uint32_t words[(2 * 2 * 4) + 1] = {0}; /* a 4-byte aligned base to step off */
+    const uint8_t *base = (const uint8_t *)words;
+    for (uint32_t i = 0; i < sizeof(k_cases) / sizeof(k_cases[0]); i++) {
+        const uint8_t *off = base + (k_cases[i].align / 2U); /* the largest alignment below the required one */
+        EXPECT_ASSERT((void)nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = k_cases[i].format, .data = off}));
+        TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "make_texture: data is not aligned"));
+        const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = k_cases[i].format, .data = base + k_cases[i].align});
+        EXPECT_ASSERT(nt_gfx_update_texture(tex, &(nt_texture_rect_t){.w = 2, .h = 2}, off));
+        TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "update_texture: data is not aligned"));
+        const uint32_t updates = nt_gfx_fake_update_texture_count();
+        nt_gfx_update_texture(tex, &(nt_texture_rect_t){.w = 2, .h = 2}, base + k_cases[i].align);
+        TEST_ASSERT_EQUAL_UINT32(updates + 1, nt_gfx_fake_update_texture_count());
+        nt_gfx_destroy_texture(tex);
+    }
+    /* A byte format takes any address. */
+    const nt_texture_t bytes = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = base + 1});
+    const uint32_t updates = nt_gfx_fake_update_texture_count();
+    nt_gfx_update_texture(bytes, &(nt_texture_rect_t){.w = 2, .h = 2}, base + 3);
+    TEST_ASSERT_EQUAL_UINT32(updates + 1, nt_gfx_fake_update_texture_count());
 }
 
 void test_make_texture_rgb9e5_gen_mipmaps_asserts(void) {
@@ -4261,6 +4287,7 @@ int main(void) {
     RUN_TEST(test_activate_texture_raw_chain_size_counts_every_level);
     RUN_TEST(test_activate_texture_raw_partial_chain_asserts);
     RUN_TEST(test_activate_texture_raw_chain_with_gen_mipmaps_asserts);
+    RUN_TEST(test_texture_data_is_aligned_to_the_component_size);
     RUN_TEST(test_make_texture_rgb9e5_gen_mipmaps_asserts);
     RUN_TEST(test_activate_texture_zero_dimensions_assert);
     RUN_TEST(test_activate_mesh_valid_blob);
