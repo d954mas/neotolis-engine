@@ -78,6 +78,7 @@ uint32_t nt_gfx_fake_last_depth_texture_backend(void);
 uint32_t nt_gfx_fake_update_texture_count(void);
 typedef struct {
     uint8_t level;
+    uint16_t layer;
     uint16_t x, y, w, h;
     const void *data; /* the caller's pointer, still readable while its owner keeps the staging alive */
 } nt_gfx_fake_update_texture_rect_t;

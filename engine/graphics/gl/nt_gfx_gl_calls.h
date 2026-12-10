@@ -154,8 +154,8 @@ static inline void nt_gl_put_callback(nt_gl_callback_t callback) { nt_gl_put_uns
         nt_gl_callback_t: nt_gl_put_callback,                                                                                                                                                          \
         default: nt_gl_put_pointer)(arg)
 // clang-format on
-#define NT_GL_NARGS_(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, n, ...) n
-#define NT_GL_NARGS(...) NT_GL_NARGS_(__VA_ARGS__, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0)
+#define NT_GL_NARGS_(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, n, ...) n
+#define NT_GL_NARGS(...) NT_GL_NARGS_(__VA_ARGS__, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0)
 #define NT_GL_CAT_(a, b) a##b
 #define NT_GL_CAT(a, b) NT_GL_CAT_(a, b)
 #define NT_GL_EACH_1(a) NT_GL_PUT_(a)
@@ -168,6 +168,7 @@ static inline void nt_gl_put_callback(nt_gl_callback_t callback) { nt_gl_put_uns
 #define NT_GL_EACH_8(a, ...) NT_GL_PUT_(a), NT_GL_EACH_7(__VA_ARGS__)
 #define NT_GL_EACH_9(a, ...) NT_GL_PUT_(a), NT_GL_EACH_8(__VA_ARGS__)
 #define NT_GL_EACH_10(a, ...) NT_GL_PUT_(a), NT_GL_EACH_9(__VA_ARGS__)
+#define NT_GL_EACH_11(a, ...) NT_GL_PUT_(a), NT_GL_EACH_10(__VA_ARGS__)
 
 #define NT_GL_OPEN_(call) (NT_GL_COUNT_(call), nt_gfx_capture_open_call(call))
 #define NT_GL_RECORDING_() (g_nt_gfx_capture.call != NULL)

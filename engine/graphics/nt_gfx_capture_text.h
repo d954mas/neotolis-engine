@@ -63,7 +63,7 @@ typedef enum {
     NT_GFX_DOMAIN_COMPARE_FUNC,    /* nt_compare_func_t */
     NT_GFX_DOMAIN_VERTEX_TYPE,     /* nt_vertex_type_t */
     NT_GFX_DOMAIN_CULL_MODE,       /* nt_cull_mode_t: 0 none, 1 back, 2 front */
-    NT_GFX_DOMAIN_SAMPLER_CLASS,   /* nt_gfx_sampler_class_t: 0 float, 1 shadow, 2 uint */
+    NT_GFX_DOMAIN_SAMPLER_CLASS,   /* nt_gfx_sampler_class_t: 0 float, 1 shadow, 2 uint, 3 float array */
     NT_GFX_DOMAIN_GL,              /* a GLenum its value alone names */
     NT_GFX_DOMAIN_GL_BLEND_FACTOR, /* GLenum, and GL_ZERO / GL_ONE for 0 / 1 */
     NT_GFX_DOMAIN_GL_TEXTURE_UNIT, /* GL_TEXTURE0 + n */

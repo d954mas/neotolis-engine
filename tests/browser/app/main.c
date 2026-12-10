@@ -60,6 +60,7 @@ uint32_t nt_test_mesh_color_probe(void);
 uint32_t nt_test_contents_probe(void);
 uint32_t nt_test_contents_lost_probe(void);
 uint32_t nt_test_contents_budget_probe(void);
+uint32_t nt_test_contents_array_probe(void);
 double nt_test_contents_value(int index);
 uint32_t nt_test_skeletal_bank_probe(void);
 uint32_t nt_test_skeletal_v1_multipass_probe(void);
@@ -1085,6 +1086,7 @@ EM_JS(void, nt_test_install_hooks, (void), {
         'contents_value': function(index) { return _nt_test_contents_value(index); },
         'contents_lost_probe': function() { return _nt_test_contents_lost_probe() >>> 0; },
         'contents_budget_probe': function() { return _nt_test_contents_budget_probe() >>> 0; },
+        'contents_array_probe': function() { return _nt_test_contents_array_probe() >>> 0; },
         'gpu_command': function(operation, segment) { return _nt_test_gpu_command(operation, segment || 0); },
         'hide_probe': function(mode) { _nt_test_hide_probe(mode); },
         'field_visible': function() { return _nt_test_field_visible() !== 0; },

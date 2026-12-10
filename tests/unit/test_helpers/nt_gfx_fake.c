@@ -684,9 +684,9 @@ void nt_gfx_backend_bind_texture_unit(uint32_t texture_backend, uint32_t sampler
     fake_bind_sampler(sampler_backend, slot);
 }
 
-void nt_gfx_backend_update_texture(uint32_t backend_handle, uint8_t level, uint16_t x, uint16_t y, uint16_t w, uint16_t h, nt_texture_format_t format, const void *data) {
+void nt_gfx_backend_update_texture(uint32_t backend_handle, uint8_t level, uint16_t layer, uint16_t x, uint16_t y, uint16_t w, uint16_t h, nt_texture_format_t format, const void *data) {
     if (s_fake_update_texture_count < NT_GFX_FAKE_HISTORY_CAPACITY) {
-        s_fake_update_texture_rects[s_fake_update_texture_count] = (nt_gfx_fake_update_texture_rect_t){.level = level, .x = x, .y = y, .w = w, .h = h, .data = data};
+        s_fake_update_texture_rects[s_fake_update_texture_count] = (nt_gfx_fake_update_texture_rect_t){.level = level, .layer = layer, .x = x, .y = y, .w = w, .h = h, .data = data};
     }
     s_fake_update_texture_count++;
     (void)backend_handle;

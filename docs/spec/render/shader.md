@@ -89,10 +89,11 @@ linking allocates nothing.
 
 Sampler uniforms are program state, not material state: their texture units are
 fixed at link and nobody writes them afterwards. Reflection classifies every
-active uniform by type — `sampler2D`, `sampler2DShadow`, and `usampler2D` are
-supported. `isampler2D` asserts when the link finishes because the engine exposes no signed
-integer texture format; the other WebGL2 sampler types (cube, 3D, array, and
-their integer forms) assert when the link finishes. The production gfx stub neither compiles
+active uniform by type — `sampler2D`, `sampler2DShadow`, `usampler2D` and
+`sampler2DArray` are supported. `isampler2D` asserts when the link finishes because the
+engine exposes no signed integer texture format; the other WebGL2 sampler types (cube, 3D,
+`sampler2DArrayShadow`, and the integer forms of cube, 3D and array) assert when the link
+finishes. The production gfx stub neither compiles
 nor inspects shader sources and creates no programs; see
 [stub semantics](../core/module-layout.md#stub-semantics-and-capability-queries). Each
 sampler element, array elements included, takes one unit, numbered 0..n-1 in
@@ -283,6 +284,9 @@ rules; builder test fixtures that only compile are exempt:
   `common/globals.glsl` keeps the `highp` default of the vertex stage.
 - `sampler2D` defaults to `lowp`, and `texture()` returns the sampler's
   precision: a sampler over depth or numeric data is qualified explicitly.
+- `sampler2DArray` has no default precision in GLSL ES 3.00: its declaration always
+  carries one (`uniform mediump sampler2DArray u_layers;`). Without it the WebGL
+  compile fails, while desktop GL accepts the shader.
 
 ## Fragment output and blending
 

@@ -44,8 +44,8 @@ When enabled, the window requests a debug context and the backend installs a
 synchronous KHR_debug callback if the driver supports it. The callback logs
 messages and asserts on GL errors using the configured `NT_ASSERT_MODE`.
 
-`nt_gfx_make_texture` asserts on a zero size, dimensions above the GPU limit and
-unsupported compressed formats: the game checks `gpu_caps` before it creates, so
+`nt_gfx_make_texture` asserts on a zero size, dimensions above the GPU limit,
+unsupported compressed formats and a layer count that disagrees with the type: the game checks `gpu_caps` before it creates, so
 its invalid handle means only a lost context (a program also rejects a stage a
 loss discarded, see [shader](shader.md#runtime-objects-shadercode-program)). Pack
 bytes are the exception: the texture activator rejects such headers before the
@@ -1324,7 +1324,7 @@ the request-only fields 0.
 | CREATE, PIPELINE | `slot`, `program` (program handle), `label` |
 | CREATE, VERTEX_INPUT | `slot`, `vertex_buffer`, `index_buffer` (buffer handles), `index_type` (`NT_INDEX_*`, definition), `label` |
 | CREATE, BUFFER | `size` (bytes), `slot`, `type`, `usage`, `index_type`, `data` (initial data present, request), `label` |
-| CREATE, TEXTURE | `slot`, `width`, `height`, `format`, `levels`, `sampler` (default sampler handle, definition), `gen_mipmaps` (request), `label` |
+| CREATE, TEXTURE | `slot`, `width`, `height`, `format`, `levels`, `layers` (an array's layer count; a 2D texture has none), `sampler` (default sampler handle, definition), `gen_mipmaps` (request), `label` |
 | CREATE, SAMPLER | `gl_name` (GL sampler, definition), `min_filter`, `mag_filter`, `wrap_u`, `wrap_v`, `compare` (`nt_sampler_desc_t` values) |
 | CREATE, RENDER_TARGET | `slot`, `color`, `depth` (texture handles), `width`, `height`, `color_format`, `depth_format` (texture formats, definition), `label` |
 | CREATE, INSTANCE_LAYOUT | `slot`, `stride` (bytes), `locations` (bit n: location n) |
@@ -1335,11 +1335,11 @@ the request-only fields 0.
 | pipeline state | `depth_test`, `depth_write`, `depth_func` (GL), `cull` (0 none, 1 back, 2 front), `blend`, `src_rgb`, `dst_rgb`, `src_alpha`, `dst_alpha` (GL blend factors), `op_rgb`, `op_alpha` (GL blend equations), `polygon_offset`, `blend_color`, `offset_factor`, `offset_units` |
 | INITIAL/STATE, FRONTEND | `context_lost`, `width`, `height` (the window framebuffer size the frame began with) |
 | INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `upload_vertex_array`, `array_buffer` (GL names) |
-| INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `location` |
+| INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint, 3 float array), `location` |
 | INITIAL/TEXTURE | `unit`, `texture`, `sampler` (GL names) |
 | PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`; INITIAL/PASS holds the cached clear values only |
 | VIEWPORT and SCISSOR (OP and INITIAL), READ_PIXELS | `x`, `y`, `width`, `height` (signed) |
-| TEXTURE_UPLOAD | `x`, `y`, `width`, `height` (signed), `level` (the mip level written) |
+| TEXTURE_UPLOAD | `x`, `y`, `width`, `height` (signed), `level` (the mip level written), `layer` (the array layer written) |
 | BUFFER_READ (native) | `x`, `y`, `width`, `height`, `source` (render target handle, 0 the default framebuffer) |
 | SCISSOR_ENABLE (OP and INITIAL), GPU_TIMING | `on` |
 | BUFFER_UPLOAD | `size`, `offset` (bytes), `data` (data present) |
@@ -1437,7 +1437,7 @@ record at stream start, so a document says what it holds and what it lacks.
   the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). Window depth is not recorded.
 - **Statuses.** `CAPTURED` holds the bytes. Texels the game never wrote into `data == NULL` storage are
   captured as the device holds them, so two captures of one scene may differ there. `SKIPPED_CLEARED` is the stream-start rule above.
-  `UNSUPPORTED`: the platform cannot read the format exactly.
+  `UNSUPPORTED`: the platform cannot read the format exactly, or the texture is a 2D array.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
   zeros: only `CAPTURED` carries a payload reference, and an empty buffer or window (0x0) has none.
 
@@ -1450,6 +1450,7 @@ record at stream start, so a document says what it holds and what it lacks.
 | DEPTH16/24/32F | `glGetTexImage` in stored units | `UNSUPPORTED` |
 | SRGB8, RGB9E5 | `glGetTexImage` | `UNSUPPORTED` |
 | compressed | `glGetCompressedTexImage` when the driver keeps the blocks; `UNSUPPORTED` when it decompressed them (desktop ETC2, ASTC) | `UNSUPPORTED` |
+| 2D array, any format | `UNSUPPORTED` | `UNSUPPORTED` |
 | window color | `glReadPixels` RGBA bytes | the same |
 
 - **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
@@ -1583,7 +1584,7 @@ indices and links). A replay run's payload is a separate byte file the run's doc
 reference.
 
 ```text
-ntcapture 9
+ntcapture 10
 frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>
 payload series=<n> bytes=<n>[ points=<STREAM_START|EVERY_PASS>]
 counter <name>=<n>                       (one line per nonzero counter)

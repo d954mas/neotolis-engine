@@ -155,6 +155,7 @@ static void test_make_asserts_on_attachment_misuse(void) {
     nt_texture_t full_float = make_attachment(NT_TEXTURE_FORMAT_RGBA32F, 64, 32);
     uint8_t pixels[4 * 4 * 4] = {0};
     nt_texture_t mipmapped = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .data = pixels, .gen_mipmaps = true});
+    nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 64, .height = 32, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = 1});
     nt_texture_t destroyed = make_color();
     nt_gfx_destroy_texture(destroyed);
 
@@ -165,6 +166,7 @@ static void test_make_asserts_on_attachment_misuse(void) {
     NT_TEST_EXPECT_ASSERT(make_target(NO_TEXTURE, color));
     NT_TEST_EXPECT_ASSERT(make_target(full_float, NO_TEXTURE));
     NT_TEST_EXPECT_ASSERT(make_target(mipmapped, NO_TEXTURE));
+    NT_TEST_EXPECT_ASSERT(make_target(array, NO_TEXTURE));
     NT_TEST_EXPECT_ASSERT(make_target(destroyed, NO_TEXTURE));
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_render_target_create_count());
 }
