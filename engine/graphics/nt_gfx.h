@@ -430,9 +430,9 @@ typedef struct {
     nt_texture_filter_t mag_filter; /* default: NEAREST; RG16UI/DEPTH* require NEAREST */
     nt_texture_wrap_t wrap_u;       /* default: NT_WRAP_CLAMP_TO_EDGE */
     nt_texture_wrap_t wrap_v;       /* default: NT_WRAP_CLAMP_TO_EDGE */
-    bool gen_mipmaps;               /* DEPTH*, SRGB8 and RGB9E5 require false; RGBA32F requires float filtering + rendering caps */
+    bool gen_mipmaps;               /* requires data; false for DEPTH*, RG16UI, SRGB8, RGB9E5 and compressed; RGBA16F needs the float rendering cap, RGBA32F float filtering too */
     /* 0 or 1 = base level only; N = levels 0..N-1, back to back in data with
-     * no padding (KTX/DDS layout). Any count from 1 to the full chain is legal. */
+     * no padding (KTX/DDS layout). Up to the full chain; DEPTH* and RG16UI stay single-level. */
     uint8_t level_count;
     const char *label; /* debug name; static storage */
 } nt_texture_desc_t;

@@ -1338,7 +1338,7 @@ the request-only fields 0.
 | INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `location` |
 | INITIAL/TEXTURE | `unit`, `texture`, `sampler` (GL names) |
 | PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`; INITIAL/PASS holds the cached clear values only |
-| VIEWPORT, SCISSOR (OP and INITIAL), READ_PIXELS | `x`, `y`, `width`, `height` (signed) |
+| VIEWPORT and SCISSOR (OP and INITIAL), READ_PIXELS | `x`, `y`, `width`, `height` (signed) |
 | TEXTURE_UPLOAD | `x`, `y`, `width`, `height` (signed), `level` (the mip level written) |
 | BUFFER_READ (native) | `x`, `y`, `width`, `height`, `source` (render target handle, 0 the default framebuffer) |
 | SCISSOR_ENABLE (OP and INITIAL), GPU_TIMING | `on` |
@@ -1435,8 +1435,8 @@ record at stream start, so a document says what it holds and what it lacks.
   names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
   channel; on web the resolved image of a multisampled canvas), rows bottom-up like a texture's, at
   the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). Window depth is not recorded.
-- **Statuses.** `CAPTURED` holds the bytes the device returned: texels never written into `data == NULL`
-  storage are undefined there, so two captures of one scene may differ in them. `SKIPPED_CLEARED` is the stream-start rule above.
+- **Statuses.** `CAPTURED` holds the bytes. Texels the game never wrote into `data == NULL` storage are
+  captured as the device holds them, so two captures of one scene may differ there. `SKIPPED_CLEARED` is the stream-start rule above.
   `UNSUPPORTED`: the platform cannot read the format exactly.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
   zeros: only `CAPTURED` carries a payload reference, and an empty buffer or window (0x0) has none.
