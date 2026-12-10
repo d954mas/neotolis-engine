@@ -590,7 +590,7 @@ static void test_updates_are_read_again(void) {
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
     for (uint32_t frame = 0; frame < 2; frame++) {
         if (frame == 1) {
-            nt_gfx_update_texture(tex, 0, 0, 2, 2, texels[1]);
+            nt_gfx_update_texture(tex, &(nt_texture_rect_t){.w = 2, .h = 2}, texels[1]);
             nt_gfx_update_buffer(vbo, 0, positions[1], sizeof(positions[1]));
         }
         sample_in_window_pass(pip, vi, tex);
@@ -598,6 +598,31 @@ static void test_updates_are_read_again(void) {
         assert_captured(content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0), s_storage, texels[frame], sizeof(texels[frame]));
         assert_captured(content(&view, NT_GFX_OBJECT_BUFFER, vbo.id, 0), s_storage, positions[frame], sizeof(positions[frame]));
     }
+}
+
+/* An empty chain takes whole-level and sub-rectangle writes; the stream start reads every level back as written.
+ * RGB8 at 10x4: the rows of levels 0 and 1 are not 4-byte multiples, and the last level's height clamps at 1. */
+static void test_per_level_writes_are_read_back(void) {
+    enum { LEVELS = 4, TEXELS = (10 * 4) + (5 * 2) + 2 + 1 };
+    static const uint16_t k_extents[LEVELS][2] = {{10, 4}, {5, 2}, {2, 1}, {1, 1}};
+    uint8_t expected[TEXELS * 3];
+    uint8_t patch[2 * 3];
+    fill(expected, sizeof(expected), 3);
+    fill(patch, sizeof(patch), 77);
+    const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 10, .height = 4, .format = NT_TEXTURE_FORMAT_RGB8, .level_count = LEVELS});
+    const nt_pipeline_t pip = make_pipeline(k_vs_fullscreen, k_fs_sample);
+    const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
+    const uint8_t *level_texels = expected;
+    for (uint32_t level = 0; level < LEVELS; level++) {
+        nt_gfx_update_texture(tex, &(nt_texture_rect_t){.level = (uint8_t)level, .w = k_extents[level][0], .h = k_extents[level][1]}, level_texels);
+        level_texels += (size_t)k_extents[level][0] * k_extents[level][1] * 3U;
+    }
+    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
+    nt_gfx_update_texture(tex, &(nt_texture_rect_t){.level = 1, .x = 3, .y = 1, .w = 2, .h = 1}, patch); /* the end of level 1's second row */
+    memcpy(expected + ((size_t)((10 * 4) + 5 + 3) * 3U), patch, sizeof(patch));
+    sample_in_window_pass(pip, vi, tex);
+    const nt_gfx_capture_view_t view = run_close();
+    assert_captured(content(&view, NT_GFX_OBJECT_TEXTURE, tex.id, 0), s_storage, expected, sizeof(expected));
 }
 
 /* A pass-end read with no discard after it is the target's cached bytes: the next frame samples it without a read. */
@@ -670,6 +695,7 @@ int main(void) {
     RUN_TEST(test_native_formats_read_stored_bytes);
     RUN_TEST(test_a_loading_window_pass_reads_the_window);
     RUN_TEST(test_updates_are_read_again);
+    RUN_TEST(test_per_level_writes_are_read_back);
     RUN_TEST(test_a_pass_end_read_renews_the_cache);
     RUN_TEST(test_no_record_no_read);
 #endif

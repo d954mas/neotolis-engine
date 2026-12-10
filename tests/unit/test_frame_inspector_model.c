@@ -1719,7 +1719,7 @@ static void test_damage_stays_inside_its_document(void) {
     memcpy(text, one, len);
     memcpy(text + len, one, len);
     free(one);
-    text[10] = '9'; /* "ntcapture 8" becomes an unknown version */
+    text[10] = '0'; /* no capture version is 0 */
     fi_file_load(&s_file, "test", text, len * 2);
     TEST_ASSERT_EQUAL_UINT32(2, s_file.frame_count);
     TEST_ASSERT_NULL(s_file.frames[0].view.events);

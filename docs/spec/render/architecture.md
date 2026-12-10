@@ -948,7 +948,7 @@ proportionality but not on specific weights. Comparison itself is core in
 GLES 3.0, WebGL 2, and desktop GL 3.0+, so it needs no capability bit.
 
 Mip completeness needs no bind-time gate: `GL_TEXTURE_MAX_LEVEL` is set to
-`mip_count - 1` when storage commands are issued, matching the uploaded or generated
+`mip_count - 1` when storage commands are issued, matching the declared or generated
 chain. A sampler override may therefore use a mipmap minification filter even
 for a single-level texture, where it samples level 0. Driver upload failures
 are not polled, so a published handle does not guarantee complete GPU storage.
@@ -1338,7 +1338,8 @@ the request-only fields 0.
 | INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `location` |
 | INITIAL/TEXTURE | `unit`, `texture`, `sampler` (GL names) |
 | PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`; INITIAL/PASS holds the cached clear values only |
-| VIEWPORT, SCISSOR, READ_PIXELS, TEXTURE_UPLOAD (OP and INITIAL) | `x`, `y`, `width`, `height` (signed) |
+| VIEWPORT and SCISSOR (OP and INITIAL), READ_PIXELS | `x`, `y`, `width`, `height` (signed) |
+| TEXTURE_UPLOAD | `x`, `y`, `width`, `height` (signed), `level` (the mip level written) |
 | BUFFER_READ (native) | `x`, `y`, `width`, `height`, `source` (render target handle, 0 the default framebuffer) |
 | SCISSOR_ENABLE (OP and INITIAL), GPU_TIMING | `on` |
 | BUFFER_UPLOAD | `size`, `offset` (bytes), `data` (data present) |
@@ -1434,7 +1435,8 @@ record at stream start, so a document says what it holds and what it lacks.
   names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
   channel; on web the resolved image of a multisampled canvas), rows bottom-up like a texture's, at
   the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). Window depth is not recorded.
-- **Statuses.** `CAPTURED` holds the bytes. `SKIPPED_CLEARED` is the stream-start rule above.
+- **Statuses.** `CAPTURED` holds the bytes. Texels the game never wrote into `data == NULL` storage are
+  captured as the device holds them, so two captures of one scene may differ there. `SKIPPED_CLEARED` is the stream-start rule above.
   `UNSUPPORTED`: the platform cannot read the format exactly.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
   zeros: only `CAPTURED` carries a payload reference, and an empty buffer or window (0x0) has none.
@@ -1581,7 +1583,7 @@ indices and links). A replay run's payload is a separate byte file the run's doc
 reference.
 
 ```text
-ntcapture 8
+ntcapture 9
 frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>
 payload series=<n> bytes=<n>[ points=<STREAM_START|EVERY_PASS>]
 counter <name>=<n>                       (one line per nonzero counter)

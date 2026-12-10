@@ -151,6 +151,7 @@ static const field_t k_attribute[] = {NT_HANDLE_(attribute, buffer, BUFFER),    
 static const field_t k_upload[] = {NT_F_(upload, size, U64, PLAIN, 0), NT_F_(upload, offset, U32, PLAIN, 0), NT_F_(upload, data, BOOL, BOOL, 0)};
 #define NT_RECT_ NT_F_(rect, x, I32, PLAIN, 0), NT_F_(rect, y, I32, PLAIN, 0), NT_F_(rect, width, I32, PLAIN, 0), NT_F_(rect, height, I32, PLAIN, 0)
 static const field_t k_rect[] = {NT_RECT_};
+static const field_t k_texture_upload[] = {NT_RECT_, NT_N_(rect, level)};
 #if !defined(NT_PLATFORM_WEB)
 static const field_t k_read[] = {NT_RECT_, NT_HANDLE_(rect, source, RENDER_TARGET)};
 #endif
@@ -332,8 +333,9 @@ static shape_t operation_shape(const nt_gfx_event_t *e) {
     case NT_GFX_OP_SCISSOR:
     case NT_GFX_OP_VIEWPORT:
     case NT_GFX_OP_READ_PIXELS:
-    case NT_GFX_OP_TEXTURE_UPLOAD:
         return NT_SHAPE_(k_rect);
+    case NT_GFX_OP_TEXTURE_UPLOAD:
+        return NT_SHAPE_(k_texture_upload);
 #if !defined(NT_PLATFORM_WEB)
     case NT_GFX_OP_BUFFER_READ:
         return NT_SHAPE_(k_read);
@@ -782,7 +784,7 @@ static void put_counters(text_t *t, const nt_gfx_counters_t *c) {
 size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_t cap) {
     NT_ASSERT(view != NULL && (out != NULL || cap == 0));
     text_t t = {.out = out, .cap = cap, .len = 0};
-    put(&t, "ntcapture 8\n");
+    put(&t, "ntcapture 9\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32 "\n", view->counters.frame_sequence,
         NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);
     put(&t, "payload series=%" PRIu64 " bytes=%" PRIu32, view->series, view->payload_bytes);
@@ -1359,7 +1361,7 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
-    if (!take(l, "8") || l->p != l->end) {
+    if (!take(l, "9") || l->p != l->end) {
         return fail(l, "unsupported ntcapture version");
     }
     *at = l->end + 1;

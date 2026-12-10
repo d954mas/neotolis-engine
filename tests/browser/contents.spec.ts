@@ -49,7 +49,7 @@ test('replay-frame contents narrow WebGL2 reads exactly and leave the next frame
     return Array.from({ length: count }, (_, i) => hooks.contents_value(i));
   }, 16);
   const floatTargets = v[SLOT.half_pass_end] !== 0;
-  expect.soft(v[SLOT.rgba8_levels], 'RGBA8, three levels').toBe(1);
+  expect.soft(v[SLOT.rgba8_levels], 'RGBA8, four levels').toBe(1);
   expect.soft(v[SLOT.rgb8], 'RGB8 narrowed from RGBA').toBe(1);
   expect.soft(v[SLOT.rg8], 'RG8 narrowed from RGBA').toBe(1);
   expect.soft(v[SLOT.r8], 'R8 narrowed from RGBA').toBe(1);

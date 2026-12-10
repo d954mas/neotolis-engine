@@ -320,7 +320,7 @@ static void test_a_texture_write_between_two_draws_reaches_both(void) {
     nt_gfx_bind_vertex_input(input);
     nt_gfx_apply_texture_bindings(&binding, 1);
     nt_gfx_draw(0, 3);
-    nt_gfx_update_texture(tex, 0, 0, 1, 1, green);
+    nt_gfx_update_texture(tex, &(nt_texture_rect_t){.w = 1, .h = 1}, green);
     nt_gfx_draw(3, 3);
     nt_gfx_end_pass();
     nt_gfx_end_frame();

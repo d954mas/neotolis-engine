@@ -424,18 +424,24 @@ typedef struct {
 typedef struct {
     uint16_t width;
     uint16_t height;
-    const void *data;               /* raw pixel data; DEPTH* requires NULL */
+    const void *data;               /* raw pixel data; NULL = storage only, contents undefined until written; DEPTH* requires NULL */
     nt_texture_format_t format;     /* required */
     nt_texture_filter_t min_filter; /* default: NEAREST; RG16UI/DEPTH* require NEAREST */
     nt_texture_filter_t mag_filter; /* default: NEAREST; RG16UI/DEPTH* require NEAREST */
     nt_texture_wrap_t wrap_u;       /* default: NT_WRAP_CLAMP_TO_EDGE */
     nt_texture_wrap_t wrap_v;       /* default: NT_WRAP_CLAMP_TO_EDGE */
-    bool gen_mipmaps;               /* DEPTH*, SRGB8 and RGB9E5 require false; RGBA32F requires float filtering + rendering caps */
-    /* 0 or 1 = base level only; N = data holds levels 0..N-1 back to back with
-     * no padding (KTX/DDS layout). Any count from 1 to the full chain is legal. */
+    bool gen_mipmaps;               /* requires data; false for DEPTH*, RG16UI, SRGB8, RGB9E5 and compressed; RGBA16F needs the float rendering cap, RGBA32F float filtering too */
+    /* 0 or 1 = base level only; N = levels 0..N-1, back to back in data with
+     * no padding (KTX/DDS layout). Up to the full chain; DEPTH* and RG16UI stay single-level. */
     uint8_t level_count;
     const char *label; /* debug name; static storage */
 } nt_texture_desc_t;
+
+/* The place nt_gfx_update_texture writes: one rectangle of one mip level. */
+typedef struct {
+    uint8_t level;       /* 0 = base level */
+    uint16_t x, y, w, h; /* in that level's texels, inside max(1, size >> level) */
+} nt_texture_rect_t;
 
 typedef struct {
     nt_texture_filter_t min_filter; /* default: NT_FILTER_NEAREST */
@@ -797,6 +803,7 @@ typedef union {
             struct {
                 int32_t x, y, width, height;
                 uint32_t source; /* BUFFER_READ: the render target it reads */
+                uint32_t level;  /* TEXTURE_UPLOAD: the mip level it writes */
             } rect;
             struct {
                 bool on;
@@ -1348,11 +1355,12 @@ bool nt_gfx_poll_segment_time_ns(const char *name, uint64_t *out_ns);
 void nt_gfx_set_gpu_timing_enabled(bool enabled);
 bool nt_gfx_is_gpu_timing_supported(void);
 
-/* ---- Texture update (uncompressed, non-mipmapped, non-depth textures only, level 0) ---- */
+/* ---- Texture update (uncompressed, non-depth textures only) ---- */
 
-/* Allowed at any time: a write before nt_gfx_end_frame lands before every draw of the frame, so
+/* Writes one rectangle of an existing level; other levels keep their contents.
+ * Allowed at any time: a write before nt_gfx_end_frame lands before every draw of the frame, so
  * every draw reads the frame's last write; a write after it belongs to the next frame. */
-void nt_gfx_update_texture(nt_texture_t tex, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const void *data);
+void nt_gfx_update_texture(nt_texture_t tex, const nt_texture_rect_t *rect, const void *data);
 
 /* ---- Meshes ---- */
 

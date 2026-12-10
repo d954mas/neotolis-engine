@@ -115,12 +115,24 @@ static void add_sampled(scene_t *s, nt_texture_format_t format, uint16_t width, 
         static const uint16_t k_halves[8] = {0x3E00, 0x8000, 0x7BFF, 0x0001, 0x7C00, 0xFC00, 0x03FF, 0x3C00};
         memcpy(t->data, k_halves, sizeof(k_halves));
     }
-    t->texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = width, .height = height, .format = format, .data = t->data, .level_count = levels});
+    if (levels <= 1) {
+        t->texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = width, .height = height, .format = format, .data = t->data});
+        return;
+    }
+    /* A chain starts empty and takes one write per level: the read then proves each landed at its own level. */
+    t->texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = width, .height = height, .format = format, .level_count = levels});
+    const uint8_t *level_data = t->data;
+    for (uint8_t level = 0; level < levels; level++) {
+        const uint16_t w = (uint16_t)nt_texture_level_extent(width, level);
+        const uint16_t h = (uint16_t)nt_texture_level_extent(height, level);
+        nt_gfx_update_texture(t->texture, &(nt_texture_rect_t){.level = level, .w = w, .h = h}, level_data);
+        level_data += nt_texture_level_bytes(format, w, h);
+    }
 }
 
 static void scene_make(scene_t *s) {
     const nt_gfx_gpu_caps_t *caps = nt_gfx_gpu_caps();
-    add_sampled(s, NT_TEXTURE_FORMAT_RGBA8, 4, 4, 3, false);
+    add_sampled(s, NT_TEXTURE_FORMAT_RGBA8, 8, 2, 4, false);
     add_sampled(s, NT_TEXTURE_FORMAT_RGB8, 3, 3, 1, false);
     add_sampled(s, NT_TEXTURE_FORMAT_RG8, 3, 3, 1, false);
     add_sampled(s, NT_TEXTURE_FORMAT_R8, 3, 3, 1, false);
