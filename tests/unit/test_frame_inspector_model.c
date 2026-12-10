@@ -422,6 +422,7 @@ static void test_uploads_and_resource_bytes(void) {
     TEST_ASSERT_EQUAL_UINT32(1, fi_alias(fr, NT_GFX_OBJECT_BUFFER, 0x20001).ordinal);
 
     ev[0].data.texture.layers = 2;
+    fi_file_close(&s_file);
     fr = load_events(&s_file, ev, 3, &counters);
     TEST_ASSERT_EQUAL_UINT64((4 * 4 + 2 * 2 + 1) * 4 * 2, fi_cell(fr, (fi_query_t){.kind = FI_Q_RESOURCE, .a = NT_GFX_OBJECT_TEXTURE, .b = FI_RES_LIVE}).sum);
 }
