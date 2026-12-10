@@ -1492,7 +1492,6 @@ typedef enum { UNIFORM_NOT_SAMPLER, UNIFORM_SAMPLER, UNIFORM_SIGNED_SAMPLER, UNI
 /* Only these sampler types have a texture kind to bind; the rest would bind
  * silently wrong, so they are rejected at link instead. */
 static uniform_kind_t uniform_kind(GLenum utype, nt_gfx_sampler_class_t *out_class, nt_texture_type_t *out_type) {
-    *out_type = NT_TEXTURE_2D;
     switch (utype) {
     case GL_SAMPLER_2D:
         *out_class = NT_GFX_SAMPLER_CLASS_FLOAT;
@@ -2181,7 +2180,8 @@ static void nt_gfx_gl_bind_texture_for_upload(GLenum target, GLuint tex) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- diagnostic record and assert macros expand at owning sites
-static GLuint nt_gfx_gl_create_texture_name(const nt_texture_desc_t *desc, GLenum target) {
+static GLuint nt_gfx_gl_create_texture_name(const nt_texture_desc_t *desc) {
+    const GLenum target = k_texture_targets[desc->type];
     GLuint tex;
     NT_GL_GEN(glGenTextures, 1, &tex);
     if (tex == 0) {
@@ -2241,8 +2241,7 @@ static GLuint nt_gfx_gl_create_texture_name(const nt_texture_desc_t *desc, GLenu
 
 bool nt_gfx_backend_create_texture(const nt_texture_desc_t *desc, uint32_t slot) {
     NT_ASSERT(slot > 0 && slot <= s_init_desc.max_textures && s_textures[slot].gl == 0 && "create_texture: the record at the frontend slot must be empty");
-    const GLenum target = k_texture_targets[desc->type];
-    GLuint tex = nt_gfx_gl_create_texture_name(desc, target);
+    GLuint tex = nt_gfx_gl_create_texture_name(desc);
     if (tex == 0) {
         return false;
     }

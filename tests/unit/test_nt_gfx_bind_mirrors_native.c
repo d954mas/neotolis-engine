@@ -1319,7 +1319,7 @@ static void test_recreate_all_resources_grounds_cache(void) {
     nt_pipeline_t blend_pip = make_pipeline_ex(s_vs_src, s_fs_src, false, true, true);
     nt_buffer_t vbo = make_vbo(s_full);
     nt_vertex_input_t vi = make_vi(vbo, (nt_buffer_t){0});
-    /* Create an array record directly in the backend so it stays bound across recreate without leaving a frontend husk. */
+    /* A backend-only array record: it stays bound across the recreate, and no frontend texture is left live on a wiped record. */
     const nt_texture_desc_t array_desc = {.width = 1, .height = 1, .data = layers, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = 2};
     TEST_ASSERT_TRUE(nt_gfx_backend_create_texture(&array_desc, 1));
     const nt_sampler_t smp = nt_gfx_make_sampler(&(nt_sampler_desc_t){0});

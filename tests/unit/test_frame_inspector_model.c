@@ -383,7 +383,7 @@ static void test_recount_equals_the_counters(void) {
     TEST_ASSERT_GREATER_THAN_UINT64(0, fr->summary.indices.sum);
 }
 
-/* Uploads count issued calls with payload by call; a texture definition is sized by its levels. */
+/* Uploads count issued calls with payload by call; a texture definition is sized by its levels and layers. */
 static void test_uploads_and_resource_bytes(void) {
     nt_gfx_event_t ev[3];
     memset(ev, 0, sizeof(ev));
@@ -420,6 +420,10 @@ static void test_uploads_and_resource_bytes(void) {
     TEST_ASSERT_EQUAL_UINT32(0x20001, fr->buffer_upload[0].object);
     TEST_ASSERT_EQUAL_UINT64(64, fr->buffer_upload[0].bytes);
     TEST_ASSERT_EQUAL_UINT32(1, fi_alias(fr, NT_GFX_OBJECT_BUFFER, 0x20001).ordinal);
+
+    ev[0].data.texture.layers = 2;
+    fr = load_events(&s_file, ev, 3, &counters);
+    TEST_ASSERT_EQUAL_UINT64((4 * 4 + 2 * 2 + 1) * 4 * 2, fi_cell(fr, (fi_query_t){.kind = FI_Q_RESOURCE, .a = NT_GFX_OBJECT_TEXTURE, .b = FI_RES_LIVE}).sum);
 }
 
 /* Only the four draw functions count as GL draw calls: glDrawBuffers selects attachments. */

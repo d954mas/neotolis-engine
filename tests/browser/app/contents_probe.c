@@ -388,8 +388,8 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
 #endif
 }
 
-/* WebGL2 proof of 2D array textures without capture: sub-updates on an empty chain, initial multi-level data on
- * glTexImage3D (odd-width R8), and per-layer mipmap generation. Returns mismatched pixel count (0xFF: no read). */
+/* 2D array textures on WebGL2, capture or not: a write per layer and level on an empty chain, then initial data with
+ * mipmaps generated per layer. Returns the pixels that differ from both (0xFF: no read). */
 NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (!array_program_ready()) {
@@ -429,10 +429,12 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
         }
     }
 
-    /* Initial data (glTexImage3D) + per-layer gen_mipmaps on WebGL2. */
+    /* The window rows: the two rows of level 0, then level 1. Its 100 is their average, a value level 0 lacks. */
+    static const uint8_t k_row_value[ROWS] = {0, 200, 100};
     uint8_t mip_data[W * H * 4 * LAYERS];
     for (uint32_t i = 0; i < W * H * LAYERS; i++) {
-        memcpy(&mip_data[(size_t)i * 4U], i < W * H ? (const uint8_t[4]){200, 0, 0, 255} : (const uint8_t[4]){0, 200, 0, 255}, 4);
+        const uint8_t v = k_row_value[(i / W) % H];
+        memcpy(&mip_data[(size_t)i * 4U], i < W * H ? (const uint8_t[4]){v, 0, 0, 255} : (const uint8_t[4]){0, v, 0, 255}, 4);
     }
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const nt_texture_t mipped =
@@ -445,7 +447,8 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
     }
     for (uint32_t py = 0; py < ROWS; py++) {
         for (uint32_t px = 0; px < W * LAYERS; px++) {
-            const uint8_t expected[4] = {px < W ? 200 : 0, px < W ? 0 : 200, 0, 255};
+            const uint8_t v = k_row_value[py];
+            const uint8_t expected[4] = {px < W ? v : 0, px < W ? 0 : v, 0, 255};
             wrong += memcmp(&pixels[(((size_t)(ROWS - 1U - py) * W * LAYERS) + px) * 4U], expected, 4) != 0 ? 1U : 0U;
         }
     }

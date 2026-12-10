@@ -55,10 +55,18 @@ or free path. A good contract says "valid until X" and "freed by Y".
 Input pointers are borrowed only for the duration of the call unless the API
 says it copies, stores, consumes, or pins them.
 
-Pass small plain-value structs without an optional-NULL state (handles, hashes,
-views, small rectangles or ranges such as `nt_texture_rect_t`) by value so
-`NULL` cannot be represented. Pass descriptors (`*_desc_t`) and larger structs
-by `const` pointer.
+A struct argument the function always needs, of at most 16 bytes on every
+target (a handle, a hash, `nt_texture_rect_t`), is passed by value: `NULL`
+cannot be represented and the call takes no `&`. Every other struct argument
+is passed by `const` pointer: a larger struct, a descriptor, style or options
+struct of any size, an optional argument (`NULL` means absent) and an array.
+The limit bounds the copy: on wasm a struct of several fields travels as a
+pointer to a copy the caller makes.
+
+Not in this form yet: `nt_ui_menu_item_ex`, `nt_ui_menu_submenu_begin_ex`,
+`nt_ui_scale_apply_pointer`, `nt_input_feed` and `nt_input_inject` take a
+larger struct by value; `nt_ui_combo_selectable_icon` takes the 16-byte
+`nt_atlas_region_ref_t` by pointer.
 
 If the primary invalidation event cannot be named precisely, or the invalidating
 mutation set is open-ended, prefer a handle, caller-filled output, or explicit
@@ -398,8 +406,8 @@ The byte formats take any address. Creation and `nt_gfx_update_texture` assert o
 The upload reads those units in place, and on web the address becomes an index of that
 size: an unaligned pointer would be rounded down and upload other bytes with no error.
 Texture data in a pack sits at a 4-byte offset of the pack (an asset starts on a 4-byte
-boundary and the texture header is 28 bytes), so it is aligned when the pack bytes
-themselves start at a 4-byte aligned address.
+boundary and the texture header is 28 bytes), and `nt_resource_parse_pack` takes a blob
+that starts at a 4-byte aligned address, so that data is aligned.
 
 Creation is one shot: the handle is published after every declared level was issued
 and the default sampler was acquired. A context loss detected at the texture name or

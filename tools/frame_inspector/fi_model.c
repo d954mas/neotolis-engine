@@ -51,7 +51,7 @@ static uint32_t top_request(const fi_frame_t *fr, uint32_t i) {
     return i;
 }
 
-/* Bytes GL was asked to hold for a resource definition: buffer size, texture levels. Depth sizes are those
+/* Bytes GL was asked to hold for a resource definition: buffer size, texture levels of every layer. Depth sizes are those
  * of the GL storage type (DEPTH24 as 32-bit); the runtime never uploads depth, so the shared table has none. */
 static uint64_t definition_bytes(const nt_gfx_event_t *e) {
     if (e->object_kind == NT_GFX_OBJECT_BUFFER) {
@@ -69,7 +69,7 @@ static uint64_t definition_bytes(const nt_gfx_event_t *e) {
         const uint32_t h = nt_texture_level_extent(e->data.texture.height, l);
         bytes += nt_texture_format_is_depth(fmt) ? depth * w * h : nt_texture_level_bytes(fmt, w, h);
     }
-    return bytes;
+    return bytes * (e->data.texture.layers != 0 ? e->data.texture.layers : 1U);
 }
 
 const char *fi_node_name(fi_node_t node) {

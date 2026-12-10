@@ -96,6 +96,6 @@ test('a 2D array takes a write per layer and level and samples through sampler2D
   test.setTimeout(60_000);
   const errors: string[] = [];
   const result = await runProbe(page, 'contents_array_probe', errors);
-  expect(result, 'pixels that differ from the written layers and levels').toBe(0);
+  expect(result, 'pixels that differ from the written layers and levels or from the generated mipmaps').toBe(0);
   expect(errors).toEqual([]);
 });
