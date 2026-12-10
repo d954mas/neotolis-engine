@@ -1,61 +1,61 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: 934e156
+# Commit: c94ace6
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 403 B
-Import               675 B
+Type                 417 B
+Import               689 B
 Function             255 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  60 B
-Code              409312 B
-Data              219399 B
-Custom             12987 B
+Code              410245 B
+Data              219403 B
+Custom             13006 B
 ---------------- ----------
-TOTAL             643159 B
+TOTAL             644143 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-94503 B   frame
+94548 B   frame
 31604 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27271 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
-21776 B   ui_panel
+21769 B   ui_panel
 19154 B   dispatch_command
-17257 B   nt_gfx_activate_texture
-10374 B   main
+17259 B   nt_gfx_activate_texture
+10392 B   main
  8770 B   Clay__ConfigureOpenElementPtr
  6042 B   Clay__SizeContainersAlongAxis
  5768 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
  5644 B   Clay__InitializeEphemeralMemory
+ 4672 B   upload_glyph
  4569 B   nt_window_web_on_input
  4543 B   basist::transcode_uastc_to_etc1(basist::unpacked_uastc_block&, basist::color32 (*) [4], void*)
- 4479 B   upload_glyph
- 4022 B   nt_gfx_end_frame
+ 4041 B   nt_gfx_end_frame
  4019 B   Clay__MeasureTextCached
  3917 B   basist::pack_eac(basist::eac_block&, unsigned char const*, unsigned int)
  3842 B   init_ui_styles
+ 3618 B   nt_gfx_make_texture
  3586 B   nt_http_request_ex
  3372 B   Clay__CloseElement
  3340 B   nt_ui_label
- 3004 B   fmt_fp
- 2995 B   nt_gfx_make_texture
+ 3015 B   fmt_fp
  2599 B   basist::huffman_decoding_table::init(unsigned int, unsigned char const*, unsigned int)
  2538 B   basist::pack_eac_high_quality(basist::eac_block&, unsigned char const*, unsigned int)
  2490 B   void std::__2::__introsort[abi:nqn230103]<std::__2::_ClassicAlgPolicy, std::__2::ranges::less, unsigned int*, true>(unsigned int*, unsigned int*, std::__2::ranges::less, std::__2::iterator_traits<unsigned int*>::difference_type, bool)
  2459 B   nt_sprite_renderer_set_material
  2452 B   nt_ui_toggle
- 2425 B   printf_core
+ 2432 B   printf_core
  2404 B   select_level
 
 Total functions: 253
-Total code size: 408869 B
+Total code size: 409802 B
 
 ## Built Engine Archives
 
@@ -78,9 +78,9 @@ libnt_crash.a              17112 B
 libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
-libnt_font.a               63814 B
-libnt_gfx.a               114504 B
-libnt_gfx_stub.a            6940 B
+libnt_font.a               63862 B
+libnt_gfx.a               115532 B
+libnt_gfx_stub.a            6956 B
 libnt_hash.a                6038 B
 libnt_http.a               18266 B
 libnt_http_stub.a          13176 B
@@ -107,7 +107,7 @@ libnt_resource.a          214820 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3992 B
-libnt_skeletal_gpu.a        6550 B
+libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         8748 B
 libnt_sprite_renderer.a    16182 B
@@ -123,9 +123,9 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2650066 B
+TOTAL (archives)         2651194 B
 
 ## Data Segments Summary
 
-Segments: 186
-Total data size: 218000 B
+Segments: 185
+Total data size: 218011 B
