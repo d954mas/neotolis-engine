@@ -158,6 +158,7 @@ typedef enum {
 typedef struct {
     uint8_t unit;
     uint8_t sampler_class;
+    uint8_t texture_type; /* nt_texture_type_t the sampler takes */
 } nt_gfx_sampler_info_t;
 
 /* Slot a uniform block name binds to at link: the reserved names first, then the game's list
@@ -243,10 +244,11 @@ void nt_gfx_backend_destroy_buffer(uint32_t backend_handle);
 void nt_gfx_backend_update_buffer(uint32_t backend_handle, uint32_t offset, const void *data, uint32_t size);
 
 /* Creates the name and every declared level, uploaded from desc->data when it is non-NULL:
- * levels 0..N-1 back to back, N = desc->level_count > 1 ? desc->level_count : 1. */
+ * levels 0..N-1 back to back, N = desc->level_count > 1 ? desc->level_count : 1; a level of an array
+ * holds its desc->layers images back to back. */
 bool nt_gfx_backend_create_texture(const nt_texture_desc_t *desc, uint32_t slot);
 void nt_gfx_backend_destroy_texture(uint32_t backend_handle);
-void nt_gfx_backend_update_texture(uint32_t backend_handle, uint8_t level, uint16_t x, uint16_t y, uint16_t w, uint16_t h, nt_texture_format_t format, const void *data);
+void nt_gfx_backend_update_texture(uint32_t backend_handle, nt_texture_rect_t rect, nt_texture_format_t format, const void *data);
 
 enum { NT_GFX_RT_COLOR, NT_GFX_RT_DEPTH, NT_GFX_RT_ATTACHMENTS };
 /* Builds an FBO over live texture backends; 0 = absent attachment. */
@@ -318,7 +320,7 @@ void nt_gfx_backend_drop_timer_segments(void);
  * depending on the driver recycling the deleted GL name. */
 uint32_t nt_gfx_gl_test_cached_vao(void);
 uint32_t nt_gfx_gl_test_cached_program(void);
-uint32_t nt_gfx_gl_test_cached_texture(uint32_t slot);
+uint32_t nt_gfx_gl_test_cached_texture(nt_texture_type_t type, uint32_t slot);
 uint32_t nt_gfx_gl_test_cached_sampler(uint32_t slot);
 #endif
 

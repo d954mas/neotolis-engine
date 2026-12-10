@@ -144,11 +144,13 @@ typedef struct {
     uint32_t size;
 } nt_gfx_block_binding_t;
 
-/* ---- Texture metadata (format + dimensions for update_texture validation) ---- */
+/* ---- Texture metadata (what the frontend validates texture requests against) ---- */
 
 typedef struct {
     uint16_t width;
     uint16_t height;
+    uint16_t layers;   /* NT_TEXTURE_2D_ARRAY: the layer count; otherwise 0 */
+    uint8_t type;      /* nt_texture_type_t */
     uint8_t format;    /* nt_texture_format_t */
     uint8_t mip_count; /* 1 = base only, >1 = has mip chain */
     bool live;         /* a backend object on the current context; false = free slot or husk */
@@ -221,7 +223,7 @@ static struct {
     nt_gfx_pipeline_key_t *pipeline_keys; /* exact desc identity per live slot; all-zero when free */
 
     nt_gfx_buffer_meta_t *buffer_metas;   /* minimal buffer metadata for runtime validation */
-    nt_gfx_texture_meta_t *texture_metas; /* format + dimensions for update_texture validation */
+    nt_gfx_texture_meta_t *texture_metas; /* per slot: what the frontend validates texture requests against */
     nt_gfx_vertex_input_meta_t *vertex_input_metas;
     nt_gfx_render_target_meta_t *render_target_metas;
 #if NT_GFX_CAPTURE_ENABLED
@@ -615,6 +617,7 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
                 event->data.texture.height = s_gfx.texture_metas[slot].height;
                 event->data.texture.format = s_gfx.texture_metas[slot].format;
                 event->data.texture.levels = s_gfx.texture_metas[slot].mip_count;
+                event->data.texture.layers = s_gfx.texture_metas[slot].layers;
                 event->data.texture.sampler = s_gfx.texture_metas[slot].default_sampler.id;
                 event->data.texture.label = label;
                 break;
@@ -746,7 +749,9 @@ static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t 
     nt_gfx_content_status_t status = NT_GFX_CONTENT_CAPTURED;
     if (kind == NT_GFX_OBJECT_TEXTURE) {
         const nt_gfx_texture_meta_t *meta = &s_gfx.texture_metas[slot];
-        status = nt_gfx_backend_read_texture(slot, (nt_texture_format_t)meta->format, meta->width, meta->height, meta->mip_count, at, room, &bytes);
+        /* The backend reads 2D storage only. */
+        status = meta->type == (uint8_t)NT_TEXTURE_2D ? nt_gfx_backend_read_texture(slot, (nt_texture_format_t)meta->format, meta->width, meta->height, meta->mip_count, at, room, &bytes)
+                                                      : NT_GFX_CONTENT_UNSUPPORTED;
     } else {
         const uint32_t width = s_gfx.window_width;
         const uint32_t height = s_gfx.window_height;
@@ -1866,6 +1871,15 @@ static bool texture_compressed_format_supported(nt_texture_format_t format) {
     }
 }
 
+/* The size of the unit the upload reads: a 16-bit component, a float, a packed RGB9E5 texel. The web GL glue turns
+ * the address into an index of that size, so an unaligned pointer is rounded down and uploads other bytes. */
+static uint32_t texture_data_align(nt_texture_format_t format) {
+    if (format == NT_TEXTURE_FORMAT_RGBA32F || format == NT_TEXTURE_FORMAT_RGB9E5) {
+        return 4;
+    }
+    return (format == NT_TEXTURE_FORMAT_RGBA16F || format == NT_TEXTURE_FORMAT_RG16UI) ? 2 : 1;
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t *out) {
     /* First: a lost probe reports zero caps, so the caps asserts below would fire falsely. */
@@ -1880,6 +1894,11 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
     NT_ASSERT(local_desc.width <= g_nt_gfx.gpu_caps.max_texture_size && local_desc.height <= g_nt_gfx.gpu_caps.max_texture_size && "make_texture: size exceeds gpu_caps.max_texture_size");
 
     NT_ASSERT(nt_texture_format_valid(local_desc.format) && "make_texture: format is required");
+    NT_ASSERT(local_desc.type == (local_desc.layers != 0 ? NT_TEXTURE_2D_ARRAY : NT_TEXTURE_2D) && "make_texture: layers is nonzero exactly for NT_TEXTURE_2D_ARRAY");
+    NT_ASSERT(local_desc.layers <= NT_GFX_MAX_ARRAY_LAYERS && "make_texture: layers exceeds NT_GFX_MAX_ARRAY_LAYERS");
+    /* Compressed, depth and integer layers each need an upload path or a sampler type the engine lacks. */
+    NT_ASSERT((local_desc.type != NT_TEXTURE_2D_ARRAY || (nt_texture_format_is_sampled_color(local_desc.format) && !nt_texture_format_is_compressed(local_desc.format))) &&
+              "make_texture: an array texture takes an uncompressed, non-integer color format");
 
     /* Mipmaps require initial data — GL cannot generate from empty storage */
     NT_ASSERT((!local_desc.gen_mipmaps || local_desc.data) && "make_texture: gen_mipmaps requires data");
@@ -1930,6 +1949,7 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
 
     /* mag_filter: only NEAREST or LINEAR allowed */
     NT_ASSERT(local_desc.mag_filter <= NT_FILTER_LINEAR && "make_texture: mag_filter must be NEAREST or LINEAR");
+    NT_ASSERT(((uintptr_t)local_desc.data & (texture_data_align(local_desc.format) - 1U)) == 0 && "make_texture: data is not aligned -- 2 bytes for RGBA16F and RG16UI, 4 for RGBA32F and RGB9E5");
     // #endregion
 
     /* Pool exhaustion is a configuration error, not a backend allocation failure. */
@@ -1961,6 +1981,8 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
     s_gfx.texture_metas[slot].width = local_desc.width;
     s_gfx.texture_metas[slot].height = local_desc.height;
     s_gfx.texture_metas[slot].format = (uint8_t)local_desc.format;
+    s_gfx.texture_metas[slot].type = (uint8_t)local_desc.type;
+    s_gfx.texture_metas[slot].layers = local_desc.layers;
     /* Requested levels; driver upload failures are not polled. */
     uint8_t mip_count = local_desc.level_count > 1 ? local_desc.level_count : 1;
     if (local_desc.gen_mipmaps) {
@@ -1981,6 +2003,7 @@ nt_texture_t nt_gfx_make_texture(const nt_texture_desc_t *desc) {
         event->data.texture.height = desc->height;
         event->data.texture.format = (uint32_t)desc->format;
         event->data.texture.levels = desc->level_count;
+        event->data.texture.layers = desc->layers;
         event->data.texture.gen_mipmaps = desc->gen_mipmaps;
     });
     nt_texture_t result = {0};
@@ -2012,6 +2035,7 @@ static nt_gfx_result_t make_render_target(const nt_render_target_desc_t *desc, n
          * framebuffer would attach a dead name. */
         NT_ASSERT(meta->live && "make_render_target: attachment texture has no live backend -- recreate it after context restore");
         NT_ASSERT(meta->mip_count <= 1 && "make_render_target: attachment texture must have a single level");
+        NT_ASSERT(meta->type == (uint8_t)NT_TEXTURE_2D && "make_render_target: attachment must be a 2D texture");
         NT_ASSERT((size == NULL || (meta->width == size->width && meta->height == size->height)) && "make_render_target: attachment sizes differ");
         size = meta;
     }
@@ -2501,6 +2525,7 @@ static nt_gfx_result_t apply_texture_bindings(const nt_gfx_texture_binding_t *bi
         NT_ASSERT(!texture_is_active_attachment(bindings[i].texture) && "apply_texture_bindings: cannot sample the active render target's attachment");
         const uint32_t texture_slot = nt_pool_slot_index(bindings[i].texture.id);
         NT_ASSERT(s_gfx.texture_metas[texture_slot].live && "apply_texture_bindings: texture has no live backend -- recreate it after context restore");
+        NT_ASSERT(s_gfx.texture_metas[texture_slot].type == info.texture_type && "apply_texture_bindings: texture type does not match the program sampler");
         NT_GFX_CONTENT_HOOK(content_mark(&g_nt_gfx_capture.textures[texture_slot], false));
         uint32_t sampler_backend = 0;
         const nt_gfx_result_t sampler_result = resolve_sampler_backend(texture_slot, bindings[i].sampler, info.sampler_class, &sampler_backend);
@@ -3043,7 +3068,7 @@ bool nt_gfx_is_gpu_timing_supported(void) { return nt_gfx_backend_is_gpu_timing_
 /* ---- Texture update ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static nt_gfx_result_t update_texture(nt_texture_t tex, uint8_t level, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const void *data) {
+static nt_gfx_result_t update_texture(nt_texture_t tex, nt_texture_rect_t rect, const void *data) {
     if (g_nt_gfx.context_lost) {
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
@@ -3055,23 +3080,26 @@ static nt_gfx_result_t update_texture(nt_texture_t tex, uint8_t level, uint16_t 
     uint8_t stored_format = s_gfx.texture_metas[slot].format;
     NT_ASSERT(nt_texture_format_valid((nt_texture_format_t)stored_format) && "update_texture: invalid stored format");
     NT_ASSERT(data != NULL && "update_texture: NULL data pointer");
-    NT_ASSERT(w > 0 && h > 0 && "update_texture: zero-size region");
+    NT_ASSERT(((uintptr_t)data & (texture_data_align((nt_texture_format_t)stored_format) - 1U)) == 0 &&
+              "update_texture: data is not aligned -- 2 bytes for RGBA16F and RG16UI, 4 for RGBA32F and RGB9E5");
+    NT_ASSERT(rect.w > 0 && rect.h > 0 && "update_texture: zero-size region");
     NT_ASSERT(!nt_texture_format_is_compressed((nt_texture_format_t)stored_format) && "update_texture: compressed textures cannot be sub-updated");
     NT_ASSERT(!nt_texture_format_is_depth((nt_texture_format_t)stored_format) && "update_texture: depth texture updates are not supported");
-    NT_ASSERT(level < s_gfx.texture_metas[slot].mip_count && "update_texture: the texture has no such level");
-    NT_ASSERT((uint32_t)x + w <= nt_texture_level_extent(s_gfx.texture_metas[slot].width, level) && "update_texture: x+w exceeds the level width");
-    NT_ASSERT((uint32_t)y + h <= nt_texture_level_extent(s_gfx.texture_metas[slot].height, level) && "update_texture: y+h exceeds the level height");
+    NT_ASSERT(rect.level < s_gfx.texture_metas[slot].mip_count && "update_texture: the texture has no such level");
+    NT_ASSERT(rect.layer < (s_gfx.texture_metas[slot].layers != 0 ? s_gfx.texture_metas[slot].layers : 1U) && "update_texture: the texture has no such layer");
+    NT_ASSERT((uint32_t)rect.x + rect.w <= nt_texture_level_extent(s_gfx.texture_metas[slot].width, rect.level) && "update_texture: x+w exceeds the level width");
+    NT_ASSERT((uint32_t)rect.y + rect.h <= nt_texture_level_extent(s_gfx.texture_metas[slot].height, rect.level) && "update_texture: y+h exceeds the level height");
     /* A husk here is a texture whose owner skipped the recreate contract -- a programmer error. */
     NT_ASSERT(s_gfx.texture_metas[slot].live && "update_texture: texture has no live backend -- recreate it after context restore");
     NT_GFX_CONTENT_HOOK(g_nt_gfx_capture.textures[slot].cached = 0);
-    nt_gfx_backend_update_texture(slot, level, x, y, w, h, (nt_texture_format_t)stored_format, data);
+    nt_gfx_backend_update_texture(slot, rect, (nt_texture_format_t)stored_format, data);
     return NT_GFX_RESULT_ACCEPTED;
 }
 
-void nt_gfx_update_texture(nt_texture_t tex, const nt_texture_rect_t *rect, const void *data) {
-    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_TEXTURE_UPLOAD, NT_GFX_OBJECT_TEXTURE, tex.id, event->data.rect.x = (int32_t)rect->x; event->data.rect.y = (int32_t)rect->y;
-                         event->data.rect.width = (int32_t)rect->w; event->data.rect.height = (int32_t)rect->h; event->data.rect.level = rect->level);
-    NT_GFX_END(update_texture(tex, rect->level, rect->x, rect->y, rect->w, rect->h, data));
+void nt_gfx_update_texture(nt_texture_t tex, nt_texture_rect_t rect, const void *data) {
+    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_TEXTURE_UPLOAD, NT_GFX_OBJECT_TEXTURE, tex.id, event->data.rect.x = (int32_t)rect.x; event->data.rect.y = (int32_t)rect.y; event->data.rect.width = (int32_t)rect.w;
+                         event->data.rect.height = (int32_t)rect.h; event->data.rect.level = rect.level; event->data.rect.layer = rect.layer);
+    NT_GFX_END(update_texture(tex, rect, data));
 }
 
 /* ---- Mesh side table helpers ---- */

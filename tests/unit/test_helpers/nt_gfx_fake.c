@@ -27,6 +27,7 @@ typedef struct {
     bool used;
     uint32_t sampler_hashes[NT_GFX_MAX_TEXTURE_SLOTS];
     uint8_t sampler_classes[NT_GFX_MAX_TEXTURE_SLOTS];
+    uint8_t texture_types[NT_GFX_MAX_TEXTURE_SLOTS];
     uint8_t sampler_count;
     uint32_t block_sizes[NT_GFX_MAX_UNIFORM_BUFFER_SLOTS];
 } nt_gfx_fake_program_t;
@@ -43,21 +44,22 @@ static uint32_t s_fake_max_buffers;
 static bool *s_fake_texture_live;
 static uint32_t s_fake_max_textures;
 
-void nt_gfx_fake_set_samplers(const char *const *names, uint8_t count) { nt_gfx_fake_set_samplers_typed(names, NULL, count); }
+void nt_gfx_fake_set_samplers(const char *const *names, uint8_t count) { nt_gfx_fake_set_samplers_typed(names, NULL, NULL, count); }
 
-void nt_gfx_fake_set_samplers_typed(const char *const *names, const uint8_t *sampler_classes, uint8_t count) {
+void nt_gfx_fake_set_samplers_typed(const char *const *names, const uint8_t *sampler_classes, const uint8_t *texture_types, uint8_t count) {
     NT_ASSERT(count <= NT_GFX_MAX_TEXTURE_SLOTS);
     s_fake_program_template = (nt_gfx_fake_program_t){.used = true, .sampler_count = count};
     for (uint8_t i = 0; i < count; i++) {
         s_fake_program_template.sampler_hashes[i] = nt_hash32_str(names[i]).value;
         s_fake_program_template.sampler_classes[i] = sampler_classes != NULL ? sampler_classes[i] : NT_GFX_SAMPLER_CLASS_FLOAT;
+        s_fake_program_template.texture_types[i] = texture_types != NULL ? texture_types[i] : NT_TEXTURE_2D;
     }
 }
 
-nt_program_t nt_gfx_fake_make_program(const char *const *names, uint8_t count) { return nt_gfx_fake_make_program_typed(names, NULL, count); }
+nt_program_t nt_gfx_fake_make_program(const char *const *names, uint8_t count) { return nt_gfx_fake_make_program_typed(names, NULL, NULL, count); }
 
-nt_program_t nt_gfx_fake_make_program_typed(const char *const *names, const uint8_t *sampler_classes, uint8_t count) {
-    nt_gfx_fake_set_samplers_typed(names, sampler_classes, count);
+nt_program_t nt_gfx_fake_make_program_typed(const char *const *names, const uint8_t *sampler_classes, const uint8_t *texture_types, uint8_t count) {
+    nt_gfx_fake_set_samplers_typed(names, sampler_classes, texture_types, count);
     const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
     const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
     return nt_gfx_make_program(vs, fs, NULL);
@@ -71,6 +73,7 @@ bool nt_gfx_backend_program_sampler_info(uint32_t program_backend, uint32_t name
         if (rec->sampler_hashes[i] == name_hash) {
             out_info->unit = i;
             out_info->sampler_class = rec->sampler_classes[i];
+            out_info->texture_type = rec->texture_types[i];
             return true;
         }
     }
@@ -587,7 +590,7 @@ bool nt_gfx_backend_create_texture(const nt_texture_desc_t *desc, uint32_t slot)
         return false; /* glGenTextures returns no name on a lost context */
     }
     if (s_fake_capture_texture_data && desc->data != NULL) {
-        const uint64_t bytes = nt_texture_level_bytes(desc->format, desc->width, desc->height);
+        const uint64_t bytes = nt_texture_level_bytes(desc->format, desc->width, desc->height) * (desc->layers != 0 ? desc->layers : 1U);
         if (bytes > 0U && bytes <= SIZE_MAX) {
             s_fake_last_texture_data = (uint8_t *)malloc((size_t)bytes);
             if (s_fake_last_texture_data != NULL) {
@@ -684,9 +687,10 @@ void nt_gfx_backend_bind_texture_unit(uint32_t texture_backend, uint32_t sampler
     fake_bind_sampler(sampler_backend, slot);
 }
 
-void nt_gfx_backend_update_texture(uint32_t backend_handle, uint8_t level, uint16_t x, uint16_t y, uint16_t w, uint16_t h, nt_texture_format_t format, const void *data) {
+void nt_gfx_backend_update_texture(uint32_t backend_handle, nt_texture_rect_t rect, nt_texture_format_t format, const void *data) {
     if (s_fake_update_texture_count < NT_GFX_FAKE_HISTORY_CAPACITY) {
-        s_fake_update_texture_rects[s_fake_update_texture_count] = (nt_gfx_fake_update_texture_rect_t){.level = level, .x = x, .y = y, .w = w, .h = h, .data = data};
+        s_fake_update_texture_rects[s_fake_update_texture_count] =
+            (nt_gfx_fake_update_texture_rect_t){.level = rect.level, .layer = rect.layer, .x = rect.x, .y = rect.y, .w = rect.w, .h = rect.h, .data = data};
     }
     s_fake_update_texture_count++;
     (void)backend_handle;

@@ -304,6 +304,11 @@ typedef enum {
     NT_WRAP_MIRRORED_REPEAT,
 } nt_texture_wrap_t;
 
+typedef enum {
+    NT_TEXTURE_2D = 0,
+    NT_TEXTURE_2D_ARRAY, /* equal 2D layers, sampled through sampler2DArray */
+} nt_texture_type_t;
+
 /* Depth comparison on sampler objects. NONE is zero so a zero-filled descriptor
  * is a plain sampler; enabling comparison names one of the eight GL/WebGPU
  * functions, since e.g. LEQUAL and LESS differ exactly on a receiver at its own
@@ -327,6 +332,7 @@ typedef enum {
  * returns the existing handle, so re-init never grows the table. */
 #define NT_GFX_MAX_INSTANCE_LAYOUTS 32 /* a slot fits a byte: the GL VAO mirror and the bind command store it so */
 #define NT_GFX_MAX_TEXTURE_SLOTS 8
+#define NT_GFX_MAX_ARRAY_LAYERS 256 /* what every WebGL 2 and GL 3.3 device has */
 /* Uniform block slots, logical and ordered by update frequency. A program's block binds to the slot
  * of its name at link: the engine reserves the first three names, the game lists its own. */
 #define NT_GFX_SLOT_GLOBALS 0  /* "Globals": frame and view data, filled and bound by the game */
@@ -424,7 +430,9 @@ typedef struct {
 typedef struct {
     uint16_t width;
     uint16_t height;
-    const void *data;               /* raw pixel data; NULL = storage only, contents undefined until written; DEPTH* requires NULL */
+    /* raw pixel data; NULL = storage only, contents undefined until written; DEPTH* requires NULL.
+     * Aligned to what the upload reads: 2 bytes for RGBA16F and RG16UI, 4 for RGBA32F and RGB9E5. */
+    const void *data;
     nt_texture_format_t format;     /* required */
     nt_texture_filter_t min_filter; /* default: NEAREST; RG16UI/DEPTH* require NEAREST */
     nt_texture_filter_t mag_filter; /* default: NEAREST; RG16UI/DEPTH* require NEAREST */
@@ -432,14 +440,20 @@ typedef struct {
     nt_texture_wrap_t wrap_v;       /* default: NT_WRAP_CLAMP_TO_EDGE */
     bool gen_mipmaps;               /* requires data; false for DEPTH*, RG16UI, SRGB8, RGB9E5 and compressed; RGBA16F needs the float rendering cap, RGBA32F float filtering too */
     /* 0 or 1 = base level only; N = levels 0..N-1, back to back in data with
-     * no padding (KTX/DDS layout). Up to the full chain; DEPTH* and RG16UI stay single-level. */
+     * no padding (the DDS layout of a 2D texture). Up to the full chain; DEPTH* and RG16UI stay single-level. */
     uint8_t level_count;
+    nt_texture_type_t type; /* default: NT_TEXTURE_2D */
+    /* NT_TEXTURE_2D_ARRAY: 1..NT_GFX_MAX_ARRAY_LAYERS, uncompressed color formats except RG16UI. A level of data is
+     * its layers back to back (level, then layer, then row; not the DDS array order), so it takes
+     * nt_texture_level_bytes * layers. NT_TEXTURE_2D: 0. */
+    uint16_t layers;
     const char *label; /* debug name; static storage */
 } nt_texture_desc_t;
 
-/* The place nt_gfx_update_texture writes: one rectangle of one mip level. */
+/* The place nt_gfx_update_texture writes: one rectangle of one mip level of one layer. */
 typedef struct {
     uint8_t level;       /* 0 = base level */
+    uint16_t layer;      /* array layer; 0 for a 2D texture */
     uint16_t x, y, w, h; /* in that level's texels, inside max(1, size >> level) */
 } nt_texture_rect_t;
 
@@ -455,7 +469,7 @@ typedef struct {
     const char *label; /* debug name for GL failure logs; not identity, so a capture names no sampler */
 } nt_sampler_desc_t;
 
-/* The target borrows live single-level textures of one size; an invalid handle
+/* The target borrows live single-level 2D textures of one size; an invalid handle
  * means the attachment is absent, and at least one must be present. */
 typedef struct {
     nt_texture_t color; /* INVALID, RGBA8 or RGBA16F */
@@ -610,8 +624,10 @@ typedef enum {
     X(glScissor)                                                                                                                                                                                       \
     X(glShaderSource)                                                                                                                                                                                  \
     X(glTexImage2D)                                                                                                                                                                                    \
+    X(glTexImage3D)                                                                                                                                                                                    \
     X(glTexParameteri)                                                                                                                                                                                 \
     X(glTexSubImage2D)                                                                                                                                                                                 \
+    X(glTexSubImage3D)                                                                                                                                                                                 \
     X(glUniform1i)                                                                                                                                                                                     \
     X(glUniformBlockBinding)                                                                                                                                                                           \
     X(glUseProgram)                                                                                                                                                                                    \
@@ -778,7 +794,7 @@ typedef union {
                 nt_gfx_capture_string_t label;
             } buffer;
             struct {
-                uint32_t slot, width, height, format, levels, sampler;
+                uint32_t slot, width, height, format, levels, layers, sampler;
                 bool gen_mipmaps;
                 nt_gfx_capture_string_t label;
             } texture;
@@ -804,6 +820,7 @@ typedef union {
                 int32_t x, y, width, height;
                 uint32_t source; /* BUFFER_READ: the render target it reads */
                 uint32_t level;  /* TEXTURE_UPLOAD: the mip level it writes */
+                uint32_t layer;  /* TEXTURE_UPLOAD: the array layer it writes */
             } rect;
             struct {
                 bool on;
@@ -851,11 +868,12 @@ typedef union {
             struct { /* INITIAL/STATE of the backend: cached GL names */
                 uint32_t program, vertex_array, framebuffer, active_texture, upload_vertex_array, array_buffer;
             } backend_state;
-            struct {
-                uint32_t unit, texture, sampler; /* GL names */
+            struct { /* what one target of a unit holds; the records of a unit share its sampler */
+                uint32_t unit, texture_type;
+                uint32_t texture, sampler; /* GL names */
             } texture_unit;
             struct {
-                uint32_t program, name, unit, sampler_class;
+                uint32_t program, name, unit, sampler_class, texture_type;
                 int32_t location;
             } program_sampler;
             struct {                          /* CONTENT: one object's bytes at the point its link names */
@@ -905,7 +923,7 @@ typedef enum {
 typedef enum {
     NT_GFX_CONTENT_CAPTURED = 1,
     NT_GFX_CONTENT_SKIPPED_CLEARED, /* the frame first accesses it through a pass that clears it whole */
-    NT_GFX_CONTENT_UNSUPPORTED,     /* this platform or driver cannot read the storage exactly */
+    NT_GFX_CONTENT_UNSUPPORTED,     /* an array texture, or storage this platform or driver cannot read exactly */
     NT_GFX_CONTENT_BUDGET,          /* the run's storage has no room for it */
     NT_GFX_CONTENT_LOST,            /* the context was lost */
 } nt_gfx_content_status_t;
@@ -1357,10 +1375,10 @@ bool nt_gfx_is_gpu_timing_supported(void);
 
 /* ---- Texture update (uncompressed, non-depth textures only) ---- */
 
-/* Writes one rectangle of an existing level; other levels keep their contents.
- * Allowed at any time: a write before nt_gfx_end_frame lands before every draw of the frame, so
- * every draw reads the frame's last write; a write after it belongs to the next frame. */
-void nt_gfx_update_texture(nt_texture_t tex, const nt_texture_rect_t *rect, const void *data);
+/* Writes one rectangle of an existing level of one layer from data, aligned as nt_texture_desc_t.data; the rest
+ * of the texture keeps its contents. Allowed at any time: a write before nt_gfx_end_frame lands before every draw
+ * of the frame, so every draw reads the frame's last write; a write after it belongs to the next frame. */
+void nt_gfx_update_texture(nt_texture_t tex, nt_texture_rect_t rect, const void *data);
 
 /* ---- Meshes ---- */
 

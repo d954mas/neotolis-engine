@@ -203,7 +203,7 @@ after a loss. An invalid pipeline handle clears its mirror (the unbind); other
 invalid binds leave their mirrors unchanged. The GL backend keeps caches for
 physical GL state the front-end does not name: the program and VAO behind
 different pipelines and vertex inputs, the fixed-function difference between
-pipelines, the texture and sampler halves of a unit across passes, the
+pipelines, a unit's texture per type and its sampler across passes, the
 viewport, clear values, the active unit, the `GL_ARRAY_BUFFER` binding, the range
 each uniform-block slot holds, and the
 instance layout, buffer and offset each vertex input's VAO last received: a
@@ -874,7 +874,8 @@ Destroying a live object from the first pass until `nt_gfx_end_frame` asserts
 (the frame rule, see Draw-phase command stream; readback buffers excepted).
 Physical texture/sampler GL bindings and GL uniform-block ranges remain context
 state. The backend deduplicates texture/sampler binds and uniform-block ranges across
-passes. Every uniform range uses the uniform frame buffer, and its recreation
+passes; it mirrors a texture binding per unit and texture type, as GL holds one per target,
+so a unit that alternates between a 2D texture and an array rebinds neither texture. Every uniform range uses the uniform frame buffer, and its recreation
 clears the range cache. A recorded block bind whose offset and size the slot
 already holds issues no `glBindBufferRange`. A depth clear forces the depth
 mask on and leaves it on; the pass's first pipeline bind sets its own mask.
@@ -1324,7 +1325,7 @@ the request-only fields 0.
 | CREATE, PIPELINE | `slot`, `program` (program handle), `label` |
 | CREATE, VERTEX_INPUT | `slot`, `vertex_buffer`, `index_buffer` (buffer handles), `index_type` (`NT_INDEX_*`, definition), `label` |
 | CREATE, BUFFER | `size` (bytes), `slot`, `type`, `usage`, `index_type`, `data` (initial data present, request), `label` |
-| CREATE, TEXTURE | `slot`, `width`, `height`, `format`, `levels`, `sampler` (default sampler handle, definition), `gen_mipmaps` (request), `label` |
+| CREATE, TEXTURE | `slot`, `width`, `height`, `format`, `levels`, `layers` (an array's layer count; a 2D texture has none), `sampler` (default sampler handle, definition), `gen_mipmaps` (request), `label` |
 | CREATE, SAMPLER | `gl_name` (GL sampler, definition), `min_filter`, `mag_filter`, `wrap_u`, `wrap_v`, `compare` (`nt_sampler_desc_t` values) |
 | CREATE, RENDER_TARGET | `slot`, `color`, `depth` (texture handles), `width`, `height`, `color_format`, `depth_format` (texture formats, definition), `label` |
 | CREATE, INSTANCE_LAYOUT | `slot`, `stride` (bytes), `locations` (bit n: location n) |
@@ -1335,11 +1336,11 @@ the request-only fields 0.
 | pipeline state | `depth_test`, `depth_write`, `depth_func` (GL), `cull` (0 none, 1 back, 2 front), `blend`, `src_rgb`, `dst_rgb`, `src_alpha`, `dst_alpha` (GL blend factors), `op_rgb`, `op_alpha` (GL blend equations), `polygon_offset`, `blend_color`, `offset_factor`, `offset_units` |
 | INITIAL/STATE, FRONTEND | `context_lost`, `width`, `height` (the window framebuffer size the frame began with) |
 | INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `upload_vertex_array`, `array_buffer` (GL names) |
-| INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `location` |
-| INITIAL/TEXTURE | `unit`, `texture`, `sampler` (GL names) |
+| INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `texture_type` (0 2D, 1 2D array), `location` |
+| INITIAL/TEXTURE | `unit`, `texture_type` (0 2D, 1 2D array), `texture`, `sampler` (GL names): what one target of the unit holds, and the unit's sampler. A unit always has its 2D record and one more record per other type bound on it; each carries the same sampler |
 | PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`; INITIAL/PASS holds the cached clear values only |
 | VIEWPORT and SCISSOR (OP and INITIAL), READ_PIXELS | `x`, `y`, `width`, `height` (signed) |
-| TEXTURE_UPLOAD | `x`, `y`, `width`, `height` (signed), `level` (the mip level written) |
+| TEXTURE_UPLOAD | `x`, `y`, `width`, `height` (signed), `level` (the mip level written), `layer` (the array layer written) |
 | BUFFER_READ (native) | `x`, `y`, `width`, `height`, `source` (render target handle, 0 the default framebuffer) |
 | SCISSOR_ENABLE (OP and INITIAL), GPU_TIMING | `on` |
 | BUFFER_UPLOAD | `size`, `offset` (bytes), `data` (data present) |
@@ -1437,7 +1438,7 @@ record at stream start, so a document says what it holds and what it lacks.
   the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). Window depth is not recorded.
 - **Statuses.** `CAPTURED` holds the bytes. Texels the game never wrote into `data == NULL` storage are
   captured as the device holds them, so two captures of one scene may differ there. `SKIPPED_CLEARED` is the stream-start rule above.
-  `UNSUPPORTED`: the platform cannot read the format exactly.
+  `UNSUPPORTED`: the texture is an array, which is not read, or the platform cannot read the format exactly.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
   zeros: only `CAPTURED` carries a payload reference, and an empty buffer or window (0x0) has none.
 
@@ -1450,6 +1451,7 @@ record at stream start, so a document says what it holds and what it lacks.
 | DEPTH16/24/32F | `glGetTexImage` in stored units | `UNSUPPORTED` |
 | SRGB8, RGB9E5 | `glGetTexImage` | `UNSUPPORTED` |
 | compressed | `glGetCompressedTexImage` when the driver keeps the blocks; `UNSUPPORTED` when it decompressed them (desktop ETC2, ASTC) | `UNSUPPORTED` |
+| 2D array, any format | `UNSUPPORTED` | `UNSUPPORTED` |
 | window color | `glReadPixels` RGBA bytes | the same |
 
 - **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
@@ -1583,7 +1585,7 @@ indices and links). A replay run's payload is a separate byte file the run's doc
 reference.
 
 ```text
-ntcapture 9
+ntcapture 10
 frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>
 payload series=<n> bytes=<n>[ points=<STREAM_START|EVERY_PASS>]
 counter <name>=<n>                       (one line per nonzero counter)

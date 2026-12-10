@@ -895,7 +895,7 @@ static void test_r8_odd_width_update_counts_exact_bytes(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32(0, texture.id);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_gfx_update_texture(texture, &(nt_texture_rect_t){.y = 1, .w = 3, .h = 1}, pixels);
+    nt_gfx_update_texture(texture, (nt_texture_rect_t){.y = 1, .w = 3, .h = 1}, pixels);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_EQUAL_UINT64(1, g_nt_gfx.last_frame.texture_upload_calls);
@@ -909,7 +909,7 @@ static void test_texture_mips_storage_and_subrect_payloads(void) {
     TEST_ASSERT_EQUAL_UINT64(0, g_nt_gfx.counters.texture_upload_calls);
     nt_texture_t texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .level_count = 3, .data = pixels});
     TEST_ASSERT_TRUE(texture.id != 0);
-    nt_gfx_update_texture(storage, &(nt_texture_rect_t){.x = 1, .y = 1, .w = 2, .h = 3}, pixels);
+    nt_gfx_update_texture(storage, (nt_texture_rect_t){.x = 1, .y = 1, .w = 2, .h = 3}, pixels);
     nt_gfx_counters_t live = g_nt_gfx.counters;
     TEST_ASSERT_EQUAL_UINT64(4, live.texture_upload_calls);
     TEST_ASSERT_EQUAL_UINT64(108, live.texture_upload_bytes);
@@ -917,6 +917,19 @@ static void test_texture_mips_storage_and_subrect_payloads(void) {
     TEST_ASSERT_EQUAL_UINT64(s_texture_bytes, live.texture_upload_bytes);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+}
+
+/* An array level uploads all its layers in one call; a layer write uploads its rectangle. */
+static void test_array_uploads_count_every_layer(void) {
+    const uint8_t pixels[((4 * 2) + (2 * 1)) * 4 * 3] = {0};
+    nt_texture_t array =
+        nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .level_count = 2, .data = pixels, .type = NT_TEXTURE_2D_ARRAY, .layers = 3});
+    TEST_ASSERT_TRUE(array.id != 0);
+    TEST_ASSERT_EQUAL_UINT64(2, g_nt_gfx.counters.texture_upload_calls);
+    TEST_ASSERT_EQUAL_UINT64(120, g_nt_gfx.counters.texture_upload_bytes);
+    nt_gfx_update_texture(array, (nt_texture_rect_t){.level = 1, .layer = 2, .w = 2, .h = 1}, pixels);
+    TEST_ASSERT_EQUAL_UINT64(3, g_nt_gfx.counters.texture_upload_calls);
+    TEST_ASSERT_EQUAL_UINT64(128, g_nt_gfx.counters.texture_upload_bytes);
 }
 
 /* Injected GL_OUT_OF_MEMORY after a real upload verifies no glGetError polling
@@ -1139,6 +1152,7 @@ int main(void) {
 #endif
     RUN_TEST(test_payloads_before_render_land_in_their_frame);
     RUN_TEST(test_texture_mips_storage_and_subrect_payloads);
+    RUN_TEST(test_array_uploads_count_every_layer);
     RUN_TEST(test_r8_odd_width_update_counts_exact_bytes);
     RUN_TEST(test_texture_create_reads_no_gl_error);
     RUN_TEST(test_repeated_frames_separate_requests_from_issued_calls);

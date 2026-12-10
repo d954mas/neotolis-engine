@@ -60,6 +60,7 @@ uint32_t nt_test_mesh_color_probe(void);
 uint32_t nt_test_contents_probe(void);
 uint32_t nt_test_contents_lost_probe(void);
 uint32_t nt_test_contents_budget_probe(void);
+uint32_t nt_test_contents_array_probe(void);
 double nt_test_contents_value(int index);
 uint32_t nt_test_skeletal_bank_probe(void);
 uint32_t nt_test_skeletal_v1_multipass_probe(void);
@@ -733,7 +734,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_observe_probe(int mode) {
     nt_gfx_update_buffer(buffer, 0, pixels, 16);
     nt_texture_t texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = pixels});
     nt_texture_t spare = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8});
-    nt_gfx_update_texture(spare, &(nt_texture_rect_t){.w = 2, .h = 2}, pixels);
+    nt_gfx_update_texture(spare, (nt_texture_rect_t){.w = 2, .h = 2}, pixels);
     nt_gfx_counters_t preparation = g_nt_gfx.counters;
     nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8});
     if (color.id == 0) {
@@ -1085,6 +1086,7 @@ EM_JS(void, nt_test_install_hooks, (void), {
         'contents_value': function(index) { return _nt_test_contents_value(index); },
         'contents_lost_probe': function() { return _nt_test_contents_lost_probe() >>> 0; },
         'contents_budget_probe': function() { return _nt_test_contents_budget_probe() >>> 0; },
+        'contents_array_probe': function() { return _nt_test_contents_array_probe() >>> 0; },
         'gpu_command': function(operation, segment) { return _nt_test_gpu_command(operation, segment || 0); },
         'hide_probe': function(mode) { _nt_test_hide_probe(mode); },
         'field_visible': function() { return _nt_test_field_visible() !== 0; },

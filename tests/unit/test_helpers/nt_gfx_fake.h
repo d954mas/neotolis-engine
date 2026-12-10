@@ -6,12 +6,13 @@
 /* Subsequent links copy this sampler list; reset clears observations, not this list.
  * Needed directly only where the engine links the program itself (postfx, text). */
 void nt_gfx_fake_set_samplers(const char *const *names, uint8_t count);
-void nt_gfx_fake_set_samplers_typed(const char *const *names, const uint8_t *sampler_classes, uint8_t count);
+/* A NULL list means float class, or 2D type, for every sampler. */
+void nt_gfx_fake_set_samplers_typed(const char *const *names, const uint8_t *sampler_classes, const uint8_t *texture_types, uint8_t count);
 
 /* Links a program whose active samplers are exactly `names`. The fake ignores shader
  * source, so the stages are placeholders. */
 nt_program_t nt_gfx_fake_make_program(const char *const *names, uint8_t count);
-nt_program_t nt_gfx_fake_make_program_typed(const char *const *names, const uint8_t *sampler_classes, uint8_t count);
+nt_program_t nt_gfx_fake_make_program_typed(const char *const *names, const uint8_t *sampler_classes, const uint8_t *texture_types, uint8_t count);
 
 /* Subsequent links use a uniform block of `size` bytes at slot (0 = none) -- the size a draw
  * requires bound there. Kept until changed or until gfx init clears it. */
@@ -78,6 +79,7 @@ uint32_t nt_gfx_fake_last_depth_texture_backend(void);
 uint32_t nt_gfx_fake_update_texture_count(void);
 typedef struct {
     uint8_t level;
+    uint16_t layer;
     uint16_t x, y, w, h;
     const void *data; /* the caller's pointer, still readable while its owner keeps the staging alive */
 } nt_gfx_fake_update_texture_rect_t;

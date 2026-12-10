@@ -22,6 +22,7 @@ static _Alignas(16) uint8_t s_storage[1U << 20];
 static const char *const k_vs_fullscreen = "void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}";
 static const char *const k_fs_sample = "precision mediump float; uniform sampler2D tex; out vec4 color; void main(){color=texture(tex,vec2(0.5));}";
 static const char *const k_fs_sample_uint = "precision mediump float; precision mediump usampler2D; uniform usampler2D tex; out vec4 color; void main(){color=vec4(texture(tex,vec2(0.5)));}";
+static const char *const k_fs_sample_array = "precision mediump float; uniform mediump sampler2DArray tex; out vec4 color; void main(){color=texture(tex,vec3(0.5,0.5,1.0));}";
 
 void setUp(void) {
     memset(s_storage, 0xCD, sizeof(s_storage)); /* a read that writes nothing finds no earlier test's bytes */
@@ -531,7 +532,7 @@ static void test_native_formats_read_stored_bytes(void) {
             continue;
         }
         const uint16_t side = k_formats[f].compressed ? 8 : 5; /* 5-texel RGB8, SRGB8, RG8 and R8 rows are not 4-byte multiples */
-        uint8_t data[8 * 8 * 16];
+        _Alignas(float) uint8_t data[8 * 8 * 16];
         const uint32_t bytes = (uint32_t)nt_texture_level_bytes(format, side, side);
         fill(data, bytes, (uint8_t)f);
         if (format == NT_TEXTURE_FORMAT_RGBA16F) { /* finite halves only: a NaN payload is not what this checks */
@@ -590,7 +591,7 @@ static void test_updates_are_read_again(void) {
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
     for (uint32_t frame = 0; frame < 2; frame++) {
         if (frame == 1) {
-            nt_gfx_update_texture(tex, &(nt_texture_rect_t){.w = 2, .h = 2}, texels[1]);
+            nt_gfx_update_texture(tex, (nt_texture_rect_t){.w = 2, .h = 2}, texels[1]);
             nt_gfx_update_buffer(vbo, 0, positions[1], sizeof(positions[1]));
         }
         sample_in_window_pass(pip, vi, tex);
@@ -614,11 +615,11 @@ static void test_per_level_writes_are_read_back(void) {
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     const uint8_t *level_texels = expected;
     for (uint32_t level = 0; level < LEVELS; level++) {
-        nt_gfx_update_texture(tex, &(nt_texture_rect_t){.level = (uint8_t)level, .w = k_extents[level][0], .h = k_extents[level][1]}, level_texels);
+        nt_gfx_update_texture(tex, (nt_texture_rect_t){.level = (uint8_t)level, .w = k_extents[level][0], .h = k_extents[level][1]}, level_texels);
         level_texels += (size_t)k_extents[level][0] * k_extents[level][1] * 3U;
     }
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
-    nt_gfx_update_texture(tex, &(nt_texture_rect_t){.level = 1, .x = 3, .y = 1, .w = 2, .h = 1}, patch); /* the end of level 1's second row */
+    nt_gfx_update_texture(tex, (nt_texture_rect_t){.level = 1, .x = 3, .y = 1, .w = 2, .h = 1}, patch); /* the end of level 1's second row */
     memcpy(expected + ((size_t)((10 * 4) + 5 + 3) * 3U), patch, sizeof(patch));
     sample_in_window_pass(pip, vi, tex);
     const nt_gfx_capture_view_t view = run_close();
@@ -644,6 +645,77 @@ static void test_a_pass_end_read_renews_the_cache(void) {
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_CAPTURED, two.events[at].data.content.status);
     TEST_ASSERT_EQUAL_UINT32(pass_end->data.content.payload.offset, two.events[at].data.content.payload.offset);
     TEST_ASSERT_EQUAL_UINT32(pass_end->data.content.payload.bytes, two.events[at].data.content.payload.bytes);
+}
+
+/* A run inherits what each target of a unit holds: the stream start names what GL has on the unit's 2D target and,
+ * under its own type, on the array target beside it. A unit with no array has its 2D record alone. */
+static void test_a_run_inherits_a_binding_per_texture_type(void) {
+    uint8_t data[2 * 4];
+    fill(data, sizeof(data), 9);
+    const nt_texture_t flat = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .format = NT_TEXTURE_FORMAT_RGBA8, .data = data});
+    const nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .format = NT_TEXTURE_FORMAT_RGBA8, .data = data, .type = NT_TEXTURE_2D_ARRAY, .layers = 2});
+    const nt_pipeline_t pip_flat = make_pipeline(k_vs_fullscreen, k_fs_sample);
+    const nt_pipeline_t pip_array = make_pipeline(k_vs_fullscreen, k_fs_sample_array);
+    const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
+    sample_in_window_pass(pip_flat, vi, flat);
+    sample_in_window_pass(pip_array, vi, array);
+    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
+    sample_in_window_pass(pip_array, vi, array);
+    const nt_gfx_capture_view_t view = run_close();
+    uint32_t inherited[2] = {0, 0}; /* unit 0, by texture type */
+    uint32_t inherited_sampler[2] = {0, 0};
+    uint32_t records = 0;
+    for (uint32_t i = 0; i < view.count; i++) {
+        const nt_gfx_event_t *e = &view.events[i];
+        if (e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_TEXTURE) {
+            records++;
+            if (e->data.texture_unit.unit == 0) {
+                inherited[e->data.texture_unit.texture_type] = e->data.texture_unit.texture;
+                inherited_sampler[e->data.texture_unit.texture_type] = e->data.texture_unit.sampler;
+            }
+        }
+    }
+    GLint active = 0;
+    GLint bound[2] = {0, 0}; /* what GL holds on unit 0, by texture type */
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound[NT_TEXTURE_2D]);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &bound[NT_TEXTURE_2D_ARRAY]);
+    glActiveTexture((GLenum)active);
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_MAX_TEXTURE_SLOTS + 1U, records);
+    TEST_ASSERT_NOT_EQUAL_INT(0, bound[NT_TEXTURE_2D]);
+    TEST_ASSERT_NOT_EQUAL_INT(0, bound[NT_TEXTURE_2D_ARRAY]);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)bound[NT_TEXTURE_2D], inherited[NT_TEXTURE_2D]);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)bound[NT_TEXTURE_2D_ARRAY], inherited[NT_TEXTURE_2D_ARRAY]);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, inherited_sampler[NT_TEXTURE_2D]);
+    TEST_ASSERT_EQUAL_UINT32(inherited_sampler[NT_TEXTURE_2D], inherited_sampler[NT_TEXTURE_2D_ARRAY]);
+    assert_text_round_trip(&view);
+}
+
+/* An array's contents are not read: its record says so and no read call follows it. The program's sampler record
+ * names the array type, and the layer write's eleven arguments format and parse back. */
+static void test_an_array_texture_reads_as_unsupported(void) {
+    uint8_t data[2 * 4];
+    fill(data, sizeof(data), 5);
+    const nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .format = NT_TEXTURE_FORMAT_RGBA8, .data = data, .type = NT_TEXTURE_2D_ARRAY, .layers = 2});
+    const nt_pipeline_t pip = make_pipeline(k_vs_fullscreen, k_fs_sample_array);
+    const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
+    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
+    nt_gfx_update_texture(array, (nt_texture_rect_t){.layer = 1, .w = 1, .h = 1}, data);
+    sample_in_window_pass(pip, vi, array);
+    const nt_gfx_capture_view_t view = run_close();
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_UNSUPPORTED, content(&view, NT_GFX_OBJECT_TEXTURE, array.id, 0)->data.content.status);
+    TEST_ASSERT_EQUAL_UINT32(0, calls_in(&view, NT_GFX_GL_glGetTexImage));
+    TEST_ASSERT_EQUAL_UINT32(1, calls_in(&view, NT_GFX_GL_glTexSubImage3D));
+    uint32_t array_samplers = 0;
+    for (uint32_t i = 0; i < view.count; i++) {
+        const nt_gfx_event_t *e = &view.events[i];
+        if (e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_SAMPLER && e->data.program_sampler.texture_type == NT_TEXTURE_2D_ARRAY) {
+            array_samplers++;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT32(1, array_samplers);
+    assert_text_round_trip(&view);
 }
 
 /* No record, no read: a frame out of records reads nothing into the payload. */
@@ -697,6 +769,8 @@ int main(void) {
     RUN_TEST(test_updates_are_read_again);
     RUN_TEST(test_per_level_writes_are_read_back);
     RUN_TEST(test_a_pass_end_read_renews_the_cache);
+    RUN_TEST(test_a_run_inherits_a_binding_per_texture_type);
+    RUN_TEST(test_an_array_texture_reads_as_unsupported);
     RUN_TEST(test_no_record_no_read);
 #endif
     const int failures = UNITY_END();

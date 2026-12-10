@@ -51,7 +51,7 @@ static uint32_t top_request(const fi_frame_t *fr, uint32_t i) {
     return i;
 }
 
-/* Bytes GL was asked to hold for a resource definition: buffer size, texture levels. Depth sizes are those
+/* Bytes GL was asked to hold for a resource definition: buffer size, texture levels of every layer. Depth sizes are those
  * of the GL storage type (DEPTH24 as 32-bit); the runtime never uploads depth, so the shared table has none. */
 static uint64_t definition_bytes(const nt_gfx_event_t *e) {
     if (e->object_kind == NT_GFX_OBJECT_BUFFER) {
@@ -69,7 +69,7 @@ static uint64_t definition_bytes(const nt_gfx_event_t *e) {
         const uint32_t h = nt_texture_level_extent(e->data.texture.height, l);
         bytes += nt_texture_format_is_depth(fmt) ? depth * w * h : nt_texture_level_bytes(fmt, w, h);
     }
-    return bytes;
+    return bytes * (e->data.texture.layers != 0 ? e->data.texture.layers : 1U);
 }
 
 const char *fi_node_name(fi_node_t node) {
@@ -937,8 +937,10 @@ static const fi_call_t k_calls[NT_GFX_GL_COUNT] = {
     [NT_GFX_GL_glScissor] = FI_CALL_(FI_I_, FI_I_, FI_U_, FI_U_),
     [NT_GFX_GL_glShaderSource] = FI_CALL_(FI_N_(SHADER), FI_U_, FI_P_, FI_P_),
     [NT_GFX_GL_glTexImage2D] = FI_CALL_(FI_E_, FI_U_, FI_E_, FI_U_, FI_U_, FI_U_, FI_E_, FI_E_, FI_P_),
+    [NT_GFX_GL_glTexImage3D] = FI_CALL_(FI_E_, FI_U_, FI_E_, FI_U_, FI_U_, FI_U_, FI_U_, FI_E_, FI_E_, FI_P_),
     [NT_GFX_GL_glTexParameteri] = FI_CALL_(FI_E_, FI_E_, FI_E_),
     [NT_GFX_GL_glTexSubImage2D] = FI_CALL_(FI_E_, FI_U_, FI_U_, FI_U_, FI_U_, FI_U_, FI_E_, FI_E_, FI_P_),
+    [NT_GFX_GL_glTexSubImage3D] = FI_CALL_(FI_E_, FI_U_, FI_U_, FI_U_, FI_U_, FI_U_, FI_U_, FI_U_, FI_E_, FI_E_, FI_P_),
     [NT_GFX_GL_glUniform1i] = FI_CALL_(FI_I_, FI_I_),
     [NT_GFX_GL_glUniformBlockBinding] = FI_CALL_(FI_N_(PROGRAM)),
     [NT_GFX_GL_glUseProgram] = FI_CALL_(FI_N_(PROGRAM)),
@@ -1785,6 +1787,7 @@ static void gl_drop(fi_gl_state_t *st, uint32_t call, uint32_t k0) {
 
 #define FI_GL_TEXTURE0 0x84C0U
 #define FI_GL_TEXTURE_2D 0x0DE1U
+#define FI_GL_TEXTURE_2D_ARRAY 0x8C1AU
 #define FI_GL_FRAMEBUFFER 0x8D40U
 #define FI_GL_ARRAY_BUFFER 0x8892U
 #define FI_GL_ELEMENT_ARRAY_BUFFER 0x8893U
@@ -1824,7 +1827,7 @@ void fi_gl_state(const fi_frame_t *frame, uint32_t at, fi_gl_state_t *out) {
             } else if (backend && e->operation == NT_GFX_OP_PIPELINE) {
                 gl_set(out, NT_GFX_GL_NONE, 0, 0, i, true); /* fixed-function cache in backend enums */
             } else if (backend && e->operation == NT_GFX_OP_TEXTURE) {
-                gl_set(out, NT_GFX_GL_glBindTexture, e->data.texture_unit.unit, FI_GL_TEXTURE_2D, i, true);
+                gl_set(out, NT_GFX_GL_glBindTexture, e->data.texture_unit.unit, e->data.texture_unit.texture_type == NT_TEXTURE_2D_ARRAY ? FI_GL_TEXTURE_2D_ARRAY : FI_GL_TEXTURE_2D, i, true);
                 gl_set(out, NT_GFX_GL_glBindSampler, e->data.texture_unit.unit, 0, i, true);
             }
             continue;

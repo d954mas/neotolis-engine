@@ -129,6 +129,7 @@ static const field_t k_texture[] = {NT_SLOT_(texture, TEXTURE),
                                     NT_N_(texture, height),
                                     NT_ENUM_(texture, format, TEXTURE_FORMAT),
                                     NT_N_(texture, levels),
+                                    NT_N_(texture, layers),
                                     NT_HANDLE_(texture, sampler, SAMPLER),
                                     NT_F_(texture, gen_mipmaps, BOOL, BOOL, 0),
                                     NT_LABEL_(texture)};
@@ -151,7 +152,7 @@ static const field_t k_attribute[] = {NT_HANDLE_(attribute, buffer, BUFFER),    
 static const field_t k_upload[] = {NT_F_(upload, size, U64, PLAIN, 0), NT_F_(upload, offset, U32, PLAIN, 0), NT_F_(upload, data, BOOL, BOOL, 0)};
 #define NT_RECT_ NT_F_(rect, x, I32, PLAIN, 0), NT_F_(rect, y, I32, PLAIN, 0), NT_F_(rect, width, I32, PLAIN, 0), NT_F_(rect, height, I32, PLAIN, 0)
 static const field_t k_rect[] = {NT_RECT_};
-static const field_t k_texture_upload[] = {NT_RECT_, NT_N_(rect, level)};
+static const field_t k_texture_upload[] = {NT_RECT_, NT_N_(rect, level), NT_N_(rect, layer)};
 #if !defined(NT_PLATFORM_WEB)
 static const field_t k_read[] = {NT_RECT_, NT_HANDLE_(rect, source, RENDER_TARGET)};
 #endif
@@ -194,9 +195,14 @@ static const field_t k_backend_state[] = {NT_GL_NAME_(backend_state, program, PR
                                           NT_ENUM_(backend_state, active_texture, GL_TEXTURE_UNIT),
                                           NT_GL_NAME_(backend_state, upload_vertex_array, VERTEX_ARRAY),
                                           NT_GL_NAME_(backend_state, array_buffer, BUFFER)};
-static const field_t k_texture_unit[] = {NT_N_(texture_unit, unit), NT_GL_NAME_(texture_unit, texture, TEXTURE), NT_GL_NAME_(texture_unit, sampler, SAMPLER)};
-static const field_t k_program_sampler[] = {NT_F_(program_sampler, program, U32, SLOT, NT_GFX_OBJECT_PROGRAM), NT_F_(program_sampler, name, U32, HASH, 0), NT_N_(program_sampler, unit),
-                                            NT_ENUM_(program_sampler, sampler_class, SAMPLER_CLASS), NT_F_(program_sampler, location, I32, PLAIN, 0)};
+static const field_t k_texture_unit[] = {NT_N_(texture_unit, unit), NT_ENUM_(texture_unit, texture_type, TEXTURE_TYPE), NT_GL_NAME_(texture_unit, texture, TEXTURE),
+                                         NT_GL_NAME_(texture_unit, sampler, SAMPLER)};
+static const field_t k_program_sampler[] = {NT_F_(program_sampler, program, U32, SLOT, NT_GFX_OBJECT_PROGRAM),
+                                            NT_F_(program_sampler, name, U32, HASH, 0),
+                                            NT_N_(program_sampler, unit),
+                                            NT_ENUM_(program_sampler, sampler_class, SAMPLER_CLASS),
+                                            NT_ENUM_(program_sampler, texture_type, TEXTURE_TYPE),
+                                            NT_F_(program_sampler, location, I32, PLAIN, 0)};
 #undef NT_AT_
 #undef NT_ONE_
 #undef NT_LIST_
@@ -784,7 +790,7 @@ static void put_counters(text_t *t, const nt_gfx_counters_t *c) {
 size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_t cap) {
     NT_ASSERT(view != NULL && (out != NULL || cap == 0));
     text_t t = {.out = out, .cap = cap, .len = 0};
-    put(&t, "ntcapture 9\n");
+    put(&t, "ntcapture 10\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32 "\n", view->counters.frame_sequence,
         NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);
     put(&t, "payload series=%" PRIu64 " bytes=%" PRIu32, view->series, view->payload_bytes);
@@ -1361,7 +1367,7 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
-    if (!take(l, "9") || l->p != l->end) {
+    if (!take(l, "10") || l->p != l->end) {
         return fail(l, "unsupported ntcapture version");
     }
     *at = l->end + 1;

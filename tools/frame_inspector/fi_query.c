@@ -129,6 +129,7 @@ static const struct {
     {0x8B84U, "GL_INFO_LOG_LENGTH"},
     {0x8B86U, "GL_ACTIVE_UNIFORMS"},
     {0x8B87U, "GL_ACTIVE_UNIFORM_MAX_LENGTH"},
+    {0x8C1AU, "GL_TEXTURE_2D_ARRAY"},
     {0x8C3DU, "GL_RGB9_E5"},
     {0x8C3EU, "GL_UNSIGNED_INT_5_9_9_9_REV"},
     {0x8C41U, "GL_SRGB8"},
@@ -179,6 +180,7 @@ static const struct {
     [NT_GFX_DOMAIN_INDEX_TYPE] = FI_NAMES_("NONE", "U16", "U32"),
     [NT_GFX_DOMAIN_TEXTURE_FORMAT] = FI_NAMES_("INVALID", "RGBA8", "RGB8", "RG8", "R8", "RGBA16F", "RG16UI", "RGBA32F", "DEPTH16", "DEPTH24", "DEPTH32F", "ETC2_RGB8", "ETC2_RGBA8", "BC7_RGBA",
                                                "ASTC_4x4_RGBA", "ETC2_SRGB8", "ETC2_SRGB8_ALPHA8", "BC7_SRGB_ALPHA", "ASTC_4x4_SRGB8_ALPHA8", "SRGB8_ALPHA8", "SRGB8", "RGB9E5"),
+    [NT_GFX_DOMAIN_TEXTURE_TYPE] = FI_NAMES_("2D", "2D_ARRAY"),
     [NT_GFX_DOMAIN_TEXTURE_FILTER] = FI_NAMES_("NEAREST", "LINEAR", "NEAREST_MIPMAP_NEAREST", "LINEAR_MIPMAP_NEAREST", "NEAREST_MIPMAP_LINEAR", "LINEAR_MIPMAP_LINEAR"),
     [NT_GFX_DOMAIN_TEXTURE_WRAP] = FI_NAMES_("CLAMP_TO_EDGE", "REPEAT", "MIRRORED_REPEAT"),
     [NT_GFX_DOMAIN_COMPARE_FUNC] = FI_NAMES_("NONE", "LEQUAL", "LESS", "GEQUAL", "GREATER", "EQUAL", "NOTEQUAL", "ALWAYS", "NEVER"),
@@ -188,8 +190,8 @@ static const struct {
     [NT_GFX_DOMAIN_CONTENT_STATUS] = FI_NAMES_("NONE", "CAPTURED", "SKIPPED_CLEARED", "UNSUPPORTED", "BUDGET", "LOST"),
 };
 #undef FI_NAMES_
-_Static_assert(NT_TEXTURE_FORMAT_RGB9E5 == 21 && NT_FILTER_LINEAR_MIPMAP_LINEAR == 5 && NT_WRAP_MIRRORED_REPEAT == 2 && NT_COMPARE_NEVER == 8 && NT_VERTEX_INT16 == 5 && NT_USAGE_STREAM == 2 &&
-                   NT_INDEX_UINT32 == 2 && NT_SHADER_FRAGMENT == 1 && NT_GFX_CONTENT_LOST == 5,
+_Static_assert(NT_TEXTURE_FORMAT_RGB9E5 == 21 && NT_FILTER_LINEAR_MIPMAP_LINEAR == 5 && NT_WRAP_MIRRORED_REPEAT == 2 && NT_TEXTURE_2D_ARRAY == 1 && NT_COMPARE_NEVER == 8 && NT_VERTEX_INT16 == 5 &&
+                   NT_USAGE_STREAM == 2 && NT_INDEX_UINT32 == 2 && NT_SHADER_FRAGMENT == 1 && NT_GFX_CONTENT_LOST == 5,
                "frame inspector: an engine enum changed; update k_engine_enums");
 #if !defined(NT_PLATFORM_WEB)
 _Static_assert(NT_BUFFER_READBACK == 2, "frame inspector: a buffer type changed; update k_engine_enums");
@@ -633,7 +635,7 @@ static void gl_slot_name(const fi_gl_slot_t *slot, char *buf, size_t size) {
         (void)snprintf(buf, size, "fixed function");
         break;
     case NT_GFX_GL_glBindTexture:
-        (void)snprintf(buf, size, "texture unit %u", slot->key[0]);
+        (void)snprintf(buf, size, "texture unit %u%s", slot->key[0], slot->key[1] == 0x8C1AU ? " array" : ""); /* a unit holds a binding per target */
         break;
     case NT_GFX_GL_glBindSampler:
         (void)snprintf(buf, size, "sampler unit %u", slot->key[0]);

@@ -823,7 +823,7 @@ void test_gfx_apply_texture_bindings_rejects_duplicate_active_name_before_bind(v
 
 void test_gfx_apply_texture_bindings_enforces_uint_sampler_class(void) {
     const uint8_t sampler_class = NT_GFX_SAMPLER_CLASS_UINT;
-    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_ids"}, &sampler_class, 1);
+    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_ids"}, &sampler_class, NULL, 1);
     nt_test_gfx_link_wait(program, 0, 0);
     nt_texture_t color = make_binding_test_texture_format(NT_TEXTURE_FORMAT_RGBA8);
     nt_texture_t integer = make_binding_test_texture_format(NT_TEXTURE_FORMAT_RG16UI);
@@ -841,7 +841,7 @@ void test_gfx_apply_texture_bindings_enforces_uint_sampler_class(void) {
 
 void test_gfx_apply_texture_bindings_enforces_shadow_sampler_class(void) {
     const uint8_t sampler_class = NT_GFX_SAMPLER_CLASS_SHADOW;
-    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_shadow"}, &sampler_class, 1);
+    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_shadow"}, &sampler_class, NULL, 1);
     nt_test_gfx_link_wait(program, 0, 0);
     nt_texture_t depth = make_binding_test_texture_format(NT_TEXTURE_FORMAT_DEPTH24);
     nt_sampler_t compare = nt_gfx_make_sampler(&(nt_sampler_desc_t){
@@ -885,6 +885,33 @@ void test_gfx_apply_texture_bindings_enforces_float_sampler_class(void) {
     end_texture_binding_test_pass();
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_bound_texture_count()); /* the rejected sets bound nothing */
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(depth), nt_gfx_fake_bound_texture_at(0));
+}
+
+/* sampler2DArray takes an array and nothing else; sampler2D takes no array. */
+void test_gfx_apply_texture_bindings_enforces_sampler_texture_type(void) {
+    const uint8_t types[2] = {NT_TEXTURE_2D_ARRAY, NT_TEXTURE_2D};
+    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_layers", "u_tex"}, NULL, types, 2);
+    nt_test_gfx_link_wait(program, 0, 0);
+    nt_texture_t flat = make_binding_test_texture_format(NT_TEXTURE_FORMAT_RGBA8);
+    nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = 2});
+    TEST_ASSERT_TRUE(nt_gfx_texture_ready(array));
+    begin_texture_binding_test_pass(program);
+
+    nt_gfx_texture_binding_t bindings[2] = {
+        {.name = nt_hash32_str("u_layers"), .texture = flat, .sampler = NT_SAMPLER_DEFAULT},
+        {.name = nt_hash32_str("u_tex"), .texture = flat, .sampler = NT_SAMPLER_DEFAULT},
+    };
+    EXPECT_ASSERT(nt_gfx_apply_texture_bindings(bindings, 2));
+    bindings[0].texture = array;
+    bindings[1].texture = array;
+    EXPECT_ASSERT(nt_gfx_apply_texture_bindings(bindings, 2));
+
+    bindings[1].texture = flat;
+    apply_texture_set(bindings, 2);
+    end_texture_binding_test_pass();
+    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_bound_texture_count()); /* the rejected sets bound nothing */
+    TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(array), nt_gfx_fake_bound_texture_at(0));
+    TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(flat), nt_gfx_fake_bound_texture_at(1));
 }
 
 void test_gfx_apply_texture_bindings_requires_pass_and_pipeline(void) {
@@ -1808,7 +1835,7 @@ void test_gfx_make_texture_compressed_reports_storage_format(void) {
         TEST_ASSERT_NOT_EQUAL_UINT32(0, tex.id);
         TEST_ASSERT_EQUAL_INT(s_compressed_formats[i], nt_gfx_texture_format(tex));
         TEST_ASSERT_LESS_OR_EQUAL_UINT8(1, nt_gfx_fake_last_texture_desc().level_count);
-        EXPECT_ASSERT(nt_gfx_update_texture(tex, &(nt_texture_rect_t){.w = 4, .h = 4}, s_test_block_16));
+        EXPECT_ASSERT(nt_gfx_update_texture(tex, (nt_texture_rect_t){.w = 4, .h = 4}, s_test_block_16));
         nt_gfx_destroy_texture(tex);
     }
 }
@@ -1840,7 +1867,7 @@ void test_gfx_make_texture_compressed_binds_with_color_samplers(void) {
     end_texture_binding_test_pass();
 
     nt_gfx_begin_frame(0, 0);
-    nt_program_t uint_program = nt_gfx_fake_make_program_typed((const char *const[]){"u_ids"}, &uint_class, 1);
+    nt_program_t uint_program = nt_gfx_fake_make_program_typed((const char *const[]){"u_ids"}, &uint_class, NULL, 1);
     nt_test_gfx_link_wait(uint_program, 0, 0);
     begin_texture_binding_test_pass(uint_program);
     for (size_t i = 0; i < format_count; i++) {
@@ -1869,8 +1896,8 @@ void test_gfx_make_texture_passes_level_count_through_to_the_backend(void) {
     TEST_ASSERT_LESS_OR_EQUAL_UINT8(1, nt_gfx_fake_last_texture_desc().level_count);
     TEST_ASSERT_TRUE(nt_gfx_fake_last_texture_desc().gen_mipmaps);
     /* The meta counts the five generated levels: the last takes a write, a sixth does not exist. */
-    nt_gfx_update_texture(generated, &(nt_texture_rect_t){.level = 4, .w = 1, .h = 1}, chain);
-    EXPECT_ASSERT(nt_gfx_update_texture(generated, &(nt_texture_rect_t){.level = 5, .w = 1, .h = 1}, chain));
+    nt_gfx_update_texture(generated, (nt_texture_rect_t){.level = 4, .w = 1, .h = 1}, chain);
+    EXPECT_ASSERT(nt_gfx_update_texture(generated, (nt_texture_rect_t){.level = 5, .w = 1, .h = 1}, chain));
 
     nt_texture_t declared = nt_gfx_make_texture(&(nt_texture_desc_t){
         .width = 16,
@@ -1881,8 +1908,8 @@ void test_gfx_make_texture_passes_level_count_through_to_the_backend(void) {
     });
     TEST_ASSERT_NOT_EQUAL_UINT32(0, declared.id);
     TEST_ASSERT_EQUAL_UINT8(3, nt_gfx_fake_last_texture_desc().level_count);
-    nt_gfx_update_texture(declared, &(nt_texture_rect_t){.level = 2, .w = 4, .h = 4}, chain);
-    EXPECT_ASSERT(nt_gfx_update_texture(declared, &(nt_texture_rect_t){.level = 3, .w = 2, .h = 2}, chain));
+    nt_gfx_update_texture(declared, (nt_texture_rect_t){.level = 2, .w = 4, .h = 4}, chain);
+    EXPECT_ASSERT(nt_gfx_update_texture(declared, (nt_texture_rect_t){.level = 3, .w = 2, .h = 2}, chain));
 
     nt_texture_t base_only = nt_gfx_make_texture(&(nt_texture_desc_t){
         .width = 16,
@@ -1892,7 +1919,7 @@ void test_gfx_make_texture_passes_level_count_through_to_the_backend(void) {
     });
     TEST_ASSERT_NOT_EQUAL_UINT32(0, base_only.id);
     TEST_ASSERT_LESS_OR_EQUAL_UINT8(1, nt_gfx_fake_last_texture_desc().level_count);
-    EXPECT_ASSERT(nt_gfx_update_texture(base_only, &(nt_texture_rect_t){.level = 1, .w = 8, .h = 8}, chain));
+    EXPECT_ASSERT(nt_gfx_update_texture(base_only, (nt_texture_rect_t){.level = 1, .w = 8, .h = 8}, chain));
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_update_texture_count());
 
     nt_gfx_destroy_texture(generated);
@@ -1911,20 +1938,70 @@ void test_gfx_empty_chain_takes_writes_inside_each_level(void) {
     TEST_ASSERT_NULL(nt_gfx_fake_last_texture_desc().data);
 
     for (uint8_t level = 0; level < 5; level++) {
-        nt_gfx_update_texture(tex, &(nt_texture_rect_t){.level = level, .w = extents[level][0], .h = extents[level][1]}, texels);
+        nt_gfx_update_texture(tex, (nt_texture_rect_t){.level = level, .w = extents[level][0], .h = extents[level][1]}, texels);
         const nt_gfx_fake_update_texture_rect_t rect = nt_gfx_fake_update_texture_rect_at(level);
         TEST_ASSERT_EQUAL_UINT8(level, rect.level);
         TEST_ASSERT_EQUAL_UINT16(extents[level][0], rect.w);
         TEST_ASSERT_EQUAL_UINT16(extents[level][1], rect.h);
     }
-    nt_gfx_update_texture(tex, &(nt_texture_rect_t){.level = 1, .x = 6, .y = 1, .w = 2, .h = 1}, texels); /* the far corner of 8x2 */
+    nt_gfx_update_texture(tex, (nt_texture_rect_t){.level = 1, .x = 6, .y = 1, .w = 2, .h = 1}, texels); /* the far corner of 8x2 */
     TEST_ASSERT_EQUAL_UINT8(1, nt_gfx_fake_update_texture_rect_at(5).level);
     TEST_ASSERT_EQUAL_UINT16(6, nt_gfx_fake_update_texture_rect_at(5).x);
 
-    EXPECT_ASSERT(nt_gfx_update_texture(tex, &(nt_texture_rect_t){.level = 1, .x = 7, .w = 2, .h = 1}, texels)); /* level 1 is 8 wide */
-    EXPECT_ASSERT(nt_gfx_update_texture(tex, &(nt_texture_rect_t){.level = 2, .w = 4, .h = 2}, texels));         /* level 2 is 4x1 */
+    EXPECT_ASSERT(nt_gfx_update_texture(tex, (nt_texture_rect_t){.level = 1, .x = 7, .w = 2, .h = 1}, texels)); /* level 1 is 8 wide */
+    EXPECT_ASSERT(nt_gfx_update_texture(tex, (nt_texture_rect_t){.level = 2, .w = 4, .h = 2}, texels));         /* level 2 is 4x1 */
     TEST_ASSERT_EQUAL_UINT32(6, nt_gfx_fake_update_texture_count());
     nt_gfx_destroy_texture(tex);
+}
+
+/* The layer count belongs to the array type alone, and array storage is uncompressed, non-integer colour. */
+void test_gfx_array_texture_declares_its_layers(void) {
+    enable_compressed_caps();
+    const uint32_t creates = nt_gfx_fake_texture_create_count();
+    EXPECT_ASSERT(nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY}));
+    EXPECT_ASSERT(nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .layers = 2}));
+    EXPECT_ASSERT(nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = NT_GFX_MAX_ARRAY_LAYERS + 1}));
+    const nt_texture_type_t unknown = (nt_texture_type_t)(NT_TEXTURE_2D_ARRAY + 1); // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange) -- invalid enum is the subject under test
+    EXPECT_ASSERT(nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .type = unknown}));
+    /* Each of these formats makes a 2D texture from the same descriptor. */
+    const nt_texture_desc_t rejected[] = {
+        {.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_DEPTH24},
+        {.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RG16UI, .data = s_test_rg16ui_4x4},
+        {.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_ETC2_RGBA8, .data = s_test_block_16, .min_filter = NT_FILTER_LINEAR, .mag_filter = NT_FILTER_LINEAR},
+    };
+    for (size_t i = 0; i < sizeof(rejected) / sizeof(rejected[0]); i++) {
+        nt_texture_desc_t desc = rejected[i];
+        nt_texture_t flat = nt_gfx_make_texture(&desc);
+        TEST_ASSERT_NOT_EQUAL_UINT32(0, flat.id);
+        nt_gfx_destroy_texture(flat);
+        desc.type = NT_TEXTURE_2D_ARRAY;
+        desc.layers = 1;
+        EXPECT_ASSERT(nt_gfx_make_texture(&desc));
+    }
+    TEST_ASSERT_EQUAL_UINT32(creates + 3U, nt_gfx_fake_texture_create_count());
+
+    nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = NT_GFX_MAX_ARRAY_LAYERS});
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, array.id);
+    static const uint8_t texels[4 * 4 * 4] = {0};
+    nt_gfx_update_texture(array, (nt_texture_rect_t){.layer = NT_GFX_MAX_ARRAY_LAYERS - 1, .w = 4, .h = 4}, texels); /* the last layer exists */
+    nt_gfx_destroy_texture(array);
+}
+
+/* A write names one layer of one level; a 2D texture has layer 0 alone. */
+void test_gfx_update_texture_writes_the_named_layer(void) {
+    static const uint8_t texels[8 * 4 * 4] = {0};
+    nt_gfx_fake_reset();
+    nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 8, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .level_count = 2, .type = NT_TEXTURE_2D_ARRAY, .layers = 3});
+    nt_texture_t flat = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 8, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8});
+
+    nt_gfx_update_texture(array, (nt_texture_rect_t){.level = 1, .layer = 2, .x = 1, .y = 1, .w = 3, .h = 1}, texels);
+    TEST_ASSERT_EQUAL_UINT16(2, nt_gfx_fake_update_texture_rect_at(0).layer);
+
+    EXPECT_ASSERT(nt_gfx_update_texture(array, (nt_texture_rect_t){.layer = 3, .w = 8, .h = 4}, texels));
+    EXPECT_ASSERT(nt_gfx_update_texture(flat, (nt_texture_rect_t){.layer = 1, .w = 8, .h = 4}, texels));
+    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_update_texture_count());
+    nt_gfx_destroy_texture(array);
+    nt_gfx_destroy_texture(flat);
 }
 
 void test_gfx_make_texture_rejects_bad_level_counts_before_allocation(void) {
@@ -2229,7 +2306,7 @@ static uint32_t fill_rgb9e5_blob(uint8_t *blob, uint32_t w, uint32_t h, uint16_t
 
 /* 3x2 RGB9E5 with its full chain: 3x2 then 1x1, 24 + 4 bytes. */
 void test_activate_texture_raw_chain_uploads_every_level(void) {
-    uint8_t blob[RGB9E5_BLOB_BYTES];
+    _Alignas(uint32_t) uint8_t blob[RGB9E5_BLOB_BYTES]; /* RGB9E5 data after the 28-byte header needs 4-byte alignment */
     uint32_t handle = nt_gfx_activate_texture(blob, fill_rgb9e5_blob(blob, 3, 2, 2, 24 + 4));
     TEST_ASSERT_NOT_EQUAL_UINT32(0, handle);
     const nt_texture_desc_t desc = nt_gfx_fake_last_texture_desc();
@@ -2260,6 +2337,32 @@ void test_activate_texture_raw_chain_with_gen_mipmaps_asserts(void) {
     ((NtTextureAssetHeader *)blob)->flags = NT_TEXTURE_FLAG_GEN_MIPMAPS;
     EXPECT_ASSERT((void)nt_gfx_activate_texture(blob, size));
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "level_count > 1 cannot be combined with gen_mipmaps"));
+}
+
+void test_texture_data_is_aligned_to_the_component_size(void) {
+    static const struct {
+        nt_texture_format_t format;
+        uint32_t align;
+    } k_cases[] = {{NT_TEXTURE_FORMAT_RGBA16F, 2}, {NT_TEXTURE_FORMAT_RG16UI, 2}, {NT_TEXTURE_FORMAT_RGBA32F, 4}, {NT_TEXTURE_FORMAT_RGB9E5, 4}};
+    static const uint32_t words[(2 * 2 * 4) + 1] = {0}; /* a 4-byte aligned base to step off */
+    const uint8_t *base = (const uint8_t *)words;
+    for (uint32_t i = 0; i < sizeof(k_cases) / sizeof(k_cases[0]); i++) {
+        const uint8_t *off = base + (k_cases[i].align / 2U); /* the largest alignment below the required one */
+        EXPECT_ASSERT((void)nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = k_cases[i].format, .data = off}));
+        TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "make_texture: data is not aligned"));
+        const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = k_cases[i].format, .data = base + k_cases[i].align});
+        EXPECT_ASSERT(nt_gfx_update_texture(tex, (nt_texture_rect_t){.w = 2, .h = 2}, off));
+        TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "update_texture: data is not aligned"));
+        const uint32_t updates = nt_gfx_fake_update_texture_count();
+        nt_gfx_update_texture(tex, (nt_texture_rect_t){.w = 2, .h = 2}, base + k_cases[i].align);
+        TEST_ASSERT_EQUAL_UINT32(updates + 1, nt_gfx_fake_update_texture_count());
+        nt_gfx_destroy_texture(tex);
+    }
+    /* A byte format takes any address. */
+    const nt_texture_t bytes = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = base + 1});
+    const uint32_t updates = nt_gfx_fake_update_texture_count();
+    nt_gfx_update_texture(bytes, (nt_texture_rect_t){.w = 2, .h = 2}, base + 3);
+    TEST_ASSERT_EQUAL_UINT32(updates + 1, nt_gfx_fake_update_texture_count());
 }
 
 void test_make_texture_rgb9e5_gen_mipmaps_asserts(void) {
@@ -3159,7 +3262,7 @@ void test_gfx_update_depth_texture_rejected(void) {
     });
     uint32_t depth = 0;
 
-    EXPECT_ASSERT(nt_gfx_update_texture(tex, &(nt_texture_rect_t){.w = 1, .h = 1}, &depth));
+    EXPECT_ASSERT(nt_gfx_update_texture(tex, (nt_texture_rect_t){.w = 1, .h = 1}, &depth));
     nt_gfx_destroy_texture(tex);
 }
 
@@ -3176,7 +3279,7 @@ void test_gfx_gpu_caps_max_texture_size(void) {
 void test_gfx_update_texture_invalid_handle(void) {
     nt_texture_t tex = {0};
     uint8_t data[16] = {0};
-    nt_gfx_update_texture(tex, &(nt_texture_rect_t){.w = 1, .h = 1}, data); /* should log error, not crash */
+    nt_gfx_update_texture(tex, (nt_texture_rect_t){.w = 1, .h = 1}, data); /* should log error, not crash */
 }
 
 /* Pipelines are baked objects: loss frees their slots outright (the vertex-
@@ -3231,7 +3334,7 @@ void test_gfx_update_texture_on_husk_asserts(void) {
     TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_test_texture_backend_id(tex));
 
-    EXPECT_ASSERT(nt_gfx_update_texture(tex, &(nt_texture_rect_t){.w = 4, .h = 4}, s_test_pixels_4x4));
+    EXPECT_ASSERT(nt_gfx_update_texture(tex, (nt_texture_rect_t){.w = 4, .h = 4}, s_test_pixels_4x4));
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_update_texture_count());
 }
 
@@ -3909,7 +4012,7 @@ void test_indexed_draw_merge_spans_texture_updates_but_not_passes(void) {
     nt_gfx_fake_draw_trace_reset(true);
     nt_pipeline_t pipeline = begin_stream_test_pass();
     nt_gfx_draw_indexed(0, 3, 3);
-    nt_gfx_update_texture(texture, &(nt_texture_rect_t){.w = 1, .h = 1}, pixel); /* never executes the stream */
+    nt_gfx_update_texture(texture, (nt_texture_rect_t){.w = 1, .h = 1}, pixel); /* never executes the stream */
     nt_gfx_draw_indexed(3, 3, 3);
     nt_gfx_end_pass();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
@@ -4086,6 +4189,7 @@ int main(void) {
     RUN_TEST(test_gfx_apply_texture_bindings_enforces_uint_sampler_class);
     RUN_TEST(test_gfx_apply_texture_bindings_enforces_shadow_sampler_class);
     RUN_TEST(test_gfx_apply_texture_bindings_enforces_float_sampler_class);
+    RUN_TEST(test_gfx_apply_texture_bindings_enforces_sampler_texture_type);
     RUN_TEST(test_gfx_apply_texture_bindings_requires_pass_and_pipeline);
     RUN_TEST(test_gfx_pipeline_change_preserves_texture_set_only_for_same_program);
     RUN_TEST(test_gfx_draws_require_complete_texture_set_for_bound_program);
@@ -4166,6 +4270,8 @@ int main(void) {
     RUN_TEST(test_gfx_make_texture_compressed_binds_with_color_samplers);
     RUN_TEST(test_gfx_make_texture_passes_level_count_through_to_the_backend);
     RUN_TEST(test_gfx_empty_chain_takes_writes_inside_each_level);
+    RUN_TEST(test_gfx_array_texture_declares_its_layers);
+    RUN_TEST(test_gfx_update_texture_writes_the_named_layer);
     RUN_TEST(test_gfx_make_texture_rejects_bad_level_counts_before_allocation);
     RUN_TEST(test_gfx_make_texture_asserts_on_unsupported_gpu_requirements);
     RUN_TEST(test_gfx_make_texture_hands_the_contiguous_mip_chain_to_the_backend);
@@ -4181,6 +4287,7 @@ int main(void) {
     RUN_TEST(test_activate_texture_raw_chain_size_counts_every_level);
     RUN_TEST(test_activate_texture_raw_partial_chain_asserts);
     RUN_TEST(test_activate_texture_raw_chain_with_gen_mipmaps_asserts);
+    RUN_TEST(test_texture_data_is_aligned_to_the_component_size);
     RUN_TEST(test_make_texture_rgb9e5_gen_mipmaps_asserts);
     RUN_TEST(test_activate_texture_zero_dimensions_assert);
     RUN_TEST(test_activate_mesh_valid_blob);

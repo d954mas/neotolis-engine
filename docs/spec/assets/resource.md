@@ -119,7 +119,7 @@ Typed wrappers (MeshHandle, TextureHandle) live outside nt_resource — game cod
 
 `nt_resource_evict` releases only bytes loaded through resource-managed FS/HTTP I/O.
 Direct `nt_resource_parse_pack` borrows the caller's bytes without copying; the
-registry retains that pointer until unmount/shutdown regardless of an eviction request. The caller keeps those bytes valid and unchanged for that lifetime.
+registry retains that pointer until unmount/shutdown regardless of an eviction request. The caller keeps those bytes valid and unchanged for that lifetime. They start at a 4-byte aligned address: activation reads assets in place.
 
 Eviction clears only the pack blob bytes. Already-activated assets keep `state == READY` and their `runtime_handle`. Whether a slot can stay published after eviction depends on asset type:
 - simple assets stay usable from the runtime handle alone

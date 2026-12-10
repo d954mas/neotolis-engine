@@ -7,6 +7,7 @@ type ContentsHooks = {
   contents_value(index: number): number;
   contents_lost_probe?: () => number;
   contents_budget_probe?: () => number;
+  contents_array_probe?: () => number;
 };
 
 /* Result slots of contents_probe.c: 1 = CAPTURED with exactly the expected bytes, -status otherwise
@@ -21,7 +22,7 @@ const NOT_READY = 0x80000000;
 const NO_CAPTURE = 0x40000000;
 
 /* Loads the app and polls the probe until its programs link; skips a build without capture. Page errors land in errors. */
-async function runProbe(page: Page, name: 'contents_probe' | 'contents_lost_probe' | 'contents_budget_probe', errors: string[]): Promise<number> {
+async function runProbe(page: Page, name: 'contents_probe' | 'contents_lost_probe' | 'contents_budget_probe' | 'contents_array_probe', errors: string[]): Promise<number> {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
   await page.waitForFunction(() => {
@@ -88,5 +89,13 @@ test('a WebGL2 mip chain read needs room for the largest sum of a level offset a
   const result = await runProbe(page, 'contents_budget_probe', errors);
   expect(result & 0xff, 'RGB8 1024x1, 11 levels, room at least the need: CAPTURED with the uploaded bytes').toBe(1);
   expect(result >>> 8, 'room below the need: BUDGET').toBe(4);
+  expect(errors).toEqual([]);
+});
+
+test('a 2D array takes a write per layer and level and samples through sampler2DArray', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors: string[] = [];
+  const result = await runProbe(page, 'contents_array_probe', errors);
+  expect(result, 'pixels that differ from the written layers and levels or from the generated mipmaps').toBe(0);
   expect(errors).toEqual([]);
 });

@@ -55,6 +55,19 @@ or free path. A good contract says "valid until X" and "freed by Y".
 Input pointers are borrowed only for the duration of the call unless the API
 says it copies, stores, consumes, or pins them.
 
+A struct argument the function always needs, of at most 16 bytes on every
+target (a handle, a hash, `nt_texture_rect_t`), is passed by value: `NULL`
+cannot be represented and the call takes no `&`. Every other struct argument
+is passed by `const` pointer: a larger struct, a descriptor, style or options
+struct of any size, an optional argument (`NULL` means absent) and an array.
+The limit bounds the copy: on wasm a struct of several fields travels as a
+pointer to a copy the caller makes.
+
+Not in this form yet: `nt_ui_menu_item_ex`, `nt_ui_menu_submenu_begin_ex`,
+`nt_ui_scale_apply_pointer`, `nt_input_feed` and `nt_input_inject` take a
+larger struct by value; `nt_ui_combo_selectable_icon` takes the 16-byte
+`nt_atlas_region_ref_t` by pointer.
+
 If the primary invalidation event cannot be named precisely, or the invalidating
 mutation set is open-ended, prefer a handle, caller-filled output, or explicit
 copy over returning a raw pointer. Multiple explicit events are OK when written
@@ -351,19 +364,32 @@ WebGL 2, so it rejects `gen_mipmaps`.
 `GL_UNSIGNED_INT_5_9_9_9_REV` words). It is filterable everywhere and needs no
 capability bit, but it is not color-renderable in WebGL 2, so it rejects
 `gen_mipmaps`; a chain comes in through `level_count`. A shader that samples it
-declares `highp sampler2D`: GLSL ES samplers default to `lowp`, which only
-guarantees values up to 2.
+declares a `highp` sampler (`highp sampler2D`, `highp sampler2DArray`): `lowp`, the
+GLSL ES default of `sampler2D`, only guarantees values up to 2.
 
 `BC7_RGBA` and `BC7_SRGB_ALPHA` additionally require both base dimensions to be
 multiples of 4, including textures smaller than one block. This is the portable WebGL BPTC
 upload contract and asserts before storage creation on every backend. Other
 compressed formats allow partial edge blocks.
 
+`type` names the texture kind: `NT_TEXTURE_2D` (zero/default) or `NT_TEXTURE_2D_ARRAY`,
+`layers` images of one size, format and level count, which a shader reads through
+`sampler2DArray` with the layer as the third coordinate. `layers` is 1 to
+`NT_GFX_MAX_ARRAY_LAYERS` (256) for an array and 0 for a 2D texture; a count that
+disagrees with the type asserts. 256 is the layer count every GL 3.3 and WebGL 2 device
+supports, so `gpu_caps` has no layer limit. An array takes an uncompressed, non-integer
+color format: a compressed, depth or `RG16UI` array asserts. A mip level shrinks width
+and height only, so every level has all `layers`. `gen_mipmaps` builds each layer's
+chain from that layer alone.
+
 `level_count` is the number of mip levels the descriptor declares. `0` and `1` both
 mean base level only, `0` being the zero-init spelling. `N > 1` means levels `0..N-1`;
-level `L` measures `max(1, width >> L)` by `max(1, height >> L)` and occupies
-`nt_texture_level_bytes` of that size. With `data`, the levels lie in it back to
-back with no padding (the KTX/DDS layout). Any count from 1 to the full chain
+level `L` measures `max(1, width >> L)` by `max(1, height >> L)`, and one image of it
+occupies `nt_texture_level_bytes` of that size. With `data`, the levels lie in it back to
+back with no padding (the DDS layout of a 2D texture). A level of an array is its
+`layers` images back to back, layer 0 first, so it occupies `layers` times those bytes:
+the order is level, then layer, then row. A DDS array is laid out the other way, each
+layer's whole chain together, and needs reordering. Any count from 1 to the full chain
 (`1 + floor(log2(max(width, height)))`) is legal. `N > 1` excludes `gen_mipmaps`,
 which is the other way to fill a chain.
 
@@ -373,6 +399,15 @@ undefined until written, and gfx does not track what was written. The game makes
 texel is written before a draw samples it: by `nt_gfx_update_texture`, which lands
 before every draw of its frame, or by an earlier pass that renders into the texture. A
 level may be filled in parts.
+
+`data` is aligned to the unit the upload reads: the 16-bit component of `RGBA16F` and
+`RG16UI` (2 bytes), the float of `RGBA32F` and the packed texel of `RGB9E5` (4 bytes).
+The byte formats take any address. Creation and `nt_gfx_update_texture` assert on it.
+The upload reads those units in place, and on web the address becomes an index of that
+size: an unaligned pointer would be rounded down and upload other bytes with no error.
+Texture data in a pack sits at a 4-byte offset of the pack (an asset starts on a 4-byte
+boundary and the texture header is 28 bytes), and `nt_resource_parse_pack` takes a blob
+that starts at a 4-byte aligned address, so that data is aligned.
 
 Creation is one shot: the handle is published after every declared level was issued
 and the default sampler was acquired. A context loss detected at the texture name or
@@ -390,15 +425,17 @@ for every minification filter. An undetected upload or mipmap-generation failure
 may leave it incomplete. A mipmap filter over a single-level texture is legal
 in both the descriptor and a sampler override; it samples level 0.
 
-`nt_gfx_update_texture(tex, rect, data)` writes one rectangle of one level of an
-uncompressed, non-depth texture. `nt_texture_rect_t` names the place: `level`, then
-`x`, `y`, `w`, `h` in that level's texels. A field left out is zero, so
+`nt_gfx_update_texture(tex, rect, data)` writes one rectangle of one level of one layer
+of an uncompressed, non-depth texture. `nt_texture_rect_t`, passed by value, names the
+place: `level`, `layer` (an array's layer; 0 for a 2D texture), then `x`, `y`, `w`, `h`
+in that level's texels. A field left out is zero, so
 `{.w = 4, .h = 4}` is the first 4 by 4 texels of the base level. `data` holds `w` by
-`h` texels in rows with no padding. `level` is any level the texture has, declared by
-`level_count` or generated by `gen_mipmaps`, and the rectangle lies inside that level's
-extent. A write changes that level only; gfx never regenerates a chain after creation.
-A compressed or depth texture, a level the texture lacks, an empty rectangle, a
-rectangle outside the level and NULL `data` assert before touching storage.
+`h` texels in rows with no padding, aligned as at creation. `level` is any level the
+texture has, declared by `level_count` or generated by `gen_mipmaps`, and the rectangle
+lies inside that level's extent. A write changes that level of that layer only; gfx
+never regenerates a chain after creation. A compressed or depth texture, a level or
+layer the texture lacks, an empty rectangle, a rectangle outside the level, and NULL or
+unaligned `data` assert before touching storage.
 
 `RGBA32F` requires `gpu_caps.has_float_texture_linear` for any linear filtering,
 both in the texture descriptor and in sampler overrides. Without it, both allow
@@ -436,16 +473,18 @@ Context loss means loss already latched, by `nt_gfx_begin_frame` or by a failed
 backend call; material transitions do not poll the platform. A set that changes
 no unit of the pass ends `CACHE` after its validation.
 
-The sampler class is part of the linked interface:
+A sampler's texture type and class are part of the linked interface:
 
 | Shader sampler | Required texture | Required sampler state |
 | --- | --- | --- |
-| `sampler2D` | Color, normalized, float, or depth | Comparison disabled |
-| `sampler2DShadow` | Depth | Comparison enabled |
-| `usampler2D` | Unsigned integer | Comparison disabled |
+| `sampler2D` | 2D: color, normalized, float, or depth | Comparison disabled |
+| `sampler2DShadow` | 2D depth | Comparison enabled |
+| `usampler2D` | 2D unsigned integer | Comparison disabled |
+| `sampler2DArray` | 2D array | Comparison disabled |
 
-`isampler2D` and sampler dimensions other than 2D are rejected when the link finishes because
-the public texture formats cannot satisfy them.
+`isampler2D`, `sampler2DArrayShadow`, the integer array samplers and the cube and 3D
+samplers assert when the link finishes because the public texture formats and types
+cannot satisfy them.
 
 ### Texture activation
 
@@ -554,14 +593,14 @@ that loss: the engine stays lost and a later begin_frame restores again.
 
 A render-target descriptor names the color and depth textures; an invalid
 handle means that attachment is absent, and at least one must be present. The
-textures must be live, single-level and of one size, which becomes the target
+textures must be live, 2D, single-level and of one size, which becomes the target
 size. Color takes `RGBA8` or `RGBA16F`, which requires
 `gpu_caps.has_float_render_target`; depth takes a `DEPTH*` format. The
 descriptor carries no sampler state.
 
 An unsupported color or depth format, `RGBA16F` without float rendering, a
 target with no attachment, and an
-invalid, husk, multi-level or differently sized attachment texture are
+invalid, husk, array, multi-level or differently sized attachment texture are
 developer errors and assert, as are exhausted configured target capacity and
 destroying a live target while the frame is being drawn (the frame rule).
 Creating a target is allowed anywhere, inside a pass too: the create is immediate,

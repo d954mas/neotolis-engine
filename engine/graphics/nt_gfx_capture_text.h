@@ -58,6 +58,7 @@ typedef enum {
     NT_GFX_DOMAIN_BUFFER_USAGE,    /* nt_buffer_usage_t */
     NT_GFX_DOMAIN_INDEX_TYPE,      /* NT_INDEX_* */
     NT_GFX_DOMAIN_TEXTURE_FORMAT,  /* nt_texture_format_t */
+    NT_GFX_DOMAIN_TEXTURE_TYPE,    /* nt_texture_type_t */
     NT_GFX_DOMAIN_TEXTURE_FILTER,  /* nt_texture_filter_t */
     NT_GFX_DOMAIN_TEXTURE_WRAP,    /* nt_texture_wrap_t */
     NT_GFX_DOMAIN_COMPARE_FUNC,    /* nt_compare_func_t */
