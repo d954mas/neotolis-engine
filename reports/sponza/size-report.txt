@@ -1,5 +1,5 @@
 # Size Report: sponza (wasm-analysis-paired)
-# Commit: 298c00f
+# Commit: 934e156
 
 ## WASM Section Sizes
 
@@ -13,11 +13,11 @@ Memory                 7 B
 Global                 8 B
 Export                35 B
 Elem                  82 B
-Code              202879 B
+Code              202809 B
 Data              210858 B
 Custom             10348 B
 ---------------- ----------
-TOTAL             425237 B
+TOTAL             425167 B
 
 ## Top 30 Functions by Size
 
@@ -35,7 +35,7 @@ TOTAL             425237 B
  3907 B   basist::pack_eac(basist::eac_block&, unsigned char const*, unsigned int)
  3572 B   nt_http_request_ex
  3002 B   fmt_fp
- 2991 B   nt_gfx_make_texture
+ 2921 B   nt_gfx_make_texture
  2579 B   basist::huffman_decoding_table::init(unsigned int, unsigned char const*, unsigned int)
  2532 B   basist::pack_eac_high_quality(basist::eac_block&, unsigned char const*, unsigned int)
  2490 B   void std::__2::__introsort[abi:nqn230103]<std::__2::_ClassicAlgPolicy, std::__2::ranges::less, unsigned int*, true>(unsigned int*, unsigned int*, std::__2::ranges::less, std::__2::iterator_traits<unsigned int*>::difference_type, bool)
@@ -55,7 +55,7 @@ TOTAL             425237 B
   770 B   __cxx_global_array_dtor
 
 Total functions: 158
-Total code size: 202617 B
+Total code size: 202547 B
 
 ## Built Engine Archives
 
@@ -78,9 +78,9 @@ libnt_crash.a              17112 B
 libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
-libnt_font.a               63786 B
-libnt_gfx.a               114512 B
-libnt_gfx_stub.a            6948 B
+libnt_font.a               63814 B
+libnt_gfx.a               114504 B
+libnt_gfx_stub.a            6940 B
 libnt_hash.a                6038 B
 libnt_http.a               18266 B
 libnt_http_stub.a          13176 B
@@ -107,7 +107,7 @@ libnt_resource.a          214820 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3992 B
-libnt_skeletal_gpu.a        6490 B
+libnt_skeletal_gpu.a        6550 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         8748 B
 libnt_sprite_renderer.a    16182 B
@@ -123,7 +123,7 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2649994 B
+TOTAL (archives)         2650066 B
 
 ## Data Segments Summary
 
