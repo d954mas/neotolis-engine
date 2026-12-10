@@ -366,14 +366,17 @@ compressed formats allow partial edge blocks.
 disagrees with the type asserts. 256 is the layer count every GL 3.3 and WebGL 2 device
 supports, so `gpu_caps` has no layer limit. An array takes an uncompressed color format:
 a compressed, depth or `RG16UI` array asserts. A mip level shrinks width and height only,
-so every level has all `layers`; with `data`, each level holds its layers back to back,
-layer 0 first. `gen_mipmaps` builds each layer's chain from that layer alone.
+so every level has all `layers`. `gen_mipmaps` builds each layer's chain from that layer
+alone.
 
 `level_count` is the number of mip levels the descriptor declares. `0` and `1` both
 mean base level only, `0` being the zero-init spelling. `N > 1` means levels `0..N-1`;
-level `L` measures `max(1, width >> L)` by `max(1, height >> L)` and occupies
-`nt_texture_level_bytes` of that size. With `data`, the levels lie in it back to
-back with no padding (the KTX/DDS layout). Any count from 1 to the full chain
+level `L` measures `max(1, width >> L)` by `max(1, height >> L)`, and one image of it
+occupies `nt_texture_level_bytes` of that size. With `data`, the levels lie in it back to
+back with no padding (the KTX/DDS layout of a 2D texture). A level of an array is its
+`layers` images back to back, layer 0 first, so it occupies `layers` times those bytes:
+the order is level, then layer, then row. A DDS array is laid out the other way, each
+layer's whole chain together, and needs reordering. Any count from 1 to the full chain
 (`1 + floor(log2(max(width, height)))`) is legal. `N > 1` excludes `gen_mipmaps`,
 which is the other way to fill a chain.
 

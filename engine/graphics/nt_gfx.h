@@ -441,8 +441,9 @@ typedef struct {
      * no padding (KTX/DDS layout). Up to the full chain; DEPTH* and RG16UI stay single-level. */
     uint8_t level_count;
     nt_texture_type_t type; /* default: NT_TEXTURE_2D */
-    /* NT_TEXTURE_2D_ARRAY: 1..NT_GFX_MAX_ARRAY_LAYERS, uncompressed color formats only; each level of
-     * data holds its layers back to back. NT_TEXTURE_2D: 0. */
+    /* NT_TEXTURE_2D_ARRAY: 1..NT_GFX_MAX_ARRAY_LAYERS, uncompressed color formats only. A level of data is
+     * its layers back to back (level, then layer, then row; not the DDS array order), so it takes
+     * nt_texture_level_bytes * layers. NT_TEXTURE_2D: 0. */
     uint16_t layers;
     const char *label; /* debug name; static storage */
 } nt_texture_desc_t;
