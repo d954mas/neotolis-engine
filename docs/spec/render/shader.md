@@ -284,9 +284,10 @@ rules; builder test fixtures that only compile are exempt:
   `common/globals.glsl` keeps the `highp` default of the vertex stage.
 - `sampler2D` defaults to `lowp`, and `texture()` returns the sampler's
   precision: a sampler over depth or numeric data is qualified explicitly.
-- `sampler2DArray` has no default precision in GLSL ES 3.00: its declaration always
-  carries one (`uniform mediump sampler2DArray u_layers;`). Without it the WebGL
-  compile fails, while desktop GL accepts the shader.
+- `sampler2DArray` has no default precision in GLSL ES 3.00: the shader states one,
+  in the declaration (`uniform mediump sampler2DArray u_layers;`) or once for the
+  declarations after it (`precision mediump sampler2DArray;`). Without either the
+  WebGL compile fails, while desktop GL accepts the shader.
 
 ## Fragment output and blending
 
