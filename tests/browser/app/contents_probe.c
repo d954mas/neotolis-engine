@@ -132,7 +132,7 @@ static void add_sampled(scene_t *s, nt_texture_format_t format, uint16_t width, 
 
 static void scene_make(scene_t *s) {
     const nt_gfx_gpu_caps_t *caps = nt_gfx_gpu_caps();
-    add_sampled(s, NT_TEXTURE_FORMAT_RGBA8, 4, 4, 3, false);
+    add_sampled(s, NT_TEXTURE_FORMAT_RGBA8, 8, 2, 4, false);
     add_sampled(s, NT_TEXTURE_FORMAT_RGB8, 3, 3, 1, false);
     add_sampled(s, NT_TEXTURE_FORMAT_RG8, 3, 3, 1, false);
     add_sampled(s, NT_TEXTURE_FORMAT_R8, 3, 3, 1, false);

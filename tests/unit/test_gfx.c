@@ -1936,8 +1936,8 @@ void test_gfx_empty_chain_takes_writes_inside_each_level(void) {
 
     EXPECT_ASSERT(nt_gfx_update_texture(tex, 5, 0, 0, 1, 1, texels)); /* past the chain */
     EXPECT_ASSERT(nt_gfx_update_texture(tex, 1, 7, 0, 2, 1, texels)); /* level 1 is 8 wide */
-    EXPECT_ASSERT(nt_gfx_update_texture(tex, 2, 0, 0, 4, 2, texels)); /* the height clamps at 1 from level 2 on */
-    EXPECT_ASSERT(nt_gfx_update_texture(tex, 4, 1, 0, 1, 1, texels)); /* the tail is 1x1 */
+    EXPECT_ASSERT(nt_gfx_update_texture(tex, 2, 0, 0, 4, 2, texels)); /* level 2 is 4x1 */
+    EXPECT_ASSERT(nt_gfx_update_texture(tex, 4, 0, 1, 1, 1, texels)); /* the tail is 1x1: the height stops at 1 */
     TEST_ASSERT_EQUAL_UINT32(6, nt_gfx_fake_update_texture_count());
     nt_gfx_destroy_texture(tex);
 }
@@ -1973,6 +1973,13 @@ void test_gfx_make_texture_rejects_bad_level_counts_before_allocation(void) {
         .width = 4,
         .height = 4,
         .format = NT_TEXTURE_FORMAT_BC7_RGBA,
+    }));
+    /* gen_mipmaps has nothing to build a chain from. */
+    EXPECT_ASSERT(nt_gfx_make_texture(&(nt_texture_desc_t){
+        .width = 16,
+        .height = 16,
+        .format = NT_TEXTURE_FORMAT_RGBA8,
+        .gen_mipmaps = true,
     }));
     EXPECT_ASSERT(nt_gfx_make_texture(&(nt_texture_desc_t){
         .width = 16,

@@ -534,7 +534,7 @@ static void test_every_shape_round_trips(void) {
 
 /* Writers fill the fields their records print: a recorded frame formats (no byte outside a record's fields), and
  * the unpacked sampler, the texture and buffer requests, a texture write's level and a signed rectangle hold the
- * values passed and come back from the text. */
+ * values passed. */
 static void test_writers_fill_their_fields(void) {
     nt_gfx_capture_request();
     nt_gfx_end_frame();
@@ -552,7 +552,7 @@ static void test_writers_fill_their_fields(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     const nt_gfx_capture_view_t view = nt_gfx_capture_read();
-    assert_records_round_trip(&view);
+    free(format_all(&view));
     uint32_t seen = 0;
     for (uint32_t i = 0; i < view.count; i++) {
         const nt_gfx_event_t *e = &view.events[i];
