@@ -2306,7 +2306,7 @@ static uint32_t fill_rgb9e5_blob(uint8_t *blob, uint32_t w, uint32_t h, uint16_t
 
 /* 3x2 RGB9E5 with its full chain: 3x2 then 1x1, 24 + 4 bytes. */
 void test_activate_texture_raw_chain_uploads_every_level(void) {
-    _Alignas(NtTextureAssetHeader) uint8_t blob[RGB9E5_BLOB_BYTES];
+    _Alignas(uint32_t) uint8_t blob[RGB9E5_BLOB_BYTES]; /* the packed header type asks for 1 byte */
     uint32_t handle = nt_gfx_activate_texture(blob, fill_rgb9e5_blob(blob, 3, 2, 2, 24 + 4));
     TEST_ASSERT_NOT_EQUAL_UINT32(0, handle);
     const nt_texture_desc_t desc = nt_gfx_fake_last_texture_desc();
