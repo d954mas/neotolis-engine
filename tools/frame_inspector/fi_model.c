@@ -1100,7 +1100,6 @@ static void learn_definition(gl_owners_t *o, const nt_gfx_event_t *e, const nt_g
     }
 }
 
-/* Names a create call returns (render architecture, "Capture text"). */
 /* The framebuffer a later backend definition of record i's operation names as a render target's own; 0 when the
  * frame holds none (a failed create, or a capture that ended first). */
 static uint32_t defined_target_framebuffer(const fi_frame_t *fr, uint32_t i) {
@@ -1121,6 +1120,7 @@ static bool target_create_other_framebuffer(const fi_frame_t *fr, uint32_t i, ui
     return own != name;
 }
 
+/* Names a create call returns (render architecture, "Capture text"). */
 static gl_owner_t created_owner(const fi_frame_t *fr, uint32_t i, uint8_t gl, uint32_t name) {
     const nt_gfx_event_t *ev = fr->view.events;
     const uint32_t op = owner(fr, i);

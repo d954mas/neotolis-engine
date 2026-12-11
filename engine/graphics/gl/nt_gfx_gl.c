@@ -171,13 +171,10 @@ typedef struct {
 static nt_gfx_gl_readback_t *s_readbacks; /* indexed by buffer slot */
 #endif
 static GLuint s_bound_framebuffer;
-static GLbitfield s_pass_discard;
 /* Pass resolves draw into one framebuffer whose color attachment follows the destination. It is made with the
  * first multisampled-color target, so executing a frame creates no object. */
 static GLuint s_resolve_fbo;
 static uint32_t s_resolve_slot; /* texture slot attached to s_resolve_fbo, 0 = none */
-static uint32_t s_pass_resolve; /* texture slot the open pass resolves into, 0 = none */
-static uint16_t s_pass_width, s_pass_height;
 
 static nt_gfx_desc_t s_init_desc; /* resolved desc: defaults applied, used everywhere */
 
@@ -461,10 +458,8 @@ static void nt_gfx_gl_cache_ground_state(void) {
     nt_gl_clear_depth(1.0F);
 
     s_bound_framebuffer = 0;
-    s_pass_discard = 0;
     s_resolve_fbo = 0;
     s_resolve_slot = 0;
-    s_pass_resolve = 0;
     s_gl_cache.vao = 0;
     s_gl_cache.array_buffer = 0;
     memset(s_gl_cache.uniform_ranges, 0, sizeof(s_gl_cache.uniform_ranges));
@@ -1019,7 +1014,7 @@ static void invalidate_attachments(GLenum target, GLbitfield mask) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint32_t resolve_backend, uint16_t width, uint16_t height) {
+void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint16_t width, uint16_t height) {
     NT_ASSERT(desc != NULL);
     GLuint fbo = 0;
     if (render_target_backend != 0) {
@@ -1031,11 +1026,6 @@ void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_targe
         s_bound_framebuffer = fbo;
     }
     gl_set_viewport(0, 0, (int)width, (int)height);
-    /* Stencil has no pass API; it shares the depth lifetime so a packed depth-stencil buffer is dropped whole. */
-    s_pass_discard = (desc->discard_color ? GL_COLOR_BUFFER_BIT : 0U) | (desc->discard_depth ? GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT : 0U);
-    s_pass_resolve = resolve_backend;
-    s_pass_width = width;
-    s_pass_height = height;
     GLbitfield clear = 0;
     if (!desc->load_color) {
         clear |= GL_COLOR_BUFFER_BIT;
@@ -1062,26 +1052,26 @@ void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_targe
 }
 
 /* The source stays bound for READ. A whole-rect blit followed at once by the invalidate of the read framebuffer is the
- * pattern ANGLE's Vulkan backend turns into a render-pass resolve, so the multisampled data is never stored. */
-static void resolve_pass_color(void) {
-    NT_ASSERT(s_resolve_fbo != 0 && s_textures[s_pass_resolve].gl != 0 && "end_pass: resolve without its framebuffer or destination");
+ * pattern ANGLE's Vulkan backend turns into a render-pass resolve, so a pass that discards its color never stores
+ * the multisampled data. */
+static void resolve_pass_color(uint32_t slot, uint16_t width, uint16_t height) {
+    NT_ASSERT(s_resolve_fbo != 0 && s_textures[slot].gl != 0 && "end_pass: resolve without its framebuffer or destination");
     NT_GL(glBindFramebuffer, GL_DRAW_FRAMEBUFFER, s_resolve_fbo);
-    if (s_resolve_slot != s_pass_resolve) {
-        NT_GL(glFramebufferTexture2D, GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_textures[s_pass_resolve].gl, 0);
-        s_resolve_slot = s_pass_resolve;
+    if (s_resolve_slot != slot) {
+        NT_GL(glFramebufferTexture2D, GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_textures[slot].gl, 0);
+        s_resolve_slot = slot;
     }
-    NT_GL(glBlitFramebuffer, 0, 0, (GLint)s_pass_width, (GLint)s_pass_height, 0, 0, (GLint)s_pass_width, (GLint)s_pass_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    NT_GL(glBlitFramebuffer, 0, 0, (GLint)width, (GLint)height, 0, 0, (GLint)width, (GLint)height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 }
 
-void nt_gfx_backend_end_pass(void) {
+void nt_gfx_backend_end_pass(const nt_pass_desc_t *desc, uint32_t resolve_backend, uint16_t width, uint16_t height) {
     GLenum target = GL_FRAMEBUFFER;
-    if (s_pass_resolve != 0) {
-        resolve_pass_color();
+    if (resolve_backend != 0) {
+        resolve_pass_color(resolve_backend, width, height);
         target = GL_READ_FRAMEBUFFER;
-        s_pass_resolve = 0;
     }
-    invalidate_attachments(target, s_pass_discard);
-    s_pass_discard = 0;
+    /* Stencil has no pass API; it shares the depth lifetime so a packed depth-stencil buffer is dropped whole. */
+    invalidate_attachments(target, (desc->discard_color ? GL_COLOR_BUFFER_BIT : 0U) | (desc->discard_depth ? GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT : 0U));
     if (s_bound_framebuffer != 0) {
         NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, 0);
         s_bound_framebuffer = 0;

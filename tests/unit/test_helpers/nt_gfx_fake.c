@@ -385,10 +385,9 @@ bool nt_gfx_backend_query_context_lost(void) { return s_fake_context_lost; }
 
 void nt_gfx_backend_check_timer_disjoint(void) {}
 
-void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint32_t resolve_backend, uint16_t width, uint16_t height) {
+void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint16_t width, uint16_t height) {
     s_fake_last_pass_desc = *desc;
     s_fake_last_pass_target = render_target_backend;
-    s_fake_last_pass_resolve = resolve_backend;
     s_fake_last_pass_width = width;
     s_fake_last_pass_height = height;
     if (s_fake_pass_target_count < NT_GFX_FAKE_HISTORY_CAPACITY) {
@@ -396,7 +395,12 @@ void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_targe
     }
 }
 
-void nt_gfx_backend_end_pass(void) {}
+void nt_gfx_backend_end_pass(const nt_pass_desc_t *desc, uint32_t resolve_backend, uint16_t width, uint16_t height) {
+    (void)desc;
+    (void)width;
+    (void)height;
+    s_fake_last_pass_resolve = resolve_backend;
+}
 
 void nt_gfx_backend_clear(const nt_clear_desc_t *desc) { s_fake_last_clear_desc = *desc; }
 

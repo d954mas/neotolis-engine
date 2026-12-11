@@ -1349,7 +1349,7 @@ static uint32_t read_source_slot(nt_render_target_t src, int x, int y, int w, in
     NT_ASSERT(s_gfx.render_target_metas[rt_slot].attachments[NT_GFX_RT_COLOR].id != 0 && render_target_attachment_meta(rt_slot, NT_GFX_RT_COLOR)->format == NT_TEXTURE_FORMAT_RGBA8 &&
               "read_pixels: the source needs an RGBA8 color attachment");
     /* GL reads no multisampled framebuffer; read the texture its pass resolved into. */
-    NT_ASSERT(render_target_attachment_meta(rt_slot, NT_GFX_RT_COLOR)->samples == 1 && "read_pixels: the source is multisampled -- read its resolve target");
+    NT_ASSERT(render_target_attachment_meta(rt_slot, NT_GFX_RT_COLOR)->samples == 1 && "read_pixels: the source is multisampled -- read a target over its resolve texture");
     /* w and h are positive here; 64-bit sums cannot overflow. */
     NT_ASSERT(x >= 0 && y >= 0 && (int64_t)x + w <= render_target_size_meta(rt_slot)->width && (int64_t)y + h <= render_target_size_meta(rt_slot)->height &&
               "read_pixels: rect outside the render target");

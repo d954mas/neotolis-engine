@@ -951,7 +951,7 @@ static void test_msaa_storage_is_never_sampled_updated_or_read(void) {
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "takes pixels only from passes"));
     nt_gfx_end_frame();
     NT_TEST_EXPECT_ASSERT(nt_gfx_read_pixels(rt, 0, 0, 1, 1, pixel, sizeof(pixel)));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read its resolve target"));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read a target over its resolve texture"));
     nt_gfx_begin_frame(0, 0);
 }
 
@@ -969,7 +969,7 @@ static void test_every_pass_ends_with_scissor_off(void) {
     TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
 }
 
-/* A loss frees the target; the resolve texture is a husk like the attachments, and a pass on it asserts. */
+/* A loss leaves the resolve texture a husk, like an attachment; a pass that resolves into it asserts. */
 static void test_resolve_texture_husk_asserts_after_restore(void) {
     const nt_texture_t resolved = make_color();
     lose_context();

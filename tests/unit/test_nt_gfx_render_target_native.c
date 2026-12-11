@@ -2233,39 +2233,42 @@ static void test_block_binding_invariant_records_its_phase(void) {
                                   "Lighting=0x10");
 }
 
+/* Depth of the first pixel in thousandths, read outside any pass. */
+static uint32_t depth_milli(GLint fbo) {
+    float depth = 0.0F;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)fbo);
+    glReadPixels(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
+    return (uint32_t)((depth * 1000.0F) + 0.5F);
+}
+
 static void test_pass_load_preserves_color_and_depth_independently(void) {
     test_target_t target = make_test_target(2, 1, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH24);
     const uint8_t colors[8] = {17, 43, 89, 255, 211, 127, 31, 255};
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_depth = 0.25F});
+    glad_glInvalidateFramebuffer = record_invalidate; /* the color discard names the target's framebuffer */
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_depth = 0.25F, .discard_color = true});
     nt_gfx_end_pass();
     nt_gfx_frame_execute();
+    const GLint fbo = s_invalidated_fbo;
+    TEST_ASSERT_NOT_EQUAL(0, fbo);
     nt_gfx_update_texture(target.color, (nt_texture_rect_t){.w = 2, .h = 1}, colors);
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {1, 0, 0, 1}, .clear_depth = 0.75F, .load_color = true, .load_depth = true});
-    nt_gfx_frame_execute();
-    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
-    float depth = 0.0F;
-    glReadPixels(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
-    TEST_ASSERT_UINT32_WITHIN(1, 250, (uint32_t)((depth * 1000.0F) + 0.5F));
     uint8_t pixels[8] = {0};
     read_after_frame(target.target, 2, 1, pixels, sizeof(pixels));
     TEST_ASSERT_EQUAL_UINT8_ARRAY(colors, pixels, sizeof(colors));
+    TEST_ASSERT_UINT32_WITHIN(1, 250, depth_milli(fbo));
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_depth = 0.75F, .load_color = true});
-    nt_gfx_frame_execute();
-    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
-    glReadPixels(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
-    TEST_ASSERT_UINT32_WITHIN(1, 750, (uint32_t)((depth * 1000.0F) + 0.5F));
     read_after_frame(target.target, 2, 1, pixels, sizeof(pixels));
     TEST_ASSERT_EQUAL_UINT8_ARRAY(colors, pixels, sizeof(colors));
+    TEST_ASSERT_UINT32_WITHIN(1, 750, depth_milli(fbo));
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {1, 0, 0, 1}, .load_depth = true});
-    nt_gfx_frame_execute();
-    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
-    glReadPixels(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
-    TEST_ASSERT_UINT32_WITHIN(1, 750, (uint32_t)((depth * 1000.0F) + 0.5F));
     read_after_frame(target.target, 2, 1, pixels, sizeof(pixels));
     assert_rgba(pixels, 2, 255, 0, 0, 255);
+    TEST_ASSERT_UINT32_WITHIN(1, 750, depth_milli(fbo));
     destroy_test_target(&target);
 }
 
@@ -2369,9 +2372,7 @@ static void test_pass_discard_maps_attachments_and_finishes_before_unbind(void) 
     glad_glInvalidateFramebuffer = record_invalidate;
     nt_pass_desc_t pass = {.target = target.target, .load_depth = true, .discard_depth = true};
     nt_gfx_begin_pass(&pass);
-    nt_gfx_frame_execute();
-    TEST_ASSERT_EQUAL_UINT32(0, s_invalidate_count);
-    pass.discard_depth = false;
+    pass.discard_depth = false; /* begin_pass copies the descriptor */
     nt_gfx_end_pass();
     nt_gfx_frame_execute();
     TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());

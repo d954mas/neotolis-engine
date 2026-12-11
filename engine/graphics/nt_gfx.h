@@ -494,8 +494,8 @@ typedef struct {
     /* Contents are undefined after end_pass; texture handles stay valid.
      * discard_depth also discards stencil; discard_color requires a render target. */
     bool discard_color, discard_depth;
-    /* Where the multisampled color goes: at end_pass, before the discards, its samples are averaged
-     * into this ordinary texture (single-sampled, 2D, one level, the color's size and format), which
+    /* Where the multisampled color goes: at end_pass, before the discards, its samples are resolved
+     * (usually averaged) into this ordinary texture (single-sampled, 2D, one level, the color's size and format), which
      * later passes sample. INVALID = no resolve; depth never resolves. Sampling it inside this pass asserts. */
     nt_texture_t resolve_texture;
 } nt_pass_desc_t;
@@ -1295,7 +1295,8 @@ void nt_gfx_draw_indexed_instanced(uint32_t first_index, uint32_t num_indices, u
  * nt_gfx_end_frame and the next nt_gfx_begin_frame (the window: before the swap). (x, y) is the
  * rect's bottom-left corner, as in GL; `out` is rgba8 (row pitch w*4), TOP-LEFT origin (y-flipped
  * once here), straight alpha. The rect fits in the source (the window: the size the frame began with);
- * a render target needs an RGBA8 color attachment;
+ * a render target needs a single-sampled RGBA8 color attachment (a multisampled one is read through
+ * a target over the texture its pass resolved into);
  * after a pass that discarded its color the content is undefined. w<=0 || h<=0 and
  * w*h*4 > out_cap assert; returns false on a lost context. */
 bool nt_gfx_read_pixels(nt_render_target_t src, int x, int y, int w, int h, uint8_t *out, uint32_t out_cap);
@@ -1449,7 +1450,7 @@ void nt_gfx_test_scissor_rect(int out[4]);
 /* Read back the cached viewport rect [x, y, w, h] from the last
  * nt_gfx_set_viewport call. Out-param must be a 4-element int array. */
 void nt_gfx_test_viewport_rect(int out[4]);
-/* The scissor-enable mirror: false after begin_pass and after context restore. */
+/* The scissor-enable mirror: false after end_pass on a live context and after context restore. */
 bool nt_gfx_test_scissor_enabled(void);
 #endif
 // #endregion

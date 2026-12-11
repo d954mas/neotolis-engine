@@ -398,7 +398,8 @@ The size limit is `gpu_caps.max_texture_size`, as for every texture. Memory is
 width × height × samples × bytes per texel for each attachment, and creation does
 not poll allocation errors, so a game also picks the count by its memory budget.
 Native GL without `GL_ARB_internalformat_query` (core in GL 4.2) cannot report exact
-counts and reports `sample_counts = 1`.
+counts and reports `sample_counts = 1` and `sample_counts_rgba16f = 1` (0 without
+`has_float_render_target`).
 
 `level_count` is the number of mip levels the descriptor declares. `0` and `1` both
 mean base level only, `0` being the zero-init spelling. `N > 1` means levels `0..N-1`;
@@ -559,8 +560,8 @@ attachment textures, as a vertex input borrows its buffers.
 `nt_gfx_make_render_target` reads the descriptor only during the call; the
 caller destroys the result with `nt_gfx_destroy_render_target`, which leaves the
 textures alive. The caller creates each attachment texture with
-`nt_gfx_make_texture`, typically with NULL data (a texture with pixels is
-accepted), and destroys it itself. Destroying a texture
+`nt_gfx_make_texture`, typically with NULL data (a single-sampled texture with
+pixels is accepted), and destroys it itself. Destroying a texture
 destroys every render target that borrows it, so one depth texture can serve
 several targets and no target outlives its storage. Destroying an invalid or
 stale target handle is a no-op, as for vertex inputs.
@@ -667,7 +668,9 @@ upload VAO with a live context asserts.
 `nt_gfx_begin_pass` asserts on invalid sequencing (a nested pass or a pass
 outside `nt_gfx_begin_frame`..`nt_gfx_end_frame`, also on a lost context), on discarding
 the default framebuffer color or resolving it, and, on a live context, on an invalid or stale
-target (a loss frees every target).
+target (a loss frees every target). Callers check `nt_gfx_render_target_valid` before a pass on a target
+that a loss or a cascade may have freed; there is no non-asserting pass-begin
+variant.
 
 `nt_pass_desc_t.resolve_texture` names a texture the pass's multisampled color resolves into
 at `nt_gfx_end_pass`, before the pass's discards apply, as WebGPU's `resolveTarget`
@@ -677,9 +680,7 @@ color's size and format. Depth never resolves, and there is no resolve into the
 default framebuffer: the game draws the resolved texture. Sampling the resolve texture
 inside its pass asserts; from the next pass on it is an ordinary texture. A
 multisampled target may also end a pass without a resolve and keep its contents for
-a later `load_color` pass that resolves. Callers check `nt_gfx_render_target_valid` before a pass on a target
-that a loss or a cascade may have freed; there is no non-asserting pass-begin
-variant.
+a later `load_color` pass that resolves.
 
 Draw-state calls require an open pass. `nt_gfx_set_scissor`, `nt_gfx_set_scissor_enabled`,
 `nt_gfx_set_viewport`, `nt_gfx_bind_uniform_block` and

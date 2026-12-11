@@ -185,7 +185,7 @@ A mirror lives exactly as long as the contract keeps its state:
   and the viewport live for one pass: `begin_pass`
   discards them, so the first bind of each in a pass records;
 - the scissor rectangle carries over passes and frames; a context loss clears it;
-- scissor enable is reset to off by `end_pass`.
+- scissor enable is reset to off by `end_pass` on a live context and by a context restore.
 
 `nt_gfx_apply_texture_bindings` validates the whole set on every call (a WebGPU
 backend bakes sets instead) and records a unit bind only when that unit's
@@ -784,7 +784,7 @@ pass or after `nt_gfx_end_frame` (the frame rule); `nt_gfx_read_pixels` runs aft
 ### Readback
 
 `nt_gfx_read_pixels` copies a rect of the window or of a single-sampled RGBA8 render target
-into caller memory after `nt_gfx_end_frame`, before the swap; a multisampled source asserts (read the texture its pass resolved into). It waits until the
+into caller memory after `nt_gfx_end_frame`, before the swap; a multisampled source asserts (read a target whose color is the texture its pass resolved into). It waits until the
 GPU has finished the frame.
 
 Native builds can also read without waiting. WebGL has no buffer mapping, so the
@@ -905,8 +905,8 @@ comparison sampler for a shadow lookup.
 
 `RGBA16F` is the HDR color path: it carries values above 1.0, so a tone-mapping
 or bright-pass stage has headroom instead of a buffer already clamped at write
-time. It stays filterable in WebGL 2 core, so `LINEAR` on the color attachment
-remains valid. `RGBA32F` is not supported for render targets — it additionally
+time. It stays filterable in WebGL 2 core, so `LINEAR` on a single-sampled color
+attachment or a resolve texture remains valid. `RGBA32F` is not supported for render targets — it additionally
 needs `OES_texture_float_linear` to be filtered and `EXT_float_blend` to be
 blended into, and both are absent on roughly half of iOS devices.
 
@@ -1003,10 +1003,11 @@ has no multisampled textures. The resolve is `glBlitFramebuffer` of the whole im
 into one backend-owned framebuffer whose color attachment follows the destination;
 that framebuffer is made with the first multisampled-color target, so executing a
 frame creates no object. The blit obeys the scissor test, which every pass ends
-with off. The invalidate of the source follows the blit
-directly: ANGLE's Vulkan backend (Chrome on Android) turns a whole-image blit
-followed by an invalidate of the read framebuffer into a render-pass resolve, so the
-multisampled image is never stored. Elsewhere in WebGL the multisampled image is
+with off. The pass's discards invalidate the source directly after the blit: ANGLE's
+Vulkan backend (Chrome on Android) turns a whole-image blit followed by an invalidate
+of the read framebuffer into a render-pass resolve, so a pass with `discard_color`
+never stores the multisampled image. A pass that keeps its color for a later
+`load_color` pass stores it. Elsewhere in WebGL the multisampled image is
 stored and read back by the blit, which costs memory bandwidth on tiled mobile GPUs;
 measure on the device before enabling it there.
 
@@ -1450,10 +1451,10 @@ record at stream start, so a document says what it holds and what it lacks.
 
 - **Stream start** opens the execution range, before `end_frame` uploads frame storage: every
   other immediate write issued before `end_frame` (creates, `update_buffer`, `update_texture`) precedes it, and after it only
-  the frame storage buffers (recorded from staging, below) and pass attachments change. The window
+  the frame storage buffers (recorded from staging, below), pass attachments and pass resolve textures change. The window
   color it reads is what a loading window pass finds, which presentation does not preserve. The set is marked while the frame records: the active
   entries of every texture set, the vertex and index buffers of every bound vertex input, instance
-  buffers, the attachments of every pass target and the window color of every window pass. The
+  buffers, the attachments of every pass target, the resolve texture of every pass and the window color of every window pass. The
   frame's first access decides: a pass clears whole each attachment it does not load
   (`load_color` or `load_depth` false), so an attachment the frame first accesses that way is
   `SKIPPED_CLEARED`; anything else is read.
@@ -1497,7 +1498,8 @@ record at stream start, so a document says what it holds and what it lacks.
 - **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
   not read again; each run starts empty. `update_texture` and `update_buffer` invalidate it; so
   does every executed pass for its attachments and its resolve texture, until a later successful read renews them: that
-  pass's own end read when it does not discard, or a later frame's stream-start read. A context loss needs no reset: its objects are husks, which no stream reads; a texture
+  pass's own end read (of an attachment it does not discard, and always of its resolve texture), or a later frame's
+  stream-start read. A context loss needs no reset: its objects are husks, which no stream reads; a texture
   made in a freed slot is another handle. Pass ends
   always read the device. The payload stores equal bytes once, so a static scene stores each pass
   result once.
@@ -1759,11 +1761,13 @@ resolved in one forward pass: slots and GL names are reused within a frame, so o
 misname earlier rows. A frontend definition gives its object a slot or, for a shader or sampler, a GL name; a
 backend definition (`DEFINITION STATE`) gives a slot's GL name, and inside an operation on an object of the slot's
 kind the slot is that object's before its frontend definition follows (nobody's when that create failed); the snapshot's definitions hold from its
-first record, as it describes one moment. A create call's names belong to its operation's object when that object
-has the names' GL kind, else to the object a later definition of the same operation gives them (a lazy sampler
-re-creation), else a vertex array a context restore makes is the upload VAO, a framebuffer a render-target create
-makes that the target's backend definition does not name is the resolve framebuffer (Multisampled targets), and a
-framebuffer a `CONTENT` read makes is a content read (Resource contents). The backend snapshot's `upload_vertex_array`
+first record, as it describes one moment. A framebuffer a render-target create makes
+that the target's backend definition does not name is the resolve FBO (Multisampled targets); without that definition
+(the capture ended first) both framebuffers read as numbers. Any other name a create call makes belongs to its
+operation's object when that object has the name's GL kind (multisampled texture storage has the renderbuffer kind),
+else to the object a later definition of the same operation gives it (a lazy sampler re-creation), else a vertex
+array a context restore makes is the upload VAO, and a framebuffer a `CONTENT` read makes is a content read
+(Resource contents). The backend snapshot's `upload_vertex_array`
 and `resolve_framebuffer` name those two from the frame's start. GL hands out a deleted or lost name
 again only through a create call, which owns it anew, so deletes and restores end nothing. Every query name is a
 timer query. A name nothing recorded reads as its number. An object a record
