@@ -125,7 +125,7 @@ void nt_gfx_frame_execute(void) {
         switch (op) {
         case NT_GFX_CMD_BEGIN_PASS: {
             const nt_gfx_cmd_begin_pass_t *c = (const nt_gfx_cmd_begin_pass_t *)w;
-            nt_gfx_backend_begin_pass(&c->desc, c->render_target, c->width, c->height);
+            nt_gfx_backend_begin_pass(&c->desc, c->render_target, c->resolve, c->width, c->height);
             w += NT_GFX_CMD_WORDS(sizeof(*c));
 #if NT_GFX_CAPTURE_ENABLED
             pass = c;
@@ -137,9 +137,14 @@ void nt_gfx_frame_execute(void) {
             if (g_nt_gfx_capture.view.series != 0 && pass != NULL) {
                 nt_gfx_capture_pass_contents(pass); /* before the backend discards attachments */
             }
+#endif
+            nt_gfx_backend_end_pass(); /* resolve, then discard */
+#if NT_GFX_CAPTURE_ENABLED
+            if (g_nt_gfx_capture.view.series != 0 && pass != NULL) {
+                nt_gfx_capture_pass_resolve(pass);
+            }
             pass = NULL;
 #endif
-            nt_gfx_backend_end_pass();
             break;
         case NT_GFX_CMD_CLEAR:
             nt_gfx_backend_clear((const nt_clear_desc_t *)w);

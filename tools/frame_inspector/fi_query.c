@@ -88,6 +88,7 @@ static const struct {
     {0x8037U, "GL_POLYGON_OFFSET_FILL"},
     {0x8051U, "GL_RGB8"},
     {0x8058U, "GL_RGBA8"},
+    {0x80A9U, "GL_SAMPLES"},
     {0x80E1U, "GL_BGRA"},
     {0x812FU, "GL_CLAMP_TO_EDGE"},
     {0x813CU, "GL_TEXTURE_BASE_LEVEL"},
@@ -142,6 +143,7 @@ static const struct {
     {0x8D00U, "GL_DEPTH_ATTACHMENT"},
     {0x8D20U, "GL_STENCIL_ATTACHMENT"},
     {0x8D40U, "GL_FRAMEBUFFER"},
+    {0x8D41U, "GL_RENDERBUFFER"},
     {0x8D99U, "GL_RGBA_INTEGER"},
     {0x8E8CU, "GL_COMPRESSED_RGBA_BPTC_UNORM"},
     {0x8E8DU, "GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM"},
@@ -338,6 +340,7 @@ static void gl_name_text(const fi_frame_t *fr, const nt_gfx_event_t *e, size_t a
     role = ref.owner == FI_GL_UPLOAD_VAO ? "upload VAO" : role;
     role = ref.owner == FI_GL_TIMER_QUERY ? "timer query" : role;
     role = ref.owner == FI_GL_CONTENT_READ ? "content read" : role;
+    role = ref.owner == FI_GL_RESOLVE_FBO ? "resolve FBO" : role;
     char alias[FI_ALIAS_LEN];
     if (ref.owner == FI_GL_OBJECT && !(ref.kind == e->object_kind && ref.object == e->object)) {
         fi_alias_text(fr, ref.kind, ref.object, alias, sizeof(alias));

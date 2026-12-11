@@ -63,7 +63,7 @@ static char *record(void (*body)(void), size_t *len) {
 static const fi_frame_t *load(fi_file_t *file, char *text, size_t len) {
     fi_file_load(file, "test", text, len);
     TEST_ASSERT_EQUAL_UINT32(1, file->frame_count);
-    TEST_ASSERT_NULL(file->frames[0].error);
+    TEST_ASSERT_NULL_MESSAGE(file->frames[0].error, file->frames[0].error);
     return &file->frames[0];
 }
 
@@ -1846,6 +1846,36 @@ static void test_gl_names_follow_their_objects(void) {
     TEST_ASSERT_EQUAL_UINT32(sizeof(k_b) / sizeof(k_b[0]), n);
 }
 
+/* Multisampled storage is a renderbuffer: GL texture name 7 and renderbuffer name 7 are two objects, and its bytes count
+ * every sample. */
+static void test_renderbuffer_names_are_their_own_namespace(void) {
+    enum { GL_TEXTURE_2D = 0x0DE1, GL_RENDERBUFFER = 0x8D41 };
+    nt_gfx_event_t ev[7];
+    memset(ev, 0, sizeof(ev));
+    for (uint32_t i = 0; i < 2; i++) {
+        nt_gfx_event_t *definition = &ev[(size_t)i * 2U];
+        definition[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_DEFINITION, .operation = NT_GFX_OP_CREATE, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 0x10001 + i};
+        definition[0].data.texture.slot = 1 + i;
+        definition[0].data.texture.width = 4;
+        definition[0].data.texture.height = 4;
+        definition[0].data.texture.format = NT_TEXTURE_FORMAT_RGBA8;
+        definition[1] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_DEFINITION, .operation = NT_GFX_OP_STATE, .detail = NT_GFX_OBJECT_TEXTURE};
+        definition[1].data.backend_resource.slot = 1 + i;
+    }
+    ev[1].data.backend_resource.gl_name = 7;
+    ev[2].data.texture.samples = 4;
+    ev[3].data.backend_resource.renderbuffer = 7;
+    ev[4] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_SEGMENT_POLL, .result = NT_GFX_RESULT_ACCEPTED};
+    ev[5] = gl_call(4, NT_GFX_GL_glBindTexture, GL_TEXTURE_2D, 7);
+    ev[6] = gl_call(4, NT_GFX_GL_glBindRenderbuffer, GL_RENDERBUFFER, 7);
+    const fi_frame_t *fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 7});
+    TEST_ASSERT_TRUE(fi_matches(fr, 5, (fi_query_t){.kind = FI_Q_OBJECT, .a = 0x10001, .b = NT_GFX_OBJECT_TEXTURE}));
+    TEST_ASSERT_FALSE(fi_matches(fr, 5, (fi_query_t){.kind = FI_Q_OBJECT, .a = 0x10002, .b = NT_GFX_OBJECT_TEXTURE}));
+    TEST_ASSERT_TRUE(fi_matches(fr, 6, (fi_query_t){.kind = FI_Q_OBJECT, .a = 0x10002, .b = NT_GFX_OBJECT_TEXTURE}));
+    TEST_ASSERT_FALSE(fi_matches(fr, 6, (fi_query_t){.kind = FI_Q_OBJECT, .a = 0x10001, .b = NT_GFX_OBJECT_TEXTURE}));
+    TEST_ASSERT_EQUAL_UINT64((4 * 4 * 4) + (4 * 4 * 4 * 4), fi_cell(fr, (fi_query_t){.kind = FI_Q_RESOURCE, .a = NT_GFX_OBJECT_TEXTURE, .b = FI_RES_LIVE}).sum);
+}
+
 /* After a context loss a sampler keeps its handle: the snapshot defines it as a husk (no GL name), and its first
  * texture set re-creates it lazily, in the pipeline's operation, before its new definition names the GL name. */
 static void test_a_lazy_sampler_takes_its_name(void) {
@@ -1922,6 +1952,35 @@ static void test_a_restore_makes_the_upload_vao(void) {
     char row[256];
     fi_row_text(fr, 1, row, sizeof(row));
     TEST_ASSERT_EQUAL_STRING("glGenVertexArrays(1,1 upload VAO)", row);
+}
+
+/* The first multisampled target's create also makes the backend's resolve framebuffer, which no target owns; later
+ * frames learn it from the backend snapshot. */
+static void test_the_resolve_fbo_is_the_backends(void) {
+    enum { GL_DRAW_FRAMEBUFFER = 0x8CA9 };
+    nt_gfx_event_t ev[4];
+    memset(ev, 0, sizeof(ev));
+    ev[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_CREATE, .object_kind = NT_GFX_OBJECT_RENDER_TARGET, .object = 0x10001, .result = NT_GFX_RESULT_ACCEPTED};
+    ev[1] = gl_call(0, NT_GFX_GL_glGenFramebuffers, 1, 5);
+    ev[2] = gl_call(0, NT_GFX_GL_glGenFramebuffers, 1, 6);
+    ev[3] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_DEFINITION, .operation = NT_GFX_OP_STATE, .detail = NT_GFX_OBJECT_RENDER_TARGET, .link = 1};
+    ev[3].data.backend_resource.slot = 1;
+    ev[3].data.backend_resource.gl_name = 6;
+    const fi_frame_t *fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 4, .strings = "", .string_bytes = 1});
+    char row[256];
+    fi_row_text(fr, 1, row, sizeof(row));
+    TEST_ASSERT_EQUAL_STRING("glGenFramebuffers(1,5 resolve FBO)", row);
+    fi_row_text(fr, 2, row, sizeof(row));
+    TEST_ASSERT_NULL_MESSAGE(strstr(row, "resolve FBO"), row);
+    fi_file_close(&s_file);
+    memset(ev, 0, sizeof(ev));
+    ev[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_INITIAL, .operation = NT_GFX_OP_STATE, .detail = NT_GFX_INITIAL_BACKEND};
+    ev[0].data.backend_state.resolve_framebuffer = 5;
+    ev[1] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_SEGMENT_POLL, .result = NT_GFX_RESULT_ACCEPTED};
+    ev[2] = gl_call(1, NT_GFX_GL_glBindFramebuffer, GL_DRAW_FRAMEBUFFER, 5);
+    fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 3, .strings = "", .string_bytes = 1});
+    fi_row_text(fr, 2, row, sizeof(row));
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(row, "5 resolve FBO"), row);
 }
 
 /* A GL name made under a CONTENT record has the content read's role (a web texture read's own framebuffer). */
@@ -2049,6 +2108,8 @@ int main(void) {
     RUN_TEST(test_a_group_key_is_one_line);
     RUN_TEST(test_an_overflowed_frame_opens);
     RUN_TEST(test_gl_names_follow_their_objects);
+    RUN_TEST(test_renderbuffer_names_are_their_own_namespace);
+    RUN_TEST(test_the_resolve_fbo_is_the_backends);
     RUN_TEST(test_a_restore_makes_the_upload_vao);
     RUN_TEST(test_a_content_read_owns_its_framebuffer);
     RUN_TEST(test_a_lazy_sampler_takes_its_name);

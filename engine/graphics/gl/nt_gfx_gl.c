@@ -142,8 +142,9 @@ typedef struct {
 } nt_gfx_gl_instance_layout_t;
 
 typedef struct {
-    GLuint gl;    /* 0 = free slot */
-    uint8_t type; /* nt_texture_type_t: a name keeps the GL target of its first bind */
+    GLuint gl;         /* 0 = free slot */
+    uint8_t type;      /* nt_texture_type_t: a name keeps the GL target of its first bind */
+    bool renderbuffer; /* multisampled storage: gl is a renderbuffer name, never bound as a texture */
 } nt_gfx_gl_texture_t;
 
 /* ---- File-scope state ---- */
@@ -171,6 +172,12 @@ static nt_gfx_gl_readback_t *s_readbacks; /* indexed by buffer slot */
 #endif
 static GLuint s_bound_framebuffer;
 static GLbitfield s_pass_discard;
+/* Pass resolves draw into one framebuffer whose color attachment follows the destination. It is made with the
+ * first multisampled-color target, so executing a frame creates no object. */
+static GLuint s_resolve_fbo;
+static uint32_t s_resolve_slot; /* texture slot attached to s_resolve_fbo, 0 = none */
+static uint32_t s_pass_resolve; /* texture slot the open pass resolves into, 0 = none */
+static uint16_t s_pass_width, s_pass_height;
 
 static nt_gfx_desc_t s_init_desc; /* resolved desc: defaults applied, used everywhere */
 
@@ -261,6 +268,12 @@ static struct {
 
 // #region capture of authoritative backend mirrors
 #if NT_GFX_CAPTURE_ENABLED
+static void capture_texture_definition(uint32_t i) {
+    const nt_gfx_gl_texture_t *tex = &s_textures[i];
+    NT_GFX_RECORD(NT_GFX_EVENT_DEFINITION, NT_GFX_OP_STATE, event->detail = NT_GFX_OBJECT_TEXTURE; event->data.backend_resource.slot = i;
+                  event->data.backend_resource.gl_name = tex->renderbuffer ? 0 : tex->gl; event->data.backend_resource.renderbuffer = tex->renderbuffer ? tex->gl : 0;);
+}
+
 static void capture_program_definition(uint32_t i) {
     const nt_gfx_gl_program_t *program = &s_programs[i];
     NT_GFX_RECORD(NT_GFX_EVENT_DEFINITION, NT_GFX_OP_STATE, event->detail = NT_GFX_OBJECT_PROGRAM; event->data.backend_resource.slot = i; event->data.backend_resource.gl_name = program->program;);
@@ -299,7 +312,8 @@ static void capture_pipeline_definition(uint32_t slot) {
 void nt_gfx_backend_capture_initial_state(void) {
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_STATE, event->data.backend_state.program = s_gl_cache.program; event->data.backend_state.vertex_array = s_gl_cache.vao;
                   event->data.backend_state.framebuffer = s_bound_framebuffer; event->data.backend_state.active_texture = s_gl_cache.active_texture_unit;
-                  event->data.backend_state.upload_vertex_array = s_ebo_upload_vao; event->data.backend_state.array_buffer = s_gl_cache.array_buffer; event->detail = NT_GFX_INITIAL_BACKEND;);
+                  event->data.backend_state.upload_vertex_array = s_ebo_upload_vao; event->data.backend_state.array_buffer = s_gl_cache.array_buffer;
+                  event->data.backend_state.resolve_framebuffer = s_resolve_fbo; event->data.backend_state.resolve_texture = s_resolve_slot; event->detail = NT_GFX_INITIAL_BACKEND;);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_VIEWPORT, event->data.rect.x = s_gl_cache.viewport[0]; event->data.rect.y = s_gl_cache.viewport[1]; event->data.rect.width = s_gl_cache.viewport[2];
                   event->data.rect.height = s_gl_cache.viewport[3]);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_PASS, memcpy(event->data.pass.color, s_gl_cache.clear_color, sizeof(event->data.pass.color)); event->data.pass.depth = s_gl_cache.clear_depth;);
@@ -335,7 +349,7 @@ void nt_gfx_backend_capture_initial_state(void) {
         if (s_textures[i].gl == 0) {
             continue;
         }
-        NT_GFX_RECORD(NT_GFX_EVENT_DEFINITION, NT_GFX_OP_STATE, event->detail = NT_GFX_OBJECT_TEXTURE; event->data.backend_resource.slot = i; event->data.backend_resource.gl_name = s_textures[i].gl;);
+        capture_texture_definition(i);
     }
     for (uint32_t i = 1; i <= s_init_desc.max_vertex_inputs; i++) {
         if (s_vertex_inputs[i].vao == 0) {
@@ -448,6 +462,9 @@ static void nt_gfx_gl_cache_ground_state(void) {
 
     s_bound_framebuffer = 0;
     s_pass_discard = 0;
+    s_resolve_fbo = 0;
+    s_resolve_slot = 0;
+    s_pass_resolve = 0;
     s_gl_cache.vao = 0;
     s_gl_cache.array_buffer = 0;
     memset(s_gl_cache.uniform_ranges, 0, sizeof(s_gl_cache.uniform_ranges));
@@ -749,6 +766,11 @@ void nt_gfx_backend_shutdown(void) {
     s_render_target_gl = NULL;
 
     s_bound_framebuffer = 0;
+    if (s_resolve_fbo != 0 && !nt_gfx_gl_ctx_query_lost()) {
+        NT_GL_DELETE(glDeleteFramebuffers, 1, &s_resolve_fbo);
+    }
+    s_resolve_fbo = 0;
+    s_resolve_slot = 0;
     /* A dead context already reclaimed the name; a GL call here would run
      * without a current context on web. */
     if (s_ebo_upload_vao != 0 && !nt_gfx_gl_ctx_query_lost()) {
@@ -973,7 +995,7 @@ bool nt_gfx_backend_is_gpu_timing_supported(void) { return false; }
 // #endregion
 
 /* Attachment enums differ between the window framebuffer and user FBOs. Missing attachments are ignored by GL. */
-static void invalidate_attachments(GLbitfield mask) {
+static void invalidate_attachments(GLenum target, GLbitfield mask) {
     if (mask == 0) {
         return;
     }
@@ -993,11 +1015,11 @@ static void invalidate_attachments(GLbitfield mask) {
     if ((mask & GL_STENCIL_BUFFER_BIT) != 0) {
         attachments[count++] = s_bound_framebuffer != 0 ? GL_STENCIL_ATTACHMENT : GL_STENCIL;
     }
-    NT_GL_ATTACHMENTS(glInvalidateFramebuffer, GL_FRAMEBUFFER, count, attachments);
+    NT_GL_ATTACHMENTS(glInvalidateFramebuffer, target, count, attachments);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint16_t width, uint16_t height) {
+void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint32_t resolve_backend, uint16_t width, uint16_t height) {
     NT_ASSERT(desc != NULL);
     GLuint fbo = 0;
     if (render_target_backend != 0) {
@@ -1011,6 +1033,9 @@ void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_targe
     gl_set_viewport(0, 0, (int)width, (int)height);
     /* Stencil has no pass API; it shares the depth lifetime so a packed depth-stencil buffer is dropped whole. */
     s_pass_discard = (desc->discard_color ? GL_COLOR_BUFFER_BIT : 0U) | (desc->discard_depth ? GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT : 0U);
+    s_pass_resolve = resolve_backend;
+    s_pass_width = width;
+    s_pass_height = height;
     GLbitfield clear = 0;
     if (!desc->load_color) {
         clear |= GL_COLOR_BUFFER_BIT;
@@ -1032,12 +1057,30 @@ void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_targe
         }
     }
     if (clear != 0) {
-        NT_GL(glClear, clear); /* scissor is off: the front-end disables it before every pass */
+        NT_GL(glClear, clear); /* scissor is off: the front-end ends every pass with it off */
     }
 }
 
+/* The source stays bound for READ. A whole-rect blit followed at once by the invalidate of the read framebuffer is the
+ * pattern ANGLE's Vulkan backend turns into a render-pass resolve, so the multisampled data is never stored. */
+static void resolve_pass_color(void) {
+    NT_ASSERT(s_resolve_fbo != 0 && s_textures[s_pass_resolve].gl != 0 && "end_pass: resolve without its framebuffer or destination");
+    NT_GL(glBindFramebuffer, GL_DRAW_FRAMEBUFFER, s_resolve_fbo);
+    if (s_resolve_slot != s_pass_resolve) {
+        NT_GL(glFramebufferTexture2D, GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_textures[s_pass_resolve].gl, 0);
+        s_resolve_slot = s_pass_resolve;
+    }
+    NT_GL(glBlitFramebuffer, 0, 0, (GLint)s_pass_width, (GLint)s_pass_height, 0, 0, (GLint)s_pass_width, (GLint)s_pass_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+}
+
 void nt_gfx_backend_end_pass(void) {
-    invalidate_attachments(s_pass_discard);
+    GLenum target = GL_FRAMEBUFFER;
+    if (s_pass_resolve != 0) {
+        resolve_pass_color();
+        target = GL_READ_FRAMEBUFFER;
+        s_pass_resolve = 0;
+    }
+    invalidate_attachments(target, s_pass_discard);
     s_pass_discard = 0;
     if (s_bound_framebuffer != 0) {
         NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, 0);
@@ -1278,7 +1321,36 @@ static NT_NOINLINE uint32_t gl_limit(GLenum name) {
     return (uint32_t)value;
 }
 
+/* Bit value = count, exact counts only. WebGL accepts only GL_SAMPLES; the list is descending, so a short buffer drops
+ * only the smallest counts. A count that is not a power of two would set false bits. */
+static uint8_t gl_sample_counts(GLenum internal_format) {
+    GLint counts[16] = {0};
+    NT_GL(glGetInternalformativ, GL_RENDERBUFFER, internal_format, GL_SAMPLES, 16, counts);
+    uint8_t mask = 1;
+    for (uint32_t i = 0; i < 16; i++) {
+        const GLint c = counts[i];
+        if (c >= 2 && c <= 128 && (c & (c - 1)) == 0) {
+            mask |= (uint8_t)c;
+        }
+    }
+    return mask;
+}
+
 void nt_gfx_gl_read_limits(nt_gfx_gpu_caps_t *caps) {
+    caps->sample_counts = 1;
+    caps->sample_counts_rgba16f = caps->has_float_render_target ? 1 : 0;
+#if defined(NT_PLATFORM_WEB)
+    const bool exact = true;
+#else
+    /* GL 3.3 treats a requested count as a minimum; without the query (core in 4.2) no count is known exactly. */
+    const bool exact = glad_glGetInternalformativ != NULL;
+#endif
+    if (exact) {
+        caps->sample_counts = (uint8_t)(gl_sample_counts(GL_RGBA8) & gl_sample_counts(GL_DEPTH_COMPONENT16) & gl_sample_counts(GL_DEPTH_COMPONENT24) & gl_sample_counts(GL_DEPTH_COMPONENT32F));
+        if (caps->has_float_render_target) {
+            caps->sample_counts_rgba16f = gl_sample_counts(GL_RGBA16F);
+        }
+    }
     caps->max_texture_size = gl_limit(GL_MAX_TEXTURE_SIZE);
     caps->uniform_buffer_offset_alignment = gl_limit(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT);
     caps->max_varying_components = gl_limit(GL_MAX_VARYING_COMPONENTS);
@@ -2239,15 +2311,34 @@ static GLuint nt_gfx_gl_create_texture_name(const nt_texture_desc_t *desc) {
     return tex;
 }
 
+static GLuint nt_gfx_gl_create_renderbuffer_name(const nt_texture_desc_t *desc) {
+    GLuint rb;
+    NT_GL_GEN(glGenRenderbuffers, 1, &rb);
+    if (rb == 0) {
+        assert_name_failed_on_loss("glGenRenderbuffers", desc->label);
+        return 0;
+    }
+    NT_GL(glBindRenderbuffer, GL_RENDERBUFFER, rb);
+    NT_GL(glRenderbufferStorageMultisample, GL_RENDERBUFFER, (GLsizei)desc->samples, nt_gfx_gl_texture_format(desc->format).internal, (GLsizei)desc->width, (GLsizei)desc->height);
+    /* As for a texture: a nonzero WebGL name can survive loss, and allocation errors stay unpolled. */
+    if (nt_gfx_gl_ctx_query_lost()) {
+        NT_GL_DELETE(glDeleteRenderbuffers, 1, &rb);
+        return 0;
+    }
+    return rb;
+}
+
 bool nt_gfx_backend_create_texture(const nt_texture_desc_t *desc, uint32_t slot) {
     NT_ASSERT(slot > 0 && slot <= s_init_desc.max_textures && s_textures[slot].gl == 0 && "create_texture: the record at the frontend slot must be empty");
-    GLuint tex = nt_gfx_gl_create_texture_name(desc);
+    const bool renderbuffer = desc->samples > 1;
+    GLuint tex = renderbuffer ? nt_gfx_gl_create_renderbuffer_name(desc) : nt_gfx_gl_create_texture_name(desc);
     if (tex == 0) {
         return false;
     }
-    s_textures[slot] = (nt_gfx_gl_texture_t){.gl = tex, .type = (uint8_t)desc->type};
-
-    NT_GFX_RECORD(NT_GFX_EVENT_DEFINITION, NT_GFX_OP_STATE, event->detail = NT_GFX_OBJECT_TEXTURE; event->data.backend_resource.slot = slot; event->data.backend_resource.gl_name = tex;);
+    s_textures[slot] = (nt_gfx_gl_texture_t){.gl = tex, .type = (uint8_t)desc->type, .renderbuffer = renderbuffer};
+#if NT_GFX_CAPTURE_ENABLED
+    capture_texture_definition(slot);
+#endif
     return true;
 }
 
@@ -2281,6 +2372,18 @@ void nt_gfx_backend_update_texture(uint32_t backend_handle, nt_texture_rect_t re
 void nt_gfx_backend_destroy_texture(uint32_t backend_handle) {
     NT_ASSERT(backend_handle != 0 && backend_handle <= s_init_desc.max_textures && s_textures[backend_handle].gl != 0 && "destroy_texture: requires a live record");
     GLuint tex = s_textures[backend_handle].gl;
+    if (s_textures[backend_handle].renderbuffer) {
+        NT_GL_DELETE(glDeleteRenderbuffers, 1, &tex);
+        s_textures[backend_handle] = (nt_gfx_gl_texture_t){0};
+        return;
+    }
+    /* GL detaches a deleted texture only from the bound framebuffer; the resolve framebuffer would pin its storage. */
+    if (s_resolve_slot == backend_handle) {
+        NT_GL(glBindFramebuffer, GL_DRAW_FRAMEBUFFER, s_resolve_fbo);
+        NT_GL(glFramebufferTexture2D, GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+        NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, s_bound_framebuffer);
+        s_resolve_slot = 0;
+    }
     nt_gfx_gl_forget_texture(s_textures[backend_handle].type, tex);
     NT_GL_DELETE(glDeleteTextures, 1, &tex);
     s_textures[backend_handle] = (nt_gfx_gl_texture_t){0};
@@ -2473,6 +2576,13 @@ bool nt_gfx_backend_create_render_target(const uint32_t textures[NT_GFX_RT_ATTAC
     NT_ASSERT(slot > 0 && slot <= s_init_desc.max_render_targets && s_render_target_gl[slot] == 0);
     GLuint names[NT_GFX_RT_ATTACHMENTS];
     nt_gfx_gl_render_target_textures(textures, names);
+    if (names[NT_GFX_RT_COLOR] != 0 && s_textures[textures[NT_GFX_RT_COLOR]].renderbuffer && s_resolve_fbo == 0) {
+        NT_GL_GEN(glGenFramebuffers, 1, &s_resolve_fbo);
+        if (s_resolve_fbo == 0) {
+            assert_name_failed_on_loss("glGenFramebuffers resolve", label);
+            return false;
+        }
+    }
     GLuint restore_fbo = s_bound_framebuffer;
     GLuint fbo = 0;
     NT_GL_GEN(glGenFramebuffers, 1, &fbo);
@@ -2483,7 +2593,12 @@ bool nt_gfx_backend_create_render_target(const uint32_t textures[NT_GFX_RT_ATTAC
     NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, fbo);
     s_bound_framebuffer = fbo;
     for (int i = 0; i < NT_GFX_RT_ATTACHMENTS; i++) {
-        if (names[i] != 0) {
+        if (names[i] == 0) {
+            continue;
+        }
+        if (s_textures[textures[i]].renderbuffer) {
+            NT_GL(glFramebufferRenderbuffer, GL_FRAMEBUFFER, s_rt_attachment_points[i], GL_RENDERBUFFER, names[i]);
+        } else {
             NT_GL(glFramebufferTexture2D, GL_FRAMEBUFFER, s_rt_attachment_points[i], GL_TEXTURE_2D, names[i], 0);
         }
     }

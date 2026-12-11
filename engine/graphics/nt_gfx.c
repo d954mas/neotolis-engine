@@ -154,9 +154,11 @@ typedef struct {
     uint8_t format;    /* nt_texture_format_t */
     uint8_t mip_count; /* 1 = base only, >1 = has mip chain */
     bool live;         /* a backend object on the current context; false = free slot or husk */
+    uint8_t samples;   /* 1 = single-sampled; >1 = multisampled attachment storage */
     /* Sampler NT_SAMPLER_DEFAULT resolves to. Always non-zero for a live
-     * texture: make_texture rejects the texture when the sampler cannot be
-     * created. Survives a context loss: sampler ids stay valid across it. */
+     * single-sampled texture: make_texture rejects the texture when the sampler
+     * cannot be created. Zero for multisampled storage, which nothing samples.
+     * Survives a context loss: sampler ids stay valid across it. */
     nt_sampler_t default_sampler;
 } nt_gfx_texture_meta_t;
 
@@ -181,11 +183,13 @@ nt_gfx_device_info_t g_nt_gfx_device_info;
 const nt_gfx_device_info_t *nt_gfx_device_info(void) { return &g_nt_gfx_device_info; }
 
 static void record_caps(const nt_gfx_gpu_caps_t *caps) {
-    (void)snprintf(g_nt_gfx_device_info.caps, sizeof(g_nt_gfx_device_info.caps),
-                   "astc=%d bc7=%d etc2=%d float_rt=%d float_linear=%d parallel_compile=%d max_texture=%u ubo_align=%u vary=%u vs_uni=%u fs_uni=%u vs_ubo=%u fs_ubo=%u ubo_size=%u",
-                   (int)caps->has_astc, (int)caps->has_bc7, (int)caps->has_etc2, (int)caps->has_float_render_target, (int)caps->has_float_texture_linear, (int)caps->has_parallel_shader_compile,
-                   (unsigned)caps->max_texture_size, (unsigned)caps->uniform_buffer_offset_alignment, (unsigned)caps->max_varying_components, (unsigned)caps->max_vertex_uniform_components,
-                   (unsigned)caps->max_fragment_uniform_components, (unsigned)caps->max_vertex_uniform_blocks, (unsigned)caps->max_fragment_uniform_blocks, (unsigned)caps->max_uniform_block_size);
+    (void)snprintf(
+        g_nt_gfx_device_info.caps, sizeof(g_nt_gfx_device_info.caps),
+        "astc=%d bc7=%d etc2=%d float_rt=%d float_linear=%d parallel_compile=%d samples=%u samples_rgba16f=%u max_texture=%u ubo_align=%u vary=%u vs_uni=%u fs_uni=%u vs_ubo=%u fs_ubo=%u ubo_size=%u",
+        (int)caps->has_astc, (int)caps->has_bc7, (int)caps->has_etc2, (int)caps->has_float_render_target, (int)caps->has_float_texture_linear, (int)caps->has_parallel_shader_compile,
+        (unsigned)caps->sample_counts, (unsigned)caps->sample_counts_rgba16f, (unsigned)caps->max_texture_size, (unsigned)caps->uniform_buffer_offset_alignment, (unsigned)caps->max_varying_components,
+        (unsigned)caps->max_vertex_uniform_components, (unsigned)caps->max_fragment_uniform_components, (unsigned)caps->max_vertex_uniform_blocks, (unsigned)caps->max_fragment_uniform_blocks,
+        (unsigned)caps->max_uniform_block_size);
 }
 
 /* ---- File-scope internal state ---- */
@@ -250,6 +254,7 @@ static struct {
 
     nt_gfx_render_state_t render_state;
     uint32_t active_render_target;
+    uint32_t active_resolve;              /* full texture handle the open pass resolves into, 0 = none */
     uint16_t window_width, window_height; /* the window framebuffer size begin_frame took */
     uint32_t bound_pipeline;              /* full handle of the bound pipeline, 0 = none */
     uint32_t bound_vertex_input;          /* full handle of the bound vertex input, 0 = none */
@@ -619,6 +624,7 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
                 event->data.texture.levels = s_gfx.texture_metas[slot].mip_count;
                 event->data.texture.layers = s_gfx.texture_metas[slot].layers;
                 event->data.texture.sampler = s_gfx.texture_metas[slot].default_sampler.id;
+                event->data.texture.samples = s_gfx.texture_metas[slot].samples > 1 ? s_gfx.texture_metas[slot].samples : 0;
                 event->data.texture.label = label;
                 break;
             case NT_GFX_OBJECT_SAMPLER:
@@ -730,6 +736,10 @@ static void content_mark_pass(const nt_pass_desc_t *desc) {
             content_mark(&g_nt_gfx_capture.textures[nt_pool_slot_index(target->attachments[a].id)], clears[a]);
         }
     }
+    /* A resolve writes the whole texture and nothing reads it inside the pass. */
+    if (desc->resolve_texture.id != 0) {
+        content_mark(&g_nt_gfx_capture.textures[nt_pool_slot_index(desc->resolve_texture.id)], true);
+    }
 }
 
 /* The bytes of a texture, a buffer or (kind NONE) the window color as RGBA8 into the payload; *out holds them when
@@ -749,9 +759,10 @@ static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t 
     nt_gfx_content_status_t status = NT_GFX_CONTENT_CAPTURED;
     if (kind == NT_GFX_OBJECT_TEXTURE) {
         const nt_gfx_texture_meta_t *meta = &s_gfx.texture_metas[slot];
-        /* The backend reads 2D storage only. */
-        status = meta->type == (uint8_t)NT_TEXTURE_2D ? nt_gfx_backend_read_texture(slot, (nt_texture_format_t)meta->format, meta->width, meta->height, meta->mip_count, at, room, &bytes)
-                                                      : NT_GFX_CONTENT_UNSUPPORTED;
+        /* The backend reads single-sampled 2D storage only; GL cannot read multisampled storage. */
+        status = meta->type == (uint8_t)NT_TEXTURE_2D && meta->samples == 1
+                     ? nt_gfx_backend_read_texture(slot, (nt_texture_format_t)meta->format, meta->width, meta->height, meta->mip_count, at, room, &bytes)
+                     : NT_GFX_CONTENT_UNSUPPORTED;
     } else {
         const uint32_t width = s_gfx.window_width;
         const uint32_t height = s_gfx.window_height;
@@ -845,6 +856,18 @@ void nt_gfx_capture_pass_contents(const nt_gfx_cmd_begin_pass_t *pass) {
             if (read) {
                 content_record(NT_GFX_OBJECT_TEXTURE, id, entry, false, !discard[a]);
             }
+        }
+    }
+}
+
+/* After the backend end: the resolve wrote its texture, which no discard touches. */
+void nt_gfx_capture_pass_resolve(const nt_gfx_cmd_begin_pass_t *pass) {
+    const uint32_t id = pass->desc.resolve_texture.id;
+    if (id != 0) {
+        nt_gfx_content_entry_t *entry = &g_nt_gfx_capture.textures[nt_pool_slot_index(id)];
+        entry->cached = 0;
+        if (g_nt_gfx_capture.view.points == NT_GFX_POINTS_EVERY_PASS) {
+            content_record(NT_GFX_OBJECT_TEXTURE, id, entry, false, true);
         }
     }
 }
@@ -1075,6 +1098,17 @@ void nt_gfx_shutdown(void) {
 }
 
 const nt_gfx_gpu_caps_t *nt_gfx_gpu_caps(void) { return &g_nt_gfx.gpu_caps; }
+
+/* The gpu_caps mask of the counts a format allocates exactly; 0 for a format that is never multisampled. */
+static uint8_t texture_sample_counts(nt_texture_format_t format) {
+    if (format == NT_TEXTURE_FORMAT_RGBA16F) {
+        return g_nt_gfx.gpu_caps.sample_counts_rgba16f;
+    }
+    if (format == NT_TEXTURE_FORMAT_RGBA8 || nt_texture_format_is_depth(format)) {
+        return g_nt_gfx.gpu_caps.sample_counts;
+    }
+    return 0;
+}
 
 static bool texture_filter_uses_linear(nt_texture_filter_t filter) { return filter != NT_FILTER_NEAREST && filter != NT_FILTER_NEAREST_MIPMAP_NEAREST; }
 
@@ -1314,6 +1348,8 @@ static uint32_t read_source_slot(nt_render_target_t src, int x, int y, int w, in
     /* WebGL reads RGBA/UNSIGNED_BYTE only from a normalized fixed-point color buffer. */
     NT_ASSERT(s_gfx.render_target_metas[rt_slot].attachments[NT_GFX_RT_COLOR].id != 0 && render_target_attachment_meta(rt_slot, NT_GFX_RT_COLOR)->format == NT_TEXTURE_FORMAT_RGBA8 &&
               "read_pixels: the source needs an RGBA8 color attachment");
+    /* GL reads no multisampled framebuffer; read the texture its pass resolved into. */
+    NT_ASSERT(render_target_attachment_meta(rt_slot, NT_GFX_RT_COLOR)->samples == 1 && "read_pixels: the source is multisampled -- read its resolve target");
     /* w and h are positive here; 64-bit sums cannot overflow. */
     NT_ASSERT(x >= 0 && y >= 0 && (int64_t)x + w <= render_target_size_meta(rt_slot)->width && (int64_t)y + h <= render_target_size_meta(rt_slot)->height &&
               "read_pixels: rect outside the render target");
@@ -1411,6 +1447,7 @@ const uint8_t *nt_gfx_wait_readback(nt_buffer_t buf) {
 static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
     NT_ASSERT((s_gfx.render_state == NT_GFX_STATE_IDLE || s_gfx.render_state == NT_GFX_STATE_DRAWN) && "begin_pass: needs an open frame with no open pass");
     NT_ASSERT((desc->target.id != 0 || !desc->discard_color) && "begin_pass: discarding the window color loses the presented frame");
+    NT_ASSERT((desc->target.id != 0 || desc->resolve_texture.id == 0) && "begin_pass: only a multisampled render target resolves");
     /* Bound state is pass-scoped: the pass clear touches draw state. */
     s_gfx.bound_pipeline = 0;
     discard_texture_set();
@@ -1436,16 +1473,24 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
         width = size->width;
         height = size->height;
     }
+    uint32_t resolve_backend = 0;
+    if (desc->resolve_texture.id != 0) {
+        NT_ASSERT(s_gfx.render_target_metas[render_target_backend].attachments[NT_GFX_RT_COLOR].id != 0 && "begin_pass: a resolve needs a multisampled color attachment");
+        const nt_gfx_texture_meta_t *color = render_target_attachment_meta(render_target_backend, NT_GFX_RT_COLOR);
+        NT_ASSERT(color->samples > 1 && "begin_pass: a resolve needs a multisampled color attachment");
+        NT_ASSERT(nt_pool_valid(&s_gfx.texture_pool, desc->resolve_texture.id) && "begin_pass: invalid resolve texture");
+        resolve_backend = nt_pool_slot_index(desc->resolve_texture.id);
+        const nt_gfx_texture_meta_t *dst = &s_gfx.texture_metas[resolve_backend];
+        NT_ASSERT(dst->live && "begin_pass: resolve texture has no live backend -- recreate it after context restore");
+        NT_ASSERT(dst->samples == 1 && dst->type == (uint8_t)NT_TEXTURE_2D && dst->mip_count == 1 && "begin_pass: resolve into a single-sampled, single-level 2D texture");
+        NT_ASSERT(dst->width == color->width && dst->height == color->height && dst->format == color->format && "begin_pass: resolve texture size and format must equal the color attachment's");
+    }
 
     s_gfx.render_state = NT_GFX_STATE_PASS;
     s_gfx.active_render_target = desc->target.id;
+    s_gfx.active_resolve = desc->resolve_texture.id;
     NT_GFX_CONTENT_HOOK(content_mark_pass(desc));
-    /* Scissor is pass-scoped: every pass starts with it off. */
-    if (s_gfx.scissor_enabled) {
-        s_gfx.scissor_enabled = false;
-        nt_gfx_frame_set_scissor_enabled(false);
-    }
-    nt_gfx_frame_begin_pass(desc, render_target_backend, width, height);
+    nt_gfx_frame_begin_pass(desc, render_target_backend, resolve_backend, width, height);
     return NT_GFX_RESULT_ACCEPTED;
 }
 
@@ -1453,6 +1498,7 @@ void nt_gfx_begin_pass(const nt_pass_desc_t *desc) {
     NT_ASSERT(desc != NULL);
     NT_GFX_BEGIN_REQUEST(NT_GFX_OP_PASS, NT_GFX_OBJECT_NONE, 0, {
         event->data.pass.target = desc->target.id;
+        event->data.pass.resolve_texture = desc->resolve_texture.id;
         memcpy(event->data.pass.color, desc->clear_color, sizeof(event->data.pass.color));
         event->data.pass.depth = desc->clear_depth;
         event->data.pass.load_color = desc->load_color;
@@ -1467,7 +1513,13 @@ static nt_gfx_result_t end_pass(void) {
     /* Closes a pass also on a lost context; an END without a recorded BEGIN is a backend no-op. */
     NT_ASSERT(s_gfx.render_state == NT_GFX_STATE_PASS);
     s_gfx.render_state = NT_GFX_STATE_DRAWN;
+    /* Scissor is pass-scoped: every pass ends with it off, so a resolve blit and the next pass clear cover the whole image. */
+    if (s_gfx.scissor_enabled && !g_nt_gfx.context_lost) {
+        s_gfx.scissor_enabled = false;
+        nt_gfx_frame_set_scissor_enabled(false);
+    }
     s_gfx.active_render_target = 0;
+    s_gfx.active_resolve = 0;
     nt_gfx_frame_end_pass();
     return NT_GFX_RESULT_ACCEPTED;
 }
@@ -1911,6 +1963,10 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
                   "make_texture: BC7 base dimensions must be multiples of 4");
         NT_ASSERT(texture_compressed_format_supported(local_desc.format) && "make_texture: compressed format is not supported by this GPU -- check gpu_caps");
     }
+    /* Ahead of the depth rules: nothing samples multisampled storage, so sampler fields would only mislead. */
+    const bool default_sampler_fields =
+        local_desc.min_filter == NT_FILTER_NEAREST && local_desc.mag_filter == NT_FILTER_NEAREST && local_desc.wrap_u == NT_WRAP_CLAMP_TO_EDGE && local_desc.wrap_v == NT_WRAP_CLAMP_TO_EDGE;
+    NT_ASSERT((local_desc.samples <= 1 || default_sampler_fields) && "make_texture: multisampled storage has no sampler -- leave filters and wrap at their defaults");
     /* Ahead of the generic level rule so the depth-specific message wins. */
     if (nt_texture_format_is_depth(local_desc.format)) {
         NT_ASSERT(local_desc.data == NULL && "depth texture upload is not supported");
@@ -1950,6 +2006,13 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
     /* mag_filter: only NEAREST or LINEAR allowed */
     NT_ASSERT(local_desc.mag_filter <= NT_FILTER_LINEAR && "make_texture: mag_filter must be NEAREST or LINEAR");
     NT_ASSERT(((uintptr_t)local_desc.data & (texture_data_align(local_desc.format) - 1U)) == 0 && "make_texture: data is not aligned -- 2 bytes for RGBA16F and RG16UI, 4 for RGBA32F and RGB9E5");
+    const uint8_t samples = local_desc.samples > 1 ? local_desc.samples : 1;
+    if (samples > 1) {
+        NT_ASSERT((samples & (samples - 1U)) == 0 && "make_texture: samples must be a power of two");
+        const uint8_t counts = texture_sample_counts(local_desc.format);
+        NT_ASSERT((counts & samples) != 0 && "make_texture: samples is not in gpu_caps.sample_counts (RGBA8, DEPTH*) or sample_counts_rgba16f (RGBA16F)");
+        NT_ASSERT(local_desc.data == NULL && local_desc.level_count <= 1 && local_desc.type == NT_TEXTURE_2D && "make_texture: multisampled storage is a single-level 2D texture without data");
+    }
     // #endregion
 
     /* Pool exhaustion is a configuration error, not a backend allocation failure. */
@@ -1962,19 +2025,22 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
         return latch_loss();
     }
 
-    nt_sampler_desc_t sampler_desc = {
-        .min_filter = local_desc.min_filter,
-        .mag_filter = local_desc.mag_filter,
-        .wrap_u = local_desc.wrap_u,
-        .wrap_v = local_desc.wrap_v,
-        .label = NULL,
-    };
-    nt_sampler_t default_sampler = nt_gfx_make_sampler(&sampler_desc);
-    /* A loss the default sampler met has latched; a texture made on the dead context would be published live. */
-    if (g_nt_gfx.context_lost) {
-        nt_gfx_backend_destroy_texture(slot);
-        nt_pool_free(&s_gfx.texture_pool, id);
-        return NT_GFX_RESULT_CONTEXT_LOST;
+    nt_sampler_t default_sampler = NT_SAMPLER_INVALID;
+    if (samples == 1) {
+        nt_sampler_desc_t sampler_desc = {
+            .min_filter = local_desc.min_filter,
+            .mag_filter = local_desc.mag_filter,
+            .wrap_u = local_desc.wrap_u,
+            .wrap_v = local_desc.wrap_v,
+            .label = NULL,
+        };
+        default_sampler = nt_gfx_make_sampler(&sampler_desc);
+        /* A loss the default sampler met has latched; a texture made on the dead context would be published live. */
+        if (g_nt_gfx.context_lost) {
+            nt_gfx_backend_destroy_texture(slot);
+            nt_pool_free(&s_gfx.texture_pool, id);
+            return NT_GFX_RESULT_CONTEXT_LOST;
+        }
     }
 
     s_gfx.texture_metas[slot].live = true;
@@ -1989,6 +2055,7 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
         mip_count = nt_texture_full_chain_levels(local_desc.width, local_desc.height);
     }
     s_gfx.texture_metas[slot].mip_count = mip_count;
+    s_gfx.texture_metas[slot].samples = samples;
     s_gfx.texture_metas[slot].default_sampler = default_sampler;
 
     out->id = id;
@@ -2004,6 +2071,7 @@ nt_texture_t nt_gfx_make_texture(const nt_texture_desc_t *desc) {
         event->data.texture.format = (uint32_t)desc->format;
         event->data.texture.levels = desc->level_count;
         event->data.texture.layers = desc->layers;
+        event->data.texture.samples = desc->samples > 1 ? desc->samples : 0;
         event->data.texture.gen_mipmaps = desc->gen_mipmaps;
     });
     nt_texture_t result = {0};
@@ -2037,6 +2105,7 @@ static nt_gfx_result_t make_render_target(const nt_render_target_desc_t *desc, n
         NT_ASSERT(meta->mip_count <= 1 && "make_render_target: attachment texture must have a single level");
         NT_ASSERT(meta->type == (uint8_t)NT_TEXTURE_2D && "make_render_target: attachment must be a 2D texture");
         NT_ASSERT((size == NULL || (meta->width == size->width && meta->height == size->height)) && "make_render_target: attachment sizes differ");
+        NT_ASSERT((size == NULL || meta->samples == size->samples) && "make_render_target: attachment sample counts differ");
         size = meta;
     }
     NT_ASSERT((desc->color.id == 0 || nt_gfx_texture_format(desc->color) == NT_TEXTURE_FORMAT_RGBA8 || nt_gfx_texture_format(desc->color) == NT_TEXTURE_FORMAT_RGBA16F) &&
@@ -2482,12 +2551,13 @@ static nt_gfx_result_t resolve_sampler_backend(uint32_t texture_slot, nt_sampler
     return NT_GFX_RESULT_ACCEPTED;
 }
 
+/* The resolve texture belongs to the pass as its attachments do: WebGPU forbids sampling it there. */
 static bool texture_is_active_attachment(nt_texture_t texture) {
     if (s_gfx.active_render_target == 0) {
         return false;
     }
     const nt_gfx_render_target_meta_t *target = &s_gfx.render_target_metas[nt_pool_slot_index(s_gfx.active_render_target)];
-    return texture.id == target->attachments[NT_GFX_RT_COLOR].id || texture.id == target->attachments[NT_GFX_RT_DEPTH].id;
+    return texture.id == target->attachments[NT_GFX_RT_COLOR].id || texture.id == target->attachments[NT_GFX_RT_DEPTH].id || texture.id == s_gfx.active_resolve;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- contract asserts expand into nested handler branches
@@ -2522,9 +2592,10 @@ static nt_gfx_result_t apply_texture_bindings(const nt_gfx_texture_binding_t *bi
             NT_LOG_ERROR_ONCE("apply_texture_bindings: program=%08x sampler=%08x has no texture; register an explicit placeholder for async resources", program, bindings[i].name.value);
         }
         NT_ASSERT(nt_pool_valid(&s_gfx.texture_pool, bindings[i].texture.id) && "apply_texture_bindings: invalid texture handle");
-        NT_ASSERT(!texture_is_active_attachment(bindings[i].texture) && "apply_texture_bindings: cannot sample the active render target's attachment");
+        NT_ASSERT(!texture_is_active_attachment(bindings[i].texture) && "apply_texture_bindings: cannot sample the active render target's attachment or resolve texture");
         const uint32_t texture_slot = nt_pool_slot_index(bindings[i].texture.id);
         NT_ASSERT(s_gfx.texture_metas[texture_slot].live && "apply_texture_bindings: texture has no live backend -- recreate it after context restore");
+        NT_ASSERT(s_gfx.texture_metas[texture_slot].samples == 1 && "apply_texture_bindings: multisampled storage cannot be sampled -- bind its resolve texture");
         NT_ASSERT(s_gfx.texture_metas[texture_slot].type == info.texture_type && "apply_texture_bindings: texture type does not match the program sampler");
         NT_GFX_CONTENT_HOOK(content_mark(&g_nt_gfx_capture.textures[texture_slot], false));
         uint32_t sampler_backend = 0;
@@ -3085,6 +3156,7 @@ static nt_gfx_result_t update_texture(nt_texture_t tex, nt_texture_rect_t rect, 
     NT_ASSERT(rect.w > 0 && rect.h > 0 && "update_texture: zero-size region");
     NT_ASSERT(!nt_texture_format_is_compressed((nt_texture_format_t)stored_format) && "update_texture: compressed textures cannot be sub-updated");
     NT_ASSERT(!nt_texture_format_is_depth((nt_texture_format_t)stored_format) && "update_texture: depth texture updates are not supported");
+    NT_ASSERT(s_gfx.texture_metas[slot].samples == 1 && "update_texture: multisampled storage takes pixels only from passes");
     NT_ASSERT(rect.level < s_gfx.texture_metas[slot].mip_count && "update_texture: the texture has no such level");
     NT_ASSERT(rect.layer < (s_gfx.texture_metas[slot].layers != 0 ? s_gfx.texture_metas[slot].layers : 1U) && "update_texture: the texture has no such layer");
     NT_ASSERT((uint32_t)rect.x + rect.w <= nt_texture_level_extent(s_gfx.texture_metas[slot].width, rect.level) && "update_texture: x+w exceeds the level width");

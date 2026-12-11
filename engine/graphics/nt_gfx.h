@@ -447,6 +447,12 @@ typedef struct {
      * its layers back to back (level, then layer, then row; not the DDS array order), so it takes
      * nt_texture_level_bytes * layers. NT_TEXTURE_2D: 0. */
     uint16_t layers;
+    /* 0 or 1 = single-sampled. N > 1, a power of two: multisampled attachment storage for a render
+     * target; N must be a bit of gpu_caps.sample_counts (RGBA8, DEPTH*) or sample_counts_rgba16f
+     * (RGBA16F). It is never sampled, updated, read or mipmapped: data NULL, level_count <= 1,
+     * gen_mipmaps false, NT_TEXTURE_2D, filters and wrap at their defaults. It has no default sampler;
+     * its pixels reach a sampled texture only through a pass resolve. */
+    uint8_t samples;
     const char *label; /* debug name; static storage */
 } nt_texture_desc_t;
 
@@ -469,8 +475,8 @@ typedef struct {
     const char *label; /* debug name for GL failure logs; not identity, so a capture names no sampler */
 } nt_sampler_desc_t;
 
-/* The target borrows live single-level 2D textures of one size; an invalid handle
- * means the attachment is absent, and at least one must be present. */
+/* The target borrows live single-level 2D textures of one size and one sample count; an invalid
+ * handle means the attachment is absent, and at least one must be present. */
 typedef struct {
     nt_texture_t color; /* INVALID, RGBA8 or RGBA16F */
     nt_texture_t depth; /* INVALID or DEPTH* */
@@ -488,6 +494,10 @@ typedef struct {
     /* Contents are undefined after end_pass; texture handles stay valid.
      * discard_depth also discards stencil; discard_color requires a render target. */
     bool discard_color, discard_depth;
+    /* Where the multisampled color goes: at end_pass, before the discards, its samples are averaged
+     * into this ordinary texture (single-sampled, 2D, one level, the color's size and format), which
+     * later passes sample. INVALID = no resolve; depth never resolves. Sampling it inside this pass asserts. */
+    nt_texture_t resolve_texture;
 } nt_pass_desc_t;
 
 /* Select attachments independently; unselected values are ignored. */
@@ -551,12 +561,14 @@ typedef enum {
     X(glBindBuffer)                                                                                                                                                                                    \
     X(glBindBufferRange)                                                                                                                                                                               \
     X(glBindFramebuffer)                                                                                                                                                                               \
+    X(glBindRenderbuffer)                                                                                                                                                                              \
     X(glBindSampler)                                                                                                                                                                                   \
     X(glBindTexture)                                                                                                                                                                                   \
     X(glBindVertexArray)                                                                                                                                                                               \
     X(glBlendColor)                                                                                                                                                                                    \
     X(glBlendEquationSeparate)                                                                                                                                                                         \
     X(glBlendFuncSeparate)                                                                                                                                                                             \
+    X(glBlitFramebuffer)                                                                                                                                                                               \
     X(glBufferData)                                                                                                                                                                                    \
     X(glBufferSubData)                                                                                                                                                                                 \
     X(glCheckFramebufferStatus)                                                                                                                                                                        \
@@ -575,6 +587,7 @@ typedef enum {
     X(glDeleteFramebuffers)                                                                                                                                                                            \
     X(glDeleteProgram)                                                                                                                                                                                 \
     X(glDeleteQueries)                                                                                                                                                                                 \
+    X(glDeleteRenderbuffers)                                                                                                                                                                           \
     X(glDeleteSamplers)                                                                                                                                                                                \
     X(glDeleteShader)                                                                                                                                                                                  \
     X(glDeleteTextures)                                                                                                                                                                                \
@@ -591,10 +604,12 @@ typedef enum {
     X(glEnable)                                                                                                                                                                                        \
     X(glEnableVertexAttribArray)                                                                                                                                                                       \
     X(glEndQuery)                                                                                                                                                                                      \
+    X(glFramebufferRenderbuffer)                                                                                                                                                                       \
     X(glFramebufferTexture2D)                                                                                                                                                                          \
     X(glGenBuffers)                                                                                                                                                                                    \
     X(glGenFramebuffers)                                                                                                                                                                               \
     X(glGenQueries)                                                                                                                                                                                    \
+    X(glGenRenderbuffers)                                                                                                                                                                              \
     X(glGenSamplers)                                                                                                                                                                                   \
     X(glGenTextures)                                                                                                                                                                                   \
     X(glGenVertexArrays)                                                                                                                                                                               \
@@ -605,6 +620,7 @@ typedef enum {
     X(glGetActiveUniformsiv)                                                                                                                                                                           \
     X(glGetError)                                                                                                                                                                                      \
     X(glGetIntegerv)                                                                                                                                                                                   \
+    X(glGetInternalformativ)                                                                                                                                                                           \
     X(glGetProgramInfoLog)                                                                                                                                                                             \
     X(glGetProgramiv)                                                                                                                                                                                  \
     X(glGetQueryObjectui64v)                                                                                                                                                                           \
@@ -620,6 +636,7 @@ typedef enum {
     X(glPushDebugGroup)                                                                                                                                                                                \
     X(glReadBuffer)                                                                                                                                                                                    \
     X(glReadPixels)                                                                                                                                                                                    \
+    X(glRenderbufferStorageMultisample)                                                                                                                                                                \
     X(glSamplerParameteri)                                                                                                                                                                             \
     X(glScissor)                                                                                                                                                                                       \
     X(glShaderSource)                                                                                                                                                                                  \
@@ -794,7 +811,7 @@ typedef union {
                 nt_gfx_capture_string_t label;
             } buffer;
             struct {
-                uint32_t slot, width, height, format, levels, layers, sampler;
+                uint32_t slot, width, height, format, levels, layers, sampler, samples;
                 bool gen_mipmaps;
                 nt_gfx_capture_string_t label;
             } texture;
@@ -848,7 +865,7 @@ typedef union {
                 uint32_t first, count, vertices, instances, vertex_input;
             } draw;
             struct {
-                uint32_t target;
+                uint32_t target, resolve_texture;
                 float color[4], depth;
                 /* Flags are meaningful only in OP records; INITIAL holds cached clear values. */
                 bool load_color, load_depth, discard_color, discard_depth;
@@ -862,11 +879,12 @@ typedef union {
                 uint32_t depth_test, depth_write, depth_func, cull, blend, src_rgb, dst_rgb, src_alpha, dst_alpha, op_rgb, op_alpha, polygon_offset;
                 float blend_color[4], offset_factor, offset_units;
             } pipeline_state;
-            struct { /* DEFINITION/STATE: a backend slot's GL name; a vertex input adds its instance binding */
-                uint32_t slot, gl_name, instance_buffer, instance_offset, instance_layout;
+            struct { /* DEFINITION/STATE: a backend slot's GL name; a vertex input adds its instance binding; multisampled
+                      * texture storage is a renderbuffer, named in its own field (gl_name 0) */
+                uint32_t slot, gl_name, instance_buffer, instance_offset, instance_layout, renderbuffer;
             } backend_resource;
-            struct { /* INITIAL/STATE of the backend: cached GL names */
-                uint32_t program, vertex_array, framebuffer, active_texture, upload_vertex_array, array_buffer;
+            struct { /* INITIAL/STATE of the backend: cached GL names; the resolve framebuffer and the texture slot attached to it */
+                uint32_t program, vertex_array, framebuffer, active_texture, upload_vertex_array, array_buffer, resolve_framebuffer, resolve_texture;
             } backend_state;
             struct { /* what one target of a unit holds; the records of a unit share its sampler */
                 uint32_t unit, texture_type;
@@ -1020,12 +1038,16 @@ void nt_gfx_marker_pop(void);
 /* ---- GPU format capabilities ---- */
 
 typedef struct {
-    bool has_astc;                            /* ASTC 4x4 LDR (WEBGL_compressed_texture_astc / KHR_texture_compression_astc_ldr) */
-    bool has_bc7;                             /* BC7 / BPTC (EXT_texture_compression_bptc / ARB_texture_compression_bptc) */
-    bool has_etc2;                            /* ETC2 + EAC (WEBGL_compressed_texture_etc / core GL 4.3+) */
-    bool has_float_render_target;             /* RGBA16F as a colour attachment (EXT_color_buffer_float / core GL 3.0+) */
-    bool has_float_texture_linear;            /* RGBA32F filtering (OES_texture_float_linear / core GL 3.0+) */
-    bool has_parallel_shader_compile;         /* link completion polled without blocking (KHR_parallel_shader_compile / KHR|ARB) */
+    bool has_astc;                    /* ASTC 4x4 LDR (WEBGL_compressed_texture_astc / KHR_texture_compression_astc_ldr) */
+    bool has_bc7;                     /* BC7 / BPTC (EXT_texture_compression_bptc / ARB_texture_compression_bptc) */
+    bool has_etc2;                    /* ETC2 + EAC (WEBGL_compressed_texture_etc / core GL 4.3+) */
+    bool has_float_render_target;     /* RGBA16F as a colour attachment (EXT_color_buffer_float / core GL 3.0+) */
+    bool has_float_texture_linear;    /* RGBA32F filtering (OES_texture_float_linear / core GL 3.0+) */
+    bool has_parallel_shader_compile; /* link completion polled without blocking (KHR_parallel_shader_compile / KHR|ARB) */
+    /* Multisampled render-target sample counts: each bit's value is a count (1|2|4|8...), so
+     * (sample_counts & 4) != 0 means 4x. Only exact counts; 1 = no multisampling. */
+    uint8_t sample_counts;                    /* RGBA8 and every DEPTH* format */
+    uint8_t sample_counts_rgba16f;            /* RGBA16F; 0 without has_float_render_target */
     uint32_t max_texture_size;                /* GL_MAX_TEXTURE_SIZE, queried at init */
     uint32_t uniform_buffer_offset_alignment; /* GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT: uniform blocks start at a multiple; size frame_capacity by it */
     /* Shader resource limits: a driver may fail a link over them without a log. */
@@ -1256,8 +1278,8 @@ void nt_gfx_set_scissor(int x, int y, int w, int h);
 void nt_gfx_set_scissor_enabled(bool enabled);
 void nt_gfx_set_viewport(int x, int y, int w, int h);
 
-/* Returns NT_SAMPLER_INVALID for an invalid handle. A husk left by a context
- * loss keeps its default sampler until its owner destroys it. */
+/* Returns NT_SAMPLER_INVALID for an invalid handle and for a multisampled texture. A husk left by
+ * a context loss keeps its default sampler until its owner destroys it. */
 nt_sampler_t nt_gfx_get_texture_default_sampler(nt_texture_t tex);
 
 /* ---- Draw calls ---- Every draw is a whole triangle list (count % 3 == 0, asserted). A

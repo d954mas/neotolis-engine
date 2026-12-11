@@ -76,9 +76,9 @@ static void test_scissor_enable_dedups_before_the_backend(void) {
 static void test_context_restore_resets_the_scissor_mirror(void) {
     nt_gfx_fake_reset();
     nt_gfx_set_scissor_enabled(true);
-    nt_gfx_end_pass();
+    nt_gfx_end_pass(); /* and off again: every pass ends with it off */
     nt_gfx_end_frame();
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_set_scissor_enabled_count());
+    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_set_scissor_enabled_count());
 
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_begin_frame(0, 0);
@@ -93,7 +93,7 @@ static void test_context_restore_resets_the_scissor_mirror(void) {
     nt_gfx_set_scissor_enabled(true);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_set_scissor_enabled_count());
+    TEST_ASSERT_EQUAL_UINT32(4, nt_gfx_fake_set_scissor_enabled_count());
 }
 
 int main(void) {

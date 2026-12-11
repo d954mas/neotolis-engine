@@ -699,6 +699,43 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
     return result;
 }
 
+/* Bits: 1 the device reports 4x for RGBA8 and depth, 2 a 4x RGBA8 + DEPTH24 target resolves its clear color whole,
+ * 4 a second resolve into another texture through the same backend framebuffer. */
+EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
+    const nt_gfx_gpu_caps_t *caps = nt_gfx_gpu_caps();
+    if ((caps->sample_counts & 4U) == 0) {
+        return 0;
+    }
+    uint32_t result = 1U;
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+    const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4, .label = "msaa_probe_color"});
+    const nt_texture_t depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_DEPTH24, .samples = 4, .label = "msaa_probe_depth"});
+    const nt_texture_t first = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_first"});
+    const nt_texture_t second = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_second"});
+    const nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = msaa, .depth = depth, .label = "msaa_probe_rt"});
+    const nt_render_target_t read_first = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = first});
+    const nt_render_target_t read_second = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = second});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {1, 0, 0, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_texture = first});
+    nt_gfx_end_pass();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {0, 0, 1, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_texture = second});
+    nt_gfx_end_pass();
+    nt_gfx_end_frame();
+    uint8_t pixels[16] = {0};
+    const uint8_t red[16] = {255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255};
+    const uint8_t blue[16] = {0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255};
+    if (nt_gfx_read_pixels(read_first, 0, 0, 2, 2, pixels, sizeof(pixels)) && memcmp(pixels, red, sizeof(pixels)) == 0) {
+        result |= 2U;
+    }
+    if (nt_gfx_read_pixels(read_second, 0, 0, 2, 2, pixels, sizeof(pixels)) && memcmp(pixels, blue, sizeof(pixels)) == 0) {
+        result |= 4U;
+    }
+    nt_gfx_destroy_texture(msaa);
+    nt_gfx_destroy_texture(depth);
+    nt_gfx_destroy_texture(first);
+    nt_gfx_destroy_texture(second);
+    return result;
+}
+
 static double s_observe_values[40];
 /* Requests every other frame: a request consumed at begin_frame replaces the capture it
  * just finished, so the unrequested frame between keeps that capture readable. */
@@ -1064,6 +1101,7 @@ EM_JS(void, nt_test_install_hooks, (void), {
                 'ui': _nt_test_diagnostics_config(1), 'gpu': _nt_test_diagnostics_config(2), 'metrics': _nt_test_diagnostics_config(3) };
         },
         'pass_actions_probe': function(mode) { return _nt_test_pass_actions_probe(mode); },
+        'msaa_probe': function() { return _nt_test_msaa_probe(); },
         'observe_probe': function(mode) { return _nt_test_observe_probe(mode); },
         'observe_value': function(index) { return _nt_test_observe_value(index); },
         'observe_record': function(enabled) { _nt_test_observe_record(enabled); },

@@ -194,8 +194,9 @@ bool nt_gfx_backend_take_context_loss(void);
 bool nt_gfx_backend_query_context_lost(void);
 
 void nt_gfx_backend_check_timer_disjoint(void);
-/* width x height is the viewport: the render target's size, or the frame's window size for the default framebuffer. */
-void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint16_t width, uint16_t height);
+/* width x height is the viewport: the render target's size, or the frame's window size for the default framebuffer.
+ * resolve_backend is the texture slot the color resolves into at end_pass (0 = none), before the pass discards. */
+void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint32_t resolve_backend, uint16_t width, uint16_t height);
 void nt_gfx_backend_end_pass(void);
 void nt_gfx_backend_clear(const nt_clear_desc_t *desc);
 

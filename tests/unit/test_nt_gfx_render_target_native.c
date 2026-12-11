@@ -23,16 +23,27 @@ static uint32_t s_invalidate_count;
 static GLenum s_invalidated[3];
 static GLsizei s_invalidated_count;
 static GLint s_invalidated_fbo;
+static GLenum s_invalidated_target;
+static uint32_t s_blit_count_at_invalidate;
+static PFNGLBLITFRAMEBUFFERPROC s_blit;
+static uint32_t s_blit_count;
 static PFNGLDELETESHADERPROC s_delete_shader; /* tearDown restores it even when a test fails mid-hook */
 
 static void GLAD_API_PTR record_invalidate(GLenum target, GLsizei count, const GLenum *attachments) {
     s_invalidate_count++;
+    s_invalidated_target = target;
+    s_blit_count_at_invalidate = s_blit_count;
     s_invalidated_count = count;
     memcpy(s_invalidated, attachments, (size_t)count * sizeof(GLenum));
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &s_invalidated_fbo);
     if (s_invalidate != NULL) {
         s_invalidate(target, count, attachments);
     }
+}
+
+static void GLAD_API_PTR record_blit(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1, GLbitfield mask, GLenum filter) {
+    s_blit_count++;
+    s_blit(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
 }
 
 static void assert_rgba(const uint8_t *pixels, uint32_t pixel_count, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
@@ -65,11 +76,14 @@ void setUp(void) {
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
     s_invalidate = glad_glInvalidateFramebuffer;
     s_invalidate_count = 0;
+    s_blit = glad_glBlitFramebuffer;
+    s_blit_count = 0;
     s_delete_shader = glad_glDeleteShader;
 }
 
 void tearDown(void) {
     glad_glInvalidateFramebuffer = s_invalidate;
+    glad_glBlitFramebuffer = s_blit;
     glad_glDeleteShader = s_delete_shader;
     nt_gfx_shutdown();
 }
@@ -2480,6 +2494,193 @@ static void test_explicit_clear_preserves_unselected_pixels_and_draw_state(void)
     destroy_test_target(&target);
 }
 
+// #region multisampled targets
+static nt_texture_t make_msaa(nt_texture_format_t format, uint16_t size, uint8_t samples) {
+    return nt_gfx_make_texture(&(nt_texture_desc_t){.width = size, .height = size, .format = format, .samples = samples});
+}
+
+/* Reads a resolved texture through a borrowing target between frames; must be called outside a pass. */
+static void read_texture(nt_texture_t texture, int size, uint8_t *out, uint32_t out_cap) {
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = texture});
+    nt_gfx_end_frame();
+    TEST_ASSERT_TRUE(nt_gfx_read_pixels(rt, 0, 0, size, size, out, out_cap));
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_gfx_destroy_render_target(rt);
+}
+
+/* GL 3.3 requires GL_MAX_SAMPLES >= 4 for every format the masks cover. Each count the mask lists allocates exactly
+ * that count, and destroying the storage deletes its renderbuffer (creation leaves it bound). */
+static void test_sample_count_masks_report_exact_counts(void) {
+    const nt_gfx_gpu_caps_t *caps = &g_nt_gfx.gpu_caps;
+    TEST_ASSERT_TRUE((caps->sample_counts & 1U) != 0);
+    TEST_ASSERT_TRUE(glad_glGetInternalformativ != NULL);
+    TEST_ASSERT_TRUE((caps->sample_counts & 4U) != 0);
+    TEST_ASSERT_TRUE((caps->sample_counts_rgba16f & 4U) != 0);
+    for (uint32_t n = 2; n <= 128U; n *= 2U) {
+        if ((caps->sample_counts & n) == 0) {
+            continue;
+        }
+        const nt_texture_t tex = make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4, (uint8_t)n);
+        GLint name = 0;
+        GLint samples = 0;
+        glGetIntegerv(GL_RENDERBUFFER_BINDING, &name);
+        glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &samples);
+        TEST_ASSERT_EQUAL_INT((int)n, samples);
+        nt_gfx_destroy_texture(tex);
+        TEST_ASSERT_FALSE(glIsRenderbuffer((GLuint)name));
+    }
+    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
+}
+
+/* White lower-left triangle with a slanted edge: a resolved 2x/4x edge holds partial coverage, 1x color never does. */
+static uint32_t count_partial_edge_pixels(uint8_t samples) {
+    static const char *vs_src = "void main() {\n"
+                                "    vec2 p[3] = vec2[3](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 0.7));\n"
+                                "    gl_Position = vec4(p[gl_VertexID], 0.0, 1.0);\n"
+                                "}\n";
+    enum { SIZE = 16 };
+    const nt_pipeline_t pipeline = make_test_pipeline(vs_src, s_depth_fs, false);
+    const nt_texture_t color = make_msaa(NT_TEXTURE_FORMAT_RGBA8, SIZE, samples);
+    const nt_texture_t resolved = make_attachment(NT_TEXTURE_FORMAT_RGBA8, SIZE, SIZE);
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
+    TEST_ASSERT_TRUE(nt_gfx_render_target_valid(rt));
+    s_blit_count = 0;
+    glad_glInvalidateFramebuffer = record_invalidate;
+    glad_glBlitFramebuffer = record_blit;
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0, 0, 0, 1}, .discard_color = samples > 1, .resolve_texture = samples > 1 ? resolved : (nt_texture_t){0}});
+    nt_gfx_bind_pipeline(pipeline);
+    bind_empty_vertex_input();
+    nt_gfx_draw(0, 3);
+    nt_gfx_end_pass();
+    nt_gfx_frame_execute();
+    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
+    if (samples > 1) {
+        /* The invalidate of the source follows the blit: the ANGLE Vulkan resolve fast path. */
+        TEST_ASSERT_EQUAL_UINT32(1, s_blit_count);
+        TEST_ASSERT_EQUAL_UINT32(1, s_blit_count_at_invalidate);
+        TEST_ASSERT_EQUAL_HEX32(GL_READ_FRAMEBUFFER, s_invalidated_target);
+        TEST_ASSERT_EQUAL_HEX32(GL_COLOR_ATTACHMENT0, s_invalidated[0]);
+    } else {
+        TEST_ASSERT_EQUAL_UINT32(0, s_blit_count);
+    }
+    glad_glInvalidateFramebuffer = s_invalidate;
+    glad_glBlitFramebuffer = s_blit;
+    uint8_t pixels[SIZE * SIZE * 4] = {0};
+    read_texture(samples > 1 ? resolved : color, SIZE, pixels, sizeof(pixels));
+    uint32_t partial = 0;
+    for (uint32_t i = 0; i < SIZE * SIZE; i++) {
+        partial += pixels[(size_t)i * 4U] > 8U && pixels[(size_t)i * 4U] < 247U;
+    }
+    /* read_pixels rows run top-down: the bottom-left corner is inside, the top-right outside. */
+    TEST_ASSERT_UINT8_WITHIN(1, 255, pixels[(size_t)(SIZE - 1) * SIZE * 4U]);
+    TEST_ASSERT_UINT8_WITHIN(1, 0, pixels[(size_t)(SIZE - 1) * 4U]);
+    nt_gfx_destroy_texture(color);
+    nt_gfx_destroy_texture(resolved);
+    return partial;
+}
+
+/* Live switching: 1 -> 2 -> 4 -> 1 makes new textures and targets on one context. */
+static void test_resolve_shows_partial_coverage_and_switches_live(void) {
+    TEST_ASSERT_EQUAL_UINT32(0, count_partial_edge_pixels(1));
+    TEST_ASSERT_GREATER_THAN_UINT32(0, count_partial_edge_pixels(2));
+    TEST_ASSERT_GREATER_THAN_UINT32(4, count_partial_edge_pixels(4));
+    TEST_ASSERT_EQUAL_UINT32(0, count_partial_edge_pixels(1));
+}
+
+/* The blit obeys the scissor test; a pass that left scissor on still resolves the whole image. */
+static void test_resolve_ignores_the_pass_scissor(void) {
+    const nt_texture_t color = make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
+    const nt_texture_t resolved = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0, 1, 0, 1}, .resolve_texture = resolved});
+    nt_gfx_set_scissor(1, 1, 1, 1);
+    nt_gfx_set_scissor_enabled(true);
+    nt_gfx_end_pass();
+    nt_gfx_frame_execute();
+    TEST_ASSERT_FALSE(glIsEnabled(GL_SCISSOR_TEST));
+    uint8_t pixels[4 * 4 * 4] = {0};
+    read_texture(resolved, 4, pixels, sizeof(pixels));
+    assert_rgba(pixels, 16, 0, 255, 0, 255);
+    nt_gfx_destroy_texture(color);
+    nt_gfx_destroy_texture(resolved);
+}
+
+/* The resolve framebuffer follows the destination; a destroyed destination is detached, so a texture in its slot is resolved, not the dead one. */
+static void test_resolve_follows_the_destination_and_its_reused_slot(void) {
+    const nt_texture_t color = make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
+    const nt_texture_t first = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
+    nt_texture_t second = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
+    uint8_t pixels[4 * 4 * 4] = {0};
+
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {1, 0, 0, 1}, .resolve_texture = first});
+    nt_gfx_end_pass();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0, 0, 1, 1}, .resolve_texture = second});
+    nt_gfx_end_pass();
+    nt_gfx_frame_execute();
+    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
+    read_texture(first, 4, pixels, sizeof(pixels));
+    assert_rgba(pixels, 16, 255, 0, 0, 255);
+    read_texture(second, 4, pixels, sizeof(pixels));
+    assert_rgba(pixels, 16, 0, 0, 255, 255);
+
+    const uint32_t second_slot = nt_gfx_test_texture_backend_id(second);
+    nt_gfx_destroy_texture(second);
+    second = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
+    TEST_ASSERT_EQUAL_UINT32(second_slot, nt_gfx_test_texture_backend_id(second)); /* the detach is what this pins */
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {1, 1, 0, 1}, .resolve_texture = second});
+    nt_gfx_end_pass();
+    nt_gfx_frame_execute();
+    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
+    read_texture(second, 4, pixels, sizeof(pixels));
+    assert_rgba(pixels, 16, 255, 255, 0, 255);
+    nt_gfx_destroy_texture(color);
+    nt_gfx_destroy_texture(first);
+    nt_gfx_destroy_texture(second);
+}
+
+/* A pass may end without a resolve and keep its samples; a later load_color pass resolves them. */
+static void test_a_later_load_color_pass_resolves(void) {
+    const nt_texture_t color = make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
+    const nt_texture_t resolved = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {1, 0, 0, 1}});
+    nt_gfx_end_pass();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .load_color = true, .discard_color = true, .resolve_texture = resolved});
+    nt_gfx_end_pass();
+    nt_gfx_frame_execute();
+    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
+    uint8_t pixels[4 * 4 * 4] = {0};
+    read_texture(resolved, 4, pixels, sizeof(pixels));
+    assert_rgba(pixels, 16, 255, 0, 0, 255);
+    nt_gfx_destroy_texture(color);
+    nt_gfx_destroy_texture(resolved);
+}
+
+/* Multisampled depth makes a complete target; RGBA16F keeps values above one through the resolve. */
+static void test_half_float_msaa_with_depth_resolves_values_above_one(void) {
+    const nt_texture_t color = make_msaa(NT_TEXTURE_FORMAT_RGBA16F, 2, 4);
+    const nt_texture_t depth = make_msaa(NT_TEXTURE_FORMAT_DEPTH24, 2, 4);
+    const nt_texture_t resolved = make_attachment(NT_TEXTURE_FORMAT_RGBA16F, 2, 2);
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color, .depth = depth});
+    TEST_ASSERT_TRUE(nt_gfx_render_target_valid(rt));
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {2.5F, 0.5F, 0, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_texture = resolved});
+    nt_gfx_end_pass();
+    nt_gfx_frame_execute();
+    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
+    nt_gfx_backend_bind_texture_unit(nt_gfx_test_texture_backend_id(resolved), nt_gfx_test_sampler_backend_id(nt_gfx_get_texture_default_sampler(resolved)), 0);
+    float texels[2 * 2 * 4] = {0};
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_FLOAT, texels);
+    TEST_ASSERT_INT_WITHIN(1, 250, (int)((texels[0] * 100.0F) + 0.5F));
+    TEST_ASSERT_INT_WITHIN(1, 50, (int)((texels[13] * 100.0F) + 0.5F));
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_gfx_destroy_texture(color);
+    nt_gfx_destroy_texture(depth);
+    nt_gfx_destroy_texture(resolved);
+}
+// #endregion
+
 int main(void) {
     /* One hidden window and GL context serve every test; setUp/tearDown reset only engine state. */
     if (!glfwInit()) {
@@ -2497,6 +2698,12 @@ int main(void) {
     RUN_TEST(test_device_identity_survives_shutdown);
     RUN_TEST(test_explicit_clear_preserves_unselected_pixels_and_draw_state);
     RUN_TEST(test_pass_discard_maps_attachments_and_finishes_before_unbind);
+    RUN_TEST(test_sample_count_masks_report_exact_counts);
+    RUN_TEST(test_resolve_shows_partial_coverage_and_switches_live);
+    RUN_TEST(test_resolve_ignores_the_pass_scissor);
+    RUN_TEST(test_resolve_follows_the_destination_and_its_reused_slot);
+    RUN_TEST(test_a_later_load_color_pass_resolves);
+    RUN_TEST(test_half_float_msaa_with_depth_resolves_values_above_one);
     RUN_TEST(test_pass_load_preserves_color_and_depth_independently);
     RUN_TEST(test_pass_clear_covers_attachment_and_starts_with_scissor_off);
     RUN_TEST(test_read_pixels_to_buffer_gives_bottom_up_bgra);
