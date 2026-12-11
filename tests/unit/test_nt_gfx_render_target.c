@@ -864,8 +864,13 @@ static void test_msaa_texture_takes_its_format_mask_and_no_sampler(void) {
 }
 
 static void test_msaa_target_needs_one_sample_count(void) {
-    NT_TEST_EXPECT_ASSERT(make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), make_depth()));
-    NT_TEST_EXPECT_ASSERT(make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), make_msaa(NT_TEXTURE_FORMAT_DEPTH24, 2)));
+    const nt_texture_t color = make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4);
+    const nt_texture_t single_depth = make_depth();
+    const nt_texture_t depth_2x = make_msaa(NT_TEXTURE_FORMAT_DEPTH24, 2);
+    NT_TEST_EXPECT_ASSERT(make_target(color, single_depth));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "sample counts differ"));
+    NT_TEST_EXPECT_ASSERT(make_target(color, depth_2x));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "sample counts differ"));
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_render_target_create_count());
     /* 0 and 1 are both single-sampled. */
     const nt_texture_t one = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 64, .height = 32, .format = NT_TEXTURE_FORMAT_DEPTH24, .samples = 1});
@@ -969,10 +974,14 @@ static void test_every_pass_ends_with_scissor_off(void) {
     TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
 }
 
-/* A loss leaves the resolve texture a husk, like an attachment; a pass that resolves into it asserts. */
+/* A loss leaves the resolve texture a husk, like an attachment. A pass on the lost context does not check it; after the
+ * restore a pass that resolves into it asserts. */
 static void test_resolve_texture_husk_asserts_after_restore(void) {
     const nt_texture_t resolved = make_color();
+    const nt_render_target_t lost = make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), NO_TEXTURE);
     lose_context();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = lost, .resolve_texture = resolved});
+    nt_gfx_end_pass();
     restore_context();
     const nt_render_target_t msaa = make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), NO_TEXTURE);
     NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_texture = resolved}));

@@ -568,6 +568,8 @@ static void test_request_state_follows_the_frontend_rules(void) {
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_VERTEX_INPUT, 1), st.vertex_input);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR, 0), st.scissor);
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.scissor_enable);
+    fi_request_state(fr, find_op(fr, NT_GFX_OP_END_PASS, 0), &st); /* the pass end turns it off, not the next pass */
+    TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.scissor_enable);
 }
 
 static const fi_gl_slot_t *gl_slot(const fi_gl_state_t *st, uint32_t call, uint32_t k0, uint32_t k1) {
@@ -1946,50 +1948,41 @@ static void test_shared_objects_take_their_content_as_name(void) {
     TEST_ASSERT_NOT_EQUAL(0, strcmp("layout/44B:1-2,4,7~bd2d#1", alias));
 }
 
-/* The restore, right after begin_frame's snapshot, resets the GL state and then makes the upload VAO. */
-static void test_a_restore_makes_the_upload_vao(void) {
-    nt_gfx_event_t ev[2];
+/* The restore, right after begin_frame's snapshot, resets the GL state and then makes the backend's own objects. */
+static void test_a_restore_makes_the_backend_objects(void) {
+    nt_gfx_event_t ev[3];
     memset(ev, 0, sizeof(ev));
     ev[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_CONTEXT, .result = NT_GFX_RESULT_ACCEPTED};
     ev[1] = gl_call(0, NT_GFX_GL_glGenVertexArrays, 1, 1);
-    const fi_frame_t *fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 2, .strings = "", .string_bytes = 1});
+    ev[2] = gl_call(0, NT_GFX_GL_glGenFramebuffers, 1, 2);
+    const fi_frame_t *fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 3, .strings = "", .string_bytes = 1});
     char row[256];
     fi_row_text(fr, 1, row, sizeof(row));
     TEST_ASSERT_EQUAL_STRING("glGenVertexArrays(1,1 upload VAO)", row);
+    fi_row_text(fr, 2, row, sizeof(row));
+    TEST_ASSERT_EQUAL_STRING("glGenFramebuffers(1,2 resolve FBO)", row);
 }
 
-/* The first multisampled target's create also makes the backend's resolve framebuffer, which no target owns; later
- * frames learn it from the backend snapshot. */
+/* Frames learn the resolve framebuffer from the backend snapshot. Binding it for DRAW leaves READ with the
+ * target's framebuffer that GL_FRAMEBUFFER bound. */
 static void test_the_resolve_fbo_is_the_backends(void) {
-    enum { GL_DRAW_FRAMEBUFFER = 0x8CA9 };
+    enum { GL_FRAMEBUFFER = 0x8D40, GL_READ_FRAMEBUFFER = 0x8CA8, GL_DRAW_FRAMEBUFFER = 0x8CA9 };
     nt_gfx_event_t ev[4];
-    memset(ev, 0, sizeof(ev));
-    ev[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_CREATE, .object_kind = NT_GFX_OBJECT_RENDER_TARGET, .object = 0x10001, .result = NT_GFX_RESULT_ACCEPTED};
-    ev[1] = gl_call(0, NT_GFX_GL_glGenFramebuffers, 1, 5);
-    ev[2] = gl_call(0, NT_GFX_GL_glGenFramebuffers, 1, 6);
-    ev[3] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_DEFINITION, .operation = NT_GFX_OP_STATE, .detail = NT_GFX_OBJECT_RENDER_TARGET, .link = 1};
-    ev[3].data.backend_resource.slot = 1;
-    ev[3].data.backend_resource.gl_name = 6;
-    const fi_frame_t *fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 4, .strings = "", .string_bytes = 1});
-    char row[256];
-    fi_row_text(fr, 1, row, sizeof(row));
-    TEST_ASSERT_EQUAL_STRING("glGenFramebuffers(1,5 resolve FBO)", row);
-    fi_row_text(fr, 2, row, sizeof(row));
-    TEST_ASSERT_NULL_MESSAGE(strstr(row, "resolve FBO"), row);
-    fi_file_close(&s_file);
-    /* A capture that ends before the target's definition proves nothing: the name stays a number. */
-    fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 2, .strings = "", .string_bytes = 1});
-    fi_row_text(fr, 1, row, sizeof(row));
-    TEST_ASSERT_EQUAL_STRING("glGenFramebuffers(1,5)", row);
-    fi_file_close(&s_file);
     memset(ev, 0, sizeof(ev));
     ev[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_INITIAL, .operation = NT_GFX_OP_STATE, .detail = NT_GFX_INITIAL_BACKEND};
     ev[0].data.backend_state.resolve_framebuffer = 5;
     ev[1] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_SEGMENT_POLL, .result = NT_GFX_RESULT_ACCEPTED};
-    ev[2] = gl_call(1, NT_GFX_GL_glBindFramebuffer, GL_DRAW_FRAMEBUFFER, 5);
-    fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 3, .strings = "", .string_bytes = 1});
-    fi_row_text(fr, 2, row, sizeof(row));
+    ev[2] = gl_call(1, NT_GFX_GL_glBindFramebuffer, GL_FRAMEBUFFER, 3);
+    ev[3] = gl_call(1, NT_GFX_GL_glBindFramebuffer, GL_DRAW_FRAMEBUFFER, 5);
+    const fi_frame_t *fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 4, .strings = "", .string_bytes = 1});
+    char row[256];
+    fi_row_text(fr, 3, row, sizeof(row));
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(row, "5 resolve FBO"), row);
+    fi_gl_state_t st;
+    fi_gl_state(fr, 3, &st);
+    TEST_ASSERT_NULL(gl_slot(&st, NT_GFX_GL_glBindFramebuffer, GL_FRAMEBUFFER, 0));
+    TEST_ASSERT_EQUAL_UINT32(2, gl_slot(&st, NT_GFX_GL_glBindFramebuffer, GL_READ_FRAMEBUFFER, 0)->record);
+    TEST_ASSERT_EQUAL_UINT32(3, gl_slot(&st, NT_GFX_GL_glBindFramebuffer, GL_DRAW_FRAMEBUFFER, 0)->record);
 }
 
 /* A GL name made under a CONTENT record has the content read's role (a web texture read's own framebuffer). */
@@ -2119,7 +2112,7 @@ int main(void) {
     RUN_TEST(test_gl_names_follow_their_objects);
     RUN_TEST(test_renderbuffer_names_are_their_own_namespace);
     RUN_TEST(test_the_resolve_fbo_is_the_backends);
-    RUN_TEST(test_a_restore_makes_the_upload_vao);
+    RUN_TEST(test_a_restore_makes_the_backend_objects);
     RUN_TEST(test_a_content_read_owns_its_framebuffer);
     RUN_TEST(test_a_lazy_sampler_takes_its_name);
     RUN_TEST(test_a_failed_create_owns_no_name);

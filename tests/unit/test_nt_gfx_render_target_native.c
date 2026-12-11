@@ -27,7 +27,9 @@ static GLenum s_invalidated_target;
 static uint32_t s_blit_count_at_invalidate;
 static PFNGLBLITFRAMEBUFFERPROC s_blit;
 static uint32_t s_blit_count;
-static PFNGLDELETESHADERPROC s_delete_shader; /* tearDown restores it even when a test fails mid-hook */
+static PFNGLDELETESHADERPROC s_delete_shader;         /* tearDown restores it even when a test fails mid-hook */
+static PFNGLGETINTERNALFORMATIVPROC s_internalformat; /* the loader's pointer, saved once */
+static GLint s_resolve_name;
 
 static void GLAD_API_PTR record_invalidate(GLenum target, GLsizei count, const GLenum *attachments) {
     s_invalidate_count++;
@@ -43,6 +45,7 @@ static void GLAD_API_PTR record_invalidate(GLenum target, GLsizei count, const G
 
 static void GLAD_API_PTR record_blit(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1, GLbitfield mask, GLenum filter) {
     s_blit_count++;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &s_resolve_name);
     s_blit(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
 }
 
@@ -76,15 +79,24 @@ void setUp(void) {
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
     s_invalidate = glad_glInvalidateFramebuffer;
     s_invalidate_count = 0;
+    s_invalidated_count = 0;
+    s_invalidated_fbo = 0;
+    s_invalidated_target = 0;
+    s_blit_count_at_invalidate = 0;
     s_blit = glad_glBlitFramebuffer;
     s_blit_count = 0;
+    s_resolve_name = 0;
     s_delete_shader = glad_glDeleteShader;
+    if (s_internalformat == NULL) {
+        s_internalformat = glad_glGetInternalformativ;
+    }
 }
 
 void tearDown(void) {
     glad_glInvalidateFramebuffer = s_invalidate;
     glad_glBlitFramebuffer = s_blit;
     glad_glDeleteShader = s_delete_shader;
+    glad_glGetInternalformativ = s_internalformat;
     nt_gfx_shutdown();
 }
 
@@ -2501,10 +2513,10 @@ static nt_texture_t make_msaa(nt_texture_format_t format, uint16_t size, uint8_t
 }
 
 /* Reads a resolved texture through a borrowing target between frames; must be called outside a pass. */
-static void read_texture(nt_texture_t texture, int size, uint8_t *out, uint32_t out_cap) {
+static void read_texture(nt_texture_t texture, int width, int height, uint8_t *out, uint32_t out_cap) {
     const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = texture});
     nt_gfx_end_frame();
-    TEST_ASSERT_TRUE(nt_gfx_read_pixels(rt, 0, 0, size, size, out, out_cap));
+    TEST_ASSERT_TRUE(nt_gfx_read_pixels(rt, 0, 0, width, height, out, out_cap));
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_destroy_render_target(rt);
 }
@@ -2548,6 +2560,7 @@ static uint32_t count_partial_edge_pixels(uint8_t samples) {
     s_blit_count = 0;
     glad_glInvalidateFramebuffer = record_invalidate;
     glad_glBlitFramebuffer = record_blit;
+    s_invalidate_count = 0;
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0, 0, 0, 1}, .discard_color = samples > 1, .resolve_texture = samples > 1 ? resolved : (nt_texture_t){0}});
     nt_gfx_bind_pipeline(pipeline);
     bind_empty_vertex_input();
@@ -2558,6 +2571,7 @@ static uint32_t count_partial_edge_pixels(uint8_t samples) {
     if (samples > 1) {
         /* The invalidate of the source follows the blit: the ANGLE Vulkan resolve fast path. */
         TEST_ASSERT_EQUAL_UINT32(1, s_blit_count);
+        TEST_ASSERT_EQUAL_UINT32(1, s_invalidate_count);
         TEST_ASSERT_EQUAL_UINT32(1, s_blit_count_at_invalidate);
         TEST_ASSERT_EQUAL_HEX32(GL_READ_FRAMEBUFFER, s_invalidated_target);
         TEST_ASSERT_EQUAL_HEX32(GL_COLOR_ATTACHMENT0, s_invalidated[0]);
@@ -2567,7 +2581,7 @@ static uint32_t count_partial_edge_pixels(uint8_t samples) {
     glad_glInvalidateFramebuffer = s_invalidate;
     glad_glBlitFramebuffer = s_blit;
     uint8_t pixels[SIZE * SIZE * 4] = {0};
-    read_texture(samples > 1 ? resolved : color, SIZE, pixels, sizeof(pixels));
+    read_texture(samples > 1 ? resolved : color, SIZE, SIZE, pixels, sizeof(pixels));
     uint32_t partial = 0;
     for (uint32_t i = 0; i < SIZE * SIZE; i++) {
         partial += pixels[(size_t)i * 4U] > 8U && pixels[(size_t)i * 4U] < 247U;
@@ -2593,8 +2607,9 @@ static void test_resolve_shows_partial_coverage_and_switches_live(void) {
 
 /* The blit obeys the scissor test; a pass that left scissor on still resolves the whole image. */
 static void test_resolve_ignores_the_pass_scissor(void) {
-    const nt_texture_t color = make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
-    const nt_texture_t resolved = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
+    /* Not square, so swapped width and height lose a row. */
+    const nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4});
+    const nt_texture_t resolved = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 2, 4);
     const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0, 1, 0, 1}, .resolve_texture = resolved});
     nt_gfx_set_scissor(1, 1, 1, 1);
@@ -2602,9 +2617,9 @@ static void test_resolve_ignores_the_pass_scissor(void) {
     nt_gfx_end_pass();
     nt_gfx_frame_execute();
     TEST_ASSERT_FALSE(glIsEnabled(GL_SCISSOR_TEST));
-    uint8_t pixels[4 * 4 * 4] = {0};
-    read_texture(resolved, 4, pixels, sizeof(pixels));
-    assert_rgba(pixels, 16, 0, 255, 0, 255);
+    uint8_t pixels[2 * 4 * 4] = {0};
+    read_texture(resolved, 2, 4, pixels, sizeof(pixels));
+    assert_rgba(pixels, 8, 0, 255, 0, 255);
     nt_gfx_destroy_texture(color);
     nt_gfx_destroy_texture(resolved);
 }
@@ -2623,9 +2638,9 @@ static void test_resolve_follows_the_destination_and_its_reused_slot(void) {
     nt_gfx_end_pass();
     nt_gfx_frame_execute();
     TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
-    read_texture(first, 4, pixels, sizeof(pixels));
+    read_texture(first, 4, 4, pixels, sizeof(pixels));
     assert_rgba(pixels, 16, 255, 0, 0, 255);
-    read_texture(second, 4, pixels, sizeof(pixels));
+    read_texture(second, 4, 4, pixels, sizeof(pixels));
     assert_rgba(pixels, 16, 0, 0, 255, 255);
 
     const uint32_t second_slot = nt_gfx_test_texture_backend_id(second);
@@ -2636,7 +2651,7 @@ static void test_resolve_follows_the_destination_and_its_reused_slot(void) {
     nt_gfx_end_pass();
     nt_gfx_frame_execute();
     TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
-    read_texture(second, 4, pixels, sizeof(pixels));
+    read_texture(second, 4, 4, pixels, sizeof(pixels));
     assert_rgba(pixels, 16, 255, 255, 0, 255);
     nt_gfx_destroy_texture(color);
     nt_gfx_destroy_texture(first);
@@ -2655,7 +2670,7 @@ static void test_a_later_load_color_pass_resolves(void) {
     nt_gfx_frame_execute();
     TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
     uint8_t pixels[4 * 4 * 4] = {0};
-    read_texture(resolved, 4, pixels, sizeof(pixels));
+    read_texture(resolved, 4, 4, pixels, sizeof(pixels));
     assert_rgba(pixels, 16, 255, 0, 0, 255);
     nt_gfx_destroy_texture(color);
     nt_gfx_destroy_texture(resolved);
@@ -2685,6 +2700,55 @@ static void test_half_float_msaa_with_depth_resolves_values_above_one(void) {
 }
 // #endregion
 
+/* Every context makes the resolve framebuffer at setup; shutdown deletes it. */
+static void test_shutdown_deletes_the_resolve_framebuffer(void) {
+    const nt_texture_t color = make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
+    const nt_texture_t resolved = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 4, 4);
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
+    glad_glBlitFramebuffer = record_blit;
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .resolve_texture = resolved});
+    nt_gfx_end_pass();
+    nt_gfx_end_frame();
+    glad_glBlitFramebuffer = s_blit;
+    TEST_ASSERT_TRUE(glIsFramebuffer((GLuint)s_resolve_name));
+    nt_gfx_shutdown();
+    TEST_ASSERT_FALSE(glIsFramebuffer((GLuint)s_resolve_name));
+    setUp();
+}
+
+/* Lists per format, descending as GL returns them; 6 is not a power of two. */
+static void GLAD_API_PTR fake_sample_counts(GLenum target, GLenum format, GLenum pname, GLsizei count, GLint *params) {
+    (void)target;
+    (void)pname;
+    static const struct {
+        GLenum format;
+        GLint counts[3];
+    } lists[] = {{GL_RGBA8, {8, 4, 2}}, {GL_DEPTH_COMPONENT16, {8, 4}}, {GL_DEPTH_COMPONENT24, {6, 4, 2}}, {GL_DEPTH_COMPONENT32F, {4, 2}}, {GL_RGBA16F, {8, 2}}};
+    for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++) {
+        if (lists[i].format == format) {
+            memcpy(params, lists[i].counts, (size_t)(count < 3 ? count : 3) * sizeof(GLint)); /* zeros end a short list */
+        }
+    }
+}
+
+static void restart_gfx(void) {
+    nt_gfx_shutdown();
+    setUp();
+}
+
+/* sample_counts holds the counts RGBA8 and every depth format share, powers of two only; without the query no count
+ * is exact. */
+static void test_sample_count_masks_intersect_formats_and_need_the_query(void) {
+    glad_glGetInternalformativ = fake_sample_counts;
+    restart_gfx();
+    TEST_ASSERT_EQUAL_UINT8(1U | 4U, g_nt_gfx.gpu_caps.sample_counts);
+    TEST_ASSERT_EQUAL_UINT8(1U | 2U | 8U, g_nt_gfx.gpu_caps.sample_counts_rgba16f);
+    glad_glGetInternalformativ = NULL;
+    restart_gfx();
+    TEST_ASSERT_EQUAL_UINT8(1, g_nt_gfx.gpu_caps.sample_counts);
+    TEST_ASSERT_EQUAL_UINT8(1, g_nt_gfx.gpu_caps.sample_counts_rgba16f);
+}
+
 int main(void) {
     /* One hidden window and GL context serve every test; setUp/tearDown reset only engine state. */
     if (!glfwInit()) {
@@ -2705,6 +2769,8 @@ int main(void) {
     RUN_TEST(test_sample_count_masks_report_exact_counts);
     RUN_TEST(test_resolve_shows_partial_coverage_and_switches_live);
     RUN_TEST(test_resolve_ignores_the_pass_scissor);
+    RUN_TEST(test_shutdown_deletes_the_resolve_framebuffer);
+    RUN_TEST(test_sample_count_masks_intersect_formats_and_need_the_query);
     RUN_TEST(test_resolve_follows_the_destination_and_its_reused_slot);
     RUN_TEST(test_a_later_load_color_pass_resolves);
     RUN_TEST(test_half_float_msaa_with_depth_resolves_values_above_one);

@@ -1001,7 +1001,7 @@ stays a separate, fixed choice.
 On GL the storage is a renderbuffer (`glRenderbufferStorageMultisample`); WebGL 2
 has no multisampled textures. The resolve is `glBlitFramebuffer` of the whole image
 into one backend-owned framebuffer whose color attachment follows the destination;
-that framebuffer is made with the first multisampled-color target, so executing a
+every context makes that framebuffer at setup, as the upload VAO, so executing a
 frame creates no object. The blit obeys the scissor test, which every pass ends
 with off. The pass's discards invalidate the source directly after the blit: ANGLE's
 Vulkan backend (Chrome on Android) turns a whole-image blit followed by an invalidate
@@ -1107,7 +1107,7 @@ incomplete, and a GPU-process death that fails a status while the browser report
 after the failure record's queries.
 A failure is classified by asking the browser after the failed call, for the same reason,
 and again after its failure record, whose queries can surface the loss.
-Before asserting on a live-context name failure, including the setup upload VAO,
+Before asserting on a live-context name failure, including the setup upload VAO and resolve framebuffer,
 the backend logs the GL call (and shader stage), the pending GL error and the
 descriptor label. An incomplete framebuffer logs its status, pending GL error,
 attachment size and formats, then label, all from the create arguments. The
@@ -1761,13 +1761,11 @@ resolved in one forward pass: slots and GL names are reused within a frame, so o
 misname earlier rows. A frontend definition gives its object a slot or, for a shader or sampler, a GL name; a
 backend definition (`DEFINITION STATE`) gives a slot's GL name, and inside an operation on an object of the slot's
 kind the slot is that object's before its frontend definition follows (nobody's when that create failed); the snapshot's definitions hold from its
-first record, as it describes one moment. A framebuffer a render-target create makes
-that the target's backend definition does not name is the resolve FBO (Multisampled targets); without that definition
-(the capture ended first) both framebuffers read as numbers. Any other name a create call makes belongs to its
-operation's object when that object has the name's GL kind (multisampled texture storage has the renderbuffer kind),
-else to the object a later definition of the same operation gives it (a lazy sampler re-creation), else a vertex
-array a context restore makes is the upload VAO, and a framebuffer a `CONTENT` read makes is a content read
-(Resource contents). The backend snapshot's `upload_vertex_array`
+first record, as it describes one moment. A create call's names belong to its operation's object when that object
+has the names' GL kind (multisampled texture storage has the renderbuffer kind), else to the object a later
+definition of the same operation gives them (a lazy sampler re-creation), else a context restore's vertex array is
+the upload VAO and its framebuffer the resolve FBO (Multisampled targets), and a framebuffer a `CONTENT` read makes
+is a content read (Resource contents). The backend snapshot's `upload_vertex_array`
 and `resolve_framebuffer` name those two from the frame's start. GL hands out a deleted or lost name
 again only through a create call, which owns it anew, so deletes and restores end nothing. Every query name is a
 timer query. A name nothing recorded reads as its number. An object a record

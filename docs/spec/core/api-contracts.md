@@ -661,7 +661,7 @@ handles, `false`, or readiness queries; on a live context an incomplete
 framebuffer, a failed link and a readback error assert. Texture upload failures
 are unchecked as specified above. Mandatory backend setup objects are internal
 invariants: failure to create the GL service EBO
-upload VAO with a live context asserts.
+upload VAO or the resolve framebuffer with a live context asserts.
 
 ### Passes and draw state
 
@@ -686,8 +686,8 @@ Draw-state calls require an open pass. `nt_gfx_set_scissor`, `nt_gfx_set_scissor
 `nt_gfx_set_viewport`, `nt_gfx_bind_uniform_block` and
 `nt_gfx_unbind_uniform_block` assert
 without an open pass, also on a lost context: every pass-scoped call checks the
-pass before it returns `NT_GFX_RESULT_CONTEXT_LOST`. `nt_gfx_end_pass` disables scissor, so every pass starts with it off
-and a resolve covers the whole image. `nt_gfx_begin_pass` sets the viewport to the whole
+pass before it returns `NT_GFX_RESULT_CONTEXT_LOST`. `nt_gfx_end_pass` disables scissor on a live context, and a context
+restore resets it, so every pass starts with it off and a resolve covers the whole image. `nt_gfx_begin_pass` sets the viewport to the whole
 target and clears the bound pipeline, vertex input, instance binding, texture
 set and uniform-block bindings, so every pass binds every block it reads. The
 scissor rectangle carries over, so a pass sets the scissor rectangle before it

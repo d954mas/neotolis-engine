@@ -880,8 +880,8 @@ static const fi_call_t k_calls[NT_GFX_GL_COUNT] = {
     [NT_GFX_GL_glBindTexture] = FI_CALL_(FI_E_, FI_N_(TEXTURE)),
     [NT_GFX_GL_glBindVertexArray] = FI_CALL_(FI_N_(VERTEX_ARRAY)),
     [NT_GFX_GL_glBlendEquationSeparate] = FI_CALL_(FI_E_, FI_E_),
-    [NT_GFX_GL_glBlitFramebuffer] = FI_CALL_(FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_D_(FI_DOMAIN_GL_CLEAR_MASK), FI_E_),
     [NT_GFX_GL_glBlendFuncSeparate] = FI_LIST_(FI_D_(NT_GFX_DOMAIN_GL_BLEND_FACTOR)),
+    [NT_GFX_GL_glBlitFramebuffer] = FI_CALL_(FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_D_(FI_DOMAIN_GL_CLEAR_MASK), FI_E_),
     [NT_GFX_GL_glBufferData] = FI_CALL_(FI_E_, FI_U_, FI_P_, FI_E_),
     [NT_GFX_GL_glBufferSubData] = FI_CALL_(FI_E_, FI_U_, FI_U_, FI_P_),
     [NT_GFX_GL_glCheckFramebufferStatus] = FI_CALL_(FI_E_, FI_E_),
@@ -1100,34 +1100,10 @@ static void learn_definition(gl_owners_t *o, const nt_gfx_event_t *e, const nt_g
     }
 }
 
-/* The framebuffer a later backend definition of record i's operation names as a render target's own; 0 when the
- * frame holds none (a failed create, or a capture that ended first). */
-static uint32_t defined_target_framebuffer(const fi_frame_t *fr, uint32_t i) {
-    for (uint32_t j = i + 1U; j < fr->view.count && top_request(fr, j) == top_request(fr, i); j++) {
-        const nt_gfx_event_t *d = &fr->view.events[j];
-        if (d->kind == NT_GFX_EVENT_DEFINITION && d->operation == NT_GFX_OP_STATE && d->detail == NT_GFX_OBJECT_RENDER_TARGET) {
-            return d->data.backend_resource.gl_name;
-        }
-    }
-    return 0;
-}
-
-/* The first multisampled target's create also makes the backend's resolve framebuffer: the one the target's definition
- * does not name. Without that definition the name stays a bare number. False for the target's own framebuffer. */
-static bool target_create_other_framebuffer(const fi_frame_t *fr, uint32_t i, uint32_t name, gl_owner_t *out) {
-    const uint32_t own = defined_target_framebuffer(fr, i);
-    *out = (gl_owner_t){.owner = own != 0 ? FI_GL_RESOLVE_FBO : FI_GL_UNKNOWN};
-    return own != name;
-}
-
 /* Names a create call returns (render architecture, "Capture text"). */
 static gl_owner_t created_owner(const fi_frame_t *fr, uint32_t i, uint8_t gl, uint32_t name) {
     const nt_gfx_event_t *ev = fr->view.events;
     const uint32_t op = owner(fr, i);
-    gl_owner_t other;
-    if (op != FI_NONE && gl == NT_GFX_GL_OBJECT_FRAMEBUFFER && ev[op].object_kind == NT_GFX_OBJECT_RENDER_TARGET && target_create_other_framebuffer(fr, i, name, &other)) {
-        return other;
-    }
     /* Multisampled texture storage is a renderbuffer. */
     if (op != FI_NONE && (gl_kind_of(ev[op].object_kind) == gl || (gl == NT_GFX_GL_OBJECT_RENDERBUFFER && ev[op].object_kind == NT_GFX_OBJECT_TEXTURE)) && ev[op].object != 0) {
         return (gl_owner_t){.owner = FI_GL_OBJECT, .kind = ev[op].object_kind, .id = ev[op].object};
@@ -1147,8 +1123,14 @@ static gl_owner_t created_owner(const fi_frame_t *fr, uint32_t i, uint8_t gl, ui
     if (op != FI_NONE && ev[op].operation == NT_GFX_OP_CONTENT) {
         return (gl_owner_t){.owner = FI_GL_CONTENT_READ}; /* a web texture read's temporary framebuffer */
     }
-    const bool restore = op != FI_NONE && ev[op].operation == NT_GFX_OP_CONTEXT;
-    return (gl_owner_t){.owner = restore && gl == NT_GFX_GL_OBJECT_VERTEX_ARRAY ? FI_GL_UPLOAD_VAO : FI_GL_UNKNOWN};
+    if (op == FI_NONE || ev[op].operation != NT_GFX_OP_CONTEXT) {
+        return (gl_owner_t){.owner = FI_GL_UNKNOWN};
+    }
+    /* A context restore makes the backend's own objects. */
+    if (gl == NT_GFX_GL_OBJECT_VERTEX_ARRAY) {
+        return (gl_owner_t){.owner = FI_GL_UPLOAD_VAO};
+    }
+    return (gl_owner_t){.owner = gl == NT_GFX_GL_OBJECT_FRAMEBUFFER ? FI_GL_RESOLVE_FBO : FI_GL_UNKNOWN};
 }
 
 /* What record i tells about GL names, applied before its own names resolve. */
@@ -1830,6 +1812,16 @@ static void gl_drop(fi_gl_state_t *st, uint32_t call, uint32_t k0) {
 #define FI_GL_FRAMEBUFFER 0x8D40U
 #define FI_GL_READ_FRAMEBUFFER 0x8CA8U
 #define FI_GL_DRAW_FRAMEBUFFER 0x8CA9U
+
+/* Binding one side of GL_FRAMEBUFFER leaves the other side with what GL_FRAMEBUFFER bound. */
+static void split_framebuffer_binding(fi_gl_state_t *st, uint32_t other) {
+    for (uint32_t k = 0; k < st->count; k++) {
+        if (st->slot[k].call == NT_GFX_GL_glBindFramebuffer && st->slot[k].key[0] == FI_GL_FRAMEBUFFER) {
+            st->slot[k].key[0] = other;
+            return;
+        }
+    }
+}
 #define FI_GL_ARRAY_BUFFER 0x8892U
 #define FI_GL_ELEMENT_ARRAY_BUFFER 0x8893U
 
@@ -1888,6 +1880,8 @@ void fi_gl_state(const fi_frame_t *frame, uint32_t at, fi_gl_state_t *out) {
             if (a[0] == FI_GL_FRAMEBUFFER) { /* binds both the read and the draw framebuffer */
                 gl_drop(out, NT_GFX_GL_glBindFramebuffer, FI_GL_READ_FRAMEBUFFER);
                 gl_drop(out, NT_GFX_GL_glBindFramebuffer, FI_GL_DRAW_FRAMEBUFFER);
+            } else {
+                split_framebuffer_binding(out, a[0] == FI_GL_DRAW_FRAMEBUFFER ? FI_GL_READ_FRAMEBUFFER : FI_GL_DRAW_FRAMEBUFFER);
             }
             gl_set(out, e->detail, a[0], 0, i, false);
             break;

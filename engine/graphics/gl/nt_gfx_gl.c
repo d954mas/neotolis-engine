@@ -171,8 +171,8 @@ typedef struct {
 static nt_gfx_gl_readback_t *s_readbacks; /* indexed by buffer slot */
 #endif
 static GLuint s_bound_framebuffer;
-/* Pass resolves draw into one framebuffer whose color attachment follows the destination. It is made with the
- * first multisampled-color target, so executing a frame creates no object. */
+/* Pass resolves draw into one framebuffer whose color attachment follows the destination. Every context makes it at
+ * setup, as the upload VAO, so executing a frame creates no object. */
 static GLuint s_resolve_fbo;
 static uint32_t s_resolve_slot; /* texture slot attached to s_resolve_fbo, 0 = none */
 
@@ -698,6 +698,10 @@ static void nt_gfx_gl_init_context_features(void) {
     if (s_ebo_upload_vao == 0) {
         assert_name_failed_on_loss("glGenVertexArrays upload", NULL);
     }
+    NT_GL_GEN(glGenFramebuffers, 1, &s_resolve_fbo);
+    if (s_resolve_fbo == 0) {
+        assert_name_failed_on_loss("glGenFramebuffers resolve", NULL);
+    }
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
@@ -1055,7 +1059,6 @@ void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_targe
  * pattern ANGLE's Vulkan backend turns into a render-pass resolve, so a pass that discards its color never stores
  * the multisampled data. */
 static void resolve_pass_color(uint32_t slot, uint16_t width, uint16_t height) {
-    NT_ASSERT(s_resolve_fbo != 0 && s_textures[slot].gl != 0 && "end_pass: resolve without its framebuffer or destination");
     NT_GL(glBindFramebuffer, GL_DRAW_FRAMEBUFFER, s_resolve_fbo);
     if (s_resolve_slot != slot) {
         NT_GL(glFramebufferTexture2D, GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_textures[slot].gl, 0);
@@ -2566,13 +2569,6 @@ bool nt_gfx_backend_create_render_target(const uint32_t textures[NT_GFX_RT_ATTAC
     NT_ASSERT(slot > 0 && slot <= s_init_desc.max_render_targets && s_render_target_gl[slot] == 0);
     GLuint names[NT_GFX_RT_ATTACHMENTS];
     nt_gfx_gl_render_target_textures(textures, names);
-    if (names[NT_GFX_RT_COLOR] != 0 && s_textures[textures[NT_GFX_RT_COLOR]].renderbuffer && s_resolve_fbo == 0) {
-        NT_GL_GEN(glGenFramebuffers, 1, &s_resolve_fbo);
-        if (s_resolve_fbo == 0) {
-            assert_name_failed_on_loss("glGenFramebuffers resolve", label);
-            return false;
-        }
-    }
     GLuint restore_fbo = s_bound_framebuffer;
     GLuint fbo = 0;
     NT_GL_GEN(glGenFramebuffers, 1, &fbo);

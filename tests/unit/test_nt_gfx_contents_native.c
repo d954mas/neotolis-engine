@@ -759,6 +759,7 @@ static void test_a_resolve_records_its_texture_after_the_blit(void) {
         }
     }
     TEST_ASSERT_EQUAL_UINT32(1, blits);
+    TEST_ASSERT_EQUAL_UINT32(0, game_calls(&view, NT_GFX_GL_glGenFramebuffers)); /* the context made the resolve framebuffer */
     assert_text_round_trip(&view);
 }
 

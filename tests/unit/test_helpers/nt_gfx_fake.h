@@ -42,7 +42,7 @@ uint32_t nt_gfx_fake_last_sampler(uint32_t slot);
 uint32_t nt_gfx_fake_bind_sampler_count(void);
 uint32_t nt_gfx_fake_set_scissor_enabled_count(void);
 uint32_t nt_gfx_fake_last_pass_target(void);
-/* Texture backend slot the last begin_pass resolves into; 0 = none. */
+/* Texture backend slot the last executed end_pass resolved into; 0 = none. */
 uint32_t nt_gfx_fake_last_pass_resolve(void);
 uint32_t nt_gfx_fake_pass_target_count(void);
 uint32_t nt_gfx_fake_pass_target_at(uint32_t index);
