@@ -1490,7 +1490,7 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
     s_gfx.active_render_target = desc->target.id;
     s_gfx.active_resolve = desc->resolve_texture.id;
     NT_GFX_CONTENT_HOOK(content_mark_pass(desc));
-    nt_gfx_frame_begin_pass(desc, render_target_backend, resolve_backend, width, height);
+    nt_gfx_frame_begin_pass(desc, render_target_backend, width, height);
     return NT_GFX_RESULT_ACCEPTED;
 }
 

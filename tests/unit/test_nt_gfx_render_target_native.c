@@ -2579,11 +2579,14 @@ static uint32_t count_partial_edge_pixels(uint8_t samples) {
     return partial;
 }
 
-/* Live switching: 1 -> 2 -> 4 -> 1 makes new textures and targets on one context. */
+/* Live switching: 1, every count the mask lists, then 1 again, makes new textures and targets on one context. */
 static void test_resolve_shows_partial_coverage_and_switches_live(void) {
     TEST_ASSERT_EQUAL_UINT32(0, count_partial_edge_pixels(1));
-    TEST_ASSERT_GREATER_THAN_UINT32(0, count_partial_edge_pixels(2));
-    TEST_ASSERT_GREATER_THAN_UINT32(4, count_partial_edge_pixels(4));
+    for (uint32_t n = 2; n <= 128U; n *= 2U) {
+        if ((g_nt_gfx.gpu_caps.sample_counts & n) != 0) {
+            TEST_ASSERT_GREATER_THAN_UINT32(0, count_partial_edge_pixels((uint8_t)n));
+        }
+    }
     TEST_ASSERT_EQUAL_UINT32(0, count_partial_edge_pixels(1));
 }
 

@@ -40,7 +40,7 @@ test('multisampled targets resolve whole, invalidate the read framebuffer after 
       probe.active = false;
       return { result, calls: probe.calls, errors: probe.errors };
     });
-    // Every WebGL 2 device supports 4x for RGBA8 and DEPTH24 (MAX_SAMPLES >= 4).
+    // Every WebGL 2 device supports 4x for RGBA8 and DEPTH24 (MAX_SAMPLES >= 4); bit 4 needs partial edge coverage.
     expect(run.result).toBe(7);
     expect(run.errors).toEqual([]);
     // Each resolve is a blit followed directly by an invalidate of the read framebuffer (the ANGLE Vulkan fast path).

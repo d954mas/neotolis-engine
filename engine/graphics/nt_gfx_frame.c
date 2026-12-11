@@ -4,6 +4,7 @@
 
 #include "core/nt_assert.h"
 #include "log/nt_log.h"
+#include "pool/nt_pool.h"
 
 nt_gfx_stream_t g_nt_gfx_stream;
 nt_gfx_frame_storage_t g_nt_gfx_frame_storage[NT_GFX_FRAME_STREAM_COUNT];
@@ -125,7 +126,7 @@ void nt_gfx_frame_execute(void) {
         switch (op) {
         case NT_GFX_CMD_BEGIN_PASS: {
             const nt_gfx_cmd_begin_pass_t *c = (const nt_gfx_cmd_begin_pass_t *)w;
-            nt_gfx_backend_begin_pass(&c->desc, c->render_target, c->resolve, c->width, c->height);
+            nt_gfx_backend_begin_pass(&c->desc, c->render_target, nt_pool_slot_index(c->desc.resolve_texture.id), c->width, c->height);
             w += NT_GFX_CMD_WORDS(sizeof(*c));
 #if NT_GFX_CAPTURE_ENABLED
             pass = c;

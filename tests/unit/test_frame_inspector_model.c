@@ -495,6 +495,7 @@ static void request_body(void) {
     draw_setup();
     nt_gfx_bind_pipeline(s_pipeline); /* CACHE: already bound */
     nt_gfx_set_scissor(1, 2, 3, 4);
+    nt_gfx_set_scissor_enabled(true);
     nt_gfx_set_viewport(0, 0, 4, 4);
     nt_gfx_bind_pipeline((nt_pipeline_t){.id = 0x00FF00FFU}); /* invalid: the unbind */
     nt_gfx_end_pass();
@@ -546,7 +547,8 @@ static void test_texture_sets_compare_by_textures(void) {
     TEST_ASSERT_FALSE(fi_same_setting(fr, 0, 2));
 }
 
-/* PASS resets the pass bindings, an invalid pipeline unbinds, the scissor carries over passes. */
+/* PASS resets the pass bindings, an invalid pipeline unbinds, the scissor rectangle carries over passes, and every
+ * pass ends with scissor off. */
 static void test_request_state_follows_the_frontend_rules(void) {
     const fi_frame_t *fr = capture(request_body);
     fi_request_state_t st;
@@ -556,6 +558,7 @@ static void test_request_state_follows_the_frontend_rules(void) {
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_PIPELINE, 0), st.pipeline);
     TEST_ASSERT_EQUAL_UINT32(viewport, st.viewport);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR, 0), st.scissor);
+    TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR_ENABLE, 0), st.scissor_enable);
     fi_request_state(fr, find_op(fr, NT_GFX_OP_PIPELINE, 2), &st);
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.pipeline);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_VERTEX_INPUT, 0), st.vertex_input);
@@ -564,6 +567,7 @@ static void test_request_state_follows_the_frontend_rules(void) {
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.viewport);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_VERTEX_INPUT, 1), st.vertex_input);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR, 0), st.scissor);
+    TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.scissor_enable);
 }
 
 static const fi_gl_slot_t *gl_slot(const fi_gl_state_t *st, uint32_t call, uint32_t k0, uint32_t k1) {
@@ -1972,6 +1976,11 @@ static void test_the_resolve_fbo_is_the_backends(void) {
     TEST_ASSERT_EQUAL_STRING("glGenFramebuffers(1,5 resolve FBO)", row);
     fi_row_text(fr, 2, row, sizeof(row));
     TEST_ASSERT_NULL_MESSAGE(strstr(row, "resolve FBO"), row);
+    fi_file_close(&s_file);
+    /* A capture that ends before the target's definition proves nothing: the name stays a number. */
+    fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 2, .strings = "", .string_bytes = 1});
+    fi_row_text(fr, 1, row, sizeof(row));
+    TEST_ASSERT_EQUAL_STRING("glGenFramebuffers(1,5)", row);
     fi_file_close(&s_file);
     memset(ev, 0, sizeof(ev));
     ev[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_INITIAL, .operation = NT_GFX_OP_STATE, .detail = NT_GFX_INITIAL_BACKEND};

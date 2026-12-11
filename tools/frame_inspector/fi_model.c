@@ -1101,23 +1101,32 @@ static void learn_definition(gl_owners_t *o, const nt_gfx_event_t *e, const nt_g
 }
 
 /* Names a create call returns (render architecture, "Capture text"). */
-/* Whether a later backend definition of record i's operation names framebuffer `name` as a render target's own. */
-static bool defines_target_framebuffer(const fi_frame_t *fr, uint32_t i, uint32_t name) {
+/* The framebuffer a later backend definition of record i's operation names as a render target's own; 0 when the
+ * frame holds none (a failed create, or a capture that ended first). */
+static uint32_t defined_target_framebuffer(const fi_frame_t *fr, uint32_t i) {
     for (uint32_t j = i + 1U; j < fr->view.count && top_request(fr, j) == top_request(fr, i); j++) {
         const nt_gfx_event_t *d = &fr->view.events[j];
-        if (d->kind == NT_GFX_EVENT_DEFINITION && d->operation == NT_GFX_OP_STATE && d->detail == NT_GFX_OBJECT_RENDER_TARGET && d->data.backend_resource.gl_name == name) {
-            return true;
+        if (d->kind == NT_GFX_EVENT_DEFINITION && d->operation == NT_GFX_OP_STATE && d->detail == NT_GFX_OBJECT_RENDER_TARGET) {
+            return d->data.backend_resource.gl_name;
         }
     }
-    return false;
+    return 0;
+}
+
+/* The first multisampled target's create also makes the backend's resolve framebuffer: the one the target's definition
+ * does not name. Without that definition the name stays a bare number. False for the target's own framebuffer. */
+static bool target_create_other_framebuffer(const fi_frame_t *fr, uint32_t i, uint32_t name, gl_owner_t *out) {
+    const uint32_t own = defined_target_framebuffer(fr, i);
+    *out = (gl_owner_t){.owner = own != 0 ? FI_GL_RESOLVE_FBO : FI_GL_UNKNOWN};
+    return own != name;
 }
 
 static gl_owner_t created_owner(const fi_frame_t *fr, uint32_t i, uint8_t gl, uint32_t name) {
     const nt_gfx_event_t *ev = fr->view.events;
     const uint32_t op = owner(fr, i);
-    /* The first multisampled target's create also makes the backend's resolve framebuffer. */
-    if (op != FI_NONE && gl == NT_GFX_GL_OBJECT_FRAMEBUFFER && ev[op].object_kind == NT_GFX_OBJECT_RENDER_TARGET && !defines_target_framebuffer(fr, i, name)) {
-        return (gl_owner_t){.owner = FI_GL_RESOLVE_FBO};
+    gl_owner_t other;
+    if (op != FI_NONE && gl == NT_GFX_GL_OBJECT_FRAMEBUFFER && ev[op].object_kind == NT_GFX_OBJECT_RENDER_TARGET && target_create_other_framebuffer(fr, i, name, &other)) {
+        return other;
     }
     /* Multisampled texture storage is a renderbuffer. */
     if (op != FI_NONE && (gl_kind_of(ev[op].object_kind) == gl || (gl == NT_GFX_GL_OBJECT_RENDERBUFFER && ev[op].object_kind == NT_GFX_OBJECT_TEXTURE)) && ev[op].object != 0) {
@@ -1746,11 +1755,11 @@ void fi_request_state(const fi_frame_t *frame, uint32_t at, fi_request_state_t *
             break;
         case NT_GFX_OP_PASS: /* begin_pass discards the pass mirrors whatever it returns */
             out->pass = set ? i : FI_NONE;
-            out->pipeline = out->vertex_input = out->texture_set = out->viewport = out->scissor_enable = FI_NONE;
+            out->pipeline = out->vertex_input = out->texture_set = out->viewport = FI_NONE;
             memset(out->ubo, 0xFF, sizeof(out->ubo));
             break;
-        case NT_GFX_OP_END_PASS:
-            out->pass = FI_NONE;
+        case NT_GFX_OP_END_PASS: /* every pass ends with scissor off */
+            out->pass = out->scissor_enable = FI_NONE;
             break;
         case NT_GFX_OP_PIPELINE:
             if (set) {

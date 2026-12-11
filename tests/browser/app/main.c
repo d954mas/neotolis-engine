@@ -169,7 +169,7 @@ static const char *s_mesh_fs_src = "precision mediump float;\n"
 
 /* The GL probes draw with programs linked at startup and after a restore: a link finishes
  * in a later frame, so a probe cannot link and draw inside one call. */
-enum { PROBE_FLOAT, PROBE_BASIS, PROBE_DEPTH, PROBE_OBSERVE, PROBE_COUNT };
+enum { PROBE_FLOAT, PROBE_BASIS, PROBE_DEPTH, PROBE_OBSERVE, PROBE_EDGE, PROBE_COUNT };
 typedef struct {
     const char *vs_source;
     const char *fs_source;
@@ -191,11 +191,14 @@ static probe_program_t s_probe_programs[PROBE_COUNT] = {
          .fs_source = "precision highp float; out vec4 color; void main() { color = vec4(0.0, 1.0, 0.0, 1.0); }"},
     [PROBE_OBSERVE] = {.vs_source = "void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}",
                        .fs_source = "precision mediump float;uniform sampler2D tex;layout(std140) uniform Draw{vec4 tint;};out vec4 color;void main(){color=texture(tex,vec2(0.5))*tint;}"},
+    /* A lower-left triangle with a slanted edge across the target. */
+    [PROBE_EDGE] = {.vs_source = "void main(){vec2 p[3]=vec2[3](vec2(-1.0,-1.0),vec2(1.0,-1.0),vec2(-1.0,0.7));gl_Position=vec4(p[gl_VertexID],0.0,1.0);}",
+                    .fs_source = "precision mediump float;out vec4 color;void main(){color=vec4(0.0,1.0,0.0,1.0);}"},
 };
 
 /* False when a loss interrupted creation: the restore step runs again. */
 static bool probe_programs_create(void) {
-    static const char *const program_labels[] = {"browser/float", "browser/basis", "browser/depth", "browser/observe"};
+    static const char *const program_labels[] = {"browser/float", "browser/basis", "browser/depth", "browser/observe", "browser/edge"};
     bool ok = true;
     for (int i = 0; i < PROBE_COUNT; i++) {
         probe_program_t *p = &s_probe_programs[i];
@@ -700,35 +703,52 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
 }
 
 /* Bits: 1 the device reports 4x for RGBA8 and depth, 2 a 4x RGBA8 + DEPTH24 target resolves its clear color whole,
- * 4 a second resolve into another texture through the same backend framebuffer. */
+ * 4 a second resolve into another texture through the same backend framebuffer keeps a slanted edge's partial
+ * coverage: blue behind, green inside, and edge pixels in between. */
 EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
     const nt_gfx_gpu_caps_t *caps = nt_gfx_gpu_caps();
     if ((caps->sample_counts & 4U) == 0) {
         return 0;
     }
     uint32_t result = 1U;
+    enum { SIZE = 8 };
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4, .label = "msaa_probe_color"});
-    const nt_texture_t depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_DEPTH24, .samples = 4, .label = "msaa_probe_depth"});
-    const nt_texture_t first = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_first"});
-    const nt_texture_t second = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_second"});
+    const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4, .label = "msaa_probe_color"});
+    const nt_texture_t depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_DEPTH24, .samples = 4, .label = "msaa_probe_depth"});
+    const nt_texture_t first = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_first"});
+    const nt_texture_t second = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_second"});
     const nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = msaa, .depth = depth, .label = "msaa_probe_rt"});
     const nt_render_target_t read_first = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = first});
     const nt_render_target_t read_second = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = second});
+    const nt_pipeline_t edge = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_probe_programs[PROBE_EDGE].program});
+    const nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {1, 0, 0, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_texture = first});
     nt_gfx_end_pass();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {0, 0, 1, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_texture = second});
+    nt_gfx_bind_pipeline(edge);
+    nt_gfx_bind_vertex_input(input);
+    nt_gfx_apply_texture_bindings(NULL, 0);
+    nt_gfx_draw(0, 3);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    uint8_t pixels[16] = {0};
-    const uint8_t red[16] = {255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255};
-    const uint8_t blue[16] = {0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255};
-    if (nt_gfx_read_pixels(read_first, 0, 0, 2, 2, pixels, sizeof(pixels)) && memcmp(pixels, red, sizeof(pixels)) == 0) {
-        result |= 2U;
+    uint8_t pixels[SIZE * SIZE * 4] = {0};
+    if (nt_gfx_read_pixels(read_first, 0, 0, SIZE, SIZE, pixels, sizeof(pixels))) {
+        bool red = true;
+        for (uint32_t i = 0; i < SIZE * SIZE; i++) {
+            red = red && pixels[i * 4U] == 255 && pixels[(i * 4U) + 1U] == 0 && pixels[(i * 4U) + 2U] == 0;
+        }
+        result |= red ? 2U : 0U;
     }
-    if (nt_gfx_read_pixels(read_second, 0, 0, 2, 2, pixels, sizeof(pixels)) && memcmp(pixels, blue, sizeof(pixels)) == 0) {
-        result |= 4U;
+    if (nt_gfx_read_pixels(read_second, 0, 0, SIZE, SIZE, pixels, sizeof(pixels))) {
+        uint32_t partial = 0;
+        for (uint32_t i = 0; i < SIZE * SIZE; i++) {
+            partial += pixels[(i * 4U) + 1U] > 8U && pixels[(i * 4U) + 1U] < 247U;
+        }
+        /* read_pixels rows run top-down: the bottom-left corner is inside, the top-right outside. */
+        const bool corners = pixels[(SIZE - 1) * SIZE * 4 + 1] == 255 && pixels[((SIZE - 1) * 4) + 2] == 255;
+        result |= partial > 0 && corners ? 4U : 0U;
     }
+    nt_gfx_destroy_vertex_input(input);
     nt_gfx_destroy_texture(msaa);
     nt_gfx_destroy_texture(depth);
     nt_gfx_destroy_texture(first);

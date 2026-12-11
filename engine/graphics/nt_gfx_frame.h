@@ -29,7 +29,6 @@ typedef enum {
 typedef struct {
     nt_pass_desc_t desc;
     uint32_t render_target;
-    uint32_t resolve; /* texture backend slot, 0 = no resolve */
     uint16_t width, height;
 } nt_gfx_cmd_begin_pass_t;
 /* Descriptors are read in place from 4-byte aligned words. */
@@ -90,11 +89,10 @@ static inline void nt_gfx_frame_u32x4(nt_gfx_cmd_t op, uint32_t arg_count, uint3
     }
 }
 
-static inline void nt_gfx_frame_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint32_t resolve_backend, uint16_t width, uint16_t height) {
+static inline void nt_gfx_frame_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint16_t width, uint16_t height) {
     nt_gfx_cmd_begin_pass_t *c = (nt_gfx_cmd_begin_pass_t *)nt_gfx_frame_push(NT_GFX_CMD_BEGIN_PASS, sizeof(*c));
     c->desc = *desc;
     c->render_target = render_target_backend;
-    c->resolve = resolve_backend;
     c->width = width;
     c->height = height;
 }
