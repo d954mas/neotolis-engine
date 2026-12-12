@@ -1,11 +1,9 @@
 # rtt_showcase
 
-Render-to-texture reference: the scene renders into targets the game owns, the window presents it,
-and post effects read it. It carries the engine's anti-aliasing recipe (Off / FXAA / MSAA N with a
-render scale, region `anti-aliasing` in `main.c`; see
-[docs/spec/render/anti-aliasing.md](../../docs/spec/render/anti-aliasing.md)) and a `nt_postfx_blur`
-inset. The controls use `nt_ui` and a small local pack for the white atlas region, the sprite/text
-shaders and the font.
+Dedicated Phase 74 render-to-texture proof for the general `nt_gfx` RTT and
+`nt_postfx_blur` workflow. The visual tuning controls use the engine `nt_ui`
+module and a small local UI asset pack for the white atlas region, sprite/text
+shaders, and ASCII font.
 
 ## Build and Run
 
@@ -24,20 +22,39 @@ cmake --build build/_cmake/wasm-debug --target rtt_showcase
 
 | Input | Action |
 |---|---|
-| Off / FXAA / MSAA N buttons | Pick the anti-aliasing mode; MSAA lists the counts this GPU offers. |
-| Render scale slider | Render the scene at 50–100 % of the window in 5 % steps; the label shows the scene size. |
-| Blur radius slider | Gaussian blur radius of the inset, 2 to 16 px. |
+| R | Toggle the offscreen targets between 512x288 and 768x432. |
+| Mouse drag, Sample zoom slider | Adjust sampled texture zoom from 1.0x to 2.5x. |
+| Mouse drag, Blur radius slider | Adjust gaussian blur radius from 2 to 16. |
 | Esc | Quit on native builds. |
 
 ## Visual QA
 
-`tools/devapi/scenarios/aa_showcase.py` picks every mode, measures the static sphere's edge, halves
-the render scale and, on WebGL2, loses and restores the context. It needs a DevAPI build with the
-CORE, TIME, CAPTURE, INPUT and UI groups (`NT_UI_DEBUG_TOOLS=ON`); its docstring has the commands.
+The GL surface is not reliably headless-capturable here. Automated tests cover
+render-target mechanics and gaussian-kernel math; visual blur quality is
+human-validated in this example.
 
-By eye:
+Build and run the native example, then confirm:
 
-1. Off shows hard stair steps on the sphere, the cylinder and the floor lines; FXAA and MSAA
-   smooth them, MSAA more with each count.
-2. Below 100 % the scene softens while the UI stays sharp.
-3. The bottom-right inset shows the same scene blurred; dragging `Blur radius` changes it at once.
+1. The left panel shows the raw offscreen color texture on the default
+   framebuffer. The scene is intentionally asymmetric so UV or axis flips are
+   visible.
+2. The right panel shows the same offscreen scene blurred through
+   `nt_postfx_blur` using caller-supplied source, temp, and destination targets.
+   Drag the `Blur radius` UI slider and confirm the blur strength changes
+   continuously while its text value updates.
+3. Press `R`. The target size changes, the scene redraws, and the display
+   recovers without rebinding sampled target/color/depth handles. The top status
+   bar stays green when handle stability is intact.
+4. Drag the `Sample zoom` UI slider and confirm the sampled raw/blur panels zoom
+   into the same offscreen texture without changing the depth debug strip. Its
+   text value should update in-place.
+5. The bottom strip samples the target depth texture directly. It should change
+   with the scene depth and read as a low-level depth-texture debug view, not a
+   shadow map.
+
+## Scope
+
+This is a canonical RTT/postfx workflow demo. It is not a text-specific demo, not
+Phase 75 soft shadow or glow routing, and not a shadow-map subsystem. It does not
+define light cameras, PCF, cascades, shadow atlases, or material shadow
+integration.

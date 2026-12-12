@@ -13,7 +13,6 @@
 #define NT_TEST_KEEPALIVE
 #endif
 
-/* Odd sizes catch half-texel mistakes that a power-of-two image hides. */
 enum { FXAA_W = 33, FXAA_H = 21, FXAA_ALPHA = 200 };
 
 uint32_t nt_test_fxaa_probe(void);

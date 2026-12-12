@@ -32,7 +32,8 @@ void tearDown(void) {
     nt_gfx_shutdown();
 }
 
-/* One fullscreen triangle into the caller's pass: no pass, target or texture of its own. */
+/* One fullscreen triangle into the caller's pass: no pass, target or texture of its own, and a LINEAR
+ * clamp sampler whatever the source's default filter, because the taps sit between texels. */
 static void test_draw_records_one_triangle_in_the_callers_pass(void) {
     nt_texture_t source = make_source(NT_TEXTURE_FORMAT_RGBA8);
     nt_render_target_t dest = make_target(64, 32);
@@ -55,16 +56,6 @@ static void test_draw_records_one_triangle_in_the_callers_pass(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(source), nt_gfx_fake_bound_texture_at(0));
     TEST_ASSERT_EQUAL_UINT32(targets_before, nt_gfx_fake_render_target_create_count());
     TEST_ASSERT_EQUAL_UINT32(textures_before, nt_gfx_fake_texture_create_count());
-}
-
-/* The taps sit between texels, so the bound sampler is LINEAR whatever the source's default filter. */
-static void test_draw_binds_its_own_linear_clamp_sampler(void) {
-    nt_texture_t source = make_source(NT_TEXTURE_FORMAT_RGBA8);
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = make_target(64, 32)});
-    TEST_ASSERT_TRUE(nt_postfx_fxaa_draw(source));
-    nt_gfx_end_pass();
-    nt_gfx_end_frame();
-
     /* make_sampler dedupes, so the same desc names the module's sampler. */
     nt_sampler_t expected = nt_gfx_make_sampler(&(nt_sampler_desc_t){.min_filter = NT_FILTER_LINEAR, .mag_filter = NT_FILTER_LINEAR, .wrap_u = NT_WRAP_CLAMP_TO_EDGE, .wrap_v = NT_WRAP_CLAMP_TO_EDGE});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_test_sampler_backend_id(expected));
@@ -95,19 +86,22 @@ static void test_draw_records_nothing_and_says_so_while_its_program_links(void) 
     nt_gfx_begin_frame(0, 0);
 }
 
-/* A second loss can land inside restore: the draw reports false without asserting, and the next restore rebuilds. */
-static void test_a_loss_during_restore_is_retried_by_the_next_one(void) {
+/* A loss turns every handle into a husk: draw returns false before touching the source. A second loss
+ * inside restore is retried by the next restore. */
+static void test_a_lost_context_draws_nothing_and_the_next_restore_rebuilds(void) {
     nt_texture_t source = make_source(NT_TEXTURE_FORMAT_RGBA8);
     nt_gfx_fake_set_context_lost(true);
-    nt_postfx_fxaa_restore_gpu();
-    TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(0, 0);
+    TEST_ASSERT_FALSE(nt_gfx_texture_ready(source));
     TEST_ASSERT_FALSE(nt_postfx_fxaa_draw(source));
+    nt_postfx_fxaa_restore_gpu();
     nt_gfx_end_frame();
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     nt_postfx_fxaa_restore_gpu();
-    /* The loss turned the caller's texture into a husk; the owner makes it again. */
+    /* The owner destroys its husk and makes the source again. */
     nt_gfx_destroy_texture(source);
     source = make_source(NT_TEXTURE_FORMAT_RGBA8);
     nt_render_target_t dest = make_target(64, 32);
@@ -146,9 +140,8 @@ static void test_lifecycle_misuse_asserts(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_draw_records_one_triangle_in_the_callers_pass);
-    RUN_TEST(test_draw_binds_its_own_linear_clamp_sampler);
     RUN_TEST(test_draw_records_nothing_and_says_so_while_its_program_links);
-    RUN_TEST(test_a_loss_during_restore_is_retried_by_the_next_one);
+    RUN_TEST(test_a_lost_context_draws_nothing_and_the_next_restore_rebuilds);
     RUN_TEST(test_a_source_that_is_not_sampled_color_asserts_without_draw);
     RUN_TEST(test_lifecycle_misuse_asserts);
     return UNITY_END();

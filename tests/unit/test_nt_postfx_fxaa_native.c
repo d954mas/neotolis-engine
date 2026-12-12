@@ -1,5 +1,5 @@
-/* Real GL: the shader pair links on the active driver, and FXAA softens an aliased edge
- * while it leaves pixels away from the edge, flat color and alpha unchanged. */
+/* Real GL: the shader pair links on the active driver (also after a restore), and FXAA softens an
+ * aliased edge while it leaves pixels away from the edge, low-contrast detail and alpha unchanged. */
 
 #include "graphics/nt_gfx.h"
 #include "postfx/nt_postfx_fxaa.h"
@@ -12,7 +12,6 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
-/* Odd sizes catch half-texel mistakes that a power-of-two image hides. */
 enum { W = 67, H = 45, ALPHA = 200 };
 
 void setUp(void) {
@@ -71,6 +70,8 @@ static const uint8_t *out_texel(const uint8_t *out, uint32_t x, uint32_t y) { re
 static void test_fxaa_softens_a_slanted_edge_and_keeps_the_rest(void) {
     static uint8_t texels[W * H * 4];
     static uint8_t out[W * H * 4];
+    /* The relink after a restore must give the same result. */
+    nt_postfx_fxaa_restore_gpu();
     fill_edge(texels);
     fxaa_into(texels, out);
 
@@ -95,23 +96,22 @@ static void test_fxaa_softens_a_slanted_edge_and_keeps_the_rest(void) {
     TEST_ASSERT_GREATER_OR_EQUAL_UINT32(W / 2U, softened);
 }
 
-static void test_fxaa_leaves_a_flat_image_bit_exact(void) {
+/* A 200/210 checker has a luma range below FXAA's minimum edge threshold, so FXAA must return it exactly;
+ * a blur, a half-texel offset or a missing early exit would average it toward 205. */
+static void test_fxaa_leaves_low_contrast_detail_bit_exact(void) {
     static uint8_t texels[W * H * 4];
     static uint8_t out[W * H * 4];
-    for (uint32_t i = 0; i < W * H; i++) {
-        memcpy(&texels[(size_t)i * 4U], (const uint8_t[4]){90, 140, 30, ALPHA}, 4);
+    for (uint32_t y = 0; y < H; y++) {
+        for (uint32_t x = 0; x < W; x++) {
+            const uint8_t v = ((x + y) & 1U) != 0 ? 210 : 200;
+            memcpy(&texels[((size_t)(y * W) + x) * 4U], (const uint8_t[4]){v, v, v, ALPHA}, 4);
+        }
     }
     fxaa_into(texels, out);
-    TEST_ASSERT_EQUAL_MEMORY(texels, out, (size_t)W * H * 4U);
-}
-
-/* Restore must rebuild and link the shader pair through the real GL backend. */
-static void test_fxaa_program_relinks_on_restore(void) {
-    nt_postfx_fxaa_restore_gpu();
-    static uint8_t texels[W * H * 4];
-    static uint8_t out[W * H * 4];
-    fill_edge(texels);
-    fxaa_into(texels, out);
+    /* The readback is top row first. */
+    for (uint32_t y = 0; y < H; y++) {
+        TEST_ASSERT_EQUAL_MEMORY(&texels[(size_t)y * W * 4U], out_texel(out, 0, y), (size_t)W * 4U);
+    }
 }
 
 int main(void) {
@@ -129,8 +129,7 @@ int main(void) {
     nt_window_init();
     UNITY_BEGIN();
     RUN_TEST(test_fxaa_softens_a_slanted_edge_and_keeps_the_rest);
-    RUN_TEST(test_fxaa_leaves_a_flat_image_bit_exact);
-    RUN_TEST(test_fxaa_program_relinks_on_restore);
+    RUN_TEST(test_fxaa_leaves_low_contrast_detail_bit_exact);
     int failures = UNITY_END();
     nt_window_shutdown();
     return failures;

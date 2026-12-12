@@ -13,8 +13,9 @@ static const char *s_fxaa_vs_src = "precision highp float;\n"
                                    "}\n";
 
 /* FXAA 3.11 quality (search steps of preset 12) on display-encoded color.
- * highp throughout: search distances are differences of nearby UVs, which fp16 loses past ~1024 texels.
- * textureLod, not texture: taps sit in non-uniform control flow, where implicit derivatives are undefined. */
+ * highp UV math: search distances are differences of nearby UVs, which fp16 loses past ~1024 texels.
+ * textureLod, not texture: taps sit in non-uniform control flow, where implicit derivatives are undefined.
+ * The 3x3 neighbours use constant texel offsets, which the texture instruction carries for free. */
 static const char *s_fxaa_fs_src = "precision highp float;\n"
                                    "uniform mediump sampler2D u_source;\n"
                                    "in highp vec2 v_uv;\n"
@@ -24,14 +25,15 @@ static const char *s_fxaa_fs_src = "precision highp float;\n"
                                    "const float SUBPIXEL = 0.75;\n"
                                    "vec4 tap(vec2 uv) { return textureLod(u_source, uv, 0.0); }\n"
                                    "float luma(vec4 c) { return dot(c.rgb, vec3(0.299, 0.587, 0.114)); }\n"
+                                   "#define LUMA_AT(x, y) luma(textureLodOffset(u_source, v_uv, 0.0, ivec2(x, y)))\n"
                                    "void main() {\n"
                                    "    vec2 texel = 1.0 / vec2(textureSize(u_source, 0));\n"
                                    "    vec4 center = tap(v_uv);\n"
                                    "    float l_m = luma(center);\n"
-                                   "    float l_n = luma(tap(v_uv + vec2(0.0, texel.y)));\n"
-                                   "    float l_s = luma(tap(v_uv - vec2(0.0, texel.y)));\n"
-                                   "    float l_e = luma(tap(v_uv + vec2(texel.x, 0.0)));\n"
-                                   "    float l_w = luma(tap(v_uv - vec2(texel.x, 0.0)));\n"
+                                   "    float l_n = LUMA_AT(0, 1);\n"
+                                   "    float l_s = LUMA_AT(0, -1);\n"
+                                   "    float l_e = LUMA_AT(1, 0);\n"
+                                   "    float l_w = LUMA_AT(-1, 0);\n"
                                    "    float l_min = min(l_m, min(min(l_n, l_s), min(l_e, l_w)));\n"
                                    "    float l_max = max(l_m, max(max(l_n, l_s), max(l_e, l_w)));\n"
                                    "    float range = l_max - l_min;\n"
@@ -39,10 +41,10 @@ static const char *s_fxaa_fs_src = "precision highp float;\n"
                                    "        frag_color = center;\n"
                                    "        return;\n"
                                    "    }\n"
-                                   "    float l_nw = luma(tap(v_uv + vec2(-texel.x, texel.y)));\n"
-                                   "    float l_ne = luma(tap(v_uv + texel));\n"
-                                   "    float l_sw = luma(tap(v_uv - texel));\n"
-                                   "    float l_se = luma(tap(v_uv + vec2(texel.x, -texel.y)));\n"
+                                   "    float l_nw = LUMA_AT(-1, 1);\n"
+                                   "    float l_ne = LUMA_AT(1, 1);\n"
+                                   "    float l_sw = LUMA_AT(-1, -1);\n"
+                                   "    float l_se = LUMA_AT(1, -1);\n"
                                    "    float l_ns = l_n + l_s;\n"
                                    "    float l_ew = l_e + l_w;\n"
                                    "    float l_left = l_nw + l_sw;\n"
@@ -122,11 +124,6 @@ static void destroy_gpu_resources(void) {
     nt_gfx_destroy_program(s_fxaa.program);
     nt_gfx_destroy_shader(s_fxaa.fs);
     nt_gfx_destroy_shader(s_fxaa.vs);
-    s_fxaa.vertex_input = NT_VERTEX_INPUT_INVALID;
-    s_fxaa.pipeline = (nt_pipeline_t){0};
-    s_fxaa.program = NT_PROGRAM_INVALID;
-    s_fxaa.fs = (nt_shader_t){0};
-    s_fxaa.vs = (nt_shader_t){0};
 }
 
 /* Straight line: a loss met on the way latches in gfx, and every later create returns 0. */
@@ -137,13 +134,12 @@ static void make_gpu_resources(void) {
     s_fxaa.vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_fxaa_vs_src, .label = "postfx_fxaa_vs"});
     s_fxaa.fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fxaa_fs_src, .label = "postfx_fxaa_fs"});
     s_fxaa.program = nt_gfx_make_program(s_fxaa.vs, s_fxaa.fs, "postfx/fxaa");
-    s_fxaa.pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_fxaa.program, .depth_func = NT_DEPTH_ALWAYS});
+    s_fxaa.pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_fxaa.program});
     s_fxaa.vertex_input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.label = "postfx_fxaa_vi"});
 }
 
 void nt_postfx_fxaa_init(void) {
     NT_ASSERT(!s_fxaa.initialized && "nt_postfx_fxaa_init: already initialized");
-    memset(&s_fxaa, 0, sizeof(s_fxaa));
     s_fxaa.u_source = nt_hash32_str("u_source");
     make_gpu_resources();
     s_fxaa.initialized = true;

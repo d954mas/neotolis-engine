@@ -20,7 +20,6 @@
 #include "memory/nt_mem_scratch.h"
 #include "nt_pack_format.h"
 #include "postfx/nt_postfx_blur.h"
-#include "postfx/nt_postfx_fxaa.h"
 #include "render/nt_render_defs.h"
 #include "renderers/nt_shape_renderer.h"
 #include "renderers/nt_sprite_renderer.h"
@@ -28,7 +27,6 @@
 #include "resource/nt_resource.h"
 #include "time/nt_time.h"
 #include "ui/nt_ui.h"
-#include "ui/nt_ui_button.h"
 #include "ui/nt_ui_label.h"
 #include "ui/nt_ui_slider.h"
 #include "window/nt_window.h"
@@ -40,16 +38,6 @@
 
 #ifdef NT_PLATFORM_WEB
 #include "platform/web/nt_platform_web.h"
-#endif
-
-#ifdef NT_DEVAPI_ENABLED
-#include "devapi/nt_devapi.h"
-#include "devapi/nt_devapi_groups.h"
-#ifdef NT_PLATFORM_WEB
-#include "devapi/nt_devapi_web.h"
-#else
-#include "devapi/nt_devapi_net.h"
-#endif
 #endif
 
 /* Frame storage budget of the sprite, text and shape geometry (the shapes take under 1 KB). */
@@ -72,12 +60,22 @@ static const char *s_quad_vs_src = "precision highp float;\n"
                                    "    gl_Position = vec4(a_position, 0.0, 1.0);\n"
                                    "}\n";
 
+/* highp: the depth view reads DEPTH24 through this sampler, which fp16 cannot hold. */
 static const char *s_quad_fs_src = "precision highp float;\n"
-                                   "uniform mediump sampler2D u_texture;\n"
-                                   "layout(std140) uniform Draw { vec4 u_tint; };\n"
+                                   "uniform highp sampler2D u_texture;\n"
+                                   "layout(std140) uniform Draw { vec4 u_tint; ivec4 u_mode; vec4 u_zoom; };\n"
                                    "in vec2 v_uv;\n"
                                    "out vec4 frag_color;\n"
-                                   "void main() { frag_color = texture(u_texture, v_uv) * u_tint; }\n";
+                                   "void main() {\n"
+                                   "    vec2 sample_uv = ((v_uv - vec2(0.5)) / max(u_zoom.x, 0.001)) + vec2(0.5);\n"
+                                   "    vec4 sample_color = texture(u_texture, sample_uv);\n"
+                                   "    if (u_mode.x == 1) {\n"
+                                   "        float depth = 1.0 - sample_color.r;\n"
+                                   "        frag_color = vec4(depth, depth, depth, 1.0);\n"
+                                   "        return;\n"
+                                   "    }\n"
+                                   "    frag_color = sample_color * u_tint;\n"
+                                   "}\n";
 
 static const uint8_t s_white_pixel[4] = {255, 255, 255, 255};
 
@@ -126,6 +124,14 @@ static const nt_ui_label_style_t s_value_style = {
 };
 
 static struct {
+    /* Borrowed by the targets below. */
+    nt_texture_t scene_color;
+    nt_texture_t scene_depth;
+    nt_texture_t temp_color;
+    nt_texture_t blur_color;
+    nt_render_target_t scene;
+    nt_render_target_t temp;
+    nt_render_target_t blur;
     nt_texture_t white;
     nt_shader_t quad_vs;
     nt_shader_t quad_fs;
@@ -133,22 +139,17 @@ static struct {
     nt_pipeline_t quad_pipeline;
     nt_buffer_t quad_vbo;
     nt_vertex_input_t quad_vi;
-    /* The blur inset reads the scene at render size, so its targets follow the scene's size. */
-    nt_texture_t temp_color;
-    nt_texture_t blur_color;
-    nt_render_target_t temp;
-    nt_render_target_t blur;
-    float render_scale; /* the slider, 0.5..1 */
+    uint16_t rt_width;
+    uint16_t rt_height;
+    bool large_target;
+    float sample_zoom;
     float blur_radius;
 } s_demo;
 
-/* Frame quads in clip space (x0, y0, x1, y1), one immutable VBO made with the other quad resources:
- * the presented scene over the whole window, and the blur inset with its frame. */
-enum { QUAD_SCENE, QUAD_INSET_FRAME, QUAD_INSET, QUAD_COUNT };
+/* The five frame quads in clip space (x0, y0, x1, y1), one immutable VBO made with the other quad resources. */
+enum { QUAD_LEFT_FRAME, QUAD_RIGHT_FRAME, QUAD_SCENE, QUAD_BLUR, QUAD_DEPTH, QUAD_COUNT };
 static const float s_quad_rects[QUAD_COUNT][4] = {
-    {-1.0F, -1.0F, 1.0F, 1.0F},
-    {0.49F, -0.96F, 0.96F, -0.49F},
-    {0.50F, -0.95F, 0.95F, -0.50F},
+    {-0.96F, -0.76F, -0.08F, 0.78F}, {0.08F, -0.76F, 0.96F, 0.78F}, {-0.92F, -0.62F, -0.12F, 0.70F}, {0.12F, -0.62F, 0.92F, 0.70F}, {-0.44F, -0.95F, 0.44F, -0.78F},
 };
 
 static void destroy_quad_resources(void) {
@@ -232,163 +233,36 @@ static void make_quad_resources(void) {
     });
 }
 
+/* Color is shown LINEAR; raw depth must be read NEAREST, which depth storage requires anyway. */
+static nt_texture_t make_attachment(const char *label, uint16_t width, uint16_t height, nt_texture_format_t format, nt_texture_filter_t filter) {
+    return nt_gfx_make_texture(&(nt_texture_desc_t){.width = width, .height = height, .format = format, .min_filter = filter, .mag_filter = filter, .label = label});
+}
+
 /* Destroying the textures destroys the targets that borrow them. */
-static void destroy_blur_targets(void) {
-    nt_gfx_destroy_texture(s_demo.temp_color);
-    nt_gfx_destroy_texture(s_demo.blur_color);
-    s_demo.temp_color = (nt_texture_t){0};
-    s_demo.blur_color = (nt_texture_t){0};
+static void destroy_targets(void) {
+    nt_texture_t *textures[] = {&s_demo.scene_color, &s_demo.scene_depth, &s_demo.temp_color, &s_demo.blur_color};
+    for (size_t i = 0; i < sizeof(textures) / sizeof(textures[0]); i++) {
+        nt_gfx_destroy_texture(*textures[i]);
+        *textures[i] = (nt_texture_t){0};
+    }
+    s_demo.scene = NT_RENDER_TARGET_INVALID;
     s_demo.temp = NT_RENDER_TARGET_INVALID;
     s_demo.blur = NT_RENDER_TARGET_INVALID;
 }
 
-static void make_blur_targets(uint16_t width, uint16_t height) {
-    nt_texture_desc_t color = {.width = width, .height = height, .format = NT_TEXTURE_FORMAT_RGBA8, .min_filter = NT_FILTER_LINEAR, .mag_filter = NT_FILTER_LINEAR};
-    color.label = "rtt_blur_temp_color";
-    s_demo.temp_color = nt_gfx_make_texture(&color);
-    color.label = "rtt_blur_color";
-    s_demo.blur_color = nt_gfx_make_texture(&color);
+static void make_targets(uint16_t width, uint16_t height) {
+    s_demo.scene_color = make_attachment("rtt_scene_color", width, height, NT_TEXTURE_FORMAT_RGBA8, NT_FILTER_LINEAR);
+    s_demo.scene_depth = make_attachment("rtt_scene_depth", width, height, NT_TEXTURE_FORMAT_DEPTH24, NT_FILTER_NEAREST);
+    s_demo.temp_color = make_attachment("rtt_blur_temp_color", width, height, NT_TEXTURE_FORMAT_RGBA8, NT_FILTER_LINEAR);
+    s_demo.blur_color = make_attachment("rtt_blur_color", width, height, NT_TEXTURE_FORMAT_RGBA8, NT_FILTER_LINEAR);
+    s_demo.scene = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = s_demo.scene_color, .depth = s_demo.scene_depth, .label = "rtt_scene"});
     s_demo.temp = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = s_demo.temp_color, .label = "rtt_blur_temp"});
     s_demo.blur = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = s_demo.blur_color, .label = "rtt_blur_dest"});
+    /* Target 0 means the window, so a failed make would draw the scene there instead of trapping. */
+    NT_ASSERT((g_nt_gfx.context_lost || (s_demo.scene.id != 0 && s_demo.temp.id != 0 && s_demo.blur.id != 0)) && "rtt_showcase: render targets were not made");
+    s_demo.rt_width = width;
+    s_demo.rt_height = height;
 }
-
-static void draw_textured_quad(nt_texture_t texture, uint32_t quad, const float tint[4]) {
-    nt_gfx_bind_pipeline(s_demo.quad_pipeline);
-    nt_gfx_bind_vertex_input(s_demo.quad_vi);
-    const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_texture"), .texture = texture, .sampler = NT_SAMPLER_DEFAULT};
-    nt_gfx_apply_texture_bindings(&binding, 1);
-    /* s_quad_fs_src's Draw block. */
-    struct {
-        float tint[4];
-    } block;
-    memcpy(block.tint, tint, sizeof(block.tint));
-    nt_gfx_bind_uniform_block(NT_GFX_SLOT_DRAW, &block, sizeof(block));
-    nt_gfx_draw(quad * 6U, 6);
-}
-
-// #region anti-aliasing
-/* The recipe a game copies: the player picks one mode, the scene renders at a render scale into
- * targets the game owns, and the window presents one single-sampled texture. The chapter
- * docs/spec/render/anti-aliasing.md explains each step. */
-typedef enum { AA_OFF, AA_FXAA, AA_MSAA } aa_mode_t;
-
-static struct {
-    aa_mode_t mode;
-    uint8_t samples;    /* AA_MSAA: a bit of gpu_caps.sample_counts */
-    uint32_t scale_pct; /* render scale, 50..100 */
-    /* What the targets below were made for; width 0 means there are none. */
-    aa_mode_t made_mode;
-    uint8_t made_samples;
-    uint32_t made_scale_pct;
-    uint16_t width, height;
-    nt_texture_t color, depth; /* the scene; multisampled under MSAA */
-    nt_render_target_t scene;
-    nt_texture_t post_color; /* MSAA: the resolve; FXAA below 100 %: the FXAA result */
-    nt_render_target_t post;
-} s_aa = {.mode = AA_OFF, .scale_pct = 100};
-
-/* Destroying the textures destroys the targets that borrow them. */
-static void aa_destroy_targets(void) {
-    nt_gfx_destroy_texture(s_aa.color);
-    nt_gfx_destroy_texture(s_aa.depth);
-    nt_gfx_destroy_texture(s_aa.post_color);
-    s_aa.color = (nt_texture_t){0};
-    s_aa.depth = (nt_texture_t){0};
-    s_aa.post_color = (nt_texture_t){0};
-    s_aa.scene = NT_RENDER_TARGET_INVALID;
-    s_aa.post = NT_RENDER_TARGET_INVALID;
-    s_aa.width = 0;
-    s_aa.height = 0;
-}
-
-/* Multisampled storage is never sampled, so it keeps the default filters; a single-sampled color is read
- * LINEAR (FXAA taps between texels, the upscale). */
-static nt_texture_t aa_texture(uint16_t width, uint16_t height, nt_texture_format_t format, uint8_t samples, const char *label) {
-    const nt_texture_filter_t filter = (samples == 1 && format == NT_TEXTURE_FORMAT_RGBA8) ? NT_FILTER_LINEAR : NT_FILTER_NEAREST;
-    return nt_gfx_make_texture(&(nt_texture_desc_t){.width = width, .height = height, .format = format, .min_filter = filter, .mag_filter = filter, .samples = samples, .label = label});
-}
-
-static void aa_make_targets(uint16_t width, uint16_t height) {
-    const uint8_t samples = s_aa.mode == AA_MSAA ? s_aa.samples : 1;
-    s_aa.color = aa_texture(width, height, NT_TEXTURE_FORMAT_RGBA8, samples, "aa_scene_color");
-    s_aa.depth = aa_texture(width, height, NT_TEXTURE_FORMAT_DEPTH24, samples, "aa_scene_depth");
-    s_aa.scene = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = s_aa.color, .depth = s_aa.depth, .label = "aa_scene"});
-    /* FXAA at 100 % draws into the window pass itself, so only a smaller scene needs a target for it. */
-    if (samples > 1 || (s_aa.mode == AA_FXAA && s_aa.scale_pct < 100)) {
-        s_aa.post_color = aa_texture(width, height, NT_TEXTURE_FORMAT_RGBA8, 1, "aa_post_color");
-        s_aa.post = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = s_aa.post_color, .label = "aa_post"});
-    }
-    s_aa.made_mode = s_aa.mode;
-    s_aa.made_samples = s_aa.samples;
-    s_aa.made_scale_pct = s_aa.scale_pct;
-    s_aa.width = width;
-    s_aa.height = height;
-}
-
-/* Before the frame's first pass, with a nonzero window: makes the targets again when the mode, the count,
- * the scale or the window size changed. True when it did. */
-static bool aa_apply(void) {
-    /* Rounded to the nearest pixel, so a 1-pixel window at 50 % still gets one. */
-    const uint16_t width = (uint16_t)(((g_nt_window.fb_width * s_aa.scale_pct) + 50U) / 100U);
-    const uint16_t height = (uint16_t)(((g_nt_window.fb_height * s_aa.scale_pct) + 50U) / 100U);
-    if (width == s_aa.width && height == s_aa.height && s_aa.mode == s_aa.made_mode && s_aa.samples == s_aa.made_samples && s_aa.scale_pct == s_aa.made_scale_pct) {
-        return false;
-    }
-    aa_destroy_targets();
-    aa_make_targets(width, height);
-    return true;
-}
-
-/* In the frame that restores the context. The loss freed the targets and left their textures as husks
- * that only the owner destroys; the next aa_apply makes new ones. The new context may run on another
- * adapter, so the count is checked against its mask again. */
-static void aa_restore(void) {
-    aa_destroy_targets();
-    if (s_aa.mode == AA_MSAA && (nt_gfx_gpu_caps()->sample_counts & s_aa.samples) == 0) {
-        s_aa.mode = AA_OFF;
-    }
-}
-
-/* MSAA resolves at end_pass and then discards its multisampled image: ANGLE's Vulkan backend can then
- * resolve inside the render pass, so the image never leaves tile memory. Depth is not read later. */
-static void aa_begin_scene_pass(const float clear_color[4]) {
-    const bool msaa = s_aa.mode == AA_MSAA;
-    nt_gfx_begin_pass(&(nt_pass_desc_t){
-        .target = s_aa.scene,
-        .clear_color = {clear_color[0], clear_color[1], clear_color[2], clear_color[3]},
-        .clear_depth = 1.0F,
-        .discard_color = msaa,
-        .discard_depth = true,
-        .resolve_target = msaa ? s_aa.post : NT_RENDER_TARGET_INVALID,
-    });
-}
-
-/* The single-sampled scene: its own color, or under MSAA the resolve. */
-static nt_texture_t aa_scene_color(void) { return s_aa.mode == AA_MSAA ? s_aa.post_color : s_aa.color; }
-
-/* After the scene pass. Below 100 % FXAA runs at render resolution into the post target, so it treats each
- * scene texel once and the upscale stays a plain bilinear draw. Returns the texture the window presents. */
-static nt_texture_t aa_finish_scene(void) {
-    if (s_aa.mode != AA_FXAA || s_aa.post.id == 0) {
-        return aa_scene_color();
-    }
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_aa.post});
-    const bool drawn = nt_postfx_fxaa_draw(s_aa.color);
-    nt_gfx_end_pass();
-    /* Until the FXAA program links (startup, restore) the plain scene is presented. */
-    return drawn ? s_aa.post_color : s_aa.color;
-}
-
-/* Inside the window pass: draws the frame over the whole window. FXAA at 100 % runs in this draw, so it
- * costs no target and no copy. */
-static void aa_present(nt_texture_t frame_color) {
-    static const float white[4] = {1.0F, 1.0F, 1.0F, 1.0F};
-    if (s_aa.mode == AA_FXAA && s_aa.post.id == 0 && nt_postfx_fxaa_draw(frame_color)) {
-        return;
-    }
-    draw_textured_quad(frame_color, QUAD_SCENE, white);
-}
-// #endregion
 
 static void try_bind_ui_resources(void) {
     if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
@@ -446,64 +320,13 @@ static void declare_slider_control(const char *title, const char *value_text, ui
     }
 }
 
-static nt_ui_button_style_t s_button_style;
-static nt_ui_button_style_t s_button_selected_style;
-
-static void init_button_styles(void) {
-    memset(&s_button_style, 0, sizeof s_button_style);
-    s_button_style.idle.scale = 1.0F;
-    s_button_style.idle.opacity = 1.0F;
-    s_button_style.idle.bg_tint = 0xFF2A3240U;
-    s_button_style.hover = s_button_style.idle;
-    s_button_style.hover.bg_tint = 0xFF3A4658U;
-    s_button_style.pressed = s_button_style.idle;
-    s_button_style.pressed.bg_tint = 0xFF4A5870U;
-    s_button_style.disabled = s_button_style.idle;
-    s_button_style.slice9_scale = 1.0F;
-    s_button_selected_style = s_button_style;
-    s_button_selected_style.idle.bg_tint = 0xFF3888FFU;
-    s_button_selected_style.hover.bg_tint = 0xFF3888FFU;
-    s_button_selected_style.pressed.bg_tint = 0xFF3888FFU;
-}
-
-/* One button of the anti-aliasing choice; picking it sets the mode and, for MSAA, the count. */
-static void declare_aa_button(const char *id, const char *text, aa_mode_t mode, uint8_t samples) {
-    static const Clay_ElementDeclaration decl = {
-        .layout = {.sizing = {CLAY_SIZING_FIXED(78), CLAY_SIZING_FIXED(34)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
-    };
-    const bool selected = s_aa.mode == mode && (mode != AA_MSAA || s_aa.samples == samples);
-    nt_ui_button_begin(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_BG), nt_ui_id(id), selected ? &s_button_selected_style : &s_button_style, &decl, true);
-    nt_ui_label(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_TEXT), text, &s_title_style);
-    if (nt_ui_button_end(s_ui_ctx)) {
-        s_aa.mode = mode;
-        s_aa.samples = samples;
-    }
-}
-
-/* The modes this GPU offers: Off, FXAA and MSAA at each count in the RGBA8 and depth mask. A game lists only
- * the modes it ships. */
-static void declare_aa_choice(void) {
-    static const char *const msaa_ids[] = {"aa_msaa_2", "aa_msaa_4", "aa_msaa_8"};
-    static const char *const msaa_texts[] = {"MSAA 2x", "MSAA 4x", "MSAA 8x"};
-    static const uint8_t msaa_counts[] = {2, 4, 8};
-    CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 6, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-        declare_aa_button("aa_off", "Off", AA_OFF, 0);
-        declare_aa_button("aa_fxaa", "FXAA", AA_FXAA, 0);
-        for (size_t i = 0; i < NT_COUNTOF(msaa_counts); i++) {
-            if ((nt_gfx_gpu_caps()->sample_counts & msaa_counts[i]) != 0) {
-                declare_aa_button(msaa_ids[i], msaa_texts[i], AA_MSAA, msaa_counts[i]);
-            }
-        }
-    }
-}
-
 static bool ui_ready(void) {
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     return s_atlas_bound && s_font_bound && sprite_info != NULL && nt_gfx_program_ready(sprite_info->program) && text_info != NULL && nt_gfx_program_ready(text_info->program);
 }
 
-/* Before the first pass: the choice and the sliders apply to this frame's scene and blur. */
+/* Before the first pass: slider values apply to this frame's scene and blur. */
 static void declare_ui_overlay(void) {
     if (!ui_ready()) {
         return;
@@ -511,9 +334,9 @@ static void declare_ui_overlay(void) {
     const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 960);
     const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 540);
 
-    char scale_text[32];
+    char zoom_text[32];
     char blur_text[32];
-    (void)snprintf(scale_text, sizeof scale_text, "%u %%  %ux%u", (unsigned)s_aa.scale_pct, (unsigned)s_aa.width, (unsigned)s_aa.height);
+    (void)snprintf(zoom_text, sizeof zoom_text, "%.2fx", (double)s_demo.sample_zoom);
     (void)snprintf(blur_text, sizeof blur_text, "%.1f px", (double)s_demo.blur_radius);
 
     nt_ui_begin(s_ui_ctx,
@@ -527,14 +350,11 @@ static void declare_ui_overlay(void) {
                          .childGap = 28,
                          .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
               .backgroundColor = {9.0F, 13.0F, 20.0F, 224.0F}}) {
-            declare_aa_choice();
-            declare_slider_control("Render scale", scale_text, nt_ui_id("rtt_render_scale"), &s_demo.render_scale, 0.5F, 1.0F, 0xFFFF8E38U);
+            declare_slider_control("Sample zoom", zoom_text, nt_ui_id("rtt_sample_zoom"), &s_demo.sample_zoom, 1.0F, 2.5F, 0xFFFF8E38U);
             declare_slider_control("Blur radius", blur_text, nt_ui_id("rtt_blur_radius"), &s_demo.blur_radius, 2.0F, 16.0F, 0xFF2EE4A6U);
         }
     }
     nt_ui_end(s_ui_ctx);
-    /* Whole 5 % steps: a drag between them makes no new targets. */
-    s_aa.scale_pct = (uint32_t)((s_demo.render_scale * 20.0F) + 0.5F) * 5U;
 }
 
 static void draw_ui_overlay(void) {
@@ -569,7 +389,7 @@ static void draw_ui_overlay(void) {
 }
 
 static void draw_scene_contents(void) {
-    float aspect = (float)s_aa.width / (float)s_aa.height;
+    float aspect = (float)s_demo.rt_width / (float)s_demo.rt_height;
     mat4 view;
     mat4 proj;
     mat4 vp;
@@ -608,15 +428,51 @@ static void draw_scene_contents(void) {
     nt_shape_renderer_flush();
 }
 
+static void draw_textured_quad(nt_texture_t texture, uint32_t quad, int mode, const float tint[4]) {
+    nt_gfx_bind_pipeline(s_demo.quad_pipeline);
+    nt_gfx_bind_vertex_input(s_demo.quad_vi);
+    const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_texture"), .texture = texture, .sampler = NT_SAMPLER_DEFAULT};
+    nt_gfx_apply_texture_bindings(&binding, 1);
+    /* s_quad_fs_src's Draw block. */
+    struct {
+        float tint[4];
+        int32_t mode[4];
+        float zoom[4];
+    } block = {.mode = {mode}, .zoom = {mode == 1 ? 1.0F : s_demo.sample_zoom}};
+    memcpy(block.tint, tint, sizeof(block.tint));
+    nt_gfx_bind_uniform_block(NT_GFX_SLOT_DRAW, &block, sizeof(block));
+    nt_gfx_draw(quad * 6U, 6);
+}
+
+static void draw_solid_quad(uint32_t quad, const float color[4]) { draw_textured_quad(s_demo.white, quad, 0, color); }
+
+static void draw_default_frame(bool blurred) {
+    float white[4] = {1.0F, 1.0F, 1.0F, 1.0F};
+    float frame[4] = {0.08F, 0.10F, 0.13F, 1.0F};
+    draw_solid_quad(QUAD_LEFT_FRAME, frame);
+    draw_solid_quad(QUAD_RIGHT_FRAME, frame);
+    draw_textured_quad(s_demo.scene_color, QUAD_SCENE, 0, white);
+    if (blurred) {
+        draw_textured_quad(s_demo.blur_color, QUAD_BLUR, 0, white);
+    }
+    draw_textured_quad(s_demo.scene_depth, QUAD_DEPTH, 1, white);
+}
+
 static void render_frame(void) {
-    static const float scene_clear[4] = {0.02F, 0.025F, 0.035F, 1.0F};
-    aa_begin_scene_pass(scene_clear);
+    if (g_nt_gfx.context_lost) {
+        return;
+    }
+
+    nt_gfx_begin_pass(&(nt_pass_desc_t){
+        .target = s_demo.scene,
+        .clear_color = {0.02F, 0.025F, 0.035F, 1.0F},
+        .clear_depth = 1.0F,
+    });
     draw_scene_contents();
     nt_gfx_end_pass();
-    const nt_texture_t presented = aa_finish_scene();
 
     const bool blurred = nt_postfx_blur_gaussian(&(nt_postfx_blur_pass_t){
-        .source = aa_scene_color(),
+        .source = s_demo.scene_color,
         .temp = s_demo.temp,
         .dest = s_demo.blur,
         .radius = s_demo.blur_radius,
@@ -626,13 +482,7 @@ static void render_frame(void) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.015F, 0.018F, 0.025F, 1.0F}, .clear_depth = 1.0F});
     /* The quad program links over the next frames, at startup and after a restore. */
     if (nt_gfx_program_ready(s_demo.quad_program)) {
-        static const float white[4] = {1.0F, 1.0F, 1.0F, 1.0F};
-        static const float frame_color[4] = {0.08F, 0.10F, 0.13F, 1.0F};
-        aa_present(presented);
-        if (blurred) {
-            draw_textured_quad(s_demo.white, QUAD_INSET_FRAME, frame_color);
-            draw_textured_quad(s_demo.blur_color, QUAD_INSET, white);
-        }
+        draw_default_frame(blurred);
     }
     draw_ui_overlay();
     nt_gfx_end_pass();
@@ -640,15 +490,11 @@ static void render_frame(void) {
 
 static void frame(void) {
     nt_window_poll();
-#ifdef NT_DEVAPI_ENABLED
-    nt_devapi_update();
-#endif
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         /* Materials keep their handles and draw again once their programs relink. */
         nt_shape_renderer_restore_gpu();
         nt_postfx_blur_restore_gpu();
-        nt_postfx_fxaa_restore_gpu();
         destroy_quad_resources();
         make_quad_resources();
         nt_resource_invalidate(NT_ASSET_TEXTURE);
@@ -661,8 +507,8 @@ static void frame(void) {
          * the gate call nt_font_fill twice, which asserts on the duplicate. */
 
         /* Loss freed the targets; their textures are husks that only we can destroy. */
-        aa_restore();
-        destroy_blur_targets();
+        destroy_targets();
+        make_targets(s_demo.rt_width, s_demo.rt_height);
     }
     nt_input_poll();
     nt_arena_reset(&g_nt_mem_scratch);
@@ -672,26 +518,19 @@ static void frame(void) {
         nt_app_quit();
     }
 #endif
+    if (nt_input_key_is_pressed(NT_KEY_R)) {
+        s_demo.large_target = !s_demo.large_target;
+        destroy_targets();
+        make_targets(s_demo.large_target ? 768 : 512, s_demo.large_target ? 432 : 288);
+    }
     nt_resource_step();
     link_programs();
     try_bind_ui_resources();
 
     nt_font_step();
     declare_ui_overlay();
-    /* A minimized window has no frame to draw. */
-    const bool render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
-    if (render && aa_apply()) {
-        destroy_blur_targets();
-        make_blur_targets(s_aa.width, s_aa.height);
-    }
-    /* A loss during this frame's makes left no targets to draw into; the restore makes them again. */
-    if (render && !g_nt_gfx.context_lost) {
-        render_frame();
-    }
+    render_frame();
     nt_gfx_end_frame();
-#ifdef NT_DEVAPI_ENABLED
-    nt_devapi_frame_rendered();
-#endif
     nt_window_swap_buffers();
 }
 
@@ -711,7 +550,7 @@ int main(void) {
     nt_input_init();
 
     nt_gfx_desc_t gfx_desc = nt_gfx_desc_defaults();
-    /* The view block, the shape Draw block, a Draw block per blur pass and per presented quad (3):
+    /* The view block, the shape Draw block, a Draw block per blur pass and per presented quad (5):
      * 256 B or less each, plus any offset alignment up to 256. */
     gfx_desc.max_render_targets = 8;
     gfx_desc.max_textures = 32;
@@ -775,38 +614,13 @@ int main(void) {
     });
     nt_resource_set_activate_time_budget(0);
 
-    init_button_styles();
-
-#ifdef NT_DEVAPI_ENABLED
-    if (nt_devapi_init() != NT_OK) {
-        nt_log_error("rtt_showcase: devapi init failed");
-        return 1;
-    }
-    nt_devapi_register_default();
-#ifdef NT_DEVAPI_GROUP_UI
-    static nt_devapi_ui_context s_ui_ctxs[1];
-    s_ui_ctxs[0] = (nt_devapi_ui_context){.name = "rtt", .ctx = s_ui_ctx};
-    nt_devapi_ui_set_contexts(s_ui_ctxs, NT_COUNTOF(s_ui_ctxs));
-#endif
-#ifndef NT_PLATFORM_WEB
-    uint16_t devapi_port = 0;
-    if (!nt_devapi_net_port_from_env(NT_DEVAPI_DEFAULT_PORT, &devapi_port) || !nt_devapi_net_start(devapi_port)) {
-        nt_log_error("rtt_showcase: devapi server did not start");
-        nt_devapi_shutdown();
-        return 1;
-    }
-#else
-    nt_devapi_web_install_shim();
-#endif
-#endif
-
     memset(&s_demo, 0, sizeof(s_demo));
-    s_demo.render_scale = 1.0F;
+    s_demo.sample_zoom = 1.0F;
     s_demo.blur_radius = 8.0F;
     nt_shape_renderer_init();
     nt_postfx_blur_init();
-    nt_postfx_fxaa_init();
     make_quad_resources();
+    make_targets(512, 288);
 
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();
@@ -815,12 +629,7 @@ int main(void) {
     nt_app_run(frame);
 
 #ifndef NT_PLATFORM_WEB
-#ifdef NT_DEVAPI_ENABLED
-    nt_devapi_net_stop();
-    nt_devapi_shutdown();
-#endif
-    aa_destroy_targets();
-    destroy_blur_targets();
+    destroy_targets();
     destroy_quad_resources();
     nt_ui_destroy_context(s_ui_ctx);
     nt_ui_module_shutdown();
@@ -837,7 +646,6 @@ int main(void) {
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
-    nt_postfx_fxaa_shutdown();
     nt_postfx_blur_shutdown();
     nt_shape_renderer_shutdown();
     nt_gfx_shutdown();

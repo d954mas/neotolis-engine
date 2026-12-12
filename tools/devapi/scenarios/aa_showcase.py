@@ -1,17 +1,17 @@
-"""Verify the anti-aliasing recipe in rtt_showcase on native GL and WebGL2.
+"""Verify the anti-aliasing recipe in aa_showcase on native GL and WebGL2.
 
-Each mode is picked through its button, the frame is captured, and the static teal sphere's silhouette is
-measured: anti-aliasing turns hard stair steps into blended edge pixels. Render scale 50 % halves the scene
-target; on WebGL2 a real context loss restores the targets in the chosen mode.
+Each mode is picked through its button, the frame is captured, and the teal sphere's silhouette is
+measured: anti-aliasing turns hard stair steps into blended edge pixels. On WebGL2 a real context loss
+must restore the same MSAA frame. Render scale 50 % halves the scene target under MSAA and FXAA.
 
-Build rtt_showcase with the DevAPI groups it uses, in a tree of its own:
+Build aa_showcase with the DevAPI groups it uses, in a tree of its own:
   cmake --preset native-debug -B build/_cmake/devapi-smoke -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_CORE=ON -DNT_DEVAPI_GROUP_TIME=ON -DNT_DEVAPI_GROUP_CAPTURE=ON -DNT_DEVAPI_GROUP_INPUT=ON -DNT_DEVAPI_GROUP_UI=ON -DNT_UI_DEBUG_TOOLS=ON
-  cmake --build build/_cmake/devapi-smoke --target rtt_showcase
+  cmake --build build/_cmake/devapi-smoke --target aa_showcase
   (web: the same flags with --preset wasm-debug -B build/_cmake/wasm-devapi)
 
 Run from the repository root:
-  python -m tools.devapi.scenarios.aa_showcase --host-bin build/examples/rtt_showcase/devapi-smoke/rtt_showcase.exe --out build/aa-native
-  python -m tools.devapi.scenarios.aa_showcase --target web --web-dir build/examples/rtt_showcase/wasm-devapi --out build/aa-web
+  python -m tools.devapi.scenarios.aa_showcase --host-bin build/examples/aa_showcase/devapi-smoke/aa_showcase.exe --out build/aa-native
+  python -m tools.devapi.scenarios.aa_showcase --target web --web-dir build/examples/aa_showcase/wasm-devapi --out build/aa-web
 """
 
 import base64
@@ -47,7 +47,7 @@ def _wait_for_ui(client, max_frames=900):
             if "has not rendered a frame yet" not in str(exc):
                 raise
         client.wait_frames(2)
-    raise AssertionError("rtt_showcase never showed its controls")
+    raise AssertionError("aa_showcase never showed its controls")
 
 
 def _scene_size(client):
@@ -73,8 +73,10 @@ def _sphere_edge(img):
     # Position of each pixel on the segment from the background to teal.
     d = _TEAL - bg
     t = ((arc - bg) @ d) / float(d @ d)
-    teal = int((t > 0.9).sum())
-    blended = int(((t > 0.1) & (t < 0.9)).sum())
+    # Only colors on the background-to-teal line count, so another shape entering the slice does not.
+    on_line = np.linalg.norm((arc - bg) - t[..., None] * d, axis=-1) < 12.0
+    teal = int(((t > 0.9) & on_line).sum())
+    blended = int(((t > 0.1) & (t < 0.9) & on_line).sum())
     return teal, blended
 
 
@@ -114,25 +116,10 @@ def run(client, out_dir):
         if blended < off_blend * 1.5 + 20:
             raise AssertionError(f"{name}: edges not smoothed (blended {blended} vs Off {off_blend})")
 
-    # Half render scale: the scene target halves, the window still shows the whole sphere.
-    _pick(client, msaa[-1])
-    full_pct, full_w, full_h = _scene_size(client)
-    b = client.ui_element("rtt_render_scale")["node"]["bounds"]
-    client.ui_drag({"x": b["x"] + b["w"] * 0.5, "y": b["y"] + b["h"] / 2}, {"x": b["x"] - 40, "y": b["y"] + b["h"] / 2}, frames=6)
-    client.wait_frames(8)
-    pct, w, h = _scene_size(client)
-    if pct != 50 or abs(w * 2 - full_w) > 1 or abs(h * 2 - full_h) > 1:
-        raise AssertionError(f"render scale 50 %: got {pct} % {w}x{h} from {full_pct} % {full_w}x{full_h}")
-    teal, blended = _sphere_edge(_capture(client, output, "msaa_scale50"))
-    if abs(teal - off_teal) > off_teal * 0.1:
-        raise AssertionError(f"50 %: sphere area changed ({teal} vs {off_teal})")
-    report["scale50"] = {"size": f"{w}x{h}", "teal": teal, "blended": blended}
-    _pick(client, "FXAA")
-    teal, blended = _sphere_edge(_capture(client, output, "fxaa_scale50"))
-    report["fxaa_scale50"] = {"teal": teal, "blended": blended}
-
     if isinstance(client.transport, PlaywrightTransport):
+        # The still scene makes the restored frame comparable with the same mode before the loss.
         _pick(client, msaa[-1])
+        before = edges[msaa[-1].replace(" ", "_").lower()]
         page = client.transport.page
         ok_lost = page.evaluate(
             """() => {
@@ -161,9 +148,28 @@ def run(client, out_dir):
         _wait_for_ui(client)
         client.wait_frames(30)
         teal, blended = _sphere_edge(_capture(client, output, "restored"))
-        if abs(teal - off_teal) > off_teal * 0.1 or blended < off_blend * 1.5 + 20:
-            raise AssertionError(f"after restore: teal={teal} blended={blended} (Off {off_teal}/{off_blend})")
+        if abs(teal - before[0]) > 2 or abs(blended - before[1]) > 2:
+            raise AssertionError(f"after restore: teal={teal} blended={blended}, before the loss {before}")
         report["restored"] = {"teal": teal, "blended": blended}
+
+    # Half render scale: the scene target halves, the window still shows the whole sphere.
+    _pick(client, msaa[-1])
+    full_pct, full_w, full_h = _scene_size(client)
+    b = client.ui_element("aa_render_scale")["node"]["bounds"]
+    client.ui_drag({"x": b["x"] + b["w"] * 0.5, "y": b["y"] + b["h"] / 2}, {"x": b["x"] - 40, "y": b["y"] + b["h"] / 2}, frames=6)
+    client.wait_frames(8)
+    pct, w, h = _scene_size(client)
+    if pct != 50 or abs(w * 2 - full_w) > 1 or abs(h * 2 - full_h) > 1:
+        raise AssertionError(f"render scale 50 %: got {pct} % {w}x{h} from {full_pct} % {full_w}x{full_h}")
+    teal, blended = _sphere_edge(_capture(client, output, "msaa_scale50"))
+    if abs(teal - off_teal) > off_teal * 0.1:
+        raise AssertionError(f"50 %: sphere area changed ({teal} vs {off_teal})")
+    report["scale50"] = {"size": f"{w}x{h}", "teal": teal, "blended": blended}
+    _pick(client, "FXAA")
+    teal, blended = _sphere_edge(_capture(client, output, "fxaa_scale50"))
+    if abs(teal - off_teal) > off_teal * 0.1 or blended < off_blend * 1.5 + 20:
+        raise AssertionError(f"FXAA 50 %: teal={teal} blended={blended} (Off {off_teal}/{off_blend})")
+    report["fxaa_scale50"] = {"teal": teal, "blended": blended}
 
     (output / "report.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
