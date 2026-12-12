@@ -9,6 +9,7 @@ Related: [Items, Sorting, Batching](items-sorting-batching.md), [Render Componen
 
 ## Engine/game boundary
 
+Rendering is independent of scene representation.
 Renderer backend and render primitives belong to engine. Render pipeline belongs to game.
 
 ### Engine provides
