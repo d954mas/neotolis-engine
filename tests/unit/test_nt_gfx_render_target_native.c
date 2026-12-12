@@ -158,8 +158,10 @@ static void test_render_target_recreate_at_new_size_without_spare_slots(void) {
     test_target_t target = make_test_target(4, 4, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH24);
     nt_texture_t filler = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 1, 1);
     nt_render_target_t second = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = target.color, .depth = target.depth});
+    nt_render_target_t third = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = target.color}); /* setUp: 3 targets */
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(filler));
     TEST_ASSERT_TRUE(nt_gfx_render_target_valid(second));
+    TEST_ASSERT_TRUE(nt_gfx_render_target_valid(third));
 
     uint8_t first_pixels[4U * 4U * 4U] = {0};
     nt_gfx_begin_pass(&(nt_pass_desc_t){
@@ -172,6 +174,7 @@ static void test_render_target_recreate_at_new_size_without_spare_slots(void) {
 
     destroy_test_target(&target);
     TEST_ASSERT_FALSE(nt_gfx_render_target_valid(second));
+    TEST_ASSERT_FALSE(nt_gfx_render_target_valid(third));
     target = make_test_target(7, 5, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH24);
 
     uint8_t second_pixels[7U * 5U * 4U] = {0};

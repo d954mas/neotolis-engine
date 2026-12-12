@@ -1970,11 +1970,24 @@ static void test_a_draw_bind_splits_the_framebuffer_binding(void) {
     ev[2] = gl_call(1, NT_GFX_GL_glBindFramebuffer, GL_FRAMEBUFFER, 3);
     ev[3] = gl_call(1, NT_GFX_GL_glBindFramebuffer, GL_DRAW_FRAMEBUFFER, 5);
     const fi_frame_t *fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 4, .strings = "", .string_bytes = 1});
-    fi_gl_state_t st;
-    fi_gl_state(fr, 3, &st);
-    TEST_ASSERT_NULL(gl_slot(&st, NT_GFX_GL_glBindFramebuffer, GL_FRAMEBUFFER, 0));
-    TEST_ASSERT_EQUAL_UINT32(2, gl_slot(&st, NT_GFX_GL_glBindFramebuffer, GL_READ_FRAMEBUFFER, 0)->record);
-    TEST_ASSERT_EQUAL_UINT32(3, gl_slot(&st, NT_GFX_GL_glBindFramebuffer, GL_DRAW_FRAMEBUFFER, 0)->record);
+    static fi_state_view_t v;
+    memset(&v, 0xFF, sizeof(v)); /* no request state: GL only */
+    fi_gl_state(fr, 3, &v.gl);
+    fi_gl_state(fr, 2, &v.was_gl);
+    v.gl_at = 3;
+    v.was_gl_at = 2;
+    TEST_ASSERT_NULL(gl_slot(&v.gl, NT_GFX_GL_glBindFramebuffer, GL_FRAMEBUFFER, 0));
+    TEST_ASSERT_EQUAL_UINT32(2, gl_slot(&v.gl, NT_GFX_GL_glBindFramebuffer, GL_READ_FRAMEBUFFER, 0)->record);
+    TEST_ASSERT_EQUAL_UINT32(3, gl_slot(&v.gl, NT_GFX_GL_glBindFramebuffer, GL_DRAW_FRAMEBUFFER, 0)->record);
+    /* Compared with the state before the draw bind, only DRAW changed. */
+    static fi_state_line_t lines[FI_STATE_LINES];
+    const uint32_t n = fi_state_lines(fr, &v, false, lines);
+    uint32_t changed = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        changed += lines[k].gl && lines[k].changed ? 1U : 0U;
+        TEST_ASSERT_TRUE_MESSAGE(!lines[k].gl || !lines[k].changed || lines[k].now == 3, lines[k].name);
+    }
+    TEST_ASSERT_EQUAL_UINT32(1, changed);
 }
 
 /* A GL name made under a CONTENT record has the content read's role (a web texture read's own framebuffer). */

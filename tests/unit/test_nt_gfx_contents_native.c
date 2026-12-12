@@ -721,6 +721,9 @@ static void test_an_array_texture_reads_as_unsupported(void) {
 /* Multisampled storage is never read; the resolve target's color is recorded after the blit, read again after each
  * resolve. */
 static void test_a_resolve_records_its_texture_after_the_blit(void) {
+    if ((g_nt_gfx.gpu_caps.sample_counts & 4U) == 0) {
+        TEST_IGNORE_MESSAGE("the driver reports no exact 4x");
+    }
     const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4});
     const nt_texture_t resolved = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8});
     const nt_render_target_t resolve_rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = resolved});
