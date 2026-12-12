@@ -54,6 +54,7 @@ The chapters below define engine behavior.
 | [render/items-sorting-batching.md](render/items-sorting-batching.md) | Render tags, 16-byte render items, sorting policy, batching/instancing |
 | [render/shader.md](render/shader.md) | ShaderAsset interface and the four levels of shader data |
 | [render/material.md](render/material.md) | Material model, vec4 params, render state ownership, draw-time texture resolve |
+| [render/anti-aliasing.md](render/anti-aliasing.md) | Off / FXAA / MSAA choice, `nt_postfx_fxaa` contract, scene-target and render-scale frame recipe |
 | [assets/resource.md](assets/resource.md) | Resource registry, handles, resolve/publication, owned asset data, asset types |
 | [assets/resource-refactor.md](assets/resource-refactor.md) | Target pack registry, resource registry and runtime-object model for epic #501; not implemented |
 | [assets/async-loading.md](assets/async-loading.md) | Pack/asset state machines, async loading flow, retry policy |
@@ -111,7 +112,7 @@ lifetime, and naming vocabulary.
 | `engine/memory`, `engine/pool` | [runtime/memory.md](runtime/memory.md) |
 | `engine/core` | [core/principles.md](core/principles.md), [core/api-contracts.md](core/api-contracts.md); assert policy: [debug/logging-errors-debugging.md](debug/logging-errors-debugging.md) |
 | `engine/clipboard` | [core/module-layout.md](core/module-layout.md) (stub semantics example) |
-| `engine/postfx` | [core/module-layout.md](core/module-layout.md) (composition); contract in `nt_postfx_blur.h` |
+| `engine/postfx` | [core/module-layout.md](core/module-layout.md) (composition, blur contract); FXAA: [render/anti-aliasing.md](render/anti-aliasing.md) |
 | *(`engine/systems` — placeholder dir, no code)* | [runtime/frame-lifecycle.md](runtime/frame-lifecycle.md) (the game calls systems explicitly) |
 | `engine/meshwire` | [assets/runtime-formats.md](assets/runtime-formats.md) (mesh wire decode), [core/module-layout.md](core/module-layout.md) (swappable pair) |
 | `engine/basisu`, `engine/fpng` | [builder/builder.md](builder/builder.md) (texture encode), [core/module-layout.md](core/module-layout.md) (swappable codec-only transcoder), [assets/runtime-formats.md](assets/runtime-formats.md) (TTEX activation), [debug/logging-errors-debugging.md](debug/logging-errors-debugging.md) (frame capture) |
@@ -120,7 +121,7 @@ lifetime, and naming vocabulary.
 | `tools/builder` | [builder/builder.md](builder/builder.md) |
 
 Dir names that do not predict their prefix: `engine/graphics` → `nt_gfx_*`,
-`engine/memory` → `nt_arena_*` and `g_nt_mem_scratch`, `engine/postfx` → `nt_postfx_blur`.
+`engine/memory` → `nt_arena_*` and `g_nt_mem_scratch`, `engine/postfx` → `nt_postfx_blur`, `nt_postfx_fxaa`.
 `engine/platform` has no public top-level header (web API in `web/nt_platform_web.h`).
 
 ## Task → entry point

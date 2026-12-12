@@ -594,6 +594,18 @@ if(NOT EMSCRIPTEN)
     nt_setup_test_target(test_nt_postfx_blur_native)
     set_property(TEST test_nt_postfx_blur_native APPEND PROPERTY LABELS native)
 
+    # --- Post-FX FXAA tests ---
+    add_executable(test_nt_postfx_fxaa unit/test_nt_postfx_fxaa.c unit/test_helpers/nt_assert_trap.c)
+    target_link_libraries(test_nt_postfx_fxaa PRIVATE nt_postfx_fxaa nt_gfx_fake nt_basisu_transcoder_stub nt_log_stub unity nt_meshwire_stub)
+    target_include_directories(test_nt_postfx_fxaa PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+    nt_setup_test_target(test_nt_postfx_fxaa)
+
+    # Real GL: links the shader pair on the driver and checks the pixels FXAA writes.
+    add_executable(test_nt_postfx_fxaa_native unit/test_nt_postfx_fxaa_native.c)
+    target_link_libraries(test_nt_postfx_fxaa_native PRIVATE nt_postfx_fxaa nt_gfx nt_basisu_transcoder_stub nt_window nt_input nt_log unity glad nt_meshwire_stub)
+    nt_setup_test_target(test_nt_postfx_fxaa_native)
+    set_property(TEST test_nt_postfx_fxaa_native APPEND PROPERTY LABELS native)
+
     # --- base64 util (standalone nt_base64 module, no devapi) ---
     add_executable(test_base64 unit/test_base64.c)
     target_link_libraries(test_base64 PRIVATE nt_base64 unity)

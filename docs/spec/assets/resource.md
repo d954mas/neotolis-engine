@@ -338,10 +338,11 @@ point or `nt_program_ref_drop` freeing a dead handle before `nt_program_ref_upda
 Restore entry points leave never-initialized or explicitly shut-down modules
 untouched, so a game may call all of them without activating unused renderers.
 
-`nt_shape_renderer` and `nt_postfx_blur` own their programs and relink embedded
+`nt_shape_renderer`, `nt_postfx_blur` and `nt_postfx_fxaa` own their programs and relink embedded
 sources inside their restore entry points. Until those links finish (at startup and
-after a restore), shape flush drops its queued shapes and `nt_postfx_blur_gaussian`
-validates its pass, records nothing and returns false, leaving `dest` unwritten. A loss during a restore latches in
+after a restore), shape flush drops its queued shapes, `nt_postfx_blur_gaussian`
+validates its pass, records nothing and returns false, leaving `dest` unwritten, and
+`nt_postfx_fxaa_draw` records nothing and returns false. A loss during a restore latches in
 gfx, and the next context restore calls the entry points again; owners keep no
 retry state. `nt_mesh_renderer`, `nt_sprite_renderer`, and `nt_text_renderer` borrow game material programs:
 the game relinks them. The
@@ -354,7 +355,7 @@ Frame storage needs no game restore: the `nt_gfx_begin_frame` that restores the
 context makes new frame buffers, and that frame's allocations reach them.
 Draw entry points that check handles before gfx (`nt_mesh_renderer_draw`,
 `nt_mesh_renderer_draw_skinned`, `nt_mesh_renderer_draw_list`,
-`nt_postfx_blur_gaussian`) return at
+`nt_postfx_blur_gaussian`, `nt_postfx_fxaa_draw`) return at
 once while `g_nt_gfx.context_lost`, so a game may keep calling them through a loss,
 including after a restore that met a second loss and left handles 0.
 `nt_sprite_renderer_set_material` accepts a material whose relink met that loss;
