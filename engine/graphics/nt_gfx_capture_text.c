@@ -169,7 +169,7 @@ static const field_t k_segment[] = {NT_F_(segment, name, U32, HASH, 0)};
 static const field_t k_draw[] = {NT_N_(draw, first), NT_N_(draw, count), NT_N_(draw, vertices), NT_N_(draw, instances), NT_HANDLE_(draw, vertex_input, VERTEX_INPUT)};
 static const field_t k_pass[] = {
     NT_HANDLE_(pass, target, RENDER_TARGET), NT_LIST_(pass.color, "color", F32S, PLAIN, 0), NT_F_(pass, depth, F32, PLAIN, 0),         NT_F_(pass, load_color, BOOL, BOOL, 0),
-    NT_F_(pass, load_depth, BOOL, BOOL, 0),  NT_F_(pass, discard_color, BOOL, BOOL, 0),     NT_F_(pass, discard_depth, BOOL, BOOL, 0), NT_HANDLE_(pass, resolve_texture, TEXTURE),
+    NT_F_(pass, load_depth, BOOL, BOOL, 0),  NT_F_(pass, discard_color, BOOL, BOOL, 0),     NT_F_(pass, discard_depth, BOOL, BOOL, 0), NT_HANDLE_(pass, resolve_target, RENDER_TARGET),
 };
 static const field_t k_clear[] = {NT_LIST_(clear.clear_color, "clear_color", F32S, PLAIN, 0), NT_F_(clear, clear_depth, F32, PLAIN, 0), NT_F_(clear, color, BOOL, BOOL, 0),
                                   NT_F_(clear, depth, BOOL, BOOL, 0)};
@@ -195,9 +195,7 @@ static const field_t k_backend_state[] = {NT_GL_NAME_(backend_state, program, PR
                                           NT_GL_NAME_(backend_state, framebuffer, FRAMEBUFFER),
                                           NT_ENUM_(backend_state, active_texture, GL_TEXTURE_UNIT),
                                           NT_GL_NAME_(backend_state, upload_vertex_array, VERTEX_ARRAY),
-                                          NT_GL_NAME_(backend_state, array_buffer, BUFFER),
-                                          NT_GL_NAME_(backend_state, resolve_framebuffer, FRAMEBUFFER),
-                                          NT_F_(backend_state, resolve_texture, U32, SLOT, NT_GFX_OBJECT_TEXTURE)};
+                                          NT_GL_NAME_(backend_state, array_buffer, BUFFER)};
 static const field_t k_texture_unit[] = {NT_N_(texture_unit, unit), NT_ENUM_(texture_unit, texture_type, TEXTURE_TYPE), NT_GL_NAME_(texture_unit, texture, TEXTURE),
                                          NT_GL_NAME_(texture_unit, sampler, SAMPLER)};
 static const field_t k_program_sampler[] = {NT_F_(program_sampler, program, U32, SLOT, NT_GFX_OBJECT_PROGRAM),

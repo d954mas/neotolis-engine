@@ -340,7 +340,6 @@ static void gl_name_text(const fi_frame_t *fr, const nt_gfx_event_t *e, size_t a
     role = ref.owner == FI_GL_UPLOAD_VAO ? "upload VAO" : role;
     role = ref.owner == FI_GL_TIMER_QUERY ? "timer query" : role;
     role = ref.owner == FI_GL_CONTENT_READ ? "content read" : role;
-    role = ref.owner == FI_GL_RESOLVE_FBO ? "resolve FBO" : role;
     char alias[FI_ALIAS_LEN];
     if (ref.owner == FI_GL_OBJECT && !(ref.kind == e->object_kind && ref.object == e->object)) {
         fi_alias_text(fr, ref.kind, ref.object, alias, sizeof(alias));
@@ -391,8 +390,11 @@ static void call_text(const fi_frame_t *fr, const nt_gfx_event_t *e, char *buf, 
     }
 }
 
-/* A request's render target 0 is the default framebuffer; other zero fields are left out, as in the capture text. */
-static bool shows_zero(const nt_gfx_capture_field_t *field, bool request) { return request && field->meaning == NT_GFX_MEANING_HANDLE && field->sub == NT_GFX_OBJECT_RENDER_TARGET; }
+/* A request's render target 0 is the default framebuffer, except a resolve target's, which means no resolve; other zero
+ * fields are left out, as in the capture text. */
+static bool shows_zero(const nt_gfx_capture_field_t *field, bool request) {
+    return request && field->meaning == NT_GFX_MEANING_HANDLE && field->sub == NT_GFX_OBJECT_RENDER_TARGET && strcmp(field->name, "resolve_target") != 0;
+}
 
 /* A float list without its trailing zeros, "[0]" when all are. A -0 stays: Compare tells the lists apart by
  * their bits. */

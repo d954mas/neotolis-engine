@@ -97,8 +97,6 @@ void setUp(void) {
     glad_glGetQueryObjectui64v = capture_result;
     glad_glGenVertexArrays = capture_gen_vao;
     glad_glDeleteVertexArrays = capture_delete_vao;
-    glad_glGenFramebuffers = capture_gen_vao; /* the context's resolve framebuffer */
-    glad_glDeleteFramebuffers = capture_delete_vao;
     glad_glGetError = capture_get_error;
     s_fixture_lost = false;
     s_fixture_supported = true;

@@ -549,7 +549,8 @@ static void test_writers_fill_their_fields(void) {
     const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4});
     const nt_texture_t resolved = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8});
     const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = msaa});
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .resolve_texture = resolved});
+    const nt_render_target_t resolve_rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = resolved});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .resolve_target = resolve_rt});
     nt_gfx_end_pass();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_set_scissor(-3, 4, 5, 6);
@@ -586,7 +587,7 @@ static void test_writers_fill_their_fields(void) {
         } else if (e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_TEXTURE && e->object == resolved.id) {
             TEST_ASSERT_EQUAL_UINT32(0, e->data.texture.samples); /* single-sampled prints no samples */
         } else if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_PASS && e->data.pass.target == rt.id) {
-            TEST_ASSERT_EQUAL_UINT32(resolved.id, e->data.pass.resolve_texture);
+            TEST_ASSERT_EQUAL_UINT32(resolve_rt.id, e->data.pass.resolve_target);
             seen |= 32U;
         } else if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_TEXTURE) {
             TEST_ASSERT_TRUE(e->data.texture.gen_mipmaps);

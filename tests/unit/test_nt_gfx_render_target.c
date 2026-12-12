@@ -5,6 +5,7 @@
 
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_internal.h"
+#include "pool/nt_pool.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "unity.h"
 
@@ -377,15 +378,7 @@ static void test_context_restore_stays_lost_when_the_recreate_meets_a_loss(void)
 }
 
 static void test_context_restore_waits_while_backend_remains_lost(void) {
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_set_scissor_enabled(true);
-    nt_gfx_fake_set_context_lost(true);
-    (void)make_color(); /* latches the loss inside the pass, so the pass ends with the mirror still on */
-    nt_gfx_end_pass();
-    TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
-    TEST_ASSERT_TRUE(nt_gfx_test_scissor_enabled());
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
+    lose_context();
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
 
@@ -396,7 +389,6 @@ static void test_context_restore_waits_while_backend_remains_lost(void) {
     restore_context();
     TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
-    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_backend_restore_count());
 }
 // #endregion
@@ -877,14 +869,16 @@ static void test_msaa_target_needs_one_sample_count(void) {
     TEST_ASSERT_TRUE(nt_gfx_render_target_valid(make_target(make_color(), one)));
 }
 
+static nt_render_target_t make_resolve_target(void) { return make_target(make_color(), NO_TEXTURE); }
+
 static void test_resolve_reaches_the_backend_with_the_destination_slot(void) {
     const nt_render_target_t rt = make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), make_msaa(NT_TEXTURE_FORMAT_DEPTH24, 4));
-    const nt_texture_t resolved = make_color();
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_texture = resolved});
+    const nt_render_target_t resolved = make_resolve_target();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_target = resolved});
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(resolved), nt_gfx_fake_last_pass_resolve());
-    TEST_ASSERT_EQUAL_UINT32(resolved.id, nt_gfx_fake_last_pass_desc().resolve_texture.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(resolved.id), nt_gfx_fake_last_pass_resolve());
+    TEST_ASSERT_EQUAL_UINT32(resolved.id, nt_gfx_fake_last_pass_desc().resolve_target.id);
     nt_gfx_begin_frame(0, 0);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_depth = 1.0F});
     nt_gfx_end_pass();
@@ -893,47 +887,52 @@ static void test_resolve_reaches_the_backend_with_the_destination_slot(void) {
     nt_gfx_begin_frame(0, 0);
 }
 
-static void test_resolve_misuse_asserts(void) {
-    const nt_texture_t stale = make_color(); /* first: the fake has 8 texture slots */
-    nt_gfx_destroy_texture(stale);
-    const nt_texture_t msaa_color = make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4);
-    const nt_render_target_t msaa = make_target(msaa_color, NO_TEXTURE);
+/* Only a multisampled color resolves. */
+static void test_resolve_needs_a_multisampled_color(void) {
     const nt_render_target_t single = make_target(make_color(), NO_TEXTURE);
     const nt_render_target_t depth_only = make_target(NO_TEXTURE, make_msaa(NT_TEXTURE_FORMAT_DEPTH24, 4));
-    const nt_texture_t resolved = make_color();
-    const nt_texture_t small = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 32, 32);
-    const nt_texture_t half = make_attachment(NT_TEXTURE_FORMAT_RGBA16F, 64, 32);
-    uint8_t pixels[64 * 32 * 4 * 2] = {0};
-    const nt_texture_t mipmapped = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 64, .height = 32, .format = NT_TEXTURE_FORMAT_RGBA8, .data = pixels, .level_count = 2});
-
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.resolve_texture = resolved}));
+    const nt_render_target_t resolved = make_resolve_target();
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.resolve_target = resolved}));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "only a multisampled render target resolves"));
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = single, .resolve_texture = resolved}));
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = depth_only, .resolve_texture = resolved}));
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_texture = small}));
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_texture = half}));
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_texture = mipmapped}));
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_texture = msaa_color}));
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_texture = make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4)}));
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_texture = stale}));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "invalid resolve texture"));
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_texture = resolved});
-    nt_gfx_end_pass();
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = single, .resolve_target = resolved}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "needs a multisampled color attachment"));
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = depth_only, .resolve_target = resolved}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "needs a multisampled color attachment"));
 }
 
-/* WebGPU's usage scope: the resolve texture belongs to its pass; the next pass samples it. */
-static void test_resolve_texture_is_sampled_only_after_its_pass(void) {
+/* The resolve target holds one single-sampled color of the source's size and format, and no depth. */
+static void test_resolve_target_shape_asserts(void) {
+    const nt_render_target_t stale = make_resolve_target(); /* first: the fake has 4 target slots */
+    nt_gfx_destroy_render_target(stale);
     const nt_render_target_t msaa = make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), NO_TEXTURE);
-    const nt_texture_t resolved = make_color();
+    const nt_render_target_t small = make_target(make_attachment(NT_TEXTURE_FORMAT_RGBA8, 32, 32), NO_TEXTURE);
+    const nt_render_target_t half = make_target(make_attachment(NT_TEXTURE_FORMAT_RGBA16F, 64, 32), NO_TEXTURE);
+    const nt_render_target_t with_depth = make_target(make_color(), make_depth());
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_target = stale}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "invalid resolve target"));
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_target = with_depth}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "a color attachment and no depth"));
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_target = msaa}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "single-sampled"));
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_target = small}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "size and format"));
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_target = half}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "size and format"));
+}
+
+/* WebGPU's usage scope: the resolve target's color belongs to its pass; the next pass samples it. */
+static void test_resolve_color_is_sampled_only_after_its_pass(void) {
+    const nt_render_target_t msaa = make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), NO_TEXTURE);
+    const nt_render_target_t resolved = make_resolve_target();
     const nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_tex"}, 1);
     nt_test_gfx_link_wait(program, 0, 0);
     const nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
-    const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = resolved, .sampler = make_nearest_sampler()};
+    const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = nt_gfx_render_target_color(resolved), .sampler = make_nearest_sampler()};
 
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_texture = resolved});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_target = resolved});
     nt_gfx_bind_pipeline(pipeline);
     NT_TEST_EXPECT_ASSERT(nt_gfx_apply_texture_bindings(&binding, 1));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "resolve texture"));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "or resolve target"));
     nt_gfx_end_pass();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
@@ -956,36 +955,45 @@ static void test_msaa_storage_is_never_sampled_updated_or_read(void) {
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "takes pixels only from passes"));
     nt_gfx_end_frame();
     NT_TEST_EXPECT_ASSERT(nt_gfx_read_pixels(rt, 0, 0, 1, 1, pixel, sizeof(pixel)));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read a target over its resolve texture"));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read its resolve target"));
     nt_gfx_begin_frame(0, 0);
 }
 
-/* Scissor is pass-scoped: every pass ends with it off, so a resolve blit, which obeys the scissor test, covers the whole image. */
+/* Scissor is pass-scoped: every pass ends with it off, so a resolve blit, which obeys the scissor test, covers the
+ * whole image. A pass that met a loss ends with it off too: the restore finds nothing to reset. */
 static void test_every_pass_ends_with_scissor_off(void) {
     const nt_render_target_t msaa = make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), NO_TEXTURE);
-    const nt_texture_t resolved = make_color();
+    const nt_render_target_t resolved = make_resolve_target();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa});
     nt_gfx_set_scissor_enabled(true);
     nt_gfx_end_pass();
     TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_texture = resolved});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_target = resolved});
     nt_gfx_set_scissor_enabled(true);
     nt_gfx_end_pass();
     TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
+    nt_gfx_set_scissor_enabled(true);
+    nt_gfx_fake_set_context_lost(true);
+    (void)make_color(); /* latches the loss inside the pass */
+    nt_gfx_end_pass();
+    TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
+    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
+    restore_context();
 }
 
-/* A loss leaves the resolve texture a husk, like an attachment. A pass on the lost context does not check it; after the
- * restore a pass that resolves into it asserts. */
-static void test_resolve_texture_husk_asserts_after_restore(void) {
-    const nt_texture_t resolved = make_color();
+/* A loss frees every target, so a resolve target is remade with its texture after a restore. A pass on the lost
+ * context does not check the target; after the restore the stale handle asserts. */
+static void test_resolve_target_is_stale_after_a_loss(void) {
+    const nt_render_target_t resolved = make_resolve_target();
     const nt_render_target_t lost = make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), NO_TEXTURE);
     lose_context();
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = lost, .resolve_texture = resolved});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = lost, .resolve_target = resolved});
     nt_gfx_end_pass();
     restore_context();
     const nt_render_target_t msaa = make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), NO_TEXTURE);
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_texture = resolved}));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "recreate it after context restore"));
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_target = resolved}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "invalid resolve target"));
 }
 // #endregion
 
@@ -997,11 +1005,12 @@ int main(void) {
     RUN_TEST(test_msaa_texture_takes_its_format_mask_and_no_sampler);
     RUN_TEST(test_msaa_target_needs_one_sample_count);
     RUN_TEST(test_resolve_reaches_the_backend_with_the_destination_slot);
-    RUN_TEST(test_resolve_misuse_asserts);
-    RUN_TEST(test_resolve_texture_is_sampled_only_after_its_pass);
+    RUN_TEST(test_resolve_needs_a_multisampled_color);
+    RUN_TEST(test_resolve_target_shape_asserts);
+    RUN_TEST(test_resolve_color_is_sampled_only_after_its_pass);
     RUN_TEST(test_msaa_storage_is_never_sampled_updated_or_read);
     RUN_TEST(test_every_pass_ends_with_scissor_off);
-    RUN_TEST(test_resolve_texture_husk_asserts_after_restore);
+    RUN_TEST(test_resolve_target_is_stale_after_a_loss);
     RUN_TEST(test_pass_discarding_window_color_asserts);
     RUN_TEST(test_color_only_target_borrows_its_texture);
     RUN_TEST(test_depth_only_target_passes_its_size_to_the_pass);

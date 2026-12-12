@@ -185,7 +185,7 @@ A mirror lives exactly as long as the contract keeps its state:
   and the viewport live for one pass: `begin_pass`
   discards them, so the first bind of each in a pass records;
 - the scissor rectangle carries over passes and frames; a context loss clears it;
-- scissor enable is reset to off by `end_pass` on a live context and by a context restore.
+- scissor enable is reset to off by `end_pass`.
 
 `nt_gfx_apply_texture_bindings` validates the whole set on every call (a WebGPU
 backend bakes sets instead) and records a unit bind only when that unit's
@@ -784,7 +784,7 @@ pass or after `nt_gfx_end_frame` (the frame rule); `nt_gfx_read_pixels` runs aft
 ### Readback
 
 `nt_gfx_read_pixels` copies a rect of the window or of a single-sampled RGBA8 render target
-into caller memory after `nt_gfx_end_frame`, before the swap; a multisampled source asserts (read a target whose color is the texture its pass resolved into). It waits until the
+into caller memory after `nt_gfx_end_frame`, before the swap; a multisampled source asserts (read the target its pass resolved into). It waits until the
 GPU has finished the frame.
 
 Native builds can also read without waiting. WebGL has no buffer mapping, so the
@@ -906,7 +906,7 @@ comparison sampler for a shadow lookup.
 `RGBA16F` is the HDR color path: it carries values above 1.0, so a tone-mapping
 or bright-pass stage has headroom instead of a buffer already clamped at write
 time. It stays filterable in WebGL 2 core, so `LINEAR` on a single-sampled color
-attachment or a resolve texture remains valid. `RGBA32F` is not supported for render targets — it additionally
+attachment remains valid. `RGBA32F` is not supported for render targets — it additionally
 needs `OES_texture_float_linear` to be filtered and `EXT_float_blend` to be
 blended into, and both are absent on roughly half of iOS devices.
 
@@ -979,17 +979,20 @@ or a shadow-map system.
 
 Multisampling follows WebGPU: the sample count belongs to the texture
 (`nt_texture_desc_t.samples`, WebGPU `sampleCount`), and the resolve is an action
-of the pass (`nt_pass_desc_t.resolve_texture`, WebGPU `resolveTarget`). A target whose
+of the pass (`nt_pass_desc_t.resolve_target`, WebGPU `resolveTarget`). A target whose
 attachments are multisampled storage is multisampled; all its attachments share one
-count. The game draws into it, and the pass that drew last names a single-sampled
-texture of the color's size and format as its `resolve_texture`. At `end_pass` the backend
-resolves the color into it, then applies the pass's discards. Later passes sample
-the resolved texture; the multisampled storage itself is never sampled, read back
-or uploaded to. Depth never resolves, and nothing resolves into the default
+count. The game draws into it, and the pass that drew last names as its `resolve_target`
+an ordinary render target with a single-sampled color of the same size and format and
+no depth. At `end_pass` the backend resolves the color into it, then applies the pass's
+discards. Later passes sample that target's color texture, and `nt_gfx_read_pixels`
+reads the target; the multisampled storage itself is never sampled, read back or
+uploaded to. The resolve target is a render target rather than a texture because GL
+blits between framebuffers: the destination needs one, and the render target already
+owns it, checks its completeness and dies with its texture. Depth never resolves, and nothing resolves into the default
 framebuffer, whose size and format the game does not control (a render-scale target
 could not resolve into it anyway). So the usual frame is: draw the scene into the
-multisampled target with `discard_color` and `discard_depth` and a `resolve_texture`, then
-draw the resolved texture into the window (an upscale or a post effect), then the
+multisampled target with `discard_color` and `discard_depth` and a `resolve_target`, then
+draw its color texture into the window (an upscale or a post effect), then the
 UI.
 
 Counts come from `gpu_caps.sample_counts` (`RGBA8`, `DEPTH*`) and
@@ -1000,18 +1003,17 @@ stays a separate, fixed choice.
 
 On GL the storage is a renderbuffer (`glRenderbufferStorageMultisample`); WebGL 2
 has no multisampled textures. The resolve is `glBlitFramebuffer` of the whole image
-into one backend-owned framebuffer whose color attachment follows the destination;
-every context makes that framebuffer at setup, as the upload VAO, so executing a
-frame creates no object. The blit obeys the scissor test, which every pass ends
+into the resolve target's framebuffer. The blit obeys the scissor test, which every pass ends
 with off. The pass's discards invalidate the source directly after the blit: ANGLE's
-Vulkan backend (Chrome on Android) turns a whole-image blit followed by an invalidate
-of the read framebuffer into a render-pass resolve, so a pass with `discard_color`
-never stores the multisampled image. A pass that keeps its color for a later
-`load_color` pass stores it. Elsewhere in WebGL the multisampled image is
+Vulkan backend (Chrome on Android) can turn a whole-image blit followed by an invalidate
+of the read framebuffer into a resolve inside the render pass, so a pass with
+`discard_color` may never store the multisampled image; the backend only keeps that
+pattern, ANGLE decides. A pass that keeps its color for a later `load_color` pass
+stores it. Elsewhere in WebGL the multisampled image is
 stored and read back by the blit, which costs memory bandwidth on tiled mobile GPUs;
 measure on the device before enabling it there.
 
-The rule that a pass's resolve texture is not sampled inside it is WebGPU's
+The rule that a pass's resolve target's color is not sampled inside it is WebGPU's
 usage-scope rule; on GL the read is defined.
 
 ## Frame observation
@@ -1107,7 +1109,7 @@ incomplete, and a GPU-process death that fails a status while the browser report
 after the failure record's queries.
 A failure is classified by asking the browser after the failed call, for the same reason,
 and again after its failure record, whose queries can surface the loss.
-Before asserting on a live-context name failure, including the setup upload VAO and resolve framebuffer,
+Before asserting on a live-context name failure, including the setup upload VAO,
 the backend logs the GL call (and shader stage), the pending GL error and the
 descriptor label. An incomplete framebuffer logs its status, pending GL error,
 attachment size and formats, then label, all from the create arguments. The
@@ -1372,10 +1374,10 @@ the request-only fields 0.
 | INITIAL/PIPELINE | `program_gl` (the current GL program), then the pipeline state |
 | pipeline state | `depth_test`, `depth_write`, `depth_func` (GL), `cull` (0 none, 1 back, 2 front), `blend`, `src_rgb`, `dst_rgb`, `src_alpha`, `dst_alpha` (GL blend factors), `op_rgb`, `op_alpha` (GL blend equations), `polygon_offset`, `blend_color`, `offset_factor`, `offset_units` |
 | INITIAL/STATE, FRONTEND | `context_lost`, `width`, `height` (the window framebuffer size the frame began with) |
-| INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `upload_vertex_array`, `array_buffer`, `resolve_framebuffer` (GL names), `resolve_texture` (the texture slot attached to the resolve framebuffer) |
+| INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `upload_vertex_array`, `array_buffer` (GL names) |
 | INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `texture_type` (0 2D, 1 2D array), `location` |
 | INITIAL/TEXTURE | `unit`, `texture_type` (0 2D, 1 2D array), `texture`, `sampler` (GL names): what one target of the unit holds, and the unit's sampler. A unit always has its 2D record and one more record per other type bound on it; each carries the same sampler |
-| PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`, `resolve_texture` (texture handle); INITIAL/PASS holds the cached clear values only |
+| PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`, `resolve_target` (render target handle); INITIAL/PASS holds the cached clear values only |
 | VIEWPORT and SCISSOR (OP and INITIAL), READ_PIXELS | `x`, `y`, `width`, `height` (signed) |
 | TEXTURE_UPLOAD | `x`, `y`, `width`, `height` (signed), `level` (the mip level written), `layer` (the array layer written) |
 | BUFFER_READ (native) | `x`, `y`, `width`, `height`, `source` (render target handle, 0 the default framebuffer) |
@@ -1451,10 +1453,10 @@ record at stream start, so a document says what it holds and what it lacks.
 
 - **Stream start** opens the execution range, before `end_frame` uploads frame storage: every
   other immediate write issued before `end_frame` (creates, `update_buffer`, `update_texture`) precedes it, and after it only
-  the frame storage buffers (recorded from staging, below), pass attachments and pass resolve textures change. The window
+  the frame storage buffers (recorded from staging, below), pass attachments and the colors of pass resolve targets change. The window
   color it reads is what a loading window pass finds, which presentation does not preserve. The set is marked while the frame records: the active
   entries of every texture set, the vertex and index buffers of every bound vertex input, instance
-  buffers, the attachments of every pass target, the resolve texture of every pass and the window color of every window pass. The
+  buffers, the attachments of every pass target, the color of every pass resolve target and the window color of every window pass. The
   frame's first access decides: a pass clears whole each attachment it does not load
   (`load_color` or `load_depth` false), so an attachment the frame first accesses that way is
   `SKIPPED_CLEARED`; anything else is read.
@@ -1464,9 +1466,9 @@ record at stream start, so a document says what it holds and what it lacks.
   met a lost context) has no record. Records come in this order: frame storage, buffers, the window
   color, textures.
 - **A pass end** records the target's color and depth textures, or the window color, before
-  `nt_gfx_backend_end_pass` resolves and applies the pass's discard, and the resolve texture after
-  it. Whether the pass discards them is in the PASS record the `END_PASS` closes. A resolve writes
-  its whole texture, so a frame whose first access to a texture is a resolve marks it like a
+  `nt_gfx_backend_end_pass` resolves and applies the pass's discard, and the resolve target's color
+  after it. Whether the pass discards them is in the PASS record the `END_PASS` closes. A resolve
+  writes its whole texture, so a frame whose first access to a texture is a resolve marks it like a
   cleared attachment. Multisampled storage is `UNSUPPORTED`, so a frame that loads multisampled
   contents from an earlier frame cannot be reproduced from its contents.
 - **Layout.** A texture's payload holds every level it has back to back (generated mips
@@ -1497,8 +1499,8 @@ record at stream start, so a document says what it holds and what it lacks.
 
 - **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
   not read again; each run starts empty. `update_texture` and `update_buffer` invalidate it; so
-  does every executed pass for its attachments and its resolve texture, until a later successful read renews them: that
-  pass's own end read (of an attachment it does not discard, and always of its resolve texture), or a later frame's
+  does every executed pass for its attachments and its resolve target's color, until a later successful read renews
+  them: that pass's own end read (of an attachment it does not discard, and always of the resolved color), or a later frame's
   stream-start read. A context loss needs no reset: its objects are husks, which no stream reads; a texture
   made in a freed slot is another handle. Pass ends
   always read the device. The payload stores equal bytes once, so a static scene stores each pass
@@ -1763,10 +1765,8 @@ backend definition (`DEFINITION STATE`) gives a slot's GL name, and inside an op
 kind the slot is that object's before its frontend definition follows (nobody's when that create failed); the snapshot's definitions hold from its
 first record, as it describes one moment. A create call's names belong to its operation's object when that object
 has the names' GL kind (multisampled texture storage has the renderbuffer kind), else to the object a later
-definition of the same operation gives them (a lazy sampler re-creation), else a context restore's vertex array is
-the upload VAO and its framebuffer the resolve FBO (Multisampled targets), and a framebuffer a `CONTENT` read makes
-is a content read (Resource contents). The backend snapshot's `upload_vertex_array`
-and `resolve_framebuffer` name those two from the frame's start. GL hands out a deleted or lost name
+definition of the same operation gives them (a lazy sampler re-creation), else a vertex array a context restore makes
+is the upload VAO, and a framebuffer a `CONTENT` read makes is a content read (Resource contents). GL hands out a deleted or lost name
 again only through a create call, which owns it anew, so deletes and restores end nothing. Every query name is a
 timer query. A name nothing recorded reads as its number. An object a record
 names filters Commands to the records that name it, and `object @N[.FIELD]` lists them after the object's

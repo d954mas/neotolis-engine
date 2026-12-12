@@ -171,10 +171,6 @@ typedef struct {
 static nt_gfx_gl_readback_t *s_readbacks; /* indexed by buffer slot */
 #endif
 static GLuint s_bound_framebuffer;
-/* Pass resolves draw into one framebuffer whose color attachment follows the destination. Every context makes it at
- * setup, as the upload VAO, so executing a frame creates no object. */
-static GLuint s_resolve_fbo;
-static uint32_t s_resolve_slot; /* texture slot attached to s_resolve_fbo, 0 = none */
 
 static nt_gfx_desc_t s_init_desc; /* resolved desc: defaults applied, used everywhere */
 
@@ -309,8 +305,7 @@ static void capture_pipeline_definition(uint32_t slot) {
 void nt_gfx_backend_capture_initial_state(void) {
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_STATE, event->data.backend_state.program = s_gl_cache.program; event->data.backend_state.vertex_array = s_gl_cache.vao;
                   event->data.backend_state.framebuffer = s_bound_framebuffer; event->data.backend_state.active_texture = s_gl_cache.active_texture_unit;
-                  event->data.backend_state.upload_vertex_array = s_ebo_upload_vao; event->data.backend_state.array_buffer = s_gl_cache.array_buffer;
-                  event->data.backend_state.resolve_framebuffer = s_resolve_fbo; event->data.backend_state.resolve_texture = s_resolve_slot; event->detail = NT_GFX_INITIAL_BACKEND;);
+                  event->data.backend_state.upload_vertex_array = s_ebo_upload_vao; event->data.backend_state.array_buffer = s_gl_cache.array_buffer; event->detail = NT_GFX_INITIAL_BACKEND;);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_VIEWPORT, event->data.rect.x = s_gl_cache.viewport[0]; event->data.rect.y = s_gl_cache.viewport[1]; event->data.rect.width = s_gl_cache.viewport[2];
                   event->data.rect.height = s_gl_cache.viewport[3]);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_PASS, memcpy(event->data.pass.color, s_gl_cache.clear_color, sizeof(event->data.pass.color)); event->data.pass.depth = s_gl_cache.clear_depth;);
@@ -458,8 +453,6 @@ static void nt_gfx_gl_cache_ground_state(void) {
     nt_gl_clear_depth(1.0F);
 
     s_bound_framebuffer = 0;
-    s_resolve_fbo = 0;
-    s_resolve_slot = 0;
     s_gl_cache.vao = 0;
     s_gl_cache.array_buffer = 0;
     memset(s_gl_cache.uniform_ranges, 0, sizeof(s_gl_cache.uniform_ranges));
@@ -698,10 +691,6 @@ static void nt_gfx_gl_init_context_features(void) {
     if (s_ebo_upload_vao == 0) {
         assert_name_failed_on_loss("glGenVertexArrays upload", NULL);
     }
-    NT_GL_GEN(glGenFramebuffers, 1, &s_resolve_fbo);
-    if (s_resolve_fbo == 0) {
-        assert_name_failed_on_loss("glGenFramebuffers resolve", NULL);
-    }
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
@@ -765,11 +754,6 @@ void nt_gfx_backend_shutdown(void) {
     s_render_target_gl = NULL;
 
     s_bound_framebuffer = 0;
-    if (s_resolve_fbo != 0 && !nt_gfx_gl_ctx_query_lost()) {
-        NT_GL_DELETE(glDeleteFramebuffers, 1, &s_resolve_fbo);
-    }
-    s_resolve_fbo = 0;
-    s_resolve_slot = 0;
     /* A dead context already reclaimed the name; a GL call here would run
      * without a current context on web. */
     if (s_ebo_upload_vao != 0 && !nt_gfx_gl_ctx_query_lost()) {
@@ -1055,22 +1039,13 @@ void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_targe
     }
 }
 
-/* The source stays bound for READ. A whole-rect blit followed at once by the invalidate of the read framebuffer is the
- * pattern ANGLE's Vulkan backend turns into a render-pass resolve, so a pass that discards its color never stores
- * the multisampled data. */
-static void resolve_pass_color(uint32_t slot, uint16_t width, uint16_t height) {
-    NT_GL(glBindFramebuffer, GL_DRAW_FRAMEBUFFER, s_resolve_fbo);
-    if (s_resolve_slot != slot) {
-        NT_GL(glFramebufferTexture2D, GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_textures[slot].gl, 0);
-        s_resolve_slot = slot;
-    }
-    NT_GL(glBlitFramebuffer, 0, 0, (GLint)width, (GLint)height, 0, 0, (GLint)width, (GLint)height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-}
-
 void nt_gfx_backend_end_pass(const nt_pass_desc_t *desc, uint32_t resolve_backend, uint16_t width, uint16_t height) {
     GLenum target = GL_FRAMEBUFFER;
+    /* The pass's framebuffer stays bound for READ. A whole-rect blit followed at once by the invalidate of the read
+     * framebuffer lets ANGLE's Vulkan backend resolve inside the render pass instead of storing the samples. */
     if (resolve_backend != 0) {
-        resolve_pass_color(resolve_backend, width, height);
+        NT_GL(glBindFramebuffer, GL_DRAW_FRAMEBUFFER, s_render_target_gl[resolve_backend]);
+        NT_GL(glBlitFramebuffer, 0, 0, (GLint)width, (GLint)height, 0, 0, (GLint)width, (GLint)height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         target = GL_READ_FRAMEBUFFER;
     }
     /* Stencil has no pass API; it shares the depth lifetime so a packed depth-stencil buffer is dropped whole. */
@@ -2369,13 +2344,6 @@ void nt_gfx_backend_destroy_texture(uint32_t backend_handle) {
         NT_GL_DELETE(glDeleteRenderbuffers, 1, &tex);
         s_textures[backend_handle] = (nt_gfx_gl_texture_t){0};
         return;
-    }
-    /* GL detaches a deleted texture only from the bound framebuffer; the resolve framebuffer would pin its storage. */
-    if (s_resolve_slot == backend_handle) {
-        NT_GL(glBindFramebuffer, GL_DRAW_FRAMEBUFFER, s_resolve_fbo);
-        NT_GL(glFramebufferTexture2D, GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
-        NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, s_bound_framebuffer);
-        s_resolve_slot = 0;
     }
     nt_gfx_gl_forget_texture(s_textures[backend_handle].type, tex);
     NT_GL_DELETE(glDeleteTextures, 1, &tex);

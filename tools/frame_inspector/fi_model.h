@@ -119,7 +119,7 @@ typedef struct {
 
 /* What a GL name stood for at one record: the frontend object it belonged to then, an engine-internal object
  * by its role, or nothing the frame recorded. */
-typedef enum { FI_GL_UNKNOWN, FI_GL_OBJECT, FI_GL_UPLOAD_VAO, FI_GL_TIMER_QUERY, FI_GL_CONTENT_READ, FI_GL_RESOLVE_FBO } fi_gl_owner_t;
+typedef enum { FI_GL_UNKNOWN, FI_GL_OBJECT, FI_GL_UPLOAD_VAO, FI_GL_TIMER_QUERY, FI_GL_CONTENT_READ } fi_gl_owner_t;
 typedef struct {
     uint16_t at;   /* the name's byte offset in the record */
     uint8_t owner; /* fi_gl_owner_t */

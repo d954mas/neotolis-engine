@@ -138,7 +138,7 @@ void nt_gfx_frame_execute(void) {
                 nt_gfx_capture_pass_contents(pass); /* before the backend discards attachments */
             }
 #endif
-            nt_gfx_backend_end_pass(&pass->desc, nt_pool_slot_index(pass->desc.resolve_texture.id), pass->width, pass->height); /* resolve, then discard */
+            nt_gfx_backend_end_pass(&pass->desc, nt_pool_slot_index(pass->desc.resolve_target.id), pass->width, pass->height); /* resolve, then discard */
 #if NT_GFX_CAPTURE_ENABLED
             if (g_nt_gfx_capture.view.series != 0) {
                 nt_gfx_capture_pass_resolve(pass);

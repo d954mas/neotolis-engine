@@ -254,7 +254,7 @@ static struct {
 
     nt_gfx_render_state_t render_state;
     uint32_t active_render_target;
-    uint32_t active_resolve;              /* full texture handle the open pass resolves into, 0 = none */
+    uint32_t active_resolve;              /* full handle of the texture the open pass resolves into, 0 = none */
     uint16_t window_width, window_height; /* the window framebuffer size begin_frame took */
     uint32_t bound_pipeline;              /* full handle of the bound pipeline, 0 = none */
     uint32_t bound_vertex_input;          /* full handle of the bound vertex input, 0 = none */
@@ -737,8 +737,8 @@ static void content_mark_pass(const nt_pass_desc_t *desc) {
         }
     }
     /* A resolve writes the whole texture and nothing reads it inside the pass. */
-    if (desc->resolve_texture.id != 0) {
-        content_mark(&g_nt_gfx_capture.textures[nt_pool_slot_index(desc->resolve_texture.id)], true);
+    if (s_gfx.active_resolve != 0) {
+        content_mark(&g_nt_gfx_capture.textures[nt_pool_slot_index(s_gfx.active_resolve)], true);
     }
 }
 
@@ -860,10 +860,11 @@ void nt_gfx_capture_pass_contents(const nt_gfx_cmd_begin_pass_t *pass) {
     }
 }
 
-/* After the backend end: the resolve wrote its texture, which no discard touches. */
+/* After the backend end: the resolve wrote its target's color, which no discard touches. The frame rule keeps the
+ * target alive until the frame executes. */
 void nt_gfx_capture_pass_resolve(const nt_gfx_cmd_begin_pass_t *pass) {
-    const uint32_t id = pass->desc.resolve_texture.id;
-    if (id != 0) {
+    if (pass->desc.resolve_target.id != 0) {
+        const uint32_t id = s_gfx.render_target_metas[nt_pool_slot_index(pass->desc.resolve_target.id)].attachments[NT_GFX_RT_COLOR].id;
         nt_gfx_content_entry_t *entry = &g_nt_gfx_capture.textures[nt_pool_slot_index(id)];
         entry->cached = 0;
         if (g_nt_gfx_capture.view.points == NT_GFX_POINTS_EVERY_PASS) {
@@ -1230,7 +1231,6 @@ static nt_gfx_result_t restore_context(void) {
     g_nt_gfx.gpu_caps = caps;
     record_caps(&caps);
     g_nt_gfx.context_lost = false;
-    s_gfx.scissor_enabled = false;
     g_nt_gfx.context_restored = true;
     NT_LOG_INFO("WebGL context restored -- game must re-create resources");
     return NT_GFX_RESULT_ACCEPTED;
@@ -1348,8 +1348,8 @@ static uint32_t read_source_slot(nt_render_target_t src, int x, int y, int w, in
     /* WebGL reads RGBA/UNSIGNED_BYTE only from a normalized fixed-point color buffer. */
     NT_ASSERT(s_gfx.render_target_metas[rt_slot].attachments[NT_GFX_RT_COLOR].id != 0 && render_target_attachment_meta(rt_slot, NT_GFX_RT_COLOR)->format == NT_TEXTURE_FORMAT_RGBA8 &&
               "read_pixels: the source needs an RGBA8 color attachment");
-    /* GL reads no multisampled framebuffer; read the texture its pass resolved into. */
-    NT_ASSERT(render_target_attachment_meta(rt_slot, NT_GFX_RT_COLOR)->samples == 1 && "read_pixels: the source is multisampled -- read a target over its resolve texture");
+    /* GL reads no multisampled framebuffer; read the target its pass resolved into. */
+    NT_ASSERT(render_target_attachment_meta(rt_slot, NT_GFX_RT_COLOR)->samples == 1 && "read_pixels: the source is multisampled -- read its resolve target");
     /* w and h are positive here; 64-bit sums cannot overflow. */
     NT_ASSERT(x >= 0 && y >= 0 && (int64_t)x + w <= render_target_size_meta(rt_slot)->width && (int64_t)y + h <= render_target_size_meta(rt_slot)->height &&
               "read_pixels: rect outside the render target");
@@ -1447,7 +1447,7 @@ const uint8_t *nt_gfx_wait_readback(nt_buffer_t buf) {
 static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
     NT_ASSERT((s_gfx.render_state == NT_GFX_STATE_IDLE || s_gfx.render_state == NT_GFX_STATE_DRAWN) && "begin_pass: needs an open frame with no open pass");
     NT_ASSERT((desc->target.id != 0 || !desc->discard_color) && "begin_pass: discarding the window color loses the presented frame");
-    NT_ASSERT((desc->target.id != 0 || desc->resolve_texture.id == 0) && "begin_pass: only a multisampled render target resolves");
+    NT_ASSERT((desc->target.id != 0 || desc->resolve_target.id == 0) && "begin_pass: only a multisampled render target resolves");
     /* Bound state is pass-scoped: the pass clear touches draw state. */
     s_gfx.bound_pipeline = 0;
     discard_texture_set();
@@ -1473,22 +1473,24 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
         width = size->width;
         height = size->height;
     }
-    uint32_t resolve_backend = 0;
-    if (desc->resolve_texture.id != 0) {
+    uint32_t resolve_color = 0;
+    if (desc->resolve_target.id != 0) {
         NT_ASSERT(s_gfx.render_target_metas[render_target_backend].attachments[NT_GFX_RT_COLOR].id != 0 && "begin_pass: a resolve needs a multisampled color attachment");
         const nt_gfx_texture_meta_t *color = render_target_attachment_meta(render_target_backend, NT_GFX_RT_COLOR);
         NT_ASSERT(color->samples > 1 && "begin_pass: a resolve needs a multisampled color attachment");
-        NT_ASSERT(nt_pool_valid(&s_gfx.texture_pool, desc->resolve_texture.id) && "begin_pass: invalid resolve texture");
-        resolve_backend = nt_pool_slot_index(desc->resolve_texture.id);
-        const nt_gfx_texture_meta_t *dst = &s_gfx.texture_metas[resolve_backend];
-        NT_ASSERT(dst->live && "begin_pass: resolve texture has no live backend -- recreate it after context restore");
-        NT_ASSERT(dst->samples == 1 && dst->type == (uint8_t)NT_TEXTURE_2D && dst->mip_count == 1 && "begin_pass: resolve into a single-sampled, single-level 2D texture");
-        NT_ASSERT(dst->width == color->width && dst->height == color->height && dst->format == color->format && "begin_pass: resolve texture size and format must equal the color attachment's");
+        /* A live target has live attachments: a loss frees every target. */
+        NT_ASSERT(nt_pool_valid(&s_gfx.render_target_pool, desc->resolve_target.id) && "begin_pass: invalid resolve target");
+        const nt_texture_t *dst_attachments = s_gfx.render_target_metas[nt_pool_slot_index(desc->resolve_target.id)].attachments;
+        NT_ASSERT(dst_attachments[NT_GFX_RT_COLOR].id != 0 && dst_attachments[NT_GFX_RT_DEPTH].id == 0 && "begin_pass: a resolve target has a color attachment and no depth");
+        const nt_gfx_texture_meta_t *dst = render_target_attachment_meta(nt_pool_slot_index(desc->resolve_target.id), NT_GFX_RT_COLOR);
+        NT_ASSERT(dst->samples == 1 && "begin_pass: a resolve target is single-sampled");
+        NT_ASSERT(dst->width == color->width && dst->height == color->height && dst->format == color->format && "begin_pass: resolve target size and format must equal the color attachment's");
+        resolve_color = dst_attachments[NT_GFX_RT_COLOR].id;
     }
 
     s_gfx.render_state = NT_GFX_STATE_PASS;
     s_gfx.active_render_target = desc->target.id;
-    s_gfx.active_resolve = desc->resolve_texture.id;
+    s_gfx.active_resolve = resolve_color;
     NT_GFX_CONTENT_HOOK(content_mark_pass(desc));
     nt_gfx_frame_begin_pass(desc, render_target_backend, width, height);
     return NT_GFX_RESULT_ACCEPTED;
@@ -1498,7 +1500,7 @@ void nt_gfx_begin_pass(const nt_pass_desc_t *desc) {
     NT_ASSERT(desc != NULL);
     NT_GFX_BEGIN_REQUEST(NT_GFX_OP_PASS, NT_GFX_OBJECT_NONE, 0, {
         event->data.pass.target = desc->target.id;
-        event->data.pass.resolve_texture = desc->resolve_texture.id;
+        event->data.pass.resolve_target = desc->resolve_target.id;
         memcpy(event->data.pass.color, desc->clear_color, sizeof(event->data.pass.color));
         event->data.pass.depth = desc->clear_depth;
         event->data.pass.load_color = desc->load_color;
@@ -1514,9 +1516,11 @@ static nt_gfx_result_t end_pass(void) {
     NT_ASSERT(s_gfx.render_state == NT_GFX_STATE_PASS);
     s_gfx.render_state = NT_GFX_STATE_DRAWN;
     /* Scissor is pass-scoped: every pass ends with it off, so a resolve blit and the next pass clear cover the whole image. */
-    if (s_gfx.scissor_enabled && !g_nt_gfx.context_lost) {
+    if (s_gfx.scissor_enabled) {
         s_gfx.scissor_enabled = false;
-        nt_gfx_frame_set_scissor_enabled(false);
+        if (!g_nt_gfx.context_lost) {
+            nt_gfx_frame_set_scissor_enabled(false);
+        }
     }
     s_gfx.active_render_target = 0;
     s_gfx.active_resolve = 0;
@@ -2551,7 +2555,7 @@ static nt_gfx_result_t resolve_sampler_backend(uint32_t texture_slot, nt_sampler
     return NT_GFX_RESULT_ACCEPTED;
 }
 
-/* The resolve texture belongs to the pass as its attachments do: WebGPU forbids sampling it there. */
+/* The resolve target's color belongs to the pass as its attachments do: WebGPU forbids sampling it there. */
 static bool texture_is_active_attachment(nt_texture_t texture) {
     if (s_gfx.active_render_target == 0) {
         return false;
@@ -2592,10 +2596,10 @@ static nt_gfx_result_t apply_texture_bindings(const nt_gfx_texture_binding_t *bi
             NT_LOG_ERROR_ONCE("apply_texture_bindings: program=%08x sampler=%08x has no texture; register an explicit placeholder for async resources", program, bindings[i].name.value);
         }
         NT_ASSERT(nt_pool_valid(&s_gfx.texture_pool, bindings[i].texture.id) && "apply_texture_bindings: invalid texture handle");
-        NT_ASSERT(!texture_is_active_attachment(bindings[i].texture) && "apply_texture_bindings: cannot sample the active render target's attachment or resolve texture");
+        NT_ASSERT(!texture_is_active_attachment(bindings[i].texture) && "apply_texture_bindings: cannot sample an attachment of the active pass's target or resolve target");
         const uint32_t texture_slot = nt_pool_slot_index(bindings[i].texture.id);
         NT_ASSERT(s_gfx.texture_metas[texture_slot].live && "apply_texture_bindings: texture has no live backend -- recreate it after context restore");
-        NT_ASSERT(s_gfx.texture_metas[texture_slot].samples == 1 && "apply_texture_bindings: multisampled storage cannot be sampled -- bind its resolve texture");
+        NT_ASSERT(s_gfx.texture_metas[texture_slot].samples == 1 && "apply_texture_bindings: multisampled storage cannot be sampled -- bind the color of its resolve target");
         NT_ASSERT(s_gfx.texture_metas[texture_slot].type == info.texture_type && "apply_texture_bindings: texture type does not match the program sampler");
         NT_GFX_CONTENT_HOOK(content_mark(&g_nt_gfx_capture.textures[texture_slot], false));
         uint32_t sampler_backend = 0;

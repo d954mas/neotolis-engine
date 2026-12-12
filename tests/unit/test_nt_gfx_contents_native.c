@@ -718,15 +718,17 @@ static void test_an_array_texture_reads_as_unsupported(void) {
     assert_text_round_trip(&view);
 }
 
-/* Multisampled storage is never read; its resolve texture is recorded after the blit, read again after each resolve. */
+/* Multisampled storage is never read; the resolve target's color is recorded after the blit, read again after each
+ * resolve. */
 static void test_a_resolve_records_its_texture_after_the_blit(void) {
     const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4});
     const nt_texture_t resolved = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8});
+    const nt_render_target_t resolve_rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = resolved});
     const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = msaa});
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {1.0F, 0.0F, 0.0F, 1.0F}, .discard_color = true, .resolve_texture = resolved});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {1.0F, 0.0F, 0.0F, 1.0F}, .discard_color = true, .resolve_target = resolve_rt});
     nt_gfx_end_pass();
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0.0F, 1.0F, 0.0F, 1.0F}, .resolve_texture = resolved});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0.0F, 1.0F, 0.0F, 1.0F}, .resolve_target = resolve_rt});
     nt_gfx_end_pass();
     const nt_gfx_capture_view_t view = run_close();
 
@@ -759,7 +761,6 @@ static void test_a_resolve_records_its_texture_after_the_blit(void) {
         }
     }
     TEST_ASSERT_EQUAL_UINT32(1, blits);
-    TEST_ASSERT_EQUAL_UINT32(0, game_calls(&view, NT_GFX_GL_glGenFramebuffers)); /* the context made the resolve framebuffer */
     assert_text_round_trip(&view);
 }
 

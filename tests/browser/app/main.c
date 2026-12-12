@@ -703,12 +703,8 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
 }
 
 /* Bits: 1 the device reports 4x for RGBA8 and depth, 2 a 4x RGBA8 + DEPTH24 target resolves its clear color whole,
- * 4 a second resolve into another texture through the same backend framebuffer keeps a slanted edge's partial
- * coverage: blue behind, green inside, and edge pixels in between. The second texture outlives the probe, attached to
- * the resolve framebuffer; the next probe frees it and makes the first texture in its slot (the pool reuses the last
- * freed slot first), so after a restore a backend that kept the old attachment record skips the first attach. */
-static nt_texture_t s_msaa_kept;
-
+ * 4 a second resolve into another target keeps a slanted edge's partial coverage: blue behind, green inside, and edge
+ * pixels in between. */
 EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
     const nt_gfx_gpu_caps_t *caps = nt_gfx_gpu_caps();
     if ((caps->sample_counts & 4U) == 0) {
@@ -717,20 +713,18 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
     uint32_t result = 1U;
     enum { SIZE = 8 };
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_gfx_destroy_texture(s_msaa_kept);
     const nt_texture_t first = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_first"});
     const nt_texture_t second = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_second"});
-    s_msaa_kept = second;
     const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4, .label = "msaa_probe_color"});
     const nt_texture_t depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_DEPTH24, .samples = 4, .label = "msaa_probe_depth"});
     const nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = msaa, .depth = depth, .label = "msaa_probe_rt"});
-    const nt_render_target_t read_first = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = first});
-    const nt_render_target_t read_second = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = second});
+    const nt_render_target_t resolve_first = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = first});
+    const nt_render_target_t resolve_second = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = second});
     const nt_pipeline_t edge = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_probe_programs[PROBE_EDGE].program});
     const nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {1, 0, 0, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_texture = first});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {1, 0, 0, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_target = resolve_first});
     nt_gfx_end_pass();
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {0, 0, 1, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_texture = second});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {0, 0, 1, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_target = resolve_second});
     nt_gfx_bind_pipeline(edge);
     nt_gfx_bind_vertex_input(input);
     nt_gfx_apply_texture_bindings(NULL, 0);
@@ -738,14 +732,14 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     uint8_t pixels[SIZE * SIZE * 4] = {0};
-    if (nt_gfx_read_pixels(read_first, 0, 0, SIZE, SIZE, pixels, sizeof(pixels))) {
+    if (nt_gfx_read_pixels(resolve_first, 0, 0, SIZE, SIZE, pixels, sizeof(pixels))) {
         bool red = true;
         for (uint32_t i = 0; i < SIZE * SIZE; i++) {
             red = red && pixels[i * 4U] == 255 && pixels[(i * 4U) + 1U] == 0 && pixels[(i * 4U) + 2U] == 0;
         }
         result |= red ? 2U : 0U;
     }
-    if (nt_gfx_read_pixels(read_second, 0, 0, SIZE, SIZE, pixels, sizeof(pixels))) {
+    if (nt_gfx_read_pixels(resolve_second, 0, 0, SIZE, SIZE, pixels, sizeof(pixels))) {
         uint32_t partial = 0;
         for (uint32_t i = 0; i < SIZE * SIZE; i++) {
             partial += pixels[(i * 4U) + 1U] > 8U && pixels[(i * 4U) + 1U] < 247U;
@@ -758,7 +752,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
     nt_gfx_destroy_texture(msaa);
     nt_gfx_destroy_texture(depth);
     nt_gfx_destroy_texture(first);
-    nt_gfx_destroy_render_target(read_second);
+    nt_gfx_destroy_texture(second);
     return result;
 }
 

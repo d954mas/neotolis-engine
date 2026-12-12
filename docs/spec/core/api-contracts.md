@@ -429,7 +429,7 @@ boundary and the texture header is 28 bytes), and `nt_resource_parse_pack` takes
 that starts at a 4-byte aligned address, so that data is aligned.
 
 Creation is one shot: the handle is published after every declared level was issued
-and the default sampler was acquired. A context loss detected at the texture name or
+and the default sampler was acquired (multisampled storage has none). A context loss detected at the texture name or
 the default sampler leaves no texture and no pool slot.
 Driver upload and mipmap-generation errors on a live context are not polled:
 a nonzero handle does not prove successful GPU storage allocation. Filter and
@@ -483,7 +483,7 @@ sampler interface by name, not by texture unit. Names absent from the linked
 program are ignored before their handles are inspected; active names are mapped
 to the immutable units recorded at link. Missing or duplicate active names,
 invalid handles, sampler/texture type mismatches, sampling a multisampled texture,
-and sampling a color or depth attachment or the resolve texture of the active pass
+and sampling a color or depth attachment of the active pass's target or resolve target
 are developer errors and assert, and so
 does a texture without live backend storage: like a buffer or render-target husk,
 it is a texture its owner did not recreate after a context restore. Resolution is
@@ -661,7 +661,7 @@ handles, `false`, or readiness queries; on a live context an incomplete
 framebuffer, a failed link and a readback error assert. Texture upload failures
 are unchecked as specified above. Mandatory backend setup objects are internal
 invariants: failure to create the GL service EBO
-upload VAO or the resolve framebuffer with a live context asserts.
+upload VAO with a live context asserts.
 
 ### Passes and draw state
 
@@ -672,22 +672,22 @@ target (a loss frees every target). Callers check `nt_gfx_render_target_valid` b
 that a loss or a cascade may have freed; there is no non-asserting pass-begin
 variant.
 
-`nt_pass_desc_t.resolve_texture` names a texture the pass's multisampled color resolves into
-at `nt_gfx_end_pass`, before the pass's discards apply, as WebGPU's `resolveTarget`
-does. On a live context it asserts unless the target has a multisampled color
-attachment and the texture is live, single-sampled, 2D and single-level with the
-color's size and format. Depth never resolves, and there is no resolve into the
-default framebuffer: the game draws the resolved texture. Sampling the resolve texture
-inside its pass asserts; from the next pass on it is an ordinary texture. A
-multisampled target may also end a pass without a resolve and keep its contents for
-a later `load_color` pass that resolves.
+`nt_pass_desc_t.resolve_target` names a render target whose color the pass's
+multisampled color resolves into at `nt_gfx_end_pass`, before the pass's discards
+apply, as WebGPU's `resolveTarget` does. On a live context it asserts unless the pass's
+target has a multisampled color attachment and the resolve target is live, has no
+depth, and has a single-sampled color of that color's size and format. Depth never
+resolves, and there is no resolve into the default framebuffer: the game draws the
+resolve target's color texture. Sampling that texture inside its pass asserts; from
+the next pass on it is an ordinary texture. A multisampled target may also end a pass
+without a resolve and keep its contents for a later `load_color` pass that resolves.
 
 Draw-state calls require an open pass. `nt_gfx_set_scissor`, `nt_gfx_set_scissor_enabled`,
 `nt_gfx_set_viewport`, `nt_gfx_bind_uniform_block` and
 `nt_gfx_unbind_uniform_block` assert
 without an open pass, also on a lost context: every pass-scoped call checks the
-pass before it returns `NT_GFX_RESULT_CONTEXT_LOST`. `nt_gfx_end_pass` disables scissor on a live context, and a context
-restore resets it, so every pass starts with it off and a resolve covers the whole image. `nt_gfx_begin_pass` sets the viewport to the whole
+pass before it returns `NT_GFX_RESULT_CONTEXT_LOST`. `nt_gfx_end_pass` disables scissor, so every pass starts with it off
+and a resolve covers the whole image. `nt_gfx_begin_pass` sets the viewport to the whole
 target and clears the bound pipeline, vertex input, instance binding, texture
 set and uniform-block bindings, so every pass binds every block it reads. The
 scissor rectangle carries over, so a pass sets the scissor rectangle before it

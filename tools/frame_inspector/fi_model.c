@@ -1123,14 +1123,8 @@ static gl_owner_t created_owner(const fi_frame_t *fr, uint32_t i, uint8_t gl, ui
     if (op != FI_NONE && ev[op].operation == NT_GFX_OP_CONTENT) {
         return (gl_owner_t){.owner = FI_GL_CONTENT_READ}; /* a web texture read's temporary framebuffer */
     }
-    if (op == FI_NONE || ev[op].operation != NT_GFX_OP_CONTEXT) {
-        return (gl_owner_t){.owner = FI_GL_UNKNOWN};
-    }
-    /* A context restore makes the backend's own objects. */
-    if (gl == NT_GFX_GL_OBJECT_VERTEX_ARRAY) {
-        return (gl_owner_t){.owner = FI_GL_UPLOAD_VAO};
-    }
-    return (gl_owner_t){.owner = gl == NT_GFX_GL_OBJECT_FRAMEBUFFER ? FI_GL_RESOLVE_FBO : FI_GL_UNKNOWN};
+    const bool restore = op != FI_NONE && ev[op].operation == NT_GFX_OP_CONTEXT;
+    return (gl_owner_t){.owner = restore && gl == NT_GFX_GL_OBJECT_VERTEX_ARRAY ? FI_GL_UPLOAD_VAO : FI_GL_UNKNOWN};
 }
 
 /* What record i tells about GL names, applied before its own names resolve. */
@@ -1139,13 +1133,8 @@ static void learn(const fi_frame_t *fr, gl_owners_t *o, uint32_t i) {
     if (e->kind == NT_GFX_EVENT_DEFINITION) {
         const uint32_t op = owner(fr, i);
         learn_definition(o, e, op != FI_NONE ? &fr->view.events[op] : NULL);
-    } else if (e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_STATE && e->detail == NT_GFX_INITIAL_BACKEND) {
-        if (e->data.backend_state.upload_vertex_array != 0) {
-            own_name(o, NT_GFX_GL_OBJECT_VERTEX_ARRAY, e->data.backend_state.upload_vertex_array, (gl_owner_t){.owner = FI_GL_UPLOAD_VAO});
-        }
-        if (e->data.backend_state.resolve_framebuffer != 0) {
-            own_name(o, NT_GFX_GL_OBJECT_FRAMEBUFFER, e->data.backend_state.resolve_framebuffer, (gl_owner_t){.owner = FI_GL_RESOLVE_FBO});
-        }
+    } else if (e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_STATE && e->detail == NT_GFX_INITIAL_BACKEND && e->data.backend_state.upload_vertex_array != 0) {
+        own_name(o, NT_GFX_GL_OBJECT_VERTEX_ARRAY, e->data.backend_state.upload_vertex_array, (gl_owner_t){.owner = FI_GL_UPLOAD_VAO});
     } else if (e->kind == NT_GFX_EVENT_BACKEND && creates_names(e->detail)) {
         const gl_names_t g = gl_names_of(e);
         for (uint32_t k = 0; k < g.count; k++) {
