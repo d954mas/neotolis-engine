@@ -39,13 +39,9 @@ The engine follows these principles:
    - enough abstraction to survive WebGL 2 → WebGPU later
    - not so much abstraction that the engine becomes hard to understand
 
-6. **Delete what you can before simplifying what remains.**
+6. **Rendering is independent of scene representation.**
 
-7. **Give each renderer one typed API independent of ECS.**
-
-8. **Show what the renderer did and skipped in Frame Inspector.**
-
-9. **Verify performance gains on target hardware with capture off.**
+7. **The engine never requires an intermediate representation when the caller can produce final data directly.**
 
 ## Code-First Approach
 
