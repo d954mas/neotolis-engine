@@ -25,6 +25,7 @@
 #include "nt_mesh_format.h" /* in-code mesh blob for the instanced VAO probe */
 #include "nt_pack_format.h" /* NT_ASSET_* resource-type enum */
 #include "nt_vertex_locations.h"
+#include "postfx/nt_postfx_fxaa.h"
 #include "render/nt_render_defs.h"
 #include "renderers/nt_shape_renderer.h"
 #include "renderers/nt_sprite_renderer.h"
@@ -64,6 +65,7 @@ uint32_t nt_test_contents_array_probe(void);
 double nt_test_contents_value(int index);
 uint32_t nt_test_skeletal_bank_probe(void);
 uint32_t nt_test_skeletal_v1_multipass_probe(void);
+uint32_t nt_test_fxaa_probe(void);
 uint32_t nt_test_skeletal_v1_restore_probe(int step);
 void nt_test_skeletal_probe_on_restore(void);
 #endif
@@ -1122,6 +1124,7 @@ EM_JS(void, nt_test_install_hooks, (void), {
         },
         'pass_actions_probe': function(mode) { return _nt_test_pass_actions_probe(mode); },
         'msaa_probe': function() { return _nt_test_msaa_probe(); },
+        'fxaa_probe': function() { return _nt_test_fxaa_probe(); },
         'observe_probe': function(mode) { return _nt_test_observe_probe(mode); },
         'observe_value': function(index) { return _nt_test_observe_value(index); },
         'observe_record': function(enabled) { _nt_test_observe_record(enabled); },
@@ -1309,6 +1312,7 @@ static bool s_gpu_restore_pending;
 static bool gpu_restore_step(void) {
     bool ok = true;
     nt_shape_renderer_restore_gpu();
+    nt_postfx_fxaa_restore_gpu();
     /* The probe's mesh and vertex input died with the context. */
     mesh_probe_destroy();
     ok = mesh_probe_create() && ok;
@@ -1569,6 +1573,7 @@ int main(int argc, char *argv[]) {
     nt_font_init(&(nt_font_desc_t){.max_fonts = 5});             /* base + 4 rich faces */
 
     nt_shape_renderer_init();
+    nt_postfx_fxaa_init();
     bool probe_ok = probe_programs_create();
     probe_ok = mesh_probe_create() && probe_ok;
     NT_ASSERT(probe_ok && "probe creation failed at startup"); /* cold start: the context is alive */
@@ -1699,6 +1704,7 @@ int main(int argc, char *argv[]) {
     nt_text_renderer_shutdown();
     nt_sprite_renderer_shutdown();
     nt_shape_renderer_shutdown();
+    nt_postfx_fxaa_shutdown();
     nt_font_destroy(s_font);
     for (uint32_t i = 0; i < 4U; i++) {
         nt_font_destroy(s_rich_font[i]);
