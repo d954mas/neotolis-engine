@@ -101,6 +101,7 @@ static uint32_t s_fake_last_sampler[NT_GFX_MAX_TEXTURE_SLOTS];
 static uint32_t s_fake_bind_sampler_count;
 static uint32_t s_fake_set_scissor_enabled_count;
 static uint32_t s_fake_last_pass_target;
+static uint32_t s_fake_last_pass_resolve;
 static uint32_t s_fake_pass_targets[NT_GFX_FAKE_HISTORY_CAPACITY];
 static uint32_t s_fake_pass_target_count;
 static uint32_t s_fake_bound_textures[NT_GFX_FAKE_HISTORY_CAPACITY];
@@ -168,6 +169,7 @@ uint32_t nt_gfx_fake_last_sampler(uint32_t slot) {
 uint32_t nt_gfx_fake_bind_sampler_count(void) { return s_fake_bind_sampler_count; }
 uint32_t nt_gfx_fake_set_scissor_enabled_count(void) { return s_fake_set_scissor_enabled_count; }
 uint32_t nt_gfx_fake_last_pass_target(void) { return s_fake_last_pass_target; }
+uint32_t nt_gfx_fake_last_pass_resolve(void) { return s_fake_last_pass_resolve; }
 uint32_t nt_gfx_fake_pass_target_count(void) { return s_fake_pass_target_count; }
 uint32_t nt_gfx_fake_pass_target_at(uint32_t index) { return index < s_fake_pass_target_count ? s_fake_pass_targets[index] : 0; }
 uint32_t nt_gfx_fake_bound_texture_count(void) { return s_fake_bound_texture_count; }
@@ -241,6 +243,7 @@ void nt_gfx_fake_reset(void) {
     s_fake_bind_sampler_count = 0;
     s_fake_set_scissor_enabled_count = 0;
     s_fake_last_pass_target = 0;
+    s_fake_last_pass_resolve = 0;
     s_fake_pass_target_count = 0;
     s_fake_bound_texture_count = 0;
     s_fake_render_target_create_count = 0;
@@ -392,7 +395,12 @@ void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_targe
     }
 }
 
-void nt_gfx_backend_end_pass(void) {}
+void nt_gfx_backend_end_pass(const nt_pass_desc_t *desc, uint32_t resolve_backend, uint16_t width, uint16_t height) {
+    (void)desc;
+    (void)width;
+    (void)height;
+    s_fake_last_pass_resolve = resolve_backend;
+}
 
 void nt_gfx_backend_clear(const nt_clear_desc_t *desc) { s_fake_last_clear_desc = *desc; }
 
@@ -744,5 +752,10 @@ nt_gfx_gpu_caps_t nt_gfx_gl_ctx_detect_gpu_caps(void) {
     if (s_fake_context_lost) {
         return (nt_gfx_gpu_caps_t){0}; /* a lost GL context answers every query with nothing */
     }
-    return (nt_gfx_gpu_caps_t){.max_texture_size = 4096, .has_float_render_target = true, .has_float_texture_linear = true, .uniform_buffer_offset_alignment = s_fake_uniform_buffer_offset_alignment};
+    return (nt_gfx_gpu_caps_t){.max_texture_size = 4096,
+                               .has_float_render_target = true,
+                               .has_float_texture_linear = true,
+                               .sample_counts = 1 | 2 | 4 | 8,
+                               .sample_counts_rgba16f = 1 | 4,
+                               .uniform_buffer_offset_alignment = s_fake_uniform_buffer_offset_alignment};
 }

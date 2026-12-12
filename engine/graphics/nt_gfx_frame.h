@@ -60,6 +60,7 @@ _Noreturn void nt_gfx_frame_overflow(uint32_t needed_words);
 /* A replay frame's pass end, before the backend ends the pass: reads the pass's attachments as the run's points
  * ask and keeps the run cache of each attachment exact. */
 void nt_gfx_capture_pass_contents(const nt_gfx_cmd_begin_pass_t *pass);
+void nt_gfx_capture_pass_resolve(const nt_gfx_cmd_begin_pass_t *pass);
 #endif
 
 #define NT_GFX_CMD_WORDS(bytes) (((uint32_t)(bytes) + 3U) / 4U)

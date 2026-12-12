@@ -194,9 +194,11 @@ bool nt_gfx_backend_take_context_loss(void);
 bool nt_gfx_backend_query_context_lost(void);
 
 void nt_gfx_backend_check_timer_disjoint(void);
-/* width x height is the viewport: the render target's size, or the frame's window size for the default framebuffer. */
+/* width x height is the viewport: the render target's size, or the frame's window size for the default framebuffer.
+ * A frame executes whole passes, so end_pass takes the arguments of the pass's begin_pass: the width x height color
+ * resolves into render-target slot resolve_backend (0 = none), then desc's discards apply. */
 void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint16_t width, uint16_t height);
-void nt_gfx_backend_end_pass(void);
+void nt_gfx_backend_end_pass(const nt_pass_desc_t *desc, uint32_t resolve_backend, uint16_t width, uint16_t height);
 void nt_gfx_backend_clear(const nt_clear_desc_t *desc);
 
 uint32_t nt_gfx_backend_create_shader(const nt_shader_desc_t *desc);

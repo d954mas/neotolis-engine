@@ -718,6 +718,55 @@ static void test_an_array_texture_reads_as_unsupported(void) {
     assert_text_round_trip(&view);
 }
 
+/* Multisampled storage is never read; the resolve target's color is recorded after the blit, read again after each
+ * resolve. */
+static void test_a_resolve_records_its_texture_after_the_blit(void) {
+    if ((g_nt_gfx.gpu_caps.sample_counts & 4U) == 0) {
+        TEST_IGNORE_MESSAGE("the driver reports no exact 4x");
+    }
+    const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4});
+    const nt_texture_t resolved = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8});
+    const nt_render_target_t resolve_rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = resolved});
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = msaa});
+    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {1.0F, 0.0F, 0.0F, 1.0F}, .discard_color = true, .resolve_target = resolve_rt});
+    nt_gfx_end_pass();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0.0F, 1.0F, 0.0F, 1.0F}, .resolve_target = resolve_rt});
+    nt_gfx_end_pass();
+    const nt_gfx_capture_view_t view = run_close();
+
+    uint32_t unsupported = 0;
+    for (uint32_t nth = 0; content_of(&view, NT_GFX_OBJECT_TEXTURE, msaa.id, nth) < view.count; nth++) {
+        const uint32_t status = content(&view, NT_GFX_OBJECT_TEXTURE, msaa.id, nth)->data.content.status;
+        TEST_ASSERT_NOT_EQUAL_UINT32(NT_GFX_CONTENT_CAPTURED, status);
+        unsupported += status == NT_GFX_CONTENT_UNSUPPORTED;
+    }
+    TEST_ASSERT_GREATER_THAN_UINT32(0, unsupported);
+
+    /* The first access is the resolve, which writes the whole texture. */
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_SKIPPED_CLEARED, content(&view, NT_GFX_OBJECT_TEXTURE, resolved.id, 0)->data.content.status);
+    uint8_t red[64];
+    uint8_t green[64];
+    for (uint32_t i = 0; i < 16; i++) {
+        memcpy(red + ((size_t)i * 4U), (const uint8_t[4]){255, 0, 0, 255}, 4);
+        memcpy(green + ((size_t)i * 4U), (const uint8_t[4]){0, 255, 0, 255}, 4);
+    }
+    const uint32_t first_at = content_of(&view, NT_GFX_OBJECT_TEXTURE, resolved.id, 1);
+    const nt_gfx_event_t *first = content(&view, NT_GFX_OBJECT_TEXTURE, resolved.id, 1);
+    assert_captured(first, s_storage, red, sizeof(red));
+    assert_captured(content(&view, NT_GFX_OBJECT_TEXTURE, resolved.id, 2), s_storage, green, sizeof(green));
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_OP_END_PASS, view.events[first->link - 1U].operation);
+    uint32_t blits = 0;
+    for (uint32_t i = 0; i < view.count; i++) {
+        if (view.events[i].kind == NT_GFX_EVENT_BACKEND && view.events[i].detail == NT_GFX_GL_glBlitFramebuffer && view.events[i].link == first->link) {
+            TEST_ASSERT_LESS_THAN_UINT32(first_at, i);
+            blits++;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT32(1, blits);
+    assert_text_round_trip(&view);
+}
+
 /* No record, no read: a frame out of records reads nothing into the payload. */
 static void test_no_record_no_read(void) {
     nt_gfx_shutdown();
@@ -771,6 +820,7 @@ int main(void) {
     RUN_TEST(test_a_pass_end_read_renews_the_cache);
     RUN_TEST(test_a_run_inherits_a_binding_per_texture_type);
     RUN_TEST(test_an_array_texture_reads_as_unsupported);
+    RUN_TEST(test_a_resolve_records_its_texture_after_the_blit);
     RUN_TEST(test_no_record_no_read);
 #endif
     const int failures = UNITY_END();

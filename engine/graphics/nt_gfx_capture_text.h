@@ -48,6 +48,7 @@ typedef enum {
     NT_GFX_GL_OBJECT_VERTEX_ARRAY,
     NT_GFX_GL_OBJECT_FRAMEBUFFER,
     NT_GFX_GL_OBJECT_QUERY,
+    NT_GFX_GL_OBJECT_RENDERBUFFER,
 } nt_gfx_gl_object_t;
 
 /* Value sets of VALUE fields. */

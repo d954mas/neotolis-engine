@@ -63,7 +63,7 @@ static char *record(void (*body)(void), size_t *len) {
 static const fi_frame_t *load(fi_file_t *file, char *text, size_t len) {
     fi_file_load(file, "test", text, len);
     TEST_ASSERT_EQUAL_UINT32(1, file->frame_count);
-    TEST_ASSERT_NULL(file->frames[0].error);
+    TEST_ASSERT_NULL_MESSAGE(file->frames[0].error, file->frames[0].error);
     return &file->frames[0];
 }
 
@@ -495,6 +495,7 @@ static void request_body(void) {
     draw_setup();
     nt_gfx_bind_pipeline(s_pipeline); /* CACHE: already bound */
     nt_gfx_set_scissor(1, 2, 3, 4);
+    nt_gfx_set_scissor_enabled(true);
     nt_gfx_set_viewport(0, 0, 4, 4);
     nt_gfx_bind_pipeline((nt_pipeline_t){.id = 0x00FF00FFU}); /* invalid: the unbind */
     nt_gfx_end_pass();
@@ -546,7 +547,8 @@ static void test_texture_sets_compare_by_textures(void) {
     TEST_ASSERT_FALSE(fi_same_setting(fr, 0, 2));
 }
 
-/* PASS resets the pass bindings, an invalid pipeline unbinds, the scissor carries over passes. */
+/* PASS resets the pass bindings, an invalid pipeline unbinds, the scissor rectangle carries over passes, and every
+ * pass ends with scissor off. */
 static void test_request_state_follows_the_frontend_rules(void) {
     const fi_frame_t *fr = capture(request_body);
     fi_request_state_t st;
@@ -556,6 +558,7 @@ static void test_request_state_follows_the_frontend_rules(void) {
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_PIPELINE, 0), st.pipeline);
     TEST_ASSERT_EQUAL_UINT32(viewport, st.viewport);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR, 0), st.scissor);
+    TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR_ENABLE, 0), st.scissor_enable);
     fi_request_state(fr, find_op(fr, NT_GFX_OP_PIPELINE, 2), &st);
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.pipeline);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_VERTEX_INPUT, 0), st.vertex_input);
@@ -564,6 +567,9 @@ static void test_request_state_follows_the_frontend_rules(void) {
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.viewport);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_VERTEX_INPUT, 1), st.vertex_input);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR, 0), st.scissor);
+    TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.scissor_enable);
+    fi_request_state(fr, find_op(fr, NT_GFX_OP_END_PASS, 0), &st); /* the pass end turns it off, not the next pass */
+    TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.scissor_enable);
 }
 
 static const fi_gl_slot_t *gl_slot(const fi_gl_state_t *st, uint32_t call, uint32_t k0, uint32_t k1) {
@@ -1846,6 +1852,36 @@ static void test_gl_names_follow_their_objects(void) {
     TEST_ASSERT_EQUAL_UINT32(sizeof(k_b) / sizeof(k_b[0]), n);
 }
 
+/* Multisampled storage is a renderbuffer: GL texture name 7 and renderbuffer name 7 are two objects, and its bytes count
+ * every sample. */
+static void test_renderbuffer_names_are_their_own_namespace(void) {
+    enum { GL_TEXTURE_2D = 0x0DE1, GL_RENDERBUFFER = 0x8D41 };
+    nt_gfx_event_t ev[7];
+    memset(ev, 0, sizeof(ev));
+    for (uint32_t i = 0; i < 2; i++) {
+        nt_gfx_event_t *definition = &ev[(size_t)i * 2U];
+        definition[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_DEFINITION, .operation = NT_GFX_OP_CREATE, .object_kind = NT_GFX_OBJECT_TEXTURE, .object = 0x10001 + i};
+        definition[0].data.texture.slot = 1 + i;
+        definition[0].data.texture.width = 4;
+        definition[0].data.texture.height = 4;
+        definition[0].data.texture.format = NT_TEXTURE_FORMAT_RGBA8;
+        definition[1] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_DEFINITION, .operation = NT_GFX_OP_STATE, .detail = NT_GFX_OBJECT_TEXTURE};
+        definition[1].data.backend_resource.slot = 1 + i;
+    }
+    ev[1].data.backend_resource.gl_name = 7;
+    ev[2].data.texture.samples = 4;
+    ev[3].data.backend_resource.renderbuffer = 7;
+    ev[4] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_SEGMENT_POLL, .result = NT_GFX_RESULT_ACCEPTED};
+    ev[5] = gl_call(4, NT_GFX_GL_glBindTexture, GL_TEXTURE_2D, 7);
+    ev[6] = gl_call(4, NT_GFX_GL_glBindRenderbuffer, GL_RENDERBUFFER, 7);
+    const fi_frame_t *fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 7});
+    TEST_ASSERT_TRUE(fi_matches(fr, 5, (fi_query_t){.kind = FI_Q_OBJECT, .a = 0x10001, .b = NT_GFX_OBJECT_TEXTURE}));
+    TEST_ASSERT_FALSE(fi_matches(fr, 5, (fi_query_t){.kind = FI_Q_OBJECT, .a = 0x10002, .b = NT_GFX_OBJECT_TEXTURE}));
+    TEST_ASSERT_TRUE(fi_matches(fr, 6, (fi_query_t){.kind = FI_Q_OBJECT, .a = 0x10002, .b = NT_GFX_OBJECT_TEXTURE}));
+    TEST_ASSERT_FALSE(fi_matches(fr, 6, (fi_query_t){.kind = FI_Q_OBJECT, .a = 0x10001, .b = NT_GFX_OBJECT_TEXTURE}));
+    TEST_ASSERT_EQUAL_UINT64((4 * 4 * 4) + (4 * 4 * 4 * 4), fi_cell(fr, (fi_query_t){.kind = FI_Q_RESOURCE, .a = NT_GFX_OBJECT_TEXTURE, .b = FI_RES_LIVE}).sum);
+}
+
 /* After a context loss a sampler keeps its handle: the snapshot defines it as a husk (no GL name), and its first
  * texture set re-creates it lazily, in the pipeline's operation, before its new definition names the GL name. */
 static void test_a_lazy_sampler_takes_its_name(void) {
@@ -1922,6 +1958,36 @@ static void test_a_restore_makes_the_upload_vao(void) {
     char row[256];
     fi_row_text(fr, 1, row, sizeof(row));
     TEST_ASSERT_EQUAL_STRING("glGenVertexArrays(1,1 upload VAO)", row);
+}
+
+/* A resolve binds its target's framebuffer for DRAW only; READ keeps the pass's framebuffer that GL_FRAMEBUFFER bound. */
+static void test_a_draw_bind_splits_the_framebuffer_binding(void) {
+    enum { GL_FRAMEBUFFER = 0x8D40, GL_READ_FRAMEBUFFER = 0x8CA8, GL_DRAW_FRAMEBUFFER = 0x8CA9 };
+    nt_gfx_event_t ev[4];
+    memset(ev, 0, sizeof(ev));
+    ev[0] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_INITIAL, .operation = NT_GFX_OP_STATE, .detail = NT_GFX_INITIAL_BACKEND};
+    ev[1] = (nt_gfx_event_t){.kind = NT_GFX_EVENT_OP, .operation = NT_GFX_OP_SEGMENT_POLL, .result = NT_GFX_RESULT_ACCEPTED};
+    ev[2] = gl_call(1, NT_GFX_GL_glBindFramebuffer, GL_FRAMEBUFFER, 3);
+    ev[3] = gl_call(1, NT_GFX_GL_glBindFramebuffer, GL_DRAW_FRAMEBUFFER, 5);
+    const fi_frame_t *fr = load_built((nt_gfx_capture_view_t){.events = ev, .count = 4, .strings = "", .string_bytes = 1});
+    static fi_state_view_t v;
+    memset(&v, 0xFF, sizeof(v)); /* no request state: GL only */
+    fi_gl_state(fr, 3, &v.gl);
+    fi_gl_state(fr, 2, &v.was_gl);
+    v.gl_at = 3;
+    v.was_gl_at = 2;
+    TEST_ASSERT_NULL(gl_slot(&v.gl, NT_GFX_GL_glBindFramebuffer, GL_FRAMEBUFFER, 0));
+    TEST_ASSERT_EQUAL_UINT32(2, gl_slot(&v.gl, NT_GFX_GL_glBindFramebuffer, GL_READ_FRAMEBUFFER, 0)->record);
+    TEST_ASSERT_EQUAL_UINT32(3, gl_slot(&v.gl, NT_GFX_GL_glBindFramebuffer, GL_DRAW_FRAMEBUFFER, 0)->record);
+    /* Compared with the state before the draw bind, only DRAW changed. */
+    static fi_state_line_t lines[FI_STATE_LINES];
+    const uint32_t n = fi_state_lines(fr, &v, false, lines);
+    uint32_t changed = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        changed += lines[k].gl && lines[k].changed ? 1U : 0U;
+        TEST_ASSERT_TRUE_MESSAGE(!lines[k].gl || !lines[k].changed || lines[k].now == 3, lines[k].name);
+    }
+    TEST_ASSERT_EQUAL_UINT32(1, changed);
 }
 
 /* A GL name made under a CONTENT record has the content read's role (a web texture read's own framebuffer). */
@@ -2049,6 +2115,8 @@ int main(void) {
     RUN_TEST(test_a_group_key_is_one_line);
     RUN_TEST(test_an_overflowed_frame_opens);
     RUN_TEST(test_gl_names_follow_their_objects);
+    RUN_TEST(test_renderbuffer_names_are_their_own_namespace);
+    RUN_TEST(test_a_draw_bind_splits_the_framebuffer_binding);
     RUN_TEST(test_a_restore_makes_the_upload_vao);
     RUN_TEST(test_a_content_read_owns_its_framebuffer);
     RUN_TEST(test_a_lazy_sampler_takes_its_name);

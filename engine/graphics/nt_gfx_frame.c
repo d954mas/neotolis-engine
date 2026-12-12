@@ -4,6 +4,7 @@
 
 #include "core/nt_assert.h"
 #include "log/nt_log.h"
+#include "pool/nt_pool.h"
 
 nt_gfx_stream_t g_nt_gfx_stream;
 nt_gfx_frame_storage_t g_nt_gfx_frame_storage[NT_GFX_FRAME_STREAM_COUNT];
@@ -110,10 +111,8 @@ void nt_gfx_frame_execute(void) {
     const uint32_t *end = w + g_nt_gfx_stream.used;
     g_nt_gfx.counters.stream_bytes += g_nt_gfx_stream.used * 4U;
     g_nt_gfx_stream.used = 0;
-    g_nt_gfx_stream.merge_end = 0; /* an executed draw is never extended */
-#if NT_GFX_CAPTURE_ENABLED
-    const nt_gfx_cmd_begin_pass_t *pass = NULL; /* the open pass; a lost begin_pass leaves an END_PASS without one */
-#endif
+    g_nt_gfx_stream.merge_end = 0;              /* an executed draw is never extended */
+    const nt_gfx_cmd_begin_pass_t *pass = NULL; /* the open pass; a lost begin_pass records no BEGIN_PASS before its END_PASS */
     while (w < end) {
 #if NT_GFX_CAPTURE_ENABLED
         const uint32_t word = *w++;
@@ -127,19 +126,25 @@ void nt_gfx_frame_execute(void) {
             const nt_gfx_cmd_begin_pass_t *c = (const nt_gfx_cmd_begin_pass_t *)w;
             nt_gfx_backend_begin_pass(&c->desc, c->render_target, c->width, c->height);
             w += NT_GFX_CMD_WORDS(sizeof(*c));
-#if NT_GFX_CAPTURE_ENABLED
             pass = c;
-#endif
             break;
         }
         case NT_GFX_CMD_END_PASS:
+            if (pass == NULL) {
+                break;
+            }
 #if NT_GFX_CAPTURE_ENABLED
-            if (g_nt_gfx_capture.view.series != 0 && pass != NULL) {
+            if (g_nt_gfx_capture.view.series != 0) {
                 nt_gfx_capture_pass_contents(pass); /* before the backend discards attachments */
             }
-            pass = NULL;
 #endif
-            nt_gfx_backend_end_pass();
+            nt_gfx_backend_end_pass(&pass->desc, nt_pool_slot_index(pass->desc.resolve_target.id), pass->width, pass->height); /* resolve, then discard */
+#if NT_GFX_CAPTURE_ENABLED
+            if (g_nt_gfx_capture.view.series != 0) {
+                nt_gfx_capture_pass_resolve(pass);
+            }
+#endif
+            pass = NULL;
             break;
         case NT_GFX_CMD_CLEAR:
             nt_gfx_backend_clear((const nt_clear_desc_t *)w);

@@ -88,6 +88,7 @@ static const struct {
     {0x8037U, "GL_POLYGON_OFFSET_FILL"},
     {0x8051U, "GL_RGB8"},
     {0x8058U, "GL_RGBA8"},
+    {0x80A9U, "GL_SAMPLES"},
     {0x80E1U, "GL_BGRA"},
     {0x812FU, "GL_CLAMP_TO_EDGE"},
     {0x813CU, "GL_TEXTURE_BASE_LEVEL"},
@@ -142,6 +143,7 @@ static const struct {
     {0x8D00U, "GL_DEPTH_ATTACHMENT"},
     {0x8D20U, "GL_STENCIL_ATTACHMENT"},
     {0x8D40U, "GL_FRAMEBUFFER"},
+    {0x8D41U, "GL_RENDERBUFFER"},
     {0x8D99U, "GL_RGBA_INTEGER"},
     {0x8E8CU, "GL_COMPRESSED_RGBA_BPTC_UNORM"},
     {0x8E8DU, "GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM"},
@@ -388,8 +390,13 @@ static void call_text(const fi_frame_t *fr, const nt_gfx_event_t *e, char *buf, 
     }
 }
 
+/* A pass's resolve target 0 means no resolve, not the default framebuffer. */
+static bool is_resolve_target(const nt_gfx_capture_field_t *field) { return field->meaning == NT_GFX_MEANING_HANDLE && strcmp(field->name, "resolve_target") == 0; }
+
 /* A request's render target 0 is the default framebuffer; other zero fields are left out, as in the capture text. */
-static bool shows_zero(const nt_gfx_capture_field_t *field, bool request) { return request && field->meaning == NT_GFX_MEANING_HANDLE && field->sub == NT_GFX_OBJECT_RENDER_TARGET; }
+static bool shows_zero(const nt_gfx_capture_field_t *field, bool request) {
+    return request && field->meaning == NT_GFX_MEANING_HANDLE && field->sub == NT_GFX_OBJECT_RENDER_TARGET && !is_resolve_target(field);
+}
 
 /* A float list without its trailing zeros, "[0]" when all are. A -0 stays: Compare tells the lists apart by
  * their bits. */
@@ -437,6 +444,8 @@ static void field_value(const fi_frame_t *fr, const nt_gfx_event_t *e, const nt_
             (void)snprintf(text, sizeof(text), "%s", v != 0 ? "true" : "false");
         } else if (field->meaning == NT_GFX_MEANING_GL_NAME && v != 0) {
             gl_name_text(fr, e, field->offset, v, text, sizeof(text));
+        } else if (v == 0 && is_resolve_target(field)) {
+            (void)snprintf(text, sizeof(text), "none");
         } else {
             value_text(fr, field->meaning, field->sub, v, text, sizeof(text));
         }
@@ -655,15 +664,19 @@ static void gl_slot_name(const fi_gl_slot_t *slot, char *buf, size_t size) {
     }
 }
 
-/* The record that set this slot at the earlier point, FI_NONE when it was not set there. */
+/* The record that set this slot at the earlier point, FI_NONE when it was not set there. A read or draw framebuffer
+ * binding unset there had what GL_FRAMEBUFFER bound. */
 static uint32_t slot_before(const fi_gl_slot_t *slot, const fi_gl_state_t *before) {
+    enum { GL_FRAMEBUFFER = 0x8D40 };
+    uint32_t framebuffer = FI_NONE;
     for (uint32_t p = 0; p < before->count; p++) {
         const fi_gl_slot_t *old = &before->slot[p];
         if (old->call == slot->call && old->key[0] == slot->key[0] && old->key[1] == slot->key[1]) {
             return old->record;
         }
+        framebuffer = old->call == NT_GFX_GL_glBindFramebuffer && old->key[0] == GL_FRAMEBUFFER ? old->record : framebuffer;
     }
-    return FI_NONE;
+    return slot->call == NT_GFX_GL_glBindFramebuffer ? framebuffer : FI_NONE;
 }
 
 /* The field of an inherited backend record that holds this slot; NULL when the record holds only the slot. */

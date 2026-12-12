@@ -346,6 +346,14 @@ static void test_compare_folds_shifted_draws(void) {
     assert_holds(text, "\nrows 124 differ 4\n");
 }
 
+/* A pass's resolve target 0 is no resolve, not the default framebuffer its target 0 is. */
+static void test_compare_names_no_resolve_none(void) {
+    static const edit_t k_edits[] = {{"\n195 OP op=PASS", " color=[0.035,0.05,0.08,1] depth=1", " color=[0.035,1] resolve_target=17"}};
+    load_variant(k_edits, 1);
+    (void)ask("frame 1", true);
+    assert_holds(ask("compare 0 g0", true), "; resolve_target none -> rt#1\n");
+}
+
 /* The same skeletal_showcase frame on native and web: every group pairs, every request aligns, and only the
  * viewports and scissors differ, because the two windows differ in size. */
 static void test_native_and_web_align(void) {
@@ -418,7 +426,7 @@ static void test_payload_refs_print_and_compare_by_content(void) {
     for (uint32_t k = 0; k < 3U; k++) {
         char text[512];
         const int len = snprintf(text, sizeof(text),
-                                 "ntcapture 10\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=1 bytes=64 points=STREAM_START\n0 OP op=CREATE obj=PROGRAM:65537\n"
+                                 "ntcapture 11\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=1 bytes=64 points=STREAM_START\n0 OP op=CREATE obj=PROGRAM:65537\n"
                                  "1 DEFINITION op=CREATE obj=PROGRAM:65537 link=@0 slot=1 vertex_glsl=%s fragment_glsl=%s\n",
                                  k_ref[k], k_ref[k]);
         char *owned = (char *)malloc((size_t)len);
@@ -456,7 +464,7 @@ static void test_aliases_show_labels(void) {
     label[sizeof(label) - 1U] = '\0';
     const int len =
         snprintf(text, sizeof(text),
-                 "ntcapture 10\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
+                 "ntcapture 11\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
                  "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
                  "3 OP op=UBO obj=BUFFER:65538\n",
                  label);
@@ -588,6 +596,7 @@ int main(void) {
     RUN_TEST(test_a_repeated_sequence_has_two_addresses);
     RUN_TEST(test_compare_tells_what_differs);
     RUN_TEST(test_compare_folds_shifted_draws);
+    RUN_TEST(test_compare_names_no_resolve_none);
     RUN_TEST(test_native_and_web_align);
     RUN_TEST(test_compare_names_groups_only_one_frame_has);
     RUN_TEST(test_aliases_show_labels);

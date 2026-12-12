@@ -131,6 +131,7 @@ static const field_t k_texture[] = {NT_SLOT_(texture, TEXTURE),
                                     NT_N_(texture, levels),
                                     NT_N_(texture, layers),
                                     NT_HANDLE_(texture, sampler, SAMPLER),
+                                    NT_N_(texture, samples),
                                     NT_F_(texture, gen_mipmaps, BOOL, BOOL, 0),
                                     NT_LABEL_(texture)};
 static const field_t k_sampler[] = {NT_GL_NAME_(sampler, gl_name, SAMPLER),  NT_ENUM_(sampler, min_filter, TEXTURE_FILTER), NT_ENUM_(sampler, mag_filter, TEXTURE_FILTER),
@@ -168,7 +169,7 @@ static const field_t k_segment[] = {NT_F_(segment, name, U32, HASH, 0)};
 static const field_t k_draw[] = {NT_N_(draw, first), NT_N_(draw, count), NT_N_(draw, vertices), NT_N_(draw, instances), NT_HANDLE_(draw, vertex_input, VERTEX_INPUT)};
 static const field_t k_pass[] = {
     NT_HANDLE_(pass, target, RENDER_TARGET), NT_LIST_(pass.color, "color", F32S, PLAIN, 0), NT_F_(pass, depth, F32, PLAIN, 0),         NT_F_(pass, load_color, BOOL, BOOL, 0),
-    NT_F_(pass, load_depth, BOOL, BOOL, 0),  NT_F_(pass, discard_color, BOOL, BOOL, 0),     NT_F_(pass, discard_depth, BOOL, BOOL, 0),
+    NT_F_(pass, load_depth, BOOL, BOOL, 0),  NT_F_(pass, discard_color, BOOL, BOOL, 0),     NT_F_(pass, discard_depth, BOOL, BOOL, 0), NT_HANDLE_(pass, resolve_target, RENDER_TARGET),
 };
 static const field_t k_clear[] = {NT_LIST_(clear.clear_color, "clear_color", F32S, PLAIN, 0), NT_F_(clear, clear_depth, F32, PLAIN, 0), NT_F_(clear, color, BOOL, BOOL, 0),
                                   NT_F_(clear, depth, BOOL, BOOL, 0)};
@@ -184,7 +185,7 @@ static const field_t k_pipeline_inherited[] = {NT_GL_NAME_(pipeline_state, progr
 #define NT_BACKEND_RESOURCE_(kind, gl_kind) NT_F_(backend_resource, slot, U32, SLOT, NT_GFX_OBJECT_##kind), NT_GL_NAME_(backend_resource, gl_name, gl_kind)
 static const field_t k_backend_program[] = {NT_BACKEND_RESOURCE_(PROGRAM, PROGRAM)};
 static const field_t k_backend_buffer[] = {NT_BACKEND_RESOURCE_(BUFFER, BUFFER)};
-static const field_t k_backend_texture[] = {NT_BACKEND_RESOURCE_(TEXTURE, TEXTURE)};
+static const field_t k_backend_texture[] = {NT_BACKEND_RESOURCE_(TEXTURE, TEXTURE), NT_GL_NAME_(backend_resource, renderbuffer, RENDERBUFFER)};
 static const field_t k_backend_render_target[] = {NT_BACKEND_RESOURCE_(RENDER_TARGET, FRAMEBUFFER)};
 static const field_t k_backend_vertex_input[] = {NT_BACKEND_RESOURCE_(VERTEX_INPUT, VERTEX_ARRAY), NT_GL_NAME_(backend_resource, instance_buffer, BUFFER),
                                                  NT_F_(backend_resource, instance_offset, U32, PLAIN, 0), NT_F_(backend_resource, instance_layout, U32, SLOT, NT_GFX_OBJECT_INSTANCE_LAYOUT)};
@@ -790,7 +791,7 @@ static void put_counters(text_t *t, const nt_gfx_counters_t *c) {
 size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_t cap) {
     NT_ASSERT(view != NULL && (out != NULL || cap == 0));
     text_t t = {.out = out, .cap = cap, .len = 0};
-    put(&t, "ntcapture 10\n");
+    put(&t, "ntcapture 11\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32 "\n", view->counters.frame_sequence,
         NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);
     put(&t, "payload series=%" PRIu64 " bytes=%" PRIu32, view->series, view->payload_bytes);
@@ -1367,7 +1368,7 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
-    if (!take(l, "10") || l->p != l->end) {
+    if (!take(l, "11") || l->p != l->end) {
         return fail(l, "unsupported ntcapture version");
     }
     *at = l->end + 1;

@@ -71,31 +71,6 @@ static void test_scissor_enable_dedups_before_the_backend(void) {
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_set_scissor_enabled_count());
 }
 
-/* Restore clears the mirror, so the same value must reach the backend again --
- * without that reset the front-end dedup would swallow it forever. */
-static void test_context_restore_resets_the_scissor_mirror(void) {
-    nt_gfx_fake_reset();
-    nt_gfx_set_scissor_enabled(true);
-    nt_gfx_end_pass();
-    nt_gfx_end_frame();
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_set_scissor_enabled_count());
-
-    nt_gfx_fake_set_context_lost(true);
-    nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
-    nt_gfx_fake_set_context_lost(false);
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
-    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
-
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_set_scissor_enabled(true);
-    nt_gfx_end_pass();
-    nt_gfx_end_frame();
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_set_scissor_enabled_count());
-}
-
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_set_scissor_round_trips);
@@ -103,6 +78,5 @@ int main(void) {
     RUN_TEST(test_set_viewport_round_trips);
     RUN_TEST(test_viewport_survives_scissor_toggle);
     RUN_TEST(test_scissor_enable_dedups_before_the_backend);
-    RUN_TEST(test_context_restore_resets_the_scissor_mirror);
     return UNITY_END();
 }

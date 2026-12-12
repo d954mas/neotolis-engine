@@ -69,7 +69,7 @@ static uint64_t definition_bytes(const nt_gfx_event_t *e) {
         const uint32_t h = nt_texture_level_extent(e->data.texture.height, l);
         bytes += nt_texture_format_is_depth(fmt) ? depth * w * h : nt_texture_level_bytes(fmt, w, h);
     }
-    return bytes * (e->data.texture.layers != 0 ? e->data.texture.layers : 1U);
+    return bytes * (e->data.texture.layers != 0 ? e->data.texture.layers : 1U) * (e->data.texture.samples > 1 ? e->data.texture.samples : 1U);
 }
 
 const char *fi_node_name(fi_node_t node) {
@@ -875,11 +875,13 @@ static const fi_call_t k_calls[NT_GFX_GL_COUNT] = {
     [NT_GFX_GL_glBindBuffer] = FI_CALL_(FI_E_, FI_N_(BUFFER)),
     [NT_GFX_GL_glBindBufferRange] = FI_CALL_(FI_E_, FI_U_, FI_N_(BUFFER), FI_U_, FI_U_),
     [NT_GFX_GL_glBindFramebuffer] = FI_CALL_(FI_E_, FI_N_(FRAMEBUFFER)),
+    [NT_GFX_GL_glBindRenderbuffer] = FI_CALL_(FI_E_, FI_N_(RENDERBUFFER)),
     [NT_GFX_GL_glBindSampler] = FI_CALL_(FI_U_, FI_N_(SAMPLER)),
     [NT_GFX_GL_glBindTexture] = FI_CALL_(FI_E_, FI_N_(TEXTURE)),
     [NT_GFX_GL_glBindVertexArray] = FI_CALL_(FI_N_(VERTEX_ARRAY)),
     [NT_GFX_GL_glBlendEquationSeparate] = FI_CALL_(FI_E_, FI_E_),
     [NT_GFX_GL_glBlendFuncSeparate] = FI_LIST_(FI_D_(NT_GFX_DOMAIN_GL_BLEND_FACTOR)),
+    [NT_GFX_GL_glBlitFramebuffer] = FI_CALL_(FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_I_, FI_D_(FI_DOMAIN_GL_CLEAR_MASK), FI_E_),
     [NT_GFX_GL_glBufferData] = FI_CALL_(FI_E_, FI_U_, FI_P_, FI_E_),
     [NT_GFX_GL_glBufferSubData] = FI_CALL_(FI_E_, FI_U_, FI_U_, FI_P_),
     [NT_GFX_GL_glCheckFramebufferStatus] = FI_CALL_(FI_E_, FI_E_),
@@ -893,6 +895,7 @@ static const fi_call_t k_calls[NT_GFX_GL_COUNT] = {
     [NT_GFX_GL_glDeleteFramebuffers] = FI_LIST_(FI_U_, FI_N_(FRAMEBUFFER)),
     [NT_GFX_GL_glDeleteProgram] = FI_CALL_(FI_N_(PROGRAM)),
     [NT_GFX_GL_glDeleteQueries] = FI_LIST_(FI_U_, FI_N_(QUERY)),
+    [NT_GFX_GL_glDeleteRenderbuffers] = FI_LIST_(FI_U_, FI_N_(RENDERBUFFER)),
     [NT_GFX_GL_glDeleteSamplers] = FI_LIST_(FI_U_, FI_N_(SAMPLER)),
     [NT_GFX_GL_glDeleteShader] = FI_CALL_(FI_N_(SHADER)),
     [NT_GFX_GL_glDeleteTextures] = FI_LIST_(FI_U_, FI_N_(TEXTURE)),
@@ -907,10 +910,12 @@ static const fi_call_t k_calls[NT_GFX_GL_COUNT] = {
     [NT_GFX_GL_glDrawElementsInstanced] = FI_CALL_(FI_D_(FI_DOMAIN_GL_PRIMITIVE), FI_U_, FI_E_, FI_U_, FI_U_),
     [NT_GFX_GL_glEnable] = FI_CALL_(FI_E_),
     [NT_GFX_GL_glEndQuery] = FI_CALL_(FI_E_),
+    [NT_GFX_GL_glFramebufferRenderbuffer] = FI_CALL_(FI_E_, FI_E_, FI_E_, FI_N_(RENDERBUFFER)),
     [NT_GFX_GL_glFramebufferTexture2D] = FI_CALL_(FI_E_, FI_E_, FI_E_, FI_N_(TEXTURE), FI_U_),
     [NT_GFX_GL_glGenBuffers] = FI_GEN_(BUFFER),
     [NT_GFX_GL_glGenFramebuffers] = FI_GEN_(FRAMEBUFFER),
     [NT_GFX_GL_glGenQueries] = FI_GEN_(QUERY),
+    [NT_GFX_GL_glGenRenderbuffers] = FI_GEN_(RENDERBUFFER),
     [NT_GFX_GL_glGenSamplers] = FI_GEN_(SAMPLER),
     [NT_GFX_GL_glGenTextures] = FI_GEN_(TEXTURE),
     [NT_GFX_GL_glGenVertexArrays] = FI_GEN_(VERTEX_ARRAY),
@@ -920,6 +925,7 @@ static const fi_call_t k_calls[NT_GFX_GL_COUNT] = {
     [NT_GFX_GL_glGetActiveUniformBlockiv] = FI_CALL_(FI_N_(PROGRAM), FI_U_, FI_E_, FI_P_),
     [NT_GFX_GL_glGetActiveUniformsiv] = FI_CALL_(FI_N_(PROGRAM)),
     [NT_GFX_GL_glGetError] = FI_CALL_(FI_E_),
+    [NT_GFX_GL_glGetInternalformativ] = FI_CALL_(FI_E_, FI_E_, FI_E_, FI_U_, FI_P_),
     [NT_GFX_GL_glGetProgramInfoLog] = FI_CALL_(FI_N_(PROGRAM)),
     [NT_GFX_GL_glGetProgramiv] = FI_CALL_(FI_N_(PROGRAM), FI_E_, FI_P_),
     [NT_GFX_GL_glGetQueryObjectui64v] = FI_CALL_(FI_N_(QUERY), FI_E_, FI_P_),
@@ -933,6 +939,7 @@ static const fi_call_t k_calls[NT_GFX_GL_COUNT] = {
     [NT_GFX_GL_glPixelStorei] = FI_CALL_(FI_E_, FI_U_),
     [NT_GFX_GL_glReadBuffer] = FI_CALL_(FI_E_),
     [NT_GFX_GL_glReadPixels] = FI_CALL_(FI_I_, FI_I_, FI_U_, FI_U_, FI_E_, FI_E_, FI_P_),
+    [NT_GFX_GL_glRenderbufferStorageMultisample] = FI_CALL_(FI_E_, FI_U_, FI_E_, FI_U_, FI_U_),
     [NT_GFX_GL_glSamplerParameteri] = FI_CALL_(FI_N_(SAMPLER), FI_E_, FI_E_),
     [NT_GFX_GL_glScissor] = FI_CALL_(FI_I_, FI_I_, FI_U_, FI_U_),
     [NT_GFX_GL_glShaderSource] = FI_CALL_(FI_N_(SHADER), FI_U_, FI_P_, FI_P_),
@@ -1070,8 +1077,10 @@ static void own_slot(gl_owners_t *o, uint32_t kind, uint32_t slot, uint32_t obje
 static void learn_definition(gl_owners_t *o, const nt_gfx_event_t *e, const nt_gfx_event_t *op) {
     if (e->operation == NT_GFX_OP_STATE) {
         const uint32_t slot = e->data.backend_resource.slot;
-        const uint32_t name = e->data.backend_resource.gl_name;
-        const uint8_t gl = gl_kind_of(e->detail);
+        /* Multisampled texture storage is a renderbuffer, a namespace of its own. */
+        const bool renderbuffer = e->detail == NT_GFX_OBJECT_TEXTURE && e->data.backend_resource.renderbuffer != 0;
+        const uint32_t name = renderbuffer ? e->data.backend_resource.renderbuffer : e->data.backend_resource.gl_name;
+        const uint8_t gl = renderbuffer ? (uint8_t)NT_GFX_GL_OBJECT_RENDERBUFFER : gl_kind_of(e->detail);
         if (gl == NT_GFX_GL_OBJECT_NONE) {
             return;
         }
@@ -1095,7 +1104,8 @@ static void learn_definition(gl_owners_t *o, const nt_gfx_event_t *e, const nt_g
 static gl_owner_t created_owner(const fi_frame_t *fr, uint32_t i, uint8_t gl, uint32_t name) {
     const nt_gfx_event_t *ev = fr->view.events;
     const uint32_t op = owner(fr, i);
-    if (op != FI_NONE && gl_kind_of(ev[op].object_kind) == gl && ev[op].object != 0) {
+    /* Multisampled texture storage is a renderbuffer. */
+    if (op != FI_NONE && (gl_kind_of(ev[op].object_kind) == gl || (gl == NT_GFX_GL_OBJECT_RENDERBUFFER && ev[op].object_kind == NT_GFX_OBJECT_TEXTURE)) && ev[op].object != 0) {
         return (gl_owner_t){.owner = FI_GL_OBJECT, .kind = ev[op].object_kind, .id = ev[op].object};
     }
     for (uint32_t j = i + 1U; op != FI_NONE && j < fr->view.count && top_request(fr, j) == top_request(fr, i); j++) {
@@ -1716,11 +1726,11 @@ void fi_request_state(const fi_frame_t *frame, uint32_t at, fi_request_state_t *
             break;
         case NT_GFX_OP_PASS: /* begin_pass discards the pass mirrors whatever it returns */
             out->pass = set ? i : FI_NONE;
-            out->pipeline = out->vertex_input = out->texture_set = out->viewport = out->scissor_enable = FI_NONE;
+            out->pipeline = out->vertex_input = out->texture_set = out->viewport = FI_NONE;
             memset(out->ubo, 0xFF, sizeof(out->ubo));
             break;
-        case NT_GFX_OP_END_PASS:
-            out->pass = FI_NONE;
+        case NT_GFX_OP_END_PASS: /* every pass ends with scissor off */
+            out->pass = out->scissor_enable = FI_NONE;
             break;
         case NT_GFX_OP_PIPELINE:
             if (set) {
@@ -1789,6 +1799,18 @@ static void gl_drop(fi_gl_state_t *st, uint32_t call, uint32_t k0) {
 #define FI_GL_TEXTURE_2D 0x0DE1U
 #define FI_GL_TEXTURE_2D_ARRAY 0x8C1AU
 #define FI_GL_FRAMEBUFFER 0x8D40U
+#define FI_GL_READ_FRAMEBUFFER 0x8CA8U
+#define FI_GL_DRAW_FRAMEBUFFER 0x8CA9U
+
+/* Binding one side of GL_FRAMEBUFFER leaves the other side with what GL_FRAMEBUFFER bound. */
+static void split_framebuffer_binding(fi_gl_state_t *st, uint32_t other) {
+    for (uint32_t k = 0; k < st->count; k++) {
+        if (st->slot[k].call == NT_GFX_GL_glBindFramebuffer && st->slot[k].key[0] == FI_GL_FRAMEBUFFER) {
+            st->slot[k].key[0] = other;
+            return;
+        }
+    }
+}
 #define FI_GL_ARRAY_BUFFER 0x8892U
 #define FI_GL_ELEMENT_ARRAY_BUFFER 0x8893U
 
@@ -1843,9 +1865,18 @@ void fi_gl_state(const fi_frame_t *frame, uint32_t at, fi_gl_state_t *out) {
         case NT_GFX_GL_glBindTexture:
             gl_set(out, e->detail, unit, a[0], i, false);
             break;
+        case NT_GFX_GL_glBindFramebuffer:
+            if (a[0] == FI_GL_FRAMEBUFFER) { /* binds both the read and the draw framebuffer */
+                gl_drop(out, NT_GFX_GL_glBindFramebuffer, FI_GL_READ_FRAMEBUFFER);
+                gl_drop(out, NT_GFX_GL_glBindFramebuffer, FI_GL_DRAW_FRAMEBUFFER);
+            } else {
+                split_framebuffer_binding(out, a[0] == FI_GL_DRAW_FRAMEBUFFER ? FI_GL_READ_FRAMEBUFFER : FI_GL_DRAW_FRAMEBUFFER);
+            }
+            gl_set(out, e->detail, a[0], 0, i, false);
+            break;
         case NT_GFX_GL_glBindSampler:
         case NT_GFX_GL_glBindBuffer:
-        case NT_GFX_GL_glBindFramebuffer:
+        case NT_GFX_GL_glBindRenderbuffer:
         case NT_GFX_GL_glPixelStorei:
             gl_set(out, e->detail, a[0], 0, i, false);
             break;
