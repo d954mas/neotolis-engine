@@ -1,61 +1,61 @@
 # Size Report: skeletal_showcase (wasm-analysis-paired)
-# Commit: c94ace6
+# Commit: 6952b0b
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
 Type                 492 B
-Import               640 B
-Function             356 B
+Import               689 B
+Function             357 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                 158 B
-Code              418021 B
-Data               29824 B
-Custom             10831 B
+Code              420008 B
+Data               29918 B
+Custom             11023 B
 ---------------- ----------
-TOTAL             460378 B
+TOTAL             462701 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-69782 B   frame
-23006 B   main
+69981 B   frame
+23037 B   main
 19156 B   dispatch_command
 13114 B   create_gpu
- 9577 B   mixing_declare_controls
+ 9599 B   mixing_declare_controls
  8771 B   Clay__ConfigureOpenElementPtr
- 6937 B   nt_ui_combo_begin
+ 6939 B   nt_ui_combo_begin
  6834 B   nt_resource_step
- 6577 B   skinned_prepare
- 6276 B   slider_core
+ 6578 B   skinned_prepare
+ 6281 B   slider_core
  6205 B   nt_ui_internal_scroll_begin
  6042 B   Clay__SizeContainersAlongAxis
  5644 B   Clay__InitializeEphemeralMemory
- 5580 B   baked_crowd_declare_controls
+ 5591 B   baked_crowd_declare_controls
+ 5558 B   stress_declare_controls
  5552 B   mixing_update
- 5549 B   stress_declare_controls
- 5512 B   declare_properties
- 4927 B   skinned_declare_controls
+ 5518 B   declare_properties
+ 4941 B   skinned_declare_controls
  4569 B   nt_window_web_on_input
  4495 B   make_humanoid_mesh
- 4026 B   root_motion_declare_controls
+ 4070 B   nt_gfx_make_texture
+ 4036 B   root_motion_declare_controls
  4019 B   Clay__MeasureTextCached
  3663 B   root_motion_update
- 3619 B   nt_gfx_make_texture
  3594 B   nt_http_request_ex
- 3421 B   upload_glyph
+ 3437 B   upload_glyph
  3372 B   Clay__CloseElement
  3353 B   root_motion_prepare
- 3252 B   nt_ui_label
+ 3254 B   nt_ui_label
  3233 B   baked_crowd_prepare
 
-Total functions: 354
-Total code size: 417405 B
+Total functions: 355
+Total code size: 419389 B
 
 ## Built Engine Archives
 
@@ -79,8 +79,8 @@ libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63862 B
-libnt_gfx.a               115532 B
-libnt_gfx_stub.a            6956 B
+libnt_gfx.a               118472 B
+libnt_gfx_stub.a            7020 B
 libnt_hash.a                6038 B
 libnt_http.a               18266 B
 libnt_http_stub.a          13176 B
@@ -100,7 +100,7 @@ libnt_meshwire_stub.a        736 B
 libnt_metrics.a             1544 B
 libnt_platform.a             838 B
 libnt_pool.a                1418 B
-libnt_postfx_blur.a         6720 B
+libnt_postfx_blur.a         6752 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
 libnt_resource.a          214820 B
@@ -123,9 +123,9 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2651194 B
+TOTAL (archives)         2654230 B
 
 ## Data Segments Summary
 
 Segments: 105
-Total data size: 29082 B
+Total data size: 29175 B

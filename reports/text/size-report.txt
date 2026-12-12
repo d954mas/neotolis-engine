@@ -1,50 +1,51 @@
 # Size Report: text (wasm-analysis-paired)
-# Commit: c94ace6
+# Commit: 6952b0b
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
 Type                 261 B
-Import               605 B
-Function              96 B
+Import               647 B
+Function              97 B
 Table                  5 B
 Memory                 7 B
 Global                 8 B
 Export                35 B
 Elem                  26 B
-Code               89181 B
-Data                9509 B
-Custom              3959 B
+Code               90859 B
+Data                9603 B
+Custom              4123 B
 ---------------- ----------
-TOTAL             103692 B
+TOTAL             105671 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-27216 B   frame
- 5794 B   nt_text_renderer_draw
- 4571 B   main
- 4557 B   upload_glyph
+27631 B   frame
+ 5821 B   nt_text_renderer_draw
+ 4597 B   main
+ 4567 B   upload_glyph
  4245 B   nt_window_web_on_input
+ 3972 B   nt_gfx_make_texture
  3572 B   nt_http_request_ex
- 3538 B   nt_gfx_make_texture
- 2996 B   fmt_fp
+ 2997 B   fmt_fp
  2421 B   printf_core
- 2212 B   nt_font_lookup_glyph_offset
- 1769 B   __rem_pio2f
+ 2213 B   nt_font_lookup_glyph_offset
+ 1773 B   __rem_pio2f
  1516 B   nt_font_fill
  1274 B   nt_gfx_frame_create_buffers
  1246 B   emit_glyph_pass
  1099 B   nt_hash32_str
  1088 B   apply_buttons_mask
   982 B   nt_gfx_destroy_buffer
-  805 B   nt_gfx_gl_cache_ground_state
+  796 B   nt_gfx_gl_cache_ground_state
   686 B   pop_arg_long_double
   678 B   nt_gfx_make_buffer
   677 B   nt_gfx_backend_bind_vertex_input
   662 B   emit_decoration_quad
+  643 B   gl_sample_counts
   540 B   claim_more_memory
   533 B   nt_gfx_gl_ctx_create
   530 B   nt_gfx_bind_uniform_block
@@ -52,10 +53,9 @@ TOTAL             103692 B
   494 B   nt_gfx_backend_create_sampler
   483 B   find_pack
   451 B   nt_gfx_activate_shader
-  440 B   nt_log_write
 
-Total functions: 95
-Total code size: 89019 B
+Total functions: 96
+Total code size: 90695 B
 
 ## Built Engine Archives
 
@@ -79,8 +79,8 @@ libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63862 B
-libnt_gfx.a               115532 B
-libnt_gfx_stub.a            6956 B
+libnt_gfx.a               118472 B
+libnt_gfx_stub.a            7020 B
 libnt_hash.a                6038 B
 libnt_http.a               18266 B
 libnt_http_stub.a          13176 B
@@ -100,7 +100,7 @@ libnt_meshwire_stub.a        736 B
 libnt_metrics.a             1544 B
 libnt_platform.a             838 B
 libnt_pool.a                1418 B
-libnt_postfx_blur.a         6720 B
+libnt_postfx_blur.a         6752 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
 libnt_resource.a          214820 B
@@ -123,9 +123,9 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2651194 B
+TOTAL (archives)         2654230 B
 
 ## Data Segments Summary
 
 Segments: 24
-Total data size: 9343 B
+Total data size: 9436 B
