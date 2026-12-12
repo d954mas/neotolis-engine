@@ -38,6 +38,7 @@ The engine follows these principles:
 5. **Minimal abstraction**
    - enough abstraction to survive WebGL 2 → WebGPU later
    - not so much abstraction that the engine becomes hard to understand
+   - The engine never requires an intermediate representation when the caller can produce final data directly.
 
 ## Code-First Approach
 
