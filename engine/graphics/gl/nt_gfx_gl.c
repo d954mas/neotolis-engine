@@ -2566,6 +2566,29 @@ bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out) {
     NT_GL(glBindBuffer, GL_COPY_READ_BUFFER, 0U);
     return gl_read_ok();
 }
+
+nt_gfx_content_status_t nt_gfx_backend_read_window_depth(uint32_t width, uint32_t height, void *out, uint64_t room, uint32_t *bytes) {
+#if defined(NT_PLATFORM_WEB)
+    (void)width, (void)height, (void)out, (void)room, (void)bytes;
+    return NT_GFX_CONTENT_UNSUPPORTED; /* WebGL2 readPixels reads no depth */
+#else
+    NT_ASSERT(s_bound_framebuffer == 0 && "read_window_depth: requires the window as the bound framebuffer");
+    const bool narrow = s_window_format.depth_bits <= 16;
+    const uint64_t need = s_window_format.depth_bits == 0 ? 0U : (uint64_t)width * height * (narrow ? 2U : 4U);
+    if (need == 0 || need > room) { /* an empty window or one without depth holds no bytes */
+        *bytes = 0;
+        return need == 0 ? NT_GFX_CONTENT_CAPTURED : NT_GFX_CONTENT_BUDGET;
+    }
+    NT_GL(glPixelStorei, GL_PACK_ALIGNMENT, 1); /* every pack read sets the alignment it needs */
+    nt_gfx_gl_drain_errors();
+    NT_GL(glReadPixels, 0, 0, (GLsizei)width, (GLsizei)height, GL_DEPTH_COMPONENT, narrow ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, out);
+    if (!gl_read_ok()) {
+        return NT_GFX_CONTENT_LOST;
+    }
+    *bytes = (uint32_t)need;
+    return NT_GFX_CONTENT_CAPTURED;
+#endif
+}
 #endif
 // #endregion
 

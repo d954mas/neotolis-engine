@@ -75,12 +75,12 @@ static void sample_in_window_pass(nt_pipeline_t pip, nt_vertex_input_t vi, nt_te
     nt_gfx_end_pass();
 }
 
-/* The index of the nth CONTENT record of object (0: the window), or count. Handles of different kinds can be equal
- * numbers: a record matches by kind and handle. */
+/* The index of the nth CONTENT record of object (0: the window color), or count. Handles of different kinds can be
+ * equal numbers: a record matches by kind and handle. */
 static uint32_t content_of(const nt_gfx_capture_view_t *v, nt_gfx_object_kind_t kind, uint32_t object, uint32_t nth) {
     for (uint32_t i = 0; i < v->count; i++) {
         const nt_gfx_event_t *e = &v->events[i];
-        if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == (uint8_t)kind && e->object == object && nth-- == 0) {
+        if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == (uint8_t)kind && e->object == object && !e->data.content.depth && nth-- == 0) {
             return i;
         }
     }
@@ -577,6 +577,51 @@ static void test_a_loading_window_pass_reads_the_window(void) {
     free(expected);
 }
 
+/* A window pass end reads the window depth after its color, as the device holds it: one read of the whole window,
+ * rows bottom-up without padding. A scissored clear makes the image asymmetric. */
+static void test_a_window_pass_end_reads_the_window_depth(void) {
+    const uint32_t width = g_nt_window.fb_width;
+    const uint32_t height = g_nt_window.fb_height;
+    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
+    nt_gfx_set_scissor(0, 0, 3, 2); /* GL bottom-left: the first three texels of the first two stored rows */
+    nt_gfx_set_scissor_enabled(true);
+    nt_gfx_clear(&(nt_clear_desc_t){.clear_depth = 0.0F, .depth = true});
+    nt_gfx_end_pass();
+    const nt_gfx_capture_view_t view = run_close();
+    uint32_t bits = 0;
+    uint32_t color = view.count;
+    uint32_t depth = view.count;
+    for (uint32_t i = 0; i < view.count; i++) {
+        const nt_gfx_event_t *e = &view.events[i];
+        if (e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_STATE && e->detail == NT_GFX_INITIAL_BACKEND) {
+            bits = e->data.backend_state.window_depth;
+        }
+        if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == NT_GFX_OBJECT_NONE && e->link != 0) {
+            TEST_ASSERT_EQUAL_UINT32(view.count, e->data.content.depth ? depth : color); /* one of each */
+            color = e->data.content.depth ? color : i;
+            depth = e->data.content.depth ? i : depth;
+        }
+    }
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, bits); /* the test window has a depth buffer */
+    TEST_ASSERT_LESS_THAN_UINT32(depth, color);
+    TEST_ASSERT_LESS_THAN_UINT32(view.count, depth);
+    TEST_ASSERT_EQUAL_UINT32(view.events[color].link, view.events[depth].link);
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_OP_END_PASS, view.events[view.events[depth].link - 1U].operation);
+    const uint32_t texel = bits <= 16 ? 2U : 4U;
+    const uint32_t bytes = width * height * texel;
+    uint8_t *expected = (uint8_t *)malloc(bytes);
+    TEST_ASSERT_NOT_NULL(expected);
+    memset(expected, 0xFF, bytes); /* depth 1 is every bit set in either unit */
+    for (uint32_t row = 0; row < 2; row++) {
+        memset(expected + ((size_t)row * width * texel), 0, (size_t)3 * texel);
+    }
+    assert_captured(&view.events[depth], s_storage, expected, bytes);
+    free(expected);
+    TEST_ASSERT_EQUAL_UINT32(1, calls_under(&view, depth, NT_GFX_GL_glReadPixels));
+    assert_text_round_trip(&view);
+}
+
 /* update_texture and update_buffer make the next stream start read the new bytes, not the run's cached ones. */
 static void test_updates_are_read_again(void) {
     uint8_t texels[2][16];
@@ -815,6 +860,7 @@ int main(void) {
     RUN_TEST(test_a_static_run_reads_and_stores_once);
     RUN_TEST(test_native_formats_read_stored_bytes);
     RUN_TEST(test_a_loading_window_pass_reads_the_window);
+    RUN_TEST(test_a_window_pass_end_reads_the_window_depth);
     RUN_TEST(test_updates_are_read_again);
     RUN_TEST(test_per_level_writes_are_read_back);
     RUN_TEST(test_a_pass_end_read_renews_the_cache);

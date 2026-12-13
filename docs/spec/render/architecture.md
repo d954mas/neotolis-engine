@@ -1391,7 +1391,7 @@ the request-only fields 0.
 | SEGMENT_BEGIN, SEGMENT_POLL | `name` (hash) |
 | the four draws | `first`, `count`, `vertices`, `instances`, `vertex_input` (handle) |
 | CLEAR | `clear_color`, `clear_depth`, `color`, `depth` |
-| CONTENT | `payload` (the object's bytes, Resource contents), `status` (1 CAPTURED, 2 SKIPPED_CLEARED, 3 UNSUPPORTED, 4 BUDGET, 5 LOST) |
+| CONTENT | `payload` (the object's bytes, Resource contents), `status` (1 CAPTURED, 2 SKIPPED_CLEARED, 3 UNSUPPORTED, 4 BUDGET, 5 LOST), `depth` (set on the window's depth record) |
 | BACKEND | `args`, `values`, `bytes` |
 | SKIP with a call (`detail`: the skipped call) | its cache key: `glUseProgram` `program`; `glBindVertexArray` `vertex_array`; `glVertexAttribPointer` `vertex_array`, `buffer` (GL names), `offset`, `layout` (instance layout slot); `glBindBuffer` `buffer`; `glBindBufferRange` `slot`, `offset`, `size`; `glBindTexture` `texture`, `unit`; `glBindSampler` `sampler`, `unit` |
 
@@ -1464,8 +1464,8 @@ A replay frame also records resource contents: the bytes of every resource its s
 stream start, and with `NT_GFX_POINTS_EVERY_PASS` the attachments of every pass as the device
 produced them, before discard. `NT_GFX_POINTS_STREAM_START` records the first set only. Each read is
 one `CONTENT` operation; its GL calls link to it, and its own `link` names the point: 0 at stream
-start, the executing `nt_gfx_end_pass` request at a pass end. The window color's `CONTENT` has no
-object (kind NONE, handle 0). Until the records run out, every object the frame reads has one `CONTENT`
+start, the executing `nt_gfx_end_pass` request at a pass end. The window's `CONTENT` records have no
+object (kind NONE, handle 0); `depth` marks the one that holds its depth, the other holds its color. Until the records run out, every object the frame reads has one `CONTENT`
 record at stream start, so a document says what it holds and what it lacks.
 
 - **Stream start** opens the execution range, before `end_frame` uploads frame storage: every
@@ -1482,7 +1482,7 @@ record at stream start, so a document says what it holds and what it lacks.
   bytes, never read from the GPU, also on a lost context; a stream without a buffer (its creation
   met a lost context) has no record. Records come in this order: frame storage, buffers, the window
   color, textures.
-- **A pass end** records the target's color and depth textures, or the window color, before
+- **A pass end** records the target's color and depth textures, or the window color and then the window depth, before
   `nt_gfx_backend_end_pass` resolves and applies the pass's discard, and the resolve target's color
   after it. Whether the pass discards them is in the PASS record the `END_PASS` closes. A resolve
   writes its whole texture, so a frame whose first access to a texture is a resolve marks it like a
@@ -1494,12 +1494,20 @@ record at stream start, so a document says what it holds and what it lacks.
   as `float`. A buffer's payload is the whole buffer (frame storage: its `[0, used)`); its definition names the size, as a texture's
   names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
   channel; on web the resolved image of a multisampled canvas), rows bottom-up like a texture's, at
-  the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). Window depth is not recorded.
+  the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). The window depth has the same
+  extent and row order, rows without padding: `uint16` for a window of at most 16 depth bits, normalized `uint32`
+  (`GL_UNSIGNED_INT`) above (INITIAL/STATE BACKEND `window_depth` names the bits); a multisampled window gives the
+  driver's resolved depth. It costs up to 4 bytes per pixel at every window pass end.
+- **Window depth at stream start** is not recorded: no `nt_gfx` request writes window depth from bytes, so a replay
+  could not start from it. A frame whose first window pass loads depth (`load_depth` in its PASS record) starts from
+  depth its capture does not hold.
 - **Statuses.** `CAPTURED` holds the bytes. Texels the game never wrote into `data == NULL` storage are
   captured as the device holds them, so two captures of one scene may differ there. `SKIPPED_CLEARED` is the stream-start rule above.
-  `UNSUPPORTED`: the texture is an array or multisampled storage, which is not read, or the platform cannot read the format exactly.
+  `UNSUPPORTED`: the texture is an array or multisampled storage, which is not read, or the platform cannot read the format exactly;
+  WebGL2 reads no window depth.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
-  zeros: only `CAPTURED` carries a payload reference, and an empty buffer or window (0x0) has none.
+  zeros: only `CAPTURED` carries a payload reference, and an empty buffer or window (0x0) has none, as the depth of
+  a window without a depth buffer.
 
 | Contents | native GL 3.3 | WebGL2 |
 |---|---|---|
@@ -1513,6 +1521,7 @@ record at stream start, so a document says what it holds and what it lacks.
 | 2D array, any format | `UNSUPPORTED` | `UNSUPPORTED` |
 | multisampled storage | `UNSUPPORTED` | `UNSUPPORTED` |
 | window color | `glReadPixels` RGBA bytes | the same |
+| window depth | `glReadPixels` `DEPTH_COMPONENT` in the unit above | `UNSUPPORTED` |
 
 - **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
   not read again; each run starts empty. `update_texture` and `update_buffer` invalidate it; so

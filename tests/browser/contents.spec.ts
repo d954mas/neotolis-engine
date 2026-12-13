@@ -16,6 +16,7 @@ type ContentsHooks = {
 const SLOT = {
   rgba8_levels: 0, rgb8: 1, rg8: 2, r8: 3, srgb8_alpha8: 4, rg16ui: 5, rgba16f: 6, srgb8: 7, compressed: 8,
   depth_pass_end: 9, half_pass_end: 10, vertex_buffer: 11, index_buffer: 12, window_pass_end: 13, same_pixels: 14, rgba8_pass_end: 15,
+  window_depth_pass_end: 16, window_alpha_bits: 17, window_depth_bits: 18, window_samples: 19,
 };
 const UNSUPPORTED = -3;
 const NOT_READY = 0x80000000;
@@ -48,7 +49,7 @@ test('replay-frame contents narrow WebGL2 reads exactly and leave the next frame
   const v = await page.evaluate(count => {
     const hooks = (window as unknown as { __nt: ContentsHooks }).__nt;
     return Array.from({ length: count }, (_, i) => hooks.contents_value(i));
-  }, 16);
+  }, 20);
   const floatTargets = v[SLOT.half_pass_end] !== 0;
   expect.soft(v[SLOT.rgba8_levels], 'RGBA8, four levels').toBe(1);
   expect.soft(v[SLOT.rgb8], 'RGB8 narrowed from RGBA').toBe(1);
@@ -69,6 +70,12 @@ test('replay-frame contents narrow WebGL2 reads exactly and leave the next frame
   expect.soft(v[SLOT.vertex_buffer], 'vertex buffer').toBe(1);
   expect.soft(v[SLOT.index_buffer], 'index buffer').toBe(1);
   expect.soft(v[SLOT.window_pass_end], 'window color at its pass end').toBe(1);
+  expect.soft(v[SLOT.window_depth_pass_end], 'window depth is not readable').toBe(UNSUPPORTED);
+  const reported = await page.evaluate(() => {
+    const gl = document.querySelector('canvas')!.getContext('webgl2')!; /* the app's context: a canvas has one */
+    return [gl.getParameter(gl.ALPHA_BITS), gl.getParameter(gl.DEPTH_BITS), gl.getParameter(gl.SAMPLES)];
+  });
+  expect.soft([v[SLOT.window_alpha_bits], v[SLOT.window_depth_bits], v[SLOT.window_samples]], 'the snapshot names the window format the context reports').toEqual(reported);
   expect.soft(v[SLOT.same_pixels], 'the frame after a replay frame').toBe(1);
   expect(errors).toEqual([]);
 });

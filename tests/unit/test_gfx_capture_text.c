@@ -1002,6 +1002,68 @@ static void test_the_window_reads_at_its_size(void) {
     }
 }
 
+/* The window's last pass-end CONTENT record of its color or of its depth, NULL without one; *count: how many it has. */
+static const nt_gfx_event_t *window_pass_end(const nt_gfx_capture_view_t *view, bool depth, uint32_t *count) {
+    const nt_gfx_event_t *found = NULL;
+    *count = 0;
+    for (uint32_t i = 0; i < view->count; i++) {
+        const nt_gfx_event_t *e = &view->events[i];
+        if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == NT_GFX_OBJECT_NONE && e->link != 0 && e->data.content.depth == depth) {
+            TEST_ASSERT_EQUAL_UINT32(NT_GFX_OP_END_PASS, view->events[e->link - 1U].operation);
+            found = e;
+            (*count)++;
+        }
+    }
+    return found;
+}
+
+/* With every-pass points a window pass end reads the color, then the depth as a second window record under the same
+ * pass end; a stream-start run reads neither there. */
+static void test_a_window_pass_end_reads_color_then_depth(void) {
+    const struct {
+        nt_gfx_points_t points;
+        uint32_t width, height, capacity, pass_end_records, status, bytes;
+        const char *line; /* how the depth record's line ends */
+    } k_cases[] = {
+        {NT_GFX_POINTS_EVERY_PASS, 3, 2, sizeof(s_payload), 1, NT_GFX_CONTENT_CAPTURED, 24, " status=1 depth=1\n"},
+        {NT_GFX_POINTS_EVERY_PASS, 0, 0, sizeof(s_payload), 1, NT_GFX_CONTENT_CAPTURED, 0, " status=1 depth=1\n"},
+        {NT_GFX_POINTS_EVERY_PASS, 3, 2, 96, 1, NT_GFX_CONTENT_BUDGET, 0, " status=4 depth=1\n"}, /* room for the color and its index entry, not for the depth */
+        {NT_GFX_POINTS_STREAM_START, 3, 2, sizeof(s_payload), 0, 0, 0, NULL},
+    };
+    for (uint32_t c = 0; c < sizeof(k_cases) / sizeof(k_cases[0]); c++) {
+        nt_gfx_capture_replay_begin(s_payload, k_cases[c].capacity, k_cases[c].points);
+        nt_gfx_end_frame();
+        nt_gfx_begin_frame(k_cases[c].width, k_cases[c].height);
+        nt_gfx_capture_replay_end();
+        nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
+        nt_gfx_end_pass();
+        next_frame();
+        const nt_gfx_capture_view_t view = nt_gfx_capture_read();
+        uint32_t colors = 0;
+        uint32_t depths = 0;
+        const nt_gfx_event_t *color = window_pass_end(&view, false, &colors);
+        const nt_gfx_event_t *depth = window_pass_end(&view, true, &depths);
+        TEST_ASSERT_EQUAL_UINT32(k_cases[c].pass_end_records, colors);
+        TEST_ASSERT_EQUAL_UINT32(k_cases[c].pass_end_records, depths);
+        if (depths == 0) {
+            continue;
+        }
+        TEST_ASSERT_TRUE(color < depth);
+        TEST_ASSERT_EQUAL_UINT32(color->link, depth->link);
+        TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_CAPTURED, color->data.content.status);
+        TEST_ASSERT_EQUAL_UINT32(k_cases[c].status, depth->data.content.status);
+        TEST_ASSERT_EQUAL_UINT32(k_cases[c].bytes, depth->data.content.payload.bytes);
+        for (uint32_t i = 0; i < k_cases[c].bytes / 4U; i++) { /* the fake's depth: row and column, rows bottom-up */
+            uint32_t texel = 0;
+            memcpy(&texel, s_payload + depth->data.content.payload.offset + ((size_t)i * 4U), sizeof(texel));
+            TEST_ASSERT_EQUAL_HEX32(((i / k_cases[c].width) << 16) | (i % k_cases[c].width), texel);
+        }
+        char *text = format_all(&view);
+        TEST_ASSERT_NOT_NULL(strstr(text, k_cases[c].line));
+        free(text);
+    }
+}
+
 /* A loss in the restore that makes the frame-storage buffers leaves streams with staging bytes and no buffer:
  * a replay frame records no CONTENT for them, as there is no object to name. */
 static void test_frame_storage_without_a_buffer_records_nothing(void) {
@@ -1261,6 +1323,7 @@ int main(void) {
     RUN_TEST(test_a_run_absorbs_trace_requests);
     RUN_TEST(test_a_request_asks_for_the_next_frame);
     RUN_TEST(test_the_window_reads_at_its_size);
+    RUN_TEST(test_a_window_pass_end_reads_color_then_depth);
     RUN_TEST(test_frame_storage_without_a_buffer_records_nothing);
     RUN_TEST(test_sources_follow_the_recording_frame);
     RUN_TEST(test_dropped_definitions_write_no_payload);

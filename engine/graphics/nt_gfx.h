@@ -901,8 +901,9 @@ typedef union {
                 int32_t location;
             } program_sampler;
             struct {                          /* CONTENT: one object's bytes at the point its link names */
-                nt_gfx_payload_ref_t payload; /* stored bytes; zero unless CAPTURED, and zero for an empty buffer or window */
+                nt_gfx_payload_ref_t payload; /* stored bytes; zero unless CAPTURED, and zero for an empty buffer or window and a window without depth */
                 uint32_t status;              /* nt_gfx_content_status_t */
+                bool depth;                   /* the window's depth, not its color */
             } content;
         } data;
     };

@@ -827,6 +827,33 @@ static void content_record(nt_gfx_object_kind_t kind, uint32_t id, nt_gfx_conten
     NT_GFX_END(result);
 }
 
+/* The window's depth where a pass into it ends: a second CONTENT record of the window, marked depth (see render
+ * architecture, Resource contents, for why stream start has none). No record, no read. */
+static void content_window_depth(void) {
+    NT_GFX_BEGIN(NT_GFX_OP_CONTENT, NT_GFX_OBJECT_NONE, 0);
+    nt_gfx_event_t *record = nt_gfx_scope.record;
+    nt_gfx_result_t result = NT_GFX_RESULT_NONE;
+    if (record != NULL) {
+        nt_gfx_content_status_t status = NT_GFX_CONTENT_LOST;
+        uint8_t *at = NULL;
+        uint32_t bytes = 0;
+        if (!g_nt_gfx.context_lost) {
+            uint64_t room = 0;
+            at = payload_gap(&room);
+            status = nt_gfx_backend_read_window_depth(s_gfx.window_width, s_gfx.window_height, at, room, &bytes);
+        }
+        if (status == NT_GFX_CONTENT_LOST) {
+            (void)latch_loss();
+        } else if (bytes != 0) { /* an empty window or one without depth is CAPTURED with no bytes */
+            record->data.content.payload = payload_commit(at, bytes);
+        }
+        record->data.content.depth = true;
+        record->data.content.status = (uint32_t)status;
+        result = status == NT_GFX_CONTENT_LOST ? NT_GFX_RESULT_CONTEXT_LOST : NT_GFX_RESULT_ACCEPTED;
+    }
+    NT_GFX_END(result);
+}
+
 /* Every object the frame marked, as at stream start; an object the stream reads lives until end_frame. */
 static void content_stream_pool(nt_gfx_object_kind_t kind, const nt_pool_t *pool, nt_gfx_content_entry_t *entries) {
     for (uint32_t i = 1; i <= pool->capacity; i++) {
@@ -859,6 +886,7 @@ void nt_gfx_capture_pass_contents(const nt_gfx_cmd_begin_pass_t *pass) {
     if (pass->render_target == 0) {
         if (read) {
             content_record(NT_GFX_OBJECT_NONE, 0, &g_nt_gfx_capture.window, false, false);
+            content_window_depth();
         }
         return;
     }

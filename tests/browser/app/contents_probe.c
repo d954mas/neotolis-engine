@@ -31,7 +31,8 @@ double nt_test_contents_value(int index);
 #define CONTENTS_NO_CAPTURE 0x40000000U /* a build without capture records nothing */
 
 /* Result slots the spec reads: 1 = CAPTURED with the expected bytes, negative otherwise (see verdict); SAME_PIXELS 1 equal,
- * -1 different; 0 = the case did not run. */
+ * -1 different; 0 = the case did not run. The WINDOW_*_BITS and WINDOW_SAMPLES slots hold the snapshot's window
+ * format instead, -1 without a backend state record. */
 enum {
     CONTENTS_RGBA8_LEVELS,
     CONTENTS_RGB8,
@@ -49,6 +50,10 @@ enum {
     CONTENTS_WINDOW_PASS_END,
     CONTENTS_SAME_PIXELS,
     CONTENTS_RGBA8_PASS_END,
+    CONTENTS_WINDOW_DEPTH_PASS_END,
+    CONTENTS_WINDOW_ALPHA_BITS,
+    CONTENTS_WINDOW_DEPTH_BITS,
+    CONTENTS_WINDOW_SAMPLES,
     CONTENTS_COUNT,
 };
 
@@ -219,7 +224,18 @@ static void scene_draw(const scene_t *s) {
 static const nt_gfx_event_t *content(const nt_gfx_capture_view_t *v, nt_gfx_object_kind_t kind, uint32_t object, uint32_t nth) {
     for (uint32_t i = 0; i < v->count; i++) {
         const nt_gfx_event_t *e = &v->events[i];
-        if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == (uint8_t)kind && e->object == object && nth-- == 0) {
+        if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == (uint8_t)kind && e->object == object && !e->data.content.depth && nth-- == 0) {
+            return e;
+        }
+    }
+    return NULL;
+}
+
+/* The window's depth record: its pass end writes the only one. */
+static const nt_gfx_event_t *window_depth(const nt_gfx_capture_view_t *v) {
+    for (uint32_t i = 0; i < v->count; i++) {
+        const nt_gfx_event_t *e = &v->events[i];
+        if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CONTENT && e->object_kind == NT_GFX_OBJECT_NONE && e->data.content.depth) {
             return e;
         }
     }
@@ -272,6 +288,16 @@ static void judge(const scene_t *s, const nt_gfx_capture_view_t *v, const uint8_
     /* 1 is the pass-end record: the stream-start one is cleared */
     s_values[CONTENTS_WINDOW_PASS_END] = verdict(content(v, NT_GFX_OBJECT_NONE, 0, 1), bottom_up, (uint32_t)(row * rows));
     free(bottom_up);
+    s_values[CONTENTS_WINDOW_DEPTH_PASS_END] = verdict(window_depth(v), NULL, 0);
+    s_values[CONTENTS_WINDOW_ALPHA_BITS] = s_values[CONTENTS_WINDOW_DEPTH_BITS] = s_values[CONTENTS_WINDOW_SAMPLES] = -1.0;
+    for (uint32_t i = 0; i < v->count; i++) {
+        const nt_gfx_event_t *e = &v->events[i];
+        if (e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_STATE && e->detail == NT_GFX_INITIAL_BACKEND) {
+            s_values[CONTENTS_WINDOW_ALPHA_BITS] = e->data.backend_state.window_alpha;
+            s_values[CONTENTS_WINDOW_DEPTH_BITS] = e->data.backend_state.window_depth;
+            s_values[CONTENTS_WINDOW_SAMPLES] = e->data.backend_state.window_samples;
+        }
+    }
 }
 #endif
 
