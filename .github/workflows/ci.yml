@@ -36,7 +36,7 @@ env:
   # Every example pack set; the packs job fails when an example is missing here.
   # Narrow configures (Basis/font/Clay rows, goldens) also pass -DNT_HTTP_CURL=OFF: none of
   # their tests use HTTP, and configuring vendored curl doubles the configure time.
-  NT_ALL_EXAMPLE_PACKS: "asteroids;atlas;bunnymark;rtt_showcase;skeletal_showcase;slice9_demo;sponza;text;textured_quad;ui_3d_demo;ui_showcase"
+  NT_ALL_EXAMPLE_PACKS: "aa_showcase;asteroids;atlas;bunnymark;rtt_showcase;skeletal_showcase;slice9_demo;sponza;text;textured_quad;ui_3d_demo;ui_showcase"
 
 jobs:
   # #region producers

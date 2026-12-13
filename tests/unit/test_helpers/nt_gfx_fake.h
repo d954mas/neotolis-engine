@@ -60,6 +60,8 @@ uint32_t nt_gfx_fake_bind_pipeline_count(void);
 const int *nt_gfx_fake_last_read_rect(void);
 /* Program links finish in nt_gfx_begin_frame; these act there. Hold keeps every link pending. */
 void nt_gfx_fake_hold_program_links(bool hold);
+/* Keeps only the link of the program made with this label pending; NULL releases it. */
+void nt_gfx_fake_hold_program_link(const char *label);
 void nt_gfx_fake_lose_context_on_program_link(void);
 /* Loses the context at the create. A live name failure asserts in the GL backend; native tests prove it. */
 void nt_gfx_fake_lose_context_on_sampler_create(void);

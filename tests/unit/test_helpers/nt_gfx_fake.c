@@ -30,6 +30,7 @@ typedef struct {
     uint8_t texture_types[NT_GFX_MAX_TEXTURE_SLOTS];
     uint8_t sampler_count;
     uint32_t block_sizes[NT_GFX_MAX_UNIFORM_BUFFER_SLOTS];
+    const char *label;
 } nt_gfx_fake_program_t;
 
 static nt_gfx_fake_program_t s_fake_program_template;
@@ -142,6 +143,7 @@ static uint32_t s_fake_texture_destroy_count;
 static uint32_t s_fake_last_destroyed_texture;
 static uint8_t s_fake_lose_buffer_creates;
 static bool s_fake_hold_program_links;
+static const char *s_fake_hold_program_label;
 static bool s_fake_lose_context_on_program_link;
 static bool s_fake_lose_context_on_sampler_create;
 static bool s_fake_fail_next_backend_restore_lost;
@@ -215,6 +217,7 @@ uint32_t nt_gfx_fake_texture_destroy_count(void) { return s_fake_texture_destroy
 uint32_t nt_gfx_fake_last_destroyed_texture(void) { return s_fake_last_destroyed_texture; }
 void nt_gfx_fake_lose_context_on_buffer_creates(uint8_t mask) { s_fake_lose_buffer_creates = mask; }
 void nt_gfx_fake_hold_program_links(bool hold) { s_fake_hold_program_links = hold; }
+void nt_gfx_fake_hold_program_link(const char *label) { s_fake_hold_program_label = label; }
 void nt_gfx_fake_lose_context_on_program_link(void) { s_fake_lose_context_on_program_link = true; }
 void nt_gfx_fake_lose_context_on_sampler_create(void) { s_fake_lose_context_on_sampler_create = true; }
 void nt_gfx_fake_fail_next_backend_restore_lost(void) { s_fake_fail_next_backend_restore_lost = true; }
@@ -291,6 +294,7 @@ void nt_gfx_fake_reset(void) {
     s_fake_last_destroyed_texture = 0;
     s_fake_lose_buffer_creates = 0;
     s_fake_hold_program_links = false;
+    s_fake_hold_program_label = NULL;
     s_fake_lose_context_on_program_link = false;
     s_fake_lose_context_on_sampler_create = false;
     s_fake_fail_next_backend_restore_lost = false;
@@ -491,6 +495,7 @@ bool nt_gfx_backend_create_program(uint32_t vs_backend, uint32_t fs_backend, uin
     (void)fs_backend;
     s_fake_program_table[slot] = s_fake_program_template;
     memcpy(s_fake_program_table[slot].block_sizes, s_fake_block_template, sizeof(s_fake_block_template));
+    s_fake_program_table[slot].label = label;
     return true;
 }
 
@@ -504,7 +509,8 @@ nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll
         s_fake_loss_pending = true;
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
-    if (s_fake_hold_program_links) {
+    const char *label = s_fake_program_table[backend_handle].label;
+    if (s_fake_hold_program_links || (s_fake_hold_program_label != NULL && label != NULL && strcmp(label, s_fake_hold_program_label) == 0)) {
         return NT_GFX_RESULT_UNREADY;
     }
     return NT_GFX_RESULT_ACCEPTED;
