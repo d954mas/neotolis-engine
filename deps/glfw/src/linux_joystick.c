@@ -50,6 +50,10 @@
 //
 static void handleKeyEvent(_GLFWjoystick* js, int code, int value)
 {
+    // NEOTOLIS PATCH: ignore non-button EV_KEY codes (< BTN_MISC or unmapped) to prevent OOB keyMap access.
+    if (code < BTN_MISC || code >= KEY_CNT || js->linjs.keyMap[code - BTN_MISC] < 0)
+        return;
+
     _glfwInputJoystickButton(js,
                              js->linjs.keyMap[code - BTN_MISC],
                              value ? GLFW_PRESS : GLFW_RELEASE);
@@ -118,6 +122,22 @@ static void pollAbsState(_GLFWjoystick* js)
             continue;
 
         handleAbsEvent(js, code, info->value);
+    }
+}
+
+// NEOTOLIS PATCH: poll current button state on open and after SYN_DROPPED so held buttons are not missed.
+static void pollKeyState(_GLFWjoystick* js)
+{
+    unsigned char keyState[(KEY_CNT + 7) / 8] = {0};
+    if (ioctl(js->linjs.fd, EVIOCGKEY(sizeof(keyState)), keyState) < 0)
+        return;
+
+    for (int code = BTN_MISC;  code < KEY_CNT;  code++)
+    {
+        if (js->linjs.keyMap[code - BTN_MISC] < 0)
+            continue;
+
+        handleKeyEvent(js, code, (keyState[code / 8] & (1U << (code % 8))) != 0);
     }
 }
 
@@ -194,6 +214,8 @@ static GLFWbool openJoystickDevice(const char* path)
 
     for (int code = BTN_MISC;  code < KEY_CNT;  code++)
     {
+        // NEOTOLIS PATCH: sentinel -1 for unmapped button codes (matches absMap).
+        linjs.keyMap[code - BTN_MISC] = -1;
         if (!isBitSet(code, keyBits))
             continue;
 
@@ -236,6 +258,8 @@ static GLFWbool openJoystickDevice(const char* path)
     memcpy(&js->linjs, &linjs, sizeof(linjs));
 
     pollAbsState(js);
+    // NEOTOLIS PATCH: sync initial held button state on open.
+    pollKeyState(js);
 
     _glfwInputJoystick(js, GLFW_CONNECTED);
     return GLFW_TRUE;
@@ -410,6 +434,8 @@ GLFWbool _glfwPollJoystickLinux(_GLFWjoystick* js, int mode)
             {
                 _glfw.linjs.dropped = GLFW_FALSE;
                 pollAbsState(js);
+                // NEOTOLIS PATCH: resync button state alongside axes after SYN_DROPPED.
+                pollKeyState(js);
             }
         }
 

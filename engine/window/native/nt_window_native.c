@@ -358,13 +358,8 @@ static void glfw_joystick_callback(int jid, int event) {
 static void poll_pads(void) {
     /* Sync initial focus even when nt_input_init() ran after nt_window_init(). */
     nt_input_gamepad_focus(s_focused);
-    uint16_t mask = s_pad_mask;
-    for (int jid = GLFW_JOYSTICK_1; mask != 0U && jid <= GLFW_JOYSTICK_LAST; ++jid) {
-        const uint16_t bit = (uint16_t)(1U << (unsigned)jid);
-        if ((mask & bit) == 0U) {
-            continue;
-        }
-        mask = (uint16_t)(mask & (uint16_t)~bit);
+    for (uint32_t mask = s_pad_mask; mask != 0U; mask &= mask - 1U) {
+        const int jid = __builtin_ctz(mask);
         GLFWgamepadstate st;
         if (!glfwGetGamepadState(jid, &st)) {
             continue; /* real unplug fired glfw_joystick_callback; transient error keeps the slot */
@@ -490,8 +485,8 @@ void nt_window_poll(void) {
 
 void nt_window_shutdown(void) {
 #if NT_INPUT_MAX_GAMEPADS
-    for (int jid = GLFW_JOYSTICK_1; s_pad_mask != 0U && jid <= GLFW_JOYSTICK_LAST; ++jid) {
-        glfw_joystick_callback(jid, GLFW_DISCONNECTED);
+    for (uint32_t mask = s_pad_mask; mask != 0U; mask &= mask - 1U) {
+        glfw_joystick_callback(__builtin_ctz(mask), GLFW_DISCONNECTED);
     }
 #endif
     if (s_glfw_window) {
