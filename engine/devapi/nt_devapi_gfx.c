@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -10,6 +11,7 @@
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_capture_text.h"
 #include "log/nt_log.h"
+#include "version/nt_version.h"
 
 /* Gfx command recording group (gfx.record / gfx.frames / gfx.read). Recording is gfx's continuous
    capture, switched by gfx.record or by game code; each nt_devapi_update copies the frame gfx last
@@ -188,10 +190,13 @@ static bool cmd_gfx_read(const cJSON *params, cJSON *result, nt_devapi_error *er
     if (found == NULL) {
         return nt_devapi_fail_code(err, NT_DEVAPI_ERR_UNKNOWN_FRAME, "gfx.read: the frame is not stored (evicted, before recording, or never recorded); gfx.frames lists the ring");
     }
-    const size_t needed = nt_gfx_capture_format(&found->view, NULL, 0);
+    /* nt_gfx does not know the engine build: the publisher of the text names it. */
+    nt_gfx_capture_view_t view = found->view;
+    (void)snprintf(view.engine, sizeof(view.engine), "%s", nt_version_engine());
+    const size_t needed = nt_gfx_capture_format(&view, NULL, 0);
     char *text = (char *)malloc(needed + 1U);
     NT_ASSERT(text != NULL);
-    (void)nt_gfx_capture_format(&found->view, text, needed + 1U);
+    (void)nt_gfx_capture_format(&view, text, needed + 1U);
     devapi_add_number(result, "sequence", (double)found->view.counters.frame_sequence);
     devapi_add_number(result, "sim_frame", (double)found->sim_frame);
     devapi_add_string(result, "text", text);

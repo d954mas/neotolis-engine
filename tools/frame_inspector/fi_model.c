@@ -956,6 +956,7 @@ static const fi_call_t k_calls[NT_GFX_GL_COUNT] = {
     [NT_GFX_GL_glGetBufferSubData] = FI_CALL_(FI_E_, FI_U_, FI_U_, FI_P_),
 #if !defined(NT_PLATFORM_WEB)
     [NT_GFX_GL_glGetCompressedTexImage] = FI_CALL_(FI_E_, FI_U_, FI_P_),
+    [NT_GFX_GL_glGetFramebufferAttachmentParameteriv] = FI_CALL_(FI_E_, FI_E_, FI_E_, FI_P_),
     [NT_GFX_GL_glGetTexImage] = FI_CALL_(FI_E_, FI_U_, FI_E_, FI_E_, FI_P_),
     [NT_GFX_GL_glGetTexLevelParameteriv] = FI_CALL_(FI_E_, FI_U_, FI_E_, FI_P_),
 #endif

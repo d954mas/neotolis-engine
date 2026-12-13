@@ -372,7 +372,7 @@ typedef struct {
     uint16_t max_vertex_inputs;
     uint16_t max_render_targets;      /* default: 16 */
     uint32_t capture_capacity;        /* event records of one frame, default: 0, below 2^24; init allocates two halves */
-    uint32_t capture_string_capacity; /* string bytes of one frame (labels, note text), default: 0; nonzero iff capture_capacity is */
+    uint32_t capture_string_capacity; /* string bytes of one frame (labels, device and game block names, note text), default: 0; nonzero iff capture_capacity is */
     uint32_t stream_capacity;         /* draw-phase command bytes of one frame, default: 32 KiB; allocated once at init */
     /* Frame storage bytes per frame by stream (NT_GFX_FRAME_*), default: 0 (disabled) except the
      * uniform stream, which every pass's Globals block uses: 16 KiB;
@@ -662,13 +662,14 @@ typedef enum {
 #define NT_GFX_GL_READBACK_CALLS(X) X(glBufferStorage) X(glClientWaitSync) X(glDeleteSync) X(glFenceSync) X(glMapBufferRange)
 #endif
 
-/* Replay-frame content reads exist only in capture builds; native reads texture storage directly. */
+/* Calls of capture builds only: replay-frame content reads (native reads texture storage directly) and the native
+ * window format query (core GL has no GL_*_BITS). */
 #if !NT_GFX_CAPTURE_ENABLED
 #define NT_GFX_GL_CONTENT_CALLS(X)
 #elif defined(NT_PLATFORM_WEB)
 #define NT_GFX_GL_CONTENT_CALLS(X) X(glGetBufferSubData)
 #else
-#define NT_GFX_GL_CONTENT_CALLS(X) X(glGetBufferSubData) X(glGetCompressedTexImage) X(glGetTexImage) X(glGetTexLevelParameteriv)
+#define NT_GFX_GL_CONTENT_CALLS(X) X(glGetBufferSubData) X(glGetCompressedTexImage) X(glGetFramebufferAttachmentParameteriv) X(glGetTexImage) X(glGetTexLevelParameteriv)
 #endif
 
 /* Issued-call detail (NT_GFX_GL_<name>). Integer args follow the GL signature;
@@ -843,9 +844,11 @@ typedef union {
             struct {
                 bool on;
             } toggle;
-            struct { /* INITIAL/STATE of the frontend: context loss and the frame's window framebuffer size */
+            struct { /* INITIAL/STATE of the frontend: context loss, the frame's window framebuffer size and the device the frame starts on */
                 bool context_lost;
                 uint32_t width, height;
+                uint32_t ubo_align;                                    /* nt_gfx_gpu_caps_t.uniform_buffer_offset_alignment */
+                nt_gfx_capture_string_t vendor, renderer, api_version; /* nt_gfx_device_info_t */
             } frontend;
             struct {
                 uint32_t count;
@@ -884,8 +887,10 @@ typedef union {
                       * texture storage is a renderbuffer, named in its own field (gl_name 0) */
                 uint32_t slot, gl_name, instance_buffer, instance_offset, instance_layout, renderbuffer;
             } backend_resource;
-            struct { /* INITIAL/STATE of the backend: cached GL names */
+            struct { /* INITIAL/STATE of the backend: cached GL names, the window as the device reports it, the game uniform blocks */
                 uint32_t program, vertex_array, framebuffer, active_texture, upload_vertex_array, array_buffer;
+                uint32_t window_alpha, window_depth, window_samples;         /* default framebuffer: alpha bits, depth bits, GL_SAMPLES */
+                nt_gfx_capture_string_t game_blocks[NT_GFX_MAX_GAME_BLOCKS]; /* nt_gfx_desc_t.game_blocks: [i] is bound at slot NT_GFX_SLOT_GAME + i */
             } backend_state;
             struct { /* what one target of a unit holds; the records of a unit share its sampler */
                 uint32_t unit, texture_type;
@@ -965,6 +970,7 @@ typedef struct {
     uint64_t series;                     /* a replay frame's run: the sequence of its first frame; 0 in a trace frame */
     uint32_t payload_bytes;              /* the run's payload bytes when the frame was published; references stay below */
     nt_gfx_points_t points;              /* the contents the run records; meaningless while series is 0 */
+    char engine[16];                     /* the engine build (nt_version) that published the frame; empty until a publisher names it */
 } nt_gfx_capture_view_t;
 
 #if NT_GFX_CAPTURE_ENABLED

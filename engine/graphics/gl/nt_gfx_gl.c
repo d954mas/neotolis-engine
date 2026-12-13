@@ -171,6 +171,12 @@ typedef struct {
 static nt_gfx_gl_readback_t *s_readbacks; /* indexed by buffer slot */
 #endif
 static GLuint s_bound_framebuffer;
+#if NT_GFX_CAPTURE_ENABLED
+/* The default framebuffer as the device reports it, read once per context for the capture snapshot. */
+static struct {
+    uint32_t alpha_bits, depth_bits, samples;
+} s_window_format;
+#endif
 
 static nt_gfx_desc_t s_init_desc; /* resolved desc: defaults applied, used everywhere */
 
@@ -303,9 +309,16 @@ static void capture_pipeline_definition(uint32_t slot) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- bounded snapshots of separate backend tables
 void nt_gfx_backend_capture_initial_state(void) {
+    nt_gfx_capture_string_t game_blocks[NT_GFX_MAX_GAME_BLOCKS] = {0};
+    for (uint32_t i = 0; i < NT_GFX_MAX_GAME_BLOCKS && s_init_desc.game_blocks[i] != NULL; i++) {
+        game_blocks[i] = nt_gfx_capture_string(s_init_desc.game_blocks[i]);
+    }
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_STATE, event->data.backend_state.program = s_gl_cache.program; event->data.backend_state.vertex_array = s_gl_cache.vao;
                   event->data.backend_state.framebuffer = s_bound_framebuffer; event->data.backend_state.active_texture = s_gl_cache.active_texture_unit;
-                  event->data.backend_state.upload_vertex_array = s_ebo_upload_vao; event->data.backend_state.array_buffer = s_gl_cache.array_buffer; event->detail = NT_GFX_INITIAL_BACKEND;);
+                  event->data.backend_state.upload_vertex_array = s_ebo_upload_vao; event->data.backend_state.array_buffer = s_gl_cache.array_buffer;
+                  event->data.backend_state.window_alpha = s_window_format.alpha_bits; event->data.backend_state.window_depth = s_window_format.depth_bits;
+                  event->data.backend_state.window_samples = s_window_format.samples; memcpy(event->data.backend_state.game_blocks, game_blocks, sizeof(game_blocks));
+                  event->detail = NT_GFX_INITIAL_BACKEND;);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_VIEWPORT, event->data.rect.x = s_gl_cache.viewport[0]; event->data.rect.y = s_gl_cache.viewport[1]; event->data.rect.width = s_gl_cache.viewport[2];
                   event->data.rect.height = s_gl_cache.viewport[3]);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_PASS, memcpy(event->data.pass.color, s_gl_cache.clear_color, sizeof(event->data.pass.color)); event->data.pass.depth = s_gl_cache.clear_depth;);
@@ -1304,7 +1317,43 @@ static uint8_t gl_sample_counts(GLenum internal_format) {
     return mask;
 }
 
+#if NT_GFX_CAPTURE_ENABLED
+#if !defined(NT_PLATFORM_WEB)
+/* Core GL has no GL_*_BITS: each buffer of the default framebuffer is asked, and the size of one it lacks is an error. */
+static uint32_t gl_window_bits(GLenum attachment, GLenum size) {
+    GLint value = GL_NONE;
+    NT_GL(glGetFramebufferAttachmentParameteriv, GL_FRAMEBUFFER, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &value);
+    if (value == GL_NONE) {
+        return 0;
+    }
+    NT_GL(glGetFramebufferAttachmentParameteriv, GL_FRAMEBUFFER, attachment, size, &value);
+    return (uint32_t)value;
+}
+#endif
+
+/* A lost context answers nothing, so the last live answer stays. */
+static void read_window_format(void) {
+    NT_ASSERT(s_bound_framebuffer == 0 && "window format: read on a fresh context, with the default framebuffer bound");
+#if defined(NT_PLATFORM_WEB)
+    const uint32_t alpha_bits = gl_limit(GL_ALPHA_BITS);
+    const uint32_t depth_bits = gl_limit(GL_DEPTH_BITS);
+#else
+    const uint32_t alpha_bits = gl_window_bits(GL_BACK_LEFT, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE);
+    const uint32_t depth_bits = gl_window_bits(GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE);
+#endif
+    const uint32_t samples = gl_limit(GL_SAMPLES);
+    if (!nt_gfx_gl_ctx_query_lost()) {
+        s_window_format.alpha_bits = alpha_bits;
+        s_window_format.depth_bits = depth_bits;
+        s_window_format.samples = samples;
+    }
+}
+#endif
+
 void nt_gfx_gl_read_limits(nt_gfx_gpu_caps_t *caps) {
+#if NT_GFX_CAPTURE_ENABLED
+    read_window_format();
+#endif
     caps->sample_counts = 1;
     caps->sample_counts_rgba16f = caps->has_float_render_target ? 1 : 0;
 #if defined(NT_PLATFORM_WEB)

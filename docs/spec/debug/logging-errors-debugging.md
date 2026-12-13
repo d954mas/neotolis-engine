@@ -126,7 +126,7 @@ Asserts are contracts, not error handling. A failed assert means the program is 
 
 The engine version is its git commit. `nt_version_engine()` (opt-in module `engine/version`) returns the first 8 hex of the engine commit, with `-dirty` when tracked files differ from `HEAD`, or `unknown` when git is unavailable, fails, or the engine directory is not the top of its own repository (a copy without `.git` would otherwise report the host repository's commit). There is no semantic version.
 
-The engine itself prints no version. Examples log it at startup when INFO logging is enabled; `hello` prints it directly. Crash records and `engine.info` report it independently. See [build identity and crash records](../../build.md#build-identity-and-crash-records) for generation and rebuild behavior.
+The engine itself prints no version. Examples log it at startup when INFO logging is enabled; `hello` prints it directly. Crash records, `engine.info` and the capture text of `gfx.read` report it independently. See [build identity and crash records](../../build.md#build-identity-and-crash-records) for generation and rebuild behavior.
 
 ## Crash record
 
@@ -380,7 +380,7 @@ A bot, agent or developer turns recording on and reads any recent frame as [capt
 |---|---|---|---|
 | `gfx.record` | `{enabled}` | `{}` | turn recording on or off |
 | `gfx.frames` | `{}` | `{recording, frames:[{sequence,sim_frame,advanced,records,overflow}]}` | **READ** the stored frames, oldest first |
-| `gfx.read` | `{sequence?}` | `{sequence, sim_frame, text}` | **READ** one stored frame's capture text: the newest with no param, or by a gfx `sequence` that `gfx.frames` listed |
+| `gfx.read` | `{sequence?}` | `{sequence, sim_frame, text}` | **READ** one stored frame's capture text: the newest with no param, or by a gfx `sequence` that `gfx.frames` listed. Its `frame` line names the engine build (`engine=`) |
 
 `sequence` is an exact integer below 2^53 (else `bad_params`); a sequence that is not stored is `unknown_frame`. With no param, the newest is `frame_not_ready` while recording with an empty ring or while the frame in flight after off is not stored yet, and `unknown_frame` when the ring is empty and nothing records. Until the frame in flight after off is stored, `gfx.frames` answers `frame_not_ready`, because storing it can still evict the oldest frame. A step frame is the listed frame with `advanced` and that `sim_frame`; idle frames of the same sim frame never match. To keep the frames before a bug, turn recording off, list them with `gfx.frames` (retrying `frame_not_ready`) and read each by sequence; the client saves them, the engine writes no files. Group codes: `frame_not_ready`, `unknown_frame`.
 

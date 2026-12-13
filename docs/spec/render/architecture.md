@@ -1375,8 +1375,8 @@ the request-only fields 0.
 | DEFINITION/PIPELINE | `slot` (the backend pipeline slot), `program_slot`, then the pipeline state |
 | INITIAL/PIPELINE | `program_gl` (the current GL program), then the pipeline state |
 | pipeline state | `depth_test`, `depth_write`, `depth_func` (GL), `cull` (0 none, 1 back, 2 front), `blend`, `src_rgb`, `dst_rgb`, `src_alpha`, `dst_alpha` (GL blend factors), `op_rgb`, `op_alpha` (GL blend equations), `polygon_offset`, `blend_color`, `offset_factor`, `offset_units` |
-| INITIAL/STATE, FRONTEND | `context_lost`, `width`, `height` (the window framebuffer size the frame began with) |
-| INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `upload_vertex_array`, `array_buffer` (GL names) |
+| INITIAL/STATE, FRONTEND | `context_lost`, `width`, `height` (the window framebuffer size the frame began with), `ubo_align` (`gpu_caps.uniform_buffer_offset_alignment`), `vendor`, `renderer`, `api_version` (Device identity) |
+| INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `upload_vertex_array`, `array_buffer` (GL names), `window_alpha`, `window_depth` (bits), `window_samples`, `game_block0`..`game_block4` (`nt_gfx_desc_t.game_blocks`, by binding slot) |
 | INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `texture_type` (0 2D, 1 2D array), `location` |
 | INITIAL/TEXTURE | `unit`, `texture_type` (0 2D, 1 2D array), `texture`, `sampler` (GL names): what one target of the unit holds, and the unit's sampler. A unit always has its 2D record and one more record per other type bound on it; each carries the same sampler |
 | PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`, `resolve_target` (render target handle); INITIAL/PASS holds the cached clear values only |
@@ -1446,6 +1446,17 @@ after a context loss. Uniform-block bindings are not recorded: a pass binds ever
 ends `CACHE` matches this state or one set earlier in the frame. A layout a
 document leaves out is explicitly unknown. Capture
 never adds a GL-state mirror of its own or queries GL to reconstruct state.
+
+The two `INITIAL/STATE` records also name what the frame runs on, so a reader can tell
+whether another device and window reproduce it. The FRONTEND record repeats the uniform
+offset alignment, which shapes every uniform offset of the frame, and the device
+identity strings. The BACKEND record names the window's alpha bits, depth bits and
+sample count, and the game uniform block names by binding slot. The window format is a
+device fact, not GL state: capture builds read it once per context, at backend setup
+(init and restore), and a setup that meets a loss keeps the earlier answer. Native asks
+each buffer of the default framebuffer (core GL has no `GL_*_BITS`); web reads
+`ALPHA_BITS`, `DEPTH_BITS` and `SAMPLES`. Limits a document does not need are left out:
+pool sizes show in the definitions, and the capability text stays in Device identity.
 
 ### Resource contents
 
@@ -1569,8 +1580,9 @@ storage: capture builds keep the pointer per live object and copy the text into 
 recorded frame. A create's resource `DEFINITION` and every later begin_frame snapshot
 carry it in its `label` field; the OP record of the create does not. A pipeline, shared
 by equal descs, is named by its program; samplers, shared by key, and instance layouts
-have no name. `capture_string_capacity` covers the snapshot's labels plus the frame's
-note text: a sprite note takes 21 bytes plus its material label.
+have no name. `capture_string_capacity` covers the snapshot's labels, device identity
+strings and game block names plus the frame's note text: a sprite note takes 21 bytes
+plus its material label.
 
 A note describes the frontend records after it until the next note or marker.
 Immediate operations (creates, uploads) record their backend calls at the call,
@@ -1635,8 +1647,8 @@ indices and links). A replay run's payload is a separate byte file the run's doc
 reference.
 
 ```text
-ntcapture 11
-frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>
+ntcapture 12
+frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>[ engine=<build>]
 payload series=<n> bytes=<n>[ points=<STREAM_START|EVERY_PASS>]
 counter <name>=<n>                       (one line per nonzero counter)
 <index> <indent><KIND> op=<OP> [obj=<KIND>:<handle>] [result=<R>] [<detail>] [link=@<index>] <fields> [label="<text>"]
@@ -1646,6 +1658,10 @@ counter <name>=<n>                       (one line per nonzero counter)
 <index> <indent>MARKER_POP
 ```
 
+- `engine=` is the engine build of the text's publisher (`nt_version_engine()`): 1 to 15
+  printable characters without a space. `nt_gfx` does not know its build, so the view's
+  `engine` is empty until a publisher fills it, and an empty one is not printed.
+  `gfx.read` fills it.
 - Counters are named `vertices`, `stream_bytes`, `accepted.<OP>`, `frame_bytes.<stream index>`,
   `gl.<call>` and so on, so the web and native array sizes do not matter.
 - Record kinds, operations, object kinds, results, GL calls, note types and counter

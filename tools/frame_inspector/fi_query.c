@@ -36,6 +36,7 @@ static const struct {
     {0x0306U, "GL_DST_COLOR"},
     {0x0307U, "GL_ONE_MINUS_DST_COLOR"},
     {0x0308U, "GL_SRC_ALPHA_SATURATE"},
+    {0x0402U, "GL_BACK_LEFT"},
     {0x0404U, "GL_FRONT"},
     {0x0405U, "GL_BACK"},
     {0x0408U, "GL_FRONT_AND_BACK"},
@@ -46,6 +47,8 @@ static const struct {
     {0x0C11U, "GL_SCISSOR_TEST"},
     {0x0CF5U, "GL_UNPACK_ALIGNMENT"},
     {0x0D05U, "GL_PACK_ALIGNMENT"},
+    {0x0D55U, "GL_ALPHA_BITS"},
+    {0x0D56U, "GL_DEPTH_BITS"},
     {0x0DE1U, "GL_TEXTURE_2D"},
     {0x1400U, "GL_BYTE"},
     {0x1401U, "GL_UNSIGNED_BYTE"},
@@ -95,6 +98,8 @@ static const struct {
     {0x813DU, "GL_TEXTURE_MAX_LEVEL"},
     {0x81A5U, "GL_DEPTH_COMPONENT16"},
     {0x81A6U, "GL_DEPTH_COMPONENT24"},
+    {0x8215U, "GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE"},
+    {0x8216U, "GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE"},
     {0x8227U, "GL_RG"},
     {0x8228U, "GL_RG_INTEGER"},
     {0x8229U, "GL_R8"},
@@ -138,6 +143,7 @@ static const struct {
     {0x8CA8U, "GL_READ_FRAMEBUFFER"},
     {0x8CA9U, "GL_DRAW_FRAMEBUFFER"},
     {0x8CACU, "GL_DEPTH_COMPONENT32F"},
+    {0x8CD0U, "GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE"},
     {0x8CD5U, "GL_FRAMEBUFFER_COMPLETE"},
     {0x8CE0U, "GL_COLOR_ATTACHMENT0"},
     {0x8D00U, "GL_DEPTH_ATTACHMENT"},
@@ -1302,6 +1308,9 @@ static void cmd_summary(const fi_frame_t *fr, fi_out_t *out) {
     static fi_counter_row_t rows[FI_COUNTER_ROWS];
     put(out, "# key value  # meaning; list KEY shows the records behind a key of the == sections up to counters\n");
     put(out, "sequence %llu  # %s, %u records\n", (unsigned long long)fr->view.counters.frame_sequence, fr->view.platform == NT_GFX_CAPTURE_WEB ? "web" : "native", fr->view.count);
+    if (fr->view.engine[0] != '\0') {
+        put(out, "engine %s  # the engine build that published the capture\n", fr->view.engine);
+    }
     if (fr->error != NULL) {
         put(out, "incomplete %u:%u  # %s; the records before it are read\n", fr->error_line, fr->error_col, fr->error);
     }

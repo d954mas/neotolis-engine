@@ -530,16 +530,28 @@ static void test_rejected_destroys_assert_inside_a_recorded_frame(void) {
 #endif
 
 /* The frontend INITIAL record carries the window size the frame began with. */
-static void test_initial_frontend_records_the_frame_window_size(void) {
+/* A frame's first record names what the frame starts on: the window size, the device and its uniform offset alignment. */
+static void test_initial_frontend_records_the_window_size_and_the_device(void) {
+    memcpy(g_nt_gfx_device_info.vendor, "ACME", sizeof("ACME"));
+    memcpy(g_nt_gfx_device_info.renderer, "ACME Fast 9000", sizeof("ACME Fast 9000"));
+    memcpy(g_nt_gfx_device_info.api_version, "4.6", sizeof("4.6"));
     nt_gfx_capture_request();
     nt_gfx_end_frame();
     nt_gfx_begin_frame(320, 200);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
+    g_nt_gfx_device_info.vendor[0] = '\0';
+    g_nt_gfx_device_info.renderer[0] = '\0';
+    g_nt_gfx_device_info.api_version[0] = '\0';
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_EQUAL_UINT32(NT_GFX_INITIAL_FRONTEND, capture.events[0].detail);
-    TEST_ASSERT_EQUAL_UINT32(320, capture.events[0].data.frontend.width);
-    TEST_ASSERT_EQUAL_UINT32(200, capture.events[0].data.frontend.height);
+    const nt_gfx_event_t *frontend = &capture.events[0];
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_INITIAL_FRONTEND, frontend->detail);
+    TEST_ASSERT_EQUAL_UINT32(320, frontend->data.frontend.width);
+    TEST_ASSERT_EQUAL_UINT32(200, frontend->data.frontend.height);
+    TEST_ASSERT_EQUAL_UINT32(256, frontend->data.frontend.ubo_align); /* the fake device's */
+    TEST_ASSERT_EQUAL_STRING("ACME", capture.strings + frontend->data.frontend.vendor);
+    TEST_ASSERT_EQUAL_STRING("ACME Fast 9000", capture.strings + frontend->data.frontend.renderer);
+    TEST_ASSERT_EQUAL_STRING("4.6", capture.strings + frontend->data.frontend.api_version);
 }
 
 /* The wipe runs before the frame opens and the restore inside it, so the snapshot
@@ -1624,7 +1636,7 @@ int main(void) {
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_rejected_destroys_assert_inside_a_recorded_frame);
 #endif
-    RUN_TEST(test_initial_frontend_records_the_frame_window_size);
+    RUN_TEST(test_initial_frontend_records_the_window_size_and_the_device);
     RUN_TEST(test_restore_is_one_context_operation_after_the_lost_snapshot);
     RUN_TEST(test_failed_restore_stays_lost_with_one_error_log);
     RUN_TEST(test_restore_meeting_a_new_loss_stays_lost_and_the_next_restore_works);

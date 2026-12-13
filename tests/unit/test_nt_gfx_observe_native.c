@@ -721,6 +721,41 @@ static void test_shutdown_while_recording_writes_no_record(void) {
     TEST_ASSERT_NULL(view.events);
 }
 
+/* The backend's snapshot record names the window as the device reports it and the game uniform blocks by slot. */
+static void test_backend_snapshot_names_the_window_format_and_game_blocks(void) {
+    nt_gfx_shutdown();
+    nt_gfx_desc_t desc = nt_gfx_desc_defaults();
+    desc.capture_capacity = 4096;
+    desc.capture_string_capacity = 16384;
+    desc.game_blocks[0] = "Scene";
+    desc.game_blocks[1] = "Lights";
+    nt_gfx_init(&desc);
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_gfx_capture_request();
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+    const nt_gfx_capture_view_t open = nt_test_capture_open();
+    const nt_gfx_event_t *backend = NULL;
+    for (uint32_t i = 0; i < open.count && backend == NULL; i++) {
+        const nt_gfx_event_t *e = &open.events[i];
+        backend = e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_STATE && e->detail == NT_GFX_INITIAL_BACKEND ? e : NULL;
+    }
+    TEST_ASSERT_NOT_NULL(backend);
+    GLint depth_bits = 0;
+    GLint alpha_bits = 0;
+    GLint samples = 0;
+    glad_glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE, &depth_bits);
+    glad_glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_BACK_LEFT, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE, &alpha_bits);
+    glad_glGetIntegerv(GL_SAMPLES, &samples);
+    TEST_ASSERT_TRUE(depth_bits == 16 || depth_bits == 24 || depth_bits == 32); /* the test window keeps the platform's default depth */
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)depth_bits, backend->data.backend_state.window_depth);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)alpha_bits, backend->data.backend_state.window_alpha);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)samples, backend->data.backend_state.window_samples);
+    TEST_ASSERT_EQUAL_STRING("Scene", open.strings + backend->data.backend_state.game_blocks[0]);
+    TEST_ASSERT_EQUAL_STRING("Lights", open.strings + backend->data.backend_state.game_blocks[1]);
+    TEST_ASSERT_EQUAL_UINT32(0, backend->data.backend_state.game_blocks[2]);
+}
+
 static void GLAD_API_PTR invalidate_noop(GLenum target, GLsizei count, const GLenum *attachments) {
     (void)target;
     (void)count;
@@ -1148,6 +1183,7 @@ int main(void) {
     RUN_TEST(test_explicit_clear_records_issued_calls_and_skips_empty_selections);
     RUN_TEST(test_pass_actions_capture_values_and_attachment_enums);
     RUN_TEST(test_shutdown_while_recording_writes_no_record);
+    RUN_TEST(test_backend_snapshot_names_the_window_format_and_game_blocks);
     RUN_TEST(test_a_captured_vertex_input_names_its_instance_tuple);
 #endif
     RUN_TEST(test_payloads_before_render_land_in_their_frame);

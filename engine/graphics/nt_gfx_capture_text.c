@@ -159,7 +159,13 @@ static const field_t k_read[] = {NT_RECT_, NT_HANDLE_(rect, source, RENDER_TARGE
 #endif
 #undef NT_RECT_
 static const field_t k_toggle[] = {NT_F_(toggle, on, BOOL, BOOL, 0)};
-static const field_t k_frontend[] = {NT_F_(frontend, context_lost, BOOL, BOOL, 0), NT_N_(frontend, width), NT_N_(frontend, height)};
+static const field_t k_frontend[] = {NT_F_(frontend, context_lost, BOOL, BOOL, 0),
+                                     NT_N_(frontend, width),
+                                     NT_N_(frontend, height),
+                                     NT_N_(frontend, ubo_align),
+                                     NT_F_(frontend, vendor, STR, PLAIN, 0),
+                                     NT_F_(frontend, renderer, STR, PLAIN, 0),
+                                     NT_F_(frontend, api_version, STR, PLAIN, 0)};
 static const field_t k_texture_set[] = {NT_N_(texture_set, count)};
 static const field_t k_texture_binding[] = {NT_F_(texture_binding, name, U32, HASH, 0), NT_HANDLE_(texture_binding, sampler, SAMPLER)};
 static const field_t k_instance_binding[] = {NT_HANDLE_(instance_binding, buffer, BUFFER), NT_HANDLE_(instance_binding, layout, INSTANCE_LAYOUT), NT_F_(instance_binding, offset, U32, PLAIN, 0)};
@@ -195,7 +201,16 @@ static const field_t k_backend_state[] = {NT_GL_NAME_(backend_state, program, PR
                                           NT_GL_NAME_(backend_state, framebuffer, FRAMEBUFFER),
                                           NT_ENUM_(backend_state, active_texture, GL_TEXTURE_UNIT),
                                           NT_GL_NAME_(backend_state, upload_vertex_array, VERTEX_ARRAY),
-                                          NT_GL_NAME_(backend_state, array_buffer, BUFFER)};
+                                          NT_GL_NAME_(backend_state, array_buffer, BUFFER),
+                                          NT_N_(backend_state, window_alpha),
+                                          NT_N_(backend_state, window_depth),
+                                          NT_N_(backend_state, window_samples),
+                                          NT_ONE_(backend_state.game_blocks[0], "game_block0", STR, PLAIN, 0),
+                                          NT_ONE_(backend_state.game_blocks[1], "game_block1", STR, PLAIN, 0),
+                                          NT_ONE_(backend_state.game_blocks[2], "game_block2", STR, PLAIN, 0),
+                                          NT_ONE_(backend_state.game_blocks[3], "game_block3", STR, PLAIN, 0),
+                                          NT_ONE_(backend_state.game_blocks[4], "game_block4", STR, PLAIN, 0)};
+_Static_assert(NT_GFX_MAX_GAME_BLOCKS == 5, "every game block has a field");
 static const field_t k_texture_unit[] = {NT_N_(texture_unit, unit), NT_ENUM_(texture_unit, texture_type, TEXTURE_TYPE), NT_GL_NAME_(texture_unit, texture, TEXTURE),
                                          NT_GL_NAME_(texture_unit, sampler, SAMPLER)};
 static const field_t k_program_sampler[] = {NT_F_(program_sampler, program, U32, SLOT, NT_GFX_OBJECT_PROGRAM),
@@ -791,9 +806,13 @@ static void put_counters(text_t *t, const nt_gfx_counters_t *c) {
 size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_t cap) {
     NT_ASSERT(view != NULL && (out != NULL || cap == 0));
     text_t t = {.out = out, .cap = cap, .len = 0};
-    put(&t, "ntcapture 11\n");
-    put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32 "\n", view->counters.frame_sequence,
+    put(&t, "ntcapture 12\n");
+    put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32, view->counters.frame_sequence,
         NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);
+    if (view->engine[0] != '\0') {
+        put(&t, " engine=%s", view->engine);
+    }
+    put(&t, "\n");
     put(&t, "payload series=%" PRIu64 " bytes=%" PRIu32, view->series, view->payload_bytes);
     if (view->series != 0) {
         put(&t, " points=%s", NT_TABLE_NAME_(s_points_names, (uint32_t)view->points));
@@ -1362,19 +1381,36 @@ static const char *next_document(const char *at, const char *end) {
     return at;
 }
 
+/* The rest of the line as the engine build's name: printable, without spaces, short enough for the view. */
+static bool read_engine(line_t *l, char *out, size_t size) {
+    const size_t len = (size_t)(l->end - l->p);
+    if (len == 0 || len >= size) {
+        return fail(l, "engine name empty or too long");
+    }
+    for (size_t i = 0; i < len; i++) {
+        if (l->p[i] <= ' ' || l->p[i] > '~') {
+            return fail(l, "engine name is not printable ASCII");
+        }
+    }
+    memcpy(out, l->p, len);
+    out[len] = '\0';
+    l->p = l->end;
+    return true;
+}
+
 static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capture_view_t *view, uint32_t *records) {
     uint32_t platform = 0;
     uint64_t overflow = 0;
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
-    if (!take(l, "11") || l->p != l->end) {
+    if (!take(l, "12") || l->p != l->end) {
         return fail(l, "unsupported ntcapture version");
     }
     *at = l->end + 1;
     if (!open_line(l, *at, end) || !expect(l, "frame sequence=") || !read_uint(l, UINT64_MAX, &view->counters.frame_sequence) || !expect(l, " platform=") ||
         !NT_READ_NAME_(l, s_platform_names, &platform) || !expect(l, " records=") || !read_u32(l, records) || !expect(l, " overflow=") || !read_uint(l, 1, &overflow) || !expect(l, " execute=") ||
-        !read_u32(l, &view->execute_begin) || !expect(l, "..") || !read_u32(l, &view->execute_end) || !at_end(l)) {
+        !read_u32(l, &view->execute_begin) || !expect(l, "..") || !read_u32(l, &view->execute_end) || (take(l, " engine=") && !read_engine(l, view->engine, sizeof(view->engine))) || !at_end(l)) {
         return false;
     }
     if (view->execute_begin > view->execute_end || view->execute_end > *records) {

@@ -364,9 +364,7 @@ void nt_gfx_capture_set_continuous(bool on) {
 
 nt_gfx_capture_view_t nt_gfx_capture_read(void) { return g_nt_gfx_capture.done; }
 
-/* The string's offset in the recording frame's strings: 0 for NULL or "", and when nothing records. Appended
- * before its record: a string that does not fit sets overflow, so its record is never reserved. */
-static nt_gfx_capture_string_t capture_string(const char *s) {
+nt_gfx_capture_string_t nt_gfx_capture_string(const char *s) {
     nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
     if (!g_nt_gfx.capture_recording || capture->view.overflow || s == NULL || s[0] == '\0') {
         return 0;
@@ -384,7 +382,7 @@ static nt_gfx_capture_string_t capture_string(const char *s) {
 
 static nt_gfx_capture_string_t capture_note_text(const char *s) {
     NT_ASSERT(s != NULL && "capture note: NULL string");
-    return capture_string(s);
+    return nt_gfx_capture_string(s);
 }
 
 static void copy_note_field(nt_gfx_event_t *dst, const nt_gfx_note_field_t *src) {
@@ -445,7 +443,7 @@ void nt_gfx_marker_push(const char *name) {
     /* Checked in every frame, not only recorded ones: a missing name must not wait for a capture. */
     NT_ASSERT(name != NULL && "nt_gfx_marker_push: name is required");
     g_nt_gfx_capture.marker_depth++;
-    const nt_gfx_capture_string_t label = capture_string(name);
+    const nt_gfx_capture_string_t label = nt_gfx_capture_string(name);
     NT_GFX_RECORD(NT_GFX_EVENT_MARKER_PUSH, 0, event->note.label = label);
 }
 
@@ -578,7 +576,7 @@ static void capture_sampler_desc(nt_gfx_event_t *event, const nt_sampler_desc_t 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- one record schema per owned resource kind
 static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) {
     uint32_t slot = nt_pool_slot_index(id);
-    const nt_gfx_capture_string_t label = capture_string(object_label(kind, id));
+    const nt_gfx_capture_string_t label = nt_gfx_capture_string(object_label(kind, id));
     NT_GFX_RECORD(
         NT_GFX_EVENT_DEFINITION, NT_GFX_OP_CREATE, event->object_kind = (uint8_t)kind; event->object = id; switch (kind) {
             case NT_GFX_OBJECT_SHADER:
@@ -662,7 +660,7 @@ static void capture_attributes(nt_gfx_object_kind_t kind, uint32_t id, const nt_
 static void capture_vertex_input(uint32_t id, const nt_vertex_layout_t *layout) {
     const uint32_t slot = nt_pool_slot_index(id);
     const nt_gfx_vertex_input_meta_t *meta = &s_gfx.vertex_input_metas[slot];
-    const nt_gfx_capture_string_t label = capture_string(object_label(NT_GFX_OBJECT_VERTEX_INPUT, id));
+    const nt_gfx_capture_string_t label = nt_gfx_capture_string(object_label(NT_GFX_OBJECT_VERTEX_INPUT, id));
     NT_GFX_RECORD(NT_GFX_EVENT_DEFINITION, NT_GFX_OP_CREATE, event->object_kind = (uint8_t)NT_GFX_OBJECT_VERTEX_INPUT; event->object = id; event->data.vertex_input.slot = slot;
                   event->data.vertex_input.vertex_buffer = meta->vbo_id; event->data.vertex_input.index_buffer = meta->ibo_id; event->data.vertex_input.index_type = meta->index_type;
                   event->data.vertex_input.label = label; event->result = layout != NULL ? NT_GFX_RESULT_NONE : NT_GFX_RESULT_UNKNOWN;);
@@ -680,8 +678,13 @@ static void capture_instance_layout(uint32_t id) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- diagnostic record macros expand at owning sites
 static void capture_initial_state(void) {
     /* Pass-scoped mirrors are discarded by the first begin_pass, so only frame-crossing state is recorded. */
+    const nt_gfx_capture_string_t vendor = nt_gfx_capture_string(g_nt_gfx_device_info.vendor);
+    const nt_gfx_capture_string_t renderer = nt_gfx_capture_string(g_nt_gfx_device_info.renderer);
+    const nt_gfx_capture_string_t api_version = nt_gfx_capture_string(g_nt_gfx_device_info.api_version);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_STATE, event->detail = NT_GFX_INITIAL_FRONTEND; event->data.frontend.context_lost = g_nt_gfx.context_lost;
-                  event->data.frontend.width = s_gfx.window_width; event->data.frontend.height = s_gfx.window_height;);
+                  event->data.frontend.width = s_gfx.window_width; event->data.frontend.height = s_gfx.window_height;
+                  event->data.frontend.ubo_align = g_nt_gfx.gpu_caps.uniform_buffer_offset_alignment; event->data.frontend.vendor = vendor; event->data.frontend.renderer = renderer;
+                  event->data.frontend.api_version = api_version;);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_SCISSOR_ENABLE, event->data.toggle.on = s_gfx.scissor_enabled);
     /* The carried-over scissor box explains an equal set_scissor that ends CACHE in the capture. */
     if (s_gfx.scissor_rect[2] < 0) {

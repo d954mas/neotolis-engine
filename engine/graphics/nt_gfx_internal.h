@@ -47,6 +47,9 @@ extern nt_gfx_capture_state_t g_nt_gfx_capture;
 
 #if NT_GFX_CAPTURE_ENABLED
 void nt_gfx_backend_capture_initial_state(void);
+/* The string's offset in the recording frame's strings: 0 for NULL or "", and when nothing records. Appended
+ * before its record: a string that does not fit sets overflow, so its record is never reserved. */
+nt_gfx_capture_string_t nt_gfx_capture_string(const char *s);
 /* Replay-frame content reads (see render architecture, Resource contents). */
 /* Every level into out (4-byte aligned) in nt_texture_desc_t.data layout when the read fits room: CAPTURED with the
  * stored *bytes, UNSUPPORTED when this platform or driver cannot read the storage exactly, BUDGET, or LOST. */
