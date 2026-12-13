@@ -24,6 +24,7 @@
 //    distribution.
 //
 //========================================================================
+// Modified by Neotolis Engine — search for "NEOTOLIS PATCH" for local changes.
 
 #include "internal.h"
 #include "mappings.h"
@@ -1451,6 +1452,10 @@ GLFWAPI int glfwGetGamepadState(int jid, GLFWgamepadstate* state)
         }
         else if (e->type == _GLFW_JOYSTICK_BUTTON)
             state->axes[i] = js->buttons[e->index] * 2.f - 1.f;
+        // NEOTOLIS PATCH: rest unmapped triggers at -1 so remap (x+1)*0.5 reads 0, not 0.5.
+        else if (i == GLFW_GAMEPAD_AXIS_LEFT_TRIGGER ||
+                 i == GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER)
+            state->axes[i] = -1.f;
     }
 
     return GLFW_TRUE;

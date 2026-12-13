@@ -68,6 +68,17 @@ one frame publish the blur's `released` together with the baseline's `down`.
 On Win64 and wasm32, the frame without gamepads is 820 bytes; each slot adds 36 bytes to it
 (964 bytes with four slots). The core keeps 8 bytes per slot for bookkeeping.
 
+The native window module samples mapped controllers through the vendored GLFW gamepad API on
+every native OS (Windows is verified; Linux and macOS are unverified; web polling is not yet
+implemented). With `NT_INPUT_MAX_GAMEPADS=0` it makes no GLFW joystick calls. Already-present pads
+are discovered at `nt_window_init` and first delivered on the first `nt_window_poll`, so both
+`nt_window_init` → `nt_input_init` and the reverse order publish a stationary controller on the
+first frame. Unmapped joysticks are logged once and ignored; the guide button is skipped. A local
+patch in vendored GLFW rests unmapped trigger axes at `-1` so partial mappings read 0, while mapped
+signed triggers remap `[-1, 1]` to `[0, 1]` (0 reads 0.5, including on the first sample). VID/PID
+are decoded from USB/DirectInput PIDVID GUIDs (`0x0003`); XInput, name-hash, and Linux Bluetooth
+(`0x0005`) GUIDs publish `(0, 0)`.
+
 ## Cursor modes
 
 `nt_window_set_cursor_mode` (`window/nt_window.h`) sets `NT_CURSOR_NORMAL`, `NT_CURSOR_HIDDEN` or

@@ -24,6 +24,7 @@
 //    distribution.
 //
 //========================================================================
+// Modified by Neotolis Engine — search for "NEOTOLIS PATCH" for local changes.
 
 #include "internal.h"
 
@@ -181,11 +182,12 @@ static GLFWbool openJoystickDevice(const char* path)
     }
     else
     {
+        // NEOTOLIS PATCH: cast to uint8_t so non-ASCII UTF-8 bytes do not sign-extend and overflow guid[33].
         sprintf(guid, "%02x%02x0000%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x00",
                 id.bustype & 0xff, id.bustype >> 8,
-                name[0], name[1], name[2], name[3],
-                name[4], name[5], name[6], name[7],
-                name[8], name[9], name[10]);
+                (uint8_t) name[0], (uint8_t) name[1], (uint8_t) name[2], (uint8_t) name[3],
+                (uint8_t) name[4], (uint8_t) name[5], (uint8_t) name[6], (uint8_t) name[7],
+                (uint8_t) name[8], (uint8_t) name[9], (uint8_t) name[10]);
     }
 
     int axisCount = 0, buttonCount = 0, hatCount = 0;

@@ -7,6 +7,10 @@
 #include "log/nt_log.h"
 #include "window/nt_window.h"
 
+#if NT_INPUT_MAX_GAMEPADS
+#include <string.h>
+#endif
+
 static GLFWwindow *s_glfw_window = NULL;
 
 /* ---- Pre-fullscreen size for restore ---- */
@@ -245,7 +249,132 @@ static void glfw_focus_callback(GLFWwindow *window, int focused) {
         s_cached_buttons = 0;
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_FOCUS_LOST}); /* GLFW's synthetic key releases that follow are no-ops; the button callback drops the mouse ones */
     }
+#if NT_INPUT_MAX_GAMEPADS
+    nt_input_gamepad_focus(s_focused);
+#endif
 }
+
+#if NT_INPUT_MAX_GAMEPADS
+// #region gamepads
+static uint16_t s_pad_mask; /* bit jid: connected mapped gamepad */
+static uint16_t s_pad_vid[GLFW_JOYSTICK_LAST + 1];
+static uint16_t s_pad_pid[GLFW_JOYSTICK_LAST + 1];
+
+static int hex_nibble(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return 10 + (c - 'a');
+    }
+    return -1;
+}
+
+static bool hex_le16(const char *p, uint16_t *out) {
+    const int a = hex_nibble(p[0]);
+    const int b = hex_nibble(p[1]);
+    const int c = hex_nibble(p[2]);
+    const int d = hex_nibble(p[3]);
+    if (a < 0 || b < 0 || c < 0 || d < 0) {
+        return false;
+    }
+    *out = (uint16_t)(((unsigned)a << 4U) | (unsigned)b | ((unsigned)c << 12U) | ((unsigned)d << 8U));
+    return true;
+}
+
+/* GLFW formats USB/DirectInput PIDVID GUIDs as lowercase 32-char hex:
+   "03000000" + LE vid (4) + "0000" + LE pid (4) + "0000" + optional bcdDevice (4) + "0000". */
+static void parse_guid_vid_pid(const char *guid, uint16_t *out_vid, uint16_t *out_pid) {
+    *out_vid = 0;
+    *out_pid = 0;
+    if (strlen(guid) != 32U || memcmp(guid, "03000000", 8) != 0 || memcmp(guid + 12, "0000", 4) != 0 || memcmp(guid + 20, "0000", 4) != 0 || memcmp(guid + 28, "0000", 4) != 0) {
+        return;
+    }
+    uint16_t vid = 0;
+    uint16_t pid = 0;
+    if (hex_le16(guid + 8, &vid) && hex_le16(guid + 16, &pid) && vid != 0U && pid != 0U) {
+        *out_vid = vid;
+        *out_pid = pid;
+    }
+}
+
+static nt_gamepad_report_t gamepad_report_from_glfw(const GLFWgamepadstate *st) {
+    /* GLFW order skips GUIDE (index 8) and orders D-pad clockwise (up/right/down/left),
+       unlike NT_GAMEPAD_DPAD_* (up/down/left/right). */
+    static const uint16_t k_btn_bit[GLFW_GAMEPAD_BUTTON_LAST + 1] = {
+        [GLFW_GAMEPAD_BUTTON_A] = NT_GAMEPAD_SOUTH,
+        [GLFW_GAMEPAD_BUTTON_B] = NT_GAMEPAD_EAST,
+        [GLFW_GAMEPAD_BUTTON_X] = NT_GAMEPAD_WEST,
+        [GLFW_GAMEPAD_BUTTON_Y] = NT_GAMEPAD_NORTH,
+        [GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] = NT_GAMEPAD_LEFT_SHOULDER,
+        [GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] = NT_GAMEPAD_RIGHT_SHOULDER,
+        [GLFW_GAMEPAD_BUTTON_BACK] = NT_GAMEPAD_BACK,
+        [GLFW_GAMEPAD_BUTTON_START] = NT_GAMEPAD_START,
+        [GLFW_GAMEPAD_BUTTON_LEFT_THUMB] = NT_GAMEPAD_LEFT_STICK,
+        [GLFW_GAMEPAD_BUTTON_RIGHT_THUMB] = NT_GAMEPAD_RIGHT_STICK,
+        [GLFW_GAMEPAD_BUTTON_DPAD_UP] = NT_GAMEPAD_DPAD_UP,
+        [GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] = NT_GAMEPAD_DPAD_RIGHT,
+        [GLFW_GAMEPAD_BUTTON_DPAD_DOWN] = NT_GAMEPAD_DPAD_DOWN,
+        [GLFW_GAMEPAD_BUTTON_DPAD_LEFT] = NT_GAMEPAD_DPAD_LEFT,
+    };
+    nt_gamepad_report_t r = {0};
+    for (int i = 0; i <= GLFW_GAMEPAD_BUTTON_LAST; ++i) {
+        if (st->buttons[i] == GLFW_PRESS) {
+            r.down = (uint16_t)(r.down | k_btn_bit[i]);
+        }
+    }
+    r.axes[NT_GAMEPAD_LEFT_X] = st->axes[GLFW_GAMEPAD_AXIS_LEFT_X];
+    r.axes[NT_GAMEPAD_LEFT_Y] = st->axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
+    r.axes[NT_GAMEPAD_RIGHT_X] = st->axes[GLFW_GAMEPAD_AXIS_RIGHT_X];
+    r.axes[NT_GAMEPAD_RIGHT_Y] = st->axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
+    r.axes[NT_GAMEPAD_LEFT_TRIGGER] = (st->axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] + 1.0F) * 0.5F;
+    r.axes[NT_GAMEPAD_RIGHT_TRIGGER] = (st->axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] + 1.0F) * 0.5F;
+    return r;
+}
+
+static void glfw_joystick_callback(int jid, int event) {
+    const uint16_t bit = (uint16_t)(1U << (unsigned)jid);
+    if (event == GLFW_CONNECTED) {
+        if (!glfwJoystickIsGamepad(jid)) {
+            const char *name = glfwGetJoystickName(jid);
+            const char *guid = glfwGetJoystickGUID(jid);
+            if (name != NULL || guid != NULL) {
+                NT_LOG_INFO("unmapped joystick jid=%d name=\"%s\" guid=%s", jid, name != NULL ? name : "", guid != NULL ? guid : "");
+            }
+            return;
+        }
+        const char *guid = glfwGetJoystickGUID(jid);
+        if (guid == NULL) {
+            return; /* device vanished between presence polls */
+        }
+        parse_guid_vid_pid(guid, &s_pad_vid[jid], &s_pad_pid[jid]);
+        s_pad_mask = (uint16_t)(s_pad_mask | bit);
+    } else if (event == GLFW_DISCONNECTED && (s_pad_mask & bit) != 0U) {
+        s_pad_mask = (uint16_t)(s_pad_mask & (uint16_t)~bit);
+        nt_input_gamepad_remove((uint32_t)jid + 1U);
+    }
+}
+
+static void poll_pads(void) {
+    /* Sync initial focus even when nt_input_init() ran after nt_window_init(). */
+    nt_input_gamepad_focus(s_focused);
+    uint16_t mask = s_pad_mask;
+    for (int jid = GLFW_JOYSTICK_1; mask != 0U && jid <= GLFW_JOYSTICK_LAST; ++jid) {
+        const uint16_t bit = (uint16_t)(1U << (unsigned)jid);
+        if ((mask & bit) == 0U) {
+            continue;
+        }
+        mask = (uint16_t)(mask & (uint16_t)~bit);
+        GLFWgamepadstate st;
+        if (!glfwGetGamepadState(jid, &st)) {
+            continue; /* real unplug fired glfw_joystick_callback; transient error keeps the slot */
+        }
+        const nt_gamepad_report_t report = gamepad_report_from_glfw(&st);
+        nt_input_gamepad_feed((uint32_t)jid + 1U, s_pad_vid[jid], s_pad_pid[jid], &report);
+    }
+}
+// #endregion
+#endif
 
 /* ---- Helpers ---- */
 
@@ -330,6 +459,17 @@ void nt_window_init(void) {
     glfwSetMouseButtonCallback(s_glfw_window, glfw_mouse_button_callback);
     glfwSetScrollCallback(s_glfw_window, glfw_scroll_callback);
     glfwSetWindowFocusCallback(s_glfw_window, glfw_focus_callback);
+#if NT_INPUT_MAX_GAMEPADS
+    s_pad_mask = 0;
+    /* GLFW runs lazy joystick init inside glfwSetJoystickCallback before storing the callback,
+       so scan already-present devices explicitly; first samples land on the first nt_window_poll. */
+    glfwSetJoystickCallback(glfw_joystick_callback);
+    for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
+        if (glfwJoystickPresent(jid)) {
+            glfw_joystick_callback(jid, GLFW_CONNECTED);
+        }
+    }
+#endif
 
     /* Establish a known swap interval. Without this the interval depends on
        the driver default, which varies across vendors. */
@@ -343,9 +483,17 @@ void nt_window_poll(void) {
     if (s_cursor_mode == NT_CURSOR_LOCKED) { /* a focus loss pauses a lock: GLFW captures the cursor again on focus */
         g_nt_window.mouse_lock = s_focused ? NT_MOUSE_LOCKED : NT_MOUSE_LOCK_PENDING;
     }
+#if NT_INPUT_MAX_GAMEPADS
+    poll_pads();
+#endif
 }
 
 void nt_window_shutdown(void) {
+#if NT_INPUT_MAX_GAMEPADS
+    for (int jid = GLFW_JOYSTICK_1; s_pad_mask != 0U && jid <= GLFW_JOYSTICK_LAST; ++jid) {
+        glfw_joystick_callback(jid, GLFW_DISCONNECTED);
+    }
+#endif
     if (s_glfw_window) {
         glfwDestroyWindow(s_glfw_window);
         s_glfw_window = NULL;
