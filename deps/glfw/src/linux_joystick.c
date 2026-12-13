@@ -24,6 +24,7 @@
 //    distribution.
 //
 //========================================================================
+// Modified by Neotolis Engine — search for "NEOTOLIS PATCH" for local changes.
 
 #include "internal.h"
 
@@ -49,6 +50,10 @@
 //
 static void handleKeyEvent(_GLFWjoystick* js, int code, int value)
 {
+    // NEOTOLIS PATCH: ignore non-button EV_KEY codes (< BTN_MISC or unmapped) to prevent OOB keyMap access.
+    if (code < BTN_MISC || code >= KEY_CNT || js->linjs.keyMap[code - BTN_MISC] < 0)
+        return;
+
     _glfwInputJoystickButton(js,
                              js->linjs.keyMap[code - BTN_MISC],
                              value ? GLFW_PRESS : GLFW_RELEASE);
@@ -120,6 +125,22 @@ static void pollAbsState(_GLFWjoystick* js)
     }
 }
 
+// NEOTOLIS PATCH: poll current button state on open and after SYN_DROPPED so held buttons are not missed.
+static void pollKeyState(_GLFWjoystick* js)
+{
+    unsigned char keyState[(KEY_CNT + 7) / 8] = {0};
+    if (ioctl(js->linjs.fd, EVIOCGKEY(sizeof(keyState)), keyState) < 0)
+        return;
+
+    for (int code = BTN_MISC;  code < KEY_CNT;  code++)
+    {
+        if (js->linjs.keyMap[code - BTN_MISC] < 0)
+            continue;
+
+        handleKeyEvent(js, code, (keyState[code / 8] & (1U << (code % 8))) != 0);
+    }
+}
+
 #define isBitSet(bit, arr) (arr[(bit) / 8] & (1 << ((bit) % 8)))
 
 // Attempt to open the specified joystick device
@@ -181,17 +202,20 @@ static GLFWbool openJoystickDevice(const char* path)
     }
     else
     {
+        // NEOTOLIS PATCH: cast to uint8_t so non-ASCII UTF-8 bytes do not sign-extend and overflow guid[33].
         sprintf(guid, "%02x%02x0000%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x00",
                 id.bustype & 0xff, id.bustype >> 8,
-                name[0], name[1], name[2], name[3],
-                name[4], name[5], name[6], name[7],
-                name[8], name[9], name[10]);
+                (uint8_t) name[0], (uint8_t) name[1], (uint8_t) name[2], (uint8_t) name[3],
+                (uint8_t) name[4], (uint8_t) name[5], (uint8_t) name[6], (uint8_t) name[7],
+                (uint8_t) name[8], (uint8_t) name[9], (uint8_t) name[10]);
     }
 
     int axisCount = 0, buttonCount = 0, hatCount = 0;
 
     for (int code = BTN_MISC;  code < KEY_CNT;  code++)
     {
+        // NEOTOLIS PATCH: sentinel -1 for unmapped button codes (matches absMap).
+        linjs.keyMap[code - BTN_MISC] = -1;
         if (!isBitSet(code, keyBits))
             continue;
 
@@ -234,6 +258,8 @@ static GLFWbool openJoystickDevice(const char* path)
     memcpy(&js->linjs, &linjs, sizeof(linjs));
 
     pollAbsState(js);
+    // NEOTOLIS PATCH: sync initial held button state on open.
+    pollKeyState(js);
 
     _glfwInputJoystick(js, GLFW_CONNECTED);
     return GLFW_TRUE;
@@ -406,6 +432,9 @@ GLFWbool _glfwPollJoystickLinux(_GLFWjoystick* js, int mode)
                 _glfw.linjs.dropped = GLFW_TRUE;
             else if (e.code == SYN_REPORT)
             {
+                // NEOTOLIS PATCH: resync button state only after SYN_DROPPED (not every normal packet).
+                if (_glfw.linjs.dropped)
+                    pollKeyState(js);
                 _glfw.linjs.dropped = GLFW_FALSE;
                 pollAbsState(js);
             }

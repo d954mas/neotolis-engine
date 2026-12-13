@@ -358,6 +358,19 @@ if(NOT EMSCRIPTEN)
         nt_setup_test_target(test_input_gamepad)
     endif()
 
+    if(NT_INPUT_MAX_GAMEPADS GREATER 0)
+        # Native GLFW gamepad adapter: includes nt_window_native.c directly for pure helper coverage
+        # alongside real GLFW window/joystick lifecycle tests.
+        add_executable(test_window_gamepad_native unit/test_window_gamepad_native.c ${CMAKE_SOURCE_DIR}/engine/window/nt_window.c)
+        target_link_libraries(test_window_gamepad_native PRIVATE nt_core nt_window_interface glfw glad nt_input nt_log unity)
+        target_compile_definitions(test_window_gamepad_native PRIVATE NT_LOG_DOMAIN="window" NT_GFX_NATIVE_GL_DEBUG=$<BOOL:${NT_GFX_NATIVE_GL_DEBUG}> _CRT_SECURE_NO_WARNINGS)
+        if(UNIX)
+            target_link_libraries(test_window_gamepad_native PRIVATE m)
+        endif()
+        nt_setup_test_target(test_window_gamepad_native)
+        set_property(TEST test_window_gamepad_native APPEND PROPERTY LABELS native)
+    endif()
+
     # --- Input inject + player-gate tests ---
     add_executable(test_input_inject unit/test_input_inject.c unit/test_helpers/nt_assert_trap.c)
     target_link_libraries(test_input_inject PRIVATE nt_input nt_log_stub unity)

@@ -25,6 +25,7 @@
  *    distribution.
  *
  *************************************************************************/
+/* Modified by Neotolis Engine — search for "NEOTOLIS PATCH" for local changes. */
 
 #ifndef _glfw3_h_
 #define _glfw3_h_
@@ -5873,7 +5874,8 @@ GLFWAPI const char* glfwGetGamepadName(int jid);
  *
  *  Not all devices have all the buttons or axes provided by @ref
  *  GLFWgamepadstate.  Unavailable buttons and axes will always report
- *  `GLFW_RELEASE` and 0.0 respectively.
+ *  `GLFW_RELEASE` and 0.0 respectively (NEOTOLIS PATCH: unmapped trigger axes
+ *  report -1.0 when `GLFW_TRUE` is returned).
  *
  *  @param[in] jid The [joystick](@ref joysticks) to query.
  *  @param[out] state The gamepad input state of the joystick.
