@@ -1,5 +1,5 @@
 # Size Report: spinning_cube (wasm-analysis-paired)
-# Commit: 6952b0b
+# Commit: 2fd5781
 
 ## WASM Section Sizes
 
@@ -101,6 +101,7 @@ libnt_metrics.a             1544 B
 libnt_platform.a             838 B
 libnt_pool.a                1418 B
 libnt_postfx_blur.a         6752 B
+libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
 libnt_resource.a          214820 B
@@ -123,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2654230 B
+TOTAL (archives)         2661684 B
 
 ## Data Segments Summary
 
