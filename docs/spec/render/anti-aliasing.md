@@ -33,7 +33,8 @@ The copy samples it through the texture's own sampler, so the game picks how a s
 (`LINEAR`, or `NEAREST` for pixel art); FXAA samples through a `LINEAR` clamped sampler whatever the
 texture's default, so an `RGBA32F` source needs `gpu_caps.has_float_texture_linear`. Integer and depth
 sources assert; a multisampled one, and `RGBA32F` with linear filtering it lacks, assert in gfx at the
-bind. When the viewport matches the source size, taps land on texel centres and the copy is exact.
+bind. When the viewport matches the source size, taps land on texel centres, and an `RGBA8` copy into an
+`RGBA8` target is exact (an sRGB source decodes on sampling, and a float one passes `mediump`).
 
 FXAA takes display-encoded color, after any tonemap, and detects edges on Rec. 601 luma of the sampled
 values; an sRGB texture samples as linear values, so the caller does not pass one. The algorithm is

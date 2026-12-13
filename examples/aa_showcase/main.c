@@ -74,7 +74,6 @@ static nt_font_t s_font;
 static nt_atlas_region_ref_t s_white_ref;
 static bool s_atlas_bound;
 static bool s_font_bound;
-static float s_render_scale = 1.0F; /* the slider, 0.5..1 */
 
 /* Links each pair once both its stages are ready. The programs are ours:
  * materials only borrow the handles, and context loss forces a relink. */
@@ -323,9 +322,17 @@ static void declare_scale_slider(void) {
             CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(1)}}}) {}
             nt_ui_label(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_TEXT), value_text, &s_value_style);
         }
-        (void)nt_ui_slider_float(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_BG), LAYER_UI_TEXT, nt_ui_id("aa_render_scale"), NULL, &s_render_scale, 0.5F, 1.0F, 0.0F, &style, &slider_decl, true);
+        /* Whole 5 % steps: a drag between them makes no new targets. */
+        int scale_pct = (int)s_aa.scale_pct;
+        if (nt_ui_slider_int(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_BG), LAYER_UI_TEXT, nt_ui_id("aa_render_scale"), NULL, &scale_pct, 50, 100, 5, &style, &slider_decl, true)) {
+            aa_choose(s_aa.mode, s_aa.samples, (uint32_t)scale_pct);
+        }
     }
 }
+
+/* One row needs the five buttons, the slider and the paddings; a narrower window (a phone held upright) puts
+ * the slider under the buttons. */
+#define AA_PANEL_ROW_W 854.0F
 
 /* Before the first pass: the choice applies to this frame's scene. */
 static void declare_ui(float fb_w, float fb_h) {
@@ -338,8 +345,8 @@ static void declare_ui(float fb_w, float fb_h) {
         CLAY({.id = CLAY_ID("aa_controls"),
               .layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)},
                          .padding = {.left = 18, .right = 18, .top = 12, .bottom = 12},
-                         .layoutDirection = CLAY_LEFT_TO_RIGHT,
-                         .childGap = 28,
+                         .layoutDirection = fb_w < AA_PANEL_ROW_W ? CLAY_TOP_TO_BOTTOM : CLAY_LEFT_TO_RIGHT,
+                         .childGap = fb_w < AA_PANEL_ROW_W ? 12 : 28,
                          .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
               .backgroundColor = {9.0F, 13.0F, 20.0F, 224.0F}}) {
             declare_aa_choice();
@@ -347,8 +354,6 @@ static void declare_ui(float fb_w, float fb_h) {
         }
     }
     nt_ui_end(s_ui_ctx);
-    /* Whole 5 % steps: a drag between them makes no new targets. */
-    aa_choose(s_aa.mode, s_aa.samples, (uint32_t)((s_render_scale * 20.0F) + 0.5F) * 5U);
 }
 
 static void draw_ui(float fb_w, float fb_h) {

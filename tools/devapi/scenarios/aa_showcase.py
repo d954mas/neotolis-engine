@@ -148,8 +148,10 @@ def run(client, out_dir):
         _wait_for_ui(client)
         client.wait_frames(30)
         report["restored"] = {}
-        for name, widget in ((msaa[-1].replace(" ", "_").lower(), msaa[-1]), ("fxaa", "FXAA")):
-            _pick(client, widget, frames=30)
+        # The first frame is taken before any click: the restore keeps the chosen MSAA count.
+        for name, widget in ((msaa[-1].replace(" ", "_").lower(), None), ("fxaa", "FXAA")):
+            if widget is not None:
+                _pick(client, widget, frames=30)
             teal, blended = _sphere_edge(_capture(client, output, f"restored_{name}"))
             if abs(teal - edges[name][0]) > 2 or abs(blended - edges[name][1]) > 2:
                 raise AssertionError(f"{name} after restore: teal={teal} blended={blended}, before the loss {edges[name]}")
@@ -173,6 +175,9 @@ def run(client, out_dir):
         if abs(teal - off_teal) > off_teal * 0.1:
             raise AssertionError(f"{name} 50 %: sphere area changed ({teal} vs Off at 100 % {off_teal})")
         if off50 is None:
+            # Only a smaller scene gains the upscale's blended edge pixels; the size label alone proves nothing.
+            if blended < off_blend * 1.5 + 20:
+                raise AssertionError(f"Off 50 %: no upscale blend (blended {blended} vs Off at 100 % {off_blend})")
             off50 = blended
         elif blended < off50 * 1.2:
             raise AssertionError(f"{name} 50 %: edges not smoothed beyond the upscale (blended {blended} vs Off 50 % {off50})")
