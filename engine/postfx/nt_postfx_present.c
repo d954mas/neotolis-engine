@@ -134,7 +134,7 @@ static void destroy_gpu_resources(void) {
 
 /* Straight line: a loss met on the way latches in gfx, and every later create returns 0. */
 static void make_gpu_resources(void) {
-    /* The FXAA taps sit between texels on purpose (edge search, final blend), and a copy may stretch. */
+    /* FXAA taps between texels on purpose (edge search, final blend), whatever the source's filter. */
     s_present.sampler = nt_gfx_make_sampler(
         &(nt_sampler_desc_t){.min_filter = NT_FILTER_LINEAR, .mag_filter = NT_FILTER_LINEAR, .wrap_u = NT_WRAP_CLAMP_TO_EDGE, .wrap_v = NT_WRAP_CLAMP_TO_EDGE, .label = "postfx_present_sampler"});
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src, .label = "postfx_present_vs"});
@@ -172,7 +172,7 @@ void nt_postfx_present_restore_gpu(void) {
     make_gpu_resources();
 }
 
-static void draw(nt_program_t program, nt_pipeline_t pipeline, nt_texture_t source) {
+static void draw(nt_program_t program, nt_pipeline_t pipeline, nt_texture_t source, nt_sampler_t sampler) {
     NT_ASSERT(s_present.initialized && "nt_postfx_present: module is not initialized");
     /* A lost context leaves this module's and the caller's GPU objects unusable; nothing would draw. */
     if (g_nt_gfx.context_lost) {
@@ -185,17 +185,17 @@ static void draw(nt_program_t program, nt_pipeline_t pipeline, nt_texture_t sour
     }
     nt_gfx_bind_pipeline(pipeline);
     nt_gfx_bind_vertex_input(s_present.vertex_input);
-    const nt_gfx_texture_binding_t binding = {.name = s_present.u_source, .texture = source, .sampler = s_present.sampler};
+    const nt_gfx_texture_binding_t binding = {.name = s_present.u_source, .texture = source, .sampler = sampler};
     nt_gfx_apply_texture_bindings(&binding, 1);
     nt_gfx_draw(0, 3);
 }
 
-void nt_postfx_present_copy(nt_texture_t source) { draw(s_present.copy, s_present.copy_pipeline, source); }
+void nt_postfx_present_copy(nt_texture_t source) { draw(s_present.copy, s_present.copy_pipeline, source, NT_SAMPLER_DEFAULT); }
 
 void nt_postfx_present_fxaa(nt_texture_t source) {
     if (nt_gfx_program_ready(s_present.fxaa)) {
-        draw(s_present.fxaa, s_present.fxaa_pipeline, source);
+        draw(s_present.fxaa, s_present.fxaa_pipeline, source, s_present.sampler);
     } else {
-        draw(s_present.copy, s_present.copy_pipeline, source);
+        nt_postfx_present_copy(source);
     }
 }

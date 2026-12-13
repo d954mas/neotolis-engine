@@ -112,7 +112,7 @@ lifetime, and naming vocabulary.
 | `engine/memory`, `engine/pool` | [runtime/memory.md](runtime/memory.md) |
 | `engine/core` | [core/principles.md](core/principles.md), [core/api-contracts.md](core/api-contracts.md); assert policy: [debug/logging-errors-debugging.md](debug/logging-errors-debugging.md) |
 | `engine/clipboard` | [core/module-layout.md](core/module-layout.md) (stub semantics example) |
-| `engine/postfx` | [core/module-layout.md](core/module-layout.md) (composition, blur contract); FXAA: [render/anti-aliasing.md](render/anti-aliasing.md) |
+| `engine/postfx` | [core/module-layout.md](core/module-layout.md) (composition, blur contract); `nt_postfx_present` (copy, FXAA): [render/anti-aliasing.md](render/anti-aliasing.md) |
 | *(`engine/systems` — placeholder dir, no code)* | [runtime/frame-lifecycle.md](runtime/frame-lifecycle.md) (the game calls systems explicitly) |
 | `engine/meshwire` | [assets/runtime-formats.md](assets/runtime-formats.md) (mesh wire decode), [core/module-layout.md](core/module-layout.md) (swappable pair) |
 | `engine/basisu`, `engine/fpng` | [builder/builder.md](builder/builder.md) (texture encode), [core/module-layout.md](core/module-layout.md) (swappable codec-only transcoder), [assets/runtime-formats.md](assets/runtime-formats.md) (TTEX activation), [debug/logging-errors-debugging.md](debug/logging-errors-debugging.md) (frame capture) |

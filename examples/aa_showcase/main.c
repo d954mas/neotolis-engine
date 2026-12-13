@@ -134,8 +134,8 @@ static void aa_destroy_targets(void) {
     s_aa.post = NT_RENDER_TARGET_INVALID;
 }
 
-/* Only single-sampled color is sampled (LINEAR: FXAA taps between texels, the upscale); depth and
- * multisampled storage keep NEAREST, the default that multisampled textures require. */
+/* Only single-sampled color is sampled, LINEAR for a smooth upscale (the copy uses the texture's sampler);
+ * depth and multisampled storage keep NEAREST, the default that multisampled textures require. */
 static nt_texture_t aa_texture(uint16_t width, uint16_t height, nt_texture_format_t format, uint8_t samples, const char *label) {
     const nt_texture_filter_t filter = (samples == 1 && format == NT_TEXTURE_FORMAT_RGBA8) ? NT_FILTER_LINEAR : NT_FILTER_NEAREST;
     return nt_gfx_make_texture(&(nt_texture_desc_t){.width = width, .height = height, .format = format, .min_filter = filter, .mag_filter = filter, .samples = samples, .label = label});
@@ -187,16 +187,16 @@ static void aa_apply(void) {
 }
 
 /* MSAA resolves at end_pass and then discards its multisampled image: ANGLE's Vulkan backend can then
- * resolve inside the render pass, so the image never leaves tile memory. Depth is not read later. */
+ * resolve inside the render pass, so the image never leaves tile memory. No depth is read later, the
+ * window's included, so no pass stores it. */
 static void aa_begin_scene_pass(void) {
     const bool msaa = s_aa.mode == AA_MSAA;
-    const bool direct = aa_direct();
     nt_gfx_begin_pass(&(nt_pass_desc_t){
-        .target = direct ? NT_RENDER_TARGET_INVALID : s_aa.scene,
+        .target = aa_direct() ? NT_RENDER_TARGET_INVALID : s_aa.scene,
         .clear_color = {0.02F, 0.025F, 0.035F, 1.0F},
         .clear_depth = 1.0F,
         .discard_color = msaa,
-        .discard_depth = !direct,
+        .discard_depth = true,
         .resolve_target = msaa ? s_aa.post : NT_RENDER_TARGET_INVALID,
     });
 }
@@ -216,7 +216,7 @@ static void aa_present(void) {
         nt_gfx_end_pass();
         scene = s_aa.post_color;
     }
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.0F, 0.0F, 0.0F, 1.0F}});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.0F, 0.0F, 0.0F, 1.0F}, .discard_depth = true});
     if (s_aa.mode == AA_FXAA && s_aa.scale_pct == 100) {
         nt_postfx_present_fxaa(scene);
     } else {
@@ -428,13 +428,13 @@ static void frame(void) {
 
     const float fb_w = (float)g_nt_window.fb_width;
     const float fb_h = (float)g_nt_window.fb_height;
-    /* A minimized window has no frame to draw. */
-    bool render = nt_app_render_enabled() && g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
+    /* A minimized window has no frame to draw, and a lost context nothing to draw with until the restore. */
+    bool render = nt_app_render_enabled() && g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && !g_nt_gfx.context_lost;
     if (render) {
         declare_ui(fb_w, fb_h);
         aa_apply();
     }
-    /* A loss leaves handles 0, and render target 0 is the window: skip the frame until the restore. */
+    /* A loss inside aa_apply leaves handles 0, and render target 0 is the window. */
     render = render && !g_nt_gfx.context_lost;
     if (render) {
         aa_begin_scene_pass();
