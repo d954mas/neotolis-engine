@@ -555,13 +555,15 @@ static void test_initial_frontend_records_the_window_size_and_the_device(void) {
 }
 
 /* The wipe runs before the frame opens and the restore inside it, so the snapshot
- * shows the lost tables and one CONTEXT operation follows. */
+ * shows the lost tables and the lost context's device, and one CONTEXT operation follows. */
 static void test_restore_is_one_context_operation_after_the_lost_snapshot(void) {
     nt_program_t program = nt_gfx_fake_make_program(NULL, 0);
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    nt_gfx_fake_set_uniform_buffer_offset_alignment(64); /* the context comes back on another device */
     nt_gfx_fake_lose_and_restore_context();
     record_next_frame();
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
+    TEST_ASSERT_EQUAL_UINT32(64, g_nt_gfx.gpu_caps.uniform_buffer_offset_alignment);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
@@ -569,6 +571,7 @@ static void test_restore_is_one_context_operation_after_the_lost_snapshot(void) 
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_EVENT_INITIAL, capture.events[0].kind);
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_INITIAL_FRONTEND, capture.events[0].detail);
     TEST_ASSERT_EQUAL_UINT32(1, capture.events[0].data.frontend.context_lost);
+    TEST_ASSERT_EQUAL_UINT32(256, capture.events[0].data.frontend.ubo_align);
     uint32_t restores = 0;
     bool pipeline_defined = false;
     for (uint32_t i = 0; i < capture.count; i++) {
@@ -579,6 +582,10 @@ static void test_restore_is_one_context_operation_after_the_lost_snapshot(void) 
     TEST_ASSERT_EQUAL_UINT32(1, restores);
     TEST_ASSERT_FALSE(pipeline_defined);
     TEST_ASSERT_EQUAL_UINT32(1, capture.counters.accepted[NT_GFX_OP_CONTEXT]);
+    record_next_frame(); /* a snapshot taken on the restored context names it */
+    const nt_gfx_capture_view_t next = nt_test_capture_open();
+    TEST_ASSERT_EQUAL_UINT32(0, next.events[0].data.frontend.context_lost);
+    TEST_ASSERT_EQUAL_UINT32(64, next.events[0].data.frontend.ubo_align);
 }
 
 /* A failed recreate leaves no context: the engine stays lost for good with one error log. */
@@ -1318,12 +1325,12 @@ static const nt_gfx_event_t *vertex_input_definition(nt_vertex_input_t vi, const
     return NULL;
 }
 
-static void assert_vertex_layout(nt_vertex_input_t vi, nt_buffer_t buffer, const nt_vertex_layout_t *layout) {
+static void assert_vertex_layout(nt_vertex_input_t vi, nt_buffer_t buffer, const nt_vertex_layout_t *layout, nt_gfx_result_t result) {
     const nt_gfx_event_t *attrs = NULL;
     uint32_t attr_count = 0;
     const nt_gfx_event_t *definition = vertex_input_definition(vi, &attrs, &attr_count);
     TEST_ASSERT_NOT_NULL(definition);
-    TEST_ASSERT_EQUAL_UINT32(NT_GFX_RESULT_NONE, definition->result);
+    TEST_ASSERT_EQUAL_UINT32(result, definition->result);
     TEST_ASSERT_EQUAL_UINT32(layout->attr_count, attr_count);
     for (uint32_t a = 0; a < attr_count; a++) {
         TEST_ASSERT_EQUAL_UINT32(buffer.id, attrs[a].data.attribute.buffer);
@@ -1347,7 +1354,7 @@ static void replay_next_frame(void) {
 }
 
 /* A vertex input's layout follows its definition at its create and in a replay frame's snapshot; a trace frame's
- * snapshot leaves it out and says so with UNKNOWN. A reused slot shows the layout of the object that holds it now. */
+ * snapshot leaves it out, so its definitions say UNKNOWN. A reused slot shows the layout of the object that holds it now. */
 static void test_vertex_layouts_follow_creates_and_replay_snapshots(void) {
     const nt_buffer_t buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = 64});
     nt_vertex_layout_t layout = {.attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 3, .offset = 0}, {.location = 2, .type = NT_VERTEX_UINT8, .count = 4, .normalized = true, .offset = 12}},
@@ -1357,8 +1364,8 @@ static void test_vertex_layouts_follow_creates_and_replay_snapshots(void) {
     record_next_frame();
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.vertex_buffer = buffer, .layout = layout});
     const nt_vertex_input_t bare = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0}); /* attribute-less: a layout with no attributes */
-    assert_vertex_layout(vi, buffer, &layout);
-    assert_vertex_layout(bare, (nt_buffer_t){0}, &none);
+    assert_vertex_layout(vi, buffer, &layout, NT_GFX_RESULT_UNKNOWN);
+    assert_vertex_layout(bare, (nt_buffer_t){0}, &none, NT_GFX_RESULT_UNKNOWN);
 
     record_next_frame(); /* a trace frame's snapshot */
     const nt_gfx_event_t *attrs = NULL;
@@ -1370,18 +1377,19 @@ static void test_vertex_layouts_follow_creates_and_replay_snapshots(void) {
     TEST_ASSERT_EQUAL_UINT32(buffer.id, inherited->data.vertex_input.vertex_buffer);
 
     replay_next_frame();
-    assert_vertex_layout(vi, buffer, &layout);
-    assert_vertex_layout(bare, (nt_buffer_t){0}, &none);
+    assert_vertex_layout(vi, buffer, &layout, NT_GFX_RESULT_NONE);
+    assert_vertex_layout(bare, (nt_buffer_t){0}, &none, NT_GFX_RESULT_NONE);
 
     /* Consecutive handles of one slot, one field changed. */
     nt_gfx_destroy_vertex_input(vi);
     layout.attrs[1].normalized = false;
     const nt_vertex_input_t next = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.vertex_buffer = buffer, .layout = layout});
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(vi.id), nt_pool_slot_index(next.id));
+    assert_vertex_layout(next, buffer, &layout, NT_GFX_RESULT_NONE); /* a create in a replay frame */
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     replay_next_frame();
-    assert_vertex_layout(next, buffer, &layout);
+    assert_vertex_layout(next, buffer, &layout, NT_GFX_RESULT_NONE);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
 }

@@ -1400,10 +1400,11 @@ Every other record has no data fields. A husk's definition carries `slot` or
 frontend retains no shader stage, so that field is absent,
 not zero. A program definition carries `UNKNOWN` unless it references both stage
 sources: in a trace frame, when the payload ran out, and for a husk. A vertex-input
-definition is followed by `DEFINITION/ATTRIBUTE` records for its
-per-vertex attributes (divisor 0, naming the vertex buffer handle) at its create and in a
-replay frame's snapshot; an attribute-less input has none. A trace frame's snapshot leaves
-the layout out, and the definition carries `UNKNOWN`: layouts cost records per object, like
+definition carries `UNKNOWN` in a trace frame: only a replay frame holds every layout.
+`DEFINITION/ATTRIBUTE` records for its per-vertex attributes (divisor 0, naming the vertex
+buffer handle) follow the definition at its create, in either frame, and in a replay
+frame's snapshot; an attribute-less input has none. A trace frame's snapshot leaves
+the layout out: layouts cost records per object, like
 program sources cost payload. Capture builds with `capture_capacity` keep each vertex
 input's layout by slot for the snapshot. An instance
 layout (`NT_GFX_OBJECT_INSTANCE_LAYOUT`) is defined at registration and in the
@@ -1447,8 +1448,11 @@ ends `CACHE` matches this state or one set earlier in the frame. A layout a
 document leaves out is explicitly unknown. Capture
 never adds a GL-state mirror of its own or queries GL to reconstruct state.
 
-The two `INITIAL/STATE` records also name what the frame runs on, so a reader can tell
-whether another device and window reproduce it. The FRONTEND record repeats the uniform
+The two `INITIAL/STATE` records also name the device and window the frame starts on, so a reader can tell
+whether another device and window reproduce it. A snapshot taken while `context_lost` is set
+names the last live context, with zero and empty values when none lived. The frame that
+restores the context therefore runs on a device its snapshot does not name; the next
+frame's snapshot names it. The FRONTEND record repeats the uniform
 offset alignment, which shapes every uniform offset of the frame, and the device
 identity strings. The BACKEND record names the window's alpha bits, depth bits and
 sample count, and the game uniform block names by binding slot. The window format is a

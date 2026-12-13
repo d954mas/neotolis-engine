@@ -1023,12 +1023,11 @@ static void test_a_window_pass_end_reads_color_then_depth(void) {
     const struct {
         nt_gfx_points_t points;
         uint32_t width, height, capacity, pass_end_records, status, bytes;
-        const char *line; /* how the depth record's line ends */
     } k_cases[] = {
-        {NT_GFX_POINTS_EVERY_PASS, 3, 2, sizeof(s_payload), 1, NT_GFX_CONTENT_CAPTURED, 24, " status=1 depth=1\n"},
-        {NT_GFX_POINTS_EVERY_PASS, 0, 0, sizeof(s_payload), 1, NT_GFX_CONTENT_CAPTURED, 0, " status=1 depth=1\n"},
-        {NT_GFX_POINTS_EVERY_PASS, 3, 2, 96, 1, NT_GFX_CONTENT_BUDGET, 0, " status=4 depth=1\n"}, /* room for the color and its index entry, not for the depth */
-        {NT_GFX_POINTS_STREAM_START, 3, 2, sizeof(s_payload), 0, 0, 0, NULL},
+        {NT_GFX_POINTS_EVERY_PASS, 3, 2, sizeof(s_payload), 1, NT_GFX_CONTENT_CAPTURED, 24},
+        {NT_GFX_POINTS_EVERY_PASS, 0, 0, sizeof(s_payload), 1, NT_GFX_CONTENT_CAPTURED, 0},
+        {NT_GFX_POINTS_EVERY_PASS, 3, 2, 96, 1, NT_GFX_CONTENT_BUDGET, 0}, /* room for the color and its index entry, not for the depth */
+        {NT_GFX_POINTS_STREAM_START, 3, 2, sizeof(s_payload), 0, 0, 0},
     };
     for (uint32_t c = 0; c < sizeof(k_cases) / sizeof(k_cases[0]); c++) {
         nt_gfx_capture_replay_begin(s_payload, k_cases[c].capacity, k_cases[c].points);
@@ -1058,8 +1057,10 @@ static void test_a_window_pass_end_reads_color_then_depth(void) {
             memcpy(&texel, s_payload + depth->data.content.payload.offset + ((size_t)i * 4U), sizeof(texel));
             TEST_ASSERT_EQUAL_HEX32(((i / k_cases[c].width) << 16) | (i % k_cases[c].width), texel);
         }
+        char line[32]; /* how the depth record's line ends */
+        (void)snprintf(line, sizeof(line), " status=%u depth=1\n", (unsigned)k_cases[c].status);
         char *text = format_all(&view);
-        TEST_ASSERT_NOT_NULL(strstr(text, k_cases[c].line));
+        TEST_ASSERT_NOT_NULL(strstr(text, line));
         free(text);
     }
 }
