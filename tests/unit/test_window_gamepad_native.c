@@ -196,8 +196,8 @@ static void test_glfw_partial_vs_complete_mapping_live(void) {
     const char *gp_name = glfwGetGamepadName(active_jid);
     printf("[gamepad-live] jid=%d name=\"%s\" guid=%s vid=0x%04x pid=0x%04x\n", active_jid, gp_name != NULL ? gp_name : "", guid, s_pad_vid[active_jid], s_pad_pid[active_jid]);
 
-    /* Minimal partial mapping (no triggers, no axes): works on digital-only pads and must read exact 0.0F. */
-    apply_live_mapping(active_jid, guid, "Partial Trigger Test", "a:b0,");
+    /* Empty partial mapping (no triggers, buttons, or axes): unmapped triggers must read exact 0.0F. */
+    apply_live_mapping(active_jid, guid, "Partial Trigger Test", "");
     GLFWgamepadstate st = {0};
     TEST_ASSERT_TRUE(glfwGetGamepadState(active_jid, &st));
     assert_exact_f32(-1.0F, st.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER]);
@@ -213,7 +213,7 @@ static void test_glfw_partial_vs_complete_mapping_live(void) {
     int axis_count = 0;
     (void)glfwGetJoystickAxes(active_jid, &axis_count);
     if (axis_count > 0) {
-        apply_live_mapping(active_jid, guid, "Complementary Trigger Test", "a:b0,lefttrigger:a0,righttrigger:a0~,");
+        apply_live_mapping(active_jid, guid, "Complementary Trigger Test", "lefttrigger:a0,righttrigger:a0~,");
         nt_window_poll();
         nt_input_poll();
         const float lt = g_nt_input.gamepads[0].axes[NT_GAMEPAD_LEFT_TRIGGER];

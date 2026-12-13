@@ -432,10 +432,11 @@ GLFWbool _glfwPollJoystickLinux(_GLFWjoystick* js, int mode)
                 _glfw.linjs.dropped = GLFW_TRUE;
             else if (e.code == SYN_REPORT)
             {
+                // NEOTOLIS PATCH: resync button state only after SYN_DROPPED (not every normal packet).
+                if (_glfw.linjs.dropped)
+                    pollKeyState(js);
                 _glfw.linjs.dropped = GLFW_FALSE;
                 pollAbsState(js);
-                // NEOTOLIS PATCH: resync button state alongside axes after SYN_DROPPED.
-                pollKeyState(js);
             }
         }
 
