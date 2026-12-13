@@ -19,7 +19,7 @@
 #include "math/nt_math.h"
 #include "memory/nt_mem_scratch.h"
 #include "nt_pack_format.h"
-#include "postfx/nt_postfx_fxaa.h"
+#include "postfx/nt_postfx_present.h"
 #include "render/nt_render_defs.h"
 #include "renderers/nt_shape_renderer.h"
 #include "renderers/nt_sprite_renderer.h"
@@ -53,20 +53,6 @@
 /* Frame storage budget of the sprite, text and shape geometry (the shapes take under 1 KB). */
 #define AA_SHOWCASE_VERTEX_BYTES (64U * 1024U)
 #define AA_SHOWCASE_INDEX_BYTES (32U * 1024U)
-
-/* Attribute-less fullscreen triangle: vertices 0, 1, 2 cover uv (0,0), (2,0), (0,2). */
-static const char *s_present_vs_src = "precision highp float;\n"
-                                      "out highp vec2 v_uv;\n"
-                                      "void main() {\n"
-                                      "    v_uv = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
-                                      "    gl_Position = vec4(v_uv * 2.0 - 1.0, 0.0, 1.0);\n"
-                                      "}\n";
-
-static const char *s_present_fs_src = "precision mediump float;\n"
-                                      "uniform mediump sampler2D u_scene;\n"
-                                      "in highp vec2 v_uv;\n"
-                                      "out vec4 frag_color;\n"
-                                      "void main() { frag_color = texture(u_scene, v_uv); }\n";
 
 #define UI_ARENA_SIZE ((size_t)2U * 1024U * 1024U)
 #define SCRATCH_ARENA_SIZE ((size_t)128U * 1024U)
@@ -113,63 +99,28 @@ static const nt_ui_label_style_t s_value_style = {
     .color = NT_RGBA8(166, 177, 194, 255),
 };
 
-// #region present
-/* Draws a single-sampled scene texture over the window when no FXAA draw does it. */
-static struct {
-    nt_shader_t vs;
-    nt_shader_t fs;
-    nt_program_t program;
-    nt_pipeline_t pipeline;
-    nt_vertex_input_t vertex_input;
-    nt_hash32_t u_scene;
-} s_present;
-
-static void destroy_present(void) {
-    nt_gfx_destroy_vertex_input(s_present.vertex_input);
-    nt_gfx_destroy_program(s_present.program);
-    nt_gfx_destroy_shader(s_present.fs);
-    nt_gfx_destroy_shader(s_present.vs);
-}
-
-/* Straight line: a loss met on the way latches in gfx, and the next restore makes everything again. */
-static void make_present(void) {
-    s_present.vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_present_vs_src, .label = "aa_present_vs"});
-    s_present.fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_present_fs_src, .label = "aa_present_fs"});
-    s_present.program = nt_gfx_make_program(s_present.vs, s_present.fs, "aa_showcase/present");
-    s_present.pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_present.program});
-    s_present.vertex_input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.label = "aa_present_vi"});
-    s_present.u_scene = nt_hash32_str("u_scene");
-}
-
-static void draw_present(nt_texture_t scene) {
-    /* The program links over the next frames, at startup and after a restore. */
-    if (!nt_gfx_program_ready(s_present.program)) {
-        return;
-    }
-    nt_gfx_bind_pipeline(s_present.pipeline);
-    nt_gfx_bind_vertex_input(s_present.vertex_input);
-    const nt_gfx_texture_binding_t binding = {.name = s_present.u_scene, .texture = scene, .sampler = NT_SAMPLER_DEFAULT};
-    nt_gfx_apply_texture_bindings(&binding, 1);
-    nt_gfx_draw(0, 3);
-}
-// #endregion
-
 // #region anti-aliasing
 /* The recipe a game copies: the player picks one mode, the scene renders at a render scale into
- * targets the game owns, and the window presents one single-sampled texture. The chapter
- * docs/spec/render/anti-aliasing.md explains each step. */
+ * targets the game owns, and the window presents one single-sampled texture; Off at 100 % renders
+ * straight into the window. The chapter docs/spec/render/anti-aliasing.md explains each step. */
 typedef enum { AA_OFF, AA_FXAA, AA_MSAA } aa_mode_t;
 
 static struct {
     aa_mode_t mode;
     uint8_t samples;           /* AA_MSAA: a bit of gpu_caps.sample_counts */
     uint32_t scale_pct;        /* render scale, 50..100 */
-    uint16_t width, height;    /* of the targets below; 0 when there are none */
+    uint16_t width, height;    /* of the targets below */
     nt_texture_t color, depth; /* the scene; multisampled under MSAA */
     nt_render_target_t scene;
     nt_texture_t post_color; /* MSAA: the resolve; FXAA below 100 %: the FXAA result */
     nt_render_target_t post;
 } s_aa = {.mode = AA_OFF, .scale_pct = 100};
+
+/* Nothing samples the scene, so it needs no target of its own. */
+static bool aa_direct(void) { return s_aa.mode == AA_OFF && s_aa.scale_pct == 100; }
+
+/* Rounded to the nearest pixel, so a 1-pixel window at 50 % still gets one. */
+static uint16_t aa_scaled(uint32_t window_size) { return (uint16_t)(((window_size * s_aa.scale_pct) + 50U) / 100U); }
 
 /* Destroying the textures destroys the targets that borrow them. */
 static void aa_destroy_targets(void) {
@@ -181,12 +132,10 @@ static void aa_destroy_targets(void) {
     s_aa.post_color = (nt_texture_t){0};
     s_aa.scene = NT_RENDER_TARGET_INVALID;
     s_aa.post = NT_RENDER_TARGET_INVALID;
-    s_aa.width = 0;
-    s_aa.height = 0;
 }
 
-/* Multisampled storage is never sampled, so it keeps the default filters; a single-sampled color is read
- * LINEAR (FXAA taps between texels, the upscale). */
+/* Only single-sampled color is sampled (LINEAR: FXAA taps between texels, the upscale); depth and
+ * multisampled storage keep NEAREST, the default that multisampled textures require. */
 static nt_texture_t aa_texture(uint16_t width, uint16_t height, nt_texture_format_t format, uint8_t samples, const char *label) {
     const nt_texture_filter_t filter = (samples == 1 && format == NT_TEXTURE_FORMAT_RGBA8) ? NT_FILTER_LINEAR : NT_FILTER_NEAREST;
     return nt_gfx_make_texture(&(nt_texture_desc_t){.width = width, .height = height, .format = format, .min_filter = filter, .mag_filter = filter, .samples = samples, .label = label});
@@ -224,9 +173,11 @@ static void aa_apply(void) {
     if (s_aa.mode == AA_MSAA && (nt_gfx_gpu_caps()->sample_counts & s_aa.samples) == 0) {
         aa_choose(AA_OFF, 0, s_aa.scale_pct);
     }
-    /* Rounded to the nearest pixel, so a 1-pixel window at 50 % still gets one. */
-    const uint16_t width = (uint16_t)(((g_nt_window.fb_width * s_aa.scale_pct) + 50U) / 100U);
-    const uint16_t height = (uint16_t)(((g_nt_window.fb_height * s_aa.scale_pct) + 50U) / 100U);
+    if (aa_direct()) {
+        return;
+    }
+    const uint16_t width = aa_scaled(g_nt_window.fb_width);
+    const uint16_t height = aa_scaled(g_nt_window.fb_height);
     if (width == s_aa.width && height == s_aa.height && nt_gfx_render_target_valid(s_aa.scene)) {
         return;
     }
@@ -239,39 +190,38 @@ static void aa_apply(void) {
  * resolve inside the render pass, so the image never leaves tile memory. Depth is not read later. */
 static void aa_begin_scene_pass(void) {
     const bool msaa = s_aa.mode == AA_MSAA;
+    const bool direct = aa_direct();
     nt_gfx_begin_pass(&(nt_pass_desc_t){
-        .target = s_aa.scene,
+        .target = direct ? NT_RENDER_TARGET_INVALID : s_aa.scene,
         .clear_color = {0.02F, 0.025F, 0.035F, 1.0F},
         .clear_depth = 1.0F,
         .discard_color = msaa,
-        .discard_depth = true,
+        .discard_depth = !direct,
         .resolve_target = msaa ? s_aa.post : NT_RENDER_TARGET_INVALID,
     });
 }
 
-/* After the scene pass: the single-sampled texture the window presents. Below 100 % FXAA runs at render
- * resolution into the post target, so it treats each scene texel once and the upscale stays bilinear. */
-static nt_texture_t aa_finish_scene(void) {
-    if (s_aa.mode == AA_MSAA) {
-        return s_aa.post_color;
-    }
-    if (s_aa.mode == AA_OFF || s_aa.scale_pct == 100) {
-        return s_aa.color;
-    }
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_aa.post});
-    const bool drawn = nt_postfx_fxaa_draw(s_aa.color);
-    nt_gfx_end_pass();
-    /* Until the FXAA program links (startup, restore) the plain scene is presented. */
-    return drawn ? s_aa.post_color : s_aa.color;
-}
-
-/* Inside the window pass: draws the frame over the whole window. FXAA at 100 % runs in this draw, so it
- * costs no target and no copy. */
-static void aa_present(nt_texture_t frame_color) {
-    if (s_aa.mode == AA_FXAA && s_aa.scale_pct == 100 && nt_postfx_fxaa_draw(frame_color)) {
+/* Ends the scene pass and leaves the window pass open with the scene drawn over it, for the overlays and
+ * the UI. Below 100 % FXAA runs at render resolution into the post target, so it treats each scene texel
+ * once and the upscale stays bilinear; at 100 % it runs in the window pass, with no target and no copy. */
+static void aa_present(void) {
+    if (aa_direct()) {
         return;
     }
-    draw_present(frame_color);
+    nt_gfx_end_pass();
+    nt_texture_t scene = s_aa.mode == AA_MSAA ? s_aa.post_color : s_aa.color;
+    if (s_aa.mode == AA_FXAA && s_aa.scale_pct < 100) {
+        nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_aa.post});
+        nt_postfx_present_fxaa(scene);
+        nt_gfx_end_pass();
+        scene = s_aa.post_color;
+    }
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.0F, 0.0F, 0.0F, 1.0F}});
+    if (s_aa.mode == AA_FXAA && s_aa.scale_pct == 100) {
+        nt_postfx_present_fxaa(scene);
+    } else {
+        nt_postfx_present_copy(scene);
+    }
 }
 // #endregion
 
@@ -365,7 +315,7 @@ static void declare_scale_slider(void) {
         .layout = {.sizing = {CLAY_SIZING_FIXED(324), CLAY_SIZING_FIXED(34)}},
     };
     char value_text[32];
-    (void)snprintf(value_text, sizeof value_text, "%u %%  %ux%u", (unsigned)s_aa.scale_pct, (unsigned)s_aa.width, (unsigned)s_aa.height);
+    (void)snprintf(value_text, sizeof value_text, "%u %%  %ux%u", (unsigned)s_aa.scale_pct, (unsigned)aa_scaled(g_nt_window.fb_width), (unsigned)aa_scaled(g_nt_window.fb_height));
 
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(340), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 6}}) {
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
@@ -430,7 +380,7 @@ static void draw_scene_contents(void) {
     mat4 proj;
     mat4 vp;
     glm_lookat((vec3){0.0F, 2.2F, 5.2F}, (vec3){0.0F, 0.65F, 0.0F}, (vec3){0.0F, 1.0F, 0.0F}, view);
-    glm_perspective(glm_rad(55.0F), (float)s_aa.width / (float)s_aa.height, 0.1F, 20.0F, proj);
+    glm_perspective(glm_rad(55.0F), (float)g_nt_window.fb_width / (float)g_nt_window.fb_height, 0.1F, 20.0F, proj);
     glm_mat4_mul(proj, view, vp);
     nt_shape_renderer_set_vp((float *)vp);
     nt_shape_renderer_set_depth(true);
@@ -456,9 +406,7 @@ static void frame(void) {
         /* Materials keep their handles and draw again once their programs relink; aa_apply remakes the
          * targets the loss freed. */
         nt_shape_renderer_restore_gpu();
-        nt_postfx_fxaa_restore_gpu();
-        destroy_present();
-        make_present();
+        nt_postfx_present_restore_gpu();
         nt_resource_invalidate(NT_ASSET_TEXTURE);
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
@@ -491,10 +439,7 @@ static void frame(void) {
     if (render) {
         aa_begin_scene_pass();
         draw_scene_contents();
-        nt_gfx_end_pass();
-        const nt_texture_t presented = aa_finish_scene();
-        nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.0F, 0.0F, 0.0F, 1.0F}});
-        aa_present(presented);
+        aa_present();
         draw_ui(fb_w, fb_h);
         nt_gfx_end_pass();
     }
@@ -592,8 +537,7 @@ int main(void) {
 #endif
 
     nt_shape_renderer_init();
-    nt_postfx_fxaa_init();
-    make_present();
+    nt_postfx_present_init();
 
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();
@@ -607,7 +551,6 @@ int main(void) {
     nt_devapi_shutdown();
 #endif
     aa_destroy_targets();
-    destroy_present();
     nt_ui_destroy_context(s_ui_ctx);
     nt_ui_module_shutdown();
     nt_text_renderer_shutdown();
@@ -623,7 +566,7 @@ int main(void) {
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
-    nt_postfx_fxaa_shutdown();
+    nt_postfx_present_shutdown();
     nt_shape_renderer_shutdown();
     nt_gfx_shutdown();
     nt_input_shutdown();

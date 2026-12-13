@@ -1,7 +1,7 @@
 # aa_showcase
 
 The reference anti-aliasing recipe a game copies (region `anti-aliasing` in `main.c`): one player choice
-Off / FXAA / MSAA N, a render scale, game-owned scene targets and a context-loss restore. The contract
+Off / FXAA / MSAA N, a render scale, game-owned scene targets (none for Off at 100 %) and a context-loss restore. The contract
 and each frame step are in [docs/spec/render/anti-aliasing.md](../../docs/spec/render/anti-aliasing.md).
 The scene is still, so the modes compare frame to frame.
 

@@ -1,18 +1,23 @@
-#include "postfx/nt_postfx_fxaa.h"
+#include "postfx/nt_postfx_present.h"
 
 #include "core/nt_assert.h"
 
 #include <string.h>
 
 /* Attribute-less fullscreen triangle: vertices 0, 1, 2 cover uv (0,0), (2,0), (0,2). */
-static const char *s_fxaa_vs_src = "precision highp float;\n"
-                                   "out highp vec2 v_uv;\n"
-                                   "void main() {\n"
-                                   "    v_uv = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
-                                   "    gl_Position = vec4(v_uv * 2.0 - 1.0, 0.0, 1.0);\n"
-                                   "}\n";
+static const char *s_vs_src = "out highp vec2 v_uv;\n"
+                              "void main() {\n"
+                              "    v_uv = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
+                              "    gl_Position = vec4(v_uv * 2.0 - 1.0, 0.0, 1.0);\n"
+                              "}\n";
 
-/* FXAA 3.11 quality (search steps of preset 12) on display-encoded color.
+static const char *s_copy_fs_src = "precision mediump float;\n"
+                                   "uniform mediump sampler2D u_source;\n"
+                                   "in highp vec2 v_uv;\n"
+                                   "out vec4 frag_color;\n"
+                                   "void main() { frag_color = texture(u_source, v_uv); }\n";
+
+/* FXAA 3.11 quality, preset 12, on display-encoded color.
  * highp UV math: search distances are differences of nearby UVs, which fp16 loses past ~1024 texels.
  * textureLod, not texture: taps sit in non-uniform control flow, where implicit derivatives are undefined.
  * The 3x3 neighbours use constant texel offsets, which the texture instruction carries for free. */
@@ -27,7 +32,6 @@ static const char *s_fxaa_fs_src = "precision highp float;\n"
                                    "float luma(vec4 c) { return dot(c.rgb, vec3(0.299, 0.587, 0.114)); }\n"
                                    "#define LUMA_AT(x, y) luma(textureLodOffset(u_source, v_uv, 0.0, ivec2(x, y)))\n"
                                    "void main() {\n"
-                                   "    vec2 texel = 1.0 / vec2(textureSize(u_source, 0));\n"
                                    "    vec4 center = tap(v_uv);\n"
                                    "    float l_m = luma(center);\n"
                                    "    float l_n = LUMA_AT(0, 1);\n"
@@ -41,6 +45,7 @@ static const char *s_fxaa_fs_src = "precision highp float;\n"
                                    "        frag_color = center;\n"
                                    "        return;\n"
                                    "    }\n"
+                                   "    vec2 texel = 1.0 / vec2(textureSize(u_source, 0));\n"
                                    "    float l_nw = LUMA_AT(-1, 1);\n"
                                    "    float l_ne = LUMA_AT(1, 1);\n"
                                    "    float l_sw = LUMA_AT(-1, -1);\n"
@@ -72,15 +77,14 @@ static const char *s_fxaa_fs_src = "precision highp float;\n"
                                    "    vec2 uv_edge = v_uv;\n"
                                    "    if (horizontal) { uv_edge.y += 0.5 * step_len; } else { uv_edge.x += 0.5 * step_len; }\n"
                                    "    vec2 along = horizontal ? vec2(texel.x, 0.0) : vec2(0.0, texel.y);\n"
-                                   "    const float steps[5] = float[5](1.0, 1.5, 2.0, 4.0, 12.0);\n"
-                                   "    vec2 uv_a = uv_edge - along;\n"
-                                   "    vec2 uv_b = uv_edge + along;\n"
-                                   "    float end_a = luma(tap(uv_a)) - l_local;\n"
-                                   "    float end_b = luma(tap(uv_b)) - l_local;\n"
-                                   "    bool done_a = abs(end_a) >= grad_scaled;\n"
-                                   "    bool done_b = abs(end_b) >= grad_scaled;\n"
-                                   "    for (int i = 1; i < 5; i++) {\n"
-                                   "        if (done_a && done_b) { break; }\n"
+                                   "    const float steps[4] = float[4](1.0, 1.5, 2.0, 4.0);\n"
+                                   "    vec2 uv_a = uv_edge;\n"
+                                   "    vec2 uv_b = uv_edge;\n"
+                                   "    float end_a = 0.0;\n"
+                                   "    float end_b = 0.0;\n"
+                                   "    bool done_a = false;\n"
+                                   "    bool done_b = false;\n"
+                                   "    for (int i = 0; i < 4; i++) {\n"
                                    "        if (!done_a) {\n"
                                    "            uv_a -= along * steps[i];\n"
                                    "            end_a = luma(tap(uv_a)) - l_local;\n"
@@ -92,6 +96,9 @@ static const char *s_fxaa_fs_src = "precision highp float;\n"
                                    "            done_b = abs(end_b) >= grad_scaled;\n"
                                    "        }\n"
                                    "    }\n"
+                                   /* Preset 12 takes its last step of 12 texels without a tap: the edge is assumed to go on. */
+                                   "    if (!done_a) { uv_a -= along * 12.0; }\n"
+                                   "    if (!done_b) { uv_b += along * 12.0; }\n"
                                    "    float dist_a = horizontal ? (v_uv.x - uv_a.x) : (v_uv.y - uv_a.y);\n"
                                    "    float dist_b = horizontal ? (uv_b.x - v_uv.x) : (uv_b.y - v_uv.y);\n"
                                    "    bool nearer_a = dist_a < dist_b;\n"
@@ -109,71 +116,86 @@ static const char *s_fxaa_fs_src = "precision highp float;\n"
                                    "}\n";
 
 static struct {
-    nt_shader_t vs;
-    nt_shader_t fs;
-    nt_program_t program;
-    nt_pipeline_t pipeline;
+    nt_program_t copy;
+    nt_program_t fxaa;
+    nt_pipeline_t copy_pipeline;
+    nt_pipeline_t fxaa_pipeline;
     nt_vertex_input_t vertex_input;
     nt_sampler_t sampler;
     nt_hash32_t u_source;
     bool initialized;
-} s_fxaa;
+} s_present;
 
 static void destroy_gpu_resources(void) {
-    nt_gfx_destroy_vertex_input(s_fxaa.vertex_input);
-    nt_gfx_destroy_program(s_fxaa.program);
-    nt_gfx_destroy_shader(s_fxaa.fs);
-    nt_gfx_destroy_shader(s_fxaa.vs);
+    nt_gfx_destroy_vertex_input(s_present.vertex_input);
+    nt_gfx_destroy_program(s_present.copy);
+    nt_gfx_destroy_program(s_present.fxaa);
 }
 
 /* Straight line: a loss met on the way latches in gfx, and every later create returns 0. */
 static void make_gpu_resources(void) {
-    /* The taps sit between texels on purpose (edge search, final blend), so the sampler is LINEAR. */
-    s_fxaa.sampler = nt_gfx_make_sampler(
-        &(nt_sampler_desc_t){.min_filter = NT_FILTER_LINEAR, .mag_filter = NT_FILTER_LINEAR, .wrap_u = NT_WRAP_CLAMP_TO_EDGE, .wrap_v = NT_WRAP_CLAMP_TO_EDGE, .label = "postfx_fxaa_sampler"});
-    s_fxaa.vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_fxaa_vs_src, .label = "postfx_fxaa_vs"});
-    s_fxaa.fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fxaa_fs_src, .label = "postfx_fxaa_fs"});
-    s_fxaa.program = nt_gfx_make_program(s_fxaa.vs, s_fxaa.fs, "postfx/fxaa");
-    s_fxaa.pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_fxaa.program});
-    s_fxaa.vertex_input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.label = "postfx_fxaa_vi"});
+    /* The FXAA taps sit between texels on purpose (edge search, final blend), and a copy may stretch. */
+    s_present.sampler = nt_gfx_make_sampler(
+        &(nt_sampler_desc_t){.min_filter = NT_FILTER_LINEAR, .mag_filter = NT_FILTER_LINEAR, .wrap_u = NT_WRAP_CLAMP_TO_EDGE, .wrap_v = NT_WRAP_CLAMP_TO_EDGE, .label = "postfx_present_sampler"});
+    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src, .label = "postfx_present_vs"});
+    nt_shader_t copy_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_copy_fs_src, .label = "postfx_copy_fs"});
+    nt_shader_t fxaa_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fxaa_fs_src, .label = "postfx_fxaa_fs"});
+    s_present.copy = nt_gfx_make_program(vs, copy_fs, "postfx/copy");
+    s_present.fxaa = nt_gfx_make_program(vs, fxaa_fs, "postfx/fxaa");
+    /* A pending link holds its stages. */
+    nt_gfx_destroy_shader(vs);
+    nt_gfx_destroy_shader(copy_fs);
+    nt_gfx_destroy_shader(fxaa_fs);
+    s_present.copy_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_present.copy});
+    s_present.fxaa_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_present.fxaa});
+    s_present.vertex_input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.label = "postfx_present_vi"});
 }
 
-void nt_postfx_fxaa_init(void) {
-    NT_ASSERT(!s_fxaa.initialized && "nt_postfx_fxaa_init: already initialized");
-    s_fxaa.u_source = nt_hash32_str("u_source");
+void nt_postfx_present_init(void) {
+    NT_ASSERT(!s_present.initialized && "nt_postfx_present_init: already initialized");
+    s_present.u_source = nt_hash32_str("u_source");
     make_gpu_resources();
-    s_fxaa.initialized = true;
+    s_present.initialized = true;
 }
 
-void nt_postfx_fxaa_shutdown(void) {
+void nt_postfx_present_shutdown(void) {
     destroy_gpu_resources();
-    memset(&s_fxaa, 0, sizeof(s_fxaa));
+    memset(&s_present, 0, sizeof(s_present));
 }
 
-void nt_postfx_fxaa_restore_gpu(void) {
+void nt_postfx_present_restore_gpu(void) {
     /* Games may include inactive modules in their recovery sequence. */
-    if (!s_fxaa.initialized) {
+    if (!s_present.initialized) {
         return;
     }
     destroy_gpu_resources();
     make_gpu_resources();
 }
 
-bool nt_postfx_fxaa_draw(nt_texture_t source) {
-    NT_ASSERT(s_fxaa.initialized && "nt_postfx_fxaa_draw: module is not initialized");
+static void draw(nt_program_t program, nt_pipeline_t pipeline, nt_texture_t source) {
+    NT_ASSERT(s_present.initialized && "nt_postfx_present: module is not initialized");
     /* A lost context leaves this module's and the caller's GPU objects unusable; nothing would draw. */
     if (g_nt_gfx.context_lost) {
-        return false;
+        return;
     }
-    NT_ASSERT(nt_gfx_texture_ready(source) && "nt_postfx_fxaa_draw: source texture is not ready");
-    NT_ASSERT(nt_texture_format_is_sampled_color(nt_gfx_texture_format(source)) && "nt_postfx_fxaa_draw: source must use a sampler2D color format");
-    if (!nt_gfx_program_ready(s_fxaa.program)) {
-        return false;
+    NT_ASSERT(nt_gfx_texture_ready(source) && "nt_postfx_present: source texture is not ready");
+    NT_ASSERT(nt_texture_format_is_sampled_color(nt_gfx_texture_format(source)) && "nt_postfx_present: source must use a sampler2D color format");
+    if (!nt_gfx_program_ready(program)) {
+        return;
     }
-    nt_gfx_bind_pipeline(s_fxaa.pipeline);
-    nt_gfx_bind_vertex_input(s_fxaa.vertex_input);
-    const nt_gfx_texture_binding_t binding = {.name = s_fxaa.u_source, .texture = source, .sampler = s_fxaa.sampler};
+    nt_gfx_bind_pipeline(pipeline);
+    nt_gfx_bind_vertex_input(s_present.vertex_input);
+    const nt_gfx_texture_binding_t binding = {.name = s_present.u_source, .texture = source, .sampler = s_present.sampler};
     nt_gfx_apply_texture_bindings(&binding, 1);
     nt_gfx_draw(0, 3);
-    return true;
+}
+
+void nt_postfx_present_copy(nt_texture_t source) { draw(s_present.copy, s_present.copy_pipeline, source); }
+
+void nt_postfx_present_fxaa(nt_texture_t source) {
+    if (nt_gfx_program_ready(s_present.fxaa)) {
+        draw(s_present.fxaa, s_present.fxaa_pipeline, source);
+    } else {
+        draw(s_present.copy, s_present.copy_pipeline, source);
+    }
 }

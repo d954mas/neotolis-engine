@@ -138,7 +138,7 @@ reference compiled solely into `test_meshwire_diff`.
 
 Fixed helper modules may sit above a swappable interface without selecting its
 implementation. `engine/postfx` is optional and holds two helpers,
-`nt_postfx_blur` and `nt_postfx_fxaa` ([Anti-aliasing](../render/anti-aliasing.md)), one
+`nt_postfx_blur` and `nt_postfx_present` (copy and FXAA, [Anti-aliasing](../render/anti-aliasing.md)), one
 target each. Each links `nt_gfx_interface`; each executable or test still
 selects the concrete gfx implementation (`nt_gfx` or `nt_gfx_stub`) at the link
 layer.

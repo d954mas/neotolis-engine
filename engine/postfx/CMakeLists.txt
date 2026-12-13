@@ -7,8 +7,8 @@ if(NOT WIN32)
     target_link_libraries(nt_postfx_blur PUBLIC m)
 endif()
 
-nt_add_module(nt_postfx_fxaa LOG_DOMAIN "postfx_fxaa"
-    nt_postfx_fxaa.c
-    nt_postfx_fxaa.h
+nt_add_module(nt_postfx_present LOG_DOMAIN "postfx_present"
+    nt_postfx_present.c
+    nt_postfx_present.h
 )
-target_link_libraries(nt_postfx_fxaa PUBLIC nt_core nt_gfx_interface)
+target_link_libraries(nt_postfx_present PUBLIC nt_core nt_gfx_interface)

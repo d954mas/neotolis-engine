@@ -12,7 +12,7 @@ if(NT_DEVAPI_ENABLED)
     endif()
 endif()
 target_link_libraries(aa_showcase PRIVATE
-    nt_core nt_app nt_input nt_window nt_math nt_log nt_shape_renderer nt_material nt_postfx_fxaa
+    nt_core nt_app nt_input nt_window nt_math nt_log nt_shape_renderer nt_material nt_postfx_present
     nt_resource nt_atlas nt_hash nt_memory nt_sprite_renderer nt_text_renderer nt_font nt_ui
     nt_render nt_shared
 )
