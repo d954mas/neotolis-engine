@@ -235,6 +235,7 @@ static struct {
     const char **labels[NT_GFX_OBJECT_RENDER_TARGET + 1];
     nt_gfx_source_t **shader_sources;       /* by shader slot; entries NULL without capture_capacity */
     nt_gfx_source_t *(*program_sources)[2]; /* by program slot: vertex, fragment */
+    nt_vertex_layout_t *vertex_layouts;     /* by vertex-input slot, for a replay frame's snapshot; NULL without capture_capacity */
 #endif
 
     /* Sampler cache (dedup by descriptor; samplers are immutable after create
@@ -600,14 +601,6 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
                 event->data.pipeline.program = pipeline_program(slot);
                 event->data.pipeline.label = label;
                 break;
-            case NT_GFX_OBJECT_VERTEX_INPUT:
-                event->data.vertex_input.slot = slot;
-                event->data.vertex_input.vertex_buffer = s_gfx.vertex_input_metas[slot].vbo_id;
-                event->data.vertex_input.index_buffer = s_gfx.vertex_input_metas[slot].ibo_id;
-                event->data.vertex_input.index_type = s_gfx.vertex_input_metas[slot].index_type;
-                event->data.vertex_input.label = label;
-                event->result = NT_GFX_RESULT_UNKNOWN;
-                break;
             case NT_GFX_OBJECT_BUFFER:
                 event->data.buffer.slot = s_gfx.buffer_metas[slot].live ? slot : 0;
                 event->data.buffer.size = s_gfx.buffer_metas[slot].size;
@@ -646,6 +639,7 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
                 event->data.instance_layout.stride = s_gfx.instance_layouts[slot].stride;
                 event->data.instance_layout.locations = s_gfx.instance_layouts[slot].mask;
                 break;
+            case NT_GFX_OBJECT_VERTEX_INPUT: /* capture_vertex_input writes it with its layout */
             case NT_GFX_OBJECT_NONE:
                 break;
         });
@@ -661,6 +655,19 @@ static void capture_attributes(nt_gfx_object_kind_t kind, uint32_t id, const nt_
                       event->data.attribute.offset = attr->offset; event->data.attribute.stride = stride; event->data.attribute.location = attr->location;
                       event->data.attribute.type = (uint32_t)attr->type; event->data.attribute.count = attr->count; event->data.attribute.normalized = attr->normalized;
                       event->data.attribute.divisor = divisor;);
+    }
+}
+
+/* A vertex input's definition, then its per-vertex attributes; without a layout the definition is UNKNOWN. */
+static void capture_vertex_input(uint32_t id, const nt_vertex_layout_t *layout) {
+    const uint32_t slot = nt_pool_slot_index(id);
+    const nt_gfx_vertex_input_meta_t *meta = &s_gfx.vertex_input_metas[slot];
+    const nt_gfx_capture_string_t label = capture_string(object_label(NT_GFX_OBJECT_VERTEX_INPUT, id));
+    NT_GFX_RECORD(NT_GFX_EVENT_DEFINITION, NT_GFX_OP_CREATE, event->object_kind = (uint8_t)NT_GFX_OBJECT_VERTEX_INPUT; event->object = id; event->data.vertex_input.slot = slot;
+                  event->data.vertex_input.vertex_buffer = meta->vbo_id; event->data.vertex_input.index_buffer = meta->ibo_id; event->data.vertex_input.index_type = meta->index_type;
+                  event->data.vertex_input.label = label; event->result = layout != NULL ? NT_GFX_RESULT_NONE : NT_GFX_RESULT_UNKNOWN;);
+    if (layout != NULL) {
+        capture_attributes(NT_GFX_OBJECT_VERTEX_INPUT, id, layout->attrs, layout->attr_count, layout->stride, meta->vbo_id, 0);
     }
 }
 
@@ -688,7 +695,13 @@ static void capture_initial_state(void) {
                                           NT_GFX_OBJECT_BUFFER, NT_GFX_OBJECT_TEXTURE, NT_GFX_OBJECT_RENDER_TARGET};
     for (uint32_t p = 0; p < sizeof(pools) / sizeof(pools[0]); p++) {
         for (uint32_t i = 1; i <= pools[p]->capacity; i++) {
-            if (nt_pool_slot_alive(pools[p], i)) {
+            if (!nt_pool_slot_alive(pools[p], i)) {
+                continue;
+            }
+            if (kinds[p] == NT_GFX_OBJECT_VERTEX_INPUT) {
+                /* Layouts cost records per object: only a replay frame's snapshot holds them. */
+                capture_vertex_input(pools[p]->slots[i].id, g_nt_gfx_capture.view.series != 0 ? &s_gfx.vertex_layouts[i] : NULL);
+            } else {
                 capture_resource_definition(kinds[p], pools[p]->slots[i].id);
             }
         }
@@ -963,6 +976,8 @@ void nt_gfx_init(const nt_gfx_desc_t *desc) {
         g_nt_gfx_capture.textures = (nt_gfx_content_entry_t *)calloc((size_t)s_gfx.texture_pool.capacity + s_gfx.buffer_pool.capacity + 2U, sizeof(nt_gfx_content_entry_t));
         NT_ASSERT(g_nt_gfx_capture.textures != NULL && "gfx init: out of memory");
         g_nt_gfx_capture.buffers = g_nt_gfx_capture.textures + s_gfx.texture_pool.capacity + 1U;
+        s_gfx.vertex_layouts = (nt_vertex_layout_t *)calloc((size_t)desc->max_vertex_inputs + 1U, sizeof(nt_vertex_layout_t));
+        NT_ASSERT(s_gfx.vertex_layouts != NULL && "gfx init: out of memory");
     }
     s_gfx.shader_sources = (nt_gfx_source_t **)calloc((size_t)desc->max_shaders + 1U, sizeof(nt_gfx_source_t *));
     s_gfx.program_sources = (nt_gfx_source_t * (*)[2]) calloc((size_t)desc->max_programs + 1U, sizeof(*s_gfx.program_sources));
@@ -1059,6 +1074,7 @@ void nt_gfx_shutdown(void) {
     }
     free((void *)s_gfx.shader_sources);
     free((void *)s_gfx.program_sources);
+    free(s_gfx.vertex_layouts);
 #endif
 
     nt_gfx_backend_shutdown();
@@ -1790,9 +1806,12 @@ static nt_gfx_result_t make_vertex_input(const nt_vertex_input_desc_t *desc, nt_
     };
 
     out->id = id;
-    NT_GFX_DEFINE_CREATED(NT_GFX_OBJECT_VERTEX_INPUT, id, desc->label);
 #if NT_GFX_CAPTURE_ENABLED
-    capture_attributes(NT_GFX_OBJECT_VERTEX_INPUT, id, desc->layout.attrs, desc->layout.attr_count, desc->layout.stride, desc->vertex_buffer.id, 0);
+    s_gfx.labels[NT_GFX_OBJECT_VERTEX_INPUT][slot] = desc->label;
+    if (s_gfx.vertex_layouts != NULL) {
+        s_gfx.vertex_layouts[slot] = desc->layout;
+    }
+    capture_vertex_input(id, &desc->layout);
 #endif
     return NT_GFX_RESULT_ACCEPTED;
 }

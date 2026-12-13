@@ -1286,6 +1286,94 @@ static void test_definitions_carry_the_desc_label(void) {
     nt_gfx_begin_frame(0, 0);
 }
 
+/* A vertex input's DEFINITION in the open frame; *attrs is the first of the ATTRIBUTE records right after it and
+ * *attr_count how many there are. */
+static const nt_gfx_event_t *vertex_input_definition(nt_vertex_input_t vi, const nt_gfx_event_t **attrs, uint32_t *attr_count) {
+    const nt_gfx_capture_view_t v = nt_test_capture_open();
+    for (uint32_t i = 0; i < v.count; i++) {
+        const nt_gfx_event_t *e = &v.events[i];
+        if (e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_VERTEX_INPUT && e->object == vi.id) {
+            uint32_t n = 0;
+            while (i + 1U + n < v.count && e[1U + n].kind == NT_GFX_EVENT_DEFINITION && e[1U + n].operation == NT_GFX_OP_ATTRIBUTE && e[1U + n].object_kind == NT_GFX_OBJECT_VERTEX_INPUT &&
+                   e[1U + n].object == vi.id) {
+                n++;
+            }
+            *attrs = e + 1;
+            *attr_count = n;
+            return e;
+        }
+    }
+    return NULL;
+}
+
+static void assert_vertex_layout(nt_vertex_input_t vi, nt_buffer_t buffer, const nt_vertex_layout_t *layout) {
+    const nt_gfx_event_t *attrs = NULL;
+    uint32_t attr_count = 0;
+    const nt_gfx_event_t *definition = vertex_input_definition(vi, &attrs, &attr_count);
+    TEST_ASSERT_NOT_NULL(definition);
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_RESULT_NONE, definition->result);
+    TEST_ASSERT_EQUAL_UINT32(layout->attr_count, attr_count);
+    for (uint32_t a = 0; a < attr_count; a++) {
+        TEST_ASSERT_EQUAL_UINT32(buffer.id, attrs[a].data.attribute.buffer);
+        TEST_ASSERT_EQUAL_UINT32(layout->attrs[a].offset, attrs[a].data.attribute.offset);
+        TEST_ASSERT_EQUAL_UINT32(layout->stride, attrs[a].data.attribute.stride);
+        TEST_ASSERT_EQUAL_UINT32(layout->attrs[a].location, attrs[a].data.attribute.location);
+        TEST_ASSERT_EQUAL_UINT32(layout->attrs[a].type, attrs[a].data.attribute.type);
+        TEST_ASSERT_EQUAL_UINT32(layout->attrs[a].count, attrs[a].data.attribute.count);
+        TEST_ASSERT_EQUAL_UINT32(layout->attrs[a].normalized, attrs[a].data.attribute.normalized);
+        TEST_ASSERT_EQUAL_UINT32(0, attrs[a].data.attribute.divisor);
+    }
+}
+
+/* Opens a replay run's only frame: its snapshot is in the open capture. */
+static void replay_next_frame(void) {
+    static uint8_t storage[4096];
+    nt_gfx_capture_replay_begin(storage, sizeof(storage), NT_GFX_POINTS_STREAM_START);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(0, 0);
+    nt_gfx_capture_replay_end();
+}
+
+/* A vertex input's layout follows its definition at its create and in a replay frame's snapshot; a trace frame's
+ * snapshot leaves it out and says so with UNKNOWN. A reused slot shows the layout of the object that holds it now. */
+static void test_vertex_layouts_follow_creates_and_replay_snapshots(void) {
+    const nt_buffer_t buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = 64});
+    nt_vertex_layout_t layout = {.attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 3, .offset = 0}, {.location = 2, .type = NT_VERTEX_UINT8, .count = 4, .normalized = true, .offset = 12}},
+                                 .attr_count = 2,
+                                 .stride = 16};
+    const nt_vertex_layout_t none = {0};
+    record_next_frame();
+    const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.vertex_buffer = buffer, .layout = layout});
+    const nt_vertex_input_t bare = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0}); /* attribute-less: a layout with no attributes */
+    assert_vertex_layout(vi, buffer, &layout);
+    assert_vertex_layout(bare, (nt_buffer_t){0}, &none);
+
+    record_next_frame(); /* a trace frame's snapshot */
+    const nt_gfx_event_t *attrs = NULL;
+    uint32_t attr_count = 0;
+    const nt_gfx_event_t *inherited = vertex_input_definition(vi, &attrs, &attr_count);
+    TEST_ASSERT_NOT_NULL(inherited);
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_RESULT_UNKNOWN, inherited->result);
+    TEST_ASSERT_EQUAL_UINT32(0, attr_count);
+    TEST_ASSERT_EQUAL_UINT32(buffer.id, inherited->data.vertex_input.vertex_buffer);
+
+    replay_next_frame();
+    assert_vertex_layout(vi, buffer, &layout);
+    assert_vertex_layout(bare, (nt_buffer_t){0}, &none);
+
+    /* Consecutive handles of one slot, one field changed. */
+    nt_gfx_destroy_vertex_input(vi);
+    layout.attrs[1].normalized = false;
+    const nt_vertex_input_t next = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.vertex_buffer = buffer, .layout = layout});
+    TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(vi.id), nt_pool_slot_index(next.id));
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(0, 0);
+    replay_next_frame();
+    assert_vertex_layout(next, buffer, &layout);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(0, 0);
+}
+
 /* Reopens gfx with room for `spare` string bytes after a recorded frame's snapshot (frame storage buffers are
  * labeled), and records that frame. */
 static void record_with_strings(uint32_t spare) {
@@ -1567,6 +1655,7 @@ int main(void) {
     RUN_TEST(test_capture_read_after_shutdown_is_empty);
     RUN_TEST(test_exact_capacity_and_one_record_short);
     RUN_TEST(test_definitions_carry_the_desc_label);
+    RUN_TEST(test_vertex_layouts_follow_creates_and_replay_snapshots);
     RUN_TEST(test_strings_that_do_not_fit_publish_nothing);
     RUN_TEST(test_notes_copy_label_and_typed_fields);
     RUN_TEST(test_notes_do_not_end_a_draw_merge);

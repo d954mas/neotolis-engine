@@ -1242,8 +1242,9 @@ event is 104 bytes, including padding; 16384 records per frame reserve 3.25 MiB,
 twice `capture_string_capacity`. Gfx
 records keep `operation`, `object_kind`, `result` and `arg_count` in one byte each.
 Other storage consists of fixed control state, counter snapshots and, for replay runs, a
-source pointer per shader slot and two per program slot, and one allocation at init of a
-32-byte content entry per texture and buffer slot (Resource contents).
+source pointer per shader slot and two per program slot, one allocation at init of a
+32-byte content entry per texture and buffer slot (Resource contents), and one of a
+196-byte vertex layout per vertex-input slot.
 All record bytes are initialized before publication. A recorded frame starts at
 the begin_frame that opens it and first snapshots
 inherited state, including one definition per live resource (plus
@@ -1395,12 +1396,16 @@ the request-only fields 0.
 | SKIP with a call (`detail`: the skipped call) | its cache key: `glUseProgram` `program`; `glBindVertexArray` `vertex_array`; `glVertexAttribPointer` `vertex_array`, `buffer` (GL names), `offset`, `layout` (instance layout slot); `glBindBuffer` `buffer`; `glBindBufferRange` `slot`, `offset`, `size`; `glBindTexture` `texture`, `unit`; `glBindSampler` `sampler`, `unit` |
 
 Every other record has no data fields. A husk's definition carries `slot` or
-`gl_name` 0. Shader and vertex-input definitions carry result `UNKNOWN`: the
-frontend retains no shader stage or vertex-input layout, so those fields are absent,
+`gl_name` 0. A shader definition carries result `UNKNOWN`: the
+frontend retains no shader stage, so that field is absent,
 not zero. A program definition carries `UNKNOWN` unless it references both stage
-sources: in a trace frame, when the payload ran out, and for a husk. A vertex input created during a
-recorded frame follows its definition with `DEFINITION/ATTRIBUTE` records for its
-per-vertex attributes (divisor 0, naming the vertex buffer handle). An instance
+sources: in a trace frame, when the payload ran out, and for a husk. A vertex-input
+definition is followed by `DEFINITION/ATTRIBUTE` records for its
+per-vertex attributes (divisor 0, naming the vertex buffer handle) at its create and in a
+replay frame's snapshot; an attribute-less input has none. A trace frame's snapshot leaves
+the layout out, and the definition carries `UNKNOWN`: layouts cost records per object, like
+program sources cost payload. Capture builds with `capture_capacity` keep each vertex
+input's layout by slot for the snapshot. An instance
 layout (`NT_GFX_OBJECT_INSTANCE_LAYOUT`) is defined at registration and in the
 initial state, followed by its attribute records (divisor 1, buffer 0). The
 backend's vertex-input definition holds the instance binding its pointers hold
@@ -1438,8 +1443,8 @@ layout. Vertex-input creation copies each per-vertex attribute with its layout a
 buffer; instance attributes belong to the instance layout. The initial SCISSOR
 record holds the carried-over rectangle; it is `UNKNOWN` before the first set and
 after a context loss. Uniform-block bindings are not recorded: a pass binds every block it reads. A bind inside the capture that
-ends `CACHE` matches this state or one set earlier in the frame. Inherited
-layouts unavailable in existing CPU state are explicitly unknown. Capture
+ends `CACHE` matches this state or one set earlier in the frame. A layout a
+document leaves out is explicitly unknown. Capture
 never adds a GL-state mirror of its own or queries GL to reconstruct state.
 
 ### Resource contents
