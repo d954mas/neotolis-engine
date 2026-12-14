@@ -32,11 +32,11 @@ cmake --build build/_cmake/gamepad-native --target gamepad_showcase_pack_build
 
 cmake --preset wasm-debug -B build/_cmake/gamepad-wasm -DNT_INPUT_MAX_GAMEPADS=4
 cmake --build build/_cmake/gamepad-wasm --target gamepad_showcase
-# Serve build/examples/gamepad_showcase/gamepad-wasm/ and open index.html
+# Serve build/examples/gamepad_showcase/gamepad-wasm/ over localhost/HTTPS and open index.html
 ```
 
-> **Note:** Live browser Gamepad API polling is tracked in #956. Until #956 lands, the web build
-> renders the showcase UI, empty-state instructions, and Auto / Xbox / PlayStation style preview.
+Browsers require a secure context (`https://` or `http://localhost`) and may withhold a connected
+controller until you press a button or move a stick after the page loads.
 
 ### Optional DevAPI-enabled build (native and web)
 

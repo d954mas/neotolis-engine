@@ -17,6 +17,9 @@
 #include "hash/nt_hash.h"
 #include "http/nt_http.h"
 #include "input/nt_input.h"
+#if defined(__EMSCRIPTEN__) && NT_INPUT_MAX_GAMEPADS
+#include "input/nt_input_feed.h"
+#endif
 #include "log/nt_log.h"
 #include "material/nt_material.h"
 #include "material/nt_program_ref.h"
@@ -911,11 +914,31 @@ EMSCRIPTEN_KEEPALIVE int nt_test_mouse(void) { return (g_nt_input.pointers[0].ac
 
 EMSCRIPTEN_KEEPALIVE void nt_test_cursor_mode(int mode) { nt_window_set_cursor_mode((nt_cursor_mode_t)mode); }
 
+#if NT_INPUT_MAX_GAMEPADS
+static char s_nt_first_frame_pads[(NT_INPUT_MAX_GAMEPADS * 192) + 16];
+static bool s_nt_first_frame_captured;
+
+static size_t format_gamepads_json(char *dst, size_t cap) {
+    size_t len = (size_t)snprintf(dst, cap, "[");
+    for (int i = 0; i < NT_INPUT_MAX_GAMEPADS; i++) {
+        const nt_gamepad_t *g = &g_nt_input.gamepads[i];
+        len += (size_t)snprintf(dst + len, cap - len, "%s{\"connected\":%d,\"vid\":%u,\"pid\":%u,\"down\":%u,\"pressed\":%u,\"released\":%u,\"axes\":[%g,%g,%g,%g,%g,%g]}", i ? "," : "",
+                                g->connected ? 1 : 0, (unsigned)g->vid, (unsigned)g->pid, (unsigned)g->down, (unsigned)g->pressed, (unsigned)g->released, (double)g->axes[0], (double)g->axes[1],
+                                (double)g->axes[2], (double)g->axes[3], (double)g->axes[4], (double)g->axes[5]);
+    }
+    len += (size_t)snprintf(dst + len, cap - len, "]");
+    return len;
+}
+
+EMSCRIPTEN_KEEPALIVE const char *nt_test_gamepad_first_frame(void) { return s_nt_first_frame_captured ? s_nt_first_frame_pads : "[]"; }
+EMSCRIPTEN_KEEPALIVE void nt_test_player_enabled(int enabled) { nt_input_set_player_enabled(enabled != 0); }
+#endif
+
 /* Pump and poll, then read before another browser task or the UI can consume this frame's edges and chars. */
 EMSCRIPTEN_KEEPALIVE const char *nt_test_input_poll(void) {
-    static char snapshot[8192];
-    /* Worst case per entry: key "[1,1,1]," 8, pointer object 160, codepoint 11; the snprintf sums never wrap. */
-    _Static_assert((NT_KEY_COUNT * 8) + (NT_INPUT_MAX_POINTERS * 160) + (NT_INPUT_CHAR_MAX * 11) + 160 <= sizeof(snapshot), "input_poll snapshot");
+    static char snapshot[8192 + (NT_INPUT_MAX_GAMEPADS * 192)];
+    /* Worst case per entry: key "[1,1,1]," 8, pointer object 160, codepoint 11, gamepad object 192; the snprintf sums never wrap. */
+    _Static_assert((NT_KEY_COUNT * 8) + (NT_INPUT_MAX_POINTERS * 160) + (NT_INPUT_CHAR_MAX * 11) + (NT_INPUT_MAX_GAMEPADS * 192) + 192 <= sizeof(snapshot), "input_poll snapshot");
     nt_window_poll();
     nt_input_poll();
     size_t len =
@@ -939,7 +962,13 @@ EMSCRIPTEN_KEEPALIVE const char *nt_test_input_poll(void) {
         len += (size_t)snprintf(snapshot + len, sizeof(snapshot) - len, "%s%u", first ? "" : ",", cp);
         first = false;
     }
+#if NT_INPUT_MAX_GAMEPADS
+    len += (size_t)snprintf(snapshot + len, sizeof(snapshot) - len, "],\"gamepads\":");
+    len += format_gamepads_json(snapshot + len, sizeof(snapshot) - len);
+    (void)snprintf(snapshot + len, sizeof(snapshot) - len, "}");
+#else
     (void)snprintf(snapshot + len, sizeof(snapshot) - len, "]}");
+#endif
     return snapshot;
 }
 EMSCRIPTEN_KEEPALIVE unsigned int nt_test_walk_text_cmd_count(void) { return nt_ui_get_last_walk_text_command_count(s_ctx); }
@@ -1184,6 +1213,15 @@ EM_JS(void, nt_test_install_io_hooks, (void), {
         'skeletal_v1_restore_probe': function(step) { return _nt_test_skeletal_v1_restore_probe(step) >>> 0; }
     });
 })
+#if NT_INPUT_MAX_GAMEPADS
+EM_JS(void, nt_test_install_gamepad_hooks, (void), {
+    Object.assign(window['__nt'], {
+        'gamepad_enabled': true,
+        'gamepad_first_frame': function() { return JSON.parse(UTF8ToString(_nt_test_gamepad_first_frame())); },
+        'player_enabled': function(on) { _nt_test_player_enabled(on ? 1 : 0); }
+    });
+})
+#endif
 /* clang-format on */
 #endif /* __EMSCRIPTEN__ */
 // #endregion
@@ -1350,6 +1388,12 @@ static void frame(void) {
         s_gpu_restore_pending = !gpu_restore_step();
     }
     nt_input_poll();
+#if defined(__EMSCRIPTEN__) && NT_INPUT_MAX_GAMEPADS
+    if (!s_nt_first_frame_captured) {
+        s_nt_first_frame_captured = true;
+        (void)format_gamepads_json(s_nt_first_frame_pads, sizeof(s_nt_first_frame_pads));
+    }
+#endif
     nt_arena_reset(&g_nt_mem_scratch);
 
     nt_resource_step();
@@ -1693,6 +1737,9 @@ int main(int argc, char *argv[]) {
     s_nt_hidden_caption.color &= 0x00FFFFFFU;
     nt_test_install_hooks(); /* window.__nt smoke-test surface */
     nt_test_install_io_hooks();
+#if NT_INPUT_MAX_GAMEPADS
+    nt_test_install_gamepad_hooks();
+#endif
 #endif
 
     nt_log_info("browser_smoke: starting");

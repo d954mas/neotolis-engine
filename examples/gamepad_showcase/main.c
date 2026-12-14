@@ -513,7 +513,8 @@ static void declare_top_bar(uint32_t sel_slot, gp_sel_mode_t sel_mode, gp_style_
 
 static void declare_empty_banner(void) {
 #ifdef NT_PLATFORM_WEB
-    static const char *const k_msg = "Web Gamepad API polling is not enabled in this build yet. Auto / Xbox / PlayStation layout preview works below.";
+    static const char *const k_msg =
+        "No controller connected. Connect a standard controller and press a button or move a stick to wake it in the browser. Keys 1-4 pin slots; Auto / Xbox / PlayStation preview works below.";
 #else
     static const char *const k_msg = "No controller connected. Plug in an Xbox or mapped PlayStation controller (USB or Bluetooth). Keys 1-4 pin slots; Auto / Xbox / PlayStation preview works below.";
 #endif
