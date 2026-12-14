@@ -47,8 +47,6 @@ static const struct {
     {0x0C11U, "GL_SCISSOR_TEST"},
     {0x0CF5U, "GL_UNPACK_ALIGNMENT"},
     {0x0D05U, "GL_PACK_ALIGNMENT"},
-    {0x0D55U, "GL_ALPHA_BITS"},
-    {0x0D56U, "GL_DEPTH_BITS"},
     {0x0DE1U, "GL_TEXTURE_2D"},
     {0x1400U, "GL_BYTE"},
     {0x1401U, "GL_UNSIGNED_BYTE"},
