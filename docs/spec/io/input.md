@@ -99,10 +99,10 @@ IDs) publish `(0, 0)`.
 On web, `nt_window_init` installs the listeners and arms one initial discovery that runs on the
 first focused `nt_window_poll` (after `nt_input_init`), so both `nt_window_init` → `nt_input_init`
 and the reverse order publish a stationary pre-exposed controller on the first focused frame with at
-most one discovery call. Steady-state idle frames skip the JS bridge altogether (zero
-`navigator.getGamepads()` calls and zero WASM→JS crossings); unfocused polls also make zero
-`navigator.getGamepads()` calls; active focused polls sample at most once per poll; after the last
-eligible device disconnects, idle calls return to zero. Physical pad input is accepted while the
+most one discovery call. Steady-state focused idle frames skip the JS bridge altogether (zero `navigator.getGamepads()`
+calls and zero WASM→JS crossings); unfocused polls also make zero `navigator.getGamepads()` calls
+(while keeping focus recovery armed); active focused polls sample at most once per poll; after the
+last eligible device disconnects, focused idle calls return to zero. Physical pad input is accepted while the
 document is visible and focused (`document.visibilityState === "visible"` and `document.hasFocus()`)
 with `document.body` or the game `canvas` active, so gameplay works without requiring a mouse click
 to start, and moving focus between `body` and `canvas` preserves pad ownership. Switching to a

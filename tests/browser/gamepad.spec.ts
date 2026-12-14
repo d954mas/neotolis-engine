@@ -40,6 +40,8 @@ declare global {
     __gpStub?: {
       pads: (StubGamepad | null)[];
       calls: number;
+      initCalls: number;
+      hasFocusCalls: number;
       throwError: boolean;
       hasFocus: boolean;
       visibility: DocumentVisibilityState;
@@ -77,7 +79,11 @@ const BTN = {
   DPAD_RIGHT: 1 << 13,
 } as const;
 
-async function installGamepadHarness(page: Page, initialPads: StubPadInit[] = [], opts?: { missingApi?: boolean; throwOnRead?: boolean }) {
+async function installGamepadHarness(
+  page: Page,
+  initialPads: StubPadInit[] = [],
+  opts?: { missingApi?: boolean; throwOnRead?: boolean; initialFocus?: boolean },
+) {
   await page.addInitScript(
     ({ padsInit, options }) => {
       function makePad(init: StubPadInit): StubGamepad {
@@ -103,8 +109,10 @@ async function installGamepadHarness(page: Page, initialPads: StubPadInit[] = []
       const stub = {
         pads: [] as (StubGamepad | null)[],
         calls: 0,
+        initCalls: 0,
+        hasFocusCalls: 0,
         throwError: !!options?.throwOnRead,
-        hasFocus: true,
+        hasFocus: options?.initialFocus ?? true,
         visibility: 'visible' as DocumentVisibilityState,
         makePad,
         dispatch(type: 'gamepadconnected' | 'gamepaddisconnected', pad: StubGamepad) {
@@ -129,6 +137,7 @@ async function installGamepadHarness(page: Page, initialPads: StubPadInit[] = []
       Object.defineProperty(document, 'hasFocus', {
         configurable: true,
         value() {
+          stub.hasFocusCalls++;
           return stub.hasFocus;
         },
       });
@@ -152,6 +161,7 @@ async function installGamepadHarness(page: Page, initialPads: StubPadInit[] = []
           configurable: true,
           value() {
             stub.calls++;
+            if (!window.__nt) stub.initCalls++;
             if (stub.throwError) {
               throw new DOMException('Access to the feature "gamepad" is disallowed by permissions policy.', 'SecurityError');
             }
@@ -171,11 +181,11 @@ async function bootAndRequireGamepadBuild(page: Page, url = '/index.html') {
   page.on('pageerror', (err) => errors.push(err.message));
   await page.goto(url);
   await page.waitForFunction(() => window.__nt?.ready === true, null, { timeout: 30_000 });
-  const enabled = await page.evaluate(() => !!window.__nt?.gamepad_enabled);
+  const slots = await page.evaluate(() => (window.__nt?.gamepad_enabled ? (window.__nt.gamepad_first_frame?.().length ?? 0) : 0));
   if (process.env.CI) {
-    expect(enabled).toBe(true);
+    expect(slots).toBe(4);
   } else {
-    test.skip(!enabled, 'gamepad spec requires a build configured with NT_INPUT_MAX_GAMEPADS >= 4');
+    test.skip(slots !== 4, 'gamepad spec requires a build configured with NT_INPUT_MAX_GAMEPADS=4');
   }
   return errors;
 }
@@ -193,10 +203,14 @@ test('pre-exposed stationary pad survives window_init -> input_init on fresh foc
 
   const result = await page.evaluate(() => ({
     activeIsBody: document.activeElement === document.body,
+    initCalls: window.__gpStub!.initCalls,
+    bootCalls: window.__gpStub!.calls,
     firstFrame: window.__nt!.gamepad_first_frame!(),
   }));
 
   expect(result.activeIsBody).toBe(true);
+  expect(result.initCalls).toBe(0);
+  expect(result.bootCalls).toBeGreaterThanOrEqual(1);
   expect(result.firstFrame[0]).toMatchObject({
     connected: 1,
     vid: 0x054c,
@@ -216,14 +230,17 @@ test('boot discovery, steady idle=0, late connect held-button press, edges, disc
   const res = await page.evaluate(() => {
     const stub = window.__gpStub!;
     const activeIsBody = document.activeElement === document.body;
+    const initCalls = stub.initCalls;
     const bootCalls = stub.calls;
 
-    // 10 steady idle polls must make zero getGamepads() calls.
+    // 10 steady focused idle polls must make zero getGamepads() calls and zero WASM->JS crossings (0 hasFocus calls).
     const beforeIdle = stub.calls;
+    const beforeIdleFocus = stub.hasFocusCalls;
     for (let i = 0; i < 10; i++) {
       window.__nt!.input_poll();
     }
     const idleDelta = stub.calls - beforeIdle;
+    const idleFocusDelta = stub.hasFocusCalls - beforeIdleFocus;
 
     // Nonstandard pad must be ignored and must not wake polling (capture count BEFORE event).
     const beforeNonStd = stub.calls;
@@ -266,12 +283,14 @@ test('boot discovery, steady idle=0, late connect held-button press, edges, disc
     const disconnectSnap = window.__nt!.input_poll().gamepads!;
     const disconnectCalls = stub.calls - beforeDisconnect;
 
-    // After the last eligible disconnect, steady idle returns to zero calls (even while nonstandard pad remains).
+    // After the last eligible disconnect, steady focused idle returns to zero calls and zero JS crossings (even while nonstandard pad remains).
     const beforePostDisconnectIdle = stub.calls;
+    const beforePostDisconnectFocus = stub.hasFocusCalls;
     for (let i = 0; i < 10; i++) {
       window.__nt!.input_poll();
     }
     const postDisconnectIdleCalls = stub.calls - beforePostDisconnectIdle;
+    const postDisconnectFocusCalls = stub.hasFocusCalls - beforePostDisconnectFocus;
 
     // Reconnect at sparse index 3 -> reuses slot 0.
     const pad2 = stub.makePad({ index: 3, id: '54c-ce6-DualSense', buttons: { 1: { pressed: true, value: 1 } } });
@@ -292,10 +311,23 @@ test('boot discovery, steady idle=0, late connect held-button press, edges, disc
     stub.dispatch('gamepadconnected', pad3);
     const sameFrameSnap = window.__nt!.input_poll().gamepads!;
 
+    // Hot-swap at the same index with a DIFFERENT id via reconcile (no disconnect/connect event).
+    const pad4 = stub.makePad({ index: 3, id: '045e-028e-SwapReconcile', buttons: { 3: { pressed: true, value: 1 } } });
+    stub.pads[3] = pad4;
+    const hotSwapReconcileSnap = window.__nt!.input_poll().gamepads!;
+
+    // Hot-swap at the same index with a DIFFERENT id via gamepadconnected event.
+    const pad5 = stub.makePad({ index: 3, id: '046d-c216-SwapEvent', buttons: { 0: { pressed: true, value: 1 } } });
+    stub.pads[3] = pad5;
+    stub.dispatch('gamepadconnected', pad5);
+    const hotSwapEventSnap = window.__nt!.input_poll().gamepads!;
+
     return {
       activeIsBody,
+      initCalls,
       bootCalls,
       idleDelta,
+      idleFocusDelta,
       nonStdConnected: nonStdSnap[0].connected,
       nonStdDelta,
       connectCalls,
@@ -309,16 +341,23 @@ test('boot discovery, steady idle=0, late connect held-button press, edges, disc
       disconnectCalls,
       disconnectSlot0: disconnectSnap[0],
       postDisconnectIdleCalls,
+      postDisconnectFocusCalls,
       reuseSlot0: reuseSnap[0],
       afterStaleDisconnect0: afterStaleDisconnect[0],
       sameFrameSlot0: sameFrameSnap[0],
       sameFrameSlot1: sameFrameSnap[1],
+      hotSwapReconcileSlot0: hotSwapReconcileSnap[0],
+      hotSwapReconcileSlot1: hotSwapReconcileSnap[1],
+      hotSwapEventSlot0: hotSwapEventSnap[0],
+      hotSwapEventSlot1: hotSwapEventSnap[1],
     };
   });
 
   expect(res.activeIsBody).toBe(true);
+  expect(res.initCalls).toBe(0);
   expect(res.bootCalls).toBe(1);
   expect(res.idleDelta).toBe(0);
+  expect(res.idleFocusDelta).toBe(0);
   expect(res.nonStdConnected).toBe(0);
   expect(res.nonStdDelta).toBe(0);
   expect(res.connectCalls).toBe(1);
@@ -340,10 +379,15 @@ test('boot discovery, steady idle=0, late connect held-button press, edges, disc
     axes: [0, 0, 0, 0, 0, 0],
   });
   expect(res.postDisconnectIdleCalls).toBe(0);
+  expect(res.postDisconnectFocusCalls).toBe(0);
   expect(res.reuseSlot0).toMatchObject({ connected: 1, vid: 0x054c, pid: 0x0ce6, down: BTN.EAST, pressed: BTN.EAST, released: 0 });
   expect(res.afterStaleDisconnect0).toMatchObject({ connected: 1, down: BTN.EAST, pressed: 0, released: 0 });
   expect(res.sameFrameSlot0).toMatchObject({ connected: 0, down: 0, released: BTN.EAST });
   expect(res.sameFrameSlot1).toMatchObject({ connected: 1, down: BTN.WEST, pressed: BTN.WEST });
+  expect(res.hotSwapReconcileSlot1).toMatchObject({ connected: 0, vid: 0x054c, pid: 0x0ce6, released: BTN.WEST });
+  expect(res.hotSwapReconcileSlot0).toMatchObject({ connected: 1, vid: 0x045e, pid: 0x028e, down: BTN.NORTH, pressed: BTN.NORTH });
+  expect(res.hotSwapEventSlot0).toMatchObject({ connected: 0, vid: 0x045e, pid: 0x028e, released: BTN.NORTH });
+  expect(res.hotSwapEventSlot1).toMatchObject({ connected: 1, vid: 0x046d, pid: 0xc216, down: BTN.SOUTH, pressed: BTN.SOUTH });
   expect(errors).toEqual([]);
 });
 
@@ -525,34 +569,60 @@ test('page focus (body <-> canvas, editable fields, button, hidden tab, window b
     const onBodyAgain = afterCanvasBlurFull.gamepads![0];
     const keyWAfterCanvasBlur = afterCanvasBlurFull.keys[keyW];
 
-    // Focus editable field <input A>: releases held pad buttons once, zeros axes, stops polling.
+    // Focus editable field <input A> (even when a host listener calls stopPropagation on focusin/focusout):
+    // capture-phase listeners still release held pad buttons once, zero axes, and stop polling.
+    inputA.addEventListener('focusin', (e) => e.stopPropagation());
+    inputA.addEventListener('focusout', (e) => e.stopPropagation());
+    inputB.addEventListener('focusout', (e) => e.stopPropagation());
     const beforeInputA = stub.calls;
     inputA.focus();
     const inInputA = window.__nt!.input_poll().gamepads![0];
     for (let i = 0; i < 4; i++) window.__nt!.input_poll();
     const inputACalls = stub.calls - beforeInputA;
 
-    // Synthetic focusout from inputA toward inputB BEFORE focusin must NOT bounce through body.
-    const beforeFocusout = stub.calls;
+    // Delivered gamepadconnected while unfocused (in <input A>) registers neutrally with 0 getGamepads() calls
+    // so returning focus baselines held SOUTH (down=SOUTH, pressed=0) instead of emitting a false press.
+    const beforeUnfocusedConn = stub.calls;
+    const padUnfocused = stub.makePad({
+      index: 2,
+      id: '046d-c216-UnfocusedConn',
+      buttons: { 0: { pressed: true } },
+    });
+    stub.pads[2] = padUnfocused;
+    stub.dispatch('gamepadconnected', padUnfocused);
+    const unfocusedConnSnap = window.__nt!.input_poll().gamepads![1];
+    const unfocusedConnCalls = stub.calls - beforeUnfocusedConn;
+
+    // Synthetic focusout toward inputB and real focus move inputA -> inputB keep pad suppressed with 0 polls.
+    const beforeInputB = stub.calls;
     inputA.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: inputB }));
     const focusoutSnap = window.__nt!.input_poll().gamepads![0];
     inputB.focus();
-    window.__nt!.input_poll();
-    const inputBCalls = stub.calls - beforeFocusout;
+    const inInputB = window.__nt!.input_poll().gamepads![0];
+    const inputBCalls = stub.calls - beforeInputB;
 
-    // Release EAST while in <input B>, keep SOUTH held, then return to body via inputB.blur().
+    // Release EAST on pad0 while in <input B>, keep SOUTH held, then return to body via inputB.blur().
     pad0.buttons[1].pressed = false;
     const beforeReturn = stub.calls;
     inputB.blur();
-    const afterReturn = window.__nt!.input_poll().gamepads![0];
+    const afterReturnAll = window.__nt!.input_poll().gamepads!;
+    const afterReturn = afterReturnAll[0];
+    const afterReturnUnfocusedPad = afterReturnAll[1];
     const returnCalls = stub.calls - beforeReturn;
+
+    // Disconnect padUnfocused before continuing single-pad focus checks.
+    stub.pads[2] = null;
+    padUnfocused.connected = false;
+    stub.dispatch('gamepaddisconnected', padUnfocused);
+    window.__nt!.input_poll();
 
     // Interactive <button> suppresses physical pad input too; blur + refocus in ONE frame publishes released + baseline down.
     btnEl.focus();
     btnEl.blur();
     const sameFrameBlurRefocus = window.__nt!.input_poll().gamepads![0];
 
-    // Window blur while pad0 is connected and holding SOUTH -> releases, zeros axes, 0 calls; refocus baselines (down only).
+    // Window blur while pad0 is connected and holding SOUTH -> releases, zeros axes, 0 calls;
+    // silent focus recovery WITHOUT a focus event still baselines on poll.
     const beforeWinBlur = stub.calls;
     stub.setFocus(false);
     const winBlurSnap = window.__nt!.input_poll().gamepads![0];
@@ -560,7 +630,7 @@ test('page focus (body <-> canvas, editable fields, button, hidden tab, window b
     const winBlurCalls = stub.calls - beforeWinBlur;
 
     const beforeWinFocus = stub.calls;
-    stub.setFocus(true);
+    stub.hasFocus = true; // no focus event dispatched: tests !focused poll-flag recovery path
     const winFocusSnap = window.__nt!.input_poll().gamepads![0];
     const winFocusCalls = stub.calls - beforeWinFocus;
 
@@ -609,9 +679,13 @@ test('page focus (body <-> canvas, editable fields, button, hidden tab, window b
       keyWAfterCanvasBlur,
       inInputA,
       inputACalls,
+      unfocusedConnSnap,
+      unfocusedConnCalls,
       focusoutSnap,
+      inInputB,
       inputBCalls,
       afterReturn,
+      afterReturnUnfocusedPad,
       returnCalls,
       sameFrameBlurRefocus,
       winBlurSnap,
@@ -635,10 +709,14 @@ test('page focus (body <-> canvas, editable fields, button, hidden tab, window b
   expect(res.keyWAfterCanvasBlur).toEqual([0, 0, 1]);
   expect(res.inInputA).toMatchObject({ connected: 1, down: 0, pressed: 0, released: BTN.SOUTH | BTN.EAST, axes: [0, 0, 0, 0, 0, 0] });
   expect(res.inputACalls).toBe(0);
+  expect(res.unfocusedConnCalls).toBe(0);
+  expect(res.unfocusedConnSnap).toMatchObject({ connected: 1, vid: 0x046d, pid: 0xc216, down: 0, pressed: 0, released: 0 });
   expect(res.focusoutSnap).toMatchObject({ connected: 1, down: 0, pressed: 0, released: 0 });
+  expect(res.inInputB).toMatchObject({ connected: 1, down: 0, pressed: 0, released: 0 });
   expect(res.inputBCalls).toBe(0);
   expect(res.afterReturn).toMatchObject({ connected: 1, down: BTN.SOUTH, pressed: 0, released: 0 });
   expect(res.afterReturn.axes[0]).toBeCloseTo(0.5, 5);
+  expect(res.afterReturnUnfocusedPad).toMatchObject({ connected: 1, vid: 0x046d, pid: 0xc216, down: BTN.SOUTH, pressed: 0, released: 0 });
   expect(res.returnCalls).toBe(1);
   expect(res.sameFrameBlurRefocus).toMatchObject({ connected: 1, down: BTN.SOUTH, pressed: 0, released: BTN.SOUTH });
   expect(res.winBlurSnap).toMatchObject({ connected: 1, down: 0, pressed: 0, released: BTN.SOUTH, axes: [0, 0, 0, 0, 0, 0] });
@@ -653,6 +731,31 @@ test('page focus (body <-> canvas, editable fields, button, hidden tab, window b
   expect(res.visReturn[1]).toMatchObject({ connected: 1, vid: 0x045e, pid: 0x028e, down: BTN.NORTH, pressed: BTN.NORTH });
   expect(res.emptyRestoreCalls).toBe(1);
   expect(res.emptyRestore[0]).toMatchObject({ connected: 1, vid: 0x054c, pid: 0x0ce6, down: BTN.SOUTH, pressed: BTN.SOUTH });
+  expect(errors).toEqual([]);
+});
+
+test('unfocused boot + delivered gamepadconnected baselines on focus return without false press', async ({ page }) => {
+  await installGamepadHarness(page, [], { initialFocus: false });
+  const errors = await bootAndRequireGamepadBuild(page);
+
+  const res = await page.evaluate(() => {
+    const stub = window.__gpStub!;
+    const bootCalls = stub.calls;
+    const pad = stub.makePad({ index: 0, id: '054c-0ce6-UnfocusedBoot', buttons: { 0: { pressed: true } } });
+    stub.pads[0] = pad;
+    stub.dispatch('gamepadconnected', pad);
+    const whileUnfocused = window.__nt!.input_poll().gamepads![0];
+    const unfocusedCalls = stub.calls;
+
+    stub.setFocus(true);
+    const afterFocus = window.__nt!.input_poll().gamepads![0];
+    return { bootCalls, unfocusedCalls, whileUnfocused, afterFocus };
+  });
+
+  expect(res.bootCalls).toBe(0);
+  expect(res.unfocusedCalls).toBe(0);
+  expect(res.whileUnfocused).toMatchObject({ connected: 1, vid: 0x054c, pid: 0x0ce6, down: 0, pressed: 0, released: 0 });
+  expect(res.afterFocus).toMatchObject({ connected: 1, vid: 0x054c, pid: 0x0ce6, down: BTN.SOUTH, pressed: 0, released: 0 });
   expect(errors).toEqual([]);
 });
 
@@ -725,14 +828,34 @@ test('denied Permissions Policy (real HTTP header and mid-session throwing stub)
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
 
+  await page.addInitScript(() => {
+    const orig = navigator.getGamepads?.bind(navigator);
+    const spy = { calls: 0, errors: [] as string[] };
+    (window as unknown as { __denySpy?: typeof spy }).__denySpy = spy;
+    if (orig) {
+      Object.defineProperty(navigator, 'getGamepads', {
+        configurable: true,
+        value() {
+          spy.calls++;
+          try {
+            return orig();
+          } catch (e) {
+            spy.errors.push(e instanceof Error ? e.name : String(e));
+            throw e;
+          }
+        },
+      });
+    }
+  });
+
   const res = await page.goto('/index.html?deny_gamepad=1');
   expect(res?.headers()['permissions-policy']).toBe('gamepad=()');
   await page.waitForFunction(() => window.__nt?.ready === true, null, { timeout: 30_000 });
-  const enabled = await page.evaluate(() => !!window.__nt?.gamepad_enabled);
+  const slots = await page.evaluate(() => (window.__nt?.gamepad_enabled ? (window.__nt.gamepad_first_frame?.().length ?? 0) : 0));
   if (process.env.CI) {
-    expect(enabled).toBe(true);
+    expect(slots).toBe(4);
   } else {
-    test.skip(!enabled, 'gamepad spec requires a build configured with NT_INPUT_MAX_GAMEPADS >= 4');
+    test.skip(slots !== 4, 'gamepad spec requires a build configured with NT_INPUT_MAX_GAMEPADS=4');
   }
 
   const keyOk = await page.evaluate((keyB) => {
@@ -740,9 +863,13 @@ test('denied Permissions Policy (real HTTP header and mid-session throwing stub)
     canvas.focus();
     canvas.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB', key: 'b', bubbles: true }));
     const snap = window.__nt!.input_poll();
-    return { keyB: snap.keys[keyB][1], pad0: snap.gamepads![0].connected };
+    window.dispatchEvent(new FocusEvent('blur'));
+    window.dispatchEvent(new FocusEvent('focus'));
+    window.__nt!.input_poll();
+    const spy = (window as unknown as { __denySpy: { calls: number; errors: string[] } }).__denySpy;
+    return { keyB: snap.keys[keyB][1], pad0: snap.gamepads![0].connected, spyCalls: spy.calls, spyErrors: spy.errors };
   }, KEY.B);
-  expect(keyOk).toEqual({ keyB: 1, pad0: 0 });
+  expect(keyOk).toEqual({ keyB: 1, pad0: 0, spyCalls: 1, spyErrors: ['SecurityError'] });
   expect(errors).toEqual([]);
 
   // Deterministic throwing stub: connect pad first, then throw mid-session -> drops active pad cleanly & latches denial.
@@ -760,19 +887,22 @@ test('denied Permissions Policy (real HTTP header and mid-session throwing stub)
     const dropped = window.__nt!.input_poll().gamepads![0];
     const callsOnThrow = stub.calls - beforeThrow;
 
-    // Subsequent focus restore & connect must make 0 calls (denial latched).
+    // Subsequent focus restore, connect & polls must make 0 getGamepads() and 0 hasFocus() calls (denial latched).
     const beforeLatched = stub.calls;
+    const beforeLatchedFocus = stub.hasFocusCalls;
     stub.setFocus(false);
     window.__nt!.input_poll();
     stub.setFocus(true);
     stub.dispatch('gamepadconnected', p);
-    window.__nt!.input_poll();
+    for (let i = 0; i < 4; i++) window.__nt!.input_poll();
     const latchedCalls = stub.calls - beforeLatched;
-    return { active, dropped, callsOnThrow, latchedCalls };
+    const latchedFocusCalls = stub.hasFocusCalls - beforeLatchedFocus;
+    return { active, dropped, callsOnThrow, latchedCalls, latchedFocusCalls };
   });
   expect(stubRes.active).toMatchObject({ connected: 1, down: BTN.SOUTH });
   expect(stubRes.dropped).toMatchObject({ connected: 0, down: 0, released: BTN.SOUTH });
   expect(stubRes.callsOnThrow).toBe(1);
   expect(stubRes.latchedCalls).toBe(0);
+  expect(stubRes.latchedFocusCalls).toBe(0);
   expect(stubErrors).toEqual([]);
 });
