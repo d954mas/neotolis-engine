@@ -426,7 +426,7 @@ static void test_payload_refs_print_and_compare_by_content(void) {
     for (uint32_t k = 0; k < 3U; k++) {
         char text[512];
         const int len = snprintf(text, sizeof(text),
-                                 "ntcapture 11\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=1 bytes=64 points=STREAM_START\n0 OP op=CREATE obj=PROGRAM:65537\n"
+                                 "ntcapture 12\nframe sequence=1 platform=native records=2 execute=0..0\npayload series=1 bytes=64 points=STREAM_START\n0 OP op=CREATE obj=PROGRAM:65537\n"
                                  "1 DEFINITION op=CREATE obj=PROGRAM:65537 link=@0 slot=1 vertex_glsl=%s fragment_glsl=%s\n",
                                  k_ref[k], k_ref[k]);
         char *owned = (char *)malloc((size_t)len);
@@ -462,12 +462,11 @@ static void test_aliases_show_labels(void) {
     memset(label, 'x', sizeof(label) - 1U);
     memcpy(label + 99, "\\x0a", 4); /* its escape is the last that fits */
     label[sizeof(label) - 1U] = '\0';
-    const int len =
-        snprintf(text, sizeof(text),
-                 "ntcapture 11\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
-                 "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
-                 "3 OP op=UBO obj=BUFFER:65538\n",
-                 label);
+    const int len = snprintf(text, sizeof(text),
+                             "ntcapture 12\nframe sequence=1 platform=native records=4 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
+                             "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
+                             "3 OP op=UBO obj=BUFFER:65538\n",
+                             label);
     fi_file_t file = {0};
     char *owned = (char *)malloc((size_t)len);
     TEST_ASSERT_NOT_NULL(owned);
@@ -485,6 +484,26 @@ static void test_aliases_show_labels(void) {
     fi_file_close(&file);
 }
 
+/* A capture that names its engine build shows it in the summary; one that does not has no such line. */
+static void test_summary_names_the_engine_build(void) {
+    TEST_ASSERT_NULL(strstr(ask("summary", true), "\nengine "));
+    static const char k_text[] = "ntcapture 12\nframe sequence=1 platform=native records=1 execute=0..0 engine=1a2b3c4d-dirty\npayload series=0 bytes=0\n"
+                                 "0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh\"\n";
+    const size_t len = sizeof(k_text) - 1U;
+    char *owned = (char *)malloc(len);
+    TEST_ASSERT_NOT_NULL(owned);
+    memcpy(owned, k_text, len);
+    fi_file_t file = {0};
+    fi_file_load(&file, "engine", owned, len);
+    TEST_ASSERT_NULL(file.frames[0].error);
+    fi_session_t session = {.files = &file, .file_count = 1};
+    fi_out_t out = {0};
+    TEST_ASSERT_TRUE(fi_query(&session, "summary", &out));
+    assert_holds(out.text, "\nengine 1a2b3c4d-dirty  # ");
+    free(out.text);
+    fi_file_close(&file);
+}
+
 /* A hash prints the name its frame holds: a program's sampler and the texture arguments of its draws. */
 static void test_hashes_print_their_names(void) {
     assert_holds(ask("record @142", true), "@142  INITIAL SAMPLER program=5 name=\"u_texture\" unit=1 ");
@@ -496,7 +515,8 @@ static void test_hashes_print_their_names(void) {
  * handles in notes, GL call arguments and cache keys; the record page keeps the line as captured. */
 static void test_rows_decode_captured_values(void) {
     assert_holds(ask("record @114", true), "@114  INITIAL STATE BACKEND program=19 prog/skeletal_showcase/sprite#1 vertex_array=7 vi/sprite_vi#1 active_texture=GL_TEXTURE0 "
-                                           "upload_vertex_array=1 upload VAO array_buffer=3 buf/frame_vertex#1\n");
+                                           "upload_vertex_array=1 upload VAO array_buffer=3 buf/frame_vertex#1 window_alpha=8 window_depth=24\n");
+    assert_holds(ask("record @0", true), "@0  INITIAL STATE FRONTEND width=1280 height=800 ubo_align=256\n");
     assert_holds(ask("record @114", true), "\ncaptured INITIAL op=STATE layer=BACKEND program=19 vertex_array=7 active_texture=33984 ");
     assert_holds(ask("record @117", true), "INITIAL PIPELINE program_gl=19 prog/skeletal_showcase/sprite#1 depth_func=GL_LEQUAL blend src_rgb=GL_ONE dst_rgb=GL_ONE_MINUS_SRC_ALPHA ");
     assert_holds(ask("record @79", true), "DEFINITION CREATE smp/linear_mip_linear_repeat#1 gl_name=2 min_filter=LINEAR_MIPMAP_LINEAR mag_filter=LINEAR wrap_u=REPEAT wrap_v=REPEAT\n");
@@ -601,6 +621,7 @@ int main(void) {
     RUN_TEST(test_compare_names_groups_only_one_frame_has);
     RUN_TEST(test_aliases_show_labels);
     RUN_TEST(test_payload_refs_print_and_compare_by_content);
+    RUN_TEST(test_summary_names_the_engine_build);
     RUN_TEST(test_hashes_print_their_names);
     RUN_TEST(test_rows_decode_captured_values);
     RUN_TEST(test_state_of_a_gl_call_is_its_request_state);

@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -9,7 +10,7 @@
 #include "devapi/nt_devapi_internal.h"
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_capture_text.h"
-#include "log/nt_log.h"
+#include "version/nt_version.h"
 
 /* Gfx command recording group (gfx.record / gfx.frames / gfx.read). Recording is gfx's continuous
    capture, switched by gfx.record or by game code; each nt_devapi_update copies the frame gfx last
@@ -92,9 +93,6 @@ static void store_frame(const nt_gfx_capture_view_t *view, uint32_t sim_frame, b
     f->view.strings = strings;
     s_ring.count++;
     s_ring.head = start + block;
-    if (view->overflow) {
-        NT_LOG_WARN_ONCE("gfx recording: a frame overflowed its capture; raise nt_gfx_desc_t.capture_capacity or capture_string_capacity");
-    }
 }
 
 static void note_sim_frame(uint64_t sequence) { s_ring.sim[sequence % NT_DEVAPI_GFX_SIM_FRAMES] = (sim_entry){sequence, g_nt_app.frame}; }
@@ -141,7 +139,6 @@ static void add_frame_entry(cJSON *frames, const stored_frame *f) {
     devapi_add_number(entry, "sim_frame", (double)f->sim_frame);
     devapi_add_bool(entry, "advanced", f->advanced);
     devapi_add_number(entry, "records", (double)f->view.count);
-    devapi_add_bool(entry, "overflow", f->view.overflow);
     const bool added = cJSON_AddItemToArray(frames, entry);
     NT_ASSERT(added);
 }
@@ -188,10 +185,13 @@ static bool cmd_gfx_read(const cJSON *params, cJSON *result, nt_devapi_error *er
     if (found == NULL) {
         return nt_devapi_fail_code(err, NT_DEVAPI_ERR_UNKNOWN_FRAME, "gfx.read: the frame is not stored (evicted, before recording, or never recorded); gfx.frames lists the ring");
     }
-    const size_t needed = nt_gfx_capture_format(&found->view, NULL, 0);
+    /* nt_gfx does not know the engine build: the publisher of the text names it. */
+    nt_gfx_capture_view_t view = found->view;
+    (void)snprintf(view.engine, sizeof(view.engine), "%s", nt_version_engine());
+    const size_t needed = nt_gfx_capture_format(&view, NULL, 0);
     char *text = (char *)malloc(needed + 1U);
     NT_ASSERT(text != NULL);
-    (void)nt_gfx_capture_format(&found->view, text, needed + 1U);
+    (void)nt_gfx_capture_format(&view, text, needed + 1U);
     devapi_add_number(result, "sequence", (double)found->view.counters.frame_sequence);
     devapi_add_number(result, "sim_frame", (double)found->sim_frame);
     devapi_add_string(result, "text", text);
@@ -214,7 +214,7 @@ static const nt_devapi_command k_gfx_cmds[] = {
         .summary = "list the recorded frames in the ring, oldest first; a frame is listed two frames after it renders; frame_not_ready after off until the frame in flight is "
                    "stored",
         .params_shape = "{}",
-        .result_shape = "{recording:boolean,frames:[{sequence:number,sim_frame:number,advanced:boolean,records:number,overflow:boolean}]}",
+        .result_shape = "{recording:boolean,frames:[{sequence:number,sim_frame:number,advanced:boolean,records:number}]}",
         .fn = cmd_gfx_frames,
     },
     {

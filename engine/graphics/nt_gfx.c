@@ -235,6 +235,7 @@ static struct {
     const char **labels[NT_GFX_OBJECT_RENDER_TARGET + 1];
     nt_gfx_source_t **shader_sources;       /* by shader slot; entries NULL without capture_capacity */
     nt_gfx_source_t *(*program_sources)[2]; /* by program slot: vertex, fragment */
+    nt_vertex_layout_t *vertex_layouts;     /* by vertex-input slot, for a replay frame's snapshot; NULL without capture_capacity */
 #endif
 
     /* Sampler cache (dedup by descriptor; samplers are immutable after create
@@ -313,18 +314,20 @@ static uint32_t pipeline_program(uint32_t slot) { return (uint32_t)s_gfx.pipelin
 #if NT_GFX_CAPTURE_ENABLED
 nt_gfx_capture_state_t g_nt_gfx_capture;
 
-nt_gfx_event_t *nt_gfx_capture_reserve_recording(void) {
+static nt_gfx_event_t *reserve_records(uint32_t fields) {
     nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
-    if (capture->view.overflow) {
-        return NULL;
-    }
-    if (capture->view.count == capture->capacity) {
-        capture->view.overflow = true;
-        return NULL;
+    if (fields >= capture->capacity - capture->view.count) {
+        NT_LOG_ERROR("gfx capture: used %u of %u records, need one more plus %u fields", capture->view.count, capture->capacity, fields);
+        NT_ASSERT(false && "gfx capture: raise nt_gfx_desc_t.capture_capacity");
     }
     nt_gfx_event_t *event = &capture->events[capture->view.count];
-    memset(event, 0, sizeof(*event));
-    event->link = capture->link;
+    memset(event, 0, (size_t)(fields + 1U) * sizeof(*event));
+    return event;
+}
+
+nt_gfx_event_t *nt_gfx_capture_reserve_recording(void) {
+    nt_gfx_event_t *event = reserve_records(0);
+    event->link = g_nt_gfx_capture.link;
     return event;
 }
 
@@ -363,18 +366,16 @@ void nt_gfx_capture_set_continuous(bool on) {
 
 nt_gfx_capture_view_t nt_gfx_capture_read(void) { return g_nt_gfx_capture.done; }
 
-/* The string's offset in the recording frame's strings: 0 for NULL or "", and when nothing records. Appended
- * before its record: a string that does not fit sets overflow, so its record is never reserved. */
-static nt_gfx_capture_string_t capture_string(const char *s) {
+nt_gfx_capture_string_t nt_gfx_capture_string(const char *s) {
     nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
-    if (!g_nt_gfx.capture_recording || capture->view.overflow || s == NULL || s[0] == '\0') {
+    if (!g_nt_gfx.capture_recording || s == NULL || s[0] == '\0') {
         return 0;
     }
     const size_t size = strlen(s) + 1U;
     const uint32_t at = capture->view.string_bytes;
     if (size > capture->string_capacity - at) {
-        capture->view.overflow = true;
-        return 0;
+        NT_LOG_ERROR("gfx capture: need %zu string bytes, free %u of %u", size, capture->string_capacity - at, capture->string_capacity);
+        NT_ASSERT(false && "gfx capture: raise nt_gfx_desc_t.capture_string_capacity");
     }
     memcpy(capture->strings + at, s, size);
     capture->view.string_bytes += (uint32_t)size;
@@ -383,7 +384,7 @@ static nt_gfx_capture_string_t capture_string(const char *s) {
 
 static nt_gfx_capture_string_t capture_note_text(const char *s) {
     NT_ASSERT(s != NULL && "capture note: NULL string");
-    return capture_string(s);
+    return nt_gfx_capture_string(s);
 }
 
 static void copy_note_field(nt_gfx_event_t *dst, const nt_gfx_note_field_t *src) {
@@ -417,34 +418,21 @@ static void copy_note_field(nt_gfx_event_t *dst, const nt_gfx_note_field_t *src)
 }
 
 void nt_gfx_note_record(const char *label, const nt_gfx_note_field_t *fields, uint32_t count) {
-    nt_gfx_capture_state_t *capture = &g_nt_gfx_capture;
     NT_ASSERT(g_nt_gfx.capture_recording && "nt_gfx_note_record: call it through NT_GFX_NOTE");
-    if (capture->view.overflow) {
-        return;
-    }
-    /* All or nothing: a reader takes every NOTE_FIELD after a NOTE as its fields. Strings that run out
-     * set overflow on the way, and the records are then left unpublished. */
-    if (capture->capacity - capture->view.count <= count) {
-        capture->view.overflow = true;
-        return;
-    }
-    nt_gfx_event_t *note = &capture->events[capture->view.count];
-    memset(note, 0, (size_t)(count + 1U) * sizeof(*note));
+    nt_gfx_event_t *note = reserve_records(count);
     note->note.kind = NT_GFX_EVENT_NOTE;
     note->note.label = capture_note_text(label);
     for (uint32_t i = 0; i < count; i++) {
         copy_note_field(&note[i + 1U], &fields[i]);
     }
-    if (!capture->view.overflow) {
-        capture->view.count += count + 1U;
-    }
+    g_nt_gfx_capture.view.count += count + 1U;
 }
 
 void nt_gfx_marker_push(const char *name) {
     /* Checked in every frame, not only recorded ones: a missing name must not wait for a capture. */
     NT_ASSERT(name != NULL && "nt_gfx_marker_push: name is required");
     g_nt_gfx_capture.marker_depth++;
-    const nt_gfx_capture_string_t label = capture_string(name);
+    const nt_gfx_capture_string_t label = nt_gfx_capture_string(name);
     NT_GFX_RECORD(NT_GFX_EVENT_MARKER_PUSH, 0, event->note.label = label);
 }
 
@@ -577,7 +565,7 @@ static void capture_sampler_desc(nt_gfx_event_t *event, const nt_sampler_desc_t 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- one record schema per owned resource kind
 static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) {
     uint32_t slot = nt_pool_slot_index(id);
-    const nt_gfx_capture_string_t label = capture_string(object_label(kind, id));
+    const nt_gfx_capture_string_t label = nt_gfx_capture_string(object_label(kind, id));
     NT_GFX_RECORD(
         NT_GFX_EVENT_DEFINITION, NT_GFX_OP_CREATE, event->object_kind = (uint8_t)kind; event->object = id; switch (kind) {
             case NT_GFX_OBJECT_SHADER:
@@ -588,7 +576,7 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
             case NT_GFX_OBJECT_PROGRAM:
                 event->data.program.slot = program_has_gpu(slot) ? slot : 0;
                 event->data.program.label = label;
-                if (g_nt_gfx_capture.view.series != 0 && program_has_gpu(slot)) { /* inside the record: no record, no bytes; a husk has no sources */
+                if (g_nt_gfx_capture.view.series != 0 && program_has_gpu(slot)) { /* a husk has no sources */
                     nt_gfx_source_t *const *sources = s_gfx.program_sources[slot];
                     event->data.program.vertex_glsl = payload_put(sources[0]->text, sources[0]->bytes, sources[0]->hash);
                     event->data.program.fragment_glsl = payload_put(sources[1]->text, sources[1]->bytes, sources[1]->hash);
@@ -606,7 +594,10 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
                 event->data.vertex_input.index_buffer = s_gfx.vertex_input_metas[slot].ibo_id;
                 event->data.vertex_input.index_type = s_gfx.vertex_input_metas[slot].index_type;
                 event->data.vertex_input.label = label;
-                event->result = NT_GFX_RESULT_UNKNOWN;
+                /* Link 0 is the snapshot, and a trace frame's leaves the layout out; a create's attributes follow it. */
+                if (event->link == 0 && g_nt_gfx_capture.view.series == 0) {
+                    event->result = NT_GFX_RESULT_UNKNOWN;
+                }
                 break;
             case NT_GFX_OBJECT_BUFFER:
                 event->data.buffer.slot = s_gfx.buffer_metas[slot].live ? slot : 0;
@@ -674,7 +665,9 @@ static void capture_instance_layout(uint32_t id) {
 static void capture_initial_state(void) {
     /* Pass-scoped mirrors are discarded by the first begin_pass, so only frame-crossing state is recorded. */
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_STATE, event->detail = NT_GFX_INITIAL_FRONTEND; event->data.frontend.context_lost = g_nt_gfx.context_lost;
-                  event->data.frontend.width = s_gfx.window_width; event->data.frontend.height = s_gfx.window_height;);
+                  event->data.frontend.width = s_gfx.window_width; event->data.frontend.height = s_gfx.window_height;
+                  event->data.frontend.ubo_align = g_nt_gfx.gpu_caps.uniform_buffer_offset_alignment; event->data.frontend.vendor = nt_gfx_capture_string(g_nt_gfx_device_info.vendor);
+                  event->data.frontend.renderer = nt_gfx_capture_string(g_nt_gfx_device_info.renderer); event->data.frontend.api_version = nt_gfx_capture_string(g_nt_gfx_device_info.api_version););
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_SCISSOR_ENABLE, event->data.toggle.on = s_gfx.scissor_enabled);
     /* The carried-over scissor box explains an equal set_scissor that ends CACHE in the capture. */
     if (s_gfx.scissor_rect[2] < 0) {
@@ -688,8 +681,15 @@ static void capture_initial_state(void) {
                                           NT_GFX_OBJECT_BUFFER, NT_GFX_OBJECT_TEXTURE, NT_GFX_OBJECT_RENDER_TARGET};
     for (uint32_t p = 0; p < sizeof(pools) / sizeof(pools[0]); p++) {
         for (uint32_t i = 1; i <= pools[p]->capacity; i++) {
-            if (nt_pool_slot_alive(pools[p], i)) {
-                capture_resource_definition(kinds[p], pools[p]->slots[i].id);
+            if (!nt_pool_slot_alive(pools[p], i)) {
+                continue;
+            }
+            const uint32_t id = pools[p]->slots[i].id;
+            capture_resource_definition(kinds[p], id);
+            /* Layouts cost records per object: only a replay frame's snapshot holds them. */
+            if (kinds[p] == NT_GFX_OBJECT_VERTEX_INPUT && g_nt_gfx_capture.view.series != 0) {
+                const nt_vertex_layout_t *layout = &s_gfx.vertex_layouts[i];
+                capture_attributes(NT_GFX_OBJECT_VERTEX_INPUT, id, layout->attrs, layout->attr_count, layout->stride, s_gfx.vertex_input_metas[i].vbo_id, 0);
             }
         }
     }
@@ -742,9 +742,10 @@ static void content_mark_pass(const nt_pass_desc_t *desc) {
     }
 }
 
-/* The bytes of a texture, a buffer or (kind NONE) the window color as RGBA8 into the payload; *out holds them when
- * CAPTURED. Frame storage comes from its staging, also on a lost context; an empty buffer or window is CAPTURED with no bytes. */
-static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t slot, nt_gfx_payload_ref_t *out) {
+/* The bytes of a texture, a buffer or (kind NONE) the window into the payload: its color as RGBA8, or with `depth` its
+ * depth. *out holds them when CAPTURED. Frame storage comes from its staging, also on a lost context; an empty buffer or
+ * window, and a window without depth, is CAPTURED with no bytes. */
+static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t slot, bool depth, nt_gfx_payload_ref_t *out) {
     if (kind == NT_GFX_OBJECT_BUFFER && s_gfx.buffer_metas[slot].frame_stream != 0) {
         const nt_gfx_frame_storage_t *storage = &g_nt_gfx_frame_storage[s_gfx.buffer_metas[slot].frame_stream - 1U];
         *out = payload_put(storage->staging, storage->used, nt_hash64(storage->staging, storage->used).value);
@@ -763,6 +764,8 @@ static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t 
         status = meta->type == (uint8_t)NT_TEXTURE_2D && meta->samples == 1
                      ? nt_gfx_backend_read_texture(slot, (nt_texture_format_t)meta->format, meta->width, meta->height, meta->mip_count, at, room, &bytes)
                      : NT_GFX_CONTENT_UNSUPPORTED;
+    } else if (depth) {
+        status = nt_gfx_backend_read_window_depth(s_gfx.window_width, s_gfx.window_height, at, room, &bytes);
     } else {
         const uint32_t width = s_gfx.window_width;
         const uint32_t height = s_gfx.window_height;
@@ -779,36 +782,34 @@ static nt_gfx_content_status_t content_read(nt_gfx_object_kind_t kind, uint32_t 
     }
     if (status == NT_GFX_CONTENT_LOST) {
         (void)latch_loss();
-    } else if (status == NT_GFX_CONTENT_CAPTURED) {
+    } else if (status == NT_GFX_CONTENT_CAPTURED && bytes != 0) {
         *out = payload_commit(at, bytes);
     }
     return status;
 }
 
-/* One CONTENT record of an object (0: the window) where the stream executes: SKIPPED_CLEARED, the run's cached bytes
- * while the entry holds the object's, or a read, which keep makes the cached bytes. No record, no read. */
-static void content_record(nt_gfx_object_kind_t kind, uint32_t id, nt_gfx_content_entry_t *entry, bool clears, bool keep) {
+/* One CONTENT record of an object (0: the window, and `depth` picks its depth over its color) where the stream
+ * executes: SKIPPED_CLEARED, the run's cached bytes while the entry holds the object's, or a read, which keep makes the
+ * cached bytes. */
+static void content_record(nt_gfx_object_kind_t kind, uint32_t id, bool depth, nt_gfx_content_entry_t *entry, bool clears, bool keep) {
     NT_GFX_BEGIN(NT_GFX_OP_CONTENT, kind, id);
     nt_gfx_event_t *record = nt_gfx_scope.record;
     nt_gfx_content_status_t status = NT_GFX_CONTENT_SKIPPED_CLEARED;
-    nt_gfx_result_t result = NT_GFX_RESULT_NONE;
-    if (record != NULL) {
-        nt_gfx_payload_ref_t payload = {0};
-        if (!clears && id != 0 && entry->cached == id && !g_nt_gfx.context_lost) {
-            status = NT_GFX_CONTENT_CAPTURED;
-            payload = entry->payload;
-        } else if (!clears) {
-            status = content_read(kind, nt_pool_slot_index(id), &payload);
-            if (status == NT_GFX_CONTENT_CAPTURED && keep) {
-                entry->cached = id;
-                entry->payload = payload;
-            }
+    nt_gfx_payload_ref_t payload = {0};
+    if (!clears && id != 0 && entry->cached == id && !g_nt_gfx.context_lost) {
+        status = NT_GFX_CONTENT_CAPTURED;
+        payload = entry->payload;
+    } else if (!clears) {
+        status = content_read(kind, nt_pool_slot_index(id), depth, &payload);
+        if (status == NT_GFX_CONTENT_CAPTURED && keep) {
+            entry->cached = id;
+            entry->payload = payload;
         }
-        record->data.content.status = (uint32_t)status;
-        record->data.content.payload = payload;
-        result = status == NT_GFX_CONTENT_LOST ? NT_GFX_RESULT_CONTEXT_LOST : NT_GFX_RESULT_ACCEPTED;
     }
-    NT_GFX_END(result);
+    record->data.content.status = (uint32_t)status;
+    record->data.content.payload = payload;
+    record->data.content.depth = depth;
+    NT_GFX_END(status == NT_GFX_CONTENT_LOST ? NT_GFX_RESULT_CONTEXT_LOST : NT_GFX_RESULT_ACCEPTED);
 }
 
 /* Every object the frame marked, as at stream start; an object the stream reads lives until end_frame. */
@@ -817,7 +818,7 @@ static void content_stream_pool(nt_gfx_object_kind_t kind, const nt_pool_t *pool
         nt_gfx_content_entry_t *entry = &entries[i];
         if (entry->mark_frame == g_nt_gfx.counters.frame_sequence) {
             NT_ASSERT(nt_pool_slot_alive(pool, i) && "gfx capture: a resource the frame reads died before end_frame");
-            content_record(kind, pool->slots[i].id, entry, entry->clears, true);
+            content_record(kind, pool->slots[i].id, false, entry, entry->clears, true);
         }
     }
 }
@@ -827,12 +828,12 @@ static void capture_stream_contents(void) {
     for (uint32_t s = 0; s < NT_GFX_FRAME_STREAM_COUNT; s++) {
         const uint32_t id = g_nt_gfx_frame_storage[s].buffer.id;
         if (g_nt_gfx_frame_storage[s].used != 0 && id != 0) { /* no buffer: its creation met a lost context */
-            content_record(NT_GFX_OBJECT_BUFFER, id, &g_nt_gfx_capture.buffers[nt_pool_slot_index(id)], false, false);
+            content_record(NT_GFX_OBJECT_BUFFER, id, false, &g_nt_gfx_capture.buffers[nt_pool_slot_index(id)], false, false);
         }
     }
     content_stream_pool(NT_GFX_OBJECT_BUFFER, &s_gfx.buffer_pool, g_nt_gfx_capture.buffers);
     if (g_nt_gfx_capture.window.mark_frame == g_nt_gfx.counters.frame_sequence) {
-        content_record(NT_GFX_OBJECT_NONE, 0, &g_nt_gfx_capture.window, g_nt_gfx_capture.window.clears, false);
+        content_record(NT_GFX_OBJECT_NONE, 0, false, &g_nt_gfx_capture.window, g_nt_gfx_capture.window.clears, false);
     }
     content_stream_pool(NT_GFX_OBJECT_TEXTURE, &s_gfx.texture_pool, g_nt_gfx_capture.textures);
 }
@@ -842,7 +843,9 @@ void nt_gfx_capture_pass_contents(const nt_gfx_cmd_begin_pass_t *pass) {
     const bool read = g_nt_gfx_capture.view.points == NT_GFX_POINTS_EVERY_PASS;
     if (pass->render_target == 0) {
         if (read) {
-            content_record(NT_GFX_OBJECT_NONE, 0, &g_nt_gfx_capture.window, false, false);
+            content_record(NT_GFX_OBJECT_NONE, 0, false, &g_nt_gfx_capture.window, false, false);
+            /* The depth is a second record, and only here: see render architecture, Resource contents. */
+            content_record(NT_GFX_OBJECT_NONE, 0, true, &g_nt_gfx_capture.window, false, false);
         }
         return;
     }
@@ -854,7 +857,7 @@ void nt_gfx_capture_pass_contents(const nt_gfx_cmd_begin_pass_t *pass) {
             nt_gfx_content_entry_t *entry = &g_nt_gfx_capture.textures[nt_pool_slot_index(id)];
             entry->cached = 0;
             if (read) {
-                content_record(NT_GFX_OBJECT_TEXTURE, id, entry, false, !discard[a]);
+                content_record(NT_GFX_OBJECT_TEXTURE, id, false, entry, false, !discard[a]);
             }
         }
     }
@@ -868,7 +871,7 @@ void nt_gfx_capture_pass_resolve(const nt_gfx_cmd_begin_pass_t *pass) {
         nt_gfx_content_entry_t *entry = &g_nt_gfx_capture.textures[nt_pool_slot_index(id)];
         entry->cached = 0;
         if (g_nt_gfx_capture.view.points == NT_GFX_POINTS_EVERY_PASS) {
-            content_record(NT_GFX_OBJECT_TEXTURE, id, entry, false, true);
+            content_record(NT_GFX_OBJECT_TEXTURE, id, false, entry, false, true);
         }
     }
 }
@@ -963,6 +966,8 @@ void nt_gfx_init(const nt_gfx_desc_t *desc) {
         g_nt_gfx_capture.textures = (nt_gfx_content_entry_t *)calloc((size_t)s_gfx.texture_pool.capacity + s_gfx.buffer_pool.capacity + 2U, sizeof(nt_gfx_content_entry_t));
         NT_ASSERT(g_nt_gfx_capture.textures != NULL && "gfx init: out of memory");
         g_nt_gfx_capture.buffers = g_nt_gfx_capture.textures + s_gfx.texture_pool.capacity + 1U;
+        s_gfx.vertex_layouts = (nt_vertex_layout_t *)calloc((size_t)desc->max_vertex_inputs + 1U, sizeof(nt_vertex_layout_t));
+        NT_ASSERT(s_gfx.vertex_layouts != NULL && "gfx init: out of memory");
     }
     s_gfx.shader_sources = (nt_gfx_source_t **)calloc((size_t)desc->max_shaders + 1U, sizeof(nt_gfx_source_t *));
     s_gfx.program_sources = (nt_gfx_source_t * (*)[2]) calloc((size_t)desc->max_programs + 1U, sizeof(*s_gfx.program_sources));
@@ -1059,6 +1064,7 @@ void nt_gfx_shutdown(void) {
     }
     free((void *)s_gfx.shader_sources);
     free((void *)s_gfx.program_sources);
+    free(s_gfx.vertex_layouts);
 #endif
 
     nt_gfx_backend_shutdown();
@@ -1793,6 +1799,9 @@ static nt_gfx_result_t make_vertex_input(const nt_vertex_input_desc_t *desc, nt_
     NT_GFX_DEFINE_CREATED(NT_GFX_OBJECT_VERTEX_INPUT, id, desc->label);
 #if NT_GFX_CAPTURE_ENABLED
     capture_attributes(NT_GFX_OBJECT_VERTEX_INPUT, id, desc->layout.attrs, desc->layout.attr_count, desc->layout.stride, desc->vertex_buffer.id, 0);
+    if (s_gfx.vertex_layouts != NULL) {
+        s_gfx.vertex_layouts[slot] = desc->layout;
+    }
 #endif
     return NT_GFX_RESULT_ACCEPTED;
 }

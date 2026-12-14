@@ -1186,7 +1186,7 @@ if(NOT EMSCRIPTEN)
         if(NT_DEVAPI_GROUP_GFX)
             add_executable(test_devapi_gfx unit/test_devapi_gfx.c unit/test_helpers/nt_assert_trap.c)
             target_link_libraries(test_devapi_gfx PRIVATE
-                nt_devapi cjson nt_app_stub nt_gfx_capture_text
+                nt_devapi cjson nt_app_stub nt_gfx_capture_text nt_version
                 nt_gfx_fake nt_basisu_transcoder_stub nt_core nt_log unity nt_meshwire_stub)
             target_compile_definitions(test_devapi_gfx PRIVATE
                 _CRT_SECURE_NO_WARNINGS NT_DEVAPI_ENABLED=1 NT_DEVAPI_GROUP_GFX=1 NT_LOG_DOMAIN_DEFAULT="devapi"

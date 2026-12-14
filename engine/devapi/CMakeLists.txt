@@ -137,7 +137,7 @@ endif()
 
 if(NT_DEVAPI_GROUP_GFX)
     nt_add_module(nt_devapi_gfx LOG_DOMAIN "devapi" nt_devapi_gfx.c)
-    target_link_libraries(nt_devapi_gfx PUBLIC nt_devapi PRIVATE nt_gfx_interface nt_gfx_capture_text nt_app_interface nt_log_interface)
+    target_link_libraries(nt_devapi_gfx PUBLIC nt_devapi PRIVATE nt_gfx_interface nt_gfx_capture_text nt_app_interface nt_version)
     target_compile_definitions(nt_devapi_gfx PUBLIC NT_DEVAPI_GROUP_GFX=1)
 endif()
 

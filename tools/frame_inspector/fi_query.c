@@ -1265,8 +1265,7 @@ static void cmd_frames(const fi_session_t *q, fi_out_t *out) {
                 continue;
             }
             const fi_summary_t *sm = &fr->summary;
-            const char *note = fr->view.overflow ? "  # events truncated: counters complete, records not" : "";
-            note = fr->error != NULL ? "  # incomplete: a record failed to parse" : note;
+            const char *note = fr->error != NULL ? "  # incomplete: a record failed to parse" : "";
             put(out, "%c %u %llu %u %llu %llu %llu %llu %llu %llu%s\n", mark, index, (unsigned long long)fr->view.counters.frame_sequence, fr->view.count, (unsigned long long)sm->draw_calls.n,
                 (unsigned long long)sm->vertices.n, (unsigned long long)sm->merged.n, (unsigned long long)sm->gl_any.n, (unsigned long long)sm->upload[2].sum, (unsigned long long)sm->problems.n,
                 note);
@@ -1302,11 +1301,11 @@ static void cmd_summary(const fi_frame_t *fr, fi_out_t *out) {
     static fi_counter_row_t rows[FI_COUNTER_ROWS];
     put(out, "# key value  # meaning; list KEY shows the records behind a key of the == sections up to counters\n");
     put(out, "sequence %llu  # %s, %u records\n", (unsigned long long)fr->view.counters.frame_sequence, fr->view.platform == NT_GFX_CAPTURE_WEB ? "web" : "native", fr->view.count);
+    if (fr->view.engine[0] != '\0') {
+        put(out, "engine %s  # the engine build that published the capture\n", fr->view.engine);
+    }
     if (fr->error != NULL) {
         put(out, "incomplete %u:%u  # %s; the records before it are read\n", fr->error_line, fr->error_col, fr->error);
-    }
-    if (fr->view.overflow) {
-        put(out, "events_truncated 1  # the counters are complete, the records are not\n");
     }
     if (fr->merge_mismatch != FI_NONE) {
         put(out, "merge_rule_mismatch @%u  # the inspector's merge rule is out of date from this draw\n", fr->merge_mismatch);
@@ -1322,13 +1321,13 @@ static void cmd_summary(const fi_frame_t *fr, fi_out_t *out) {
     put(out, "%-36s %10u  # counter only: command sizes are not recorded\n", "stream_bytes", fr->view.counters.stream_bytes);
     const uint32_t rows_n = fi_counter_rows(fr, rows);
     uint32_t differ = 0;
-    for (uint32_t k = 0; k < rows_n && !fr->view.overflow; k++) {
+    for (uint32_t k = 0; k < rows_n; k++) {
         if (rows[k].counter != rows[k].recount) {
             put(out, "counter.%-28s %10llu  # the records give %llu\n", rows[k].name, (unsigned long long)rows[k].counter, (unsigned long long)rows[k].recount);
             differ++;
         }
     }
-    put(out, "%-36s %10u  # %s\n", "counters_differ", differ, fr->view.overflow ? "events truncated: no check" : "counters that differ from their recount");
+    put(out, "%-36s %10u  # counters that differ from their recount\n", "counters_differ", differ);
 }
 
 static void cmd_groups(const fi_frame_t *fr, fi_out_t *out) {
@@ -1454,8 +1453,8 @@ static bool cmd_object(const fi_frame_t *fr, const char *arg, fi_out_t *out) {
     char alias[FI_ALIAS_LEN];
     fi_alias_text(fr, named[pick].kind, named[pick].object, alias, sizeof(alias));
     put(out, "object %s  # %s %u\n", alias, nt_gfx_object_kind_name(named[pick].kind), named[pick].object);
-    if (fr->view.overflow || fr->error != NULL) {
-        put(out, "incomplete  # the frame %s: records after it are missing\n", fr->view.overflow ? "overflowed" : "parsed only up to an error");
+    if (fr->error != NULL) {
+        put(out, "incomplete  # the frame parsed only up to an error: records after it are missing\n");
     }
     if (obj.definition != FI_NONE) {
         put_record(out, fr, "definition ", obj.definition);

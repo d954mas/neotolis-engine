@@ -20,6 +20,19 @@ bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out) {
     memset(out, 0, size);
     return true;
 }
+/* A 24-bit window depth as normalized uint32: each pixel holds its row and column, bottom-up like glReadPixels. */
+nt_gfx_content_status_t nt_gfx_backend_read_window_depth(uint32_t width, uint32_t height, void *out, uint64_t room, uint32_t *bytes) {
+    const uint64_t need = (uint64_t)width * height * 4U;
+    if (need > room) {
+        return NT_GFX_CONTENT_BUDGET;
+    }
+    for (uint32_t i = 0; i < width * height; i++) {
+        const uint32_t depth = ((i / width) << 16) | (i % width);
+        memcpy((uint8_t *)out + ((size_t)i * 4U), &depth, sizeof(depth));
+    }
+    *bytes = (uint32_t)need;
+    return NT_GFX_CONTENT_CAPTURED;
+}
 #endif
 
 // #region sampler units

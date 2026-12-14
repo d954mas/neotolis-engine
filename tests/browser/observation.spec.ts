@@ -10,7 +10,7 @@ type ObserveHooks = {
 };
 type CallControl = { active: boolean; calls: Record<string, number>; payloads: Record<string, number>; bytes: Record<string, number> };
 
-test('gfx observation reconciles issued WebGL calls and preserves pixels on overflow', async ({ page }) => {
+test('gfx observation reconciles issued WebGL calls and preserves pixels during capture', async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -58,7 +58,7 @@ test('gfx observation reconciles issued WebGL calls and preserves pixels on over
     const hooks = (window as unknown as { __nt: ObserveHooks }).__nt;
     const control = (window as unknown as { observeControl: CallControl }).observeControl;
     // Mode 0 runs again after mode 1: an unrequested frame must leave that capture untouched.
-    return [0, 1, 0, 2].map(mode => {
+    return [0, 1, 0].map(mode => {
       control.calls = {};
       control.payloads = {};
       control.bytes = {};
@@ -99,23 +99,18 @@ test('gfx observation reconciles issued WebGL calls and preserves pixels on over
     expect(v.slice(26, 31)).toEqual([...buffers, ...textures].map(name => run.calls[name] || 0));
     if (run.mode === 0 && index === 0) {
       // No request yet: nothing was ever recorded.
-      expect(v.slice(11, 13)).toEqual([0, 0]);
+      expect(v[12]).toBe(0);
       expect(v[18]).toBe(0);
     } else if (run.mode === 0) {
       // No request: the mode-1 capture is still the finalized one.
       const recorded = runs[index - 1].values;
-      expect(v.slice(11, 13)).toEqual(recorded.slice(11, 13));
+      expect(v[12]).toBe(recorded[12]);
       expect(v[18]).toBe(recorded[18]);
       expect(v[18]).toBeGreaterThan(0);
-    } else if (run.mode === 1) {
+    } else {
       expect(v[18]).toBe(v[19]); // The capture finalized the probe's own frame.
-      expect(v[11]).toBe(0);
       expect(v[12]).toBeGreaterThan(0);
       expect(v.slice(20, 26)).toEqual(['useProgram', 'bindVertexArray', 'bindTexture', 'bindSampler', 'bindBufferRange', 'uniform1i'].map(name => run.calls[name] || 0));
-    } else if (run.mode === 2) {
-      expect(v[18]).toBe(v[19]);
-      expect(v[11]).toBe(1);
-      expect(v[12]).toBe(16384); // overflow alone marks the capture incomplete; counters stay whole
     }
   }
   expect(errors).toEqual([]);

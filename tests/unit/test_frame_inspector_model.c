@@ -1763,14 +1763,6 @@ static void test_damage_stays_inside_its_document(void) {
     TEST_ASSERT_NULL(s_file.frames[1].error);
 }
 
-static void overflow_body(void) {
-    draw_setup();
-    for (uint32_t i = 0; i < 600; i++) {
-        nt_gfx_draw(0, 3);
-    }
-    nt_gfx_end_pass();
-}
-
 static nt_gfx_event_t gl_call(uint32_t link, uint32_t call, uint32_t a0, uint32_t a1) {
     nt_gfx_event_t e = {.kind = NT_GFX_EVENT_BACKEND, .detail = call, .link = link + 1U, .arg_count = 2};
     e.data.backend.args[0] = a0;
@@ -2065,29 +2057,6 @@ static void test_a_failed_create_owns_no_name(void) {
     TEST_ASSERT_EQUAL_STRING("DEFINITION STATE TEXTURE slot=1 gl_name=7", row);
 }
 
-/* An overflowed frame opens with its records; its counters stay complete, so recount falls short. */
-static void test_an_overflowed_frame_opens(void) {
-    const fi_frame_t *fr = capture(overflow_body);
-    TEST_ASSERT_TRUE(fr->view.overflow);
-    TEST_ASSERT_GREATER_THAN_UINT32(0, fr->row_count);
-    fi_counter_row_t rows[FI_COUNTER_ROWS];
-    (void)fi_counter_rows(fr, rows);
-    TEST_ASSERT_EQUAL_STRING("vertices", rows[0].name);
-    TEST_ASSERT_LESS_THAN_UINT64(rows[0].counter, rows[0].recount);
-    fi_named_t named[FI_NAMED];
-    uint32_t record = 0;
-    while (record < fr->view.count && fi_named_objects(fr, record, named) == 0) {
-        record++;
-    }
-    TEST_ASSERT_LESS_THAN_UINT32(fr->view.count, record);
-    char command[32];
-    (void)snprintf(command, sizeof(command), "object @%u", record);
-    fi_session_t session = {.files = &s_file, .file_count = 1};
-    fi_out_t out = {0};
-    TEST_ASSERT_TRUE(fi_query(&session, command, &out));
-    TEST_ASSERT_NOT_NULL(strstr(out.text, "\nincomplete  # the frame overflowed"));
-    free(out.text);
-}
 // #endregion
 
 int main(void) {
@@ -2113,7 +2082,6 @@ int main(void) {
     RUN_TEST(test_gl_state_inherits_a_binding_per_texture_type);
     RUN_TEST(test_damage_stays_inside_its_document);
     RUN_TEST(test_a_group_key_is_one_line);
-    RUN_TEST(test_an_overflowed_frame_opens);
     RUN_TEST(test_gl_names_follow_their_objects);
     RUN_TEST(test_renderbuffer_names_are_their_own_namespace);
     RUN_TEST(test_a_draw_bind_splits_the_framebuffer_binding);

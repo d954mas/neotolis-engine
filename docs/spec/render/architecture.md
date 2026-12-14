@@ -1233,7 +1233,7 @@ frame recording at that moment finish and records nothing after it. `nt_gfx_init
 never records. `nt_gfx_desc_t.capture_capacity` sets the records of one frame (default
 zero, below 2^24 because a link must fit a stream op word); a request or continuous
 mode without capacity asserts. `capture_string_capacity` sets the string bytes of one frame
-(labels and note text, see "Capture strings and object labels"); it is nonzero exactly when
+(labels, device strings, game block names and note text, see "Capture strings and object labels"); it is nonzero exactly when
 `capture_capacity` is. Capture-OFF builds ignore both fields. Init reserves two halves of
 records and two of string bytes in one allocation: one half of each holds the last finished
 frame while the other records. There is no growth or allocation while recording, apart from the copy of
@@ -1242,14 +1242,18 @@ event is 104 bytes, including padding; 16384 records per frame reserve 3.25 MiB,
 twice `capture_string_capacity`. Gfx
 records keep `operation`, `object_kind`, `result` and `arg_count` in one byte each.
 Other storage consists of fixed control state, counter snapshots and, for replay runs, a
-source pointer per shader slot and two per program slot, and one allocation at init of a
-32-byte content entry per texture and buffer slot (Resource contents).
+source pointer per shader slot and two per program slot, one allocation at init of a
+32-byte content entry per texture and buffer slot (Resource contents), and one of a
+196-byte vertex layout per vertex-input slot.
 All record bytes are initialized before publication. A recorded frame starts at
 the begin_frame that opens it and first snapshots
 inherited state, including one definition per live resource (plus
-program uniform/sampler and vertex-input attribute records), into the same array.
-Size the capacity for that snapshot plus the frame's commands; a capacity below
-the snapshot overflows before any command is recorded.
+program uniform/sampler records and, in a replay frame, vertex-input attribute records), into the same array.
+Size both capacities for the snapshot and all later work in the frame. Exhausting
+`capture_capacity` or `capture_string_capacity` is a configuration error. The first
+record, note or string that does not fit logs the capacity and usage and fires
+`NT_ASSERT` immediately. No partial frame is published. The replay payload has
+a separate budget (Resource contents).
 
 `nt_gfx_capture_read` returns the last finished recorded frame: metadata by value and
 its immutable records and strings, complete with its post-render work and any gfx work issued
@@ -1325,9 +1329,7 @@ that link resolves: among these link records, or inside the program's DESTROY op
 context records none. A program's DEFINITION does not imply readiness: one recorded while it links carries
 no reflection. `DEFINITION` is reserved for resource and inherited state. Issued backend calls do not
 prove GL success or GPU completion. The view's `counters` are zero (sequence 0)
-while a frame records and become the finalized frame's at the begin_frame that closes it; `overflow`
-alone reports an incomplete event stream. Overflow stops event appends and never
-truncates counters.
+while a frame records and become the finalized frame's at the begin_frame that closes it.
 
 The `object_kind` and `object` pair identifies a full frontend handle, including
 its generation. Backend records instead use `detail` as `nt_gfx_gl_call_t`, whose
@@ -1374,8 +1376,8 @@ the request-only fields 0.
 | DEFINITION/PIPELINE | `slot` (the backend pipeline slot), `program_slot`, then the pipeline state |
 | INITIAL/PIPELINE | `program_gl` (the current GL program), then the pipeline state |
 | pipeline state | `depth_test`, `depth_write`, `depth_func` (GL), `cull` (0 none, 1 back, 2 front), `blend`, `src_rgb`, `dst_rgb`, `src_alpha`, `dst_alpha` (GL blend factors), `op_rgb`, `op_alpha` (GL blend equations), `polygon_offset`, `blend_color`, `offset_factor`, `offset_units` |
-| INITIAL/STATE, FRONTEND | `context_lost`, `width`, `height` (the window framebuffer size the frame began with) |
-| INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `upload_vertex_array`, `array_buffer` (GL names) |
+| INITIAL/STATE, FRONTEND | `context_lost`, `width`, `height` (the window framebuffer size the frame began with), `ubo_align` (`gpu_caps.uniform_buffer_offset_alignment`), `vendor`, `renderer`, `api_version` (Device identity) |
+| INITIAL/STATE, BACKEND | `program`, `vertex_array`, `framebuffer` (GL names), `active_texture` (`GL_TEXTUREn`), `upload_vertex_array`, `array_buffer` (GL names), `window_alpha`, `window_depth` (bits), `window_samples`, `game_block0`..`game_block4` (`nt_gfx_desc_t.game_blocks`, by binding slot) |
 | INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `texture_type` (0 2D, 1 2D array), `location` |
 | INITIAL/TEXTURE | `unit`, `texture_type` (0 2D, 1 2D array), `texture`, `sampler` (GL names): what one target of the unit holds, and the unit's sampler. A unit always has its 2D record and one more record per other type bound on it; each carries the same sampler |
 | PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`, `resolve_target` (render target handle); INITIAL/PASS holds the cached clear values only |
@@ -1390,17 +1392,22 @@ the request-only fields 0.
 | SEGMENT_BEGIN, SEGMENT_POLL | `name` (hash) |
 | the four draws | `first`, `count`, `vertices`, `instances`, `vertex_input` (handle) |
 | CLEAR | `clear_color`, `clear_depth`, `color`, `depth` |
-| CONTENT | `payload` (the object's bytes, Resource contents), `status` (1 CAPTURED, 2 SKIPPED_CLEARED, 3 UNSUPPORTED, 4 BUDGET, 5 LOST) |
+| CONTENT | `payload` (the object's bytes, Resource contents), `status` (1 CAPTURED, 2 SKIPPED_CLEARED, 3 UNSUPPORTED, 4 BUDGET, 5 LOST), `depth` (set on the window's depth record) |
 | BACKEND | `args`, `values`, `bytes` |
 | SKIP with a call (`detail`: the skipped call) | its cache key: `glUseProgram` `program`; `glBindVertexArray` `vertex_array`; `glVertexAttribPointer` `vertex_array`, `buffer` (GL names), `offset`, `layout` (instance layout slot); `glBindBuffer` `buffer`; `glBindBufferRange` `slot`, `offset`, `size`; `glBindTexture` `texture`, `unit`; `glBindSampler` `sampler`, `unit` |
 
 Every other record has no data fields. A husk's definition carries `slot` or
-`gl_name` 0. Shader and vertex-input definitions carry result `UNKNOWN`: the
-frontend retains no shader stage or vertex-input layout, so those fields are absent,
+`gl_name` 0. A shader definition carries result `UNKNOWN`: the
+frontend retains no shader stage, so that field is absent,
 not zero. A program definition carries `UNKNOWN` unless it references both stage
-sources: in a trace frame, when the payload ran out, and for a husk. A vertex input created during a
-recorded frame follows its definition with `DEFINITION/ATTRIBUTE` records for its
-per-vertex attributes (divisor 0, naming the vertex buffer handle). An instance
+sources: in a trace frame, when the payload ran out, and for a husk. A vertex-input
+definition carries `UNKNOWN` only in a trace frame's initial snapshot. At creation the layout is known in both modes.
+`DEFINITION/ATTRIBUTE` records for its per-vertex attributes (divisor 0, naming the vertex
+buffer handle) follow the definition at its create, in either frame, and in a replay
+frame's snapshot; an attribute-less input has none. A trace frame's snapshot leaves
+the layout out: layouts cost records per object, like
+program sources cost payload. Capture builds with `capture_capacity` keep each vertex
+input's layout by slot for the snapshot. An instance
 layout (`NT_GFX_OBJECT_INSTANCE_LAYOUT`) is defined at registration and in the
 initial state, followed by its attribute records (divisor 1, buffer 0). The
 backend's vertex-input definition holds the instance binding its pointers hold
@@ -1438,9 +1445,23 @@ layout. Vertex-input creation copies each per-vertex attribute with its layout a
 buffer; instance attributes belong to the instance layout. The initial SCISSOR
 record holds the carried-over rectangle; it is `UNKNOWN` before the first set and
 after a context loss. Uniform-block bindings are not recorded: a pass binds every block it reads. A bind inside the capture that
-ends `CACHE` matches this state or one set earlier in the frame. Inherited
-layouts unavailable in existing CPU state are explicitly unknown. Capture
+ends `CACHE` matches this state or one set earlier in the frame. A layout a
+document leaves out is explicitly unknown. Capture
 never adds a GL-state mirror of its own or queries GL to reconstruct state.
+
+The two `INITIAL/STATE` records also name the device and window the frame starts on, so a reader can tell
+whether another device and window reproduce it. A snapshot taken while `context_lost` is set
+names the last live context, with zero and empty values when none lived. The frame that
+restores the context therefore runs on a device its snapshot does not name; the next
+frame's snapshot names it. The FRONTEND record repeats the uniform
+offset alignment, which shapes every uniform offset of the frame, and the device
+identity strings. The BACKEND record names the window's alpha bits, depth bits and
+sample count, and the game uniform block names by binding slot. The window format is a
+device fact, not GL state: capture builds read it once per context, at backend setup
+(init and restore), and a setup that meets a loss keeps the earlier answer. Native asks
+each buffer of the default framebuffer (core GL has no `GL_*_BITS`); web reads
+`ALPHA_BITS`, `DEPTH_BITS` and `SAMPLES`. Limits a document does not need are left out:
+pool sizes show in the definitions, and the capability text stays in Device identity.
 
 ### Resource contents
 
@@ -1448,8 +1469,8 @@ A replay frame also records resource contents: the bytes of every resource its s
 stream start, and with `NT_GFX_POINTS_EVERY_PASS` the attachments of every pass as the device
 produced them, before discard. `NT_GFX_POINTS_STREAM_START` records the first set only. Each read is
 one `CONTENT` operation; its GL calls link to it, and its own `link` names the point: 0 at stream
-start, the executing `nt_gfx_end_pass` request at a pass end. The window color's `CONTENT` has no
-object (kind NONE, handle 0). Until the records run out, every object the frame reads has one `CONTENT`
+start, the executing `nt_gfx_end_pass` request at a pass end. The window's `CONTENT` records have no
+object (kind NONE, handle 0); `depth` marks the one that holds its depth, the other holds its color. Every object the frame reads has one `CONTENT`
 record at stream start, so a document says what it holds and what it lacks.
 
 - **Stream start** opens the execution range, before `end_frame` uploads frame storage: every
@@ -1466,7 +1487,7 @@ record at stream start, so a document says what it holds and what it lacks.
   bytes, never read from the GPU, also on a lost context; a stream without a buffer (its creation
   met a lost context) has no record. Records come in this order: frame storage, buffers, the window
   color, textures.
-- **A pass end** records the target's color and depth textures, or the window color, before
+- **A pass end** records the target's color and depth textures, or the window color and then the window depth, before
   `nt_gfx_backend_end_pass` resolves and applies the pass's discard, and the resolve target's color
   after it. Whether the pass discards them is in the PASS record the `END_PASS` closes. A resolve
   writes its whole texture, so a frame whose first access to a texture is a resolve marks it like a
@@ -1478,12 +1499,20 @@ record at stream start, so a document says what it holds and what it lacks.
   as `float`. A buffer's payload is the whole buffer (frame storage: its `[0, used)`); its definition names the size, as a texture's
   names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
   channel; on web the resolved image of a multisampled canvas), rows bottom-up like a texture's, at
-  the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). Window depth is not recorded.
+  the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). The window depth has the same
+  extent and row order, rows without padding: normalized `uint32` (`GL_UNSIGNED_INT`) whatever the window's depth
+  bits (INITIAL/STATE BACKEND `window_depth` names them); a multisampled window gives the
+  driver's resolved depth. It costs 4 bytes per pixel at every window pass end.
+- **Window depth at stream start** is not recorded: no `nt_gfx` request writes window depth from bytes, so a replay
+  could not start from it. A frame whose first window pass loads depth (`load_depth` in its PASS record) starts from
+  depth its capture does not hold.
 - **Statuses.** `CAPTURED` holds the bytes. Texels the game never wrote into `data == NULL` storage are
   captured as the device holds them, so two captures of one scene may differ there. `SKIPPED_CLEARED` is the stream-start rule above.
-  `UNSUPPORTED`: the texture is an array or multisampled storage, which is not read, or the platform cannot read the format exactly.
+  `UNSUPPORTED`: the texture is an array or multisampled storage, which is not read, or the platform cannot read the format exactly;
+  WebGL2 reads no window depth.
   `BUDGET`: the run's storage has no room. `LOST`: the context was lost. Nothing missing reads as
-  zeros: only `CAPTURED` carries a payload reference, and an empty buffer or window (0x0) has none.
+  zeros: only `CAPTURED` carries a payload reference, and an empty buffer or window (0x0) has none, as the depth of
+  a window without a depth buffer.
 
 | Contents | native GL 3.3 | WebGL2 |
 |---|---|---|
@@ -1497,6 +1526,7 @@ record at stream start, so a document says what it holds and what it lacks.
 | 2D array, any format | `UNSUPPORTED` | `UNSUPPORTED` |
 | multisampled storage | `UNSUPPORTED` | `UNSUPPORTED` |
 | window color | `glReadPixels` RGBA bytes | the same |
+| window depth | `glReadPixels` `DEPTH_COMPONENT`, `GL_UNSIGNED_INT` | `UNSUPPORTED` |
 
 - **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
   not read again; each run starts empty. `update_texture` and `update_buffer` invalidate it; so
@@ -1506,7 +1536,7 @@ record at stream start, so a document says what it holds and what it lacks.
   made in a freed slot is another handle. Pass ends
   always read the device. The payload stores equal bytes once, so a static scene stores each pass
   result once.
-- **No record, no read.** When the records run out nothing more is read. Reads add records (one
+- **Record capacity.** Reads add records (one
   operation and its calls per object), so a replay frame needs more `capture_capacity` than a
   trace of the same frame.
 - **Budget.** A GPU read reserves the bytes it writes, 4-byte alignment and one index entry in the gap
@@ -1523,7 +1553,7 @@ record at stream start, so a document says what it holds and what it lacks.
   from.
 - **Timing.** Reads are synchronous, so replay frames run slower than other frames and do not
   represent timing. Their counters include the reads: a recorded `CONTENT` in `accepted[]` unless
-  it lost the context (with no record there is no operation), their calls in `gl[]`. Frame compare skips `CONTENT` operations, and the inspector counts their calls apart
+  it lost the context, their calls in `gl[]`. Frame compare skips `CONTENT` operations, and the inspector counts their calls apart
   from the game's groups. Builds without capture have no `CONTENT` operation and no read calls.
 
 ### Notes and markers
@@ -1540,31 +1570,29 @@ nested groups; nesting follows from record order.
 
 Notes, fields and markers are records of the same event array, in call order
 with the gfx records, so they share the capture's lifetime, copy rule and
-overflow. Only `kind` is common with gfx records: a note or marker keeps its
+capacity limits. Only `kind` is common with gfx records: a note or marker keeps its
 label in `note.label`, a field its `type`, `key` and `value` in `field`. Label,
 key and string value are capture strings, copied at the call, so callers may pass
 temporary buffers of any length; they must not be NULL, and a marker name is checked
-in every frame. Renderers note a material by its label. A note lands with all its fields and strings or, when they do not
-fit, sets `overflow`; no record appends after an overflow. Each note costs one record
+in every frame. Renderers note a material by its label. Each note costs one record
 plus one per field, and its strings' bytes, so per-call notes (one per sprite emit)
 need capacity sized for them.
 
 ### Capture strings and object labels
 
 Every string of a capture (note labels, keys and string values, marker names, object
-labels) lives in the frame's strings: NUL-terminated bytes back to back, starting with
+labels, device strings and game block names) lives in the frame's strings: NUL-terminated bytes back to back, starting with
 the `""` of offset 0. A record names a string by its offset
 (`nt_gfx_capture_string_t`); offset 0 means none. `nt_gfx_capture_view_t.strings`
-and `string_bytes` hold them next to the records. A string is appended before its
-record, so a string that does not fit sets `overflow` and its record is never
-published; strings have no length limit of their own.
+and `string_bytes` hold them next to the records. Strings have no length limit of their own.
 
 Every desc `label` and `nt_gfx_make_program`'s label is a debug name in static
 storage: capture builds keep the pointer per live object and copy the text into each
 recorded frame. A create's resource `DEFINITION` and every later begin_frame snapshot
 carry it in its `label` field; the OP record of the create does not. A pipeline, shared
 by equal descs, is named by its program; samplers, shared by key, and instance layouts
-have no name. `capture_string_capacity` covers the snapshot's labels plus the frame's
+have no name. `capture_string_capacity` covers the snapshot's labels, device identity
+strings (at most 512 bytes, whatever the device) and game block names plus the frame's
 note text: a sprite note takes 21 bytes plus its material label.
 
 A note describes the frontend records after it until the next note or marker.
@@ -1630,8 +1658,8 @@ indices and links). A replay run's payload is a separate byte file the run's doc
 reference.
 
 ```text
-ntcapture 11
-frame sequence=<n> platform=<native|web> records=<n> overflow=<0|1> execute=<begin>..<end>
+ntcapture 12
+frame sequence=<n> platform=<native|web> records=<n> execute=<begin>..<end>[ engine=<build>]
 payload series=<n> bytes=<n>[ points=<STREAM_START|EVERY_PASS>]
 counter <name>=<n>                       (one line per nonzero counter)
 <index> <indent><KIND> op=<OP> [obj=<KIND>:<handle>] [result=<R>] [<detail>] [link=@<index>] <fields> [label="<text>"]
@@ -1641,6 +1669,10 @@ counter <name>=<n>                       (one line per nonzero counter)
 <index> <indent>MARKER_POP
 ```
 
+- `engine=` is the engine build of the text's publisher (`nt_version_engine()`): 1 to 15
+  printable characters without a space. `nt_gfx` does not know its build, so the view's
+  `engine` is empty until a publisher fills it, and an empty one is not printed.
+  `gfx.read` fills it.
 - Counters are named `vertices`, `stream_bytes`, `accepted.<OP>`, `frame_bytes.<stream index>`,
   `gl.<call>` and so on, so the web and native array sizes do not matter.
 - Record kinds, operations, object kinds, results, GL calls, note types and counter
@@ -1661,7 +1693,7 @@ counter <name>=<n>                       (one line per nonzero counter)
   Floats print as the shortest `%g` (6 to 9 significant digits) that reads back
   to the same float32, including `-0` and `inf`, always with `.` as the decimal point;
   NaN prints as `nan:0x<bits>`.
-- Strings (note labels, keys and string values, marker names, object labels) are
+- Strings (note labels, keys and string values, marker names, object labels, device strings, game block names) are
   double-quoted; `"`, `\` and bytes outside 0x20..0x7e print as `\xNN`. A resource
   record's `label` prints last, omitted when empty.
 - A name hash (`name` of INITIAL/SAMPLER, texture-set ARGUMENT and SKIP, SEGMENT_BEGIN,
@@ -1715,7 +1747,7 @@ rule decides what survives an error, reported as a static message and a byte off
   ending included) is an error after a complete frame.
 
 Floats print and read with `.`: formatting and parsing require `LC_NUMERIC` to be
-the C locale, which the engine never changes. `overflow=1` is data, not an error. Parsing the formatter's text gives back the same
+the C locale, which the engine never changes. Parsing the formatter's text gives back the same
 record bytes, and formatting them gives back the same text; other accepted input
 (explicit zeros, different escapes) formats canonically. A record's fields are
 accepted only in the formatter's order, each at most once.
