@@ -309,16 +309,13 @@ static void capture_pipeline_definition(uint32_t slot) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- bounded snapshots of separate backend tables
 void nt_gfx_backend_capture_initial_state(void) {
-    nt_gfx_capture_string_t game_blocks[NT_GFX_MAX_GAME_BLOCKS] = {0};
-    for (uint32_t i = 0; i < NT_GFX_MAX_GAME_BLOCKS && s_init_desc.game_blocks[i] != NULL; i++) {
-        game_blocks[i] = nt_gfx_capture_string(s_init_desc.game_blocks[i]);
-    }
-    NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_STATE, event->data.backend_state.program = s_gl_cache.program; event->data.backend_state.vertex_array = s_gl_cache.vao;
-                  event->data.backend_state.framebuffer = s_bound_framebuffer; event->data.backend_state.active_texture = s_gl_cache.active_texture_unit;
-                  event->data.backend_state.upload_vertex_array = s_ebo_upload_vao; event->data.backend_state.array_buffer = s_gl_cache.array_buffer;
-                  event->data.backend_state.window_alpha = s_window_format.alpha_bits; event->data.backend_state.window_depth = s_window_format.depth_bits;
-                  event->data.backend_state.window_samples = s_window_format.samples; memcpy(event->data.backend_state.game_blocks, game_blocks, sizeof(game_blocks));
-                  event->detail = NT_GFX_INITIAL_BACKEND;);
+    NT_GFX_RECORD(
+        NT_GFX_EVENT_INITIAL, NT_GFX_OP_STATE, event->data.backend_state.program = s_gl_cache.program; event->data.backend_state.vertex_array = s_gl_cache.vao;
+        event->data.backend_state.framebuffer = s_bound_framebuffer; event->data.backend_state.active_texture = s_gl_cache.active_texture_unit;
+        event->data.backend_state.upload_vertex_array = s_ebo_upload_vao; event->data.backend_state.array_buffer = s_gl_cache.array_buffer;
+        event->data.backend_state.window_alpha = s_window_format.alpha_bits; event->data.backend_state.window_depth = s_window_format.depth_bits;
+        event->data.backend_state.window_samples = s_window_format.samples; event->detail = NT_GFX_INITIAL_BACKEND;
+        for (uint32_t i = 0; i < NT_GFX_MAX_GAME_BLOCKS && s_init_desc.game_blocks[i] != NULL; i++) { event->data.backend_state.game_blocks[i] = nt_gfx_capture_string(s_init_desc.game_blocks[i]); });
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_VIEWPORT, event->data.rect.x = s_gl_cache.viewport[0]; event->data.rect.y = s_gl_cache.viewport[1]; event->data.rect.width = s_gl_cache.viewport[2];
                   event->data.rect.height = s_gl_cache.viewport[3]);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_PASS, memcpy(event->data.pass.color, s_gl_cache.clear_color, sizeof(event->data.pass.color)); event->data.pass.depth = s_gl_cache.clear_depth;);
