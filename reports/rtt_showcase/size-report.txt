@@ -1,5 +1,5 @@
 # Size Report: rtt_showcase (wasm-analysis-paired)
-# Commit: 5f0eaeb
+# Commit: 0ecbcf3
 
 ## WASM Section Sizes
 
