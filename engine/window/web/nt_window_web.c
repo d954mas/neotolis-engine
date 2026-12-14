@@ -427,6 +427,211 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
 /* clang-format on */
 #pragma clang diagnostic pop
 
+/* ---- Gamepads (opt-in: NT_INPUT_MAX_GAMEPADS=0 builds no bridge or listeners) ---- */
+
+#if NT_INPUT_MAX_GAMEPADS
+// #region gamepads
+_Static_assert(NT_GAMEPAD_BTN_SOUTH == 0 && NT_GAMEPAD_BTN_EAST == 1 && NT_GAMEPAD_BTN_WEST == 2 && NT_GAMEPAD_BTN_NORTH == 3 && NT_GAMEPAD_BTN_LEFT_SHOULDER == 4 &&
+                   NT_GAMEPAD_BTN_RIGHT_SHOULDER == 5 && NT_GAMEPAD_BTN_BACK == 6 && NT_GAMEPAD_BTN_START == 7 && NT_GAMEPAD_BTN_LEFT_STICK == 8 && NT_GAMEPAD_BTN_RIGHT_STICK == 9 &&
+                   NT_GAMEPAD_BTN_DPAD_UP == 10 && NT_GAMEPAD_BTN_DPAD_DOWN == 11 && NT_GAMEPAD_BTN_DPAD_LEFT == 12 && NT_GAMEPAD_BTN_DPAD_RIGHT == 13 && NT_GAMEPAD_BUTTON_COUNT == 14,
+               "BTN_MAP in nt_window_web_register_gamepads");
+_Static_assert(NT_GAMEPAD_LEFT_X == 0 && NT_GAMEPAD_LEFT_Y == 1 && NT_GAMEPAD_RIGHT_X == 2 && NT_GAMEPAD_RIGHT_Y == 3 && NT_GAMEPAD_LEFT_TRIGGER == 4 && NT_GAMEPAD_RIGHT_TRIGGER == 5 &&
+                   NT_GAMEPAD_AXIS_COUNT == 6,
+               "axes order in nt_window_web_on_gamepad_sample");
+
+static int s_gamepad_poll_needed; /* written by JS via HEAPU32; 0 skips WASM->JS crossing on idle frames */
+
+EMSCRIPTEN_KEEPALIVE void nt_window_web_on_gamepad_focus(int focused) { nt_input_gamepad_focus(focused != 0); }
+
+EMSCRIPTEN_KEEPALIVE void nt_window_web_on_gamepad_sample(uint32_t device, uint32_t vid_pid, uint32_t down, float lx, float ly, float rx, float ry, float lt, float rt) {
+    const nt_gamepad_report_t report = {.axes = {lx, ly, rx, ry, lt, rt}, .down = (uint16_t)down};
+    nt_input_gamepad_feed(device, (uint16_t)(vid_pid >> 16U), (uint16_t)(vid_pid & 0xFFFFU), &report);
+}
+
+EMSCRIPTEN_KEEPALIVE void nt_window_web_on_gamepad_remove(uint32_t device) { nt_input_gamepad_remove(device); }
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Woverlength-strings"
+/* clang-format off */
+EM_JS(void, nt_window_web_register_gamepads, (int *poll_flag), {
+    if (!navigator.getGamepads) {
+        HEAPU32[poll_flag >> 2] = 0;
+        return;
+    }
+
+    var canvas = Module['canvas'];
+    /* W3C Standard Gamepad button indices for NT_GAMEPAD_BTN_* bits 0..13; 6/7 are analog triggers, 16 (guide) ignored. */
+    var BTN_MAP = [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15];
+    var RE_CHROME = new RegExp("[(](?:[^()]*[ \t])?Vendor:[ \t]*([0-9a-fA-F]{4})[ \t]+Product:[ \t]*([0-9a-fA-F]{4})[)]$");
+    var RE_FIREFOX = new RegExp("^([0-9a-fA-F]{1,4})-([0-9a-fA-F]{1,4})-");
+
+    /* Indexed directly by browser gp.index (device id = index + 1); trailing nulls are popped on remove. */
+    var tracked = [];
+    var apiDenied = false;
+    var needDiscovery = true; /* first focused nt_window_poll runs the single initial discovery after nt_input_init */
+
+    function parseVidPid(id) {
+        if (!id) return 0;
+        var m = RE_CHROME.exec(id) || RE_FIREFOX.exec(id);
+        if (!m) return 0;
+        var vid = parseInt(m[1], 16);
+        var pid = parseInt(m[2], 16);
+        return (vid > 0 && pid > 0) ? (((vid << 16) | pid) >>> 0) : 0;
+    }
+
+    function isEligible(gp) {
+        return !!(gp && gp.connected && gp.mapping === "standard" && gp.index >= 0);
+    }
+
+    function clamp(v, lo) {
+        return Number.isFinite(v) ? (v <= lo ? lo : v >= 1 ? 1 : v + 0) : 0;
+    }
+
+    function computeFocused(activeEl) {
+        return document.visibilityState === "visible" &&
+               document.hasFocus() &&
+               (activeEl === canvas || activeEl === document.body);
+    }
+
+    var focused = computeFocused(document.activeElement);
+
+    function syncPollFlag() {
+        /* Keep crossing armed while !focused so focus recovery works even if the browser misses a focus event. */
+        HEAPU32[poll_flag >> 2] = (!apiDenied && (!focused || needDiscovery || tracked.length > 0)) ? 1 : 0;
+    }
+
+    function clearTracked(idx) {
+        if (tracked[idx]) {
+            _nt_window_web_on_gamepad_remove((idx + 1) >>> 0);
+            tracked[idx] = null;
+            while (tracked.length && !tracked[tracked.length - 1]) tracked.pop();
+        }
+    }
+
+    function trackPad(idx, gpId) {
+        var entry = tracked[idx];
+        if (entry) {
+            if (entry.gpId === gpId) return entry;
+            clearTracked(idx);
+        }
+        return (tracked[idx] = { gpId: gpId, vp: parseVidPid(gpId) });
+    }
+
+    function reconcile(pads) {
+        var n = pads.length | 0;
+        var len = n > tracked.length ? n : tracked.length;
+        for (var i = 0; i < len; i++) {
+            var gp = i < n ? pads[i] : null;
+            if (!isEligible(gp) || (gp.index | 0) !== i) {
+                clearTracked(i);
+                continue;
+            }
+            var entry = trackPad(i, gp.id || "");
+            var btns = gp.buttons;
+            var axes = gp.axes;
+            var down = 0;
+            for (var b = 0; b < 14; b++) {
+                var btn = btns[BTN_MAP[b]];
+                if (btn && btn.pressed) down |= (1 << b);
+            }
+            _nt_window_web_on_gamepad_sample((i + 1) >>> 0, entry.vp, down,
+                clamp(axes[0], -1), clamp(axes[1], -1), clamp(axes[2], -1), clamp(axes[3], -1),
+                clamp(btns[6] && btns[6].value, 0), clamp(btns[7] && btns[7].value, 0));
+        }
+    }
+
+    function syncFocus(activeEl) {
+        if (apiDenied) return;
+        var next = computeFocused(activeEl);
+        if (next !== focused) {
+            focused = next;
+            if (focused) needDiscovery = true;
+            _nt_window_web_on_gamepad_focus(focused ? 1 : 0);
+            syncPollFlag();
+        }
+    }
+
+    function onFocusChange() { syncFocus(document.activeElement); }
+
+    window.addEventListener("blur", onFocusChange);
+    window.addEventListener("focus", onFocusChange);
+    document.addEventListener("visibilitychange", onFocusChange);
+    document.addEventListener("focusin", onFocusChange, true);
+    /* On focusout, document.activeElement transiently reports body even between two inputs; use relatedTarget. */
+    document.addEventListener("focusout", function(e) { syncFocus(e.relatedTarget || document.body); }, true);
+
+    window.addEventListener("gamepadconnected", function(e) {
+        if (apiDenied) return;
+        var gp = e && e.gamepad;
+        if (!isEligible(gp)) return;
+        var idx = gp.index | 0;
+        var gpId = gp.id || "";
+        var prev = tracked[idx];
+        if (prev && prev.gpId === gpId) return;
+        if (!focused) {
+            /* Register neutrally while unfocused so refocus baselines it even without an intervening poll. */
+            _nt_window_web_on_gamepad_focus(0);
+            var entry = trackPad(idx, gpId);
+            _nt_window_web_on_gamepad_sample((idx + 1) >>> 0, entry.vp, 0, 0, 0, 0, 0, 0, 0);
+        } else {
+            if (prev) clearTracked(idx);
+            needDiscovery = true;
+        }
+        syncPollFlag();
+    });
+
+    window.addEventListener("gamepaddisconnected", function(e) {
+        if (apiDenied) return;
+        var gp = e && e.gamepad;
+        if (!gp || !(gp.index >= 0)) return;
+        var idx = gp.index | 0;
+        if (tracked[idx] && tracked[idx].gpId === (gp.id || "")) {
+            clearTracked(idx);
+            syncPollFlag();
+        }
+    });
+
+    Module['ntPollGamepads'] = function() {
+        onFocusChange();
+        if (apiDenied) return;
+        if (!focused) {
+            if (tracked.length) {
+                /* Re-feed neutral presence so overflow pads can enter a slot freed while unfocused. */
+                _nt_window_web_on_gamepad_focus(0);
+                for (var i = 0; i < tracked.length; i++) {
+                    if (tracked[i]) _nt_window_web_on_gamepad_sample((i + 1) >>> 0, tracked[i].vp, 0, 0, 0, 0, 0, 0, 0);
+                }
+            }
+            return;
+        }
+        if (!needDiscovery && !tracked.length) return;
+        needDiscovery = false;
+        var pads;
+        try {
+            pads = navigator.getGamepads();
+        } catch (e) {
+            for (var j = tracked.length - 1; j >= 0; j--) clearTracked(j);
+            apiDenied = true;
+            syncPollFlag();
+            return;
+        }
+        if (pads) reconcile(pads);
+        syncPollFlag();
+    };
+
+    syncPollFlag();
+})
+/* clang-format on */
+#pragma clang diagnostic pop
+
+/* clang-format off */
+EM_JS(void, nt_window_web_poll_gamepads, (void), {
+    Module['ntPollGamepads']();
+})
+/* clang-format on */
+// #endregion
+#endif
+
 /* ---- Helpers ---- */
 
 static void sync_sizes(void) {
@@ -448,11 +653,19 @@ void nt_window_init(void) {
         NT_ASSERT(k_dom_codes[k] != NULL && "every nt_key_t has a DOM code");
     }
     nt_window_web_register_input(k_dom_codes, NT_KEY_COUNT, &s_mouse_lock);
+#if NT_INPUT_MAX_GAMEPADS
+    nt_window_web_register_gamepads(&s_gamepad_poll_needed);
+#endif
 }
 
 void nt_window_poll(void) {
     sync_sizes();
     g_nt_window.mouse_lock = (nt_mouse_lock_t)s_mouse_lock;
+#if NT_INPUT_MAX_GAMEPADS
+    if (s_gamepad_poll_needed) {
+        nt_window_web_poll_gamepads();
+    }
+#endif
 }
 
 void nt_window_shutdown(void) { /* No-op on web */ }

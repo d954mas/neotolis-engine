@@ -69,15 +69,53 @@ On Win64 and wasm32, the frame without gamepads is 820 bytes; each slot adds 36 
 (964 bytes with four slots). The core keeps 8 bytes per slot for bookkeeping.
 
 The native window module samples mapped controllers through the vendored GLFW gamepad API on
-every native OS (Windows is verified; Linux and macOS are unverified; web polling is not yet
-implemented). With `NT_INPUT_MAX_GAMEPADS=0` it makes no GLFW joystick calls. Already-present pads
-are discovered at `nt_window_init` and first delivered on the first `nt_window_poll`, so both
-`nt_window_init` → `nt_input_init` and the reverse order publish a stationary controller on the
-first frame. Unmapped joysticks are logged once and ignored; the guide button is skipped. A local
-patch in vendored GLFW rests unmapped trigger axes at `-1` so partial mappings read 0, while mapped
-signed triggers remap `[-1, 1]` to `[0, 1]` (0 reads 0.5, including on the first sample). VID/PID
-are decoded from USB/DirectInput PIDVID GUIDs (`0x0003`); XInput, name-hash, and Linux Bluetooth
-(`0x0005`) GUIDs publish `(0, 0)`.
+every native OS (Windows is verified; Linux and macOS are unverified). With `NT_INPUT_MAX_GAMEPADS=0`
+it makes no GLFW joystick calls. Already-present pads are discovered at `nt_window_init` and first
+delivered on the first `nt_window_poll`, so both `nt_window_init` → `nt_input_init` and the reverse
+order publish a stationary controller on the first frame. Unmapped joysticks are logged once and
+ignored; the guide button is skipped. A local patch in vendored GLFW rests unmapped trigger axes at
+`-1` so partial mappings read 0, while mapped signed triggers remap `[-1, 1]` to `[0, 1]` (0 reads
+0.5, including on the first sample). VID/PID are decoded from USB/DirectInput PIDVID GUIDs
+(`0x0003`); XInput, name-hash, and Linux Bluetooth (`0x0005`) GUIDs publish `(0, 0)`.
+
+The web window module samples browser gamepads through the W3C Gamepad API
+(`navigator.getGamepads()`, `gamepadconnected`, `gamepaddisconnected`). With
+`NT_INPUT_MAX_GAMEPADS=0` it omits the JS/WASM gamepad bridge and listeners at build time and makes
+zero discovery calls, including at startup. The Gamepad API requires a secure context (HTTPS or `localhost`) and document focus; cross-origin
+iframes are allowed under the W3C default `*` Permissions Policy unless the host restricts
+`gamepad` (requiring explicit `allow="gamepad"` delegation when restricted).
+For fingerprinting protection, browsers may withhold a connected controller until the user performs
+a first button press **or axis movement** on that controller after page load. Where the API is
+absent or denied by Permissions Policy, denial is latched and keyboard, pointer and game logic keep
+working.
+
+Only devices with `mapping === "standard"` are accepted; nonstandard devices are ignored. Buttons
+`6` and `7` supply analog triggers via `.value`, axes `0–3` supply sticks (`+X` right, `+Y` down),
+buttons `12–15` supply the d-pad and button `16` (guide) is ignored; non-finite or out-of-range
+values clamp to `[-1, 1]` (sticks) and `[0, 1]` (triggers) at the JS/WASM boundary. Explicit VID/PID
+are parsed once per connection from Chromium (`Vendor: XXXX Product: YYYY)`) and Firefox
+(`<vid>-<pid>-`) IDs with nonzero values; unrecognized formats (such as XInput or name-only Safari
+IDs) publish `(0, 0)`.
+
+On web, `nt_window_init` installs the listeners and arms one initial discovery that runs on the
+first focused `nt_window_poll` (after `nt_input_init`), so both `nt_window_init` → `nt_input_init`
+and the reverse order publish a stationary pre-exposed controller on the first focused frame with at
+most one discovery call. Steady-state focused idle frames skip the JS bridge altogether (zero `navigator.getGamepads()`
+calls and zero WASM→JS crossings); unfocused polls also make zero `navigator.getGamepads()` calls
+(while keeping focus recovery armed); active focused polls sample at most once per poll; after the
+last eligible device disconnects, focused idle calls return to zero. Physical pad input is accepted while the
+document is visible and focused (`document.visibilityState === "visible"` and `document.hasFocus()`)
+with `document.body` or the game `canvas` active, so gameplay works without requiring a mouse click
+to start, and moving focus between `body` and `canvas` preserves pad ownership. Switching to a
+hidden tab, blurring the window, or focusing another interactive element (including editable fields
+and buttons) suppresses physical pad input while leaving existing key/pointer blur behavior
+unchanged. Returning to gameplay focus triggers at most one event-driven discovery (coalesced with
+active sampling in the same poll) to reconcile missed background plug/unplug events even when the
+tracked set was empty. Known browser limits: Chrome natively exposes at most four slots in
+`navigator.getGamepads()` (overflow admission of a fifth pad applies on browsers exposing more than
+`NT_INPUT_MAX_GAMEPADS` slots and is verified via stubs), and a missed background unplug plus replug
+of an identical `(index, id)` controller is indistinguishable in the W3C API and baselines as the
+existing connection.
 
 ## Cursor modes
 

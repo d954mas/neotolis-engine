@@ -395,8 +395,8 @@ native-release build, example packs from the release builder, pack guards) and
 `native-debug` (devapi-enabled ctest, submodule consumption),
 `windows-recorder` (builds `devapi_host` with the RECORDER group on Windows; nothing runs),
 `native-variants` (optional features OFF, Basis rows, font and Clay mirrors),
-`lint`, `devapi-smoke`, `web-smoke` and `browser-test` (smoke, Basis rows and
-release diagnostics as three parallel parts). Deploy requires all of
+`lint`, `devapi-smoke`, `web-smoke` and `browser-test` (smoke with gamepads OFF, Basis rows,
+release diagnostics and gamepad-ON as four parallel parts). Deploy requires all of
 them. Native test configures pass `NT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"`:
 tests read their own fixtures, so only `packs` runs the example builders. Capture-only
 tool packs (`tools/frame_inspector`) and opt-in examples (`examples/gamepad_showcase`,

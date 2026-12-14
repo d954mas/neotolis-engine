@@ -35,9 +35,13 @@ const server = createServer(async (req, res) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
 
   // Malformed percent-encoding (e.g. /%ZZ) throws URIError; answer 400 instead of crashing the server.
+  const rawUrl = req.url || '/';
+  const qIdx = rawUrl.indexOf('?');
+  const rawPath = qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl;
+  const query = qIdx >= 0 ? new URLSearchParams(rawUrl.slice(qIdx + 1)) : null;
   let urlPath;
   try {
-    urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+    urlPath = decodeURIComponent(rawPath);
   } catch {
     res.statusCode = 400;
     res.end('bad request');
@@ -120,6 +124,9 @@ const server = createServer(async (req, res) => {
   }
   try {
     const data = await readFile(filePath);
+    if (urlPath === '/index.html' && query && query.get('deny_gamepad') === '1') {
+      res.setHeader('Permissions-Policy', 'gamepad=()');
+    }
     res.setHeader('Content-Type', MIME[extname(filePath)] || 'application/octet-stream');
     res.end(data);
   } catch {
