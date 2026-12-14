@@ -465,9 +465,8 @@ EM_JS(void, nt_window_web_register_gamepads, (int *poll_flag), {
     var RE_CHROME = new RegExp("[(](?:[^()]*[ \t])?Vendor:[ \t]*([0-9a-fA-F]{4})[ \t]+Product:[ \t]*([0-9a-fA-F]{4})[)]$");
     var RE_FIREFOX = new RegExp("^([0-9a-fA-F]{1,4})-([0-9a-fA-F]{1,4})-");
 
-    /* Indexed directly by browser gp.index (device id = index + 1); null holes keep per-frame poll zero-alloc. */
+    /* Indexed directly by browser gp.index (device id = index + 1); trailing nulls are popped on remove. */
     var tracked = [];
-    var trackedCount = 0;
     var apiDenied = false;
     var needDiscovery = true; /* first focused nt_window_poll runs the single initial discovery after nt_input_init */
 
@@ -481,7 +480,7 @@ EM_JS(void, nt_window_web_register_gamepads, (int *poll_flag), {
     }
 
     function isEligible(gp) {
-        return !!(gp && gp.connected && gp.mapping === "standard" && typeof gp.index === "number" && (gp.index | 0) >= 0);
+        return !!(gp && gp.connected && gp.mapping === "standard" && gp.index >= 0);
     }
 
     function clamp(v, lo) {
@@ -498,16 +497,24 @@ EM_JS(void, nt_window_web_register_gamepads, (int *poll_flag), {
 
     function syncPollFlag() {
         /* Keep crossing armed while !focused so focus recovery works even if the browser misses a focus event. */
-        HEAPU32[poll_flag >> 2] = (!apiDenied && (!focused || needDiscovery || trackedCount > 0)) ? 1 : 0;
+        HEAPU32[poll_flag >> 2] = (!apiDenied && (!focused || needDiscovery || tracked.length > 0)) ? 1 : 0;
     }
 
     function clearTracked(idx) {
         if (tracked[idx]) {
             _nt_window_web_on_gamepad_remove((idx + 1) >>> 0);
             tracked[idx] = null;
-            trackedCount--;
-            if (trackedCount === 0) tracked.length = 0;
+            while (tracked.length && !tracked[tracked.length - 1]) tracked.pop();
         }
+    }
+
+    function trackPad(idx, gpId) {
+        var entry = tracked[idx];
+        if (entry) {
+            if (entry.gpId === gpId) return entry;
+            clearTracked(idx);
+        }
+        return (tracked[idx] = { gpId: gpId, vp: parseVidPid(gpId) });
     }
 
     function reconcile(pads) {
@@ -515,36 +522,21 @@ EM_JS(void, nt_window_web_register_gamepads, (int *poll_flag), {
         var len = n > tracked.length ? n : tracked.length;
         for (var i = 0; i < len; i++) {
             var gp = i < n ? pads[i] : null;
-            var entry = tracked[i];
             if (!isEligible(gp) || (gp.index | 0) !== i) {
-                if (entry) clearTracked(i);
+                clearTracked(i);
                 continue;
             }
-            var gpId = gp.id || "";
-            if (entry && entry.gpId !== gpId) {
-                clearTracked(i);
-                entry = null;
-            }
-            if (!entry) {
-                entry = tracked[i] = { gpId: gpId, vp: parseVidPid(gpId) };
-                trackedCount++;
-            }
+            var entry = trackPad(i, gp.id || "");
             var btns = gp.buttons;
             var axes = gp.axes;
             var down = 0;
-            if (btns) {
-                for (var b = 0; b < 14; b++) {
-                    var btn = btns[BTN_MAP[b]];
-                    if (btn && btn.pressed) down |= (1 << b);
-                }
+            for (var b = 0; b < 14; b++) {
+                var btn = btns[BTN_MAP[b]];
+                if (btn && btn.pressed) down |= (1 << b);
             }
-            var lx = axes ? clamp(axes[0], -1) : 0;
-            var ly = axes ? clamp(axes[1], -1) : 0;
-            var rx = axes ? clamp(axes[2], -1) : 0;
-            var ry = axes ? clamp(axes[3], -1) : 0;
-            var lt = btns ? clamp(btns[6] && btns[6].value, 0) : 0;
-            var rt = btns ? clamp(btns[7] && btns[7].value, 0) : 0;
-            _nt_window_web_on_gamepad_sample((i + 1) >>> 0, entry.vp, down, lx, ly, rx, ry, lt, rt);
+            _nt_window_web_on_gamepad_sample((i + 1) >>> 0, entry.vp, down,
+                clamp(axes[0], -1), clamp(axes[1], -1), clamp(axes[2], -1), clamp(axes[3], -1),
+                clamp(btns[6] && btns[6].value, 0), clamp(btns[7] && btns[7].value, 0));
         }
     }
 
@@ -574,18 +566,15 @@ EM_JS(void, nt_window_web_register_gamepads, (int *poll_flag), {
         if (!isEligible(gp)) return;
         var idx = gp.index | 0;
         var gpId = gp.id || "";
-        var entry = tracked[idx];
-        if (entry) {
-            if (entry.gpId === gpId) return;
-            clearTracked(idx);
-        }
+        var prev = tracked[idx];
+        if (prev && prev.gpId === gpId) return;
         if (!focused) {
-            /* Delivered connection while unfocused registers neutrally so refocus baselines it without a false press. */
+            /* Register neutrally while unfocused so refocus baselines it even without an intervening poll. */
             _nt_window_web_on_gamepad_focus(0);
-            entry = tracked[idx] = { gpId: gpId, vp: parseVidPid(gpId) };
-            trackedCount++;
+            var entry = trackPad(idx, gpId);
             _nt_window_web_on_gamepad_sample((idx + 1) >>> 0, entry.vp, 0, 0, 0, 0, 0, 0, 0);
         } else {
+            if (prev) clearTracked(idx);
             needDiscovery = true;
         }
         syncPollFlag();
@@ -594,9 +583,9 @@ EM_JS(void, nt_window_web_register_gamepads, (int *poll_flag), {
     window.addEventListener("gamepaddisconnected", function(e) {
         if (apiDenied) return;
         var gp = e && e.gamepad;
-        if (!gp || typeof gp.index !== "number") return;
+        if (!gp || !(gp.index >= 0)) return;
         var idx = gp.index | 0;
-        if (idx >= 0 && tracked[idx] && tracked[idx].gpId === (gp.id || "")) {
+        if (tracked[idx] && tracked[idx].gpId === (gp.id || "")) {
             clearTracked(idx);
             syncPollFlag();
         }
@@ -604,22 +593,30 @@ EM_JS(void, nt_window_web_register_gamepads, (int *poll_flag), {
 
     Module['ntPollGamepads'] = function() {
         onFocusChange();
-        if (apiDenied || !focused || (!needDiscovery && trackedCount === 0)) return;
+        if (apiDenied) return;
+        if (!focused) {
+            if (tracked.length) {
+                /* Re-feed neutral presence so overflow pads can enter a slot freed while unfocused. */
+                _nt_window_web_on_gamepad_focus(0);
+                for (var i = 0; i < tracked.length; i++) {
+                    if (tracked[i]) _nt_window_web_on_gamepad_sample((i + 1) >>> 0, tracked[i].vp, 0, 0, 0, 0, 0, 0, 0);
+                }
+            }
+            return;
+        }
+        if (!needDiscovery && !tracked.length) return;
         needDiscovery = false;
         var pads;
         try {
             pads = navigator.getGamepads();
         } catch (e) {
-            for (var i = 0; i < tracked.length; i++) clearTracked(i);
+            for (var j = tracked.length - 1; j >= 0; j--) clearTracked(j);
             apiDenied = true;
             syncPollFlag();
             return;
         }
-        try {
-            if (pads) reconcile(pads);
-        } finally {
-            syncPollFlag();
-        }
+        if (pads) reconcile(pads);
+        syncPollFlag();
     };
 
     syncPollFlag();

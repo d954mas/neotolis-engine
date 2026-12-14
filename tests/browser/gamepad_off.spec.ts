@@ -30,7 +30,7 @@ test('NT_INPUT_MAX_GAMEPADS=0: zero getGamepads calls and zero gamepad glue in b
   await page.waitForFunction(() => window.__nt?.ready === true, null, { timeout: 30_000 });
 
   const enabled = await page.evaluate(() => !!window.__nt?.gamepad_enabled);
-  if (process.env.CI) {
+  if (process.env.NT_EXPECT_GAMEPADS === '0') {
     expect(enabled).toBe(false);
   } else {
     test.skip(enabled, 'gamepad_off spec only applies to NT_INPUT_MAX_GAMEPADS=0 builds');

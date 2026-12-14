@@ -81,8 +81,9 @@ ignored; the guide button is skipped. A local patch in vendored GLFW rests unmap
 The web window module samples browser gamepads through the W3C Gamepad API
 (`navigator.getGamepads()`, `gamepadconnected`, `gamepaddisconnected`). With
 `NT_INPUT_MAX_GAMEPADS=0` it omits the JS/WASM gamepad bridge and listeners at build time and makes
-zero discovery calls, including at startup. The Gamepad API requires a secure context (HTTPS or
-`localhost`), and cross-origin iframes require `allow="gamepad"` delegation (plus document focus).
+zero discovery calls, including at startup. The Gamepad API requires a secure context (HTTPS or `localhost`) and document focus; cross-origin
+iframes are allowed under the W3C default `*` Permissions Policy unless the host restricts
+`gamepad` (requiring explicit `allow="gamepad"` delegation when restricted).
 For fingerprinting protection, browsers may withhold a connected controller until the user performs
 a first button press **or axis movement** on that controller after page load. Where the API is
 absent or denied by Permissions Policy, denial is latched and keyboard, pointer and game logic keep
