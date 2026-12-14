@@ -229,6 +229,11 @@ jobs:
           cmake --preset wasm-release -B build/_cmake/wasm-release-ui-on -DNT_FONT_EMBOLDEN_ENABLED=ON -DNT_UI_CLAY_DEBUG_VIEW=ON
           cmake --build build/_cmake/wasm-release-ui-on --target ui_showcase
 
+      - name: Build opt-in gamepad showcase in WASM release (DEVAPI OFF, Closure ON)
+        run: |
+          cmake --preset wasm-release -B build/_cmake/wasm-release-gamepad -DNT_INPUT_MAX_GAMEPADS=4 -DNT_SKIP_EXAMPLE_PACKS=gamepad_showcase
+          cmake --build build/_cmake/wasm-release-gamepad --target gamepad_showcase
+
       # The paired index.wasm is the wasm-release baseline (only the shell differs).
       - name: Build paired WASM release (baseline + SIMD)
         run: |

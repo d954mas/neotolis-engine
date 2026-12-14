@@ -15,7 +15,7 @@ Default `NT_INPUT_MAX_GAMEPADS=0` builds and asset packs stay unchanged.
 source scripts/lib/toolchain.sh
 cmake --preset native-debug -B build/_cmake/gamepad-native -DNT_INPUT_MAX_GAMEPADS=4
 cmake --build build/_cmake/gamepad-native --target gamepad_showcase
-(cd build/examples/gamepad_showcase/gamepad-native && ./gamepad_showcase.exe)
+(cd build/examples/gamepad_showcase/gamepad-native && ./gamepad_showcase)  # ./gamepad_showcase.exe on Windows
 ```
 
 For a Release build, substitute `--preset native-release -B build/_cmake/gamepad-native-release` (output in `build/examples/gamepad_showcase/gamepad-native-release/`).
@@ -69,7 +69,7 @@ cmake --build build/_cmake/gamepad-wasm-devapi --target gamepad_showcase
 | `Clear` | Clear the bounded 64-entry recent history ring. |
 | `Esc` | Quit on native builds. |
 
-- **Axes polarity:** Sticks plot inside a `[-1, +1]²` square with an inscribed unit circle (`+X` right, `+Y` down in C; DevAPI Y-up flips once at the DevAPI boundary). Triggers show raw analog `[0..1]` pressure with zero smoothing (`value_speed = 0`). Raw stick drift stays visible.
+- **Axes polarity:** Sticks plot inside a `[-1, +1]²` square with an inscribed unit circle (`+X` right, `+Y` down, matching `g_nt_input.gamepads[]`). Triggers show raw analog `[0..1]` pressure with zero smoothing. Raw stick drift stays visible.
 - **History flags:** Per-frame button edges record one entry per `(poll, slot, button)` with exact `P`/`R`/`D` bits (`P--`, `-R-`, `PR-`, `-RD`, `PRD`), tagged with `g_nt_app.frame` — no invented intra-frame event order.
 
 ## Unit Tests

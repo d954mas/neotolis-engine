@@ -11,13 +11,7 @@
 #endif
 
 #define GP_SHOWCASE_SLOTS 4U
-#define GP_GLYPH_COUNT 18U
 #define GP_HISTORY_CAP 64U
-
-#define GP_GLYPH_LEFT_TRIGGER 14U
-#define GP_GLYPH_RIGHT_TRIGGER 15U
-#define GP_GLYPH_LEFT_STICK 16U
-#define GP_GLYPH_RIGHT_STICK 17U
 
 #define GP_FLAG_PRESSED ((uint8_t)(1U << 0))
 #define GP_FLAG_RELEASED ((uint8_t)(1U << 1))
@@ -49,14 +43,7 @@ typedef enum {
 typedef struct {
     const char *engine_name;
     const char *label[2]; /* indexed by gp_family_t */
-    uint16_t bit;
-} gp_button_desc_t;
-
-typedef struct {
-    const char *engine_name;
-    const char *label[2]; /* indexed by gp_family_t */
-    uint8_t glyph_id;
-} gp_axis_desc_t;
+} gp_control_desc_t;
 
 typedef struct {
     const char *device_label;
@@ -70,23 +57,22 @@ typedef struct {
     uint16_t pid;
     uint8_t slot;
     uint8_t kind;    /* gp_hist_kind_t */
-    uint8_t control; /* 0..NT_GAMEPAD_BUTTON_COUNT-1 for GP_HIST_BUTTON */
+    uint8_t control; /* nt_gamepad_button_id_t for GP_HIST_BUTTON */
     uint8_t flags;   /* GP_FLAG_PRESSED | GP_FLAG_RELEASED | GP_FLAG_DOWN */
 } gp_hist_entry_t;
 
-/* Zero-initializes directly into valid default state (slot 0, GP_SEL_NONE, GP_STYLE_AUTO). */
+/* Zero-initializes directly into valid default state (slot 0, GP_SEL_NONE). */
 typedef struct {
     uint32_t selected_slot;
     uint32_t history_head;
     uint32_t history_count;
-    gp_style_mode_t style_mode;
-    uint8_t sel_mode; /* gp_sel_mode_t */
+    gp_sel_mode_t sel_mode;
     bool prev_connected[GP_SHOWCASE_SLOTS];
     gp_hist_entry_t history[GP_HISTORY_CAP];
 } gp_inspector_t;
 
-extern const gp_button_desc_t k_gp_buttons[NT_GAMEPAD_BUTTON_COUNT];
-extern const gp_axis_desc_t k_gp_axes[NT_GAMEPAD_AXIS_COUNT];
+extern const gp_control_desc_t k_gp_buttons[NT_GAMEPAD_BUTTON_COUNT];
+extern const gp_control_desc_t k_gp_axes[NT_GAMEPAD_AXIS_COUNT];
 
 /* Call once right after nt_input_poll(), independent of rendering. */
 void gp_inspector_observe(gp_inspector_t *m, const nt_gamepad_t pads[GP_SHOWCASE_SLOTS], uint32_t app_frame);

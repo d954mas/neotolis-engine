@@ -10,26 +10,26 @@
 #define GP_VID_MICROSOFT 0x045EU
 
 /* Canonical control tables: one source of truth shared by diagram, inspector and history. */
-const gp_button_desc_t k_gp_buttons[NT_GAMEPAD_BUTTON_COUNT] = {
-    {"south", {"A", "Cross"}, NT_GAMEPAD_SOUTH},
-    {"east", {"B", "Circle"}, NT_GAMEPAD_EAST},
-    {"west", {"X", "Square"}, NT_GAMEPAD_WEST},
-    {"north", {"Y", "Triangle"}, NT_GAMEPAD_NORTH},
-    {"left_shoulder", {"LB", "L1"}, NT_GAMEPAD_LEFT_SHOULDER},
-    {"right_shoulder", {"RB", "R1"}, NT_GAMEPAD_RIGHT_SHOULDER},
-    {"back", {"View", "Create"}, NT_GAMEPAD_BACK},
-    {"start", {"Menu", "Options"}, NT_GAMEPAD_START},
-    {"left_stick", {"LS", "L3"}, NT_GAMEPAD_LEFT_STICK},
-    {"right_stick", {"RS", "R3"}, NT_GAMEPAD_RIGHT_STICK},
-    {"dpad_up", {"D-Up", "D-Up"}, NT_GAMEPAD_DPAD_UP},
-    {"dpad_down", {"D-Down", "D-Down"}, NT_GAMEPAD_DPAD_DOWN},
-    {"dpad_left", {"D-Left", "D-Left"}, NT_GAMEPAD_DPAD_LEFT},
-    {"dpad_right", {"D-Right", "D-Right"}, NT_GAMEPAD_DPAD_RIGHT},
+const gp_control_desc_t k_gp_buttons[NT_GAMEPAD_BUTTON_COUNT] = {
+    [NT_GAMEPAD_BTN_SOUTH] = {"south", {"A", "Cross"}},
+    [NT_GAMEPAD_BTN_EAST] = {"east", {"B", "Circle"}},
+    [NT_GAMEPAD_BTN_WEST] = {"west", {"X", "Square"}},
+    [NT_GAMEPAD_BTN_NORTH] = {"north", {"Y", "Triangle"}},
+    [NT_GAMEPAD_BTN_LEFT_SHOULDER] = {"left_shoulder", {"LB", "L1"}},
+    [NT_GAMEPAD_BTN_RIGHT_SHOULDER] = {"right_shoulder", {"RB", "R1"}},
+    [NT_GAMEPAD_BTN_BACK] = {"back", {"View", "Create"}},
+    [NT_GAMEPAD_BTN_START] = {"start", {"Menu", "Options"}},
+    [NT_GAMEPAD_BTN_LEFT_STICK] = {"left_stick", {"LS", "L3"}},
+    [NT_GAMEPAD_BTN_RIGHT_STICK] = {"right_stick", {"RS", "R3"}},
+    [NT_GAMEPAD_BTN_DPAD_UP] = {"dpad_up", {"D-Up", "D-Up"}},
+    [NT_GAMEPAD_BTN_DPAD_DOWN] = {"dpad_down", {"D-Down", "D-Down"}},
+    [NT_GAMEPAD_BTN_DPAD_LEFT] = {"dpad_left", {"D-Left", "D-Left"}},
+    [NT_GAMEPAD_BTN_DPAD_RIGHT] = {"dpad_right", {"D-Right", "D-Right"}},
 };
 
-const gp_axis_desc_t k_gp_axes[NT_GAMEPAD_AXIS_COUNT] = {
-    {"left_x", {"LS X", "L3 X"}, GP_GLYPH_LEFT_STICK},   {"left_y", {"LS Y", "L3 Y"}, GP_GLYPH_LEFT_STICK},     {"right_x", {"RS X", "R3 X"}, GP_GLYPH_RIGHT_STICK},
-    {"right_y", {"RS Y", "R3 Y"}, GP_GLYPH_RIGHT_STICK}, {"left_trigger", {"LT", "L2"}, GP_GLYPH_LEFT_TRIGGER}, {"right_trigger", {"RT", "R2"}, GP_GLYPH_RIGHT_TRIGGER},
+const gp_control_desc_t k_gp_axes[NT_GAMEPAD_AXIS_COUNT] = {
+    [NT_GAMEPAD_LEFT_X] = {"left_x", {"LS X", "L3 X"}},   [NT_GAMEPAD_LEFT_Y] = {"left_y", {"LS Y", "L3 Y"}},         [NT_GAMEPAD_RIGHT_X] = {"right_x", {"RS X", "R3 X"}},
+    [NT_GAMEPAD_RIGHT_Y] = {"right_y", {"RS Y", "R3 Y"}}, [NT_GAMEPAD_LEFT_TRIGGER] = {"left_trigger", {"LT", "L2"}}, [NT_GAMEPAD_RIGHT_TRIGGER] = {"right_trigger", {"RT", "R2"}},
 };
 
 static void push_history(gp_inspector_t *m, gp_hist_entry_t entry) {
@@ -61,8 +61,8 @@ static void observe_slot_buttons(gp_inspector_t *m, uint8_t slot, const nt_gamep
     if (edges == 0U) {
         return;
     }
-    for (uint8_t b = 0; b < NT_GAMEPAD_BUTTON_COUNT; ++b) {
-        const uint16_t bit = k_gp_buttons[b].bit;
+    for (uint8_t b = 0; b < (uint8_t)NT_GAMEPAD_BUTTON_COUNT; ++b) {
+        const uint16_t bit = NT_GAMEPAD_BIT(b);
         if ((edges & bit) == 0U) {
             continue;
         }
@@ -81,17 +81,22 @@ static void observe_slot_buttons(gp_inspector_t *m, uint8_t slot, const nt_gamep
 }
 
 void gp_inspector_observe(gp_inspector_t *m, const nt_gamepad_t pads[GP_SHOWCASE_SLOTS], uint32_t app_frame) {
-    NT_ASSERT(m != NULL && pads != NULL);
-    NT_ASSERT(m->selected_slot < GP_SHOWCASE_SLOTS);
+    NT_ASSERT(m != NULL && pads != NULL && m->selected_slot < GP_SHOWCASE_SLOTS && (unsigned)m->sel_mode <= (unsigned)GP_SEL_PINNED && m->history_head < GP_HISTORY_CAP &&
+              m->history_count <= GP_HISTORY_CAP);
 
-    if (m->sel_mode == GP_SEL_NONE) {
-        for (uint32_t i = 0; i < GP_SHOWCASE_SLOTS; ++i) {
-            if (pads[i].connected) {
+    bool any_conn = false;
+    for (uint32_t i = 0; i < GP_SHOWCASE_SLOTS; ++i) {
+        if (pads[i].connected) {
+            if (!any_conn && m->sel_mode == GP_SEL_NONE) {
                 m->selected_slot = i;
                 m->sel_mode = GP_SEL_AUTO;
-                break;
             }
+            any_conn = true;
         }
+    }
+    /* Re-arm auto-select once every slot disconnects; manual pins stay locked. */
+    if (!any_conn && m->sel_mode == GP_SEL_AUTO) {
+        m->sel_mode = GP_SEL_NONE;
     }
 
     for (uint32_t i = 0; i < GP_SHOWCASE_SLOTS; ++i) {
@@ -113,7 +118,7 @@ void gp_inspector_observe(gp_inspector_t *m, const nt_gamepad_t pads[GP_SHOWCASE
 }
 
 const gp_hist_entry_t *gp_inspector_history_newest(const gp_inspector_t *m, uint32_t offset) {
-    NT_ASSERT(m != NULL);
+    NT_ASSERT(m != NULL && m->history_head < GP_HISTORY_CAP && m->history_count <= GP_HISTORY_CAP);
     if (offset >= m->history_count) {
         return NULL;
     }
