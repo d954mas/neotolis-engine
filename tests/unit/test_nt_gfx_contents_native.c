@@ -812,26 +812,6 @@ static void test_a_resolve_records_its_texture_after_the_blit(void) {
     assert_text_round_trip(&view);
 }
 
-/* No record, no read: a frame out of records reads nothing into the payload. */
-static void test_no_record_no_read(void) {
-    nt_gfx_shutdown();
-    nt_gfx_desc_t desc = nt_gfx_desc_defaults();
-    desc.capture_capacity = 8;
-    desc.capture_string_capacity = 256;
-    nt_gfx_init(&desc);
-    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    uint8_t data[16];
-    fill(data, sizeof(data), 2);
-    const nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = data});
-    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
-    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .load_color = true});
-    nt_gfx_end_pass();
-    const nt_gfx_capture_view_t view = run_close();
-    TEST_ASSERT_TRUE(view.overflow);
-    TEST_ASSERT_EQUAL_UINT32(view.count, content_of(&view, NT_GFX_OBJECT_TEXTURE, color.id, 0));
-    TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
-}
 #else
 void setUp(void) {}
 void tearDown(void) {}
@@ -867,7 +847,6 @@ int main(void) {
     RUN_TEST(test_a_run_inherits_a_binding_per_texture_type);
     RUN_TEST(test_an_array_texture_reads_as_unsupported);
     RUN_TEST(test_a_resolve_records_its_texture_after_the_blit);
-    RUN_TEST(test_no_record_no_read);
 #endif
     const int failures = UNITY_END();
     nt_window_shutdown();

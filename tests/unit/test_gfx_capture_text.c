@@ -164,7 +164,7 @@ static void build_records(nt_gfx_event_t *ev) {
 }
 
 static const char *const k_expected = "ntcapture 12\n"
-                                      "frame sequence=9 platform=native records=26 overflow=1 execute=12..13 engine=1a2b3c4d-dirty\n"
+                                      "frame sequence=9 platform=native records=26 execute=12..13 engine=1a2b3c4d-dirty\n"
                                       "payload series=9 bytes=300 points=STREAM_START\n"
                                       "counter vertices=4\n"
                                       "counter buffer_upload_bytes=1099511627776\n"
@@ -201,8 +201,7 @@ static const char *const k_expected = "ntcapture 12\n"
 
 static nt_gfx_capture_view_t hand_built_view(nt_gfx_event_t *ev) {
     build_records(ev);
-    nt_gfx_capture_view_t view = {.overflow = true,
-                                  .events = ev,
+    nt_gfx_capture_view_t view = {.events = ev,
                                   .count = NT_RECORD_COUNT,
                                   .execute_begin = 12,
                                   .execute_end = 13,
@@ -300,7 +299,6 @@ static void test_text_round_trips(void) {
     TEST_ASSERT_EQUAL_UINT64(strlen(k_expected), r.next);
     TEST_ASSERT_EQUAL_UINT32(NT_RECORD_COUNT, r.view.count);
     TEST_ASSERT_EQUAL_UINT64(9, r.view.counters.frame_sequence);
-    TEST_ASSERT_TRUE(r.view.overflow);
     TEST_ASSERT_EQUAL_UINT32(300, r.view.payload_bytes);
     TEST_ASSERT_EQUAL_UINT64(9, r.view.series);
     char *text = format_all(&r.view);
@@ -360,7 +358,7 @@ static void test_hash_fields_print_registered_names(void) {
 
 /* A record the parser drops leaves no name behind. */
 static void test_a_dropped_record_keeps_no_name(void) {
-    const char *text = "ntcapture 12\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n"
+    const char *text = "ntcapture 12\nframe sequence=1 platform=native records=2 execute=0..0\npayload series=0 bytes=0\n"
                        "0 SKIP op=TEXTURE_SET result=INACTIVE name=\"abc\"\n1 SKIP op=TEXTURE_SET result=INACTIVE name=\"def\" bogus=1\n";
     nt_gfx_event_t ev[2];
     const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(text, strlen(text), ev, 2, s_parsed, sizeof(s_parsed));
@@ -622,7 +620,7 @@ static void test_writers_fill_their_fields(void) {
 }
 
 static void test_documents_parse_back_to_back(void) {
-    const char *bad = "ntcapture 12\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 OP op=PASS\n1 OP op=NO_SUCH_OP\n";
+    const char *bad = "ntcapture 12\nframe sequence=1 platform=native records=2 execute=0..0\npayload series=0 bytes=0\n0 OP op=PASS\n1 OP op=NO_SUCH_OP\n";
     const char *web_head = "ntcapture 12\nframe sequence=9 platform=web";
     const char *tail = strstr(k_expected, " records="); /* the same records, recorded on the other platform */
     const size_t len = strlen(k_expected) + strlen(bad) + strlen(web_head) + strlen(tail);
@@ -660,7 +658,7 @@ static void test_documents_parse_back_to_back(void) {
     free(text);
 }
 
-#define NT_HEADER_ "ntcapture 12\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=0 bytes=0\n"
+#define NT_HEADER_ "ntcapture 12\nframe sequence=1 platform=native records=2 execute=0..0\npayload series=0 bytes=0\n"
 
 /* Each outcome: rejected (NULL events) or the records kept, and where the error points (`at`: its first
  * occurrence in the text; NULL: the end of the text). */
@@ -676,19 +674,18 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         {"ntcapture 5\n", "5\n", 0, -1, 4}, /* only the current version reads */
         {"ntcapture 11\n", "11\n", 0, -1, 4},
         /* An engine name is 1 to 15 printable characters without a space. */
-        {"ntcapture 12\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0 engine=\n", "engine=", 7, -1, 4},
-        {"ntcapture 12\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0 engine=0123456789abcdef\n", "engine=", 7, -1, 4},
-        {"ntcapture 12\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0 engine=a b\n", "engine=", 7, -1, 4},
+        {"ntcapture 12\nframe sequence=1 platform=native records=0 execute=0..0 engine=\n", "engine=", 7, -1, 4},
+        {"ntcapture 12\nframe sequence=1 platform=native records=0 execute=0..0 engine=0123456789abcdef\n", "engine=", 7, -1, 4},
+        {"ntcapture 12\nframe sequence=1 platform=native records=0 execute=0..0 engine=a b\n", "engine=", 7, -1, 4},
         {"nt\n", "nt", 0, -1, 4},
         {NT_HEADER_ "counter bogus=1\n0 OP op=PASS\n1 OP op=PASS\n", "bogus", 0, -1, 4},
-        {"ntcapture 12\nframe sequence=1 platform=native records=1 overflow=0 execute=0..2\npayload series=0 bytes=0\n0 OP op=PASS\n", "\npayload", 0, -1, 4},
-        {"ntcapture 12\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=x\n", "x\n", 0, -1, 4},
-        {"ntcapture 12\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=1\n", "=1\n", 2, -1, 4}, /* a trace frame has no payload */
-        {"ntcapture 12\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=2 bytes=0 points=STREAM_START\n", "START\n", 5, -1,
-         4}, /* a run starts at or before its frame */
-        {"ntcapture 12\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=0 bytes=0 points=EVERY_PASS\n", " points", 0, -1, 4}, /* a trace frame records no contents */
-        {"ntcapture 12\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=1 bytes=0\n", "bytes=0\n", 7, -1, 4},                 /* a replay frame names its points */
-        {"ntcapture 12\nframe sequence=1 platform=native records=0 overflow=0 execute=0..0\npayload series=1 bytes=0 points=SOME\n", "SOME", 0, -1, 4},
+        {"ntcapture 12\nframe sequence=1 platform=native records=1 execute=0..2\npayload series=0 bytes=0\n0 OP op=PASS\n", "\npayload", 0, -1, 4},
+        {"ntcapture 12\nframe sequence=1 platform=native records=0 execute=0..0\npayload series=0 bytes=x\n", "x\n", 0, -1, 4},
+        {"ntcapture 12\nframe sequence=1 platform=native records=0 execute=0..0\npayload series=0 bytes=1\n", "=1\n", 2, -1, 4},                        /* a trace frame has no payload */
+        {"ntcapture 12\nframe sequence=1 platform=native records=0 execute=0..0\npayload series=2 bytes=0 points=STREAM_START\n", "START\n", 5, -1, 4}, /* a run starts at or before its frame */
+        {"ntcapture 12\nframe sequence=1 platform=native records=0 execute=0..0\npayload series=0 bytes=0 points=EVERY_PASS\n", " points", 0, -1, 4},   /* a trace frame records no contents */
+        {"ntcapture 12\nframe sequence=1 platform=native records=0 execute=0..0\npayload series=1 bytes=0\n", "bytes=0\n", 7, -1, 4},                   /* a replay frame names its points */
+        {"ntcapture 12\nframe sequence=1 platform=native records=0 execute=0..0\npayload series=1 bytes=0 points=SOME\n", "SOME", 0, -1, 4},
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=PASS\nbinary\n", "binary", 0, 2, 4}, /* nothing follows the records */
         {NT_HEADER_ "0 OP op=PASS\n1 OP op=NO_SUCH_OP\n", "NO_SUCH", 0, 1, 4},
         {NT_HEADER_ "0 OP op=PASS\n", NULL, 0, 1, 4},
@@ -713,19 +710,18 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         {NT_HEADER_ "0 OP op=CLEAR clear_depth=1..5\n", "1..5", 0, 0, 4},
         {NT_HEADER_ "0 OP op=CLEAR clear_depth=1e100\n", "1e100", 0, 0, 4},
         {NT_HEADER_ "counter frame_bytes.99=5\n0 OP op=PASS\n1 OP op=PASS\n", "99=", 2, -1, 4},
-        {"ntcapture 12\nframe sequence=1 platform=native records=0 overflow=2 execute=0..0\n", "2 exec", 0, -1, 4},
-        {"ntcapture 12\nframe sequence=1 platform=mars records=0 overflow=0 execute=0..0\n", "mars", 0, -1, 4},
+        {"ntcapture 12\nframe sequence=1 platform=mars records=0 execute=0..0\n", "mars", 0, -1, 4},
         /* A payload reference names bytes below bytes=, a hash of 16 hex digits. */
-        {"ntcapture 12\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
+        {"ntcapture 12\nframe sequence=1 platform=native records=1 execute=0..0\npayload series=1 bytes=10 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
          "vertex_glsl=4+7:0000000000000001\n",
          "4+7", 0, 0, 4},
-        {"ntcapture 12\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=4294967295 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
+        {"ntcapture 12\nframe sequence=1 platform=native records=1 execute=0..0\npayload series=1 bytes=4294967295 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
          "vertex_glsl=4294967295+1:0000000000000001\n",
          "4294967295+", 0, 0, 4},
-        {"ntcapture 12\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
+        {"ntcapture 12\nframe sequence=1 platform=native records=1 execute=0..0\npayload series=1 bytes=10 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
          "vertex_glsl=0+0:0000000000000000\n",
          "0+0", 0, 0, 4},
-        {"ntcapture 12\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0\npayload series=1 bytes=10 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
+        {"ntcapture 12\nframe sequence=1 platform=native records=1 execute=0..0\npayload series=1 bytes=10 points=STREAM_START\n0 DEFINITION op=CREATE obj=PROGRAM:1 "
          "vertex_glsl=0+1:00000000000000g1\n",
          "g1", 0, 0, 4},
     };
@@ -744,7 +740,7 @@ static void test_bad_text_reports_where_and_keeps_a_prefix(void) {
         TEST_ASSERT_EQUAL_UINT64_MESSAGE(len, r.next, rows[i].text);
     }
     /* A valid prefix keeps the execution range inside its records. */
-    const char *cut = "ntcapture 12\nframe sequence=1 platform=native records=3 overflow=0 execute=1..3\npayload series=0 bytes=0\n0 OP op=PASS\n1 OP op=PASS\n2 OP op=NO\n";
+    const char *cut = "ntcapture 12\nframe sequence=1 platform=native records=3 execute=1..3\npayload series=0 bytes=0\n0 OP op=PASS\n1 OP op=PASS\n2 OP op=NO\n";
     nt_gfx_event_t ev[3];
     const nt_gfx_capture_parsed_t r = nt_gfx_capture_parse(cut, strlen(cut), ev, 3, s_parsed, sizeof(s_parsed));
     TEST_ASSERT_EQUAL_UINT32(2, r.view.count);
@@ -960,20 +956,6 @@ static void test_storage_alignment_and_size(void) {
     TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
     TEST_ASSERT_EQUAL_UINT32(1, program_definitions(&view, prog, d, 2));
     assert_no_sources(d[0]);
-}
-
-/* A frame out of records writes no bytes for the definitions it drops. */
-static void test_dropped_definitions_write_no_payload(void) {
-    tearDown();
-    nt_gfx_desc_t desc = nt_gfx_desc_defaults();
-    desc.capture_capacity = 1;
-    desc.capture_string_capacity = 64;
-    nt_gfx_init(&desc);
-    nt_gfx_begin_frame(0, 0);
-    (void)program("va", "fa");
-    const nt_gfx_capture_view_t view = one_frame_run(s_payload, sizeof(s_payload));
-    TEST_ASSERT_TRUE(view.overflow);
-    TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
 }
 
 /* The window color reads at the window's size: an empty window is CAPTURED with no bytes, like an empty buffer, and
@@ -1327,7 +1309,6 @@ int main(void) {
     RUN_TEST(test_a_window_pass_end_reads_color_then_depth);
     RUN_TEST(test_frame_storage_without_a_buffer_records_nothing);
     RUN_TEST(test_sources_follow_the_recording_frame);
-    RUN_TEST(test_dropped_definitions_write_no_payload);
     RUN_TEST(test_a_run_begins_and_ends_once);
     RUN_TEST(test_runs_restart_in_the_same_storage);
     RUN_TEST(test_programs_remade_after_a_loss_reuse_their_bytes);

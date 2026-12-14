@@ -1,5 +1,5 @@
 ntcapture 12
-frame sequence=1009 platform=native records=714 overflow=0 execute=639..714
+frame sequence=1009 platform=native records=714 execute=639..714
 payload series=0 bytes=0
 counter vertices=5251
 counter indices=19176

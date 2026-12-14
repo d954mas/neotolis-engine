@@ -10,7 +10,6 @@
 #include "devapi/nt_devapi_internal.h"
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_capture_text.h"
-#include "log/nt_log.h"
 #include "version/nt_version.h"
 
 /* Gfx command recording group (gfx.record / gfx.frames / gfx.read). Recording is gfx's continuous
@@ -94,9 +93,6 @@ static void store_frame(const nt_gfx_capture_view_t *view, uint32_t sim_frame, b
     f->view.strings = strings;
     s_ring.count++;
     s_ring.head = start + block;
-    if (view->overflow) {
-        NT_LOG_WARN_ONCE("gfx recording: a frame overflowed its capture; raise nt_gfx_desc_t.capture_capacity or capture_string_capacity");
-    }
 }
 
 static void note_sim_frame(uint64_t sequence) { s_ring.sim[sequence % NT_DEVAPI_GFX_SIM_FRAMES] = (sim_entry){sequence, g_nt_app.frame}; }
@@ -143,7 +139,6 @@ static void add_frame_entry(cJSON *frames, const stored_frame *f) {
     devapi_add_number(entry, "sim_frame", (double)f->sim_frame);
     devapi_add_bool(entry, "advanced", f->advanced);
     devapi_add_number(entry, "records", (double)f->view.count);
-    devapi_add_bool(entry, "overflow", f->view.overflow);
     const bool added = cJSON_AddItemToArray(frames, entry);
     NT_ASSERT(added);
 }
@@ -219,7 +214,7 @@ static const nt_devapi_command k_gfx_cmds[] = {
         .summary = "list the recorded frames in the ring, oldest first; a frame is listed two frames after it renders; frame_not_ready after off until the frame in flight is "
                    "stored",
         .params_shape = "{}",
-        .result_shape = "{recording:boolean,frames:[{sequence:number,sim_frame:number,advanced:boolean,records:number,overflow:boolean}]}",
+        .result_shape = "{recording:boolean,frames:[{sequence:number,sim_frame:number,advanced:boolean,records:number}]}",
         .fn = cmd_gfx_frames,
     },
     {

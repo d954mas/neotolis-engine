@@ -18,24 +18,21 @@
 #include "devapi/nt_devapi_gfx.c"
 #include "devapi/nt_devapi_internal.h"
 #include "graphics/nt_gfx.h"
-#include "log/nt_log.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "unity.h"
 /* clang-format on */
 
 /* Host start in devapi_host order: gfx init (its work belongs to the first frame), then devapi registers. */
-static void start(uint32_t capacity) {
+void setUp(void) {
     g_nt_app = (nt_app_t){.max_dt = 0.1F, .scale = 1.0F, .step_dt = 1.0F / 60.0F, .render_enabled = true};
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
-    desc.capture_capacity = capacity;
+    desc.capture_capacity = 256;
     desc.capture_string_capacity = 16384;
     nt_gfx_init(&desc);
     TEST_ASSERT_EQUAL(NT_OK, nt_devapi_init());
     nt_devapi_register_gfx();
 }
-
-void setUp(void) { start(256); }
 
 void tearDown(void) {
     nt_gfx_shutdown();
@@ -505,7 +502,7 @@ static void test_not_ready_and_unknown_frames(void) {
     expect_error("{\"method\":\"gfx.record\",\"params\":{\"enabled\":1}}", "bad_params");
 }
 
-/* ---- lifecycle and overflow ---- */
+/* ---- lifecycle ---- */
 
 static void test_reinit_zeroes_the_group(void) {
     record(true);
@@ -520,35 +517,6 @@ static void test_reinit_zeroes_the_group(void) {
     frame(false);
     frame(false);
     TEST_ASSERT_EQUAL_UINT32(1, s_ring.count);
-}
-
-static int s_overflow_warnings;
-
-static void count_overflow_warnings(nt_log_level_t level, const char *domain, const char *msg, void *user) {
-    (void)domain;
-    (void)user;
-    s_overflow_warnings += level == NT_LOG_LEVEL_WARN && strstr(msg, "overflowed") != NULL;
-}
-
-static void test_an_overflowed_frame_is_stored_with_one_warning(void) {
-    tearDown();
-    start(1);
-    nt_log_add_sink(count_overflow_warnings, NULL);
-    record(true);
-    frame(false);
-    frame(false);
-    frame(false);
-    frame(false);
-    nt_log_remove_sink(count_overflow_warnings, NULL);
-    TEST_ASSERT_EQUAL_UINT32(2, s_ring.count);
-    TEST_ASSERT_TRUE(frame_at(0)->view.overflow && frame_at(1)->view.overflow);
-    TEST_ASSERT_EQUAL_INT(NT_LOG_MIN_LEVEL <= NT_LOG_LEVEL_WARN ? 1 : 0, s_overflow_warnings);
-    cJSON *root = submit("{\"method\":\"gfx.frames\"}");
-    const cJSON *entry = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result_of(root), "frames"), 0);
-    TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "overflow")));
-    TEST_ASSERT_EQUAL_UINT32(frame_at(0)->view.count, (uint32_t)cJSON_GetObjectItemCaseSensitive(entry, "records")->valuedouble);
-    TEST_ASSERT_EQUAL_UINT32(frame_at(0)->sim_frame, (uint32_t)cJSON_GetObjectItemCaseSensitive(entry, "sim_frame")->valuedouble);
-    cJSON_Delete(root);
 }
 
 /* A command between frames can still issue gfx work into the frame just ended (recorder.start makes
@@ -591,6 +559,5 @@ int main(void) {
     RUN_TEST(test_a_client_reset_keeps_recording);
     RUN_TEST(test_not_ready_and_unknown_frames);
     RUN_TEST(test_reinit_zeroes_the_group);
-    RUN_TEST(test_an_overflowed_frame_is_stored_with_one_warning);
     return UNITY_END();
 }

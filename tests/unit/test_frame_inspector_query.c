@@ -426,7 +426,7 @@ static void test_payload_refs_print_and_compare_by_content(void) {
     for (uint32_t k = 0; k < 3U; k++) {
         char text[512];
         const int len = snprintf(text, sizeof(text),
-                                 "ntcapture 12\nframe sequence=1 platform=native records=2 overflow=0 execute=0..0\npayload series=1 bytes=64 points=STREAM_START\n0 OP op=CREATE obj=PROGRAM:65537\n"
+                                 "ntcapture 12\nframe sequence=1 platform=native records=2 execute=0..0\npayload series=1 bytes=64 points=STREAM_START\n0 OP op=CREATE obj=PROGRAM:65537\n"
                                  "1 DEFINITION op=CREATE obj=PROGRAM:65537 link=@0 slot=1 vertex_glsl=%s fragment_glsl=%s\n",
                                  k_ref[k], k_ref[k]);
         char *owned = (char *)malloc((size_t)len);
@@ -462,12 +462,11 @@ static void test_aliases_show_labels(void) {
     memset(label, 'x', sizeof(label) - 1U);
     memcpy(label + 99, "\\x0a", 4); /* its escape is the last that fits */
     label[sizeof(label) - 1U] = '\0';
-    const int len =
-        snprintf(text, sizeof(text),
-                 "ntcapture 12\nframe sequence=1 platform=native records=4 overflow=0 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
-                 "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
-                 "3 OP op=UBO obj=BUFFER:65538\n",
-                 label);
+    const int len = snprintf(text, sizeof(text),
+                             "ntcapture 12\nframe sequence=1 platform=native records=4 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
+                             "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
+                             "3 OP op=UBO obj=BUFFER:65538\n",
+                             label);
     fi_file_t file = {0};
     char *owned = (char *)malloc((size_t)len);
     TEST_ASSERT_NOT_NULL(owned);
@@ -488,7 +487,7 @@ static void test_aliases_show_labels(void) {
 /* A capture that names its engine build shows it in the summary; one that does not has no such line. */
 static void test_summary_names_the_engine_build(void) {
     TEST_ASSERT_NULL(strstr(ask("summary", true), "\nengine "));
-    static const char k_text[] = "ntcapture 12\nframe sequence=1 platform=native records=1 overflow=0 execute=0..0 engine=1a2b3c4d-dirty\npayload series=0 bytes=0\n"
+    static const char k_text[] = "ntcapture 12\nframe sequence=1 platform=native records=1 execute=0..0 engine=1a2b3c4d-dirty\npayload series=0 bytes=0\n"
                                  "0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh\"\n";
     const size_t len = sizeof(k_text) - 1U;
     char *owned = (char *)malloc(len);

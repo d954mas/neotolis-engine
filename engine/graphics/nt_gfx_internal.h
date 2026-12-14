@@ -47,8 +47,7 @@ extern nt_gfx_capture_state_t g_nt_gfx_capture;
 
 #if NT_GFX_CAPTURE_ENABLED
 void nt_gfx_backend_capture_initial_state(void);
-/* The string's offset in the recording frame's strings: 0 for NULL or "", and when nothing records. Appended
- * before its record: a string that does not fit sets overflow, so its record is never reserved. */
+/* Offset 0 denotes a NULL or empty string, or an inactive capture. */
 nt_gfx_capture_string_t nt_gfx_capture_string(const char *s);
 /* Replay-frame content reads (see render architecture, Resource contents). */
 /* Every level into out (4-byte aligned) in nt_texture_desc_t.data layout when the read fits room: CAPTURED with the
@@ -62,7 +61,7 @@ bool nt_gfx_backend_read_buffer(uint32_t slot, uint32_t size, void *out);
 nt_gfx_content_status_t nt_gfx_backend_read_window_depth(uint32_t width, uint32_t height, void *out, uint64_t room, uint32_t *bytes);
 nt_gfx_event_t *nt_gfx_capture_reserve_recording(void);
 /* Zeroes the next record in place; the caller publishes it by advancing count.
- * NULL when not recording or full; a full array marks overflow, and nothing appends after it.
+ * NULL only when not recording. A full array asserts.
  * Only the recording test is inline: every GL call of an unrecorded frame pays one branch. */
 static inline nt_gfx_event_t *nt_gfx_capture_reserve(void) { return g_nt_gfx.capture_recording ? nt_gfx_capture_reserve_recording() : NULL; }
 /* Arguments and record construction disappear entirely in capture-OFF builds. */

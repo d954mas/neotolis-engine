@@ -467,7 +467,6 @@ static void test_clear_copies_requests_and_skips_known_loss(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_FALSE(capture.overflow);
     uint32_t found = 0;
     for (uint32_t i = 0; i < capture.count; i++) {
         const nt_gfx_event_t *event = &capture.events[i];
@@ -506,7 +505,6 @@ static void test_render_target_work_on_a_known_loss_ends_context_lost(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_FALSE(capture.overflow);
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_RESULT_CONTEXT_LOST, result_of(capture, NT_GFX_OP_CREATE, NT_GFX_OBJECT_RENDER_TARGET));
 }
 
@@ -567,7 +565,6 @@ static void test_restore_is_one_context_operation_after_the_lost_snapshot(void) 
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_FALSE(capture.overflow);
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_EVENT_INITIAL, capture.events[0].kind);
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_INITIAL_FRONTEND, capture.events[0].detail);
     TEST_ASSERT_EQUAL_UINT32(1, capture.events[0].data.frontend.context_lost);
@@ -651,7 +648,6 @@ static void test_lazy_sampler_recreate_on_a_latched_loss_ends_context_lost(void)
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_FALSE(capture.overflow);
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_RESULT_CONTEXT_LOST, result_of(capture, NT_GFX_OP_TEXTURE_SET, NT_GFX_OBJECT_PIPELINE));
 }
 
@@ -681,7 +677,6 @@ static void test_restore_defines_no_render_targets(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_FALSE(capture.overflow);
     TEST_ASSERT_EQUAL_UINT32(1, capture.counters.accepted[NT_GFX_OP_CONTEXT]);
     for (uint32_t i = 0; i < capture.count; i++) {
         TEST_ASSERT_FALSE(capture.events[i].kind == NT_GFX_EVENT_DEFINITION && capture.events[i].object_kind == NT_GFX_OBJECT_RENDER_TARGET);
@@ -746,7 +741,6 @@ static void test_frame_storage_uploads_are_recorded_operations(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_FALSE(capture.overflow);
     uint32_t uploads = 0;
     for (uint32_t i = 0; i < capture.count; i++) {
         const nt_gfx_event_t *e = &capture.events[i];
@@ -774,7 +768,6 @@ static void test_creator_op_records_carry_their_handle_and_result(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_FALSE(capture.overflow);
     bool target_result = false;
     bool invalid_buffer = false;
     for (uint32_t i = 0; i < capture.count; i++) {
@@ -805,7 +798,6 @@ static void test_accepted_counters_match_recorded_results(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_FALSE(capture.overflow);
     uint32_t recorded[NT_GFX_OP_COUNT] = {0};
     for (uint32_t i = 0; i < capture.count; i++) {
         const nt_gfx_event_t *e = &capture.events[i];
@@ -996,7 +988,6 @@ static void test_depth_only_render_target_definition_has_no_color_fields(void) {
     const uint32_t depth_id = depth.id;
     TEST_ASSERT_NOT_EQUAL_UINT32(0, depth_id);
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_FALSE(capture.overflow);
     uint32_t definitions = 0;
     for (uint32_t i = 0; i < capture.count; i++) {
         const nt_gfx_event_t *e = &capture.events[i];
@@ -1085,23 +1076,6 @@ static void test_capture_prefix_lifetime_and_saved_snapshot(void) {
     TEST_ASSERT_EQUAL_MEMORY(&after.counters, &pending.counters, sizeof(snapshot));
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-}
-
-static void test_capture_overflow_does_not_stop_counters(void) {
-    nt_gfx_shutdown();
-    nt_gfx_desc_t desc = nt_gfx_desc_defaults();
-    desc.capture_capacity = 1;
-    desc.capture_string_capacity = 16384;
-    nt_gfx_init(&desc);
-    nt_gfx_begin_frame(0, 0);
-    record_next_frame();
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
-    const nt_gfx_counters_t *snapshot = &g_nt_gfx.last_frame;
-    nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_EQUAL_UINT32(1, capture.count);
-    TEST_ASSERT_TRUE(capture.overflow);
-    TEST_ASSERT_EQUAL_UINT64(snapshot->frame_sequence, capture.counters.frame_sequence);
 }
 
 static void test_capture_request_records_only_the_next_frame(void) {
@@ -1354,7 +1328,7 @@ static void replay_next_frame(void) {
 }
 
 /* A vertex input's layout follows its definition at its create and in a replay frame's snapshot; a trace frame's
- * snapshot leaves it out, so its definitions say UNKNOWN. A reused slot shows the layout of the object that holds it now. */
+ * snapshot leaves it out and says UNKNOWN. A reused slot shows the layout of the object that holds it now. */
 static void test_vertex_layouts_follow_creates_and_replay_snapshots(void) {
     const nt_buffer_t buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = 64});
     nt_vertex_layout_t layout = {.attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 3, .offset = 0}, {.location = 2, .type = NT_VERTEX_UINT8, .count = 4, .normalized = true, .offset = 12}},
@@ -1364,8 +1338,8 @@ static void test_vertex_layouts_follow_creates_and_replay_snapshots(void) {
     record_next_frame();
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.vertex_buffer = buffer, .layout = layout});
     const nt_vertex_input_t bare = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0}); /* attribute-less: a layout with no attributes */
-    assert_vertex_layout(vi, buffer, &layout, NT_GFX_RESULT_UNKNOWN);
-    assert_vertex_layout(bare, (nt_buffer_t){0}, &none, NT_GFX_RESULT_UNKNOWN);
+    assert_vertex_layout(vi, buffer, &layout, NT_GFX_RESULT_NONE);
+    assert_vertex_layout(bare, (nt_buffer_t){0}, &none, NT_GFX_RESULT_NONE);
 
     record_next_frame(); /* a trace frame's snapshot */
     const nt_gfx_event_t *attrs = NULL;
@@ -1390,56 +1364,6 @@ static void test_vertex_layouts_follow_creates_and_replay_snapshots(void) {
     nt_gfx_begin_frame(0, 0);
     replay_next_frame();
     assert_vertex_layout(next, buffer, &layout, NT_GFX_RESULT_NONE);
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
-}
-
-/* Reopens gfx with room for `spare` string bytes after a recorded frame's snapshot (frame storage buffers are
- * labeled), and records that frame. */
-static void record_with_strings(uint32_t spare) {
-    nt_gfx_shutdown();
-    nt_gfx_desc_t desc = nt_gfx_desc_defaults();
-    desc.capture_capacity = 256;
-    desc.capture_string_capacity = 16384;
-    nt_gfx_init(&desc);
-    nt_gfx_begin_frame(0, 0);
-    record_next_frame();
-    const uint32_t snapshot = g_nt_gfx_capture.view.string_bytes;
-    nt_gfx_end_frame();
-    nt_gfx_shutdown();
-    desc.capture_string_capacity = snapshot + spare;
-    nt_gfx_init(&desc);
-    nt_gfx_begin_frame(0, 0);
-    record_next_frame();
-    TEST_ASSERT_EQUAL_UINT32(snapshot, g_nt_gfx_capture.view.string_bytes);
-}
-
-/* A string that does not fit sets overflow and publishes nothing: no note without all its fields, no
- * definition without its label. Exact room publishes. */
-static void test_strings_that_do_not_fit_publish_nothing(void) {
-    record_with_strings(3); /* "n" fits, the key "k" does not */
-    uint32_t before = nt_test_capture_open().count;
-    NT_GFX_NOTE("n", NT_NOTE_U32("k", 1U));
-    TEST_ASSERT_TRUE(g_nt_gfx_capture.view.overflow);
-    TEST_ASSERT_EQUAL_UINT32(before, nt_test_capture_open().count);
-
-    record_with_strings(1); /* a marker name that does not fit: no MARKER_PUSH with an empty name */
-    before = nt_test_capture_open().count;
-    NT_GFX_MARKER_PUSH("m");
-    TEST_ASSERT_TRUE(g_nt_gfx_capture.view.overflow);
-    TEST_ASSERT_EQUAL_UINT32(before, nt_test_capture_open().count);
-    NT_GFX_MARKER_POP();
-
-    record_with_strings(4); /* exactly "n" and "k" */
-    before = nt_test_capture_open().count;
-    NT_GFX_NOTE("n", NT_NOTE_U32("k", 1U));
-    TEST_ASSERT_FALSE(g_nt_gfx_capture.view.overflow);
-    TEST_ASSERT_EQUAL_UINT32(before + 2U, nt_test_capture_open().count);
-
-    record_with_strings(4);
-    const nt_buffer_t buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = 16, .label = "long"});
-    TEST_ASSERT_TRUE(g_nt_gfx_capture.view.overflow);
-    TEST_ASSERT_NULL(definition_label(NT_GFX_OBJECT_BUFFER, buffer.id));
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
 }
@@ -1521,68 +1445,42 @@ static void test_markers_nest_in_call_order_and_may_wrap_post_render_work(void) 
     nt_gfx_begin_frame(0, 0);
 }
 
-/* Reopens gfx with room for spare records after a recorded frame's snapshot, inside that frame. */
-static uint32_t record_with_spare(uint32_t snapshot, uint32_t spare) {
+#endif
+
+#if NT_GFX_CAPTURE_ENABLED && NT_ASSERT_MODE == NT_ASSERT_FULL
+static void test_capture_record_limit_asserts(void) {
+    record_next_frame();
+    const uint32_t snapshot = nt_test_capture_open().count;
     nt_gfx_shutdown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
-    desc.capture_capacity = snapshot + spare;
+    desc.capture_capacity = snapshot + 2U;
     desc.capture_string_capacity = 16384;
-    desc.frame_capacity[NT_GFX_FRAME_VERTEX] = 4096; /* as in setUp */
+    desc.frame_capacity[NT_GFX_FRAME_VERTEX] = 4096;
     desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 4096;
     nt_gfx_init(&desc);
     s_draw_program = nt_gfx_fake_make_program(NULL, 0);
     nt_gfx_begin_frame(0, 0);
     record_next_frame();
-    return nt_test_capture_open().count;
+    NT_GFX_NOTE("fits", NT_NOTE_U32("key", 1U));
+    TEST_ASSERT_EQUAL_UINT32(desc.capture_capacity, nt_test_capture_open().count);
+    NT_TEST_EXPECT_ASSERT(NT_GFX_MARKER_PUSH("full"));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "capture_capacity"));
 }
 
-/* A note lands with all its fields or not at all, and nothing appends after an overflow. */
-static void test_a_note_that_does_not_fit_overflows_whole(void) {
-    record_next_frame();
-    const uint32_t snapshot = nt_test_capture_open().count;
-
-    TEST_ASSERT_EQUAL_UINT32(snapshot, record_with_spare(snapshot, 3));
-    NT_GFX_NOTE("fits", NT_NOTE_U32("a", 1U), NT_NOTE_U32("b", 2U));
-    nt_gfx_capture_view_t v = nt_test_capture_open();
-    TEST_ASSERT_EQUAL_UINT32(snapshot + 3U, v.count);
-    TEST_ASSERT_FALSE(v.overflow);
-
-    TEST_ASSERT_EQUAL_UINT32(snapshot, record_with_spare(snapshot, 2));
-    NT_GFX_NOTE("too big", NT_NOTE_U32("a", 1U), NT_NOTE_U32("b", 2U));
-    NT_GFX_MARKER_PUSH("after");
-    NT_GFX_MARKER_POP();
-    v = nt_test_capture_open();
-    TEST_ASSERT_EQUAL_UINT32(snapshot, v.count);
-    TEST_ASSERT_TRUE(v.overflow);
-}
-
-static void test_exact_capacity_and_one_record_short(void) {
-    record_next_frame();
-    nt_gfx_end_frame();
+static void test_capture_string_limit_asserts(void) {
+    nt_gfx_shutdown();
+    nt_gfx_desc_t desc = nt_gfx_desc_defaults();
+    desc.capture_capacity = 256;
+    desc.capture_string_capacity = 64;
+    nt_gfx_init(&desc);
     nt_gfx_begin_frame(0, 0);
-    uint32_t needed = nt_gfx_capture_read().count;
-    TEST_ASSERT_GREATER_THAN_UINT32(1, needed);
-    for (uint32_t missing = 0; missing < 2; missing++) {
-        nt_gfx_shutdown();
-        nt_gfx_desc_t desc = nt_gfx_desc_defaults();
-        desc.capture_capacity = needed - missing;
-        desc.capture_string_capacity = 16384;
-        desc.frame_capacity[NT_GFX_FRAME_VERTEX] = 4096; /* as in setUp: the recorded frame uploads */
-        desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 4096;
-        nt_gfx_init(&desc);
-        s_draw_program = nt_gfx_fake_make_program(NULL, 0);
-        nt_gfx_begin_frame(0, 0);
-        record_next_frame();
-        nt_gfx_end_frame();
-        nt_gfx_begin_frame(0, 0);
-        nt_gfx_capture_view_t view = nt_gfx_capture_read();
-        TEST_ASSERT_EQUAL_UINT32(needed - missing, view.count);
-        TEST_ASSERT_EQUAL(missing != 0, view.overflow);
-    }
+    memset(g_nt_gfx_device_info.renderer, 'R', 64);
+    g_nt_gfx_device_info.renderer[64] = '\0';
+    NT_TEST_EXPECT_ASSERT(record_next_frame());
+    g_nt_gfx_device_info.renderer[0] = '\0';
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "capture_string_capacity"));
 }
-#endif
 
-#if NT_GFX_CAPTURE_ENABLED && NT_ASSERT_MODE == NT_ASSERT_FULL
 static void test_marker_pop_without_push_asserts(void) { NT_TEST_EXPECT_ASSERT(NT_GFX_MARKER_POP()); }
 
 /* The capture runs begin_frame to begin_frame, so a group must not cross one. */
@@ -1664,7 +1562,6 @@ int main(void) {
     RUN_TEST(test_depth_only_render_target_definition_has_no_color_fields);
     RUN_TEST(test_draw_trace_preserves_arguments_and_live_prefix);
     RUN_TEST(test_capture_prefix_lifetime_and_saved_snapshot);
-    RUN_TEST(test_capture_overflow_does_not_stop_counters);
     RUN_TEST(test_capture_request_records_only_the_next_frame);
     RUN_TEST(test_request_during_recorded_frame_records_the_next_frame);
     RUN_TEST(test_continuous_capture_keeps_each_finished_frame_for_the_next_frame);
@@ -1673,15 +1570,14 @@ int main(void) {
 #endif
     RUN_TEST(test_shutdown_after_an_odd_number_of_finished_frames);
     RUN_TEST(test_capture_read_after_shutdown_is_empty);
-    RUN_TEST(test_exact_capacity_and_one_record_short);
     RUN_TEST(test_definitions_carry_the_desc_label);
     RUN_TEST(test_vertex_layouts_follow_creates_and_replay_snapshots);
-    RUN_TEST(test_strings_that_do_not_fit_publish_nothing);
     RUN_TEST(test_notes_copy_label_and_typed_fields);
     RUN_TEST(test_notes_do_not_end_a_draw_merge);
     RUN_TEST(test_markers_nest_in_call_order_and_may_wrap_post_render_work);
-    RUN_TEST(test_a_note_that_does_not_fit_overflows_whole);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
+    RUN_TEST(test_capture_record_limit_asserts);
+    RUN_TEST(test_capture_string_limit_asserts);
     RUN_TEST(test_marker_pop_without_push_asserts);
     RUN_TEST(test_a_marker_open_at_begin_frame_asserts);
     RUN_TEST(test_a_note_string_is_required);

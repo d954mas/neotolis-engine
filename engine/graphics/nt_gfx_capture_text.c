@@ -807,8 +807,8 @@ size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_
     NT_ASSERT(view != NULL && (out != NULL || cap == 0));
     text_t t = {.out = out, .cap = cap, .len = 0};
     put(&t, "ntcapture 12\n");
-    put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " overflow=%d execute=%" PRIu32 "..%" PRIu32, view->counters.frame_sequence,
-        NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform), view->count, view->overflow ? 1 : 0, view->execute_begin, view->execute_end);
+    put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " execute=%" PRIu32 "..%" PRIu32, view->counters.frame_sequence, NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform),
+        view->count, view->execute_begin, view->execute_end);
     if (view->engine[0] != '\0') {
         put(&t, " engine=%s", view->engine);
     }
@@ -1400,7 +1400,6 @@ static bool read_engine(line_t *l, char *out, size_t size) {
 
 static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capture_view_t *view, uint32_t *records) {
     uint32_t platform = 0;
-    uint64_t overflow = 0;
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
@@ -1409,15 +1408,14 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     }
     *at = l->end + 1;
     if (!open_line(l, *at, end) || !expect(l, "frame sequence=") || !read_uint(l, UINT64_MAX, &view->counters.frame_sequence) || !expect(l, " platform=") ||
-        !NT_READ_NAME_(l, s_platform_names, &platform) || !expect(l, " records=") || !read_u32(l, records) || !expect(l, " overflow=") || !read_uint(l, 1, &overflow) || !expect(l, " execute=") ||
-        !read_u32(l, &view->execute_begin) || !expect(l, "..") || !read_u32(l, &view->execute_end) || (take(l, " engine=") && !read_engine(l, view->engine, sizeof(view->engine))) || !at_end(l)) {
+        !NT_READ_NAME_(l, s_platform_names, &platform) || !expect(l, " records=") || !read_u32(l, records) || !expect(l, " execute=") || !read_u32(l, &view->execute_begin) || !expect(l, "..") ||
+        !read_u32(l, &view->execute_end) || (take(l, " engine=") && !read_engine(l, view->engine, sizeof(view->engine))) || !at_end(l)) {
         return false;
     }
     if (view->execute_begin > view->execute_end || view->execute_end > *records) {
         return fail(l, "execute range outside the records");
     }
     view->platform = (nt_gfx_capture_platform_t)platform;
-    view->overflow = overflow != 0;
     *at = l->end + 1;
     uint32_t points = 0;
     if (!open_line(l, *at, end) || !expect(l, "payload series=") || !read_uint(l, UINT64_MAX, &view->series) || !expect(l, " bytes=") || !read_u32(l, &view->payload_bytes) ||

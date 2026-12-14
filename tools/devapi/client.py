@@ -251,7 +251,7 @@ class DevApiClient:
         return self.result("gfx.record", {"enabled": enabled})
 
     def gfx_frames(self) -> Dict[str, Any]:
-        """List the stored frames, oldest first. Result: {recording, frames:[{sequence,sim_frame,advanced,records,overflow}]}.
+        """List the stored frames, oldest first. Result: {recording, frames:[{sequence,sim_frame,advanced,records}]}.
 
         After off the frame in flight is still stored, so frame_not_ready is retried until it is.
         """

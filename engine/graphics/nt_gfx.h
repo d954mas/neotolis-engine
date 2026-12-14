@@ -960,7 +960,6 @@ typedef enum {
 } nt_gfx_capture_platform_t;
 
 typedef struct {
-    bool overflow; /* the records or the strings ran out: nothing after the last record */
     nt_gfx_capture_platform_t platform;
     const nt_gfx_event_t *events;
     uint32_t count;

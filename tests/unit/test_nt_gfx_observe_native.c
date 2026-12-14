@@ -170,7 +170,7 @@ static nt_gfx_capture_view_t read_capture(void) {
     TEST_ASSERT_NULL_MESSAGE(r.error, r.error);
     TEST_ASSERT_EQUAL_UINT32(capture.count, r.view.count);
     TEST_ASSERT_TRUE(capture.execute_begin == r.view.execute_begin && capture.execute_end == r.view.execute_end);
-    TEST_ASSERT_TRUE(capture.overflow == r.view.overflow && r.view.platform == NT_GFX_CAPTURE_NATIVE);
+    TEST_ASSERT_TRUE(r.view.platform == NT_GFX_CAPTURE_NATIVE);
     TEST_ASSERT_EQUAL_MEMORY(capture.events, parsed, (size_t)capture.count * sizeof(*parsed));
     TEST_ASSERT_EQUAL_MEMORY(&capture.counters, &r.view.counters, sizeof(capture.counters));
     TEST_ASSERT_GREATER_OR_EQUAL_UINT32(capture.string_bytes, r.view.string_bytes); /* the names of hashes follow */
@@ -199,7 +199,6 @@ static uint32_t ubo_cache_skips(const nt_gfx_capture_view_t *capture, uint32_t d
 
 static uint32_t captured_calls(nt_gfx_gl_call_t call) {
     nt_gfx_capture_view_t capture = read_capture();
-    TEST_ASSERT_FALSE(capture.overflow);
     uint32_t count = 0;
     for (uint32_t i = 0; i < capture.count; i++) {
         if (capture.events[i].kind == NT_GFX_EVENT_BACKEND && capture.events[i].detail == (uint32_t)call) {
@@ -222,7 +221,6 @@ static void test_capture_publishes_attachment_mappings_and_skip_reasons(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
-    TEST_ASSERT_FALSE(capture.overflow);
     uint32_t texture_slot = 0;
     bool cache = false;
     for (uint32_t i = 0; i < capture.count; i++) {
@@ -296,7 +294,6 @@ static void test_new_program_defines_sampler_names(void) {
     TEST_ASSERT_EQUAL_UINT32(3, names);
     TEST_ASSERT_EQUAL_UINT32(3, units);
     TEST_ASSERT_EQUAL_UINT32(1, pipeline_states);
-    TEST_ASSERT_FALSE(capture.overflow);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- one walk checks three argument kinds
@@ -313,7 +310,6 @@ static void test_issued_calls_record_floats_names_and_payloads(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
-    TEST_ASSERT_FALSE(capture.overflow);
     uint32_t generated = 0;
     bool uploaded = false;
     bool cleared = false;
@@ -371,7 +367,6 @@ static void test_frame_storage_upload_is_issued_before_the_replayed_draw(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
-    TEST_ASSERT_FALSE(capture.overflow);
     uint32_t upload = UINT32_MAX;
     uint32_t draw = UINT32_MAX;
     for (uint32_t i = 0; i < capture.count; i++) {
@@ -581,7 +576,6 @@ static void test_merged_draws_link_to_the_first_draw(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
-    TEST_ASSERT_FALSE(capture.overflow);
     uint32_t draw[4];
     draw[0] = op_index(&capture, 0, NT_GFX_OP_DRAW);
     for (uint32_t d = 1; d < 4; d++) {
@@ -633,11 +627,11 @@ static uint32_t sampler_op(const nt_gfx_capture_view_t *capture) {
 }
 
 /* Records one frame that makes the first texture after init, which makes its default sampler inside. */
-static nt_gfx_capture_view_t record_first_texture(uint32_t capacity, nt_texture_t *texture) {
+static nt_gfx_capture_view_t record_first_texture(nt_texture_t *texture) {
     static const uint8_t pixels[16] = {0};
     nt_gfx_shutdown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
-    desc.capture_capacity = capacity;
+    desc.capture_capacity = 4096;
     desc.capture_string_capacity = 16384;
     nt_gfx_init(&desc);
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
@@ -654,8 +648,7 @@ static nt_gfx_capture_view_t record_first_texture(uint32_t capacity, nt_texture_
 /* An operation inside another links to it; the parent's later records and the next operation follow the restored link. */
 static void test_nested_operation_links_to_its_parent(void) {
     nt_texture_t texture;
-    nt_gfx_capture_view_t capture = record_first_texture(4096, &texture);
-    TEST_ASSERT_FALSE(capture.overflow);
+    nt_gfx_capture_view_t capture = record_first_texture(&texture);
     const uint32_t sampler = sampler_op(&capture);
     TEST_ASSERT_LESS_THAN_UINT32(capture.count, sampler);
     const uint32_t parent = capture.events[sampler].link;
@@ -676,23 +669,6 @@ static void test_nested_operation_links_to_its_parent(void) {
     TEST_ASSERT_LESS_THAN_UINT32(capture.count, buffer);
     TEST_ASSERT_EQUAL(NT_GFX_OBJECT_BUFFER, capture.events[buffer].object_kind);
     TEST_ASSERT_EQUAL_UINT32(0, capture.events[buffer].link);
-}
-
-/* An overflow inside a nested operation still completes the operations recorded before it. */
-static void test_overflow_inside_an_operation_keeps_recorded_results(void) {
-    nt_texture_t texture;
-    const nt_gfx_capture_view_t measured = record_first_texture(4096, &texture);
-    const uint32_t sampler = sampler_op(&measured);
-    nt_gfx_capture_view_t capture = record_first_texture(sampler + 1U, &texture);
-    TEST_ASSERT_TRUE(capture.overflow);
-    TEST_ASSERT_EQUAL_UINT32(sampler + 1U, capture.count);
-    const nt_gfx_event_t *child = &capture.events[sampler];
-    TEST_ASSERT_EQUAL(NT_GFX_OBJECT_SAMPLER, child->object_kind);
-    TEST_ASSERT_EQUAL(NT_GFX_RESULT_ACCEPTED, child->result);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, child->object);
-    const nt_gfx_event_t *parent = &capture.events[child->link - 1U];
-    TEST_ASSERT_EQUAL(NT_GFX_RESULT_ACCEPTED, parent->result);
-    TEST_ASSERT_EQUAL_UINT32(texture.id, parent->object);
 }
 
 /* Teardown deletes live objects through the GL funnel after the event array is freed.
@@ -778,7 +754,6 @@ static void test_pass_actions_capture_values_and_attachment_enums(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_view_t capture = read_capture();
-    TEST_ASSERT_FALSE(capture.overflow);
     nt_gfx_event_t begin = {0};
     nt_gfx_event_t invalidate = {0};
     uint32_t begins = 0;
@@ -1177,7 +1152,6 @@ int main(void) {
     RUN_TEST(test_complete_capture_matches_gl_counters);
     RUN_TEST(test_merged_draws_link_to_the_first_draw);
     RUN_TEST(test_nested_operation_links_to_its_parent);
-    RUN_TEST(test_overflow_inside_an_operation_keeps_recorded_results);
     RUN_TEST(test_readback_is_recorded_as_issued_call);
     RUN_TEST(test_buffer_read_names_its_source);
     RUN_TEST(test_explicit_clear_records_issued_calls_and_skips_empty_selections);

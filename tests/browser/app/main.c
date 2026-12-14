@@ -815,11 +815,6 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_observe_probe(int mode) {
         nt_gfx_apply_texture_bindings(&binding, 1);
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_DRAW, tint, sizeof(tint));
     }
-    if (mode == 2) {
-        for (uint32_t i = 0; i <= 16384; i++) { /* one OP record each: more than the capture capacity */
-            nt_gfx_set_scissor_enabled(false);
-        }
-    }
     nt_gfx_draw(0, 3);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
@@ -852,7 +847,6 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_observe_probe(int mode) {
     }
 #if NT_GFX_CAPTURE_ENABLED
     nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    s_observe_values[11] = capture.overflow;
     s_observe_values[12] = capture.count;
     s_observe_values[18] = (double)capture.counters.frame_sequence;
     s_observe_values[19] = (double)counters.frame_sequence;

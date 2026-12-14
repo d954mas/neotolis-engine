@@ -1199,7 +1199,7 @@ static void declare_track(uint32_t f, track_t t, uint64_t max, uint32_t step) {
                 for (uint32_t j = k; j < k + step && j < file->frame_count; j++) {
                     const fi_frame_t *fr = &file->frames[j];
                     bad |= !frame_ok(fr) || fr->error != NULL;
-                    warn |= frame_ok(fr) && (fr->merge_mismatch != FI_NONE || fr->view.overflow);
+                    warn |= frame_ok(fr) && fr->merge_mismatch != FI_NONE;
                     sel |= f == s.at.file && j == s.at.frame;
                     base |= f == s.base_file && j == s.base_frame;
                     hot |= j == hovered;
@@ -1316,7 +1316,7 @@ static void declare_frames(void) {
                 if (button("fit", &k_text, s.axis_fit, "show every frame, as files come and go")) {
                     s.axis_fit = true;
                 }
-                text("blue: current   green: base A of Compare   red: rejected   orange: overflow or merge rule stale", &k_dim);
+                text("blue: current   green: base A of Compare   red: rejected   orange: merge rule stale", &k_dim);
                 const bool base = is_base();
                 if (base_toggles() && button(base ? "clear base (B)" : "set base (B)", &k_text, base, base ? "clear Compare's base frame A" : "make this frame Compare's base frame A")) {
                     toggle_base();
@@ -1665,18 +1665,15 @@ static void declare_counters(const fi_frame_t *fr) {
     section("Counters check");
     text("The frame's counters against a recount from its", &k_dim);
     text("records: a difference is a capture or inspector bug.", &k_dim);
-    if (fr->view.overflow) {
-        text("events truncated, counters complete: no check", &k_warn);
-    }
     ROW_(8) {
         CELL_(190) { text("stream bytes", &k_text); }
         textf(&k_text, "%u (counter only: command sizes are not recorded)", c->stream_bytes);
     }
     for (int pass = 0; pass < 2; pass++) { /* differences first */
         for (uint32_t k = 0; k < n; k++) {
-            const bool differs = !fr->view.overflow && rows[k].counter != rows[k].recount;
+            const bool differs = rows[k].counter != rows[k].recount;
             if (differs == (pass == 0) && (rows[k].counter != 0 || rows[k].recount != 0)) {
-                counter_row(rows[k].name, rows[k].counter, fr->view.overflow ? rows[k].counter : rows[k].recount, rows[k].bytes);
+                counter_row(rows[k].name, rows[k].counter, rows[k].recount, rows[k].bytes);
             }
         }
     }
@@ -2031,9 +2028,6 @@ static void declare_banners(const fi_frame_t *fr) {
     if (fr->error != NULL) {
         textf(&k_bad, "incomplete: %s at line %u:%u; the records before it are shown", fr->error, fr->error_line, fr->error_col);
     }
-    if (fr->view.overflow) {
-        text("events truncated, counters complete", &k_warn);
-    }
     if (fr->merge_mismatch != FI_NONE) {
         textf(&k_bad, "inspector merge rule out of date: draw @%u", fr->merge_mismatch);
     }
@@ -2144,7 +2138,7 @@ static void declare_insights(const fi_frame_t *fr) {
     if (sm->drops.n > 0) {
         insight((fi_query_t){.kind = FI_Q_DROP}, sm->drops.n, "renderer drops", NULL, NULL);
     }
-    if (!fr->view.overflow && counters_differ(fr)) {
+    if (counters_differ(fr)) {
         text("the frame's counters differ from its records: see Counters check", &k_bad);
     }
 }
