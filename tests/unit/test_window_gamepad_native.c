@@ -54,7 +54,7 @@ static uint16_t map_single_glfw_button(int glfw_btn) {
 }
 
 static void test_glfw_report_mapping_buttons_and_guide(void) {
-    /* All 14 non-guide GLFW buttons map 1-to-1 onto NT_GAMEPAD_SOUTH..DPAD_RIGHT (bits 0..13). */
+    /* All 14 non-guide GLFW buttons map 1-to-1 onto NT_GAMEPAD_BTN_SOUTH..DPAD_RIGHT (bits 0..13). */
     uint16_t seen = 0U;
     for (int b = 0; b <= GLFW_GAMEPAD_BUTTON_LAST; ++b) {
         const uint16_t bit = map_single_glfw_button(b);
@@ -69,12 +69,12 @@ static void test_glfw_report_mapping_buttons_and_guide(void) {
     TEST_ASSERT_EQUAL_UINT16(0x3FFFU, seen);
 
     /* Non-trivial order differences: GUIDE gap before sticks and clockwise vs cardinal D-pad. */
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_LEFT_STICK, map_single_glfw_button(GLFW_GAMEPAD_BUTTON_LEFT_THUMB));
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_RIGHT_STICK, map_single_glfw_button(GLFW_GAMEPAD_BUTTON_RIGHT_THUMB));
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_DPAD_UP, map_single_glfw_button(GLFW_GAMEPAD_BUTTON_DPAD_UP));
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_DPAD_RIGHT, map_single_glfw_button(GLFW_GAMEPAD_BUTTON_DPAD_RIGHT));
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_DPAD_DOWN, map_single_glfw_button(GLFW_GAMEPAD_BUTTON_DPAD_DOWN));
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_DPAD_LEFT, map_single_glfw_button(GLFW_GAMEPAD_BUTTON_DPAD_LEFT));
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_LEFT_STICK), map_single_glfw_button(GLFW_GAMEPAD_BUTTON_LEFT_THUMB));
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_RIGHT_STICK), map_single_glfw_button(GLFW_GAMEPAD_BUTTON_RIGHT_THUMB));
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_DPAD_UP), map_single_glfw_button(GLFW_GAMEPAD_BUTTON_DPAD_UP));
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_DPAD_RIGHT), map_single_glfw_button(GLFW_GAMEPAD_BUTTON_DPAD_RIGHT));
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_DPAD_DOWN), map_single_glfw_button(GLFW_GAMEPAD_BUTTON_DPAD_DOWN));
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_DPAD_LEFT), map_single_glfw_button(GLFW_GAMEPAD_BUTTON_DPAD_LEFT));
 }
 
 static void test_glfw_report_mapping_axes_and_triggers(void) {

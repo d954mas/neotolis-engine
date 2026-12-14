@@ -66,7 +66,7 @@ cmake --build build/_cmake/gamepad-wasm-devapi --target gamepad_showcase
 |---|---|
 | `S0`–`S3` buttons or keys `1`–`4` | Pin the inspected slot. Input or drift on other slots never moves selection. |
 | `Auto` / `Xbox` / `PlayStation` | Switch prompt glyph & label family. `Auto` follows the **inspected slot's** VID/PID (`054C` → PlayStation, `045E` → Xbox, unknown `(0000:0000)` → documented Xbox fallback). Manual styles change presentation only. |
-| `Clear` | Clear the bounded 64-entry recent history ring. |
+| `Clear` | Clear the bounded 16-entry recent history ring. |
 | `Esc` | Quit on native builds. |
 
 - **Axes polarity:** Sticks plot inside a `[-1, +1]²` square with an inscribed unit circle (`+X` right, `+Y` down, matching `g_nt_input.gamepads[]`). Triggers show raw analog `[0..1]` pressure with zero smoothing. Raw stick drift stays visible.

@@ -76,7 +76,15 @@ static void observe_slot_buttons(gp_inspector_t *m, uint8_t slot, const nt_gamep
         if ((pad->down & bit) != 0U) {
             flags |= GP_FLAG_DOWN;
         }
-        push_history(m, (gp_hist_entry_t){.frame = app_frame, .slot = slot, .kind = (uint8_t)GP_HIST_BUTTON, .control = b, .flags = flags});
+        push_history(m, (gp_hist_entry_t){
+                            .frame = app_frame,
+                            .vid = pad->vid,
+                            .pid = pad->pid,
+                            .slot = slot,
+                            .kind = (uint8_t)GP_HIST_BUTTON,
+                            .control = b,
+                            .flags = flags,
+                        });
     }
 }
 
@@ -125,31 +133,31 @@ const gp_hist_entry_t *gp_inspector_history_newest(const gp_inspector_t *m, uint
     return &m->history[(m->history_head + GP_HISTORY_CAP - 1U - offset) % GP_HISTORY_CAP];
 }
 
-gp_prompt_t gp_resolve_prompt(gp_style_mode_t mode, const nt_gamepad_t *pad) {
-    NT_ASSERT(pad != NULL && (unsigned)mode <= (unsigned)GP_STYLE_PLAYSTATION);
+gp_prompt_t gp_resolve_prompt(gp_style_mode_t mode, uint16_t vid, uint16_t pid) {
+    NT_ASSERT((unsigned)mode <= (unsigned)GP_STYLE_PLAYSTATION);
 
     gp_family_t detected = GP_FAMILY_XBOX;
     bool recognized = false;
     const char *dev = "IDs unknown (Xbox fallback)";
 
-    if (pad->vid == GP_VID_SONY) {
+    if (vid == GP_VID_SONY) {
         detected = GP_FAMILY_PLAYSTATION;
         recognized = true;
-        if (pad->pid == 0x0CE6U) {
+        if (pid == 0x0CE6U) {
             dev = "Sony DualSense";
-        } else if (pad->pid == 0x0DF2U) {
+        } else if (pid == 0x0DF2U) {
             dev = "Sony DualSense Edge";
-        } else if (pad->pid == 0x05C4U || pad->pid == 0x09CCU) {
+        } else if (pid == 0x05C4U || pid == 0x09CCU) {
             dev = "Sony DualShock 4";
-        } else if (pad->pid == 0x0268U) {
+        } else if (pid == 0x0268U) {
             dev = "Sony DualShock 3";
         } else {
             dev = "Sony PlayStation family";
         }
-    } else if (pad->vid == GP_VID_MICROSOFT) {
+    } else if (vid == GP_VID_MICROSOFT) {
         recognized = true;
         dev = "Microsoft Xbox family";
-    } else if (pad->vid != 0U || pad->pid != 0U) {
+    } else if (vid != 0U || pid != 0U) {
         dev = "Unrecognized IDs (Xbox fallback)";
     }
 

@@ -7,7 +7,7 @@ _Static_assert(NT_INPUT_MAX_GAMEPADS >= 4, "the tests use four slots");
 void setUp(void) { nt_input_init(); }
 void tearDown(void) { nt_input_shutdown(); }
 
-static const nt_gamepad_report_t held = {.axes = {0.03F, -1.0F, 1.0F, -0.25F, 0.0F, 1.0F}, .down = NT_GAMEPAD_SOUTH};
+static const nt_gamepad_report_t held = {.axes = {0.03F, -1.0F, 1.0F, -0.25F, 0.0F, 1.0F}, .down = NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH)};
 
 static void test_observed_edges_and_steady_axes(void) {
     nt_gamepad_report_t up = held;
@@ -23,16 +23,16 @@ static void test_observed_edges_and_steady_axes(void) {
     TEST_ASSERT_TRUE(nt_input_mouse_is_pressed(NT_BUTTON_LEFT));
     TEST_ASSERT_TRUE(pad->connected);
     TEST_ASSERT_EQUAL_UINT16(0, pad->down);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pad->pressed);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pad->released);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pad->pressed);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pad->released);
     nt_input_gamepad_feed(8, 0, 0, &held);
     nt_input_poll();
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pad->pressed);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pad->pressed);
     for (unsigned i = 0; i < 10; ++i) {
         nt_input_gamepad_feed(8, 0, 0, &held);
         nt_input_poll();
         TEST_ASSERT_EQUAL_MEMORY(held.axes, pad->axes, sizeof(held.axes));
-        TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pad->down);
+        TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pad->down);
         TEST_ASSERT_EQUAL_UINT16(0, pad->pressed | pad->released);
     }
 }
@@ -59,7 +59,7 @@ static void test_detach_and_overflow(void) {
     TEST_ASSERT_FALSE(slot->connected);
     TEST_ASSERT_EQUAL_UINT16(vid, slot->vid);
     TEST_ASSERT_EQUAL_UINT16(0, slot->down);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, slot->released);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), slot->released);
     const float zero[NT_GAMEPAD_AXIS_COUNT] = {0};
     TEST_ASSERT_EQUAL_MEMORY(zero, slot->axes, sizeof(zero));
     nt_input_poll();
@@ -69,10 +69,10 @@ static void test_detach_and_overflow(void) {
     nt_input_poll();
     TEST_ASSERT_TRUE(slot->connected);
     TEST_ASSERT_EQUAL_UINT16(0x45e, slot->vid);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, slot->pressed);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), slot->pressed);
     TEST_ASSERT_EQUAL_UINT16(0, slot->released);
     for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
-        TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, g_nt_input.gamepads[i].down);
+        TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[i].down);
         if (i != removed_slot) {
             const float trigger = (float)i / NT_INPUT_MAX_GAMEPADS;
             TEST_ASSERT_EQUAL_MEMORY(&trigger, &g_nt_input.gamepads[i].axes[NT_GAMEPAD_LEFT_TRIGGER], sizeof(trigger));
@@ -108,7 +108,7 @@ static void test_focus_loss_releases_and_return_baselines(void) {
     nt_input_gamepad_feed(3, 0, 0, &held); /* connected while unfocused */
     nt_input_poll();
     TEST_ASSERT_TRUE(pads[0].connected);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pads[0].released);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].released);
     TEST_ASSERT_EQUAL_UINT16(0, pads[0].down | pads[0].pressed);
     TEST_ASSERT_EQUAL_MEMORY(zero, pads[0].axes, sizeof(zero));
     TEST_ASSERT_TRUE(pads[2].connected);
@@ -120,19 +120,19 @@ static void test_focus_loss_releases_and_return_baselines(void) {
     nt_input_gamepad_feed(3, 0, 0, &held);
     nt_input_gamepad_feed(4, 0, 0, &held); /* first reported after the return: a new connection */
     nt_input_poll();
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pads[0].down);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].down);
     TEST_ASSERT_EQUAL_MEMORY(held.axes, pads[0].axes, sizeof(held.axes));
     TEST_ASSERT_EQUAL_UINT16(0, pads[1].down | pads[1].released);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pads[2].down);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[2].down);
     TEST_ASSERT_EQUAL_UINT16(0, pads[0].pressed | pads[0].released | pads[1].pressed | pads[2].pressed);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pads[3].pressed);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[3].pressed);
 
     nt_input_gamepad_focus(false); /* blur and refocus inside one frame */
     nt_input_gamepad_focus(true);
     nt_input_gamepad_feed(1, 0, 0, &held);
     nt_input_poll();
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pads[0].down);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pads[0].released);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].down);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].released);
     TEST_ASSERT_EQUAL_UINT16(0, pads[0].pressed);
 }
 
@@ -148,11 +148,11 @@ static void test_gate_freezes_and_reopen_baselines(void) {
     nt_input_gamepad_remove(2);
     nt_input_gamepad_focus(false); /* blur under the gate releases nothing */
     nt_input_poll();
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pads[0].down);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].down);
     TEST_ASSERT_EQUAL_MEMORY(held.axes, pads[0].axes, sizeof(held.axes));
     TEST_ASSERT_EQUAL_UINT16(0, pads[0].released);
     TEST_ASSERT_FALSE(pads[1].connected);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pads[1].released);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[1].released);
     TEST_ASSERT_TRUE(pads[2].connected);
     TEST_ASSERT_EQUAL_UINT16(0, pads[2].down);
 
@@ -162,12 +162,12 @@ static void test_gate_freezes_and_reopen_baselines(void) {
     nt_input_gamepad_feed(3, 0, 0, &held);
     nt_input_poll();
     TEST_ASSERT_EQUAL_UINT16(0, pads[0].down);
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pads[0].released); /* let go while gated */
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pads[2].down);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].released); /* let go while gated */
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[2].down);
     TEST_ASSERT_EQUAL_UINT16(0, pads[0].pressed | pads[2].pressed | pads[2].released);
     nt_input_gamepad_feed(1, 0, 0, &held);
     nt_input_poll();
-    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_SOUTH, pads[0].pressed);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].pressed);
 }
 
 int main(void) {

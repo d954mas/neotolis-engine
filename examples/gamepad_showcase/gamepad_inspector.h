@@ -11,7 +11,7 @@
 #endif
 
 #define GP_SHOWCASE_SLOTS 4U
-#define GP_HISTORY_CAP 64U
+#define GP_HISTORY_CAP 16U
 
 #define GP_FLAG_PRESSED ((uint8_t)(1U << 0))
 #define GP_FLAG_RELEASED ((uint8_t)(1U << 1))
@@ -57,7 +57,7 @@ typedef struct {
     uint16_t pid;
     uint8_t slot;
     uint8_t kind;    /* gp_hist_kind_t */
-    uint8_t control; /* nt_gamepad_button_id_t for GP_HIST_BUTTON */
+    uint8_t control; /* nt_gamepad_button_t for GP_HIST_BUTTON */
     uint8_t flags;   /* GP_FLAG_PRESSED | GP_FLAG_RELEASED | GP_FLAG_DOWN */
 } gp_hist_entry_t;
 
@@ -79,6 +79,6 @@ void gp_inspector_observe(gp_inspector_t *m, const nt_gamepad_t pads[GP_SHOWCASE
 /* offset == 0 returns the newest entry; NULL when offset >= m->history_count. */
 const gp_hist_entry_t *gp_inspector_history_newest(const gp_inspector_t *m, uint32_t offset);
 bool gp_pad_active(const nt_gamepad_t *pad);
-gp_prompt_t gp_resolve_prompt(gp_style_mode_t mode, const nt_gamepad_t *pad);
+gp_prompt_t gp_resolve_prompt(gp_style_mode_t mode, uint16_t vid, uint16_t pid);
 
 #endif /* GP_INSPECTOR_H */

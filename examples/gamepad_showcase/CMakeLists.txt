@@ -52,7 +52,8 @@ nt_example_packs(
     PACKS gamepad_showcase.ntpack
 )
 
-nt_configure_shell(gamepad_showcase TITLE "Gamepad Showcase - Neotolis Engine")
+# Opt-in example is not in WASM_EXAMPLES, so never emit a paired index_simd.js loader.
+nt_configure_shell(gamepad_showcase TITLE "Gamepad Showcase - Neotolis Engine" SIMD_WASM_PATH "")
 
 # Keep attribution beside both native and web distributions, not just in source.
 configure_file(CREDITS.md "${GAMEPAD_SHOWCASE_OUTPUT_DIR}/CREDITS.md" COPYONLY)

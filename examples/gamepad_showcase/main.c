@@ -60,7 +60,7 @@
 #define SCRATCH_ARENA_SIZE ((size_t)256U * 1024U)
 #define REF_W 1280.0F
 #define REF_H 720.0F
-#define HIST_VISIBLE_ROWS 12U
+#define CIRCLE_SEGMENTS 48U
 
 #define LAYER_UI_BG 0
 #define LAYER_UI_ICON 1
@@ -85,6 +85,7 @@ static bool s_font_bound;
 static gp_inspector_t s_inspector;
 static gp_style_mode_t s_style_mode;
 static nt_ui_scale_t s_scale;
+static float s_unit_circle[CIRCLE_SEGMENTS][2];
 
 // #region palette
 static const Clay_Color k_bg_root = {13.0F, 17.0F, 23.0F, 255.0F};
@@ -125,68 +126,36 @@ static nt_ui_button_style_t make_btn_style(uint32_t idle, uint32_t hover, uint32
 }
 
 static void init_glyph_refs(void) {
-    static const uint64_t k_btn_hashes[2][NT_GAMEPAD_BUTTON_COUNT] = {
-        [GP_FAMILY_XBOX] =
-            {
-                [NT_GAMEPAD_BTN_SOUTH] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_SOUTH.value,
-                [NT_GAMEPAD_BTN_EAST] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_EAST.value,
-                [NT_GAMEPAD_BTN_WEST] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_WEST.value,
-                [NT_GAMEPAD_BTN_NORTH] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_NORTH.value,
-                [NT_GAMEPAD_BTN_LEFT_SHOULDER] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_LEFT_SHOULDER.value,
-                [NT_GAMEPAD_BTN_RIGHT_SHOULDER] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_RIGHT_SHOULDER.value,
-                [NT_GAMEPAD_BTN_BACK] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_BACK.value,
-                [NT_GAMEPAD_BTN_START] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_START.value,
-                [NT_GAMEPAD_BTN_LEFT_STICK] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_LEFT_STICK.value,
-                [NT_GAMEPAD_BTN_RIGHT_STICK] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_RIGHT_STICK.value,
-                [NT_GAMEPAD_BTN_DPAD_UP] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_DPAD_UP.value,
-                [NT_GAMEPAD_BTN_DPAD_DOWN] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_DPAD_DOWN.value,
-                [NT_GAMEPAD_BTN_DPAD_LEFT] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_DPAD_LEFT.value,
-                [NT_GAMEPAD_BTN_DPAD_RIGHT] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_DPAD_RIGHT.value,
-            },
-        [GP_FAMILY_PLAYSTATION] =
-            {
-                [NT_GAMEPAD_BTN_SOUTH] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_SOUTH.value,
-                [NT_GAMEPAD_BTN_EAST] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_EAST.value,
-                [NT_GAMEPAD_BTN_WEST] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_WEST.value,
-                [NT_GAMEPAD_BTN_NORTH] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_NORTH.value,
-                [NT_GAMEPAD_BTN_LEFT_SHOULDER] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_LEFT_SHOULDER.value,
-                [NT_GAMEPAD_BTN_RIGHT_SHOULDER] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_RIGHT_SHOULDER.value,
-                [NT_GAMEPAD_BTN_BACK] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_BACK.value,
-                [NT_GAMEPAD_BTN_START] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_START.value,
-                [NT_GAMEPAD_BTN_LEFT_STICK] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_LEFT_STICK.value,
-                [NT_GAMEPAD_BTN_RIGHT_STICK] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_RIGHT_STICK.value,
-                [NT_GAMEPAD_BTN_DPAD_UP] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_DPAD_UP.value,
-                [NT_GAMEPAD_BTN_DPAD_DOWN] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_DPAD_DOWN.value,
-                [NT_GAMEPAD_BTN_DPAD_LEFT] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_DPAD_LEFT.value,
-                [NT_GAMEPAD_BTN_DPAD_RIGHT] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_DPAD_RIGHT.value,
-            },
+    static const uint64_t k_btn_hashes[NT_GAMEPAD_BUTTON_COUNT][2] = {
+        [NT_GAMEPAD_BTN_SOUTH] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_SOUTH.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_SOUTH.value},
+        [NT_GAMEPAD_BTN_EAST] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_EAST.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_EAST.value},
+        [NT_GAMEPAD_BTN_WEST] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_WEST.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_WEST.value},
+        [NT_GAMEPAD_BTN_NORTH] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_NORTH.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_NORTH.value},
+        [NT_GAMEPAD_BTN_LEFT_SHOULDER] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_LEFT_SHOULDER.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_LEFT_SHOULDER.value},
+        [NT_GAMEPAD_BTN_RIGHT_SHOULDER] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_RIGHT_SHOULDER.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_RIGHT_SHOULDER.value},
+        [NT_GAMEPAD_BTN_BACK] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_BACK.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_BACK.value},
+        [NT_GAMEPAD_BTN_START] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_START.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_START.value},
+        [NT_GAMEPAD_BTN_LEFT_STICK] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_LEFT_STICK.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_LEFT_STICK.value},
+        [NT_GAMEPAD_BTN_RIGHT_STICK] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_RIGHT_STICK.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_RIGHT_STICK.value},
+        [NT_GAMEPAD_BTN_DPAD_UP] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_DPAD_UP.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_DPAD_UP.value},
+        [NT_GAMEPAD_BTN_DPAD_DOWN] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_DPAD_DOWN.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_DPAD_DOWN.value},
+        [NT_GAMEPAD_BTN_DPAD_LEFT] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_DPAD_LEFT.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_DPAD_LEFT.value},
+        [NT_GAMEPAD_BTN_DPAD_RIGHT] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_DPAD_RIGHT.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_DPAD_RIGHT.value},
     };
-    static const uint64_t k_axis_hashes[2][NT_GAMEPAD_AXIS_COUNT] = {
-        [GP_FAMILY_XBOX] =
-            {
-                [NT_GAMEPAD_LEFT_X] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_STICK_L.value,
-                [NT_GAMEPAD_LEFT_Y] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_STICK_L.value,
-                [NT_GAMEPAD_RIGHT_X] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_STICK_R.value,
-                [NT_GAMEPAD_RIGHT_Y] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_STICK_R.value,
-                [NT_GAMEPAD_LEFT_TRIGGER] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_LEFT_TRIGGER.value,
-                [NT_GAMEPAD_RIGHT_TRIGGER] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_RIGHT_TRIGGER.value,
-            },
-        [GP_FAMILY_PLAYSTATION] =
-            {
-                [NT_GAMEPAD_LEFT_X] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_STICK_L.value,
-                [NT_GAMEPAD_LEFT_Y] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_STICK_L.value,
-                [NT_GAMEPAD_RIGHT_X] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_STICK_R.value,
-                [NT_GAMEPAD_RIGHT_Y] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_STICK_R.value,
-                [NT_GAMEPAD_LEFT_TRIGGER] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_LEFT_TRIGGER.value,
-                [NT_GAMEPAD_RIGHT_TRIGGER] = ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_RIGHT_TRIGGER.value,
-            },
+    static const uint64_t k_axis_hashes[NT_GAMEPAD_AXIS_COUNT][2] = {
+        [NT_GAMEPAD_LEFT_X] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_STICK_L.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_STICK_L.value},
+        [NT_GAMEPAD_LEFT_Y] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_STICK_L.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_STICK_L.value},
+        [NT_GAMEPAD_RIGHT_X] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_STICK_R.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_STICK_R.value},
+        [NT_GAMEPAD_RIGHT_Y] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_STICK_R.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_STICK_R.value},
+        [NT_GAMEPAD_LEFT_TRIGGER] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_LEFT_TRIGGER.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_LEFT_TRIGGER.value},
+        [NT_GAMEPAD_RIGHT_TRIGGER] = {ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_XBOX_RIGHT_TRIGGER.value, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS_PS_RIGHT_TRIGGER.value},
     };
     for (uint32_t f = 0; f < 2U; ++f) {
         for (uint32_t i = 0; i < (uint32_t)NT_GAMEPAD_BUTTON_COUNT; ++i) {
-            s_btn_glyphs[f][i] = nt_atlas_ref(s_atlas_handle, k_btn_hashes[f][i]);
+            s_btn_glyphs[f][i] = nt_atlas_ref(s_atlas_handle, k_btn_hashes[i][f]);
         }
         for (uint32_t i = 0; i < (uint32_t)NT_GAMEPAD_AXIS_COUNT; ++i) {
-            s_axis_glyphs[f][i] = nt_atlas_ref(s_atlas_handle, k_axis_hashes[f][i]);
+            s_axis_glyphs[f][i] = nt_atlas_ref(s_atlas_handle, k_axis_hashes[i][f]);
         }
     }
 }
@@ -238,30 +207,12 @@ static void transform_layout_pt(const float m[16], float lx, float ly, float out
     out[2] = 0.0F;
 }
 
-static void draw_circle_polyline(const float m[16], float cx, float cy, float radius, bool fine, float width_px, uint32_t color) {
-    static float s_u48[48][2];
-    static float s_u32[32][2];
-    static bool s_lut_ready;
-    if (!s_lut_ready) {
-        for (uint32_t i = 0; i < 48U; ++i) {
-            const float a = (2.0F * NT_PI * (float)i) / 48.0F;
-            s_u48[i][0] = cosf(a);
-            s_u48[i][1] = sinf(a);
-        }
-        for (uint32_t i = 0; i < 32U; ++i) {
-            const float a = (2.0F * NT_PI * (float)i) / 32.0F;
-            s_u32[i][0] = cosf(a);
-            s_u32[i][1] = sinf(a);
-        }
-        s_lut_ready = true;
+static void draw_circle_polyline(const float m[16], float cx, float cy, float radius, float width_px, uint32_t color) {
+    float pts[CIRCLE_SEGMENTS][3];
+    for (uint32_t i = 0; i < CIRCLE_SEGMENTS; ++i) {
+        transform_layout_pt(m, cx + (s_unit_circle[i][0] * radius), cy + (s_unit_circle[i][1] * radius), pts[i]);
     }
-    const uint32_t segments = fine ? 48U : 32U;
-    const float (*unit)[2] = fine ? s_u48 : s_u32;
-    float pts[48][3];
-    for (uint32_t i = 0; i < segments; ++i) {
-        transform_layout_pt(m, cx + (unit[i][0] * radius), cy + (unit[i][1] * radius), pts[i]);
-    }
-    nt_shape_renderer_polyline(pts, segments, true, width_px, color);
+    nt_shape_renderer_polyline(pts, CIRCLE_SEGMENTS, true, width_px, color);
 }
 
 static nt_ui_custom_data_t *alloc_custom_cmd(nt_ui_custom_handler_t emit, void *payload) {
@@ -331,8 +282,8 @@ static void emit_stick_plot(const nt_ui_custom_frame_t *frame, void *userdata) {
     nt_shape_renderer_line(v0, v1, stroke_px(1.0F), NT_RGBA8(39, 49, 62, 255));
 
     /* Smooth polylines for r=1.0 unit ring + r=0.10 drift reference (built-in circle is 16-gon). */
-    draw_circle_polyline(frame->world_mat4, cx, cy, half, true, stroke_px(1.5F), NT_RGBA8(64, 80, 102, 255));
-    draw_circle_polyline(frame->world_mat4, cx, cy, half * 0.10F, false, stroke_px(1.0F), NT_RGBA8(44, 55, 70, 255));
+    draw_circle_polyline(frame->world_mat4, cx, cy, half, stroke_px(1.5F), NT_RGBA8(64, 80, 102, 255));
+    draw_circle_polyline(frame->world_mat4, cx, cy, half * 0.10F, stroke_px(1.0F), NT_RGBA8(44, 55, 70, 255));
 
     /* Raw stick vector in Clay layout space (+X right, +Y down); world_mat4 flips Y once to GL Y-up. */
     float dot_gl[3];
@@ -375,7 +326,7 @@ static void declare_glyph(nt_atlas_region_ref_t *ref, float size_px, bool lit) {
     nt_ui_image(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_ICON), ref, &st, &decl);
 }
 
-static void declare_diagram_button(nt_gamepad_button_id_t btn_id, const nt_gamepad_t *pad, gp_family_t family, float width_px, float height_px) {
+static void declare_diagram_button(nt_gamepad_button_t btn_id, const nt_gamepad_t *pad, gp_family_t family, float width_px, float height_px) {
     const gp_control_desc_t *desc = &k_gp_buttons[btn_id];
     const uint16_t bit = NT_GAMEPAD_BIT(btn_id);
     const bool is_down = (pad->down & bit) != 0U;
@@ -446,7 +397,7 @@ static void declare_stick_card(bool is_right, const nt_gamepad_t *pad, gp_family
         Clay_String val_id;
         nt_gamepad_axis_t ax;
         nt_gamepad_axis_t ay;
-        nt_gamepad_button_id_t click_btn;
+        nt_gamepad_button_t click_btn;
     } k_sticks[2] = {
         {"Left Stick", "LX", "LY", CLAY_STRING_CONST("gp_stick_left_val"), NT_GAMEPAD_LEFT_X, NT_GAMEPAD_LEFT_Y, NT_GAMEPAD_BTN_LEFT_STICK},
         {"Right Stick", "RX", "RY", CLAY_STRING_CONST("gp_stick_right_val"), NT_GAMEPAD_RIGHT_X, NT_GAMEPAD_RIGHT_Y, NT_GAMEPAD_BTN_RIGHT_STICK},
@@ -562,7 +513,7 @@ static void declare_top_bar(uint32_t sel_slot, gp_sel_mode_t sel_mode, gp_style_
 
 static void declare_empty_banner(void) {
 #ifdef NT_PLATFORM_WEB
-    static const char *const k_msg = "No controller exposed yet. Connect a controller and press a button or move a stick so the browser exposes it. Style preview works below.";
+    static const char *const k_msg = "Web Gamepad API polling is not enabled in this build yet. Auto / Xbox / PlayStation layout preview works below.";
 #else
     static const char *const k_msg = "No controller connected. Plug in an Xbox or mapped PlayStation controller (USB or Bluetooth). Keys 1-4 pin slots; Auto / Xbox / PlayStation preview works below.";
 #endif
@@ -575,7 +526,7 @@ static void declare_empty_banner(void) {
     }
 }
 
-static void declare_diamond_cluster(const nt_gamepad_button_id_t ids[4], const nt_gamepad_t *pad, gp_family_t family) {
+static void declare_diamond_cluster(const nt_gamepad_button_t ids[4], const nt_gamepad_t *pad, gp_family_t family) {
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(216), CLAY_SIZING_FIT(0)}, .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
         declare_diagram_button(ids[0], pad, family, 114.0F, 36.0F);
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .childGap = 4, .layoutDirection = CLAY_LEFT_TO_RIGHT}}) {
@@ -600,8 +551,8 @@ static void declare_center_cluster(const nt_gamepad_t *pad, gp_family_t family) 
 }
 
 static void declare_controller_diagram(const nt_gamepad_t *pad, gp_family_t family) {
-    static const nt_gamepad_button_id_t k_dpad_ids[4] = {NT_GAMEPAD_BTN_DPAD_UP, NT_GAMEPAD_BTN_DPAD_LEFT, NT_GAMEPAD_BTN_DPAD_RIGHT, NT_GAMEPAD_BTN_DPAD_DOWN};
-    static const nt_gamepad_button_id_t k_face_ids[4] = {NT_GAMEPAD_BTN_NORTH, NT_GAMEPAD_BTN_WEST, NT_GAMEPAD_BTN_EAST, NT_GAMEPAD_BTN_SOUTH};
+    static const nt_gamepad_button_t k_dpad_ids[4] = {NT_GAMEPAD_BTN_DPAD_UP, NT_GAMEPAD_BTN_DPAD_LEFT, NT_GAMEPAD_BTN_DPAD_RIGHT, NT_GAMEPAD_BTN_DPAD_DOWN};
+    static const nt_gamepad_button_t k_face_ids[4] = {NT_GAMEPAD_BTN_NORTH, NT_GAMEPAD_BTN_WEST, NT_GAMEPAD_BTN_EAST, NT_GAMEPAD_BTN_SOUTH};
     /* CUSTOM background opens before children so the silhouette always draws behind the 14 buttons. */
     CLAY({.id = CLAY_ID("gp_diagram"),
           .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(268)}, .padding = {12, 12, 18, 18}, .childGap = 10, .layoutDirection = CLAY_TOP_TO_BOTTOM},
@@ -633,7 +584,7 @@ static void declare_slot_summary(uint32_t slot, gp_sel_mode_t sel_mode, const nt
     }
 }
 
-static void declare_digital_cell(nt_gamepad_button_id_t bi, const nt_gamepad_t *pad, gp_family_t family) {
+static void declare_digital_cell(nt_gamepad_button_t bi, const nt_gamepad_t *pad, gp_family_t family) {
     const gp_control_desc_t *bd = &k_gp_buttons[bi];
     const uint16_t bit = NT_GAMEPAD_BIT(bi);
     const bool p = (pad->pressed & bit) != 0U;
@@ -674,8 +625,8 @@ static void declare_controls_table(const nt_gamepad_t *pad, gp_family_t family) 
         nt_ui_label(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_TEXT), "Digital (14) - engine -> physical  [P R D]", &k_lbl_dim);
         for (uint32_t row = 0; row < 7U; ++row) {
             CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = 6, .layoutDirection = CLAY_LEFT_TO_RIGHT}}) {
-                declare_digital_cell((nt_gamepad_button_id_t)row, pad, family);
-                declare_digital_cell((nt_gamepad_button_id_t)(row + 7U), pad, family);
+                declare_digital_cell((nt_gamepad_button_t)row, pad, family);
+                declare_digital_cell((nt_gamepad_button_t)(row + 7U), pad, family);
             }
         }
         nt_ui_label(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_TEXT), "Axes (6) - raw published values (sticks -1..1, triggers 0..1)", &k_lbl_dim);
@@ -700,7 +651,7 @@ static void declare_history_row(const gp_hist_entry_t *e, gp_style_mode_t style_
     const bool p = (e->flags & GP_FLAG_PRESSED) != 0U;
     const bool r = (e->flags & GP_FLAG_RELEASED) != 0U;
     const bool d = (e->flags & GP_FLAG_DOWN) != 0U;
-    const gp_family_t row_fam = style_mode == GP_STYLE_AUTO ? gp_resolve_prompt(GP_STYLE_AUTO, &g_nt_input.gamepads[e->slot]).family : family;
+    const gp_family_t row_fam = style_mode == GP_STYLE_AUTO ? gp_resolve_prompt(GP_STYLE_AUTO, e->vid, e->pid).family : family;
     const gp_control_desc_t *bd = &k_gp_buttons[e->control];
     ui_labelf(p && r ? &k_lbl_warn : &k_lbl_body, "F#%-5u S%u %-14s (%-8s) %c%c%c", (unsigned)e->frame, (unsigned)e->slot, bd->engine_name, bd->label[row_fam], p ? 'P' : '-', r ? 'R' : '-',
               d ? 'D' : '-');
@@ -716,8 +667,7 @@ static void declare_history_panel(gp_style_mode_t style_mode, gp_family_t family
         if (s_inspector.history_count == 0U) {
             nt_ui_label(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_TEXT), "(no edges or connect/disconnect events yet)", &k_lbl_dim);
         } else {
-            const uint32_t show = s_inspector.history_count < HIST_VISIBLE_ROWS ? s_inspector.history_count : HIST_VISIBLE_ROWS;
-            for (uint32_t i = 0; i < show; ++i) {
+            for (uint32_t i = 0; i < s_inspector.history_count; ++i) {
                 declare_history_row(gp_inspector_history_newest(&s_inspector, i), style_mode, family);
             }
         }
@@ -742,9 +692,9 @@ static void declare_ui(void) {
     const gp_sel_mode_t sel_mode = s_inspector.sel_mode;
     const gp_style_mode_t style_mode = s_style_mode;
     const nt_gamepad_t *pad = &g_nt_input.gamepads[sel_slot];
-    const gp_prompt_t prompt = gp_resolve_prompt(style_mode, pad);
+    const gp_prompt_t prompt = gp_resolve_prompt(style_mode, pad->vid, pad->pid);
     bool any_conn = false;
-    for (uint32_t i = 0; i < (uint32_t)NT_INPUT_MAX_GAMEPADS; ++i) {
+    for (uint32_t i = 0; i < GP_SHOWCASE_SLOTS; ++i) {
         any_conn = any_conn || g_nt_input.gamepads[i].connected;
     }
 
@@ -925,6 +875,11 @@ int main(void) {
     s_btn_style = make_btn_style(NT_RGBA8(36, 43, 54, 255), NT_RGBA8(48, 58, 72, 255), NT_RGBA8(62, 74, 92, 255));
     s_btn_selected_style = make_btn_style(NT_RGBA8(31, 119, 204, 255), NT_RGBA8(46, 136, 224, 255), NT_RGBA8(20, 102, 184, 255));
     s_btn_active_style = make_btn_style(NT_RGBA8(40, 110, 62, 255), NT_RGBA8(50, 130, 75, 255), NT_RGBA8(34, 94, 54, 255));
+    for (uint32_t i = 0; i < CIRCLE_SEGMENTS; ++i) {
+        const float a = (2.0F * NT_PI * (float)i) / (float)CIRCLE_SEGMENTS;
+        s_unit_circle[i][0] = cosf(a);
+        s_unit_circle[i][1] = sinf(a);
+    }
     nt_shape_renderer_init();
 
     int rc = 0;

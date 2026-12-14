@@ -175,34 +175,17 @@ typedef enum {
     NT_GAMEPAD_BTN_DPAD_LEFT,
     NT_GAMEPAD_BTN_DPAD_RIGHT,
     NT_GAMEPAD_BUTTON_COUNT,
-} nt_gamepad_button_id_t;
-
-#define NT_GAMEPAD_BIT(id) ((uint16_t)(1U << (unsigned)(id)))
-
-typedef enum {
-    NT_GAMEPAD_SOUTH = 1U << NT_GAMEPAD_BTN_SOUTH,
-    NT_GAMEPAD_EAST = 1U << NT_GAMEPAD_BTN_EAST,
-    NT_GAMEPAD_WEST = 1U << NT_GAMEPAD_BTN_WEST,
-    NT_GAMEPAD_NORTH = 1U << NT_GAMEPAD_BTN_NORTH,
-    NT_GAMEPAD_LEFT_SHOULDER = 1U << NT_GAMEPAD_BTN_LEFT_SHOULDER,
-    NT_GAMEPAD_RIGHT_SHOULDER = 1U << NT_GAMEPAD_BTN_RIGHT_SHOULDER,
-    NT_GAMEPAD_BACK = 1U << NT_GAMEPAD_BTN_BACK,
-    NT_GAMEPAD_START = 1U << NT_GAMEPAD_BTN_START,
-    NT_GAMEPAD_LEFT_STICK = 1U << NT_GAMEPAD_BTN_LEFT_STICK,
-    NT_GAMEPAD_RIGHT_STICK = 1U << NT_GAMEPAD_BTN_RIGHT_STICK,
-    NT_GAMEPAD_DPAD_UP = 1U << NT_GAMEPAD_BTN_DPAD_UP,
-    NT_GAMEPAD_DPAD_DOWN = 1U << NT_GAMEPAD_BTN_DPAD_DOWN,
-    NT_GAMEPAD_DPAD_LEFT = 1U << NT_GAMEPAD_BTN_DPAD_LEFT,
-    NT_GAMEPAD_DPAD_RIGHT = 1U << NT_GAMEPAD_BTN_DPAD_RIGHT,
 } nt_gamepad_button_t;
 
-_Static_assert(NT_GAMEPAD_BUTTON_COUNT <= 16, "nt_gamepad_button_id_t must fit uint16_t masks");
+#define NT_GAMEPAD_BIT(btn) ((uint16_t)(1U << (unsigned)(btn)))
+
+_Static_assert(NT_GAMEPAD_BUTTON_COUNT <= 16, "nt_gamepad_button_t must fit uint16_t masks");
 
 typedef enum { NT_GAMEPAD_LEFT_X, NT_GAMEPAD_LEFT_Y, NT_GAMEPAD_RIGHT_X, NT_GAMEPAD_RIGHT_Y, NT_GAMEPAD_LEFT_TRIGGER, NT_GAMEPAD_RIGHT_TRIGGER, NT_GAMEPAD_AXIS_COUNT } nt_gamepad_axis_t;
 
 typedef struct {
     float axes[NT_GAMEPAD_AXIS_COUNT]; /* Sticks: right/down positive. Triggers: 0..1. */
-    uint16_t down, pressed, released;  /* nt_gamepad_button_t bits */
+    uint16_t down, pressed, released;  /* NT_GAMEPAD_BIT(nt_gamepad_button_t) masks */
     uint16_t vid, pid;
     bool connected;
 } nt_gamepad_t;
