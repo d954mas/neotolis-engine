@@ -1,5 +1,5 @@
 # Size Report: hello (wasm-analysis-paired)
-# Commit: 0ecbcf3
+# Commit: ee2b40c
 
 ## WASM Section Sizes
 
