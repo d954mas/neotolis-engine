@@ -83,6 +83,10 @@ jobs:
           bad=0
           for src in examples/*/build_packs.c; do
             name=$(basename "$(dirname "$src")")
+            # Opt-in gamepad showcase builds only when NT_INPUT_MAX_GAMEPADS >= 4 (verified in native-debug).
+            if [ "$name" = "gamepad_showcase" ]; then
+              continue
+            fi
             if [ ! -f "build/examples/$name/.expected_packs" ]; then
               echo "::error::examples/$name has build_packs.c but nt_example_packs was never wired"
               bad=1
@@ -416,13 +420,14 @@ jobs:
           test -f build/engine/native-debug/libnt_log_stub.a
           ./build/tools/builder/native-debug/builder
 
-      # Tool packs (capture builds only) are built here, not in `packs`, so their headers are checked here.
-      - name: Check committed tool headers
+      # Tool packs (capture builds only) and opt-in gamepad showcase (NT_INPUT_MAX_GAMEPADS >= 4)
+      # are built here, not in `packs`, so their committed headers are checked here.
+      - name: Check committed tool and opt-in example headers
         run: |
           # status, not diff: a header the build created but nobody committed counts too.
-          if [ -n "$(git status --porcelain -- 'tools/*/generated')" ]; then
-            git status --porcelain -- 'tools/*/generated'
-            echo "::error::committed tools/*/generated headers are stale or missing — commit the refresh"
+          if [ -n "$(git status --porcelain -- 'tools/*/generated' 'examples/gamepad_showcase/generated')" ]; then
+            git status --porcelain -- 'tools/*/generated' 'examples/gamepad_showcase/generated'
+            echo "::error::committed generated headers are stale or missing — commit the refresh"
             exit 1
           fi
 

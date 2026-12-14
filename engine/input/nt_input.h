@@ -176,6 +176,8 @@ typedef enum {
     NT_GAMEPAD_DPAD_RIGHT = 1U << 13,
 } nt_gamepad_button_t;
 
+#define NT_GAMEPAD_BUTTON_COUNT 14U
+
 typedef enum { NT_GAMEPAD_LEFT_X, NT_GAMEPAD_LEFT_Y, NT_GAMEPAD_RIGHT_X, NT_GAMEPAD_RIGHT_Y, NT_GAMEPAD_LEFT_TRIGGER, NT_GAMEPAD_RIGHT_TRIGGER, NT_GAMEPAD_AXIS_COUNT } nt_gamepad_axis_t;
 
 typedef struct {

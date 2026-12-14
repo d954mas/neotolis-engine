@@ -1,0 +1,243 @@
+#include "unity.h"
+
+#include "gamepad_inspector.h"
+
+void setUp(void) {}
+void tearDown(void) {}
+
+static void test_slot0_first_connect_stays_selected_on_disconnect(void) {
+    gp_inspector_t m = {0};
+
+    nt_gamepad_t pads[GP_SHOWCASE_SLOTS] = {0};
+    pads[0].connected = true;
+    pads[0].vid = 0x054CU;
+    pads[0].pid = 0x0CE6U;
+    gp_inspector_observe(&m, pads, 1);
+    TEST_ASSERT_EQUAL_UINT8(GP_SEL_AUTO, m.sel_mode);
+    TEST_ASSERT_EQUAL_UINT32(0U, m.selected_slot);
+
+    /* Second pad connects on slot 1 with input and drift: slot 0 stays selected. */
+    pads[1].connected = true;
+    pads[1].down = NT_GAMEPAD_SOUTH;
+    pads[1].pressed = NT_GAMEPAD_SOUTH;
+    pads[1].axes[NT_GAMEPAD_LEFT_X] = 0.03F;
+    gp_inspector_observe(&m, pads, 2);
+    TEST_ASSERT_EQUAL_UINT32(0U, m.selected_slot);
+
+    /* Slot 0 disconnects while slot 1 stays connected: inspector stays on slot 0. */
+    pads[0].connected = false;
+    pads[0].released = NT_GAMEPAD_EAST;
+    pads[1].pressed = 0U;
+    gp_inspector_observe(&m, pads, 3);
+    TEST_ASSERT_EQUAL_UINT32(0U, m.selected_slot);
+    TEST_ASSERT_FALSE(gp_pad_active(&pads[0]));
+    TEST_ASSERT_TRUE(gp_pad_active(&pads[1]));
+
+    /* Disconnect frame logged DISCONNECT with detached VID/PID and release edge. */
+    const gp_hist_entry_t *e0 = gp_inspector_history_newest(&m, 0);
+    const gp_hist_entry_t *e1 = gp_inspector_history_newest(&m, 1);
+    TEST_ASSERT_NOT_NULL(e0);
+    TEST_ASSERT_NOT_NULL(e1);
+    TEST_ASSERT_EQUAL_UINT8(GP_HIST_BUTTON, e0->kind);
+    TEST_ASSERT_EQUAL_UINT8(1U, e0->control); /* east */
+    TEST_ASSERT_EQUAL_UINT8(GP_FLAG_RELEASED, e0->flags);
+    TEST_ASSERT_EQUAL_UINT8(GP_HIST_DISCONNECT, e1->kind);
+    TEST_ASSERT_EQUAL_UINT16(0x054CU, e1->vid);
+    TEST_ASSERT_EQUAL_UINT16(0x0CE6U, e1->pid);
+}
+
+static void test_nonzero_slot_first_connect_pinning_and_drift(void) {
+    gp_inspector_t m = {0};
+
+    nt_gamepad_t pads[GP_SHOWCASE_SLOTS] = {0};
+    gp_inspector_observe(&m, pads, 1);
+    TEST_ASSERT_EQUAL_UINT8(GP_SEL_NONE, m.sel_mode);
+
+    /* First pad connects in slot 2 with small 0.03 drift: auto-selects slot 2, header stays idle. */
+    pads[2].connected = true;
+    pads[2].axes[NT_GAMEPAD_LEFT_X] = 0.03F;
+    gp_inspector_observe(&m, pads, 2);
+    TEST_ASSERT_EQUAL_UINT8(GP_SEL_AUTO, m.sel_mode);
+    TEST_ASSERT_EQUAL_UINT32(2U, m.selected_slot);
+    TEST_ASSERT_FALSE(gp_pad_active(&pads[2]));
+
+    /* Stick past threshold or trigger past threshold flags header activity without moving selection. */
+    pads[0].connected = true;
+    pads[0].axes[NT_GAMEPAD_LEFT_Y] = -0.25F;
+    gp_inspector_observe(&m, pads, 3);
+    TEST_ASSERT_EQUAL_UINT32(2U, m.selected_slot);
+    TEST_ASSERT_TRUE(gp_pad_active(&pads[0]));
+
+    pads[0].axes[NT_GAMEPAD_LEFT_Y] = 0.0F;
+    pads[0].axes[NT_GAMEPAD_RIGHT_TRIGGER] = 0.10F;
+    TEST_ASSERT_TRUE(gp_pad_active(&pads[0]));
+    pads[0].axes[NT_GAMEPAD_RIGHT_TRIGGER] = 0.02F;
+    TEST_ASSERT_FALSE(gp_pad_active(&pads[0]));
+
+    /* Pinning slot 0 before/after holds across input on slot 2. */
+    m.selected_slot = 0U;
+    m.sel_mode = GP_SEL_PINNED;
+    pads[2].down = NT_GAMEPAD_WEST;
+    pads[2].pressed = NT_GAMEPAD_WEST;
+    gp_inspector_observe(&m, pads, 4);
+    TEST_ASSERT_EQUAL_UINT32(0U, m.selected_slot);
+}
+
+static void test_identical_pads_unplug_and_slot_reuse(void) {
+    gp_inspector_t m = {0};
+    nt_gamepad_t pads[GP_SHOWCASE_SLOTS] = {0};
+
+    /* Two identical devices (same VID/PID), opposite sticks, same button held. */
+    pads[0] = (nt_gamepad_t){.connected = true, .vid = 0x054CU, .pid = 0x0CE6U, .down = NT_GAMEPAD_SOUTH, .pressed = NT_GAMEPAD_SOUTH, .axes = {-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F}};
+    pads[1] = (nt_gamepad_t){.connected = true, .vid = 0x054CU, .pid = 0x0CE6U, .down = NT_GAMEPAD_SOUTH, .pressed = NT_GAMEPAD_SOUTH, .axes = {1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F}};
+    gp_inspector_observe(&m, pads, 1);
+    TEST_ASSERT_EQUAL_UINT32(0U, m.selected_slot);
+    /* Connect with button held logs CONNECT + P-D on each slot. */
+    TEST_ASSERT_EQUAL_UINT32(4U, m.history_count);
+
+    /* Unplug slot 0; slot 1 keeps its hold and direction. */
+    pads[0] = (nt_gamepad_t){.connected = false, .vid = 0x054CU, .pid = 0x0CE6U, .released = NT_GAMEPAD_SOUTH};
+    pads[1].pressed = 0U;
+    gp_inspector_observe(&m, pads, 2);
+    TEST_ASSERT_EQUAL_UINT8(GP_HIST_BUTTON, gp_inspector_history_newest(&m, 0)->kind);
+    TEST_ASSERT_EQUAL_UINT8(0U, gp_inspector_history_newest(&m, 0)->slot);
+    TEST_ASSERT_EQUAL_UINT8(GP_HIST_DISCONNECT, gp_inspector_history_newest(&m, 1)->kind);
+    TEST_ASSERT_EQUAL_UINT8(0U, gp_inspector_history_newest(&m, 1)->slot);
+    TEST_ASSERT_TRUE(gp_pad_active(&pads[1]));
+
+    /* Frame 3: cleared disconnect slot; frame 4: slot 0 reused by new pad. */
+    pads[0] = (nt_gamepad_t){0};
+    gp_inspector_observe(&m, pads, 3);
+    pads[0] = (nt_gamepad_t){.connected = true, .vid = 0x045EU, .pid = 0x02EAU};
+    gp_inspector_observe(&m, pads, 4);
+    const gp_hist_entry_t *reconn = gp_inspector_history_newest(&m, 0);
+    TEST_ASSERT_NOT_NULL(reconn);
+    TEST_ASSERT_EQUAL_UINT8(GP_HIST_CONNECT, reconn->kind);
+    TEST_ASSERT_EQUAL_UINT8(0U, reconn->slot);
+    TEST_ASSERT_EQUAL_UINT16(0x045EU, reconn->vid);
+}
+
+static void test_same_frame_edges_frozen_polls_and_ring_wrap(void) {
+    gp_inspector_t m = {0};
+    nt_gamepad_t pads[GP_SHOWCASE_SLOTS] = {0};
+
+    /* Connect + remove before first poll: connected=false, prev_connected=false, edges nonzero. */
+    pads[1].vid = 0x054CU;
+    pads[1].pid = 0x0CE6U;
+    pads[1].pressed = NT_GAMEPAD_START;
+    pads[1].released = NT_GAMEPAD_START;
+    gp_inspector_observe(&m, pads, 0);
+    TEST_ASSERT_EQUAL_UINT32(1U, m.history_count);
+    TEST_ASSERT_EQUAL_UINT8(GP_HIST_BUTTON, gp_inspector_history_newest(&m, 0)->kind);
+    TEST_ASSERT_EQUAL_UINT8(GP_FLAG_PRESSED | GP_FLAG_RELEASED, gp_inspector_history_newest(&m, 0)->flags);
+
+    /* Same-frame tap (PR-), frozen zero-edge poll, then blur+refocus (-RD) at same frozen frame, then PRD. */
+    pads[1] = (nt_gamepad_t){0};
+    pads[0].connected = true;
+    gp_inspector_observe(&m, pads, 10);
+
+    pads[0].pressed = NT_GAMEPAD_SOUTH;
+    pads[0].released = NT_GAMEPAD_SOUTH;
+    gp_inspector_observe(&m, pads, 11);
+    TEST_ASSERT_EQUAL_UINT8(GP_FLAG_PRESSED | GP_FLAG_RELEASED, gp_inspector_history_newest(&m, 0)->flags);
+
+    pads[0].pressed = 0U;
+    pads[0].released = 0U;
+    const uint32_t count_before = m.history_count;
+    gp_inspector_observe(&m, pads, 11);
+    TEST_ASSERT_EQUAL_UINT32(count_before, m.history_count);
+
+    pads[0].released = NT_GAMEPAD_WEST;
+    pads[0].down = NT_GAMEPAD_WEST;
+    gp_inspector_observe(&m, pads, 11);
+    TEST_ASSERT_EQUAL_UINT32(11U, gp_inspector_history_newest(&m, 0)->frame);
+    TEST_ASSERT_EQUAL_UINT8(GP_FLAG_RELEASED | GP_FLAG_DOWN, gp_inspector_history_newest(&m, 0)->flags);
+
+    pads[0].pressed = NT_GAMEPAD_NORTH;
+    pads[0].released = NT_GAMEPAD_NORTH;
+    pads[0].down = NT_GAMEPAD_NORTH;
+    gp_inspector_observe(&m, pads, 12);
+    TEST_ASSERT_EQUAL_UINT8(GP_FLAG_PRESSED | GP_FLAG_RELEASED | GP_FLAG_DOWN, gp_inspector_history_newest(&m, 0)->flags);
+
+    /* Disconnect holding all 14 buttons logs 1 DISCONNECT + 14 releases = 15 entries. */
+    pads[0].connected = false;
+    pads[0].down = 0U;
+    pads[0].pressed = 0U;
+    pads[0].released = (uint16_t)((1U << NT_GAMEPAD_BUTTON_COUNT) - 1U);
+    const uint32_t pre_14 = m.history_count;
+    gp_inspector_observe(&m, pads, 13);
+    TEST_ASSERT_EQUAL_UINT32(pre_14 + 15U, m.history_count);
+
+    /* Wrap past GP_HISTORY_CAP. */
+    pads[0] = (nt_gamepad_t){.connected = true};
+    gp_inspector_observe(&m, pads, 14);
+    for (uint32_t f = 15; f < 15U + GP_HISTORY_CAP + 8U; ++f) {
+        pads[0].pressed = NT_GAMEPAD_SOUTH;
+        pads[0].down = NT_GAMEPAD_SOUTH;
+        gp_inspector_observe(&m, pads, f);
+    }
+    TEST_ASSERT_EQUAL_UINT32(GP_HISTORY_CAP, m.history_count);
+    TEST_ASSERT_EQUAL_UINT32(15U + GP_HISTORY_CAP + 7U, gp_inspector_history_newest(&m, 0)->frame);
+    TEST_ASSERT_EQUAL_UINT32(15U + 8U, gp_inspector_history_newest(&m, GP_HISTORY_CAP - 1U)->frame);
+    TEST_ASSERT_NULL(gp_inspector_history_newest(&m, GP_HISTORY_CAP));
+}
+
+static void test_auto_follows_inspected_slot_and_manual_overrides(void) {
+    const nt_gamepad_t ds = {.connected = true, .vid = 0x054CU, .pid = 0x0CE6U};
+    const nt_gamepad_t ms = {.connected = true, .vid = 0x045EU, .pid = 0x0000U};
+    const nt_gamepad_t unk_zero = {.connected = true, .vid = 0U, .pid = 0U};
+    const nt_gamepad_t unk_other = {.connected = true, .vid = 0x2DC8U, .pid = 0x3106U};
+
+    /* Auto follows inspected slot across Sony, Microsoft, unrecognized IDs, and (0,0). */
+    gp_prompt_t p = gp_resolve_prompt(GP_STYLE_AUTO, &ds);
+    TEST_ASSERT_EQUAL_INT(GP_FAMILY_PLAYSTATION, p.family);
+    TEST_ASSERT_EQUAL_STRING("Sony DualSense", p.device_label);
+    TEST_ASSERT_EQUAL_STRING("Auto -> PlayStation", p.mode_summary);
+
+    p = gp_resolve_prompt(GP_STYLE_AUTO, &ms);
+    TEST_ASSERT_EQUAL_INT(GP_FAMILY_XBOX, p.family);
+    TEST_ASSERT_EQUAL_STRING("Auto -> Xbox", p.mode_summary);
+
+    p = gp_resolve_prompt(GP_STYLE_AUTO, &unk_zero);
+    TEST_ASSERT_EQUAL_INT(GP_FAMILY_XBOX, p.family);
+    TEST_ASSERT_EQUAL_STRING("Auto -> Xbox (fallback)", p.mode_summary);
+
+    p = gp_resolve_prompt(GP_STYLE_AUTO, &unk_other);
+    TEST_ASSERT_EQUAL_INT(GP_FAMILY_XBOX, p.family);
+    TEST_ASSERT_EQUAL_STRING("Unrecognized IDs (Xbox fallback)", p.device_label);
+    TEST_ASSERT_EQUAL_STRING("Auto -> Xbox (fallback)", p.mode_summary);
+
+    /* Manual style overrides presentation family alone. */
+    p = gp_resolve_prompt(GP_STYLE_XBOX, &ds);
+    TEST_ASSERT_EQUAL_INT(GP_FAMILY_XBOX, p.family);
+    TEST_ASSERT_EQUAL_STRING("Sony DualSense", p.device_label);
+    TEST_ASSERT_EQUAL_STRING("Manual Xbox preview", p.mode_summary);
+
+    p = gp_resolve_prompt(GP_STYLE_PLAYSTATION, &unk_zero);
+    TEST_ASSERT_EQUAL_INT(GP_FAMILY_PLAYSTATION, p.family);
+    TEST_ASSERT_EQUAL_STRING("Manual PlayStation preview", p.mode_summary);
+
+    /* Table invariants: bit order and pure printable ASCII labels. */
+    for (uint8_t i = 0; i < NT_GAMEPAD_BUTTON_COUNT; ++i) {
+        TEST_ASSERT_EQUAL_UINT16((uint16_t)(1U << i), k_gp_buttons[i].bit);
+        for (const char *s = k_gp_buttons[i].label[GP_FAMILY_PLAYSTATION]; *s != '\0'; ++s) {
+            TEST_ASSERT_TRUE(*s >= 32 && *s <= 126);
+        }
+    }
+    TEST_ASSERT_EQUAL_STRING("A", k_gp_buttons[0].label[GP_FAMILY_XBOX]);
+    TEST_ASSERT_EQUAL_STRING("Cross", k_gp_buttons[0].label[GP_FAMILY_PLAYSTATION]);
+    TEST_ASSERT_EQUAL_STRING("X", k_gp_buttons[2].label[GP_FAMILY_XBOX]);
+    TEST_ASSERT_EQUAL_STRING("Square", k_gp_buttons[2].label[GP_FAMILY_PLAYSTATION]);
+    TEST_ASSERT_EQUAL_STRING("RT", k_gp_axes[NT_GAMEPAD_RIGHT_TRIGGER].label[GP_FAMILY_XBOX]);
+    TEST_ASSERT_EQUAL_STRING("R2", k_gp_axes[NT_GAMEPAD_RIGHT_TRIGGER].label[GP_FAMILY_PLAYSTATION]);
+}
+
+int main(void) {
+    UNITY_BEGIN();
+    RUN_TEST(test_slot0_first_connect_stays_selected_on_disconnect);
+    RUN_TEST(test_nonzero_slot_first_connect_pinning_and_drift);
+    RUN_TEST(test_identical_pads_unplug_and_slot_reuse);
+    RUN_TEST(test_same_frame_edges_frozen_polls_and_ring_wrap);
+    RUN_TEST(test_auto_follows_inspected_slot_and_manual_overrides);
+    return UNITY_END();
+}
