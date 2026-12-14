@@ -34,7 +34,7 @@ VID/PID (0/0 when unknown), six float axes and three 14-bit button masks. For ex
 
 ```c
 const nt_gamepad_t *pad = &g_nt_input.gamepads[player_slot];
-bool jumped = (pad->pressed & NT_GAMEPAD_SOUTH) != 0;
+bool jumped = (pad->pressed & NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH)) != 0;
 float aim_y = pad->axes[NT_GAMEPAD_RIGHT_Y];
 ```
 

@@ -356,6 +356,11 @@ if(NOT EMSCRIPTEN)
         add_executable(test_input_gamepad unit/test_input_gamepad.c)
         target_link_libraries(test_input_gamepad PRIVATE nt_input nt_log_stub unity)
         nt_setup_test_target(test_input_gamepad)
+
+        add_executable(test_gamepad_showcase unit/test_gamepad_showcase.c ${CMAKE_SOURCE_DIR}/examples/gamepad_showcase/gamepad_inspector.c)
+        target_include_directories(test_gamepad_showcase PRIVATE "${CMAKE_SOURCE_DIR}/examples/gamepad_showcase")
+        target_link_libraries(test_gamepad_showcase PRIVATE nt_core nt_log_stub unity)
+        nt_setup_test_target(test_gamepad_showcase)
     endif()
 
     if(NT_INPUT_MAX_GAMEPADS GREATER 0)

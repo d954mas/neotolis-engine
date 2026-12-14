@@ -398,13 +398,13 @@ native-release build, example packs from the release builder, pack guards) and
 `lint`, `devapi-smoke`, `web-smoke` and `browser-test` (smoke, Basis rows and
 release diagnostics as three parallel parts). Deploy requires all of
 them. Native test configures pass `NT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"`:
-tests read their own fixtures, so only `packs` runs the example builders. Tool
-packs are the exception: `tools/frame_inspector` exists only in capture builds, so its
-pack builds in every full native capture build (`native-debug`, `native-release-test`);
-`native-debug` checks its committed `tools/*/generated` header. Tool packs stay out of
-`NT_ALL_EXAMPLE_PACKS` and skip lists: they register only in capture builds, so a
-capture-off configure would reject the name. Add a
-new example to `NT_ALL_EXAMPLE_PACKS`; the `packs` guard fails until it is listed.
+tests read their own fixtures, so only `packs` runs the example builders. Capture-only
+tool packs (`tools/frame_inspector`) and opt-in examples (`examples/gamepad_showcase`,
+`NT_INPUT_MAX_GAMEPADS >= 4`) are the exceptions: they are not built in default `packs`,
+so `native-debug` builds them and checks their committed `generated/` headers. They stay
+out of `NT_ALL_EXAMPLE_PACKS` because default configures do not register them and would
+reject unknown skip names. Add any other new example to `NT_ALL_EXAMPLE_PACKS`; the
+`packs` guard fails until it is listed.
 The wasm jobs build only the paired presets: a paired `index.wasm` is the
 baseline build, so smoke, ctest and symbol checks run there. Narrow configures
 whose tests never use HTTP (Basis, font and Clay rows, goldens, the runtime

@@ -154,7 +154,7 @@ void nt_input_gamepad_remove(uint32_t device) {
 
 /* Normalized as the frame publishes it: the 14 named buttons, sticks -1..1, triggers 0..1. */
 static bool gamepad_report_valid(const nt_gamepad_report_t *report) {
-    bool valid = (report->down >> 14) == 0;
+    bool valid = ((unsigned)report->down >> (unsigned)NT_GAMEPAD_BUTTON_COUNT) == 0U;
     for (unsigned a = 0; a < NT_GAMEPAD_AXIS_COUNT; ++a) {
         const float lo = a < NT_GAMEPAD_LEFT_TRIGGER ? -1.0F : 0.0F;
         valid = valid && report->axes[a] >= lo && report->axes[a] <= 1.0F;

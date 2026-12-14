@@ -369,6 +369,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     add_subdirectory(examples/ui_3d_demo)
     add_subdirectory(examples/ui_showcase)
     add_subdirectory(examples/skeletal_showcase)
+    # Opt-in 4-slot gamepad showcase: default NT_INPUT_MAX_GAMEPADS=0 builds and packs stay unchanged.
+    if(NT_INPUT_MAX_GAMEPADS GREATER_EQUAL 4)
+        add_subdirectory(examples/gamepad_showcase)
+    endif()
     # Reads capture files, so it exists where the parser does: native capture builds.
     if(NOT EMSCRIPTEN AND NT_GFX_CAPTURE_ENABLED)
         add_subdirectory(tools/frame_inspector)
