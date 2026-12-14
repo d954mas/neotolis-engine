@@ -1233,7 +1233,7 @@ frame recording at that moment finish and records nothing after it. `nt_gfx_init
 never records. `nt_gfx_desc_t.capture_capacity` sets the records of one frame (default
 zero, below 2^24 because a link must fit a stream op word); a request or continuous
 mode without capacity asserts. `capture_string_capacity` sets the string bytes of one frame
-(labels and note text, see "Capture strings and object labels"); it is nonzero exactly when
+(labels, device strings, game block names and note text, see "Capture strings and object labels"); it is nonzero exactly when
 `capture_capacity` is. Capture-OFF builds ignore both fields. Init reserves two halves of
 records and two of string bytes in one allocation: one half of each holds the last finished
 frame while the other records. There is no growth or allocation while recording, apart from the copy of
@@ -1248,7 +1248,7 @@ source pointer per shader slot and two per program slot, one allocation at init 
 All record bytes are initialized before publication. A recorded frame starts at
 the begin_frame that opens it and first snapshots
 inherited state, including one definition per live resource (plus
-program uniform/sampler and vertex-input attribute records), into the same array.
+program uniform/sampler records and, in a replay frame, vertex-input attribute records), into the same array.
 Size both capacities for the snapshot and all later work in the frame. Exhausting
 `capture_capacity` or `capture_string_capacity` is a configuration error. The first
 record, note or string that does not fit logs the capacity and usage and fires
@@ -1500,9 +1500,9 @@ record at stream start, so a document says what it holds and what it lacks.
   names its format, extent and levels. The window color is RGBA8 (alpha 255 without an alpha
   channel; on web the resolved image of a multisampled canvas), rows bottom-up like a texture's, at
   the window size its frame began with (INITIAL/STATE FRONTEND `width`, `height`). The window depth has the same
-  extent and row order, rows without padding: `uint16` for a window of at most 16 depth bits, normalized `uint32`
-  (`GL_UNSIGNED_INT`) above (INITIAL/STATE BACKEND `window_depth` names the bits); a multisampled window gives the
-  driver's resolved depth. It costs up to 4 bytes per pixel at every window pass end.
+  extent and row order, rows without padding: normalized `uint32` (`GL_UNSIGNED_INT`) whatever the window's depth
+  bits (INITIAL/STATE BACKEND `window_depth` names them); a multisampled window gives the
+  driver's resolved depth. It costs 4 bytes per pixel at every window pass end.
 - **Window depth at stream start** is not recorded: no `nt_gfx` request writes window depth from bytes, so a replay
   could not start from it. A frame whose first window pass loads depth (`load_depth` in its PASS record) starts from
   depth its capture does not hold.
@@ -1526,7 +1526,7 @@ record at stream start, so a document says what it holds and what it lacks.
 | 2D array, any format | `UNSUPPORTED` | `UNSUPPORTED` |
 | multisampled storage | `UNSUPPORTED` | `UNSUPPORTED` |
 | window color | `glReadPixels` RGBA bytes | the same |
-| window depth | `glReadPixels` `DEPTH_COMPONENT` in the unit above | `UNSUPPORTED` |
+| window depth | `glReadPixels` `DEPTH_COMPONENT`, `GL_UNSIGNED_INT` | `UNSUPPORTED` |
 
 - **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
   not read again; each run starts empty. `update_texture` and `update_buffer` invalidate it; so
@@ -1592,8 +1592,8 @@ recorded frame. A create's resource `DEFINITION` and every later begin_frame sna
 carry it in its `label` field; the OP record of the create does not. A pipeline, shared
 by equal descs, is named by its program; samplers, shared by key, and instance layouts
 have no name. `capture_string_capacity` covers the snapshot's labels, device identity
-strings and game block names plus the frame's note text: a sprite note takes 21 bytes
-plus its material label.
+strings (at most 512 bytes, whatever the device) and game block names plus the frame's
+note text: a sprite note takes 21 bytes plus its material label.
 
 A note describes the frontend records after it until the next note or marker.
 Immediate operations (creates, uploads) record their backend calls at the call,
@@ -1693,7 +1693,7 @@ counter <name>=<n>                       (one line per nonzero counter)
   Floats print as the shortest `%g` (6 to 9 significant digits) that reads back
   to the same float32, including `-0` and `inf`, always with `.` as the decimal point;
   NaN prints as `nan:0x<bits>`.
-- Strings (note labels, keys and string values, marker names, object labels) are
+- Strings (note labels, keys and string values, marker names, object labels, device strings, game block names) are
   double-quoted; `"`, `\` and bytes outside 0x20..0x7e print as `\xNN`. A resource
   record's `label` prints last, omitted when empty.
 - A name hash (`name` of INITIAL/SAMPLER, texture-set ARGUMENT and SKIP, SEGMENT_BEGIN,

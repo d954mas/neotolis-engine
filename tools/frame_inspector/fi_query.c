@@ -36,7 +36,6 @@ static const struct {
     {0x0306U, "GL_DST_COLOR"},
     {0x0307U, "GL_ONE_MINUS_DST_COLOR"},
     {0x0308U, "GL_SRC_ALPHA_SATURATE"},
-    {0x0402U, "GL_BACK_LEFT"},
     {0x0404U, "GL_FRONT"},
     {0x0405U, "GL_BACK"},
     {0x0408U, "GL_FRONT_AND_BACK"},
@@ -96,8 +95,6 @@ static const struct {
     {0x813DU, "GL_TEXTURE_MAX_LEVEL"},
     {0x81A5U, "GL_DEPTH_COMPONENT16"},
     {0x81A6U, "GL_DEPTH_COMPONENT24"},
-    {0x8215U, "GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE"},
-    {0x8216U, "GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE"},
     {0x8227U, "GL_RG"},
     {0x8228U, "GL_RG_INTEGER"},
     {0x8229U, "GL_R8"},
@@ -141,7 +138,6 @@ static const struct {
     {0x8CA8U, "GL_READ_FRAMEBUFFER"},
     {0x8CA9U, "GL_DRAW_FRAMEBUFFER"},
     {0x8CACU, "GL_DEPTH_COMPONENT32F"},
-    {0x8CD0U, "GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE"},
     {0x8CD5U, "GL_FRAMEBUFFER_COMPLETE"},
     {0x8CE0U, "GL_COLOR_ATTACHMENT0"},
     {0x8D00U, "GL_DEPTH_ATTACHMENT"},
@@ -1331,7 +1327,7 @@ static void cmd_summary(const fi_frame_t *fr, fi_out_t *out) {
             differ++;
         }
     }
-    put(out, "%-36s %10u  # %s\n", "counters_differ", differ, "counters that differ from their recount");
+    put(out, "%-36s %10u  # counters that differ from their recount\n", "counters_differ", differ);
 }
 
 static void cmd_groups(const fi_frame_t *fr, fi_out_t *out) {

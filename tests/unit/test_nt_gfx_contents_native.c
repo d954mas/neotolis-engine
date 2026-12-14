@@ -608,7 +608,7 @@ static void test_a_window_pass_end_reads_the_window_depth(void) {
     TEST_ASSERT_LESS_THAN_UINT32(view.count, depth);
     TEST_ASSERT_EQUAL_UINT32(view.events[color].link, view.events[depth].link);
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_OP_END_PASS, view.events[view.events[depth].link - 1U].operation);
-    const uint32_t texel = bits <= 16 ? 2U : 4U;
+    const uint32_t texel = 4; /* normalized uint32 whatever the depth bits */
     const uint32_t bytes = width * height * texel;
     uint8_t *expected = (uint8_t *)malloc(bytes);
     TEST_ASSERT_NOT_NULL(expected);

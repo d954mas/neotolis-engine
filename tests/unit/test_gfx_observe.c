@@ -1327,14 +1327,18 @@ static void replay_next_frame(void) {
     nt_gfx_capture_replay_end();
 }
 
-/* A vertex input's layout follows its definition at its create and in a replay frame's snapshot; a trace frame's
- * snapshot leaves it out and says UNKNOWN. A reused slot shows the layout of the object that holds it now. */
+/* A vertex input's layout follows its definition at its create and in a replay frame's snapshot, also for one made
+ * while no frame recorded; a trace frame's snapshot leaves it out and says UNKNOWN. A reused slot shows the layout of
+ * the object that holds it now. */
 static void test_vertex_layouts_follow_creates_and_replay_snapshots(void) {
     const nt_buffer_t buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = 64});
     nt_vertex_layout_t layout = {.attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 3, .offset = 0}, {.location = 2, .type = NT_VERTEX_UINT8, .count = 4, .normalized = true, .offset = 12}},
                                  .attr_count = 2,
                                  .stride = 16};
     const nt_vertex_layout_t none = {0};
+    const nt_buffer_t early_buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = 64});
+    const nt_vertex_layout_t early_layout = {.attrs = {{.location = 1, .type = NT_VERTEX_FLOAT, .count = 2, .offset = 4}}, .attr_count = 1, .stride = 12};
+    const nt_vertex_input_t early = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.vertex_buffer = early_buffer, .layout = early_layout});
     record_next_frame();
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.vertex_buffer = buffer, .layout = layout});
     const nt_vertex_input_t bare = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0}); /* attribute-less: a layout with no attributes */
@@ -1351,6 +1355,7 @@ static void test_vertex_layouts_follow_creates_and_replay_snapshots(void) {
     TEST_ASSERT_EQUAL_UINT32(buffer.id, inherited->data.vertex_input.vertex_buffer);
 
     replay_next_frame();
+    assert_vertex_layout(early, early_buffer, &early_layout, NT_GFX_RESULT_NONE);
     assert_vertex_layout(vi, buffer, &layout, NT_GFX_RESULT_NONE);
     assert_vertex_layout(bare, (nt_buffer_t){0}, &none, NT_GFX_RESULT_NONE);
 
@@ -1461,6 +1466,7 @@ static void test_capture_record_limit_asserts(void) {
     s_draw_program = nt_gfx_fake_make_program(NULL, 0);
     nt_gfx_begin_frame(0, 0);
     record_next_frame();
+    NT_TEST_EXPECT_ASSERT(NT_GFX_NOTE("big", NT_NOTE_U32("a", 1U), NT_NOTE_U32("b", 2U))); /* three records, two free */
     NT_GFX_NOTE("fits", NT_NOTE_U32("key", 1U));
     TEST_ASSERT_EQUAL_UINT32(desc.capture_capacity, nt_test_capture_open().count);
     NT_TEST_EXPECT_ASSERT(NT_GFX_MARKER_PUSH("full"));

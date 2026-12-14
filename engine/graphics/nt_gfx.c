@@ -594,6 +594,7 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
                 event->data.vertex_input.index_buffer = s_gfx.vertex_input_metas[slot].ibo_id;
                 event->data.vertex_input.index_type = s_gfx.vertex_input_metas[slot].index_type;
                 event->data.vertex_input.label = label;
+                /* Link 0 is the snapshot, and a trace frame's leaves the layout out; a create's attributes follow it. */
                 if (event->link == 0 && g_nt_gfx_capture.view.series == 0) {
                     event->result = NT_GFX_RESULT_UNKNOWN;
                 }
@@ -663,13 +664,10 @@ static void capture_instance_layout(uint32_t id) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- diagnostic record macros expand at owning sites
 static void capture_initial_state(void) {
     /* Pass-scoped mirrors are discarded by the first begin_pass, so only frame-crossing state is recorded. */
-    const nt_gfx_capture_string_t vendor = nt_gfx_capture_string(g_nt_gfx_device_info.vendor);
-    const nt_gfx_capture_string_t renderer = nt_gfx_capture_string(g_nt_gfx_device_info.renderer);
-    const nt_gfx_capture_string_t api_version = nt_gfx_capture_string(g_nt_gfx_device_info.api_version);
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_STATE, event->detail = NT_GFX_INITIAL_FRONTEND; event->data.frontend.context_lost = g_nt_gfx.context_lost;
                   event->data.frontend.width = s_gfx.window_width; event->data.frontend.height = s_gfx.window_height;
-                  event->data.frontend.ubo_align = g_nt_gfx.gpu_caps.uniform_buffer_offset_alignment; event->data.frontend.vendor = vendor; event->data.frontend.renderer = renderer;
-                  event->data.frontend.api_version = api_version;);
+                  event->data.frontend.ubo_align = g_nt_gfx.gpu_caps.uniform_buffer_offset_alignment; event->data.frontend.vendor = nt_gfx_capture_string(g_nt_gfx_device_info.vendor);
+                  event->data.frontend.renderer = nt_gfx_capture_string(g_nt_gfx_device_info.renderer); event->data.frontend.api_version = nt_gfx_capture_string(g_nt_gfx_device_info.api_version););
     NT_GFX_RECORD(NT_GFX_EVENT_INITIAL, NT_GFX_OP_SCISSOR_ENABLE, event->data.toggle.on = s_gfx.scissor_enabled);
     /* The carried-over scissor box explains an equal set_scissor that ends CACHE in the capture. */
     if (s_gfx.scissor_rect[2] < 0) {
