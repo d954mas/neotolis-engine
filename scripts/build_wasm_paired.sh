@@ -25,8 +25,4 @@ cmake --preset "${SIMD_PRESET}"
 cmake --build --preset "${PAIRED_PRESET}"
 cmake --build --preset "${SIMD_PRESET}"
 
-source "$(dirname "$0")/wasm_examples.sh"
-
-for example in "${WASM_EXAMPLES[@]}"; do
-    "$(dirname "$0")/package_wasm_simd.sh" "${example}" "${PAIRED_PRESET}" "${SIMD_PRESET}"
-done
+bash "$(dirname "$0")/package_all_simd.sh" "$PAIRED_PRESET" "$SIMD_PRESET"

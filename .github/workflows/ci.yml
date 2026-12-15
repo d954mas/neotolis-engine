@@ -69,7 +69,7 @@ jobs:
 
       - name: Build opt-in gamepad showcase pack
         run: |
-          cmake --preset native-release -B build/_cmake/native-release-gamepad -DNT_PRESET_NAME=native-release-gamepad -DNT_INPUT_MAX_GAMEPADS=4 -DNT_HTTP_CURL=OFF -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"
+          cmake --preset native-release -B build/_cmake/native-release-gamepad -DNT_INPUT_MAX_GAMEPADS=4 -DNT_HTTP_CURL=OFF
           cmake --build build/_cmake/native-release-gamepad --target gamepad_showcase_pack_build
           test -f build/examples/gamepad_showcase/gamepad_showcase.ntpack
 
@@ -102,10 +102,11 @@ jobs:
               bad=1
             fi
           done
-          git diff --exit-code -- 'examples/*/generated' || {
+          if [ -n "$(git status --porcelain -- 'examples/*/generated')" ]; then
+            git status --porcelain -- 'examples/*/generated'
             echo "::error::committed generated headers are stale — commit the refresh"
             bad=1
-          }
+          fi
           exit $bad
 
       - name: Upload example packs
@@ -237,11 +238,7 @@ jobs:
 
       - name: Build paired opt-in gamepad showcase in WASM release (baseline + SIMD, DEVAPI OFF, Closure ON)
         run: |
-          cmake --preset wasm-release-paired -B build/_cmake/wasm-release-paired-gamepad -DNT_PRESET_NAME=wasm-release-paired-gamepad -DNT_INPUT_MAX_GAMEPADS=4 -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"
-          cmake --preset wasm-release-simd -B build/_cmake/wasm-release-simd-gamepad -DNT_PRESET_NAME=wasm-release-simd-gamepad -DNT_INPUT_MAX_GAMEPADS=4 -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"
-          cmake --build build/_cmake/wasm-release-paired-gamepad --target gamepad_showcase
-          cmake --build build/_cmake/wasm-release-simd-gamepad --target gamepad_showcase
-          ./scripts/package_wasm_simd.sh gamepad_showcase wasm-release-paired-gamepad wasm-release-simd-gamepad
+          bash scripts/build_gamepad.sh wasm-release
           for f in index.html index.js index.wasm index_simd.wasm index_simd.js assets/gamepad_showcase.ntpack; do
             test -f "build/examples/gamepad_showcase/wasm-release-paired-gamepad/$f"
           done
@@ -361,17 +358,12 @@ jobs:
       - name: DevAPI zero-delta check (devapi-OFF WASM has no devapi surface)
         run: PRESET=wasm-analysis-paired bash scripts/devapi-zero-delta.sh hello
 
-      - name: Build paired opt-in gamepad showcase in WASM analysis (baseline + SIMD)
-        run: |
-          cmake --preset wasm-analysis-paired -B build/_cmake/wasm-analysis-paired-gamepad -DNT_PRESET_NAME=wasm-analysis-paired-gamepad -DNT_INPUT_MAX_GAMEPADS=4 -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"
-          cmake --preset wasm-analysis-simd -B build/_cmake/wasm-analysis-simd-gamepad -DNT_PRESET_NAME=wasm-analysis-simd-gamepad -DNT_INPUT_MAX_GAMEPADS=4 -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"
-          cmake --build build/_cmake/wasm-analysis-paired-gamepad --target gamepad_showcase
-          cmake --build build/_cmake/wasm-analysis-simd-gamepad --target gamepad_showcase
-          ./scripts/package_wasm_simd.sh gamepad_showcase wasm-analysis-paired-gamepad wasm-analysis-simd-gamepad
+      - name: Build gamepad baseline for the size report
+        run: bash scripts/build_gamepad.sh wasm-analysis
 
       - name: Verify analysis dirs carry no dev tooling
         run: |
-          for p in wasm-analysis-paired wasm-analysis-simd wasm-analysis-paired-gamepad wasm-analysis-simd-gamepad; do
+          for p in wasm-analysis-paired wasm-analysis-simd wasm-analysis-gamepad; do
             for v in NT_UI_DEBUG_TOOLS NT_LOG_RING_ENABLED NT_METRICS_ENABLED NT_INTROSPECT_ENABLED NT_INTROSPECT_WRITE_ENABLED NT_HASH_LABELS; do
               grep -qx "$v:BOOL=OFF" "build/_cmake/$p/CMakeCache.txt" || { echo "::error::$p: $v is not OFF"; exit 1; }
             done
@@ -385,7 +377,7 @@ jobs:
           for example in "${WASM_EXAMPLES[@]}"; do
             PRESET=wasm-analysis-paired bash scripts/size-report.sh "$example" | tee "/tmp/report_${example}.txt"
           done
-          PRESET=wasm-analysis-paired-gamepad bash scripts/size-report.sh gamepad_showcase | tee /tmp/report_gamepad_showcase.txt
+          PRESET=wasm-analysis-gamepad bash scripts/size-report.sh gamepad_showcase | tee /tmp/report_gamepad_showcase.txt
 
       - name: Upload size reports
         uses: actions/upload-artifact@v7
@@ -440,20 +432,18 @@ jobs:
 
       - name: Build native debug (FULL asserts, devapi ON)
         run: |
-          cmake --preset native-debug -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS" -DNT_INPUT_MAX_GAMEPADS=4 -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_UI=ON -DNT_DEVAPI_GROUP_TIME=ON -DNT_DEVAPI_GROUP_INPUT=ON -DNT_DEVAPI_GROUP_OBS=ON -DNT_DEVAPI_GROUP_ENTITY_WRITE=ON -DNT_DEVAPI_GROUP_CAPTURE=ON -DNT_DEVAPI_GROUP_GFX=ON
+          cmake --preset native-debug -DNT_SKIP_EXAMPLE_PACKS="${NT_ALL_EXAMPLE_PACKS};gamepad_showcase" -DNT_INPUT_MAX_GAMEPADS=4 -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_UI=ON -DNT_DEVAPI_GROUP_TIME=ON -DNT_DEVAPI_GROUP_INPUT=ON -DNT_DEVAPI_GROUP_OBS=ON -DNT_DEVAPI_GROUP_ENTITY_WRITE=ON -DNT_DEVAPI_GROUP_CAPTURE=ON -DNT_DEVAPI_GROUP_GFX=ON
           cmake --build --preset native-debug
           test -f build/engine/native-debug/libnt_core.a
           test -f build/engine/native-debug/libnt_log.a
           test -f build/engine/native-debug/libnt_log_stub.a
           ./build/tools/builder/native-debug/builder
 
-      # Tool packs (capture builds only) and opt-in gamepad showcase (NT_INPUT_MAX_GAMEPADS >= 4)
-      # are built here, not in `packs`, so their committed headers are checked here.
-      - name: Check committed tool and opt-in example headers
+      - name: Check committed capture tool headers
         run: |
           # status, not diff: a header the build created but nobody committed counts too.
-          if [ -n "$(git status --porcelain -- 'tools/*/generated' 'examples/gamepad_showcase/generated')" ]; then
-            git status --porcelain -- 'tools/*/generated' 'examples/gamepad_showcase/generated'
+          if [ -n "$(git status --porcelain -- 'tools/*/generated')" ]; then
+            git status --porcelain -- 'tools/*/generated'
             echo "::error::committed generated headers are stale or missing — commit the refresh"
             exit 1
           fi
@@ -841,11 +831,7 @@ jobs:
           cmake --build --preset wasm-release-paired
           cmake --build --preset wasm-release-simd
           ./scripts/package_all_simd.sh wasm-release-paired wasm-release-simd
-          cmake --preset wasm-release-paired -B build/_cmake/wasm-release-paired-gamepad -DNT_PRESET_NAME=wasm-release-paired-gamepad -DNT_INPUT_MAX_GAMEPADS=4 -DNT_CDN_URL="https://cdn.neotolis-engine.dev" -DNT_METRICS_ENABLED=ON -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"
-          cmake --preset wasm-release-simd -B build/_cmake/wasm-release-simd-gamepad -DNT_PRESET_NAME=wasm-release-simd-gamepad -DNT_INPUT_MAX_GAMEPADS=4 -DNT_CDN_URL="https://cdn.neotolis-engine.dev" -DNT_METRICS_ENABLED=ON -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"
-          cmake --build build/_cmake/wasm-release-paired-gamepad --target gamepad_showcase
-          cmake --build build/_cmake/wasm-release-simd-gamepad --target gamepad_showcase
-          ./scripts/package_wasm_simd.sh gamepad_showcase wasm-release-paired-gamepad wasm-release-simd-gamepad
+          bash scripts/build_gamepad.sh wasm-release -DNT_CDN_URL="https://cdn.neotolis-engine.dev" -DNT_METRICS_ENABLED=ON
 
       - name: Checkout gh-pages branch
         uses: actions/checkout@v7
@@ -1082,7 +1068,7 @@ jobs:
 
               # Build summary line: engine (+ resources if present)
               if [ "$cur_res_raw" -gt 0 ]; then
-                summary_sizes="engine $(fmt $cur_engine_gz) gzip + resources $(fmt $cur_res_raw) = $(fmt $cur_total_gz) gzip"
+                summary_sizes="engine $(fmt $cur_engine_gz) gzip + resources $(fmt $cur_res_gz) gzip = $(fmt $cur_total_gz) gzip"
               else
                 summary_sizes="$(fmt $cur_total_gz) gzip"
               fi

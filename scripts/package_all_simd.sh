@@ -9,6 +9,11 @@ fi
 
 source "$(dirname "$0")/wasm_examples.sh"
 
+slots=$(sed -n 's/^NT_INPUT_MAX_GAMEPADS:STRING=//p' "build/_cmake/$1/CMakeCache.txt")
+if (( slots >= 4 )); then
+    WASM_EXAMPLES+=(gamepad_showcase)
+fi
+
 for example in "${WASM_EXAMPLES[@]}"; do
     "$(dirname "$0")/package_wasm_simd.sh" "${example}" "$1" "$2"
 done

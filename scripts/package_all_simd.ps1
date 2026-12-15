@@ -18,6 +18,10 @@ if (-not $match.Success) {
 }
 
 $examples = $match.Groups["items"].Value.Split(" ", [System.StringSplitOptions]::RemoveEmptyEntries)
+$cache = Get-Content -Raw -LiteralPath "build/_cmake/$BaselinePreset/CMakeCache.txt"
+if ($cache -match '(?m)^NT_INPUT_MAX_GAMEPADS:STRING=(\d+)' -and [int]$Matches[1] -ge 4) {
+    $examples += "gamepad_showcase"
+}
 foreach ($example in $examples) {
     & (Join-Path $scriptDir "package_wasm_simd.ps1") $example $BaselinePreset $SimdPreset
 }

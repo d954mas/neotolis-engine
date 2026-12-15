@@ -398,15 +398,18 @@ native-release build, example packs from the release builder, pack guards) and
 `lint`, `devapi-smoke`, `web-smoke` and `browser-test` (smoke with gamepads OFF, Basis rows,
 release diagnostics and gamepad-ON as four parallel parts). Deploy requires all of
 them. Native test configures pass `NT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS"`:
-tests read their own fixtures, so only `packs` runs the example builders. Capture-only
-tool packs (`tools/frame_inspector`) and opt-in examples (`examples/gamepad_showcase`,
-`NT_INPUT_MAX_GAMEPADS >= 4`) are the exceptions: they are not built in default `packs`,
-so `native-debug` builds them and checks their committed `generated/` headers. They stay
-out of `NT_ALL_EXAMPLE_PACKS` because default configures do not register them and would
-reject unknown skip names. Add any other new example to `NT_ALL_EXAMPLE_PACKS`; the
+tests read their own fixtures. The `packs` job builds `gamepad_showcase` in a separate
+native tree with four slots and checks all example headers. Only `native-debug`
+adds it to the skip list because default configures reject unregistered names.
+Capture tool packs and their header checks stay in `native-debug`.
+
+Add any other new example to `NT_ALL_EXAMPLE_PACKS`; the
 `packs` guard fails until it is listed.
-The wasm jobs build only the paired presets: a paired `index.wasm` is the
-baseline build, so smoke, ctest and symbol checks run there. Narrow configures
+The default WASM jobs run smoke, ctest and symbol checks on paired builds.
+For the isolated four-slot example, run `bash scripts/build_gamepad.sh wasm-release`
+after building its native pack. Release and deploy package both variants.
+`bash scripts/build_gamepad.sh wasm-analysis` builds only the baseline used by
+`size-report.sh`. Narrow configures
 whose tests never use HTTP (Basis, font and Clay rows, goldens, the runtime
 diagnostics matrix) pass `-DNT_HTTP_CURL=OFF`: vendored curl doubles configure time.
 Shared job setup (LFS, toolchain, emsdk, ccache) lives in

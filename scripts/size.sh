@@ -97,7 +97,7 @@ for file in "$OUTPUT_DIR"/*; do
         index_simd.wasm) _simd_wasm="$file" ;;
         index.js)        _baseline_js="$file" ;;
         index_simd.js)   _simd_js="$file" ;;
-        *) measure_file "$file" "" ;;
+        *.html|*.js|*.wasm|*.data) measure_file "$file" "" ;;
     esac
 done
 
