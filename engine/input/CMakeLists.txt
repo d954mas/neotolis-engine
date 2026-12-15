@@ -8,3 +8,8 @@ nt_add_module(nt_input LOG_DOMAIN "input"
 )
 
 target_link_libraries(nt_input PUBLIC nt_core)
+if(NT_INPUT_MAX_GAMEPADS AND NT_DEVAPI_ENABLED AND NT_DEVAPI_GROUP_INPUT)
+    target_compile_definitions(nt_input PUBLIC NT_INPUT_BOT_GAMEPADS=1)
+else()
+    target_compile_definitions(nt_input PUBLIC NT_INPUT_BOT_GAMEPADS=0)
+endif()

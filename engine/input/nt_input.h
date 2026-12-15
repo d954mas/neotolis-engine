@@ -159,6 +159,8 @@ typedef struct {
 #endif
 
 #if NT_INPUT_MAX_GAMEPADS
+_Static_assert(NT_INPUT_MAX_GAMEPADS <= 32, "gamepad slot bitmasks require NT_INPUT_MAX_GAMEPADS <= 32");
+
 typedef enum {
     NT_GAMEPAD_BTN_SOUTH = 0,
     NT_GAMEPAD_BTN_EAST,

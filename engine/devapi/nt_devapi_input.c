@@ -12,9 +12,43 @@
 // #region devapi input schedule
 /* Schedule lives in devapi, not nt_input: only the devtool legitimately knows g_nt_app.frame. */
 
+#if NT_INPUT_MAX_GAMEPADS
+typedef enum {
+    PAD_OP_CONNECT = 0,
+    PAD_OP_DISCONNECT,
+    PAD_OP_BUTTON,
+    PAD_OP_AXIS,
+} pad_op_kind_t;
+
+typedef struct {
+    uint8_t op;      /* pad_op_kind_t */
+    uint8_t slot;    /* 0..NT_INPUT_MAX_GAMEPADS-1 */
+    uint8_t control; /* nt_gamepad_button_t or nt_gamepad_axis_t */
+    bool down;
+    float value;
+} pad_sched_op_t;
+
+typedef struct {
+    nt_gamepad_report_t report;
+    uint16_t vid;
+    uint16_t pid;
+    bool active; /* accepts button/axis/disconnect commands (false once disconnect is queued) */
+} bot_pad_shadow_t;
+
+static bot_pad_shadow_t s_bot_pads[NT_INPUT_MAX_GAMEPADS];
+#endif
+
 typedef struct {
     uint16_t frames_remaining; /* sim-advance countdown; 0 = release on the next advancing tick */
+#if NT_INPUT_MAX_GAMEPADS
+    bool is_pad;
+    union {
+        nt_input_event_t ev;
+        pad_sched_op_t pad;
+    };
+#else
     nt_input_event_t ev;
+#endif
 } sched_entry_t;
 
 static sched_entry_t s_sched[NT_DEVAPI_INPUT_SCHED_MAX];
@@ -24,7 +58,7 @@ bool nt_devapi_input_sched_can_reserve(uint32_t n) { return n <= NT_DEVAPI_INPUT
 
 void nt_devapi_input_sched(nt_input_event_t ev, uint16_t at_frame) {
     NT_ASSERT(nt_devapi_input_sched_can_reserve(1));
-    s_sched[s_sched_count++] = (sched_entry_t){at_frame, ev};
+    s_sched[s_sched_count++] = (sched_entry_t){.frames_remaining = at_frame, .ev = ev};
 }
 
 /* A bot contact presses at full pressure. */
@@ -32,18 +66,97 @@ static nt_input_event_t contact_ev(nt_input_event_kind_t kind, uint32_t id, floa
     return (nt_input_event_t){.kind = (uint8_t)kind, .contact = {id, x, y, 1.0F, type, buttons}};
 }
 
-/* Release due entries in enqueue order (preserves bot event ordering); survivors decrement + compact. */
-static void sched_tick(void) {
+#if NT_INPUT_MAX_GAMEPADS
+static void sched_pad_op(pad_sched_op_t op, uint16_t at_frame) {
+    NT_ASSERT(nt_devapi_input_sched_can_reserve(1));
+    s_sched[s_sched_count++] = (sched_entry_t){.frames_remaining = at_frame, .is_pad = true, .pad = op};
+}
+
+static void drop_scheduled_pads(uint32_t slot_mask) {
     uint32_t out = 0;
     for (uint32_t i = 0; i < s_sched_count; i++) {
-        if (s_sched[i].frames_remaining == 0) {
-            nt_input_inject(s_sched[i].ev); /* due: release, do NOT carry forward. */
+        if (s_sched[i].is_pad && (slot_mask & (1U << s_sched[i].pad.slot)) != 0U) {
             continue;
         }
-        s_sched[i].frames_remaining--;
-        s_sched[out++] = s_sched[i]; /* survivor: decrement + compact down. */
+        s_sched[out++] = s_sched[i];
     }
     s_sched_count = out;
+}
+
+static void revoke_all_bot_pads(void) {
+    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        nt_input_gamepad_bot_disconnect(i);
+        s_bot_pads[i] = (bot_pad_shadow_t){0};
+    }
+    drop_scheduled_pads(UINT32_MAX);
+}
+
+/* Returns false only when a takeover CONNECT staged an outgoing physical disconnect and must retry
+   on the next advancing tick. */
+static bool apply_pad_op(const pad_sched_op_t *op) {
+    bot_pad_shadow_t *shadow = &s_bot_pads[op->slot];
+    switch ((pad_op_kind_t)op->op) {
+    case PAD_OP_CONNECT:
+        return nt_input_gamepad_bot_feed(op->slot, shadow->vid, shadow->pid, &shadow->report);
+    case PAD_OP_DISCONNECT:
+        nt_input_gamepad_bot_disconnect(op->slot);
+        *shadow = (bot_pad_shadow_t){0};
+        return true;
+    case PAD_OP_BUTTON: {
+        const uint16_t bit = NT_GAMEPAD_BIT(op->control);
+        shadow->report.down = op->down ? (uint16_t)(shadow->report.down | bit) : (uint16_t)(shadow->report.down & ~bit);
+        break;
+    }
+    case PAD_OP_AXIS:
+        shadow->report.axes[op->control] = op->value;
+        break;
+    }
+    const bool applied = nt_input_gamepad_bot_feed(op->slot, shadow->vid, shadow->pid, &shadow->report);
+    NT_ASSERT(applied);
+    (void)applied;
+    return true;
+}
+#endif
+
+/* Release due entries in enqueue order (preserves bot event ordering); survivors decrement + compact. */
+static void sched_tick(void) {
+#if NT_INPUT_MAX_GAMEPADS
+    uint32_t retired = 0;
+    uint32_t deferred = 0;
+#endif
+    uint32_t out = 0;
+    for (uint32_t i = 0; i < s_sched_count; i++) {
+#if NT_INPUT_MAX_GAMEPADS
+        const uint32_t bit = s_sched[i].is_pad ? 1U << s_sched[i].pad.slot : 0U;
+        if ((deferred & bit) != 0U) {
+            s_sched[out++] = s_sched[i]; /* takeover waits without consuming hold time */
+            continue;
+        }
+#endif
+        if (s_sched[i].frames_remaining != 0) {
+            s_sched[i].frames_remaining--;
+            s_sched[out++] = s_sched[i];
+            continue;
+        }
+#if NT_INPUT_MAX_GAMEPADS
+        if (s_sched[i].is_pad) {
+            if (!apply_pad_op(&s_sched[i].pad)) {
+                deferred |= bit;
+                s_sched[out++] = s_sched[i];
+            } else if (s_sched[i].pad.op == PAD_OP_DISCONNECT) {
+                retired |= bit;
+            }
+            continue;
+        }
+#endif
+        nt_input_inject(s_sched[i].ev);
+    }
+    s_sched_count = out;
+#if NT_INPUT_MAX_GAMEPADS
+    if (retired != 0U) {
+        drop_scheduled_pads(retired); /* also drop surviving holds queued before the disconnect */
+    }
+#endif
 }
 
 /* Real sim-advance = g_nt_app.frame changed since last update. Seeded at register so the
@@ -78,10 +191,14 @@ static void nt_devapi_input_update(void) {
     }
 }
 
-/* Client reset: drop the schedule and re-enable the gate (no game sets it, so a bot that leaves gated never
-   locks the player out). No clock re-seed: a native reset runs mid-tick, after frame++. */
+/* Client reset: drop the schedule, revoke virtual pads and re-enable the gate (no game sets it, so a
+   bot that leaves gated never locks the player out). No clock re-seed: a native reset runs mid-tick,
+   after frame++. */
 static void nt_devapi_input_reset(void) {
     s_sched_count = 0;
+#if NT_INPUT_MAX_GAMEPADS
+    revoke_all_bot_pads();
+#endif
     nt_input_set_player_enabled(true);
 }
 // #endregion
@@ -231,6 +348,100 @@ static bool parse_button_mask(const cJSON *bj, const char *message, uint8_t *out
 /* The ONE Y-up -> device flip for input.*. Basis is g_nt_window.fb_height (device space), distinct
    from ui.*'s ctx LAYOUT height — different basis by design, not a bug. */
 static float flip_y_up_to_device(float y_up) { return (float)g_nt_window.fb_height - y_up; }
+
+#if NT_INPUT_MAX_GAMEPADS
+static const char *const k_gamepad_button_names[NT_GAMEPAD_BUTTON_COUNT] = {
+    [NT_GAMEPAD_BTN_SOUTH] = "south",
+    [NT_GAMEPAD_BTN_EAST] = "east",
+    [NT_GAMEPAD_BTN_WEST] = "west",
+    [NT_GAMEPAD_BTN_NORTH] = "north",
+    [NT_GAMEPAD_BTN_LEFT_SHOULDER] = "left_shoulder",
+    [NT_GAMEPAD_BTN_RIGHT_SHOULDER] = "right_shoulder",
+    [NT_GAMEPAD_BTN_BACK] = "back",
+    [NT_GAMEPAD_BTN_START] = "start",
+    [NT_GAMEPAD_BTN_LEFT_STICK] = "left_stick",
+    [NT_GAMEPAD_BTN_RIGHT_STICK] = "right_stick",
+    [NT_GAMEPAD_BTN_DPAD_UP] = "dpad_up",
+    [NT_GAMEPAD_BTN_DPAD_DOWN] = "dpad_down",
+    [NT_GAMEPAD_BTN_DPAD_LEFT] = "dpad_left",
+    [NT_GAMEPAD_BTN_DPAD_RIGHT] = "dpad_right",
+};
+
+static const char *const k_gamepad_axis_names[NT_GAMEPAD_AXIS_COUNT] = {
+    [NT_GAMEPAD_LEFT_X] = "left_x",
+    [NT_GAMEPAD_LEFT_Y] = "left_y",
+    [NT_GAMEPAD_RIGHT_X] = "right_x",
+    [NT_GAMEPAD_RIGHT_Y] = "right_y",
+    [NT_GAMEPAD_LEFT_TRIGGER] = "left_trigger",
+    [NT_GAMEPAD_RIGHT_TRIGGER] = "right_trigger",
+};
+
+static bool gamepad_button_from_name(const char *name, nt_gamepad_button_t *out) {
+    for (int i = 0; i < NT_GAMEPAD_BUTTON_COUNT; i++) {
+        NT_ASSERT(k_gamepad_button_names[i] != NULL);
+        if (strcmp(name, k_gamepad_button_names[i]) == 0) {
+            *out = (nt_gamepad_button_t)i;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool gamepad_axis_from_name(const char *name, nt_gamepad_axis_t *out) {
+    for (int i = 0; i < NT_GAMEPAD_AXIS_COUNT; i++) {
+        NT_ASSERT(k_gamepad_axis_names[i] != NULL);
+        if (strcmp(name, k_gamepad_axis_names[i]) == 0) {
+            *out = (nt_gamepad_axis_t)i;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* DevAPI speaks Y-up for both stick Y axes; nt_input stores right/down positive. Canonicalize -0.0. */
+static float translate_stick_y(nt_gamepad_axis_t axis, float value) {
+    if (axis == NT_GAMEPAD_LEFT_Y || axis == NT_GAMEPAD_RIGHT_Y) {
+        return value == 0.0F ? 0.0F : -value;
+    }
+    return value == 0.0F ? 0.0F : value;
+}
+
+static bool parse_gamepad_slot(const cJSON *node, const char *message, uint32_t *out, nt_devapi_error *err) {
+    return nt_devapi_parse_u32_param_exact(node, (uint32_t)(NT_INPUT_MAX_GAMEPADS - 1), err, message, out);
+}
+
+static void add_button_mask_names(cJSON *obj, const char *key, uint16_t mask) {
+    cJSON *arr = cJSON_AddArrayToObject(obj, key);
+    NT_ASSERT(arr != NULL);
+    for (unsigned b = 0; b < NT_GAMEPAD_BUTTON_COUNT; ++b) {
+        if ((mask & NT_GAMEPAD_BIT(b)) == 0U) {
+            continue;
+        }
+        cJSON *str = cJSON_CreateString(k_gamepad_button_names[b]);
+        bool added = str != NULL && cJSON_AddItemToArray(arr, str);
+        NT_ASSERT(added);
+        (void)added;
+    }
+}
+
+static cJSON *build_gamepad_state_object(unsigned slot, const nt_gamepad_t *pad) {
+    cJSON *obj = cJSON_CreateObject();
+    NT_ASSERT(obj != NULL);
+    devapi_add_number(obj, "slot", (double)slot);
+    devapi_add_bool(obj, "connected", pad->connected);
+    devapi_add_number(obj, "vid", (double)pad->vid);
+    devapi_add_number(obj, "pid", (double)pad->pid);
+    add_button_mask_names(obj, "down", pad->down);
+    add_button_mask_names(obj, "pressed", pad->pressed);
+    add_button_mask_names(obj, "released", pad->released);
+    cJSON *axes = cJSON_AddObjectToObject(obj, "axes");
+    NT_ASSERT(axes != NULL);
+    for (unsigned a = 0; a < NT_GAMEPAD_AXIS_COUNT; ++a) {
+        devapi_add_number(axes, k_gamepad_axis_names[a], (double)translate_stick_y((nt_gamepad_axis_t)a, pad->axes[a]));
+    }
+    return obj;
+}
+#endif
 
 // #region input.*
 static bool cmd_input_key(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
@@ -505,10 +716,151 @@ static bool cmd_input_set_player_enabled(const cJSON *params, cJSON *result, nt_
         return nt_devapi_fail(err, "input.set_player_enabled: enabled must be a bool");
     }
     bool enabled = cJSON_IsTrue(e);
+#if NT_INPUT_MAX_GAMEPADS
+    if (enabled && !nt_input_player_enabled()) {
+        revoke_all_bot_pads(); /* closed -> open: revoke bots and drop pad schedule (keep key/mouse) */
+    }
+#endif
     nt_input_set_player_enabled(enabled);
     devapi_add_bool(result, "enabled", enabled);
     return true;
 }
+
+#if NT_INPUT_MAX_GAMEPADS
+static bool cmd_input_gamepad(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
+    uint32_t slot = 0;
+    if (!parse_gamepad_slot(cJSON_GetObjectItemCaseSensitive(params, "slot"), "input.gamepad: slot must be an integer in [0, " NT_DEVAPI_STR(NT_INPUT_MAX_GAMEPADS) ")", &slot, err)) {
+        return false;
+    }
+    const cJSON *cj = cJSON_GetObjectItemCaseSensitive(params, "connected");
+    if (!cJSON_IsBool(cj)) {
+        return nt_devapi_fail(err, "input.gamepad: connected must be a bool");
+    }
+    const bool connected = cJSON_IsTrue(cj);
+    const cJSON *vidj = cJSON_GetObjectItemCaseSensitive(params, "vid");
+    const cJSON *pidj = cJSON_GetObjectItemCaseSensitive(params, "pid");
+    if (!connected) {
+        if (vidj != NULL || pidj != NULL) {
+            return nt_devapi_fail(err, "input.gamepad: vid/pid are only valid when connected is true");
+        }
+        if (!s_bot_pads[slot].active) {
+            return nt_devapi_fail(err, "input.gamepad: slot has no connected virtual gamepad");
+        }
+        if (!nt_devapi_input_sched_can_reserve(1U)) {
+            return nt_devapi_fail(err, "input.gamepad: inject schedule overflow");
+        }
+        s_bot_pads[slot].active = false;
+        sched_pad_op((pad_sched_op_t){.op = PAD_OP_DISCONNECT, .slot = (uint8_t)slot}, 0);
+        devapi_add_bool(result, "ok", true);
+        return true;
+    }
+    uint16_t vid = 0;
+    uint16_t pid = 0;
+    if (vidj != NULL && !nt_devapi_parse_u16_param_exact(vidj, UINT16_MAX, err, "input.gamepad: vid must be an integer in [0, 65535]", &vid)) {
+        return false;
+    }
+    if (pidj != NULL && !nt_devapi_parse_u16_param_exact(pidj, UINT16_MAX, err, "input.gamepad: pid must be an integer in [0, 65535]", &pid)) {
+        return false;
+    }
+    if (!nt_devapi_input_sched_can_reserve(1U)) {
+        return nt_devapi_fail(err, "input.gamepad: inject schedule overflow");
+    }
+    if (!nt_input_gamepad_bot_reserve(slot)) {
+        return nt_devapi_fail(err, "input.gamepad: slot is unavailable (occupied, retiring, or already bot-owned)");
+    }
+    s_bot_pads[slot] = (bot_pad_shadow_t){.vid = vid, .pid = pid, .active = true};
+    sched_pad_op((pad_sched_op_t){.op = PAD_OP_CONNECT, .slot = (uint8_t)slot}, 0);
+    devapi_add_bool(result, "ok", true);
+    return true;
+}
+
+static bool cmd_input_gamepad_button(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
+    uint32_t slot = 0;
+    if (!parse_gamepad_slot(cJSON_GetObjectItemCaseSensitive(params, "slot"), "input.gamepad_button: slot must be an integer in [0, " NT_DEVAPI_STR(NT_INPUT_MAX_GAMEPADS) ")", &slot, err)) {
+        return false;
+    }
+    const cJSON *bj = cJSON_GetObjectItemCaseSensitive(params, "button");
+    if (!cJSON_IsString(bj) || bj->valuestring == NULL) {
+        return nt_devapi_fail(err, "input.gamepad_button: button must be a string");
+    }
+    nt_gamepad_button_t btn;
+    if (!gamepad_button_from_name(bj->valuestring, &btn)) {
+        return nt_devapi_fail(err, "input.gamepad_button: unknown button name");
+    }
+    const cJSON *dj = cJSON_GetObjectItemCaseSensitive(params, "down");
+    const cJSON *hj = cJSON_GetObjectItemCaseSensitive(params, "hold");
+    if (dj != NULL && hj != NULL) {
+        return nt_devapi_fail(err, "input.gamepad_button: down and hold are mutually exclusive");
+    }
+    bool down = true;
+    uint16_t hold = 0;
+    if (hj != NULL) {
+        if (!nt_devapi_parse_u16_param_exact(hj, UINT16_MAX, err, "input.gamepad_button: hold must be an integer in [0, 65535]", &hold)) {
+            return false;
+        }
+    } else if (dj != NULL) {
+        if (!cJSON_IsBool(dj)) {
+            return nt_devapi_fail(err, "input.gamepad_button: down must be a bool");
+        }
+        down = cJSON_IsTrue(dj);
+    }
+    if (!s_bot_pads[slot].active) {
+        return nt_devapi_fail(err, "input.gamepad_button: slot has no connected virtual gamepad");
+    }
+    const uint32_t need = hj != NULL ? 2U : 1U;
+    if (!nt_devapi_input_sched_can_reserve(need)) {
+        return nt_devapi_fail(err, "input.gamepad_button: inject schedule overflow");
+    }
+    if (hj != NULL) {
+        sched_pad_op((pad_sched_op_t){.op = PAD_OP_BUTTON, .slot = (uint8_t)slot, .control = (uint8_t)btn, .down = true}, 0);
+        sched_pad_op((pad_sched_op_t){.op = PAD_OP_BUTTON, .slot = (uint8_t)slot, .control = (uint8_t)btn, .down = false}, hold);
+    } else {
+        sched_pad_op((pad_sched_op_t){.op = PAD_OP_BUTTON, .slot = (uint8_t)slot, .control = (uint8_t)btn, .down = down}, 0);
+    }
+    devapi_add_bool(result, "ok", true);
+    return true;
+}
+
+static bool cmd_input_gamepad_axis(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
+    uint32_t slot = 0;
+    if (!parse_gamepad_slot(cJSON_GetObjectItemCaseSensitive(params, "slot"), "input.gamepad_axis: slot must be an integer in [0, " NT_DEVAPI_STR(NT_INPUT_MAX_GAMEPADS) ")", &slot, err)) {
+        return false;
+    }
+    const cJSON *aj = cJSON_GetObjectItemCaseSensitive(params, "axis");
+    if (!cJSON_IsString(aj) || aj->valuestring == NULL) {
+        return nt_devapi_fail(err, "input.gamepad_axis: axis must be a string");
+    }
+    nt_gamepad_axis_t axis;
+    if (!gamepad_axis_from_name(aj->valuestring, &axis)) {
+        return nt_devapi_fail(err, "input.gamepad_axis: unknown axis name");
+    }
+    const cJSON *vj = cJSON_GetObjectItemCaseSensitive(params, "value");
+    float value = 0.0F;
+    if (!nt_devapi_parse_f32_param(vj, err, "input.gamepad_axis: value must be a finite number", &value)) {
+        return false;
+    }
+    const double lo = axis < NT_GAMEPAD_LEFT_TRIGGER ? -1.0 : 0.0;
+    if (vj->valuedouble < lo || vj->valuedouble > 1.0) {
+        return nt_devapi_fail(err, axis < NT_GAMEPAD_LEFT_TRIGGER ? "input.gamepad_axis: stick value must be in [-1, 1]" : "input.gamepad_axis: trigger value must be in [0, 1]");
+    }
+    if (!s_bot_pads[slot].active) {
+        return nt_devapi_fail(err, "input.gamepad_axis: slot has no connected virtual gamepad");
+    }
+    if (!nt_devapi_input_sched_can_reserve(1U)) {
+        return nt_devapi_fail(err, "input.gamepad_axis: inject schedule overflow");
+    }
+    sched_pad_op(
+        (pad_sched_op_t){
+            .op = PAD_OP_AXIS,
+            .slot = (uint8_t)slot,
+            .control = (uint8_t)axis,
+            .value = translate_stick_y(axis, value),
+        },
+        0);
+    devapi_add_bool(result, "ok", true);
+    return true;
+}
+#endif
 
 /* Decode UTF-8 -> codepoints (malformed/invalid scalar -> bad_params, never assert). */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -572,6 +924,11 @@ static bool cmd_input_text(const cJSON *params, cJSON *result, nt_devapi_error *
     }
     uint32_t due = 0; /* text already scheduled for the same frame: the cap is per frame */
     for (uint32_t i = 0; i < s_sched_count; i++) {
+#if NT_INPUT_MAX_GAMEPADS
+        if (s_sched[i].is_pad) {
+            continue;
+        }
+#endif
         due += (s_sched[i].ev.kind == NT_INPUT_EV_CHAR && s_sched[i].frames_remaining == 0) ? 1U : 0U;
     }
     if (due + n > NT_INPUT_CHAR_MAX) {
@@ -618,9 +975,52 @@ static bool cmd_input_state(const cJSON *params, cJSON *result, nt_devapi_error 
             }
         }
     }
+#if NT_INPUT_MAX_GAMEPADS
+    const cJSON *gp = cJSON_GetObjectItemCaseSensitive(params, "gamepad");
+    if (gp != NULL) {
+        uint32_t slot = 0;
+        if (!parse_gamepad_slot(gp, "input.state: gamepad must be an integer slot in [0, " NT_DEVAPI_STR(NT_INPUT_MAX_GAMEPADS) ")", &slot, err)) {
+            return false;
+        }
+        seen_refresh();
+        cJSON *pad_item = build_gamepad_state_object(slot, &s_seen.gamepads[slot]);
+        cJSON_bool added = cJSON_AddItemToObject(result, "gamepad", pad_item);
+        NT_ASSERT(added);
+        (void)added;
+    }
+    const cJSON *gps = cJSON_GetObjectItemCaseSensitive(params, "gamepads");
+    if (gps != NULL) {
+        if (!cJSON_IsBool(gps)) {
+            return nt_devapi_fail(err, "input.state: gamepads must be a bool");
+        }
+        if (cJSON_IsTrue(gps)) {
+            seen_refresh();
+            cJSON *arr = cJSON_AddArrayToObject(result, "gamepads");
+            NT_ASSERT(arr != NULL);
+            for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+                cJSON *pad_item = build_gamepad_state_object(i, &s_seen.gamepads[i]);
+                cJSON_bool added = cJSON_AddItemToArray(arr, pad_item);
+                NT_ASSERT(added);
+                (void)added;
+            }
+        }
+    }
+#endif
     return true;
 }
 // #endregion
+
+#if NT_INPUT_MAX_GAMEPADS
+#define INPUT_GATE_SUMMARY "toggle the player-input gate (false suppresses real devices; closed->open revokes virtual gamepads and drops pending pad ops; a client reset re-enables it)"
+#define INPUT_STATE_SUMMARY "IMMEDIATE read of the last sim-advancing poll: key down/edges, text, and gamepad slot state (stick Y is Y-up; an inject shows after the next sim-advance)"
+#define INPUT_STATE_PARAMS "{key?:string, text?:bool, gamepad?:number, gamepads?:bool}"
+#define INPUT_STATE_RESULT "{down?:bool, pressed?:bool, released?:bool, codepoints?:[number], gamepad?:object, gamepads?:[object]}"
+#else
+#define INPUT_GATE_SUMMARY "toggle the player-input gate (false suppresses the real device; inject still flows; a client reset re-enables it)"
+#define INPUT_STATE_SUMMARY "IMMEDIATE read of the last sim-advancing poll: key down/edges and the text it published (an inject shows after the next sim-advance)"
+#define INPUT_STATE_PARAMS "{key?:string, text?:bool}"
+#define INPUT_STATE_RESULT "{down?:bool, pressed?:bool, released?:bool, codepoints?:[number]}"
+#endif
 
 static const nt_devapi_command k_input_cmds[] = {
     {
@@ -676,7 +1076,7 @@ static const nt_devapi_command k_input_cmds[] = {
     },
     {
         .method = "input.set_player_enabled",
-        .summary = "toggle the player-input gate (false suppresses the real device; inject still flows; a client reset re-enables it)",
+        .summary = INPUT_GATE_SUMMARY,
         .params_shape = "{enabled:bool}",
         .result_shape = "{enabled:bool}",
         .fn = cmd_input_set_player_enabled,
@@ -689,11 +1089,35 @@ static const nt_devapi_command k_input_cmds[] = {
         .result_shape = "{queued:number}",
         .fn = cmd_input_text,
     },
+#if NT_INPUT_MAX_GAMEPADS
+    {
+        .method = "input.gamepad",
+        .summary = "connect or disconnect a virtual (bot) gamepad on a slot (optional vid/pid on connect; takeover of a physical slot requires a closed player gate and publishes the old owner's "
+                   "disconnect first)",
+        .params_shape = "{slot:number, connected:bool, vid?:number, pid?:number}",
+        .result_shape = "{ok:bool}",
+        .fn = cmd_input_gamepad,
+    },
+    {
+        .method = "input.gamepad_button",
+        .summary = "press/release a named virtual gamepad button (down default true) OR tap with hold frames (down@0 + up@hold; down and hold are mutually exclusive)",
+        .params_shape = "{slot:number, button:string, down?:bool, hold?:number}",
+        .result_shape = "{ok:bool}",
+        .fn = cmd_input_gamepad_button,
+    },
+    {
+        .method = "input.gamepad_axis",
+        .summary = "set a named virtual gamepad axis (sticks in [-1,1] with Y-up; triggers in [0,1]); left_y/right_y are negated once at the DevAPI boundary",
+        .params_shape = "{slot:number, axis:string, value:number}",
+        .result_shape = "{ok:bool}",
+        .fn = cmd_input_gamepad_axis,
+    },
+#endif
     {
         .method = "input.state",
-        .summary = "IMMEDIATE read of the last sim-advancing poll: key down/edges and the text it published (an inject shows after the next sim-advance)",
-        .params_shape = "{key?:string, text?:bool}",
-        .result_shape = "{down?:bool, pressed?:bool, released?:bool, codepoints?:[number]}",
+        .summary = INPUT_STATE_SUMMARY,
+        .params_shape = INPUT_STATE_PARAMS,
+        .result_shape = INPUT_STATE_RESULT,
         .fn = cmd_input_state,
     },
 };

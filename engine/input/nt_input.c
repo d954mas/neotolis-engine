@@ -121,13 +121,25 @@ static void cancel_buttons(nt_pointer_t *ptr) {
 }
 
 #if NT_INPUT_MAX_GAMEPADS
+enum {
+    GAMEPAD_BOT_NONE = 0,
+    GAMEPAD_BOT_RESERVED, /* reserved by devapi; blocks physical admission, overwrites and blur */
+    GAMEPAD_BOT_LIVE,     /* s_next.gamepads[i] is currently driven by the bot */
+};
+
 typedef struct {
-    uint32_t device; /* 0: free; a removed device keeps the slot until its disconnect publishes */
-    bool baseline;   /* the next accepted sample sets the held state without a press */
+    uint32_t device; /* 0: no live physical pad; cleared on remove while retiring holds the slot */
+    uint8_t bot;     /* GAMEPAD_BOT_* */
+    bool retiring;   /* s_next.gamepads[i] holds an unpublished disconnect frame */
+    bool baseline;   /* the next accepted physical sample sets the held state without a press */
 } gamepad_slot_t;
+
+_Static_assert(sizeof(gamepad_slot_t) == 8, "gamepad_slot_t bookkeeping stays 8 bytes per slot");
 
 static gamepad_slot_t s_slots[NT_INPUT_MAX_GAMEPADS];
 static bool s_gamepad_focused;
+
+static inline uint8_t gamepad_bot(const gamepad_slot_t *slot) { return NT_INPUT_BOT_GAMEPADS ? slot->bot : GAMEPAD_BOT_NONE; }
 
 static void gamepad_buttons(nt_gamepad_t *pad, uint16_t down) {
     pad->pressed |= (uint16_t)(down & ~pad->down);
@@ -140,13 +152,22 @@ static void gamepad_neutral(nt_gamepad_t *pad) {
     memset(pad->axes, 0, sizeof(pad->axes));
 }
 
+static void gamepad_stage_disconnect(unsigned slot) {
+    nt_gamepad_t *pad = &s_next.gamepads[slot];
+    gamepad_neutral(pad);
+    pad->connected = false;
+    s_slots[slot].retiring = true; /* even a neutral pad publishes one disconnected frame */
+}
+
 void nt_input_gamepad_remove(uint32_t device) {
     NT_ASSERT(device != 0);
     for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
-        nt_gamepad_t *pad = &s_next.gamepads[i];
-        if (s_slots[i].device == device && pad->connected) {
-            gamepad_neutral(pad);
-            pad->connected = false; /* even a neutral pad publishes one disconnected frame */
+        if (s_slots[i].device == device) {
+            s_slots[i].device = 0;
+            s_slots[i].baseline = false;
+            if (gamepad_bot(&s_slots[i]) != GAMEPAD_BOT_LIVE && s_next.gamepads[i].connected) {
+                gamepad_stage_disconnect(i);
+            }
             return;
         }
     }
@@ -162,15 +183,19 @@ static bool gamepad_report_valid(const nt_gamepad_report_t *report) {
     return valid;
 }
 
-/* The device's connected slot, else the first free one; a removed device's slot is not free until
-   its disconnect publishes. */
+static void gamepad_apply_report(nt_gamepad_t *pad, const nt_gamepad_report_t *report) {
+    gamepad_buttons(pad, report->down);
+    memcpy(pad->axes, report->axes, sizeof(pad->axes));
+}
+
+/* The device's bound slot, else the first free one; a retiring or bot-owned slot is not free. */
 static unsigned gamepad_slot_for(uint32_t device) {
     unsigned slot = NT_INPUT_MAX_GAMEPADS;
     for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
-        if (s_slots[i].device == device && s_next.gamepads[i].connected) {
+        if (s_slots[i].device == device) {
             return i;
         }
-        if (slot == NT_INPUT_MAX_GAMEPADS && !s_slots[i].device) {
+        if (slot == NT_INPUT_MAX_GAMEPADS && !s_slots[i].device && !s_slots[i].retiring && gamepad_bot(&s_slots[i]) == GAMEPAD_BOT_NONE) {
             slot = i;
         }
     }
@@ -185,6 +210,9 @@ void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt
         return; /* overflow: the adapter feeds it again later */
     }
     gamepad_slot_t *owner = &s_slots[slot];
+    if (gamepad_bot(owner) != GAMEPAD_BOT_NONE || owner->retiring) {
+        return; /* bot owns the slot, or a disconnect frame is awaiting publication */
+    }
     nt_gamepad_t *pad = &s_next.gamepads[slot];
     if (!owner->device) {
         owner->device = device;
@@ -200,16 +228,70 @@ void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt
         pad->released |= (uint16_t)(pad->down & ~report->down); /* a release is true; only a press would be stale */
         pad->down = report->down;
         owner->baseline = false;
+        memcpy(pad->axes, report->axes, sizeof(pad->axes));
     } else {
-        gamepad_buttons(pad, report->down);
+        gamepad_apply_report(pad, report);
     }
-    memcpy(pad->axes, report->axes, sizeof(pad->axes));
 }
 
-/* Focus loss releases held controls; the gate freezes them. Either way, each connection's next
-   accepted sample is a baseline. */
+#if NT_INPUT_BOT_GAMEPADS
+bool nt_input_player_enabled(void) { return s_player_enabled; }
+
+bool nt_input_gamepad_bot_reserve(unsigned slot) {
+    NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS);
+    gamepad_slot_t *owner = &s_slots[slot];
+    if (owner->bot != GAMEPAD_BOT_NONE || owner->retiring || (s_player_enabled && owner->device != 0U)) {
+        return false;
+    }
+    owner->bot = GAMEPAD_BOT_RESERVED;
+    return true;
+}
+
+bool nt_input_gamepad_bot_feed(unsigned slot, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report) {
+    NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS && report != NULL);
+    NT_ASSERT(gamepad_report_valid(report));
+    gamepad_slot_t *owner = &s_slots[slot];
+    NT_ASSERT(owner->bot != GAMEPAD_BOT_NONE);
+    nt_gamepad_t *pad = &s_next.gamepads[slot];
+    if (owner->bot != GAMEPAD_BOT_LIVE) {
+        if (pad->connected) {
+            gamepad_stage_disconnect(slot); /* takeover: publish outgoing physical disconnect first */
+        }
+        if (owner->retiring) {
+            return false; /* caller retries on the next advancing tick after the disconnect publishes */
+        }
+        owner->bot = GAMEPAD_BOT_LIVE;
+        pad->connected = true;
+    }
+    pad->vid = vid;
+    pad->pid = pid;
+    gamepad_apply_report(pad, report);
+    return true;
+}
+
+void nt_input_gamepad_bot_disconnect(unsigned slot) {
+    NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS);
+    gamepad_slot_t *owner = &s_slots[slot];
+    if (owner->bot == GAMEPAD_BOT_NONE) {
+        return; /* idempotent no-op; leaves any physical occupant untouched */
+    }
+    if (owner->bot == GAMEPAD_BOT_LIVE) {
+        gamepad_stage_disconnect(slot);
+    }
+    owner->bot = GAMEPAD_BOT_NONE;
+    if (owner->device != 0U) {
+        owner->baseline = true;
+    }
+}
+#endif
+
+/* Focus loss releases held controls; the gate freezes them. Either way, each physical connection's
+   next accepted sample is a baseline. Bot-owned slots are untouched by focus loss. */
 static void gamepad_rebaseline(void) {
     for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
+        if (gamepad_bot(&s_slots[i]) != GAMEPAD_BOT_NONE) {
+            continue;
+        }
         if (s_next.gamepads[i].connected) {
             s_slots[i].baseline = true;
             if (!s_gamepad_focused) {
@@ -286,8 +368,8 @@ void nt_input_poll(void) {
         nt_gamepad_t *pad = &s_next.gamepads[i];
         pad->pressed = 0;
         pad->released = 0;
-        if (s_slots[i].device && !pad->connected) { /* the disconnect just published: free the slot */
-            s_slots[i].device = 0;
+        if (s_slots[i].retiring) { /* the disconnect just published: free the slot */
+            s_slots[i].retiring = false;
             pad->vid = 0;
             pad->pid = 0;
         }
