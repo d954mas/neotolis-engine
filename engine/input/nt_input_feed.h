@@ -60,6 +60,7 @@ void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt
 void nt_input_gamepad_remove(uint32_t device);
 void nt_input_gamepad_focus(bool focused);
 
+#if NT_INPUT_BOT_GAMEPADS
 /* Virtual (bot) gamepad slot ownership. A bot feeds the same normalized nt_gamepad_report_t as a
    platform adapter. Reserve only after command validation; physical reports and focus loss never
    overwrite a bot-owned slot. Bot feed returns false when it stages an outgoing physical pad's
@@ -68,6 +69,8 @@ void nt_input_gamepad_focus(bool focused);
 bool nt_input_gamepad_bot_reserve(unsigned slot);
 bool nt_input_gamepad_bot_feed(unsigned slot, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report);
 void nt_input_gamepad_bot_disconnect(unsigned slot);
+bool nt_input_player_enabled(void);
+#endif
 #endif
 
 /* A real device event: dropped while the player gate is closed. */
@@ -80,6 +83,5 @@ void nt_input_inject(nt_input_event_t e);
    nothing: whoever pressed releases. Reopening baselines surviving physical gamepads; the caller
    disconnects any virtual gamepads before reopening. */
 void nt_input_set_player_enabled(bool enabled);
-bool nt_input_player_enabled(void);
 
 #endif /* NT_INPUT_FEED_H */

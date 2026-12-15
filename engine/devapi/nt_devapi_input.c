@@ -127,32 +127,29 @@ static void sched_tick(void) {
     uint32_t out = 0;
     for (uint32_t i = 0; i < s_sched_count; i++) {
 #if NT_INPUT_MAX_GAMEPADS
-        if (s_sched[i].is_pad) {
-            const uint32_t bit = 1U << s_sched[i].pad.slot;
-            if ((deferred & bit) != 0U) {
-                s_sched[out++] = s_sched[i]; /* keep un-decremented behind a retiring takeover */
-                continue;
-            }
-            if (s_sched[i].frames_remaining == 0) {
-                if (!apply_pad_op(&s_sched[i].pad)) {
-                    deferred |= bit;
-                    s_sched[out++] = s_sched[i];
-                } else if (s_sched[i].pad.op == PAD_OP_DISCONNECT) {
-                    retired |= bit;
-                }
-                continue;
-            }
+        const uint32_t bit = s_sched[i].is_pad ? 1U << s_sched[i].pad.slot : 0U;
+        if ((deferred & bit) != 0U) {
+            s_sched[out++] = s_sched[i]; /* takeover waits without consuming hold time */
+            continue;
+        }
+#endif
+        if (s_sched[i].frames_remaining != 0) {
             s_sched[i].frames_remaining--;
             s_sched[out++] = s_sched[i];
             continue;
         }
-#endif
-        if (s_sched[i].frames_remaining == 0) {
-            nt_input_inject(s_sched[i].ev); /* due: release, do NOT carry forward. */
+#if NT_INPUT_MAX_GAMEPADS
+        if (s_sched[i].is_pad) {
+            if (!apply_pad_op(&s_sched[i].pad)) {
+                deferred |= bit;
+                s_sched[out++] = s_sched[i];
+            } else if (s_sched[i].pad.op == PAD_OP_DISCONNECT) {
+                retired |= bit;
+            }
             continue;
         }
-        s_sched[i].frames_remaining--;
-        s_sched[out++] = s_sched[i]; /* survivor: decrement + compact down. */
+#endif
+        nt_input_inject(s_sched[i].ev);
     }
     s_sched_count = out;
 #if NT_INPUT_MAX_GAMEPADS

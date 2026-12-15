@@ -65,7 +65,7 @@ button let go in the meantime, and never a press. A device that the adapter firs
 the return is a new connection, so a button held on it reads pressed; a blur and refocus inside
 one frame publish the blur's `released` together with the baseline's `down`.
 
-A virtual (bot) gamepad feeds the same normalized `nt_gamepad_report_t` through the core injection
+With DevAPI and its input group enabled, a virtual (bot) gamepad feeds the same normalized `nt_gamepad_report_t` through the core injection
 path (`nt_input_gamepad_bot_*` in `engine/input/nt_input_feed.h`), so the game sees identical
 published `g_nt_input.gamepads[]` state. Physical reports and focus loss never overwrite a
 bot-owned slot; hardware arriving while a bot holds a slot takes another free slot (or overflows

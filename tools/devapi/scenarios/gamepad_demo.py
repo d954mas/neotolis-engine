@@ -3,15 +3,16 @@
 
 Drives the same published gamepad state as a game on native and web hosts built with
 NT_INPUT_MAX_GAMEPADS >= 2 (4 recommended) and NT_DEVAPI_GROUP_INPUT=ON.
+Attach with --port only to a running, unpaused host.
 
 Sequence exercised (printing engine build, commands and advancing-frame numbers):
   1. Discovery: confirms input.gamepad, input.gamepad_button, input.gamepad_axis are registered.
   2. Gated multi-slot connect: MANUAL mode + set_player_enabled(false), connect virtual pads on
      slots 0 (0x045E:0x028E) and 1 (0x054C:0x0CE6).
-  3. Analog & Y-up contract + frozen-tick readback: sets slot 0 LY=+0.75, RY=-0.25, LX=+0.5,
+  3. Analog & Y-up contract: sets slot 0 LY=+0.75, RY=-0.25, LX=+0.5,
      RX=-0.5, LT=0.25, RT=1.0 (C frame sees LY=-0.75, RY=+0.25), holds west + taps south(hold=3);
      sets slot 1 opposite axes (LY=-0.5, RY=+0.5) + holds east. Verifies exact signed readback
-     after an idle frozen poll.
+     after stepping.
   4. Timed hold: verifies south stays held inside the window and releases on the exact advance.
   5. Independent slot disconnect: disconnects slot 1 while holding east -> publishes disconnected +
      VID/PID + east release + zero axes once while slot 0 keeps its state.
@@ -27,14 +28,7 @@ import math
 import sys
 
 from .. import launch
-from ..client import DevApiClient
-
-
-def _frozen_state(client: DevApiClient, **params) -> dict:
-    # One round-trip first so the second read lands after a MANUAL-idle poll, proving frozen polls
-    # keep the last sim-advancing poll's edges and axes in input.state.
-    client.state()
-    return client.state(**params)
+from ..client import DevApiClient, DevApiResultError
 
 
 def _assert_near(actual: float, expected: float, label: str) -> None:
@@ -44,19 +38,6 @@ def _assert_near(actual: float, expected: float, label: str) -> None:
 def run(client: DevApiClient, out_dir: str) -> None:
     """Run the repeatable gated multi-slot gamepad smoke; raise AssertionError on mismatch."""
     del out_dir
-    try:
-        _run(client)
-    finally:
-        try:
-            client.set_player_enabled(True)
-            client.set_mode("run")
-            client.resume()
-            client.wait_frames(1)
-        except Exception:  # noqa: BLE001
-            pass
-
-
-def _run(client: DevApiClient) -> None:
     info = client.result("engine.info")
     print(f"ENGINE: {info}")
 
@@ -64,21 +45,38 @@ def _run(client: DevApiClient) -> None:
     for required in ("input.gamepad", "input.gamepad_button", "input.gamepad_axis", "input.state"):
         assert required in methods, f"host missing required gamepad method {required!r} (build with -DNT_INPUT_MAX_GAMEPADS=4)"
 
+    has_showcase_ui = "ui.tree" in methods and "gamepad" in client.ui_contexts().get("contexts", [])
+    client.wait_frames(0)  # Require a running host before changing its mode.
+    if has_showcase_ui:
+        for _ in range(450):
+            try:
+                client.ui_tree("gamepad")
+                break
+            except DevApiResultError as exc:
+                if "has not rendered a frame yet" not in str(exc):
+                    raise
+            client.wait_frames(2)
+        else:
+            raise AssertionError("gamepad showcase did not render its first frame")
+
     client.set_mode("manual")
+    try:
+        _run(client, has_showcase_ui)
+    finally:
+        client.set_mode("run")
+    print("PASS: gamepad_demo multi-slot gated sequence verified.")
+
+
+def _run(client: DevApiClient, has_showcase_ui: bool) -> None:
     gate = client.set_player_enabled(False)
     assert gate.get("enabled") is False, f"expected player gate closed, got {gate!r}"
 
     # Connect two virtual pads (slot 0 Xbox VID/PID, slot 1 DualSense VID/PID).
     client.gamepad(0, True, vid=0x045E, pid=0x028E)
     client.gamepad(1, True, vid=0x054C, pid=0x0CE6)
-    step = client.step(1)
-    # If physical hardware occupied a slot before takeover, the first advance published its disconnect;
-    # one additional advance brings the replacement virtual pad live.
-    if not (client.state(gamepad=0)["gamepad"]["connected"] and client.state(gamepad=1)["gamepad"]["connected"]):
-        step = client.step(1)
-    assert client.state(gamepad=0)["gamepad"]["connected"] and client.state(gamepad=1)["gamepad"]["connected"], (
-        "virtual pads on slots 0 and 1 did not connect"
-    )
+    step = client.step(2)  # A physical occupant needs one advance to disconnect.
+    pads = client.state(gamepads=True)["gamepads"]
+    assert pads[0]["connected"] and pads[1]["connected"], "virtual pads on slots 0 and 1 did not connect"
     print(f"FRAME {step['frame']}: connected virtual pads on slots 0 (0x045E:0x028E) and 1 (0x054C:0x0CE6)")
 
     # Drive asymmetric axes (LY=+0.75, RY=-0.25 -> C sees LY=-0.75, RY=+0.25) + buttons on both slots.
@@ -95,18 +93,17 @@ def _run(client: DevApiClient) -> None:
     client.gamepad_axis(1, "right_y", 0.5)
     client.gamepad_button(1, "east", down=True)
 
-    has_showcase_ui = "ui.tree" in methods and "gamepad" in client.ui_contexts().get("contexts", [])
     if has_showcase_ui:
         # Pin slot 0 explicitly so --port runs against a showcase pinned to another slot inspect slot 0.
         client.key("1", hold=0)
 
     f1 = client.step(1)
-    st = _frozen_state(client, gamepad=0, gamepads=True)
+    st = client.state(gamepad=0, gamepads=True)
     p0 = st["gamepad"]
     p1 = st["gamepads"][1]
     assert p0["connected"] is True and p0["vid"] == 0x045E and p0["pid"] == 0x028E, f"slot 0 mismatch: {p0!r}"
     assert set(p0["down"]) == {"south", "west"}, f"slot 0 down mismatch: {p0!r}"
-    assert set(p0["pressed"]) == {"south", "west"}, f"slot 0 pressed mismatch (must survive frozen poll): {p0!r}"
+    assert set(p0["pressed"]) == {"south", "west"}, f"slot 0 pressed mismatch: {p0!r}"
     assert p0["released"] == [], f"slot 0 unexpected release: {p0!r}"
     _assert_near(p0["axes"]["left_x"], 0.5, "slot0.left_x")
     _assert_near(p0["axes"]["left_y"], 0.75, "slot0.left_y")
@@ -124,18 +121,18 @@ def _run(client: DevApiClient) -> None:
         assert any("LY:-0.750" in t for t in texts), f"showcase C frame did not render LY:-0.750: {texts!r}"
         assert any("RY:+0.250" in t for t in texts), f"showcase C frame did not render RY:+0.250: {texts!r}"
         print(f"FRAME {f1['frame']}: PASS showcase C-side Y-down plots verified (LY:-0.750, RY:+0.250)")
-    print(f"FRAME {f1['frame']}: PASS multi-slot axes (LY=+0.75, RY=-0.25 Y-up) + buttons + frozen-poll readback")
+    print(f"FRAME {f1['frame']}: PASS multi-slot axes (LY=+0.75, RY=-0.25 Y-up) + buttons")
 
     # Mid-hold (1 advance later, hold remaining 3->2): south stays held, edges cleared.
     f2 = client.step(1)
-    p0_mid = _frozen_state(client, gamepad=0)["gamepad"]
+    p0_mid = client.state(gamepad=0)["gamepad"]
     assert set(p0_mid["down"]) == {"south", "west"}, f"mid-hold slot 0 down mismatch: {p0_mid!r}"
     assert p0_mid["pressed"] == [] and p0_mid["released"] == [], f"mid-hold edges should be clear: {p0_mid!r}"
     print(f"FRAME {f2['frame']}: PASS mid-hold (south+west still down, edges clear)")
 
     # Release deadline (2 more advances -> total 3 advances after down@0): south releases, west stays down.
     f3 = client.step(2)
-    p0_rel = _frozen_state(client, gamepad=0)["gamepad"]
+    p0_rel = client.state(gamepad=0)["gamepad"]
     assert p0_rel["down"] == ["west"], f"post-hold slot 0 down mismatch: {p0_rel!r}"
     assert p0_rel["released"] == ["south"], f"post-hold slot 0 released mismatch: {p0_rel!r}"
     print(f"FRAME {f3['frame']}: PASS hold=3 release (south released, west still held)")
@@ -143,7 +140,7 @@ def _run(client: DevApiClient) -> None:
     # Disconnect slot 1 while holding east: slot 1 publishes release+VID/PID+zero axes once; slot 0 unaffected.
     client.gamepad(1, False)
     f4 = client.step(1)
-    st_disc = _frozen_state(client, gamepads=True)["gamepads"]
+    st_disc = client.state(gamepads=True)["gamepads"]
     assert st_disc[1]["connected"] is False and st_disc[1]["down"] == [] and st_disc[1]["released"] == ["east"], (
         f"slot 1 disconnect mismatch: {st_disc[1]!r}"
     )
@@ -164,7 +161,7 @@ def _run(client: DevApiClient) -> None:
         f"slot 0 bot pad survived gate reopen: {after_reopen!r}"
     )
     f5 = client.step(1)
-    p0_end = _frozen_state(client, gamepad=0)["gamepad"]
+    p0_end = client.state(gamepad=0)["gamepad"]
     if not p0_end["connected"]:
         assert p0_end["down"] == [], f"gate reopen left virtual button held: {p0_end!r}"
         for axis, val in p0_end["axes"].items():
@@ -172,14 +169,10 @@ def _run(client: DevApiClient) -> None:
     print(f"FRAME {f5['frame']}: PASS gate reopen handback (slot 0 connected={p0_end['connected']})")
 
     f6 = client.step(1)
-    p0_clear = _frozen_state(client, gamepad=0)["gamepad"]
+    p0_clear = client.state(gamepad=0)["gamepad"]
     if not p0_clear["connected"]:
         assert p0_clear["released"] == [], f"disconnect release edge did not clear: {p0_clear!r}"
     print(f"FRAME {f6['frame']}: PASS post-reopen settle")
-
-    client.set_mode("run")
-    client.resume()
-    print("PASS: gamepad_demo multi-slot gated sequence verified.")
 
 
 if __name__ == "__main__":

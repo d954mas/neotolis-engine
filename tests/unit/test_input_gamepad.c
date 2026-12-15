@@ -170,6 +170,7 @@ static void test_gate_freezes_and_reopen_baselines(void) {
     TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].pressed);
 }
 
+#if NT_INPUT_BOT_GAMEPADS
 static void test_bot_open_gate_and_blur(void) {
     const nt_gamepad_t *pads = g_nt_input.gamepads;
     nt_input_gamepad_feed(1, 0x054C, 1, &held);
@@ -178,11 +179,11 @@ static void test_bot_open_gate_and_blur(void) {
        free slot succeeds and ignores blur. */
     TEST_ASSERT_FALSE(nt_input_gamepad_bot_reserve(0));
     nt_input_gamepad_bot_disconnect(0);
-    TEST_ASSERT_TRUE(pads[0].connected);
     TEST_ASSERT_TRUE(nt_input_gamepad_bot_reserve(1));
     TEST_ASSERT_FALSE(nt_input_gamepad_bot_reserve(1)); /* already reserved */
     TEST_ASSERT_TRUE(nt_input_gamepad_bot_feed(1, 0x1234, 0x5678, &held));
     nt_input_poll();
+    TEST_ASSERT_TRUE(pads[0].connected);
     nt_input_gamepad_focus(false);
     nt_input_poll();
     TEST_ASSERT_TRUE(pads[1].connected);
@@ -227,6 +228,7 @@ static void test_bot_takeover_and_reopen(void) {
     TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].down);
     TEST_ASSERT_EQUAL_UINT16(0, pads[0].pressed | pads[0].released);
 }
+#endif
 
 int main(void) {
     UNITY_BEGIN();
@@ -235,7 +237,9 @@ int main(void) {
     RUN_TEST(test_neutral_removal_publishes_once);
     RUN_TEST(test_focus_loss_releases_and_return_baselines);
     RUN_TEST(test_gate_freezes_and_reopen_baselines);
+#if NT_INPUT_BOT_GAMEPADS
     RUN_TEST(test_bot_open_gate_and_blur);
     RUN_TEST(test_bot_takeover_and_reopen);
+#endif
     return UNITY_END();
 }
