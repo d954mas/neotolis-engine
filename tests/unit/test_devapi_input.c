@@ -2,6 +2,7 @@
    nt_devapi_update() (releases due entries only on a real sim-advance), then nt_input_poll(). */
 
 /* System headers before Unity to avoid noreturn / __declspec conflict on MSVC */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -854,6 +855,544 @@ static void test_input_describe(void) {
     cJSON_Delete(root);
 }
 
+#if !NT_INPUT_MAX_GAMEPADS
+static void test_gamepad_commands_absent_when_disabled(void) {
+    static const char *const k_disabled_methods[3] = {"input.gamepad", "input.gamepad_button", "input.gamepad_axis"};
+    for (unsigned i = 0; i < 3U; ++i) {
+        TEST_ASSERT_FALSE(endpoints_has_method_with_shapes(k_disabled_methods[i]));
+        char req[128];
+        (void)snprintf(req, sizeof(req), "{\"method\":\"%s\",\"params\":{\"slot\":0}}", k_disabled_methods[i]);
+        cJSON *root = cJSON_Parse(nt_devapi_submit(req));
+        TEST_ASSERT_NOT_NULL(root);
+        TEST_ASSERT_TRUE(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(root, "ok")));
+        cJSON *err = cJSON_GetObjectItemCaseSensitive(root, "error");
+        TEST_ASSERT_EQUAL_STRING("unknown_method", cJSON_GetObjectItemCaseSensitive(err, "code")->valuestring);
+        cJSON_Delete(root);
+    }
+    cJSON *desc = parse_ok(nt_devapi_submit("{\"method\":\"command.describe\",\"params\":{\"method\":\"input.state\"}}"));
+    const cJSON *res = cJSON_GetObjectItemCaseSensitive(desc, "result");
+    TEST_ASSERT_NULL(strstr(cJSON_GetObjectItemCaseSensitive(res, "params_shape")->valuestring, "gamepad"));
+    TEST_ASSERT_NULL(strstr(cJSON_GetObjectItemCaseSensitive(res, "result_shape")->valuestring, "gamepad"));
+    cJSON_Delete(desc);
+}
+#else
+
+static bool json_array_has_string(const cJSON *arr, const char *needle) {
+    if (!cJSON_IsArray(arr)) {
+        return false;
+    }
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, arr) {
+        if (cJSON_IsString(item) && item->valuestring != NULL && strcmp(item->valuestring, needle) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void assert_axis_near(const cJSON *axes, const char *name, float expected) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(axes, name);
+    TEST_ASSERT_TRUE(cJSON_IsNumber(v));
+    const float got = (float)v->valuedouble;
+    TEST_ASSERT_TRUE(got >= expected - 0.0001F && got <= expected + 0.0001F);
+}
+
+static void test_gamepad_commands_register(void) {
+    TEST_ASSERT_TRUE(endpoints_has_method_with_shapes("input.gamepad"));
+    TEST_ASSERT_TRUE(endpoints_has_method_with_shapes("input.gamepad_button"));
+    TEST_ASSERT_TRUE(endpoints_has_method_with_shapes("input.gamepad_axis"));
+}
+
+/* Connect, press/release (incl. omitted down, explicit down:false, hold:0, all 14 buttons), timed
+   hold, analog bounds & both Y directions (incl. -0.0 canonicalization), readback, frozen ticks,
+   and disconnect while holding a button. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void test_gamepad_connect_buttons_axes_readback_and_disconnect(void) {
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true,\"vid\":1356,\"pid\":3302}}")));
+    tick_no_advance(); /* frozen tick: scheduled connect must not fire yet */
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
+
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(1356, g_nt_input.gamepads[0].vid);
+    TEST_ASSERT_EQUAL_UINT16(3302, g_nt_input.gamepads[0].pid);
+
+    /* Timed hold (hold:2 -> down@0, up@2), omitted down (default true), hold:0 same-frame tap,
+       and asymmetric axes (both Y directions + triggers). */
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"hold\":2}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"west\"}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"north\",\"hold\":0}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":0.5}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_y\",\"value\":0.75}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"right_x\",\"value\":-0.5}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"right_y\",\"value\":-0.25}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_trigger\",\"value\":0.25}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"right_trigger\",\"value\":1.0}}")));
+
+    tick_no_advance(); /* frozen tick releases nothing */
+    TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].down);
+
+    advance(); /* down@0 applies; hold countdown 2->1; hold:0 produces pressed+released+!down */
+    const nt_gamepad_t *pad = &g_nt_input.gamepads[0];
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH) | NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_WEST), pad->down);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH) | NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_WEST) | NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_NORTH), pad->pressed);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_NORTH), pad->released);
+    /* C frame is Y-down: LY=+0.75 -> -0.75, RY=-0.25 -> +0.25. */
+    TEST_ASSERT_TRUE(pad->axes[NT_GAMEPAD_LEFT_X] >= 0.4999F && pad->axes[NT_GAMEPAD_LEFT_X] <= 0.5001F);
+    TEST_ASSERT_TRUE(pad->axes[NT_GAMEPAD_LEFT_Y] >= -0.7501F && pad->axes[NT_GAMEPAD_LEFT_Y] <= -0.7499F);
+    TEST_ASSERT_TRUE(pad->axes[NT_GAMEPAD_RIGHT_X] >= -0.5001F && pad->axes[NT_GAMEPAD_RIGHT_X] <= -0.4999F);
+    TEST_ASSERT_TRUE(pad->axes[NT_GAMEPAD_RIGHT_Y] >= 0.2499F && pad->axes[NT_GAMEPAD_RIGHT_Y] <= 0.2501F);
+    TEST_ASSERT_TRUE(pad->axes[NT_GAMEPAD_LEFT_TRIGGER] >= 0.2499F && pad->axes[NT_GAMEPAD_LEFT_TRIGGER] <= 0.2501F);
+    TEST_ASSERT_TRUE(pad->axes[NT_GAMEPAD_RIGHT_TRIGGER] >= 0.9999F && pad->axes[NT_GAMEPAD_RIGHT_TRIGGER] <= 1.0001F);
+
+    /* Frozen ticks after the advance clear g_nt_input edges, while input.state keeps last advancing poll. */
+    tick_no_advance();
+    TEST_ASSERT_EQUAL_UINT16(0, pad->pressed | pad->released);
+
+    cJSON *st = state_result("{\"method\":\"input.state\",\"params\":{\"gamepad\":0}}");
+    const cJSON *gp = cJSON_GetObjectItemCaseSensitive(st, "gamepad");
+    TEST_ASSERT_NOT_NULL(gp);
+    assert_bool_field(gp, "connected", true);
+    TEST_ASSERT_EQUAL_INT(1356, cJSON_GetObjectItemCaseSensitive(gp, "vid")->valueint);
+    TEST_ASSERT_EQUAL_INT(3302, cJSON_GetObjectItemCaseSensitive(gp, "pid")->valueint);
+    TEST_ASSERT_EQUAL_INT(2, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(gp, "down")));
+    TEST_ASSERT_EQUAL_INT(3, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(gp, "pressed")));
+    TEST_ASSERT_EQUAL_INT(1, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(gp, "released")));
+    TEST_ASSERT_TRUE(json_array_has_string(cJSON_GetObjectItemCaseSensitive(gp, "down"), "south"));
+    TEST_ASSERT_TRUE(json_array_has_string(cJSON_GetObjectItemCaseSensitive(gp, "down"), "west"));
+    TEST_ASSERT_TRUE(json_array_has_string(cJSON_GetObjectItemCaseSensitive(gp, "pressed"), "south"));
+    TEST_ASSERT_TRUE(json_array_has_string(cJSON_GetObjectItemCaseSensitive(gp, "pressed"), "west"));
+    TEST_ASSERT_TRUE(json_array_has_string(cJSON_GetObjectItemCaseSensitive(gp, "pressed"), "north"));
+    TEST_ASSERT_TRUE(json_array_has_string(cJSON_GetObjectItemCaseSensitive(gp, "released"), "north"));
+    const cJSON *axes = cJSON_GetObjectItemCaseSensitive(gp, "axes");
+    assert_axis_near(axes, "left_x", 0.5F);
+    assert_axis_near(axes, "left_y", 0.75F);
+    assert_axis_near(axes, "right_x", -0.5F);
+    assert_axis_near(axes, "right_y", -0.25F);
+    assert_axis_near(axes, "left_trigger", 0.25F);
+    assert_axis_near(axes, "right_trigger", 1.0F);
+    cJSON_Delete(st);
+
+    /* Test opposite Y signs, endpoints (-1/+1/0), -0.0 canonicalization, and explicit down:false. */
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_y\",\"value\":-1.0}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"right_y\",\"value\":1.0}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_trigger\",\"value\":0.0}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":-0.0}}")));
+    advance(); /* hold 1->0: south still down */
+    TEST_ASSERT_TRUE((pad->down & NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH)) != 0);
+    TEST_ASSERT_TRUE(pad->axes[NT_GAMEPAD_LEFT_Y] >= 0.9999F && pad->axes[NT_GAMEPAD_LEFT_Y] <= 1.0001F);
+    TEST_ASSERT_TRUE(pad->axes[NT_GAMEPAD_RIGHT_Y] >= -1.0001F && pad->axes[NT_GAMEPAD_RIGHT_Y] <= -0.9999F);
+    TEST_ASSERT_TRUE(pad->axes[NT_GAMEPAD_LEFT_TRIGGER] >= -0.0001F && pad->axes[NT_GAMEPAD_LEFT_TRIGGER] <= 0.0001F);
+    TEST_ASSERT_FALSE(signbit(pad->axes[NT_GAMEPAD_LEFT_X]));
+
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_y\",\"value\":0.0}}")));
+    advance(); /* hold==0: south releases; west remains held; left_y == +0.0 */
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_WEST), pad->down);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pad->released);
+    TEST_ASSERT_FALSE(signbit(pad->axes[NT_GAMEPAD_LEFT_Y]));
+
+    /* Explicit release with down:false, then verify all 14 button names map to their enum bit. */
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"west\",\"down\":false}}")));
+    advance();
+    TEST_ASSERT_EQUAL_UINT16(0, pad->down);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_WEST), pad->released);
+
+    static const char *const k_all_buttons[NT_GAMEPAD_BUTTON_COUNT] = {
+        "south", "east", "west", "north", "left_shoulder", "right_shoulder", "back", "start", "left_stick", "right_stick", "dpad_up", "dpad_down", "dpad_left", "dpad_right",
+    };
+    for (unsigned b = 0; b < NT_GAMEPAD_BUTTON_COUNT; ++b) {
+        char req[128];
+        (void)snprintf(req, sizeof(req), "{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"%s\",\"down\":true}}", k_all_buttons[b]);
+        cJSON_Delete(parse_ok(nt_devapi_submit(req)));
+    }
+    advance();
+    TEST_ASSERT_EQUAL_UINT16((uint16_t)((1U << NT_GAMEPAD_BUTTON_COUNT) - 1U), pad->down);
+
+    /* Disconnect while holding all buttons: publishes disconnected + all releases + VID/PID + zero axes once. */
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false}}")));
+    advance();
+    TEST_ASSERT_FALSE(pad->connected);
+    TEST_ASSERT_EQUAL_UINT16(0, pad->down);
+    TEST_ASSERT_EQUAL_UINT16((uint16_t)((1U << NT_GAMEPAD_BUTTON_COUNT) - 1U), pad->released);
+    TEST_ASSERT_EQUAL_UINT16(1356, pad->vid);
+    TEST_ASSERT_EQUAL_UINT16(3302, pad->pid);
+    const float zero[NT_GAMEPAD_AXIS_COUNT] = {0};
+    TEST_ASSERT_EQUAL_MEMORY(zero, pad->axes, sizeof(zero));
+
+    st = state_result("{\"method\":\"input.state\",\"params\":{\"gamepad\":0,\"gamepads\":true}}");
+    gp = cJSON_GetObjectItemCaseSensitive(st, "gamepad");
+    assert_bool_field(gp, "connected", false);
+    TEST_ASSERT_EQUAL_INT(1356, cJSON_GetObjectItemCaseSensitive(gp, "vid")->valueint);
+    TEST_ASSERT_EQUAL_INT(3302, cJSON_GetObjectItemCaseSensitive(gp, "pid")->valueint);
+    TEST_ASSERT_EQUAL_INT(NT_GAMEPAD_BUTTON_COUNT, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(gp, "released")));
+    assert_axis_near(cJSON_GetObjectItemCaseSensitive(gp, "axes"), "right_y", 0.0F);
+    const cJSON *gps = cJSON_GetObjectItemCaseSensitive(st, "gamepads");
+    TEST_ASSERT_TRUE(cJSON_IsArray(gps));
+    TEST_ASSERT_EQUAL_INT(NT_INPUT_MAX_GAMEPADS, cJSON_GetArraySize(gps));
+    assert_bool_field(cJSON_GetArrayItem(gps, 0), "connected", false);
+    cJSON_Delete(st);
+
+    advance(); /* next poll clears the disconnect release and VID/PID */
+    TEST_ASSERT_FALSE(pad->connected);
+    TEST_ASSERT_EQUAL_UINT16(0, pad->released | pad->vid | pad->pid);
+}
+
+/* Invalid slot, control name, axis value, or command shape returns bad_params without mutation. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void test_gamepad_bad_params_no_mutation(void) {
+    char req[128];
+    /* Invalid slots (including exact upper bound NT_INPUT_MAX_GAMEPADS) and shapes before connect. */
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":-1,\"connected\":true}}"));
+    (void)snprintf(req, sizeof(req), "{\"method\":\"input.gamepad\",\"params\":{\"slot\":%u,\"connected\":true}}", (unsigned)NT_INPUT_MAX_GAMEPADS);
+    assert_bad_params(nt_devapi_submit(req));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0.5,\"connected\":true}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":1}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true,\"vid\":70000}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true,\"pid\":70000}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\"}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":0.5}}"));
+    (void)snprintf(req, sizeof(req), "{\"method\":\"input.state\",\"params\":{\"gamepad\":%u}}", (unsigned)NT_INPUT_MAX_GAMEPADS);
+    assert_bad_params(nt_devapi_submit(req));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.state\",\"params\":{\"gamepads\":1}}"));
+
+    /* Schedule overflow on connect must NOT reserve the slot. */
+    fill_schedule_leaving(0U);
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}"));
+    TEST_ASSERT_FALSE(nt_input_gamepad_bot_is_owned(0));
+    advance(); /* clear schedule */
+
+    /* Connect slot 0 with NON-ZERO state so any unwanted mutation on rejected commands is visible. */
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true,\"vid\":1,\"pid\":2}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"west\",\"down\":true}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":0.5}}")));
+    advance();
+
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false,\"vid\":1}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":-1,\"button\":\"south\"}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"nope\"}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"down\":true,\"hold\":2}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"hold\":-1}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"hold\":65536}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"hold\":1.5}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"down\":1}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":-1,\"axis\":\"left_x\",\"value\":0.5}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"bad_axis\",\"value\":0.5}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":1.01}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_y\",\"value\":-1.01}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":1e309}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":1e300}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_trigger\",\"value\":-0.01}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"right_trigger\",\"value\":1.01}}"));
+
+    /* Preflight overflow on button/axis/disconnect leaves non-zero pad state intact. */
+    expect_overflow(0U, "{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\"}}");
+    expect_overflow(1U, "{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"hold\":2}}");
+    expect_overflow(0U, "{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":0.25}}");
+    expect_overflow(0U, "{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false}}");
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(1, g_nt_input.gamepads[0].vid);
+    TEST_ASSERT_EQUAL_UINT16(2, g_nt_input.gamepads[0].pid);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_WEST), g_nt_input.gamepads[0].down);
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].axes[NT_GAMEPAD_LEFT_X] >= 0.4999F && g_nt_input.gamepads[0].axes[NT_GAMEPAD_LEFT_X] <= 0.5001F);
+
+    /* Double-disconnect queued before advance rejects the second without mutation. */
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false}}")));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false}}"));
+    advance();
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
+}
+
+/* Disconnect/reconnect cannot deliver a previous bot's scheduled release to a replacement pad. */
+static void test_gamepad_disconnect_reconnect_drops_old_release(void) {
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"hold\":6}}")));
+    advance();
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[0].down);
+
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false}}")));
+    advance(); /* publishes disconnect and drops the old up@6 */
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
+
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"down\":true}}")));
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[0].down);
+
+    for (int i = 0; i < 10; ++i) {
+        advance();
+        TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[0].down);
+        TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].released);
+    }
+}
+
+/* Physical reports and focus loss (blur) cannot overwrite a bot-owned slot, both gated and open. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void test_gamepad_bot_immune_to_physical_and_blur(void) {
+    /* Open-gate blur actually runs gamepad_rebaseline(): bot slot must remain untouched. */
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true,\"vid\":11,\"pid\":22}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"down\":true}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_y\",\"value\":0.75}}")));
+    advance();
+    nt_input_gamepad_focus(false);
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[0].down);
+    TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].released);
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].axes[NT_GAMEPAD_LEFT_Y] >= -0.7501F && g_nt_input.gamepads[0].axes[NT_GAMEPAD_LEFT_Y] <= -0.7499F);
+    nt_input_gamepad_focus(true);
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false}}")));
+    advance();
+
+    /* Closed-gate physical takeover with non-zero VID/PID + physical reports + blur. */
+    const nt_gamepad_report_t phys = {.axes = {0.9F, 0.9F, 0.0F, 0.0F, 1.0F, 0.0F}, .down = NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_EAST)};
+    nt_input_gamepad_feed(1, 0x045E, 0x028E, &phys);
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.set_player_enabled\",\"params\":{\"enabled\":false}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true,\"vid\":1356,\"pid\":3302}}")));
+    advance(); /* publishes physical disconnect */
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(0x045E, g_nt_input.gamepads[0].vid);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_EAST), g_nt_input.gamepads[0].released);
+
+    /* Button scheduled one advance after takeover connect must not assert or lose state. */
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"down\":true}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_y\",\"value\":0.75}}")));
+    nt_input_gamepad_feed(1, 0x045E, 0x028E, &phys);
+    nt_input_gamepad_focus(false);
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(1356, g_nt_input.gamepads[0].vid);
+    TEST_ASSERT_EQUAL_UINT16(3302, g_nt_input.gamepads[0].pid);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[0].down);
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].axes[NT_GAMEPAD_LEFT_Y] >= -0.7501F && g_nt_input.gamepads[0].axes[NT_GAMEPAD_LEFT_Y] <= -0.7499F);
+
+    /* Repeated physical feed + focus flip still cannot alter bot input. */
+    nt_input_gamepad_feed(1, 0x045E, 0x028E, &phys);
+    nt_input_gamepad_focus(true);
+    nt_input_gamepad_focus(false);
+    advance();
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[0].down);
+    TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].released);
+}
+
+/* Takeover connect with hold:1 and hold:0 queued in the same batch across an intervening frozen
+   tick: frozen ticks must not consume bot edges, hold:1 stays 1 frame, and hold:0 keeps both edges. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void test_gamepad_takeover_plus_batch_holds_across_frozen_tick(void) {
+    const nt_gamepad_report_t phys = {.down = NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_NORTH)};
+    nt_input_gamepad_feed(1, 0x054C, 1, &phys);
+    advance();
+
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.set_player_enabled\",\"params\":{\"enabled\":false}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true,\"vid\":42,\"pid\":43}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"hold\":1}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"west\",\"hold\":0}}")));
+    advance(); /* publishes physical disconnect; bot ops remain deferred in scheduler */
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_NORTH), g_nt_input.gamepads[0].released);
+
+    /* Intervening MANUAL-idle frozen tick must NOT promote the bot or consume pressed edges. */
+    tick_no_advance();
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
+
+    advance(); /* bot connects live + south down@0 + west hold:0 (pressed+released) */
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(42, g_nt_input.gamepads[0].vid);
+    TEST_ASSERT_EQUAL_UINT16(43, g_nt_input.gamepads[0].pid);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[0].down);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH) | NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_WEST), g_nt_input.gamepads[0].pressed);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_WEST), g_nt_input.gamepads[0].released);
+
+    advance(); /* south up@1 releases cleanly one advance later */
+    TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].down);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[0].released);
+}
+
+/* Open gate: reject bot connect to physical slot; hardware avoids bot-occupied slot & admits once
+   space opens; connect targeting a retiring slot returns bad_params and succeeds after poll;
+   open->open set_player_enabled(true) keeps bot alive while client reset revokes it. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void test_gamepad_open_gate_arbitration_and_retiring_retry(void) {
+    const nt_gamepad_report_t idle = {0};
+    nt_input_gamepad_feed(1, 0x045E, 1, &idle);
+    advance();
+    /* Gate open: physical pad owns slot 0 -> bot connect rejected without mutation. */
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}"));
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(0x045E, g_nt_input.gamepads[0].vid);
+
+    /* Unplug physical pad 1 -> slot 0 is retiring before next poll -> bot connect rejected, retries ok. */
+    nt_input_gamepad_remove(1);
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}"));
+    nt_input_poll(); /* publishes slot 0 disconnect and clears retiring */
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"south\",\"down\":true}}")));
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+
+    /* Redundant set_player_enabled(true) on an already-open gate keeps open-gate virtual pad live. */
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.set_player_enabled\",\"params\":{\"enabled\":true}}")));
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[0].down);
+
+#if NT_INPUT_MAX_GAMEPADS >= 2
+    /* Hardware arriving while bot owns slot 0 takes a free slot (slot 1) instead of overwriting 0. */
+    nt_input_gamepad_feed(2, 0x054C, 2, &idle);
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].vid);
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[1].connected);
+    TEST_ASSERT_EQUAL_UINT16(0x054C, g_nt_input.gamepads[1].vid);
+#endif
+
+#if NT_INPUT_MAX_GAMEPADS >= 4
+    /* Fill remaining slots with hardware, overflow one more, then free bot slot 0 -> overflow admitted. */
+    nt_input_gamepad_feed(3, 0x054C, 3, &idle);
+    nt_input_gamepad_feed(4, 0x054C, 4, &idle);
+    nt_input_gamepad_feed(5, 0x1111, 5, &idle); /* overflow */
+    advance();
+    TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].vid);
+
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false}}")));
+    advance(); /* publishes bot disconnect on slot 0 */
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
+    nt_input_gamepad_feed(5, 0x1111, 5, &idle);
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(0x1111, g_nt_input.gamepads[0].vid);
+#else
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false}}")));
+    advance();
+#endif
+
+    /* Client loss while gate is OPEN still revokes open-gate virtual pads. */
+    nt_input_init();
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"east\",\"down\":true}}")));
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    nt_devapi_run_reset_hooks();
+    advance();
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_EAST), g_nt_input.gamepads[0].released);
+}
+
+#if NT_INPUT_MAX_GAMEPADS >= 2
+/* Full gated handback helper: two physical pads (P1 in slot 0 holding east, P2 in slot 1 holding
+   south); bot takes BOTH slots (proving unplug under live bot 0 AND original non-zero slot 1
+   restoration); bot 1 holds south with release@+10; P1 unplugs while gated; hand back via manual
+   gate reopen (preserving a concurrent key hold!) or client loss, optionally with frozen poll N. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void run_handback_scenario(bool client_loss, bool frozen_poll_n) {
+    const nt_gamepad_report_t p1_held = {.down = NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_EAST)};
+    const nt_gamepad_report_t p2_held = {.axes = {0.25F, -0.5F, 0.0F, 0.0F, 0.0F, 0.0F}, .down = NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH)};
+    nt_input_gamepad_feed(1, 0x045E, 1, &p1_held);
+    nt_input_gamepad_feed(2, 0x054C, 2, &p2_held);
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[1].connected);
+
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.set_player_enabled\",\"params\":{\"enabled\":false}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":1,\"connected\":true}}")));
+    advance(); /* Poll publishes P1 and P2 disconnects */
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[1].connected);
+    TEST_ASSERT_EQUAL_UINT16(0x054C, g_nt_input.gamepads[1].vid);
+
+    /* Hold south on bot 1 with release@+10, plus a key hold to verify mixed schedule compaction. */
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"A\",\"hold\":3}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":1,\"button\":\"south\",\"hold\":10}}")));
+    nt_input_gamepad_feed(1, 0x045E, 1, &p1_held);
+    nt_input_gamepad_feed(2, 0x054C, 2, &p2_held);
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[1].connected);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[1].down);
+    TEST_ASSERT_TRUE(nt_input_key_is_down(NT_KEY_A));
+
+    /* Unplug P1 underneath live bot 0: bot 0 stays connected while P1 is cleared. */
+    nt_input_gamepad_remove(1);
+    nt_input_gamepad_feed(2, 0x054C, 2, &p2_held);
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[1].connected);
+
+    /* Hand control back. */
+    if (client_loss) {
+        nt_devapi_run_reset_hooks();
+    } else {
+        cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.set_player_enabled\",\"params\":{\"enabled\":true}}")));
+    }
+
+    /* Publish N: physical feed for P2 arrives, but virtual disconnect/release publishes ONCE. */
+    nt_input_gamepad_feed(2, 0x054C, 2, &p2_held);
+    if (frozen_poll_n) {
+        tick_no_advance();
+    } else {
+        advance();
+    }
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[1].connected);
+    TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[1].down);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[1].released);
+
+    /* Check readback: frozen poll N keeps the last advancing frame (bot still connected), whereas
+       advancing poll N reports the virtual disconnect/release. */
+    cJSON *st = state_result("{\"method\":\"input.state\",\"params\":{\"gamepad\":1}}");
+    const cJSON *gp = cJSON_GetObjectItemCaseSensitive(st, "gamepad");
+    assert_bool_field(gp, "connected", frozen_poll_n);
+    if (!frozen_poll_n) {
+        TEST_ASSERT_TRUE(json_array_has_string(cJSON_GetObjectItemCaseSensitive(gp, "released"), "south"));
+    }
+    cJSON_Delete(st);
+
+    /* Publish N+1 (advancing): P2 restores to its ORIGINAL slot 1 (not free slot 0!) with baseline. */
+    nt_input_gamepad_feed(2, 0x054C, 2, &p2_held);
+    advance();
+    TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected); /* P1 unplugged while gated stays off */
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[1].connected);
+    TEST_ASSERT_EQUAL_UINT16(0x054C, g_nt_input.gamepads[1].vid);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[1].down);
+    TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[1].pressed | g_nt_input.gamepads[1].released);
+
+    st = state_result("{\"method\":\"input.state\",\"params\":{\"gamepad\":1}}");
+    gp = cJSON_GetObjectItemCaseSensitive(st, "gamepad");
+    assert_bool_field(gp, "connected", true);
+    TEST_ASSERT_EQUAL_INT(0x054C, cJSON_GetObjectItemCaseSensitive(gp, "vid")->valueint);
+    TEST_ASSERT_TRUE(json_array_has_string(cJSON_GetObjectItemCaseSensitive(gp, "down"), "south"));
+    TEST_ASSERT_EQUAL_INT(0, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(gp, "pressed")));
+    TEST_ASSERT_EQUAL_INT(0, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(gp, "released")));
+    assert_axis_near(cJSON_GetObjectItemCaseSensitive(gp, "axes"), "left_y", 0.5F);
+    cJSON_Delete(st);
+
+    /* Hold south on P2 through the old release deadline (+10 advances): no false release or press.
+       On manual reopen, the concurrent key A hold still releases; on client loss, key A stays held. */
+    for (int i = 0; i < 12; ++i) {
+        nt_input_gamepad_feed(2, 0x054C, 2, &p2_held);
+        advance();
+        TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
+        TEST_ASSERT_TRUE(g_nt_input.gamepads[1].connected);
+        TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), g_nt_input.gamepads[1].down);
+        TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[1].pressed | g_nt_input.gamepads[1].released);
+    }
+    TEST_ASSERT_EQUAL(client_loss, nt_input_key_is_down(NT_KEY_A));
+}
+
+static void test_gamepad_handback_manual_reopen(void) { run_handback_scenario(false, false); }
+static void test_gamepad_handback_client_loss(void) { run_handback_scenario(true, false); }
+static void test_gamepad_handback_client_loss_frozen_tick(void) { run_handback_scenario(true, true); }
+static void test_gamepad_handback_manual_reopen_frozen_tick(void) { run_handback_scenario(false, true); }
+#endif
+#endif
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_input_group_registers);
@@ -932,5 +1471,22 @@ int main(void) {
     RUN_TEST(test_input_state_copy_survives_client_reset);
     RUN_TEST(test_input_state_reregister_drops_old_copy);
     RUN_TEST(test_input_describe);
+#if !NT_INPUT_MAX_GAMEPADS
+    RUN_TEST(test_gamepad_commands_absent_when_disabled);
+#else
+    RUN_TEST(test_gamepad_commands_register);
+    RUN_TEST(test_gamepad_connect_buttons_axes_readback_and_disconnect);
+    RUN_TEST(test_gamepad_bad_params_no_mutation);
+    RUN_TEST(test_gamepad_disconnect_reconnect_drops_old_release);
+    RUN_TEST(test_gamepad_bot_immune_to_physical_and_blur);
+    RUN_TEST(test_gamepad_takeover_plus_batch_holds_across_frozen_tick);
+    RUN_TEST(test_gamepad_open_gate_arbitration_and_retiring_retry);
+#if NT_INPUT_MAX_GAMEPADS >= 2
+    RUN_TEST(test_gamepad_handback_manual_reopen);
+    RUN_TEST(test_gamepad_handback_client_loss);
+    RUN_TEST(test_gamepad_handback_client_loss_frozen_tick);
+    RUN_TEST(test_gamepad_handback_manual_reopen_frozen_tick);
+#endif
+#endif
     return UNITY_END();
 }

@@ -133,19 +133,53 @@ class DevApiClient:
         """Decode a UTF-8 string -> codepoints and enqueue them as typed text."""
         return self.result("input.text", {"text": s})
 
-    def state(self, key: Optional[str] = None, text: bool = False) -> Dict[str, Any]:
+    def gamepad(self, slot: int, connected: bool, vid: Optional[int] = None, pid: Optional[int] = None) -> Dict[str, Any]:
+        """Connect or disconnect a virtual (bot) gamepad on `slot`."""
+        params: Dict[str, Any] = {"slot": slot, "connected": connected}
+        if vid is not None:
+            params["vid"] = vid
+        if pid is not None:
+            params["pid"] = pid
+        return self.result("input.gamepad", params)
+
+    def gamepad_button(self, slot: int, button: str, down: Optional[bool] = None, hold: Optional[int] = None) -> Dict[str, Any]:
+        """Press/release a virtual gamepad button (down default true) OR tap with `hold` frames."""
+        params: Dict[str, Any] = {"slot": slot, "button": button}
+        if down is not None:
+            params["down"] = down
+        if hold is not None:
+            params["hold"] = hold
+        return self.result("input.gamepad_button", params)
+
+    def gamepad_axis(self, slot: int, axis: str, value: float) -> Dict[str, Any]:
+        """Set a named virtual gamepad axis (sticks [-1,1] Y-up; triggers [0,1])."""
+        return self.result("input.gamepad_axis", {"slot": slot, "axis": axis, "value": value})
+
+    def state(
+        self,
+        key: Optional[str] = None,
+        text: bool = False,
+        gamepad: Optional[int] = None,
+        gamepads: bool = False,
+    ) -> Dict[str, Any]:
         """IMMEDIATE read of input state — the observation hook.
 
         Returns the result dict (a READ, unlike the fire-and-forget wrappers above). With `key`,
         result carries {down,pressed,released} for that key, all from the last sim-advancing poll,
         so an inject shows only after a sim-advance (the drain-race). With `text=True`, result
         carries `codepoints` (a raw-codepoint number array): that poll's text the game left unread.
+        With `gamepad=slot` or `gamepads=True` (when NT_INPUT_MAX_GAMEPADS > 0), result carries
+        the last sim-advancing poll's gamepad slot state(s) with stick Y translated to Y-up.
         """
         params: Dict[str, Any] = {}
         if key is not None:
             params["key"] = key
         if text:
             params["text"] = True
+        if gamepad is not None:
+            params["gamepad"] = gamepad
+        if gamepads:
+            params["gamepads"] = True
         return self.result("input.state", params)
 
     # #endregion

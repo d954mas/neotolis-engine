@@ -170,6 +170,60 @@ static void test_gate_freezes_and_reopen_baselines(void) {
     TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].pressed);
 }
 
+static void test_bot_open_gate_and_blur(void) {
+    const nt_gamepad_t *pads = g_nt_input.gamepads;
+    nt_input_gamepad_feed(1, 0x054C, 1, &held);
+    nt_input_poll();
+    /* Gate open: cannot reserve physically occupied slot; free slot succeeds and ignores blur. */
+    TEST_ASSERT_FALSE(nt_input_gamepad_bot_reserve(0));
+    TEST_ASSERT_TRUE(nt_input_gamepad_bot_reserve(1));
+    TEST_ASSERT_TRUE(nt_input_gamepad_bot_is_owned(1));
+    TEST_ASSERT_TRUE(nt_input_gamepad_bot_feed(1, 0x1234, 0x5678, &held));
+    nt_input_poll();
+    nt_input_gamepad_focus(false);
+    nt_input_poll();
+    TEST_ASSERT_TRUE(pads[1].connected);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[1].down);
+    TEST_ASSERT_EQUAL_UINT16(0, pads[1].released);
+    nt_input_gamepad_focus(true);
+    nt_input_gamepad_bot_disconnect(1);
+    nt_input_poll();
+    TEST_ASSERT_FALSE(pads[1].connected);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[1].released);
+}
+
+static void test_bot_takeover_and_reopen(void) {
+    const nt_gamepad_t *pads = g_nt_input.gamepads;
+    nt_input_gamepad_feed(1, 0x054C, 1, &held);
+    nt_input_poll();
+
+    /* Gate closed: takeover stages physical disconnect (returns false) then connects after poll. */
+    nt_input_set_player_enabled(false);
+    TEST_ASSERT_TRUE(nt_input_gamepad_bot_reserve(0));
+    TEST_ASSERT_FALSE(nt_input_gamepad_bot_feed(0, 0x045E, 2, &held));
+    nt_input_poll();
+    TEST_ASSERT_FALSE(pads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(0x054C, pads[0].vid);
+    TEST_ASSERT_TRUE(nt_input_gamepad_bot_feed(0, 0x045E, 2, &held));
+    nt_input_poll();
+    TEST_ASSERT_TRUE(pads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(0x045E, pads[0].vid);
+
+    /* Gate reopen revokes bot -> poll N publishes virtual disconnect, N+1 restores P1 baseline. */
+    nt_input_set_player_enabled(true);
+    TEST_ASSERT_FALSE(nt_input_gamepad_bot_is_owned(0));
+    nt_input_gamepad_feed(1, 0x054C, 1, &held);
+    nt_input_poll();
+    TEST_ASSERT_FALSE(pads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].released);
+    nt_input_gamepad_feed(1, 0x054C, 1, &held);
+    nt_input_poll();
+    TEST_ASSERT_TRUE(pads[0].connected);
+    TEST_ASSERT_EQUAL_UINT16(0x054C, pads[0].vid);
+    TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_SOUTH), pads[0].down);
+    TEST_ASSERT_EQUAL_UINT16(0, pads[0].pressed | pads[0].released);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_observed_edges_and_steady_axes);
@@ -177,5 +231,7 @@ int main(void) {
     RUN_TEST(test_neutral_removal_publishes_once);
     RUN_TEST(test_focus_loss_releases_and_return_baselines);
     RUN_TEST(test_gate_freezes_and_reopen_baselines);
+    RUN_TEST(test_bot_open_gate_and_blur);
+    RUN_TEST(test_bot_takeover_and_reopen);
     return UNITY_END();
 }

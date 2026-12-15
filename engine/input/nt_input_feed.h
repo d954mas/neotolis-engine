@@ -59,6 +59,15 @@ typedef struct {
 void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report);
 void nt_input_gamepad_remove(uint32_t device);
 void nt_input_gamepad_focus(bool focused);
+
+/* Virtual (bot) gamepad slot ownership. A bot feeds the same normalized nt_gamepad_report_t as a
+   platform adapter. Reserve only after command validation; physical reports and focus loss never
+   overwrite a bot-owned slot. Bot feed returns false when it stages an outgoing physical pad's
+   disconnect (or while the slot is retiring), signaling the caller to retry after that poll. */
+bool nt_input_gamepad_bot_reserve(unsigned slot);
+bool nt_input_gamepad_bot_is_owned(unsigned slot);
+bool nt_input_gamepad_bot_feed(unsigned slot, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report);
+void nt_input_gamepad_bot_disconnect(unsigned slot);
 #endif
 
 /* A real device event: dropped while the player gate is closed. */
@@ -67,8 +76,9 @@ void nt_input_feed(nt_input_event_t e);
 /* A bot event: always applies. The devapi group validates untrusted commands; a bad event asserts. */
 void nt_input_inject(nt_input_event_t e);
 
-/* Closed while a bot drives the host, so a real mouse cannot move the bot's pointer. Closing releases
-   nothing: whoever pressed releases. */
+/* Closed while a bot drives the host, so a real device cannot overwrite bot input. Closing releases
+   nothing (whoever pressed releases). Reopening (false -> true) revokes all virtual gamepads so
+   their disconnects publish before surviving physical pads restore with a baseline sample. */
 void nt_input_set_player_enabled(bool enabled);
 
 #endif /* NT_INPUT_FEED_H */

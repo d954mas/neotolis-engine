@@ -58,7 +58,13 @@ cmake --preset wasm-debug -B build/_cmake/gamepad-wasm-devapi \
 cmake --build build/_cmake/gamepad-wasm-devapi --target gamepad_showcase
 ```
 
-> **Note:** DevAPI gamepad injection and `input.state` gamepad readback are tracked in #957.
+> **DevAPI smoke:** Run the repeatable gated multi-slot sequence against either `devapi_host` or
+> `gamepad_showcase` (native or web):
+>
+> ```bash
+> python -m tools.devapi.scenarios.gamepad_demo --host-bin "$PWD/build/examples/gamepad_showcase/gamepad-devapi/gamepad_showcase"
+> python -m tools.devapi.scenarios.gamepad_demo --target web --web-dir "$PWD/build/examples/gamepad_showcase/gamepad-wasm-devapi"
+> ```
 
 ## Controls & Inspector Rules
 

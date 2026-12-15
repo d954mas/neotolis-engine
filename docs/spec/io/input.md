@@ -65,6 +65,17 @@ button let go in the meantime, and never a press. A device that the adapter firs
 the return is a new connection, so a button held on it reads pressed; a blur and refocus inside
 one frame publish the blur's `released` together with the baseline's `down`.
 
+A virtual (bot) gamepad feeds the same normalized `nt_gamepad_report_t` through the core injection
+path (`nt_input_gamepad_bot_*` in `engine/input/nt_input_feed.h`), so the game sees identical
+published `g_nt_input.gamepads[]` state. Physical reports and focus loss never overwrite a
+bot-owned slot; hardware arriving while a bot holds a slot takes another free slot (or overflows
+until a slot opens). With the player gate open, reserving a physically occupied slot is rejected;
+with the gate closed, a bot may claim a physical slot — the first feed stages the outgoing physical
+pad's disconnect frame and returns `false` so the caller retries after that poll publishes. Explicit
+gate reopen (closed → open) or bot client loss revokes all virtual pads, publishes each virtual
+pad's disconnect/release once in poll N, and restores any surviving physical pad to its original
+slot at poll N+1 with a baseline sample (devices unplugged while gated stay disconnected).
+
 On Win64 and wasm32, the frame without gamepads is 820 bytes; each slot adds 36 bytes to it
 (964 bytes with four slots). The core keeps 8 bytes per slot for bookkeeping.
 
