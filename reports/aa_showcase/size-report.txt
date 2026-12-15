@@ -1,5 +1,5 @@
 # Size Report: aa_showcase (wasm-analysis-paired)
-# Commit: cf10a23
+# Commit: a1d5638
 
 ## WASM Section Sizes
 
