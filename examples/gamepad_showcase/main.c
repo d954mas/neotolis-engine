@@ -852,7 +852,11 @@ int main(void) {
 
     s_pack_id = nt_hash32_str("gamepad_showcase");
     nt_resource_mount(s_pack_id, 100);
+#ifdef NT_CDN_URL
+    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/gamepad_showcase/gamepad_showcase.ntpack");
+#else
     nt_resource_load_auto(s_pack_id, "assets/gamepad_showcase.ntpack");
+#endif
 
     s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
