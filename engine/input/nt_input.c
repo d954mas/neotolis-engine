@@ -265,8 +265,11 @@ bool nt_input_gamepad_bot_feed(unsigned slot, uint16_t vid, uint16_t pid, const 
 }
 
 void nt_input_gamepad_bot_disconnect(unsigned slot) {
-    NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS && s_slots[slot].bot != GAMEPAD_BOT_NONE);
+    NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS);
     gamepad_slot_t *owner = &s_slots[slot];
+    if (owner->bot == GAMEPAD_BOT_NONE) {
+        return; /* idempotent no-op; leaves any physical occupant untouched */
+    }
     if (owner->bot == GAMEPAD_BOT_LIVE) {
         gamepad_stage_disconnect(slot);
     }

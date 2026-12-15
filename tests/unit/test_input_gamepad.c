@@ -174,8 +174,11 @@ static void test_bot_open_gate_and_blur(void) {
     const nt_gamepad_t *pads = g_nt_input.gamepads;
     nt_input_gamepad_feed(1, 0x054C, 1, &held);
     nt_input_poll();
-    /* Gate open: cannot reserve physically occupied slot; free slot succeeds and ignores blur. */
+    /* Gate open: cannot reserve physically occupied slot; disconnect on non-bot slot is a no-op;
+       free slot succeeds and ignores blur. */
     TEST_ASSERT_FALSE(nt_input_gamepad_bot_reserve(0));
+    nt_input_gamepad_bot_disconnect(0);
+    TEST_ASSERT_TRUE(pads[0].connected);
     TEST_ASSERT_TRUE(nt_input_gamepad_bot_reserve(1));
     TEST_ASSERT_FALSE(nt_input_gamepad_bot_reserve(1)); /* already reserved */
     TEST_ASSERT_TRUE(nt_input_gamepad_bot_feed(1, 0x1234, 0x5678, &held));

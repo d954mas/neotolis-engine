@@ -1290,6 +1290,23 @@ static void test_gamepad_open_gate_arbitration_and_retiring_retry(void) {
     TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(NT_GAMEPAD_BTN_EAST), g_nt_input.gamepads[0].released);
 }
 
+static void test_gamepad_reinit_after_input_shutdown(void) {
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}")));
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+
+    /* Re-init input before devapi re-registration must not assert on stale shadow state. */
+    nt_devapi_shutdown();
+    nt_input_shutdown();
+    nt_input_init();
+    TEST_ASSERT_EQUAL(NT_OK, nt_devapi_init());
+    nt_devapi_register_input();
+
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}")));
+    advance();
+    TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
+}
+
 #if NT_INPUT_MAX_GAMEPADS >= 2
 /* Full gated handback helper: two physical pads (P1 in slot 0 holding east, P2 in slot 1 holding
    south); bot takes BOTH slots (proving unplug under live bot 0 AND original non-zero slot 1
@@ -1487,6 +1504,7 @@ int main(void) {
     RUN_TEST(test_gamepad_bot_immune_to_physical_and_blur);
     RUN_TEST(test_gamepad_takeover_plus_batch_holds_across_frozen_tick);
     RUN_TEST(test_gamepad_open_gate_arbitration_and_retiring_retry);
+    RUN_TEST(test_gamepad_reinit_after_input_shutdown);
 #if NT_INPUT_MAX_GAMEPADS >= 2
     RUN_TEST(test_gamepad_handback_manual_reopen);
     RUN_TEST(test_gamepad_handback_client_loss);
