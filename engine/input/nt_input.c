@@ -121,12 +121,17 @@ static void cancel_buttons(nt_pointer_t *ptr) {
 }
 
 #if NT_INPUT_MAX_GAMEPADS
+enum {
+    GAMEPAD_BOT_NONE = 0,
+    GAMEPAD_BOT_RESERVED, /* reserved by devapi; blocks physical admission, overwrites and blur */
+    GAMEPAD_BOT_LIVE,     /* s_next.gamepads[i] is currently driven by the bot */
+};
+
 typedef struct {
     uint32_t device; /* 0: no live physical pad; cleared on remove while retiring holds the slot */
+    uint8_t bot;     /* GAMEPAD_BOT_* */
     bool retiring;   /* s_next.gamepads[i] holds an unpublished disconnect frame */
     bool baseline;   /* the next accepted physical sample sets the held state without a press */
-    bool bot_owned;  /* slot reserved/owned by a bot; blocks physical admission, overwrites and blur */
-    bool bot_live;   /* s_next.gamepads[i] is currently driven by the bot */
 } gamepad_slot_t;
 
 _Static_assert(sizeof(gamepad_slot_t) == 8, "gamepad_slot_t bookkeeping stays 8 bytes per slot");
@@ -158,7 +163,7 @@ void nt_input_gamepad_remove(uint32_t device) {
         if (s_slots[i].device == device) {
             s_slots[i].device = 0;
             s_slots[i].baseline = false;
-            if (!s_slots[i].bot_live && s_next.gamepads[i].connected) {
+            if (s_slots[i].bot != GAMEPAD_BOT_LIVE && s_next.gamepads[i].connected) {
                 gamepad_stage_disconnect(i);
             }
             return;
@@ -188,7 +193,7 @@ static unsigned gamepad_slot_for(uint32_t device) {
         if (s_slots[i].device == device) {
             return i;
         }
-        if (slot == NT_INPUT_MAX_GAMEPADS && !s_slots[i].device && !s_slots[i].retiring && !s_slots[i].bot_owned) {
+        if (slot == NT_INPUT_MAX_GAMEPADS && !s_slots[i].device && !s_slots[i].retiring && s_slots[i].bot == GAMEPAD_BOT_NONE) {
             slot = i;
         }
     }
@@ -203,7 +208,7 @@ void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt
         return; /* overflow: the adapter feeds it again later */
     }
     gamepad_slot_t *owner = &s_slots[slot];
-    if (owner->bot_owned || owner->retiring) {
+    if (owner->bot != GAMEPAD_BOT_NONE || owner->retiring) {
         return; /* bot owns the slot, or a disconnect frame is awaiting publication */
     }
     nt_gamepad_t *pad = &s_next.gamepads[slot];
@@ -230,32 +235,27 @@ void nt_input_gamepad_feed(uint32_t device, uint16_t vid, uint16_t pid, const nt
 bool nt_input_gamepad_bot_reserve(unsigned slot) {
     NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS);
     gamepad_slot_t *owner = &s_slots[slot];
-    if (owner->bot_owned || owner->retiring || (s_player_enabled && owner->device != 0U)) {
+    if (owner->bot != GAMEPAD_BOT_NONE || owner->retiring || (s_player_enabled && owner->device != 0U)) {
         return false;
     }
-    owner->bot_owned = true;
+    owner->bot = GAMEPAD_BOT_RESERVED;
     return true;
-}
-
-bool nt_input_gamepad_bot_is_owned(unsigned slot) {
-    NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS);
-    return s_slots[slot].bot_owned;
 }
 
 bool nt_input_gamepad_bot_feed(unsigned slot, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report) {
     NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS && report != NULL);
     NT_ASSERT(gamepad_report_valid(report));
     gamepad_slot_t *owner = &s_slots[slot];
-    NT_ASSERT(owner->bot_owned);
+    NT_ASSERT(owner->bot != GAMEPAD_BOT_NONE);
     nt_gamepad_t *pad = &s_next.gamepads[slot];
-    if (!owner->bot_live) {
+    if (owner->bot != GAMEPAD_BOT_LIVE) {
         if (pad->connected) {
             gamepad_stage_disconnect(slot); /* takeover: publish outgoing physical disconnect first */
         }
         if (owner->retiring) {
             return false; /* caller retries on the next advancing tick after the disconnect publishes */
         }
-        owner->bot_live = true;
+        owner->bot = GAMEPAD_BOT_LIVE;
         pad->connected = true;
     }
     pad->vid = vid;
@@ -265,23 +265,14 @@ bool nt_input_gamepad_bot_feed(unsigned slot, uint16_t vid, uint16_t pid, const 
 }
 
 void nt_input_gamepad_bot_disconnect(unsigned slot) {
-    NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS && s_slots[slot].bot_owned);
+    NT_ASSERT(slot < NT_INPUT_MAX_GAMEPADS && s_slots[slot].bot != GAMEPAD_BOT_NONE);
     gamepad_slot_t *owner = &s_slots[slot];
-    if (owner->bot_live) {
+    if (owner->bot == GAMEPAD_BOT_LIVE) {
         gamepad_stage_disconnect(slot);
     }
-    owner->bot_owned = false;
-    owner->bot_live = false;
+    owner->bot = GAMEPAD_BOT_NONE;
     if (owner->device != 0U) {
         owner->baseline = true;
-    }
-}
-
-static void gamepad_revoke_bots(void) {
-    for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
-        if (s_slots[i].bot_owned) {
-            nt_input_gamepad_bot_disconnect(i);
-        }
     }
 }
 
@@ -289,7 +280,7 @@ static void gamepad_revoke_bots(void) {
    next accepted sample is a baseline. Bot-owned slots are untouched by focus loss. */
 static void gamepad_rebaseline(void) {
     for (unsigned i = 0; i < NT_INPUT_MAX_GAMEPADS; ++i) {
-        if (s_slots[i].bot_owned) {
+        if (s_slots[i].bot != GAMEPAD_BOT_NONE) {
             continue;
         }
         if (s_next.gamepads[i].connected) {
@@ -599,9 +590,10 @@ void nt_input_inject(nt_input_event_t e) { apply(&e); }
 void nt_input_set_player_enabled(bool enabled) {
 #if NT_INPUT_MAX_GAMEPADS
     if (enabled && !s_player_enabled) {
-        gamepad_revoke_bots();
         gamepad_rebaseline();
     }
 #endif
     s_player_enabled = enabled;
 }
+
+bool nt_input_player_enabled(void) { return s_player_enabled; }

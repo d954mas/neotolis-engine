@@ -177,7 +177,7 @@ static void test_bot_open_gate_and_blur(void) {
     /* Gate open: cannot reserve physically occupied slot; free slot succeeds and ignores blur. */
     TEST_ASSERT_FALSE(nt_input_gamepad_bot_reserve(0));
     TEST_ASSERT_TRUE(nt_input_gamepad_bot_reserve(1));
-    TEST_ASSERT_TRUE(nt_input_gamepad_bot_is_owned(1));
+    TEST_ASSERT_FALSE(nt_input_gamepad_bot_reserve(1)); /* already reserved */
     TEST_ASSERT_TRUE(nt_input_gamepad_bot_feed(1, 0x1234, 0x5678, &held));
     nt_input_poll();
     nt_input_gamepad_focus(false);
@@ -209,9 +209,10 @@ static void test_bot_takeover_and_reopen(void) {
     TEST_ASSERT_TRUE(pads[0].connected);
     TEST_ASSERT_EQUAL_UINT16(0x045E, pads[0].vid);
 
-    /* Gate reopen revokes bot -> poll N publishes virtual disconnect, N+1 restores P1 baseline. */
+    /* Caller disconnects bot then reopens gate -> poll N publishes virtual disconnect, N+1 restores P1 baseline. */
+    nt_input_gamepad_bot_disconnect(0);
     nt_input_set_player_enabled(true);
-    TEST_ASSERT_FALSE(nt_input_gamepad_bot_is_owned(0));
+    TEST_ASSERT_TRUE(nt_input_player_enabled());
     nt_input_gamepad_feed(1, 0x054C, 1, &held);
     nt_input_poll();
     TEST_ASSERT_FALSE(pads[0].connected);

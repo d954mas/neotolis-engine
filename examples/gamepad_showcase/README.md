@@ -62,7 +62,7 @@ cmake --build build/_cmake/gamepad-wasm-devapi --target gamepad_showcase
 > `gamepad_showcase` (native or web):
 >
 > ```bash
-> python -m tools.devapi.scenarios.gamepad_demo --host-bin "$PWD/build/examples/gamepad_showcase/gamepad-devapi/gamepad_showcase"
+> python -m tools.devapi.scenarios.gamepad_demo --host-bin "$PWD/build/examples/gamepad_showcase/gamepad-devapi/gamepad_showcase"  # .exe on Windows
 > python -m tools.devapi.scenarios.gamepad_demo --target web --web-dir "$PWD/build/examples/gamepad_showcase/gamepad-wasm-devapi"
 > ```
 

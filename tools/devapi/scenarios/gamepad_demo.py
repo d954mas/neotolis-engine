@@ -95,6 +95,11 @@ def _run(client: DevApiClient) -> None:
     client.gamepad_axis(1, "right_y", 0.5)
     client.gamepad_button(1, "east", down=True)
 
+    has_showcase_ui = "ui.tree" in methods and "gamepad" in client.ui_contexts().get("contexts", [])
+    if has_showcase_ui:
+        # Pin slot 0 explicitly so --port runs against a showcase pinned to another slot inspect slot 0.
+        client.key("1", hold=0)
+
     f1 = client.step(1)
     st = _frozen_state(client, gamepad=0, gamepads=True)
     p0 = st["gamepad"]
@@ -114,7 +119,7 @@ def _run(client: DevApiClient) -> None:
     assert p1["down"] == ["east"] and p1["pressed"] == ["east"], f"slot 1 button mismatch: {p1!r}"
     _assert_near(p1["axes"]["left_y"], -0.5, "slot1.left_y")
     _assert_near(p1["axes"]["right_y"], 0.5, "slot1.right_y")
-    if "ui.tree" in methods and "gamepad" in client.ui_contexts().get("contexts", []):
+    if has_showcase_ui:
         texts = [n.get("text", "") for n in client.ui_tree("gamepad").get("nodes", [])]
         assert any("LY:-0.750" in t for t in texts), f"showcase C frame did not render LY:-0.750: {texts!r}"
         assert any("RY:+0.250" in t for t in texts), f"showcase C frame did not render RY:+0.250: {texts!r}"
@@ -153,6 +158,11 @@ def _run(client: DevApiClient) -> None:
     # reads disconnected/zeroed; if a physical controller survived in slot 0 it restores there.
     reopen = client.set_player_enabled(True)
     assert reopen.get("enabled") is True, f"expected player gate open, got {reopen!r}"
+    # Verify slot 0 is no longer bot-owned (even if a physical controller restores to slot 0).
+    after_reopen = client.request("input.gamepad_button", {"slot": 0, "button": "south"})
+    assert after_reopen.get("ok") is False and (after_reopen.get("error") or {}).get("code") == "bad_params", (
+        f"slot 0 bot pad survived gate reopen: {after_reopen!r}"
+    )
     f5 = client.step(1)
     p0_end = _frozen_state(client, gamepad=0)["gamepad"]
     if not p0_end["connected"]:

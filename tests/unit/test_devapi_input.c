@@ -1000,13 +1000,16 @@ static void test_gamepad_connect_buttons_axes_readback_and_disconnect(void) {
     static const char *const k_all_buttons[NT_GAMEPAD_BUTTON_COUNT] = {
         "south", "east", "west", "north", "left_shoulder", "right_shoulder", "back", "start", "left_stick", "right_stick", "dpad_up", "dpad_down", "dpad_left", "dpad_right",
     };
+    uint16_t expected_down = 0;
     for (unsigned b = 0; b < NT_GAMEPAD_BUTTON_COUNT; ++b) {
         char req[128];
         (void)snprintf(req, sizeof(req), "{\"method\":\"input.gamepad_button\",\"params\":{\"slot\":0,\"button\":\"%s\",\"down\":true}}", k_all_buttons[b]);
         cJSON_Delete(parse_ok(nt_devapi_submit(req)));
+        advance();
+        expected_down |= NT_GAMEPAD_BIT(b);
+        TEST_ASSERT_EQUAL_UINT16(NT_GAMEPAD_BIT(b), pad->pressed);
+        TEST_ASSERT_EQUAL_UINT16(expected_down, pad->down);
     }
-    advance();
-    TEST_ASSERT_EQUAL_UINT16((uint16_t)((1U << NT_GAMEPAD_BUTTON_COUNT) - 1U), pad->down);
 
     /* Disconnect while holding all buttons: publishes disconnected + all releases + VID/PID + zero axes once. */
     cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false}}")));
@@ -1056,10 +1059,9 @@ static void test_gamepad_bad_params_no_mutation(void) {
     assert_bad_params(nt_devapi_submit(req));
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.state\",\"params\":{\"gamepads\":1}}"));
 
-    /* Schedule overflow on connect must NOT reserve the slot. */
+    /* Schedule overflow on connect must NOT reserve the slot (subsequent connect succeeds). */
     fill_schedule_leaving(0U);
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":true}}"));
-    TEST_ASSERT_FALSE(nt_input_gamepad_bot_is_owned(0));
     advance(); /* clear schedule */
 
     /* Connect slot 0 with NON-ZERO state so any unwanted mutation on rejected commands is visible. */
@@ -1080,10 +1082,12 @@ static void test_gamepad_bad_params_no_mutation(void) {
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":-1,\"axis\":\"left_x\",\"value\":0.5}}"));
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"bad_axis\",\"value\":0.5}}"));
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":1.01}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":1.00000001}}"));
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_y\",\"value\":-1.01}}"));
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":1e309}}"));
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_x\",\"value\":1e300}}"));
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_trigger\",\"value\":-0.01}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"left_trigger\",\"value\":-0.00000001}}"));
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.gamepad_axis\",\"params\":{\"slot\":0,\"axis\":\"right_trigger\",\"value\":1.01}}"));
 
     /* Preflight overflow on button/axis/disconnect leaves non-zero pad state intact. */
@@ -1253,17 +1257,19 @@ static void test_gamepad_open_gate_arbitration_and_retiring_retry(void) {
 #endif
 
 #if NT_INPUT_MAX_GAMEPADS >= 4
-    /* Fill remaining slots with hardware, overflow one more, then free bot slot 0 -> overflow admitted. */
-    nt_input_gamepad_feed(3, 0x054C, 3, &idle);
-    nt_input_gamepad_feed(4, 0x054C, 4, &idle);
-    nt_input_gamepad_feed(5, 0x1111, 5, &idle); /* overflow */
+    /* Fill all remaining slots with hardware, overflow one more, then free bot slot 0 -> overflow admitted. */
+    const uint32_t overflow_dev = (uint32_t)NT_INPUT_MAX_GAMEPADS + 1U;
+    for (uint32_t dev = 3U; dev <= (uint32_t)NT_INPUT_MAX_GAMEPADS; ++dev) {
+        nt_input_gamepad_feed(dev, 0x054C, (uint16_t)dev, &idle);
+    }
+    nt_input_gamepad_feed(overflow_dev, 0x1111, 5, &idle); /* overflow */
     advance();
     TEST_ASSERT_EQUAL_UINT16(0, g_nt_input.gamepads[0].vid);
 
     cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gamepad\",\"params\":{\"slot\":0,\"connected\":false}}")));
     advance(); /* publishes bot disconnect on slot 0 */
     TEST_ASSERT_FALSE(g_nt_input.gamepads[0].connected);
-    nt_input_gamepad_feed(5, 0x1111, 5, &idle);
+    nt_input_gamepad_feed(overflow_dev, 0x1111, 5, &idle);
     advance();
     TEST_ASSERT_TRUE(g_nt_input.gamepads[0].connected);
     TEST_ASSERT_EQUAL_UINT16(0x1111, g_nt_input.gamepads[0].vid);

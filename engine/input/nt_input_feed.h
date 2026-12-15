@@ -63,9 +63,9 @@ void nt_input_gamepad_focus(bool focused);
 /* Virtual (bot) gamepad slot ownership. A bot feeds the same normalized nt_gamepad_report_t as a
    platform adapter. Reserve only after command validation; physical reports and focus loss never
    overwrite a bot-owned slot. Bot feed returns false when it stages an outgoing physical pad's
-   disconnect (or while the slot is retiring), signaling the caller to retry after that poll. */
+   disconnect (or while the slot is retiring), signaling the caller to retry after that poll.
+   The caller owns the virtual pad lifecycle (revoking on gate reopen or client loss). */
 bool nt_input_gamepad_bot_reserve(unsigned slot);
-bool nt_input_gamepad_bot_is_owned(unsigned slot);
 bool nt_input_gamepad_bot_feed(unsigned slot, uint16_t vid, uint16_t pid, const nt_gamepad_report_t *report);
 void nt_input_gamepad_bot_disconnect(unsigned slot);
 #endif
@@ -77,8 +77,9 @@ void nt_input_feed(nt_input_event_t e);
 void nt_input_inject(nt_input_event_t e);
 
 /* Closed while a bot drives the host, so a real device cannot overwrite bot input. Closing releases
-   nothing (whoever pressed releases). Reopening (false -> true) revokes all virtual gamepads so
-   their disconnects publish before surviving physical pads restore with a baseline sample. */
+   nothing: whoever pressed releases. Reopening baselines surviving physical gamepads; the caller
+   disconnects any virtual gamepads before reopening. */
 void nt_input_set_player_enabled(bool enabled);
+bool nt_input_player_enabled(void);
 
 #endif /* NT_INPUT_FEED_H */

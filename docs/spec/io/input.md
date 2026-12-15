@@ -71,10 +71,11 @@ published `g_nt_input.gamepads[]` state. Physical reports and focus loss never o
 bot-owned slot; hardware arriving while a bot holds a slot takes another free slot (or overflows
 until a slot opens). With the player gate open, reserving a physically occupied slot is rejected;
 with the gate closed, a bot may claim a physical slot — the first feed stages the outgoing physical
-pad's disconnect frame and returns `false` so the caller retries after that poll publishes. Explicit
-gate reopen (closed → open) or bot client loss revokes all virtual pads, publishes each virtual
-pad's disconnect/release once in poll N, and restores any surviving physical pad to its original
-slot at poll N+1 with a baseline sample (devices unplugged while gated stay disconnected).
+pad's disconnect frame and returns `false` so the caller retries after that poll publishes. DevAPI
+owns the virtual-pad lifecycle: on explicit gate reopen (closed → open) or bot client loss it
+disconnects all virtual pads before reopening the player gate, publishing each virtual pad's
+disconnect/release once in poll N and restoring any surviving physical pad to its original slot at
+poll N+1 with a baseline sample (devices unplugged while gated stay disconnected).
 
 On Win64 and wasm32, the frame without gamepads is 820 bytes; each slot adds 36 bytes to it
 (964 bytes with four slots). The core keeps 8 bytes per slot for bookkeeping.
