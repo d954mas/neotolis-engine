@@ -1,7 +1,6 @@
 # cmake/nt_shell.cmake
 #
-# nt_configure_shell(<target> [TITLE <title>] [SHELL_FILE <path>] [FULLSCREEN_BUTTON]
-#                    [SIMD_WASM_PATH <path>])
+# nt_configure_shell(<target> [TITLE <title>] [SHELL_FILE <path>] [FULLSCREEN_BUTTON])
 #
 # Configures an HTML shell template for WASM builds. Processes the template
 # through configure_file(@ONLY) to resolve @VAR@ placeholders, then applies
@@ -14,13 +13,6 @@
 #                     through configure_file(@ONLY) for @VAR@ resolution.
 #   FULLSCREEN_BUTTON (optional flag) When present, enables a fullscreen
 #                     toggle bar below the canvas. OFF by default.
-#   SIMD_WASM_PATH <path> (optional) Alternate wasm path selected when the
-#                     browser validates a minimal SIMD probe. Defaults to
-#                     ${NT_WASM_SIMD_WASM_PATH}, empty outside a paired build.
-#                     When set, the
-#                     shell dynamically loads the matching JS+WASM pair
-#                     (index_simd.js + index_simd.wasm) instead of the
-#                     baseline (index.js + index.wasm).
 #
 # Template variables set for configure_file:
 #   @NT_SHELL_TITLE@            - Page title
@@ -40,14 +32,11 @@ function(nt_configure_shell target)
         return()
     endif()
 
-    cmake_parse_arguments(SHELL "FULLSCREEN_BUTTON" "TITLE;SHELL_FILE;SIMD_WASM_PATH" "" ${ARGN})
+    cmake_parse_arguments(SHELL "FULLSCREEN_BUTTON" "TITLE;SHELL_FILE" "" ${ARGN})
 
     # Default title to target name
     if(NOT SHELL_TITLE)
         set(SHELL_TITLE "${target}")
-    endif()
-    if(NOT DEFINED SHELL_SIMD_WASM_PATH)
-        set(SHELL_SIMD_WASM_PATH "${NT_WASM_SIMD_WASM_PATH}")
     endif()
 
     # The shell IS the page, so the target emits it: index.html beside index.js + index.wasm.
@@ -55,10 +44,9 @@ function(nt_configure_shell target)
 
     # Set template variables for configure_file
     set(NT_SHELL_TITLE "${SHELL_TITLE}")
-    if(SHELL_SIMD_WASM_PATH)
+    if(NT_WASM_SIMD_WASM_PATH)
         # Derive SIMD JS filename from SIMD WASM path (e.g. index_simd.wasm → index_simd.js)
-        set(_nt_simd_wasm "${SHELL_SIMD_WASM_PATH}")
-        string(REGEX REPLACE "\\.wasm$" ".js" _nt_simd_js "${_nt_simd_wasm}")
+        string(REGEX REPLACE "\\.wasm$" ".js" _nt_simd_js "${NT_WASM_SIMD_WASM_PATH}")
         # SIMD paired build: hide Emscripten's {{{ SCRIPT }}} in a <template> (not
         # executed by the browser), then dynamically load the correct JS+WASM pair.
         # Baseline JS can't instantiate SIMD WASM (different import tables), so we
@@ -74,7 +62,7 @@ function(nt_configure_shell target)
         if (useSimd) {
             Module.locateFile = function(path, dir) {
                 if (typeof path === 'string' && path.endsWith('.wasm'))
-                    return (dir || '') + '@_nt_simd_wasm@';
+                    return (dir || '') + '@NT_WASM_SIMD_WASM_PATH@';
                 return (dir || '') + path;
             };
         }

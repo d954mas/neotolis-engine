@@ -1,4 +1,5 @@
 ---
+import { existsSync } from 'node:fs';
 import { getCollection } from 'astro:content';
 import ExampleLayout from '../../layouts/ExampleLayout.astro';
 
@@ -13,10 +14,16 @@ export async function getStaticPaths() {
 const { example } = Astro.props;
 ---
 <ExampleLayout title={example.data.title}>
+  <Fragment slot="credits">
+    {existsSync(`../examples/${example.id}/CREDITS.md`) && (
+      <a href={`/wasm/${example.id}/CREDITS.md`} class="ml-auto text-sm">Credits</a>
+    )}
+  </Fragment>
   <iframe
     src={`/wasm/${example.id}/`}
     title={example.data.title}
     class="w-full h-full border-none"
-    allow="autoplay; fullscreen"
+    allow="autoplay; fullscreen; gamepad"
+    onload="this.contentWindow.focus()"
   ></iframe>
 </ExampleLayout>

@@ -21,6 +21,7 @@ const { title } = Astro.props;
       &larr; Back
     </a>
     <span class="font-semibold text-text-primary text-sm">{title}</span>
+    <slot name="credits" />
   </div>
   <div class="flex-1 min-h-0">
     <slot />

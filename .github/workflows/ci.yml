@@ -67,6 +67,12 @@ jobs:
         timeout-minutes: 180
         run: cmake --build --preset native-release
 
+      - name: Build opt-in gamepad showcase pack
+        run: |
+          cmake --preset native-release -B build/_cmake/native-release-gamepad -DNT_INPUT_MAX_GAMEPADS=4 -DNT_HTTP_CURL=OFF
+          cmake --build build/_cmake/native-release-gamepad --target gamepad_showcase_pack_build
+          test -f build/examples/gamepad_showcase/gamepad_showcase.ntpack
+
       - name: Verify native release output
         run: |
           test -f build/engine/native-release/libnt_core.a
@@ -83,23 +89,24 @@ jobs:
           bad=0
           for src in examples/*/build_packs.c; do
             name=$(basename "$(dirname "$src")")
-            # Opt-in gamepad showcase builds only when NT_INPUT_MAX_GAMEPADS >= 4 (verified in native-debug).
-            if [ "$name" = "gamepad_showcase" ]; then
-              continue
-            fi
             if [ ! -f "build/examples/$name/.expected_packs" ]; then
               echo "::error::examples/$name has build_packs.c but nt_example_packs was never wired"
               bad=1
+            fi
+            # Opt-in gamepad showcase builds in its own NT_INPUT_MAX_GAMEPADS=4 tree, outside NT_ALL_EXAMPLE_PACKS.
+            if [ "$name" = "gamepad_showcase" ]; then
+              continue
             fi
             if [[ ";$NT_ALL_EXAMPLE_PACKS;" != *";$name;"* ]]; then
               echo "::error::examples/$name is missing from NT_ALL_EXAMPLE_PACKS in ci.yml"
               bad=1
             fi
           done
-          git diff --exit-code -- 'examples/*/generated' || {
+          if [ -n "$(git status --porcelain -- 'examples/*/generated/*')" ]; then
+            git status --porcelain -- 'examples/*/generated/*'
             echo "::error::committed generated headers are stale — commit the refresh"
             bad=1
-          }
+          fi
           exit $bad
 
       - name: Upload example packs
@@ -229,10 +236,12 @@ jobs:
           cmake --preset wasm-release -B build/_cmake/wasm-release-ui-on -DNT_FONT_EMBOLDEN_ENABLED=ON -DNT_UI_CLAY_DEBUG_VIEW=ON
           cmake --build build/_cmake/wasm-release-ui-on --target ui_showcase
 
-      - name: Build opt-in gamepad showcase in WASM release (DEVAPI OFF, Closure ON)
+      - name: Build paired opt-in gamepad showcase in WASM release (baseline + SIMD, DEVAPI OFF, Closure ON)
         run: |
-          cmake --preset wasm-release -B build/_cmake/wasm-release-gamepad -DNT_INPUT_MAX_GAMEPADS=4 -DNT_SKIP_EXAMPLE_PACKS=gamepad_showcase
-          cmake --build build/_cmake/wasm-release-gamepad --target gamepad_showcase
+          bash scripts/build_gamepad.sh
+          for f in index.html index.js index.wasm index_simd.wasm index_simd.js assets/gamepad_showcase.ntpack; do
+            test -f "build/examples/gamepad_showcase/wasm-release-paired-gamepad/$f"
+          done
 
       # The paired index.wasm is the wasm-release baseline (only the shell differs).
       - name: Build paired WASM release (baseline + SIMD)
@@ -275,7 +284,7 @@ jobs:
       # The size chart measures these dirs: the effective cache, not the preset text, must carry no dev tooling.
       - name: Verify release dirs carry no dev tooling
         run: |
-          for p in wasm-release-paired wasm-release-simd; do
+          for p in wasm-release-paired wasm-release-simd wasm-release-paired-gamepad wasm-release-simd-gamepad; do
             for v in NT_UI_DEBUG_TOOLS NT_LOG_RING_ENABLED NT_METRICS_ENABLED NT_INTROSPECT_ENABLED NT_INTROSPECT_WRITE_ENABLED NT_HASH_LABELS; do
               grep -qx "$v:BOOL=OFF" "build/_cmake/$p/CMakeCache.txt" || { echo "::error::$p: $v is not OFF"; exit 1; }
             done
@@ -287,6 +296,7 @@ jobs:
           for example in "${WASM_EXAMPLES[@]}"; do
             PRESET=wasm-release-paired bash scripts/size.sh "$example" --json > "/tmp/size_${example}.json"
           done
+          PRESET=wasm-release-paired-gamepad bash scripts/size.sh gamepad_showcase --json > /tmp/size_gamepad_showcase.json
 
       - name: Upload size data
         uses: actions/upload-artifact@v7
@@ -348,9 +358,14 @@ jobs:
       - name: DevAPI zero-delta check (devapi-OFF WASM has no devapi surface)
         run: PRESET=wasm-analysis-paired bash scripts/devapi-zero-delta.sh hello
 
+      - name: Build gamepad baseline for the size report
+        run: |
+          cmake --preset wasm-analysis -B build/_cmake/wasm-analysis-gamepad -DNT_INPUT_MAX_GAMEPADS=4
+          cmake --build build/_cmake/wasm-analysis-gamepad --target gamepad_showcase
+
       - name: Verify analysis dirs carry no dev tooling
         run: |
-          for p in wasm-analysis-paired wasm-analysis-simd; do
+          for p in wasm-analysis-paired wasm-analysis-simd wasm-analysis-gamepad; do
             for v in NT_UI_DEBUG_TOOLS NT_LOG_RING_ENABLED NT_METRICS_ENABLED NT_INTROSPECT_ENABLED NT_INTROSPECT_WRITE_ENABLED NT_HASH_LABELS; do
               grep -qx "$v:BOOL=OFF" "build/_cmake/$p/CMakeCache.txt" || { echo "::error::$p: $v is not OFF"; exit 1; }
             done
@@ -364,6 +379,7 @@ jobs:
           for example in "${WASM_EXAMPLES[@]}"; do
             PRESET=wasm-analysis-paired bash scripts/size-report.sh "$example" | tee "/tmp/report_${example}.txt"
           done
+          PRESET=wasm-analysis-gamepad bash scripts/size-report.sh gamepad_showcase | tee /tmp/report_gamepad_showcase.txt
 
       - name: Upload size reports
         uses: actions/upload-artifact@v7
@@ -418,20 +434,18 @@ jobs:
 
       - name: Build native debug (FULL asserts, devapi ON)
         run: |
-          cmake --preset native-debug -DNT_SKIP_EXAMPLE_PACKS="$NT_ALL_EXAMPLE_PACKS" -DNT_INPUT_MAX_GAMEPADS=4 -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_UI=ON -DNT_DEVAPI_GROUP_TIME=ON -DNT_DEVAPI_GROUP_INPUT=ON -DNT_DEVAPI_GROUP_OBS=ON -DNT_DEVAPI_GROUP_ENTITY_WRITE=ON -DNT_DEVAPI_GROUP_CAPTURE=ON -DNT_DEVAPI_GROUP_GFX=ON
+          cmake --preset native-debug -DNT_SKIP_EXAMPLE_PACKS="${NT_ALL_EXAMPLE_PACKS};gamepad_showcase" -DNT_INPUT_MAX_GAMEPADS=4 -DNT_DEVAPI_ENABLED=ON -DNT_DEVAPI_GROUP_UI=ON -DNT_DEVAPI_GROUP_TIME=ON -DNT_DEVAPI_GROUP_INPUT=ON -DNT_DEVAPI_GROUP_OBS=ON -DNT_DEVAPI_GROUP_ENTITY_WRITE=ON -DNT_DEVAPI_GROUP_CAPTURE=ON -DNT_DEVAPI_GROUP_GFX=ON
           cmake --build --preset native-debug
           test -f build/engine/native-debug/libnt_core.a
           test -f build/engine/native-debug/libnt_log.a
           test -f build/engine/native-debug/libnt_log_stub.a
           ./build/tools/builder/native-debug/builder
 
-      # Tool packs (capture builds only) and opt-in gamepad showcase (NT_INPUT_MAX_GAMEPADS >= 4)
-      # are built here, not in `packs`, so their committed headers are checked here.
-      - name: Check committed tool and opt-in example headers
+      - name: Check committed capture tool headers
         run: |
           # status, not diff: a header the build created but nobody committed counts too.
-          if [ -n "$(git status --porcelain -- 'tools/*/generated' 'examples/gamepad_showcase/generated')" ]; then
-            git status --porcelain -- 'tools/*/generated' 'examples/gamepad_showcase/generated'
+          if [ -n "$(git status --porcelain -- 'tools/*/generated/*')" ]; then
+            git status --porcelain -- 'tools/*/generated/*'
             echo "::error::committed generated headers are stale or missing — commit the refresh"
             exit 1
           fi
@@ -819,6 +833,7 @@ jobs:
           cmake --build --preset wasm-release-paired
           cmake --build --preset wasm-release-simd
           ./scripts/package_all_simd.sh wasm-release-paired wasm-release-simd
+          bash scripts/build_gamepad.sh -DNT_CDN_URL="https://cdn.neotolis-engine.dev"
 
       - name: Checkout gh-pages branch
         uses: actions/checkout@v7
@@ -836,7 +851,7 @@ jobs:
 
       - name: Copy WASM examples to gh-pages
         run: |
-          for example_dir in build/examples/*/wasm-release-paired; do
+          for example_dir in build/examples/*/wasm-release-paired build/examples/gamepad_showcase/wasm-release-paired-gamepad; do
             example_name=$(basename $(dirname "$example_dir"))
             mkdir -p "gh-pages-data/wasm/$example_name"
             cp "$example_dir"/*.html "$example_dir"/*.js "$example_dir"/*.wasm "gh-pages-data/wasm/$example_name/"
@@ -909,7 +924,7 @@ jobs:
       - name: Update size history and reports (all examples)
         run: |
           source scripts/wasm_examples.sh
-          for example in "${WASM_EXAMPLES[@]}"; do
+          for example in "${WASM_SITE_EXAMPLES[@]}"; do
             mkdir -p "gh-pages-data/reports/$example"
             cp "/tmp/report_${example}.txt" "gh-pages-data/reports/$example/size-report.txt"
 
@@ -926,7 +941,7 @@ jobs:
       - name: Check for size regression
         run: |
           source scripts/wasm_examples.sh
-          for example in "${WASM_EXAMPLES[@]}"; do
+          for example in "${WASM_SITE_EXAMPLES[@]}"; do
             TARGET_FILE="gh-pages-data/sizes/${example}.json"
             [ -f "$TARGET_FILE" ] || continue
             ENTRIES=$(jq length "$TARGET_FILE")
@@ -993,7 +1008,7 @@ jobs:
       - name: Generate size comment
         run: |
           source scripts/wasm_examples.sh
-          EXAMPLES="${WASM_EXAMPLES[*]}"
+          EXAMPLES="${WASM_SITE_EXAMPLES[*]}"
           PR_COMMIT=$(git rev-parse --short HEAD)
 
           # Format bytes as KB/MB with 3 decimal places
@@ -1055,7 +1070,7 @@ jobs:
 
               # Build summary line: engine (+ resources if present)
               if [ "$cur_res_raw" -gt 0 ]; then
-                summary_sizes="engine $(fmt $cur_engine_gz) gzip + resources $(fmt $cur_res_raw) = $(fmt $cur_total_gz) gzip"
+                summary_sizes="engine $(fmt $cur_engine_gz) gzip + resources $(fmt $cur_res_gz) gzip = $(fmt $cur_total_gz) gzip"
               else
                 summary_sizes="$(fmt $cur_total_gz) gzip"
               fi
@@ -1159,7 +1174,7 @@ jobs:
       - name: Generate size report comment
         run: |
           source scripts/wasm_examples.sh
-          EXAMPLES="${WASM_EXAMPLES[*]}"
+          EXAMPLES="${WASM_SITE_EXAMPLES[*]}"
           PR_COMMIT=$(git rev-parse --short HEAD)
 
           {
