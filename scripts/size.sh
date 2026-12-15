@@ -12,7 +12,7 @@ PRESET="${PRESET:-wasm-release}"
 usage() {
     echo "Usage: size.sh <target-name> [--json]"
     echo ""
-    echo "Measure raw and gzip sizes of all files in a WASM release build."
+    echo "Measure WASM release files and assets, excluding top-level Markdown."
     echo ""
     echo "Arguments:"
     echo "  target-name   Name of the build target (e.g. hello)"
@@ -97,7 +97,8 @@ for file in "$OUTPUT_DIR"/*; do
         index_simd.wasm) _simd_wasm="$file" ;;
         index.js)        _baseline_js="$file" ;;
         index_simd.js)   _simd_js="$file" ;;
-        *.html|*.js|*.wasm|*.data) measure_file "$file" "" ;;
+        *.md) continue ;;
+        *) measure_file "$file" "" ;;
     esac
 done
 

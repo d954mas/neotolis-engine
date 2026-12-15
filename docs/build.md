@@ -406,10 +406,12 @@ Capture tool packs and their header checks stay in `native-debug`.
 Add any other new example to `NT_ALL_EXAMPLE_PACKS`; the
 `packs` guard fails until it is listed.
 The default WASM jobs run smoke, ctest and symbol checks on paired builds.
-For the isolated four-slot example, run `bash scripts/build_gamepad.sh wasm-release`
+For the isolated four-slot example, run `bash scripts/build_gamepad.sh`
 after building its native pack. Release and deploy package both variants.
-`bash scripts/build_gamepad.sh wasm-analysis` builds only the baseline used by
-`size-report.sh`. Narrow configures
+The analysis job builds only the gamepad baseline for `size-report.sh`.
+`size.sh` excludes top-level Markdown files from download totals.
+
+Narrow configures
 whose tests never use HTTP (Basis, font and Clay rows, goldens, the runtime
 diagnostics matrix) pass `-DNT_HTTP_CURL=OFF`: vendored curl doubles configure time.
 Shared job setup (LFS, toolchain, emsdk, ccache) lives in
