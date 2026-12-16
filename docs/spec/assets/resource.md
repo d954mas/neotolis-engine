@@ -19,7 +19,7 @@ implementation requires the flag to be defined.
 
 | Getter | Last completed work, in milliseconds |
 | --- | --- |
-| `nt_resource_get_last_parse_ms()` | One `nt_resource_parse_pack()` call, including validation, CRC, registration, owner translation and metadata copying |
+| `nt_resource_get_last_parse_ms()` | One `nt_resource_parse_pack()` call, including validation, CRC, registration and owner translation |
 | `nt_resource_get_last_crc_ms()` | CRC inside that same parse; zero if the call did not reach CRC |
 | `nt_resource_get_last_activate_ms()` | The activation phase of the last initialized step, including scans and canonical-owner CPU activator calls |
 | `nt_resource_get_last_step_ms()` | The last initialized `nt_resource_step()` through resolve completion |
@@ -41,23 +41,18 @@ The host may forward values to its existing metrics collector; the last parse
 must not be reported as the cost of every frame. JS memory peaks and JS-to-WASM
 copy time belong to an external benchmark, not this producer.
 
-`nt_resource_get_resident_bytes()` returns `blob_bytes` and `metadata_bytes`
-as `uint64_t` values, available even with timing OFF. It scans existing pack
-state on demand: each non-NULL blob contributes its size once per pack,
-including caller-owned blobs; each non-NULL metadata copy contributes its
-size separately. The blob already contains the original metadata bytes, while
-the metadata count describes the separate resident copy. After blob eviction,
-its preserved size contributes nothing, but its metadata copy remains counted.
-Unmount/shutdown remove the corresponding bytes. Virtual packs without data
-contribute zero. This is resident pack data, not registry storage, I/O buffers,
-runtime CPU/GPU assets or total process memory; there is no mirrored allocation
-accounting.
+`nt_resource_get_resident_blob_bytes()` is available even with timing OFF. It
+scans existing pack state on demand: each non-NULL blob contributes its size once
+per pack, including caller-owned blobs. After blob eviction, its preserved size
+contributes nothing. Virtual packs without data contribute zero. This is resident
+pack data, not registry storage, I/O buffers, runtime CPU/GPU assets or total
+process memory; there is no mirrored allocation accounting.
 
 Owned FONT and BLOB data have separate construction and steady-state costs. With
 source pack size P and owned payloads totaling C (each font's merged copy of
 its fills, one per canonical BLOB), those bytes occupy P + C while the pack is
 resident and C after byte eviction. BLOB aliases share their canonical copy;
-separate font objects own separate payloads. Glyph caches, GPU textures, metadata, registry
+separate font objects own separate payloads. Glyph caches, GPU textures, registry
 storage and allocator overhead are additional. A font fill temporarily holds
 the caller's new bytes, the font's old copy and the merged copy.
 
@@ -138,8 +133,8 @@ Layouts live in `engine/resource/nt_resource_internal.h` (not public API — do 
 mirror them here). The contract is the SPLIT, not the fields:
 
 - **`NtAssetMeta`** — one record per asset per mounted pack: identity
-  (`resource_id`), where the bytes are (`pack_index`, `offset`, `size`,
-  `meta_offset`), and a direct `owner_asset` index. Owners reference themselves;
+  (`resource_id`), where the bytes are (`pack_index`, `offset`, `size`), and a
+  direct `owner_asset` index. Owners reference themselves;
   aliases reference a canonical record in the same pack. Only the owner has
   authoritative activation state and runtime handle; aliases read through it.
   Payload headers retain their own format versions.
@@ -442,7 +437,7 @@ registry identity, while the game retains ownership of their runtime objects.
 The builder writes canonical ownership into the manifest. Compatible names with
 identical encoded bytes may share one runtime object within one pack. Either name
 works without requesting the other: activation is eager for canonical owners.
-Aliases retain their own metadata, resource ID, priority selection and per-slot
+Aliases retain their own resource ID, priority selection and per-slot
 auxiliary data. A failed owner makes its aliases unavailable until explicit
 recovery; aliases never attempt activation independently. Ownership never crosses
 packs, so a usable lower-priority pack can still supply the existing fallback.
@@ -457,9 +452,8 @@ Before releasing an index, invalidate matching published-winner and auxiliary
 source indices in its requested slot, and clear the slot's published
 handle/state immediately (bumping `publication_epoch`) so no caller can read a
 deactivated runtime handle before the next step. Copy-out `user_data` survives
-until normal resolve cleanup/rebuild. Metadata getters return NULL after release
-until the next publication. A released BLOB handle is stale; consumers reacquire
-the runtime object after the next resource step.
+until normal resolve cleanup/rebuild. A released BLOB handle is stale; consumers
+reacquire the runtime object after the next resource step.
 
 ## Asset types
 

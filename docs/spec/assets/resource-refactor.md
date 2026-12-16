@@ -1,11 +1,19 @@
 # Resource, Runtime Object and Pack Refactor
 
-**Status:** Proposed target contract; not implemented. Revised 2026-11-06.
+**Status:** Proposed target contract; not implemented. Revised 2026-12-16.
 
-This chapter states the target of epic #501. Until a task lands, [Resource System](resource.md),
-[Async Loading](async-loading.md) and [Pack Format](ntpack.md) describe shipped behavior.
+This chapter states what epic #501 has not shipped yet. [Resource System](resource.md),
+[Async Loading](async-loading.md) and [Pack Format](ntpack.md) describe shipped behavior, including
+[owned asset data](resource.md#owned-asset-data), direct fonts and BLOBs, explicit eviction and
+[font measurements](../ui/nt-ui.md#font-measurements).
 Names below are provisional. The task sequence and acceptance live in the epic and its issues;
-each task moves its implemented contract into the current chapters. Breaking APIs is allowed.
+each task moves its implemented contract into the current chapters and out of this one. Breaking
+APIs is allowed.
+
+**Parked:** demand-driven activation. Activation stays eager for the entries of open packs; the rules
+below that activate, read or release an entry because a slot needs it apply only once it is taken up.
+#504 decides how objects are released until then. Pack close and reread hardening (#508) and
+recovery of programs and custom owners (#509) are parked too.
 
 Related: [Principles](../core/principles.md), [API contracts](../core/api-contracts.md),
 [Runtime formats](runtime-formats.md), [Frame lifecycle](../runtime/frame-lifecycle.md).
@@ -24,9 +32,8 @@ Related: [Principles](../core/principles.md), [API contracts](../core/api-contra
    loading and creation recipes are not provided.
 7. A slot may borrow an object the game created. The game keeps ownership and recreates it.
 8. An atlas is one immutable object that owns its regions, geometry and page textures.
-9. A font is a direct object filled from bytes. It is not installed from a pack.
-10. The engine restores pack-backed GPU objects after context loss when the host says so; the game
-    recreates what it created.
+9. The engine restores pack-backed GPU objects after context loss when the host says so; the game
+   recreates what it created.
 
 Out of scope: a new pack container, HTTP range streaming, worker decoding, scene lifetimes, a mod
 stack, a dependency graph and new animation or audio features.
@@ -65,9 +72,6 @@ FONT and ATLAS_PAGE.
 
 Canonical `owner_entry` sharing stays within one pack. Aliases share one object and keep their own
 names. Different packs do not share objects even when their bytes match.
-
-Per-entry metadata is removed: it has no caller outside tests. This covers `nt_resource_get_meta`,
-the builder's `nt_builder_add_meta` and the pack's metadata section.
 
 ### 2.2 Resource registry
 
@@ -152,54 +156,7 @@ Type modules own construction and destruction. An activator reads an entry's byt
 construction, then copies, decodes or uploads what it keeps. No permanent CPU copy is added for GPU
 uploads. A module with no GPU data works headless with no registry.
 
-### 4.1 Textures, shaders, meshes
-
-Texture and shader stages keep their direct constructors. A direct mesh constructor takes runtime
-vertex and index data with stream descriptors, so procedural meshes need no wire header. Mesh
-readiness includes its owned buffers.
-
-The optional texture placeholder stays an explicit render fallback: a getter may return it for an
-unready texture slot, so `get != 0` never substitutes for the readiness check.
-
-### 4.2 BLOB
-
-An ordinary owned byte object with create, read and destroy. Its activator uses the same code; the
-resource core has no BLOB case and BLOB entries are not ready at parse. A read returns a view valid
-until unload, replacement or shutdown, independent of pack eviction.
-
-### 4.3 Font
-
-`nt_font_t` owns one merged payload, glyph indexing and its caches. Glyph decode stays lazy.
-
-```c
-if (!s_cjk_filled) {
-    const uint8_t *bytes = nt_pack_entry_bytes(pack, entry, &size); /* NULL until resident */
-    if (bytes != NULL) {
-        nt_font_fill(font, bytes, size);
-        nt_pack_evict(pack);
-        s_cjk_filled = true;
-    }
-}
-```
-
-- `fill` merges the payload into the font's copy and publishes before returning, so old glyphs stay valid and no partial
-  addition is visible. It clears the font's measure cache and advances the global font content epoch. It is
-  legal before `nt_ui_begin` of a frame that lays out its text.
-- An incoming codepoint that already exists asserts. The builder selects ranges and emits disjoint
-  subsets; there is no runtime range selector, source order or fallback stack.
-- Overlapping replacement is deferred until a caller needs it.
-- Font-wide metrics compatibility keeps its existing assert. The first fill owns decoration metrics.
-- A font keeps one payload, independent of the registry. A later fill merges the sorted glyph
-  tables linearly, rewrites data offsets and kern glyph indices, and frees the old copy.
-  Glyph access allocates nothing and does one search. The total is limited to 65535 glyphs, the
-  range of the 16-bit glyph and kern indices. A fill briefly holds the caller bytes, the old copy
-  and the merged copy.
-- A font works with no registry. CPU data survives context loss; the font rebuilds its glyph
-  textures locally without reading a pack.
-
-FONT entries are input bytes. Registering a font by name is deferred until a caller needs it.
-
-### 4.4 Atlas
+### Atlas
 
 `nt_atlas_t` is immutable. Regions, the hash table, geometry and scale share one allocation; it owns
 up to `NT_ATLAS_MAX_PAGES` page textures. The pool capacity comes from the game, and the object's
@@ -258,16 +215,6 @@ The frame order is: resource changes, consumer synchronization, UI layout and re
 A later mutation requires synchronization again. Pointer-bearing views stay valid until the next
 invalidating mutation, and their access paths enforce the sync precondition. An object released in a
 step is gone before consumers run, which is legal because the step precedes the first pass.
-
-### 5.4 Font and UI caches
-
-One global font content epoch advances on every fill that adds glyphs or is a font's first, including a font used without a
-registry. GPU-only glyph cache rebuild or eviction does not change it. Disjoint fills preserve existing
-glyph rows; the existing protection of rows used in the current frame remains.
-
-Before Clay layout, each UI context compares the epoch it last saw and clears Clay's
-measurement cache on a change, including an inactive context on next use and a different font under
-the same UI font ID. If metrics change after a layout was prepared, rebuild it before drawing.
 
 ## 6. Pack bytes and failures
 

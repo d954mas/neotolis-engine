@@ -119,14 +119,9 @@ float nt_resource_get_last_crc_ms(void);
 float nt_resource_get_last_activate_ms(void);
 float nt_resource_get_last_step_ms(void);
 
-typedef struct {
-    uint64_t blob_bytes;
-    uint64_t metadata_bytes;
-} nt_resource_resident_bytes_t;
-
-/* Current non-NULL pack blobs and separate metadata copies, once per pack.
+/* Current non-NULL pack blobs, once per pack.
  * Available with timing OFF; excludes registry, I/O buffers and runtime assets. */
-nt_resource_resident_bytes_t nt_resource_get_resident_bytes(void);
+uint64_t nt_resource_get_resident_blob_bytes(void);
 
 /* ---- Pack management ---- */
 
@@ -171,12 +166,6 @@ uint8_t nt_resource_get_asset_type(nt_resource_t handle);
 /* Advances during resolve when a published winner, state, or auxiliary payload changes,
  * and immediately on unmount, unregister, or invalidate when a published slot is cleared. */
 uint32_t nt_resource_publication_epoch(void);
-
-/* Get metadata for a resource by kind hash. Returns pointer to metadata bytes
- * in resident pack memory, NULL + size 0 if absent; out_size may be NULL.
- * Non-NULL data is the current published winner's metadata view, valid until
- * this slot publishes another winner, pack unmount, or shutdown. */
-const void *nt_resource_get_meta(nt_resource_t handle, nt_hash64_t kind, uint32_t *out_size);
 
 /* ---- Virtual packs ---- */
 

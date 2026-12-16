@@ -17,8 +17,8 @@ static double s_tick;
 static uint32_t s_reads;
 static NtPackHeader s_pack;
 static const nt_hash32_t s_id = {1};
-static uint8_t s_blob[160];
-static uint8_t s_other_blob[160];
+static uint8_t s_blob[112];
+static uint8_t s_other_blob[112];
 static uint32_t s_activations;
 static uint8_t s_activation_order[8];
 static double s_activation_seconds;
@@ -28,17 +28,13 @@ static const char *const s_path_b = "test_resource_timing_b.ntpack";
 static void make_blob(void) {
     memset(s_blob, 0, sizeof s_blob);
     NtPackHeader *h = (NtPackHeader *)s_blob;
-    *h = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 3, .header_size = 104, .total_size = sizeof s_blob, .meta_count = 1, .meta_offset = 136};
+    *h = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 3, .header_size = 80, .total_size = sizeof s_blob};
     NtAssetEntry *entries = (NtAssetEntry *)(s_blob + sizeof *h);
     for (uint32_t i = 0; i < 3; ++i) {
-        entries[i] = (NtAssetEntry){.resource_id = 101U + i, .offset = i == 2 ? 120U : 104U, .size = 16, .owner_entry = i == 2 ? 2 : 0, .asset_type = NT_ASSET_SHADER_CODE};
+        entries[i] = (NtAssetEntry){.resource_id = 101U + i, .offset = i == 2 ? 96U : 80U, .size = 16, .owner_entry = i == 2 ? 2 : 0, .asset_type = NT_ASSET_SHADER_CODE};
     }
-    entries[0].meta_offset = h->meta_offset;
-    s_blob[104 + sizeof(NtShaderCodeHeader)] = 1;
-    s_blob[120 + sizeof(NtShaderCodeHeader)] = 2;
-    const NtMetaEntryHeader meta = {.resource_id = 101, .kind = 7, .size = 4};
-    memcpy(s_blob + h->meta_offset, &meta, sizeof meta);
-    s_blob[156] = 42;
+    s_blob[80 + sizeof(NtShaderCodeHeader)] = 1;
+    s_blob[96 + sizeof(NtShaderCodeHeader)] = 2;
     nt_test_seal_pack(s_blob);
 }
 
@@ -58,10 +54,8 @@ static void make_other_blob(void) {
     for (uint32_t i = 0; i < header->asset_count; ++i) {
         entries[i].resource_id += 100;
     }
-    NtMetaEntryHeader *meta = (NtMetaEntryHeader *)(s_other_blob + header->meta_offset);
-    meta->resource_id += 100;
-    s_other_blob[104 + sizeof(NtShaderCodeHeader)] = 3;
-    s_other_blob[120 + sizeof(NtShaderCodeHeader)] = 4;
+    s_other_blob[80 + sizeof(NtShaderCodeHeader)] = 3;
+    s_other_blob[96 + sizeof(NtShaderCodeHeader)] = 4;
     nt_test_seal_pack(s_other_blob);
 }
 
@@ -157,11 +151,9 @@ static void assert_step(int32_t activate_ms, int32_t step_ms) {
     TEST_ASSERT_TRUE(nt_resource_get_last_step_ms() == (float)step_ms);
 }
 
-static void assert_bytes(uint64_t blob, uint64_t meta) {
+static void assert_bytes(uint64_t expected) {
     uint32_t reads = s_reads;
-    nt_resource_resident_bytes_t bytes = nt_resource_get_resident_bytes();
-    TEST_ASSERT_EQUAL_UINT64(blob, bytes.blob_bytes);
-    TEST_ASSERT_EQUAL_UINT64(meta, bytes.metadata_bytes);
+    TEST_ASSERT_EQUAL_UINT64(expected, nt_resource_get_resident_blob_bytes());
     TEST_ASSERT_EQUAL_UINT32(reads, s_reads);
 }
 
@@ -181,7 +173,7 @@ static void test_crc_and_entry_failures_publish_completed_parse(void) {
     s_blob[0] = 0;
     TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(s_id, s_blob, sizeof s_blob));
     assert_parse(250, 0);
-    assert_bytes(0, 0);
+    assert_bytes(0);
 }
 
 static void test_idle_steps_refresh_step_and_preserve_parse(void) {
@@ -203,7 +195,7 @@ static void test_idle_steps_refresh_step_and_preserve_parse(void) {
     nt_resource_shutdown();
     assert_parse(0, 0);
     assert_step(0, 0);
-    assert_bytes(0, 0);
+    assert_bytes(0);
     s_reads = 0;
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(0, s_reads);
@@ -352,7 +344,7 @@ static void test_resident_bytes_eviction_reload_and_unmount(void) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = activate});
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
     const nt_hash32_t other = {2};
-    assert_bytes(0, 0);
+    assert_bytes(0);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(other, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(other, (const uint8_t *)&s_pack, sizeof s_pack));
     write_pack(s_path_a, s_blob, sizeof s_blob);
@@ -360,29 +352,24 @@ static void test_resident_bytes_eviction_reload_and_unmount(void) {
     nt_resource_t first = nt_resource_request((nt_hash64_t){101}, NT_ASSET_SHADER_CODE);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(s_id, s_path_a));
     nt_resource_step();
-    assert_bytes(sizeof s_blob + sizeof s_pack, 24);
+    assert_bytes(sizeof s_blob + sizeof s_pack);
     assert_parse(375, 125);
     TEST_ASSERT_EQUAL_UINT32(2, s_activations);
     nt_resource_evict(s_id);
     s_tick = 0.0;
     s_seconds += 1.0;
     nt_resource_step();
-    assert_bytes(sizeof s_pack, 24);
-    uint32_t size = 0;
-    const uint8_t *meta = nt_resource_get_meta(first, (nt_hash64_t){7}, &size);
-    TEST_ASSERT_NOT_NULL(meta);
-    TEST_ASSERT_EQUAL_UINT32(4, size);
-    TEST_ASSERT_EQUAL_UINT8(42, meta[0]);
+    assert_bytes(sizeof s_pack);
     nt_resource_invalidate(NT_ASSET_SHADER_CODE);
     nt_resource_step();
-    assert_bytes(sizeof s_pack, 24);
+    assert_bytes(sizeof s_pack);
     assert_parse(375, 125);
     TEST_ASSERT_EQUAL_UINT32(4, s_activations);
     TEST_ASSERT_TRUE(nt_resource_is_ready(first));
     nt_resource_unmount(s_id);
-    assert_bytes(sizeof s_pack, 0);
+    assert_bytes(sizeof s_pack);
     nt_resource_unmount(other);
-    assert_bytes(0, 0);
+    assert_bytes(0);
 }
 
 static void test_borrowed_blob_survives_invalidation(void) {
@@ -399,18 +386,18 @@ static void test_borrowed_blob_survives_invalidation(void) {
 
     s_seconds += 1.0;
     nt_resource_step();
-    assert_bytes(sizeof s_blob, 24);
+    assert_bytes(sizeof s_blob);
     nt_resource_invalidate(NT_ASSET_SHADER_CODE);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(s_id));
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(4, s_activations);
     TEST_ASSERT_TRUE(nt_resource_is_ready(alias));
     TEST_ASSERT_EQUAL_UINT32(101, nt_resource_get(alias));
-    assert_bytes(sizeof s_blob, 24);
+    assert_bytes(sizeof s_blob);
 
     nt_resource_unmount(s_id);
-    assert_bytes(0, 0);
-    TEST_ASSERT_EQUAL_UINT8(1, s_blob[104 + sizeof(NtShaderCodeHeader)]);
+    assert_bytes(0);
+    TEST_ASSERT_EQUAL_UINT8(1, s_blob[80 + sizeof(NtShaderCodeHeader)]);
 }
 
 static void test_retry_waits_until_deadline(void) {
@@ -428,7 +415,7 @@ static void test_retry_waits_until_deadline(void) {
     s_seconds = 2.0;
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(s_id));
-    assert_bytes(sizeof s_pack, 0);
+    assert_bytes(sizeof s_pack);
 }
 
 static void check_activation_before_eviction(bool evict, float budget) {

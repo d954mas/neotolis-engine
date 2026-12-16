@@ -1493,8 +1493,6 @@ void test_atlas_full_resource_pipeline_integration(void) {
     ph->asset_count = 3;
     ph->header_size = header_size;
     ph->total_size = total_size;
-    ph->meta_offset = 0;
-    ph->meta_count = 0;
 
     NtAssetEntry *entry = (NtAssetEntry *)(pack_blob + sizeof(NtPackHeader));
     entry[0].resource_id = atlas_rid;
@@ -1502,7 +1500,6 @@ void test_atlas_full_resource_pipeline_integration(void) {
     entry[0].owner_entry = (uint16_t)0;
     entry[0].offset = atlas_offset;
     entry[0].size = atlas_blob_size;
-    entry[0].meta_offset = 0;
     entry[0]._pad = 0;
 
     entry[1].resource_id = FIXTURE_PAGE0_ID;
@@ -1510,7 +1507,6 @@ void test_atlas_full_resource_pipeline_integration(void) {
     entry[1].owner_entry = (uint16_t)1;
     entry[1].offset = tex0_offset;
     entry[1].size = (uint32_t)sizeof(tex0_blob);
-    entry[1].meta_offset = 0;
     entry[1]._pad = 0;
 
     entry[2].resource_id = FIXTURE_PAGE1_ID;
@@ -1518,7 +1514,6 @@ void test_atlas_full_resource_pipeline_integration(void) {
     entry[2].owner_entry = (uint16_t)2;
     entry[2].offset = tex1_offset;
     entry[2].size = (uint32_t)sizeof(tex1_blob);
-    entry[2].meta_offset = 0;
     entry[2]._pad = 0;
 
     memcpy(pack_blob + atlas_offset, atlas_blob, atlas_blob_size);
@@ -1807,15 +1802,11 @@ void test_atlas_copies_positions_with_trim(void) {
     assert_float_close(17.0F, pos[3][1], 1e-5F, "v3.y = local_y + trim_offset_y");
 }
 
-static uint8_t *build_single_atlas_pack(uint64_t rid, const uint8_t *atlas_blob, uint32_t atlas_size, float metadata_ppu, uint32_t *out_size) {
+static uint8_t *build_single_atlas_pack(uint64_t rid, const uint8_t *atlas_blob, uint32_t atlas_size, uint32_t *out_size) {
     const uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
     const uint32_t header_size = (raw_header + NT_PACK_DATA_ALIGN - 1U) & ~(uint32_t)(NT_PACK_DATA_ALIGN - 1U);
     const uint32_t aligned_atlas = (atlas_size + NT_PACK_ASSET_ALIGN - 1U) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
-    const bool with_meta = metadata_ppu > 0.0F;
-    const uint32_t meta_offset = header_size + aligned_atlas;
-    const uint32_t meta_bytes = (uint32_t)(sizeof(NtMetaEntryHeader) + sizeof(float));
-    const uint32_t aligned_meta = (meta_bytes + NT_PACK_ASSET_ALIGN - 1U) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
-    const uint32_t total_size = meta_offset + (with_meta ? aligned_meta : 0U);
+    const uint32_t total_size = header_size + aligned_atlas;
     uint8_t *blob = (uint8_t *)calloc(1, total_size);
     TEST_ASSERT_NOT_NULL(blob);
     NtPackHeader *header = (NtPackHeader *)blob;
@@ -1824,28 +1815,18 @@ static uint8_t *build_single_atlas_pack(uint64_t rid, const uint8_t *atlas_blob,
     header->asset_count = 1;
     header->header_size = header_size;
     header->total_size = total_size;
-    header->meta_count = with_meta ? 1U : 0U;
-    header->meta_offset = with_meta ? meta_offset : 0U;
     NtAssetEntry *entry = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     entry->resource_id = rid;
     entry->asset_type = NT_ASSET_ATLAS;
     entry->offset = header_size;
     entry->size = atlas_size;
-    entry->meta_offset = header->meta_offset;
     memcpy(blob + header_size, atlas_blob, atlas_size);
-    if (with_meta) {
-        NtMetaEntryHeader *meta = (NtMetaEntryHeader *)(blob + meta_offset);
-        meta->resource_id = rid;
-        meta->kind = nt_hash64_str("pixels_per_unit").value;
-        meta->size = (uint32_t)sizeof(float);
-        memcpy(blob + meta_offset + sizeof(NtMetaEntryHeader), &metadata_ppu, sizeof(metadata_ppu));
-    }
     header->checksum = nt_crc32(blob + header_size, total_size - header_size);
     *out_size = total_size;
     return blob;
 }
 
-void test_atlas_intrinsic_scale_ignores_metadata(void) {
+void test_atlas_intrinsic_scale_is_owned_and_published(void) {
     const test_atlas_vertex_t vertices[4] = {{0, 0, 10, 20}, {10, 0, 30, 20}, {0, 6, 10, 40}, {10, 6, 30, 40}};
     const uint16_t indices[6] = {0, 1, 2, 1, 3, 2};
     const NtAtlasRegion region = {
@@ -1888,14 +1869,14 @@ void test_atlas_intrinsic_scale_ignores_metadata(void) {
     const uint64_t rid = 0xABC0123456789DEFULL;
     for (uint32_t variant = 0; variant < 2; variant++) {
         uint32_t pack_size = 0;
-        packs[variant] = build_single_atlas_pack(rid, atlas_blob, atlas_size, variant == 0 ? 7.0F : 0.0F, &pack_size);
+        packs[variant] = build_single_atlas_pack(rid, atlas_blob, atlas_size, &pack_size);
         const nt_hash32_t pid = {0xF100U + variant};
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, (int16_t)variant));
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, packs[variant], pack_size));
         const nt_resource_t atlas = nt_resource_request((nt_hash64_t){rid}, NT_ASSET_ATLAS);
         nt_resource_step();
         TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));
-        assert_float_close(2.0F, nt_atlas_get_pixels_per_unit(atlas), 1e-6F, "metadata must not override intrinsic PPU");
+        assert_float_close(2.0F, nt_atlas_get_pixels_per_unit(atlas), 1e-6F, "published intrinsic PPU");
         const uint32_t id = nt_atlas_find_region(atlas, region.name_hash);
         positions = nt_atlas_get_region_positions(atlas, id);
         for (uint32_t i = 0; i < 4; i++) {
@@ -2030,7 +2011,7 @@ void test_atlas_geometry_replacement_changes_section_sizes(void) {
         const uint32_t blob_size = build_mock_atlas_blob(blob, sizeof(blob), &spec);
         const NtAtlasHeader *header = (const NtAtlasHeader *)blob;
         uint32_t pack_size = 0;
-        packs[pass] = build_single_atlas_pack(0xB0FF01ULL, blob, blob_size, 0.0F, &pack_size);
+        packs[pass] = build_single_atlas_pack(0xB0FF01ULL, blob, blob_size, &pack_size);
         const nt_hash32_t pid = {0xB0FF00U + pass};
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, (int16_t)pass));
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, packs[pass], pack_size));
@@ -2113,7 +2094,7 @@ void test_atlas_sd_hd_merge_stable_region_indices(void) {
         uint8_t atlas_blob[512];
         const uint32_t atlas_size = build_mock_atlas_blob(atlas_blob, sizeof(atlas_blob), &spec);
         uint32_t pack_size = 0;
-        packs[variant] = build_single_atlas_pack(rid, atlas_blob, atlas_size, 99.0F, &pack_size);
+        packs[variant] = build_single_atlas_pack(rid, atlas_blob, atlas_size, &pack_size);
         const nt_hash32_t pid = {0x5D100U + variant};
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, (int16_t)variant));
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, packs[variant], pack_size));
@@ -2293,7 +2274,7 @@ int main(void) {
     RUN_TEST(test_atlas_uv_passthrough_d4_transform);
     RUN_TEST(test_atlas_positions_keep_origin_separate);
     RUN_TEST(test_atlas_copies_positions_with_trim);
-    RUN_TEST(test_atlas_intrinsic_scale_ignores_metadata);
+    RUN_TEST(test_atlas_intrinsic_scale_is_owned_and_published);
     RUN_TEST(test_atlas_merge_origin_keeps_positions);
     RUN_TEST(test_atlas_tombstone_has_empty_position_span);
     RUN_TEST(test_atlas_sd_hd_merge_stable_region_indices);

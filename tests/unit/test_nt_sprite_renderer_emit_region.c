@@ -200,8 +200,6 @@ static uint8_t *build_pack_blob(uint64_t atlas_rid, const uint8_t *atlas_blob, u
     ph->asset_count = 1;
     ph->header_size = header_size;
     ph->total_size = total_size;
-    ph->meta_offset = 0;
-    ph->meta_count = 0;
 
     NtAssetEntry *entry = (NtAssetEntry *)(pack_blob + sizeof(NtPackHeader));
     entry[0].resource_id = atlas_rid;
@@ -209,7 +207,6 @@ static uint8_t *build_pack_blob(uint64_t atlas_rid, const uint8_t *atlas_blob, u
     entry[0].owner_entry = (uint16_t)0;
     entry[0].offset = atlas_offset;
     entry[0].size = atlas_blob_size;
-    entry[0].meta_offset = 0;
     entry[0]._pad = 0;
 
     memcpy(pack_blob + atlas_offset, atlas_blob, atlas_blob_size);

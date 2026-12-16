@@ -102,15 +102,12 @@ float nt_resource_get_last_step_ms(void) {
 #endif
 }
 
-nt_resource_resident_bytes_t nt_resource_get_resident_bytes(void) {
-    nt_resource_resident_bytes_t bytes = {0};
+uint64_t nt_resource_get_resident_blob_bytes(void) {
+    uint64_t bytes = 0;
     for (uint16_t pi = 0; pi < NT_RESOURCE_MAX_PACKS; pi++) {
         const NtPackMeta *pack = &s_resource.packs[pi];
         if (pack->blob != NULL) {
-            bytes.blob_bytes += pack->blob_size;
-        }
-        if (pack->meta_data != NULL) {
-            bytes.metadata_bytes += pack->meta_size;
+            bytes += pack->blob_size;
         }
     }
     return bytes;
@@ -894,9 +891,6 @@ void nt_resource_unmount(nt_hash32_t pack_id) {
         free((void *)pack->blob);
     }
 
-    /* Free resident metadata */
-    free(pack->meta_data);
-
     memset(&s_resource.packs[pack_idx], 0, sizeof(NtPackMeta));
     s_resource.needs_resolve = true;
 }
@@ -996,9 +990,6 @@ static nt_result_t pack_parse(nt_hash32_t pack_id, const uint8_t *blob, uint32_t
     /* Parse asset entries */
     const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
 
-    /* Meta section start from header (no scan needed) */
-    uint32_t meta_section_start = h->meta_offset;
-
     /* Reject the whole pack before reserving any slots. */
     for (uint32_t i = 0; i < h->asset_count; i++) {
         const NtAssetEntry *entry = &entries[i];
@@ -1040,24 +1031,11 @@ static nt_result_t pack_parse(nt_hash32_t pack_id, const uint8_t *blob, uint32_t
             .pack_index = (uint16_t)pack_idx,
             .offset = entry->offset,
             .size = entry->size,
-            .meta_offset = (entry->meta_offset != 0 && entry->meta_offset >= meta_section_start) ? entry->meta_offset - meta_section_start : NT_NO_METADATA,
             .state = NT_ASSET_STATE_REGISTERED,
         };
     }
 
-    /* Parse metadata section */
     NtPackMeta *pack = &s_resource.packs[pack_idx];
-
-    if (h->meta_count > 0 && meta_section_start != 0 && meta_section_start < blob_size) {
-        uint32_t meta_section_size = blob_size - meta_section_start;
-        /* Copy meta section to resident memory (survives blob eviction) */
-        pack->meta_data = (uint8_t *)malloc(meta_section_size);
-        NT_ASSERT(pack->meta_data && "meta section malloc failed");
-        memcpy(pack->meta_data, blob + meta_section_start, meta_section_size);
-        pack->meta_size = meta_section_size;
-    }
-
-    /* Update pack metadata */
     pack->blob = blob;
     pack->blob_size = blob_size;
     pack->checksum = h->checksum;
@@ -1195,79 +1173,6 @@ uint8_t nt_resource_get_asset_type(nt_resource_t handle) {
     return s_resource.slots[index].asset_type;
 }
 
-/* ---- Metadata query ---- */
-
-const void *nt_resource_get_meta(nt_resource_t handle, nt_hash64_t kind, uint32_t *out_size) {
-    if (out_size) {
-        *out_size = 0;
-    }
-    uint32_t index = handle.id;
-
-    if (index == 0 || index > s_resource.slot_count) {
-        return NULL;
-    }
-
-    const NtResourceSlot *slot = &s_resource.slots[index];
-
-    /* Get the resolved asset index */
-    uint16_t ai = slot->resolve_asset_idx;
-    if (ai >= s_resource.asset_hwm) {
-        return NULL;
-    }
-
-    const NtAssetMeta *ameta = &s_resource.assets[ai];
-    if (ameta->resource_id != slot->resource_id) {
-        return NULL; /* not yet resolved, or stale index */
-    }
-    if (ameta->meta_offset == NT_NO_METADATA) {
-        return NULL; /* no metadata for this asset */
-    }
-
-    /* Find pack's resident meta data */
-    if (ameta->pack_index >= NT_RESOURCE_MAX_PACKS) {
-        return NULL;
-    }
-    const NtPackMeta *pack = &s_resource.packs[ameta->pack_index];
-    if (!pack->mounted || pack->meta_data == NULL) {
-        return NULL;
-    }
-
-    /* Scan NtMetaEntryHeader records from the asset's meta_offset */
-    uint32_t scan_offset = ameta->meta_offset;
-    if (scan_offset >= pack->meta_size) {
-        return NULL;
-    }
-
-    while (scan_offset + sizeof(NtMetaEntryHeader) <= pack->meta_size) {
-        NtMetaEntryHeader mh;
-        memcpy(&mh, pack->meta_data + scan_offset, sizeof(NtMetaEntryHeader));
-
-        if (mh.resource_id != ameta->resource_id) {
-            break; /* end of entries for this asset */
-        }
-
-        uint32_t payload_offset = scan_offset + (uint32_t)sizeof(NtMetaEntryHeader);
-
-        /* Guard against corrupted mh.size causing overflow/infinite loop */
-        if (mh.size > pack->meta_size || payload_offset + mh.size > pack->meta_size) {
-            return NULL; /* corrupt */
-        }
-
-        if (mh.kind == kind.value) {
-            if (out_size) {
-                *out_size = mh.size;
-            }
-            return pack->meta_data + payload_offset;
-        }
-
-        /* Move to next entry */
-        uint32_t padded_size = (mh.size + (NT_PACK_ASSET_ALIGN - 1U)) & ~(NT_PACK_ASSET_ALIGN - 1U);
-        scan_offset = payload_offset + padded_size;
-    }
-
-    return NULL; /* kind not found */
-}
-
 /* ---- Virtual packs ---- */
 
 nt_result_t nt_resource_create_pack(nt_hash32_t pack_id, int16_t priority) { return pack_alloc(pack_id.value, priority, NT_PACK_VIRTUAL); }
@@ -1311,7 +1216,6 @@ nt_result_t nt_resource_register(nt_hash32_t pack_id, nt_hash64_t resource_id, u
         .owner_asset = idx,
         .pack_index = (uint16_t)pack_idx,
         .runtime_handle = runtime_handle,
-        .meta_offset = NT_NO_METADATA,
     };
 
     s_resource.needs_resolve = true;
