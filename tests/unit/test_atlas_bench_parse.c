@@ -426,12 +426,11 @@ static void reject_missing_page_texture(void) {
     header.magic = NT_PACK_MAGIC;
     header.version = NT_PACK_VERSION;
     header.asset_count = 1;
-    header.header_size = sizeof(NtPackHeader) + sizeof(NtAssetEntry);
-    header.total_size = header.header_size + sizeof(atlas_blob);
+    const uint32_t data_start = sizeof(NtPackHeader) + sizeof(NtAssetEntry);
 
     NtAssetEntry entry = {0};
     entry.resource_id = 1;
-    entry.offset = header.header_size;
+    entry.offset = data_start;
     entry.size = sizeof(atlas_blob);
     entry.owner_entry = 0;
     entry.asset_type = NT_ASSET_ATLAS;
@@ -477,9 +476,8 @@ static void selected_geometry_is_owned_and_y_down(void) {
     };
     const uint32_t atlas_size = build_mock_atlas_blob(atlas_blob, sizeof(atlas_blob), &spec);
     NtPackHeader header = {.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 1};
-    header.header_size = sizeof(NtPackHeader) + sizeof(NtAssetEntry);
-    header.total_size = header.header_size + atlas_size;
-    NtAssetEntry entry = {.resource_id = 1, .offset = header.header_size, .size = atlas_size, .owner_entry = 0, .asset_type = NT_ASSET_ATLAS};
+    const uint32_t data_start = sizeof(NtPackHeader) + sizeof(NtAssetEntry);
+    NtAssetEntry entry = {.resource_id = 1, .offset = data_start, .size = atlas_size, .owner_entry = 0, .asset_type = NT_ASSET_ATLAS};
     FILE *file = fopen(path, "wb");
     TEST_ASSERT_NOT_NULL(file);
     TEST_ASSERT_EQUAL_size_t(sizeof(header), fwrite(&header, 1, sizeof(header), file));
@@ -523,9 +521,8 @@ static void selected_geometry_rejects_corrupt_index_window(void) {
     const mock_atlas_spec_t spec = {.regions = &region, .region_count = 1, .vertices = vertices, .total_vertex_count = 3};
     const uint32_t size = build_mock_atlas_blob(blob, sizeof(blob), &spec);
     NtPackHeader header = {.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 1};
-    header.header_size = sizeof(NtPackHeader) + sizeof(NtAssetEntry);
-    header.total_size = header.header_size + size;
-    NtAssetEntry entry = {.resource_id = 1, .offset = header.header_size, .size = size, .owner_entry = 0, .asset_type = NT_ASSET_ATLAS};
+    const uint32_t data_start = sizeof(NtPackHeader) + sizeof(NtAssetEntry);
+    NtAssetEntry entry = {.resource_id = 1, .offset = data_start, .size = size, .owner_entry = 0, .asset_type = NT_ASSET_ATLAS};
     FILE *file = fopen(path, "wb");
     TEST_ASSERT_NOT_NULL(file);
     TEST_ASSERT_EQUAL_size_t(sizeof(header), fwrite(&header, 1, sizeof(header), file));
@@ -557,9 +554,8 @@ static void selected_geometry_rejects_overlapping_sections(void) {
     NtAtlasHeader *atlas = (NtAtlasHeader *)blob;
     atlas->index_offset = atlas->vertex_offset;
     NtPackHeader header = {.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 1};
-    header.header_size = sizeof(NtPackHeader) + sizeof(NtAssetEntry);
-    header.total_size = header.header_size + size;
-    NtAssetEntry entry = {.resource_id = 1, .offset = header.header_size, .size = size, .owner_entry = 0, .asset_type = NT_ASSET_ATLAS};
+    const uint32_t data_start = sizeof(NtPackHeader) + sizeof(NtAssetEntry);
+    NtAssetEntry entry = {.resource_id = 1, .offset = data_start, .size = size, .owner_entry = 0, .asset_type = NT_ASSET_ATLAS};
     FILE *file = fopen(path, "wb");
     TEST_ASSERT_NOT_NULL(file);
     TEST_ASSERT_EQUAL_size_t(sizeof(header), fwrite(&header, 1, sizeof(header), file));

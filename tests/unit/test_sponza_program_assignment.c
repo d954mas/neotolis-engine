@@ -1,5 +1,6 @@
 #include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/nt_gfx_test_frame.h"
+#include "test_helpers/nt_test_pack.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -17,7 +18,6 @@ static void count_material_assignment(nt_material_t material, nt_program_t progr
 
 #include "graphics/nt_gfx_internal.h"
 #include "nt_blob_format.h"
-#include "nt_crc32.h"
 #include "nt_shader_format.h"
 #include "unity.h"
 
@@ -58,13 +58,11 @@ static void load_asset(nt_hash64_t rid, uint8_t type, const void *data, uint32_t
         .magic = NT_PACK_MAGIC,
         .version = NT_PACK_VERSION,
         .asset_count = 1,
-        .header_size = header_size,
-        .total_size = total_size,
     };
     NtAssetEntry *entry = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     *entry = (NtAssetEntry){.resource_id = rid.value, .offset = header_size, .size = size, .owner_entry = 0, .asset_type = type};
     memcpy(blob + header_size, data, size);
-    header->checksum = nt_crc32(blob + header_size, size);
+    header->checksum = nt_test_pack_checksum(blob, total_size);
 
     const nt_hash32_t pack = {.value = ++s_test_pack_count};
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));

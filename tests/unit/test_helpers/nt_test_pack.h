@@ -4,9 +4,9 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "hash/nt_hash.h"
 #include "nt_atlas_format.h"
 #include "nt_blob_format.h"
-#include "nt_crc32.h"
 #include "nt_font_format.h"
 #include "nt_mesh_format.h"
 #include "nt_pack_format.h"
@@ -65,16 +65,19 @@ static inline void nt_test_write_asset_header(uint8_t *payload, uint8_t asset_ty
     memcpy(payload + sizeof magic, &version, sizeof version);
 }
 
-/* Writes every in-range entry's asset header, then the pack CRC. Call after the last entry edit. */
-static inline void nt_test_seal_pack(uint8_t *blob) {
+static inline uint32_t nt_test_pack_checksum(const uint8_t *blob, uint32_t size) { return (uint32_t)nt_hash64(blob + NT_PACK_CHECKSUM_START, size - NT_PACK_CHECKSUM_START).value; }
+
+/* Writes every in-range entry's asset header, then the pack checksum. Call after the last byte edit. */
+static inline void nt_test_seal_pack(uint8_t *blob, uint32_t size) {
     NtPackHeader *h = (NtPackHeader *)blob;
     const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
-    for (uint32_t i = 0; i < h->asset_count; i++) {
-        if (entries[i].size >= sizeof(uint32_t) + sizeof(uint16_t) && entries[i].size <= h->total_size && entries[i].offset >= h->header_size && entries[i].offset <= h->total_size - entries[i].size) {
+    const uint32_t data_start = (uint32_t)sizeof(NtPackHeader) + ((uint32_t)h->asset_count * (uint32_t)sizeof(NtAssetEntry));
+    for (uint32_t i = 0; data_start <= size && i < h->asset_count; i++) {
+        if (entries[i].size >= sizeof(uint32_t) + sizeof(uint16_t) && entries[i].size <= size && entries[i].offset >= data_start && entries[i].offset <= size - entries[i].size) {
             nt_test_write_asset_header(blob + entries[i].offset, entries[i].asset_type);
         }
     }
-    h->checksum = nt_crc32(blob + h->header_size, h->total_size - h->header_size);
+    h->checksum = nt_test_pack_checksum(blob, size);
 }
 
 #endif /* NT_TEST_PACK_H */

@@ -1,7 +1,6 @@
 /* clang-format off */
 #include "nt_builder_internal.h"
 #include "nt_atlas_format.h"
-#include "nt_crc32.h"
 #include "nt_font_format.h"
 #include "nt_skeletal_format.h"
 #include "nt_texture_format.h"
@@ -602,33 +601,14 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
         return NT_BUILD_ERR_FORMAT;
     }
 
-    /* Validate sizes */
-    if (header->total_size != file_size) {
-        NT_LOG_WARN("total_size mismatch (header: %u, file: %u)", header->total_size, file_size);
-    }
-
-    if (header->header_size > file_size) {
-        NT_LOG_ERROR("header_size (%u) exceeds file size (%u)", header->header_size, file_size);
-        free(buffer);
-        return NT_BUILD_ERR_FORMAT;
-    }
-
 #if NT_LOG_MIN_LEVEL == 0
-    /* Verify CRC32 */
-    uint32_t data_region_size = file_size - header->header_size;
-    uint32_t computed_crc = nt_crc32(buffer + header->header_size, data_region_size);
-    const char *crc_status = (computed_crc == header->checksum) ? "OK" : "MISMATCH";
+    uint32_t computed_checksum = (uint32_t)nt_hash64(buffer + NT_PACK_CHECKSUM_START, file_size - NT_PACK_CHECKSUM_START).value;
+    const char *checksum_status = (computed_checksum == header->checksum) ? "OK" : "MISMATCH";
 
 #endif
 
     /* Parse entries */
-    if (header->header_size < (uint32_t)sizeof(NtPackHeader)) {
-        NT_LOG_ERROR("header_size (%u) smaller than PackHeader (%u)", header->header_size, (uint32_t)sizeof(NtPackHeader));
-        free(buffer);
-        return NT_BUILD_ERR_FORMAT;
-    }
-
-    uint32_t max_entries = (header->header_size - (uint32_t)sizeof(NtPackHeader)) / (uint32_t)sizeof(NtAssetEntry);
+    uint32_t max_entries = (file_size - (uint32_t)sizeof(NtPackHeader)) / (uint32_t)sizeof(NtAssetEntry);
     uint32_t count = header->asset_count;
     if (count > max_entries) {
         NT_LOG_WARN("asset_count (%u) exceeds space for entries (%u)", count, max_entries);
@@ -673,7 +653,7 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
 
     /* Print pack header */
     NT_LOG_INFO("Pack: %s (v%u, %u assets)", pack_path, header->version, header->asset_count);
-    NT_LOG_INFO("CRC32: 0x%08X %s", header->checksum, crc_status);
+    NT_LOG_INFO("Checksum: 0x%08X %s", header->checksum, checksum_status);
     NT_LOG_INFO("");
     NT_LOG_INFO("  %-3s %-40s %-10s %-28s %s", "#", "Name", "Type", "Size", "Note");
     NT_LOG_INFO("  %-3s %-40s %-10s %-28s %s", "-", "----", "----", "----", "----");

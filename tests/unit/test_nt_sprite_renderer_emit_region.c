@@ -19,8 +19,8 @@
 #include "material/nt_material.h"
 #include "math/nt_math.h"
 #include "nt_atlas_format.h"
-#include "nt_crc32.h"
 #include "nt_pack_format.h"
+#include "test_helpers/nt_test_pack.h"
 #include "renderers/nt_sprite_renderer.h"
 #include "test_helpers/nt_sprite_test_emit.h"
 #include "resource/nt_resource.h"
@@ -185,8 +185,7 @@ static uint32_t build_test_atlas(uint8_t *atlas_blob, uint32_t cap) {
 }
 
 static uint8_t *build_pack_blob(uint64_t atlas_rid, const uint8_t *atlas_blob, uint32_t atlas_blob_size, uint32_t *out_total) {
-    const uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
-    const uint32_t header_size = (raw_header + (NT_PACK_DATA_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_DATA_ALIGN - 1U);
+    const uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
     const uint32_t atlas_offset = header_size;
     const uint32_t aligned_atlas = (atlas_blob_size + (NT_PACK_ASSET_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
     const uint32_t total_size = atlas_offset + aligned_atlas;
@@ -198,8 +197,6 @@ static uint8_t *build_pack_blob(uint64_t atlas_rid, const uint8_t *atlas_blob, u
     ph->magic = NT_PACK_MAGIC;
     ph->version = NT_PACK_VERSION;
     ph->asset_count = 1;
-    ph->header_size = header_size;
-    ph->total_size = total_size;
 
     NtAssetEntry *entry = (NtAssetEntry *)(pack_blob + sizeof(NtPackHeader));
     entry[0].resource_id = atlas_rid;
@@ -210,7 +207,7 @@ static uint8_t *build_pack_blob(uint64_t atlas_rid, const uint8_t *atlas_blob, u
     entry[0]._pad = 0;
 
     memcpy(pack_blob + atlas_offset, atlas_blob, atlas_blob_size);
-    ph->checksum = nt_crc32(pack_blob + header_size, total_size - header_size);
+    ph->checksum = nt_test_pack_checksum(pack_blob, total_size);
 
     *out_total = total_size;
     return pack_blob;

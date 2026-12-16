@@ -9,8 +9,8 @@
 #include "core/nt_assert.h"
 #include "entity/nt_entity.h"
 #include "nt_atlas_format.h"
-#include "nt_crc32.h"
 #include "nt_pack_format.h"
+#include "test_helpers/nt_test_pack.h"
 #include "resource/nt_resource.h"
 #include "sprite_comp/nt_sprite_comp.h"
 #include "test_helpers/nt_assert_trap.h"
@@ -168,10 +168,9 @@ static uint32_t build_fixture_atlas_blob(uint8_t *atlas_blob, uint32_t cap, floa
     return atlas_blob_size;
 }
 
-static uint8_t *build_pack_blob_for_atlas(uint64_t atlas_rid, const uint8_t *atlas_blob, uint32_t atlas_blob_size) {
+static uint8_t *build_pack_blob_for_atlas(uint64_t atlas_rid, const uint8_t *atlas_blob, uint32_t atlas_blob_size, uint32_t *out_size) {
     // #region Build NEOPAK pack containing the atlas blob
-    const uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
-    const uint32_t header_size = (raw_header + (NT_PACK_DATA_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_DATA_ALIGN - 1U);
+    const uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
     const uint32_t atlas_offset = header_size;
     const uint32_t aligned_atlas = (atlas_blob_size + (NT_PACK_ASSET_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
     const uint32_t total_size = atlas_offset + aligned_atlas;
@@ -183,8 +182,6 @@ static uint8_t *build_pack_blob_for_atlas(uint64_t atlas_rid, const uint8_t *atl
     ph->magic = NT_PACK_MAGIC;
     ph->version = NT_PACK_VERSION;
     ph->asset_count = 1;
-    ph->header_size = header_size;
-    ph->total_size = total_size;
 
     NtAssetEntry *entry = (NtAssetEntry *)(pack_blob + sizeof(NtPackHeader));
     entry[0].resource_id = atlas_rid;
@@ -195,7 +192,8 @@ static uint8_t *build_pack_blob_for_atlas(uint64_t atlas_rid, const uint8_t *atl
     entry[0]._pad = 0;
 
     memcpy(pack_blob + atlas_offset, atlas_blob, atlas_blob_size);
-    ph->checksum = nt_crc32(pack_blob + header_size, total_size - header_size);
+    ph->checksum = nt_test_pack_checksum(pack_blob, total_size);
+    *out_size = total_size;
     // #endregion
 
     TEST_ASSERT_TRUE_MESSAGE(s_pack_blob_count < NT_TEST_MAX_PACK_BLOBS, "pack blob test fixture overflow");
@@ -208,14 +206,15 @@ static void setup_atlas_fixture(bool resolve_now) {
     uint32_t atlas_blob_size = build_fixture_atlas_blob(atlas_blob, sizeof(atlas_blob), 0.5F, 0.5F, 0.25F, 0.75F);
 
     const uint64_t atlas_rid = 0x1234567890ABCDEFULL;
-    uint8_t *pack_blob = build_pack_blob_for_atlas(atlas_rid, atlas_blob, atlas_blob_size);
+    uint32_t pack_size = 0;
+    uint8_t *pack_blob = build_pack_blob_for_atlas(atlas_rid, atlas_blob, atlas_blob_size, &pack_size);
 
     // #region Resource system init + parse + optional step
     nt_resource_init(NULL);
     nt_atlas_init();
 
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount((nt_hash32_t){.value = 0xDEAD}, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){.value = 0xDEAD}, pack_blob, ((NtPackHeader *)pack_blob)->total_size));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){.value = 0xDEAD}, pack_blob, pack_size));
 
     s_atlas_res = nt_resource_request((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
     TEST_ASSERT_TRUE(s_atlas_res.id != 0);
@@ -441,10 +440,11 @@ void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
 
     uint8_t atlas_blob[1024];
     uint32_t atlas_blob_size = build_fixture_atlas_blob(atlas_blob, sizeof(atlas_blob), 0.5F, 0.5F, 0.6F, 0.2F);
-    uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size);
+    uint32_t pack_size = 0;
+    uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size, &pack_size);
 
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount((nt_hash32_t){.value = 0xBEEF}, 10));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){.value = 0xBEEF}, pack_blob, ((NtPackHeader *)pack_blob)->total_size));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){.value = 0xBEEF}, pack_blob, pack_size));
 
     nt_resource_step();
     nt_sprite_comp_sync_resources();
@@ -471,10 +471,11 @@ void test_sprite_sync_preserves_override_on_atlas_republish(void) {
 
     uint8_t atlas_blob[1024];
     uint32_t atlas_blob_size = build_fixture_atlas_blob(atlas_blob, sizeof(atlas_blob), 0.5F, 0.5F, 0.6F, 0.2F);
-    uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size);
+    uint32_t pack_size = 0;
+    uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size, &pack_size);
 
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount((nt_hash32_t){.value = 0xBEEF}, 10));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){.value = 0xBEEF}, pack_blob, ((NtPackHeader *)pack_blob)->total_size));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){.value = 0xBEEF}, pack_blob, pack_size));
 
     nt_resource_step();
     nt_sprite_comp_sync_resources();
@@ -541,10 +542,11 @@ void test_sprite_sync_keeps_resolved_when_region_removed(void) {
 
     uint8_t atlas_blob[1024];
     uint32_t atlas_blob_size = build_fixture_atlas_blob_r0_only(atlas_blob, sizeof(atlas_blob));
-    uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size);
+    uint32_t pack_size = 0;
+    uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size, &pack_size);
 
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount((nt_hash32_t){.value = 0xBEEF}, 10));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){.value = 0xBEEF}, pack_blob, ((NtPackHeader *)pack_blob)->total_size));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){.value = 0xBEEF}, pack_blob, pack_size));
 
     nt_resource_step();
     nt_sprite_comp_sync_resources();

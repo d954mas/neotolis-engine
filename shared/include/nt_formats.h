@@ -6,7 +6,6 @@
 
 #include "nt_atlas_format.h"
 #include "nt_blob_format.h"
-#include "nt_crc32.h"
 #include "nt_font_format.h"
 #include "nt_mesh_format.h"
 #include "nt_pack_format.h"

@@ -110,10 +110,8 @@ void nt_resource_step(void);
 
 /* ---- Diagnostics ---- */
 
-/* Last completed parse, including direct API calls and recoverable failures.
- * CRC is nested in parse and is zero when the call did not reach CRC. */
+/* Last completed parse, including direct API calls and recoverable failures. */
 float nt_resource_get_last_parse_ms(void);
-float nt_resource_get_last_crc_ms(void);
 /* Last initialized step; activation includes scans and CPU activator calls.
  * Nested durations must not be added. All timings start at zero and return zero with timing OFF. */
 float nt_resource_get_last_activate_ms(void);

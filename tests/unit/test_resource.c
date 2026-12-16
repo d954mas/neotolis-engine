@@ -1,4 +1,5 @@
 /* System headers before Unity to avoid noreturn / __declspec conflict on MSVC */
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +14,6 @@
 #include "time/nt_time.h"
 #include "nt_blob_format.h"
 #include "nt_font_format.h"
-#include "nt_crc32.h"
 #include "nt_mesh_format.h"
 #include "nt_pack_format.h"
 #include "core/nt_assert.h"
@@ -61,8 +61,7 @@ static uint32_t test_activate(const uint8_t *data, uint32_t size) {
  */
 static uint8_t *build_test_pack(uint32_t asset_count, uint32_t *out_size) {
     /* Compute sizes using unsigned arithmetic to avoid sign-conversion */
-    uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + (asset_count * sizeof(NtAssetEntry)));
-    uint32_t header_size = (raw_header + (NT_PACK_DATA_ALIGN - 1U)) & ~(NT_PACK_DATA_ALIGN - 1U);
+    uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + (asset_count * sizeof(NtAssetEntry)));
 
     uint32_t data_per_asset = NT_TEST_ASSET_PAYLOAD; /* fake payload per asset */
     uint32_t data_size = 0;
@@ -82,8 +81,6 @@ static uint8_t *build_test_pack(uint32_t asset_count, uint32_t *out_size) {
     h->magic = NT_PACK_MAGIC;
     h->version = NT_PACK_VERSION;
     h->asset_count = (uint16_t)asset_count;
-    h->header_size = header_size;
-    h->total_size = total_size;
 
     /* Fill asset entries */
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
@@ -103,7 +100,7 @@ static uint8_t *build_test_pack(uint32_t asset_count, uint32_t *out_size) {
         data_offset += aligned;
     }
 
-    nt_test_seal_pack(blob);
+    nt_test_seal_pack(blob, total_size);
 
     *out_size = total_size;
     return blob;
@@ -229,63 +226,36 @@ void test_parse_bad_version(void) {
     uint8_t *blob = build_test_pack(0, &blob_size);
     TEST_ASSERT_NOT_NULL(blob);
 
-    NtPackHeader *h = (NtPackHeader *)blob;
-    h->version = 99;
-    /* Recompute CRC after changing version */
-    h->checksum = nt_crc32(blob + h->header_size, blob_size - h->header_size);
+    /* The checksum stays stale: a pack of another version names its version instead of failing the checksum. */
+    ((NtPackHeader *)blob)->version = 99;
 
     EXPECT_ASSERT(nt_resource_parse_pack(pack_id, blob, blob_size));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "pack version mismatch"));
     free(blob);
 }
 
-void test_parse_header_size_overflow(void) {
-    nt_hash32_t pack_id = nt_hash32_str("hdr_overflow_pack");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack_id, 0));
-
-    uint32_t blob_size = 0;
-    uint8_t *blob = build_test_pack(0, &blob_size);
-    TEST_ASSERT_NOT_NULL(blob);
-
-    NtPackHeader *h = (NtPackHeader *)blob;
-    h->header_size = blob_size + 100; /* header_size > blob_size */
-
-    nt_result_t r = nt_resource_parse_pack(pack_id, blob, blob_size);
-    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, r);
-    free(blob);
-}
-
-void test_parse_total_size_mismatch(void) {
-    nt_hash32_t pack_id = nt_hash32_str("total_mismatch_pack");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack_id, 0));
-
-    uint32_t blob_size = 0;
-    uint8_t *blob = build_test_pack(0, &blob_size);
-    TEST_ASSERT_NOT_NULL(blob);
-
-    NtPackHeader *h = (NtPackHeader *)blob;
-    h->total_size = blob_size + 1; /* mismatch */
-
-    nt_result_t r = nt_resource_parse_pack(pack_id, blob, blob_size);
-    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, r);
-    free(blob);
-}
-
-void test_parse_bad_crc(void) {
-    nt_hash32_t pack_id = nt_hash32_str("badcrc_pack");
+/* The checksum covers every byte after its field: the asset count, the manifest, the payloads and the length. */
+void test_parse_bad_checksum(void) {
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = test_activate});
+    nt_hash32_t pack_id = nt_hash32_str("badsum_pack");
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack_id, 0));
 
     uint32_t blob_size = 0;
     uint8_t *blob = build_test_pack(1, &blob_size);
     TEST_ASSERT_NOT_NULL(blob);
+    const NtAssetEntry *entry = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
 
-    NtPackHeader *h = (NtPackHeader *)blob;
+    const uint32_t damaged[] = {offsetof(NtPackHeader, asset_count), (uint32_t)sizeof(NtPackHeader) + offsetof(NtAssetEntry, size), entry->offset, blob_size - 1U};
+    for (uint32_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++) {
+        blob[damaged[i]] ^= 1U;
+        TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pack_id, blob, blob_size));
+        blob[damaged[i]] ^= 1U;
+    }
+    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pack_id, blob, blob_size - 1U));
+    TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
 
-    /* Corrupt a data byte after header */
-    blob[h->header_size] ^= 0xFF;
-    /* Recompute CRC would change -- we leave old checksum so it mismatches */
-
-    nt_result_t r = nt_resource_parse_pack(pack_id, blob, blob_size);
-    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, r);
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack_id, blob, blob_size));
+    nt_resource_unmount(pack_id);
     free(blob);
 }
 
@@ -313,9 +283,6 @@ void test_parse_valid_two_assets(void) {
     uint8_t *blob = build_test_pack(2, &blob_size);
     TEST_ASSERT_NOT_NULL(blob);
 
-    NtPackHeader *h = (NtPackHeader *)blob;
-    /* Recompute CRC since build_test_pack already computed it correctly */
-
     nt_result_t r = nt_resource_parse_pack(pack_id, blob, blob_size);
     TEST_ASSERT_EQUAL(NT_OK, r);
 
@@ -329,7 +296,7 @@ void test_parse_valid_two_assets(void) {
     TEST_ASSERT_EQUAL_UINT8(NT_ASSET_TEXTURE, entries[1].asset_type);
 
     /* Verify offsets and sizes */
-    TEST_ASSERT_TRUE(entries[0].offset >= h->header_size);
+    TEST_ASSERT_EQUAL_UINT32(sizeof(NtPackHeader) + (2 * sizeof(NtAssetEntry)), entries[0].offset);
     TEST_ASSERT_EQUAL_UINT32(NT_TEST_ASSET_PAYLOAD, entries[0].size);
     TEST_ASSERT_TRUE(entries[1].offset > entries[0].offset);
     TEST_ASSERT_EQUAL_UINT32(NT_TEST_ASSET_PAYLOAD, entries[1].size);
@@ -357,8 +324,7 @@ void test_parse_unmounted_pack(void) {
  * Returns malloc'd blob (caller frees). Sets *out_size to total blob size.
  */
 static uint8_t *build_pack_with_rid(uint64_t rid, uint8_t atype, uint32_t *out_size) {
-    uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
-    uint32_t header_size = (raw_header + (NT_PACK_DATA_ALIGN - 1U)) & ~(NT_PACK_DATA_ALIGN - 1U);
+    uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
     uint32_t data_per_asset = NT_TEST_ASSET_PAYLOAD;
     uint32_t aligned_data = (data_per_asset + (NT_PACK_ASSET_ALIGN - 1U)) & ~(NT_PACK_ASSET_ALIGN - 1U);
     uint32_t total_size = header_size + aligned_data;
@@ -372,8 +338,6 @@ static uint8_t *build_pack_with_rid(uint64_t rid, uint8_t atype, uint32_t *out_s
     h->magic = NT_PACK_MAGIC;
     h->version = NT_PACK_VERSION;
     h->asset_count = 1;
-    h->header_size = header_size;
-    h->total_size = total_size;
 
     NtAssetEntry *entry = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     entry->resource_id = rid;
@@ -383,7 +347,7 @@ static uint8_t *build_pack_with_rid(uint64_t rid, uint8_t atype, uint32_t *out_s
     entry->offset = header_size;
     entry->size = data_per_asset;
 
-    nt_test_seal_pack(blob);
+    nt_test_seal_pack(blob, total_size);
 
     *out_size = total_size;
     return blob;
@@ -983,25 +947,6 @@ void test_placeholder_type_specific(void) {
     free(blob);
 }
 
-/* ---- Entries bounds check test ---- */
-
-void test_parse_entries_overflow(void) {
-    nt_hash32_t pack_id = nt_hash32_str("entries_overflow_pack");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack_id, 0));
-
-    /* Build a valid blob with 0 assets, then lie about asset_count */
-    uint32_t blob_size = 0;
-    uint8_t *blob = build_test_pack(0, &blob_size);
-    TEST_ASSERT_NOT_NULL(blob);
-
-    NtPackHeader *h = (NtPackHeader *)blob;
-    h->asset_count = 9999; /* header region can't hold 9999 entries */
-
-    nt_result_t r = nt_resource_parse_pack(pack_id, blob, blob_size);
-    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, r);
-    free(blob);
-}
-
 /* ---- Asset slot reuse test ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -1087,7 +1032,7 @@ static uint8_t *build_alias_pack_with_rid(uint64_t rid, uint8_t atype, uint32_t 
     entries[1].asset_type = atype;
     entries[1].offset = entries[0].offset;
     entries[1].owner_entry = 0;
-    nt_test_seal_pack(blob);
+    nt_test_seal_pack(blob, *out_size);
     return blob;
 }
 
@@ -1109,8 +1054,7 @@ static void expect_asset_header_assert(uint8_t asset_type, uint32_t which) {
     } else {
         entry->size = (uint32_t)(asset_type == NT_ASSET_BLOB ? sizeof(NtBlobAssetHeader) : sizeof(NtMeshAssetHeader)) - 1U;
     }
-    const NtPackHeader *ph = (const NtPackHeader *)blob;
-    ((NtPackHeader *)blob)->checksum = nt_crc32(blob + ph->header_size, size - ph->header_size);
+    ((NtPackHeader *)blob)->checksum = nt_test_pack_checksum(blob, size);
     const nt_hash32_t pid = nt_hash32_str("header_pack");
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
     s_activate_call_count = 0;
@@ -1135,7 +1079,7 @@ void test_equal_range_self_owners_keep_independent_runtime_objects(void) {
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     entries[1].asset_type = entries[0].asset_type;
     entries[1].offset = entries[0].offset;
-    nt_test_seal_pack(blob);
+    nt_test_seal_pack(blob, size);
     nt_hash32_t pid = nt_hash32_str("independent_equal_ranges");
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, size));
@@ -1175,15 +1119,16 @@ void test_parse_alias_ranges_preserve_activation_order(void) {
     const uint32_t sizes[] = {64, 64, 32, 64, 64, 64, 32, 32};
     const uint32_t handles[] = {100, 101, 102, 100, 103, 101, 104, 104};
     const uint16_t owners[] = {0, 1, 2, 0, 4, 1, 6, 6};
+    const uint32_t data_start = (uint32_t)(sizeof(NtPackHeader) + (8U * sizeof(NtAssetEntry)));
     nt_resource_t resources[8];
     for (uint32_t i = 0; i < 8; i++) {
-        entries[i].offset = ((NtPackHeader *)blob)->header_size + offsets[i];
+        entries[i].offset = data_start + offsets[i];
         entries[i].size = sizes[i];
         entries[i].owner_entry = owners[i];
         entries[i].asset_type = NT_ASSET_TEXTURE;
         resources[i] = nt_resource_request((nt_hash64_t){entries[i].resource_id}, NT_ASSET_TEXTURE);
     }
-    nt_test_seal_pack(blob);
+    nt_test_seal_pack(blob, blob_size);
     nt_hash32_t pid = nt_hash32_str("alias_ranges");
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
     s_activate_call_count = 0;
@@ -1345,7 +1290,7 @@ static void write_test_alias_pack_file(const char *path, uint64_t rid, uint8_t a
 
 /* ---- Pack loading tests ---- */
 
-void test_parse_invalid_later_entry_allows_corrected_load(void) {
+void test_rejected_parse_allows_corrected_load(void) {
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = test_activate});
     nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate});
     const char *path = "build/test_parse_corrected.ntpack";
@@ -1360,8 +1305,7 @@ void test_parse_invalid_later_entry_allows_corrected_load(void) {
     size_t written = fwrite(blob, 1, blob_size, file);
     int closed = fclose(file);
 
-    NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
-    entries[1].offset = blob_size;
+    blob[blob_size - 1U] ^= 1U;
     nt_result_t result = nt_resource_parse_pack(pid, blob, blob_size);
     free(blob);
 
@@ -1534,8 +1478,7 @@ void test_activation_sets_runtime_handle(void) {
 
 /* Build a pack with N assets all of the same type */
 static void write_test_pack_multi(const char *path, uint8_t atype, uint32_t count) {
-    uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + (count * sizeof(NtAssetEntry)));
-    uint32_t header_size = (raw_header + (NT_PACK_DATA_ALIGN - 1U)) & ~(NT_PACK_DATA_ALIGN - 1U);
+    uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + (count * sizeof(NtAssetEntry)));
     uint32_t data_per_asset = NT_TEST_ASSET_PAYLOAD;
     uint32_t data_size = 0;
     for (uint32_t i = 0; i < count; i++) {
@@ -1550,8 +1493,6 @@ static void write_test_pack_multi(const char *path, uint8_t atype, uint32_t coun
     h->magic = NT_PACK_MAGIC;
     h->version = NT_PACK_VERSION;
     h->asset_count = (uint16_t)count;
-    h->header_size = header_size;
-    h->total_size = total_size;
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     uint32_t data_offset = header_size;
     for (uint32_t i = 0; i < count; i++) {
@@ -1566,7 +1507,7 @@ static void write_test_pack_multi(const char *path, uint8_t atype, uint32_t coun
         uint32_t aligned = (data_per_asset + (NT_PACK_ASSET_ALIGN - 1U)) & ~(NT_PACK_ASSET_ALIGN - 1U);
         data_offset += aligned;
     }
-    nt_test_seal_pack(blob);
+    nt_test_seal_pack(blob, total_size);
 
     FILE *f = fopen(path, "wb");
     if (f) {
@@ -1968,8 +1909,7 @@ void test_load_url_native_fails(void) {
  */
 static uint8_t *build_blob_pack(uint64_t rid, uint32_t payload_size, uint8_t fill_byte, uint32_t *out_size) {
     uint32_t asset_data_size = (uint32_t)sizeof(NtBlobAssetHeader) + payload_size;
-    uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
-    uint32_t header_size = (raw_header + (NT_PACK_DATA_ALIGN - 1U)) & ~(NT_PACK_DATA_ALIGN - 1U);
+    uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
     uint32_t aligned_data = (asset_data_size + (NT_PACK_ASSET_ALIGN - 1U)) & ~(NT_PACK_ASSET_ALIGN - 1U);
     uint32_t total_size = header_size + aligned_data;
 
@@ -1982,8 +1922,6 @@ static uint8_t *build_blob_pack(uint64_t rid, uint32_t payload_size, uint8_t fil
     h->magic = NT_PACK_MAGIC;
     h->version = NT_PACK_VERSION;
     h->asset_count = 1;
-    h->header_size = header_size;
-    h->total_size = total_size;
 
     NtAssetEntry *entry = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     entry->resource_id = rid;
@@ -2002,7 +1940,7 @@ static uint8_t *build_blob_pack(uint64_t rid, uint32_t payload_size, uint8_t fil
     /* Fill payload data after header */
     memset(blob + header_size + sizeof(NtBlobAssetHeader), fill_byte, payload_size);
 
-    h->checksum = nt_crc32(blob + header_size, aligned_data);
+    h->checksum = nt_test_pack_checksum(blob, total_size);
 
     *out_size = total_size;
     return blob;
@@ -2689,7 +2627,7 @@ void test_failed_owner_does_not_retry_through_alias(void) {
     entries[1].asset_type = entries[0].asset_type;
     entries[1].offset = entries[0].offset;
     entries[1].owner_entry = 0;
-    nt_test_seal_pack(blob);
+    nt_test_seal_pack(blob, size);
     nt_hash32_t pid = nt_hash32_str("failed_owner");
     nt_resource_t h = nt_resource_request(nt_hash64_str("asset1"), NT_ASSET_MESH);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
@@ -2739,7 +2677,7 @@ void test_alias_only_activates_owner_after_reversed_slot_reuse(void) {
     entries[1].asset_type = NT_ASSET_MESH;
     entries[1].offset = entries[0].offset;
     entries[1].owner_entry = 0;
-    nt_test_seal_pack(blob);
+    nt_test_seal_pack(blob, size);
     nt_hash32_t pid = nt_hash32_str("alias_reversed");
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, size));
@@ -2762,26 +2700,24 @@ void test_alias_only_activates_owner_after_reversed_slot_reuse(void) {
     free(blob);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_parse_invalid_owner_relations_are_atomic(void) {
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = test_activate});
-    uint32_t size = 0;
-    uint8_t *blob = build_test_pack(3, &size);
-    TEST_ASSERT_NOT_NULL(blob);
-    NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
-    for (uint16_t i = 1; i < 3; i++) {
-        entries[i].asset_type = entries[0].asset_type;
-        entries[i].offset = entries[0].offset;
-        entries[i].owner_entry = 0;
-    }
-    nt_test_seal_pack(blob);
-    NtAssetEntry valid[3];
-    memcpy(valid, entries, sizeof(valid));
-    nt_hash32_t pid = nt_hash32_str("invalid_owner_relations");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    for (uint32_t invalid = 0; invalid < 7; invalid++) {
-        memcpy(entries, valid, sizeof(valid));
-        switch (invalid) {
+/* A manifest behind a matching checksum is builder output, so every violation asserts. */
+void test_parse_manifest_violations_assert(void) {
+    static const char *const expected[] = {
+        "invalid asset identity or owner", "invalid asset identity or owner", "invalid alias owner",    "invalid alias owner",     "invalid alias owner",     "invalid alias owner",
+        "invalid asset identity or owner", "unsupported asset type",          "unsupported asset type", "entry data outside pack", "entry data outside pack", "manifest outside pack",
+    };
+    for (uint32_t violation = 0; violation < sizeof(expected) / sizeof(expected[0]); violation++) {
+        nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = test_activate});
+        uint32_t size = 0;
+        uint8_t *blob = build_test_pack(3, &size);
+        TEST_ASSERT_NOT_NULL(blob);
+        NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
+        for (uint16_t i = 1; i < 3; i++) {
+            entries[i].asset_type = entries[0].asset_type;
+            entries[i].offset = entries[0].offset;
+            entries[i].owner_entry = 0;
+        }
+        switch (violation) {
         case 0:
             entries[1].owner_entry = 3;
             break;
@@ -2800,19 +2736,34 @@ void test_parse_invalid_owner_relations_are_atomic(void) {
         case 5:
             entries[2].size--;
             break;
-        default:
+        case 6:
             entries[2].resource_id = 0;
             break;
+        case 7:
+            entries[1].asset_type = 0;
+            break;
+        case 8:
+            entries[1].asset_type = NT_ASSET_LAST + 1;
+            break;
+        case 9:
+            entries[0].offset = size;
+            break;
+        case 10:
+            entries[0].offset = sizeof(NtPackHeader);
+            break;
+        default:
+            ((NtPackHeader *)blob)->asset_count = 9999;
+            break;
         }
-        TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pid, blob, size));
-        TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
-        TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(pid));
+        nt_test_seal_pack(blob, size);
+        nt_hash32_t pid = nt_hash32_str("manifest_violation");
+        TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
+        EXPECT_ASSERT((void)nt_resource_parse_pack(pid, blob, size));
+        TEST_ASSERT_NOT_NULL_MESSAGE(strstr(s_assert_expr, expected[violation]), expected[violation]);
+        free(blob);
+        tearDown();
+        setUp();
     }
-    memcpy(entries, valid, sizeof(valid));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, size));
-    TEST_ASSERT_EQUAL_UINT16(3, nt_resource_asset_count());
-    nt_resource_unmount(pid);
-    free(blob);
 }
 
 void test_virtual_zero_ids_and_file_unregister_assert_before_mutation(void) {
@@ -2849,7 +2800,7 @@ void test_failed_owner_recovers_aliases_only_after_invalidate(void) {
     entries[1].asset_type = NT_ASSET_MESH;
     entries[1].offset = entries[0].offset;
     entries[1].owner_entry = 0;
-    nt_test_seal_pack(blob);
+    nt_test_seal_pack(blob, size);
     nt_hash32_t pid = nt_hash32_str("recover_owner");
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, size));
@@ -2879,7 +2830,7 @@ void test_failed_owner_recovers_aliases_only_after_invalidate(void) {
 }
 
 static uint8_t *build_blob_alias_pack(uint32_t *out_size) {
-    uint32_t header_size = NT_PACK_ALIGN_UP((uint32_t)(sizeof(NtPackHeader) + (2U * sizeof(NtAssetEntry))), (uint32_t)NT_PACK_DATA_ALIGN);
+    uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + (2U * sizeof(NtAssetEntry)));
     uint32_t data_size = (uint32_t)sizeof(NtBlobAssetHeader) + 8U;
     uint32_t total_size = header_size + data_size;
     uint8_t *blob = (uint8_t *)calloc(1, total_size);
@@ -2887,7 +2838,7 @@ static uint8_t *build_blob_alias_pack(uint32_t *out_size) {
         return NULL;
     }
     NtPackHeader *h = (NtPackHeader *)blob;
-    *h = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 2, .header_size = header_size, .total_size = total_size};
+    *h = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 2};
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     for (uint32_t i = 0; i < 2; i++) {
         uint64_t rid = nt_hash64_str(i == 0 ? "blob_owner" : "blob_alias").value;
@@ -2896,7 +2847,7 @@ static uint8_t *build_blob_alias_pack(uint32_t *out_size) {
     NtBlobAssetHeader *bh = (NtBlobAssetHeader *)(blob + header_size);
     *bh = (NtBlobAssetHeader){.magic = NT_BLOB_MAGIC, .version = NT_BLOB_VERSION};
     memset(blob + header_size + sizeof(*bh), 0xAB, 8);
-    h->checksum = nt_crc32(blob + header_size, total_size - header_size);
+    h->checksum = nt_test_pack_checksum(blob, total_size);
     *out_size = total_size;
     return blob;
 }
@@ -3066,10 +3017,7 @@ static void test_file_mount_closes_type_registration_until_reinit(void) { check_
 
 static void test_virtual_mount_closes_type_registration_until_reinit(void) { check_type_registration_closed_after_mount(true); }
 
-enum {
-    TEST_TWO_OWNER_DATA_START = NT_PACK_ALIGN_UP((uint32_t)(sizeof(NtPackHeader) + (2 * sizeof(NtAssetEntry))), (uint32_t)NT_PACK_DATA_ALIGN),
-    TEST_TWO_OWNER_PACK_SIZE = TEST_TWO_OWNER_DATA_START + 32
-};
+enum { TEST_TWO_OWNER_DATA_START = sizeof(NtPackHeader) + (2 * sizeof(NtAssetEntry)), TEST_TWO_OWNER_PACK_SIZE = TEST_TWO_OWNER_DATA_START + 32 };
 
 static void build_two_owner_pack(uint8_t *blob, uint8_t asset_type) {
     memset(blob, 0, TEST_TWO_OWNER_PACK_SIZE);
@@ -3077,12 +3025,10 @@ static void build_two_owner_pack(uint8_t *blob, uint8_t asset_type) {
     header->magic = NT_PACK_MAGIC;
     header->version = NT_PACK_VERSION;
     header->asset_count = 2;
-    header->header_size = TEST_TWO_OWNER_DATA_START;
-    header->total_size = TEST_TWO_OWNER_PACK_SIZE;
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     for (uint16_t i = 0; i < 2; i++) {
         entries[i].resource_id = 998U + i;
-        entries[i].offset = header->header_size + 16U * i;
+        entries[i].offset = TEST_TWO_OWNER_DATA_START + 16U * i;
         entries[i].size = 16;
         entries[i].owner_entry = i;
         entries[i].asset_type = asset_type;
@@ -3090,56 +3036,24 @@ static void build_two_owner_pack(uint8_t *blob, uint8_t asset_type) {
         payload->magic = NT_BLOB_MAGIC;
         payload->version = NT_BLOB_VERSION;
     }
-    header->checksum = nt_crc32(blob + header->header_size, 32);
+    header->checksum = nt_test_pack_checksum(blob, TEST_TWO_OWNER_PACK_SIZE);
 }
 
-static void test_parse_invalid_asset_type_rejects_before_allocation(void) {
-    const nt_hash32_t pack = {998};
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
-    uint8_t blob[TEST_TWO_OWNER_PACK_SIZE];
-    build_two_owner_pack(blob, NT_ASSET_BLOB);
-    NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
-    const uint8_t invalid_types[] = {0, NT_ASSET_LAST + 1, NT_RESOURCE_MAX_ASSET_TYPES, UINT8_MAX};
-    for (uint32_t i = 0; i < sizeof(invalid_types) / sizeof(invalid_types[0]); i++) {
-        entries[1].asset_type = invalid_types[i];
-        TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pack, blob, sizeof blob));
-        TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
-        TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(pack));
-        TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
-    }
-    entries[1].asset_type = NT_ASSET_BLOB;
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, sizeof blob));
-    TEST_ASSERT_EQUAL_UINT16(2, nt_resource_asset_count());
-    nt_resource_t resource = nt_resource_request((nt_hash64_t){entries[1].resource_id}, NT_ASSET_BLOB);
-    nt_resource_step();
-    TEST_ASSERT_TRUE(nt_resource_is_ready(resource));
-    nt_resource_unmount(pack);
-}
-
-static void test_file_owner_requires_activator_before_parse_mutation(void) {
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){0});
+static void test_file_owner_requires_activator(void) {
     const nt_hash32_t pack = {999};
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
     uint8_t blob[TEST_TWO_OWNER_PACK_SIZE];
-    build_two_owner_pack(blob, NT_ASSET_BLOB);
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     const uint8_t types[] = {NT_ASSET_MESH, NT_ASSET_TEXTURE, NT_ASSET_SHADER_CODE, NT_ASSET_ATLAS};
     for (uint32_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+        nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){0});
+        TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
+        build_two_owner_pack(blob, NT_ASSET_BLOB);
         entries[1].asset_type = types[i];
+        ((NtPackHeader *)blob)->checksum = nt_test_pack_checksum(blob, sizeof blob);
         EXPECT_ASSERT((void)nt_resource_parse_pack(pack, blob, sizeof blob));
-        TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
-        TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(pack));
-        TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
+        tearDown();
+        setUp();
     }
-    entries[1].asset_type = NT_ASSET_BLOB;
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, sizeof blob));
-    nt_resource_t resource = nt_resource_request((nt_hash64_t){entries[1].resource_id}, NT_ASSET_BLOB);
-    nt_resource_step();
-    TEST_ASSERT_TRUE(nt_resource_is_ready(resource));
-    uint32_t size = 0;
-    TEST_ASSERT_NOT_NULL(read_blob_resource(resource, &size));
-    TEST_ASSERT_EQUAL_UINT32(8, size);
-    nt_resource_unmount(pack);
 }
 
 static void test_blob_alias_payload_survives_pack_eviction(void) {
@@ -3185,7 +3099,7 @@ static void test_font_entry_bytes_are_pure_and_stay_evicted_on_gpu_invalidation(
     entry->asset_type = NT_ASSET_FONT;
     *(NtFontAssetHeader *)(blob + entry->offset) = (NtFontAssetHeader){.magic = NT_FONT_MAGIC, .version = NT_FONT_VERSION, .units_per_em = 1000};
     const nt_hash64_t name = {entry->resource_id};
-    nt_test_seal_pack(blob);
+    nt_test_seal_pack(blob, size);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
     uint32_t view_size = 99;
     TEST_ASSERT_NULL(nt_resource_entry_bytes(pack, name, &view_size));
@@ -3422,8 +3336,7 @@ int main(void) {
     RUN_TEST(test_type_registration_rejects_identical_repeat_before_mount);
     RUN_TEST(test_file_mount_closes_type_registration_until_reinit);
     RUN_TEST(test_virtual_mount_closes_type_registration_until_reinit);
-    RUN_TEST(test_parse_invalid_asset_type_rejects_before_allocation);
-    RUN_TEST(test_file_owner_requires_activator_before_parse_mutation);
+    RUN_TEST(test_file_owner_requires_activator);
     RUN_TEST(test_type_registration_rejects_incomplete_description_before_registering);
     RUN_TEST(test_type_registration_copies_and_preserves_complete_description);
     RUN_TEST(test_virtual_provider_uses_default_description);
@@ -3431,7 +3344,7 @@ int main(void) {
     RUN_TEST(test_failed_owner_does_not_retry_through_alias);
     RUN_TEST(test_virtual_reuse_same_handle_rebuilds_aux);
     RUN_TEST(test_alias_only_activates_owner_after_reversed_slot_reuse);
-    RUN_TEST(test_parse_invalid_owner_relations_are_atomic);
+    RUN_TEST(test_parse_manifest_violations_assert);
     RUN_TEST(test_virtual_zero_ids_and_file_unregister_assert_before_mutation);
     RUN_TEST(test_failed_owner_recovers_aliases_only_after_invalidate);
     RUN_TEST(test_blob_reuse_stays_unpublished_until_step);
@@ -3449,10 +3362,7 @@ int main(void) {
     RUN_TEST(test_parse_too_small);
     RUN_TEST(test_parse_bad_magic);
     RUN_TEST(test_parse_bad_version);
-    RUN_TEST(test_parse_header_size_overflow);
-    RUN_TEST(test_parse_total_size_mismatch);
-    RUN_TEST(test_parse_bad_crc);
-    RUN_TEST(test_parse_entries_overflow);
+    RUN_TEST(test_parse_bad_checksum);
     RUN_TEST(test_parse_after_eviction_rejected_until_remount);
 
     /* Parser acceptance tests */
@@ -3518,7 +3428,7 @@ int main(void) {
     RUN_TEST(test_equal_range_self_owners_keep_independent_runtime_objects);
 
     /* Pack loading tests */
-    RUN_TEST(test_parse_invalid_later_entry_allows_corrected_load);
+    RUN_TEST(test_rejected_parse_allows_corrected_load);
     RUN_TEST(test_load_file_transitions_state);
     RUN_TEST(test_load_file_empty_pack_fails);
     RUN_TEST(test_load_file_nonexistent);

@@ -1888,7 +1888,7 @@ target_link_libraries(test_skeletal_v1_gate PRIVATE
     nt_skeletal_gpu nt_skeletal_assets nt_mesh_renderer
     nt_transform_comp nt_drawable_comp nt_mesh_comp nt_material_comp
     nt_material nt_render nt_entity nt_comp_storage nt_resource nt_skeletal nt_half
-    nt_crc32 nt_pool nt_hash nt_gfx_fake nt_http_stub nt_basisu_transcoder_stub nt_meshwire_stub nt_log_stub unity
+    nt_pool nt_hash nt_gfx_fake nt_http_stub nt_basisu_transcoder_stub nt_meshwire_stub nt_log_stub unity
 )
 if(EMSCRIPTEN OR (UNIX AND NOT APPLE))
     target_compile_definitions(test_skeletal_v1_gate PRIVATE $<$<NOT:$<CONFIG:Debug>>:NT_TEST_WRAP_ALLOC=1>)

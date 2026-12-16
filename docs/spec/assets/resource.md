@@ -19,17 +19,16 @@ implementation requires the flag to be defined.
 
 | Getter | Last completed work, in milliseconds |
 | --- | --- |
-| `nt_resource_get_last_parse_ms()` | One `nt_resource_parse_pack()` call, including validation, CRC, registration and owner translation |
-| `nt_resource_get_last_crc_ms()` | CRC inside that same parse; zero if the call did not reach CRC |
+| `nt_resource_get_last_parse_ms()` | One `nt_resource_parse_pack()` call, including the checksum, registration and owner translation |
 | `nt_resource_get_last_activate_ms()` | The activation phase of the last initialized step, including scans and canonical-owner CPU activator calls |
 | `nt_resource_get_last_step_ms()` | The last initialized `nt_resource_step()` through resolve completion |
 
-Direct parse calls and recoverable failures replace parse/CRC results. Multiple
+Direct parse calls and recoverable failures replace the parse result. Multiple
 parses in one step retain the last result, not a sum. A step without parsing,
 including a blob re-download that reuses registered assets, preserves it.
 Step/activation results update even on passes without activations. An inactive
 step remains a no-op. Results start at zero and reset at shutdown/init.
-CRC is nested in parse; activation and any parses performed by a step are
+Activation and any parses performed by a step are
 nested in step. Do not add nested durations. Step excludes network waiting and
 separately executing Web callbacks; activation does not measure GPU completion.
 
@@ -196,9 +195,9 @@ a lower-priority pack still published, only for device or build limits such as a
 texture above the GPU's maximum size or a lost context.
 
 Every file asset type except FONT requires a configured activator, including
-BLOB. Missing one asserts during parse, before records or byte ownership change.
+BLOB. Missing one asserts during parse.
 FONT has no resource object: its common header is checked by `nt_font_fill`.
-Unknown manifest types reject the pack through the recoverable parse error.
+An unknown manifest type asserts: the manifest is builder output.
 
 Registration requires an initialized registry, a valid type-table index, a non-NULL
 descriptor and known flag bits. `on_resolve` requires `on_cleanup`; AUX_BACKED
@@ -374,8 +373,8 @@ No refill or source reread is needed. An atlas keeps its parsed regions and need
 its page textures resolved again.
 
 Invalidation schedules a reread only for packs with matching canonical owners.
-A reread must match the retained size and payload CRC, or it asserts; the
-catalog is not compared until #504/#508.
+A reread must match the retained size and checksum, or it asserts; the checksum
+covers the manifest.
 An evicted empty or FONT-only pack remains evicted. Ready objects of unrelated
 types remain intact.
 
@@ -469,9 +468,8 @@ typedef enum {
     } nt_asset_type_t;
 ```
 
-`NT_ASSET_LAST` is the highest defined type; the pack parser rejects a manifest
-type above it (recoverable pack validation; a mounted type without a registered
-activator still asserts). `NT_RESOURCE_MAX_ASSET_TYPES`
+`NT_ASSET_LAST` is the highest defined type; the pack parser asserts on a manifest
+type above it. `NT_RESOURCE_MAX_ASSET_TYPES`
 (`engine/resource/nt_resource_internal.h`) is 12 and a `_Static_assert` there
 keeps it above `NT_ASSET_LAST`. The three skeletal formats are specified in
 [Skeletal animation, Builder, codec, wire formats](../skeletal/skeletal-animation.md#builder-codec-wire-formats).
@@ -723,4 +721,4 @@ with a new string allocates; later calls take the lock and probe. This is debug-
 cost by design: builds without the option (the release presets) never allocate.
 Signatures: `engine/hash/nt_hash.h`.
 
-CRC32 remains in `shared/` for pack data checksum -- different purpose (error detection vs identity hashing).
+The pack checksum is the low 32 bits of the same XXH64; see [Pack Format](ntpack.md#checksum).

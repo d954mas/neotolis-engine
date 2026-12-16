@@ -33,12 +33,12 @@ const char *__lsan_default_suppressions(void) { // NOLINT(bugprone-reserved-iden
 #include "nt_builder_internal.h"
 #include "cgltf.h"
 #include "meshwire/nt_meshwire.h"
-#include "nt_crc32.h"
 #include "nt_font_format.h"
 #include "stb_truetype.h"
 #include "nt_mesh_format.h"
 #include "nt_vertex_locations.h"
 #include "nt_pack_format.h"
+#include "test_helpers/nt_test_pack.h"
 #include "nt_shader_format.h"
 #include "nt_texture_format.h"
 #include "unity.h"
@@ -708,16 +708,14 @@ void test_shader_round_trip(void) {
     TEST_ASSERT_EQUAL_UINT8(NT_ASSET_SHADER_CODE, entry.asset_type);
     TEST_ASSERT_EQUAL_UINT16(0, entry.owner_entry);
 
-    /* Verify CRC32 */
+    /* Verify the checksum */
     (void)fseek(f, 0, SEEK_END);
     long file_size = ftell(f);
     (void)fseek(f, 0, SEEK_SET);
     uint8_t *buf = (uint8_t *)malloc((size_t)file_size);
     TEST_ASSERT_NOT_NULL(buf);
     TEST_ASSERT_EQUAL((size_t)file_size, fread(buf, 1, (size_t)file_size, f));
-    uint32_t data_size = (uint32_t)file_size - hdr.header_size;
-    uint32_t computed_crc = nt_crc32(buf + hdr.header_size, data_size);
-    TEST_ASSERT_EQUAL_HEX32(hdr.checksum, computed_crc);
+    TEST_ASSERT_EQUAL_HEX32(hdr.checksum, nt_test_pack_checksum(buf, (uint32_t)file_size));
     free(buf);
 
     (void)fclose(f);
@@ -2812,9 +2810,9 @@ void test_asset_alignment(void) {
     (void)fclose(fp);
 }
 
-/* --- CRC32 verification test --- */
+/* --- Checksum verification test --- */
 
-void test_crc32_verification(void) {
+void test_checksum_verification(void) {
     const char *vert_path = TMP_DIR "/crc_test.vert";
     write_test_shader(vert_path, "precision mediump float;\n"
                                  "void main() { gl_Position = vec4(1); }\n");
@@ -2828,7 +2826,7 @@ void test_crc32_verification(void) {
     TEST_ASSERT_EQUAL(NT_BUILD_OK, r);
     nt_builder_free_pack(ctx);
 
-    /* Read entire file, compute CRC32 manually, compare */
+    /* Read entire file, compute the checksum, compare */
     FILE *f = fopen(pack_path, "rb");
     TEST_ASSERT_NOT_NULL(f);
 
@@ -2842,9 +2840,7 @@ void test_crc32_verification(void) {
     (void)fclose(f);
 
     NtPackHeader *hdr = (NtPackHeader *)buf;
-    uint32_t data_region_size = (uint32_t)file_size - hdr->header_size;
-    uint32_t computed = nt_crc32(buf + hdr->header_size, data_region_size);
-    TEST_ASSERT_EQUAL_HEX32(hdr->checksum, computed);
+    TEST_ASSERT_EQUAL_HEX32(hdr->checksum, nt_test_pack_checksum(buf, (uint32_t)file_size));
 
     free(buf);
 }
@@ -2884,16 +2880,14 @@ void test_dump_truncated_atlas_page_table(void) {
     pack->magic = NT_PACK_MAGIC;
     pack->version = NT_PACK_VERSION;
     pack->asset_count = 1;
-    pack->header_size = sizeof(NtPackHeader) + sizeof(NtAssetEntry);
-    pack->total_size = sizeof(bytes);
     NtAssetEntry *entry = (NtAssetEntry *)(bytes + sizeof(NtPackHeader));
     entry->resource_id = 1;
-    entry->offset = pack->header_size;
+    entry->offset = sizeof(NtPackHeader) + sizeof(NtAssetEntry);
     entry->size = sizeof(NtAtlasHeader);
     entry->asset_type = NT_ASSET_ATLAS;
     NtAtlasHeader *atlas = (NtAtlasHeader *)(bytes + entry->offset);
     *atlas = (NtAtlasHeader){.magic = NT_ATLAS_MAGIC, .version = NT_ATLAS_VERSION, .region_count = 1, .page_count = 1, .inverse_pixels_per_unit = 1.0F};
-    pack->checksum = nt_crc32(bytes + pack->header_size, sizeof(NtAtlasHeader));
+    pack->checksum = nt_test_pack_checksum(bytes, sizeof(bytes));
     FILE *file = fopen(path, "wb");
     TEST_ASSERT_NOT_NULL(file);
     TEST_ASSERT_EQUAL_size_t(sizeof(bytes), fwrite(bytes, 1, sizeof(bytes), file));
@@ -3059,15 +3053,13 @@ void test_multi_asset_pack(void) {
     TEST_ASSERT_TRUE(has_texture);
     TEST_ASSERT_TRUE(has_shader);
 
-    /* Verify CRC32 */
+    /* Verify the checksum */
     (void)fseek(f, 0, SEEK_END);
     long file_size = ftell(f);
     (void)fseek(f, 0, SEEK_SET);
     uint8_t *buf = (uint8_t *)malloc((size_t)file_size);
     TEST_ASSERT_EQUAL((size_t)file_size, fread(buf, 1, (size_t)file_size, f));
-    uint32_t data_size = (uint32_t)file_size - hdr.header_size;
-    uint32_t computed_crc = nt_crc32(buf + hdr.header_size, data_size);
-    TEST_ASSERT_EQUAL_HEX32(hdr.checksum, computed_crc);
+    TEST_ASSERT_EQUAL_HEX32(hdr.checksum, nt_test_pack_checksum(buf, (uint32_t)file_size));
     free(buf);
 
     (void)fclose(f);
@@ -3170,9 +3162,7 @@ void test_e2e_real_assets(void) {
     TEST_ASSERT_EQUAL_UINT32(NT_PACK_MAGIC, hdr->magic);
     TEST_ASSERT_EQUAL_UINT16(4, hdr->asset_count);
 
-    /* CRC32 */
-    uint32_t crc = nt_crc32(pack + hdr->header_size, (uint32_t)file_size - hdr->header_size);
-    TEST_ASSERT_EQUAL_HEX32(hdr->checksum, crc);
+    TEST_ASSERT_EQUAL_HEX32(hdr->checksum, nt_test_pack_checksum(pack, (uint32_t)file_size));
 
     /* Find assets by type */
     NtAssetEntry *entries = (NtAssetEntry *)(pack + sizeof(NtPackHeader));
@@ -11546,9 +11536,9 @@ int main(int argc, char *argv[]) {
     /* Comment stripping */
     RUN_TEST(test_shader_comment_stripping);
 
-    /* Alignment and CRC32 */
+    /* Alignment and checksum */
     RUN_TEST(test_asset_alignment);
-    RUN_TEST(test_crc32_verification);
+    RUN_TEST(test_checksum_verification);
 
     /* Dump utility */
     RUN_TEST(test_dump_valid_pack);

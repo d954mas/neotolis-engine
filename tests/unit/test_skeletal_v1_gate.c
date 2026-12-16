@@ -22,7 +22,6 @@
 #include "material/nt_material.h"
 #include "material_comp/nt_material_comp.h"
 #include "mesh_comp/nt_mesh_comp.h"
-#include "nt_crc32.h"
 #include "nt_mesh_format.h"
 #include "nt_pack_format.h"
 #include "nt_skeletal_format.h"
@@ -35,6 +34,7 @@
 #include "skeletal/nt_skeletal_gpu.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
+#include "test_helpers/nt_test_pack.h"
 #include "transform_comp/nt_transform_comp.h"
 #include "unity.h"
 
@@ -242,8 +242,7 @@ typedef struct {
 } pack_input_t;
 
 static uint32_t build_ntpack(uint8_t *out, uint32_t cap, const pack_input_t *inputs, uint16_t count) {
-    const uint32_t manifest_end = (uint32_t)sizeof(NtPackHeader) + ((uint32_t)count * (uint32_t)sizeof(NtAssetEntry));
-    const uint32_t data_start = NT_PACK_ALIGN_UP(manifest_end, (uint32_t)NT_PACK_DATA_ALIGN);
+    const uint32_t data_start = (uint32_t)sizeof(NtPackHeader) + ((uint32_t)count * (uint32_t)sizeof(NtAssetEntry));
     uint32_t cursor = data_start;
     NtAssetEntry entries[8];
     TEST_ASSERT_TRUE(count <= 8U);
@@ -264,15 +263,9 @@ static uint32_t build_ntpack(uint8_t *out, uint32_t cap, const pack_input_t *inp
         memcpy(out + entries[i].offset, inputs[i].data, inputs[i].size);
     }
     memcpy(out + sizeof(NtPackHeader), entries, (size_t)count * sizeof(NtAssetEntry));
-    const uint32_t crc = nt_crc32(out + data_start, cursor - data_start);
-    const NtPackHeader hdr = {
-        .magic = NT_PACK_MAGIC,
-        .version = NT_PACK_VERSION,
-        .asset_count = count,
-        .header_size = data_start,
-        .total_size = cursor,
-        .checksum = crc,
-    };
+    NtPackHeader hdr = {.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = count};
+    memcpy(out, &hdr, sizeof hdr);
+    hdr.checksum = nt_test_pack_checksum(out, cursor);
     memcpy(out, &hdr, sizeof hdr);
     return cursor;
 }

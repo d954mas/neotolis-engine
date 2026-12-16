@@ -11,7 +11,6 @@
 #include "hash/nt_hash.h"
 #include "log/nt_log.h"
 #include "nt_atlas_format.h"
-#include "nt_crc32.h"
 #include "nt_pack_format.h"
 #include "resource/nt_resource.h"
 #include "unity.h"
@@ -1474,8 +1473,7 @@ void test_atlas_full_resource_pipeline_integration(void) {
     static const uint8_t tex0_blob[NT_TEST_ASSET_PAYLOAD] = {0};
     static const uint8_t tex1_blob[NT_TEST_ASSET_PAYLOAD] = {0};
 
-    const uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + (3U * sizeof(NtAssetEntry)));
-    const uint32_t header_size = (raw_header + (NT_PACK_DATA_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_DATA_ALIGN - 1U);
+    const uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + (3U * sizeof(NtAssetEntry)));
     const uint32_t aligned_atlas = (atlas_blob_size + (NT_PACK_ASSET_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
     const uint32_t aligned_tex0 = ((uint32_t)sizeof(tex0_blob) + (NT_PACK_ASSET_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
     const uint32_t aligned_tex1 = ((uint32_t)sizeof(tex1_blob) + (NT_PACK_ASSET_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
@@ -1491,8 +1489,6 @@ void test_atlas_full_resource_pipeline_integration(void) {
     ph->magic = NT_PACK_MAGIC;
     ph->version = NT_PACK_VERSION;
     ph->asset_count = 3;
-    ph->header_size = header_size;
-    ph->total_size = total_size;
 
     NtAssetEntry *entry = (NtAssetEntry *)(pack_blob + sizeof(NtPackHeader));
     entry[0].resource_id = atlas_rid;
@@ -1519,7 +1515,7 @@ void test_atlas_full_resource_pipeline_integration(void) {
     memcpy(pack_blob + atlas_offset, atlas_blob, atlas_blob_size);
     memcpy(pack_blob + tex0_offset, tex0_blob, sizeof(tex0_blob));
     memcpy(pack_blob + tex1_offset, tex1_blob, sizeof(tex1_blob));
-    nt_test_seal_pack(pack_blob);
+    nt_test_seal_pack(pack_blob, total_size);
 
     /* --- Resource system init --- */
     nt_resource_init(NULL);
@@ -1803,8 +1799,7 @@ void test_atlas_copies_positions_with_trim(void) {
 }
 
 static uint8_t *build_single_atlas_pack(uint64_t rid, const uint8_t *atlas_blob, uint32_t atlas_size, uint32_t *out_size) {
-    const uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
-    const uint32_t header_size = (raw_header + NT_PACK_DATA_ALIGN - 1U) & ~(uint32_t)(NT_PACK_DATA_ALIGN - 1U);
+    const uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
     const uint32_t aligned_atlas = (atlas_size + NT_PACK_ASSET_ALIGN - 1U) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
     const uint32_t total_size = header_size + aligned_atlas;
     uint8_t *blob = (uint8_t *)calloc(1, total_size);
@@ -1813,15 +1808,13 @@ static uint8_t *build_single_atlas_pack(uint64_t rid, const uint8_t *atlas_blob,
     header->magic = NT_PACK_MAGIC;
     header->version = NT_PACK_VERSION;
     header->asset_count = 1;
-    header->header_size = header_size;
-    header->total_size = total_size;
     NtAssetEntry *entry = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     entry->resource_id = rid;
     entry->asset_type = NT_ASSET_ATLAS;
     entry->offset = header_size;
     entry->size = atlas_size;
     memcpy(blob + header_size, atlas_blob, atlas_size);
-    header->checksum = nt_crc32(blob + header_size, total_size - header_size);
+    header->checksum = nt_test_pack_checksum(blob, total_size);
     *out_size = total_size;
     return blob;
 }

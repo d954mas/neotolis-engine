@@ -378,9 +378,9 @@ Order: import → canonical hierarchy/remap → validate clips/skin → prepare 
 runtime codec is FP32 direct-access over rows decoded once at activation. On the wire every sampled row is quantized, in one format with no F32 option: Q is smallest-three on a fixed int16 scale with the dropped component's index in a byte, at the precision `q_bits` (4..16) the builder argument next to `sample_fps` sets — per-sample rotation error under about 141° / (2^(q_bits−1) − 1), the largest found by search including the near-tie and largest-component-near-0.5 corners: 0.0043° at 16, 0.069° at 12, 20° at 4; T and S are 16 bit per track and component over that component's own range (`step = extent / 65535`, so 50 m of root motion is 0.76 mm; larger extents would need per-block ranges, not planned). Streams are track-major and delta-coded over time, and HTTP transport compression (gzip/brotli, [NTPACK](../assets/ntpack.md)) does the entropy coding. Decoding at activation keeps sampling, mixing, FK and banks on FP32 and is what makes delta coding possible; resident clip memory stays FP32 (#493 asks whether that ever matters).
 
 Every target of this engine is little-endian, so headers travel as packed structs and arrays are copied as bytes; the builder pins that with a `__BYTE_ORDER__` static assert where the compiler defines it (GCC/Clang; MSVC targets are little-endian by platform). NANM arrays are read with `memcpy`: the byte-wide index array leaves trailing arrays at any offset, and there is no internal padding or section table. `NT_SKELETAL_FORMAT_VERSION` is a plain `uint16_t` (this layout = 8) compared **exactly** in all three payloads. The version is shared, so a change to any of the three payloads rebuilds every skeletal pack; there is no reader for another version and no conversion path.
-`rig_compat_id` ships as the producer stamped it ([Skeleton (`NSKL`)](#skeleton-nskl)). The pack CRC32 detects accidental corruption, does not
+`rig_compat_id` ships as the producer stamped it ([Skeleton (`NSKL`)](#skeleton-nskl)). The pack checksum detects accidental corruption, does not
 authenticate content and does not replace payload-local validation; there is no
-per-asset CRC.
+per-asset checksum.
 
 **NSKL** — `NT_SKL_SIZE(J) = 16 + 48·J` bytes, exact:
 
@@ -462,7 +462,7 @@ writes through, the NSKL preorder FK reads by, and the grid shape
 (`sample_count`, a finite `duration ≥ 0`) the sampler indexes — the one float used for
 structural validation. *Values* — finite floats, unit quaternions,
 radii and bounds — are the importer's `NT_BUILD_ASSERT`s with the node name in
-the diagnostic, the pack CRC32 against corruption in transit, and
+the diagnostic, the pack checksum against corruption in transit, and
 `NT_SKELETAL_CHECKS` in the kernels that consume a pose
 (`nt_skeletal_mat34_from_trs`). A structurally sound payload can only misbehave
 numerically, and a numerically wrong pack is a builder bug the runtime cannot
