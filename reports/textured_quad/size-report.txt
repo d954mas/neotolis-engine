@@ -1,5 +1,5 @@
 # Size Report: textured_quad (wasm-analysis-paired)
-# Commit: a1d5638
+# Commit: ee23884
 
 ## WASM Section Sizes
 
@@ -13,17 +13,17 @@ Memory                 7 B
 Global                 8 B
 Export                35 B
 Elem                  62 B
-Code               94850 B
+Code               94746 B
 Data                9228 B
 Custom              4874 B
 ---------------- ----------
-TOTAL             110051 B
+TOTAL             109947 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-34652 B   frame
+34555 B   frame
  7168 B   main
  4245 B   nt_gfx_activate_mesh
  4245 B   nt_window_web_on_input
@@ -36,7 +36,7 @@ TOTAL             110051 B
  1099 B   nt_hash32_str
  1088 B   apply_buttons_mask
  1054 B   nt_hash64_str
-  957 B   nt_resource_unmount
+  950 B   nt_resource_unmount
   927 B   destroy_buffer
   920 B   nt_resource_invalidate
   796 B   nt_gfx_gl_cache_ground_state
@@ -55,7 +55,7 @@ TOTAL             110051 B
   451 B   nt_gfx_activate_shader
 
 Total functions: 128
-Total code size: 94645 B
+Total code size: 94541 B
 
 ## Built Engine Archives
 
@@ -104,7 +104,7 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          214820 B
+libnt_resource.a          213414 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3992 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2661684 B
+TOTAL (archives)         2660278 B
 
 ## Data Segments Summary
 

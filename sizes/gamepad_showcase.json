@@ -1,15 +1,86 @@
-[{
-  "commit": "a1d5638",
-  "date": "2026-12-15T19:42:41Z",
-  "files": {
-    "index.html": { "raw": 1770, "gzip": 1000 },
-    "index_simd.wasm": { "raw": 290751, "gzip": 114563 },
-    "index.wasm": { "raw": 287177, "gzip": 115333 },
-    "index_simd.js": { "raw": 24308, "gzip": 9850 },
-    "index.js": { "raw": 24308, "gzip": 9845 },
-    "assets/gamepad_showcase.ntpack": { "raw": 544620, "gzip": 27557 }
+[
+  {
+    "commit": "a1d5638",
+    "date": "2026-12-15T19:42:41Z",
+    "files": {
+      "index.html": {
+        "raw": 1770,
+        "gzip": 1000
+      },
+      "index_simd.wasm": {
+        "raw": 290751,
+        "gzip": 114563
+      },
+      "index.wasm": {
+        "raw": 287177,
+        "gzip": 115333
+      },
+      "index_simd.js": {
+        "raw": 24308,
+        "gzip": 9850
+      },
+      "index.js": {
+        "raw": 24308,
+        "gzip": 9845
+      },
+      "assets/gamepad_showcase.ntpack": {
+        "raw": 544620,
+        "gzip": 27557
+      }
+    },
+    "engine": {
+      "raw": 316829,
+      "gzip": 125413
+    },
+    "resources": {
+      "raw": 544620,
+      "gzip": 27557
+    },
+    "total": {
+      "raw": 861449,
+      "gzip": 152970
+    }
   },
-  "engine": { "raw": 316829, "gzip": 125413 },
-  "resources": { "raw": 544620, "gzip": 27557 },
-  "total": { "raw": 861449, "gzip": 152970 }
-}]
+  {
+    "commit": "ee23884",
+    "date": "2026-12-16T08:38:35Z",
+    "files": {
+      "index.html": {
+        "raw": 1770,
+        "gzip": 1000
+      },
+      "index_simd.wasm": {
+        "raw": 290658,
+        "gzip": 114558
+      },
+      "index.wasm": {
+        "raw": 287084,
+        "gzip": 115335
+      },
+      "index_simd.js": {
+        "raw": 24308,
+        "gzip": 9850
+      },
+      "index.js": {
+        "raw": 24308,
+        "gzip": 9845
+      },
+      "assets/gamepad_showcase.ntpack": {
+        "raw": 544580,
+        "gzip": 27552
+      }
+    },
+    "engine": {
+      "raw": 316736,
+      "gzip": 125408
+    },
+    "resources": {
+      "raw": 544580,
+      "gzip": 27552
+    },
+    "total": {
+      "raw": 861316,
+      "gzip": 152960
+    }
+  }
+]

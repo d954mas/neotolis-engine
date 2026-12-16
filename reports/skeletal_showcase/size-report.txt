@@ -1,5 +1,5 @@
 # Size Report: skeletal_showcase (wasm-analysis-paired)
-# Commit: a1d5638
+# Commit: ee23884
 
 ## WASM Section Sizes
 
@@ -13,11 +13,11 @@ Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                 158 B
-Code              420008 B
+Code              419908 B
 Data               29918 B
 Custom             11023 B
 ---------------- ----------
-TOTAL             462701 B
+TOTAL             462601 B
 
 ## Top 30 Functions by Size
 
@@ -30,7 +30,7 @@ TOTAL             462701 B
  9599 B   mixing_declare_controls
  8771 B   Clay__ConfigureOpenElementPtr
  6939 B   nt_ui_combo_begin
- 6834 B   nt_resource_step
+ 6741 B   nt_resource_step
  6578 B   skinned_prepare
  6281 B   slider_core
  6205 B   nt_ui_internal_scroll_begin
@@ -55,7 +55,7 @@ TOTAL             462701 B
  3233 B   baked_crowd_prepare
 
 Total functions: 355
-Total code size: 419389 B
+Total code size: 419289 B
 
 ## Built Engine Archives
 
@@ -104,7 +104,7 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          214820 B
+libnt_resource.a          213414 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3992 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2661684 B
+TOTAL (archives)         2660278 B
 
 ## Data Segments Summary
 
