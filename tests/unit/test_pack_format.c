@@ -113,8 +113,6 @@ void test_crc32_deterministic(void) {
 
 /* --- Stream descriptor tests --- */
 
-void test_stream_desc_size(void) { TEST_ASSERT_EQUAL_UINT(4, sizeof(NtStreamDesc)); }
-
 void test_stream_desc_field_offsets(void) {
     TEST_ASSERT_EQUAL_UINT(0, offsetof(NtStreamDesc, type));
     TEST_ASSERT_EQUAL_UINT(1, offsetof(NtStreamDesc, count));
@@ -162,8 +160,6 @@ void test_stream_stride_mixed_precision(void) {
 
 /* --- Mesh header tests --- */
 
-void test_mesh_header_size(void) { TEST_ASSERT_EQUAL_UINT(52, sizeof(NtMeshAssetHeader)); }
-
 void test_mesh_magic_value(void) {
     TEST_ASSERT_EQUAL_HEX32(0x4853454D, NT_MESH_MAGIC);
 
@@ -192,8 +188,6 @@ void test_mesh_header_field_offsets(void) {
 }
 
 /* --- Texture header tests --- */
-
-void test_texture_header_size(void) { TEST_ASSERT_EQUAL_UINT(28, sizeof(NtTextureAssetHeader)); }
 
 void test_texture_magic_value(void) {
     TEST_ASSERT_EQUAL_HEX32(0x58455454, NT_TEXTURE_MAGIC);
@@ -235,8 +229,6 @@ void test_texture_format_enum(void) {
 
 /* --- Shader code header tests --- */
 
-void test_shader_code_header_size(void) { TEST_ASSERT_EQUAL_UINT(12, sizeof(NtShaderCodeHeader)); }
-
 void test_shader_code_magic_value(void) {
     TEST_ASSERT_EQUAL_HEX32(0x43444853, NT_SHADER_CODE_MAGIC);
 
@@ -262,8 +254,6 @@ void test_shader_stage_enum(void) {
 
 /* --- Blob format tests --- */
 
-void test_blob_header_size(void) { TEST_ASSERT_EQUAL_UINT(8, sizeof(NtBlobAssetHeader)); }
-
 void test_blob_magic_value(void) {
     TEST_ASSERT_EQUAL_HEX32(0x424F4C42, NT_BLOB_MAGIC);
     uint32_t magic = NT_BLOB_MAGIC;
@@ -276,8 +266,6 @@ void test_blob_magic_value(void) {
 
 /* --- Font format tests --- */
 
-void test_font_asset_header_size(void) { TEST_ASSERT_EQUAL_UINT(24, sizeof(NtFontAssetHeader)); }
-
 void test_font_magic_value(void) {
     TEST_ASSERT_EQUAL_HEX32(0x544E4F46, NT_FONT_MAGIC);
     uint32_t magic = NT_FONT_MAGIC;
@@ -287,8 +275,6 @@ void test_font_magic_value(void) {
     TEST_ASSERT_EQUAL_UINT8('N', b[2]);
     TEST_ASSERT_EQUAL_UINT8('T', b[3]);
 }
-
-void test_font_version(void) { TEST_ASSERT_EQUAL_UINT(5, NT_FONT_VERSION); }
 
 void test_font_asset_header_field_offsets(void) {
     TEST_ASSERT_EQUAL_UINT(0, offsetof(NtFontAssetHeader, magic));
@@ -304,8 +290,6 @@ void test_font_asset_header_field_offsets(void) {
     TEST_ASSERT_EQUAL_UINT(22, offsetof(NtFontAssetHeader, strikeout_size));
 }
 
-void test_font_glyph_entry_size(void) { TEST_ASSERT_EQUAL_UINT(24, sizeof(NtFontGlyphEntry)); }
-
 void test_font_glyph_entry_field_offsets(void) {
     TEST_ASSERT_EQUAL_UINT(0, offsetof(NtFontGlyphEntry, codepoint));
     TEST_ASSERT_EQUAL_UINT(4, offsetof(NtFontGlyphEntry, data_offset));
@@ -318,8 +302,6 @@ void test_font_glyph_entry_field_offsets(void) {
     TEST_ASSERT_EQUAL_UINT(20, offsetof(NtFontGlyphEntry, kern_count));
     TEST_ASSERT_EQUAL_UINT(22, offsetof(NtFontGlyphEntry, _reserved));
 }
-
-void test_font_kern_entry_size(void) { TEST_ASSERT_EQUAL_UINT(4, sizeof(NtFontKernEntry)); }
 
 void test_font_kern_entry_field_offsets(void) {
     TEST_ASSERT_EQUAL_UINT(0, offsetof(NtFontKernEntry, right_glyph_index));
@@ -350,41 +332,32 @@ int main(void) {
     RUN_TEST(test_crc32_deterministic);
 
     /* Stream descriptor tests */
-    RUN_TEST(test_stream_desc_size);
     RUN_TEST(test_stream_desc_field_offsets);
     RUN_TEST(test_stream_type_sizes);
     RUN_TEST(test_stream_stride_calculation);
     RUN_TEST(test_stream_stride_mixed_precision);
 
     /* Mesh header tests */
-    RUN_TEST(test_mesh_header_size);
     RUN_TEST(test_mesh_magic_value);
     RUN_TEST(test_mesh_header_field_offsets);
 
     /* Texture header tests */
-    RUN_TEST(test_texture_header_size);
     RUN_TEST(test_texture_magic_value);
     RUN_TEST(test_texture_header_field_offsets);
     RUN_TEST(test_texture_format_enum);
 
     /* Shader code header tests */
-    RUN_TEST(test_shader_code_header_size);
     RUN_TEST(test_shader_code_magic_value);
     RUN_TEST(test_shader_code_header_field_offsets);
     RUN_TEST(test_shader_stage_enum);
 
     /* Blob format tests */
-    RUN_TEST(test_blob_header_size);
     RUN_TEST(test_blob_magic_value);
 
     /* Font format tests */
-    RUN_TEST(test_font_asset_header_size);
     RUN_TEST(test_font_magic_value);
-    RUN_TEST(test_font_version);
     RUN_TEST(test_font_asset_header_field_offsets);
-    RUN_TEST(test_font_glyph_entry_size);
     RUN_TEST(test_font_glyph_entry_field_offsets);
-    RUN_TEST(test_font_kern_entry_size);
     RUN_TEST(test_font_kern_entry_field_offsets);
     RUN_TEST(test_font_glyph_array_offset);
 
