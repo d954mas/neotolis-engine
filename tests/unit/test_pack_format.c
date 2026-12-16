@@ -30,23 +30,6 @@ void test_pack_magic_value(void) {
 
 void test_pack_align(void) { TEST_ASSERT_EQUAL_UINT(4, NT_PACK_ASSET_ALIGN); }
 
-/* --- Alignment macro --- */
-
-void test_align_up_macro(void) {
-    /* 4-byte alignment */
-    TEST_ASSERT_EQUAL_UINT32(0, NT_PACK_ALIGN_UP(0, 4));
-    TEST_ASSERT_EQUAL_UINT32(4, NT_PACK_ALIGN_UP(1, 4));
-    TEST_ASSERT_EQUAL_UINT32(4, NT_PACK_ALIGN_UP(4, 4));
-    TEST_ASSERT_EQUAL_UINT32(8, NT_PACK_ALIGN_UP(5, 4));
-    TEST_ASSERT_EQUAL_UINT32(100, NT_PACK_ALIGN_UP(100, 4));
-    /* 8-byte alignment */
-    TEST_ASSERT_EQUAL_UINT32(0, NT_PACK_ALIGN_UP(0, 8));
-    TEST_ASSERT_EQUAL_UINT32(8, NT_PACK_ALIGN_UP(1, 8));
-    TEST_ASSERT_EQUAL_UINT32(8, NT_PACK_ALIGN_UP(8, 8));
-    TEST_ASSERT_EQUAL_UINT32(16, NT_PACK_ALIGN_UP(9, 8));
-    TEST_ASSERT_EQUAL_UINT32(24, NT_PACK_ALIGN_UP(24, 8));
-}
-
 /* --- Pack header field offset tests --- */
 
 void test_pack_header_field_offsets(void) {
@@ -54,7 +37,6 @@ void test_pack_header_field_offsets(void) {
     TEST_ASSERT_EQUAL_UINT(4, offsetof(NtPackHeader, checksum));
     TEST_ASSERT_EQUAL_UINT(8, offsetof(NtPackHeader, version));
     TEST_ASSERT_EQUAL_UINT(10, offsetof(NtPackHeader, asset_count));
-    TEST_ASSERT_EQUAL_UINT(offsetof(NtPackHeader, checksum) + sizeof(uint32_t), NT_PACK_CHECKSUM_START);
 }
 
 void test_asset_entry_field_offsets(void) {
@@ -286,7 +268,6 @@ int main(void) {
     /* Pack format tests */
     RUN_TEST(test_pack_magic_value);
     RUN_TEST(test_pack_align);
-    RUN_TEST(test_align_up_macro);
     RUN_TEST(test_pack_header_field_offsets);
     RUN_TEST(test_asset_entry_field_offsets);
     RUN_TEST(test_asset_type_enum_values);

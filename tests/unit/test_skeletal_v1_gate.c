@@ -247,7 +247,7 @@ static uint32_t build_ntpack(uint8_t *out, uint32_t cap, const pack_input_t *inp
     NtAssetEntry entries[8];
     TEST_ASSERT_TRUE(count <= 8U);
     for (uint16_t i = 0U; i < count; ++i) {
-        cursor = NT_PACK_ALIGN_UP(cursor, (uint32_t)NT_PACK_ASSET_ALIGN);
+        cursor = (cursor + (NT_PACK_ASSET_ALIGN - 1U)) & ~(NT_PACK_ASSET_ALIGN - 1U);
         entries[i] = (NtAssetEntry){
             .resource_id = inputs[i].resource_id,
             .offset = cursor,

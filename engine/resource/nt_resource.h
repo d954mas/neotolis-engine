@@ -129,8 +129,9 @@ nt_result_t nt_resource_set_priority(nt_hash32_t pack_id, int16_t new_priority);
 
 /* ---- Pack parsing ---- */
 
-/* A file mount accepts one parse; repeats and unknown manifest types return NT_ERR_INVALID_ARG. Remount to replace data.
- * Missing non-FONT activators assert before records or ownership change; register them before mounting.
+/* A file mount accepts one parse; a repeat, bytes that are not a pack and a checksum mismatch return NT_ERR_INVALID_ARG.
+ * Past the checksum the pack is builder output: a wrong version, a manifest violation or a missing non-FONT activator
+ * asserts. Register activators before mounting; remount to replace data.
  * blob starts at a 4-byte aligned address: assets are read in place.
  * Success borrows blob until unmount/shutdown, never evicted: caller keeps it valid and unchanged.
  * Calling on an unparsed pack while its load or retry is in flight asserts. Failure retains nothing. */

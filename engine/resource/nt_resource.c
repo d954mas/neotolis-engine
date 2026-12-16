@@ -931,16 +931,13 @@ static nt_result_t pack_parse(nt_hash32_t pack_id, const uint8_t *blob, uint32_t
         NT_LOG_ERROR("not a pack");
         goto parse_done;
     }
-
-    /* No backwards compat. Checked before the checksum so a stale pack names its cause. */
-    NT_ASSERT(h->version == NT_PACK_VERSION && "pack version mismatch -- rebuild packs");
-
     if (pack_checksum(blob, blob_size) != h->checksum) {
         NT_LOG_ERROR("pack checksum mismatch");
         goto parse_done;
     }
 
-    /* The checksum matched, so the manifest is builder output: a violation below is a builder bug. */
+    /* The checksum matched, so the bytes are builder output: a wrong version is a stale pack, a bad manifest a builder bug. */
+    NT_ASSERT(h->version == NT_PACK_VERSION && "pack version mismatch -- rebuild packs");
     const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
     uint32_t data_start = (uint32_t)sizeof(NtPackHeader) + ((uint32_t)h->asset_count * (uint32_t)sizeof(NtAssetEntry));
     NT_ASSERT(data_start <= blob_size && "manifest outside pack");

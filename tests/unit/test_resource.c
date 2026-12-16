@@ -196,9 +196,12 @@ void test_parse_too_small(void) {
     nt_hash32_t pack_id = nt_hash32_str("small_pack");
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack_id, 0));
 
-    uint8_t tiny[8] = {0};
-    nt_result_t r = nt_resource_parse_pack(pack_id, tiny, sizeof(tiny));
-    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, r);
+    /* One byte short of a header, with a valid magic and checksum: only the size check rejects it. */
+    NtPackHeader h = {.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION};
+    uint8_t tiny[sizeof h - 1];
+    h.checksum = nt_test_pack_checksum((const uint8_t *)&h, sizeof tiny);
+    memcpy(tiny, &h, sizeof tiny);
+    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pack_id, tiny, sizeof tiny));
 }
 
 void test_parse_bad_magic(void) {
@@ -226,15 +229,16 @@ void test_parse_bad_version(void) {
     uint8_t *blob = build_test_pack(0, &blob_size);
     TEST_ASSERT_NOT_NULL(blob);
 
-    /* The checksum stays stale: a pack of another version names its version instead of failing the checksum. */
+    /* An intact pack of another version passes the checksum and names its version. */
     ((NtPackHeader *)blob)->version = 99;
+    nt_test_seal_pack(blob, blob_size);
 
     EXPECT_ASSERT(nt_resource_parse_pack(pack_id, blob, blob_size));
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "pack version mismatch"));
     free(blob);
 }
 
-/* The checksum covers every byte after its field: the asset count, the manifest, the payloads and the length. */
+/* The checksum covers every byte after its field: the version, the asset count, the manifest, the payloads and the length. */
 void test_parse_bad_checksum(void) {
     nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = test_activate});
     nt_hash32_t pack_id = nt_hash32_str("badsum_pack");
@@ -245,7 +249,12 @@ void test_parse_bad_checksum(void) {
     TEST_ASSERT_NOT_NULL(blob);
     const NtAssetEntry *entry = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
 
-    const uint32_t damaged[] = {offsetof(NtPackHeader, asset_count), (uint32_t)sizeof(NtPackHeader) + offsetof(NtAssetEntry, size), entry->offset, blob_size - 1U};
+    const uint32_t damaged[] = {offsetof(NtPackHeader, checksum),
+                                offsetof(NtPackHeader, version),
+                                offsetof(NtPackHeader, asset_count),
+                                (uint32_t)sizeof(NtPackHeader) + offsetof(NtAssetEntry, size),
+                                entry->offset,
+                                blob_size - 1U};
     for (uint32_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++) {
         blob[damaged[i]] ^= 1U;
         TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pack_id, blob, blob_size));
@@ -253,6 +262,7 @@ void test_parse_bad_checksum(void) {
     }
     TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pack_id, blob, blob_size - 1U));
     TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
+    TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
 
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack_id, blob, blob_size));
     nt_resource_unmount(pack_id);
@@ -1724,7 +1734,7 @@ void test_invalidate_triggers_redownload_on_evicted_blob(void) {
     (void)remove("build/test_inv_redl.ntpack");
 }
 
-/* An evicted pack re-downloads into retained records, so different bytes of the same size must fail early. */
+/* An evicted pack re-downloads into records retained from its manifest, so a changed manifest of the same size must fail early. */
 void test_redownload_with_changed_bytes_asserts(void) {
     nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
     const char *path = "build/test_redl_changed.ntpack";
@@ -1739,12 +1749,12 @@ void test_redownload_with_changed_bytes_asserts(void) {
     nt_resource_step(); /* evicts the blob */
     TEST_ASSERT_EQUAL_UINT8(0, nt_resource_test_pack_blob_resident(0));
 
-    FILE *f = fopen(path, "r+b"); /* flip the last data byte; the size stays */
+    FILE *f = fopen(path, "r+b"); /* flip the first manifest byte; the size stays */
     TEST_ASSERT_NOT_NULL(f);
-    (void)fseek(f, -1, SEEK_END);
-    const int last = fgetc(f);
-    (void)fseek(f, -1, SEEK_END);
-    (void)fputc(last ^ 0xFF, f);
+    (void)fseek(f, (long)sizeof(NtPackHeader), SEEK_SET);
+    const int first = fgetc(f);
+    (void)fseek(f, (long)sizeof(NtPackHeader), SEEK_SET);
+    (void)fputc(first ^ 0xFF, f);
     (void)fclose(f);
     nt_resource_invalidate(NT_ASSET_MESH);
     EXPECT_ASSERT(for (int i = 0; i < 4; i++) { nt_resource_step(); });
@@ -3017,43 +3027,24 @@ static void test_file_mount_closes_type_registration_until_reinit(void) { check_
 
 static void test_virtual_mount_closes_type_registration_until_reinit(void) { check_type_registration_closed_after_mount(true); }
 
-enum { TEST_TWO_OWNER_DATA_START = sizeof(NtPackHeader) + (2 * sizeof(NtAssetEntry)), TEST_TWO_OWNER_PACK_SIZE = TEST_TWO_OWNER_DATA_START + 32 };
-
-static void build_two_owner_pack(uint8_t *blob, uint8_t asset_type) {
-    memset(blob, 0, TEST_TWO_OWNER_PACK_SIZE);
-    NtPackHeader *header = (NtPackHeader *)blob;
-    header->magic = NT_PACK_MAGIC;
-    header->version = NT_PACK_VERSION;
-    header->asset_count = 2;
-    NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
-    for (uint16_t i = 0; i < 2; i++) {
-        entries[i].resource_id = 998U + i;
-        entries[i].offset = TEST_TWO_OWNER_DATA_START + 16U * i;
-        entries[i].size = 16;
-        entries[i].owner_entry = i;
-        entries[i].asset_type = asset_type;
-        NtBlobAssetHeader *payload = (NtBlobAssetHeader *)(blob + entries[i].offset);
-        payload->magic = NT_BLOB_MAGIC;
-        payload->version = NT_BLOB_VERSION;
-    }
-    header->checksum = nt_test_pack_checksum(blob, TEST_TWO_OWNER_PACK_SIZE);
-}
-
 static void test_file_owner_requires_activator(void) {
     const nt_hash32_t pack = {999};
-    uint8_t blob[TEST_TWO_OWNER_PACK_SIZE];
-    NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
+    uint32_t size = 0;
+    uint8_t *blob = build_test_pack(1, &size);
+    TEST_ASSERT_NOT_NULL(blob);
+    NtAssetEntry *entry = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     const uint8_t types[] = {NT_ASSET_MESH, NT_ASSET_TEXTURE, NT_ASSET_SHADER_CODE, NT_ASSET_ATLAS};
     for (uint32_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
         nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){0});
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
-        build_two_owner_pack(blob, NT_ASSET_BLOB);
-        entries[1].asset_type = types[i];
-        ((NtPackHeader *)blob)->checksum = nt_test_pack_checksum(blob, sizeof blob);
-        EXPECT_ASSERT((void)nt_resource_parse_pack(pack, blob, sizeof blob));
+        entry->asset_type = types[i];
+        nt_test_seal_pack(blob, size);
+        EXPECT_ASSERT((void)nt_resource_parse_pack(pack, blob, size));
+        TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "desc.activate != NULL"));
         tearDown();
         setUp();
     }
+    free(blob);
 }
 
 static void test_blob_alias_payload_survives_pack_eviction(void) {

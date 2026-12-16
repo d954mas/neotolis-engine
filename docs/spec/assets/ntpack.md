@@ -59,8 +59,8 @@ to find the payload bytes.
 
 `checksum` is the low 32 bits of XXH64 (seed 0) over every byte after the
 checksum field, from `NT_PACK_CHECKSUM_START` to the end of the file: `version`,
-`asset_count`, the manifest and the payloads. The builder, the runtime and
-`nt_builder_dump_pack` compute it the same way.
+`asset_count`, the manifest and the payloads. The builder writes it; the runtime
+verifies it on the first parse and on every reread of an evicted pack.
 
 It detects accidental damage: a truncated or altered download, a damaged cache
 entry, a file of the wrong length. It is not authentication. A complete pack
@@ -69,6 +69,12 @@ from another build passes it; matching packs to code is the deployment's job.
 ## Version policy
 
 No backwards compatibility. Runtime asserts `version == NT_PACK_VERSION`. Old packs must be rebuilt when format changes. This is intentional: the engine is in active development, and maintaining backwards compat for a format that changes frequently adds complexity without benefit. Builder and runtime always agree on version.
+
+`magic`, `checksum` and the checksum definition are the same in every version
+from 5 on. The runtime verifies the checksum before it reads `version`, so an
+intact pack of another version asserts on its version, and a damaged pack is
+rejected before the parser asserts anything. A pack older than version 5 fails
+the checksum instead.
 
 ## Custom per-asset data
 
@@ -81,17 +87,17 @@ the same hash in the builder and at runtime.
 
 Parsing requires a file mount; virtual packs accept registrations only. Two
 rejections are recoverable. Both return `NT_ERR_INVALID_ARG` before any record
-is reserved or any byte retained, and a corrected pack can load into the same
-mount:
+is reserved or any byte retained:
 
 - the bytes are not a pack: shorter than the header, or a wrong magic;
 - the checksum does not match.
 
-`version` is asserted before the checksum, so a pack built for another format
-version names its cause instead of failing the checksum.
+A rejected mount stays unparsed: `nt_resource_parse_pack` accepts corrected
+bytes on it, while a resource-managed load ends in `NT_PACK_STATE_FAILED`.
 
-Once the checksum matches, the manifest is builder output and every violation
-asserts: a manifest that does not fit the file, an asset type outside
+Once the checksum matches, the pack is builder output and every violation
+asserts: a `version` other than `NT_PACK_VERSION`, a manifest that does not fit
+the file, an asset type outside
 `NT_ASSET_MESH..NT_ASSET_LAST`, a byte range outside the payload region, a zero
 resource ID or a malformed owner link. Every non-FONT file type requires an
 activator configured before the first mount; a missing one asserts. Capacity

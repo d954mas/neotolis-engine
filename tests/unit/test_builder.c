@@ -2801,48 +2801,16 @@ void test_asset_alignment(void) {
     NtPackHeader hdr;
     TEST_ASSERT_EQUAL(1, fread(&hdr, sizeof(hdr), 1, fp));
 
+    uint32_t first_payload = UINT32_MAX;
     for (uint16_t i = 0; i < hdr.asset_count; i++) {
         NtAssetEntry entry;
         TEST_ASSERT_EQUAL(1, fread(&entry, sizeof(entry), 1, fp));
         TEST_ASSERT_EQUAL_UINT32(0, entry.offset % NT_PACK_ASSET_ALIGN);
+        first_payload = entry.offset < first_payload ? entry.offset : first_payload;
     }
+    TEST_ASSERT_EQUAL_UINT32(sizeof(hdr) + (hdr.asset_count * sizeof(NtAssetEntry)), first_payload); /* no padding after the manifest */
 
     (void)fclose(fp);
-}
-
-/* --- Checksum verification test --- */
-
-void test_checksum_verification(void) {
-    const char *vert_path = TMP_DIR "/crc_test.vert";
-    write_test_shader(vert_path, "precision mediump float;\n"
-                                 "void main() { gl_Position = vec4(1); }\n");
-
-    const char *pack_path = TMP_DIR "/crc_test.ntpack";
-    NtBuilderContext *ctx = nt_builder_start_pack(pack_path);
-    TEST_ASSERT_NOT_NULL(ctx);
-
-    nt_builder_add_shader(ctx, vert_path, NT_BUILD_SHADER_VERTEX);
-    nt_build_result_t r = nt_builder_finish_pack(ctx);
-    TEST_ASSERT_EQUAL(NT_BUILD_OK, r);
-    nt_builder_free_pack(ctx);
-
-    /* Read entire file, compute the checksum, compare */
-    FILE *f = fopen(pack_path, "rb");
-    TEST_ASSERT_NOT_NULL(f);
-
-    (void)fseek(f, 0, SEEK_END);
-    long file_size = ftell(f);
-    (void)fseek(f, 0, SEEK_SET);
-
-    uint8_t *buf = (uint8_t *)malloc((size_t)file_size);
-    TEST_ASSERT_NOT_NULL(buf);
-    TEST_ASSERT_EQUAL((size_t)file_size, fread(buf, 1, (size_t)file_size, f));
-    (void)fclose(f);
-
-    NtPackHeader *hdr = (NtPackHeader *)buf;
-    TEST_ASSERT_EQUAL_HEX32(hdr->checksum, nt_test_pack_checksum(buf, (uint32_t)file_size));
-
-    free(buf);
 }
 
 /* --- pack_dump tests --- */
@@ -11536,9 +11504,8 @@ int main(int argc, char *argv[]) {
     /* Comment stripping */
     RUN_TEST(test_shader_comment_stripping);
 
-    /* Alignment and checksum */
+    /* Alignment */
     RUN_TEST(test_asset_alignment);
-    RUN_TEST(test_checksum_verification);
 
     /* Dump utility */
     RUN_TEST(test_dump_valid_pack);

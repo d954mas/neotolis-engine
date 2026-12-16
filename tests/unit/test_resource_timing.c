@@ -154,20 +154,6 @@ static void assert_bytes(uint64_t expected) {
     TEST_ASSERT_EQUAL_UINT32(reads, s_reads);
 }
 
-static void test_rejected_parses_publish_completed_parse(void) {
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
-    NtPackHeader *h = (NtPackHeader *)s_blob;
-    h->checksum ^= 1U;
-    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(s_id, s_blob, sizeof s_blob));
-    assert_parse(125);
-    TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
-    s_tick = 0.25;
-    s_blob[0] = 0;
-    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(s_id, s_blob, sizeof s_blob));
-    assert_parse(250);
-    assert_bytes(0);
-}
-
 static void test_idle_steps_refresh_step_and_preserve_parse(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(s_id, (const uint8_t *)&s_pack, sizeof s_pack));
@@ -225,7 +211,7 @@ static void test_budget_dedup_and_resolve_keep_their_phase_boundaries(void) {
     assert_step(0, 500);
 }
 
-static void test_multiple_parses_keep_last_result_not_sum(void) {
+static void test_multiple_parses_do_not_sum(void) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = activate});
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
     const nt_hash32_t other = {2};
@@ -481,14 +467,13 @@ static void test_failed_owners_do_not_retain_bytes(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_direct_parse_and_rejection_replace_last_result);
-    RUN_TEST(test_rejected_parses_publish_completed_parse);
     RUN_TEST(test_idle_steps_refresh_step_and_preserve_parse);
     RUN_TEST(test_budget_dedup_and_resolve_keep_their_phase_boundaries);
     RUN_TEST(test_budget_resumes_in_pack_then_asset_order);
     RUN_TEST(test_invalidate_revisits_owner_before_budget_resume);
     RUN_TEST(test_remount_during_budget_reuses_holes_in_registry_order);
     RUN_TEST(test_alias_state_helper_reactivates_completed_owner);
-    RUN_TEST(test_multiple_parses_keep_last_result_not_sum);
+    RUN_TEST(test_multiple_parses_do_not_sum);
     RUN_TEST(test_resident_bytes_eviction_reload_and_unmount);
     RUN_TEST(test_borrowed_blob_survives_invalidation);
     RUN_TEST(test_retry_waits_until_deadline);

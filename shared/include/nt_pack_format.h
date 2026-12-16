@@ -1,6 +1,7 @@
 #ifndef NT_PACK_FORMAT_H
 #define NT_PACK_FORMAT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -16,8 +17,6 @@
 #define NT_PACK_ASSET_ALIGN 4
 /* The checksum covers the file from this byte to its end: everything after the checksum field. */
 #define NT_PACK_CHECKSUM_START 8
-
-#define NT_PACK_ALIGN_UP(size, align) (((size) + ((align) - 1)) & ~((align) - 1))
 
 /* Asset type enum (uint8_t compatible) */
 typedef enum {
@@ -61,5 +60,6 @@ typedef struct {
 _Static_assert(sizeof(NtPackHeader) == 12, "PackHeader must be 12 bytes");
 _Static_assert(sizeof(NtAssetEntry) == 20, "AssetEntry must be 20 bytes");
 _Static_assert(sizeof(NtPackHeader) % NT_PACK_ASSET_ALIGN == 0 && sizeof(NtAssetEntry) % NT_PACK_ASSET_ALIGN == 0, "unpadded payloads must start on an asset boundary");
+_Static_assert(offsetof(NtPackHeader, version) == NT_PACK_CHECKSUM_START, "the checksum must cover every field after itself");
 
 #endif /* NT_PACK_FORMAT_H */
