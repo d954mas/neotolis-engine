@@ -110,10 +110,8 @@ void nt_resource_step(void);
 
 /* ---- Diagnostics ---- */
 
-/* Last completed parse, including direct API calls and recoverable failures.
- * CRC is nested in parse and is zero when the call did not reach CRC. */
+/* Last completed parse, including direct API calls and recoverable failures. */
 float nt_resource_get_last_parse_ms(void);
-float nt_resource_get_last_crc_ms(void);
 /* Last initialized step; activation includes scans and CPU activator calls.
  * Nested durations must not be added. All timings start at zero and return zero with timing OFF. */
 float nt_resource_get_last_activate_ms(void);
@@ -131,11 +129,11 @@ nt_result_t nt_resource_set_priority(nt_hash32_t pack_id, int16_t new_priority);
 
 /* ---- Pack parsing ---- */
 
-/* A file mount accepts one parse; repeats and unknown manifest types return NT_ERR_INVALID_ARG. Remount to replace data.
- * Missing non-FONT activators assert before records or ownership change; register them before mounting.
- * blob starts at a 4-byte aligned address: assets are read in place.
- * Success borrows blob until unmount/shutdown, never evicted: caller keeps it valid and unchanged.
- * Calling on an unparsed pack while its load or retry is in flight asserts. Failure retains nothing. */
+/* A file mount accepts one parse; remount to replace data. Returns NT_ERR_INVALID_ARG and retains nothing for an unmounted
+ * or already parsed pack, bytes that are not a pack, or a checksum mismatch. Verified bytes are builder output: a wrong
+ * version, a manifest violation or a missing non-FONT activator asserts; register activators before mounting.
+ * blob starts at a 4-byte aligned address and is read in place: the caller keeps it valid and unchanged until
+ * unmount/shutdown, and it is never evicted. Asserts on an unparsed pack whose load or retry is in flight. */
 nt_result_t nt_resource_parse_pack(nt_hash32_t pack_id, const uint8_t *blob, uint32_t blob_size);
 
 /* ---- Resource access ---- */

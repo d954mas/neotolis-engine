@@ -1116,9 +1116,9 @@ static uint8_t *load_pack_entry(const char *pack_path, const char *resource_id, 
     const uint64_t want = nt_hash64_str(resource_id).value;
     NtPackHeader hdr;
     memcpy(&hdr, buf, sizeof(hdr));
-    const size_t min_hdr = sizeof(NtPackHeader) + ((size_t)hdr.asset_count * sizeof(NtAssetEntry));
-    if (hdr.magic != NT_PACK_MAGIC || hdr.version != NT_PACK_VERSION || (uint64_t)hdr.total_size != (uint64_t)fsz || (uint64_t)hdr.header_size < (uint64_t)min_hdr ||
-        (uint64_t)hdr.header_size > (uint64_t)fsz) {
+    const size_t data_start = sizeof(NtPackHeader) + ((size_t)hdr.asset_count * sizeof(NtAssetEntry));
+    if (hdr.magic != NT_PACK_MAGIC || (uint32_t)nt_hash64(buf + NT_PACK_CHECKSUM_START, (uint32_t)fsz - NT_PACK_CHECKSUM_START).value != hdr.checksum || hdr.version != NT_PACK_VERSION ||
+        (uint64_t)data_start > (uint64_t)fsz) {
         free(buf);
         return NULL;
     }
@@ -1126,7 +1126,7 @@ static uint8_t *load_pack_entry(const char *pack_path, const char *resource_id, 
         NtAssetEntry e;
         memcpy(&e, buf + sizeof(NtPackHeader) + ((size_t)i * sizeof(NtAssetEntry)), sizeof(e));
         if (e.resource_id == want && e.asset_type == asset_type) {
-            if (e.size == 0U || e.offset < hdr.header_size || (uint64_t)e.offset + (uint64_t)e.size > (uint64_t)fsz) {
+            if (e.size == 0U || e.offset < data_start || (uint64_t)e.offset + (uint64_t)e.size > (uint64_t)fsz) {
                 free(buf);
                 return NULL;
             }

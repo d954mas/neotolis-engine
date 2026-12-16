@@ -229,9 +229,9 @@ step is gone before consumers run, which is legal because the step precedes the 
   pins a pack.
 - **Reread:** an activation that needs evicted bytes reads the same location, sharing one read per
   pack, and the bytes are freed again afterward. A missing payload loads the whole pack.
-- **Identity:** a pack instance is immutable. A re-fetch is compared against the retained size,
-  catalog and checksum before retained offsets are used. Replacing content means a new pack instance
-  and an explicit install. CRC detects corruption; it is not authentication.
+- **Identity:** a pack instance is immutable. A re-fetch is compared against the retained size and
+  checksum, which covers the catalog, before retained offsets are used. Replacing content means a new
+  pack instance and an explicit install. The checksum detects corruption; it is not authentication.
 - **Memory-backed packs:** caller bytes stay valid until close; eviction cannot free them or invent a
   reread location.
 - **Failures:** source, I/O and outer-container failures are recoverable and stay with the pack. The

@@ -5,7 +5,7 @@
  *   1. FNV-1a (32-bit and 64-bit) — current implementation
  *   2. xxHash official (XXH32, XXH64, XXH3_64bits) — from Cyan4973/xxHash
  *   3. MurmurHash3 (x86_32 and x64_128, take upper 64 bits)
- *   4. CRC32-as-hash (lookup table, same as shared/nt_crc32.c)
+ *   4. CRC32-as-hash (bytewise lookup table)
  *
  * Metrics: throughput on short/medium/long strings, collision count,
  *          distribution quality (chi-squared on bucket spread).
@@ -251,7 +251,7 @@ static uint64_t murmur3_x64_128_upper64(const void *data, uint32_t size) {
 }
 
 /* ================================================================
- *  4. CRC32-as-hash (same lookup table as shared/nt_crc32.c)
+ *  4. CRC32-as-hash (bytewise lookup table)
  * ================================================================ */
 
 /* clang-format off */

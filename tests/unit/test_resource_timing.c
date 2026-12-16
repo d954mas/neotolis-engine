@@ -4,7 +4,6 @@
 
 #include "fs/nt_fs.h"
 #include "http/nt_http.h"
-#include "nt_crc32.h"
 #include "nt_pack_format.h"
 #include "resource/nt_resource.h"
 #include "resource/nt_resource_internal.h"
@@ -17,8 +16,8 @@ static double s_tick;
 static uint32_t s_reads;
 static NtPackHeader s_pack;
 static const nt_hash32_t s_id = {1};
-static uint8_t s_blob[112];
-static uint8_t s_other_blob[112];
+static uint8_t s_blob[104];
+static uint8_t s_other_blob[104];
 static uint32_t s_activations;
 static uint8_t s_activation_order[8];
 static double s_activation_seconds;
@@ -28,14 +27,14 @@ static const char *const s_path_b = "test_resource_timing_b.ntpack";
 static void make_blob(void) {
     memset(s_blob, 0, sizeof s_blob);
     NtPackHeader *h = (NtPackHeader *)s_blob;
-    *h = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 3, .header_size = 80, .total_size = sizeof s_blob};
+    *h = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 3};
     NtAssetEntry *entries = (NtAssetEntry *)(s_blob + sizeof *h);
     for (uint32_t i = 0; i < 3; ++i) {
-        entries[i] = (NtAssetEntry){.resource_id = 101U + i, .offset = i == 2 ? 96U : 80U, .size = 16, .owner_entry = i == 2 ? 2 : 0, .asset_type = NT_ASSET_SHADER_CODE};
+        entries[i] = (NtAssetEntry){.resource_id = 101U + i, .offset = i == 2 ? 88U : 72U, .size = 16, .owner_entry = i == 2 ? 2 : 0, .asset_type = NT_ASSET_SHADER_CODE};
     }
-    s_blob[80 + sizeof(NtShaderCodeHeader)] = 1;
-    s_blob[96 + sizeof(NtShaderCodeHeader)] = 2;
-    nt_test_seal_pack(s_blob);
+    s_blob[72 + sizeof(NtShaderCodeHeader)] = 1;
+    s_blob[88 + sizeof(NtShaderCodeHeader)] = 2;
+    nt_test_seal_pack(s_blob, sizeof s_blob);
 }
 
 static void write_pack(const char *path, const void *data, uint32_t size) {
@@ -54,9 +53,9 @@ static void make_other_blob(void) {
     for (uint32_t i = 0; i < header->asset_count; ++i) {
         entries[i].resource_id += 100;
     }
-    s_other_blob[80 + sizeof(NtShaderCodeHeader)] = 3;
-    s_other_blob[96 + sizeof(NtShaderCodeHeader)] = 4;
-    nt_test_seal_pack(s_other_blob);
+    s_other_blob[72 + sizeof(NtShaderCodeHeader)] = 3;
+    s_other_blob[88 + sizeof(NtShaderCodeHeader)] = 4;
+    nt_test_seal_pack(s_other_blob, sizeof s_other_blob);
 }
 
 static void parse_other_pack(void) {
@@ -104,8 +103,8 @@ void setUp(void) {
     make_blob();
     const nt_resource_desc_t desc = {0};
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_init(&desc));
-    s_pack = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .header_size = sizeof s_pack, .total_size = sizeof s_pack};
-    s_pack.checksum = nt_crc32((const uint8_t *)&s_pack + sizeof s_pack, 0);
+    s_pack = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION};
+    s_pack.checksum = nt_test_pack_checksum((const uint8_t *)&s_pack, sizeof s_pack);
 }
 
 void tearDown(void) {
@@ -116,27 +115,27 @@ void tearDown(void) {
     (void)remove(s_path_b);
 }
 
-static void assert_parse(int32_t parse_ms, int32_t crc_ms) {
+static void assert_parse(int32_t parse_ms) {
 #if !NT_RESOURCE_TIMING_ENABLED
     parse_ms = 0;
-    crc_ms = 0;
 #endif
     TEST_ASSERT_TRUE(nt_resource_get_last_parse_ms() == (float)parse_ms);
-    TEST_ASSERT_TRUE(nt_resource_get_last_crc_ms() == (float)crc_ms);
 }
 
 static void test_direct_parse_and_rejection_replace_last_result(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
-    assert_parse(0, 0);
+    assert_parse(0);
     TEST_ASSERT_TRUE(nt_resource_get_last_step_ms() == 0.0F);
     TEST_ASSERT_TRUE(nt_resource_get_last_activate_ms() == 0.0F);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(s_id, (const uint8_t *)&s_pack, sizeof s_pack));
-    assert_parse(375, 125);
-    s_tick = 0.25;
+    s_pack.checksum ^= 1U;
     TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(s_id, (const uint8_t *)&s_pack, sizeof s_pack));
-    assert_parse(250, 0);
+    assert_parse(125);
+    s_pack.checksum ^= 1U;
+    s_tick = 0.25;
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(s_id, (const uint8_t *)&s_pack, sizeof s_pack));
+    assert_parse(250);
 #if NT_RESOURCE_TIMING_ENABLED
-    TEST_ASSERT_EQUAL_UINT32(6, s_reads);
+    TEST_ASSERT_EQUAL_UINT32(4, s_reads);
 #else
     TEST_ASSERT_EQUAL_UINT32(0, s_reads);
 #endif
@@ -157,31 +156,12 @@ static void assert_bytes(uint64_t expected) {
     TEST_ASSERT_EQUAL_UINT32(reads, s_reads);
 }
 
-static void test_crc_and_entry_failures_publish_completed_parse(void) {
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
-    NtPackHeader *h = (NtPackHeader *)s_blob;
-    h->checksum ^= 1U;
-    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(s_id, s_blob, sizeof s_blob));
-    assert_parse(375, 125);
-    make_blob();
-    s_tick = 0.25;
-    NtAssetEntry *entries = (NtAssetEntry *)(s_blob + sizeof *h);
-    entries[0].offset = 0;
-    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(s_id, s_blob, sizeof s_blob));
-    assert_parse(750, 250);
-    TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
-    s_blob[0] = 0;
-    TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(s_id, s_blob, sizeof s_blob));
-    assert_parse(250, 0);
-    assert_bytes(0);
-}
-
 static void test_idle_steps_refresh_step_and_preserve_parse(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(s_id, (const uint8_t *)&s_pack, sizeof s_pack));
     s_reads = 0;
     nt_resource_step();
-    assert_parse(375, 125);
+    assert_parse(125);
     assert_step(125, 375);
 #if NT_RESOURCE_TIMING_ENABLED
     TEST_ASSERT_EQUAL_UINT32(4, s_reads);
@@ -190,10 +170,10 @@ static void test_idle_steps_refresh_step_and_preserve_parse(void) {
 #endif
     s_tick = 0.25;
     nt_resource_step();
-    assert_parse(375, 125);
+    assert_parse(125);
     assert_step(250, 750);
     nt_resource_shutdown();
-    assert_parse(0, 0);
+    assert_parse(0);
     assert_step(0, 0);
     assert_bytes(0);
     s_reads = 0;
@@ -233,7 +213,7 @@ static void test_budget_dedup_and_resolve_keep_their_phase_boundaries(void) {
     assert_step(0, 500);
 }
 
-static void test_multiple_parses_keep_last_result_not_sum(void) {
+static void test_multiple_parses_do_not_sum(void) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = activate});
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
     const nt_hash32_t other = {2};
@@ -247,9 +227,9 @@ static void test_multiple_parses_keep_last_result_not_sum(void) {
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(s_id));
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(other));
     TEST_ASSERT_EQUAL_UINT16(3, nt_resource_asset_count());
-    assert_parse(125, 0);
+    assert_parse(125);
     nt_resource_step();
-    assert_parse(125, 0);
+    assert_parse(125);
 }
 
 static void test_budget_resumes_in_pack_then_asset_order(void) {
@@ -353,7 +333,7 @@ static void test_resident_bytes_eviction_reload_and_unmount(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(s_id, s_path_a));
     nt_resource_step();
     assert_bytes(sizeof s_blob + sizeof s_pack);
-    assert_parse(375, 125);
+    assert_parse(125);
     TEST_ASSERT_EQUAL_UINT32(2, s_activations);
     nt_resource_evict(s_id);
     s_tick = 0.0;
@@ -363,7 +343,7 @@ static void test_resident_bytes_eviction_reload_and_unmount(void) {
     nt_resource_invalidate(NT_ASSET_SHADER_CODE);
     nt_resource_step();
     assert_bytes(sizeof s_pack);
-    assert_parse(375, 125);
+    assert_parse(125);
     TEST_ASSERT_EQUAL_UINT32(4, s_activations);
     TEST_ASSERT_TRUE(nt_resource_is_ready(first));
     nt_resource_unmount(s_id);
@@ -397,7 +377,7 @@ static void test_borrowed_blob_survives_invalidation(void) {
 
     nt_resource_unmount(s_id);
     assert_bytes(0);
-    TEST_ASSERT_EQUAL_UINT8(1, s_blob[80 + sizeof(NtShaderCodeHeader)]);
+    TEST_ASSERT_EQUAL_UINT8(1, s_blob[72 + sizeof(NtShaderCodeHeader)]);
 }
 
 static void test_retry_waits_until_deadline(void) {
@@ -489,14 +469,13 @@ static void test_failed_owners_do_not_retain_bytes(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_direct_parse_and_rejection_replace_last_result);
-    RUN_TEST(test_crc_and_entry_failures_publish_completed_parse);
     RUN_TEST(test_idle_steps_refresh_step_and_preserve_parse);
     RUN_TEST(test_budget_dedup_and_resolve_keep_their_phase_boundaries);
     RUN_TEST(test_budget_resumes_in_pack_then_asset_order);
     RUN_TEST(test_invalidate_revisits_owner_before_budget_resume);
     RUN_TEST(test_remount_during_budget_reuses_holes_in_registry_order);
     RUN_TEST(test_alias_state_helper_reactivates_completed_owner);
-    RUN_TEST(test_multiple_parses_keep_last_result_not_sum);
+    RUN_TEST(test_multiple_parses_do_not_sum);
     RUN_TEST(test_resident_bytes_eviction_reload_and_unmount);
     RUN_TEST(test_borrowed_blob_survives_invalidation);
     RUN_TEST(test_retry_waits_until_deadline);

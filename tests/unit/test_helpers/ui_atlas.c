@@ -14,9 +14,9 @@
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
 #include "nt_atlas_format.h"
-#include "nt_crc32.h"
 #include "nt_pack_format.h"
 #include "resource/nt_resource.h"
+#include "test_helpers/nt_test_pack.h"
 
 /* Synthetic atlas blob layout (matches engine/atlas/nt_atlas_format.h):
  *
@@ -225,8 +225,7 @@ static uint8_t *ui_atlas_build_pack_blob(uint64_t atlas_rid, uint32_t suffix, ui
     uint8_t inner[UI_ATLAS_BLOB_SIZE];
     ui_atlas_build_inner_blob(inner, suffix);
 
-    const uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
-    const uint32_t header_size = (raw_header + (NT_PACK_DATA_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_DATA_ALIGN - 1U);
+    const uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
     const uint32_t atlas_offset = header_size;
     const uint32_t aligned_atlas = (UI_ATLAS_BLOB_SIZE + (NT_PACK_ASSET_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
     const uint32_t total_size = atlas_offset + aligned_atlas;
@@ -238,8 +237,6 @@ static uint8_t *ui_atlas_build_pack_blob(uint64_t atlas_rid, uint32_t suffix, ui
     ph->magic = NT_PACK_MAGIC;
     ph->version = NT_PACK_VERSION;
     ph->asset_count = 1;
-    ph->header_size = header_size;
-    ph->total_size = total_size;
 
     NtAssetEntry *entry = (NtAssetEntry *)(pack_blob + sizeof(NtPackHeader));
     entry->resource_id = atlas_rid;
@@ -250,7 +247,7 @@ static uint8_t *ui_atlas_build_pack_blob(uint64_t atlas_rid, uint32_t suffix, ui
     entry->_pad = 0;
 
     memcpy(pack_blob + atlas_offset, inner, UI_ATLAS_BLOB_SIZE);
-    ph->checksum = nt_crc32(pack_blob + header_size, total_size - header_size);
+    ph->checksum = nt_test_pack_checksum(pack_blob, total_size);
 
     *out_total = total_size;
     return pack_blob;
@@ -268,10 +265,12 @@ minimal_ui_atlas_t minimal_ui_atlas_create(void) {
     (void)snprintf(page_pack, sizeof page_pack, "ui_atlas_page_pack_%u", suffix);
     (void)snprintf(page_name, sizeof page_name, "ui_atlas_page_%u", suffix);
     out._page_pack_id = nt_hash32_str(page_pack);
-    NT_ASSERT(nt_resource_create_pack(out._page_pack_id, 100) == NT_OK);
+    nt_result_t rc = nt_resource_create_pack(out._page_pack_id, 100);
+    NT_ASSERT(rc == NT_OK);
     out._page_tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = s_white_pixel, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "ui_atlas_white_page"});
     NT_ASSERT(out._page_tex.id != 0);
-    NT_ASSERT(nt_resource_register(out._page_pack_id, nt_hash64_str(page_name), NT_ASSET_TEXTURE, out._page_tex.id) == NT_OK);
+    rc = nt_resource_register(out._page_pack_id, nt_hash64_str(page_name), NT_ASSET_TEXTURE, out._page_tex.id);
+    NT_ASSERT(rc == NT_OK);
 
     char atlas_pack[64];
     char atlas_name[64];
@@ -280,9 +279,11 @@ minimal_ui_atlas_t minimal_ui_atlas_create(void) {
     out._atlas_pack_id = nt_hash32_str(atlas_pack);
     nt_hash64_t atlas_rid = nt_hash64_str(atlas_name);
 
-    NT_ASSERT(nt_resource_mount(out._atlas_pack_id, 0) == NT_OK);
+    rc = nt_resource_mount(out._atlas_pack_id, 0);
+    NT_ASSERT(rc == NT_OK);
     out._pack_blob = ui_atlas_build_pack_blob(atlas_rid.value, suffix, &out._pack_total);
-    NT_ASSERT(nt_resource_parse_pack(out._atlas_pack_id, out._pack_blob, out._pack_total) == NT_OK);
+    rc = nt_resource_parse_pack(out._atlas_pack_id, out._pack_blob, out._pack_total);
+    NT_ASSERT(rc == NT_OK);
 
     nt_resource_t atlas = nt_resource_request(atlas_rid, NT_ASSET_ATLAS);
     NT_ASSERT(atlas.id != 0);

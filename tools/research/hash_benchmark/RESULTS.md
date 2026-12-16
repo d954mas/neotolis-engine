@@ -12,7 +12,7 @@
 | XXH32/XXH64 | Official Cyan4973/xxHash | **Selected for engine** |
 | XXH3 | Official Cyan4973/xxHash | 128-bit multiply, SIMD paths |
 | MurmurHash3 | x86_32 + x64_128 (upper 64) | No standalone 64-bit variant |
-| CRC32 | Lookup table (same as nt_crc32) | Error detection, not identity |
+| CRC32 | Bytewise lookup table | Error detection, not identity |
 
 ## Native Release (Windows 11 x86_64, Clang 18, -O2)
 

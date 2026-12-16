@@ -1,6 +1,7 @@
 #ifndef NT_PACK_FORMAT_H
 #define NT_PACK_FORMAT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -11,13 +12,11 @@
 
 /* Magic: ASCII "NPAK" read as uint32_t little-endian = 0x4B41504E */
 #define NT_PACK_MAGIC 0x4B41504E
-#define NT_PACK_VERSION 4
-/* Align payloads for direct runtime reads: individual assets to 4 bytes,
- * the data region after the manifest to 8 bytes. Alignment must be a power of two. */
+#define NT_PACK_VERSION 5
+/* Assets start on 4-byte boundaries for direct runtime reads. Alignment must be a power of two. */
 #define NT_PACK_ASSET_ALIGN 4
-#define NT_PACK_DATA_ALIGN 8
-
-#define NT_PACK_ALIGN_UP(size, align) (((size) + ((align) - 1)) & ~((align) - 1))
+/* The checksum covers the file from this byte to its end: everything after the checksum field. */
+#define NT_PACK_CHECKSUM_START 8
 
 /* Asset type enum (uint8_t compatible) */
 typedef enum {
@@ -32,18 +31,17 @@ typedef enum {
     NT_ASSET_CLIP = 9,         /* animation clip: base pose + sampled rows on one grid (NANM) */
 } nt_asset_type_t;
 
-/* Highest defined asset type; the pack parser rejects anything above it. */
+/* Highest defined asset type; the pack parser asserts on anything above it. */
 #define NT_ASSET_LAST NT_ASSET_CLIP
 
-/* PackHeader: 20 bytes. The manifest follows at byte 20, so entries are read through the packed type. */
+/* PackHeader: 12 bytes. The manifest follows at byte 12, so entries are read through the packed type.
+ * Payloads follow the manifest with no padding. */
 #pragma pack(push, 1)
 typedef struct {
     uint32_t magic;       /* 0:  NT_PACK_MAGIC ("NPAK") */
-    uint16_t version;     /* 4:  NT_PACK_VERSION */
-    uint16_t asset_count; /* 6:  number of assets */
-    uint32_t header_size; /* 8:  offset where data region starts */
-    uint32_t total_size;  /* 12: total file size in bytes */
-    uint32_t checksum;    /* 16: CRC32 of data after header */
+    uint32_t checksum;    /* 4:  low 32 bits of XXH64 (seed 0) over bytes [NT_PACK_CHECKSUM_START, file end) */
+    uint16_t version;     /* 8:  NT_PACK_VERSION */
+    uint16_t asset_count; /* 10: number of assets */
 } NtPackHeader;
 #pragma pack(pop)
 
@@ -59,7 +57,9 @@ typedef struct {
 } NtAssetEntry;
 #pragma pack(pop)
 
-_Static_assert(sizeof(NtPackHeader) == 20, "PackHeader must be 20 bytes");
+_Static_assert(sizeof(NtPackHeader) == 12, "PackHeader must be 12 bytes");
 _Static_assert(sizeof(NtAssetEntry) == 20, "AssetEntry must be 20 bytes");
+_Static_assert(sizeof(NtPackHeader) % NT_PACK_ASSET_ALIGN == 0 && sizeof(NtAssetEntry) % NT_PACK_ASSET_ALIGN == 0, "unpadded payloads must start on an asset boundary");
+_Static_assert(offsetof(NtPackHeader, version) == NT_PACK_CHECKSUM_START, "the checksum must cover every field after itself");
 
 #endif /* NT_PACK_FORMAT_H */

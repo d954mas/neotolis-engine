@@ -1,6 +1,6 @@
 # Pack Format (NTPACK)
 
-NTPACK is a custom flat binary pack format: 20-byte header with embedded
+NTPACK is a custom flat binary pack format: 12-byte header with embedded
 manifest, packed asset entries and aligned asset data. No backwards
 compatibility — the runtime asserts the exact version and old packs are rebuilt.
 Parsing uses direct struct reads; runtime objects own the data they need after
@@ -17,19 +17,16 @@ Custom flat binary format instead of ZIP. Rationale:
 - borrowed construction input: pointer + offset into loaded blob
 - manifest is embedded in header, not a separate file
 - HTTP transport compression (gzip/brotli) handles delivery size
-- partial loading via HTTP Range requests is straightforward (header first, then assets by offset)
 
 ## Binary layout
 
 ```text
 ┌──────────────────────────────────────┐
-│ NtPackHeader (20 bytes, packed)       │
+│ NtPackHeader (12 bytes, packed)       │
 │   magic: uint32     "NPAK"           │
+│   checksum: uint32  ← bytes 8..end   │
 │   version: uint16   NT_PACK_VERSION  │
 │   asset_count: uint16                │
-│   header_size: uint32  ← data start  │
-│   total_size: uint32                  │
-│   checksum: uint32     ← CRC32       │
 ├──────────────────────────────────────┤
 │ NtAssetEntry[0] (20 bytes, packed)    │
 │   resource_id: uint64                 │
@@ -42,22 +39,44 @@ Custom flat binary format instead of ZIP. Rationale:
 │ NtAssetEntry[1..N-1]                  │
 │   ...                                 │
 ╞══════════════════════════════════════╡
-│ [padding to 8-byte alignment]         │
 │ [unique asset payloads + alignment]   │
 │ aliases share their owner's range    │
 └──────────────────────────────────────┘
 ```
 
-Assets aligned to 4 bytes (NT_PACK_ASSET_ALIGN). Header/entries region aligned to 8 bytes (NT_PACK_DATA_ALIGN) before data start. Entries are read through the packed type: `resource_id` is only 4-byte aligned.
+Payloads begin at byte `12 + 20 × asset_count`, directly after the manifest.
+Assets are aligned to 4 bytes (NT_PACK_ASSET_ALIGN); the header and entry sizes
+are multiples of 4, so the data start needs no padding. Entries are read through
+the packed type: `resource_id` is only 4-byte aligned. The header stores no sizes:
+the loader knows the byte length and the data start follows from `asset_count`.
+
+A pack holds at most 2 GiB of asset data: offsets and sizes are 32-bit, and the
+builder's data buffer grows by doubling.
 
 Every entry stores its own file-relative `offset` and `size`, including aliases.
-The builder adds the final `header_size` to payload-buffer offsets when writing
+The builder adds the data start to payload-buffer offsets when writing
 the manifest. `owner_entry` identifies shared runtime ownership; it is not needed
 to find the payload bytes.
+
+## Checksum
+
+`checksum` is the low 32 bits of XXH64 (seed 0) over every byte after the
+checksum field, from `NT_PACK_CHECKSUM_START` to the end of the file: `version`,
+`asset_count`, the manifest and the payloads. The builder writes it; the runtime
+verifies it on the first parse and on every reread of an evicted pack.
+
+It detects accidental damage: a truncated or altered download, a damaged cache
+entry, a file of the wrong length. It is not authentication. A complete pack
+from another build passes it; matching packs to code is the deployment's job.
 
 ## Version policy
 
 No backwards compatibility. Runtime asserts `version == NT_PACK_VERSION`. Old packs must be rebuilt when format changes. This is intentional: the engine is in active development, and maintaining backwards compat for a format that changes frequently adds complexity without benefit. Builder and runtime always agree on version.
+
+`magic`, `checksum` and the checksum definition are the same in every version
+from 5 on. The runtime verifies the checksum before it reads `version`, so an
+intact pack of another version asserts on its version, and a damaged pack is
+rejected before the parser asserts anything.
 
 ## Custom per-asset data
 
@@ -68,21 +87,31 @@ the same hash in the builder and at runtime.
 
 ## Runtime parsing
 
-All asset byte ranges and ownership links are checked before any slots are
-reserved or records modified. Parsing requires a file mount; virtual packs
-accept registrations only. Invalid ranges, zero resource IDs or malformed
-owner links reject the pack through the existing recoverable parse error; a
-corrected pack can load into the same mount. Manifest types outside the defined
-`NT_ASSET_MESH..NT_ASSET_LAST` range also reject the pack. Every non-FONT file
-type requires an activator configured before the first mount; missing one asserts
-before reserving records or retaining bytes. Capacity exhaustion asserts.
+Parsing requires a file mount; virtual packs accept registrations only. The
+bytes are rejected in two cases, both with `NT_ERR_INVALID_ARG` before any
+record is reserved or any byte retained:
+
+- the bytes are not a pack: shorter than the header, or a wrong magic;
+- the checksum does not match.
+
+A rejected mount stays unparsed: `nt_resource_parse_pack` accepts corrected
+bytes on it, while a resource-managed load ends in `NT_PACK_STATE_FAILED`.
+
+Once the checksum matches, the pack is builder output and every violation
+asserts: a `version` other than `NT_PACK_VERSION`, a manifest that does not fit
+the file, an asset type outside
+`NT_ASSET_MESH..NT_ASSET_LAST`, a byte range outside the payload region, a zero
+resource ID or a malformed owner link. Every non-FONT file type requires an
+activator configured before the first mount; a missing one asserts. Capacity
+exhaustion asserts.
 
 Each mount accepts one successful parse, including an empty pack. A later parse
 returns `NT_ERR_INVALID_ARG` even after blob eviction: eviction preserves the
 registered assets and original blob size. Resource-managed I/O restores
 evicted bytes without parsing the manifest again. The URL/path must return
 identical bytes for the mount's lifetime: reload asserts that the size and the
-`checksum` match the first parse, and does not re-read the manifest. Unmount and
+checksum match the first parse. The checksum covers the manifest, so the retained
+records still describe the new bytes. Unmount and
 mount again to replace the pack. A direct parse of an unparsed pack asserts while
 resource-managed I/O loads it; a successful direct parse makes the bytes
 caller-owned, so eviction and unmount never free them.
@@ -131,8 +160,4 @@ that range for the call. Payload ownership is defined in
 
 ## Debugging
 
-Builder includes the `nt_builder_dump_pack(pack_path)` utility that prints pack contents to console. No external tool needed.
-
-## Future: partial loading
-
-Flat layout allows HTTP Range requests: load first `header_size` bytes to get manifest, then load individual assets by offset/size on demand.
+Builder includes the `nt_builder_dump_pack(pack_path)` utility that prints pack contents to console. No external tool needed. It refuses a file whose checksum does not match: nothing else bounds the manifest.

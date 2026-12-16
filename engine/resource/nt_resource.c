@@ -18,7 +18,6 @@
 #include "log/nt_log.h"
 #include "nt_atlas_format.h"
 #include "nt_blob_format.h"
-#include "nt_crc32.h"
 #include "nt_mesh_format.h"
 #include "nt_pack_format.h"
 #include "nt_shader_format.h"
@@ -62,7 +61,6 @@ static struct {
     bool initialized;
 #if NT_RESOURCE_TIMING_ENABLED
     float parse_ms;
-    float crc_ms;
     float activate_ms;
     float step_ms;
 #endif
@@ -73,14 +71,6 @@ static struct {
 float nt_resource_get_last_parse_ms(void) {
 #if NT_RESOURCE_TIMING_ENABLED
     return s_resource.parse_ms;
-#else
-    return 0.0F;
-#endif
-}
-
-float nt_resource_get_last_crc_ms(void) {
-#if NT_RESOURCE_TIMING_ENABLED
-    return s_resource.crc_ms;
 #else
     return 0.0F;
 #endif
@@ -495,7 +485,9 @@ static uint32_t resource_io_issue(const char *path, uint8_t io_type) {
     return 0;
 }
 
-static nt_result_t pack_parse(nt_hash32_t pack_id, const uint8_t *blob, uint32_t blob_size);
+static nt_result_t pack_parse(uint16_t pack_idx, const uint8_t *blob, uint32_t blob_size);
+
+static uint32_t pack_checksum(const uint8_t *blob, uint32_t blob_size) { return (uint32_t)nt_hash64(blob + NT_PACK_CHECKSUM_START, blob_size - NT_PACK_CHECKSUM_START).value; }
 
 /* ---- Load failure / retry handler ---- */
 
@@ -664,22 +656,15 @@ void nt_resource_step(void) {
                 /* The retained size identifies parsed packs, including empty manifests. */
                 if (pack->blob_size != 0) {
                     /* Retained records require identical bytes; content replacement needs a remount. */
-                    NT_ASSERT(loaded_size == pack->blob_size);
                     pack->blob = loaded_blob;
-                    const NtPackHeader *h = (const NtPackHeader *)loaded_blob;
-                    NT_ASSERT(h->checksum == pack->checksum && h->header_size <= loaded_size && nt_crc32(loaded_blob + h->header_size, loaded_size - h->header_size) == pack->checksum &&
-                              "re-downloaded pack bytes differ -- remount to replace content");
+                    NT_ASSERT(loaded_size == pack->blob_size && pack_checksum(loaded_blob, loaded_size) == pack->checksum && "re-downloaded pack bytes differ -- remount to replace content");
                     pack->pack_state = NT_PACK_STATE_READY;
                     s_resource.needs_resolve = true;
                 } else {
                     /* First load: full parse */
-                    nt_result_t res = pack_parse((nt_hash32_t){pack->pack_id}, loaded_blob, loaded_size);
-                    if (res == NT_OK) {
-                        pack->pack_state = NT_PACK_STATE_READY;
-                    } else {
+                    if (pack_parse(pi, loaded_blob, loaded_size) != NT_OK) {
                         free(loaded_blob);
                         pack->pack_state = NT_PACK_STATE_FAILED;
-                        NT_LOG_ERROR("pack 0x%08X parse failed", pack->pack_id);
                     }
                 }
             } else if (io_failed) {
@@ -914,134 +899,62 @@ nt_result_t nt_resource_set_priority(nt_hash32_t pack_id, int16_t new_priority) 
 /* ---- Pack parsing ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static nt_result_t pack_parse(nt_hash32_t pack_id, const uint8_t *blob, uint32_t blob_size) {
+static nt_result_t pack_parse(uint16_t pack_idx, const uint8_t *blob, uint32_t blob_size) {
 #if NT_RESOURCE_TIMING_ENABLED
     double parse_start = nt_time_now();
-    float crc_ms = 0.0F;
 #endif
     nt_result_t result = NT_ERR_INVALID_ARG;
-    if (!s_resource.initialized) {
-        goto parse_done;
-    }
+    NtPackMeta *pack = &s_resource.packs[pack_idx];
+    NT_ASSERT(pack->pack_type == NT_PACK_FILE);
 
-    int16_t pack_idx = find_pack(pack_id.value);
-    if (pack_idx < 0) {
-        NT_LOG_ERROR("parse_pack not mounted");
-        goto parse_done;
-    }
-
-    if (s_resource.packs[pack_idx].blob_size != 0) {
-        NT_LOG_ERROR("pack already parsed");
-        goto parse_done;
-    }
-
-    NT_ASSERT(s_resource.packs[pack_idx].pack_type == NT_PACK_FILE);
-
-    /* Validate blob size */
-    if (blob_size < sizeof(NtPackHeader)) {
-        NT_LOG_ERROR("blob too small");
-        goto parse_done;
-    }
-
+    /* Not a pack, or damaged bytes: the only recoverable rejections, taken before any state changes. */
     const NtPackHeader *h = (const NtPackHeader *)blob;
-
-    /* Validate magic */
-    if (h->magic != NT_PACK_MAGIC) {
-        NT_LOG_ERROR("bad magic");
+    if (blob_size < sizeof(NtPackHeader) || h->magic != NT_PACK_MAGIC) {
+        NT_LOG_ERROR("pack 0x%08X: not a pack", pack->pack_id);
+        goto parse_done;
+    }
+    if (pack_checksum(blob, blob_size) != h->checksum) {
+        NT_LOG_ERROR("pack 0x%08X: checksum mismatch", pack->pack_id);
         goto parse_done;
     }
 
-    /* Validate version -- no backwards compat, packs must match exactly */
+    /* The checksum matched, so the bytes are builder output: a wrong version is a stale pack, a bad manifest a builder bug. */
     NT_ASSERT(h->version == NT_PACK_VERSION && "pack version mismatch -- rebuild packs");
-
-    /* Validate header_size */
-    if (h->header_size > blob_size) {
-        NT_LOG_ERROR("header_size exceeds blob");
-        goto parse_done;
-    }
-
-    /* Validate total_size */
-    if (h->total_size != blob_size) {
-        NT_LOG_ERROR("total_size mismatch");
-        goto parse_done;
-    }
-
-    /* Validate asset entries fit in header region */
-    uint32_t entries_end = (uint32_t)sizeof(NtPackHeader) + ((uint32_t)h->asset_count * (uint32_t)sizeof(NtAssetEntry));
-    if (entries_end > h->header_size) {
-        NT_LOG_ERROR("entries overflow header region");
-        goto parse_done;
-    }
-
-    /* Validate CRC32 */
-    uint32_t data_size = blob_size - h->header_size;
-#if NT_RESOURCE_TIMING_ENABLED
-    double crc_start = nt_time_now();
-#endif
-    uint32_t computed = nt_crc32(blob + h->header_size, data_size);
-#if NT_RESOURCE_TIMING_ENABLED
-    crc_ms = (float)((nt_time_now() - crc_start) * 1000.0);
-#endif
-    if (computed != h->checksum) {
-        NT_LOG_ERROR("CRC32 mismatch");
-        goto parse_done;
-    }
-
-    /* Parse asset entries */
     const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
-
-    /* Reject the whole pack before reserving any slots. */
-    for (uint32_t i = 0; i < h->asset_count; i++) {
-        const NtAssetEntry *entry = &entries[i];
-        if (entry->asset_type < NT_ASSET_MESH || entry->asset_type > NT_ASSET_LAST) {
-            NT_LOG_ERROR("unsupported asset type");
-            goto parse_done;
-        }
-        if (entry->offset < h->header_size || entry->size > blob_size || entry->offset > blob_size - entry->size) {
-            NT_LOG_ERROR("entry data outside data region");
-            goto parse_done;
-        }
-        if (entry->resource_id == 0 || entry->owner_entry > i) {
-            NT_LOG_ERROR("invalid asset identity or owner");
-            goto parse_done;
-        }
-        const NtAssetEntry *owner = &entries[entry->owner_entry];
-        if (owner->owner_entry != entry->owner_entry || owner->asset_type != entry->asset_type || owner->offset != entry->offset || owner->size != entry->size) {
-            NT_LOG_ERROR("invalid alias owner");
-            goto parse_done;
-        }
-        NT_ASSERT(entry->asset_type == NT_ASSET_FONT || s_resource.types[entry->asset_type].desc.activate != NULL);
-    }
-
+    uint32_t data_start = (uint32_t)sizeof(NtPackHeader) + ((uint32_t)h->asset_count * (uint32_t)sizeof(NtAssetEntry));
+    NT_ASSERT(data_start <= blob_size && "manifest outside pack");
     NT_ASSERT(h->asset_count <= s_resource.free_asset_count);
     uint32_t old_top = s_resource.free_asset_count;
     s_resource.free_asset_count -= h->asset_count;
     /* The reserved suffix maps manifest ordinals until parsing ends; no callbacks run here. */
     for (uint32_t i = 0; i < h->asset_count; i++) {
+        const NtAssetEntry *entry = &entries[i];
+        NT_ASSERT(entry->asset_type >= NT_ASSET_MESH && entry->asset_type <= NT_ASSET_LAST && "unsupported asset type");
+        NT_ASSERT(entry->offset >= data_start && entry->size <= blob_size && entry->offset <= blob_size - entry->size && "entry data outside pack");
+        NT_ASSERT(entry->resource_id != 0 && entry->owner_entry <= i && "invalid asset identity or owner");
+        const NtAssetEntry *owner = &entries[entry->owner_entry];
+        NT_ASSERT(owner->owner_entry == entry->owner_entry && owner->asset_type == entry->asset_type && owner->offset == entry->offset && owner->size == entry->size && "invalid alias owner");
+        NT_ASSERT(entry->asset_type == NT_ASSET_FONT || s_resource.types[entry->asset_type].desc.activate != NULL);
         uint16_t idx = s_resource.free_assets[old_top - 1U - i];
         if (idx >= s_resource.asset_hwm) {
             s_resource.asset_hwm = (uint32_t)idx + 1;
         }
-        const NtAssetEntry *entry = &entries[i];
         NtAssetMeta *meta = &s_resource.assets[idx];
         *meta = (NtAssetMeta){
             .resource_id = entry->resource_id,
             .asset_type = entry->asset_type,
             .owner_asset = s_resource.free_assets[old_top - 1U - entry->owner_entry],
-            .pack_index = (uint16_t)pack_idx,
+            .pack_index = pack_idx,
             .offset = entry->offset,
             .size = entry->size,
             .state = NT_ASSET_STATE_REGISTERED,
         };
     }
 
-    NtPackMeta *pack = &s_resource.packs[pack_idx];
     pack->blob = blob;
     pack->blob_size = blob_size;
     pack->checksum = h->checksum;
-    if (pack->pack_state != NT_PACK_STATE_READY) {
-        pack->pack_state = NT_PACK_STATE_READY;
-    }
+    pack->pack_state = NT_PACK_STATE_READY;
 
     s_resource.needs_resolve = true;
 
@@ -1049,23 +962,23 @@ static nt_result_t pack_parse(nt_hash32_t pack_id, const uint8_t *blob, uint32_t
 parse_done:
 #if NT_RESOURCE_TIMING_ENABLED
     s_resource.parse_ms = (float)((nt_time_now() - parse_start) * 1000.0);
-    s_resource.crc_ms = crc_ms;
 #endif
     return result;
 }
 
 /* Public bytes are caller-owned: no resource I/O may own the pack, and evict/unmount never free them. */
 nt_result_t nt_resource_parse_pack(nt_hash32_t pack_id, const uint8_t *blob, uint32_t blob_size) {
-    int16_t idx = -1;
-    if (s_resource.initialized) {
-        idx = find_pack(pack_id.value);
+    const int16_t idx = s_resource.initialized ? find_pack(pack_id.value) : (int16_t)-1;
+    /* A parsed pack is a plain rejection, even while its reread is in flight. */
+    if (idx < 0 || s_resource.packs[idx].blob_size != 0) {
+        NT_LOG_ERROR("parse_pack: pack 0x%08X is not mounted or is already parsed", pack_id.value);
+        return NT_ERR_INVALID_ARG;
     }
-    /* A parsed pack returns NT_ERR_INVALID_ARG below, even while a reread is in flight. */
-    NT_ASSERT((idx < 0 || s_resource.packs[idx].blob_size != 0 || (s_resource.packs[idx].io_request_id == 0 && s_resource.packs[idx].retry_time_ms == 0)) &&
-              "parse_pack while resource I/O loads the pack");
-    const nt_result_t result = pack_parse(pack_id, blob, blob_size);
+    NtPackMeta *pack = &s_resource.packs[idx];
+    NT_ASSERT(pack->io_request_id == 0 && pack->retry_time_ms == 0 && "parse_pack while resource I/O loads the pack");
+    const nt_result_t result = pack_parse((uint16_t)idx, blob, blob_size);
     if (result == NT_OK) {
-        s_resource.packs[idx].io_type = NT_IO_NONE;
+        pack->io_type = NT_IO_NONE;
     }
     return result;
 }
@@ -1543,19 +1456,14 @@ void nt_resource_dump_pack(nt_hash32_t pack_id) {
     NtPackMeta *pack = &s_resource.packs[idx];
     NT_LOG_INFO("  Pack 0x%08X  prio=%d  state=%d  blob=%s (%u bytes)", pack->pack_id, (int)pack->priority, (int)pack->pack_state, pack->blob ? "yes" : "no", pack->blob_size);
 
-    if (!pack->blob || pack->blob_size < sizeof(NtPackHeader)) {
+    if (!pack->blob) {
         NT_LOG_INFO("  (no blob data to dump)");
         return;
     }
 
     const NtPackHeader *h = (const NtPackHeader *)pack->blob;
     const NtAssetEntry *entries = (const NtAssetEntry *)(pack->blob + sizeof(NtPackHeader));
-    uint32_t max_entries = (h->header_size - (uint32_t)sizeof(NtPackHeader)) / (uint32_t)sizeof(NtAssetEntry);
-    if (h->asset_count < max_entries) {
-        max_entries = h->asset_count;
-    }
-
-    for (uint32_t i = 0; i < max_entries; i++) {
+    for (uint32_t i = 0; i < h->asset_count; i++) {
         const char *tname = "???";
         switch (entries[i].asset_type) {
         case NT_ASSET_MESH:

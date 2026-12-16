@@ -49,7 +49,7 @@ ON measures Clay finalization, tree building and the main walk; a separate
 inspector walk does not replace the main result. Main-walk early-outs reset
 only the walk result.
 
-Resource timing OFF removes parse/CRC/activation/step results and extra clocks;
+Resource timing OFF removes parse/activation/step results and extra clocks;
 its getters return zero. Budget, retry and eviction still read operational time.
 Resident pack bytes are queried from existing state even with timing OFF. See
 [resource measurements](../assets/resource.md#optional-measurements-and-resident-bytes)

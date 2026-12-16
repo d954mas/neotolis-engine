@@ -75,7 +75,7 @@ typedef struct {
     bool evict_bytes;    /* release after activation and resolve, including future rereads */
     const uint8_t *blob; /* loaded pack data */
     uint32_t blob_size;  /* size of loaded blob */
-    uint32_t checksum;   /* pack CRC32 from the first parse; a re-download must match it */
+    uint32_t checksum;   /* pack checksum from the first parse; a re-download must match it */
     /* Loading progress */
     uint32_t bytes_received;
     uint32_t bytes_total;

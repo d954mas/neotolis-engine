@@ -4,7 +4,6 @@
 #include "nt_atlas_format.h"
 #include "nt_basisu_encoder.h"
 #include "nt_blob_format.h"
-#include "nt_crc32.h"
 #include "nt_shader_format.h"
 #include "tinycthread.h"
 #include "time/nt_time.h"
@@ -957,8 +956,7 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
     // #endregion
 
     // #region Pack output
-    uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + (ctx->entry_count * sizeof(NtAssetEntry)));
-    uint32_t header_size = (raw_header + (NT_PACK_DATA_ALIGN - 1U)) & ~(NT_PACK_DATA_ALIGN - 1U);
+    uint32_t data_start = (uint32_t)(sizeof(NtPackHeader) + (ctx->entry_count * sizeof(NtAssetEntry)));
 
     /* Compute gzip sizes BEFORE shifting offsets (entries still data_buf-relative) */
 #if NT_LOG_MIN_LEVEL == 0
@@ -995,22 +993,19 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
 #endif
 
     /* entry->offset is relative to data_buf start (set in register_asset).
-     * Shift to absolute file offset by adding header_size. */
+     * Shift to absolute file offset by adding data_start. */
     for (uint32_t i = 0; i < ctx->entry_count; i++) {
-        ctx->entries[i].offset += header_size;
+        ctx->entries[i].offset += data_start;
     }
 
-    uint32_t total_size = header_size + ctx->data_size;
-    uint32_t checksum = nt_crc32(ctx->data_buf, ctx->data_size);
-
-    NtPackHeader header;
-    memset(&header, 0, sizeof(header));
-    header.magic = NT_PACK_MAGIC;
-    header.version = NT_PACK_VERSION;
-    header.asset_count = (uint16_t)ctx->entry_count;
-    header.header_size = header_size;
-    header.total_size = total_size;
-    header.checksum = checksum;
+    _Static_assert(NT_BUILD_MAX_ASSETS <= UINT16_MAX, "asset_count and owner_entry are uint16");
+    NtPackHeader header = {.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = (uint16_t)ctx->entry_count};
+    nt_hash64_state_t checksum;
+    nt_hash64_init(&checksum);
+    nt_hash64_update(&checksum, (const uint8_t *)&header + NT_PACK_CHECKSUM_START, (uint32_t)sizeof(header) - NT_PACK_CHECKSUM_START);
+    nt_hash64_update(&checksum, ctx->entries, (uint32_t)(ctx->entry_count * sizeof(NtAssetEntry)));
+    nt_hash64_update(&checksum, ctx->data_buf, ctx->data_size);
+    header.checksum = (uint32_t)nt_hash64_finish(&checksum).value;
 
 #if NT_LOG_MIN_LEVEL == 0
     double t_write_start = nt_time_now();
@@ -1028,11 +1023,6 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
     write_ok = write_ok && (fwrite(&header, sizeof(header), 1, file) == 1);
     if (write_ok && ctx->entry_count > 0) {
         write_ok = write_ok && (fwrite(ctx->entries, ctx->entry_count * sizeof(NtAssetEntry), 1, file) == 1);
-    }
-    uint32_t header_padding = header_size - raw_header;
-    if (write_ok && header_padding > 0) {
-        uint8_t zeros[8] = {0};
-        write_ok = write_ok && (fwrite(zeros, header_padding, 1, file) == 1);
     }
     if (write_ok && ctx->data_size > 0) {
         write_ok = write_ok && (fwrite(ctx->data_buf, ctx->data_size, 1, file) == 1);
@@ -1207,7 +1197,7 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
     } else {
         NT_LOG_INFO("  Timing: encode %.1fs | write %.1fs | total %.1fs (gzip skipped)", encode_secs, write_secs, total_secs);
     }
-    NT_LOG_INFO("  CRC32:  0x%08X", checksum);
+    NT_LOG_INFO("  Checksum: 0x%08X", header.checksum);
 #endif
 
     free(results);
