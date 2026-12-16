@@ -656,8 +656,8 @@ void nt_resource_step(void) {
                 /* The retained size identifies parsed packs, including empty manifests. */
                 if (pack->blob_size != 0) {
                     /* Retained records require identical bytes; content replacement needs a remount. */
-                    NT_ASSERT(loaded_size == pack->blob_size && pack_checksum(loaded_blob, loaded_size) == pack->checksum && "re-downloaded pack bytes differ -- remount to replace content");
                     pack->blob = loaded_blob;
+                    NT_ASSERT(loaded_size == pack->blob_size && pack_checksum(loaded_blob, loaded_size) == pack->checksum && "re-downloaded pack bytes differ -- remount to replace content");
                     pack->pack_state = NT_PACK_STATE_READY;
                     s_resource.needs_resolve = true;
                 } else {
