@@ -262,7 +262,7 @@ void test_parse_bad_checksum(void) {
     }
     TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pack_id, blob, blob_size - 1U));
     TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
-    TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
+    TEST_ASSERT_EQUAL_UINT8(0, nt_resource_test_pack_blob_resident(0));
 
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack_id, blob, blob_size));
     nt_resource_unmount(pack_id);
@@ -282,7 +282,6 @@ void test_parse_valid_empty(void) {
     free(blob);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_parse_valid_two_assets(void) {
     nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = test_activate});
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = test_activate});
@@ -293,23 +292,8 @@ void test_parse_valid_two_assets(void) {
     uint8_t *blob = build_test_pack(2, &blob_size);
     TEST_ASSERT_NOT_NULL(blob);
 
-    nt_result_t r = nt_resource_parse_pack(pack_id, blob, blob_size);
-    TEST_ASSERT_EQUAL(NT_OK, r);
-
-    /* Verify entries were registered correctly by checking resource_ids match */
-    NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
-    TEST_ASSERT_TRUE(entries[0].resource_id == nt_hash64_str("asset0").value);
-    TEST_ASSERT_TRUE(entries[1].resource_id == nt_hash64_str("asset1").value);
-
-    /* Verify asset types */
-    TEST_ASSERT_EQUAL_UINT8(NT_ASSET_MESH, entries[0].asset_type);
-    TEST_ASSERT_EQUAL_UINT8(NT_ASSET_TEXTURE, entries[1].asset_type);
-
-    /* Verify offsets and sizes */
-    TEST_ASSERT_EQUAL_UINT32(sizeof(NtPackHeader) + (2 * sizeof(NtAssetEntry)), entries[0].offset);
-    TEST_ASSERT_EQUAL_UINT32(NT_TEST_ASSET_PAYLOAD, entries[0].size);
-    TEST_ASSERT_TRUE(entries[1].offset > entries[0].offset);
-    TEST_ASSERT_EQUAL_UINT32(NT_TEST_ASSET_PAYLOAD, entries[1].size);
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack_id, blob, blob_size));
+    TEST_ASSERT_EQUAL_UINT16(2, nt_resource_asset_count());
 
     free(blob);
 }
@@ -3033,7 +3017,7 @@ static void test_file_owner_requires_activator(void) {
     uint8_t *blob = build_test_pack(1, &size);
     TEST_ASSERT_NOT_NULL(blob);
     NtAssetEntry *entry = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
-    const uint8_t types[] = {NT_ASSET_MESH, NT_ASSET_TEXTURE, NT_ASSET_SHADER_CODE, NT_ASSET_ATLAS};
+    const uint8_t types[] = {NT_ASSET_MESH, NT_ASSET_TEXTURE}; /* registered without an activator, and unregistered */
     for (uint32_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
         nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){0});
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));

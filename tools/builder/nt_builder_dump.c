@@ -594,6 +594,13 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
         return NT_BUILD_ERR_FORMAT;
     }
 
+#if NT_LOG_MIN_LEVEL == 0
+    /* Printed before any rejection, so a damaged file names itself. */
+    uint32_t computed_checksum = (uint32_t)nt_hash64(buffer + NT_PACK_CHECKSUM_START, file_size - NT_PACK_CHECKSUM_START).value;
+    NT_LOG_INFO("Pack: %s (v%u, %u assets)", pack_path, header->version, header->asset_count);
+    NT_LOG_INFO("Checksum: 0x%08X %s", header->checksum, (computed_checksum == header->checksum) ? "OK" : "MISMATCH");
+#endif
+
     /* Validate version -- no backwards compat */
     if (header->version != NT_PACK_VERSION) {
         NT_LOG_ERROR("Version mismatch %u (expected %u) -- rebuild packs", header->version, NT_PACK_VERSION);
@@ -602,11 +609,6 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
     }
 
 #if NT_LOG_MIN_LEVEL == 0
-    uint32_t computed_checksum = (uint32_t)nt_hash64(buffer + NT_PACK_CHECKSUM_START, file_size - NT_PACK_CHECKSUM_START).value;
-    const char *checksum_status = (computed_checksum == header->checksum) ? "OK" : "MISMATCH";
-
-#endif
-
     /* Parse entries */
     uint32_t max_entries = (file_size - (uint32_t)sizeof(NtPackHeader)) / (uint32_t)sizeof(NtAssetEntry);
     uint32_t count = header->asset_count;
@@ -616,22 +618,7 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
     }
 
     const NtAssetEntry *entries = (const NtAssetEntry *)(buffer + sizeof(NtPackHeader));
-    for (uint32_t i = 0; i < count; i++) {
-        const NtAssetEntry *entry = &entries[i];
-        if (entry->resource_id == 0 || entry->owner_entry > i) {
-            NT_LOG_ERROR("invalid asset identity or owner");
-            free(buffer);
-            return NT_BUILD_ERR_FORMAT;
-        }
-        const NtAssetEntry *owner = &entries[entry->owner_entry];
-        if (owner->owner_entry != entry->owner_entry || owner->asset_type != entry->asset_type || owner->offset != entry->offset || owner->size != entry->size) {
-            NT_LOG_ERROR("invalid alias owner");
-            free(buffer);
-            return NT_BUILD_ERR_FORMAT;
-        }
-    }
 
-#if NT_LOG_MIN_LEVEL == 0
     /* Parse .h file for name resolution */
     NameEntry *name_entries = (NameEntry *)calloc(MAX_NAME_ENTRIES, sizeof(NameEntry));
     uint32_t name_count = 0;
@@ -651,9 +638,6 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
     mz_ulong compress_bound = mz_compressBound((mz_ulong)max_asset_size);
     uint8_t *compress_buf = (uint8_t *)malloc((size_t)compress_bound);
 
-    /* Print pack header */
-    NT_LOG_INFO("Pack: %s (v%u, %u assets)", pack_path, header->version, header->asset_count);
-    NT_LOG_INFO("Checksum: 0x%08X %s", header->checksum, checksum_status);
     NT_LOG_INFO("");
     NT_LOG_INFO("  %-3s %-40s %-10s %-28s %s", "#", "Name", "Type", "Size", "Note");
     NT_LOG_INFO("  %-3s %-40s %-10s %-28s %s", "-", "----", "----", "----", "----");

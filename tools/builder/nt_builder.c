@@ -998,6 +998,7 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
         ctx->entries[i].offset += data_start;
     }
 
+    _Static_assert(NT_BUILD_MAX_ASSETS <= UINT16_MAX, "asset_count and owner_entry are uint16");
     NtPackHeader header = {.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = (uint16_t)ctx->entry_count};
     nt_hash64_state_t checksum;
     nt_hash64_init(&checksum);

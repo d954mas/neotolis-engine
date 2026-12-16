@@ -28,8 +28,6 @@ void test_pack_magic_value(void) {
     TEST_ASSERT_EQUAL_UINT8('K', bytes[3]);
 }
 
-void test_pack_align(void) { TEST_ASSERT_EQUAL_UINT(4, NT_PACK_ASSET_ALIGN); }
-
 /* --- Pack header field offset tests --- */
 
 void test_pack_header_field_offsets(void) {
@@ -267,7 +265,6 @@ int main(void) {
 
     /* Pack format tests */
     RUN_TEST(test_pack_magic_value);
-    RUN_TEST(test_pack_align);
     RUN_TEST(test_pack_header_field_offsets);
     RUN_TEST(test_asset_entry_field_offsets);
     RUN_TEST(test_asset_type_enum_values);

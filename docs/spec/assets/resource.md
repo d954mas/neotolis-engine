@@ -32,7 +32,7 @@ Activation and any parses performed by a step are
 nested in step. Do not add nested durations. Step excludes network waiting and
 separately executing Web callbacks; activation does not measure GPU completion.
 
-OFF removes the four diagnostic result fields and additional clock reads,
+OFF removes the three diagnostic result fields and additional clock reads,
 including the activation duration used by the INFO log; timing getters return
 zero. Budget and retry clocks retain their operational purpose.
 There is no measurement history, per-asset timer or diagnostic allocation.

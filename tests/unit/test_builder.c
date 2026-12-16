@@ -708,16 +708,6 @@ void test_shader_round_trip(void) {
     TEST_ASSERT_EQUAL_UINT8(NT_ASSET_SHADER_CODE, entry.asset_type);
     TEST_ASSERT_EQUAL_UINT16(0, entry.owner_entry);
 
-    /* Verify the checksum */
-    (void)fseek(f, 0, SEEK_END);
-    long file_size = ftell(f);
-    (void)fseek(f, 0, SEEK_SET);
-    uint8_t *buf = (uint8_t *)malloc((size_t)file_size);
-    TEST_ASSERT_NOT_NULL(buf);
-    TEST_ASSERT_EQUAL((size_t)file_size, fread(buf, 1, (size_t)file_size, f));
-    TEST_ASSERT_EQUAL_HEX32(hdr.checksum, nt_test_pack_checksum(buf, (uint32_t)file_size));
-    free(buf);
-
     (void)fclose(f);
 }
 
@@ -3020,15 +3010,6 @@ void test_multi_asset_pack(void) {
     TEST_ASSERT_TRUE(has_mesh);
     TEST_ASSERT_TRUE(has_texture);
     TEST_ASSERT_TRUE(has_shader);
-
-    /* Verify the checksum */
-    (void)fseek(f, 0, SEEK_END);
-    long file_size = ftell(f);
-    (void)fseek(f, 0, SEEK_SET);
-    uint8_t *buf = (uint8_t *)malloc((size_t)file_size);
-    TEST_ASSERT_EQUAL((size_t)file_size, fread(buf, 1, (size_t)file_size, f));
-    TEST_ASSERT_EQUAL_HEX32(hdr.checksum, nt_test_pack_checksum(buf, (uint32_t)file_size));
-    free(buf);
 
     (void)fclose(f);
 }

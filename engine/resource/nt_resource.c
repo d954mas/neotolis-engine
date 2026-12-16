@@ -662,13 +662,9 @@ void nt_resource_step(void) {
                     s_resource.needs_resolve = true;
                 } else {
                     /* First load: full parse */
-                    nt_result_t res = pack_parse((nt_hash32_t){pack->pack_id}, loaded_blob, loaded_size);
-                    if (res == NT_OK) {
-                        pack->pack_state = NT_PACK_STATE_READY;
-                    } else {
+                    if (pack_parse((nt_hash32_t){pack->pack_id}, loaded_blob, loaded_size) != NT_OK) {
                         free(loaded_blob);
                         pack->pack_state = NT_PACK_STATE_FAILED;
-                        NT_LOG_ERROR("pack 0x%08X parse failed", pack->pack_id);
                     }
                 }
             } else if (io_failed) {
@@ -925,14 +921,14 @@ static nt_result_t pack_parse(nt_hash32_t pack_id, const uint8_t *blob, uint32_t
 
     NT_ASSERT(s_resource.packs[pack_idx].pack_type == NT_PACK_FILE);
 
-    /* Not a pack, or damaged bytes: the only recoverable rejections. */
+    /* Not a pack, or damaged bytes: rejected before any state changes. */
     const NtPackHeader *h = (const NtPackHeader *)blob;
     if (blob_size < sizeof(NtPackHeader) || h->magic != NT_PACK_MAGIC) {
-        NT_LOG_ERROR("not a pack");
+        NT_LOG_ERROR("pack 0x%08X: not a pack", pack_id.value);
         goto parse_done;
     }
     if (pack_checksum(blob, blob_size) != h->checksum) {
-        NT_LOG_ERROR("pack checksum mismatch");
+        NT_LOG_ERROR("pack 0x%08X: checksum mismatch", pack_id.value);
         goto parse_done;
     }
 
@@ -973,9 +969,7 @@ static nt_result_t pack_parse(nt_hash32_t pack_id, const uint8_t *blob, uint32_t
     pack->blob = blob;
     pack->blob_size = blob_size;
     pack->checksum = h->checksum;
-    if (pack->pack_state != NT_PACK_STATE_READY) {
-        pack->pack_state = NT_PACK_STATE_READY;
-    }
+    pack->pack_state = NT_PACK_STATE_READY;
 
     s_resource.needs_resolve = true;
 
@@ -1476,7 +1470,7 @@ void nt_resource_dump_pack(nt_hash32_t pack_id) {
     NtPackMeta *pack = &s_resource.packs[idx];
     NT_LOG_INFO("  Pack 0x%08X  prio=%d  state=%d  blob=%s (%u bytes)", pack->pack_id, (int)pack->priority, (int)pack->pack_state, pack->blob ? "yes" : "no", pack->blob_size);
 
-    if (!pack->blob || pack->blob_size < sizeof(NtPackHeader)) {
+    if (!pack->blob) {
         NT_LOG_INFO("  (no blob data to dump)");
         return;
     }

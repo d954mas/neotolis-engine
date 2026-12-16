@@ -47,7 +47,7 @@ Custom flat binary format instead of ZIP. Rationale:
 Payloads begin at byte `12 + 20 × asset_count`, directly after the manifest.
 Assets are aligned to 4 bytes (NT_PACK_ASSET_ALIGN); the header and entry sizes
 are multiples of 4, so the data start needs no padding. Entries are read through
-the packed type: `resource_id` is only 4-byte aligned. The file stores no sizes:
+the packed type: `resource_id` is only 4-byte aligned. The header stores no sizes:
 the loader knows the byte length and the data start follows from `asset_count`.
 
 Every entry stores its own file-relative `offset` and `size`, including aliases.
@@ -73,8 +73,7 @@ No backwards compatibility. Runtime asserts `version == NT_PACK_VERSION`. Old pa
 `magic`, `checksum` and the checksum definition are the same in every version
 from 5 on. The runtime verifies the checksum before it reads `version`, so an
 intact pack of another version asserts on its version, and a damaged pack is
-rejected before the parser asserts anything. A pack older than version 5 fails
-the checksum instead.
+rejected before the parser asserts anything.
 
 ## Custom per-asset data
 
@@ -85,9 +84,9 @@ the same hash in the builder and at runtime.
 
 ## Runtime parsing
 
-Parsing requires a file mount; virtual packs accept registrations only. Two
-rejections are recoverable. Both return `NT_ERR_INVALID_ARG` before any record
-is reserved or any byte retained:
+Parsing requires a file mount; virtual packs accept registrations only. The
+bytes are rejected in two cases, both with `NT_ERR_INVALID_ARG` before any
+record is reserved or any byte retained:
 
 - the bytes are not a pack: shorter than the header, or a wrong magic;
 - the checksum does not match.
