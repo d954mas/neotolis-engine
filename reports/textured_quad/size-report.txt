@@ -1,11 +1,11 @@
 # Size Report: textured_quad (wasm-analysis-paired)
-# Commit: ee23884
+# Commit: 04ad06b
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 219 B
+Type                 225 B
 Import               633 B
 Function             130 B
 Table                  5 B
@@ -13,17 +13,17 @@ Memory                 7 B
 Global                 8 B
 Export                35 B
 Elem                  62 B
-Code               94746 B
-Data                9228 B
-Custom              4874 B
+Code               95300 B
+Data                7972 B
+Custom              4863 B
 ---------------- ----------
-TOTAL             109947 B
+TOTAL             109240 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-34555 B   frame
+34246 B   frame
  7168 B   main
  4245 B   nt_gfx_activate_mesh
  4245 B   nt_window_web_on_input
@@ -31,11 +31,11 @@ TOTAL             109947 B
  3572 B   nt_http_request_ex
  3002 B   fmt_fp
  2422 B   printf_core
+ 2079 B   nt_hash64
  1773 B   __rem_pio2f
  1274 B   nt_gfx_frame_create_buffers
  1099 B   nt_hash32_str
  1088 B   apply_buttons_mask
- 1054 B   nt_hash64_str
   950 B   nt_resource_unmount
   927 B   destroy_buffer
   920 B   nt_resource_invalidate
@@ -55,7 +55,7 @@ TOTAL             109947 B
   451 B   nt_gfx_activate_shader
 
 Total functions: 128
-Total code size: 94541 B
+Total code size: 95096 B
 
 ## Built Engine Archives
 
@@ -104,7 +104,7 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          213414 B
+libnt_resource.a          212218 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3992 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2660278 B
+TOTAL (archives)         2659082 B
 
 ## Data Segments Summary
 
-Segments: 26
-Total data size: 9050 B
+Segments: 25
+Total data size: 7801 B

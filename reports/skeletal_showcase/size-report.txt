@@ -1,5 +1,5 @@
 # Size Report: skeletal_showcase (wasm-analysis-paired)
-# Commit: ee23884
+# Commit: 04ad06b
 
 ## WASM Section Sizes
 
@@ -7,44 +7,44 @@ Section                Size
 ---------------- ----------
 Type                 492 B
 Import               689 B
-Function             357 B
+Function             356 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                 158 B
-Code              419908 B
-Data               29918 B
-Custom             11023 B
+Code              419402 B
+Data               28662 B
+Custom             11000 B
 ---------------- ----------
-TOTAL             462601 B
+TOTAL             460815 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-69981 B   frame
-23037 B   main
+69980 B   frame
+23036 B   main
 19156 B   dispatch_command
 13114 B   create_gpu
  9599 B   mixing_declare_controls
  8771 B   Clay__ConfigureOpenElementPtr
  6939 B   nt_ui_combo_begin
- 6741 B   nt_resource_step
  6578 B   skinned_prepare
+ 6423 B   nt_resource_step
  6281 B   slider_core
  6205 B   nt_ui_internal_scroll_begin
  6042 B   Clay__SizeContainersAlongAxis
  5644 B   Clay__InitializeEphemeralMemory
  5591 B   baked_crowd_declare_controls
- 5558 B   stress_declare_controls
+ 5556 B   stress_declare_controls
  5552 B   mixing_update
  5518 B   declare_properties
  4941 B   skinned_declare_controls
  4569 B   nt_window_web_on_input
  4495 B   make_humanoid_mesh
  4070 B   nt_gfx_make_texture
- 4036 B   root_motion_declare_controls
+ 4035 B   root_motion_declare_controls
  4019 B   Clay__MeasureTextCached
  3663 B   root_motion_update
  3594 B   nt_http_request_ex
@@ -54,8 +54,8 @@ TOTAL             462601 B
  3254 B   nt_ui_label
  3233 B   baked_crowd_prepare
 
-Total functions: 355
-Total code size: 419289 B
+Total functions: 354
+Total code size: 418785 B
 
 ## Built Engine Archives
 
@@ -104,7 +104,7 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          213414 B
+libnt_resource.a          212218 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3992 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2660278 B
+TOTAL (archives)         2659082 B
 
 ## Data Segments Summary
 
-Segments: 105
-Total data size: 29175 B
+Segments: 104
+Total data size: 27926 B

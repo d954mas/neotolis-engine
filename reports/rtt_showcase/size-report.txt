@@ -1,5 +1,5 @@
 # Size Report: rtt_showcase (wasm-analysis-paired)
-# Commit: ee23884
+# Commit: 04ad06b
 
 ## WASM Section Sizes
 
@@ -7,28 +7,28 @@ Section                Size
 ---------------- ----------
 Type                 317 B
 Import               689 B
-Function             187 B
+Function             186 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                29 B
 Elem                  44 B
-Code              252362 B
-Data               22126 B
-Custom              6833 B
+Code              251796 B
+Data               20868 B
+Custom              6810 B
 ---------------- ----------
-TOTAL             282608 B
+TOTAL             280760 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-71157 B   frame
+70841 B   frame
 19153 B   dispatch_command
 13103 B   create_gpu
 10893 B   declare_slider_control
  8737 B   Clay__ConfigureOpenElementPtr
- 8519 B   main
+ 8448 B   main
  6021 B   Clay__SizeContainersAlongAxis
  5617 B   Clay__InitializeEphemeralMemory
  4666 B   upload_glyph
@@ -54,8 +54,8 @@ TOTAL             282608 B
  1324 B   nt_gfx_frame_create_buffers
  1313 B   nt_ui_image
 
-Total functions: 185
-Total code size: 252037 B
+Total functions: 184
+Total code size: 251473 B
 
 ## Built Engine Archives
 
@@ -104,7 +104,7 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          213414 B
+libnt_resource.a          212218 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3992 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2660278 B
+TOTAL (archives)         2659082 B
 
 ## Data Segments Summary
 
-Segments: 60
-Total data size: 21701 B
+Segments: 59
+Total data size: 20450 B

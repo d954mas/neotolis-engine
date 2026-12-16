@@ -7642,5 +7642,47 @@
       "raw": 322267,
       "gzip": 130354
     }
+  },
+  {
+    "commit": "04ad06b",
+    "date": "2026-12-16T16:48:45Z",
+    "files": {
+      "index.html": {
+        "raw": 1766,
+        "gzip": 1000
+      },
+      "index_simd.wasm": {
+        "raw": 277741,
+        "gzip": 109425
+      },
+      "index.wasm": {
+        "raw": 273988,
+        "gzip": 110809
+      },
+      "index_simd.js": {
+        "raw": 22227,
+        "gzip": 8936
+      },
+      "index.js": {
+        "raw": 22227,
+        "gzip": 8931
+      },
+      "assets/rtt_showcase.ntpack": {
+        "raw": 18704,
+        "gzip": 9555
+      }
+    },
+    "engine": {
+      "raw": 301734,
+      "gzip": 119361
+    },
+    "resources": {
+      "raw": 18704,
+      "gzip": 9555
+    },
+    "total": {
+      "raw": 320438,
+      "gzip": 128916
+    }
   }
 ]

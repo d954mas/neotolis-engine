@@ -1,5 +1,5 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: ee23884
+# Commit: 04ad06b
 
 ## WASM Section Sizes
 
@@ -7,32 +7,32 @@ Section                Size
 ---------------- ----------
 Type                 417 B
 Import               738 B
-Function             256 B
+Function             255 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  60 B
-Code              412092 B
-Data              219503 B
-Custom             13184 B
+Code              411598 B
+Data              218244 B
+Custom             13187 B
 ---------------- ----------
-TOTAL             646318 B
+TOTAL             644567 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-94665 B   frame
+94353 B   frame
 31604 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27271 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
-21812 B   ui_panel
+21811 B   ui_panel
 19154 B   dispatch_command
 17259 B   nt_gfx_activate_texture
 10419 B   main
  8770 B   Clay__ConfigureOpenElementPtr
  6042 B   Clay__SizeContainersAlongAxis
- 5769 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
+ 5768 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
  5644 B   Clay__InitializeEphemeralMemory
  4682 B   upload_glyph
  4569 B   nt_window_web_on_input
@@ -54,8 +54,8 @@ TOTAL             646318 B
  2436 B   printf_core
  2412 B   select_level
 
-Total functions: 254
-Total code size: 411646 B
+Total functions: 253
+Total code size: 411154 B
 
 ## Built Engine Archives
 
@@ -104,7 +104,7 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          213414 B
+libnt_resource.a          212218 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3992 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             16894 B
 libnt_window_stub.a         2054 B
 ------------------------ ----------
-TOTAL (archives)         2660278 B
+TOTAL (archives)         2659082 B
 
 ## Data Segments Summary
 
-Segments: 184
-Total data size: 218117 B
+Segments: 185
+Total data size: 216851 B
