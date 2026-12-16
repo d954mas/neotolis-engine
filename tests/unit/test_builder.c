@@ -5318,12 +5318,10 @@ void test_late_dedup_equal_bytes_require_same_type(void) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_early_dedup_of_late_alias_keeps_canonical_owner_and_metadata(void) {
+void test_early_dedup_of_late_alias_keeps_canonical_owner(void) {
     const char *pack_path = TMP_DIR "/dedup_canonical_owner.ntpack";
     const uint8_t pixels_a[] = {10, 20, 30, 255};
     const uint8_t pixels_b[] = {10, 40, 50, 255};
-    const uint32_t metadata[] = {17, 29, 43};
-    const uint64_t meta_kind = 123;
     uint64_t resource_ids[3];
     nt_tex_opts_t opts = nt_tex_opts_defaults();
     opts.format = NT_TEXTURE_FORMAT_R8;
@@ -5336,7 +5334,6 @@ void test_early_dedup_of_late_alias_keeps_canonical_owner_and_metadata(void) {
     nt_builder_add_texture_raw(ctx, pixels_b, 1, 1, "textures/early_alias", &opts);
     for (uint32_t i = 0; i < 3; i++) {
         resource_ids[i] = ctx->pending[i].resource_id;
-        nt_builder_add_meta(ctx, resource_ids[i], meta_kind, &metadata[i], sizeof(metadata[i]));
     }
 
     TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
@@ -5354,7 +5351,6 @@ void test_early_dedup_of_late_alias_keeps_canonical_owner_and_metadata(void) {
     NtAssetEntry entries[3];
     TEST_ASSERT_EQUAL(1, fread(&header, sizeof(header), 1, f));
     TEST_ASSERT_EQUAL_UINT16(3, header.asset_count);
-    TEST_ASSERT_EQUAL_UINT32(3, header.meta_count);
     TEST_ASSERT_EQUAL(1, fread(entries, sizeof(entries), 1, f));
     for (uint32_t i = 0; i < 3; i++) {
         TEST_ASSERT_EQUAL_UINT64(resource_ids[i], entries[i].resource_id);
@@ -5362,16 +5358,6 @@ void test_early_dedup_of_late_alias_keeps_canonical_owner_and_metadata(void) {
         TEST_ASSERT_EQUAL_UINT(NT_ASSET_TEXTURE, entries[i].asset_type);
         TEST_ASSERT_EQUAL_UINT32(entries[0].offset, entries[i].offset);
         TEST_ASSERT_EQUAL_UINT32(entries[0].size, entries[i].size);
-        TEST_ASSERT_TRUE(entries[i].meta_offset >= header.meta_offset);
-        TEST_ASSERT_EQUAL(0, fseek(f, (long)entries[i].meta_offset, SEEK_SET));
-        NtMetaEntryHeader meta_header;
-        uint32_t value;
-        TEST_ASSERT_EQUAL(1, fread(&meta_header, sizeof(meta_header), 1, f));
-        TEST_ASSERT_EQUAL_UINT64(resource_ids[i], meta_header.resource_id);
-        TEST_ASSERT_EQUAL_UINT64(meta_kind, meta_header.kind);
-        TEST_ASSERT_EQUAL_UINT32(sizeof(value), meta_header.size);
-        TEST_ASSERT_EQUAL(1, fread(&value, sizeof(value), 1, f));
-        TEST_ASSERT_EQUAL_UINT32(metadata[i], value);
     }
     (void)fclose(f);
 }
@@ -9366,7 +9352,6 @@ void test_builder_atlas_pixels_per_unit_header(void) {
     uint8_t *buf = read_file_bytes(pack_path, &file_size);
     TEST_ASSERT_NOT_NULL(buf);
     const NtPackHeader *pack = (const NtPackHeader *)buf;
-    TEST_ASSERT_EQUAL_UINT16(0, pack->meta_count);
     const NtAssetEntry *entries = (const NtAssetEntry *)(buf + sizeof(NtPackHeader));
     const NtAssetEntry *atlas_entry = NULL;
     for (uint32_t i = 0; i < pack->asset_count; i++) {
@@ -9376,7 +9361,6 @@ void test_builder_atlas_pixels_per_unit_header(void) {
         }
     }
     TEST_ASSERT_NOT_NULL(atlas_entry);
-    TEST_ASSERT_EQUAL_UINT32(0, atlas_entry->meta_offset);
     TEST_ASSERT_TRUE((uint64_t)atlas_entry->offset + atlas_entry->size <= file_size);
     const uint8_t *blob = buf + atlas_entry->offset;
     const NtAtlasHeader *header = (const NtAtlasHeader *)blob;
@@ -11065,7 +11049,6 @@ void test_atlas_failed_pack_builds_subsequent_atlas(void) {
     TEST_ASSERT_EQUAL_UINT32(2, ctx->pending_count);
     TEST_ASSERT_EQUAL_INT(NT_BUILD_ASSET_ATLAS, ctx->pending[0].kind);
     TEST_ASSERT_EQUAL_INT(NT_BUILD_ASSET_TEXTURE, ctx->pending[1].kind);
-    TEST_ASSERT_EQUAL_UINT32(0, ctx->meta_count);
     TEST_ASSERT_EQUAL_UINT32(1, ctx->atlas_region_count);
 
     uint32_t after_b = 0;
@@ -11674,7 +11657,7 @@ int main(int argc, char *argv[]) {
 
     /* Early dedup */
     RUN_TEST(test_late_dedup_equal_bytes_require_same_type);
-    RUN_TEST(test_early_dedup_of_late_alias_keeps_canonical_owner_and_metadata);
+    RUN_TEST(test_early_dedup_of_late_alias_keeps_canonical_owner);
     RUN_TEST(test_early_dedup_identical_textures);
     RUN_TEST(test_early_dedup_identical_blobs);
     RUN_TEST(test_early_dedup_different_opts_not_deduped);

@@ -96,7 +96,6 @@ static uint8_t *build_test_pack(uint32_t asset_count, uint32_t *out_size) {
         entries[i].owner_entry = (uint16_t)i;
         entries[i].asset_type = (uint8_t)(NT_ASSET_MESH + (i % 3)); /* rotate types */
         entries[i]._pad = 0;
-        entries[i].meta_offset = 0;
         entries[i].offset = data_offset;
         entries[i].size = data_per_asset;
 
@@ -191,9 +190,6 @@ void test_access_rejects_unallocated_slot_indices(void) {
         TEST_ASSERT_EQUAL(NT_ASSET_STATE_FAILED, nt_resource_get_state(invalid[i]));
         TEST_ASSERT_EQUAL_UINT8(0, nt_resource_get_asset_type(invalid[i]));
         TEST_ASSERT_NULL(nt_resource_peek_user_data(invalid[i]));
-        uint32_t size = 123;
-        TEST_ASSERT_NULL(nt_resource_get_meta(invalid[i], (nt_hash64_t){1}, &size));
-        TEST_ASSERT_EQUAL_UINT32(0, size);
     }
 }
 
@@ -384,7 +380,6 @@ static uint8_t *build_pack_with_rid(uint64_t rid, uint8_t atype, uint32_t *out_s
     entry->owner_entry = 0;
     entry->asset_type = atype;
     entry->_pad = 0;
-    entry->meta_offset = 0;
     entry->offset = header_size;
     entry->size = data_per_asset;
 
@@ -1566,7 +1561,6 @@ static void write_test_pack_multi(const char *path, uint8_t atype, uint32_t coun
         entries[i].owner_entry = (uint16_t)i;
         entries[i].asset_type = atype;
         entries[i]._pad = 0;
-        entries[i].meta_offset = 0;
         entries[i].offset = data_offset;
         entries[i].size = data_per_asset;
         uint32_t aligned = (data_per_asset + (NT_PACK_ASSET_ALIGN - 1U)) & ~(NT_PACK_ASSET_ALIGN - 1U);
@@ -1996,7 +1990,6 @@ static uint8_t *build_blob_pack(uint64_t rid, uint32_t payload_size, uint8_t fil
     entry->owner_entry = 0;
     entry->asset_type = NT_ASSET_BLOB;
     entry->_pad = 0;
-    entry->meta_offset = 0;
     entry->offset = header_size;
     entry->size = asset_data_size;
 
@@ -2070,81 +2063,16 @@ void test_get_blob_returns_data(void) {
     free(blob);
 }
 
-/* ---- Metadata test helpers ---- */
-
-/* Test payload for metadata tests (24 bytes, same size as old NtAabbData) */
-typedef struct {
-    float values[6];
-} TestMetaPayload;
-
-/*
- * Build a NTPACK blob with one fake mesh asset and a metadata entry.
- * The mesh asset data is just zeros (we don't actually parse mesh data in the
- * metadata tests, only the meta section). Returns malloc'd blob (caller frees).
- */
-static uint8_t *build_meta_pack(uint64_t rid, uint64_t kind, const void *payload, uint32_t payload_size, uint32_t *out_size) {
-    uint32_t asset_data_size = 64; /* fake mesh data */
-    uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
-    uint32_t header_size = (raw_header + (NT_PACK_DATA_ALIGN - 1U)) & ~(NT_PACK_DATA_ALIGN - 1U);
-    uint32_t aligned_data = (asset_data_size + (NT_PACK_ASSET_ALIGN - 1U)) & ~(NT_PACK_ASSET_ALIGN - 1U);
-
-    /* Meta section: one NtMetaEntryHeader + payload */
-    uint32_t meta_entry_size = (uint32_t)sizeof(NtMetaEntryHeader) + payload_size;
-    uint32_t aligned_meta = (meta_entry_size + (NT_PACK_ASSET_ALIGN - 1U)) & ~(NT_PACK_ASSET_ALIGN - 1U);
-
-    uint32_t total_size = header_size + aligned_data + aligned_meta;
-    uint8_t *blob = (uint8_t *)calloc(1, total_size);
-    if (!blob) {
-        return NULL;
-    }
-
-    uint32_t meta_section_start = header_size + aligned_data;
-
-    NtPackHeader *h = (NtPackHeader *)blob;
-    h->magic = NT_PACK_MAGIC;
-    h->version = NT_PACK_VERSION;
-    h->asset_count = 1;
-    h->meta_count = 1;
-    h->meta_offset = meta_section_start;
-    h->header_size = header_size;
-    h->total_size = total_size;
-
-    NtAssetEntry *entry = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
-    entry->resource_id = rid;
-    entry->owner_entry = 0;
-    entry->asset_type = NT_ASSET_MESH;
-    entry->_pad = 0;
-    entry->offset = header_size;
-    entry->size = asset_data_size;
-    entry->meta_offset = meta_section_start;
-
-    /* Write meta entry header + payload */
-    NtMetaEntryHeader *mh = (NtMetaEntryHeader *)(blob + meta_section_start);
-    mh->resource_id = rid;
-    mh->kind = kind;
-    mh->size = payload_size;
-    memcpy(blob + meta_section_start + sizeof(NtMetaEntryHeader), payload, payload_size);
-
-    nt_test_seal_pack(blob);
-
-    *out_size = total_size;
-    return blob;
-}
-
-/* ---- Metadata query tests ---- */
-
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_parse_after_eviction_rejected_until_remount(void) {
     nt_hash32_t pid = nt_hash32_str("reparse_evicted");
     nt_hash64_t rid = nt_hash64_str("reparse_mesh");
-    nt_hash64_t kind = nt_hash64_str("reparse_meta");
-    uint32_t payload = 42;
     const char *path = "build/test_reparse_evicted.ntpack";
     nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
 
     for (uint32_t asset_count = 0; asset_count <= 1; asset_count++) {
         uint32_t blob_size = 0;
-        uint8_t *blob = asset_count == 0 ? build_test_pack(0, &blob_size) : build_meta_pack(rid.value, kind.value, &payload, sizeof(payload), &blob_size);
+        uint8_t *blob = asset_count == 0 ? build_test_pack(0, &blob_size) : build_pack_with_rid(rid.value, NT_ASSET_MESH, &blob_size);
         TEST_ASSERT_NOT_NULL(blob);
         FILE *file = fopen(path, "wb");
         TEST_ASSERT_NOT_NULL(file);
@@ -2154,14 +2082,7 @@ void test_parse_after_eviction_rejected_until_remount(void) {
         TEST_ASSERT_EQUAL_INT(0, closed);
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid, path));
-        nt_resource_t resource = asset_count == 0 ? NT_RESOURCE_INVALID : nt_resource_request(rid, NT_ASSET_MESH);
         nt_resource_step();
-        uint32_t meta_size = 0;
-        const void *metadata = nt_resource_get_meta(resource, kind, &meta_size);
-        if (asset_count != 0) {
-            TEST_ASSERT_NOT_NULL(metadata);
-            TEST_ASSERT_EQUAL_UINT32(sizeof(payload), meta_size);
-        }
 
         nt_resource_evict(pid);
 
@@ -2171,10 +2092,6 @@ void test_parse_after_eviction_rejected_until_remount(void) {
         TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pid, blob, blob_size));
         TEST_ASSERT_EQUAL_UINT16(asset_count, nt_resource_asset_count());
         TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0));
-        TEST_ASSERT_EQUAL_PTR(metadata, nt_resource_get_meta(resource, kind, &meta_size));
-        if (asset_count != 0) {
-            TEST_ASSERT_EQUAL_MEMORY(&payload, metadata, sizeof(payload));
-        }
 
         nt_resource_unmount(pid);
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
@@ -2184,98 +2101,6 @@ void test_parse_after_eviction_rejected_until_remount(void) {
         free(blob);
     }
     (void)remove(path);
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_resource_get_meta_aabb(void) {
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
-    nt_hash32_t pid = nt_hash32_str("meta_aabb_pack");
-    nt_hash64_t rid = nt_hash64_str("meshes/test_cube");
-
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-
-    nt_hash64_t test_kind = nt_hash64_str("test_meta");
-    TestMetaPayload test_payload = {{-1.0F, -2.0F, -3.0F, 1.0F, 2.0F, 3.0F}};
-    uint32_t blob_size = 0;
-    uint8_t *blob = build_meta_pack(rid.value, test_kind.value, &test_payload, (uint32_t)sizeof(test_payload), &blob_size);
-    TEST_ASSERT_NOT_NULL(blob);
-
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, blob_size));
-
-    nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
-    TEST_ASSERT_TRUE(h.id != 0);
-
-    nt_resource_step();
-
-    /* Query metadata */
-    uint32_t meta_size = 0;
-    const void *meta_ptr = nt_resource_get_meta(h, test_kind, &meta_size);
-    TEST_ASSERT_NOT_NULL(meta_ptr);
-    TEST_ASSERT_EQUAL_UINT32(sizeof(TestMetaPayload), meta_size);
-
-    /* Verify data matches what was written */
-    TEST_ASSERT_EQUAL_MEMORY(&test_payload, meta_ptr, sizeof(TestMetaPayload));
-
-    free(blob);
-}
-
-void test_resource_get_meta_absent(void) {
-    nt_hash32_t pid = nt_hash32_str("meta_absent_pack");
-    nt_hash64_t rid = nt_hash64_str("meta_absent_res");
-
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-
-    /* Build a blob pack with no metadata (meta_count=0) */
-    uint32_t blob_size = 0;
-    uint8_t *blob = build_blob_pack(rid.value, 32, 0xAB, &blob_size);
-    TEST_ASSERT_NOT_NULL(blob);
-
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, blob_size));
-
-    nt_resource_t h = nt_resource_request(rid, NT_ASSET_BLOB);
-    nt_resource_step();
-
-    uint32_t meta_size = 99;
-    const void *meta_ptr = nt_resource_get_meta(h, nt_hash64_str("nonexistent"), &meta_size);
-    TEST_ASSERT_NULL(meta_ptr);
-    TEST_ASSERT_EQUAL_UINT32(0, meta_size);
-
-    free(blob);
-}
-
-void test_resource_get_meta_invalid_handle(void) {
-    nt_resource_t invalid = NT_RESOURCE_INVALID;
-    uint32_t sz = 99;
-    const void *p = nt_resource_get_meta(invalid, (nt_hash64_t){0}, &sz);
-    TEST_ASSERT_NULL(p);
-    TEST_ASSERT_EQUAL_UINT32(0, sz);
-}
-
-void test_resource_get_meta_wrong_kind(void) {
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
-    nt_hash32_t pid = nt_hash32_str("meta_wrong_kind");
-    nt_hash64_t rid = nt_hash64_str("meshes/wrong_kind");
-
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-
-    nt_hash64_t stored_kind = nt_hash64_str("stored_kind");
-    TestMetaPayload payload = {{0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F}};
-    uint32_t blob_size = 0;
-    uint8_t *blob = build_meta_pack(rid.value, stored_kind.value, &payload, (uint32_t)sizeof(payload), &blob_size);
-    TEST_ASSERT_NOT_NULL(blob);
-
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, blob_size));
-
-    nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step();
-
-    /* Query with a different kind -- should return NULL */
-    uint32_t meta_size = 99;
-    const void *meta_ptr = nt_resource_get_meta(h, nt_hash64_str("nonexistent"), &meta_size);
-    TEST_ASSERT_NULL(meta_ptr);
-    TEST_ASSERT_EQUAL_UINT32(0, meta_size);
-
-    free(blob);
 }
 
 /* ---- Resolve callbacks and user_data tests ---- */
@@ -3053,26 +2878,20 @@ void test_failed_owner_recovers_aliases_only_after_invalidate(void) {
     free(blob);
 }
 
-static uint8_t *build_blob_alias_meta_pack(uint32_t *out_size) {
-    uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + (2U * sizeof(NtAssetEntry)));
+static uint8_t *build_blob_alias_pack(uint32_t *out_size) {
+    uint32_t header_size = NT_PACK_ALIGN_UP((uint32_t)(sizeof(NtPackHeader) + (2U * sizeof(NtAssetEntry))), (uint32_t)NT_PACK_DATA_ALIGN);
     uint32_t data_size = (uint32_t)sizeof(NtBlobAssetHeader) + 8U;
-    uint32_t meta_size = (uint32_t)sizeof(NtMetaEntryHeader) + (uint32_t)sizeof(uint32_t);
-    uint32_t total_size = header_size + data_size + (2U * meta_size);
+    uint32_t total_size = header_size + data_size;
     uint8_t *blob = (uint8_t *)calloc(1, total_size);
     if (blob == NULL) {
         return NULL;
     }
     NtPackHeader *h = (NtPackHeader *)blob;
-    *h = (NtPackHeader){
-        .magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 2, .header_size = header_size, .total_size = total_size, .meta_count = 2, .meta_offset = header_size + data_size};
+    *h = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 2, .header_size = header_size, .total_size = total_size};
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     for (uint32_t i = 0; i < 2; i++) {
         uint64_t rid = nt_hash64_str(i == 0 ? "blob_owner" : "blob_alias").value;
-        entries[i] = (NtAssetEntry){.resource_id = rid, .owner_entry = 0, .asset_type = NT_ASSET_BLOB, .offset = header_size, .size = data_size, .meta_offset = h->meta_offset + (i * meta_size)};
-        NtMetaEntryHeader *mh = (NtMetaEntryHeader *)(blob + entries[i].meta_offset);
-        *mh = (NtMetaEntryHeader){.resource_id = rid, .kind = nt_hash64_str("alias_tag").value, .size = (uint32_t)sizeof(uint32_t)};
-        uint32_t tag = i + 10U;
-        memcpy(blob + entries[i].meta_offset + sizeof(*mh), &tag, sizeof(tag));
+        entries[i] = (NtAssetEntry){.resource_id = rid, .owner_entry = 0, .asset_type = NT_ASSET_BLOB, .offset = header_size, .size = data_size};
     }
     NtBlobAssetHeader *bh = (NtBlobAssetHeader *)(blob + header_size);
     *bh = (NtBlobAssetHeader){.magic = NT_BLOB_MAGIC, .version = NT_BLOB_VERSION};
@@ -3082,77 +2901,27 @@ static uint8_t *build_blob_alias_meta_pack(uint32_t *out_size) {
     return blob;
 }
 
-void test_blob_alias_at_index_zero_keeps_per_name_metadata(void) {
-    nt_hash32_t virtual_pid = nt_hash32_str("blob_alias_holes");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(virtual_pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(virtual_pid, (nt_hash64_t){1}, NT_ASSET_MESH, 1));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(virtual_pid, (nt_hash64_t){2}, NT_ASSET_MESH, 2));
-    nt_resource_unregister(virtual_pid, (nt_hash64_t){1});
-    nt_resource_unregister(virtual_pid, (nt_hash64_t){2});
-    uint32_t size = 0;
-    uint8_t *blob = build_blob_alias_meta_pack(&size);
-    TEST_ASSERT_NOT_NULL(blob);
-    nt_hash32_t pid = nt_hash32_str("blob_alias_meta");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, size));
-    nt_resource_t owner = nt_resource_request(nt_hash64_str("blob_owner"), NT_ASSET_BLOB);
-    nt_resource_t alias = nt_resource_request(nt_hash64_str("blob_alias"), NT_ASSET_BLOB);
-    nt_resource_step();
-    TEST_ASSERT_TRUE(nt_resource_is_ready(alias));
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_resource_get(alias));
-    uint32_t payload_size = 0;
-    const uint8_t *payload = read_blob_resource(alias, &payload_size);
-    TEST_ASSERT_NOT_NULL(payload);
-    TEST_ASSERT_EQUAL_UINT32(8, payload_size);
-    TEST_ASSERT_EQUAL_HEX8(0xAB, payload[0]);
-    TEST_ASSERT_EQUAL_PTR(payload, read_blob_resource(owner, NULL));
-    uint32_t meta_size = 0;
-    const uint32_t *owner_tag = (const uint32_t *)nt_resource_get_meta(owner, nt_hash64_str("alias_tag"), &meta_size);
-    TEST_ASSERT_NOT_NULL(owner_tag);
-    TEST_ASSERT_EQUAL_UINT32(sizeof(uint32_t), meta_size);
-    TEST_ASSERT_EQUAL_UINT32(10, *owner_tag);
-    const uint32_t *alias_tag = (const uint32_t *)nt_resource_get_meta(alias, nt_hash64_str("alias_tag"), &meta_size);
-    TEST_ASSERT_NOT_NULL(alias_tag);
-    TEST_ASSERT_EQUAL_UINT32(sizeof(uint32_t), meta_size);
-    TEST_ASSERT_EQUAL_UINT32(11, *alias_tag);
-    nt_resource_unmount(pid);
-    free(blob);
-}
-
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_blob_and_meta_reuse_stay_unpublished_until_step(void) {
-    nt_hash32_t pid = nt_hash32_str("blob_meta_reuse");
+void test_blob_reuse_stays_unpublished_until_step(void) {
+    nt_hash32_t pid = nt_hash32_str("blob_reuse");
     nt_hash64_t rid = nt_hash64_str("same_blob");
-    nt_hash64_t kind = nt_hash64_str("reuse_tag");
     nt_resource_t resource = nt_resource_request(rid, NT_ASSET_BLOB);
     for (uint32_t tag = 1; tag <= 2; tag++) {
         uint32_t size = 0;
-        uint8_t *blob = build_meta_pack(rid.value, kind.value, &tag, (uint32_t)sizeof(tag), &size);
+        uint8_t *blob = build_blob_pack(rid.value, 4, (uint8_t)tag, &size);
         TEST_ASSERT_NOT_NULL(blob);
-        NtPackHeader *h = (NtPackHeader *)blob;
-        NtAssetEntry *entry = (NtAssetEntry *)(blob + sizeof(*h));
-        entry->asset_type = NT_ASSET_BLOB;
-        NtBlobAssetHeader *bh = (NtBlobAssetHeader *)(blob + entry->offset);
-        *bh = (NtBlobAssetHeader){.magic = NT_BLOB_MAGIC, .version = NT_BLOB_VERSION};
-        blob[entry->offset + sizeof(*bh)] = (uint8_t)tag;
-        h->checksum = nt_crc32(blob + h->header_size, size - h->header_size);
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, size));
-        uint32_t view_size = 99;
-        TEST_ASSERT_NULL(nt_resource_get_meta(resource, kind, &view_size));
-        TEST_ASSERT_EQUAL_UINT32(0, view_size);
+        TEST_ASSERT_FALSE(nt_resource_is_ready(resource));
+        TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(resource));
         nt_resource_step();
         TEST_ASSERT_TRUE(nt_resource_is_ready(resource));
         TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_resource_get(resource));
-        const uint8_t *payload = read_blob_resource(resource, &view_size);
+        const uint8_t *payload = read_blob_resource(resource, NULL);
         TEST_ASSERT_NOT_NULL(payload);
         TEST_ASSERT_EQUAL_UINT8(tag, payload[0]);
-        const uint32_t *meta = (const uint32_t *)nt_resource_get_meta(resource, kind, &view_size);
-        TEST_ASSERT_NOT_NULL(meta);
-        TEST_ASSERT_EQUAL_UINT32(tag, *meta);
         nt_resource_unmount(pid);
         EXPECT_ASSERT((void)nt_blob_read((nt_blob_t){nt_resource_get(resource)}));
-        TEST_ASSERT_NULL(nt_resource_get_meta(resource, kind, NULL));
         free(blob);
     }
 }
@@ -3297,7 +3066,10 @@ static void test_file_mount_closes_type_registration_until_reinit(void) { check_
 
 static void test_virtual_mount_closes_type_registration_until_reinit(void) { check_type_registration_closed_after_mount(true); }
 
-enum { TEST_TWO_OWNER_PACK_SIZE = sizeof(NtPackHeader) + (2 * sizeof(NtAssetEntry)) + 32 };
+enum {
+    TEST_TWO_OWNER_DATA_START = NT_PACK_ALIGN_UP((uint32_t)(sizeof(NtPackHeader) + (2 * sizeof(NtAssetEntry))), (uint32_t)NT_PACK_DATA_ALIGN),
+    TEST_TWO_OWNER_PACK_SIZE = TEST_TWO_OWNER_DATA_START + 32
+};
 
 static void build_two_owner_pack(uint8_t *blob, uint8_t asset_type) {
     memset(blob, 0, TEST_TWO_OWNER_PACK_SIZE);
@@ -3305,7 +3077,7 @@ static void build_two_owner_pack(uint8_t *blob, uint8_t asset_type) {
     header->magic = NT_PACK_MAGIC;
     header->version = NT_PACK_VERSION;
     header->asset_count = 2;
-    header->header_size = (uint32_t)(sizeof(NtPackHeader) + (2 * sizeof(NtAssetEntry)));
+    header->header_size = TEST_TWO_OWNER_DATA_START;
     header->total_size = TEST_TWO_OWNER_PACK_SIZE;
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     for (uint16_t i = 0; i < 2; i++) {
@@ -3333,8 +3105,7 @@ static void test_parse_invalid_asset_type_rejects_before_allocation(void) {
         TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pack, blob, sizeof blob));
         TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
         TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(pack));
-        TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_bytes().blob_bytes);
-        TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_bytes().metadata_bytes);
+        TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
     }
     entries[1].asset_type = NT_ASSET_BLOB;
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, sizeof blob));
@@ -3358,8 +3129,7 @@ static void test_file_owner_requires_activator_before_parse_mutation(void) {
         EXPECT_ASSERT((void)nt_resource_parse_pack(pack, blob, sizeof blob));
         TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
         TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(pack));
-        TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_bytes().blob_bytes);
-        TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_bytes().metadata_bytes);
+        TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
     }
     entries[1].asset_type = NT_ASSET_BLOB;
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, sizeof blob));
@@ -3375,7 +3145,7 @@ static void test_file_owner_requires_activator_before_parse_mutation(void) {
 static void test_blob_alias_payload_survives_pack_eviction(void) {
     const nt_hash32_t pack = nt_hash32_str("owned_blob_pack");
     uint32_t size = 0;
-    uint8_t *blob = build_blob_alias_meta_pack(&size);
+    uint8_t *blob = build_blob_alias_pack(&size);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
     TEST_ASSERT_NOT_NULL(blob);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, size));
@@ -3387,7 +3157,8 @@ static void test_blob_alias_payload_survives_pack_eviction(void) {
     TEST_ASSERT_NOT_NULL(payload);
     TEST_ASSERT_EQUAL_PTR(payload, read_blob_resource(alias, NULL));
     memset(blob, 0xCD, size); /* a kept pointer would read garbage */
-    nt_resource_evict(pack);
+    /* The registry owns an FS blob and frees it in the next step. */
+    nt_resource_evict(pack); // NOLINT(clang-analyzer-unix.Malloc)
 
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_set_priority(pack, 1)); /* forces a resolve, the only path that schedules a reread */
@@ -3663,8 +3434,7 @@ int main(void) {
     RUN_TEST(test_parse_invalid_owner_relations_are_atomic);
     RUN_TEST(test_virtual_zero_ids_and_file_unregister_assert_before_mutation);
     RUN_TEST(test_failed_owner_recovers_aliases_only_after_invalidate);
-    RUN_TEST(test_blob_alias_at_index_zero_keeps_per_name_metadata);
-    RUN_TEST(test_blob_and_meta_reuse_stay_unpublished_until_step);
+    RUN_TEST(test_blob_reuse_stays_unpublished_until_step);
 
     /* Init / shutdown */
     RUN_TEST(test_init_shutdown);
@@ -3792,12 +3562,6 @@ int main(void) {
     /* Blob asset tests */
     RUN_TEST(test_blob_asset_ready_after_activation);
     RUN_TEST(test_get_blob_returns_data);
-
-    /* Metadata query tests */
-    RUN_TEST(test_resource_get_meta_aabb);
-    RUN_TEST(test_resource_get_meta_absent);
-    RUN_TEST(test_resource_get_meta_invalid_handle);
-    RUN_TEST(test_resource_get_meta_wrong_kind);
 
     /* Resolve callbacks and user_data tests */
     RUN_TEST(test_on_resolve_fires_on_winner_change);

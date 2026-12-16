@@ -422,7 +422,7 @@ typedef struct {
                                    * into source-space positions and stores it in the atlas header.
                                    * Proportional source dimensions and PPU preserve the rendered size.
                                    * PPU and its inverse must be positive and finite; scaled positions and
-                                   * source dimensions must fit finite float. Metadata cannot override it. */
+                                   * source dimensions must fit finite float. */
     /* Default sampler state baked into the atlas page texture's V3 header
      * (NtTextureAssetHeader.default_*). The activator creates a sampler from
      * these and binds it alongside the texture; materials may override per

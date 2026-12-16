@@ -1,10 +1,10 @@
 # Pack Format (NTPACK)
 
-NTPACK is a custom flat binary pack format: 32-byte header with embedded
-manifest, packed asset entries, aligned asset data, and an optional metadata
-section. No backwards compatibility — the runtime asserts the exact version and
-old packs are rebuilt. Parsing uses direct struct reads; runtime objects own the
-data they need after construction.
+NTPACK is a custom flat binary pack format: 20-byte header with embedded
+manifest, packed asset entries and aligned asset data. No backwards
+compatibility — the runtime asserts the exact version and old packs are rebuilt.
+Parsing uses direct struct reads; runtime objects own the data they need after
+construction.
 
 Related: [Resource System](resource.md), [Async Loading](async-loading.md), [Builder Architecture](../builder/builder.md), [Runtime Formats](runtime-formats.md)
 
@@ -23,25 +23,21 @@ Custom flat binary format instead of ZIP. Rationale:
 
 ```text
 ┌──────────────────────────────────────┐
-│ NtPackHeader (32 bytes, packed)       │
+│ NtPackHeader (20 bytes, packed)       │
 │   magic: uint32     "NPAK"           │
-│   meta_count: uint32                 │
 │   version: uint16   NT_PACK_VERSION  │
 │   asset_count: uint16                │
 │   header_size: uint32  ← data start  │
 │   total_size: uint32                  │
 │   checksum: uint32     ← CRC32       │
-│   meta_offset: uint32  ← meta start  │
-│   _pad: uint32      (8-byte align)   │
 ├──────────────────────────────────────┤
-│ NtAssetEntry[0] (24 bytes, packed)    │
+│ NtAssetEntry[0] (20 bytes, packed)    │
 │   resource_id: uint64                 │
 │   offset: uint32  ← from file start  │
 │   size: uint32                        │
 │   owner_entry: uint16                 │
 │   asset_type: uint8                   │
 │   _pad: uint8                         │
-│   meta_offset: uint32  ← per-asset   │
 ├──────────────────────────────────────┤
 │ NtAssetEntry[1..N-1]                  │
 │   ...                                 │
@@ -49,14 +45,10 @@ Custom flat binary format instead of ZIP. Rationale:
 │ [padding to 8-byte alignment]         │
 │ [unique asset payloads + alignment]   │
 │ aliases share their owner's range    │
-╞══════════════════════════════════════╡
-│ [meta section] (optional)             │
-│   NtMetaEntryHeader + payload ...     │
-│   grouped by resource_id              │
 └──────────────────────────────────────┘
 ```
 
-Assets aligned to 4 bytes (NT_PACK_ASSET_ALIGN). Header/entries region aligned to 8 bytes (NT_PACK_DATA_ALIGN) before data start. Meta section appended after asset data, covered by CRC32. Resident copy made at parse time (survives blob eviction).
+Assets aligned to 4 bytes (NT_PACK_ASSET_ALIGN). Header/entries region aligned to 8 bytes (NT_PACK_DATA_ALIGN) before data start. Entries are read through the packed type: `resource_id` is only 4-byte aligned.
 
 Every entry stores its own file-relative `offset` and `size`, including aliases.
 The builder adds the final `header_size` to payload-buffer offsets when writing
@@ -67,19 +59,12 @@ to find the payload bytes.
 
 No backwards compatibility. Runtime asserts `version == NT_PACK_VERSION`. Old packs must be rebuilt when format changes. This is intentional: the engine is in active development, and maintaining backwards compat for a format that changes frequently adds complexity without benefit. Builder and runtime always agree on version.
 
-## Metadata section
+## Custom per-asset data
 
-Optional section after asset data. Contains variable-length entries (NtMetaEntryHeader + payload) grouped by resource_id. Header-level `meta_offset` points to section start; per-asset `meta_offset` points to first entry for that asset. Used for game-defined metadata (tags, material bindings, custom properties). AABB is not metadata — it lives in NtMeshAssetHeader as inherent mesh data.
-
-```c
-NtMetaEntryHeader (20 bytes, packed):
-    uint64_t resource_id;  /* which asset */
-    uint64_t kind;         /* hash64 of metadata type name */
-    uint32_t size;         /* payload bytes (max 256) */
-    /* uint8_t data[size] follows immediately */
-```
-
-Query: `nt_resource_get_meta(handle, nt_hash64_str("tag"), &size)` — returns pointer to resident memory, NULL if absent.
+The manifest holds only what loading needs. A property every asset of a type has
+belongs to that type's payload format. Game data about assets (tags, prices,
+gameplay values) is the game's own BLOB: records keyed by `resource_id`, which is
+the same hash in the builder and at runtime.
 
 ## Runtime parsing
 
@@ -94,7 +79,7 @@ before reserving records or retaining bytes. Capacity exhaustion asserts.
 
 Each mount accepts one successful parse, including an empty pack. A later parse
 returns `NT_ERR_INVALID_ARG` even after blob eviction: eviction preserves the
-registered assets, metadata and original blob size. Resource-managed I/O restores
+registered assets and original blob size. Resource-managed I/O restores
 evicted bytes without parsing the manifest again. The URL/path must return
 identical bytes for the mount's lifetime: reload asserts that the size and the
 `checksum` match the first parse, and does not re-read the manifest. Unmount and
@@ -108,13 +93,13 @@ valid and unchanged until unmount or shutdown and frees them afterward. A reject
 parse does not retain the supplied buffer. Resource-managed I/O owns its loaded
 buffer and frees it on eviction or unmount.
 
-NTPACK v3 uses the 16-bit `owner_entry` field in each 24-byte entry:
+`owner_entry` rules:
 
 - Entry i owns its runtime object when owner_entry equals i.
 - An alias points to an earlier entry which points to itself. Chains, forward
   references and cycles are invalid.
-- An alias has the owner's asset type, offset and size. Its resource ID and
-  metadata remain independent.
+- An alias has the owner's asset type, offset and size. Its resource ID
+  remains independent.
 - Equal byte ranges do not imply sharing: separately self-owned entries are
   valid. Ownership is explicitly authored by the builder, never reconstructed
   by sorting or searching ranges at runtime.
@@ -136,7 +121,6 @@ it. Every live record stores its translated owner index before the suffix can be
 overwritten by later frees. Empty packs access no stack entries. Registration
 needs no temporary allocation or capacity-sized WASM stack array; the persistent
 index stack uses two bytes per configured asset slot (4 KiB at the default limit).
-The existing resident metadata copy remains separate and survives blob eviction.
 
 ## Asset data access
 

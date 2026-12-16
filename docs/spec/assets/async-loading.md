@@ -79,7 +79,7 @@ The private `NtPackMeta` layout lives in
 It stores per-pack I/O progress (`bytes_received`, `bytes_total`), request linkage,
 retry state, blob residency, and the activation cursor described below.
 
-`meta_data` is copied out of the pack blob at parse time so metadata queries survive blob eviction. `retry_*`, `io_type`, and `load_path` drive both normal retry/backoff and immediate aux-miss reloads. `evict_bytes` remembers an explicit eviction request across rereads. Activated assets and copied auxiliary snapshots own their data and survive source-byte eviction; see [Resource System — owned asset data](resource.md#owned-asset-data). Caller-owned blobs passed to `nt_resource_parse_pack` remain resident until unmount or shutdown regardless of eviction requests.
+`retry_*`, `io_type`, and `load_path` drive both normal retry/backoff and immediate aux-miss reloads. `evict_bytes` remembers an explicit eviction request across rereads. Activated assets and copied auxiliary snapshots own their data and survive source-byte eviction; see [Resource System — owned asset data](resource.md#owned-asset-data). Caller-owned blobs passed to `nt_resource_parse_pack` remain resident until unmount or shutdown regardless of eviction requests.
 
 ## HTTP requests — nt_http contract
 

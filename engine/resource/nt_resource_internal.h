@@ -61,11 +61,7 @@ typedef struct {
     uint16_t pack_index;     /* index into packs[] array */
     uint8_t asset_type;      /* nt_asset_type_t (mesh/texture/shader) */
     uint8_t state;           /* nt_asset_state_t */
-    uint8_t _pad[2];
-    uint32_t meta_offset; /* byte offset into pack's meta_data buffer (NT_NO_METADATA = absent) */
 } NtAssetMeta;
-
-#define NT_NO_METADATA UINT32_MAX
 
 /* ---- Per-pack metadata ---- */
 
@@ -80,9 +76,6 @@ typedef struct {
     const uint8_t *blob; /* loaded pack data */
     uint32_t blob_size;  /* size of loaded blob */
     uint32_t checksum;   /* pack CRC32 from the first parse; a re-download must match it */
-    /* Metadata section (resident, survives blob eviction) */
-    uint8_t *meta_data; /* heap-copied meta section (NULL if no metadata) */
-    uint32_t meta_size; /* total bytes in meta section */
     /* Loading progress */
     uint32_t bytes_received;
     uint32_t bytes_total;

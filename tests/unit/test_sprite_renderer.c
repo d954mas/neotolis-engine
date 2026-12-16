@@ -242,17 +242,12 @@ static uint32_t build_test_atlas_blob(uint8_t *atlas_blob, uint32_t cap, float p
     return build_mock_atlas_blob(atlas_blob, cap, &spec);
 }
 
-/* Metadata is optional; the atlas fixture already carries its scale. */
-static uint8_t *build_pack_blob_for_atlas_ppu(uint64_t atlas_rid, const uint8_t *atlas_blob, uint32_t atlas_blob_size, float ppu, uint32_t *out_total) {
+static uint8_t *build_pack_blob_for_atlas(uint64_t atlas_rid, const uint8_t *atlas_blob, uint32_t atlas_blob_size, uint32_t *out_total) {
     const uint32_t raw_header = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
     const uint32_t header_size = (raw_header + (NT_PACK_DATA_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_DATA_ALIGN - 1U);
     const uint32_t atlas_offset = header_size;
     const uint32_t aligned_atlas = (atlas_blob_size + (NT_PACK_ASSET_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
-    const uint32_t meta_offset = atlas_offset + aligned_atlas;
-    const uint32_t meta_entry_size = (uint32_t)sizeof(NtMetaEntryHeader) + (uint32_t)sizeof(float);
-    const uint32_t aligned_meta = (meta_entry_size + (NT_PACK_ASSET_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
-    const bool with_meta = ppu > 0.0F;
-    const uint32_t total_size = with_meta ? (meta_offset + aligned_meta) : (atlas_offset + aligned_atlas);
+    const uint32_t total_size = atlas_offset + aligned_atlas;
 
     uint8_t *pack_blob = (uint8_t *)calloc(1, total_size);
     TEST_ASSERT_NOT_NULL(pack_blob);
@@ -263,8 +258,6 @@ static uint8_t *build_pack_blob_for_atlas_ppu(uint64_t atlas_rid, const uint8_t 
     ph->asset_count = 1;
     ph->header_size = header_size;
     ph->total_size = total_size;
-    ph->meta_offset = with_meta ? meta_offset : 0;
-    ph->meta_count = with_meta ? 1 : 0;
 
     NtAssetEntry *entry = (NtAssetEntry *)(pack_blob + sizeof(NtPackHeader));
     entry[0].resource_id = atlas_rid;
@@ -272,17 +265,9 @@ static uint8_t *build_pack_blob_for_atlas_ppu(uint64_t atlas_rid, const uint8_t 
     entry[0].owner_entry = (uint16_t)0;
     entry[0].offset = atlas_offset;
     entry[0].size = atlas_blob_size;
-    entry[0].meta_offset = with_meta ? meta_offset : 0;
     entry[0]._pad = 0;
 
     memcpy(pack_blob + atlas_offset, atlas_blob, atlas_blob_size);
-    if (with_meta) {
-        NtMetaEntryHeader *mh = (NtMetaEntryHeader *)(pack_blob + meta_offset);
-        mh->resource_id = atlas_rid;
-        mh->kind = nt_hash64_str("pixels_per_unit").value;
-        mh->size = (uint32_t)sizeof(float);
-        memcpy(pack_blob + meta_offset + sizeof(NtMetaEntryHeader), &ppu, sizeof(ppu));
-    }
     ph->checksum = nt_crc32(pack_blob + header_size, total_size - header_size);
 
     *out_total = total_size;
@@ -305,7 +290,7 @@ static nt_resource_t register_test_atlas_ppu(uint64_t atlas_rid, float ppu) {
     uint32_t atlas_blob_size = build_test_atlas_blob(atlas_blob, sizeof(atlas_blob), ppu);
 
     uint32_t pack_total = 0;
-    uint8_t *pack_blob = build_pack_blob_for_atlas_ppu(atlas_rid, atlas_blob, atlas_blob_size, ppu, &pack_total);
+    uint8_t *pack_blob = build_pack_blob_for_atlas(atlas_rid, atlas_blob, atlas_blob_size, &pack_total);
     TEST_ASSERT_TRUE_MESSAGE(s_pack_blob_count < MAX_PACK_BLOBS, "pack blob fixture overflow");
     s_pack_blobs[s_pack_blob_count++] = pack_blob;
 
@@ -1659,7 +1644,7 @@ void test_emit_slice9_bands_follow_pixels_per_unit(void) {
         uint8_t atlas_blob[512];
         const uint32_t atlas_size = build_mock_atlas_blob(atlas_blob, sizeof(atlas_blob), &spec);
         uint32_t pack_size = 0;
-        uint8_t *pack = build_pack_blob_for_atlas_ppu(0xB8ULL, atlas_blob, atlas_size, 0.0F, &pack_size);
+        uint8_t *pack = build_pack_blob_for_atlas(0xB8ULL, atlas_blob, atlas_size, &pack_size);
         TEST_ASSERT_TRUE(s_pack_blob_count < MAX_PACK_BLOBS);
         s_pack_blobs[s_pack_blob_count++] = pack;
         char pack_name[32];

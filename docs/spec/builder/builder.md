@@ -334,9 +334,9 @@ Manifest entries carry a canonical `owner_entry` ordinal. Unique entries point
 to themselves; deduplicated entries point directly to an earlier self-owned
 entry of the same type and byte range. Late encoded-byte dedup requires matching
 types. Early source dedup copies the canonical ordinal even when its source entry
-was itself deduplicated later. Metadata is assigned per resource ID after both
-paths. Sharing is local to one pack; the runtime does not infer ownership from
-equal ranges. Pack dumps use the same authored links for duplicate statistics.
+was itself deduplicated later. Sharing is local to one pack; the runtime does not
+infer ownership from equal ranges. Pack dumps use the same authored links for
+duplicate statistics.
 
 The manifest stores ownership and byte ranges; each asset's payload header
 stores its format version. The encode cache stores payload bytes without the
@@ -653,7 +653,7 @@ nt_build_result_t atlas_result = nt_atlas_commit(atlas);
    - The builder writes each unique block as contiguous float[2] source-space
      positions `(local + trim) * inverse_pixels_per_unit`, a parallel packed u16
      UV array, and indices. Origin remains dynamic. The positive finite inverse
-     PPU is intrinsic to the atlas header; no automatic PPU metadata is emitted.
+     PPU is intrinsic to the atlas header.
    - Sprites on different pages can share a block — the page comes from
      `NtAtlasRegion.page_index`, not from the vertex data.
 9. **cache_write/debug_png** — persist optional successful-build artifacts after all recoverable work has succeeded.
