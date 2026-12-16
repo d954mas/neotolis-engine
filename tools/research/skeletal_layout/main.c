@@ -1117,7 +1117,8 @@ static uint8_t *load_pack_entry(const char *pack_path, const char *resource_id, 
     NtPackHeader hdr;
     memcpy(&hdr, buf, sizeof(hdr));
     const size_t data_start = sizeof(NtPackHeader) + ((size_t)hdr.asset_count * sizeof(NtAssetEntry));
-    if (hdr.magic != NT_PACK_MAGIC || hdr.version != NT_PACK_VERSION || (uint64_t)data_start > (uint64_t)fsz) {
+    if (hdr.magic != NT_PACK_MAGIC || (uint32_t)nt_hash64(buf + NT_PACK_CHECKSUM_START, (uint32_t)fsz - NT_PACK_CHECKSUM_START).value != hdr.checksum || hdr.version != NT_PACK_VERSION ||
+        (uint64_t)data_start > (uint64_t)fsz) {
         free(buf);
         return NULL;
     }

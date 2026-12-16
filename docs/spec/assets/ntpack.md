@@ -157,4 +157,4 @@ that range for the call. Payload ownership is defined in
 
 ## Debugging
 
-Builder includes the `nt_builder_dump_pack(pack_path)` utility that prints pack contents to console. No external tool needed.
+Builder includes the `nt_builder_dump_pack(pack_path)` utility that prints pack contents to console. No external tool needed. It refuses a file whose checksum does not match: nothing else bounds the manifest.

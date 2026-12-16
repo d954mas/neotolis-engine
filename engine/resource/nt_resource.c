@@ -485,7 +485,7 @@ static uint32_t resource_io_issue(const char *path, uint8_t io_type) {
     return 0;
 }
 
-static nt_result_t pack_parse(nt_hash32_t pack_id, const uint8_t *blob, uint32_t blob_size);
+static nt_result_t pack_parse(uint16_t pack_idx, const uint8_t *blob, uint32_t blob_size);
 
 static uint32_t pack_checksum(const uint8_t *blob, uint32_t blob_size) { return (uint32_t)nt_hash64(blob + NT_PACK_CHECKSUM_START, blob_size - NT_PACK_CHECKSUM_START).value; }
 
@@ -662,7 +662,7 @@ void nt_resource_step(void) {
                     s_resource.needs_resolve = true;
                 } else {
                     /* First load: full parse */
-                    if (pack_parse((nt_hash32_t){pack->pack_id}, loaded_blob, loaded_size) != NT_OK) {
+                    if (pack_parse(pi, loaded_blob, loaded_size) != NT_OK) {
                         free(loaded_blob);
                         pack->pack_state = NT_PACK_STATE_FAILED;
                     }
@@ -899,36 +899,22 @@ nt_result_t nt_resource_set_priority(nt_hash32_t pack_id, int16_t new_priority) 
 /* ---- Pack parsing ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static nt_result_t pack_parse(nt_hash32_t pack_id, const uint8_t *blob, uint32_t blob_size) {
+static nt_result_t pack_parse(uint16_t pack_idx, const uint8_t *blob, uint32_t blob_size) {
 #if NT_RESOURCE_TIMING_ENABLED
     double parse_start = nt_time_now();
 #endif
     nt_result_t result = NT_ERR_INVALID_ARG;
-    if (!s_resource.initialized) {
-        goto parse_done;
-    }
+    NtPackMeta *pack = &s_resource.packs[pack_idx];
+    NT_ASSERT(pack->pack_type == NT_PACK_FILE);
 
-    int16_t pack_idx = find_pack(pack_id.value);
-    if (pack_idx < 0) {
-        NT_LOG_ERROR("parse_pack not mounted");
-        goto parse_done;
-    }
-
-    if (s_resource.packs[pack_idx].blob_size != 0) {
-        NT_LOG_ERROR("pack already parsed");
-        goto parse_done;
-    }
-
-    NT_ASSERT(s_resource.packs[pack_idx].pack_type == NT_PACK_FILE);
-
-    /* Not a pack, or damaged bytes: rejected before any state changes. */
+    /* Not a pack, or damaged bytes: the only recoverable rejections, taken before any state changes. */
     const NtPackHeader *h = (const NtPackHeader *)blob;
     if (blob_size < sizeof(NtPackHeader) || h->magic != NT_PACK_MAGIC) {
-        NT_LOG_ERROR("pack 0x%08X: not a pack", pack_id.value);
+        NT_LOG_ERROR("pack 0x%08X: not a pack", pack->pack_id);
         goto parse_done;
     }
     if (pack_checksum(blob, blob_size) != h->checksum) {
-        NT_LOG_ERROR("pack 0x%08X: checksum mismatch", pack_id.value);
+        NT_LOG_ERROR("pack 0x%08X: checksum mismatch", pack->pack_id);
         goto parse_done;
     }
 
@@ -958,14 +944,13 @@ static nt_result_t pack_parse(nt_hash32_t pack_id, const uint8_t *blob, uint32_t
             .resource_id = entry->resource_id,
             .asset_type = entry->asset_type,
             .owner_asset = s_resource.free_assets[old_top - 1U - entry->owner_entry],
-            .pack_index = (uint16_t)pack_idx,
+            .pack_index = pack_idx,
             .offset = entry->offset,
             .size = entry->size,
             .state = NT_ASSET_STATE_REGISTERED,
         };
     }
 
-    NtPackMeta *pack = &s_resource.packs[pack_idx];
     pack->blob = blob;
     pack->blob_size = blob_size;
     pack->checksum = h->checksum;
@@ -983,16 +968,17 @@ parse_done:
 
 /* Public bytes are caller-owned: no resource I/O may own the pack, and evict/unmount never free them. */
 nt_result_t nt_resource_parse_pack(nt_hash32_t pack_id, const uint8_t *blob, uint32_t blob_size) {
-    int16_t idx = -1;
-    if (s_resource.initialized) {
-        idx = find_pack(pack_id.value);
+    const int16_t idx = s_resource.initialized ? find_pack(pack_id.value) : (int16_t)-1;
+    /* A parsed pack is a plain rejection, even while its reread is in flight. */
+    if (idx < 0 || s_resource.packs[idx].blob_size != 0) {
+        NT_LOG_ERROR("parse_pack: pack 0x%08X is not mounted or is already parsed", pack_id.value);
+        return NT_ERR_INVALID_ARG;
     }
-    /* A parsed pack returns NT_ERR_INVALID_ARG below, even while a reread is in flight. */
-    NT_ASSERT((idx < 0 || s_resource.packs[idx].blob_size != 0 || (s_resource.packs[idx].io_request_id == 0 && s_resource.packs[idx].retry_time_ms == 0)) &&
-              "parse_pack while resource I/O loads the pack");
-    const nt_result_t result = pack_parse(pack_id, blob, blob_size);
+    NtPackMeta *pack = &s_resource.packs[idx];
+    NT_ASSERT(pack->io_request_id == 0 && pack->retry_time_ms == 0 && "parse_pack while resource I/O loads the pack");
+    const nt_result_t result = pack_parse((uint16_t)idx, blob, blob_size);
     if (result == NT_OK) {
-        s_resource.packs[idx].io_type = NT_IO_NONE;
+        pack->io_type = NT_IO_NONE;
     }
     return result;
 }

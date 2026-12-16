@@ -127,10 +127,12 @@ static void test_direct_parse_and_rejection_replace_last_result(void) {
     assert_parse(0);
     TEST_ASSERT_TRUE(nt_resource_get_last_step_ms() == 0.0F);
     TEST_ASSERT_TRUE(nt_resource_get_last_activate_ms() == 0.0F);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(s_id, (const uint8_t *)&s_pack, sizeof s_pack));
-    assert_parse(125);
-    s_tick = 0.25;
+    s_pack.checksum ^= 1U;
     TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(s_id, (const uint8_t *)&s_pack, sizeof s_pack));
+    assert_parse(125);
+    s_pack.checksum ^= 1U;
+    s_tick = 0.25;
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(s_id, (const uint8_t *)&s_pack, sizeof s_pack));
     assert_parse(250);
 #if NT_RESOURCE_TIMING_ENABLED
     TEST_ASSERT_EQUAL_UINT32(4, s_reads);

@@ -2821,6 +2821,14 @@ void test_dump_valid_pack(void) {
     /* Dump should succeed */
     r = nt_builder_dump_pack(pack_path);
     TEST_ASSERT_EQUAL(NT_BUILD_OK, r);
+
+    /* One damaged byte inflates asset_count: the dump refuses the file before it reads the manifest. */
+    FILE *f = fopen(pack_path, "r+b");
+    TEST_ASSERT_NOT_NULL(f);
+    (void)fseek(f, (long)offsetof(NtPackHeader, asset_count), SEEK_SET);
+    (void)fputc(3, f);
+    (void)fclose(f);
+    TEST_ASSERT_EQUAL(NT_BUILD_ERR_FORMAT, nt_builder_dump_pack(pack_path));
 }
 
 static void count_dump_regions(nt_log_level_t level, const char *domain, const char *message, void *user_data) {

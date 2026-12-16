@@ -594,12 +594,13 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
         return NT_BUILD_ERR_FORMAT;
     }
 
-#if NT_LOG_MIN_LEVEL == 0
-    /* Printed before any rejection, so a damaged file names itself. */
-    uint32_t computed_checksum = (uint32_t)nt_hash64(buffer + NT_PACK_CHECKSUM_START, file_size - NT_PACK_CHECKSUM_START).value;
-    NT_LOG_INFO("Pack: %s (v%u, %u assets)", pack_path, header->version, header->asset_count);
-    NT_LOG_INFO("Checksum: 0x%08X %s", header->checksum, (computed_checksum == header->checksum) ? "OK" : "MISMATCH");
-#endif
+    /* Nothing but the checksum bounds asset_count and the entry sizes, so the manifest is read only from a verified file. */
+    const uint32_t computed_checksum = (uint32_t)nt_hash64(buffer + NT_PACK_CHECKSUM_START, file_size - NT_PACK_CHECKSUM_START).value;
+    if (computed_checksum != header->checksum) {
+        NT_LOG_ERROR("Checksum mismatch (stored 0x%08X, computed 0x%08X) -- damaged file, or built before pack version 5", header->checksum, computed_checksum);
+        free(buffer);
+        return NT_BUILD_ERR_FORMAT;
+    }
 
     /* Validate version -- no backwards compat */
     if (header->version != NT_PACK_VERSION) {
@@ -609,14 +610,7 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
     }
 
 #if NT_LOG_MIN_LEVEL == 0
-    /* Parse entries */
-    uint32_t max_entries = (file_size - (uint32_t)sizeof(NtPackHeader)) / (uint32_t)sizeof(NtAssetEntry);
-    uint32_t count = header->asset_count;
-    if (count > max_entries) {
-        NT_LOG_WARN("asset_count (%u) exceeds space for entries (%u)", count, max_entries);
-        count = max_entries;
-    }
-
+    const uint32_t count = header->asset_count;
     const NtAssetEntry *entries = (const NtAssetEntry *)(buffer + sizeof(NtPackHeader));
 
     /* Parse .h file for name resolution */
@@ -638,6 +632,8 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
     mz_ulong compress_bound = mz_compressBound((mz_ulong)max_asset_size);
     uint8_t *compress_buf = (uint8_t *)malloc((size_t)compress_bound);
 
+    NT_LOG_INFO("Pack: %s (v%u, %u assets)", pack_path, header->version, header->asset_count);
+    NT_LOG_INFO("Checksum: 0x%08X OK", header->checksum);
     NT_LOG_INFO("");
     NT_LOG_INFO("  %-3s %-40s %-10s %-28s %s", "#", "Name", "Type", "Size", "Note");
     NT_LOG_INFO("  %-3s %-40s %-10s %-28s %s", "-", "----", "----", "----", "----");
@@ -649,9 +645,8 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
     /* Print each entry */
     for (uint32_t i = 0; i < count; i++) {
         const NtAssetEntry *e = &entries[i];
-        bool in_bounds = (e->offset < file_size) && (e->size <= file_size - e->offset);
-        const uint8_t *asset_data = in_bounds ? (buffer + e->offset) : NULL;
-        uint32_t asset_size = in_bounds ? e->size : 0;
+        const uint8_t *asset_data = buffer + e->offset;
+        uint32_t asset_size = e->size;
 
         /* Name resolution */
         char fallback_name[32];
