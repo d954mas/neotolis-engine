@@ -48,7 +48,7 @@ Custom flat binary format instead of ZIP. Rationale:
 └──────────────────────────────────────┘
 ```
 
-Assets aligned to 4 bytes (NT_PACK_ASSET_ALIGN). Header/entries region aligned to 8 bytes (NT_PACK_DATA_ALIGN) before data start. Entries are read through the packed type: a `resource_id` is not 8-byte aligned.
+Assets aligned to 4 bytes (NT_PACK_ASSET_ALIGN). Header/entries region aligned to 8 bytes (NT_PACK_DATA_ALIGN) before data start. Entries are read through the packed type: `resource_id` is only 4-byte aligned.
 
 Every entry stores its own file-relative `offset` and `size`, including aliases.
 The builder adds the final `header_size` to payload-buffer offsets when writing
@@ -93,7 +93,7 @@ valid and unchanged until unmount or shutdown and frees them afterward. A reject
 parse does not retain the supplied buffer. Resource-managed I/O owns its loaded
 buffer and frees it on eviction or unmount.
 
-NTPACK v4 uses the 16-bit `owner_entry` field in each 20-byte entry:
+`owner_entry` rules:
 
 - Entry i owns its runtime object when owner_entry equals i.
 - An alias points to an earlier entry which points to itself. Chains, forward

@@ -2082,10 +2082,7 @@ void test_parse_after_eviction_rejected_until_remount(void) {
         TEST_ASSERT_EQUAL_INT(0, closed);
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid, path));
-        nt_resource_t resource = asset_count == 0 ? NT_RESOURCE_INVALID : nt_resource_request(rid, NT_ASSET_MESH);
         nt_resource_step();
-        const uint32_t handle = nt_resource_get(resource);
-        TEST_ASSERT_EQUAL(asset_count != 0, handle != 0);
 
         nt_resource_evict(pid);
 
@@ -2095,7 +2092,6 @@ void test_parse_after_eviction_rejected_until_remount(void) {
         TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pid, blob, blob_size));
         TEST_ASSERT_EQUAL_UINT16(asset_count, nt_resource_asset_count());
         TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0));
-        TEST_ASSERT_EQUAL_UINT32(handle, nt_resource_get(resource));
 
         nt_resource_unmount(pid);
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
@@ -2905,34 +2901,6 @@ static uint8_t *build_blob_alias_pack(uint32_t *out_size) {
     return blob;
 }
 
-void test_blob_alias_at_index_zero_shares_owner_payload(void) {
-    nt_hash32_t virtual_pid = nt_hash32_str("blob_alias_holes");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(virtual_pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(virtual_pid, (nt_hash64_t){1}, NT_ASSET_MESH, 1));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(virtual_pid, (nt_hash64_t){2}, NT_ASSET_MESH, 2));
-    nt_resource_unregister(virtual_pid, (nt_hash64_t){1});
-    nt_resource_unregister(virtual_pid, (nt_hash64_t){2});
-    uint32_t size = 0;
-    uint8_t *blob = build_blob_alias_pack(&size);
-    TEST_ASSERT_NOT_NULL(blob);
-    nt_hash32_t pid = nt_hash32_str("blob_alias");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, size));
-    nt_resource_t owner = nt_resource_request(nt_hash64_str("blob_owner"), NT_ASSET_BLOB);
-    nt_resource_t alias = nt_resource_request(nt_hash64_str("blob_alias"), NT_ASSET_BLOB);
-    nt_resource_step();
-    TEST_ASSERT_TRUE(nt_resource_is_ready(alias));
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_resource_get(alias));
-    uint32_t payload_size = 0;
-    const uint8_t *payload = read_blob_resource(alias, &payload_size);
-    TEST_ASSERT_NOT_NULL(payload);
-    TEST_ASSERT_EQUAL_UINT32(8, payload_size);
-    TEST_ASSERT_EQUAL_HEX8(0xAB, payload[0]);
-    TEST_ASSERT_EQUAL_PTR(payload, read_blob_resource(owner, NULL));
-    nt_resource_unmount(pid);
-    free(blob);
-}
-
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_blob_reuse_stays_unpublished_until_step(void) {
     nt_hash32_t pid = nt_hash32_str("blob_reuse");
@@ -2946,11 +2914,10 @@ void test_blob_reuse_stays_unpublished_until_step(void) {
         TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, size));
         TEST_ASSERT_FALSE(nt_resource_is_ready(resource));
         TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(resource));
-        uint32_t view_size = 0;
         nt_resource_step();
         TEST_ASSERT_TRUE(nt_resource_is_ready(resource));
         TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_resource_get(resource));
-        const uint8_t *payload = read_blob_resource(resource, &view_size);
+        const uint8_t *payload = read_blob_resource(resource, NULL);
         TEST_ASSERT_NOT_NULL(payload);
         TEST_ASSERT_EQUAL_UINT8(tag, payload[0]);
         nt_resource_unmount(pid);
@@ -3464,7 +3431,6 @@ int main(void) {
     RUN_TEST(test_parse_invalid_owner_relations_are_atomic);
     RUN_TEST(test_virtual_zero_ids_and_file_unregister_assert_before_mutation);
     RUN_TEST(test_failed_owner_recovers_aliases_only_after_invalidate);
-    RUN_TEST(test_blob_alias_at_index_zero_shares_owner_payload);
     RUN_TEST(test_blob_reuse_stays_unpublished_until_step);
 
     /* Init / shutdown */

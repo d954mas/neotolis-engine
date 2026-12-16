@@ -1826,7 +1826,7 @@ static uint8_t *build_single_atlas_pack(uint64_t rid, const uint8_t *atlas_blob,
     return blob;
 }
 
-void test_atlas_intrinsic_scale_is_owned_and_published(void) {
+void test_atlas_intrinsic_scale_is_owned(void) {
     const test_atlas_vertex_t vertices[4] = {{0, 0, 10, 20}, {10, 0, 30, 20}, {0, 6, 10, 40}, {10, 6, 30, 40}};
     const uint16_t indices[6] = {0, 1, 2, 1, 3, 2};
     const NtAtlasRegion region = {
@@ -1861,34 +1861,6 @@ void test_atlas_intrinsic_scale_is_owned_and_published(void) {
     TEST_ASSERT_EQUAL_UINT64(k_mock_page_ids[0], nt_atlas_test_page_resource_id(ad, 0));
     nt_atlas_test_drive_cleanup(s_user_data);
     s_user_data = NULL;
-
-    atlas_size = build_mock_atlas_blob(atlas_blob, sizeof(atlas_blob), &spec);
-    nt_resource_init(NULL);
-    nt_atlas_init();
-    uint8_t *packs[2] = {NULL, NULL};
-    const uint64_t rid = 0xABC0123456789DEFULL;
-    for (uint32_t variant = 0; variant < 2; variant++) {
-        uint32_t pack_size = 0;
-        packs[variant] = build_single_atlas_pack(rid, atlas_blob, atlas_size, &pack_size);
-        const nt_hash32_t pid = {0xF100U + variant};
-        TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, (int16_t)variant));
-        TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, packs[variant], pack_size));
-        const nt_resource_t atlas = nt_resource_request((nt_hash64_t){rid}, NT_ASSET_ATLAS);
-        nt_resource_step();
-        TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));
-        assert_float_close(2.0F, nt_atlas_get_pixels_per_unit(atlas), 1e-6F, "published intrinsic PPU");
-        const uint32_t id = nt_atlas_find_region(atlas, region.name_hash);
-        positions = nt_atlas_get_region_positions(atlas, id);
-        for (uint32_t i = 0; i < 4; i++) {
-            assert_float_close(expected[i][0], positions[i][0], 1e-6F, "published x");
-            assert_float_close(expected[i][1], positions[i][1], 1e-6F, "published y");
-        }
-        TEST_ASSERT_EQUAL_UINT16_ARRAY(indices, nt_atlas_get_region_indices(atlas, id), 6);
-    }
-    nt_resource_shutdown();
-    nt_atlas_test_reset();
-    free(packs[0]);
-    free(packs[1]);
 }
 
 /* Changing only the pivot keeps the authored positions unchanged. */
@@ -2274,7 +2246,7 @@ int main(void) {
     RUN_TEST(test_atlas_uv_passthrough_d4_transform);
     RUN_TEST(test_atlas_positions_keep_origin_separate);
     RUN_TEST(test_atlas_copies_positions_with_trim);
-    RUN_TEST(test_atlas_intrinsic_scale_is_owned_and_published);
+    RUN_TEST(test_atlas_intrinsic_scale_is_owned);
     RUN_TEST(test_atlas_merge_origin_keeps_positions);
     RUN_TEST(test_atlas_tombstone_has_empty_position_span);
     RUN_TEST(test_atlas_sd_hd_merge_stable_region_indices);

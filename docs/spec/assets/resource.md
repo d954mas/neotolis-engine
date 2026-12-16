@@ -41,12 +41,10 @@ The host may forward values to its existing metrics collector; the last parse
 must not be reported as the cost of every frame. JS memory peaks and JS-to-WASM
 copy time belong to an external benchmark, not this producer.
 
-`nt_resource_get_resident_blob_bytes()` is available even with timing OFF. It
-scans existing pack state on demand: each non-NULL blob contributes its size once
-per pack, including caller-owned blobs. After blob eviction, its preserved size
-contributes nothing. Virtual packs without data contribute zero. This is resident
-pack data, not registry storage, I/O buffers, runtime CPU/GPU assets or total
-process memory; there is no mirrored allocation accounting.
+`nt_resource_get_resident_blob_bytes()` sums resident pack blobs on demand, once
+per pack and caller-owned included; it works with timing OFF. Evicted and virtual
+packs contribute zero. It is not registry storage, I/O buffers, runtime CPU/GPU
+assets or process memory.
 
 Owned FONT and BLOB data have separate construction and steady-state costs. With
 source pack size P and owned payloads totaling C (each font's merged copy of

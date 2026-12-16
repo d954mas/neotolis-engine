@@ -2,10 +2,11 @@
 
 **Status:** Proposed target contract; not implemented. Revised 2026-12-16.
 
-This chapter states what epic #501 has not shipped yet. [Resource System](resource.md),
+This chapter states the remaining target of epic #501. [Resource System](resource.md),
 [Async Loading](async-loading.md) and [Pack Format](ntpack.md) describe shipped behavior, including
 [owned asset data](resource.md#owned-asset-data), direct fonts and BLOBs, explicit eviction and
-[font measurements](../ui/nt-ui.md#font-measurements).
+[font measurements](../ui/nt-ui.md#font-measurements); a shipped rule is repeated here only where a
+remaining one builds on it.
 Names below are provisional. The task sequence and acceptance live in the epic and its issues;
 each task moves its implemented contract into the current chapters and out of this one. Breaking
 APIs is allowed.
@@ -92,6 +93,7 @@ pointers truncated to 32 bits; zero means no object.
 | `install(res, pack, entry)` | If `current` is READY, write `pending`, overwriting any previous one. Otherwise write `current` directly and clear `pending`. May precede catalog readiness. |
 | `bind(res, handle)` | `current` becomes `RUNTIME(handle)` and `pending` clears. The game keeps ownership, destroys the object itself, and calls `bind` again after recreating it. |
 | `unload(res)` | `current` and `pending` become `NONE`. The slot stops exposing an object before the call returns. Reloading means installing again. |
+| `entry_bytes(pack, entry, &size)` | Borrowed view of a resident entry's bytes, the input of a font fill. NULL and size 0 until resident; valid until `evict` or `close`. |
 | `evict(pack)` | Frees source bytes. A later read frees them again once needed entries have activated. Memory-backed bytes stay with the caller. |
 | `close(pack)` | Unloads slots whose `current` names the pack. For other slots, clears only a `pending` naming that pack, preserving `current`. Destroys the pack's objects and invalidates its handle. Like any GPU destruction, it is illegal from the first pass until the frame ends. |
 
@@ -189,6 +191,9 @@ compares handles instead.
 Consumers retain `nt_resource_t`; a runtime handle or pointer read from it is a cached observation.
 Assigning a different resource uses the consumer's setter. Direct typed borrowers keep their type's
 explicit lifetime contract and reacquire after replacement or loss.
+
+The optional texture placeholder stays an explicit render fallback: a getter may return it for an
+unready texture slot, so `get != 0` never substitutes for the readiness check.
 
 ### 5.2 Region references
 

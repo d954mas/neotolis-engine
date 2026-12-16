@@ -47,11 +47,7 @@ typedef struct {
 } NtPackHeader;
 #pragma pack(pop)
 
-/*
- * AssetEntry: 20 bytes total (packed).
- * resource_id(8) + offset(4) + size(4) + owner_entry(2) +
- * asset_type(1) + _pad(1) = 20
- */
+/* AssetEntry: 20 bytes. */
 #pragma pack(push, 1)
 typedef struct {
     uint64_t resource_id; /* 0:  nt_hash64 of asset path */
