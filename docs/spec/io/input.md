@@ -131,9 +131,10 @@ existing connection.
 
 ## Cursor modes
 
-`nt_window_set_cursor_mode` (`window/nt_window.h`) sets `NT_CURSOR_NORMAL`, `NT_CURSOR_HIDDEN` or
-`NT_CURSOR_LOCKED`. A game calls it on a transition, for example LOCKED on the press that starts
-mouselook and NORMAL on Escape. Hidden mode only hides the cursor over the window.
+`nt_window_set_cursor_mode` (`window/nt_window.h`) sets `NT_CURSOR_MODE_NORMAL`, `NT_CURSOR_MODE_HIDDEN` or
+`NT_CURSOR_MODE_LOCKED`. A game calls it on a transition, for example LOCKED on the press that starts
+mouselook and NORMAL on Escape. Hidden mode only hides the cursor over the window. The shape that
+normal mode shows is a separate choice: [Cursor](../runtime/platform.md#cursor).
 `nt_window_poll` publishes the lock state in `g_nt_window.mouse_lock`:
 
 - `NT_MOUSE_UNLOCKED`: the mode is normal or hidden, or the browser ended or refused the lock.

@@ -907,6 +907,15 @@ EMSCRIPTEN_KEEPALIVE const char *nt_test_input_buffer(void) { return s_state.cyr
 EMSCRIPTEN_KEEPALIVE int nt_test_mouse(void) { return (g_nt_input.pointers[0].active ? 1 : 0) | (g_nt_input.pointers[0].buttons[NT_BUTTON_LEFT].is_down ? 2 : 0); }
 
 EMSCRIPTEN_KEEPALIVE void nt_test_cursor_mode(int mode) { nt_window_set_cursor_mode((nt_cursor_mode_t)mode); }
+EMSCRIPTEN_KEEPALIVE void nt_test_cursor(uint32_t cursor) { nt_window_set_cursor(cursor); }
+EMSCRIPTEN_KEEPALIVE void nt_test_cursor_image(uint32_t cursor, int seed) {
+    uint8_t rgba[6 * 4 * 4];
+    for (int i = 0; i < (int)sizeof rgba; i++) {
+        rgba[i] = (uint8_t)((i * 37) + seed); /* low alpha too: cursor.spec.ts compares every byte */
+    }
+    nt_window_set_cursor_image(cursor, &(nt_cursor_image_desc_t){.rgba = rgba, .width = 6, .height = 4, .hot_x = 5, .hot_y = 3, .size = 4.0F});
+}
+EMSCRIPTEN_KEEPALIVE double nt_test_display_scale(void) { return (double)g_nt_window.display_scale; }
 
 #if NT_INPUT_MAX_GAMEPADS
 static char s_nt_first_frame_pads[(NT_INPUT_MAX_GAMEPADS * 192) + 16];
@@ -1134,6 +1143,9 @@ EM_JS(void, nt_test_install_hooks, (void), {
         get 'ready'() { return _nt_test_ready() !== 0; },
         'input_buffer': function() { return UTF8ToString(_nt_test_input_buffer()); },
         'cursor_mode': function(mode) { _nt_test_cursor_mode(mode); },
+        'cursor': function(cursor) { _nt_test_cursor(cursor); },
+        'cursor_image': function(cursor, seed) { _nt_test_cursor_image(cursor, seed); },
+        'display_scale': function() { return _nt_test_display_scale(); },
         'input_poll': function() { return JSON.parse(UTF8ToString(_nt_test_input_poll())); },
         'mouse': function() { var m = _nt_test_mouse(); return { 'active': (m & 1) !== 0, 'down': (m & 2) !== 0 }; },
         'walk_text_cmd_count': function() { return _nt_test_walk_text_cmd_count() >>> 0; },

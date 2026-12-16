@@ -7,9 +7,9 @@
 #include "log/nt_log.h"
 #include "window/nt_window.h"
 
-#if NT_INPUT_MAX_GAMEPADS
+#include <math.h>
+#include <stdlib.h>
 #include <string.h>
-#endif
 
 static GLFWwindow *s_glfw_window = NULL;
 
@@ -140,7 +140,7 @@ static nt_key_t glfw_key_to_nt(int key) {
 /* The mouse at a cursor position in window coordinates, with the held buttons. A locked cursor is
    virtual and unbounded: the pointer keeps its place and only the device motion counts. */
 static void mouse_at(double xpos, double ypos) {
-    const bool locked = s_cursor_mode == NT_CURSOR_LOCKED;
+    const bool locked = s_cursor_mode == NT_CURSOR_MODE_LOCKED;
     if (!locked) {
         s_pointer_x = (float)xpos * g_nt_window.dpr;
         s_pointer_y = (float)ypos * g_nt_window.dpr;
@@ -187,7 +187,7 @@ static void glfw_cursor_enter_callback(GLFWwindow *window, int entered) {
     if (entered) {
         s_cursor_jump = true; /* no motion was reported outside; X11 also feeds the entry position to a locked cursor */
     }
-    if (s_cursor_mode == NT_CURSOR_LOCKED) {
+    if (s_cursor_mode == NT_CURSOR_MODE_LOCKED) {
         return;
     }
     if (entered) {
@@ -225,7 +225,7 @@ static void glfw_mouse_button_callback(GLFWwindow *window, int button, int actio
     }
 
     mouse_at_cursor();
-    if (s_cursor_mode != NT_CURSOR_LOCKED && s_cached_buttons == 0 && !glfwGetWindowAttrib(s_glfw_window, GLFW_HOVERED)) {
+    if (s_cursor_mode != NT_CURSOR_MODE_LOCKED && s_cached_buttons == 0 && !glfwGetWindowAttrib(s_glfw_window, GLFW_HOVERED)) {
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LEAVE}); /* a drag released outside: the leave was ignored while held */
     }
 }
@@ -371,6 +371,123 @@ static void poll_pads(void) {
 // #endregion
 #endif
 
+// #region cursors
+typedef struct {
+    nt_cursor_image_desc_t image; /* owns rgba, NULL in an empty slot: a new display scale resamples it */
+    GLFWcursor *cursor;
+} cursor_slot_t;
+
+static GLFWcursor *s_system_cursors[NT_CURSOR_GAME]; /* NULL shows the arrow */
+static cursor_slot_t s_cursor_slots[NT_CURSOR_MAX_GAME];
+static uint32_t s_cursor; /* the chosen one */
+
+/* The average of the source rectangle, weighted by alpha so transparent pixels do not tint the edges. */
+static void average_pixels(const nt_cursor_image_desc_t *image, float x0, float y0, float x1, float y1, uint8_t out[4]) {
+    float sum[4] = {0};
+    for (uint32_t y = (uint32_t)y0; y < image->height && (float)y < y1; ++y) {
+        const float cover_y = fminf((float)(y + 1U), y1) - fmaxf((float)y, y0);
+        for (uint32_t x = (uint32_t)x0; x < image->width && (float)x < x1; ++x) {
+            const uint8_t *p = &image->rgba[(((size_t)y * image->width) + x) * 4U];
+            const float alpha = cover_y * (fminf((float)(x + 1U), x1) - fmaxf((float)x, x0)) * (float)p[3];
+            sum[0] += alpha * (float)p[0];
+            sum[1] += alpha * (float)p[1];
+            sum[2] += alpha * (float)p[2];
+            sum[3] += alpha;
+        }
+    }
+    for (int c = 0; c < 3; ++c) {
+        out[c] = sum[3] > 0.0F ? (uint8_t)lroundf(sum[c] / sum[3]) : 0U;
+    }
+    out[3] = (uint8_t)lroundf(sum[3] / ((x1 - x0) * (y1 - y0)));
+}
+
+static GLFWcursor *create_image_cursor(const nt_cursor_image_desc_t *image) {
+    /* Cursor pixels are physical on Windows and X11, points on macOS and Wayland. */
+    const int platform = glfwGetPlatform();
+    const float scale = platform == GLFW_PLATFORM_WIN32 || platform == GLFW_PLATFORM_X11 ? g_nt_window.display_scale : 1.0F;
+    const float shown = image->size * scale;
+    const uint32_t width = (uint32_t)fmaxf(1.0F, roundf(shown));
+    const uint32_t height = (uint32_t)fmaxf(1.0F, roundf(shown * (float)image->height / (float)image->width));
+
+    uint8_t *pixels = (uint8_t *)malloc((size_t)width * height * 4U);
+    NT_ASSERT(pixels != NULL);
+    const float step_x = (float)image->width / (float)width;
+    const float step_y = (float)image->height / (float)height;
+    for (uint32_t y = 0; y < height; ++y) {
+        for (uint32_t x = 0; x < width; ++x) {
+            average_pixels(image, (float)x * step_x, (float)y * step_y, (float)(x + 1U) * step_x, (float)(y + 1U) * step_y, &pixels[(((size_t)y * width) + x) * 4U]);
+        }
+    }
+    GLFWcursor *cursor =
+        glfwCreateCursor(&(GLFWimage){.width = (int)width, .height = (int)height, .pixels = pixels}, (int)(image->hot_x * width / image->width), (int)(image->hot_y * height / image->height));
+    free(pixels);
+    if (cursor == NULL) {
+        NT_LOG_WARN("cursor image %ux%u unavailable: the arrow replaces it", width, height);
+    }
+    return cursor;
+}
+
+static void rebuild_slot_cursor(uint32_t slot) {
+    GLFWcursor *old = s_cursor_slots[slot].cursor;
+    s_cursor_slots[slot].cursor = create_image_cursor(&s_cursor_slots[slot].image);
+    if (s_cursor == NT_CURSOR_GAME + slot) {
+        glfwSetCursor(s_glfw_window, s_cursor_slots[slot].cursor); /* before the destroy, which would show the arrow */
+    }
+    glfwDestroyCursor(old);
+}
+
+static void create_system_cursors(void) {
+    static const int k_shapes[NT_CURSOR_GAME] = {
+        [NT_CURSOR_SYSTEM_POINTER] = GLFW_POINTING_HAND_CURSOR, [NT_CURSOR_SYSTEM_CROSSHAIR] = GLFW_CROSSHAIR_CURSOR,     [NT_CURSOR_SYSTEM_TEXT] = GLFW_IBEAM_CURSOR,
+        [NT_CURSOR_SYSTEM_MOVE] = GLFW_RESIZE_ALL_CURSOR,       [NT_CURSOR_SYSTEM_NOT_ALLOWED] = GLFW_NOT_ALLOWED_CURSOR,
+    };
+    for (uint32_t i = NT_CURSOR_SYSTEM_ARROW + 1U; i < NT_CURSOR_GAME; ++i) {
+        s_system_cursors[i] = glfwCreateStandardCursor(k_shapes[i]);
+        if (s_system_cursors[i] == NULL) {
+            NT_LOG_WARN("system cursor %u unavailable: the arrow replaces it", i);
+        }
+    }
+}
+
+static void sync_display_scale(void) {
+    float scale = 0.0F;
+    glfwGetWindowContentScale(s_glfw_window, &scale, NULL);
+    if (scale <= 0.0F || scale == g_nt_window.display_scale) { /* 0: Windows failed to tell */
+        return;
+    }
+    g_nt_window.display_scale = scale;
+    for (uint32_t i = 0; i < NT_CURSOR_MAX_GAME; ++i) {
+        if (s_cursor_slots[i].image.rgba != NULL) {
+            rebuild_slot_cursor(i);
+        }
+    }
+}
+
+void nt_window_set_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *desc) {
+    nt_window_assert_cursor_image(cursor, desc);
+    NT_ASSERT(s_glfw_window != NULL && "nt_window_init first");
+    const uint32_t slot = cursor - NT_CURSOR_GAME;
+    const size_t bytes = (size_t)desc->width * desc->height * 4U;
+    uint8_t *rgba = (uint8_t *)malloc(bytes);
+    NT_ASSERT(rgba != NULL);
+    memcpy(rgba, desc->rgba, bytes);
+    free((void *)s_cursor_slots[slot].image.rgba);
+    s_cursor_slots[slot].image = *desc;
+    s_cursor_slots[slot].image.rgba = rgba;
+    rebuild_slot_cursor(slot);
+}
+
+void nt_window_set_cursor(uint32_t cursor) {
+    NT_ASSERT(s_glfw_window != NULL && "nt_window_init first");
+    NT_ASSERT(cursor < NT_CURSOR_GAME + NT_CURSOR_MAX_GAME);
+    NT_ASSERT((cursor < NT_CURSOR_GAME || s_cursor_slots[cursor - NT_CURSOR_GAME].image.rgba != NULL) && "nt_window_set_cursor_image first");
+    if (cursor != s_cursor) {
+        s_cursor = cursor;
+        glfwSetCursor(s_glfw_window, cursor < NT_CURSOR_GAME ? s_system_cursors[cursor] : s_cursor_slots[cursor - NT_CURSOR_GAME].cursor);
+    }
+}
+// #endregion
+
 /* ---- Helpers ---- */
 
 static void sync_sizes(void) {
@@ -387,6 +504,7 @@ static void sync_sizes(void) {
        when the process lacks DPI awareness. */
     float device_dpr = (win_w > 0) ? (float)fb_w / (float)win_w : 1.0F;
     nt_window_apply_sizes((float)win_w, (float)win_h, device_dpr);
+    sync_display_scale();
 }
 
 /* ---- Lifecycle ---- */
@@ -437,6 +555,7 @@ void nt_window_init(void) {
 
     /* Query initial sizes via shared DPR logic (respects max_dpr) */
     sync_sizes();
+    create_system_cursors();
 
     /* Save initial windowed position/size for fullscreen restore */
     glfwGetWindowPos(s_glfw_window, &s_windowed_x, &s_windowed_y);
@@ -475,7 +594,7 @@ void nt_window_poll(void) {
     glfwPollEvents(); /* Pump OS events → callbacks apply input */
     sync_sizes();
     g_nt_window.mouse_lock = NT_MOUSE_UNLOCKED;
-    if (s_cursor_mode == NT_CURSOR_LOCKED) { /* a focus loss pauses a lock: GLFW captures the cursor again on focus */
+    if (s_cursor_mode == NT_CURSOR_MODE_LOCKED) { /* a focus loss pauses a lock: GLFW captures the cursor again on focus */
         g_nt_window.mouse_lock = s_focused ? NT_MOUSE_LOCKED : NT_MOUSE_LOCK_PENDING;
     }
 #if NT_INPUT_MAX_GAMEPADS
@@ -493,7 +612,12 @@ void nt_window_shutdown(void) {
         glfwDestroyWindow(s_glfw_window);
         s_glfw_window = NULL;
     }
-    s_cursor_mode = NT_CURSOR_NORMAL;
+    for (uint32_t i = 0; i < NT_CURSOR_MAX_GAME; ++i) {
+        free((void *)s_cursor_slots[i].image.rgba);
+        s_cursor_slots[i] = (cursor_slot_t){0}; /* glfwTerminate destroys the cursors; init creates the system ones again */
+    }
+    s_cursor = NT_CURSOR_SYSTEM_ARROW;
+    s_cursor_mode = NT_CURSOR_MODE_NORMAL;
     g_nt_window.mouse_lock = NT_MOUSE_UNLOCKED;
     s_cached_buttons = 0;
     glfwTerminate();
@@ -501,7 +625,7 @@ void nt_window_shutdown(void) {
 
 void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
     static const int k_glfw_modes[] = {GLFW_CURSOR_NORMAL, GLFW_CURSOR_HIDDEN, GLFW_CURSOR_DISABLED};
-    NT_ASSERT((unsigned)mode <= NT_CURSOR_LOCKED);
+    NT_ASSERT((unsigned)mode <= NT_CURSOR_MODE_LOCKED);
     NT_ASSERT(s_glfw_window != NULL && "nt_window_init first");
     if (mode != s_cursor_mode) {
         s_cursor_mode = mode;

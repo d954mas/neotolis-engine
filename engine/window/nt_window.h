@@ -32,6 +32,9 @@ typedef struct nt_window_t {
     uint32_t fb_width;  /* Actual framebuffer width */
     uint32_t fb_height; /* Actual framebuffer height */
     float dpr;          /* Current effective Device Pixel Ratio */
+    /* How much the OS enlarges content: 1.5 at 150%. Not dpr, the framebuffer ratio that max_dpr caps.
+       Web: devicePixelRatio, page zoom included. */
+    float display_scale;
     nt_mouse_lock_t mouse_lock;
 
     /* Internal platform context (used by backends) */
@@ -51,15 +54,44 @@ void nt_window_shutdown(void);
 void nt_window_set_fullscreen(bool fullscreen);
 
 typedef enum {
-    NT_CURSOR_NORMAL,
-    NT_CURSOR_HIDDEN,
-    NT_CURSOR_LOCKED,
+    NT_CURSOR_MODE_NORMAL,
+    NT_CURSOR_MODE_HIDDEN,
+    NT_CURSOR_MODE_LOCKED,
 } nt_cursor_mode_t;
 
 /* Call on a transition, not every frame: when the browser ends or refuses a lock, the mode returns to
    normal and another LOCKED call asks again. g_nt_window.mouse_lock reports the state from the next poll.
    A locked pointer keeps its position; the game picks its aim point (usually the screen center). */
 void nt_window_set_cursor_mode(nt_cursor_mode_t mode);
+
+/* Cursor numbers: the shapes the OS draws, then the game's image slots. */
+enum {
+    NT_CURSOR_SYSTEM_ARROW, /* shown after init */
+    NT_CURSOR_SYSTEM_POINTER,
+    NT_CURSOR_SYSTEM_CROSSHAIR,
+    NT_CURSOR_SYSTEM_TEXT,
+    NT_CURSOR_SYSTEM_MOVE,
+    NT_CURSOR_SYSTEM_NOT_ALLOWED,
+    NT_CURSOR_GAME, /* + i, i < NT_CURSOR_MAX_GAME */
+};
+#define NT_CURSOR_MAX_GAME 16
+
+typedef struct {
+    const uint8_t *rgba; /* width * height * 4, sRGB, straight alpha, rows top to bottom; copied by the call */
+    uint32_t width;      /* image pixels, 1..256 */
+    uint32_t height;
+    uint32_t hot_x; /* the hotspot, an image pixel */
+    uint32_t hot_y;
+    float size; /* shown width at 100% display scale, 1..128; the height keeps the aspect, at most 128 */
+} nt_cursor_image_desc_t;
+
+/* Fill or replace the slot NT_CURSOR_GAME + i. The OS shows size * display_scale pixels: an image of that
+   width stays as it is, any other is resampled. Call at load; slots live until nt_window_shutdown. */
+void nt_window_set_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *desc);
+
+/* Choose the cursor; repeating it every frame is free. An empty slot asserts. The hidden and locked modes
+   keep the choice, normal mode shows it. */
+void nt_window_set_cursor(uint32_t cursor);
 
 /* ---- On-screen keyboard ---- */
 
@@ -87,8 +119,9 @@ void nt_window_set_vsync(nt_vsync_t mode);
 bool nt_window_should_close(void);
 void nt_window_request_close(void);
 
-/* ---- Shared DPR math (used by all platform backends) ---- */
+/* ---- Shared by the platform backends ---- */
 
 void nt_window_apply_sizes(float canvas_w, float canvas_h, float device_dpr);
+void nt_window_assert_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *desc);
 
 #endif /* NT_WINDOW_H */
