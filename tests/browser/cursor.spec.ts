@@ -1,29 +1,20 @@
 import { test, expect, type Page } from '@playwright/test';
 
-// Window hooks of tests/browser/app/main.c. cursor_image registers a 6x4 image, byte i = i * 37 + seed,
-// hotspot (5, 3), shown 4 CSS pixels wide.
-type Hooks = {
-  ready: boolean;
-  cursor_mode(mode: number): void;
-  cursor(cursor: number): void;
-  cursor_image(cursor: number, seed: number): void;
-  display_scale(): number;
-};
-
-const GAME = 6; // NT_CURSOR_GAME
-const HIDDEN = 1;
-const LOCKED = 2;
+const HIDDEN = 6; // NT_CURSOR_HIDDEN
+const GAME = 7; // NT_CURSOR_GAME
 
 async function boot(page: Page) {
   await page.goto('/index.html');
   await page.waitForFunction(() => (window as any).__nt?.ready);
 }
 
-function run(page: Page, body: (nt: Hooks, arg: number) => void, arg = 0): Promise<string> {
-  return page.evaluate(([source, value]) => {
-    (0, eval)(`(${source})`)((window as any).__nt, value);
+// Call a hook of tests/browser/app/main.c and read the canvas cursor. cursor_image(slot, seed) registers a
+// 6x4 image, byte i = i * 37 + seed, hotspot (5, 3), shown 4 CSS pixels wide.
+function call(page: Page, hook: string, ...args: number[]): Promise<string> {
+  return page.evaluate(([name, values]) => {
+    (window as any).__nt[name](...values);
     return document.querySelector('canvas')!.style.cursor;
-  }, [body.toString(), arg] as const);
+  }, [hook, args] as const);
 }
 
 function blobUrl(css: string): string {
@@ -33,9 +24,9 @@ function blobUrl(css: string): string {
 test('system shapes map to CSS and a repeated choice writes nothing', async ({ page }) => {
   await boot(page);
   const shown: string[] = [];
-  for (let i = 1; i < GAME; i++) shown.push(await run(page, (nt, n) => nt.cursor(n), i));
-  shown.push(await run(page, (nt) => nt.cursor(0)));
-  expect(shown).toEqual(['pointer', 'crosshair', 'text', 'move', 'not-allowed', 'default']);
+  for (let i = 1; i <= HIDDEN; i++) shown.push(await call(page, 'cursor', i));
+  shown.push(await call(page, 'cursor', 0));
+  expect(shown).toEqual(['pointer', 'crosshair', 'text', 'move', 'not-allowed', 'none', 'default']);
 
   const writes = await page.evaluate(async () => {
     const nt = (window as any).__nt;
@@ -51,8 +42,8 @@ test('system shapes map to CSS and a repeated choice writes nothing', async ({ p
 
 test('an image keeps its bytes, scale and hotspot, and a replacement drops the old one', async ({ page }) => {
   await boot(page);
-  expect(await run(page, (nt, n) => nt.cursor_image(n, 1), GAME + 15)).toBe(''); // filling chooses nothing
-  const css = await run(page, (nt, n) => nt.cursor(n), GAME + 15);
+  expect(await call(page, 'cursor_image', GAME + 15, 1)).toBe(''); // filling chooses nothing
+  const css = await call(page, 'cursor', GAME + 15);
   expect(css).toContain('image-set(');
   expect(css).toMatch(/1\.5(x|dppx)/);
   expect(css).toMatch(/\) 3 2, default$/); // 5 / 1.5 and 3 / 1.5, rounded down
@@ -71,28 +62,28 @@ test('an image keeps its bytes, scale and hotspot, and a replacement drops the o
   }, blobUrl(css));
   expect(pixels).toEqual({ width: 6, height: 4, out: Array.from({ length: 96 }, (_, i) => (i * 37 + 1) & 255) });
 
-  const replaced = await run(page, (nt, n) => nt.cursor_image(n, 2), GAME + 15); // the shown slot
+  const replaced = await call(page, 'cursor_image', GAME + 15, 2); // the shown slot
   expect(blobUrl(replaced)).not.toBe(blobUrl(css));
   const alive = (url: string) => page.evaluate((u) => fetch(u).then(() => true, () => false), url);
   expect(await alive(blobUrl(css))).toBe(false);
   expect(await alive(blobUrl(replaced))).toBe(true);
 });
 
-test('hidden mode hides every choice and gives it back; a lock keeps it', async ({ page }) => {
+test('the first choice overrides the cursor the page gave the canvas', async ({ page }) => {
   await boot(page);
-  await run(page, (nt, n) => nt.cursor_image(n, 1), GAME);
-  expect(await run(page, (nt, mode) => nt.cursor_mode(mode), HIDDEN)).toBe('none');
-  expect(await run(page, (nt, n) => nt.cursor(n), GAME)).toBe('none');
-  expect(await run(page, (nt, n) => nt.cursor_image(n, 2), GAME)).toBe('none');
-  const css = await run(page, (nt) => nt.cursor_mode(0));
-  expect(css).toContain('image-set(');
+  expect(await call(page, 'cursor', 0)).toBe('default');
+});
 
-  await run(page, (nt, mode) => nt.cursor_mode(mode), LOCKED);
+test('a replaced slot stays unseen while the cursor is hidden; a lock keeps the choice', async ({ page }) => {
+  await boot(page);
+  await call(page, 'cursor_image', GAME, 1);
+  await call(page, 'cursor', GAME);
+  expect(await call(page, 'cursor', HIDDEN)).toBe('none');
+  expect(await call(page, 'cursor_image', GAME, 2)).toBe('none');
+  await call(page, 'mouse_lock', 1);
   await page.waitForFunction(() => document.pointerLockElement);
-  await run(page, (nt) => nt.cursor(2));
-  await page.evaluate(() => document.exitPointerLock());
-  await page.waitForFunction(() => !document.pointerLockElement);
-  expect(await page.evaluate(() => document.querySelector('canvas')!.style.cursor)).toBe('crosshair');
+  expect(await call(page, 'cursor', GAME)).toContain('image-set(');
+  expect(await call(page, 'mouse_lock', 0)).toContain('image-set(');
 });
 
 test.describe('at devicePixelRatio 3', () => {

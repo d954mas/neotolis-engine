@@ -3277,7 +3277,7 @@ static void render_tabs(nt_ui_context_t *ctx, tab_state_t *st) {
 // #region cursors
 #define CURSOR_SIZE 32
 #define CURSOR_MAX_PIXELS 256
-enum { CURSOR_ARROW = NT_CURSOR_GAME, CURSOR_ARROW_SMALL, CURSOR_ARROW_EXACT, CURSOR_RETICLE };
+enum { CURSOR_ARROW = NT_CURSOR_GAME, CURSOR_ARROW_EXACT, CURSOR_RETICLE };
 
 /* Colour at a point of the unit square: an arrow with its tip at (0, 0), or a ring around the centre. */
 static const uint8_t *cursor_art(bool reticle, float u, float v) {
@@ -3345,7 +3345,7 @@ static void render_cursors(nt_ui_context_t *ctx, tab_state_t *st) {
     } k_cells[] = {
         {"Arrow", NT_CURSOR_SYSTEM_ARROW},  {"Pointer", NT_CURSOR_SYSTEM_POINTER}, {"Crosshair", NT_CURSOR_SYSTEM_CROSSHAIR},
         {"Text", NT_CURSOR_SYSTEM_TEXT},    {"Move", NT_CURSOR_SYSTEM_MOVE},       {"Not allowed", NT_CURSOR_SYSTEM_NOT_ALLOWED},
-        {"Image 128 px", CURSOR_ARROW},     {"Image 32 px", CURSOR_ARROW_SMALL},   {"Image per scale", CURSOR_ARROW_EXACT},
+        {"Hidden", NT_CURSOR_HIDDEN},       {"Image 128 px", CURSOR_ARROW},        {"Image per scale", CURSOR_ARROW_EXACT},
         {"Centre hotspot", CURSOR_RETICLE},
     };
     enum { COUNT = sizeof k_cells / sizeof k_cells[0], PER_ROW = 3 };
@@ -3358,7 +3358,7 @@ static void render_cursors(nt_ui_context_t *ctx, tab_state_t *st) {
     for (int first = 0; first < COUNT; first += PER_ROW) {
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 12}}) {
             for (int i = first; i < COUNT && i < first + PER_ROW; ++i) {
-                const uint32_t id = nt_ui_id(k_cells[i].name);
+                const uint32_t id = nt_ui_child_id(nt_ui_id("showcase/cursors"), k_cells[i].name);
                 CLAY({.id = (Clay_ElementId){.id = id},
                       .layout = {.sizing = {CLAY_SIZING_FIXED(196), CLAY_SIZING_FIXED(90)}, .padding = CLAY_PADDING_ALL(8), .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
                       .backgroundColor = g_current->panel_alt,
@@ -4008,7 +4008,6 @@ int main(int argc, char *argv[]) {
     g_nt_window.height = 800;
     nt_window_init();
     set_cursor_art(CURSOR_ARROW, 128);
-    set_cursor_art(CURSOR_ARROW_SMALL, CURSOR_SIZE);
     set_cursor_art(CURSOR_RETICLE, 128);
     nt_example_frames_init(argc, argv);
     /* --frames skips input, so a measured run picks its tab here. */

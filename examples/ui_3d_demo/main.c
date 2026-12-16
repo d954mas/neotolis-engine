@@ -242,9 +242,9 @@ static void player_update(float dt) {
             nt_app_quit();
         }
 #endif
-        nt_window_set_cursor_mode(NT_CURSOR_MODE_NORMAL);
+        nt_window_set_mouse_lock(false);
     } else if (nt_input_mouse_is_pressed(NT_BUTTON_RIGHT)) {
-        nt_window_set_cursor_mode(NT_CURSOR_MODE_LOCKED);
+        nt_window_set_mouse_lock(true);
     }
     /* Locked motion has no bounds. While the lock is still pending (Safari takes the next click), a held
        RMB drags the view with the pointer: the same units once divided by the DPR. */

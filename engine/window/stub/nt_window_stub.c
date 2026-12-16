@@ -3,16 +3,13 @@
 /* No-op platform backend for headless builds and testing.
    Sets default 800x600 at 1x DPR. No GLFW dependency. */
 
-void nt_window_init(void) {
-    nt_window_apply_sizes(800.0F, 600.0F, 1.0F);
-    g_nt_window.display_scale = 1.0F;
-}
+void nt_window_init(void) { nt_window_apply_sizes(800.0F, 600.0F, 1.0F); }
 
 void nt_window_poll(void) { /* No-op */ }
 
 void nt_window_shutdown(void) { /* No-op */ }
 
-void nt_window_set_cursor_mode(nt_cursor_mode_t mode) { (void)mode; }
+void nt_window_set_mouse_lock(bool lock) { (void)lock; }
 
 void nt_window_set_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *desc) {
     (void)cursor;

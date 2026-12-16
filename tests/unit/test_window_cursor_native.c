@@ -2,7 +2,6 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
-#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -12,7 +11,7 @@
 /* The window TU below calls these instead of GLFW: they set the monitor and record the calls. */
 static float s_fake_scale;
 static int s_fake_platform;
-static bool s_fake_no_shapes;
+static bool s_fake_unavailable;
 static int s_made; /* glfwCreateCursor calls */
 static int s_made_width;
 static int s_made_height;
@@ -37,10 +36,10 @@ static GLFWcursor *fake_create_cursor(const GLFWimage *image, int hot_x, int hot
     s_made_hot_y = hot_y;
     const size_t bytes = (size_t)image->width * (size_t)image->height * 4U;
     memcpy(s_made_pixels, image->pixels, bytes < sizeof s_made_pixels ? bytes : sizeof s_made_pixels);
-    return glfwCreateCursor(image, hot_x, hot_y);
+    return s_fake_unavailable ? NULL : glfwCreateCursor(image, hot_x, hot_y);
 }
 
-static GLFWcursor *fake_create_standard_cursor(int shape) { return s_fake_no_shapes ? NULL : glfwCreateStandardCursor(shape); }
+static GLFWcursor *fake_create_standard_cursor(int shape) { return s_fake_unavailable ? NULL : glfwCreateStandardCursor(shape); }
 
 static void fake_set_cursor(GLFWwindow *window, GLFWcursor *cursor) {
     s_shown = cursor;
@@ -70,19 +69,19 @@ const char *__lsan_default_suppressions(void) { return "leak:extensionSupportedG
 
 static uint8_t s_image[256 * 256 * 4];
 
-static nt_cursor_image_desc_t image_desc(uint32_t width, uint32_t height, float size) { return (nt_cursor_image_desc_t){.rgba = s_image, .width = width, .height = height, .size = size}; }
+static nt_cursor_image_desc_t image_desc(uint32_t width, uint32_t height, uint32_t size) { return (nt_cursor_image_desc_t){.rgba = s_image, .width = width, .height = height, .size = size}; }
 
 static void init_window(void) {
     TEST_ASSERT_TRUE_MESSAGE(glfwInit(), "glfwInit failed");
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    g_nt_window = (nt_window_t){.max_dpr = 2.0F, .resizable = true, .width = 320, .height = 240, .display_scale = 1.0F};
+    g_nt_window = (nt_window_t){.max_dpr = 2.0F, .resizable = true, .width = 320, .height = 240};
     nt_window_init();
 }
 
 void setUp(void) {
     s_fake_scale = 1.0F;
     s_fake_platform = GLFW_PLATFORM_WIN32;
-    s_fake_no_shapes = false;
+    s_fake_unavailable = false;
     s_made = 0;
     s_shown = NULL;
     s_shows = 0;
@@ -96,17 +95,16 @@ static void test_shown_size_and_hotspot(void) {
         int platform;
         float scale;
         uint32_t width, height, hot_x, hot_y;
-        float size;
+        uint32_t size;
         int out_width, out_height, out_hot_x, out_hot_y;
     } k_cases[] = {
-        {GLFW_PLATFORM_WIN32, 1.5F, 128, 128, 127, 64, 32.0F, 48, 48, 47, 24}, /* down */
-        {GLFW_PLATFORM_WIN32, 1.5F, 32, 32, 31, 1, 32.0F, 48, 48, 46, 1},      /* up */
-        {GLFW_PLATFORM_WIN32, 1.5F, 48, 48, 47, 0, 32.0F, 48, 48, 47, 0},      /* 1:1 */
-        {GLFW_PLATFORM_WIN32, 1.0F, 256, 1, 255, 0, 64.0F, 64, 1, 63, 0},      /* a side never rounds to 0 */
-        {GLFW_PLATFORM_WIN32, 1.5F, 64, 32, 10, 31, 32.0F, 48, 24, 7, 23},     /* the aspect */
-        {GLFW_PLATFORM_X11, 2.0F, 64, 64, 5, 6, 32.0F, 64, 64, 5, 6},          /* physical pixels */
-        {GLFW_PLATFORM_COCOA, 2.0F, 64, 64, 5, 6, 32.0F, 32, 32, 2, 3},        /* points */
-        {GLFW_PLATFORM_WAYLAND, 2.0F, 64, 64, 5, 6, 32.0F, 32, 32, 2, 3},
+        {GLFW_PLATFORM_WIN32, 1.5F, 128, 128, 127, 64, 32, 48, 48, 47, 24}, /* down */
+        {GLFW_PLATFORM_WIN32, 1.5F, 32, 32, 31, 1, 32, 48, 48, 46, 1},      /* up */
+        {GLFW_PLATFORM_WIN32, 1.5F, 48, 48, 47, 0, 32, 48, 48, 47, 0},      /* 1:1 */
+        {GLFW_PLATFORM_WIN32, 1.0F, 256, 1, 255, 0, 64, 64, 1, 63, 0},      /* a side never rounds to 0 */
+        {GLFW_PLATFORM_WIN32, 1.5F, 64, 32, 10, 31, 32, 48, 24, 7, 23},     /* the aspect */
+        {GLFW_PLATFORM_X11, 2.0F, 64, 64, 5, 6, 32, 64, 64, 5, 6},          /* physical pixels */
+        {GLFW_PLATFORM_COCOA, 2.0F, 64, 64, 5, 6, 32, 32, 32, 2, 3},        /* points */
     };
     for (size_t i = 0; i < sizeof k_cases / sizeof k_cases[0]; ++i) {
         s_fake_platform = k_cases[i].platform;
@@ -138,7 +136,7 @@ static void test_pixels(void) {
     for (int i = 0; i < 3 * 2 * 4; ++i) {
         s_image[i] = (uint8_t)((i * 11) + 1);
     }
-    nt_cursor_image_desc_t desc = image_desc(3, 2, 3.0F);
+    nt_cursor_image_desc_t desc = image_desc(3, 2, 3);
     nt_window_set_cursor_image(NT_CURSOR_GAME, &desc);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(s_image, s_made_pixels, 3 * 2 * 4);
 
@@ -148,19 +146,19 @@ static void test_pixels(void) {
         const uint8_t clear_green[4] = {0, 255, 0, 0};
         memcpy(&s_image[(size_t)i * 4U], i % 4 < 2 ? red : clear_green, 4);
     }
-    desc = image_desc(4, 4, 1.0F);
+    desc = image_desc(4, 4, 1);
     nt_window_set_cursor_image(NT_CURSOR_GAME, &desc);
     expect_pixels((const uint8_t[]){255, 0, 0, 128}, 4);
 
     /* Down 4 -> 3: fractional coverage, 1 + 1/3 source pixels each. */
     static const uint8_t k_row[] = {255, 0, 0, 255, 0, 0, 255, 255, 9, 9, 9, 0, 0, 255, 0, 128};
     memcpy(s_image, k_row, sizeof k_row);
-    desc = image_desc(4, 1, 3.0F);
+    desc = image_desc(4, 1, 3);
     nt_window_set_cursor_image(NT_CURSOR_GAME, &desc);
     expect_pixels((const uint8_t[]){191, 0, 64, 255, 0, 0, 255, 128, 0, 255, 0, 96}, 12);
 
     /* Up 2 -> 3. */
-    desc = image_desc(2, 1, 3.0F);
+    desc = image_desc(2, 1, 3);
     nt_window_set_cursor_image(NT_CURSOR_GAME, &desc);
     expect_pixels((const uint8_t[]){255, 0, 0, 255, 128, 0, 128, 255, 0, 0, 255, 255}, 12);
 }
@@ -176,13 +174,13 @@ static void test_choice_and_replacement(void) {
     TEST_ASSERT_EQUAL_INT_MESSAGE(1, s_shows, "a repeated choice is free");
 
     const uint32_t last = NT_CURSOR_GAME + NT_CURSOR_MAX_GAME - 1U;
-    nt_cursor_image_desc_t desc = image_desc(32, 32, 32.0F);
+    nt_cursor_image_desc_t desc = image_desc(32, 32, 32);
     nt_window_set_cursor_image(last, &desc);
     TEST_ASSERT_EQUAL_INT_MESSAGE(1, s_shows, "filling a slot chooses nothing");
     nt_window_set_cursor(last);
     TEST_ASSERT_NOT_NULL(s_shown);
 
-    desc = image_desc(16, 16, 16.0F);
+    desc = image_desc(16, 16, 16);
     nt_window_set_cursor_image(last, &desc); /* the shown one: fake_destroy_cursor checks the order */
     TEST_ASSERT_EQUAL_INT(16, s_made_width);
     TEST_ASSERT_EQUAL_PTR(s_cursor_slots[NT_CURSOR_MAX_GAME - 1].cursor, s_shown);
@@ -192,9 +190,28 @@ static void test_choice_and_replacement(void) {
     TEST_ASSERT_NULL(s_shown);
 }
 
+static int glfw_cursor_mode(void) { return glfwGetInputMode(s_glfw_window, GLFW_CURSOR); }
+
+static void test_hidden_and_lock(void) {
+    init_window();
+    nt_window_set_cursor(NT_CURSOR_HIDDEN);
+    TEST_ASSERT_EQUAL_INT(GLFW_CURSOR_HIDDEN, glfw_cursor_mode());
+    nt_window_set_mouse_lock(true);
+    TEST_ASSERT_EQUAL_INT(GLFW_CURSOR_DISABLED, glfw_cursor_mode());
+    nt_window_set_mouse_lock(false);
+    TEST_ASSERT_EQUAL_INT(GLFW_CURSOR_HIDDEN, glfw_cursor_mode());
+
+    nt_window_set_mouse_lock(true);
+    nt_window_set_cursor(NT_CURSOR_SYSTEM_TEXT);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(GLFW_CURSOR_DISABLED, glfw_cursor_mode(), "a choice does not end the lock");
+    nt_window_set_mouse_lock(false);
+    TEST_ASSERT_EQUAL_INT(GLFW_CURSOR_NORMAL, glfw_cursor_mode());
+    TEST_ASSERT_EQUAL_PTR(s_system_cursors[NT_CURSOR_SYSTEM_TEXT], s_shown);
+}
+
 static void test_display_scale_change(void) {
     init_window();
-    nt_cursor_image_desc_t desc = image_desc(64, 64, 32.0F);
+    nt_cursor_image_desc_t desc = image_desc(64, 64, 32);
     nt_window_set_cursor_image(NT_CURSOR_GAME, &desc);
     nt_window_set_cursor_image(NT_CURSOR_GAME + 5, &desc);
     nt_window_set_cursor(NT_CURSOR_GAME + 5);
@@ -216,7 +233,7 @@ static void test_display_scale_change(void) {
 }
 
 static void test_shutdown_empties_slots(void) {
-    const nt_cursor_image_desc_t desc = image_desc(32, 32, 32.0F);
+    const nt_cursor_image_desc_t desc = image_desc(32, 32, 32);
     init_window();
     nt_window_set_cursor_image(NT_CURSOR_GAME, &desc);
     nt_window_set_cursor(NT_CURSOR_GAME);
@@ -230,23 +247,24 @@ static void test_shutdown_empties_slots(void) {
     TEST_ASSERT_NOT_NULL(s_shown);
 }
 
-static void test_missing_shape_shows_arrow(void) {
-    s_fake_no_shapes = true;
+static void test_unavailable_cursor_shows_arrow(void) {
+    s_fake_unavailable = true;
     init_window();
     nt_window_set_cursor(NT_CURSOR_SYSTEM_MOVE);
-    TEST_ASSERT_EQUAL_INT(1, s_shows);
+    nt_window_set_cursor_image(NT_CURSOR_GAME, &(nt_cursor_image_desc_t){.rgba = s_image, .width = 8, .height = 8, .size = 8});
+    nt_window_set_cursor(NT_CURSOR_GAME);
+    TEST_ASSERT_EQUAL_INT(2, s_shows);
     TEST_ASSERT_NULL(s_shown);
 }
 
 static void expect_bad_image(nt_cursor_image_desc_t desc) { NT_TEST_EXPECT_ASSERT(nt_window_assert_cursor_image(NT_CURSOR_GAME, &desc)); }
 
 static void test_contract_asserts(void) {
-    const nt_cursor_image_desc_t good = image_desc(32, 32, 32.0F);
+    const nt_cursor_image_desc_t good = image_desc(32, 32, 32);
     NT_TEST_EXPECT_ASSERT(nt_window_set_cursor_image(NT_CURSOR_GAME, &good)); /* before init */
     NT_TEST_EXPECT_ASSERT(nt_window_set_cursor(NT_CURSOR_SYSTEM_POINTER));
 
     init_window();
-    NT_TEST_EXPECT_ASSERT(nt_window_set_cursor(NT_CURSOR_GAME)); /* empty */
     NT_TEST_EXPECT_ASSERT(nt_window_set_cursor(NT_CURSOR_GAME + NT_CURSOR_MAX_GAME));
     NT_TEST_EXPECT_ASSERT(nt_window_set_cursor_image(NT_CURSOR_SYSTEM_ARROW, &good));
     NT_TEST_EXPECT_ASSERT(nt_window_set_cursor_image(NT_CURSOR_GAME + NT_CURSOR_MAX_GAME, &good));
@@ -255,14 +273,11 @@ static void test_contract_asserts(void) {
     nt_cursor_image_desc_t desc = good;
     desc.rgba = NULL;
     expect_bad_image(desc);
-    expect_bad_image(image_desc(0, 32, 32.0F));
-    expect_bad_image(image_desc(32, 0, 32.0F));
-    expect_bad_image(image_desc(257, 32, 32.0F));
-    expect_bad_image(image_desc(32, 257, 8.0F));
-    expect_bad_image(image_desc(32, 32, 0.5F));
-    expect_bad_image(image_desc(32, 32, 129.0F));
-    expect_bad_image(image_desc(32, 64, 65.0F)); /* shown height 130 */
-    expect_bad_image(image_desc(32, 32, NAN));
+    expect_bad_image(image_desc(0, 32, 32));
+    expect_bad_image(image_desc(32, 0, 32));
+    expect_bad_image(image_desc(32, 32, 0));
+    expect_bad_image(image_desc(32, 32, 129));
+    expect_bad_image(image_desc(32, 64, 65)); /* shown height 130 */
     desc = good;
     desc.hot_x = 32;
     expect_bad_image(desc);
@@ -277,9 +292,10 @@ int main(void) {
     RUN_TEST(test_shown_size_and_hotspot);
     RUN_TEST(test_pixels);
     RUN_TEST(test_choice_and_replacement);
+    RUN_TEST(test_hidden_and_lock);
     RUN_TEST(test_display_scale_change);
     RUN_TEST(test_shutdown_empties_slots);
-    RUN_TEST(test_missing_shape_shows_arrow);
+    RUN_TEST(test_unavailable_cursor_shows_arrow);
     RUN_TEST(test_contract_asserts);
     return UNITY_END();
 }

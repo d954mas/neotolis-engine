@@ -114,49 +114,47 @@ fill, as `engine/http/web/nt_http_web.c` does. If EM_JS must allocate, only
 engine's emmalloc configuration, and bare `_malloc` fails Closure compilation);
 list `malloc` in `EM_JS_DEPS`.
 
-`nt_window_set_cursor_mode` controls the native window or the web canvas. `nt_window_poll`
-publishes the lock state in `g_nt_window.mouse_lock`; motion arrives in the
-[input frame](../io/input.md#cursor-modes).
-
 ## Cursor
 
 The OS draws the cursor, so it follows the mouse at any frame rate. The game chooses it; `nt_ui`
 never touches it. A cursor is a number: `NT_CURSOR_SYSTEM_*` is a shape of the OS theme,
-`NT_CURSOR_GAME + i` one of `NT_CURSOR_MAX_GAME` (16) image slots.
+`NT_CURSOR_HIDDEN` shows none, `NT_CURSOR_GAME + i` is one of `NT_CURSOR_MAX_GAME` (16) image slots.
+The [mouse lock](../io/input.md#mouse-lock) is separate.
 
-- `nt_window_set_cursor_image` fills or replaces a slot at load: straight-alpha sRGB RGBA8, at most
-  256×256, a hotspot pixel and `size`, the shown width at 100% display scale. The shown sides are at
-  most 128, the browser limit. The call copies the pixels. There is no removal: slots live until
+- `nt_window_set_cursor_image` fills or replaces a slot at load: straight-alpha sRGB RGBA8, a hotspot
+  pixel and `size`, the shown width at 100% display scale. The shown sides are at most 128, the
+  browser limit. The call copies the pixels. There is no removal: slots live until
   `nt_window_shutdown`.
 - `nt_window_set_cursor` chooses a cursor. The game computes one number per frame and passes it;
-  a repeated number costs nothing. An empty slot asserts. The [hidden and locked
-  modes](../io/input.md#cursor-modes) keep the choice.
+  a repeated number costs nothing. An empty slot asserts.
 
-**Size.** A cursor takes `size * display_scale` pixels on every display, as the system arrow does.
-Native resamples the image by area in premultiplied alpha when the display scale changes; the browser
-scales it through `image-set`. A 128-pixel image at `size` 32 stays sharp up to 400%. For pixel-exact
-art, draw one image per scale and fill the slot for the current `g_nt_window.display_scale`.
+**Size.** A cursor is as large as the system arrow would make it: `size` times the display scale, in
+pixels. Native resamples the image by area in premultiplied alpha, again when the scale changes; the
+browser scales it through `image-set`. A 128-pixel image at `size` 32 stays sharp up to 400%. For
+pixel-exact art, draw one image per scale and refill the slot when `g_nt_window.display_scale` changes.
 
 `display_scale` is the factor the OS enlarges content by: 1.5 at 150%, on web `devicePixelRatio` with
-the page zoom. `dpr` is the ratio of framebuffer to window pixels, capped by `max_dpr`. Windows window
-units are physical pixels, so there `dpr` is 1 at any display scale.
+the page zoom, which Chromium does not apply to cursors. `dpr` is the ratio of framebuffer to window
+pixels, capped by `max_dpr`. Windows window units are physical pixels, so there `dpr` is 1 at any
+display scale.
 
 Cursor art travels in a pack as a BLOB that the game's packer decodes to RGBA8; the runtime has no
 image decoder.
 
-**Web.** The image is a BMP blob behind `-webkit-image-set`: a canvas PNG would lose colour at low
-alpha. The page CSP must allow `img-src blob:`. Limits:
+A fully transparent image shows opaque on Windows and in Chromium: use `NT_CURSOR_HIDDEN`. Cursors
+never appear in captures and recordings.
+
+**Web.** The image is a BMP blob, so the page CSP must allow `img-src blob:`. Limits:
 
 - A browser without `image-set` in `cursor` (Firefox before 90) shows the arrow.
 - Near the viewport edge, where the image would not fit, Chromium and Safari show the arrow, Firefox
   does for images above 32 CSS pixels.
 - Replacing the shown image can flash the arrow until the browser decodes the new one.
-- Chromium draws a fully transparent image opaque: use the hidden mode.
 
-**Native.** An unavailable shape or image shows the arrow and logs a warning. macOS and Wayland take
-cursor pixels as points, so the size is right and the sharpness is that of 100%; X11 reads the display
-scale once at startup. The enlarged pointer of Windows accessibility settings does not enlarge game
-images. Cursors never appear in captures and recordings.
+**Native.** An unavailable shape or image shows the arrow and logs a warning. The enlarged pointer of
+Windows accessibility settings does not enlarge game images. Unverified on a real desktop: macOS and
+Wayland, where cursor pixels are points, so the sharpness is that of 100%; X11, which reads the
+display scale once at startup.
 
 ## Canvas, DPR, and Viewport
 

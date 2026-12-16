@@ -129,16 +129,15 @@ tracked set was empty. Known browser limits: Chrome natively exposes at most fou
 of an identical `(index, id)` controller is indistinguishable in the W3C API and baselines as the
 existing connection.
 
-## Cursor modes
+## Mouse lock
 
-`nt_window_set_cursor_mode` (`window/nt_window.h`) sets `NT_CURSOR_MODE_NORMAL`, `NT_CURSOR_MODE_HIDDEN` or
-`NT_CURSOR_MODE_LOCKED`. A game calls it on a transition, for example LOCKED on the press that starts
-mouselook and NORMAL on Escape. Hidden mode only hides the cursor over the window. The shape that
-normal mode shows is a separate choice: [Cursor](../runtime/platform.md#cursor).
+`nt_window_set_mouse_lock` (`window/nt_window.h`) captures the mouse for relative motion and hides the cursor.
+A game calls it on a transition, for example true on the press that starts mouselook and false on Escape.
+The [cursor](../runtime/platform.md#cursor), hidden or not, is a separate choice that returns when the lock ends.
 `nt_window_poll` publishes the lock state in `g_nt_window.mouse_lock`:
 
-- `NT_MOUSE_UNLOCKED`: the mode is normal or hidden, or the browser ended or refused the lock.
-- `NT_MOUSE_LOCK_PENDING`: the locked mode waits. Native waits for window focus: a focus loss only
+- `NT_MOUSE_UNLOCKED`: the game asked for no lock, or the browser ended or refused it.
+- `NT_MOUSE_LOCK_PENDING`: the lock waits. Native waits for window focus: a focus loss only
   pauses the lock. Web waits for a user gesture: a request asks at once while the page has
   transient activation (a few seconds after a click or key press), otherwise at the next mouse
   press or plain key press on the canvas (not Escape, auto-repeat or a key with Shift, Ctrl, Alt or
@@ -146,8 +145,8 @@ normal mode shows is a separate choice: [Cursor](../runtime/platform.md#cursor).
 - `NT_MOUSE_LOCKED`.
 
 On web, the browser owns the end of a lock. When it ends the lock (Escape, focus loss) or refuses a
-request made inside a gesture (an iframe without `allow-pointer-lock`), the mode returns to normal
-and the state reads `NT_MOUSE_UNLOCKED`; another LOCKED call asks again. A refused request made on
+request made inside a gesture (an iframe without `allow-pointer-lock`), the state
+reads `NT_MOUSE_UNLOCKED`; another true call asks again. A refused request made on
 activation alone keeps waiting for the next gesture: Safari grants a lock only inside a gesture
 handler, so there the lock takes the next click. A browser without the Pointer Lock API reads
 `NT_MOUSE_UNLOCKED` at once. The engine does not handle Escape.
@@ -172,7 +171,7 @@ float look_dx = g_nt_window.mouse_lock == NT_MOUSE_LOCKED ? g_nt_input.mouse_rel
 ```
 
 Known limits: a lock taken by another element of the page, a canvas in a Shadow DOM, and a
-NORMAL→LOCKED switch before the browser has released the old lock or answered the old request are
+lock asked before the browser has released the old lock or answered the old request are
 not handled. Native locks on Linux and macOS go through GLFW and were not tested.
 
 ## Keys

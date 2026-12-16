@@ -22,7 +22,7 @@ static int s_windowed_h;
 /* ---- Mouse tracking ---- */
 
 static uint8_t s_cached_buttons;
-static nt_cursor_mode_t s_cursor_mode;
+static bool s_mouse_lock; /* asked for; a focus loss pauses it */
 static bool s_focused;
 static bool s_cursor_jump; /* the next cursor position only sets the origin of relative motion */
 static double s_cursor_x;  /* the last cursor position, the origin of relative motion */
@@ -140,7 +140,7 @@ static nt_key_t glfw_key_to_nt(int key) {
 /* The mouse at a cursor position in window coordinates, with the held buttons. A locked cursor is
    virtual and unbounded: the pointer keeps its place and only the device motion counts. */
 static void mouse_at(double xpos, double ypos) {
-    const bool locked = s_cursor_mode == NT_CURSOR_MODE_LOCKED;
+    const bool locked = s_mouse_lock;
     if (!locked) {
         s_pointer_x = (float)xpos * g_nt_window.dpr;
         s_pointer_y = (float)ypos * g_nt_window.dpr;
@@ -187,7 +187,7 @@ static void glfw_cursor_enter_callback(GLFWwindow *window, int entered) {
     if (entered) {
         s_cursor_jump = true; /* no motion was reported outside; X11 also feeds the entry position to a locked cursor */
     }
-    if (s_cursor_mode == NT_CURSOR_MODE_LOCKED) {
+    if (s_mouse_lock) {
         return;
     }
     if (entered) {
@@ -225,7 +225,7 @@ static void glfw_mouse_button_callback(GLFWwindow *window, int button, int actio
     }
 
     mouse_at_cursor();
-    if (s_cursor_mode != NT_CURSOR_MODE_LOCKED && s_cached_buttons == 0 && !glfwGetWindowAttrib(s_glfw_window, GLFW_HOVERED)) {
+    if (!s_mouse_lock && s_cached_buttons == 0 && !glfwGetWindowAttrib(s_glfw_window, GLFW_HOVERED)) {
         nt_input_feed((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_LEAVE}); /* a drag released outside: the leave was ignored while held */
     }
 }
@@ -377,7 +377,7 @@ typedef struct {
     GLFWcursor *cursor;
 } cursor_slot_t;
 
-static GLFWcursor *s_system_cursors[NT_CURSOR_GAME]; /* NULL shows the arrow */
+static GLFWcursor *s_system_cursors[NT_CURSOR_GAME]; /* NULL shows the arrow; HIDDEN stays NULL */
 static cursor_slot_t s_cursor_slots[NT_CURSOR_MAX_GAME];
 static uint32_t s_cursor; /* the chosen one */
 
@@ -405,7 +405,7 @@ static GLFWcursor *create_image_cursor(const nt_cursor_image_desc_t *image) {
     /* Cursor pixels are physical on Windows and X11, points on macOS and Wayland. */
     const int platform = glfwGetPlatform();
     const float scale = platform == GLFW_PLATFORM_WIN32 || platform == GLFW_PLATFORM_X11 ? g_nt_window.display_scale : 1.0F;
-    const float shown = image->size * scale;
+    const float shown = (float)image->size * scale;
     const uint32_t width = (uint32_t)fmaxf(1.0F, roundf(shown));
     const uint32_t height = (uint32_t)fmaxf(1.0F, roundf(shown * (float)image->height / (float)image->width));
 
@@ -437,11 +437,11 @@ static void rebuild_slot_cursor(uint32_t slot) {
 }
 
 static void create_system_cursors(void) {
-    static const int k_shapes[NT_CURSOR_GAME] = {
+    static const int k_shapes[NT_CURSOR_HIDDEN] = {
         [NT_CURSOR_SYSTEM_POINTER] = GLFW_POINTING_HAND_CURSOR, [NT_CURSOR_SYSTEM_CROSSHAIR] = GLFW_CROSSHAIR_CURSOR,     [NT_CURSOR_SYSTEM_TEXT] = GLFW_IBEAM_CURSOR,
         [NT_CURSOR_SYSTEM_MOVE] = GLFW_RESIZE_ALL_CURSOR,       [NT_CURSOR_SYSTEM_NOT_ALLOWED] = GLFW_NOT_ALLOWED_CURSOR,
     };
-    for (uint32_t i = NT_CURSOR_SYSTEM_ARROW + 1U; i < NT_CURSOR_GAME; ++i) {
+    for (uint32_t i = NT_CURSOR_SYSTEM_ARROW + 1U; i < NT_CURSOR_HIDDEN; ++i) {
         s_system_cursors[i] = glfwCreateStandardCursor(k_shapes[i]);
         if (s_system_cursors[i] == NULL) {
             NT_LOG_WARN("system cursor %u unavailable: the arrow replaces it", i);
@@ -477,6 +477,11 @@ void nt_window_set_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *d
     rebuild_slot_cursor(slot);
 }
 
+static void sync_cursor_mode(void) {
+    const int visible = s_cursor == NT_CURSOR_HIDDEN ? GLFW_CURSOR_HIDDEN : GLFW_CURSOR_NORMAL;
+    glfwSetInputMode(s_glfw_window, GLFW_CURSOR, s_mouse_lock ? GLFW_CURSOR_DISABLED : visible);
+}
+
 void nt_window_set_cursor(uint32_t cursor) {
     NT_ASSERT(s_glfw_window != NULL && "nt_window_init first");
     NT_ASSERT(cursor < NT_CURSOR_GAME + NT_CURSOR_MAX_GAME);
@@ -484,6 +489,7 @@ void nt_window_set_cursor(uint32_t cursor) {
     if (cursor != s_cursor) {
         s_cursor = cursor;
         glfwSetCursor(s_glfw_window, cursor < NT_CURSOR_GAME ? s_system_cursors[cursor] : s_cursor_slots[cursor - NT_CURSOR_GAME].cursor);
+        sync_cursor_mode();
     }
 }
 // #endregion
@@ -594,7 +600,7 @@ void nt_window_poll(void) {
     glfwPollEvents(); /* Pump OS events → callbacks apply input */
     sync_sizes();
     g_nt_window.mouse_lock = NT_MOUSE_UNLOCKED;
-    if (s_cursor_mode == NT_CURSOR_MODE_LOCKED) { /* a focus loss pauses a lock: GLFW captures the cursor again on focus */
+    if (s_mouse_lock) { /* a focus loss pauses a lock: GLFW captures the cursor again on focus */
         g_nt_window.mouse_lock = s_focused ? NT_MOUSE_LOCKED : NT_MOUSE_LOCK_PENDING;
     }
 #if NT_INPUT_MAX_GAMEPADS
@@ -617,19 +623,17 @@ void nt_window_shutdown(void) {
         s_cursor_slots[i] = (cursor_slot_t){0}; /* glfwTerminate destroys the cursors; init creates the system ones again */
     }
     s_cursor = NT_CURSOR_SYSTEM_ARROW;
-    s_cursor_mode = NT_CURSOR_MODE_NORMAL;
+    s_mouse_lock = false;
     g_nt_window.mouse_lock = NT_MOUSE_UNLOCKED;
     s_cached_buttons = 0;
     glfwTerminate();
 }
 
-void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
-    static const int k_glfw_modes[] = {GLFW_CURSOR_NORMAL, GLFW_CURSOR_HIDDEN, GLFW_CURSOR_DISABLED};
-    NT_ASSERT((unsigned)mode <= NT_CURSOR_MODE_LOCKED);
+void nt_window_set_mouse_lock(bool lock) {
     NT_ASSERT(s_glfw_window != NULL && "nt_window_init first");
-    if (mode != s_cursor_mode) {
-        s_cursor_mode = mode;
-        glfwSetInputMode(s_glfw_window, GLFW_CURSOR, k_glfw_modes[mode]);
+    if (lock != s_mouse_lock) {
+        s_mouse_lock = lock;
+        sync_cursor_mode();
         glfwGetCursorPos(s_glfw_window, &s_cursor_x, &s_cursor_y); /* GLFW moved between its real and virtual cursor */
         s_cursor_jump = false;
     }

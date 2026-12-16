@@ -43,7 +43,7 @@ The chapters below define engine behavior.
 | [core/scope.md](core/scope.md) | Baseline scope and explicit non-goals |
 | [core/module-layout.md](core/module-layout.md) | Module directory layout and interface/impl/stub composition |
 | [core/api-contracts.md](core/api-contracts.md) | Public API ownership, lifetime, and naming contract vocabulary |
-| [runtime/platform.md](runtime/platform.md) | Platform layer: Web/WASM target, responsibilities, canvas/DPR handling |
+| [runtime/platform.md](runtime/platform.md) | Platform layer: Web/WASM target, responsibilities, cursor, canvas/DPR handling |
 | [runtime/frame-lifecycle.md](runtime/frame-lifecycle.md) | Frame order, game callbacks, fixed update loop |
 | [runtime/memory.md](runtime/memory.md) | Memory categories, arenas and scoped rewind, frame scratch arena, capacity policy |
 | [data/entity.md](data/entity.md) | Entity handles, generations, entity table, hierarchy |

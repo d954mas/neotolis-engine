@@ -24,8 +24,7 @@ void nt_window_apply_sizes(float canvas_w, float canvas_h, float device_dpr) {
 void nt_window_assert_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *desc) {
     NT_ASSERT(cursor >= NT_CURSOR_GAME && cursor < NT_CURSOR_GAME + NT_CURSOR_MAX_GAME);
     NT_ASSERT(desc != NULL && desc->rgba != NULL);
-    NT_ASSERT(desc->width >= 1U && desc->width <= 256U && desc->height >= 1U && desc->height <= 256U);
-    NT_ASSERT(desc->hot_x < desc->width && desc->hot_y < desc->height);
+    NT_ASSERT(desc->hot_x < desc->width && desc->hot_y < desc->height); /* so no side is 0 */
     /* Browsers ignore a larger cursor. */
-    NT_ASSERT(desc->size >= 1.0F && desc->size <= 128.0F && desc->size * (float)desc->height <= 128.0F * (float)desc->width);
+    NT_ASSERT(desc->size >= 1U && desc->size <= 128U && desc->size * desc->height <= 128U * desc->width);
 }
