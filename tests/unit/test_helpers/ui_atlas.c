@@ -265,10 +265,12 @@ minimal_ui_atlas_t minimal_ui_atlas_create(void) {
     (void)snprintf(page_pack, sizeof page_pack, "ui_atlas_page_pack_%u", suffix);
     (void)snprintf(page_name, sizeof page_name, "ui_atlas_page_%u", suffix);
     out._page_pack_id = nt_hash32_str(page_pack);
-    NT_ASSERT(nt_resource_create_pack(out._page_pack_id, 100) == NT_OK);
+    nt_result_t rc = nt_resource_create_pack(out._page_pack_id, 100);
+    NT_ASSERT(rc == NT_OK);
     out._page_tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = s_white_pixel, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "ui_atlas_white_page"});
     NT_ASSERT(out._page_tex.id != 0);
-    NT_ASSERT(nt_resource_register(out._page_pack_id, nt_hash64_str(page_name), NT_ASSET_TEXTURE, out._page_tex.id) == NT_OK);
+    rc = nt_resource_register(out._page_pack_id, nt_hash64_str(page_name), NT_ASSET_TEXTURE, out._page_tex.id);
+    NT_ASSERT(rc == NT_OK);
 
     char atlas_pack[64];
     char atlas_name[64];
@@ -277,9 +279,11 @@ minimal_ui_atlas_t minimal_ui_atlas_create(void) {
     out._atlas_pack_id = nt_hash32_str(atlas_pack);
     nt_hash64_t atlas_rid = nt_hash64_str(atlas_name);
 
-    NT_ASSERT(nt_resource_mount(out._atlas_pack_id, 0) == NT_OK);
+    rc = nt_resource_mount(out._atlas_pack_id, 0);
+    NT_ASSERT(rc == NT_OK);
     out._pack_blob = ui_atlas_build_pack_blob(atlas_rid.value, suffix, &out._pack_total);
-    NT_ASSERT(nt_resource_parse_pack(out._atlas_pack_id, out._pack_blob, out._pack_total) == NT_OK);
+    rc = nt_resource_parse_pack(out._atlas_pack_id, out._pack_blob, out._pack_total);
+    NT_ASSERT(rc == NT_OK);
 
     nt_resource_t atlas = nt_resource_request(atlas_rid, NT_ASSET_ATLAS);
     NT_ASSERT(atlas.id != 0);

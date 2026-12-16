@@ -50,6 +50,9 @@ are multiples of 4, so the data start needs no padding. Entries are read through
 the packed type: `resource_id` is only 4-byte aligned. The header stores no sizes:
 the loader knows the byte length and the data start follows from `asset_count`.
 
+A pack holds at most 2 GiB of asset data: offsets and sizes are 32-bit, and the
+builder's data buffer grows by doubling.
+
 Every entry stores its own file-relative `offset` and `size`, including aliases.
 The builder adds the data start to payload-buffer offsets when writing
 the manifest. `owner_entry` identifies shared runtime ownership; it is not needed
