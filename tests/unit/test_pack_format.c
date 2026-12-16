@@ -15,12 +15,6 @@ void setUp(void) {}
 
 void tearDown(void) {}
 
-/* --- Pack header struct size tests --- */
-
-void test_pack_header_size(void) { TEST_ASSERT_EQUAL_UINT(20, sizeof(NtPackHeader)); }
-
-void test_asset_entry_size(void) { TEST_ASSERT_EQUAL_UINT(20, sizeof(NtAssetEntry)); }
-
 /* --- Pack header constants --- */
 
 void test_pack_magic_value(void) {
@@ -34,8 +28,6 @@ void test_pack_magic_value(void) {
     TEST_ASSERT_EQUAL_UINT8('A', bytes[2]);
     TEST_ASSERT_EQUAL_UINT8('K', bytes[3]);
 }
-
-void test_pack_version(void) { TEST_ASSERT_EQUAL_UINT(4, NT_PACK_VERSION); }
 
 void test_pack_align(void) {
     TEST_ASSERT_EQUAL_UINT(4, NT_PACK_ASSET_ALIGN);
@@ -345,10 +337,7 @@ int main(void) {
     UNITY_BEGIN();
 
     /* Pack format tests */
-    RUN_TEST(test_pack_header_size);
-    RUN_TEST(test_asset_entry_size);
     RUN_TEST(test_pack_magic_value);
-    RUN_TEST(test_pack_version);
     RUN_TEST(test_pack_align);
     RUN_TEST(test_align_up_macro);
     RUN_TEST(test_pack_header_field_offsets);

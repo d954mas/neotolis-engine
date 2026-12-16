@@ -2879,7 +2879,7 @@ void test_failed_owner_recovers_aliases_only_after_invalidate(void) {
 }
 
 static uint8_t *build_blob_alias_pack(uint32_t *out_size) {
-    uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + (2U * sizeof(NtAssetEntry)));
+    uint32_t header_size = NT_PACK_ALIGN_UP((uint32_t)(sizeof(NtPackHeader) + (2U * sizeof(NtAssetEntry))), (uint32_t)NT_PACK_DATA_ALIGN);
     uint32_t data_size = (uint32_t)sizeof(NtBlobAssetHeader) + 8U;
     uint32_t total_size = header_size + data_size;
     uint8_t *blob = (uint8_t *)calloc(1, total_size);
@@ -3066,7 +3066,10 @@ static void test_file_mount_closes_type_registration_until_reinit(void) { check_
 
 static void test_virtual_mount_closes_type_registration_until_reinit(void) { check_type_registration_closed_after_mount(true); }
 
-enum { TEST_TWO_OWNER_PACK_SIZE = sizeof(NtPackHeader) + (2 * sizeof(NtAssetEntry)) + 32 };
+enum {
+    TEST_TWO_OWNER_DATA_START = NT_PACK_ALIGN_UP((uint32_t)(sizeof(NtPackHeader) + (2 * sizeof(NtAssetEntry))), (uint32_t)NT_PACK_DATA_ALIGN),
+    TEST_TWO_OWNER_PACK_SIZE = TEST_TWO_OWNER_DATA_START + 32
+};
 
 static void build_two_owner_pack(uint8_t *blob, uint8_t asset_type) {
     memset(blob, 0, TEST_TWO_OWNER_PACK_SIZE);
@@ -3074,7 +3077,7 @@ static void build_two_owner_pack(uint8_t *blob, uint8_t asset_type) {
     header->magic = NT_PACK_MAGIC;
     header->version = NT_PACK_VERSION;
     header->asset_count = 2;
-    header->header_size = (uint32_t)(sizeof(NtPackHeader) + (2 * sizeof(NtAssetEntry)));
+    header->header_size = TEST_TWO_OWNER_DATA_START;
     header->total_size = TEST_TWO_OWNER_PACK_SIZE;
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     for (uint16_t i = 0; i < 2; i++) {
