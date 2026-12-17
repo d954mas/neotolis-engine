@@ -1,5 +1,5 @@
 # Size Report: rtt_showcase (wasm-analysis-paired)
-# Commit: 04ad06b
+# Commit: 6bd9360
 
 ## WASM Section Sizes
 
@@ -13,22 +13,22 @@ Memory                 7 B
 Global                 9 B
 Export                29 B
 Elem                  44 B
-Code              251796 B
-Data               20868 B
-Custom              6810 B
+Code              251828 B
+Data               20877 B
+Custom              6819 B
 ---------------- ----------
-TOTAL             280760 B
+TOTAL             280810 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-70841 B   frame
+70856 B   frame
 19153 B   dispatch_command
 13103 B   create_gpu
 10893 B   declare_slider_control
  8737 B   Clay__ConfigureOpenElementPtr
- 8448 B   main
+ 8465 B   main
  6021 B   Clay__SizeContainersAlongAxis
  5617 B   Clay__InitializeEphemeralMemory
  4666 B   upload_glyph
@@ -55,7 +55,7 @@ TOTAL             280760 B
  1313 B   nt_ui_image
 
 Total functions: 184
-Total code size: 251473 B
+Total code size: 251505 B
 
 ## Built Engine Archives
 
@@ -121,12 +121,12 @@ libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
-libnt_window.a             16894 B
-libnt_window_stub.a         2054 B
+libnt_window.a             19178 B
+libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2659082 B
+TOTAL (archives)         2661656 B
 
 ## Data Segments Summary
 
-Segments: 59
-Total data size: 20450 B
+Segments: 60
+Total data size: 20452 B

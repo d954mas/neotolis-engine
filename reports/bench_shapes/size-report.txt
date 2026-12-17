@@ -1,5 +1,5 @@
 # Size Report: bench_shapes (wasm-analysis-paired)
-# Commit: 04ad06b
+# Commit: 6bd9360
 
 ## WASM Section Sizes
 
@@ -13,18 +13,18 @@ Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                  24 B
-Code               80301 B
-Data               14991 B
+Code               80333 B
+Data               15001 B
 Custom              4152 B
 ---------------- ----------
-TOTAL             100347 B
+TOTAL             100389 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-18365 B   frame
-16273 B   main
+18380 B   frame
+16290 B   main
  4554 B   nt_window_web_on_input
  2996 B   fmt_fp
  2830 B   rebuild_shapes
@@ -55,7 +55,7 @@ TOTAL             100347 B
   416 B   attempt_allocate
 
 Total functions: 95
-Total code size: 80137 B
+Total code size: 80169 B
 
 ## Built Engine Archives
 
@@ -121,12 +121,12 @@ libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
-libnt_window.a             16894 B
-libnt_window_stub.a         2054 B
+libnt_window.a             19178 B
+libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2659082 B
+TOTAL (archives)         2661656 B
 
 ## Data Segments Summary
 
 Segments: 58
-Total data size: 14582 B
+Total data size: 14592 B

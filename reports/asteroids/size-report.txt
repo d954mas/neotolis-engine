@@ -1,5 +1,5 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: 04ad06b
+# Commit: 6bd9360
 
 ## WASM Section Sizes
 
@@ -13,23 +13,23 @@ Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  60 B
-Code              411598 B
-Data              218244 B
-Custom             13187 B
+Code              411630 B
+Data              218257 B
+Custom             13198 B
 ---------------- ----------
-TOTAL             644567 B
+TOTAL             644623 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-94353 B   frame
+94368 B   frame
 31604 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27271 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
 21811 B   ui_panel
 19154 B   dispatch_command
 17259 B   nt_gfx_activate_texture
-10419 B   main
+10436 B   main
  8770 B   Clay__ConfigureOpenElementPtr
  6042 B   Clay__SizeContainersAlongAxis
  5768 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
@@ -55,7 +55,7 @@ TOTAL             644567 B
  2412 B   select_level
 
 Total functions: 253
-Total code size: 411154 B
+Total code size: 411186 B
 
 ## Built Engine Archives
 
@@ -121,12 +121,12 @@ libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
-libnt_window.a             16894 B
-libnt_window_stub.a         2054 B
+libnt_window.a             19178 B
+libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2659082 B
+TOTAL (archives)         2661656 B
 
 ## Data Segments Summary
 
-Segments: 185
-Total data size: 216851 B
+Segments: 186
+Total data size: 216857 B

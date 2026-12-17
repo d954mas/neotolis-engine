@@ -1,5 +1,5 @@
 # Size Report: slice9_demo (wasm-analysis-paired)
-# Commit: 04ad06b
+# Commit: 6bd9360
 
 ## WASM Section Sizes
 
@@ -13,20 +13,20 @@ Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                  44 B
-Code              217251 B
-Data               10604 B
-Custom              5875 B
+Code              217283 B
+Data               10613 B
+Custom              5884 B
 ---------------- ----------
-TOTAL             234953 B
+TOTAL             235003 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-71302 B   frame
+71317 B   frame
 16947 B   dispatch_command
  8728 B   Clay__ConfigureOpenElementPtr
- 8023 B   main
+ 8040 B   main
  6021 B   Clay__SizeContainersAlongAxis
  5617 B   Clay__InitializeEphemeralMemory
  4665 B   upload_glyph
@@ -55,7 +55,7 @@ TOTAL             234953 B
  1202 B   nt_sprite_renderer_emit_region
 
 Total functions: 161
-Total code size: 216970 B
+Total code size: 217002 B
 
 ## Built Engine Archives
 
@@ -121,12 +121,12 @@ libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
-libnt_window.a             16894 B
-libnt_window_stub.a         2054 B
+libnt_window.a             19178 B
+libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2659082 B
+TOTAL (archives)         2661656 B
 
 ## Data Segments Summary
 
-Segments: 34
-Total data size: 10374 B
+Segments: 35
+Total data size: 10376 B

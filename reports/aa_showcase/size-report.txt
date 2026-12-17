@@ -1,5 +1,5 @@
 # Size Report: aa_showcase (wasm-analysis-paired)
-# Commit: 04ad06b
+# Commit: 6bd9360
 
 ## WASM Section Sizes
 
@@ -13,21 +13,21 @@ Memory                 7 B
 Global                 9 B
 Export                29 B
 Elem                  44 B
-Code              251908 B
-Data               22401 B
-Custom              6768 B
+Code              251940 B
+Data               22410 B
+Custom              6777 B
 ---------------- ----------
-TOTAL             282363 B
+TOTAL             282413 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-77504 B   frame
+77519 B   frame
 19156 B   dispatch_command
 13103 B   create_gpu
  8737 B   Clay__ConfigureOpenElementPtr
- 8618 B   main
+ 8635 B   main
  6021 B   Clay__SizeContainersAlongAxis
  5617 B   Clay__InitializeEphemeralMemory
  4666 B   upload_glyph
@@ -55,7 +55,7 @@ TOTAL             282363 B
  1351 B   Clay__AddHashMapItem
 
 Total functions: 185
-Total code size: 251583 B
+Total code size: 251615 B
 
 ## Built Engine Archives
 
@@ -121,12 +121,12 @@ libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
-libnt_window.a             16894 B
-libnt_window_stub.a         2054 B
+libnt_window.a             19178 B
+libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2659082 B
+TOTAL (archives)         2661656 B
 
 ## Data Segments Summary
 
-Segments: 57
-Total data size: 21997 B
+Segments: 58
+Total data size: 21999 B

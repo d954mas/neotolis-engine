@@ -1,5 +1,5 @@
 # Size Report: gamepad_showcase (wasm-analysis-gamepad)
-# Commit: 04ad06b
+# Commit: 6bd9360
 
 ## WASM Section Sizes
 
@@ -13,20 +13,20 @@ Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  48 B
-Code              263557 B
-Data               20359 B
-Custom              6890 B
+Code              263591 B
+Data               20368 B
+Custom              6899 B
 ---------------- ----------
-TOTAL             292103 B
+TOTAL             292155 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-80824 B   frame
+80841 B   frame
 19158 B   dispatch_command
 13112 B   create_gpu
-10855 B   main
+10872 B   main
  8737 B   Clay__ConfigureOpenElementPtr
  6021 B   Clay__SizeContainersAlongAxis
  5686 B   nt_ui_button_begin
@@ -55,7 +55,7 @@ TOTAL             292103 B
  1324 B   nt_gfx_frame_create_buffers
 
 Total functions: 185
-Total code size: 263231 B
+Total code size: 263265 B
 
 ## Built Engine Archives
 
@@ -95,11 +95,11 @@ libnt_transform_comp.a      5350 B
 libnt_ui.a                364380 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
-libnt_window.a             22600 B
+libnt_window.a             24886 B
 ------------------------ ----------
-TOTAL (archives)         1829232 B
+TOTAL (archives)         1831518 B
 
 ## Data Segments Summary
 
-Segments: 69
-Total data size: 19871 B
+Segments: 70
+Total data size: 19873 B

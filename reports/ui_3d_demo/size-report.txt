@@ -1,5 +1,5 @@
 # Size Report: ui_3d_demo (wasm-analysis-paired)
-# Commit: 04ad06b
+# Commit: 6bd9360
 
 ## WASM Section Sizes
 
@@ -13,20 +13,20 @@ Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                  44 B
-Code              251539 B
-Data               19444 B
-Custom              6566 B
+Code              251559 B
+Data               19453 B
+Custom              6574 B
 ---------------- ----------
-TOTAL             278797 B
+TOTAL             278834 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-80799 B   frame
+80802 B   frame
 16947 B   dispatch_command
 13111 B   create_gpu
- 9078 B   main
+ 9095 B   main
  8737 B   Clay__ConfigureOpenElementPtr
  6021 B   Clay__SizeContainersAlongAxis
  5617 B   Clay__InitializeEphemeralMemory
@@ -55,7 +55,7 @@ TOTAL             278797 B
  1296 B   nt_gfx_make_pipeline
 
 Total functions: 177
-Total code size: 251228 B
+Total code size: 251248 B
 
 ## Built Engine Archives
 
@@ -121,12 +121,12 @@ libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
-libnt_window.a             16894 B
-libnt_window_stub.a         2054 B
+libnt_window.a             19178 B
+libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2659082 B
+TOTAL (archives)         2661656 B
 
 ## Data Segments Summary
 
-Segments: 60
-Total data size: 19020 B
+Segments: 61
+Total data size: 19022 B
