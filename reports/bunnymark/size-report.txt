@@ -1,5 +1,5 @@
 # Size Report: bunnymark (wasm-analysis-paired)
-# Commit: 6bd9360
+# Commit: bee65d8
 
 ## WASM Section Sizes
 
@@ -13,17 +13,17 @@ Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                  86 B
-Code              223534 B
-Data              207375 B
+Code              223865 B
+Data              207387 B
 Custom             11043 B
 ---------------- ----------
-TOTAL             443247 B
+TOTAL             443590 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-37568 B   frame
+38063 B   frame
 31532 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27190 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
 17171 B   nt_gfx_activate_texture
@@ -48,14 +48,14 @@ TOTAL             443247 B
  1630 B   basist::bitwise_decoder::read_huffman_table(basist::huffman_decoding_table&)
  1324 B   nt_gfx_frame_create_buffers
  1289 B   nt_gfx_make_pipeline
- 1255 B   emit_glyph_pass
  1241 B   basist::bc7_mode_5_encoder::eval_weights(basist::color32 const*, unsigned char*, int, int, int, int, int, int)
  1223 B   basist::transcode_uastc_to_etc2_eac_a8(basist::unpacked_uastc_block&, basist::color32 (*) [4], void*)
  1223 B   nt_gfx_make_vertex_input
  1100 B   nt_hash32_str
+ 1094 B   apply_buttons_mask
 
 Total functions: 179
-Total code size: 223236 B
+Total code size: 223567 B
 
 ## Built Engine Archives
 
@@ -112,10 +112,10 @@ libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         8748 B
 libnt_sprite_renderer.a    16182 B
-libnt_text_renderer.a       7482 B
+libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                364380 B
+libnt_ui.a                364296 B
 libnt_ui_rich.a            39674 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2661656 B
+TOTAL (archives)         2661976 B
 
 ## Data Segments Summary
 
 Segments: 160
-Total data size: 206184 B
+Total data size: 206196 B

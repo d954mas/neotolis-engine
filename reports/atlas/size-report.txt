@@ -1,5 +1,5 @@
 # Size Report: atlas (wasm-analysis-paired)
-# Commit: 6bd9360
+# Commit: bee65d8
 
 ## WASM Section Sizes
 
@@ -112,10 +112,10 @@ libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         8748 B
 libnt_sprite_renderer.a    16182 B
-libnt_text_renderer.a       7482 B
+libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                364380 B
+libnt_ui.a                364296 B
 libnt_ui_rich.a            39674 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2661656 B
+TOTAL (archives)         2661976 B
 
 ## Data Segments Summary
 

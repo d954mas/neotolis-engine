@@ -1,5 +1,5 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: 6bd9360
+# Commit: bee65d8
 
 ## WASM Section Sizes
 
@@ -13,21 +13,21 @@ Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  60 B
-Code              411630 B
-Data              218257 B
+Code              411956 B
+Data              218269 B
 Custom             13198 B
 ---------------- ----------
-TOTAL             644623 B
+TOTAL             644961 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-94368 B   frame
+94442 B   frame
 31604 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27271 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
 21811 B   ui_panel
-19154 B   dispatch_command
+19570 B   dispatch_command
 17259 B   nt_gfx_activate_texture
 10436 B   main
  8770 B   Clay__ConfigureOpenElementPtr
@@ -55,7 +55,7 @@ TOTAL             644623 B
  2412 B   select_level
 
 Total functions: 253
-Total code size: 411186 B
+Total code size: 411512 B
 
 ## Built Engine Archives
 
@@ -112,10 +112,10 @@ libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         8748 B
 libnt_sprite_renderer.a    16182 B
-libnt_text_renderer.a       7482 B
+libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                364380 B
+libnt_ui.a                364296 B
 libnt_ui_rich.a            39674 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2661656 B
+TOTAL (archives)         2661976 B
 
 ## Data Segments Summary
 
 Segments: 186
-Total data size: 216857 B
+Total data size: 216869 B

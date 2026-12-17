@@ -1,5 +1,5 @@
 # Size Report: ui_3d_demo (wasm-analysis-paired)
-# Commit: 6bd9360
+# Commit: bee65d8
 
 ## WASM Section Sizes
 
@@ -13,18 +13,18 @@ Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                  44 B
-Code              251559 B
-Data               19453 B
+Code              251811 B
+Data               19465 B
 Custom              6574 B
 ---------------- ----------
-TOTAL             278834 B
+TOTAL             279098 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
 80802 B   frame
-16947 B   dispatch_command
+16866 B   dispatch_command
 13111 B   create_gpu
  9095 B   main
  8737 B   Clay__ConfigureOpenElementPtr
@@ -45,17 +45,17 @@ TOTAL             278834 B
  2424 B   printf_core
  2298 B   nt_shape_renderer_flush
  2255 B   nt_font_lookup_glyph_offset
+ 2204 B   nt_text_renderer_draw_n
  2100 B   Clay__InitializePersistentMemory
  2079 B   nt_hash64
  1777 B   __rem_pio2f
- 1707 B   nt_text_renderer_draw_n
  1376 B   hot_candidate
  1351 B   Clay__AddHashMapItem
  1324 B   nt_gfx_frame_create_buffers
  1296 B   nt_gfx_make_pipeline
 
 Total functions: 177
-Total code size: 251248 B
+Total code size: 251500 B
 
 ## Built Engine Archives
 
@@ -112,10 +112,10 @@ libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         8748 B
 libnt_sprite_renderer.a    16182 B
-libnt_text_renderer.a       7482 B
+libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                364380 B
+libnt_ui.a                364296 B
 libnt_ui_rich.a            39674 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2661656 B
+TOTAL (archives)         2661976 B
 
 ## Data Segments Summary
 
 Segments: 61
-Total data size: 19022 B
+Total data size: 19034 B

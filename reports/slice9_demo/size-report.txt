@@ -1,5 +1,5 @@
 # Size Report: slice9_demo (wasm-analysis-paired)
-# Commit: 6bd9360
+# Commit: bee65d8
 
 ## WASM Section Sizes
 
@@ -13,18 +13,18 @@ Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                  44 B
-Code              217283 B
-Data               10613 B
+Code              217535 B
+Data               10625 B
 Custom              5884 B
 ---------------- ----------
-TOTAL             235003 B
+TOTAL             235267 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
 71317 B   frame
-16947 B   dispatch_command
+16866 B   dispatch_command
  8728 B   Clay__ConfigureOpenElementPtr
  8040 B   main
  6021 B   Clay__SizeContainersAlongAxis
@@ -42,20 +42,20 @@ TOTAL             235003 B
  2459 B   nt_sprite_renderer_set_material
  2423 B   printf_core
  2255 B   nt_font_lookup_glyph_offset
+ 2204 B   nt_text_renderer_draw_n
  2100 B   Clay__InitializePersistentMemory
  2079 B   nt_hash64
  1775 B   __rem_pio2f
  1724 B   hot_candidate
- 1707 B   nt_text_renderer_draw_n
  1351 B   Clay__AddHashMapItem
  1324 B   nt_gfx_frame_create_buffers
  1289 B   nt_gfx_make_pipeline
- 1257 B   emit_glyph_pass
  1223 B   nt_gfx_make_vertex_input
  1202 B   nt_sprite_renderer_emit_region
+ 1099 B   nt_hash32_str
 
 Total functions: 161
-Total code size: 217002 B
+Total code size: 217254 B
 
 ## Built Engine Archives
 
@@ -112,10 +112,10 @@ libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         8748 B
 libnt_sprite_renderer.a    16182 B
-libnt_text_renderer.a       7482 B
+libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                364380 B
+libnt_ui.a                364296 B
 libnt_ui_rich.a            39674 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1284 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2661656 B
+TOTAL (archives)         2661976 B
 
 ## Data Segments Summary
 
 Segments: 35
-Total data size: 10376 B
+Total data size: 10388 B
