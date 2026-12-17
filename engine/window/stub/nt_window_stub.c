@@ -9,7 +9,14 @@ void nt_window_poll(void) { /* No-op */ }
 
 void nt_window_shutdown(void) { /* No-op */ }
 
-void nt_window_set_cursor_mode(nt_cursor_mode_t mode) { (void)mode; }
+void nt_window_set_mouse_lock(bool lock) { (void)lock; }
+
+void nt_window_set_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *desc) {
+    (void)cursor;
+    (void)desc;
+}
+
+void nt_window_set_cursor(uint32_t cursor) { (void)cursor; }
 
 void nt_window_set_fullscreen(bool fullscreen) { (void)fullscreen; }
 

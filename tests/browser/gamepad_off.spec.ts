@@ -59,7 +59,7 @@ test('NT_INPUT_MAX_GAMEPADS=0: zero getGamepads calls and zero gamepad glue in b
   const jsRes = await request.get('/index.js');
   expect(jsRes.ok()).toBe(true);
   const jsText = await jsRes.text();
-  expect(jsText).toContain('ntSetCursorMode');
+  expect(jsText).toContain('ntSetMouseLock');
   expect(jsText).not.toContain('ntPollGamepads');
   expect(jsText).not.toContain('_nt_window_web_on_gamepad_');
   expect(jsText).not.toContain('gamepadconnected');

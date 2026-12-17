@@ -15,8 +15,8 @@ typedef enum {
 
 /* Cursor lock state, published by nt_window_poll. */
 typedef enum {
-    NT_MOUSE_UNLOCKED,     /* not locked mode, or the browser ended or refused the lock */
-    NT_MOUSE_LOCK_PENDING, /* locked mode waits for window focus (native) or a gesture on the canvas (web) */
+    NT_MOUSE_UNLOCKED,     /* not asked, or the browser ended or refused it */
+    NT_MOUSE_LOCK_PENDING, /* waits for window focus (native) or a gesture on the canvas (web) */
     NT_MOUSE_LOCKED,
 } nt_mouse_lock_t;
 
@@ -32,6 +32,9 @@ typedef struct nt_window_t {
     uint32_t fb_width;  /* Actual framebuffer width */
     uint32_t fb_height; /* Actual framebuffer height */
     float dpr;          /* Current effective Device Pixel Ratio */
+    /* How much the OS enlarges content: 1.5 at 150%. Not dpr, the framebuffer ratio that max_dpr caps.
+       Web: devicePixelRatio, page zoom included. */
+    float display_scale;
     nt_mouse_lock_t mouse_lock;
 
     /* Internal platform context (used by backends) */
@@ -50,16 +53,41 @@ void nt_window_poll(void);
 void nt_window_shutdown(void);
 void nt_window_set_fullscreen(bool fullscreen);
 
-typedef enum {
-    NT_CURSOR_NORMAL,
-    NT_CURSOR_HIDDEN,
-    NT_CURSOR_LOCKED,
-} nt_cursor_mode_t;
+/* Capture the mouse for relative motion; the cursor hides. Call on a transition, not every frame: when the
+   browser ends or refuses the lock, another true call asks again. g_nt_window.mouse_lock reports the state
+   from the next poll. A locked pointer keeps its position; the game picks its aim point (usually the screen
+   center). */
+void nt_window_set_mouse_lock(bool lock);
 
-/* Call on a transition, not every frame: when the browser ends or refuses a lock, the mode returns to
-   normal and another LOCKED call asks again. g_nt_window.mouse_lock reports the state from the next poll.
-   A locked pointer keeps its position; the game picks its aim point (usually the screen center). */
-void nt_window_set_cursor_mode(nt_cursor_mode_t mode);
+/* Cursor numbers: the shapes the OS draws, no cursor, then the game's image slots. */
+enum {
+    NT_CURSOR_SYSTEM_ARROW, /* after init */
+    NT_CURSOR_SYSTEM_POINTER,
+    NT_CURSOR_SYSTEM_CROSSHAIR,
+    NT_CURSOR_SYSTEM_TEXT,
+    NT_CURSOR_SYSTEM_MOVE,
+    NT_CURSOR_SYSTEM_NOT_ALLOWED,
+    NT_CURSOR_HIDDEN,
+    NT_CURSOR_GAME, /* + i, i < NT_CURSOR_MAX_GAME */
+};
+#define NT_CURSOR_MAX_GAME 16
+
+typedef struct {
+    const uint8_t *rgba; /* width * height * 4, sRGB, straight alpha, rows top to bottom; copied by the call */
+    uint32_t width;      /* image pixels */
+    uint32_t height;
+    uint32_t hot_x; /* the hotspot, an image pixel */
+    uint32_t hot_y;
+    uint32_t size; /* shown width at 100% display scale, 1..128; the height keeps the aspect, at most 128 */
+} nt_cursor_image_desc_t;
+
+/* Fill or replace the slot NT_CURSOR_GAME + i. The OS shows the image size * its display scale pixels wide and
+   resamples any other width; macOS and Wayland enlarge an image of size pixels. Call at load; slots live
+   until nt_window_shutdown, on web as long as the page. */
+void nt_window_set_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *desc);
+
+/* Choose the cursor; repeating it every frame is free. An empty slot asserts. A lock keeps the choice. */
+void nt_window_set_cursor(uint32_t cursor);
 
 /* ---- On-screen keyboard ---- */
 
@@ -87,8 +115,9 @@ void nt_window_set_vsync(nt_vsync_t mode);
 bool nt_window_should_close(void);
 void nt_window_request_close(void);
 
-/* ---- Shared DPR math (used by all platform backends) ---- */
+/* ---- Shared by the platform backends ---- */
 
 void nt_window_apply_sizes(float canvas_w, float canvas_h, float device_dpr);
+void nt_window_assert_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *desc);
 
 #endif /* NT_WINDOW_H */

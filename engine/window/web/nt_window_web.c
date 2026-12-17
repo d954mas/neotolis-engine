@@ -38,8 +38,7 @@ EM_JS(void, nt_window_js_set_backing_size, (int w, int h), {
 _Static_assert(NT_INPUT_EV_KEY == 0 && NT_INPUT_EV_CHAR == 1 && NT_INPUT_EV_MOUSE_MOVE == 2 && NT_INPUT_EV_MOUSE_LEAVE == 4 && NT_INPUT_EV_CONTACT_DOWN == 5 && NT_INPUT_EV_CONTACT_MOVE == 6 &&
                    NT_INPUT_EV_CONTACT_UP == 7 && NT_INPUT_EV_WHEEL == 8 && NT_INPUT_EV_FOCUS_LOST == 9 && NT_INPUT_EV_POINTER_CANCEL == 10,
                "EV_* in nt_window_web_register_input");
-_Static_assert(NT_CURSOR_HIDDEN == 1 && NT_CURSOR_LOCKED == 2 && NT_MOUSE_UNLOCKED == 0 && NT_MOUSE_LOCK_PENDING == 1 && NT_MOUSE_LOCKED == 2,
-               "cursor modes and lock states in nt_window_web_register_input");
+_Static_assert(NT_MOUSE_UNLOCKED == 0 && NT_MOUSE_LOCK_PENDING == 1 && NT_MOUSE_LOCKED == 2, "lock states in nt_window_web_register_input");
 _Static_assert(NT_POINTER_MOUSE == 0 && NT_POINTER_TOUCH == 1 && NT_POINTER_PEN == 2, "the contact type in nt_window_web_register_input");
 _Static_assert(NT_TEXT_INPUT_URL == 3 && NT_TEXT_INPUT_PASSWORD == 4, "modes in nt_window_js_set_text_input_mode");
 
@@ -387,8 +386,8 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
     /* Disable browser touch gestures on canvas */
     canvas.style.touchAction = "none";
 
-    /* Cursor modes: ask at once while the page has user activation, else at the next press on the canvas.
-       A refusal in a gesture ends the mode; one on activation alone (Safari) waits for the next gesture. */
+    /* The lock: ask at once while the page has user activation, else at the next press on the canvas.
+       A refusal in a gesture ends the wait; one on activation alone (Safari) waits for the next gesture. */
     var wantLock = false;
     var pending = 0; /* the request in flight: 1 asked in a gesture, 2 on activation alone */
     function locked() {
@@ -410,14 +409,13 @@ EM_JS(void, nt_window_web_register_input, (const char *const *codes, int count, 
     });
     document.addEventListener("pointerlockchange", function() {
         pending = 0;
-        if (locked() && !wantLock) document.exitPointerLock(); /* granted after the game left the locked mode */
+        if (locked() && !wantLock) document.exitPointerLock(); /* granted after the game let it go */
         else if (!locked()) wantLock = false; /* the browser ended the lock (Escape, focus loss) */
         publish();
         if (!document.pointerLockElement && mouseId !== null) canvas.setPointerCapture(mouseId); /* the lock took a held drag's capture */
     });
-    Module['ntSetCursorMode'] = function(mode) {
-        canvas.style.cursor = mode === 1 ? "none" : "";
-        wantLock = mode === 2 && !!canvas.requestPointerLock; /* no Pointer Lock API: refused at once */
+    Module['ntSetMouseLock'] = function(lock) {
+        wantLock = !!lock && !!canvas.requestPointerLock; /* no Pointer Lock API: refused at once */
         if (!wantLock && locked()) document.exitPointerLock();
         var activation = navigator['userActivation'];
         if (activation && activation['isActive']) requestLock(false);
@@ -635,8 +633,10 @@ EM_JS(void, nt_window_web_poll_gamepads, (void), {
 /* ---- Helpers ---- */
 
 static void sync_sizes(void) {
-    nt_window_apply_sizes((float)nt_window_js_get_canvas_width(), (float)nt_window_js_get_canvas_height(), (float)nt_window_js_get_dpr());
+    const double device_dpr = nt_window_js_get_dpr();
+    nt_window_apply_sizes((float)nt_window_js_get_canvas_width(), (float)nt_window_js_get_canvas_height(), (float)device_dpr);
     nt_window_js_set_backing_size((int)g_nt_window.fb_width, (int)g_nt_window.fb_height);
+    g_nt_window.display_scale = (float)device_dpr;
 }
 
 /* ---- Lifecycle ---- */
@@ -671,16 +671,74 @@ void nt_window_poll(void) {
 void nt_window_shutdown(void) { /* No-op on web */ }
 
 /* clang-format off */
-EM_JS(void, nt_window_js_set_cursor_mode, (int mode), {
-    Module['ntSetCursorMode'](mode);
+EM_JS(void, nt_window_js_set_mouse_lock, (bool lock), {
+    Module['ntSetMouseLock'](lock);
 })
 /* clang-format on */
 
-void nt_window_set_cursor_mode(nt_cursor_mode_t mode) {
-    NT_ASSERT((unsigned)mode <= NT_CURSOR_LOCKED);
+void nt_window_set_mouse_lock(bool lock) {
     NT_ASSERT(s_registered && "nt_window_init first");
-    nt_window_js_set_cursor_mode((int)mode); /* the page owns the mode: the browser may end it */
+    nt_window_js_set_mouse_lock(lock); /* the page owns the lock: the browser may end it */
 }
+
+// #region cursors
+_Static_assert(NT_CURSOR_SYSTEM_ARROW == 0 && NT_CURSOR_SYSTEM_POINTER == 1 && NT_CURSOR_SYSTEM_CROSSHAIR == 2 && NT_CURSOR_SYSTEM_TEXT == 3 && NT_CURSOR_SYSTEM_MOVE == 4 &&
+                   NT_CURSOR_SYSTEM_NOT_ALLOWED == 5 && NT_CURSOR_HIDDEN == 6 && NT_CURSOR_GAME == 7,
+               "shapes in nt_window_js_set_cursor");
+
+/* clang-format off */
+/* scale = image pixels per CSS pixel; the hotspot is in CSS pixels. */
+EM_JS(void, nt_window_js_set_cursor_image, (uint32_t cursor, const uint8_t *rgba, int width, int height, double scale, int hot_x, int hot_y), {
+    /* A BMP, not a canvas: browser privacy modes alter what a canvas reads back. */
+    var bytes = width * height * 4;
+    var header = new Uint32Array(30); /* BITMAPV4HEADER, aligned after "BM" */
+    header.set([122 + bytes, 0, 122, 108, width, -height /* rows top to bottom */, 0x200001 /* 32 bits, 1 plane */, 3 /* BI_BITFIELDS */,
+                bytes, 0, 0, 0, 0, 0xFF, 0xFF00, 0xFF0000, 0xFF000000 /* R, G, B, A masks */, 0x73524742 /* sRGB */]);
+    var bmp = new Blob(["BM", header, HEAPU8.slice(rgba, rgba + bytes)], {"type": "image/bmp"});
+
+    var images = Module['ntCursorImages'] = Module['ntCursorImages'] || [];
+    if (images[cursor]) URL.revokeObjectURL(images[cursor].image.src);
+    var image = new Image(); /* loaded ahead: the first show would flash the arrow */
+    image.src = URL.createObjectURL(bmp);
+    images[cursor] = {
+        image: image,
+        css: '-webkit-image-set(url("' + image.src + '") ' + scale + 'x) ' + hot_x + ' ' + hot_y + ', default'
+    };
+})
+
+EM_JS(void, nt_window_js_set_cursor, (uint32_t cursor), {
+    var shapes = ["default", "pointer", "crosshair", "text", "move", "not-allowed", "none"];
+    var style = Module['canvas'].style;
+    style.cursor = "default"; /* a browser drops a value it does not know and would keep the last one */
+    style.cursor = shapes[cursor] || Module['ntCursorImages'][cursor].css;
+})
+/* clang-format on */
+
+static uint32_t s_cursor;
+static bool s_cursor_filled[NT_CURSOR_MAX_GAME];
+
+void nt_window_set_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *desc) {
+    nt_window_assert_cursor_image(cursor, desc);
+    NT_ASSERT(s_registered && "nt_window_init first");
+    /* Whole CSS pixels: Chromium truncates a fraction and Firefox rounds it. */
+    nt_window_js_set_cursor_image(cursor, desc->rgba, (int)desc->width, (int)desc->height, (double)desc->width / (double)desc->size, (int)(desc->hot_x * desc->size / desc->width),
+                                  (int)(desc->hot_y * desc->size / desc->width));
+    s_cursor_filled[cursor - NT_CURSOR_GAME] = true;
+    if (cursor == s_cursor) {
+        nt_window_js_set_cursor(cursor);
+    }
+}
+
+void nt_window_set_cursor(uint32_t cursor) {
+    NT_ASSERT(s_registered && "nt_window_init first");
+    NT_ASSERT(cursor < NT_CURSOR_GAME + NT_CURSOR_MAX_GAME);
+    NT_ASSERT((cursor < NT_CURSOR_GAME || s_cursor_filled[cursor - NT_CURSOR_GAME]) && "nt_window_set_cursor_image first");
+    if (cursor != s_cursor) {
+        s_cursor = cursor;
+        nt_window_js_set_cursor(cursor);
+    }
+}
+// #endregion
 
 void nt_window_set_fullscreen(bool fullscreen) {
     /* Browser requires a user gesture (click/key) on the call stack for this

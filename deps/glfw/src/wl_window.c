@@ -23,6 +23,7 @@
 //    distribution.
 //
 //========================================================================
+// Modified by Neotolis Engine — search for "NEOTOLIS PATCH" for local changes.
 
 #define _GNU_SOURCE
 
@@ -2992,10 +2993,11 @@ static void unconfinePointer(_GLFWwindow* window)
 
 void _glfwSetCursorWayland(_GLFWwindow* window, _GLFWcursor* cursor)
 {
+    // NEOTOLIS PATCH: save before the pointer check, or a cursor destroyed while no mouse is connected stays here.
+    window->wl.currentCursor = cursor;
+
     if (!_glfw.wl.pointer)
         return;
-
-    window->wl.currentCursor = cursor;
 
     // If we're not in the correct window just save the cursor
     // the next time the pointer enters the window the cursor will change

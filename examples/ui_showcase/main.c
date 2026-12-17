@@ -408,6 +408,7 @@ struct tab_state {
     bool base_sdf;
     /* Rich Text tab state (game-owned effect clock + link latches; see rich_params_t). */
     rich_params_t rich;
+    uint32_t cursor; /* what the frame's hovered widget asks for */
 };
 
 static struct tab_state s_state = {
@@ -628,6 +629,7 @@ static void render_dropdown(nt_ui_context_t *ctx, tab_state_t *st);
 static void render_tooltip(nt_ui_context_t *ctx, tab_state_t *st);
 static void render_menu(nt_ui_context_t *ctx, tab_state_t *st);
 static void render_tabs(nt_ui_context_t *ctx, tab_state_t *st);
+static void render_cursors(nt_ui_context_t *ctx, tab_state_t *st);
 static void render_stress(nt_ui_context_t *ctx, tab_state_t *st);
 static void props_slice9(nt_ui_context_t *ctx, tab_state_t *st);
 static void props_progress(nt_ui_context_t *ctx, tab_state_t *st);
@@ -663,6 +665,7 @@ static const showcase_entry_t g_tabs[] = {
     {"Tooltip", "Timed hover reveal on popup-core (no catcher, never blocks clicks).", "examples/ui_showcase/main.c:render_tooltip", render_tooltip, NULL},
     {"Menu", "Two context menus (global + zone-bound) with nested submenus: mouse-aim, edge-flip, kbd-nav.", "examples/ui_showcase/main.c:render_menu", render_menu, NULL},
     {"Tabs", "Tab-bar begin/end core: icon+text tabs with a distinct selected-tab icon; BOTTOM accent.", "examples/ui_showcase/main.c:render_tabs", render_tabs, NULL},
+    {"Cursors", "OS cursors: the system shapes and image slots, the same size on every display scale.", "examples/ui_showcase/main.c:render_cursors", render_cursors, NULL},
     {"Stress", "N labels @14pt + live frame gpu_ms / draw-calls; label-count panel.", "examples/ui_showcase/main.c:render_stress", render_stress, props_stress},
 };
 #define TAB_COUNT ((int)(sizeof g_tabs / sizeof g_tabs[0]))
@@ -3271,6 +3274,107 @@ static void render_tabs(nt_ui_context_t *ctx, tab_state_t *st) {
     nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), buf, g_current->body);
 }
 
+// #region cursors
+#define CURSOR_SIZE 32
+#define CURSOR_MAX_PIXELS 256
+enum { CURSOR_ARROW = NT_CURSOR_GAME, CURSOR_ARROW_EXACT, CURSOR_RETICLE };
+
+/* Colour at a point of the unit square: an arrow with its tip at (0, 0), or a ring around the centre. */
+static const uint8_t *cursor_art(bool reticle, float u, float v) {
+    static const uint8_t k_clear[4] = {0, 0, 0, 0};
+    static const uint8_t k_edge[4] = {20, 20, 24, 255};
+    static const uint8_t k_gold[4] = {255, 196, 60, 255};
+    static const uint8_t k_red[4] = {230, 40, 50, 255};
+    if (reticle) {
+        const float r = hypotf(u - 0.5F, v - 0.5F);
+        if (r < 0.06F || (r > 0.30F && r < 0.38F)) {
+            return k_red;
+        }
+        return r < 0.10F || (r > 0.26F && r < 0.42F) ? k_edge : k_clear;
+    }
+    /* Distance to the nearest side of the triangle (0, 0) (0, 1) (0.7, 0.7), negative outside. */
+    const float d = fminf(u, fminf((v - u) * 0.7071F, (1.0F - v - (0.4286F * u)) * 0.9191F));
+    if (d < 0.0F) {
+        return k_clear;
+    }
+    return d < 0.06F ? k_edge : k_gold;
+}
+
+static void set_cursor_art(uint32_t cursor, uint32_t pixels) {
+    static uint8_t s_rgba[CURSOR_MAX_PIXELS * CURSOR_MAX_PIXELS * 4];
+    const uint32_t sub = 4; /* samples per pixel side */
+    const bool reticle = cursor == CURSOR_RETICLE;
+    for (uint32_t i = 0; i < pixels * pixels; ++i) {
+        uint32_t sum[4] = {0};
+        for (uint32_t s = 0; s < sub * sub; ++s) {
+            const uint32_t sample_x = ((i % pixels) * sub) + (s % sub);
+            const uint32_t sample_y = ((i / pixels) * sub) + (s / sub);
+            const float u = ((float)sample_x + 0.5F) / (float)(pixels * sub);
+            const float v = ((float)sample_y + 0.5F) / (float)(pixels * sub);
+            const uint8_t *c = cursor_art(reticle, u, v);
+            const uint32_t on = c[3] != 0U ? 1U : 0U;
+            sum[0] += on * c[0];
+            sum[1] += on * c[1];
+            sum[2] += on * c[2];
+            sum[3] += on;
+        }
+        for (int c = 0; c < 3; ++c) {
+            s_rgba[(i * 4U) + (uint32_t)c] = (uint8_t)(sum[3] != 0U ? sum[c] / sum[3] : 0U);
+        }
+        s_rgba[(i * 4U) + 3U] = (uint8_t)(sum[3] * 255U / (sub * sub));
+    }
+    const uint32_t hot = reticle ? pixels / 2U : 0U;
+    nt_window_set_cursor_image(cursor, &(nt_cursor_image_desc_t){.rgba = s_rgba, .width = pixels, .height = pixels, .hot_x = hot, .hot_y = hot, .size = CURSOR_SIZE});
+}
+
+/* One slot follows the display scale: an image of the exact pixel size is shown as drawn. */
+static void sync_exact_cursor(void) {
+    static uint32_t s_drawn;
+    const float wanted = roundf((float)CURSOR_SIZE * g_nt_window.display_scale);
+    const uint32_t pixels = (uint32_t)glm_clamp(wanted, 1.0F, (float)CURSOR_MAX_PIXELS);
+    if (pixels != s_drawn) {
+        s_drawn = pixels;
+        set_cursor_art(CURSOR_ARROW_EXACT, pixels);
+    }
+}
+
+static void render_cursors(nt_ui_context_t *ctx, tab_state_t *st) {
+    static const struct {
+        const char *name;
+        uint32_t cursor;
+    } k_cells[] = {
+        {"Arrow", NT_CURSOR_SYSTEM_ARROW},  {"Pointer", NT_CURSOR_SYSTEM_POINTER}, {"Crosshair", NT_CURSOR_SYSTEM_CROSSHAIR},
+        {"Text", NT_CURSOR_SYSTEM_TEXT},    {"Move", NT_CURSOR_SYSTEM_MOVE},       {"Not allowed", NT_CURSOR_SYSTEM_NOT_ALLOWED},
+        {"Hidden", NT_CURSOR_HIDDEN},       {"Image 128 px", CURSOR_ARROW},        {"Image per scale", CURSOR_ARROW_EXACT},
+        {"Centre hotspot", CURSOR_RETICLE},
+    };
+    enum { COUNT = sizeof k_cells / sizeof k_cells[0], PER_ROW = 3 };
+
+    sync_exact_cursor();
+    char buf[96];
+    (void)snprintf(buf, sizeof buf, "display_scale %.2f, dpr %.2f: every image is %d units wide", (double)g_nt_window.display_scale, (double)g_nt_window.dpr, CURSOR_SIZE);
+    nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), buf, g_current->body);
+    nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Hover a cell. The game picks one cursor per frame from what the pointer is over.", g_current->caption);
+    for (int first = 0; first < COUNT; first += PER_ROW) {
+        CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 12}}) {
+            for (int i = first; i < COUNT && i < first + PER_ROW; ++i) {
+                const uint32_t id = nt_ui_child_id(nt_ui_id("showcase/cursors"), k_cells[i].name);
+                CLAY({.id = (Clay_ElementId){.id = id},
+                      .layout = {.sizing = {CLAY_SIZING_FIXED(196), CLAY_SIZING_FIXED(90)}, .padding = CLAY_PADDING_ALL(8), .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
+                      .backgroundColor = g_current->panel_alt,
+                      .cornerRadius = CLAY_CORNER_RADIUS(8),
+                      .border = {.color = g_current->border, .width = {1, 1, 1, 1, 0}}}) {
+                    nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), k_cells[i].name, g_current->body);
+                }
+                if (nt_ui_step(ctx, id, NULL).hovered) {
+                    st->cursor = k_cells[i].cursor;
+                }
+            }
+        }
+    }
+}
+// #endregion
+
 /* N labels @14pt + a frame gpu_ms readout. No nested ui_text GPU segment: the host frame loop owns
  * the "frame" segment and GL_TIME_ELAPSED queries can't nest. */
 static void render_stress(nt_ui_context_t *ctx, tab_state_t *st) {
@@ -3762,6 +3866,7 @@ static void frame(void) {
         const bool base_on = g_tabs[s_active_tab].render == render_base_material && s_state.base_sdf && base_info && nt_gfx_program_ready(base_info->program);
         nt_ui_set_sprite_material(s_ctx, base_on ? s_base_material : s_sprite_material);
 
+        s_state.cursor = NT_CURSOR_SYSTEM_ARROW;
         /* Pass the RAW device pointer; the ctx converts it via the scale-derived viewport. */
         nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.layout_w = scale.logical_w,
                                                  .layout_h = scale.logical_h,
@@ -3791,6 +3896,7 @@ static void frame(void) {
         render_modal_overlay(s_ctx, &s_state);
 
         nt_ui_end(s_ctx);
+        nt_window_set_cursor(s_state.cursor);
 
         /* Stash what the <obj=cube/> draw_fn needs (it has no ctx): view_proj (the frame UBO ortho) to remap
          * the cube into its box NDC (VP_box = view_proj * world_mat4) + the physical fb dims for the box->NDC
@@ -3901,6 +4007,8 @@ int main(int argc, char *argv[]) {
     g_nt_window.width = 1280;
     g_nt_window.height = 800;
     nt_window_init();
+    set_cursor_art(CURSOR_ARROW, 128);
+    set_cursor_art(CURSOR_RETICLE, 128);
     nt_example_frames_init(argc, argv);
     /* --frames skips input, so a measured run picks its tab here. */
     s_active_tab = (int)nt_example_arg_u32(argc, argv, "--tab", 0);
