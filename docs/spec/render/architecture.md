@@ -635,7 +635,9 @@ and stops the program because the capacity is the
 game's budget. `nt_gfx_counters_t.frame_bytes` reports each stream's use of the
 frame, final after `end_frame`, to size the capacities from a real scene.
 Text uses the general vertex stream and INDEX: 160 bytes of vertices and 24
-bytes of indices per glyph quad, decoration quads included.
+bytes of indices per glyph quad, decoration quads included. A draw that follows
+other vertex data first aligns to a whole quad, which skips up to 156 bytes;
+sprites align the same way to their own quad.
 
 Each upload is one `NT_GFX_OP_BUFFER_UPLOAD` operation on its frame buffer,
 recorded and counted where the execution runs (see Frame observation). `nt_gfx_end_frame`

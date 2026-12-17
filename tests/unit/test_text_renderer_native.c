@@ -175,11 +175,16 @@ typedef struct {
     nt_font_t font;
 } text_view_t;
 
-static nt_material_t make_text_material(const char *fs_source) {
+/* solid: a fragment shader that fills the whole quad instead of slug_text.frag. */
+static nt_material_t make_text_material(bool solid) {
     static char vs_source[SHADER_CAP];
+    static char fs_source[SHADER_CAP];
     load_shader(vs_source, "slug_text.vert");
+    if (!solid) {
+        load_shader(fs_source, "slug_text.frag");
+    }
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
-    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_source});
+    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = solid ? s_solid_fs : fs_source});
     const nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
     nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     return nt_material_create(&(nt_material_create_desc_t){.program = program, .cull_mode = NT_CULL_NONE, .label = "native_text"});
@@ -208,12 +213,12 @@ static void render_text(nt_material_t material, const text_view_t *view, float p
 
 static uint8_t alpha_at(const uint8_t *pixels, int x, int y_up) { return pixels[((((size_t)(RT_H - 1 - y_up)) * RT_W) + (size_t)x) * 4U + 3U]; }
 
-/* The 'A' of a 20 px em with its bbox at (30.7, 14.7)..(38.7, 34.7): the pixel columns left of it and the
- * row below it have their centers 0.2 px outside the glyph. unit is screen pixels per world unit. */
+/* The 'A' of a 20 px em with its bbox at (30.9, 14.9)..(38.9, 34.9): the pixel columns left of it and the
+ * row below it have their centers 0.4 px outside the glyph. unit is screen pixels per world unit. */
 static text_view_t ortho_view(float unit, float model_scale) {
     text_view_t v = {.font = s_font, .size = 20.0F / (unit * model_scale)};
     glm_ortho(0.0F, (float)RT_W / unit, 0.0F, (float)RT_H / unit, -1.0F, 1.0F, v.view_proj);
-    glm_translate_make(v.model, (vec3){30.7F / unit, 18.7F / unit, 0.0F});
+    glm_translate_make(v.model, (vec3){30.9F / unit, 18.9F / unit, 0.0F});
     glm_scale_uni(v.model, model_scale);
     return v;
 }
@@ -234,10 +239,11 @@ static text_view_t perspective_view(float yaw) {
 typedef struct {
     text_view_t view;
     const char *name;
-    int tolerance; /* of 255; perspective pads by the derivative at the corner, not along the way out */
+    int tolerance;     /* of 255; perspective pads by the derivative at the corner, not along the way out */
+    float extra_reach; /* px past the one allowed: a sheared quad's slanted side adds its lean */
 } padding_case_t;
 
-static uint32_t padding_cases(padding_case_t out[8]) {
+static uint32_t padding_cases(padding_case_t out[10]) {
     uint32_t n = 0;
     out[n++] = (padding_case_t){.view = ortho_view(1.0F, 1.0F), .name = "one unit per pixel", .tolerance = 1};
     out[n++] = (padding_case_t){.view = ortho_view(64.0F, 1.0F), .name = "metres", .tolerance = 1};
@@ -247,19 +253,21 @@ static uint32_t padding_cases(padding_case_t out[8]) {
     glm_rotate_z(lean.model, 0.4F, lean.model);
     glm_scale(lean.model, (vec3){1.5F, 0.4F, 1.0F});
     out[n++] = (padding_case_t){.view = lean, .name = "turned and squeezed", .tolerance = 1};
+    text_view_t shear = ortho_view(1.0F, 1.0F);
+    shear.model[1][0] = 0.6F; /* x += 0.6 y, the oblique lean */
+    out[n++] = (padding_case_t){.view = shear, .name = "sheared", .tolerance = 1, .extra_reach = 0.5F};
     out[n++] = (padding_case_t){.view = perspective_view(0.0F), .name = "perspective", .tolerance = 3};
     out[n++] = (padding_case_t){.view = perspective_view(glm_rad(60.0F)), .name = "perspective, yaw 60", .tolerance = 5};
+    out[n++] = (padding_case_t){.view = perspective_view(glm_rad(150.0F)), .name = "seen from behind", .tolerance = 5};
     return n;
 }
 
 /* The padding is wide enough: four times as much adds no coverage anywhere. */
 void test_padding_cuts_no_coverage(void) {
-    static char fs_source[SHADER_CAP];
-    load_shader(fs_source, "slug_text.frag");
-    const nt_material_t material = make_text_material(fs_source);
+    const nt_material_t material = make_text_material(false);
     static uint8_t pixels[RT_BYTES];
     static uint8_t generous[RT_BYTES];
-    padding_case_t cases[8];
+    padding_case_t cases[10];
     const uint32_t count = padding_cases(cases);
     for (uint32_t i = 0; i < count; i++) {
         render_text(material, &cases[i].view, 1.0F, pixels);
@@ -277,38 +285,55 @@ void test_padding_cuts_no_coverage(void) {
         TEST_ASSERT_TRUE_MESSAGE(worst <= cases[i].tolerance, message);
     }
 
-    /* The comparison means something: a pixel outside the glyph carries its 0.3 of coverage. */
+    /* The comparison means something: a pixel outside the glyph carries its 0.1 of coverage. */
     const text_view_t view = ortho_view(64.0F, 1.0F);
     render_text(material, &view, 1.0F, pixels);
-    TEST_ASSERT_INT_WITHIN(6, 77, alpha_at(pixels, 30, 18)); /* left of the stem */
-    TEST_ASSERT_INT_WITHIN(6, 77, alpha_at(pixels, 33, 14)); /* below the base */
+    TEST_ASSERT_INT_WITHIN(6, 26, alpha_at(pixels, 30, 18)); /* left of the stem */
+    TEST_ASSERT_INT_WITHIN(6, 26, alpha_at(pixels, 33, 14)); /* below the base */
 }
 
-/* The padding is no wider than that: the quad stays within a pixel of the glyph's box on screen. */
+static uint32_t count_lit(const uint8_t *pixels) {
+    uint32_t lit = 0;
+    for (size_t p = 3; p < RT_BYTES; p += 4U) {
+        lit += pixels[p] != 0U ? 1U : 0U;
+    }
+    return lit;
+}
+
+/* Screen-space box of the unpadded 'A' bbox (0, -0.2)..(0.4, 0.8) em. */
+static void glyph_screen_box(const text_view_t *v, float lo[2], float hi[2]) {
+    mat4 mvp;
+    glm_mat4_mul((vec4 *)v->view_proj, (vec4 *)v->model, mvp);
+    const float em = v->size;
+    const float corners[4][2] = {{0.0F, -0.2F * em}, {0.4F * em, -0.2F * em}, {0.4F * em, 0.8F * em}, {0.0F, 0.8F * em}};
+    lo[0] = lo[1] = 1e9F;
+    hi[0] = hi[1] = -1e9F;
+    for (int c = 0; c < 4; c++) {
+        vec4 clip;
+        glm_mat4_mulv(mvp, (vec4){corners[c][0], corners[c][1], 0.0F, 1.0F}, clip);
+        const float screen[2] = {((clip[0] / clip[3]) + 1.0F) * 0.5F * (float)RT_W, ((clip[1] / clip[3]) + 1.0F) * 0.5F * (float)RT_H};
+        for (int axis = 0; axis < 2; axis++) {
+            lo[axis] = fminf(lo[axis], screen[axis]);
+            hi[axis] = fmaxf(hi[axis], screen[axis]);
+        }
+    }
+}
+
+/* The padding is no wider than that: the quad stays within a pixel of the glyph's box on screen, and it
+ * follows the viewport size the shader is given. */
 void test_padding_stays_within_a_pixel(void) {
-    const nt_material_t material = make_text_material(s_solid_fs);
+    const nt_material_t material = make_text_material(true);
     static uint8_t pixels[RT_BYTES];
-    padding_case_t cases[8];
+    static uint8_t generous[RT_BYTES];
+    padding_case_t cases[10];
     const uint32_t count = padding_cases(cases);
     for (uint32_t i = 0; i < count; i++) {
         const text_view_t *v = &cases[i].view;
         render_text(material, v, 1.0F, pixels);
 
-        mat4 mvp;
-        glm_mat4_mul((vec4 *)cases[i].view.view_proj, (vec4 *)cases[i].view.model, mvp);
-        float lo[2] = {1e9F, 1e9F};
-        float hi[2] = {-1e9F, -1e9F};
-        const float em = v->size;
-        const float corners[4][2] = {{0.0F, -0.2F * em}, {0.4F * em, -0.2F * em}, {0.4F * em, 0.8F * em}, {0.0F, 0.8F * em}};
-        for (int c = 0; c < 4; c++) {
-            vec4 clip;
-            glm_mat4_mulv(mvp, (vec4){corners[c][0], corners[c][1], 0.0F, 1.0F}, clip);
-            const float screen[2] = {((clip[0] / clip[3]) + 1.0F) * 0.5F * (float)RT_W, ((clip[1] / clip[3]) + 1.0F) * 0.5F * (float)RT_H};
-            for (int axis = 0; axis < 2; axis++) {
-                lo[axis] = fminf(lo[axis], screen[axis]);
-                hi[axis] = fmaxf(hi[axis], screen[axis]);
-            }
-        }
+        float lo[2];
+        float hi[2];
+        glyph_screen_box(v, lo, hi);
         uint32_t lit = 0;
         for (int y = 0; y < RT_H; y++) {
             for (int x = 0; x < RT_W; x++) {
@@ -316,34 +341,46 @@ void test_padding_stays_within_a_pixel(void) {
                     continue;
                 }
                 lit++;
+                const float reach = 1.0F + cases[i].extra_reach;
                 const float px = (float)x + 0.5F;
                 const float py = (float)y + 0.5F;
-                TEST_ASSERT_TRUE_MESSAGE(px > lo[0] - 1.0F && px < hi[0] + 1.0F && py > lo[1] - 1.0F && py < hi[1] + 1.0F, cases[i].name);
+                TEST_ASSERT_TRUE_MESSAGE(px > lo[0] - reach && px < hi[0] + reach && py > lo[1] - reach && py < hi[1] + reach, cases[i].name);
             }
         }
         TEST_ASSERT_TRUE_MESSAGE(lit > 20U, cases[i].name);
+        render_text(material, v, 4.0F, generous);
+        TEST_ASSERT_TRUE_MESSAGE(count_lit(generous) > lit, cases[i].name);
     }
 }
 
-/* Text seen exactly side-on draws nothing: the bounded padding leaves no streak. */
-void test_side_on_text_draws_nothing(void) {
-    static char fs_source[SHADER_CAP];
-    load_shader(fs_source, "slug_text.frag");
-    const nt_material_t material = make_text_material(fs_source);
+/* A panel a tenth of a degree from side-on, in the camera's plane: the glyph is under a pixel wide, and
+ * the padding, capped at one em, adds nothing visible. Uncapped it stretches past the camera into a streak. */
+void test_side_on_padding_stays_bounded(void) {
+    const nt_material_t material = make_text_material(true);
     static uint8_t pixels[RT_BYTES];
-    text_view_t view = perspective_view(GLM_PI_2f);
-    glm_translate_make(view.model, (vec3){0.13F, 0.0F, 0.0F}); /* into the camera's plane */
-    glm_rotate_y(view.model, GLM_PI_2f, view.model);
+    text_view_t view = perspective_view(0.0F);
+    glm_translate_make(view.model, (vec3){0.13F, 0.0F, 0.0F});
+    glm_rotate_y(view.model, glm_rad(89.9F), view.model);
     render_text(material, &view, 1.0F, pixels);
-    for (size_t p = 3; p < RT_BYTES; p += 4U) {
-        TEST_ASSERT_TRUE(pixels[p] <= 1U);
-    }
+    TEST_ASSERT_TRUE(count_lit(pixels) < 16U);
 }
 
-/* FP16 rounds a control at 2051 up to 2052, past the bbox: at 8 px per font unit the quad must still reach it. */
+/* Alpha at world (x, y) with 8 px per font unit. */
+static uint8_t alpha_near(nt_material_t material, nt_font_t font, float x, float y) {
+    text_view_t view = {.font = font, .size = 4102.0F};
+    const float half_w = (float)RT_W / 16.0F;
+    const float half_h = (float)RT_H / 16.0F;
+    glm_mat4_identity(view.model);
+    glm_ortho(x - half_w, x + half_w, y - half_h, y + half_h, -1.0F, 1.0F, view.view_proj);
+    static uint8_t pixels[RT_BYTES];
+    render_text(material, &view, 1.0F, pixels);
+    return alpha_at(pixels, RT_W / 2, RT_H / 2);
+}
+
+/* FP16 rounds the tofu's 2051 and -2051 to 2052 and -2052, past the bbox: the quad must still reach them. */
 void test_padding_covers_fp16_rounded_controls(void) {
     uint32_t size = 0;
-    uint8_t *blob = nt_test_font_blob('B', 'B', &size); /* no 'A': the tofu box spans ascent to descent */
+    uint8_t *blob = nt_test_font_blob('B', 'B', &size); /* no 'A': the tofu box is (0, descent)..(upm / 2, ascent) */
     NtFontAssetHeader hdr;
     memcpy(&hdr, blob, sizeof hdr);
     hdr.units_per_em = 4102;
@@ -354,18 +391,13 @@ void test_padding_covers_fp16_rounded_controls(void) {
     nt_font_fill(font, blob, size);
     nt_font_step();
 
-    static char fs_source[SHADER_CAP];
-    load_shader(fs_source, "slug_text.frag");
-    const nt_material_t material = make_text_material(fs_source);
-    text_view_t view = {.font = font, .size = 4102.0F};
-    const float unit = 8.0F;
-    glm_mat4_identity(view.model);
-    glm_ortho(100.0F, 100.0F + ((float)RT_W / unit), 2048.0F, 2048.0F + ((float)RT_H / unit), -1.0F, 1.0F, view.view_proj);
-    static uint8_t pixels[RT_BYTES];
-    render_text(material, &view, 1.0F, pixels);
-    TEST_ASSERT_EQUAL_UINT8(255U, alpha_at(pixels, 48, 20)); /* 2050.5: inside the bbox */
-    TEST_ASSERT_EQUAL_UINT8(255U, alpha_at(pixels, 48, 28)); /* 2051.5: past it, inside the rounded box */
-    TEST_ASSERT_EQUAL_UINT8(0U, alpha_at(pixels, 48, 40));   /* 2053 */
+    const nt_material_t material = make_text_material(false);
+    TEST_ASSERT_EQUAL_UINT8(255U, alpha_near(material, font, 1000.0F, 2050.5F));  /* inside the bbox */
+    TEST_ASSERT_EQUAL_UINT8(255U, alpha_near(material, font, 1000.0F, 2051.5F));  /* past its top */
+    TEST_ASSERT_EQUAL_UINT8(255U, alpha_near(material, font, 2051.5F, 0.0F));     /* past its right */
+    TEST_ASSERT_EQUAL_UINT8(255U, alpha_near(material, font, 1000.0F, -2051.5F)); /* past its bottom */
+    TEST_ASSERT_EQUAL_UINT8(0U, alpha_near(material, font, 1000.0F, 2053.0F));
+    TEST_ASSERT_EQUAL_UINT8(0U, alpha_near(material, font, 2053.0F, 0.0F));
 
     nt_font_destroy(font);
     free(blob);
@@ -383,7 +415,7 @@ int main(void) {
     RUN_TEST(test_cold_glyph_misses_draw_in_their_first_frame);
     RUN_TEST(test_padding_cuts_no_coverage);
     RUN_TEST(test_padding_stays_within_a_pixel);
-    RUN_TEST(test_side_on_text_draws_nothing);
+    RUN_TEST(test_side_on_padding_stays_bounded);
     RUN_TEST(test_padding_covers_fp16_rounded_controls);
     int failures = UNITY_END();
     nt_window_shutdown();

@@ -983,3 +983,8 @@ Labels and rich text pass the font size, letter spacing and line height to
 scale and rotation. Glyphs are curves evaluated per fragment, so text stays
 sharp under non-uniform scale and 3D rotation: no size is derived from the
 matrix.
+
+The text shader pads each glyph by half a screen pixel, sized from
+`Globals.resolution`. For a walk it must be the physical size of the viewport the
+walk sets from its `nt_ui_target_t`: the content rect under LETTERBOX or CROP
+(`nt_ui_viewport_from_scale` `w`, `h`), not the framebuffer.

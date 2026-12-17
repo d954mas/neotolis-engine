@@ -56,7 +56,7 @@
 
 #include "clay.h"
 
-/* Frame storage budget of the sprite and text geometry; the first scene peaks at most at about 53 KB / 8 KB, and with
+/* Frame storage budget of the sprite and text geometry; the first scene peaks at about 53 KB / 8 KB, and with
  * the inspector open at most about 230 KB / 35 KB. */
 #define SLICE9_DEMO_VERTEX_BYTES (512U * 1024U)
 #define SLICE9_DEMO_INDEX_BYTES (128U * 1024U)

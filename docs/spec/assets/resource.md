@@ -592,9 +592,14 @@ metrics stay unchanged.
 
 Limits of the padding:
 
-- It is at most 1024 font units, which keeps a side-on glyph finite. A font of
-  16384 units per em loses edge antialiasing below about 8 pixels per em; up to
-  8192 units per em nothing readable is affected.
+- The half-pixel part is at most 1024 font units, which keeps a side-on glyph
+  finite; the FP16 margin adds to it. A font of 16384 units per em loses edge
+  antialiasing below about 8 pixels per em; up to 8192 units per em nothing
+  readable is affected.
+- The axes are FP16. A model column times the size must stay below
+  64 × `units_per_em` world units per em, which `draw_n` asserts. Below about
+  6e-8 × `units_per_em` (0.12 mm at 2048 units per em in metres) they flush to
+  zero and the glyph loses its edge antialiasing.
 - Under perspective it is the derivative at the corner, so panels seen at more
   than about 85 degrees from their normal lose a little of the falloff.
 - Under MSAA the samples outside the quad drop out, so edge pixels of text drawn

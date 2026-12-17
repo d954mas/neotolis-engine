@@ -6,7 +6,6 @@
 #include "graphics/nt_gfx.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "nt_half.h"
 #include "renderers/nt_renderer_shared.h"
 
 #include "utf8/nt_utf8.h"
@@ -27,6 +26,15 @@ typedef struct {
 } nt_text_vertex_t;
 _Static_assert(sizeof(nt_text_vertex_t) == 40, "text vertex stride must be 40 bytes");
 #define TEXT_AXIS_UNITS 1024.0F /* slug_vertex.glsl SLUG_AXIS_UNITS */
+
+/* Binary16 by truncation for |x| < 65504, flushing below the smallest normal: the padding needs no
+ * rounding, and every draw converts six of them. */
+static inline uint16_t axis_to_half(float x) {
+    uint32_t u = 0;
+    memcpy(&u, &x, sizeof u);
+    const uint32_t a = u & 0x7FFFFFFFU;
+    return (uint16_t)(((u >> 16) & 0x8000U) | (a < 0x38800000U ? 0U : ((a - 0x38000000U) >> 13)));
+}
 // #endregion
 
 // #region Module state
@@ -435,9 +443,9 @@ void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16]
     for (int i = 0; i < 3; ++i) {
         const float axis_x = m[i] * scale * TEXT_AXIS_UNITS;
         const float axis_y = m[4 + i] * scale * TEXT_AXIS_UNITS;
-        NT_ASSERT(fabsf(axis_x) < 65504.0F && fabsf(axis_y) < 65504.0F && "nt_text_renderer_draw_n: glyph too large for FP16 axes (about 65000 world units per em)");
-        s_text.run.axes[i] = nt_f32_to_f16(axis_x);
-        s_text.run.axes[3 + i] = nt_f32_to_f16(axis_y);
+        NT_ASSERT(fabsf(axis_x) < 65504.0F && fabsf(axis_y) < 65504.0F && "nt_text_renderer_draw_n: model column * size must stay below 64 * units_per_em (FP16 axes)");
+        s_text.run.axes[i] = axis_to_half(axis_x);
+        s_text.run.axes[3 + i] = axis_to_half(axis_y);
     }
 
     /* Natural line advance from font metrics, plus user-supplied leading. */

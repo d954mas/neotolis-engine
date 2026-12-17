@@ -23,7 +23,7 @@ nt_add_module(nt_text_renderer LOG_DOMAIN "text_renderer"
     nt_text_renderer.h
 )
 target_link_libraries(nt_text_renderer PUBLIC nt_core nt_font nt_material)
-target_link_libraries(nt_text_renderer PRIVATE nt_half nt_utf8)
+target_link_libraries(nt_text_renderer PRIVATE nt_utf8)
 # Note: nt_gfx linkage provided by consumer (game links nt_gfx, tests link nt_gfx_fake)
 
 nt_add_module(nt_sprite_renderer LOG_DOMAIN "sprite_renderer"
