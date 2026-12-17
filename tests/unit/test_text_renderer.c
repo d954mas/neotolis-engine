@@ -413,12 +413,12 @@ void test_run_starts_at_a_multiple_of_four_vertices(void) {
 }
 
 /* FP16 axes would turn infinite and the text would vanish: such a scale is a caller bug. The bound is
- * 64 units_per_em world units per em: 64000 for the 1000-unit test font. */
+ * 65504 / 1024 units_per_em world units per em: 63968.75 for the 1000-unit test font. */
 void test_glyph_beyond_the_axis_range_asserts(void) {
     nt_text_style_t style = plain();
-    style.size = 63000.0F;
+    style.size = 63960.0F;
     nt_text_renderer_draw(&style, s_identity, "A");
-    style.size = 65000.0F;
+    style.size = 63970.0F;
     NT_TEST_EXPECT_ASSERT(nt_text_renderer_draw(&style, s_identity, "A"));
 }
 

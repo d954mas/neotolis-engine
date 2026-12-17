@@ -365,6 +365,30 @@ void test_side_on_padding_stays_bounded(void) {
     TEST_ASSERT_TRUE(count_lit(pixels) < 16U);
 }
 
+/* A glyph 4 px wide at 1e-4 world units per em: its x axis is below the smallest FP16 normal and flushes to
+ * zero. It loses its padding, never its shape: every pixel the glyph fills at 1 px per unit stays filled. */
+void test_flushed_axis_keeps_the_glyph_shape(void) {
+    const nt_material_t material = make_text_material(false);
+    static uint8_t reference[RT_BYTES];
+    static uint8_t tiny[RT_BYTES];
+    text_view_t view = ortho_view(1.0F, 1.0F);
+    glm_scale(view.model, (vec3){0.5F, 1.0F, 1.0F});
+    render_text(material, &view, 1.0F, reference);
+    view = ortho_view(2.0e5F, 1.0F);
+    glm_scale(view.model, (vec3){0.5F, 1.0F, 1.0F});
+    render_text(material, &view, 1.0F, tiny);
+    uint32_t filled = 0;
+    for (size_t p = 3; p < RT_BYTES; p += 4U) {
+        if (reference[p] == 255U) {
+            filled++;
+            TEST_ASSERT_TRUE(tiny[p] >= 250U);
+        } else if (reference[p] == 0U) {
+            TEST_ASSERT_EQUAL_UINT8(0U, tiny[p]);
+        }
+    }
+    TEST_ASSERT_TRUE(filled > 10U);
+}
+
 /* Alpha at world (x, y) with 8 px per font unit. */
 static uint8_t alpha_near(nt_material_t material, nt_font_t font, float x, float y) {
     text_view_t view = {.font = font, .size = 4102.0F};
@@ -417,6 +441,7 @@ int main(void) {
     RUN_TEST(test_padding_stays_within_a_pixel);
     RUN_TEST(test_side_on_padding_stays_bounded);
     RUN_TEST(test_padding_covers_fp16_rounded_controls);
+    RUN_TEST(test_flushed_axis_keeps_the_glyph_shape);
     int failures = UNITY_END();
     nt_window_shutdown();
     return failures;

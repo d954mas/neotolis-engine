@@ -443,7 +443,7 @@ void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16]
     for (int i = 0; i < 3; ++i) {
         const float axis_x = m[i] * scale * TEXT_AXIS_UNITS;
         const float axis_y = m[4 + i] * scale * TEXT_AXIS_UNITS;
-        NT_ASSERT(fabsf(axis_x) < 65504.0F && fabsf(axis_y) < 65504.0F && "nt_text_renderer_draw_n: model column * size must stay below 64 * units_per_em (FP16 axes)");
+        NT_ASSERT(fabsf(axis_x) < 65504.0F && fabsf(axis_y) < 65504.0F && "nt_text_renderer_draw_n: model column * size must stay below 65504 / 1024 * units_per_em (FP16 axes)");
         s_text.run.axes[i] = axis_to_half(axis_x);
         s_text.run.axes[3 + i] = axis_to_half(axis_y);
     }

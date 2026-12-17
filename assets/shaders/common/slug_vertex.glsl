@@ -28,8 +28,9 @@ vec4 SlugVertex(mat4 clip_from_world, vec2 viewport_px) {
     vec2 jx = (cx.xy * c.w - c.xy * cx.w) * viewport_px;
     vec2 jy = (cy.xy * c.w - c.xy * cy.w) * viewport_px;
     float det = abs(jx.x * jy.y - jx.y * jy.x);
-    // 0.5 * fwidth(v_texcoord) in axis lengths; the cap keeps a side-on glyph finite.
-    vec2 pad = min(c.w * c.w * vec2(abs(jy.x) + abs(jy.y), abs(jx.x) + abs(jx.y)) / max(det, 1.0e-20), vec2(1.0));
+    // 0.5 * fwidth(v_texcoord) in axis lengths; the cap keeps a side-on glyph finite. With no area (an axis
+    // flushed by FP16, a decoration quad) the glyph stays unpadded rather than stretched inside its quad.
+    vec2 pad = det > 0.0 ? min(c.w * c.w * vec2(abs(jy.x) + abs(jy.y), abs(jx.x) + abs(jx.y)) / det, vec2(1.0)) : vec2(0.0);
     // FP16 rounding moves curve points past the bbox by at most maxabs / 2048.
     pad += max(abs(a_glyph_bounds.xy), abs(a_glyph_bounds.zw)) / (2048.0 * SLUG_AXIS_UNITS);
 
