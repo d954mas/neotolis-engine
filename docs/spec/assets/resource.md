@@ -581,11 +581,24 @@ variant is drawn at regular weight and the runtime warns once with the codepoint
 
 Curve coordinates use round-to-nearest-even FP16. Band membership includes the
 FP16 rounding error bound (maximum absolute control coordinate / 2048 per axis).
-Text quads include the corresponding bbox-based font-unit padding plus 0.5 local
-unit for antialiasing, before the model transform. This equals 0.5 screen pixel
-only at a one-to-one local-unit-to-pixel mapping. Sample coordinates expand with
+The text vertex carries the undilated bbox corner and the world offsets of 1024
+font units along the glyph's axes. `SlugVertex()` moves each corner out by the
+corresponding font-unit padding plus half a screen pixel, the reach of the
+coverage falloff (`0.5 * fwidth` of the em coordinate), computed from the view
+matrix and the viewport size in physical pixels. The padding is therefore half a
+pixel for any local unit, scale, rotation and view. Sample coordinates expand with
 the quad, while the undilated bbox still defines the shader's bands. Layout
 metrics stay unchanged.
+
+Limits of the padding:
+
+- It is at most 1024 font units, which keeps a side-on glyph finite. A font of
+  16384 units per em loses edge antialiasing below about 8 pixels per em; up to
+  8192 units per em nothing readable is affected.
+- Under perspective it is the derivative at the corner, so panels seen at more
+  than about 85 degrees from their normal lose a little of the falloff.
+- Under MSAA the samples outside the quad drop out, so edge pixels of text drawn
+  into a multisampled target come out slightly lighter.
 
 **Decoration metrics.** The 24-byte header ends with four `int16` decoration-metric fields (`underline_position`, `underline_thickness`, `strikeout_position`, `strikeout_size`). The builder reads these raw from the source font's `post` (`underlinePosition`@8, `underlineThickness`@10) and `OS/2` (`yStrikeoutSize`@26, `yStrikeoutPosition`@28) tables (big-endian, UPM-rescaled with the other metrics); when a table is absent it bakes a metric-correct heuristic (underline just below baseline, strike near mid x-height) so the runtime never sees garbage. This keeps decoration metrics in the builder — the runtime stays a parser-free safety net.
 

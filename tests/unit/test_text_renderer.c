@@ -20,6 +20,7 @@
 #include "material/nt_material.h"
 #include "material/nt_program_ref.h"
 #include "nt_font_format.h"
+#include "nt_half.h"
 #include "nt_pack_format.h"
 #include "renderers/nt_text_renderer.h"
 #include "resource/nt_resource.h"
@@ -50,7 +51,11 @@ static void capture_errors(nt_log_level_t level, const char *domain, const char 
 
 static const float s_identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 static const uint32_t s_white = 0xFFFFFFFFU;
-#define TEXT_VERTEX_BYTES 36U /* nt_text_vertex_t */
+/* nt_text_vertex_t */
+#define TEXT_VERTEX_BYTES 40U
+#define TEXT_AXES 12U
+#define TEXT_GLYPH_DATA 24U
+#define TEXT_COLOR 36U
 
 /* The style most draws use: the setUp font, 32 px, white, nothing else set. */
 static nt_text_style_t plain(void) { return (nt_text_style_t){.font = s_font, .size = 32.0F, .color = s_white}; }
@@ -310,18 +315,18 @@ void test_measure_null_string(void) {
     TEST_ASSERT_TRUE(sz.height == 0.0F);
 }
 
-/* The vertex carries the draw's packed color at byte 32. */
+/* The vertex carries the draw's packed color. */
 void test_vertex_color_bytes(void) {
     nt_text_style_t style = plain();
     style.color = NT_RGBA8(10, 20, 30, 40);
     nt_text_renderer_draw(&style, s_identity, "AB");
     TEST_ASSERT_EQUAL_UINT32(2, text_quad_count());
     uint32_t color = 0;
-    memcpy(&color, text_vertices() + 32U, sizeof color);
+    memcpy(&color, text_vertices() + TEXT_COLOR, sizeof color);
     TEST_ASSERT_EQUAL_HEX32(NT_RGBA8(10, 20, 30, 40), color);
 }
 
-/* Bytes 20..23 carry the glyph's band row and band count as two uint16. */
+/* The glyph's band row and band count are two uint16. */
 void test_vertex_glyph_data_is_band_row_and_count(void) {
     nt_text_style_t style = plain();
     nt_text_renderer_draw(&style, s_identity, "AB");
@@ -329,93 +334,89 @@ void test_vertex_glyph_data_is_band_row_and_count(void) {
     const nt_glyph_cache_entry_t *b = nt_font_lookup_glyph(s_font, 'B');
     TEST_ASSERT_NOT_NULL(b);
     uint16_t glyph_data[2] = {0};
-    memcpy(glyph_data, text_vertices() + ((size_t)4U * TEXT_VERTEX_BYTES) + 20U, sizeof glyph_data); /* quad 1 = 'B' */
+    memcpy(glyph_data, text_vertices() + ((size_t)4U * TEXT_VERTEX_BYTES) + TEXT_GLYPH_DATA, sizeof glyph_data); /* quad 1 = 'B' */
     TEST_ASSERT_EQUAL_UINT16(b->band_row, glyph_data[0]);
     TEST_ASSERT_EQUAL_UINT16(b->band_count, glyph_data[1]);
     TEST_ASSERT_NOT_EQUAL(b->band_row, b->band_count);
 }
 
-/* Five attributes fill the 36-byte vertex: glyph data and bounds are unnormalized 16-bit integers, the
- * color is normalized RGBA8 at byte 32. */
+/* Glyph data and bounds are unnormalized 16-bit integers, the axes are halves in two 4-byte aligned
+ * attributes, the color is normalized RGBA8. */
 void test_vertex_input_layout(void) {
     const nt_vertex_layout_t layout = nt_gfx_fake_last_vertex_input_layout();
+    static const nt_vertex_attr_t expected[] = {
+        {.location = 0, .type = NT_VERTEX_FLOAT, .count = 3, .offset = 0},
+        {.location = 1, .type = NT_VERTEX_HALF, .count = 4, .offset = TEXT_AXES},
+        {.location = 5, .type = NT_VERTEX_HALF, .count = 2, .offset = TEXT_AXES + 8U},
+        {.location = 2, .type = NT_VERTEX_UINT16, .count = 2, .offset = TEXT_GLYPH_DATA},
+        {.location = 3, .type = NT_VERTEX_INT16, .count = 4, .offset = TEXT_GLYPH_DATA + 4U},
+        {.location = 4, .type = NT_VERTEX_UINT8, .count = 4, .normalized = true, .offset = TEXT_COLOR},
+    };
     TEST_ASSERT_EQUAL_UINT16(TEXT_VERTEX_BYTES, layout.stride);
-    TEST_ASSERT_EQUAL_UINT8(5U, layout.attr_count);
-    static const uint16_t offsets[4] = {0U, 12U, 20U, 24U};
-    for (uint8_t i = 0; i < 4U; i++) {
-        TEST_ASSERT_EQUAL_UINT8(i, layout.attrs[i].location);
-        TEST_ASSERT_EQUAL_UINT16(offsets[i], layout.attrs[i].offset);
+    TEST_ASSERT_EQUAL_UINT8(sizeof expected / sizeof expected[0], layout.attr_count);
+    for (uint8_t i = 0; i < layout.attr_count; i++) {
+        TEST_ASSERT_EQUAL_UINT8(expected[i].location, layout.attrs[i].location);
+        TEST_ASSERT_EQUAL_INT(expected[i].type, layout.attrs[i].type);
+        TEST_ASSERT_EQUAL_UINT8(expected[i].count, layout.attrs[i].count);
+        TEST_ASSERT_EQUAL_INT(expected[i].normalized, layout.attrs[i].normalized);
+        TEST_ASSERT_EQUAL_UINT16(expected[i].offset, layout.attrs[i].offset);
     }
-    TEST_ASSERT_EQUAL_INT(NT_VERTEX_UINT16, layout.attrs[2].type);
-    TEST_ASSERT_EQUAL_UINT8(2U, layout.attrs[2].count);
-    TEST_ASSERT_FALSE(layout.attrs[2].normalized);
-    TEST_ASSERT_EQUAL_INT(NT_VERTEX_INT16, layout.attrs[3].type);
-    TEST_ASSERT_EQUAL_UINT8(4U, layout.attrs[3].count);
-    TEST_ASSERT_FALSE(layout.attrs[3].normalized);
-    TEST_ASSERT_EQUAL_UINT8(4U, layout.attrs[4].location);
-    TEST_ASSERT_EQUAL_INT(NT_VERTEX_UINT8, layout.attrs[4].type);
-    TEST_ASSERT_EQUAL_UINT8(4U, layout.attrs[4].count);
-    TEST_ASSERT_TRUE(layout.attrs[4].normalized);
-    TEST_ASSERT_EQUAL_UINT16(32U, layout.attrs[4].offset);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity) -- Unity assertions expand into branches.
-void test_quad_covers_fp16_rounded_tofu(void) {
-    nt_text_style_t style = plain();
-    static const struct {
-        uint16_t upm;
-        int16_t ascent;
-        int16_t descent;
-        float rounded_right;
-        float rounded_top;
-        float rounded_bottom;
-    } cases[] = {
-        {2048, 2051, -200, 1024.0F, 2052.0F, -200.0F},
-        {4102, 2051, -2051, 2052.0F, 2052.0F, -2052.0F},
-        {65534, 32767, -32767, 32768.0F, 32768.0F, -32768.0F},
-    };
-    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-        uint32_t blob_size;
-        uint8_t *blob = nt_test_font_blob('A', 'C', &blob_size);
-        NtFontAssetHeader hdr;
-        memcpy(&hdr, blob, sizeof hdr);
-        hdr.units_per_em = cases[i].upm;
-        hdr.ascent = cases[i].ascent;
-        hdr.descent = cases[i].descent;
-        memcpy(blob, &hdr, sizeof hdr);
-
-        nt_font_t font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 16});
-        nt_font_fill(font, blob, blob_size);
-
-        nt_font_step();
-        style.font = font;
-        style.size = (float)cases[i].upm * 2.0F;
-        nt_text_renderer_draw(&style, s_identity, "Z");
-        TEST_ASSERT_EQUAL_UINT32(4, text_vertex_count());
-
-        const uint8_t *verts = text_vertices();
-        float bl[5];
-        float tr[5];
-        int16_t bounds[4];
-        memcpy(bl, verts, sizeof bl);
-        memcpy(tr, verts + ((size_t)2U * TEXT_VERTEX_BYTES), sizeof tr);
-        memcpy(bounds, verts + 24U, sizeof bounds);
-        TEST_ASSERT_TRUE(bl[0] <= -0.5F);
-        TEST_ASSERT_TRUE(bl[1] <= (cases[i].rounded_bottom * 2.0F) - 0.5F);
-        TEST_ASSERT_TRUE(tr[0] >= (cases[i].rounded_right * 2.0F) + 0.5F);
-        TEST_ASSERT_TRUE(tr[1] >= (cases[i].rounded_top * 2.0F) + 0.5F);
-        TEST_ASSERT_TRUE(bl[3] <= -0.25F);
-        TEST_ASSERT_TRUE(bl[4] <= cases[i].rounded_bottom - 0.25F);
-        TEST_ASSERT_TRUE(tr[3] >= cases[i].rounded_right + 0.25F);
-        TEST_ASSERT_TRUE(tr[4] >= cases[i].rounded_top + 0.25F);
-        TEST_ASSERT_EQUAL_INT16(cases[i].descent, bounds[1]);
-        TEST_ASSERT_EQUAL_INT16(cases[i].ascent, bounds[3]);
-
-        nt_test_frame_close();
-        nt_font_destroy(font);
-        open_frame();
-        free(blob);
+static void read_axes(uint32_t quad, float out[6]) {
+    uint16_t axes[6];
+    memcpy(axes, text_vertices() + ((size_t)quad * 4U * TEXT_VERTEX_BYTES) + TEXT_AXES, sizeof axes);
+    for (int i = 0; i < 6; i++) {
+        out[i] = nt_f16_to_f32(axes[i]);
     }
+}
+
+/* Corners are the glyph's own box, and the axes are 1024 font units through the same transform:
+ * non-uniform scale, a turn into z and the oblique lean all reach both. */
+void test_corners_and_axes_follow_the_model(void) {
+    /* x -> 2 along z, y -> -3 along y, moved by (5, 6, 7). */
+    const float model[16] = {0, 0, 2, 0, 0, -3, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1};
+    nt_text_style_t style = plain();
+    style.size = 10.0F; /* 0.01 per font unit; 'A' spans (0,-200)..(400,800) */
+    style.oblique = 0.5F;
+    nt_text_renderer_draw(&style, model, "A");
+    TEST_ASSERT_EQUAL_UINT32(1U, text_quad_count());
+
+    static const float local[4][2] = {{0.0F, -2.0F}, {4.0F, -2.0F}, {4.0F, 8.0F}, {0.0F, 8.0F}}; /* BL BR TR TL */
+    for (uint32_t corner = 0; corner < 4U; corner++) {
+        float pos[3];
+        memcpy(pos, text_vertices() + ((size_t)corner * TEXT_VERTEX_BYTES), sizeof pos);
+        const float leaned_x = local[corner][0] + (0.5F * local[corner][1]);
+        TEST_ASSERT_TRUE(fabsf(pos[0] - 5.0F) < 1e-4F);
+        TEST_ASSERT_TRUE(fabsf(pos[1] - (6.0F - (3.0F * local[corner][1]))) < 1e-4F);
+        TEST_ASSERT_TRUE(fabsf(pos[2] - (7.0F + (2.0F * leaned_x))) < 1e-4F);
+    }
+
+    static const float expected[6] = {0.0F, 0.0F, 20.48F, 0.0F, -30.72F, 10.24F};
+    float axes[6];
+    read_axes(0U, axes);
+    for (int i = 0; i < 6; i++) {
+        TEST_ASSERT_TRUE(fabsf(axes[i] - expected[i]) < 0.02F);
+    }
+}
+
+/* The shader reads the corner from gl_VertexID & 3, so a run after other vertices starts on a whole quad. */
+void test_run_starts_at_a_multiple_of_four_vertices(void) {
+    uint32_t other = 0;
+    (void)nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX, 20U, 4U, &other);
+    nt_gfx_fake_draw_trace_reset(true);
+    const nt_text_style_t style = plain();
+    nt_text_renderer_draw(&style, s_identity, "AB");
+    uint32_t first = 0;
+    memcpy(&first, g_nt_gfx_frame_storage[NT_GFX_FRAME_INDEX].staging, sizeof first);
+    TEST_ASSERT_EQUAL_UINT32(4U, first);
+}
+
+/* FP16 axes would turn infinite and the text would vanish: such a scale is a caller bug. */
+void test_glyph_beyond_the_axis_range_asserts(void) {
+    nt_text_style_t style = plain();
+    style.size = 70000.0F;
+    NT_TEST_EXPECT_ASSERT(nt_text_renderer_draw(&style, s_identity, "A"));
 }
 
 /* The font's curve texture is a draw texture, so a text material may declare textures of its
@@ -1130,8 +1131,8 @@ void test_shadow_pass_offset(void) {
     TEST_ASSERT_EQUAL_INT32(-10, (int32_t)(shadow_y - fill_y));
     uint32_t shadow_color = 0;
     uint32_t fill_color = 0;
-    memcpy(&shadow_color, v + 32U, sizeof shadow_color);
-    memcpy(&fill_color, v + ((size_t)4U * TEXT_VERTEX_BYTES) + 32U, sizeof fill_color);
+    memcpy(&shadow_color, v + TEXT_COLOR, sizeof shadow_color);
+    memcpy(&fill_color, v + ((size_t)4U * TEXT_VERTEX_BYTES) + TEXT_COLOR, sizeof fill_color);
     TEST_ASSERT_EQUAL_HEX32(s_black, shadow_color); /* each pass carries its own color */
     TEST_ASSERT_EQUAL_HEX32(s_white, fill_color);
 }
@@ -1158,8 +1159,8 @@ void test_zero_alpha_outline_keeps_the_shadow_on_the_outline_silhouette(void) {
     nt_text_renderer_draw(&style, s_identity, "A");
     TEST_ASSERT_EQUAL_UINT32(8U, text_vertex_count()); /* shadow + fill */
     const uint8_t *v = text_vertices();
-    /* Glyph data and bounds (bytes 20..31) name the cache variant: the shadow's is not the fill's. */
-    TEST_ASSERT_NOT_EQUAL(0, memcmp(v + 20U, v + ((size_t)4U * TEXT_VERTEX_BYTES) + 20U, 12U));
+    /* Glyph data and bounds name the cache variant: the shadow's is not the fill's. */
+    TEST_ASSERT_NOT_EQUAL(0, memcmp(v + TEXT_GLYPH_DATA, v + ((size_t)4U * TEXT_VERTEX_BYTES) + TEXT_GLYPH_DATA, 12U));
 }
 #endif
 
@@ -1207,9 +1208,15 @@ void test_underline_one_quad_per_segment(void) {
 
     /* The 3rd quad is the decoration sentinel: band_count (glyph_data[1]) is 0. */
     uint16_t band_count = 0xFFFFU;
-    /* vertex 8 (quad2 v0), glyph_data at byte offset 20, [1] at +2 = 22. */
-    memcpy(&band_count, text_vertices() + ((size_t)8U * TEXT_VERTEX_BYTES) + 20U + 2U, sizeof band_count);
+    /* vertex 8 (quad2 v0), glyph_data[1]. */
+    memcpy(&band_count, text_vertices() + ((size_t)8U * TEXT_VERTEX_BYTES) + TEXT_GLYPH_DATA + 2U, sizeof band_count);
     TEST_ASSERT_EQUAL_UINT16(0U, band_count);
+    /* Zero axes: the shader's padding leaves the line exactly as thick as the font says. */
+    float axes[6];
+    read_axes(2U, axes);
+    for (int i = 0; i < 6; i++) {
+        TEST_ASSERT_TRUE(axes[i] == 0.0F);
+    }
 }
 
 /* One decoration quad PER LINE: two lines → two underline quads (continuous per same-style segment). */
@@ -1307,7 +1314,9 @@ int main(void) {
     RUN_TEST(test_vertex_color_bytes);
     RUN_TEST(test_vertex_glyph_data_is_band_row_and_count);
     RUN_TEST(test_vertex_input_layout);
-    RUN_TEST(test_quad_covers_fp16_rounded_tofu);
+    RUN_TEST(test_corners_and_axes_follow_the_model);
+    RUN_TEST(test_run_starts_at_a_multiple_of_four_vertices);
+    RUN_TEST(test_glyph_beyond_the_axis_range_asserts);
     RUN_TEST(test_text_material_may_declare_its_own_textures);
     RUN_TEST(test_zero_frame_capacity_asserts_at_set_material);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL

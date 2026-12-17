@@ -5,6 +5,5 @@ precision highp int;
 #include "common/slug_vertex.glsl"
 
 void main() {
-    SlugVertex();
-    gl_Position = view_proj * vec4(a_position, 1.0);
+    gl_Position = SlugVertex(view_proj, resolution.xy);
 }

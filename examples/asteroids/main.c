@@ -1584,6 +1584,10 @@ static void draw_ui(void) {
     }
     nt_frame_uniforms_t globals = {0};
     nt_ui_make_screen_view_proj(s_ui_scale.logical_w, s_ui_scale.logical_h, globals.view_proj);
+    globals.resolution[0] = (float)g_nt_window.fb_width;
+    globals.resolution[1] = (float)g_nt_window.fb_height;
+    globals.resolution[2] = 1.0F / (float)g_nt_window.fb_width;
+    globals.resolution[3] = 1.0F / (float)g_nt_window.fb_height;
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &globals, sizeof(globals));
     const nt_ui_target_t target = nt_ui_scale_make_target(&s_ui_scale);
     nt_ui_walk(s_ui, &target);

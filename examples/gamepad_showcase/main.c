@@ -744,10 +744,10 @@ static void draw_ui(void) {
     memcpy(uniforms.view_proj, ui_vp, 64);
     memcpy(uniforms.view, NT_MATH_MAT4_IDENTITY, 64);
     memcpy(uniforms.proj, ui_vp, 64);
-    uniforms.resolution[0] = s_scale.logical_w;
-    uniforms.resolution[1] = s_scale.logical_h;
-    uniforms.resolution[2] = 1.0F / s_scale.logical_w;
-    uniforms.resolution[3] = 1.0F / s_scale.logical_h;
+    uniforms.resolution[0] = (float)g_nt_window.fb_width;
+    uniforms.resolution[1] = (float)g_nt_window.fb_height;
+    uniforms.resolution[2] = 1.0F / (float)g_nt_window.fb_width;
+    uniforms.resolution[3] = 1.0F / (float)g_nt_window.fb_height;
     uniforms.near_far[0] = -1.0F;
     uniforms.near_far[1] = 1.0F;
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms, sizeof(uniforms));

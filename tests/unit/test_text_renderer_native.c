@@ -1,8 +1,11 @@
-/* Real-GL proof that a glyph missing from the cache draws on its first appearance: its curve row
- * is written while the draw is recorded, and the draw executes after the write. */
+/* Real-GL proofs: a glyph missing from the cache draws on its first appearance (its curve row is written
+ * while the draw is recorded, and the draw executes after the write), and the shipped text shaders pad a
+ * glyph by the half pixel its antialiasing needs, whatever the units, scale and view. */
 
 /* System headers before Unity to avoid noreturn / __declspec conflict on MSVC */
+#include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -10,6 +13,9 @@
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
 #include "material/nt_material.h"
+#include "math/nt_math.h"
+#include "nt_font_format.h"
+#include "render/nt_render_defs.h"
 #include "renderers/nt_text_renderer.h"
 #include "test_helpers/nt_gfx_test_desc.h"
 #include "test_helpers/nt_gfx_test_frame.h"
@@ -47,11 +53,11 @@ static nt_font_t s_font;
 static nt_material_t s_material;
 
 void setUp(void) {
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 2, .max_pipelines = 2, .max_buffers = 8, .max_textures = 4, .max_meshes = 2, .max_vertex_inputs = 4, .max_render_targets = 2));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 4, .max_meshes = 2, .max_vertex_inputs = 4, .max_render_targets = 2));
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
-    nt_material_init(&(nt_material_desc_t){.max_materials = 2});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
+    nt_material_init(&(nt_material_desc_t){.max_materials = 4});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 2});
 
     uint32_t size = 0;
     s_blob = nt_test_font_blob('A', 'B', &size);
@@ -115,6 +121,256 @@ void test_cold_glyph_misses_draw_in_their_first_frame(void) {
     assert_ndc_pixel(-0.5F, -0.5F, 0, 0, 0); /* outside both quads */
 }
 
+/* ---- Antialiasing padding of the shipped shaders ---- */
+
+/* Far from square, so a swapped x and y pads by more than the pixel allowed. */
+enum { RT_W = 256, RT_H = 64, RT_BYTES = RT_W * RT_H * 4, SHADER_CAP = 32 * 1024 };
+
+static void append_line(char *out, const char *line) {
+    const size_t used = strlen(out);
+    const size_t size = strlen(line) + 1U;
+    TEST_ASSERT_TRUE(used + size <= SHADER_CAP);
+    memcpy(out + used, line, size);
+}
+
+static FILE *open_shader(const char *name) {
+    char path[512];
+    (void)snprintf(path, sizeof path, "%s%s", NT_SHADER_DIR, name);
+    FILE *file = fopen(path, "r");
+    TEST_ASSERT_NOT_NULL_MESSAGE(file, path);
+    return file;
+}
+
+/* Reads a shipped shader into out with its includes in place. The common files it includes have none of
+ * their own, and each is included once. */
+static void load_shader(char out[SHADER_CAP], const char *name) {
+    out[0] = '\0';
+    FILE *file = open_shader(name);
+    char line[512];
+    while (fgets(line, sizeof line, file) != NULL) {
+        char include[128];
+        if (sscanf(line, "#include \"%127[^\"]\"", include) != 1) {
+            append_line(out, line);
+            continue;
+        }
+        FILE *common = open_shader(include);
+        while (fgets(line, sizeof line, common) != NULL) {
+            TEST_ASSERT_NULL_MESSAGE(strstr(line, "#include"), include);
+            if (strncmp(line, "#pragma once", 12) != 0) {
+                append_line(out, line);
+            }
+        }
+        (void)fclose(common);
+    }
+    (void)fclose(file);
+}
+
+/* Solid color, so the quad itself is visible, empty padding included. */
+static const char *s_solid_fs = "precision highp float;\nout vec4 frag_color;\nvoid main() { frag_color = vec4(1.0); }\n";
+
+typedef struct {
+    mat4 view_proj;
+    mat4 model;
+    float size;
+    nt_font_t font;
+} text_view_t;
+
+static nt_material_t make_text_material(const char *fs_source) {
+    static char vs_source[SHADER_CAP];
+    load_shader(vs_source, "slug_text.vert");
+    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
+    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_source});
+    const nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
+    return nt_material_create(&(nt_material_create_desc_t){.program = program, .cull_mode = NT_CULL_NONE, .label = "native_text"});
+}
+
+/* padding_scale > 1 tells the shader of a smaller viewport, which widens the padding by that factor and
+ * leaves the coverage of every pixel as it was. */
+static void render_text(nt_material_t material, const text_view_t *view, float padding_scale, uint8_t out[RT_BYTES]) {
+    nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = RT_W, .height = RT_H, .format = NT_TEXTURE_FORMAT_RGBA8});
+    nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
+    nt_frame_uniforms_t globals = {.resolution = {(float)RT_W / padding_scale, (float)RT_H / padding_scale}};
+    memcpy(globals.view_proj, view->view_proj, sizeof globals.view_proj);
+
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0.0F, 0.0F, 0.0F, 0.0F}, .clear_depth = 1.0F});
+    nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &globals, sizeof globals);
+    nt_text_renderer_set_material(material);
+    nt_text_renderer_draw(&(nt_text_style_t){.font = view->font, .size = view->size, .color = 0xFFFFFFFFU}, (const float *)view->model, "A");
+    nt_gfx_end_pass();
+    nt_gfx_end_frame();
+    const bool read = nt_gfx_read_pixels(rt, 0, 0, RT_W, RT_H, out, RT_BYTES);
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_gfx_destroy_render_target(rt);
+    nt_gfx_destroy_texture(color);
+    TEST_ASSERT_TRUE(read);
+}
+
+static uint8_t alpha_at(const uint8_t *pixels, int x, int y_up) { return pixels[((((size_t)(RT_H - 1 - y_up)) * RT_W) + (size_t)x) * 4U + 3U]; }
+
+/* The 'A' of a 20 px em with its bbox at (30.7, 14.7)..(38.7, 34.7): the pixel columns left of it and the
+ * row below it have their centers 0.2 px outside the glyph. unit is screen pixels per world unit. */
+static text_view_t ortho_view(float unit, float model_scale) {
+    text_view_t v = {.font = s_font, .size = 20.0F / (unit * model_scale)};
+    glm_ortho(0.0F, (float)RT_W / unit, 0.0F, (float)RT_H / unit, -1.0F, 1.0F, v.view_proj);
+    glm_translate_make(v.model, (vec3){30.7F / unit, 18.7F / unit, 0.0F});
+    glm_scale_uni(v.model, model_scale);
+    return v;
+}
+
+/* A one-metre em four metres away, seen through a real perspective. */
+static text_view_t perspective_view(float yaw) {
+    text_view_t v = {.font = s_font, .size = 1.0F};
+    mat4 proj;
+    mat4 view;
+    glm_perspective(glm_rad(40.0F), (float)RT_W / (float)RT_H, 0.1F, 100.0F, proj);
+    glm_lookat((vec3){0.13F, 0.07F, 4.0F}, (vec3){0.13F, 0.07F, 0.0F}, (vec3){0.0F, 1.0F, 0.0F}, view);
+    glm_mat4_mul(proj, view, v.view_proj);
+    glm_mat4_identity(v.model);
+    glm_rotate_y(v.model, yaw, v.model);
+    return v;
+}
+
+typedef struct {
+    text_view_t view;
+    const char *name;
+    int tolerance; /* of 255; perspective pads by the derivative at the corner, not along the way out */
+} padding_case_t;
+
+static uint32_t padding_cases(padding_case_t out[8]) {
+    uint32_t n = 0;
+    out[n++] = (padding_case_t){.view = ortho_view(1.0F, 1.0F), .name = "one unit per pixel", .tolerance = 1};
+    out[n++] = (padding_case_t){.view = ortho_view(64.0F, 1.0F), .name = "metres", .tolerance = 1};
+    out[n++] = (padding_case_t){.view = ortho_view(1.0F, 0.05F), .name = "model scaled down", .tolerance = 1};
+    out[n++] = (padding_case_t){.view = ortho_view(1.0F, 20.0F), .name = "model scaled up", .tolerance = 1};
+    text_view_t lean = ortho_view(1.0F, 1.0F);
+    glm_rotate_z(lean.model, 0.4F, lean.model);
+    glm_scale(lean.model, (vec3){1.5F, 0.4F, 1.0F});
+    out[n++] = (padding_case_t){.view = lean, .name = "turned and squeezed", .tolerance = 1};
+    out[n++] = (padding_case_t){.view = perspective_view(0.0F), .name = "perspective", .tolerance = 3};
+    out[n++] = (padding_case_t){.view = perspective_view(glm_rad(60.0F)), .name = "perspective, yaw 60", .tolerance = 5};
+    return n;
+}
+
+/* The padding is wide enough: four times as much adds no coverage anywhere. */
+void test_padding_cuts_no_coverage(void) {
+    static char fs_source[SHADER_CAP];
+    load_shader(fs_source, "slug_text.frag");
+    const nt_material_t material = make_text_material(fs_source);
+    static uint8_t pixels[RT_BYTES];
+    static uint8_t generous[RT_BYTES];
+    padding_case_t cases[8];
+    const uint32_t count = padding_cases(cases);
+    for (uint32_t i = 0; i < count; i++) {
+        render_text(material, &cases[i].view, 1.0F, pixels);
+        render_text(material, &cases[i].view, 4.0F, generous);
+        int worst = 0;
+        int brightest = 0;
+        for (size_t p = 3; p < RT_BYTES; p += 4U) {
+            const int lost = (int)generous[p] - (int)pixels[p];
+            worst = lost > worst ? lost : worst;
+            brightest = generous[p] > brightest ? generous[p] : brightest;
+        }
+        char message[128];
+        (void)snprintf(message, sizeof message, "%s: lost %d of 255", cases[i].name, worst);
+        TEST_ASSERT_TRUE_MESSAGE(brightest > 200, cases[i].name);
+        TEST_ASSERT_TRUE_MESSAGE(worst <= cases[i].tolerance, message);
+    }
+
+    /* The comparison means something: a pixel outside the glyph carries its 0.3 of coverage. */
+    const text_view_t view = ortho_view(64.0F, 1.0F);
+    render_text(material, &view, 1.0F, pixels);
+    TEST_ASSERT_INT_WITHIN(6, 77, alpha_at(pixels, 30, 18)); /* left of the stem */
+    TEST_ASSERT_INT_WITHIN(6, 77, alpha_at(pixels, 33, 14)); /* below the base */
+}
+
+/* The padding is no wider than that: the quad stays within a pixel of the glyph's box on screen. */
+void test_padding_stays_within_a_pixel(void) {
+    const nt_material_t material = make_text_material(s_solid_fs);
+    static uint8_t pixels[RT_BYTES];
+    padding_case_t cases[8];
+    const uint32_t count = padding_cases(cases);
+    for (uint32_t i = 0; i < count; i++) {
+        const text_view_t *v = &cases[i].view;
+        render_text(material, v, 1.0F, pixels);
+
+        mat4 mvp;
+        glm_mat4_mul((vec4 *)cases[i].view.view_proj, (vec4 *)cases[i].view.model, mvp);
+        float lo[2] = {1e9F, 1e9F};
+        float hi[2] = {-1e9F, -1e9F};
+        const float em = v->size;
+        const float corners[4][2] = {{0.0F, -0.2F * em}, {0.4F * em, -0.2F * em}, {0.4F * em, 0.8F * em}, {0.0F, 0.8F * em}};
+        for (int c = 0; c < 4; c++) {
+            vec4 clip;
+            glm_mat4_mulv(mvp, (vec4){corners[c][0], corners[c][1], 0.0F, 1.0F}, clip);
+            const float screen[2] = {((clip[0] / clip[3]) + 1.0F) * 0.5F * (float)RT_W, ((clip[1] / clip[3]) + 1.0F) * 0.5F * (float)RT_H};
+            for (int axis = 0; axis < 2; axis++) {
+                lo[axis] = fminf(lo[axis], screen[axis]);
+                hi[axis] = fmaxf(hi[axis], screen[axis]);
+            }
+        }
+        uint32_t lit = 0;
+        for (int y = 0; y < RT_H; y++) {
+            for (int x = 0; x < RT_W; x++) {
+                if (alpha_at(pixels, x, y) == 0) {
+                    continue;
+                }
+                lit++;
+                const float px = (float)x + 0.5F;
+                const float py = (float)y + 0.5F;
+                TEST_ASSERT_TRUE_MESSAGE(px > lo[0] - 1.0F && px < hi[0] + 1.0F && py > lo[1] - 1.0F && py < hi[1] + 1.0F, cases[i].name);
+            }
+        }
+        TEST_ASSERT_TRUE_MESSAGE(lit > 20U, cases[i].name);
+    }
+}
+
+/* Text seen exactly side-on draws nothing: the bounded padding leaves no streak. */
+void test_side_on_text_draws_nothing(void) {
+    static char fs_source[SHADER_CAP];
+    load_shader(fs_source, "slug_text.frag");
+    const nt_material_t material = make_text_material(fs_source);
+    static uint8_t pixels[RT_BYTES];
+    text_view_t view = perspective_view(GLM_PI_2f);
+    glm_translate_make(view.model, (vec3){0.13F, 0.0F, 0.0F}); /* into the camera's plane */
+    glm_rotate_y(view.model, GLM_PI_2f, view.model);
+    render_text(material, &view, 1.0F, pixels);
+    for (size_t p = 3; p < RT_BYTES; p += 4U) {
+        TEST_ASSERT_TRUE(pixels[p] <= 1U);
+    }
+}
+
+/* FP16 rounds a control at 2051 up to 2052, past the bbox: at 8 px per font unit the quad must still reach it. */
+void test_padding_covers_fp16_rounded_controls(void) {
+    uint32_t size = 0;
+    uint8_t *blob = nt_test_font_blob('B', 'B', &size); /* no 'A': the tofu box spans ascent to descent */
+    NtFontAssetHeader hdr;
+    memcpy(&hdr, blob, sizeof hdr);
+    hdr.units_per_em = 4102;
+    hdr.ascent = 2051;
+    hdr.descent = -2051;
+    memcpy(blob, &hdr, sizeof hdr);
+    nt_font_t font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 4});
+    nt_font_fill(font, blob, size);
+    nt_font_step();
+
+    static char fs_source[SHADER_CAP];
+    load_shader(fs_source, "slug_text.frag");
+    const nt_material_t material = make_text_material(fs_source);
+    text_view_t view = {.font = font, .size = 4102.0F};
+    const float unit = 8.0F;
+    glm_mat4_identity(view.model);
+    glm_ortho(100.0F, 100.0F + ((float)RT_W / unit), 2048.0F, 2048.0F + ((float)RT_H / unit), -1.0F, 1.0F, view.view_proj);
+    static uint8_t pixels[RT_BYTES];
+    render_text(material, &view, 1.0F, pixels);
+    TEST_ASSERT_EQUAL_UINT8(255U, alpha_at(pixels, 48, 20)); /* 2050.5: inside the bbox */
+    TEST_ASSERT_EQUAL_UINT8(255U, alpha_at(pixels, 48, 28)); /* 2051.5: past it, inside the rounded box */
+    TEST_ASSERT_EQUAL_UINT8(0U, alpha_at(pixels, 48, 40));   /* 2053 */
+
+    nt_font_destroy(font);
+    free(blob);
+}
+
 int main(void) {
     /* One hidden window and GL context serve every test; setUp/tearDown reset only engine state. */
     if (!glfwInit()) {
@@ -125,6 +381,10 @@ int main(void) {
     nt_window_init();
     UNITY_BEGIN();
     RUN_TEST(test_cold_glyph_misses_draw_in_their_first_frame);
+    RUN_TEST(test_padding_cuts_no_coverage);
+    RUN_TEST(test_padding_stays_within_a_pixel);
+    RUN_TEST(test_side_on_text_draws_nothing);
+    RUN_TEST(test_padding_covers_fp16_rounded_controls);
     int failures = UNITY_END();
     nt_window_shutdown();
     return failures;

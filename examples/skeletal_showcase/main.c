@@ -77,7 +77,7 @@
 #include "platform/web/nt_platform_web.h"
 #endif
 
-/* Frame storage budget of the UI sprite and text geometry; the first scene peaks at about 80 KB / 10 KB with the skinned instances. */
+/* Frame storage budget of the UI sprite and text geometry; the first scene peaks at most at about 89 KB / 10 KB with the skinned instances. */
 #define SKELETAL_SHOWCASE_UI_VERTEX_BYTES (128U * 1024U)
 #define SKELETAL_SHOWCASE_UI_INDEX_BYTES (32U * 1024U)
 /* Debug shapes of both stage views: ground grid, bones, joint spheres and axes. */

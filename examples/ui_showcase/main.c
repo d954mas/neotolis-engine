@@ -70,8 +70,8 @@
 
 #include "clay.h"
 
-/* Frame storage budget of the sprite, text and shape geometry (one cube): the busiest tabs peak at about 380 KB / 64 KB, and with
- * the inspector open at most about 760 KB / 225 KB. */
+/* Frame storage budget of the sprite, text and shape geometry (one cube): the busiest tabs peak at most at about 422 KB / 64 KB, and with
+ * the inspector open at most about 844 KB / 225 KB. */
 #define UI_SHOWCASE_VERTEX_BYTES (2048U * 1024U)
 #define UI_SHOWCASE_INDEX_BYTES (512U * 1024U)
 // #endregion

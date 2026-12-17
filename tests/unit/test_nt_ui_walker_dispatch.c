@@ -492,10 +492,10 @@ static void first_glyph_model(float size, float m[16]) {
     const uint8_t *br = ui_walker_fx_text_vertex(d, 0, 1);
     const uint8_t *tl = ui_walker_fx_text_vertex(d, 0, 3);
     const float scale = size / 1000.0F;
-    const float x0 = ui_walker_fx_vertex_float(bl, 12) * scale;
-    const float y0 = ui_walker_fx_vertex_float(bl, 16) * scale;
-    const float dx = (ui_walker_fx_vertex_float(br, 12) * scale) - x0;
-    const float dy = (ui_walker_fx_vertex_float(tl, 16) * scale) - y0;
+    const float x0 = (float)ui_walker_fx_vertex_i16(bl, UI_WALKER_FX_TEXT_GLYPH_BOUNDS) * scale;
+    const float y0 = (float)ui_walker_fx_vertex_i16(bl, UI_WALKER_FX_TEXT_GLYPH_BOUNDS + 2U) * scale;
+    const float dx = ((float)ui_walker_fx_vertex_i16(bl, UI_WALKER_FX_TEXT_GLYPH_BOUNDS + 4U) * scale) - x0;
+    const float dy = ((float)ui_walker_fx_vertex_i16(bl, UI_WALKER_FX_TEXT_GLYPH_BOUNDS + 6U) * scale) - y0;
     memset(m, 0, 16 * sizeof m[0]);
     m[0] = (ui_walker_fx_vertex_float(br, 0) - ui_walker_fx_vertex_float(bl, 0)) / dx;
     m[1] = (ui_walker_fx_vertex_float(br, 4) - ui_walker_fx_vertex_float(bl, 4)) / dx;
@@ -578,11 +578,11 @@ static void test_3d_panel_text_quads_stay_glyph_sized(void) {
         nt_ui_walk(s_fx.ctx, &target);
         ui_walker_fixture_end_frame(&s_fx);
 
-        /* 'A' is 400 x 1000 units of a 1000-unit em; the quad may exceed it by a layout px per side. */
+        /* 'A' is 400 x 1000 units of a 1000-unit em. */
         const float w = first_quad_edge(1U) / metres_per_px;
         const float h = first_quad_edge(3U) / metres_per_px;
-        TEST_ASSERT_TRUE_MESSAGE(w > 9.5F && w < 11.7F, "glyph quad width");
-        TEST_ASSERT_TRUE_MESSAGE(h > 23.9F && h < 26.1F, "glyph quad height");
+        TEST_ASSERT_TRUE_MESSAGE(fabsf(w - 9.6F) < 0.01F, "glyph quad width");
+        TEST_ASSERT_TRUE_MESSAGE(fabsf(h - 24.0F) < 0.01F, "glyph quad height");
     }
 }
 

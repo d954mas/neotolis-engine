@@ -6,6 +6,6 @@ layout(std140) uniform Globals {
     mat4 proj;
     vec4 camera_pos;
     vec4 time;
-    vec4 resolution;
+    vec4 resolution; // xy: physical pixels of the viewport drawn into, zw: 1 / xy
     vec4 near_far;
 };

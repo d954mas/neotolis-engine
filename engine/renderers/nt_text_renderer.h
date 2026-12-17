@@ -14,19 +14,19 @@
  * material's own textures and the font's curve texture u_curve_texture as a draw texture. */
 
 /* Everything that shapes one draw's vertices. Zero-initialized = plain text: every decoration off.
- * Every float must be finite. */
+ * Every float must be finite. Lengths are in the model's local units, whatever they are: px, metres. */
 typedef struct {
     nt_font_t font;
-    float size;            /* px per em */
+    float size;            /* local units per em */
     uint32_t color;        /* RGBA8 */
-    float letter_tracking; /* px added to each glyph advance: 0 = natural, negative = tighter */
-    float line_leading;    /* px added to each newline advance */
+    float letter_tracking; /* local units added to each glyph advance: 0 = natural, negative = tighter */
+    float line_leading;    /* local units added to each newline advance */
     /* Synthetic weight in em: fills use an emboldened (positive) or thinned (negative) glyph variant.
      * Weight and outline need NT_FONT_EMBOLDEN_ENABLED=ON unless 0. */
     float weight_em;
     float outline_w;        /* outline pass grown by this em beyond the fill weight, behind the fill */
     uint32_t outline_color; /* alpha 0 = no outline */
-    float shadow_dx;        /* hard drop shadow offset in em (px = d * size), behind everything */
+    float shadow_dx;        /* hard drop shadow offset in em (d * size local units), behind everything */
     float shadow_dy;
     uint32_t shadow_color; /* alpha 0 = no shadow */
     /* Faux-italic shear in text-local space (x += oblique * y about the baseline), folded into the
@@ -42,6 +42,8 @@ void nt_text_renderer_shutdown(void);
 
 /* Selects the material for this frame's draws: call it every frame before drawing (asserted).
  * Another set_material replaces it, so a caller selects its own before drawing.
+ * The shader pads each glyph by half a screen pixel, so Globals.resolution must hold the physical
+ * pixel size of the viewport drawn into.
  * Requires an assigned slug_text program, premultiplied-compatible blend and cull NONE.
  * slug_text.frag never discards (tile-GPU HSR). A depth-writing material needs a discarding FS, and
  * the overlapping quads of one draw (outline, shadow, neighbor glyphs) may z-fight: the game's call.

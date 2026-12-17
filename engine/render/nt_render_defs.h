@@ -11,7 +11,8 @@ typedef struct {
     float proj[16];      /* mat4, 64 bytes */
     float camera_pos[4]; /* vec4: xyz=pos, w=reserved */
     float time[4];       /* vec4: .x=elapsed, .y=delta, .zw=reserved */
-    float resolution[4]; /* vec4: .x=w, .y=h, .z=1/w, .w=1/h */
+    float resolution[4]; /* vec4: .x=w, .y=h, .z=1/w, .w=1/h; physical pixels of the viewport these
+                          * draws go to. slug_text.vert needs it: 0 cuts the edge antialiasing. */
     float near_far[4];   /* vec4: .x=near, .y=far, .z=1/near, .w=1/far */
 } nt_frame_uniforms_t;
 
