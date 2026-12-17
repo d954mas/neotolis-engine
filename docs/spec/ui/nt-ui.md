@@ -976,10 +976,15 @@ under a transformed clip, or nested clips with the same box, it can get another
 clip's scissor and stay visible. A non-finite clip box is a layout bug and
 asserts.
 
-## Text under non-uniform scale
+## Text under transforms
 
-Font atlas em-size is picked from
-the X-column magnitude of the composed affine (`sqrt(a²+c²)`). Under
-uniform scale or pure rotation, glyph rasterisation stays crisp;
-under `sx ≠ sy` the quad stretches but the rasteriser samples one
-axis, blurring the other.
+Labels and rich text pass the font size, letter spacing and line height to
+`nt_text_renderer` in layout px; the model matrix alone carries the element's
+scale and rotation. Glyphs are curves evaluated per fragment, so text stays
+sharp under non-uniform scale and 3D rotation: no size is derived from the
+matrix.
+
+The text shader pads each glyph by half a screen pixel, sized from
+`Globals.resolution`. For a walk it must be the physical size of the viewport the
+walk sets from its `nt_ui_target_t`: the content rect under LETTERBOX or CROP
+(`nt_ui_viewport_from_scale` `w`, `h`), not the framebuffer.

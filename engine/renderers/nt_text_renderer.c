@@ -15,16 +15,26 @@
 #include <string.h>
 
 // #region Vertex format
-/* 36 bytes per vertex, the inputs of common/slug_vertex.glsl. The integer fields are read unnormalized:
+/* 40 bytes per vertex, the inputs of common/slug_vertex.glsl. The integer fields are read unnormalized:
  * the shader receives their exact values as floats. */
 typedef struct {
-    float position[3];       /* 12B: world-space quad corner (full 3D) */
-    float texcoord[2];       /* 8B: em-space coordinate */
+    float position[3];       /* 12B: world-space corner of the glyph bbox; the shader adds the AA padding */
+    uint16_t axes[6];        /* 12B: FP16 world offsets of TEXT_AXIS_UNITS font units along glyph x, then y */
     uint16_t glyph_data[2];  /* 4B: band_row, band_count */
     int16_t glyph_bounds[4]; /* 8B: bbox x0/y0/x1/y1 in em-space */
     uint32_t color;          /* 4B: RGBA8 0xAABBGGRR, read normalized */
 } nt_text_vertex_t;
-_Static_assert(sizeof(nt_text_vertex_t) == 36, "text vertex stride must be 36 bytes");
+_Static_assert(sizeof(nt_text_vertex_t) == 40, "text vertex stride must be 40 bytes");
+#define TEXT_AXIS_UNITS 1024.0F /* slug_vertex.glsl SLUG_AXIS_UNITS */
+
+/* Binary16 by truncation for |x| < 65504, flushing below the smallest normal: the padding needs no
+ * rounding, and every draw converts six of them. */
+static inline uint16_t axis_to_half(float x) {
+    uint32_t u = 0;
+    memcpy(&u, &x, sizeof u);
+    const uint32_t a = u & 0x7FFFFFFFU;
+    return (uint16_t)(((u >> 16) & 0x8000U) | (a < 0x38800000U ? 0U : ((a - 0x38000000U) >> 13)));
+}
 // #endregion
 
 // #region Module state
@@ -45,6 +55,7 @@ static struct {
     struct {
         uint32_t first_offset;
         uint32_t quads;
+        uint16_t axes[6]; /* every vertex's axes: one model and size per draw_n */
     } run;
 
     nt_hash32_t curve_name; /* hashed at the first resolve */
@@ -82,12 +93,14 @@ static nt_vertex_input_t find_or_create_vertex_input(void) {
     s_text.vertex_input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){
         .layout =
             {
-                .attr_count = 5,
+                .attr_count = 6,
                 .stride = (uint16_t)sizeof(nt_text_vertex_t),
                 .attrs =
                     {
-                        {.location = 0, .type = NT_VERTEX_FLOAT, .count = 3, .offset = 0},                                                     /* a_position */
-                        {.location = 1, .type = NT_VERTEX_FLOAT, .count = 2, .offset = offsetof(nt_text_vertex_t, texcoord)},                  /* a_texcoord */
+                        {.location = 0, .type = NT_VERTEX_FLOAT, .count = 3, .offset = 0}, /* a_position */
+                        /* 4 + 2, not 3 + 3: ANGLE converts 3-component halves and offsets off 4 on the CPU. */
+                        {.location = 1, .type = NT_VERTEX_HALF, .count = 4, .offset = offsetof(nt_text_vertex_t, axes)},                       /* a_axes0 */
+                        {.location = 5, .type = NT_VERTEX_HALF, .count = 2, .offset = offsetof(nt_text_vertex_t, axes) + 8U},                  /* a_axes1 */
                         {.location = 2, .type = NT_VERTEX_UINT16, .count = 2, .offset = offsetof(nt_text_vertex_t, glyph_data)},               /* a_glyph_data */
                         {.location = 3, .type = NT_VERTEX_INT16, .count = 4, .offset = offsetof(nt_text_vertex_t, glyph_bounds)},              /* a_glyph_bounds */
                         {.location = 4, .type = NT_VERTEX_UINT8, .count = 4, .normalized = true, .offset = offsetof(nt_text_vertex_t, color)}, /* a_color */
@@ -153,15 +166,15 @@ static void transform_point(float out[3], const float model[16], float x, float 
     out[2] = model[2] * x + model[6] * y + model[14];
 }
 
-/* The first quad aligns the run to the stride; the rest follow contiguously, since glyph lookups
- * between quads allocate no frame storage. */
+/* The first quad aligns the run to whole quads, so gl_VertexID & 3 is the corner in the shader; the rest
+ * follow contiguously, since glyph lookups between quads allocate no frame storage. */
 static nt_text_vertex_t *alloc_quad(void) {
     const uint32_t size = 4U * (uint32_t)sizeof(nt_text_vertex_t);
     uint32_t offset = 0;
     nt_text_vertex_t *v = NULL;
     /* Constant alignments keep the inline allocator free of a runtime divide per quad. */
     if (s_text.run.quads == 0) {
-        v = (nt_text_vertex_t *)nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX, size, (uint32_t)sizeof(nt_text_vertex_t), &offset);
+        v = (nt_text_vertex_t *)nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX, size, size, &offset);
         s_text.run.first_offset = offset;
     } else {
         v = (nt_text_vertex_t *)nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX, size, 1U, &offset);
@@ -171,29 +184,15 @@ static nt_text_vertex_t *alloc_quad(void) {
 }
 
 static void emit_quad(const nt_glyph_cache_entry_t *g, const float model[16], float scale, float pen_x, float pen_y, uint32_t color) {
+    const float x0 = pen_x + ((float)g->bbox_x0 * scale);
+    const float y0 = pen_y + ((float)g->bbox_y0 * scale);
+    const float x1 = pen_x + ((float)g->bbox_x1 * scale);
+    const float y1 = pen_y + ((float)g->bbox_y1 * scale);
 
-    /* FP16 rounding can move controls past bbox by at most maxabs/2048.
-     * Add 0.5 px for coverage falloff; assumes 1 world unit = 1 screen pixel. */
-    const float round_x = fmaxf(fabsf((float)g->bbox_x0), fabsf((float)g->bbox_x1)) / 2048.0F;
-    const float round_y = fmaxf(fabsf((float)g->bbox_y0), fabsf((float)g->bbox_y1)) / 2048.0F;
-    const float dilate_x = (0.5F / scale) + round_x;
-    const float dilate_y = (0.5F / scale) + round_y;
-
-    float x0 = pen_x + ((float)g->bbox_x0 * scale) - 0.5F - (round_x * scale);
-    float y0 = pen_y + ((float)g->bbox_y0 * scale) - 0.5F - (round_y * scale);
-    float x1 = pen_x + ((float)g->bbox_x1 * scale) + 0.5F + (round_x * scale);
-    float y1 = pen_y + ((float)g->bbox_y1 * scale) + 0.5F + (round_y * scale);
-
-    float em_x0 = (float)g->bbox_x0 - dilate_x;
-    float em_y0 = (float)g->bbox_y0 - dilate_y;
-    float em_x1 = (float)g->bbox_x1 + dilate_x;
-    float em_y1 = (float)g->bbox_y1 + dilate_y;
-
-    /* 4 vertices per quad: BL, BR, TR, TL */
     nt_text_vertex_t *v = alloc_quad();
 
-    /* Shared fields — fill once in v[0], copy to v[1..3]. glyph_bounds is the
-     * UNDILATED glyph bbox so the shader's band lookup stays correct. */
+    /* Shared fields: fill once in v[0], copy to v[1..3]. */
+    memcpy(v[0].axes, s_text.run.axes, sizeof v[0].axes);
     v[0].glyph_data[0] = g->band_row;
     v[0].glyph_data[1] = g->band_count;
     v[0].glyph_bounds[0] = g->bbox_x0;
@@ -205,32 +204,20 @@ static void emit_quad(const nt_glyph_cache_entry_t *g, const float model[16], fl
     v[2] = v[0];
     v[3] = v[0];
 
-    /* Unique per-corner: position + texcoord */
     transform_point(v[0].position, model, x0, y0); /* BL */
-    v[0].texcoord[0] = em_x0;
-    v[0].texcoord[1] = em_y0;
-
     transform_point(v[1].position, model, x1, y0); /* BR */
-    v[1].texcoord[0] = em_x1;
-    v[1].texcoord[1] = em_y0;
-
     transform_point(v[2].position, model, x1, y1); /* TR */
-    v[2].texcoord[0] = em_x1;
-    v[2].texcoord[1] = em_y1;
-
     transform_point(v[3].position, model, x0, y1); /* TL */
-    v[3].texcoord[0] = em_x0;
-    v[3].texcoord[1] = em_y1;
 }
 // #endregion
 
 // #region Decoration sentinel quad
 /* Sentinel "glyph" with band_count=0: SlugRender returns coverage=1, so it fills solid for
- * underline/strike. Pixel-space corners (already include pen/scale) flow through the same transform_point
+ * underline/strike. Model-local corners (already include pen/scale) flow through the same transform_point
  * path as glyphs — correct under any model matrix (world / 3D), no scissor/viewport hijack. */
 static void emit_decoration_quad(const float model[16], float x0, float y0, float x1, float y1, uint32_t color) {
     nt_text_vertex_t *v = alloc_quad();
-    /* All-zero glyph data is band_count 0, the sentinel; the shader reads no bounds or texcoord for it. */
+    /* All-zero glyph data is band_count 0, the sentinel; zero axes and bounds leave the quad unpadded. */
     v[0] = (nt_text_vertex_t){.color = color};
     v[1] = v[0];
     v[2] = v[0];
@@ -451,6 +438,14 @@ void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16]
             oblique_model[4 + r] += style->oblique * model[r];
         }
         m = oblique_model;
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        const float axis_x = m[i] * scale * TEXT_AXIS_UNITS;
+        const float axis_y = m[4 + i] * scale * TEXT_AXIS_UNITS;
+        NT_ASSERT(fabsf(axis_x) < 65504.0F && fabsf(axis_y) < 65504.0F && "nt_text_renderer_draw_n: model column * size must stay below 65504 / 1024 * units_per_em (FP16 axes)");
+        s_text.run.axes[i] = axis_to_half(axis_x);
+        s_text.run.axes[3 + i] = axis_to_half(axis_y);
     }
 
     /* Natural line advance from font metrics, plus user-supplied leading. */

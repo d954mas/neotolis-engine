@@ -317,7 +317,10 @@ accepts that the quads of one draw (neighbor glyphs, outline, shadow, underline)
 overlap in one plane, keep painter order only through blending and may z-fight
 under depth writes. The renderer does not check the material's depth state or FS;
 shaders are game assets. A vertex variant includes `common/slug_vertex.glsl`,
-calls `SlugVertex()` and writes `gl_Position` from `a_position`. A fragment
+calls `SlugVertex(clip_from_world, viewport_px)` and builds `gl_Position` from the clip
+position it returns, never from `a_position`: that is the glyph's unpadded corner.
+`viewport_px` is the size in physical pixels of the viewport drawn into;
+`slug_text.vert` passes `Globals.resolution.xy`. A fragment
 variant includes `common/slug_coverage.glsl` and reads the coverage from
 `SlugCoverage()` and the color from `v_color`. The two files declare the
 vertex inputs and the varyings between the stages. A game consumes them from

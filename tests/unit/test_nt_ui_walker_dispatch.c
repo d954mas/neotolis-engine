@@ -492,10 +492,10 @@ static void first_glyph_model(float size, float m[16]) {
     const uint8_t *br = ui_walker_fx_text_vertex(d, 0, 1);
     const uint8_t *tl = ui_walker_fx_text_vertex(d, 0, 3);
     const float scale = size / 1000.0F;
-    const float x0 = ui_walker_fx_vertex_float(bl, 12) * scale;
-    const float y0 = ui_walker_fx_vertex_float(bl, 16) * scale;
-    const float dx = (ui_walker_fx_vertex_float(br, 12) * scale) - x0;
-    const float dy = (ui_walker_fx_vertex_float(tl, 16) * scale) - y0;
+    const float x0 = (float)ui_walker_fx_vertex_i16(bl, UI_WALKER_FX_TEXT_GLYPH_BOUNDS) * scale;
+    const float y0 = (float)ui_walker_fx_vertex_i16(bl, UI_WALKER_FX_TEXT_GLYPH_BOUNDS + 2U) * scale;
+    const float dx = ((float)ui_walker_fx_vertex_i16(bl, UI_WALKER_FX_TEXT_GLYPH_BOUNDS + 4U) * scale) - x0;
+    const float dy = ((float)ui_walker_fx_vertex_i16(bl, UI_WALKER_FX_TEXT_GLYPH_BOUNDS + 6U) * scale) - y0;
     memset(m, 0, 16 * sizeof m[0]);
     m[0] = (ui_walker_fx_vertex_float(br, 0) - ui_walker_fx_vertex_float(bl, 0)) / dx;
     m[1] = (ui_walker_fx_vertex_float(br, 4) - ui_walker_fx_vertex_float(bl, 4)) / dx;
@@ -536,6 +536,54 @@ static void test_dispatch_text_model_matrix_preserves_y_up(void) {
      * ascent*scale = 60 + 5 + 8 = 73. GL baseline = vy+vh - 73 = 527. */
     TEST_ASSERT_EQUAL_INT(50, (int)lrintf(m[12]));
     TEST_ASSERT_EQUAL_INT(527, (int)lrintf(m[13]));
+}
+
+/* Length of the edge from corner 0 (BL) to `corner` of the draw's first quad, in world units. */
+static float first_quad_edge(uint32_t corner) {
+    const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_program(), 0);
+    const uint8_t *from = ui_walker_fx_text_vertex(d, 0, 0);
+    const uint8_t *to = ui_walker_fx_text_vertex(d, 0, corner);
+    float sum = 0.0F;
+    for (uint32_t axis = 0; axis < 3U; axis++) {
+        const float delta = ui_walker_fx_vertex_float(to, axis * 4U) - ui_walker_fx_vertex_float(from, axis * 4U);
+        sum += delta * delta;
+    }
+    return sqrtf(sum);
+}
+
+/* A label on a metre-scaled 3D panel keeps its glyph quads glyph-sized at every yaw, side-on included. */
+static void test_3d_panel_text_quads_stay_glyph_sized(void) {
+    s_fx.ctx->use_raycast_input = true;
+    nt_ui_set_font(s_fx.ctx, 0U, ui_walker_fixture_make_real_font(&s_fx));
+    const float identity_vp[16] = {
+        1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+    };
+    const float metres_per_px = 0.015F;
+    const float yaws[] = {0.0F, 1.0471976F, 1.5707964F, -1.5707964F}; /* 0, 60, 90, -90 degrees */
+    for (size_t i = 0; i < sizeof yaws / sizeof yaws[0]; i++) {
+        ui_walker_fixture_next_frame(&s_fx);
+        nt_ui_transform_t t = nt_ui_transform_defaults();
+        t.rotation_y = yaws[i];
+        t.scale_x = metres_per_px;
+        t.scale_y = -metres_per_px;
+        t.scale_z = metres_per_px;
+        nt_pointer_t mouse = {0};
+        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .view_proj = identity_vp});
+        CLAY({.id = CLAY_ID("wall_panel"), .layout = {.sizing = {CLAY_SIZING_FIXED(120.0F), CLAY_SIZING_FIXED(40.0F)}}, .userData = NT_UI_CLAY_DATA_XFORM(0, &t, 1.0F)}) {
+            nt_ui_label(s_fx.ctx, NULL, "A", &(nt_ui_label_style_t){.font_id = 0, .font_size = 24, .color = NT_RGBA8(255, 255, 255, 255)});
+        }
+        nt_ui_end(s_fx.ctx);
+        nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
+        nt_gfx_fake_draw_trace_reset(true);
+        nt_ui_walk(s_fx.ctx, &target);
+        ui_walker_fixture_end_frame(&s_fx);
+
+        /* 'A' is 400 x 1000 units of a 1000-unit em. */
+        const float w = first_quad_edge(1U) / metres_per_px;
+        const float h = first_quad_edge(3U) / metres_per_px;
+        TEST_ASSERT_TRUE_MESSAGE(fabsf(w - 9.6F) < 0.01F, "glyph quad width");
+        TEST_ASSERT_TRUE_MESSAGE(fabsf(h - 24.0F) < 0.01F, "glyph quad height");
+    }
 }
 
 #if NT_UI_DEBUG_TOOLS
@@ -738,6 +786,7 @@ int main(void) {
     RUN_TEST(test_dispatch_image_non_slice9_vertex_positions);
     RUN_TEST(test_dispatch_image_origin_override_shifts_anchor);
     RUN_TEST(test_dispatch_text_model_matrix_preserves_y_up);
+    RUN_TEST(test_3d_panel_text_quads_stay_glyph_sized);
 #if NT_UI_DEBUG_TOOLS
     RUN_TEST(test_dispatch_3d_main_walk_skips_debug_layer);
     RUN_TEST(test_dispatch_3d_debug_layer_draws_in_screen_space_debug_walk);

@@ -604,7 +604,7 @@ if(NOT EMSCRIPTEN)
         nt_text_renderer nt_font nt_material nt_resource nt_hash nt_pool nt_gfx nt_basisu_transcoder_stub
         nt_window nt_input nt_http_stub nt_fs_stub nt_log unity glad nt_meshwire_stub
     )
-    target_compile_definitions(test_text_renderer_native PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_definitions(test_text_renderer_native PRIVATE _CRT_SECURE_NO_WARNINGS NT_SHADER_DIR="${CMAKE_SOURCE_DIR}/assets/shaders/")
     target_include_directories(test_text_renderer_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     nt_setup_test_target(test_text_renderer_native)
     set_property(TEST test_text_renderer_native APPEND PROPERTY LABELS native)

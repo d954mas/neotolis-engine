@@ -1493,7 +1493,7 @@ static void emit_custom_geometry(const nt_ui_context_t *ctx, const Clay_RenderCo
 
 // #region helper_emit_text
 /* deco is the label decoration of the element (NULL: plain), faded by opacity like the fill. */
-static void emit_text(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, float text_scale, const float world_mat4[16], const nt_ui_label_deco_t *deco, float opacity) {
+static void emit_text(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, const float world_mat4[16], const nt_ui_label_deco_t *deco, float opacity) {
     const Clay_TextRenderData *t = &c->renderData.text;
     NT_ASSERT((uint32_t)t->fontId < NT_UI_MAX_FONTS && "nt_ui TEXT: fontId >= NT_UI_MAX_FONTS");
     nt_font_t font = ctx->fonts[t->fontId];
@@ -1501,27 +1501,23 @@ static void emit_text(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, f
 
     nt_text_renderer_set_material(ctx->text_material);
 
-    const float font_size = (float)t->fontSize * text_scale;
+    const float font_size = (float)t->fontSize;
     nt_font_metrics_t metrics = nt_font_get_metrics(font);
-    /* Vertical centering lives in Clay layout space (bbox is Clay px), so use the Clay font size —
-     * the world font_size folds in text_scale and would collapse the offset under a 3D XFORM. */
-    const float layout_scale = (metrics.units_per_em > 0) ? ((float)t->fontSize / (float)metrics.units_per_em) : 0.0F;
+    const float layout_scale = (metrics.units_per_em > 0) ? (font_size / (float)metrics.units_per_em) : 0.0F;
     const float text_h = (float)(metrics.ascent - metrics.descent) * layout_scale;
     const float center_offset = (c->boundingBox.height - text_h) * 0.5F;
     /* Y-down: baseline = bbox.y(top) + center_offset + ascent*scale. */
     const float baseline_y = c->boundingBox.y + center_offset + ((float)metrics.ascent * layout_scale);
 
-    /* size already folds in text_scale (world X-magnitude), so the model handed to the renderer must
-     * be scale-free like every other call site — else the X scale lands twice and glyphs shrink ~text_scale. */
-    const float inv_ts = (text_scale > 0.0F) ? (1.0F / text_scale) : 0.0F;
+    /* Sizes stay in layout px; the matrix alone carries the element's scale and rotation. */
     float m[16];
-    nt_ui_sprite_mat4(world_mat4, c->boundingBox.x, baseline_y, inv_ts, inv_ts, m);
+    nt_ui_sprite_mat4(world_mat4, c->boundingBox.x, baseline_y, 1.0F, 1.0F, m);
     nt_text_style_t style = {
         .font = font,
         .size = font_size,
         .color = nt_ui_pack_clay(t->textColor),
-        .letter_tracking = (float)t->letterSpacing * text_scale,
-        .line_leading = (float)t->lineHeight * text_scale,
+        .letter_tracking = (float)t->letterSpacing,
+        .line_leading = (float)t->lineHeight,
     };
     if (deco != NULL) {
         nt_ui_label_deco_style(deco, opacity, &style);
@@ -1834,8 +1830,6 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
     } else {
         apply_element_depth_bias(ctx, ws->hierarchy_depth, world_mat4);
     }
-    /* X-column magnitude; Y dropped on purpose so glyph atlas stays crisp on the X axis. */
-    const float text_scale = sqrtf((ws->m[0] * ws->m[0]) + (ws->m[1] * ws->m[1]));
 
     /* A CUSTOM handler may have selected another sprite material, so every sprite command selects its own. */
     switch (c->commandType) {
@@ -1866,7 +1860,7 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
         /* Same userData rides every wrapped-line TEXT command, so every line carries the decoration. */
         const nt_ui_element_data_t *ed = (const nt_ui_element_data_t *)c->userData;
         const nt_ui_label_deco_t *deco = (ed != NULL && ed->special_kind == NT_UI_SPECIAL_TEXT_DECO) ? ed->special.text_deco : NULL;
-        emit_text(ctx, &local, text_scale, world_mat4, deco, ws->accum_opacity);
+        emit_text(ctx, &local, world_mat4, deco, ws->accum_opacity);
         return;
     }
     case CLAY_RENDER_COMMAND_TYPE_IMAGE: {

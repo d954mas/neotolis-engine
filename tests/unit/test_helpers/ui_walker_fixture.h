@@ -45,9 +45,10 @@ typedef struct {
 } ui_walker_fixture_t;
 
 /* Text vertex layout in frame storage (nt_text_renderer's vertex). */
-#define UI_WALKER_FX_TEXT_VERTEX_BYTES 36U
-#define UI_WALKER_FX_TEXT_BAND_COUNT 22U      /* glyph_data[1], uint16 */
-#define UI_WALKER_FX_TEXT_GLYPH_BOUNDS_X1 28U /* glyph_bounds[2], int16 */
+#define UI_WALKER_FX_TEXT_VERTEX_BYTES 40U
+#define UI_WALKER_FX_TEXT_BAND_COUNT 26U      /* glyph_data[1], uint16 */
+#define UI_WALKER_FX_TEXT_GLYPH_BOUNDS 28U    /* x0 y0 x1 y1, int16 */
+#define UI_WALKER_FX_TEXT_GLYPH_BOUNDS_X1 32U /* glyph_bounds[2], int16 */
 
 void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_size, ui_walker_fx_bind_t bind);
 void ui_walker_fixture_shutdown(ui_walker_fixture_t *fx);

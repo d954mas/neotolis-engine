@@ -163,10 +163,7 @@ _Static_assert(sizeof(nt_ui_custom_data_t) == 3U * sizeof(void *), "CUSTOM comma
 
 /* Render-time transform — no layout effect.
  * 3D-capable: offset_z + rotation_x/y for card-flip and world-space UI; 2D paths
- * ignore z (rotation_z is the legacy 2D Z-rotation).
- * Text caveat: glyph atlas font size is picked from the X-column magnitude;
- * under sx ≠ sy the text quad still stretches, but rasterisation samples at
- * the X-derived em-size — Y axis blurs. Use uniform scale or Z-only rotation for crisp text. */
+ * ignore z (rotation_z is the legacy 2D Z-rotation). Text stays sharp under any of them: glyphs are curves. */
 typedef struct {
     float offset_x; /* slide-in/out, additive */
     float offset_y;
