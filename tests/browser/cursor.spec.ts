@@ -69,11 +69,6 @@ test('an image keeps its bytes, scale and hotspot, and a replacement drops the o
   expect(await alive(blobUrl(replaced))).toBe(true);
 });
 
-test('the first choice overrides the cursor the page gave the canvas', async ({ page }) => {
-  await boot(page);
-  expect(await call(page, 'cursor', 0)).toBe('default');
-});
-
 test('a replaced slot stays unseen while the cursor is hidden; a lock keeps the choice', async ({ page }) => {
   await boot(page);
   await call(page, 'cursor_image', GAME, 1);

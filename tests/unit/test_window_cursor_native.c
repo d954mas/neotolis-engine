@@ -100,7 +100,7 @@ static void test_shown_size_and_hotspot(void) {
     } k_cases[] = {
         {GLFW_PLATFORM_WIN32, 1.5F, 128, 128, 127, 64, 32, 48, 48, 47, 24}, /* down */
         {GLFW_PLATFORM_WIN32, 1.5F, 32, 32, 31, 1, 32, 48, 48, 46, 1},      /* up */
-        {GLFW_PLATFORM_WIN32, 1.5F, 48, 48, 47, 0, 32, 48, 48, 47, 0},      /* 1:1 */
+        {GLFW_PLATFORM_WIN32, 1.5F, 14, 21, 13, 20, 9, 14, 21, 13, 20},     /* drawn for the scale, 13.5 rounded up: 1:1 */
         {GLFW_PLATFORM_WIN32, 1.0F, 256, 1, 255, 0, 64, 64, 1, 63, 0},      /* a side never rounds to 0 */
         {GLFW_PLATFORM_WIN32, 1.5F, 64, 32, 10, 31, 32, 48, 24, 7, 23},     /* the aspect */
         {GLFW_PLATFORM_X11, 2.0F, 64, 64, 5, 6, 32, 64, 64, 5, 6},          /* physical pixels */

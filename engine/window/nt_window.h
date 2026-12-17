@@ -61,7 +61,7 @@ void nt_window_set_mouse_lock(bool lock);
 
 /* Cursor numbers: the shapes the OS draws, no cursor, then the game's image slots. */
 enum {
-    NT_CURSOR_SYSTEM_ARROW, /* after init; on web the page CSS rules until the first choice */
+    NT_CURSOR_SYSTEM_ARROW, /* after init */
     NT_CURSOR_SYSTEM_POINTER,
     NT_CURSOR_SYSTEM_CROSSHAIR,
     NT_CURSOR_SYSTEM_TEXT,
@@ -81,9 +81,9 @@ typedef struct {
     uint32_t size; /* shown width at 100% display scale, 1..128; the height keeps the aspect, at most 128 */
 } nt_cursor_image_desc_t;
 
-/* Fill or replace the slot NT_CURSOR_GAME + i. The OS shows the image size * its display scale pixels wide:
-   an image of that width stays as it is, any other is resampled. Call at load; slots live until
-   nt_window_shutdown, on web as long as the page. */
+/* Fill or replace the slot NT_CURSOR_GAME + i. The OS shows the image size * its display scale pixels wide and
+   resamples any other width; macOS and Wayland enlarge an image of size pixels. Call at load; slots live
+   until nt_window_shutdown, on web as long as the page. */
 void nt_window_set_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *desc);
 
 /* Choose the cursor; repeating it every frame is free. An empty slot asserts. A lock keeps the choice. */

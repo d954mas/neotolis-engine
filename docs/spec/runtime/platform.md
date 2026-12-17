@@ -128,10 +128,11 @@ The [mouse lock](../io/input.md#mouse-lock) is separate.
 - `nt_window_set_cursor` chooses a cursor. The game computes one number per frame and passes it;
   a repeated number costs nothing. An empty slot asserts.
 
-**Size.** A cursor is as large as the system arrow would make it: `size` times the display scale, in
-pixels. Native resamples the image by area in premultiplied alpha, again when the scale changes; the
-browser scales it through `image-set`. A 128-pixel image at `size` 32 stays sharp up to 400%. For
-pixel-exact art, draw one image per scale and refill the slot when `g_nt_window.display_scale` changes.
+**Size.** A cursor is `size` times the display scale pixels wide, so it grows with the system arrow.
+Native resamples the image by area in premultiplied alpha, again when the scale changes; the browser
+scales it through `image-set`. A 128-pixel image at `size` 32 stays sharp up to 400%. For
+pixel-exact art, draw one image per scale and refill the slot when `g_nt_window.display_scale` changes;
+under a page zoom Chromium still resamples it.
 
 `display_scale` is the factor the OS enlarges content by: 1.5 at 150%, on web `devicePixelRatio` with
 the page zoom, which Chromium does not apply to cursors. `dpr` is the ratio of framebuffer to window
@@ -144,9 +145,8 @@ image decoder.
 A fully transparent image shows opaque on Windows and in Chromium: use `NT_CURSOR_HIDDEN`. Cursors
 never appear in captures and recordings.
 
-**Web.** The CSS of the page styles the canvas until the first `nt_window_set_cursor`. Slots live as long
-as the page: `nt_window_shutdown` does nothing there. The image is a BMP blob, so the page CSP must allow
-`img-src blob:`. Limits:
+**Web.** Slots live as long as the page: `nt_window_shutdown` does nothing there. The image is a BMP
+blob, so the page CSP must allow `img-src blob:`. Limits:
 
 - A browser without `image-set` in `cursor` (Firefox before 90) shows the arrow.
 - Near the viewport edge, where the image would not fit, Chromium and Safari show the arrow, Firefox

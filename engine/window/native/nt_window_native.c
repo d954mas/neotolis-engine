@@ -140,12 +140,11 @@ static nt_key_t glfw_key_to_nt(int key) {
 /* The mouse at a cursor position in window coordinates, with the held buttons. A locked cursor is
    virtual and unbounded: the pointer keeps its place and only the device motion counts. */
 static void mouse_at(double xpos, double ypos) {
-    const bool locked = s_mouse_lock;
-    if (!locked) {
+    if (!s_mouse_lock) {
         s_pointer_x = (float)xpos * g_nt_window.dpr;
         s_pointer_y = (float)ypos * g_nt_window.dpr;
     }
-    const bool moved = locked && !s_cursor_jump;
+    const bool moved = s_mouse_lock && !s_cursor_jump;
     const nt_input_event_t e = {
         .kind = NT_INPUT_EV_MOUSE_MOVE,
         .mouse = {.x = s_pointer_x, .y = s_pointer_y, .buttons = s_cached_buttons, .relative_dx = moved ? (float)(xpos - s_cursor_x) : 0.0F, .relative_dy = moved ? (float)(ypos - s_cursor_y) : 0.0F}};
@@ -405,9 +404,8 @@ static GLFWcursor *create_image_cursor(const nt_cursor_image_desc_t *image) {
     /* Cursor pixels are physical on Windows and X11, points on macOS and Wayland. */
     const int platform = glfwGetPlatform();
     const float scale = platform == GLFW_PLATFORM_WIN32 || platform == GLFW_PLATFORM_X11 ? g_nt_window.display_scale : 1.0F;
-    const float shown = (float)image->size * scale;
-    const uint32_t width = (uint32_t)fmaxf(1.0F, roundf(shown));
-    const uint32_t height = (uint32_t)fmaxf(1.0F, roundf(shown * (float)image->height / (float)image->width));
+    const uint32_t width = (uint32_t)roundf((float)image->size * scale);
+    const uint32_t height = (uint32_t)fmaxf(1.0F, roundf((float)width * (float)image->height / (float)image->width));
 
     uint8_t *pixels = (uint8_t *)malloc((size_t)width * height * 4U);
     NT_ASSERT(pixels != NULL);

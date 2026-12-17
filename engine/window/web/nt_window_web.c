@@ -690,32 +690,16 @@ _Static_assert(NT_CURSOR_SYSTEM_ARROW == 0 && NT_CURSOR_SYSTEM_POINTER == 1 && N
 /* scale = image pixels per CSS pixel; the hotspot is in CSS pixels. */
 EM_JS(void, nt_window_js_set_cursor_image, (uint32_t cursor, const uint8_t *rgba, int width, int height, double scale, int hot_x, int hot_y), {
     /* A BMP, not a canvas: browser privacy modes alter what a canvas reads back. */
-    var HEADER = 122;
     var bytes = width * height * 4;
-    var bmp = new Uint8Array(HEADER + bytes);
-    var view = new DataView(bmp.buffer);
-    function u32(at, value) { view.setUint32(at, value, true); }
-    view.setUint16(0, 0x4D42, true); /* "BM" */
-    u32(2, HEADER + bytes);
-    u32(10, HEADER);
-    u32(14, 108); /* BITMAPV4HEADER */
-    u32(18, width);
-    u32(22, -height); /* rows top to bottom */
-    view.setUint16(26, 1, true); /* planes */
-    view.setUint16(28, 32, true); /* bits per pixel */
-    u32(30, 3); /* BI_BITFIELDS */
-    u32(34, bytes);
-    u32(54, 0x000000FF); /* R, G, B, A masks */
-    u32(58, 0x0000FF00);
-    u32(62, 0x00FF0000);
-    u32(66, 0xFF000000);
-    u32(70, 0x73524742); /* sRGB */
-    bmp.set(HEAPU8.subarray(rgba, rgba + bytes), HEADER);
+    var header = new Uint32Array(30); /* BITMAPV4HEADER, aligned after "BM" */
+    header.set([122 + bytes, 0, 122, 108, width, -height /* rows top to bottom */, 0x200001 /* 32 bits, 1 plane */, 3 /* BI_BITFIELDS */,
+                bytes, 0, 0, 0, 0, 0xFF, 0xFF00, 0xFF0000, 0xFF000000 /* R, G, B, A masks */, 0x73524742 /* sRGB */]);
+    var bmp = new Blob(["BM", header, HEAPU8.slice(rgba, rgba + bytes)], {"type": "image/bmp"});
 
     var images = Module['ntCursorImages'] = Module['ntCursorImages'] || [];
     if (images[cursor]) URL.revokeObjectURL(images[cursor].image.src);
     var image = new Image(); /* loaded ahead: the first show would flash the arrow */
-    image.src = URL.createObjectURL(new Blob([bmp], {"type": "image/bmp"}));
+    image.src = URL.createObjectURL(bmp);
     images[cursor] = {
         image: image,
         css: '-webkit-image-set(url("' + image.src + '") ' + scale + 'x) ' + hot_x + ' ' + hot_y + ', default'
@@ -730,7 +714,7 @@ EM_JS(void, nt_window_js_set_cursor, (uint32_t cursor), {
 })
 /* clang-format on */
 
-static uint32_t s_cursor = UINT32_MAX; /* the page styles the canvas until the first choice */
+static uint32_t s_cursor;
 static bool s_cursor_filled[NT_CURSOR_MAX_GAME];
 
 void nt_window_set_cursor_image(uint32_t cursor, const nt_cursor_image_desc_t *desc) {
