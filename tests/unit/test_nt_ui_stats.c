@@ -195,8 +195,8 @@ static void test_per_type_mixed_commands(void) {
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_border_command_count(s_fx.ctx));
 }
 
-/* SCISSOR_START + RECT + SCISSOR_END -> scissor_command_count=1, max_depth=1. */
-static void test_scissor_command_count_and_depth(void) {
+/* SCISSOR_START + RECT + SCISSOR_END -> scissor_command_count=1. */
+static void test_scissor_command_count(void) {
     /* cmd 0: SCISSOR_START */
     {
         Clay_RenderCommand *c = &s_test_cmds[0];
@@ -222,7 +222,6 @@ static void test_scissor_command_count_and_depth(void) {
     nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_scissor_command_count(s_fx.ctx));
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_max_scissor_depth(s_fx.ctx));
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_rect_command_count(s_fx.ctx));
 }
 
@@ -260,7 +259,7 @@ int main(void) {
     RUN_TEST(test_getters_reflect_latest_walk_only);
     RUN_TEST(test_per_type_rect_command_count);
     RUN_TEST(test_per_type_mixed_commands);
-    RUN_TEST(test_scissor_command_count_and_depth);
+    RUN_TEST(test_scissor_command_count);
     RUN_TEST(test_counters_reset_each_walk);
     return UNITY_END();
 }

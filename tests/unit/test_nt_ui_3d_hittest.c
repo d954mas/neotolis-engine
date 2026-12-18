@@ -141,7 +141,7 @@ static void test_view_proj_set_caches_inverse(void) {
      * Pixel center of widget = (BBOX_X + BBOX_W/2, BBOX_Y + BBOX_H/2) in Clay-pixel coords. */
     const float center_x = BBOX_X + (BBOX_W * 0.5F);
     const float center_y = BBOX_Y + (BBOX_H * 0.5F);
-    const bool h = nt_ui_test_hit(s_fx.ctx, id, center_x, center_y);
+    const bool h = nt_ui_probe_hits(s_fx.ctx, id, center_x, center_y);
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_TRUE_MESSAGE(h, "ortho 3D ctx: center pixel must hit identity widget at its bbox center");
 }
@@ -160,23 +160,24 @@ static void test_raycast_hit_accept_and_reject(void) {
     const float center_y = BBOX_Y + (BBOX_H * 0.5F);
     /* Outside: 50 px past right edge. */
     const float outside_x = BBOX_X + BBOX_W + 50.0F;
-    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, center_x, center_y));
-    TEST_ASSERT_FALSE(nt_ui_test_hit(s_fx.ctx, id, outside_x, center_y));
+    TEST_ASSERT_TRUE(nt_ui_probe_hits(s_fx.ctx, id, center_x, center_y));
+    TEST_ASSERT_FALSE(nt_ui_probe_hits(s_fx.ctx, id, outside_x, center_y));
     nt_ui_end(s_fx.ctx);
 }
 
 /* A widget past the far plane is not drawn, so the ray takes no hit there. The ortho's depth range is
- * z = 1..3 in front of the camera; the widget plane is at z = 0, beyond it (t > 1 along the ray). */
+ * z = 1..3 in front of the camera; the widget plane is at z = 0, beyond it (t > 1 along the ray). The hit uses the
+ * camera of the frame that showed the widget. */
 static void test_raycast_rejects_a_widget_past_the_far_plane(void) {
-    declare_bbox_3d();
     mat4 m;
     glm_ortho(0.0F, SCREEN_W, SCREEN_H, 0.0F, -3.0F, -1.0F, m);
     float vp[16];
     memcpy(vp, m, sizeof vp);
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1, .view_proj = vp));
-    TEST_ASSERT_FALSE(nt_ui_test_hit(s_fx.ctx, nt_ui_id("hit3d"), BBOX_X + (BBOX_W * 0.5F), BBOX_Y + (BBOX_H * 0.5F)));
+    CLAY({.id = CLAY_ID("hit3d"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}) {}
     nt_ui_end(s_fx.ctx);
+    TEST_ASSERT_FALSE(nt_ui_probe_hits(s_fx.ctx, nt_ui_id("hit3d"), BBOX_X + (BBOX_W * 0.5F), BBOX_Y + (BBOX_H * 0.5F)));
 }
 
 /* ---- Test 3b: a 3D ctx frame needs a view_proj; a 2D ctx frame takes none. ---- */
@@ -228,8 +229,8 @@ static void test_raycast_hit_perspective(void) {
     nt_ui_begin(s_fx.ctx,
                 &(nt_ui_frame_desc_t){.mapping = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     const uint32_t id = nt_ui_id("persp");
-    const bool h_center = nt_ui_test_hit(s_fx.ctx, id, SCREEN_W * 0.5F, SCREEN_H * 0.5F);
-    const bool h_corner = nt_ui_test_hit(s_fx.ctx, id, 10.0F, 10.0F);
+    const bool h_center = nt_ui_probe_hits(s_fx.ctx, id, SCREEN_W * 0.5F, SCREEN_H * 0.5F);
+    const bool h_corner = nt_ui_probe_hits(s_fx.ctx, id, 10.0F, 10.0F);
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_TRUE_MESSAGE(h_center, "perspective camera: screen-center pixel must hit widget projected to origin");
     TEST_ASSERT_FALSE_MESSAGE(h_corner, "perspective camera: top-left pixel must miss widget at world origin");

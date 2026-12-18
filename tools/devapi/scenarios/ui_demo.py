@@ -8,16 +8,15 @@ gates cover registration + the in-process probe; this UAT covers the inject->set
 the bad_params paths against a real host.
 
   1. ui.contexts lists the host-registered "hud" context.
-  2. ui.tree returns the {space, origin, y_axis, width, height, dpr, projection} metadata block + nodes,
-     explicitly declaring the Y-up (origin bottom-left) coordinate contract, and the known "hud_btn"
-     node is present with bounds in that space.
+  2. ui.tree returns the {space, origin, y_axis, dpr, projection} metadata block + nodes, declaring
+     device px with the origin top-left, and the known "hud_btn" node is present with bounds in that space.
   3. ui.click("hud_btn") then stepping the sim toggles the widget: the host flips hud_btn's `enabled`
      on the synthetic click, observed via ui.element read-back (resolve -> inject -> settle -> react).
-  4. read hud_btn's Y-up bounds from ui.tree, compute the center, and ui.click({x,y}) with those Y-up
-     coords WITHOUT any bot-side flip — the click lands and the widget toggles, proving read==write.
+  4. read hud_btn's bounds from ui.tree, compute the center, and ui.click({x,y}) with it — the click
+     lands and the widget toggles, proving read==write.
   5. select the SCALED "hud_scaled" ctx (non-identity viewport: 2x scale + letterbox margin), read
-     scaled_btn's Y-up bounds, ui.click({x,y}) with those layout coords, advance, and the widget toggles
-     — proving ui.click lands on a SCALED ctx (the layout->device map goes through the ctx viewport).
+     scaled_btn's bounds, ui.click({x,y}) with their center, advance, and the widget toggles — proving
+     the probe reports device px through the ctx viewport.
   6. ui.click("does_not_exist") is caught as bad_params (unknown id -> no crash/assert).
   7. a non-finite-coord / over-cap-frames ui.drag is rejected as bad_params (coords/frames hardened).
 
@@ -72,14 +71,13 @@ def run(client: DevApiClient, out_dir: str) -> None:
     assert set(contexts) == {"hud", "hud_scaled"}, f"ui.contexts is {contexts!r}, expected hud + hud_scaled"
     print("PASS[1/7] ui.contexts lists the registered 'hud' + 'hud_scaled' contexts.")
 
-    # 2. ui.tree returns the metadata block declaring the Y-up contract; hud_btn is present with bounds.
+    # 2. ui.tree returns the metadata block declaring device px, top-left; hud_btn is present with bounds.
     tree = client.ui_tree()
-    for key in ("space", "origin", "y_axis", "width", "height", "dpr", "projection", "nodes"):
+    for key in ("space", "origin", "y_axis", "dpr", "projection", "nodes"):
         assert key in tree, f"ui.tree missing top-level key {key!r} (got {sorted(tree)})"
-    assert tree["space"] == "ui", f"ui.tree space is {tree['space']!r}, expected 'ui'"
-    assert tree["origin"] == "bottom-left", f"ui.tree origin is {tree['origin']!r}, expected 'bottom-left'"
-    assert tree["y_axis"] == "up", f"ui.tree y_axis is {tree['y_axis']!r}, expected 'up'"
-    assert tree["height"] > 0, f"ui.tree height is {tree['height']!r}, expected > 0"
+    assert tree["space"] == "device", f"ui.tree space is {tree['space']!r}, expected 'device'"
+    assert tree["origin"] == "top-left", f"ui.tree origin is {tree['origin']!r}, expected 'top-left'"
+    assert tree["y_axis"] == "down", f"ui.tree y_axis is {tree['y_axis']!r}, expected 'down'"
     assert tree["projection"] in ("2d", "3d"), f"ui.tree projection is {tree['projection']!r}"
     btn = _find_node(tree, "hud_btn")
     assert btn is not None, "ui.tree did not contain the 'hud_btn' node"
@@ -87,7 +85,7 @@ def run(client: DevApiClient, out_dir: str) -> None:
     for k in ("x", "y", "w", "h"):
         assert k in bounds, f"hud_btn bounds missing {k!r} (got {bounds})"
     assert bounds["w"] > 0 and bounds["h"] > 0, f"hud_btn has degenerate bounds {bounds}"
-    print(f"PASS[2/7] ui.tree declares the Y-up (origin bottom-left) contract + hud_btn bounds {bounds}.")
+    print(f"PASS[2/7] ui.tree declares device px (origin top-left) + hud_btn bounds {bounds}.")
 
     # 3. ui.click("hud_btn") -> step -> the host toggles hud_btn.enabled (resolve->inject->settle->react).
     before = _btn_enabled(client)
@@ -95,26 +93,20 @@ def run(client: DevApiClient, out_dir: str) -> None:
     assert toggled, f"ui.click('hud_btn') did not toggle enabled off {before!r} after stepping (resolve->inject->react failed)"
     print("PASS[3/7] ui.click('hud_btn') resolved -> injected -> settled -> the widget toggled (read-back confirms).")
 
-    # 4. THE regression for the original bug: read hud_btn Y-up bounds from ui.tree, compute the center,
-    #    and ui.click({x,y}) with those Y-up coords directly (NO bot-side flip). read==write -> it lands.
+    # 4. read==write: read hud_btn bounds from ui.tree, compute the center, ui.click({x,y}) with it -> it lands.
     btn = _find_node(client.ui_tree(), "hud_btn")
     assert btn is not None, "ui.tree did not contain 'hud_btn' on the {x,y} regression read"
     b = btn["bounds"]
     cx = b["x"] + (b["w"] * 0.5)
-    cy = b["y"] + (b["h"] * 0.5)  # Y-up center, straight from the bounds — exactly what we feed back.
+    cy = b["y"] + (b["h"] * 0.5)
     before = _btn_enabled(client)
     toggled = _click_toggles(client, lambda: client.ui_click({"x": cx, "y": cy}), before)
-    assert toggled, f"ui.click({{x:{cx}, y:{cy}}}) (Y-up bounds center) did not toggle hud_btn — read-bounds != click-{{x,y}} (the flip bug)"
-    print(f"PASS[4/7] ui.click({{x:{cx:.1f}, y:{cy:.1f}}}) from Y-up bounds toggled hud_btn (read-bounds -> click-{{x,y}} lands, no bot flip).")
+    assert toggled, f"ui.click({{x:{cx}, y:{cy}}}) (bounds center) did not toggle hud_btn — read-bounds != click-{{x,y}}"
+    print(f"PASS[4/7] ui.click({{x:{cx:.1f}, y:{cy:.1f}}}) from the bounds center toggled hud_btn (read-bounds -> click-{{x,y}} lands).")
 
-    # 5. THE scaled regression: the "hud_scaled" ctx has a non-identity viewport (2x scale + letterbox
-    #    margin). Read scaled_btn's Y-up bounds, ui.click({x,y}) with those LAYOUT coords (no bot flip),
-    #    and the widget toggles — proving the layout->device map goes through the ctx viewport so a
-    #    SCALED ui.click lands. ui.tree also exposes the device viewport rect for the bot.
+    # 5. The "hud_scaled" ctx has a non-identity viewport (2x scale + letterbox margin): its bounds are
+    #    device px through that viewport, so their center clicked back toggles scaled_btn.
     tree_scaled = client.ui_tree(ctx="hud_scaled")
-    vp = tree_scaled.get("viewport") or {}
-    for k in ("x", "y", "w", "h"):
-        assert k in vp, f"ui.tree(hud_scaled) viewport missing {k!r} (got {vp})"
     sbtn = _find_node(tree_scaled, "scaled_btn")
     assert sbtn is not None, "ui.tree(hud_scaled) did not contain the 'scaled_btn' node"
     sb = sbtn["bounds"]
@@ -122,8 +114,8 @@ def run(client: DevApiClient, out_dir: str) -> None:
     scy = sb["y"] + (sb["h"] * 0.5)
     before = _btn_enabled(client, "scaled_btn", ctx="hud_scaled")
     toggled = _click_toggles(client, lambda: client.ui_click({"x": scx, "y": scy}, ctx="hud_scaled"), before, "scaled_btn", "hud_scaled")
-    assert toggled, f"ui.click({{x:{scx}, y:{scy}}}, ctx=hud_scaled) did not toggle scaled_btn — the scaled layout->device map failed"
-    print(f"PASS[5/7] ui.click({{x:{scx:.1f}, y:{scy:.1f}}}, ctx=hud_scaled) toggled scaled_btn (scaled layout->device via the ctx viewport {vp}).")
+    assert toggled, f"ui.click({{x:{scx}, y:{scy}}}, ctx=hud_scaled) did not toggle scaled_btn — the scaled ctx's bounds are not device px"
+    print(f"PASS[5/7] ui.click({{x:{scx:.1f}, y:{scy:.1f}}}, ctx=hud_scaled) toggled scaled_btn (device px through the ctx viewport).")
 
     # 6. unknown id -> bad_params, never a crash/assert.
     try:

@@ -408,8 +408,8 @@ static void panel_shift(uint32_t id, int *sx, int *sy) {
     TEST_ASSERT_TRUE_MESSAGE(bb.found, "the panel was laid out");
     const float cx = bb.x + (bb.width * 0.5F);
     const float cy = bb.y + (bb.height * 0.5F);
-    *sx = (int)nt_ui_test_hit(s_fx.ctx, id, cx + 30.0F, cy) - (int)nt_ui_test_hit(s_fx.ctx, id, cx - 30.0F, cy);
-    *sy = (int)nt_ui_test_hit(s_fx.ctx, id, cx, cy + 30.0F) - (int)nt_ui_test_hit(s_fx.ctx, id, cx, cy - 30.0F);
+    *sx = (int)nt_ui_probe_hits(s_fx.ctx, id, cx + 30.0F, cy) - (int)nt_ui_probe_hits(s_fx.ctx, id, cx - 30.0F, cy);
+    *sy = (int)nt_ui_probe_hits(s_fx.ctx, id, cx, cy + 30.0F) - (int)nt_ui_probe_hits(s_fx.ctx, id, cx, cy - 30.0F);
 }
 
 /* One frame of the open modal `id` with a body. */

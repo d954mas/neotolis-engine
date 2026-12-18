@@ -80,18 +80,23 @@ static void test_same_z_rect_text_batches(void) {
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
 }
 
-/* Each scissor transition splits the sprite draws to preserve clip scope. The clip is not the whole rect: one
- * that equals it changes no pixels, so the draws may merge across it. */
+/* A real frame: each command's clip comes from the element it draws. */
+static void begin_frame(void) {
+    nt_pointer_t mouse = {.x = -100.0F, .y = -100.0F};
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
+}
+
+#define RECT()                                                                                                                                                                                         \
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}, .backgroundColor = {255, 255, 255, 255}}) {}
+/* A clip that is not the whole rect, so entering it changes the scissor. */
+#define CLIP() CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(400), CLAY_SIZING_FIXED(300)}}, .clip = {.horizontal = true, .vertical = true}})
+
+/* Each clip change splits the sprite draws to keep each clip's scope. The clip is not the whole rect: one that equals
+ * it changes no pixels, so the draws may merge across it. */
 static void test_scissor_is_hard_barrier(void) {
-    make_rect(0, 0);
-    s_test_cmds[1].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START;
-    s_test_cmds[1].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 400, .height = 300};
-    s_test_cmds[1].renderData.clip.horizontal = true;
-    s_test_cmds[1].renderData.clip.vertical = true;
-    make_rect(2, 20);
-    s_test_cmds[3].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_END;
-    make_rect(4, 40);
-    inject_frozen_cmds(5);
+    begin_frame();
+    RECT()
+    CLIP(){RECT()} RECT() nt_ui_end(s_fx.ctx);
 
     const uint32_t calls_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
     nt_ui_walk(s_fx.ctx);

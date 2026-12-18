@@ -55,20 +55,6 @@ bool nt_ui_context_uses_raycast(const nt_ui_context_t *ctx) {
     return false;
 }
 
-/* Headless: the stub represents a ready ctx, so the converter/bounds gate is always open (true). */
-bool nt_ui_context_has_frame(const nt_ui_context_t *ctx) {
-    (void)ctx;
-    return true;
-}
-
-/* Headless: no Clay layout, so the coordinate-space dims are 0,0 (stub tests never inspect them). */
-void nt_ui_context_layout_size(const nt_ui_context_t *ctx, float *out_w, float *out_h) {
-    (void)ctx;
-    NT_ASSERT(out_w != NULL && out_h != NULL && "nt_ui_context_layout_size: out pointers must be non-NULL");
-    *out_w = 0.0F;
-    *out_h = 0.0F;
-}
-
 /* Headless: no layout, so every id resolves not-found (ui.click/drag -> bad_params in stub tests). */
 nt_ui_bbox_t nt_ui_get_bbox(const nt_ui_context_t *ctx, uint32_t id) {
     (void)ctx;
@@ -84,9 +70,11 @@ void nt_ui_screen_to_layout(const nt_ui_context_t *ctx, const float screen[2], f
     out_layout[1] = screen[1];
 }
 
-void nt_ui_layout_to_screen(const nt_ui_context_t *ctx, const float layout[2], float out_screen[2]) {
+/* Headless: no layout, so nothing takes a pointer. */
+bool nt_ui_probe_hits(const nt_ui_context_t *ctx, uint32_t id, float x, float y) {
     (void)ctx;
-    NT_ASSERT(layout != NULL && out_screen != NULL && "nt_ui_layout_to_screen: vec args must be non-NULL");
-    out_screen[0] = layout[0];
-    out_screen[1] = layout[1];
+    (void)id;
+    (void)x;
+    (void)y;
+    return false;
 }

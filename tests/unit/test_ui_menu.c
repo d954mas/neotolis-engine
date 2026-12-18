@@ -1333,7 +1333,7 @@ static void test_menu_panel_blocks_pointer_under_it(void) {
     const nt_ui_bbox_t root = nt_ui_get_bbox(s_fx.ctx, nt_ui_menu_test_panel_id(MENU_A, 0U));
     bool over_root_row = false;
     for (uint32_t k = KEY_L1; k <= KEY_L3; ++k) {
-        over_root_row = over_root_row || nt_ui_test_hit(s_fx.ctx, nt_ui_menu_test_item_id(MENU_A, k), ox, oy);
+        over_root_row = over_root_row || nt_ui_probe_hits(s_fx.ctx, nt_ui_menu_test_item_id(MENU_A, k), ox, oy);
     }
     TEST_ASSERT_TRUE_MESSAGE(root.found && over_root_row, "the disabled row must lie over a root row");
     menu_im_overlap_frame(&st, &style, ox, oy); /* the pointer moves: keyboard mode ends */

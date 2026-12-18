@@ -31,9 +31,6 @@
 #define NT_UI_MAX_FONTS 8
 #endif
 
-/* Walker scissor stack cap; real UIs nest 1-4 levels, asserts on overflow. */
-#define NT_UI_WALKER_SCISSOR_DEPTH_CAP 64
-
 /* Clay places its Clay_Context at the arena head via raw cast. */
 #define NT_UI_ARENA_ALIGN _Alignof(max_align_t)
 
@@ -59,7 +56,6 @@
  *
  * 3D ctx (use_raycast_input=true) hot-path costs (native-release bench, post-refactor):
  *   - hit-test raycast: 6.8 ns/op (vs 2D inverse-affine 3.4 ns/op; 2× slower)
- *   - clip-chain depth=4: 6.1 ns/op (vs 2D 4.3 ns/op; ~40% slower)
  *   - compose mat4×mat4: 15.2 ns/op (vs 2x3 affine 6.5 ns/op; 2.3× slower)
  * All well under any frame budget at typical UI scale (≤1024 elements, ≤10 hit-tested widgets).
  *
@@ -293,16 +289,6 @@ void nt_ui_destroy_context(nt_ui_context_t *ctx);
    probe / devapi) report a 2D-vs-3D projection tag without reaching into the opaque ctx. */
 bool nt_ui_context_uses_raycast(const nt_ui_context_t *ctx);
 
-/* The ctx's last-frame Clay LAYOUT dimensions — the SAME space the probe bounds + the Y-up flip use
-   (scaled apps make these differ from raw g_nt_window.fb_*). Read-only consumers (probe / devapi
-   coord metadata) report THESE as the coordinate-space dims so read==write stays exact. Writes 0,0 on
-   a NULL clay (pre-first-frame). */
-void nt_ui_context_layout_size(const nt_ui_context_t *ctx, float *out_w, float *out_h);
-
-/* True once the ctx has completed at least one nt_ui_begin (mapping.layout_w > 0). Coordinate conversion +
-   bounds are only valid then — a never-begun ctx has degenerate (0) dims that trap the converters. */
-bool nt_ui_context_has_frame(const nt_ui_context_t *ctx);
-
 void nt_ui_set_font(nt_ui_context_t *ctx, uint16_t font_id, nt_font_t font);
 
 /* A device rect: pixels of the surface the walk draws into, top-left origin. */
@@ -334,11 +320,9 @@ nt_ui_mapping_t nt_ui_compute_scale(float ref_w, float ref_h, nt_ui_scale_mode_t
  * Y-down into world_mat4 for 2D/screen passes. */
 void nt_ui_make_screen_view_proj(float layout_w, float layout_h, float out_view_proj[16]);
 
-/* Bidirectional device<->layout converters through the viewport of the last nt_ui_begin (cglm vec2 =
- * float[2], passed float[16]-style so the public header stays cglm-free). screen = device px; layout =
- * Clay px. No Y-flip (device and Clay layout are both Y-down). */
+/* Device px to layout through the viewport of the last nt_ui_begin (cglm vec2 = float[2], passed
+ * float[16]-style so the public header stays cglm-free). No Y-flip (device and Clay layout are both Y-down). */
 void nt_ui_screen_to_layout(const nt_ui_context_t *ctx, const float screen[2], float out_layout[2]);
-void nt_ui_layout_to_screen(const nt_ui_context_t *ctx, const float layout[2], float out_screen[2]);
 
 /* The device pixels of layout rect [l, r) x [t, b) under the viewport of the last nt_ui_begin, each
  * edge rounded by the pixel-center rule, as the walk rounds its clips; an empty rect gets w or h 0. */
@@ -431,7 +415,7 @@ typedef enum nt_ui_probe_role_t {
 } nt_ui_probe_role_t;
 
 /* Flat node, NO Clay types. parent is emitted from the DFS stack (NT_UI_PROBE_NO_PARENT for roots);
- * bounds = {x, y, w, h} framebuffer px (Y-up). collect emits nodes incl. invisible/offscreen/disabled
+ * bounds = {x, y, w, h} device px, top-left (the space of nt_ui_mapping_t.viewport). collect emits nodes incl. invisible/offscreen/disabled
  * so the bot decides what to filter; up to the caller's cap (NT_UI_PROBE_MAX_NODES static form; ctx
  * max_elements arena form), then truncated (see collect). */
 #define NT_UI_PROBE_NO_PARENT 0U /* root nodes have id != 0, so 0 is an unambiguous "no parent" */
@@ -444,8 +428,8 @@ typedef struct nt_ui_probe_node_t {
     char text[NT_UI_PROBE_TEXT_CAP];    /* own text content (text leaves only), NUL-terminated */
     char label[NT_UI_PROBE_TEXT_CAP];   /* first text-child caption, distinct from text */
     char role_name[NT_UI_PROBE_ID_CAP]; /* registered def->name when role==WIDGET, else "" */
-    float bounds[4];                    /* x, y, w, h in framebuffer px (Y-up) */
-    float shown[4];                     /* the pixels of bounds the draw shows (viewport, ancestor clips), same space */
+    float bounds[4];                    /* x, y, w, h: the AABB of the box as projected, device px, top-left */
+    float shown[4];                     /* the whole pixels of bounds the draw covers (rounded, cut by its clip), same space */
     uint16_t id_string_len;
     uint16_t text_len;
     uint16_t label_len;
@@ -491,6 +475,10 @@ static inline const nt_ui_probe_node_t *nt_ui_probe_collect_owned(const nt_ui_co
     return NULL;
 }
 #endif
+
+/* Whether element `id` of the last completed frame takes a pointer at device px (x, y): inside its clip and
+ * its box, as the front-most resolve tests each record, before the records compete. */
+bool nt_ui_probe_hits(const nt_ui_context_t *ctx, uint32_t id, float x, float y);
 // #endregion
 
 /* Order: tree root (band, then declaration), then layer asc within each barrier-delimited run of one root, then command order. SCISSOR/CUSTOM are hard barriers. */
@@ -518,7 +506,6 @@ uint32_t nt_ui_get_last_walk_image_command_count(const nt_ui_context_t *ctx);
 uint32_t nt_ui_get_last_walk_text_command_count(const nt_ui_context_t *ctx);
 uint32_t nt_ui_get_last_walk_border_command_count(const nt_ui_context_t *ctx);
 uint32_t nt_ui_get_last_walk_scissor_command_count(const nt_ui_context_t *ctx);
-uint32_t nt_ui_get_last_walk_max_scissor_depth(const nt_ui_context_t *ctx);
 
 // #region transform_opacity_api
 /* Transforms/opacity attach via Clay's userData (NT_UI_DATA_XFORM / _FULL);
@@ -687,10 +674,7 @@ int nt_ui_test_clay_pointer_down(const nt_ui_context_t *ctx); /* 0 released, 1 p
 /* Capture state read from test TU. active_id 0 = no capture. */
 uint32_t nt_ui_test_capture_active_id(const nt_ui_context_t *ctx, uint32_t pointer_index);
 
-/* Transform-aware hit-test: inverse-affine vs prev-frame layout bbox. */
-bool nt_ui_test_hit(nt_ui_context_t *ctx, uint32_t id, float px, float py);
-
-/* Padded variant — inflation is in layout space (rotates with the widget). */
+/* nt_ui_probe_hits at a LAYOUT point with padding — inflation is in layout space (rotates with the widget). */
 bool nt_ui_test_hit_padded(nt_ui_context_t *ctx, uint32_t id, float px, float py, const int16_t pad_lrtb[4]);
 
 /* Count of segmentable cmds with NULL userData (= implicit layer-0 fallback). */

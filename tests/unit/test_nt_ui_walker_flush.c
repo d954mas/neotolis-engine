@@ -11,6 +11,7 @@
 #include "resource/nt_resource.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "ui/nt_ui.h"
 #include "unity.h"
@@ -60,6 +61,17 @@ static uint32_t material_program_id(nt_material_t mat) { return nt_material_get_
 
 static void walk(void) { nt_ui_walk(s_fx.ctx); }
 
+/* A real frame: each command's clip comes from the element it draws. */
+static void begin_frame(void) {
+    nt_pointer_t mouse = {.x = -100.0F, .y = -100.0F};
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
+}
+
+#define RECT()                                                                                                                                                                                         \
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}, .backgroundColor = {255, 255, 255, 255}}) {}
+/* A clip that is not the whole rect, so entering it changes the scissor. */
+#define CLIP() CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(400), CLAY_SIZING_FIXED(300)}}, .clip = {.horizontal = true, .vertical = true}})
+
 /* SPRITE -> TEXT -> SPRITE: the text draw sits between the two sprite draws, so the sprites do not
  * merge across it and the second sprite's indices follow the first's. */
 static void test_sprite_text_sprite_records_in_command_order(void) {
@@ -100,25 +112,17 @@ static void probe_cb(const nt_ui_custom_frame_t *frame, void *user) {
     ++s_probe_count;
 }
 
-/* RECT, SCISSOR_START, RECT, SCISSOR_END with one material and one page: only the clip change splits
- * the rects, and the clip is recorded after the first draw and before the second. */
+/* A rect, then a clip holding a rect, with one material and one page: only the clip change splits the rects, and
+ * the clip is recorded after the first draw and before the second. */
 static void test_scissor_change_splits_sprite_draws(void) {
     static nt_ui_custom_data_t probe = {.type = NT_UI_CUSTOM_TYPE_GAME, .data = NULL};
     s_probe_count = 0;
     nt_ui_set_custom_handler(s_fx.ctx, probe_cb, NULL);
 
-    make_rect(0, 0);
-    s_test_cmds[1].commandType = CLAY_RENDER_COMMAND_TYPE_CUSTOM;
-    s_test_cmds[1].renderData.custom.customData = &probe;
-    s_test_cmds[2].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START;
-    s_test_cmds[2].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 400, .height = 300}; /* not the whole rect: a change */
-    s_test_cmds[2].renderData.clip.horizontal = true;
-    s_test_cmds[2].renderData.clip.vertical = true;
-    s_test_cmds[3].commandType = CLAY_RENDER_COMMAND_TYPE_CUSTOM;
-    s_test_cmds[3].renderData.custom.customData = &probe;
-    make_rect(4, 20);
-    s_test_cmds[5].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_END;
-    inject_frozen_cmds(6);
+    begin_frame();
+    RECT()
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(1), CLAY_SIZING_FIXED(1)}}, .custom = {.customData = &probe}}) {}
+    CLIP(){CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(1), CLAY_SIZING_FIXED(1)}}, .custom = {.customData = &probe}}){} RECT()} nt_ui_end(s_fx.ctx);
 
     const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
     walk();
@@ -133,14 +137,10 @@ static void test_scissor_change_splits_sprite_draws(void) {
 /* Text on both sides of a clip change: each keeps its own clip, so the two runs do not merge. */
 static void test_scissor_change_splits_text_draws(void) {
     bind_real_font();
-    make_text(0, 0);
-    s_test_cmds[1].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START;
-    s_test_cmds[1].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 400, .height = 300}; /* not the whole rect: a change */
-    s_test_cmds[1].renderData.clip.horizontal = true;
-    s_test_cmds[1].renderData.clip.vertical = true;
-    make_text(2, 20);
-    s_test_cmds[3].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_END;
-    inject_frozen_cmds(4);
+    begin_frame();
+    CLAY_TEXT(CLAY_STRING("X"), CLAY_TEXT_CONFIG({.fontId = 0, .fontSize = 14, .textColor = {255, 255, 255, 255}}));
+    CLIP() { CLAY_TEXT(CLAY_STRING("X"), CLAY_TEXT_CONFIG({.fontId = 0, .fontSize = 14, .textColor = {255, 255, 255, 255}})); }
+    nt_ui_end(s_fx.ctx);
 
     const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
     walk();

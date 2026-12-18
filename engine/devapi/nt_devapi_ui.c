@@ -1,4 +1,3 @@
-#include <math.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -64,56 +63,22 @@ static nt_ui_context_t *resolve_ctx(const cJSON *params, nt_devapi_error *err) {
             return NULL;
         }
     }
-    /* A ctx that has not completed a frame has degenerate (0) layout dims; the coord converters
-       (add_meta, resolve_target) trap on them. Reject pre-frame so NO bot input reaches the converter. */
-    if (!nt_ui_context_has_frame(ctx)) {
-        nt_devapi_fail(err, "ui: context has not rendered a frame yet");
-        return NULL;
-    }
     return ctx;
 }
 
 // #region ui reads
-/* Declares the one ui.* contract (Y-up, origin bottom-left) that both the read and the write speak.
-   width/height are the ctx LAYOUT dims (the same space bounds + the resolve_target flip use), NOT raw
-   g_nt_window.fb_* — those differ under a scaled view. viewport block emitted for 2D only. */
+/* Declares the one ui.* contract both the read and the write speak: device px, origin top-left (the space of the
+   ctx viewport and of input). Before the ctx's first frame the probe is empty, so every id is unknown. */
 static void add_meta(cJSON *result, const nt_ui_context_t *ctx) {
-    float lw = 0.0F;
-    float lh = 0.0F;
-    nt_ui_context_layout_size(ctx, &lw, &lh);
-    devapi_add_string(result, "space", "ui");
-    devapi_add_string(result, "origin", "bottom-left");
-    devapi_add_string(result, "y_axis", "up");
-    devapi_add_number(result, "width", (double)lw);
-    devapi_add_number(result, "height", (double)lh);
+    devapi_add_string(result, "space", "device");
+    devapi_add_string(result, "origin", "top-left");
+    devapi_add_string(result, "y_axis", "down");
     devapi_add_number(result, "dpr", (double)g_nt_window.dpr);
-    const bool raycast = nt_ui_context_uses_raycast(ctx);
-    devapi_add_string(result, "projection", raycast ? "3d" : "2d");
-    /* The viewport block is a 2D-affine device rect; under a 3D-raycast ctx layout<->device goes through
-       the game's perspective (no affine exists), so OMIT it there — present only for 2D. */
-    if (raycast) {
-        return;
-    }
-    /* Informational device viewport rect, recovered from the converters (no engine getter): the layout
-       origin + the (lw,lh) corner map to the device content rect, so a remote bot can map layout<->screen
-       itself. */
-    const float origin_layout[2] = {0.0F, 0.0F};
-    const float corner_layout[2] = {lw, lh};
-    float origin_dev[2];
-    float corner_dev[2];
-    nt_ui_layout_to_screen(ctx, origin_layout, origin_dev);
-    nt_ui_layout_to_screen(ctx, corner_layout, corner_dev);
-    cJSON *vp = cJSON_AddObjectToObject(result, "viewport");
-    NT_ASSERT(vp != NULL);
-    devapi_add_number(vp, "x", (double)origin_dev[0]);
-    devapi_add_number(vp, "y", (double)origin_dev[1]);
-    devapi_add_number(vp, "w", (double)(corner_dev[0] - origin_dev[0]));
-    devapi_add_number(vp, "h", (double)(corner_dev[1] - origin_dev[1]));
+    devapi_add_string(result, "projection", nt_ui_context_uses_raycast(ctx) ? "3d" : "2d");
 }
 
-/* Serialize one probe node into a fresh JSON object. bounds = {x,y,w,h} in the declared ui space
-   (Y-up, origin bottom-left). read==write: a bot may feed these bounds straight into ui.click({x,y})
-   with no flip — the one Y-up->device flip lives in resolve_target. */
+/* Serialize one probe node into a fresh JSON object. bounds and shown = {x,y,w,h} device px, top-left:
+   read==write, a bot feeds them straight into ui.click({x,y}). */
 static cJSON *node_to_json(const nt_ui_probe_node_t *n) {
     cJSON *obj = cJSON_CreateObject();
     NT_ASSERT(obj != NULL); /* OOM traps fail-early (matches devapi_add_*). */
@@ -219,11 +184,9 @@ _Static_assert(NT_DEVAPI_UI_DRAG_FRAMES_MAX + 2 <= NT_DEVAPI_INPUT_SCHED_MAX, "u
 _Static_assert(NT_DEVAPI_UI_DRAG_FRAMES_MAX <= UINT16_MAX, "ui.drag frames are a uint16 frame offset");
 #define UI_DRAG_FRAMES_RANGE "[1, " NT_DEVAPI_STR(NT_DEVAPI_UI_DRAG_FRAMES_MAX) "]"
 
-/* Resolve a target field (string id | {x,y}) to a DEVICE-space pixel center for the inject path. The
-   ONE Y-up->device flip lives HERE: flip to layout, then layout->device through the ctx viewport. An id
-   resolves to the SAME probe projection ui.tree reports for that id (not the untransformed Clay bbox), so
-   read==id-write — a click by id lands exactly where ui.tree says the widget is. `key` names the field
-   ("id"/"from"/"to") for the error messages. */
+/* Resolve a target field (string id | {x,y}) to the device px the inject path presses. An id resolves to the
+   center of the pixels ui.tree reports it shows, and only when the element takes a pointer there: a tilted
+   panel's AABB center may lie outside it. `key` names the field ("id"/"from"/"to") for the error messages. */
 static bool resolve_target(const cJSON *params, const char *key, nt_ui_context_t *ctx, float *out_x, float *out_y, nt_devapi_error *err) {
     const cJSON *jt = cJSON_GetObjectItemCaseSensitive(params, key);
     if (cJSON_IsString(jt)) {
@@ -245,46 +208,21 @@ static bool resolve_target(const cJSON *params, const char *key, nt_ui_context_t
             /* Below the DFS-depth limit the id may be a real widget the snapshot dropped — don't call it stale. */
             return nt_devapi_fail(err, truncated ? "ui: target id not found in the probe snapshot (truncated at DFS depth)" : "ui: unknown or stale target id");
         }
-        /* A behind-camera 3D node / collapsed element has a zero rect (visible=false); its center would
-           resolve to a screen corner, so fail loudly instead of clicking the wrong point. */
-        if (!hit->visible || hit->shown[2] <= 0.0F || hit->shown[3] <= 0.0F) {
+        if (!hit->visible) {
             return nt_devapi_fail(err, "ui: target id is offscreen, clipped out or behind camera");
         }
-        /* The center of the part a clip leaves ({x,y,w,h} Y-up layout px): a row half under a list's edge takes the
-           press inside the list. Then the SAME Y-up->Y-down flip the {x,y} path uses (layout_y = layout_h - y_up). */
-        const float yup_cx = hit->shown[0] + (hit->shown[2] * 0.5F);
-        const float yup_cy = hit->shown[1] + (hit->shown[3] * 0.5F);
-        float lw = 0.0F;
-        float lh = 0.0F;
-        nt_ui_context_layout_size(ctx, &lw, &lh);
-        const float layout[2] = {yup_cx, lh - yup_cy};
-        float device[2];
-        nt_ui_layout_to_screen(ctx, layout, device);
-        *out_x = device[0];
-        *out_y = device[1];
+        /* The center of the part a clip leaves: a row half under a list's edge takes the press inside the list. */
+        *out_x = hit->shown[0] + (hit->shown[2] * 0.5F);
+        *out_y = hit->shown[1] + (hit->shown[3] * 0.5F);
+        if (!nt_ui_probe_hits(ctx, uid, *out_x, *out_y)) {
+            return nt_devapi_fail(err, "ui: target id does not take a pointer at the center of its shown pixels");
+        }
         return true;
     }
     if (cJSON_IsObject(jt)) {
         const cJSON *jx = cJSON_GetObjectItemCaseSensitive(jt, "x");
         const cJSON *jy = cJSON_GetObjectItemCaseSensitive(jt, "y");
-        float in_x = 0.0F;
-        float in_y = 0.0F;
-        if (!nt_devapi_parse_f32_param(jx, err, "ui: target x must be a finite number", &in_x) || !nt_devapi_parse_f32_param(jy, err, "ui: target y must be a finite number", &in_y)) {
-            return false;
-        }
-        /* The sole documented Y-up -> layout Y-down flip; same layout height as the probe bounds. */
-        float lw = 0.0F;
-        float lh = 0.0F;
-        nt_ui_context_layout_size(ctx, &lw, &lh);
-        const float layout[2] = {in_x, lh - in_y};
-        float device[2];
-        nt_ui_layout_to_screen(ctx, layout, device);
-        if (!isfinite(device[0]) || !isfinite(device[1])) {
-            return nt_devapi_fail(err, "ui: target maps outside the finite screen range");
-        }
-        *out_x = device[0];
-        *out_y = device[1];
-        return true;
+        return nt_devapi_parse_f32_param(jx, err, "ui: target x must be a finite number", out_x) && nt_devapi_parse_f32_param(jy, err, "ui: target y must be a finite number", out_y);
     }
     return nt_devapi_fail(err, "ui: target must be a string id or an {x,y} object");
 }

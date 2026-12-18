@@ -294,18 +294,19 @@ static gesture_link_t gesture_link(nt_ui_context_t *ctx, uint32_t id) {
     return link;
 }
 
-/* The clip parent of an element in last frame's layout: 0 = none, or the element was not declared. */
+/* The clip element around scroll `id` in last frame's clips (0 = none): a scroll clips, so its entry's parent. */
 static uint32_t clip_parent(const nt_ui_context_t *ctx, uint32_t id) {
     const int32_t slot = nt_ui_internal_live_slot(ctx, id);
-    return (slot >= 0) ? ctx->hit_clip_parent_id[slot] : 0U;
+    return (slot >= 0) ? ctx->clips[ctx->clips[ctx->hit_baked[slot].clip].parent].id : 0U;
 }
 
-/* The innermost scroll at or above element `id` in last frame's clip tree, the one the hit test
- * walks. A scroll's chain continues from its own clip parent. A floating element that takes no clip
- * (every popup) has no clip parent, so nothing inside it reaches a scroll behind it. */
+/* The innermost scroll at or above element `id` in last frame's clips, the ones the hit test reads. A scroll
+ * clips, so its own entry starts the chain. A floating element that takes no clip (every popup) sits in
+ * entry 0, so nothing inside it reaches a scroll behind it. */
 static gesture_link_t gesture_chain(nt_ui_context_t *ctx, uint32_t id) {
-    for (uint32_t cur = id; cur != 0U; cur = clip_parent(ctx, cur)) {
-        const gesture_link_t link = gesture_link(ctx, cur);
+    const int32_t slot = nt_ui_internal_live_slot(ctx, id);
+    for (uint32_t e = (slot >= 0) ? ctx->hit_baked[slot].clip : 0U; e != 0U; e = ctx->clips[e].parent) {
+        const gesture_link_t link = gesture_link(ctx, ctx->clips[e].id);
         if (link.s != NULL) {
             return link;
         }

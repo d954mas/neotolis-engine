@@ -396,17 +396,26 @@ nt_ui_inspector_element_info_t nt_ui_internal_get_element_info(const nt_ui_conte
 /* Post-EndLayout pass: composes ancestor affine + opacity into tree_baked.
  * Declaration order iteration is sufficient — Clay rejects forward parentIds. */
 
-/* Mutex-asserted: text leaves only carry TEXT config; non-text only carry SHARED. */
-static nt_ui_element_data_t *bt_scan_userdata(Clay_LayoutElement *elem) {
+_Static_assert(CLAY__MAX_SCROLL_CONTAINERS == NT_UI_MAX_CLIPS, "every clip element takes a Clay scroll-container slot: one number sizes both");
+
+/* Mutex-asserted: text leaves only carry TEXT config; non-text only carry SHARED. out_clip (nullable) gets
+ * the clip config, NULL when the element does not clip. */
+static nt_ui_element_data_t *bt_scan_userdata(Clay_LayoutElement *elem, const Clay_ClipElementConfig **out_clip) {
     nt_ui_element_data_t *shared_ud = NULL;
     nt_ui_element_data_t *text_ud = NULL;
+    const Clay_ClipElementConfig *clip = NULL;
     for (int32_t i = 0; i < elem->elementConfigs.length; ++i) {
         Clay_ElementConfig *cfg = Clay__ElementConfigArraySlice_Get(&elem->elementConfigs, i);
         if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_SHARED) {
             shared_ud = (nt_ui_element_data_t *)cfg->config.sharedElementConfig->userData;
         } else if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_TEXT) {
             text_ud = (nt_ui_element_data_t *)cfg->config.textElementConfig->userData;
+        } else if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_CLIP) {
+            clip = cfg->config.clipElementConfig;
         }
+    }
+    if (out_clip != NULL) {
+        *out_clip = clip;
     }
     NT_ASSERT(!(shared_ud && text_ud) && "build_tree scan_userdata: SHARED ⊕ TEXT — Clay data-model invariant");
     return shared_ud ? shared_ud : text_ud;
@@ -450,6 +459,7 @@ static void bt_dfs_subtree(nt_ui_context_t *ctx, Clay_Context *cc, int32_t root_
     memcpy(S[sp].m, seed->m, sizeof seed->m);
     S[sp].opacity = seed->opacity;
     S[sp].hierarchy_depth = seed->hierarchy_depth;
+    S[sp].clip = seed->clip;
     S[sp].children_cursor = 0;
     sp++;
 
@@ -458,14 +468,15 @@ static void bt_dfs_subtree(nt_ui_context_t *ctx, Clay_Context *cc, int32_t root_
         Clay_LayoutElement *elem = Clay_LayoutElementArray_Get(&cc->layoutElements, f->elem_idx);
 
         if (f->children_cursor == 0) {
-            nt_ui_element_data_t *ad = bt_scan_userdata(elem);
+            const Clay_ClipElementConfig *clip_cfg = NULL;
+            nt_ui_element_data_t *ad = bt_scan_userdata(elem, &clip_cfg);
             float m_cur[16];
             memcpy(m_cur, f->m, sizeof m_cur);
             float op = f->opacity;
 
             if (ad != NULL) {
                 if ((ad->flags & NT_UI_ELEM_FLAG_HAS_TRANSFORM) != 0U) {
-                    Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(elem->id);
+                    const Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(elem->id);
                     NT_ASSERT(item != &Clay_LayoutElementHashMapItem_DEFAULT && "build_tree: element's own hashmap lookup failed");
                     const float cx = item->boundingBox.x + (item->boundingBox.width * 0.5F);
                     const float cy = item->boundingBox.y + (item->boundingBox.height * 0.5F);
@@ -481,6 +492,16 @@ static void bt_dfs_subtree(nt_ui_context_t *ctx, Clay_Context *cc, int32_t root_
             ctx->tree_baked[f->elem_idx].hierarchy_depth = f->hierarchy_depth;
             ctx->tree_baked[f->elem_idx].order = ((uint32_t)root_idx << 16U) | (uint32_t)f->elem_idx;
             ctx->tree_baked[f->elem_idx].last_inside = (uint16_t)elem->nt_last_index; /* 0 for text: never a target */
+            if (clip_cfg != NULL) {
+                const Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(elem->id);
+                NT_ASSERT(item != &Clay_LayoutElementHashMapItem_DEFAULT && "build_tree: element's own hashmap lookup failed");
+                bool flat = !ctx->use_raycast_input;
+#if NT_UI_DEBUG_TOOLS
+                flat = flat || (ad != NULL && ad->layer >= NT_UI_LAYER_DEBUG_HIGHLIGHT); /* the inspector draws flat over a 3D scene */
+#endif
+                f->clip = nt_ui_internal_add_clip(ctx, elem->id, f->clip, &ctx->tree_baked[f->elem_idx], item->boundingBox, clip_cfg->horizontal, clip_cfg->vertical, flat);
+            }
+            ctx->tree_baked[f->elem_idx].clip = f->clip;
             memcpy(f->m, m_cur, sizeof m_cur);
             f->opacity = op;
         }
@@ -497,6 +518,7 @@ static void bt_dfs_subtree(nt_ui_context_t *ctx, Clay_Context *cc, int32_t root_
             memcpy(S[sp].m, f->m, sizeof f->m);
             S[sp].opacity = f->opacity;
             S[sp].hierarchy_depth = (uint16_t)(f->hierarchy_depth + 1U);
+            S[sp].clip = f->clip;
             S[sp].children_cursor = 0;
             sp++;
         } else {
@@ -515,6 +537,8 @@ void nt_ui_internal_build_tree(nt_ui_context_t *ctx) {
     const int32_t R = cc->layoutElementTreeRoots.length;
 
     // #region init + degenerate-early-out
+    ctx->clips[0] = (nt_ui_clip_t){.px = ctx->mapping.viewport};
+    ctx->clip_count = 1U;
     /* Covers unvisited elements (R==0). */
     const nt_ui_baked_xform_t identity = nt_ui_internal_identity_baked();
     for (int32_t i = 0; i < N; ++i) {
@@ -558,6 +582,13 @@ void nt_ui_internal_build_tree(nt_ui_context_t *ctx) {
             NT_ASSERT(p_elem_idx < elem_idx && "build_tree: floating parent must be declared before its floating element");
             seed = ctx->tree_baked[p_elem_idx];
             seed.hierarchy_depth = (uint16_t)(seed.hierarchy_depth + 1U);
+            /* A float clips to the clip Clay chose for it (clipTo), not its parent's: none is the whole viewport. */
+            seed.clip = 0U;
+            if (root->clipElementId != 0U) {
+                const Clay_LayoutElementHashMapItem *c_item = Clay__GetHashMapItem(root->clipElementId);
+                NT_ASSERT(c_item != &Clay_LayoutElementHashMapItem_DEFAULT && "build_tree: a float's clip element was not declared this frame");
+                seed.clip = ctx->tree_baked[c_item->layoutElement - cc->layoutElements.internalArray].clip;
+            }
         }
         /* Clay sorted the tree roots by band, stably: the index is the root's place in the stacking order. */
         bt_dfs_subtree(ctx, cc, elem_idx, &seed, (uint16_t)root_idx);
@@ -568,39 +599,19 @@ void nt_ui_internal_build_tree(nt_ui_context_t *ctx) {
     /* Snapshot per-id into hashmap-slot-indexed arrays; next frame reads them while Clay keeps this frame's ids. */
     NT_ASSERT(cc->layoutElementsHashMapInternal.capacity == (int32_t)(ctx->max_elements * 2U) && "build_tree: hit_* mirrors are sized 2 * max_elements, Clay's hashmap capacity");
     ctx->current_generation++;
+    memcpy(ctx->hit_inv_view_proj, ctx->inv_view_proj, sizeof ctx->hit_inv_view_proj);
     for (int32_t elem_idx = 0; elem_idx < N; ++elem_idx) {
         Clay_LayoutElement *el = Clay_LayoutElementArray_Get(&cc->layoutElements, elem_idx);
         Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(el->id);
         NT_ASSERT(item != &Clay_LayoutElementHashMapItem_DEFAULT && "build_tree: a declared element has no Clay hashmap slot");
         const int32_t slot = (int32_t)(item - cc->layoutElementsHashMapInternal.internalArray);
         ctx->hit_baked[slot] = ctx->tree_baked[elem_idx];
-        const int32_t clip_id = (elem_idx < cc->layoutElementClipElementIds.length) ? Clay__int32_tArray_GetValue(&cc->layoutElementClipElementIds, elem_idx) : 0;
-        ctx->hit_clip_parent_id[slot] = (uint32_t)clip_id;
         ctx->hit_generation[slot] = ctx->current_generation;
 #if NT_UI_DEBUG_TOOLS
         /* Per-slot layer cache: hit-test branches inspector_view_proj vs user view_proj on this in 3D ctx. */
-        Clay_LayoutElement *e = Clay_LayoutElementArray_Get(&cc->layoutElements, elem_idx);
-        const nt_ui_element_data_t *ad = bt_scan_userdata(e);
+        const nt_ui_element_data_t *ad = bt_scan_userdata(el, NULL);
         ctx->hit_layer[slot] = (ad != NULL) ? ad->layer : 0U;
 #endif
-    }
-    // #endregion
-
-    // #region synthetic-scissor-fixup
-    /* Id mismatch flags synthetic root-wrap SCISSOR_START vs per-element SCISSOR_START. */
-    for (int32_t i = 0; i < ctx->frozen_cmds.length; ++i) {
-        Clay_RenderCommand *c = &ctx->frozen_cmds.internalArray[i];
-        if (c->commandType != CLAY_RENDER_COMMAND_TYPE_SCISSOR_START) {
-            continue;
-        }
-        if (c->nt_layout_index < 0 || c->nt_layout_index >= N) {
-            c->nt_layout_index = -1;
-            continue;
-        }
-        Clay_LayoutElement *e = Clay_LayoutElementArray_Get(&cc->layoutElements, c->nt_layout_index);
-        if (e->id != c->id) {
-            c->nt_layout_index = -1;
-        }
     }
     // #endregion
 }
@@ -700,79 +711,35 @@ static uint16_t probe_copy_string(char *dst, uint32_t cap, const char *src, int3
     return (uint16_t)n;
 }
 
-/* Fills bounds (GL-Y-up framebuffer px) as the AABB of the element's box as projected, the walker's clip
- * math. Returns false when nothing of it is between the near and far planes (caller marks the node not visible). */
-static bool probe_fill_bounds(const nt_ui_context_t *ctx, int32_t elem_idx, float bx, float by, float bw, float bh, float bounds[4]) {
+/* Fills bounds (device px, top-left) with the AABB of the element's box as projected, and shown with the pixels
+ * of it the draw covers: the AABB rounded as a clip is, cut by the element's clip. Returns false when no pixel
+ * is shown; nothing between the near and far planes leaves both empty. */
+static bool probe_fill_rects(const nt_ui_context_t *ctx, int32_t elem_idx, Clay_BoundingBox box, float bounds[4], float shown[4]) {
     float r[4];
-    if (!nt_ui_internal_box_layout_aabb(ctx, ctx->tree_baked[elem_idx].m, (Clay_BoundingBox){bx, by, bw, bh}, r)) {
+    if (!nt_ui_internal_box_layout_aabb(ctx, ctx->tree_baked[elem_idx].m, box, !ctx->use_raycast_input, r)) {
         memset(bounds, 0, 4U * sizeof(float));
+        memset(shown, 0, 4U * sizeof(float));
         return false;
     }
-    const float vh = nt_ui_clay_priv_layout_height(ctx->clay);
-    bounds[0] = r[0];
-    bounds[1] = vh - r[3];
-    bounds[2] = r[2] - r[0];
-    bounds[3] = r[3] - r[1];
-    return true;
-}
-
-/* Intersects r with c in place (x, y, w, h); an empty result has a zero w or h. */
-static void probe_rect_clip(float r[4], const float c[4]) {
-    const float x0 = fmaxf(r[0], c[0]);
-    const float y0 = fmaxf(r[1], c[1]);
-    const float x1 = fminf(r[0] + r[2], c[0] + c[2]);
-    const float y1 = fminf(r[1] + r[3], c[1] + c[3]);
-    r[0] = x0;
-    r[1] = y0;
-    r[2] = fmaxf(x1 - x0, 0.0F);
-    r[3] = fmaxf(y1 - y0, 0.0F);
-}
-
-/* The part of an element's projected bounds the draw shows: the viewport, then each clip ancestor's box under the
- * ancestor's own transform (the scissor it draws with), up the clip ids Clay gave, which a floating element takes from
- * its attach parent, snapped to whole pixels. The same chain hit-tests walk. Returns false when no pixel is left. */
-static bool probe_fill_shown(const nt_ui_context_t *ctx, int32_t elem_idx, const float bounds[4], float shown[4]) {
-    const Clay_Context *cc = ctx->clay;
-    const float view[4] = {0.0F, 0.0F, nt_ui_clay_priv_layout_width(ctx->clay), nt_ui_clay_priv_layout_height(ctx->clay)};
-    memcpy(shown, bounds, 4U * sizeof(float));
-    probe_rect_clip(shown, view);
-    int32_t idx = elem_idx;
-    while (shown[2] > 0.0F && shown[3] > 0.0F && idx < cc->layoutElementClipElementIds.length) {
-        const int32_t clip_id = cc->layoutElementClipElementIds.internalArray[idx];
-        if (clip_id == 0) {
-            break;
-        }
-        const Clay_LayoutElementHashMapItem *clip = Clay__GetHashMapItem((uint32_t)clip_id);
-        NT_ASSERT(clip != &Clay_LayoutElementHashMapItem_DEFAULT && "probe: a clip id names no element of the frame");
-        idx = (int32_t)(clip->layoutElement - cc->layoutElements.internalArray);
-        float box[4];
-        if (!probe_fill_bounds(ctx, idx, clip->boundingBox.x, clip->boundingBox.y, clip->boundingBox.width, clip->boundingBox.height, box)) {
-            shown[2] = 0.0F; /* the clip is outside the depth range: so is what it holds */
-            break;
-        }
-        probe_rect_clip(shown, box);
-    }
-    if (shown[2] <= 0.0F || shown[3] <= 0.0F) {
-        return false;
-    }
-    /* Snap to the pixels the draw covers, by the scissor's rounding: a sliver over no pixel center shows nothing,
-     * and the center of what is left is on a drawn pixel. */
-    const float lh = view[3];
-    const nt_ui_viewport_t px = nt_ui_layout_rect_to_screen(ctx, shown[0], lh - shown[1] - shown[3], shown[0] + shown[2], lh - shown[1]);
-    if (px.w == 0 || px.h == 0) {
-        shown[2] = 0.0F;
-        shown[3] = 0.0F;
-        return false;
-    }
-    float lt[2];
-    float rb[2];
-    nt_ui_screen_to_layout(ctx, (const float[2]){(float)px.x, (float)px.y}, lt);
-    nt_ui_screen_to_layout(ctx, (const float[2]){(float)(px.x + px.w), (float)(px.y + px.h)}, rb);
-    shown[0] = lt[0];
-    shown[1] = lh - rb[1];
-    shown[2] = rb[0] - lt[0];
-    shown[3] = rb[1] - lt[1];
-    return true;
+    const nt_ui_viewport_t *vp = &ctx->mapping.viewport;
+    const float sx = (float)vp->w / ctx->mapping.layout_w;
+    const float sy = (float)vp->h / ctx->mapping.layout_h;
+    bounds[0] = (float)vp->x + (r[0] * sx);
+    bounds[1] = (float)vp->y + (r[1] * sy);
+    bounds[2] = (r[2] - r[0]) * sx;
+    bounds[3] = (r[3] - r[1]) * sy;
+    const nt_ui_viewport_t px = nt_ui_layout_rect_to_screen(ctx, r[0], r[1], r[2], r[3]);
+    const nt_ui_viewport_t c = ctx->clips[ctx->tree_baked[elem_idx].clip].px;
+    const int32_t x0 = px.x > c.x ? px.x : c.x;
+    const int32_t y0 = px.y > c.y ? px.y : c.y;
+    const int32_t x1 = (px.x + px.w) < (c.x + c.w) ? (px.x + px.w) : (c.x + c.w);
+    const int32_t y1 = (px.y + px.h) < (c.y + c.h) ? (px.y + px.h) : (c.y + c.h);
+    const bool any = x1 > x0 && y1 > y0;
+    shown[0] = (float)x0;
+    shown[1] = (float)y0;
+    shown[2] = any ? (float)(x1 - x0) : 0.0F;
+    shown[3] = any ? (float)(y1 - y0) : 0.0F;
+    return any;
 }
 
 /* Coarse role for an unregistered, non-text element (text leaves resolve to ROLE_TEXT earlier). */
@@ -861,23 +828,8 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
                      * id); roots and chrome-parented nodes carry 0 == NT_UI_PROBE_NO_PARENT. */
                     node->parent = stack[top].id;
 
-                    float bx = 0.0F;
-                    float by = 0.0F;
-                    float bw = 0.0F;
-                    float bh = 0.0F;
-                    Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(el->id);
-                    if (item != NULL) {
-                        bx = item->boundingBox.x;
-                        by = item->boundingBox.y;
-                        bw = item->boundingBox.width;
-                        bh = item->boundingBox.height;
-                    }
-                    /* Bounds = AABB of the 4 projected corners (2D-affine for 2D ctx, CPU
-                     * corner->NDC->px for 3D ctx). bounds_ok=false flags a behind-camera corner. */
-                    bool bounds_ok = true;
-                    if (item != NULL && stack[top].elem_idx >= 0 && stack[top].elem_idx < baked_count) {
-                        bounds_ok = probe_fill_bounds(ctx, stack[top].elem_idx, bx, by, bw, bh, node->bounds);
-                    }
+                    /* visible = some of it shown AND opacity > min. */
+                    bool visible = probe_fill_rects(ctx, stack[top].elem_idx, Clay__GetHashMapItem(el->id)->boundingBox, node->bounds, node->shown);
 
                     Clay_String idStr = ctx->clay->layoutElementIdStrings.internalArray[stack[top].elem_idx];
                     node->id_string_len = probe_copy_string(node->id_string, NT_UI_PROBE_ID_CAP, idStr.chars, idStr.length);
@@ -901,8 +853,6 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
 
                     node->enabled = nt_ui_internal_widget_enabled(ctx, el->id);
 
-                    /* visible = on-projector (3D behind-camera flags false) AND some of it shown AND opacity > min. */
-                    bool visible = bounds_ok && probe_fill_shown(ctx, stack[top].elem_idx, node->bounds, node->shown);
                     if (visible && stack[top].elem_idx >= 0 && stack[top].elem_idx < baked_count) {
                         if (ctx->tree_baked[stack[top].elem_idx].opacity <= NT_UI_PROBE_OPACITY_MIN) {
                             visible = false;

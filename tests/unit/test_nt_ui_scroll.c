@@ -3416,7 +3416,7 @@ static void slide_frame(nt_pointer_t *p, float dt) {
  * latch time lets the next tick go to the list now under the cursor; a move past the drag slop drops that latch. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_wheel_latch_keeps_the_flick_on_its_scroll(void) {
-    nt_pointer_t p = ui_fx_pointer(100.0F, 60.0F, false, false, false);
+    nt_pointer_t p = ui_fx_pointer(100.0F, 50.0F, false, false, false); /* the inner list ends up at y -140..60 */
     slide_frame(&p, 1.0F / 60.0F);
     slide_frame(&p, 1.0F / 60.0F);
     for (int f = 0; f < 6; ++f) {

@@ -387,7 +387,7 @@ static void test_retained_ids_hit_through_clip_in_upper_slot(void) {
     retained_ids_declare_clipped_box();
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
-    const bool hit = nt_ui_test_hit(s_fx.ctx, CLAY_ID("retained_box").id, 25.0F, 25.0F);
+    const bool hit = nt_ui_probe_hits(s_fx.ctx, CLAY_ID("retained_box").id, 25.0F, 25.0F);
     const bool found = nt_ui_get_bbox(s_fx.ctx, CLAY_ID("retained_box").id).found;
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_TRUE(hit);
@@ -548,36 +548,26 @@ static void test_singleton_opacity_default(void) {
     TEST_ASSERT_EQUAL_UINT8(0, d255->flags);
 }
 
-/* Synthetic SCISSOR_START (root-scope clip wrap for a floating child with
- * clipTo=ATTACHED_PARENT) is marked with nt_layout_index = -1. */
-static void test_synthetic_scissor_start_marked(void) {
+/* A clip element takes a clips[] entry of its own; a float clipped to its parent takes the parent's entry, one
+ * clipped to nothing the viewport's (entry 0). */
+static void test_float_takes_its_clip_entry(void) {
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("clip_parent"), .layout = {.sizing = {CLAY_SIZING_FIXED(300.0F), CLAY_SIZING_FIXED(300.0F)}}, .clip = {.horizontal = true, .vertical = true}}) {
         CLAY({.id = CLAY_ID("the_float"),
               .floating = {.attachTo = CLAY_ATTACH_TO_PARENT, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT},
               .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
+        CLAY({.id = CLAY_ID("free_float"), .floating = {.attachTo = CLAY_ATTACH_TO_PARENT}, .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
     }
     nt_ui_end(s_fx.ctx);
 
-    /* Both kinds must coexist:
-     *  (a) synthetic root-wrap (nt_layout_index = -1)
-     *  (b) per-element from clip_parent's own clip (nt_layout_index >= 0). */
-    int32_t synthetic_count = 0;
-    int32_t per_element_count = 0;
-    for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
-        const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
-        if (c->commandType != CLAY_RENDER_COMMAND_TYPE_SCISSOR_START) {
-            continue;
-        }
-        if (c->nt_layout_index < 0) {
-            synthetic_count++;
-        } else {
-            per_element_count++;
-        }
-    }
-    TEST_ASSERT_GREATER_OR_EQUAL_INT32(1, synthetic_count);
-    TEST_ASSERT_GREATER_OR_EQUAL_INT32_MESSAGE(1, per_element_count, "per-element SCISSOR_START from CLAY({.clip}) must survive with nt_layout_index >= 0");
+    const nt_ui_context_t *ctx = s_fx.ctx;
+    TEST_ASSERT_EQUAL_UINT32(2U, ctx->clip_count);
+    TEST_ASSERT_EQUAL_UINT32(CLAY_ID("clip_parent").id, ctx->clips[1].id);
+    TEST_ASSERT_EQUAL_UINT16(0U, ctx->clips[1].parent);
+    TEST_ASSERT_EQUAL_UINT16(1U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("clip_parent").id)].clip);
+    TEST_ASSERT_EQUAL_UINT16(1U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("the_float").id)].clip);
+    TEST_ASSERT_EQUAL_UINT16(0U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("free_float").id)].clip);
 }
 
 /* ---- 14. Empty layout — tree_baked[0] still identity (no game CLAY blocks). ---- */
@@ -596,8 +586,7 @@ static void test_tree_baked_identity_init_on_empty_layout(void) {
 }
 
 /* min_arena_size delta between two max_elements values must include per-element
- * growth for tree_baked (40B) + tree_root_for_elem (4B) + hit_baked (40B) +
- * hit_clip_parent_id (4B). tree_dfs_stack is fixed-size and excluded. */
+ * growth for tree_baked + tree_root_for_elem + hit_baked. tree_dfs_stack is fixed-size and excluded. */
 static void test_min_arena_size_includes_tree_storage(void) {
     nt_ui_create_desc_t desc_small = nt_ui_create_desc_defaults();
     desc_small.max_elements = 256U;
@@ -609,8 +598,8 @@ static void test_min_arena_size_includes_tree_storage(void) {
     TEST_ASSERT_GREATER_THAN_size_t(sz_small, sz_large);
 
     /* Per-element bytes that grow with max_elements:
-     *   tree_baked (80) + tree_root_for_elem (4) + hit_baked (80) + hit_clip_parent_id (4) = 168. */
-    const size_t per_elem_bytes = 80U + 4U + 80U + 4U;
+     *   tree_baked (80) + tree_root_for_elem (4) + hit_baked (2 slots * 80) = 244. */
+    const size_t per_elem_bytes = 80U + 4U + 160U;
     const size_t expected_delta_floor = per_elem_bytes * (1024U - 256U);
     TEST_ASSERT_GREATER_OR_EQUAL_size_t(expected_delta_floor, sz_large - sz_small);
 }
@@ -845,7 +834,7 @@ int main(void) {
     RUN_TEST(test_user_data_singleton_layer_only);
     RUN_TEST(test_user_data_xform_macro_copies_transform_by_value);
     RUN_TEST(test_singleton_opacity_default);
-    RUN_TEST(test_synthetic_scissor_start_marked);
+    RUN_TEST(test_float_takes_its_clip_entry);
     RUN_TEST(test_tree_baked_identity_init_on_empty_layout);
     RUN_TEST(test_min_arena_size_includes_tree_storage);
     RUN_TEST(test_multi_ctx_tree_storage_isolated);

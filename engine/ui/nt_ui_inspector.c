@@ -160,7 +160,8 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
     nt_gfx_set_viewport(vp.x, vp.y, vp.w, vp.h);
     /* GPU scissor over the game area (left of the inspector panel; empty when the panel covers it all),
      * back to the whole rect at every exit. */
-    nt_ui_internal_set_scissor_layout(ctx, 0.0F, 0.0F, ctx->mapping.layout_w - ctx->inspector_metrics.panel_width, layout_h);
+    const nt_ui_viewport_t game_px = nt_ui_layout_rect_to_screen(ctx, 0.0F, 0.0F, ctx->mapping.layout_w - ctx->inspector_metrics.panel_width, layout_h);
+    nt_gfx_set_scissor(game_px.x, game_px.y, game_px.w, game_px.h);
 
     /* Inspector text material when set, else the game's (mirrors draw_hit_zones). Gate can_label on
      * the resolved one so a depth-off-only inspector material still draws the label. */

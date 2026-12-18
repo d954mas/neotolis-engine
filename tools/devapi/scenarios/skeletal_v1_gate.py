@@ -146,17 +146,13 @@ def _wait_text_match(client, regex, predicate, desc, max_frames=300):
 
 
 def _capture_stage(client, out_dir, name, split_check=False):
-    tree = client.ui_tree()
     stage = client.ui_element("skeletal_showcase/stage")["node"]["bounds"]
     frame = client.capture_frame(scale=1)
     img = Image.open(io.BytesIO(base64.b64decode(frame["data"]))).convert("RGB")
-    vp = tree["viewport"]
-    sx, sy = vp["w"] / tree["width"], vp["h"] / tree["height"]
-    x0 = max(0, int(vp["x"] + stage["x"] * sx))
-    h = int(stage["h"] * sy)
-    y0 = max(0, int(vp["y"] + (tree["height"] - stage["y"]) * sy) - h)
-    x1 = min(img.size[0], x0 + int(stage["w"] * sx))
-    y1 = min(img.size[1], y0 + h)
+    x0 = max(0, int(stage["x"]))
+    y0 = max(0, int(stage["y"]))
+    x1 = min(img.size[0], int(stage["x"] + stage["w"]))
+    y1 = min(img.size[1], int(stage["y"] + stage["h"]))
     crop = img.crop((x0, y0, x1, y1))
     out_path = out_dir / f"{name}.png"
     crop.save(out_path)

@@ -28,16 +28,10 @@ def _pose(client):
 
 
 def _capture_stage(client, np, Image):
-    tree = client.ui_tree()
     stage = client.ui_element("skeletal_showcase/stage")["node"]["bounds"]
     png = base64.b64decode(client.capture_frame(scale=1)["data"])
     frame = np.array(Image.open(io.BytesIO(png)).convert("RGB"))
-    viewport = tree["viewport"]
-    sx, sy = viewport["w"] / tree["width"], viewport["h"] / tree["height"]
-    x = int(viewport["x"] + stage["x"] * sx)
-    h = int(stage["h"] * sy)
-    y = int(viewport["y"] + (tree["height"] - stage["y"]) * sy) - h
-    w = int(stage["w"] * sx)
+    x, y, w, h = (int(stage[k]) for k in ("x", "y", "w", "h"))
     return frame[y:y + h, x:x + w], frame[0, 0]
 
 
