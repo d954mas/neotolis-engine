@@ -16,6 +16,7 @@
 #include "font/nt_font.h"
 #include "renderers/nt_text_renderer.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_test_arena.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "ui/nt_ui.h"
@@ -64,7 +65,7 @@ static const Clay_RenderCommand *find_first_text_cmd(const nt_ui_context_t *ctx)
 /* ---- Test 1: happy path ---- */
 static void test_label_emits_text_with_style_color(void) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { nt_ui_label(s_fx.ctx, NULL, "Hello", &s_style_body); }
     nt_ui_end(s_fx.ctx);
 
@@ -88,7 +89,7 @@ static void test_label_emits_text_with_style_color(void) {
  * continuation still runs Clay__CloseElement so the frame closes balanced. */
 static void test_label_null_style_asserts(void) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT(nt_ui_label(s_fx.ctx, NULL, "X", NULL)); }
     nt_ui_end(s_fx.ctx);
 }
@@ -101,7 +102,7 @@ static void test_label_out_of_range_font_asserts(void) {
         .color = NT_RGBA8(255, 255, 255, 255),
     };
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT(nt_ui_label(s_fx.ctx, NULL, "X", &bad)); }
     nt_ui_end(s_fx.ctx);
 }
@@ -114,7 +115,7 @@ static void test_label_unbound_font_asserts(void) {
         .color = NT_RGBA8(255, 255, 255, 255),
     };
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT(nt_ui_label(s_fx.ctx, NULL, "X", &bad)); }
     nt_ui_end(s_fx.ctx);
 }
@@ -127,7 +128,7 @@ static void test_label_zero_font_size_asserts(void) {
         .color = NT_RGBA8(255, 255, 255, 255),
     };
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT(nt_ui_label(s_fx.ctx, NULL, "X", &bad)); }
     nt_ui_end(s_fx.ctx);
 }
@@ -144,7 +145,7 @@ static void test_label_zero_init_wraps_words_left(void) {
         .color = NT_RGBA8(255, 255, 255, 255),
     };
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { nt_ui_label(s_fx.ctx, NULL, "ABC DEF", &s); }
     nt_ui_end(s_fx.ctx);
 
@@ -167,7 +168,7 @@ static void test_label_full_field_passthrough(void) {
         /* wrap_mode + align left zero-init (WORDS + LEFT). */
     };
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     /* Stub font's measure cb returns {0,0}; with non-zero letterSpacing the
      * resulting bbox is offscreen-culled. Disable culling to keep the TEXT cmd. */
     Clay_SetCullingEnabled(false);
@@ -194,7 +195,7 @@ static void test_label_per_call_override(void) {
     s.color = NT_RGBA8(32, 200, 64, 255);
 
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { nt_ui_label(s_fx.ctx, NULL, "Override", &s); }
     nt_ui_end(s_fx.ctx);
 
@@ -209,7 +210,7 @@ static void test_label_per_call_override(void) {
  * length=0 via the measure cb's early-return path. */
 static void test_label_empty_text_accepted(void) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { nt_ui_label(s_fx.ctx, NULL, "", &s_style_body); }
     nt_ui_end(s_fx.ctx);
     TEST_PASS();
@@ -221,7 +222,7 @@ static void test_label_empty_text_accepted(void) {
 static void test_label_element_data_passthrough(void) {
     int marker = 42;
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { nt_ui_label(s_fx.ctx, NT_UI_DATA_FULL(7, &marker), "Hi", &s_style_body); }
     nt_ui_end(s_fx.ctx);
 
@@ -237,7 +238,7 @@ static void test_label_element_data_passthrough(void) {
  * reused for a second label) must not corrupt the first label's emitted content. */
 static void test_label_scratch_copies_text(void) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     char buf[32];
     (void)strcpy(buf, "ALPHA");
     CLAY({.id = CLAY_ID("root")}) {
@@ -278,7 +279,7 @@ static void test_label_scratch_copies_text(void) {
 /* T7: nt_ui_label_sized overrides font_size from style. */
 static void test_label_sized_overrides_font_size(void) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { nt_ui_label_sized(s_fx.ctx, NULL, "Sized", &s_style_body, 28U); }
     nt_ui_end(s_fx.ctx);
 
@@ -306,7 +307,7 @@ static void test_label_decoration_reaches_the_renderer(void) {
         .shadow_color = 0xFF000000U,
     };
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     Clay_SetCullingEnabled(false);
     CLAY({.id = CLAY_ID("root")}) { nt_ui_label(s_fx.ctx, NULL, "Deco", &s); }
     nt_ui_end(s_fx.ctx);
@@ -368,7 +369,7 @@ static void test_label_decoration_applies_to_wrapped_lines(void) {
         .variant = NT_UI_LABEL_VARIANT_UNDERLINE | (NT_FONT_EMBOLDEN_ENABLED ? NT_UI_LABEL_VARIANT_BOLD : 0U),
     };
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     Clay_SetCullingEnabled(false);
     CLAY({.id = CLAY_ID("root")}) { nt_ui_label(s_fx.ctx, NULL, "AAA\nBBB", &s); }
     nt_ui_end(s_fx.ctx);
@@ -407,7 +408,7 @@ static void test_label_decoration_preserves_element_data(void) {
         .variant = NT_UI_LABEL_VARIANT_UNDERLINE | (NT_FONT_EMBOLDEN_ENABLED ? NT_UI_LABEL_VARIANT_BOLD : 0U),
     };
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     Clay_SetCullingEnabled(false);
     CLAY({.id = CLAY_ID("root")}) { nt_ui_label(s_fx.ctx, NT_UI_DATA_FULL(5, &marker), "Deco+data", &s); }
     nt_ui_end(s_fx.ctx);
@@ -426,7 +427,7 @@ static void test_label_decoration_preserves_element_data(void) {
 static void test_label_plain_no_decoration(void) {
     nt_ui_set_font(s_fx.ctx, 0U, ui_walker_fixture_make_real_font(&s_fx));
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     Clay_SetCullingEnabled(false);
     CLAY({.id = CLAY_ID("root")}) { nt_ui_label(s_fx.ctx, NULL, "Plain", &s_style_body); }
     nt_ui_end(s_fx.ctx);

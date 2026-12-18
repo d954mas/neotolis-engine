@@ -21,6 +21,7 @@
 #include "renderers/nt_sprite_renderer.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_sprite_test_emit.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_fx_frame.h"
 #include "test_helpers/ui_test_arena.h"
 #include "test_helpers/ui_walker_fixture.h"
@@ -105,7 +106,7 @@ static const Clay_ElementDeclaration s_row_decl = {
 
 static bool tg_frame(const nt_pointer_t *p, bool *value, bool enabled) {
     bool changed = false;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = p, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = TG_X, .y = TG_Y}}}) {
         changed = nt_ui_toggle(s_fx.ctx, NULL, 0, nt_ui_id("tg"), "Mute", value, &s_style, &s_row_decl, enabled);
     }
@@ -117,7 +118,7 @@ static bool tg_frame(const nt_pointer_t *p, bool *value, bool enabled) {
  * (the thumb is the last child of the box). Walk is needed to dispatch sprites. */
 static float thumb_emit_x(bool value) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = TG_X, .y = TG_Y}}}) {
         (void)nt_ui_toggle(s_fx.ctx, NULL, 0, nt_ui_id("tgx"), NULL, &value, &s_style, &s_row_decl, true);
     }
@@ -189,7 +190,7 @@ static void test_thumb_off_position_symmetric(void) {
 static void test_thumb_visible_at_off(void) {
     bool value = false; /* OFF */
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { (void)nt_ui_toggle(s_fx.ctx, NULL, 0, nt_ui_id("tg_off"), NULL, &value, &s_style, &s_row_decl, true); }
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(0U, count_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_TEXT));
@@ -224,7 +225,7 @@ static void test_assert_thumb_travel_negative(void) {
     nt_ui_checkbox_style_t bad = s_style;
     bad.overlay_w = bad.box_w; /* overlay_w + 2*thumb_pad > box_w */
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT((void)nt_ui_toggle(s_fx.ctx, NULL, 0, nt_ui_id("tg"), "x", &value, &bad, &s_row_decl, true)); }
     nt_ui_end(s_fx.ctx);
 }
@@ -235,7 +236,7 @@ static void test_assert_thumb_pad_negative(void) {
     nt_ui_checkbox_style_t bad = s_style;
     bad.thumb_pad = -1.0F;
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT((void)nt_ui_toggle(s_fx.ctx, NULL, 0, nt_ui_id("tg"), "x", &value, &bad, &s_row_decl, true)); }
     nt_ui_end(s_fx.ctx);
 }

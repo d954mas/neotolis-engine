@@ -460,7 +460,7 @@ typedef struct {
 typedef struct {
     uint8_t level;       /* 0 = base level */
     uint16_t layer;      /* array layer; 0 for a 2D texture */
-    uint16_t x, y, w, h; /* in that level's texels, inside max(1, size >> level) */
+    uint16_t x, y, w, h; /* in that level's texels, inside max(1, size >> level); y counts rows from row 0, the bottom in GL order */
 } nt_texture_rect_t;
 
 typedef struct {

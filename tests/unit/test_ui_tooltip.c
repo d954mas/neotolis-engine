@@ -18,6 +18,7 @@
 #include "clay.h"
 #include "sprite_comp/nt_sprite_comp.h" /* NT_SPRITE_FLAG_FLIP_Y */
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_fx_frame.h"
 #include "test_helpers/ui_test_arena.h"
 #include "test_helpers/ui_walker_fixture.h"
@@ -63,8 +64,7 @@ static nt_ui_tooltip_style_t test_style(void) {
 /* One full frame: declare the INTERACTIVE target (nt_ui_step registers it for arbitration +
  * bakes its bbox) + declare the tooltip after it; returns whether the tooltip panel was declared. */
 static bool tooltip_frame_at(const nt_pointer_t *p, nt_ui_tooltip_style_t *st, bool at_bottom) {
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.layout_w = VIEW_W, .layout_h = VIEW_H, .dt = DT, .pointers = p, .pointer_count = 1, .viewport = {0, 0, (int32_t)VIEW_W, (int32_t)VIEW_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(VIEW_W, VIEW_H, .dt = DT, .pointers = p, .pointer_count = 1));
     if (at_bottom) {
         /* Float the target near the bottom border (mirrors the dropdown edge-flip fixture). */
         CLAY({.floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 0.0F, .y = TGT_BOTTOM_Y}}}) {
@@ -125,8 +125,7 @@ static void test_tooltip_delayed_reveal(void) {
  *      container blocks the pointer itself. ---- */
 #define TGT_CHILD_ID 0x7A1D02U
 static bool container_tooltip_frame(const nt_pointer_t *p, nt_ui_tooltip_style_t *st, bool block) {
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.layout_w = VIEW_W, .layout_h = VIEW_H, .dt = DT, .pointers = p, .pointer_count = 1, .viewport = {0, 0, (int32_t)VIEW_W, (int32_t)VIEW_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(VIEW_W, VIEW_H, .dt = DT, .pointers = p, .pointer_count = 1));
     CLAY({.id = (Clay_ElementId){.id = TGT_ID}, .layout = {.sizing = {CLAY_SIZING_FIXED(TGT_W), CLAY_SIZING_FIXED(TGT_H)}}}) {
         if (block) {
             nt_ui_block_pointer(s_fx.ctx, TGT_ID, NULL);
@@ -203,8 +202,7 @@ static void test_tooltip_declares_no_catcher(void) {
  *      mutating nt_ui_step on the SAME target id sees an unperturbed capture machine. A press on
  *      the target still produces pressed_now/clicked exactly as if the tooltip were not present. ---- */
 static nt_ui_interaction_t target_frame_with_tooltip(const nt_pointer_t *p, nt_ui_tooltip_style_t *st) {
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.layout_w = VIEW_W, .layout_h = VIEW_H, .dt = DT, .pointers = p, .pointer_count = 1, .viewport = {0, 0, (int32_t)VIEW_W, (int32_t)VIEW_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(VIEW_W, VIEW_H, .dt = DT, .pointers = p, .pointer_count = 1));
     nt_ui_interaction_t in;
     CLAY({.id = (Clay_ElementId){.id = TGT_ID}, .layout = {.sizing = {CLAY_SIZING_FIXED(TGT_W), CLAY_SIZING_FIXED(TGT_H)}}}) {
         in = nt_ui_step(s_fx.ctx, TGT_ID, NULL); /* the game's single mutating step */

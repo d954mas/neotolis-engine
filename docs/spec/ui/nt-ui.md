@@ -966,20 +966,22 @@ button/checkbox style structs — take this single ref rather than separate
 
 ## Device rect
 
-`nt_ui_frame_desc_t.viewport` is the one device rect of a frame: surface pixels of the
-pass the walk draws into, top-left origin, y down, as `nt_gfx_set_viewport` takes it. The
-layout (`layout_w` × `layout_h`) maps onto it per axis. `nt_ui_begin` converts device
-pointers through it, `nt_ui_walk(ctx)` sets it as the gfx viewport and clips inside it,
-and `nt_ui_layout_to_screen` gives positions in it. A zero size asserts: a game skips the
-UI frame while its framebuffer is empty. `nt_ui_compute_scale(desc, fb_w, fb_h)` fills
-`nt_ui_scale_t {logical_w, logical_h, viewport}` for the four scale modes: the size is
-rounded to whole pixels (at least 1) before the rect is centred, so CROP gets an exact
-size and a negative origin.
+`nt_ui_frame_desc_t.view` (`nt_ui_view_t {layout_w, layout_h, viewport}`) is a frame's
+layout and its one device rect: surface pixels of the pass the walk draws into, top-left
+origin, y down, as `nt_gfx_set_viewport` takes it. The layout maps onto the rect per axis.
+`nt_ui_begin` converts device pointers through it, `nt_ui_walk(ctx)` sets it as the gfx
+viewport, clips inside it and leaves the pass viewport there, and `nt_ui_layout_to_screen`
+gives positions in it. A zero size asserts: a game skips the UI frame while its
+framebuffer is empty. `nt_ui_compute_scale(desc, fb_w, fb_h)` returns the view for the
+four scale modes: the size is rounded to whole pixels (at least 1) before the rect is
+centred, so CROP gets an exact size and a negative origin.
 
 A clip converts each layout edge to a pixel edge once, `vp_pos + ceil(edge × vp_size /
-layout_size − 0.5)`: the pixel-center rule the rasterizer uses, so a clip keeps exactly
-the pixels a fill of its box covers and an empty clip stays empty. Nested clips intersect
-in layout space before that conversion.
+layout_size − 0.5)`: the pixel-center rule, so a clip keeps the pixels a fill of its box
+covers and an empty clip stays empty. At an edge exactly on a pixel center the GPU's tie
+rule decides the fill, so the two may differ by one row there. Nested clips intersect in
+layout space before that conversion. `nt_ui_layout_rect_to_screen` gives the same pixels
+for any layout rect, so game drawing inside a UI cell lines up with the cell's clip.
 
 ## Scissor limitation
 
@@ -1006,4 +1008,4 @@ matrix.
 
 The text shader pads each glyph by half a screen pixel, sized from
 `Globals.resolution`. For a walk it must be the `w` and `h` of the frame's viewport
-(`nt_ui_scale_t.viewport`), the rect the walk sets, not the framebuffer.
+(`nt_ui_view_t.viewport`), the rect the walk sets, not the framebuffer.

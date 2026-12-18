@@ -68,7 +68,6 @@
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_input.h"
 #include "ui/nt_ui_label.h"
-#include "ui/nt_ui_scale.h"
 #include "ui/nt_ui_scroll.h"
 #include "ui/nt_ui_vlist.h"
 #include "window/nt_window.h"
@@ -3276,7 +3275,6 @@ static void frame(void) {
         rebuild_rows(); /* keys move over the rows the last frame's clicks left */
     }
     s.fb_w = fb_w;
-    const nt_ui_viewport_t viewport = {0, 0, (int32_t)fb_w, (int32_t)fb_h}; /* the layout is the framebuffer */
     mat4 proj;
     mat4 view;
     nt_ui_make_screen_view_proj(fb_w, fb_h, (float *)proj);
@@ -3294,7 +3292,7 @@ static void frame(void) {
 
     const nt_material_info_t *sprite = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *txt = nt_material_get_info(s_text_material);
-    /* The 1600x900 stand-in keeps the monkey and the layout going; a minimized window skips the UI frame. */
+    /* The 1600x900 stand-in keeps the monkey's input finite; a minimized window skips the UI frame. */
     const bool can_render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_bound_atlas && s_bound_font && nt_gfx_program_ready(sprite->program) && nt_gfx_program_ready(txt->program);
     /* The wheel over the tracks (last frame's layout) belongs to the frame axis: the UI gets the pointer without it. */
     nt_pointer_t pointer = *frame_pointer();
@@ -3307,7 +3305,11 @@ static void frame(void) {
         pointer.wheel_dy = 0.0F;
     }
     if (can_render) {
-        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.layout_w = fb_w, .layout_h = fb_h, .dt = g_nt_app.dt, .pointers = &pointer, .pointer_count = 1, .viewport = viewport, .px_per_dp = g_nt_window.dpr});
+        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.view = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
+                                                 /* the layout is the framebuffer */ .dt = g_nt_app.dt,
+                                                 .pointers = &pointer,
+                                                 .pointer_count = 1,
+                                                 .px_per_dp = g_nt_window.dpr});
         ui_keys();
         declare_ui();
         nt_ui_end(s_ctx);

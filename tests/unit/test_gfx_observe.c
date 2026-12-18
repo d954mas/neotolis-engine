@@ -903,7 +903,7 @@ static void test_capture_shows_cache_for_equal_binds_and_merged_draws(void) {
 
 /* The scissor rect does not carry into the next frame's pass: the same rect records again, top-left as
  * the API took it. A block bind always records; its BEGIN carries the resolved range. */
-static void test_capture_initial_state_holds_carried_over_bindings(void) {
+static void test_capture_scissor_rerecords_each_pass(void) {
     const uint8_t block[128] = {0};
     const nt_buffer_t ubo = nt_gfx_frame_buffer(NT_GFX_FRAME_UNIFORM);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
@@ -1528,7 +1528,7 @@ int main(void) {
     RUN_TEST(test_creator_op_records_carry_their_handle_and_result);
     RUN_TEST(test_accepted_counters_match_recorded_results);
     RUN_TEST(test_capture_defines_inherited_resources_without_scissor_state);
-    RUN_TEST(test_capture_initial_state_holds_carried_over_bindings);
+    RUN_TEST(test_capture_scissor_rerecords_each_pass);
     RUN_TEST(test_capture_defines_reused_slots_and_husks_without_backend);
     RUN_TEST(test_capture_shows_cache_for_equal_binds_and_merged_draws);
     RUN_TEST(test_depth_only_render_target_definition_has_no_color_fields);

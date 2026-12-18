@@ -76,7 +76,7 @@ static nt_ui_context_t *resolve_ctx(const cJSON *params, nt_devapi_error *err) {
 // #region ui reads
 /* Declares the one ui.* contract (Y-up, origin bottom-left) that both the read and the write speak.
    width/height are the ctx LAYOUT dims (the same space bounds + the resolve_target flip use), NOT raw
-   g_nt_window.fb_* — those differ under nt_ui_scale. viewport block emitted for 2D only. */
+   g_nt_window.fb_* — those differ under a scaled view. viewport block emitted for 2D only. */
 static void add_meta(cJSON *result, const nt_ui_context_t *ctx) {
     float lw = 0.0F;
     float lh = 0.0F;

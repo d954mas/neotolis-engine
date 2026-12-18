@@ -338,7 +338,18 @@ static void test_scissor_fractional_scale_keeps_covered_pixels(void) {
     TEST_ASSERT_EQUAL_INT(25, rect[3]);
 }
 
-/* An empty intersection (r < l) stays empty: the one clamp at the gfx call decides, not the intersection. */
+/* An edge on a pixel center: the pixel starts the clip on the left/top and ends it on the right/bottom
+ * (half-open coverage), where rounding half up would shift the rect by one. */
+static void test_scissor_edge_on_pixel_center(void) {
+    int rect[4];
+    walk_scaled_clip(800.0F, 600.0F, (nt_ui_viewport_t){0, 0, 800, 600}, (Clay_BoundingBox){.x = 10.5F, .y = 20.5F, .width = 20.0F, .height = 30.0F}, true, true, rect);
+    TEST_ASSERT_EQUAL_INT(10, rect[0]);
+    TEST_ASSERT_EQUAL_INT(20, rect[1]);
+    TEST_ASSERT_EQUAL_INT(20, rect[2]);
+    TEST_ASSERT_EQUAL_INT(30, rect[3]);
+}
+
+/* Disjoint nested clips at a fractional scale give an empty scissor. */
 static void test_scissor_empty_intersection_at_fractional_scale(void) {
     s_test_cmds[0].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START;
     s_test_cmds[0].boundingBox = (Clay_BoundingBox){.x = 10.3F, .y = 10.0F, .width = 20.0F, .height = 20.0F};
@@ -408,7 +419,7 @@ static void test_sub_rect_viewport_draws_and_clips_inside_it(void) {
 /* A walk into a render target flips against the target's height, not the window's. */
 static void test_walk_into_render_target_flips_against_its_height(void) {
     inject_full_layout_clip();
-    const nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 640, .height = 300, .format = NT_TEXTURE_FORMAT_RGBA8});
+    const nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 640, .height = 320, .format = NT_TEXTURE_FORMAT_RGBA8});
     const nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, target.id);
     nt_gfx_end_pass();
@@ -416,8 +427,8 @@ static void test_walk_into_render_target_flips_against_its_height(void) {
     s_fx.ctx->viewport = (nt_ui_viewport_t){0, 20, 640, 240};
     nt_ui_walk(s_fx.ctx);
     ui_walker_fixture_end_frame(&s_fx);
-    TEST_ASSERT_EQUAL_INT(300 - 20 - 240, nt_gfx_fake_last_viewport_rect()[1]);
-    TEST_ASSERT_EQUAL_INT(300 - 20 - 240, nt_gfx_fake_last_scissor_rect()[1]);
+    TEST_ASSERT_EQUAL_INT(320 - 20 - 240, nt_gfx_fake_last_viewport_rect()[1]);
+    TEST_ASSERT_EQUAL_INT(320 - 20 - 240, nt_gfx_fake_last_scissor_rect()[1]);
 }
 
 /* CROP: an exact size and a negative odd origin reach gfx as they are; the GL rect leaves the window too. */
@@ -462,9 +473,7 @@ static void test_scissor_depth_at_cap_ok(void) {
     for (int32_t i = cap; i < total; ++i) {
         cmds[i].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_END;
     }
-    s_fx.ctx->frozen_cmds.internalArray = cmds;
-    s_fx.ctx->frozen_cmds.length = total;
-    s_fx.ctx->frozen_cmds.capacity = total;
+    ui_walker_fixture_inject_cmds(&s_fx, cmds, total, total);
 
     nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
@@ -487,6 +496,7 @@ int main(void) {
     RUN_TEST(test_scissor_empty_floating_marker_culls);
     RUN_TEST(test_scissor_empty_clip_has_zero_extent);
     RUN_TEST(test_scissor_fractional_scale_keeps_covered_pixels);
+    RUN_TEST(test_scissor_edge_on_pixel_center);
     RUN_TEST(test_scissor_empty_intersection_at_fractional_scale);
     RUN_TEST(test_scissor_sub_pixel_clip_is_empty);
     RUN_TEST(test_sub_rect_viewport_draws_and_clips_inside_it);

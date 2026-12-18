@@ -12,6 +12,7 @@
 
 #include "clay.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_menu_tree.h"
 #include "test_helpers/ui_scenario.h"
 #include "test_helpers/ui_test_arena.h"
@@ -1686,27 +1687,14 @@ static void two_ctx_menu_frame(nt_ui_context_t *front, float x, float y, int pre
     p.buttons[NT_BUTTON_LEFT] = (nt_button_state_t){.is_down = s.down[NT_BUTTON_LEFT], .is_pressed = press == NT_BUTTON_LEFT, .is_released = release == NT_BUTTON_LEFT};
     nt_input_poll();
     nt_arena_reset(&g_nt_mem_scratch);
-    nt_ui_begin(front, &(nt_ui_frame_desc_t){.layout_w = UI_FX_VIEW_W,
-                                             .layout_h = UI_FX_VIEW_H,
-                                             .dt = UI_FX_DT,
-                                             .pointers = &p,
-                                             .pointer_count = 1U,
-                                             .viewport = {0, 0, (int32_t)UI_FX_VIEW_W, (int32_t)UI_FX_VIEW_H},
-                                             .px_per_dp = 1.0F});
+    nt_ui_begin(front, UI_FX_DESC(UI_FX_VIEW_W, UI_FX_VIEW_H, .dt = UI_FX_DT, .pointers = &p, .pointer_count = 1U));
     CLAY({.id = (Clay_ElementId){.id = nt_ui_fmix_id(FRONT_BTN, 1U)}, .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 100.0F, .y = 60.0F}}}) {
         CLAY({.id = (Clay_ElementId){.id = FRONT_BTN}, .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(140)}}}) {}
         log_click(FRONT_BTN, nt_ui_step(front, FRONT_BTN, NULL).clicked);
     }
     nt_ui_end(front);
     const float occlusion[1] = {nt_ui_wants_pointer(front, 0U) ? 0.0F : INFINITY};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = UI_FX_VIEW_W,
-                                                .layout_h = UI_FX_VIEW_H,
-                                                .dt = UI_FX_DT,
-                                                .pointers = &p,
-                                                .pointer_count = 1U,
-                                                .occlusion = occlusion,
-                                                .viewport = {0, 0, (int32_t)UI_FX_VIEW_W, (int32_t)UI_FX_VIEW_H},
-                                                .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(UI_FX_VIEW_W, UI_FX_VIEW_H, .dt = UI_FX_DT, .pointers = &p, .pointer_count = 1U, .occlusion = occlusion));
     menu_tree();
     nt_ui_end(s_fx.ctx);
 }

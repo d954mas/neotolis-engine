@@ -611,9 +611,6 @@ static void row_text(const fi_frame_t *frame, uint32_t record, const char *only,
     } else if ((e->operation == NT_GFX_OP_SCISSOR_ENABLE || e->operation == NT_GFX_OP_GPU_TIMING) && !e->data.toggle.on) {
         appendf(buf, size, at, " off");
     }
-    if (e->kind == NT_GFX_EVENT_INITIAL && e->result == NT_GFX_RESULT_UNKNOWN) {
-        appendf(buf, size, at, " unknown");
-    }
 }
 
 const char *fi_result_word(const nt_gfx_event_t *e) {

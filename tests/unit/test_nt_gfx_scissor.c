@@ -131,8 +131,6 @@ static void test_scissor_rect_does_not_carry_into_next_pass(void) {
     NT_TEST_EXPECT_ASSERT(nt_gfx_set_scissor_enabled(true));
 }
 
-static void test_enable_without_rect_asserts(void) { NT_TEST_EXPECT_ASSERT(nt_gfx_set_scissor_enabled(true)); }
-
 /* On a lost context gfx skips the rect, so enable cannot demand it. */
 static void test_lost_context_enable_without_rect_does_not_assert(void) {
     nt_gfx_end_pass();
@@ -158,7 +156,6 @@ int main(void) {
     RUN_TEST(test_window_pass_flips_against_window_height);
     RUN_TEST(test_render_target_pass_flips_against_its_height);
     RUN_TEST(test_scissor_rect_does_not_carry_into_next_pass);
-    RUN_TEST(test_enable_without_rect_asserts);
     RUN_TEST(test_lost_context_enable_without_rect_does_not_assert);
     return UNITY_END();
 }

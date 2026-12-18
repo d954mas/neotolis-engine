@@ -44,8 +44,6 @@ set(NT_UI_SOURCES
     nt_ui_clay_impl.h
     nt_ui_label.c
     nt_ui_label.h
-    nt_ui_scale.c
-    nt_ui_scale.h
     nt_ui_fit.c
     nt_ui_fit.h
     nt_ui_image.c

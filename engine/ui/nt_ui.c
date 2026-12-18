@@ -364,18 +364,18 @@ bool nt_ui_context_has_frame(const nt_ui_context_t *ctx) {
 
 // #region viewport
 /* Single device<->layout math path: the converters and nt_ui_begin's pointer conversion route here.
- * device->layout: layout = (device - vp.offset) * (logical_dim / vp.size); the inverse for the other
+ * device->layout: layout = (device - vp.offset) * (layout_dim / vp.size); the inverse for the other
  * direction. Pixel edges map to edges: device x = vp.x is layout 0, x = vp.x + vp.w is layout_w. */
-static void nt_ui_screen_to_layout_vp(const nt_ui_viewport_t *vp, float logical_w, float logical_h, const float screen[2], float out_layout[2]) {
+static void nt_ui_screen_to_layout_vp(const nt_ui_viewport_t *vp, float layout_w, float layout_h, const float screen[2], float out_layout[2]) {
     NT_ASSERT(vp->w > 0 && vp->h > 0 && "nt_ui_screen_to_layout_vp: viewport size must be > 0 (a begun ctx)");
-    out_layout[0] = (screen[0] - (float)vp->x) * (logical_w / (float)vp->w);
-    out_layout[1] = (screen[1] - (float)vp->y) * (logical_h / (float)vp->h);
+    out_layout[0] = (screen[0] - (float)vp->x) * (layout_w / (float)vp->w);
+    out_layout[1] = (screen[1] - (float)vp->y) * (layout_h / (float)vp->h);
 }
 
-static void nt_ui_layout_to_screen_vp(const nt_ui_viewport_t *vp, float logical_w, float logical_h, const float layout[2], float out_screen[2]) {
-    NT_ASSERT(logical_w > 0.0F && logical_h > 0.0F && "nt_ui_layout_to_screen_vp: logical dims must be > 0");
-    out_screen[0] = (float)vp->x + (layout[0] * (float)vp->w / logical_w);
-    out_screen[1] = (float)vp->y + (layout[1] * (float)vp->h / logical_h);
+static void nt_ui_layout_to_screen_vp(const nt_ui_viewport_t *vp, float layout_w, float layout_h, const float layout[2], float out_screen[2]) {
+    NT_ASSERT(layout_w > 0.0F && layout_h > 0.0F && "nt_ui_layout_to_screen_vp: layout dims must be > 0");
+    out_screen[0] = (float)vp->x + (layout[0] * (float)vp->w / layout_w);
+    out_screen[1] = (float)vp->y + (layout[1] * (float)vp->h / layout_h);
 }
 
 void nt_ui_screen_to_layout(const nt_ui_context_t *ctx, const float screen[2], float out_layout[2]) {
@@ -388,6 +388,71 @@ void nt_ui_layout_to_screen(const nt_ui_context_t *ctx, const float layout[2], f
     NT_ASSERT(ctx != NULL && "nt_ui_layout_to_screen: ctx must be non-NULL");
     NT_ASSERT(layout != NULL && out_screen != NULL && "nt_ui_layout_to_screen: vec args must be non-NULL");
     nt_ui_layout_to_screen_vp(&ctx->viewport, ctx->begin_w, ctx->begin_h, layout, out_screen);
+}
+
+/* A layout edge to a device pixel edge by the pixel-center rule: a fill of the same rect covers these
+ * pixels (up to the GPU's tie rule at exact half pixels), and float noise on a whole edge adds none. */
+static int pixel_edge(float layout_edge, float layout_size, int32_t vp_pos, int32_t vp_size) { return (int)vp_pos + (int)ceilf((layout_edge * (float)vp_size / layout_size) - 0.5F); }
+
+nt_ui_viewport_t nt_ui_layout_rect_to_screen(const nt_ui_context_t *ctx, float l, float t, float r, float b) {
+    NT_ASSERT(ctx != NULL && ctx->begin_w > 0.0F && "nt_ui_layout_rect_to_screen: needs a begun ctx");
+    const nt_ui_viewport_t *vp = &ctx->viewport;
+    const int x = pixel_edge(l, ctx->begin_w, vp->x, vp->w);
+    const int y = pixel_edge(t, ctx->begin_h, vp->y, vp->h);
+    const int right = pixel_edge(r, ctx->begin_w, vp->x, vp->w);
+    const int bottom = pixel_edge(b, ctx->begin_h, vp->y, vp->h);
+    return (nt_ui_viewport_t){x, y, right > x ? right - x : 0, bottom > y ? bottom - y : 0};
+}
+// #endregion
+
+// #region scale
+/* One axis of a fitted rect: size rounded first, then centred (floor keeps a negative CROP margin exact). */
+static void fit_axis(float ref, float scale, int32_t fb, int32_t *out_pos, int32_t *out_size) {
+    const int32_t size = (int32_t)fmaxf(1.0F, roundf(ref * scale));
+    *out_size = size;
+    *out_pos = (int32_t)floorf((float)(fb - size) * 0.5F);
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
+nt_ui_view_t nt_ui_compute_scale(const nt_ui_scale_desc_t *desc, int32_t fb_w, int32_t fb_h) {
+    NT_ASSERT(desc != NULL && "nt_ui_compute_scale: desc must be non-NULL");
+    NT_ASSERT(desc->ref_w > 0.0F && desc->ref_h > 0.0F && "nt_ui_compute_scale: desc ref dims must be positive");
+    NT_ASSERT(fb_w > 0 && fb_h > 0 && "nt_ui_compute_scale: skip the UI frame on an empty framebuffer");
+
+    const float sx = (float)fb_w / desc->ref_w;
+    const float sy = (float)fb_h / desc->ref_h;
+    nt_ui_view_t out = {.layout_w = desc->ref_w, .layout_h = desc->ref_h, .viewport = {0, 0, fb_w, fb_h}};
+    switch (desc->mode) {
+    case NT_UI_SCALE_STRETCH:
+        return out;
+    case NT_UI_SCALE_LETTERBOX:
+    case NT_UI_SCALE_CROP: {
+        const float s = desc->mode == NT_UI_SCALE_LETTERBOX ? fminf(sx, sy) : fmaxf(sx, sy);
+        fit_axis(desc->ref_w, s, fb_w, &out.viewport.x, &out.viewport.w);
+        fit_axis(desc->ref_h, s, fb_h, &out.viewport.y, &out.viewport.h);
+        return out;
+    }
+    case NT_UI_SCALE_EXPAND: {
+        const float s = fminf(sx, sy);
+        out.layout_w = (float)fb_w / s; /* >= ref_w */
+        out.layout_h = (float)fb_h / s;
+        return out;
+    }
+    }
+    NT_ASSERT(false && "nt_ui_compute_scale: unknown mode");
+    return out;
+}
+
+void nt_ui_make_screen_view_proj(float layout_w, float layout_h, float out_view_proj[16]) {
+    NT_ASSERT(out_view_proj != NULL && "nt_ui_make_screen_view_proj: out_view_proj must be non-NULL");
+    NT_ASSERT(layout_w > 0.0F && layout_h > 0.0F && "nt_ui_make_screen_view_proj: layout dims must be positive");
+    memset(out_view_proj, 0, sizeof(float) * 16U);
+    out_view_proj[0] = 2.0F / layout_w;
+    out_view_proj[5] = 2.0F / layout_h;
+    out_view_proj[10] = -1.0F;
+    out_view_proj[12] = -1.0F;
+    out_view_proj[13] = -1.0F;
+    out_view_proj[15] = 1.0F;
 }
 // #endregion
 
@@ -438,8 +503,8 @@ bool nt_ui_internal_owned_by_top(nt_ui_context_t *ctx, uint32_t id) {
 void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     // #region frame
     NT_ASSERT(ctx != NULL && frame != NULL && "nt_ui_begin: ctx and frame must be non-NULL");
-    const float layout_w = frame->layout_w;
-    const float layout_h = frame->layout_h;
+    const float layout_w = frame->view.layout_w;
+    const float layout_h = frame->view.layout_h;
     const float dt = frame->dt;
     const nt_pointer_t *pointers = frame->pointers;
     const uint32_t count = frame->pointer_count;
@@ -457,8 +522,8 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     NT_ASSERT(g_nt_ui_inframe_ctx == NULL && "nt_ui_begin: another ctx is mid-frame");
     NT_ASSERT(!ctx->in_frame && "nt_ui_begin: ctx already in_frame");
 
-    /* No identity default: a defaulted rect or DPR hides a wrong mapping (HiDPI gestures at half size). */
-    const nt_ui_viewport_t vp = frame->viewport;
+    /* Required: a guessed rect or DPR maps input wrong (HiDPI gestures at half size). */
+    const nt_ui_viewport_t vp = frame->view.viewport;
     NT_ASSERT(vp.w > 0 && vp.h > 0 && "nt_ui_begin: viewport is required (nt_ui_compute_scale), w and h > 0");
     NT_ASSERT(isfinite(frame->px_per_dp) && frame->px_per_dp > 0.0F && "nt_ui_begin: px_per_dp is required: finite and > 0 (the window DPR)");
 
@@ -1539,17 +1604,9 @@ typedef struct {
     scissor_rect_t rect;
 } clip_cache_entry_t;
 
-/* A layout edge to a device pixel edge by the rasterizer's pixel-center rule: the clip keeps exactly
- * the pixels a fill of the same rect covers, and float noise on a whole edge cannot add a pixel. */
-static int pixel_edge(float layout_edge, float layout_size, int32_t vp_pos, int32_t vp_size) { return (int)vp_pos + (int)ceilf((layout_edge * (float)vp_size / layout_size) - 0.5F); }
-
 void nt_ui_internal_set_scissor_layout(const nt_ui_context_t *ctx, float l, float t, float r, float b) {
-    const nt_ui_viewport_t *vp = &ctx->viewport;
-    const int x = pixel_edge(l, ctx->begin_w, vp->x, vp->w);
-    const int y = pixel_edge(t, ctx->begin_h, vp->y, vp->h);
-    const int right = pixel_edge(r, ctx->begin_w, vp->x, vp->w);
-    const int bottom = pixel_edge(b, ctx->begin_h, vp->y, vp->h);
-    nt_gfx_set_scissor(x, y, right > x ? right - x : 0, bottom > y ? bottom - y : 0);
+    const nt_ui_viewport_t px = nt_ui_layout_rect_to_screen(ctx, l, t, r, b);
+    nt_gfx_set_scissor(px.x, px.y, px.w, px.h);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -1586,7 +1643,7 @@ static void scissor_push(const nt_ui_context_t *ctx, const Clay_RenderCommand *c
     }
 
     /* Intersect with parent so inner widgets cannot escape outer clip; an empty result (r < l) stays
-     * empty through deeper intersections and is clamped once in nt_ui_internal_set_scissor_layout. */
+     * empty through deeper intersections and is clamped once in nt_ui_layout_rect_to_screen. */
     if (*depth > 0) {
         const scissor_rect_t p = stack[*depth - 1];
         rect.l = fmaxf(rect.l, p.l);

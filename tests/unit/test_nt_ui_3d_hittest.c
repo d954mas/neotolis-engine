@@ -16,6 +16,7 @@
 #include "input/nt_input.h"
 #include "math/nt_math.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_test_arena.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "ui/nt_ui.h"
@@ -76,8 +77,7 @@ static void declare_bbox_3d(void) {
     make_ortho_clay_y_down(vp);
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){
-                    .layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("hit3d"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}},
@@ -95,14 +95,7 @@ static nt_ui_interaction_t step_bbox_3d(float px, float py, float occlusion) {
     mouse.y = py;
     mouse.active = true;
     const float cutoff[1] = {occlusion};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W,
-                                                .layout_h = SCREEN_H,
-                                                .pointers = &mouse,
-                                                .pointer_count = 1,
-                                                .view_proj = vp,
-                                                .occlusion = (occlusion >= 0.0F) ? cutoff : NULL,
-                                                .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H},
-                                                .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .occlusion = (occlusion >= 0.0F) ? cutoff : NULL));
     CLAY({.id = CLAY_ID("hit3d"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}) {}
     nt_ui_interaction_t in = nt_ui_step(s_fx.ctx, nt_ui_id("hit3d"), NULL);
     nt_ui_end(s_fx.ctx);
@@ -141,8 +134,7 @@ static void test_view_proj_set_caches_inverse(void) {
     /* Frame 2: probe. */
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){
-                    .layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     const uint32_t id = nt_ui_id("hit3d");
     /* For ortho Y-up view, Clay (BBOX_X, BBOX_Y) maps to GL (BBOX_X, SCREEN_H - BBOX_Y). The widget's
      * world position lives in Clay-layout space (no extra transform attached → identity baked).
@@ -162,8 +154,7 @@ static void test_raycast_hit_accept_and_reject(void) {
 
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){
-                    .layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     const uint32_t id = nt_ui_id("hit3d");
     const float center_x = BBOX_X + (BBOX_W * 0.5F);
     const float center_y = BBOX_Y + (BBOX_H * 0.5F);
@@ -177,8 +168,7 @@ static void test_raycast_hit_accept_and_reject(void) {
 /* ---- Test 3b: a 3D ctx frame needs a view_proj; a 2D ctx frame takes none. ---- */
 static void begin_3d_without_view_proj(void) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
 }
 
 static void test_hit_test_asserts_when_view_proj_not_set(void) { NT_TEST_EXPECT_ASSERT(begin_3d_without_view_proj()); }
@@ -188,8 +178,7 @@ static void begin_2d_with_view_proj(void) {
     make_ortho_clay_y_down(vp);
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){
-                    .layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
 }
 
 static void test_set_view_proj_asserts_on_2d_ctx(void) {
@@ -217,15 +206,13 @@ static void test_raycast_hit_perspective(void) {
     /* Widget at Clay layout-space (0, 0, 100x100) with no transform → world position at (0, 0). */
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){
-                    .layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("persp"), .layout = {.sizing = {CLAY_SIZING_FIXED(100.0F), CLAY_SIZING_FIXED(100.0F)}}, .userData = NULL}) {}
     nt_ui_end(s_fx.ctx);
 
     /* Frame 2 probe. Widget at world (0, 0) → projects to screen center (400, 300). */
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){
-                    .layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     const uint32_t id = nt_ui_id("persp");
     const bool h_center = nt_ui_test_hit(s_fx.ctx, id, SCREEN_W * 0.5F, SCREEN_H * 0.5F);
     const bool h_corner = nt_ui_test_hit(s_fx.ctx, id, 10.0F, 10.0F);
@@ -242,14 +229,7 @@ static nt_ui_interaction_t list_row_frame_3d(const nt_pointer_t *p) {
     make_ortho_clay_y_down(vp);
     const nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
     nt_ui_interaction_t row = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W,
-                                                .layout_h = SCREEN_H,
-                                                .dt = 1.0F / 60.0F,
-                                                .pointers = p,
-                                                .pointer_count = 1,
-                                                .view_proj = vp,
-                                                .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H},
-                                                .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .view_proj = vp));
     s_hot3d = nt_ui_pointer_hot(s_fx.ctx, 0U);
     CLAY({.id = CLAY_ID("list3d_root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}}) {
         nt_ui_scroll_begin(s_fx.ctx, NULL, LIST3D_ID, &style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(200)}}});
@@ -290,14 +270,7 @@ static void test_coplanar_row_beats_its_scroll_surface(void) {
 static void card_child_frame_3d(const nt_pointer_t *p) {
     float vp[16];
     make_ortho_clay_y_down(vp);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W,
-                                                .layout_h = SCREEN_H,
-                                                .dt = 1.0F / 60.0F,
-                                                .pointers = p,
-                                                .pointer_count = 1,
-                                                .view_proj = vp,
-                                                .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H},
-                                                .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .view_proj = vp));
     s_hot3d = nt_ui_pointer_hot(s_fx.ctx, 0U);
     CLAY({.id = CLAY_ID("card3d"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}) {
         CLAY({.id = CLAY_ID("child3d"), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) { (void)nt_ui_step(s_fx.ctx, nt_ui_id("child3d"), NULL); }
@@ -327,14 +300,7 @@ static void near_far_frame_3d(const nt_pointer_t *p) {
     make_ortho_clay_y_down(vp);
     nt_ui_transform_t near_t = nt_ui_transform_defaults();
     near_t.offset_z = 0.5F;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W,
-                                                .layout_h = SCREEN_H,
-                                                .dt = 1.0F / 60.0F,
-                                                .pointers = p,
-                                                .pointer_count = 1,
-                                                .view_proj = vp,
-                                                .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H},
-                                                .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .view_proj = vp));
     s_hot3d = nt_ui_pointer_hot(s_fx.ctx, 0U);
     CLAY({.id = CLAY_ID("near3d"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
@@ -374,8 +340,7 @@ static void test_3d_overlay_drops_a_capture_under_it(void) {
         nt_pointer_t p = {.x = BBOX_X + 20.0F, .y = BBOX_Y + 20.0F, .active = true};
         p.buttons[NT_BUTTON_LEFT] = (nt_button_state_t){.is_down = f >= 2, .is_pressed = f == 2};
         nt_ui_begin(s_fx.ctx,
-                    &(nt_ui_frame_desc_t){
-                        .layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &p, .pointer_count = 1, .view_proj = vp, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+                    &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &p, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
         CLAY({.id = CLAY_ID("hit3d"),
               .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
               .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}){}(void)nt_ui_step(s_fx.ctx, id, NULL);
@@ -399,9 +364,7 @@ static void test_3d_overlay_drops_a_capture_under_it(void) {
 static void overlay_frame_3d(bool modal, nt_pointer_t p) {
     float vp[16];
     make_ortho_clay_y_down(vp);
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){
-                    .layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &p, .pointer_count = 1, .view_proj = vp, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &p, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     nt_ui_modal_style_t ms = nt_ui_modal_style_defaults();
     ms.ease_speed = 0.0F;
     ms.flags = NT_UI_MODAL_CLOSE_ON_BACKDROP;
@@ -429,9 +392,7 @@ static void open_overlay_3d(bool modal) {
     float vp[16];
     make_ortho_clay_y_down(vp);
     const nt_pointer_t idle = {.x = 10.0F, .y = 10.0F, .active = true};
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){
-                    .layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &idle, .pointer_count = 1, .view_proj = vp, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &idle, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     if (modal) {
         nt_ui_modal_open(s_fx.ctx, OVERLAY3D_ID);
     } else {
@@ -473,14 +434,7 @@ static void nested_popups_frame_3d(nt_pointer_t p, float occlusion, bool open_up
     float vp[16];
     make_ortho_clay_y_down(vp);
     const float cutoff[1] = {occlusion};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W,
-                                                .layout_h = SCREEN_H,
-                                                .pointers = &p,
-                                                .pointer_count = 1,
-                                                .view_proj = vp,
-                                                .occlusion = cutoff,
-                                                .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H},
-                                                .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &p, .pointer_count = 1, .view_proj = vp, .occlusion = cutoff));
     nt_ui_popup_style_t ps = nt_ui_popup_style_defaults();
     ps.ease_speed = 0.0F;
     const nt_ui_popup_anchor_t lower = {.x = 350.0F, .y = 270.0F, .prefer_side = NT_UI_POPUP_BELOW};
@@ -521,9 +475,7 @@ static void raised_under_modal_frame(nt_pointer_t p) {
     make_ortho_clay_y_down(vp);
     nt_ui_transform_t near_t = nt_ui_transform_defaults();
     near_t.offset_z = 0.5F;
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){
-                    .layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &p, .pointer_count = 1, .view_proj = vp, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &p, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("raised3d"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}},
@@ -558,9 +510,7 @@ static void test_3d_ray_on_a_record_under_an_overlay_hits_its_catcher(void) {
 static void field_under_modal_frame(nt_pointer_t p, bool modal, char *buf) {
     float vp[16];
     make_ortho_clay_y_down(vp);
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){
-                    .layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &p, .pointer_count = 1, .view_proj = vp, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &p, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     const nt_ui_input_style_t style = nt_ui_input_style_defaults();
     const nt_ui_input_props_t props = {0};
     CLAY({.id = CLAY_ID("field3d_root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}}) {

@@ -53,7 +53,6 @@
 #include "ui/nt_ui_button.h"
 #include "ui/nt_ui_inspector.h"
 #include "ui/nt_ui_label.h"
-#include "ui/nt_ui_scale.h"
 #include "window/nt_window.h"
 
 #include "nt_pack_format.h"
@@ -917,12 +916,10 @@ static void frame(void) {
          * behind the object can't be clicked through it (game owns the world raycast). */
         float occl_dist = INFINITY;
         (void)cursor_object_distance(pointer->x, pointer->y, fb_w, fb_h, vp_3d, &occl_dist);
-        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.layout_w = fb_w,
-                                                 .layout_h = fb_h,
+        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.view = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
                                                  .dt = dt,
                                                  .pointers = pointer,
                                                  .pointer_count = 1,
-                                                 .viewport = {0, 0, (int32_t)fb_w, (int32_t)fb_h},
                                                  .px_per_dp = g_nt_window.dpr,
                                                  .view_proj = (const float *)vp_3d,
                                                  .occlusion = &occl_dist});

@@ -157,13 +157,9 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
 
     const float layout_h = ctx->begin_h;
     nt_gfx_set_viewport(ctx->viewport.x, ctx->viewport.y, ctx->viewport.w, ctx->viewport.h);
-    /* GPU scissor over the game area (left of the inspector panel) so both overlay paths clip uniformly. */
-    const float panel_left_x = ctx->begin_w - ctx->inspector_metrics.panel_width;
-    const bool clipped = panel_left_x > 0.0F;
-    if (clipped) {
-        nt_ui_internal_set_scissor_layout(ctx, 0.0F, 0.0F, panel_left_x, layout_h);
-        nt_gfx_set_scissor_enabled(true);
-    }
+    /* GPU scissor over the game area (left of the inspector panel; empty when the panel covers it all). */
+    nt_ui_internal_set_scissor_layout(ctx, 0.0F, 0.0F, ctx->begin_w - ctx->inspector_metrics.panel_width, layout_h);
+    nt_gfx_set_scissor_enabled(true);
 
     /* Inspector text material when set, else the game's (mirrors draw_hit_zones). Gate can_label on
      * the resolved one so a depth-off-only inspector material still draws the label. */
@@ -232,9 +228,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
                 }
             }
         }
-        if (clipped) {
-            nt_gfx_set_scissor_enabled(false);
-        }
+        nt_gfx_set_scissor_enabled(false);
         return;
     }
 
@@ -292,9 +286,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
                 overlay_draw_text(tmat, font, top_x + 4.0F, top_y - label_size - 2.0F, label_size, white, buf, (size_t)n);
             }
         }
-        if (clipped) {
-            nt_gfx_set_scissor_enabled(false);
-        }
+        nt_gfx_set_scissor_enabled(false);
         return;
     }
 
@@ -339,9 +331,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
         }
     }
 
-    if (clipped) {
-        nt_gfx_set_scissor_enabled(false);
-    }
+    nt_gfx_set_scissor_enabled(false);
 }
 // #endregion
 

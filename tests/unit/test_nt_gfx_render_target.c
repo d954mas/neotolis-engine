@@ -502,7 +502,7 @@ static void test_read_pixels_asserts_on_a_destroyed_source(void) {
     nt_gfx_begin_frame(0, 0);
 }
 
-/* A rect touching the far corner is inside: the bounds are exclusive of width and height only. */
+/* A rect touching the right edge is inside: the bounds are exclusive of width and height only. */
 static void test_read_pixels_reads_an_rgba8_target_between_frames(void) {
     nt_render_target_t rt = make_target(make_color(), NO_TEXTURE);
     uint8_t pixels[2 * 2 * 4];
@@ -511,7 +511,8 @@ static void test_read_pixels_reads_an_rgba8_target_between_frames(void) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_depth = 1.0F});
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    TEST_ASSERT_TRUE(nt_gfx_read_pixels(rt, 62, 30, 2, 2, pixels, sizeof(pixels)));
+    TEST_ASSERT_TRUE(nt_gfx_read_pixels(rt, 62, 10, 2, 2, pixels, sizeof(pixels)));
+    TEST_ASSERT_EQUAL_INT(32 - 10 - 2, nt_gfx_fake_last_read_rect()[1]); /* flipped against the target's height */
     for (uint32_t i = 0; i < 4; i++) {
         TEST_ASSERT_EQUAL_HEX8(0x40, pixels[(i * 4U) + 2U]);
         TEST_ASSERT_EQUAL_HEX8(0xFF, pixels[(i * 4U) + 3U]);

@@ -339,13 +339,11 @@ static void declare_ui(float fb_w, float fb_h) {
     if (!ui_ready()) {
         return;
     }
-    nt_ui_begin(s_ui_ctx, &(nt_ui_frame_desc_t){.layout_w = fb_w,
-                                                .layout_h = fb_h,
+    nt_ui_begin(s_ui_ctx, &(nt_ui_frame_desc_t){.view = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
                                                 .dt = g_nt_app.dt,
                                                 .pointers = g_nt_input.pointers,
                                                 .pointer_count = NT_INPUT_MAX_POINTERS,
                                                 .primary = g_nt_input.primary,
-                                                .viewport = {0, 0, (int32_t)fb_w, (int32_t)fb_h},
                                                 .px_per_dp = g_nt_window.dpr});
     CLAY({.id = CLAY_ID("aa_ui_root"), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .padding = {.left = 18, .right = 18, .top = 14, .bottom = 0}}}) {
         CLAY({.id = CLAY_ID("aa_controls"),

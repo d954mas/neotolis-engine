@@ -2,10 +2,10 @@
  *
  * The ctx owns the single device<->layout mapping: nt_ui_begin takes the RAW DEVICE pointer and the
  * lazy hit-test resolve converts it through ctx->viewport. These cases lock:
- *   1. DEFAULT viewport (no set_viewport) is identity -> device == layout (unscaled paths unchanged).
+ *   1. A viewport the size of the layout maps device == layout.
  *   2. A non-trivial LETTERBOX-like viewport maps a device pointer onto the widget at the matching
  *      LAYOUT position (the hot-resolve hits it).
- *   3. nt_ui_screen_to_layout / _layout_to_screen round-trip; default is identity.
+ *   3. nt_ui_screen_to_layout / _layout_to_screen round-trip; a pointer delta carries only the scale.
  *   4. An ANISOTROPIC viewport (per-axis scale differs) hits + round-trips — a w/h transposition fails.
  *
  * Asymmetric known geometry (160x48 @ (100,200) in 800x600) so an axis swap / flip is visible. */
@@ -18,6 +18,7 @@
 #include "clay.h"
 #include "input/nt_input.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_fx_frame.h"
 #include "test_helpers/ui_test_arena.h"
 #include "test_helpers/ui_walker_fixture.h"
@@ -39,14 +40,14 @@ static ui_walker_fixture_t s_fx;
 #define BTN_CY (BTN_Y + (BTN_H * 0.5F))
 
 /* LETTERBOX-like viewport: device content rect offset (40,30), 1.5x device-per-layout size. */
-#define VP_OFF_X 40.0F
-#define VP_OFF_Y 30.0F
+#define VP_OFF_X 40
+#define VP_OFF_Y 30
 #define VP_SCALE 1.5F
 
 /* ANISOTROPIC (STRETCH-like) viewport: DIFFERENT device-per-layout scale per axis so a w/h-vs-h/w
    transposition is visible. Genuinely anisotropic: x scale 2.0 != y scale 0.5. */
-#define ANISO_OFF_X 40.0F
-#define ANISO_OFF_Y 30.0F
+#define ANISO_OFF_X 40
+#define ANISO_OFF_Y 30
 #define ANISO_SCALE_X 2.0F
 #define ANISO_SCALE_Y 0.5F
 
@@ -61,51 +62,43 @@ static void declare_btn_element(void) {
     CLAY({.id = CLAY_ID("btn"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BTN_X, .y = BTN_Y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(BTN_W), CLAY_SIZING_FIXED(BTN_H)}}}) {}
 }
 
-static nt_ui_viewport_t letterbox_vp(void) { return (nt_ui_viewport_t){.x = (int32_t)VP_OFF_X, .y = (int32_t)VP_OFF_Y, .w = (int32_t)(SCREEN_W * VP_SCALE), .h = (int32_t)(SCREEN_H * VP_SCALE)}; }
+static nt_ui_viewport_t letterbox_vp(void) { return (nt_ui_viewport_t){.x = VP_OFF_X, .y = VP_OFF_Y, .w = (int32_t)(SCREEN_W * VP_SCALE), .h = (int32_t)(SCREEN_H * VP_SCALE)}; }
 
 /* w/SCREEN_W (=2.0) != h/SCREEN_H (=0.5): a per-axis-scale converter that transposed w<->h would map
    the device pointer to the WRONG layout coord, missing the widget (the non-vacuous guard below). */
-static nt_ui_viewport_t aniso_vp(void) {
-    return (nt_ui_viewport_t){.x = (int32_t)ANISO_OFF_X, .y = (int32_t)ANISO_OFF_Y, .w = (int32_t)(SCREEN_W * ANISO_SCALE_X), .h = (int32_t)(SCREEN_H * ANISO_SCALE_Y)};
-}
+static nt_ui_viewport_t aniso_vp(void) { return (nt_ui_viewport_t){.x = ANISO_OFF_X, .y = ANISO_OFF_Y, .w = (int32_t)(SCREEN_W * ANISO_SCALE_X), .h = (int32_t)(SCREEN_H * ANISO_SCALE_Y)}; }
 
 /* Warm + step frame so btn enters the interactive registry; optionally set a viewport first.
  * Front-most arbitration reads the PREVIOUS frame's registry, so the widget reacts only from the
  * frame after its first step. */
 static void warm_btn_frame(const nt_pointer_t *p, bool set_vp) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W,
-                                                .layout_h = SCREEN_H,
-                                                .pointers = p,
-                                                .pointer_count = 1,
-                                                .viewport = set_vp ? letterbox_vp() : (nt_ui_viewport_t){0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H},
-                                                .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){
+                    .view = {SCREEN_W, SCREEN_H, set_vp ? letterbox_vp() : (nt_ui_viewport_t){0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     declare_btn_element();
     (void)nt_ui_step(s_fx.ctx, nt_ui_id("btn"), NULL);
     nt_ui_end(s_fx.ctx);
 }
 
 static nt_ui_interaction_t query_btn_frame(const nt_pointer_t *p, bool set_vp) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W,
-                                                .layout_h = SCREEN_H,
-                                                .pointers = p,
-                                                .pointer_count = 1,
-                                                .viewport = set_vp ? letterbox_vp() : (nt_ui_viewport_t){0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H},
-                                                .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){
+                    .view = {SCREEN_W, SCREEN_H, set_vp ? letterbox_vp() : (nt_ui_viewport_t){0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     declare_btn_element();
     nt_ui_interaction_t in = nt_ui_step(s_fx.ctx, nt_ui_id("btn"), NULL);
     nt_ui_end(s_fx.ctx);
     return in;
 }
 
-/* ---- 1: default viewport is identity (a LAYOUT-space pointer still hits, unscaled unchanged) ---- */
-static void test_default_viewport_identity_hit(void) {
+/* ---- 1: a viewport the size of the layout: a pointer hits at its own coordinates ---- */
+static void test_identity_viewport_hit(void) {
     nt_pointer_t f1 = ui_fx_pointer(BTN_CX, BTN_CY, false, false, false);
     warm_btn_frame(&f1, false);
     nt_pointer_t f2 = ui_fx_pointer(BTN_CX, BTN_CY, true, true, false);
     nt_ui_interaction_t in = query_btn_frame(&f2, false);
     TEST_ASSERT_TRUE(in.hovered);
     TEST_ASSERT_TRUE(in.pressed_now);
-    /* pos echoes the converted (== device under identity) pointer in layout space. */
+    /* pos is the pointer in layout space, here equal to device space. */
     TEST_ASSERT_TRUE(ui_fx_float_near(in.pos[0], BTN_CX, 0.5F));
     TEST_ASSERT_TRUE(ui_fx_float_near(in.pos[1], BTN_CY, 0.5F));
 }
@@ -140,13 +133,23 @@ static void test_scaled_viewport_outside_misses(void) {
     TEST_ASSERT_FALSE(in.hovered);
 }
 
+/* A pointer delta scales to layout units with no offset: 1.5 device px per layout px. */
+static void test_scaled_viewport_scales_pointer_delta(void) {
+    nt_pointer_t p = ui_fx_pointer(0.0F, 0.0F, false, false, false);
+    p.dx = 30.0F;
+    p.dy = -15.0F;
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, letterbox_vp()}, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
+    TEST_ASSERT_TRUE(ui_fx_float_near(s_fx.ctx->frame_pointers[0].dx, 20.0F, 0.001F));
+    TEST_ASSERT_TRUE(ui_fx_float_near(s_fx.ctx->frame_pointers[0].dy, -10.0F, 0.001F));
+    nt_ui_end(s_fx.ctx);
+}
+
 /* ---- 3: converter round-trip under an identity viewport ---- */
 static void test_converters_roundtrip_identity(void) {
     nt_pointer_t p = ui_fx_pointer(0.0F, 0.0F, false, false, false);
 
     /* A viewport the size of the layout: screen_to_layout is identity. */
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &p, .pointer_count = 1, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &p, .pointer_count = 1));
     const float screen0[2] = {BTN_CX, BTN_CY};
     float layout0[2];
     nt_ui_screen_to_layout(s_fx.ctx, screen0, layout0);
@@ -155,7 +158,7 @@ static void test_converters_roundtrip_identity(void) {
     nt_ui_end(s_fx.ctx);
 
     /* Scaled viewport: layout -> screen -> layout round-trips. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &p, .pointer_count = 1, .viewport = letterbox_vp(), .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, letterbox_vp()}, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
     const float layout_in[2] = {BTN_X, BTN_Y};
     float screen[2];
     float layout_back[2];
@@ -172,14 +175,14 @@ static void test_converters_roundtrip_identity(void) {
 /* ---- 4: ANISOTROPIC viewport — per-axis scale differs, so an axis transposition is visible ---- */
 
 static void warm_btn_frame_aniso(const nt_pointer_t *p) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = p, .pointer_count = 1, .viewport = aniso_vp(), .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, aniso_vp()}, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     declare_btn_element();
     (void)nt_ui_step(s_fx.ctx, nt_ui_id("btn"), NULL);
     nt_ui_end(s_fx.ctx);
 }
 
 static nt_ui_interaction_t query_btn_frame_aniso(const nt_pointer_t *p) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = p, .pointer_count = 1, .viewport = aniso_vp(), .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, aniso_vp()}, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     declare_btn_element();
     nt_ui_interaction_t in = nt_ui_step(s_fx.ctx, nt_ui_id("btn"), NULL);
     nt_ui_end(s_fx.ctx);
@@ -209,7 +212,7 @@ static void test_anisotropic_viewport_device_pointer_hits(void) {
 
     /* layout -> screen -> layout round-trip under the anisotropic viewport. */
     nt_pointer_t p = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &p, .pointer_count = 1, .viewport = aniso_vp(), .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, aniso_vp()}, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
     const float layout_in[2] = {BTN_CX, BTN_CY};
     float screen[2];
     float layout_back[2];
@@ -247,7 +250,7 @@ static void test_scaled_inspector_uses_layout_pointer(void) {
 
     /* Frame 1: declare widget on the scaled ctx so frame 2's pointer-over tests against this tree. */
     nt_pointer_t f1 = ui_fx_pointer(dev_cx, dev_cy, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &f1, .pointer_count = 1, .viewport = letterbox_vp(), .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, letterbox_vp()}, .pointers = &f1, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("insp_target"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = ins_btn_x, .y = ins_btn_y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(ins_btn_w), CLAY_SIZING_FIXED(ins_btn_h)}}}) {}
@@ -256,7 +259,7 @@ static void test_scaled_inspector_uses_layout_pointer(void) {
     /* Frame 2: same device pointer. The gate is recomputed in layout space at the hot resolve, so a
      * step here forces the conversion before reading the consumed flag. */
     nt_pointer_t f2 = ui_fx_pointer(dev_cx, dev_cy, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &f2, .pointer_count = 1, .viewport = letterbox_vp(), .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, letterbox_vp()}, .pointers = &f2, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("insp_target"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = ins_btn_x, .y = ins_btn_y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(ins_btn_w), CLAY_SIZING_FIXED(ins_btn_h)}}}) {
@@ -275,10 +278,11 @@ static void test_scaled_inspector_uses_layout_pointer(void) {
 
 int main(void) {
     UNITY_BEGIN();
-    RUN_TEST(test_default_viewport_identity_hit);
+    RUN_TEST(test_identity_viewport_hit);
     RUN_TEST(test_scaled_viewport_device_pointer_hits);
     RUN_TEST(test_scaled_viewport_outside_misses);
     RUN_TEST(test_converters_roundtrip_identity);
+    RUN_TEST(test_scaled_viewport_scales_pointer_delta);
     RUN_TEST(test_anisotropic_viewport_device_pointer_hits);
 #if NT_UI_DEBUG_TOOLS
     RUN_TEST(test_scaled_inspector_uses_layout_pointer);

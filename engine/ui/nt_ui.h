@@ -294,7 +294,7 @@ void nt_ui_destroy_context(nt_ui_context_t *ctx);
 bool nt_ui_context_uses_raycast(const nt_ui_context_t *ctx);
 
 /* The ctx's last-frame Clay LAYOUT dimensions — the SAME space the probe bounds + the Y-up flip use
-   (nt_ui_scale apps make these differ from raw g_nt_window.fb_*). Read-only consumers (probe / devapi
+   (scaled apps make these differ from raw g_nt_window.fb_*). Read-only consumers (probe / devapi
    coord metadata) report THESE as the coordinate-space dims so read==write stays exact. Writes 0,0 on
    a NULL clay (pre-first-frame). */
 void nt_ui_context_layout_size(const nt_ui_context_t *ctx, float *out_w, float *out_h);
@@ -305,18 +305,50 @@ bool nt_ui_context_has_frame(const nt_ui_context_t *ctx);
 
 void nt_ui_set_font(nt_ui_context_t *ctx, uint16_t font_id, nt_font_t font);
 
-/* The ctx's one device rect: pixels of the surface the walk draws into, top-left origin. Input,
- * the walk's viewport and scissor, the debug overlays and the game's Globals.resolution all read it.
- * w, h > 0; x, y may be negative and the rect larger than the surface (CROP). */
+/* A device rect: pixels of the surface the walk draws into, top-left origin. */
 typedef struct {
     int32_t x, y, w, h;
 } nt_ui_viewport_t;
 
-/* Bidirectional device<->layout converters through the ctx viewport (cglm vec2 = float[2], passed
- * float[16]-style so the public header stays cglm-free). screen = device px; layout = Clay px.
- * No Y-flip (device and Clay layout are both Y-down). */
+/* A frame's layout and the one device rect it maps onto, per axis. Input, the walk's viewport and
+ * scissor, the debug overlays and the game's Globals.resolution all read the viewport.
+ * viewport.w, h > 0; x, y may be negative and the rect larger than the surface (CROP). */
+typedef struct {
+    float layout_w, layout_h; /* Clay layout size, > 0 */
+    nt_ui_viewport_t viewport;
+} nt_ui_view_t;
+
+typedef enum {
+    NT_UI_SCALE_STRETCH,   /* layout = ref; the viewport is the whole framebuffer -- aspect distorted */
+    NT_UI_SCALE_LETTERBOX, /* fit inside, bars; layout = ref */
+    NT_UI_SCALE_CROP,      /* fit outside, edges clipped (negative viewport origin); layout = ref */
+    NT_UI_SCALE_EXPAND,    /* fit inside; the layout grows past ref to fill the framebuffer */
+} nt_ui_scale_mode_t;
+
+typedef struct {
+    float ref_w;
+    float ref_h;
+    nt_ui_scale_mode_t mode;
+} nt_ui_scale_desc_t;
+
+/* Maps a reference resolution to the framebuffer; recompute per frame. fb_w, fb_h > 0: skip the UI
+ * frame on an empty framebuffer (minimized window). The viewport is rounded once, size first: whole
+ * pixels, at most half a pixel of aspect error per axis. */
+nt_ui_view_t nt_ui_compute_scale(const nt_ui_scale_desc_t *desc, int32_t fb_w, int32_t fb_h);
+
+/* Standard 2D UI projection: layout x=[0,w], y=[0,h] maps to GL Y-up world; nt_ui_walk folds Clay
+ * Y-down into world_mat4 for 2D/screen passes. */
+void nt_ui_make_screen_view_proj(float layout_w, float layout_h, float out_view_proj[16]);
+
+/* Bidirectional device<->layout converters through the viewport of the last nt_ui_begin (cglm vec2 =
+ * float[2], passed float[16]-style so the public header stays cglm-free). screen = device px; layout =
+ * Clay px. No Y-flip (device and Clay layout are both Y-down). */
 void nt_ui_screen_to_layout(const nt_ui_context_t *ctx, const float screen[2], float out_layout[2]);
 void nt_ui_layout_to_screen(const nt_ui_context_t *ctx, const float layout[2], float out_screen[2]);
+
+/* The device pixels of layout rect [l, r) x [t, b) under the viewport of the last nt_ui_begin, each
+ * edge rounded by the pixel-center rule, as the walk rounds its clips; an empty rect gets w or h 0. */
+nt_ui_viewport_t nt_ui_layout_rect_to_screen(const nt_ui_context_t *ctx, float l, float t, float r, float b);
 
 /* One frame's input. nt_ui_begin converts the pointers, resolves the front-most record per pointer
  * and decides the scroll gestures once, from it: every step and query of the frame then only reads.
@@ -327,12 +359,11 @@ void nt_ui_layout_to_screen(const nt_ui_context_t *ctx, const float layout[2], f
  * sprite/text materials must receive the SAME view_proj through the game's frame uniforms before
  * nt_ui_walk, or the drawn geometry will not match the hit-test. */
 typedef struct {
-    float layout_w, layout_h;     /* Clay layout size (logical space for scaled apps), > 0 */
+    nt_ui_view_t view;            /* required (nt_ui_compute_scale); pointers are in its viewport's pixels */
     float dt;                     /* seconds, >= 0 */
     const nt_pointer_t *pointers; /* RAW DEVICE coords; [0..count) drive multitouch (see nt_ui_interaction_t) */
     uint32_t pointer_count;       /* 1..NT_INPUT_MAX_POINTERS */
     uint32_t primary;             /* anchors menus, the Clay feed and the inspector */
-    nt_ui_viewport_t viewport;    /* required: device rect of the layout (nt_ui_compute_scale); pointers are in its pixels */
     float px_per_dp;              /* required, > 0: device px per dp (the window DPR); gesture tolerances are finger sizes */
     const float *view_proj;       /* 3D ctx: mat4 (above); 2D ctx: NULL */
     const float *occlusion;       /* per pointer: 3D the max ray distance, e.g. the nearest world hit; 0 hides it (2D: 0 or +INFINITY); NULL = none */
@@ -469,7 +500,8 @@ static inline const nt_ui_probe_node_t *nt_ui_probe_collect_owned(const nt_ui_co
 // #endregion
 
 /* Order: tree root (band, then declaration), then layer asc within each barrier-delimited run of one root, then command order. SCISSOR/CUSTOM are hard barriers. */
-/* Draws into the open pass at the viewport of the last nt_ui_begin. */
+/* Draws into the open pass at the viewport of the last nt_ui_begin and leaves the pass viewport
+ * there: set your own before drawing after it. */
 void nt_ui_walk(nt_ui_context_t *ctx);
 
 /* Window delta over the walk in recorded draws (merged draws count once); includes CUSTOM-handler draws. */

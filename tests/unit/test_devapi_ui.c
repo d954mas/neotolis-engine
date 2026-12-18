@@ -20,6 +20,7 @@
 #include "test_helpers/nt_assert_trap.h" /* NT_TEST_EXPECT_ASSERT: the pre-init register death-test */
 #include "test_helpers/ui_test_arena.h"
 #include "test_helpers/ui_walker_fixture.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_button.h"           /* NT_UI_BUTTON_DEF for the registered-widget role */
 #include "ui/nt_ui_internal.h"
@@ -83,11 +84,9 @@ static void declare_scaled_tree(void) {
     nt_pointer_t mouse = {0};
     mouse.x = -100.0F;
     mouse.y = -100.0F;
-    nt_ui_begin(s_scaled_ctx, &(nt_ui_frame_desc_t){.layout_w = LAYOUT_W,
-                                                    .layout_h = LAYOUT_H,
+    nt_ui_begin(s_scaled_ctx, &(nt_ui_frame_desc_t){.view = {LAYOUT_W, LAYOUT_H, {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)}},
                                                     .pointers = &mouse,
                                                     .pointer_count = 1,
-                                                    .viewport = {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)},
                                                     .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("widget"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}) {
     }
@@ -103,8 +102,7 @@ static void declare_tree(void) {
     nt_pointer_t mouse = {0};
     mouse.x = -100.0F;
     mouse.y = -100.0F;
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.layout_w = LAYOUT_W, .layout_h = LAYOUT_H, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, (int32_t)LAYOUT_W, (int32_t)LAYOUT_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(LAYOUT_W, LAYOUT_H, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("widget"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}) {
     }
     nt_ui_widget_register(s_fx.ctx, nt_ui_id("widget"), &NT_UI_BUTTON_DEF, NULL, true);
@@ -129,8 +127,7 @@ static void declare_xform_tree(void) {
         nt_pointer_t mouse = {0};
         mouse.x = -100.0F;
         mouse.y = -100.0F;
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){
-                                  .layout_w = LAYOUT_W, .layout_h = LAYOUT_H, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, (int32_t)LAYOUT_W, (int32_t)LAYOUT_H}, .px_per_dp = 1.0F});
+        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {LAYOUT_W, LAYOUT_H, {0, 0, (int32_t)LAYOUT_W, (int32_t)LAYOUT_H}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
         CLAY({.id = CLAY_ID("xwidget"),
               .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
               .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}},
@@ -326,8 +323,7 @@ static void declare_collapsed_tree(void) {
     nt_pointer_t mouse = {0};
     mouse.x = -100.0F;
     mouse.y = -100.0F;
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.layout_w = LAYOUT_W, .layout_h = LAYOUT_H, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, (int32_t)LAYOUT_W, (int32_t)LAYOUT_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(LAYOUT_W, LAYOUT_H, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("collapsed"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(0), CLAY_SIZING_FIXED(0)}}}) {}
     nt_ui_widget_register(s_fx.ctx, nt_ui_id("collapsed"), &NT_UI_BUTTON_DEF, NULL, true);
     nt_ui_end(s_fx.ctx);
@@ -344,8 +340,7 @@ static void declare_half_clipped_tree(void) {
     nt_pointer_t mouse = {0};
     mouse.x = -100.0F;
     mouse.y = -100.0F;
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.layout_w = LAYOUT_W, .layout_h = LAYOUT_H, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, (int32_t)LAYOUT_W, (int32_t)LAYOUT_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(LAYOUT_W, LAYOUT_H, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("clipper"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(100), CLAY_SIZING_FIXED(100)}, .padding = {.top = 70}},
@@ -454,8 +449,7 @@ static void test_transformed_click_id_targets_projected_center(void) {
     nt_pointer_t mouse = {0};
     mouse.x = -100.0F;
     mouse.y = -100.0F;
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.layout_w = LAYOUT_W, .layout_h = LAYOUT_H, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, (int32_t)LAYOUT_W, (int32_t)LAYOUT_H}, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(LAYOUT_W, LAYOUT_H, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("xwidget"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}},
@@ -513,11 +507,9 @@ static void test_scaled_click_string_id_lands_at_device_center(void) {
     nt_pointer_t mouse = {0};
     mouse.x = -100.0F;
     mouse.y = -100.0F;
-    nt_ui_begin(s_scaled_ctx, &(nt_ui_frame_desc_t){.layout_w = LAYOUT_W,
-                                                    .layout_h = LAYOUT_H,
+    nt_ui_begin(s_scaled_ctx, &(nt_ui_frame_desc_t){.view = {LAYOUT_W, LAYOUT_H, {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)}},
                                                     .pointers = &mouse,
                                                     .pointer_count = 1,
-                                                    .viewport = {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)},
                                                     .px_per_dp = 1.0F});
     const float device_pt[2] = {slot->x, slot->y};
     float layout_pt[2];
@@ -548,11 +540,9 @@ static void test_scaled_click_xy_lands_at_device_center(void) {
     nt_pointer_t mouse = {0};
     mouse.x = -100.0F;
     mouse.y = -100.0F;
-    nt_ui_begin(s_scaled_ctx, &(nt_ui_frame_desc_t){.layout_w = LAYOUT_W,
-                                                    .layout_h = LAYOUT_H,
+    nt_ui_begin(s_scaled_ctx, &(nt_ui_frame_desc_t){.view = {LAYOUT_W, LAYOUT_H, {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)}},
                                                     .pointers = &mouse,
                                                     .pointer_count = 1,
-                                                    .viewport = {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)},
                                                     .px_per_dp = 1.0F});
     const float device_pt[2] = {slot->x, slot->y};
     float layout_pt[2];

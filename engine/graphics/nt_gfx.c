@@ -292,7 +292,7 @@ static const nt_gfx_texture_meta_t *render_target_size_meta(uint32_t rt_slot) {
     return render_target_attachment_meta(rt_slot, has_color ? NT_GFX_RT_COLOR : NT_GFX_RT_DEPTH);
 }
 
-/* The API takes top-left rects; the backend takes GL bottom-left ones. This is the one flip. */
+/* The API takes top-left rects; the backend takes GL bottom-left ones. This is the one rect flip. */
 static int gl_y_of(int height, int y, int h) { return height - y - h; }
 
 /* ---- Lifecycle ---- */

@@ -7,6 +7,7 @@
 #include "core/nt_assert.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "time/nt_time.h"
 #include "ui/nt_ui.h"
@@ -47,7 +48,7 @@ void tearDown(void) {
 
 static void build_rect(nt_ui_context_t *ctx) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
+    nt_ui_begin(ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("timed_rect"), .layout = {.sizing = {CLAY_SIZING_FIXED(97.0F), CLAY_SIZING_FIXED(43.0F)}}, .backgroundColor = {255.0F, 64.0F, 32.0F, 255.0F}}) {}
     s_clock_reads = 0U;
     nt_ui_end(ctx);

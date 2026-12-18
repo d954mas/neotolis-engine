@@ -39,7 +39,6 @@
 #include "ui/nt_ui_input.h"
 #include "ui/nt_ui_label.h"
 #include "ui/nt_ui_rich_text.h"
-#include "ui/nt_ui_scale.h"
 #include "window/nt_window.h"
 
 #include "app/nt_app.h"
@@ -1411,21 +1410,21 @@ static void frame(void) {
 
     /* An empty framebuffer (minimized window) skips the UI frame. */
     const bool has_fb = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
-    nt_ui_scale_t scale = {0};
+    nt_ui_view_t ui_view = {0};
     nt_frame_uniforms_t uniforms = {0};
     if (has_fb) {
-        scale = nt_ui_compute_scale(&(nt_ui_scale_desc_t){.ref_w = UI_REF_W, .ref_h = UI_REF_H, .mode = NT_UI_SCALE_EXPAND}, (int32_t)g_nt_window.fb_width, (int32_t)g_nt_window.fb_height);
+        ui_view = nt_ui_compute_scale(&(nt_ui_scale_desc_t){.ref_w = UI_REF_W, .ref_h = UI_REF_H, .mode = NT_UI_SCALE_EXPAND}, (int32_t)g_nt_window.fb_width, (int32_t)g_nt_window.fb_height);
         mat4 view_m;
         mat4 vp;
         glm_mat4_identity(view_m);
-        nt_ui_make_screen_view_proj(scale.logical_w, scale.logical_h, (float *)vp);
+        nt_ui_make_screen_view_proj(ui_view.layout_w, ui_view.layout_h, (float *)vp);
         memcpy(uniforms.view_proj, vp, 64);
         memcpy(uniforms.view, view_m, 64);
         memcpy(uniforms.proj, vp, 64);
-        uniforms.resolution[0] = (float)scale.viewport.w;
-        uniforms.resolution[1] = (float)scale.viewport.h;
-        uniforms.resolution[2] = 1.0F / (float)scale.viewport.w;
-        uniforms.resolution[3] = 1.0F / (float)scale.viewport.h;
+        uniforms.resolution[0] = (float)ui_view.viewport.w;
+        uniforms.resolution[1] = (float)ui_view.viewport.h;
+        uniforms.resolution[2] = 1.0F / (float)ui_view.viewport.w;
+        uniforms.resolution[3] = 1.0F / (float)ui_view.viewport.h;
         uniforms.near_far[0] = -1.0F;
         uniforms.near_far[1] = 1.0F;
     }
@@ -1440,13 +1439,7 @@ static void frame(void) {
                             nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
-        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.layout_w = scale.logical_w,
-                                                 .layout_h = scale.logical_h,
-                                                 .dt = g_nt_app.dt,
-                                                 .pointers = &g_nt_input.pointers[g_nt_input.primary],
-                                                 .pointer_count = 1,
-                                                 .viewport = scale.viewport,
-                                                 .px_per_dp = g_nt_window.dpr});
+        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.view = ui_view, .dt = g_nt_app.dt, .pointers = &g_nt_input.pointers[g_nt_input.primary], .pointer_count = 1, .px_per_dp = g_nt_window.dpr});
 
         const nt_ui_label_style_t *caption = &s_caption;
         const nt_ui_input_style_t *input_style = &s_input_style;
