@@ -192,7 +192,7 @@ uint64_t fi_frame_index(const fi_file_t *files, uint32_t file, uint32_t frame);
 /* Request state at an operation: for each piece of frontend binding state, the OP (or frontend INITIAL)
  * record that set it, FI_NONE when unset. Pass-scoped pieces reset at every PASS. */
 typedef struct {
-    uint32_t pass, pipeline, vertex_input, texture_set, viewport, scissor, scissor_enable;
+    uint32_t pass, pipeline, vertex_input, texture_set, viewport, scissor;
     uint32_t ubo[8];
 } fi_request_state_t;
 void fi_request_state(const fi_frame_t *frame, uint32_t at, fi_request_state_t *out);

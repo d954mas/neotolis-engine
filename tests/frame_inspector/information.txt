@@ -3,7 +3,7 @@ expect page=info back=0
 click "GL draw calls"
 expect page=commands filter="GL draw calls" rows=9 back=1
 key alt+left
-expect page=info filter= back=0 fwd=1 rows=525
+expect page=info filter= back=0 fwd=1 rows=517
 
 # A sentence filters to the records it describes; the filter's label leaves its count out, which a frame switch
 # would make stale.

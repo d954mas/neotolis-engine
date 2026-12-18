@@ -15,10 +15,10 @@ key alt+left
 expect page=compare frame=0 base=1
 
 # A run of same requests unfolds the group; the "every request of the group shows" row exists only then and folds it again.
-click "... 5 same requests"
+click "... 4 same requests"
 click "every request of the group shows"
 absent "every request of the group shows"
-click "... 5 same requests"
+click "... 4 same requests"
 click "showing what differs"
 # A zero is no link: hovering it says nothing.
 hover 0 1 row "renderer drops"

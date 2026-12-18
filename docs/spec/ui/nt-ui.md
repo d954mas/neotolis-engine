@@ -970,7 +970,8 @@ button/checkbox style structs — take this single ref rather than separate
 layout and its one device rect: surface pixels of the pass the walk draws into, top-left
 origin, y down, as `nt_gfx_set_viewport` takes it. The layout maps onto the rect per axis.
 `nt_ui_begin` converts device pointers through it, `nt_ui_walk(ctx)` sets it as the gfx
-viewport, clips inside it and leaves the pass viewport there, and `nt_ui_layout_to_screen`
+viewport and scissor, clips inside it and leaves both there, also when the atlas is not
+ready yet, and `nt_ui_layout_to_screen`
 gives positions in it. A zero size asserts: a game skips the UI frame while its
 framebuffer is empty. `nt_ui_compute_scale(desc, fb_w, fb_h)` returns the view for the
 four scale modes: the size is rounded to whole pixels (at least 1) before the rect is

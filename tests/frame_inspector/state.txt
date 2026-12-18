@@ -11,9 +11,9 @@ click "End state"
 expect page=end back=1
 click "show all GL state"
 click "show changes only"
-click @604
-expect page=commands selected=@604 back=2
+click @600
+expect page=commands selected=@600 back=2
 # The selected row shows on screen, not only in the list: its tree row and the panel title, two labels.
-see @604 2
+see @600 2
 key alt+left
 expect page=end

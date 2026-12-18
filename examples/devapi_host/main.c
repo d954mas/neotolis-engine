@@ -151,7 +151,6 @@ static void render_pattern(bool flash) {
     const int fb_h = (int)g_nt_window.fb_height;
     /* Upper left of centre, so a recording that swaps red/blue or rows shows it. */
     nt_gfx_set_scissor(fb_w / 8, fb_h / 8, fb_w / 2, fb_h / 2);
-    nt_gfx_set_scissor_enabled(true);
     const float *fg = flash ? (const float[4]){1.0F, 1.0F, 1.0F, 1.0F} : k_fg_color;
     nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {fg[0], fg[1], fg[2], fg[3]}});
     nt_gfx_end_pass();

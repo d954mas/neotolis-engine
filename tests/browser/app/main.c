@@ -619,7 +619,6 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_DRAW, z, sizeof(z));
     nt_gfx_draw(0, 3);
     nt_gfx_set_scissor(1, 0, 1, 1);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const uint8_t green[8] = {0, 255, 0, 255, 0, 255, 0, 255};
@@ -639,7 +638,6 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .load_color = true, .load_depth = true});
     nt_gfx_set_scissor(0, 0, 1, 1);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {0, 0, 1, 1}});
     nt_gfx_end_pass();
     nt_gfx_end_frame();
@@ -655,10 +653,9 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
     nt_gfx_apply_texture_bindings(NULL, 0);
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_DRAW, z, sizeof(z));
     nt_gfx_set_scissor(0, 0, 1, 1);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_clear(&(nt_clear_desc_t){.depth = true, .clear_depth = 0.2F});
     nt_gfx_clear(&(nt_clear_desc_t){0});
-    nt_gfx_set_scissor_enabled(false);
+    nt_gfx_set_scissor(0, 0, 2, 1);
     /* This draw must keep the pipeline's disabled depth writes after the clear. */
     nt_gfx_draw(0, 3);
     nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {1, 0, 0, 1}});

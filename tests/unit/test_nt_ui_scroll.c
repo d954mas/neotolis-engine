@@ -2230,7 +2230,6 @@ static void test_scrollbar_standalone_renders_inside_clip(void) {
 /* Sample the walker scissor at the original track/thumb command positions. */
 static void read_scrollbar_scissor(const nt_ui_custom_frame_t *frame, void *userdata) {
     (void)frame;
-    TEST_ASSERT_TRUE(nt_gfx_test_scissor_enabled());
     nt_gfx_test_scissor_rect(userdata);
 }
 

@@ -522,7 +522,6 @@ typedef enum {
     NT_GFX_OP_SAMPLER,
     NT_GFX_OP_VIEWPORT,
     NT_GFX_OP_SCISSOR,
-    NT_GFX_OP_SCISSOR_ENABLE,
     NT_GFX_OP_UBO,
     NT_GFX_OP_BUFFER_UPLOAD,
     NT_GFX_OP_TEXTURE_UPLOAD,
@@ -1148,7 +1147,7 @@ void nt_gfx_end_frame(void);
 void nt_gfx_begin_pass(const nt_pass_desc_t *desc);
 void nt_gfx_end_pass(void);
 /* Requires an open pass and a non-NULL desc, borrowed only for this call.
- * Clears selected attachments under the current scissor (or fully when disabled).
+ * Clears selected attachments inside the current scissor rect.
  * Preserves draw state, including depth write mask. No selections or a lost context do no GPU work. */
 void nt_gfx_clear(const nt_clear_desc_t *desc);
 
@@ -1280,10 +1279,9 @@ void nt_gfx_apply_texture_bindings(const nt_gfx_texture_binding_t *bindings, uin
  *
  * Top-left origin, in pixels of the open pass's target (the window or the render
  * target); x and y may be negative. Pass-scoped: call inside a pass; every pass
- * starts with no scissor rect and scissor disabled, and enabling scissor needs a
- * rect set in the same pass. */
+ * starts with both covering its whole target. The scissor always clips: no clip is
+ * the whole-target rect. */
 void nt_gfx_set_scissor(int x, int y, int w, int h);
-void nt_gfx_set_scissor_enabled(bool enabled);
 void nt_gfx_set_viewport(int x, int y, int w, int h);
 
 /* Returns NT_SAMPLER_INVALID for an invalid handle and for a multisampled texture. A husk left by
@@ -1457,8 +1455,6 @@ void nt_gfx_test_scissor_rect(int out[4]);
 /* Read back the cached viewport rect [x, y, w, h] from the last
  * nt_gfx_set_viewport call. Out-param must be a 4-element int array. */
 void nt_gfx_test_viewport_rect(int out[4]);
-/* The scissor-enable mirror: false after end_pass on a live context and after context restore. */
-bool nt_gfx_test_scissor_enabled(void);
 #endif
 // #endregion
 

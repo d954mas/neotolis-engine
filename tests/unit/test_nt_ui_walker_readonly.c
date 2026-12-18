@@ -71,7 +71,7 @@ static void test_second_walk_identical(void) {
 /* walker entry applies the begin viewport via nt_gfx_set_viewport, top-left as given. */
 static void test_viewport_applied(void) {
     inject_frozen_cmds(0);
-    s_fx.ctx->viewport = (nt_ui_viewport_t){100, 200, 640, 480};
+    s_fx.ctx->view.viewport = (nt_ui_viewport_t){100, 200, 640, 480};
 
     nt_ui_walk(s_fx.ctx);
 
@@ -126,16 +126,18 @@ static void test_walk_without_end_asserts(void) {
     nt_ui_destroy_context(fresh);
 }
 
-/* The walker owns scissor across the call: it starts with scissor off whatever the caller left. */
-static void test_walk_disables_scissor_on_entry(void) {
+/* The walker owns scissor across the call: it starts at its whole rect whatever the caller left. */
+static void test_walk_sets_whole_scissor_on_entry(void) {
     nt_gfx_set_scissor(10, 10, 50, 50);
-    nt_gfx_set_scissor_enabled(true);
-    TEST_ASSERT_TRUE(nt_gfx_test_scissor_enabled());
 
     inject_frozen_cmds(0);
     nt_ui_walk(s_fx.ctx);
 
-    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
+    const nt_ui_viewport_t vp = s_fx.ctx->view.viewport;
+    int rect[4] = {0};
+    nt_gfx_test_scissor_rect(rect);
+    const int whole[4] = {vp.x, vp.y, vp.w, vp.h};
+    TEST_ASSERT_EQUAL_INT_ARRAY(whole, rect, 4);
 }
 
 /* Set s_setup_bind BEFORE RUN_TEST: setUp fires first, must see the flag. */
@@ -150,7 +152,7 @@ int main(void) {
     s_setup_bind = UI_WALKER_FX_BIND_ALL;
     RUN_TEST(test_walk_without_end_asserts);
     s_setup_bind = UI_WALKER_FX_BIND_ALL;
-    RUN_TEST(test_walk_disables_scissor_on_entry);
+    RUN_TEST(test_walk_sets_whole_scissor_on_entry);
     s_setup_bind = UI_WALKER_FX_BIND_ALL;
     RUN_TEST(test_second_walk_identical);
     s_setup_bind = UI_WALKER_FX_BIND_ALL;

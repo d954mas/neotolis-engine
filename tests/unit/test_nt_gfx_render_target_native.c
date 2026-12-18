@@ -2286,7 +2286,6 @@ static void test_pass_load_preserves_color_and_depth_independently(void) {
 static void scissor_clears_top_quarter(nt_render_target_t src, int width, int height, uint8_t *pixels, uint32_t cap) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = src, .clear_color = {0.0F, 0.0F, 1.0F, 1.0F}, .clear_depth = 1.0F});
     nt_gfx_set_scissor(0, 0, width, height / 4);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {1.0F, 0.0F, 0.0F, 1.0F}});
     read_after_frame(src, width, height, pixels, cap);
     const uint8_t *first = pixels;
@@ -2311,7 +2310,6 @@ static void test_read_pixels_to_buffer_gives_bottom_up_bgra(void) {
     test_target_t target = make_test_target(5, 3, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH24);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {0.0F, 0.0F, 1.0F, 1.0F}, .clear_depth = 1.0F});
     nt_gfx_set_scissor(0, 0, 2, 1); /* the top row */
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {1.0F, 0.5F, 0.0F, 1.0F}});
     nt_gfx_end_pass();
     nt_gfx_end_frame();
@@ -2379,11 +2377,10 @@ static void test_readback_buffer_contract_asserts(void) {
     nt_gfx_end_pass();
 }
 
-static void test_pass_clear_covers_attachment_and_starts_with_scissor_off(void) {
+static void test_pass_clear_covers_attachment_and_starts_with_whole_target_scissor(void) {
     test_target_t target = make_test_target(4, 3, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH24);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_depth = 0.25F});
     nt_gfx_set_scissor(1, 1, 1, 1);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_end_pass();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {0, 1, 0, 1}, .clear_depth = 0.75F});
     nt_gfx_frame_execute();
@@ -2393,8 +2390,11 @@ static void test_pass_clear_covers_attachment_and_starts_with_scissor_off(void) 
     for (uint32_t i = 0; i < 12; i++) {
         TEST_ASSERT_UINT32_WITHIN(1, 750, (uint32_t)((depth[i] * 1000.0F) + 0.5F));
     }
-    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
-    TEST_ASSERT_FALSE(glIsEnabled(GL_SCISSOR_TEST));
+    GLint box[4] = {0};
+    glGetIntegerv(GL_SCISSOR_BOX, box);
+    TEST_ASSERT_TRUE(glIsEnabled(GL_SCISSOR_TEST));
+    const GLint whole[4] = {0, 0, 4, 3};
+    TEST_ASSERT_EQUAL_INT_ARRAY(whole, box, 4);
     uint8_t pixels[48] = {0};
     read_after_frame(target.target, 4, 3, pixels, sizeof(pixels));
     assert_rgba(pixels, 12, 0, 255, 0, 255);
@@ -2461,7 +2461,6 @@ static void test_explicit_clear_preserves_unselected_pixels_and_draw_state(void)
     nt_gfx_bind_vertex_input(input);
     nt_gfx_apply_texture_bindings(NULL, 0);
     nt_gfx_set_scissor(1, 2, 2, 1); /* the bottom row of 3: GL row 0, first in the raw read below */
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {1, 0, 0, 1}, .clear_depth = 0.9F});
     nt_gfx_frame_execute();
     TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
@@ -2485,7 +2484,6 @@ static void test_explicit_clear_preserves_unselected_pixels_and_draw_state(void)
     nt_gfx_clear(&(nt_clear_desc_t){.clear_color = {1, 1, 1, 1}, .clear_depth = 1});
     nt_gfx_frame_execute();
     TEST_ASSERT_EQUAL_UINT32(clears, g_nt_gfx.counters.gl[NT_GFX_GL_glClear]);
-    TEST_ASSERT_TRUE(nt_gfx_test_scissor_enabled());
     TEST_ASSERT_TRUE(glIsEnabled(GL_SCISSOR_TEST));
     nt_gfx_draw(0, 3);
     nt_gfx_frame_execute();
@@ -2503,7 +2501,7 @@ static void test_explicit_clear_preserves_unselected_pixels_and_draw_state(void)
     const uint8_t red[8] = {255, 0, 0, 255, 255, 0, 0, 255};
     memcpy(&expected[4], red, sizeof(red));
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, pixels, sizeof(pixels));
-    nt_gfx_set_scissor_enabled(false);
+    nt_gfx_set_scissor(0, 0, 4, 3); /* the whole target: no clip */
     nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {1, 0, 0, 1}});
     nt_test_gl_read_in_pass(0, 0, 4, 3, pixels);
     assert_rgba(pixels, 12, 255, 0, 0, 255);
@@ -2646,7 +2644,7 @@ static void test_resolve_shows_partial_coverage_and_switches_live(void) {
     TEST_ASSERT_EQUAL_UINT32(0, count_partial_edge_pixels(1));
 }
 
-/* The blit obeys the scissor test; a pass that left scissor on still resolves the whole image. */
+/* The blit obeys the scissor test; a pass that left a small scissor still resolves the whole image. */
 static void test_resolve_ignores_the_pass_scissor(void) {
     require_samples(g_nt_gfx.gpu_caps.sample_counts, 4);
     /* Not square, so swapped width and height lose a row. */
@@ -2655,10 +2653,8 @@ static void test_resolve_ignores_the_pass_scissor(void) {
     const nt_render_target_t resolved = make_resolve_target(NT_TEXTURE_FORMAT_RGBA8, 2, 4);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0, 1, 0, 1}, .resolve_target = resolved});
     nt_gfx_set_scissor(1, 1, 1, 1);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_end_pass();
     nt_gfx_frame_execute();
-    TEST_ASSERT_FALSE(glIsEnabled(GL_SCISSOR_TEST));
     uint8_t pixels[2 * 4 * 4] = {0};
     read_target(resolved, 2, 4, pixels, sizeof(pixels));
     assert_rgba(pixels, 8, 0, 255, 0, 255);
@@ -2792,7 +2788,7 @@ int main(void) {
     RUN_TEST(test_a_later_load_color_pass_resolves);
     RUN_TEST(test_half_float_msaa_with_depth_resolves_values_above_one);
     RUN_TEST(test_pass_load_preserves_color_and_depth_independently);
-    RUN_TEST(test_pass_clear_covers_attachment_and_starts_with_scissor_off);
+    RUN_TEST(test_pass_clear_covers_attachment_and_starts_with_whole_target_scissor);
     RUN_TEST(test_read_pixels_to_buffer_gives_bottom_up_bgra);
     RUN_TEST(test_scissor_rect_is_top_left_in_window_and_target);
     RUN_TEST(test_readback_buffer_contract_asserts);

@@ -358,36 +358,33 @@ void nt_ui_context_layout_size(const nt_ui_context_t *ctx, float *out_w, float *
 
 bool nt_ui_context_has_frame(const nt_ui_context_t *ctx) {
     NT_ASSERT(ctx != NULL && "nt_ui_context_has_frame: ctx must be non-NULL");
-    return ctx->begin_w > 0.0F;
+    return ctx->view.layout_w > 0.0F;
 }
 // #endregion
 
 // #region viewport
-/* Single device<->layout math path: the converters and nt_ui_begin's pointer conversion route here.
- * device->layout: layout = (device - vp.offset) * (layout_dim / vp.size); the inverse for the other
- * direction. Pixel edges map to edges: device x = vp.x is layout 0, x = vp.x + vp.w is layout_w. */
-static void nt_ui_screen_to_layout_vp(const nt_ui_viewport_t *vp, float layout_w, float layout_h, const float screen[2], float out_layout[2]) {
-    NT_ASSERT(vp->w > 0 && vp->h > 0 && "nt_ui_screen_to_layout_vp: viewport size must be > 0 (a begun ctx)");
-    out_layout[0] = (screen[0] - (float)vp->x) * (layout_w / (float)vp->w);
-    out_layout[1] = (screen[1] - (float)vp->y) * (layout_h / (float)vp->h);
-}
-
-static void nt_ui_layout_to_screen_vp(const nt_ui_viewport_t *vp, float layout_w, float layout_h, const float layout[2], float out_screen[2]) {
-    NT_ASSERT(layout_w > 0.0F && layout_h > 0.0F && "nt_ui_layout_to_screen_vp: layout dims must be > 0");
-    out_screen[0] = (float)vp->x + (layout[0] * (float)vp->w / layout_w);
-    out_screen[1] = (float)vp->y + (layout[1] * (float)vp->h / layout_h);
+/* The one device->layout path: the converter and nt_ui_begin's pointer conversion. Pixel edges map to
+ * edges: device x = vp.x is layout 0, x = vp.x + vp.w is layout_w. */
+static void screen_to_layout(const nt_ui_view_t *view, const float screen[2], float out_layout[2]) {
+    const nt_ui_viewport_t *vp = &view->viewport;
+    NT_ASSERT(vp->w > 0 && vp->h > 0 && "nt_ui_screen_to_layout: needs a begun ctx");
+    out_layout[0] = (screen[0] - (float)vp->x) * (view->layout_w / (float)vp->w);
+    out_layout[1] = (screen[1] - (float)vp->y) * (view->layout_h / (float)vp->h);
 }
 
 void nt_ui_screen_to_layout(const nt_ui_context_t *ctx, const float screen[2], float out_layout[2]) {
     NT_ASSERT(ctx != NULL && "nt_ui_screen_to_layout: ctx must be non-NULL");
     NT_ASSERT(screen != NULL && out_layout != NULL && "nt_ui_screen_to_layout: vec args must be non-NULL");
-    nt_ui_screen_to_layout_vp(&ctx->viewport, ctx->begin_w, ctx->begin_h, screen, out_layout);
+    screen_to_layout(&ctx->view, screen, out_layout);
 }
 
 void nt_ui_layout_to_screen(const nt_ui_context_t *ctx, const float layout[2], float out_screen[2]) {
     NT_ASSERT(ctx != NULL && "nt_ui_layout_to_screen: ctx must be non-NULL");
     NT_ASSERT(layout != NULL && out_screen != NULL && "nt_ui_layout_to_screen: vec args must be non-NULL");
-    nt_ui_layout_to_screen_vp(&ctx->viewport, ctx->begin_w, ctx->begin_h, layout, out_screen);
+    const nt_ui_view_t *view = &ctx->view;
+    NT_ASSERT(view->layout_w > 0.0F && "nt_ui_layout_to_screen: needs a begun ctx");
+    out_screen[0] = (float)view->viewport.x + (layout[0] * (float)view->viewport.w / view->layout_w);
+    out_screen[1] = (float)view->viewport.y + (layout[1] * (float)view->viewport.h / view->layout_h);
 }
 
 /* A layout edge to a device pixel edge by the pixel-center rule: a fill of the same rect covers these
@@ -395,12 +392,12 @@ void nt_ui_layout_to_screen(const nt_ui_context_t *ctx, const float layout[2], f
 static int pixel_edge(float layout_edge, float layout_size, int32_t vp_pos, int32_t vp_size) { return (int)vp_pos + (int)ceilf((layout_edge * (float)vp_size / layout_size) - 0.5F); }
 
 nt_ui_viewport_t nt_ui_layout_rect_to_screen(const nt_ui_context_t *ctx, float l, float t, float r, float b) {
-    NT_ASSERT(ctx != NULL && ctx->begin_w > 0.0F && "nt_ui_layout_rect_to_screen: needs a begun ctx");
-    const nt_ui_viewport_t *vp = &ctx->viewport;
-    const int x = pixel_edge(l, ctx->begin_w, vp->x, vp->w);
-    const int y = pixel_edge(t, ctx->begin_h, vp->y, vp->h);
-    const int right = pixel_edge(r, ctx->begin_w, vp->x, vp->w);
-    const int bottom = pixel_edge(b, ctx->begin_h, vp->y, vp->h);
+    NT_ASSERT(ctx != NULL && ctx->view.layout_w > 0.0F && "nt_ui_layout_rect_to_screen: needs a begun ctx");
+    const nt_ui_viewport_t *vp = &ctx->view.viewport;
+    const int x = pixel_edge(l, ctx->view.layout_w, vp->x, vp->w);
+    const int y = pixel_edge(t, ctx->view.layout_h, vp->y, vp->h);
+    const int right = pixel_edge(r, ctx->view.layout_w, vp->x, vp->w);
+    const int bottom = pixel_edge(b, ctx->view.layout_h, vp->y, vp->h);
     return (nt_ui_viewport_t){x, y, right > x ? right - x : 0, bottom > y ? bottom - y : 0};
 }
 // #endregion
@@ -539,9 +536,7 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     g_nt_ui_inframe_ctx = ctx;
     ctx->frame_counter++; /* one bump per frame (stable across the whole frame) */
 
-    ctx->begin_w = layout_w;
-    ctx->begin_h = layout_h;
-    ctx->viewport = vp;
+    ctx->view = frame->view;
     if (frame->view_proj != NULL) {
         for (int i = 0; i < 16; ++i) {
             NT_ASSERT(isfinite(frame->view_proj[i]) && "nt_ui_begin: view_proj must be finite");
@@ -574,7 +569,7 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
         nt_pointer_t *p = &ctx->frame_pointers[i];
         const float device[2] = {p->x, p->y};
         float layout[2];
-        nt_ui_screen_to_layout_vp(&vp, layout_w, layout_h, device, layout);
+        screen_to_layout(&ctx->view, device, layout);
         p->x = layout[0];
         p->y = layout[1];
         p->dx *= inv_sx; /* delta carries only the scale (no offset) */
@@ -1618,7 +1613,7 @@ static void scissor_push(const nt_ui_context_t *ctx, const Clay_RenderCommand *c
     const bool both_false = !clip->horizontal && !clip->vertical;
     const Clay_BoundingBox box = c->boundingBox;
     /* An unclipped axis is the whole layout, which maps to the whole viewport. */
-    scissor_rect_t rect = {0.0F, 0.0F, ctx->begin_w, ctx->begin_h};
+    scissor_rect_t rect = {0.0F, 0.0F, ctx->view.layout_w, ctx->view.layout_h};
     if (clip->horizontal || both_false) {
         rect.l = box.x;
         rect.r = box.x + fmaxf(box.width, 0.0F);
@@ -1663,14 +1658,14 @@ static void scissor_push(const nt_ui_context_t *ctx, const Clay_RenderCommand *c
     stack[(*depth)++] = rect;
 
     nt_ui_internal_set_scissor_layout(ctx, rect.l, rect.t, rect.r, rect.b);
-    nt_gfx_set_scissor_enabled(true);
 }
 
 static void scissor_pop(const nt_ui_context_t *ctx, scissor_rect_t *stack, int *depth) {
     NT_ASSERT(*depth > 0 && "scissor underflow");
     (*depth)--;
     if (*depth == 0) {
-        nt_gfx_set_scissor_enabled(false);
+        const nt_ui_viewport_t *vp = &ctx->view.viewport;
+        nt_gfx_set_scissor(vp->x, vp->y, vp->w, vp->h); /* no clip: the walk's whole rect */
     } else {
         const scissor_rect_t r = stack[*depth - 1];
         nt_ui_internal_set_scissor_layout(ctx, r.l, r.t, r.r, r.b);
@@ -1825,6 +1820,39 @@ static void apply_element_depth_bias(const nt_ui_context_t *ctx, uint16_t hierar
     world_mat4[14] += (biased[2] * inv_w) - origin[2];
 }
 
+/* A clip box through its element's transform, as the layout AABB of its corners (GL scissor is
+ * axis-aligned, so a rotated clip keeps its AABB). 2D: m maps layout to layout. 3D: layout -> world
+ * -> view_proj -> NDC -> layout; a corner behind the camera clips nothing (the whole layout). */
+static Clay_BoundingBox clip_layout_aabb(const nt_ui_context_t *ctx, const float m[16], Clay_BoundingBox b) {
+    const float corners[4][2] = {{b.x, b.y}, {b.x + b.width, b.y}, {b.x + b.width, b.y + b.height}, {b.x, b.y + b.height}};
+    const float *p = ctx->view_proj;
+    float lo[2] = {INFINITY, INFINITY};
+    float hi[2] = {-INFINITY, -INFINITY};
+    for (int k = 0; k < 4; ++k) {
+        const float cx = corners[k][0];
+        const float cy = corners[k][1];
+        float x = (m[0] * cx) + (m[4] * cy) + m[12];
+        float y = (m[1] * cx) + (m[5] * cy) + m[13];
+        if (ctx->use_raycast_input) {
+            const float z = (m[2] * cx) + (m[6] * cy) + m[14];
+            const float w = (m[3] * cx) + (m[7] * cy) + m[15];
+            const float clip_w = (p[3] * x) + (p[7] * y) + (p[11] * z) + (p[15] * w);
+            if (clip_w <= 0.0F) {
+                return (Clay_BoundingBox){0.0F, 0.0F, ctx->view.layout_w, ctx->view.layout_h};
+            }
+            const float ndc_x = ((p[0] * x) + (p[4] * y) + (p[8] * z) + (p[12] * w)) / clip_w;
+            const float ndc_y = ((p[1] * x) + (p[5] * y) + (p[9] * z) + (p[13] * w)) / clip_w;
+            x = ((ndc_x * 0.5F) + 0.5F) * ctx->view.layout_w;
+            y = (0.5F - (ndc_y * 0.5F)) * ctx->view.layout_h;
+        }
+        lo[0] = fminf(lo[0], x);
+        lo[1] = fminf(lo[1], y);
+        hi[0] = fmaxf(hi[0], x);
+        hi[1] = fmaxf(hi[1], y);
+    }
+    return (Clay_BoundingBox){lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]};
+}
+
 /* For 2D ctx: bake the screen Y-flip (Clay Y-down → GL Y-up) into world_mat4 = Y_flip · ws->m.
  * For 3D ctx (use_raycast_input): world_mat4 = ws->m verbatim; the game's view_proj handles screen
  * mapping, and the custom handler / sprite renderer composes view_proj × world_mat4 as needed.
@@ -1832,7 +1860,7 @@ static void apply_element_depth_bias(const nt_ui_context_t *ctx, uint16_t hierar
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, scissor_rect_t *scissor_stack, int *depth, nt_ui_walker_state_t *ws, nt_ui_walk_counters_t *counters,
                              bool force_screen_space, clip_cache_entry_t *clip_cache, int *clip_cache_len) {
-    const float layout_h = ctx->begin_h;
+    const float layout_h = ctx->view.layout_h;
 
     float world_mat4[16];
     memcpy(world_mat4, ws->m, sizeof world_mat4);
@@ -1921,39 +1949,9 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
         NT_ASSERT(isfinite(c->boundingBox.x + c->boundingBox.width) && isfinite(c->boundingBox.y + c->boundingBox.height) && "nt_ui scissor bbox must be finite");
         counters->scissor_command_count++;
         Clay_RenderCommand local = *c;
-        if (force_screen_space) {
-            scissor_push(ctx, &local, scissor_stack, depth, clip_cache, clip_cache_len);
-            if ((uint32_t)*depth > counters->max_scissor_depth) {
-                counters->max_scissor_depth = (uint32_t)*depth;
-            }
-            return;
+        if (!force_screen_space) {
+            local.boundingBox = clip_layout_aabb(ctx, ws->m, c->boundingBox);
         }
-        /* GL scissor is axis-aligned in fb space; rotated clip emits the bounding-AABB of the
-         * 4 transformed corners. world_mat4 maps Clay (x,y,0,1) → world. */
-        const float bx = c->boundingBox.x;
-        const float by = c->boundingBox.y;
-        const float bw = c->boundingBox.width;
-        const float bh = c->boundingBox.height;
-        const float corners[4][2] = {{bx, by}, {bx + bw, by}, {bx + bw, by + bh}, {bx, by + bh}};
-        float wx[4];
-        float wy[4];
-        for (int ci = 0; ci < 4; ++ci) {
-            wx[ci] = (world_mat4[0] * corners[ci][0]) + (world_mat4[4] * corners[ci][1]) + world_mat4[12];
-            wy[ci] = (world_mat4[1] * corners[ci][0]) + (world_mat4[5] * corners[ci][1]) + world_mat4[13];
-        }
-        float mn_x = wx[0];
-        float mx_x = wx[0];
-        float mn_y = wy[0];
-        float mx_y = wy[0];
-        for (int ci = 1; ci < 4; ++ci) {
-            mn_x = fminf(mn_x, wx[ci]);
-            mx_x = fmaxf(mx_x, wx[ci]);
-            mn_y = fminf(mn_y, wy[ci]);
-            mx_y = fmaxf(mx_y, wy[ci]);
-        }
-        /* scissor_push reads Clay Y-down layout: flip the world AABB back. */
-        const float clay_top_y = layout_h - mx_y;
-        local.boundingBox = (Clay_BoundingBox){.x = mn_x, .y = clay_top_y, .width = mx_x - mn_x, .height = mx_y - mn_y};
         scissor_push(ctx, &local, scissor_stack, depth, clip_cache, clip_cache_len);
         if ((uint32_t)*depth > counters->max_scissor_depth) {
             counters->max_scissor_depth = (uint32_t)*depth;
@@ -1979,9 +1977,11 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, nt_ui_walk_mode_t mode) {
     // #endregion
     const bool update_metrics = mode == NT_UI_WALK_MODE_MAIN;
 
-    // #region entry-scissor
-    /* Walker owns GL scissor across the call. */
-    nt_gfx_set_scissor_enabled(false);
+    // #region entry-viewport
+    /* Before any early-out: the walk always leaves the pass viewport and scissor at its rect. */
+    const nt_ui_viewport_t *vp = &ctx->view.viewport;
+    nt_gfx_set_viewport(vp->x, vp->y, vp->w, vp->h);
+    nt_gfx_set_scissor(vp->x, vp->y, vp->w, vp->h);
     // #endregion
 
     NT_ASSERT(ctx->sprite_material.id != 0 && "nt_ui_set_sprite_material(ctx,...) required before nt_ui_walk");
@@ -2033,9 +2033,7 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, nt_ui_walk_mode_t mode) {
     const uint32_t calls_at_entry = nt_gfx_draw_calls(&g_nt_gfx.counters);
     // #endregion
 
-    // #region viewport-bind
-    nt_gfx_set_viewport(ctx->viewport.x, ctx->viewport.y, ctx->viewport.w, ctx->viewport.h);
-
+    // #region inspector-materials
 #if NT_UI_DEBUG_TOOLS
     /* DEBUG_INSPECTOR: render with the inspector's own overlay materials (typically depth-off) when the
      * game supplied them, so the debug view stays on top without touching the game scene's depth.
@@ -2156,7 +2154,6 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, nt_ui_walk_mode_t mode) {
 
     // #region exit + metrics
     NT_ASSERT(depth == 0 && "unbalanced scissor stack at walk exit");
-    nt_gfx_set_scissor_enabled(false);
 
     /* Counters reset only at nt_gfx_begin_frame, which asserts no open pass, so a walk inside a pass never sees a reset. */
     const uint32_t calls_after = nt_gfx_draw_calls(&g_nt_gfx.counters);

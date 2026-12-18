@@ -35,15 +35,6 @@ static void test_set_scissor_round_trips(void) {
     TEST_ASSERT_EQUAL_INT(200, rect[3]);
 }
 
-/* ---- GFX-02: nt_gfx_set_scissor_enabled round-trips via probe ---- */
-static void test_set_scissor_enabled_round_trips(void) {
-    nt_gfx_set_scissor(0, 0, 8, 8);
-    nt_gfx_set_scissor_enabled(true);
-    TEST_ASSERT_TRUE(nt_gfx_test_scissor_enabled());
-    nt_gfx_set_scissor_enabled(false);
-    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
-}
-
 /* ---- GFX-03: nt_gfx_set_viewport round-trips ---- */
 static void test_set_viewport_round_trips(void) {
     nt_gfx_set_viewport(0, 0, 1280, 720);
@@ -55,28 +46,14 @@ static void test_set_viewport_round_trips(void) {
     TEST_ASSERT_EQUAL_INT(720, rect[3]);
 }
 
-/* ---- GFX-03 (independence): viewport survives scissor toggle ---- */
-static void test_viewport_survives_scissor_toggle(void) {
+/* ---- GFX-03 (independence): viewport survives a scissor change ---- */
+static void test_viewport_survives_scissor_change(void) {
     nt_gfx_set_viewport(0, 0, 800, 600);
     nt_gfx_set_scissor(0, 0, 8, 8);
-    nt_gfx_set_scissor_enabled(true);
-    nt_gfx_set_scissor_enabled(false);
     int rect[4] = {0};
     nt_gfx_test_viewport_rect(rect);
     TEST_ASSERT_EQUAL_INT(800, rect[2]);
     TEST_ASSERT_EQUAL_INT(600, rect[3]);
-}
-
-/* The front-end mirror owns scissor enable, so a repeated value never reaches the backend. */
-static void test_scissor_enable_dedups_before_the_backend(void) {
-    nt_gfx_fake_reset();
-    nt_gfx_set_scissor(0, 0, 8, 8);
-    nt_gfx_set_scissor_enabled(true);
-    nt_gfx_set_scissor_enabled(true);
-    nt_gfx_set_scissor_enabled(false);
-    nt_gfx_end_pass();
-    nt_gfx_end_frame();
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_set_scissor_enabled_count());
 }
 
 static void assert_rect(int x, int y, int w, int h, const int *rect) {
@@ -123,39 +100,30 @@ static void test_render_target_pass_flips_against_its_height(void) {
     assert_rect(1, 32 - 2 - 4, 3, 4, nt_gfx_fake_last_scissor_rect());
 }
 
-/* The scissor rect is pass state: enabling it in the next pass without a new rect is a caller bug. */
-static void test_scissor_rect_does_not_carry_into_next_pass(void) {
+/* The scissor rect is pass state: the next pass starts with the whole-target box, and the same rect
+ * set again in a later pass reaches the backend instead of caching against the previous pass. */
+static void test_pass_starts_with_whole_target_scissor(void) {
     nt_gfx_set_scissor(1, 2, 3, 4);
     nt_gfx_end_pass();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    NT_TEST_EXPECT_ASSERT(nt_gfx_set_scissor_enabled(true));
-}
-
-/* On a lost context gfx skips the rect, so enable cannot demand it. */
-static void test_lost_context_enable_without_rect_does_not_assert(void) {
     nt_gfx_end_pass();
-    nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
+    assert_rect(0, 0, WINDOW_W, WINDOW_H, nt_gfx_fake_last_scissor_rect());
     nt_gfx_begin_frame(WINDOW_W, WINDOW_H);
-    TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_set_scissor(1, 2, 3, 4);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_end_pass();
-    nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
+    assert_rect(1, WINDOW_H - 2 - 4, 3, 4, nt_gfx_fake_last_scissor_rect());
 }
 
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_set_scissor_round_trips);
-    RUN_TEST(test_set_scissor_enabled_round_trips);
     RUN_TEST(test_set_viewport_round_trips);
-    RUN_TEST(test_viewport_survives_scissor_toggle);
-    RUN_TEST(test_scissor_enable_dedups_before_the_backend);
+    RUN_TEST(test_viewport_survives_scissor_change);
     RUN_TEST(test_window_pass_flips_against_window_height);
     RUN_TEST(test_render_target_pass_flips_against_its_height);
-    RUN_TEST(test_scissor_rect_does_not_carry_into_next_pass);
-    RUN_TEST(test_lost_context_enable_without_rect_does_not_assert);
+    RUN_TEST(test_pass_starts_with_whole_target_scissor);
     return UNITY_END();
 }

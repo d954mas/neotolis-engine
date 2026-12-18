@@ -1,7 +1,7 @@
 /* Device<->layout viewport ownership (nt_ui_begin contract).
  *
  * The ctx owns the single device<->layout mapping: nt_ui_begin takes the RAW DEVICE pointer and the
- * lazy hit-test resolve converts it through ctx->viewport. These cases lock:
+ * lazy hit-test resolve converts it through ctx->view.viewport. These cases lock:
  *   1. A viewport the size of the layout maps device == layout.
  *   2. A non-trivial LETTERBOX-like viewport maps a device pointer onto the widget at the matching
  *      LAYOUT position (the hot-resolve hits it).

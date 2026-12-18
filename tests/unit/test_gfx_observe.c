@@ -393,8 +393,6 @@ static void test_begin_pass_needs_an_open_frame_without_a_pass_also_on_a_loss(vo
 static void test_scissor_and_viewport_require_an_open_pass(void) {
     NT_TEST_EXPECT_ASSERT(nt_gfx_set_scissor(0, 0, 1, 1));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "set_scissor: must be called inside a pass"));
-    NT_TEST_EXPECT_ASSERT(nt_gfx_set_scissor_enabled(true));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "set_scissor_enabled: must be called inside a pass"));
     NT_TEST_EXPECT_ASSERT(nt_gfx_set_viewport(0, 0, 1, 1));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "set_viewport: must be called inside a pass"));
 }
@@ -414,7 +412,6 @@ static void test_draw_state_in_a_pass_on_a_lost_context_does_not_assert(void) {
     /* On a lost context the game's pass opens without recording; its draw state calls return quietly. */
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_set_scissor(0, 0, 1, 1);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_set_viewport(0, 0, 1, 1);
     nt_gfx_bind_uniform_block(0, block, sizeof(block));
     TEST_ASSERT_EQUAL_UINT32(0, g_nt_gfx_stream.used);
@@ -790,7 +787,8 @@ static void test_accepted_counters_match_recorded_results(void) {
     record_next_frame();
     draw_setup();
     nt_gfx_draw(0, 3);
-    nt_gfx_set_scissor_enabled(false); /* unchanged: a cache result, not counted */
+    nt_gfx_set_scissor(0, 0, 1, 1);
+    nt_gfx_set_scissor(0, 0, 1, 1); /* unchanged: a cache result, not counted */
     nt_gfx_bind_pipeline((nt_pipeline_t){0});
     draw_teardown();
     nt_gfx_fake_set_context_lost(true); /* a create that meets the loss ends CONTEXT_LOST, not counted */
@@ -826,7 +824,7 @@ static void test_capture_defines_inherited_resources_without_scissor_state(void)
             TEST_ASSERT_EQUAL_UINT64(24, e->data.buffer.size);
             buffer_found = true;
         }
-        TEST_ASSERT_FALSE(e->kind == NT_GFX_EVENT_INITIAL && (e->operation == NT_GFX_OP_SCISSOR || e->operation == NT_GFX_OP_SCISSOR_ENABLE));
+        TEST_ASSERT_FALSE(e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_SCISSOR);
     }
     TEST_ASSERT_TRUE(buffer_found);
 }

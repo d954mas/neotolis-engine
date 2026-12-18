@@ -218,10 +218,7 @@ struct nt_ui_context {
     uint32_t frame_pointer_count;
     uint32_t frame_primary; /* the nt_ui_begin primary: menus and the inspector follow it */
     float frame_dt;
-    nt_ui_viewport_t viewport;
-    /* begin dims (= screen_w/h) — the layout size the device<->layout conversion divides by. Stored so
-     * the conversion is self-contained (no g_nt_window, no Clay read). */
-    float begin_w, begin_h;
+    nt_ui_view_t view; /* the last nt_ui_begin's; layout_w == 0 before the first */
 
     /* capture_seen[] tracks who touched the capture this frame — orphans cleared on begin. */
     nt_ui_capture_t captures[NT_INPUT_MAX_POINTERS];
@@ -581,7 +578,7 @@ void nt_ui_internal_emit_filled_quad_m(nt_resource_t atlas, uint32_t region, con
 
 void nt_ui_internal_emit_outline_m(nt_resource_t atlas, uint32_t region, const float c[4][2], float thickness, const float model[16], uint32_t color);
 
-/* Scissor of a layout rect (edges, Clay Y-down) through the ctx viewport, rounded once. Caller wraps in scissor_enabled(true/false). */
+/* Scissor of a layout rect (edges, Clay Y-down) through the ctx viewport, rounded once. */
 void nt_ui_internal_set_scissor_layout(const nt_ui_context_t *ctx, float l, float t, float r, float b);
 
 /* Scroll offset for an engine-internal clip pane (inspector) keyed by Clay element id; drives

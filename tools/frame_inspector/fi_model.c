@@ -1287,7 +1287,6 @@ static bool streamed(const nt_gfx_event_t *e) {
     case NT_GFX_OP_VERTEX_INPUT:
     case NT_GFX_OP_TEXTURE_SET:
     case NT_GFX_OP_SCISSOR:
-    case NT_GFX_OP_SCISSOR_ENABLE:
     case NT_GFX_OP_VIEWPORT:
     case NT_GFX_OP_DRAW:
     case NT_GFX_OP_DRAW_INDEXED:
@@ -1716,8 +1715,8 @@ void fi_request_state(const fi_frame_t *frame, uint32_t at, fi_request_state_t *
             out->pipeline = out->vertex_input = out->texture_set = out->viewport = out->scissor = FI_NONE;
             memset(out->ubo, 0xFF, sizeof(out->ubo));
             break;
-        case NT_GFX_OP_END_PASS: /* every pass ends with scissor off */
-            out->pass = out->scissor_enable = FI_NONE;
+        case NT_GFX_OP_END_PASS:
+            out->pass = FI_NONE;
             break;
         case NT_GFX_OP_PIPELINE:
             if (set) {
@@ -1742,9 +1741,6 @@ void fi_request_state(const fi_frame_t *frame, uint32_t at, fi_request_state_t *
             break;
         case NT_GFX_OP_SCISSOR:
             out->scissor = set ? i : out->scissor;
-            break;
-        case NT_GFX_OP_SCISSOR_ENABLE:
-            out->scissor_enable = set ? i : out->scissor_enable;
             break;
         case NT_GFX_OP_UBO:
             if (set && e->data.ubo.slot < 8) {

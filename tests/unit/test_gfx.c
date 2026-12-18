@@ -3643,7 +3643,6 @@ void test_stream_records_every_draw_phase_call(void) {
     EXPECT_RECORDED(begin_stream_test_pass());
     EXPECT_RECORDED(nt_gfx_clear(&(nt_clear_desc_t){.color = true}));
     EXPECT_RECORDED(nt_gfx_set_scissor(0, 0, 4, 4));
-    EXPECT_RECORDED(nt_gfx_set_scissor_enabled(true));
     EXPECT_RECORDED(nt_gfx_set_viewport(0, 0, 4, 4));
     EXPECT_RECORDED(nt_gfx_bind_uniform_block(0, v, sizeof(v)));
     EXPECT_RECORDED(nt_gfx_bind_uniform_block(NT_GFX_SLOT_MATERIAL, v, sizeof(v)));

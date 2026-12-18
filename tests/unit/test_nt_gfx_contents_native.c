@@ -585,7 +585,6 @@ static void test_a_window_pass_end_reads_the_window_depth(void) {
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_set_scissor(0, (int)height - 2, 3, 2); /* the window's bottom-left corner: the first three texels of the first two stored rows */
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_clear(&(nt_clear_desc_t){.clear_depth = 0.0F, .depth = true});
     nt_gfx_end_pass();
     const nt_gfx_capture_view_t view = run_close();

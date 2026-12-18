@@ -3489,7 +3489,6 @@ static void stage_viewport(uint32_t part, uint32_t count) {
     stage_camera(part, count, rect);
     nt_gfx_set_viewport(rect[0], rect[1], rect[2], rect[3]);
     nt_gfx_set_scissor(rect[0], rect[1], rect[2], rect[3]);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &s_frame_uniforms, sizeof s_frame_uniforms);
     nt_shape_renderer_set_vp(s_frame_uniforms.view_proj);
 }
@@ -3888,7 +3887,6 @@ static void ordering_draw_depth_pass(void) {
     int rect[4];
     stage_camera(0, 2, rect);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_order_depth.depth_rt, .clear_depth = 1.0F});
-    nt_gfx_set_scissor_enabled(false);
     nt_gfx_set_viewport(0, 0, (int)ORDER_DEPTH_SIZE, (int)ORDER_DEPTH_SIZE);
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &s_frame_uniforms, sizeof s_frame_uniforms);
     const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
@@ -4762,8 +4760,8 @@ static void root_motion_declare_controls(void) {
 
 static void end_stage(void) {
     nt_shape_renderer_flush();
-    nt_gfx_set_scissor_enabled(false);
     nt_gfx_set_viewport(0, 0, (int)g_nt_window.fb_width, (int)g_nt_window.fb_height);
+    nt_gfx_set_scissor(0, 0, (int)g_nt_window.fb_width, (int)g_nt_window.fb_height);
 }
 // #endregion
 

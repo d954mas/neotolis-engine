@@ -239,7 +239,7 @@ static void test_debug_emit_matches_walker_coord_space(void) {
     /* Draw into a 640x480 sub-rect at (100, 80): the overlay sets that viewport, and the world Y still
      * flips by the layout height (600), not the viewport's. The overlay emits the OUTLINE last per zone
      * (4 edge quads); the LAST emit is the 4th edge of the visual bbox. */
-    s_fx.ctx->viewport = (nt_ui_viewport_t){100, 80, 640, 480};
+    s_fx.ctx->view.viewport = (nt_ui_viewport_t){100, 80, 640, 480};
     nt_ui_debug_draw_hit_zones(s_fx.ctx, NT_UI_DEBUG_HIT_ALL, NT_FONT_INVALID, 0.0F);
     int vp[4] = {0};
     nt_gfx_test_viewport_rect(vp);

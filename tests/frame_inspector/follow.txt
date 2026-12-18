@@ -23,17 +23,17 @@ see @8
 absent @7
 # Back to a row of another frame shows the row, even when the list stood where that row would show.
 key end
-expect frame=0 view=raw selected=@711
+expect frame=0 view=raw selected=@703
 key ctrl+right
 expect frame=1 view=raw selected=none
 # A new frame opens at its first row.
 see @0
 key end
-expect frame=1 selected=@711
+expect frame=1 selected=@703
 key alt+left
-expect frame=0 selected=@711
+expect frame=0 selected=@703
 # Its list row and the panel title.
-see @711 2
+see @703 2
 
 # A frame switch keeps the filters, but for a number that counts nothing in the new frame: a Shift range's rows, and
 # an object of another file (handles name objects of one file).
@@ -44,9 +44,9 @@ key shift+down
 key shift+down
 key shift+down
 key shift+down
-expect selected=@222 anchor=@202
+expect selected=@221 anchor=@201
 click 3 1
-expect filter="draw requests in the rows of @202..@222" range=set
+expect filter="draw requests in the rows of @201..@221" range=set
 key ctrl+right
 expect frame=1 filter= range=none
 click Information

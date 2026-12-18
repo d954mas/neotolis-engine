@@ -182,7 +182,7 @@ The source uses any `sampler2D` color format — the uncompressed set (`R8`,
 values; integer and depth formats are invalid. `temp` and
 `dest` are distinct valid `RGBA8` targets matching the source size. The helper
 samples the source `NEAREST` with clamped edges, whatever its default sampler;
-taps land on texel centres. Its own passes start with scissor disabled, so the
+taps land on texel centres. Its own passes start with the whole-target scissor, so the
 caller's scissor does not affect it. The helper does not restore prior graphics
 bindings. Each pass binds its direction, radius and kernel as one `Draw` uniform
 block, so a host budgets 512 bytes of `frame_capacity[NT_GFX_FRAME_UNIFORM]` per

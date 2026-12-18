@@ -174,10 +174,6 @@ void nt_gfx_frame_execute(void) {
             nt_gfx_backend_set_scissor((int)w[0], (int)w[1], (int)w[2], (int)w[3]);
             w += 4;
             break;
-        case NT_GFX_CMD_SET_SCISSOR_ENABLED:
-            nt_gfx_backend_set_scissor_enabled(w[0] != 0);
-            w += 1;
-            break;
         case NT_GFX_CMD_SET_VIEWPORT:
             nt_gfx_backend_set_viewport((int)w[0], (int)w[1], (int)w[2], (int)w[3]);
             w += 4;

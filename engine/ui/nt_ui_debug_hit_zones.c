@@ -239,8 +239,8 @@ void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, nt_ui_debug_hit_mode_t mod
     const nt_material_t smat = (is_3d && ctx->inspector_sprite_material.id != 0U) ? ctx->inspector_sprite_material : ctx->sprite_material;
     const nt_material_t tmat = (is_3d && ctx->inspector_text_material.id != 0U) ? ctx->inspector_text_material : ctx->text_material;
     nt_sprite_renderer_set_material(smat);
-    nt_gfx_set_viewport(ctx->viewport.x, ctx->viewport.y, ctx->viewport.w, ctx->viewport.h);
-    const float layout_h = ctx->begin_h;
+    nt_gfx_set_viewport(ctx->view.viewport.x, ctx->view.viewport.y, ctx->view.viewport.w, ctx->view.viewport.h);
+    const float layout_h = ctx->view.layout_h;
 
     for (uint32_t i = 0; i < ctx->debug_zone_count; ++i) {
         const nt_ui_debug_zone_t *z = &ctx->debug_zones[i];

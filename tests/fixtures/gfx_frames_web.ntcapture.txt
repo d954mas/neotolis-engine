@@ -1,18 +1,15 @@
-ntcapture 13
-frame sequence=5 platform=web records=28 execute=21..28
+ntcapture 14
+frame sequence=5 platform=web records=26 execute=20..26
 payload series=0 bytes=0
-counter stream_bytes=108
+counter stream_bytes=100
 counter accepted.PASS=1
 counter accepted.END_PASS=1
 counter accepted.SCISSOR=1
-counter accepted.SCISSOR_ENABLE=1
 counter accepted.TIMER_DISJOINT=1
 counter accepted.CLEAR=1
 counter gl.glClear=2
 counter gl.glClearColor=2
-counter gl.glDisable=1
-counter gl.glEnable=1
-counter gl.glScissor=1
+counter gl.glScissor=2
 0 INITIAL op=STATE layer=FRONTEND width=1280 height=720 ubo_align=256
 1 DEFINITION op=CREATE obj=BUFFER:65537 size=16384 slot=1 usage=2 label="frame_uniform"
 2 INITIAL op=STATE layer=BACKEND active_texture=33984 upload_vertex_array=2 array_buffer=3 window_alpha=8 window_depth=24
@@ -31,31 +28,26 @@ counter gl.glScissor=1
 15 OP op=TIMER_DISJOINT result=ACCEPTED
 16 OP op=PASS result=ACCEPTED color=[0.1,0.2,0.45,1] depth=1
 17 OP op=SCISSOR result=ACCEPTED x=160 y=90 width=640 height=360
-18 OP op=SCISSOR_ENABLE result=ACCEPTED on=1
-19 OP op=CLEAR obj=RENDER_TARGET:0 result=ACCEPTED clear_color=[0.9,0.55,0.1,1] color=1
-20 OP op=END_PASS result=ACCEPTED
+18 OP op=CLEAR obj=RENDER_TARGET:0 result=ACCEPTED clear_color=[0.9,0.55,0.1,1] color=1
+19 OP op=END_PASS result=ACCEPTED
+20   BACKEND op=STATE call=glScissor link=@16 args=[0,0,1280,720]
 21   BACKEND op=STATE call=glClearColor link=@16 values=[0.1,0.2,0.45,1]
 22   BACKEND op=STATE call=glClear link=@16 args=[16640]
 23   BACKEND op=STATE call=glScissor link=@17 args=[160,270,640,360]
-24   BACKEND op=STATE call=glEnable link=@18 args=[3089]
-25   BACKEND op=STATE call=glClearColor link=@19 values=[0.9,0.55,0.1,1]
-26   BACKEND op=STATE call=glClear link=@19 args=[16384]
-27   BACKEND op=STATE call=glDisable link=@20 args=[3089]
-ntcapture 13
-frame sequence=6 platform=web records=28 execute=21..28
+24   BACKEND op=STATE call=glClearColor link=@18 values=[0.9,0.55,0.1,1]
+25   BACKEND op=STATE call=glClear link=@18 args=[16384]
+ntcapture 14
+frame sequence=6 platform=web records=26 execute=20..26
 payload series=0 bytes=0
-counter stream_bytes=108
+counter stream_bytes=100
 counter accepted.PASS=1
 counter accepted.END_PASS=1
 counter accepted.SCISSOR=1
-counter accepted.SCISSOR_ENABLE=1
 counter accepted.TIMER_DISJOINT=1
 counter accepted.CLEAR=1
 counter gl.glClear=2
 counter gl.glClearColor=2
-counter gl.glDisable=1
-counter gl.glEnable=1
-counter gl.glScissor=1
+counter gl.glScissor=2
 0 INITIAL op=STATE layer=FRONTEND width=1280 height=720 ubo_align=256
 1 DEFINITION op=CREATE obj=BUFFER:65537 size=16384 slot=1 usage=2 label="frame_uniform"
 2 INITIAL op=STATE layer=BACKEND active_texture=33984 upload_vertex_array=2 array_buffer=3 window_alpha=8 window_depth=24
@@ -74,13 +66,11 @@ counter gl.glScissor=1
 15 OP op=TIMER_DISJOINT result=ACCEPTED
 16 OP op=PASS result=ACCEPTED color=[0.1,0.2,0.45,1] depth=1
 17 OP op=SCISSOR result=ACCEPTED x=160 y=90 width=640 height=360
-18 OP op=SCISSOR_ENABLE result=ACCEPTED on=1
-19 OP op=CLEAR obj=RENDER_TARGET:0 result=ACCEPTED clear_color=[0.9,0.55,0.1,1] color=1
-20 OP op=END_PASS result=ACCEPTED
+18 OP op=CLEAR obj=RENDER_TARGET:0 result=ACCEPTED clear_color=[0.9,0.55,0.1,1] color=1
+19 OP op=END_PASS result=ACCEPTED
+20   BACKEND op=STATE call=glScissor link=@16 args=[0,0,1280,720]
 21   BACKEND op=STATE call=glClearColor link=@16 values=[0.1,0.2,0.45,1]
 22   BACKEND op=STATE call=glClear link=@16 args=[16640]
 23   BACKEND op=STATE call=glScissor link=@17 args=[160,270,640,360]
-24   BACKEND op=STATE call=glEnable link=@18 args=[3089]
-25   BACKEND op=STATE call=glClearColor link=@19 values=[0.9,0.55,0.1,1]
-26   BACKEND op=STATE call=glClear link=@19 args=[16384]
-27   BACKEND op=STATE call=glDisable link=@20 args=[3089]
+24   BACKEND op=STATE call=glClearColor link=@18 values=[0.9,0.55,0.1,1]
+25   BACKEND op=STATE call=glClear link=@18 args=[16384]

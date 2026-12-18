@@ -9,8 +9,10 @@
 
 #include "clay.h"
 #include "graphics/nt_gfx.h"
+#include "graphics/nt_gfx_frame.h"
 #include "input/nt_input.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_fx_frame.h"
 #include "test_helpers/ui_test_arena.h"
@@ -1863,7 +1865,19 @@ static void test_inspector_hover_transformed_widget(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_ui_id("xf_btn"), s_fx.ctx->inspector_highlight_id);
 }
 
-/* ---- Test 15z: GPU scissor pinned to GAME area; restored to disabled on exit ---- */
+/* The overlay's scissor calls as the backend got them, GL bottom-left in the fixture's 800x600 pass: the game
+ * area, then the whole viewport back. */
+static void overlay_draw_scissors(int game[4], int restored[4]) {
+    nt_gfx_frame_execute(); /* the earlier calls of the frame reach the backend first */
+    const uint32_t first = nt_gfx_fake_scissor_count();
+    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
+    nt_gfx_frame_execute();
+    TEST_ASSERT_EQUAL_UINT32(first + 2U, nt_gfx_fake_scissor_count());
+    memcpy(game, nt_gfx_fake_scissor_at(first), 4 * sizeof(int));
+    memcpy(restored, nt_gfx_fake_scissor_at(first + 1U), 4 * sizeof(int));
+}
+
+/* ---- Test 15z: GPU scissor pinned to GAME area; back to the whole viewport on exit ---- */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_inspector_overlay_scissor_clips_highlight_outside_panel(void) {
     nt_ui_inspector_set_active(s_fx.ctx, true);
@@ -1895,41 +1909,33 @@ static void test_inspector_overlay_scissor_clips_highlight_outside_panel(void) {
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(nt_ui_id("scissor_target"), s_fx.ctx->inspector_highlight_id);
 
-    /* Pre-flight sentinel so we can attribute scissor changes to the overlay. */
+    /* Pre-flight sentinel so the overlay's game-area rect is a change. */
     nt_gfx_set_scissor(0, 0, 0, 0);
-    nt_gfx_set_scissor_enabled(false);
-    int pre_rect[4] = {0};
-    nt_gfx_test_scissor_rect(pre_rect);
-    TEST_ASSERT_EQUAL_INT(0, pre_rect[2]);
-    TEST_ASSERT_EQUAL_INT(0, pre_rect[3]);
 
-    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
-
-    /* Scissor = GAME area: [0, 0, 400, 600], top-left. */
+    /* Scissor = GAME area: [0, 0, 400, 600]; then the whole 800x600 viewport. */
     int rect[4] = {0};
-    nt_gfx_test_scissor_rect(rect);
+    int restored[4] = {0};
+    overlay_draw_scissors(rect, restored);
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, rect[0], "scissor x must be game-area left");
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, rect[1], "scissor y must be the viewport top");
     TEST_ASSERT_EQUAL_INT_MESSAGE(400, rect[2], "scissor width must equal panel_left_x = screen_w - NT_UI_INSPECTOR_PANEL_WIDTH");
     TEST_ASSERT_EQUAL_INT_MESSAGE(600, rect[3], "scissor height must equal viewport height");
-
-    /* Overlay must disable scissor on exit (walker-exit invariant). */
-    TEST_ASSERT_FALSE_MESSAGE(nt_gfx_test_scissor_enabled(), "overlay must restore scissor to DISABLED on exit");
+    const int whole[4] = {0, 0, 800, 600};
+    TEST_ASSERT_EQUAL_INT_ARRAY(whole, restored, 4);
 
     /* In a 640x480 sub-rect at (100, 80) the game area maps at 0.8: the overlay sets that viewport and clips inside it. */
-    s_fx.ctx->viewport = (nt_ui_viewport_t){100, 80, 640, 480};
-    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
+    s_fx.ctx->view.viewport = (nt_ui_viewport_t){100, 80, 640, 480};
+    overlay_draw_scissors(rect, restored);
     int vp[4] = {0};
     nt_gfx_test_viewport_rect(vp);
     TEST_ASSERT_EQUAL_INT(100, vp[0]);
     TEST_ASSERT_EQUAL_INT(80, vp[1]);
     TEST_ASSERT_EQUAL_INT(640, vp[2]);
     TEST_ASSERT_EQUAL_INT(480, vp[3]);
-    nt_gfx_test_scissor_rect(rect);
-    TEST_ASSERT_EQUAL_INT(100, rect[0]);
-    TEST_ASSERT_EQUAL_INT(80, rect[1]);
-    TEST_ASSERT_EQUAL_INT(320, rect[2]);
-    TEST_ASSERT_EQUAL_INT(480, rect[3]);
+    const int game_sub[4] = {100, 600 - 80 - 480, 320, 480};
+    const int whole_sub[4] = {100, 600 - 80 - 480, 640, 480};
+    TEST_ASSERT_EQUAL_INT_ARRAY(game_sub, rect, 4);
+    TEST_ASSERT_EQUAL_INT_ARRAY(whole_sub, restored, 4);
 }
 
 /* ---- Test 15: inactive inspector never intercepts ----
@@ -2055,12 +2061,11 @@ static void test_inspector_metrics_set_changes_overlay_scissor(void) {
 
     /* Reset scissor sentinel + draw overlay. */
     nt_gfx_set_scissor(0, 0, 0, 0);
-    nt_gfx_set_scissor_enabled(false);
-    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
+    int rect[4] = {0};
+    int restored[4] = {0};
+    overlay_draw_scissors(rect, restored);
 
     /* Scissor width must equal screen_w - panel_width = 800 - 320 = 480. */
-    int rect[4] = {0};
-    nt_gfx_test_scissor_rect(rect);
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, rect[0], "scissor x (game-area left)");
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, rect[1], "scissor y (GL Y-bottom)");
     TEST_ASSERT_EQUAL_INT_MESSAGE(480, rect[2], "scissor width must equal screen_w - inspector_metrics.panel_width (800 - 320)");

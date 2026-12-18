@@ -155,11 +155,12 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
         return;
     }
 
-    const float layout_h = ctx->begin_h;
-    nt_gfx_set_viewport(ctx->viewport.x, ctx->viewport.y, ctx->viewport.w, ctx->viewport.h);
-    /* GPU scissor over the game area (left of the inspector panel; empty when the panel covers it all). */
-    nt_ui_internal_set_scissor_layout(ctx, 0.0F, 0.0F, ctx->begin_w - ctx->inspector_metrics.panel_width, layout_h);
-    nt_gfx_set_scissor_enabled(true);
+    const float layout_h = ctx->view.layout_h;
+    const nt_ui_viewport_t vp = ctx->view.viewport;
+    nt_gfx_set_viewport(vp.x, vp.y, vp.w, vp.h);
+    /* GPU scissor over the game area (left of the inspector panel; empty when the panel covers it all),
+     * back to the whole rect at every exit. */
+    nt_ui_internal_set_scissor_layout(ctx, 0.0F, 0.0F, ctx->view.layout_w - ctx->inspector_metrics.panel_width, layout_h);
 
     /* Inspector text material when set, else the game's (mirrors draw_hit_zones). Gate can_label on
      * the resolved one so a depth-off-only inspector material still draws the label. */
@@ -228,7 +229,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
                 }
             }
         }
-        nt_gfx_set_scissor_enabled(false);
+        nt_gfx_set_scissor(vp.x, vp.y, vp.w, vp.h);
         return;
     }
 
@@ -286,7 +287,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
                 overlay_draw_text(tmat, font, top_x + 4.0F, top_y - label_size - 2.0F, label_size, white, buf, (size_t)n);
             }
         }
-        nt_gfx_set_scissor_enabled(false);
+        nt_gfx_set_scissor(vp.x, vp.y, vp.w, vp.h);
         return;
     }
 
@@ -331,7 +332,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
         }
     }
 
-    nt_gfx_set_scissor_enabled(false);
+    nt_gfx_set_scissor(vp.x, vp.y, vp.w, vp.h);
 }
 // #endregion
 

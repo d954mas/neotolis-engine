@@ -299,7 +299,7 @@ bool nt_ui_context_uses_raycast(const nt_ui_context_t *ctx);
    a NULL clay (pre-first-frame). */
 void nt_ui_context_layout_size(const nt_ui_context_t *ctx, float *out_w, float *out_h);
 
-/* True once the ctx has completed at least one nt_ui_begin (begin_w > 0). Coordinate conversion +
+/* True once the ctx has completed at least one nt_ui_begin (view.layout_w > 0). Coordinate conversion +
    bounds are only valid then — a never-begun ctx has degenerate (0) dims that trap the converters. */
 bool nt_ui_context_has_frame(const nt_ui_context_t *ctx);
 
@@ -500,8 +500,8 @@ static inline const nt_ui_probe_node_t *nt_ui_probe_collect_owned(const nt_ui_co
 // #endregion
 
 /* Order: tree root (band, then declaration), then layer asc within each barrier-delimited run of one root, then command order. SCISSOR/CUSTOM are hard barriers. */
-/* Draws into the open pass at the viewport of the last nt_ui_begin and leaves the pass viewport
- * there: set your own before drawing after it. */
+/* Draws into the open pass at the viewport of the last nt_ui_begin and leaves the pass viewport and
+ * scissor there: set your own before drawing after it. */
 void nt_ui_walk(nt_ui_context_t *ctx);
 
 /* Window delta over the walk in recorded draws (merged draws count once); includes CUSTOM-handler draws. */

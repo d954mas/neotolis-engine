@@ -685,16 +685,15 @@ resolve target's color texture. Sampling that texture inside its pass asserts; f
 the next pass on it is an ordinary texture. A multisampled target may also end a pass
 without a resolve and keep its contents for a later `load_color` pass that resolves.
 
-Draw-state calls require an open pass. `nt_gfx_set_scissor`, `nt_gfx_set_scissor_enabled`,
+Draw-state calls require an open pass. `nt_gfx_set_scissor`,
 `nt_gfx_set_viewport`, `nt_gfx_bind_uniform_block` and
 `nt_gfx_unbind_uniform_block` assert
 without an open pass, also on a lost context: every pass-scoped call checks the
-pass before it returns `NT_GFX_RESULT_CONTEXT_LOST`. `nt_gfx_end_pass` disables scissor, so every pass starts with it off
-and a resolve covers the whole image. `nt_gfx_begin_pass` sets the viewport to the whole
+pass before it returns `NT_GFX_RESULT_CONTEXT_LOST`. The scissor always clips; there is no
+enable switch. `nt_gfx_begin_pass` sets the viewport and the scissor rectangle to the whole
 target and clears the bound pipeline, vertex input, instance binding, texture
-set, uniform-block bindings and the scissor rectangle, so every pass binds every
-block it reads and sets the scissor rectangle before it enables scissor (enable
-without one asserts). Viewport, scissor and readback rects are top-left: `(x, y)`
+set and uniform-block bindings, so every pass binds every block it reads and a rect
+never carries into a pass of another size. A resolve covers the whole image. Viewport, scissor and readback rects are top-left: `(x, y)`
 is the rect's top-left corner, y down; see
 [draw-phase command stream](../render/architecture.md#draw-phase-command-stream). A bind equal to the current state records nothing; results and
 the slot limit are in
@@ -704,8 +703,7 @@ the slot limit are in
 `nt_gfx_clear` requires an open pass (asserted on a lost context too) and, on a live
 context, a non-NULL descriptor. The descriptor is borrowed only for the call, with no retained
 pointer. `color` and `depth` select independent clears; unselected values are
-ignored. The current scissor limits the clear, while a disabled scissor clears
-the whole attachment; the pass clear of `nt_gfx_begin_pass` is never scissored.
+ignored. The current scissor rectangle limits the clear; the pass clear of `nt_gfx_begin_pass` is never scissored.
 Clear preserves draw state and restores the depth write
 mask after a depth clear. No selections is an accepted operation without GPU
 work. On a known lost context clear checks the pass, then ends `CONTEXT_LOST` and

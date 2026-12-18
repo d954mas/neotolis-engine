@@ -1,20 +1,19 @@
-ntcapture 13
-frame sequence=235 platform=web records=712 execute=637..712
+ntcapture 14
+frame sequence=235 platform=web records=704 execute=630..704
 payload series=0 bytes=0
 counter vertices=5251
 counter indices=19176
 counter instances=63
 counter buffer_upload_calls=3
 counter buffer_upload_bytes=93952
-counter stream_bytes=668
+counter stream_bytes=772
 counter accepted.PASS=1
 counter accepted.END_PASS=1
 counter accepted.PIPELINE=7
 counter accepted.VERTEX_INPUT=7
 counter accepted.TEXTURE_SET=5
 counter accepted.VIEWPORT=2
-counter accepted.SCISSOR=2
-counter accepted.SCISSOR_ENABLE=12
+counter accepted.SCISSOR=12
 counter accepted.UBO=3
 counter accepted.BUFFER_UPLOAD=3
 counter accepted.DRAW_INDEXED=7
@@ -31,11 +30,11 @@ counter gl.glBindVertexArray=9
 counter gl.glBufferSubData=3
 counter gl.glClear=1
 counter gl.glDepthMask=2
-counter gl.glDisable=9
+counter gl.glDisable=3
 counter gl.glDrawElements=7
 counter gl.glDrawElementsInstanced=2
-counter gl.glEnable=9
-counter gl.glScissor=2
+counter gl.glEnable=3
+counter gl.glScissor=13
 counter gl.glUseProgram=7
 counter gl.glViewport=2
 0 INITIAL op=STATE layer=FRONTEND width=1280 height=720 ubo_align=256
@@ -234,519 +233,511 @@ counter gl.glViewport=2
 193 OP op=PASS result=ACCEPTED color=[0.035,0.05,0.08,1] depth=1
 194 OP op=VIEWPORT result=ACCEPTED x=26 y=205 width=867 height=488
 195 OP op=SCISSOR result=ACCEPTED x=26 y=205 width=867 height=488
-196 OP op=SCISSOR_ENABLE result=ACCEPTED on=1
-197 OP op=UBO obj=BUFFER:65538 result=ACCEPTED size=256
-198 NOTE label="shape"
-199 OP op=PIPELINE obj=PIPELINE:65541 result=ACCEPTED
-200 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65538 result=ACCEPTED buffer=65539 layout=1
-201 OP op=UBO obj=BUFFER:65538 result=ACCEPTED slot=2 offset=256 size=96
-202 OP op=DRAW_INDEXED_INSTANCED obj=PIPELINE:65541 result=ACCEPTED first=90 count=768 vertices=153 instances=21 vertex_input=65538
-203 NOTE label="shape"
-204 OP op=PIPELINE obj=PIPELINE:65544 result=ACCEPTED
-205 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65540 result=ACCEPTED buffer=65539 layout=3 offset=924
-206 OP op=UBO obj=BUFFER:65538 result=CACHE slot=2 offset=256 size=96
-207 OP op=DRAW_INDEXED_INSTANCED obj=PIPELINE:65544 result=ACCEPTED count=6 vertices=7 instances=42 vertex_input=65540
-208 OP op=SCISSOR_ENABLE result=ACCEPTED
-209 OP op=VIEWPORT result=ACCEPTED width=1280 height=720
-210 OP op=UBO obj=BUFFER:65538 result=ACCEPTED offset=512 size=256
-211 OP op=SCISSOR_ENABLE result=CACHE
-212 OP op=VIEWPORT result=CACHE width=1280 height=720
-213 OP op=CREATE obj=PIPELINE:65545 result=CACHE program=65543
-214 NOTE label="sprite"
-215 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-216 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-217 OP op=PIPELINE obj=PIPELINE:65545 result=ACCEPTED
-218 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-219 OP op=TEXTURE_SET obj=PIPELINE:65545 result=ACCEPTED count=1
-220   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@219 name="u_texture"
-221 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=ACCEPTED
-222 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED count=6 vertices=4 instances=1 vertex_input=65542
-223 NOTE label="sprite"
-224 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-225 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-226 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-227 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-228 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-229   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@228 name="u_texture"
-230 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-231 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@222 first=6 count=6 vertices=4 instances=1 vertex_input=65542
-232 NOTE label="sprite"
-233 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-234 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-235 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-236 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-237 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-238   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@237 name="u_texture"
-239 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-240 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@222 first=12 count=6 vertices=4 instances=1 vertex_input=65542
-241 NOTE label="sprite"
-242 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-243 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-244 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-245 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-246 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-247   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@246 name="u_texture"
-248 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-249 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@222 first=18 count=6 vertices=4 instances=1 vertex_input=65542
-250 NOTE label="sprite"
-251 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-252 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-253 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-254 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-255 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-256   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@255 name="u_texture"
-257 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-258 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@222 first=24 count=6 vertices=4 instances=1 vertex_input=65542
-259 OP op=CREATE obj=PIPELINE:65546 result=CACHE program=65544
-260 NOTE label="text"
-261 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-262 NOTE_FIELD key="font" type=U32 value=65537
-263 OP op=PIPELINE obj=PIPELINE:65546 result=ACCEPTED
-264 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-265 OP op=TEXTURE_SET obj=PIPELINE:65546 result=ACCEPTED count=1
-266   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@265 name="u_curve_texture"
-267 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=ACCEPTED
-268 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=ACCEPTED first=30 count=144 vertices=96 instances=1 vertex_input=65543
-269 NOTE label="text"
-270 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-271 NOTE_FIELD key="font" type=U32 value=65537
-272 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-273 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-274 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-275   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@274 name="u_curve_texture"
-276 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-277 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@268 first=174 count=30 vertices=20 instances=1 vertex_input=65543
-278 NOTE label="text"
-279 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-280 NOTE_FIELD key="font" type=U32 value=65537
-281 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-282 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-283 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-284   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@283 name="u_curve_texture"
-285 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-286 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@268 first=204 count=84 vertices=56 instances=1 vertex_input=65543
-287 NOTE label="text"
-288 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-289 NOTE_FIELD key="font" type=U32 value=65537
-290 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-291 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-292 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-293   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@292 name="u_curve_texture"
-294 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-295 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@268 first=288 count=72 vertices=48 instances=1 vertex_input=65543
-296 NOTE label="text"
-297 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-298 NOTE_FIELD key="font" type=U32 value=65537
-299 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-300 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-301 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-302   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@301 name="u_curve_texture"
-303 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-304 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@268 first=360 count=78 vertices=52 instances=1 vertex_input=65543
-305 NOTE label="text"
-306 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-307 NOTE_FIELD key="font" type=U32 value=65537
-308 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-309 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-310 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-311   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@310 name="u_curve_texture"
-312 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-313 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@268 first=438 count=414 vertices=276 instances=1 vertex_input=65543
-314 NOTE label="text"
-315 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-316 NOTE_FIELD key="font" type=U32 value=65537
-317 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-318 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-319 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-320   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@319 name="u_curve_texture"
-321 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-322 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@268 first=852 count=192 vertices=128 instances=1 vertex_input=65543
-323 NOTE label="text"
-324 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-325 NOTE_FIELD key="font" type=U32 value=65537
-326 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-327 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-328 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-329   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@328 name="u_curve_texture"
-330 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-331 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@268 first=1044 count=240 vertices=160 instances=1 vertex_input=65543
-332 NOTE label="text"
-333 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-334 NOTE_FIELD key="font" type=U32 value=65537
-335 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-336 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-337 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-338   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@337 name="u_curve_texture"
-339 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-340 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@268 first=1284 count=48 vertices=32 instances=1 vertex_input=65543
-341 NOTE label="text"
-342 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-343 NOTE_FIELD key="font" type=U32 value=65537
-344 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-345 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-346 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-347   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@346 name="u_curve_texture"
-348 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-349 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@268 first=1332 count=30 vertices=20 instances=1 vertex_input=65543
-350 OP op=SCISSOR result=ACCEPTED y=144 width=1280 height=550
-351 OP op=SCISSOR_ENABLE result=ACCEPTED on=1
-352 NOTE label="sprite"
-353 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-354 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-355 OP op=PIPELINE obj=PIPELINE:65545 result=ACCEPTED
-356 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-357 OP op=TEXTURE_SET obj=PIPELINE:65545 result=ACCEPTED count=1
-358   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@357 name="u_texture"
-359 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=ACCEPTED
-360 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=1362 count=6 vertices=4 instances=1 vertex_input=65542
-361 NOTE label="sprite"
-362 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-363 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-364 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-365 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-366 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-367   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@366 name="u_texture"
-368 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-369 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@360 first=1368 count=6 vertices=4 instances=1 vertex_input=65542
-370 NOTE label="sprite"
-371 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-372 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-373 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-374 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-375 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-376   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@375 name="u_texture"
-377 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-378 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@360 first=1374 count=6 vertices=4 instances=1 vertex_input=65542
-379 NOTE label="sprite"
-380 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-381 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-382 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-383 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-384 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-385   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@384 name="u_texture"
-386 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-387 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@360 first=1380 count=6 vertices=4 instances=1 vertex_input=65542
-388 NOTE label="sprite"
-389 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-390 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-391 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-392 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-393 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-394   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@393 name="u_texture"
-395 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-396 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@360 first=1386 count=6 vertices=4 instances=1 vertex_input=65542
-397 NOTE label="sprite"
-398 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-399 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-400 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-401 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-402 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-403   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@402 name="u_texture"
-404 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-405 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@360 first=1392 count=54 vertices=16 instances=1 vertex_input=65542
-406 NOTE label="sprite"
-407 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-408 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-409 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-410 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-411 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-412   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@411 name="u_texture"
-413 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-414 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@360 first=1446 count=54 vertices=16 instances=1 vertex_input=65542
-415 NOTE label="sprite"
-416 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-417 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-418 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-419 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-420 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-421   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@420 name="u_texture"
-422 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-423 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@360 first=1500 count=54 vertices=16 instances=1 vertex_input=65542
-424 NOTE label="sprite"
-425 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-426 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-427 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-428 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-429 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-430   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@429 name="u_texture"
-431 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-432 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@360 first=1554 count=54 vertices=16 instances=1 vertex_input=65542
-433 NOTE label="sprite"
-434 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-435 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-436 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-437 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-438 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-439   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@438 name="u_texture"
-440 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-441 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@360 first=1608 count=54 vertices=16 instances=1 vertex_input=65542
-442 NOTE label="sprite"
-443 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-444 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-445 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-446 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-447 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-448   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@447 name="u_texture"
-449 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-450 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@360 first=1662 count=54 vertices=16 instances=1 vertex_input=65542
-451 NOTE label="text"
-452 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-453 NOTE_FIELD key="font" type=U32 value=65537
-454 OP op=PIPELINE obj=PIPELINE:65546 result=ACCEPTED
-455 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-456 OP op=TEXTURE_SET obj=PIPELINE:65546 result=ACCEPTED count=1
-457   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@456 name="u_curve_texture"
-458 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=ACCEPTED
-459 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=ACCEPTED first=1716 count=18 vertices=12 instances=1 vertex_input=65543
-460 NOTE label="text"
-461 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-462 NOTE_FIELD key="font" type=U32 value=65537
-463 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-464 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-465 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-466   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@465 name="u_curve_texture"
-467 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-468 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=1734 count=54 vertices=36 instances=1 vertex_input=65543
-469 NOTE label="text"
-470 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-471 NOTE_FIELD key="font" type=U32 value=65537
-472 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-473 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-474 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-475   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@474 name="u_curve_texture"
-476 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-477 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=1788 count=66 vertices=44 instances=1 vertex_input=65543
-478 NOTE label="text"
-479 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-480 NOTE_FIELD key="font" type=U32 value=65537
-481 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-482 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-483 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-484   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@483 name="u_curve_texture"
-485 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-486 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=1854 count=24 vertices=16 instances=1 vertex_input=65543
-487 NOTE label="text"
-488 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-489 NOTE_FIELD key="font" type=U32 value=65537
-490 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-491 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-492 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-493   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@492 name="u_curve_texture"
-494 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-495 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=1878 count=24 vertices=16 instances=1 vertex_input=65543
-496 NOTE label="text"
-497 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-498 NOTE_FIELD key="font" type=U32 value=65537
-499 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-500 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-501 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-502   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@501 name="u_curve_texture"
-503 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-504 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=1902 count=48 vertices=32 instances=1 vertex_input=65543
-505 NOTE label="text"
-506 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-507 NOTE_FIELD key="font" type=U32 value=65537
-508 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-509 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-510 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-511   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@510 name="u_curve_texture"
-512 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-513 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=1950 count=78 vertices=52 instances=1 vertex_input=65543
-514 NOTE label="text"
-515 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-516 NOTE_FIELD key="font" type=U32 value=65537
-517 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-518 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-519 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-520   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@519 name="u_curve_texture"
-521 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-522 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=2028 count=42 vertices=28 instances=1 vertex_input=65543
-523 NOTE label="text"
-524 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-525 NOTE_FIELD key="font" type=U32 value=65537
-526 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-527 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-528 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-529   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@528 name="u_curve_texture"
-530 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-531 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=2070 count=72 vertices=48 instances=1 vertex_input=65543
-532 NOTE label="text"
-533 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-534 NOTE_FIELD key="font" type=U32 value=65537
-535 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-536 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-537 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-538   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@537 name="u_curve_texture"
-539 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-540 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=2142 count=66 vertices=44 instances=1 vertex_input=65543
-541 NOTE label="text"
-542 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-543 NOTE_FIELD key="font" type=U32 value=65537
-544 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-545 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-546 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-547   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@546 name="u_curve_texture"
-548 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-549 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=2208 count=168 vertices=112 instances=1 vertex_input=65543
-550 NOTE label="text"
-551 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-552 NOTE_FIELD key="font" type=U32 value=65537
-553 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-554 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-555 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-556   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@555 name="u_curve_texture"
-557 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-558 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=2376 count=42 vertices=28 instances=1 vertex_input=65543
-559 NOTE label="text"
-560 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-561 NOTE_FIELD key="font" type=U32 value=65537
-562 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-563 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-564 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-565   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@564 name="u_curve_texture"
-566 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-567 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=2418 count=42 vertices=28 instances=1 vertex_input=65543
-568 NOTE label="text"
-569 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-570 NOTE_FIELD key="font" type=U32 value=65537
-571 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-572 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-573 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-574   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@573 name="u_curve_texture"
-575 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-576 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=2460 count=42 vertices=28 instances=1 vertex_input=65543
-577 NOTE label="text"
-578 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-579 NOTE_FIELD key="font" type=U32 value=65537
-580 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-581 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-582 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-583   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@582 name="u_curve_texture"
-584 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-585 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=2502 count=180 vertices=120 instances=1 vertex_input=65543
-586 NOTE label="text"
-587 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
-588 NOTE_FIELD key="font" type=U32 value=65537
-589 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
-590 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-591 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
-592   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@591 name="u_curve_texture"
-593 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
-594 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@459 first=2682 count=96 vertices=64 instances=1 vertex_input=65543
-595 OP op=SCISSOR_ENABLE result=ACCEPTED
-596 OP op=SCISSOR result=CACHE y=144 width=1280 height=550
-597 OP op=SCISSOR_ENABLE result=ACCEPTED on=1
-598 OP op=SCISSOR_ENABLE result=ACCEPTED
-599 OP op=SCISSOR result=CACHE y=144 width=1280 height=550
-600 OP op=SCISSOR_ENABLE result=ACCEPTED on=1
-601 NOTE label="sprite"
-602 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-603 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-604 OP op=PIPELINE obj=PIPELINE:65545 result=ACCEPTED
-605 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-606 OP op=TEXTURE_SET obj=PIPELINE:65545 result=ACCEPTED count=1
-607   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@606 name="u_texture"
-608 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=ACCEPTED
-609 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=2778 count=6 vertices=4 instances=1 vertex_input=65542
-610 OP op=SCISSOR_ENABLE result=ACCEPTED
-611 OP op=SCISSOR result=CACHE y=144 width=1280 height=550
-612 OP op=SCISSOR_ENABLE result=ACCEPTED on=1
-613 NOTE label="sprite"
-614 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-615 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-616 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-617 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-618 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-619   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@618 name="u_texture"
-620 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-621 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=2784 count=6 vertices=4 instances=1 vertex_input=65542
-622 OP op=SCISSOR_ENABLE result=ACCEPTED
-623 OP op=SCISSOR result=CACHE y=144 width=1280 height=550
-624 OP op=SCISSOR_ENABLE result=ACCEPTED on=1
-625 NOTE label="sprite"
-626 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
-627 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
-628 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
-629 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
-630 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
-631   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@630 name="u_texture"
-632 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
-633 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=2790 count=6 vertices=4 instances=1 vertex_input=65542
-634 OP op=SCISSOR_ENABLE result=ACCEPTED
-635 OP op=SCISSOR_ENABLE result=CACHE
-636 OP op=END_PASS result=ACCEPTED
-637 OP op=BUFFER_UPLOAD obj=BUFFER:65537 result=ACCEPTED size=11184 data=1
-638   BACKEND op=STATE call=glBindVertexArray link=@637 args=[2]
-639   BACKEND op=STATE call=glBindBuffer link=@637 args=[34963,3]
-640   BACKEND op=STATE call=glBufferSubData link=@637 args=[34963,0,11184,1] bytes=11184
-641   BACKEND op=STATE call=glBindBuffer link=@637 args=[34963,0]
-642   BACKEND op=STATE call=glBindVertexArray link=@637 args=[68]
-643 OP op=BUFFER_UPLOAD obj=BUFFER:65538 result=ACCEPTED size=768 data=1
-644   BACKEND op=STATE call=glBindBuffer link=@643 args=[34962,4]
-645   BACKEND op=STATE call=glBufferSubData link=@643 args=[34962,0,768,1] bytes=768
-646 OP op=BUFFER_UPLOAD obj=BUFFER:65539 result=ACCEPTED size=82000 data=1
-647   BACKEND op=STATE call=glBindBuffer link=@646 args=[34962,5]
-648   BACKEND op=STATE call=glBufferSubData link=@646 args=[34962,0,82000,1] bytes=82000
-649   BACKEND op=STATE call=glDepthMask link=@193 args=[1]
-650   BACKEND op=STATE call=glClear link=@193 args=[16640]
-651   BACKEND op=STATE call=glViewport link=@194 args=[26,27,867,488]
-652   BACKEND op=STATE call=glScissor link=@195 args=[26,27,867,488]
-653   BACKEND op=STATE call=glEnable link=@196 args=[3089]
-654   BACKEND op=STATE call=glBindBufferRange link=@197 args=[35345,0,4,0,256]
-655   BACKEND op=STATE call=glUseProgram link=@199 args=[11]
-656   BACKEND op=STATE call=glEnable link=@199 args=[2929]
-657   BACKEND op=STATE call=glDisable link=@199 args=[3042]
-658   BACKEND op=STATE call=glEnable link=@199 args=[32823]
-659   BACKEND op=STATE call=glBindVertexArray link=@200 args=[22]
-660   SKIP op=VERTEX_INPUT result=CACHE call=glVertexAttribPointer link=@200 vertex_array=22 buffer=5 layout=1
-661   SKIP op=UBO result=CACHE call=glBindBufferRange link=@201 slot=2 offset=256 size=96
-662   BACKEND op=STATE call=glDrawElementsInstanced link=@202 args=[4,768,5123,180,21]
-663   BACKEND op=STATE call=glUseProgram link=@204 args=[14]
-664   BACKEND op=STATE call=glDisable link=@204 args=[32823]
-665   BACKEND op=STATE call=glBindVertexArray link=@205 args=[24]
-666   SKIP op=VERTEX_INPUT result=CACHE call=glVertexAttribPointer link=@205 vertex_array=24 buffer=5 offset=924 layout=3
-667   BACKEND op=STATE call=glDrawElementsInstanced link=@207 args=[4,6,5123,0,42]
-668   BACKEND op=STATE call=glDisable link=@208 args=[3089]
-669   BACKEND op=STATE call=glViewport link=@209 args=[0,0,1280,720]
-670   BACKEND op=STATE call=glBindBufferRange link=@210 args=[35345,0,4,512,256]
-671   BACKEND op=STATE call=glUseProgram link=@217 args=[52]
-672   BACKEND op=STATE call=glDisable link=@217 args=[2929]
-673   BACKEND op=STATE call=glDepthMask link=@217 args=[0]
-674   BACKEND op=STATE call=glEnable link=@217 args=[3042]
-675   SKIP op=TEXTURE result=CACHE call=glBindTexture link=@219 texture=45
-676   SKIP op=SAMPLER result=CACHE call=glBindSampler link=@219 sampler=43
-677   BACKEND op=STATE call=glBindVertexArray link=@221 args=[68]
-678   BACKEND op=STATE call=glDrawElements link=@222 args=[4,30,5125,0]
-679   BACKEND op=STATE call=glUseProgram link=@263 args=[53]
-680   BACKEND op=STATE call=glBindTexture link=@265 args=[3553,26]
-681   BACKEND op=STATE call=glBindSampler link=@265 args=[0,27]
-682   BACKEND op=STATE call=glBindVertexArray link=@267 args=[69]
-683   BACKEND op=STATE call=glDrawElements link=@268 args=[4,1332,5125,120]
-684   BACKEND op=STATE call=glScissor link=@350 args=[0,26,1280,550]
-685   BACKEND op=STATE call=glEnable link=@351 args=[3089]
-686   BACKEND op=STATE call=glUseProgram link=@355 args=[52]
-687   BACKEND op=STATE call=glBindTexture link=@357 args=[3553,45]
-688   BACKEND op=STATE call=glBindSampler link=@357 args=[0,43]
-689   BACKEND op=STATE call=glBindVertexArray link=@359 args=[68]
-690   BACKEND op=STATE call=glDrawElements link=@360 args=[4,354,5125,5448]
-691   BACKEND op=STATE call=glUseProgram link=@454 args=[53]
-692   BACKEND op=STATE call=glBindTexture link=@456 args=[3553,26]
-693   BACKEND op=STATE call=glBindSampler link=@456 args=[0,27]
-694   BACKEND op=STATE call=glBindVertexArray link=@458 args=[69]
-695   BACKEND op=STATE call=glDrawElements link=@459 args=[4,1062,5125,6864]
-696   BACKEND op=STATE call=glDisable link=@595 args=[3089]
-697   BACKEND op=STATE call=glEnable link=@597 args=[3089]
-698   BACKEND op=STATE call=glDisable link=@598 args=[3089]
-699   BACKEND op=STATE call=glEnable link=@600 args=[3089]
-700   BACKEND op=STATE call=glUseProgram link=@604 args=[52]
-701   BACKEND op=STATE call=glBindTexture link=@606 args=[3553,45]
-702   BACKEND op=STATE call=glBindSampler link=@606 args=[0,43]
-703   BACKEND op=STATE call=glBindVertexArray link=@608 args=[68]
-704   BACKEND op=STATE call=glDrawElements link=@609 args=[4,6,5125,11112]
-705   BACKEND op=STATE call=glDisable link=@610 args=[3089]
-706   BACKEND op=STATE call=glEnable link=@612 args=[3089]
-707   BACKEND op=STATE call=glDrawElements link=@621 args=[4,6,5125,11136]
-708   BACKEND op=STATE call=glDisable link=@622 args=[3089]
-709   BACKEND op=STATE call=glEnable link=@624 args=[3089]
-710   BACKEND op=STATE call=glDrawElements link=@633 args=[4,6,5125,11160]
-711   BACKEND op=STATE call=glDisable link=@634 args=[3089]
+196 OP op=UBO obj=BUFFER:65538 result=ACCEPTED size=256
+197 NOTE label="shape"
+198 OP op=PIPELINE obj=PIPELINE:65541 result=ACCEPTED
+199 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65538 result=ACCEPTED buffer=65539 layout=1
+200 OP op=UBO obj=BUFFER:65538 result=ACCEPTED slot=2 offset=256 size=96
+201 OP op=DRAW_INDEXED_INSTANCED obj=PIPELINE:65541 result=ACCEPTED first=90 count=768 vertices=153 instances=21 vertex_input=65538
+202 NOTE label="shape"
+203 OP op=PIPELINE obj=PIPELINE:65544 result=ACCEPTED
+204 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65540 result=ACCEPTED buffer=65539 layout=3 offset=924
+205 OP op=UBO obj=BUFFER:65538 result=CACHE slot=2 offset=256 size=96
+206 OP op=DRAW_INDEXED_INSTANCED obj=PIPELINE:65544 result=ACCEPTED count=6 vertices=7 instances=42 vertex_input=65540
+207 OP op=VIEWPORT result=ACCEPTED width=1280 height=720
+208 OP op=SCISSOR result=ACCEPTED width=1280 height=720
+209 OP op=UBO obj=BUFFER:65538 result=ACCEPTED offset=512 size=256
+210 OP op=VIEWPORT result=CACHE width=1280 height=720
+211 OP op=SCISSOR result=CACHE width=1280 height=720
+212 OP op=CREATE obj=PIPELINE:65545 result=CACHE program=65543
+213 NOTE label="sprite"
+214 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+215 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+216 OP op=PIPELINE obj=PIPELINE:65545 result=ACCEPTED
+217 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+218 OP op=TEXTURE_SET obj=PIPELINE:65545 result=ACCEPTED count=1
+219   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@218 name="u_texture"
+220 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=ACCEPTED
+221 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED count=6 vertices=4 instances=1 vertex_input=65542
+222 NOTE label="sprite"
+223 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+224 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+225 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+226 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+227 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+228   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@227 name="u_texture"
+229 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+230 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@221 first=6 count=6 vertices=4 instances=1 vertex_input=65542
+231 NOTE label="sprite"
+232 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+233 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+234 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+235 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+236 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+237   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@236 name="u_texture"
+238 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+239 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@221 first=12 count=6 vertices=4 instances=1 vertex_input=65542
+240 NOTE label="sprite"
+241 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+242 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+243 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+244 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+245 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+246   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@245 name="u_texture"
+247 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+248 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@221 first=18 count=6 vertices=4 instances=1 vertex_input=65542
+249 NOTE label="sprite"
+250 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+251 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+252 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+253 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+254 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+255   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@254 name="u_texture"
+256 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+257 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@221 first=24 count=6 vertices=4 instances=1 vertex_input=65542
+258 OP op=CREATE obj=PIPELINE:65546 result=CACHE program=65544
+259 NOTE label="text"
+260 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+261 NOTE_FIELD key="font" type=U32 value=65537
+262 OP op=PIPELINE obj=PIPELINE:65546 result=ACCEPTED
+263 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+264 OP op=TEXTURE_SET obj=PIPELINE:65546 result=ACCEPTED count=1
+265   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@264 name="u_curve_texture"
+266 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=ACCEPTED
+267 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=ACCEPTED first=30 count=144 vertices=96 instances=1 vertex_input=65543
+268 NOTE label="text"
+269 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+270 NOTE_FIELD key="font" type=U32 value=65537
+271 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+272 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+273 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+274   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@273 name="u_curve_texture"
+275 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+276 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@267 first=174 count=30 vertices=20 instances=1 vertex_input=65543
+277 NOTE label="text"
+278 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+279 NOTE_FIELD key="font" type=U32 value=65537
+280 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+281 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+282 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+283   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@282 name="u_curve_texture"
+284 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+285 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@267 first=204 count=84 vertices=56 instances=1 vertex_input=65543
+286 NOTE label="text"
+287 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+288 NOTE_FIELD key="font" type=U32 value=65537
+289 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+290 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+291 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+292   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@291 name="u_curve_texture"
+293 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+294 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@267 first=288 count=72 vertices=48 instances=1 vertex_input=65543
+295 NOTE label="text"
+296 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+297 NOTE_FIELD key="font" type=U32 value=65537
+298 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+299 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+300 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+301   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@300 name="u_curve_texture"
+302 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+303 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@267 first=360 count=78 vertices=52 instances=1 vertex_input=65543
+304 NOTE label="text"
+305 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+306 NOTE_FIELD key="font" type=U32 value=65537
+307 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+308 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+309 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+310   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@309 name="u_curve_texture"
+311 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+312 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@267 first=438 count=414 vertices=276 instances=1 vertex_input=65543
+313 NOTE label="text"
+314 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+315 NOTE_FIELD key="font" type=U32 value=65537
+316 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+317 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+318 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+319   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@318 name="u_curve_texture"
+320 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+321 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@267 first=852 count=192 vertices=128 instances=1 vertex_input=65543
+322 NOTE label="text"
+323 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+324 NOTE_FIELD key="font" type=U32 value=65537
+325 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+326 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+327 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+328   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@327 name="u_curve_texture"
+329 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+330 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@267 first=1044 count=240 vertices=160 instances=1 vertex_input=65543
+331 NOTE label="text"
+332 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+333 NOTE_FIELD key="font" type=U32 value=65537
+334 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+335 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+336 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+337   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@336 name="u_curve_texture"
+338 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+339 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@267 first=1284 count=48 vertices=32 instances=1 vertex_input=65543
+340 NOTE label="text"
+341 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+342 NOTE_FIELD key="font" type=U32 value=65537
+343 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+344 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+345 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+346   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@345 name="u_curve_texture"
+347 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+348 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@267 first=1332 count=30 vertices=20 instances=1 vertex_input=65543
+349 OP op=SCISSOR result=ACCEPTED y=144 width=1280 height=550
+350 NOTE label="sprite"
+351 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+352 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+353 OP op=PIPELINE obj=PIPELINE:65545 result=ACCEPTED
+354 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+355 OP op=TEXTURE_SET obj=PIPELINE:65545 result=ACCEPTED count=1
+356   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@355 name="u_texture"
+357 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=ACCEPTED
+358 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=1362 count=6 vertices=4 instances=1 vertex_input=65542
+359 NOTE label="sprite"
+360 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+361 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+362 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+363 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+364 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+365   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@364 name="u_texture"
+366 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+367 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@358 first=1368 count=6 vertices=4 instances=1 vertex_input=65542
+368 NOTE label="sprite"
+369 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+370 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+371 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+372 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+373 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+374   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@373 name="u_texture"
+375 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+376 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@358 first=1374 count=6 vertices=4 instances=1 vertex_input=65542
+377 NOTE label="sprite"
+378 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+379 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+380 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+381 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+382 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+383   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@382 name="u_texture"
+384 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+385 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@358 first=1380 count=6 vertices=4 instances=1 vertex_input=65542
+386 NOTE label="sprite"
+387 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+388 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+389 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+390 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+391 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+392   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@391 name="u_texture"
+393 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+394 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@358 first=1386 count=6 vertices=4 instances=1 vertex_input=65542
+395 NOTE label="sprite"
+396 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+397 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+398 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+399 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+400 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+401   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@400 name="u_texture"
+402 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+403 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@358 first=1392 count=54 vertices=16 instances=1 vertex_input=65542
+404 NOTE label="sprite"
+405 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+406 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+407 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+408 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+409 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+410   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@409 name="u_texture"
+411 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+412 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@358 first=1446 count=54 vertices=16 instances=1 vertex_input=65542
+413 NOTE label="sprite"
+414 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+415 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+416 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+417 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+418 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+419   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@418 name="u_texture"
+420 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+421 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@358 first=1500 count=54 vertices=16 instances=1 vertex_input=65542
+422 NOTE label="sprite"
+423 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+424 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+425 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+426 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+427 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+428   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@427 name="u_texture"
+429 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+430 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@358 first=1554 count=54 vertices=16 instances=1 vertex_input=65542
+431 NOTE label="sprite"
+432 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+433 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+434 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+435 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+436 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+437   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@436 name="u_texture"
+438 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+439 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@358 first=1608 count=54 vertices=16 instances=1 vertex_input=65542
+440 NOTE label="sprite"
+441 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+442 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+443 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+444 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+445 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+446   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@445 name="u_texture"
+447 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+448 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=CACHE joined=@358 first=1662 count=54 vertices=16 instances=1 vertex_input=65542
+449 NOTE label="text"
+450 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+451 NOTE_FIELD key="font" type=U32 value=65537
+452 OP op=PIPELINE obj=PIPELINE:65546 result=ACCEPTED
+453 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+454 OP op=TEXTURE_SET obj=PIPELINE:65546 result=ACCEPTED count=1
+455   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@454 name="u_curve_texture"
+456 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=ACCEPTED
+457 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=ACCEPTED first=1716 count=18 vertices=12 instances=1 vertex_input=65543
+458 NOTE label="text"
+459 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+460 NOTE_FIELD key="font" type=U32 value=65537
+461 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+462 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+463 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+464   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@463 name="u_curve_texture"
+465 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+466 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=1734 count=54 vertices=36 instances=1 vertex_input=65543
+467 NOTE label="text"
+468 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+469 NOTE_FIELD key="font" type=U32 value=65537
+470 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+471 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+472 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+473   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@472 name="u_curve_texture"
+474 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+475 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=1788 count=66 vertices=44 instances=1 vertex_input=65543
+476 NOTE label="text"
+477 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+478 NOTE_FIELD key="font" type=U32 value=65537
+479 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+480 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+481 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+482   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@481 name="u_curve_texture"
+483 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+484 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=1854 count=24 vertices=16 instances=1 vertex_input=65543
+485 NOTE label="text"
+486 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+487 NOTE_FIELD key="font" type=U32 value=65537
+488 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+489 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+490 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+491   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@490 name="u_curve_texture"
+492 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+493 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=1878 count=24 vertices=16 instances=1 vertex_input=65543
+494 NOTE label="text"
+495 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+496 NOTE_FIELD key="font" type=U32 value=65537
+497 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+498 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+499 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+500   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@499 name="u_curve_texture"
+501 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+502 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=1902 count=48 vertices=32 instances=1 vertex_input=65543
+503 NOTE label="text"
+504 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+505 NOTE_FIELD key="font" type=U32 value=65537
+506 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+507 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+508 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+509   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@508 name="u_curve_texture"
+510 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+511 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=1950 count=78 vertices=52 instances=1 vertex_input=65543
+512 NOTE label="text"
+513 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+514 NOTE_FIELD key="font" type=U32 value=65537
+515 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+516 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+517 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+518   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@517 name="u_curve_texture"
+519 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+520 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=2028 count=42 vertices=28 instances=1 vertex_input=65543
+521 NOTE label="text"
+522 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+523 NOTE_FIELD key="font" type=U32 value=65537
+524 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+525 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+526 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+527   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@526 name="u_curve_texture"
+528 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+529 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=2070 count=72 vertices=48 instances=1 vertex_input=65543
+530 NOTE label="text"
+531 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+532 NOTE_FIELD key="font" type=U32 value=65537
+533 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+534 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+535 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+536   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@535 name="u_curve_texture"
+537 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+538 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=2142 count=66 vertices=44 instances=1 vertex_input=65543
+539 NOTE label="text"
+540 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+541 NOTE_FIELD key="font" type=U32 value=65537
+542 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+543 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+544 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+545   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@544 name="u_curve_texture"
+546 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+547 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=2208 count=168 vertices=112 instances=1 vertex_input=65543
+548 NOTE label="text"
+549 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+550 NOTE_FIELD key="font" type=U32 value=65537
+551 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+552 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+553 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+554   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@553 name="u_curve_texture"
+555 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+556 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=2376 count=42 vertices=28 instances=1 vertex_input=65543
+557 NOTE label="text"
+558 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+559 NOTE_FIELD key="font" type=U32 value=65537
+560 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+561 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+562 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+563   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@562 name="u_curve_texture"
+564 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+565 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=2418 count=42 vertices=28 instances=1 vertex_input=65543
+566 NOTE label="text"
+567 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+568 NOTE_FIELD key="font" type=U32 value=65537
+569 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+570 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+571 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+572   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@571 name="u_curve_texture"
+573 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+574 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=2460 count=42 vertices=28 instances=1 vertex_input=65543
+575 NOTE label="text"
+576 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+577 NOTE_FIELD key="font" type=U32 value=65537
+578 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+579 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+580 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+581   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@580 name="u_curve_texture"
+582 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+583 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=2502 count=180 vertices=120 instances=1 vertex_input=65543
+584 NOTE label="text"
+585 NOTE_FIELD key="material" type=STR value="skeletal_showcase_text"
+586 NOTE_FIELD key="font" type=U32 value=65537
+587 OP op=PIPELINE obj=PIPELINE:65546 result=CACHE
+588 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+589 OP op=TEXTURE_SET obj=PIPELINE:65546 result=CACHE count=1
+590   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65537 link=@589 name="u_curve_texture"
+591 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65543 result=CACHE
+592 OP op=DRAW_INDEXED obj=PIPELINE:65546 result=CACHE joined=@457 first=2682 count=96 vertices=64 instances=1 vertex_input=65543
+593 OP op=SCISSOR result=ACCEPTED width=1280 height=720
+594 OP op=SCISSOR result=ACCEPTED y=144 width=1280 height=550
+595 OP op=SCISSOR result=ACCEPTED width=1280 height=720
+596 OP op=SCISSOR result=ACCEPTED y=144 width=1280 height=550
+597 NOTE label="sprite"
+598 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+599 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+600 OP op=PIPELINE obj=PIPELINE:65545 result=ACCEPTED
+601 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+602 OP op=TEXTURE_SET obj=PIPELINE:65545 result=ACCEPTED count=1
+603   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@602 name="u_texture"
+604 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=ACCEPTED
+605 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=2778 count=6 vertices=4 instances=1 vertex_input=65542
+606 OP op=SCISSOR result=ACCEPTED width=1280 height=720
+607 OP op=SCISSOR result=ACCEPTED y=144 width=1280 height=550
+608 NOTE label="sprite"
+609 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+610 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+611 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+612 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+613 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+614   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@613 name="u_texture"
+615 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+616 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=2784 count=6 vertices=4 instances=1 vertex_input=65542
+617 OP op=SCISSOR result=ACCEPTED width=1280 height=720
+618 OP op=SCISSOR result=ACCEPTED y=144 width=1280 height=550
+619 NOTE label="sprite"
+620 NOTE_FIELD key="material" type=STR value="skeletal_showcase_sprite"
+621 NOTE_FIELD key="page" type=HANDLE value=TEXTURE:65541
+622 OP op=PIPELINE obj=PIPELINE:65545 result=CACHE
+623 OP op=UBO obj=BUFFER:0 result=CACHE slot=1
+624 OP op=TEXTURE_SET obj=PIPELINE:65545 result=CACHE count=1
+625   ARGUMENT op=TEXTURE_SET obj=TEXTURE:65541 link=@624 name="u_texture"
+626 OP op=VERTEX_INPUT obj=VERTEX_INPUT:65542 result=CACHE
+627 OP op=DRAW_INDEXED obj=PIPELINE:65545 result=ACCEPTED first=2790 count=6 vertices=4 instances=1 vertex_input=65542
+628 OP op=SCISSOR result=ACCEPTED width=1280 height=720
+629 OP op=END_PASS result=ACCEPTED
+630 OP op=BUFFER_UPLOAD obj=BUFFER:65537 result=ACCEPTED size=11184 data=1
+631   BACKEND op=STATE call=glBindVertexArray link=@630 args=[2]
+632   BACKEND op=STATE call=glBindBuffer link=@630 args=[34963,3]
+633   BACKEND op=STATE call=glBufferSubData link=@630 args=[34963,0,11184,1] bytes=11184
+634   BACKEND op=STATE call=glBindBuffer link=@630 args=[34963,0]
+635   BACKEND op=STATE call=glBindVertexArray link=@630 args=[68]
+636 OP op=BUFFER_UPLOAD obj=BUFFER:65538 result=ACCEPTED size=768 data=1
+637   BACKEND op=STATE call=glBindBuffer link=@636 args=[34962,4]
+638   BACKEND op=STATE call=glBufferSubData link=@636 args=[34962,0,768,1] bytes=768
+639 OP op=BUFFER_UPLOAD obj=BUFFER:65539 result=ACCEPTED size=82000 data=1
+640   BACKEND op=STATE call=glBindBuffer link=@639 args=[34962,5]
+641   BACKEND op=STATE call=glBufferSubData link=@639 args=[34962,0,82000,1] bytes=82000
+642   BACKEND op=STATE call=glScissor link=@193 args=[0,0,1280,720]
+643   BACKEND op=STATE call=glDepthMask link=@193 args=[1]
+644   BACKEND op=STATE call=glClear link=@193 args=[16640]
+645   BACKEND op=STATE call=glViewport link=@194 args=[26,27,867,488]
+646   BACKEND op=STATE call=glScissor link=@195 args=[26,27,867,488]
+647   BACKEND op=STATE call=glBindBufferRange link=@196 args=[35345,0,4,0,256]
+648   BACKEND op=STATE call=glUseProgram link=@198 args=[11]
+649   BACKEND op=STATE call=glEnable link=@198 args=[2929]
+650   BACKEND op=STATE call=glDisable link=@198 args=[3042]
+651   BACKEND op=STATE call=glEnable link=@198 args=[32823]
+652   BACKEND op=STATE call=glBindVertexArray link=@199 args=[22]
+653   SKIP op=VERTEX_INPUT result=CACHE call=glVertexAttribPointer link=@199 vertex_array=22 buffer=5 layout=1
+654   SKIP op=UBO result=CACHE call=glBindBufferRange link=@200 slot=2 offset=256 size=96
+655   BACKEND op=STATE call=glDrawElementsInstanced link=@201 args=[4,768,5123,180,21]
+656   BACKEND op=STATE call=glUseProgram link=@203 args=[14]
+657   BACKEND op=STATE call=glDisable link=@203 args=[32823]
+658   BACKEND op=STATE call=glBindVertexArray link=@204 args=[24]
+659   SKIP op=VERTEX_INPUT result=CACHE call=glVertexAttribPointer link=@204 vertex_array=24 buffer=5 offset=924 layout=3
+660   BACKEND op=STATE call=glDrawElementsInstanced link=@206 args=[4,6,5123,0,42]
+661   BACKEND op=STATE call=glViewport link=@207 args=[0,0,1280,720]
+662   BACKEND op=STATE call=glScissor link=@208 args=[0,0,1280,720]
+663   BACKEND op=STATE call=glBindBufferRange link=@209 args=[35345,0,4,512,256]
+664   BACKEND op=STATE call=glUseProgram link=@216 args=[52]
+665   BACKEND op=STATE call=glDisable link=@216 args=[2929]
+666   BACKEND op=STATE call=glDepthMask link=@216 args=[0]
+667   BACKEND op=STATE call=glEnable link=@216 args=[3042]
+668   SKIP op=TEXTURE result=CACHE call=glBindTexture link=@218 texture=45
+669   SKIP op=SAMPLER result=CACHE call=glBindSampler link=@218 sampler=43
+670   BACKEND op=STATE call=glBindVertexArray link=@220 args=[68]
+671   BACKEND op=STATE call=glDrawElements link=@221 args=[4,30,5125,0]
+672   BACKEND op=STATE call=glUseProgram link=@262 args=[53]
+673   BACKEND op=STATE call=glBindTexture link=@264 args=[3553,26]
+674   BACKEND op=STATE call=glBindSampler link=@264 args=[0,27]
+675   BACKEND op=STATE call=glBindVertexArray link=@266 args=[69]
+676   BACKEND op=STATE call=glDrawElements link=@267 args=[4,1332,5125,120]
+677   BACKEND op=STATE call=glScissor link=@349 args=[0,26,1280,550]
+678   BACKEND op=STATE call=glUseProgram link=@353 args=[52]
+679   BACKEND op=STATE call=glBindTexture link=@355 args=[3553,45]
+680   BACKEND op=STATE call=glBindSampler link=@355 args=[0,43]
+681   BACKEND op=STATE call=glBindVertexArray link=@357 args=[68]
+682   BACKEND op=STATE call=glDrawElements link=@358 args=[4,354,5125,5448]
+683   BACKEND op=STATE call=glUseProgram link=@452 args=[53]
+684   BACKEND op=STATE call=glBindTexture link=@454 args=[3553,26]
+685   BACKEND op=STATE call=glBindSampler link=@454 args=[0,27]
+686   BACKEND op=STATE call=glBindVertexArray link=@456 args=[69]
+687   BACKEND op=STATE call=glDrawElements link=@457 args=[4,1062,5125,6864]
+688   BACKEND op=STATE call=glScissor link=@593 args=[0,0,1280,720]
+689   BACKEND op=STATE call=glScissor link=@594 args=[0,26,1280,550]
+690   BACKEND op=STATE call=glScissor link=@595 args=[0,0,1280,720]
+691   BACKEND op=STATE call=glScissor link=@596 args=[0,26,1280,550]
+692   BACKEND op=STATE call=glUseProgram link=@600 args=[52]
+693   BACKEND op=STATE call=glBindTexture link=@602 args=[3553,45]
+694   BACKEND op=STATE call=glBindSampler link=@602 args=[0,43]
+695   BACKEND op=STATE call=glBindVertexArray link=@604 args=[68]
+696   BACKEND op=STATE call=glDrawElements link=@605 args=[4,6,5125,11112]
+697   BACKEND op=STATE call=glScissor link=@606 args=[0,0,1280,720]
+698   BACKEND op=STATE call=glScissor link=@607 args=[0,26,1280,550]
+699   BACKEND op=STATE call=glDrawElements link=@616 args=[4,6,5125,11136]
+700   BACKEND op=STATE call=glScissor link=@617 args=[0,0,1280,720]
+701   BACKEND op=STATE call=glScissor link=@618 args=[0,26,1280,550]
+702   BACKEND op=STATE call=glDrawElements link=@627 args=[4,6,5125,11160]
+703   BACKEND op=STATE call=glScissor link=@628 args=[0,0,1280,720]

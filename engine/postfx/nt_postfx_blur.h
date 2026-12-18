@@ -29,7 +29,7 @@ void nt_postfx_blur_restore_gpu(void);
  * R8/RG8/RGB8/RGBA8/RGBA16F/RGBA32F (sampler2D); the blur runs at mediump, so float values beyond
  * +-65504 are not preserved.
  * The source is sampled NEAREST with clamped edges; taps land on texel centres.
- * Runs outside a pass; its own passes start with scissor disabled. Pass and binding state are not restored.
+ * Runs outside a pass; its own passes start with the whole-target scissor. Pass and binding state are not restored.
  * The helper never creates, destroys, or stores caller handles.
  * True when both passes were recorded into this frame. False on a lost context or while the
  * helper's program links (after init and after a restore): dest is not written this frame. */

@@ -80,11 +80,12 @@ static void test_same_z_rect_text_batches(void) {
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
 }
 
-/* Each scissor transition splits the sprite draws to preserve clip scope. */
+/* Each scissor transition splits the sprite draws to preserve clip scope. The clip is not the whole rect: one
+ * that equals it changes no pixels, so the draws may merge across it. */
 static void test_scissor_is_hard_barrier(void) {
     make_rect(0, 0);
     s_test_cmds[1].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START;
-    s_test_cmds[1].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 800, .height = 600};
+    s_test_cmds[1].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 400, .height = 300};
     s_test_cmds[1].renderData.clip.horizontal = true;
     s_test_cmds[1].renderData.clip.vertical = true;
     make_rect(2, 20);

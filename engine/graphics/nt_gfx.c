@@ -266,15 +266,14 @@ static struct {
     uint32_t bound_instance_offset;
     uint8_t bound_index_type; /* from the bound vertex input; NT_INDEX_NONE = non-indexed or none bound */
     bool texture_set_applied; /* a texture set covers the bound pipeline's program */
-    bool scissor_enabled;     /* GL_SCISSOR_TEST as recorded */
     /* Binding mirrors: an equal bind records nothing. Each lives as long as the
      * contract keeps its state. */
     nt_gfx_unit_binding_t bound_units[NT_GFX_MAX_TEXTURE_SLOTS];
     nt_gfx_block_binding_t staged_blocks[NT_GFX_MAX_UNIFORM_BUFFER_SLOTS]; /* the last block each slot staged in the frame */
     uint32_t bound_blocks;                                                 /* slot bits bound in this pass, each to its staged block */
     bool blocks_checked;                                                   /* the bound program's blocks were checked since the last change */
-    int scissor_rect[4];                                                   /* top-left x,y,w,h as the API took it; pass-scoped; w = -1: unknown */
-    int viewport_rect[4];                                                  /* top-left x,y,w,h as the API took it; w = -1: unknown */
+    int scissor_rect[4];                                                   /* top-left x,y,w,h as the API took it; w = -1: the whole pass target */
+    int viewport_rect[4];                                                  /* top-left x,y,w,h as the API took it; w = -1: the whole pass target */
     int pass_height;                                                       /* the open pass target's height, the flip basis of its rects */
 } s_gfx;
 
@@ -1459,8 +1458,9 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
     s_gfx.bound_index_type = NT_INDEX_NONE;
     memset(s_gfx.bound_units, 0, sizeof(s_gfx.bound_units));
     s_gfx.bound_blocks = 0;
-    s_gfx.viewport_rect[2] = -1; /* the backend sets the whole target at execution */
-    s_gfx.scissor_rect[2] = -1;  /* pass-scoped: one top-left rect is another GL box in a pass of another height */
+    /* The backend sets both to the whole target at execution: no rect carries into a pass of another height. */
+    s_gfx.viewport_rect[2] = -1;
+    s_gfx.scissor_rect[2] = -1;
     /* A lost frame records nothing but keeps the pass order, so its sequencing and the frame rule still assert. */
     if (g_nt_gfx.context_lost) {
         s_gfx.render_state = NT_GFX_STATE_PASS;
@@ -1520,13 +1520,6 @@ static nt_gfx_result_t end_pass(void) {
     /* Closes a pass also on a lost context; an END without a recorded BEGIN is a backend no-op. */
     NT_ASSERT(s_gfx.render_state == NT_GFX_STATE_PASS);
     s_gfx.render_state = NT_GFX_STATE_DRAWN;
-    /* Scissor is pass-scoped: every pass ends with it off, so a resolve blit and the next pass clear cover the whole image. */
-    if (s_gfx.scissor_enabled) {
-        s_gfx.scissor_enabled = false;
-        if (!g_nt_gfx.context_lost) {
-            nt_gfx_frame_set_scissor_enabled(false);
-        }
-    }
     s_gfx.active_render_target = 0;
     s_gfx.active_resolve = 0;
     nt_gfx_frame_end_pass();
@@ -2715,8 +2708,6 @@ void nt_gfx_test_viewport_rect(int out[4]) {
     out[3] = s_gfx.viewport_rect[3];
 }
 
-bool nt_gfx_test_scissor_enabled(void) { return s_gfx.scissor_enabled; }
-
 uint32_t nt_gfx_test_bound_pipeline(void) { return s_gfx.bound_pipeline; }
 
 nt_pipeline_t nt_gfx_test_pipeline_of_backend(uint32_t backend_handle) { return (nt_pipeline_t){s_gfx.pipeline_pool.slots[backend_handle].id}; }
@@ -2842,27 +2833,6 @@ static nt_gfx_result_t set_scissor(int x, int y, int w, int h) {
 void nt_gfx_set_scissor(int x, int y, int w, int h) {
     NT_GFX_BEGIN_REQUEST(NT_GFX_OP_SCISSOR, NT_GFX_OBJECT_NONE, 0, event->data.rect.x = x; event->data.rect.y = y; event->data.rect.width = w; event->data.rect.height = h);
     NT_GFX_END(set_scissor(x, y, w, h));
-}
-
-static nt_gfx_result_t set_scissor_enabled(bool enabled) {
-    NT_ASSERT(s_gfx.render_state == NT_GFX_STATE_PASS && "set_scissor_enabled: must be called inside a pass");
-    if (g_nt_gfx.context_lost) {
-        return NT_GFX_RESULT_CONTEXT_LOST;
-    }
-    /* After the loss check: on a lost context set_scissor leaves the mirror unknown. */
-    NT_ASSERT((!enabled || s_gfx.scissor_rect[2] >= 0) && "set_scissor_enabled: set the scissor rect in this pass first");
-    /* The mirror owns this state end to end, so the dedup lives here and the backend stays raw. */
-    if (s_gfx.scissor_enabled == enabled) {
-        return NT_GFX_RESULT_CACHE;
-    }
-    s_gfx.scissor_enabled = enabled;
-    nt_gfx_frame_set_scissor_enabled(enabled);
-    return NT_GFX_RESULT_ACCEPTED;
-}
-
-void nt_gfx_set_scissor_enabled(bool enabled) {
-    NT_GFX_BEGIN_REQUEST(NT_GFX_OP_SCISSOR_ENABLE, NT_GFX_OBJECT_NONE, 0, event->data.toggle.on = enabled);
-    NT_GFX_END(set_scissor_enabled(enabled));
 }
 
 static nt_gfx_result_t set_viewport(int x, int y, int w, int h) {

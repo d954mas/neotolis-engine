@@ -111,7 +111,7 @@ its logical state and geometry counters, then records the
 backend-resolved arguments of the backend call into one command stream: begin
 and end pass, clear, pipeline and vertex-input binds (an instanced one carries its
 instance layout, buffer and offset),
-texture-unit and uniform-block binds, scissor rectangle and enable, viewport, the plain and
+texture-unit and uniform-block binds, scissor rectangle, viewport, the plain and
 indexed draws (both carry an instance count; the indexed draw also carries the
 index type of the bound vertex input), and GPU timing
 segment begin and end. Descriptors are copied into the stream; uniform block
@@ -196,10 +196,9 @@ A mirror lives exactly as long as the contract keeps its state:
   texture set (per unit: texture and sampler), the bound uniform-block slots
   and the viewport live for one pass: `begin_pass`
   discards them, so the first bind of each in a pass records;
-- the scissor rectangle lives for one pass too: `begin_pass` discards it, and
-  enabling scissor before this pass set a rectangle asserts (on a lost context
-  both calls end `CONTEXT_LOST` first);
-- scissor enable is reset to off by `end_pass`.
+- the scissor rectangle lives for one pass too: the backend sets it to the whole
+  target at `begin_pass`, so the first `set_scissor` of a pass records. The scissor
+  test is always on.
 
 `nt_gfx_apply_texture_bindings` validates the whole set on every call (a WebGPU
 backend bakes sets instead) and records a unit bind only when that unit's
@@ -846,7 +845,7 @@ backend framebuffer internally during `nt_gfx_begin_pass`; public code does not
 bind or unbind render-target state outside the pass descriptor.
 
 Each pass clears color and depth unless `load_color`/`load_depth` keeps the
-attachment's current contents. Every pass starts with scissor disabled, so the
+attachment's current contents. Every pass starts with the whole-target scissor, so the
 pass clear initializes the entire attachment; clear values matter only for a
 cleared attachment. Stencil is never cleared by a pass. What else a pass resets
 and what carries over is in
@@ -855,8 +854,7 @@ and what carries over is in
 `nt_gfx_clear` is an explicit operation inside an open pass. Its borrowed
 `nt_clear_desc_t` selects color and depth independently with `color`/`depth`
 and supplies `clear_color`/`clear_depth`; unselected values are ignored.
-It clears the current target under the current scissor, or the entire attachment
-when scissor is disabled. It does not use the viewport as a clear rectangle.
+It clears the current target inside the current scissor rectangle. It does not use the viewport as a clear rectangle.
 It preserves the pipeline, vertex input, texture set, uniform blocks, viewport and
 scissor. Depth clear temporarily enables depth writes and restores the bound
 pipeline's mask before returning. Selecting neither attachment does no GPU work;
@@ -1019,8 +1017,8 @@ stays a separate, fixed choice.
 
 On GL the storage is a renderbuffer (`glRenderbufferStorageMultisample`); WebGL 2
 has no multisampled textures. The resolve is `glBlitFramebuffer` of the whole image
-into the resolve target's framebuffer. The blit obeys the scissor test, which every pass ends
-with off. The pass's discards invalidate the source directly after the blit: ANGLE's
+into the resolve target's framebuffer. The blit obeys the scissor test, so the backend sets the
+whole-target box before it. The pass's discards invalidate the source directly after the blit: ANGLE's
 Vulkan backend (Chrome on Android) can turn a whole-image blit followed by an invalidate
 of the read framebuffer into a resolve inside the render pass, so a pass with
 `discard_color` may never store the multisampled image; the backend only keeps that
@@ -1399,7 +1397,7 @@ the request-only fields 0.
 | VIEWPORT (OP and INITIAL), SCISSOR, READ_PIXELS | `x`, `y`, `width`, `height` (signed): OP records top-left as the API took it, INITIAL/VIEWPORT GL bottom-left as the context holds it |
 | TEXTURE_UPLOAD | `x`, `y`, `width`, `height` (signed), `level` (the mip level written), `layer` (the array layer written) |
 | BUFFER_READ (native) | `x`, `y` (top-left), `width`, `height`, `source` (render target handle, 0 the default framebuffer) |
-| SCISSOR_ENABLE, GPU_TIMING | `on` |
+| GPU_TIMING | `on` |
 | BUFFER_UPLOAD | `size`, `offset` (bytes), `data` (data present) |
 | VERTEX_INPUT | `buffer`, `layout` (instance buffer and instance layout handles, 0 for the plain bind), `offset` (bytes) |
 | UBO | `slot`, `offset`, `size` (bytes) |
@@ -1670,7 +1668,7 @@ indices and links). A replay run's payload is a separate byte file the run's doc
 reference.
 
 ```text
-ntcapture 13
+ntcapture 14
 frame sequence=<n> platform=<native|web> records=<n> execute=<begin>..<end>[ engine=<build>]
 payload series=<n> bytes=<n>[ points=<STREAM_START|EVERY_PASS>]
 counter <name>=<n>                       (one line per nonzero counter)
