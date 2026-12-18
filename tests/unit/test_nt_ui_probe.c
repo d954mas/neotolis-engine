@@ -265,6 +265,33 @@ static void test_collect_shown_is_the_unclipped_part(void) {
 
 static bool near(float a, float b) { return fabsf(a - b) < 0.01F; }
 
+/* shown is the whole pixels the draw covers. Layout 1000 wide on a 400 px viewport: a 1-wide clip at x 10 spans
+ * pixels 4..4.4 and covers no pixel center, so its child shows nothing; a 3-wide one spans 4..5.2 and covers pixel 4,
+ * layout 10..12.5. */
+static const nt_ui_probe_node_t *probe_child_of_thin_clip(float clip_w) {
+    nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {1000.0F, 600.0F, {0, 0, 400, 240}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
+    CLAY({.id = CLAY_ID("pad"), .layout = {.padding = {.left = 10}}}) {
+        CLAY({.id = CLAY_ID("thin"), .layout = {.sizing = {CLAY_SIZING_FIXED(clip_w), CLAY_SIZING_FIXED(100)}}, .clip = {.horizontal = true, .vertical = true}}) {
+            CLAY({.id = CLAY_ID("inside"), .layout = {.sizing = {CLAY_SIZING_FIXED(50), CLAY_SIZING_FIXED(50)}}}) {}
+        }
+    }
+    nt_ui_end(s_fx.ctx);
+    uint32_t count = 0;
+    const uint32_t n = nt_ui_probe_collect(s_fx.ctx, s_nodes, NT_UI_PROBE_MAX_NODES, &count, NULL);
+    const nt_ui_probe_node_t *node = find_node(s_nodes, n, nt_ui_id("inside"));
+    TEST_ASSERT_NOT_NULL(node);
+    return node;
+}
+
+static void test_collect_shown_snaps_to_drawn_pixels(void) {
+    TEST_ASSERT_FALSE(probe_child_of_thin_clip(1.0F)->visible);
+    const nt_ui_probe_node_t *node = probe_child_of_thin_clip(3.0F);
+    TEST_ASSERT_TRUE(node->visible);
+    TEST_ASSERT_TRUE(near(node->shown[0], 10.0F));
+    TEST_ASSERT_TRUE(near(node->shown[2], 2.5F));
+}
+
 /* shown follows the draw: a child slid +80 past its 100-wide clip shows x 80..100, not its untransformed overlap
  * (0..100) slid along to 80..180. */
 static void test_collect_shown_of_a_slid_child(void) {
@@ -470,7 +497,7 @@ static void test_project_2d_affine_translation(void) {
 
     /* Prime one frame so the baked transform is in tree_baked for the collect frame. */
     for (int frame = 0; frame < 2; ++frame) {
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
+        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
         CLAY({.id = CLAY_ID("xbox"),
               .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
               .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}},
@@ -497,7 +524,7 @@ static void test_project_3d_ortho_aabb(void) {
     make_ortho_clay_y_down(vp);
     nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.mapping = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("box3d"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}) {}
     nt_ui_end(s_fx.ctx);
 
@@ -527,7 +554,7 @@ static void test_project_3d_behind_camera_flag(void) {
 
     nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.mapping = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("behind"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}) {
     }
     nt_ui_end(s_fx.ctx);
@@ -542,19 +569,19 @@ static void test_project_3d_behind_camera_flag(void) {
     TEST_ASSERT_TRUE(node->bounds[3] >= 0.0F);
 }
 
-/* 3D through the camera: an element crossing the near plane is visible, its bounds the part in front, as
- * the walker clips it. The view_proj maps layout to itself and puts the near plane (z_clip = -w) at
- * x = 199: z_clip = x + z - 200, w = 1. */
-static void test_project_3d_through_the_near_plane(void) {
+/* 3D through both depth planes: an element crossing them is visible, its bounds the part between them, as
+ * the walker clips it. The view_proj maps layout to itself and puts the near plane (z_clip = -w) at x = 199
+ * and the far plane (z_clip = w) at x = 215: z_clip = x / 8 + z - 25.875, w = 1. */
+static void test_project_3d_keeps_the_part_between_near_and_far(void) {
     probe_setup_3d_ctx();
     float vp[16];
     make_ortho_clay_y_down(vp);
-    vp[2] = 1.0F;
+    vp[2] = 0.125F;
     vp[10] = 1.0F;
-    vp[14] = -200.0F;
+    vp[14] = -25.875F;
     nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.mapping = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("crossing"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}) {}
@@ -567,7 +594,7 @@ static void test_project_3d_through_the_near_plane(void) {
     TEST_ASSERT_TRUE(node->visible);
     TEST_ASSERT_TRUE(near_eq(node->bounds[0], 199.0F));
     TEST_ASSERT_TRUE(near_eq(node->bounds[1], SCREEN_H - BBOX_Y - BBOX_H));
-    TEST_ASSERT_TRUE(near_eq(node->bounds[2], BBOX_X + BBOX_W - 199.0F));
+    TEST_ASSERT_TRUE(near_eq(node->bounds[2], 16.0F));
     TEST_ASSERT_TRUE(near_eq(node->bounds[3], BBOX_H));
 }
 
@@ -627,6 +654,7 @@ int main(void) {
     RUN_TEST(test_collect_visible_clip_opacity);
     RUN_TEST(test_collect_shown_is_the_unclipped_part);
     RUN_TEST(test_collect_shown_of_a_slid_child);
+    RUN_TEST(test_collect_shown_snaps_to_drawn_pixels);
     RUN_TEST(test_collect_shown_of_a_floating_clipped_to_its_parent);
     RUN_TEST(test_collect_shown_at_the_window_edge);
     RUN_TEST(test_collect_role_from_def_name);
@@ -637,7 +665,7 @@ int main(void) {
     RUN_TEST(test_project_2d_affine_translation);
     RUN_TEST(test_project_3d_ortho_aabb);
     RUN_TEST(test_project_3d_behind_camera_flag);
-    RUN_TEST(test_project_3d_through_the_near_plane);
+    RUN_TEST(test_project_3d_keeps_the_part_between_near_and_far);
     RUN_TEST(test_collect_owned_tracks_max_elements);
     return UNITY_END();
 }

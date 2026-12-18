@@ -90,7 +90,7 @@ static void declare_hud(void) {
     /* Feed ALL pointer slots, not just [0]: a synthetic ui.click lands in the first FREE slot, which is
        NOT 0 when a real mouse already holds slot 0. Deactivated slots keep stale x/y but their button
        edge bits are cleared, so they fire no buttons and never spuriously hit a widget. */
-    nt_ui_begin(s_hud_ctx, &(nt_ui_frame_desc_t){.view = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
+    nt_ui_begin(s_hud_ctx, &(nt_ui_frame_desc_t){.mapping = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
                                                  .dt = g_nt_app.dt,
                                                  .pointers = g_nt_input.pointers,
                                                  .pointer_count = NT_INPUT_MAX_POINTERS,
@@ -115,8 +115,7 @@ static void declare_hud(void) {
 static void declare_hud_scaled(void) {
     const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800);
     const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 600);
-    const nt_ui_scale_desc_t sdesc = {.ref_w = SCALED_REF_W, .ref_h = SCALED_REF_H, .mode = NT_UI_SCALE_LETTERBOX};
-    nt_ui_begin(s_hud_scaled_ctx, &(nt_ui_frame_desc_t){.view = nt_ui_compute_scale(&sdesc, (int32_t)fb_w, (int32_t)fb_h),
+    nt_ui_begin(s_hud_scaled_ctx, &(nt_ui_frame_desc_t){.mapping = nt_ui_compute_scale(SCALED_REF_W, SCALED_REF_H, NT_UI_SCALE_LETTERBOX, (int32_t)fb_w, (int32_t)fb_h),
                                                         .dt = g_nt_app.dt,
                                                         .pointers = g_nt_input.pointers,
                                                         .pointer_count = NT_INPUT_MAX_POINTERS,

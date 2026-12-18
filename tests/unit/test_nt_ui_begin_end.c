@@ -63,10 +63,10 @@ static void test_begin_without_viewport_or_density_asserts(void) {
     nt_ui_context_t *a = nt_ui_create_context(s_arena_a, sizeof s_arena_a, &s_ui_desc);
     nt_pointer_t mouse;
     memset(&mouse, 0, sizeof mouse);
-    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.view = {.layout_w = 800.0F, .layout_h = 600.0F}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F}));
-    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.view = {800.0F, 600.0F, {0, 0, 800, 0}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F}));
-    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.view = {800.0F, 600.0F, {0, 0, 800, 600}}, .pointers = &mouse, .pointer_count = 1}));
-    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.view = {800.0F, 600.0F, {0, 0, 800, 600}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = -1.0F}));
+    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.mapping = {.layout_w = 800.0F, .layout_h = 600.0F}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F}));
+    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.mapping = {800.0F, 600.0F, {0, 0, 800, 0}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F}));
+    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.mapping = {800.0F, 600.0F, {0, 0, 800, 600}}, .pointers = &mouse, .pointer_count = 1}));
+    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.mapping = {800.0F, 600.0F, {0, 0, 800, 600}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = -1.0F}));
     nt_ui_destroy_context(a);
 }
 

@@ -71,7 +71,7 @@ static ui_walker_fixture_t s_fx;
 alignas(NT_UI_ARENA_ALIGN) static uint8_t s_scaled_arena[NT_UI_TEST_ARENA_SIZE];
 static nt_ui_context_t *s_scaled_ctx;
 
-/* A third ctx that is NEVER nt_ui_begin'd: view.layout_w stays 0, so the converters would trap. resolve_ctx
+/* A third ctx that is NEVER nt_ui_begin'd: mapping.layout_w stays 0, so the converters would trap. resolve_ctx
    must reject it with bad_params BEFORE any coord conversion (the wire-input-crash regression). */
 alignas(NT_UI_ARENA_ALIGN) static uint8_t s_neverbegun_arena[NT_UI_TEST_ARENA_SIZE];
 static nt_ui_context_t *s_neverbegun_ctx;
@@ -84,10 +84,11 @@ static void declare_scaled_tree(void) {
     nt_pointer_t mouse = {0};
     mouse.x = -100.0F;
     mouse.y = -100.0F;
-    nt_ui_begin(s_scaled_ctx, &(nt_ui_frame_desc_t){.view = {LAYOUT_W, LAYOUT_H, {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)}},
-                                                    .pointers = &mouse,
-                                                    .pointer_count = 1,
-                                                    .px_per_dp = 1.0F});
+    nt_ui_begin(s_scaled_ctx,
+                &(nt_ui_frame_desc_t){.mapping = {LAYOUT_W, LAYOUT_H, {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)}},
+                                      .pointers = &mouse,
+                                      .pointer_count = 1,
+                                      .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("widget"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}) {
     }
     nt_ui_widget_register(s_scaled_ctx, nt_ui_id("widget"), &NT_UI_BUTTON_DEF, NULL, true);
@@ -127,7 +128,7 @@ static void declare_xform_tree(void) {
         nt_pointer_t mouse = {0};
         mouse.x = -100.0F;
         mouse.y = -100.0F;
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {LAYOUT_W, LAYOUT_H, {0, 0, (int32_t)LAYOUT_W, (int32_t)LAYOUT_H}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
+        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {LAYOUT_W, LAYOUT_H, {0, 0, (int32_t)LAYOUT_W, (int32_t)LAYOUT_H}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
         CLAY({.id = CLAY_ID("xwidget"),
               .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
               .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}},
@@ -150,7 +151,7 @@ void setUp(void) {
     s_scaled_ctx = nt_ui_create_context(s_scaled_arena, sizeof s_scaled_arena, &scaled_desc);
     TEST_ASSERT_NOT_NULL(s_scaled_ctx);
 
-    /* Third ctx registered but DELIBERATELY never nt_ui_begin'd (view.layout_w == 0): the wire-input-crash
+    /* Third ctx registered but DELIBERATELY never nt_ui_begin'd (mapping.layout_w == 0): the wire-input-crash
        regression target. resolve_ctx must reject it before any converter runs. */
     s_neverbegun_ctx = nt_ui_create_context(s_neverbegun_arena, sizeof s_neverbegun_arena, &scaled_desc);
     TEST_ASSERT_NOT_NULL(s_neverbegun_ctx);
@@ -507,10 +508,11 @@ static void test_scaled_click_string_id_lands_at_device_center(void) {
     nt_pointer_t mouse = {0};
     mouse.x = -100.0F;
     mouse.y = -100.0F;
-    nt_ui_begin(s_scaled_ctx, &(nt_ui_frame_desc_t){.view = {LAYOUT_W, LAYOUT_H, {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)}},
-                                                    .pointers = &mouse,
-                                                    .pointer_count = 1,
-                                                    .px_per_dp = 1.0F});
+    nt_ui_begin(s_scaled_ctx,
+                &(nt_ui_frame_desc_t){.mapping = {LAYOUT_W, LAYOUT_H, {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)}},
+                                      .pointers = &mouse,
+                                      .pointer_count = 1,
+                                      .px_per_dp = 1.0F});
     const float device_pt[2] = {slot->x, slot->y};
     float layout_pt[2];
     nt_ui_screen_to_layout(s_scaled_ctx, device_pt, layout_pt);
@@ -540,10 +542,11 @@ static void test_scaled_click_xy_lands_at_device_center(void) {
     nt_pointer_t mouse = {0};
     mouse.x = -100.0F;
     mouse.y = -100.0F;
-    nt_ui_begin(s_scaled_ctx, &(nt_ui_frame_desc_t){.view = {LAYOUT_W, LAYOUT_H, {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)}},
-                                                    .pointers = &mouse,
-                                                    .pointer_count = 1,
-                                                    .px_per_dp = 1.0F});
+    nt_ui_begin(s_scaled_ctx,
+                &(nt_ui_frame_desc_t){.mapping = {LAYOUT_W, LAYOUT_H, {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)}},
+                                      .pointers = &mouse,
+                                      .pointer_count = 1,
+                                      .px_per_dp = 1.0F});
     const float device_pt[2] = {slot->x, slot->y};
     float layout_pt[2];
     nt_ui_screen_to_layout(s_scaled_ctx, device_pt, layout_pt);
@@ -555,7 +558,7 @@ static void test_scaled_click_xy_lands_at_device_center(void) {
 /* ---- never-begun ctx: wire input must bad_params, NOT trap (the wire-input-crash regression) ---- */
 
 /* ui.tree / ui.element / ui.click({x,y}) against a registered-but-never-begun ctx all reach the coord
-   converters (add_meta / resolve_target) which trap on view.layout_w == 0. resolve_ctx must reject FIRST with
+   converters (add_meta / resolve_target) which trap on mapping.layout_w == 0. resolve_ctx must reject FIRST with
    bad_params — proving no bot input on a pre-frame ctx can crash the host. */
 static void test_neverbegun_ctx_tree_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.tree\",\"params\":{\"ctx\":\"hud_neverbegun\"}}")); }
 

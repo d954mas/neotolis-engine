@@ -916,7 +916,7 @@ static void frame(void) {
          * behind the object can't be clicked through it (game owns the world raycast). */
         float occl_dist = INFINITY;
         (void)cursor_object_distance(pointer->x, pointer->y, fb_w, fb_h, vp_3d, &occl_dist);
-        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.view = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
+        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
                                                  .dt = dt,
                                                  .pointers = pointer,
                                                  .pointer_count = 1,

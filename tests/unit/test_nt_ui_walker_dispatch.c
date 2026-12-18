@@ -164,7 +164,7 @@ static void test_dispatch_scissor_start_end(void) {
 
     nt_ui_walk(s_fx.ctx);
 
-    const nt_ui_viewport_t vp = s_fx.ctx->view.viewport;
+    const nt_ui_viewport_t vp = s_fx.ctx->mapping.viewport;
     int rect[4] = {0};
     nt_gfx_test_scissor_rect(rect);
     const int whole[4] = {vp.x, vp.y, vp.w, vp.h};
@@ -181,9 +181,9 @@ static void test_dispatch_flips_by_layout_height(void) {
     c->boundingBox = (Clay_BoundingBox){.x = 30, .y = 40, .width = 10, .height = 10};
     c->renderData.custom.customData = &cd;
     inject_frozen_cmds(1);
-    s_fx.ctx->view.layout_w = 640.0F;
-    s_fx.ctx->view.layout_h = 480.0F;
-    s_fx.ctx->view.viewport = (nt_ui_viewport_t){100, 80, 960, 600};
+    s_fx.ctx->mapping.layout_w = 640.0F;
+    s_fx.ctx->mapping.layout_h = 480.0F;
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){100, 80, 960, 600};
     nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_TRUE(s_custom_called);
     TEST_ASSERT_EQUAL_INT(0, (int)lrintf(s_custom_received_m[12]));

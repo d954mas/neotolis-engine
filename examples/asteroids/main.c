@@ -235,7 +235,7 @@ static int s_ui_level, s_ui_tab;
 static void *s_ui_arena;
 static size_t s_ui_arena_size;
 static nt_ui_context_t *s_ui;
-static nt_ui_view_t s_ui_view;
+static nt_ui_mapping_t s_ui_mapping;
 static nt_resource_t s_ui_atlas;
 static nt_program_ref_t s_ui_program;
 static nt_material_t s_ui_material;
@@ -1487,7 +1487,7 @@ static void build_ui(void) {
     const float width = (float)g_nt_window.width / fit;
     const float height = (float)g_nt_window.height / fit;
     /* The layout follows the window's CSS size; the whole framebuffer shows it. */
-    s_ui_view = nt_ui_compute_scale(&(nt_ui_scale_desc_t){.ref_w = width, .ref_h = height, .mode = NT_UI_SCALE_STRETCH}, (int32_t)g_nt_window.fb_width, (int32_t)g_nt_window.fb_height);
+    s_ui_mapping = nt_ui_compute_scale(width, height, NT_UI_SCALE_STRETCH, (int32_t)g_nt_window.fb_width, (int32_t)g_nt_window.fb_height);
     const bool narrow = width < 720;
     const bool compact_status = width < 900;
     const float status_height = compact_status ? 76.0F : 56.0F;
@@ -1497,8 +1497,9 @@ static void build_ui(void) {
     if (narrow && s_ui_panel_open && !nt_ui_is_open(s_ui, modal_id)) {
         nt_ui_modal_open(s_ui, modal_id);
     }
-    nt_ui_begin(s_ui, &(nt_ui_frame_desc_t){
-                          .view = s_ui_view, .dt = g_nt_app.dt, .pointers = g_nt_input.pointers, .pointer_count = NT_INPUT_MAX_POINTERS, .primary = g_nt_input.primary, .px_per_dp = g_nt_window.dpr});
+    nt_ui_begin(s_ui,
+                &(nt_ui_frame_desc_t){
+                    .mapping = s_ui_mapping, .dt = g_nt_app.dt, .pointers = g_nt_input.pointers, .pointer_count = NT_INPUT_MAX_POINTERS, .primary = g_nt_input.primary, .px_per_dp = g_nt_window.dpr});
     CLAY({.id = CLAY_ID("asteroids.ui_root"), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .padding = CLAY_PADDING_ALL(12), .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
         if (!s_hide_hud) {
             CLAY({.id = CLAY_ID("asteroids.status"), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(status_height)}}}) {
@@ -1573,11 +1574,11 @@ static void draw_ui(void) {
         return;
     }
     nt_frame_uniforms_t globals = {0};
-    nt_ui_make_screen_view_proj(s_ui_view.layout_w, s_ui_view.layout_h, globals.view_proj);
-    globals.resolution[0] = (float)s_ui_view.viewport.w;
-    globals.resolution[1] = (float)s_ui_view.viewport.h;
-    globals.resolution[2] = 1.0F / (float)s_ui_view.viewport.w;
-    globals.resolution[3] = 1.0F / (float)s_ui_view.viewport.h;
+    nt_ui_make_screen_view_proj(s_ui_mapping.layout_w, s_ui_mapping.layout_h, globals.view_proj);
+    globals.resolution[0] = (float)s_ui_mapping.viewport.w;
+    globals.resolution[1] = (float)s_ui_mapping.viewport.h;
+    globals.resolution[2] = 1.0F / (float)s_ui_mapping.viewport.w;
+    globals.resolution[3] = 1.0F / (float)s_ui_mapping.viewport.h;
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &globals, sizeof(globals));
     nt_ui_walk(s_ui);
 }

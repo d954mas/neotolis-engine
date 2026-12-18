@@ -316,7 +316,7 @@ static void test_floating_attach_to_element_with_id_inherits_xform(void) {
     rot.rotation_z = DEG2RAD(15.0F);
     /* The second frame re-declares a retained anchor before attaching to it. */
     for (int frame = 0; frame < 2; ++frame) {
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
+        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
         CLAY({.id = CLAY_ID("anchor"),
               .floating = {.attachTo = CLAY_ATTACH_TO_ROOT},
               .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}},

@@ -3305,7 +3305,7 @@ static void frame(void) {
         pointer.wheel_dy = 0.0F;
     }
     if (can_render) {
-        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.view = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
+        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
                                                  /* the layout is the framebuffer */ .dt = g_nt_app.dt,
                                                  .pointers = &pointer,
                                                  .pointer_count = 1,

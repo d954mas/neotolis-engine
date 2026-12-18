@@ -229,7 +229,7 @@ void ui_walker_fixture_inject_cmds(ui_walker_fixture_t *fx, Clay_RenderCommand *
     nt_pointer_t mouse = {0};
     static const float identity[16] = {1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F};
     nt_ui_begin(fx->ctx, &(nt_ui_frame_desc_t){
-                             .view = {800.0F, 600.0F, {0, 0, 800, 600}}, .pointers = &mouse, .pointer_count = 1, .view_proj = fx->ctx->use_raycast_input ? identity : NULL, .px_per_dp = 1.0F});
+                             .mapping = {800.0F, 600.0F, {0, 0, 800, 600}}, .pointers = &mouse, .pointer_count = 1, .view_proj = fx->ctx->use_raycast_input ? identity : NULL, .px_per_dp = 1.0F});
     nt_ui_end(fx->ctx);
     fx->ctx->frozen_cmds.internalArray = cmds;
     fx->ctx->frozen_cmds.length = count;

@@ -701,7 +701,7 @@ static uint16_t probe_copy_string(char *dst, uint32_t cap, const char *src, int3
 }
 
 /* Fills bounds (GL-Y-up framebuffer px) as the AABB of the element's box as projected, the walker's clip
- * math. Returns false when nothing of it is in front of the camera (caller marks the node not visible). */
+ * math. Returns false when nothing of it is between the near and far planes (caller marks the node not visible). */
 static bool probe_fill_bounds(const nt_ui_context_t *ctx, int32_t elem_idx, float bx, float by, float bw, float bh, float bounds[4]) {
     float r[4];
     if (!nt_ui_internal_box_layout_aabb(ctx, ctx->tree_baked[elem_idx].m, (Clay_BoundingBox){bx, by, bw, bh}, r)) {
@@ -730,7 +730,7 @@ static void probe_rect_clip(float r[4], const float c[4]) {
 
 /* The part of an element's projected bounds the draw shows: the viewport, then each clip ancestor's box under the
  * ancestor's own transform (the scissor it draws with), up the clip ids Clay gave, which a floating element takes from
- * its attach parent. The same chain hit-tests walk. Returns false when nothing is left. */
+ * its attach parent, snapped to whole pixels. The same chain hit-tests walk. Returns false when no pixel is left. */
 static bool probe_fill_shown(const nt_ui_context_t *ctx, int32_t elem_idx, const float bounds[4], float shown[4]) {
     const Clay_Context *cc = ctx->clay;
     const float view[4] = {0.0F, 0.0F, nt_ui_clay_priv_layout_width(ctx->clay), nt_ui_clay_priv_layout_height(ctx->clay)};
@@ -747,12 +747,32 @@ static bool probe_fill_shown(const nt_ui_context_t *ctx, int32_t elem_idx, const
         idx = (int32_t)(clip->layoutElement - cc->layoutElements.internalArray);
         float box[4];
         if (!probe_fill_bounds(ctx, idx, clip->boundingBox.x, clip->boundingBox.y, clip->boundingBox.width, clip->boundingBox.height, box)) {
-            shown[2] = 0.0F; /* the clip is behind the camera: so is what it holds */
+            shown[2] = 0.0F; /* the clip is outside the depth range: so is what it holds */
             break;
         }
         probe_rect_clip(shown, box);
     }
-    return shown[2] > 0.0F && shown[3] > 0.0F;
+    if (shown[2] <= 0.0F || shown[3] <= 0.0F) {
+        return false;
+    }
+    /* Snap to the pixels the draw covers, by the scissor's rounding: a sliver over no pixel center shows nothing,
+     * and the center of what is left is on a drawn pixel. */
+    const float lh = view[3];
+    const nt_ui_viewport_t px = nt_ui_layout_rect_to_screen(ctx, shown[0], lh - shown[1] - shown[3], shown[0] + shown[2], lh - shown[1]);
+    if (px.w == 0 || px.h == 0) {
+        shown[2] = 0.0F;
+        shown[3] = 0.0F;
+        return false;
+    }
+    float lt[2];
+    float rb[2];
+    nt_ui_screen_to_layout(ctx, (const float[2]){(float)px.x, (float)px.y}, lt);
+    nt_ui_screen_to_layout(ctx, (const float[2]){(float)(px.x + px.w), (float)(px.y + px.h)}, rb);
+    shown[0] = lt[0];
+    shown[1] = lh - rb[1];
+    shown[2] = rb[0] - lt[0];
+    shown[3] = rb[1] - lt[1];
+    return true;
 }
 
 /* Coarse role for an unregistered, non-text element (text leaves resolve to ROLE_TEXT earlier). */

@@ -299,7 +299,7 @@ bool nt_ui_context_uses_raycast(const nt_ui_context_t *ctx);
    a NULL clay (pre-first-frame). */
 void nt_ui_context_layout_size(const nt_ui_context_t *ctx, float *out_w, float *out_h);
 
-/* True once the ctx has completed at least one nt_ui_begin (view.layout_w > 0). Coordinate conversion +
+/* True once the ctx has completed at least one nt_ui_begin (mapping.layout_w > 0). Coordinate conversion +
    bounds are only valid then — a never-begun ctx has degenerate (0) dims that trap the converters. */
 bool nt_ui_context_has_frame(const nt_ui_context_t *ctx);
 
@@ -316,7 +316,7 @@ typedef struct {
 typedef struct {
     float layout_w, layout_h; /* Clay layout size, > 0 */
     nt_ui_viewport_t viewport;
-} nt_ui_view_t;
+} nt_ui_mapping_t;
 
 typedef enum {
     NT_UI_SCALE_STRETCH,   /* layout = ref; the viewport is the whole framebuffer -- aspect distorted */
@@ -325,16 +325,10 @@ typedef enum {
     NT_UI_SCALE_EXPAND,    /* fit inside; the layout grows past ref to fill the framebuffer */
 } nt_ui_scale_mode_t;
 
-typedef struct {
-    float ref_w;
-    float ref_h;
-    nt_ui_scale_mode_t mode;
-} nt_ui_scale_desc_t;
-
-/* Maps a reference resolution to the framebuffer; recompute per frame. fb_w, fb_h > 0: skip the UI
+/* Maps a reference resolution (ref_w, ref_h > 0) to the framebuffer; recompute per frame. fb_w, fb_h > 0: skip the UI
  * frame on an empty framebuffer (minimized window). The viewport is rounded once, size first: whole
  * pixels, at most half a pixel of aspect error per axis. */
-nt_ui_view_t nt_ui_compute_scale(const nt_ui_scale_desc_t *desc, int32_t fb_w, int32_t fb_h);
+nt_ui_mapping_t nt_ui_compute_scale(float ref_w, float ref_h, nt_ui_scale_mode_t mode, int32_t fb_w, int32_t fb_h);
 
 /* Standard 2D UI projection: layout x=[0,w], y=[0,h] maps to GL Y-up world; nt_ui_walk folds Clay
  * Y-down into world_mat4 for 2D/screen passes. */
@@ -359,7 +353,7 @@ nt_ui_viewport_t nt_ui_layout_rect_to_screen(const nt_ui_context_t *ctx, float l
  * sprite/text materials must receive the SAME view_proj through the game's frame uniforms before
  * nt_ui_walk, or the drawn geometry will not match the hit-test. */
 typedef struct {
-    nt_ui_view_t view;            /* required (nt_ui_compute_scale); pointers are in its viewport's pixels */
+    nt_ui_mapping_t mapping;      /* required (nt_ui_compute_scale); pointers are in its viewport's pixels */
     float dt;                     /* seconds, >= 0 */
     const nt_pointer_t *pointers; /* RAW DEVICE coords; [0..count) drive multitouch (see nt_ui_interaction_t) */
     uint32_t pointer_count;       /* 1..NT_INPUT_MAX_POINTERS */
@@ -451,7 +445,7 @@ typedef struct nt_ui_probe_node_t {
     char label[NT_UI_PROBE_TEXT_CAP];   /* first text-child caption, distinct from text */
     char role_name[NT_UI_PROBE_ID_CAP]; /* registered def->name when role==WIDGET, else "" */
     float bounds[4];                    /* x, y, w, h in framebuffer px (Y-up) */
-    float shown[4];                     /* the part of bounds the draw shows (viewport, ancestor clips), same space */
+    float shown[4];                     /* the pixels of bounds the draw shows (viewport, ancestor clips), same space */
     uint16_t id_string_len;
     uint16_t text_len;
     uint16_t label_len;

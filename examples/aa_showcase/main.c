@@ -339,7 +339,7 @@ static void declare_ui(float fb_w, float fb_h) {
     if (!ui_ready()) {
         return;
     }
-    nt_ui_begin(s_ui_ctx, &(nt_ui_frame_desc_t){.view = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
+    nt_ui_begin(s_ui_ctx, &(nt_ui_frame_desc_t){.mapping = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
                                                 .dt = g_nt_app.dt,
                                                 .pointers = g_nt_input.pointers,
                                                 .pointer_count = NT_INPUT_MAX_POINTERS,

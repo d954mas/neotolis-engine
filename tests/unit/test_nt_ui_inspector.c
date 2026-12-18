@@ -908,7 +908,7 @@ static void test_inspector_click_text_content_row_selects_leaf(void) {
     /* Reset selected_id, prime released state again for the next press-this-frame. */
     s_fx.ctx->inspector_selected_id = 0U;
     nt_pointer_t f3_released = ui_fx_pointer(600.0F, 95.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .pointers = &f3_released, .pointer_count = 1, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .pointers = &f3_released, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("root_label")}) { nt_ui_label(s_fx.ctx, NULL, "hello", &s_label_style); }
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(0U, s_fx.ctx->inspector_selected_id);
@@ -1477,7 +1477,7 @@ static void test_inspector_tree_pane_clip_emits_static_bg(void) {
 
     /* Two frames so the clip element's bbox is solved. */
     for (int rep = 0; rep < 2; ++rep) {
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
+        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
         CLAY({.id = CLAY_ID("clipbg_root")}) {
             CLAY({.id = CLAY_ID("clipbg_a"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
         }
@@ -1602,7 +1602,8 @@ static void test_inspector_alternations_bulk_scene_after_strategy_a(void) {
 static void emit_scroll_pane_frame(float screen_w, float screen_h, float ptr_x, float wheel_dy) {
     nt_pointer_t p = ui_fx_pointer(ptr_x, 100.0F, false, false, false);
     p.wheel_dy = wheel_dy;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("scroll_pane_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}}) {
         /* Resolve offset BEFORE opening the clip element (the scroll_begin pattern: the
          * prev-frame Clay_GetScrollContainerData read must precede this frame's reconfigure). */
@@ -1924,7 +1925,7 @@ static void test_inspector_overlay_scissor_clips_highlight_outside_panel(void) {
     TEST_ASSERT_EQUAL_INT_ARRAY(whole, restored, 4);
 
     /* In a 640x480 sub-rect at (100, 80) the game area maps at 0.8: the overlay sets that viewport and clips inside it. */
-    s_fx.ctx->view.viewport = (nt_ui_viewport_t){100, 80, 640, 480};
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){100, 80, 640, 480};
     overlay_draw_scissors(rect, restored);
     int vp[4] = {0};
     nt_gfx_test_viewport_rect(vp);
@@ -2246,7 +2247,8 @@ static void test_inspector_selected_unresolvable_id_no_crash(void) {
 
 /* Drive the inspector over a fixed truncating scene with a given pointer (wheel-scrollable). */
 static void inspector_marker_scene(float screen_w, float screen_h, const nt_pointer_t *p) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("mk_root")}) {
         for (int i = 0; i < 600; ++i) {
             CLAY({.id = CLAY_IDI("mk_leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(4), CLAY_SIZING_FIXED(4)}}}) {}
@@ -2305,7 +2307,8 @@ static void test_inspector_truncated_pane_scroll_press_safe(void) {
 static void inspector_scene_frame(float screen_w, float screen_h, float ptr_x, float ptr_y, float wheel_dy) {
     nt_pointer_t p = ui_fx_pointer(ptr_x, ptr_y, false, false, false);
     p.wheel_dy = wheel_dy;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
     /* Enough named leaves that the inspector's ~5-6x per-row element multiplier trips its own Clay
      * budget cap — the truncated tree must still top up its content height so the pane overflows. */
     CLAY({.id = CLAY_ID("repro_root")}) {
@@ -2351,7 +2354,8 @@ static void test_inspector_tree_pane_scrolls_on_wheel_integration(void) {
 static const uint32_t REPRO_GAME_SCROLL_ID = 0x1A5C01U;
 static void inspector_over_game_scroll_pointer_frame(float screen_w, float screen_h, const nt_pointer_t *p) {
     const nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("repro2_root")}) {
         /* Full-width game scroll so its bbox spans under the right-attached inspector pane too. */
         nt_ui_scroll_begin(s_fx.ctx, NULL, REPRO_GAME_SCROLL_ID, &style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(screen_w), CLAY_SIZING_FIXED(screen_h)}}});
@@ -2420,7 +2424,8 @@ static void test_inspector_pane_wins_over_game_container(void) {
 /* Same 200x200 pane as emit_scroll_pane_frame but driven by a caller-built pointer so a test can
  * stage a multi-frame press -> drag -> release gesture (left button + position per frame). */
 static void emit_scroll_pane_drag_frame(float screen_w, float screen_h, const nt_pointer_t *p) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("scroll_pane_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}}) {
         const Clay_Vector2 off = nt_ui_internal_scroll_pane_offset(s_fx.ctx, nt_ui_id("scroll_pane_test"));
         CLAY({.id = CLAY_ID("scroll_pane_test"), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .clip = {.vertical = true, .childOffset = off}}) {
@@ -2522,7 +2527,7 @@ static void test_inspector_pane_tap_still_selects_row(void) {
     /* Frame 1: build the tree (named leaves -> scrollable rows) so prev-frame bboxes exist. */
     nt_pointer_t f1 = ui_fx_pointer(ptr_x, ptr_y, false, false, false);
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &f1, .pointer_count = 1, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &f1, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("tap_root")}) {
         for (int i = 0; i < 40; ++i) {
             CLAY({.id = CLAY_IDI("tap_leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(8), CLAY_SIZING_FIXED(8)}}}) {}
@@ -2534,7 +2539,7 @@ static void test_inspector_pane_tap_still_selects_row(void) {
     /* Frame 2: a tap (press, no movement -> below threshold) over a tree row must set a selection. */
     nt_pointer_t f2 = ui_fx_pointer(ptr_x, ptr_y, true, true, false);
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &f2, .pointer_count = 1, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &f2, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("tap_root")}) {
         for (int i = 0; i < 40; ++i) {
             CLAY({.id = CLAY_IDI("tap_leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(8), CLAY_SIZING_FIXED(8)}}}) {}
@@ -2550,7 +2555,8 @@ static void test_inspector_pane_tap_still_selects_row(void) {
 static const uint32_t DRAG_GAME_SCROLL_ID = 0x2B6D02U;
 static void inspector_drag_over_game_scroll_frame(float screen_w, float screen_h, const nt_pointer_t *p) {
     const nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("dragx_root")}) {
         /* Full-width game scroll whose bbox spans under the right-attached inspector pane. */
         nt_ui_scroll_begin(s_fx.ctx, NULL, DRAG_GAME_SCROLL_ID, &style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(screen_w), CLAY_SIZING_FIXED(screen_h)}}});
@@ -2626,7 +2632,8 @@ static float inspector_frozen_text_y(const nt_ui_context_t *ctx, const char *nee
 static void inspector_named_scroll_frame(float screen_w, float screen_h, float ptr_x, float ptr_y, float wheel_dy) {
     nt_pointer_t p = ui_fx_pointer(ptr_x, ptr_y, false, false, false);
     p.wheel_dy = wheel_dy;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
     /* Static so the id-string pointers outlive the layout solve (Clay stores the pointer, not a copy). */
     static char s_leaf_names[60][24];
     CLAY({.id = CLAY_ID("scrolltext_root")}) {
@@ -2694,7 +2701,7 @@ static void test_inspector_row_click_after_scroll_selects_scrolled_row(void) {
     s_fx.ctx->inspector_selected_id = 0U;
     nt_pointer_t click0 = ui_fx_pointer(ptr_x, ptr_y, true, true, false);
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &click0, .pointer_count = 1, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &click0, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("scrolltext_root")}) {
         for (int i = 0; i < 60; ++i) {
             CLAY({.id = CLAY_IDI("scrolltext_leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(8), CLAY_SIZING_FIXED(8)}}}) {}
@@ -2717,7 +2724,7 @@ static void test_inspector_row_click_after_scroll_selects_scrolled_row(void) {
     s_fx.ctx->inspector_selected_id = 0U;
     nt_pointer_t click1 = ui_fx_pointer(ptr_x, ptr_y, true, true, false);
     nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.view = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &click1, .pointer_count = 1, .px_per_dp = 1.0F});
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &click1, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("scrolltext_root")}) {
         for (int i = 0; i < 60; ++i) {
             CLAY({.id = CLAY_IDI("scrolltext_leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(8), CLAY_SIZING_FIXED(8)}}}) {}

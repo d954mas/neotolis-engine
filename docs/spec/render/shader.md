@@ -258,7 +258,7 @@ viewport set at top-left `(x, y, w, h)` in a target of height `H` has
 `resolution.xy` is the size in physical pixels of the viewport the draws go to:
 the framebuffer for a full-window pass, the texture for a pass into a render
 target, and for an `nt_ui` walk the `w` and `h` of the viewport its frame began
-with (`nt_ui_view_t.viewport`), which the walk sets itself. Text needs it:
+with (`nt_ui_mapping_t.viewport`), which the walk sets itself. Text needs it:
 `slug_text.vert` sizes the antialiasing padding by it, so 0 cuts the soft edge of
 the glyphs, a smaller size wastes fill and a larger one cuts the edge in part.
 Nothing checks it.

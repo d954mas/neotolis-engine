@@ -966,16 +966,18 @@ button/checkbox style structs — take this single ref rather than separate
 
 ## Device rect
 
-`nt_ui_frame_desc_t.view` (`nt_ui_view_t {layout_w, layout_h, viewport}`) is a frame's
+`nt_ui_frame_desc_t.mapping` (`nt_ui_mapping_t {layout_w, layout_h, viewport}`) is a frame's
 layout and its one device rect: surface pixels of the pass the walk draws into, top-left
 origin, y down, as `nt_gfx_set_viewport` takes it. The layout maps onto the rect per axis.
 `nt_ui_begin` converts device pointers through it, `nt_ui_walk(ctx)` sets it as the gfx
 viewport and scissor, clips inside it and leaves both there, also when the atlas is not
 ready yet, and `nt_ui_layout_to_screen`
 gives positions in it. A zero size asserts: a game skips the UI frame while its
-framebuffer is empty. `nt_ui_compute_scale(desc, fb_w, fb_h)` returns the view for the
-four scale modes: the size is rounded to whole pixels (at least 1) before the rect is
-centred, so CROP gets an exact size and a negative origin.
+framebuffer is empty. `nt_ui_compute_scale(ref_w, ref_h, mode, fb_w, fb_h)` returns the
+mapping for the four scale modes: the size is rounded to whole pixels (at least 1) before
+the rect is centred, so CROP gets an exact size and a negative origin. The UI does not know
+the target size, so under CROP the DevAPI probe clips to the layout, not to the screen: a
+node in a cut-off edge reports visible.
 
 A clip converts each layout edge to a pixel edge once, `vp_pos + ceil(edge × vp_size /
 layout_size − 0.5)`: the pixel-center rule, so a clip keeps the pixels a fill of its box
@@ -994,9 +996,10 @@ Stencil-mask fix is out of scope for v1.
 A clip is the AABB of its box as drawn, in layout space, clamped to its parent
 clip and the first one to the layout. In a 3D context the box goes through the
 element's world matrix with its depth bias and through `view_proj`; the quad is
-clipped to the near plane first, as the GPU clips it, so a panel the camera
-passes through keeps its visible part and one wholly behind the camera shows
-nothing. The DevAPI probe projects element and clip boxes with the same
+clipped to the near and far planes first, as the GPU clips it, so a panel the
+camera passes through keeps its visible part and one wholly behind the camera
+or past the far plane shows nothing. Hit-test takes only hits between the two
+planes. The DevAPI probe projects element and clip boxes with the same
 function, but through the baked matrices without the depth bias: hit-test
 uses the unbiased plane, so a DevAPI click lands where the pointer hits.
 
@@ -1018,4 +1021,4 @@ matrix.
 
 The text shader pads each glyph by half a screen pixel, sized from
 `Globals.resolution`. For a walk it must be the `w` and `h` of the frame's viewport
-(`nt_ui_view_t.viewport`), the rect the walk sets, not the framebuffer.
+(`nt_ui_mapping_t.viewport`), the rect the walk sets, not the framebuffer.

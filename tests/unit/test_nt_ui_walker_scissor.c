@@ -62,7 +62,7 @@ static void walk_probe_inside_clip(Clay_BoundingBox bbox, bool axes, int rect[4]
 
 /* No clip open: the scissor is the walk's whole rect. */
 static void assert_scissor_is_viewport(void) {
-    const nt_ui_viewport_t vp = s_fx.ctx->view.viewport;
+    const nt_ui_viewport_t vp = s_fx.ctx->mapping.viewport;
     int rect[4] = {0};
     nt_gfx_test_scissor_rect(rect);
     const int whole[4] = {vp.x, vp.y, vp.w, vp.h};
@@ -198,7 +198,7 @@ static void test_scissor_respects_viewport_offset(void) {
     int rect[4];
     nt_ui_custom_data_t probe;
     inject_probed_clip((Clay_BoundingBox){.x = 10.0F, .y = 10.0F, .width = 100.0F, .height = 100.0F}, true, true, &probe, rect);
-    s_fx.ctx->view.viewport = (nt_ui_viewport_t){100, 50, 800, 600};
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){100, 50, 800, 600};
 
     nt_ui_walk(s_fx.ctx);
 
@@ -286,9 +286,9 @@ static void test_scissor_nan_bbox_asserts(void) {
 static void walk_scaled_clip(float layout_w, float layout_h, nt_ui_viewport_t vp, Clay_BoundingBox bbox, bool horizontal, bool vertical, int rect[4]) {
     nt_ui_custom_data_t probe;
     inject_probed_clip(bbox, horizontal, vertical, &probe, rect);
-    s_fx.ctx->view.layout_w = layout_w;
-    s_fx.ctx->view.layout_h = layout_h;
-    s_fx.ctx->view.viewport = vp;
+    s_fx.ctx->mapping.layout_w = layout_w;
+    s_fx.ctx->mapping.layout_h = layout_h;
+    s_fx.ctx->mapping.viewport = vp;
     nt_ui_walk(s_fx.ctx);
 }
 
@@ -358,8 +358,8 @@ static void test_scissor_empty_intersection_at_fractional_scale(void) {
     s_test_cmds[3].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_END;
     s_test_cmds[4].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_END;
     inject_frozen_cmds(5);
-    s_fx.ctx->view.layout_w = 500.0F;
-    s_fx.ctx->view.layout_h = 375.0F;
+    s_fx.ctx->mapping.layout_w = 500.0F;
+    s_fx.ctx->mapping.layout_h = 375.0F;
     nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_EQUAL_INT(0, rect[2]);
 }
@@ -387,7 +387,7 @@ static void inject_full_layout_clip(void) {
 /* A 640x480 sub-rect at (100, 80) of the 800x600 window: draws and clips inside it, flipped against the window. */
 static void test_sub_rect_viewport_draws_and_clips_inside_it(void) {
     inject_full_layout_clip();
-    s_fx.ctx->view.viewport = (nt_ui_viewport_t){100, 80, 640, 480};
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){100, 80, 640, 480};
     nt_ui_walk(s_fx.ctx);
     int rect[4];
     nt_gfx_test_scissor_rect(rect);
@@ -416,7 +416,7 @@ static void test_walk_into_render_target_flips_against_its_height(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32(0, target.id);
     nt_gfx_end_pass();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_depth = 1.0F});
-    s_fx.ctx->view.viewport = (nt_ui_viewport_t){0, 20, 640, 240};
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){0, 20, 640, 240};
     nt_ui_walk(s_fx.ctx);
     ui_walker_fixture_end_frame(&s_fx);
     TEST_ASSERT_EQUAL_INT(320 - 20 - 240, nt_gfx_fake_last_viewport_rect()[1]);
@@ -426,7 +426,7 @@ static void test_walk_into_render_target_flips_against_its_height(void) {
 /* CROP: an exact size and a negative odd origin reach gfx as they are; the GL rect leaves the window too. */
 static void test_crop_negative_origin_reaches_gfx(void) {
     inject_full_layout_clip();
-    s_fx.ctx->view.viewport = (nt_ui_viewport_t){0, -301, 800, 1201};
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){0, -301, 800, 1201};
     nt_ui_walk(s_fx.ctx);
     int rect[4];
     nt_gfx_test_scissor_rect(rect);
@@ -440,7 +440,7 @@ static void test_crop_negative_origin_reaches_gfx(void) {
 static void test_3d_walk_sets_the_viewport(void) {
     s_fx.ctx->use_raycast_input = true;
     inject_frozen_cmds(0);
-    s_fx.ctx->view.viewport = (nt_ui_viewport_t){50, 60, 300, 200};
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){50, 60, 300, 200};
     nt_ui_walk(s_fx.ctx);
     int vp[4];
     nt_gfx_test_viewport_rect(vp);
@@ -493,19 +493,20 @@ static void test_3d_clip_behind_camera_clips_everything(void) {
     TEST_ASSERT_TRUE(rect[2] == 0 || rect[3] == 0);
 }
 
-/* A clip through the camera keeps the part in front of the near plane. The view_proj maps layout to
- * itself and puts the near plane (z_clip = -w) at x = 49: z_clip = x + z - 50, w = 1. */
-static void test_3d_clip_through_the_near_plane_keeps_its_front(void) {
+/* A clip through both depth planes keeps the part between them. The view_proj maps layout to itself and
+ * puts the near plane (z_clip = -w) at x = 49 and the far plane (z_clip = w) at x = 65:
+ * z_clip = x / 8 + z - 7.125, w = 1. */
+static void test_3d_clip_keeps_the_part_between_near_and_far(void) {
     s_fx.ctx->use_raycast_input = true;
     int rect[4];
     nt_ui_custom_data_t probe;
     inject_probed_clip((Clay_BoundingBox){.x = 0.0F, .y = 10.0F, .width = 100.0F, .height = 50.0F}, true, true, &probe, rect);
     ortho_y_down(800.0F, 600.0F, s_fx.ctx->view_proj);
-    s_fx.ctx->view_proj[2] = 1.0F;
+    s_fx.ctx->view_proj[2] = 0.125F;
     s_fx.ctx->view_proj[10] = 1.0F;
-    s_fx.ctx->view_proj[14] = -50.0F;
+    s_fx.ctx->view_proj[14] = -7.125F;
     nt_ui_walk(s_fx.ctx);
-    const int front[4] = {49, 10, 51, 50};
+    const int front[4] = {49, 10, 16, 50};
     TEST_ASSERT_EQUAL_INT_ARRAY(front, rect, 4);
 }
 
@@ -588,7 +589,7 @@ static void test_3d_clip_follows_the_depth_bias(void) {
 /* A walk that draws nothing yet still leaves the pass viewport and scissor at its rect. */
 static void test_walk_before_atlas_ready_sets_the_rect(void) {
     inject_frozen_cmds(0);
-    s_fx.ctx->view.viewport = (nt_ui_viewport_t){50, 60, 300, 200};
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){50, 60, 300, 200};
     s_fx.ctx->atlas.id = 0;
     nt_ui_walk(s_fx.ctx);
     int vp[4];
@@ -645,7 +646,7 @@ int main(void) {
     RUN_TEST(test_3d_walk_sets_the_viewport);
     RUN_TEST(test_3d_clip_projects_through_view_proj);
     RUN_TEST(test_3d_clip_behind_camera_clips_everything);
-    RUN_TEST(test_3d_clip_through_the_near_plane_keeps_its_front);
+    RUN_TEST(test_3d_clip_keeps_the_part_between_near_and_far);
     RUN_TEST(test_3d_clip_near_w_zero_stays_in_the_rect);
     RUN_TEST(test_first_clip_larger_than_the_layout_is_the_rect);
     RUN_TEST(test_3d_clip_follows_the_depth_bias);

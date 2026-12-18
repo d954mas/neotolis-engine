@@ -2326,8 +2326,8 @@ static nt_ui_interaction_t s_fg_in;
 
 static void arb_frame(const nt_pointer_t *pointers, uint32_t count) {
     const float px_per_dp = (s_scene.px_per_dp > 0.0F) ? s_scene.px_per_dp : 1.0F;
-    nt_ui_begin(s_fx.ctx,
-                &(nt_ui_frame_desc_t){.view = {800.0F, 600.0F, {0, 0, 800, 600}}, .dt = s_arb_dt, .pointers = pointers, .pointer_count = count, .px_per_dp = px_per_dp, .occlusion = s_arb_occlusion});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){
+                              .mapping = {800.0F, 600.0F, {0, 0, 800, 600}}, .dt = s_arb_dt, .pointers = pointers, .pointer_count = count, .px_per_dp = px_per_dp, .occlusion = s_arb_occlusion});
     if (s_scene.outside_before != NULL) {
         s_scene.outside_before();
     }

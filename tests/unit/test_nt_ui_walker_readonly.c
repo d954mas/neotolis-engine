@@ -71,7 +71,7 @@ static void test_second_walk_identical(void) {
 /* walker entry applies the begin viewport via nt_gfx_set_viewport, top-left as given. */
 static void test_viewport_applied(void) {
     inject_frozen_cmds(0);
-    s_fx.ctx->view.viewport = (nt_ui_viewport_t){100, 200, 640, 480};
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){100, 200, 640, 480};
 
     nt_ui_walk(s_fx.ctx);
 
@@ -133,7 +133,7 @@ static void test_walk_sets_whole_scissor_on_entry(void) {
     inject_frozen_cmds(0);
     nt_ui_walk(s_fx.ctx);
 
-    const nt_ui_viewport_t vp = s_fx.ctx->view.viewport;
+    const nt_ui_viewport_t vp = s_fx.ctx->mapping.viewport;
     int rect[4] = {0};
     nt_gfx_test_scissor_rect(rect);
     const int whole[4] = {vp.x, vp.y, vp.w, vp.h};
