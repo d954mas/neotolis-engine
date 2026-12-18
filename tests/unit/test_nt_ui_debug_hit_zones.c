@@ -240,6 +240,7 @@ static void test_debug_emit_matches_walker_coord_space(void) {
      * flips by the layout height (600), not the viewport's. The overlay emits the OUTLINE last per zone
      * (4 edge quads); the LAST emit is the 4th edge of the visual bbox. */
     s_fx.ctx->view.viewport = (nt_ui_viewport_t){100, 80, 640, 480};
+    nt_gfx_set_scissor(0, 0, 1, 1); /* another context's walk left its rect */
     nt_ui_debug_draw_hit_zones(s_fx.ctx, NT_UI_DEBUG_HIT_ALL, NT_FONT_INVALID, 0.0F);
     int vp[4] = {0};
     nt_gfx_test_viewport_rect(vp);
@@ -247,6 +248,9 @@ static void test_debug_emit_matches_walker_coord_space(void) {
     TEST_ASSERT_EQUAL_INT(80, vp[1]);
     TEST_ASSERT_EQUAL_INT(640, vp[2]);
     TEST_ASSERT_EQUAL_INT(480, vp[3]);
+    int sc[4] = {0};
+    nt_gfx_test_scissor_rect(sc);
+    TEST_ASSERT_EQUAL_INT_ARRAY(vp, sc, 4);
 
     /* last_emit_* captures the final outline edge (4-vert thin quad). Fill and
      * outline both go through project_to_world; verify Y falls in the flipped

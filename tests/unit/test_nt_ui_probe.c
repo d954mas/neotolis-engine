@@ -542,6 +542,35 @@ static void test_project_3d_behind_camera_flag(void) {
     TEST_ASSERT_TRUE(node->bounds[3] >= 0.0F);
 }
 
+/* 3D through the camera: an element crossing the near plane is visible, its bounds the part in front, as
+ * the walker clips it. The view_proj maps layout to itself and puts the near plane (z_clip = -w) at
+ * x = 199: z_clip = x + z - 200, w = 1. */
+static void test_project_3d_through_the_near_plane(void) {
+    probe_setup_3d_ctx();
+    float vp[16];
+    make_ortho_clay_y_down(vp);
+    vp[2] = 1.0F;
+    vp[10] = 1.0F;
+    vp[14] = -200.0F;
+    nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.view = {SCREEN_W, SCREEN_H, {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
+    CLAY({.id = CLAY_ID("crossing"),
+          .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
+          .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}) {}
+    nt_ui_end(s_fx.ctx);
+
+    uint32_t count = 0;
+    const uint32_t n = nt_ui_probe_collect(s_fx.ctx, s_nodes, NT_UI_PROBE_MAX_NODES, &count, NULL);
+    const nt_ui_probe_node_t *node = find_node(s_nodes, n, nt_ui_id("crossing"));
+    TEST_ASSERT_NOT_NULL(node);
+    TEST_ASSERT_TRUE(node->visible);
+    TEST_ASSERT_TRUE(near_eq(node->bounds[0], 199.0F));
+    TEST_ASSERT_TRUE(near_eq(node->bounds[1], SCREEN_H - BBOX_Y - BBOX_H));
+    TEST_ASSERT_TRUE(near_eq(node->bounds[2], BBOX_X + BBOX_W - 199.0F));
+    TEST_ASSERT_TRUE(near_eq(node->bounds[3], BBOX_H));
+}
+
 /* Rebuild the fixture ctx with a chosen max_elements (mirror probe_setup_3d_ctx rebind/rebind). */
 static void probe_setup_ctx_max_elements(uint32_t max_elements) {
     nt_ui_destroy_context(s_fx.ctx);
@@ -608,6 +637,7 @@ int main(void) {
     RUN_TEST(test_project_2d_affine_translation);
     RUN_TEST(test_project_3d_ortho_aabb);
     RUN_TEST(test_project_3d_behind_camera_flag);
+    RUN_TEST(test_project_3d_through_the_near_plane);
     RUN_TEST(test_collect_owned_tracks_max_elements);
     return UNITY_END();
 }

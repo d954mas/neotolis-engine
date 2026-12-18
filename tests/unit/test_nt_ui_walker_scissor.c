@@ -8,6 +8,7 @@
 #include "clay.h"
 #include "graphics/nt_gfx.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_internal.h"
@@ -480,8 +481,8 @@ static void test_3d_clip_projects_through_view_proj(void) {
     TEST_ASSERT_EQUAL_INT_ARRAY(doubled, rect, 4);
 }
 
-/* A clip corner behind the camera has no screen position: the clip covers the whole rect. */
-static void test_3d_clip_behind_camera_clips_nothing(void) {
+/* A clip wholly behind the camera shows nothing of what it holds. */
+static void test_3d_clip_behind_camera_clips_everything(void) {
     s_fx.ctx->use_raycast_input = true;
     int rect[4];
     nt_ui_custom_data_t probe;
@@ -489,8 +490,99 @@ static void test_3d_clip_behind_camera_clips_nothing(void) {
     memset(s_fx.ctx->view_proj, 0, sizeof s_fx.ctx->view_proj);
     s_fx.ctx->view_proj[15] = -1.0F; /* w = -1 for every point */
     nt_ui_walk(s_fx.ctx);
+    TEST_ASSERT_TRUE(rect[2] == 0 || rect[3] == 0);
+}
+
+/* A clip through the camera keeps the part in front of the near plane. The view_proj maps layout to
+ * itself and puts the near plane (z_clip = -w) at x = 49: z_clip = x + z - 50, w = 1. */
+static void test_3d_clip_through_the_near_plane_keeps_its_front(void) {
+    s_fx.ctx->use_raycast_input = true;
+    int rect[4];
+    nt_ui_custom_data_t probe;
+    inject_probed_clip((Clay_BoundingBox){.x = 0.0F, .y = 10.0F, .width = 100.0F, .height = 50.0F}, true, true, &probe, rect);
+    ortho_y_down(800.0F, 600.0F, s_fx.ctx->view_proj);
+    s_fx.ctx->view_proj[2] = 1.0F;
+    s_fx.ctx->view_proj[10] = 1.0F;
+    s_fx.ctx->view_proj[14] = -50.0F;
+    nt_ui_walk(s_fx.ctx);
+    const int front[4] = {49, 10, 51, 50};
+    TEST_ASSERT_EQUAL_INT_ARRAY(front, rect, 4);
+}
+
+/* A corner just in front of the camera projects millions of pixels away; the clip stays inside the UI
+ * rect, and its edges reach pixel conversion bounded. */
+static void test_3d_clip_near_w_zero_stays_in_the_rect(void) {
+    s_fx.ctx->use_raycast_input = true;
+    int rect[4];
+    nt_ui_custom_data_t probe;
+    inject_probed_clip((Clay_BoundingBox){.x = 20.0F, .y = 10.0F, .width = 100.0F, .height = 50.0F}, true, true, &probe, rect);
+    memset(s_fx.ctx->view_proj, 0, sizeof s_fx.ctx->view_proj);
+    s_fx.ctx->view_proj[0] = 1.0F; /* x_clip = x, w = 1e-6: x / w reaches 1e8 */
+    s_fx.ctx->view_proj[15] = 1e-6F;
+    nt_ui_walk(s_fx.ctx);
+    TEST_ASSERT_TRUE(rect[0] >= 0 && rect[1] >= 0 && rect[0] + rect[2] <= 800 && rect[1] + rect[3] <= 600);
+}
+
+/* The first clip is clamped to the UI rect too: a clip larger than the layout is the whole rect. */
+static void test_first_clip_larger_than_the_layout_is_the_rect(void) {
+    int rect[4];
+    walk_probe_inside_clip((Clay_BoundingBox){.x = -100.0F, .y = -50.0F, .width = 2000.0F, .height = 2000.0F}, true, rect);
     const int whole[4] = {0, 0, 800, 600};
     TEST_ASSERT_EQUAL_INT_ARRAY(whole, rect, 4);
+}
+
+static nt_ui_custom_frame_t s_clip_frame;
+static void record_clip_frame(const nt_ui_custom_frame_t *frame, void *userdata) {
+    (void)userdata;
+    s_clip_frame = *frame;
+}
+
+/* A biased 3D element draws nearer the camera, so larger under perspective; its clip is the AABB of the
+ * box as drawn, through the same biased matrix. */
+static void test_3d_clip_follows_the_depth_bias(void) {
+    s_fx.ctx->use_raycast_input = true;
+    s_fx.ctx->element_depth_bias_ndc = 0.2F;
+    /* (x, y, z) -> (x/400 - 1, 1 - y/300, z, 1 + z): the layout at z = 0, a nearer element larger. */
+    const float persp[16] = {1.0F / 400.0F, 0, 0, 0, 0, -1.0F / 300.0F, 0, 0, 0, 0, 1.0F, 1.0F, -1.0F, 1.0F, 0, 1.0F};
+    int rect[4] = {-1, -1, -1, -1};
+    nt_ui_custom_data_t clip_frame = {.type = NT_UI_CUSTOM_TYPE_CALLBACK, .emit = record_clip_frame};
+    nt_ui_custom_data_t probe = {.type = NT_UI_CUSTOM_TYPE_CALLBACK, .data = rect, .emit = read_scissor};
+    nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1, .view_proj = persp));
+    CLAY({.id = CLAY_ID("bias_root"), .layout = {.padding = {300, 0, 200, 0}}}) {
+        CLAY({.id = CLAY_ID("bias_clip"),
+              .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(100)}},
+              .clip = {.horizontal = true, .vertical = true},
+              .custom = {.customData = &clip_frame}}) {
+            CLAY({.id = CLAY_ID("bias_probe"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}, .custom = {.customData = &probe}}) {}
+        }
+    }
+    nt_ui_end(s_fx.ctx);
+    nt_ui_walk(s_fx.ctx);
+
+    const float *m = s_clip_frame.world_mat4;
+    TEST_ASSERT_TRUE(m[14] < 0.0F); /* the clip element is biased toward the camera */
+    const Clay_BoundingBox box = ((const Clay_RenderCommand *)s_clip_frame.clay_cmd)->boundingBox;
+    const float corners[4][2] = {{box.x, box.y}, {box.x + box.width, box.y}, {box.x + box.width, box.y + box.height}, {box.x, box.y + box.height}};
+    float lo[2] = {INFINITY, INFINITY};
+    float hi[2] = {-INFINITY, -INFINITY};
+    for (int k = 0; k < 4; ++k) {
+        const float x = (m[0] * corners[k][0]) + (m[4] * corners[k][1]) + m[12];
+        const float y = (m[1] * corners[k][0]) + (m[5] * corners[k][1]) + m[13];
+        const float z = (m[2] * corners[k][0]) + (m[6] * corners[k][1]) + m[14];
+        const float w = 1.0F + z;
+        const float px = ((((x / 400.0F) - 1.0F) / w) * 0.5F + 0.5F) * 800.0F;
+        const float py = (0.5F - ((1.0F - (y / 300.0F)) / w) * 0.5F) * 600.0F;
+        lo[0] = fminf(lo[0], px);
+        lo[1] = fminf(lo[1], py);
+        hi[0] = fmaxf(hi[0], px);
+        hi[1] = fmaxf(hi[1], py);
+    }
+    const int l = (int)ceilf(lo[0] - 0.5F);
+    const int t = (int)ceilf(lo[1] - 0.5F);
+    const int drawn[4] = {l, t, (int)ceilf(hi[0] - 0.5F) - l, (int)ceilf(hi[1] - 0.5F) - t};
+    TEST_ASSERT_TRUE(drawn[2] > 200); /* the bias shows: wider than the unbiased 200 */
+    TEST_ASSERT_EQUAL_INT_ARRAY(drawn, rect, 4);
 }
 
 /* A walk that draws nothing yet still leaves the pass viewport and scissor at its rect. */
@@ -552,7 +644,11 @@ int main(void) {
     RUN_TEST(test_crop_negative_origin_reaches_gfx);
     RUN_TEST(test_3d_walk_sets_the_viewport);
     RUN_TEST(test_3d_clip_projects_through_view_proj);
-    RUN_TEST(test_3d_clip_behind_camera_clips_nothing);
+    RUN_TEST(test_3d_clip_behind_camera_clips_everything);
+    RUN_TEST(test_3d_clip_through_the_near_plane_keeps_its_front);
+    RUN_TEST(test_3d_clip_near_w_zero_stays_in_the_rect);
+    RUN_TEST(test_first_clip_larger_than_the_layout_is_the_rect);
+    RUN_TEST(test_3d_clip_follows_the_depth_bias);
     RUN_TEST(test_walk_before_atlas_ready_sets_the_rect);
     RUN_TEST(test_scissor_nan_bbox_asserts);
     RUN_TEST(test_scissor_scaled_letterbox);

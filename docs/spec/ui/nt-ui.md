@@ -991,6 +991,14 @@ space. A rotated scroll container is clipped by the AABB of its
 rotated corners, so content can poke past the visual corners.
 Stencil-mask fix is out of scope for v1.
 
+A clip is the AABB of its box as drawn, in layout space, clamped to its parent
+clip and the first one to the layout. In a 3D context the box goes through the
+element's world matrix with its depth bias and through `view_proj`; the quad is
+clipped to the near plane first, as the GPU clips it, so a panel the camera
+passes through keeps its visible part and one wholly behind the camera shows
+nothing. The DevAPI probe projects element and clip boxes with the same
+function, but through the baked matrices without the depth bias.
+
 A clip with zero extent along an axis it clips (for example a collapsed
 scroll container) yields a zero-area scissor, so its subtree and any float
 clipped to it with `clipTo = ATTACHED_PARENT` draw nothing. Under rotation the

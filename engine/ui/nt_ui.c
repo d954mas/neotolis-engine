@@ -346,7 +346,7 @@ bool nt_ui_context_uses_raycast(const nt_ui_context_t *ctx) {
 void nt_ui_context_layout_size(const nt_ui_context_t *ctx, float *out_w, float *out_h) {
     NT_ASSERT(ctx != NULL && "nt_ui_context_layout_size: ctx must be non-NULL");
     NT_ASSERT(out_w != NULL && out_h != NULL && "nt_ui_context_layout_size: out pointers must be non-NULL");
-    /* Same clay layout dims the probe Y-up flip uses (probe_fill_bounds_2d: vh - by - bh). */
+    /* Same clay layout dims the probe Y-up flip uses (probe_fill_bounds: vh - bottom). */
     if (ctx->clay == NULL) {
         *out_w = 0.0F;
         *out_h = 0.0F;
@@ -1637,15 +1637,14 @@ static void scissor_push(const nt_ui_context_t *ctx, const Clay_RenderCommand *c
         }
     }
 
-    /* Intersect with parent so inner widgets cannot escape outer clip; an empty result (r < l) stays
-     * empty through deeper intersections and is clamped once in nt_ui_layout_rect_to_screen. */
-    if (*depth > 0) {
-        const scissor_rect_t p = stack[*depth - 1];
-        rect.l = fmaxf(rect.l, p.l);
-        rect.t = fmaxf(rect.t, p.t);
-        rect.r = fminf(rect.r, p.r);
-        rect.b = fminf(rect.b, p.b);
-    }
+    /* Clamp every edge into the parent clip, the whole layout for the first: inner widgets cannot escape
+     * an outer clip, no clip leaves the UI rect, and pixel conversion sees bounded edges (a 3D corner near
+     * the camera projects far away). An empty result (r <= l) stays empty. */
+    const scissor_rect_t p = *depth > 0 ? stack[*depth - 1] : (scissor_rect_t){0.0F, 0.0F, ctx->view.layout_w, ctx->view.layout_h};
+    rect.l = fminf(fmaxf(rect.l, p.l), p.r);
+    rect.r = fminf(fmaxf(rect.r, p.l), p.r);
+    rect.t = fminf(fmaxf(rect.t, p.t), p.b);
+    rect.b = fminf(fmaxf(rect.b, p.t), p.b);
 
     /* Cache a normal clip's final scissor so floats clipping to it (above) inherit the full ancestor
      * chain. Skip the float marker itself; cap-exceeded just stops caching (those floats fall back). */
@@ -1820,37 +1819,75 @@ static void apply_element_depth_bias(const nt_ui_context_t *ctx, uint16_t hierar
     world_mat4[14] += (biased[2] * inv_w) - origin[2];
 }
 
-/* A clip box through its element's transform, as the layout AABB of its corners (GL scissor is
- * axis-aligned, so a rotated clip keeps its AABB). 2D: m maps layout to layout. 3D: layout -> world
- * -> view_proj -> NDC -> layout; a corner behind the camera clips nothing (the whole layout). */
-static Clay_BoundingBox clip_layout_aabb(const nt_ui_context_t *ctx, const float m[16], Clay_BoundingBox b) {
-    const float corners[4][2] = {{b.x, b.y}, {b.x + b.width, b.y}, {b.x + b.width, b.y + b.height}, {b.x, b.y + b.height}};
-    const float *p = ctx->view_proj;
-    float lo[2] = {INFINITY, INFINITY};
-    float hi[2] = {-INFINITY, -INFINITY};
+/* A 3D box's corners in clip space. The box lies at local z = 0, so only the x, y and origin columns of
+ * view_proj * m reach clip space. */
+static void box_clip_corners(const nt_ui_context_t *ctx, const float m[16], const float corners[4][2], float clip[4][4]) {
+    float col[3][4];
+    mat4_mul_vec4_flat(ctx->view_proj, &m[0], col[0]);
+    mat4_mul_vec4_flat(ctx->view_proj, &m[4], col[1]);
+    mat4_mul_vec4_flat(ctx->view_proj, &m[12], col[2]);
     for (int k = 0; k < 4; ++k) {
-        const float cx = corners[k][0];
-        const float cy = corners[k][1];
-        float x = (m[0] * cx) + (m[4] * cy) + m[12];
-        float y = (m[1] * cx) + (m[5] * cy) + m[13];
-        if (ctx->use_raycast_input) {
-            const float z = (m[2] * cx) + (m[6] * cy) + m[14];
-            const float w = (m[3] * cx) + (m[7] * cy) + m[15];
-            const float clip_w = (p[3] * x) + (p[7] * y) + (p[11] * z) + (p[15] * w);
-            if (clip_w <= 0.0F) {
-                return (Clay_BoundingBox){0.0F, 0.0F, ctx->view.layout_w, ctx->view.layout_h};
-            }
-            const float ndc_x = ((p[0] * x) + (p[4] * y) + (p[8] * z) + (p[12] * w)) / clip_w;
-            const float ndc_y = ((p[1] * x) + (p[5] * y) + (p[9] * z) + (p[13] * w)) / clip_w;
-            x = ((ndc_x * 0.5F) + 0.5F) * ctx->view.layout_w;
-            y = (0.5F - (ndc_y * 0.5F)) * ctx->view.layout_h;
+        for (int i = 0; i < 4; ++i) {
+            clip[k][i] = (col[0][i] * corners[k][0]) + (col[1][i] * corners[k][1]) + col[2][i];
         }
-        lo[0] = fminf(lo[0], x);
-        lo[1] = fminf(lo[1], y);
-        hi[0] = fmaxf(hi[0], x);
-        hi[1] = fmaxf(hi[1], y);
     }
-    return (Clay_BoundingBox){lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]};
+}
+
+/* Clips a clip-space quad to the near plane (z >= -w), as the GPU clips it: each corner in front and each
+ * edge's crossing. Returns the point count, 0 when the quad is wholly behind. */
+static int clip_to_near_plane(const float quad[4][4], float out[8][4]) {
+    int n = 0;
+    for (int k = 0; k < 4; ++k) {
+        const float *a = quad[k];
+        const float *c = quad[(k + 1) % 4];
+        const float da = a[2] + a[3];
+        const float dc = c[2] + c[3];
+        if (da >= 0.0F) {
+            memcpy(out[n++], a, sizeof out[0]);
+        }
+        if ((da >= 0.0F) != (dc >= 0.0F)) {
+            const float t = da / (da - dc);
+            for (int i = 0; i < 4; ++i) {
+                out[n][i] = a[i] + (t * (c[i] - a[i]));
+            }
+            ++n;
+        }
+    }
+    return n;
+}
+
+bool nt_ui_internal_box_layout_aabb(const nt_ui_context_t *ctx, const float m[16], Clay_BoundingBox b, float out[4]) {
+    const float corners[4][2] = {{b.x, b.y}, {b.x + b.width, b.y}, {b.x + b.width, b.y + b.height}, {b.x, b.y + b.height}};
+    float pts[8][2];
+    int n = 0;
+    if (!ctx->use_raycast_input) {
+        for (; n < 4; ++n) {
+            pts[n][0] = (m[0] * corners[n][0]) + (m[4] * corners[n][1]) + m[12];
+            pts[n][1] = (m[1] * corners[n][0]) + (m[5] * corners[n][1]) + m[13];
+        }
+    } else {
+        float clip[4][4];
+        float front[8][4];
+        box_clip_corners(ctx, m, corners, clip);
+        n = clip_to_near_plane(clip, front);
+        if (n == 0) {
+            return false;
+        }
+        for (int j = 0; j < n; ++j) {
+            NT_ASSERT(front[j][3] > 0.0F && "nt_ui: view_proj puts a point inside the near plane at w <= 0");
+            pts[j][0] = (((front[j][0] / front[j][3]) * 0.5F) + 0.5F) * ctx->view.layout_w;
+            pts[j][1] = (0.5F - ((front[j][1] / front[j][3]) * 0.5F)) * ctx->view.layout_h;
+        }
+    }
+    out[0] = out[2] = pts[0][0];
+    out[1] = out[3] = pts[0][1];
+    for (int i = 1; i < n; ++i) {
+        out[0] = fminf(out[0], pts[i][0]);
+        out[1] = fminf(out[1], pts[i][1]);
+        out[2] = fmaxf(out[2], pts[i][0]);
+        out[3] = fmaxf(out[3], pts[i][1]);
+    }
+    return true;
 }
 
 /* For 2D ctx: bake the screen Y-flip (Clay Y-down → GL Y-up) into world_mat4 = Y_flip · ws->m.
@@ -1950,7 +1987,10 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
         counters->scissor_command_count++;
         Clay_RenderCommand local = *c;
         if (!force_screen_space) {
-            local.boundingBox = clip_layout_aabb(ctx, ws->m, c->boundingBox);
+            /* The AABB of the box as drawn: 3D takes world_mat4, which carries the element's depth bias. */
+            float r[4] = {0.0F, 0.0F, 0.0F, 0.0F}; /* nothing in front of the camera: an empty clip */
+            (void)nt_ui_internal_box_layout_aabb(ctx, ctx->use_raycast_input ? world_mat4 : ws->m, c->boundingBox, r);
+            local.boundingBox = (Clay_BoundingBox){r[0], r[1], r[2] - r[0], r[3] - r[1]};
         }
         scissor_push(ctx, &local, scissor_stack, depth, clip_cache, clip_cache_len);
         if ((uint32_t)*depth > counters->max_scissor_depth) {

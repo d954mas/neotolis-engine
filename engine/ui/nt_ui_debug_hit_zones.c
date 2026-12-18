@@ -239,7 +239,9 @@ void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, nt_ui_debug_hit_mode_t mod
     const nt_material_t smat = (is_3d && ctx->inspector_sprite_material.id != 0U) ? ctx->inspector_sprite_material : ctx->sprite_material;
     const nt_material_t tmat = (is_3d && ctx->inspector_text_material.id != 0U) ? ctx->inspector_text_material : ctx->text_material;
     nt_sprite_renderer_set_material(smat);
-    nt_gfx_set_viewport(ctx->view.viewport.x, ctx->view.viewport.y, ctx->view.viewport.w, ctx->view.viewport.h);
+    const nt_ui_viewport_t vp = ctx->view.viewport;
+    nt_gfx_set_viewport(vp.x, vp.y, vp.w, vp.h);
+    nt_gfx_set_scissor(vp.x, vp.y, vp.w, vp.h); /* another context's walk may have left its own */
     const float layout_h = ctx->view.layout_h;
 
     for (uint32_t i = 0; i < ctx->debug_zone_count; ++i) {

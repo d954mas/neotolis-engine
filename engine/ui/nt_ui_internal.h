@@ -578,6 +578,11 @@ void nt_ui_internal_emit_filled_quad_m(nt_resource_t atlas, uint32_t region, con
 
 void nt_ui_internal_emit_outline_m(nt_resource_t atlas, uint32_t region, const float c[4][2], float thickness, const float model[16], uint32_t color);
 
+/* The layout AABB (Y-down edges l, t, r, b) of a layout box through m. 2D: m maps layout to layout. 3D:
+ * m is the box's world matrix; the quad is clipped to the near plane, as the GPU clips it, and projected
+ * through view_proj. False when no part of it is in front of the near plane. The walker's clips and the
+ * probe's bounds both use it. */
+bool nt_ui_internal_box_layout_aabb(const nt_ui_context_t *ctx, const float m[16], Clay_BoundingBox box, float out[4]);
 /* Scissor of a layout rect (edges, Clay Y-down) through the ctx viewport, rounded once. */
 void nt_ui_internal_set_scissor_layout(const nt_ui_context_t *ctx, float l, float t, float r, float b);
 
