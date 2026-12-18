@@ -28,7 +28,6 @@
 #include "transform_comp/nt_transform_comp.h"
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_button.h" /* NT_UI_BUTTON_DEF for the registered-widget role. */
-#include "ui/nt_ui_scale.h"  /* nt_ui_compute_scale + nt_ui_viewport_from_scale for the scaled ctx. */
 #include "window/nt_window.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -74,7 +73,7 @@ static NT_UI_DECLARE_ARENA(s_hud_arena, HUD_ARENA_SIZE);
 static nt_ui_context_t *s_hud_ctx;
 static bool s_hud_btn_on = true; /* the observable: a synthetic click on "hud_btn" toggles it. */
 
-/* A second, SCALED hud ("hud_scaled"): same layout through a non-trivial nt_ui_scale viewport
+/* A second, SCALED hud ("hud_scaled"): same layout through a non-trivial nt_ui_compute_scale viewport
    (LETTERBOX: 300x300 ref into the 800x600 fb -> 2x scale + 100px horizontal margin), so a ui.click
    on a scaled ctx exercises the layout->device map via the ctx viewport. */
 #define SCALED_REF_W 300.0F
@@ -91,13 +90,12 @@ static void declare_hud(void) {
     /* Feed ALL pointer slots, not just [0]: a synthetic ui.click lands in the first FREE slot, which is
        NOT 0 when a real mouse already holds slot 0. Deactivated slots keep stale x/y but their button
        edge bits are cleared, so they fire no buttons and never spuriously hit a widget. */
-    nt_ui_begin(s_hud_ctx, &(nt_ui_frame_desc_t){.layout_w = fb_w,
-                                                 .layout_h = fb_h,
+    nt_ui_begin(s_hud_ctx, &(nt_ui_frame_desc_t){.mapping = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
                                                  .dt = g_nt_app.dt,
                                                  .pointers = g_nt_input.pointers,
                                                  .pointer_count = NT_INPUT_MAX_POINTERS,
                                                  .primary = g_nt_input.primary,
-                                                 .viewport = {.px_per_dp = g_nt_window.dpr}});
+                                                 .px_per_dp = g_nt_window.dpr});
     CLAY({.id = CLAY_ID("hud_root"), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .padding = CLAY_PADDING_ALL(20), .childGap = 12}}) {
         CLAY({.id = CLAY_ID("hud_btn"), .layout = {.sizing = {CLAY_SIZING_FIXED(160), CLAY_SIZING_FIXED(40)}}}) {}
         CLAY({.id = CLAY_ID("hud_btn_b"), .layout = {.sizing = {CLAY_SIZING_FIXED(160), CLAY_SIZING_FIXED(40)}}}) {}
@@ -111,21 +109,18 @@ static void declare_hud(void) {
     nt_ui_end(s_hud_ctx);
 }
 
-/* Scaled hud: same layout, but the ctx viewport is the nt_ui_scale content rect so the ctx maps the
-   device pointer device->layout internally (nt_ui_frame_desc_t.viewport). */
+/* Scaled hud: same layout, but the view's viewport is the LETTERBOX rect, so the ctx maps the
+   device pointer device->layout internally. The 800x600 stand-in keeps
+   a headless host (no framebuffer) answering ui.* commands. */
 static void declare_hud_scaled(void) {
     const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800);
     const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 600);
-    const nt_ui_scale_desc_t sdesc = {.ref_w = SCALED_REF_W, .ref_h = SCALED_REF_H, .mode = NT_UI_SCALE_LETTERBOX};
-    const nt_ui_scale_t scale = nt_ui_compute_scale(&sdesc, fb_w, fb_h);
-    /* begin with the LOGICAL dims (Clay layout space); the viewport bridges logical<->device. */
-    nt_ui_begin(s_hud_scaled_ctx, &(nt_ui_frame_desc_t){.layout_w = scale.logical_w,
-                                                        .layout_h = scale.logical_h,
+    nt_ui_begin(s_hud_scaled_ctx, &(nt_ui_frame_desc_t){.mapping = nt_ui_compute_scale(SCALED_REF_W, SCALED_REF_H, NT_UI_SCALE_LETTERBOX, (int32_t)fb_w, (int32_t)fb_h),
                                                         .dt = g_nt_app.dt,
                                                         .pointers = g_nt_input.pointers,
                                                         .pointer_count = NT_INPUT_MAX_POINTERS,
                                                         .primary = g_nt_input.primary,
-                                                        .viewport = nt_ui_viewport_from_scale(&scale, g_nt_window.dpr)});
+                                                        .px_per_dp = g_nt_window.dpr});
     CLAY({.id = CLAY_ID("scaled_root"), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .padding = CLAY_PADDING_ALL(20), .childGap = 12}}) {
         CLAY({.id = CLAY_ID("scaled_btn"), .layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(30)}}}) {}
     }
@@ -153,9 +148,8 @@ static void render_pattern(bool flash) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {k_bg_color[0], k_bg_color[1], k_bg_color[2], k_bg_color[3]}, .clear_depth = 1.0F});
     const int fb_w = (int)g_nt_window.fb_width;
     const int fb_h = (int)g_nt_window.fb_height;
-    /* Upper left of centre (GL y is up), so a recording that swaps red/blue or rows shows it. */
-    nt_gfx_set_scissor(fb_w / 8, fb_h * 3 / 8, fb_w / 2, fb_h / 2);
-    nt_gfx_set_scissor_enabled(true);
+    /* Upper left of centre, so a recording that swaps red/blue or rows shows it. */
+    nt_gfx_set_scissor(fb_w / 8, fb_h / 8, fb_w / 2, fb_h / 2);
     const float *fg = flash ? (const float[4]){1.0F, 1.0F, 1.0F, 1.0F} : k_fg_color;
     nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {fg[0], fg[1], fg[2], fg[3]}});
     nt_gfx_end_pass();

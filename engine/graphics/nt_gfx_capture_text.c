@@ -15,16 +15,37 @@
 // #region names
 #define NT_NAME_(prefix, x) [prefix##x] = #x
 static const char *const s_operation_names[NT_GFX_OP_COUNT] = {
-    NT_NAME_(NT_GFX_OP_, PASS),        NT_NAME_(NT_GFX_OP_, END_PASS),       NT_NAME_(NT_GFX_OP_, CREATE),         NT_NAME_(NT_GFX_OP_, DESTROY),
-    NT_NAME_(NT_GFX_OP_, PIPELINE),    NT_NAME_(NT_GFX_OP_, VERTEX_INPUT),   NT_NAME_(NT_GFX_OP_, TEXTURE_SET),    NT_NAME_(NT_GFX_OP_, TEXTURE),
-    NT_NAME_(NT_GFX_OP_, SAMPLER),     NT_NAME_(NT_GFX_OP_, VIEWPORT),       NT_NAME_(NT_GFX_OP_, SCISSOR),        NT_NAME_(NT_GFX_OP_, SCISSOR_ENABLE),
-    NT_NAME_(NT_GFX_OP_, UBO),         NT_NAME_(NT_GFX_OP_, BUFFER_UPLOAD),  NT_NAME_(NT_GFX_OP_, TEXTURE_UPLOAD), NT_NAME_(NT_GFX_OP_, ATTRIBUTE),
-    NT_NAME_(NT_GFX_OP_, DRAW),        NT_NAME_(NT_GFX_OP_, DRAW_INSTANCED), NT_NAME_(NT_GFX_OP_, DRAW_INDEXED),   NT_NAME_(NT_GFX_OP_, DRAW_INDEXED_INSTANCED),
-    NT_NAME_(NT_GFX_OP_, CONTEXT),     NT_NAME_(NT_GFX_OP_, STATE),          NT_NAME_(NT_GFX_OP_, READ_PIXELS),    NT_NAME_(NT_GFX_OP_, SEGMENT_BEGIN),
-    NT_NAME_(NT_GFX_OP_, SEGMENT_END), NT_NAME_(NT_GFX_OP_, SEGMENT_POLL),   NT_NAME_(NT_GFX_OP_, GPU_TIMING),     NT_NAME_(NT_GFX_OP_, TIMER_DISJOINT),
+    NT_NAME_(NT_GFX_OP_, PASS),
+    NT_NAME_(NT_GFX_OP_, END_PASS),
+    NT_NAME_(NT_GFX_OP_, CREATE),
+    NT_NAME_(NT_GFX_OP_, DESTROY),
+    NT_NAME_(NT_GFX_OP_, PIPELINE),
+    NT_NAME_(NT_GFX_OP_, VERTEX_INPUT),
+    NT_NAME_(NT_GFX_OP_, TEXTURE_SET),
+    NT_NAME_(NT_GFX_OP_, TEXTURE),
+    NT_NAME_(NT_GFX_OP_, SAMPLER),
+    NT_NAME_(NT_GFX_OP_, VIEWPORT),
+    NT_NAME_(NT_GFX_OP_, SCISSOR),
+    NT_NAME_(NT_GFX_OP_, UBO),
+    NT_NAME_(NT_GFX_OP_, BUFFER_UPLOAD),
+    NT_NAME_(NT_GFX_OP_, TEXTURE_UPLOAD),
+    NT_NAME_(NT_GFX_OP_, ATTRIBUTE),
+    NT_NAME_(NT_GFX_OP_, DRAW),
+    NT_NAME_(NT_GFX_OP_, DRAW_INSTANCED),
+    NT_NAME_(NT_GFX_OP_, DRAW_INDEXED),
+    NT_NAME_(NT_GFX_OP_, DRAW_INDEXED_INSTANCED),
+    NT_NAME_(NT_GFX_OP_, CONTEXT),
+    NT_NAME_(NT_GFX_OP_, STATE),
+    NT_NAME_(NT_GFX_OP_, READ_PIXELS),
+    NT_NAME_(NT_GFX_OP_, SEGMENT_BEGIN),
+    NT_NAME_(NT_GFX_OP_, SEGMENT_END),
+    NT_NAME_(NT_GFX_OP_, SEGMENT_POLL),
+    NT_NAME_(NT_GFX_OP_, GPU_TIMING),
+    NT_NAME_(NT_GFX_OP_, TIMER_DISJOINT),
     NT_NAME_(NT_GFX_OP_, CLEAR),
 #if !defined(NT_PLATFORM_WEB)
-    NT_NAME_(NT_GFX_OP_, BUFFER_READ), NT_NAME_(NT_GFX_OP_, BUFFER_WAIT),
+    NT_NAME_(NT_GFX_OP_, BUFFER_READ),
+    NT_NAME_(NT_GFX_OP_, BUFFER_WAIT),
 #endif
     NT_NAME_(NT_GFX_OP_, CONTENT),
 };
@@ -319,10 +340,7 @@ static shape_t initial_shape(const nt_gfx_event_t *e) {
     case NT_GFX_OP_PIPELINE:
         return NT_SHAPE_(k_pipeline_inherited);
     case NT_GFX_OP_VIEWPORT:
-    case NT_GFX_OP_SCISSOR:
         return NT_SHAPE_(k_rect);
-    case NT_GFX_OP_SCISSOR_ENABLE:
-        return NT_SHAPE_(k_toggle);
     default:
         return (shape_t){0};
     }
@@ -362,7 +380,6 @@ static shape_t operation_shape(const nt_gfx_event_t *e) {
     case NT_GFX_OP_BUFFER_READ:
         return NT_SHAPE_(k_read);
 #endif
-    case NT_GFX_OP_SCISSOR_ENABLE:
     case NT_GFX_OP_GPU_TIMING:
         return NT_SHAPE_(k_toggle);
     default:
@@ -806,7 +823,7 @@ static void put_counters(text_t *t, const nt_gfx_counters_t *c) {
 size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_t cap) {
     NT_ASSERT(view != NULL && (out != NULL || cap == 0));
     text_t t = {.out = out, .cap = cap, .len = 0};
-    put(&t, "ntcapture 12\n");
+    put(&t, "ntcapture 14\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " execute=%" PRIu32 "..%" PRIu32, view->counters.frame_sequence, NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform),
         view->count, view->execute_begin, view->execute_end);
     if (view->engine[0] != '\0') {
@@ -1403,7 +1420,7 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
-    if (!take(l, "12") || l->p != l->end) {
+    if (!take(l, "14") || l->p != l->end) {
         return fail(l, "unsupported ntcapture version");
     }
     *at = l->end + 1;

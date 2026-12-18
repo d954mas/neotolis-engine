@@ -608,11 +608,8 @@ static void row_text(const fi_frame_t *frame, uint32_t record, const char *only,
     fields_text(frame, e, only, buf, size, at);
     if (e->kind == NT_GFX_EVENT_OP && (e->operation == NT_GFX_OP_DRAW_INSTANCED || e->operation == NT_GFX_OP_DRAW_INDEXED_INSTANCED)) {
         appendf(buf, size, at, " x%u", e->data.draw.instances);
-    } else if ((e->operation == NT_GFX_OP_SCISSOR_ENABLE || e->operation == NT_GFX_OP_GPU_TIMING) && !e->data.toggle.on) {
+    } else if (e->operation == NT_GFX_OP_GPU_TIMING && !e->data.toggle.on) {
         appendf(buf, size, at, " off");
-    }
-    if (e->kind == NT_GFX_EVENT_INITIAL && e->result == NT_GFX_RESULT_UNKNOWN) {
-        appendf(buf, size, at, " unknown");
     }
 }
 
@@ -714,8 +711,6 @@ void fi_state_value(const fi_frame_t *frame, const fi_state_line_t *line, uint32
     }
 }
 
-static bool scissor_on(const fi_frame_t *fr, uint32_t record) { return record != FI_NONE && fr->view.events[record].data.toggle.on; }
-
 uint32_t fi_state_lines(const fi_frame_t *frame, const fi_state_view_t *view, bool all, fi_state_line_t out[FI_STATE_LINES]) {
     const fi_request_state_t *req = &view->req;
     const fi_request_state_t *was = &view->was_req;
@@ -729,18 +724,16 @@ uint32_t fi_state_lines(const fi_frame_t *frame, const fi_state_view_t *view, bo
                 {"program: textures", req->texture_set, was->texture_set},
                 {"input: vertex input", req->vertex_input, was->vertex_input},
                 {"raster: viewport", req->viewport, was->viewport},
-                {"raster: scissor", req->scissor, was->scissor},
-                {"raster: scissor on", req->scissor_enable, was->scissor_enable}};
+                {"raster: scissor", req->scissor, was->scissor}};
     uint32_t n = 0;
     for (uint32_t k = 0; k < sizeof(rows) / sizeof(rows[0]); k++) {
         fi_state_line_t *l = &out[n++];
         (void)snprintf(l->name, sizeof(l->name), "%s", rows[k].name);
         l->now = rows[k].now;
         l->before = compared ? rows[k].before : rows[k].now;
-        l->inherited = l->now != FI_NONE && frame->view.events[l->now].kind == NT_GFX_EVENT_INITIAL;
+        l->inherited = false;
         l->gl = false;
-        /* unset scissor is off: a pass or a restore turned it off */
-        l->changed = k + 1U == sizeof(rows) / sizeof(rows[0]) ? scissor_on(frame, l->before) != scissor_on(frame, l->now) : !fi_same_setting(frame, l->before, l->now);
+        l->changed = !fi_same_setting(frame, l->before, l->now);
     }
     for (uint32_t k = 0; k < 8; k++) {
         if (req->ubo[k] != FI_NONE || was->ubo[k] != FI_NONE) {

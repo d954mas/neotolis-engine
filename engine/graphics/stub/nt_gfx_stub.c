@@ -192,8 +192,6 @@ void nt_gfx_set_scissor(int x, int y, int w, int h) {
     (void)h;
 }
 
-void nt_gfx_set_scissor_enabled(bool enabled) { (void)enabled; }
-
 void nt_gfx_set_viewport(int x, int y, int w, int h) {
     (void)x;
     (void)y;

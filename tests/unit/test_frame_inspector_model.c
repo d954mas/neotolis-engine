@@ -495,7 +495,6 @@ static void request_body(void) {
     draw_setup();
     nt_gfx_bind_pipeline(s_pipeline); /* CACHE: already bound */
     nt_gfx_set_scissor(1, 2, 3, 4);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_set_viewport(0, 0, 4, 4);
     nt_gfx_bind_pipeline((nt_pipeline_t){.id = 0x00FF00FFU}); /* invalid: the unbind */
     nt_gfx_end_pass();
@@ -512,8 +511,7 @@ static void texture_set_body(void) {
     nt_gfx_end_pass();
 }
 
-/* Two scissor requests with one value are the same setting, another value is not; an inherited and a
- * requested value compare by value. */
+/* Two scissor requests with one value are the same setting, another value is not. */
 static void test_settings_compare_by_value(void) {
     const fi_frame_t *fr = capture(texture_set_body);
     const uint32_t a = find_op(fr, NT_GFX_OP_SCISSOR, 0);
@@ -547,8 +545,7 @@ static void test_texture_sets_compare_by_textures(void) {
     TEST_ASSERT_FALSE(fi_same_setting(fr, 0, 2));
 }
 
-/* PASS resets the pass bindings, an invalid pipeline unbinds, the scissor rectangle carries over passes, and every
- * pass ends with scissor off. */
+/* PASS resets the pass bindings and the scissor rect, and an invalid pipeline unbinds. */
 static void test_request_state_follows_the_frontend_rules(void) {
     const fi_frame_t *fr = capture(request_body);
     fi_request_state_t st;
@@ -558,7 +555,6 @@ static void test_request_state_follows_the_frontend_rules(void) {
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_PIPELINE, 0), st.pipeline);
     TEST_ASSERT_EQUAL_UINT32(viewport, st.viewport);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR, 0), st.scissor);
-    TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR_ENABLE, 0), st.scissor_enable);
     fi_request_state(fr, find_op(fr, NT_GFX_OP_PIPELINE, 2), &st);
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.pipeline);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_VERTEX_INPUT, 0), st.vertex_input);
@@ -566,10 +562,7 @@ static void test_request_state_follows_the_frontend_rules(void) {
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_PASS, 1), st.pass);
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.viewport);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_VERTEX_INPUT, 1), st.vertex_input);
-    TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR, 0), st.scissor);
-    TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.scissor_enable);
-    fi_request_state(fr, find_op(fr, NT_GFX_OP_END_PASS, 0), &st); /* the pass end turns it off, not the next pass */
-    TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.scissor_enable);
+    TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.scissor);
 }
 
 static const fi_gl_slot_t *gl_slot(const fi_gl_state_t *st, uint32_t call, uint32_t k0, uint32_t k1) {

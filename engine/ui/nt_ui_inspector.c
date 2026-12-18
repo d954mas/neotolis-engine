@@ -138,9 +138,8 @@ static void overlay_draw_text(nt_material_t text_mat, nt_font_t font, float x, f
 
 // #region public overlay_draw
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, const nt_ui_target_t *target, nt_font_t font, float label_size) {
+void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float label_size) {
     NT_ASSERT(ctx != NULL && "nt_ui_inspector_overlay_draw: ctx must be non-NULL");
-    NT_ASSERT(target != NULL && "nt_ui_inspector_overlay_draw: target must be non-NULL (same one passed to nt_ui_walk)");
     if (!ctx->inspector_active || ctx->inspector_highlight_id == 0U) {
         return;
     }
@@ -156,22 +155,12 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, const nt_ui_target_t *ta
         return;
     }
 
-    const float vx = target->viewport[0];
-    const float vy = target->viewport[1];
-    const float vw = target->viewport[2];
-    const float vh = target->viewport[3];
-
-    /* GPU scissor over the game area so both overlay paths clip uniformly.
-     * apply_scissor_logical_to_physical adds vx/vy itself — pass 0,0 relative. */
-    const float panel_left_x = vx + vw - ctx->inspector_metrics.panel_width;
-    const int scissor_x = 0;
-    const int scissor_y = 0;
-    const int scissor_w = (int)(panel_left_x - vx);
-    const int scissor_h = (int)vh;
-    if (scissor_w > 0 && scissor_h > 0) {
-        nt_ui_internal_apply_scissor_logical_to_physical(target, scissor_x, scissor_y, scissor_w, scissor_h);
-        nt_gfx_set_scissor_enabled(true);
-    }
+    const float layout_h = ctx->mapping.layout_h;
+    const nt_ui_viewport_t vp = ctx->mapping.viewport;
+    nt_gfx_set_viewport(vp.x, vp.y, vp.w, vp.h);
+    /* GPU scissor over the game area (left of the inspector panel; empty when the panel covers it all),
+     * back to the whole rect at every exit. */
+    nt_ui_internal_set_scissor_layout(ctx, 0.0F, 0.0F, ctx->mapping.layout_w - ctx->inspector_metrics.panel_width, layout_h);
 
     /* Inspector text material when set, else the game's (mirrors draw_hit_zones). Gate can_label on
      * the resolved one so a depth-off-only inspector material still draws the label. */
@@ -240,9 +229,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, const nt_ui_target_t *ta
                 }
             }
         }
-        if (scissor_w > 0 && scissor_h > 0) {
-            nt_gfx_set_scissor_enabled(false);
-        }
+        nt_gfx_set_scissor(vp.x, vp.y, vp.w, vp.h);
         return;
     }
 
@@ -261,7 +248,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, const nt_ui_target_t *ta
                 {z->layout_l, z->layout_b},
             };
             for (uint32_t k = 0; k < 4U; ++k) {
-                nt_ui_internal_project_layout_to_world(z->m, vy, vh, pad_corners[k][0], pad_corners[k][1], &pad_corners[k][0], &pad_corners[k][1]);
+                nt_ui_internal_project_layout_to_world(z->m, layout_h, pad_corners[k][0], pad_corners[k][1], &pad_corners[k][0], &pad_corners[k][1]);
             }
             nt_ui_internal_emit_filled_quad(ctx->atlas, ctx->white_region, pad_corners, 0x6033FFFFU);
             nt_ui_internal_emit_outline(ctx->atlas, ctx->white_region, pad_corners, 1.0F, 0xFF00FFFFU);
@@ -273,7 +260,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, const nt_ui_target_t *ta
             {z->visual_l, z->visual_b},
         };
         for (uint32_t k = 0; k < 4U; ++k) {
-            nt_ui_internal_project_layout_to_world(z->m, vy, vh, vis_corners[k][0], vis_corners[k][1], &vis_corners[k][0], &vis_corners[k][1]);
+            nt_ui_internal_project_layout_to_world(z->m, layout_h, vis_corners[k][0], vis_corners[k][1], &vis_corners[k][0], &vis_corners[k][1]);
         }
         nt_ui_internal_emit_filled_quad(ctx->atlas, ctx->white_region, vis_corners, 0x641C42A8U);
         nt_ui_internal_emit_outline(ctx->atlas, ctx->white_region, vis_corners, 2.0F, 0xFFFFFFFFU);
@@ -300,15 +287,13 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, const nt_ui_target_t *ta
                 overlay_draw_text(tmat, font, top_x + 4.0F, top_y - label_size - 2.0F, label_size, white, buf, (size_t)n);
             }
         }
-        if (scissor_w > 0 && scissor_h > 0) {
-            nt_gfx_set_scissor_enabled(false);
-        }
+        nt_gfx_set_scissor(vp.x, vp.y, vp.w, vp.h);
         return;
     }
 
     /* Fallback path: Clay Y-down → GL Y-up. */
     const float gl_x = info.bbox_x;
-    const float gl_y_top = vy + vh - info.bbox_y;
+    const float gl_y_top = layout_h - info.bbox_y;
     const float w = info.bbox_w;
     const float h = info.bbox_h;
 
@@ -347,9 +332,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, const nt_ui_target_t *ta
         }
     }
 
-    if (scissor_w > 0 && scissor_h > 0) {
-        nt_gfx_set_scissor_enabled(false);
-    }
+    nt_gfx_set_scissor(vp.x, vp.y, vp.w, vp.h);
 }
 // #endregion
 

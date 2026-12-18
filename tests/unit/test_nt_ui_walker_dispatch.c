@@ -11,6 +11,7 @@
 #include "renderers/nt_sprite_renderer.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_sprite_test_emit.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_image.h"
@@ -76,8 +77,7 @@ static void test_dispatch_rectangle(void) {
     c->renderData.rectangle.backgroundColor = (Clay_Color){.r = 255.0F, .g = 0.0F, .b = 0.0F, .a = 255.0F};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     /* White region is 4 verts/6 indices -- emit_region preserves it. */
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
@@ -101,8 +101,7 @@ static void test_dispatch_border_emits_4_rects(void) {
      * so the 4 sides are one compatible sequence. */
     const uint32_t calls_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     /* Last emit is still a 4-vert white quad. */
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
@@ -126,8 +125,7 @@ static void test_dispatch_text_unbound_font_asserts(void) {
     c->renderData.text.lineHeight = 0;
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx, &target));
+    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx));
 }
 
 /* IMAGE -> reads nt_ui_image_payload_t and emits one region. */
@@ -143,8 +141,7 @@ static void test_dispatch_image(void) {
     c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     /* Polygon hull preservation: emit_image must NOT collapse to 4-vert quad. */
     TEST_ASSERT_EQUAL_UINT32(6U, nt_sprite_test_last_emit().vertex_count);
@@ -152,7 +149,7 @@ static void test_dispatch_image(void) {
 }
 
 /* SCISSOR_START + SCISSOR_END are dispatched
- * and the walker exits with scissor disabled. */
+ * and the walker exits with the scissor at its whole rect. */
 static void test_dispatch_scissor_start_end(void) {
     Clay_RenderCommand *cs = &s_test_cmds[0];
     cs->commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START;
@@ -165,12 +162,32 @@ static void test_dispatch_scissor_start_end(void) {
 
     inject_frozen_cmds(2);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
-    /* Walker MUST disable scissor at exit. */
-    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
+    const nt_ui_viewport_t vp = s_fx.ctx->mapping.viewport;
+    int rect[4] = {0};
+    nt_gfx_test_scissor_rect(rect);
+    const int whole[4] = {vp.x, vp.y, vp.w, vp.h};
+    TEST_ASSERT_EQUAL_INT_ARRAY(whole, rect, 4);
     TEST_ASSERT_EQUAL_UINT32(2U, nt_ui_get_last_walk_command_count(s_fx.ctx));
+}
+
+/* The 2D flip is by the layout height, not the viewport's: a 640x480 layout in a 960x600 rect at (100, 80). */
+static void test_dispatch_flips_by_layout_height(void) {
+    nt_ui_set_custom_handler(s_fx.ctx, test_custom_handler, NULL);
+    nt_ui_custom_data_t cd = {.type = NT_UI_CUSTOM_TYPE_GAME, .data = NULL};
+    Clay_RenderCommand *c = &s_test_cmds[0];
+    c->commandType = CLAY_RENDER_COMMAND_TYPE_CUSTOM;
+    c->boundingBox = (Clay_BoundingBox){.x = 30, .y = 40, .width = 10, .height = 10};
+    c->renderData.custom.customData = &cd;
+    inject_frozen_cmds(1);
+    s_fx.ctx->mapping.layout_w = 640.0F;
+    s_fx.ctx->mapping.layout_h = 480.0F;
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){100, 80, 960, 600};
+    nt_ui_walk(s_fx.ctx);
+    TEST_ASSERT_TRUE(s_custom_called);
+    TEST_ASSERT_EQUAL_INT(0, (int)lrintf(s_custom_received_m[12]));
+    TEST_ASSERT_EQUAL_INT(480, (int)lrintf(s_custom_received_m[13]));
 }
 
 /* CUSTOM -> registered handler called with (cmd, userdata). */
@@ -186,8 +203,7 @@ static void test_dispatch_custom(void) {
     c->renderData.custom.customData = &cd;
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_TRUE(s_custom_called);
     /* bbox stays in LAYOUT (Y-down) space; handler transforms via world_mat4. */
@@ -195,7 +211,7 @@ static void test_dispatch_custom(void) {
     TEST_ASSERT_EQUAL_INT(0, (int)s_custom_received_bbox.y);
     TEST_ASSERT_EQUAL_INT(10, (int)s_custom_received_bbox.width);
     TEST_ASSERT_EQUAL_INT(10, (int)s_custom_received_bbox.height);
-    /* Identity world_mat4 with Y-flip: col0=(1,0,0,0), col1=(0,-1,0,0), col2=(0,0,1,0), col3=(0,vy+vh=600,0,1). */
+    /* Identity world_mat4 with Y-flip: col0=(1,0,0,0), col1=(0,-1,0,0), col2=(0,0,1,0), col3=(0,layout_h=600,0,1). */
     TEST_ASSERT_EQUAL_INT(1000, (int)lrintf(s_custom_received_m[0] * 1000.0F));
     TEST_ASSERT_EQUAL_INT(0, (int)lrintf(s_custom_received_m[1] * 1000.0F));
     TEST_ASSERT_EQUAL_INT(0, (int)lrintf(s_custom_received_m[4] * 1000.0F));
@@ -214,15 +230,14 @@ static void test_dispatch_none_silent_skip(void) {
     /* Walk an empty command array -- frozen_cmds.length = 0. */
     inject_frozen_cmds(0);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_command_count(s_fx.ctx));
 
     /* Also test an explicit NONE command -- still no crash, still no emit. */
     s_test_cmds[0].commandType = CLAY_RENDER_COMMAND_TYPE_NONE;
     inject_frozen_cmds(1);
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_command_count(s_fx.ctx));
 }
 
@@ -240,8 +255,7 @@ static void test_dispatch_image_tinted_packs_color(void) {
     c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
 }
@@ -255,8 +269,7 @@ static void test_dispatch_rectangle_rounded_emits_fan(void) {
     c->renderData.rectangle.cornerRadius = (Clay_CornerRadius){.topLeft = 8.0F, .topRight = 8.0F, .bottomLeft = 8.0F, .bottomRight = 8.0F};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_GREATER_THAN_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
     TEST_ASSERT_GREATER_THAN_UINT32(6U, nt_sprite_test_last_emit().index_count);
@@ -271,8 +284,7 @@ static void test_dispatch_rectangle_zero_radius_keeps_fast_path(void) {
     c->renderData.rectangle.cornerRadius = (Clay_CornerRadius){0};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
     TEST_ASSERT_EQUAL_UINT32(6U, nt_sprite_test_last_emit().index_count);
@@ -288,8 +300,7 @@ static void test_dispatch_border_rounded_emits_strip(void) {
     c->renderData.border.cornerRadius = (Clay_CornerRadius){.topLeft = 8.0F, .topRight = 8.0F, .bottomLeft = 8.0F, .bottomRight = 8.0F};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_GREATER_THAN_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
 }
@@ -305,8 +316,7 @@ static void test_dispatch_rounded_rect_uv_is_centroid_not_corner(void) {
     c->renderData.rectangle.cornerRadius = (Clay_CornerRadius){.topLeft = 6.0F, .topRight = 6.0F, .bottomLeft = 6.0F, .bottomRight = 6.0F};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     /* Every emitted vertex must carry the SAME UV (solid-color shape).
      * Spot-check vertex 0 and vertex 1; they share by contract. */
@@ -333,8 +343,7 @@ static void test_dispatch_rect_asymmetric_radii_no_over_clamp(void) {
     c->renderData.rectangle.cornerRadius = (Clay_CornerRadius){.topLeft = 40.0F, .topRight = 40.0F, .bottomLeft = 10.0F, .bottomRight = 10.0F};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     /* 1 center + 4 * 7 arc points = 29 verts. */
     TEST_ASSERT_EQUAL_UINT32(29U, nt_sprite_test_last_emit().vertex_count);
@@ -363,8 +372,7 @@ static void test_dispatch_border_rounded_partial_widths(void) {
     c->renderData.border.cornerRadius = (Clay_CornerRadius){.bottomLeft = 6.0F, .bottomRight = 6.0F};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_GREATER_THAN_UINT32(0U, nt_sprite_test_last_emit().vertex_count);
 }
 
@@ -378,8 +386,7 @@ static void test_dispatch_border_width_exceeds_radius(void) {
     c->renderData.border.cornerRadius = (Clay_CornerRadius){.topLeft = 4.0F, .topRight = 4.0F, .bottomLeft = 4.0F, .bottomRight = 4.0F};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_GREATER_THAN_UINT32(0U, nt_sprite_test_last_emit().vertex_count);
 }
 
@@ -396,8 +403,7 @@ static void test_dispatch_border_mixed_radii(void) {
     c->renderData.border.cornerRadius = (Clay_CornerRadius){.topLeft = 10.0F, .topRight = 0.0F, .bottomLeft = 0.0F, .bottomRight = 10.0F};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     /* SEG=6 (private to nt_ui.c): 2 sharp corners give 2 pairs = 4 verts.
      * 2 rounded corners give 2*(6+1) = 14 pairs = 28 verts. Total 32. */
@@ -418,8 +424,7 @@ static void test_dispatch_image_nonzero_radius_asserts(void) {
     c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx, &target));
+    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx));
 }
 
 /* Default origin (atlas 0.5,0.5) -> bbox-fill: atlas (0,8) at bbox left-mid -> GL (100,468). */
@@ -435,8 +440,7 @@ static void test_dispatch_image_non_slice9_vertex_positions(void) {
     c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     float v0[3];
     nt_sprite_renderer_test_last_emit_position(0U, v0);
@@ -467,8 +471,7 @@ static void test_dispatch_image_origin_override_shifts_anchor(void) {
     c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     float v0[3];
     nt_sprite_renderer_test_last_emit_position(0U, v0);
@@ -505,7 +508,7 @@ static void first_glyph_model(float size, float m[16]) {
     m[13] = ui_walker_fx_vertex_float(bl, 4) - (m[1] * x0) - (m[5] * y0);
 }
 
-/* m[5] = +1 (local Y-flip composes with world_aff's Y-flip); m[13] = vy+vh - baseline_y_layout puts
+/* m[5] = +1 (local Y-flip composes with world_aff's Y-flip); m[13] = layout_h - baseline_y_layout puts
  * the baseline at the right GL coord. */
 static void test_dispatch_text_model_matrix_preserves_y_up(void) {
     nt_ui_set_font(s_fx.ctx, 0U, ui_walker_fixture_make_real_font(&s_fx));
@@ -520,8 +523,7 @@ static void test_dispatch_text_model_matrix_preserves_y_up(void) {
     inject_frozen_cmds(1);
 
     nt_gfx_fake_draw_trace_reset(true);
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     ui_walker_fixture_end_frame(&s_fx);
 
     float m[16];
@@ -533,7 +535,7 @@ static void test_dispatch_text_model_matrix_preserves_y_up(void) {
     TEST_ASSERT_EQUAL_INT(0, (int)lrintf(m[4] * 1000.0F));
     TEST_ASSERT_EQUAL_INT(1000, (int)lrintf(m[5] * 1000.0F));
     /* Translate part: ox = bbox.x = 50; baseline_y (layout) = bbox.y + (bbox.h - text_h)/2 +
-     * ascent*scale = 60 + 5 + 8 = 73. GL baseline = vy+vh - 73 = 527. */
+     * ascent*scale = 60 + 5 + 8 = 73. GL baseline = layout_h - 73 = 527. */
     TEST_ASSERT_EQUAL_INT(50, (int)lrintf(m[12]));
     TEST_ASSERT_EQUAL_INT(527, (int)lrintf(m[13]));
 }
@@ -568,14 +570,13 @@ static void test_3d_panel_text_quads_stay_glyph_sized(void) {
         t.scale_y = -metres_per_px;
         t.scale_z = metres_per_px;
         nt_pointer_t mouse = {0};
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .view_proj = identity_vp});
+        nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1, .view_proj = identity_vp));
         CLAY({.id = CLAY_ID("wall_panel"), .layout = {.sizing = {CLAY_SIZING_FIXED(120.0F), CLAY_SIZING_FIXED(40.0F)}}, .userData = NT_UI_CLAY_DATA_XFORM(0, &t, 1.0F)}) {
             nt_ui_label(s_fx.ctx, NULL, "A", &(nt_ui_label_style_t){.font_id = 0, .font_size = 24, .color = NT_RGBA8(255, 255, 255, 255)});
         }
         nt_ui_end(s_fx.ctx);
-        nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
         nt_gfx_fake_draw_trace_reset(true);
-        nt_ui_walk(s_fx.ctx, &target);
+        nt_ui_walk(s_fx.ctx);
         ui_walker_fixture_end_frame(&s_fx);
 
         /* 'A' is 400 x 1000 units of a 1000-unit em. */
@@ -598,8 +599,7 @@ static void test_dispatch_3d_main_walk_skips_debug_layer(void) {
     inject_frozen_cmds(1);
 
     const uint32_t calls_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(calls_before, nt_gfx_draw_calls(&g_nt_gfx.counters));
 }
@@ -614,8 +614,7 @@ static void test_dispatch_3d_debug_layer_draws_in_screen_space_debug_walk(void) 
     c->renderData.rectangle.backgroundColor = (Clay_Color){.r = 255.0F, .g = 255.0F, .b = 255.0F, .a = 255.0F};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_debug_inspector_walk(s_fx.ctx, &target);
+    nt_ui_debug_inspector_walk(s_fx.ctx);
 
     float pos[3];
     nt_sprite_renderer_test_last_emit_position(0U, pos);
@@ -641,8 +640,7 @@ static void test_dispatch_3d_debug_text_uses_screen_space_orientation(void) {
     inject_frozen_cmds(1);
 
     nt_gfx_fake_draw_trace_reset(true);
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_debug_inspector_walk(s_fx.ctx, &target);
+    nt_ui_debug_inspector_walk(s_fx.ctx);
     ui_walker_fixture_end_frame(&s_fx);
 
     float m[16];
@@ -661,7 +659,7 @@ static void test_3d_debug_inspector_walk_draws_real_tree_text(void) {
         1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
     };
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .view_proj = identity_vp});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1, .view_proj = identity_vp));
     CLAY({.id = CLAY_ID("debug_tree_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(120.0F), CLAY_SIZING_FIXED(40.0F)}}}) {
         nt_ui_label(s_fx.ctx, NT_UI_DATA_LAYER((nt_ui_layer_t)5), "TreeText", &(nt_ui_label_style_t){.font_id = 0, .font_size = 14, .color = NT_RGBA8(255, 255, 255, 255)});
     }
@@ -677,11 +675,10 @@ static void test_3d_debug_inspector_walk_draws_real_tree_text(void) {
     }
     TEST_ASSERT_GREATER_THAN_UINT32(0U, frozen_debug_text_count);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     ui_walker_fixture_next_frame(&s_fx);
     nt_gfx_fake_draw_trace_reset(true);
-    nt_ui_debug_inspector_walk(s_fx.ctx, &target);
+    nt_ui_debug_inspector_walk(s_fx.ctx);
     ui_walker_fixture_end_frame(&s_fx);
 
     TEST_ASSERT_GREATER_THAN_UINT32(0U, ui_walker_fx_draw_count(text_program()));
@@ -691,17 +688,16 @@ static void test_3d_debug_inspector_walk_draws_real_tree_text(void) {
 static void walk_label_frame(bool inspector_walk) {
     ui_walker_fixture_next_frame(&s_fx);
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("swap_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(120.0F), CLAY_SIZING_FIXED(40.0F)}}}) {
         nt_ui_label(s_fx.ctx, NULL, "TreeText", &(nt_ui_label_style_t){.font_id = 0, .font_size = 14, .color = NT_RGBA8(255, 255, 255, 255)});
     }
     nt_ui_end(s_fx.ctx);
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
     nt_gfx_fake_draw_trace_reset(true);
     if (inspector_walk) {
-        nt_ui_debug_inspector_walk(s_fx.ctx, &target);
+        nt_ui_debug_inspector_walk(s_fx.ctx);
     } else {
-        nt_ui_walk(s_fx.ctx, &target);
+        nt_ui_walk(s_fx.ctx);
     }
     ui_walker_fixture_end_frame(&s_fx);
 }
@@ -731,15 +727,14 @@ static void test_dispatch_3d_element_depth_bias_uses_hierarchy_depth(void) {
         1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
     };
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .view_proj = identity_vp});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1, .view_proj = identity_vp));
     CLAY({.id = CLAY_ID("bias_a"), .layout = {.sizing = {CLAY_SIZING_FIXED(20.0F), CLAY_SIZING_FIXED(20.0F)}}, .backgroundColor = {255.0F, 255.0F, 255.0F, 255.0F}}) {}
     CLAY({.id = CLAY_ID("bias_b"), .layout = {.sizing = {CLAY_SIZING_FIXED(20.0F), CLAY_SIZING_FIXED(20.0F)}}, .backgroundColor = {255.0F, 255.0F, 255.0F, 255.0F}}) {}
     CLAY({.id = CLAY_ID("bias_c"), .layout = {.sizing = {CLAY_SIZING_FIXED(20.0F), CLAY_SIZING_FIXED(20.0F)}}, .backgroundColor = {255.0F, 255.0F, 255.0F, 255.0F}}) {}
     CLAY({.id = CLAY_ID("bias_d"), .layout = {.sizing = {CLAY_SIZING_FIXED(20.0F), CLAY_SIZING_FIXED(20.0F)}}, .backgroundColor = {255.0F, 255.0F, 255.0F, 255.0F}}) {}
     nt_ui_end(s_fx.ctx);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     float pos[3];
     nt_sprite_renderer_test_last_emit_position(0U, pos);
@@ -758,8 +753,7 @@ static void test_dispatch_image_not_ready_silent(void) {
 
     const uint32_t calls_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(calls_before, nt_gfx_draw_calls(&g_nt_gfx.counters));
 }
@@ -781,6 +775,7 @@ int main(void) {
     RUN_TEST(test_dispatch_image);
     RUN_TEST(test_dispatch_scissor_start_end);
     RUN_TEST(test_dispatch_custom);
+    RUN_TEST(test_dispatch_flips_by_layout_height);
     RUN_TEST(test_dispatch_none_silent_skip);
     RUN_TEST(test_dispatch_image_tinted_packs_color);
     RUN_TEST(test_dispatch_image_non_slice9_vertex_positions);

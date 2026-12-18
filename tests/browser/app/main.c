@@ -39,7 +39,6 @@
 #include "ui/nt_ui_input.h"
 #include "ui/nt_ui_label.h"
 #include "ui/nt_ui_rich_text.h"
-#include "ui/nt_ui_scale.h"
 #include "window/nt_window.h"
 
 #include "app/nt_app.h"
@@ -620,7 +619,6 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_DRAW, z, sizeof(z));
     nt_gfx_draw(0, 3);
     nt_gfx_set_scissor(1, 0, 1, 1);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     const uint8_t green[8] = {0, 255, 0, 255, 0, 255, 0, 255};
@@ -640,7 +638,6 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .load_color = true, .load_depth = true});
     nt_gfx_set_scissor(0, 0, 1, 1);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {0, 0, 1, 1}});
     nt_gfx_end_pass();
     nt_gfx_end_frame();
@@ -656,10 +653,9 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
     nt_gfx_apply_texture_bindings(NULL, 0);
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_DRAW, z, sizeof(z));
     nt_gfx_set_scissor(0, 0, 1, 1);
-    nt_gfx_set_scissor_enabled(true);
     nt_gfx_clear(&(nt_clear_desc_t){.depth = true, .clear_depth = 0.2F});
     nt_gfx_clear(&(nt_clear_desc_t){0});
-    nt_gfx_set_scissor_enabled(false);
+    nt_gfx_set_scissor(0, 0, 2, 1);
     /* This draw must keep the pipeline's disabled depth writes after the clear. */
     nt_gfx_draw(0, 3);
     nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {1, 0, 0, 1}});
@@ -1409,30 +1405,26 @@ static void frame(void) {
 
     try_bind_resources();
 
-    const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800);
-    const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 600);
-
-    nt_ui_scale_desc_t scale_desc = {.ref_w = UI_REF_W, .ref_h = UI_REF_H, .mode = NT_UI_SCALE_EXPAND};
-    nt_ui_scale_t scale = nt_ui_compute_scale(&scale_desc, fb_w, fb_h);
-    nt_ui_scale_ortho_t ortho = nt_ui_scale_ortho(&scale);
-
-    mat4 view_m;
-    mat4 proj_m;
-    mat4 vp;
-    glm_mat4_identity(view_m);
-    glm_ortho(ortho.left, ortho.right, ortho.bottom, ortho.top, -1.0F, 1.0F, proj_m);
-    glm_mat4_mul(proj_m, view_m, vp);
-
+    /* An empty framebuffer (minimized window) skips the UI frame. */
+    const bool has_fb = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
+    nt_ui_mapping_t ui_mapping = {0};
     nt_frame_uniforms_t uniforms = {0};
-    memcpy(uniforms.view_proj, vp, 64);
-    memcpy(uniforms.view, view_m, 64);
-    memcpy(uniforms.proj, proj_m, 64);
-    uniforms.resolution[0] = fb_w;
-    uniforms.resolution[1] = fb_h;
-    uniforms.resolution[2] = (fb_w > 0.0F) ? (1.0F / fb_w) : 0.0F;
-    uniforms.resolution[3] = (fb_h > 0.0F) ? (1.0F / fb_h) : 0.0F;
-    uniforms.near_far[0] = -1.0F;
-    uniforms.near_far[1] = 1.0F;
+    if (has_fb) {
+        ui_mapping = nt_ui_compute_scale(UI_REF_W, UI_REF_H, NT_UI_SCALE_EXPAND, (int32_t)g_nt_window.fb_width, (int32_t)g_nt_window.fb_height);
+        mat4 view_m;
+        mat4 vp;
+        glm_mat4_identity(view_m);
+        nt_ui_make_screen_view_proj(ui_mapping.layout_w, ui_mapping.layout_h, (float *)vp);
+        memcpy(uniforms.view_proj, vp, 64);
+        memcpy(uniforms.view, view_m, 64);
+        memcpy(uniforms.proj, vp, 64);
+        uniforms.resolution[0] = (float)ui_mapping.viewport.w;
+        uniforms.resolution[1] = (float)ui_mapping.viewport.h;
+        uniforms.resolution[2] = 1.0F / (float)ui_mapping.viewport.w;
+        uniforms.resolution[3] = 1.0F / (float)ui_mapping.viewport.h;
+        uniforms.near_far[0] = -1.0F;
+        uniforms.near_far[1] = 1.0F;
+    }
 
     nt_font_step();
 
@@ -1440,16 +1432,11 @@ static void frame(void) {
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A pending restore means renderer buffers may be missing; submitting
      * sprites then asserts by contract, so rendering waits it out. */
-    const bool can_render = !s_gpu_restore_pending && s_atlas_bound && s_font_bound && s_rich_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info &&
+    const bool can_render = has_fb && !s_gpu_restore_pending && s_atlas_bound && s_font_bound && s_rich_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info &&
                             nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
-        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.layout_w = scale.logical_w,
-                                                 .layout_h = scale.logical_h,
-                                                 .dt = g_nt_app.dt,
-                                                 .pointers = &g_nt_input.pointers[g_nt_input.primary],
-                                                 .pointer_count = 1,
-                                                 .viewport = nt_ui_viewport_from_scale(&scale, g_nt_window.dpr)});
+        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = ui_mapping, .dt = g_nt_app.dt, .pointers = &g_nt_input.pointers[g_nt_input.primary], .pointer_count = 1, .px_per_dp = g_nt_window.dpr});
 
         const nt_ui_label_style_t *caption = &s_caption;
         const nt_ui_input_style_t *input_style = &s_input_style;
@@ -1504,38 +1491,42 @@ static void frame(void) {
     if (can_render) {
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms, sizeof(uniforms));
 
-        nt_ui_target_t target = nt_ui_scale_make_target(&scale);
-        nt_ui_walk(s_ctx, &target);
+        nt_ui_walk(s_ctx);
 
 #if defined(__EMSCRIPTEN__)
-        /* Map the Cyrillic field's logical bbox -> canvas CSS px so Playwright clicks the real widget.
-         * UI logical -> framebuffer px (offset + ui*scale) -> CSS px (/dpr). Clay bbox + fb are both
-         * Y-down, matching nt_window_web's css->fb map (no Y-flip). */
+        /* Map the Cyrillic field's layout bbox -> canvas CSS px so Playwright clicks the real widget:
+         * layout -> framebuffer px (nt_ui_layout_to_screen) -> CSS px (/dpr). Both are Y-down. */
         {
             const nt_ui_bbox_t fb = nt_ui_get_bbox(s_ctx, s_id_input_cyrillic);
             s_nt_field_visible = fb.found ? 1 : 0;
             if (fb.found) {
                 const float dpr = (g_nt_window.dpr > 0.0F) ? g_nt_window.dpr : 1.0F;
-                const float cx_fb = scale.offset_x + (fb.x + fb.width * 0.5F) * scale.scale_x;
-                const float cy_fb = scale.offset_y + (fb.y + fb.height * 0.5F) * scale.scale_y;
-                s_nt_field_css_x = cx_fb / dpr;
-                s_nt_field_css_y = cy_fb / dpr;
-                s_nt_field_css_w = fb.width * scale.scale_x / dpr;
-                s_nt_field_css_h = fb.height * scale.scale_y / dpr;
+                float tl[2];
+                float br[2];
+                nt_ui_layout_to_screen(s_ctx, (const float[2]){fb.x, fb.y}, tl);
+                nt_ui_layout_to_screen(s_ctx, (const float[2]){fb.x + fb.width, fb.y + fb.height}, br);
+                s_nt_field_css_x = (tl[0] + br[0]) * 0.5F / dpr;
+                s_nt_field_css_y = (tl[1] + br[1]) * 0.5F / dpr;
+                s_nt_field_css_w = (br[0] - tl[0]) / dpr;
+                s_nt_field_css_h = (br[1] - tl[1]) / dpr;
             }
             s_nt_ready = 1;
         }
-        /* Map the quest link's block-local rect -> canvas CSS px (same UI->fb->CSS map, via the block bbox). */
+        /* Map the quest link's block-local rect -> canvas CSS px (same map, via the block bbox). */
         {
             const nt_ui_bbox_t rb = nt_ui_get_bbox(s_ctx, nt_ui_id("app/rich"));
             if (rb.found && s_nt_rich_link_present) {
                 const float dpr = (g_nt_window.dpr > 0.0F) ? g_nt_window.dpr : 1.0F;
-                const float lcx_fb = scale.offset_x + (rb.x + s_nt_rich_link_local[0] + s_nt_rich_link_local[2] * 0.5F) * scale.scale_x;
-                const float lcy_fb = scale.offset_y + (rb.y + s_nt_rich_link_local[1] + s_nt_rich_link_local[3] * 0.5F) * scale.scale_y;
-                s_nt_rich_link_css_x = lcx_fb / dpr;
-                s_nt_rich_link_css_y = lcy_fb / dpr;
-                s_nt_rich_link_css_w = (s_nt_rich_link_local[2] * scale.scale_x) / dpr;
-                s_nt_rich_link_css_h = (s_nt_rich_link_local[3] * scale.scale_y) / dpr;
+                const float lx = rb.x + s_nt_rich_link_local[0];
+                const float ly = rb.y + s_nt_rich_link_local[1];
+                float tl[2];
+                float br[2];
+                nt_ui_layout_to_screen(s_ctx, (const float[2]){lx, ly}, tl);
+                nt_ui_layout_to_screen(s_ctx, (const float[2]){lx + s_nt_rich_link_local[2], ly + s_nt_rich_link_local[3]}, br);
+                s_nt_rich_link_css_x = (tl[0] + br[0]) * 0.5F / dpr;
+                s_nt_rich_link_css_y = (tl[1] + br[1]) * 0.5F / dpr;
+                s_nt_rich_link_css_w = (br[0] - tl[0]) / dpr;
+                s_nt_rich_link_css_h = (br[1] - tl[1]) / dpr;
             }
         }
 #endif /* __EMSCRIPTEN__ */

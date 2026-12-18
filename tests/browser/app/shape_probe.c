@@ -147,7 +147,7 @@ static bool probe_active_viewport(nt_render_target_t target) {
     nt_shape_renderer_line((float[3]){-0.5F, 0, 0}, (float[3]){0.5F, 0, 0}, 6, NT_RGBA8(255, 255, 255, 255));
     nt_shape_renderer_flush();
     uint8_t frame[RT_W * RT_H * 4U] = {0};
-    return read_probe_pass(target, frame) && lit_column(frame, 32, 0, RT_H) == 6 && pixel_is(frame, 32, 48, 255, 255, 255);
+    return read_probe_pass(target, frame) && lit_column(frame, 32, 0, RT_H) == 6 && pixel_is(frame, 32, RT_H / 4, 255, 255, 255);
 }
 
 /* Two pixel widths per stroke kind in one flush: each kind reads its own instance width. */

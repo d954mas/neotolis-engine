@@ -502,7 +502,7 @@ static void test_read_pixels_asserts_on_a_destroyed_source(void) {
     nt_gfx_begin_frame(0, 0);
 }
 
-/* A rect touching the far corner is inside: the bounds are exclusive of width and height only. */
+/* A rect touching the right edge is inside: the bounds are exclusive of width and height only. */
 static void test_read_pixels_reads_an_rgba8_target_between_frames(void) {
     nt_render_target_t rt = make_target(make_color(), NO_TEXTURE);
     uint8_t pixels[2 * 2 * 4];
@@ -511,7 +511,8 @@ static void test_read_pixels_reads_an_rgba8_target_between_frames(void) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_depth = 1.0F});
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    TEST_ASSERT_TRUE(nt_gfx_read_pixels(rt, 62, 30, 2, 2, pixels, sizeof(pixels)));
+    TEST_ASSERT_TRUE(nt_gfx_read_pixels(rt, 62, 10, 2, 2, pixels, sizeof(pixels)));
+    TEST_ASSERT_EQUAL_INT(32 - 10 - 2, nt_gfx_fake_last_read_rect()[1]); /* flipped against the target's height */
     for (uint32_t i = 0; i < 4; i++) {
         TEST_ASSERT_EQUAL_HEX8(0x40, pixels[(i * 4U) + 2U]);
         TEST_ASSERT_EQUAL_HEX8(0xFF, pixels[(i * 4U) + 3U]);
@@ -959,27 +960,21 @@ static void test_msaa_storage_is_never_sampled_updated_or_read(void) {
     nt_gfx_begin_frame(0, 0);
 }
 
-/* Scissor is pass-scoped: every pass ends with it off, so a resolve blit, which obeys the scissor test, covers the
- * whole image. A pass that met a loss ends with it off too: the restore finds nothing to reset. */
-static void test_every_pass_ends_with_scissor_off(void) {
+/* A resolve blit obeys the scissor test, so the backend widens the box to the whole target before it: a small
+ * scissor the pass left does not crop the resolved image. */
+static void test_resolve_runs_with_whole_target_scissor(void) {
     const nt_render_target_t msaa = make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), NO_TEXTURE);
     const nt_render_target_t resolved = make_resolve_target();
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa});
-    nt_gfx_set_scissor_enabled(true);
-    nt_gfx_end_pass();
-    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_target = resolved});
-    nt_gfx_set_scissor_enabled(true);
+    nt_gfx_set_scissor(1, 2, 3, 4);
     nt_gfx_end_pass();
-    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_set_scissor_enabled(true);
-    nt_gfx_fake_set_context_lost(true);
-    (void)make_color(); /* latches the loss inside the pass */
-    nt_gfx_end_pass();
-    TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
-    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
-    restore_context();
+    nt_gfx_end_frame();
+    const int *rect = nt_gfx_fake_last_scissor_rect();
+    TEST_ASSERT_EQUAL_INT(0, rect[0]);
+    TEST_ASSERT_EQUAL_INT(0, rect[1]);
+    TEST_ASSERT_EQUAL_INT(64, rect[2]);
+    TEST_ASSERT_EQUAL_INT(32, rect[3]);
+    nt_gfx_begin_frame(0, 0);
 }
 
 /* A loss frees every target, so a resolve target is remade with its texture after a restore. A pass on the lost
@@ -1009,7 +1004,7 @@ int main(void) {
     RUN_TEST(test_resolve_target_shape_asserts);
     RUN_TEST(test_resolve_color_is_sampled_only_after_its_pass);
     RUN_TEST(test_msaa_storage_is_never_sampled_updated_or_read);
-    RUN_TEST(test_every_pass_ends_with_scissor_off);
+    RUN_TEST(test_resolve_runs_with_whole_target_scissor);
     RUN_TEST(test_resolve_target_is_stale_after_a_loss);
     RUN_TEST(test_pass_discarding_window_color_asserts);
     RUN_TEST(test_color_only_target_borrows_its_texture);

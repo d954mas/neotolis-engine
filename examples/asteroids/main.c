@@ -46,7 +46,6 @@ in the source; the sky and Mars images come from packs. See CREDITS.md.
 #include "ui/nt_ui_label.h"
 #include "ui/nt_ui_modal.h"
 #include "ui/nt_ui_panel.h"
-#include "ui/nt_ui_scale.h"
 #include "ui/nt_ui_scroll.h"
 #include "ui/nt_ui_slider.h"
 #include "ui/nt_ui_tabbar.h"
@@ -236,7 +235,7 @@ static int s_ui_level, s_ui_tab;
 static void *s_ui_arena;
 static size_t s_ui_arena_size;
 static nt_ui_context_t *s_ui;
-static nt_ui_scale_t s_ui_scale;
+static nt_ui_mapping_t s_ui_mapping;
 static nt_resource_t s_ui_atlas;
 static nt_program_ref_t s_ui_program;
 static nt_material_t s_ui_material;
@@ -893,8 +892,9 @@ static void record_noise_atlas(nt_program_t program) {
         const float x = (float)(column * AST_NOISE_SIZE);
         const float y = (float)(row * AST_NOISE_SIZE);
         const float amplitude = 1.0F + params.gain + (params.gain * params.gain) + (params.gain * params.gain * params.gain);
-        /* noise.frag's Draw block: u_noise_params, u_noise_offset. */
-        const float block[2][4] = {{params.frequency, params.lacunarity, params.gain, 1.0F / amplitude}, {params.offset_x, params.offset_y, x, y}};
+        /* noise.frag's Draw block: u_noise_params, u_noise_offset; zw is the tile origin in gl_FragCoord, which is bottom-up. */
+        const float gl_y = (float)((AST_NOISE_ROWS - row - 1U) * AST_NOISE_SIZE);
+        const float block[2][4] = {{params.frequency, params.lacunarity, params.gain, 1.0F / amplitude}, {params.offset_x, params.offset_y, x, gl_y}};
         nt_gfx_set_viewport((int)x, (int)y, (int)AST_NOISE_SIZE, (int)AST_NOISE_SIZE);
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_DRAW, block, sizeof(block));
         nt_gfx_draw(0, 3);
@@ -914,9 +914,8 @@ static void collect_noise_atlas(void) {
     if (nt_gfx_read_pixels(s_noise_atlas, 0, 0, (int)width, (int)height, rgba, bytes)) {
         static float values[AST_NOISE_SIZE * AST_NOISE_SIZE];
         for (uint32_t t = 0; t < AST_MAX_TEXTURES; t++) {
-            /* The readback is top-row first: GL tile row r starts at buffer row height - (r + 1) * size. */
             const uint32_t x0 = (t % AST_NOISE_COLUMNS) * AST_NOISE_SIZE;
-            const uint32_t y0 = height - (((t / AST_NOISE_COLUMNS) + 1U) * AST_NOISE_SIZE);
+            const uint32_t y0 = (t / AST_NOISE_COLUMNS) * AST_NOISE_SIZE;
             for (uint32_t y = 0; y < AST_NOISE_SIZE; y++) {
                 const uint8_t *row = rgba + ((((size_t)(y0 + y) * width) + x0) * 4U);
                 for (uint32_t x = 0; x < AST_NOISE_SIZE; x++) {
@@ -1487,12 +1486,8 @@ static void build_ui(void) {
     const float fit = fminf(1, fminf((float)g_nt_window.width / 320.0F, (float)g_nt_window.height / 360.0F));
     const float width = (float)g_nt_window.width / fit;
     const float height = (float)g_nt_window.height / fit;
-    s_ui_scale = (nt_ui_scale_t){.logical_w = width,
-                                 .logical_h = height,
-                                 .scale_x = (float)g_nt_window.fb_width / width,
-                                 .scale_y = (float)g_nt_window.fb_height / height,
-                                 .fb_w = (float)g_nt_window.fb_width,
-                                 .fb_h = (float)g_nt_window.fb_height};
+    /* The layout follows the window's CSS size; the whole framebuffer shows it. */
+    s_ui_mapping = nt_ui_compute_scale(width, height, NT_UI_SCALE_STRETCH, (int32_t)g_nt_window.fb_width, (int32_t)g_nt_window.fb_height);
     const bool narrow = width < 720;
     const bool compact_status = width < 900;
     const float status_height = compact_status ? 76.0F : 56.0F;
@@ -1502,13 +1497,9 @@ static void build_ui(void) {
     if (narrow && s_ui_panel_open && !nt_ui_is_open(s_ui, modal_id)) {
         nt_ui_modal_open(s_ui, modal_id);
     }
-    nt_ui_begin(s_ui, &(nt_ui_frame_desc_t){.layout_w = width,
-                                            .layout_h = height,
-                                            .dt = g_nt_app.dt,
-                                            .pointers = g_nt_input.pointers,
-                                            .pointer_count = NT_INPUT_MAX_POINTERS,
-                                            .primary = g_nt_input.primary,
-                                            .viewport = nt_ui_viewport_from_scale(&s_ui_scale, g_nt_window.dpr)});
+    nt_ui_begin(s_ui,
+                &(nt_ui_frame_desc_t){
+                    .mapping = s_ui_mapping, .dt = g_nt_app.dt, .pointers = g_nt_input.pointers, .pointer_count = NT_INPUT_MAX_POINTERS, .primary = g_nt_input.primary, .px_per_dp = g_nt_window.dpr});
     CLAY({.id = CLAY_ID("asteroids.ui_root"), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .padding = CLAY_PADDING_ALL(12), .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
         if (!s_hide_hud) {
             CLAY({.id = CLAY_ID("asteroids.status"), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(status_height)}}}) {
@@ -1583,14 +1574,13 @@ static void draw_ui(void) {
         return;
     }
     nt_frame_uniforms_t globals = {0};
-    nt_ui_make_screen_view_proj(s_ui_scale.logical_w, s_ui_scale.logical_h, globals.view_proj);
-    globals.resolution[0] = (float)g_nt_window.fb_width;
-    globals.resolution[1] = (float)g_nt_window.fb_height;
-    globals.resolution[2] = 1.0F / (float)g_nt_window.fb_width;
-    globals.resolution[3] = 1.0F / (float)g_nt_window.fb_height;
+    nt_ui_make_screen_view_proj(s_ui_mapping.layout_w, s_ui_mapping.layout_h, globals.view_proj);
+    globals.resolution[0] = (float)s_ui_mapping.viewport.w;
+    globals.resolution[1] = (float)s_ui_mapping.viewport.h;
+    globals.resolution[2] = 1.0F / (float)s_ui_mapping.viewport.w;
+    globals.resolution[3] = 1.0F / (float)s_ui_mapping.viewport.h;
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &globals, sizeof(globals));
-    const nt_ui_target_t target = nt_ui_scale_make_target(&s_ui_scale);
-    nt_ui_walk(s_ui, &target);
+    nt_ui_walk(s_ui);
 }
 
 /* The UI decides whose gesture this is (a UI drag never enters the scene); the scene also skips a gesture a reset

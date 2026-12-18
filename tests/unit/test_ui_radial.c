@@ -20,6 +20,7 @@
 #include "renderers/nt_sprite_renderer.h"
 #include "resource/nt_resource.h"
 #include "test_helpers/nt_sprite_test_emit.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_image.h"
@@ -110,8 +111,7 @@ static void test_route_a_custom_binds_radial_material(void) {
     c->renderData.custom.customData = &cd;
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_INT(1, rc.calls);
 
@@ -145,8 +145,7 @@ static void test_route_a_custom_shared_material_merges(void) {
     }
     inject_frozen_cmds(n);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_INT(n, rc.calls);
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
@@ -198,8 +197,7 @@ static void test_route_b_shared_material_batches(void) {
     make_image(0, 0.0F, s_fx.atlas.handle, region, radial);
     make_image(1, 40.0F, s_fx.atlas.handle, region, radial);
     inject_frozen_cmds(2);
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     const uint32_t calls_2 = nt_ui_get_last_walk_draw_calls(s_fx.ctx);
     /* In the same pass the next walk's first draw would merge into this one. */
     nt_gfx_end_pass();
@@ -211,7 +209,7 @@ static void test_route_b_shared_material_batches(void) {
         make_image(i, (float)(i * 40), s_fx.atlas.handle, region, radial);
     }
     inject_frozen_cmds(5);
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     const uint32_t calls_5 = nt_ui_get_last_walk_draw_calls(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(calls_2, calls_5); /* constant in N — batched */
@@ -234,8 +232,7 @@ static void test_route_b_distinct_material_switches(void) {
     make_image(1, 40.0F, s_fx.atlas.handle, s_fx.atlas.white_region_idx, radial);
     inject_frozen_cmds(2);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     /* The radial material change splits the base RECT from the radial: 2 draws. */
     TEST_ASSERT_EQUAL_UINT32(2U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
@@ -253,8 +250,7 @@ static void test_route_b_zero_material_uses_base(void) {
     make_image(1, 40.0F, s_fx.atlas.handle, s_fx.atlas.white_region_idx, NT_MATERIAL_INVALID);
     inject_frozen_cmds(2);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
 }
@@ -269,8 +265,7 @@ static void test_walker_material_cache_batches_plain(void) {
         make_image(i, (float)(i * 40), s_fx.atlas.handle, region, NT_MATERIAL_INVALID);
     }
     inject_frozen_cmds(5);
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     /* One base material, no barrier between → one draw (cache skipped 4 set_materials). */
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
 }
@@ -296,8 +291,7 @@ static void test_image_runs_around_empty_text_merge(void) {
     make_image(2, 80.0F, s_fx.atlas.handle, region, NT_MATERIAL_INVALID);
     inject_frozen_cmds(3);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
     float pos[3];
@@ -358,15 +352,14 @@ static void test_radial_emit_bakes_payload(void) {
     const float end = 1.75F;
 
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(64), CLAY_SIZING_FIXED(32)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(64), CLAY_SIZING_FIXED(32)}}};
         nt_ui_radial(s_fx.ctx, NULL, start, end, &style, &decl);
     }
     nt_ui_end(s_fx.ctx);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     /* A bbox quad: 4 vertices, each carrying the same 32 B custom block. */
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
@@ -395,7 +388,7 @@ static void test_image_custom_injects_aspect(void) {
     const float block[8] = {7.0F, 8.0F, 9.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
 
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("custom_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}};
         const nt_ui_image_custom_t img = {
@@ -412,8 +405,7 @@ static void test_image_custom_injects_aspect(void) {
     }
     nt_ui_end(s_fx.ctx);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
     const float expect_aspect = 96.0F / 32.0F;
@@ -456,7 +448,7 @@ static void test_image_custom_name_bound_reorder_safe(void) {
     const float block[8] = {0.0F, 0.0F, 0.0F, 0.0F, 7.0F, 8.0F, 9.0F, 0.0F};
 
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("perm_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}};
         const nt_ui_image_custom_t img = {
@@ -473,8 +465,7 @@ static void test_image_custom_name_bound_reorder_safe(void) {
     }
     nt_ui_end(s_fx.ctx);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
     const float expect_aspect = 96.0F / 32.0F;
@@ -503,15 +494,14 @@ static void test_radial_fill_emit_payload(void) {
     const float fill = 0.25F;
 
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}};
         nt_ui_radial_fill(s_fx.ctx, NULL, start, fill, sweep, &style, &decl);
     }
     nt_ui_end(s_fx.ctx);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
     float out[8] = {0};
@@ -561,15 +551,14 @@ static nt_material_t make_radial_image_material(void) { return make_radial_image
 /* Drive a textured radial_image through the walker against a real atlas region. */
 static void radial_image_walk(nt_atlas_region_ref_t *ref, nt_ui_radial_image_style_t *style, float fixed_w, float fixed_h) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("ri_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(fixed_w), CLAY_SIZING_FIXED(fixed_h)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(fixed_w), CLAY_SIZING_FIXED(fixed_h)}}};
         nt_ui_radial_image(s_fx.ctx, NULL, ref, 0.25F, 1.75F, style, &decl);
     }
     nt_ui_end(s_fx.ctx);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 }
 
 /* (a) region path: a textured radial_image emits via emit_region; the a_radial
@@ -682,15 +671,14 @@ static void test_radial_image_fill_emit(void) {
 
     nt_pointer_t mouse = {0};
     nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("ri_fill_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}};
         nt_ui_radial_image_fill(s_fx.ctx, NULL, &ref, start, fill, sweep, &style, &decl);
     }
     nt_ui_end(s_fx.ctx);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
     float out[4] = {0};
@@ -704,15 +692,14 @@ static void test_radial_image_fill_emit(void) {
 static void radial_image_walk_under_opacity(nt_atlas_region_ref_t *ref, nt_ui_radial_image_style_t *style, float opacity) {
     nt_ui_transform_t identity = nt_ui_transform_defaults();
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("ri_op_root"), .userData = (void *)NT_UI_DATA_XFORM(0U, &identity, opacity), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}};
         nt_ui_radial_image(s_fx.ctx, NULL, ref, 0.25F, 1.75F, style, &decl);
     }
     nt_ui_end(s_fx.ctx);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 }
 
 /* (f) REGRESSION: parent opacity must NOT corrupt radial_image's a_tint.w (the TINT reveal strength,

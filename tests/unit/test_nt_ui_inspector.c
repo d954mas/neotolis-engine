@@ -9,8 +9,11 @@
 
 #include "clay.h"
 #include "graphics/nt_gfx.h"
+#include "graphics/nt_gfx_frame.h"
 #include "input/nt_input.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/nt_gfx_fake.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_fx_frame.h"
 #include "test_helpers/ui_test_arena.h"
 #include "test_helpers/ui_walker_fixture.h"
@@ -63,7 +66,7 @@ void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }
 /* ---- Test 1: register + lookup roundtrip on a single id ---- */
 static void test_registry_register_lookup(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     /* Empty by default. */
     TEST_ASSERT_NULL(nt_ui_widget_lookup(s_fx.ctx, nt_ui_id("foo")));
     /* Register one. */
@@ -77,13 +80,13 @@ static void test_registry_register_lookup(void) {
 /* ---- Test 2: registry resets each nt_ui_begin (no stale tags) ---- */
 static void test_registry_resets_each_begin(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     nt_ui_widget_register(s_fx.ctx, nt_ui_id("foo"), &NT_UI_BUTTON_DEF, NULL, true);
     TEST_ASSERT_EQUAL_PTR(&NT_UI_BUTTON_DEF, nt_ui_widget_lookup(s_fx.ctx, nt_ui_id("foo")));
     nt_ui_end(s_fx.ctx);
 
     /* Next begin -- registry must be empty again. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     TEST_ASSERT_NULL(nt_ui_widget_lookup(s_fx.ctx, nt_ui_id("foo")));
     nt_ui_end(s_fx.ctx);
 }
@@ -91,7 +94,7 @@ static void test_registry_resets_each_begin(void) {
 /* ---- Test 3: linear probing resolves bucket collisions correctly ---- */
 static void test_registry_collision_linear_probe(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     /* Synthesize two ids landing in the same bucket: id_b = id_a + cap → same id & mask. */
     const uint32_t base_id = nt_ui_id("collide_a");
     const uint32_t collide_id = base_id + s_fx.ctx->widget_registry_cap;
@@ -106,7 +109,7 @@ static void test_registry_collision_linear_probe(void) {
 /* ---- Test 4: id=0 (sentinel) is silently dropped on register + lookup ---- */
 static void test_registry_id_zero_dropped(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     nt_ui_widget_register(s_fx.ctx, 0U, &NT_UI_BUTTON_DEF, NULL, true); /* must not assert */
     TEST_ASSERT_NULL(nt_ui_widget_lookup(s_fx.ctx, 0U));
     nt_ui_end(s_fx.ctx);
@@ -121,7 +124,7 @@ static const nt_ui_widget_def_t TEST_GAME_INV_SLOT_DEF = {
 };
 static void test_registry_engine_and_game_defs_coexist(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     nt_ui_widget_register(s_fx.ctx, nt_ui_id("a_btn"), &NT_UI_BUTTON_DEF, NULL, true);
     nt_ui_widget_register(s_fx.ctx, nt_ui_id("a_slot"), &TEST_GAME_INV_SLOT_DEF, NULL, true);
 
@@ -144,7 +147,7 @@ static void test_registry_engine_and_game_defs_coexist(void) {
  * Catches the cryptic Clay "element already declared" class at the registration site instead. */
 static void test_registry_duplicate_id_traps(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     nt_ui_widget_register(s_fx.ctx, nt_ui_id("dupe"), &NT_UI_BUTTON_DEF, NULL, true);
     /* Second register of the SAME id this frame must fire NT_ASSERT. */
     NT_TEST_EXPECT_ASSERT(nt_ui_widget_register(s_fx.ctx, nt_ui_id("dupe"), &NT_UI_IMAGE_DEF, NULL, true));
@@ -154,7 +157,7 @@ static void test_registry_duplicate_id_traps(void) {
 /* ---- Test 5: nt_ui_button declaration auto-tags BUTTON ---- */
 static void test_button_widget_auto_tagged(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
@@ -168,7 +171,7 @@ static void test_button_widget_auto_tagged(void) {
 /* ---- Test 6: nt_ui_panel declaration auto-tags PANEL (id == Clay-assigned) ---- */
 static void test_panel_widget_tagged(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     /* Panel/image use Clay's auto-assigned id (no explicit id arg in API),
      * so we can't easily look it up by name. Verify by counting tags: at least
      * one PANEL-def entry must exist in the registry after declaration. */
@@ -190,7 +193,7 @@ static void test_panel_widget_tagged(void) {
 /* ---- Test 7: nt_ui_image declaration auto-tags IMAGE ---- */
 static void test_image_widget_tagged(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL); }
     uint32_t image_count = 0U;
     for (uint32_t i = 0; i < s_fx.ctx->widget_registry_cap; ++i) {
@@ -207,7 +210,7 @@ static void test_image_widget_tagged(void) {
  * text row, not on the button/panel that opened it. */
 static void test_label_widget_tagged_on_text_leaf(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { nt_ui_label(s_fx.ctx, NULL, "hello", &s_label_style); }
     /* Scan the registry for a slot pointing at NT_UI_LABEL_DEF. */
     uint32_t label_count = 0U;
@@ -224,7 +227,7 @@ static void test_label_widget_tagged_on_text_leaf(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_label_does_not_clobber_parent_widget(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     /* Panel parent + label child -- common pattern from the demo. */
     CLAY({.id = CLAY_ID("root")}) {
         nt_ui_panel_begin(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
@@ -256,7 +259,7 @@ static void test_inspector_toggle_persists(void) {
     TEST_ASSERT_TRUE(nt_ui_inspector_is_active(s_fx.ctx));
 
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     nt_ui_end(s_fx.ctx);
 
     /* Toggle survives the frame boundary (it's a user preference, not a per-frame). */
@@ -269,7 +272,7 @@ static void test_inspector_toggle_persists(void) {
 static void test_inspector_inactive_emit_noop(void) {
     TEST_ASSERT_FALSE(nt_ui_inspector_is_active(s_fx.ctx));
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {}
     /* Capture the layout element count BEFORE end (after user emits). */
     const int32_t before = nt_ui_internal_get_layout_element_count(s_fx.ctx);
@@ -285,7 +288,7 @@ static void test_inspector_inactive_emit_noop(void) {
 static void test_inspector_active_grows_element_count(void) {
     nt_ui_inspector_set_active(s_fx.ctx, true);
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {}
     const int32_t before = nt_ui_internal_get_layout_element_count(s_fx.ctx);
     nt_ui_end(s_fx.ctx);
@@ -301,7 +304,7 @@ static void test_inspector_active_grows_element_count(void) {
 static void test_inspector_many_widgets_safe(void) {
     nt_ui_inspector_set_active(s_fx.ctx, true);
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         for (int i = 0; i < 20; ++i) {
             char name[16];
@@ -313,22 +316,20 @@ static void test_inspector_many_widgets_safe(void) {
     }
     nt_ui_end(s_fx.ctx); /* emit_layout runs internally, must not crash */
     /* Post-walk overlay with no element focused -> early-out, must not crash. */
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_inspector_overlay_draw(s_fx.ctx, &target, NT_FONT_INVALID, 0.0F);
+    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
 }
 
 /* ---- Test 12: overlay_draw is a no-op when no highlight id is set ---- */
 static void test_overlay_noop_without_highlight(void) {
     nt_ui_inspector_set_active(s_fx.ctx, true);
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {}
     /* No widget hovered, no sidebar row clicked -> highlight stays 0 after end. */
     nt_ui_end(s_fx.ctx);
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
     /* Must not crash; must not draw. We can only verify no-crash here (the
      * draw is an emit; visual verification is in the demo). */
-    nt_ui_inspector_overlay_draw(s_fx.ctx, &target, NT_FONT_INVALID, 0.0F);
+    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
 }
 
 /* ---- Test 13: inspector sidebar consumes pointer ----
@@ -350,7 +351,7 @@ static void test_inspector_intercepts_pointer_over_sidebar(void) {
     const float btn_cx = btn_x + (btn_w * 0.5F);
     const float btn_cy = btn_y + (btn_h * 0.5F);
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("hidden_btn"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}}}) {
         (void)nt_ui_step(s_fx.ctx, nt_ui_id("hidden_btn"), NULL); /* a record, so frame 2 resolves it hot */
     }
@@ -364,7 +365,7 @@ static void test_inspector_intercepts_pointer_over_sidebar(void) {
     f2.active = true;
     f2.buttons[NT_BUTTON_LEFT].is_down = true;
     f2.buttons[NT_BUTTON_LEFT].is_pressed = true;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     CLAY({.id = CLAY_ID("hidden_btn"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}}}) {
     }
 
@@ -400,7 +401,7 @@ static void test_inspector_intercepts_pointer_over_sidebar(void) {
 /* A capture is a gesture's, not the pointer's position: a press that started on a game widget keeps it
  * while the drag crosses the sidebar, without hover, and its release there reports released_now, no click. */
 static void sidebar_drag_frame(nt_pointer_t p, nt_ui_interaction_t *out) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &p, .pointer_count = 1));
     CLAY({.id = CLAY_ID("drag_src"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 100.0F, .y = 200.0F}}, .layout = {.sizing = {CLAY_SIZING_FIXED(160), CLAY_SIZING_FIXED(48)}}}) {
         *out = nt_ui_step(s_fx.ctx, nt_ui_id("drag_src"), NULL);
     }
@@ -442,7 +443,7 @@ static void test_inspector_pointer_outside_sidebar_normal(void) {
     /* Frame 1: declare bbox + step so the button registers (front-most arbitration reads the
      * prev-frame interactive registry; a widget reacts only once registered). */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY(
         {.id = CLAY_ID("visible_btn"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}}}) {
         (void)nt_ui_step(s_fx.ctx, nt_ui_id("visible_btn"), NULL);
@@ -456,7 +457,7 @@ static void test_inspector_pointer_outside_sidebar_normal(void) {
     f2.active = true;
     f2.buttons[NT_BUTTON_LEFT].is_down = true;
     f2.buttons[NT_BUTTON_LEFT].is_pressed = true;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     CLAY(
         {.id = CLAY_ID("visible_btn"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}}}) {
     }
@@ -482,7 +483,7 @@ static void test_inspector_walker_enumerates_user_tree(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
 
     /* Baseline: empty user root -> inspector wraps {RC + user_root} = 2 walker rows. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root_empty")}) {}
     const int32_t before_empty = nt_ui_internal_get_layout_element_count(s_fx.ctx);
     nt_ui_end(s_fx.ctx);
@@ -490,7 +491,7 @@ static void test_inspector_walker_enumerates_user_tree(void) {
     const int32_t empty_inspector_grew = empty_after - before_empty;
 
     /* User tree with 5 children -> walker must visit RC + root + 5 children = 7 rows. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root_full")}) {
         CLAY({.id = CLAY_ID("child1"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
         CLAY({.id = CLAY_ID("child2"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
@@ -514,7 +515,7 @@ static void test_inspector_walker_enumerates_user_tree(void) {
  * the touch-target distinct from the visual bbox. */
 static void test_widget_register_padded_roundtrip(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     const int16_t pad[4] = {12, 14, 16, 18};
     nt_ui_widget_register(s_fx.ctx, nt_ui_id("btn_padded"), &NT_UI_BUTTON_DEF, pad, true);
     /* Def still resolves through lookup. */
@@ -533,7 +534,7 @@ static void test_widget_register_padded_roundtrip(void) {
  * hit zone in the inspector overlay. */
 static void test_widget_unpadded_no_hit_padding(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     nt_ui_widget_register(s_fx.ctx, nt_ui_id("img"), &NT_UI_IMAGE_DEF, NULL, true);
     int16_t out[4] = {99, 99, 99, 99};
     TEST_ASSERT_FALSE(nt_ui_widget_get_hit_padding(s_fx.ctx, nt_ui_id("img"), out));
@@ -549,7 +550,7 @@ static void test_widget_unpadded_no_hit_padding(void) {
  * see the padding via the widget_registry. */
 static void test_button_auto_records_hit_padding(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     nt_ui_button_style_t padded_style = s_btn_style;
     padded_style.hit_padding_lrtb[0] = 8;
     padded_style.hit_padding_lrtb[1] = 8;
@@ -577,7 +578,7 @@ static void test_inspector_filter_skips_anonymous(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
 
     /* Named-only tree: 3 children all with CLAY_ID. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root_named")}) {
         CLAY({.id = CLAY_ID("a"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
         CLAY({.id = CLAY_ID("b"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
@@ -589,7 +590,7 @@ static void test_inspector_filter_skips_anonymous(void) {
     const int32_t named_growth = named_after - before_named;
 
     /* Same 3 named leaves wrapped in anonymous containers. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root_anon")}) {
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}}) {
             CLAY({.id = CLAY_ID("a"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
@@ -618,7 +619,7 @@ static void test_inspector_filter_keeps_text_leaves(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
 
     /* Baseline: container, no text leaf. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root_no_text")}) {
         CLAY({.id = CLAY_ID("box1"), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) {}
     }
@@ -628,7 +629,7 @@ static void test_inspector_filter_keeps_text_leaves(void) {
     const int32_t a_growth = after_a - before_a;
 
     /* Same container plus a CLAY_TEXT leaf (no id, only TEXT config). */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root_with_text")}) {
         CLAY({.id = CLAY_ID("box2"), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) { nt_ui_label(s_fx.ctx, NULL, "hello", &s_label_style); }
     }
@@ -656,7 +657,7 @@ static void test_inspector_text_with_siblings_no_union_misread(void) {
     int32_t sib_after_text = 0;
 
     for (int32_t frame = 0; frame < 3; ++frame) {
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+        nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
         CLAY({.id = CLAY_ID("tws_root")}) {
             /* Depth 1: text leaf, then a sibling box AFTER it. */
             nt_ui_label(s_fx.ctx, NULL, "depth1", &s_label_style);
@@ -710,7 +711,7 @@ static void test_inspector_text_with_siblings_no_union_misread(void) {
 static void test_inspector_emits_hex_for_unnamed_widget(void) {
     nt_ui_inspector_set_active(s_fx.ctx, true);
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root_unnamed_panel")}) {
         nt_ui_panel_begin(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
         nt_ui_panel_end(s_fx.ctx);
@@ -767,7 +768,7 @@ static void test_inspector_collapse_hides_children(void) {
     nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
 
     /* Walk 1: full tree (parent + 4 children). */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("collapse_parent")}) {
         CLAY({.id = CLAY_ID("collapse_c1"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
         CLAY({.id = CLAY_ID("collapse_c2"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
@@ -787,7 +788,7 @@ static void test_inspector_collapse_hides_children(void) {
     s_fx.ctx->inspector_collapsed_ids[0] = parent_eid.id;
     s_fx.ctx->inspector_collapsed_count = 1U;
 
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("collapse_parent")}) {
         CLAY({.id = CLAY_ID("collapse_c1"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
         CLAY({.id = CLAY_ID("collapse_c2"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
@@ -803,7 +804,7 @@ static void test_inspector_collapse_hides_children(void) {
 
     /* Walk 3: clear the set -> full tree restored. */
     s_fx.ctx->inspector_collapsed_count = 0U;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("collapse_parent")}) {
         CLAY({.id = CLAY_ID("collapse_c1"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
         CLAY({.id = CLAY_ID("collapse_c2"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
@@ -823,7 +824,7 @@ static void test_inspector_collapse_hides_children(void) {
 static void test_inspector_root_emitted_on_debug_layer(void) {
     nt_ui_inspector_set_active(s_fx.ctx, true);
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {}
     nt_ui_end(s_fx.ctx);
 
@@ -879,7 +880,7 @@ static void test_inspector_click_text_content_row_selects_leaf(void) {
 
     /* Frame 1: prime released state + capture the text-leaf's id. */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     uint32_t text_leaf_id = 0U;
     CLAY({.id = CLAY_ID("root_label")}) {
         nt_ui_label(s_fx.ctx, NULL, "hello", &s_label_style);
@@ -899,7 +900,7 @@ static void test_inspector_click_text_content_row_selects_leaf(void) {
     f2.active = true;
     f2.buttons[NT_BUTTON_LEFT].is_down = true;
     f2.buttons[NT_BUTTON_LEFT].is_pressed = true;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root_label")}) { nt_ui_label(s_fx.ctx, NULL, "hello", &s_label_style); }
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(text_leaf_id, s_fx.ctx->inspector_selected_id);
@@ -907,7 +908,7 @@ static void test_inspector_click_text_content_row_selects_leaf(void) {
     /* Reset selected_id, prime released state again for the next press-this-frame. */
     s_fx.ctx->inspector_selected_id = 0U;
     nt_pointer_t f3_released = ui_fx_pointer(600.0F, 95.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f3_released, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .pointers = &f3_released, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("root_label")}) { nt_ui_label(s_fx.ctx, NULL, "hello", &s_label_style); }
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(0U, s_fx.ctx->inspector_selected_id);
@@ -919,7 +920,7 @@ static void test_inspector_click_text_content_row_selects_leaf(void) {
     f4.active = true;
     f4.buttons[NT_BUTTON_LEFT].is_down = true;
     f4.buttons[NT_BUTTON_LEFT].is_pressed = true;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f4, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f4, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root_label")}) { nt_ui_label(s_fx.ctx, NULL, "hello", &s_label_style); }
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(text_leaf_id, s_fx.ctx->inspector_selected_id);
@@ -941,7 +942,7 @@ static void test_overlay_fallback_chain_with_padded_button(void) {
     /* Frame 1: emit button + set selected_id directly. Pointer is offscreen
      * (-100,-100) so viewport-hover propagation doesn't fire. */
     nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("padded_btn"), &padded_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
@@ -960,7 +961,7 @@ static void test_overlay_fallback_chain_with_padded_button(void) {
 
     /* Frame 2: same tree, no hover — fallback must copy selected_id into
      * highlight_id. highlight_id resets each begin so read AFTER nt_ui_end. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("padded_btn"), &padded_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
@@ -982,8 +983,7 @@ static void test_overlay_fallback_chain_with_padded_button(void) {
     TEST_ASSERT_EQUAL_INT16(16, pad2[3]);
 
     /* Stub target — overlay_draw must reach the padded-zone path without crashing. */
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_inspector_overlay_draw(s_fx.ctx, &target, NT_FONT_INVALID, 0.0F);
+    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
 }
 
 /* ---- Test 15n: overlay_draw handles a SELECTED widget with zero padding ----
@@ -998,7 +998,7 @@ static void test_overlay_skips_padded_zone_for_zero_padding(void) {
     zero_pad_style.hit_padding_lrtb[3] = 0;
 
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("nopad_btn"), &zero_pad_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "X", &s_label_style);
@@ -1018,8 +1018,7 @@ static void test_overlay_skips_padded_zone_for_zero_padding(void) {
     /* Highlight propagates via the fallback. */
     TEST_ASSERT_EQUAL_UINT32(nt_ui_id("nopad_btn"), s_fx.ctx->inspector_highlight_id);
     /* overlay_draw must not crash when the padded branch is skipped. */
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_inspector_overlay_draw(s_fx.ctx, &target, NT_FONT_INVALID, 0.0F);
+    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
 }
 
 /* ---- Test 15o: inspector reads layer from CLAY_TEXT userData ----
@@ -1027,7 +1026,7 @@ static void test_overlay_skips_padded_zone_for_zero_padding(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_inspector_reads_layer_from_text_config_userdata(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     uint32_t leaf_id = 0U;
     const nt_ui_element_data_t *data_with_layer = NT_UI_DATA_LAYER((nt_ui_layer_t)5);
     CLAY({.id = CLAY_ID("root_text_layer")}) {
@@ -1046,7 +1045,7 @@ static void test_inspector_reads_layer_from_text_config_userdata(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_inspector_reads_layer_from_shared_config_userdata(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     const nt_ui_element_data_t *data_with_layer = NT_UI_DATA_LAYER((nt_ui_layer_t)3);
     CLAY({.id = CLAY_ID("root_shared_layer")}) {
         nt_ui_image(s_fx.ctx, data_with_layer, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
@@ -1080,7 +1079,7 @@ static void test_overlay_projects_through_accum_for_transformed_id(void) {
     /* Frame 1: declare with the transform so tree_baked carries it. nt_ui_step
      * in frame 2 reads PREV-frame tree_baked → must include the rotation already. */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("xform_btn"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}},
@@ -1088,7 +1087,7 @@ static void test_overlay_projects_through_accum_for_transformed_id(void) {
     nt_ui_end(s_fx.ctx);
 
     nt_pointer_t f2 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     CLAY({.id = CLAY_ID("xform_btn"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}},
@@ -1104,7 +1103,7 @@ static void test_overlay_projects_through_accum_for_transformed_id(void) {
     /* Project top-left through accum + Y-flip; must differ from axis-aligned. */
     float proj_x = 0.0F;
     float proj_y = 0.0F;
-    nt_ui_internal_project_layout_to_world(z->m, 0.0F, screen_h, z->visual_l, z->visual_t, &proj_x, &proj_y);
+    nt_ui_internal_project_layout_to_world(z->m, screen_h, z->visual_l, z->visual_t, &proj_x, &proj_y);
     const float flat_x = z->visual_l;
     const float flat_y = screen_h - z->visual_t;
     const float dx = fabsf(proj_x - flat_x);
@@ -1116,8 +1115,7 @@ static void test_overlay_projects_through_accum_for_transformed_id(void) {
     nt_ui_end(s_fx.ctx);
 
     /* overlay_draw must run without crashing. */
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, screen_w, screen_h}};
-    nt_ui_inspector_overlay_draw(s_fx.ctx, &target, NT_FONT_INVALID, 0.0F);
+    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
 }
 
 /* ---- Test 15r: overlay falls back to axis-aligned when no zone recorded ---- */
@@ -1127,13 +1125,13 @@ static void test_overlay_falls_back_to_axis_aligned_when_no_zone(void) {
 
     /* Frame 1: declare a plain Clay container (no widget tag, no interaction). */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("plain_box"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 100.0F, .y = 100.0F}}, .layout = {.sizing = {CLAY_SIZING_FIXED(60), CLAY_SIZING_FIXED(60)}}}) {}
     nt_ui_end(s_fx.ctx);
 
     /* Frame 2: declare again so bbox is stable; do NOT query interaction. */
     nt_pointer_t f2 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &f2, .pointer_count = 1));
     CLAY({.id = CLAY_ID("plain_box"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 100.0F, .y = 100.0F}}, .layout = {.sizing = {CLAY_SIZING_FIXED(60), CLAY_SIZING_FIXED(60)}}}) {}
     s_fx.ctx->inspector_selected_id = nt_ui_id("plain_box");
     nt_ui_end(s_fx.ctx);
@@ -1146,8 +1144,7 @@ static void test_overlay_falls_back_to_axis_aligned_when_no_zone(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_ui_id("plain_box"), s_fx.ctx->inspector_highlight_id);
 
     /* overlay_draw must take the axis-aligned fallback path; no crash. */
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_inspector_overlay_draw(s_fx.ctx, &target, NT_FONT_INVALID, 0.0F);
+    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
 }
 
 /* ---- Test 15s: viewport hover propagates inspector_highlight_id ----
@@ -1168,7 +1165,7 @@ static void test_inspector_highlight_from_viewport_hover(void) {
 
     /* Frame 1: declare widget; pointer (0,0). */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("hover_target"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}}}) {}
@@ -1176,7 +1173,7 @@ static void test_inspector_highlight_from_viewport_hover(void) {
 
     /* Frame 2: pointer at widget center; SetPointerState fills pointerOverIds. */
     nt_pointer_t f2 = ui_fx_pointer(btn_cx, btn_cy, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     /* Sanity: pointer is NOT inside the sidebar footprint. */
     TEST_ASSERT_FALSE(nt_ui_inspector_pointer_consumed(s_fx.ctx));
     CLAY({.id = CLAY_ID("hover_target"),
@@ -1191,7 +1188,7 @@ static void test_inspector_highlight_from_viewport_hover(void) {
 /* The viewport pick follows the stacking order like the pointer: a child over its parent, even when
  * the parent is stepped after the child. */
 static void pick_parent_child_frame(const nt_pointer_t *p) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = p, .pointer_count = 1));
     CLAY({.id = CLAY_ID("pick_parent"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 100.0F, .y = 100.0F}}, .layout = {.sizing = {CLAY_SIZING_FIXED(120), CLAY_SIZING_FIXED(120)}}}) {
         CLAY({.id = CLAY_ID("pick_child"), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) { (void)nt_ui_step(s_fx.ctx, CLAY_ID("pick_child").id, NULL); }
         (void)nt_ui_step(s_fx.ctx, CLAY_ID("pick_parent").id, NULL);
@@ -1225,7 +1222,7 @@ static void test_inspector_highlight_ignores_panel_hover(void) {
     const float btn_cx = btn_x + (btn_w * 0.5F);
     const float btn_cy = btn_y + (btn_h * 0.5F);
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("in_panel_widget"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}}}) {}
@@ -1233,7 +1230,7 @@ static void test_inspector_highlight_ignores_panel_hover(void) {
 
     /* Frame 2: pointer in sidebar; pointer_consumed gates the propagation off. */
     nt_pointer_t f2 = ui_fx_pointer(btn_cx, btn_cy, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     /* Sanity: pointer IS inside the sidebar footprint. */
     TEST_ASSERT_TRUE(nt_ui_inspector_pointer_consumed(s_fx.ctx));
     CLAY({.id = CLAY_ID("in_panel_widget"),
@@ -1254,13 +1251,13 @@ static void test_inspector_highlight_zero_when_no_pointer_over(void) {
 
     /* Frame 1: declare nothing extra (empty root). */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("empty_root")}) {}
     nt_ui_end(s_fx.ctx);
 
     /* Pointer at empty area; require no inspector-owned id leaks into highlight. */
     nt_pointer_t f2 = ui_fx_pointer(50.0F, 50.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     TEST_ASSERT_FALSE(nt_ui_inspector_pointer_consumed(s_fx.ctx));
     CLAY({.id = CLAY_ID("empty_root")}) {}
     nt_ui_end(s_fx.ctx);
@@ -1290,7 +1287,7 @@ static void test_inspector_viewport_hover_prefers_widget_over_child(void) {
 
     /* Frame 1: registered widget wrapping anonymous CLAY child filling the parent. */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("widget_floater"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = panel_x, .y = panel_y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(panel_w), CLAY_SIZING_FIXED(panel_h)}}}) {
@@ -1302,7 +1299,7 @@ static void test_inspector_viewport_hover_prefers_widget_over_child(void) {
 
     /* Frame 2: hover center; the registered widget must win over the anonymous child. */
     nt_pointer_t f2 = ui_fx_pointer(child_cx, child_cy, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     TEST_ASSERT_FALSE(nt_ui_inspector_pointer_consumed(s_fx.ctx));
     CLAY({.id = CLAY_ID("widget_floater"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = panel_x, .y = panel_y}},
@@ -1327,7 +1324,7 @@ static void test_inspector_inner_emits_carry_debug_layer(void) {
 
     /* Pre-select so the info pane emits too. */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("inspect_root")}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("inspect_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
@@ -1339,7 +1336,7 @@ static void test_inspector_inner_emits_carry_debug_layer(void) {
 
     /* Second frame: stable bbox, info pane renders, full emit surface. */
     nt_pointer_t f2 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     CLAY({.id = CLAY_ID("inspect_root")}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("inspect_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
@@ -1384,8 +1381,7 @@ static void test_inspector_inner_emits_carry_debug_layer(void) {
     /* No layer-0 leaks among inner inspector commands. */
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(0U, leaked_layer0_count, "inspector inner emit fell back to layer 0 (userData NULL)");
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, screen_w, screen_h}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     (void)nt_ui_test_last_walk_unlayered_count(s_fx.ctx);
 }
 
@@ -1401,7 +1397,7 @@ static void test_inspector_alternations_capped_after_strategy_a(void) {
 
     /* Frame 1: declare so prev-frame bbox exists. */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("perf_root"), .layout = {.padding = CLAY_PADDING_ALL(20)}, .backgroundColor = {30, 30, 30, 255}}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("perf_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
@@ -1413,7 +1409,7 @@ static void test_inspector_alternations_capped_after_strategy_a(void) {
 
     /* Frame 2: full inspector emit -- tree rows + info pane. */
     nt_pointer_t f2 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     CLAY({.id = CLAY_ID("perf_root"), .layout = {.padding = CLAY_PADDING_ALL(20)}, .backgroundColor = {30, 30, 30, 255}}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("perf_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
@@ -1481,7 +1477,7 @@ static void test_inspector_tree_pane_clip_emits_static_bg(void) {
 
     /* Two frames so the clip element's bbox is solved. */
     for (int rep = 0; rep < 2; ++rep) {
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &mouse, .pointer_count = 1});
+        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
         CLAY({.id = CLAY_ID("clipbg_root")}) {
             CLAY({.id = CLAY_ID("clipbg_a"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10)}}}) {}
         }
@@ -1530,7 +1526,7 @@ static void test_inspector_alternations_bulk_scene_after_strategy_a(void) {
 
     /* Frame 1: declare 20 buttons; frame 2 has settled bboxes. */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("bulk_root"), .layout = {.padding = CLAY_PADDING_ALL(20), .childGap = 8}, .backgroundColor = {30, 30, 30, 255}}) {
         for (int i = 0; i < 20; ++i) {
             char name[24];
@@ -1545,7 +1541,7 @@ static void test_inspector_alternations_bulk_scene_after_strategy_a(void) {
 
     /* Frame 2: full surface. */
     nt_pointer_t f2 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     CLAY({.id = CLAY_ID("bulk_root"), .layout = {.padding = CLAY_PADDING_ALL(20), .childGap = 8}, .backgroundColor = {30, 30, 30, 255}}) {
         for (int i = 0; i < 20; ++i) {
             char name[24];
@@ -1606,7 +1602,8 @@ static void test_inspector_alternations_bulk_scene_after_strategy_a(void) {
 static void emit_scroll_pane_frame(float screen_w, float screen_h, float ptr_x, float wheel_dy) {
     nt_pointer_t p = ui_fx_pointer(ptr_x, 100.0F, false, false, false);
     p.wheel_dy = wheel_dy;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("scroll_pane_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}}) {
         /* Resolve offset BEFORE opening the clip element (the scroll_begin pattern: the
          * prev-frame Clay_GetScrollContainerData read must precede this frame's reconfigure). */
@@ -1658,7 +1655,7 @@ static void test_inspector_layer_split_collapses_dispatch(void) {
 
     /* Frame 1: declare so prev-frame bbox exists for the info pane. */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("split_root"), .layout = {.padding = CLAY_PADDING_ALL(20)}, .backgroundColor = {30, 30, 30, 255}}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("split_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
@@ -1670,7 +1667,7 @@ static void test_inspector_layer_split_collapses_dispatch(void) {
 
     /* Frame 2: full surface. */
     nt_pointer_t f2 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     CLAY({.id = CLAY_ID("split_root"), .layout = {.padding = CLAY_PADDING_ALL(20)}, .backgroundColor = {30, 30, 30, 255}}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("split_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
@@ -1827,7 +1824,7 @@ static void test_inspector_hover_transformed_widget(void) {
 
     /* Frame 1: declare under transform; bbox cached + accum recorded. */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     nt_ui_transform_t baked = nt_ui_transform_defaults();
     baked.rotation_z = 25.0F * 0.017453292F;
     /* Attach userData directly to xf_btn — floating children inherit transform
@@ -1855,7 +1852,7 @@ static void test_inspector_hover_transformed_widget(void) {
     TEST_ASSERT_TRUE(ry > btn_y + btn_h);
 
     nt_pointer_t f2 = ui_fx_pointer(rx, ry, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     TEST_ASSERT_FALSE(nt_ui_inspector_pointer_consumed(s_fx.ctx));
     CLAY({.id = CLAY_ID("xf_btn"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}},
@@ -1869,7 +1866,19 @@ static void test_inspector_hover_transformed_widget(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_ui_id("xf_btn"), s_fx.ctx->inspector_highlight_id);
 }
 
-/* ---- Test 15z: GPU scissor pinned to GAME area; restored to disabled on exit ---- */
+/* The overlay's scissor calls as the backend got them, GL bottom-left in the fixture's 800x600 pass: the game
+ * area, then the whole viewport back. */
+static void overlay_draw_scissors(int game[4], int restored[4]) {
+    nt_gfx_frame_execute(); /* the earlier calls of the frame reach the backend first */
+    const uint32_t first = nt_gfx_fake_scissor_count();
+    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
+    nt_gfx_frame_execute();
+    TEST_ASSERT_EQUAL_UINT32(first + 2U, nt_gfx_fake_scissor_count());
+    memcpy(game, nt_gfx_fake_scissor_at(first), 4 * sizeof(int));
+    memcpy(restored, nt_gfx_fake_scissor_at(first + 1U), 4 * sizeof(int));
+}
+
+/* ---- Test 15z: GPU scissor pinned to GAME area; back to the whole viewport on exit ---- */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_inspector_overlay_scissor_clips_highlight_outside_panel(void) {
     nt_ui_inspector_set_active(s_fx.ctx, true);
@@ -1885,7 +1894,7 @@ static void test_inspector_overlay_scissor_clips_highlight_outside_panel(void) {
 
     /* Frame 1: declare so Clay records the bbox. */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("scissor_target"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}}}) {}
@@ -1894,35 +1903,40 @@ static void test_inspector_overlay_scissor_clips_highlight_outside_panel(void) {
 
     /* Frame 2: stable bbox; selected_id propagates to highlight_id. */
     nt_pointer_t f2 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     CLAY({.id = CLAY_ID("scissor_target"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}}}) {}
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(nt_ui_id("scissor_target"), s_fx.ctx->inspector_highlight_id);
 
-    /* Pre-flight sentinel so we can attribute scissor changes to the overlay. */
+    /* Pre-flight sentinel so the overlay's game-area rect is a change. */
     nt_gfx_set_scissor(0, 0, 0, 0);
-    nt_gfx_set_scissor_enabled(false);
-    int pre_rect[4] = {0};
-    nt_gfx_test_scissor_rect(pre_rect);
-    TEST_ASSERT_EQUAL_INT(0, pre_rect[2]);
-    TEST_ASSERT_EQUAL_INT(0, pre_rect[3]);
 
-    /* DIRECT target path: fb_size = 0 → simple scissor branch (no scale/offset). */
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, screen_w, screen_h}};
-    nt_ui_inspector_overlay_draw(s_fx.ctx, &target, NT_FONT_INVALID, 0.0F);
-
-    /* Scissor = GAME area: [0, 0, 400, 600] (GL Y-bottom convention). */
+    /* Scissor = GAME area: [0, 0, 400, 600]; then the whole 800x600 viewport. */
     int rect[4] = {0};
-    nt_gfx_test_scissor_rect(rect);
+    int restored[4] = {0};
+    overlay_draw_scissors(rect, restored);
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, rect[0], "scissor x must be game-area left");
-    TEST_ASSERT_EQUAL_INT_MESSAGE(0, rect[1], "scissor y must be game-area bottom (GL Y-flip of viewport y)");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, rect[1], "scissor y must be the viewport top");
     TEST_ASSERT_EQUAL_INT_MESSAGE(400, rect[2], "scissor width must equal panel_left_x = screen_w - NT_UI_INSPECTOR_PANEL_WIDTH");
     TEST_ASSERT_EQUAL_INT_MESSAGE(600, rect[3], "scissor height must equal viewport height");
+    const int whole[4] = {0, 0, 800, 600};
+    TEST_ASSERT_EQUAL_INT_ARRAY(whole, restored, 4);
 
-    /* Overlay must disable scissor on exit (walker-exit invariant). */
-    TEST_ASSERT_FALSE_MESSAGE(nt_gfx_test_scissor_enabled(), "overlay must restore scissor to DISABLED on exit");
+    /* In a 640x480 sub-rect at (100, 80) the game area maps at 0.8: the overlay sets that viewport and clips inside it. */
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){100, 80, 640, 480};
+    overlay_draw_scissors(rect, restored);
+    int vp[4] = {0};
+    nt_gfx_test_viewport_rect(vp);
+    TEST_ASSERT_EQUAL_INT(100, vp[0]);
+    TEST_ASSERT_EQUAL_INT(80, vp[1]);
+    TEST_ASSERT_EQUAL_INT(640, vp[2]);
+    TEST_ASSERT_EQUAL_INT(480, vp[3]);
+    const int game_sub[4] = {100, 600 - 80 - 480, 320, 480};
+    const int whole_sub[4] = {100, 600 - 80 - 480, 640, 480};
+    TEST_ASSERT_EQUAL_INT_ARRAY(game_sub, rect, 4);
+    TEST_ASSERT_EQUAL_INT_ARRAY(whole_sub, restored, 4);
 }
 
 /* ---- Test 15: inactive inspector never intercepts ----
@@ -1934,7 +1948,7 @@ static void test_inspector_inactive_no_interception(void) {
     const float screen_w = 800.0F;
     const float screen_h = 600.0F;
     nt_pointer_t mouse = ui_fx_pointer(600.0F, 200.0F, false, false, false); /* would be in sidebar if active */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &mouse, .pointer_count = 1));
     /* Even with the pointer "in sidebar coords", pointer_consumed must be false. */
     TEST_ASSERT_FALSE(nt_ui_inspector_pointer_consumed(s_fx.ctx));
     nt_ui_end(s_fx.ctx);
@@ -1965,7 +1979,7 @@ static void test_inspector_metrics_zero_init_uses_defaults(void) {
  * is declared at that width. */
 static bool consumed_frame(float px) {
     nt_pointer_t p = ui_fx_pointer(px, 100.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &p, .pointer_count = 1));
     const bool consumed = nt_ui_inspector_pointer_consumed(s_fx.ctx);
     nt_ui_end(s_fx.ctx);
     return consumed;
@@ -2030,7 +2044,7 @@ static void test_inspector_metrics_set_changes_overlay_scissor(void) {
 
     /* Frame 1: declare so Clay records the bbox. */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f1, .pointer_count = 1));
     CLAY({.id = CLAY_ID("metric_scissor_target"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}}}) {}
@@ -2039,7 +2053,7 @@ static void test_inspector_metrics_set_changes_overlay_scissor(void) {
 
     /* Frame 2: stable bbox; selected_id propagates to highlight_id. */
     nt_pointer_t f2 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &f2, .pointer_count = 1));
     CLAY({.id = CLAY_ID("metric_scissor_target"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = btn_x, .y = btn_y}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(btn_w), CLAY_SIZING_FIXED(btn_h)}}}) {}
@@ -2048,13 +2062,11 @@ static void test_inspector_metrics_set_changes_overlay_scissor(void) {
 
     /* Reset scissor sentinel + draw overlay. */
     nt_gfx_set_scissor(0, 0, 0, 0);
-    nt_gfx_set_scissor_enabled(false);
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, screen_w, screen_h}};
-    nt_ui_inspector_overlay_draw(s_fx.ctx, &target, NT_FONT_INVALID, 0.0F);
+    int rect[4] = {0};
+    int restored[4] = {0};
+    overlay_draw_scissors(rect, restored);
 
     /* Scissor width must equal screen_w - panel_width = 800 - 320 = 480. */
-    int rect[4] = {0};
-    nt_gfx_test_scissor_rect(rect);
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, rect[0], "scissor x (game-area left)");
     TEST_ASSERT_EQUAL_INT_MESSAGE(0, rect[1], "scissor y (GL Y-bottom)");
     TEST_ASSERT_EQUAL_INT_MESSAGE(480, rect[2], "scissor width must equal screen_w - inspector_metrics.panel_width (800 - 320)");
@@ -2093,7 +2105,7 @@ static void test_inspector_over_disabled_widget_and_scroll(void) {
     /* Pointer parked over the disabled checkbox so the viewport-hover scan picks the blocked
      * id and the inspector reads its def for the pill/selected-info pane. */
     nt_pointer_t mouse = ui_fx_pointer(60.0F, 60.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         nt_ui_checkbox(s_fx.ctx, NULL, 0U, nt_ui_id("locked"), "Locked (disabled)", &locked, &cb, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(40)}}},
                        false);
@@ -2110,7 +2122,7 @@ static void test_inspector_over_disabled_widget_and_scroll(void) {
 
     /* Second frame: now the prev-frame interactive registry (incl. the block_pointer
      * entry) is live, exercising resolve_hot + the inspector's viewport-hover pick. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         nt_ui_checkbox(s_fx.ctx, NULL, 0U, nt_ui_id("locked"), "Locked (disabled)", &locked, &cb, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(40)}}},
                        false);
@@ -2122,8 +2134,7 @@ static void test_inspector_over_disabled_widget_and_scroll(void) {
     }
     nt_ui_end(s_fx.ctx);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_inspector_overlay_draw(s_fx.ctx, &target, NT_FONT_INVALID, 0.0F);
+    nt_ui_inspector_overlay_draw(s_fx.ctx, NT_FONT_INVALID, 0.0F);
 }
 
 /* ---- Test 15y: inspector stays within Clay's element budget on a large scene ----
@@ -2140,7 +2151,7 @@ static void test_inspector_budget_capped_on_large_scene(void) {
     const int32_t cap = (int32_t)s_fx.ctx->max_elements; /* Clay layoutElements capacity == max_elements */
     /* 600 named leaves: unguarded, the inspector emit blows ~4x past the 1024 cap and traps. */
     for (int rep = 0; rep < 3; ++rep) {
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+        nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
         CLAY({.id = CLAY_ID("root")}) {
             for (int i = 0; i < 600; ++i) {
                 CLAY({.id = CLAY_IDI("leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(4), CLAY_SIZING_FIXED(4)}}}) {}
@@ -2182,7 +2193,7 @@ static bool inspector_frozen_has_text(const nt_ui_context_t *ctx, const char *ne
 
 static void inspector_emit_leaf_scene(int leaf_count) {
     nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("trunc_root")}) {
         for (int i = 0; i < leaf_count; ++i) {
             CLAY({.id = CLAY_IDI("trunc_leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(4), CLAY_SIZING_FIXED(4)}}}) {}
@@ -2224,7 +2235,7 @@ static void test_inspector_selected_unresolvable_id_no_crash(void) {
 
     /* The selected-info pane runs (selected_id != 0) and resolves the id. Pre-fix it derefs the
      * DEFAULT sentinel's NULL layoutElement -> access violation inside nt_ui_end. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(screen_w, screen_h, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("present_root")}) {
         CLAY({.id = CLAY_ID("present_box"), .layout = {.sizing = {CLAY_SIZING_FIXED(20), CLAY_SIZING_FIXED(20)}}}) {}
     }
@@ -2236,7 +2247,8 @@ static void test_inspector_selected_unresolvable_id_no_crash(void) {
 
 /* Drive the inspector over a fixed truncating scene with a given pointer (wheel-scrollable). */
 static void inspector_marker_scene(float screen_w, float screen_h, const nt_pointer_t *p) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("mk_root")}) {
         for (int i = 0; i < 600; ++i) {
             CLAY({.id = CLAY_IDI("mk_leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(4), CLAY_SIZING_FIXED(4)}}}) {}
@@ -2295,7 +2307,8 @@ static void test_inspector_truncated_pane_scroll_press_safe(void) {
 static void inspector_scene_frame(float screen_w, float screen_h, float ptr_x, float ptr_y, float wheel_dy) {
     nt_pointer_t p = ui_fx_pointer(ptr_x, ptr_y, false, false, false);
     p.wheel_dy = wheel_dy;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
     /* Enough named leaves that the inspector's ~5-6x per-row element multiplier trips its own Clay
      * budget cap — the truncated tree must still top up its content height so the pane overflows. */
     CLAY({.id = CLAY_ID("repro_root")}) {
@@ -2341,7 +2354,8 @@ static void test_inspector_tree_pane_scrolls_on_wheel_integration(void) {
 static const uint32_t REPRO_GAME_SCROLL_ID = 0x1A5C01U;
 static void inspector_over_game_scroll_pointer_frame(float screen_w, float screen_h, const nt_pointer_t *p) {
     const nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("repro2_root")}) {
         /* Full-width game scroll so its bbox spans under the right-attached inspector pane too. */
         nt_ui_scroll_begin(s_fx.ctx, NULL, REPRO_GAME_SCROLL_ID, &style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(screen_w), CLAY_SIZING_FIXED(screen_h)}}});
@@ -2410,7 +2424,8 @@ static void test_inspector_pane_wins_over_game_container(void) {
 /* Same 200x200 pane as emit_scroll_pane_frame but driven by a caller-built pointer so a test can
  * stage a multi-frame press -> drag -> release gesture (left button + position per frame). */
 static void emit_scroll_pane_drag_frame(float screen_w, float screen_h, const nt_pointer_t *p) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("scroll_pane_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}}) {
         const Clay_Vector2 off = nt_ui_internal_scroll_pane_offset(s_fx.ctx, nt_ui_id("scroll_pane_test"));
         CLAY({.id = CLAY_ID("scroll_pane_test"), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .clip = {.vertical = true, .childOffset = off}}) {
@@ -2511,7 +2526,8 @@ static void test_inspector_pane_tap_still_selects_row(void) {
 
     /* Frame 1: build the tree (named leaves -> scrollable rows) so prev-frame bboxes exist. */
     nt_pointer_t f1 = ui_fx_pointer(ptr_x, ptr_y, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .dt = 1.0F / 60.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &f1, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("tap_root")}) {
         for (int i = 0; i < 40; ++i) {
             CLAY({.id = CLAY_IDI("tap_leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(8), CLAY_SIZING_FIXED(8)}}}) {}
@@ -2522,7 +2538,8 @@ static void test_inspector_pane_tap_still_selects_row(void) {
 
     /* Frame 2: a tap (press, no movement -> below threshold) over a tree row must set a selection. */
     nt_pointer_t f2 = ui_fx_pointer(ptr_x, ptr_y, true, true, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .dt = 1.0F / 60.0F, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &f2, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("tap_root")}) {
         for (int i = 0; i < 40; ++i) {
             CLAY({.id = CLAY_IDI("tap_leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(8), CLAY_SIZING_FIXED(8)}}}) {}
@@ -2538,7 +2555,8 @@ static void test_inspector_pane_tap_still_selects_row(void) {
 static const uint32_t DRAG_GAME_SCROLL_ID = 0x2B6D02U;
 static void inspector_drag_over_game_scroll_frame(float screen_w, float screen_h, const nt_pointer_t *p) {
     const nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("dragx_root")}) {
         /* Full-width game scroll whose bbox spans under the right-attached inspector pane. */
         nt_ui_scroll_begin(s_fx.ctx, NULL, DRAG_GAME_SCROLL_ID, &style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(screen_w), CLAY_SIZING_FIXED(screen_h)}}});
@@ -2614,7 +2632,8 @@ static float inspector_frozen_text_y(const nt_ui_context_t *ctx, const char *nee
 static void inspector_named_scroll_frame(float screen_w, float screen_h, float ptr_x, float ptr_y, float wheel_dy) {
     nt_pointer_t p = ui_fx_pointer(ptr_x, ptr_y, false, false, false);
     p.wheel_dy = wheel_dy;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
     /* Static so the id-string pointers outlive the layout solve (Clay stores the pointer, not a copy). */
     static char s_leaf_names[60][24];
     CLAY({.id = CLAY_ID("scrolltext_root")}) {
@@ -2681,7 +2700,8 @@ static void test_inspector_row_click_after_scroll_selects_scrolled_row(void) {
     /* Click at offset 0 -> capture the element selected when the rows are unscrolled. */
     s_fx.ctx->inspector_selected_id = 0U;
     nt_pointer_t click0 = ui_fx_pointer(ptr_x, ptr_y, true, true, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .dt = 1.0F / 60.0F, .pointers = &click0, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &click0, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("scrolltext_root")}) {
         for (int i = 0; i < 60; ++i) {
             CLAY({.id = CLAY_IDI("scrolltext_leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(8), CLAY_SIZING_FIXED(8)}}}) {}
@@ -2703,7 +2723,8 @@ static void test_inspector_row_click_after_scroll_selects_scrolled_row(void) {
      * the cursor) must be selected. On the old pinned architecture the same row id would re-select. */
     s_fx.ctx->inspector_selected_id = 0U;
     nt_pointer_t click1 = ui_fx_pointer(ptr_x, ptr_y, true, true, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = screen_w, .layout_h = screen_h, .dt = 1.0F / 60.0F, .pointers = &click1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){.mapping = {screen_w, screen_h, {0, 0, (int32_t)screen_w, (int32_t)screen_h}}, .dt = 1.0F / 60.0F, .pointers = &click1, .pointer_count = 1, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("scrolltext_root")}) {
         for (int i = 0; i < 60; ++i) {
             CLAY({.id = CLAY_IDI("scrolltext_leaf", (uint32_t)i), .layout = {.sizing = {CLAY_SIZING_FIXED(8), CLAY_SIZING_FIXED(8)}}}) {}

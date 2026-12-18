@@ -218,10 +218,7 @@ struct nt_ui_context {
     uint32_t frame_pointer_count;
     uint32_t frame_primary; /* the nt_ui_begin primary: menus and the inspector follow it */
     float frame_dt;
-    nt_ui_viewport_t viewport;
-    /* begin dims (= screen_w/h) — the layout size the device<->layout conversion divides by. Stored so
-     * the conversion is self-contained (no g_nt_window, no Clay read). */
-    float begin_w, begin_h;
+    nt_ui_mapping_t mapping; /* the last nt_ui_begin's; layout_w == 0 before the first */
 
     /* capture_seen[] tracks who touched the capture this frame — orphans cleared on begin. */
     nt_ui_capture_t captures[NT_INPUT_MAX_POINTERS];
@@ -567,7 +564,8 @@ const nt_ui_debug_zone_t *nt_ui_internal_find_debug_zone(const nt_ui_context_t *
  * non-interactive elements are tree-selectable, not scene-hover-pickable. 0 = none. */
 uint32_t nt_ui_internal_pick_zone_3d(const nt_ui_context_t *ctx, float px, float py);
 
-void nt_ui_internal_project_layout_to_world(const float m[16], float vy, float vh, float x, float y, float *out_x, float *out_y);
+/* Layout point under the affine m, then flipped to the Y-up world over [0, layout_h] the 2D walk draws in. */
+void nt_ui_internal_project_layout_to_world(const float m[16], float layout_h, float x, float y, float *out_x, float *out_y);
 
 void nt_ui_internal_emit_filled_quad(nt_resource_t atlas, uint32_t region, const float v[4][2], uint32_t color);
 
@@ -580,8 +578,13 @@ void nt_ui_internal_emit_filled_quad_m(nt_resource_t atlas, uint32_t region, con
 
 void nt_ui_internal_emit_outline_m(nt_resource_t atlas, uint32_t region, const float c[4][2], float thickness, const float model[16], uint32_t color);
 
-/* (x,y) top-left, (wp,hp) size in logical layout pixels. Caller wraps in scissor_enabled(true/false). */
-void nt_ui_internal_apply_scissor_logical_to_physical(const nt_ui_target_t *target, int x, int y, int wp, int hp);
+/* The layout AABB (Y-down edges l, t, r, b) of a layout box through m. 2D: m maps layout to layout. 3D:
+ * m is the box's world matrix; the quad is clipped to the near and far planes, as the GPU clips it, and
+ * projected through view_proj. False when no part of it lies between them. The walker's clips and the
+ * probe's bounds both use it. */
+bool nt_ui_internal_box_layout_aabb(const nt_ui_context_t *ctx, const float m[16], Clay_BoundingBox box, float out[4]);
+/* Scissor of a layout rect (edges, Clay Y-down) through the ctx viewport, rounded once. */
+void nt_ui_internal_set_scissor_layout(const nt_ui_context_t *ctx, float l, float t, float r, float b);
 
 /* Scroll offset for an engine-internal clip pane (inspector) keyed by Clay element id; drives
  * the custom scroll integrator off prev-frame dims + wheel, on the axes its clip config enables.

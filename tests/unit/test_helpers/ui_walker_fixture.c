@@ -64,7 +64,7 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem); /* NT_UI_DATA_LAYER / NT_UI_DATA_FULL allocate here. */
     nt_gfx_init(
         &NT_GFX_TEST_DESC(.max_shaders = 32, .max_programs = 16, .max_pipelines = 16, .max_buffers = 64, .max_textures = 32, .max_meshes = 16, .max_vertex_inputs = 16, .max_render_targets = 16));
-    nt_gfx_begin_frame(0, 0);
+    nt_gfx_begin_frame(800, 600);
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_atlas_init();
     nt_font_init(&(nt_font_desc_t){.max_fonts = 16}); /* rich multi-face tests create up to 6 distinct fonts */
@@ -82,9 +82,9 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
     fx->text_material = make_material(false);
     fx->text_material_b = make_material(false);
     /* Program links finish at a begin_frame, so wait for them before any pass. */
-    nt_test_gfx_link_wait(nt_material_get_info(fx->sprite_material)->program, 0, 0);
-    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material)->program, 0, 0);
-    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material_b)->program, 0, 0);
+    nt_test_gfx_link_wait(nt_material_get_info(fx->sprite_material)->program, 800, 600);
+    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material)->program, 800, 600);
+    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material_b)->program, 800, 600);
 
     /* Open a pass so sprite/text renderers can draw_indexed without
      * tripping the stub gfx backend's "no active pass" guard (mirrors the
@@ -128,7 +128,7 @@ void ui_walker_fixture_next_frame(ui_walker_fixture_t *fx) {
     if (!fx->frame_ended) {
         ui_walker_fixture_end_frame(fx);
     }
-    nt_gfx_begin_frame(0, 0);
+    nt_gfx_begin_frame(800, 600);
     nt_gfx_begin_pass(&FIXTURE_PASS);
     fx->frame_ended = false;
 }
@@ -228,7 +228,8 @@ int16_t ui_walker_fx_vertex_i16(const uint8_t *vertex, uint32_t byte_offset) {
 void ui_walker_fixture_inject_cmds(ui_walker_fixture_t *fx, Clay_RenderCommand *cmds, int32_t count, int32_t capacity) {
     nt_pointer_t mouse = {0};
     static const float identity[16] = {1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F};
-    nt_ui_begin(fx->ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .view_proj = fx->ctx->use_raycast_input ? identity : NULL});
+    nt_ui_begin(fx->ctx, &(nt_ui_frame_desc_t){
+                             .mapping = {800.0F, 600.0F, {0, 0, 800, 600}}, .pointers = &mouse, .pointer_count = 1, .view_proj = fx->ctx->use_raycast_input ? identity : NULL, .px_per_dp = 1.0F});
     nt_ui_end(fx->ctx);
     fx->ctx->frozen_cmds.internalArray = cmds;
     fx->ctx->frozen_cmds.length = count;

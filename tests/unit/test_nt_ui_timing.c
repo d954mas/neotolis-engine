@@ -7,6 +7,7 @@
 #include "core/nt_assert.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "time/nt_time.h"
 #include "ui/nt_ui.h"
@@ -20,7 +21,6 @@ static nt_ui_context_t *s_other_ctx;
 static uint32_t s_clock_reads;
 static double s_clock_seconds;
 static double s_clock_step;
-static const nt_ui_target_t s_target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
 
 /* Exact binary fractions keep timing assertions independent of wall-clock noise. */
 double nt_time_now(void) {
@@ -48,7 +48,7 @@ void tearDown(void) {
 
 static void build_rect(nt_ui_context_t *ctx) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("timed_rect"), .layout = {.sizing = {CLAY_SIZING_FIXED(97.0F), CLAY_SIZING_FIXED(43.0F)}}, .backgroundColor = {255.0F, 64.0F, 32.0F, 255.0F}}) {}
     s_clock_reads = 0U;
     nt_ui_end(ctx);
@@ -72,7 +72,7 @@ static void assert_timings(const nt_ui_context_t *ctx, int32_t end_ms, int32_t w
 
 static void test_end_and_main_walk_collect_only_selected_timing(void) {
     build_rect(s_fx.ctx);
-    nt_ui_walk(s_fx.ctx, &s_target);
+    nt_ui_walk(s_fx.ctx);
 
 #if NT_UI_TIMING_ENABLED
     TEST_ASSERT_EQUAL_UINT32(6U, s_clock_reads);
@@ -94,13 +94,13 @@ static void test_end_and_main_walk_collect_only_selected_timing(void) {
 
 static void test_repeated_frame_replaces_timing(void) {
     build_rect(s_fx.ctx);
-    nt_ui_walk(s_fx.ctx, &s_target);
+    nt_ui_walk(s_fx.ctx);
     assert_timings(s_fx.ctx, 125, 125);
 
     s_clock_step = 0.25;
     build_rect(s_fx.ctx);
     next_pass();
-    nt_ui_walk(s_fx.ctx, &s_target);
+    nt_ui_walk(s_fx.ctx);
     assert_timings(s_fx.ctx, 250, 250);
 #if NT_UI_TIMING_ENABLED
     TEST_ASSERT_EQUAL_UINT32(6U, s_clock_reads);
@@ -113,40 +113,16 @@ static void test_repeated_frame_replaces_timing(void) {
     TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_draw_trace_count());
 }
 
-static void test_degenerate_main_walk_resets_only_walk_timing(void) {
-    build_rect(s_fx.ctx);
-    const nt_ui_target_t targets[] = {
-        {.viewport = {0.0F, 0.0F, 0.0F, 600.0F}},
-        {.viewport = {0.0F, 0.0F, 800.0F, 0.0F}},
-        {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}, .fb_size = {800.0F, 0.0F}},
-    };
-    for (size_t i = 0U; i < sizeof targets / sizeof targets[0]; ++i) {
-        nt_ui_walk(s_fx.ctx, &s_target);
-        assert_timings(s_fx.ctx, 125, 125);
-        s_clock_reads = 0U;
-        ui_walker_fixture_next_frame(&s_fx);
-        nt_gfx_fake_draw_trace_reset(true);
-        nt_ui_walk(s_fx.ctx, &targets[i]);
-        TEST_ASSERT_EQUAL_UINT32(0U, s_clock_reads);
-        ui_walker_fixture_end_frame(&s_fx);
-        TEST_ASSERT_EQUAL_UINT32(0U, nt_gfx_fake_draw_trace_count());
-        TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_command_count(s_fx.ctx));
-        TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
-        assert_timings(s_fx.ctx, 125, 0);
-        ui_walker_fixture_next_frame(&s_fx);
-    }
-}
-
 static void test_unbound_atlas_resets_only_walk_timing(void) {
     build_rect(s_fx.ctx);
-    nt_ui_walk(s_fx.ctx, &s_target);
+    nt_ui_walk(s_fx.ctx);
     assert_timings(s_fx.ctx, 125, 125);
     s_fx.ctx->atlas = (nt_resource_t){0};
     s_clock_reads = 0U;
     ui_walker_fixture_next_frame(&s_fx);
     nt_gfx_fake_draw_trace_reset(true);
 
-    nt_ui_walk(s_fx.ctx, &s_target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(0U, s_clock_reads);
     ui_walker_fixture_end_frame(&s_fx);
@@ -159,7 +135,7 @@ static void test_unbound_atlas_resets_only_walk_timing(void) {
 #if NT_UI_DEBUG_TOOLS
 static void test_inspector_walk_preserves_main_timing(void) {
     build_rect(s_fx.ctx);
-    nt_ui_walk(s_fx.ctx, &s_target);
+    nt_ui_walk(s_fx.ctx);
     assert_timings(s_fx.ctx, 125, 125);
 
     s_clock_step = 0.25;
@@ -167,27 +143,19 @@ static void test_inspector_walk_preserves_main_timing(void) {
     s_clock_reads = 0U;
     ui_walker_fixture_next_frame(&s_fx);
     nt_gfx_fake_draw_trace_reset(true);
-    nt_ui_debug_inspector_walk(s_fx.ctx, &s_target);
+    nt_ui_debug_inspector_walk(s_fx.ctx);
     ui_walker_fixture_end_frame(&s_fx);
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_draw_trace_count());
     assert_timings(s_fx.ctx, 125, 125);
 #if !NT_UI_TIMING_ENABLED
     TEST_ASSERT_EQUAL_UINT32(0U, s_clock_reads);
 #endif
-
-    const nt_ui_target_t zero_target = {0};
-    ui_walker_fixture_next_frame(&s_fx);
-    s_clock_reads = 0U;
-    nt_ui_debug_inspector_walk(s_fx.ctx, &zero_target);
-    TEST_ASSERT_EQUAL_UINT32(0U, s_clock_reads);
-    assert_timings(s_fx.ctx, 125, 125);
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
 }
 #endif
 
 static void test_context_timing_is_independent(void) {
     build_rect(s_fx.ctx);
-    nt_ui_walk(s_fx.ctx, &s_target);
+    nt_ui_walk(s_fx.ctx);
     const nt_ui_create_desc_t desc = nt_ui_create_desc_defaults();
     s_other_ctx = nt_ui_create_context(s_other_arena, sizeof s_other_arena, &desc);
     TEST_ASSERT_NOT_NULL(s_other_ctx);
@@ -199,7 +167,7 @@ static void test_context_timing_is_independent(void) {
     s_clock_step = 0.25;
     build_rect(s_other_ctx);
     next_pass();
-    nt_ui_walk(s_other_ctx, &s_target);
+    nt_ui_walk(s_other_ctx);
     assert_timings(s_other_ctx, 250, 250);
     assert_timings(s_fx.ctx, 125, 125);
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_draw_calls(s_other_ctx));
@@ -220,7 +188,6 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_end_and_main_walk_collect_only_selected_timing);
     RUN_TEST(test_repeated_frame_replaces_timing);
-    RUN_TEST(test_degenerate_main_walk_resets_only_walk_timing);
     RUN_TEST(test_unbound_atlas_resets_only_walk_timing);
 #if NT_UI_DEBUG_TOOLS
     RUN_TEST(test_inspector_walk_preserves_main_timing);

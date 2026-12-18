@@ -981,11 +981,11 @@ static void test_compressed_create_keeps_texture_cache_truthful(void) {
     TEST_ASSERT_EQUAL_INT(name_a, bound);
 }
 
-/* Ground state is real GL calls, so scissor left enabled by a previous gfx
- * lifetime cannot survive into the next one on the same native context. */
-static void test_ground_state_disables_scissor(void) {
-    glEnable(GL_SCISSOR_TEST); /* every pass ends with scissor off, so only a foreign GL user leaves it on */
-    TEST_ASSERT_EQUAL_INT(GL_TRUE, (int)glIsEnabled(GL_SCISSOR_TEST));
+/* Ground state is real GL calls, so a scissor test a foreign GL user turned off
+ * cannot survive into the next gfx lifetime on the same native context. */
+static void test_ground_state_enables_scissor(void) {
+    glDisable(GL_SCISSOR_TEST);
+    TEST_ASSERT_EQUAL_INT(GL_FALSE, (int)glIsEnabled(GL_SCISSOR_TEST));
 
     nt_gfx_shutdown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
@@ -993,8 +993,7 @@ static void test_ground_state_disables_scissor(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
 
-    TEST_ASSERT_EQUAL_INT(GL_FALSE, (int)glIsEnabled(GL_SCISSOR_TEST));
-    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
+    TEST_ASSERT_EQUAL_INT(GL_TRUE, (int)glIsEnabled(GL_SCISSOR_TEST));
 }
 
 /* The cache survives begin_frame, so a frame that repeats the previous one reaches
@@ -1815,7 +1814,7 @@ int main(void) {
     RUN_TEST(test_rejected_pipeline_bind_preserves_vertex_input);
     RUN_TEST(test_creating_vertex_input_preserves_bound_one);
     RUN_TEST(test_compressed_create_keeps_texture_cache_truthful);
-    RUN_TEST(test_ground_state_disables_scissor);
+    RUN_TEST(test_ground_state_enables_scissor);
     RUN_TEST(test_identical_second_frame_issues_no_bind_calls);
     RUN_TEST(test_state_change_mid_frame_still_emits);
     RUN_TEST(test_pass_clear_after_depth_write_off);

@@ -18,7 +18,6 @@ typedef enum {
     NT_GFX_CMD_BIND_TEXTURE_UNIT,
     NT_GFX_CMD_BIND_UNIFORM_BUFFER,
     NT_GFX_CMD_SET_SCISSOR,
-    NT_GFX_CMD_SET_SCISSOR_ENABLED,
     NT_GFX_CMD_SET_VIEWPORT,
     NT_GFX_CMD_DRAW,
     NT_GFX_CMD_DRAW_INDEXED,
@@ -112,7 +111,6 @@ static inline void nt_gfx_frame_bind_uniform_buffer(uint32_t backend_handle, uin
 }
 static inline void nt_gfx_frame_set_scissor(int x, int y, int w, int h) { nt_gfx_frame_u32x4(NT_GFX_CMD_SET_SCISSOR, 4, (uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h); }
 static inline void nt_gfx_frame_set_viewport(int x, int y, int w, int h) { nt_gfx_frame_u32x4(NT_GFX_CMD_SET_VIEWPORT, 4, (uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h); }
-static inline void nt_gfx_frame_set_scissor_enabled(bool enabled) { nt_gfx_frame_u32x4(NT_GFX_CMD_SET_SCISSOR_ENABLED, 1, enabled ? 1U : 0U, 0, 0, 0); }
 static inline void nt_gfx_frame_draw(uint32_t first_vertex, uint32_t num_vertices, uint32_t instance_count) { nt_gfx_frame_u32x4(NT_GFX_CMD_DRAW, 3, first_vertex, num_vertices, instance_count, 0); }
 static inline void nt_gfx_frame_draw_indexed(uint32_t first_index, uint32_t num_indices, uint32_t instance_count, uint8_t index_type) {
     nt_gfx_frame_u32x4(NT_GFX_CMD_DRAW_INDEXED, 4, first_index, num_indices, instance_count, index_type);

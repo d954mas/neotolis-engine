@@ -192,7 +192,7 @@ uint64_t fi_frame_index(const fi_file_t *files, uint32_t file, uint32_t frame);
 /* Request state at an operation: for each piece of frontend binding state, the OP (or frontend INITIAL)
  * record that set it, FI_NONE when unset. Pass-scoped pieces reset at every PASS. */
 typedef struct {
-    uint32_t pass, pipeline, vertex_input, texture_set, viewport, scissor, scissor_enable;
+    uint32_t pass, pipeline, vertex_input, texture_set, viewport, scissor;
     uint32_t ubo[8];
 } fi_request_state_t;
 void fi_request_state(const fi_frame_t *frame, uint32_t at, fi_request_state_t *out);
@@ -270,8 +270,8 @@ uint32_t fi_parent(const fi_frame_t *frame, uint32_t id);
 uint32_t fi_joined(const fi_frame_t *frame, uint32_t record);
 /* The GL draw call a merged draw joined: the call of the draw that wrote the command; FI_NONE for any other record. */
 uint32_t fi_gl_draw(const fi_frame_t *frame, uint32_t record);
-/* Whether two records that set one piece of request state leave it alike: an inherited value (INITIAL)
- * and a request (OP) compare by value, a texture set by its textures. FI_NONE is unset. */
+/* Whether two requests (OP) that set one piece of request state leave it alike: by value, a texture set by its
+ * textures. FI_NONE is unset. */
 bool fi_same_setting(const fi_frame_t *frame, uint32_t a, uint32_t b);
 /* Whether two records that set one GL slot leave the same value: an inherited cache entry and a call compare
  * by the bound name. */

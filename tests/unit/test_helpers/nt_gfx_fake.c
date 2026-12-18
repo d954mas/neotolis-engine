@@ -113,7 +113,6 @@ const uint32_t *nt_gfx_backend_program_block_sizes(uint32_t program_backend) {
 #define NT_GFX_FAKE_HISTORY_CAPACITY 16
 static uint32_t s_fake_last_sampler[NT_GFX_MAX_TEXTURE_SLOTS];
 static uint32_t s_fake_bind_sampler_count;
-static uint32_t s_fake_set_scissor_enabled_count;
 static uint32_t s_fake_last_pass_target;
 static uint32_t s_fake_last_pass_resolve;
 static uint32_t s_fake_pass_targets[NT_GFX_FAKE_HISTORY_CAPACITY];
@@ -182,7 +181,6 @@ uint32_t nt_gfx_fake_last_sampler(uint32_t slot) {
 }
 
 uint32_t nt_gfx_fake_bind_sampler_count(void) { return s_fake_bind_sampler_count; }
-uint32_t nt_gfx_fake_set_scissor_enabled_count(void) { return s_fake_set_scissor_enabled_count; }
 uint32_t nt_gfx_fake_last_pass_target(void) { return s_fake_last_pass_target; }
 uint32_t nt_gfx_fake_last_pass_resolve(void) { return s_fake_last_pass_resolve; }
 uint32_t nt_gfx_fake_pass_target_count(void) { return s_fake_pass_target_count; }
@@ -257,7 +255,6 @@ void nt_gfx_fake_reset(void) {
         s_fake_last_sampler[i] = 0;
     }
     s_fake_bind_sampler_count = 0;
-    s_fake_set_scissor_enabled_count = 0;
     s_fake_last_pass_target = 0;
     s_fake_last_pass_resolve = 0;
     s_fake_pass_target_count = 0;
@@ -402,7 +399,30 @@ bool nt_gfx_backend_query_context_lost(void) { return s_fake_context_lost; }
 
 void nt_gfx_backend_check_timer_disjoint(void) {}
 
+/* The GL rects the front end hands the backend, after its top-left -> bottom-left flip. */
+static int s_last_scissor_rect[4];
+static int s_last_viewport_rect[4];
+static int s_scissor_history[NT_GFX_FAKE_HISTORY_CAPACITY][4]; /* a ring of the newest backend scissor rects */
+static uint32_t s_scissor_count;
+const int *nt_gfx_fake_last_scissor_rect(void) { return s_last_scissor_rect; }
+const int *nt_gfx_fake_last_viewport_rect(void) { return s_last_viewport_rect; }
+uint32_t nt_gfx_fake_scissor_count(void) { return s_scissor_count; }
+const int *nt_gfx_fake_scissor_at(uint32_t index) {
+    NT_ASSERT(index < s_scissor_count && s_scissor_count - index <= NT_GFX_FAKE_HISTORY_CAPACITY);
+    return s_scissor_history[index % NT_GFX_FAKE_HISTORY_CAPACITY];
+}
+
+void nt_gfx_backend_set_scissor(int x, int y, int w, int h) {
+    s_last_scissor_rect[0] = x;
+    s_last_scissor_rect[1] = y;
+    s_last_scissor_rect[2] = w;
+    s_last_scissor_rect[3] = h;
+    memcpy(s_scissor_history[s_scissor_count % NT_GFX_FAKE_HISTORY_CAPACITY], s_last_scissor_rect, sizeof(s_last_scissor_rect));
+    s_scissor_count++;
+}
+
 void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_target_backend, uint16_t width, uint16_t height) {
+    nt_gfx_backend_set_scissor(0, 0, width, height); /* as the GL backend: a pass starts with the whole-target box */
     s_fake_last_pass_desc = *desc;
     s_fake_last_pass_target = render_target_backend;
     s_fake_last_pass_width = width;
@@ -414,32 +434,19 @@ void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_targe
 
 void nt_gfx_backend_end_pass(const nt_pass_desc_t *desc, uint32_t resolve_backend, uint16_t width, uint16_t height) {
     (void)desc;
-    (void)width;
-    (void)height;
+    if (resolve_backend != 0) {
+        nt_gfx_backend_set_scissor(0, 0, width, height); /* as the GL backend: the resolve blit honors the scissor */
+    }
     s_fake_last_pass_resolve = resolve_backend;
 }
 
 void nt_gfx_backend_clear(const nt_clear_desc_t *desc) { s_fake_last_clear_desc = *desc; }
 
-/* Scissor and viewport fake no-ops. State is cached in shared nt_gfx.c
- * so NT_TEST_ACCESS probes can read it back without GL. */
-void nt_gfx_backend_set_scissor(int x, int y, int w, int h) {
-    (void)x;
-    (void)y;
-    (void)w;
-    (void)h;
-}
-
-void nt_gfx_backend_set_scissor_enabled(bool enabled) {
-    (void)enabled;
-    s_fake_set_scissor_enabled_count++;
-}
-
 void nt_gfx_backend_set_viewport(int x, int y, int w, int h) {
-    (void)x;
-    (void)y;
-    (void)w;
-    (void)h;
+    s_last_viewport_rect[0] = x;
+    s_last_viewport_rect[1] = y;
+    s_last_viewport_rect[2] = w;
+    s_last_viewport_rect[3] = h;
 }
 
 static int s_last_read_rect[4];

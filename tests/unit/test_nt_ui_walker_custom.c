@@ -5,6 +5,7 @@
 
 #include "clay.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_internal.h"
@@ -90,8 +91,7 @@ static void test_custom_handler_invoked(void) {
     c->renderData.custom.customData = &cd;
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_INT(1, s_custom_calls);
     /* Handler receives the bbox in LAYOUT (Y-down) space; world_mat4 carries
@@ -115,9 +115,8 @@ static void test_null_custom_handler_silent_skip(void) {
     c->renderData.custom.customData = &cd;
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
     /* Must NOT crash. */
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_INT(0, s_custom_calls);
 }
@@ -141,10 +140,9 @@ static void test_callbacks_game_and_none_keep_dispatch_and_repeat_order(void) {
         s_test_cmds[i].renderData.custom.customData = &data[i];
     }
     inject_frozen_cmds(4);
-    const nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     const nt_ui_custom_frame_t first_frame = s_callback_a.frame;
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     const int expected_order[] = {1, 3, 2, 1, 3, 2};
     TEST_ASSERT_EQUAL_UINT32(6U, s_call_order_count);
@@ -172,7 +170,7 @@ static void test_callback_receives_layout_bbox_and_composed_frame(void) {
     const nt_ui_transform_t child_transform = nt_ui_transform_defaults();
 
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("callback_parent"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 20.0F, .y = 30.0F}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(100), CLAY_SIZING_FIXED(100)}},
@@ -183,8 +181,7 @@ static void test_callback_receives_layout_bbox_and_composed_frame(void) {
               .custom = {.customData = &cd}}) {}
     }
     nt_ui_end(s_fx.ctx);
-    const nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(1U, s_callback_a.calls);
     TEST_ASSERT_EQUAL_INT(0, s_custom_calls);
@@ -201,9 +198,9 @@ static void test_callback_receives_layout_bbox_and_composed_frame(void) {
     }
 
     /* A new frame must not retain the preceding frame's command callback. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     nt_ui_end(s_fx.ctx);
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(1U, s_callback_a.calls);
 }
 
@@ -211,7 +208,7 @@ static void test_callback_receives_layout_bbox_and_composed_frame(void) {
 static void test_clay_debug_view_after_begin_reserves_visible_sidebar(void) {
     nt_pointer_t mouse = {0};
     for (uint32_t frame = 0U; frame < 3U; frame++) {
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 1000.0F, .layout_h = 800.0F, .pointers = &mouse, .pointer_count = 1});
+        nt_ui_begin(s_fx.ctx, UI_FX_DESC(1000.0F, 800.0F, .pointers = &mouse, .pointer_count = 1));
         TEST_ASSERT_FALSE(Clay_IsDebugModeEnabled());
         if (frame != 1U) {
             Clay_SetDebugModeEnabled(true);
@@ -232,8 +229,7 @@ static void test_clay_debug_view_after_begin_reserves_visible_sidebar(void) {
             TEST_ASSERT_EQUAL_INT(400, (int)view.width);
             TEST_ASSERT_EQUAL_INT(1000, (int)(view.x + view.width));
         }
-        const nt_ui_target_t target = {.viewport = {0, 0, 1000, 800}};
-        nt_ui_walk(s_fx.ctx, &target);
+        nt_ui_walk(s_fx.ctx);
     }
 }
 #endif
@@ -246,8 +242,7 @@ static void test_null_command_callback_asserts_without_game_fallback(void) {
     s_test_cmds[0].boundingBox = (Clay_BoundingBox){.width = 40.0F, .height = 50.0F};
     s_test_cmds[0].renderData.custom.customData = &cd;
     inject_frozen_cmds(1);
-    const nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx, &target));
+    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx));
     TEST_ASSERT_EQUAL_INT(0, s_custom_calls);
     TEST_ASSERT_EQUAL_UINT32(0U, s_call_order_count);
 }

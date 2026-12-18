@@ -216,7 +216,8 @@ static void test_capture_publishes_attachment_mappings_and_skip_reasons(void) {
     nt_texture_t color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 13, .height = 7, .format = NT_TEXTURE_FORMAT_RGBA8});
     nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_set_scissor_enabled(false);
+    nt_gfx_set_scissor(0, 0, 1, 1);
+    nt_gfx_set_scissor(0, 0, 1, 1); /* unchanged: a cache result */
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
@@ -230,8 +231,7 @@ static void test_capture_publishes_attachment_mappings_and_skip_reasons(void) {
             TEST_ASSERT_EQUAL_UINT32(7, event->data.texture.height);
             texture_slot = event->data.texture.slot;
         }
-        if (event->kind == NT_GFX_EVENT_OP && event->operation == NT_GFX_OP_SCISSOR_ENABLE) {
-            TEST_ASSERT_EQUAL(NT_GFX_RESULT_CACHE, event->result);
+        if (event->kind == NT_GFX_EVENT_OP && event->operation == NT_GFX_OP_SCISSOR && event->result == NT_GFX_RESULT_CACHE) {
             cache = true;
         }
     }
@@ -837,12 +837,18 @@ static void test_readback_is_recorded_as_issued_call(void) {
     for (uint32_t i = 0; i < capture.count; i++) {
         const nt_gfx_event_t *event = &capture.events[i];
         if (event->kind == NT_GFX_EVENT_BACKEND && event->detail == NT_GFX_GL_glReadPixels) {
+            /* The top row of the window: the request keeps y = 0, the GL call takes the bottom-left y. */
+            TEST_ASSERT_EQUAL_UINT32(g_nt_window.fb_height - 1U, event->data.backend.args[1]);
             TEST_ASSERT_EQUAL_UINT32(1, event->data.backend.args[2]);
             TEST_ASSERT_EQUAL_UINT32(1, event->data.backend.args[6]);
             reads++;
         }
+        if (event->kind == NT_GFX_EVENT_OP && event->operation == NT_GFX_OP_READ_PIXELS) {
+            TEST_ASSERT_EQUAL_INT(0, event->data.rect.y);
+            reads++;
+        }
     }
-    TEST_ASSERT_EQUAL_UINT32(1, reads);
+    TEST_ASSERT_EQUAL_UINT32(2, reads);
 }
 /* A buffer read names the render target it reads; the frame formats, so the record holds only its fields. */
 static void test_buffer_read_names_its_source(void) {

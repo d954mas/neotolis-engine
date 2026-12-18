@@ -8,6 +8,7 @@
 #include "graphics/nt_gfx.h"
 #include "renderers/nt_sprite_renderer.h"
 #include "test_helpers/nt_sprite_test_emit.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_image.h"
@@ -74,17 +75,17 @@ static void test_same_z_rect_text_batches(void) {
     make_text(5, 100);
     inject_frozen_cmds(6);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
 }
 
-/* Each scissor transition splits the sprite draws to preserve clip scope. */
+/* Each scissor transition splits the sprite draws to preserve clip scope. The clip is not the whole rect: one
+ * that equals it changes no pixels, so the draws may merge across it. */
 static void test_scissor_is_hard_barrier(void) {
     make_rect(0, 0);
     s_test_cmds[1].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START;
-    s_test_cmds[1].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 800, .height = 600};
+    s_test_cmds[1].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 400, .height = 300};
     s_test_cmds[1].renderData.clip.horizontal = true;
     s_test_cmds[1].renderData.clip.vertical = true;
     make_rect(2, 20);
@@ -93,8 +94,7 @@ static void test_scissor_is_hard_barrier(void) {
     inject_frozen_cmds(5);
 
     const uint32_t calls_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(calls_before + 3U, nt_gfx_draw_calls(&g_nt_gfx.counters));
 }
@@ -113,8 +113,7 @@ static void test_custom_runs_after_recorded_sprites(void) {
     inject_frozen_cmds(3);
 
     const uint32_t calls_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_INT(1, s_custom_calls);
     TEST_ASSERT_EQUAL_UINT32(calls_before + 1U, s_draws_at_custom);
@@ -126,8 +125,7 @@ static void test_custom_runs_after_recorded_sprites(void) {
 static const nt_ui_image_style_t k_image_style = {.color_packed = 0xFFFFFFFF, .slice9_scale = 1.0F};
 
 static int last_emit_x(void) {
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     float pos[3];
     nt_sprite_renderer_test_last_emit_position(0U, pos);
     return (int)pos[0];
@@ -137,7 +135,7 @@ static int last_emit_x(void) {
  * zIndex only on the RECT. */
 static void test_band_layer_orders_image_after_rect_inside_overlay(void) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(800.0F), CLAY_SIZING_FIXED(600.0F)}}}) {
         CLAY({.id = CLAY_ID("overlay"),
@@ -160,7 +158,7 @@ static void test_band_layer_orders_image_after_rect_inside_overlay(void) {
  * a segment: the base sprite would paint over the overlay. */
 static void test_band_base_sprite_does_not_paint_over_overlay_image(void) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(800.0F), CLAY_SIZING_FIXED(600.0F)}}}) {
         nt_ui_image(s_fx.ctx, NT_UI_DATA_LAYER(7), &ref, &k_image_style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(40.0F), CLAY_SIZING_FIXED(40.0F)}}});
@@ -181,7 +179,7 @@ static void test_band_base_sprite_does_not_paint_over_overlay_image(void) {
 /* Same band, same layer: declaration order is the last key. */
 static void test_same_band_same_layer_keeps_declaration_order(void) {
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root"), .layout = {.layoutDirection = CLAY_LEFT_TO_RIGHT, .sizing = {CLAY_SIZING_FIXED(800.0F), CLAY_SIZING_FIXED(600.0F)}}}) {
         CLAY({.id = CLAY_ID("first"), .layout = {.sizing = {CLAY_SIZING_FIXED(40.0F), CLAY_SIZING_FIXED(40.0F)}}, .backgroundColor = {0, 255.0F, 0, 255.0F}, .userData = NT_UI_CLAY_DATA(0)}) {}
         CLAY({.id = CLAY_ID("second"), .layout = {.sizing = {CLAY_SIZING_FIXED(40.0F), CLAY_SIZING_FIXED(40.0F)}}, .backgroundColor = {255.0F, 0, 0, 255.0F}, .userData = NT_UI_CLAY_DATA(0)}) {}
@@ -215,8 +213,7 @@ static void test_unlayered_count_tracks_null_userdata(void) {
     c2->userData = (void *)&k_layer_sprite; /* explicit layer 0 */
     inject_frozen_cmds(3);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(2U, nt_ui_test_last_walk_unlayered_count(s_fx.ctx));
 }
@@ -239,8 +236,7 @@ static void test_layer_sort_sparse_layers(void) {
     c1->userData = (void *)&k_layer_low;
     inject_frozen_cmds(2);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     /* Last emit must be layer 200's rect at x=0. */
     float pos[3];
@@ -263,8 +259,7 @@ static void test_layer_sort_overrides_declaration_order(void) {
     c1->userData = (void *)&k_layer_sprite;
     inject_frozen_cmds(2);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     /* Layer 1 (declared first) renders LAST: last emit is its rect at x=0. */
     float pos[3];

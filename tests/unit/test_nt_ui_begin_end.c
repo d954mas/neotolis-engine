@@ -10,6 +10,7 @@
 #include "core/nt_assert.h"
 #include "input/nt_input.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_test_arena.h"
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_internal.h"
@@ -32,7 +33,7 @@ static void test_begin_sets_current_ctx(void) {
     nt_pointer_t mouse;
     memset(&mouse, 0, sizeof mouse);
 
-    nt_ui_begin(a, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(a, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     TEST_ASSERT_EQUAL_PTR(a->clay, Clay_GetCurrentContext());
     nt_ui_end(a);
 
@@ -48,8 +49,8 @@ static void test_stray_nested_begin_asserts(void) {
     nt_pointer_t mouse;
     memset(&mouse, 0, sizeof mouse);
 
-    nt_ui_begin(a, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
-    NT_TEST_EXPECT_ASSERT(nt_ui_begin(b, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1}));
+    nt_ui_begin(a, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
+    NT_TEST_EXPECT_ASSERT(nt_ui_begin(b, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1)));
     /* Assert fires before begin mutates state, so a is still in-frame. */
     nt_ui_end(a);
 
@@ -57,12 +58,15 @@ static void test_stray_nested_begin_asserts(void) {
     nt_ui_destroy_context(b);
 }
 
-/* An identity viewport takes a zero DPR as 1, never repairs a broken one. */
-static void test_identity_viewport_bad_dpr_asserts(void) {
+/* The device rect and its density are required: no identity default, no repair of a broken value. */
+static void test_begin_without_viewport_or_density_asserts(void) {
     nt_ui_context_t *a = nt_ui_create_context(s_arena_a, sizeof s_arena_a, &s_ui_desc);
     nt_pointer_t mouse;
     memset(&mouse, 0, sizeof mouse);
-    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {.px_per_dp = -1.0F}}));
+    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.mapping = {.layout_w = 800.0F, .layout_h = 600.0F}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F}));
+    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.mapping = {800.0F, 600.0F, {0, 0, 800, 0}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F}));
+    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.mapping = {800.0F, 600.0F, {0, 0, 800, 600}}, .pointers = &mouse, .pointer_count = 1}));
+    NT_TEST_EXPECT_ASSERT(nt_ui_begin(a, &(nt_ui_frame_desc_t){.mapping = {800.0F, 600.0F, {0, 0, 800, 600}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = -1.0F}));
     nt_ui_destroy_context(a);
 }
 
@@ -73,7 +77,7 @@ static void test_end_clears_in_frame(void) {
     nt_pointer_t mouse;
     memset(&mouse, 0, sizeof mouse);
 
-    nt_ui_begin(a, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(a, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     TEST_ASSERT_TRUE(a->in_frame);
     TEST_ASSERT_EQUAL_PTR(a, nt_ui_test_inframe_ctx());
 
@@ -93,7 +97,7 @@ static void test_end_clears_clay_current(void) {
     nt_pointer_t mouse;
     memset(&mouse, 0, sizeof mouse);
 
-    nt_ui_begin(a, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(a, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     TEST_ASSERT_EQUAL_PTR(a->clay, Clay_GetCurrentContext());
     nt_ui_end(a);
     TEST_ASSERT_NULL(Clay_GetCurrentContext());
@@ -113,14 +117,14 @@ static void test_end_without_begin_asserts(void) {
 static void test_clay_debug_view_engine_contract(void) {
     nt_ui_context_t *ctx = nt_ui_create_context(s_arena_a, sizeof s_arena_a, &s_ui_desc);
     nt_pointer_t mouse = {0};
-    nt_ui_begin(ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     TEST_ASSERT_FALSE(Clay_IsDebugModeEnabled());
 #if NT_TEST_CLAY_DEBUG_VIEW
     nt_ui_end(ctx);
     Clay_SetCurrentContext(ctx->clay);
     Clay_SetDebugModeEnabled(true);
     TEST_ASSERT_TRUE(Clay_IsDebugModeEnabled());
-    nt_ui_begin(ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     TEST_ASSERT_FALSE(Clay_IsDebugModeEnabled());
 #elif NT_ASSERT_MODE == NT_ASSERT_FULL
     NT_TEST_EXPECT_ASSERT(Clay_SetDebugModeEnabled(true));
@@ -135,7 +139,7 @@ int main(void) {
     RUN_TEST(test_clay_debug_view_engine_contract);
     RUN_TEST(test_begin_sets_current_ctx);
     RUN_TEST(test_stray_nested_begin_asserts);
-    RUN_TEST(test_identity_viewport_bad_dpr_asserts);
+    RUN_TEST(test_begin_without_viewport_or_density_asserts);
     RUN_TEST(test_end_clears_in_frame);
     RUN_TEST(test_end_clears_clay_current);
     RUN_TEST(test_end_without_begin_asserts);

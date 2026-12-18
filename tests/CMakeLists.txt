@@ -455,13 +455,13 @@ if(NOT EMSCRIPTEN)
                 set_tests_properties(test_frame_inspector_${name}_native PROPERTIES TIMEOUT 120 RESOURCE_LOCK gl_display LABELS display)
             endfunction()
             nt_frame_inspector_script(commands ${_fi_native} --page commands)
-            nt_frame_inspector_script(panel ${_fi_native} --select 224)
+            nt_frame_inspector_script(panel ${_fi_native} --select 221)
             nt_frame_inspector_script(information ${_fi_native} --page info)
             nt_frame_inspector_script(state ${_fi_native} --page init)
             nt_frame_inspector_script(history ${_fi_native} --page commands)
             nt_frame_inspector_script(follow ${_fi_native} ${_fi_native} --page commands)
-            nt_frame_inspector_script(steps ${_fi_native} --select 663)
-            nt_frame_inspector_script(startup ${_fi_native} --select 663 --filter glDrawElements)
+            nt_frame_inspector_script(steps ${_fi_native} --select 654)
+            nt_frame_inspector_script(startup ${_fi_native} --select 654 --filter glDrawElements)
             nt_frame_inspector_script(frames ${_fi_native} ${_fi_web} --page frames)
             nt_frame_inspector_script(close ${_fi_web} ${_fi_native} --page frames)
             nt_frame_inspector_script(compare ${_fi_native} ${_fi_web_skeletal} --frame 0 --base 1 --page compare)
@@ -644,7 +644,7 @@ if(NOT EMSCRIPTEN)
     # restore_gpu cases call into nt_sprite_renderer + nt_text_renderer; their
     # renderer libs (and transitive font/resource/hash/pool/material deps) are
     # required at link time.
-    add_executable(test_nt_gfx_scissor unit/test_nt_gfx_scissor.c)
+    add_executable(test_nt_gfx_scissor unit/test_nt_gfx_scissor.c unit/test_helpers/nt_assert_trap.c)
     target_link_libraries(test_nt_gfx_scissor PRIVATE
         nt_sprite_renderer nt_text_renderer nt_font nt_material
         nt_resource nt_hash nt_pool nt_gfx_fake nt_basisu_transcoder_stub nt_http_stub nt_fs_stub nt_log_stub unity

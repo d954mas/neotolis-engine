@@ -40,7 +40,6 @@ bool nt_gfx_fake_draw_trace_overflowed(void);
 /* Test-only backend observations and failure injection. */
 uint32_t nt_gfx_fake_last_sampler(uint32_t slot);
 uint32_t nt_gfx_fake_bind_sampler_count(void);
-uint32_t nt_gfx_fake_set_scissor_enabled_count(void);
 uint32_t nt_gfx_fake_last_pass_target(void);
 /* Render-target backend slot the last executed end_pass resolved into; 0 = none. */
 uint32_t nt_gfx_fake_last_pass_resolve(void);
@@ -58,6 +57,12 @@ uint32_t nt_gfx_fake_pipeline_create_count(void);
 uint32_t nt_gfx_fake_bind_pipeline_count(void);
 /* The rect of the last backend readback: x, y, w, h with GL bottom-left y. */
 const int *nt_gfx_fake_last_read_rect(void);
+/* The last GL (bottom-left) scissor and viewport rects the executed frame stream gave the backend. */
+const int *nt_gfx_fake_last_scissor_rect(void);
+const int *nt_gfx_fake_last_viewport_rect(void);
+/* Every backend scissor call, counted; the newest 16 stay readable by their index. */
+uint32_t nt_gfx_fake_scissor_count(void);
+const int *nt_gfx_fake_scissor_at(uint32_t index);
 /* Program links finish in nt_gfx_begin_frame; these act there. Hold keeps every link pending. */
 void nt_gfx_fake_hold_program_links(bool hold);
 /* Keeps only the link of the program made with this label pending; NULL releases it. */

@@ -97,7 +97,7 @@ static uint64_t read_marked(const char *line, bool *marked) {
     if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "ok"))) {
         const cJSON *result = result_of(root);
         const char *text = cJSON_GetObjectItemCaseSensitive(result, "text")->valuestring;
-        TEST_ASSERT_EQUAL_STRING_LEN("ntcapture 12\n", text, 13);
+        TEST_ASSERT_EQUAL_STRING_LEN("ntcapture 14\n", text, 13);
         char engine[32];
         (void)snprintf(engine, sizeof(engine), " engine=%s\npayload ", nt_version_engine());
         TEST_ASSERT_NOT_NULL(strstr(text, engine)); /* the frame line ends with the publisher's engine build */

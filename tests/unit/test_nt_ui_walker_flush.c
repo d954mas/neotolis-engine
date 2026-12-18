@@ -58,10 +58,7 @@ static void bind_real_font(void) { nt_ui_set_font(s_fx.ctx, 0U, ui_walker_fixtur
 
 static uint32_t material_program_id(nt_material_t mat) { return nt_material_get_info(mat)->program.id; }
 
-static void walk(void) {
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
-}
+static void walk(void) { nt_ui_walk(s_fx.ctx); }
 
 /* SPRITE -> TEXT -> SPRITE: the text draw sits between the two sprite draws, so the sprites do not
  * merge across it and the second sprite's indices follow the first's. */
@@ -91,7 +88,7 @@ static void test_sprite_text_sprite_records_in_command_order(void) {
 
 /* Probes run at CUSTOM commands around SCISSOR_START; the callback records nothing. */
 static uint32_t s_probe_draws[2];
-static uint32_t s_probe_scissor_enables[2];
+static uint32_t s_probe_scissors[2];
 static uint32_t s_probe_count;
 
 static void probe_cb(const nt_ui_custom_frame_t *frame, void *user) {
@@ -99,12 +96,12 @@ static void probe_cb(const nt_ui_custom_frame_t *frame, void *user) {
     (void)user;
     TEST_ASSERT_TRUE(s_probe_count < 2U);
     s_probe_draws[s_probe_count] = nt_gfx_draw_calls(&g_nt_gfx.counters);
-    s_probe_scissor_enables[s_probe_count] = g_nt_gfx.counters.accepted[NT_GFX_OP_SCISSOR_ENABLE];
+    s_probe_scissors[s_probe_count] = g_nt_gfx.counters.accepted[NT_GFX_OP_SCISSOR];
     ++s_probe_count;
 }
 
 /* RECT, SCISSOR_START, RECT, SCISSOR_END with one material and one page: only the clip change splits
- * the rects, and the scissor enable is recorded after the first draw and before the second. */
+ * the rects, and the clip is recorded after the first draw and before the second. */
 static void test_scissor_change_splits_sprite_draws(void) {
     static nt_ui_custom_data_t probe = {.type = NT_UI_CUSTOM_TYPE_GAME, .data = NULL};
     s_probe_count = 0;
@@ -114,7 +111,7 @@ static void test_scissor_change_splits_sprite_draws(void) {
     s_test_cmds[1].commandType = CLAY_RENDER_COMMAND_TYPE_CUSTOM;
     s_test_cmds[1].renderData.custom.customData = &probe;
     s_test_cmds[2].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START;
-    s_test_cmds[2].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 800, .height = 600};
+    s_test_cmds[2].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 400, .height = 300}; /* not the whole rect: a change */
     s_test_cmds[2].renderData.clip.horizontal = true;
     s_test_cmds[2].renderData.clip.vertical = true;
     s_test_cmds[3].commandType = CLAY_RENDER_COMMAND_TYPE_CUSTOM;
@@ -129,7 +126,7 @@ static void test_scissor_change_splits_sprite_draws(void) {
     TEST_ASSERT_EQUAL_UINT32(2U, s_probe_count);
     TEST_ASSERT_EQUAL_UINT32(draws_before + 1U, s_probe_draws[0]);
     TEST_ASSERT_EQUAL_UINT32(draws_before + 1U, s_probe_draws[1]);
-    TEST_ASSERT_EQUAL_UINT32(s_probe_scissor_enables[0] + 1U, s_probe_scissor_enables[1]);
+    TEST_ASSERT_EQUAL_UINT32(s_probe_scissors[0] + 1U, s_probe_scissors[1]);
     TEST_ASSERT_EQUAL_UINT32(draws_before + 2U, nt_gfx_draw_calls(&g_nt_gfx.counters));
 }
 
@@ -138,7 +135,7 @@ static void test_scissor_change_splits_text_draws(void) {
     bind_real_font();
     make_text(0, 0);
     s_test_cmds[1].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START;
-    s_test_cmds[1].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 800, .height = 600};
+    s_test_cmds[1].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 400, .height = 300}; /* not the whole rect: a change */
     s_test_cmds[1].renderData.clip.horizontal = true;
     s_test_cmds[1].renderData.clip.vertical = true;
     make_text(2, 20);

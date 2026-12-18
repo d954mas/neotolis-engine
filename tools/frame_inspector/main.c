@@ -68,7 +68,6 @@
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_input.h"
 #include "ui/nt_ui_label.h"
-#include "ui/nt_ui_scale.h"
 #include "ui/nt_ui_scroll.h"
 #include "ui/nt_ui_vlist.h"
 #include "window/nt_window.h"
@@ -3276,11 +3275,9 @@ static void frame(void) {
         rebuild_rows(); /* keys move over the rows the last frame's clicks left */
     }
     s.fb_w = fb_w;
-    const nt_ui_scale_t scale = nt_ui_compute_scale(&(nt_ui_scale_desc_t){.ref_w = fb_w, .ref_h = fb_h, .mode = NT_UI_SCALE_EXPAND}, fb_w, fb_h);
-    const nt_ui_scale_ortho_t ortho = nt_ui_scale_ortho(&scale);
     mat4 proj;
     mat4 view;
-    glm_ortho(ortho.left, ortho.right, ortho.bottom, ortho.top, -1.0F, 1.0F, proj);
+    nt_ui_make_screen_view_proj(fb_w, fb_h, (float *)proj);
     glm_mat4_identity(view);
     nt_frame_uniforms_t uniforms = {0};
     memcpy(uniforms.view_proj, proj, 64);
@@ -3295,7 +3292,8 @@ static void frame(void) {
 
     const nt_material_info_t *sprite = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *txt = nt_material_get_info(s_text_material);
-    const bool can_render = s_bound_atlas && s_bound_font && nt_gfx_program_ready(sprite->program) && nt_gfx_program_ready(txt->program);
+    /* The 1600x900 stand-in keeps the monkey's input finite; a minimized window skips the UI frame. */
+    const bool can_render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_bound_atlas && s_bound_font && nt_gfx_program_ready(sprite->program) && nt_gfx_program_ready(txt->program);
     /* The wheel over the tracks (last frame's layout) belongs to the frame axis: the UI gets the pointer without it. */
     nt_pointer_t pointer = *frame_pointer();
     const nt_ui_bbox_t tracks = nt_ui_get_bbox(s_ctx, CLAY_ID("tracks").id);
@@ -3307,10 +3305,11 @@ static void frame(void) {
         pointer.wheel_dy = 0.0F;
     }
     if (can_render) {
-        nt_ui_begin(
-            s_ctx,
-            &(nt_ui_frame_desc_t){
-                .layout_w = scale.logical_w, .layout_h = scale.logical_h, .dt = g_nt_app.dt, .pointers = &pointer, .pointer_count = 1, .viewport = nt_ui_viewport_from_scale(&scale, g_nt_window.dpr)});
+        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
+                                                 /* the layout is the framebuffer */ .dt = g_nt_app.dt,
+                                                 .pointers = &pointer,
+                                                 .pointer_count = 1,
+                                                 .px_per_dp = g_nt_window.dpr});
         ui_keys();
         declare_ui();
         nt_ui_end(s_ctx);
@@ -3324,8 +3323,7 @@ static void frame(void) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {k_bg.r / 255.0F, k_bg.g / 255.0F, k_bg.b / 255.0F, 1.0F}, .clear_depth = 1.0F});
     if (can_render) {
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms, sizeof(uniforms));
-        const nt_ui_target_t target = nt_ui_scale_make_target(&scale);
-        nt_ui_walk(s_ctx, &target);
+        nt_ui_walk(s_ctx);
     }
     nt_gfx_end_pass();
     nt_gfx_end_frame();

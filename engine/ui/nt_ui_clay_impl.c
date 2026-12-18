@@ -700,99 +700,20 @@ static uint16_t probe_copy_string(char *dst, uint32_t cap, const char *src, int3
     return (uint16_t)n;
 }
 
-/* Column-major mat4 × vec4 (mirror of nt_ui.c's static-inline helper; that one is file-local). */
-static void probe_mat4_mul_vec4(const float m[16], const float v[4], float out[4]) {
-    out[0] = (m[0] * v[0]) + (m[4] * v[1]) + (m[8] * v[2]) + (m[12] * v[3]);
-    out[1] = (m[1] * v[0]) + (m[5] * v[1]) + (m[9] * v[2]) + (m[13] * v[3]);
-    out[2] = (m[2] * v[0]) + (m[6] * v[1]) + (m[10] * v[2]) + (m[14] * v[3]);
-    out[3] = (m[3] * v[0]) + (m[7] * v[1]) + (m[11] * v[2]) + (m[15] * v[3]);
-}
-
-/* Returns true if the element has an identity 2D-affine subset (no rotation/scale/translation). */
-static bool probe_xform_is_identity_2d(const float m[16]) { return (m[0] == 1.0F) && (m[4] == 0.0F) && (m[1] == 0.0F) && (m[5] == 1.0F) && (m[12] == 0.0F) && (m[13] == 0.0F); }
-
-/* Min/max accumulator over the 4 projected corners → bounds = {x, y, w, h}. */
-typedef struct {
-    float minx, miny, maxx, maxy;
-} probe_aabb_t;
-
-static void probe_aabb_add(probe_aabb_t *a, uint32_t k, float px, float py) {
-    if (k == 0U) {
-        a->minx = a->maxx = px;
-        a->miny = a->maxy = py;
-        return;
-    }
-    a->minx = (px < a->minx) ? px : a->minx;
-    a->maxx = (px > a->maxx) ? px : a->maxx;
-    a->miny = (py < a->miny) ? py : a->miny;
-    a->maxy = (py > a->maxy) ? py : a->maxy;
-}
-
-static void probe_aabb_store(const probe_aabb_t *a, float bounds[4]) {
-    bounds[0] = a->minx;
-    bounds[1] = a->miny;
-    bounds[2] = a->maxx - a->minx;
-    bounds[3] = a->maxy - a->miny;
-}
-
-/* 2D ctx bounds: identity fast-path keeps the trivial Y-flip; transformed elements project the 4
- * Clay corners through the 2D-affine subset of tree_baked.m (then the helper's GL-Y-up flip). */
-static void probe_fill_bounds_2d(const float m[16], float vh, const float corners[4][2], float bx, float by, float bw, float bh, float bounds[4]) {
-    if (probe_xform_is_identity_2d(m)) {
-        bounds[0] = bx;
-        bounds[1] = vh - by - bh; /* GL Y-up top-left */
-        bounds[2] = bw;
-        bounds[3] = bh;
-        return;
-    }
-    probe_aabb_t a = {0};
-    for (uint32_t k = 0; k < 4U; ++k) {
-        float px = 0.0F;
-        float py = 0.0F;
-        nt_ui_internal_project_layout_to_world(m, 0.0F, vh, corners[k][0], corners[k][1], &px, &py);
-        probe_aabb_add(&a, k, px, py);
-    }
-    probe_aabb_store(&a, bounds);
-}
-
-/* 3D ctx bounds: corner -> world (tree_baked.m) -> clip (view_proj) -> NDC -> framebuffer px (GL
- * Y-up, no extra flip; ortho-equivalent to the 2D path). Returns false if any corner is behind the
- * camera (clip[3] <= 0) — caller flags visible=false and the sentinel zero rect avoids a bad divide. */
-static bool probe_fill_bounds_3d(const float world_m[16], const float view_proj[16], float vw, float vh, const float corners[4][2], float bounds[4]) {
-    probe_aabb_t a = {0};
-    for (uint32_t k = 0; k < 4U; ++k) {
-        const float local[4] = {corners[k][0], corners[k][1], 0.0F, 1.0F};
-        float world[4];
-        float clip[4];
-        probe_mat4_mul_vec4(world_m, local, world);
-        probe_mat4_mul_vec4(view_proj, world, clip);
-        if (clip[3] <= 0.0F) {
-            bounds[0] = 0.0F;
-            bounds[1] = 0.0F;
-            bounds[2] = 0.0F;
-            bounds[3] = 0.0F;
-            return false;
-        }
-        const float px = (((clip[0] / clip[3]) * 0.5F) + 0.5F) * vw;
-        const float py = (((clip[1] / clip[3]) * 0.5F) + 0.5F) * vh;
-        probe_aabb_add(&a, k, px, py);
-    }
-    probe_aabb_store(&a, bounds);
-    return true;
-}
-
-/* Fills bounds (GL-Y-up framebuffer px) as the AABB of the element's 4 projected layout corners.
- * Returns false only for a behind-camera 3D corner (caller marks the node not visible). */
+/* Fills bounds (GL-Y-up framebuffer px) as the AABB of the element's box as projected, the walker's clip
+ * math. Returns false when nothing of it is between the near and far planes (caller marks the node not visible). */
 static bool probe_fill_bounds(const nt_ui_context_t *ctx, int32_t elem_idx, float bx, float by, float bw, float bh, float bounds[4]) {
-    const float vw = nt_ui_clay_priv_layout_width(ctx->clay);
-    const float vh = nt_ui_clay_priv_layout_height(ctx->clay);
-    const float corners[4][2] = {{bx, by}, {bx + bw, by}, {bx + bw, by + bh}, {bx, by + bh}};
-    const float *m = ctx->tree_baked[elem_idx].m;
-    if (!ctx->use_raycast_input) {
-        probe_fill_bounds_2d(m, vh, corners, bx, by, bw, bh, bounds);
-        return true;
+    float r[4];
+    if (!nt_ui_internal_box_layout_aabb(ctx, ctx->tree_baked[elem_idx].m, (Clay_BoundingBox){bx, by, bw, bh}, r)) {
+        memset(bounds, 0, 4U * sizeof(float));
+        return false;
     }
-    return probe_fill_bounds_3d(m, ctx->view_proj, vw, vh, corners, bounds);
+    const float vh = nt_ui_clay_priv_layout_height(ctx->clay);
+    bounds[0] = r[0];
+    bounds[1] = vh - r[3];
+    bounds[2] = r[2] - r[0];
+    bounds[3] = r[3] - r[1];
+    return true;
 }
 
 /* Intersects r with c in place (x, y, w, h); an empty result has a zero w or h. */
@@ -809,7 +730,7 @@ static void probe_rect_clip(float r[4], const float c[4]) {
 
 /* The part of an element's projected bounds the draw shows: the viewport, then each clip ancestor's box under the
  * ancestor's own transform (the scissor it draws with), up the clip ids Clay gave, which a floating element takes from
- * its attach parent. The same chain hit-tests walk. Returns false when nothing is left. */
+ * its attach parent, snapped to whole pixels. The same chain hit-tests walk. Returns false when no pixel is left. */
 static bool probe_fill_shown(const nt_ui_context_t *ctx, int32_t elem_idx, const float bounds[4], float shown[4]) {
     const Clay_Context *cc = ctx->clay;
     const float view[4] = {0.0F, 0.0F, nt_ui_clay_priv_layout_width(ctx->clay), nt_ui_clay_priv_layout_height(ctx->clay)};
@@ -826,12 +747,32 @@ static bool probe_fill_shown(const nt_ui_context_t *ctx, int32_t elem_idx, const
         idx = (int32_t)(clip->layoutElement - cc->layoutElements.internalArray);
         float box[4];
         if (!probe_fill_bounds(ctx, idx, clip->boundingBox.x, clip->boundingBox.y, clip->boundingBox.width, clip->boundingBox.height, box)) {
-            shown[2] = 0.0F; /* the clip is behind the camera: so is what it holds */
+            shown[2] = 0.0F; /* the clip is outside the depth range: so is what it holds */
             break;
         }
         probe_rect_clip(shown, box);
     }
-    return shown[2] > 0.0F && shown[3] > 0.0F;
+    if (shown[2] <= 0.0F || shown[3] <= 0.0F) {
+        return false;
+    }
+    /* Snap to the pixels the draw covers, by the scissor's rounding: a sliver over no pixel center shows nothing,
+     * and the center of what is left is on a drawn pixel. */
+    const float lh = view[3];
+    const nt_ui_viewport_t px = nt_ui_layout_rect_to_screen(ctx, shown[0], lh - shown[1] - shown[3], shown[0] + shown[2], lh - shown[1]);
+    if (px.w == 0 || px.h == 0) {
+        shown[2] = 0.0F;
+        shown[3] = 0.0F;
+        return false;
+    }
+    float lt[2];
+    float rb[2];
+    nt_ui_screen_to_layout(ctx, (const float[2]){(float)px.x, (float)px.y}, lt);
+    nt_ui_screen_to_layout(ctx, (const float[2]){(float)(px.x + px.w), (float)(px.y + px.h)}, rb);
+    shown[0] = lt[0];
+    shown[1] = lh - rb[1];
+    shown[2] = rb[0] - lt[0];
+    shown[3] = rb[1] - lt[1];
+    return true;
 }
 
 /* Coarse role for an unregistered, non-text element (text leaves resolve to ROLE_TEXT earlier). */

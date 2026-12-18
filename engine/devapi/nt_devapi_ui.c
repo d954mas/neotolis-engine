@@ -76,7 +76,7 @@ static nt_ui_context_t *resolve_ctx(const cJSON *params, nt_devapi_error *err) {
 // #region ui reads
 /* Declares the one ui.* contract (Y-up, origin bottom-left) that both the read and the write speak.
    width/height are the ctx LAYOUT dims (the same space bounds + the resolve_target flip use), NOT raw
-   g_nt_window.fb_* — those differ under nt_ui_scale. viewport block emitted for 2D only. */
+   g_nt_window.fb_* — those differ under a scaled view. viewport block emitted for 2D only. */
 static void add_meta(cJSON *result, const nt_ui_context_t *ctx) {
     float lw = 0.0F;
     float lh = 0.0F;
@@ -89,14 +89,14 @@ static void add_meta(cJSON *result, const nt_ui_context_t *ctx) {
     devapi_add_number(result, "dpr", (double)g_nt_window.dpr);
     const bool raycast = nt_ui_context_uses_raycast(ctx);
     devapi_add_string(result, "projection", raycast ? "3d" : "2d");
-    /* The viewport block is a 2D-affine device rect; under a 3D-raycast ctx it would be a meaningless
-       identity rect (no device<->layout affine exists), so OMIT it there — present only for 2D. */
+    /* The viewport block is a 2D-affine device rect; under a 3D-raycast ctx layout<->device goes through
+       the game's perspective (no affine exists), so OMIT it there — present only for 2D. */
     if (raycast) {
         return;
     }
     /* Informational device viewport rect, recovered from the converters (no engine getter): the layout
        origin + the (lw,lh) corner map to the device content rect, so a remote bot can map layout<->screen
-       itself. Identity (unscaled) -> {0,0,lw,lh}. */
+       itself. */
     const float origin_layout[2] = {0.0F, 0.0F};
     const float corner_layout[2] = {lw, lh};
     float origin_dev[2];

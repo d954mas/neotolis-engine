@@ -5,7 +5,7 @@
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_label.h"
 
-typedef void (*ui_walk_fn)(nt_ui_context_t *, const nt_ui_target_t *);
+typedef void (*ui_walk_fn)(nt_ui_context_t *);
 typedef void (*ui_label_fn)(nt_ui_context_t *, const nt_ui_element_data_t *, const char *, const nt_ui_label_style_t *);
 static ui_walk_fn volatile s_walk = nt_ui_walk;
 static ui_label_fn volatile s_label = nt_ui_label;

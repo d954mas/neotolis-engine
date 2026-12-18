@@ -23,6 +23,7 @@
 #include "input/nt_input_feed.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_input_test_frame.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_fx_frame.h"
 #include "test_helpers/ui_test_arena.h"
 #include "test_helpers/ui_walker_fixture.h"
@@ -2061,7 +2062,7 @@ static void two_ctx_frame(nt_ui_context_t *other, bool other_front, const nt_poi
     bool front_keys = false;
     for (int k = 0; k < 2; ++k) {
         if ((k == 0) == other_front) {
-            nt_ui_begin(other, &(nt_ui_frame_desc_t){.layout_w = UI_FX_VIEW_W, .layout_h = UI_FX_VIEW_H, .dt = UI_FX_DT, .pointers = &IDLE_PTR, .pointer_count = 1U, .no_keys = front_keys});
+            nt_ui_begin(other, UI_FX_DESC(UI_FX_VIEW_W, UI_FX_VIEW_H, .dt = UI_FX_DT, .pointers = &IDLE_PTR, .pointer_count = 1U, .no_keys = front_keys));
             front_keys = nt_ui_wants_keyboard(other);
             if (open) {
                 nt_ui_popup_open(other, KEYS_POPUP);
@@ -2075,7 +2076,7 @@ static void two_ctx_frame(nt_ui_context_t *other, bool other_front, const nt_poi
             }
             nt_ui_end(other);
         } else {
-            nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = UI_FX_VIEW_W, .layout_h = UI_FX_VIEW_H, .dt = UI_FX_DT, .pointers = p, .pointer_count = 1U, .no_keys = front_keys});
+            nt_ui_begin(s_fx.ctx, UI_FX_DESC(UI_FX_VIEW_W, UI_FX_VIEW_H, .dt = UI_FX_DT, .pointers = p, .pointer_count = 1U, .no_keys = front_keys));
             front_keys = nt_ui_wants_keyboard(s_fx.ctx);
             CLAY({.id = CLAY_ID("root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = IN_X, .y = IN_Y}}}) {
                 (void)nt_ui_input_text(s_fx.ctx, NULL, 0, id, buf, 32U, &s_props, &s_style, &s_field_decl, true, NULL);
@@ -2140,13 +2141,13 @@ static void hint_frame(nt_ui_context_t *back, const nt_pointer_t *front_p, const
     nt_input_poll();
     nt_ui_input_props_t front_props = {.keyboard = NT_UI_KB_NUMERIC};
     nt_ui_input_props_t back_props = {.keyboard = NT_UI_KB_EMAIL};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = UI_FX_VIEW_W, .layout_h = UI_FX_VIEW_H, .dt = UI_FX_DT, .pointers = front_p, .pointer_count = 1U});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(UI_FX_VIEW_W, UI_FX_VIEW_H, .dt = UI_FX_DT, .pointers = front_p, .pointer_count = 1U));
     CLAY({.id = CLAY_ID("root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = IN_X, .y = IN_Y}}}) {
         (void)nt_ui_input_text(s_fx.ctx, NULL, 0, nt_ui_id("front_field"), front_buf, 32U, &front_props, &s_style, &s_field_decl, true, NULL);
     }
     nt_ui_end(s_fx.ctx);
     const bool front_keys = nt_ui_wants_keyboard(s_fx.ctx);
-    nt_ui_begin(back, &(nt_ui_frame_desc_t){.layout_w = UI_FX_VIEW_W, .layout_h = UI_FX_VIEW_H, .dt = UI_FX_DT, .pointers = back_p, .pointer_count = 1U, .no_keys = front_keys});
+    nt_ui_begin(back, UI_FX_DESC(UI_FX_VIEW_W, UI_FX_VIEW_H, .dt = UI_FX_DT, .pointers = back_p, .pointer_count = 1U, .no_keys = front_keys));
     CLAY({.id = CLAY_ID("root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = IN_X, .y = IN_Y + 100.0F}}}) {
         (void)nt_ui_input_text(back, NULL, 0, nt_ui_id("back_field"), back_buf, 32U, &back_props, &s_style, &s_field_decl, true, NULL);
     }

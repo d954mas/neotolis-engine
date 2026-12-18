@@ -43,7 +43,6 @@
 #include "ui/nt_ui_rich_fx.h"
 #include "ui/nt_ui_rich_tagset.h"
 #include "ui/nt_ui_rich_text.h"
-#include "ui/nt_ui_scale.h"
 #include "ui/nt_ui_scroll.h"
 #include "ui/nt_ui_slider.h"
 #include "ui/nt_ui_state.h"
@@ -2158,7 +2157,7 @@ typedef struct {
      * nt_ui_walk (box->NDC aspect); world_mat4 arrives per-call. */
     struct {
         float view_proj[16]; /* the frame UBO ortho (LAYOUT -> clip, logical, no Y-flip) */
-        float fb_w, fb_h;    /* physical framebuffer dims (box NDC half-extent -> px aspect) */
+        float fb_w, fb_h;    /* UI viewport px (box NDC half-extent -> px aspect) */
     } cube_view;
 } rich_obj_demo_t;
 static rich_obj_demo_t s_rich_obj_demo;
@@ -3824,30 +3823,26 @@ static void frame(void) {
         try_bind_resources();
     }
 
-    const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800);
-    const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 600);
-
-    nt_ui_scale_desc_t scale_desc = {.ref_w = UI_REF_W, .ref_h = UI_REF_H, .mode = NT_UI_SCALE_EXPAND};
-    nt_ui_scale_t scale = nt_ui_compute_scale(&scale_desc, fb_w, fb_h);
-    nt_ui_scale_ortho_t ortho = nt_ui_scale_ortho(&scale);
-
-    mat4 view_m;
-    mat4 proj_m;
-    mat4 vp;
-    glm_mat4_identity(view_m);
-    glm_ortho(ortho.left, ortho.right, ortho.bottom, ortho.top, -1.0F, 1.0F, proj_m);
-    glm_mat4_mul(proj_m, view_m, vp);
-
+    /* An empty framebuffer (minimized window) skips the UI frame. */
+    const bool has_fb = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
+    nt_ui_mapping_t ui_mapping = {0};
     nt_frame_uniforms_t uniforms = {0};
-    memcpy(uniforms.view_proj, vp, 64);
-    memcpy(uniforms.view, view_m, 64);
-    memcpy(uniforms.proj, proj_m, 64);
-    uniforms.resolution[0] = fb_w;
-    uniforms.resolution[1] = fb_h;
-    uniforms.resolution[2] = (fb_w > 0.0F) ? (1.0F / fb_w) : 0.0F;
-    uniforms.resolution[3] = (fb_h > 0.0F) ? (1.0F / fb_h) : 0.0F;
-    uniforms.near_far[0] = -1.0F;
-    uniforms.near_far[1] = 1.0F;
+    mat4 vp = GLM_MAT4_IDENTITY_INIT;
+    if (has_fb) {
+        ui_mapping = nt_ui_compute_scale(UI_REF_W, UI_REF_H, NT_UI_SCALE_EXPAND, (int32_t)g_nt_window.fb_width, (int32_t)g_nt_window.fb_height);
+        mat4 view_m;
+        glm_mat4_identity(view_m);
+        nt_ui_make_screen_view_proj(ui_mapping.layout_w, ui_mapping.layout_h, (float *)vp);
+        memcpy(uniforms.view_proj, vp, 64);
+        memcpy(uniforms.view, view_m, 64);
+        memcpy(uniforms.proj, vp, 64);
+        uniforms.resolution[0] = (float)ui_mapping.viewport.w;
+        uniforms.resolution[1] = (float)ui_mapping.viewport.h;
+        uniforms.resolution[2] = 1.0F / (float)ui_mapping.viewport.w;
+        uniforms.resolution[3] = 1.0F / (float)ui_mapping.viewport.h;
+        uniforms.near_far[0] = -1.0F;
+        uniforms.near_far[1] = 1.0F;
+    }
 
 #if NT_METRICS_ENABLED && NT_GFX_GPU_TIMING_ENABLED
     nt_gfx_begin_segment("frame");
@@ -3857,7 +3852,7 @@ static void frame(void) {
 
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool can_render = s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
         ensure_ids();
@@ -3868,12 +3863,7 @@ static void frame(void) {
 
         s_state.cursor = NT_CURSOR_SYSTEM_ARROW;
         /* Pass the RAW device pointer; the ctx converts it via the scale-derived viewport. */
-        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.layout_w = scale.logical_w,
-                                                 .layout_h = scale.logical_h,
-                                                 .dt = g_nt_app.dt,
-                                                 .pointers = &g_nt_input.pointers[g_nt_input.primary],
-                                                 .pointer_count = 1,
-                                                 .viewport = nt_ui_viewport_from_scale(&scale, g_nt_window.dpr)});
+        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = ui_mapping, .dt = g_nt_app.dt, .pointers = &g_nt_input.pointers[g_nt_input.primary], .pointer_count = 1, .px_per_dp = g_nt_window.dpr});
 
         CLAY({.id = CLAY_ID("root"),
               .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)},
@@ -3903,8 +3893,8 @@ static void frame(void) {
          * aspect. NO viewport/scissor touch in the draw -> nothing else to stash. */
         {
             memcpy(s_rich_obj_demo.cube_view.view_proj, vp, 64);
-            s_rich_obj_demo.cube_view.fb_w = scale.fb_w;
-            s_rich_obj_demo.cube_view.fb_h = scale.fb_h;
+            s_rich_obj_demo.cube_view.fb_w = (float)ui_mapping.viewport.w;
+            s_rich_obj_demo.cube_view.fb_h = (float)ui_mapping.viewport.h;
         }
     }
 
@@ -3935,10 +3925,9 @@ static void frame(void) {
     if (can_render) {
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms, sizeof(uniforms));
 
-        nt_ui_target_t target = nt_ui_scale_make_target(&scale);
-        nt_ui_walk(s_ctx, &target);
+        nt_ui_walk(s_ctx);
 
-        nt_ui_inspector_overlay_draw(s_ctx, &target, s_font, 16.0F);
+        nt_ui_inspector_overlay_draw(s_ctx, s_font, 16.0F);
 
         {
             /* Bottom-RIGHT overlay: nt_debug_overlay_draw emits 4 lines (FPS/CPU/GPU/Draws) descending in
@@ -3946,7 +3935,7 @@ static void frame(void) {
              * ~92px up so the last line stays on screen — keeps the HUD clear of the left nav tabs. */
             mat4 stats_model;
             glm_mat4_identity(stats_model);
-            glm_translate(stats_model, (vec3){scale.logical_w - 170.0F, 92.0F, 0.0F});
+            glm_translate(stats_model, (vec3){ui_mapping.layout_w - 170.0F, 92.0F, 0.0F});
             const uint32_t stats_color = NT_RGBA8(204, 230, 204, 255);
             nt_debug_overlay_draw(s_text_material, s_font, (const float *)stats_model, 16.0F, stats_color);
         }

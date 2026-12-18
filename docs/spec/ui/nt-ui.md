@@ -223,10 +223,12 @@ Two coord-space modes are gated by `nt_ui_create_desc_t.use_raycast_input`:
 
 - **2D ctx** (default): screen Y-flip (Clay layout Y-down → GL Y-up) is
   folded into `world_mat4` once per dispatch (negate m[1]/m[5]/m[9],
-  add `vy+vh` to m[13]). Hit-test reverses through the top-left 2×2 +
-  col3 of the same mat4 (closed-form inverse-affine).
+  add the layout height to m[13]); the viewport maps layout to device. Hit-test
+  reverses through the top-left 2×2 + col3 of the same mat4 (closed-form
+  inverse-affine).
 - **3D ctx** (`use_raycast_input=true`): walker leaves `world_mat4`
-  unflipped; the game owns the screen mapping via `nt_ui_frame_desc_t.view_proj`.
+  unflipped; the game owns the screen mapping via `nt_ui_frame_desc_t.view_proj`,
+  inside the frame's viewport, which the walk sets in both modes.
   Hit-test raycasts pointer → NDC (Clay Y-down to NDC Y-up) → world ray
   via `inv_view_proj` → ray-plane at widget Z=0 → `mat4_inv_trs(baked.m)`
   back to widget-local → bbox check. Optional `element_depth_bias_ndc`
@@ -273,7 +275,8 @@ measured peak.
 A frame starts with `nt_ui_begin(ctx, &frame)`: `nt_ui_frame_desc_t` carries everything
 the frame's input decisions read — layout size, dt, the raw device pointers with their
 `pointer_count` and `primary` (the pointer menus, the Clay feed and the inspector follow),
-the device viewport (zero = identity), for a 3D ctx the `view_proj`, the per-pointer
+the device viewport and its `px_per_dp` (both required; see "Device rect"), for a 3D ctx
+the `view_proj`, the per-pointer
 occlusion in 2D and 3D (3D: the ray cutoff; 0 hides the pointer from the context; a 2D ctx
 takes only 0 or `+INFINITY`, asserted), and `no_keys` (see "Key owner"). Pass the whole
 `g_nt_input.pointers` array (then pointer `i` is the `nt_input` slot) or the primary
@@ -703,8 +706,8 @@ platform edge — `1.0 == one physical detent` (GLFW pass-through; web `deltaMod
 to notches), so wheel strength is platform-independent and the consumer scales by
 `wheel_step_px`. Scroll sizes (`wheel_step_px`, bar/hit dimensions) are in the coordinate
 space passed to `nt_ui_begin`; gesture tolerances (slop, double-click radius, tap-to-stop
-speed) are in dp, converted per axis through `nt_ui_viewport_t.px_per_dp` (the window
-DPR; the identity viewport uses 1). The
+speed) are in dp, converted per axis through `nt_ui_frame_desc_t.px_per_dp` (the window
+DPR). The
 scrollbar (2-piece slice9 track + thumb, both axes) emits as floating children of
 the container with
 ALWAYS / AUTO / AUTO_HIDE visibility (AUTO_HIDE shows on scroll activity and fades
@@ -961,12 +964,44 @@ that take atlas art — `nt_ui_image`, `nt_ui_panel_begin`, and the
 button/checkbox style structs — take this single ref rather than separate
 `(atlas, region_index)` arguments.
 
+## Device rect
+
+`nt_ui_frame_desc_t.mapping` (`nt_ui_mapping_t {layout_w, layout_h, viewport}`) is a frame's
+layout and its one device rect: surface pixels of the pass the walk draws into, top-left
+origin, y down, as `nt_gfx_set_viewport` takes it. The layout maps onto the rect per axis.
+`nt_ui_begin` converts device pointers through it, `nt_ui_walk(ctx)` sets it as the gfx
+viewport and scissor, clips inside it and leaves both there, also when the atlas is not
+ready yet, and `nt_ui_layout_to_screen`
+gives positions in it. A zero size asserts: a game skips the UI frame while its
+framebuffer is empty. `nt_ui_compute_scale(ref_w, ref_h, mode, fb_w, fb_h)` returns the
+mapping for the four scale modes: the size is rounded to whole pixels (at least 1) before
+the rect is centred, so CROP gets an exact size and a negative origin. The UI does not know
+the target size, so under CROP the DevAPI probe clips to the layout, not to the screen: a
+node in a cut-off edge reports visible.
+
+A clip converts each layout edge to a pixel edge once, `vp_pos + ceil(edge × vp_size /
+layout_size − 0.5)`: the pixel-center rule, so a clip keeps the pixels a fill of its box
+covers and an empty clip stays empty. At an edge exactly on a pixel center the GPU's tie
+rule decides the fill, so the two may differ by one row there. Nested clips intersect in
+layout space before that conversion. `nt_ui_layout_rect_to_screen` gives the same pixels
+for any layout rect, so game drawing inside a UI cell lines up with the cell's clip.
+
 ## Scissor limitation
 
 GL scissor is axis-aligned in framebuffer
 space. A rotated scroll container is clipped by the AABB of its
 rotated corners, so content can poke past the visual corners.
 Stencil-mask fix is out of scope for v1.
+
+A clip is the AABB of its box as drawn, in layout space, clamped to its parent
+clip and the first one to the layout. In a 3D context the box goes through the
+element's world matrix with its depth bias and through `view_proj`; the quad is
+clipped to the near and far planes first, as the GPU clips it, so a panel the
+camera passes through keeps its visible part and one wholly behind the camera
+or past the far plane shows nothing. Hit-test takes only hits between the two
+planes. The DevAPI probe projects element and clip boxes with the same
+function, but through the baked matrices without the depth bias: hit-test
+uses the unbiased plane, so a DevAPI click lands where the pointer hits.
 
 A clip with zero extent along an axis it clips (for example a collapsed
 scroll container) yields a zero-area scissor, so its subtree and any float
@@ -985,6 +1020,5 @@ sharp under non-uniform scale and 3D rotation: no size is derived from the
 matrix.
 
 The text shader pads each glyph by half a screen pixel, sized from
-`Globals.resolution`. For a walk it must be the physical size of the viewport the
-walk sets from its `nt_ui_target_t`: the content rect under LETTERBOX or CROP
-(`nt_ui_viewport_from_scale` `w`, `h`), not the framebuffer.
+`Globals.resolution`. For a walk it must be the `w` and `h` of the frame's viewport
+(`nt_ui_mapping_t.viewport`), the rect the walk sets, not the framebuffer.

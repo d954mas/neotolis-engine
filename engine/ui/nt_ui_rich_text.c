@@ -1750,7 +1750,7 @@ static float rich_resolve_width(nt_ui_context_t *ctx, uint32_t id, float contain
     float w = container_w;
     if (w <= 0.0F) {
         const nt_ui_bbox_t bb = nt_ui_get_bbox(ctx, id);
-        w = bb.found ? bb.width : ctx->begin_w; /* first frame: full screen width, then settles */
+        w = bb.found ? bb.width : ctx->mapping.layout_w; /* first frame: full screen width, then settles */
     }
     if (!(w > 1.0F)) {
         w = 1.0F; /* never 0/negative -> the greedy break would loop */

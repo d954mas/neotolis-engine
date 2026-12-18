@@ -451,7 +451,7 @@ static void nt_gfx_gl_cache_ground_state(void) {
     NT_GL(glBlendColor, 0.0F, 0.0F, 0.0F, 0.0F);
     NT_GL(glDisable, GL_POLYGON_OFFSET_FILL);
     NT_GL(glPolygonOffset, 0.0F, 0.0F);
-    NT_GL(glDisable, GL_SCISSOR_TEST);
+    NT_GL(glEnable, GL_SCISSOR_TEST); /* always on: a pass starts with the whole-target box */
     NT_GL(glActiveTexture, GL_TEXTURE0);
     for (uint32_t unit = 0; unit < NT_GFX_MAX_TEXTURE_SLOTS; unit++) {
         NT_GL(glBindSampler, unit, 0);
@@ -1024,6 +1024,7 @@ void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_targe
         s_bound_framebuffer = fbo;
     }
     gl_set_viewport(0, 0, (int)width, (int)height);
+    NT_GL(glScissor, 0, 0, (GLsizei)width, (GLsizei)height);
     GLbitfield clear = 0;
     if (!desc->load_color) {
         clear |= GL_COLOR_BUFFER_BIT;
@@ -1045,7 +1046,7 @@ void nt_gfx_backend_begin_pass(const nt_pass_desc_t *desc, uint32_t render_targe
         }
     }
     if (clear != 0) {
-        NT_GL(glClear, clear); /* scissor is off: the front-end ends every pass with it off */
+        NT_GL(glClear, clear);
     }
 }
 
@@ -1054,6 +1055,7 @@ void nt_gfx_backend_end_pass(const nt_pass_desc_t *desc, uint32_t resolve_backen
     /* The pass's framebuffer stays bound for READ. A whole-rect blit followed at once by the invalidate of the read
      * framebuffer lets ANGLE's Vulkan backend resolve inside the render pass instead of storing the samples. */
     if (resolve_backend != 0) {
+        NT_GL(glScissor, 0, 0, (GLsizei)width, (GLsizei)height); /* the blit honors the scissor test */
         NT_GL(glBindFramebuffer, GL_DRAW_FRAMEBUFFER, s_render_target_gl[resolve_backend]);
         NT_GL(glBlitFramebuffer, 0, 0, (GLint)width, (GLint)height, 0, 0, (GLint)width, (GLint)height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         target = GL_READ_FRAMEBUFFER;
@@ -1098,19 +1100,10 @@ void nt_gfx_backend_clear(const nt_clear_desc_t *desc) {
 
 /* ---- Scissor and viewport ----
  *
- * Raw GL bottom-left convention. Callers are expected to y-flip if they
- * think in top-left space. */
+ * Raw GL bottom-left convention: the front end flips the API's top-left rects. */
 
 /* Uncached: the UI emits a distinct rect per clipped element, so a diff never hits. */
 void nt_gfx_backend_set_scissor(int x, int y, int w, int h) { NT_GL(glScissor, x, y, (GLsizei)w, (GLsizei)h); }
-
-void nt_gfx_backend_set_scissor_enabled(bool enabled) {
-    if (enabled) {
-        NT_GL(glEnable, GL_SCISSOR_TEST);
-    } else {
-        NT_GL(glDisable, GL_SCISSOR_TEST);
-    }
-}
 
 void nt_gfx_backend_set_viewport(int x, int y, int w, int h) { gl_set_viewport(x, y, w, h); }
 

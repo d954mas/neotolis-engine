@@ -3,7 +3,7 @@ expect page=info back=0
 click "GL draw calls"
 expect page=commands filter="GL draw calls" rows=9 back=1
 key alt+left
-expect page=info filter= back=0 fwd=1 rows=525
+expect page=info filter= back=0 fwd=1 rows=517
 
 # A sentence filters to the records it describes; the filter's label leaves its count out, which a frame switch
 # would make stale.
@@ -18,7 +18,7 @@ key alt+left
 
 # Uploads by buffer: the name opens the buffer's definition, the count filters to the records naming it.
 click buf/frame_vertex#1
-expect page=commands selected=@42
+expect page=commands selected=@40
 key alt+left
 click "14 records"
 expect page=commands filter="records naming buf/frame_vertex#1" rows=14

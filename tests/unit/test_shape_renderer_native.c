@@ -361,7 +361,7 @@ static void test_pixel_width_uses_active_viewport_height(void) {
     uint8_t frame[RT_W * RT_H * 4U] = {0};
     end_frame_and_read(frame);
     TEST_ASSERT_EQUAL_UINT32(6, lit_column(frame, 32, 0, RT_H));
-    assert_pixel(frame, 32, 48, 255, 255, 255);
+    assert_pixel(frame, 32, RT_H / 4, 255, 255, 255); /* the centre of the top-half viewport */
 }
 
 int main(void) {

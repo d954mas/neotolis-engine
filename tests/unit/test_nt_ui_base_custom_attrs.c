@@ -13,6 +13,7 @@
 #include "renderers/nt_sprite_renderer.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/nt_sprite_test_emit.h"
+#include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_image.h"
@@ -78,7 +79,7 @@ static void test_defaults_ride_every_base_emit_in_one_batch(void) {
     const Clay_ElementDeclaration box = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(30)}}};
 
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         CLAY({.id = CLAY_ID("rect"), .layout = box.layout, .backgroundColor = {255, 0, 0, 255}}) {}
         CLAY({.id = CLAY_ID("border"), .layout = box.layout, .border = {.color = {0, 255, 0, 255}, .width = {.left = 2, .right = 2, .top = 2, .bottom = 2}}}) {}
@@ -100,8 +101,7 @@ static void test_defaults_ride_every_base_emit_in_one_batch(void) {
     }
     nt_ui_end(s_fx.ctx);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_rect_command_count(s_fx.ctx));
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_border_command_count(s_fx.ctx));
@@ -158,7 +158,7 @@ static void declare_mixed_frame(nt_material_t mat, bool with_radial) {
     const Clay_ElementDeclaration box = {.layout = {.sizing = {CLAY_SIZING_FIXED(64), CLAY_SIZING_FIXED(32)}}};
 
     nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         CLAY({.id = CLAY_ID("rounded"), .layout = box.layout, .backgroundColor = {255, 0, 0, 255}, .cornerRadius = CLAY_CORNER_RADIUS(6)}) {}
         nt_ui_image(s_fx.ctx, NULL, &slice_ref, &sliced, &box);
@@ -176,10 +176,9 @@ static void test_geometry_widget_shares_base_batch_aligned(void) {
     const nt_material_t mat = make_radial_layout_material();
     ui_walker_fixture_next_frame(&s_fx);
     nt_ui_set_sprite_material(s_fx.ctx, mat);
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
 
     declare_mixed_frame(mat, false);
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     const uint32_t base_end = nt_sprite_test_last_emit().first_vertex + nt_sprite_test_last_emit().vertex_count;
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0U, base_end % 4U, "the base emits leave the batch off a quad boundary");
 
@@ -189,7 +188,7 @@ static void test_geometry_widget_shares_base_batch_aligned(void) {
     nt_gfx_begin_frame(0, 0);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     declare_mixed_frame(mat, true);
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
     const uint32_t first = nt_sprite_test_last_emit().first_vertex;
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);

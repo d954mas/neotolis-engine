@@ -45,8 +45,7 @@ static void test_second_walk_identical(void) {
     c->renderData.rectangle.backgroundColor = (Clay_Color){.r = 200, .g = 200, .b = 200, .a = 255};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     int vp1[4];
     nt_gfx_test_viewport_rect(vp1);
@@ -57,7 +56,7 @@ static void test_second_walk_identical(void) {
     /* In the same pass the second walk's draw would merge into the first walk's. */
     nt_gfx_end_pass();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     int vp2[4];
     nt_gfx_test_viewport_rect(vp2);
@@ -69,12 +68,12 @@ static void test_second_walk_identical(void) {
     TEST_ASSERT_EQUAL_UINT32(delta1, delta2);
 }
 
-/* walker entry applies target->viewport via nt_gfx_set_viewport. */
+/* walker entry applies the begin viewport via nt_gfx_set_viewport, top-left as given. */
 static void test_viewport_applied(void) {
     inject_frozen_cmds(0);
+    s_fx.ctx->mapping.viewport = (nt_ui_viewport_t){100, 200, 640, 480};
 
-    nt_ui_target_t target = {.viewport = {100.0F, 200.0F, 640.0F, 480.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     int vp[4];
     nt_gfx_test_viewport_rect(vp);
@@ -93,8 +92,7 @@ static void test_walk_without_atlas_silent_noop(void) {
     s_test_cmds[0].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 10, .height = 10};
     inject_frozen_cmds(1);
     const uint32_t calls_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     /* No draws, stats zeroed. */
     TEST_ASSERT_EQUAL_UINT32(calls_before, nt_gfx_draw_calls(&g_nt_gfx.counters));
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_command_count(s_fx.ctx));
@@ -103,15 +101,13 @@ static void test_walk_without_atlas_silent_noop(void) {
 /* death-test: walk without sprite material asserts. */
 static void test_walk_without_sprite_material_asserts(void) {
     inject_frozen_cmds(0);
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx, &target));
+    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx));
 }
 
 /* walk without text material asserts at walker entry. */
 static void test_walk_without_text_material_asserts(void) {
     inject_frozen_cmds(0);
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx, &target));
+    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx));
 }
 
 /* walk before begin/end must assert (frozen_cmds is zero-init). */
@@ -126,69 +122,22 @@ static void test_walk_without_end_asserts(void) {
     nt_ui_set_text_material(fresh, s_fx.text_material);
     nt_ui_set_custom_handler(fresh, NULL, NULL);
 
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    NT_TEST_EXPECT_ASSERT(nt_ui_walk(fresh, &target));
+    NT_TEST_EXPECT_ASSERT(nt_ui_walk(fresh));
     nt_ui_destroy_context(fresh);
 }
 
-/* Negative origin is a caller bug ((int) cast would be UB). */
-static void test_walk_negative_viewport_origin_asserts(void) {
-    inject_frozen_cmds(0);
-    nt_ui_target_t target = {.viewport = {-1.0F, 0, 800, 600}};
-    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx, &target));
-}
-
-/* Negative w/h is a caller bug; zero is the legitimate "small" value. */
-static void test_walk_negative_viewport_size_asserts(void) {
-    inject_frozen_cmds(0);
-    nt_ui_target_t neg_w = {.viewport = {0, 0, -1.0F, 600}};
-    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx, &neg_w));
-    nt_ui_target_t neg_h = {.viewport = {0, 0, 800, -1.0F}};
-    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx, &neg_h));
-}
-
-/* Zero viewport is legitimate (minimized tab); walker silent no-ops. */
-static void test_walk_zero_viewport_silent_noop(void) {
-    inject_frozen_cmds(0);
-    const uint32_t calls_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
-    nt_ui_target_t zero_w = {.viewport = {0.0F, 0.0F, 0.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &zero_w);
-    nt_ui_target_t zero_h = {.viewport = {0.0F, 0.0F, 800.0F, 0.0F}};
-    nt_ui_walk(s_fx.ctx, &zero_h);
-    nt_ui_target_t zero_both = {.viewport = {0.0F, 0.0F, 0.0F, 0.0F}};
-    nt_ui_walk(s_fx.ctx, &zero_both);
-    TEST_ASSERT_EQUAL_UINT32(calls_before, nt_gfx_draw_calls(&g_nt_gfx.counters));
-}
-
-/* Zero-viewport walk must overwrite stats (not leave stale prior frame). */
-static void test_walk_zero_viewport_resets_stats(void) {
-    s_test_cmds[0].commandType = CLAY_RENDER_COMMAND_TYPE_RECTANGLE;
-    s_test_cmds[0].boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 10, .height = 10};
-    s_test_cmds[0].renderData.rectangle.backgroundColor = (Clay_Color){.r = 255, .g = 0, .b = 0, .a = 255};
-    inject_frozen_cmds(1);
-    nt_ui_target_t normal = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &normal);
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_command_count(s_fx.ctx));
-
-    nt_ui_target_t zero = {.viewport = {0, 0, 0.0F, 0.0F}};
-    nt_ui_walk(s_fx.ctx, &zero);
-    TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_command_count(s_fx.ctx));
-    TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
-}
-
-/* Zero-viewport walk must disable scissor (clean GL state on entry/exit,
- * symmetric with the non-zero path). */
-static void test_walk_zero_viewport_disables_scissor(void) {
-    /* Enable scissor before walking; walker must reset regardless of viewport. */
+/* The walker owns scissor across the call: it starts at its whole rect whatever the caller left. */
+static void test_walk_sets_whole_scissor_on_entry(void) {
     nt_gfx_set_scissor(10, 10, 50, 50);
-    nt_gfx_set_scissor_enabled(true);
-    TEST_ASSERT_TRUE(nt_gfx_test_scissor_enabled());
 
     inject_frozen_cmds(0);
-    nt_ui_target_t zero = {.viewport = {0, 0, 0.0F, 0.0F}};
-    nt_ui_walk(s_fx.ctx, &zero);
+    nt_ui_walk(s_fx.ctx);
 
-    TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
+    const nt_ui_viewport_t vp = s_fx.ctx->mapping.viewport;
+    int rect[4] = {0};
+    nt_gfx_test_scissor_rect(rect);
+    const int whole[4] = {vp.x, vp.y, vp.w, vp.h};
+    TEST_ASSERT_EQUAL_INT_ARRAY(whole, rect, 4);
 }
 
 /* Set s_setup_bind BEFORE RUN_TEST: setUp fires first, must see the flag. */
@@ -203,15 +152,7 @@ int main(void) {
     s_setup_bind = UI_WALKER_FX_BIND_ALL;
     RUN_TEST(test_walk_without_end_asserts);
     s_setup_bind = UI_WALKER_FX_BIND_ALL;
-    RUN_TEST(test_walk_negative_viewport_origin_asserts);
-    s_setup_bind = UI_WALKER_FX_BIND_ALL;
-    RUN_TEST(test_walk_negative_viewport_size_asserts);
-    s_setup_bind = UI_WALKER_FX_BIND_ALL;
-    RUN_TEST(test_walk_zero_viewport_silent_noop);
-    s_setup_bind = UI_WALKER_FX_BIND_ALL;
-    RUN_TEST(test_walk_zero_viewport_resets_stats);
-    s_setup_bind = UI_WALKER_FX_BIND_ALL;
-    RUN_TEST(test_walk_zero_viewport_disables_scissor);
+    RUN_TEST(test_walk_sets_whole_scissor_on_entry);
     s_setup_bind = UI_WALKER_FX_BIND_ALL;
     RUN_TEST(test_second_walk_identical);
     s_setup_bind = UI_WALKER_FX_BIND_ALL;

@@ -331,16 +331,24 @@ static void declare_ui_overlay(void) {
     if (!ui_ready()) {
         return;
     }
-    const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 960);
-    const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 540);
+    /* A minimized window (empty framebuffer) skips the UI frame. */
+    if (g_nt_window.fb_width == 0 || g_nt_window.fb_height == 0) {
+        return;
+    }
+    const float fb_w = (float)g_nt_window.fb_width;
+    const float fb_h = (float)g_nt_window.fb_height;
 
     char zoom_text[32];
     char blur_text[32];
     (void)snprintf(zoom_text, sizeof zoom_text, "%.2fx", (double)s_demo.sample_zoom);
     (void)snprintf(blur_text, sizeof blur_text, "%.1f px", (double)s_demo.blur_radius);
 
-    nt_ui_begin(s_ui_ctx,
-                &(nt_ui_frame_desc_t){.layout_w = fb_w, .layout_h = fb_h, .dt = g_nt_app.dt, .pointers = g_nt_input.pointers, .pointer_count = NT_INPUT_MAX_POINTERS, .primary = g_nt_input.primary});
+    nt_ui_begin(s_ui_ctx, &(nt_ui_frame_desc_t){.mapping = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
+                                                .dt = g_nt_app.dt,
+                                                .pointers = g_nt_input.pointers,
+                                                .pointer_count = NT_INPUT_MAX_POINTERS,
+                                                .primary = g_nt_input.primary,
+                                                .px_per_dp = g_nt_window.dpr});
     CLAY({.id = CLAY_ID("rtt_ui_root"),
           .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .padding = {.left = 18, .right = 18, .top = 14, .bottom = 0}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
         CLAY({.id = CLAY_ID("rtt_controls"),
@@ -362,8 +370,12 @@ static void draw_ui_overlay(void) {
         return;
     }
 
-    const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 960);
-    const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 540);
+    /* A minimized window (empty framebuffer) skips the UI frame. */
+    if (g_nt_window.fb_width == 0 || g_nt_window.fb_height == 0) {
+        return;
+    }
+    const float fb_w = (float)g_nt_window.fb_width;
+    const float fb_h = (float)g_nt_window.fb_height;
 
     mat4 view_m;
     mat4 proj_m;
@@ -378,14 +390,13 @@ static void draw_ui_overlay(void) {
     memcpy(uniforms.proj, proj_m, 64);
     uniforms.resolution[0] = fb_w;
     uniforms.resolution[1] = fb_h;
-    uniforms.resolution[2] = (fb_w > 0.0F) ? (1.0F / fb_w) : 0.0F;
-    uniforms.resolution[3] = (fb_h > 0.0F) ? (1.0F / fb_h) : 0.0F;
+    uniforms.resolution[2] = 1.0F / fb_w;
+    uniforms.resolution[3] = 1.0F / fb_h;
     uniforms.near_far[0] = -1.0F;
     uniforms.near_far[1] = 1.0F;
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms, sizeof(uniforms));
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, fb_w, fb_h}};
-    nt_ui_walk(s_ui_ctx, &target);
+    nt_ui_walk(s_ui_ctx);
 }
 
 static void draw_scene_contents(void) {

@@ -38,7 +38,7 @@ static const char *ask(const char *line, bool ok) {
 static void assert_holds(const char *text, const char *want) { TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, want), want); }
 
 static void test_commands_answer_and_reject_bad_input(void) {
-    static const char *const k_ok[] = {"help",       "frames",        "frame 0",     "summary",     "groups",           "record @0",        "state @300",
+    static const char *const k_ok[] = {"help",       "frames",        "frame 0",     "summary",     "groups",           "record @0",        "state @297",
                                        "state init", "state end all", "find glDraw", "list merged", "list g2.gl_draws", "list break.range", "list drops"};
     for (uint32_t k = 0; k < sizeof(k_ok) / sizeof(k_ok[0]); k++) {
         (void)ask(k_ok[k], true);
@@ -58,7 +58,7 @@ static void test_commands_answer_and_reject_bad_input(void) {
                  {"record @999999", "no record @999999"},
                  {"record @3x", "no record @3x"},
                  {"record @1 @2", "too many arguments"},
-                 {"state @5 most", "state @N|init|end [all]"},
+                 {"state @3 most", "state @N|init|end [all]"},
                  {"summary extra", "too many arguments"},
                  {"groups g1", "too many arguments"},
                  {"find", "find needs TEXT"},
@@ -73,9 +73,9 @@ static void test_commands_answer_and_reject_bad_input(void) {
     }
     (void)ask("frame 1", false); /* a failed frame keeps the frame commands read */
     assert_holds(ask("frames", true), "\n* 0 1009 ");
-    const size_t all = strlen(ask("state @700 all", true)); /* tabs and trailing spaces change nothing */
-    TEST_ASSERT_EQUAL_size_t(all, strlen(ask("state\t@700  all  ", true)));
-    TEST_ASSERT_GREATER_THAN_size_t(strlen(ask("state @700", true)), all);
+    const size_t all = strlen(ask("state @690 all", true)); /* tabs and trailing spaces change nothing */
+    TEST_ASSERT_EQUAL_size_t(all, strlen(ask("state\t@690  all  ", true)));
+    TEST_ASSERT_GREATER_THAN_size_t(strlen(ask("state @690", true)), all);
 }
 
 /* Ctrl+C's text: a Shift range copies every record of its rows in row order; a selection copies the record and,
@@ -84,26 +84,26 @@ static void test_copy_text_lists_the_range_or_the_selection(void) {
     static char out[32768];
     const fi_frame_t *fr = &s_file.frames[0];
     uint32_t total = 0;
-    const uint32_t lo = fi_row_of(fr, 204);
-    const uint32_t hi = fi_row_of(fr, 209);
-    TEST_ASSERT_EQUAL_UINT32(11, fi_copy_text(fr, 209, true, lo, hi, out, sizeof(out), &total));
+    const uint32_t lo = fi_row_of(fr, 201);
+    const uint32_t hi = fi_row_of(fr, 206);
+    TEST_ASSERT_EQUAL_UINT32(11, fi_copy_text(fr, 206, true, lo, hi, out, sizeof(out), &total));
     TEST_ASSERT_EQUAL_UINT32(11, total);
-    TEST_ASSERT_EQUAL_STRING_LEN("@204 ", out, 5);
-    TEST_ASSERT_NOT_NULL(strstr(out, "\n@209 "));
+    TEST_ASSERT_EQUAL_STRING_LEN("@201 ", out, 5);
+    TEST_ASSERT_NOT_NULL(strstr(out, "\n@206 "));
     uint32_t lines = 0;
     for (const char *p = out; *p != '\0'; p++) {
         lines += *p == '\n' ? 1U : 0U;
     }
     TEST_ASSERT_EQUAL_UINT32(11, lines);
 
-    const uint32_t n = fi_copy_text(fr, 224, false, 0, 0, out, sizeof(out), &total);
+    const uint32_t n = fi_copy_text(fr, 221, false, 0, 0, out, sizeof(out), &total);
     TEST_ASSERT_EQUAL_UINT32(total, n);
     TEST_ASSERT_GREATER_THAN_UINT32(1, n);
-    TEST_ASSERT_EQUAL_STRING_LEN("@224 ", out, 5);
-    TEST_ASSERT_NOT_NULL(strstr(out, "\n  @680 ")); /* a GL call @224 caused */
+    TEST_ASSERT_EQUAL_STRING_LEN("@221 ", out, 5);
+    TEST_ASSERT_NOT_NULL(strstr(out, "\n  @671 ")); /* a GL call @221 caused */
 
     char small[100]; /* the cut: a line too long for what is left ends with " ...", the records after it are left out */
-    const uint32_t cut = fi_copy_text(fr, 209, true, lo, hi, small, sizeof(small), &total);
+    const uint32_t cut = fi_copy_text(fr, 206, true, lo, hi, small, sizeof(small), &total);
     TEST_ASSERT_LESS_THAN_UINT32(11, cut);
     TEST_ASSERT_EQUAL_UINT32(11, total);
     TEST_ASSERT_LESS_THAN(sizeof(small), strlen(small) + 1U);
@@ -167,42 +167,42 @@ static void test_groups_add_up_to_the_frame(void) {
     TEST_ASSERT_EQUAL_UINT64(sum[1], total[1]);
 }
 
-/* @224 starts a new GL draw because a vertex input was set before it; @233 joins it; @204 is instanced. */
+/* @221 starts a new GL draw because a vertex input was set before it; @230 joins it; @201 is instanced. */
 static void test_record_tells_merged_and_broken_draws(void) {
-    const char *text = ask("record @224", true);
-    assert_holds(text, "new_gl_draw 3 of 9\nnot_merged  # a command recorded between\nbecause @223  VERTEX_INPUT");
-    assert_holds(text, "caused @680  glDrawElements");
-    assert_holds(text, "\ninside @216  NOTE label=\"sprite\"\ngroup g2  # > sprite\n");
-    text = ask("record @233", true);
+    const char *text = ask("record @221", true);
+    assert_holds(text, "new_gl_draw 3 of 9\nnot_merged  # a command recorded between\nbecause @220  VERTEX_INPUT");
+    assert_holds(text, "caused @671  glDrawElements");
+    assert_holds(text, "\ninside @213  NOTE label=\"sprite\"\ngroup g2  # > sprite\n");
+    text = ask("record @230", true);
     assert_holds(text, "merged  # no new GL draw call");
-    assert_holds(text, "joined @224 ");
-    assert_holds(text, "\ngl_draw @680  glDrawElements(");
-    assert_holds(ask("record @204", true), "new_gl_draw 1 of 9\nnot_merged instanced");
+    assert_holds(text, "joined @221 ");
+    assert_holds(text, "\ngl_draw @671  glDrawElements(");
+    assert_holds(ask("record @201", true), "new_gl_draw 1 of 9\nnot_merged instanced");
 }
 
 /* A texture of the snapshot and of the sprite group, and a buffer named by vertex inputs, its backend definition
  * and end_frame's upload: each object's definition, its GL name, and every record that names it. */
 static void test_object_lists_where_it_is_named(void) {
-    assert_holds(ask("record @128", true), "\nobject texture tex#1  # object @128.texture\nobject sampler smp/linear_mip_linear_repeat#1  # object @128.sampler\n");
-    const char *text = ask("object @128.texture", true);
-    assert_holds(text, "object tex#1  # TEXTURE 65541\ndefinition @74  DEFINITION CREATE tex#1 slot=5 ");
-    assert_holds(text, "\ngl_name 5\n@74  DEFINITION CREATE tex#1 ");
-    assert_holds(text, "\n@183  DEFINITION STATE TEXTURE slot=5 gl_name=5 tex#1\n@218  NOTE_FIELD page=tex#1\n");
-    assert_holds(text, "\n@689  glBindTexture(GL_TEXTURE_2D,5 tex#1)\n");
+    assert_holds(ask("record @126", true), "\nobject texture tex#1  # object @126.texture\nobject sampler smp/linear_mip_linear_repeat#1  # object @126.sampler\n");
+    const char *text = ask("object @126.texture", true);
+    assert_holds(text, "object tex#1  # TEXTURE 65541\ndefinition @72  DEFINITION CREATE tex#1 slot=5 ");
+    assert_holds(text, "\ngl_name 5\n@72  DEFINITION CREATE tex#1 ");
+    assert_holds(text, "\n@181  DEFINITION STATE TEXTURE slot=5 gl_name=5 tex#1\n@215  NOTE_FIELD page=tex#1\n");
+    assert_holds(text, "\n@679  glBindTexture(GL_TEXTURE_2D,5 tex#1)\n");
     assert_holds(text, "\nrecords 44\n");
     static char texture[8192];
     (void)snprintf(texture, sizeof(texture), "%s", text);
-    TEST_ASSERT_EQUAL_STRING(texture, ask("object @74", true)); /* a definition names its own object first */
-    assert_holds(ask("object @657.0", true), "object prog/shape/fill#1  # PROGRAM ");
-    text = ask("object @639", true);
-    assert_holds(text, "\n@38  DEFINITION CREATE vi/sprite_vi#1 ");
-    assert_holds(text, "\n@641  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,1 buf/frame_index#1)\nrecords 6\n");
-    TEST_ASSERT_NULL(strstr(ask("record @79", true), "object gl_name")); /* a definition's own GL name is not a second object */
+    TEST_ASSERT_EQUAL_STRING(texture, ask("object @72", true)); /* a definition names its own object first */
+    assert_holds(ask("object @648.0", true), "object prog/shape/fill#1  # PROGRAM ");
+    text = ask("object @630", true);
+    assert_holds(text, "\n@36  DEFINITION CREATE vi/sprite_vi#1 ");
+    assert_holds(text, "\n@632  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,1 buf/frame_index#1)\nrecords 6\n");
+    TEST_ASSERT_NULL(strstr(ask("record @77", true), "object gl_name")); /* a definition's own GL name is not a second object */
     assert_holds(ask("object @000000000000000000000000009", false), "error: the frame has no record @000000000000000000000000009");
     /* a note's handle is selected by value: its key is game text, never a command token */
-    assert_holds(ask("record @218", true), "\nobject value tex#1  # object @218.value\n");
-    assert_holds(ask("object @128.unit", false), "error: record @128 names no object by unit");
-    assert_holds(ask("object @1", false), "error: record @1 names no object;");
+    assert_holds(ask("record @215", true), "\nobject value tex#1  # object @215.value\n");
+    assert_holds(ask("object @126.unit", false), "error: record @126 names no object by unit");
+    assert_holds(ask("object @0", false), "error: record @0 names no object;");
     assert_holds(ask("object", false), "error: object needs @N[.FIELD]");
 }
 
@@ -211,30 +211,30 @@ static void test_object_lists_where_it_is_named(void) {
 static void test_state_views(void) {
     const fi_frame_t *fr = &s_file.frames[0];
     static fi_state_view_t v;
-    fi_state_at(fr, 635, &v);
-    TEST_ASSERT_EQUAL_UINT32(623, v.was);
-    TEST_ASSERT_EQUAL_UINT32(712, v.gl_at);
-    TEST_ASSERT_EQUAL_UINT32(709, v.was_gl_at);
+    fi_state_at(fr, 627, &v);
+    TEST_ASSERT_EQUAL_UINT32(616, v.was);
+    TEST_ASSERT_EQUAL_UINT32(702, v.gl_at);
+    TEST_ASSERT_EQUAL_UINT32(699, v.was_gl_at);
     TEST_ASSERT_EQUAL_UINT8(FI_COMPARE_PREVIOUS_DRAW, v.compare);
-    TEST_ASSERT_EQUAL_UINT32(9, fi_verdict(fr, 635).ordinal);
-    fi_state_at(fr, 233, &v);
-    TEST_ASSERT_EQUAL_UINT32(224, v.was);
-    TEST_ASSERT_EQUAL_UINT32(680, v.gl_at);
+    TEST_ASSERT_EQUAL_UINT32(9, fi_verdict(fr, 627).ordinal);
+    fi_state_at(fr, 230, &v);
+    TEST_ASSERT_EQUAL_UINT32(221, v.was);
+    TEST_ASSERT_EQUAL_UINT32(671, v.gl_at);
     TEST_ASSERT_TRUE(fi_state_frame(fr, false, &v));
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, v.was);
-    TEST_ASSERT_EQUAL_UINT32(194, v.gl_at);
+    TEST_ASSERT_EQUAL_UINT32(192, v.gl_at);
     TEST_ASSERT_TRUE(fi_state_frame(fr, true, &v));
-    TEST_ASSERT_EQUAL_UINT32(194, v.was);
+    TEST_ASSERT_EQUAL_UINT32(192, v.was);
     TEST_ASSERT_EQUAL_UINT32(fr->view.count - 1U, v.gl_at);
     TEST_ASSERT_EQUAL_UINT8(FI_COMPARE_FRAME_START, v.compare);
     static fi_state_line_t lines[FI_STATE_LINES];
     const uint32_t n = fi_state_lines(fr, &v, true, lines);
     uint32_t scissor = FI_NONE;
     for (uint32_t k = 0; k < n; k++) {
-        scissor = lines[k].gl && strcmp(lines[k].name, "GL_SCISSOR_TEST") == 0 ? k : scissor;
+        scissor = lines[k].gl && strcmp(lines[k].name, "Scissor") == 0 ? k : scissor;
     }
     TEST_ASSERT_NOT_EQUAL(FI_NONE, scissor);
-    TEST_ASSERT_TRUE(lines[scissor].changed); /* enabled at the start, disabled at the end */
+    TEST_ASSERT_TRUE(lines[scissor].changed); /* unset at the start, the whole target at the end */
 }
 
 /* Files of two runs joined repeat a sequence: the index still reaches the second frame. */
@@ -247,11 +247,11 @@ static void test_a_repeated_sequence_has_two_addresses(void) {
     fi_file_close(&s_file);
     fi_file_load(&s_file, "joined\n= ok", text, len * 2); /* a name's line break cannot end an answer */
     TEST_ASSERT_EQUAL_UINT32(2, s_file.frame_count);
-    assert_holds(ask("frames", true), "\n* 0 1009 714 9 47 38 67 93952 0\n  1 1009 714 9 47 38 67 93952 0\n");
-    assert_holds(ask("frame 1", true), "frame 1  # sequence 1009, file 0 joined\\x0a= ok, 714 records\n");
+    assert_holds(ask("frames", true), "\n* 0 1009 704 9 47 38 66 93952 0\n  1 1009 704 9 47 38 66 93952 0\n");
+    assert_holds(ask("frame 1", true), "frame 1  # sequence 1009, file 0 joined\\x0a= ok, 704 records\n");
     assert_holds(ask("frames", true), "\nfile 0 joined\\x0a= ok  # 2 frames\n");
     TEST_ASSERT_EQUAL_UINT32(1, s_session.frame);
-    assert_holds(ask("frames", true), "\n  0 1009 714 9 47 38 67 93952 0\n* 1 1009 ");
+    assert_holds(ask("frames", true), "\n  0 1009 704 9 47 38 66 93952 0\n* 1 1009 ");
 }
 
 /* The fixture as frame 0 and an edited copy as frame 1 of one file. Each edit puts `to` in place of the first
@@ -284,7 +284,7 @@ static void load_variant(const edit_t *edits, uint32_t count) {
  * the only differences, each saying what changed. */
 static void test_compare_tells_what_differs(void) {
     static const edit_t k_edits[] = {
-        {"\n233 OP op=DRAW_INDEXED", " count=6 ", " count=7 "}, {"\n209 OP op=DRAW_INDEXED_INSTANCED", "instances=42", "instances=99"}, {"\n211 OP op=VIEWPORT", "height=800", "height=801"}};
+        {"\n230 OP op=DRAW_INDEXED", " count=6 ", " count=7 "}, {"\n206 OP op=DRAW_INDEXED_INSTANCED", "instances=42", "instances=99"}, {"\n207 OP op=VIEWPORT", "height=800", "height=801"}};
     load_variant(k_edits, 3);
     (void)ask("frame 1", true);
     static fi_number_t a_numbers[FI_NUMBERS];
@@ -311,13 +311,12 @@ static void test_compare_tells_what_differs(void) {
     assert_holds(text, "\ng2.commands                                   1  # > sprite: requests that differ, of ");
     assert_holds(text, "\ndiffer 5  # ");
     text = ask("compare 0 g2", true);
-    assert_holds(text, "\ngroup g2  # > sprite; 1 of 124 requests differ\n");
-    assert_holds(text, "\n~ @233    @233    DRAW_INDEXED pipe/skeletal_showcase/sprite#1 count=7 vi/sprite_vi#1  # count 6 -> 7\n");
-    assert_holds(text, "\nrows 124 differ 1\n");
+    assert_holds(text, "\ngroup g2  # > sprite; 1 of 121 requests differ\n");
+    assert_holds(text, "\n~ @230    @230    DRAW_INDEXED pipe/skeletal_showcase/sprite#1 count=7 vi/sprite_vi#1  # count 6 -> 7\n");
+    assert_holds(text, "\nrows 121 differ 1\n");
     text = ask("compare 0 g1", true);
-    assert_holds(text, "\n= 9 same  # @200..@208 in A, @200..@208 in B\n~ @209    @209    ");
-    assert_holds(text, " x99  # instances 42 -> 99\n= @210    @210    SCISSOR_ENABLE off\n");
-    assert_holds(text, " VIEWPORT width=1280 height=801  # height 800 -> 801\n");
+    assert_holds(text, "\n= 9 same  # @197..@205 in A, @197..@205 in B\n~ @206    @206    ");
+    assert_holds(text, " x99  # instances 42 -> 99\n~ @207    @207    VIEWPORT width=1280 height=801  # height 800 -> 801\n");
     assert_holds(ask("compare 1", true), "\ndiffer 0  # ");
     static const struct {
         const char *line, *why;
@@ -334,21 +333,21 @@ static void test_compare_tells_what_differs(void) {
 /* A sprite that draws two more indices shifts the first of every sprite after it in the frame stream: the cause
  * prints its change, the three it shifted one line. */
 static void test_compare_folds_shifted_draws(void) {
-    static const edit_t k_edits[] = {{"\n233 OP op=DRAW_INDEXED", " count=6 ", " count=8 "},
-                                     {"\n242 OP op=DRAW_INDEXED", " first=12 ", " first=14 "},
-                                     {"\n251 OP op=DRAW_INDEXED", " first=18 ", " first=20 "},
-                                     {"\n260 OP op=DRAW_INDEXED", " first=24 ", " first=26 "}};
+    static const edit_t k_edits[] = {{"\n230 OP op=DRAW_INDEXED", " count=6 ", " count=8 "},
+                                     {"\n239 OP op=DRAW_INDEXED", " first=12 ", " first=14 "},
+                                     {"\n248 OP op=DRAW_INDEXED", " first=18 ", " first=20 "},
+                                     {"\n257 OP op=DRAW_INDEXED", " first=24 ", " first=26 "}};
     load_variant(k_edits, 4);
     (void)ask("frame 1", true);
     const char *text = ask("compare 0 g2", true);
-    assert_holds(text, "\n~ @233    @233    DRAW_INDEXED pipe/skeletal_showcase/sprite#1 count=8 vi/sprite_vi#1  # count 6 -> 8\n");
-    assert_holds(text, "\n~ 3 requests: first +2  # @242..@260 in A, @242..@260 in B\n");
-    assert_holds(text, "\nrows 124 differ 4\n");
+    assert_holds(text, "\n~ @230    @230    DRAW_INDEXED pipe/skeletal_showcase/sprite#1 count=8 vi/sprite_vi#1  # count 6 -> 8\n");
+    assert_holds(text, "\n~ 3 requests: first +2  # @239..@257 in A, @239..@257 in B\n");
+    assert_holds(text, "\nrows 121 differ 4\n");
 }
 
 /* A pass's resolve target 0 is no resolve, not the default framebuffer its target 0 is. */
 static void test_compare_names_no_resolve_none(void) {
-    static const edit_t k_edits[] = {{"\n195 OP op=PASS", " color=[0.035,0.05,0.08,1] depth=1", " color=[0.035,1] resolve_target=17"}};
+    static const edit_t k_edits[] = {{"\n193 OP op=PASS", " color=[0.035,0.05,0.08,1] depth=1", " color=[0.035,1] resolve_target=17"}};
     load_variant(k_edits, 1);
     (void)ask("frame 1", true);
     assert_holds(ask("compare 0 g0", true), "; resolve_target none -> rt#1\n");
@@ -390,7 +389,7 @@ static void test_native_and_web_align(void) {
 
 /* Renamed notes make a new group: B's is only in B, A's old one is a.gN only in A, and both list their requests. */
 static void test_compare_names_groups_only_one_frame_has(void) {
-    static const edit_t k_renamed[] = {{"\n200 NOTE", "\"shape\"", "\"shapf\""}, {"\n205 NOTE", "\"shape\"", "\"shapf\""}};
+    static const edit_t k_renamed[] = {{"\n197 NOTE", "\"shape\"", "\"shapf\""}, {"\n202 NOTE", "\"shape\"", "\"shapf\""}};
     load_variant(k_renamed, 2);
     (void)ask("frame 1", true);
     const fi_frame_t *a = &s_file.frames[0];
@@ -416,7 +415,7 @@ static void test_compare_names_groups_only_one_frame_has(void) {
     (void)snprintf(line, sizeof(line), "compare 0 a.g%u", g);
     text = ask(line, true);
     assert_holds(text, "  # > shape; only in A; requests ");
-    assert_holds(text, "\n- @200    -       ");
+    assert_holds(text, "\n- @197    -       ");
 }
 
 /* A payload reference prints as offset+bytes:hash and compares by size and hash, not by where it sits. */
@@ -426,7 +425,7 @@ static void test_payload_refs_print_and_compare_by_content(void) {
     for (uint32_t k = 0; k < 3U; k++) {
         char text[512];
         const int len = snprintf(text, sizeof(text),
-                                 "ntcapture 12\nframe sequence=1 platform=native records=2 execute=0..0\npayload series=1 bytes=64 points=STREAM_START\n0 OP op=CREATE obj=PROGRAM:65537\n"
+                                 "ntcapture 14\nframe sequence=1 platform=native records=2 execute=0..0\npayload series=1 bytes=64 points=STREAM_START\n0 OP op=CREATE obj=PROGRAM:65537\n"
                                  "1 DEFINITION op=CREATE obj=PROGRAM:65537 link=@0 slot=1 vertex_glsl=%s fragment_glsl=%s\n",
                                  k_ref[k], k_ref[k]);
         char *owned = (char *)malloc((size_t)len);
@@ -463,7 +462,7 @@ static void test_aliases_show_labels(void) {
     memcpy(label + 99, "\\x0a", 4); /* its escape is the last that fits */
     label[sizeof(label) - 1U] = '\0';
     const int len = snprintf(text, sizeof(text),
-                             "ntcapture 12\nframe sequence=1 platform=native records=4 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
+                             "ntcapture 14\nframe sequence=1 platform=native records=4 execute=0..0\npayload series=0 bytes=0\n0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh one\\x0a\"\n"
                              "1 DEFINITION op=CREATE obj=BUFFER:65538 label=\"%s\"\n2 DEFINITION op=CREATE obj=BUFFER:65539 label=\"mesh one\\x0a\"\n"
                              "3 OP op=UBO obj=BUFFER:65538\n",
                              label);
@@ -487,7 +486,7 @@ static void test_aliases_show_labels(void) {
 /* A capture that names its engine build shows it in the summary; one that does not has no such line. */
 static void test_summary_names_the_engine_build(void) {
     TEST_ASSERT_NULL(strstr(ask("summary", true), "\nengine "));
-    static const char k_text[] = "ntcapture 12\nframe sequence=1 platform=native records=1 execute=0..0 engine=1a2b3c4d-dirty\npayload series=0 bytes=0\n"
+    static const char k_text[] = "ntcapture 14\nframe sequence=1 platform=native records=1 execute=0..0 engine=1a2b3c4d-dirty\npayload series=0 bytes=0\n"
                                  "0 DEFINITION op=CREATE obj=BUFFER:65537 label=\"mesh\"\n";
     const size_t len = sizeof(k_text) - 1U;
     char *owned = (char *)malloc(len);
@@ -506,62 +505,62 @@ static void test_summary_names_the_engine_build(void) {
 
 /* A hash prints the name its frame holds: a program's sampler and the texture arguments of its draws. */
 static void test_hashes_print_their_names(void) {
-    assert_holds(ask("record @142", true), "@142  INITIAL SAMPLER program=5 name=\"u_texture\" unit=1 ");
-    assert_holds(ask("record @222", true), "@222  ARGUMENT TEXTURE_SET tex#1 name=\"u_texture\"\n");
-    assert_holds(ask("record @268", true), "@268  ARGUMENT TEXTURE_SET tex/font_curve#1 name=\"u_curve_texture\"\n");
+    assert_holds(ask("record @140", true), "@140  INITIAL SAMPLER program=5 name=\"u_texture\" unit=1 ");
+    assert_holds(ask("record @219", true), "@219  ARGUMENT TEXTURE_SET tex#1 name=\"u_texture\"\n");
+    assert_holds(ask("record @265", true), "@265  ARGUMENT TEXTURE_SET tex/font_curve#1 name=\"u_curve_texture\"\n");
 }
 
 /* Rows name every captured value by its field: packed backend state, pipeline state, engine enums, flag sets,
  * handles in notes, GL call arguments and cache keys; the record page keeps the line as captured. */
 static void test_rows_decode_captured_values(void) {
-    assert_holds(ask("record @114", true), "@114  INITIAL STATE BACKEND program=19 prog/skeletal_showcase/sprite#1 vertex_array=7 vi/sprite_vi#1 active_texture=GL_TEXTURE0 "
+    assert_holds(ask("record @112", true), "@112  INITIAL STATE BACKEND program=19 prog/skeletal_showcase/sprite#1 vertex_array=7 vi/sprite_vi#1 active_texture=GL_TEXTURE0 "
                                            "upload_vertex_array=1 upload VAO array_buffer=3 buf/frame_vertex#1 window_alpha=8 window_depth=24\n");
     assert_holds(ask("record @0", true), "@0  INITIAL STATE FRONTEND width=1280 height=800 ubo_align=256\n");
-    assert_holds(ask("record @114", true), "\ncaptured INITIAL op=STATE layer=BACKEND program=19 vertex_array=7 active_texture=33984 ");
-    assert_holds(ask("record @117", true), "INITIAL PIPELINE program_gl=19 prog/skeletal_showcase/sprite#1 depth_func=GL_LEQUAL blend src_rgb=GL_ONE dst_rgb=GL_ONE_MINUS_SRC_ALPHA ");
-    assert_holds(ask("record @79", true), "DEFINITION CREATE smp/linear_mip_linear_repeat#1 gl_name=2 min_filter=LINEAR_MIPMAP_LINEAR mag_filter=LINEAR wrap_u=REPEAT wrap_v=REPEAT\n");
-    assert_holds(ask("record @90", true), "DEFINITION CREATE layout/32B:1-5~78d4#1 slot=3 stride=32 locations=1-5\n");
-    assert_holds(ask("record @36", true), " vertex_buffer=buf/shape_line_template#1 index_buffer=buf/shape_line_template#2 index_type=U16 ");
-    assert_holds(ask("record @218", true), "@218  NOTE_FIELD page=tex#1\n");
-    assert_holds(ask("record @639", true), "@639  BUFFER_UPLOAD buf/frame_index#1 size=11184 data\n");
-    assert_holds(ask("record @642", true), "@642  glBufferSubData(GL_ELEMENT_ARRAY_BUFFER,0,11184,data) bytes=11184\n");
-    assert_holds(ask("record @678", true), "@678  glBindSampler cache sampler=2 smp/linear_mip_linear_repeat#1  [GL skipped]\n");
-    assert_holds(ask("record @662", true), "@662  glVertexAttribPointer cache vertex_array=3 vi/shape_fill_vi#1 buffer=3 buf/frame_vertex#1 layout=1  [GL skipped]\n");
-    assert_holds(ask("record @663", true), "@663  glBindBufferRange cache slot=2 offset=256 size=96  [GL skipped]\n");
-    assert_holds(ask("record @118", true), "@118  DEFINITION PIPELINE slot=1 program_slot=1 depth_func=GL_LEQUAL ");
-    assert_holds(ask("record @195", true), "@195  PASS target=default framebuffer color=[0.035,0.05,0.08,1] depth=1");
+    assert_holds(ask("record @112", true), "\ncaptured INITIAL op=STATE layer=BACKEND program=19 vertex_array=7 active_texture=33984 ");
+    assert_holds(ask("record @115", true), "INITIAL PIPELINE program_gl=19 prog/skeletal_showcase/sprite#1 depth_func=GL_LEQUAL blend src_rgb=GL_ONE dst_rgb=GL_ONE_MINUS_SRC_ALPHA ");
+    assert_holds(ask("record @77", true), "DEFINITION CREATE smp/linear_mip_linear_repeat#1 gl_name=2 min_filter=LINEAR_MIPMAP_LINEAR mag_filter=LINEAR wrap_u=REPEAT wrap_v=REPEAT\n");
+    assert_holds(ask("record @88", true), "DEFINITION CREATE layout/32B:1-5~78d4#1 slot=3 stride=32 locations=1-5\n");
+    assert_holds(ask("record @34", true), " vertex_buffer=buf/shape_line_template#1 index_buffer=buf/shape_line_template#2 index_type=U16 ");
+    assert_holds(ask("record @215", true), "@215  NOTE_FIELD page=tex#1\n");
+    assert_holds(ask("record @630", true), "@630  BUFFER_UPLOAD buf/frame_index#1 size=11184 data\n");
+    assert_holds(ask("record @633", true), "@633  glBufferSubData(GL_ELEMENT_ARRAY_BUFFER,0,11184,data) bytes=11184\n");
+    assert_holds(ask("record @669", true), "@669  glBindSampler cache sampler=2 smp/linear_mip_linear_repeat#1  [GL skipped]\n");
+    assert_holds(ask("record @653", true), "@653  glVertexAttribPointer cache vertex_array=3 vi/shape_fill_vi#1 buffer=3 buf/frame_vertex#1 layout=1  [GL skipped]\n");
+    assert_holds(ask("record @654", true), "@654  glBindBufferRange cache slot=2 offset=256 size=96  [GL skipped]\n");
+    assert_holds(ask("record @116", true), "@116  DEFINITION PIPELINE slot=1 program_slot=1 depth_func=GL_LEQUAL ");
+    assert_holds(ask("record @193", true), "@193  PASS target=default framebuffer color=[0.035,0.05,0.08,1] depth=1");
 }
 
 /* A GL call issued at end_frame has the engine state of the request that recorded it, compared with the draw
  * before that request; its GL state stays its own. An inherited backend record shows only the slot's field. */
 static void test_state_of_a_gl_call_is_its_request_state(void) {
-    const char *text = ask("state @685 all", true);
-    assert_holds(text, "\ncompared previous draw @260  ");
-    assert_holds(text, "\n  output: pass               @195  PASS ");
-    assert_holds(text, "\n* program: pipeline          @265  PIPELINE pipe/skeletal_showcase/text#1\n");
-    assert_holds(text, "\n* UseProgram                 @681  glUseProgram(20 prog/skeletal_showcase/text#1)\n");
-    assert_holds(text, "\n    was @128  INITIAL TEXTURE texture=5 tex#1\n");
-    assert_holds(text, "\n    was @128  INITIAL TEXTURE sampler=2 smp/linear_mip_linear_repeat#1\n");
-    assert_holds(text, "\n  GL_FRAMEBUFFER             inherited @114  INITIAL STATE BACKEND framebuffer=0\n");
+    const char *text = ask("state @676 all", true);
+    assert_holds(text, "\ncompared previous draw @257  ");
+    assert_holds(text, "\n  output: pass               @193  PASS ");
+    assert_holds(text, "\n* program: pipeline          @262  PIPELINE pipe/skeletal_showcase/text#1\n");
+    assert_holds(text, "\n* UseProgram                 @672  glUseProgram(20 prog/skeletal_showcase/text#1)\n");
+    assert_holds(text, "\n    was @126  INITIAL TEXTURE texture=5 tex#1\n");
+    assert_holds(text, "\n    was @126  INITIAL TEXTURE sampler=2 smp/linear_mip_linear_repeat#1\n");
+    assert_holds(text, "\n  GL_FRAMEBUFFER             inherited @112  INITIAL STATE BACKEND framebuffer=0\n");
     /* The inherited pass record holds the clear color and depth together; its line shows both. */
     assert_holds(ask("state init all", true), "INITIAL PASS color=[0.035,0.05,0.08,1] depth=1\n");
     /* An operation with no link (a frame storage upload) is its own request. */
     static char upload[4096];
-    (void)snprintf(upload, sizeof(upload), "%s", strstr(ask("state @639", true), "\n# engine state"));
-    const char *call = strstr(ask("state @642", true), "\n# engine state");
+    (void)snprintf(upload, sizeof(upload), "%s", strstr(ask("state @630", true), "\n# engine state"));
+    const char *call = strstr(ask("state @633", true), "\n# engine state");
     TEST_ASSERT_NOT_NULL(call);
     TEST_ASSERT_EQUAL_STRING_LEN(upload, call, strstr(upload, "\n# GL state") - upload);
 }
 
-/* A command that issued no GL call (@228, a pipeline already set) runs in the stream after the draw before it: its GL
+/* A command that issued no GL call (@225, a pipeline already set) runs in the stream after the draw before it: its GL
  * state is that draw's last call, not the state before execution. */
 static void test_a_command_without_calls_takes_the_stream_point(void) {
-    const char *text = ask("state @228 all", true);
-    assert_holds(text, "\n# GL state at @680\n");
-    assert_holds(text, "\ncompared previous GL draw @680  glDrawElements("); /* the draw it sits on: nothing changed */
-    assert_holds(text, "\n  UseProgram                 @673  glUseProgram(19 prog/skeletal_showcase/sprite#1)\n");
-    /* @221, an accepted texture set whose execution only skipped (the GL cache held its bindings) */
-    assert_holds(ask("state @221", true), "\n# GL state at @676");
+    const char *text = ask("state @225 all", true);
+    assert_holds(text, "\n# GL state at @671\n");
+    assert_holds(text, "\ncompared previous GL draw @671  glDrawElements("); /* the draw it sits on: nothing changed */
+    assert_holds(text, "\n  UseProgram                 @664  glUseProgram(19 prog/skeletal_showcase/sprite#1)\n");
+    /* @218, an accepted texture set whose execution only skipped (the GL cache held its bindings) */
+    assert_holds(ask("state @218", true), "\n# GL state at @667");
 }
 
 /* Every row of the native and web fixtures is built from fields: no generic list survives outside an issued call. */

@@ -55,7 +55,6 @@
 #include "ui/nt_ui_dropdown.h"
 #include "ui/nt_ui_inspector.h"
 #include "ui/nt_ui_label.h"
-#include "ui/nt_ui_scale.h"
 #include "ui/nt_ui_scroll.h"
 #include "ui/nt_ui_slider.h"
 #include "ui/nt_ui_tabbar.h"
@@ -584,7 +583,7 @@ static nt_ui_checkbox_style_t s_checkbox_style;
 static nt_ui_scroll_style_t s_joint_scroll_style;
 static nt_ui_dropdown_style_t s_joint_combo_style;
 static nt_ui_dropdown_style_t s_scene_combo_style;
-static nt_ui_scale_t s_ui_scale;
+static nt_ui_mapping_t s_ui_mapping;
 static float s_camera_fit_width;
 static float s_camera_fit_height;
 
@@ -920,7 +919,7 @@ static void fit_camera_to_stage(float stage_w, float stage_h) {
     }
 }
 
-static void update_stage_camera(const nt_pointer_t *pointer, const nt_ui_scale_t *scale) {
+static void update_stage_camera(const nt_pointer_t *pointer, const nt_ui_mapping_t *ui_mapping) {
     if (s_skip_scene_interaction_this_frame) {
         s_skip_scene_interaction_this_frame = false;
         return;
@@ -929,8 +928,8 @@ static void update_stage_camera(const nt_pointer_t *pointer, const nt_ui_scale_t
     float pointer_layout[2];
     nt_ui_screen_to_layout(s_ui, pointer_screen, pointer_layout);
     const bool over_stage = stage_contains(pointer_layout[0], pointer_layout[1]);
-    const float dx = pointer->dx / scale->scale_x;
-    const float dy = pointer->dy / scale->scale_y;
+    const float dx = pointer->dx * ui_mapping->layout_w / (float)ui_mapping->viewport.w;
+    const float dy = pointer->dy * ui_mapping->layout_h / (float)ui_mapping->viewport.h;
     if (s_shell_stage_drag) {
         if (pointer->buttons[NT_BUTTON_LEFT].is_down) {
             s_camera_yaw += dx * 0.008F;
@@ -3337,13 +3336,8 @@ static void mixing_declare_controls(void) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void declare_ui(const nt_ui_scale_t *scale) {
-    nt_ui_begin(s_ui, &(nt_ui_frame_desc_t){.layout_w = scale->logical_w,
-                                            .layout_h = scale->logical_h,
-                                            .dt = g_nt_app.dt,
-                                            .pointers = &g_nt_input.pointers[g_nt_input.primary],
-                                            .pointer_count = 1,
-                                            .viewport = nt_ui_viewport_from_scale(scale, g_nt_window.dpr)});
+static void declare_ui(const nt_ui_mapping_t *ui_mapping) {
+    nt_ui_begin(s_ui, &(nt_ui_frame_desc_t){.mapping = *ui_mapping, .dt = g_nt_app.dt, .pointers = &g_nt_input.pointers[g_nt_input.primary], .pointer_count = 1, .px_per_dp = g_nt_window.dpr});
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 10, .padding = CLAY_PADDING_ALL(10)}}) {
         declare_header();
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 10}}) {
@@ -3473,18 +3467,15 @@ static void skeleton_draw(void) {
     draw_skeleton(skel, s_skeleton_scene.model, s_skeleton_scene.selected_joint, s_skeleton_scene.show_axes, s_fit_scale);
 }
 
-/* Part `part` of `count` equal side-by-side stage rectangles (GL bottom-left x, y, w, h), all with
- * the same camera and one projection for their aspect ratio: writes s_frame_uniforms.view_proj. */
+/* Part `part` of `count` equal side-by-side stage rectangles (top-left x, y, w, h in window px), all
+ * with the same camera and one projection for their aspect ratio: writes s_frame_uniforms.view_proj.
+ * The stage rounds as the UI clip around it does. */
 static void stage_camera(uint32_t part, uint32_t count, int rect[4]) {
-    const nt_ui_viewport_t viewport = nt_ui_viewport_from_scale(&s_ui_scale, g_nt_window.dpr);
-    const int stage_width = (int)(s_stage_bbox.width * s_ui_scale.scale_x) / (int)count;
-    const int stage_height = (int)(s_stage_bbox.height * s_ui_scale.scale_y);
-    const int width = stage_width > 0 ? stage_width : 1; /* a collapsed stage still gets a finite projection */
-    const int height = stage_height > 0 ? stage_height : 1;
-    const int x = (int)(viewport.x + (s_stage_bbox.x * s_ui_scale.scale_x)) + ((int)part * width);
-    const int y = (int)g_nt_window.fb_height - (int)(viewport.y + ((s_stage_bbox.y + s_stage_bbox.height) * s_ui_scale.scale_y));
-    rect[0] = x;
-    rect[1] = y;
+    const nt_ui_viewport_t stage = nt_ui_layout_rect_to_screen(s_ui, s_stage_bbox.x, s_stage_bbox.y, s_stage_bbox.x + s_stage_bbox.width, s_stage_bbox.y + s_stage_bbox.height);
+    const int width = stage.w >= (int)count ? stage.w / (int)count : 1; /* a collapsed stage still gets a finite projection */
+    const int height = stage.h > 0 ? stage.h : 1;
+    rect[0] = stage.x + ((int)part * width);
+    rect[1] = stage.y;
     rect[2] = width;
     rect[3] = height;
     mat4 vp;
@@ -3896,7 +3887,6 @@ static void ordering_draw_depth_pass(void) {
     int rect[4];
     stage_camera(0, 2, rect);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_order_depth.depth_rt, .clear_depth = 1.0F});
-    nt_gfx_set_scissor_enabled(false);
     nt_gfx_set_viewport(0, 0, (int)ORDER_DEPTH_SIZE, (int)ORDER_DEPTH_SIZE);
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &s_frame_uniforms, sizeof s_frame_uniforms);
     const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
@@ -4770,8 +4760,8 @@ static void root_motion_declare_controls(void) {
 
 static void end_stage(void) {
     nt_shape_renderer_flush();
-    nt_gfx_set_scissor_enabled(false);
     nt_gfx_set_viewport(0, 0, (int)g_nt_window.fb_width, (int)g_nt_window.fb_height);
+    nt_gfx_set_scissor(0, 0, (int)g_nt_window.fb_width, (int)g_nt_window.fb_height);
 }
 // #endregion
 
@@ -4857,19 +4847,16 @@ static void frame(void) {
 
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool ready = s_atlas_bound && s_font_bound && sprite_info != NULL && text_info != NULL && nt_gfx_program_ready(sprite_info->program) && nt_gfx_program_ready(text_info->program);
+    /* A minimized window (empty framebuffer) skips the UI frame; the 800x600 stand-in keeps the uniforms finite. */
+    const bool ready = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_atlas_bound && s_font_bound && sprite_info != NULL && text_info != NULL &&
+                       nt_gfx_program_ready(sprite_info->program) && nt_gfx_program_ready(text_info->program);
     if (ready) {
         const float css_w = g_nt_window.width > 0U ? (float)g_nt_window.width : fb_w;
         const float css_h = g_nt_window.height > 0U ? (float)g_nt_window.height : fb_h;
-        nt_ui_scale_desc_t scale_desc = {.ref_w = 800.0F, .ref_h = 600.0F, .mode = NT_UI_SCALE_EXPAND};
-        s_ui_scale = nt_ui_compute_scale(&scale_desc, css_w, css_h);
-        const float dpr_x = css_w > 0.0F ? fb_w / css_w : 1.0F;
-        const float dpr_y = css_h > 0.0F ? fb_h / css_h : 1.0F;
-        s_ui_scale.scale_x *= dpr_x;
-        s_ui_scale.scale_y *= dpr_y;
-        s_ui_scale.fb_w = fb_w;
-        s_ui_scale.fb_h = fb_h;
-        declare_ui(&s_ui_scale);
+        /* The layout fits CSS px, so the UI keeps its size on a HiDPI screen; the whole framebuffer shows it. */
+        s_ui_mapping = nt_ui_compute_scale(800.0F, 600.0F, NT_UI_SCALE_EXPAND, (int32_t)css_w, (int32_t)css_h);
+        s_ui_mapping.viewport = (nt_ui_viewport_t){0, 0, (int32_t)fb_w, (int32_t)fb_h};
+        declare_ui(&s_ui_mapping);
     }
     /* After nt_ui_begin, which fixed this frame's keyboard owner: a key the UI takes is no hotkey. */
     if (!nt_ui_wants_keyboard(s_ui) && nt_input_key_is_pressed(NT_KEY_R)) {
@@ -4892,7 +4879,7 @@ static void frame(void) {
             s_camera_fit_width = camera_width;
             s_camera_fit_height = s_stage_bbox.height;
         }
-        update_stage_camera(&g_nt_input.pointers[g_nt_input.primary], &s_ui_scale);
+        update_stage_camera(&g_nt_input.pointers[g_nt_input.primary], &s_ui_mapping);
     }
     const bool draw_stage = ready && render_enabled;
     if (draw_stage && scene->prepare != NULL) {
@@ -4905,7 +4892,6 @@ static void frame(void) {
         nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.035F, 0.05F, 0.08F, 1.0F}, .clear_depth = 1.0F});
     }
     if (draw_stage) {
-        nt_gfx_set_scissor_enabled(true);
         nt_shape_renderer_set_depth(true);
         if (!split) {
             stage_viewport(0, 1);
@@ -4913,10 +4899,9 @@ static void frame(void) {
         scene->draw();
         end_stage();
 
-        nt_ui_make_screen_view_proj(s_ui_scale.logical_w, s_ui_scale.logical_h, s_frame_uniforms.view_proj);
+        nt_ui_make_screen_view_proj(s_ui_mapping.layout_w, s_ui_mapping.layout_h, s_frame_uniforms.view_proj);
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &s_frame_uniforms, sizeof s_frame_uniforms);
-        nt_ui_target_t target = nt_ui_scale_make_target(&s_ui_scale);
-        nt_ui_walk(s_ui, &target);
+        nt_ui_walk(s_ui);
     }
     if (render_enabled) {
         nt_gfx_end_pass();

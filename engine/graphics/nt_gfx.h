@@ -460,7 +460,7 @@ typedef struct {
 typedef struct {
     uint8_t level;       /* 0 = base level */
     uint16_t layer;      /* array layer; 0 for a 2D texture */
-    uint16_t x, y, w, h; /* in that level's texels, inside max(1, size >> level) */
+    uint16_t x, y, w, h; /* in that level's texels, inside max(1, size >> level); y counts rows from row 0, the bottom in GL order */
 } nt_texture_rect_t;
 
 typedef struct {
@@ -522,7 +522,6 @@ typedef enum {
     NT_GFX_OP_SAMPLER,
     NT_GFX_OP_VIEWPORT,
     NT_GFX_OP_SCISSOR,
-    NT_GFX_OP_SCISSOR_ENABLE,
     NT_GFX_OP_UBO,
     NT_GFX_OP_BUFFER_UPLOAD,
     NT_GFX_OP_TEXTURE_UPLOAD,
@@ -1148,7 +1147,7 @@ void nt_gfx_end_frame(void);
 void nt_gfx_begin_pass(const nt_pass_desc_t *desc);
 void nt_gfx_end_pass(void);
 /* Requires an open pass and a non-NULL desc, borrowed only for this call.
- * Clears selected attachments under the current scissor (or fully when disabled).
+ * Clears selected attachments inside the current scissor rect.
  * Preserves draw state, including depth write mask. No selections or a lost context do no GPU work. */
 void nt_gfx_clear(const nt_clear_desc_t *desc);
 
@@ -1278,11 +1277,11 @@ void nt_gfx_apply_texture_bindings(const nt_gfx_texture_binding_t *bindings, uin
 
 /* ---- Scissor and viewport ----
  *
- * GL bottom-left convention. Callers thinking in top-left coordinates must
- * y-flip against framebuffer height; the wrapper does not. Pass-scoped: call
- * inside a pass; every pass starts with scissor disabled. */
+ * Top-left origin, in pixels of the open pass's target (the window or the render
+ * target); x and y may be negative. Pass-scoped: call inside a pass; every pass
+ * starts with both covering its whole target. The scissor always clips: no clip is
+ * the whole-target rect. */
 void nt_gfx_set_scissor(int x, int y, int w, int h);
-void nt_gfx_set_scissor_enabled(bool enabled);
 void nt_gfx_set_viewport(int x, int y, int w, int h);
 
 /* Returns NT_SAMPLER_INVALID for an invalid handle and for a multisampled texture. A husk left by
@@ -1300,8 +1299,7 @@ void nt_gfx_draw_indexed_instanced(uint32_t first_index, uint32_t num_indices, u
 
 /* Reads an (x,y,w,h) sub-rect of `src` (0 = the window) into caller-owned `out`, only between
  * nt_gfx_end_frame and the next nt_gfx_begin_frame (the window: before the swap). (x, y) is the
- * rect's bottom-left corner, as in GL; `out` is rgba8 (row pitch w*4), TOP-LEFT origin (y-flipped
- * once here), straight alpha. The rect fits in the source (the window: the size the frame began with);
+ * rect's top-left corner; `out` is rgba8 (row pitch w*4), rows top to bottom, straight alpha. The rect fits in the source (the window: the size the frame began with);
  * a render target needs a single-sampled RGBA8 color attachment (a multisampled one is read through
  * the target its pass resolved into);
  * after a pass that discarded its color the content is undefined. w<=0 || h<=0 and
@@ -1309,10 +1307,10 @@ void nt_gfx_draw_indexed_instanced(uint32_t first_index, uint32_t num_indices, u
 bool nt_gfx_read_pixels(nt_render_target_t src, int x, int y, int w, int h, uint8_t *out, uint32_t out_cap);
 
 #if !defined(NT_PLATFORM_WEB)
-/* Native only (WebGL has no buffer mapping). Starts a read of an (x,y,w,h) sub-rect of `src` into
+/* Native only (WebGL has no buffer mapping). Starts a read of a top-left (x,y,w,h) sub-rect of `src` into
  * `buf` (NT_BUFFER_READBACK, w*h*4 <= size) and returns without waiting for the GPU (the driver may
  * still make the call wait for its own thread). The bytes are
- * BGRA8 rows of w*4, BOTTOM-UP as GL stores them, read with nt_gfx_wait_readback. Frame point and
+ * BGRA8 rows of w*4, BOTTOM-UP as GL stores them (the rect is top-left, the bytes are not), read with nt_gfx_wait_readback. Frame point and
  * source rules as nt_gfx_read_pixels. The caller must not read into or destroy `buf` while anything
  * still uses its bytes: nt_gfx cannot see a consumer on another thread. A readback buffer may be
  * destroyed while a frame is being drawn: no recorded command names it. */
@@ -1457,8 +1455,6 @@ void nt_gfx_test_scissor_rect(int out[4]);
 /* Read back the cached viewport rect [x, y, w, h] from the last
  * nt_gfx_set_viewport call. Out-param must be a 4-element int array. */
 void nt_gfx_test_viewport_rect(int out[4]);
-/* The scissor-enable mirror: false after end_pass on a live context and after context restore. */
-bool nt_gfx_test_scissor_enabled(void);
 #endif
 // #endregion
 

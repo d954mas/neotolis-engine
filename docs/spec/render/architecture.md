@@ -111,7 +111,7 @@ its logical state and geometry counters, then records the
 backend-resolved arguments of the backend call into one command stream: begin
 and end pass, clear, pipeline and vertex-input binds (an instanced one carries its
 instance layout, buffer and offset),
-texture-unit and uniform-block binds, scissor rectangle and enable, viewport, the plain and
+texture-unit and uniform-block binds, scissor rectangle, viewport, the plain and
 indexed draws (both carry an instance count; the indexed draw also carries the
 index type of the bound vertex input), and GPU timing
 segment begin and end. Descriptors are copied into the stream; uniform block
@@ -170,7 +170,18 @@ bytes the frame recorded, to size the capacity from a real scene.
 Every pass command carries its viewport size: a target pass the render
 target's, a window pass the window framebuffer size its frame began with (see
 Frame observation). The backend sets the viewport from the command and never
-reads the window. GL errors
+reads the window.
+
+Viewport, scissor and readback rects are top-left in the API: `(x, y)` is the
+rect's top-left corner in pixels of the pass target (or of the read source), y
+down. The front end flips once, where it hands a rect to the GL backend:
+`y_gl = height - y - h`, with the active pass's target height (the window
+framebuffer height of the frame for a window pass) or the read source's height.
+The backend interface stays raw GL bottom-left. OP records keep the rect as the
+API took it. Stored rows stay in GL order, first row at the bottom: a
+`nt_texture_rect_t` of `nt_gfx_update_texture`, contents payloads and the bytes of
+`nt_gfx_read_pixels_to_buffer` count rows from the bottom, and a shader's
+`gl_FragCoord.y` grows up from the bottom of the pass target. GL errors
 and backend asserts without a front-end equivalent fire at execution, inside
 `nt_gfx_end_frame`; see Frame observation for counters and capture.
 
@@ -185,8 +196,9 @@ A mirror lives exactly as long as the contract keeps its state:
   texture set (per unit: texture and sampler), the bound uniform-block slots
   and the viewport live for one pass: `begin_pass`
   discards them, so the first bind of each in a pass records;
-- the scissor rectangle carries over passes and frames; a context loss clears it;
-- scissor enable is reset to off by `end_pass`.
+- the scissor rectangle lives for one pass too: the backend sets it to the whole
+  target at `begin_pass`, so the first `set_scissor` of a pass records. The scissor
+  test is always on.
 
 `nt_gfx_apply_texture_bindings` validates the whole set on every call (a WebGPU
 backend bakes sets instead) and records a unit bind only when that unit's
@@ -786,8 +798,8 @@ pass or after `nt_gfx_end_frame` (the frame rule); `nt_gfx_read_pixels` runs aft
 
 ### Readback
 
-`nt_gfx_read_pixels` copies a rect of the window or of a single-sampled RGBA8 render target
-into caller memory after `nt_gfx_end_frame`, before the swap; a multisampled source asserts (read the target its pass resolved into). It waits until the
+`nt_gfx_read_pixels` copies a top-left rect of the window or of a single-sampled RGBA8 render target
+into caller memory, rows top to bottom, after `nt_gfx_end_frame`, before the swap; a multisampled source asserts (read the target its pass resolved into). It waits until the
 GPU has finished the frame.
 
 Native builds can also read without waiting. WebGL has no buffer mapping, so the
@@ -833,7 +845,7 @@ backend framebuffer internally during `nt_gfx_begin_pass`; public code does not
 bind or unbind render-target state outside the pass descriptor.
 
 Each pass clears color and depth unless `load_color`/`load_depth` keeps the
-attachment's current contents. Every pass starts with scissor disabled, so the
+attachment's current contents. Every pass starts with the whole-target scissor, so the
 pass clear initializes the entire attachment; clear values matter only for a
 cleared attachment. Stencil is never cleared by a pass. What else a pass resets
 and what carries over is in
@@ -842,8 +854,7 @@ and what carries over is in
 `nt_gfx_clear` is an explicit operation inside an open pass. Its borrowed
 `nt_clear_desc_t` selects color and depth independently with `color`/`depth`
 and supplies `clear_color`/`clear_depth`; unselected values are ignored.
-It clears the current target under the current scissor, or the entire attachment
-when scissor is disabled. It does not use the viewport as a clear rectangle.
+It clears the current target inside the current scissor rectangle. It does not use the viewport as a clear rectangle.
 It preserves the pipeline, vertex input, texture set, uniform blocks, viewport and
 scissor. Depth clear temporarily enables depth writes and restores the bound
 pipeline's mask before returning. Selecting neither attachment does no GPU work;
@@ -1006,8 +1017,8 @@ stays a separate, fixed choice.
 
 On GL the storage is a renderbuffer (`glRenderbufferStorageMultisample`); WebGL 2
 has no multisampled textures. The resolve is `glBlitFramebuffer` of the whole image
-into the resolve target's framebuffer. The blit obeys the scissor test, which every pass ends
-with off. The pass's discards invalidate the source directly after the blit: ANGLE's
+into the resolve target's framebuffer. The blit obeys the scissor test, so the backend sets the
+whole-target box before it. The pass's discards invalidate the source directly after the blit: ANGLE's
 Vulkan backend (Chrome on Android) can turn a whole-image blit followed by an invalidate
 of the read framebuffer into a resolve inside the render pass, so a pass with
 `discard_color` may never store the multisampled image; the backend only keeps that
@@ -1383,10 +1394,10 @@ the request-only fields 0.
 | INITIAL/SAMPLER | `program` (slot), `name` (hash), `unit`, `sampler_class` (0 float, 1 shadow, 2 uint), `texture_type` (0 2D, 1 2D array), `location` |
 | INITIAL/TEXTURE | `unit`, `texture_type` (0 2D, 1 2D array), `texture`, `sampler` (GL names): what one target of the unit holds, and the unit's sampler. A unit always has its 2D record and one more record per other type bound on it; each carries the same sampler |
 | PASS | `target` (render target handle, 0 the default framebuffer), `color`, `depth`, `load_color`, `load_depth`, `discard_color`, `discard_depth`, `resolve_target` (render target handle); INITIAL/PASS holds the cached clear values only |
-| VIEWPORT and SCISSOR (OP and INITIAL), READ_PIXELS | `x`, `y`, `width`, `height` (signed) |
+| VIEWPORT (OP and INITIAL), SCISSOR, READ_PIXELS | `x`, `y`, `width`, `height` (signed): OP records top-left as the API took it, INITIAL/VIEWPORT GL bottom-left as the context holds it |
 | TEXTURE_UPLOAD | `x`, `y`, `width`, `height` (signed), `level` (the mip level written), `layer` (the array layer written) |
-| BUFFER_READ (native) | `x`, `y`, `width`, `height`, `source` (render target handle, 0 the default framebuffer) |
-| SCISSOR_ENABLE (OP and INITIAL), GPU_TIMING | `on` |
+| BUFFER_READ (native) | `x`, `y` (top-left), `width`, `height`, `source` (render target handle, 0 the default framebuffer) |
+| GPU_TIMING | `on` |
 | BUFFER_UPLOAD | `size`, `offset` (bytes), `data` (data present) |
 | VERTEX_INPUT | `buffer`, `layout` (instance buffer and instance layout handles, 0 for the plain bind), `offset` (bytes) |
 | UBO | `slot`, `offset`, `size` (bytes) |
@@ -1424,8 +1435,7 @@ meaningful after resource destruction or slot reuse.
 
 The frontend `INITIAL/STATE` record (`detail` `NT_GFX_INITIAL_FRONTEND`) opens the
 snapshot; pass-scoped bindings are not recorded, because the first `begin_pass`
-discards them. The scissor enable and rectangle records (the rectangle carries over
-frames) and the frontend resource definitions follow, then the backend
+discards them; scissor is pass state too. The frontend resource definitions follow, then the backend
 `INITIAL/STATE` record (`NT_GFX_INITIAL_BACKEND`) and the backend's own definitions.
 While the context is known lost, the backend records hold the dead names of the
 lost context. Among INITIAL records, `detail` is meaningful only on INITIAL/STATE.
@@ -1444,9 +1454,7 @@ Only the backend defines pipeline state, in its slots and enums; the frontend
 pipeline definition names its program handle. `DEFINITION/ATTRIBUTE` records are
 frontend records: `object_kind` and `object` name the vertex input or the instance
 layout. Vertex-input creation copies each per-vertex attribute with its layout and
-buffer; instance attributes belong to the instance layout. The initial SCISSOR
-record holds the carried-over rectangle; it is `UNKNOWN` before the first set and
-after a context loss. Uniform-block bindings are not recorded: a pass binds every block it reads. A bind inside the capture that
+buffer; instance attributes belong to the instance layout. Uniform-block bindings are not recorded: a pass binds every block it reads. A bind inside the capture that
 ends `CACHE` matches this state or one set earlier in the frame. A layout a
 document leaves out is explicitly unknown. Capture
 never adds a GL-state mirror of its own or queries GL to reconstruct state.
@@ -1660,7 +1668,7 @@ indices and links). A replay run's payload is a separate byte file the run's doc
 reference.
 
 ```text
-ntcapture 12
+ntcapture 14
 frame sequence=<n> platform=<native|web> records=<n> execute=<begin>..<end>[ engine=<build>]
 payload series=<n> bytes=<n>[ points=<STREAM_START|EVERY_PASS>]
 counter <name>=<n>                       (one line per nonzero counter)
