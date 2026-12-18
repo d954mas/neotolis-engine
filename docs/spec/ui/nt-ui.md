@@ -997,7 +997,8 @@ element's world matrix with its depth bias and through `view_proj`; the quad is
 clipped to the near plane first, as the GPU clips it, so a panel the camera
 passes through keeps its visible part and one wholly behind the camera shows
 nothing. The DevAPI probe projects element and clip boxes with the same
-function, but through the baked matrices without the depth bias.
+function, but through the baked matrices without the depth bias: hit-test
+uses the unbiased plane, so a DevAPI click lands where the pointer hits.
 
 A clip with zero extent along an axis it clips (for example a collapsed
 scroll container) yields a zero-area scissor, so its subtree and any float
