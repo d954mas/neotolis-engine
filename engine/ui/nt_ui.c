@@ -365,17 +365,17 @@ bool nt_ui_context_has_frame(const nt_ui_context_t *ctx) {
 // #region viewport
 /* Single device<->layout math path: the converters and nt_ui_begin's pointer conversion route here.
  * device->layout: layout = (device - vp.offset) * (logical_dim / vp.size); the inverse for the other
- * direction. vp.size > 0 is the caller's contract (begin's identity default is > 0 when dims > 0). */
+ * direction. Pixel edges map to edges: device x = vp.x is layout 0, x = vp.x + vp.w is layout_w. */
 static void nt_ui_screen_to_layout_vp(const nt_ui_viewport_t *vp, float logical_w, float logical_h, const float screen[2], float out_layout[2]) {
-    NT_ASSERT(vp->w > 0.0F && vp->h > 0.0F && "nt_ui_screen_to_layout_vp: viewport size must be > 0");
-    out_layout[0] = (screen[0] - vp->x) * (logical_w / vp->w);
-    out_layout[1] = (screen[1] - vp->y) * (logical_h / vp->h);
+    NT_ASSERT(vp->w > 0 && vp->h > 0 && "nt_ui_screen_to_layout_vp: viewport size must be > 0 (a begun ctx)");
+    out_layout[0] = (screen[0] - (float)vp->x) * (logical_w / (float)vp->w);
+    out_layout[1] = (screen[1] - (float)vp->y) * (logical_h / (float)vp->h);
 }
 
 static void nt_ui_layout_to_screen_vp(const nt_ui_viewport_t *vp, float logical_w, float logical_h, const float layout[2], float out_screen[2]) {
     NT_ASSERT(logical_w > 0.0F && logical_h > 0.0F && "nt_ui_layout_to_screen_vp: logical dims must be > 0");
-    out_screen[0] = vp->x + layout[0] * (vp->w / logical_w);
-    out_screen[1] = vp->y + layout[1] * (vp->h / logical_h);
+    out_screen[0] = (float)vp->x + (layout[0] * (float)vp->w / logical_w);
+    out_screen[1] = (float)vp->y + (layout[1] * (float)vp->h / logical_h);
 }
 
 void nt_ui_screen_to_layout(const nt_ui_context_t *ctx, const float screen[2], float out_layout[2]) {
@@ -457,15 +457,10 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     NT_ASSERT(g_nt_ui_inframe_ctx == NULL && "nt_ui_begin: another ctx is mid-frame");
     NT_ASSERT(!ctx->in_frame && "nt_ui_begin: ctx already in_frame");
 
-    /* Viewport: device content rect -> layout. Zero size = identity (unscaled apps), keeping a given DPR. */
-    nt_ui_viewport_t vp = frame->viewport;
-    if (vp.w == 0.0F && vp.h == 0.0F) {
-        NT_ASSERT(vp.x == 0.0F && vp.y == 0.0F && "nt_ui_begin: a viewport offset needs a size");
-        vp = (nt_ui_viewport_t){.x = 0.0F, .y = 0.0F, .w = layout_w, .h = layout_h, .px_per_dp = (vp.px_per_dp == 0.0F) ? 1.0F : vp.px_per_dp};
-    }
-    NT_ASSERT(isfinite(vp.x) && isfinite(vp.y) && "nt_ui_begin: viewport offset must be finite");
-    NT_ASSERT(isfinite(vp.w) && isfinite(vp.h) && vp.w > 0.0F && vp.h > 0.0F && "nt_ui_begin: viewport size must be finite and > 0");
-    NT_ASSERT(isfinite(vp.px_per_dp) && vp.px_per_dp > 0.0F && "nt_ui_begin: viewport px_per_dp must be finite and > 0 (the window DPR)");
+    /* No identity default: a defaulted rect or DPR hides a wrong mapping (HiDPI gestures at half size). */
+    const nt_ui_viewport_t vp = frame->viewport;
+    NT_ASSERT(vp.w > 0 && vp.h > 0 && "nt_ui_begin: viewport is required (nt_ui_compute_scale), w and h > 0");
+    NT_ASSERT(isfinite(frame->px_per_dp) && frame->px_per_dp > 0.0F && "nt_ui_begin: px_per_dp is required: finite and > 0 (the window DPR)");
 
     /* MUST be first so subsequent Clay calls operate on ctx->clay. */
     Clay_SetCurrentContext(ctx->clay);
@@ -508,8 +503,8 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     ctx->frame_pointer_count = count;
     ctx->frame_primary = primary;
     ctx->frame_dt = dt;
-    const float inv_sx = layout_w / vp.w;
-    const float inv_sy = layout_h / vp.h;
+    const float inv_sx = layout_w / (float)vp.w;
+    const float inv_sy = layout_h / (float)vp.h;
     for (uint32_t i = 0; i < count; ++i) {
         nt_pointer_t *p = &ctx->frame_pointers[i];
         const float device[2] = {p->x, p->y};
@@ -520,8 +515,8 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
         p->dx *= inv_sx; /* delta carries only the scale (no offset) */
         p->dy *= inv_sy;
     }
-    ctx->layout_per_dp[0] = vp.px_per_dp * inv_sx;
-    ctx->layout_per_dp[1] = vp.px_per_dp * inv_sy;
+    ctx->layout_per_dp[0] = frame->px_per_dp * inv_sx;
+    ctx->layout_per_dp[1] = frame->px_per_dp * inv_sy;
     // #endregion
 
     // #region gestures
@@ -1527,11 +1522,9 @@ static void emit_text(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, c
 // #endregion
 
 // #region helper_scissor_stack
+/* A clip in layout px (Clay space, Y-down): edges, not sizes, so an empty clip stays empty. */
 typedef struct {
-    int x;
-    int y;
-    int w;
-    int h;
+    float l, t, r, b;
 } scissor_rect_t;
 
 /* Per-walk cache of each NORMAL clip's FINAL (ancestor-intersected) scissor, keyed by the bbox Clay
@@ -1546,117 +1539,83 @@ typedef struct {
     scissor_rect_t rect;
 } clip_cache_entry_t;
 
-/* DIRECT mode: viewport is GL physical, Y-flip inside the viewport rect.
- * SCALED mode: viewport is logical; scale+shift to physical, Y-flip against fb height. */
-void nt_ui_internal_apply_scissor_logical_to_physical(const nt_ui_target_t *target, int x, int y, int wp, int hp) {
-    const float vx = target->viewport[0];
-    const float vy = target->viewport[1];
-    const float vw = target->viewport[2];
-    const float vh = target->viewport[3];
+/* A layout edge to a device pixel edge by the rasterizer's pixel-center rule: the clip keeps exactly
+ * the pixels a fill of the same rect covers, and float noise on a whole edge cannot add a pixel. */
+static int pixel_edge(float layout_edge, float layout_size, int32_t vp_pos, int32_t vp_size) { return (int)vp_pos + (int)ceilf((layout_edge * (float)vp_size / layout_size) - 0.5F); }
 
-    if (target->fb_size[0] <= 0.0F || target->fb_size[1] <= 0.0F) {
-        nt_gfx_set_scissor((int)vx + x, (int)(vy + vh) - y - hp, wp, hp);
-        return;
-    }
-
-    const float ox = target->fb_offset[0];
-    const float oy = target->fb_offset[1];
-    const float fbh = target->fb_size[1];
-    const float sx = (vw > 0.0F) ? ((target->fb_size[0] - (2.0F * ox)) / vw) : 1.0F;
-    const float sy = (vh > 0.0F) ? ((fbh - (2.0F * oy)) / vh) : 1.0F;
-    const int phys_x = (int)floorf(ox + (sx * (vx + (float)x)));
-    const int phys_y_top = (int)floorf(oy + (sy * (vy + (float)y)));
-    const int phys_w = (int)ceilf(sx * (float)wp);
-    const int phys_h = (int)ceilf(sy * (float)hp);
-    const int phys_y_gl = (int)fbh - phys_y_top - phys_h;
-    nt_gfx_set_scissor(phys_x, phys_y_gl, phys_w, phys_h);
+void nt_ui_internal_set_scissor_layout(const nt_ui_context_t *ctx, float l, float t, float r, float b) {
+    const nt_ui_viewport_t *vp = &ctx->viewport;
+    const int x = pixel_edge(l, ctx->begin_w, vp->x, vp->w);
+    const int y = pixel_edge(t, ctx->begin_h, vp->y, vp->h);
+    const int right = pixel_edge(r, ctx->begin_w, vp->x, vp->w);
+    const int bottom = pixel_edge(b, ctx->begin_h, vp->y, vp->h);
+    nt_gfx_set_scissor(x, y, right > x ? right - x : 0, bottom > y ? bottom - y : 0);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void scissor_push(const Clay_RenderCommand *c, scissor_rect_t *stack, int *depth, const nt_ui_target_t *target, clip_cache_entry_t *clip_cache, int *clip_cache_len) {
+static void scissor_push(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, scissor_rect_t *stack, int *depth, clip_cache_entry_t *clip_cache, int *clip_cache_len) {
     NT_ASSERT((uint32_t)*depth < NT_UI_WALKER_SCISSOR_DEPTH_CAP && "scissor stack overflow; restructure nested clip");
 
     /* Both axes false is Clay's floating clipTo=ATTACHED_PARENT marker; Clay sets a clip config only with an axis. */
     const Clay_ClipRenderData *clip = &c->renderData.clip;
     const bool both_false = !clip->horizontal && !clip->vertical;
-    const int vw = (int)target->viewport[2];
-    const int vh = (int)target->viewport[3];
-    const bool clip_h = clip->horizontal || both_false;
-    const bool clip_v = clip->vertical || both_false;
-    int x;
-    int y;
-    int wp;
-    int hp;
-    if (clip_h) {
-        const float bx = c->boundingBox.x;
-        x = (int)floorf(bx);
-        /* Zero extent stays empty: floor/ceil of a fractional edge would open a 1 px column. */
-        wp = (c->boundingBox.width > 0.0F) ? (int)ceilf(bx + c->boundingBox.width) - x : 0;
-    } else {
-        x = 0;
-        wp = vw;
+    const Clay_BoundingBox box = c->boundingBox;
+    /* An unclipped axis is the whole layout, which maps to the whole viewport. */
+    scissor_rect_t rect = {0.0F, 0.0F, ctx->begin_w, ctx->begin_h};
+    if (clip->horizontal || both_false) {
+        rect.l = box.x;
+        rect.r = box.x + fmaxf(box.width, 0.0F);
     }
-    if (clip_v) {
-        const float by = c->boundingBox.y;
-        y = (int)floorf(by);
-        hp = (c->boundingBox.height > 0.0F) ? (int)ceilf(by + c->boundingBox.height) - y : 0;
-    } else {
-        y = 0;
-        hp = vh;
+    if (clip->vertical || both_false) {
+        rect.t = box.y;
+        rect.b = box.y + fmaxf(box.height, 0.0F);
     }
 
     /* Floating clipTo marker (both_false): inherit the parent clip's FULL-chain scissor cached in normal
      * flow (matched by the identical bbox Clay emits for both) instead of the raw parent box, so an outer
-     * clip (e.g. a tab scroll) clips the float too. memcmp is exact-bit (both bboxes copy one source). */
+     * clip (e.g. a tab scroll) clips the float too. */
     if (both_false) {
         for (int ci = 0; ci < *clip_cache_len; ++ci) {
             const Clay_BoundingBox b = clip_cache[ci].bbox;
             /* Exact equality: both bboxes are copies of one Clay source value (integer layout coords). */
-            if (b.x == c->boundingBox.x && b.y == c->boundingBox.y && b.width == c->boundingBox.width && b.height == c->boundingBox.height) {
-                x = clip_cache[ci].rect.x;
-                y = clip_cache[ci].rect.y;
-                wp = clip_cache[ci].rect.w;
-                hp = clip_cache[ci].rect.h;
+            if (b.x == box.x && b.y == box.y && b.width == box.width && b.height == box.height) {
+                rect = clip_cache[ci].rect;
                 break;
             }
         }
     }
 
-    /* Intersect with parent so inner widgets cannot escape outer clip. */
+    /* Intersect with parent so inner widgets cannot escape outer clip; an empty result keeps r = l. */
     if (*depth > 0) {
-        scissor_rect_t t = stack[*depth - 1];
-        int x2 = (x > t.x) ? x : t.x;
-        int y2 = (y > t.y) ? y : t.y;
-        int r2 = ((x + wp) < (t.x + t.w)) ? (x + wp) : (t.x + t.w);
-        int b2 = ((y + hp) < (t.y + t.h)) ? (y + hp) : (t.y + t.h);
-        x = x2;
-        y = y2;
-        wp = (r2 > x2) ? (r2 - x2) : 0;
-        hp = (b2 > y2) ? (b2 - y2) : 0;
+        const scissor_rect_t p = stack[*depth - 1];
+        rect.l = fmaxf(rect.l, p.l);
+        rect.t = fmaxf(rect.t, p.t);
+        rect.r = fmaxf(rect.l, fminf(rect.r, p.r));
+        rect.b = fmaxf(rect.t, fminf(rect.b, p.b));
     }
 
     /* Cache a normal clip's final scissor so floats clipping to it (above) inherit the full ancestor
      * chain. Skip the float marker itself; cap-exceeded just stops caching (those floats fall back). */
     if (!both_false && *clip_cache_len < NT_UI_WALKER_CLIP_CACHE_CAP) {
-        clip_cache[*clip_cache_len].bbox = c->boundingBox;
-        clip_cache[*clip_cache_len].rect = (scissor_rect_t){.x = x, .y = y, .w = wp, .h = hp};
+        clip_cache[*clip_cache_len].bbox = box;
+        clip_cache[*clip_cache_len].rect = rect;
         ++(*clip_cache_len);
     }
 
-    stack[(*depth)++] = (scissor_rect_t){.x = x, .y = y, .w = wp, .h = hp};
+    stack[(*depth)++] = rect;
 
-    nt_ui_internal_apply_scissor_logical_to_physical(target, x, y, wp, hp);
+    nt_ui_internal_set_scissor_layout(ctx, rect.l, rect.t, rect.r, rect.b);
     nt_gfx_set_scissor_enabled(true);
 }
 
-static void scissor_pop(scissor_rect_t *stack, int *depth, const nt_ui_target_t *target) {
+static void scissor_pop(const nt_ui_context_t *ctx, scissor_rect_t *stack, int *depth) {
     NT_ASSERT(*depth > 0 && "scissor underflow");
     (*depth)--;
     if (*depth == 0) {
         nt_gfx_set_scissor_enabled(false);
     } else {
-        scissor_rect_t r = stack[*depth - 1];
-        nt_ui_internal_apply_scissor_logical_to_physical(target, r.x, r.y, r.w, r.h);
+        const scissor_rect_t r = stack[*depth - 1];
+        nt_ui_internal_set_scissor_layout(ctx, r.l, r.t, r.r, r.b);
     }
 }
 // #endregion
@@ -1813,20 +1772,19 @@ static void apply_element_depth_bias(const nt_ui_context_t *ctx, uint16_t hierar
  * mapping, and the custom handler / sprite renderer composes view_proj × world_mat4 as needed.
  * The closed-form below assumes ws->m is affine (row3 = (0,0,0,1)) — guaranteed by compose_transform_level. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, scissor_rect_t *scissor_stack, int *depth, const nt_ui_target_t *target, nt_ui_walker_state_t *ws,
-                             nt_ui_walk_counters_t *counters, bool force_screen_space, clip_cache_entry_t *clip_cache, int *clip_cache_len) {
-    const float vy = target->viewport[1];
-    const float vh = target->viewport[3];
+static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, scissor_rect_t *scissor_stack, int *depth, nt_ui_walker_state_t *ws, nt_ui_walk_counters_t *counters,
+                             bool force_screen_space, clip_cache_entry_t *clip_cache, int *clip_cache_len) {
+    const float layout_h = ctx->begin_h;
 
     float world_mat4[16];
     memcpy(world_mat4, ws->m, sizeof world_mat4);
     if (!ctx->use_raycast_input || force_screen_space) {
-        /* Y_flip = [1 0 0 0; 0 -1 0 0; 0 0 1 0; 0 vy+vh 0 1] (column-major); applied to affine ws->m,
-         * the only changes are negating row 1 across all columns and adding (vy+vh) to m[13]. */
+        /* Clay Y-down layout -> Y-up world over [0, layout_h]: Y_flip = [1 0 0 0; 0 -1 0 0; 0 0 1 0; 0 layout_h 0 1]
+         * (column-major); applied to affine ws->m, it negates row 1 and adds layout_h to m[13]. */
         world_mat4[1] = -world_mat4[1];
         world_mat4[5] = -world_mat4[5];
         world_mat4[9] = -world_mat4[9];
-        world_mat4[13] = (vy + vh) - world_mat4[13];
+        world_mat4[13] = layout_h - world_mat4[13];
     } else {
         apply_element_depth_bias(ctx, ws->hierarchy_depth, world_mat4);
     }
@@ -1906,7 +1864,7 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
         counters->scissor_command_count++;
         Clay_RenderCommand local = *c;
         if (force_screen_space) {
-            scissor_push(&local, scissor_stack, depth, target, clip_cache, clip_cache_len);
+            scissor_push(ctx, &local, scissor_stack, depth, clip_cache, clip_cache_len);
             if ((uint32_t)*depth > counters->max_scissor_depth) {
                 counters->max_scissor_depth = (uint32_t)*depth;
             }
@@ -1935,17 +1893,17 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
             mn_y = fminf(mn_y, wy[ci]);
             mx_y = fmaxf(mx_y, wy[ci]);
         }
-        /* scissor_push reads Clay-Y-down and flips internally — convert back. */
-        const float clay_top_y = vy + vh - mx_y;
+        /* scissor_push reads Clay Y-down layout: flip the world AABB back. */
+        const float clay_top_y = layout_h - mx_y;
         local.boundingBox = (Clay_BoundingBox){.x = mn_x, .y = clay_top_y, .width = mx_x - mn_x, .height = mx_y - mn_y};
-        scissor_push(&local, scissor_stack, depth, target, clip_cache, clip_cache_len);
+        scissor_push(ctx, &local, scissor_stack, depth, clip_cache, clip_cache_len);
         if ((uint32_t)*depth > counters->max_scissor_depth) {
             counters->max_scissor_depth = (uint32_t)*depth;
         }
         return;
     }
     case CLAY_RENDER_COMMAND_TYPE_SCISSOR_END:
-        scissor_pop(scissor_stack, depth, target);
+        scissor_pop(ctx, scissor_stack, depth);
         return;
     case CLAY_RENDER_COMMAND_TYPE_CUSTOM:
         /* Handler owns the transform math (LAYOUT bbox + world_mat4 + opacity passed through). */
@@ -1955,48 +1913,17 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void nt_ui_walk_impl(nt_ui_context_t *ctx, const nt_ui_target_t *target, nt_ui_walk_mode_t mode) {
+static void nt_ui_walk_impl(nt_ui_context_t *ctx, nt_ui_walk_mode_t mode) {
     // #region preconditions
     NT_ASSERT(ctx != NULL && "nt_ui_walk: ctx must be non-NULL");
-    NT_ASSERT(target != NULL && "nt_ui_walk: target must be non-NULL");
     NT_ASSERT(!ctx->in_frame && "nt_ui_walk: ctx is mid-frame (call nt_ui_end first)");
     NT_ASSERT(ctx->frozen_cmds.internalArray != NULL && "nt_ui_walk: frozen_cmds not populated (call nt_ui_end before walk)");
-    NT_ASSERT(isfinite(target->viewport[0]) && isfinite(target->viewport[1]) && isfinite(target->viewport[2]) && isfinite(target->viewport[3]) && "nt_ui_walk: target->viewport must be finite");
-    NT_ASSERT(target->viewport[0] >= 0.0F && target->viewport[1] >= 0.0F && "nt_ui_walk: target->viewport origin must be non-negative");
-    NT_ASSERT(target->viewport[2] >= 0.0F && target->viewport[3] >= 0.0F && "nt_ui_walk: target->viewport (w,h) must be non-negative");
     // #endregion
     const bool update_metrics = mode == NT_UI_WALK_MODE_MAIN;
 
     // #region entry-scissor
     /* Walker owns GL scissor across the call. */
     nt_gfx_set_scissor_enabled(false);
-    // #endregion
-
-    // #region degenerate-early-out
-    /* Zero viewport or degenerate fb (minimized tab, orientation change): no-op. */
-    const bool scaled = target->fb_size[0] > 0.0F;
-    if (target->viewport[2] == 0.0F || target->viewport[3] == 0.0F || (scaled && target->fb_size[1] == 0.0F)) {
-        if (update_metrics) {
-            ctx->last_walk_draw_call_delta = 0;
-            ctx->last_walk_command_count = 0;
-#if NT_UI_TIMING_ENABLED
-            ctx->last_walk_ms = 0.0F;
-#endif
-            ctx->last_walk_rect_command_count = 0;
-            ctx->last_walk_image_command_count = 0;
-            ctx->last_walk_text_command_count = 0;
-            ctx->last_walk_border_command_count = 0;
-            ctx->last_walk_scissor_command_count = 0;
-            ctx->last_walk_max_scissor_depth = 0;
-#ifdef NT_TEST_ACCESS
-            ctx->test_last_walk_unlayered_count = 0;
-#endif
-        }
-#if NT_UI_DEBUG_TOOLS
-        nt_ui_internal_inspector_strings_release(ctx);
-#endif
-        return;
-    }
     // #endregion
 
     NT_ASSERT(ctx->sprite_material.id != 0 && "nt_ui_set_sprite_material(ctx,...) required before nt_ui_walk");
@@ -2049,15 +1976,7 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, const nt_ui_target_t *target, 
     // #endregion
 
     // #region viewport-bind
-    /* glViewport needs PHYSICAL pixels. */
-    if (scaled) {
-        /* Derive width from int offset to avoid rounding asymmetry (1px bar). */
-        const int ox = (int)roundf(target->fb_offset[0]);
-        const int oy = (int)roundf(target->fb_offset[1]);
-        nt_gfx_set_viewport(ox, oy, (int)target->fb_size[0] - (2 * ox), (int)target->fb_size[1] - (2 * oy));
-    } else {
-        nt_gfx_set_viewport((int)target->viewport[0], (int)target->viewport[1], (int)target->viewport[2], (int)target->viewport[3]);
-    }
+    nt_gfx_set_viewport(ctx->viewport.x, ctx->viewport.y, ctx->viewport.w, ctx->viewport.h);
 
 #if NT_UI_DEBUG_TOOLS
     /* DEBUG_INSPECTOR: render with the inspector's own overlay materials (typically depth-off) when the
@@ -2104,7 +2023,7 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, const nt_ui_target_t *target, 
         }
         if (!is_segmentable(c->commandType)) {
             if (c->commandType == CLAY_RENDER_COMMAND_TYPE_SCISSOR_END && depth > 0) {
-                dispatch_command(ctx, c, scissor_stack, &depth, target, &ws, &counters, force_screen_space, clip_cache, &clip_cache_len);
+                dispatch_command(ctx, c, scissor_stack, &depth, &ws, &counters, force_screen_space, clip_cache, &clip_cache_len);
                 ++i;
                 continue;
             }
@@ -2119,7 +2038,7 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, const nt_ui_target_t *target, 
             memcpy(ws.m, b.m, sizeof ws.m);
             ws.accum_opacity = b.opacity;
             ws.hierarchy_depth = b.hierarchy_depth;
-            dispatch_command(ctx, c, scissor_stack, &depth, target, &ws, &counters, force_screen_space, clip_cache, &clip_cache_len);
+            dispatch_command(ctx, c, scissor_stack, &depth, &ws, &counters, force_screen_space, clip_cache, &clip_cache_len);
             ++i;
             continue;
         }
@@ -2168,7 +2087,7 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, const nt_ui_target_t *target, 
                         memcpy(ws.m, b->m, sizeof ws.m);
                         ws.accum_opacity = b->opacity;
                         ws.hierarchy_depth = b->hierarchy_depth;
-                        dispatch_command(ctx, cc, scissor_stack, &depth, target, &ws, &counters, force_screen_space, clip_cache, &clip_cache_len);
+                        dispatch_command(ctx, cc, scissor_stack, &depth, &ws, &counters, force_screen_space, clip_cache, &clip_cache_len);
                     }
                 }
             }
@@ -2212,10 +2131,10 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, const nt_ui_target_t *target, 
     // #endregion
 }
 
-void nt_ui_walk(nt_ui_context_t *ctx, const nt_ui_target_t *target) { nt_ui_walk_impl(ctx, target, NT_UI_WALK_MODE_MAIN); }
+void nt_ui_walk(nt_ui_context_t *ctx) { nt_ui_walk_impl(ctx, NT_UI_WALK_MODE_MAIN); }
 
 #if NT_UI_DEBUG_TOOLS
-void nt_ui_debug_inspector_walk(nt_ui_context_t *ctx, const nt_ui_target_t *target) { nt_ui_walk_impl(ctx, target, NT_UI_WALK_MODE_DEBUG_INSPECTOR); }
+void nt_ui_debug_inspector_walk(nt_ui_context_t *ctx) { nt_ui_walk_impl(ctx, NT_UI_WALK_MODE_DEBUG_INSPECTOR); }
 #endif
 // #endregion
 

@@ -440,7 +440,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
     sample_in_window_pass(pip, vi, array);
     nt_gfx_end_frame();
     uint8_t pixels[(W * LAYERS) * ROWS * 4];
-    const bool read = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, W * LAYERS, ROWS, pixels, sizeof(pixels));
+    const bool read = nt_gfx_read_pixels((nt_render_target_t){0}, 0, (int)g_nt_window.fb_height - ROWS, W * LAYERS, ROWS, pixels, sizeof(pixels));
     uint32_t wrong = read ? 0U : 0xFFU;
     for (uint32_t py = 0; read && py < ROWS; py++) {
         for (uint32_t px = 0; px < W * LAYERS; px++) {
@@ -467,7 +467,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
         nt_gfx_make_texture(&(nt_texture_desc_t){.width = W, .height = H, .data = mip_data, .format = NT_TEXTURE_FORMAT_RGBA8, .gen_mipmaps = true, .type = NT_TEXTURE_2D_ARRAY, .layers = LAYERS});
     sample_in_window_pass(pip, vi, mipped);
     nt_gfx_end_frame();
-    const bool read_mip = nt_gfx_read_pixels((nt_render_target_t){0}, 0, 0, W * LAYERS, ROWS, pixels, sizeof(pixels));
+    const bool read_mip = nt_gfx_read_pixels((nt_render_target_t){0}, 0, (int)g_nt_window.fb_height - ROWS, W * LAYERS, ROWS, pixels, sizeof(pixels));
     if (!read_mip) {
         return 0xFFU;
     }

@@ -319,10 +319,7 @@ static shape_t initial_shape(const nt_gfx_event_t *e) {
     case NT_GFX_OP_PIPELINE:
         return NT_SHAPE_(k_pipeline_inherited);
     case NT_GFX_OP_VIEWPORT:
-    case NT_GFX_OP_SCISSOR:
         return NT_SHAPE_(k_rect);
-    case NT_GFX_OP_SCISSOR_ENABLE:
-        return NT_SHAPE_(k_toggle);
     default:
         return (shape_t){0};
     }
@@ -806,7 +803,7 @@ static void put_counters(text_t *t, const nt_gfx_counters_t *c) {
 size_t nt_gfx_capture_format(const nt_gfx_capture_view_t *view, char *out, size_t cap) {
     NT_ASSERT(view != NULL && (out != NULL || cap == 0));
     text_t t = {.out = out, .cap = cap, .len = 0};
-    put(&t, "ntcapture 12\n");
+    put(&t, "ntcapture 13\n");
     put(&t, "frame sequence=%" PRIu64 " platform=%s records=%" PRIu32 " execute=%" PRIu32 "..%" PRIu32, view->counters.frame_sequence, NT_TABLE_NAME_(s_platform_names, (uint32_t)view->platform),
         view->count, view->execute_begin, view->execute_end);
     if (view->engine[0] != '\0') {
@@ -1403,7 +1400,7 @@ static bool read_header(line_t *l, const char **at, const char *end, nt_gfx_capt
     if (!open_line(l, *at, end) || !expect(l, "ntcapture ")) {
         return false;
     }
-    if (!take(l, "12") || l->p != l->end) {
+    if (!take(l, "13") || l->p != l->end) {
         return fail(l, "unsupported ntcapture version");
     }
     *at = l->end + 1;

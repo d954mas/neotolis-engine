@@ -89,7 +89,8 @@ static void combo_im_frame_icons(const nt_pointer_t *p, float tx, float ty, cons
                                  bool *out_made) {
     bool made = false;
     nt_arena_reset(&g_nt_mem_scratch); /* per-frame scratch reset, exactly as the engine main loop does */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = VIEW_W, .layout_h = VIEW_H, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){
+                              .layout_w = VIEW_W, .layout_h = VIEW_H, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, (int32_t)VIEW_W, (int32_t)VIEW_H}, .px_per_dp = 1.0F});
     const char *preview = (*selected >= 0 && *selected < count) ? labels[*selected] : "Select...";
     CLAY({.id = (Clay_ElementId){.id = 0xDD0007U}, .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = tx, .y = ty}}}) {
         if (nt_ui_combo_begin(s_fx.ctx, NT_UI_DATA_LAYER(1), 2, DD_A, preview, st)) {
@@ -527,7 +528,8 @@ static void test_dropdown_iconed_and_plain_rows_share_one_column(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void preview_im_frame(const nt_pointer_t *p, float tx, float ty, nt_ui_dropdown_style_t *st) {
     nt_arena_reset(&g_nt_mem_scratch);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = VIEW_W, .layout_h = VIEW_H, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){
+                              .layout_w = VIEW_W, .layout_h = VIEW_H, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, (int32_t)VIEW_W, (int32_t)VIEW_H}, .px_per_dp = 1.0F});
     CLAY({.id = (Clay_ElementId){.id = 0xDD0008U}, .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = tx, .y = ty}}}) {
         nt_ui_combo_preview_begin(s_fx.ctx, NT_UI_DATA_LAYER(1), 2, DD_A, st);
         {
@@ -611,7 +613,8 @@ static nt_ui_bbox_t combo_im_frame_skip_first(const nt_pointer_t *p, bool hide_f
     nt_ui_dropdown_style_t st = nt_ui_dropdown_style_defaults();
     int selected = -1;
     nt_arena_reset(&g_nt_mem_scratch);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = VIEW_W, .layout_h = VIEW_H, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){
+                              .layout_w = VIEW_W, .layout_h = VIEW_H, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, (int32_t)VIEW_W, (int32_t)VIEW_H}, .px_per_dp = 1.0F});
     CLAY({.id = (Clay_ElementId){.id = 0xDD0009U}, .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 30.0F, .y = 30.0F}}}) {
         if (nt_ui_combo_begin(s_fx.ctx, NT_UI_DATA_LAYER(1), 2, DD_A, "Select...", &st)) {
             for (int i = 0; i < 3; ++i) {
@@ -657,7 +660,9 @@ static void test_dropdown_combo_duplicate_key_asserts(void) {
     nt_test_assert_armed = true;
     if (setjmp(nt_test_assert_jmp) == 0) {
         nt_arena_reset(&g_nt_mem_scratch);
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = VIEW_W, .layout_h = VIEW_H, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1});
+        nt_ui_begin(s_fx.ctx,
+                    &(nt_ui_frame_desc_t){
+                        .layout_w = VIEW_W, .layout_h = VIEW_H, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .viewport = {0, 0, (int32_t)VIEW_W, (int32_t)VIEW_H}, .px_per_dp = 1.0F});
         CLAY({.id = (Clay_ElementId){.id = 0xDD000AU}, .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 30.0F, .y = 30.0F}}}) {
             if (nt_ui_combo_begin(s_fx.ctx, NT_UI_DATA_LAYER(1), 2, DD_A, "Select...", &st)) {
                 (void)nt_ui_combo_selectable(s_fx.ctx, ROW_KEY(0), "Alpha", false);
@@ -684,7 +689,8 @@ static bool combo_im_frame_custom(const nt_pointer_t *p, bool *out_clicked, bool
     bool clicked = false;
     bool child_clicked = false;
     nt_arena_reset(&g_nt_mem_scratch);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = VIEW_W, .layout_h = VIEW_H, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){
+                              .layout_w = VIEW_W, .layout_h = VIEW_H, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, (int32_t)VIEW_W, (int32_t)VIEW_H}, .px_per_dp = 1.0F});
     CLAY({.id = (Clay_ElementId){.id = 0xDD000BU}, .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 30.0F, .y = 30.0F}}}) {
         if (nt_ui_combo_begin(s_fx.ctx, NT_UI_DATA_LAYER(1), 2, DD_A, "Select...", &st)) {
             nt_ui_combo_selectable_begin(s_fx.ctx, ROW_KEY(0), false);

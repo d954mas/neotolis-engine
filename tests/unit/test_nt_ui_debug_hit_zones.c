@@ -58,10 +58,10 @@ static void declare_btn(const char *name, float x, float y) {
 
 /* Sets up frame 1 (declare only) then opens frame 2 ready for queries. */
 static void open_query_frame(const nt_pointer_t *p) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     nt_ui_end(s_fx.ctx);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
 }
 
@@ -84,7 +84,7 @@ static void test_debug_recording_on_records_zones(void) {
     /* Frame 1: declare 3 elements + step them so they enter the interactive registry (front-most
      * arbitration reads the prev-frame registry; a widget reacts only once registered). */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     declare_btn("btnB", BTN_X + 200.0F, BTN_Y);
     declare_btn("btnC", BTN_X, BTN_Y + 100.0F);
@@ -98,7 +98,7 @@ static void test_debug_recording_on_records_zones(void) {
     nt_ui_debug_set_recording(s_fx.ctx, true);
     TEST_ASSERT_TRUE(nt_ui_debug_get_recording(s_fx.ctx));
     nt_pointer_t f2 = ui_fx_pointer(BTN_CX, BTN_CY, false, false, false); /* hovers btnA */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f2, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     declare_btn("btnB", BTN_X + 200.0F, BTN_Y);
     declare_btn("btnC", BTN_X, BTN_Y + 100.0F);
@@ -134,19 +134,19 @@ static void test_debug_recording_on_records_zones(void) {
 /* ---- Test 3: recording auto-clears each nt_ui_begin ---- */
 static void test_debug_recording_clears_each_begin(void) {
     nt_pointer_t f1 = ui_fx_pointer(BTN_CX, BTN_CY, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     nt_ui_end(s_fx.ctx);
 
     nt_ui_debug_set_recording(s_fx.ctx, true);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     (void)nt_ui_step(s_fx.ctx, nt_ui_id("btnA"), NULL);
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_debug_get_zone_count(s_fx.ctx));
     nt_ui_end(s_fx.ctx);
 
     /* Next begin must reset the zone count to 0. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_debug_get_zone_count(s_fx.ctx));
     nt_ui_end(s_fx.ctx);
 }
@@ -154,11 +154,10 @@ static void test_debug_recording_clears_each_begin(void) {
 /* ---- Test 4: drawing with 0 zones is a silent no-op (no crash) ---- */
 static void test_debug_draw_zero_zones_safe(void) {
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     nt_ui_end(s_fx.ctx);
     /* No begin in flight, no recorded zones. Drawing must not assert/crash. */
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_debug_draw_hit_zones(s_fx.ctx, &target, NT_UI_DEBUG_HIT_ALL, NT_FONT_INVALID, 0.0F);
+    nt_ui_debug_draw_hit_zones(s_fx.ctx, NT_UI_DEBUG_HIT_ALL, NT_FONT_INVALID, 0.0F);
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_debug_get_zone_count(s_fx.ctx));
 }
 
@@ -167,18 +166,17 @@ static void test_debug_draw_off_mode_silent(void) {
     /* Even with a recorded zone, mode==OFF returns immediately. */
     nt_ui_debug_set_recording(s_fx.ctx, true);
     nt_pointer_t f1 = ui_fx_pointer(BTN_CX, BTN_CY, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     nt_ui_end(s_fx.ctx);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     (void)nt_ui_step(s_fx.ctx, nt_ui_id("btnA"), NULL);
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_debug_get_zone_count(s_fx.ctx));
     nt_ui_end(s_fx.ctx);
 
     /* OFF mode must not call into the renderers (we only verify no crash). */
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_debug_draw_hit_zones(s_fx.ctx, &target, NT_UI_DEBUG_HIT_OFF, NT_FONT_INVALID, 0.0F);
+    nt_ui_debug_draw_hit_zones(s_fx.ctx, NT_UI_DEBUG_HIT_OFF, NT_FONT_INVALID, 0.0F);
 }
 
 /* ---- Test 6: mode filter HOVER returns only zones with HOVERED flag ---- */
@@ -187,7 +185,7 @@ static void test_debug_mode_filter(void) {
     /* Two buttons. Pointer hovers only btnA. Frame 1 steps both so they register for next-frame
      * arbitration (a widget reacts only once it is in the prev-frame interactive registry). */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     declare_btn("btnB", BTN_X + 300.0F, BTN_Y);
     (void)nt_ui_step(s_fx.ctx, nt_ui_id("btnA"), NULL);
@@ -196,7 +194,7 @@ static void test_debug_mode_filter(void) {
 
     nt_ui_debug_set_recording(s_fx.ctx, true);
     nt_pointer_t f2 = ui_fx_pointer(BTN_CX, BTN_CY, false, false, false); /* hovers btnA only */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f2, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     declare_btn("btnB", BTN_X + 300.0F, BTN_Y);
     (void)nt_ui_step(s_fx.ctx, nt_ui_id("btnA"), NULL);
@@ -223,12 +221,12 @@ static void test_debug_mode_filter(void) {
 static void test_debug_emit_matches_walker_coord_space(void) {
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
     /* Frame 1: declare. Frame 2: record + draw. */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     nt_ui_end(s_fx.ctx);
 
     nt_ui_debug_set_recording(s_fx.ctx, true);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     (void)nt_ui_step(s_fx.ctx, nt_ui_id("btnA"), NULL);
     nt_ui_end(s_fx.ctx);
@@ -240,8 +238,7 @@ static void test_debug_emit_matches_walker_coord_space(void) {
     /* Draw with a known target. The overlay emits the OUTLINE last per zone
      * (4 edge quads). The LAST emit is the 4th edge of the visual bbox; the
      * walker_y per vertex must equal vy + vh - clay_y. */
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_debug_draw_hit_zones(s_fx.ctx, &target, NT_UI_DEBUG_HIT_ALL, NT_FONT_INVALID, 0.0F);
+    nt_ui_debug_draw_hit_zones(s_fx.ctx, NT_UI_DEBUG_HIT_ALL, NT_FONT_INVALID, 0.0F);
 
     /* last_emit_* captures the final outline edge (4-vert thin quad). Fill and
      * outline both go through project_to_world; verify Y falls in the flipped
@@ -269,13 +266,13 @@ static void test_debug_emit_matches_walker_coord_space(void) {
 static void test_debug_labels_draw_after_all_fills(void) {
     const nt_font_t font = ui_walker_fixture_make_real_font(&s_fx);
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     declare_btn("btnB", BTN_X + 200.0F, BTN_Y);
     nt_ui_end(s_fx.ctx);
 
     nt_ui_debug_set_recording(s_fx.ctx, true);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     declare_btn("btnB", BTN_X + 200.0F, BTN_Y);
     (void)nt_ui_step(s_fx.ctx, nt_ui_id("btnA"), NULL);
@@ -284,8 +281,7 @@ static void test_debug_labels_draw_after_all_fills(void) {
     TEST_ASSERT_EQUAL_UINT32(2U, nt_ui_debug_get_zone_count(s_fx.ctx));
 
     nt_gfx_fake_draw_trace_reset(true);
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_debug_draw_hit_zones(s_fx.ctx, &target, NT_UI_DEBUG_HIT_ALL, font, 12.0F);
+    nt_ui_debug_draw_hit_zones(s_fx.ctx, NT_UI_DEBUG_HIT_ALL, font, 12.0F);
     ui_walker_fixture_end_frame(&s_fx);
 
     const uint32_t text_prog = nt_material_get_info(s_fx.text_material)->program.id;
@@ -313,7 +309,7 @@ static void test_debug_labels_draw_after_all_fills(void) {
 static void test_debug_disabled_helper_records_zone(void) {
     /* Frame 1: declare so Clay has a prev-frame bbox. */
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btn_disabled", BTN_X, BTN_Y);
     nt_ui_end(s_fx.ctx);
 
@@ -322,7 +318,7 @@ static void test_debug_disabled_helper_records_zone(void) {
      * helper call. */
     nt_ui_debug_set_recording(s_fx.ctx, true);
     nt_pointer_t f2 = ui_fx_pointer(BTN_CX, BTN_CY, true, true, false); /* over + pressed */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f2, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f2, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btn_disabled", BTN_X, BTN_Y);
     const int16_t pad[4] = {12, 12, 12, 12};
     nt_ui_debug_record_disabled_zone(s_fx.ctx, nt_ui_id("btn_disabled"), pad);
@@ -365,7 +361,7 @@ static void field_under_modal_frame(bool field_enabled) {
     nt_ui_modal_style_t ms = nt_ui_modal_style_defaults();
     ms.ease_speed = 0.0F;
     nt_pointer_t idle = ui_fx_pointer(5.0F, 5.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &idle, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &idle, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("zone_field_root"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BTN_X, .y = BTN_Y}}}) {
         (void)nt_ui_input_text(s_fx.ctx, NULL, 0U, ZONE_FIELD, buf, sizeof buf, &props, &is, &decl, field_enabled, NULL);
     }
@@ -400,13 +396,13 @@ static void test_debug_field_under_a_modal_is_not_disabled(void) {
 /* ---- Test 9: disabled-record helper is zero-overhead when recording is OFF ---- */
 static void test_debug_disabled_helper_off_no_capture(void) {
     nt_pointer_t f1 = ui_fx_pointer(0.0F, 0.0F, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     nt_ui_end(s_fx.ctx);
 
     /* Recording OFF (default). Push must be silently dropped. */
     TEST_ASSERT_FALSE(nt_ui_debug_get_recording(s_fx.ctx));
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     const int16_t pad[4] = {8, 8, 8, 8};
     nt_ui_debug_record_disabled_zone(s_fx.ctx, nt_ui_id("btnA"), pad);
@@ -417,7 +413,7 @@ static void test_debug_disabled_helper_off_no_capture(void) {
 /* ---- Test 10: stepping one widget past the registry (max_elements) is misuse and traps ---- */
 static void step_past_registry_frame(void) {
     nt_pointer_t f1 = ui_fx_pointer(BTN_CX, BTN_CY, false, false, false);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &f1, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     declare_btn("btnA", BTN_X, BTN_Y);
     for (uint32_t i = 0; i <= s_fx.ctx->max_elements; ++i) {
         (void)nt_ui_step(s_fx.ctx, nt_ui_id("btnA"), NULL);

@@ -35,7 +35,14 @@ static inline nt_pointer_t ui_fx_pointer(float x, float y, bool down, bool press
 /* One 800x600 frame: publishes the input fed since the last frame, then begins with `count` pointers. */
 static inline void ui_fx_frame_begin_ex(nt_ui_context_t *ctx, float dt, const nt_pointer_t *pointers, uint32_t count, uint32_t primary) {
     nt_input_poll();
-    nt_ui_begin(ctx, &(nt_ui_frame_desc_t){.layout_w = UI_FX_VIEW_W, .layout_h = UI_FX_VIEW_H, .dt = dt, .pointers = pointers, .pointer_count = count, .primary = primary});
+    nt_ui_begin(ctx, &(nt_ui_frame_desc_t){.layout_w = UI_FX_VIEW_W,
+                                           .layout_h = UI_FX_VIEW_H,
+                                           .dt = dt,
+                                           .pointers = pointers,
+                                           .pointer_count = count,
+                                           .primary = primary,
+                                           .viewport = {0, 0, (int32_t)UI_FX_VIEW_W, (int32_t)UI_FX_VIEW_H},
+                                           .px_per_dp = 1.0F});
 }
 
 /* ui_fx_frame_begin_ex at 60 Hz with one pointer; NULL is an idle pointer at the origin. */

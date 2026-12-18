@@ -1704,18 +1704,8 @@ static void build_summary(fi_frame_t *fr) {
 void fi_request_state(const fi_frame_t *frame, uint32_t at, fi_request_state_t *out) {
     memset(out, 0xFF, sizeof(*out));
     const nt_gfx_event_t *ev = frame->view.events;
-    bool frontend = true; /* the snapshot's frontend records come before the backend INITIAL/STATE */
     for (uint32_t i = 0; i <= at && i < frame->view.count; i++) {
         const nt_gfx_event_t *e = &ev[i];
-        if (e->kind == NT_GFX_EVENT_INITIAL) {
-            frontend &= !(e->operation == NT_GFX_OP_STATE && e->detail == NT_GFX_INITIAL_BACKEND);
-            if (frontend && e->operation == NT_GFX_OP_SCISSOR) {
-                out->scissor = i;
-            } else if (frontend && e->operation == NT_GFX_OP_SCISSOR_ENABLE) {
-                out->scissor_enable = i;
-            }
-            continue;
-        }
         if (e->kind != NT_GFX_EVENT_OP || e->link != 0) {
             continue;
         }
@@ -1726,7 +1716,7 @@ void fi_request_state(const fi_frame_t *frame, uint32_t at, fi_request_state_t *
             break;
         case NT_GFX_OP_PASS: /* begin_pass discards the pass mirrors whatever it returns */
             out->pass = set ? i : FI_NONE;
-            out->pipeline = out->vertex_input = out->texture_set = out->viewport = FI_NONE;
+            out->pipeline = out->vertex_input = out->texture_set = out->viewport = out->scissor = FI_NONE;
             memset(out->ubo, 0xFF, sizeof(out->ubo));
             break;
         case NT_GFX_OP_END_PASS: /* every pass ends with scissor off */

@@ -18,7 +18,7 @@ key alt+left
 
 # Uploads by buffer: the name opens the buffer's definition, the count filters to the records naming it.
 click buf/frame_vertex#1
-expect page=commands selected=@42
+expect page=commands selected=@40
 key alt+left
 click "14 records"
 expect page=commands filter="records naming buf/frame_vertex#1" rows=14

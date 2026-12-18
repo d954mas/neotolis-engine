@@ -89,7 +89,7 @@ static bool build_payload(cJSON *result, const uint8_t *png, uint32_t png_len, u
     return true;
 }
 
-/* readback -> strip+box -> fpng -> base64 -> result. `c` is a checked rect with a GL bottom-left y.
+/* readback -> strip+box -> fpng -> base64 -> result. `c` is a checked top-left rect.
    Readback (lost context), capture-buffer allocation and encode failures return false: the recoverable
    capture_failed outcome. */
 static bool capture_produce(const capture_ctx *c, cJSON *result) {
@@ -160,8 +160,6 @@ static bool capture_reply(const cJSON *params, cJSON *result, nt_devapi_error *e
     if (c.w % c.factor != 0U || c.h % c.factor != 0U) {
         return nt_devapi_fail(err, "capture: scale must evenly divide the captured width and height");
     }
-    /* The wire is top-left origin; nt_gfx_read_pixels takes a GL bottom-left y and returns top-left rows. */
-    c.y = fb_h - (c.y + c.h);
     if (!capture_produce(&c, result)) {
         return nt_devapi_fail_code(err, NT_DEVAPI_ERR_CAPTURE_FAILED, "capture failed (framebuffer readback or PNG encode error)");
     }

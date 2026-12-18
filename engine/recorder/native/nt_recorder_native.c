@@ -347,7 +347,7 @@ bool nt_recorder_platform_video(uint32_t first, uint32_t count) {
         return false;
     }
     /* The top rows: an odd framebuffer loses its bottom row and right column, as on web. */
-    nt_gfx_read_pixels_to_buffer((nt_render_target_t){0}, 0, (int)(g_nt_window.fb_height - s_mf.height), (int)s_mf.width, (int)s_mf.height, slot->read);
+    nt_gfx_read_pixels_to_buffer((nt_render_target_t){0}, 0, 0, (int)s_mf.width, (int)s_mf.height, slot->read);
     slot->first = first;
     slot->count = count;
     s_mf.head = (s_mf.head + 1U) % NT_RECORDER_SLOTS;

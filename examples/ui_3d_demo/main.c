@@ -873,7 +873,6 @@ static void frame(void) {
     glm_mat4_identity(view_m);
     nt_ui_make_screen_view_proj(fb_w, fb_h, (float *)vp_ortho);
     memcpy(proj_m, vp_ortho, sizeof proj_m);
-    const nt_ui_target_t target = {.viewport = {0.0F, 0.0F, fb_w, fb_h}};
 
     nt_frame_uniforms_t uniforms_3d = {0};
     memcpy(uniforms_3d.view_proj, vp_3d, 64);
@@ -901,7 +900,9 @@ static void frame(void) {
 
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool ui_can_render = s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    /* A minimized window (empty framebuffer) skips the UI frame; the 800x600 stand-in only keeps the scene math finite. */
+    const bool ui_can_render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info &&
+                               nt_gfx_program_ready(text_info->program);
 
     if (ui_can_render) {
         nt_pointer_t aim = g_nt_input.pointers[g_nt_input.primary];
@@ -916,7 +917,15 @@ static void frame(void) {
          * behind the object can't be clicked through it (game owns the world raycast). */
         float occl_dist = INFINITY;
         (void)cursor_object_distance(pointer->x, pointer->y, fb_w, fb_h, vp_3d, &occl_dist);
-        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.layout_w = fb_w, .layout_h = fb_h, .dt = dt, .pointers = pointer, .pointer_count = 1, .view_proj = (const float *)vp_3d, .occlusion = &occl_dist});
+        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.layout_w = fb_w,
+                                                 .layout_h = fb_h,
+                                                 .dt = dt,
+                                                 .pointers = pointer,
+                                                 .pointer_count = 1,
+                                                 .viewport = {0, 0, (int32_t)fb_w, (int32_t)fb_h},
+                                                 .px_per_dp = g_nt_window.dpr,
+                                                 .view_proj = (const float *)vp_3d,
+                                                 .occlusion = &occl_dist});
         declare_panels();
         nt_ui_end(s_ctx);
     }
@@ -935,7 +944,7 @@ static void frame(void) {
     if (ui_can_render) {
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms_3d, sizeof uniforms_3d);
 
-        nt_ui_walk(s_ctx, &target);
+        nt_ui_walk(s_ctx);
 
         /* World-space text with no background, drawn after the scene it may cover. */
         if (s_font_bound) {
@@ -962,12 +971,12 @@ static void frame(void) {
 
     if (ui_can_render && inspector_can_render && nt_ui_inspector_is_active(s_ctx)) {
         /* Sidebar tree is its own screen-space pass (ortho): the HUD above bound that view. */
-        nt_ui_debug_inspector_walk(s_ctx, &target);
+        nt_ui_debug_inspector_walk(s_ctx);
 
         /* Highlight overlay emits the element's world geometry in 3D ctx → bind the perspective VP
          * so it lands on the panel; the depth-off inspector materials keep it on top. */
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms_3d, sizeof uniforms_3d);
-        nt_ui_inspector_overlay_draw(s_ctx, &target, s_font, 16.0F);
+        nt_ui_inspector_overlay_draw(s_ctx, s_font, 16.0F);
     }
 
     nt_gfx_end_pass();

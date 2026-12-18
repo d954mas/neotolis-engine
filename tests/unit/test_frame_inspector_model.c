@@ -547,8 +547,8 @@ static void test_texture_sets_compare_by_textures(void) {
     TEST_ASSERT_FALSE(fi_same_setting(fr, 0, 2));
 }
 
-/* PASS resets the pass bindings, an invalid pipeline unbinds, the scissor rectangle carries over passes, and every
- * pass ends with scissor off. */
+/* PASS resets the pass bindings and the scissor rect, an invalid pipeline unbinds, and every pass ends with
+ * scissor off. */
 static void test_request_state_follows_the_frontend_rules(void) {
     const fi_frame_t *fr = capture(request_body);
     fi_request_state_t st;
@@ -566,7 +566,7 @@ static void test_request_state_follows_the_frontend_rules(void) {
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_PASS, 1), st.pass);
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.viewport);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_VERTEX_INPUT, 1), st.vertex_input);
-    TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR, 0), st.scissor);
+    TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.scissor);
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.scissor_enable);
     fi_request_state(fr, find_op(fr, NT_GFX_OP_END_PASS, 0), &st); /* the pass end turns it off, not the next pass */
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.scissor_enable);

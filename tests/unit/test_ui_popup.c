@@ -670,7 +670,14 @@ static void test_popup_closes_on_another_pointers_press(void) {
     nt_ui_popup_style_t st = nt_ui_popup_style_defaults();
     st.ease_speed = 8.0F;
     const nt_ui_popup_anchor_t anc = {.x = 300.0F, .y = 200.0F, .prefer_side = NT_UI_POPUP_BELOW};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = UI_FX_VIEW_W, .layout_h = UI_FX_VIEW_H, .dt = UI_FX_DT, .pointers = ps, .pointer_count = 2, .primary = 0});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = UI_FX_VIEW_W,
+                                                .layout_h = UI_FX_VIEW_H,
+                                                .dt = UI_FX_DT,
+                                                .pointers = ps,
+                                                .pointer_count = 2,
+                                                .primary = 0,
+                                                .viewport = {0, 0, (int32_t)UI_FX_VIEW_W, (int32_t)UI_FX_VIEW_H},
+                                                .px_per_dp = 1.0F});
     if (nt_ui_popup_begin(s_fx.ctx, INERT_POPUP, &st, &anc, NULL)) {
         nt_ui_popup_end(s_fx.ctx);
     }

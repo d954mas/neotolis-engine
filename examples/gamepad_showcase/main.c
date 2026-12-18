@@ -199,7 +199,7 @@ typedef struct {
 /* Rotate XZ unit circle template into XY plane (nt_shape_renderer uses cull_mode=0). */
 static const float k_rot_xz_to_xy[4] = {0.70710678F, 0.0F, 0.0F, 0.70710678F};
 
-static float stroke_px(float logical_px) { return fmaxf(1.0F, logical_px * s_scale.scale_x); }
+static float stroke_px(float logical_px) { return fmaxf(1.0F, logical_px * (float)s_scale.viewport.w / s_scale.logical_w); }
 
 static void transform_layout_pt(const float m[16], float lx, float ly, float out[3]) {
     out[0] = (m[0] * lx) + (m[4] * ly) + m[12];
@@ -679,14 +679,14 @@ static void declare_ui(void) {
     if (!ui_ready()) {
         return;
     }
-    const nt_ui_viewport_t vp = nt_ui_viewport_from_scale(&s_scale, g_nt_window.dpr);
     nt_ui_begin(s_ui_ctx, &(nt_ui_frame_desc_t){.layout_w = s_scale.logical_w,
                                                 .layout_h = s_scale.logical_h,
                                                 .dt = g_nt_app.dt,
                                                 .pointers = g_nt_input.pointers,
                                                 .pointer_count = NT_INPUT_MAX_POINTERS,
                                                 .primary = g_nt_input.primary,
-                                                .viewport = vp});
+                                                .viewport = s_scale.viewport,
+                                                .px_per_dp = g_nt_window.dpr});
 
     /* Snapshot selection/style once so top-bar button clicks never tear a single frame. */
     const uint32_t sel_slot = s_inspector.selected_slot;
@@ -737,23 +737,22 @@ static void draw_ui(void) {
     float ui_vp[16];
     nt_ui_make_screen_view_proj(s_scale.logical_w, s_scale.logical_h, ui_vp);
     nt_shape_renderer_set_vp(ui_vp);
-    nt_shape_renderer_set_width_units_pixels(g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_shape_renderer_set_width_units_pixels((uint32_t)s_scale.viewport.w, (uint32_t)s_scale.viewport.h);
     nt_shape_renderer_set_depth(false);
 
     nt_frame_uniforms_t uniforms = {0};
     memcpy(uniforms.view_proj, ui_vp, 64);
     memcpy(uniforms.view, NT_MATH_MAT4_IDENTITY, 64);
     memcpy(uniforms.proj, ui_vp, 64);
-    uniforms.resolution[0] = (float)g_nt_window.fb_width;
-    uniforms.resolution[1] = (float)g_nt_window.fb_height;
-    uniforms.resolution[2] = 1.0F / (float)g_nt_window.fb_width;
-    uniforms.resolution[3] = 1.0F / (float)g_nt_window.fb_height;
+    uniforms.resolution[0] = (float)s_scale.viewport.w;
+    uniforms.resolution[1] = (float)s_scale.viewport.h;
+    uniforms.resolution[2] = 1.0F / (float)s_scale.viewport.w;
+    uniforms.resolution[3] = 1.0F / (float)s_scale.viewport.h;
     uniforms.near_far[0] = -1.0F;
     uniforms.near_far[1] = 1.0F;
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms, sizeof(uniforms));
 
-    const nt_ui_target_t target = nt_ui_scale_make_target(&s_scale);
-    nt_ui_walk(s_ui_ctx, &target);
+    nt_ui_walk(s_ui_ctx);
 }
 // #endregion
 
@@ -798,7 +797,7 @@ static void frame(void) {
     nt_font_step();
 
     if (g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0) {
-        s_scale = nt_ui_compute_scale(&(nt_ui_scale_desc_t){.ref_w = REF_W, .ref_h = REF_H, .mode = NT_UI_SCALE_EXPAND}, (float)g_nt_window.fb_width, (float)g_nt_window.fb_height);
+        s_scale = nt_ui_compute_scale(&(nt_ui_scale_desc_t){.ref_w = REF_W, .ref_h = REF_H, .mode = NT_UI_SCALE_EXPAND}, (int32_t)g_nt_window.fb_width, (int32_t)g_nt_window.fb_height);
         declare_ui();
     }
     const bool render = nt_app_render_enabled() && g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && !g_nt_gfx.context_lost;

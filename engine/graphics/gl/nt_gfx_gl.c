@@ -1098,8 +1098,7 @@ void nt_gfx_backend_clear(const nt_clear_desc_t *desc) {
 
 /* ---- Scissor and viewport ----
  *
- * Raw GL bottom-left convention. Callers are expected to y-flip if they
- * think in top-left space. */
+ * Raw GL bottom-left convention: the front end flips the API's top-left rects. */
 
 /* Uncached: the UI emits a distinct rect per clipped element, so a diff never hits. */
 void nt_gfx_backend_set_scissor(int x, int y, int w, int h) { NT_GL(glScissor, x, y, (GLsizei)w, (GLsizei)h); }

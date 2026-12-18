@@ -58,10 +58,7 @@ static void bind_real_font(void) { nt_ui_set_font(s_fx.ctx, 0U, ui_walker_fixtur
 
 static uint32_t material_program_id(nt_material_t mat) { return nt_material_get_info(mat)->program.id; }
 
-static void walk(void) {
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
-}
+static void walk(void) { nt_ui_walk(s_fx.ctx); }
 
 /* SPRITE -> TEXT -> SPRITE: the text draw sits between the two sprite draws, so the sprites do not
  * merge across it and the second sprite's indices follow the first's. */

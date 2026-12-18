@@ -153,7 +153,7 @@ static void test_scroll_wheel_sign(void) {
 static const uint32_t SCROLL_ID = 0x5C0011U;
 
 static void scroll_frame_dt(nt_pointer_t *p, const nt_ui_scroll_style_t *style, float dt) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = dt, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = dt, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}}) {
         nt_ui_scroll_begin(s_fx.ctx, NULL, SCROLL_ID, style, NULL);
         {
@@ -169,7 +169,7 @@ static void scroll_frame(nt_pointer_t *p, const nt_ui_scroll_style_t *style) { s
 
 static nt_ui_interaction_t scroll_child_frame(nt_pointer_t *p, const nt_ui_scroll_style_t *style) {
     nt_ui_interaction_t interaction = {0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}}) {
         nt_ui_scroll_begin(s_fx.ctx, NULL, SCROLL_ID, style, NULL);
         CLAY({.id = CLAY_ID("interactive_content"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(1000)}}}) {
@@ -330,7 +330,7 @@ static void reveal_frame_at(nt_pointer_t *p, const nt_ui_scroll_style_t *style, 
     nt_ui_scroll_style_t st = *style;
     st.scroll_x = !y;
     st.scroll_y = y;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = dt, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = dt, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(260), CLAY_SIZING_FIXED(260)}, .padding = CLAY_PADDING_ALL(30)}}) {
         const Clay_Padding pad = y ? (Clay_Padding){.left = 50, .top = 10, .bottom = 10} : (Clay_Padding){.left = 10, .right = 10, .top = 50};
         nt_ui_scroll_begin(
@@ -587,7 +587,7 @@ static void test_scroll_empty_press_claims_report_no_hold(void) {
 /* A scroll frame with a chosen style + content height so the bar emit can be exercised.
  * Container 200x200; content 200 x content_h. */
 static void scrollbar_frame(nt_pointer_t *p, const nt_ui_scroll_style_t *style, float content_h) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}}) {
         nt_ui_scroll_begin(s_fx.ctx, NULL, SCROLL_ID, style, NULL);
         {
@@ -783,7 +783,7 @@ static const uint32_t SCROLL_ID_B = 0x5C00B2U;
  * both to top" call runs AFTER both are declared (exactly where the demo's button-end fires
  * nt_ui_scroll_to). do_scroll_to gates the call so we can establish state first. */
 static void twin_scroll_frame(nt_pointer_t *p, const nt_ui_scroll_style_t *style, bool do_scroll_to) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(500), CLAY_SIZING_FIXED(200)}, .layoutDirection = CLAY_LEFT_TO_RIGHT}}) {
         nt_ui_scroll_begin(s_fx.ctx, NULL, SCROLL_ID_A, style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}});
         {
@@ -951,7 +951,7 @@ static const uint32_t EXCL_INNER_ID = 0x5CE002U;
 /* Outer scroll (300x300 over 300x1000) holding an INNER scroll (200x200 over 200x800) with bars,
  * pinned at the outer content's top-left. */
 static void excl_nested_frame2(nt_pointer_t *p, const nt_ui_scroll_style_t *outer, const nt_ui_scroll_style_t *inner) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("excl-root"), .layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(300)}}}) {
         nt_ui_scroll_begin(s_fx.ctx, NULL, EXCL_OUTER_ID, outer, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(300)}}});
         {
@@ -1598,7 +1598,7 @@ static void test_scroll_velocity_clamp_on_dt_hitch(void) {
 
     /* One frame with a 500 px jump at a 0.001 s dt would sample 500000 px/s raw. */
     p.y = 100.0F - 500.0F;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 0.001F, .pointers = &p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 0.001F, .pointers = &p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}}) {
         nt_ui_scroll_begin(s_fx.ctx, NULL, SCROLL_ID, &style, NULL);
         {
@@ -1923,7 +1923,7 @@ static void wheel_tile(uint32_t id, const nt_ui_scroll_style_t *style, int rows)
  * Clay_GetElementData, so on the frames A reappears its ancient bbox can overlap the live tiles. */
 static void wheel_grid_frame(nt_pointer_t *p, const nt_ui_scroll_style_t *style_a, const nt_ui_scroll_style_t *style_other, int b_rows, float spacer_h, bool drop_a) {
     nt_arena_reset(&g_nt_mem_scratch); /* per-frame scratch reset, exactly as the engine main loop does */
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("wheel-root"), .layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 0}}) {
         if (spacer_h > 0.0F) {
             CLAY({.id = CLAY_ID("wheel-spacer"), .layout = {.sizing = {CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(spacer_h)}}}) {}
@@ -2019,7 +2019,7 @@ static const uint32_t NEST_INNER_ID = 0x5CF002U;
  * y>200) is outer-only. The pointer is parked by the caller. */
 static void nested_scroll_frame(nt_pointer_t *p) {
     const nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("nest-root"), .layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(300)}}}) {
         nt_ui_scroll_begin(s_fx.ctx, NULL, NEST_OUTER_ID, &style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(300)}}});
         {
@@ -2100,7 +2100,7 @@ static const uint32_t TIE_SMALL_ID = 0x5CF102U;
 
 static void tie_break_frame(nt_pointer_t *p) {
     const nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("tie-root"), .layout = {.sizing = {CLAY_SIZING_FIXED(400), CLAY_SIZING_FIXED(400)}}}) {
         nt_ui_scroll_begin(s_fx.ctx, NULL, TIE_BIG_ID, &style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(400), CLAY_SIZING_FIXED(400)}}});
         {
@@ -2247,7 +2247,7 @@ static void test_scrollbar_nested_clipped_to_outer(void) {
     nt_pointer_t p = {0};
 
     for (int frame = 0; frame < 4; ++frame) {
-        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1});
+        nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
         CLAY({.id = CLAY_ID("nested-clip-root"), .layout = {.sizing = {CLAY_SIZING_FIXED(800), CLAY_SIZING_FIXED(600)}, .padding = {.left = 37, .top = 53}}}) {
             nt_ui_scroll_begin(s_fx.ctx, NULL, EXCL_OUTER_ID, &outer_style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(310), CLAY_SIZING_FIXED(190)}}});
             {
@@ -2295,11 +2295,10 @@ static void test_scrollbar_nested_clipped_to_outer(void) {
         bars[bar]->commandType = CLAY_RENDER_COMMAND_TYPE_CUSTOM;
         bars[bar]->renderData.custom.customData = &probes[bar];
     }
-    const nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
-    /* Intersect outer (37,53,310,190) with inner (-43,-37,230,260), then flip Y for GL. */
-    const int expected[4] = {37, 377, 150, 170};
+    /* Intersect outer (37,53,310,190) with inner (-43,-37,230,260): top-left, as gfx takes it. */
+    const int expected[4] = {37, 53, 150, 170};
     TEST_ASSERT_EQUAL_INT_ARRAY(expected, scissors[0], 4);
     TEST_ASSERT_EQUAL_INT_ARRAY(expected, scissors[1], 4);
 }
@@ -2326,8 +2325,11 @@ static nt_ui_interaction_t s_child_in;
 static nt_ui_interaction_t s_fg_in;
 
 static void arb_frame(const nt_pointer_t *pointers, uint32_t count) {
-    const nt_ui_viewport_t vp = {.w = 800.0F, .h = 600.0F, .px_per_dp = (s_scene.px_per_dp > 0.0F) ? s_scene.px_per_dp : 1.0F};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = s_arb_dt, .pointers = pointers, .pointer_count = count, .viewport = vp, .occlusion = s_arb_occlusion});
+    const float px_per_dp = (s_scene.px_per_dp > 0.0F) ? s_scene.px_per_dp : 1.0F;
+    nt_ui_begin(
+        s_fx.ctx,
+        &(nt_ui_frame_desc_t){
+            .layout_w = 800.0F, .layout_h = 600.0F, .dt = s_arb_dt, .pointers = pointers, .pointer_count = count, .viewport = {0, 0, 800, 600}, .px_per_dp = px_per_dp, .occlusion = s_arb_occlusion});
     if (s_scene.outside_before != NULL) {
         s_scene.outside_before();
     }
@@ -2653,7 +2655,7 @@ static void test_arb_overlay_takes_the_wheel(void) {
 
 /* One frame: an eased popup at (300,100) holding a 200x200 list over 1000 px of content. */
 static void inert_list_frame(const nt_pointer_t *p, bool open) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     nt_ui_popup_style_t ps = nt_ui_popup_style_defaults();
     ps.ease_speed = 8.0F;
     const nt_ui_popup_anchor_t anc = {.x = 300.0F, .y = 100.0F, .prefer_side = NT_UI_POPUP_BELOW};
@@ -3071,7 +3073,7 @@ static void test_arb_vanished_scroll_takes_nothing(void) {
 static nt_ui_interaction_t s_layer_a;
 static nt_ui_interaction_t s_layer_b;
 static void layers_frame(const nt_pointer_t *p, uint8_t layer_button, int16_t z_floating, bool button_floats) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("lay_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}}) {
         CLAY({.id = CLAY_ID("lay_floating"),
               .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = z_floating},
@@ -3100,8 +3102,7 @@ static bool layers_press(uint8_t layer_button, int16_t z_floating, bool button_f
     layers_frame(&p, layer_button, z_floating, button_floats);
     arb_release(&p);
     layers_frame(&p, layer_button, z_floating, button_floats);
-    const nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     uint8_t rgba[4];
     nt_sprite_renderer_test_last_emit_color(0U, rgba);
     return rgba[0] > rgba[1];
@@ -3135,7 +3136,7 @@ static nt_ui_interaction_t s_decl_child;
 static nt_ui_interaction_t s_decl_late;
 static void decl_frame(const nt_pointer_t *p) {
     static const int16_t k_late_pad[4] = {0, 0, 60, 0};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     s_decl_late = nt_ui_step(s_fx.ctx, CLAY_ID("decl_late").id, &(nt_ui_step_desc_t){.pad_lrtb = k_late_pad});
     CLAY({.id = CLAY_ID("decl_root"), .layout = {.layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}}}) {
         CLAY({.id = CLAY_ID("decl_card"), .layout = {.sizing = {CLAY_SIZING_FIXED(100), CLAY_SIZING_FIXED(100)}}, .userData = NT_UI_CLAY_DATA(1)}) {
@@ -3173,7 +3174,7 @@ static void test_front_most_inside_a_root_is_declaration_order(void) {
 
 /* Hover within: a row holding a control and a floating part, then an unrelated row. */
 static void within_frame(const nt_pointer_t *p) {
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("w_root"), .layout = {.layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
         CLAY({.id = CLAY_ID("w_row"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(40)}}}) {
             CLAY({.id = CLAY_ID("w_ctl"), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) { (void)nt_ui_step(s_fx.ctx, CLAY_ID("w_ctl").id, NULL); }
@@ -3399,7 +3400,7 @@ static void slide_frame(nt_pointer_t *p, float dt) {
     nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
     style.wheel_ease_speed = 0.0F;
     style.wheel_step_px = 40.0F;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = dt, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = dt, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("slide-root"), .layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(300)}}}) {
         nt_ui_scroll_begin(s_fx.ctx, NULL, SLIDE_OUTER_ID, &style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(300)}}});
         CLAY({.id = CLAY_ID("slide-outer-content"), .layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(1000)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
@@ -3558,7 +3559,7 @@ static bool closing_latch_frame(const nt_pointer_t *p, bool open) {
     nt_ui_popup_style_t ps = nt_ui_popup_style_defaults();
     ps.ease_speed = 8.0F;
     const nt_ui_popup_anchor_t anc = {.x = 300.0F, .y = 100.0F, .prefer_side = NT_UI_POPUP_BELOW};
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("closing-latch-root"), .layout = {.sizing = {CLAY_SIZING_FIXED(800), CLAY_SIZING_FIXED(600)}}}) {
         nt_ui_scroll_begin(s_fx.ctx, NULL, CLOSING_LATCH_BASE, &style, &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(800), CLAY_SIZING_FIXED(600)}}});
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(800), CLAY_SIZING_FIXED(3000)}}}) {}
@@ -3613,7 +3614,7 @@ static void test_assert_release_with_newer_press(void) { NT_TEST_EXPECT_ASSERT(r
 static void missing_scroll_end_frame(void) {
     nt_pointer_t p = ui_fx_pointer(0.0F, 0.0F, false, false, false);
     const nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .dt = 1.0F / 60.0F, .pointers = &p, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     nt_ui_scroll_begin(s_fx.ctx, NULL, SCROLL_ID, &style, NULL);
     nt_ui_end(s_fx.ctx);
 }

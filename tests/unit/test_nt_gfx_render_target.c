@@ -965,14 +965,17 @@ static void test_every_pass_ends_with_scissor_off(void) {
     const nt_render_target_t msaa = make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), NO_TEXTURE);
     const nt_render_target_t resolved = make_resolve_target();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa});
+    nt_gfx_set_scissor(0, 0, 1, 1);
     nt_gfx_set_scissor_enabled(true);
     nt_gfx_end_pass();
     TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_target = resolved});
+    nt_gfx_set_scissor(0, 0, 1, 1);
     nt_gfx_set_scissor_enabled(true);
     nt_gfx_end_pass();
     TEST_ASSERT_FALSE(nt_gfx_test_scissor_enabled());
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
+    nt_gfx_set_scissor(0, 0, 1, 1);
     nt_gfx_set_scissor_enabled(true);
     nt_gfx_fake_set_context_lost(true);
     (void)make_color(); /* latches the loss inside the pass */

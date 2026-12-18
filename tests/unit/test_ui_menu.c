@@ -76,7 +76,8 @@ static void menu_frame_begin(const nt_pointer_t *p) {
     s_ptr_y = q.y;
     s_ptr_seen = true;
     nt_arena_reset(&g_nt_mem_scratch);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = VIEW_W, .layout_h = VIEW_H, .dt = UI_FX_DT, .pointers = &q, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){
+                              .layout_w = VIEW_W, .layout_h = VIEW_H, .dt = UI_FX_DT, .pointers = &q, .pointer_count = 1, .viewport = {0, 0, (int32_t)VIEW_W, (int32_t)VIEW_H}, .px_per_dp = 1.0F});
 }
 
 void setUp(void) {
@@ -1606,7 +1607,10 @@ static void test_menu_outside_press_ignores_other_pointers(void) {
     two[0].type = NT_POINTER_TOUCH;
     two[1].type = NT_POINTER_TOUCH;
     nt_arena_reset(&g_nt_mem_scratch);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = VIEW_W, .layout_h = VIEW_H, .dt = UI_FX_DT, .pointers = two, .pointer_count = 2, .primary = 0});
+    nt_ui_begin(
+        s_fx.ctx,
+        &(nt_ui_frame_desc_t){
+            .layout_w = VIEW_W, .layout_h = VIEW_H, .dt = UI_FX_DT, .pointers = two, .pointer_count = 2, .primary = 0, .viewport = {0, 0, (int32_t)VIEW_W, (int32_t)VIEW_H}, .px_per_dp = 1.0F});
     if (nt_ui_menu_begin(&st, s_fx.ctx, NULL, 0U, &style)) {
         (void)nt_ui_menu_item(&st, KEY_EDIT, "Edit");
         nt_ui_menu_end(&st);
@@ -2033,7 +2037,9 @@ static void test_menu_lost_focus_lights_the_open_parent(void) {
 /* One frame of the shared tree with two contacts; contact 0 is the primary. */
 static void menu_two_contacts_frame(nt_ui_menu_t *st, nt_ui_menu_style_t *style, const nt_pointer_t ps[2]) {
     nt_arena_reset(&g_nt_mem_scratch);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = VIEW_W, .layout_h = VIEW_H, .dt = UI_FX_DT, .pointers = ps, .pointer_count = 2, .primary = 0});
+    nt_ui_begin(s_fx.ctx,
+                &(nt_ui_frame_desc_t){
+                    .layout_w = VIEW_W, .layout_h = VIEW_H, .dt = UI_FX_DT, .pointers = ps, .pointer_count = 2, .primary = 0, .viewport = {0, 0, (int32_t)VIEW_W, (int32_t)VIEW_H}, .px_per_dp = 1.0F});
     menu_im_tree(st, style);
     nt_ui_end(s_fx.ctx);
 }

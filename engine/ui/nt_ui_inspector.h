@@ -47,13 +47,13 @@ void nt_ui_inspector_emit_layout(nt_ui_context_t *ctx);
 
 /* Draw inspector/debug layers after the game's regular UI pass. Caller must bind a
  * screen-space view_proj first, e.g. nt_ui_make_screen_view_proj(...). */
-void nt_ui_debug_inspector_walk(nt_ui_context_t *ctx, const nt_ui_target_t *target);
+void nt_ui_debug_inspector_walk(nt_ui_context_t *ctx);
 
 /* Call AFTER debug inspector walk, BEFORE nt_gfx_end_pass. label_size <= 0 skips label.
  * Side effect: leaves the sprite/text renderers bound to the inspector (or game) materials and does
  * NOT restore the prior binding — call it as the terminal UI draw of the pass, or rebind your own
  * materials afterward. */
-void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, const nt_ui_target_t *target, nt_font_t font, float label_size);
+void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float label_size);
 
 #else /* NT_UI_DEBUG_TOOLS */
 
@@ -86,13 +86,9 @@ static inline void nt_ui_inspector_set_materials(nt_ui_context_t *ctx, nt_materi
     (void)text;
 }
 static inline void nt_ui_inspector_emit_layout(nt_ui_context_t *ctx) { (void)ctx; }
-static inline void nt_ui_debug_inspector_walk(nt_ui_context_t *ctx, const nt_ui_target_t *target) {
+static inline void nt_ui_debug_inspector_walk(nt_ui_context_t *ctx) { (void)ctx; }
+static inline void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float label_size) {
     (void)ctx;
-    (void)target;
-}
-static inline void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, const nt_ui_target_t *target, nt_font_t font, float label_size) {
-    (void)ctx;
-    (void)target;
     (void)font;
     (void)label_size;
 }

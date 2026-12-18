@@ -61,7 +61,7 @@ static void test_custom_effect_reaches_object_without_stock_module(void) {
     float magnitude = 8.0F;
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[0] = s_fx.stub_font;
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(100), CLAY_SIZING_FIXED(60)}}}) {
         nt_ui_rich_begin(s_fx.ctx, &base);
         nt_ui_rich_object(s_fx.ctx, s_obj_size, draw, NULL);
@@ -72,8 +72,7 @@ static void test_custom_effect_reaches_object_without_stock_module(void) {
         nt_ui_rich_text(s_fx.ctx, CLAY_ID("rich").id, NULL, &base, 100.0F, NT_RICH_ALIGN_LEFT, 0.5F, NULL);
     }
     nt_ui_end(s_fx.ctx);
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(1U, s_effect_calls);
     TEST_ASSERT_EQUAL_UINT32(2U, s_draw_calls);
     TEST_ASSERT_TRUE(s_draw_y[1] - s_draw_y[0] == 4.0F);
@@ -96,7 +95,7 @@ static rich_frame_result_t run_rich_frame(bool scribble) {
     nt_ui_rich_result_t out = {0};
     s_draw_calls = 0U;
     nt_arena_reset(&g_nt_mem_scratch);
-    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     CLAY({.id = CLAY_ID("root"), .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(60)}}}) {
         nt_ui_rich_begin(s_fx.ctx, &base);
         nt_ui_rich_text_n(s_fx.ctx, "ab ", 3);
@@ -113,8 +112,7 @@ static rich_frame_result_t run_rich_frame(bool scribble) {
         TEST_ASSERT_TRUE(reuse > 0U);
         memset(nt_arena_alloc(&g_nt_mem_scratch, reuse, 1U), 0xFF, reuse);
     }
-    nt_ui_target_t target = {.viewport = {0, 0, 800, 600}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     return (rich_frame_result_t){s_draw_calls, s_draw_x, s_draw_y[0], nt_ui_rich_test_emit_span_count(s_fx.ctx), out.first_link};
 }
 

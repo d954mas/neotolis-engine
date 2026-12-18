@@ -421,13 +421,17 @@ void nt_gfx_backend_end_pass(const nt_pass_desc_t *desc, uint32_t resolve_backen
 
 void nt_gfx_backend_clear(const nt_clear_desc_t *desc) { s_fake_last_clear_desc = *desc; }
 
-/* Scissor and viewport fake no-ops. State is cached in shared nt_gfx.c
- * so NT_TEST_ACCESS probes can read it back without GL. */
+/* The GL rects the front end hands the backend, after its top-left -> bottom-left flip. */
+static int s_last_scissor_rect[4];
+static int s_last_viewport_rect[4];
+const int *nt_gfx_fake_last_scissor_rect(void) { return s_last_scissor_rect; }
+const int *nt_gfx_fake_last_viewport_rect(void) { return s_last_viewport_rect; }
+
 void nt_gfx_backend_set_scissor(int x, int y, int w, int h) {
-    (void)x;
-    (void)y;
-    (void)w;
-    (void)h;
+    s_last_scissor_rect[0] = x;
+    s_last_scissor_rect[1] = y;
+    s_last_scissor_rect[2] = w;
+    s_last_scissor_rect[3] = h;
 }
 
 void nt_gfx_backend_set_scissor_enabled(bool enabled) {
@@ -436,10 +440,10 @@ void nt_gfx_backend_set_scissor_enabled(bool enabled) {
 }
 
 void nt_gfx_backend_set_viewport(int x, int y, int w, int h) {
-    (void)x;
-    (void)y;
-    (void)w;
-    (void)h;
+    s_last_viewport_rect[0] = x;
+    s_last_viewport_rect[1] = y;
+    s_last_viewport_rect[2] = w;
+    s_last_viewport_rect[3] = h;
 }
 
 static int s_last_read_rect[4];

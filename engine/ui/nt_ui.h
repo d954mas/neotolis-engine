@@ -81,15 +81,6 @@
 
 typedef struct nt_ui_context nt_ui_context_t;
 
-/* Walker writes only viewport + scissor; caller owns framebuffer binding.
- *   fb_size[0] == 0: viewport[] is GL physical px (direct mode).
- *   fb_size[0]  > 0: viewport[] is LOGICAL Clay-space; fb_size + fb_offset are PHYSICAL. */
-typedef struct {
-    float viewport[4];
-    float fb_size[2];
-    float fb_offset[2];
-} nt_ui_target_t;
-
 /* Per-widget custom per-vertex block — scratch-allocated, referenced by pointer only
  * for custom-attr widgets so a plain image keeps the payload small. Untyped: the bound
  * material's attr_map names the floats (walker injects a_layout/a_uvrect by name). Sized
@@ -314,13 +305,11 @@ bool nt_ui_context_has_frame(const nt_ui_context_t *ctx);
 
 void nt_ui_set_font(nt_ui_context_t *ctx, uint16_t font_id, nt_font_t font);
 
-/* Device->layout viewport, the ctx's single device<->layout mapping.
- *   (x, y)    — device-space offset of the layout content rect (LETTERBOX/CROP margins; 0 for unscaled)
- *   (w, h)    — device-space size of that content rect (logical_dim * scale), must be > 0.
- *   px_per_dp — device px per dp (the window DPR), > 0: gesture tolerances are physical finger sizes. */
+/* The ctx's one device rect: pixels of the surface the walk draws into, top-left origin. Input,
+ * the walk's viewport and scissor, the debug overlays and the game's Globals.resolution all read it.
+ * w, h > 0; x, y may be negative and the rect larger than the surface (CROP). */
 typedef struct {
-    float x, y, w, h;
-    float px_per_dp;
+    int32_t x, y, w, h;
 } nt_ui_viewport_t;
 
 /* Bidirectional device<->layout converters through the ctx viewport (cglm vec2 = float[2], passed
@@ -343,7 +332,8 @@ typedef struct {
     const nt_pointer_t *pointers; /* RAW DEVICE coords; [0..count) drive multitouch (see nt_ui_interaction_t) */
     uint32_t pointer_count;       /* 1..NT_INPUT_MAX_POINTERS */
     uint32_t primary;             /* anchors menus, the Clay feed and the inspector */
-    nt_ui_viewport_t viewport;    /* device content rect (nt_ui_viewport_from_scale); zero size = identity (px_per_dp 0 = 1) */
+    nt_ui_viewport_t viewport;    /* required: device rect of the layout (nt_ui_compute_scale); pointers are in its pixels */
+    float px_per_dp;              /* required, > 0: device px per dp (the window DPR); gesture tolerances are finger sizes */
     const float *view_proj;       /* 3D ctx: mat4 (above); 2D ctx: NULL */
     const float *occlusion;       /* per pointer: 3D the max ray distance, e.g. the nearest world hit; 0 hides it (2D: 0 or +INFINITY); NULL = none */
     bool no_keys;                 /* no key owner this frame: a context in front has the keys (its nt_ui_wants_keyboard) */
@@ -479,7 +469,8 @@ static inline const nt_ui_probe_node_t *nt_ui_probe_collect_owned(const nt_ui_co
 // #endregion
 
 /* Order: tree root (band, then declaration), then layer asc within each barrier-delimited run of one root, then command order. SCISSOR/CUSTOM are hard barriers. */
-void nt_ui_walk(nt_ui_context_t *ctx, const nt_ui_target_t *target);
+/* Draws into the open pass at the viewport of the last nt_ui_begin. */
+void nt_ui_walk(nt_ui_context_t *ctx);
 
 /* Window delta over the walk in recorded draws (merged draws count once); includes CUSTOM-handler draws. */
 uint32_t nt_ui_get_last_walk_draw_calls(const nt_ui_context_t *ctx);

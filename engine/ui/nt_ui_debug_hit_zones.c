@@ -63,11 +63,11 @@ static uint32_t color_for_state(uint16_t flags) {
 /* Composed affine + walker Y-flip into world space. Extracts the 2D affine subset (top-left 2×2 +
  * col3) from the column-major mat4 `m` (debug_zone.m or tree_baked.m — same layout) — accurate for
  * 2D ctx + planar 3D widgets; rotation_x/y/offset_z widgets get a 2D-projection approximation. */
-void nt_ui_internal_project_layout_to_world(const float m[16], float vy, float vh, float x, float y, float *out_x, float *out_y) {
+void nt_ui_internal_project_layout_to_world(const float m[16], float layout_h, float x, float y, float *out_x, float *out_y) {
     const float wx = (m[0] * x) + (m[4] * y) + m[12];
     const float wy = (m[1] * x) + (m[5] * y) + m[13];
     *out_x = wx;
-    *out_y = vy + vh - wy;
+    *out_y = layout_h - wy;
 }
 
 /* Linear scan beats a hash at the 64-zone cap. */
@@ -190,7 +190,7 @@ static void draw_zone_label(const nt_ui_debug_zone_t *z, const float text_model[
 // #region public draw
 /* 3D: Clay-px baseline at the top-left, mapped by z->m, col1 negated so glyphs read upright.
  * 2D: the projected padding corner with max y (GL-Y-up top-left), baseline inside the top edge. */
-static void zone_label_model(const nt_ui_debug_zone_t *z, bool is_3d, float vy, float vh, float label_size, float out[16]) {
+static void zone_label_model(const nt_ui_debug_zone_t *z, bool is_3d, float layout_h, float label_size, float out[16]) {
     if (is_3d) {
         const float ox = z->visual_l + 2.0F;
         const float oy = z->visual_t + label_size + 2.0F;
@@ -208,7 +208,7 @@ static void zone_label_model(const nt_ui_debug_zone_t *z, bool is_3d, float vy, 
     for (uint32_t k = 0; k < 4U; ++k) {
         float x = 0.0F;
         float y = 0.0F;
-        nt_ui_internal_project_layout_to_world(z->m, vy, vh, pad[k][0], pad[k][1], &x, &y);
+        nt_ui_internal_project_layout_to_world(z->m, layout_h, pad[k][0], pad[k][1], &x, &y);
         if (k == 0U || y > top_y) {
             top_x = x;
             top_y = y;
@@ -221,9 +221,8 @@ static void zone_label_model(const nt_ui_debug_zone_t *z, bool is_3d, float vy, 
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, const nt_ui_target_t *target, nt_ui_debug_hit_mode_t mode, nt_font_t font, float label_size) {
+void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, nt_ui_debug_hit_mode_t mode, nt_font_t font, float label_size) {
     NT_ASSERT(ctx != NULL && "nt_ui_debug_draw_hit_zones: ctx must be non-NULL");
-    NT_ASSERT(target != NULL && "nt_ui_debug_draw_hit_zones: target must be non-NULL (same one passed to nt_ui_walk)");
     if (mode == NT_UI_DEBUG_HIT_OFF || ctx->debug_zone_count == 0U) {
         return;
     }
@@ -240,9 +239,8 @@ void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, const nt_ui_target_t *targ
     const nt_material_t smat = (is_3d && ctx->inspector_sprite_material.id != 0U) ? ctx->inspector_sprite_material : ctx->sprite_material;
     const nt_material_t tmat = (is_3d && ctx->inspector_text_material.id != 0U) ? ctx->inspector_text_material : ctx->text_material;
     nt_sprite_renderer_set_material(smat);
-
-    const float vy = target->viewport[1];
-    const float vh = target->viewport[3];
+    nt_gfx_set_viewport(ctx->viewport.x, ctx->viewport.y, ctx->viewport.w, ctx->viewport.h);
+    const float layout_h = ctx->begin_h;
 
     for (uint32_t i = 0; i < ctx->debug_zone_count; ++i) {
         const nt_ui_debug_zone_t *z = &ctx->debug_zones[i];
@@ -271,12 +269,12 @@ void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, const nt_ui_target_t *targ
         }
 
         for (uint32_t k = 0; k < 4U; ++k) {
-            nt_ui_internal_project_layout_to_world(z->m, vy, vh, pad_corners[k][0], pad_corners[k][1], &pad_corners[k][0], &pad_corners[k][1]);
+            nt_ui_internal_project_layout_to_world(z->m, layout_h, pad_corners[k][0], pad_corners[k][1], &pad_corners[k][0], &pad_corners[k][1]);
         }
         nt_ui_internal_emit_filled_quad(ctx->atlas, ctx->white_region, pad_corners, fill);
 
         for (uint32_t k = 0; k < 4U; ++k) {
-            nt_ui_internal_project_layout_to_world(z->m, vy, vh, vis_corners[k][0], vis_corners[k][1], &vis_corners[k][0], &vis_corners[k][1]);
+            nt_ui_internal_project_layout_to_world(z->m, layout_h, vis_corners[k][0], vis_corners[k][1], &vis_corners[k][0], &vis_corners[k][1]);
         }
         nt_ui_internal_emit_outline(ctx->atlas, ctx->white_region, vis_corners, 2.0F, DEBUG_OUTLINE_COLOR);
     }
@@ -291,7 +289,7 @@ void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, const nt_ui_target_t *targ
             continue;
         }
         float text_model[16];
-        zone_label_model(z, is_3d, vy, vh, label_size, text_model);
+        zone_label_model(z, is_3d, layout_h, label_size, text_model);
         draw_zone_label(z, text_model, tmat, font, label_size);
     }
 }

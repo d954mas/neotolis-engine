@@ -1278,9 +1278,10 @@ void nt_gfx_apply_texture_bindings(const nt_gfx_texture_binding_t *bindings, uin
 
 /* ---- Scissor and viewport ----
  *
- * GL bottom-left convention. Callers thinking in top-left coordinates must
- * y-flip against framebuffer height; the wrapper does not. Pass-scoped: call
- * inside a pass; every pass starts with scissor disabled. */
+ * Top-left origin, in pixels of the open pass's target (the window or the render
+ * target); x and y may be negative. Pass-scoped: call inside a pass; every pass
+ * starts with no scissor rect and scissor disabled, and enabling scissor needs a
+ * rect set in the same pass. */
 void nt_gfx_set_scissor(int x, int y, int w, int h);
 void nt_gfx_set_scissor_enabled(bool enabled);
 void nt_gfx_set_viewport(int x, int y, int w, int h);
@@ -1300,8 +1301,7 @@ void nt_gfx_draw_indexed_instanced(uint32_t first_index, uint32_t num_indices, u
 
 /* Reads an (x,y,w,h) sub-rect of `src` (0 = the window) into caller-owned `out`, only between
  * nt_gfx_end_frame and the next nt_gfx_begin_frame (the window: before the swap). (x, y) is the
- * rect's bottom-left corner, as in GL; `out` is rgba8 (row pitch w*4), TOP-LEFT origin (y-flipped
- * once here), straight alpha. The rect fits in the source (the window: the size the frame began with);
+ * rect's top-left corner; `out` is rgba8 (row pitch w*4), rows top to bottom, straight alpha. The rect fits in the source (the window: the size the frame began with);
  * a render target needs a single-sampled RGBA8 color attachment (a multisampled one is read through
  * the target its pass resolved into);
  * after a pass that discarded its color the content is undefined. w<=0 || h<=0 and

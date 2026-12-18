@@ -32,7 +32,7 @@ void nt_ui_debug_record_disabled_zone(nt_ui_context_t *ctx, uint32_t id, const i
 /* `target` MUST match the nt_ui_walk target. label_size 0 skips labels.
  * Side effect: leaves the sprite/text renderers bound to the inspector (or game) materials without
  * restoring the prior binding — call as the terminal UI draw of the pass, or rebind afterward. */
-void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, const nt_ui_target_t *target, nt_ui_debug_hit_mode_t mode, nt_font_t font, float label_size);
+void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, nt_ui_debug_hit_mode_t mode, nt_font_t font, float label_size);
 
 #else /* NT_UI_DEBUG_TOOLS */
 
@@ -53,9 +53,8 @@ static inline void nt_ui_debug_record_disabled_zone(nt_ui_context_t *ctx, uint32
     (void)id;
     (void)pad_lrtb;
 }
-static inline void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, const nt_ui_target_t *target, nt_ui_debug_hit_mode_t mode, nt_font_t font, float label_size) {
+static inline void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, nt_ui_debug_hit_mode_t mode, nt_font_t font, float label_size) {
     (void)ctx;
-    (void)target;
     (void)mode;
     (void)font;
     (void)label_size;

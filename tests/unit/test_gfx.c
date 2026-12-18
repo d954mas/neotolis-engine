@@ -3837,7 +3837,7 @@ void test_draw_asserts_an_unbound_or_short_block(void) {
     nt_gfx_end_pass();
 }
 
-/* Pipeline, vertex input and viewport are pass state; the scissor rectangle carries over passes. */
+/* Pipeline, vertex input, viewport and the scissor rect are pass state: the next pass records them again. */
 void test_bind_mirrors_follow_their_contract_scope(void) {
     link_stream_test_program();
     nt_pipeline_t pipeline = begin_stream_test_pass();
@@ -3850,7 +3850,7 @@ void test_bind_mirrors_follow_their_contract_scope(void) {
     EXPECT_RECORDED(nt_gfx_bind_pipeline(pipeline));
     EXPECT_RECORDED(nt_gfx_bind_vertex_input(vi));
     EXPECT_RECORDED(nt_gfx_set_viewport(0, 0, 4, 4));
-    EXPECT_NOT_RECORDED(nt_gfx_set_scissor(1, 2, 3, 4));
+    EXPECT_RECORDED(nt_gfx_set_scissor(1, 2, 3, 4));
     nt_gfx_end_pass();
     /* The mirror does not bypass the pass check. */
     EXPECT_ASSERT(nt_gfx_bind_pipeline(pipeline));

@@ -929,8 +929,8 @@ static void update_stage_camera(const nt_pointer_t *pointer, const nt_ui_scale_t
     float pointer_layout[2];
     nt_ui_screen_to_layout(s_ui, pointer_screen, pointer_layout);
     const bool over_stage = stage_contains(pointer_layout[0], pointer_layout[1]);
-    const float dx = pointer->dx / scale->scale_x;
-    const float dy = pointer->dy / scale->scale_y;
+    const float dx = pointer->dx * scale->logical_w / (float)scale->viewport.w;
+    const float dy = pointer->dy * scale->logical_h / (float)scale->viewport.h;
     if (s_shell_stage_drag) {
         if (pointer->buttons[NT_BUTTON_LEFT].is_down) {
             s_camera_yaw += dx * 0.008F;
@@ -3343,7 +3343,8 @@ static void declare_ui(const nt_ui_scale_t *scale) {
                                             .dt = g_nt_app.dt,
                                             .pointers = &g_nt_input.pointers[g_nt_input.primary],
                                             .pointer_count = 1,
-                                            .viewport = nt_ui_viewport_from_scale(scale, g_nt_window.dpr)});
+                                            .viewport = scale->viewport,
+                                            .px_per_dp = g_nt_window.dpr});
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 10, .padding = CLAY_PADDING_ALL(10)}}) {
         declare_header();
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 10}}) {
@@ -3473,16 +3474,22 @@ static void skeleton_draw(void) {
     draw_skeleton(skel, s_skeleton_scene.model, s_skeleton_scene.selected_joint, s_skeleton_scene.show_axes, s_fit_scale);
 }
 
-/* Part `part` of `count` equal side-by-side stage rectangles (GL bottom-left x, y, w, h), all with
- * the same camera and one projection for their aspect ratio: writes s_frame_uniforms.view_proj. */
+/* Part `part` of `count` equal side-by-side stage rectangles (top-left x, y, w, h in window px), all
+ * with the same camera and one projection for their aspect ratio: writes s_frame_uniforms.view_proj.
+ * Edges round by the pixel-center rule, as the UI clip around the stage does. */
 static void stage_camera(uint32_t part, uint32_t count, int rect[4]) {
-    const nt_ui_viewport_t viewport = nt_ui_viewport_from_scale(&s_ui_scale, g_nt_window.dpr);
-    const int stage_width = (int)(s_stage_bbox.width * s_ui_scale.scale_x) / (int)count;
-    const int stage_height = (int)(s_stage_bbox.height * s_ui_scale.scale_y);
+    float top_left[2];
+    float bottom_right[2];
+    nt_ui_layout_to_screen(s_ui, (const float[2]){s_stage_bbox.x, s_stage_bbox.y}, top_left);
+    nt_ui_layout_to_screen(s_ui, (const float[2]){s_stage_bbox.x + s_stage_bbox.width, s_stage_bbox.y + s_stage_bbox.height}, bottom_right);
+    const int left = (int)ceilf(top_left[0] - 0.5F);
+    const int top = (int)ceilf(top_left[1] - 0.5F);
+    const int stage_width = ((int)ceilf(bottom_right[0] - 0.5F) - left) / (int)count;
+    const int stage_height = (int)ceilf(bottom_right[1] - 0.5F) - top;
     const int width = stage_width > 0 ? stage_width : 1; /* a collapsed stage still gets a finite projection */
     const int height = stage_height > 0 ? stage_height : 1;
-    const int x = (int)(viewport.x + (s_stage_bbox.x * s_ui_scale.scale_x)) + ((int)part * width);
-    const int y = (int)g_nt_window.fb_height - (int)(viewport.y + ((s_stage_bbox.y + s_stage_bbox.height) * s_ui_scale.scale_y));
+    const int x = left + ((int)part * width);
+    const int y = top;
     rect[0] = x;
     rect[1] = y;
     rect[2] = width;
@@ -3498,6 +3505,7 @@ static void stage_viewport(uint32_t part, uint32_t count) {
     stage_camera(part, count, rect);
     nt_gfx_set_viewport(rect[0], rect[1], rect[2], rect[3]);
     nt_gfx_set_scissor(rect[0], rect[1], rect[2], rect[3]);
+    nt_gfx_set_scissor_enabled(true);
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &s_frame_uniforms, sizeof s_frame_uniforms);
     nt_shape_renderer_set_vp(s_frame_uniforms.view_proj);
 }
@@ -4857,18 +4865,16 @@ static void frame(void) {
 
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool ready = s_atlas_bound && s_font_bound && sprite_info != NULL && text_info != NULL && nt_gfx_program_ready(sprite_info->program) && nt_gfx_program_ready(text_info->program);
+    /* A minimized window (empty framebuffer) skips the UI frame; the 800x600 stand-in keeps the uniforms finite. */
+    const bool ready = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_atlas_bound && s_font_bound && sprite_info != NULL && text_info != NULL &&
+                       nt_gfx_program_ready(sprite_info->program) && nt_gfx_program_ready(text_info->program);
     if (ready) {
         const float css_w = g_nt_window.width > 0U ? (float)g_nt_window.width : fb_w;
         const float css_h = g_nt_window.height > 0U ? (float)g_nt_window.height : fb_h;
+        /* The layout fits CSS px, so the UI keeps its size on a HiDPI screen; the whole framebuffer shows it. */
         nt_ui_scale_desc_t scale_desc = {.ref_w = 800.0F, .ref_h = 600.0F, .mode = NT_UI_SCALE_EXPAND};
-        s_ui_scale = nt_ui_compute_scale(&scale_desc, css_w, css_h);
-        const float dpr_x = css_w > 0.0F ? fb_w / css_w : 1.0F;
-        const float dpr_y = css_h > 0.0F ? fb_h / css_h : 1.0F;
-        s_ui_scale.scale_x *= dpr_x;
-        s_ui_scale.scale_y *= dpr_y;
-        s_ui_scale.fb_w = fb_w;
-        s_ui_scale.fb_h = fb_h;
+        s_ui_scale = nt_ui_compute_scale(&scale_desc, (int32_t)css_w, (int32_t)css_h);
+        s_ui_scale.viewport = (nt_ui_viewport_t){0, 0, (int32_t)fb_w, (int32_t)fb_h};
         declare_ui(&s_ui_scale);
     }
     /* After nt_ui_begin, which fixed this frame's keyboard owner: a key the UI takes is no hotkey. */
@@ -4905,7 +4911,6 @@ static void frame(void) {
         nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.035F, 0.05F, 0.08F, 1.0F}, .clear_depth = 1.0F});
     }
     if (draw_stage) {
-        nt_gfx_set_scissor_enabled(true);
         nt_shape_renderer_set_depth(true);
         if (!split) {
             stage_viewport(0, 1);
@@ -4915,8 +4920,7 @@ static void frame(void) {
 
         nt_ui_make_screen_view_proj(s_ui_scale.logical_w, s_ui_scale.logical_h, s_frame_uniforms.view_proj);
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &s_frame_uniforms, sizeof s_frame_uniforms);
-        nt_ui_target_t target = nt_ui_scale_make_target(&s_ui_scale);
-        nt_ui_walk(s_ui, &target);
+        nt_ui_walk(s_ui);
     }
     if (render_enabled) {
         nt_gfx_end_pass();

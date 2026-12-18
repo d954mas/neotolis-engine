@@ -811,7 +811,8 @@ static void test_accepted_counters_match_recorded_results(void) {
     }
 }
 
-static void test_capture_defines_inherited_resources_and_unknown_scissor(void) {
+/* Scissor is pass state, so the initial snapshot holds no scissor record. */
+static void test_capture_defines_inherited_resources_without_scissor_state(void) {
     nt_buffer_t buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = 24});
     record_next_frame();
     nt_gfx_destroy_buffer(buffer);
@@ -819,49 +820,15 @@ static void test_capture_defines_inherited_resources_and_unknown_scissor(void) {
     nt_gfx_begin_frame(0, 0);
     nt_gfx_capture_view_t initial = nt_gfx_capture_read();
     bool buffer_found = false;
-    bool scissor_unknown = false;
     for (uint32_t i = 0; i < initial.count; i++) {
         const nt_gfx_event_t *e = &initial.events[i];
         if (e->kind == NT_GFX_EVENT_DEFINITION && e->object_kind == NT_GFX_OBJECT_BUFFER && e->object == buffer.id) {
             TEST_ASSERT_EQUAL_UINT64(24, e->data.buffer.size);
             buffer_found = true;
         }
-        if (e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_SCISSOR && e->result == NT_GFX_RESULT_UNKNOWN) {
-            scissor_unknown = true;
-        }
+        TEST_ASSERT_FALSE(e->kind == NT_GFX_EVENT_INITIAL && (e->operation == NT_GFX_OP_SCISSOR || e->operation == NT_GFX_OP_SCISSOR_ENABLE));
     }
     TEST_ASSERT_TRUE(buffer_found);
-    TEST_ASSERT_TRUE(scissor_unknown);
-}
-
-static uint32_t initial_records(nt_gfx_capture_view_t capture, nt_gfx_operation_t operation, nt_gfx_result_t result) {
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < capture.count; i++) {
-        count += (capture.events[i].kind == NT_GFX_EVENT_INITIAL && capture.events[i].operation == operation && capture.events[i].result == result) ? 1U : 0U;
-    }
-    return count;
-}
-
-/* A context loss forgets the scissor rectangle. */
-static void test_capture_initial_state_forgets_lost_bindings(void) {
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_set_scissor(1, 2, 3, 4);
-    nt_gfx_end_pass();
-    record_next_frame();
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
-    nt_gfx_capture_view_t capture = nt_gfx_capture_read();
-    TEST_ASSERT_EQUAL_UINT32(0, initial_records(capture, NT_GFX_OP_SCISSOR, NT_GFX_RESULT_UNKNOWN));
-
-    nt_gfx_fake_lose_and_restore_context();
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
-    record_next_frame();
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
-    capture = nt_gfx_capture_read();
-    TEST_ASSERT_EQUAL_UINT32(1, initial_records(capture, NT_GFX_OP_SCISSOR, NT_GFX_RESULT_UNKNOWN));
 }
 
 /* The initial-state definition of a texture in a capture of the next frame. */
@@ -934,8 +901,8 @@ static void test_capture_shows_cache_for_equal_binds_and_merged_draws(void) {
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_draw_calls(&capture.counters));
 }
 
-/* The scissor rectangle carries over frames: the snapshot shows the state the GL context holds.
- * A block bind always records; its BEGIN carries the resolved range. */
+/* The scissor rect does not carry into the next frame's pass: the same rect records again, top-left as
+ * the API took it. A block bind always records; its BEGIN carries the resolved range. */
 static void test_capture_initial_state_holds_carried_over_bindings(void) {
     const uint8_t block[128] = {0};
     const nt_buffer_t ubo = nt_gfx_frame_buffer(NT_GFX_FRAME_UNIFORM);
@@ -956,7 +923,7 @@ static void test_capture_initial_state_holds_carried_over_bindings(void) {
     uint32_t cache_results = 0;
     for (uint32_t i = 0; i < capture.count; i++) {
         const nt_gfx_event_t *e = &capture.events[i];
-        if (e->kind == NT_GFX_EVENT_INITIAL && e->operation == NT_GFX_OP_SCISSOR) {
+        if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_SCISSOR) {
             TEST_ASSERT_EQUAL_INT32(1, e->data.rect.x);
             TEST_ASSERT_EQUAL_INT32(2, e->data.rect.y);
             TEST_ASSERT_EQUAL_INT32(3, e->data.rect.width);
@@ -975,7 +942,7 @@ static void test_capture_initial_state_holds_carried_over_bindings(void) {
     }
     TEST_ASSERT_TRUE(scissor_found);
     TEST_ASSERT_EQUAL_UINT32(1, ubo_begins);
-    TEST_ASSERT_EQUAL_UINT32(1, cache_results); /* the scissor; a block bind never ends CACHE */
+    TEST_ASSERT_EQUAL_UINT32(0, cache_results); /* a block bind never ends CACHE */
 }
 
 /* Size and formats come from the borrowed textures. */
@@ -1560,9 +1527,8 @@ int main(void) {
     RUN_TEST(test_frame_storage_uploads_are_recorded_operations);
     RUN_TEST(test_creator_op_records_carry_their_handle_and_result);
     RUN_TEST(test_accepted_counters_match_recorded_results);
-    RUN_TEST(test_capture_defines_inherited_resources_and_unknown_scissor);
+    RUN_TEST(test_capture_defines_inherited_resources_without_scissor_state);
     RUN_TEST(test_capture_initial_state_holds_carried_over_bindings);
-    RUN_TEST(test_capture_initial_state_forgets_lost_bindings);
     RUN_TEST(test_capture_defines_reused_slots_and_husks_without_backend);
     RUN_TEST(test_capture_shows_cache_for_equal_binds_and_merged_draws);
     RUN_TEST(test_depth_only_render_target_definition_has_no_color_fields);

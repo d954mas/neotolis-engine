@@ -62,8 +62,7 @@ static void test_get_last_walk_draw_calls_after_rect(void) {
     c->renderData.rectangle.backgroundColor = (Clay_Color){.r = 255.0F, .g = 0.0F, .b = 0.0F, .a = 255.0F};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_GREATER_THAN_UINT32(0U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
 }
@@ -79,8 +78,7 @@ static void test_get_last_walk_command_count_matches_frozen_cmds(void) {
     }
     inject_frozen_cmds(3);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(3U, nt_ui_get_last_walk_command_count(s_fx.ctx));
 }
@@ -96,8 +94,7 @@ static void test_metrics_bridge_publishes_to_nt_debug_overlay(void) {
     c->renderData.rectangle.backgroundColor = (Clay_Color){.r = 255.0F, .g = 255.0F, .b = 255.0F, .a = 255.0F};
     inject_frozen_cmds(1);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     publish_ui_metrics_to_stats(s_fx.ctx);
 
     const uint32_t draw_calls = nt_ui_get_last_walk_draw_calls(s_fx.ctx);
@@ -125,14 +122,13 @@ static void test_getters_reflect_latest_walk_only(void) {
     }
     inject_frozen_cmds(2);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(2U, nt_ui_get_last_walk_command_count(s_fx.ctx));
 
     /* Second walk: empty array. Getter must reflect THIS walk, not the
      * accumulated total. */
     inject_frozen_cmds(0);
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_command_count(s_fx.ctx));
 }
 
@@ -147,8 +143,7 @@ static void test_per_type_rect_command_count(void) {
     }
     inject_frozen_cmds(3);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(3U, nt_ui_get_last_walk_rect_command_count(s_fx.ctx));
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_image_command_count(s_fx.ctx));
@@ -192,8 +187,7 @@ static void test_per_type_mixed_commands(void) {
     }
     inject_frozen_cmds(4);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(2U, nt_ui_get_last_walk_rect_command_count(s_fx.ctx));
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_image_command_count(s_fx.ctx));
@@ -225,8 +219,7 @@ static void test_scissor_command_count_and_depth(void) {
     }
     inject_frozen_cmds(3);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_scissor_command_count(s_fx.ctx));
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_max_scissor_depth(s_fx.ctx));
@@ -243,13 +236,12 @@ static void test_counters_reset_each_walk(void) {
     }
     inject_frozen_cmds(2);
 
-    nt_ui_target_t target = {.viewport = {0.0F, 0.0F, 800.0F, 600.0F}};
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(2U, nt_ui_get_last_walk_rect_command_count(s_fx.ctx));
 
     /* Second walk: empty. All per-type counters must be zero. */
     inject_frozen_cmds(0);
-    nt_ui_walk(s_fx.ctx, &target);
+    nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_rect_command_count(s_fx.ctx));
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_image_command_count(s_fx.ctx));
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_text_command_count(s_fx.ctx));

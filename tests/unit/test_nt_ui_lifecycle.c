@@ -86,7 +86,7 @@ static void test_destroy_clears_dangling_clay_current(void) {
 
     nt_pointer_t mouse;
     memset(&mouse, 0, sizeof mouse);
-    nt_ui_begin(ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1});
+    nt_ui_begin(ctx, &(nt_ui_frame_desc_t){.layout_w = 800.0F, .layout_h = 600.0F, .pointers = &mouse, .pointer_count = 1, .viewport = {0, 0, 800, 600}, .px_per_dp = 1.0F});
     nt_ui_end(ctx);
     Clay_SetCurrentContext(ctx->clay); /* simulate stray restore */
     TEST_ASSERT_NOT_NULL(Clay_GetCurrentContext());

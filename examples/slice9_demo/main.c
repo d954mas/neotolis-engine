@@ -401,28 +401,26 @@ static void frame(void) {
 
     try_bind_resources();
 
-    const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800);
-    const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 600);
-
-    nt_ui_scale_desc_t scale_desc = {.ref_w = UI_REF_W, .ref_h = UI_REF_H, .mode = NT_UI_SCALE_EXPAND};
-    nt_ui_scale_t scale = nt_ui_compute_scale(&scale_desc, fb_w, fb_h);
-    nt_ui_scale_ortho_t ortho = nt_ui_scale_ortho(&scale);
+    /* An empty framebuffer (minimized window) skips the UI frame. */
+    const bool has_fb = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
+    nt_ui_scale_t scale = {.logical_w = UI_REF_W, .logical_h = UI_REF_H, .viewport = {0, 0, 1, 1}};
+    if (has_fb) {
+        scale = nt_ui_compute_scale(&(nt_ui_scale_desc_t){.ref_w = UI_REF_W, .ref_h = UI_REF_H, .mode = NT_UI_SCALE_EXPAND}, (int32_t)g_nt_window.fb_width, (int32_t)g_nt_window.fb_height);
+    }
 
     mat4 view_m;
-    mat4 proj_m;
     mat4 vp;
     glm_mat4_identity(view_m);
-    glm_ortho(ortho.left, ortho.right, ortho.bottom, ortho.top, -1.0F, 1.0F, proj_m);
-    glm_mat4_mul(proj_m, view_m, vp);
+    nt_ui_make_screen_view_proj(scale.logical_w, scale.logical_h, (float *)vp);
 
     nt_frame_uniforms_t uniforms = {0};
     memcpy(uniforms.view_proj, vp, 64);
     memcpy(uniforms.view, view_m, 64);
-    memcpy(uniforms.proj, proj_m, 64);
-    uniforms.resolution[0] = fb_w;
-    uniforms.resolution[1] = fb_h;
-    uniforms.resolution[2] = (fb_w > 0.0F) ? (1.0F / fb_w) : 0.0F;
-    uniforms.resolution[3] = (fb_h > 0.0F) ? (1.0F / fb_h) : 0.0F;
+    memcpy(uniforms.proj, vp, 64);
+    uniforms.resolution[0] = (float)scale.viewport.w;
+    uniforms.resolution[1] = (float)scale.viewport.h;
+    uniforms.resolution[2] = 1.0F / (float)scale.viewport.w;
+    uniforms.resolution[3] = 1.0F / (float)scale.viewport.h;
     uniforms.near_far[0] = -1.0F;
     uniforms.near_far[1] = 1.0F;
 
@@ -435,7 +433,7 @@ static void frame(void) {
 
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool can_render = s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
         /* Pass the RAW device pointer; the ctx converts it via the scale-derived viewport. */
@@ -444,7 +442,8 @@ static void frame(void) {
                                                  .dt = g_nt_app.dt,
                                                  .pointers = &g_nt_input.pointers[g_nt_input.primary],
                                                  .pointer_count = 1,
-                                                 .viewport = nt_ui_viewport_from_scale(&scale, g_nt_window.dpr)});
+                                                 .viewport = scale.viewport,
+                                                 .px_per_dp = g_nt_window.dpr});
 
         // #region status line
         char status_text[128];
@@ -478,11 +477,10 @@ static void frame(void) {
     if (can_render) {
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms, sizeof(uniforms));
 
-        nt_ui_target_t target = nt_ui_scale_make_target(&scale);
-        nt_ui_walk(s_ctx, &target);
+        nt_ui_walk(s_ctx);
 
         /* Inspector highlight + id label — no-op unless inspector_active (D toggle). */
-        nt_ui_inspector_overlay_draw(s_ctx, &target, s_font, 16.0F);
+        nt_ui_inspector_overlay_draw(s_ctx, s_font, 16.0F);
 
         // #region metrics bridge
 #if NT_METRICS_ENABLED

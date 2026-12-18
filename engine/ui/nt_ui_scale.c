@@ -5,123 +5,41 @@
 
 #include "core/nt_assert.h"
 
+/* One axis of a fitted rect: size rounded first, then centred (floor keeps a negative CROP margin exact). */
+static void fit_axis(float logical, float scale, int32_t fb, int32_t *out_pos, int32_t *out_size) {
+    const int32_t size = (int32_t)fmaxf(1.0F, roundf(logical * scale));
+    *out_size = size;
+    *out_pos = (int32_t)floorf((float)(fb - size) * 0.5F);
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nt_ui_scale_t nt_ui_compute_scale(const nt_ui_scale_desc_t *desc, float fb_w, float fb_h) {
+nt_ui_scale_t nt_ui_compute_scale(const nt_ui_scale_desc_t *desc, int32_t fb_w, int32_t fb_h) {
     NT_ASSERT(desc != NULL && "nt_ui_compute_scale: desc must be non-NULL");
     NT_ASSERT(desc->ref_w > 0.0F && desc->ref_h > 0.0F && "nt_ui_compute_scale: desc ref dims must be positive");
-    NT_ASSERT(fb_w >= 0.0F && fb_h >= 0.0F && "nt_ui_compute_scale: fb dims must be non-negative");
+    NT_ASSERT(fb_w > 0 && fb_h > 0 && "nt_ui_compute_scale: skip the UI frame on an empty framebuffer");
 
-    nt_ui_scale_t out = {0};
-    out.fb_w = fb_w;
-    out.fb_h = fb_h;
-
-    /* Zero framebuffer (minimized, orientation change) -- emit no-op scale. */
-    if (fb_w == 0.0F || fb_h == 0.0F) {
-        out.logical_w = desc->ref_w;
-        out.logical_h = desc->ref_h;
-        out.scale_x = 1.0F;
-        out.scale_y = 1.0F;
-        return out;
-    }
-
-    const float sx = fb_w / desc->ref_w;
-    const float sy = fb_h / desc->ref_h;
-
+    const float sx = (float)fb_w / desc->ref_w;
+    const float sy = (float)fb_h / desc->ref_h;
+    nt_ui_scale_t out = {.logical_w = desc->ref_w, .logical_h = desc->ref_h, .viewport = {0, 0, fb_w, fb_h}};
     switch (desc->mode) {
     case NT_UI_SCALE_STRETCH:
-        out.logical_w = desc->ref_w;
-        out.logical_h = desc->ref_h;
-        out.scale_x = sx;
-        out.scale_y = sy;
         return out;
-    case NT_UI_SCALE_LETTERBOX: {
-        const float s = fminf(sx, sy);
-        out.logical_w = desc->ref_w;
-        out.logical_h = desc->ref_h;
-        out.scale_x = s;
-        out.scale_y = s;
-        out.offset_x = (fb_w - desc->ref_w * s) * 0.5F;
-        out.offset_y = (fb_h - desc->ref_h * s) * 0.5F;
-        return out;
-    }
+    case NT_UI_SCALE_LETTERBOX:
     case NT_UI_SCALE_CROP: {
-        const float s = fmaxf(sx, sy);
-        out.logical_w = desc->ref_w;
-        out.logical_h = desc->ref_h;
-        out.scale_x = s;
-        out.scale_y = s;
-        out.offset_x = (fb_w - desc->ref_w * s) * 0.5F; /* negative when wider */
-        out.offset_y = (fb_h - desc->ref_h * s) * 0.5F;
+        const float s = desc->mode == NT_UI_SCALE_LETTERBOX ? fminf(sx, sy) : fmaxf(sx, sy);
+        fit_axis(desc->ref_w, s, fb_w, &out.viewport.x, &out.viewport.w);
+        fit_axis(desc->ref_h, s, fb_h, &out.viewport.y, &out.viewport.h);
         return out;
     }
     case NT_UI_SCALE_EXPAND: {
         const float s = fminf(sx, sy);
-        out.logical_w = fb_w / s; /* >= ref_w */
-        out.logical_h = fb_h / s;
-        out.scale_x = s;
-        out.scale_y = s;
+        out.logical_w = (float)fb_w / s; /* >= ref_w */
+        out.logical_h = (float)fb_h / s;
         return out;
     }
     }
     NT_ASSERT(false && "nt_ui_compute_scale: unknown mode");
-    out.logical_w = desc->ref_w;
-    out.logical_h = desc->ref_h;
-    out.scale_x = 1.0F;
-    out.scale_y = 1.0F;
     return out;
-}
-
-nt_pointer_t nt_ui_scale_apply_pointer(const nt_ui_scale_t *s, nt_pointer_t physical) {
-    NT_ASSERT(s != NULL && "nt_ui_scale_apply_pointer: s must be non-NULL");
-    NT_ASSERT(s->scale_x > 0.0F && s->scale_y > 0.0F && "nt_ui_scale_apply_pointer: scale must be positive");
-    physical.x = (physical.x - s->offset_x) / s->scale_x;
-    physical.y = (physical.y - s->offset_y) / s->scale_y;
-    physical.dx /= s->scale_x;
-    physical.dy /= s->scale_y;
-    return physical;
-}
-
-nt_ui_viewport_t nt_ui_viewport_from_scale(const nt_ui_scale_t *s, float px_per_dp) {
-    NT_ASSERT(s != NULL && "nt_ui_viewport_from_scale: s must be non-NULL");
-    NT_ASSERT(isfinite(px_per_dp) && px_per_dp > 0.0F && "nt_ui_viewport_from_scale: px_per_dp must be finite > 0");
-    NT_ASSERT(s->scale_x > 0.0F && s->scale_y > 0.0F && "nt_ui_viewport_from_scale: scale must be positive");
-    /* Device content rect: matches nt_ui_scale_apply_pointer's (device - offset) / scale math, since
-     * size = logical * scale => (device - offset) * (logical / size) == (device - offset) / scale. */
-    return (nt_ui_viewport_t){
-        .x = s->offset_x,
-        .y = s->offset_y,
-        .w = s->logical_w * s->scale_x,
-        .h = s->logical_h * s->scale_y,
-        .px_per_dp = px_per_dp,
-    };
-}
-
-/* Single invariant: glViewport = physical content rect (skips LETTERBOX bars,
- * extends past fb in CROP), ortho = [0..logical] (no margins). Scissor and
- * pointer mapping use the same {offset, scale} -- world space stays consistent. */
-nt_ui_scale_ortho_t nt_ui_scale_ortho(const nt_ui_scale_t *s) {
-    NT_ASSERT(s != NULL && "nt_ui_scale_ortho: s must be non-NULL");
-    NT_ASSERT(s->scale_x > 0.0F && s->scale_y > 0.0F && "nt_ui_scale_ortho: scale must be positive");
-    return (nt_ui_scale_ortho_t){
-        .left = 0.0F,
-        .right = s->logical_w,
-        .bottom = 0.0F,
-        .top = s->logical_h,
-    };
-}
-
-nt_ui_target_t nt_ui_scale_make_target(const nt_ui_scale_t *s) {
-    NT_ASSERT(s != NULL && "nt_ui_scale_make_target: s must be non-NULL");
-    nt_ui_target_t t = {0};
-    t.viewport[0] = 0.0F;
-    t.viewport[1] = 0.0F;
-    t.viewport[2] = s->logical_w;
-    t.viewport[3] = s->logical_h;
-    t.fb_size[0] = s->fb_w;
-    t.fb_size[1] = s->fb_h;
-    t.fb_offset[0] = s->offset_x;
-    t.fb_offset[1] = s->offset_y;
-    return t;
 }
 
 void nt_ui_make_screen_view_proj(float logical_w, float logical_h, float out_view_proj[16]) {

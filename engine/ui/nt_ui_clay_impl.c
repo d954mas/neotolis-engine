@@ -749,7 +749,7 @@ static void probe_fill_bounds_2d(const float m[16], float vh, const float corner
     for (uint32_t k = 0; k < 4U; ++k) {
         float px = 0.0F;
         float py = 0.0F;
-        nt_ui_internal_project_layout_to_world(m, 0.0F, vh, corners[k][0], corners[k][1], &px, &py);
+        nt_ui_internal_project_layout_to_world(m, vh, corners[k][0], corners[k][1], &px, &py);
         probe_aabb_add(&a, k, px, py);
     }
     probe_aabb_store(&a, bounds);
