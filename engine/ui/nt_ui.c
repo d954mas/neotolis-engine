@@ -383,8 +383,8 @@ void nt_ui_layout_to_screen(const nt_ui_context_t *ctx, const float layout[2], f
     NT_ASSERT(layout != NULL && out_screen != NULL && "nt_ui_layout_to_screen: vec args must be non-NULL");
     const nt_ui_view_t *view = &ctx->view;
     NT_ASSERT(view->layout_w > 0.0F && "nt_ui_layout_to_screen: needs a begun ctx");
-    out_screen[0] = (float)view->viewport.x + (layout[0] * (float)view->viewport.w / view->layout_w);
-    out_screen[1] = (float)view->viewport.y + (layout[1] * (float)view->viewport.h / view->layout_h);
+    out_screen[0] = (float)view->viewport.x + (layout[0] * ((float)view->viewport.w / view->layout_w)); /* scale first: no overflow */
+    out_screen[1] = (float)view->viewport.y + (layout[1] * ((float)view->viewport.h / view->layout_h));
 }
 
 /* A layout edge to a device pixel edge by the pixel-center rule: a fill of the same rect covers these
