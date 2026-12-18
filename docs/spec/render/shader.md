@@ -253,8 +253,8 @@ block or a vertex input.
 
 `resolution.xy` is the size in physical pixels of the viewport the draws go to:
 the framebuffer for a full-window pass, the texture for a pass into a render
-target, the content rect (`nt_ui_viewport_from_scale` `w` and `h`) for an `nt_ui`
-walk under LETTERBOX or CROP, which sets that viewport itself. Text needs it:
+target, and for an `nt_ui` walk the `w` and `h` of the viewport its frame began
+with (`nt_ui_scale_t.viewport`), which the walk sets itself. Text needs it:
 `slug_text.vert` sizes the antialiasing padding by it, so 0 cuts the soft edge of
 the glyphs, a smaller size wastes fill and a larger one cuts the edge in part.
 Nothing checks it.

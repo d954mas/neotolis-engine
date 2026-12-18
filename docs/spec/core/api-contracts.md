@@ -64,7 +64,7 @@ The limit bounds the copy: on wasm a struct of several fields travels as a
 pointer to a copy the caller makes.
 
 Not in this form yet: `nt_ui_menu_item_ex`, `nt_ui_menu_submenu_begin_ex`,
-`nt_ui_scale_apply_pointer`, `nt_input_feed` and `nt_input_inject` take a
+`nt_input_feed` and `nt_input_inject` take a
 larger struct by value; `nt_ui_combo_selectable_icon` takes the 16-byte
 `nt_atlas_region_ref_t` by pointer.
 
@@ -692,9 +692,11 @@ without an open pass, also on a lost context: every pass-scoped call checks the
 pass before it returns `NT_GFX_RESULT_CONTEXT_LOST`. `nt_gfx_end_pass` disables scissor, so every pass starts with it off
 and a resolve covers the whole image. `nt_gfx_begin_pass` sets the viewport to the whole
 target and clears the bound pipeline, vertex input, instance binding, texture
-set and uniform-block bindings, so every pass binds every block it reads. The
-scissor rectangle carries over, so a pass sets the scissor rectangle before it
-enables scissor. A bind equal to the current state records nothing; results and
+set, uniform-block bindings and the scissor rectangle, so every pass binds every
+block it reads and sets the scissor rectangle before it enables scissor (enable
+without one asserts). Viewport, scissor and readback rects are top-left: `(x, y)`
+is the rect's top-left corner, y down; see
+[draw-phase command stream](../render/architecture.md#draw-phase-command-stream). A bind equal to the current state records nothing; results and
 the slot limit are in
 [binding dedup](../render/architecture.md#binding-dedup-and-draw-merge).
 `nt_gfx_begin_segment` and `nt_gfx_end_segment` assert outside an open frame.
