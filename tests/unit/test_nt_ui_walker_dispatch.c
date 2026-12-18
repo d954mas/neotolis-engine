@@ -168,6 +168,24 @@ static void test_dispatch_scissor_start_end(void) {
     TEST_ASSERT_EQUAL_UINT32(2U, nt_ui_get_last_walk_command_count(s_fx.ctx));
 }
 
+/* The 2D flip is by the layout height, not the viewport's: a 640x480 layout in a 960x600 rect at (100, 80). */
+static void test_dispatch_flips_by_layout_height(void) {
+    nt_ui_set_custom_handler(s_fx.ctx, test_custom_handler, NULL);
+    nt_ui_custom_data_t cd = {.type = NT_UI_CUSTOM_TYPE_GAME, .data = NULL};
+    Clay_RenderCommand *c = &s_test_cmds[0];
+    c->commandType = CLAY_RENDER_COMMAND_TYPE_CUSTOM;
+    c->boundingBox = (Clay_BoundingBox){.x = 30, .y = 40, .width = 10, .height = 10};
+    c->renderData.custom.customData = &cd;
+    inject_frozen_cmds(1);
+    s_fx.ctx->begin_w = 640.0F;
+    s_fx.ctx->begin_h = 480.0F;
+    s_fx.ctx->viewport = (nt_ui_viewport_t){100, 80, 960, 600};
+    nt_ui_walk(s_fx.ctx);
+    TEST_ASSERT_TRUE(s_custom_called);
+    TEST_ASSERT_EQUAL_INT(0, (int)lrintf(s_custom_received_m[12]));
+    TEST_ASSERT_EQUAL_INT(480, (int)lrintf(s_custom_received_m[13]));
+}
+
 /* CUSTOM -> registered handler called with (cmd, userdata). */
 static void test_dispatch_custom(void) {
     int sentinel = 42;
@@ -189,7 +207,7 @@ static void test_dispatch_custom(void) {
     TEST_ASSERT_EQUAL_INT(0, (int)s_custom_received_bbox.y);
     TEST_ASSERT_EQUAL_INT(10, (int)s_custom_received_bbox.width);
     TEST_ASSERT_EQUAL_INT(10, (int)s_custom_received_bbox.height);
-    /* Identity world_mat4 with Y-flip: col0=(1,0,0,0), col1=(0,-1,0,0), col2=(0,0,1,0), col3=(0,vy+vh=600,0,1). */
+    /* Identity world_mat4 with Y-flip: col0=(1,0,0,0), col1=(0,-1,0,0), col2=(0,0,1,0), col3=(0,layout_h=600,0,1). */
     TEST_ASSERT_EQUAL_INT(1000, (int)lrintf(s_custom_received_m[0] * 1000.0F));
     TEST_ASSERT_EQUAL_INT(0, (int)lrintf(s_custom_received_m[1] * 1000.0F));
     TEST_ASSERT_EQUAL_INT(0, (int)lrintf(s_custom_received_m[4] * 1000.0F));
@@ -486,7 +504,7 @@ static void first_glyph_model(float size, float m[16]) {
     m[13] = ui_walker_fx_vertex_float(bl, 4) - (m[1] * x0) - (m[5] * y0);
 }
 
-/* m[5] = +1 (local Y-flip composes with world_aff's Y-flip); m[13] = vy+vh - baseline_y_layout puts
+/* m[5] = +1 (local Y-flip composes with world_aff's Y-flip); m[13] = layout_h - baseline_y_layout puts
  * the baseline at the right GL coord. */
 static void test_dispatch_text_model_matrix_preserves_y_up(void) {
     nt_ui_set_font(s_fx.ctx, 0U, ui_walker_fixture_make_real_font(&s_fx));
@@ -513,7 +531,7 @@ static void test_dispatch_text_model_matrix_preserves_y_up(void) {
     TEST_ASSERT_EQUAL_INT(0, (int)lrintf(m[4] * 1000.0F));
     TEST_ASSERT_EQUAL_INT(1000, (int)lrintf(m[5] * 1000.0F));
     /* Translate part: ox = bbox.x = 50; baseline_y (layout) = bbox.y + (bbox.h - text_h)/2 +
-     * ascent*scale = 60 + 5 + 8 = 73. GL baseline = vy+vh - 73 = 527. */
+     * ascent*scale = 60 + 5 + 8 = 73. GL baseline = layout_h - 73 = 527. */
     TEST_ASSERT_EQUAL_INT(50, (int)lrintf(m[12]));
     TEST_ASSERT_EQUAL_INT(527, (int)lrintf(m[13]));
 }
@@ -756,6 +774,7 @@ int main(void) {
     RUN_TEST(test_dispatch_image);
     RUN_TEST(test_dispatch_scissor_start_end);
     RUN_TEST(test_dispatch_custom);
+    RUN_TEST(test_dispatch_flips_by_layout_height);
     RUN_TEST(test_dispatch_none_silent_skip);
     RUN_TEST(test_dispatch_image_tinted_packs_color);
     RUN_TEST(test_dispatch_image_non_slice9_vertex_positions);

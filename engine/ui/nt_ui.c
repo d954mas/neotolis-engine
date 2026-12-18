@@ -1585,13 +1585,14 @@ static void scissor_push(const nt_ui_context_t *ctx, const Clay_RenderCommand *c
         }
     }
 
-    /* Intersect with parent so inner widgets cannot escape outer clip; an empty result keeps r = l. */
+    /* Intersect with parent so inner widgets cannot escape outer clip; an empty result (r < l) stays
+     * empty through deeper intersections and is clamped once in nt_ui_internal_set_scissor_layout. */
     if (*depth > 0) {
         const scissor_rect_t p = stack[*depth - 1];
         rect.l = fmaxf(rect.l, p.l);
         rect.t = fmaxf(rect.t, p.t);
-        rect.r = fmaxf(rect.l, fminf(rect.r, p.r));
-        rect.b = fmaxf(rect.t, fminf(rect.b, p.b));
+        rect.r = fminf(rect.r, p.r);
+        rect.b = fminf(rect.b, p.b);
     }
 
     /* Cache a normal clip's final scissor so floats clipping to it (above) inherit the full ancestor

@@ -178,7 +178,10 @@ down. The front end flips once, where it hands a rect to the GL backend:
 `y_gl = height - y - h`, with the active pass's target height (the window
 framebuffer height of the frame for a window pass) or the read source's height.
 The backend interface stays raw GL bottom-left. OP records keep the rect as the
-API took it. GL errors
+API took it. Stored rows stay in GL order, first row at the bottom: a
+`nt_texture_rect_t` of `nt_gfx_update_texture`, contents payloads and the bytes of
+`nt_gfx_read_pixels_to_buffer` count rows from the bottom, and a shader's
+`gl_FragCoord.y` grows up from the bottom of the pass target. GL errors
 and backend asserts without a front-end equivalent fire at execution, inside
 `nt_gfx_end_frame`; see Frame observation for counters and capture.
 

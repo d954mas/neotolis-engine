@@ -737,9 +737,9 @@ uint32_t fi_state_lines(const fi_frame_t *frame, const fi_state_view_t *view, bo
         (void)snprintf(l->name, sizeof(l->name), "%s", rows[k].name);
         l->now = rows[k].now;
         l->before = compared ? rows[k].before : rows[k].now;
-        l->inherited = l->now != FI_NONE && frame->view.events[l->now].kind == NT_GFX_EVENT_INITIAL;
+        l->inherited = false;
         l->gl = false;
-        /* unset scissor is off: a pass or a restore turned it off */
+        /* unset scissor is off: a pass turned it off */
         l->changed = k + 1U == sizeof(rows) / sizeof(rows[0]) ? scissor_on(frame, l->before) != scissor_on(frame, l->now) : !fi_same_setting(frame, l->before, l->now);
     }
     for (uint32_t k = 0; k < 8; k++) {

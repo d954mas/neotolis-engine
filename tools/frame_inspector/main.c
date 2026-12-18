@@ -3276,19 +3276,19 @@ static void frame(void) {
         rebuild_rows(); /* keys move over the rows the last frame's clicks left */
     }
     s.fb_w = fb_w;
-    const nt_ui_scale_t scale = nt_ui_compute_scale(&(nt_ui_scale_desc_t){.ref_w = fb_w, .ref_h = fb_h, .mode = NT_UI_SCALE_EXPAND}, (int32_t)fb_w, (int32_t)fb_h);
+    const nt_ui_viewport_t viewport = {0, 0, (int32_t)fb_w, (int32_t)fb_h}; /* the layout is the framebuffer */
     mat4 proj;
     mat4 view;
-    nt_ui_make_screen_view_proj(scale.logical_w, scale.logical_h, (float *)proj);
+    nt_ui_make_screen_view_proj(fb_w, fb_h, (float *)proj);
     glm_mat4_identity(view);
     nt_frame_uniforms_t uniforms = {0};
     memcpy(uniforms.view_proj, proj, 64);
     memcpy(uniforms.view, view, 64);
     memcpy(uniforms.proj, proj, 64);
-    uniforms.resolution[0] = (float)scale.viewport.w;
-    uniforms.resolution[1] = (float)scale.viewport.h;
-    uniforms.resolution[2] = 1.0F / (float)scale.viewport.w;
-    uniforms.resolution[3] = 1.0F / (float)scale.viewport.h;
+    uniforms.resolution[0] = fb_w;
+    uniforms.resolution[1] = fb_h;
+    uniforms.resolution[2] = 1.0F / fb_w;
+    uniforms.resolution[3] = 1.0F / fb_h;
     uniforms.near_far[0] = -1.0F;
     uniforms.near_far[1] = 1.0F;
 
@@ -3307,10 +3307,7 @@ static void frame(void) {
         pointer.wheel_dy = 0.0F;
     }
     if (can_render) {
-        nt_ui_begin(
-            s_ctx,
-            &(nt_ui_frame_desc_t){
-                .layout_w = scale.logical_w, .layout_h = scale.logical_h, .dt = g_nt_app.dt, .pointers = &pointer, .pointer_count = 1, .viewport = scale.viewport, .px_per_dp = g_nt_window.dpr});
+        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.layout_w = fb_w, .layout_h = fb_h, .dt = g_nt_app.dt, .pointers = &pointer, .pointer_count = 1, .viewport = viewport, .px_per_dp = g_nt_window.dpr});
         ui_keys();
         declare_ui();
         nt_ui_end(s_ctx);

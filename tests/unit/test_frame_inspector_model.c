@@ -512,8 +512,7 @@ static void texture_set_body(void) {
     nt_gfx_end_pass();
 }
 
-/* Two scissor requests with one value are the same setting, another value is not; an inherited and a
- * requested value compare by value. */
+/* Two scissor requests with one value are the same setting, another value is not. */
 static void test_settings_compare_by_value(void) {
     const fi_frame_t *fr = capture(texture_set_body);
     const uint32_t a = find_op(fr, NT_GFX_OP_SCISSOR, 0);

@@ -2314,7 +2314,7 @@ typedef struct {
     nt_ui_scroll_style_t style;
     float content_h;
     float content_w; /* 0 = the list width */
-    float px_per_dp; /* 0 = keep the identity viewport */
+    float px_per_dp; /* 0 = 1 px per dp; a density test sets it */
     bool hide;       /* the list is not declared this frame */
 } arb_scene_t;
 

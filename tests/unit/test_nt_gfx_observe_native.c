@@ -837,12 +837,18 @@ static void test_readback_is_recorded_as_issued_call(void) {
     for (uint32_t i = 0; i < capture.count; i++) {
         const nt_gfx_event_t *event = &capture.events[i];
         if (event->kind == NT_GFX_EVENT_BACKEND && event->detail == NT_GFX_GL_glReadPixels) {
+            /* The top row of the window: the request keeps y = 0, the GL call takes the bottom-left y. */
+            TEST_ASSERT_EQUAL_UINT32(g_nt_window.fb_height - 1U, event->data.backend.args[1]);
             TEST_ASSERT_EQUAL_UINT32(1, event->data.backend.args[2]);
             TEST_ASSERT_EQUAL_UINT32(1, event->data.backend.args[6]);
             reads++;
         }
+        if (event->kind == NT_GFX_EVENT_OP && event->operation == NT_GFX_OP_READ_PIXELS) {
+            TEST_ASSERT_EQUAL_INT(0, event->data.rect.y);
+            reads++;
+        }
     }
-    TEST_ASSERT_EQUAL_UINT32(1, reads);
+    TEST_ASSERT_EQUAL_UINT32(2, reads);
 }
 /* A buffer read names the render target it reads; the frame formats, so the record holds only its fields. */
 static void test_buffer_read_names_its_source(void) {

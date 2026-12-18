@@ -275,6 +275,7 @@ static struct {
     bool blocks_checked;                                                   /* the bound program's blocks were checked since the last change */
     int scissor_rect[4];                                                   /* top-left x,y,w,h as the API took it; pass-scoped; w = -1: unknown */
     int viewport_rect[4];                                                  /* top-left x,y,w,h as the API took it; w = -1: unknown */
+    int pass_height;                                                       /* the open pass target's height, the flip basis of its rects */
 } s_gfx;
 
 _Static_assert(NT_GFX_MAX_TEXTURE_SLOTS <= 8, "texture unit masks are uint8_t");
@@ -293,9 +294,6 @@ static const nt_gfx_texture_meta_t *render_target_size_meta(uint32_t rt_slot) {
 
 /* The API takes top-left rects; the backend takes GL bottom-left ones. This is the one flip. */
 static int gl_y_of(int height, int y, int h) { return height - y - h; }
-
-/* Height of the open pass's target (0 = the window), for the flip at record time. */
-static int pass_height(void) { return s_gfx.active_render_target == 0 ? (int)s_gfx.window_height : (int)render_target_size_meta(nt_pool_slot_index(s_gfx.active_render_target))->height; }
 
 /* ---- Lifecycle ---- */
 
@@ -1207,8 +1205,6 @@ static void wipe_backend_handles(void) {
     /* Mesh table: keep entries active. nt_resource_invalidate() will
      * call deactivate_mesh() which returns slots to mesh pool.
      * destroying a husk buffer skips the backend. */
-    /* A new context starts with an unknown scissor box; pass-scoped mirrors reset at begin_pass. */
-    s_gfx.scissor_rect[2] = -1;
     /* Sampler cache: zero only the backend ids so material-stored sampler.id slot references
      * stay valid; the backend is lazily recreated on the next nt_gfx_make_sampler hit or bind_texture. */
     for (uint32_t i = 0; i < s_gfx.sampler_count; i++) {
@@ -1339,13 +1335,12 @@ void nt_gfx_end_frame(void) {
     s_gfx.render_state = NT_GFX_STATE_ENDED;
 }
 
-/* The backend slot of a read source (0 = the window) and the GL y of the top-left rect in it. A context
- * loss frees every render target, so read_pixels checks the loss first; native readback never sees one. */
+/* The backend slot of a read source (0 = the window). A context loss frees every render target, so
+ * read_pixels checks the loss first; native readback never sees one. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
-static uint32_t read_source_slot(nt_render_target_t src, int x, int y, int w, int h, int *out_gl_y) {
+static uint32_t read_source_slot(nt_render_target_t src, int x, int y, int w, int h) {
     if (src.id == 0) { /* w and h are positive here; 64-bit sums cannot overflow */
         NT_ASSERT(x >= 0 && y >= 0 && (int64_t)x + w <= (int64_t)s_gfx.window_width && (int64_t)y + h <= (int64_t)s_gfx.window_height && "read_pixels: rect outside the window");
-        *out_gl_y = gl_y_of((int)s_gfx.window_height, y, h);
         return 0;
     }
     NT_ASSERT(nt_pool_valid(&s_gfx.render_target_pool, src.id) && "read_pixels: invalid render target");
@@ -1358,9 +1353,10 @@ static uint32_t read_source_slot(nt_render_target_t src, int x, int y, int w, in
     /* w and h are positive here; 64-bit sums cannot overflow. */
     NT_ASSERT(x >= 0 && y >= 0 && (int64_t)x + w <= render_target_size_meta(rt_slot)->width && (int64_t)y + h <= render_target_size_meta(rt_slot)->height &&
               "read_pixels: rect outside the render target");
-    *out_gl_y = gl_y_of((int)render_target_size_meta(rt_slot)->height, y, h);
     return rt_slot;
 }
+
+static int source_height(uint32_t rt_slot) { return rt_slot == 0 ? (int)s_gfx.window_height : (int)render_target_size_meta(rt_slot)->height; }
 
 /* Cap-checked rgba8 readback + single Y-flip to top-left. A bad size or a short buffer is a caller
  * bug; the devapi capture validates the request it takes from outside. */
@@ -1375,10 +1371,9 @@ static nt_gfx_result_t read_pixels(nt_render_target_t src, int x, int y, int w, 
     if (g_nt_gfx.context_lost) {
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
-    int gl_y = 0;
-    uint32_t rt_slot = read_source_slot(src, x, y, w, h, &gl_y);
+    const uint32_t rt_slot = read_source_slot(src, x, y, w, h);
     /* The backend read also asks the browser: WebGL reports a loss once through glGetError, and the drain before the read eats it. */
-    if (!nt_gfx_backend_read_pixels(rt_slot, x, gl_y, w, h, out)) {
+    if (!nt_gfx_backend_read_pixels(rt_slot, x, gl_y_of(source_height(rt_slot), y, h), w, h, out)) {
         /* The buffer is unusable: false -> capture_failed, not an encode of it. */
         return latch_loss();
     }
@@ -1424,9 +1419,8 @@ static nt_gfx_result_t read_pixels_to_buffer(nt_render_target_t src, int x, int 
     NT_ASSERT(w > 0 && h > 0 && "read_pixels_to_buffer: empty rect");
     nt_gfx_buffer_meta_t *meta = readback_meta(buf);
     NT_ASSERT((uint64_t)(uint32_t)w * (uint64_t)(uint32_t)h * 4U <= meta->size && "read_pixels_to_buffer: the buffer is smaller than w*h*4");
-    int gl_y = 0;
-    const uint32_t rt_slot = read_source_slot(src, x, y, w, h, &gl_y);
-    nt_gfx_backend_read_pixels_to_buffer(rt_slot, x, gl_y, w, h, nt_pool_slot_index(buf.id));
+    const uint32_t rt_slot = read_source_slot(src, x, y, w, h);
+    nt_gfx_backend_read_pixels_to_buffer(rt_slot, x, gl_y_of(source_height(rt_slot), y, h), w, h, nt_pool_slot_index(buf.id));
     return NT_GFX_RESULT_ACCEPTED;
 }
 
@@ -1501,6 +1495,7 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
     s_gfx.render_state = NT_GFX_STATE_PASS;
     s_gfx.active_render_target = desc->target.id;
     s_gfx.active_resolve = resolve_color;
+    s_gfx.pass_height = height;
     NT_GFX_CONTENT_HOOK(content_mark_pass(desc));
     nt_gfx_frame_begin_pass(desc, render_target_backend, width, height);
     return NT_GFX_RESULT_ACCEPTED;
@@ -2840,7 +2835,7 @@ static nt_gfx_result_t set_scissor(int x, int y, int w, int h) {
     s_gfx.scissor_rect[1] = y;
     s_gfx.scissor_rect[2] = w;
     s_gfx.scissor_rect[3] = h;
-    nt_gfx_frame_set_scissor(x, gl_y_of(pass_height(), y, h), w, h);
+    nt_gfx_frame_set_scissor(x, gl_y_of(s_gfx.pass_height, y, h), w, h);
     return NT_GFX_RESULT_ACCEPTED;
 }
 
@@ -2884,7 +2879,7 @@ static nt_gfx_result_t set_viewport(int x, int y, int w, int h) {
     s_gfx.viewport_rect[1] = y;
     s_gfx.viewport_rect[2] = w;
     s_gfx.viewport_rect[3] = h;
-    nt_gfx_frame_set_viewport(x, gl_y_of(pass_height(), y, h), w, h);
+    nt_gfx_frame_set_viewport(x, gl_y_of(s_gfx.pass_height, y, h), w, h);
     return NT_GFX_RESULT_ACCEPTED;
 }
 

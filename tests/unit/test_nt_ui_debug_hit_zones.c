@@ -214,7 +214,7 @@ static void test_debug_mode_filter(void) {
 }
 
 /* Overlay vertices project Clay Y-down to walker GL Y-up:
- *   world_y = vy + vh - clay_y
+ *   world_y = layout_h - clay_y
  *   world_x = clay_x
  * matching dispatch_command. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -237,12 +237,12 @@ static void test_debug_emit_matches_walker_coord_space(void) {
 
     /* Draw with a known target. The overlay emits the OUTLINE last per zone
      * (4 edge quads). The LAST emit is the 4th edge of the visual bbox; the
-     * walker_y per vertex must equal vy + vh - clay_y. */
+     * walker_y per vertex must equal layout_h - clay_y. */
     nt_ui_debug_draw_hit_zones(s_fx.ctx, NT_UI_DEBUG_HIT_ALL, NT_FONT_INVALID, 0.0F);
 
     /* last_emit_* captures the final outline edge (4-vert thin quad). Fill and
      * outline both go through project_to_world; verify Y falls in the flipped
-     * band [vy+vh - visual_b, vy+vh - visual_t]. */
+     * band [layout_h - visual_b, layout_h - visual_t]. */
     const uint32_t v_count = nt_sprite_test_last_emit().vertex_count;
     TEST_ASSERT_EQUAL_UINT32(4U, v_count); /* outline edge = thin quad */
 

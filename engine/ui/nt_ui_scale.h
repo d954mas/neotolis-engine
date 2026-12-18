@@ -28,7 +28,7 @@ typedef struct {
 } nt_ui_scale_t;
 
 /* fb_w, fb_h > 0: skip the UI frame on an empty framebuffer (minimized window). The viewport is
- * rounded once, size first, so a LETTERBOX/CROP rect keeps the exact content scale. */
+ * rounded once, size first: whole pixels, at most half a pixel of aspect error per axis. */
 nt_ui_scale_t nt_ui_compute_scale(const nt_ui_scale_desc_t *desc, int32_t fb_w, int32_t fb_h);
 
 /* Standard UI projection used by 2D demos: logical x=[0,w], y=[0,h] maps to

@@ -3826,26 +3826,24 @@ static void frame(void) {
 
     /* An empty framebuffer (minimized window) skips the UI frame. */
     const bool has_fb = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
-    nt_ui_scale_t scale = {.logical_w = UI_REF_W, .logical_h = UI_REF_H, .viewport = {0, 0, 1, 1}};
+    nt_ui_scale_t scale = {0};
+    nt_frame_uniforms_t uniforms = {0};
+    mat4 vp = GLM_MAT4_IDENTITY_INIT;
     if (has_fb) {
         scale = nt_ui_compute_scale(&(nt_ui_scale_desc_t){.ref_w = UI_REF_W, .ref_h = UI_REF_H, .mode = NT_UI_SCALE_EXPAND}, (int32_t)g_nt_window.fb_width, (int32_t)g_nt_window.fb_height);
+        mat4 view_m;
+        glm_mat4_identity(view_m);
+        nt_ui_make_screen_view_proj(scale.logical_w, scale.logical_h, (float *)vp);
+        memcpy(uniforms.view_proj, vp, 64);
+        memcpy(uniforms.view, view_m, 64);
+        memcpy(uniforms.proj, vp, 64);
+        uniforms.resolution[0] = (float)scale.viewport.w;
+        uniforms.resolution[1] = (float)scale.viewport.h;
+        uniforms.resolution[2] = 1.0F / (float)scale.viewport.w;
+        uniforms.resolution[3] = 1.0F / (float)scale.viewport.h;
+        uniforms.near_far[0] = -1.0F;
+        uniforms.near_far[1] = 1.0F;
     }
-
-    mat4 view_m;
-    mat4 vp;
-    glm_mat4_identity(view_m);
-    nt_ui_make_screen_view_proj(scale.logical_w, scale.logical_h, (float *)vp);
-
-    nt_frame_uniforms_t uniforms = {0};
-    memcpy(uniforms.view_proj, vp, 64);
-    memcpy(uniforms.view, view_m, 64);
-    memcpy(uniforms.proj, vp, 64);
-    uniforms.resolution[0] = (float)scale.viewport.w;
-    uniforms.resolution[1] = (float)scale.viewport.h;
-    uniforms.resolution[2] = 1.0F / (float)scale.viewport.w;
-    uniforms.resolution[3] = 1.0F / (float)scale.viewport.h;
-    uniforms.near_far[0] = -1.0F;
-    uniforms.near_far[1] = 1.0F;
 
 #if NT_METRICS_ENABLED && NT_GFX_GPU_TIMING_ENABLED
     nt_gfx_begin_segment("frame");

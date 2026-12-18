@@ -338,7 +338,7 @@ static void test_scissor_fractional_scale_keeps_covered_pixels(void) {
     TEST_ASSERT_EQUAL_INT(25, rect[3]);
 }
 
-/* An empty intersection at a fractional scale stays empty. */
+/* An empty intersection (r < l) stays empty: the one clamp at the gfx call decides, not the intersection. */
 static void test_scissor_empty_intersection_at_fractional_scale(void) {
     s_test_cmds[0].commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START;
     s_test_cmds[0].boundingBox = (Clay_BoundingBox){.x = 10.3F, .y = 10.0F, .width = 20.0F, .height = 20.0F};
@@ -359,6 +359,15 @@ static void test_scissor_empty_intersection_at_fractional_scale(void) {
     s_fx.ctx->begin_h = 375.0F;
     nt_ui_walk(s_fx.ctx);
     TEST_ASSERT_EQUAL_INT(0, rect[2]);
+}
+
+/* A clip no pixel center falls in is empty: 10.0..10.2 at 1.6x is 16.0..16.32 px. */
+static void test_scissor_sub_pixel_clip_is_empty(void) {
+    int rect[4];
+    walk_scaled_clip(500.0F, 375.0F, (nt_ui_viewport_t){0, 0, 800, 600}, (Clay_BoundingBox){.x = 10.0F, .y = 20.0F, .width = 0.2F, .height = 30.0F}, true, true, rect);
+    TEST_ASSERT_EQUAL_INT(16, rect[0]);
+    TEST_ASSERT_EQUAL_INT(0, rect[2]);
+    TEST_ASSERT_EQUAL_INT(48, rect[3]);
 }
 
 /* One clip over the whole layout: the walk's root clip, the rect gfx gets and the backend's GL rects all come
@@ -479,6 +488,7 @@ int main(void) {
     RUN_TEST(test_scissor_empty_clip_has_zero_extent);
     RUN_TEST(test_scissor_fractional_scale_keeps_covered_pixels);
     RUN_TEST(test_scissor_empty_intersection_at_fractional_scale);
+    RUN_TEST(test_scissor_sub_pixel_clip_is_empty);
     RUN_TEST(test_sub_rect_viewport_draws_and_clips_inside_it);
     RUN_TEST(test_walk_into_render_target_flips_against_its_height);
     RUN_TEST(test_crop_negative_origin_reaches_gfx);

@@ -140,11 +140,11 @@ static void test_scaled_viewport_outside_misses(void) {
     TEST_ASSERT_FALSE(in.hovered);
 }
 
-/* ---- 3: converter round-trip + default identity ---- */
-static void test_converters_roundtrip_and_default_identity(void) {
+/* ---- 3: converter round-trip under an identity viewport ---- */
+static void test_converters_roundtrip_identity(void) {
     nt_pointer_t p = ui_fx_pointer(0.0F, 0.0F, false, false, false);
 
-    /* Default (no set_viewport): screen_to_layout is identity. */
+    /* A viewport the size of the layout: screen_to_layout is identity. */
     nt_ui_begin(s_fx.ctx,
                 &(nt_ui_frame_desc_t){.layout_w = SCREEN_W, .layout_h = SCREEN_H, .pointers = &p, .pointer_count = 1, .viewport = {0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, .px_per_dp = 1.0F});
     const float screen0[2] = {BTN_CX, BTN_CY};
@@ -278,7 +278,7 @@ int main(void) {
     RUN_TEST(test_default_viewport_identity_hit);
     RUN_TEST(test_scaled_viewport_device_pointer_hits);
     RUN_TEST(test_scaled_viewport_outside_misses);
-    RUN_TEST(test_converters_roundtrip_and_default_identity);
+    RUN_TEST(test_converters_roundtrip_identity);
     RUN_TEST(test_anisotropic_viewport_device_pointer_hits);
 #if NT_UI_DEBUG_TOOLS
     RUN_TEST(test_scaled_inspector_uses_layout_pointer);

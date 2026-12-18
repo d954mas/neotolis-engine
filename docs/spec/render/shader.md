@@ -251,6 +251,10 @@ or a game layout's attributes) or a `Draw` block; frame and view values (`view_p
 Shaders read no standalone numeric uniforms: every value arrives in a uniform
 block or a vertex input.
 
+`gl_FragCoord` stays GL bottom-left while the API rects are top-left: a fragment of a
+viewport set at top-left `(x, y, w, h)` in a target of height `H` has
+`gl_FragCoord.y` from `H - y - h` up.
+
 `resolution.xy` is the size in physical pixels of the viewport the draws go to:
 the framebuffer for a full-window pass, the texture for a pass into a render
 target, and for an `nt_ui` walk the `w` and `h` of the viewport its frame began

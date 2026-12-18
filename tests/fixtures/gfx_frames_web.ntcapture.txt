@@ -34,13 +34,13 @@ counter gl.glScissor=1
 18 OP op=SCISSOR_ENABLE result=ACCEPTED on=1
 19 OP op=CLEAR obj=RENDER_TARGET:0 result=ACCEPTED clear_color=[0.9,0.55,0.1,1] color=1
 20 OP op=END_PASS result=ACCEPTED
-21   BACKEND op=STATE call=glDisable link=@16 args=[3089]
-22   BACKEND op=STATE call=glClearColor link=@16 values=[0.1,0.2,0.45,1]
-23   BACKEND op=STATE call=glClear link=@16 args=[16640]
-24   BACKEND op=STATE call=glScissor link=@17 args=[160,270,640,360]
-25   BACKEND op=STATE call=glEnable link=@18 args=[3089]
-26   BACKEND op=STATE call=glClearColor link=@19 values=[0.9,0.55,0.1,1]
-27   BACKEND op=STATE call=glClear link=@19 args=[16384]
+21   BACKEND op=STATE call=glClearColor link=@16 values=[0.1,0.2,0.45,1]
+22   BACKEND op=STATE call=glClear link=@16 args=[16640]
+23   BACKEND op=STATE call=glScissor link=@17 args=[160,270,640,360]
+24   BACKEND op=STATE call=glEnable link=@18 args=[3089]
+25   BACKEND op=STATE call=glClearColor link=@19 values=[0.9,0.55,0.1,1]
+26   BACKEND op=STATE call=glClear link=@19 args=[16384]
+27   BACKEND op=STATE call=glDisable link=@20 args=[3089]
 ntcapture 13
 frame sequence=6 platform=web records=28 execute=21..28
 payload series=0 bytes=0
@@ -77,10 +77,10 @@ counter gl.glScissor=1
 18 OP op=SCISSOR_ENABLE result=ACCEPTED on=1
 19 OP op=CLEAR obj=RENDER_TARGET:0 result=ACCEPTED clear_color=[0.9,0.55,0.1,1] color=1
 20 OP op=END_PASS result=ACCEPTED
-21   BACKEND op=STATE call=glDisable link=@16 args=[3089]
-22   BACKEND op=STATE call=glClearColor link=@16 values=[0.1,0.2,0.45,1]
-23   BACKEND op=STATE call=glClear link=@16 args=[16640]
-24   BACKEND op=STATE call=glScissor link=@17 args=[160,270,640,360]
-25   BACKEND op=STATE call=glEnable link=@18 args=[3089]
-26   BACKEND op=STATE call=glClearColor link=@19 values=[0.9,0.55,0.1,1]
-27   BACKEND op=STATE call=glClear link=@19 args=[16384]
+21   BACKEND op=STATE call=glClearColor link=@16 values=[0.1,0.2,0.45,1]
+22   BACKEND op=STATE call=glClear link=@16 args=[16640]
+23   BACKEND op=STATE call=glScissor link=@17 args=[160,270,640,360]
+24   BACKEND op=STATE call=glEnable link=@18 args=[3089]
+25   BACKEND op=STATE call=glClearColor link=@19 values=[0.9,0.55,0.1,1]
+26   BACKEND op=STATE call=glClear link=@19 args=[16384]
+27   BACKEND op=STATE call=glDisable link=@20 args=[3089]

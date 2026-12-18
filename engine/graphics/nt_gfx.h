@@ -1309,10 +1309,10 @@ void nt_gfx_draw_indexed_instanced(uint32_t first_index, uint32_t num_indices, u
 bool nt_gfx_read_pixels(nt_render_target_t src, int x, int y, int w, int h, uint8_t *out, uint32_t out_cap);
 
 #if !defined(NT_PLATFORM_WEB)
-/* Native only (WebGL has no buffer mapping). Starts a read of an (x,y,w,h) sub-rect of `src` into
+/* Native only (WebGL has no buffer mapping). Starts a read of a top-left (x,y,w,h) sub-rect of `src` into
  * `buf` (NT_BUFFER_READBACK, w*h*4 <= size) and returns without waiting for the GPU (the driver may
  * still make the call wait for its own thread). The bytes are
- * BGRA8 rows of w*4, BOTTOM-UP as GL stores them, read with nt_gfx_wait_readback. Frame point and
+ * BGRA8 rows of w*4, BOTTOM-UP as GL stores them (the rect is top-left, the bytes are not), read with nt_gfx_wait_readback. Frame point and
  * source rules as nt_gfx_read_pixels. The caller must not read into or destroy `buf` while anything
  * still uses its bytes: nt_gfx cannot see a consumer on another thread. A readback buffer may be
  * destroyed while a frame is being drawn: no recorded command names it. */

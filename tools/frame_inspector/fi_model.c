@@ -1711,9 +1711,6 @@ void fi_request_state(const fi_frame_t *frame, uint32_t at, fi_request_state_t *
         }
         const bool set = e->result == NT_GFX_RESULT_ACCEPTED;
         switch (e->operation) {
-        case NT_GFX_OP_CONTEXT: /* a restored context starts with scissor off */
-            out->scissor_enable = set ? FI_NONE : out->scissor_enable;
-            break;
         case NT_GFX_OP_PASS: /* begin_pass discards the pass mirrors whatever it returns */
             out->pass = set ? i : FI_NONE;
             out->pipeline = out->vertex_input = out->texture_set = out->viewport = out->scissor = FI_NONE;
@@ -2056,10 +2053,7 @@ bool fi_same_setting(const fi_frame_t *frame, uint32_t a, uint32_t b) {
     }
     const nt_gfx_event_t *x = &frame->view.events[a];
     const nt_gfx_event_t *y = &frame->view.events[b];
-    const bool unknown_x = x->kind == NT_GFX_EVENT_INITIAL && x->result == NT_GFX_RESULT_UNKNOWN;
-    const bool unknown_y = y->kind == NT_GFX_EVENT_INITIAL && y->result == NT_GFX_RESULT_UNKNOWN;
-    const bool request = (x->kind == NT_GFX_EVENT_INITIAL || x->kind == NT_GFX_EVENT_OP) && (y->kind == NT_GFX_EVENT_INITIAL || y->kind == NT_GFX_EVENT_OP);
-    if (unknown_x || unknown_y || !(x->kind == y->kind || request) || x->operation != y->operation || x->object_kind != y->object_kind || x->object != y->object || x->detail != y->detail) {
+    if (x->kind != y->kind || x->operation != y->operation || x->object_kind != y->object_kind || x->object != y->object || x->detail != y->detail) {
         return false;
     }
     if (!same_data(x, y)) {
