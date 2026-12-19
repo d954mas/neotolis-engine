@@ -153,10 +153,7 @@ static inline nt_ui_baked_xform_t nt_ui_internal_identity_baked(void) {
     return bx;
 }
 
-/* One frame's clips (spec: "Scissor limitation"). Each clip element also takes one of Clay's scroll-container
- * slots, so Clay's pool size bounds the table (asserted equal in nt_ui_clay_impl.c: Clay defines its size only
- * in its implementation section). */
-#define NT_UI_MAX_CLIPS 64
+/* One frame's clips (spec: "Scissor limitation"), at most NT_UI_MAX_CLIPS after entry 0. */
 typedef struct {
     nt_ui_viewport_t px; /* device px, cut by the parent's rect */
     /* px in layout, through the mapping it was built under: hit-tests next frame compare in that frame's layout */
@@ -670,6 +667,19 @@ nt_ui_hit_kind_t nt_ui_internal_record_kind(nt_ui_context_t *ctx, uint32_t id);
 /* True when `id` lies at or above last frame's top overlay catcher in the stacking order, in 2D and 3D (no top,
  * an inspector pane and id 0 always belong): the top overlay owns gestures, text focus and Tab stops. */
 bool nt_ui_internal_owned_by_top(nt_ui_context_t *ctx, uint32_t id);
+
+/* Whether an element on `layer` clips and is probed flat, as it draws: in a 2D ctx, or as the inspector over a
+ * 3D scene. */
+static inline bool nt_ui_internal_layer_flat(const nt_ui_context_t *ctx, nt_ui_layer_t layer) {
+#if NT_UI_DEBUG_TOOLS
+    if (layer >= NT_UI_LAYER_DEBUG_HIGHLIGHT) {
+        return true;
+    }
+#else
+    (void)layer;
+#endif
+    return !ctx->use_raycast_input;
+}
 
 /* Router reads for overlays and fields (spec: "Input ownership"): `id` is the top overlay fixed at begin, owns
  * this frame's keys, or gets the primary pointer (an idle one unless it is the top and the primary is in no

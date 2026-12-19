@@ -725,6 +725,13 @@ static void test_agree_on_a_sub_pixel_clip(void) {
     assert_edges_agree(true, true);
 }
 
+/* The same clip in a letterboxed viewport at (37, 21): x 41.12..44.2 and y 29.04..33 cover pixels 41..43 and 29..32. */
+static void test_agree_in_a_letterbox(void) {
+    walk_agreement(1000.0F, 600.0F, (nt_ui_viewport_t){37, 21, 400, 240}, NULL, declare_sub_pixel_clip);
+    assert_seen_is_shown((const int[4]){41, 29, 3, 4});
+    assert_edges_agree(true, true);
+}
+
 /* A clip edge a hair below a pixel center keeps that pixel out: y 20.50001 starts at row 21, 220.50001 ends at 221. */
 static void declare_clip_past_a_pixel_center(void) {
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(200)}},
@@ -854,6 +861,7 @@ int main(void) {
     RUN_TEST(test_project_3d_keeps_the_part_between_near_and_far);
     RUN_TEST(test_collect_owned_tracks_max_elements);
     RUN_TEST(test_agree_on_a_sub_pixel_clip);
+    RUN_TEST(test_agree_in_a_letterbox);
     RUN_TEST(test_agree_on_an_edge_past_a_pixel_center);
     RUN_TEST(test_agree_on_a_3d_clip_through_near_and_far);
     RUN_TEST(test_agree_on_a_tilted_panel_cut_to_a_triangle);

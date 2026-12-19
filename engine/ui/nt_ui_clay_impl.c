@@ -1,6 +1,9 @@
 /* Owns CLAY_IMPLEMENTATION + private-typed bodies; other TUs include clay.h header-only. */
 
 /* clang-format off */
+#include "ui/nt_ui.h"
+/* Every clip element takes a scroll-container slot: one number sizes the pool and the clip table. */
+#define CLAY__MAX_SCROLL_CONTAINERS NT_UI_MAX_CLIPS
 #define CLAY_IMPLEMENTATION
 #include "clay.h"
 /* clang-format on */
@@ -47,16 +50,6 @@ int32_t nt_ui_clay_priv_open_floating_z(Clay_Context *clay) {
 int32_t nt_ui_clay_priv_open_element_count(Clay_Context *clay) {
     NT_ASSERT(clay != NULL && "nt_ui_clay_priv_open_element_count: clay must be non-NULL");
     return clay->openLayoutElementStack.length;
-}
-
-float nt_ui_clay_priv_layout_width(Clay_Context *clay) {
-    NT_ASSERT(clay != NULL && "nt_ui_clay_priv_layout_width: clay must be non-NULL");
-    return clay->layoutDimensions.width;
-}
-
-float nt_ui_clay_priv_layout_height(Clay_Context *clay) {
-    NT_ASSERT(clay != NULL && "nt_ui_clay_priv_layout_height: clay must be non-NULL");
-    return clay->layoutDimensions.height;
 }
 
 float nt_ui_clay_priv_pointer_x(Clay_Context *clay) {
@@ -376,8 +369,6 @@ nt_ui_inspector_element_info_t nt_ui_internal_get_element_info(const nt_ui_conte
 /* Post-EndLayout pass: composes ancestor affine + opacity into tree_baked.
  * Declaration order iteration is sufficient — Clay rejects forward parentIds. */
 
-_Static_assert(CLAY__MAX_SCROLL_CONTAINERS == NT_UI_MAX_CLIPS, "every clip element takes a Clay scroll-container slot: one number sizes both");
-
 /* Mutex-asserted: text leaves only carry TEXT config; non-text only carry SHARED. out_clip (nullable) gets
  * the clip config, NULL when the element does not clip. */
 static nt_ui_element_data_t *bt_scan_userdata(Clay_LayoutElement *elem, const Clay_ClipElementConfig **out_clip) {
@@ -477,10 +468,7 @@ static void bt_dfs_subtree(nt_ui_context_t *ctx, Clay_Context *cc, int32_t root_
             if (clip_cfg != NULL) {
                 const Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(elem->id);
                 NT_ASSERT(item != &Clay_LayoutElementHashMapItem_DEFAULT && "build_tree: element's own hashmap lookup failed");
-                bool flat = !ctx->use_raycast_input;
-#if NT_UI_DEBUG_TOOLS
-                flat = flat || (ad != NULL && ad->layer >= NT_UI_LAYER_DEBUG_HIGHLIGHT); /* the inspector draws flat over a 3D scene */
-#endif
+                const bool flat = nt_ui_internal_layer_flat(ctx, ad != NULL ? ad->layer : 0U);
                 f->clip = nt_ui_internal_add_clip(ctx, elem->id, &ctx->tree_baked[f->elem_idx], item->boundingBox, clip_cfg->horizontal, clip_cfg->vertical, flat);
             }
             ctx->tree_baked[f->elem_idx].inner = f->clip;
@@ -708,8 +696,9 @@ static uint16_t probe_copy_string(char *dst, uint32_t cap, const char *src, int3
  * of it the draw covers: the AABB rounded as a clip is, cut by the element's clip. Returns false when no pixel
  * is shown; nothing between the near and far planes leaves both empty. */
 static bool probe_fill_rects(const nt_ui_context_t *ctx, int32_t elem_idx, Clay_BoundingBox box, float bounds[4], float shown[4]) {
+    const nt_ui_element_data_t *ad = bt_scan_userdata(Clay_LayoutElementArray_Get(&ctx->clay->layoutElements, elem_idx), NULL);
     float r[4];
-    if (!nt_ui_internal_box_layout_aabb(ctx, ctx->tree_baked[elem_idx].m, box, !ctx->use_raycast_input, r)) {
+    if (!nt_ui_internal_box_layout_aabb(ctx, ctx->tree_baked[elem_idx].m, box, nt_ui_internal_layer_flat(ctx, ad != NULL ? ad->layer : 0U), r)) {
         memset(bounds, 0, 4U * sizeof(float));
         memset(shown, 0, 4U * sizeof(float));
         return false;

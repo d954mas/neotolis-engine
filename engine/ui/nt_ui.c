@@ -703,9 +703,9 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
 
     /* nt_ui scroll containers drive their own physics (nt_ui_scroll); Clay built-in scroll bypassed,
      * so drag-scrolling stays off. Still REQUIRED every frame: it runs Clay's clip/scroll-container GC.
-     * Clay caps that pool (CLAY__MAX_SCROLL_CONTAINERS in clay.h, raised from upstream 10) and never
-     * reclaims entries on its own -- without this call any CLIP element (e.g. each input field's content
-     * clip) leaks a slot until the pool (64) overflows -> Clay error type=7 crash. */
+     * NT_UI_MAX_CLIPS caps that pool and Clay never reclaims entries on its own -- without this call any
+     * CLIP element (e.g. each input field's content clip) leaks a slot until the pool overflows -> Clay
+     * error type=7 crash. */
     Clay_UpdateScrollContainers(false, (Clay_Vector2){0.0F, 0.0F}, ctx->frame_dt);
     // #endregion
 
@@ -1911,20 +1911,26 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
     }
 }
 
-/* Draws one command under its element's transform, opacity and clip; the scissor changes only with the clip. A
- * separator between children draws in the element's content. */
+/* Draws one command under its element's transform, opacity and clip; the scissor changes only with the clip. Its
+ * background, border and separators lie inside its box, so its own clip cuts no pixel of them; a custom draw may
+ * reach past the box and keeps the ancestors' clip. */
 static void walk_command(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, const nt_ui_baked_xform_t *b, nt_ui_walker_state_t *ws, nt_ui_walk_counters_t *counters, bool force_screen_space,
                          uint16_t *clip) {
-    const uint16_t e = c->nt_contents ? b->inner : b->clip;
+    const bool custom = c->commandType == CLAY_RENDER_COMMAND_TYPE_CUSTOM;
+    const uint16_t e = custom ? b->clip : b->inner;
     if (e != *clip) {
         const nt_ui_viewport_t px = ctx->clips[e].px;
         nt_gfx_set_scissor(px.x, px.y, px.w, px.h);
         *clip = e;
+        counters->scissor_command_count++;
     }
     memcpy(ws->m, b->m, sizeof ws->m);
     ws->accum_opacity = b->opacity;
     ws->hierarchy_depth = b->hierarchy_depth;
     dispatch_command(ctx, c, ws, counters, force_screen_space);
+    if (custom) {
+        *clip = UINT16_MAX; /* a game handler may set its own scissor */
+    }
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -2034,9 +2040,7 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, nt_ui_walk_mode_t mode) {
         if (!is_segmentable(c->commandType)) {
             /* Scissor commands only bound segments and skipped subtrees: every command takes its clip from its element. */
             if (c->commandType == CLAY_RENDER_COMMAND_TYPE_SCISSOR_START) {
-                if (command_matches_walk_mode(ctx, mode, c)) {
-                    counters.scissor_command_count++;
-                } else {
+                if (!command_matches_walk_mode(ctx, mode, c)) {
                     skip_scissor_depth = 1;
                 }
             } else if (c->commandType != CLAY_RENDER_COMMAND_TYPE_SCISSOR_END && command_matches_walk_mode(ctx, mode, c)) {

@@ -237,6 +237,8 @@ A bot drives input through the devapi `input.*` command group, which is a thin L
 
 **Range-checked at L2.** Every `input.*` command validates its params and returns `bad_params` on any out-of-domain value (unknown key name, out-of-range pointer id, a button mask outside `[0,7]` or non-integral, malformed/invalid UTF-8, more than `NT_INPUT_CHAR_MAX` (32) codepoints of `input.text` for one frame, counting the text already scheduled for it, a frame count outside `[0,65535]`). L2 rejects untrusted values before it schedules them, so bad bot input is always a structured error, never a crash; the L1 inject API asserts its preconditions.
 
+**Pointer coordinates are device pixels, origin top-left, y down**, the space `ui.*` and `capture.*` speak and real pointer events carry, so a bot presses a point it read from either with no transform; the handlers inject `x`/`y` as given.
+
 **The command group** (all reply immediately, all fire-and-forget unless noted):
 
 | Command | Params | Result | Kind |
@@ -307,8 +309,8 @@ A bot reads and drives UI through the devapi `ui.*` command group — a thin L2 
 | `ui.element` | `{id, ctx?}` | `{…meta, truncated, node}` | **READ** one node by developer string id; unknown/stale → `bad_params` (a miss under truncation says so) |
 | `ui.contexts` | `{}` | `{contexts:[string]}` | **READ** the host-registered context names |
 | `ui.click` | `{id\|{x,y}, hold?, ctx?}` | `{queued}` | resolve target → `shown` center (an id must take the pointer there) → mouse press@0 + release@`hold` (`hold` default 1 frame) |
-| `ui.move` | `{id\|{x,y}, ctx?}` | `{queued}` | resolve target → center → synthetic mouse move there, no button (a hover) |
-| `ui.scroll` | `{id\|{x,y}, dx?, dy?, ctx?}` | `{queued}` | resolve target → center → synthetic move there + wheel(`dx`,`dy`) notches |
+| `ui.move` | `{id\|{x,y}, ctx?}` | `{queued}` | resolve target → `shown` center (an id must take the pointer there) → synthetic mouse move there, no button (a hover) |
+| `ui.scroll` | `{id\|{x,y}, dx?, dy?, ctx?}` | `{queued}` | resolve target → `shown` center (an id must take the pointer there) → synthetic move there + wheel(`dx`,`dy`) notches |
 | `ui.drag` | `{from, to, frames?, ctx?}` | `{queued}` | resolve `from`/`to` → mouse press@from + `frames` interpolated moves + release@to (handler expands the path; `frames` ≥ 1 and DoS-capped — a 0-frame drag emits no move so the release lands at `from`, not `to`, and is rejected `bad_params`) |
 
 ## Observability (devapi `log.*` / `perf.*` / `entity.*` / `resource.*`)

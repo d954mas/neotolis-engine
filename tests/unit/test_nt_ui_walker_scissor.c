@@ -444,21 +444,23 @@ static void test_3d_clip_follows_the_depth_bias(void) {
     const int drawn[4] = {l, t, (int)ceilf(hi[0] - 0.5F) - l, (int)ceilf(hi[1] - 0.5F) - t};
     TEST_ASSERT_TRUE(drawn[2] > 200); /* the bias shows: wider than the unbiased 200 */
     TEST_ASSERT_EQUAL_INT_ARRAY(drawn, p.rect, 4);
-    const int whole[4] = {0, 0, 800, 600}; /* the clip element's own draw stays under its parent's entry */
+    const int whole[4] = {0, 0, 800, 600}; /* the clip element's custom draw stays under its parent's entry */
     TEST_ASSERT_EQUAL_INT_ARRAY(whole, s_clip_frame_scissor, 4);
 }
 // #endregion
 
-/* betweenChildren separators scroll with the content, so they draw under the clip element's own entry, not its
- * parent's as its own box does. */
-static void test_separators_draw_in_the_clip_content(void) {
+/* A clip element's background, border and betweenChildren separators (which scroll with the content) and its
+ * children draw under its own entry: Clay emits the border and separators after the children, and one scissor
+ * holds the whole run. */
+static void test_clip_element_draws_under_one_scissor(void) {
     begin(800.0F, 600.0F, (nt_ui_viewport_t){0, 0, 800, 600}, NULL);
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(100)}, .layoutDirection = CLAY_TOP_TO_BOTTOM},
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {100, 100}},
+          .backgroundColor = {0, 0, 255, 255},
           .clip = {.horizontal = true, .vertical = true, .childOffset = {0, -30}},
-          .border = {.color = {255, 255, 255, 255}, .width = {.betweenChildren = 2}}}) {
+          .border = {.color = {255, 255, 255, 255}, .width = {.left = 1, .right = 1, .top = 1, .bottom = 1, .betweenChildren = 2}}}) {
         for (int k = 0; k < 3; ++k) {
-            CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(40)}}}) {}
+            CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(40)}}, .backgroundColor = {255, 0, 0, 255}}) {}
         }
     }
     nt_ui_end(s_fx.ctx);
@@ -466,12 +468,13 @@ static void test_separators_draw_in_the_clip_content(void) {
     const uint32_t first = nt_gfx_fake_scissor_count();
     nt_ui_walk(s_fx.ctx);
     nt_gfx_frame_execute();
-    const int own[4] = {100, 400, 200, 100}; /* GL bottom-left in the 800x600 pass */
-    bool seen = false;
-    for (uint32_t k = first; k < nt_gfx_fake_scissor_count(); ++k) {
-        seen = seen || memcmp(nt_gfx_fake_scissor_at(k), own, sizeof own) == 0;
+    /* GL bottom-left in the 800x600 pass: the walk's entry rect, the element's own entry, the walk's exit rect. */
+    const int seq[3][4] = {{0, 0, 800, 600}, {100, 400, 200, 100}, {0, 0, 800, 600}};
+    TEST_ASSERT_EQUAL_UINT32(3U, nt_gfx_fake_scissor_count() - first);
+    for (uint32_t k = 0; k < 3U; ++k) {
+        TEST_ASSERT_EQUAL_INT_ARRAY(seq[k], nt_gfx_fake_scissor_at(first + k), 4);
     }
-    TEST_ASSERT_TRUE(seen);
+    TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_scissor_command_count(s_fx.ctx));
 }
 
 // #region floats
@@ -591,6 +594,23 @@ static void declare_and_end_clips(int count, probe_t *in_float) {
     nt_ui_end(s_fx.ctx);
 }
 
+/* Clay drops last frame's clip ids at the next begin unless declared again, so frames that each declare half the
+ * pool under new ids never overflow it. */
+static void test_clip_pool_frees_ids_not_declared_again(void) {
+    for (int frame = 0; frame < 4; ++frame) {
+        begin(800.0F, 600.0F, (nt_ui_viewport_t){0, 0, 800, 600}, NULL);
+        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(100)}}}) {
+            for (int i = 0; i < NT_UI_MAX_CLIPS / 2; ++i) {
+                CLAY({.id = CLAY_IDI("swap_clip", (frame * NT_UI_MAX_CLIPS) + i),
+                      .layout = {.sizing = {CLAY_SIZING_FIXED(12), CLAY_SIZING_FIXED(100)}},
+                      .clip = {.horizontal = true, .vertical = true}}) {}
+            }
+        }
+        end_and_walk();
+    }
+    TEST_ASSERT_EQUAL_UINT32((NT_UI_MAX_CLIPS / 2) + 1, s_fx.ctx->clip_count);
+}
+
 /* Clay's clip pool, which the table matches, reports the first clip past it. */
 static void test_one_clip_past_the_max_fails(void) {
     probe_t in_float;
@@ -627,7 +647,7 @@ int main(void) {
     RUN_TEST(test_3d_clip_keeps_the_part_between_near_and_far);
     RUN_TEST(test_3d_clip_near_w_zero_stays_in_the_rect);
     RUN_TEST(test_3d_clip_follows_the_depth_bias);
-    RUN_TEST(test_separators_draw_in_the_clip_content);
+    RUN_TEST(test_clip_element_draws_under_one_scissor);
     RUN_TEST(test_float_follows_a_translated_clip);
     RUN_TEST(test_float_follows_a_scaled_clip);
     RUN_TEST(test_float_in_a_collapsed_clip_draws_nothing);
@@ -635,5 +655,6 @@ int main(void) {
     RUN_TEST(test_float_in_a_3d_clip);
     RUN_TEST(test_clip_table_holds_max_clips);
     RUN_TEST(test_one_clip_past_the_max_fails);
+    RUN_TEST(test_clip_pool_frees_ids_not_declared_again);
     return UNITY_END();
 }

@@ -14,22 +14,21 @@
 #include "input/nt_input.h"
 #include "input/nt_input_feed.h"
 #include "test_helpers/nt_input_test_frame.h"
-#include "window/nt_window.h"        /* g_nt_window.fb_height — the basis for the input.* Y-up flip */
+#include "window/nt_window.h"        /* g_nt_window.fb_height: set, to show input.* ignores it */
 #include "unity.h"
 /* clang-format on */
 
-/* Fixed framebuffer height so the input.* Y-up -> device flip is deterministic in the harness
-   (the stub window never sizes itself). Device Y = TEST_FB_HEIGHT - Y-up. */
+/* A framebuffer height the input.* handlers must not use: their x/y are device px, top-left, injected as given. */
 #define TEST_FB_HEIGHT 600U
 
-/* The one input.* flip the handlers apply: a Y-up input coord lands at this device Y in the slot. */
-#define EXPECT_DEVICE_Y(y_up) ((float)TEST_FB_HEIGHT - (float)(y_up))
+/* Where an input.* coord lands in the slot: the same device Y. */
+#define EXPECT_DEVICE_Y(y) ((float)(y))
 
 void setUp(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_devapi_init());
     nt_devapi_register_input();             /* re-registers input -> resets the schedule */
     nt_input_init();                        /* clean input state */
-    g_nt_window.fb_height = TEST_FB_HEIGHT; /* deterministic basis for the Y-up flip */
+    g_nt_window.fb_height = TEST_FB_HEIGHT; /* a flip by it would show */
 }
 
 void tearDown(void) { nt_devapi_shutdown(); }
@@ -497,7 +496,7 @@ static void test_sched_gesture_ordered_across_frames(void) {
 }
 
 /* input.move on the mouse applies its position on the next advancing tick (by value,
-   not just queued count). The input.* {x,y} is Y-up: y=34 must land at device Y = fb_height-34, locking the one flip. */
+   not just queued count). The input.* {x,y} is device px: y=34 lands at device Y 34. */
 static void test_sched_move_applies_on_advance(void) {
     cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.move\",\"params\":{\"x\":12,\"y\":34}}")));
     advance();
@@ -510,17 +509,16 @@ static void test_sched_move_applies_on_advance(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 11.999F && slot->x <= 12.001F);
-    float ey = EXPECT_DEVICE_Y(34); /* Y-up 34 -> device fb_height-34. */
+    float ey = EXPECT_DEVICE_Y(34);
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
 }
 
-/* The input.* Y-up contract, locked end to end: a click at Y-up (10, 20) lands the pressed mouse
-   slot at device (10, fb_height-20) — read==write with ui.*'s Y-up convention, differing only in the
-   height basis (input = framebuffer px). */
+/* The input.* space, locked end to end: a click at (10, 20) presses the mouse slot at device (10, 20), the space
+   ui.* reads bounds in, with no flip by the framebuffer height. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_input_yup_flip_lands_at_device_y(void) {
+static void test_input_click_lands_at_device_point(void) {
     cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.click\",\"params\":{\"x\":10,\"y\":20}}")));
-    advance(); /* down@0 applies: the slot is created + pressed at the flipped device position. */
+    advance(); /* down@0 applies: the slot is created + pressed at the device point. */
     nt_pointer_t *slot = NULL;
     for (int i = 0; i < NT_INPUT_MAX_POINTERS; i++) {
         if (i == 0 && g_nt_input.pointers[i].active) {
@@ -529,8 +527,8 @@ static void test_input_yup_flip_lands_at_device_y(void) {
         }
     }
     TEST_ASSERT_NOT_NULL(slot);
-    TEST_ASSERT_TRUE(slot->x >= 9.999F && slot->x <= 10.001F); /* x passes through unflipped. */
-    float ey = EXPECT_DEVICE_Y(20);                            /* y is Y-up -> device fb_height-20. */
+    TEST_ASSERT_TRUE(slot->x >= 9.999F && slot->x <= 10.001F);
+    float ey = EXPECT_DEVICE_Y(20);
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
     TEST_ASSERT_TRUE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
 }
@@ -568,7 +566,7 @@ static void test_sched_wheel_with_coords_scrolls_at_xy(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 39.999F && slot->x <= 40.001F);
-    float ey = EXPECT_DEVICE_Y(50); /* positioned wheel y=50 is Y-up -> device fb_height-50. */
+    float ey = EXPECT_DEVICE_Y(50);
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
     TEST_ASSERT_TRUE(slot->wheel_dy >= 1.999F && slot->wheel_dy <= 2.001F);
 }
@@ -589,7 +587,7 @@ static void test_sched_wheel_no_coords_applies_at_moved_position(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 59.999F && slot->x <= 60.001F);
-    float ey = EXPECT_DEVICE_Y(70); /* the prior input.move y=70 is Y-up -> device fb_height-70. */
+    float ey = EXPECT_DEVICE_Y(70);
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
     TEST_ASSERT_TRUE(slot->wheel_dy >= 3.999F && slot->wheel_dy <= 4.001F);
 }
@@ -779,7 +777,7 @@ static void test_input_button_applies_at_pending_move_position(void) {
     const nt_pointer_t *slot = &g_nt_input.pointers[0];
     TEST_ASSERT_TRUE(slot->active);
     TEST_ASSERT_TRUE(slot->x >= 99.999F && slot->x <= 100.001F);
-    float ey = EXPECT_DEVICE_Y(100); /* the queued input.move y=100 is Y-up -> device fb_height-100. */
+    float ey = EXPECT_DEVICE_Y(100);
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
     TEST_ASSERT_TRUE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
 }
@@ -804,7 +802,7 @@ static void test_input_gesture_single_point_applied_once(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 6.999F && slot->x <= 7.001F);
-    float ey = EXPECT_DEVICE_Y(7); /* gesture point y=7 is Y-up -> device fb_height-7. */
+    float ey = EXPECT_DEVICE_Y(7);
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
     TEST_ASSERT_TRUE(slot->dx >= -0.001F && slot->dx <= 0.001F); /* no move@0 -> no delta */
     TEST_ASSERT_TRUE(slot->dy >= -0.001F && slot->dy <= 0.001F);
@@ -1472,7 +1470,7 @@ int main(void) {
     RUN_TEST(test_sched_click_default_hold);
     RUN_TEST(test_sched_gesture_ordered_across_frames);
     RUN_TEST(test_sched_move_applies_on_advance);
-    RUN_TEST(test_input_yup_flip_lands_at_device_y);
+    RUN_TEST(test_input_click_lands_at_device_point);
     RUN_TEST(test_sched_wheel_applies_on_advance);
     RUN_TEST(test_sched_wheel_with_coords_scrolls_at_xy);
     RUN_TEST(test_sched_wheel_no_coords_applies_at_moved_position);

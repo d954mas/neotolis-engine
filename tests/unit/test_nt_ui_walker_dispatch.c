@@ -684,6 +684,41 @@ static void test_3d_debug_inspector_walk_draws_real_tree_text(void) {
     TEST_ASSERT_GREATER_THAN_UINT32(0U, ui_walker_fx_draw_count(text_program()));
 }
 
+/* The inspector over a 3D scene clips, hits and is probed flat, as it draws: a row's probe bounds are its layout
+ * box, shown inside the pane's flat clip, and it takes the pointer at the shown center. The camera sends the
+ * layout far past the screen, so a projected bounds or pane clip would leave the row hidden. */
+static void test_3d_inspector_rows_probe_flat(void) {
+    s_fx.ctx->use_raycast_input = true;
+    nt_ui_set_font(s_fx.ctx, 0U, ui_walker_fixture_make_real_font(&s_fx));
+    nt_ui_inspector_set_active(s_fx.ctx, true);
+    const float identity_vp[16] = {
+        1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
+    };
+    nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1, .view_proj = identity_vp));
+    CLAY({.id = CLAY_ID("probe_tree_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(120.0F), CLAY_SIZING_FIXED(40.0F)}}}) {}
+    nt_ui_end(s_fx.ctx);
+
+    uint32_t count = 0U;
+    bool truncated = false;
+    const nt_ui_probe_node_t *nodes = nt_ui_probe_collect_owned(s_fx.ctx, &count, &truncated);
+    const nt_ui_probe_node_t *row = NULL;
+    for (uint32_t i = 0; i < count && row == NULL; ++i) {
+        row = strcmp(nodes[i].id_string, "ntInsp_ElementOuter") == 0 ? &nodes[i] : NULL;
+    }
+    TEST_ASSERT_NOT_NULL(row);
+    Clay_Context *saved = Clay_GetCurrentContext();
+    Clay_SetCurrentContext(s_fx.ctx->clay);
+    const Clay_BoundingBox box = Clay_GetElementData((Clay_ElementId){.id = row->id}).boundingBox;
+    Clay_SetCurrentContext(saved);
+    const float flat[4] = {box.x, box.y, box.width, box.height}; /* the 800x600 viewport maps layout 1:1 */
+    for (int k = 0; k < 4; ++k) {
+        TEST_ASSERT_TRUE(fabsf(flat[k] - row->bounds[k]) < 0.01F);
+    }
+    TEST_ASSERT_TRUE(row->visible);
+    TEST_ASSERT_TRUE(nt_ui_probe_hits(s_fx.ctx, row->id, row->shown[0] + (row->shown[2] * 0.5F), row->shown[1] + (row->shown[3] * 0.5F)));
+}
+
 /* Text draws of one walk of a one-label tree, in a frame of its own. */
 static void walk_label_frame(bool inspector_walk) {
     ui_walker_fixture_next_frame(&s_fx);
@@ -787,6 +822,7 @@ int main(void) {
     RUN_TEST(test_dispatch_3d_debug_layer_draws_in_screen_space_debug_walk);
     RUN_TEST(test_dispatch_3d_debug_text_uses_screen_space_orientation);
     RUN_TEST(test_3d_debug_inspector_walk_draws_real_tree_text);
+    RUN_TEST(test_3d_inspector_rows_probe_flat);
     RUN_TEST(test_inspector_walk_swaps_text_material_and_restores_it);
 #endif
     RUN_TEST(test_dispatch_3d_element_depth_bias_uses_hierarchy_depth);

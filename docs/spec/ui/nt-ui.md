@@ -999,10 +999,13 @@ each element that clips (`.clip` on either axis) adds one entry: the AABB of its
 drawn, rounded to pixels (see "Device rect") and intersected with its parent entry. On an
 axis it does not clip, an entry keeps its parent's edges. Every element carries two indices,
 as CSS `overflow: hidden` clips a box's content and never its border box: the entry its own
-box is drawn and hit under, and the entry of its content. A clip element's own box stays
-under its parent's entry, so its background, border, custom draws and hit padding are cut by
-its ancestors only; its children and its `betweenChildren` separators, which scroll with
-them, take its own entry. A floating element takes the content entry of the element named by
+box is hit under, and the entry of its content. A clip element's own box is hit under its
+parent's entry, so its hit padding is cut by its ancestors only; its children take its own
+entry. The walker draws every command of an element under its content entry: its
+background, border and `betweenChildren` separators lie inside its box, where its own entry
+cuts no pixel (the entry is that box rounded as a fill covers it), so a clip element and its
+children share one scissor. A custom draw may reach past the box and keeps the parent's
+entry; after one the walker sets the scissor again, since a game handler may change it. A floating element takes the content entry of the element named by
 its `clipElementId`, or 0. Clay sets that id from `clipTo = ATTACHED_PARENT` to the nearest
 clip open where the float is declared: the attach parent or a clip around it under
 `ATTACH_TO_PARENT`, the parent's enclosing clip under `ATTACH_TO_ELEMENT_WITH_ID`, none past a
@@ -1011,11 +1014,13 @@ commands, hit-test takes a pointer only inside the entry's rect, and the DevAPI 
 intersects `shown` with it: the three agree pixel for pixel. Hit-test reads the table in
 the layout of the frame that built it (each entry keeps its rect converted to layout; a 3D
 ray uses that frame's camera and layout size), so a resize between frames moves clip and box
-together. A pointer exactly on a right or bottom
+together. The pointer itself goes through the current frame's mapping, and a game measures
+`occlusion` with the camera it passes now, so on a frame the layout size or the camera changes a
+3D hit is off by that change; the next frame tests what it drew. A pointer exactly on a right or bottom
 edge is outside, for the clip and for the element's own box, as for a pixel.
 
-Clay's pool of clip and scroll elements (`CLAY__MAX_SCROLL_CONTAINERS`, 64) sizes the table,
-`NT_UI_MAX_CLIPS`. Clay keeps last frame's clip ids in that pool until the next
+`NT_UI_MAX_CLIPS` (default 64, a compile definition) sizes the table and Clay's pool of clip and
+scroll elements alike. Clay keeps last frame's clip ids in that pool until the next
 `nt_ui_begin` drops the ones not declared again (NT patch 11), so the limit counts the distinct clip ids
 of two consecutive frames: a frame that swaps every clip id (a virtual list that pages
 rows with clipped fields) fits half as many. One more asserts in Clay.
@@ -1027,7 +1032,7 @@ camera or past the far plane shows nothing. Hit-test takes only hits between the
 planes, with the camera of the frame the table was built for. The DevAPI probe projects
 element boxes with the same function, but without the depth bias: hit-test uses the
 unbiased plane, so a DevAPI click lands where the pointer hits. Inspector debug layers in a
-3D context clip in screen space, as they draw.
+3D context clip, hit and are probed in screen space, as they draw.
 
 A clip with zero extent along an axis it clips (for example a collapsed
 scroll container) yields a zero-area scissor, so its subtree and any float

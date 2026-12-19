@@ -5,8 +5,6 @@
 //      in Clay_Context. Stores source layout element index on every render
 //      command. Used by nt_ui's build_tree pass to map each render command
 //      back to its source element. Search "nt_" for patch sites (4 total).
-//      nt_contents marks the betweenChildren separators: they scroll with the
-//      content and clip by the element's own clip (2 sites).
 //   2. CLAY__MAX_SCROLL_CONTAINERS overrides the hardcoded scroll/clip-container
 //      pool size (upstream 10): every .clip takes one slot, reclaimed only in
 //      Clay_UpdateScrollContainers. Search "NT patch" for the 2 sites.
@@ -753,7 +751,6 @@ typedef struct Clay_RenderCommand {
     // Note: the render command array is already sorted in ascending order, and will produce correct results if drawn in naive order.
     // This field is intended for use in batching renderers for improved performance.
     int16_t zIndex;
-    bool nt_contents; // NT patch: a betweenChildren separator, drawn in the element's scrolled content
     int32_t nt_layout_index; // NT patch: source layout element index (stale on synthetic scissors)
     // Specifies how to handle rendering of this command.
     // CLAY_RENDER_COMMAND_TYPE_RECTANGLE - The renderer should draw a solid color rectangle.
@@ -3164,7 +3161,6 @@ void Clay__CalculateFinalLayout(void) {
                                             .userData = sharedConfig->userData,
                                             .id = Clay__HashNumber(currentElement->id, currentElement->childrenOrTextContent.children.length + 1 + i).id,
                                             .commandType = CLAY_RENDER_COMMAND_TYPE_RECTANGLE,
-                                            .nt_contents = true, // NT patch
                                         });
                                     }
                                     borderOffset.x += (childElement->dimensions.width + (float)layoutConfig->childGap);
@@ -3181,7 +3177,6 @@ void Clay__CalculateFinalLayout(void) {
                                             .userData = sharedConfig->userData,
                                             .id = Clay__HashNumber(currentElement->id, currentElement->childrenOrTextContent.children.length + 1 + i).id,
                                             .commandType = CLAY_RENDER_COMMAND_TYPE_RECTANGLE,
-                                            .nt_contents = true, // NT patch
                                         });
                                     }
                                     borderOffset.y += (childElement->dimensions.height + (float)layoutConfig->childGap);

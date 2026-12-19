@@ -31,6 +31,11 @@
 #define NT_UI_MAX_FONTS 8
 #endif
 
+/* Clip elements (.clip on either axis) one frame may declare; also sizes Clay's scroll-container pool. */
+#ifndef NT_UI_MAX_CLIPS
+#define NT_UI_MAX_CLIPS 64
+#endif
+
 /* Clay places its Clay_Context at the arena head via raw cast. */
 #define NT_UI_ARENA_ALIGN _Alignof(max_align_t)
 
@@ -506,6 +511,7 @@ uint32_t nt_ui_get_last_walk_rect_command_count(const nt_ui_context_t *ctx);
 uint32_t nt_ui_get_last_walk_image_command_count(const nt_ui_context_t *ctx);
 uint32_t nt_ui_get_last_walk_text_command_count(const nt_ui_context_t *ctx);
 uint32_t nt_ui_get_last_walk_border_command_count(const nt_ui_context_t *ctx);
+/* Scissor changes the walk made between commands: each also ends a draw merge. */
 uint32_t nt_ui_get_last_walk_scissor_command_count(const nt_ui_context_t *ctx);
 
 // #region transform_opacity_api
