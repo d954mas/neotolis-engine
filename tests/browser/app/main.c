@@ -1414,7 +1414,7 @@ static void frame(void) {
         mat4 view_m;
         mat4 vp;
         glm_mat4_identity(view_m);
-        nt_ui_make_screen_view_proj(ui_mapping.layout_w, ui_mapping.layout_h, (float *)vp);
+        nt_ui_make_screen_view_proj(&ui_mapping, (float *)vp);
         memcpy(uniforms.view_proj, vp, 64);
         memcpy(uniforms.view, view_m, 64);
         memcpy(uniforms.proj, vp, 64);
@@ -1495,20 +1495,17 @@ static void frame(void) {
 
 #if defined(__EMSCRIPTEN__)
         /* Map the Cyrillic field's layout bbox -> canvas CSS px so Playwright clicks the real widget:
-         * layout -> framebuffer px (nt_ui_layout_to_screen) -> CSS px (/dpr). Both are Y-down. */
+         * layout -> framebuffer px (nt_ui_layout_rect_to_screen) -> CSS px (/dpr). Both are Y-down. */
         {
             const nt_ui_bbox_t fb = nt_ui_get_bbox(s_ctx, s_id_input_cyrillic);
             s_nt_field_visible = fb.found ? 1 : 0;
             if (fb.found) {
                 const float dpr = (g_nt_window.dpr > 0.0F) ? g_nt_window.dpr : 1.0F;
-                float tl[2];
-                float br[2];
-                nt_ui_layout_to_screen(s_ctx, (const float[2]){fb.x, fb.y}, tl);
-                nt_ui_layout_to_screen(s_ctx, (const float[2]){fb.x + fb.width, fb.y + fb.height}, br);
-                s_nt_field_css_x = (tl[0] + br[0]) * 0.5F / dpr;
-                s_nt_field_css_y = (tl[1] + br[1]) * 0.5F / dpr;
-                s_nt_field_css_w = (br[0] - tl[0]) / dpr;
-                s_nt_field_css_h = (br[1] - tl[1]) / dpr;
+                const nt_ui_viewport_t px = nt_ui_layout_rect_to_screen(s_ctx, fb.x, fb.y, fb.x + fb.width, fb.y + fb.height);
+                s_nt_field_css_x = ((float)px.x + ((float)px.w * 0.5F)) / dpr;
+                s_nt_field_css_y = ((float)px.y + ((float)px.h * 0.5F)) / dpr;
+                s_nt_field_css_w = (float)px.w / dpr;
+                s_nt_field_css_h = (float)px.h / dpr;
             }
             s_nt_ready = 1;
         }
@@ -1519,14 +1516,11 @@ static void frame(void) {
                 const float dpr = (g_nt_window.dpr > 0.0F) ? g_nt_window.dpr : 1.0F;
                 const float lx = rb.x + s_nt_rich_link_local[0];
                 const float ly = rb.y + s_nt_rich_link_local[1];
-                float tl[2];
-                float br[2];
-                nt_ui_layout_to_screen(s_ctx, (const float[2]){lx, ly}, tl);
-                nt_ui_layout_to_screen(s_ctx, (const float[2]){lx + s_nt_rich_link_local[2], ly + s_nt_rich_link_local[3]}, br);
-                s_nt_rich_link_css_x = (tl[0] + br[0]) * 0.5F / dpr;
-                s_nt_rich_link_css_y = (tl[1] + br[1]) * 0.5F / dpr;
-                s_nt_rich_link_css_w = (br[0] - tl[0]) / dpr;
-                s_nt_rich_link_css_h = (br[1] - tl[1]) / dpr;
+                const nt_ui_viewport_t px = nt_ui_layout_rect_to_screen(s_ctx, lx, ly, lx + s_nt_rich_link_local[2], ly + s_nt_rich_link_local[3]);
+                s_nt_rich_link_css_x = ((float)px.x + ((float)px.w * 0.5F)) / dpr;
+                s_nt_rich_link_css_y = ((float)px.y + ((float)px.h * 0.5F)) / dpr;
+                s_nt_rich_link_css_w = (float)px.w / dpr;
+                s_nt_rich_link_css_h = (float)px.h / dpr;
             }
         }
 #endif /* __EMSCRIPTEN__ */

@@ -729,7 +729,7 @@ static void draw_ui(void) {
         return;
     }
     float ui_vp[16];
-    nt_ui_make_screen_view_proj(s_ui_mapping.layout_w, s_ui_mapping.layout_h, ui_vp);
+    nt_ui_make_screen_view_proj(&s_ui_mapping, ui_vp);
     nt_shape_renderer_set_vp(ui_vp);
     nt_shape_renderer_set_width_units_pixels((uint32_t)s_ui_mapping.viewport.w, (uint32_t)s_ui_mapping.viewport.h);
     nt_shape_renderer_set_depth(false);

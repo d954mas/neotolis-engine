@@ -2148,35 +2148,6 @@ static void test_scroll_wheel_front_most_sibling_wins(void) {
 
 /* ================= Scrollbar floating clipTo (clip to the attached container viewport) ================= */
 
-/* Innermost still-open both-axes-false (floating clipTo marker) SCISSOR bbox active at cmd_index. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static bool floating_clip_at(int32_t cmd_index, Clay_BoundingBox *out_clip) {
-    Clay_BoundingBox stack[16];
-    bool marker[16];
-    int depth = 0;
-    for (int32_t i = 0; i < cmd_index; ++i) {
-        const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
-        if (c->commandType == CLAY_RENDER_COMMAND_TYPE_SCISSOR_START) {
-            if (depth < 16) {
-                stack[depth] = c->boundingBox;
-                marker[depth] = !c->renderData.clip.horizontal && !c->renderData.clip.vertical;
-                ++depth;
-            }
-        } else if (c->commandType == CLAY_RENDER_COMMAND_TYPE_SCISSOR_END && depth > 0) {
-            --depth;
-        }
-    }
-    for (int d = depth - 1; d >= 0; --d) {
-        if (marker[d]) {
-            if (out_clip != NULL) {
-                *out_clip = stack[d];
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
 /* The vertical bar's TRACK image carries the bar id; the THUMB is the other axis-thin image
  * (thumb_len tall, no id). Standalone container is 200x200 at the root origin. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -2190,9 +2161,7 @@ static void test_scrollbar_standalone_renders_inside_clip(void) {
     scrollbar_frame(&p, &style, 1000.0F);
 
     const Clay_RenderCommand *track = NULL;
-    int32_t track_idx = -1;
     const Clay_RenderCommand *thumb = NULL;
-    int32_t thumb_idx = -1;
     for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
         const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
         if (c->commandType != CLAY_RENDER_COMMAND_TYPE_IMAGE) {
@@ -2200,10 +2169,8 @@ static void test_scrollbar_standalone_renders_inside_clip(void) {
         }
         if (c->id == bar_id) {
             track = c;
-            track_idx = i;
         } else if (c->boundingBox.width > 0.0F && c->boundingBox.height > 0.0F) {
             thumb = c; /* the only other image is the thumb */
-            thumb_idx = i;
         }
     }
     TEST_ASSERT_NOT_NULL(track);
@@ -2215,16 +2182,16 @@ static void test_scrollbar_standalone_renders_inside_clip(void) {
     TEST_ASSERT_TRUE(ui_fx_float_near(track->boundingBox.height, 200.0F, 1.0F)); /* full container height */
     TEST_ASSERT_TRUE(thumb->boundingBox.width > 0.0F && thumb->boundingBox.height > 0.0F);
 
-    /* Both are enclosed by a floating-clip SCISSOR == the container viewport, but the viewport
-     * fully contains them (standalone over-clip guard: visible == full image, nothing trimmed). */
-    Clay_BoundingBox tclip = {0};
-    Clay_BoundingBox hclip = {0};
-    TEST_ASSERT_TRUE(floating_clip_at(track_idx, &tclip));
-    TEST_ASSERT_TRUE(floating_clip_at(thumb_idx, &hclip));
-    TEST_ASSERT_TRUE(track->boundingBox.y >= tclip.y - 0.5F);
-    TEST_ASSERT_TRUE(track->boundingBox.y + track->boundingBox.height <= tclip.y + tclip.height + 0.5F);
-    TEST_ASSERT_TRUE(thumb->boundingBox.y >= hclip.y - 0.5F);
-    TEST_ASSERT_TRUE(thumb->boundingBox.y + thumb->boundingBox.height <= hclip.y + hclip.height + 0.5F);
+    /* Both draw under the container viewport's clip entry, which fully contains them (standalone over-clip guard:
+     * visible == full image, nothing trimmed). */
+    const nt_ui_viewport_t tclip = s_fx.ctx->clips[s_fx.ctx->tree_baked[track->nt_layout_index].clip].px;
+    const nt_ui_viewport_t hclip = s_fx.ctx->clips[s_fx.ctx->tree_baked[thumb->nt_layout_index].clip].px;
+    TEST_ASSERT_TRUE(ui_fx_float_near((float)tclip.h, 200.0F, 1.0F));
+    TEST_ASSERT_TRUE(ui_fx_float_near((float)hclip.h, 200.0F, 1.0F));
+    TEST_ASSERT_TRUE(track->boundingBox.y >= (float)tclip.y - 0.5F);
+    TEST_ASSERT_TRUE(track->boundingBox.y + track->boundingBox.height <= (float)(tclip.y + tclip.h) + 0.5F);
+    TEST_ASSERT_TRUE(thumb->boundingBox.y >= (float)hclip.y - 0.5F);
+    TEST_ASSERT_TRUE(thumb->boundingBox.y + thumb->boundingBox.height <= (float)(hclip.y + hclip.h) + 0.5F);
 }
 
 /* Sample the walker scissor at the original track/thumb command positions. */
@@ -3416,7 +3383,7 @@ static void slide_frame(nt_pointer_t *p, float dt) {
  * latch time lets the next tick go to the list now under the cursor; a move past the drag slop drops that latch. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_wheel_latch_keeps_the_flick_on_its_scroll(void) {
-    nt_pointer_t p = ui_fx_pointer(100.0F, 60.0F, false, false, false);
+    nt_pointer_t p = ui_fx_pointer(100.0F, 50.0F, false, false, false); /* the inner list ends up at y -140..60 */
     slide_frame(&p, 1.0F / 60.0F);
     slide_frame(&p, 1.0F / 60.0F);
     for (int f = 0; f < 6; ++f) {

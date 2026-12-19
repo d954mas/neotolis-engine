@@ -3277,7 +3277,8 @@ static void frame(void) {
     s.fb_w = fb_w;
     mat4 proj;
     mat4 view;
-    nt_ui_make_screen_view_proj(fb_w, fb_h, (float *)proj);
+    const nt_ui_mapping_t mapping = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}};
+    nt_ui_make_screen_view_proj(&mapping, (float *)proj);
     glm_mat4_identity(view);
     nt_frame_uniforms_t uniforms = {0};
     memcpy(uniforms.view_proj, proj, 64);
@@ -3305,7 +3306,7 @@ static void frame(void) {
         pointer.wheel_dy = 0.0F;
     }
     if (can_render) {
-        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = {fb_w, fb_h, {0, 0, (int32_t)fb_w, (int32_t)fb_h}},
+        nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = mapping,
                                                  /* the layout is the framebuffer */ .dt = g_nt_app.dt,
                                                  .pointers = &pointer,
                                                  .pointer_count = 1,

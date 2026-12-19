@@ -5,7 +5,6 @@
 #include "devapi/nt_devapi_input_internal.h"
 #include "devapi/nt_devapi_internal.h"
 #include "input/nt_input_feed.h"
-#include "window/nt_window.h" /* g_nt_window.fb_height — the height basis for the input.* Y flip. */
 
 /* Veneer over the core inject API: range-check bot input -> bad_params, never assert. */
 
@@ -345,10 +344,6 @@ static bool parse_button_mask(const cJSON *bj, const char *message, uint8_t *out
     return true;
 }
 
-/* The ONE Y-up -> device flip for input.*. Basis is g_nt_window.fb_height (device space), distinct
-   from ui.*'s ctx LAYOUT height — different basis by design, not a bug. */
-static float flip_y_up_to_device(float y_up) { return (float)g_nt_window.fb_height - y_up; }
-
 #if NT_INPUT_MAX_GAMEPADS
 static const char *const k_gamepad_button_names[NT_GAMEPAD_BUTTON_COUNT] = {
     [NT_GAMEPAD_BTN_SOUTH] = "south",
@@ -512,7 +507,6 @@ static bool cmd_input_pointer(const cJSON *params, cJSON *result, nt_devapi_erro
             !nt_devapi_parse_f32_param(yj, err, "input.pointer: y must be a finite number for down/move", &y)) {
             return false;
         }
-        y = flip_y_up_to_device(y);
     }
     uint8_t type;
     if (!contact_type_from_name(cJSON_GetObjectItemCaseSensitive(params, "type"), &type)) {
@@ -542,7 +536,6 @@ static bool cmd_input_move(const cJSON *params, cJSON *result, nt_devapi_error *
     if (!nt_devapi_parse_f32_param(xj, err, "input.move: x must be a finite number", &x) || !nt_devapi_parse_f32_param(yj, err, "input.move: y must be a finite number", &y)) {
         return false;
     }
-    y = flip_y_up_to_device(y);
     if (!nt_devapi_input_sched_can_reserve(1U)) {
         return nt_devapi_fail(err, "input.move: inject schedule overflow");
     }
@@ -560,7 +553,6 @@ static bool cmd_input_click(const cJSON *params, cJSON *result, nt_devapi_error 
     if (!nt_devapi_parse_f32_param(xj, err, "input.click: x must be a finite number", &x) || !nt_devapi_parse_f32_param(yj, err, "input.click: y must be a finite number", &y)) {
         return false;
     }
-    y = flip_y_up_to_device(y);
     uint8_t buttons = 1U; /* default left */
     const cJSON *bj = cJSON_GetObjectItemCaseSensitive(params, "button");
     if (bj != NULL) {
@@ -587,7 +579,7 @@ static bool cmd_input_click(const cJSON *params, cJSON *result, nt_devapi_error 
 /* Without x/y the wheel applies at the mouse's apply-time position (no submit-time g_nt_input read). */
 static bool cmd_input_wheel(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
     /* dx/dy are notch deltas (content-scroll sign, see nt_pointer_t.wheel_dy), NOT spatial coords —
-       the Y-up flip applies only to the positioned (x,y) below, never to the wheel delta. */
+       the positioned (x,y) below is a device point. */
     float dx = 0.0F;
     float dy = 0.0F;
     const cJSON *dxj = cJSON_GetObjectItemCaseSensitive(params, "dx");
@@ -607,7 +599,6 @@ static bool cmd_input_wheel(const cJSON *params, cJSON *result, nt_devapi_error 
         if (!nt_devapi_parse_f32_param(xj, err, "input.wheel: x must be a finite number", &x) || !nt_devapi_parse_f32_param(yj, err, "input.wheel: y must be a finite number", &y)) {
             return false;
         }
-        y = flip_y_up_to_device(y); /* positioned scroll: Y-up in -> device Y-down for the MOVE entry. */
         if (!nt_devapi_input_sched_can_reserve(2U)) {
             return nt_devapi_fail(err, "input.wheel: inject schedule overflow");
         }
@@ -674,7 +665,7 @@ static bool cmd_input_gesture(const cJSON *params, cJSON *result, nt_devapi_erro
     /* down@0 carrying first point, a move per SUBSEQUENT point at its frame offset, up after the last. */
     const cJSON *first = cJSON_GetArrayItem(points, 0);
     float fx = (float)cJSON_GetArrayItem(first, 0)->valuedouble;
-    float fy = flip_y_up_to_device((float)cJSON_GetArrayItem(first, 1)->valuedouble); /* each point's Y is Y-up. */
+    float fy = (float)cJSON_GetArrayItem(first, 1)->valuedouble;
     nt_devapi_input_sched(contact_ev(NT_INPUT_EV_CONTACT_DOWN, id, fx, fy, type, 1U), 0);
     int idx = 0;
     cJSON_ArrayForEach(p, points) {
@@ -683,7 +674,7 @@ static bool cmd_input_gesture(const cJSON *params, cJSON *result, nt_devapi_erro
             continue; /* DOWN already applied point[0] @0 -- skip the redundant same-frame MOVE. */
         }
         float mx = (float)cJSON_GetArrayItem(p, 0)->valuedouble;
-        float my = flip_y_up_to_device((float)cJSON_GetArrayItem(p, 1)->valuedouble); /* Y-up point. */
+        float my = (float)cJSON_GetArrayItem(p, 1)->valuedouble;
         /* Compute the offset in int64 so the narrowing source is self-evidently within the
            already-validated [0, UINT16_MAX] span (idx <= npoints-1 => at <= last_offset). */
         uint16_t at = (uint16_t)((int64_t)idx * (int64_t)stride);
@@ -1032,38 +1023,37 @@ static const nt_devapi_command k_input_cmds[] = {
     },
     {
         .method = "input.pointer",
-        .summary =
-            "a touch/pen contact: action down/move/up on a given id (default touch; the mouse has its own commands); x/y are Y-up (origin bottom-left), framebuffer px — same convention as ui.*",
-        .params_shape = "{action:string, id:number, x?:number, y?:number, type?:string, buttons?:number}, origin:bottom-left, y_axis:up, space:framebuffer-px",
+        .summary = "a touch/pen contact: action down/move/up on a given id (default touch; the mouse has its own commands); x/y are device px, origin top-left, y down",
+        .params_shape = "{action:string, id:number, x?:number, y?:number, type?:string, buttons?:number}, origin:top-left, y_axis:down, space:device-px",
         .result_shape = "{queued:number}",
         .fn = cmd_input_pointer,
     },
     {
         .method = "input.move",
-        .summary = "sugar: pointer move on the mouse; x/y are Y-up (origin bottom-left), framebuffer px",
-        .params_shape = "{x:number, y:number}, origin:bottom-left, y_axis:up, space:framebuffer-px",
+        .summary = "sugar: pointer move on the mouse; x/y are device px, origin top-left, y down",
+        .params_shape = "{x:number, y:number}, origin:top-left, y_axis:down, space:device-px",
         .result_shape = "{queued:number}",
         .fn = cmd_input_move,
     },
     {
         .method = "input.click",
-        .summary = "sugar: mouse move with the button mask @0 + mask 0 @hold (2 entries; the mouse stays); hold default 1 frame, 0 = same-frame; x/y are Y-up (origin bottom-left), framebuffer px",
-        .params_shape = "{x:number, y:number, button?:number, hold?:number}, origin:bottom-left, y_axis:up, space:framebuffer-px",
+        .summary = "sugar: mouse move with the button mask @0 + mask 0 @hold (2 entries; the mouse stays); hold default 1 frame, 0 = same-frame; x/y are device px, origin top-left, y down",
+        .params_shape = "{x:number, y:number, button?:number, hold?:number}, origin:top-left, y_axis:down, space:device-px",
         .result_shape = "{queued:number}",
         .fn = cmd_input_click,
     },
     {
         .method = "input.wheel",
-        .summary = "scroll the mouse (notches); with x/y scrolls AT (x,y), else at its apply-time position (mouse not over the window -> no-op); x/y are Y-up (origin bottom-left), framebuffer px; "
+        .summary = "scroll the mouse (notches); with x/y scrolls AT (x,y), else at its apply-time position (mouse not over the window -> no-op); x/y are device px, origin top-left, y down; "
                    "dx/dy are notch deltas (not coords)",
-        .params_shape = "{dx?:number, dy?:number, x?:number, y?:number}, origin:bottom-left, y_axis:up, space:framebuffer-px",
+        .params_shape = "{dx?:number, dy?:number, x?:number, y?:number}, origin:top-left, y_axis:down, space:device-px",
         .result_shape = "{ok:bool}",
         .fn = cmd_input_wheel,
     },
     {
         .method = "input.gesture",
-        .summary = "sugar: down@0 + a move per point (frame_stride apart) + up; NO interpolation; each point's x/y is Y-up (origin bottom-left), framebuffer px",
-        .params_shape = "{id:number, type?:string, points:[[x,y]], frame_stride?:number}, origin:bottom-left, y_axis:up, space:framebuffer-px",
+        .summary = "sugar: down@0 + a move per point (frame_stride apart) + up; NO interpolation; each point's x/y is device px, origin top-left, y down",
+        .params_shape = "{id:number, type?:string, points:[[x,y]], frame_stride?:number}, origin:top-left, y_axis:down, space:device-px",
         .result_shape = "{queued:number}",
         .fn = cmd_input_gesture,
     },

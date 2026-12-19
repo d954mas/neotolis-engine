@@ -270,7 +270,8 @@ void nt_gfx_backend_bind_texture_unit(uint32_t texture_backend, uint32_t sampler
 
 void nt_gfx_backend_bind_pipeline(uint32_t backend_handle);
 
-/* Scissor and viewport (see nt_gfx.h for convention). The scissor test stays on: begin_pass sets
+/* Scissor and viewport in GL bottom-left pixels: nt_gfx.c flips the public top-left rect (nt_gfx.h)
+ * once before recording. The scissor test stays on: begin_pass sets
  * the box and the viewport to the whole target, and a resolve runs with the whole box. The scissor
  * dedup is front-end (nt_gfx.c mirrors it); the viewport and clear-value dedup is the backend GL cache.
  */

@@ -95,10 +95,13 @@ static void test_hittest_axis_aligned_baseline(void) {
 
     begin_probe_frame();
     const uint32_t id = nt_ui_id("htbtn");
-    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + (BBOX_W * 0.5F), BBOX_Y + (BBOX_H * 0.5F)));
-    TEST_ASSERT_FALSE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X - 5.0F, BBOX_Y - 5.0F));
-    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + 1.0F, BBOX_Y + 1.0F));
-    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + BBOX_W - 1.0F, BBOX_Y + BBOX_H - 1.0F));
+    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + (BBOX_W * 0.5F), BBOX_Y + (BBOX_H * 0.5F), NULL));
+    TEST_ASSERT_FALSE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X - 5.0F, BBOX_Y - 5.0F, NULL));
+    /* Half-open, as pixels: the left and top edges are inside, the right and bottom edges outside. */
+    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X, BBOX_Y, NULL));
+    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + BBOX_W - 1.0F, BBOX_Y + BBOX_H - 1.0F, NULL));
+    TEST_ASSERT_FALSE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + BBOX_W, BBOX_Y + (BBOX_H * 0.5F), NULL));
+    TEST_ASSERT_FALSE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + (BBOX_W * 0.5F), BBOX_Y + BBOX_H, NULL));
     end_probe_frame();
 }
 
@@ -117,20 +120,20 @@ static void test_hittest_rotated_asymmetric_probes(void) {
     float pax;
     float pay;
     forward_xform(cx, cy, cx, cy, SCALE_X, SCALE_Y, ROT_RAD, OFFSET_X, OFFSET_Y, &pax, &pay);
-    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, pax, pay), "(a) transformed center must be inside");
+    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, pax, pay, NULL), "(a) transformed center must be inside");
 
     float pbx;
     float pby;
     forward_xform(BBOX_X + 4.0F, BBOX_Y + 4.0F, cx, cy, SCALE_X, SCALE_Y, ROT_RAD, OFFSET_X, OFFSET_Y, &pbx, &pby);
-    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, pbx, pby), "(b) just-inside corner must be inside");
+    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, pbx, pby, NULL), "(b) just-inside corner must be inside");
 
     float pcx;
     float pcy;
     forward_xform(BBOX_X - 8.0F, BBOX_Y - 8.0F, cx, cy, SCALE_X, SCALE_Y, ROT_RAD, OFFSET_X, OFFSET_Y, &pcx, &pcy);
-    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, pcx, pcy), "(c) just-outside corner must be outside");
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, pcx, pcy, NULL), "(c) just-outside corner must be outside");
 
     /* Inside axis-aligned bbox but outside rotated -> proves inverse-affine ran. */
-    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X, BBOX_Y), "(d) inside-AABB / outside-rotated must be outside");
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X, BBOX_Y, NULL), "(d) inside-AABB / outside-rotated must be outside");
 
     end_probe_frame();
 }
@@ -143,8 +146,8 @@ static void test_hittest_no_render_y_flip(void) {
     begin_probe_frame();
     const uint32_t id = nt_ui_id("htbtn");
     const float midx = BBOX_X + (BBOX_W * 0.5F);
-    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, midx, BBOX_Y + BBOX_H + 20.0F), "down-shift: below original bottom must be inside");
-    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, midx, BBOX_Y - 20.0F), "down-shift: above original top must be outside");
+    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, midx, BBOX_Y + BBOX_H + 20.0F, NULL), "down-shift: below original bottom must be inside");
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, midx, BBOX_Y - 20.0F, NULL), "down-shift: above original top must be outside");
     end_probe_frame();
 }
 
@@ -157,18 +160,18 @@ static void test_hittest_padded_asymmetric(void) {
     const uint32_t id = nt_ui_id("htbtn");
     const float right_outside_x = BBOX_X + BBOX_W + 12.0F;
     const float center_y = BBOX_Y + (BBOX_H * 0.5F);
-    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, right_outside_x, center_y), "12 px right must be outside unpadded");
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, right_outside_x, center_y, NULL), "12 px right must be outside unpadded");
     const int16_t pad_right[4] = {0, 16, 0, 0};
-    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit_padded(s_fx.ctx, id, right_outside_x, center_y, pad_right), "12 px right must be inside with right padding 16");
+    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, right_outside_x, center_y, pad_right), "12 px right must be inside with right padding 16");
     const float left_outside_x = BBOX_X - 12.0F;
-    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit_padded(s_fx.ctx, id, left_outside_x, center_y, pad_right), "12 px left must stay outside (left pad=0)");
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, left_outside_x, center_y, pad_right), "12 px left must stay outside (left pad=0)");
     const int16_t pad_left[4] = {16, 0, 0, 0};
-    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit_padded(s_fx.ctx, id, left_outside_x, center_y, pad_left), "12 px left must be inside with left padding 16");
+    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, left_outside_x, center_y, pad_left), "12 px left must be inside with left padding 16");
     const float center_x = BBOX_X + (BBOX_W * 0.5F);
     const int16_t pad_top[4] = {0, 0, 8, 0};
-    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit_padded(s_fx.ctx, id, center_x, BBOX_Y - 4.0F, pad_top), "4 px above must be inside with top padding 8");
-    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit_padded(s_fx.ctx, id, center_x, BBOX_Y + BBOX_H + 4.0F, pad_top), "4 px below must stay outside");
-    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit_padded(s_fx.ctx, id, right_outside_x, center_y, NULL), "NULL pad must behave like unpadded");
+    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, center_x, BBOX_Y - 4.0F, pad_top), "4 px above must be inside with top padding 8");
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, center_x, BBOX_Y + BBOX_H + 4.0F, pad_top), "4 px below must stay outside");
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, right_outside_x, center_y, NULL), "NULL pad must behave like unpadded");
     end_probe_frame();
 }
 
@@ -191,9 +194,9 @@ static void test_hittest_padded_with_rotation(void) {
     const float world_x = cx + (cr * dx) - (sr * dy);
     const float world_y = cy + (sr * dx) + (cr * dy);
 
-    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, world_x, world_y), "rotated: 12 px past right must be outside unpadded");
+    TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, world_x, world_y, NULL), "rotated: 12 px past right must be outside unpadded");
     const int16_t pad_right[4] = {0, 16, 0, 0};
-    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit_padded(s_fx.ctx, id, world_x, world_y, pad_right), "rotated: 12 px past right must be inside with padding 16");
+    TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, world_x, world_y, pad_right), "rotated: 12 px past right must be inside with padding 16");
     end_probe_frame();
 }
 
@@ -226,8 +229,8 @@ static void test_hittest_padded_combinatorial_worst_case(void) {
         float world_x;
         float world_y;
         forward_xform(layout_x, layout_y, cx, cy, COMBO_SCALE_X, COMBO_SCALE_Y, COMBO_ROT_RAD, COMBO_OFFSET_X, COMBO_OFFSET_Y, &world_x, &world_y);
-        TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, world_x, world_y), "(A) combinatorial: inside padded only -> outside unpadded");
-        TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit_padded(s_fx.ctx, id, world_x, world_y, pad_combo), "(A) combinatorial: inside padded only -> inside padded");
+        TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, world_x, world_y, NULL), "(A) combinatorial: inside padded only -> outside unpadded");
+        TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, world_x, world_y, pad_combo), "(A) combinatorial: inside padded only -> inside padded");
     }
     {
         const float layout_x = 100.0F;
@@ -237,8 +240,8 @@ static void test_hittest_padded_combinatorial_worst_case(void) {
         float world_x;
         float world_y;
         forward_xform(layout_x, layout_y, cx, cy, COMBO_SCALE_X, COMBO_SCALE_Y, COMBO_ROT_RAD, COMBO_OFFSET_X, COMBO_OFFSET_Y, &world_x, &world_y);
-        TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, world_x, world_y), "(B) combinatorial: outside both -> outside unpadded");
-        TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit_padded(s_fx.ctx, id, world_x, world_y, pad_combo), "(B) combinatorial: outside both -> outside padded");
+        TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, world_x, world_y, NULL), "(B) combinatorial: outside both -> outside unpadded");
+        TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, world_x, world_y, pad_combo), "(B) combinatorial: outside both -> outside padded");
     }
     end_probe_frame();
 }
@@ -252,9 +255,9 @@ static void test_hittest_padded_zero_equals_unpadded(void) {
     const float cx = BBOX_X + (BBOX_W * 0.5F);
     const float cy = BBOX_Y + (BBOX_H * 0.5F);
     const int16_t zero_pad[4] = {0, 0, 0, 0};
-    TEST_ASSERT_TRUE(nt_ui_test_hit_padded(s_fx.ctx, id, cx, cy, zero_pad) == nt_ui_test_hit(s_fx.ctx, id, cx, cy));
-    TEST_ASSERT_TRUE(nt_ui_test_hit_padded(s_fx.ctx, id, BBOX_X - 5.0F, BBOX_Y - 5.0F, zero_pad) == nt_ui_test_hit(s_fx.ctx, id, BBOX_X - 5.0F, BBOX_Y - 5.0F));
-    TEST_ASSERT_TRUE(nt_ui_test_hit_padded(s_fx.ctx, id, BBOX_X + 1.0F, BBOX_Y + 1.0F, zero_pad) == nt_ui_test_hit(s_fx.ctx, id, BBOX_X + 1.0F, BBOX_Y + 1.0F));
+    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, cx, cy, zero_pad) == nt_ui_test_hit(s_fx.ctx, id, cx, cy, NULL));
+    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X - 5.0F, BBOX_Y - 5.0F, zero_pad) == nt_ui_test_hit(s_fx.ctx, id, BBOX_X - 5.0F, BBOX_Y - 5.0F, NULL));
+    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + 1.0F, BBOX_Y + 1.0F, zero_pad) == nt_ui_test_hit(s_fx.ctx, id, BBOX_X + 1.0F, BBOX_Y + 1.0F, NULL));
     end_probe_frame();
 }
 
@@ -285,8 +288,8 @@ static void test_hittest_survives_layout_idx_shift_between_frames(void) {
         float pax;
         float pay;
         forward_xform(cx, cy, cx, cy, 1.0F, 1.0F, ROT_RAD, 0.0F, 0.0F, &pax, &pay);
-        TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, pax, pay), "rotated center must HIT after layout idx shift (hit_baked is slot-indexed)");
-        TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X, BBOX_Y), "axis-aligned corner under rotation must MISS (proves the rotation actually fired, not stale identity)");
+        TEST_ASSERT_TRUE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, pax, pay, NULL), "rotated center must HIT after layout idx shift (hit_baked is slot-indexed)");
+        TEST_ASSERT_FALSE_MESSAGE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X, BBOX_Y, NULL), "axis-aligned corner under rotation must MISS (proves the rotation actually fired, not stale identity)");
     }
     nt_ui_end(s_fx.ctx);
 }

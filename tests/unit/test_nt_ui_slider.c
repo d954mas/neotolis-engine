@@ -592,40 +592,6 @@ static const Clay_RenderCommand *find_thumb_image(int32_t *out_index) {
     return NULL;
 }
 
-/* Walk the frozen commands up to thumb_index, tracking the innermost active both-axes-false
- * (floating-clipTo) SCISSOR bbox. Returns true + the clip rect if the thumb is enclosed by one. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static bool active_floating_clip_at(int32_t thumb_index, Clay_BoundingBox *out_clip) {
-    Clay_BoundingBox stack[16];
-    bool is_floating_marker[16];
-    int depth = 0;
-    bool found = false;
-    for (int32_t i = 0; i < thumb_index; ++i) {
-        const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
-        if (c->commandType == CLAY_RENDER_COMMAND_TYPE_SCISSOR_START) {
-            const bool both_false = !c->renderData.clip.horizontal && !c->renderData.clip.vertical;
-            if (depth < 16) {
-                stack[depth] = c->boundingBox;
-                is_floating_marker[depth] = both_false;
-                ++depth;
-            }
-        } else if (c->commandType == CLAY_RENDER_COMMAND_TYPE_SCISSOR_END && depth > 0) {
-            --depth;
-        }
-    }
-    /* Innermost floating-clip marker still open at the thumb. */
-    for (int d = depth - 1; d >= 0; --d) {
-        if (is_floating_marker[d]) {
-            if (out_clip != NULL) {
-                *out_clip = stack[d];
-            }
-            found = true;
-            break;
-        }
-    }
-    return found;
-}
-
 // #region slider inside a scroll: the press is pending until the slop decides
 /* Slider at the TOP of the scroll content: track at (SCROLL_X..+SL_W, SCROLL_Y..+SL_H). */
 static void slider_top_in_scroll_frame(const nt_pointer_t *p, float *value) {
@@ -766,19 +732,15 @@ static void test_thumb_clipped_in_scroll(void) {
     slider_in_scroll_frame(&idle, &value, &scroll_style);
     slider_in_scroll_frame(&idle, &value, &scroll_style);
 
-    int32_t thumb_index = -1;
-    const Clay_RenderCommand *thumb = find_thumb_image(&thumb_index);
+    const Clay_RenderCommand *thumb = find_thumb_image(NULL);
     TEST_ASSERT_NOT_NULL(thumb);
 
-    /* The thumb must be enclosed by a floating-clipTo SCISSOR (the clipTo=ATTACHED_PARENT marker). */
-    Clay_BoundingBox clip = {0};
-    const bool clipped = active_floating_clip_at(thumb_index, &clip);
-    TEST_ASSERT_TRUE(clipped); /* FAILS if clipTo reverts to CLAY_CLIP_TO_NONE (no scissor emitted) */
-
-    /* The clip rect is the scroll viewport (200x200 at the scroll container origin). */
-    TEST_ASSERT_TRUE(ui_fx_float_near(clip.height, SCROLL_DIM, 1.0F));
-    const float clip_top = clip.y;
-    const float clip_bottom = clip.y + clip.height;
+    /* The thumb draws under the scroll viewport's clip entry (clipTo = ATTACHED_PARENT); under CLAY_CLIP_TO_NONE it
+     * would take entry 0, the whole 600 px viewport. */
+    const nt_ui_viewport_t clip = s_fx.ctx->clips[s_fx.ctx->tree_baked[thumb->nt_layout_index].clip].px;
+    TEST_ASSERT_TRUE(ui_fx_float_near((float)clip.h, SCROLL_DIM, 1.0F));
+    const float clip_top = (float)clip.y;
+    const float clip_bottom = (float)(clip.y + clip.h);
 
     /* The thumb actually pokes past the viewport bottom -> the clip is doing real work (the leak
      * the fix prevents). The visible thumb is the IMAGE bbox intersected with this clip rect. */

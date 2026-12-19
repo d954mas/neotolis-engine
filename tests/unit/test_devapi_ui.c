@@ -15,7 +15,7 @@
 #include "devapi/nt_devapi_input_internal.h" /* NT_DEVAPI_INPUT_SCHED_MAX — the ui drag cap derives from it */
 #include "devapi/nt_devapi_internal.h"
 #include "devapi/nt_devapi_net.h"      /* nt_devapi_update — drives the shared inject schedule on a sim-advance */
-#include "input/nt_input.h"            /* g_nt_input + the mouse id, for the Y-up flip read-back */
+#include "input/nt_input.h"            /* g_nt_input + the mouse id, for the injected pointer read-back */
 #include "memory/nt_mem_scratch.h"     /* CLAY per-element data backing; reset between frames */
 #include "test_helpers/nt_assert_trap.h" /* NT_TEST_EXPECT_ASSERT: the pre-init register death-test */
 #include "test_helpers/ui_test_arena.h"
@@ -30,7 +30,7 @@
 
 #if NT_UI_DEBUG_TOOLS
 
-/* A known asymmetric widget rect so axis-swap / Y-flip bugs surface. Clay (top-left, Y-down):
+/* A known asymmetric widget rect so axis-swap bugs surface. Clay (top-left, Y-down):
    "widget" sits at (150,80) sized 200x60 inside an 800x600 layout. Floating-attached to the root so
    the layout solve places it at exactly (BBOX_X,BBOX_Y) with no padding/gap interference. */
 #define LAYOUT_W 800.0F
@@ -40,12 +40,7 @@
 #define BBOX_W 200.0F
 #define BBOX_H 60.0F
 
-/* Y-up (origin bottom-left) bottom edge of the rect: layout_h - clay_y - clay_h. This is what the
-   probe bounds report AND what a bot feeds straight back into ui.click({x,y}). */
-#define YUP_Y (LAYOUT_H - BBOX_Y - BBOX_H)
-
-/* The string-id / device path lands the pointer at the bbox CENTER in Clay/device space (Y-down).
-   The {x,y} Y-up path must resolve to this SAME device Y after its one documented flip. */
+/* The string-id path lands the pointer at the bbox CENTER in device px (the hud ctx maps layout 1:1). */
 #define DEVICE_CENTER_Y (BBOX_Y + (BBOX_H * 0.5F))
 #define DEVICE_CENTER_X (BBOX_X + (BBOX_W * 0.5F))
 
@@ -57,9 +52,8 @@
 alignas(NT_UI_ARENA_ALIGN) static uint8_t s_arena[NT_UI_TEST_ARENA_SIZE];
 static ui_walker_fixture_t s_fx;
 
-/* A second, SCALED ctx (letterbox-like: offset + 2x scale) registered as "hud_scaled". Proves
-   ui.click on a non-identity ctx viewport lands: resolve_target maps the LAYOUT coord through the ctx
-   viewport (nt_ui_layout_to_screen) so the injected pointer is a real DEVICE coord. layout 800x600 ->
+/* A second, SCALED ctx (letterbox-like: offset + 2x scale) registered as "hud_scaled": the probe reports
+   device px through the ctx viewport, so ui.click(id) injects a real DEVICE coord. layout 800x600 ->
    device content rect {SCALED_VP_X, SCALED_VP_Y, 800*SCALE, 600*SCALE}. */
 #define SCALED_VP_X 100.0F
 #define SCALED_VP_Y 50.0F
@@ -71,8 +65,7 @@ static ui_walker_fixture_t s_fx;
 alignas(NT_UI_ARENA_ALIGN) static uint8_t s_scaled_arena[NT_UI_TEST_ARENA_SIZE];
 static nt_ui_context_t *s_scaled_ctx;
 
-/* A third ctx that is NEVER nt_ui_begin'd: mapping.layout_w stays 0, so the converters would trap. resolve_ctx
-   must reject it with bad_params BEFORE any coord conversion (the wire-input-crash regression). */
+/* A third ctx that is NEVER nt_ui_begin'd: its probe is empty, so every id is unknown (no wire input traps). */
 alignas(NT_UI_ARENA_ALIGN) static uint8_t s_neverbegun_arena[NT_UI_TEST_ARENA_SIZE];
 static nt_ui_context_t *s_neverbegun_ctx;
 static nt_devapi_ui_context s_ctxs[3];
@@ -151,8 +144,7 @@ void setUp(void) {
     s_scaled_ctx = nt_ui_create_context(s_scaled_arena, sizeof s_scaled_arena, &scaled_desc);
     TEST_ASSERT_NOT_NULL(s_scaled_ctx);
 
-    /* Third ctx registered but DELIBERATELY never nt_ui_begin'd (mapping.layout_w == 0): the wire-input-crash
-       regression target. resolve_ctx must reject it before any converter runs. */
+    /* Third ctx registered but DELIBERATELY never nt_ui_begin'd: nothing to read or press yet. */
     s_neverbegun_ctx = nt_ui_create_context(s_neverbegun_arena, sizeof s_neverbegun_arena, &scaled_desc);
     TEST_ASSERT_NOT_NULL(s_neverbegun_ctx);
     s_ctxs[0] = (nt_devapi_ui_context){.name = "hud", .ctx = s_fx.ctx};
@@ -244,7 +236,7 @@ static void test_duplicate_context_name_traps(void) {
     NT_TEST_EXPECT_ASSERT(nt_devapi_ui_set_contexts(dup, NT_COUNTOF(dup)));
 }
 
-/* ---- ui.tree: metadata + Y-up bounds ---- */
+/* ---- ui.tree: metadata + device bounds ---- */
 
 /* Find the {x,y,w,h} bounds object of node `id_string` in a ui.tree nodes array; NULL if absent. */
 static cJSON *find_node_bounds(cJSON *nodes, const char *id_string) {
@@ -259,20 +251,18 @@ static cJSON *find_node_bounds(cJSON *nodes, const char *id_string) {
     return NULL;
 }
 
-/* ui.tree emits the DECLARED Y-up contract metadata + the known node at its Y-up bounds. */
+/* ui.tree emits the declared contract metadata + the known node at its device bounds. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_tree_meta_and_yup_bounds(void) {
+static void test_tree_meta_and_device_bounds(void) {
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"ui.tree\",\"params\":{}}"));
     cJSON *result = ok_result(root);
 
-    /* The contract block: Y-up, origin bottom-left, layout dims, dpr, 2D projection. */
-    TEST_ASSERT_EQUAL_STRING("ui", cJSON_GetObjectItemCaseSensitive(result, "space")->valuestring);
-    TEST_ASSERT_EQUAL_STRING("bottom-left", cJSON_GetObjectItemCaseSensitive(result, "origin")->valuestring);
-    TEST_ASSERT_EQUAL_STRING("up", cJSON_GetObjectItemCaseSensitive(result, "y_axis")->valuestring);
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(result, "width")->valuedouble, LAYOUT_W));
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(result, "height")->valuedouble, LAYOUT_H));
+    TEST_ASSERT_EQUAL_STRING("device", cJSON_GetObjectItemCaseSensitive(result, "space")->valuestring);
+    TEST_ASSERT_EQUAL_STRING("top-left", cJSON_GetObjectItemCaseSensitive(result, "origin")->valuestring);
+    TEST_ASSERT_EQUAL_STRING("down", cJSON_GetObjectItemCaseSensitive(result, "y_axis")->valuestring);
     TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(result, "dpr")->valuedouble, 1.0F));
     TEST_ASSERT_EQUAL_STRING("2d", cJSON_GetObjectItemCaseSensitive(result, "projection")->valuestring);
+    TEST_ASSERT_NULL(cJSON_GetObjectItemCaseSensitive(result, "viewport"));
 
     /* Truncation flag forwarded from the probe: the small known tree fits, so it must be false. */
     cJSON *trunc = cJSON_GetObjectItemCaseSensitive(result, "truncated");
@@ -283,9 +273,8 @@ static void test_tree_meta_and_yup_bounds(void) {
     TEST_ASSERT_TRUE(cJSON_IsArray(nodes));
     cJSON *b = find_node_bounds(nodes, "widget");
     TEST_ASSERT_NOT_NULL(b);
-    /* Y-up: x passes through, y = layout_h - clay_y - h, w/h unchanged. */
     TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(b, "x")->valuedouble, BBOX_X));
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(b, "y")->valuedouble, YUP_Y));
+    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(b, "y")->valuedouble, BBOX_Y));
     TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(b, "w")->valuedouble, BBOX_W));
     TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(b, "h")->valuedouble, BBOX_H));
     cJSON_Delete(root);
@@ -362,8 +351,7 @@ static void test_click_half_clipped_id_lands_inside_the_clip(void) {
     TEST_ASSERT_TRUE(near_eq(slot->y, BBOX_Y + 85.0F)); /* the row's center would be y 100, the clip's edge */
 }
 
-/* String-id click resolves to the bbox CENTER in device (Y-down) space — the reference the {x,y}
-   Y-up flip must match. Read it back from the injected pointer slot after an advance. */
+/* String-id click resolves to the bbox CENTER in device px. Read it back from the injected pointer slot after an advance. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_click_string_id_lands_at_device_center(void) {
     cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"widget\"}}")));
@@ -388,25 +376,19 @@ static void test_move_lands_at_device_center_without_button(void) {
     TEST_ASSERT_FALSE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
 }
 
-/* ---- ui.click {x,y} Y-up flip — THE original-bug regression ---- */
+/* ---- ui.click {x,y}: device px pass through ---- */
 
-/* Feed the node's Y-up bounds CENTER straight into ui.click({x,y}); after the one documented
-   Y-up->device flip it must land at the SAME device point as the string-id path (read==write). */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_click_xy_yup_flip_matches_string_id(void) {
-    /* Y-up center of the known rect: x = bbox center, y = (layout_h - clay_y - h) + h/2. */
-    const float yup_cx = DEVICE_CENTER_X;
-    const float yup_cy = YUP_Y + (BBOX_H * 0.5F);
+/* Feed the node's bounds CENTER straight into ui.click({x,y}): it lands at the SAME device point as the
+   string-id path (read==write). */
+static void test_click_xy_matches_string_id(void) {
     char req[160];
-    (void)snprintf(req, sizeof req, "{\"method\":\"ui.click\",\"params\":{\"id\":{\"x\":%.1f,\"y\":%.1f}}}", (double)yup_cx, (double)yup_cy);
+    (void)snprintf(req, sizeof req, "{\"method\":\"ui.click\",\"params\":{\"id\":{\"x\":%.1f,\"y\":%.1f}}}", (double)DEVICE_CENTER_X, (double)DEVICE_CENTER_Y);
     cJSON_Delete(parse_ok(nt_devapi_submit(req)));
     advance();
     nt_pointer_t *slot = inject_slot();
     TEST_ASSERT_NOT_NULL(slot);
-    /* device_y == layout_h - y_up == the string-id bbox-center device Y. */
     TEST_ASSERT_TRUE(near_eq(slot->x, DEVICE_CENTER_X));
     TEST_ASSERT_TRUE(near_eq(slot->y, DEVICE_CENTER_Y));
-    TEST_ASSERT_TRUE(near_eq(slot->y, LAYOUT_H - yup_cy));
     TEST_ASSERT_TRUE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
 }
 
@@ -419,81 +401,73 @@ static void test_click_xy_yup_flip_matches_string_id(void) {
 static void test_transformed_click_id_targets_projected_center(void) {
     declare_xform_tree();
 
-    /* (1) read side: the ui.tree bounds center for xwidget (Y-up layout px), then the documented
-       Y-up->device map (identity hud viewport => device == flipped layout). */
+    /* (1) read side: the ui.tree bounds center for xwidget (device px). */
     cJSON *troot = parse_ok(nt_devapi_submit("{\"method\":\"ui.tree\",\"params\":{}}"));
     cJSON *b = find_node_bounds(cJSON_GetObjectItemCaseSensitive(ok_result(troot), "nodes"), "xwidget");
     TEST_ASSERT_NOT_NULL(b);
-    const float yup_cx = (float)cJSON_GetObjectItemCaseSensitive(b, "x")->valuedouble + ((float)cJSON_GetObjectItemCaseSensitive(b, "w")->valuedouble * 0.5F);
-    const float yup_cy = (float)cJSON_GetObjectItemCaseSensitive(b, "y")->valuedouble + ((float)cJSON_GetObjectItemCaseSensitive(b, "h")->valuedouble * 0.5F);
+    const float expect_dev_x = (float)cJSON_GetObjectItemCaseSensitive(b, "x")->valuedouble + ((float)cJSON_GetObjectItemCaseSensitive(b, "w")->valuedouble * 0.5F);
+    const float expect_dev_y = (float)cJSON_GetObjectItemCaseSensitive(b, "y")->valuedouble + ((float)cJSON_GetObjectItemCaseSensitive(b, "h")->valuedouble * 0.5F);
     cJSON_Delete(troot);
-    const float expect_dev_x = yup_cx;            /* identity viewport: device x == layout x */
-    const float expect_dev_y = LAYOUT_H - yup_cy; /* Y-up -> Y-down flip, identity viewport */
     /* The projected center MUST differ from the untransformed Clay center (else the test is vacuous). */
     TEST_ASSERT_TRUE(near_eq(expect_dev_x, DEVICE_CENTER_X + XFORM_OX));
     TEST_ASSERT_TRUE(near_eq(expect_dev_y, DEVICE_CENTER_Y + XFORM_OY));
 
-    /* (2) id-write side: ui.click(xwidget) injects exactly that projected device center. */
+    /* (2) id-write side: ui.click(xwidget) injects exactly that projected device center, which hits it. */
     cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"xwidget\"}}")));
     advance();
     nt_pointer_t *slot = inject_slot();
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(near_eq(slot->x, expect_dev_x));
     TEST_ASSERT_TRUE(near_eq(slot->y, expect_dev_y));
+    TEST_ASSERT_TRUE(nt_ui_probe_hits(s_fx.ctx, nt_ui_id("xwidget"), slot->x, slot->y));
+}
 
-    /* Round-trip: the injected device point, device->layout, hits the widget through its transform-aware
-       hit-test (re-declare the transform this frame so tree_baked carries it for the hit). */
+/* A diamond (a square turned 45 degrees about (300, 300)) under a clip that leaves its top-left corner: the
+   pixels shown are a triangle, and the center of their AABB lies outside the diamond. */
+static void declare_clipped_diamond_tree(void) {
     nt_ui_transform_t t = nt_ui_transform_defaults();
-    t.offset_x = XFORM_OX;
-    t.offset_y = XFORM_OY;
+    t.rotation_z = 0.78539816F;
     nt_arena_reset(&g_nt_mem_scratch);
     nt_pointer_t mouse = {0};
     mouse.x = -100.0F;
     mouse.y = -100.0F;
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(LAYOUT_W, LAYOUT_H, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("xwidget"),
-          .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}},
-          .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}},
-          .userData = (void *)NT_UI_DATA_XFORM(0U, &t, 1.0F)}) {}
-    const float device_pt[2] = {slot->x, slot->y};
-    float layout_pt[2];
-    nt_ui_screen_to_layout(s_fx.ctx, device_pt, layout_pt);
-    bool hit = nt_ui_test_hit(s_fx.ctx, nt_ui_id("xwidget"), layout_pt[0], layout_pt[1]);
+    CLAY({.floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 159.0F, .y = 159.0F}},
+          .layout = {.sizing = {CLAY_SIZING_FIXED(101), CLAY_SIZING_FIXED(101)}},
+          .clip = {.horizontal = true, .vertical = true}}) {
+        CLAY({.id = CLAY_ID("diamond"),
+              .floating = {.attachTo = CLAY_ATTACH_TO_PARENT, .offset = {.x = 41.0F, .y = 41.0F}, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT},
+              .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}},
+              .userData = (void *)NT_UI_DATA_XFORM(0U, &t, 1.0F)}) {}
+    }
     nt_ui_end(s_fx.ctx);
-    TEST_ASSERT_TRUE(hit);
 }
 
-/* ---- SCALED ctx: ui.click lands through the ctx viewport (the scaled regression) ---- */
+/* ui.click(id) presses only where the element takes the pointer: a miss at the center of its shown pixels is bad_params. */
+static void test_click_id_whose_shown_center_misses_bad_params(void) {
+    declare_clipped_diamond_tree();
+    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"ui.element\",\"params\":{\"id\":\"diamond\"}}"));
+    TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(ok_result(root), "node"), "visible")));
+    cJSON_Delete(root);
+    assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"diamond\"}}"));
+}
 
-/* ui.tree on the scaled ctx exposes the device viewport rect: offset + logical*scale. */
+/* ---- SCALED ctx: the probe and ui.click speak device px through the ctx viewport ---- */
+
+/* ui.tree on the scaled ctx reports device bounds: viewport offset + layout * scale. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_scaled_tree_exposes_viewport(void) {
+static void test_scaled_tree_reports_device_bounds(void) {
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"ui.tree\",\"params\":{\"ctx\":\"hud_scaled\"}}"));
-    cJSON *vp = cJSON_GetObjectItemCaseSensitive(ok_result(root), "viewport");
-    TEST_ASSERT_NOT_NULL(vp);
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(vp, "x")->valuedouble, SCALED_VP_X));
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(vp, "y")->valuedouble, SCALED_VP_Y));
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(vp, "w")->valuedouble, LAYOUT_W * SCALED_SCALE));
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(vp, "h")->valuedouble, LAYOUT_H * SCALED_SCALE));
+    cJSON *b = find_node_bounds(cJSON_GetObjectItemCaseSensitive(ok_result(root), "nodes"), "widget");
+    TEST_ASSERT_NOT_NULL(b);
+    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(b, "x")->valuedouble, SCALED_VP_X + (BBOX_X * SCALED_SCALE)));
+    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(b, "y")->valuedouble, SCALED_VP_Y + (BBOX_Y * SCALED_SCALE)));
+    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(b, "w")->valuedouble, BBOX_W * SCALED_SCALE));
+    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(b, "h")->valuedouble, BBOX_H * SCALED_SCALE));
     cJSON_Delete(root);
 }
 
-/* The unscaled hud's viewport is the identity {0,0,layout_w,layout_h} (device==layout). */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_unscaled_viewport_is_identity(void) {
-    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"ui.tree\",\"params\":{}}"));
-    cJSON *vp = cJSON_GetObjectItemCaseSensitive(ok_result(root), "viewport");
-    TEST_ASSERT_NOT_NULL(vp);
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(vp, "x")->valuedouble, 0.0F));
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(vp, "y")->valuedouble, 0.0F));
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(vp, "w")->valuedouble, LAYOUT_W));
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(vp, "h")->valuedouble, LAYOUT_H));
-    cJSON_Delete(root);
-}
-
-/* String-id ui.click on the scaled ctx injects the bbox center mapped LAYOUT->DEVICE through the
-   viewport — NOT the raw layout center (that is the scaled bug this proves fixed). */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+/* String-id ui.click on the scaled ctx injects the bbox center in DEVICE px, which hits the widget. */
 static void test_scaled_click_string_id_lands_at_device_center(void) {
     cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"widget\",\"ctx\":\"hud_scaled\"}}")));
     advance();
@@ -501,70 +475,37 @@ static void test_scaled_click_string_id_lands_at_device_center(void) {
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(near_eq(slot->x, SCALED_DEVICE_CENTER_X));
     TEST_ASSERT_TRUE(near_eq(slot->y, SCALED_DEVICE_CENTER_Y));
-    /* Round-trip proof: the injected DEVICE coord, converted back to layout via the ctx viewport,
-       hit-tests onto the widget. begin reset the viewport to identity, so re-apply the scaled viewport
-       before converting the test point device->layout, exactly mirroring the live hit-test path. */
-    nt_arena_reset(&g_nt_mem_scratch);
-    nt_pointer_t mouse = {0};
-    mouse.x = -100.0F;
-    mouse.y = -100.0F;
-    nt_ui_begin(s_scaled_ctx,
-                &(nt_ui_frame_desc_t){.mapping = {LAYOUT_W, LAYOUT_H, {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)}},
-                                      .pointers = &mouse,
-                                      .pointer_count = 1,
-                                      .px_per_dp = 1.0F});
-    const float device_pt[2] = {slot->x, slot->y};
-    float layout_pt[2];
-    nt_ui_screen_to_layout(s_scaled_ctx, device_pt, layout_pt);
-    bool hit = nt_ui_test_hit(s_scaled_ctx, nt_ui_id("widget"), layout_pt[0], layout_pt[1]);
-    nt_ui_end(s_scaled_ctx);
-    TEST_ASSERT_TRUE(hit);
+    TEST_ASSERT_TRUE(nt_ui_probe_hits(s_scaled_ctx, nt_ui_id("widget"), slot->x, slot->y));
 }
 
-/* {x,y} (Y-up) ui.click on the scaled ctx: the documented Y-up flip THEN the viewport map -> the SAME
-   scaled device center as the string-id path (read-bounds==write, scaled). */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_scaled_click_xy_lands_at_device_center(void) {
-    const float yup_cx = DEVICE_CENTER_X;
-    const float yup_cy = YUP_Y + (BBOX_H * 0.5F);
-    char req[192];
-    (void)snprintf(req, sizeof req, "{\"method\":\"ui.click\",\"params\":{\"ctx\":\"hud_scaled\",\"id\":{\"x\":%.1f,\"y\":%.1f}}}", (double)yup_cx, (double)yup_cy);
+/* {x,y} is a device point on any ctx: the scaled one and a never-begun one inject it unchanged. */
+static void click_xy_on(const char *ctx_name) {
+    char req[160];
+    (void)snprintf(req, sizeof req, "{\"method\":\"ui.click\",\"params\":{\"id\":{\"x\":123,\"y\":45},\"ctx\":\"%s\"}}", ctx_name);
     cJSON_Delete(parse_ok(nt_devapi_submit(req)));
     advance();
     nt_pointer_t *slot = inject_slot();
     TEST_ASSERT_NOT_NULL(slot);
-    TEST_ASSERT_TRUE(near_eq(slot->x, SCALED_DEVICE_CENTER_X));
-    TEST_ASSERT_TRUE(near_eq(slot->y, SCALED_DEVICE_CENTER_Y));
-    TEST_ASSERT_TRUE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
-    /* Round-trip proof (mirrors the string-id scaled case): the injected DEVICE coord, converted back
-       to layout via the ctx viewport, actually hit-tests onto the widget — not just a number returned. */
-    nt_arena_reset(&g_nt_mem_scratch);
-    nt_pointer_t mouse = {0};
-    mouse.x = -100.0F;
-    mouse.y = -100.0F;
-    nt_ui_begin(s_scaled_ctx,
-                &(nt_ui_frame_desc_t){.mapping = {LAYOUT_W, LAYOUT_H, {(int32_t)SCALED_VP_X, (int32_t)SCALED_VP_Y, (int32_t)(LAYOUT_W * SCALED_SCALE), (int32_t)(LAYOUT_H * SCALED_SCALE)}},
-                                      .pointers = &mouse,
-                                      .pointer_count = 1,
-                                      .px_per_dp = 1.0F});
-    const float device_pt[2] = {slot->x, slot->y};
-    float layout_pt[2];
-    nt_ui_screen_to_layout(s_scaled_ctx, device_pt, layout_pt);
-    bool hit = nt_ui_test_hit(s_scaled_ctx, nt_ui_id("widget"), layout_pt[0], layout_pt[1]);
-    nt_ui_end(s_scaled_ctx);
-    TEST_ASSERT_TRUE(hit);
+    TEST_ASSERT_TRUE(near_eq(slot->x, 123.0F));
+    TEST_ASSERT_TRUE(near_eq(slot->y, 45.0F));
 }
+
+static void test_scaled_click_xy_passes_through(void) { click_xy_on("hud_scaled"); }
+
+static void test_neverbegun_ctx_click_xy_passes_through(void) { click_xy_on("hud_neverbegun"); }
 
 /* ---- never-begun ctx: wire input must bad_params, NOT trap (the wire-input-crash regression) ---- */
 
-/* ui.tree / ui.element / ui.click({x,y}) against a registered-but-never-begun ctx all reach the coord
-   converters (add_meta / resolve_target) which trap on mapping.layout_w == 0. resolve_ctx must reject FIRST with
-   bad_params — proving no bot input on a pre-frame ctx can crash the host. */
-static void test_neverbegun_ctx_tree_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.tree\",\"params\":{\"ctx\":\"hud_neverbegun\"}}")); }
+/* A registered-but-never-begun ctx has an empty probe: ui.tree lists no node, an id is unknown. */
+static void test_neverbegun_ctx_tree_is_empty(void) {
+    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"ui.tree\",\"params\":{\"ctx\":\"hud_neverbegun\"}}"));
+    TEST_ASSERT_EQUAL_INT(0, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(ok_result(root), "nodes")));
+    cJSON_Delete(root);
+}
 
 static void test_neverbegun_ctx_element_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.element\",\"params\":{\"id\":\"widget\",\"ctx\":\"hud_neverbegun\"}}")); }
 
-static void test_neverbegun_ctx_click_xy_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"ctx\":\"hud_neverbegun\",\"id\":{\"x\":10,\"y\":10}}}")); }
+static void test_neverbegun_ctx_click_id_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"ctx\":\"hud_neverbegun\",\"id\":\"widget\"}}")); }
 
 /* ---- bad_params paths (never assert on wire input) ---- */
 
@@ -663,7 +604,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_contexts_lists_registered);
     RUN_TEST(test_duplicate_context_name_traps);
-    RUN_TEST(test_tree_meta_and_yup_bounds);
+    RUN_TEST(test_tree_meta_and_device_bounds);
     RUN_TEST(test_element_by_id_ok);
     RUN_TEST(test_element_unknown_id_bad_params);
     RUN_TEST(test_element_non_string_id_bad_params);
@@ -672,15 +613,16 @@ int main(void) {
     RUN_TEST(test_click_empty_id_bad_params);
     RUN_TEST(test_click_collapsed_id_bad_params);
     RUN_TEST(test_click_string_id_lands_at_device_center);
-    RUN_TEST(test_click_xy_yup_flip_matches_string_id);
+    RUN_TEST(test_click_xy_matches_string_id);
     RUN_TEST(test_transformed_click_id_targets_projected_center);
-    RUN_TEST(test_scaled_tree_exposes_viewport);
-    RUN_TEST(test_unscaled_viewport_is_identity);
+    RUN_TEST(test_click_id_whose_shown_center_misses_bad_params);
+    RUN_TEST(test_scaled_tree_reports_device_bounds);
     RUN_TEST(test_scaled_click_string_id_lands_at_device_center);
-    RUN_TEST(test_scaled_click_xy_lands_at_device_center);
-    RUN_TEST(test_neverbegun_ctx_tree_bad_params);
+    RUN_TEST(test_neverbegun_ctx_tree_is_empty);
     RUN_TEST(test_neverbegun_ctx_element_bad_params);
-    RUN_TEST(test_neverbegun_ctx_click_xy_bad_params);
+    RUN_TEST(test_neverbegun_ctx_click_id_bad_params);
+    RUN_TEST(test_scaled_click_xy_passes_through);
+    RUN_TEST(test_neverbegun_ctx_click_xy_passes_through);
     RUN_TEST(test_unknown_ctx_bad_params);
     RUN_TEST(test_ctx_non_string_bad_params);
     RUN_TEST(test_click_xy_non_finite_bad_params);

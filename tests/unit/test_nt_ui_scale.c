@@ -138,7 +138,7 @@ static void test_empty_framebuffer_asserts(void) {
 
 static void test_make_screen_view_proj(void) {
     float m[16];
-    nt_ui_make_screen_view_proj(800.0F, 600.0F, m);
+    nt_ui_make_screen_view_proj(&(nt_ui_mapping_t){800.0F, 600.0F, {0, 0, 800, 600}}, m);
     assert_int_eq_scaled_1m(2500, m[0], 1);
     assert_int_eq_scaled_1m(3333, m[5], 1);
     assert_int_eq_scaled_1m(-1000000, m[10], 1);

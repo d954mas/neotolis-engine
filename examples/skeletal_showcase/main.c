@@ -4899,7 +4899,7 @@ static void frame(void) {
         scene->draw();
         end_stage();
 
-        nt_ui_make_screen_view_proj(s_ui_mapping.layout_w, s_ui_mapping.layout_h, s_frame_uniforms.view_proj);
+        nt_ui_make_screen_view_proj(&s_ui_mapping, s_frame_uniforms.view_proj);
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &s_frame_uniforms, sizeof s_frame_uniforms);
         nt_ui_walk(s_ui);
     }

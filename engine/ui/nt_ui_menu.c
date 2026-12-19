@@ -470,7 +470,7 @@ bool nt_ui_menu_begin(nt_ui_menu_t *menu, nt_ui_context_t *ctx, const nt_ui_elem
      * frame). */
     float root_x = menu->anchor_x;
     if (root_bb.found) {
-        const float screen_w = nt_ui_clay_priv_layout_width(ctx->clay);
+        const float screen_w = ctx->mapping.layout_w;
         if (root_x + root_bb.width > screen_w) {
             root_x = screen_w - root_bb.width;
         }

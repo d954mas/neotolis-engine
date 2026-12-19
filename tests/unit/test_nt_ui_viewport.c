@@ -5,7 +5,7 @@
  *   1. A viewport the size of the layout maps device == layout.
  *   2. A non-trivial LETTERBOX-like viewport maps a device pointer onto the widget at the matching
  *      LAYOUT position (the hot-resolve hits it).
- *   3. nt_ui_screen_to_layout / _layout_to_screen round-trip; a pointer delta carries only the scale.
+ *   3. nt_ui_screen_to_layout maps known device points; a pointer delta carries only the scale.
  *   4. An ANISOTROPIC viewport (per-axis scale differs) hits + round-trips — a w/h transposition fails.
  *
  * Asymmetric known geometry (160x48 @ (100,200) in 800x600) so an axis swap / flip is visible. */
@@ -157,15 +157,10 @@ static void test_converters_roundtrip_identity(void) {
     TEST_ASSERT_TRUE(ui_fx_float_near(layout0[1], BTN_CY, 0.001F));
     nt_ui_end(s_fx.ctx);
 
-    /* Scaled viewport: layout -> screen -> layout round-trips. */
+    /* Scaled viewport: the device point of a layout point maps back to it. */
     nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {SCREEN_W, SCREEN_H, letterbox_vp()}, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
-    const float layout_in[2] = {BTN_X, BTN_Y};
-    float screen[2];
+    const float screen[2] = {VP_OFF_X + (BTN_X * VP_SCALE), VP_OFF_Y + (BTN_Y * VP_SCALE)};
     float layout_back[2];
-    nt_ui_layout_to_screen(s_fx.ctx, layout_in, screen);
-    /* Forward maps to the expected device coord. */
-    TEST_ASSERT_TRUE(ui_fx_float_near(screen[0], VP_OFF_X + (BTN_X * VP_SCALE), 0.01F));
-    TEST_ASSERT_TRUE(ui_fx_float_near(screen[1], VP_OFF_Y + (BTN_Y * VP_SCALE), 0.01F));
     nt_ui_screen_to_layout(s_fx.ctx, screen, layout_back);
     TEST_ASSERT_TRUE(ui_fx_float_near(layout_back[0], BTN_X, 0.01F));
     TEST_ASSERT_TRUE(ui_fx_float_near(layout_back[1], BTN_Y, 0.01F));
@@ -210,17 +205,11 @@ static void test_anisotropic_viewport_device_pointer_hits(void) {
     TEST_ASSERT_TRUE(ui_fx_float_near(in.pos[0], BTN_CX, 0.5F));
     TEST_ASSERT_TRUE(ui_fx_float_near(in.pos[1], BTN_CY, 0.5F));
 
-    /* layout -> screen -> layout round-trip under the anisotropic viewport. */
+    /* The per-axis device center maps back per axis under the anisotropic viewport. */
     nt_pointer_t p = ui_fx_pointer(0.0F, 0.0F, false, false, false);
     nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {SCREEN_W, SCREEN_H, aniso_vp()}, .pointers = &p, .pointer_count = 1, .px_per_dp = 1.0F});
-    const float layout_in[2] = {BTN_CX, BTN_CY};
-    float screen[2];
     float layout_back[2];
-    nt_ui_layout_to_screen(s_fx.ctx, layout_in, screen);
-    /* Forward maps PER AXIS to the expected device coord (transposition -> different value -> fails). */
-    TEST_ASSERT_TRUE(ui_fx_float_near(screen[0], dev_cx, 0.01F));
-    TEST_ASSERT_TRUE(ui_fx_float_near(screen[1], dev_cy, 0.01F));
-    nt_ui_screen_to_layout(s_fx.ctx, screen, layout_back);
+    nt_ui_screen_to_layout(s_fx.ctx, (const float[2]){dev_cx, dev_cy}, layout_back);
     TEST_ASSERT_TRUE(ui_fx_float_near(layout_back[0], BTN_CX, 0.01F));
     TEST_ASSERT_TRUE(ui_fx_float_near(layout_back[1], BTN_CY, 0.01F));
     nt_ui_end(s_fx.ctx);

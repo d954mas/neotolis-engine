@@ -244,8 +244,9 @@ Two coord-space modes are gated by `nt_ui_create_desc_t.use_raycast_input`:
   overlay. This is a known divergence from the stacking order. Debug inspector render commands are excluded
   from the regular 3D walk and drawn by `nt_ui_debug_inspector_walk` as
   a separate final screen-space pass. The game binds a 2D UI projection
-  first; `nt_ui_make_screen_view_proj(w, h, ...)` provides the standard
-  Y-up orthographic matrix used by 2D demos. The post-walk highlight
+  first; `nt_ui_make_screen_view_proj(&mapping, ...)` builds the standard
+  Y-up orthographic matrix from the frame's mapping, so the draw and the
+  hit-test share one layout size. The post-walk highlight
   overlay (`nt_ui_inspector_overlay_draw`) differs: in 3D ctx it emits the
   hovered element's bbox under that element's hit-test world matrix, so
   the game binds the perspective VP for it while the sidebar tree stays
@@ -665,8 +666,8 @@ clip data Clay keeps for a scroll declared last frame). A scroll container regis
 *surface* record, so an empty-area press resolves through the normal front-most
 arbitration (z-order, blockers, modals, transforms, 3D occlusion); a scroll whose content
 fits (within half a unit) is see-through. The scroll chain of an element is the scrolls
-that clip it, innermost first: it is read from last frame's clip tree, the one the hit
-test walks, so no declaration order or bookkeeping is involved. A floating element takes
+that clip it, innermost first: it is read from last frame's clip table (see "Scissor
+limitation"), the one hit-test uses, so no declaration order or bookkeeping is involved. A floating element takes
 no clip unless it asks for one (`clipTo`), so everything inside a popup (dropdown, menu,
 modal, tooltip) has an empty chain, and a drag inside a popup never
 reaches a scroll behind it (a scroll declared inside the popup, a dropdown list, is on the
@@ -971,19 +972,18 @@ layout and its one device rect: surface pixels of the pass the walk draws into, 
 origin, y down, as `nt_gfx_set_viewport` takes it. The layout maps onto the rect per axis.
 `nt_ui_begin` converts device pointers through it, `nt_ui_walk(ctx)` sets it as the gfx
 viewport and scissor, clips inside it and leaves both there, also when the atlas is not
-ready yet, and `nt_ui_layout_to_screen`
-gives positions in it. A zero size asserts: a game skips the UI frame while its
+ready yet. The DevAPI probe reports bounds in it. A zero size asserts: a game skips the UI frame while its
 framebuffer is empty. `nt_ui_compute_scale(ref_w, ref_h, mode, fb_w, fb_h)` returns the
 mapping for the four scale modes: the size is rounded to whole pixels (at least 1) before
 the rect is centred, so CROP gets an exact size and a negative origin. The UI does not know
-the target size, so under CROP the DevAPI probe clips to the layout, not to the screen: a
+the target size, so under CROP the DevAPI probe clips to the device rect, not to the screen: a
 node in a cut-off edge reports visible.
 
 A clip converts each layout edge to a pixel edge once, `vp_pos + ceil(edge × vp_size /
 layout_size − 0.5)`: the pixel-center rule, so a clip keeps the pixels a fill of its box
 covers and an empty clip stays empty. At an edge exactly on a pixel center the GPU's tie
-rule decides the fill, so the two may differ by one row there. Nested clips intersect in
-layout space before that conversion. `nt_ui_layout_rect_to_screen` gives the same pixels
+rule decides the fill, so the two may differ by one row there. A nested clip intersects its
+parent in whole pixels after that conversion. `nt_ui_layout_rect_to_screen` gives the same pixels
 for any layout rect, so game drawing inside a UI cell lines up with the cell's clip.
 
 ## Scissor limitation
@@ -993,23 +993,51 @@ space. A rotated scroll container is clipped by the AABB of its
 rotated corners, so content can poke past the visual corners.
 Stencil-mask fix is out of scope for v1.
 
-A clip is the AABB of its box as drawn, in layout space, clamped to its parent
-clip and the first one to the layout. In a 3D context the box goes through the
-element's world matrix with its depth bias and through `view_proj`; the quad is
-clipped to the near and far planes first, as the GPU clips it, so a panel the
-camera passes through keeps its visible part and one wholly behind the camera
-or past the far plane shows nothing. Hit-test takes only hits between the two
-planes. The DevAPI probe projects element and clip boxes with the same
-function, but through the baked matrices without the depth bias: hit-test
-uses the unbiased plane, so a DevAPI click lands where the pointer hits.
+**One clip table per frame.** `nt_ui_end` resolves every clip once, root by root and in
+preorder inside a root, into a table of device-pixel rects. Entry 0 is the device rect;
+each element that clips (`.clip` on either axis) adds one entry: the AABB of its box as
+drawn, rounded to pixels (see "Device rect") and intersected with its parent entry. On an
+axis it does not clip, an entry keeps its parent's edges. Every element carries two indices,
+as CSS `overflow: hidden` clips a box's content and never its border box: the entry its own
+box is hit under, and the entry of its content. A clip element's own box is hit under its
+parent's entry, so its hit padding is cut by its ancestors only; its children take its own
+entry. The walker draws every command of an element under its content entry: its
+background, border and `betweenChildren` separators lie inside its box, where its own entry
+cuts no pixel (the entry is that box rounded as a fill covers it), so a clip element and its
+children share one scissor. A custom draw may reach past the box and keeps the parent's
+entry; after one the walker sets the scissor again, since a game handler may change it. A floating element takes the content entry of the element named by
+its `clipElementId`, or 0. Clay sets that id from `clipTo = ATTACHED_PARENT` to the nearest
+clip open where the float is declared: the attach parent or a clip around it under
+`ATTACH_TO_PARENT`, the parent's enclosing clip under `ATTACH_TO_ELEMENT_WITH_ID`, none past a
+float without `clipTo`. So a float follows its clip under any transform. The walker sets the scissor from that index when it changes between
+commands, hit-test takes a pointer only inside the entry's rect, and the DevAPI probe
+intersects `shown` with it: the three agree pixel for pixel. Hit-test reads the table in
+the layout of the frame that built it (each entry keeps its rect converted to layout; a 3D
+ray uses that frame's camera and layout size), so a resize between frames moves clip and box
+together. The pointer itself goes through the current frame's mapping, and a game measures
+`occlusion` with the camera it passes now, so on a frame the layout size or the camera changes a
+3D hit is off by that change; the next frame tests what it drew. A pointer exactly on a right or bottom
+edge is outside, for the clip and for the element's own box, as for a pixel.
+
+`NT_UI_MAX_CLIPS` (default 64, a compile definition) sizes the table and Clay's pool of clip and
+scroll elements alike. Clay keeps last frame's clip ids in that pool until the next
+`nt_ui_begin` drops the ones not declared again (NT patch 11), so the limit counts the distinct clip ids
+of two consecutive frames: a frame that swaps every clip id (a virtual list that pages
+rows with clipped fields) fits half as many. One more asserts in Clay.
+
+In a 3D context the box goes through the element's world matrix with its depth bias and
+through `view_proj`; the quad is clipped to the near and far planes first, as the GPU clips
+it, so a panel the camera passes through keeps its visible part and one wholly behind the
+camera or past the far plane shows nothing. Hit-test takes only hits between the two
+planes, with the camera of the frame the table was built for. The DevAPI probe projects
+element boxes with the same function, but without the depth bias: hit-test uses the
+unbiased plane, so a DevAPI click lands where the pointer hits. Inspector debug layers in a
+3D context clip, hit and are probed in screen space, as they draw.
 
 A clip with zero extent along an axis it clips (for example a collapsed
 scroll container) yields a zero-area scissor, so its subtree and any float
-clipped to it with `clipTo = ATTACHED_PARENT` draw nothing. Under rotation the
-AABB rule above still applies. A float finds its clip by comparing boxes, so
-under a transformed clip, or nested clips with the same box, it can get another
-clip's scissor and stay visible. A non-finite clip box is a layout bug and
-asserts.
+clipped to it with `clipTo = ATTACHED_PARENT` draw nothing. A non-finite clip box is a
+layout bug and asserts.
 
 ## Text under transforms
 

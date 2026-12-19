@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "clay.h"
+#include "graphics/nt_gfx.h"
 #include "input/nt_input.h"
 #include "math/nt_math.h"
 #include "test_helpers/nt_assert_trap.h"
@@ -255,8 +256,8 @@ static void test_collect_shown_is_the_unclipped_part(void) {
     TEST_ASSERT_NOT_NULL(clip);
     TEST_ASSERT_TRUE(row->visible);
     TEST_ASSERT_TRUE(fabsf(row->bounds[3] - 60.0F) < 0.01F);
-    TEST_ASSERT_TRUE(fabsf(row->shown[3] - 30.0F) < 0.01F);               /* layout y 70..100 */
-    TEST_ASSERT_TRUE(fabsf(row->shown[1] - (SCREEN_H - 100.0F)) < 0.01F); /* Y-up: its bottom is the clip's */
+    TEST_ASSERT_TRUE(fabsf(row->shown[3] - 30.0F) < 0.01F); /* y 70..100 */
+    TEST_ASSERT_TRUE(fabsf(row->shown[1] - 70.0F) < 0.01F);
     TEST_ASSERT_TRUE(fabsf(row->shown[2] - 80.0F) < 0.01F);
     for (int k = 0; k < 4; ++k) {
         TEST_ASSERT_TRUE(fabsf(clip->shown[k] - clip->bounds[k]) < 0.01F); /* no clip above it */
@@ -266,8 +267,7 @@ static void test_collect_shown_is_the_unclipped_part(void) {
 static bool near(float a, float b) { return fabsf(a - b) < 0.01F; }
 
 /* shown is the whole pixels the draw covers. Layout 1000 wide on a 400 px viewport: a 1-wide clip at x 10 spans
- * pixels 4..4.4 and covers no pixel center, so its child shows nothing; a 3-wide one spans 4..5.2 and covers pixel 4,
- * layout 10..12.5. */
+ * pixels 4..4.4 and covers no pixel center, so its child shows nothing; a 3-wide one spans 4..5.2 and covers pixel 4. */
 static const nt_ui_probe_node_t *probe_child_of_thin_clip(float clip_w) {
     nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
     nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {1000.0F, 600.0F, {0, 0, 400, 240}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
@@ -288,8 +288,8 @@ static void test_collect_shown_snaps_to_drawn_pixels(void) {
     TEST_ASSERT_FALSE(probe_child_of_thin_clip(1.0F)->visible);
     const nt_ui_probe_node_t *node = probe_child_of_thin_clip(3.0F);
     TEST_ASSERT_TRUE(node->visible);
-    TEST_ASSERT_TRUE(near(node->shown[0], 10.0F));
-    TEST_ASSERT_TRUE(near(node->shown[2], 2.5F));
+    TEST_ASSERT_TRUE(near(node->shown[0], 4.0F));
+    TEST_ASSERT_TRUE(near(node->shown[2], 1.0F));
 }
 
 /* shown follows the draw: a child slid +80 past its 100-wide clip shows x 80..100, not its untransformed overlap
@@ -436,11 +436,9 @@ static void test_collect_all_nodes_disabled_present(void) {
 
 /* ---- projection ----
  *
- * Framebuffer convention (locked here): bounds are GL-Y-up framebuffer px (origin bottom-left).
- * The 2D-plain path keeps the trivial Y-flip (vh - by - bh); the 2D-affine path projects the Clay
- * corners through tree_baked[].m + the same Y-flip; the 3D path projects 4 corners through
- * hit_baked[].m -> view_proj -> NDC -> px (GL Y-up, no extra flip). The ortho-equivalence case below
- * proves a 3D-ortho element lands on the SAME pixel rect as the 2D-plain equivalent. */
+ * Convention (locked here): bounds are device px, top-left, the space of the ctx viewport. The 2D path
+ * projects the Clay corners through tree_baked[].m; the 3D path projects them through view_proj. The
+ * ortho-equivalence case below proves a 3D-ortho element lands on the SAME pixel rect as the 2D-plain one. */
 
 #define PROJ_EPS 0.5F
 
@@ -467,8 +465,8 @@ static void make_ortho_clay_y_down(float view_proj[16]) {
     memcpy(view_proj, m, sizeof(float) * 16);
 }
 
-/* 2D-plain: a known asymmetric box reports bounds = trivial Y-flip of its Clay bbox. */
-static void test_project_2d_plain_yflip(void) {
+/* 2D-plain: a known asymmetric box reports its Clay bbox (the fixture maps layout 1:1). */
+static void test_project_2d_plain(void) {
     nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("plain"), .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = BBOX_X, .y = BBOX_Y}}, .layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}}}) {}
@@ -478,9 +476,8 @@ static void test_project_2d_plain_yflip(void) {
     const uint32_t n = nt_ui_probe_collect(s_fx.ctx, s_nodes, NT_UI_PROBE_MAX_NODES, &count, NULL);
     const nt_ui_probe_node_t *node = find_node(s_nodes, n, nt_ui_id("plain"));
     TEST_ASSERT_NOT_NULL(node);
-    /* Y-up: top-left Clay (150,80) -> bottom edge at vh - by - bh = 600-80-60 = 460. */
     TEST_ASSERT_TRUE(near_eq(node->bounds[0], BBOX_X));
-    TEST_ASSERT_TRUE(near_eq(node->bounds[1], SCREEN_H - BBOX_Y - BBOX_H));
+    TEST_ASSERT_TRUE(near_eq(node->bounds[1], BBOX_Y));
     TEST_ASSERT_TRUE(near_eq(node->bounds[2], BBOX_W));
     TEST_ASSERT_TRUE(near_eq(node->bounds[3], BBOX_H));
 }
@@ -509,9 +506,9 @@ static void test_project_2d_affine_translation(void) {
     const uint32_t n = nt_ui_probe_collect(s_fx.ctx, s_nodes, NT_UI_PROBE_MAX_NODES, &count, NULL);
     const nt_ui_probe_node_t *node = find_node(s_nodes, n, nt_ui_id("xbox"));
     TEST_ASSERT_NOT_NULL(node);
-    /* Clay corners shift by (ox, oy); Y-up flip: y = vh - (by+oy) - bh. */
+    /* Clay corners shift by (ox, oy). */
     TEST_ASSERT_TRUE(near_eq(node->bounds[0], BBOX_X + ox));
-    TEST_ASSERT_TRUE(near_eq(node->bounds[1], SCREEN_H - (BBOX_Y + oy) - BBOX_H));
+    TEST_ASSERT_TRUE(near_eq(node->bounds[1], BBOX_Y + oy));
     TEST_ASSERT_TRUE(near_eq(node->bounds[2], BBOX_W));
     TEST_ASSERT_TRUE(near_eq(node->bounds[3], BBOX_H));
 }
@@ -532,9 +529,9 @@ static void test_project_3d_ortho_aabb(void) {
     const uint32_t n = nt_ui_probe_collect(s_fx.ctx, s_nodes, NT_UI_PROBE_MAX_NODES, &count, NULL);
     const nt_ui_probe_node_t *node = find_node(s_nodes, n, nt_ui_id("box3d"));
     TEST_ASSERT_NOT_NULL(node);
-    /* SAME rect as the 2D-plain equivalent: x=150, y=460 (Y-up), w=200, h=60. */
+    /* SAME rect as the 2D-plain equivalent: x=150, y=80, w=200, h=60. */
     TEST_ASSERT_TRUE(near_eq(node->bounds[0], BBOX_X));
-    TEST_ASSERT_TRUE(near_eq(node->bounds[1], SCREEN_H - BBOX_Y - BBOX_H));
+    TEST_ASSERT_TRUE(near_eq(node->bounds[1], BBOX_Y));
     TEST_ASSERT_TRUE(near_eq(node->bounds[2], BBOX_W));
     TEST_ASSERT_TRUE(near_eq(node->bounds[3], BBOX_H));
     TEST_ASSERT_TRUE(node->visible);
@@ -593,7 +590,7 @@ static void test_project_3d_keeps_the_part_between_near_and_far(void) {
     TEST_ASSERT_NOT_NULL(node);
     TEST_ASSERT_TRUE(node->visible);
     TEST_ASSERT_TRUE(near_eq(node->bounds[0], 199.0F));
-    TEST_ASSERT_TRUE(near_eq(node->bounds[1], SCREEN_H - BBOX_Y - BBOX_H));
+    TEST_ASSERT_TRUE(near_eq(node->bounds[1], BBOX_Y));
     TEST_ASSERT_TRUE(near_eq(node->bounds[2], 16.0F));
     TEST_ASSERT_TRUE(near_eq(node->bounds[3], BBOX_H));
 }
@@ -641,6 +638,202 @@ static void test_collect_owned_tracks_max_elements(void) {
     TEST_ASSERT_NOT_NULL(find_node(nodes, count, nt_ui_id("child_b")));
 }
 
+// #region clip agreement
+/* The walker's scissor, the probe's shown and hit-test read one clip table entry: in each case the scissor a draw of
+ * "target" saw is its shown rect, and the target takes the pointer exactly inside it, at pixel centers and whole edges. */
+
+static int s_seen[4];
+
+static void read_scissor(const nt_ui_custom_frame_t *frame, void *userdata) {
+    (void)frame;
+    nt_gfx_test_scissor_rect(userdata);
+}
+
+static nt_ui_custom_data_t s_seen_data = {.type = NT_UI_CUSTOM_TYPE_CALLBACK, .data = s_seen, .emit = read_scissor};
+
+/* A float 10 units past each edge of its clip and clipped to it: its own edges never decide a hit at the clip's. */
+#define COVER(w, h)                                                                                                                                                                                    \
+    CLAY({.id = CLAY_ID("target"),                                                                                                                                                                     \
+          .layout = {.sizing = {CLAY_SIZING_FIXED((w) + 20.0F), CLAY_SIZING_FIXED((h) + 20.0F)}},                                                                                                      \
+          .floating = {.attachTo = CLAY_ATTACH_TO_PARENT, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT, .offset = {-10.0F, -10.0F}},                                                                         \
+          .custom = {.customData = &s_seen_data}}) {}
+
+static void walk_agreement(float layout_w, float layout_h, nt_ui_viewport_t vp, const float *view_proj, void (*declare)(void)) {
+    nt_pointer_t mouse = ui_fx_pointer(-100.0F, -100.0F, false, false, false);
+    s_seen[0] = s_seen[1] = s_seen[2] = s_seen[3] = -1;
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {layout_w, layout_h, vp}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F, .view_proj = view_proj});
+    declare();
+    nt_ui_end(s_fx.ctx);
+    nt_ui_walk(s_fx.ctx);
+}
+
+static bool hits(float x, float y) { return nt_ui_probe_hits(s_fx.ctx, nt_ui_id("target"), x, y); }
+
+/* The scissor is `expected` and is the target's shown rect. */
+static void assert_seen_is_shown(const int expected[4]) {
+    TEST_ASSERT_EQUAL_INT_ARRAY(expected, s_seen, 4);
+    uint32_t count = 0;
+    const uint32_t n = nt_ui_probe_collect(s_fx.ctx, s_nodes, NT_UI_PROBE_MAX_NODES, &count, NULL);
+    const nt_ui_probe_node_t *t = find_node(s_nodes, n, nt_ui_id("target"));
+    TEST_ASSERT_NOT_NULL(t);
+    TEST_ASSERT_TRUE(t->visible);
+    for (int k = 0; k < 4; ++k) {
+        TEST_ASSERT_EQUAL_INT(expected[k], (int)t->shown[k]);
+    }
+}
+
+/* Each scissor edge, crossed at the middle of the other axis: the pixel centers on either side hit only inside, and
+ * so does the whole edge itself where it is the clip box's edge (a depth plane cuts mid-pixel, so it has none). */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void assert_edges_agree(bool whole_x, bool whole_y) {
+    const float x0 = (float)s_seen[0];
+    const float y0 = (float)s_seen[1];
+    const float x1 = x0 + (float)s_seen[2];
+    const float y1 = y0 + (float)s_seen[3];
+    const float mx = x0 + ((float)s_seen[2] * 0.5F);
+    const float my = y0 + ((float)s_seen[3] * 0.5F);
+    TEST_ASSERT_FALSE(hits(x0 - 0.5F, my));
+    TEST_ASSERT_TRUE(hits(x0 + 0.5F, my));
+    TEST_ASSERT_TRUE(hits(x1 - 0.5F, my));
+    TEST_ASSERT_FALSE(hits(x1 + 0.5F, my));
+    TEST_ASSERT_FALSE(hits(mx, y0 - 0.5F));
+    TEST_ASSERT_TRUE(hits(mx, y0 + 0.5F));
+    TEST_ASSERT_TRUE(hits(mx, y1 - 0.5F));
+    TEST_ASSERT_FALSE(hits(mx, y1 + 0.5F));
+    if (whole_x) {
+        TEST_ASSERT_TRUE(hits(x0, my));
+        TEST_ASSERT_FALSE(hits(x1, my));
+    }
+    if (whole_y) {
+        TEST_ASSERT_TRUE(hits(mx, y0));
+        TEST_ASSERT_FALSE(hits(mx, y1));
+    }
+}
+
+/* Layout 1000x600 on 400x240 px: the clip x 10.3..18, y 20.1..30 covers pixel centers 4..6 and 8..11. */
+static void declare_sub_pixel_clip(void) {
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(7.7F), CLAY_SIZING_FIXED(9.9F)}},
+          .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {10.3F, 20.1F}},
+          .clip = {.horizontal = true, .vertical = true}}) {
+        COVER(7.7F, 9.9F)
+    }
+}
+
+static void test_agree_on_a_sub_pixel_clip(void) {
+    walk_agreement(1000.0F, 600.0F, (nt_ui_viewport_t){0, 0, 400, 240}, NULL, declare_sub_pixel_clip);
+    assert_seen_is_shown((const int[4]){4, 8, 3, 4});
+    assert_edges_agree(true, true);
+}
+
+/* The same clip in a letterboxed viewport at (37, 21): x 41.12..44.2 and y 29.04..33 cover pixels 41..43 and 29..32. */
+static void test_agree_in_a_letterbox(void) {
+    walk_agreement(1000.0F, 600.0F, (nt_ui_viewport_t){37, 21, 400, 240}, NULL, declare_sub_pixel_clip);
+    assert_seen_is_shown((const int[4]){41, 29, 3, 4});
+    assert_edges_agree(true, true);
+}
+
+/* A clip edge a hair below a pixel center keeps that pixel out: y 20.50001 starts at row 21, 220.50001 ends at 221. */
+static void declare_clip_past_a_pixel_center(void) {
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(200)}},
+          .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {100.0F, 20.50001F}},
+          .clip = {.horizontal = true, .vertical = true}}) {
+        COVER(300.0F, 200.0F)
+    }
+}
+
+static void test_agree_on_an_edge_past_a_pixel_center(void) {
+    walk_agreement(1920.0F, 1080.0F, (nt_ui_viewport_t){0, 0, 1920, 1080}, NULL, declare_clip_past_a_pixel_center);
+    assert_seen_is_shown((const int[4]){100, 21, 300, 200});
+    assert_edges_agree(true, true);
+}
+
+static void declare_clip_across_the_depth_range(void) {
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(BBOX_W), CLAY_SIZING_FIXED(BBOX_H)}},
+          .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {BBOX_X, BBOX_Y}},
+          .clip = {.horizontal = true, .vertical = true}}) {
+        COVER(BBOX_W, BBOX_H)
+    }
+}
+
+/* A 3D clip through both depth planes: the view_proj maps layout to itself with z_clip = x / 8 + z - 25.9125, so the near
+ * plane cuts at x 199.3 and the far one at 215.3, both mid-pixel. */
+static void test_agree_on_a_3d_clip_through_near_and_far(void) {
+    probe_setup_3d_ctx();
+    float vp[16];
+    make_ortho_clay_y_down(vp);
+    vp[2] = 0.125F;
+    vp[10] = 1.0F;
+    vp[14] = -25.9125F;
+    walk_agreement(SCREEN_W, SCREEN_H, (nt_ui_viewport_t){0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, vp, declare_clip_across_the_depth_range);
+    assert_seen_is_shown((const int[4]){199, (int)BBOX_Y, 16, (int)BBOX_H});
+    assert_edges_agree(false, true);
+}
+
+/* A square turned 45 degrees about its center (300, 300) under a clip at 159..260: the clip leaves the corner of the
+ * diamond beyond x + y = 458.6, a triangle. */
+static void declare_tilted_panel_cut_to_a_triangle(void) {
+    static nt_ui_transform_t t;
+    t = nt_ui_transform_defaults();
+    t.rotation_z = 0.78539816F;
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(101), CLAY_SIZING_FIXED(101)}},
+          .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {159.0F, 159.0F}},
+          .clip = {.horizontal = true, .vertical = true}}) {
+        CLAY({.id = CLAY_ID("target"),
+              .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(200)}},
+              .floating = {.attachTo = CLAY_ATTACH_TO_PARENT, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT, .offset = {41.0F, 41.0F}},
+              .custom = {.customData = &s_seen_data},
+              .userData = (void *)NT_UI_DATA_XFORM(0U, &t, 1.0F)}) {}
+    }
+}
+
+static void test_agree_on_a_tilted_panel_cut_to_a_triangle(void) {
+    walk_agreement(SCREEN_W, SCREEN_H, (nt_ui_viewport_t){0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, NULL, declare_tilted_panel_cut_to_a_triangle);
+    assert_seen_is_shown((const int[4]){159, 159, 101, 101});
+    TEST_ASSERT_TRUE(hits(259.5F, 259.5F));
+    TEST_ASSERT_FALSE(hits(260.0F, 259.5F));
+    TEST_ASSERT_FALSE(hits(259.5F, 260.0F));
+    TEST_ASSERT_TRUE(hits(230.0F, 230.0F));
+    TEST_ASSERT_FALSE(hits(228.0F, 228.0F));
+    TEST_ASSERT_FALSE(hits(209.5F, 209.5F)); /* the center of shown lies off the diamond */
+}
+
+/* A clip at (100, 100, 200, 100) scaled 1.5 about its center and slid (30, 20) draws at (80, 95, 300, 150); the float
+ * inside follows it. */
+static void declare_float_in_a_transformed_clip(void) {
+    static nt_ui_transform_t t;
+    t = nt_ui_transform_defaults();
+    t.offset_x = 30.0F;
+    t.offset_y = 20.0F;
+    t.scale_x = 1.5F;
+    t.scale_y = 1.5F;
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(100)}},
+          .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {100.0F, 100.0F}},
+          .clip = {.horizontal = true, .vertical = true},
+          .userData = (void *)NT_UI_DATA_XFORM(0U, &t, 1.0F)}) {
+        COVER(200.0F, 100.0F)
+    }
+}
+
+static void test_agree_on_a_float_in_a_transformed_clip(void) {
+    walk_agreement(SCREEN_W, SCREEN_H, (nt_ui_viewport_t){0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, NULL, declare_float_in_a_transformed_clip);
+    assert_seen_is_shown((const int[4]){80, 95, 300, 150});
+    assert_edges_agree(true, true);
+}
+
+/* A clip on y only: a row wider than it shows across the whole viewport and is cut at the clip's top and bottom. */
+static void declare_wide_row_in_a_y_clip(void) {
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(300), CLAY_SIZING_FIXED(100)}}, .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {0.0F, 100.0F}}, .clip = {.vertical = true}}) {
+        CLAY({.id = CLAY_ID("target"), .layout = {.sizing = {CLAY_SIZING_FIXED(1000), CLAY_SIZING_FIXED(150)}}, .custom = {.customData = &s_seen_data}}) {}
+    }
+}
+
+static void test_agree_on_a_wide_row_in_a_y_clip(void) {
+    walk_agreement(SCREEN_W, SCREEN_H, (nt_ui_viewport_t){0, 0, (int32_t)SCREEN_W, (int32_t)SCREEN_H}, NULL, declare_wide_row_in_a_y_clip);
+    assert_seen_is_shown((const int[4]){0, 100, (int)SCREEN_W, 100});
+    assert_edges_agree(true, true);
+}
+// #endregion
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_enabled_false_with_inspector_off);
@@ -661,12 +854,19 @@ int main(void) {
     RUN_TEST(test_collect_parent_children);
     RUN_TEST(test_collect_label_distinct_from_text);
     RUN_TEST(test_collect_all_nodes_disabled_present);
-    RUN_TEST(test_project_2d_plain_yflip);
+    RUN_TEST(test_project_2d_plain);
     RUN_TEST(test_project_2d_affine_translation);
     RUN_TEST(test_project_3d_ortho_aabb);
     RUN_TEST(test_project_3d_behind_camera_flag);
     RUN_TEST(test_project_3d_keeps_the_part_between_near_and_far);
     RUN_TEST(test_collect_owned_tracks_max_elements);
+    RUN_TEST(test_agree_on_a_sub_pixel_clip);
+    RUN_TEST(test_agree_in_a_letterbox);
+    RUN_TEST(test_agree_on_an_edge_past_a_pixel_center);
+    RUN_TEST(test_agree_on_a_3d_clip_through_near_and_far);
+    RUN_TEST(test_agree_on_a_tilted_panel_cut_to_a_triangle);
+    RUN_TEST(test_agree_on_a_float_in_a_transformed_clip);
+    RUN_TEST(test_agree_on_a_wide_row_in_a_y_clip);
     return UNITY_END();
 }
 

@@ -188,11 +188,11 @@ class DevApiClient:
     def ui_tree(self, ctx: Optional[str] = None) -> Dict[str, Any]:
         """IMMEDIATE read of the last completed frame's UI tree.
 
-        Returns the result dict: a {space, origin, y_axis, width, height, dpr, projection} metadata
-        block plus `nodes` (ALL nodes incl. invisible/disabled — the bot filters). Bounds are Y-up
-        (origin bottom-left) — the SAME space ui_click/drag/scroll {x,y} take, so a bot may feed
-        bounds straight back with no flip. `ctx` selects a registered context by name (omitted ->
-        the host's sole/first).
+        Returns the result dict: a {space, origin, y_axis, dpr, projection} metadata block plus `nodes`
+        (ALL nodes incl. invisible/disabled — the bot filters). Bounds are device px, origin top-left —
+        the pixels of capture.frame and the SAME space ui_click/drag/scroll {x,y} take, so a bot may
+        feed bounds straight back. `ctx` selects a registered context by name (omitted -> the host's
+        sole/first).
         """
         params: Dict[str, Any] = {}
         if ctx is not None:
@@ -213,10 +213,11 @@ class DevApiClient:
     def ui_click(
         self, id: Any, hold: Optional[int] = None, ctx: Optional[str] = None
     ) -> Dict[str, Any]:
-        """Resolve `id` (a string id, or an {"x":..,"y":..} dict) -> bbox center -> synthetic click.
+        """Resolve `id` (a string id, or an {"x":..,"y":..} dict) -> a device point -> synthetic click.
 
-        {x,y} are Y-up (origin bottom-left), the SAME space as ui_tree bounds — feed a node's bounds
-        center straight in with no flip. Fire-and-forget: the down+up enqueue, applied only once the
+        A string id presses the center of the node's shown pixels and fails (bad_params) when the
+        node does not take the pointer there. {x,y} are device px, origin top-left, the SAME space as
+        ui_tree bounds. Fire-and-forget: the down+up enqueue, applied only once the
         sim advances — pair with step()/wait_frames() before reading the widget back. `hold` is the
         down->up frame gap (omitted -> host default of 1).
         """
@@ -234,9 +235,9 @@ class DevApiClient:
         frames: Optional[int] = None,
         ctx: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Synthetic drag from `from_` to `to` (each a string id or Y-up {x,y}, origin bottom-left).
+        """Synthetic drag from `from_` to `to` (each a string id or a device-px {x,y}, origin top-left).
 
-        {x,y} are Y-up — the SAME space as ui_tree bounds (no bot-side flip). `frames` interpolated
+        {x,y} are the SAME space as ui_tree bounds. `frames` interpolated
         move points are emitted between down@from and up@to (omitted -> host default).
         Fire-and-forget — advance the sim to apply.
         """

@@ -158,8 +158,8 @@ static bool popup_declare(nt_ui_context_t *ctx, uint32_t id, const nt_ui_popup_s
     const nt_ui_anim_interaction_t *a = nt_ui_anim(ctx, id, &tgt, 0.0F, style->ease_speed);
     const float t = a->value_t;
     // #endregion
-    const float screen_w = nt_ui_clay_priv_layout_width(ctx->clay);
-    const float screen_h = nt_ui_clay_priv_layout_height(ctx->clay);
+    const float screen_w = ctx->mapping.layout_w;
+    const float screen_h = ctx->mapping.layout_h;
     const nt_ui_popup_side_t side = popup_resolve_side(ctx, id, anchor, screen_w, screen_h);
     if (info != NULL) {
         *info = (nt_ui_popup_info_t){.side = (uint8_t)side, .reason = (slot != NULL) ? slot->reason : NT_UI_POPUP_CLOSE_NONE};

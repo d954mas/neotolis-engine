@@ -46,11 +46,6 @@ int nt_ui_clay_priv_pointer_pressed(Clay_Context *clay);
 int32_t nt_ui_clay_priv_hashmap_slot_for_id(Clay_Context *clay, uint32_t id);
 /* May shift between frames as Clay reuses array slots — DO NOT cache. */
 int32_t nt_ui_clay_priv_layout_index_for_id(Clay_Context *clay, uint32_t id);
-/* Clay keeps last frame's ids across BeginLayout's ephemeral reset. */
-bool nt_ui_clay_priv_bbox_for_id(Clay_Context *clay, uint32_t id, float *x, float *y, float *w, float *h);
-/* Layout dimensions set by last nt_ui_begin. Hit-test reads these for NDC conversion. */
-float nt_ui_clay_priv_layout_width(Clay_Context *clay);
-float nt_ui_clay_priv_layout_height(Clay_Context *clay);
 // #endregion
 
 // #region in-frame ctx getter
