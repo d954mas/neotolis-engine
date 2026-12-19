@@ -992,20 +992,29 @@ space. A rotated scroll container is clipped by the AABB of its
 rotated corners, so content can poke past the visual corners.
 Stencil-mask fix is out of scope for v1.
 
-**One clip table per frame.** `nt_ui_end` resolves every clip once, in declaration order,
-into a table of device-pixel rects. Entry 0 is the device rect; each element that clips
-(`.clip` on either axis) adds one entry: the AABB of its box as drawn, rounded to pixels
-(see "Device rect") and intersected with its parent entry. On an axis it does not clip, an
-entry keeps its parent's edges. Every element carries the index of the entry it is drawn
-under, its own when it clips, so a clip element's background and border share its scissor.
-A floating element takes the entry of the element named by its `clipElementId` (Clay sets it
-from `clipTo = ATTACHED_PARENT`), or 0, so a float follows its clip under any transform. The
-walker sets the scissor from that index when it changes between commands, hit-test takes a
-pointer only inside the entry's rect, and the DevAPI probe intersects `shown` with it: the
-three agree pixel for pixel. A clip element's own hit padding (a scroll surface) is cut at
-its own edge, so what is clickable is what is drawn. Clay's limit on clip and scroll
-elements (`CLAY__MAX_SCROLL_CONTAINERS`, 64) sizes the table, `NT_UI_MAX_CLIPS`; one more
-asserts.
+**One clip table per frame.** `nt_ui_end` resolves every clip once, root by root and in
+preorder inside a root, into a table of device-pixel rects. Entry 0 is the device rect;
+each element that clips (`.clip` on either axis) adds one entry: the AABB of its box as
+drawn, rounded to pixels (see "Device rect") and intersected with its parent entry. On an
+axis it does not clip, an entry keeps its parent's edges. Every element carries the index of
+the entry it is drawn and hit under. A clip element itself stays under its parent's entry,
+as with CSS `overflow: hidden`: its own entry holds only its children, so its background,
+border, custom draws and hit padding are cut by its ancestors only. A floating element takes
+the entry of the element named by its `clipElementId`, or 0. Clay sets that id from
+`clipTo = ATTACHED_PARENT`: the attach parent when it clips under `ATTACH_TO_PARENT`, the
+parent's own enclosing clip under `ATTACH_TO_ELEMENT_WITH_ID`. So a float follows its clip
+under any transform. The walker sets the scissor from that index when it changes between
+commands, hit-test takes a pointer only inside the entry's rect, and the DevAPI probe
+intersects `shown` with it: the three agree pixel for pixel. Hit-test reads the table in
+the layout of the frame that built it (each entry keeps its rect converted to layout), so a
+resize between frames moves clip and box together. A pointer exactly on a right or bottom
+edge is outside, for the clip and for the element's own box, as for a pixel.
+
+Clay's pool of clip and scroll elements (`CLAY__MAX_SCROLL_CONTAINERS`, 64) sizes the table,
+`NT_UI_MAX_CLIPS`. Clay keeps last frame's clip ids in that pool until the next
+`nt_ui_begin` drops the ones not declared again, so the limit counts the distinct clip ids
+of two consecutive frames: a frame that swaps every clip id (a virtual list that pages
+rows with clipped fields) fits half as many. One more asserts in Clay.
 
 In a 3D context the box goes through the element's world matrix with its depth bias and
 through `view_proj`; the quad is clipped to the near and far planes first, as the GPU clips

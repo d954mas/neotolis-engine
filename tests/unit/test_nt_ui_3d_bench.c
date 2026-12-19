@@ -13,8 +13,6 @@
  *   - compose_2x3:      2x3 affine multiplication (current compose)
  *   - compose_mat4:     mat4 × mat4 via cglm (proposed compose)
  *   - memory:           tree_baked/hit_baked sizes for max_elements scan
- *   - clip_chain_2d:    nested clip ancestors at depth 1/4/16 (2D path)
- *   - clip_chain_3d:    same nesting (raycast path)
  *
  * Goal: empirical answer to "can we afford Plan A perf-wise?". */
 
@@ -451,72 +449,6 @@ static void bench_memory(void) {
     }
 }
 
-/* ---- Clip chain compound (nesting depth) ---- */
-
-static void bench_clip_chain_2d(void) {
-    init_widgets();
-    /* Simulate: per hit-test, also invert N ancestor 2D affines (clip chain). */
-    const uint32_t depths[] = {1, 4, 16};
-    for (size_t d = 0; d < sizeof(depths) / sizeof(depths[0]); ++d) {
-        const uint32_t depth = depths[d];
-        uint32_t hits = 0;
-        const uint64_t t0 = nt_time_nanos();
-        for (uint32_t f = 0; f < BENCH_FRAMES; ++f) {
-            const float px = s_mouse_x[f];
-            const float py = s_mouse_y[f];
-            for (uint32_t i = 0; i < BENCH_WIDGETS; ++i) {
-                /* Leaf check + N ancestors. */
-                if (hit_2d(&s_widgets[i], px, py)) {
-                    hits++;
-                }
-                for (uint32_t a = 0; a < depth; ++a) {
-                    /* Use neighbouring widget as proxy for ancestor. */
-                    (void)hit_2d(&s_widgets[(i + a + 1) % BENCH_WIDGETS], px, py);
-                }
-            }
-        }
-        const uint64_t t1 = nt_time_nanos();
-        s_sink ^= hits;
-        const double total_ns = (double)(t1 - t0);
-        const double per_op_ns = total_ns / (double)BENCH_REPS;
-        (void)printf("[BENCH] clip_chain_2d depth=%2u: %.2f ns/op (%u hits)\n", depth, per_op_ns, hits);
-    }
-}
-
-static void bench_clip_chain_3d(void) {
-    init_widgets();
-    mat4 vp;
-    glm_ortho(0.0F, 1000.0F, 0.0F, 800.0F, -1.0F, 1.0F, vp);
-    mat4 inv_vp;
-    glm_mat4_inv(vp, inv_vp);
-    float inv_vp_flat[16];
-    memcpy(inv_vp_flat, inv_vp, 64);
-
-    const uint32_t depths[] = {1, 4, 16};
-    for (size_t d = 0; d < sizeof(depths) / sizeof(depths[0]); ++d) {
-        const uint32_t depth = depths[d];
-        uint32_t hits = 0;
-        const uint64_t t0 = nt_time_nanos();
-        for (uint32_t f = 0; f < BENCH_FRAMES; ++f) {
-            const float px_ndc = ((s_mouse_x[f] / 1000.0F) * 2.0F) - 1.0F;
-            const float py_ndc = ((s_mouse_y[f] / 800.0F) * 2.0F) - 1.0F;
-            for (uint32_t i = 0; i < BENCH_WIDGETS; ++i) {
-                if (raycast_widget(&s_widgets[i], inv_vp_flat, px_ndc, py_ndc)) {
-                    hits++;
-                }
-                for (uint32_t a = 0; a < depth; ++a) {
-                    (void)raycast_widget(&s_widgets[(i + a + 1) % BENCH_WIDGETS], inv_vp_flat, px_ndc, py_ndc);
-                }
-            }
-        }
-        const uint64_t t1 = nt_time_nanos();
-        s_sink ^= hits;
-        const double total_ns = (double)(t1 - t0);
-        const double per_op_ns = total_ns / (double)BENCH_REPS;
-        (void)printf("[BENCH] clip_chain_3d depth=%2u: %.2f ns/op (%u hits)\n", depth, per_op_ns, hits);
-    }
-}
-
 /* ---- Smoke test gates the bench loops are sane (asserts hit counts > 0). ---- */
 
 static void test_bench_smoke(void) {
@@ -545,9 +477,6 @@ int main(void) {
     bench_compose_mat4();
     (void)printf("\n=== Memory ===\n");
     bench_memory();
-    (void)printf("\n=== Clip chain compound ===\n");
-    bench_clip_chain_2d();
-    bench_clip_chain_3d();
     (void)printf("\n=== End bench ===\n");
     return UNITY_END();
 }

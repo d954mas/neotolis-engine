@@ -747,7 +747,7 @@ typedef struct Clay_RenderCommand {
     // Note: the render command array is already sorted in ascending order, and will produce correct results if drawn in naive order.
     // This field is intended for use in batching renderers for improved performance.
     int16_t zIndex;
-    int32_t nt_layout_index; // NT patch: source layout element index (-1 for synthetic)
+    int32_t nt_layout_index; // NT patch: source layout element index (stale on synthetic scissors)
     // Specifies how to handle rendering of this command.
     // CLAY_RENDER_COMMAND_TYPE_RECTANGLE - The renderer should draw a solid color rectangle.
     // CLAY_RENDER_COMMAND_TYPE_BORDER - The renderer should draw a colored border inset into the bounding box.

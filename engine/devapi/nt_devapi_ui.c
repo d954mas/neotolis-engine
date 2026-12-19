@@ -354,21 +354,19 @@ static const nt_devapi_command k_ui_cmds[] = {
     {
         .method = "ui.tree",
         .summary = "IMMEDIATE read of the last completed frame's UI tree (FULL tree of the ctx incl. invisible/disabled; `truncated` true only when the internal DFS-depth limit cut it, never "
-                   "an element-count cap) + a {space,origin,y_axis,width,height,dpr,projection,viewport?} block (viewport omitted when projection==3d); bounds are Y-up (origin bottom-left), same "
-                   "space ui.click({x,y}) takes",
+                   "an element-count cap) + a {space,origin,y_axis,dpr,projection} block; bounds and shown are device px, origin top-left, y down, the space "
+                   "ui.click({x,y}) and capture.frame use",
         .params_shape = "{ctx?:string}",
-        .result_shape =
-            "{space:string,origin:string,y_axis:string,width:number,height:number,dpr:number,projection:string,viewport?:{x,y,w,h},truncated:bool,nodes:[{id,parent,role,id_string,text,label,"
-            "child_count,visible,enabled,bounds,shown}]}",
+        .result_shape = "{space:string,origin:string,y_axis:string,dpr:number,projection:string,truncated:bool,nodes:[{id,parent,role,id_string,text,label,"
+                        "child_count,visible,enabled,bounds,shown}]}",
         .fn = cmd_ui_tree,
     },
     {
         .method = "ui.element",
-        .summary = "one UI node resolved by developer string id (unknown/stale id -> bad_params; a miss under a truncated snapshot says so); bounds Y-up (origin bottom-left)",
+        .summary = "one UI node resolved by developer string id (unknown/stale id -> bad_params; a miss under a truncated snapshot says so); bounds device px, origin top-left",
         .params_shape = "{id:string, ctx?:string}",
-        .result_shape =
-            "{space:string,origin:string,y_axis:string,width:number,height:number,dpr:number,projection:string,viewport?:{x,y,w,h},truncated:bool,node:{id,parent,role,id_string,text,label,"
-            "child_count,visible,enabled,bounds,shown}}",
+        .result_shape = "{space:string,origin:string,y_axis:string,dpr:number,projection:string,truncated:bool,node:{id,parent,role,id_string,text,label,"
+                        "child_count,visible,enabled,bounds,shown}}",
         .fn = cmd_ui_element,
     },
     {
@@ -380,22 +378,22 @@ static const nt_devapi_command k_ui_cmds[] = {
     },
     {
         .method = "ui.click",
-        .summary = "resolve a developer string id (or Y-up {x,y}, origin bottom-left — same space as ui.tree bounds) -> center -> mouse press@0 + release@hold (fire-and-forget; advance a frame "
-                   "to apply)",
+        .summary = "resolve a developer string id (or {x,y}, device px top-left, the space of ui.tree bounds) -> the center of its shown pixels (an id must take the "
+                   "pointer there, else bad_params) -> mouse press@0 + release@hold (fire-and-forget; advance a frame to apply)",
         .params_shape = "{id:string|{x,y}, hold?:number, ctx?:string}",
         .result_shape = "{queued:number}",
         .fn = cmd_ui_click,
     },
     {
         .method = "ui.move",
-        .summary = "resolve id (or Y-up {x,y}, origin bottom-left) -> element center -> synthetic mouse move there, no button: a hover (fire-and-forget)",
+        .summary = "resolve id (or {x,y}, device px top-left) -> shown center -> synthetic mouse move there, no button: a hover (fire-and-forget)",
         .params_shape = "{id:string|{x,y}, ctx?:string}",
         .result_shape = "{queued:number}",
         .fn = cmd_ui_move,
     },
     {
         .method = "ui.scroll",
-        .summary = "resolve id (or Y-up {x,y}, origin bottom-left) -> element center -> synthetic move + wheel(dx,dy) notches (fire-and-forget)",
+        .summary = "resolve id (or {x,y}, device px top-left) -> shown center -> synthetic move + wheel(dx,dy) notches (fire-and-forget)",
         .params_shape = "{id:string|{x,y}, dx?:number, dy?:number, ctx?:string}",
         .result_shape = "{queued:number}",
         .fn = cmd_ui_scroll,
@@ -403,7 +401,7 @@ static const nt_devapi_command k_ui_cmds[] = {
     {
         .method = "ui.drag",
         .summary =
-            "resolve from/to (id|Y-up {x,y}, origin bottom-left) -> mouse press@from + frames interpolated moves + release@to (explicit points, NO interpolation owner; frames in " UI_DRAG_FRAMES_RANGE
+            "resolve from/to (id|{x,y}, device px top-left) -> mouse press@from + frames interpolated moves + release@to (explicit points, NO interpolation owner; frames in " UI_DRAG_FRAMES_RANGE
             ", a 0-frame drag cannot reach `to`; fire-and-forget)",
         .params_shape = "{from:string|{x,y}, to:string|{x,y}, frames?:number (>=1), ctx?:string}",
         .result_shape = "{queued:number}",

@@ -277,13 +277,19 @@ static float scroll_sample_vel(float prev_vel, float delta, float dt) {
 typedef struct {
     uint32_t id;
     nt_ui_scroll_state_t *s;
+    uint16_t up;  /* the clips[] entry around element id last frame: where its chain goes on */
     uint8_t axes; /* NT_UI_DRAG_X | NT_UI_DRAG_Y */
 } gesture_link_t;
 
 static gesture_link_t gesture_link(nt_ui_context_t *ctx, uint32_t id) {
     gesture_link_t link = {.id = id};
     /* Declared last frame: Clay can keep a vanished scroll's data one frame longer. */
-    if (nt_ui_internal_live_slot(ctx, id) < 0 || !nt_ui_state_has_tag(ctx, id, NT_UI_SCROLL_TAG)) {
+    const int32_t slot = nt_ui_internal_live_slot(ctx, id);
+    if (slot < 0) {
+        return link;
+    }
+    link.up = ctx->hit_baked[slot].clip;
+    if (!nt_ui_state_has_tag(ctx, id, NT_UI_SCROLL_TAG)) {
         return link;
     }
     const Clay_ScrollContainerData scd = Clay_GetScrollContainerData((Clay_ElementId){.id = id});
@@ -294,25 +300,19 @@ static gesture_link_t gesture_link(nt_ui_context_t *ctx, uint32_t id) {
     return link;
 }
 
-/* The clip element around scroll `id` in last frame's clips (0 = none): a scroll clips, so its entry's parent. */
-static uint32_t clip_parent(const nt_ui_context_t *ctx, uint32_t id) {
-    const int32_t slot = nt_ui_internal_live_slot(ctx, id);
-    return (slot >= 0) ? ctx->clips[ctx->clips[ctx->hit_baked[slot].clip].parent].id : 0U;
+/* The innermost scroll at or above element `id` in last frame's clips, the ones the hit test reads: `id`, then
+ * the clip element of each enclosing entry (a scroll clips, so it owns one). A floating element that takes no
+ * clip (every popup) sits in entry 0, so nothing inside it reaches a scroll behind it. */
+static gesture_link_t gesture_chain(nt_ui_context_t *ctx, uint32_t id) {
+    gesture_link_t link = gesture_link(ctx, id);
+    while (link.s == NULL && link.up != 0U) {
+        link = gesture_link(ctx, ctx->clips[link.up].id);
+    }
+    return link;
 }
 
-/* The innermost scroll at or above element `id` in last frame's clips, the ones the hit test reads. A scroll
- * clips, so its own entry starts the chain. A floating element that takes no clip (every popup) sits in
- * entry 0, so nothing inside it reaches a scroll behind it. */
-static gesture_link_t gesture_chain(nt_ui_context_t *ctx, uint32_t id) {
-    const int32_t slot = nt_ui_internal_live_slot(ctx, id);
-    for (uint32_t e = (slot >= 0) ? ctx->hit_baked[slot].clip : 0U; e != 0U; e = ctx->clips[e].parent) {
-        const gesture_link_t link = gesture_link(ctx, ctx->clips[e].id);
-        if (link.s != NULL) {
-            return link;
-        }
-    }
-    return (gesture_link_t){0};
-}
+/* The next scroll out from `link` on its chain. */
+static gesture_link_t gesture_next(nt_ui_context_t *ctx, gesture_link_t link) { return gesture_chain(ctx, ctx->clips[link.up].id); }
 
 /* How a hit on a registry record counts: a scroll's own id is its surface, hit only while it can
  * move (a fitting list is see-through); an inspector pane wins outright over any game record. */
@@ -385,7 +385,7 @@ static void gesture_press(nt_ui_context_t *ctx, uint32_t i, gesture_link_t start
         }
     }
     bool can_scroll = false;
-    for (gesture_link_t link = start; link.s != NULL; link = gesture_chain(ctx, clip_parent(ctx, link.id))) {
+    for (gesture_link_t link = start; link.s != NULL; link = gesture_next(ctx, link)) {
         if (link.axes == 0U) {
             continue;
         }
@@ -445,7 +445,7 @@ static void gesture_decide(nt_ui_context_t *ctx, uint32_t i, const float slop[2]
         cap->pending_scroll = 0U; /* the chain vanished: nothing can take the press any more */
         return;
     }
-    for (gesture_link_t link = first; link.s != NULL; link = gesture_chain(ctx, clip_parent(ctx, link.id))) {
+    for (gesture_link_t link = first; link.s != NULL; link = gesture_next(ctx, link)) {
         const float r = gesture_crossing(d, slop, link.axes);
         if (r > best) {
             best = r;
@@ -490,7 +490,7 @@ static void gesture_route_wheel(nt_ui_context_t *ctx, uint32_t i, const float sl
         cap->wheel_anchor[1] = p->y;
     }
     cap->wheel_idle = 0.0F;
-    for (gesture_link_t link = gesture_chain(ctx, ctx->pointer_hot[i].id); link.s != NULL; link = gesture_chain(ctx, clip_parent(ctx, link.id))) {
+    for (gesture_link_t link = gesture_chain(ctx, ctx->pointer_hot[i].id); link.s != NULL; link = gesture_next(ctx, link)) {
         for (int a = 0; a < 2; ++a) {
             if (wheel[a] != 0.0F && owner[a] == 0U && (link.axes & (1U << a)) != 0U) {
                 owner[a] = link.id;

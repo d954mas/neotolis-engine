@@ -106,26 +106,6 @@ int32_t nt_ui_clay_priv_hashmap_slot_for_id(Clay_Context *clay, uint32_t id) {
     Clay_SetCurrentContext(saved);
     return slot;
 }
-
-bool nt_ui_clay_priv_bbox_for_id(Clay_Context *clay, uint32_t id, float *x, float *y, float *w, float *h) {
-    NT_ASSERT(clay != NULL && "nt_ui_clay_priv_bbox_for_id: clay must be non-NULL");
-    if (id == 0U) {
-        return false;
-    }
-    Clay_Context *saved = Clay_GetCurrentContext();
-    Clay_SetCurrentContext(clay);
-    Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(id);
-    bool ok = false;
-    if (item != NULL && item != &Clay_LayoutElementHashMapItem_DEFAULT) {
-        *x = item->boundingBox.x;
-        *y = item->boundingBox.y;
-        *w = item->boundingBox.width;
-        *h = item->boundingBox.height;
-        ok = true;
-    }
-    Clay_SetCurrentContext(saved);
-    return ok;
-}
 // #endregion
 
 // #region inspector_internal_accessors
@@ -492,6 +472,8 @@ static void bt_dfs_subtree(nt_ui_context_t *ctx, Clay_Context *cc, int32_t root_
             ctx->tree_baked[f->elem_idx].hierarchy_depth = f->hierarchy_depth;
             ctx->tree_baked[f->elem_idx].order = ((uint32_t)root_idx << 16U) | (uint32_t)f->elem_idx;
             ctx->tree_baked[f->elem_idx].last_inside = (uint16_t)elem->nt_last_index; /* 0 for text: never a target */
+            /* A clip element draws and hits under its parent's entry; its own entry holds its children. */
+            ctx->tree_baked[f->elem_idx].clip = f->clip;
             if (clip_cfg != NULL) {
                 const Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(elem->id);
                 NT_ASSERT(item != &Clay_LayoutElementHashMapItem_DEFAULT && "build_tree: element's own hashmap lookup failed");
@@ -501,7 +483,6 @@ static void bt_dfs_subtree(nt_ui_context_t *ctx, Clay_Context *cc, int32_t root_
 #endif
                 f->clip = nt_ui_internal_add_clip(ctx, elem->id, f->clip, &ctx->tree_baked[f->elem_idx], item->boundingBox, clip_cfg->horizontal, clip_cfg->vertical, flat);
             }
-            ctx->tree_baked[f->elem_idx].clip = f->clip;
             memcpy(f->m, m_cur, sizeof m_cur);
             f->opacity = op;
         }
@@ -537,8 +518,7 @@ void nt_ui_internal_build_tree(nt_ui_context_t *ctx) {
     const int32_t R = cc->layoutElementTreeRoots.length;
 
     // #region init + degenerate-early-out
-    ctx->clips[0] = (nt_ui_clip_t){.px = ctx->mapping.viewport};
-    ctx->clip_count = 1U;
+    nt_ui_internal_reset_clips(ctx);
     /* Covers unvisited elements (R==0). */
     const nt_ui_baked_xform_t identity = nt_ui_internal_identity_baked();
     for (int32_t i = 0; i < N; ++i) {
@@ -582,12 +562,16 @@ void nt_ui_internal_build_tree(nt_ui_context_t *ctx) {
             NT_ASSERT(p_elem_idx < elem_idx && "build_tree: floating parent must be declared before its floating element");
             seed = ctx->tree_baked[p_elem_idx];
             seed.hierarchy_depth = (uint16_t)(seed.hierarchy_depth + 1U);
-            /* A float clips to the clip Clay chose for it (clipTo), not its parent's: none is the whole viewport. */
+            /* A float clips to the entry of the clip Clay chose for it (clipTo), not its parent's: none is the whole
+             * viewport. That element is declared earlier, so its root was walked first. */
             seed.clip = 0U;
             if (root->clipElementId != 0U) {
-                const Clay_LayoutElementHashMapItem *c_item = Clay__GetHashMapItem(root->clipElementId);
-                NT_ASSERT(c_item != &Clay_LayoutElementHashMapItem_DEFAULT && "build_tree: a float's clip element was not declared this frame");
-                seed.clip = ctx->tree_baked[c_item->layoutElement - cc->layoutElements.internalArray].clip;
+                uint16_t e = 1U;
+                while (e < ctx->clip_count && ctx->clips[e].id != root->clipElementId) {
+                    ++e;
+                }
+                NT_ASSERT(e < ctx->clip_count && "build_tree: a float's clip element has no entry this frame");
+                seed.clip = e;
             }
         }
         /* Clay sorted the tree roots by band, stably: the index is the root's place in the stacking order. */
@@ -728,18 +712,12 @@ static bool probe_fill_rects(const nt_ui_context_t *ctx, int32_t elem_idx, Clay_
     bounds[1] = (float)vp->y + (r[1] * sy);
     bounds[2] = (r[2] - r[0]) * sx;
     bounds[3] = (r[3] - r[1]) * sy;
-    const nt_ui_viewport_t px = nt_ui_layout_rect_to_screen(ctx, r[0], r[1], r[2], r[3]);
-    const nt_ui_viewport_t c = ctx->clips[ctx->tree_baked[elem_idx].clip].px;
-    const int32_t x0 = px.x > c.x ? px.x : c.x;
-    const int32_t y0 = px.y > c.y ? px.y : c.y;
-    const int32_t x1 = (px.x + px.w) < (c.x + c.w) ? (px.x + px.w) : (c.x + c.w);
-    const int32_t y1 = (px.y + px.h) < (c.y + c.h) ? (px.y + px.h) : (c.y + c.h);
-    const bool any = x1 > x0 && y1 > y0;
-    shown[0] = (float)x0;
-    shown[1] = (float)y0;
-    shown[2] = any ? (float)(x1 - x0) : 0.0F;
-    shown[3] = any ? (float)(y1 - y0) : 0.0F;
-    return any;
+    const nt_ui_viewport_t px = nt_ui_internal_clip_pixels(ctx, r, ctx->clips[ctx->tree_baked[elem_idx].clip].px, true, true);
+    shown[0] = (float)px.x;
+    shown[1] = (float)px.y;
+    shown[2] = (float)px.w;
+    shown[3] = (float)px.h;
+    return px.w > 0 && px.h > 0;
 }
 
 /* Coarse role for an unregistered, non-text element (text leaves resolve to ROLE_TEXT earlier). */
@@ -775,7 +753,6 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
     Clay_Context *saved = Clay_GetCurrentContext();
     Clay_SetCurrentContext(ctx->clay);
 
-    const int32_t baked_count = ctx->clay->layoutElements.length;
     uint32_t written = 0U;
     const int32_t roots = ctx->clay->layoutElementTreeRoots.length;
 
@@ -853,10 +830,8 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
 
                     node->enabled = nt_ui_internal_widget_enabled(ctx, el->id);
 
-                    if (visible && stack[top].elem_idx >= 0 && stack[top].elem_idx < baked_count) {
-                        if (ctx->tree_baked[stack[top].elem_idx].opacity <= NT_UI_PROBE_OPACITY_MIN) {
-                            visible = false;
-                        }
+                    if (visible && ctx->tree_baked[stack[top].elem_idx].opacity <= NT_UI_PROBE_OPACITY_MIN) {
+                        visible = false;
                     }
                     node->visible = visible;
 

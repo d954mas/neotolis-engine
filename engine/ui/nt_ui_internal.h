@@ -67,7 +67,7 @@ typedef struct {
     /* Stacking order for painting and hit: (tree root index in Clay's sorted root order: band, then
      * declaration) << 16 | layout element index (declaration order, preorder inside one root). */
     uint32_t order;
-    uint16_t clip; /* the clips[] entry it draws and hits under: its own when it clips, else its parent's */
+    uint16_t clip; /* the clips[] entry it draws and hits under; a clip element's own entry holds only its children */
     uint16_t _pad;
 } nt_ui_baked_xform_t;
 _Static_assert(sizeof(nt_ui_baked_xform_t) == 80, "nt_ui_baked_xform_t fixed at 80B");
@@ -152,12 +152,16 @@ static inline nt_ui_baked_xform_t nt_ui_internal_identity_baked(void) {
 }
 
 /* One frame's clips (spec: "Scissor limitation"). Each clip element also takes one of Clay's scroll-container
- * slots, so Clay's pool size bounds the table (asserted equal in nt_ui_clay_impl.c). */
+ * slots, so Clay's pool size bounds the table (asserted equal in nt_ui_clay_impl.c: Clay defines its size only
+ * in its implementation section). */
 #define NT_UI_MAX_CLIPS 64
 typedef struct {
     nt_ui_viewport_t px; /* device px, cut by the parent's rect */
-    uint32_t id;         /* the clip element; 0 for entry 0, the whole viewport */
-    uint16_t parent;     /* the enclosing entry */
+    /* px in layout, through the mapping it was built under: hit-tests next frame compare in that frame's layout */
+    float lt[2];
+    float rb[2];
+    uint32_t id;     /* the clip element; 0 for entry 0, the whole viewport */
+    uint16_t parent; /* the enclosing entry */
 } nt_ui_clip_t;
 
 /* Per-frame record of a step, blocker, scroll surface or scrollbar, used next frame by the
@@ -594,9 +598,13 @@ void nt_ui_internal_emit_outline_m(nt_resource_t atlas, uint32_t region, const f
  * m is the box's world matrix; the quad is clipped to the near and far planes, as the GPU clips it, and
  * projected through view_proj. False when no part of it lies between them. */
 bool nt_ui_internal_box_layout_aabb(const nt_ui_context_t *ctx, const float m[16], Clay_BoundingBox box, bool flat, float out[4]);
-/* Adds the clips[] entry of clip element `id` inside entry `parent`: the device pixels of its box as drawn
- * (b with its depth bias unless flat) on the clipped axes, the parent's edges on the others, cut by the
- * parent's rect. Returns its index. */
+/* The device pixels of layout AABB r (l, t, r, b) on the clipped axes, rounded as a fill covers them, the
+ * parent's edges on the others, cut by the parent rect. */
+nt_ui_viewport_t nt_ui_internal_clip_pixels(const nt_ui_context_t *ctx, const float r[4], nt_ui_viewport_t parent, bool clip_x, bool clip_y);
+/* Starts the frame's clip table with entry 0, the device rect. */
+void nt_ui_internal_reset_clips(nt_ui_context_t *ctx);
+/* Adds the clips[] entry of clip element `id` inside entry `parent`: the pixels of its box as drawn (b with its
+ * depth bias unless flat). Returns its index. */
 uint16_t nt_ui_internal_add_clip(nt_ui_context_t *ctx, uint32_t id, uint16_t parent, const nt_ui_baked_xform_t *b, Clay_BoundingBox box, bool clip_x, bool clip_y, bool flat);
 
 /* Scroll offset for an engine-internal clip pane (inspector) keyed by Clay element id; drives

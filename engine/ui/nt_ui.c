@@ -1601,8 +1601,8 @@ static void emit_custom(const nt_ui_context_t *ctx, const Clay_RenderCommand *c,
 
 // #region walk
 /* SCISSOR/CUSTOM/NONE = hard barriers; never reordered. */
-/* The baked stacking order covers every command (Clay stamps zIndex on RECT/TEXT/SCISSOR only). Only
- * synthetic scissors carry -1, and those are barriers, so a segmentable command always maps to a layout element. */
+/* The baked stacking order covers every command (Clay stamps zIndex on RECT/TEXT/SCISSOR only). Scissor
+ * commands are barriers and never resolve an element (a synthetic one's index is stale). */
 static const nt_ui_baked_xform_t *cmd_baked(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, int32_t n_elements) {
     NT_ASSERT(c->nt_layout_index >= 0 && c->nt_layout_index < n_elements && "segmentable command without layout element");
     return &ctx->tree_baked[c->nt_layout_index];
@@ -1781,8 +1781,35 @@ static void clip_axis(float lo, float hi, float layout_size, int32_t vp_pos, int
     *out_size = to > from ? to - from : 0;
 }
 
-uint16_t nt_ui_internal_add_clip(nt_ui_context_t *ctx, uint32_t id, uint16_t parent, const nt_ui_baked_xform_t *b, Clay_BoundingBox box, bool clip_x, bool clip_y, bool flat) {
+nt_ui_viewport_t nt_ui_internal_clip_pixels(const nt_ui_context_t *ctx, const float r[4], nt_ui_viewport_t parent, bool clip_x, bool clip_y) {
+    const nt_ui_viewport_t *vp = &ctx->mapping.viewport;
+    nt_ui_viewport_t px = parent; /* an unclipped axis keeps the parent's edges */
+    if (clip_x) {
+        clip_axis(r[0], r[2], ctx->mapping.layout_w, vp->x, vp->w, parent.x, parent.w, &px.x, &px.w);
+    }
+    if (clip_y) {
+        clip_axis(r[1], r[3], ctx->mapping.layout_h, vp->y, vp->h, parent.y, parent.h, &px.y, &px.h);
+    }
+    return px;
+}
+
+static uint16_t push_clip(nt_ui_context_t *ctx, nt_ui_viewport_t px, uint32_t id, uint16_t parent) {
     NT_ASSERT(ctx->clip_count <= NT_UI_MAX_CLIPS && "nt_ui: more clip elements in one frame than NT_UI_MAX_CLIPS");
+    const uint16_t idx = (uint16_t)ctx->clip_count++;
+    nt_ui_clip_t *c = &ctx->clips[idx];
+    *c = (nt_ui_clip_t){.px = px, .id = id, .parent = parent};
+    /* The pointer's own conversion: a pointer on a whole-pixel edge decides exactly. */
+    screen_to_layout(&ctx->mapping, (const float[2]){(float)px.x, (float)px.y}, c->lt);
+    screen_to_layout(&ctx->mapping, (const float[2]){(float)(px.x + px.w), (float)(px.y + px.h)}, c->rb);
+    return idx;
+}
+
+void nt_ui_internal_reset_clips(nt_ui_context_t *ctx) {
+    ctx->clip_count = 0U;
+    (void)push_clip(ctx, ctx->mapping.viewport, 0U, 0U);
+}
+
+uint16_t nt_ui_internal_add_clip(nt_ui_context_t *ctx, uint32_t id, uint16_t parent, const nt_ui_baked_xform_t *b, Clay_BoundingBox box, bool clip_x, bool clip_y, bool flat) {
     /* Check the layout box before the corner AABB: fminf/fmaxf would drop a NaN width. Empty is valid. */
     NT_ASSERT(isfinite(box.x + box.width) && isfinite(box.y + box.height) && "nt_ui clip bbox must be finite");
     float m[16];
@@ -1792,18 +1819,7 @@ uint16_t nt_ui_internal_add_clip(nt_ui_context_t *ctx, uint32_t id, uint16_t par
     }
     float r[4] = {0.0F, 0.0F, 0.0F, 0.0F}; /* nothing between the near and far planes: an empty clip */
     (void)nt_ui_internal_box_layout_aabb(ctx, m, box, flat, r);
-    const nt_ui_viewport_t p = ctx->clips[parent].px;
-    const nt_ui_viewport_t *vp = &ctx->mapping.viewport;
-    nt_ui_viewport_t px = p; /* an unclipped axis keeps the parent's edges */
-    if (clip_x) {
-        clip_axis(r[0], r[2], ctx->mapping.layout_w, vp->x, vp->w, p.x, p.w, &px.x, &px.w);
-    }
-    if (clip_y) {
-        clip_axis(r[1], r[3], ctx->mapping.layout_h, vp->y, vp->h, p.y, p.h, &px.y, &px.h);
-    }
-    const uint16_t idx = (uint16_t)ctx->clip_count++;
-    ctx->clips[idx] = (nt_ui_clip_t){.px = px, .id = id, .parent = parent};
-    return idx;
+    return push_clip(ctx, nt_ui_internal_clip_pixels(ctx, r, ctx->clips[parent].px, clip_x, clip_y), id, parent);
 }
 
 /* For 2D ctx: bake the screen Y-flip (Clay Y-down → GL Y-up) into world_mat4 = Y_flip · ws->m.
@@ -2320,17 +2336,6 @@ static bool raycast_hit(const float inv_view_proj[16], const nt_ui_baked_xform_t
     return true;
 }
 
-/* The layout pointer lies in the pixels of clips[ci], half-open as pixels are. The edges take the pointer's own
- * device-to-layout conversion, so a pointer on a whole-pixel edge decides exactly. */
-static bool in_clip(const nt_ui_context_t *ctx, uint16_t ci, float px, float py) {
-    const nt_ui_viewport_t r = ctx->clips[ci].px;
-    float lo[2];
-    float hi[2];
-    screen_to_layout(&ctx->mapping, (const float[2]){(float)r.x, (float)r.y}, lo);
-    screen_to_layout(&ctx->mapping, (const float[2]){(float)(r.x + r.w), (float)(r.y + r.h)}, hi);
-    return px >= lo[0] && px < hi[0] && py >= lo[1] && py < hi[1];
-}
-
 /* Map device pointer (px,py) → element-LOCAL Clay-layout coords (lx,ly) via the element's baked
  * transform (slot already validated by the caller). Mirrors the resolve-time path: 3D ctx unprojects
  * through inv_view_proj + intersects the widget plane (raycast_hit); 2D ctx applies the inverse 2×2
@@ -2370,11 +2375,16 @@ static bool map_pointer_to_local(const nt_ui_context_t *ctx, const nt_ui_baked_x
     return true;
 }
 
-/* The hit-snapshot slot of `id` when the pointer lies in its clip and maps into its plane, with the pointer in its
- * local layout coords; -1 otherwise. Hit-tests read last frame's snapshot, which Clay keeps one frame. */
+/* The hit-snapshot slot of `id` when the pointer lies in its clip (half-open, as pixels are) and maps into its
+ * plane, with the pointer in its local layout coords; -1 otherwise. Hit-tests read last frame's snapshot, which
+ * Clay keeps one frame. */
 static int32_t hit_to_local(const nt_ui_context_t *ctx, uint32_t id, float px, float py, float *out_lx, float *out_ly, float *out_t) {
     const int32_t slot = nt_ui_internal_live_slot(ctx, id);
-    if (slot < 0 || !in_clip(ctx, ctx->hit_baked[slot].clip, px, py)) {
+    if (slot < 0) {
+        return -1;
+    }
+    const nt_ui_clip_t *c = &ctx->clips[ctx->hit_baked[slot].clip];
+    if (px < c->lt[0] || px >= c->rb[0] || py < c->lt[1] || py >= c->rb[1]) {
         return -1;
     }
     /* Screen dims only needed for raycast NDC conversion — skip the two getters on the 2D hot path. */
@@ -2389,7 +2399,7 @@ static int32_t hit_to_local(const nt_ui_context_t *ctx, uint32_t id, float px, f
 
 /* out_t / out_order (both nullable, valid only when this returns true): out_t = world distance from
  * the near plane to the hit in 3D ctx (0 in 2D); out_order = the hit element's stacking order, used for
- * front-most arbitration. Padding grows the box, never its clip: a scroll's surface ends at its own edge. */
+ * front-most arbitration. Padding grows the box, never its clip. The box is half-open like the clip. */
 static bool ui_hit_test(const nt_ui_context_t *ctx, uint32_t id, float px, float py, const int16_t pad_lrtb[4], float *out_t, uint32_t *out_order) {
     float lx;
     float ly;
@@ -2405,7 +2415,7 @@ static bool ui_hit_test(const nt_ui_context_t *ctx, uint32_t id, float px, float
     const float pr = (pad_lrtb != NULL) ? (float)pad_lrtb[1] : 0.0F;
     const float pt = (pad_lrtb != NULL) ? (float)pad_lrtb[2] : 0.0F;
     const float pb = (pad_lrtb != NULL) ? (float)pad_lrtb[3] : 0.0F;
-    return (lx >= box.x - pl) && (lx <= box.x + box.width + pr) && (ly >= box.y - pt) && (ly <= box.y + box.height + pb);
+    return (lx >= box.x - pl) && (lx < box.x + box.width + pr) && (ly >= box.y - pt) && (ly < box.y + box.height + pb);
 }
 
 /* Map device pointer (px,py) into element `id`'s LOCAL Clay-layout coords (lx,ly), using the SAME
@@ -2419,16 +2429,25 @@ bool nt_ui_internal_pointer_to_local(nt_ui_context_t *ctx, uint32_t id, float px
     return hit_to_local(ctx, id, px, py, out_lx, out_ly, NULL) >= 0;
 }
 
-bool nt_ui_probe_hits(const nt_ui_context_t *ctx, uint32_t id, float x, float y) {
-    NT_ASSERT(ctx != NULL && "nt_ui_probe_hits: ctx must be non-NULL");
+#if NT_UI_DEBUG_TOOLS || defined(NT_TEST_ACCESS)
+/* ui_hit_test at a device point, outside a frame's Clay scope. */
+static bool hit_at_device(const nt_ui_context_t *ctx, uint32_t id, float x, float y, const int16_t pad_lrtb[4]) {
     float p[2];
     screen_to_layout(&ctx->mapping, (const float[2]){x, y}, p);
     Clay_Context *saved = Clay_GetCurrentContext();
     Clay_SetCurrentContext(ctx->clay);
-    const bool hit = ui_hit_test(ctx, id, p[0], p[1], NULL, NULL, NULL);
+    const bool hit = ui_hit_test(ctx, id, p[0], p[1], pad_lrtb, NULL, NULL);
     Clay_SetCurrentContext(saved);
     return hit;
 }
+#endif
+
+#if NT_UI_DEBUG_TOOLS
+bool nt_ui_probe_hits(const nt_ui_context_t *ctx, uint32_t id, float x, float y) {
+    NT_ASSERT(ctx != NULL && "nt_ui_probe_hits: ctx must be non-NULL");
+    return hit_at_device(ctx, id, x, y, NULL);
+}
+#endif
 
 /* 3D: hits within 1e-5 of the NEAREST hit (relative, floored at one unit) are coplanar (a row on its
  * scroll surface) and compete by stacking order like 2D. */
@@ -2445,8 +2464,8 @@ static bool zone_ray_hit(const nt_ui_context_t *ctx, const nt_ui_debug_zone_t *z
     memcpy(b.m, z->m, sizeof b.m);
     float lx;
     float ly;
-    return raycast_hit(ctx->inv_view_proj, &b, px, py, nt_ui_clay_priv_layout_width(ctx->clay), nt_ui_clay_priv_layout_height(ctx->clay), &lx, &ly, out_t) && lx >= z->visual_l && lx <= z->visual_r &&
-           ly >= z->visual_t && ly <= z->visual_b;
+    return raycast_hit(ctx->hit_inv_view_proj, &b, px, py, nt_ui_clay_priv_layout_width(ctx->clay), nt_ui_clay_priv_layout_height(ctx->clay), &lx, &ly, out_t) && lx >= z->visual_l &&
+           lx <= z->visual_r && ly >= z->visual_t && ly <= z->visual_b;
 }
 
 uint32_t nt_ui_internal_pick_zone_3d(const nt_ui_context_t *ctx, float px, float py) {
@@ -3251,13 +3270,9 @@ uint32_t nt_ui_test_capture_active_id(const nt_ui_context_t *ctx, uint32_t point
     return ctx->captures[pointer_index].active_id;
 }
 
-bool nt_ui_test_hit_padded(nt_ui_context_t *ctx, uint32_t id, float px, float py, const int16_t pad_lrtb[4]) {
-    NT_ASSERT(ctx != NULL && "nt_ui_test_hit_padded: ctx must be non-NULL");
-    Clay_Context *saved = Clay_GetCurrentContext();
-    Clay_SetCurrentContext(ctx->clay);
-    const bool hit = ui_hit_test(ctx, id, px, py, pad_lrtb, NULL, NULL);
-    Clay_SetCurrentContext(saved);
-    return hit;
+bool nt_ui_test_hit(nt_ui_context_t *ctx, uint32_t id, float x, float y, const int16_t pad_lrtb[4]) {
+    NT_ASSERT(ctx != NULL && "nt_ui_test_hit: ctx must be non-NULL");
+    return hit_at_device(ctx, id, x, y, pad_lrtb);
 }
 #endif
 // #endregion

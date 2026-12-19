@@ -1032,8 +1032,7 @@ static const nt_devapi_command k_input_cmds[] = {
     },
     {
         .method = "input.pointer",
-        .summary =
-            "a touch/pen contact: action down/move/up on a given id (default touch; the mouse has its own commands); x/y are Y-up (origin bottom-left), framebuffer px — same convention as ui.*",
+        .summary = "a touch/pen contact: action down/move/up on a given id (default touch; the mouse has its own commands); x/y are Y-up (origin bottom-left), framebuffer px",
         .params_shape = "{action:string, id:number, x?:number, y?:number, type?:string, buttons?:number}, origin:bottom-left, y_axis:up, space:framebuffer-px",
         .result_shape = "{queued:number}",
         .fn = cmd_input_pointer,

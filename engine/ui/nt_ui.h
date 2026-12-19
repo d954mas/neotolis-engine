@@ -450,6 +450,10 @@ uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out
  * *out_truncated then reflects ONLY the internal DFS-stack depth limit, not an element-count cap.
  * The returned pointer is owned by the ctx and stays valid until the next collect on this ctx. */
 const nt_ui_probe_node_t *nt_ui_probe_collect_owned(const nt_ui_context_t *ctx, uint32_t *out_count, bool *out_truncated);
+
+/* Whether element `id` of the last completed frame takes a pointer at device px (x, y): inside its clip and
+ * its box, as the front-most resolve tests each record, before the records compete. */
+bool nt_ui_probe_hits(const nt_ui_context_t *ctx, uint32_t id, float x, float y);
 #else
 static inline uint32_t nt_ui_probe_collect(const nt_ui_context_t *ctx, nt_ui_probe_node_t *out, uint32_t cap, uint32_t *out_count, bool *out_truncated) {
     (void)ctx;
@@ -475,10 +479,6 @@ static inline const nt_ui_probe_node_t *nt_ui_probe_collect_owned(const nt_ui_co
     return NULL;
 }
 #endif
-
-/* Whether element `id` of the last completed frame takes a pointer at device px (x, y): inside its clip and
- * its box, as the front-most resolve tests each record, before the records compete. */
-bool nt_ui_probe_hits(const nt_ui_context_t *ctx, uint32_t id, float x, float y);
 // #endregion
 
 /* Order: tree root (band, then declaration), then layer asc within each barrier-delimited run of one root, then command order. SCISSOR/CUSTOM are hard barriers. */
@@ -674,8 +674,9 @@ int nt_ui_test_clay_pointer_down(const nt_ui_context_t *ctx); /* 0 released, 1 p
 /* Capture state read from test TU. active_id 0 = no capture. */
 uint32_t nt_ui_test_capture_active_id(const nt_ui_context_t *ctx, uint32_t pointer_index);
 
-/* nt_ui_probe_hits at a LAYOUT point with padding — inflation is in layout space (rotates with the widget). */
-bool nt_ui_test_hit_padded(nt_ui_context_t *ctx, uint32_t id, float px, float py, const int16_t pad_lrtb[4]);
+/* Whether `id` takes a pointer at device px (x, y) with hit padding pad_lrtb (nullable), the front-most resolve's
+ * per-record test. Padding is in layout space (rotates with the widget). */
+bool nt_ui_test_hit(nt_ui_context_t *ctx, uint32_t id, float x, float y, const int16_t pad_lrtb[4]);
 
 /* Count of segmentable cmds with NULL userData (= implicit layer-0 fallback). */
 uint32_t nt_ui_test_last_walk_unlayered_count(const nt_ui_context_t *ctx);

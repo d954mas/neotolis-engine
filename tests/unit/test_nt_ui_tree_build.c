@@ -1,8 +1,8 @@
 /* Post-EndLayout build pass tests.
  *
  * Verifies nt_ui_internal_build_tree composes accum + opacity correctly down
- * the Clay element tree, seeds floating roots from parentId, and marks
- * synthetic SCISSOR_START commands with nt_layout_index = -1. */
+ * the Clay element tree, seeds floating roots from parentId, and builds
+ * the frame's clip table. */
 
 #include <math.h>
 #include <stdalign.h>
@@ -387,7 +387,7 @@ static void test_retained_ids_hit_through_clip_in_upper_slot(void) {
     retained_ids_declare_clipped_box();
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
-    const bool hit = nt_ui_probe_hits(s_fx.ctx, CLAY_ID("retained_box").id, 25.0F, 25.0F);
+    const bool hit = nt_ui_test_hit(s_fx.ctx, CLAY_ID("retained_box").id, 25.0F, 25.0F, NULL);
     const bool found = nt_ui_get_bbox(s_fx.ctx, CLAY_ID("retained_box").id).found;
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_TRUE(hit);
@@ -548,7 +548,8 @@ static void test_singleton_opacity_default(void) {
     TEST_ASSERT_EQUAL_UINT8(0, d255->flags);
 }
 
-/* A clip element takes a clips[] entry of its own; a float clipped to its parent takes the parent's entry, one
+/* A clip element adds an entry for its children and stays under its parent's; a float clipped to its attach parent
+ * takes the parent's entry, one attached by id takes the entry around that parent (Clay's clipElementId), one
  * clipped to nothing the viewport's (entry 0). */
 static void test_float_takes_its_clip_entry(void) {
     nt_pointer_t mouse = {0};
@@ -559,15 +560,19 @@ static void test_float_takes_its_clip_entry(void) {
               .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
         CLAY({.id = CLAY_ID("free_float"), .floating = {.attachTo = CLAY_ATTACH_TO_PARENT}, .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
     }
+    CLAY({.id = CLAY_ID("by_id_float"),
+          .floating = {.attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID, .parentId = CLAY_ID("clip_parent").id, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT},
+          .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
     nt_ui_end(s_fx.ctx);
 
     const nt_ui_context_t *ctx = s_fx.ctx;
     TEST_ASSERT_EQUAL_UINT32(2U, ctx->clip_count);
     TEST_ASSERT_EQUAL_UINT32(CLAY_ID("clip_parent").id, ctx->clips[1].id);
     TEST_ASSERT_EQUAL_UINT16(0U, ctx->clips[1].parent);
-    TEST_ASSERT_EQUAL_UINT16(1U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("clip_parent").id)].clip);
+    TEST_ASSERT_EQUAL_UINT16(0U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("clip_parent").id)].clip);
     TEST_ASSERT_EQUAL_UINT16(1U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("the_float").id)].clip);
     TEST_ASSERT_EQUAL_UINT16(0U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("free_float").id)].clip);
+    TEST_ASSERT_EQUAL_UINT16(0U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("by_id_float").id)].clip);
 }
 
 /* ---- 14. Empty layout — tree_baked[0] still identity (no game CLAY blocks). ---- */
@@ -708,29 +713,6 @@ static void test_inspector_subtree_baked_identity(void) {
     TEST_ASSERT_EQUAL_INT32_MESSAGE(0, non_identity, "every inspector-emitted element should have identity baked");
 }
 
-/* The inspector tree pane is a real CLIP element (ntInsp_OuterScrollPane), so it emits a per-element
- * SCISSOR_START (nt_layout_index >= 0) that the build pass leaves untouched. Tree rows scroll IN-FLOW
- * now (no floating overlay), so the inspector itself no longer produces a synthetic scissor — the
- * generic synthetic-scissor build path is covered by test_synthetic_scissor_start_marked. */
-static void test_inspector_active_synthetic_scissor_handled(void) {
-    nt_ui_inspector_set_active(s_fx.ctx, true);
-    nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
-    nt_ui_end(s_fx.ctx);
-
-    int32_t per_element_count = 0;
-    for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
-        const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
-        if (c->commandType != CLAY_RENDER_COMMAND_TYPE_SCISSOR_START) {
-            continue;
-        }
-        if (c->nt_layout_index >= 0) {
-            per_element_count++;
-        }
-    }
-    TEST_ASSERT_GREATER_OR_EQUAL_INT32_MESSAGE(1, per_element_count, "the inspector CLIP element (scroll pane) should emit a per-element SCISSOR_START");
-}
-
 // #endregion
 #endif /* NT_UI_DEBUG_TOOLS */
 
@@ -843,7 +825,6 @@ int main(void) {
     RUN_TEST(test_shear_composition_nonuniform_scale_then_rotation);
 #if NT_UI_DEBUG_TOOLS
     RUN_TEST(test_inspector_subtree_baked_identity);
-    RUN_TEST(test_inspector_active_synthetic_scissor_handled);
 #endif
     return UNITY_END();
 }

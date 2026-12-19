@@ -171,6 +171,7 @@ static void test_scissor_nan_bbox_asserts(void) {
     begin(800.0F, 600.0F, (nt_ui_viewport_t){0, 0, 800, 600}, NULL);
     declare_clip((Clay_BoundingBox){50.0F, 100.0F, NAN, 50.0F}, true, true, &p);
     NT_TEST_EXPECT_ASSERT(nt_ui_end(s_fx.ctx));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "clip bbox must be finite"));
 }
 
 /* LETTERBOX with unequal axis scales: 640x480 layout in a 960x600 rect at x = 320 (1.5 x 1.25). */
@@ -564,6 +565,7 @@ static void test_one_clip_past_the_max_fails(void) {
     probe_t in_float;
     probe_init(&in_float);
     NT_TEST_EXPECT_ASSERT(declare_and_end_clips(NT_UI_MAX_CLIPS + 1, &in_float));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "Clay reported a contract violation"));
 }
 // #endregion
 

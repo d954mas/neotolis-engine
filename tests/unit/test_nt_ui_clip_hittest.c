@@ -63,10 +63,10 @@ static void test_clip_axis_aligned_misses_outside_clip(void) {
     nt_ui_bbox_t btn_b = nt_ui_get_bbox(s_fx.ctx, nt_ui_id("clipbtn"));
     TEST_ASSERT_TRUE_MESSAGE(clip_b.found, "clip_outer bbox missing");
     TEST_ASSERT_TRUE_MESSAGE(btn_b.found, "clipbtn bbox missing");
-    /* If Clay's clip parent linkage holds, btn's clip chain is non-empty and the
+    /* btn is drawn under clip_outer's entry, so the
      * probe at (250,150) outside clip_outer rejects. */
     const uint32_t id = nt_ui_id("clipbtn");
-    const bool h = nt_ui_probe_hits(s_fx.ctx, id, 250.0F, 150.0F);
+    const bool h = nt_ui_test_hit(s_fx.ctx, id, 250.0F, 150.0F, NULL);
     nt_ui_end(s_fx.ctx);
     (void)clip_b;
     (void)btn_b;
@@ -80,7 +80,7 @@ static void test_clip_axis_aligned_hits_inside_clip(void) {
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
     const uint32_t id = nt_ui_id("clipbtn");
     /* (150, 150): inside both clip and button. */
-    const bool h = nt_ui_probe_hits(s_fx.ctx, id, 150.0F, 150.0F);
+    const bool h = nt_ui_test_hit(s_fx.ctx, id, 150.0F, 150.0F, NULL);
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_TRUE_MESSAGE(h, "inside both clip and button must be HIT");
 }
@@ -105,9 +105,9 @@ static void test_clip_with_rotated_button(void) {
 
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
     const uint32_t id = nt_ui_id("clipbtn");
-    const bool h_center = nt_ui_probe_hits(s_fx.ctx, id, 200.0F, 150.0F);
-    /* (420, 250) > clip's 400 right edge → clip chain rejects. */
-    const bool h_past_clip = nt_ui_probe_hits(s_fx.ctx, id, 420.0F, 250.0F);
+    const bool h_center = nt_ui_test_hit(s_fx.ctx, id, 200.0F, 150.0F, NULL);
+    /* (420, 250) > clip's 400 right edge → the clip entry rejects. */
+    const bool h_past_clip = nt_ui_test_hit(s_fx.ctx, id, 420.0F, 250.0F, NULL);
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_TRUE_MESSAGE(h_center, "(rotated button) center inside clip + inside rotated bbox must be HIT");
     TEST_ASSERT_FALSE_MESSAGE(h_past_clip, "(rotated button) past clip right edge must be MISS regardless of rotated extent");
@@ -139,9 +139,9 @@ static void test_clip_rotated_parent(void) {
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
     const uint32_t id = nt_ui_id("clipbtn");
     /* Clip's rotation center is (200,200). Point (200,200) is at the diamond center → HIT. */
-    const bool h_center = nt_ui_probe_hits(s_fx.ctx, id, 200.0F, 200.0F);
+    const bool h_center = nt_ui_test_hit(s_fx.ctx, id, 200.0F, 200.0F, NULL);
     /* (350,350) lands inside the diamond's AABB but well past its rotated extent → MISS. */
-    const bool h_outside = nt_ui_probe_hits(s_fx.ctx, id, 350.0F, 350.0F);
+    const bool h_outside = nt_ui_test_hit(s_fx.ctx, id, 350.0F, 350.0F, NULL);
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_TRUE_MESSAGE(h_center, "(rotated clip) center of rotated clip must be HIT");
     TEST_ASSERT_FALSE_MESSAGE(h_outside, "(rotated clip) probe past diamond corner must be MISS (proves inverse-affine ran)");
@@ -168,19 +168,45 @@ static void test_nested_clips_intersect(void) {
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
     const uint32_t id = nt_ui_id("clipbtn");
     /* (75, 75): inside both clips → HIT. */
-    const bool h_in_both = nt_ui_probe_hits(s_fx.ctx, id, 75.0F, 75.0F);
+    const bool h_in_both = nt_ui_test_hit(s_fx.ctx, id, 75.0F, 75.0F, NULL);
     /* (200, 200): inside outer (300x300), outside inner (50..150) → MISS via inner. */
-    const bool h_in_outer_only = nt_ui_probe_hits(s_fx.ctx, id, 200.0F, 200.0F);
+    const bool h_in_outer_only = nt_ui_test_hit(s_fx.ctx, id, 200.0F, 200.0F, NULL);
     /* (10, 10): inside outer, above inner (10 < 50) → MISS via inner. */
-    const bool h_above_inner = nt_ui_probe_hits(s_fx.ctx, id, 10.0F, 10.0F);
+    const bool h_above_inner = nt_ui_test_hit(s_fx.ctx, id, 10.0F, 10.0F, NULL);
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_TRUE_MESSAGE(h_in_both, "nested clips: inside both must be HIT");
     TEST_ASSERT_FALSE_MESSAGE(h_in_outer_only, "nested clips: inside outer but outside inner must be MISS");
     TEST_ASSERT_FALSE_MESSAGE(h_above_inner, "nested clips: above-left of inner clip must be MISS");
 }
 
+/* A clip element hits under its parent's entry, as it draws: its own clip holds only its children, so its hit
+ * padding reaches past its edge. */
+static void test_clip_element_keeps_its_hit_padding(void) {
+    declare_clip_with_child(100.0F, 100.0F, 200.0F, 200.0F, 100.0F, 100.0F, 50.0F, 50.0F, NULL);
+    nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
+    const int16_t pad[4] = {16, 16, 16, 16};
+    const bool padded = nt_ui_test_hit(s_fx.ctx, nt_ui_id("clip_outer"), 92.0F, 150.0F, pad);
+    const bool unpadded = nt_ui_test_hit(s_fx.ctx, nt_ui_id("clip_outer"), 92.0F, 150.0F, NULL);
+    nt_ui_end(s_fx.ctx);
+    TEST_ASSERT_TRUE(padded);
+    TEST_ASSERT_FALSE(unpadded);
+}
+
+/* A resize between frames moves clip and box together: both are read in the layout of the frame that drew them. */
+static void test_resize_keeps_clip_and_box_together(void) {
+    declare_clip_with_child(400.0F, 200.0F, 300.0F, 200.0F, 400.0F, 200.0F, 300.0F, 200.0F, NULL);
+    nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {SCREEN_W, SCREEN_H, {0, 0, 1600, 1200}}, .pointers = &mouse, .pointer_count = 1, .px_per_dp = 1.0F});
+    const bool hit = nt_ui_test_hit(s_fx.ctx, nt_ui_id("clipbtn"), 1100.0F, 500.0F, NULL); /* layout (550, 250) */
+    nt_ui_end(s_fx.ctx);
+    TEST_ASSERT_TRUE(hit);
+}
+
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_clip_element_keeps_its_hit_padding);
+    RUN_TEST(test_resize_keeps_clip_and_box_together);
     RUN_TEST(test_clip_axis_aligned_misses_outside_clip);
     RUN_TEST(test_clip_axis_aligned_hits_inside_clip);
     RUN_TEST(test_clip_with_rotated_button);
