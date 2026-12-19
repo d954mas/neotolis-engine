@@ -996,23 +996,26 @@ Stencil-mask fix is out of scope for v1.
 preorder inside a root, into a table of device-pixel rects. Entry 0 is the device rect;
 each element that clips (`.clip` on either axis) adds one entry: the AABB of its box as
 drawn, rounded to pixels (see "Device rect") and intersected with its parent entry. On an
-axis it does not clip, an entry keeps its parent's edges. Every element carries the index of
-the entry it is drawn and hit under. A clip element itself stays under its parent's entry,
-as with CSS `overflow: hidden`: its own entry holds only its children, so its background,
-border, custom draws and hit padding are cut by its ancestors only. A floating element takes
-the entry of the element named by its `clipElementId`, or 0. Clay sets that id from
-`clipTo = ATTACHED_PARENT`: the attach parent when it clips under `ATTACH_TO_PARENT`, the
-parent's own enclosing clip under `ATTACH_TO_ELEMENT_WITH_ID`. So a float follows its clip
-under any transform. The walker sets the scissor from that index when it changes between
+axis it does not clip, an entry keeps its parent's edges. Every element carries two indices,
+as CSS `overflow: hidden` clips a box's content and never its border box: the entry its own
+box is drawn and hit under, and the entry of its content. A clip element's own box stays
+under its parent's entry, so its background, border, custom draws and hit padding are cut by
+its ancestors only; its children and its `betweenChildren` separators, which scroll with
+them, take its own entry. A floating element takes the content entry of the element named by
+its `clipElementId`, or 0. Clay sets that id from `clipTo = ATTACHED_PARENT` to the nearest
+clip open where the float is declared: the attach parent or a clip around it under
+`ATTACH_TO_PARENT`, the parent's enclosing clip under `ATTACH_TO_ELEMENT_WITH_ID`, none past a
+float without `clipTo`. So a float follows its clip under any transform. The walker sets the scissor from that index when it changes between
 commands, hit-test takes a pointer only inside the entry's rect, and the DevAPI probe
 intersects `shown` with it: the three agree pixel for pixel. Hit-test reads the table in
-the layout of the frame that built it (each entry keeps its rect converted to layout), so a
-resize between frames moves clip and box together. A pointer exactly on a right or bottom
+the layout of the frame that built it (each entry keeps its rect converted to layout; a 3D
+ray uses that frame's camera and layout size), so a resize between frames moves clip and box
+together. A pointer exactly on a right or bottom
 edge is outside, for the clip and for the element's own box, as for a pixel.
 
 Clay's pool of clip and scroll elements (`CLAY__MAX_SCROLL_CONTAINERS`, 64) sizes the table,
 `NT_UI_MAX_CLIPS`. Clay keeps last frame's clip ids in that pool until the next
-`nt_ui_begin` drops the ones not declared again, so the limit counts the distinct clip ids
+`nt_ui_begin` drops the ones not declared again (NT patch 11), so the limit counts the distinct clip ids
 of two consecutive frames: a frame that swaps every clip id (a virtual list that pages
 rows with clipped fields) fits half as many. One more asserts in Clay.
 

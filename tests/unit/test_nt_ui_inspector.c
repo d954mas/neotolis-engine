@@ -1837,15 +1837,15 @@ static void test_inspector_hover_transformed_widget(void) {
     }
     nt_ui_end(s_fx.ctx);
 
-    /* Pointer = forward-rotated layout right-center: clearly outside the
-     * axis-aligned AABB but ON the rotated visual edge after inverse-affine.
-     * cos(25°) ≈ 0.9063, sin(25°) ≈ 0.4226, dx = btn_w/2 = 80.
-     * rx = 180 + 0.9063·80 = 252.5; ry = 224 + 0.4226·80 = 257.8.
-     * Layout AABB y-range [200, 248] → ry=257.8 is outside. */
+    /* Pointer = forward-rotated layout right-center, 1 px inside the rotated right edge (that edge itself is
+     * outside, as for a pixel): clearly outside the axis-aligned AABB.
+     * cos(25°) ≈ 0.9063, sin(25°) ≈ 0.4226, dx = btn_w/2 - 1 = 79.
+     * rx = 180 + 0.9063·79 = 251.6; ry = 224 + 0.4226·79 = 257.4.
+     * Layout AABB y-range [200, 248] → ry=257.4 is outside. */
     const float rot = 25.0F * 0.017453292F;
     const float c = cosf(rot);
     const float s = sinf(rot);
-    const float dx = btn_w * 0.5F;
+    const float dx = (btn_w * 0.5F) - 1.0F;
     const float rx = btn_cx + (c * dx);
     const float ry = btn_cy + (s * dx);
     /* Sanity: this coord is OUTSIDE the axis-aligned layout AABB. */

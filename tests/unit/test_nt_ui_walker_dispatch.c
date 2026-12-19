@@ -148,8 +148,8 @@ static void test_dispatch_image(void) {
     TEST_ASSERT_EQUAL_UINT32(12U, nt_sprite_test_last_emit().index_count);
 }
 
-/* SCISSOR_START + SCISSOR_END are dispatched
- * and the walker exits with the scissor at its whole rect. */
+/* SCISSOR commands carry no clip for the walk (each command takes its element's): a hand-built pair is counted and
+ * its box never reaches the scissor. */
 static void test_dispatch_scissor_start_end(void) {
     Clay_RenderCommand *cs = &s_test_cmds[0];
     cs->commandType = CLAY_RENDER_COMMAND_TYPE_SCISSOR_START;

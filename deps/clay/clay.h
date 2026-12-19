@@ -5,13 +5,16 @@
 //      in Clay_Context. Stores source layout element index on every render
 //      command. Used by nt_ui's build_tree pass to map each render command
 //      back to its source element. Search "nt_" for patch sites (4 total).
+//      nt_contents marks the betweenChildren separators: they scroll with the
+//      content and clip by the element's own clip (2 sites).
 //   2. CLAY__MAX_SCROLL_CONTAINERS overrides the hardcoded scroll/clip-container
 //      pool size (upstream 10): every .clip takes one slot, reclaimed only in
 //      Clay_UpdateScrollContainers. Search "NT patch" for the 2 sites.
 //   3. Structural-scissor balance: force SCISSOR_START to emit even when the clip
 //      element is offscreen, since the matching SCISSOR_END is emitted
 //      unconditionally. Without it an offscreen clip (a field scrolled past the
-//      fold) leaves an unmatched END -> renderer scissor-stack underflow. One site
+//      fold) leaves an unmatched END, and nt_ui's walk skips a subtree from START to
+//      its END. One site
 //      in the CLIP render-command case ("shouldRender = true").
 //   4. Floating zIndex is RELATIVE to the enclosing floating element (CSS stacking
 //      context) instead of global: a floating declared inside another gets
@@ -49,6 +52,9 @@
 //      closed, i.e. the end of the range [own index, nt_last_index] declared inside it (floating
 //      children included). Written in Clay__CloseElement; text elements keep 0. nt_ui bakes it for
 //      the hover-within test. Search "NT patch 10" (field + 1 site).
+//  11. Clay_UpdateScrollContainers revisits the slot RemoveSwapback refilled: upstream skips the
+//      moved entry, so a clip id not declared again could hold its pool slot a frame longer.
+//      Search "NT patch 11" (2 sites).
 // NT DEPENDENCY: nt_ui_clay_impl.c wraps Clay__OpenElement /
 //   Clay__ConfigureOpenElement / Clay__CloseElement for the begin/end split
 //   pattern used by nt_ui widgets. Verify these internals still exist on update.
@@ -747,6 +753,7 @@ typedef struct Clay_RenderCommand {
     // Note: the render command array is already sorted in ascending order, and will produce correct results if drawn in naive order.
     // This field is intended for use in batching renderers for improved performance.
     int16_t zIndex;
+    bool nt_contents; // NT patch: a betweenChildren separator, drawn in the element's scrolled content
     int32_t nt_layout_index; // NT patch: source layout element index (stale on synthetic scissors)
     // Specifies how to handle rendering of this command.
     // CLAY_RENDER_COMMAND_TYPE_RECTANGLE - The renderer should draw a solid color rectangle.
@@ -3157,6 +3164,7 @@ void Clay__CalculateFinalLayout(void) {
                                             .userData = sharedConfig->userData,
                                             .id = Clay__HashNumber(currentElement->id, currentElement->childrenOrTextContent.children.length + 1 + i).id,
                                             .commandType = CLAY_RENDER_COMMAND_TYPE_RECTANGLE,
+                                            .nt_contents = true, // NT patch
                                         });
                                     }
                                     borderOffset.x += (childElement->dimensions.width + (float)layoutConfig->childGap);
@@ -3173,6 +3181,7 @@ void Clay__CalculateFinalLayout(void) {
                                             .userData = sharedConfig->userData,
                                             .id = Clay__HashNumber(currentElement->id, currentElement->childrenOrTextContent.children.length + 1 + i).id,
                                             .commandType = CLAY_RENDER_COMMAND_TYPE_RECTANGLE,
+                                            .nt_contents = true, // NT patch
                                         });
                                     }
                                     borderOffset.y += (childElement->dimensions.height + (float)layoutConfig->childGap);
@@ -4210,6 +4219,7 @@ void Clay_UpdateScrollContainers(bool enableDragScrolling, Clay_Vector2 scrollDe
         Clay__ScrollContainerDataInternal *scrollData = Clay__ScrollContainerDataInternalArray_Get(&context->scrollContainerDatas, i);
         if (!scrollData->openThisFrame) {
             Clay__ScrollContainerDataInternalArray_RemoveSwapback(&context->scrollContainerDatas, i);
+            i--; // NT patch 11: the slot now holds the moved last entry
             continue;
         }
         scrollData->openThisFrame = false;
@@ -4217,6 +4227,7 @@ void Clay_UpdateScrollContainers(bool enableDragScrolling, Clay_Vector2 scrollDe
         // Element isn't rendered this frame but scroll offset has been retained
         if (!hashMapItem) {
             Clay__ScrollContainerDataInternalArray_RemoveSwapback(&context->scrollContainerDatas, i);
+            i--; // NT patch 11: the slot now holds the moved last entry
             continue;
         }
 

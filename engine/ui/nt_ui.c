@@ -689,17 +689,6 @@ void nt_ui_begin(nt_ui_context_t *ctx, const nt_ui_frame_desc_t *frame) {
     memset(ctx->widget_registry, 0, sizeof(nt_ui_widget_slot_t) * ctx->widget_registry_cap);
     /* highlight_id is per-frame; selected_id persists across frames. */
     ctx->inspector_highlight_id = 0U;
-
-    /* 3D ctx: rebuild inspector's own Y-down ortho per frame from screen dims so the inspector
-     * overlay raycasts against screen-pixel coords regardless of the game's view_proj (perspective). */
-    if (ctx->use_raycast_input) {
-        mat4 m;
-        glm_ortho(0.0F, layout_w, layout_h, 0.0F, -1.0F, 1.0F, m);
-        memcpy(ctx->inspector_view_proj, m, sizeof ctx->inspector_view_proj);
-        mat4 m_inv;
-        glm_mat4_inv(m, m_inv);
-        memcpy(ctx->inv_inspector_view_proj, m_inv, sizeof ctx->inv_inspector_view_proj);
-    }
 #endif
 
     const nt_pointer_t *primary_ptr = &ctx->frame_pointers[primary];
@@ -1793,11 +1782,11 @@ nt_ui_viewport_t nt_ui_internal_clip_pixels(const nt_ui_context_t *ctx, const fl
     return px;
 }
 
-static uint16_t push_clip(nt_ui_context_t *ctx, nt_ui_viewport_t px, uint32_t id, uint16_t parent) {
+static uint16_t push_clip(nt_ui_context_t *ctx, nt_ui_viewport_t px, uint32_t id) {
     NT_ASSERT(ctx->clip_count <= NT_UI_MAX_CLIPS && "nt_ui: more clip elements in one frame than NT_UI_MAX_CLIPS");
     const uint16_t idx = (uint16_t)ctx->clip_count++;
     nt_ui_clip_t *c = &ctx->clips[idx];
-    *c = (nt_ui_clip_t){.px = px, .id = id, .parent = parent};
+    *c = (nt_ui_clip_t){.px = px, .id = id};
     /* The pointer's own conversion: a pointer on a whole-pixel edge decides exactly. */
     screen_to_layout(&ctx->mapping, (const float[2]){(float)px.x, (float)px.y}, c->lt);
     screen_to_layout(&ctx->mapping, (const float[2]){(float)(px.x + px.w), (float)(px.y + px.h)}, c->rb);
@@ -1806,10 +1795,10 @@ static uint16_t push_clip(nt_ui_context_t *ctx, nt_ui_viewport_t px, uint32_t id
 
 void nt_ui_internal_reset_clips(nt_ui_context_t *ctx) {
     ctx->clip_count = 0U;
-    (void)push_clip(ctx, ctx->mapping.viewport, 0U, 0U);
+    (void)push_clip(ctx, ctx->mapping.viewport, 0U);
 }
 
-uint16_t nt_ui_internal_add_clip(nt_ui_context_t *ctx, uint32_t id, uint16_t parent, const nt_ui_baked_xform_t *b, Clay_BoundingBox box, bool clip_x, bool clip_y, bool flat) {
+uint16_t nt_ui_internal_add_clip(nt_ui_context_t *ctx, uint32_t id, const nt_ui_baked_xform_t *b, Clay_BoundingBox box, bool clip_x, bool clip_y, bool flat) {
     /* Check the layout box before the corner AABB: fminf/fmaxf would drop a NaN width. Empty is valid. */
     NT_ASSERT(isfinite(box.x + box.width) && isfinite(box.y + box.height) && "nt_ui clip bbox must be finite");
     float m[16];
@@ -1819,7 +1808,7 @@ uint16_t nt_ui_internal_add_clip(nt_ui_context_t *ctx, uint32_t id, uint16_t par
     }
     float r[4] = {0.0F, 0.0F, 0.0F, 0.0F}; /* nothing between the near and far planes: an empty clip */
     (void)nt_ui_internal_box_layout_aabb(ctx, m, box, flat, r);
-    return push_clip(ctx, nt_ui_internal_clip_pixels(ctx, r, ctx->clips[parent].px, clip_x, clip_y), id, parent);
+    return push_clip(ctx, nt_ui_internal_clip_pixels(ctx, r, ctx->clips[b->clip].px, clip_x, clip_y), id);
 }
 
 /* For 2D ctx: bake the screen Y-flip (Clay Y-down → GL Y-up) into world_mat4 = Y_flip · ws->m.
@@ -1922,13 +1911,15 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
     }
 }
 
-/* Draws one command under its element's transform, opacity and clip; the scissor changes only with the clip. */
+/* Draws one command under its element's transform, opacity and clip; the scissor changes only with the clip. A
+ * separator between children draws in the element's content. */
 static void walk_command(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, const nt_ui_baked_xform_t *b, nt_ui_walker_state_t *ws, nt_ui_walk_counters_t *counters, bool force_screen_space,
                          uint16_t *clip) {
-    if (b->clip != *clip) {
-        const nt_ui_viewport_t px = ctx->clips[b->clip].px;
+    const uint16_t e = c->nt_contents ? b->inner : b->clip;
+    if (e != *clip) {
+        const nt_ui_viewport_t px = ctx->clips[e].px;
         nt_gfx_set_scissor(px.x, px.y, px.w, px.h);
-        *clip = b->clip;
+        *clip = e;
     }
     memcpy(ws->m, b->m, sizeof ws->m);
     ws->accum_opacity = b->opacity;
@@ -2105,9 +2096,8 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, nt_ui_walk_mode_t mode) {
     // #endregion
 
     // #region exit + metrics
-    if (clip != 0U) {
-        nt_gfx_set_scissor(vp->x, vp->y, vp->w, vp->h); /* the walk leaves the scissor at its rect */
-    }
+    NT_ASSERT(skip_scissor_depth == 0 && "nt_ui_walk: unbalanced Clay scissor commands");
+    nt_gfx_set_scissor(vp->x, vp->y, vp->w, vp->h); /* the walk leaves the scissor at its rect */
 
     /* Counters reset only at nt_gfx_begin_frame, which asserts no open pass, so a walk inside a pass never sees a reset. */
     const uint32_t calls_after = nt_gfx_draw_calls(&g_nt_gfx.counters);
@@ -2349,7 +2339,7 @@ static bool map_pointer_to_local(const nt_ui_context_t *ctx, const nt_ui_baked_x
         const float *iv = ctx->hit_inv_view_proj;
 #if NT_UI_DEBUG_TOOLS
         if (ctx->hit_layer[slot] >= NT_UI_LAYER_DEBUG_HIGHLIGHT) {
-            iv = ctx->inv_inspector_view_proj;
+            iv = ctx->hit_inv_inspector_view_proj;
         }
 #else
         (void)slot;
@@ -2387,14 +2377,7 @@ static int32_t hit_to_local(const nt_ui_context_t *ctx, uint32_t id, float px, f
     if (px < c->lt[0] || px >= c->rb[0] || py < c->lt[1] || py >= c->rb[1]) {
         return -1;
     }
-    /* Screen dims only needed for raycast NDC conversion — skip the two getters on the 2D hot path. */
-    float screen_w = 0.0F;
-    float screen_h = 0.0F;
-    if (ctx->use_raycast_input) {
-        screen_w = nt_ui_clay_priv_layout_width(ctx->clay);
-        screen_h = nt_ui_clay_priv_layout_height(ctx->clay);
-    }
-    return map_pointer_to_local(ctx, &ctx->hit_baked[slot], slot, px, py, screen_w, screen_h, out_lx, out_ly, out_t) ? slot : -1;
+    return map_pointer_to_local(ctx, &ctx->hit_baked[slot], slot, px, py, ctx->hit_layout[0], ctx->hit_layout[1], out_lx, out_ly, out_t) ? slot : -1;
 }
 
 /* out_t / out_order (both nullable, valid only when this returns true): out_t = world distance from
@@ -2430,7 +2413,7 @@ bool nt_ui_internal_pointer_to_local(nt_ui_context_t *ctx, uint32_t id, float px
 }
 
 #if NT_UI_DEBUG_TOOLS || defined(NT_TEST_ACCESS)
-/* ui_hit_test at a device point, outside a frame's Clay scope. */
+/* ui_hit_test at a device point, inside or outside a frame: it makes ctx's Clay current for the lookup. */
 static bool hit_at_device(const nt_ui_context_t *ctx, uint32_t id, float x, float y, const int16_t pad_lrtb[4]) {
     float p[2];
     screen_to_layout(&ctx->mapping, (const float[2]){x, y}, p);
@@ -2464,8 +2447,7 @@ static bool zone_ray_hit(const nt_ui_context_t *ctx, const nt_ui_debug_zone_t *z
     memcpy(b.m, z->m, sizeof b.m);
     float lx;
     float ly;
-    return raycast_hit(ctx->hit_inv_view_proj, &b, px, py, nt_ui_clay_priv_layout_width(ctx->clay), nt_ui_clay_priv_layout_height(ctx->clay), &lx, &ly, out_t) && lx >= z->visual_l &&
-           lx <= z->visual_r && ly >= z->visual_t && ly <= z->visual_b;
+    return raycast_hit(ctx->hit_inv_view_proj, &b, px, py, ctx->hit_layout[0], ctx->hit_layout[1], &lx, &ly, out_t) && lx >= z->visual_l && lx < z->visual_r && ly >= z->visual_t && ly < z->visual_b;
 }
 
 uint32_t nt_ui_internal_pick_zone_3d(const nt_ui_context_t *ctx, float px, float py) {

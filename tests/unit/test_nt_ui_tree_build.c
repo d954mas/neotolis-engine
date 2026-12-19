@@ -548,17 +548,19 @@ static void test_singleton_opacity_default(void) {
     TEST_ASSERT_EQUAL_UINT8(0, d255->flags);
 }
 
-/* A clip element adds an entry for its children and stays under its parent's; a float clipped to its attach parent
- * takes the parent's entry, one attached by id takes the entry around that parent (Clay's clipElementId), one
- * clipped to nothing the viewport's (entry 0). */
+/* A clip element's own box stays under its parent's entry and its content takes its own; a float clipped to its
+ * attach parent takes the parent's content entry, one attached by id the entry around that parent (Clay's
+ * clipElementId), one clipped to nothing the viewport's (entry 0). */
 static void test_float_takes_its_clip_entry(void) {
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(SCREEN_W, SCREEN_H, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("clip_parent"), .layout = {.sizing = {CLAY_SIZING_FIXED(300.0F), CLAY_SIZING_FIXED(300.0F)}}, .clip = {.horizontal = true, .vertical = true}}) {
-        CLAY({.id = CLAY_ID("the_float"),
-              .floating = {.attachTo = CLAY_ATTACH_TO_PARENT, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT},
-              .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
-        CLAY({.id = CLAY_ID("free_float"), .floating = {.attachTo = CLAY_ATTACH_TO_PARENT}, .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
+    CLAY({.id = CLAY_ID("outer_clip"), .layout = {.sizing = {CLAY_SIZING_FIXED(400.0F), CLAY_SIZING_FIXED(400.0F)}}, .clip = {.horizontal = true, .vertical = true}}) {
+        CLAY({.id = CLAY_ID("clip_parent"), .layout = {.sizing = {CLAY_SIZING_FIXED(300.0F), CLAY_SIZING_FIXED(300.0F)}}, .clip = {.horizontal = true, .vertical = true}}) {
+            CLAY({.id = CLAY_ID("the_float"),
+                  .floating = {.attachTo = CLAY_ATTACH_TO_PARENT, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT},
+                  .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
+            CLAY({.id = CLAY_ID("free_float"), .floating = {.attachTo = CLAY_ATTACH_TO_PARENT}, .layout = {.sizing = {CLAY_SIZING_FIXED(50.0F), CLAY_SIZING_FIXED(50.0F)}}}) {}
+        }
     }
     CLAY({.id = CLAY_ID("by_id_float"),
           .floating = {.attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID, .parentId = CLAY_ID("clip_parent").id, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT},
@@ -566,13 +568,12 @@ static void test_float_takes_its_clip_entry(void) {
     nt_ui_end(s_fx.ctx);
 
     const nt_ui_context_t *ctx = s_fx.ctx;
-    TEST_ASSERT_EQUAL_UINT32(2U, ctx->clip_count);
-    TEST_ASSERT_EQUAL_UINT32(CLAY_ID("clip_parent").id, ctx->clips[1].id);
-    TEST_ASSERT_EQUAL_UINT16(0U, ctx->clips[1].parent);
-    TEST_ASSERT_EQUAL_UINT16(0U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("clip_parent").id)].clip);
-    TEST_ASSERT_EQUAL_UINT16(1U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("the_float").id)].clip);
+    const nt_ui_baked_xform_t *parent = &ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("clip_parent").id)];
+    TEST_ASSERT_EQUAL_UINT32(CLAY_ID("outer_clip").id, ctx->clips[parent->clip].id);
+    TEST_ASSERT_EQUAL_UINT32(CLAY_ID("clip_parent").id, ctx->clips[parent->inner].id);
+    TEST_ASSERT_EQUAL_UINT16(parent->inner, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("the_float").id)].clip);
     TEST_ASSERT_EQUAL_UINT16(0U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("free_float").id)].clip);
-    TEST_ASSERT_EQUAL_UINT16(0U, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("by_id_float").id)].clip);
+    TEST_ASSERT_EQUAL_UINT16(parent->clip, ctx->hit_baked[nt_ui_internal_live_slot(ctx, CLAY_ID("by_id_float").id)].clip);
 }
 
 /* ---- 14. Empty layout — tree_baked[0] still identity (no game CLAY blocks). ---- */

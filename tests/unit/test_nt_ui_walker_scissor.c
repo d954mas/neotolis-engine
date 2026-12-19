@@ -6,7 +6,9 @@
 
 #include "clay.h"
 #include "graphics/nt_gfx.h"
+#include "graphics/nt_gfx_frame.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_walker_fixture.h"
 #include "ui/nt_ui.h"
@@ -391,9 +393,11 @@ static void test_3d_clip_near_w_zero_stays_in_the_rect(void) {
 }
 
 static nt_ui_custom_frame_t s_clip_frame;
+static int s_clip_frame_scissor[4];
 static void record_clip_frame(const nt_ui_custom_frame_t *frame, void *userdata) {
     (void)userdata;
     s_clip_frame = *frame;
+    nt_gfx_test_scissor_rect(s_clip_frame_scissor);
 }
 
 /* A biased 3D element draws nearer the camera, so larger under perspective; its clip is the AABB of the
@@ -440,8 +444,35 @@ static void test_3d_clip_follows_the_depth_bias(void) {
     const int drawn[4] = {l, t, (int)ceilf(hi[0] - 0.5F) - l, (int)ceilf(hi[1] - 0.5F) - t};
     TEST_ASSERT_TRUE(drawn[2] > 200); /* the bias shows: wider than the unbiased 200 */
     TEST_ASSERT_EQUAL_INT_ARRAY(drawn, p.rect, 4);
+    const int whole[4] = {0, 0, 800, 600}; /* the clip element's own draw stays under its parent's entry */
+    TEST_ASSERT_EQUAL_INT_ARRAY(whole, s_clip_frame_scissor, 4);
 }
 // #endregion
+
+/* betweenChildren separators scroll with the content, so they draw under the clip element's own entry, not its
+ * parent's as its own box does. */
+static void test_separators_draw_in_the_clip_content(void) {
+    begin(800.0F, 600.0F, (nt_ui_viewport_t){0, 0, 800, 600}, NULL);
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(100)}, .layoutDirection = CLAY_TOP_TO_BOTTOM},
+          .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {100, 100}},
+          .clip = {.horizontal = true, .vertical = true, .childOffset = {0, -30}},
+          .border = {.color = {255, 255, 255, 255}, .width = {.betweenChildren = 2}}}) {
+        for (int k = 0; k < 3; ++k) {
+            CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(40)}}}) {}
+        }
+    }
+    nt_ui_end(s_fx.ctx);
+    nt_gfx_frame_execute(); /* the earlier calls of the frame reach the backend first */
+    const uint32_t first = nt_gfx_fake_scissor_count();
+    nt_ui_walk(s_fx.ctx);
+    nt_gfx_frame_execute();
+    const int own[4] = {100, 400, 200, 100}; /* GL bottom-left in the 800x600 pass */
+    bool seen = false;
+    for (uint32_t k = first; k < nt_gfx_fake_scissor_count(); ++k) {
+        seen = seen || memcmp(nt_gfx_fake_scissor_at(k), own, sizeof own) == 0;
+    }
+    TEST_ASSERT_TRUE(seen);
+}
 
 // #region floats
 /* A float clipped to its parent draws under its parent's whole clip, the outer clips included, through the
@@ -596,6 +627,7 @@ int main(void) {
     RUN_TEST(test_3d_clip_keeps_the_part_between_near_and_far);
     RUN_TEST(test_3d_clip_near_w_zero_stays_in_the_rect);
     RUN_TEST(test_3d_clip_follows_the_depth_bias);
+    RUN_TEST(test_separators_draw_in_the_clip_content);
     RUN_TEST(test_float_follows_a_translated_clip);
     RUN_TEST(test_float_follows_a_scaled_clip);
     RUN_TEST(test_float_in_a_collapsed_clip_draws_nothing);

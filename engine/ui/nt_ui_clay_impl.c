@@ -472,7 +472,7 @@ static void bt_dfs_subtree(nt_ui_context_t *ctx, Clay_Context *cc, int32_t root_
             ctx->tree_baked[f->elem_idx].hierarchy_depth = f->hierarchy_depth;
             ctx->tree_baked[f->elem_idx].order = ((uint32_t)root_idx << 16U) | (uint32_t)f->elem_idx;
             ctx->tree_baked[f->elem_idx].last_inside = (uint16_t)elem->nt_last_index; /* 0 for text: never a target */
-            /* A clip element draws and hits under its parent's entry; its own entry holds its children. */
+            /* A clip element's own box draws and hits under its parent's entry, its content under its own. */
             ctx->tree_baked[f->elem_idx].clip = f->clip;
             if (clip_cfg != NULL) {
                 const Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(elem->id);
@@ -481,8 +481,9 @@ static void bt_dfs_subtree(nt_ui_context_t *ctx, Clay_Context *cc, int32_t root_
 #if NT_UI_DEBUG_TOOLS
                 flat = flat || (ad != NULL && ad->layer >= NT_UI_LAYER_DEBUG_HIGHLIGHT); /* the inspector draws flat over a 3D scene */
 #endif
-                f->clip = nt_ui_internal_add_clip(ctx, elem->id, f->clip, &ctx->tree_baked[f->elem_idx], item->boundingBox, clip_cfg->horizontal, clip_cfg->vertical, flat);
+                f->clip = nt_ui_internal_add_clip(ctx, elem->id, &ctx->tree_baked[f->elem_idx], item->boundingBox, clip_cfg->horizontal, clip_cfg->vertical, flat);
             }
+            ctx->tree_baked[f->elem_idx].inner = f->clip;
             memcpy(f->m, m_cur, sizeof m_cur);
             f->opacity = op;
         }
@@ -562,16 +563,15 @@ void nt_ui_internal_build_tree(nt_ui_context_t *ctx) {
             NT_ASSERT(p_elem_idx < elem_idx && "build_tree: floating parent must be declared before its floating element");
             seed = ctx->tree_baked[p_elem_idx];
             seed.hierarchy_depth = (uint16_t)(seed.hierarchy_depth + 1U);
-            /* A float clips to the entry of the clip Clay chose for it (clipTo), not its parent's: none is the whole
-             * viewport. That element is declared earlier, so its root was walked first. */
+            /* A float clips to the content of the clip Clay chose for it (clipTo), not its parent's: none is the
+             * whole viewport. That element is declared earlier, so its root was walked first. */
             seed.clip = 0U;
             if (root->clipElementId != 0U) {
-                uint16_t e = 1U;
-                while (e < ctx->clip_count && ctx->clips[e].id != root->clipElementId) {
-                    ++e;
-                }
-                NT_ASSERT(e < ctx->clip_count && "build_tree: a float's clip element has no entry this frame");
-                seed.clip = e;
+                const Clay_LayoutElementHashMapItem *c_item = Clay__GetHashMapItem(root->clipElementId);
+                NT_ASSERT(c_item != &Clay_LayoutElementHashMapItem_DEFAULT && "build_tree: a float's clip element was not declared this frame");
+                const int32_t c_elem_idx = (int32_t)(c_item->layoutElement - cc->layoutElements.internalArray);
+                NT_ASSERT(c_elem_idx < elem_idx && "build_tree: a float's clip element must be declared before it");
+                seed.clip = ctx->tree_baked[c_elem_idx].inner;
             }
         }
         /* Clay sorted the tree roots by band, stably: the index is the root's place in the stacking order. */
@@ -584,6 +584,15 @@ void nt_ui_internal_build_tree(nt_ui_context_t *ctx) {
     NT_ASSERT(cc->layoutElementsHashMapInternal.capacity == (int32_t)(ctx->max_elements * 2U) && "build_tree: hit_* mirrors are sized 2 * max_elements, Clay's hashmap capacity");
     ctx->current_generation++;
     memcpy(ctx->hit_inv_view_proj, ctx->inv_view_proj, sizeof ctx->hit_inv_view_proj);
+    ctx->hit_layout[0] = ctx->mapping.layout_w;
+    ctx->hit_layout[1] = ctx->mapping.layout_h;
+#if NT_UI_DEBUG_TOOLS
+    if (ctx->use_raycast_input) {
+        mat4 ortho;
+        glm_ortho(0.0F, ctx->hit_layout[0], ctx->hit_layout[1], 0.0F, -1.0F, 1.0F, ortho);
+        glm_mat4_inv(ortho, (vec4 *)ctx->hit_inv_inspector_view_proj);
+    }
+#endif
     for (int32_t elem_idx = 0; elem_idx < N; ++elem_idx) {
         Clay_LayoutElement *el = Clay_LayoutElementArray_Get(&cc->layoutElements, elem_idx);
         Clay_LayoutElementHashMapItem *item = Clay__GetHashMapItem(el->id);
@@ -1376,7 +1385,7 @@ static cdv_layout_data_t cdv_render_layout_elements_list(nt_ui_context_t *ctx, i
                 const float ry = py - ty;
                 const float lx = (inv_a * rx) + (inv_b * ry);
                 const float ly = (inv_c * rx) + (inv_d * ry);
-                if (lx >= z->visual_l && lx <= z->visual_r && ly >= z->visual_t && ly <= z->visual_b && z->order >= best_order) {
+                if (lx >= z->visual_l && lx < z->visual_r && ly >= z->visual_t && ly < z->visual_b && z->order >= best_order) {
                     highlightedElementId = z->id;
                     best_order = z->order;
                 }

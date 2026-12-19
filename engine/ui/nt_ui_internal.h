@@ -67,8 +67,10 @@ typedef struct {
     /* Stacking order for painting and hit: (tree root index in Clay's sorted root order: band, then
      * declaration) << 16 | layout element index (declaration order, preorder inside one root). */
     uint32_t order;
-    uint16_t clip; /* the clips[] entry it draws and hits under; a clip element's own entry holds only its children */
-    uint16_t _pad;
+    /* clips[] entries: its own box draws and hits under `clip` (its ancestors'), its content under `inner` (its
+     * own entry when it clips, else `clip`), as CSS overflow clips a box's content and never its border box. */
+    uint16_t clip;
+    uint16_t inner;
 } nt_ui_baked_xform_t;
 _Static_assert(sizeof(nt_ui_baked_xform_t) == 80, "nt_ui_baked_xform_t fixed at 80B");
 
@@ -145,7 +147,7 @@ static inline int nt_ui_clampi(int v, int lo, int hi) {
     return v;
 }
 
-/* Identity baked xform — DFS seed + walker OOB fallback. */
+/* Identity baked xform: the DFS seed and an element no root reaches. */
 static inline nt_ui_baked_xform_t nt_ui_internal_identity_baked(void) {
     nt_ui_baked_xform_t bx = {.m = {1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F}, .opacity = 1.0F};
     return bx;
@@ -160,8 +162,7 @@ typedef struct {
     /* px in layout, through the mapping it was built under: hit-tests next frame compare in that frame's layout */
     float lt[2];
     float rb[2];
-    uint32_t id;     /* the clip element; 0 for entry 0, the whole viewport */
-    uint16_t parent; /* the enclosing entry */
+    uint32_t id; /* the clip element; 0 for entry 0, the whole viewport */
 } nt_ui_clip_t;
 
 /* Per-frame record of a step, blocker, scroll surface or scrollbar, used next frame by the
@@ -413,11 +414,12 @@ struct nt_ui_context {
     float last_press_pos[2];
     float view_proj[16];
     float inv_view_proj[16];
-    float hit_inv_view_proj[16]; /* the camera of the frame hit_baked holds: a hit tests what was drawn */
+    /* The camera and layout size of the frame hit_baked holds: a hit tests what was drawn. */
+    float hit_inv_view_proj[16];
+    float hit_layout[2];
 #if NT_UI_DEBUG_TOOLS
-    /* Inspector renders at pixel coords even in 3D ctx — own ortho (built per begin from screen dims). */
-    float inspector_view_proj[16];
-    float inv_inspector_view_proj[16];
+    /* The inspector draws flat over a 3D scene: its hits unproject through a pixel ortho of hit_layout. */
+    float hit_inv_inspector_view_proj[16];
 #endif
 
     nt_font_t fonts[NT_UI_MAX_FONTS];
@@ -603,9 +605,9 @@ bool nt_ui_internal_box_layout_aabb(const nt_ui_context_t *ctx, const float m[16
 nt_ui_viewport_t nt_ui_internal_clip_pixels(const nt_ui_context_t *ctx, const float r[4], nt_ui_viewport_t parent, bool clip_x, bool clip_y);
 /* Starts the frame's clip table with entry 0, the device rect. */
 void nt_ui_internal_reset_clips(nt_ui_context_t *ctx);
-/* Adds the clips[] entry of clip element `id` inside entry `parent`: the pixels of its box as drawn (b with its
+/* Adds the clips[] entry of clip element `id` inside entry b->clip: the pixels of its box as drawn (b with its
  * depth bias unless flat). Returns its index. */
-uint16_t nt_ui_internal_add_clip(nt_ui_context_t *ctx, uint32_t id, uint16_t parent, const nt_ui_baked_xform_t *b, Clay_BoundingBox box, bool clip_x, bool clip_y, bool flat);
+uint16_t nt_ui_internal_add_clip(nt_ui_context_t *ctx, uint32_t id, const nt_ui_baked_xform_t *b, Clay_BoundingBox box, bool clip_x, bool clip_y, bool flat);
 
 /* Scroll offset for an engine-internal clip pane (inspector) keyed by Clay element id; drives
  * the custom scroll integrator off prev-frame dims + wheel, on the axes its clip config enables.

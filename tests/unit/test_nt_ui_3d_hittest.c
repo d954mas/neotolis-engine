@@ -195,6 +195,19 @@ static void test_raycast_uses_the_camera_of_the_drawn_frame(void) {
     TEST_ASSERT_TRUE(hit);
 }
 
+/* A resize between frames keeps the ray in the drawn frame's layout: with the layout doubled, a pointer over the
+ * widget as drawn still meets it (through the new layout size it would land at half its x). */
+static void test_raycast_uses_the_layout_of_the_drawn_frame(void) {
+    declare_bbox_3d(); /* an 800x600 layout */
+    float vp[16];
+    make_ortho_clay_y_down(vp);
+    nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, &(nt_ui_frame_desc_t){.mapping = {1600.0F, 1200.0F, {0, 0, 1600, 1200}}, .pointers = &mouse, .pointer_count = 1, .view_proj = vp, .px_per_dp = 1.0F});
+    const bool hit = nt_ui_test_hit(s_fx.ctx, nt_ui_id("hit3d"), BBOX_X + 10.0F, BBOX_Y + 10.0F, NULL);
+    nt_ui_end(s_fx.ctx);
+    TEST_ASSERT_TRUE(hit);
+}
+
 /* ---- Test 3b: a 3D ctx frame needs a view_proj; a 2D ctx frame takes none. ---- */
 static void begin_3d_without_view_proj(void) {
     nt_pointer_t mouse = {0};
@@ -587,6 +600,7 @@ int main(void) {
     RUN_TEST(test_raycast_hit_accept_and_reject);
     RUN_TEST(test_raycast_rejects_a_widget_past_the_far_plane);
     RUN_TEST(test_raycast_uses_the_camera_of_the_drawn_frame);
+    RUN_TEST(test_raycast_uses_the_layout_of_the_drawn_frame);
     RUN_TEST(test_hit_test_asserts_when_view_proj_not_set);
     RUN_TEST(test_set_view_proj_asserts_on_2d_ctx);
     RUN_TEST(test_raycast_hit_perspective);

@@ -97,8 +97,11 @@ static void test_hittest_axis_aligned_baseline(void) {
     const uint32_t id = nt_ui_id("htbtn");
     TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + (BBOX_W * 0.5F), BBOX_Y + (BBOX_H * 0.5F), NULL));
     TEST_ASSERT_FALSE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X - 5.0F, BBOX_Y - 5.0F, NULL));
-    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + 1.0F, BBOX_Y + 1.0F, NULL));
+    /* Half-open, as pixels: the left and top edges are inside, the right and bottom edges outside. */
+    TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X, BBOX_Y, NULL));
     TEST_ASSERT_TRUE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + BBOX_W - 1.0F, BBOX_Y + BBOX_H - 1.0F, NULL));
+    TEST_ASSERT_FALSE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + BBOX_W, BBOX_Y + (BBOX_H * 0.5F), NULL));
+    TEST_ASSERT_FALSE(nt_ui_test_hit(s_fx.ctx, id, BBOX_X + (BBOX_W * 0.5F), BBOX_Y + BBOX_H, NULL));
     end_probe_frame();
 }
 

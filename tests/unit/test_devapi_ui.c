@@ -478,6 +478,22 @@ static void test_scaled_click_string_id_lands_at_device_center(void) {
     TEST_ASSERT_TRUE(nt_ui_probe_hits(s_scaled_ctx, nt_ui_id("widget"), slot->x, slot->y));
 }
 
+/* {x,y} is a device point on any ctx: the scaled one and a never-begun one inject it unchanged. */
+static void click_xy_on(const char *ctx_name) {
+    char req[160];
+    (void)snprintf(req, sizeof req, "{\"method\":\"ui.click\",\"params\":{\"id\":{\"x\":123,\"y\":45},\"ctx\":\"%s\"}}", ctx_name);
+    cJSON_Delete(parse_ok(nt_devapi_submit(req)));
+    advance();
+    nt_pointer_t *slot = inject_slot();
+    TEST_ASSERT_NOT_NULL(slot);
+    TEST_ASSERT_TRUE(near_eq(slot->x, 123.0F));
+    TEST_ASSERT_TRUE(near_eq(slot->y, 45.0F));
+}
+
+static void test_scaled_click_xy_passes_through(void) { click_xy_on("hud_scaled"); }
+
+static void test_neverbegun_ctx_click_xy_passes_through(void) { click_xy_on("hud_neverbegun"); }
+
 /* ---- never-begun ctx: wire input must bad_params, NOT trap (the wire-input-crash regression) ---- */
 
 /* A registered-but-never-begun ctx has an empty probe: ui.tree lists no node, an id is unknown. */
@@ -605,6 +621,8 @@ int main(void) {
     RUN_TEST(test_neverbegun_ctx_tree_is_empty);
     RUN_TEST(test_neverbegun_ctx_element_bad_params);
     RUN_TEST(test_neverbegun_ctx_click_id_bad_params);
+    RUN_TEST(test_scaled_click_xy_passes_through);
+    RUN_TEST(test_neverbegun_ctx_click_xy_passes_through);
     RUN_TEST(test_unknown_ctx_bad_params);
     RUN_TEST(test_ctx_non_string_bad_params);
     RUN_TEST(test_click_xy_non_finite_bad_params);
