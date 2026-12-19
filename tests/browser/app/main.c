@@ -1414,7 +1414,7 @@ static void frame(void) {
         mat4 view_m;
         mat4 vp;
         glm_mat4_identity(view_m);
-        nt_ui_make_screen_view_proj(ui_mapping.layout_w, ui_mapping.layout_h, (float *)vp);
+        nt_ui_make_screen_view_proj(&ui_mapping, (float *)vp);
         memcpy(uniforms.view_proj, vp, 64);
         memcpy(uniforms.view, view_m, 64);
         memcpy(uniforms.proj, vp, 64);

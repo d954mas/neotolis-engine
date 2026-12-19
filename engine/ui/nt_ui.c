@@ -409,12 +409,12 @@ nt_ui_mapping_t nt_ui_compute_scale(float ref_w, float ref_h, nt_ui_scale_mode_t
     return out;
 }
 
-void nt_ui_make_screen_view_proj(float layout_w, float layout_h, float out_view_proj[16]) {
-    NT_ASSERT(out_view_proj != NULL && "nt_ui_make_screen_view_proj: out_view_proj must be non-NULL");
-    NT_ASSERT(layout_w > 0.0F && layout_h > 0.0F && "nt_ui_make_screen_view_proj: layout dims must be positive");
+void nt_ui_make_screen_view_proj(const nt_ui_mapping_t *mapping, float out_view_proj[16]) {
+    NT_ASSERT(mapping != NULL && out_view_proj != NULL && "nt_ui_make_screen_view_proj: mapping and out_view_proj must be non-NULL");
+    NT_ASSERT(mapping->layout_w > 0.0F && mapping->layout_h > 0.0F && "nt_ui_make_screen_view_proj: layout dims must be positive");
     memset(out_view_proj, 0, sizeof(float) * 16U);
-    out_view_proj[0] = 2.0F / layout_w;
-    out_view_proj[5] = 2.0F / layout_h;
+    out_view_proj[0] = 2.0F / mapping->layout_w;
+    out_view_proj[5] = 2.0F / mapping->layout_h;
     out_view_proj[10] = -1.0F;
     out_view_proj[12] = -1.0F;
     out_view_proj[13] = -1.0F;

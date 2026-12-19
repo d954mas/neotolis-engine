@@ -316,9 +316,10 @@ typedef enum {
  * pixels, at most half a pixel of aspect error per axis. */
 nt_ui_mapping_t nt_ui_compute_scale(float ref_w, float ref_h, nt_ui_scale_mode_t mode, int32_t fb_w, int32_t fb_h);
 
-/* Standard 2D UI projection: layout x=[0,w], y=[0,h] maps to GL Y-up world; nt_ui_walk folds Clay
- * Y-down into world_mat4 for 2D/screen passes. */
-void nt_ui_make_screen_view_proj(float layout_w, float layout_h, float out_view_proj[16]);
+/* The 2D UI projection of a frame's mapping: layout x=[0,layout_w], y=[0,layout_h] maps to GL Y-up world;
+ * nt_ui_walk folds Clay Y-down into world_mat4 for 2D/screen passes. Build it from the mapping the frame
+ * begins with, so the draw and the hit-test share one layout size. */
+void nt_ui_make_screen_view_proj(const nt_ui_mapping_t *mapping, float out_view_proj[16]);
 
 /* Device px to layout through the viewport of the last nt_ui_begin (cglm vec2 = float[2], passed
  * float[16]-style so the public header stays cglm-free). No Y-flip (device and Clay layout are both Y-down). */

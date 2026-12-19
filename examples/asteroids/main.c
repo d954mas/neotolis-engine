@@ -1574,7 +1574,7 @@ static void draw_ui(void) {
         return;
     }
     nt_frame_uniforms_t globals = {0};
-    nt_ui_make_screen_view_proj(s_ui_mapping.layout_w, s_ui_mapping.layout_h, globals.view_proj);
+    nt_ui_make_screen_view_proj(&s_ui_mapping, globals.view_proj);
     globals.resolution[0] = (float)s_ui_mapping.viewport.w;
     globals.resolution[1] = (float)s_ui_mapping.viewport.h;
     globals.resolution[2] = 1.0F / (float)s_ui_mapping.viewport.w;

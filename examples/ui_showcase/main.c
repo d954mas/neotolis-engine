@@ -3832,7 +3832,7 @@ static void frame(void) {
         ui_mapping = nt_ui_compute_scale(UI_REF_W, UI_REF_H, NT_UI_SCALE_EXPAND, (int32_t)g_nt_window.fb_width, (int32_t)g_nt_window.fb_height);
         mat4 view_m;
         glm_mat4_identity(view_m);
-        nt_ui_make_screen_view_proj(ui_mapping.layout_w, ui_mapping.layout_h, (float *)vp);
+        nt_ui_make_screen_view_proj(&ui_mapping, (float *)vp);
         memcpy(uniforms.view_proj, vp, 64);
         memcpy(uniforms.view, view_m, 64);
         memcpy(uniforms.proj, vp, 64);

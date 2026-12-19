@@ -244,8 +244,9 @@ Two coord-space modes are gated by `nt_ui_create_desc_t.use_raycast_input`:
   overlay. This is a known divergence from the stacking order. Debug inspector render commands are excluded
   from the regular 3D walk and drawn by `nt_ui_debug_inspector_walk` as
   a separate final screen-space pass. The game binds a 2D UI projection
-  first; `nt_ui_make_screen_view_proj(w, h, ...)` provides the standard
-  Y-up orthographic matrix used by 2D demos. The post-walk highlight
+  first; `nt_ui_make_screen_view_proj(&mapping, ...)` builds the standard
+  Y-up orthographic matrix from the frame's mapping, so the draw and the
+  hit-test share one layout size. The post-walk highlight
   overlay (`nt_ui_inspector_overlay_draw`) differs: in 3D ctx it emits the
   hovered element's bbox under that element's hit-test world matrix, so
   the game binds the perspective VP for it while the sidebar tree stays
