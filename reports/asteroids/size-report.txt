@@ -1,35 +1,35 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: 319b667
+# Commit: 1b9e9fd
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 417 B
+Type                 415 B
 Import               738 B
-Function             253 B
+Function             254 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  60 B
-Code              414776 B
+Code              414167 B
 Data              218269 B
-Custom             13118 B
+Custom             13155 B
 ---------------- ----------
-TOTAL             647699 B
+TOTAL             647126 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-93841 B   frame
+99633 B   frame
 31604 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27271 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
-23408 B   dispatch_command
-21811 B   ui_panel
+21805 B   ui_panel
+17608 B   walk_command
 17259 B   nt_gfx_activate_texture
-10436 B   main
+10420 B   main
  8770 B   Clay__ConfigureOpenElementPtr
  6042 B   Clay__SizeContainersAlongAxis
  5768 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
@@ -49,13 +49,13 @@ TOTAL             647699 B
  2599 B   basist::huffman_decoding_table::init(unsigned int, unsigned char const*, unsigned int)
  2538 B   basist::pack_eac_high_quality(basist::eac_block&, unsigned char const*, unsigned int)
  2490 B   void std::__2::__introsort[abi:nqn230103]<std::__2::_ClassicAlgPolicy, std::__2::ranges::less, unsigned int*, true>(unsigned int*, unsigned int*, std::__2::ranges::less, std::__2::iterator_traits<unsigned int*>::difference_type, bool)
- 2461 B   nt_ui_toggle
  2459 B   nt_sprite_renderer_set_material
+ 2457 B   nt_ui_toggle
  2436 B   printf_core
  2412 B   select_level
 
-Total functions: 251
-Total code size: 414337 B
+Total functions: 252
+Total code size: 413727 B
 
 ## Built Engine Archives
 
@@ -115,16 +115,16 @@ libnt_sprite_renderer.a    16182 B
 libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                365958 B
+libnt_ui.a                364394 B
 libnt_ui_rich.a            39674 B
 libnt_ui_rich_fx.a          3068 B
-libnt_ui_stub.a             1284 B
+libnt_ui_stub.a             1092 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2663034 B
+TOTAL (archives)         2661278 B
 
 ## Data Segments Summary
 

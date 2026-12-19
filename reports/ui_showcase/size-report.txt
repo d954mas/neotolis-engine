@@ -1,11 +1,11 @@
 # Size Report: ui_showcase (wasm-analysis-paired)
-# Commit: 319b667
+# Commit: 1b9e9fd
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 597 B
+Type                 585 B
 Import               682 B
 Function             358 B
 Table                  5 B
@@ -13,21 +13,21 @@ Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                 128 B
-Code              398726 B
+Code              397682 B
 Data               41296 B
-Custom             11576 B
+Custom             11596 B
 ---------------- ----------
-TOTAL             453431 B
+TOTAL             452395 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-86998 B   frame
-20712 B   dispatch_command
+92844 B   frame
+14906 B   walk_command
 13123 B   create_gpu
 10069 B   input_field
- 9202 B   main
+ 9181 B   main
  8771 B   Clay__ConfigureOpenElementPtr
  8243 B   nt_ui_rich_text_markup
  6238 B   nt_ui_internal_scroll_begin
@@ -42,20 +42,20 @@ TOTAL             453431 B
  4070 B   nt_gfx_make_texture
  4019 B   Clay__MeasureTextCached
  3766 B   rich_emit_custom
- 3595 B   nt_http_request_ex
+ 3591 B   nt_http_request_ex
  3406 B   render_vlist
  3372 B   Clay__CloseElement
  3255 B   nt_ui_label
  3046 B   render_scroll
  3031 B   fmt_fp
  2699 B   nt_material_apply
- 2560 B   atlas_on_resolve
+ 2555 B   atlas_on_resolve
  2461 B   nt_sprite_renderer_set_material
  2445 B   cb_core
  2436 B   printf_core
 
 Total functions: 356
-Total code size: 398101 B
+Total code size: 397059 B
 
 ## Built Engine Archives
 
@@ -115,16 +115,16 @@ libnt_sprite_renderer.a    16182 B
 libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                365958 B
+libnt_ui.a                364394 B
 libnt_ui_rich.a            39674 B
 libnt_ui_rich_fx.a          3068 B
-libnt_ui_stub.a             1284 B
+libnt_ui_stub.a             1092 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2663034 B
+TOTAL (archives)         2661278 B
 
 ## Data Segments Summary
 

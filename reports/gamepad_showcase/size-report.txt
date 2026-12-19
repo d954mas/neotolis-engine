@@ -1,35 +1,35 @@
 # Size Report: gamepad_showcase (wasm-analysis-gamepad)
-# Commit: 319b667
+# Commit: 1b9e9fd
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 333 B
+Type                 331 B
 Import               661 B
-Function             184 B
+Function             185 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  48 B
-Code              266206 B
+Code              265677 B
 Data               20380 B
-Custom              6797 B
+Custom              6834 B
 ---------------- ----------
-TOTAL             294677 B
+TOTAL             294184 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-79894 B   frame
-23420 B   dispatch_command
+85753 B   frame
+17626 B   walk_command
 13112 B   create_gpu
-10872 B   main
+10853 B   main
  8737 B   Clay__ConfigureOpenElementPtr
  6021 B   Clay__SizeContainersAlongAxis
- 5686 B   nt_ui_button_begin
+ 5685 B   nt_ui_button_begin
  5644 B   Clay__InitializeEphemeralMemory
  4666 B   upload_glyph
  4554 B   nt_window_web_on_input
@@ -49,13 +49,13 @@ TOTAL             294677 B
  2079 B   nt_hash64
  1839 B   emit_stick_plot
  1777 B   __rem_pio2f
- 1401 B   declare_trigger_bar
- 1376 B   hot_candidate
+ 1400 B   declare_trigger_bar
  1351 B   Clay__AddHashMapItem
  1324 B   nt_gfx_frame_create_buffers
+ 1310 B   nt_ui_image
 
-Total functions: 182
-Total code size: 265886 B
+Total functions: 183
+Total code size: 265356 B
 
 ## Built Engine Archives
 
@@ -92,12 +92,12 @@ libnt_sprite_renderer.a    16182 B
 libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                365958 B
+libnt_ui.a                364394 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
 libnt_window.a             24886 B
 ------------------------ ----------
-TOTAL (archives)         1832976 B
+TOTAL (archives)         1831412 B
 
 ## Data Segments Summary
 
