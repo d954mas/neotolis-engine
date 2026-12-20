@@ -12,7 +12,6 @@
 #include "clay.h"
 #include "app/nt_app.h"
 #include "devapi/nt_devapi.h"
-#include "devapi/nt_devapi_input_internal.h" /* the schedule and drag caps */
 #include "devapi/nt_devapi_internal.h"
 #include "devapi/nt_devapi_net.h"      /* nt_devapi_update — drives the shared inject schedule on a sim-advance */
 #include "input/nt_input.h"            /* g_nt_input + the mouse id, for the injected pointer read-back */
@@ -467,63 +466,14 @@ static void test_unknown_ctx_bad_params(void) { assert_bad_params(nt_devapi_subm
 
 static void test_ctx_non_string_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.tree\",\"params\":{\"ctx\":7}}")); }
 
-static void test_click_hold_fractional_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"widget\",\"hold\":2.5}}")); }
-
-static void test_click_hold_negative_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"widget\",\"hold\":-1}}")); }
-
-static void test_click_hold_bool_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"widget\",\"hold\":true}}")); }
-
-static void test_drag_frames_fractional_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.drag\",\"params\":{\"from\":\"widget\",\"to\":\"widget\",\"frames\":1.5}}")); }
-
-static void test_drag_frames_negative_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.drag\",\"params\":{\"from\":\"widget\",\"to\":\"widget\",\"frames\":-3}}")); }
-
-/* frames==0 -> bad_params: a 0-frame drag emits no MOVE, so the inject up would release at `from`
-   (its current position) and silently drop `to`. frames>=1 is required to reach `to`. */
-static void test_drag_frames_zero_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.drag\",\"params\":{\"from\":\"widget\",\"to\":\"widget\",\"frames\":0}}")); }
-
-/* frames over the per-command DoS cap -> bad_params, no partial inject. */
-static void test_drag_frames_over_cap_bad_params(void) {
-    char req[192];
-    (void)snprintf(req, sizeof req, "{\"method\":\"ui.drag\",\"params\":{\"from\":\"widget\",\"to\":\"widget\",\"frames\":%u}}", NT_DEVAPI_INPUT_DRAG_FRAMES_MAX + 1U);
-    assert_bad_params(nt_devapi_submit(req));
-}
-
-/* ui.scroll needs MOVE + wheel; with one slot free it answers overflow and queues nothing. */
-static void test_scroll_preflights_both_entries(void) {
-    for (uint32_t i = 0; i < NT_DEVAPI_INPUT_SCHED_MAX - 1U; i++) {
-        cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"A\"}}")));
-    }
-    TEST_ASSERT_NOT_NULL(strstr(nt_devapi_submit("{\"method\":\"ui.scroll\",\"params\":{\"id\":\"widget\",\"dy\":1}}"), "inject schedule overflow"));
-    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"B\"}}")));
-}
-
-/* ---- ui.drag whole-or-nothing on the shared scheduler ---- */
-
-/* A ui.drag at the per-command cap reserves DOWN + frames MOVEs + UP all-or-nothing on the shared
-   input scheduler: with exactly that many free slots it succeeds and queues the full count. */
-static void test_drag_at_cap_reserves_whole(void) {
-    uint16_t frames = (uint16_t)NT_DEVAPI_INPUT_DRAG_FRAMES_MAX;
-    char req[192];
-    (void)snprintf(req, sizeof req, "{\"method\":\"ui.drag\",\"params\":{\"from\":\"widget\",\"to\":\"widget\",\"frames\":%u}}", (unsigned)frames);
-    cJSON *root = parse_ok(nt_devapi_submit(req));
-    TEST_ASSERT_EQUAL_INT((int)frames + 2, cJSON_GetObjectItemCaseSensitive(ok_result(root), "queued")->valueint);
+/* ui.scroll and ui.drag run input.wheel and input.drag at the resolved centers: move + wheel, press + frames moves + release. */
+static void test_scroll_and_drag_queue_their_input_actions(void) {
+    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"ui.scroll\",\"params\":{\"id\":\"widget\",\"dy\":1}}"));
+    TEST_ASSERT_EQUAL_INT(2, cJSON_GetObjectItemCaseSensitive(ok_result(root), "queued")->valueint);
     cJSON_Delete(root);
-}
-
-/* Over-reserve is whole-or-nothing with NO partial inject: pre-fill the shared schedule leaving too
-   few slots for a 2-entry ui.click, assert the click rejects WHOLE, then prove exactly the expected
-   free slots survived (the click wrote nothing). Mirrors the input group's near-full atomic proof. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_drag_over_reserve_no_partial_inject(void) {
-    /* Each input.key (no hold) stages exactly 1 schedule entry; we never advance, so none drain. */
-    for (uint32_t i = 0; i < NT_DEVAPI_INPUT_SCHED_MAX - 1U; i++) {
-        cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"A\"}}")));
-    }
-    /* 1 free slot left. A ui.click needs 2 -> reject whole, no orphan DOWN. */
-    assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"widget\"}}"));
-    /* The 1 free slot survived intact: one 1-entry key succeeds, the next overflows. */
-    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"B\"}}")));
-    assert_bad_params(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"C\"}}"));
+    root = parse_ok(nt_devapi_submit("{\"method\":\"ui.drag\",\"params\":{\"from\":\"widget\",\"to\":\"widget\",\"frames\":3}}"));
+    TEST_ASSERT_EQUAL_INT(5, cJSON_GetObjectItemCaseSensitive(ok_result(root), "queued")->valueint);
+    cJSON_Delete(root);
 }
 
 int main(void) {
@@ -549,18 +499,9 @@ int main(void) {
     RUN_TEST(test_neverbegun_ctx_click_id_bad_params);
     RUN_TEST(test_unknown_ctx_bad_params);
     RUN_TEST(test_ctx_non_string_bad_params);
-    RUN_TEST(test_click_hold_fractional_bad_params);
-    RUN_TEST(test_click_hold_negative_bad_params);
-    RUN_TEST(test_click_hold_bool_bad_params);
-    RUN_TEST(test_drag_frames_fractional_bad_params);
-    RUN_TEST(test_drag_frames_negative_bad_params);
-    RUN_TEST(test_drag_frames_zero_bad_params);
-    RUN_TEST(test_scroll_preflights_both_entries);
     RUN_TEST(test_move_lands_at_device_center_without_button);
     RUN_TEST(test_click_half_clipped_id_lands_inside_the_clip);
-    RUN_TEST(test_drag_frames_over_cap_bad_params);
-    RUN_TEST(test_drag_at_cap_reserves_whole);
-    RUN_TEST(test_drag_over_reserve_no_partial_inject);
+    RUN_TEST(test_scroll_and_drag_queue_their_input_actions);
     return UNITY_END();
 }
 

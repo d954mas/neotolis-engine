@@ -119,33 +119,41 @@ static bool cmd_ui_tree(const cJSON *params, cJSON *result, nt_devapi_error *err
     return true;
 }
 
-/* ui.element: one node resolved by developer string id. collect-then-select so the returned
-   node keeps its parent/label/children consistent. Unknown/stale id -> bad_params, never assert. */
-static bool cmd_ui_element(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
-    const cJSON *jid = cJSON_GetObjectItemCaseSensitive(params, "id");
-    if (!cJSON_IsString(jid) || jid->valuestring == NULL) {
-        return nt_devapi_fail(err, "ui.element: id must be a string");
+/* The node whose developer string id is params[key] in ctx's last completed frame, or NULL with err set.
+   The pointer lives until the next collect. Unknown/stale id -> bad_params, never assert. */
+static const nt_ui_probe_node_t *find_node(const cJSON *params, const char *key, nt_ui_context_t *ctx, bool *truncated, nt_devapi_error *err) {
+    const cJSON *jid = cJSON_GetObjectItemCaseSensitive(params, key);
+    if (!cJSON_IsString(jid) || jid->valuestring == NULL || jid->valuestring[0] == '\0') {
+        (void)nt_devapi_fail(err, "ui: id must be a non-empty string");
+        return NULL;
     }
-    nt_ui_context_t *ctx = resolve_ctx(params, err);
-    if (ctx == NULL) {
-        return false;
-    }
-    uint32_t target = nt_ui_id(jid->valuestring);
+    uint32_t id = nt_ui_id(jid->valuestring);
     uint32_t count = 0;
-    bool truncated = false;
-    const nt_ui_probe_node_t *nodes = nt_ui_probe_collect_owned(ctx, &count, &truncated);
+    const nt_ui_probe_node_t *nodes = nt_ui_probe_collect_owned(ctx, &count, truncated);
     for (uint32_t i = 0; i < count; i++) {
-        if (nodes[i].id == target) {
-            devapi_add_string(result, "projection", nt_ui_context_uses_raycast(ctx) ? "3d" : "2d");
-            devapi_add_bool(result, "truncated", truncated);
-            cJSON_bool added = cJSON_AddItemToObject(result, "node", node_to_json(&nodes[i]));
-            NT_ASSERT(added);
-            (void)added;
-            return true;
+        if (nodes[i].id == id) {
+            return &nodes[i];
         }
     }
     /* A miss under a DFS-depth-truncated snapshot may be a real widget below the depth limit, not a stale id. */
-    return nt_devapi_fail(err, truncated ? "ui.element: id not found in the probe snapshot (truncated at DFS depth)" : "ui.element: unknown or stale id");
+    (void)nt_devapi_fail(err, *truncated ? "ui: id not found in the probe snapshot (truncated at DFS depth)" : "ui: unknown or stale id");
+    return NULL;
+}
+
+/* ui.element: one node of the collected snapshot, so its parent/label/children stay consistent. */
+static bool cmd_ui_element(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
+    nt_ui_context_t *ctx = resolve_ctx(params, err);
+    bool truncated = false;
+    const nt_ui_probe_node_t *node = ctx != NULL ? find_node(params, "id", ctx, &truncated, err) : NULL;
+    if (node == NULL) {
+        return false;
+    }
+    devapi_add_string(result, "projection", nt_ui_context_uses_raycast(ctx) ? "3d" : "2d");
+    devapi_add_bool(result, "truncated", truncated);
+    cJSON_bool added = cJSON_AddItemToObject(result, "node", node_to_json(node));
+    NT_ASSERT(added);
+    (void)added;
+    return true;
 }
 
 static bool cmd_ui_contexts(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
@@ -167,24 +175,10 @@ static bool cmd_ui_contexts(const cJSON *params, cJSON *result, nt_devapi_error 
    shows, and only when the element takes a pointer there (a tilted panel's AABB center may lie outside it).
    A point needs no UI: it goes through input.*. */
 static bool resolve_target(const cJSON *params, const char *key, nt_ui_context_t *ctx, float *out_x, float *out_y, nt_devapi_error *err) {
-    const cJSON *jt = cJSON_GetObjectItemCaseSensitive(params, key);
-    if (!cJSON_IsString(jt) || jt->valuestring == NULL || jt->valuestring[0] == '\0') {
-        return nt_devapi_fail(err, "ui: target must be a non-empty string id");
-    }
-    uint32_t uid = nt_ui_id(jt->valuestring);
-    uint32_t count = 0;
     bool truncated = false;
-    const nt_ui_probe_node_t *nodes = nt_ui_probe_collect_owned(ctx, &count, &truncated);
-    const nt_ui_probe_node_t *hit = NULL;
-    for (uint32_t i = 0; i < count; i++) {
-        if (nodes[i].id == uid) {
-            hit = &nodes[i];
-            break;
-        }
-    }
+    const nt_ui_probe_node_t *hit = find_node(params, key, ctx, &truncated, err);
     if (hit == NULL) {
-        /* Below the DFS-depth limit the id may be a real widget the snapshot dropped — don't call it stale. */
-        return nt_devapi_fail(err, truncated ? "ui: target id not found in the probe snapshot (truncated at DFS depth)" : "ui: unknown or stale target id");
+        return false;
     }
     if (!hit->visible) {
         return nt_devapi_fail(err, "ui: target id is offscreen, clipped out or behind camera");
@@ -192,7 +186,7 @@ static bool resolve_target(const cJSON *params, const char *key, nt_ui_context_t
     /* The center of the part a clip leaves: a row half under a list's edge takes the press inside the list. */
     *out_x = hit->shown[0] + (hit->shown[2] * 0.5F);
     *out_y = hit->shown[1] + (hit->shown[3] * 0.5F);
-    if (!nt_ui_probe_hits(ctx, uid, *out_x, *out_y)) {
+    if (!nt_ui_probe_hits(ctx, hit->id, *out_x, *out_y)) {
         return nt_devapi_fail(err, "ui: target id does not take a pointer at the center of its shown pixels");
     }
     return true;

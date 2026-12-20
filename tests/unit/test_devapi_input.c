@@ -844,7 +844,7 @@ static void test_sched_full_rejects_then_releases(void) {
     /* All released + applied: the key set by fill_schedule_leaving (NT_KEY_A) is down, and the
        schedule is now empty so a fresh 1-entry command succeeds again. */
     TEST_ASSERT_TRUE(nt_input_key_is_down(NT_KEY_A));
-    TEST_ASSERT_TRUE(nt_devapi_input_sched_can_reserve(NT_DEVAPI_INPUT_SCHED_MAX));
+    fill_schedule_leaving(0U); /* every entry fits again */
 }
 
 /* Over-reserving the schedule is whole-or-nothing: a command that needs more entries than the cap
@@ -856,6 +856,49 @@ static void test_sched_over_reserve_whole_or_nothing(void) {
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.click\",\"params\":{\"x\":1,\"y\":2}}"));
     cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"B\"}}"))); /* the free slot survived */
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"C\"}}"));      /* now full -> proves click wrote nothing */
+}
+
+/* A wheel at (x,y) needs move + wheel; with one slot free it rejects whole and the slot survives. */
+static void test_wheel_at_point_over_reserve_whole_or_nothing(void) {
+    fill_schedule_leaving(1U);
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.wheel\",\"params\":{\"dy\":1,\"x\":1,\"y\":2}}"));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"B\"}}")));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"C\"}}"));
+}
+
+/* A drag needs press + frames moves + release; with one slot short it rejects whole and the slots survive. */
+static void test_drag_over_reserve_whole_or_nothing(void) {
+    fill_schedule_leaving(2U);
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.drag\",\"params\":{\"from\":[0,0],\"to\":[1,1],\"frames\":1}}"));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"B\"}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"B\"}}")));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"C\"}}"));
+}
+
+/* At the cap a drag fills the whole empty schedule. */
+static void test_drag_at_cap_reserves_whole(void) {
+    char req[160];
+    (void)snprintf(req, sizeof req, "{\"method\":\"input.drag\",\"params\":{\"from\":[0,0],\"to\":[1,1],\"frames\":%u}}", (unsigned)NT_DEVAPI_INPUT_DRAG_FRAMES_MAX);
+    cJSON *root = parse_ok(nt_devapi_submit(req));
+    TEST_ASSERT_EQUAL_INT(NT_DEVAPI_INPUT_SCHED_MAX, cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "result"), "queued")->valueint);
+    cJSON_Delete(root);
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"C\"}}"));
+}
+
+/* frames outside [1, cap]: fractional, negative, zero (no move, so the release would land at `from`) and over the cap. */
+static void test_drag_frames_out_of_range_bad_params(void) {
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.drag\",\"params\":{\"from\":[0,0],\"to\":[1,1],\"frames\":1.5}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.drag\",\"params\":{\"from\":[0,0],\"to\":[1,1],\"frames\":-3}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.drag\",\"params\":{\"from\":[0,0],\"to\":[1,1],\"frames\":0}}"));
+    char req[160];
+    (void)snprintf(req, sizeof req, "{\"method\":\"input.drag\",\"params\":{\"from\":[0,0],\"to\":[1,1],\"frames\":%u}}", (unsigned)NT_DEVAPI_INPUT_DRAG_FRAMES_MAX + 1U);
+    assert_bad_params(nt_devapi_submit(req));
+}
+
+static void test_input_click_hold_not_u16_bad_params(void) {
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.click\",\"params\":{\"x\":1,\"y\":2,\"hold\":2.5}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.click\",\"params\":{\"x\":1,\"y\":2,\"hold\":-1}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.click\",\"params\":{\"x\":1,\"y\":2,\"hold\":true}}"));
 }
 
 /* ---- command.describe ---- */
@@ -1497,6 +1540,11 @@ int main(void) {
     RUN_TEST(test_drag_lands_exactly_on_to);
     RUN_TEST(test_drag_huge_span_moves_stay_finite);
     RUN_TEST(test_drag_point_not_xy_bad_params);
+    RUN_TEST(test_wheel_at_point_over_reserve_whole_or_nothing);
+    RUN_TEST(test_drag_over_reserve_whole_or_nothing);
+    RUN_TEST(test_drag_at_cap_reserves_whole);
+    RUN_TEST(test_drag_frames_out_of_range_bad_params);
+    RUN_TEST(test_input_click_hold_not_u16_bad_params);
     RUN_TEST(test_sched_wheel_applies_on_advance);
     RUN_TEST(test_sched_wheel_with_coords_scrolls_at_xy);
     RUN_TEST(test_sched_wheel_no_coords_applies_at_moved_position);

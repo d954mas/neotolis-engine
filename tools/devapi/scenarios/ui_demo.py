@@ -127,7 +127,8 @@ def run(client: DevApiClient, out_dir: str) -> None:
     cx = found["x"] + (found["w"] * 0.5)
     cy = found["y"] + (found["h"] * 0.5)
     before = _btn_enabled(client, "box_btn")
-    assert _click_toggles(client, lambda: client.click(cx, cy), before, "box_btn"), f"input.click({cx}, {cy}) (green box center in the capture) did not toggle box_btn"
+    toggled = _click_toggles(client, lambda: client.click(cx, cy), before, "box_btn")
+    assert toggled, f"input.click({cx}, {cy}) (green box center in the capture) did not toggle box_btn"
     print(f"PASS[6/8] capture.region box {found} == box_btn bounds; input.click at its center ({cx:.1f}, {cy:.1f}) toggled box_btn.")
 
     # 7. unknown id -> bad_params, never a crash/assert.
