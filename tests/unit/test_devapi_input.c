@@ -21,9 +21,6 @@
 /* A framebuffer height the input.* handlers must not use: their x/y are device px, top-left, injected as given. */
 #define TEST_FB_HEIGHT 600U
 
-/* Where an input.* coord lands in the slot: the same device Y. */
-#define EXPECT_DEVICE_Y(y) ((float)(y))
-
 void setUp(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_devapi_init());
     nt_devapi_register_input();             /* re-registers input -> resets the schedule */
@@ -509,7 +506,7 @@ static void test_sched_move_applies_on_advance(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 11.999F && slot->x <= 12.001F);
-    float ey = EXPECT_DEVICE_Y(34);
+    float ey = 34.0F;
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
 }
 
@@ -528,7 +525,7 @@ static void test_input_click_lands_at_device_point(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 9.999F && slot->x <= 10.001F);
-    float ey = EXPECT_DEVICE_Y(20);
+    float ey = 20.0F;
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
     TEST_ASSERT_TRUE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
 }
@@ -566,7 +563,7 @@ static void test_sched_wheel_with_coords_scrolls_at_xy(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 39.999F && slot->x <= 40.001F);
-    float ey = EXPECT_DEVICE_Y(50);
+    float ey = 50.0F;
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
     TEST_ASSERT_TRUE(slot->wheel_dy >= 1.999F && slot->wheel_dy <= 2.001F);
 }
@@ -587,7 +584,7 @@ static void test_sched_wheel_no_coords_applies_at_moved_position(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 59.999F && slot->x <= 60.001F);
-    float ey = EXPECT_DEVICE_Y(70);
+    float ey = 70.0F;
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
     TEST_ASSERT_TRUE(slot->wheel_dy >= 3.999F && slot->wheel_dy <= 4.001F);
 }
@@ -777,7 +774,7 @@ static void test_input_button_applies_at_pending_move_position(void) {
     const nt_pointer_t *slot = &g_nt_input.pointers[0];
     TEST_ASSERT_TRUE(slot->active);
     TEST_ASSERT_TRUE(slot->x >= 99.999F && slot->x <= 100.001F);
-    float ey = EXPECT_DEVICE_Y(100);
+    float ey = 100.0F;
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
     TEST_ASSERT_TRUE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
 }
@@ -802,7 +799,7 @@ static void test_input_gesture_single_point_applied_once(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 6.999F && slot->x <= 7.001F);
-    float ey = EXPECT_DEVICE_Y(7);
+    float ey = 7.0F;
     TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
     TEST_ASSERT_TRUE(slot->dx >= -0.001F && slot->dx <= 0.001F); /* no move@0 -> no delta */
     TEST_ASSERT_TRUE(slot->dy >= -0.001F && slot->dy <= 0.001F);

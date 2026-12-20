@@ -133,6 +133,19 @@ class DevApiClient:
         """Decode a UTF-8 string -> codepoints and enqueue them as typed text."""
         return self.result("input.text", {"text": s})
 
+    def move(self, x: float, y: float) -> Dict[str, Any]:
+        """Move the mouse to (x,y): device px, origin top-left, the space of ui_tree bounds and captures."""
+        return self.result("input.move", {"x": x, "y": y})
+
+    def click(self, x: float, y: float, button: Optional[int] = None, hold: Optional[int] = None) -> Dict[str, Any]:
+        """Click the mouse at (x,y), in move()'s space: press@0 + release@hold (host default 1 frame)."""
+        params: Dict[str, Any] = {"x": x, "y": y}
+        if button is not None:
+            params["button"] = button
+        if hold is not None:
+            params["hold"] = hold
+        return self.result("input.click", params)
+
     def gamepad(self, slot: int, connected: bool, vid: Optional[int] = None, pid: Optional[int] = None) -> Dict[str, Any]:
         """Connect or disconnect a virtual (bot) gamepad on `slot`."""
         params: Dict[str, Any] = {"slot": slot, "connected": connected}

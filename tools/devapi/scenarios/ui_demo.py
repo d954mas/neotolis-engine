@@ -17,8 +17,12 @@ the bad_params paths against a real host.
   5. select the SCALED "hud_scaled" ctx (non-identity viewport: 2x scale + letterbox margin), read
      scaled_btn's bounds, ui.click({x,y}) with their center, advance, and the widget toggles — proving
      the probe reports device px through the ctx viewport.
-  6. ui.click("does_not_exist") is caught as bad_params (unknown id -> no crash/assert).
-  7. a non-finite-coord / over-cap-frames ui.drag is rejected as bad_params (coords/frames hardened).
+  6. input.click with the same numbers (hud_btn's and scaled_btn's bounds centers) toggles each widget:
+     input.* takes the space ui.* reads, with no flip.
+  7. find the host's green box in a capture.region crop, check its pixel rect equals box_btn's ui.tree bounds,
+     and input.click its center: capture, ui.tree and input.* speak one space.
+  8. ui.click("does_not_exist") is caught as bad_params (unknown id -> no crash/assert).
+  9. a non-finite-coord / over-cap-frames ui.drag is rejected as bad_params (coords/frames hardened).
 
 ui.* are fire-and-forget/immediate: the down/up enqueue and apply only as the sim advances, so
 the UAT runs in manual mode and step()s between the click and the read-back. Unlike the input UAT there
@@ -59,6 +63,35 @@ def _click_toggles(client: DevApiClient, do_click, before, btn_id="hud_btn", ctx
     return _btn_enabled(client, btn_id, ctx) != before
 
 
+def _capture_box_click(client: DevApiClient) -> None:
+    """Find the green box in a capture.region of the frame's lower half, match it to box_btn, click its center."""
+    import numpy as np  # capture-path deps (Pillow + numpy), imported only here like capture_demo
+
+    from .. import pixel_health
+
+    view = client.result("view")
+    fb_w, fb_h = int(view["fb_width"]), int(view["fb_height"])
+    rx, ry, rw, rh = 0, fb_h // 2, fb_w, fb_h - (fb_h // 2)
+    img = pixel_health.check_payload(client.capture_region(rx, ry, rw, rh), rw, rh)
+    px = np.asarray(img.convert("RGB")).astype(int)
+    green = (px[:, :, 1] > 150) & (px[:, :, 0] < 100) & (px[:, :, 2] < 100)
+    rows, cols = np.nonzero(green)
+    assert rows.size > 0, f"capture.region {rx},{ry} {rw}x{rh}: no green box pixel"
+    found = {"x": rx + int(cols.min()), "y": ry + int(rows.min()), "w": int(cols.max() - cols.min()) + 1, "h": int(rows.max() - rows.min()) + 1}
+
+    node = _find_node(client.ui_tree(), "box_btn")
+    assert node is not None, "ui.tree did not contain the 'box_btn' node"
+    b = node["bounds"]
+    assert all(abs(found[k] - b[k]) <= 1 for k in ("x", "y", "w", "h")), f"green box in the capture {found} != box_btn bounds {b}"
+
+    cx = found["x"] + (found["w"] * 0.5)
+    cy = found["y"] + (found["h"] * 0.5)
+    before = _btn_enabled(client, "box_btn")
+    toggled = _click_toggles(client, lambda: client.click(cx, cy), before, "box_btn")
+    assert toggled, f"input.click({cx}, {cy}) (green box center in the capture) did not toggle box_btn"
+    print(f"PASS[7/9] capture.region box {found} == box_btn bounds; input.click at its center ({cx:.1f}, {cy:.1f}) toggled box_btn.")
+
+
 def run(client: DevApiClient, out_dir: str) -> None:
     """Drive the ui read + write workflows; raise AssertionError on any contract violation."""
     client.set_player_enabled(False)  # a real mouse over the window would hide the bot's clicks
@@ -69,7 +102,7 @@ def run(client: DevApiClient, out_dir: str) -> None:
     # 1. ui.contexts lists the host-registered contexts (order-independent).
     contexts = client.ui_contexts().get("contexts")
     assert set(contexts) == {"hud", "hud_scaled"}, f"ui.contexts is {contexts!r}, expected hud + hud_scaled"
-    print("PASS[1/7] ui.contexts lists the registered 'hud' + 'hud_scaled' contexts.")
+    print("PASS[1/9] ui.contexts lists the registered 'hud' + 'hud_scaled' contexts.")
 
     # 2. ui.tree returns the metadata block declaring device px, top-left; hud_btn is present with bounds.
     tree = client.ui_tree()
@@ -85,13 +118,13 @@ def run(client: DevApiClient, out_dir: str) -> None:
     for k in ("x", "y", "w", "h"):
         assert k in bounds, f"hud_btn bounds missing {k!r} (got {bounds})"
     assert bounds["w"] > 0 and bounds["h"] > 0, f"hud_btn has degenerate bounds {bounds}"
-    print(f"PASS[2/7] ui.tree declares device px (origin top-left) + hud_btn bounds {bounds}.")
+    print(f"PASS[2/9] ui.tree declares device px (origin top-left) + hud_btn bounds {bounds}.")
 
     # 3. ui.click("hud_btn") -> step -> the host toggles hud_btn.enabled (resolve->inject->settle->react).
     before = _btn_enabled(client)
     toggled = _click_toggles(client, lambda: client.ui_click("hud_btn"), before)
     assert toggled, f"ui.click('hud_btn') did not toggle enabled off {before!r} after stepping (resolve->inject->react failed)"
-    print("PASS[3/7] ui.click('hud_btn') resolved -> injected -> settled -> the widget toggled (read-back confirms).")
+    print("PASS[3/9] ui.click('hud_btn') resolved -> injected -> settled -> the widget toggled (read-back confirms).")
 
     # 4. read==write: read hud_btn bounds from ui.tree, compute the center, ui.click({x,y}) with it -> it lands.
     btn = _find_node(client.ui_tree(), "hud_btn")
@@ -102,7 +135,7 @@ def run(client: DevApiClient, out_dir: str) -> None:
     before = _btn_enabled(client)
     toggled = _click_toggles(client, lambda: client.ui_click({"x": cx, "y": cy}), before)
     assert toggled, f"ui.click({{x:{cx}, y:{cy}}}) (bounds center) did not toggle hud_btn — read-bounds != click-{{x,y}}"
-    print(f"PASS[4/7] ui.click({{x:{cx:.1f}, y:{cy:.1f}}}) from the bounds center toggled hud_btn (read-bounds -> click-{{x,y}} lands).")
+    print(f"PASS[4/9] ui.click({{x:{cx:.1f}, y:{cy:.1f}}}) from the bounds center toggled hud_btn (read-bounds -> click-{{x,y}} lands).")
 
     # 5. The "hud_scaled" ctx has a non-identity viewport (2x scale + letterbox margin): its bounds are
     #    device px through that viewport, so their center clicked back toggles scaled_btn.
@@ -115,17 +148,30 @@ def run(client: DevApiClient, out_dir: str) -> None:
     before = _btn_enabled(client, "scaled_btn", ctx="hud_scaled")
     toggled = _click_toggles(client, lambda: client.ui_click({"x": scx, "y": scy}, ctx="hud_scaled"), before, "scaled_btn", "hud_scaled")
     assert toggled, f"ui.click({{x:{scx}, y:{scy}}}, ctx=hud_scaled) did not toggle scaled_btn — the scaled ctx's bounds are not device px"
-    print(f"PASS[5/7] ui.click({{x:{scx:.1f}, y:{scy:.1f}}}, ctx=hud_scaled) toggled scaled_btn (device px through the ctx viewport).")
+    print(f"PASS[5/9] ui.click({{x:{scx:.1f}, y:{scy:.1f}}}, ctx=hud_scaled) toggled scaled_btn (device px through the ctx viewport).")
 
-    # 6. unknown id -> bad_params, never a crash/assert.
+    # 6. input.click takes the numbers ui.click({x,y}) took: the space ui.tree reads, with no flip.
+    before = _btn_enabled(client)
+    toggled = _click_toggles(client, lambda: client.click(cx, cy), before)
+    assert toggled, f"input.click({cx}, {cy}) (hud_btn bounds center) did not toggle hud_btn — input.* is not ui.tree's space"
+    before = _btn_enabled(client, "scaled_btn", ctx="hud_scaled")
+    toggled = _click_toggles(client, lambda: client.click(scx, scy), before, "scaled_btn", "hud_scaled")
+    assert toggled, f"input.click({scx}, {scy}) (scaled_btn bounds center) did not toggle scaled_btn"
+    print(f"PASS[6/9] input.click at the hud_btn ({cx:.1f}, {cy:.1f}) and scaled_btn ({scx:.1f}, {scy:.1f}) bounds centers toggled both.")
+
+    # 7. The host paints box_btn's rect green: find it in a capture.region crop, check it is box_btn's bounds,
+    #    and click its center through input.*. A y flip anywhere misses: the box lies in the bottom quarter.
+    _capture_box_click(client)
+
+    # 8. unknown id -> bad_params, never a crash/assert.
     try:
         client.ui_click("does_not_exist")
         raise AssertionError("ui.click('does_not_exist') unexpectedly succeeded; expected bad_params")
     except DevApiResultError as exc:
         assert "bad_params" in str(exc), f"ui.click(unknown) raised {exc!r}, expected a bad_params error"
-    print("PASS[6/7] ui.click(unknown id) -> bad_params (no crash/assert on bot input).")
+    print("PASS[8/9] ui.click(unknown id) -> bad_params (no crash/assert on bot input).")
 
-    # 7. Non-finite coord and over-cap frames on ui.drag -> bad_params (untrusted coords/frames hardened).
+    # 9. Non-finite coord and over-cap frames on ui.drag -> bad_params (untrusted coords/frames hardened).
     # 1e39 is a VALID-JSON finite double that narrows to float +inf (FLT_MAX ~ 3.4e38) — it exercises
     # the host's parse_finite_coord isfinite() guard over the wire (a literal NaN/Infinity is not legal
     # JSON, so the realistic bot-supplied non-finite arrives as an overflowing finite number).
@@ -139,7 +185,7 @@ def run(client: DevApiClient, out_dir: str) -> None:
         raise AssertionError("ui.drag with over-cap frames unexpectedly succeeded; expected bad_params")
     except DevApiResultError as exc:
         assert "bad_params" in str(exc), f"ui.drag(over-cap frames) raised {exc!r}, expected bad_params"
-    print("PASS[7/7] ui.drag(NaN coord / over-cap frames) -> bad_params (whole-or-nothing, never a partial inject).")
+    print("PASS[9/9] ui.drag(NaN coord / over-cap frames) -> bad_params (whole-or-nothing, never a partial inject).")
 
     # Restore a normal live state for the next session: back to RUN.
     client.set_mode("run")
