@@ -28,7 +28,7 @@ def check(img: Image.Image, expected_w: int, expected_h: int) -> None:
 
     not-blank = the pixels are not a single uniform color (every pixel equals the first one — a black /
     frozen / empty screen, the exact failure this catches). devapi_host
-    clears a two-tone pattern, so a healthy frame has >= 2 distinct colors.
+    clears a color pattern, so a healthy frame has >= 2 distinct colors.
     """
     assert img.width == expected_w, f"pixel-health: decoded width {img.width} != expected {expected_w}"
     assert img.height == expected_h, f"pixel-health: decoded height {img.height} != expected {expected_h}"

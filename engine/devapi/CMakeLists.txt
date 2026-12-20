@@ -67,7 +67,7 @@ endif()
 # host-facing nt_devapi_ui_set_contexts is gated by it in the public nt_devapi.h.
 if(NT_DEVAPI_GROUP_UI)
     nt_add_module(nt_devapi_ui LOG_DOMAIN "devapi" nt_devapi_ui.c)
-    target_link_libraries(nt_devapi_ui PUBLIC nt_devapi nt_devapi_input nt_ui_interface PRIVATE nt_window_interface)
+    target_link_libraries(nt_devapi_ui PUBLIC nt_devapi nt_devapi_input nt_ui_interface)
     target_compile_definitions(nt_devapi_ui PUBLIC NT_DEVAPI_GROUP_UI=1)
 endif()
 

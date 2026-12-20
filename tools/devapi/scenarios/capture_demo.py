@@ -3,7 +3,7 @@
 
 Exercises capture.frame / capture.region end-to-end against a real running examples/devapi_host, native
 or web. Capture is deferred to the rendered frame, which only a live host + real GL context drives.
-The host clears a known two-tone pattern; this UAT checks a capture in RUN, then with the sim frozen in
+The host clears a known color pattern; this UAT checks a capture in RUN, then with the sim frozen in
 MANUAL the PNG decodes, the pattern's orientation and channel order, region == the same crop of the full
 frame, scale dims, bad_params over the wire, and that capturing never advances the frame.
 

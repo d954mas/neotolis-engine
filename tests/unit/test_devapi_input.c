@@ -98,6 +98,7 @@ static void test_input_group_registers(void) {
     TEST_ASSERT_TRUE(endpoints_has_method_with_shapes("input.move"));
     TEST_ASSERT_TRUE(endpoints_has_method_with_shapes("input.click"));
     TEST_ASSERT_TRUE(endpoints_has_method_with_shapes("input.wheel"));
+    TEST_ASSERT_TRUE(endpoints_has_method_with_shapes("input.drag"));
     TEST_ASSERT_TRUE(endpoints_has_method_with_shapes("input.gesture"));
     TEST_ASSERT_TRUE(endpoints_has_method_with_shapes("input.button"));
     TEST_ASSERT_TRUE(endpoints_has_method_with_shapes("input.set_player_enabled"));
@@ -124,7 +125,10 @@ static void test_input_pointer_ok(void) {
     TEST_ASSERT_EQUAL_INT(1, cJSON_GetObjectItemCaseSensitive(result, "queued")->valueint);
     cJSON_Delete(root);
     advance();
-    TEST_ASSERT_TRUE(g_nt_input.pointers[1].buttons[NT_BUTTON_LEFT].is_pressed); /* a contact presses without buttons */
+    const nt_pointer_t *slot = &g_nt_input.pointers[1];
+    TEST_ASSERT_TRUE(slot->buttons[NT_BUTTON_LEFT].is_pressed); /* a contact presses without buttons */
+    TEST_ASSERT_TRUE(slot->x >= 9.999F && slot->x <= 10.001F);
+    TEST_ASSERT_TRUE(slot->y >= 19.999F && slot->y <= 20.001F);
 }
 
 static void test_input_click_queues_two(void) {
@@ -475,9 +479,9 @@ static void test_sched_click_default_hold(void) {
    3 points keep the offsets clean: down@0 + move@1 + move@2 + up@2. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_sched_gesture_ordered_across_frames(void) {
-    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gesture\",\"params\":{\"id\":3,\"type\":\"touch\",\"points\":[[0,0],[10,0],[20,0]]}}")));
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.gesture\",\"params\":{\"id\":3,\"type\":\"touch\",\"points\":[[0,5],[10,15],[20,25]]}}")));
     nt_pointer_t *slot = NULL;
-    advance(); /* down@0 lands at (0,0) */
+    advance(); /* down@0 lands at (0,5) */
     for (int i = 0; i < NT_INPUT_MAX_POINTERS; i++) {
         if (g_nt_input.pointers[i].active && g_nt_input.pointers[i].id == 3U) {
             slot = &g_nt_input.pointers[i];
@@ -485,10 +489,13 @@ static void test_sched_gesture_ordered_across_frames(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= -0.001F && slot->x <= 0.001F);
-    advance(); /* move@1 -> x=10 */
+    TEST_ASSERT_TRUE(slot->y >= 4.999F && slot->y <= 5.001F);
+    advance(); /* move@1 -> (10,15) */
     TEST_ASSERT_TRUE(slot->x >= 9.999F && slot->x <= 10.001F);
-    advance(); /* move@2 -> x=20; up@2 also due this tick (last_offset=2) -> release */
+    TEST_ASSERT_TRUE(slot->y >= 14.999F && slot->y <= 15.001F);
+    advance(); /* move@2 -> (20,25); up@2 also due this tick (last_offset=2) -> release */
     TEST_ASSERT_TRUE(slot->x >= 19.999F && slot->x <= 20.001F);
+    TEST_ASSERT_TRUE(slot->y >= 24.999F && slot->y <= 25.001F);
     TEST_ASSERT_TRUE(slot->buttons[NT_BUTTON_LEFT].is_released);
 }
 
@@ -506,8 +513,7 @@ static void test_sched_move_applies_on_advance(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 11.999F && slot->x <= 12.001F);
-    float ey = 34.0F;
-    TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
+    TEST_ASSERT_TRUE(slot->y >= 33.999F && slot->y <= 34.001F);
 }
 
 /* The input.* space, locked end to end: a click at (10, 20) presses the mouse slot at device (10, 20), the space
@@ -525,9 +531,33 @@ static void test_input_click_lands_at_device_point(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 9.999F && slot->x <= 10.001F);
-    float ey = 20.0F;
-    TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
+    TEST_ASSERT_TRUE(slot->y >= 19.999F && slot->y <= 20.001F);
     TEST_ASSERT_TRUE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
+}
+
+/* input.drag's last move lands exactly on `to`: float interpolation turned 1e8 -> 1 into 0. The release
+   defers deactivation one frame, so the mouse still holds the final move position. */
+static void test_drag_lands_exactly_on_to(void) {
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.drag\",\"params\":{\"from\":[1e8,0],\"to\":[1,7],\"frames\":1}}")));
+    advance(); /* press@0 */
+    advance(); /* move@1 + release@1 */
+    const nt_pointer_t *slot = &g_nt_input.pointers[0];
+    TEST_ASSERT_TRUE(slot->x >= 0.999F && slot->x <= 1.001F);
+    TEST_ASSERT_TRUE(slot->y >= 6.999F && slot->y <= 7.001F);
+}
+
+/* A span whose float difference overflows (-3e38 -> 3e38) queues finite moves: float math made the midpoint inf. */
+static void test_drag_huge_span_moves_stay_finite(void) {
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.drag\",\"params\":{\"from\":[-3e38,0],\"to\":[3e38,0],\"frames\":2}}")));
+    advance(); /* press@0 */
+    advance(); /* move@1, the midpoint */
+    const nt_pointer_t *slot = &g_nt_input.pointers[0];
+    TEST_ASSERT_TRUE(isfinite(slot->x) && slot->x >= -0.001F && slot->x <= 0.001F);
+}
+
+static void test_drag_point_not_xy_bad_params(void) {
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.drag\",\"params\":{\"from\":{\"x\":0,\"y\":0},\"to\":[1,1]}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"input.drag\",\"params\":{\"from\":[0,0],\"to\":[1,1e39]}}"));
 }
 
 /* input.wheel lands on the mouse slot after an advance: a move creates the slot, the wheel delta
@@ -563,8 +593,7 @@ static void test_sched_wheel_with_coords_scrolls_at_xy(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 39.999F && slot->x <= 40.001F);
-    float ey = 50.0F;
-    TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
+    TEST_ASSERT_TRUE(slot->y >= 49.999F && slot->y <= 50.001F);
     TEST_ASSERT_TRUE(slot->wheel_dy >= 1.999F && slot->wheel_dy <= 2.001F);
 }
 
@@ -584,8 +613,7 @@ static void test_sched_wheel_no_coords_applies_at_moved_position(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 59.999F && slot->x <= 60.001F);
-    float ey = 70.0F;
-    TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
+    TEST_ASSERT_TRUE(slot->y >= 69.999F && slot->y <= 70.001F);
     TEST_ASSERT_TRUE(slot->wheel_dy >= 3.999F && slot->wheel_dy <= 4.001F);
 }
 
@@ -774,8 +802,7 @@ static void test_input_button_applies_at_pending_move_position(void) {
     const nt_pointer_t *slot = &g_nt_input.pointers[0];
     TEST_ASSERT_TRUE(slot->active);
     TEST_ASSERT_TRUE(slot->x >= 99.999F && slot->x <= 100.001F);
-    float ey = 100.0F;
-    TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
+    TEST_ASSERT_TRUE(slot->y >= 99.999F && slot->y <= 100.001F);
     TEST_ASSERT_TRUE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
 }
 
@@ -799,8 +826,7 @@ static void test_input_gesture_single_point_applied_once(void) {
     }
     TEST_ASSERT_NOT_NULL(slot);
     TEST_ASSERT_TRUE(slot->x >= 6.999F && slot->x <= 7.001F);
-    float ey = 7.0F;
-    TEST_ASSERT_TRUE(slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
+    TEST_ASSERT_TRUE(slot->y >= 6.999F && slot->y <= 7.001F);
     TEST_ASSERT_TRUE(slot->dx >= -0.001F && slot->dx <= 0.001F); /* no move@0 -> no delta */
     TEST_ASSERT_TRUE(slot->dy >= -0.001F && slot->dy <= 0.001F);
 }
@@ -1468,6 +1494,9 @@ int main(void) {
     RUN_TEST(test_sched_gesture_ordered_across_frames);
     RUN_TEST(test_sched_move_applies_on_advance);
     RUN_TEST(test_input_click_lands_at_device_point);
+    RUN_TEST(test_drag_lands_exactly_on_to);
+    RUN_TEST(test_drag_huge_span_moves_stay_finite);
+    RUN_TEST(test_drag_point_not_xy_bad_params);
     RUN_TEST(test_sched_wheel_applies_on_advance);
     RUN_TEST(test_sched_wheel_with_coords_scrolls_at_xy);
     RUN_TEST(test_sched_wheel_no_coords_applies_at_moved_position);

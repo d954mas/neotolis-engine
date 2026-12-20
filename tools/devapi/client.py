@@ -137,14 +137,9 @@ class DevApiClient:
         """Move the mouse to (x,y): device px, origin top-left, the space of ui_tree bounds and captures."""
         return self.result("input.move", {"x": x, "y": y})
 
-    def click(self, x: float, y: float, button: Optional[int] = None, hold: Optional[int] = None) -> Dict[str, Any]:
-        """Click the mouse at (x,y), in move()'s space: press@0 + release@hold (host default 1 frame)."""
-        params: Dict[str, Any] = {"x": x, "y": y}
-        if button is not None:
-            params["button"] = button
-        if hold is not None:
-            params["hold"] = hold
-        return self.result("input.click", params)
+    def click(self, x: float, y: float) -> Dict[str, Any]:
+        """Left-click the mouse at (x,y), in move()'s space: press now, release a frame later."""
+        return self.result("input.click", {"x": x, "y": y})
 
     def gamepad(self, slot: int, connected: bool, vid: Optional[int] = None, pid: Optional[int] = None) -> Dict[str, Any]:
         """Connect or disconnect a virtual (bot) gamepad on `slot`."""
@@ -201,11 +196,10 @@ class DevApiClient:
     def ui_tree(self, ctx: Optional[str] = None) -> Dict[str, Any]:
         """IMMEDIATE read of the last completed frame's UI tree.
 
-        Returns the result dict: a {space, origin, y_axis, dpr, projection} metadata block plus `nodes`
-        (ALL nodes incl. invisible/disabled — the bot filters). Bounds are device px, origin top-left —
-        the pixels of capture.frame and the SAME space ui_click/drag/scroll {x,y} take, so a bot may
-        feed bounds straight back. `ctx` selects a registered context by name (omitted -> the host's
-        sole/first).
+        Returns the result dict: `projection`, `truncated` and `nodes` (ALL nodes incl. invisible/disabled —
+        the bot filters). Bounds are device px, origin top-left: the pixels of capture.frame and the space
+        click/move take, so a bot may feed bounds straight back. `ctx` selects a registered context by name
+        (omitted -> the host's sole/first).
         """
         params: Dict[str, Any] = {}
         if ctx is not None:
@@ -224,15 +218,13 @@ class DevApiClient:
         return self.result("ui.contexts", {})
 
     def ui_click(
-        self, id: Any, hold: Optional[int] = None, ctx: Optional[str] = None
+        self, id: str, hold: Optional[int] = None, ctx: Optional[str] = None
     ) -> Dict[str, Any]:
-        """Resolve `id` (a string id, or an {"x":..,"y":..} dict) -> a device point -> synthetic click.
+        """Click the center of the node's shown pixels; bad_params when the node does not take the pointer there.
 
-        A string id presses the center of the node's shown pixels and fails (bad_params) when the
-        node does not take the pointer there. {x,y} are device px, origin top-left, the SAME space as
-        ui_tree bounds. Fire-and-forget: the down+up enqueue, applied only once the
-        sim advances — pair with step()/wait_frames() before reading the widget back. `hold` is the
-        down->up frame gap (omitted -> host default of 1).
+        Fire-and-forget: the down+up enqueue, applied only once the sim advances — pair with
+        step()/wait_frames() before reading the widget back. `hold` is the down->up frame gap (omitted ->
+        host default of 1). A point is clicked with click().
         """
         params: Dict[str, Any] = {"id": id}
         if hold is not None:
@@ -243,16 +235,15 @@ class DevApiClient:
 
     def ui_drag(
         self,
-        from_: Any,
-        to: Any,
+        from_: str,
+        to: str,
         frames: Optional[int] = None,
         ctx: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Synthetic drag from `from_` to `to` (each a string id or a device-px {x,y}, origin top-left).
+        """Drag from the center of node `from_` to the center of node `to` (string ids).
 
-        {x,y} are the SAME space as ui_tree bounds. `frames` interpolated
-        move points are emitted between down@from and up@to (omitted -> host default).
-        Fire-and-forget — advance the sim to apply.
+        `frames` interpolated move points are emitted between down@from and up@to (omitted -> host
+        default). Fire-and-forget — advance the sim to apply. Points are dragged with input.drag.
         """
         params: Dict[str, Any] = {"from": from_, "to": to}
         if frames is not None:

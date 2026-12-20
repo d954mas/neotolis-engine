@@ -12,7 +12,7 @@
 #include "clay.h"
 #include "app/nt_app.h"
 #include "devapi/nt_devapi.h"
-#include "devapi/nt_devapi_input_internal.h" /* NT_DEVAPI_INPUT_SCHED_MAX — the ui drag cap derives from it */
+#include "devapi/nt_devapi_input_internal.h" /* the schedule and drag caps */
 #include "devapi/nt_devapi_internal.h"
 #include "devapi/nt_devapi_net.h"      /* nt_devapi_update — drives the shared inject schedule on a sim-advance */
 #include "input/nt_input.h"            /* g_nt_input + the mouse id, for the injected pointer read-back */
@@ -24,7 +24,6 @@
 #include "ui/nt_ui.h"
 #include "ui/nt_ui_button.h"           /* NT_UI_BUTTON_DEF for the registered-widget role */
 #include "ui/nt_ui_internal.h"
-#include "window/nt_window.h"          /* g_nt_window fb_* + dpr pinned for deterministic metadata */
 #include "unity.h"
 /* clang-format on */
 
@@ -43,11 +42,6 @@
 /* The string-id path lands the pointer at the bbox CENTER in device px (the hud ctx maps layout 1:1). */
 #define DEVICE_CENTER_Y (BBOX_Y + (BBOX_H * 0.5F))
 #define DEVICE_CENTER_X (BBOX_X + (BBOX_W * 0.5F))
-
-/* ui.drag's per-command DoS cap is private to nt_devapi_ui.c (NT_DEVAPI_INPUT_SCHED_MAX - 2, leaving
-   room for DOWN+UP); re-derive it here from the public scheduler cap so the over-cap / at-cap cases
-   track the real bound. */
-#define UI_DRAG_FRAMES_MAX (NT_DEVAPI_INPUT_SCHED_MAX - 2U)
 
 alignas(NT_UI_ARENA_ALIGN) static uint8_t s_arena[NT_UI_TEST_ARENA_SIZE];
 static ui_walker_fixture_t s_fx;
@@ -152,12 +146,6 @@ void setUp(void) {
     s_ctxs[2] = (nt_devapi_ui_context){.name = "hud_neverbegun", .ctx = s_neverbegun_ctx};
     nt_devapi_ui_set_contexts(s_ctxs, NT_COUNTOF(s_ctxs));
 
-    /* Pin the window so the dpr metadata + any fb-derived basis is deterministic (the headless ctx
-       layout size is LAYOUT_W/H from nt_ui_begin, independent of fb_*; dpr still reads g_nt_window). */
-    g_nt_window.fb_width = (uint32_t)LAYOUT_W;
-    g_nt_window.fb_height = (uint32_t)LAYOUT_H;
-    g_nt_window.dpr = 1.0F;
-
     declare_tree();
     declare_scaled_tree();
 }
@@ -251,18 +239,13 @@ static cJSON *find_node_bounds(cJSON *nodes, const char *id_string) {
     return NULL;
 }
 
-/* ui.tree emits the declared contract metadata + the known node at its device bounds. */
+/* ui.tree reports the ctx projection and the known node at its device bounds. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_tree_meta_and_device_bounds(void) {
+static void test_tree_projection_and_device_bounds(void) {
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"ui.tree\",\"params\":{}}"));
     cJSON *result = ok_result(root);
 
-    TEST_ASSERT_EQUAL_STRING("device", cJSON_GetObjectItemCaseSensitive(result, "space")->valuestring);
-    TEST_ASSERT_EQUAL_STRING("top-left", cJSON_GetObjectItemCaseSensitive(result, "origin")->valuestring);
-    TEST_ASSERT_EQUAL_STRING("down", cJSON_GetObjectItemCaseSensitive(result, "y_axis")->valuestring);
-    TEST_ASSERT_TRUE(near_eq((float)cJSON_GetObjectItemCaseSensitive(result, "dpr")->valuedouble, 1.0F));
     TEST_ASSERT_EQUAL_STRING("2d", cJSON_GetObjectItemCaseSensitive(result, "projection")->valuestring);
-    TEST_ASSERT_NULL(cJSON_GetObjectItemCaseSensitive(result, "viewport"));
 
     /* Truncation flag forwarded from the probe: the small known tree fits, so it must be false. */
     cJSON *trunc = cJSON_GetObjectItemCaseSensitive(result, "truncated");
@@ -376,21 +359,8 @@ static void test_move_lands_at_device_center_without_button(void) {
     TEST_ASSERT_FALSE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
 }
 
-/* ---- ui.click {x,y}: device px pass through ---- */
-
-/* Feed the node's bounds CENTER straight into ui.click({x,y}): it lands at the SAME device point as the
-   string-id path (read==write). */
-static void test_click_xy_matches_string_id(void) {
-    char req[160];
-    (void)snprintf(req, sizeof req, "{\"method\":\"ui.click\",\"params\":{\"id\":{\"x\":%.1f,\"y\":%.1f}}}", (double)DEVICE_CENTER_X, (double)DEVICE_CENTER_Y);
-    cJSON_Delete(parse_ok(nt_devapi_submit(req)));
-    advance();
-    nt_pointer_t *slot = inject_slot();
-    TEST_ASSERT_NOT_NULL(slot);
-    TEST_ASSERT_TRUE(near_eq(slot->x, DEVICE_CENTER_X));
-    TEST_ASSERT_TRUE(near_eq(slot->y, DEVICE_CENTER_Y));
-    TEST_ASSERT_TRUE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
-}
+/* A point needs no UI: ui.* takes string ids only, a point goes through input.*. */
+static void test_click_point_target_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":{\"x\":1,\"y\":2}}}")); }
 
 /* ---- TRANSFORMED widget: ui.click(id) targets the PROJECTED bounds center (read==id-write) ---- */
 
@@ -478,22 +448,6 @@ static void test_scaled_click_string_id_lands_at_device_center(void) {
     TEST_ASSERT_TRUE(nt_ui_probe_hits(s_scaled_ctx, nt_ui_id("widget"), slot->x, slot->y));
 }
 
-/* {x,y} is a device point on any ctx: the scaled one and a never-begun one inject it unchanged. */
-static void click_xy_on(const char *ctx_name) {
-    char req[160];
-    (void)snprintf(req, sizeof req, "{\"method\":\"ui.click\",\"params\":{\"id\":{\"x\":123,\"y\":45},\"ctx\":\"%s\"}}", ctx_name);
-    cJSON_Delete(parse_ok(nt_devapi_submit(req)));
-    advance();
-    nt_pointer_t *slot = inject_slot();
-    TEST_ASSERT_NOT_NULL(slot);
-    TEST_ASSERT_TRUE(near_eq(slot->x, 123.0F));
-    TEST_ASSERT_TRUE(near_eq(slot->y, 45.0F));
-}
-
-static void test_scaled_click_xy_passes_through(void) { click_xy_on("hud_scaled"); }
-
-static void test_neverbegun_ctx_click_xy_passes_through(void) { click_xy_on("hud_neverbegun"); }
-
 /* ---- never-begun ctx: wire input must bad_params, NOT trap (the wire-input-crash regression) ---- */
 
 /* A registered-but-never-begun ctx has an empty probe: ui.tree lists no node, an id is unknown. */
@@ -513,11 +467,6 @@ static void test_unknown_ctx_bad_params(void) { assert_bad_params(nt_devapi_subm
 
 static void test_ctx_non_string_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.tree\",\"params\":{\"ctx\":7}}")); }
 
-/* 1e39 overflows FLT_MAX -> the float-narrow guard rejects a non-finite coord, never stores inf. */
-static void test_click_xy_non_finite_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":{\"x\":1e39,\"y\":0}}}")); }
-
-static void test_click_xy_inf_y_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":{\"x\":0,\"y\":1e309}}}")); }
-
 static void test_click_hold_fractional_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"widget\",\"hold\":2.5}}")); }
 
 static void test_click_hold_negative_bad_params(void) { assert_bad_params(nt_devapi_submit("{\"method\":\"ui.click\",\"params\":{\"id\":\"widget\",\"hold\":-1}}")); }
@@ -535,31 +484,8 @@ static void test_drag_frames_zero_bad_params(void) { assert_bad_params(nt_devapi
 /* frames over the per-command DoS cap -> bad_params, no partial inject. */
 static void test_drag_frames_over_cap_bad_params(void) {
     char req[192];
-    (void)snprintf(req, sizeof req, "{\"method\":\"ui.drag\",\"params\":{\"from\":\"widget\",\"to\":\"widget\",\"frames\":%u}}", UI_DRAG_FRAMES_MAX + 1U);
+    (void)snprintf(req, sizeof req, "{\"method\":\"ui.drag\",\"params\":{\"from\":\"widget\",\"to\":\"widget\",\"frames\":%u}}", NT_DEVAPI_INPUT_DRAG_FRAMES_MAX + 1U);
     assert_bad_params(nt_devapi_submit(req));
-}
-
-/* The last MOVE lands exactly on `to`: float interpolation turned 1e8 -> 1 into 0. UP defers
-   deactivation one frame, so the slot still holds the final MOVE position. */
-static void test_drag_lands_exactly_on_to(void) {
-    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"ui.drag\",\"params\":{\"from\":{\"x\":1e8,\"y\":0},\"to\":{\"x\":1,\"y\":0},\"frames\":1}}")));
-    advance(); /* DOWN@0 */
-    advance(); /* MOVE@1 + UP@1 */
-    nt_pointer_t *slot = inject_slot();
-    TEST_ASSERT_NOT_NULL(slot);
-    TEST_ASSERT_TRUE(near_eq(slot->x, 1.0F));
-}
-
-/* A span whose float difference overflows (-3e38 -> 3e38) queues finite moves: float math made the
-   midpoint inf. */
-static void test_drag_huge_span_moves_stay_finite(void) {
-    nt_pointer_t *slot = NULL;
-    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"ui.drag\",\"params\":{\"from\":{\"x\":-3e38,\"y\":0},\"to\":{\"x\":3e38,\"y\":0},\"frames\":2}}")));
-    advance(); /* DOWN@0 */
-    advance(); /* MOVE@1, the midpoint: float math made it inf */
-    slot = inject_slot();
-    TEST_ASSERT_NOT_NULL(slot);
-    TEST_ASSERT_TRUE(isfinite(slot->x) && near_eq(slot->x, 0.0F));
 }
 
 /* ui.scroll needs MOVE + wheel; with one slot free it answers overflow and queues nothing. */
@@ -576,7 +502,7 @@ static void test_scroll_preflights_both_entries(void) {
 /* A ui.drag at the per-command cap reserves DOWN + frames MOVEs + UP all-or-nothing on the shared
    input scheduler: with exactly that many free slots it succeeds and queues the full count. */
 static void test_drag_at_cap_reserves_whole(void) {
-    uint16_t frames = (uint16_t)UI_DRAG_FRAMES_MAX;
+    uint16_t frames = (uint16_t)NT_DEVAPI_INPUT_DRAG_FRAMES_MAX;
     char req[192];
     (void)snprintf(req, sizeof req, "{\"method\":\"ui.drag\",\"params\":{\"from\":\"widget\",\"to\":\"widget\",\"frames\":%u}}", (unsigned)frames);
     cJSON *root = parse_ok(nt_devapi_submit(req));
@@ -604,7 +530,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_contexts_lists_registered);
     RUN_TEST(test_duplicate_context_name_traps);
-    RUN_TEST(test_tree_meta_and_device_bounds);
+    RUN_TEST(test_tree_projection_and_device_bounds);
     RUN_TEST(test_element_by_id_ok);
     RUN_TEST(test_element_unknown_id_bad_params);
     RUN_TEST(test_element_non_string_id_bad_params);
@@ -613,7 +539,7 @@ int main(void) {
     RUN_TEST(test_click_empty_id_bad_params);
     RUN_TEST(test_click_collapsed_id_bad_params);
     RUN_TEST(test_click_string_id_lands_at_device_center);
-    RUN_TEST(test_click_xy_matches_string_id);
+    RUN_TEST(test_click_point_target_bad_params);
     RUN_TEST(test_transformed_click_id_targets_projected_center);
     RUN_TEST(test_click_id_whose_shown_center_misses_bad_params);
     RUN_TEST(test_scaled_tree_reports_device_bounds);
@@ -621,20 +547,14 @@ int main(void) {
     RUN_TEST(test_neverbegun_ctx_tree_is_empty);
     RUN_TEST(test_neverbegun_ctx_element_bad_params);
     RUN_TEST(test_neverbegun_ctx_click_id_bad_params);
-    RUN_TEST(test_scaled_click_xy_passes_through);
-    RUN_TEST(test_neverbegun_ctx_click_xy_passes_through);
     RUN_TEST(test_unknown_ctx_bad_params);
     RUN_TEST(test_ctx_non_string_bad_params);
-    RUN_TEST(test_click_xy_non_finite_bad_params);
-    RUN_TEST(test_click_xy_inf_y_bad_params);
     RUN_TEST(test_click_hold_fractional_bad_params);
     RUN_TEST(test_click_hold_negative_bad_params);
     RUN_TEST(test_click_hold_bool_bad_params);
     RUN_TEST(test_drag_frames_fractional_bad_params);
     RUN_TEST(test_drag_frames_negative_bad_params);
     RUN_TEST(test_drag_frames_zero_bad_params);
-    RUN_TEST(test_drag_lands_exactly_on_to);
-    RUN_TEST(test_drag_huge_span_moves_stay_finite);
     RUN_TEST(test_scroll_preflights_both_entries);
     RUN_TEST(test_move_lands_at_device_center_without_button);
     RUN_TEST(test_click_half_clipped_id_lands_inside_the_clip);

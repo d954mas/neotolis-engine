@@ -75,7 +75,8 @@ static bool s_hud_btn_on = true; /* the observable: a synthetic click on "hud_bt
 static bool s_box_btn_on = true;
 
 /* One rect for the green box render_pattern draws and the floating "box_btn" over it, so a bot finds it in a
-   capture and clicks it through input.* with the same numbers. Low in the frame: a click with y flipped misses it. */
+   capture and clicks it through input.* with the same numbers. Low in the frame, so a y mismatch between
+   capture, ui.tree and input.* misses it. */
 typedef struct {
     int x, y, w, h;
 } box_rect_t;
@@ -156,7 +157,8 @@ static void recover_on_client_reset(void) {
     g_nt_app.pending_steps = 0;
 }
 
-/* Two tones make a uniform/blank pre-swap capture observable; a recording adds a white flash. */
+/* A blue field, an orange plate and box_btn's green box: a blank or flipped pre-swap capture shows; a recording
+   adds a white flash on the plate. */
 static const float k_bg_color[4] = {0.10F, 0.20F, 0.45F, 1.0F};
 static const float k_fg_color[4] = {0.90F, 0.55F, 0.10F, 1.0F};
 static const float k_box_color[4] = {0.10F, 0.80F, 0.20F, 1.0F};
@@ -237,7 +239,7 @@ static void frame(void) {
     declare_hud();
     declare_hud_scaled();
 
-    /* Swap only under the render flag so draw_calls / render.* stay honest. The two-tone pattern gives
+    /* Swap only under the render flag so draw_calls / render.* stay honest. The pattern gives
        capture, read at nt_devapi_frame_rendered before the swap, a non-blank frame. */
     const bool render = nt_app_render_enabled();
     if (render) {

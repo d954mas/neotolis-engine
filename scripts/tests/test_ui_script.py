@@ -24,8 +24,11 @@ class FakeClient:
     def result(self, method, params=None):
         return self.state if method == "state" else {}
 
-    def ui_click(self, at, hold=None, ctx=None):
-        self.clicks.append(at)
+    def click(self, x, y):
+        self.clicks.append({"x": x, "y": y})
+        return {}
+
+    def move(self, x, y):
         return {}
 
     def wait_frames(self, n):
@@ -112,12 +115,12 @@ class UiScriptTests(unittest.TestCase):
         # The host takes two clicks on one item as a double-click wherever it moved: the label moves after the click.
         client = FakeClient(["a", "b"])
 
-        def click_and_swap(at, hold=None, ctx=None):
-            client.clicks.append(at)
+        def click_and_swap(x, y):
+            client.clicks.append({"x": x, "y": y})
             client.nodes[0]["text"], client.nodes[1]["text"] = client.nodes[1]["text"], client.nodes[0]["text"]
             return {}
 
-        client.ui_click = click_and_swap
+        client.click = click_and_swap
         sleeps = []
         with mock.patch("tools.devapi.ui_script.time.sleep", lambda d: sleeps.append((len(client.clicks), d))):
             self.run_script("click b\nclick b\nclick a\n", client)

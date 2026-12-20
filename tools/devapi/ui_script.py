@@ -99,7 +99,7 @@ class _Runner:
 
     def move(self, at: dict) -> None:
         """The mouse to a point of ui.tree's space, with no button."""
-        self.client.result("ui.move", {"id": at})
+        self.client.move(at["x"], at["y"])
 
     def aim(self, t: dict) -> dict:
         """Move the mouse onto the label, and its center once a frame later it is still there: a late resize of
@@ -144,7 +144,7 @@ class _Runner:
         last, when = self.last_click
         if last == label:  # a second click step on the label is a click, not the second half of a double-click
             time.sleep(max(0.0, when + _DOUBLE_CLICK_S + 0.05 - time.monotonic()))
-        self.client.ui_click(at)
+        self.client.click(at["x"], at["y"])
         self.client.wait_frames(3)  # press, release, then a frame that shows what the click did
         self.last_click = (label, time.monotonic())  # once the host took it: the click lands a frame or two after the call
 
@@ -197,7 +197,7 @@ class _Runner:
             t = self.target(cmd, args, False)
             at = self.aim(t)
             self.click(t, at)
-            self.client.ui_click(at)  # the host's clock judges the pair; the next expect shows what it made of it
+            self.client.click(at["x"], at["y"])  # the host's clock judges the pair; the next expect shows what it made of it
             self.last_click = (None, 0.0)
             self.client.wait_frames(3)
         elif cmd == "hover":
