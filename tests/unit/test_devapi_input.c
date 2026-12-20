@@ -110,7 +110,7 @@ static void test_input_group_registers(void) {
 static void test_input_key_ok(void) {
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"A\"}}"));
     cJSON *result = cJSON_GetObjectItemCaseSensitive(root, "result");
-    TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(result, "ok")));
+    TEST_ASSERT_EQUAL_INT(1, cJSON_GetObjectItemCaseSensitive(result, "queued")->valueint);
     cJSON_Delete(root);
 }
 
@@ -262,6 +262,7 @@ static void test_every_command_preflights_its_entries(void) {
     expect_overflow(1U, "{\"method\":\"input.click\",\"params\":{\"x\":1,\"y\":1}}");
     expect_overflow(0U, "{\"method\":\"input.wheel\",\"params\":{\"dy\":1}}");
     expect_overflow(1U, "{\"method\":\"input.wheel\",\"params\":{\"dy\":1,\"x\":1,\"y\":1}}");
+    expect_overflow(2U, "{\"method\":\"input.drag\",\"params\":{\"from\":[0,0],\"to\":[1,1],\"frames\":1}}");
     expect_overflow(2U, "{\"method\":\"input.gesture\",\"params\":{\"id\":1,\"points\":[[0,0],[5,5]]}}");
     expect_overflow(0U, "{\"method\":\"input.button\",\"params\":{\"buttons\":1}}");
     expect_overflow(1U, "{\"method\":\"input.text\",\"params\":{\"text\":\"ab\"}}");
@@ -552,7 +553,26 @@ static void test_drag_huge_span_moves_stay_finite(void) {
     advance(); /* press@0 */
     advance(); /* move@1, the midpoint */
     const nt_pointer_t *slot = &g_nt_input.pointers[0];
+    TEST_ASSERT_TRUE(nt_input_mouse_is_down(NT_BUTTON_LEFT));
     TEST_ASSERT_TRUE(isfinite(slot->x) && slot->x >= -0.001F && slot->x <= 0.001F);
+}
+
+/* Press at `from`, one held move per frame along the line (x and y differ, so a swapped axis shows), release at `to`. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void test_drag_presses_at_from_holds_along_the_line_releases_at_to(void) {
+    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.drag\",\"params\":{\"from\":[10,20],\"to\":[50,100],\"frames\":4}}")));
+    const nt_pointer_t *slot = &g_nt_input.pointers[0];
+    advance();
+    TEST_ASSERT_TRUE(nt_input_mouse_is_pressed(NT_BUTTON_LEFT));
+    TEST_ASSERT_TRUE(slot->x >= 9.999F && slot->x <= 10.001F && slot->y >= 19.999F && slot->y <= 20.001F);
+    for (int i = 1; i <= 4; i++) {
+        advance();
+        const float ex = 10.0F + (10.0F * (float)i);
+        const float ey = 20.0F + (20.0F * (float)i);
+        TEST_ASSERT_TRUE(slot->x >= ex - 0.001F && slot->x <= ex + 0.001F && slot->y >= ey - 0.001F && slot->y <= ey + 0.001F);
+        TEST_ASSERT_EQUAL(i < 4, nt_input_mouse_is_down(NT_BUTTON_LEFT));
+    }
+    TEST_ASSERT_TRUE(nt_input_mouse_is_released(NT_BUTTON_LEFT));
 }
 
 static void test_drag_point_not_xy_bad_params(void) {
@@ -856,23 +876,6 @@ static void test_sched_over_reserve_whole_or_nothing(void) {
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.click\",\"params\":{\"x\":1,\"y\":2}}"));
     cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"B\"}}"))); /* the free slot survived */
     assert_bad_params(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"C\"}}"));      /* now full -> proves click wrote nothing */
-}
-
-/* A wheel at (x,y) needs move + wheel; with one slot free it rejects whole and the slot survives. */
-static void test_wheel_at_point_over_reserve_whole_or_nothing(void) {
-    fill_schedule_leaving(1U);
-    assert_bad_params(nt_devapi_submit("{\"method\":\"input.wheel\",\"params\":{\"dy\":1,\"x\":1,\"y\":2}}"));
-    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"B\"}}")));
-    assert_bad_params(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"C\"}}"));
-}
-
-/* A drag needs press + frames moves + release; with one slot short it rejects whole and the slots survive. */
-static void test_drag_over_reserve_whole_or_nothing(void) {
-    fill_schedule_leaving(2U);
-    assert_bad_params(nt_devapi_submit("{\"method\":\"input.drag\",\"params\":{\"from\":[0,0],\"to\":[1,1],\"frames\":1}}"));
-    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"B\"}}")));
-    cJSON_Delete(parse_ok(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"B\"}}")));
-    assert_bad_params(nt_devapi_submit("{\"method\":\"input.key\",\"params\":{\"key\":\"C\"}}"));
 }
 
 /* At the cap a drag fills the whole empty schedule. */
@@ -1539,9 +1542,8 @@ int main(void) {
     RUN_TEST(test_input_click_lands_at_device_point);
     RUN_TEST(test_drag_lands_exactly_on_to);
     RUN_TEST(test_drag_huge_span_moves_stay_finite);
+    RUN_TEST(test_drag_presses_at_from_holds_along_the_line_releases_at_to);
     RUN_TEST(test_drag_point_not_xy_bad_params);
-    RUN_TEST(test_wheel_at_point_over_reserve_whole_or_nothing);
-    RUN_TEST(test_drag_over_reserve_whole_or_nothing);
     RUN_TEST(test_drag_at_cap_reserves_whole);
     RUN_TEST(test_drag_frames_out_of_range_bad_params);
     RUN_TEST(test_input_click_hold_not_u16_bad_params);

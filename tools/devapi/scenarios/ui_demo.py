@@ -144,7 +144,7 @@ def run(client: DevApiClient, out_dir: str) -> None:
         client.ui_drag("hud_btn", "hud_btn_b", frames=1_000_000)
         raise AssertionError("ui.drag with over-cap frames unexpectedly succeeded; expected bad_params")
     except DevApiResultError as exc:
-        assert "bad_params" in str(exc), f"ui.drag(over-cap frames) raised {exc!r}, expected bad_params"
+        assert "bad_params" in str(exc) and "frames" in str(exc), f"ui.drag(over-cap frames) raised {exc!r}, expected bad_params on frames"
     print("PASS[8/8] ui.drag(over-cap frames) -> bad_params (whole-or-nothing, never a partial inject).")
 
     # Restore a normal live state for the next session: back to RUN.

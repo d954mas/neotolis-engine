@@ -124,7 +124,7 @@ static bool cmd_ui_tree(const cJSON *params, cJSON *result, nt_devapi_error *err
 static const nt_ui_probe_node_t *find_node(const cJSON *params, const char *key, nt_ui_context_t *ctx, bool *truncated, nt_devapi_error *err) {
     const cJSON *jid = cJSON_GetObjectItemCaseSensitive(params, key);
     if (!cJSON_IsString(jid) || jid->valuestring == NULL || jid->valuestring[0] == '\0') {
-        (void)nt_devapi_fail(err, "ui: id must be a non-empty string");
+        (void)nt_devapi_fail(err, "ui: id/from/to must be a non-empty string id; a point goes through input.*");
         return NULL;
     }
     uint32_t id = nt_ui_id(jid->valuestring);

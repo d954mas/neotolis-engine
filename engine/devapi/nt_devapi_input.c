@@ -476,7 +476,7 @@ static bool cmd_input_key(const cJSON *params, cJSON *result, nt_devapi_error *e
         }
         sched((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {(uint8_t)key, down}}, 0);
     }
-    devapi_add_bool(result, "ok", true);
+    devapi_add_number(result, "queued", hold != NULL ? 2.0 : 1.0);
     return true;
 }
 
@@ -534,7 +534,7 @@ static bool cmd_input_pointer(const cJSON *params, cJSON *result, nt_devapi_erro
 #define DRAG_FRAMES_DEFAULT 8
 _Static_assert(DRAG_FRAMES_DEFAULT <= NT_DEVAPI_INPUT_DRAG_FRAMES_MAX, "the default drag must fit the input scheduler");
 _Static_assert(NT_DEVAPI_INPUT_DRAG_FRAMES_MAX <= UINT16_MAX, "drag frames are a uint16 frame offset");
-#define DRAG_FRAMES_RANGE "[1, " NT_DEVAPI_STR(NT_DEVAPI_INPUT_DRAG_FRAMES_MAX) "]"
+#define DRAG_FRAMES_RANGE "[1, " NT_DEVAPI_STR(NT_DEVAPI_INPUT_SCHED_MAX) " - 2]"
 
 bool nt_devapi_input_mouse_move(float x, float y, cJSON *result, nt_devapi_error *err) {
     if (!sched_can_reserve(1U)) {
@@ -608,7 +608,7 @@ bool nt_devapi_input_mouse_drag(const cJSON *params, float fx, float fy, float t
         return nt_devapi_fail(err, "drag: inject schedule overflow");
     }
     sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = fx, .y = fy, .buttons = 1U}}, 0);
-    for (uint32_t i = 1; i <= frames; i++) { /* uint32: the cap may be -D'd up to UINT16_MAX */
+    for (uint32_t i = 1; i <= frames; i++) { /* uint32: frames may be UINT16_MAX */
         /* In double: to - from cannot overflow and keeps its precision. */
         double t = (double)i / (double)frames;
         float mx = i == frames ? tx : (float)((double)fx + (((double)tx - (double)fx) * t));
@@ -744,7 +744,7 @@ static bool cmd_input_button(const cJSON *params, cJSON *result, nt_devapi_error
         return nt_devapi_fail(err, "input.button: inject schedule overflow");
     }
     sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_BUTTONS, .mouse = {.buttons = buttons}}, 0);
-    devapi_add_bool(result, "ok", true);
+    devapi_add_number(result, "queued", 1.0);
     return true;
 }
 
@@ -1065,7 +1065,7 @@ static const nt_devapi_command k_input_cmds[] = {
         .method = "input.key",
         .summary = "inject a key edge (down default true) OR a tap (hold frames -> down@0 + up@hold)",
         .params_shape = "{key:string, down?:bool, hold?:number}",
-        .result_shape = "{ok:bool}",
+        .result_shape = "{queued:number}",
         .fn = cmd_input_key,
     },
     {
@@ -1116,7 +1116,7 @@ static const nt_devapi_command k_input_cmds[] = {
         .method = "input.button",
         .summary = "set the mouse-button mask {1,2,4} at the mouse's position when applied (no mouse over the window -> no-op)",
         .params_shape = "{buttons:number}",
-        .result_shape = "{ok:bool}",
+        .result_shape = "{queued:number}",
         .fn = cmd_input_button,
     },
     {

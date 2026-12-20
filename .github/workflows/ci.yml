@@ -584,7 +584,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
-      # No LFS: devapi_host clears a two-tone pattern and loads no asset pack.
+      # No LFS: devapi_host clears a color pattern and loads no asset pack.
       - uses: ./.github/actions/setup
         with:
           ccache-key: devapi-smoke
