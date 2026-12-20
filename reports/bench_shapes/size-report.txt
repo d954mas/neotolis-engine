@@ -1,5 +1,5 @@
 # Size Report: bench_shapes (wasm-analysis-paired)
-# Commit: 1b9e9fd
+# Commit: f2ac6a7
 
 ## WASM Section Sizes
 
