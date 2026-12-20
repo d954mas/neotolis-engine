@@ -72,6 +72,15 @@ static const nt_devapi_command k_game_cmds[] = {
 static NT_UI_DECLARE_ARENA(s_hud_arena, HUD_ARENA_SIZE);
 static nt_ui_context_t *s_hud_ctx;
 static bool s_hud_btn_on = true; /* the observable: a synthetic click on "hud_btn" toggles it. */
+static bool s_box_btn_on = true;
+
+/* One rect for the green box render_pattern draws and the floating "box_btn" over it, so a bot finds it in a
+   capture and clicks it through input.* with the same numbers. Low in the frame, so a y mismatch between
+   capture, ui.tree and input.* misses it. */
+typedef struct {
+    int x, y, w, h;
+} box_rect_t;
+static box_rect_t box_rect(int fb_w, int fb_h) { return (box_rect_t){fb_w / 16, fb_h * 13 / 16, fb_w / 4, fb_h / 8}; }
 
 /* A second, SCALED hud ("hud_scaled"): same layout through a non-trivial nt_ui_compute_scale viewport
    (LETTERBOX: 300x300 ref into the 800x600 fb -> 2x scale + 100px horizontal margin), so a ui.click
@@ -99,12 +108,20 @@ static void declare_hud(void) {
     CLAY({.id = CLAY_ID("hud_root"), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .padding = CLAY_PADDING_ALL(20), .childGap = 12}}) {
         CLAY({.id = CLAY_ID("hud_btn"), .layout = {.sizing = {CLAY_SIZING_FIXED(160), CLAY_SIZING_FIXED(40)}}}) {}
         CLAY({.id = CLAY_ID("hud_btn_b"), .layout = {.sizing = {CLAY_SIZING_FIXED(160), CLAY_SIZING_FIXED(40)}}}) {}
+        const box_rect_t box = box_rect((int)fb_w, (int)fb_h);
+        CLAY({.id = CLAY_ID("box_btn"),
+              .layout = {.sizing = {CLAY_SIZING_FIXED((float)box.w), CLAY_SIZING_FIXED((float)box.h)}},
+              .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {(float)box.x, (float)box.y}}}) {}
     }
     /* Register AFTER declare so the ids exist this frame; enabled reflects the current toggle. */
     nt_ui_widget_register(s_hud_ctx, nt_ui_id("hud_btn"), &NT_UI_BUTTON_DEF, NULL, s_hud_btn_on);
     nt_ui_widget_register(s_hud_ctx, nt_ui_id("hud_btn_b"), &NT_UI_BUTTON_DEF, NULL, true);
+    nt_ui_widget_register(s_hud_ctx, nt_ui_id("box_btn"), &NT_UI_BUTTON_DEF, NULL, s_box_btn_on);
     if (nt_ui_step(s_hud_ctx, nt_ui_id("hud_btn"), NULL).clicked) {
         s_hud_btn_on = !s_hud_btn_on;
+    }
+    if (nt_ui_step(s_hud_ctx, nt_ui_id("box_btn"), NULL).clicked) {
+        s_box_btn_on = !s_box_btn_on;
     }
     nt_ui_end(s_hud_ctx);
 }
@@ -140,9 +157,11 @@ static void recover_on_client_reset(void) {
     g_nt_app.pending_steps = 0;
 }
 
-/* Two tones make a uniform/blank pre-swap capture observable; a recording adds a white flash. */
+/* A blue field, an orange plate and box_btn's green box: a blank or flipped pre-swap capture shows; a recording
+   adds a white flash on the plate. */
 static const float k_bg_color[4] = {0.10F, 0.20F, 0.45F, 1.0F};
 static const float k_fg_color[4] = {0.90F, 0.55F, 0.10F, 1.0F};
+static const float k_box_color[4] = {0.10F, 0.80F, 0.20F, 1.0F};
 
 static void render_pattern(bool flash) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {k_bg_color[0], k_bg_color[1], k_bg_color[2], k_bg_color[3]}, .clear_depth = 1.0F});
@@ -152,6 +171,9 @@ static void render_pattern(bool flash) {
     nt_gfx_set_scissor(fb_w / 8, fb_h / 8, fb_w / 2, fb_h / 2);
     const float *fg = flash ? (const float[4]){1.0F, 1.0F, 1.0F, 1.0F} : k_fg_color;
     nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {fg[0], fg[1], fg[2], fg[3]}});
+    const box_rect_t box = box_rect(fb_w, fb_h);
+    nt_gfx_set_scissor(box.x, box.y, box.w, box.h);
+    nt_gfx_clear(&(nt_clear_desc_t){.color = true, .clear_color = {k_box_color[0], k_box_color[1], k_box_color[2], k_box_color[3]}});
     nt_gfx_end_pass();
 }
 
@@ -217,7 +239,7 @@ static void frame(void) {
     declare_hud();
     declare_hud_scaled();
 
-    /* Swap only under the render flag so draw_calls / render.* stay honest. The two-tone pattern gives
+    /* Swap only under the render flag so draw_calls / render.* stay honest. The pattern gives
        capture, read at nt_devapi_frame_rendered before the swap, a non-blank frame. */
     const bool render = nt_app_render_enabled();
     if (render) {

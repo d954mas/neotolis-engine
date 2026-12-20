@@ -53,10 +53,13 @@ typedef struct {
 static sched_entry_t s_sched[NT_DEVAPI_INPUT_SCHED_MAX];
 static uint32_t s_sched_count;
 
-bool nt_devapi_input_sched_can_reserve(uint32_t n) { return n <= NT_DEVAPI_INPUT_SCHED_MAX - s_sched_count; }
+/* Whole-or-nothing: a command preflights can_reserve(N), then issues N sched calls (single-threaded -> atomic). */
+static bool sched_can_reserve(uint32_t n) { return n <= NT_DEVAPI_INPUT_SCHED_MAX - s_sched_count; }
 
-void nt_devapi_input_sched(nt_input_event_t ev, uint16_t at_frame) {
-    NT_ASSERT(nt_devapi_input_sched_can_reserve(1));
+/* Inject ev at the at_frame-th sim-advance from now (0 = the next). A mouse buttons event applies at
+   the mouse's position then, so a queued move is honored. */
+static void sched(nt_input_event_t ev, uint16_t at_frame) {
+    NT_ASSERT(sched_can_reserve(1));
     s_sched[s_sched_count++] = (sched_entry_t){.frames_remaining = at_frame, .ev = ev};
 }
 
@@ -67,7 +70,7 @@ static nt_input_event_t contact_ev(nt_input_event_kind_t kind, uint32_t id, floa
 
 #if NT_INPUT_MAX_GAMEPADS
 static void sched_pad_op(pad_sched_op_t op, uint16_t at_frame) {
-    NT_ASSERT(nt_devapi_input_sched_can_reserve(1));
+    NT_ASSERT(sched_can_reserve(1));
     s_sched[s_sched_count++] = (sched_entry_t){.frames_remaining = at_frame, .is_pad = true, .pad = op};
 }
 
@@ -454,11 +457,11 @@ static bool cmd_input_key(const cJSON *params, cJSON *result, nt_devapi_error *e
         if (!nt_devapi_parse_u16_param_exact(hold, UINT16_MAX, err, "input.key: hold must be an integer in [0, 65535]", &h)) {
             return false;
         }
-        if (!nt_devapi_input_sched_can_reserve(2U)) {
+        if (!sched_can_reserve(2U)) {
             return nt_devapi_fail(err, "input.key: inject schedule overflow");
         }
-        nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {(uint8_t)key, true}}, 0);
-        nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {(uint8_t)key, false}}, h);
+        sched((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {(uint8_t)key, true}}, 0);
+        sched((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {(uint8_t)key, false}}, h);
     } else {
         bool down = true;
         const cJSON *d = cJSON_GetObjectItemCaseSensitive(params, "down");
@@ -468,12 +471,12 @@ static bool cmd_input_key(const cJSON *params, cJSON *result, nt_devapi_error *e
             }
             down = cJSON_IsTrue(d);
         }
-        if (!nt_devapi_input_sched_can_reserve(1U)) {
+        if (!sched_can_reserve(1U)) {
             return nt_devapi_fail(err, "input.key: inject schedule overflow");
         }
-        nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {(uint8_t)key, down}}, 0);
+        sched((nt_input_event_t){.kind = NT_INPUT_EV_KEY, .key = {(uint8_t)key, down}}, 0);
     }
-    devapi_add_bool(result, "ok", true);
+    devapi_add_number(result, "queued", hold != NULL ? 2.0 : 1.0);
     return true;
 }
 
@@ -519,96 +522,144 @@ static bool cmd_input_pointer(const cJSON *params, cJSON *result, nt_devapi_erro
             return false;
         }
     }
-    if (!nt_devapi_input_sched_can_reserve(1U)) {
+    if (!sched_can_reserve(1U)) {
         return nt_devapi_fail(err, "input.pointer: inject schedule overflow");
     }
-    nt_devapi_input_sched(contact_ev(kind, id, x, y, type, buttons), 0);
+    sched(contact_ev(kind, id, x, y, type, buttons), 0);
     devapi_add_number(result, "queued", 1.0);
     return true;
 }
 
-/* sugar = pointer move on the mouse. */
-static bool cmd_input_move(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
-    const cJSON *xj = cJSON_GetObjectItemCaseSensitive(params, "x");
-    const cJSON *yj = cJSON_GetObjectItemCaseSensitive(params, "y");
-    float x;
-    float y;
-    if (!nt_devapi_parse_f32_param(xj, err, "input.move: x must be a finite number", &x) || !nt_devapi_parse_f32_param(yj, err, "input.move: y must be a finite number", &y)) {
-        return false;
+// #region mouse actions
+#define DRAG_FRAMES_DEFAULT 8
+_Static_assert(DRAG_FRAMES_DEFAULT <= NT_DEVAPI_INPUT_DRAG_FRAMES_MAX, "the default drag must fit the input scheduler");
+_Static_assert(NT_DEVAPI_INPUT_DRAG_FRAMES_MAX <= UINT16_MAX, "drag frames are a uint16 frame offset");
+#define DRAG_FRAMES_RANGE "[1, " NT_DEVAPI_STR(NT_DEVAPI_INPUT_SCHED_MAX) " - 2]"
+
+bool nt_devapi_input_mouse_move(float x, float y, cJSON *result, nt_devapi_error *err) {
+    if (!sched_can_reserve(1U)) {
+        return nt_devapi_fail(err, "move: inject schedule overflow");
     }
-    if (!nt_devapi_input_sched_can_reserve(1U)) {
-        return nt_devapi_fail(err, "input.move: inject schedule overflow");
-    }
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = x, .y = y, .buttons = 0}}, 0);
+    sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = x, .y = y, .buttons = 0}}, 0);
     devapi_add_number(result, "queued", 1.0);
     return true;
 }
 
-/* press@0 + release@hold on the mouse; hold default 1 (1-frame click), 0 = same-frame. The mouse stays, like the real one. */
-static bool cmd_input_click(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
-    const cJSON *xj = cJSON_GetObjectItemCaseSensitive(params, "x");
-    const cJSON *yj = cJSON_GetObjectItemCaseSensitive(params, "y");
-    float x;
-    float y;
-    if (!nt_devapi_parse_f32_param(xj, err, "input.click: x must be a finite number", &x) || !nt_devapi_parse_f32_param(yj, err, "input.click: y must be a finite number", &y)) {
-        return false;
-    }
+/* press@0 + release@hold; hold default 1 (1-frame click), 0 = same-frame. The mouse stays, like the real one. */
+bool nt_devapi_input_mouse_click(const cJSON *params, float x, float y, cJSON *result, nt_devapi_error *err) {
     uint8_t buttons = 1U; /* default left */
     const cJSON *bj = cJSON_GetObjectItemCaseSensitive(params, "button");
-    if (bj != NULL) {
-        if (!parse_button_mask(bj, "input.click: button must be an integer mask in [0, 7]", &buttons, err)) {
-            return false;
-        }
+    if (bj != NULL && !parse_button_mask(bj, "click: button must be an integer mask in [0, 7]", &buttons, err)) {
+        return false;
     }
-    uint16_t hold = 1U; /* default: 1-frame-held click (down@0 + up@1) */
+    uint16_t hold = 1U;
     const cJSON *hj = cJSON_GetObjectItemCaseSensitive(params, "hold");
-    if (hj != NULL) {
-        if (!nt_devapi_parse_u16_param_exact(hj, UINT16_MAX, err, "input.click: hold must be an integer in [0, 65535]", &hold)) {
-            return false;
-        }
+    if (hj != NULL && !nt_devapi_parse_u16_param_exact(hj, UINT16_MAX, err, "click: hold must be an integer in [0, 65535]", &hold)) {
+        return false;
     }
-    if (!nt_devapi_input_sched_can_reserve(2U)) {
-        return nt_devapi_fail(err, "input.click: inject schedule overflow");
+    if (!sched_can_reserve(2U)) {
+        return nt_devapi_fail(err, "click: inject schedule overflow");
     }
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = x, .y = y, .buttons = buttons}}, 0);
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_BUTTONS, .mouse = {.buttons = 0}}, hold);
+    sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = x, .y = y, .buttons = buttons}}, 0);
+    sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_BUTTONS, .mouse = {.buttons = 0}}, hold);
     devapi_add_number(result, "queued", 2.0);
     return true;
 }
 
-/* Without x/y the wheel applies at the mouse's apply-time position (no submit-time g_nt_input read). */
-static bool cmd_input_wheel(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
-    /* dx/dy are notch deltas (content-scroll sign, see nt_pointer_t.wheel_dy), NOT spatial coords —
-       the positioned (x,y) below is a device point. */
+/* dx/dy are notch deltas (content-scroll sign, see nt_pointer_t.wheel_dy), not coords. Without `at` the mouse
+   may not be over the window at apply time: then the wheel is a no-op. */
+bool nt_devapi_input_mouse_wheel(const cJSON *params, const float *at, cJSON *result, nt_devapi_error *err) {
     float dx = 0.0F;
     float dy = 0.0F;
     const cJSON *dxj = cJSON_GetObjectItemCaseSensitive(params, "dx");
     const cJSON *dyj = cJSON_GetObjectItemCaseSensitive(params, "dy");
-    if (dxj != NULL && !nt_devapi_parse_f32_param(dxj, err, "input.wheel: dx must be a finite number", &dx)) {
+    if (dxj != NULL && !nt_devapi_parse_f32_param(dxj, err, "wheel: dx must be a finite number", &dx)) {
         return false;
     }
-    if (dyj != NULL && !nt_devapi_parse_f32_param(dyj, err, "input.wheel: dy must be a finite number", &dy)) {
+    if (dyj != NULL && !nt_devapi_parse_f32_param(dyj, err, "wheel: dy must be a finite number", &dy)) {
         return false;
     }
-    const cJSON *xj = cJSON_GetObjectItemCaseSensitive(params, "x");
-    const cJSON *yj = cJSON_GetObjectItemCaseSensitive(params, "y");
-    if (xj != NULL || yj != NULL) {
-        /* Positioned scroll: x AND y both required, both finite. */
-        float x;
-        float y;
-        if (!nt_devapi_parse_f32_param(xj, err, "input.wheel: x must be a finite number", &x) || !nt_devapi_parse_f32_param(yj, err, "input.wheel: y must be a finite number", &y)) {
-            return false;
-        }
-        if (!nt_devapi_input_sched_can_reserve(2U)) {
-            return nt_devapi_fail(err, "input.wheel: inject schedule overflow");
-        }
-        nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = x, .y = y, .buttons = 0}}, 0);
-    } else if (!nt_devapi_input_sched_can_reserve(1U)) {
-        return nt_devapi_fail(err, "input.wheel: inject schedule overflow");
+    const uint32_t count = at != NULL ? 2U : 1U;
+    if (!sched_can_reserve(count)) {
+        return nt_devapi_fail(err, "wheel: inject schedule overflow");
     }
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_WHEEL, .wheel = {dx, dy}}, 0);
-    devapi_add_bool(result, "ok", true);
+    if (at != NULL) {
+        sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = at[0], .y = at[1], .buttons = 0}}, 0);
+    }
+    sched((nt_input_event_t){.kind = NT_INPUT_EV_WHEEL, .wheel = {dx, dy}}, 0);
+    devapi_add_number(result, "queued", (double)count);
     return true;
+}
+
+/* press@from + `frames` interpolated moves, one per frame, the last exactly on `to` + release@frames. frames >= 1:
+   the release lands at the mouse's position, so with no move it would land back at `from`. */
+bool nt_devapi_input_mouse_drag(const cJSON *params, float fx, float fy, float tx, float ty, cJSON *result, nt_devapi_error *err) {
+    const char *bad_frames = "drag: frames must be an integer in " DRAG_FRAMES_RANGE;
+    uint16_t frames = DRAG_FRAMES_DEFAULT;
+    const cJSON *frj = cJSON_GetObjectItemCaseSensitive(params, "frames");
+    if (frj != NULL && !nt_devapi_parse_u16_param_exact(frj, NT_DEVAPI_INPUT_DRAG_FRAMES_MAX, err, bad_frames, &frames)) {
+        return false;
+    }
+    if (frames == 0U) {
+        return nt_devapi_fail(err, bad_frames);
+    }
+    const uint32_t total = (uint32_t)frames + 2U;
+    if (!sched_can_reserve(total)) {
+        return nt_devapi_fail(err, "drag: inject schedule overflow");
+    }
+    sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = fx, .y = fy, .buttons = 1U}}, 0);
+    for (uint32_t i = 1; i <= frames; i++) { /* uint32: frames may be UINT16_MAX */
+        /* In double: to - from cannot overflow and keeps its precision. */
+        double t = (double)i / (double)frames;
+        float mx = i == frames ? tx : (float)((double)fx + (((double)tx - (double)fx) * t));
+        float my = i == frames ? ty : (float)((double)fy + (((double)ty - (double)fy) * t));
+        sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = mx, .y = my, .buttons = 1U}}, (uint16_t)i);
+    }
+    sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_BUTTONS, .mouse = {.buttons = 0}}, frames);
+    devapi_add_number(result, "queued", (double)total);
+    return true;
+}
+// #endregion
+
+/* A device point given as fields x and y, both finite. */
+static bool parse_xy(const cJSON *params, const char *message, float *x, float *y, nt_devapi_error *err) {
+    return nt_devapi_parse_f32_param(cJSON_GetObjectItemCaseSensitive(params, "x"), err, message, x) && nt_devapi_parse_f32_param(cJSON_GetObjectItemCaseSensitive(params, "y"), err, message, y);
+}
+
+/* A device point given as [x,y], both finite. */
+static bool parse_point(const cJSON *p, const char *message, float out[2], nt_devapi_error *err) {
+    if (!cJSON_IsArray(p) || cJSON_GetArraySize(p) != 2) {
+        return nt_devapi_fail(err, message);
+    }
+    return nt_devapi_parse_f32_param(cJSON_GetArrayItem(p, 0), err, message, &out[0]) && nt_devapi_parse_f32_param(cJSON_GetArrayItem(p, 1), err, message, &out[1]);
+}
+
+static bool cmd_input_move(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
+    float x;
+    float y;
+    return parse_xy(params, "input.move: x and y must be finite numbers", &x, &y, err) && nt_devapi_input_mouse_move(x, y, result, err);
+}
+
+static bool cmd_input_click(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
+    float x;
+    float y;
+    return parse_xy(params, "input.click: x and y must be finite numbers", &x, &y, err) && nt_devapi_input_mouse_click(params, x, y, result, err);
+}
+
+static bool cmd_input_wheel(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
+    if (cJSON_GetObjectItemCaseSensitive(params, "x") == NULL && cJSON_GetObjectItemCaseSensitive(params, "y") == NULL) {
+        return nt_devapi_input_mouse_wheel(params, NULL, result, err);
+    }
+    float at[2];
+    return parse_xy(params, "input.wheel: x and y must be finite numbers", &at[0], &at[1], err) && nt_devapi_input_mouse_wheel(params, at, result, err);
+}
+
+static bool cmd_input_drag(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
+    float from[2];
+    float to[2];
+    const char *bad = "input.drag: from and to must be [x,y] of finite numbers";
+    return parse_point(cJSON_GetObjectItemCaseSensitive(params, "from"), bad, from, err) && parse_point(cJSON_GetObjectItemCaseSensitive(params, "to"), bad, to, err) &&
+           nt_devapi_input_mouse_drag(params, from[0], from[1], to[0], to[1], result, err);
 }
 
 /* sugar: down@0 + a move per point (each on its own frame_offset using frame_stride, default 1) + up.
@@ -643,12 +694,8 @@ static bool cmd_input_gesture(const cJSON *params, cJSON *result, nt_devapi_erro
        before any enqueue — extraction below then trusts the values are finite. */
     const cJSON *p = NULL;
     cJSON_ArrayForEach(p, points) {
-        if (!cJSON_IsArray(p) || cJSON_GetArraySize(p) != 2) {
-            return nt_devapi_fail(err, "input.gesture: each point must be [x,y]");
-        }
-        float tmp;
-        if (!nt_devapi_parse_f32_param(cJSON_GetArrayItem(p, 0), err, "input.gesture: point x must be a finite number", &tmp) ||
-            !nt_devapi_parse_f32_param(cJSON_GetArrayItem(p, 1), err, "input.gesture: point y must be a finite number", &tmp)) {
+        float tmp[2];
+        if (!parse_point(p, "input.gesture: each point must be [x,y] of finite numbers", tmp, err)) {
             return false;
         }
     }
@@ -659,14 +706,14 @@ static bool cmd_input_gesture(const cJSON *params, cJSON *result, nt_devapi_erro
         return nt_devapi_fail(err, "input.gesture: span (points*frame_stride) exceeds the frame-offset range");
     }
     /* DOWN + (npoints-1) moves + UP: DOWN@0 carries point[0], so moves cover points[1..n-1] only. */
-    if (!nt_devapi_input_sched_can_reserve((uint32_t)npoints + 1U)) {
+    if (!sched_can_reserve((uint32_t)npoints + 1U)) {
         return nt_devapi_fail(err, "input.gesture: inject schedule overflow");
     }
     /* down@0 carrying first point, a move per SUBSEQUENT point at its frame offset, up after the last. */
     const cJSON *first = cJSON_GetArrayItem(points, 0);
     float fx = (float)cJSON_GetArrayItem(first, 0)->valuedouble;
     float fy = (float)cJSON_GetArrayItem(first, 1)->valuedouble;
-    nt_devapi_input_sched(contact_ev(NT_INPUT_EV_CONTACT_DOWN, id, fx, fy, type, 1U), 0);
+    sched(contact_ev(NT_INPUT_EV_CONTACT_DOWN, id, fx, fy, type, 1U), 0);
     int idx = 0;
     cJSON_ArrayForEach(p, points) {
         if (idx == 0) {
@@ -678,10 +725,10 @@ static bool cmd_input_gesture(const cJSON *params, cJSON *result, nt_devapi_erro
         /* Compute the offset in int64 so the narrowing source is self-evidently within the
            already-validated [0, UINT16_MAX] span (idx <= npoints-1 => at <= last_offset). */
         uint16_t at = (uint16_t)((int64_t)idx * (int64_t)stride);
-        nt_devapi_input_sched(contact_ev(NT_INPUT_EV_CONTACT_MOVE, id, mx, my, type, 1U), at);
+        sched(contact_ev(NT_INPUT_EV_CONTACT_MOVE, id, mx, my, type, 1U), at);
         idx++;
     }
-    nt_devapi_input_sched(contact_ev(NT_INPUT_EV_CONTACT_UP, id, 0.0F, 0.0F, type, 0), (uint16_t)last_offset);
+    sched(contact_ev(NT_INPUT_EV_CONTACT_UP, id, 0.0F, 0.0F, type, 0), (uint16_t)last_offset);
     devapi_add_number(result, "queued", (double)npoints + 1.0);
     return true;
 }
@@ -693,11 +740,11 @@ static bool cmd_input_button(const cJSON *params, cJSON *result, nt_devapi_error
     if (!parse_button_mask(bj, "input.button: buttons must be an integer mask in [0, 7]", &buttons, err)) {
         return false;
     }
-    if (!nt_devapi_input_sched_can_reserve(1U)) {
+    if (!sched_can_reserve(1U)) {
         return nt_devapi_fail(err, "input.button: inject schedule overflow");
     }
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_BUTTONS, .mouse = {.buttons = buttons}}, 0);
-    devapi_add_bool(result, "ok", true);
+    sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_BUTTONS, .mouse = {.buttons = buttons}}, 0);
+    devapi_add_number(result, "queued", 1.0);
     return true;
 }
 
@@ -737,7 +784,7 @@ static bool cmd_input_gamepad(const cJSON *params, cJSON *result, nt_devapi_erro
         if (!s_bot_pads[slot].active) {
             return nt_devapi_fail(err, "input.gamepad: slot has no connected virtual gamepad");
         }
-        if (!nt_devapi_input_sched_can_reserve(1U)) {
+        if (!sched_can_reserve(1U)) {
             return nt_devapi_fail(err, "input.gamepad: inject schedule overflow");
         }
         s_bot_pads[slot].active = false;
@@ -753,7 +800,7 @@ static bool cmd_input_gamepad(const cJSON *params, cJSON *result, nt_devapi_erro
     if (pidj != NULL && !nt_devapi_parse_u16_param_exact(pidj, UINT16_MAX, err, "input.gamepad: pid must be an integer in [0, 65535]", &pid)) {
         return false;
     }
-    if (!nt_devapi_input_sched_can_reserve(1U)) {
+    if (!sched_can_reserve(1U)) {
         return nt_devapi_fail(err, "input.gamepad: inject schedule overflow");
     }
     if (!nt_input_gamepad_bot_reserve(slot)) {
@@ -799,7 +846,7 @@ static bool cmd_input_gamepad_button(const cJSON *params, cJSON *result, nt_deva
         return nt_devapi_fail(err, "input.gamepad_button: slot has no connected virtual gamepad");
     }
     const uint32_t need = hj != NULL ? 2U : 1U;
-    if (!nt_devapi_input_sched_can_reserve(need)) {
+    if (!sched_can_reserve(need)) {
         return nt_devapi_fail(err, "input.gamepad_button: inject schedule overflow");
     }
     if (hj != NULL) {
@@ -837,7 +884,7 @@ static bool cmd_input_gamepad_axis(const cJSON *params, cJSON *result, nt_devapi
     if (!s_bot_pads[slot].active) {
         return nt_devapi_fail(err, "input.gamepad_axis: slot has no connected virtual gamepad");
     }
-    if (!nt_devapi_input_sched_can_reserve(1U)) {
+    if (!sched_can_reserve(1U)) {
         return nt_devapi_fail(err, "input.gamepad_axis: inject schedule overflow");
     }
     sched_pad_op(
@@ -910,7 +957,7 @@ static bool cmd_input_text(const cJSON *params, cJSON *result, nt_devapi_error *
         devapi_add_number(result, "queued", 0.0);
         return true;
     }
-    if (!nt_devapi_input_sched_can_reserve(n)) {
+    if (!sched_can_reserve(n)) {
         return nt_devapi_fail(err, "input.text: inject schedule overflow");
     }
     uint32_t due = 0; /* text already scheduled for the same frame: the cap is per frame */
@@ -926,7 +973,7 @@ static bool cmd_input_text(const cJSON *params, cJSON *result, nt_devapi_error *
         return nt_devapi_fail(err, "input.text: the next frame already holds text; at most " NT_DEVAPI_STR(NT_INPUT_CHAR_MAX) " codepoints per frame");
     }
     for (uint32_t i = 0; i < n; i++) {
-        nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_CHAR, .cp = cps[i]}, 0);
+        sched((nt_input_event_t){.kind = NT_INPUT_EV_CHAR, .cp = cps[i]}, 0);
     }
     devapi_add_number(result, "queued", (double)n);
     return true;
@@ -1018,27 +1065,27 @@ static const nt_devapi_command k_input_cmds[] = {
         .method = "input.key",
         .summary = "inject a key edge (down default true) OR a tap (hold frames -> down@0 + up@hold)",
         .params_shape = "{key:string, down?:bool, hold?:number}",
-        .result_shape = "{ok:bool}",
+        .result_shape = "{queued:number}",
         .fn = cmd_input_key,
     },
     {
         .method = "input.pointer",
         .summary = "a touch/pen contact: action down/move/up on a given id (default touch; the mouse has its own commands); x/y are device px, origin top-left, y down",
-        .params_shape = "{action:string, id:number, x?:number, y?:number, type?:string, buttons?:number}, origin:top-left, y_axis:down, space:device-px",
+        .params_shape = "{action:string, id:number, x?:number, y?:number, type?:string, buttons?:number}",
         .result_shape = "{queued:number}",
         .fn = cmd_input_pointer,
     },
     {
         .method = "input.move",
-        .summary = "sugar: pointer move on the mouse; x/y are device px, origin top-left, y down",
-        .params_shape = "{x:number, y:number}, origin:top-left, y_axis:down, space:device-px",
+        .summary = "move the mouse to (x,y) with no button; x/y are device px, origin top-left, y down",
+        .params_shape = "{x:number, y:number}",
         .result_shape = "{queued:number}",
         .fn = cmd_input_move,
     },
     {
         .method = "input.click",
         .summary = "sugar: mouse move with the button mask @0 + mask 0 @hold (2 entries; the mouse stays); hold default 1 frame, 0 = same-frame; x/y are device px, origin top-left, y down",
-        .params_shape = "{x:number, y:number, button?:number, hold?:number}, origin:top-left, y_axis:down, space:device-px",
+        .params_shape = "{x:number, y:number, button?:number, hold?:number}",
         .result_shape = "{queued:number}",
         .fn = cmd_input_click,
     },
@@ -1046,14 +1093,22 @@ static const nt_devapi_command k_input_cmds[] = {
         .method = "input.wheel",
         .summary = "scroll the mouse (notches); with x/y scrolls AT (x,y), else at its apply-time position (mouse not over the window -> no-op); x/y are device px, origin top-left, y down; "
                    "dx/dy are notch deltas (not coords)",
-        .params_shape = "{dx?:number, dy?:number, x?:number, y?:number}, origin:top-left, y_axis:down, space:device-px",
-        .result_shape = "{ok:bool}",
+        .params_shape = "{dx?:number, dy?:number, x?:number, y?:number}",
+        .result_shape = "{queued:number}",
         .fn = cmd_input_wheel,
+    },
+    {
+        .method = "input.drag",
+        .summary = "mouse press@from + frames interpolated moves, one per frame, the last on `to` + release@frames (frames in " DRAG_FRAMES_RANGE
+                   ", default " NT_DEVAPI_STR(DRAG_FRAMES_DEFAULT) "); from/to are device px, origin top-left, y down",
+        .params_shape = "{from:[x,y], to:[x,y], frames?:number}",
+        .result_shape = "{queued:number}",
+        .fn = cmd_input_drag,
     },
     {
         .method = "input.gesture",
         .summary = "sugar: down@0 + a move per point (frame_stride apart) + up; NO interpolation; each point's x/y is device px, origin top-left, y down",
-        .params_shape = "{id:number, type?:string, points:[[x,y]], frame_stride?:number}, origin:top-left, y_axis:down, space:device-px",
+        .params_shape = "{id:number, type?:string, points:[[x,y]], frame_stride?:number}",
         .result_shape = "{queued:number}",
         .fn = cmd_input_gesture,
     },
@@ -1061,7 +1116,7 @@ static const nt_devapi_command k_input_cmds[] = {
         .method = "input.button",
         .summary = "set the mouse-button mask {1,2,4} at the mouse's position when applied (no mouse over the window -> no-op)",
         .params_shape = "{buttons:number}",
-        .result_shape = "{ok:bool}",
+        .result_shape = "{queued:number}",
         .fn = cmd_input_button,
     },
     {

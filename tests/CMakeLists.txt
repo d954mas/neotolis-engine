@@ -440,7 +440,7 @@ if(NOT EMSCRIPTEN)
                          -DWORK=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/frame_inspector_serve.cmake)
         set_tests_properties(test_frame_inspector_serve PROPERTIES TIMEOUT 120)
         # The window as a user drives it: tools/devapi/ui_script.py runs tests/frame_inspector/*.txt over devapi
-        # (ui.tree finds a label, ui.click clicks it, inspector.state answers expect), and --monkey clicks at
+        # (ui.tree finds a label, input.click clicks it, inspector.state answers expect), and --monkey clicks at
         # random. Real GLFW/GL, so display tests.
         set(_fi_native "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_native_skeletal.ntcapture.txt")
         set(_fi_web "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frames_web.ntcapture.txt")
@@ -1627,17 +1627,16 @@ if(NOT EMSCRIPTEN)
     )
 
     # devapi ui group via submit() over a REAL headless nt_ui ctx (the ONLY automated coverage of
-    # ui.tree/element/contexts/click + the Y-up flip + drag whole-or-nothing). Declared HERE (not in the
+    # ui.tree/element/contexts and of the id -> point a ui write presses). Declared HERE (not in the
     # devapi block above) because it reuses the nt_ui test-helper sources/includes, which are defined in
     # this section — a CMake variable read before its set() is empty. Gated on the same devapi options.
     # The heaviest link in the suite: real nt_ui pulls its renderer/resource chain (the ui_walker_fixture
     # helper builds + binds a probe-able ctx headlessly), and nt_devapi_net drives the shared inject
-    # schedule so a resolved ui.click coord is observable in g_nt_input.
+    # schedule so the point a ui write resolves is observable in g_nt_input.
     #   GNU ld single-pass ordering: consumers before providers. nt_devapi_net/nt_devapi (reference the
-    # probe + scheduler symbols) precede nt_ui; nt_ui (references the renderer/resource chain) precedes
+    # probe + mouse-action symbols) precede nt_ui; nt_ui (references the renderer/resource chain) precedes
     # those providers; nt_input (the inject API the ui group delegates to) + nt_core/nt_log_stub
-    # trail last. NT_DEVAPI_GROUP_INPUT is defined too: the ui group delegates scheduling to the input
-    # group's single scheduler, and the whole-or-nothing test pre-fills it via input.* commands.
+    # trail last. NT_DEVAPI_GROUP_INPUT is defined too: the ui writes run the input group's mouse actions.
     if(NT_DEVAPI_ENABLED AND NT_DEVAPI_GROUP_UI)
         add_executable(test_devapi_ui
             unit/test_devapi_ui.c

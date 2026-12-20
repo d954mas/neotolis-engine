@@ -85,7 +85,7 @@ def _pick(client, text, frames=8):
     """Clicks the mode button labelled text."""
     node = next(n for n in client.ui_tree()["nodes"] if n.get("visible") and n.get("text") == text)
     b = node["bounds"]
-    client.ui_click({"x": b["x"] + b["w"] / 2, "y": b["y"] + b["h"] / 2})
+    client.click(b["x"] + b["w"] / 2, b["y"] + b["h"] / 2)
     client.wait_frames(frames)
 
 
@@ -161,7 +161,7 @@ def run(client, out_dir):
     _pick(client, "Off")
     full_pct, full_w, full_h = _scene_size(client)
     b = client.ui_element("aa_render_scale")["node"]["bounds"]
-    client.ui_drag({"x": b["x"] + b["w"] * 0.5, "y": b["y"] + b["h"] / 2}, {"x": b["x"] - 40, "y": b["y"] + b["h"] / 2}, frames=6)
+    client.result("input.drag", {"from": [b["x"] + b["w"] * 0.5, b["y"] + b["h"] / 2], "to": [b["x"] - 40, b["y"] + b["h"] / 2], "frames": 6})
     client.wait_frames(8)
     pct, w, h = _scene_size(client)
     if pct != 50 or abs(w * 2 - full_w) > 1 or abs(h * 2 - full_h) > 1:

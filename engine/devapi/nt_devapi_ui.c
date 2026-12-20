@@ -2,10 +2,9 @@
 #include <string.h>
 
 #include "core/nt_assert.h"
-#include "devapi/nt_devapi_input_internal.h" /* the input scheduler reuse surface ui delegates to. */
+#include "devapi/nt_devapi_input_internal.h" /* the mouse actions a resolved id runs. */
 #include "devapi/nt_devapi_internal.h"
-#include "ui/nt_ui.h"         /* nt_ui_probe_collect + the POD node + nt_ui_id (resolve via the probe). */
-#include "window/nt_window.h" /* g_nt_window: the one coordinate-space metadata source (like core view). */
+#include "ui/nt_ui.h" /* nt_ui_probe_collect + the POD node + nt_ui_id (resolve via the probe). */
 
 /* Veneer over the probe: range-check bot input -> bad_params, never assert. The host
    names its UI contexts in one table; the engine keeps NO global ctx registry. */
@@ -67,18 +66,8 @@ static nt_ui_context_t *resolve_ctx(const cJSON *params, nt_devapi_error *err) {
 }
 
 // #region ui reads
-/* Declares the one ui.* contract both the read and the write speak: device px, origin top-left (the space of the
-   ctx viewport and of input). Before the ctx's first frame the probe is empty, so every id is unknown. */
-static void add_meta(cJSON *result, const nt_ui_context_t *ctx) {
-    devapi_add_string(result, "space", "device");
-    devapi_add_string(result, "origin", "top-left");
-    devapi_add_string(result, "y_axis", "down");
-    devapi_add_number(result, "dpr", (double)g_nt_window.dpr);
-    devapi_add_string(result, "projection", nt_ui_context_uses_raycast(ctx) ? "3d" : "2d");
-}
-
 /* Serialize one probe node into a fresh JSON object. bounds and shown = {x,y,w,h} device px, top-left:
-   read==write, a bot feeds them straight into ui.click({x,y}). */
+   read==write, a bot feeds them straight into input.click. */
 static cJSON *node_to_json(const nt_ui_probe_node_t *n) {
     cJSON *obj = cJSON_CreateObject();
     NT_ASSERT(obj != NULL); /* OOM traps fail-early (matches devapi_add_*). */
@@ -118,7 +107,7 @@ static bool cmd_ui_tree(const cJSON *params, cJSON *result, nt_devapi_error *err
     uint32_t count = 0;
     bool truncated = false;
     const nt_ui_probe_node_t *nodes = nt_ui_probe_collect_owned(ctx, &count, &truncated);
-    add_meta(result, ctx);
+    devapi_add_string(result, "projection", nt_ui_context_uses_raycast(ctx) ? "3d" : "2d");
     devapi_add_bool(result, "truncated", truncated);
     cJSON *arr = cJSON_AddArrayToObject(result, "nodes");
     NT_ASSERT(arr != NULL);
@@ -130,33 +119,41 @@ static bool cmd_ui_tree(const cJSON *params, cJSON *result, nt_devapi_error *err
     return true;
 }
 
-/* ui.element: one node resolved by developer string id. collect-then-select so the returned
-   node keeps its parent/label/children consistent. Unknown/stale id -> bad_params, never assert. */
-static bool cmd_ui_element(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
-    const cJSON *jid = cJSON_GetObjectItemCaseSensitive(params, "id");
-    if (!cJSON_IsString(jid) || jid->valuestring == NULL) {
-        return nt_devapi_fail(err, "ui.element: id must be a string");
+/* The node whose developer string id is params[key] in ctx's last completed frame, or NULL with err set.
+   The pointer lives until the next collect. Unknown/stale id -> bad_params, never assert. */
+static const nt_ui_probe_node_t *find_node(const cJSON *params, const char *key, nt_ui_context_t *ctx, bool *truncated, nt_devapi_error *err) {
+    const cJSON *jid = cJSON_GetObjectItemCaseSensitive(params, key);
+    if (!cJSON_IsString(jid) || jid->valuestring == NULL || jid->valuestring[0] == '\0') {
+        (void)nt_devapi_fail(err, "ui: id/from/to must be a non-empty string id; a point goes through input.*");
+        return NULL;
     }
-    nt_ui_context_t *ctx = resolve_ctx(params, err);
-    if (ctx == NULL) {
-        return false;
-    }
-    uint32_t target = nt_ui_id(jid->valuestring);
+    uint32_t id = nt_ui_id(jid->valuestring);
     uint32_t count = 0;
-    bool truncated = false;
-    const nt_ui_probe_node_t *nodes = nt_ui_probe_collect_owned(ctx, &count, &truncated);
+    const nt_ui_probe_node_t *nodes = nt_ui_probe_collect_owned(ctx, &count, truncated);
     for (uint32_t i = 0; i < count; i++) {
-        if (nodes[i].id == target) {
-            add_meta(result, ctx);
-            devapi_add_bool(result, "truncated", truncated);
-            cJSON_bool added = cJSON_AddItemToObject(result, "node", node_to_json(&nodes[i]));
-            NT_ASSERT(added);
-            (void)added;
-            return true;
+        if (nodes[i].id == id) {
+            return &nodes[i];
         }
     }
     /* A miss under a DFS-depth-truncated snapshot may be a real widget below the depth limit, not a stale id. */
-    return nt_devapi_fail(err, truncated ? "ui.element: id not found in the probe snapshot (truncated at DFS depth)" : "ui.element: unknown or stale id");
+    (void)nt_devapi_fail(err, *truncated ? "ui: id not found in the probe snapshot (truncated at DFS depth)" : "ui: unknown or stale id");
+    return NULL;
+}
+
+/* ui.element: one node of the collected snapshot, so its parent/label/children stay consistent. */
+static bool cmd_ui_element(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
+    nt_ui_context_t *ctx = resolve_ctx(params, err);
+    bool truncated = false;
+    const nt_ui_probe_node_t *node = ctx != NULL ? find_node(params, "id", ctx, &truncated, err) : NULL;
+    if (node == NULL) {
+        return false;
+    }
+    devapi_add_string(result, "projection", nt_ui_context_uses_raycast(ctx) ? "3d" : "2d");
+    devapi_add_bool(result, "truncated", truncated);
+    cJSON_bool added = cJSON_AddItemToObject(result, "node", node_to_json(node));
+    NT_ASSERT(added);
+    (void)added;
+    return true;
 }
 
 static bool cmd_ui_contexts(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
@@ -174,179 +171,54 @@ static bool cmd_ui_contexts(const cJSON *params, cJSON *result, nt_devapi_error 
 // #endregion
 
 // #region ui writes
-/* Drag-frame DoS cap: bounds the per-command move-point expansion (frames+2 schedule entries) so a
-   single ui.drag can't blow the schedule. Derived from the INPUT scheduler's cap (ui delegates there)
-   with room for DOWN+UP. */
-#ifndef NT_DEVAPI_UI_DRAG_FRAMES_MAX
-#define NT_DEVAPI_UI_DRAG_FRAMES_MAX (NT_DEVAPI_INPUT_SCHED_MAX - 2)
-#endif
-_Static_assert(NT_DEVAPI_UI_DRAG_FRAMES_MAX + 2 <= NT_DEVAPI_INPUT_SCHED_MAX, "ui.drag frames+2 must fit the input scheduler");
-_Static_assert(NT_DEVAPI_UI_DRAG_FRAMES_MAX <= UINT16_MAX, "ui.drag frames are a uint16 frame offset");
-#define UI_DRAG_FRAMES_RANGE "[1, " NT_DEVAPI_STR(NT_DEVAPI_UI_DRAG_FRAMES_MAX) "]"
-
-/* Resolve a target field (string id | {x,y}) to the device px the inject path presses. An id resolves to the
-   center of the pixels ui.tree reports it shows, and only when the element takes a pointer there: a tilted
-   panel's AABB center may lie outside it. `key` names the field ("id"/"from"/"to") for the error messages. */
+/* Resolve the string id in `key` to the device px a press lands on: the center of the pixels ui.tree reports it
+   shows, and only when the element takes a pointer there (a tilted panel's AABB center may lie outside it).
+   A point needs no UI: it goes through input.*. */
 static bool resolve_target(const cJSON *params, const char *key, nt_ui_context_t *ctx, float *out_x, float *out_y, nt_devapi_error *err) {
-    const cJSON *jt = cJSON_GetObjectItemCaseSensitive(params, key);
-    if (cJSON_IsString(jt)) {
-        if (jt->valuestring == NULL || jt->valuestring[0] == '\0') {
-            return nt_devapi_fail(err, "ui: target id must be a non-empty string");
-        }
-        uint32_t uid = nt_ui_id(jt->valuestring); /* non-empty pre-checked above; nt_ui_id asserts s!=NULL, not the hash. */
-        uint32_t count = 0;
-        bool truncated = false;
-        const nt_ui_probe_node_t *nodes = nt_ui_probe_collect_owned(ctx, &count, &truncated);
-        const nt_ui_probe_node_t *hit = NULL;
-        for (uint32_t i = 0; i < count; i++) {
-            if (nodes[i].id == uid) {
-                hit = &nodes[i];
-                break;
-            }
-        }
-        if (hit == NULL) {
-            /* Below the DFS-depth limit the id may be a real widget the snapshot dropped — don't call it stale. */
-            return nt_devapi_fail(err, truncated ? "ui: target id not found in the probe snapshot (truncated at DFS depth)" : "ui: unknown or stale target id");
-        }
-        if (!hit->visible) {
-            return nt_devapi_fail(err, "ui: target id is offscreen, clipped out or behind camera");
-        }
-        /* The center of the part a clip leaves: a row half under a list's edge takes the press inside the list. */
-        *out_x = hit->shown[0] + (hit->shown[2] * 0.5F);
-        *out_y = hit->shown[1] + (hit->shown[3] * 0.5F);
-        if (!nt_ui_probe_hits(ctx, uid, *out_x, *out_y)) {
-            return nt_devapi_fail(err, "ui: target id does not take a pointer at the center of its shown pixels");
-        }
-        return true;
+    bool truncated = false;
+    const nt_ui_probe_node_t *hit = find_node(params, key, ctx, &truncated, err);
+    if (hit == NULL) {
+        return false;
     }
-    if (cJSON_IsObject(jt)) {
-        const cJSON *jx = cJSON_GetObjectItemCaseSensitive(jt, "x");
-        const cJSON *jy = cJSON_GetObjectItemCaseSensitive(jt, "y");
-        return nt_devapi_parse_f32_param(jx, err, "ui: target x must be a finite number", out_x) && nt_devapi_parse_f32_param(jy, err, "ui: target y must be a finite number", out_y);
+    if (!hit->visible) {
+        return nt_devapi_fail(err, "ui: target id is offscreen, clipped out or behind camera");
     }
-    return nt_devapi_fail(err, "ui: target must be a string id or an {x,y} object");
+    /* The center of the part a clip leaves: a row half under a list's edge takes the press inside the list. */
+    *out_x = hit->shown[0] + (hit->shown[2] * 0.5F);
+    *out_y = hit->shown[1] + (hit->shown[3] * 0.5F);
+    if (!nt_ui_probe_hits(ctx, hit->id, *out_x, *out_y)) {
+        return nt_devapi_fail(err, "ui: target id does not take a pointer at the center of its shown pixels");
+    }
+    return true;
 }
 
-/* ui.click: resolve id|{x,y} -> center -> mouse press@0 + release@hold via the SAME inject path as input.click.
-   Fire-and-forget. Whole-or-nothing preflight: reserve both entries or reject (no press without its release). */
+/* Each write resolves its id(s) to a point, then runs the input group's mouse action there. */
 static bool cmd_ui_click(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
     nt_ui_context_t *ctx = resolve_ctx(params, err);
-    if (ctx == NULL) {
-        return false;
-    }
-    float cx;
-    float cy;
-    if (!resolve_target(params, "id", ctx, &cx, &cy, err)) {
-        return false;
-    }
-    uint16_t hold = 1U; /* default: 1-frame-held click (down@0 + up@1), matches input.click. */
-    const cJSON *hj = cJSON_GetObjectItemCaseSensitive(params, "hold");
-    if (hj != NULL) {
-        if (!nt_devapi_parse_u16_param_exact(hj, UINT16_MAX, err, "ui.click: hold must be an integer in [0, 65535]", &hold)) {
-            return false;
-        }
-    }
-    if (!nt_devapi_input_sched_can_reserve(2U)) {
-        return nt_devapi_fail(err, "ui.click: inject schedule overflow");
-    }
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = cx, .y = cy, .buttons = 1U}}, 0);
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_BUTTONS, .mouse = {.buttons = 0}}, hold);
-    devapi_add_number(result, "queued", 2.0);
-    return true;
+    float x;
+    float y;
+    return ctx != NULL && resolve_target(params, "id", ctx, &x, &y, err) && nt_devapi_input_mouse_click(params, x, y, result, err);
 }
 
-/* ui.move: resolve id|{x,y} center -> MOVE there, no button: a hover. */
 static bool cmd_ui_move(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
     nt_ui_context_t *ctx = resolve_ctx(params, err);
-    if (ctx == NULL) {
-        return false;
-    }
-    float cx;
-    float cy;
-    if (!resolve_target(params, "id", ctx, &cx, &cy, err)) {
-        return false;
-    }
-    if (!nt_devapi_input_sched_can_reserve(1U)) {
-        return nt_devapi_fail(err, "ui.move: inject schedule overflow");
-    }
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = cx, .y = cy, .buttons = 0}}, 0);
-    devapi_add_number(result, "queued", 1.0);
-    return true;
+    float x;
+    float y;
+    return ctx != NULL && resolve_target(params, "id", ctx, &x, &y, err) && nt_devapi_input_mouse_move(x, y, result, err);
 }
 
-/* ui.scroll: resolve id|{x,y} center -> MOVE there + wheel(dx,dy) notches via the inject path
-   (reuse the positioned input.wheel form). Whole-or-nothing: MOVE + wheel reserved together. */
 static bool cmd_ui_scroll(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
     nt_ui_context_t *ctx = resolve_ctx(params, err);
-    if (ctx == NULL) {
-        return false;
-    }
-    float cx;
-    float cy;
-    if (!resolve_target(params, "id", ctx, &cx, &cy, err)) {
-        return false;
-    }
-    float dx = 0.0F;
-    float dy = 0.0F;
-    const cJSON *dxj = cJSON_GetObjectItemCaseSensitive(params, "dx");
-    const cJSON *dyj = cJSON_GetObjectItemCaseSensitive(params, "dy");
-    if (dxj != NULL && !nt_devapi_parse_f32_param(dxj, err, "ui.scroll: dx must be a finite number", &dx)) {
-        return false;
-    }
-    if (dyj != NULL && !nt_devapi_parse_f32_param(dyj, err, "ui.scroll: dy must be a finite number", &dy)) {
-        return false;
-    }
-    if (!nt_devapi_input_sched_can_reserve(2U)) {
-        return nt_devapi_fail(err, "ui.scroll: inject schedule overflow");
-    }
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = cx, .y = cy, .buttons = 0}}, 0);
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_WHEEL, .wheel = {dx, dy}}, 0);
-    devapi_add_number(result, "queued", 2.0);
-    return true;
+    float at[2];
+    return ctx != NULL && resolve_target(params, "id", ctx, &at[0], &at[1], err) && nt_devapi_input_mouse_wheel(params, at, result, err);
 }
 
-/* ui.drag: resolve `from` AND `to` (id|{x,y}) -> mouse press@from + `frames` explicit interpolated MOVE
-   points (the handler expands them — NO engine-side interpolation owner) + release@to. frames CAPPED
-   (DoS guard); whole-or-nothing preflight reserves press + frames moves + release up front. */
 static bool cmd_ui_drag(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
     nt_ui_context_t *ctx = resolve_ctx(params, err);
-    if (ctx == NULL) {
-        return false;
-    }
-    float fx;
-    float fy;
-    float tx;
-    float ty;
-    if (!resolve_target(params, "from", ctx, &fx, &fy, err) || !resolve_target(params, "to", ctx, &tx, &ty, err)) {
-        return false;
-    }
-    /* A 0-frame drag emits no MOVE, so the release (at the mouse's CURRENT position, not at `to`) would
-       land back at `from`; frames >= 1 gives the instant from->to->release drag. */
-    const char *bad_frames = "ui.drag: frames must be an integer in " UI_DRAG_FRAMES_RANGE;
-    uint16_t frames = 8U; /* default: a short multi-frame drag. */
-    const cJSON *frj = cJSON_GetObjectItemCaseSensitive(params, "frames");
-    if (frj != NULL && !nt_devapi_parse_u16_param_exact(frj, NT_DEVAPI_UI_DRAG_FRAMES_MAX, err, bad_frames, &frames)) {
-        return false;
-    }
-    if (frames == 0U) {
-        return nt_devapi_fail(err, bad_frames);
-    }
-    /* press@0 + `frames` interpolated MOVEs (one per frame, t=1..frames) + release@frames. */
-    uint32_t total = (uint32_t)frames + 2U;
-    if (!nt_devapi_input_sched_can_reserve(total)) {
-        return nt_devapi_fail(err, "ui.drag: inject schedule overflow");
-    }
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = fx, .y = fy, .buttons = 1U}}, 0);
-    for (uint32_t i = 1; i <= frames; i++) { /* uint32: the cap may be -D'd up to UINT16_MAX */
-        /* In double: to - from cannot overflow and keeps its precision; the last MOVE lands exactly on to. */
-        double t = (double)i / (double)frames; /* frames >= 1 enforced above, so the divisor is never 0. */
-        float mx = i == frames ? tx : (float)((double)fx + (((double)tx - (double)fx) * t));
-        float my = i == frames ? ty : (float)((double)fy + (((double)ty - (double)fy) * t));
-        nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_MOVE, .mouse = {.x = mx, .y = my, .buttons = 1U}}, (uint16_t)i);
-    }
-    nt_devapi_input_sched((nt_input_event_t){.kind = NT_INPUT_EV_MOUSE_BUTTONS, .mouse = {.buttons = 0}}, frames);
-    devapi_add_number(result, "queued", (double)total);
-    return true;
+    float from[2];
+    float to[2];
+    return ctx != NULL && resolve_target(params, "from", ctx, &from[0], &from[1], err) && resolve_target(params, "to", ctx, &to[0], &to[1], err) &&
+           nt_devapi_input_mouse_drag(params, from[0], from[1], to[0], to[1], result, err);
 }
 // #endregion
 
@@ -354,19 +226,16 @@ static const nt_devapi_command k_ui_cmds[] = {
     {
         .method = "ui.tree",
         .summary = "IMMEDIATE read of the last completed frame's UI tree (FULL tree of the ctx incl. invisible/disabled; `truncated` true only when the internal DFS-depth limit cut it, never "
-                   "an element-count cap) + a {space,origin,y_axis,dpr,projection} block; bounds and shown are device px, origin top-left, y down, the space "
-                   "ui.click({x,y}) and capture.frame use",
+                   "an element-count cap); bounds and shown are device px, origin top-left, y down, the space of input.* and capture.*",
         .params_shape = "{ctx?:string}",
-        .result_shape = "{space:string,origin:string,y_axis:string,dpr:number,projection:string,truncated:bool,nodes:[{id,parent,role,id_string,text,label,"
-                        "child_count,visible,enabled,bounds,shown}]}",
+        .result_shape = "{projection:string,truncated:bool,nodes:[{id,parent,role,id_string,text,label,child_count,visible,enabled,bounds,shown}]}",
         .fn = cmd_ui_tree,
     },
     {
         .method = "ui.element",
         .summary = "one UI node resolved by developer string id (unknown/stale id -> bad_params; a miss under a truncated snapshot says so); bounds device px, origin top-left",
         .params_shape = "{id:string, ctx?:string}",
-        .result_shape = "{space:string,origin:string,y_axis:string,dpr:number,projection:string,truncated:bool,node:{id,parent,role,id_string,text,label,"
-                        "child_count,visible,enabled,bounds,shown}}",
+        .result_shape = "{projection:string,truncated:bool,node:{id,parent,role,id_string,text,label,child_count,visible,enabled,bounds,shown}}",
         .fn = cmd_ui_element,
     },
     {
@@ -378,32 +247,29 @@ static const nt_devapi_command k_ui_cmds[] = {
     },
     {
         .method = "ui.click",
-        .summary = "resolve a developer string id (or {x,y}, device px top-left, the space of ui.tree bounds) -> the center of its shown pixels (an id must take the "
-                   "pointer there, else bad_params) -> mouse press@0 + release@hold (fire-and-forget; advance a frame to apply)",
-        .params_shape = "{id:string|{x,y}, hold?:number, ctx?:string}",
+        .summary = "input.click at the center of the id's shown pixels (the element must take the pointer there, else bad_params); fire-and-forget",
+        .params_shape = "{id:string, button?:number, hold?:number, ctx?:string}",
         .result_shape = "{queued:number}",
         .fn = cmd_ui_click,
     },
     {
         .method = "ui.move",
-        .summary = "resolve id (or {x,y}, device px top-left) -> shown center -> synthetic mouse move there, no button: a hover (fire-and-forget)",
-        .params_shape = "{id:string|{x,y}, ctx?:string}",
+        .summary = "input.move to the center of the id's shown pixels: a hover; fire-and-forget",
+        .params_shape = "{id:string, ctx?:string}",
         .result_shape = "{queued:number}",
         .fn = cmd_ui_move,
     },
     {
         .method = "ui.scroll",
-        .summary = "resolve id (or {x,y}, device px top-left) -> shown center -> synthetic move + wheel(dx,dy) notches (fire-and-forget)",
-        .params_shape = "{id:string|{x,y}, dx?:number, dy?:number, ctx?:string}",
+        .summary = "input.wheel at the center of the id's shown pixels; fire-and-forget",
+        .params_shape = "{id:string, dx?:number, dy?:number, ctx?:string}",
         .result_shape = "{queued:number}",
         .fn = cmd_ui_scroll,
     },
     {
         .method = "ui.drag",
-        .summary =
-            "resolve from/to (id|{x,y}, device px top-left) -> mouse press@from + frames interpolated moves + release@to (explicit points, NO interpolation owner; frames in " UI_DRAG_FRAMES_RANGE
-            ", a 0-frame drag cannot reach `to`; fire-and-forget)",
-        .params_shape = "{from:string|{x,y}, to:string|{x,y}, frames?:number (>=1), ctx?:string}",
+        .summary = "input.drag from the center of one id's shown pixels to another's; fire-and-forget",
+        .params_shape = "{from:string, to:string, frames?:number, ctx?:string}",
         .result_shape = "{queued:number}",
         .fn = cmd_ui_drag,
     },

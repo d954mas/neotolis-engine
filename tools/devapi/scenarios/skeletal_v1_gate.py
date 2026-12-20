@@ -72,7 +72,7 @@ def _wait_for_ui(client, max_frames=600):
 def _click_text(client, text):
     node = next(n for n in client.ui_tree()["nodes"] if n.get("visible") and n.get("text") == text)
     b = node["bounds"]
-    client.ui_click({"x": b["x"] + b["w"] / 2, "y": b["y"] + b["h"] / 2})
+    client.click(b["x"] + b["w"] / 2, b["y"] + b["h"] / 2)
     client.wait_frames(3)
 
 

@@ -36,7 +36,7 @@ def _texts(client):
 def _click_text(client, text):
     node = next(node for node in client.ui_tree()["nodes"] if node.get("visible") and node.get("text") == text)
     bounds = node["bounds"]
-    client.ui_click({"x": bounds["x"] + bounds["w"] / 2, "y": bounds["y"] + bounds["h"] / 2})
+    client.click(bounds["x"] + bounds["w"] / 2, bounds["y"] + bounds["h"] / 2)
     client.wait_frames(3)
 
 
