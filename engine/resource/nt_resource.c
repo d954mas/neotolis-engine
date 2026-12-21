@@ -452,17 +452,26 @@ static const struct {
     uint32_t magic;
     uint32_t header_size;
     uint16_t version;
-    bool gpu; /* activate makes GPU objects: nt_resource_restore_gpu retires them */
+    bool gpu;   /* activate makes GPU objects: nt_resource_restore_gpu retires them */
+    bool input; /* bytes another object reads: never activated, requested or registered */
 } s_asset_headers[NT_ASSET_LAST + 1] = {
-    [NT_ASSET_MESH] = {NT_MESH_MAGIC, sizeof(NtMeshAssetHeader), NT_MESH_VERSION, true},
-    [NT_ASSET_TEXTURE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, true},
-    [NT_ASSET_SHADER_CODE] = {NT_SHADER_CODE_MAGIC, sizeof(NtShaderCodeHeader), NT_SHADER_CODE_VERSION, true},
-    [NT_ASSET_BLOB] = {NT_BLOB_MAGIC, sizeof(NtBlobAssetHeader), NT_BLOB_VERSION, false},
-    [NT_ASSET_ATLAS] = {NT_ATLAS_MAGIC, sizeof(NtAtlasHeader), NT_ATLAS_VERSION, false},
-    [NT_ASSET_SKELETON] = {NT_SKL_MAGIC, sizeof(NtSklHeader), NT_SKELETAL_FORMAT_VERSION, false},
-    [NT_ASSET_SKIN_BINDING] = {NT_SKN_MAGIC, sizeof(NtSknHeader), NT_SKELETAL_FORMAT_VERSION, false},
-    [NT_ASSET_CLIP] = {NT_ANM_MAGIC, sizeof(NtAnmHeader), NT_SKELETAL_FORMAT_VERSION, false},
+    [NT_ASSET_MESH] = {NT_MESH_MAGIC, sizeof(NtMeshAssetHeader), NT_MESH_VERSION, true, false},
+    [NT_ASSET_TEXTURE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, true, false},
+    [NT_ASSET_SHADER_CODE] = {NT_SHADER_CODE_MAGIC, sizeof(NtShaderCodeHeader), NT_SHADER_CODE_VERSION, true, false},
+    [NT_ASSET_BLOB] = {NT_BLOB_MAGIC, sizeof(NtBlobAssetHeader), NT_BLOB_VERSION, false, false},
+    /* nt_font_fill checks the font header. */
+    [NT_ASSET_FONT] = {0, 0, 0, false, true},
+    [NT_ASSET_ATLAS] = {NT_ATLAS_MAGIC, sizeof(NtAtlasHeader), NT_ATLAS_VERSION, false, false},
+    [NT_ASSET_SKELETON] = {NT_SKL_MAGIC, sizeof(NtSklHeader), NT_SKELETAL_FORMAT_VERSION, false, false},
+    [NT_ASSET_SKIN_BINDING] = {NT_SKN_MAGIC, sizeof(NtSknHeader), NT_SKELETAL_FORMAT_VERSION, false, false},
+    [NT_ASSET_CLIP] = {NT_ANM_MAGIC, sizeof(NtAnmHeader), NT_SKELETAL_FORMAT_VERSION, false, false},
+    [NT_ASSET_ATLAS_PAGE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, false, true},
 };
+
+static bool asset_type_is_input(uint8_t asset_type) {
+    NT_ASSERT(asset_type >= NT_ASSET_MESH && asset_type <= NT_ASSET_LAST && "asset type out of range");
+    return s_asset_headers[asset_type].input;
+}
 
 /* A mismatch means a stale pack: rebuild packs after a format change. */
 static void asset_header_check(const NtAssetMeta *meta, const uint8_t *data) {
@@ -715,7 +724,7 @@ void nt_resource_step(void) {
                 }
 
                 uint8_t atype = meta->asset_type;
-                if (atype == NT_ASSET_FONT) {
+                if (s_asset_headers[atype].input) {
                     continue;
                 }
                 /* Check time budget (0 = unlimited).
@@ -944,7 +953,7 @@ static nt_result_t pack_parse(uint16_t pack_idx, const uint8_t *blob, uint32_t b
         NT_ASSERT(entry->resource_id != 0 && entry->owner_entry <= i && "invalid asset identity or owner");
         const NtAssetEntry *owner = &entries[entry->owner_entry];
         NT_ASSERT(owner->owner_entry == entry->owner_entry && owner->asset_type == entry->asset_type && owner->offset == entry->offset && owner->size == entry->size && "invalid alias owner");
-        NT_ASSERT(entry->asset_type == NT_ASSET_FONT || s_resource.types[entry->asset_type].desc.activate != NULL);
+        NT_ASSERT((s_asset_headers[entry->asset_type].input || s_resource.types[entry->asset_type].desc.activate != NULL) && "no activator registered for a pack entry type");
         uint16_t idx = s_resource.free_assets[old_top - 1U - i];
         if (idx >= s_resource.asset_hwm) {
             s_resource.asset_hwm = (uint32_t)idx + 1;
@@ -997,8 +1006,7 @@ nt_result_t nt_resource_parse_pack(nt_hash32_t pack_id, const uint8_t *blob, uin
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 nt_resource_t nt_resource_request(nt_hash64_t resource_id, uint8_t asset_type) {
-    NT_ASSERT(asset_type < NT_RESOURCE_MAX_ASSET_TYPES);
-    NT_ASSERT(asset_type != NT_ASSET_FONT && "FONT entries fill direct font objects");
+    NT_ASSERT(!asset_type_is_input(asset_type) && "FONT and ATLAS_PAGE entries are read by other objects, not requested");
     if (!s_resource.initialized) {
         return NT_RESOURCE_INVALID;
     }
@@ -1033,6 +1041,41 @@ const uint8_t *nt_resource_entry_bytes(nt_hash32_t pack_id, nt_hash64_t entry_id
         }
     }
     return NULL;
+}
+
+/* The resident pack whose blob holds p. Integer compares: relational pointer compares across unrelated
+ * buffers are undefined in C. Two packs parsed from one caller buffer hold equal bytes, so the first
+ * match is as good as any. */
+static uint16_t pack_holding(const uint8_t *p) {
+    const uintptr_t at = (uintptr_t)p;
+    for (uint16_t pi = 0; pi < NT_RESOURCE_MAX_PACKS; pi++) {
+        const NtPackMeta *pack = &s_resource.packs[pi];
+        const uintptr_t base = (uintptr_t)pack->blob;
+        if (pack->mounted && pack->blob != NULL && at >= base && at - base < pack->blob_size) {
+            return pi;
+        }
+    }
+    NT_ASSERT(0 && "sibling_bytes: bytes outside every resident pack");
+    return 0; /* unreachable, satisfies compiler */
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+const uint8_t *nt_resource_sibling_bytes(const uint8_t *entry_data, nt_hash64_t entry_id, uint8_t asset_type, uint32_t *out_size) {
+    NT_ASSERT(entry_data != NULL && out_size != NULL && entry_id.value != 0);
+    NT_ASSERT(asset_type >= NT_ASSET_MESH && asset_type <= NT_ASSET_LAST && s_asset_headers[asset_type].magic != 0 && "sibling type has no common header");
+    const uint16_t pi = pack_holding(entry_data);
+    for (uint32_t i = 0; i < s_resource.asset_hwm; i++) {
+        const NtAssetMeta *meta = &s_resource.assets[i];
+        if (meta->resource_id == entry_id.value && meta->pack_index == pi) {
+            NT_ASSERT(meta->asset_type == asset_type && "sibling entry has another type -- rebuild packs");
+            const uint8_t *data = s_resource.packs[pi].blob + meta->offset;
+            asset_header_check(meta, data);
+            *out_size = meta->size;
+            return data;
+        }
+    }
+    NT_ASSERT(0 && "sibling entry missing from the pack -- rebuild packs");
+    return NULL; /* unreachable, satisfies compiler */
 }
 
 nt_resource_t nt_resource_find(nt_hash64_t resource_id) {
@@ -1102,13 +1145,12 @@ nt_result_t nt_resource_create_pack(nt_hash32_t pack_id, int16_t priority) { ret
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 nt_result_t nt_resource_register(nt_hash32_t pack_id, nt_hash64_t resource_id, uint8_t asset_type, uint32_t runtime_handle) {
-    NT_ASSERT(asset_type != NT_ASSET_FONT && "FONT entries fill direct font objects");
+    NT_ASSERT(!asset_type_is_input(asset_type) && "FONT and ATLAS_PAGE entries are read by other objects, not registered");
     if (!s_resource.initialized) {
         return NT_ERR_INVALID_ARG;
     }
 
     NT_ASSERT(resource_id.value != 0);
-    NT_ASSERT(asset_type < NT_RESOURCE_MAX_ASSET_TYPES);
 
     int16_t pack_idx = find_pack(pack_id.value);
     if (pack_idx < 0) {
@@ -1340,9 +1382,8 @@ void nt_resource_pack_progress(nt_hash32_t pack_id, uint32_t *received, uint32_t
 void nt_resource_register_type(uint8_t asset_type, const nt_resource_type_desc_t *desc) {
     NT_ASSERT(s_resource.initialized);
     NT_ASSERT(s_resource.next_mount_seq == 1);
-    NT_ASSERT(asset_type < NT_RESOURCE_MAX_ASSET_TYPES);
     NT_ASSERT(desc != NULL);
-    NT_ASSERT(asset_type != NT_ASSET_FONT && "FONT entries fill direct font objects");
+    NT_ASSERT(!asset_type_is_input(asset_type) && "FONT and ATLAS_PAGE entries have no activator");
     NT_ASSERT((desc->behavior_flags & ~NT_RESOURCE_BEHAVIOR_AUX_BACKED) == 0);
     NT_ASSERT(desc->on_resolve == NULL || desc->on_cleanup != NULL);
     NT_ASSERT((desc->behavior_flags & NT_RESOURCE_BEHAVIOR_AUX_BACKED) == 0 || (desc->on_resolve != NULL && desc->on_cleanup != NULL));
@@ -1482,6 +1523,9 @@ void nt_resource_dump_pack(nt_hash32_t pack_id) {
             break;
         case NT_ASSET_CLIP:
             tname = "clip";
+            break;
+        case NT_ASSET_ATLAS_PAGE:
+            tname = "page";
             break;
         default:
             break;

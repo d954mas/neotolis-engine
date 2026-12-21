@@ -27,6 +27,7 @@ static inline void nt_test_write_asset_header(uint8_t *payload, uint8_t asset_ty
         version = NT_MESH_VERSION;
         break;
     case NT_ASSET_TEXTURE:
+    case NT_ASSET_ATLAS_PAGE:
         magic = NT_TEXTURE_MAGIC;
         version = NT_TEXTURE_VERSION;
         break;

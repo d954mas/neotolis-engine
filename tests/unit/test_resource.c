@@ -3091,6 +3091,64 @@ static void test_font_entry_bytes_are_pure_and_stay_evicted_on_restore_gpu(void)
     TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0));
 }
 
+/* Entry 0 is a BLOB, entry 1 an ATLAS_PAGE: an activated entry and an input entry of one pack. */
+static uint8_t *build_blob_and_page_pack(uint32_t *out_size) {
+    uint8_t *blob = build_test_pack(2, out_size);
+    NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
+    entries[0].asset_type = NT_ASSET_BLOB;
+    entries[1].asset_type = NT_ASSET_ATLAS_PAGE;
+    nt_test_seal_pack(blob, *out_size);
+    return blob;
+}
+
+static void test_sibling_bytes_reads_another_entry_of_the_same_pack(void) {
+    const nt_hash32_t pack = {561};
+    uint32_t size = 0;
+    uint8_t *blob = build_blob_and_page_pack(&size);
+    const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
+    const nt_hash64_t page = {entries[1].resource_id};
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, size));
+
+    uint32_t page_size = 0;
+    /* Any byte of the pack identifies it, the activated entry's first byte included. */
+    TEST_ASSERT_EQUAL_PTR(blob + entries[1].offset, nt_resource_sibling_bytes(blob + entries[0].offset, page, NT_ASSET_ATLAS_PAGE, &page_size));
+    TEST_ASSERT_EQUAL_UINT32(entries[1].size, page_size);
+
+    EXPECT_ASSERT((void)nt_resource_sibling_bytes(blob + entries[0].offset, page, NT_ASSET_TEXTURE, &page_size));
+    EXPECT_ASSERT((void)nt_resource_sibling_bytes(blob + entries[0].offset, nt_hash64_str("not_in_pack"), NT_ASSET_ATLAS_PAGE, &page_size));
+    const uint8_t outside[8] = {0};
+    EXPECT_ASSERT((void)nt_resource_sibling_bytes(outside, page, NT_ASSET_ATLAS_PAGE, &page_size));
+    nt_resource_unmount(pack);
+    free(blob);
+}
+
+static void test_atlas_page_entry_is_never_activated_requested_or_registered(void) {
+    const nt_hash32_t pack = {562};
+    uint32_t size = 0;
+    uint8_t *blob = build_blob_and_page_pack(&size);
+    const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
+    const nt_hash64_t page = {entries[1].resource_id};
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
+    /* No ATLAS_PAGE activator is registered, and parsing does not ask for one. */
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, size));
+    nt_resource_step();
+
+    nt_resource_asset_info_t info;
+    for (uint16_t i = 0; i < nt_resource_asset_count(); i++) {
+        TEST_ASSERT_TRUE(nt_resource_asset_info(i, &info));
+        const uint8_t expected = info.type == NT_ASSET_ATLAS_PAGE ? NT_ASSET_STATE_REGISTERED : NT_ASSET_STATE_READY;
+        TEST_ASSERT_EQUAL_UINT8(expected, info.state);
+    }
+    EXPECT_ASSERT((void)nt_resource_request(page, NT_ASSET_ATLAS_PAGE));
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_find(page).id);
+    const nt_hash32_t virtual_pack = {563};
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(virtual_pack, 0));
+    EXPECT_ASSERT((void)nt_resource_register(virtual_pack, page, NT_ASSET_ATLAS_PAGE, 1));
+    nt_resource_unmount(pack);
+    free(blob);
+}
+
 static void test_request_invalid_type_asserts_before_slot_creation(void) {
     const nt_hash64_t name = nt_hash64_str("invalid_type");
     EXPECT_ASSERT((void)nt_resource_request(name, NT_RESOURCE_MAX_ASSET_TYPES));
@@ -3291,6 +3349,8 @@ static void test_placeholder_disabled_before_revoke_and_unrelated_same_handle_sl
 
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_sibling_bytes_reads_another_entry_of_the_same_pack);
+    RUN_TEST(test_atlas_page_entry_is_never_activated_requested_or_registered);
     RUN_TEST(test_request_invalid_type_asserts_before_slot_creation);
     RUN_TEST(test_unmount_clears_winner_immediately_and_keeps_loser_slot);
     RUN_TEST(test_unregister_virtual_clears_slot_immediately_before_step);
