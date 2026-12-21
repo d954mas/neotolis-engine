@@ -958,12 +958,22 @@ same fatal error; `NT_UI_CHECKS` adds an earlier named assert over the first
 
 ## Atlas region identity
 
-`nt_atlas_region_ref_t { uint64_t name_hash; nt_resource_t atlas;
+`nt_atlas_region_ref_t { uint64_t name_hash; nt_resource_t atlas; nt_atlas_t object;
 uint32_t region; }` is the canonical "sprite-in-atlas" handle (atlas.id==0
-is the unset handle; consumers assign their own meaning). The widget APIs
-that take atlas art — `nt_ui_image`, `nt_ui_panel_begin`, and the
+is the unset handle; consumers assign their own meaning). Its identity is the atlas
+resource and the region name; object and region cache the last resolve. The widget APIs
+that take atlas art — `nt_ui_image`, `nt_ui_panel_begin`, `nt_ui_rich_image`, and the
 button/checkbox style structs — take this single ref rather than separate
-`(atlas, region_index)` arguments.
+`(atlas, region_index)` arguments, and resolve it by name with `nt_atlas_ref_resolve`
+when they emit, so a replacement or restored atlas is followed. An unresolved ref (atlas
+not published, name absent) emits nothing: layout that measures it collapses until the
+atlas returns.
+
+`nt_ui_set_atlas_white_region(ctx, atlas, white_name_hash)` names the context's 1×1, PPU 1
+white region the same way. The walk draws nothing until the atlas publishes an object with
+that name. Rich text's `default_atlas` is a resource too, and `<img=name/>` resolves by name
+against it. A payload carries the resolved object and region of its own frame; a payload
+naming a destroyed object is a missed resource sync and asserts.
 
 ## Device rect
 

@@ -62,9 +62,8 @@ Asset activation (eager with a time budget):
 
 Resolve/publication:
   → dirty slots run a resolve pass after activation / mount / unmount / priority change / restore_gpu
-  → simple asset types publish immediately once the target winner is READY
-  → aux-backed asset types run on_resolve to build per-slot user_data before publication
-  → if the highest-priority target winner needs aux data but its blob is missing, the slot keeps the best usable fallback published or reports LOADING and schedules a reload
+  → each slot publishes its highest-priority READY asset
+  → on_post_resolve fires once per new publication
 ```
 
 `nt_resource_load_url` takes a URL, `nt_resource_load_file` a filesystem path,

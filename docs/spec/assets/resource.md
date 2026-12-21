@@ -59,18 +59,15 @@ the caller's new bytes, the font's old copy and the merged copy.
 
 - `resource_id`: 64-bit xxHash of asset path (`nt_hash64_t`) — stable resource identity
 - `NtAssetMeta`: per-asset metadata entry (one per asset per pack)
-- `NtResourceSlot`: per unique resource requested by game code — holds resolved handle and optional user_data
+- `NtResourceSlot`: per unique resource requested by game code — holds the published handle
 - `nt_resource_t`: stable 32-bit slot index — what game code holds and passes around
 
 Two-level system:
 - **Assets** (MAX_ASSETS): metadata from all packs. Same resource_id can appear in multiple packs.
-- **Slots** (MAX_SLOTS): unique resources requested by game. One slot per resource_id, holds the published handle plus any per-slot auxiliary state.
+- **Slots** (MAX_SLOTS): unique resources requested by game. One slot per resource_id, holds the published handle.
 
-Each slot tracks two winner notions:
-- **target winner**: highest-priority READY asset for this resource_id
-- **published winner**: highest-priority asset that is usable right now
-
-For simple runtime-handle asset types (texture, mesh, blob), target and published winners usually match. Asset types that derive persistent auxiliary state from pack bytes (atlas) may defer publication until `user_data` has been synchronized to the target winner.
+A slot publishes the highest-priority READY asset for its resource_id; among equal priorities the
+latest mount wins.
 
 ## ResourceId
 
@@ -113,15 +110,15 @@ Typed wrappers (MeshHandle, TextureHandle) live outside nt_resource — game cod
 Direct `nt_resource_parse_pack` borrows the caller's bytes without copying; the
 registry retains that pointer until unmount/shutdown regardless of an eviction request. The caller keeps those bytes valid and unchanged for that lifetime. They start at a 4-byte aligned address: activation reads assets in place.
 
-Eviction clears only the pack blob bytes. Already-activated assets keep `state == READY` and their `runtime_handle`. Whether a slot can stay published after eviction depends on asset type:
-- simple assets stay usable from the runtime handle alone
-- aux-backed assets stay published only if their existing `user_data` already belongs to the published winner
+Eviction clears only the pack blob bytes. Already-activated assets keep `state == READY` and their
+`runtime_handle`, and a published slot stays usable: every activator copies, decodes or uploads what
+it keeps.
 
 Eviction runs at the end of `nt_resource_step`, after activation and all resolve/
 post-resolve passes. The activation cursor keeps bytes resident through budget
 carryover. One eviction-intent bit also releases future rereads at that boundary.
-READY/FAILED owners do not retain bytes. Every file type except FONT requires a
-registered activator; FONT entries are raw inputs skipped by activation.
+READY/FAILED owners do not retain bytes. Every file type except FONT and ATLAS_PAGE requires a
+registered activator; those entries are raw inputs skipped by activation.
 Explicit unmount removes a pack even while activation is pending.
 
 ## Registry state split
@@ -136,30 +133,19 @@ mirror them here). The contract is the SPLIT, not the fields:
   authoritative activation state and runtime handle; aliases read through it.
   Payload headers retain their own format versions.
 - **`NtResourceSlot`** — one persistent record per unique resource_id the game
-  asked for. Holds what the game currently sees (`runtime_handle`, `state`), the published winner's identity
-  (`resolve_asset_idx`), and the `user_data` built by `on_resolve` with its
-  source identity (`user_data_asset_idx`). Change detection compares these
-  published fields before replacing them with the next winner.
+  asked for. Holds what the game currently sees (`runtime_handle`, `state`) and the published
+  winner's identity (`resolve_asset_idx`). Change detection compares these published fields before
+  replacing them with the next winner.
 - **`NtResolveTemp`** — per-slot scratch valid only inside one resolve pass, in
   a preallocated module array separate from the published slot state. The array
   is cleared before each pass; resolve runs only when `needs_resolve` is set.
-  It carries the TARGET winner (best READY asset even
-  if its blob is evicted) alongside the publishable CANDIDATE, plus the
-  post-resolve callback flag the pass consumes.
+  It carries the winning candidate and the post-resolve callback flag the pass consumes.
 
-The resolve pass computes both the target winner and the published winner for each slot:
-- the target winner is purely priority/sequence-based over READY assets
-- the published winner is the best asset that is usable now
-
-For aux-backed asset types, "usable now" means one of two things:
-- `user_data` was already built from this exact asset (`user_data_asset_idx == asset_idx`)
-- or the winner's blob is currently resident, so `on_resolve` can rebuild `user_data` immediately
-
-If a higher-priority target winner is not yet publishable, the slot keeps the best lower-priority usable fallback published. If no usable fallback exists, the slot reports `LOADING` until publication can complete. `nt_resource_get_state()` and `nt_resource_is_ready()` always report the published state, not the raw target winner state.
+`nt_resource_get_state()` and `nt_resource_is_ready()` report the published state.
 
 ### Resource callback contract
 
-Activate/deactivate, resolve/cleanup and post-resolve callbacks must not change
+Activate/deactivate and post-resolve callbacks must not change
 resource lifecycle or registrations: init/shutdown/step, mount/unmount/load/parse,
 register/unregister, restore_gpu, or type registration. A change
 to activation eligibility could rewind a cursor that the active traversal then
@@ -174,8 +160,7 @@ engine modules follow those modules' own contracts.
 
 `nt_resource_register_type(type, desc)` copies one complete `nt_resource_type_desc_t`
 into the registry's type table. The descriptor pointer is borrowed only for the
-call. Its fields are `activate`, `deactivate`, `on_resolve`, `on_cleanup`,
-`on_post_resolve` and `behavior_flags`.
+call. Its fields are `activate`, `deactivate` and `on_post_resolve`.
 
 Register each type once after resource init and before the first successful
 file or virtual mount. That first mount closes type registration until resource
@@ -194,81 +179,47 @@ that needs a rebuild. An activator asserts only the structure its views address
 a lower-priority pack still published, only for device or build limits such as a
 texture above the GPU's maximum size or a lost context.
 
-Every file asset type except FONT requires a configured activator, including
+Every file asset type except FONT and ATLAS_PAGE requires a configured activator, including
 BLOB. Missing one asserts during parse.
-FONT has no resource object: its common header is checked by `nt_font_fill`.
+FONT has no resource object: its common header is checked by `nt_font_fill`. ATLAS_PAGE has none
+either: its atlas's activator reads it through `nt_resource_sibling_bytes`.
 An unknown manifest type asserts: the manifest is builder output.
 
 Registration requires an initialized registry, a valid type-table index, a non-NULL
-descriptor and known flag bits. `on_resolve` requires `on_cleanup`; AUX_BACKED
-requires both. Validation precedes registration, so an invalid description leaves
-the type available for a valid first registration. Callbacks and flags stay
-together for the registry lifetime.
+descriptor and a type with activation (FONT and ATLAS_PAGE assert). Validation precedes
+registration, so an invalid description leaves the type available for a valid first registration.
+Callbacks stay for the registry lifetime.
 
-### Resolve callbacks (on_resolve / on_cleanup / on_post_resolve)
-
-Per-type callbacks manage auxiliary data across pack stacking. Types register
-them with their activator and behavior flags in the same description; unused
-callbacks are NULL.
+### Post-resolve callback
 
 ```c
-typedef void (*nt_resolve_fn)(const uint8_t *data, uint32_t size, uint32_t runtime_handle, void **user_data);
-typedef void (*nt_cleanup_fn)(void *user_data);
-typedef void (*nt_post_resolve_fn)(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle, void *user_data);
-
-nt_resource_register_type(asset_type, &(nt_resource_type_desc_t){
-    .activate = activate,
-    .deactivate = deactivate,
-    .on_resolve = on_resolve,
-    .on_cleanup = on_cleanup,
-    .on_post_resolve = on_post_resolve,
-    .behavior_flags = flags,
-});
-const void *nt_resource_peek_user_data(handle);
+typedef void (*nt_post_resolve_fn)(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle);
 ```
 
-Behavior flags:
-- `NT_RESOURCE_BEHAVIOR_AUX_BACKED`: published winner is deferred until `user_data` is synchronized to the winning asset. If the target winner requires aux data but its file-pack blob is currently missing, `resource_step()` schedules that pack for immediate re-download.
+`on_post_resolve` fires once per new publication of a slot: when its published asset identity or
+`runtime_handle` changes (a new winner, re-activation after unmount/remount or
+`nt_resource_restore_gpu`). It runs after the resolve iteration finishes and may call `request` /
+`find` / `get` style accessors under the callback contract above. `data` borrows the winner's pack
+bytes, NULL for a virtual winner or an evicted blob; it is valid only during the call and is never
+freed or mutated. Placeholder substitution does not fire it: placeholders are visual fallbacks, not
+real winners.
 
-**on_resolve** fires during publication for the published winner when:
-- published asset identity changes
-- published `runtime_handle` changes (re-activation after unmount/remount or `nt_resource_restore_gpu`)
-- or an aux-backed asset is being published but its `user_data` has not yet been synchronized to that asset
-
-`on_resolve` only runs when the published winner is usable now. For aux-backed assets this means the callback either already owns matching `user_data`, or the winner's blob is resident and can be parsed immediately. For simple runtime-handle asset types, `data` may still be NULL (virtual pack or evicted blob) because publication can proceed from the runtime handle alone.
-
-Non-NULL `data` borrows the winner's pack bytes; callbacks must not mutate or free
-them. The view is valid only during the call and must be copied if needed later.
-The next `on_resolve` receives existing owned `user_data` without calling
-`on_cleanup` first, so the callback updates or replaces it.
-
-**on_cleanup** fires for non-NULL `user_data` when a resolve finds no publishable
-real winner and during shutdown for remaining data. Owned auxiliary data survives
-unmount until the next resolve or shutdown.
-
-**on_post_resolve** fires after the resolve iteration finishes. It may call `request` / `find` / `get` style resource accessors under the callback contract above. Typical use: materialize dependent resource slots from ids that were copied in `on_resolve`.
-
-Publication change detection uses three pieces of state: published asset identity (`resolve_asset_idx`), published `runtime_handle`, and aux synchronization (`user_data_asset_idx`). Placeholder substitution does not trigger `on_resolve` — placeholders are visual fallbacks, not real winners.
-
-`resource_step()` may run more than one resolve pass in the same frame when `on_post_resolve` work creates new slots that need resolution. The pass count is bounded.
+`resource_step()` may run more than one resolve pass in the same frame when `on_post_resolve` work
+creates new slots that need resolution. The pass count is bounded.
 
 ### Owned asset data
 
-A plain activator (`activate`/`deactivate`, no resolve callbacks) turns the payload
-into a self-contained runtime object and never reads the pack blob again. MESH
+An activator turns the payload into a self-contained runtime object and never reads the pack blob
+again. MESH
 owns GPU buffers; the skeletal types (`NSKL`, `NSKN`, `NANM`,
 `nt_skeletal_assets` in `engine/skeletal`) own one CPU allocation per canonical asset (NANM: the
 decoded clip, not the payload).
-BLOB owns its payload bytes.
+BLOB owns its payload bytes. ATLAS owns one allocation for its regions and geometry plus its page
+textures.
 Aliases share their canonical owner's object.
 
-An auxiliary consumer (`NT_RESOURCE_BEHAVIOR_AUX_BACKED`, such as atlas) copies
-its required bytes into owned `user_data` during `on_resolve`. Once built, that
-snapshot remains usable after pack-byte eviction. A different target winner
-needs resident source bytes until its own snapshot has been prepared.
-
 `nt_resource_evict` requests byte release at the end of step, after activation
-and all AUX resolve/post-resolve passes complete. Requested resources do not retain their source blob. Caller-owned
+and all resolve/post-resolve passes complete. Requested resources do not retain their source blob. Caller-owned
 bytes passed to `nt_resource_parse_pack` remain borrowed until unmount or
 shutdown and are never evicted by the registry.
 
@@ -281,10 +232,7 @@ published winner was released or retired immediately clears
 and bumping `publication_epoch` so `nt_resource_is_ready()` immediately returns
 false before the next `nt_resource_step()`), and any non-ready texture slots
 holding a revoked placeholder texture's substituted `runtime_handle` are also
-cleared to `0`. Unmount releases its asset records and pack data; owned per-slot
-auxiliary data is updated or cleaned up by the next resolve (which also bumps
-`publication_epoch` when cleanup removes stale `user_data`), or cleaned up
-during shutdown.
+cleared to `0`. Unmount releases its asset records and pack data.
 
 `nt_blob` owns a fixed-capacity generational pool independent of the registry.
 The game calls `nt_blob_init(max_blobs)` and registers `nt_blob_activate` /
@@ -363,17 +311,17 @@ reports false. Material handles remain unchanged; ECS components, the UI context
 and game-side structures need no re-binding.
 
 `nt_resource_restore_gpu` retires every canonical file-pack entry of a GPU type,
-FAILED included. The engine fixes the GPU types per asset type: MESH, TEXTURE and
-SHADER_CODE, whose registrations need a `deactivate` (a restore that retires a READY
+FAILED included. The engine fixes the GPU types per asset type: MESH, TEXTURE,
+SHADER_CODE and ATLAS, whose registrations need a `deactivate` (a restore that retires a READY
 object without one asserts). For each entry: a READY object is deactivated (destroying a dead gfx handle skips
 the backend), the entry returns to activation, and its published slots clear at
 once. Activation is eager, so every such entry of an open pack is rebuilt, under
-the normal activation budget. A font retains its own compact payload and has no
-resource object; BLOB, skeletal and ATLAS objects are CPU-only. None of them is
+the normal activation budget. ATLAS is a GPU type too: it owns its page textures, so a restore
+destroys the object and activation builds a new one, with a new handle. A font retains its own
+compact payload and has no resource object; BLOB and skeletal objects are CPU-only. None of them is
 retired or rebuilt. `nt_font_step` rebuilds glyph
 textures locally; call it after `nt_gfx_begin_frame` and before any render pass.
-No refill or source reread is needed. An atlas keeps its parsed regions and needs
-its page textures resolved again.
+No refill or source reread is needed.
 
 A restore schedules a reread only for evicted packs that hold GPU entries.
 A reread must match the retained size and checksum, or it asserts; the checksum
@@ -438,8 +386,7 @@ registry identity, while the game retains ownership of their runtime objects.
 The builder writes canonical ownership into the manifest. Compatible names with
 identical encoded bytes may share one runtime object within one pack. Either name
 works without requesting the other: activation is eager for canonical owners.
-Aliases retain their own resource ID, priority selection and per-slot
-auxiliary data. A failed owner makes its aliases unavailable until explicit
+Aliases retain their own resource ID and priority selection. A failed owner makes its aliases unavailable until explicit
 recovery; aliases never attempt activation independently. Ownership never crosses
 packs, so a usable lower-priority pack can still supply the existing fallback.
 Unmount and `nt_resource_restore_gpu` deactivate each owned object once.
@@ -449,11 +396,10 @@ pop/push once; the asset high-water mark still bounds registry scans. The existi
 virtual-name lookup remains a scan. Parsing reserves a suffix of the stack and
 uses it to translate manifest ordinals without allocating a separate map.
 
-Before releasing an index, invalidate matching published-winner and auxiliary
-source indices in its requested slot, and clear the slot's published
+Before releasing an index, invalidate a matching published-winner index in its
+requested slot, and clear the slot's published
 handle/state immediately (bumping `publication_epoch`) so no caller can read a
-deactivated runtime handle before the next step. Copy-out `user_data` survives
-until normal resolve cleanup/rebuild. A released BLOB handle is stale; consumers
+deactivated runtime handle before the next step. A released BLOB handle is stale; consumers
 reacquire the runtime object after the next resource step.
 
 ## Asset types
@@ -469,6 +415,7 @@ typedef enum {
         NT_ASSET_SKELETON = 7,     /* skeleton rig (NSKL) */
         NT_ASSET_SKIN_BINDING = 8, /* skin binding: palette remap + inverse binds (NSKN) */
         NT_ASSET_CLIP = 9,         /* animation clip (NANM) */
+        NT_ASSET_ATLAS_PAGE = 10,  /* atlas page: texture payload read by its atlas, no activator */
     } nt_asset_type_t;
 ```
 
@@ -616,14 +563,14 @@ Limits of the padding:
 
 ### NT_ASSET_ATLAS binary format
 
-Builder produces atlas assets from a set of sprite PNGs (or raw RGBA buffers). One atlas yields **two kinds of pack entries**: a single `NT_ASSET_ATLAS` blob with region metadata, plus N `NT_ASSET_TEXTURE` page entries (named `<atlas>/tex0`, `<atlas>/tex1`, …). Runtime keeps a 1:N relationship — one metadata blob references N textures.
+Builder produces atlas assets from a set of sprite PNGs (or raw RGBA buffers). One atlas yields **two kinds of pack entries** in the same pack: a single `NT_ASSET_ATLAS` blob with region metadata, plus N `NT_ASSET_ATLAS_PAGE` entries (named `<atlas>/tex0`, `<atlas>/tex1`, …) in the texture payload format. Pages are inputs of their atlas: they have no activator, no resource slot and no generated asset constant, and the common header check covers them like a texture.
 
-Binary layout (`shared/include/nt_atlas_format.h`, packed, **v8**):
+Binary layout (`shared/include/nt_atlas_format.h`, packed, **v9**):
 
 ```
 NtAtlasHeader (32 bytes)
   magic:               u32  (0x534C5441 "ATLS")
-  version:             u16  (8)
+  version:             u16  (9)
   region_count:        u16  (one entry per source sprite)
   page_count:          u16  (number of texture pages)
   _pad:                u16
@@ -633,9 +580,9 @@ NtAtlasHeader (32 bytes)
   total_index_count:   u32
   inverse_pixels_per_unit: f32 (positive finite atlas scale)
 
-texture_resource_ids[page_count]: u64
-  Each entry is nt_hash64_str("<atlas_name>/tex<N>") matching the
-  page texture's resource_id in the same pack.
+page_ids[page_count]: u64
+  Each entry is nt_hash64_str("<atlas_name>/tex<N>"), the resource_id of an
+  NT_ASSET_ATLAS_PAGE entry in the same pack.
 
 NtAtlasRegion[region_count] (48 bytes each, v6+)
   name_hash:      u64   (xxh64 of region name)
@@ -694,29 +641,22 @@ uint16[total_index_count] (at index_offset)
   Runtime adds the region's staging-buffer base to each local index.
 ```
 
-Runtime keeps an owned atlas snapshot in slot `user_data`, not a raw mmap view. On first publication the atlas module validates the blob, copies region metadata, positions, UVs, indices, intrinsic scale, and page resource ids into owned buffers, then builds an open-addressing hash table for O(1) region lookup. Resolve carves the blob and asserts its layout before the slot publishes (the core has already checked the header): the page cap, tightly packed sections inside the blob, per-region vertex/index spans, a region name hash other than the tombstone, and a declared page for every region. It runs on blob changes, never per frame. UVs are pre-normalized and triangles are pre-built by the builder using validated Clipper2 CDT; incomplete triangulation fails closed and the candidate is not published.
+The atlas activator builds one immutable `nt_atlas_t` object from a fixed pool whose capacity the game passes to `nt_atlas_init(max_atlases)`; the capacity counts every canonical atlas entry of the open packs, both SD and HD while both are open. Activation runs in this order, so every pack-structure assert fires before any state exists:
+
+1. Carve the blob and assert its layout (the core has already checked the header): the page cap, tightly packed sections inside the blob, per-region vertex/index spans, a declared page for every region and geometry in every region.
+2. Read every page's bytes from its own pack through `nt_resource_sibling_bytes`; a page absent from the pack asserts.
+3. Take a pool id and create each page texture with `nt_gfx_activate_texture`. A page the device rejects (above the maximum texture size, a lost context) destroys the pages already made and returns 0: the atlas becomes FAILED and a lower-priority pack stays published.
+4. Copy regions, the open-addressing name table, positions, UVs and indices into one allocation. A repeated region name asserts.
+
+UVs are pre-normalized and triangles are pre-built by the builder using validated Clipper2 CDT. Activation runs once per entry, never per frame; it is a construction boundary, so its allocation is not a hot-path one.
 
 The builder asserts that PPU, its reciprocal, baked positions, and source dimensions in game units are finite and representable. Runtime trusts the prebuilt coordinates without a per-vertex float scan. The intrinsic atlas scale is immutable. The renderer still applies origin, flip, and the game's transform. Slice9 converts border pixels to game units using `inverse_pixels_per_unit * slice9_scale`. If opposite borders exceed the target dimension, their destination widths shrink proportionally.
 
-All geometry and scale are ready before publication. Geometry getters return borrowed slices owned by the atlas snapshot, valid until its replacement or cleanup. The runtime keeps no raw local XY and performs no geometry bake. First publication assigns region indices in blob order and inserts the names directly, without merge lookups or removal scans.
+All geometry, scale and pages are ready before publication: an atlas without its pages does not exist. Accessors (`nt_atlas_region`, `nt_atlas_region_view`, `nt_atlas_find_region`, `nt_atlas_page_texture`, …) take the object handle and assert it is live; their views borrow the object until it is destroyed. `nt_atlas_page_texture(atlas, page)` returns a page as an ordinary texture owned by the atlas, for drawing or inspection; the game never destroys it.
 
-Subsequent publications merge by `name_hash` to preserve stable region indices across pack stacking:
-- positions, UVs, and indices occupy one owned contiguous allocation and are copied together; their slices are updated on every publication, including capacity reuse; common regions update metadata in place
-- new regions append to the end
-- removed regions are marked dead in place (`vertex_count = index_count = 0`) but KEEP their `name_hash` and stay in the hash table, so a later merge that re-adds the name revives the SAME index — a resolved region index is therefore stable for the atlas lifetime
-- old records are marked, then each incoming name is looked up once and updated in place or appended; records still marked are cleared and WARNed, including names absent from previous winners
-- the hash table keeps live and dead names; appended names are inserted without rebuilding unless its capacity must grow
+A replacement atlas (another pack publishing the same name), an unmount or a context restore destroys or supersedes the object, and the next one gets a new handle and its own region indices. There is no merge, no tombstone and no stable index across objects: geometry and pages switch together, so new UVs never meet old pages. Region indices and views are valid for one object only; persistent state holds region references.
 
-Snapshot allocation and capacity growth still use heap during resolve; replacement within existing capacities reuses all buffers. Geometry uses one byte capacity; growth discards the old allocation because its complete contents are replaced. Empty geometry retains a minimal allocation so the documented non-NULL slices remain valid. This remains a known deviation from the strict hot-path memory policy.
-
-`nt_atlas_resolve_ref` warns through `nt_log_warn_unique` when a ready atlas has
-never contained the requested name. Pending atlases produce no warning; removed
-regions retain a valid index. The warning follows the configured log level in
-every assert mode, including TRAP, and leaves the unresolved reference invalid.
-
-Page texture resource ids are copied during `on_resolve`. The actual `nt_resource_t` page handles are materialized in `on_post_resolve` and cached in the atlas snapshot, so `nt_atlas_get_page_resource()` remains O(1).
-
-Atlas registers `NT_RESOURCE_BEHAVIOR_AUX_BACKED`. A higher-priority atlas whose blob is currently missing becomes the target winner, but it is not published until its metadata snapshot has been rebuilt. If a lower-priority usable atlas is already published, it stays active until the target blob is reloaded and resolved.
+A region reference `nt_atlas_region_ref_t {name_hash, atlas, object, region}` (24 bytes) names a region by atlas resource and name hash. `nt_atlas_ref_resolve(&ref)` returns the atlas object the region lives in, or 0 when the resource has no published object or the name is absent: read nothing and draw nothing then. It finds the name again only when the resource publishes another object, so a stable frame costs one call and one handle compare. A name absent from a published object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
 
 ## Placeholder policy
 

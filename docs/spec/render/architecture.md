@@ -454,9 +454,8 @@ Texture and sampler travel together in one `nt_gfx_texture_binding_t`; a materia
 without an override selects the texture's asset default. At every material
 transition the renderer resolves the material's declared `nt_resource_t` texture
 handles, and every sprite emit and run submits the complete semantic set; a
-skinned mesh draw adds its draw texture to it (see Mesh draws). The sprite batch key packs the material pool slot and the currently published GPU
-texture pool slot, resolved from the stable page resource index; a run draws with
-its first item's page. Both bindings
+skinned mesh draw adds its draw texture to it (see Mesh draws). The sprite batch key packs the material pool slot and the page texture pool slot
+of the sprite's resolved atlas object; a run draws with its first item's page. Both bindings
 remain live and unchanged from list construction through draw completion; a new
 list resolves the current publication again. The
 gfx front-end maps names to the bound program's canonical units,

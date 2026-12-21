@@ -62,23 +62,23 @@ programs, not materials, so a component never needs re-binding.
 
 The sprite component is a SoA module — there is no monolithic `SpriteComponent`
 struct. Each sprite-bearing entity contributes one row across parallel dense
-arrays (atlas handle, region hash, cached resolved region data, cached atlas
-revision, effective origin, flag bits). The module owns those arrays directly and
+arrays (atlas handle, region hash, cached atlas object and resolved region data,
+effective origin, flag bits). The module owns those arrays directly and
 exposes them via per-entity accessors and a bulk view (see header
 `engine/sprite_comp/nt_sprite_comp.h` for the full API).
 
 ### Identity
 
 Sprite identity is the pair `(nt_resource_t atlas, uint64_t region_hash)`.
-That pair survives atlas republish, hot reload, and region renumbering.
+That pair survives atlas replacement, context restore and region renumbering.
 
 The runtime additionally caches:
 
-- **Resolved region index** — `uint16_t` index into the atlas region table.
-- **Resolved region data** — atlas geometry pointers and the actual page
-  resource used by the renderer. The batch-key helper resolves this stable
-  resource index to the currently published GPU texture in O(1).
-- **Atlas revision snapshot** — `uint32_t`, used to detect republish.
+- **Atlas object** — the `nt_atlas_t` the region was resolved in; a different
+  published object means the atlas was replaced or rebuilt.
+- **Resolved region index** — `uint16_t` index into that object's region table.
+- **Resolved region data** — geometry pointers and the page texture, borrowed
+  from the atlas object; the batch-key helper reads the page directly.
 - **Effective origin** — `float[2]`, either authored from the region or
   overridden by the game.
 - **Flag byte** — `FLIP_X`, `FLIP_Y`, `ORIGIN_OV`, `RESOLVED`.
@@ -95,22 +95,16 @@ Two ways to bind a sprite to a region, picked by what the game knows:
   The atlas may not be ready yet. Sync resolves the hash to a region index
   on the next `nt_sprite_comp_sync_resources()` once the atlas is published.
   Cost: one hash-table lookup per sprite per resolve.
-- **By index (fast path, requires ready atlas).** Game already knows the
-  numeric region index — typically because it cycled an animation frame,
-  or read it back from a previously resolved sprite. Skips the hash lookup
-  on bind and on stable frames (the atlas-revision gate inside sync resolves
-  to a no-op when nothing changed). After atlas republish, sync re-resolves
-  via hash to pick up a removed region going dead (`vertex_count==0`). The
-  atlas merge contract guarantees every region ever present keeps the same
-  index for the atlas lifetime — removed regions are marked dead in place but
-  keep their index and revive there if re-added — so the cached index never
-  moves; a dead region has zero geometry and no page resource.
+- **By index (requires a published atlas).** Game already knows the numeric
+  region index of the current atlas object — typically because it cycled an
+  animation frame. `set_region` resolves at once and keeps the region's name.
 
-Game code is free to read back the cached region index for animation logic
-(e.g. cycle to the next frame). It is stable across atlas republish. A removed
-region remains `RESOLVED` at its tombstoned index so it can revive in place;
-game-side render-item construction excludes it by checking
-`resolved.region->vertex_count != 0`.
+Either way the binding's identity is the atlas resource and the region name. A
+replacement or restored atlas is a new object with its own indices: sync finds
+the name again in it, and a name the new object lacks leaves the sprite
+unresolved, keeping its name so a later object can resolve it. A region index
+read back from a sprite is valid for the current object only; animation logic
+that cycles indices rereads them after each resource change.
 
 ### Origin override and flip
 
@@ -150,9 +144,13 @@ Resolution is explicit, not renderer-driven magic:
 - `resource_step()` publishes winners
 - game code calls `nt_sprite_comp_sync_resources()` (or equivalent system)
 - sync iterates dense sprite rows when the resource publication epoch
-  advanced or any sprite was bound by hash since the last call; per-row
-  early-out via cached atlas revision keeps stable frames cheap
-- sprite render-item build skips unresolved sprites and resolved tombstones
+  advanced or any sprite was bound since the last call; a per-row compare of
+  the cached atlas object keeps stable frames cheap
+- `nt_sprite_comp_view()`, `nt_sprite_renderer_draw_list()` and
+  `reset_origin` assert that a sync ran after the last resource step, unmount,
+  restore or bind: resolved views borrow the atlas object, which a resource
+  change may destroy
+- sprite render-item build skips unresolved sprites
 
 ### Bulk iteration
 

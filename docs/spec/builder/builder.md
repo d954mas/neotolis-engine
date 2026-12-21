@@ -657,7 +657,7 @@ nt_build_result_t atlas_result = nt_atlas_commit(atlas);
    - Sprites on different pages can share a block — the page comes from
      `NtAtlasRegion.page_index`, not from the vertex data.
 9. **cache_write/debug_png** — persist optional successful-build artifacts after all recoverable work has succeeded.
-10. **publish** — register the atlas blob, page textures, and region codegen in the pack. Capacity, allocation, and resource-ID failures assert and terminate the build; they are not recoverable rollback paths.
+10. **publish** — register the atlas blob, its `NT_ASSET_ATLAS_PAGE` entries, and region codegen in the pack. Capacity, allocation, and resource-ID failures assert and terminate the build; they are not recoverable rollback paths.
 
 Any content error collected during trim, geometry, or validation prevents packing and publication, but surviving sprites still pass through the non-mutating validation stages so the transaction reports related errors together. A failed transaction appends those errors to the pack and publishes nothing. Cache hits skip packing and compose, but still serialize and publish; changing PPU therefore bakes the new scale even on a placement-cache hit. Before a polygon candidate is accepted, its triangle union must continuously cover the full unit-square area of every retained pixel cell; centre-only coverage is not sufficient.
 
