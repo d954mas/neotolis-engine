@@ -1201,7 +1201,7 @@ static void wipe_backend_handles(void) {
         }
         memset(&s_gfx.render_target_metas[i], 0, sizeof(nt_gfx_render_target_meta_t));
     }
-    /* Mesh table: keep entries active. nt_resource_invalidate() will
+    /* Mesh table: keep entries active. nt_resource_restore_gpu() will
      * call deactivate_mesh() which returns slots to mesh pool.
      * destroying a husk buffer skips the backend. */
     /* Sampler cache: zero only the backend ids so material-stored sampler.id slot references

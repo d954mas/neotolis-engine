@@ -1066,7 +1066,7 @@ void test_asset_shorter_than_header_asserts(void) { expect_asset_header_assert(N
 void test_blob_magic_mismatch_asserts(void) { expect_asset_header_assert(NT_ASSET_BLOB, 0); }
 
 void test_equal_range_self_owners_keep_independent_runtime_objects(void) {
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
     uint32_t size = 0;
     uint8_t *blob = build_test_pack(2, &size);
     TEST_ASSERT_NOT_NULL(blob);
@@ -1089,7 +1089,7 @@ void test_equal_range_self_owners_keep_independent_runtime_objects(void) {
     TEST_ASSERT_EQUAL_UINT32(2, s_activate_call_count);
     TEST_ASSERT_EQUAL_UINT32(100, nt_resource_get(first));
     TEST_ASSERT_EQUAL_UINT32(101, nt_resource_get(second));
-    nt_resource_invalidate(NT_ASSET_MESH);
+    nt_resource_restore_gpu();
     TEST_ASSERT_EQUAL_UINT32(2, s_deactivate_call_count);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(4, s_activate_call_count);
@@ -1101,7 +1101,7 @@ void test_equal_range_self_owners_keep_independent_runtime_objects(void) {
 }
 
 void test_parse_alias_ranges_preserve_activation_order(void) {
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate});
+    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
     if (NT_RESOURCE_MAX_ASSETS < 8 || NT_RESOURCE_MAX_SLOTS < 8) {
         TEST_IGNORE_MESSAGE("requires eight assets and requested slots");
     }
@@ -1136,7 +1136,7 @@ void test_parse_alias_ranges_preserve_activation_order(void) {
         TEST_ASSERT_TRUE(nt_resource_is_ready(resources[i]));
         TEST_ASSERT_EQUAL_UINT32(handles[i], nt_resource_get(resources[i]));
     }
-    nt_resource_invalidate(NT_ASSET_TEXTURE);
+    nt_resource_restore_gpu();
     TEST_ASSERT_EQUAL_UINT32(5, s_deactivate_call_count);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(10, s_activate_call_count);
@@ -1594,13 +1594,13 @@ void test_pack_bytes_remain_without_eviction(void) {
     (void)remove("build/test_blob_keep.ntpack");
 }
 
-/* ---- Invalidate tests ---- */
+/* ---- Restore GPU tests ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_invalidate_marks_registered(void) {
+void test_restore_gpu_marks_registered(void) {
     s_activate_call_count = 0;
     s_deactivate_call_count = 0;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
 
     nt_hash32_t pid = nt_hash32_str("inv_reg_pack");
     nt_hash64_t rid = nt_hash64_str("inv_reg_res");
@@ -1614,11 +1614,10 @@ void test_invalidate_marks_registered(void) {
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(0xBEEF, nt_resource_get(h));
 
-    /* Invalidate mesh type */
-    nt_resource_invalidate(NT_ASSET_MESH);
+    nt_resource_restore_gpu();
     nt_resource_step();
 
-    /* After invalidation, assets are REGISTERED, will be re-activated from blob */
+    /* After the restore, assets are REGISTERED, will be re-activated from blob */
     /* Step again to re-activate */
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(0xBEEF, nt_resource_get(h));
@@ -1628,11 +1627,11 @@ void test_invalidate_marks_registered(void) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_invalidate_calls_deactivator(void) {
+void test_restore_gpu_calls_deactivator(void) {
     s_activate_call_count = 0;
     s_deactivate_call_count = 0;
     s_last_deactivated_handle = 0;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
 
     nt_hash32_t pid = nt_hash32_str("inv_deact_pack");
     nt_hash64_t rid = nt_hash64_str("inv_deact_res");
@@ -1644,7 +1643,7 @@ void test_invalidate_calls_deactivator(void) {
 
     TEST_ASSERT_EQUAL_UINT32(0, s_deactivate_call_count);
 
-    nt_resource_invalidate(NT_ASSET_MESH);
+    nt_resource_restore_gpu();
     TEST_ASSERT_EQUAL_UINT32(1, s_deactivate_call_count);
     TEST_ASSERT_EQUAL_UINT32(0xBEEF, s_last_deactivated_handle);
 
@@ -1652,32 +1651,42 @@ void test_invalidate_calls_deactivator(void) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_invalidate_skips_virtual(void) {
+void test_restore_gpu_skips_virtual(void) {
     s_activate_call_count = 0;
     s_deactivate_call_count = 0;
+    s_last_deactivated_handle = 0;
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
 
-    /* Virtual pack asset should NOT be invalidated */
-    nt_hash32_t pid = nt_hash32_str("inv_virt_pack");
-    nt_hash64_t rid = nt_hash64_str("inv_virt_res");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pid, rid, NT_ASSET_TEXTURE, 42));
+    nt_hash32_t fpid = nt_hash32_str("restore_virt_file");
+    nt_hash64_t frid = nt_hash64_str("restore_virt_mesh");
+    write_test_pack_file("build/test_restore_virt.ntpack", frid.value, NT_ASSET_MESH);
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(fpid, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(fpid, "build/test_restore_virt.ntpack"));
+    nt_hash32_t vpid = nt_hash32_str("restore_virt_pack");
+    nt_hash64_t vrid = nt_hash64_str("restore_virt_res");
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(vpid, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(vpid, vrid, NT_ASSET_TEXTURE, 42));
 
-    nt_resource_t h = nt_resource_request(rid, NT_ASSET_TEXTURE);
+    nt_resource_t h = nt_resource_request(vrid, NT_ASSET_TEXTURE);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(42, nt_resource_get(h));
 
-    /* Invalidate texture type -- virtual assets should be unaffected */
-    nt_resource_invalidate(NT_ASSET_TEXTURE);
+    /* The file mesh is retired; the virtual texture of a GPU type stays the game's. */
+    nt_resource_restore_gpu();
+    TEST_ASSERT_EQUAL_UINT32(1, s_deactivate_call_count);
+    TEST_ASSERT_EQUAL_UINT32(0xBEEF, s_last_deactivated_handle);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(42, nt_resource_get(h));
-    TEST_ASSERT_EQUAL_UINT32(0, s_deactivate_call_count);
+    TEST_ASSERT_EQUAL_UINT32(1, s_deactivate_call_count);
+    (void)remove("build/test_restore_virt.ntpack");
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_invalidate_triggers_redownload_on_evicted_blob(void) {
+void test_restore_gpu_triggers_redownload_on_evicted_blob(void) {
     s_activate_call_count = 0;
     s_deactivate_call_count = 0;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
 
     nt_hash32_t pid = nt_hash32_str("inv_redl_pack");
     nt_hash64_t rid = nt_hash64_str("inv_redl_res");
@@ -1697,8 +1706,8 @@ void test_invalidate_triggers_redownload_on_evicted_blob(void) {
 
     nt_resource_step();
 
-    /* Now invalidate -- since blob is evicted, should trigger re-download */
-    nt_resource_invalidate(NT_ASSET_MESH);
+    /* Now restore -- since blob is evicted, should trigger re-download */
+    nt_resource_restore_gpu();
     TEST_ASSERT_EQUAL_UINT32(1, s_deactivate_call_count);
 
     /* pack_state should be NONE (re-download pending) */
@@ -1718,9 +1727,115 @@ void test_invalidate_triggers_redownload_on_evicted_blob(void) {
     (void)remove("build/test_inv_redl.ntpack");
 }
 
+static void test_restore_gpu_retires_every_gpu_type_in_one_call(void) {
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    uint32_t size = 0;
+    uint8_t *blob = build_test_pack(2, &size); /* asset0 MESH, asset1 TEXTURE */
+    TEST_ASSERT_NOT_NULL(blob);
+    nt_hash32_t pid = nt_hash32_str("restore_two_types");
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, size));
+    s_activate_call_count = 0;
+    s_deactivate_call_count = 0;
+    s_next_handle = 100;
+    nt_resource_set_activate_time_budget(0);
+    nt_resource_t mesh = nt_resource_request(nt_hash64_str("asset0"), NT_ASSET_MESH);
+    nt_resource_t texture = nt_resource_request(nt_hash64_str("asset1"), NT_ASSET_TEXTURE);
+    nt_resource_step();
+    TEST_ASSERT_TRUE(nt_resource_is_ready(mesh));
+    TEST_ASSERT_TRUE(nt_resource_is_ready(texture));
+    const uint32_t epoch = nt_resource_publication_epoch();
+
+    nt_resource_restore_gpu();
+    TEST_ASSERT_EQUAL_UINT32(2, s_deactivate_call_count);
+    TEST_ASSERT_FALSE(nt_resource_is_ready(mesh));
+    TEST_ASSERT_FALSE(nt_resource_is_ready(texture));
+    TEST_ASSERT_EQUAL_UINT32(epoch + 1U, nt_resource_publication_epoch());
+
+    nt_resource_step();
+    TEST_ASSERT_EQUAL_UINT32(4, s_activate_call_count);
+    TEST_ASSERT_EQUAL_UINT32(102, nt_resource_get(mesh));
+    TEST_ASSERT_EQUAL_UINT32(103, nt_resource_get(texture));
+    nt_resource_unmount(pid);
+    free(blob);
+}
+
+/* The reread serves the GPU entries; the pack's CPU object stays published and is not rebuilt. */
+static void test_restore_gpu_rereads_mixed_pack_and_keeps_cpu_objects(void) {
+    s_activate_call_count = 0;
+    s_deactivate_call_count = 0;
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    const char *path = "build/test_restore_mixed.ntpack";
+    uint32_t size = 0;
+    uint8_t *blob = build_test_pack(2, &size);
+    TEST_ASSERT_NOT_NULL(blob);
+    NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
+    entries[1].asset_type = NT_ASSET_BLOB;
+    nt_test_seal_pack(blob, size);
+    FILE *file = fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL(file);
+    TEST_ASSERT_EQUAL_UINT32(size, (uint32_t)fwrite(blob, 1, size, file));
+    TEST_ASSERT_EQUAL_INT(0, fclose(file));
+    free(blob);
+
+    nt_hash32_t pid = nt_hash32_str("restore_mixed");
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
+    nt_resource_evict(pid);
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid, path));
+    nt_resource_set_activate_time_budget(0);
+    nt_resource_t mesh = nt_resource_request(nt_hash64_str("asset0"), NT_ASSET_MESH);
+    nt_resource_t cpu = nt_resource_request(nt_hash64_str("asset1"), NT_ASSET_BLOB);
+    nt_resource_step();
+    TEST_ASSERT_TRUE(nt_resource_is_ready(mesh));
+    TEST_ASSERT_TRUE(nt_resource_is_ready(cpu));
+    TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0));
+    const uint32_t cpu_handle = nt_resource_get(cpu);
+
+    nt_resource_restore_gpu();
+    TEST_ASSERT_EQUAL_UINT32(1, s_deactivate_call_count);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(pid));
+    TEST_ASSERT_TRUE(nt_resource_is_ready(cpu));
+
+    nt_resource_step();
+    if (nt_resource_pack_state(pid) == NT_PACK_STATE_REQUESTED) {
+        nt_resource_step();
+    }
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pid));
+    TEST_ASSERT_TRUE(nt_resource_is_ready(mesh));
+    TEST_ASSERT_EQUAL_UINT32(2, s_activate_call_count);
+    TEST_ASSERT_TRUE(nt_resource_is_ready(cpu));
+    TEST_ASSERT_EQUAL_UINT32(cpu_handle, nt_resource_get(cpu));
+    TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0)); /* the eviction request still holds */
+    nt_resource_unmount(pid);
+    (void)remove(path);
+}
+
+/* One restore can reread more evicted packs than there are I/O slots: an issue that finds none is a failed attempt, not a failed pack. */
+static void test_reread_without_io_slot_follows_retry_policy(void) {
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    const char *path = "build/test_reread_no_slot.ntpack";
+    write_test_pack_file(path, nt_hash64_str("reread_no_slot").value, NT_ASSET_MESH);
+    nt_hash32_t pid = nt_hash32_str("reread_no_slot_pack");
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
+    nt_resource_evict(pid);
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid, path));
+    nt_resource_step();
+    TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0));
+
+    nt_resource_test_set_pack_io_type(0, NT_IO_HTTP);
+    nt_http_shutdown(); /* every HTTP issue now returns no request, as with all slots busy */
+    nt_resource_restore_gpu();
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(pid));
+    nt_http_init();
+    nt_resource_unmount(pid);
+    (void)remove(path);
+}
+
 /* An evicted pack re-downloads into records retained from its manifest, so a changed manifest of the same size must fail early. */
 void test_redownload_with_changed_bytes_asserts(void) {
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
     const char *path = "build/test_redl_changed.ntpack";
     nt_hash32_t pid = nt_hash32_str("redl_changed_pack");
     write_test_pack_file(path, nt_hash64_str("redl_changed").value, NT_ASSET_MESH);
@@ -1740,13 +1855,14 @@ void test_redownload_with_changed_bytes_asserts(void) {
     (void)fseek(f, (long)sizeof(NtPackHeader), SEEK_SET);
     (void)fputc(first ^ 0xFF, f);
     (void)fclose(f);
-    nt_resource_invalidate(NT_ASSET_MESH);
+    nt_resource_restore_gpu();
     EXPECT_ASSERT(for (int i = 0; i < 4; i++) { nt_resource_step(); });
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "re-downloaded pack bytes differ"));
     (void)remove(path);
 }
 
 void test_evicted_empty_pack_does_not_reload(void) {
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
     const char *path = "build/test_empty_pack_reload.ntpack";
     uint32_t blob_size = 0;
     uint8_t *blob = build_test_pack(0, &blob_size);
@@ -1769,7 +1885,7 @@ void test_evicted_empty_pack_does_not_reload(void) {
     TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0));
 
     TEST_ASSERT_EQUAL_INT(0, remove(path));
-    nt_resource_invalidate(NT_ASSET_MESH);
+    nt_resource_restore_gpu();
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pid));
     TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0));
@@ -1859,7 +1975,7 @@ void test_parse_while_loading_asserts(void) {
 
 /* A parsed pack keeps returning NT_ERR_INVALID_ARG, even while its reread is in flight. */
 void test_parse_parsed_pack_during_reread_returns_error(void) {
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
     const char *path = "build/test_parse_reread.ntpack";
     nt_hash32_t pid = nt_hash32_str("parse_reread_pack");
     write_test_pack_file(path, nt_hash64_str("parse_reread").value, NT_ASSET_MESH);
@@ -1869,7 +1985,7 @@ void test_parse_parsed_pack_during_reread_returns_error(void) {
     nt_resource_step();
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT8(0, nt_resource_test_pack_blob_resident(0));
-    nt_resource_invalidate(NT_ASSET_MESH); /* schedules the reread */
+    nt_resource_restore_gpu(); /* schedules the reread */
     uint32_t size = 0;
     uint8_t *blob = build_pack_with_rid(nt_hash64_str("parse_reread").value, NT_ASSET_MESH, &size);
     TEST_ASSERT_EQUAL(NT_ERR_INVALID_ARG, nt_resource_parse_pack(pid, blob, size));
@@ -2488,11 +2604,13 @@ void test_on_resolve_fires_on_priority_change(void) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_on_resolve_fires_on_invalidate(void) {
+void test_on_resolve_fires_on_restore_gpu(void) {
     reset_resolve_state();
     s_activate_call_count = 0;
     s_next_handle = 0xBEEF;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup});
+    nt_resource_register_type(
+        NT_ASSET_MESH, &(nt_resource_type_desc_t){
+                           .activate = fake_activate_seq, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
 
     nt_hash32_t pid = nt_hash32_str("inv_resolve_pack");
     nt_hash64_t rid = nt_hash64_str("inv_resolve_res");
@@ -2507,8 +2625,8 @@ void test_on_resolve_fires_on_invalidate(void) {
     TEST_ASSERT_EQUAL_UINT32(1, s_resolve_call_count);
     TEST_ASSERT_EQUAL_UINT32(0xBEEF, s_last_resolve_handle);
 
-    /* Invalidate → deactivates, sets REGISTERED. Next step re-activates with new handle. */
-    nt_resource_invalidate(NT_ASSET_MESH);
+    /* Restore → deactivates, sets REGISTERED. Next step re-activates with new handle. */
+    nt_resource_restore_gpu();
     nt_resource_step(); /* re-activate (handle=0xBEF0) + resolve */
     nt_resource_step(); /* resolve may need extra step */
 
@@ -2785,8 +2903,8 @@ static uint32_t fake_activate_fail_once(const uint8_t *data, uint32_t size) {
     return s_activate_call_count == 1 ? 0 : 0xBEEF;
 }
 
-void test_failed_owner_recovers_aliases_only_after_invalidate(void) {
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_fail_once, .deactivate = fake_deactivate});
+void test_failed_owner_recovers_aliases_only_after_restore_gpu(void) {
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_fail_once, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
     uint32_t size = 0;
     uint8_t *blob = build_test_pack(2, &size);
     TEST_ASSERT_NOT_NULL(blob);
@@ -2809,7 +2927,7 @@ void test_failed_owner_recovers_aliases_only_after_invalidate(void) {
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(1, s_activate_call_count);
     TEST_ASSERT_FALSE(nt_resource_is_ready(alias));
-    nt_resource_invalidate(NT_ASSET_MESH);
+    nt_resource_restore_gpu();
     TEST_ASSERT_EQUAL_UINT32(0, s_deactivate_call_count);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(owner));
@@ -2888,6 +3006,9 @@ static void test_type_registration_rejects_incomplete_description_before_registe
     EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_MESH, NULL));
     desc.behavior_flags = UINT8_MAX;
     EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_MESH, &desc));
+    desc.behavior_flags = NT_RESOURCE_BEHAVIOR_AUX_BACKED | NT_RESOURCE_BEHAVIOR_GPU;
+    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_MESH, &desc));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "deactivator"));
     desc.behavior_flags = NT_RESOURCE_BEHAVIOR_AUX_BACKED;
     nt_resource_register_type(NT_ASSET_MESH, &desc);
     const nt_hash32_t pack = {991};
@@ -2958,7 +3079,8 @@ static void test_virtual_provider_uses_default_description(void) {
     EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_MESH, &changed));
 }
 
-static void test_blob_survives_unrelated_invalidation(void) {
+static void test_blob_survives_restore_gpu(void) {
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
     const nt_hash32_t pack = {994};
     const nt_hash64_t rid = {994};
     uint32_t size = 0;
@@ -2973,7 +3095,7 @@ static void test_blob_survives_unrelated_invalidation(void) {
     const uint8_t *payload = read_blob_resource(handles[0], NULL);
     TEST_ASSERT_NOT_NULL(payload);
     uint32_t epoch = nt_resource_publication_epoch();
-    nt_resource_invalidate(NT_ASSET_MESH);
+    nt_resource_restore_gpu();
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(epoch, nt_resource_publication_epoch());
     for (uint32_t i = 0; i < 2; i++) {
@@ -3066,7 +3188,8 @@ static void test_blob_alias_payload_survives_pack_eviction(void) {
     EXPECT_ASSERT((void)nt_blob_read((nt_blob_t){nt_resource_get(alias)}));
 }
 
-static void test_font_entry_bytes_are_pure_and_stay_evicted_on_gpu_invalidation(void) {
+static void test_font_entry_bytes_are_pure_and_stay_evicted_on_restore_gpu(void) {
+    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
     const nt_hash32_t pack = {551};
     uint32_t size = 0;
     uint8_t *blob = build_test_pack(1, &size);
@@ -3091,11 +3214,10 @@ static void test_font_entry_bytes_are_pure_and_stay_evicted_on_gpu_invalidation(
     nt_resource_step();
     TEST_ASSERT_NULL(nt_resource_entry_bytes(pack, name, &view_size));
     TEST_ASSERT_EQUAL_UINT32(0, view_size);
-    nt_resource_invalidate(NT_ASSET_TEXTURE);
+    nt_resource_restore_gpu();
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pack));
     TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0));
-    EXPECT_ASSERT(nt_resource_invalidate(NT_ASSET_FONT));
 }
 
 static void test_request_invalid_type_asserts_before_slot_creation(void) {
@@ -3150,10 +3272,10 @@ static void test_unregister_virtual_clears_slot_immediately_before_step(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32(epoch_before, nt_resource_publication_epoch());
 }
 
-static void test_invalidate_clears_slot_immediately_before_step_and_skips_virtual(void) {
+static void test_restore_gpu_clears_slot_immediately_before_step_and_skips_virtual(void) {
     s_activate_call_count = 0;
     s_deactivate_call_count = 0;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
 
     const nt_hash32_t fpack = nt_hash32_str("imm_inv_file");
     const nt_hash32_t vpack = nt_hash32_str("imm_inv_virt");
@@ -3174,8 +3296,8 @@ static void test_invalidate_clears_slot_immediately_before_step_and_skips_virtua
     TEST_ASSERT_TRUE(nt_resource_is_ready(vh));
     const uint32_t epoch_before = nt_resource_publication_epoch();
 
-    /* Before nt_resource_step, the invalidated file slot is cleared immediately while virtual stays live. */
-    nt_resource_invalidate(NT_ASSET_MESH);
+    /* Before nt_resource_step, the retired file slot is cleared immediately while virtual stays live. */
+    nt_resource_restore_gpu();
     TEST_ASSERT_FALSE(nt_resource_is_ready(fh));
     TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(fh));
     TEST_ASSERT_EQUAL(NT_ASSET_STATE_REGISTERED, nt_resource_get_state(fh));
@@ -3236,10 +3358,10 @@ static void test_placeholder_unmount_and_unregister_clear_fallback_before_step(v
     TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(missing));
 }
 
-static void test_placeholder_file_unmount_and_invalidate_clear_fallback_before_step(void) {
+static void test_placeholder_file_unmount_and_restore_gpu_clear_fallback_before_step(void) {
     s_activate_call_count = 0;
     s_deactivate_call_count = 0;
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
+    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
 
     const nt_hash32_t fpack = nt_hash32_str("ph_imm_fpack");
     const nt_hash64_t ph_id = nt_hash64_str("ph_imm_ftex");
@@ -3253,8 +3375,8 @@ static void test_placeholder_file_unmount_and_invalidate_clear_fallback_before_s
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(0xBEEF, nt_resource_get(missing));
 
-    /* Invalidate clears substituted fallback immediately before step. */
-    nt_resource_invalidate(NT_ASSET_TEXTURE);
+    /* Restore clears substituted fallback immediately before step. */
+    nt_resource_restore_gpu();
     TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(missing));
 
     /* Re-activate and verify file-pack unmount clears fallback immediately before step. */
@@ -3268,7 +3390,7 @@ static void test_placeholder_file_unmount_and_invalidate_clear_fallback_before_s
 }
 
 static void test_placeholder_disabled_before_revoke_and_unrelated_same_handle_slot(void) {
-    /* Clearing placeholder_texture to 0 before unmounting/invalidating its pack still clears
+    /* Clearing placeholder_texture to 0 before unmounting/restoring its pack still clears
      * already-published fallbacks before step(); unregistering an unrelated virtual texture
      * that shares the same GPU handle must NOT clear the placeholder fallbacks. */
     const nt_hash32_t vpack = nt_hash32_str("ph_dis_vpack");
@@ -3301,12 +3423,12 @@ int main(void) {
     RUN_TEST(test_request_invalid_type_asserts_before_slot_creation);
     RUN_TEST(test_unmount_clears_winner_immediately_and_keeps_loser_slot);
     RUN_TEST(test_unregister_virtual_clears_slot_immediately_before_step);
-    RUN_TEST(test_invalidate_clears_slot_immediately_before_step_and_skips_virtual);
+    RUN_TEST(test_restore_gpu_clears_slot_immediately_before_step_and_skips_virtual);
     RUN_TEST(test_aux_backed_unmount_cleanup_bumps_epoch_on_step);
     RUN_TEST(test_placeholder_unmount_and_unregister_clear_fallback_before_step);
-    RUN_TEST(test_placeholder_file_unmount_and_invalidate_clear_fallback_before_step);
+    RUN_TEST(test_placeholder_file_unmount_and_restore_gpu_clear_fallback_before_step);
     RUN_TEST(test_placeholder_disabled_before_revoke_and_unrelated_same_handle_slot);
-    RUN_TEST(test_font_entry_bytes_are_pure_and_stay_evicted_on_gpu_invalidation);
+    RUN_TEST(test_font_entry_bytes_are_pure_and_stay_evicted_on_restore_gpu);
     RUN_TEST(test_blob_alias_payload_survives_pack_eviction);
     RUN_TEST(test_type_registration_rejects_identical_repeat_before_mount);
     RUN_TEST(test_file_mount_closes_type_registration_until_reinit);
@@ -3315,13 +3437,13 @@ int main(void) {
     RUN_TEST(test_type_registration_rejects_incomplete_description_before_registering);
     RUN_TEST(test_type_registration_copies_and_preserves_complete_description);
     RUN_TEST(test_virtual_provider_uses_default_description);
-    RUN_TEST(test_blob_survives_unrelated_invalidation);
+    RUN_TEST(test_blob_survives_restore_gpu);
     RUN_TEST(test_failed_owner_does_not_retry_through_alias);
     RUN_TEST(test_virtual_reuse_same_handle_rebuilds_aux);
     RUN_TEST(test_alias_only_activates_owner_after_reversed_slot_reuse);
     RUN_TEST(test_parse_manifest_violations_assert);
     RUN_TEST(test_virtual_zero_ids_and_file_unregister_assert_before_mutation);
-    RUN_TEST(test_failed_owner_recovers_aliases_only_after_invalidate);
+    RUN_TEST(test_failed_owner_recovers_aliases_only_after_restore_gpu);
     RUN_TEST(test_blob_reuse_stays_unpublished_until_step);
 
     /* Init / shutdown */
@@ -3427,11 +3549,14 @@ int main(void) {
     /* Blob policy tests */
     RUN_TEST(test_pack_bytes_remain_without_eviction);
 
-    /* Invalidate tests */
-    RUN_TEST(test_invalidate_marks_registered);
-    RUN_TEST(test_invalidate_calls_deactivator);
-    RUN_TEST(test_invalidate_skips_virtual);
-    RUN_TEST(test_invalidate_triggers_redownload_on_evicted_blob);
+    /* Restore GPU tests */
+    RUN_TEST(test_restore_gpu_marks_registered);
+    RUN_TEST(test_restore_gpu_calls_deactivator);
+    RUN_TEST(test_restore_gpu_skips_virtual);
+    RUN_TEST(test_restore_gpu_triggers_redownload_on_evicted_blob);
+    RUN_TEST(test_restore_gpu_retires_every_gpu_type_in_one_call);
+    RUN_TEST(test_restore_gpu_rereads_mixed_pack_and_keeps_cpu_objects);
+    RUN_TEST(test_reread_without_io_slot_follows_retry_policy);
     RUN_TEST(test_redownload_with_changed_bytes_asserts);
     RUN_TEST(test_evicted_empty_pack_does_not_reload);
 
@@ -3463,7 +3588,7 @@ int main(void) {
     RUN_TEST(test_no_on_resolve_without_registration);
     RUN_TEST(test_user_data_null_initially);
     RUN_TEST(test_on_resolve_fires_on_priority_change);
-    RUN_TEST(test_on_resolve_fires_on_invalidate);
+    RUN_TEST(test_on_resolve_fires_on_restore_gpu);
 
     /* Enumeration accessors */
     RUN_TEST(test_pack_count_zero_when_empty);

@@ -4812,13 +4812,11 @@ static void frame(void) {
 #endif
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
-        nt_resource_invalidate(NT_ASSET_TEXTURE);
-        nt_resource_invalidate(NT_ASSET_MESH);
+        nt_resource_restore_gpu();
         restore_mesh_scene();
         nt_shape_renderer_restore_gpu();
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        nt_resource_invalidate(NT_ASSET_SHADER_CODE);
         s_atlas_bound = false;
     }
     if (!nt_example_frames_on()) {
@@ -5108,9 +5106,11 @@ int main(int argc, char *argv[]) {
 #endif
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh, .on_post_resolve = on_mesh_published});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    nt_resource_register_type(
+        NT_ASSET_MESH,
+        &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh, .on_post_resolve = on_mesh_published, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
     /* Capacity counts every skeletal asset of the mounted packs: an NSKL and an NSKN per imported rig plus the clips. */
     nt_skeletal_assets_init(SKELETAL_ASSET_COUNT);
     nt_atlas_init();

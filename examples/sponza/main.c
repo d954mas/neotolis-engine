@@ -361,12 +361,10 @@ static void frame(void) {
 #endif
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
-        nt_resource_invalidate(NT_ASSET_MESH);
-        nt_resource_invalidate(NT_ASSET_TEXTURE);
+        nt_resource_restore_gpu();
 
         /* Materials keep their handles and draw again once their programs relink. */
         drop_programs(); /* GL objects are gone; this frees the pool slots too */
-        nt_resource_invalidate(NT_ASSET_SHADER_CODE);
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -653,9 +651,9 @@ int main(int argc, char **argv) {
     nt_resource_register_type(NT_ASSET_BLOB, &(nt_resource_type_desc_t){.activate = nt_blob_activate, .deactivate = nt_blob_deactivate});
 
     /* 6. Register GFX activators */
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
 
     /* 7. Material init */
     nt_material_desc_t mat_desc = {.max_materials = 256};

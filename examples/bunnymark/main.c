@@ -273,12 +273,11 @@ static void frame(void) {
     nt_example_frames_begin();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
-        /* Before this iteration's steps: they re-resolve what is invalidated here. */
-        nt_resource_invalidate(NT_ASSET_TEXTURE);
+        /* Before this iteration's steps: they re-resolve what is retired here. */
+        nt_resource_restore_gpu();
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        nt_resource_invalidate(NT_ASSET_SHADER_CODE);
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -579,8 +578,8 @@ int main(int argc, char **argv) {
     nt_resource_init(&(nt_resource_desc_t){0});
 
     /* Activators */
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
     nt_atlas_init();
 
     /* Components — capacity sized for full bunny pool. */

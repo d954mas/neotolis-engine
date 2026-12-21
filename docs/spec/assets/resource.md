@@ -161,7 +161,7 @@ If a higher-priority target winner is not yet publishable, the slot keeps the be
 
 Activate/deactivate, resolve/cleanup and post-resolve callbacks must not change
 resource lifecycle or registrations: init/shutdown/step, mount/unmount/load/parse,
-register/unregister, invalidate, or type registration. A change
+register/unregister, restore_gpu, or type registration. A change
 to activation eligibility could rewind a cursor that the active traversal then
 overwrites with its own progress.
 
@@ -184,7 +184,8 @@ asserts, including an identical description. No replace, freeze or finalize API
 exists; parsing and publication do not change type descriptions.
 
 Atlas init (`nt_atlas_init`) and skeletal assets init (`nt_skeletal_assets_init`) register their own descriptions. The game registers the gfx and BLOB
-activators it uses before mounting packs. Font init is independent of the registry.
+activators it uses before mounting packs, and marks the gfx types (TEXTURE, MESH,
+SHADER_CODE) with `NT_RESOURCE_BEHAVIOR_GPU`. Font init is independent of the registry.
 Simple virtual providers use the empty default without explicit registration.
 Packs are trusted output of the engine builder. Before an activator runs, the
 resource core asserts the payload's common `{u32 magic; u16 version}` prefix and
@@ -229,10 +230,11 @@ const void *nt_resource_peek_user_data(handle);
 
 Behavior flags:
 - `NT_RESOURCE_BEHAVIOR_AUX_BACKED`: published winner is deferred until `user_data` is synchronized to the winning asset. If the target winner requires aux data but its file-pack blob is currently missing, `resource_step()` schedules that pack for immediate re-download.
+- `NT_RESOURCE_BEHAVIOR_GPU`: `activate` makes GPU objects, so `nt_resource_restore_gpu()` retires them after a context restore (see [GPU context loss recovery](#gpu-context-loss-recovery)). The type needs a `deactivate`; registration asserts without one. Nothing detects a missing flag: such a type keeps dead handles published after a restore.
 
 **on_resolve** fires during publication for the published winner when:
 - published asset identity changes
-- published `runtime_handle` changes (re-activation / invalidate / context loss)
+- published `runtime_handle` changes (re-activation after unmount/remount or `nt_resource_restore_gpu`)
 - or an aux-backed asset is being published but its `user_data` has not yet been synchronized to that asset
 
 `on_resolve` only runs when the published winner is usable now. For aux-backed assets this means the callback either already owns matching `user_data`, or the winner's blob is resident and can be parsed immediately. For simple runtime-handle asset types, `data` may still be NULL (virtual pack or evicted blob) because publication can proceed from the runtime handle alone.
@@ -272,11 +274,11 @@ and all AUX resolve/post-resolve passes complete. Requested resources do not ret
 bytes passed to `nt_resource_parse_pack` remain borrowed until unmount or
 shutdown and are never evicted by the registry.
 
-Explicit file-pack unmount (`nt_resource_unmount`) and type invalidation
-(`nt_resource_invalidate`) deactivate affected canonical runtime objects once,
+Explicit file-pack unmount (`nt_resource_unmount`) and GPU restore
+(`nt_resource_restore_gpu`) deactivate affected canonical runtime objects once,
 whereas virtual `nt_resource_unregister` and virtual unmount never deactivate
 caller-owned runtime objects. In all three cases, any resource slot whose
-published winner was released or invalidated immediately clears
+published winner was released or retired immediately clears
 `runtime_handle` and `resolve_asset_idx` (resetting its state to `REGISTERED`
 and bumping `publication_epoch` so `nt_resource_is_ready()` immediately returns
 false before the next `nt_resource_step()`), and any non-ready texture slots
@@ -304,16 +306,15 @@ still takes this path
 sees the flag before its resource step and before it builds anything for the
 iteration, so no render decision of the iteration describes the dead context.
 
-At the start of the iteration, right after `nt_gfx_begin_frame` and before
-`nt_resource_step()` and `nt_font_step()`, when `context_restored` is true, the
-game:
+At the start of the iteration, right after `nt_gfx_begin_frame` and before the
+frame's first pass, `nt_resource_step()` and `nt_font_step()`, when
+`context_restored` is true, the game:
 
 - destroys its own `nt_program_t` handles and sets each handle variable to
   `NT_PROGRAM_INVALID`. Destroying a stale non-zero handle asserts
 - calls the restore entry point of every active GPU-owning module, and destroys and
   recreates its own GPU objects
-- calls `nt_resource_invalidate()` for the shader-code asset type and every
-  other file-backed GPU asset type it uses
+- calls `nt_resource_restore_gpu()` once
 
 It then runs its resource step and renders the iteration normally. Assets that
 are not ready yet are handled by the normal readiness gates, as during loading.
@@ -329,6 +330,8 @@ point or `nt_program_ref_drop` freeing a dead handle before `nt_program_ref_upda
 
 Restore entry points leave never-initialized or explicitly shut-down modules
 untouched, so a game may call all of them without activating unused renderers.
+`nt_resource_restore_gpu` is a registry call, not such an entry point: it asserts
+on an uninitialized registry, like registration.
 
 `nt_shape_renderer`, `nt_postfx_blur` and `nt_postfx_present` own their programs and relink embedded
 sources inside their restore entry points. Until those links finish (at startup and
@@ -363,19 +366,22 @@ program bumps its slot generation, so `nt_gfx_program_ready(info->program)`
 reports false. Material handles remain unchanged; ECS components, the UI context,
 and game-side structures need no re-binding.
 
-A font retains its own compact payload. GPU restore
-does not invalidate FONT: its independent CPU payload survives context loss.
-`nt_resource_invalidate(NT_ASSET_FONT)` asserts. BLOB and skeletal objects are
-CPU-only too and need no invalidation; invalidating them destroys their objects
-and views and rereads the packs. `nt_font_step` rebuilds glyph
+`nt_resource_restore_gpu` retires every canonical file-pack entry of a GPU type,
+FAILED included: a READY object is deactivated (destroying a dead gfx handle skips
+the backend), the entry returns to activation, and its published slots clear at
+once. Activation is eager, so every such entry of an open pack is rebuilt, under
+the normal activation budget. A font retains its own compact payload and has no
+resource object; BLOB, skeletal and ATLAS objects are CPU-only. None of them is
+retired or rebuilt. `nt_font_step` rebuilds glyph
 textures locally; call it after `nt_gfx_begin_frame` and before any render pass.
 No refill or source reread is needed. An atlas keeps its parsed regions and needs
 its page textures resolved again.
 
-Invalidation schedules a reread only for packs with matching canonical owners.
+A restore schedules a reread only for evicted packs that hold GPU entries.
 A reread must match the retained size and checksum, or it asserts; the checksum
-covers the manifest.
-An evicted empty or FONT-only pack remains evicted. Ready objects of unrelated
+covers the manifest. A reread that finds no free I/O slot is a failed attempt
+under the retry policy, so one restore may reread more packs than there are slots.
+An evicted empty, FONT-only or CPU-only pack remains evicted. Ready objects of CPU
 types remain intact.
 
 Programs from file-backed stages come back as the resource step re-activates
@@ -396,7 +402,7 @@ game stops feeding it once its program gate goes false. During the UI walk, `nt_
 those setters for declared widgets, so gate widget declarations on program
 availability.
 
-`nt_resource_invalidate()` skips virtual packs. A game-owned GPU object published
+`nt_resource_restore_gpu()` skips virtual packs. A game-owned GPU object published
 through a virtual pack must be destroyed, recreated from game-owned source data,
 and published again with `nt_resource_register()`.
 
@@ -438,7 +444,7 @@ Aliases retain their own resource ID, priority selection and per-slot
 auxiliary data. A failed owner makes its aliases unavailable until explicit
 recovery; aliases never attempt activation independently. Ownership never crosses
 packs, so a usable lower-priority pack can still supply the existing fallback.
-Unmount and type invalidation deactivate each owned object once.
+Unmount and `nt_resource_restore_gpu` deactivate each owned object once.
 
 Free AssetMeta indices live in a preallocated uint16 stack. Allocation and release
 pop/push once; the asset high-water mark still bounds registry scans. The existing

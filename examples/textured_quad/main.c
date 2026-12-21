@@ -175,18 +175,16 @@ static void frame(void) {
     nt_example_frames_begin();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
-        /* Invalidate all GFX-backed resources so they re-activate from blobs */
-        nt_resource_invalidate(NT_ASSET_MESH);
-        nt_resource_invalidate(NT_ASSET_TEXTURE);
+        /* Retire all GPU-backed pack resources so they re-activate from blobs */
+        nt_resource_restore_gpu();
 
-        /* Re-register virtual pack resources (invalidate skips virtual packs) */
+        /* Re-register virtual pack resources (restore_gpu skips virtual packs) */
         nt_gfx_destroy_texture(s_fallback_texture);
         s_fallback_texture = make_fallback_texture();
         nt_resource_register(nt_hash32_str("__fallback__"), nt_hash64_str("__fallback_checker__"), NT_ASSET_TEXTURE, s_fallback_texture.id);
 
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_cube_program);
-        nt_resource_invalidate(NT_ASSET_SHADER_CODE);
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -401,9 +399,9 @@ int main(int argc, char *argv[]) {
     nt_resource_init(&(nt_resource_desc_t){0});
 
     /* Register GFX activators */
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
 
     /* Compute pack IDs */
     s_base_pack_id = nt_hash32_str("base");

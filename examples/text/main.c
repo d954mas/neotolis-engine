@@ -222,7 +222,7 @@ static void frame(void) {
     if (g_nt_gfx.context_restored) {
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_text_program);
-        nt_resource_invalidate(NT_ASSET_SHADER_CODE);
+        nt_resource_restore_gpu();
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -450,7 +450,7 @@ int main(int argc, char *argv[]) {
     nt_resource_init(&(nt_resource_desc_t){0});
 
     /* 6. Register activators */
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader, .behavior_flags = NT_RESOURCE_BEHAVIOR_GPU});
 
     /* 7. Font init */
     nt_font_init(&(nt_font_desc_t){.max_fonts = 4});
