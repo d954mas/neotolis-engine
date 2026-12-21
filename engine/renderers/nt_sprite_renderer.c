@@ -259,10 +259,8 @@ static void capture_emit(const nt_sprite_alloc_t *a, uint32_t stride, uint32_t v
 static bool emit_begin(uint32_t page_tex, uint32_t vertex_count, uint32_t index_count, nt_sprite_alloc_t *a) {
     const nt_sprite_material_t *m = &s_sprite.current;
     NT_ASSERT(m->frame == g_nt_gfx.counters.frame_sequence && "sprite emit: call nt_sprite_renderer_set_material in this frame");
-    /* A sprite waits for its atlas page, whatever its shader samples. */
-    if (m->pipeline.id == 0 || page_tex == 0) {
-        NT_GFX_NOTE("sprite", NT_NOTE_STR("material", m->info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex),
-                    NT_NOTE_STR("drop", m->pipeline.id == 0 ? "program not ready" : "page not ready"));
+    if (m->pipeline.id == 0) {
+        NT_GFX_NOTE("sprite", NT_NOTE_STR("material", m->info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex), NT_NOTE_STR("drop", "program not ready"));
         return false;
     }
     NT_GFX_NOTE("sprite", NT_NOTE_STR("material", m->info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex));
@@ -597,19 +595,13 @@ static void write_slice9(const slice9_grid_t *g, uint32_t stride, const nt_sprit
 
 // #region emit_region
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_sprite_renderer_emit_region(nt_resource_t atlas, uint32_t region_index, const float *world_matrix, float origin_x, float origin_y, uint32_t color_packed, uint8_t flip_bits,
-                                    const float *custom, uint8_t custom_bytes) {
+void nt_sprite_renderer_emit_region(nt_atlas_t atlas, uint32_t region_index, const float *world_matrix, float origin_x, float origin_y, uint32_t color_packed, uint8_t flip_bits, const float *custom,
+                                    uint8_t custom_bytes) {
     NT_ASSERT(world_matrix != NULL);
-    NT_ASSERT(atlas.id != 0 && "nt_sprite_renderer_emit_region: invalid atlas handle");
-    NT_ASSERT(nt_resource_is_ready(atlas) && "nt_sprite_renderer_emit_region: atlas must be READY");
-
-    nt_atlas_region_handles_t h;
-    nt_atlas_get_region_handles(atlas, region_index, &h);
-    if (h.region->vertex_count == 0U) {
-        return; /* tombstone or out-of-range */
-    }
+    nt_atlas_region_view_t h;
+    nt_atlas_region_view(atlas, region_index, &h);
     nt_sprite_alloc_t a;
-    if (!emit_begin(nt_resource_get(h.page_resource), h.region->vertex_count, h.region->index_count, &a)) {
+    if (!emit_begin(h.page.id, h.region->vertex_count, h.region->index_count, &a)) {
         return;
     }
     const nt_sprite_material_t *m = &s_sprite.current;
@@ -621,23 +613,18 @@ void nt_sprite_renderer_emit_region(nt_resource_t atlas, uint32_t region_index, 
 
 // #region emit_geometry
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_sprite_renderer_emit_geometry(nt_resource_t atlas, uint32_t region_index, const float (*positions)[2], uint32_t vertex_count, const uint16_t *indices, uint32_t index_count,
+void nt_sprite_renderer_emit_geometry(nt_atlas_t atlas, uint32_t region_index, const float (*positions)[2], uint32_t vertex_count, const uint16_t *indices, uint32_t index_count,
                                       const float *world_matrix, uint32_t color_packed, const float *custom, uint8_t custom_bytes) {
     NT_ASSERT(positions != NULL && indices != NULL && world_matrix != NULL);
-    NT_ASSERT(atlas.id != 0 && "nt_sprite_renderer_emit_geometry: invalid atlas handle");
-    NT_ASSERT(nt_resource_is_ready(atlas) && "nt_sprite_renderer_emit_geometry: atlas must be READY");
     NT_ASSERT(vertex_count > 0U && index_count > 0U && "nt_sprite_renderer_emit_geometry: empty geometry");
     NT_ASSERT(index_count % 3U == 0U && "nt_sprite_renderer_emit_geometry: indices must form whole triangles");
     /* uint16 local indices address at most 65536 vertices; the byte sizes below must not wrap. */
     NT_ASSERT(vertex_count <= 65536U && index_count <= UINT32_MAX / 4U && "nt_sprite_renderer_emit_geometry: geometry too large");
 
-    nt_atlas_region_handles_t h;
-    nt_atlas_get_region_handles(atlas, region_index, &h);
-    if (h.region->vertex_count == 0U) {
-        return; /* tombstone */
-    }
+    nt_atlas_region_view_t h;
+    nt_atlas_region_view(atlas, region_index, &h);
     nt_sprite_alloc_t a;
-    if (!emit_begin(nt_resource_get(h.page_resource), vertex_count, index_count, &a)) {
+    if (!emit_begin(h.page.id, vertex_count, index_count, &a)) {
         return;
     }
     const nt_sprite_material_t *m = &s_sprite.current;
@@ -654,6 +641,8 @@ void nt_sprite_renderer_emit_geometry(nt_resource_t atlas, uint32_t region_index
         sum_u += h.uvs[i].atlas_u;
         sum_v += h.uvs[i].atlas_v;
     }
+    /* The atlas activator asserts that every region has geometry. */
+    // NOLINTNEXTLINE(clang-analyzer-core.DivideZero)
     const uint16_t shared_u = (uint16_t)(sum_u / h.region->vertex_count);
     const uint16_t shared_v = (uint16_t)(sum_v / h.region->vertex_count);
 
@@ -682,22 +671,17 @@ void nt_sprite_renderer_emit_geometry(nt_resource_t atlas, uint32_t region_index
 // #region emit_slice9
 /* src borders pick UV cut; dst borders set rendered corner/edge size. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_sprite_renderer_emit_slice9(nt_resource_t atlas, uint32_t region_index, const float *world_matrix, float w, float h, float origin_x, float origin_y, const uint16_t src_lrtb[4],
+void nt_sprite_renderer_emit_slice9(nt_atlas_t atlas, uint32_t region_index, const float *world_matrix, float w, float h, float origin_x, float origin_y, const uint16_t src_lrtb[4],
                                     float slice9_scale, uint32_t color_packed, uint8_t flip_bits, const float *custom, uint8_t custom_bytes) {
-    NT_ASSERT(atlas.id != 0 && "emit_slice9: invalid atlas handle");
-    NT_ASSERT(nt_resource_is_ready(atlas) && "emit_slice9: atlas must be READY");
     NT_ASSERT(world_matrix != NULL && "emit_slice9: world_matrix must be non-NULL (pass NT_MATH_MAT4_IDENTITY for none)");
     NT_ASSERT(isfinite(w) && isfinite(h) && isfinite(origin_x) && isfinite(origin_y));
     NT_ASSERT(isfinite(slice9_scale) && slice9_scale > 0.0F && "emit_slice9: slice9_scale must be finite > 0");
     NT_ASSERT(w >= 0.0F && h >= 0.0F && "slice9 target dimensions must be non-negative");
 
-    nt_atlas_region_handles_t rh;
-    nt_atlas_get_region_handles(atlas, region_index, &rh);
-    if (rh.region->vertex_count == 0U) {
-        return; /* tombstone */
-    }
+    nt_atlas_region_view_t rh;
+    nt_atlas_region_view(atlas, region_index, &rh);
     nt_sprite_alloc_t a;
-    if (!emit_begin(nt_resource_get(rh.page_resource), 16U, 54U, &a)) {
+    if (!emit_begin(rh.page.id, 16U, 54U, &a)) {
         return;
     }
     const nt_sprite_material_t *m = &s_sprite.current;
@@ -705,7 +689,7 @@ void nt_sprite_renderer_emit_slice9(nt_resource_t atlas, uint32_t region_index, 
         .region = rh.region,
         .uvs = rh.uvs,
         .src_lrtb = (src_lrtb != NULL) ? src_lrtb : rh.region->slice9_lrtb,
-        .band_per_px = slice9_scale * nt_atlas_get_inverse_pixels_per_unit(atlas),
+        .band_per_px = slice9_scale * rh.ipu,
         .w = w,
         .h = h,
         .origin_x = origin_x,
@@ -737,11 +721,10 @@ static void write_item(const nt_render_item_t *item, const nt_sprite_comp_view_t
     NT_ASSERT(t_idx != NT_INVALID_COMP_INDEX && "sprite render item: entity has no transform component");
     NT_ASSERT(d_idx != NT_INVALID_COMP_INDEX && "sprite render item: entity has no drawable component");
 
-    const nt_sprite_resolved_region_t *resolved = &sv->resolved[s_idx];
+    const nt_atlas_region_view_t *resolved = &sv->resolved[s_idx];
     uint8_t flags = sv->flags[s_idx];
     NT_ASSERT((flags & NT_SPRITE_FLAG_RESOLVED) != 0 && "sprite render item: sprite is unresolved");
     NT_ASSERT(resolved->region != NULL && "sprite render item: resolved region is NULL");
-    NT_ASSERT(resolved->region->vertex_count != 0 && "sprite render item: region is tombstoned");
     const nt_texture_region_t *r = resolved->region;
     NT_ASSERT(resolved->positions != NULL && resolved->uvs != NULL && resolved->indices != NULL);
 
@@ -810,17 +793,15 @@ void nt_sprite_renderer_draw_list(const nt_render_item_t *items, uint32_t count)
         const uint16_t leader_sprite = sv.sparse_indices[nt_entity_index(leader)];
         NT_ASSERT(leader_sprite != NT_INVALID_COMP_INDEX && "sprite render item: entity has no sprite component");
         /* Checked here as well as per item: an unresolved leader has no page and would skip the run. */
-        NT_ASSERT((sv.flags[leader_sprite] & NT_SPRITE_FLAG_RESOLVED) != 0 && sv.resolved[leader_sprite].region != NULL && sv.resolved[leader_sprite].region->vertex_count != 0 &&
-                  "sprite render item: sprite is unresolved or tombstoned");
-        const uint32_t page_tex = nt_resource_get(sv.resolved[leader_sprite].page_resource);
+        NT_ASSERT((sv.flags[leader_sprite] & NT_SPRITE_FLAG_RESOLVED) != 0 && "sprite render item: sprite is unresolved");
+        const uint32_t page_tex = sv.resolved[leader_sprite].page.id;
         /* Before the resolve, so the run's pipeline and vertex-input creates fall under its note. */
         NT_GFX_NOTE("sprite", NT_NOTE_STR("material", mat_info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex));
         if (mat->id != m.material.id) {
             resolve_material(*mat, mat_info, &m);
         }
-        if (m.pipeline.id == 0 || page_tex == 0) {
-            NT_GFX_NOTE("sprite", NT_NOTE_STR("material", mat_info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex),
-                        NT_NOTE_STR("drop", m.pipeline.id == 0 ? "program not ready" : "page not ready"));
+        if (m.pipeline.id == 0) {
+            NT_GFX_NOTE("sprite", NT_NOTE_STR("material", mat_info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex), NT_NOTE_STR("drop", "program not ready"));
             run_start = run_end;
             continue;
         }

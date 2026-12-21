@@ -66,14 +66,14 @@ static void tooltip_declare_caret(uint8_t fill_layer, nt_ui_tooltip_style_t *sty
     if (style->caret_size == 0U) {
         return;
     }
-    nt_atlas_resolve_ref(&style->caret);
-    if (style->caret.atlas.id == 0U || style->caret.region == NT_ATLAS_INVALID_REGION) {
+    (void)nt_atlas_ref_resolve(&style->caret);
+    if (style->caret.object.id == 0U || style->caret.region == NT_ATLAS_INVALID_REGION) {
         return;
     }
     const bool above = (side == NT_UI_POPUP_ABOVE); /* tooltip above target -> caret points DOWN */
     const uint8_t flip = above ? NT_SPRITE_FLAG_FLIP_Y : 0U;
     nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = style->caret.atlas, .region_index = style->caret.region, .slice9_scale = 1.0F, .flip_bits = flip};
+    *p = (nt_ui_image_payload_t){.atlas = style->caret.object, .region_index = style->caret.region, .slice9_scale = 1.0F, .flip_bits = flip};
     /* Attach the caret outside the matching panel edge: its base touches the panel, the apex points at
      * the target. The y-offset pushes it fully clear of the panel by its own height. */
     const float sz = (float)style->caret_size;
@@ -129,8 +129,8 @@ bool nt_ui_tooltip(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8
     pst.layer = fill_layer;                  /* widget-owned: the popup panel sits on the fill layer */
 
     /* Resolve the panel slice9 once: art-or-flat decides whether the panel can round (IMAGE bg can't). */
-    nt_atlas_resolve_ref(&style->panel_art);
-    const bool panel_art = (style->panel_art.atlas.id != 0U && style->panel_art.region != NT_ATLAS_INVALID_REGION);
+    (void)nt_atlas_ref_resolve(&style->panel_art);
+    const bool panel_art = (style->panel_art.object.id != 0U && style->panel_art.region != NT_ATLAS_INVALID_REGION);
 
     /* No overlay: it shows while the hover timer says so, then fades, above every overlay and taking no input. */
     nt_ui_popup_info_t info = {0};
@@ -149,7 +149,7 @@ bool nt_ui_tooltip(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8
             /* slice9 panel art: tint multiplies the sprite; IMAGE bg can't round, so cornerRadius is dropped
              * (rounding is baked into the sprite corners) — same rule as dropdown/menu/tabbar. */
             nt_ui_image_payload_t *pp = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-            *pp = (nt_ui_image_payload_t){.atlas = style->panel_art.atlas, .region_index = style->panel_art.region, .slice9_scale = style->slice9_scale};
+            *pp = (nt_ui_image_payload_t){.atlas = style->panel_art.object, .region_index = style->panel_art.region, .slice9_scale = style->slice9_scale};
             panel.image = (Clay_ImageElementConfig){.imageData = pp};
             panel.backgroundColor = nt_ui_unpack_tint(style->panel_tint);
         } else {

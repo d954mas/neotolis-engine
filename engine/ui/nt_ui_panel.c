@@ -44,11 +44,10 @@ void nt_ui_panel_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, n
     final.userData = (void *)data;
 
     /* Late-bind: resolve lazily, memoize into *region. Unresolved -> open the container with no bg IMAGE. */
-    nt_atlas_resolve_ref(region);
-    if (region->region != NT_ATLAS_INVALID_REGION) {
+    if (nt_atlas_ref_resolve(region).id != 0U) {
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
         *p = (nt_ui_image_payload_t){
-            .atlas = region->atlas,
+            .atlas = region->object,
             .region_index = region->region,
             .origin_x = style->origin_x,
             .origin_y = style->origin_y,

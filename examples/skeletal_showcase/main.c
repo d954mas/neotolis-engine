@@ -576,7 +576,6 @@ static nt_program_ref_t s_sprite_program;
 static nt_program_ref_t s_text_program;
 static bool s_atlas_bound;
 static bool s_font_bound;
-static uint32_t s_white_region;
 static nt_ui_button_style_t s_button_style;
 static nt_ui_slider_style_t s_slider_style;
 static nt_ui_checkbox_style_t s_checkbox_style;
@@ -2523,9 +2522,7 @@ static void link_programs(void) {
 
 static void try_bind_resources(void) {
     if (!s_atlas_bound && nt_resource_is_ready(s_atlas)) {
-        s_white_region = nt_atlas_find_region(s_atlas, ASSET_ATLAS_REGION_SKELETAL_SHOWCASE_UI__WHITE.value);
-        NT_ASSERT(s_white_region != NT_ATLAS_INVALID_REGION);
-        nt_ui_set_atlas_white_region(s_ui, s_atlas, s_white_region);
+        nt_ui_set_atlas_white_region(s_ui, s_atlas, ASSET_ATLAS_REGION_SKELETAL_SHOWCASE_UI__WHITE.value);
         s_atlas_bound = true;
     }
     if (!s_font_bound && nt_resource_pack_state(nt_hash32_str("skeletal_showcase")) == NT_PACK_STATE_READY) {
@@ -5111,7 +5108,7 @@ int main(int argc, char *argv[]) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
     /* Capacity counts every skeletal asset of the mounted packs: an NSKL and an NSKN per imported rig plus the clips. */
     nt_skeletal_assets_init(SKELETAL_ASSET_COUNT);
-    nt_atlas_init();
+    nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 24});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
     nt_shape_renderer_init();
@@ -5203,6 +5200,7 @@ int main(int argc, char *argv[]) {
     nt_material_destroy(s_text_material);
     nt_material_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_skeletal_assets_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();

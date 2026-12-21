@@ -48,7 +48,7 @@ typedef struct {
     uint16_t border_px;              /* px border width (0 = no border even if border_color set) */
     uint16_t corner_radius;          /* px panel rounding (flat fallback only; IMAGE bg can't round) */
 } nt_ui_tooltip_style_t;
-_Static_assert(sizeof(nt_ui_tooltip_style_t) == 80, "nt_ui_tooltip_style_t stable ABI (2x16 ref + 5 u32 + 4 float + 6 u16)");
+_Static_assert(sizeof(nt_ui_tooltip_style_t) == 96, "nt_ui_tooltip_style_t stable ABI (2x24 ref + 5 u32 + 4 float + 6 u16)");
 
 /* Valid baseline style (dark), 0.5s reveal delay. */
 nt_ui_tooltip_style_t nt_ui_tooltip_style_defaults(void);

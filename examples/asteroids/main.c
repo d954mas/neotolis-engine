@@ -1261,8 +1261,7 @@ static void init_ui_styles(void) {
 
 static void init_ui(void) {
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
-    const nt_result_t atlas_result = nt_atlas_init();
-    NT_ASSERT(atlas_result == NT_OK);
+    nt_atlas_init(1);
     nt_ui_module_init();
     nt_ui_create_desc_t desc = nt_ui_create_desc_defaults();
     desc.max_elements = 384;
@@ -1474,9 +1473,7 @@ static void build_ui(void) {
         return;
     }
     if (!s_ui_atlas_bound) {
-        const uint32_t white = nt_atlas_find_region(s_ui_atlas, ASSET_ATLAS_REGION_ASTEROIDS_UI_ATLAS__WHITE.value);
-        NT_ASSERT(white != NT_ATLAS_INVALID_REGION);
-        nt_ui_set_atlas_white_region(s_ui, s_ui_atlas, white);
+        nt_ui_set_atlas_white_region(s_ui, s_ui_atlas, ASSET_ATLAS_REGION_ASTEROIDS_UI_ATLAS__WHITE.value);
         s_ui_atlas_bound = true;
     }
     if (g_nt_window.width == 0 || g_nt_window.height == 0 || g_nt_window.fb_width == 0 || g_nt_window.fb_height == 0) {
@@ -2373,6 +2370,7 @@ int main(int argc, char **argv) {
     }
     nt_material_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();

@@ -36,3 +36,9 @@ NTPACK v5 migration (2026-12-16): recaptured pack SHA after shortening the
 header to 12 bytes, dropping the data padding and switching the checksum to
 XXH64. Reverse conversion of every new pack to v4 reproduced its previous SHA
 exactly; payloads and structural region dumps are unchanged.
+
+Atlas v9 / ATLAS_PAGE migration (2026-12-22): recaptured pack SHA after atlas
+pages became NT_ASSET_ATLAS_PAGE entries (type 10, was TEXTURE) and the atlas
+format moved to version 9. Reverse conversion of every new pack (page type back
+to TEXTURE, atlas version back to 8, checksum recomputed) reproduced its
+previous SHA exactly; payloads and structural region dumps are unchanged.

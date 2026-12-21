@@ -28,7 +28,7 @@ typedef struct {
     float value_speed;                     /* fill ease toward value (0 = instant) */
     float opacity;                         /* whole-widget, INHERITS to children */
 } nt_ui_progress_style_t;
-_Static_assert(sizeof(nt_ui_progress_style_t) == 64, "nt_ui_progress_style_t stable ABI (2x16 ref + 2 tint + 2 size + 2 enum + speed + opacity)");
+_Static_assert(sizeof(nt_ui_progress_style_t) == 80, "nt_ui_progress_style_t stable ABI (2x24 ref + 2 tint + 2 size + 2 enum + speed + opacity)");
 
 /* Read-only bar; value clamped to [0,1]. No interaction (no return value). Engine owns
  * .id/.userData on the decl; data must NOT set HAS_TRANSFORM/HAS_OPACITY. */

@@ -33,7 +33,8 @@ static inline nt_sprite_comp_desc_t nt_sprite_comp_desc_defaults(void) {
 nt_result_t nt_sprite_comp_init(const nt_sprite_comp_desc_t *desc);
 void nt_sprite_comp_shutdown(void);
 
-/* Explicit sync step. Game code should call this after nt_resource_step(). */
+/* Explicit sync step: call after nt_resource_step() and after any unmount, restore_gpu or bind,
+ * before view, draw_list or reset_origin (they assert it). Resolved views borrow the atlas object. */
 void nt_sprite_comp_sync_resources(void);
 
 /* ---- Per-entity operations ---- */
@@ -45,7 +46,8 @@ bool nt_sprite_comp_is_resolved(nt_entity_t entity);
 
 /* ---- Region binding ---- */
 
-/* Atlas must be READY; resolves immediately. */
+/* Atlas must be published; resolves immediately. The region index is valid for the current atlas
+ * object only: the binding keeps the region's name and re-finds it in a replacement. */
 void nt_sprite_comp_set_region(nt_entity_t entity, nt_resource_t atlas, uint16_t region_index);
 
 /* Stores atlas + hash; resolves on next sync_resources(). */
@@ -87,16 +89,6 @@ const uint16_t *nt_sprite_comp_region_index(nt_entity_t entity);
 const float *nt_sprite_comp_origin(nt_entity_t entity);
 const uint8_t *nt_sprite_comp_flags(nt_entity_t entity);
 
-/* Borrows atlas snapshot data; refresh through resolve after snapshot replacement. */
-typedef struct {
-    const nt_texture_region_t *region;
-    const float (*positions)[2];
-    const nt_atlas_uv_t *uvs;
-    const uint16_t *indices;
-    nt_resource_t page_resource;
-    float ipu; /* the atlas's inverse pixels per unit */
-} nt_sprite_resolved_region_t;
-
 /* Bulk SoA view — pointers stable for module lifetime; values shift on add/remove.
  * Reads of region_index/origin/resolved require flags[i] & RESOLVED. */
 
@@ -107,7 +99,7 @@ typedef struct {
     const nt_resource_t *atlas;
     const uint64_t *region_hash;
     const uint16_t *region_index;
-    const nt_sprite_resolved_region_t *resolved;
+    const nt_atlas_region_view_t *resolved; /* borrows the atlas object until the next resource change */
     const float (*origin)[2];
     const uint16_t (*slice9_lrtb)[4];
     const float *slice9_scale;

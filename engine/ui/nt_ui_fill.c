@@ -52,8 +52,8 @@ void nt_ui_fill_emit(nt_ui_context_t *ctx, uint8_t layer, nt_atlas_region_ref_t 
     const float r = nt_ui_clampf(ratio, 0.0F, 1.0F);
 
     /* No-art terminal: resolve in place; skip the whole emit when there is no region. */
-    nt_atlas_resolve_ref(fill_ref);
-    if (fill_ref->atlas.id == 0U || fill_ref->region == NT_ATLAS_INVALID_REGION) {
+    (void)nt_atlas_ref_resolve(fill_ref);
+    if (fill_ref->object.id == 0U || fill_ref->region == NT_ATLAS_INVALID_REGION) {
         return;
     }
 

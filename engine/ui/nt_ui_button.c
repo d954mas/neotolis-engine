@@ -114,18 +114,18 @@ nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element
     // #region open_clay_image
     /* Resolve the STYLE-OWNED refs in place FIRST (memoizes into the style), then inherit by value —
      * resolving the by-value bg would lose the memoize. */
-    nt_atlas_resolve_ref(&st->bg);
-    nt_atlas_resolve_ref(&style->idle.bg);
+    (void)nt_atlas_ref_resolve(&st->bg);
+    (void)nt_atlas_ref_resolve(&style->idle.bg);
     /* Atomic ref: a non-idle state with atlas.id==0 inherits the idle state's whole ref. */
-    const nt_atlas_region_ref_t bg = nt_ui_ref_or(st->bg, style->idle.bg);
-    const nt_resource_t st_atlas = bg.atlas;
+    const nt_atlas_region_ref_t bg = *nt_ui_ref_or(&st->bg, &style->idle.bg);
+    const nt_atlas_t st_atlas = bg.object;
     const uint32_t region = bg.region;
 
     const Clay_Color tint = nt_ui_unpack_tint(st->bg_tint);
 
     Clay_ElementDeclaration final = (decl != NULL) ? *decl : (Clay_ElementDeclaration){0};
     final.id = (Clay_ElementId){.id = id};
-    /* Resolved atlas.id == 0 = text-only button (no art). region still INVALID = atlas not ready yet:
+    /* No object = text-only button (no art) or atlas not published yet; INVALID region = name absent:
      * skip the IMAGE this frame (mirror the image skip) rather than emit an invalid region_index. */
     if (st_atlas.id != 0U && region != NT_ATLAS_INVALID_REGION) {
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);

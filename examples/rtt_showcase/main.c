@@ -266,12 +266,7 @@ static void make_targets(uint16_t width, uint16_t height) {
 
 static void try_bind_ui_resources(void) {
     if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        uint32_t white_region = nt_atlas_find_region(s_atlas_handle, ASSET_ATLAS_REGION_RTT_SHOWCASE_UI_ATLAS__WHITE.value);
-        NT_ASSERT(white_region != NT_ATLAS_INVALID_REGION);
-        if (white_region == NT_ATLAS_INVALID_REGION) {
-            return;
-        }
-        nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, white_region);
+        nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, ASSET_ATLAS_REGION_RTT_SHOWCASE_UI_ATLAS__WHITE.value);
         s_atlas_bound = true;
         nt_log_info("rtt_showcase: UI atlas white region bound");
     }
@@ -576,7 +571,7 @@ int main(void) {
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init();
+    nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
     nt_ui_module_init();
@@ -653,6 +648,7 @@ int main(void) {
     nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();

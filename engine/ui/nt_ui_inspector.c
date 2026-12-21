@@ -102,7 +102,7 @@ const char *nt_ui_internal_format_mem_line(const nt_ui_context_t *ctx, char *buf
 
 // #region overlay_draw helpers
 /* GL Y-up; (x, y_top) is the top-left. */
-static void overlay_emit_rect(nt_resource_t atlas, uint32_t region, float x, float y_top, float w, float h, uint32_t color) {
+static void overlay_emit_rect(nt_atlas_t atlas, uint32_t region, float x, float y_top, float w, float h, uint32_t color) {
     if (w <= 0.0F || h <= 0.0F) {
         return;
     }
@@ -116,7 +116,7 @@ static void overlay_emit_rect(nt_resource_t atlas, uint32_t region, float x, flo
     nt_sprite_renderer_emit_geometry(atlas, region, verts, 4U, indices, 6U, NT_MATH_MAT4_IDENTITY, color, NULL, 0U);
 }
 
-static void overlay_emit_outline(nt_resource_t atlas, uint32_t region, float x, float y_top, float w, float h, float t, uint32_t color) {
+static void overlay_emit_outline(nt_atlas_t atlas, uint32_t region, float x, float y_top, float w, float h, float t, uint32_t color) {
     overlay_emit_rect(atlas, region, x, y_top, w, t, color);         /* top */
     overlay_emit_rect(atlas, region, x, y_top - h + t, w, t, color); /* bottom */
     overlay_emit_rect(atlas, region, x, y_top, t, h, color);         /* left */
@@ -143,10 +143,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
     if (!ctx->inspector_active || ctx->inspector_highlight_id == 0U) {
         return;
     }
-    if (ctx->atlas.id == 0U || ctx->sprite_material.id == 0U) {
-        return;
-    }
-    if (!nt_resource_is_ready(ctx->atlas)) {
+    if (ctx->sprite_material.id == 0U || nt_ui_internal_white(ctx).id == 0U) {
         return;
     }
 
@@ -196,12 +193,12 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
                     {vr + (float)pad[1], vb + (float)pad[3]},
                     {vl - (float)pad[0], vb + (float)pad[3]},
                 };
-                nt_ui_internal_emit_filled_quad_m(ctx->atlas, ctx->white_region, pad_corners, m, 0x6033FFFFU);
-                nt_ui_internal_emit_outline_m(ctx->atlas, ctx->white_region, pad_corners, 2.0F, m, 0xFF00FFFFU);
+                nt_ui_internal_emit_filled_quad_m(ctx->white.object, ctx->white.region, pad_corners, m, 0x6033FFFFU);
+                nt_ui_internal_emit_outline_m(ctx->white.object, ctx->white.region, pad_corners, 2.0F, m, 0xFF00FFFFU);
             }
             const float vis_corners[4][2] = {{vl, vt}, {vr, vt}, {vr, vb}, {vl, vb}};
-            nt_ui_internal_emit_filled_quad_m(ctx->atlas, ctx->white_region, vis_corners, m, 0x641C42A8U);
-            nt_ui_internal_emit_outline_m(ctx->atlas, ctx->white_region, vis_corners, 2.0F, m, 0xFFFFFFFFU);
+            nt_ui_internal_emit_filled_quad_m(ctx->white.object, ctx->white.region, vis_corners, m, 0x641C42A8U);
+            nt_ui_internal_emit_outline_m(ctx->white.object, ctx->white.region, vis_corners, 2.0F, m, 0xFFFFFFFFU);
 
             if (can_label) {
                 char buf[80];
@@ -251,8 +248,8 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
             for (uint32_t k = 0; k < 4U; ++k) {
                 nt_ui_internal_project_layout_to_world(z->m, layout_h, pad_corners[k][0], pad_corners[k][1], &pad_corners[k][0], &pad_corners[k][1]);
             }
-            nt_ui_internal_emit_filled_quad(ctx->atlas, ctx->white_region, pad_corners, 0x6033FFFFU);
-            nt_ui_internal_emit_outline(ctx->atlas, ctx->white_region, pad_corners, 1.0F, 0xFF00FFFFU);
+            nt_ui_internal_emit_filled_quad(ctx->white.object, ctx->white.region, pad_corners, 0x6033FFFFU);
+            nt_ui_internal_emit_outline(ctx->white.object, ctx->white.region, pad_corners, 1.0F, 0xFF00FFFFU);
         }
         float vis_corners[4][2] = {
             {z->visual_l, z->visual_t},
@@ -263,8 +260,8 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
         for (uint32_t k = 0; k < 4U; ++k) {
             nt_ui_internal_project_layout_to_world(z->m, layout_h, vis_corners[k][0], vis_corners[k][1], &vis_corners[k][0], &vis_corners[k][1]);
         }
-        nt_ui_internal_emit_filled_quad(ctx->atlas, ctx->white_region, vis_corners, 0x641C42A8U);
-        nt_ui_internal_emit_outline(ctx->atlas, ctx->white_region, vis_corners, 2.0F, 0xFFFFFFFFU);
+        nt_ui_internal_emit_filled_quad(ctx->white.object, ctx->white.region, vis_corners, 0x641C42A8U);
+        nt_ui_internal_emit_outline(ctx->white.object, ctx->white.region, vis_corners, 2.0F, 0xFFFFFFFFU);
 
         /* Label at corner with max y (GL-Y-up TOP of projected quad). */
         if (can_label) {
@@ -312,12 +309,12 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
         const float pad_y_top = gl_y_top + pt;
         const float pad_w = w + pl + pr;
         const float pad_h = h + pt + pb;
-        overlay_emit_rect(ctx->atlas, ctx->white_region, pad_x, pad_y_top, pad_w, pad_h, 0x6033FFFFU);
-        overlay_emit_outline(ctx->atlas, ctx->white_region, pad_x, pad_y_top, pad_w, pad_h, 1.0F, 0xFF00FFFFU);
+        overlay_emit_rect(ctx->white.object, ctx->white.region, pad_x, pad_y_top, pad_w, pad_h, 0x6033FFFFU);
+        overlay_emit_outline(ctx->white.object, ctx->white.region, pad_x, pad_y_top, pad_w, pad_h, 1.0F, 0xFF00FFFFU);
     }
     /* Matches Clay__debugViewHighlightColor. */
-    overlay_emit_rect(ctx->atlas, ctx->white_region, gl_x, gl_y_top, w, h, 0x641C42A8U);
-    overlay_emit_outline(ctx->atlas, ctx->white_region, gl_x, gl_y_top, w, h, 2.0F, 0xFFFFFFFFU);
+    overlay_emit_rect(ctx->white.object, ctx->white.region, gl_x, gl_y_top, w, h, 0x641C42A8U);
+    overlay_emit_outline(ctx->white.object, ctx->white.region, gl_x, gl_y_top, w, h, 2.0F, 0xFFFFFFFFU);
 
     if (can_label) {
         char buf[80];

@@ -188,10 +188,10 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
     // #region resolve bg ref + flat fallback
     /* Resolve STYLE-OWNED refs in place FIRST (memoizes), then inherit by value. Atomic ref: a non-idle
      * state with atlas.id==0 inherits idle's whole ref; idle no-art -> flat `fill` color. */
-    nt_atlas_resolve_ref(&st->bg);
-    nt_atlas_resolve_ref(&style->idle.bg);
-    const nt_atlas_region_ref_t bg = nt_ui_ref_or(st->bg, style->idle.bg);
-    const bool has_art = (bg.atlas.id != 0U && bg.region != NT_ATLAS_INVALID_REGION);
+    (void)nt_atlas_ref_resolve(&st->bg);
+    (void)nt_atlas_ref_resolve(&style->idle.bg);
+    const nt_atlas_region_ref_t bg = *nt_ui_ref_or(&st->bg, &style->idle.bg);
+    const bool has_art = (bg.object.id != 0U && bg.region != NT_ATLAS_INVALID_REGION);
     // #endregion
 
     /* Accent: eased grow-in on style->accent_side (NONE disables). resolve_accent rounds to whole px
@@ -216,7 +216,7 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
          * rejects IMAGE + cornerRadius, so an IMAGE tab is NOT rounded here — rounding is baked into the
          * sprite's slice9 corners. (Setting both trips Clay's contract assert.) */
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = bg.atlas, .region_index = bg.region, .slice9_scale = style->slice9_scale};
+        *p = (nt_ui_image_payload_t){.atlas = bg.object, .region_index = bg.region, .slice9_scale = style->slice9_scale};
         decl.image = (Clay_ImageElementConfig){.imageData = p};
         decl.backgroundColor = nt_ui_unpack_tint(st->bg_tint);
     } else {
@@ -265,12 +265,11 @@ static void tabbar_draw_icon_image(nt_ui_context_t *ctx, uint8_t fill_layer, con
         return;
     }
     nt_atlas_region_ref_t ic = *icon; /* per-tab ref (not style-owned): resolve by-value, never memoize */
-    nt_atlas_resolve_ref(&ic);
-    if (ic.region == NT_ATLAS_INVALID_REGION) {
+    if (nt_atlas_ref_resolve(&ic).id == 0U) {
         return;
     }
     nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = ic.atlas, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
+    *p = (nt_ui_image_payload_t){.atlas = ic.object, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = (Clay_ImageElementConfig){.imageData = p}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
 }
 

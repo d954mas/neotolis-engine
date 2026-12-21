@@ -41,7 +41,7 @@ typedef struct {
     float scale;              /* eased render-only scale (1.0 = none) */
     float opacity;            /* eased render-only opacity [0,1] */
 } nt_ui_tab_state_t;
-_Static_assert(sizeof(nt_ui_tab_state_t) == 32, "nt_ui_tab_state_t stable ABI (16 ref + 2 u32 + 2 float)");
+_Static_assert(sizeof(nt_ui_tab_state_t) == 40, "nt_ui_tab_state_t stable ABI (24 ref + 2 u32 + 2 float)");
 
 /* Visual knobs. Colors are 0xAABBGGRR. Per-tab art/fill lives in the idle/hover/selected states. */
 typedef struct {
@@ -64,7 +64,7 @@ typedef struct {
     uint8_t dir;                             /* nt_ui_tabbar_dir_t */
     uint8_t accent_side;                     /* nt_ui_tabbar_accent_t (NONE disables the accent) */
 } nt_ui_tabbar_style_t;
-_Static_assert(sizeof(nt_ui_tabbar_style_t) == 144, "nt_ui_tabbar_style_t stable ABI (3x32 state + 4 u32 + 4 float + 7 u16 + 1 dir + 1 accent_side)");
+_Static_assert(sizeof(nt_ui_tabbar_style_t) == 168, "nt_ui_tabbar_style_t stable ABI (3x40 state + 4 u32 + 4 float + 7 u16 + 1 dir + 1 accent_side)");
 
 /* Valid baseline style (dark, vertical) that looks polished with flat colors and NO atlas art. */
 nt_ui_tabbar_style_t nt_ui_tabbar_style_defaults(void);

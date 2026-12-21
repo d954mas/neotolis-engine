@@ -108,9 +108,9 @@ static void cb_emit_box(const cb_emit_args_t *e) {
             },
     };
     /* No-art terminal: atlas.id == 0 => skip the IMAGE. region still INVALID = atlas not ready: skip too. */
-    if (e->box_ref.atlas.id != 0U && e->box_ref.region != NT_ATLAS_INVALID_REGION) {
+    if (e->box_ref.object.id != 0U && e->box_ref.region != NT_ATLAS_INVALID_REGION) {
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = e->box_ref.atlas, .region_index = e->box_ref.region, .slice9_scale = 1.0F};
+        *p = (nt_ui_image_payload_t){.atlas = e->box_ref.object, .region_index = e->box_ref.region, .slice9_scale = 1.0F};
         box_decl.image = (Clay_ImageElementConfig){.imageData = p};
     }
     box_decl.backgroundColor = nt_ui_unpack_tint(e->cell->box_tint);
@@ -251,12 +251,12 @@ static void cb_core(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     }
     nt_ui_cb_state_t *cell = &row[state];
     /* Resolve the STYLE-OWNED cell + idle-row terminal refs in place BEFORE the inherit pick. */
-    nt_atlas_resolve_ref(&cell->box);
-    nt_atlas_resolve_ref(&cell->check);
-    nt_atlas_resolve_ref(&row[NT_UI_CB_IDLE].box);
-    nt_atlas_resolve_ref(&row[NT_UI_CB_IDLE].check);
-    const nt_atlas_region_ref_t box_ref = nt_ui_ref_or(cell->box, row[NT_UI_CB_IDLE].box);
-    const nt_atlas_region_ref_t check_ref = nt_ui_ref_or(cell->check, row[NT_UI_CB_IDLE].check);
+    (void)nt_atlas_ref_resolve(&cell->box);
+    (void)nt_atlas_ref_resolve(&cell->check);
+    (void)nt_atlas_ref_resolve(&row[NT_UI_CB_IDLE].box);
+    (void)nt_atlas_ref_resolve(&row[NT_UI_CB_IDLE].check);
+    const nt_atlas_region_ref_t box_ref = *nt_ui_ref_or(&cell->box, &row[NT_UI_CB_IDLE].box);
+    const nt_atlas_region_ref_t check_ref = *nt_ui_ref_or(&cell->check, &row[NT_UI_CB_IDLE].check);
     // #endregion
     // #region one anim call
     /* ONE combined target: state group at state_speed + value_t at value_speed. */

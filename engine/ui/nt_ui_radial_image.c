@@ -37,8 +37,7 @@ void nt_ui_radial_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
 
     /* No-art terminal: resolve lazily, memoize into *region; skip the emit on an
      * unresolved/no-art ref (mirror nt_ui_fill.c). */
-    nt_atlas_resolve_ref(region);
-    if (region->region == NT_ATLAS_INVALID_REGION) {
+    if (nt_atlas_ref_resolve(region).id == 0U) {
         return;
     }
 
@@ -51,7 +50,7 @@ void nt_ui_radial_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     };
     static const char *const attr_names[] = {"a_radial", "a_tint", "a_uvrect", "a_layout", NULL};
     const nt_ui_image_custom_t img = {
-        .atlas = region->atlas,
+        .atlas = region->object,
         .region_index = region->region,
         .material = style->material,
         .custom_attrs = blk,

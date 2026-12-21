@@ -140,18 +140,18 @@ static void assert_style_valid(const nt_ui_dropdown_style_t *style) {
 /* Resolve a per-state bg ref + the atomic-inherit from idle; reports whether art should be emitted.
  * Mirrors nt_ui_tabbar: resolve STYLE-OWNED refs in place FIRST (memoizes), then inherit by value. */
 static bool dropdown_resolve_bg(nt_ui_dd_state_t *st, nt_ui_dd_state_t *idle, nt_atlas_region_ref_t *out) {
-    nt_atlas_resolve_ref(&st->bg);
-    nt_atlas_resolve_ref(&idle->bg);
-    const nt_atlas_region_ref_t bg = nt_ui_ref_or(st->bg, idle->bg);
+    (void)nt_atlas_ref_resolve(&st->bg);
+    (void)nt_atlas_ref_resolve(&idle->bg);
+    const nt_atlas_region_ref_t bg = *nt_ui_ref_or(&st->bg, &idle->bg);
     *out = bg;
-    return (bg.atlas.id != 0U && bg.region != NT_ATLAS_INVALID_REGION);
+    return (bg.object.id != 0U && bg.region != NT_ATLAS_INVALID_REGION);
 }
 
 /* Apply a resolved per-state look (slice9 art tinted, or flat fill) onto a decl. */
 static void dropdown_apply_bg(Clay_ElementDeclaration *decl, bool has_art, const nt_atlas_region_ref_t *bg, const nt_ui_dd_state_t *st, float slice9_scale) {
     if (has_art) {
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = bg->atlas, .region_index = bg->region, .slice9_scale = slice9_scale};
+        *p = (nt_ui_image_payload_t){.atlas = bg->object, .region_index = bg->region, .slice9_scale = slice9_scale};
         decl->image = (Clay_ImageElementConfig){.imageData = p};
         decl->backgroundColor = nt_ui_unpack_tint(st->bg_tint);
     } else {
@@ -166,8 +166,8 @@ static bool dropdown_has_chevron(nt_ui_dropdown_style_t *style) {
     if (style->chevron_size == 0U) {
         return false;
     }
-    nt_atlas_resolve_ref(&style->chevron);
-    return style->chevron.atlas.id != 0U && style->chevron.region != NT_ATLAS_INVALID_REGION;
+    (void)nt_atlas_ref_resolve(&style->chevron);
+    return style->chevron.object.id != 0U && style->chevron.region != NT_ATLAS_INVALID_REGION;
 }
 
 /* The chevron sprite at the trigger's right edge. Eased open-rotation: 0 closed -> ~180deg open (the
@@ -178,7 +178,7 @@ static void dropdown_declare_chevron(nt_ui_context_t *ctx, uint8_t fill_layer, u
         return;
     }
     nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = style->chevron.atlas, .region_index = style->chevron.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
+    *p = (nt_ui_image_payload_t){.atlas = style->chevron.object, .region_index = style->chevron.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
     /* Eased rotation tied to the open amount so the affordance reads the open/close reveal. */
     const nt_ui_transform_t chev_t = {.scale_x = 1.0F, .scale_y = 1.0F, .scale_z = 1.0F, .rotation_z = open_t * 3.14159265F};
     const nt_ui_element_data_t *chev_data = nt_ui_make_element_data_xform(fill_layer, NULL, &chev_t, 1.0F);
@@ -245,10 +245,9 @@ static bool dropdown_declare_row(nt_ui_context_t *ctx, uint8_t fill_layer, uint8
             CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
                 if (icon != NULL && icon->atlas.id != 0U) {
                     nt_atlas_region_ref_t ic = *icon; /* by-value copy: per-row refs aren't style-owned, can't memoize */
-                    nt_atlas_resolve_ref(&ic);
-                    if (ic.region != NT_ATLAS_INVALID_REGION) {
+                    if (nt_atlas_ref_resolve(&ic).id != 0U) {
                         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-                        *p = (nt_ui_image_payload_t){.atlas = ic.atlas, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
+                        *p = (nt_ui_image_payload_t){.atlas = ic.object, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
                         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = (Clay_ImageElementConfig){.imageData = p}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
                     }
                 }
@@ -329,7 +328,7 @@ static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t
 static void combo_apply_panel_bg(Clay_ElementDeclaration *decl, const nt_ui_dropdown_style_t *style, bool panel_art) {
     if (panel_art) {
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = style->panel_bg.atlas, .region_index = style->panel_bg.region, .slice9_scale = style->slice9_scale};
+        *p = (nt_ui_image_payload_t){.atlas = style->panel_bg.object, .region_index = style->panel_bg.region, .slice9_scale = style->slice9_scale};
         decl->image = (Clay_ImageElementConfig){.imageData = p};
         decl->backgroundColor = nt_ui_unpack_tint(style->panel_tint);
     } else {
@@ -380,8 +379,8 @@ static bool combo_open_list(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t la
     pst.ease_speed = style->open_ease_speed;
     pst.layer = fill_layer;
 
-    nt_atlas_resolve_ref(&style->panel_bg);
-    const bool panel_art = (style->panel_bg.atlas.id != 0U && style->panel_bg.region != NT_ATLAS_INVALID_REGION);
+    (void)nt_atlas_ref_resolve(&style->panel_bg);
+    const bool panel_art = (style->panel_bg.object.id != 0U && style->panel_bg.region != NT_ATLAS_INVALID_REGION);
 
     if (!nt_ui_popup_begin(ctx, id, &pst, &anc, NULL)) {
         return false; /* hidden: nothing declared, no end */

@@ -36,7 +36,7 @@ typedef struct {
      * disables recycling (absolute ids; safe only for rows without per-id widget state). */
     uint32_t id_ring;
 } nt_ui_vlist_style_t;
-_Static_assert(sizeof(nt_ui_vlist_style_t) == 104, "nt_ui_vlist_style_t stable ABI (88B scroll + i32 overscan + f32 gap + u32 id_ring + 4B tail pad, 8B aligned)");
+_Static_assert(sizeof(nt_ui_vlist_style_t) == 120, "nt_ui_vlist_style_t stable ABI (104B scroll + i32 overscan + f32 gap + u32 id_ring + 4B tail pad, 8B aligned)");
 
 /* Valid baseline: y-only-derived scroll defaults, 2-row overscan, no gap, id_ring 256. */
 nt_ui_vlist_style_t nt_ui_vlist_style_defaults(void);

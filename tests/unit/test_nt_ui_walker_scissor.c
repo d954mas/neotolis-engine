@@ -305,7 +305,7 @@ static void test_3d_walk_sets_the_viewport(void) {
 
 /* A walk that draws nothing yet still leaves the pass viewport and scissor at its rect. */
 static void test_walk_before_atlas_ready_sets_the_rect(void) {
-    s_fx.ctx->atlas.id = 0;
+    s_fx.ctx->white.atlas.id = 0;
     begin(800.0F, 600.0F, (nt_ui_viewport_t){50, 60, 300, 200}, NULL);
     end_and_walk();
     int vp[4];

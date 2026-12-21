@@ -43,7 +43,7 @@ typedef struct {
     float scale;              /* eased render-only scale (1.0 = none) */
     float opacity;            /* eased render-only opacity [0,1] */
 } nt_ui_dd_state_t;
-_Static_assert(sizeof(nt_ui_dd_state_t) == 32, "nt_ui_dd_state_t stable ABI (16 ref + 2 u32 + 2 float)");
+_Static_assert(sizeof(nt_ui_dd_state_t) == 40, "nt_ui_dd_state_t stable ABI (24 ref + 2 u32 + 2 float)");
 
 /* Visual knobs. Colors are 0xAABBGGRR. The trigger + rows are per-state models; the list panel is an
  * optional slice9 (panel_bg ref) with a flat panel_fill fallback. layer comes from the call
@@ -73,7 +73,7 @@ typedef struct {
     uint16_t chevron_size;                                           /* px chevron sprite box (0 = no chevron even if a ref is set) */
     uint16_t panel_corner_radius;                                    /* px panel rounding (flat fallback only; IMAGE bg can't round) */
 } nt_ui_dropdown_style_t;
-_Static_assert(sizeof(nt_ui_dropdown_style_t) == 400, "nt_ui_dropdown_style_t stable ABI (7x32 state + 2x16 ref + 88 scroll + 5 u32 + 5 float + 8 u16 + tail pad)");
+_Static_assert(sizeof(nt_ui_dropdown_style_t) == 488, "nt_ui_dropdown_style_t stable ABI (7x40 state + 2x24 ref + 104 scroll + 5 u32 + 5 float + 8 u16 + tail pad)");
 
 /* Valid baseline style (dark) that looks polished with flat colors and NO atlas art (wire refs to opt in). */
 nt_ui_dropdown_style_t nt_ui_dropdown_style_defaults(void);

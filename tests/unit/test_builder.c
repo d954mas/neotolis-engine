@@ -868,7 +868,7 @@ void test_atlas_texture_option_aliases_are_canonicalized(void) {
     bool found_page = false;
     const NtBuildTextureData *td = NULL;
     for (uint32_t i = 0; i < ctx->pending_count; i++) {
-        if (ctx->pending[i].kind == NT_BUILD_ASSET_TEXTURE) {
+        if (ctx->pending[i].kind == NT_BUILD_ASSET_ATLAS_PAGE) {
             td = (const NtBuildTextureData *)ctx->pending[i].data;
             TEST_ASSERT_EQUAL(NT_TEXTURE_FORMAT_RGBA8, td->opts.format);
             found_page = true;
@@ -1142,7 +1142,7 @@ void test_atlas_page_carries_the_mip_mode(void) {
         const NtAssetEntry *entries = (const NtAssetEntry *)(pack + sizeof(NtPackHeader));
         const NtTextureAssetHeader *tex = NULL;
         for (uint32_t i = 0; i < pack_hdr->asset_count; i++) {
-            if (entries[i].asset_type == NT_ASSET_TEXTURE) {
+            if (entries[i].asset_type == NT_ASSET_ATLAS_PAGE) {
                 tex = (const NtTextureAssetHeader *)(pack + entries[i].offset);
             }
         }
@@ -8176,7 +8176,7 @@ void test_atlas_real_pipeline_preserves_hole(void) {
     const NtAssetEntry *entries = (const NtAssetEntry *)(pack + sizeof(NtPackHeader));
     const NtAssetEntry *tex_entry = NULL;
     for (uint32_t i = 0; i < hdr->asset_count; i++) {
-        if (entries[i].asset_type == NT_ASSET_TEXTURE) {
+        if (entries[i].asset_type == NT_ASSET_ATLAS_PAGE) {
             tex_entry = &entries[i];
             break;
         }
@@ -9925,7 +9925,7 @@ void test_alpha_threshold_zero_domain_and_compose(void) {
     const NtAssetEntry *entries = (const NtAssetEntry *)(pack + sizeof(NtPackHeader));
     const NtAssetEntry *tex_entry = NULL;
     for (uint32_t i = 0; i < hdr->asset_count; i++) {
-        if (entries[i].asset_type == NT_ASSET_TEXTURE) {
+        if (entries[i].asset_type == NT_ASSET_ATLAS_PAGE) {
             tex_entry = &entries[i];
             break;
         }
@@ -10091,7 +10091,7 @@ static bool atlas_page0_resource_resolves(const char *pack_path) {
     memcpy(&page0_id, ablob + sizeof(NtAtlasHeader), sizeof(page0_id));
     bool found = false;
     for (uint32_t i = 0; i < pack->asset_count; i++) {
-        if (entries[i].asset_type == NT_ASSET_TEXTURE && entries[i].resource_id == page0_id) {
+        if (entries[i].asset_type == NT_ASSET_ATLAS_PAGE && entries[i].resource_id == page0_id) {
             found = true;
             break;
         }
@@ -10593,7 +10593,7 @@ static void atlas_blob_page_sizes(const uint8_t *pack_buf, uint32_t (*out)[2]) {
             uint64_t page_id = 0;
             memcpy(&page_id, ablob + sizeof(NtAtlasHeader) + ((size_t)pg * sizeof(uint64_t)), sizeof(page_id));
             for (uint32_t i = 0; i < pack->asset_count; i++) {
-                if (entries[i].asset_type == NT_ASSET_TEXTURE && entries[i].resource_id == page_id) {
+                if (entries[i].asset_type == NT_ASSET_ATLAS_PAGE && entries[i].resource_id == page_id) {
                     const NtTextureAssetHeader *tex = (const NtTextureAssetHeader *)(pack_buf + entries[i].offset);
                     out[pg][0] = tex->width;
                     out[pg][1] = tex->height;
@@ -10995,7 +10995,7 @@ void test_atlas_failed_pack_builds_subsequent_atlas(void) {
 
     TEST_ASSERT_EQUAL_UINT32(2, ctx->pending_count);
     TEST_ASSERT_EQUAL_INT(NT_BUILD_ASSET_ATLAS, ctx->pending[0].kind);
-    TEST_ASSERT_EQUAL_INT(NT_BUILD_ASSET_TEXTURE, ctx->pending[1].kind);
+    TEST_ASSERT_EQUAL_INT(NT_BUILD_ASSET_ATLAS_PAGE, ctx->pending[1].kind);
     TEST_ASSERT_EQUAL_UINT32(1, ctx->atlas_region_count);
 
     uint32_t after_b = 0;

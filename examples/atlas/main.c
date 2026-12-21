@@ -80,7 +80,14 @@ static nt_texture_t make_fallback_texture(void) {
 static nt_hash32_t s_pack_id;
 
 static nt_resource_t s_mesh_handle;
-static nt_resource_t s_atlas_tex_handle;
+static nt_resource_t s_atlas_handle;
+static nt_resource_t s_page_tex_handle;
+
+/* The atlas owns its pages. The cube samples page 0 through a texture resource of the game's own,
+ * registered in a virtual pack while the atlas object lives. */
+static const char *const PAGE_PACK_NAME = "atlas_page";
+static const char *const PAGE_TEXTURE_NAME = "spineboy/page0";
+static nt_atlas_t s_page_atlas; /* atlas object whose page is registered; 0 = none */
 
 /* ---- Material ---- */
 
@@ -94,6 +101,19 @@ static nt_entity_t s_cube;
 /* ---- State ---- */
 
 static bool s_pack_dumped;
+
+static void sync_page_texture(void) {
+    const nt_atlas_t atlas = {nt_resource_get(s_atlas_handle)};
+    if (atlas.id == s_page_atlas.id) {
+        return;
+    }
+    s_page_atlas = atlas;
+    if (atlas.id == 0) {
+        nt_resource_unregister(nt_hash32_str(PAGE_PACK_NAME), nt_hash64_str(PAGE_TEXTURE_NAME));
+        return;
+    }
+    (void)nt_resource_register(nt_hash32_str(PAGE_PACK_NAME), nt_hash64_str(PAGE_TEXTURE_NAME), NT_ASSET_TEXTURE, nt_atlas_page_texture(atlas, 0).id);
+}
 
 /* Links once both stages are ready. The program is ours: the material only
  * borrows the handle, and context loss forces a relink. */
@@ -112,6 +132,8 @@ static void frame(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         nt_resource_restore_gpu();
+        /* restore_gpu destroyed the atlas and its pages; the next step publishes a new atlas. */
+        sync_page_texture();
 
         nt_gfx_destroy_texture(s_fallback_texture);
         s_fallback_texture = make_fallback_texture();
@@ -131,6 +153,7 @@ static void frame(void) {
 #endif
 
     nt_resource_step();
+    sync_page_texture();
     link_program();
 
     /* Dump pack contents when ready */
@@ -241,7 +264,7 @@ int main(int argc, char *argv[]) {
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init();
+    nt_atlas_init(1);
 
     s_pack_id = nt_hash32_str("atlas_demo");
 
@@ -261,12 +284,13 @@ int main(int argc, char *argv[]) {
     s_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE);
     s_program.label = "atlas/atlas";
     s_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE);
-    /* Atlas page texture: "spineboy/tex0" */
-    s_atlas_tex_handle = nt_resource_request(ASSET_TEXTURE_SPINEBOY_TEX0, NT_ASSET_TEXTURE);
+    s_atlas_handle = nt_resource_request(ASSET_ATLAS_SPINEBOY, NT_ASSET_ATLAS);
+    nt_resource_create_pack(nt_hash32_str(PAGE_PACK_NAME), 0);
+    s_page_tex_handle = nt_resource_request(nt_hash64_str(PAGE_TEXTURE_NAME), NT_ASSET_TEXTURE);
 
     /* Create material with atlas page texture */
     s_material = nt_material_create(&(nt_material_create_desc_t){
-        .textures = {{.name = "u_texture", .resource = s_atlas_tex_handle}},
+        .textures = {{.name = "u_texture", .resource = s_page_tex_handle}},
         .texture_count = 1,
         .depth_test = true,
         .depth_write = true,
@@ -322,6 +346,7 @@ int main(int argc, char *argv[]) {
     nt_program_ref_drop(&s_program);
     nt_material_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();

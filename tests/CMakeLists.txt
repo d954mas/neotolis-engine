@@ -891,13 +891,13 @@ if(NOT EMSCRIPTEN)
 
     # --- Atlas module tests ---
     add_executable(test_atlas unit/test_atlas.c unit/test_helpers/nt_assert_trap.c)
-    target_link_libraries(test_atlas PRIVATE nt_atlas nt_resource nt_hash nt_http_stub nt_fs_stub nt_log unity)
+    target_link_libraries(test_atlas PRIVATE nt_atlas nt_resource nt_hash nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_http_stub nt_fs_stub nt_log unity)
     target_include_directories(test_atlas PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     target_compile_definitions(test_atlas PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
     nt_setup_test_target(test_atlas)
 
     add_executable(test_atlas_validation unit/test_atlas_validation.c unit/test_helpers/nt_assert_trap.c)
-    target_link_libraries(test_atlas_validation PRIVATE nt_atlas nt_resource nt_hash nt_http_stub nt_fs_stub nt_log_stub unity)
+    target_link_libraries(test_atlas_validation PRIVATE nt_atlas nt_resource nt_hash nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_http_stub nt_fs_stub nt_log_stub unity)
     target_include_directories(test_atlas_validation PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     nt_setup_test_target(test_atlas_validation)
 
@@ -944,7 +944,7 @@ if(NOT EMSCRIPTEN)
     # --- Sprite component tests ---
     add_executable(test_sprite_comp unit/test_sprite_comp.c unit/test_helpers/nt_assert_trap.c)
     target_link_libraries(test_sprite_comp PRIVATE
-        nt_sprite_comp nt_atlas nt_entity nt_resource nt_hash nt_pool nt_shared nt_http_stub nt_fs_stub nt_log_stub unity
+        nt_sprite_comp nt_atlas nt_entity nt_resource nt_hash nt_pool nt_shared nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_http_stub nt_fs_stub nt_log_stub unity
     )
     target_include_directories(test_sprite_comp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     target_compile_definitions(test_sprite_comp PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -1374,7 +1374,7 @@ if(NOT EMSCRIPTEN)
     # Builder -> pack -> runtime: the only place the two format implementations
     # meet; a serializer/validator skew is invisible to every other suite.
     add_executable(test_atlas_builder_runtime_e2e unit/test_atlas_builder_runtime_e2e.c)
-    target_link_libraries(test_atlas_builder_runtime_e2e PRIVATE nt_builder nt_atlas nt_resource nt_hash nt_http_stub nt_fs_stub nt_log unity nt_meshwire)
+    target_link_libraries(test_atlas_builder_runtime_e2e PRIVATE nt_builder nt_atlas nt_resource nt_hash nt_gfx_fake nt_basisu_transcoder_stub nt_http_stub nt_fs_stub nt_log unity nt_meshwire)
     target_include_directories(test_atlas_builder_runtime_e2e PRIVATE
         ${CMAKE_SOURCE_DIR}/shared/include
         ${CMAKE_SOURCE_DIR}/tools/builder

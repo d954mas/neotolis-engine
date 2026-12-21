@@ -1,6 +1,6 @@
 /* Mirrors test_sprite_renderer.c setup -- full resource system + real
  * atlas + real material via nt_material_create -- because emit_region
- * asserts nt_resource_is_ready(atlas). */
+ * takes a live atlas object. */
 
 /* System headers before Unity -- avoids __declspec(noreturn) clash on MSVC. */
 #include <math.h>
@@ -184,50 +184,21 @@ static uint32_t build_test_atlas(uint8_t *atlas_blob, uint32_t cap) {
     return build_atlas_blob(atlas_blob, cap, &spec);
 }
 
-static uint8_t *build_pack_blob(uint64_t atlas_rid, const uint8_t *atlas_blob, uint32_t atlas_blob_size, uint32_t *out_total) {
-    const uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
-    const uint32_t atlas_offset = header_size;
-    const uint32_t aligned_atlas = (atlas_blob_size + (NT_PACK_ASSET_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
-    const uint32_t total_size = atlas_offset + aligned_atlas;
-
-    uint8_t *pack_blob = (uint8_t *)calloc(1, total_size);
-    TEST_ASSERT_NOT_NULL(pack_blob);
-
-    NtPackHeader *ph = (NtPackHeader *)pack_blob;
-    ph->magic = NT_PACK_MAGIC;
-    ph->version = NT_PACK_VERSION;
-    ph->asset_count = 1;
-
-    NtAssetEntry *entry = (NtAssetEntry *)(pack_blob + sizeof(NtPackHeader));
-    entry[0].resource_id = atlas_rid;
-    entry[0].asset_type = NT_ASSET_ATLAS;
-    entry[0].owner_entry = (uint16_t)0;
-    entry[0].offset = atlas_offset;
-    entry[0].size = atlas_blob_size;
-    entry[0]._pad = 0;
-
-    memcpy(pack_blob + atlas_offset, atlas_blob, atlas_blob_size);
-    ph->checksum = nt_test_pack_checksum(pack_blob, total_size);
-
-    *out_total = total_size;
-    return pack_blob;
-}
-
 /* ---- Shared test state ---- */
 
 #define MAX_PACK_BLOBS 4
 static uint8_t *s_pack_blobs[MAX_PACK_BLOBS];
 static uint8_t s_pack_blob_count;
-static nt_resource_t s_atlas_res;
+static nt_atlas_t s_atlas_res;
 static uint32_t s_vpack_counter;
-static const uint8_t s_white_pixel[4] = {255, 255, 255, 255};
 
-static nt_resource_t register_test_atlas(uint64_t atlas_rid) {
+static nt_atlas_t register_test_atlas(uint64_t atlas_rid) {
     uint8_t atlas_blob[1024];
     uint32_t atlas_blob_size = build_test_atlas(atlas_blob, sizeof(atlas_blob));
 
     uint32_t pack_total = 0;
-    uint8_t *pack_blob = build_pack_blob(atlas_rid, atlas_blob, atlas_blob_size, &pack_total);
+    uint8_t *pack_blob = nt_test_build_atlas_pack(atlas_rid, atlas_blob, atlas_blob_size, &(nt_test_page_t){.id = FIXTURE_PAGE0_RID, .w = 1, .h = 1}, 1, &pack_total);
+    TEST_ASSERT_NOT_NULL(pack_blob);
     TEST_ASSERT_TRUE_MESSAGE(s_pack_blob_count < MAX_PACK_BLOBS, "pack blob fixture overflow");
     s_pack_blobs[s_pack_blob_count++] = pack_blob;
 
@@ -241,11 +212,8 @@ static nt_resource_t register_test_atlas(uint64_t atlas_rid) {
     nt_resource_t atlas = nt_resource_request((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
     TEST_ASSERT_TRUE(atlas.id != 0);
     nt_resource_step();
-    /* atlas_on_post_resolve requests page texture slots; a second step
-     * publishes those newly requested slots before tests draw. */
-    nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));
-    return atlas;
+    return (nt_atlas_t){nt_resource_get(atlas)};
 }
 
 static nt_material_t create_test_material(void) {
@@ -269,23 +237,14 @@ static nt_material_t create_test_material(void) {
 void setUp(void) {
     s_pack_blob_count = 0;
     memset((void *)s_pack_blobs, 0, sizeof(s_pack_blobs));
-    s_atlas_res = NT_RESOURCE_INVALID;
+    s_atlas_res = (nt_atlas_t){0};
     s_vpack_counter = 0;
 
     nt_gfx_init(
         &NT_GFX_TEST_DESC(.max_shaders = 32, .max_programs = 16, .max_pipelines = 16, .max_buffers = 64, .max_textures = 32, .max_meshes = 16, .max_vertex_inputs = 16, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
     nt_resource_init(&(nt_resource_desc_t){0});
-    nt_atlas_init();
-
-    /* Pre-register a page-0 texture in a high-priority pack so the atlas
-     * post-resolve hooks up a real page texture handle (sprite renderer
-     * needs nt_resource_get(page) != 0 to write into a cmd). */
-    nt_hash32_t page_pid = nt_hash32_str("emit_region_pages");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(page_pid, 100));
-    nt_texture_t page0 = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = s_white_pixel, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "page0"});
-    TEST_ASSERT_TRUE(page0.id != 0);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(page_pid, (nt_hash64_t){FIXTURE_PAGE0_RID}, NT_ASSET_TEXTURE, page0.id));
+    nt_atlas_init(MAX_PACK_BLOBS);
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 32});
 
@@ -299,8 +258,8 @@ void tearDown(void) {
     nt_sprite_renderer_shutdown();
 
     nt_material_shutdown();
-    nt_atlas_test_reset();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_gfx_shutdown();
     nt_hash_shutdown();
 
@@ -397,7 +356,7 @@ static uint32_t build_slice9_atlas(uint8_t *atlas_blob, uint32_t cap) {
 
     uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
 
-    NtAtlasRegion regions[2];
+    NtAtlasRegion regions[1];
     memset(regions, 0, sizeof(regions));
     regions[0].name_hash = 0xC00ULL;
     regions[0].source_w = 64;
@@ -411,15 +370,11 @@ static uint32_t build_slice9_atlas(uint8_t *atlas_blob, uint32_t cap) {
     regions[0].page_index = 0;
     regions[0].transform = 0;
     regions[0].flags = NT_ATLAS_REGION_FLAG_QUAD_012023;
-    /* Tombstone: a name with no geometry. */
-    regions[1].name_hash = 0xC01ULL;
-    regions[1].source_w = 64;
-    regions[1].source_h = 64;
 
     uint64_t page_ids[1] = {FIXTURE_PAGE0_RID};
     atlas_blob_spec_t spec = {
         .regions = regions,
-        .region_count = 2,
+        .region_count = 1,
         .vertices = verts,
         .total_vertex_count = 4,
         .indices = indices,
@@ -430,12 +385,13 @@ static uint32_t build_slice9_atlas(uint8_t *atlas_blob, uint32_t cap) {
     return build_atlas_blob(atlas_blob, cap, &spec);
 }
 
-static nt_resource_t register_slice9_atlas(uint64_t rid) {
+static nt_atlas_t register_slice9_atlas(uint64_t rid) {
     uint8_t atlas_blob[1024];
     uint32_t atlas_blob_size = build_slice9_atlas(atlas_blob, sizeof(atlas_blob));
 
     uint32_t pack_total = 0;
-    uint8_t *pack_blob = build_pack_blob(rid, atlas_blob, atlas_blob_size, &pack_total);
+    uint8_t *pack_blob = nt_test_build_atlas_pack(rid, atlas_blob, atlas_blob_size, &(nt_test_page_t){.id = FIXTURE_PAGE0_RID, .w = 1, .h = 1}, 1, &pack_total);
+    TEST_ASSERT_NOT_NULL(pack_blob);
     TEST_ASSERT_TRUE_MESSAGE(s_pack_blob_count < MAX_PACK_BLOBS, "pack blob fixture overflow");
     s_pack_blobs[s_pack_blob_count++] = pack_blob;
 
@@ -449,14 +405,13 @@ static nt_resource_t register_slice9_atlas(uint64_t rid) {
     nt_resource_t atlas = nt_resource_request((nt_hash64_t){.value = rid}, NT_ASSET_ATLAS);
     TEST_ASSERT_TRUE(atlas.id != 0);
     nt_resource_step();
-    nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));
-    return atlas;
+    return (nt_atlas_t){nt_resource_get(atlas)};
 }
 
 /* Test: basic slice9 emits 16 verts + 54 indices (shared 4x4 grid) */
 static void test_slice9_basic(void) {
-    nt_resource_t atlas = register_slice9_atlas(0xC1ULL);
+    nt_atlas_t atlas = register_slice9_atlas(0xC1ULL);
     nt_material_t mat = create_test_material();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
@@ -472,7 +427,7 @@ static void test_slice9_basic(void) {
  * 4x4 shared grid: vertex index = row*4 + col. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_slice9_positions(void) {
-    nt_resource_t atlas = register_slice9_atlas(0xC2ULL);
+    nt_atlas_t atlas = register_slice9_atlas(0xC2ULL);
     nt_material_t mat = create_test_material();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
@@ -518,7 +473,7 @@ static void test_slice9_positions(void) {
 /* Test: flip mirrors the grid by negating positions; bands and UV cuts ride along.
  * Grid layout: vertex index = row*4 + col. */
 static void test_slice9_flip_x(void) {
-    nt_resource_t atlas = register_slice9_atlas(0xC3ULL);
+    nt_atlas_t atlas = register_slice9_atlas(0xC3ULL);
     nt_material_t mat = create_test_material();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
@@ -552,7 +507,7 @@ static void test_slice9_flip_x(void) {
 /* Test: FLIP_Y is the same mirror on the other axis.
  * Grid layout: vertex index = row*4 + col. */
 static void test_slice9_flip_y(void) {
-    nt_resource_t atlas = register_slice9_atlas(0xC4ULL);
+    nt_atlas_t atlas = register_slice9_atlas(0xC4ULL);
     nt_material_t mat = create_test_material();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
@@ -581,32 +536,10 @@ static void test_slice9_flip_y(void) {
     TEST_ASSERT_EQUAL_UINT16(2250, uv[1]);
 }
 
-/* Test: tombstone region emits nothing */
-static void test_slice9_tombstone_noop(void) {
-    nt_resource_t atlas = register_slice9_atlas(0xC6ULL);
-    const nt_material_t mat = create_test_material();
-    nt_test_frame_finish_links();
-    nt_sprite_renderer_set_material(mat);
-    TEST_ASSERT_EQUAL_UINT8(0, nt_atlas_get_region(atlas, 1)->vertex_count);
-
-    const uint32_t vertex_used = g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].used;
-    const uint32_t index_used = g_nt_gfx_frame_storage[NT_GFX_FRAME_INDEX].used;
-    const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
-    const uint16_t b2[4] = {2, 2, 2, 2};
-    nt_sprite_renderer_emit_slice9(atlas, 1, NT_MATH_MAT4_IDENTITY, 50.0F, 50.0F, 0.0F, 0.0F, b2, 1.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
-    TEST_ASSERT_EQUAL_UINT32(vertex_used, g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].used);
-    TEST_ASSERT_EQUAL_UINT32(index_used, g_nt_gfx_frame_storage[NT_GFX_FRAME_INDEX].used);
-    TEST_ASSERT_EQUAL_UINT32(draws_before, nt_gfx_draw_calls(&g_nt_gfx.counters));
-
-    /* Control: the live region of the same atlas draws. */
-    nt_sprite_renderer_emit_slice9(atlas, 0, NT_MATH_MAT4_IDENTITY, 50.0F, 50.0F, 0.0F, 0.0F, b2, 1.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
-    TEST_ASSERT_EQUAL_UINT32(draws_before + 1U, nt_gfx_draw_calls(&g_nt_gfx.counters));
-}
-
 /* Pins m[12]/m[13] translation handling — every grid vertex shifted (+50, +30). */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_slice9_mat4_translation(void) {
-    nt_resource_t atlas = register_slice9_atlas(0xC7ULL);
+    nt_atlas_t atlas = register_slice9_atlas(0xC7ULL);
     nt_material_t mat = create_test_material();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
@@ -633,7 +566,7 @@ static void test_slice9_mat4_translation(void) {
 /* 90° rotation around Z (column-major). Catches m[1]↔m[4] swap (row-major confusion). */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_slice9_mat4_rotation_90(void) {
-    nt_resource_t atlas = register_slice9_atlas(0xC8ULL);
+    nt_atlas_t atlas = register_slice9_atlas(0xC8ULL);
     nt_material_t mat = create_test_material();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
@@ -681,7 +614,6 @@ int main(void) {
     RUN_TEST(test_slice9_positions);
     RUN_TEST(test_slice9_flip_x);
     RUN_TEST(test_slice9_flip_y);
-    RUN_TEST(test_slice9_tombstone_noop);
     RUN_TEST(test_slice9_mat4_translation);
     RUN_TEST(test_slice9_mat4_rotation_90);
     return UNITY_END();

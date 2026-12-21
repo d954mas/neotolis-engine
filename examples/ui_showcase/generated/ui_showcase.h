@@ -5,10 +5,6 @@
 
 #include "hash/nt_hash.h"
 
-/* --- TEXTURE --- */
-#define ASSET_TEXTURE_UI_SHOWCASE_ATLAS_TEX0 ((nt_hash64_t){0x1CB24C1D6C3C74EFULL}) /* ui_showcase_atlas/tex0 */
-#define ASSET_TEXTURE_UI_SHOWCASE_RADIAL_ART_TEX0 ((nt_hash64_t){0x086706E397DD0EE1ULL}) /* ui_showcase_radial_art/tex0 */
-
 /* --- SHADER --- */
 #define ASSET_SHADER_ASSETS_SHADERS_RADIAL_FRAG ((nt_hash64_t){0x1CBD5703DB548D54ULL}) /* assets/shaders/radial.frag */
 #define ASSET_SHADER_ASSETS_SHADERS_RADIAL_IMAGE_FRAG ((nt_hash64_t){0x6117F8B5C957DCF7ULL}) /* assets/shaders/radial_image.frag */

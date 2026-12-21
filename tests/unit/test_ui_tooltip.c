@@ -239,7 +239,7 @@ static void test_tooltip_no_double_mutation(void) {
  * declares the caret (atlas.id != 0 && region != INVALID). */
 static nt_ui_tooltip_style_t caret_style(void) {
     nt_ui_tooltip_style_t st = test_style();
-    st.caret = nt_atlas_ref_idx(s_fx.atlas.handle, 0U, s_fx.atlas.white_region_idx);
+    st.caret = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     st.caret_size = 14U;
     return st;
 }
@@ -395,7 +395,7 @@ static void test_tooltip_panel_art_no_corner_radius(void) {
     /* Art path, same text and padding: the panel becomes an IMAGE of the same width, and an image has no
      * rectangle to round — which is WHY corner_radius cannot apply, not merely that it was zeroed. */
     nt_ui_tooltip_style_t art = test_style();
-    art.panel_art = nt_atlas_ref_idx(s_fx.atlas.handle, 0U, s_fx.atlas.white_region_idx);
+    art.panel_art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     art.corner_radius = 8U; /* set but MUST be ignored under art */
     nt_pointer_t over_art = ui_fx_pointer(TGT_W * 0.5F, TGT_H * 0.5F, false, false, false);
     reveal_at(&over_art, &art, false);

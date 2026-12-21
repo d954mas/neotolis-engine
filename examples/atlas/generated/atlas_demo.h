@@ -8,9 +8,6 @@
 /* --- MESH --- */
 #define ASSET_MESH_ASSETS_MESHES_CUBE_GLB ((nt_hash64_t){0xE41DD25FE1BAFFC5ULL}) /* assets/meshes/cube.glb */
 
-/* --- TEXTURE --- */
-#define ASSET_TEXTURE_SPINEBOY_TEX0 ((nt_hash64_t){0x77D96C7DFBAAA79DULL}) /* spineboy/tex0 */
-
 /* --- SHADER --- */
 #define ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG ((nt_hash64_t){0x407D2737917D7489ULL}) /* assets/shaders/mesh_inst.frag */
 #define ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT ((nt_hash64_t){0xABD22A1B5B29F6E6ULL}) /* assets/shaders/mesh_inst.vert */

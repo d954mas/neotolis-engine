@@ -32,7 +32,7 @@ typedef struct {
     uint32_t track_tint, fill_tint, thumb_tint; /* 0xFFFFFFFF = no tint */
     float opacity;                              /* whole-widget, INHERITS to children */
 } nt_ui_slider_cell_t;
-_Static_assert(sizeof(nt_ui_slider_cell_t) == 64, "nt_ui_slider_cell_t stable ABI (3x16 ref + 3 tint + 1 float)");
+_Static_assert(sizeof(nt_ui_slider_cell_t) == 88, "nt_ui_slider_cell_t stable ABI (3x24 ref + 3 tint + 1 float + 4B align pad)");
 
 /* Drag AXIS. orientation is the source of truth; fill_direction is the anchor WITHIN
  * the axis (VERTICAL -> BOTTOM_UP/TOP_DOWN, HORIZONTAL -> LTR only — RTL is rejected, as
@@ -53,7 +53,7 @@ typedef struct {
      * by (thumb_w-track_w)/2 — so the overhang is always clickable even at zero pad. */
     int16_t hit_padding_lrtb[4];
 } nt_ui_slider_style_t;
-_Static_assert(sizeof(nt_ui_slider_style_t) == 304, "nt_ui_slider_style_t stable ABI (296 + 4B orientation, 8-byte aligned)");
+_Static_assert(sizeof(nt_ui_slider_style_t) == 400, "nt_ui_slider_style_t stable ABI (396 + 4B orientation, 8-byte aligned)");
 
 /* Thumb screen position for game-drawn drag-bubbles. found=false if the
  * slider was not declared the immediately preceding frame. */

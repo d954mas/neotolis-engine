@@ -48,7 +48,7 @@ static nt_ui_slider_style_t s_style;
 /* Unity float macros are excluded in this build (UNITY_EXCLUDE_FLOAT). */
 
 static void init_style(void) {
-    const nt_atlas_region_ref_t art = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     s_style = nt_ui_slider_style_defaults();
     for (int i = 0; i < 4; ++i) {
         s_style.states[i].track = art;

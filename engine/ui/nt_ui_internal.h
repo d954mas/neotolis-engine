@@ -122,9 +122,9 @@ static inline uint32_t nt_ui_pack_clay(Clay_Color c) { return nt_color_round_u8(
  * (the walker maps a {0,0,0,0} backgroundColor back to white). Text must NOT use this. */
 static inline Clay_Color nt_ui_unpack_tint(uint32_t packed) { return (packed == 0xFFFFFFFFU) ? (Clay_Color){0} : nt_ui_unpack_abgr(packed); }
 
-/* Atomic ref inherit: copies the WHOLE ref (incl. name_hash + memoized region) if its atlas is set,
- * else `fallback`. Keyed on atlas.id (region 0 is a valid index, so it can't double as "unset"). */
-static inline nt_atlas_region_ref_t nt_ui_ref_or(nt_atlas_region_ref_t ref, nt_atlas_region_ref_t fallback) { return (ref.atlas.id != 0U) ? ref : fallback; }
+/* Atomic ref inherit: the WHOLE ref (incl. name_hash + memoized region) if its atlas is set, else
+ * `fallback`. Keyed on atlas.id (region 0 is a valid index, so it can't double as "unset"). */
+static inline const nt_atlas_region_ref_t *nt_ui_ref_or(const nt_atlas_region_ref_t *ref, const nt_atlas_region_ref_t *fallback) { return (ref->atlas.id != 0U) ? ref : fallback; }
 
 /* Shared scalar clamps for the widget TUs (fill/progress/scroll/slider). */
 static inline float nt_ui_clampf(float v, float lo, float hi) {
@@ -347,9 +347,9 @@ struct nt_ui_context {
      * pending_rich so a completed session releases the lock while probes can still read the state. */
     bool rich_session_open;
 
+    /* The walk and the overlays draw nothing until it resolves (nt_ui_internal_white). */
+    nt_atlas_region_ref_t white;
     /* nt_ui_walk asserts each is non-zero at entry. */
-    nt_resource_t atlas;
-    uint32_t white_region;
     nt_material_t sprite_material;
     nt_material_t text_material;
     nt_ui_custom_handler_t custom_fn;
@@ -582,16 +582,20 @@ uint32_t nt_ui_internal_pick_zone_3d(const nt_ui_context_t *ctx, float px, float
 /* Layout point under the affine m, then flipped to the Y-up world over [0, layout_h] the 2D walk draws in. */
 void nt_ui_internal_project_layout_to_world(const float m[16], float layout_h, float x, float y, float *out_x, float *out_y);
 
-void nt_ui_internal_emit_filled_quad(nt_resource_t atlas, uint32_t region, const float v[4][2], uint32_t color);
+/* The white region's atlas object, or 0 while none is published: then draw nothing. On success
+ * ctx->white.object/.region are valid until the next resource change; asserts 1x1 and PPU 1 once per object. */
+nt_atlas_t nt_ui_internal_white(nt_ui_context_t *ctx);
 
-void nt_ui_internal_emit_outline(nt_resource_t atlas, uint32_t region, const float c[4][2], float thickness, uint32_t color);
+void nt_ui_internal_emit_filled_quad(nt_atlas_t atlas, uint32_t region, const float v[4][2], uint32_t color);
+
+void nt_ui_internal_emit_outline(nt_atlas_t atlas, uint32_t region, const float c[4][2], float thickness, uint32_t color);
 
 /* 3D-ctx variants: corners stay in the element's Clay-layout space and `model` (the recorded world
  * mat4) maps them into the scene. Caller binds the perspective view_proj so the debug overlay lands
  * on the element in 3D. The 2D-ctx helpers above pre-project to screen and emit under identity. */
-void nt_ui_internal_emit_filled_quad_m(nt_resource_t atlas, uint32_t region, const float v[4][2], const float model[16], uint32_t color);
+void nt_ui_internal_emit_filled_quad_m(nt_atlas_t atlas, uint32_t region, const float v[4][2], const float model[16], uint32_t color);
 
-void nt_ui_internal_emit_outline_m(nt_resource_t atlas, uint32_t region, const float c[4][2], float thickness, const float model[16], uint32_t color);
+void nt_ui_internal_emit_outline_m(nt_atlas_t atlas, uint32_t region, const float c[4][2], float thickness, const float model[16], uint32_t color);
 
 /* The layout AABB (Y-down edges l, t, r, b) of a layout box through m. flat: m maps layout to layout. Else
  * m is the box's world matrix; the quad is clipped to the near and far planes, as the GPU clips it, and

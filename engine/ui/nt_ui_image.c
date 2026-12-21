@@ -51,15 +51,15 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
         NT_ASSERT(decl->userData == NULL && "nt_ui_image: decl->userData must be NULL (data param controls)");
     }
 
-    /* Late-bind: resolve lazily, memoize into *region. Unresolved (atlas not ready or bad name) -> skip emit. */
-    nt_atlas_resolve_ref(region);
-    if (region->region == NT_ATLAS_INVALID_REGION) {
+    /* Late-bind: resolve lazily, memoize into *region. Unresolved (no atlas published or bad name) -> skip emit. */
+    const nt_atlas_t atlas = nt_atlas_ref_resolve(region);
+    if (atlas.id == 0) {
         return;
     }
 
     nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
     *p = (nt_ui_image_payload_t){
-        .atlas = region->atlas,
+        .atlas = atlas,
         .region_index = region->region,
         .origin_x = style->origin_x,
         .origin_y = style->origin_y,
@@ -91,7 +91,7 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     NT_ASSERT(ctx != NULL && "nt_ui_image_custom: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_image_custom: must be called between nt_ui_begin and nt_ui_end on the active ctx");
     NT_ASSERT(img != NULL && "nt_ui_image_custom: img must be non-NULL");
-    NT_ASSERT(img->atlas.id != 0 && "nt_ui_image_custom: invalid atlas handle");
+    NT_ASSERT((img->geom_mode != NT_UI_IMAGE_GEOM_REGION || img->atlas.id != 0) && "nt_ui_image_custom: REGION mode needs a live atlas object");
     NT_ASSERT(img->material.id != 0 && "nt_ui_image_custom: material must be valid (custom-attr path)");
     NT_ASSERT(img->custom_bytes > 0 && img->custom_bytes <= NT_SPRITE_CUSTOM_STRIDE_MAX && "nt_ui_image_custom: custom_bytes in (0, NT_SPRITE_CUSTOM_STRIDE_MAX]");
     NT_ASSERT(img->custom_attrs != NULL && "nt_ui_image_custom: custom_attrs must be non-NULL when custom_bytes > 0");

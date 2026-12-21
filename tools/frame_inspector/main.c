@@ -3213,9 +3213,7 @@ static void declare_ui(void) {
 
 static void try_bind(void) {
     if (!s_bound_atlas && nt_resource_is_ready(s_atlas)) {
-        const uint32_t white = nt_atlas_find_region(s_atlas, ASSET_ATLAS_REGION_FRAME_INSPECTOR_ATLAS__WHITE.value);
-        NT_ASSERT(white != NT_ATLAS_INVALID_REGION);
-        nt_ui_set_atlas_white_region(s_ctx, s_atlas, white);
+        nt_ui_set_atlas_white_region(s_ctx, s_atlas, ASSET_ATLAS_REGION_FRAME_INSPECTOR_ATLAS__WHITE.value);
         s_bound_atlas = true;
     }
     if (!s_bound_font && nt_resource_pack_state(nt_hash32_str("frame_inspector")) == NT_PACK_STATE_READY) {
@@ -3541,7 +3539,7 @@ int main(int argc, char *argv[]) {
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init();
+    nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 2});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
     nt_ui_module_init();

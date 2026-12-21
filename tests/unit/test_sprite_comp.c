@@ -8,12 +8,14 @@
 #include "atlas/nt_atlas.h"
 #include "core/nt_assert.h"
 #include "entity/nt_entity.h"
+#include "graphics/nt_gfx.h"
 #include "nt_atlas_format.h"
 #include "nt_pack_format.h"
 #include "test_helpers/nt_test_pack.h"
 #include "resource/nt_resource.h"
 #include "sprite_comp/nt_sprite_comp.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/nt_gfx_test_desc.h"
 #include "unity.h"
 /* clang-format on */
 
@@ -38,8 +40,7 @@ typedef struct {
     float inverse_pixels_per_unit;
 } mock_atlas_spec_t;
 
-/* The validator rejects regions without a backing page; the texture id is
- * deliberately absent from the pack — pages fail independently of the atlas. */
+/* The one page every fixture atlas lists; the pack carries it as a 1x1 ATLAS_PAGE entry. */
 static const uint64_t k_mock_page_ids[1] = {0xFEED0001ULL};
 
 static uint32_t build_mock_atlas_blob(uint8_t *out, uint32_t cap, const mock_atlas_spec_t *spec) {
@@ -169,33 +170,9 @@ static uint32_t build_fixture_atlas_blob(uint8_t *atlas_blob, uint32_t cap, floa
 }
 
 static uint8_t *build_pack_blob_for_atlas(uint64_t atlas_rid, const uint8_t *atlas_blob, uint32_t atlas_blob_size, uint32_t *out_size) {
-    // #region Build NEOPAK pack containing the atlas blob
-    const uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
-    const uint32_t atlas_offset = header_size;
-    const uint32_t aligned_atlas = (atlas_blob_size + (NT_PACK_ASSET_ALIGN - 1U)) & ~(uint32_t)(NT_PACK_ASSET_ALIGN - 1U);
-    const uint32_t total_size = atlas_offset + aligned_atlas;
-
-    uint8_t *pack_blob = (uint8_t *)calloc(1, total_size);
+    const nt_test_page_t page = {.id = k_mock_page_ids[0], .w = 1, .h = 1};
+    uint8_t *pack_blob = nt_test_build_atlas_pack(atlas_rid, atlas_blob, atlas_blob_size, &page, 1, out_size);
     TEST_ASSERT_NOT_NULL(pack_blob);
-
-    NtPackHeader *ph = (NtPackHeader *)pack_blob;
-    ph->magic = NT_PACK_MAGIC;
-    ph->version = NT_PACK_VERSION;
-    ph->asset_count = 1;
-
-    NtAssetEntry *entry = (NtAssetEntry *)(pack_blob + sizeof(NtPackHeader));
-    entry[0].resource_id = atlas_rid;
-    entry[0].asset_type = NT_ASSET_ATLAS;
-    entry[0].owner_entry = (uint16_t)0;
-    entry[0].offset = atlas_offset;
-    entry[0].size = atlas_blob_size;
-    entry[0]._pad = 0;
-
-    memcpy(pack_blob + atlas_offset, atlas_blob, atlas_blob_size);
-    ph->checksum = nt_test_pack_checksum(pack_blob, total_size);
-    *out_size = total_size;
-    // #endregion
-
     TEST_ASSERT_TRUE_MESSAGE(s_pack_blob_count < NT_TEST_MAX_PACK_BLOBS, "pack blob test fixture overflow");
     s_pack_blobs[s_pack_blob_count++] = pack_blob;
     return pack_blob;
@@ -210,8 +187,9 @@ static void setup_atlas_fixture(bool resolve_now) {
     uint8_t *pack_blob = build_pack_blob_for_atlas(atlas_rid, atlas_blob, atlas_blob_size, &pack_size);
 
     // #region Resource system init + parse + optional step
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
     nt_resource_init(NULL);
-    nt_atlas_init();
+    nt_atlas_init(2);
 
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount((nt_hash32_t){.value = 0xDEAD}, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){.value = 0xDEAD}, pack_blob, pack_size));
@@ -230,8 +208,9 @@ static void setup_atlas_fixture(bool resolve_now) {
 
 static void teardown_atlas_fixture(void) {
     if (s_atlas_initialized) {
-        nt_atlas_test_reset();
         nt_resource_shutdown();
+        nt_atlas_shutdown();
+        nt_gfx_shutdown();
         s_atlas_initialized = false;
     }
     for (uint8_t i = 0; i < s_pack_blob_count; i++) {
@@ -423,7 +402,7 @@ void test_sprite_swap_and_pop_preserves_state(void) {
     TEST_ASSERT_TRUE(origin[1] == 0.9F); /* NOLINT */
 }
 
-/* ---- Test 10: republish bumps atlas revision and refreshes authored origin ---- */
+/* ---- Test 10: a replacement atlas object refreshes the authored origin ---- */
 
 void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
     setup_atlas_fixture(true);
@@ -436,7 +415,7 @@ void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
     const float *origin_before = nt_sprite_comp_origin(e);
     TEST_ASSERT_TRUE(origin_before[0] == 0.25F); /* NOLINT */
     TEST_ASSERT_TRUE(origin_before[1] == 0.75F); /* NOLINT */
-    uint32_t revision_before = nt_atlas_revision(s_atlas_res);
+    const uint32_t object_before = nt_resource_get(s_atlas_res);
 
     uint8_t atlas_blob[1024];
     uint32_t atlas_blob_size = build_fixture_atlas_blob(atlas_blob, sizeof(atlas_blob), 0.5F, 0.5F, 0.6F, 0.2F);
@@ -449,7 +428,7 @@ void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
     nt_resource_step();
     nt_sprite_comp_sync_resources();
 
-    TEST_ASSERT_TRUE(nt_atlas_revision(s_atlas_res) != revision_before);
+    TEST_ASSERT_NOT_EQUAL_UINT32(object_before, nt_resource_get(s_atlas_res));
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
 
     const float *origin_after = nt_sprite_comp_origin(e);
@@ -467,7 +446,7 @@ void test_sprite_sync_preserves_override_on_atlas_republish(void) {
     nt_sprite_comp_bind_by_hash(e, s_atlas_res, FIXTURE_R1_HASH);
     nt_sprite_comp_sync_resources();
     nt_sprite_comp_set_origin(e, 0.1F, 0.9F);
-    uint32_t revision_before = nt_atlas_revision(s_atlas_res);
+    const uint32_t object_before = nt_resource_get(s_atlas_res);
 
     uint8_t atlas_blob[1024];
     uint32_t atlas_blob_size = build_fixture_atlas_blob(atlas_blob, sizeof(atlas_blob), 0.5F, 0.5F, 0.6F, 0.2F);
@@ -480,7 +459,7 @@ void test_sprite_sync_preserves_override_on_atlas_republish(void) {
     nt_resource_step();
     nt_sprite_comp_sync_resources();
 
-    TEST_ASSERT_TRUE(nt_atlas_revision(s_atlas_res) != revision_before);
+    TEST_ASSERT_NOT_EQUAL_UINT32(object_before, nt_resource_get(s_atlas_res));
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
     TEST_ASSERT_BITS(NT_SPRITE_FLAG_ORIGIN_OV, NT_SPRITE_FLAG_ORIGIN_OV, *nt_sprite_comp_flags(e));
 
@@ -489,7 +468,7 @@ void test_sprite_sync_preserves_override_on_atlas_republish(void) {
     TEST_ASSERT_TRUE(origin[1] == 0.9F); /* NOLINT */
 }
 
-/* Build a single-region atlas blob containing only R0 — used to test tombstone-on-merge. */
+/* Build a single-region atlas blob containing only R0: a replacement that drops R1. */
 static uint32_t build_fixture_atlas_blob_r0_only(uint8_t *atlas_blob, uint32_t cap) {
     test_atlas_vertex_t verts[4];
     uint16_t indices[6];
@@ -526,11 +505,9 @@ static uint32_t build_fixture_atlas_blob_r0_only(uint8_t *atlas_blob, uint32_t c
     return build_mock_atlas_blob(atlas_blob, cap, &spec);
 }
 
-/* ---- Test 12: republish that removes a bound region keeps it resolved at its
- * stable (dead) index — the region zero-draws via vertex_count==0. Tombstone-
- * reclaim makes find_region return the stable index, so the sprite stays bound. ---- */
+/* ---- Test 12: a replacement without the bound name unresolves the sprite and keeps its name ---- */
 
-void test_sprite_sync_keeps_resolved_when_region_removed(void) {
+void test_sprite_sync_unresolves_when_replacement_drops_the_region(void) {
     setup_atlas_fixture(true);
 
     nt_entity_t e = nt_entity_create();
@@ -538,7 +515,6 @@ void test_sprite_sync_keeps_resolved_when_region_removed(void) {
     nt_sprite_comp_bind_by_hash(e, s_atlas_res, FIXTURE_R1_HASH);
     nt_sprite_comp_sync_resources();
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
-    const uint16_t r1_idx = *nt_sprite_comp_region_index(e);
 
     uint8_t atlas_blob[1024];
     uint32_t atlas_blob_size = build_fixture_atlas_blob_r0_only(atlas_blob, sizeof(atlas_blob));
@@ -551,19 +527,14 @@ void test_sprite_sync_keeps_resolved_when_region_removed(void) {
     nt_resource_step();
     nt_sprite_comp_sync_resources();
 
-    /* R1 removed but its name + index are retained → sprite stays resolved at
-     * the SAME index; the region is dead (vertex_count==0) so it zero-draws. */
-    TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
-    TEST_ASSERT_BITS(NT_SPRITE_FLAG_RESOLVED, NT_SPRITE_FLAG_RESOLVED, *nt_sprite_comp_flags(e));
-    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, *nt_sprite_comp_region_hash(e)); /* identity preserved */
-    TEST_ASSERT_EQUAL_UINT16(r1_idx, *nt_sprite_comp_region_index(e));         /* stable index */
+    TEST_ASSERT_FALSE(nt_sprite_comp_is_resolved(e));
+    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, *nt_sprite_comp_region_hash(e)); /* the name stays for the next atlas */
 
-    const nt_texture_region_t *region = nt_atlas_get_region(s_atlas_res, *nt_sprite_comp_region_index(e));
-    TEST_ASSERT_NOT_NULL(region);
-    TEST_ASSERT_EQUAL_UINT8(0, region->vertex_count); /* dead → zero-draw */
-    nt_sprite_comp_view_t after = nt_sprite_comp_view();
-    uint16_t after_idx = after.sparse_indices[nt_entity_index(e)];
-    TEST_ASSERT_EQUAL_UINT32(0, after.resolved[after_idx].page_resource.id);
+    /* Unmounting the replacement brings the old name back. */
+    nt_resource_unmount((nt_hash32_t){.value = 0xBEEF});
+    nt_resource_step();
+    nt_sprite_comp_sync_resources();
+    TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
 }
 
 /* ---- Test 13: set_flip sets bits correctly and isolates from other flags ---- */
@@ -744,7 +715,7 @@ int main(void) {
     RUN_TEST(test_sprite_swap_and_pop_preserves_state);
     RUN_TEST(test_sprite_sync_refreshes_authored_origin_on_atlas_republish);
     RUN_TEST(test_sprite_sync_preserves_override_on_atlas_republish);
-    RUN_TEST(test_sprite_sync_keeps_resolved_when_region_removed);
+    RUN_TEST(test_sprite_sync_unresolves_when_replacement_drops_the_region);
     RUN_TEST(test_sprite_set_flip_bit_isolation);
     RUN_TEST(test_sprite_view_matches_per_entity_reads);
     RUN_TEST(test_entity_destroy_removes_sprite);

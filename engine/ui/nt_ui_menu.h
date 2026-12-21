@@ -54,7 +54,7 @@ typedef struct {
     uint16_t check_size;             /* px checkmark sprite box (used only when the checkmark ref is set) */
     uint16_t separator_height;       /* px separator divider thickness */
 } nt_ui_menu_style_t;
-_Static_assert(sizeof(nt_ui_menu_style_t) == 112, "nt_ui_menu_style_t stable ABI (3 ref + 9 u32 + 3 float + 8 u16)");
+_Static_assert(sizeof(nt_ui_menu_style_t) == 136, "nt_ui_menu_style_t stable ABI (3 ref + 9 u32 + 3 float + 8 u16)");
 
 /* Valid baseline style (dark). */
 nt_ui_menu_style_t nt_ui_menu_style_defaults(void);
@@ -69,9 +69,9 @@ typedef struct {
     bool selected;              /* checkmark (toggle/radio menu items); a parent row asserts it is false */
     uint8_t _pad[2];
 } nt_ui_menu_item_opts_t;
-/* 64-bit: 16 ref + 8 ptr + 4 bools/pad = 28 -> 32 (8-align). wasm 32-bit: 16 + 4 + 4 = 24. Both = a
- * multiple of the 8-byte ref alignment; express portably as 16 + the (ptr+4) cell rounded up to 8. */
-_Static_assert(sizeof(nt_ui_menu_item_opts_t) == 16 + (((sizeof(void *) + 4) + 7) / 8 * 8), "nt_ui_menu_item_opts_t stable ABI (16 ref + ptr + 2 bool + pad, 8-aligned)");
+/* 64-bit: 24 ref + 8 ptr + 4 bools/pad = 36 -> 40 (8-align). wasm 32-bit: 24 + 4 + 4 = 32. Both = a
+ * multiple of the 8-byte ref alignment; express portably as 24 + the (ptr+4) cell rounded up to 8. */
+_Static_assert(sizeof(nt_ui_menu_item_opts_t) == 24 + (((sizeof(void *) + 4) + 7) / 8 * 8), "nt_ui_menu_item_opts_t stable ABI (24 ref + ptr + 2 bool + pad, 8-aligned)");
 
 /* The mouse-aim corridor guarding one open child level. apex: the cursor when another row of the parent's
  * level was first hovered; timer: time since then, reset over the child. depth 0 = not primed. */

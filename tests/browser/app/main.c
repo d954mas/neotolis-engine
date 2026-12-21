@@ -132,7 +132,7 @@ static nt_font_t s_rich_font[4]; /* R/B/I/BI faces for the rich block */
 static bool s_atlas_bound;
 static bool s_font_bound;
 static bool s_rich_font_bound;
-static uint32_t s_atlas_white_region;
+static nt_atlas_region_ref_t s_atlas_white; /* the composition object's solid fill */
 static uint32_t s_rich_composition_mode;
 static bool s_input_wrap;
 static char s_input_wrap_disabled[32];
@@ -327,10 +327,8 @@ static void mesh_probe_draw(void) {
 // #region resource binding
 static void try_bind_resources(void) {
     if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        const uint32_t white = nt_atlas_find_region(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
-        NT_ASSERT(white != NT_ATLAS_INVALID_REGION);
-        s_atlas_white_region = white;
-        nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, white);
+        s_atlas_white = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
+        nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
         s_atlas_bound = true;
     }
     if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
@@ -1239,7 +1237,7 @@ static nt_ui_rich_style_t rich_base_style(void) {
         base.font_id[i] = s_rich_font[i];
     }
     base.color_abgr = 0xFFEBE4E1U; /* near-white body (0xAABBGGRR) */
-    base.default_atlas = nt_atlas_ref(s_atlas_handle, 0U);
+    base.default_atlas = s_atlas_handle;
     return base;
 }
 
@@ -1296,10 +1294,14 @@ static const nt_ui_rich_object_size_t composition_object_size = {.width = 320.0F
 
 static void composition_object_draw(void *user_data, float x, float y, float w, float h, uint32_t color, const float world_mat4[16]) {
     (void)user_data;
+    const nt_atlas_t white = nt_atlas_ref_resolve(&s_atlas_white);
+    if (white.id == 0) {
+        return;
+    }
     const float positions[4][2] = {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}};
     const uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
     nt_sprite_renderer_set_material(s_sprite_material);
-    nt_sprite_renderer_emit_geometry(s_atlas_handle, s_atlas_white_region, positions, 4U, indices, 6U, world_mat4, color, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(white, s_atlas_white.region, positions, 4U, indices, 6U, world_mat4, color, NULL, 0U);
 }
 
 static void render_rich_composition(nt_ui_context_t *ctx) {
@@ -1328,7 +1330,8 @@ static void render_rich_composition(nt_ui_context_t *ctx) {
                     nt_ui_rich_text_n(ctx, "MMMMMMMMMMMMMM", 14U);
                 } else if (row == 1U) {
                     for (uint32_t image = 0; image < 10U; image++) {
-                        nt_ui_rich_image(ctx, nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value), NT_RICH_VALIGN_BASELINE, 0.0F, 32.0F);
+                        const nt_atlas_region_ref_t white = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
+                        nt_ui_rich_image(ctx, &white, NT_RICH_VALIGN_BASELINE, 0.0F, 32.0F);
                     }
                 } else {
                     nt_ui_rich_object(ctx, composition_object_size, composition_object_draw, NULL);
@@ -1601,7 +1604,7 @@ int main(int argc, char *argv[]) {
 
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init();
+    nt_atlas_init(2); /* the ui_showcase pack: two atlases */
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 8}); /* sprite, text, mesh/skeletal probes */
     nt_font_init(&(nt_font_desc_t){.max_fonts = 5});             /* base + 4 rich faces */
@@ -1753,6 +1756,7 @@ int main(int argc, char *argv[]) {
     nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();

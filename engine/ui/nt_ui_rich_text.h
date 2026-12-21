@@ -117,29 +117,28 @@ typedef enum {
 } nt_rich_align_t;
 
 /* ---- The dedup'd composed style (the run_style[] target) ---- */
-/* default_atlas forces 8-byte alignment; the full decorated style occupies 72 B. */
+/* Every field is 4-byte aligned; the full decorated style occupies 60 B. */
 typedef struct {
-    nt_atlas_region_ref_t default_atlas; /*  0: base-style default image atlas */
-    nt_font_t font_id[4];                /* 16: R/B/I/BI variants */
-    uint32_t color_abgr;                 /* 32: innermost <color> override */
-    float font_size;                     /* 36: RESOLVED px size (> 0); <scale> multiplies it, a future <size> sets it absolute */
-    uint8_t variant;                     /* 40: NT_UI_RICH_VARIANT_* -> selects font_id[] */
-    uint8_t effect_id;                   /* 41: internal block index; public base must be 0 */
-    uint8_t layer;                       /* 42: z-order band; 255 (AUTO) -> per-kind default (TEXT<IMAGE<OBJECT) */
-    uint8_t _pad;                        /* 43: alignment pad to the 4-byte material handle */
-    nt_material_t image_material;        /* 44: inline-image material; .id==0 -> default from ctx->sprite_material */
-    nt_material_t text_material;         /* 48: text material; .id==0 -> default from ctx->text_material */
+    nt_resource_t default_atlas;  /*  0: base-style atlas for <img=name/>, resolved by name */
+    nt_font_t font_id[4];         /*  4: R/B/I/BI variants */
+    uint32_t color_abgr;          /* 20: innermost <color> override */
+    float font_size;              /* 24: RESOLVED px size (> 0); <scale> multiplies it, a future <size> sets it absolute */
+    uint8_t variant;              /* 28: NT_UI_RICH_VARIANT_* -> selects font_id[] */
+    uint8_t effect_id;            /* 29: internal block index; public base must be 0 */
+    uint8_t layer;                /* 30: z-order band; 255 (AUTO) -> per-kind default (TEXT<IMAGE<OBJECT) */
+    uint8_t _pad;                 /* 31: alignment pad to the 4-byte material handle */
+    nt_material_t image_material; /* 32: inline-image material; .id==0 -> default from ctx->sprite_material */
+    nt_material_t text_material;  /* 36: text material; .id==0 -> default from ctx->text_material */
     /* Decoration: composed like <color>, fed to the sticky renderer setters at emit. Colors are
      * packed AABBGGRR (nt_color convention). outline_w==0 -> no outline; shadow_color alpha 0 -> no shadow. */
-    float outline_w;             /* 52: em width beyond the fill weight */
-    uint32_t outline_color_abgr; /* 56 */
-    float shadow_dx;             /* 60: em offset (px = dx * font_size), like outline_w */
-    float shadow_dy;             /* 64 */
-    uint32_t shadow_color_abgr;  /* 68 */
+    float outline_w;             /* 40: em width beyond the fill weight */
+    uint32_t outline_color_abgr; /* 44 */
+    float shadow_dx;             /* 48: em offset (px = dx * font_size), like outline_w */
+    float shadow_dy;             /* 52 */
+    uint32_t shadow_color_abgr;  /* 56 */
 } nt_ui_rich_style_t;
-/* In-memory only (never serialized); the leading default_atlas uint64 forces 8-byte alignment; the
- * 72 used bytes are already 8-aligned, so there is no tail padding. */
-_Static_assert(sizeof(nt_ui_rich_style_t) == 72, "nt_ui_rich_style_t in-memory size (56 base + outline w/color + shadow dx/dy/color, 8-byte aligned)");
+/* In-memory only (never serialized); no tail padding. */
+_Static_assert(sizeof(nt_ui_rich_style_t) == 60, "nt_ui_rich_style_t in-memory size (44 base + outline w/color + shadow dx/dy/color)");
 
 /* Layer (z-order band) sentinel + range. AUTO -> rich_build_atoms picks the per-kind default. */
 #define NT_UI_RICH_LAYER_AUTO 255U /* style.layer default; resolves to TEXT=0/IMAGE=1/OBJECT=2 at atom build */
@@ -189,7 +188,8 @@ void nt_ui_rich_push_effect_fn(nt_ui_context_t *ctx, nt_ui_rich_fx_fn fn, void *
 /* Copy params into block storage. NULL params uses the function defaults; fn must be non-NULL. */
 void nt_ui_rich_push_effect_ex(nt_ui_context_t *ctx, nt_ui_rich_fx_fn fn, const nt_ui_rich_fx_params_t *params);
 void nt_ui_rich_text_n(nt_ui_context_t *ctx, const char *utf8, size_t len);
-void nt_ui_rich_image(nt_ui_context_t *ctx, nt_atlas_region_ref_t ref, nt_rich_valign_t valign, float offset_y, float scale);
+/* ref is copied; the run resolves its copy by name, so ref may be unresolved or set before the atlas loads. */
+void nt_ui_rich_image(nt_ui_context_t *ctx, const nt_atlas_region_ref_t *ref, nt_rich_valign_t valign, float offset_y, float scale);
 /* Reserves a size.width x size.height box (finite, non-negative); draw_fn (NULL = box only)
  * paints it at walk with user_data, borrowed until that walk. */
 void nt_ui_rich_object(nt_ui_context_t *ctx, nt_ui_rich_object_size_t size, nt_ui_rich_object_draw_fn draw_fn, void *user_data);

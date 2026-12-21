@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "atlas/nt_atlas.h"
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
 #include "resource/nt_resource.h"
@@ -10,6 +11,11 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Region names of the minimal atlas. */
+#define MINIMAL_UI_ATLAS_WHITE_HASH 0x57484954454E4555ULL   /* region 0 */
+#define MINIMAL_UI_ATLAS_POLYGON_HASH 0x504F4C59474F4E32ULL /* region 1 */
+#define MINIMAL_UI_ATLAS_PACKED_HASH 0x5041434B45445551ULL  /* region 2 */
 
 /* Min/max atlas UV (0..1) of the packed sub-region (index 2). Tests assert the
  * walker-baked a_uvrect against these. Raw u16: u in [0.25,0.5], v in [0.5,0.75]. */
@@ -20,7 +26,7 @@ extern "C" {
 #define MINIMAL_UI_ATLAS_PACKED_U1 (0x8000 / 65535.0F)
 #define MINIMAL_UI_ATLAS_PACKED_V1 (MINIMAL_UI_ATLAS_PACKED_V1_RAW / 65535.0F)
 
-/* Mounts a virtual pack with a synthetic atlas blob and parses it
+/* Mounts a pack with a synthetic atlas blob and a 1x1 white page and parses it
  * through the full atlas activator, yielding a real READY resource
  * handle with a 1x1 white region at index 0 (4 verts), a 6-vertex
  * polygon region at index 1 (for polygon-hull preservation tests), and
@@ -42,11 +48,11 @@ typedef struct {
     void *_pack_blob;
     uint32_t _pack_total;
     nt_hash32_t _atlas_pack_id;
-    nt_hash32_t _page_pack_id;
-    nt_texture_t _page_tex;
 } minimal_ui_atlas_t;
 
 minimal_ui_atlas_t minimal_ui_atlas_create(void);
+/* The atlas object the handle publishes now. */
+nt_atlas_t minimal_ui_atlas_object(const minimal_ui_atlas_t *atlas);
 void minimal_ui_atlas_destroy(minimal_ui_atlas_t *atlas);
 
 #ifdef __cplusplus

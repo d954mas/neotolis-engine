@@ -69,7 +69,7 @@ void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 8, .max_buffers = 16, .max_textures = 4, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 2));
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_resource_init(&(nt_resource_desc_t){0});
-    nt_atlas_init();
+    nt_atlas_init(1);
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 8});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 8});
     nt_drawable_comp_init(&(nt_drawable_comp_desc_t){.capacity = 8});
@@ -99,8 +99,8 @@ void tearDown(void) {
     nt_drawable_comp_shutdown();
     nt_transform_comp_shutdown();
     nt_entity_shutdown();
-    nt_atlas_test_reset();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_gfx_shutdown();
     nt_hash_shutdown();
 }
@@ -142,10 +142,11 @@ static nt_render_item_t make_sprite_item(nt_material_t material, float x, float 
     nt_transform_comp_set_scale(e, w, h, 1.0F);
     nt_transform_comp_update();
     nt_sprite_comp_set_region(e, s_atlas.handle, (uint16_t)s_atlas.white_region_idx);
+    nt_sprite_comp_sync_resources();
     const nt_sprite_comp_view_t sv = nt_sprite_comp_view();
     const uint16_t s_idx = sv.sparse_indices[nt_entity_index(e)];
     TEST_ASSERT_BITS_HIGH(NT_SPRITE_FLAG_RESOLVED, sv.flags[s_idx]);
-    return (nt_render_item_t){.entity = e.id, .batch_key = nt_sprite_renderer_batch_key(material, sv.resolved[s_idx].page_resource)};
+    return (nt_render_item_t){.entity = e.id, .batch_key = nt_sprite_renderer_batch_key(material, sv.resolved[s_idx].page)};
 }
 
 static void test_draw_list_with_a_stride_change_draws_both_runs(void) {
@@ -171,7 +172,7 @@ static uint32_t emit_quad(nt_material_t material, float x0, float x1, uint32_t c
     const float positions[4][2] = {{x0, -0.5F}, {x1, -0.5F}, {x1, 0.5F}, {x0, 0.5F}};
     const uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
     nt_sprite_renderer_set_material(material);
-    nt_sprite_renderer_emit_geometry(s_atlas.handle, s_atlas.white_region_idx, positions, 4, indices, 6, NT_MATH_MAT4_IDENTITY, color, custom, custom_bytes);
+    nt_sprite_renderer_emit_geometry(minimal_ui_atlas_object(&s_atlas), s_atlas.white_region_idx, positions, 4, indices, 6, NT_MATH_MAT4_IDENTITY, color, custom, custom_bytes);
     nt_sprite_test_emit_t emit;
     nt_sprite_renderer_test_last_emit(&emit);
     return emit.first_vertex;

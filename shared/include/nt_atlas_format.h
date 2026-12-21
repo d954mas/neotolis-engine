@@ -5,10 +5,10 @@
 
 /* Magic: ASCII "ATLS" as uint32_t little-endian = 0x534C5441 */
 #define NT_ATLAS_MAGIC 0x534C5441
-#define NT_ATLAS_VERSION 8
+#define NT_ATLAS_VERSION 9
 
-/* Effective format-wide page cap. The runtime preallocates this many resource
- * slots per atlas (no heap), so a blob above it can never load — the builder
+/* Effective format-wide page cap. The runtime atlas object holds this many page
+ * textures inline (no heap), so a blob above it can never load — the builder
  * packer therefore stops at the same bound and errors gracefully. */
 #ifndef NT_ATLAS_MAX_PAGES
 #define NT_ATLAS_MAX_PAGES 8
@@ -28,7 +28,7 @@ _Static_assert(NT_ATLAS_MAX_PAGES > 0 && NT_ATLAS_MAX_PAGES <= 255, "NT_ATLAS_MA
  * Atlas asset binary layout:
  *
  *   Offset 0: NtAtlasHeader (32 bytes)
- *   Then: uint64_t texture_resource_ids[page_count]
+ *   Then: uint64_t page_ids[page_count]   (NT_ASSET_ATLAS_PAGE entries of the same pack)
  *   Then: NtAtlasRegion regions[region_count]
  *   Then: float positions[total_vertex_count][2] (at vertex_offset)
  *   Then: NtAtlasUv uvs[total_vertex_count]

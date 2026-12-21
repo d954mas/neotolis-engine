@@ -451,7 +451,7 @@ static bool page0_opaque_bounds(const char *path, uint32_t *out_minx, uint32_t *
 
     const NtAssetEntry *tex = NULL;
     for (uint16_t i = 0; i < hdr->asset_count; i++) {
-        if (entries[i].asset_type == NT_ASSET_TEXTURE && entries[i].resource_id == page0_id) {
+        if (entries[i].asset_type == NT_ASSET_ATLAS_PAGE && entries[i].resource_id == page0_id) {
             tex = &entries[i];
             break;
         }

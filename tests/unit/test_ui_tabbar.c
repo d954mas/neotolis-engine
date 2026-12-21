@@ -87,7 +87,7 @@ static void two_tabbars_with_content_frame(const ui_walker_fixture_t *fx, const 
     static const nt_ui_label_style_t lbl = {.font_id = 0U, .font_size = 14.0F, .color = NT_RGBA8(255, 255, 255, 255)};
     static const nt_ui_image_style_t img = {.color_packed = 0xFFFFFFFFU, .slice9_scale = 1.0F};
     /* One shared icon ref reused on every demo tab -- the showcase repeats the bunny icon across tabs. */
-    nt_atlas_region_ref_t icon = nt_atlas_ref_idx(fx->atlas.handle, 0, fx->atlas.white_region_idx);
+    nt_atlas_region_ref_t icon = nt_atlas_ref(fx->atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
 
     nt_ui_tabbar_style_t nav_st = nt_ui_tabbar_style_defaults();
     nt_ui_tabbar_style_t demo_st = nt_ui_tabbar_style_defaults();
@@ -123,7 +123,7 @@ static void test_tabbar_two_bars_with_content_no_duplicate_id(void) {
 }
 
 /* ---- ABI sanity ---- */
-static void test_tabbar_abi_size(void) { TEST_ASSERT_EQUAL_UINT(144U, (unsigned)sizeof(nt_ui_tabbar_style_t)); }
+static void test_tabbar_abi_size(void) { TEST_ASSERT_EQUAL_UINT(168U, (unsigned)sizeof(nt_ui_tabbar_style_t)); }
 
 static void test_tabbar_defaults_valid(void) {
     nt_ui_tabbar_style_t st = nt_ui_tabbar_style_defaults();

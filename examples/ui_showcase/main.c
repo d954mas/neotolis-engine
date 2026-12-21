@@ -1154,9 +1154,7 @@ static void try_bind_resources(void) {
         return;
     }
     if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        const uint32_t white = nt_atlas_find_region(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
-        NT_ASSERT(white != NT_ATLAS_INVALID_REGION);
-        nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, white);
+        nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
         s_atlas_bound = true;
         nt_log_info("ui_showcase: atlas white region bound");
     }
@@ -2149,10 +2147,9 @@ static const float s_rich_overlap_pull = 46.0F; /* px the heart slides left onto
  * never touches these; draw_fn paints via the sprite renderer at the solver-reserved box. draw_fn has
  * NO ctx, so everything it needs is stashed here (read at emit; must outlive the frame -> file-scope). */
 typedef struct {
-    nt_resource_t white_atlas; /* solid-fill source (the showcase atlas) */
-    uint32_t white_region;     /* resolved white-pixel region index */
-    nt_material_t material;    /* the sprite material both objects bind */
-    const float *clock;        /* &s_state.rich.time -- drives progress + spin */
+    nt_atlas_region_ref_t white; /* solid-fill source: the showcase atlas's white pixel, followed by name */
+    nt_material_t material;      /* the sprite material both objects bind */
+    const float *clock;          /* &s_state.rich.time -- drives progress + spin */
     /* draw_fn has no ctx: stash the frame UBO view_proj + physical fb dims each frame BEFORE
      * nt_ui_walk (box->NDC aspect); world_mat4 arrives per-call. */
     struct {
@@ -2170,7 +2167,11 @@ static rich_obj_demo_t s_rich_obj_demo;
 /* LIVE PROGRESS BAR: a dim track + a bright value rect filled to `progress` of the width. */
 static const nt_ui_rich_object_size_t rich_obj_bar_size = {.width = RICH_OBJ_BAR_W, .height = RICH_OBJ_BAR_H, .ascent = 11.0F};
 static void rich_obj_bar_draw(void *user_data, float x, float y, float w, float h, uint32_t color, const float world_mat4[16]) {
-    const rich_obj_demo_t *d = (const rich_obj_demo_t *)user_data;
+    rich_obj_demo_t *d = (rich_obj_demo_t *)user_data;
+    const nt_atlas_t white = nt_atlas_ref_resolve(&d->white);
+    if (white.id == 0) {
+        return;
+    }
     /* The selection this callback finds is the band's image material: select its own. */
     nt_sprite_renderer_set_material(d->material);
     const float t = (d->clock != NULL) ? *d->clock : 0.0F;
@@ -2184,8 +2185,8 @@ static void rich_obj_bar_draw(void *user_data, float x, float y, float w, float 
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
     /* Emit THROUGH world_mat4 (byte-identical to emit_custom_geometry) so the bar lands under the
      * UI transform incl. the Y-flip. */
-    nt_sprite_renderer_emit_geometry(d->white_atlas, d->white_region, track_pos, 4, idx, 6, world_mat4, track_col, NULL, 0U);
-    nt_sprite_renderer_emit_geometry(d->white_atlas, d->white_region, fill_pos, 4, idx, 6, world_mat4, value_col, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(white, d->white.region, track_pos, 4, idx, 6, world_mat4, track_col, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(white, d->white.region, fill_pos, 4, idx, 6, world_mat4, value_col, NULL, 0U);
 }
 
 /* SPINNING ICON: a white quad rotated about its own center (the icon texture was intentionally
@@ -2193,7 +2194,11 @@ static void rich_obj_bar_draw(void *user_data, float x, float y, float w, float 
  * rotation proves the mechanism. */
 static const nt_ui_rich_object_size_t rich_obj_spin_size = {.width = RICH_OBJ_SPIN, .height = RICH_OBJ_SPIN, .ascent = 18.0F};
 static void rich_obj_spin_draw(void *user_data, float x, float y, float w, float h, uint32_t color, const float world_mat4[16]) {
-    const rich_obj_demo_t *d = (const rich_obj_demo_t *)user_data;
+    rich_obj_demo_t *d = (rich_obj_demo_t *)user_data;
+    const nt_atlas_t white = nt_atlas_ref_resolve(&d->white);
+    if (white.id == 0) {
+        return;
+    }
     nt_sprite_renderer_set_material(d->material);
     const float t = (d->clock != NULL) ? *d->clock : 0.0F;
     /* Rotate the box corners about the box centre in LAYOUT space, then emit through world_mat4 (the proven
@@ -2212,7 +2217,7 @@ static void rich_obj_spin_draw(void *user_data, float x, float y, float w, float
         pos[i][1] = cy + (dx[i] * sn) + (dy[i] * cs);
     }
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_geometry(d->white_atlas, d->white_region, pos, 4, idx, 6, world_mat4, color, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(white, d->white.region, pos, 4, idx, 6, world_mat4, color, NULL, 0U);
 }
 
 /* Perspective cube remapped into the box's NDC sub-rect (no glViewport/scissor touch); the walker's
@@ -2354,10 +2359,8 @@ static void rich_ensure_setup(void) {
     /* The rich family under <font=rich> -> all four real faces select per <b>/<i>. */
     nt_ui_rich_tagset_register_font(&s_rich_tagset, "rich", s_rich_font);
 
-    /* GAME-DRAWN OBJECT tags (<obj=loadbar/>, <obj=spin/>): resolve the region index once and stash
-     * everything draw_fn needs (it gets no ctx). */
-    s_rich_obj_demo.white_atlas = s_atlas_handle;
-    s_rich_obj_demo.white_region = nt_atlas_find_region(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
+    /* GAME-DRAWN OBJECT tags (<obj=loadbar/>, <obj=spin/>): stash everything draw_fn needs (it gets no ctx). */
+    s_rich_obj_demo.white = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
     s_rich_obj_demo.material = s_sprite_material;
     s_rich_obj_demo.clock = &s_state.rich.time;
     nt_ui_rich_tagset_register_object_tag(&s_rich_tagset, "loadbar", rich_obj_bar_size, rich_obj_bar_draw, &s_rich_obj_demo);
@@ -2377,7 +2380,7 @@ static nt_ui_rich_style_t rich_base_style(void) {
     base.color_abgr = g_current->body->color;
     /* image_material/text_material left 0: rich defaults them from ctx (nt_ui_set_sprite_material /
      * nt_ui_set_text_material). Set a field only to override the material for THIS block. */
-    base.default_atlas = nt_atlas_ref(s_atlas_handle, 0U); /* base atlas for <img=name/> by-name resolve */
+    base.default_atlas = s_atlas_handle; /* base atlas for <img=name/> by-name resolve */
     return base;
 }
 
@@ -2453,12 +2456,12 @@ static void render_rich_builder_block(nt_ui_context_t *ctx, rich_link_look_t loo
 
     /* Reward run: the gold icon + a smaller "gold" word + the heart icon. */
     nt_ui_rich_push_color(ctx, 0xFF3CC8FAU); /* gold */
-    nt_ui_rich_image(ctx, s_rich_gold_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+    nt_ui_rich_image(ctx, &s_rich_gold_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
     nt_ui_rich_push_scale(ctx, 0.85F);
     RICH_TEXT_LIT(ctx, " 100 gold ");
     nt_ui_rich_pop(ctx); /* scale */
     nt_ui_rich_pop(ctx); /* color */
-    nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+    nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
     RICH_TEXT_LIT(ctx, ". Effects: ");
 
     /* Effects gallery: 7 stock effects + a custom looping-fade fn, one per labelled word, same clock. */
@@ -2500,15 +2503,15 @@ static void render_rich_builder_block(nt_ui_context_t *ctx, rich_link_look_t loo
     RICH_TEXT_LIT(ctx, "Z-layer  [img over text] ");
     RICH_TEXT_LIT(ctx, "LOVE");
     nt_ui_rich_push_effect_fn(ctx, rich_fx_pull_left, (void *)&s_rich_overlap_pull);
-    nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.8F); /* heart lands on "LOVE", default layer 1 -> on top */
-    nt_ui_rich_pop(ctx);                                                        /* effect */
+    nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.8F); /* heart lands on "LOVE", default layer 1 -> on top */
+    nt_ui_rich_pop(ctx);                                                         /* effect */
     RICH_TEXT_LIT(ctx, "   [text over img] ");
     nt_ui_rich_push_layer(ctx, 3U); /* lift the word above the heart's default layer 1 */
     RICH_TEXT_LIT(ctx, "LOVE");
     nt_ui_rich_pop(ctx); /* layer */
     nt_ui_rich_push_effect_fn(ctx, rich_fx_pull_left, (void *)&s_rich_overlap_pull);
-    nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.8F); /* same heart, but the word now sits above it */
-    nt_ui_rich_pop(ctx);                                                        /* effect */
+    nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.8F); /* same heart, but the word now sits above it */
+    nt_ui_rich_pop(ctx);                                                         /* effect */
     RICH_TEXT_LIT(ctx, ". ");
 
     /* Interactive link: brightens + a visual-only pulse on hover, green "Accepted" latch on click.
@@ -2717,15 +2720,15 @@ static void render_rich(nt_ui_context_t *ctx, tab_state_t *st) {
     {
         const nt_ui_rich_style_t va_base = rich_base_style();
         nt_ui_rich_begin(ctx, &va_base);
-        nt_ui_rich_image(ctx, s_rich_gold_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 3.0F); /* tall ref: makes line ascent+descent exceed the small hearts so their valigns separate */
+        nt_ui_rich_image(ctx, &s_rich_gold_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 3.0F); /* tall ref: makes line ascent+descent exceed the small hearts so their valigns separate */
         RICH_TEXT_LIT(ctx, "  base ");
-        nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_BASELINE, 0.0F, 1.0F);
+        nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_BASELINE, 0.0F, 1.0F);
         RICH_TEXT_LIT(ctx, "  mid ");
-        nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+        nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
         RICH_TEXT_LIT(ctx, "  top ");
-        nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_TOP, 0.0F, 1.0F);
+        nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_TOP, 0.0F, 1.0F);
         RICH_TEXT_LIT(ctx, "  bot ");
-        nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_BOTTOM, 0.0F, 1.0F);
+        nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_BOTTOM, 0.0F, 1.0F);
         nt_ui_rich_end(ctx);
         nt_ui_rich_text(ctx, nt_ui_id("showcase/rich_valign"), NT_UI_DATA_LAYER(LAYER_TEXT), &va_base, container_w, NT_RICH_ALIGN_LEFT, st->rich.time, NULL);
     }
@@ -4016,7 +4019,7 @@ int main(int argc, char *argv[]) {
 
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init();
+    nt_atlas_init(2); /* ui_showcase_atlas + ui_showcase_radial_art */
 
     /* sprite + text + base radial + 4 radial-image reveal-mode + packed-region + UI base = 9. */
     nt_material_init(&(nt_material_desc_t){.max_materials = 9});
@@ -4210,6 +4213,7 @@ int main(int argc, char *argv[]) {
     nt_material_shutdown();
     nt_debug_overlay_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();

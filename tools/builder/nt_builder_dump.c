@@ -29,28 +29,11 @@ static uint32_t parse_header_file(const char *header_path, NameEntry *entries, u
     uint32_t count = 0;
     while (fgets(line, (int)sizeof(line), f) && count < max_entries) {
         char path_buf[256];
-        /* Find the hex value between {0x and ULL} */
-        const char *hex_start = strstr(line, "{0x");
-        const char *ull_end = strstr(line, "ULL}");
-        if (!hex_start || !ull_end || ull_end <= hex_start) {
+        /* The label registration lists every entry by path, atlas pages included (they have no define). */
+        if (sscanf(line, " (void)nt_hash64_str(\"%255[^\"]", path_buf) != 1) {
             continue;
         }
-        /* Parse hex value using strtoull (cert-err34-c compliant) */
-        char *endptr = NULL;
-        unsigned long long hash_val = strtoull(hex_start + 1, &endptr, 16); /* skip '{', parse "0x..." */
-        if (!endptr || endptr == hex_start + 1) {
-            continue;
-        }
-        /* Extract path from comment: / * path * / */
-        if (sscanf(line, "#define %*s %*s /* %255[^*]", path_buf) != 1) {
-            continue;
-        }
-        /* Trim trailing whitespace from path_buf */
-        size_t len = strlen(path_buf);
-        while (len > 0 && (path_buf[len - 1] == ' ' || path_buf[len - 1] == '\n' || path_buf[len - 1] == '\r')) {
-            path_buf[--len] = '\0';
-        }
-        entries[count].hash = (uint64_t)hash_val;
+        entries[count].hash = nt_hash64_str(path_buf).value;
         (void)strncpy(entries[count].name, path_buf, sizeof(entries[count].name) - 1);
         entries[count].name[sizeof(entries[count].name) - 1] = '\0';
         count++;
@@ -182,6 +165,8 @@ static const char *nt_asset_type_name(uint8_t type) {
         return "SKIN";
     case NT_ASSET_CLIP:
         return "CLIP";
+    case NT_ASSET_ATLAS_PAGE:
+        return "PAGE";
     default:
         return "UNKNOWN";
     }
@@ -189,7 +174,7 @@ static const char *nt_asset_type_name(uint8_t type) {
 
 /* Short type tag for the table (merges type + texture format) */
 static const char *asset_type_tag(uint8_t type, const uint8_t *asset_data, uint32_t asset_size) {
-    if (type == NT_ASSET_TEXTURE) {
+    if (type == NT_ASSET_TEXTURE || type == NT_ASSET_ATLAS_PAGE) {
         return texture_format_str(asset_data, asset_size);
     }
     return nt_asset_type_name(type);
@@ -412,6 +397,7 @@ static void accumulate_stats(DumpStats *st, const NtAssetEntry *e, const uint8_t
         st->mesh_raw += asset_size;
         break;
     case NT_ASSET_TEXTURE:
+    case NT_ASSET_ATLAS_PAGE:
         st->tex_count++;
         st->tex_raw += asset_size;
         accumulate_texture_stats(st, asset_data, asset_size);

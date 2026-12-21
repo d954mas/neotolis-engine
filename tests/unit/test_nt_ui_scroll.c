@@ -601,7 +601,7 @@ static void scrollbar_frame(nt_pointer_t *p, const nt_ui_scroll_style_t *style, 
 
 /* A style with track + thumb art bound from the fixture white region, y-only. */
 static nt_ui_scroll_style_t bar_style(nt_ui_scrollbar_visibility_t vis) {
-    const nt_atlas_region_ref_t art = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
     style.scroll_y = true;
     style.scroll_x = false;
@@ -1948,7 +1948,7 @@ static void test_scroll_wheel_no_broadcast_under_churn(void) {
     style_a.bar_visibility = NT_UI_SCROLLBAR_AUTO_HIDE;
     style_a.bar_hide_delay = 0.15F; /* short linger so the bar fades out and back in repeatedly */
     style_a.bar_fade_speed = 10.0F;
-    const nt_atlas_region_ref_t art = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     style_a.track_ref = art;
     style_a.thumb_ref = art;
 

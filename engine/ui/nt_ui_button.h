@@ -33,8 +33,8 @@ typedef struct {
     /* Multiplies the atlas region's baked slice9 borders. */
     float slice9_scale;
 } nt_ui_button_style_t;
-_Static_assert(sizeof(nt_ui_btn_state_t) == 40, "nt_ui_btn_state_t stable ABI (16 ref + tint + 4 float + 8B align pad)");
-_Static_assert(sizeof(nt_ui_button_style_t) == 176, "nt_ui_button_style_t stable ABI");
+_Static_assert(sizeof(nt_ui_btn_state_t) == 48, "nt_ui_btn_state_t stable ABI (24 ref + tint + 4 float + 4B align pad)");
+_Static_assert(sizeof(nt_ui_button_style_t) == 208, "nt_ui_button_style_t stable ABI");
 
 /* enabled=false short-circuits interaction and forces the disabled visual.
  * Engine OWNS .id/.image/.backgroundColor/.userData on the Clay decl.

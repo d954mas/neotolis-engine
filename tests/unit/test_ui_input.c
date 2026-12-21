@@ -228,7 +228,7 @@ static float s_cancel_value = 0.25F;
 static void cancel_list_frame(char *buf_a, char *buf_b, size_t cap) {
     const nt_ui_scroll_style_t list = nt_ui_scroll_style_defaults();
     nt_ui_slider_style_t sl = nt_ui_slider_style_defaults();
-    const nt_atlas_region_ref_t art = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     for (int i = 0; i < 4; ++i) {
         sl.states[i].track = art;
         sl.states[i].fill = art;
@@ -1144,13 +1144,13 @@ static void test_placeholder_empty_unfocused_only(void) {
 /* ---- Test 29: idle skin bg_art set -> field draws the sprite (IMAGE cmd) with the payload pinned. ---- */
 static void test_bg_art_emits_image(void) {
     char buf[8] = {0};
-    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx};
+    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH};
     (void)field_frame(&IDLE_PTR, nt_ui_id("bg"), buf, sizeof buf, true, NULL);
 
     const Clay_RenderCommand *img = find_first_image_cmd(s_fx.ctx);
     TEST_ASSERT_NOT_NULL_MESSAGE(img, "bg_art set must emit a background IMAGE command");
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)img->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.handle.id, p->atlas.id);
+    TEST_ASSERT_EQUAL_UINT32(minimal_ui_atlas_object(&s_fx.atlas).id, p->atlas.id);
     TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->region_index);
 }
 
@@ -1184,8 +1184,8 @@ static nt_pointer_t hover_ptr(void) {
 static void test_skin_focused_selected(void) {
     char buf[8] = {0};
     const uint32_t id = nt_ui_id("swap");
-    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx};
-    s_style.skin[NT_UI_INPUT_FOCUSED].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.polygon_region_idx};
+    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH};
+    s_style.skin[NT_UI_INPUT_FOCUSED].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_POLYGON_HASH};
     warmup_focus(id, buf, sizeof buf); /* leaves the field focused */
     TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, id));
 
@@ -1196,8 +1196,8 @@ static void test_skin_focused_selected(void) {
 /* ---- Test 31b: enabled=false selects skin[DISABLED].bg_art. ---- */
 static void test_skin_disabled_selected(void) {
     char buf[8] = {0};
-    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx};
-    s_style.skin[NT_UI_INPUT_DISABLED].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.polygon_region_idx};
+    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH};
+    s_style.skin[NT_UI_INPUT_DISABLED].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_POLYGON_HASH};
     (void)field_frame(&IDLE_PTR, nt_ui_id("dis"), buf, sizeof buf, false, NULL);   /* enabled=false */
     TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.polygon_region_idx, first_image_region()); /* disabled art, not idle */
 }
@@ -1206,8 +1206,8 @@ static void test_skin_disabled_selected(void) {
 static void test_skin_hover_selected(void) {
     char buf[8] = {0};
     const uint32_t id = nt_ui_id("hov");
-    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx};
-    s_style.skin[NT_UI_INPUT_HOVER].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.polygon_region_idx};
+    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH};
+    s_style.skin[NT_UI_INPUT_HOVER].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_POLYGON_HASH};
     (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL); /* warm bbox */
     nt_pointer_t h = hover_ptr();
     (void)field_frame(&h, id, buf, sizeof buf, true, NULL);
@@ -1219,7 +1219,7 @@ static void test_skin_hover_selected(void) {
 static void test_skin_hover_inherits_idle(void) {
     char buf[8] = {0};
     const uint32_t id = nt_ui_id("hin");
-    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx};
+    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH};
     /* skin[HOVER] left zero -> inherit idle. */
     (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL); /* warm bbox */
     nt_pointer_t h = hover_ptr();

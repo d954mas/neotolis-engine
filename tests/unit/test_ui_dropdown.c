@@ -52,8 +52,8 @@ void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }
 
 /* ---- ABI sanity ---- */
 static void test_dropdown_abi_size(void) {
-    TEST_ASSERT_EQUAL_UINT(400U, (unsigned)sizeof(nt_ui_dropdown_style_t));
-    TEST_ASSERT_EQUAL_UINT(32U, (unsigned)sizeof(nt_ui_dd_state_t));
+    TEST_ASSERT_EQUAL_UINT(488U, (unsigned)sizeof(nt_ui_dropdown_style_t));
+    TEST_ASSERT_EQUAL_UINT(40U, (unsigned)sizeof(nt_ui_dd_state_t));
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) — flat TEST_ASSERT chain, not real nesting
@@ -259,7 +259,7 @@ static void test_dropdown_long_list_shows_scrollbar(void) {
     nt_ui_dropdown_style_t st = nt_ui_dropdown_style_defaults();
     st.max_visible_rows = 4; /* 12 rows > 4 -> the list scrolls */
     /* Wire bar sprites exactly as the showcase does (via the embedded list_scroll); non-zero refs let scroll draw the bar. */
-    st.list_scroll.track_ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx); /* real art: the probe reads what is drawn */
+    st.list_scroll.track_ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH); /* real art: the probe reads what is drawn */
     st.list_scroll.thumb_ref = st.list_scroll.track_ref;
 
     int selected = 0;
@@ -304,7 +304,7 @@ static void test_dropdown_long_list_scrollbar_showcase_fidelity(void) {
     st.panel_bg = nt_atlas_ref((nt_resource_t){.id = 1U}, 0x200U);
     st.panel_tint = 0xFFB0AAA4U;
     st.list_scroll = nt_ui_scroll_style_defaults();
-    st.list_scroll.track_ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx); /* real art: the probe reads what is drawn */
+    st.list_scroll.track_ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH); /* real art: the probe reads what is drawn */
     st.list_scroll.thumb_ref = st.list_scroll.track_ref;
     st.list_scroll.bar_visibility = NT_UI_SCROLLBAR_ALWAYS;
 
@@ -346,7 +346,7 @@ static void test_dropdown_long_list_scrollbar_inherits_popup_band(void) {
     st.max_visible_rows = 4; /* 12 rows > 4 -> the list scrolls */
     /* Real fixture art, not the placeholder refs the other cases use: an unresolvable ref draws nothing,
      * and this case reads the zIndex Clay stamped on the bar's own render command. */
-    const nt_atlas_region_ref_t bar_art = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t bar_art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     st.list_scroll.track_ref = bar_art;
     st.list_scroll.thumb_ref = bar_art;
 
@@ -546,7 +546,7 @@ static void preview_im_frame(const nt_pointer_t *p, float tx, float ty, nt_ui_dr
 /* A pre-resolved ref into the fixture atlas (polygon region idx 1): region != INVALID so the chevron's
  * nt_atlas_resolve_ref no-ops and the affordance actually emits (a name_hash ref would resolve to INVALID
  * against the fixture's two named regions and skip-draw). */
-static nt_atlas_region_ref_t fixture_chevron_ref(void) { return (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.polygon_region_idx}; }
+static nt_atlas_region_ref_t fixture_chevron_ref(void) { return (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_POLYGON_HASH}; }
 
 static void test_dropdown_preview_trigger_draws_chevron(void) {
     nt_ui_dropdown_style_t st = nt_ui_dropdown_style_defaults();

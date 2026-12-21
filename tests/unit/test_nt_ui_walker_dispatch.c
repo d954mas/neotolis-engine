@@ -130,7 +130,7 @@ static void test_dispatch_text_unbound_font_asserts(void) {
 
 /* IMAGE -> reads nt_ui_image_payload_t and emits one region. */
 static void test_dispatch_image(void) {
-    s_image_payload.atlas = s_fx.atlas.handle;
+    s_image_payload.atlas = minimal_ui_atlas_object(&s_fx.atlas);
     s_image_payload.region_index = s_fx.atlas.polygon_region_idx; /* 6-vert hull */
     s_image_payload.flip_bits = 0;
 
@@ -243,7 +243,7 @@ static void test_dispatch_none_silent_skip(void) {
 
 /* Non-zero tint must NOT hit the "untinted" shortcut. */
 static void test_dispatch_image_tinted_packs_color(void) {
-    s_image_payload.atlas = s_fx.atlas.handle;
+    s_image_payload.atlas = minimal_ui_atlas_object(&s_fx.atlas);
     s_image_payload.region_index = s_fx.atlas.white_region_idx;
     s_image_payload.flip_bits = 0;
 
@@ -412,7 +412,7 @@ static void test_dispatch_border_mixed_radii(void) {
 
 /* Rounded IMAGE asserts -- rounded edges must be baked into the atlas. */
 static void test_dispatch_image_nonzero_radius_asserts(void) {
-    s_image_payload.atlas = s_fx.atlas.handle;
+    s_image_payload.atlas = minimal_ui_atlas_object(&s_fx.atlas);
     s_image_payload.region_index = s_fx.atlas.white_region_idx;
     s_image_payload.flip_bits = 0;
 
@@ -429,7 +429,7 @@ static void test_dispatch_image_nonzero_radius_asserts(void) {
 
 /* Default origin (atlas 0.5,0.5) -> bbox-fill: atlas (0,8) at bbox left-mid -> GL (100,468). */
 static void test_dispatch_image_non_slice9_vertex_positions(void) {
-    s_image_payload.atlas = s_fx.atlas.handle;
+    s_image_payload.atlas = minimal_ui_atlas_object(&s_fx.atlas);
     s_image_payload.region_index = s_fx.atlas.polygon_region_idx;
     s_image_payload.flip_bits = 0;
 
@@ -457,7 +457,7 @@ static void test_dispatch_image_non_slice9_vertex_positions(void) {
  * baked twice -> m[5]=+4. emit_region: m_translate' = (132-16, 468-48) = (116, 420).
  * v0 (0, 8): (116, 4*8+420) = (116, 452). v3 (16, 16): (180, 484). */
 static void test_dispatch_image_origin_override_shifts_anchor(void) {
-    s_image_payload.atlas = s_fx.atlas.handle;
+    s_image_payload.atlas = minimal_ui_atlas_object(&s_fx.atlas);
     s_image_payload.region_index = s_fx.atlas.polygon_region_idx;
     s_image_payload.flip_bits = 0;
     s_image_payload.flags = NT_UI_IMAGE_ORIGIN_OVERRIDE;
@@ -777,7 +777,9 @@ static void test_dispatch_3d_element_depth_bias_uses_hierarchy_depth(void) {
 }
 
 /* Not-READY atlas must silent no-op (async loading is legitimate). */
-static void test_dispatch_image_not_ready_silent(void) {
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
+/* Widgets emit only resolved objects: a dead one in a payload is a missed sync. */
+static void test_dispatch_image_with_a_dead_atlas_asserts(void) {
     nt_ui_image_payload_t bad = {.atlas = {.id = 0xDEADBEEFU}, .region_index = 0, .flip_bits = 0};
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
@@ -786,12 +788,9 @@ static void test_dispatch_image_not_ready_silent(void) {
     c->renderData.image.imageData = &bad;
     inject_frozen_cmds(1);
 
-    const uint32_t calls_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
-
-    nt_ui_walk(s_fx.ctx);
-
-    TEST_ASSERT_EQUAL_UINT32(calls_before, nt_gfx_draw_calls(&g_nt_gfx.counters));
+    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx));
 }
+#endif
 
 int main(void) {
     UNITY_BEGIN();
@@ -826,6 +825,8 @@ int main(void) {
     RUN_TEST(test_inspector_walk_swaps_text_material_and_restores_it);
 #endif
     RUN_TEST(test_dispatch_3d_element_depth_bias_uses_hierarchy_depth);
-    RUN_TEST(test_dispatch_image_not_ready_silent);
+#if NT_ASSERT_MODE == NT_ASSERT_FULL
+    RUN_TEST(test_dispatch_image_with_a_dead_atlas_asserts);
+#endif
     return UNITY_END();
 }

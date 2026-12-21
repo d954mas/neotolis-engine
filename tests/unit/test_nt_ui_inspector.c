@@ -58,7 +58,7 @@ static const nt_ui_label_style_t s_label_style = {
 void setUp(void) {
     nt_test_assert_install();
     ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
-    s_btn_style.idle.bg.atlas = s_fx.atlas.handle;
+    s_btn_style.idle.bg = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
 }
 
 void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }
@@ -176,7 +176,7 @@ static void test_panel_widget_tagged(void) {
      * so we can't easily look it up by name. Verify by counting tags: at least
      * one PANEL-def entry must exist in the registry after declaration. */
     CLAY({.id = CLAY_ID("root")}) {
-        nt_ui_panel_begin(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_panel_begin(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
         nt_ui_panel_end(s_fx.ctx);
     }
     /* Scan the registry for any slot pointing at NT_UI_PANEL_DEF. */
@@ -194,7 +194,7 @@ static void test_panel_widget_tagged(void) {
 static void test_image_widget_tagged(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL); }
+    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL); }
     uint32_t image_count = 0U;
     for (uint32_t i = 0; i < s_fx.ctx->widget_registry_cap; ++i) {
         if (s_fx.ctx->widget_registry[i].id != 0U && s_fx.ctx->widget_registry[i].def == &NT_UI_IMAGE_DEF) {
@@ -230,7 +230,7 @@ static void test_label_does_not_clobber_parent_widget(void) {
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     /* Panel parent + label child -- common pattern from the demo. */
     CLAY({.id = CLAY_ID("root")}) {
-        nt_ui_panel_begin(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_panel_begin(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
         nt_ui_label(s_fx.ctx, NULL, "hi", &s_label_style);
         nt_ui_panel_end(s_fx.ctx);
     }
@@ -713,7 +713,7 @@ static void test_inspector_emits_hex_for_unnamed_widget(void) {
     nt_pointer_t mouse = ui_fx_pointer(0.0F, 0.0F, false, false, false);
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root_unnamed_panel")}) {
-        nt_ui_panel_begin(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_panel_begin(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
         nt_ui_panel_end(s_fx.ctx);
     }
     const int32_t before = nt_ui_internal_get_layout_element_count(s_fx.ctx);
@@ -1048,7 +1048,7 @@ static void test_inspector_reads_layer_from_shared_config_userdata(void) {
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     const nt_ui_element_data_t *data_with_layer = NT_UI_DATA_LAYER((nt_ui_layer_t)3);
     CLAY({.id = CLAY_ID("root_shared_layer")}) {
-        nt_ui_image(s_fx.ctx, data_with_layer, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_image(s_fx.ctx, data_with_layer, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
     }
     nt_ui_end(s_fx.ctx);
     /* Clay stored data in SHARED; cdv_element_layer's SHARED branch returns the layer. */
@@ -1329,7 +1329,7 @@ static void test_inspector_inner_emits_carry_debug_layer(void) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("inspect_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
         (void)nt_ui_button_end(s_fx.ctx);
-        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
     }
     s_fx.ctx->inspector_selected_id = nt_ui_id("inspect_btn");
     nt_ui_end(s_fx.ctx);
@@ -1341,7 +1341,7 @@ static void test_inspector_inner_emits_carry_debug_layer(void) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("inspect_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
         (void)nt_ui_button_end(s_fx.ctx);
-        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
     }
     nt_ui_end(s_fx.ctx);
 
@@ -1402,7 +1402,7 @@ static void test_inspector_alternations_capped_after_strategy_a(void) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("perf_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
         (void)nt_ui_button_end(s_fx.ctx);
-        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
     }
     s_fx.ctx->inspector_selected_id = nt_ui_id("perf_btn");
     nt_ui_end(s_fx.ctx);
@@ -1414,7 +1414,7 @@ static void test_inspector_alternations_capped_after_strategy_a(void) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("perf_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
         (void)nt_ui_button_end(s_fx.ctx);
-        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
     }
     nt_ui_end(s_fx.ctx);
 
@@ -1660,7 +1660,7 @@ static void test_inspector_layer_split_collapses_dispatch(void) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("split_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
         (void)nt_ui_button_end(s_fx.ctx);
-        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
     }
     s_fx.ctx->inspector_selected_id = nt_ui_id("split_btn");
     nt_ui_end(s_fx.ctx);
@@ -1672,7 +1672,7 @@ static void test_inspector_layer_split_collapses_dispatch(void) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("split_btn"), &s_btn_style, NULL, true);
         nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
         (void)nt_ui_button_end(s_fx.ctx);
-        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
     }
     nt_ui_end(s_fx.ctx);
 
@@ -2081,7 +2081,7 @@ static void test_inspector_metrics_set_changes_overlay_scissor(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_inspector_over_disabled_widget_and_scroll(void) {
     nt_ui_checkbox_style_t cb = {0};
-    const nt_atlas_region_ref_t box = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t box = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     for (int i = 0; i < 4; ++i) {
         cb.unchecked[i] = (nt_ui_cb_state_t){.box = box, .box_tint = 0xFFFFFFFFU, .check_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F};
         cb.checked[i] = (nt_ui_cb_state_t){.box = box, .check = box, .box_tint = 0xFFFFFFFFU, .check_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F};

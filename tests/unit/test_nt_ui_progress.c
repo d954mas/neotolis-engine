@@ -41,7 +41,7 @@ static nt_ui_progress_style_t s_style;
 static bool float_near(float a, float b, float eps) { return fabsf(a - b) <= eps; }
 
 static void init_style(nt_ui_fill_mode_t mode, nt_ui_fill_direction_t dir, float value_speed) {
-    const nt_atlas_region_ref_t art = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     s_style = nt_ui_progress_style_defaults();
     s_style.track = art;
     s_style.fill = art;

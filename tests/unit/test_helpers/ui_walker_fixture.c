@@ -66,7 +66,7 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
         &NT_GFX_TEST_DESC(.max_shaders = 32, .max_programs = 16, .max_pipelines = 16, .max_buffers = 64, .max_textures = 32, .max_meshes = 16, .max_vertex_inputs = 16, .max_render_targets = 16));
     nt_gfx_begin_frame(800, 600);
     nt_resource_init(&(nt_resource_desc_t){0});
-    nt_atlas_init();
+    nt_atlas_init(8);
     nt_font_init(&(nt_font_desc_t){.max_fonts = 16}); /* rich multi-face tests create up to 6 distinct fonts */
     nt_material_init(&(nt_material_desc_t){.max_materials = 32});
 
@@ -105,7 +105,7 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
     nt_ui_set_font(fx->ctx, 0U, fx->stub_font);
 
     if ((bind & UI_WALKER_FX_BIND_ATLAS) != 0U) {
-        nt_ui_set_atlas_white_region(fx->ctx, fx->atlas.handle, fx->atlas.white_region_idx);
+        nt_ui_set_atlas_white_region(fx->ctx, fx->atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     }
     if ((bind & UI_WALKER_FX_BIND_SPRITE_MATERIAL) != 0U) {
         nt_ui_set_sprite_material(fx->ctx, fx->sprite_material);
@@ -163,8 +163,8 @@ void ui_walker_fixture_shutdown(ui_walker_fixture_t *fx) {
     nt_font_shutdown();
     free(fx->real_font_blob);
     fx->real_font_blob = NULL;
-    nt_atlas_test_reset();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_gfx_shutdown();
     nt_hash_shutdown();
 }

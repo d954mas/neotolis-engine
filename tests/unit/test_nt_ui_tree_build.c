@@ -71,7 +71,7 @@ static void tree_build_setup_ctx_max_elements(uint32_t max_elements) {
     s_fx.ctx = nt_ui_create_context(s_arena, sizeof s_arena, &desc);
     TEST_ASSERT_NOT_NULL(s_fx.ctx);
     nt_ui_set_font(s_fx.ctx, 0U, s_fx.stub_font);
-    nt_ui_set_atlas_white_region(s_fx.ctx, s_fx.atlas.handle, s_fx.atlas.white_region_idx);
+    nt_ui_set_atlas_white_region(s_fx.ctx, s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     nt_ui_set_sprite_material(s_fx.ctx, s_fx.sprite_material);
     nt_ui_set_text_material(s_fx.ctx, s_fx.text_material);
 }
@@ -619,7 +619,7 @@ static void test_multi_ctx_tree_storage_isolated(void) {
     const nt_ui_create_desc_t desc = nt_ui_create_desc_defaults();
     nt_ui_context_t *ctx_b = nt_ui_create_context(s_arena_b, sizeof s_arena_b, &desc);
     TEST_ASSERT_NOT_NULL(ctx_b);
-    nt_ui_set_atlas_white_region(ctx_b, s_fx.atlas.handle, s_fx.atlas.white_region_idx);
+    nt_ui_set_atlas_white_region(ctx_b, s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     nt_ui_set_sprite_material(ctx_b, s_fx.sprite_material);
     nt_ui_set_text_material(ctx_b, s_fx.text_material);
     nt_ui_set_font(ctx_b, 0U, s_fx.stub_font);

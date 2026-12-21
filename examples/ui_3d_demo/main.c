@@ -175,7 +175,6 @@ static bool s_font_bound;
 /* UI. */
 static nt_ui_context_t *s_ctx;
 _Alignas(16) static uint8_t s_ui_arena[UI_ARENA_SIZE];
-static uint32_t s_white_region_idx;
 /* Mutable so the engine memoizes the resolved region in place; bg refs filled upfront. */
 static nt_ui_button_style_t s_btn_idle;
 static nt_ui_button_style_t s_btn_active; /* highlighted for current selection */
@@ -512,9 +511,7 @@ static void init_button_styles(void) {
 /* White-region + font stay is_ready-gated (white is the deferred path; font needs the loaded resource). */
 static void try_bind_resources(void) {
     if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        s_white_region_idx = nt_atlas_find_region(s_atlas_handle, ASSET_ATLAS_REGION_UI_3D_DEMO_ATLAS__WHITE.value);
-        NT_ASSERT(s_white_region_idx != NT_ATLAS_INVALID_REGION);
-        nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, s_white_region_idx);
+        nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_3D_DEMO_ATLAS__WHITE.value);
         s_atlas_bound = true;
         nt_log_info("ui_3d_demo: atlas white region bound");
     }
@@ -1040,7 +1037,7 @@ int main(int argc, char *argv[]) {
 
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init();
+    nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 6}); /* sprite, text, overlay sprite+text, + margin */
     nt_font_init(&(nt_font_desc_t){.max_fonts = 2});
 
@@ -1154,6 +1151,7 @@ int main(int argc, char *argv[]) {
     nt_material_shutdown();
     nt_debug_overlay_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();

@@ -27,9 +27,12 @@ void nt_ui_radial(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, float 
      * gl_VertexID&3, no region UV. */
     const float blk[8] = {angle_start, angle_end, style->inner_radius_norm, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
     static const char *const attr_names[] = {"a_radial", "a_layout", NULL};
+    if (nt_ui_internal_white(ctx).id == 0) {
+        return;
+    }
     const nt_ui_image_custom_t img = {
-        .atlas = ctx->atlas,
-        .region_index = ctx->white_region,
+        .atlas = ctx->white.object,
+        .region_index = ctx->white.region,
         .material = style->material,
         .custom_attrs = blk,
         .custom_bytes = (uint8_t)sizeof blk,
