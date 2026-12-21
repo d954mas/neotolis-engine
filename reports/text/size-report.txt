@@ -1,5 +1,5 @@
 # Size Report: text (wasm-analysis-paired)
-# Commit: f2ac6a7
+# Commit: 4a1b534
 
 ## WASM Section Sizes
 
@@ -13,17 +13,17 @@ Memory                 7 B
 Global                 8 B
 Export                35 B
 Elem                  26 B
-Code               92619 B
+Code               93023 B
 Data                8366 B
 Custom              4124 B
 ---------------- ----------
-TOTAL             106201 B
+TOTAL             106605 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-27145 B   frame
+27549 B   frame
  6310 B   nt_text_renderer_draw
  4616 B   main
  4567 B   upload_glyph
@@ -55,7 +55,7 @@ TOTAL             106201 B
   483 B   find_pack
 
 Total functions: 96
-Total code size: 92455 B
+Total code size: 92859 B
 
 ## Built Engine Archives
 
@@ -104,7 +104,7 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          212218 B
+libnt_resource.a          212238 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3992 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2661278 B
+TOTAL (archives)         2661298 B
 
 ## Data Segments Summary
 

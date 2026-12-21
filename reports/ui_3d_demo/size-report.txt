@@ -1,5 +1,5 @@
 # Size Report: ui_3d_demo (wasm-analysis-paired)
-# Commit: f2ac6a7
+# Commit: 4a1b534
 
 ## WASM Section Sizes
 
@@ -7,23 +7,23 @@ Section                Size
 ---------------- ----------
 Type                 313 B
 Import               654 B
-Function             177 B
+Function             176 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                  44 B
-Code              254239 B
+Code              254223 B
 Data               19465 B
-Custom              6509 B
+Custom              6484 B
 ---------------- ----------
-TOTAL             281457 B
+TOTAL             281415 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-86409 B   frame
+87343 B   frame
 14906 B   walk_command
 13111 B   create_gpu
  9076 B   main
@@ -54,8 +54,8 @@ TOTAL             281457 B
  1296 B   nt_gfx_make_pipeline
  1202 B   nt_sprite_renderer_emit_region
 
-Total functions: 175
-Total code size: 253934 B
+Total functions: 174
+Total code size: 253920 B
 
 ## Built Engine Archives
 
@@ -104,7 +104,7 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          212218 B
+libnt_resource.a          212238 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3992 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2661278 B
+TOTAL (archives)         2661298 B
 
 ## Data Segments Summary
 

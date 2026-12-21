@@ -1,5 +1,5 @@
 # Size Report: ui_showcase (wasm-analysis-paired)
-# Commit: f2ac6a7
+# Commit: 4a1b534
 
 ## WASM Section Sizes
 
@@ -7,23 +7,23 @@ Section                Size
 ---------------- ----------
 Type                 585 B
 Import               682 B
-Function             358 B
+Function             357 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                 128 B
-Code              397682 B
+Code              397679 B
 Data               41296 B
-Custom             11596 B
+Custom             11571 B
 ---------------- ----------
-TOTAL             452395 B
+TOTAL             452366 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-92844 B   frame
+93791 B   frame
 14906 B   walk_command
 13123 B   create_gpu
 10069 B   input_field
@@ -54,8 +54,8 @@ TOTAL             452395 B
  2445 B   cb_core
  2436 B   printf_core
 
-Total functions: 356
-Total code size: 397059 B
+Total functions: 355
+Total code size: 397058 B
 
 ## Built Engine Archives
 
@@ -104,7 +104,7 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          212218 B
+libnt_resource.a          212238 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3992 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2661278 B
+TOTAL (archives)         2661298 B
 
 ## Data Segments Summary
 
