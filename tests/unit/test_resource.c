@@ -2237,6 +2237,19 @@ void test_failed_owner_does_not_retry_through_alias(void) {
     TEST_ASSERT_EQUAL_UINT8(NT_ASSET_STATE_FAILED, state);
 }
 
+void test_virtual_pack_carries_game_defined_types(void) {
+    const nt_hash32_t pid = nt_hash32_str("game_types");
+    const uint8_t types[] = {0U, NT_RESOURCE_MAX_ASSET_TYPES - 1U};
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pid, 0));
+    for (uint32_t i = 0; i < 2U; i++) {
+        const nt_hash64_t rid = {0x6A7E0000ULL + i};
+        TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pid, rid, types[i], 7U + i));
+        const nt_resource_t h = nt_resource_request(rid, types[i]);
+        nt_resource_step();
+        TEST_ASSERT_EQUAL_UINT32(7U + i, nt_resource_get(h));
+    }
+}
+
 void test_virtual_reuse_same_handle_republishes(void) {
     reset_resolve_state();
     nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.on_post_resolve = mock_on_post_resolve});
@@ -2924,6 +2937,7 @@ int main(void) {
     RUN_TEST(test_virtual_provider_uses_default_description);
     RUN_TEST(test_blob_survives_restore_gpu);
     RUN_TEST(test_failed_owner_does_not_retry_through_alias);
+    RUN_TEST(test_virtual_pack_carries_game_defined_types);
     RUN_TEST(test_virtual_reuse_same_handle_republishes);
     RUN_TEST(test_alias_only_activates_owner_after_reversed_slot_reuse);
     RUN_TEST(test_parse_manifest_violations_assert);

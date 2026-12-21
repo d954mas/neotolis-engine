@@ -396,9 +396,10 @@ static const struct {
     [NT_ASSET_ATLAS_PAGE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, false, true},
 };
 
+/* Virtual packs also carry game-defined types up to NT_RESOURCE_MAX_ASSET_TYPES. */
 static bool asset_type_is_input(uint8_t asset_type) {
-    NT_ASSERT(asset_type >= NT_ASSET_MESH && asset_type <= NT_ASSET_LAST && "asset type out of range");
-    return s_asset_headers[asset_type].input;
+    NT_ASSERT(asset_type < NT_RESOURCE_MAX_ASSET_TYPES && "asset type out of range");
+    return asset_type <= NT_ASSET_LAST && s_asset_headers[asset_type].input;
 }
 
 /* A mismatch means a stale pack: rebuild packs after a format change. */
