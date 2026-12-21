@@ -16,11 +16,10 @@ void setUp(void) {
 
 void tearDown(void) { nt_resource_shutdown(); }
 
-static void record_publication(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle, void *user_data) {
+static void record_publication(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle) {
     (void)data;
     (void)size;
     (void)runtime_handle;
-    (void)user_data;
     TEST_ASSERT_LESS_THAN_UINT32(2, s_published_count);
     s_published[s_published_count++] = handle.id;
 }
@@ -84,8 +83,8 @@ static void test_zero_resource_id_is_rejected_before_allocation(void) {
 
 static void test_shutdown_without_requests(void) { nt_resource_step(); }
 
-static void request_dependent_page(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle, void *user_data) {
-    record_publication(data, size, handle, runtime_handle, user_data);
+static void request_dependent_page(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle) {
+    record_publication(data, size, handle, runtime_handle);
     if (handle.id == 1) {
         TEST_ASSERT_EQUAL_UINT32(NT_RESOURCE_MAX_SLOTS, nt_resource_request((nt_hash64_t){NT_RESOURCE_MAX_SLOTS}, NT_ASSET_MESH).id);
     }

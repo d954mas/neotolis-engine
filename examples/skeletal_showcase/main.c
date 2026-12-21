@@ -1946,10 +1946,9 @@ static void replace_cpu_mesh(cpu_mesh_t *source, const uint8_t *data, const char
 }
 
 /* MESH on_post_resolve: every new publication of an imported mesh replaces its copy. */
-static void on_mesh_published(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle, void *user_data) {
+static void on_mesh_published(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle) {
     (void)size;
     (void)runtime_handle;
-    (void)user_data;
     for (uint32_t rig = RIG_FOX; rig < RIG_KNIGHT; ++rig) {
         if (handle.id == s_mesh_resource[rig].id) {
             replace_cpu_mesh(&s_cpu_mesh[rig], data, s_rig_names[rig]);

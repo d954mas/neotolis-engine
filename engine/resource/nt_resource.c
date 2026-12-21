@@ -200,9 +200,6 @@ static void asset_free(uint16_t idx) {
         if (slot->resolve_asset_idx == idx && slot_unpublish(si)) {
             resource_bump_publication_epoch();
         }
-        if (slot->user_data_asset_idx == idx) {
-            slot->user_data_asset_idx = UINT16_MAX;
-        }
     }
     meta->resource_id = 0;
     NT_ASSERT(s_resource.free_asset_count < NT_RESOURCE_MAX_ASSETS);
@@ -212,21 +209,6 @@ static void asset_free(uint16_t idx) {
 /* ---- Time helper ---- */
 
 static uint32_t resource_get_time_ms(void) { return (uint32_t)(nt_time_now() * 1000.0); }
-
-static bool slot_user_data_synced_for(const NtResourceSlot *slot, uint16_t asset_idx) { return slot->user_data != NULL && slot->user_data_asset_idx == asset_idx; }
-
-static bool asset_blob_resident(const NtAssetMeta *meta) {
-    NT_ASSERT(meta->pack_index < NT_RESOURCE_MAX_PACKS);
-    const NtPackMeta *pack = &s_resource.packs[meta->pack_index];
-    return pack->pack_type == NT_PACK_VIRTUAL || pack->blob != NULL;
-}
-
-static bool asset_is_publishable(const NtResourceSlot *slot, const NtAssetMeta *meta, uint16_t asset_index, uint8_t behavior_flags) {
-    if ((behavior_flags & NT_RESOURCE_BEHAVIOR_AUX_BACKED) != 0) {
-        return slot_user_data_synced_for(slot, asset_index) || asset_blob_resident(meta);
-    }
-    return true;
-}
 
 static const uint8_t *asset_data_ptr(const NtAssetMeta *meta, uint32_t *out_size) {
     const NtPackMeta *pack = &s_resource.packs[meta->pack_index];
@@ -263,15 +245,13 @@ static void resource_resolve_pass(void) {
     // #region prepare resolve candidates
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
         NtResolveTemp *tmp = &resolve_temp[si];
-        tmp->target_prio = INT16_MIN;
         tmp->candidate_prio = INT16_MIN;
-        tmp->target_asset_idx = UINT16_MAX;
         tmp->candidate_asset_idx = UINT16_MAX;
         tmp->scan_state = NT_ASSET_STATE_REGISTERED;
     }
     // #endregion
 
-    // #region select target and publishable winners
+    // #region select winners
     for (uint32_t ai = 0; ai < s_resource.asset_hwm; ai++) {
         NtAssetMeta *meta = &s_resource.assets[ai];
         if (meta->resource_id == 0) {
@@ -307,18 +287,9 @@ static void resource_resolve_pass(void) {
         int16_t prio = s_resource.packs[meta->pack_index].priority;
         uint32_t seq = s_resource.packs[meta->pack_index].mount_seq;
         uint32_t runtime_handle = s_resource.assets[meta->owner_asset].runtime_handle;
-        uint8_t behavior_flags = s_resource.types[slot->asset_type].desc.behavior_flags;
 
-        /* Target winner: highest-priority READY asset, even if it is not yet publishable. */
-        if (prio > tmp->target_prio || (prio == tmp->target_prio && seq >= tmp->target_seq)) {
-            tmp->target_prio = prio;
-            tmp->target_seq = seq;
-            NT_ASSERT(ai <= UINT16_MAX && "asset index exceeds uint16 -- raise resolve_asset_idx to uint32");
-            tmp->target_asset_idx = (uint16_t)ai;
-        }
-
-        /* Published winner: highest-priority READY asset that is usable now. */
-        if (asset_is_publishable(slot, meta, (uint16_t)ai, behavior_flags) && (prio > tmp->candidate_prio || (prio == tmp->candidate_prio && seq >= tmp->candidate_seq))) {
+        /* Winner: highest-priority READY asset; the latest mount breaks a tie. */
+        if (prio > tmp->candidate_prio || (prio == tmp->candidate_prio && seq >= tmp->candidate_seq)) {
             tmp->candidate_runtime_handle = runtime_handle;
             tmp->candidate_prio = prio;
             tmp->candidate_seq = seq;
@@ -353,63 +324,19 @@ static void resource_resolve_pass(void) {
     }
     // #endregion
 
-    // #region publish winners and synchronize auxiliary data
+    // #region publish winners
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
         NtResourceSlot *slot = &s_resource.slots[si];
         NtResolveTemp *tmp = &resolve_temp[si];
-
-        uint8_t atype = slot->asset_type;
-        nt_resource_type_desc_t *entry = &s_resource.types[atype].desc;
-        uint8_t behavior_flags = entry->behavior_flags;
-        const bool aux_backed = (behavior_flags & NT_RESOURCE_BEHAVIOR_AUX_BACKED) != 0;
-
-        NT_ASSERT(!aux_backed || (entry->on_resolve != NULL && entry->on_cleanup != NULL));
 
         const bool next_has_real_winner = tmp->candidate_asset_idx < s_resource.asset_hwm;
         const uint16_t next_asset_idx = tmp->candidate_asset_idx;
         const uint32_t next_handle = tmp->candidate_runtime_handle;
         const bool next_changed = next_has_real_winner && (next_asset_idx != slot->resolve_asset_idx || next_handle != slot->runtime_handle);
-        const bool needs_aux_sync = next_has_real_winner && aux_backed && !slot_user_data_synced_for(slot, next_asset_idx);
+        tmp->post_resolve_pending = next_changed ? 1U : 0U;
 
-        bool target_missing_aux = false;
-        if (aux_backed && tmp->target_asset_idx < s_resource.asset_hwm) {
-            const NtAssetMeta *target = &s_resource.assets[tmp->target_asset_idx];
-            target_missing_aux = !slot_user_data_synced_for(slot, tmp->target_asset_idx) && !asset_blob_resident(target);
-            if (target_missing_aux) {
-                schedule_pack_redownload_if_needed(&s_resource.packs[target->pack_index]);
-            }
-        }
-
-        if (next_has_real_winner && (next_changed || needs_aux_sync)) {
-            if (entry->on_resolve != NULL) {
-                const NtAssetMeta *winner = &s_resource.assets[next_asset_idx];
-                uint32_t size = 0;
-                const uint8_t *data = asset_data_ptr(winner, &size);
-                entry->on_resolve(data, size, next_handle, &slot->user_data);
-                if (aux_backed) {
-                    NT_ASSERT(slot->user_data != NULL && "aux-backed asset must populate user_data before publication");
-                    slot->user_data_asset_idx = next_asset_idx;
-                }
-            }
-            tmp->post_resolve_pending = 1;
-        }
-
-        bool aux_cleaned = false;
-        if (!next_has_real_winner && slot->user_data != NULL) {
-            entry->on_cleanup(slot->user_data);
-            slot->user_data = NULL;
-            slot->user_data_asset_idx = UINT16_MAX;
-            aux_cleaned = true;
-        }
-
-        uint8_t next_state = tmp->scan_state;
-        if (next_has_real_winner) {
-            next_state = NT_ASSET_STATE_READY;
-        } else if (target_missing_aux && next_handle == 0) {
-            next_state = NT_ASSET_STATE_LOADING;
-        }
-
-        const bool publication_changed = next_asset_idx != slot->resolve_asset_idx || next_handle != slot->runtime_handle || next_state != slot->state || needs_aux_sync || aux_cleaned;
+        const uint8_t next_state = next_has_real_winner ? (uint8_t)NT_ASSET_STATE_READY : tmp->scan_state;
+        const bool publication_changed = next_asset_idx != slot->resolve_asset_idx || next_handle != slot->runtime_handle || next_state != slot->state;
 
         slot->resolve_asset_idx = next_has_real_winner ? next_asset_idx : UINT16_MAX;
         slot->runtime_handle = next_handle;
@@ -437,7 +364,7 @@ static void resource_resolve_pass(void) {
         NtAssetMeta *winner = &s_resource.assets[slot->resolve_asset_idx];
         uint32_t size = 0;
         const uint8_t *data = asset_data_ptr(winner, &size);
-        s_resource.types[atype].desc.on_post_resolve(data, size, (nt_resource_t){.id = si}, slot->runtime_handle, slot->user_data);
+        s_resource.types[atype].desc.on_post_resolve(data, size, (nt_resource_t){.id = si}, slot->runtime_handle);
     }
     // #endregion
 }
@@ -564,15 +491,6 @@ void nt_resource_shutdown(void) {
             nt_resource_unmount((nt_hash32_t){s_resource.packs[i].pack_id});
         }
     }
-    // #region Cleanup remaining user_data (unmount doesn't trigger resolve)
-    for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
-        NtResourceSlot *slot = &s_resource.slots[si];
-        if (slot->user_data != NULL) {
-            s_resource.types[slot->asset_type].desc.on_cleanup(slot->user_data);
-            slot->user_data = NULL;
-        }
-    }
-    // #endregion
     memset(&s_resource, 0, sizeof(s_resource));
 }
 
@@ -809,7 +727,6 @@ static nt_resource_t slot_alloc(uint64_t resource_id, uint8_t asset_type) {
     s_resource.slots[index] = (NtResourceSlot){
         .resource_id = resource_id,
         .resolve_asset_idx = UINT16_MAX,
-        .user_data_asset_idx = UINT16_MAX,
         .asset_type = asset_type,
     };
     slot_map_insert(resource_id, index);
@@ -1100,15 +1017,6 @@ uint32_t nt_resource_get(nt_resource_t handle) {
     return s_resource.slots[index].runtime_handle;
 }
 
-const void *nt_resource_peek_user_data(nt_resource_t handle) {
-    uint32_t idx = handle.id;
-    if (idx == 0 || idx > s_resource.slot_count) {
-        return NULL;
-    }
-    NtResourceSlot *slot = &s_resource.slots[idx];
-    return slot->user_data;
-}
-
 bool nt_resource_is_ready(nt_resource_t handle) {
     uint32_t index = handle.id;
 
@@ -1385,9 +1293,6 @@ void nt_resource_register_type(uint8_t asset_type, const nt_resource_type_desc_t
     NT_ASSERT(s_resource.next_mount_seq == 1);
     NT_ASSERT(desc != NULL);
     NT_ASSERT(!asset_type_is_input(asset_type) && "FONT and ATLAS_PAGE entries have no activator");
-    NT_ASSERT((desc->behavior_flags & ~NT_RESOURCE_BEHAVIOR_AUX_BACKED) == 0);
-    NT_ASSERT(desc->on_resolve == NULL || desc->on_cleanup != NULL);
-    NT_ASSERT((desc->behavior_flags & NT_RESOURCE_BEHAVIOR_AUX_BACKED) == 0 || (desc->on_resolve != NULL && desc->on_cleanup != NULL));
     NtResourceTypeEntry *entry = &s_resource.types[asset_type];
     NT_ASSERT(!entry->registered);
     entry->desc = *desc;
