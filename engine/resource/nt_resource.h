@@ -79,9 +79,6 @@ typedef void (*nt_post_resolve_fn)(const uint8_t *data, uint32_t size, nt_resour
 typedef enum {
     NT_RESOURCE_BEHAVIOR_NONE = 0,
     NT_RESOURCE_BEHAVIOR_AUX_BACKED = 1 << 0,
-    /* activate makes GPU objects: nt_resource_restore_gpu retires them for rebuild after a context restore.
-     * A GPU type without this flag keeps dead handles published after a restore. */
-    NT_RESOURCE_BEHAVIOR_GPU = 1 << 1,
 } nt_resource_behavior_t;
 
 typedef struct {
@@ -95,7 +92,7 @@ typedef struct {
 
 /* Copies non-NULL desc; pointer borrowed only for this call. Register once per type after resource init, before the first successful file or virtual mount.
  * Duplicate or late registration asserts. on_resolve requires on_cleanup;
- * AUX_BACKED requires both; GPU requires deactivate.
+ * AUX_BACKED requires both.
  * Simple virtual providers need no registration. BLOB packs register nt_blob adapters. Full contract: docs/spec/assets/resource.md. */
 void nt_resource_register_type(uint8_t asset_type, const nt_resource_type_desc_t *desc);
 
@@ -222,8 +219,9 @@ void nt_resource_evict(nt_hash32_t pack_id);
 /* ---- Context loss recovery ---- */
 
 /* Call once when g_nt_gfx.context_restored is set, after nt_gfx_begin_frame and before the frame's first pass.
- * Every file-pack entry of a GPU type, FAILED included, retires its object and returns to activation; evicted
- * packs holding such entries are reread. Their published slots clear at once. CPU types and virtual packs are untouched. */
+ * Every file-pack entry of a GPU type (MESH, TEXTURE, SHADER_CODE; their registrations need a deactivate), FAILED included,
+ * retires its object and returns to activation; evicted packs holding such entries are reread. Their published slots
+ * clear at once. CPU types and virtual packs are untouched. */
 void nt_resource_restore_gpu(void);
 
 /* ---- Debug: dump loaded pack contents to log ---- */

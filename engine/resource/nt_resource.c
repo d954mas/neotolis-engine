@@ -446,17 +446,18 @@ _Static_assert(offsetof(NtMeshAssetHeader, version) == 4 && offsetof(NtTextureAs
                "asset headers share the {u32 magic; u16 version} prefix");
 static const struct {
     uint32_t magic;
-    uint16_t version;
     uint32_t header_size;
+    uint16_t version;
+    bool gpu; /* activate makes GPU objects: nt_resource_restore_gpu retires them */
 } s_asset_headers[NT_ASSET_LAST + 1] = {
-    [NT_ASSET_MESH] = {NT_MESH_MAGIC, NT_MESH_VERSION, sizeof(NtMeshAssetHeader)},
-    [NT_ASSET_TEXTURE] = {NT_TEXTURE_MAGIC, NT_TEXTURE_VERSION, sizeof(NtTextureAssetHeader)},
-    [NT_ASSET_SHADER_CODE] = {NT_SHADER_CODE_MAGIC, NT_SHADER_CODE_VERSION, sizeof(NtShaderCodeHeader)},
-    [NT_ASSET_BLOB] = {NT_BLOB_MAGIC, NT_BLOB_VERSION, sizeof(NtBlobAssetHeader)},
-    [NT_ASSET_ATLAS] = {NT_ATLAS_MAGIC, NT_ATLAS_VERSION, sizeof(NtAtlasHeader)},
-    [NT_ASSET_SKELETON] = {NT_SKL_MAGIC, NT_SKELETAL_FORMAT_VERSION, sizeof(NtSklHeader)},
-    [NT_ASSET_SKIN_BINDING] = {NT_SKN_MAGIC, NT_SKELETAL_FORMAT_VERSION, sizeof(NtSknHeader)},
-    [NT_ASSET_CLIP] = {NT_ANM_MAGIC, NT_SKELETAL_FORMAT_VERSION, sizeof(NtAnmHeader)},
+    [NT_ASSET_MESH] = {NT_MESH_MAGIC, sizeof(NtMeshAssetHeader), NT_MESH_VERSION, true},
+    [NT_ASSET_TEXTURE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, true},
+    [NT_ASSET_SHADER_CODE] = {NT_SHADER_CODE_MAGIC, sizeof(NtShaderCodeHeader), NT_SHADER_CODE_VERSION, true},
+    [NT_ASSET_BLOB] = {NT_BLOB_MAGIC, sizeof(NtBlobAssetHeader), NT_BLOB_VERSION, false},
+    [NT_ASSET_ATLAS] = {NT_ATLAS_MAGIC, sizeof(NtAtlasHeader), NT_ATLAS_VERSION, false},
+    [NT_ASSET_SKELETON] = {NT_SKL_MAGIC, sizeof(NtSklHeader), NT_SKELETAL_FORMAT_VERSION, false},
+    [NT_ASSET_SKIN_BINDING] = {NT_SKN_MAGIC, sizeof(NtSknHeader), NT_SKELETAL_FORMAT_VERSION, false},
+    [NT_ASSET_CLIP] = {NT_ANM_MAGIC, sizeof(NtAnmHeader), NT_SKELETAL_FORMAT_VERSION, false},
 };
 
 /* A mismatch means a stale pack: rebuild packs after a format change. */
@@ -1338,8 +1339,7 @@ void nt_resource_register_type(uint8_t asset_type, const nt_resource_type_desc_t
     NT_ASSERT(asset_type < NT_RESOURCE_MAX_ASSET_TYPES);
     NT_ASSERT(desc != NULL);
     NT_ASSERT(asset_type != NT_ASSET_FONT && "FONT entries fill direct font objects");
-    NT_ASSERT((desc->behavior_flags & ~(NT_RESOURCE_BEHAVIOR_AUX_BACKED | NT_RESOURCE_BEHAVIOR_GPU)) == 0);
-    NT_ASSERT(((desc->behavior_flags & NT_RESOURCE_BEHAVIOR_GPU) == 0 || desc->deactivate != NULL) && "a GPU type needs a deactivator to free its dead objects on restore");
+    NT_ASSERT((desc->behavior_flags & ~NT_RESOURCE_BEHAVIOR_AUX_BACKED) == 0);
     NT_ASSERT(desc->on_resolve == NULL || desc->on_cleanup != NULL);
     NT_ASSERT((desc->behavior_flags & NT_RESOURCE_BEHAVIOR_AUX_BACKED) == 0 || (desc->on_resolve != NULL && desc->on_cleanup != NULL));
     NtResourceTypeEntry *entry = &s_resource.types[asset_type];
@@ -1372,22 +1372,19 @@ void nt_resource_evict(nt_hash32_t pack_id) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void nt_resource_restore_gpu(void) {
-    NT_ASSERT(s_resource.initialized);
     /* Pass 1: retire every canonical file-pack entry of a GPU type and return it to activation. */
     for (uint32_t i = 0; i < s_resource.asset_hwm; i++) {
         NtAssetMeta *meta = &s_resource.assets[i];
         if (meta->resource_id == 0 || meta->owner_asset != i) {
             continue;
         }
-        const nt_resource_type_desc_t *desc = &s_resource.types[meta->asset_type].desc;
-        if ((desc->behavior_flags & NT_RESOURCE_BEHAVIOR_GPU) == 0) {
-            continue;
-        }
         NtPackMeta *pack = &s_resource.packs[meta->pack_index];
-        if (pack->pack_type == NT_PACK_VIRTUAL) {
+        if (pack->pack_type == NT_PACK_VIRTUAL || !s_asset_headers[meta->asset_type].gpu) {
             continue;
         }
         if (meta->state == NT_ASSET_STATE_READY && meta->runtime_handle != 0) {
+            const nt_resource_type_desc_t *desc = &s_resource.types[meta->asset_type].desc;
+            NT_ASSERT(desc->deactivate != NULL && "a GPU type needs a deactivator to free its dead objects");
             desc->deactivate(meta->runtime_handle);
         }
         pack->activate_cursor = 0;
@@ -1400,7 +1397,7 @@ void nt_resource_restore_gpu(void) {
     bool cleared = false;
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
         NtResourceSlot *slot = &s_resource.slots[si];
-        if ((s_resource.types[slot->asset_type].desc.behavior_flags & NT_RESOURCE_BEHAVIOR_GPU) == 0 || slot->resolve_asset_idx >= s_resource.asset_hwm) {
+        if (slot->resolve_asset_idx >= s_resource.asset_hwm) {
             continue;
         }
         const NtAssetMeta *winner = &s_resource.assets[slot->resolve_asset_idx];

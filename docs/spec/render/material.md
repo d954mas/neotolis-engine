@@ -194,7 +194,7 @@ Publication is not GPU lifetime. `nt_resource_restore_gpu` and
 `nt_resource_unmount` destroy the GPU objects of file-pack assets immediately
 (virtual-pack handles stay game-owned), so they run before the frame's first pass
 (the frame rule). They clear the published slots at once, so a material resolves
-0 until the next `nt_resource_step` publishes the rebuilt object.
+0 until a later `nt_resource_step` publishes the rebuilt object.
 
 ## Render state and material
 

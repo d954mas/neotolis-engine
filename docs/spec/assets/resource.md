@@ -184,8 +184,7 @@ asserts, including an identical description. No replace, freeze or finalize API
 exists; parsing and publication do not change type descriptions.
 
 Atlas init (`nt_atlas_init`) and skeletal assets init (`nt_skeletal_assets_init`) register their own descriptions. The game registers the gfx and BLOB
-activators it uses before mounting packs, and marks the gfx types (TEXTURE, MESH,
-SHADER_CODE) with `NT_RESOURCE_BEHAVIOR_GPU`. Font init is independent of the registry.
+activators it uses before mounting packs. Font init is independent of the registry.
 Simple virtual providers use the empty default without explicit registration.
 Packs are trusted output of the engine builder. Before an activator runs, the
 resource core asserts the payload's common `{u32 magic; u16 version}` prefix and
@@ -230,7 +229,6 @@ const void *nt_resource_peek_user_data(handle);
 
 Behavior flags:
 - `NT_RESOURCE_BEHAVIOR_AUX_BACKED`: published winner is deferred until `user_data` is synchronized to the winning asset. If the target winner requires aux data but its file-pack blob is currently missing, `resource_step()` schedules that pack for immediate re-download.
-- `NT_RESOURCE_BEHAVIOR_GPU`: `activate` makes GPU objects, so `nt_resource_restore_gpu()` retires them after a context restore (see [GPU context loss recovery](#gpu-context-loss-recovery)). The type needs a `deactivate`; registration asserts without one. Nothing detects a missing flag: such a type keeps dead handles published after a restore.
 
 **on_resolve** fires during publication for the published winner when:
 - published asset identity changes
@@ -330,8 +328,6 @@ point or `nt_program_ref_drop` freeing a dead handle before `nt_program_ref_upda
 
 Restore entry points leave never-initialized or explicitly shut-down modules
 untouched, so a game may call all of them without activating unused renderers.
-`nt_resource_restore_gpu` is a registry call, not such an entry point: it asserts
-on an uninitialized registry, like registration.
 
 `nt_shape_renderer`, `nt_postfx_blur` and `nt_postfx_present` own their programs and relink embedded
 sources inside their restore entry points. Until those links finish (at startup and
@@ -367,7 +363,9 @@ reports false. Material handles remain unchanged; ECS components, the UI context
 and game-side structures need no re-binding.
 
 `nt_resource_restore_gpu` retires every canonical file-pack entry of a GPU type,
-FAILED included: a READY object is deactivated (destroying a dead gfx handle skips
+FAILED included. The engine fixes the GPU types per asset type: MESH, TEXTURE and
+SHADER_CODE, whose registrations need a `deactivate` (a restore that retires a READY
+object without one asserts). For each entry: a READY object is deactivated (destroying a dead gfx handle skips
 the backend), the entry returns to activation, and its published slots clear at
 once. Activation is eager, so every such entry of an open pack is rebuilt, under
 the normal activation budget. A font retains its own compact payload and has no

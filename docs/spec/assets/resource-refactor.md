@@ -247,13 +247,13 @@ a loss and restore between frames leaves `context_lost` false, and an activator'
 limit as well as a loss. Recovery therefore has one explicit trigger.
 
 **Engine:** when `g_nt_gfx.context_restored` is set after `nt_gfx_begin_frame`, the game calls
-`nt_resource_restore_gpu()` in its own branch, before the frame's first pass (implemented in #888; the
-app runner links neither gfx nor resource, so it cannot). Every entry of a type registered with
-`NT_RESOURCE_BEHAVIOR_GPU` then retires its object and returns to `NONE`, including FAILED entries and
+`nt_resource_restore_gpu()` in its own branch, before the frame's first pass (the
+app runner links neither gfx nor resource, so it cannot). Every entry of a GPU type (MESH, TEXTURE,
+SHADER_CODE, fixed by the engine per asset type) then retires its object and returns to `NONE`, including FAILED entries and
 those a `pending` names. Ordinary activation rebuilds them from resident or reread bytes. While
 activation is eager, every GPU entry of an open pack is rebuilt; with demand-driven activation (parked),
 nothing unneeded would be rebuilt and no pack read for it. Recovery commits nothing by itself: a
-`pending` publishes only through its normal rule. A headless registry has no GPU-backed types and no
+`pending` publishes only through its normal rule. A headless registry never calls it and keeps no
 gfx dependency. CPU-only objects survive.
 
 **Game:** in the same `context_restored` branch the game recreates what it created and calls `bind`
