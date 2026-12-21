@@ -222,7 +222,7 @@ static void frame(void) {
     if (g_nt_gfx.context_restored) {
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_text_program);
-        nt_resource_invalidate(NT_ASSET_SHADER_CODE);
+        nt_resource_restore_gpu();
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();

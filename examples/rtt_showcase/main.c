@@ -508,10 +508,9 @@ static void frame(void) {
         nt_postfx_blur_restore_gpu();
         destroy_quad_resources();
         make_quad_resources();
-        nt_resource_invalidate(NT_ASSET_TEXTURE);
+        nt_resource_restore_gpu();
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        nt_resource_invalidate(NT_ASSET_SHADER_CODE);
         s_atlas_bound = false;
         /* The font keeps its CPU data across a restore -- only its GPU textures
          * died, and nt_font_step rebuilds those itself. Clearing this would make

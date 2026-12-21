@@ -361,12 +361,10 @@ static void frame(void) {
 #endif
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
-        nt_resource_invalidate(NT_ASSET_MESH);
-        nt_resource_invalidate(NT_ASSET_TEXTURE);
+        nt_resource_restore_gpu();
 
         /* Materials keep their handles and draw again once their programs relink. */
         drop_programs(); /* GL objects are gone; this frees the pool slots too */
-        nt_resource_invalidate(NT_ASSET_SHADER_CODE);
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();

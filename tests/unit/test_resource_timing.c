@@ -64,6 +64,8 @@ static void parse_other_pack(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){2}, s_other_blob, sizeof s_other_blob));
 }
 
+static void deactivate(uint32_t handle) { (void)handle; }
+
 static uint32_t activate(const uint8_t *data, uint32_t size) {
     TEST_ASSERT_EQUAL_UINT32(16, size);
     TEST_ASSERT_LESS_THAN_UINT32(sizeof s_activation_order, s_activations);
@@ -252,11 +254,11 @@ static void test_budget_resumes_in_pack_then_asset_order(void) {
     TEST_ASSERT_EQUAL_UINT32(4, s_activations);
 }
 
-static void test_invalidate_revisits_owner_before_budget_resume(void) {
+static void test_restore_gpu_revisits_owner_before_budget_resume(void) {
     s_tick = 0.0;
     s_activation_seconds = 0.25;
     nt_resource_set_activate_time_budget(125.0F);
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = activate});
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = activate, .deactivate = deactivate});
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(s_id, s_blob, sizeof s_blob));
     nt_resource_t alias = nt_resource_request((nt_hash64_t){102}, NT_ASSET_SHADER_CODE);
@@ -265,7 +267,7 @@ static void test_invalidate_revisits_owner_before_budget_resume(void) {
     TEST_ASSERT_EQUAL_UINT32(1, s_activations);
     TEST_ASSERT_TRUE(nt_resource_is_ready(alias));
     TEST_ASSERT_FALSE(nt_resource_is_ready(last));
-    nt_resource_invalidate(NT_ASSET_SHADER_CODE);
+    nt_resource_restore_gpu();
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(2, s_activations);
     TEST_ASSERT_TRUE(nt_resource_is_ready(alias));
@@ -321,7 +323,7 @@ static void test_alias_state_helper_reactivates_completed_owner(void) {
 }
 
 static void test_resident_bytes_eviction_reload_and_unmount(void) {
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = activate});
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = activate, .deactivate = deactivate});
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
     const nt_hash32_t other = {2};
     assert_bytes(0);
@@ -340,7 +342,7 @@ static void test_resident_bytes_eviction_reload_and_unmount(void) {
     s_seconds += 1.0;
     nt_resource_step();
     assert_bytes(sizeof s_pack);
-    nt_resource_invalidate(NT_ASSET_SHADER_CODE);
+    nt_resource_restore_gpu();
     nt_resource_step();
     assert_bytes(sizeof s_pack);
     assert_parse(125);
@@ -352,11 +354,11 @@ static void test_resident_bytes_eviction_reload_and_unmount(void) {
     assert_bytes(0);
 }
 
-static void test_borrowed_blob_survives_invalidation(void) {
+static void test_borrowed_blob_survives_restore_gpu(void) {
     s_tick = 0.0;
     s_seconds = 1.0;
     nt_resource_set_activate_time_budget(0.0F);
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = activate});
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = activate, .deactivate = deactivate});
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
     nt_resource_evict(s_id);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(s_id, s_blob, sizeof s_blob));
@@ -367,7 +369,7 @@ static void test_borrowed_blob_survives_invalidation(void) {
     s_seconds += 1.0;
     nt_resource_step();
     assert_bytes(sizeof s_blob);
-    nt_resource_invalidate(NT_ASSET_SHADER_CODE);
+    nt_resource_restore_gpu();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(s_id));
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(4, s_activations);
@@ -472,12 +474,12 @@ int main(void) {
     RUN_TEST(test_idle_steps_refresh_step_and_preserve_parse);
     RUN_TEST(test_budget_dedup_and_resolve_keep_their_phase_boundaries);
     RUN_TEST(test_budget_resumes_in_pack_then_asset_order);
-    RUN_TEST(test_invalidate_revisits_owner_before_budget_resume);
+    RUN_TEST(test_restore_gpu_revisits_owner_before_budget_resume);
     RUN_TEST(test_remount_during_budget_reuses_holes_in_registry_order);
     RUN_TEST(test_alias_state_helper_reactivates_completed_owner);
     RUN_TEST(test_multiple_parses_do_not_sum);
     RUN_TEST(test_resident_bytes_eviction_reload_and_unmount);
-    RUN_TEST(test_borrowed_blob_survives_invalidation);
+    RUN_TEST(test_borrowed_blob_survives_restore_gpu);
     RUN_TEST(test_retry_waits_until_deadline);
     RUN_TEST(test_retains_bytes_for_budget_delayed_owners);
     RUN_TEST(test_keep_retains_bytes_with_small_activation_budget);

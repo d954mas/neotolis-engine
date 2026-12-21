@@ -161,7 +161,7 @@ static void resource_bump_publication_epoch(void) {
 }
 
 /* Missing texture slots hold the placeholder's runtime_handle with resolve_asset_idx == UINT16_MAX;
- * clear those substituted handles once when the slot that published them is released or invalidated. */
+ * clear those substituted handles once when the slot that published them is released or retired. */
 static void clear_placeholder_fallbacks(uint32_t slot_index, uint32_t handle) {
     if (handle == 0 || slot_index == 0 || slot_index != s_resource.published_placeholder_slot) {
         return;
@@ -175,26 +175,30 @@ static void clear_placeholder_fallbacks(uint32_t slot_index, uint32_t handle) {
     }
 }
 
+/* Unpublishes a slot so no caller observes a released or retired handle before the next step.
+ * Returns whether the published view changed; the caller owns the epoch bump. */
+static bool slot_unpublish(uint32_t si) {
+    NtResourceSlot *slot = &s_resource.slots[si];
+    const uint32_t old_handle = slot->runtime_handle;
+    const bool changed = old_handle != 0 || slot->state != NT_ASSET_STATE_REGISTERED;
+    slot->resolve_asset_idx = UINT16_MAX;
+    slot->runtime_handle = 0;
+    slot->state = NT_ASSET_STATE_REGISTERED;
+    if (slot->asset_type == NT_ASSET_TEXTURE && old_handle != 0) {
+        clear_placeholder_fallbacks(si, old_handle);
+    }
+    return changed;
+}
+
 static void asset_free(uint16_t idx) {
     NtAssetMeta *meta = &s_resource.assets[idx];
     NT_ASSERT(meta->resource_id != 0);
     uint32_t si = slot_map_find(meta->resource_id);
     if (si != 0) {
         NtResourceSlot *slot = &s_resource.slots[si];
-        /* Reuse can preserve both index and handle; invalidate the old identity first.
-         * Clear the published handle/state too so unmount/unregister never leaves a
-         * deactivated runtime handle observable before the next nt_resource_step. */
-        if (slot->resolve_asset_idx == idx) {
-            const uint32_t old_handle = slot->runtime_handle;
-            slot->resolve_asset_idx = UINT16_MAX;
-            if (slot->runtime_handle != 0 || slot->state != NT_ASSET_STATE_REGISTERED) {
-                slot->runtime_handle = 0;
-                slot->state = NT_ASSET_STATE_REGISTERED;
-                resource_bump_publication_epoch();
-            }
-            if (slot->asset_type == NT_ASSET_TEXTURE && old_handle != 0) {
-                clear_placeholder_fallbacks(si, old_handle);
-            }
+        /* Reuse can preserve both index and handle; invalidate the old identity first. */
+        if (slot->resolve_asset_idx == idx && slot_unpublish(si)) {
+            resource_bump_publication_epoch();
         }
         if (slot->user_data_asset_idx == idx) {
             slot->user_data_asset_idx = UINT16_MAX;
@@ -446,17 +450,18 @@ _Static_assert(offsetof(NtMeshAssetHeader, version) == 4 && offsetof(NtTextureAs
                "asset headers share the {u32 magic; u16 version} prefix");
 static const struct {
     uint32_t magic;
-    uint16_t version;
     uint32_t header_size;
+    uint16_t version;
+    bool gpu; /* activate makes GPU objects: nt_resource_restore_gpu retires them */
 } s_asset_headers[NT_ASSET_LAST + 1] = {
-    [NT_ASSET_MESH] = {NT_MESH_MAGIC, NT_MESH_VERSION, sizeof(NtMeshAssetHeader)},
-    [NT_ASSET_TEXTURE] = {NT_TEXTURE_MAGIC, NT_TEXTURE_VERSION, sizeof(NtTextureAssetHeader)},
-    [NT_ASSET_SHADER_CODE] = {NT_SHADER_CODE_MAGIC, NT_SHADER_CODE_VERSION, sizeof(NtShaderCodeHeader)},
-    [NT_ASSET_BLOB] = {NT_BLOB_MAGIC, NT_BLOB_VERSION, sizeof(NtBlobAssetHeader)},
-    [NT_ASSET_ATLAS] = {NT_ATLAS_MAGIC, NT_ATLAS_VERSION, sizeof(NtAtlasHeader)},
-    [NT_ASSET_SKELETON] = {NT_SKL_MAGIC, NT_SKELETAL_FORMAT_VERSION, sizeof(NtSklHeader)},
-    [NT_ASSET_SKIN_BINDING] = {NT_SKN_MAGIC, NT_SKELETAL_FORMAT_VERSION, sizeof(NtSknHeader)},
-    [NT_ASSET_CLIP] = {NT_ANM_MAGIC, NT_SKELETAL_FORMAT_VERSION, sizeof(NtAnmHeader)},
+    [NT_ASSET_MESH] = {NT_MESH_MAGIC, sizeof(NtMeshAssetHeader), NT_MESH_VERSION, true},
+    [NT_ASSET_TEXTURE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, true},
+    [NT_ASSET_SHADER_CODE] = {NT_SHADER_CODE_MAGIC, sizeof(NtShaderCodeHeader), NT_SHADER_CODE_VERSION, true},
+    [NT_ASSET_BLOB] = {NT_BLOB_MAGIC, sizeof(NtBlobAssetHeader), NT_BLOB_VERSION, false},
+    [NT_ASSET_ATLAS] = {NT_ATLAS_MAGIC, sizeof(NtAtlasHeader), NT_ATLAS_VERSION, false},
+    [NT_ASSET_SKELETON] = {NT_SKL_MAGIC, sizeof(NtSklHeader), NT_SKELETAL_FORMAT_VERSION, false},
+    [NT_ASSET_SKIN_BINDING] = {NT_SKN_MAGIC, sizeof(NtSknHeader), NT_SKELETAL_FORMAT_VERSION, false},
+    [NT_ASSET_CLIP] = {NT_ANM_MAGIC, sizeof(NtAnmHeader), NT_SKELETAL_FORMAT_VERSION, false},
 };
 
 /* A mismatch means a stale pack: rebuild packs after a format change. */
@@ -588,7 +593,12 @@ void nt_resource_step(void) {
                 pack->retry_time_ms = 0;
                 pack->attempt_count++;
                 pack->io_request_id = resource_io_issue(pack->load_path, pack->io_type);
-                pack->pack_state = (pack->io_request_id != 0) ? NT_PACK_STATE_REQUESTED : NT_PACK_STATE_FAILED;
+                if (pack->io_request_id != 0) {
+                    pack->pack_state = NT_PACK_STATE_REQUESTED;
+                } else {
+                    /* All I/O slots busy, as when one restore rereads every evicted GPU pack: an ordinary failed attempt. */
+                    resource_handle_load_failure(pack);
+                }
             }
         }
 
@@ -1365,59 +1375,39 @@ void nt_resource_evict(nt_hash32_t pack_id) {
 /* ---- Context loss recovery ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_resource_invalidate(uint8_t asset_type) {
-    NT_ASSERT(asset_type != NT_ASSET_FONT && "FONT entries fill direct font objects");
-    /* Pass 1: Deactivate and mark assets back to REGISTERED */
+void nt_resource_restore_gpu(void) {
+    /* Pass 1: retire every canonical file-pack entry of a GPU type and return it to activation. */
     for (uint32_t i = 0; i < s_resource.asset_hwm; i++) {
         NtAssetMeta *meta = &s_resource.assets[i];
         if (meta->resource_id == 0 || meta->owner_asset != i) {
             continue;
         }
-        if (meta->asset_type != asset_type) {
+        NtPackMeta *pack = &s_resource.packs[meta->pack_index];
+        if (pack->pack_type == NT_PACK_VIRTUAL || !s_asset_headers[meta->asset_type].gpu) {
             continue;
         }
-        /* Skip virtual pack assets -- only file pack assets are invalidated */
-        if (meta->pack_index >= NT_RESOURCE_MAX_PACKS) {
-            continue;
-        }
-        if (s_resource.packs[meta->pack_index].pack_type == NT_PACK_VIRTUAL) {
-            continue;
-        }
-        /* Deactivate the owned object once. */
         if (meta->state == NT_ASSET_STATE_READY && meta->runtime_handle != 0) {
-            uint8_t atype = meta->asset_type;
-            if (atype < NT_RESOURCE_MAX_ASSET_TYPES && s_resource.types[atype].desc.deactivate) {
-                s_resource.types[atype].desc.deactivate(meta->runtime_handle);
-            }
+            const nt_resource_type_desc_t *desc = &s_resource.types[meta->asset_type].desc;
+            NT_ASSERT(desc->deactivate != NULL && "a GPU type needs a deactivator to free its dead objects");
+            desc->deactivate(meta->runtime_handle);
         }
-        s_resource.packs[meta->pack_index].activate_cursor = 0;
-        schedule_pack_redownload_if_needed(&s_resource.packs[meta->pack_index]);
+        pack->activate_cursor = 0;
+        schedule_pack_redownload_if_needed(pack);
         meta->state = NT_ASSET_STATE_REGISTERED;
         meta->runtime_handle = 0;
     }
 
-    /* Pass 2: Clear published slots whose winning owner was invalidated so no
-     * caller observes a deactivated runtime handle before the next step. */
+    /* Pass 2: clear published slots whose owner was retired so no caller observes a dead handle before the next step. */
     bool cleared = false;
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
         NtResourceSlot *slot = &s_resource.slots[si];
-        if (slot->asset_type != asset_type || slot->resolve_asset_idx >= s_resource.asset_hwm) {
+        if (slot->resolve_asset_idx >= s_resource.asset_hwm) {
             continue;
         }
         const NtAssetMeta *winner = &s_resource.assets[slot->resolve_asset_idx];
         const NtAssetMeta *owner = &s_resource.assets[winner->owner_asset];
-        if (owner->state == NT_ASSET_STATE_READY) {
-            continue;
-        }
-        const uint32_t old_handle = slot->runtime_handle;
-        slot->resolve_asset_idx = UINT16_MAX;
-        if (slot->runtime_handle != 0 || slot->state != NT_ASSET_STATE_REGISTERED) {
-            slot->runtime_handle = 0;
-            slot->state = NT_ASSET_STATE_REGISTERED;
+        if (owner->state != NT_ASSET_STATE_READY && slot_unpublish(si)) {
             cleared = true;
-        }
-        if (asset_type == NT_ASSET_TEXTURE && old_handle != 0) {
-            clear_placeholder_fallbacks(si, old_handle);
         }
     }
     if (cleared) {

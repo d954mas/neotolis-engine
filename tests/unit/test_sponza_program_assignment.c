@@ -253,7 +253,7 @@ static void test_context_restore_reassigns_existing_material_handles(void) {
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     drop_programs();
-    nt_resource_invalidate(NT_ASSET_SHADER_CODE);
+    nt_resource_restore_gpu();
     for (uint32_t i = 0; i < TEST_NODE_COUNT; i++) {
         TEST_ASSERT_EQUAL_UINT32(materials[i].id, s_materials[i].id);
         TEST_ASSERT_FALSE(nt_gfx_program_ready(nt_material_get_info(s_materials[i])->program));

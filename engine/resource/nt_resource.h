@@ -162,7 +162,7 @@ uint8_t nt_resource_get_state(nt_resource_t handle);
  * boundaries (e.g. nt_atlas_*() asserting it received an atlas resource). */
 uint8_t nt_resource_get_asset_type(nt_resource_t handle);
 /* Advances during resolve when a published winner, state, or auxiliary payload changes,
- * and immediately on unmount, unregister, or invalidate when a published slot is cleared. */
+ * and immediately on unmount, unregister, or restore_gpu when a published slot is cleared. */
 uint32_t nt_resource_publication_epoch(void);
 
 /* ---- Virtual packs ---- */
@@ -218,9 +218,11 @@ void nt_resource_evict(nt_hash32_t pack_id);
 
 /* ---- Context loss recovery ---- */
 
-/* Invalidates non-virtual assets of one type for later reactivation. FONT asserts: fonts own their bytes and rebuild their GPU cache locally.
- * On context_restored, call it before this iteration's resource_step; assets come back as it reactivates them. */
-void nt_resource_invalidate(uint8_t asset_type);
+/* Call once when g_nt_gfx.context_restored is set, after nt_gfx_begin_frame and before this frame's nt_resource_step and first pass.
+ * Every file-pack entry of a GPU type (MESH, TEXTURE, SHADER_CODE; their registrations need a deactivate), FAILED included,
+ * retires its object and returns to activation; evicted packs holding such entries are reread. Their published slots
+ * clear at once. CPU types and virtual packs are untouched. */
+void nt_resource_restore_gpu(void);
 
 /* ---- Debug: dump loaded pack contents to log ---- */
 

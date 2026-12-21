@@ -61,7 +61,7 @@ Asset activation (eager with a time budget):
   → owner state = READY on a nonzero handle, FAILED otherwise
 
 Resolve/publication:
-  → dirty slots run a resolve pass after activation / mount / unmount / priority change / invalidation
+  → dirty slots run a resolve pass after activation / mount / unmount / priority change / restore_gpu
   → simple asset types publish immediately once the target winner is READY
   → aux-backed asset types run on_resolve to build per-slot user_data before publication
   → if the highest-priority target winner needs aux data but its blob is missing, the slot keeps the best usable fallback published or reports LOADING and schedules a reload
@@ -194,13 +194,14 @@ non-FONT file type, configured before the first mount. At least one eligible
 activation is attempted per step; a zero budget is unlimited. Aliases consume no
 activation attempts and read owner state directly, regardless of which names
 the game requested. FONT entries are raw inputs and are skipped; BLOB uses ordinary activation. Success and failure
-both dirty resolve. Failed activation requires explicit type invalidation or
-unmount/remount to retry; restoring evicted bytes alone does not reset its state.
+both dirty resolve. A failed GPU entry retries after `nt_resource_restore_gpu`; any
+failed entry retries after unmount/remount. Restoring evicted bytes alone does not
+reset its state.
 
 Each pack retains an activation cursor into the asset registry. A budget stop
 leaves it on the eligible owner not yet attempted; a completed scan leaves it at
 the current asset high-water mark. Subsequent steps skip that completed prefix.
-Invalidating file owners rewinds their packs; a new mount starts at zero.
+`nt_resource_restore_gpu` rewinds the packs of the owners it retires; a new mount starts at zero.
 Restoring an evicted blob preserves the cursor because it preserves asset states.
 Growing the global registry may make completed packs scan its new suffix once.
 The activation phase of a stable idle registry needs only the bounded pack walk.
@@ -217,7 +218,7 @@ other registry growth remains unscanned. Explicit unmount still removes a pack
 with pending activation. Eviction runs only after all AUX resolve/post-resolve
 passes, including after a reread. There is no additional owner scan or pending counter.
 
-Any change that can affect publication (`mount`, `unmount`, `set_priority`, asset activation, virtual register/unregister, invalidation, placeholder change, or aux-miss reload scheduling) marks the registry dirty. Dirty frames run a resolve scan over assets to compute each slot's target winner and published winner. Clean frames stay on the O(1) fast path.
+Any change that can affect publication (`mount`, `unmount`, `set_priority`, asset activation, virtual register/unregister, restore_gpu, placeholder change, or aux-miss reload scheduling) marks the registry dirty. Dirty frames run a resolve scan over assets to compute each slot's target winner and published winner. Clean frames stay on the O(1) fast path.
 
 If `on_post_resolve` work creates new dependent slots (for example atlas page textures), `resource_step()` may execute additional resolve passes in the same frame. The total pass count is bounded to avoid infinite loops.
 

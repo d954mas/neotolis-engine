@@ -1377,11 +1377,10 @@ static void frame(void) {
         s_nt_restore_sequence = g_nt_gfx.counters.frame_sequence;
 #endif
         /* One-shot per restored event; the GPU recreation below may retry. */
-        nt_resource_invalidate(NT_ASSET_TEXTURE);
+        nt_resource_restore_gpu();
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        nt_resource_invalidate(NT_ASSET_SHADER_CODE);
         s_atlas_bound = false;
         /* Font sources survive restore; nt_font_step rebuilds their textures. */
         s_gpu_restore_pending = true;

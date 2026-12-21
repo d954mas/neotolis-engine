@@ -44,7 +44,7 @@ static inline bool nt_program_ref_update(nt_program_ref_t *ref) {
 /* ref is required. Destroys and clears its owned program; update() may link again.
  * Call before nt_gfx_shutdown or discarding the ref; never destroy ref->program directly.
  * Renderer resets and
- * shader-resource invalidation remain the game's responsibility. */
+ * nt_resource_restore_gpu remain the game's responsibility. */
 static inline void nt_program_ref_drop(nt_program_ref_t *ref) {
     NT_ASSERT(ref != NULL && "nt_program_ref_drop: ref is required");
     nt_gfx_destroy_program(ref->program);

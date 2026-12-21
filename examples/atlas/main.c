@@ -111,8 +111,7 @@ static void frame(void) {
     nt_example_frames_begin();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
-        nt_resource_invalidate(NT_ASSET_MESH);
-        nt_resource_invalidate(NT_ASSET_TEXTURE);
+        nt_resource_restore_gpu();
 
         nt_gfx_destroy_texture(s_fallback_texture);
         s_fallback_texture = make_fallback_texture();
@@ -120,7 +119,6 @@ static void frame(void) {
 
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_program);
-        nt_resource_invalidate(NT_ASSET_SHADER_CODE);
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();

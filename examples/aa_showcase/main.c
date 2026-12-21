@@ -416,10 +416,9 @@ static void frame(void) {
          * targets the loss freed. */
         nt_shape_renderer_restore_gpu();
         nt_postfx_present_restore_gpu();
-        nt_resource_invalidate(NT_ASSET_TEXTURE);
+        nt_resource_restore_gpu();
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        nt_resource_invalidate(NT_ASSET_SHADER_CODE);
         /* The font keeps its CPU data; nt_font_step rebuilds its GPU textures. */
         s_atlas_bound = false;
     }
