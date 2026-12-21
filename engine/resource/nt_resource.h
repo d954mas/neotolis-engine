@@ -218,7 +218,7 @@ void nt_resource_evict(nt_hash32_t pack_id);
 
 /* ---- Context loss recovery ---- */
 
-/* Call once when g_nt_gfx.context_restored is set, after nt_gfx_begin_frame and before the frame's first pass.
+/* Call once when g_nt_gfx.context_restored is set, after nt_gfx_begin_frame and before this frame's nt_resource_step and first pass.
  * Every file-pack entry of a GPU type (MESH, TEXTURE, SHADER_CODE; their registrations need a deactivate), FAILED included,
  * retires its object and returns to activation; evicted packs holding such entries are reread. Their published slots
  * clear at once. CPU types and virtual packs are untouched. */

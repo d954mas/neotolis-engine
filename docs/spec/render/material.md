@@ -182,8 +182,9 @@ the renderer's draw texture, not a material slot), while an unresolved material 
 the program samples asserts (the placeholder contract above). There is no material
 step.
 
-Between `nt_resource_init` and `nt_resource_shutdown`, the published view of a
-handle changes only inside `nt_resource_step`. `nt_resource_shutdown` unpublishes
+Between `nt_resource_init` and `nt_resource_shutdown`, a handle's published view
+gains or replaces an object only inside `nt_resource_step`; `nt_resource_unmount`,
+`nt_resource_unregister` and `nt_resource_restore_gpu` clear it at once (below). `nt_resource_shutdown` unpublishes
 every slot: a material that outlives the resource module resolves to 0 and trips
 the gfx coverage assert. A frame that steps resources before it emits or draws sees one set of
 handles across every renderer, and a material created mid-frame binds its
@@ -194,7 +195,8 @@ Publication is not GPU lifetime. `nt_resource_restore_gpu` and
 `nt_resource_unmount` destroy the GPU objects of file-pack assets immediately
 (virtual-pack handles stay game-owned), so they run before the frame's first pass
 (the frame rule). They clear the published slots at once, so a material resolves
-0 until a later `nt_resource_step` publishes the rebuilt object.
+0 until a later `nt_resource_step` publishes what is available: the rebuilt object or,
+for a missing texture, the placeholder if one is set.
 
 ## Render state and material
 
