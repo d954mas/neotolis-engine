@@ -1,5 +1,5 @@
 # Size Report: spinning_cube (wasm-analysis-paired)
-# Commit: 4a1b534
+# Commit: 53ed0c7
 
 ## WASM Section Sizes
 
@@ -13,17 +13,17 @@ Memory                 7 B
 Global                 8 B
 Export                29 B
 Elem                  34 B
-Code               77336 B
+Code               77366 B
 Data               14862 B
 Custom              3925 B
 ---------------- ----------
-TOTAL              96966 B
+TOTAL              96996 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-21077 B   frame
+21096 B   frame
 16766 B   main
  4245 B   nt_window_web_on_input
  2996 B   fmt_fp
@@ -36,18 +36,18 @@ TOTAL              96966 B
  1040 B   draw_instances
  1018 B   wire_template_path
   980 B   nt_gfx_destroy_buffer
-  973 B   nt_gfx_make_vertex_input
+  977 B   nt_gfx_make_vertex_input
   796 B   nt_gfx_gl_cache_ground_state
   719 B   nt_gfx_make_instance_layout
   686 B   pop_arg_long_double
+  679 B   nt_gfx_make_buffer
   677 B   nt_gfx_backend_bind_vertex_input
-  675 B   nt_gfx_make_buffer
   643 B   gl_sample_counts
   540 B   claim_more_memory
   531 B   nt_gfx_gl_ctx_create
   500 B   emmalloc_memalign
   494 B   nt_gfx_bind_uniform_block
-  462 B   nt_gfx_make_program
+  463 B   nt_gfx_make_program
   424 B   nt_app_web_frame
   424 B   nt_gfx_update_buffer
   412 B   attempt_allocate
@@ -55,7 +55,7 @@ TOTAL              96966 B
   403 B   vsnprintf
 
 Total functions: 94
-Total code size: 77181 B
+Total code size: 77211 B
 
 ## Built Engine Archives
 
@@ -79,7 +79,7 @@ libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63862 B
-libnt_gfx.a               117948 B
+libnt_gfx.a               117526 B
 libnt_gfx_stub.a            6940 B
 libnt_hash.a                6038 B
 libnt_http.a               18266 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2661298 B
+TOTAL (archives)         2660876 B
 
 ## Data Segments Summary
 

@@ -1,5 +1,5 @@
 # Size Report: gamepad_showcase (wasm-analysis-gamepad)
-# Commit: 4a1b534
+# Commit: 53ed0c7
 
 ## WASM Section Sizes
 
@@ -13,33 +13,33 @@ Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  48 B
-Code              265661 B
+Code              265637 B
 Data               20380 B
 Custom              6809 B
 ---------------- ----------
-TOTAL             294142 B
+TOTAL             294118 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-86687 B   frame
+86707 B   frame
 17626 B   walk_command
 13112 B   create_gpu
-10853 B   main
+10852 B   main
  8737 B   Clay__ConfigureOpenElementPtr
  6021 B   Clay__SizeContainersAlongAxis
  5685 B   nt_ui_button_begin
  5644 B   Clay__InitializeEphemeralMemory
  4666 B   upload_glyph
  4554 B   nt_window_web_on_input
- 4068 B   nt_gfx_make_texture
+ 4030 B   nt_gfx_make_texture
  4006 B   Clay__MeasureTextCached
  3586 B   nt_http_request_ex
  3360 B   Clay__CloseElement
  3331 B   nt_ui_label
  3002 B   fmt_fp
- 2698 B   nt_material_apply
+ 2697 B   nt_material_apply
  2554 B   atlas_on_resolve
  2460 B   nt_sprite_renderer_set_material
  2424 B   printf_core
@@ -55,7 +55,7 @@ TOTAL             294142 B
  1310 B   nt_ui_image
 
 Total functions: 182
-Total code size: 265342 B
+Total code size: 265318 B
 
 ## Built Engine Archives
 
@@ -72,7 +72,7 @@ libnt_core.a                1796 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63862 B
-libnt_gfx.a               117948 B
+libnt_gfx.a               117526 B
 libnt_hash.a                6038 B
 libnt_http.a               18266 B
 libnt_input.a              18270 B
@@ -97,7 +97,7 @@ libnt_utf8.a                1112 B
 libnt_version.a              652 B
 libnt_window.a             24886 B
 ------------------------ ----------
-TOTAL (archives)         1831432 B
+TOTAL (archives)         1831010 B
 
 ## Data Segments Summary
 
