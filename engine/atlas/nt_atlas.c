@@ -11,7 +11,6 @@
 #include "resource/nt_resource.h"
 
 _Static_assert(sizeof(nt_atlas_uv_t) == sizeof(NtAtlasUv), "nt_atlas_uv_t must match NtAtlasUv");
-_Static_assert(sizeof(nt_texture_region_t) == 48, "nt_texture_region_t layout changed — update translate_region()");
 
 // #region object storage
 /* Open addressing, linear probing. region_index stores index + 1, so 0 marks an empty entry. */
@@ -93,27 +92,6 @@ static nt_atlas_blob_view_t atlas_carve_blob(const uint8_t *data, uint32_t size)
     };
 }
 
-/* Field-by-field copy from the packed blob struct to the runtime struct.
- * Order differs for padding efficiency; all values are raw (no decode). */
-static void translate_region(nt_texture_region_t *dst, const NtAtlasRegion *src) {
-    dst->name_hash = src->name_hash;
-    dst->vertex_start = src->vertex_start;
-    dst->index_start = src->index_start;
-    dst->origin_x = src->origin_x;
-    dst->origin_y = src->origin_y;
-    dst->source_w = src->source_w;
-    dst->source_h = src->source_h;
-    dst->trim_offset_x = src->trim_offset_x;
-    dst->trim_offset_y = src->trim_offset_y;
-    dst->vertex_count = src->vertex_count;
-    dst->index_count = src->index_count;
-    dst->page_index = src->page_index;
-    dst->transform = src->transform;
-    dst->flags = src->flags;
-    dst->_pad0 = 0;
-    memcpy(dst->slice9_lrtb, src->slice9_lrtb, sizeof(dst->slice9_lrtb));
-    memset(dst->_pad, 0, sizeof(dst->_pad));
-}
 // #endregion
 
 // #region activation
@@ -155,8 +133,8 @@ static void build_block(nt_atlas_object_t *a, const nt_atlas_blob_view_t *v) {
     memcpy(geometry, v->geometry_bytes, geometry_bytes);
 
     const uint32_t mask = hash_capacity - 1U;
+    memcpy(regions, v->regions, region_bytes);
     for (uint32_t i = 0; i < count; i++) {
-        translate_region(&regions[i], &v->regions[i]);
         uint32_t pos = (uint32_t)(regions[i].name_hash & mask);
         while (hash[pos].region_index != 0) {
             NT_ASSERT(hash[pos].name_hash != regions[i].name_hash && "atlas region name repeated");
@@ -280,11 +258,11 @@ nt_texture_t nt_atlas_page_texture(nt_atlas_t atlas, uint8_t page) {
 float nt_atlas_inverse_pixels_per_unit(nt_atlas_t atlas) { return atlas_object(atlas)->ipu; }
 
 nt_atlas_sprite_t nt_atlas_ref_resolve(nt_atlas_region_ref_t ref) {
+    NT_ASSERT((ref.atlas.id == 0 || nt_resource_get_asset_type(ref.atlas) == NT_ASSET_ATLAS) && "nt_atlas_ref_resolve: resource is not an atlas");
     const nt_atlas_t object = {nt_resource_get(ref.atlas)};
     if (object.id == 0) {
         return (nt_atlas_sprite_t){0};
     }
-    NT_ASSERT(nt_resource_get_asset_type(ref.atlas) == NT_ASSET_ATLAS && "nt_atlas_ref_resolve: resource is not an atlas");
     const uint32_t region = nt_atlas_find_region(object, ref.name_hash);
     if (region == NT_ATLAS_INVALID_REGION) {
         nt_log_warn_unique("nt_atlas_ref_resolve: name_hash 0x%016llx not present in atlas %u (typo?)", (unsigned long long)ref.name_hash, (unsigned)ref.atlas.id);

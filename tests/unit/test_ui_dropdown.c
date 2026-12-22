@@ -98,7 +98,7 @@ static void combo_im_frame_icons(const nt_pointer_t *p, float tx, float ty, cons
                  * mirroring the showcase render_dropdown idiom — labels align at one x regardless of icon. */
                 const bool has_icon = (icons != NULL && icons[i].atlas.id != 0U);
                 const bool clicked =
-                    has_icon ? nt_ui_combo_selectable_icon(s_fx.ctx, ROW_KEY(i), &icons[i], labels[i], *selected == i) : nt_ui_combo_selectable(s_fx.ctx, ROW_KEY(i), labels[i], *selected == i);
+                    has_icon ? nt_ui_combo_selectable_icon(s_fx.ctx, ROW_KEY(i), icons[i], labels[i], *selected == i) : nt_ui_combo_selectable(s_fx.ctx, ROW_KEY(i), labels[i], *selected == i);
                 if (clicked) {
                     made = true;
                     *selected = i;

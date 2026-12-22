@@ -219,7 +219,7 @@ static nt_ui_interaction_t combo_emit_row_decl(nt_ui_context_t *ctx, uint8_t fil
 /* One list row: the shared row rect + an engine column (optional leading icon gutter + left label), closed
  * here. Returns clicked (the mutating nt_ui_step). */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) — icon-gutter CLAY nesting, not deep control flow
-static bool dropdown_declare_row(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t label_layer, uint32_t row_id, uint32_t label_id, const char *label, const nt_atlas_region_ref_t *icon, bool selected,
+static bool dropdown_declare_row(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t label_layer, uint32_t row_id, uint32_t label_id, const char *label, nt_atlas_region_ref_t icon, bool selected,
                                  const nt_ui_dropdown_style_t *style) {
     (void)combo_emit_row_decl(ctx, fill_layer, row_id, selected, style); /* opens the row element; the engine column follows */
     const nt_ui_label_style_t lbl = {.font_id = style->font_id, .font_size = style->font_size, .color = style->row_text};
@@ -229,13 +229,11 @@ static bool dropdown_declare_row(nt_ui_context_t *ctx, uint8_t fill_layer, uint8
         if (style->icon_size > 0U) {
             const float gut = (float)style->icon_size;
             CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-                if (icon != NULL) {
-                    const nt_atlas_sprite_t ic = nt_atlas_ref_resolve(*icon);
-                    if (ic.atlas.id != 0U) {
-                        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-                        *p = (nt_ui_image_payload_t){.atlas = ic.atlas, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
-                        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = (Clay_ImageElementConfig){.imageData = p}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
-                    }
+                const nt_atlas_sprite_t ic = nt_atlas_ref_resolve(icon);
+                if (ic.atlas.id != 0U) {
+                    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
+                    *p = (nt_ui_image_payload_t){.atlas = ic.atlas, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
+                    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = (Clay_ImageElementConfig){.imageData = p}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
                 }
             }
         }
@@ -442,7 +440,7 @@ bool nt_ui_combo_preview_end(nt_ui_context_t *ctx) {
 /* Shared row emit for the plain + iconed selectable: one engine-owned column ([icon gutter][label LEFT]),
  * so iconed and text-only rows align their labels at the SAME x (icon drawn in the gutter when set, else
  * the gutter is empty). `icon` may be NULL (text-only). */
-static bool combo_emit_selectable(nt_ui_context_t *ctx, uint32_t key, const nt_atlas_region_ref_t *icon, const char *label, bool selected) {
+static bool combo_emit_selectable(nt_ui_context_t *ctx, uint32_t key, nt_atlas_region_ref_t icon, const char *label, bool selected) {
     const nt_ui_dropdown_style_t *style = ctx->pending_combo.style;
     const uint16_t idx = ctx->pending_combo.row_idx++;
     const uint32_t row_id = combo_row_id(ctx->pending_combo.id, key); /* key-stable interactive identity */
@@ -458,10 +456,10 @@ static bool combo_emit_selectable(nt_ui_context_t *ctx, uint32_t key, const nt_a
 bool nt_ui_combo_selectable(nt_ui_context_t *ctx, uint32_t key, const char *label, bool selected) {
     NT_ASSERT(ctx != NULL && ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_combo_selectable: call between nt_ui_begin/end on the active ctx");
     NT_ASSERT(ctx->pending_combo.active && !ctx->pending_combo.row_open && "nt_ui_combo_selectable: call between combo_begin and combo_end, not inside a custom row");
-    return combo_emit_selectable(ctx, key, NULL, label, selected);
+    return combo_emit_selectable(ctx, key, (nt_atlas_region_ref_t){0}, label, selected);
 }
 
-bool nt_ui_combo_selectable_icon(nt_ui_context_t *ctx, uint32_t key, const nt_atlas_region_ref_t *icon, const char *label, bool selected) {
+bool nt_ui_combo_selectable_icon(nt_ui_context_t *ctx, uint32_t key, nt_atlas_region_ref_t icon, const char *label, bool selected) {
     NT_ASSERT(ctx != NULL && ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_combo_selectable_icon: call between nt_ui_begin/end on the active ctx");
     NT_ASSERT(ctx->pending_combo.active && !ctx->pending_combo.row_open && "nt_ui_combo_selectable_icon: call between combo_begin and combo_end, not inside a custom row");
     return combo_emit_selectable(ctx, key, icon, label, selected);

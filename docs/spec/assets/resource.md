@@ -587,23 +587,24 @@ page_ids[page_count]: u64
   Each entry is nt_hash64_str("<atlas_name>/tex<N>"), the resource_id of an
   NT_ASSET_ATLAS_PAGE entry in the same pack.
 
-NtAtlasRegion[region_count] (48 bytes each, v6+)
+NtAtlasRegion[region_count] (48 bytes each; v9 order, the runtime nt_texture_region_t layout)
   name_hash:      u64   (xxh64 of region name)
-  source_w:       u16   (original image width in pixels, pre-trim)
-  source_h:       u16   (original image height in pixels, pre-trim)
-  trim_offset_x:  i16   (pixels stripped from the left edge during alpha trim)
-  trim_offset_y:  i16   (pixels stripped from the BOTTOM edge in y-up source space.
-                         v5 — was top edge in v4. Builder converts at write time:
-                         trim_offset_y = source_h - trim_y_png - trim_h.)
+  vertex_start:   u32   (index into positions and UV arrays; regions may share a span)
+  index_start:    u32   (index into the index array — u32 in v3, was u16 in v2)
   origin_x:       f32   (pivot X, normalized over source_w — 0.5 = centre, 1.0 = right edge.
                          Values outside [0, 1] are allowed for off-frame pivots. Source-space
                          NOT trim-space — stable across animation frames with varying trim bounds.)
   origin_y:       f32   (pivot Y, normalized over source_h, in y-up source space.
                          v5 — 0.0 = bottom edge, 1.0 = top edge. Builder converts at write
                          time: origin_y = 1 - origin_y_png.)
-  vertex_start:   u32   (index into positions and UV arrays; regions may share a span)
-  index_start:    u32   (index into the index array — u32 in v3, was u16 in v2)
+  source_w:       u16   (original image width in pixels, pre-trim)
+  source_h:       u16   (original image height in pixels, pre-trim)
+  trim_offset_x:  i16   (pixels stripped from the left edge during alpha trim)
+  trim_offset_y:  i16   (pixels stripped from the BOTTOM edge in y-up source space.
+                         v5 — was top edge in v4. Builder converts at write time:
+                         trim_offset_y = source_h - trim_y_png - trim_h.)
   vertex_count:   u8    (vertices for this region; ≤ max_vertices)
+  index_count:    u8    (triangle indices for this region; ≤ 255)
   page_index:     u8    (which texture page)
   transform:      u8    (D4 element VALUE 0..7, encoded flipH=bit0, flipV=bit1,
                          diagonal=bit2 — not a mask; the mask domain is
@@ -612,7 +613,6 @@ NtAtlasRegion[region_count] (48 bytes each, v6+)
                          compose(placement, relative), so two regions sharing one
                          placement may carry different values; v6 stored the
                          placement orientation alone.)
-  index_count:    u8    (triangle indices for this region; ≤ 255)
   flags:          u8    (builder-authored render hints, e.g. NT_ATLAS_REGION_FLAG_QUAD_*;
                          bit 3 reserved. The ring is stored rotated to its
                          lexicographically smallest vertex, so the same image yields

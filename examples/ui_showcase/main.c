@@ -2986,7 +2986,7 @@ static void render_dropdown(nt_ui_context_t *ctx, tab_state_t *st) {
             /* Iconed + text-only rows go through the SAME engine column (one icon gutter + left label), so
              * every label aligns at the same x. Iconed rows draw the icon in the gutter; the rest leave it
              * empty (OS-menu icon-column behavior). */
-            const bool clicked = fruit_iconed[i] ? nt_ui_combo_selectable_icon(ctx, (uint32_t)i, &s_icon_bunny_ref, fruits[i], i == st->dropdown.fruit_sel)
+            const bool clicked = fruit_iconed[i] ? nt_ui_combo_selectable_icon(ctx, (uint32_t)i, s_icon_bunny_ref, fruits[i], i == st->dropdown.fruit_sel)
                                                  : nt_ui_combo_selectable(ctx, (uint32_t)i, fruits[i], i == st->dropdown.fruit_sel);
             if (clicked) {
                 st->dropdown.fruit_sel = i; /* game writes *selected */

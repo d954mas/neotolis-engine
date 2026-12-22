@@ -480,6 +480,9 @@ void test_atlas_ref_to_another_type_asserts(void) {
     const nt_resource_t texture = nt_resource_request((nt_hash64_t){0xF01ULL}, NT_ASSET_TEXTURE);
     nt_resource_step();
     NT_TEST_EXPECT_ASSERT((void)nt_atlas_ref_resolve(nt_atlas_ref(texture, FIXTURE_R0_HASH)));
+    /* Before publication too: the type is known from the request. */
+    const nt_resource_t pending = nt_resource_request((nt_hash64_t){0xF02ULL}, NT_ASSET_TEXTURE);
+    NT_TEST_EXPECT_ASSERT((void)nt_atlas_ref_resolve(nt_atlas_ref(pending, FIXTURE_R0_HASH)));
 }
 
 void test_atlas_shutdown_with_a_live_atlas_asserts(void) {

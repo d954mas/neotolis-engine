@@ -1,6 +1,7 @@
 #ifndef NT_ATLAS_H
 #define NT_ATLAS_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "core/nt_assert.h"
@@ -30,15 +31,8 @@ typedef struct {
     uint16_t atlas_v;
 } nt_atlas_uv_t;
 
-/* Runtime region struct — blob counterpart: NtAtlasRegion (nt_atlas_format.h).
- *
- * Field order differs from NtAtlasRegion to minimize padding and keep hot
- * fields (name_hash, vertex_start, index_start) first. All values are raw:
- * UVs are the packed 0..65535 uint16 atlas_u/v, origin is the normalized
- * float from the builder, and transform is the orientation byte untouched.
- * Update both structs + translate_region() together when changing fields.
- *
- * Total: 48 bytes on 64-bit (uint64_t alignment drives 8-byte boundary). */
+/* An atlas region: the layout of NtAtlasRegion (nt_atlas_format.h), naturally aligned. The pack
+ * gives no alignment, so the blob type stays packed and activation copies the array whole. */
 typedef struct {
     uint64_t name_hash;      /*  0: xxh64 of region name */
     uint32_t vertex_start;   /*  8: index into positions and UV arrays */
@@ -59,8 +53,15 @@ typedef struct {
     uint8_t flags;           /* 36: builder-authored render hints */
     uint8_t _pad0;           /* 37: alignment padding for uint16 */
     uint16_t slice9_lrtb[4]; /* 38: slice9 borders [left, right, top, bottom]; all zero = no slice9 */
-    uint8_t _pad[2];         /* 46: alignment padding to 48 bytes */
+    uint8_t _pad[2];         /* 46: zero */
 } nt_texture_region_t;
+_Static_assert(sizeof(nt_texture_region_t) == sizeof(NtAtlasRegion), "region layout matches the blob");
+_Static_assert(offsetof(nt_texture_region_t, vertex_start) == offsetof(NtAtlasRegion, vertex_start) && offsetof(nt_texture_region_t, origin_x) == offsetof(NtAtlasRegion, origin_x) &&
+                   offsetof(nt_texture_region_t, source_w) == offsetof(NtAtlasRegion, source_w) && offsetof(nt_texture_region_t, trim_offset_x) == offsetof(NtAtlasRegion, trim_offset_x) &&
+                   offsetof(nt_texture_region_t, vertex_count) == offsetof(NtAtlasRegion, vertex_count) && offsetof(nt_texture_region_t, index_count) == offsetof(NtAtlasRegion, index_count) &&
+                   offsetof(nt_texture_region_t, page_index) == offsetof(NtAtlasRegion, page_index) && offsetof(nt_texture_region_t, transform) == offsetof(NtAtlasRegion, transform) &&
+                   offsetof(nt_texture_region_t, flags) == offsetof(NtAtlasRegion, flags) && offsetof(nt_texture_region_t, slice9_lrtb) == offsetof(NtAtlasRegion, slice9_lrtb),
+               "region layout matches the blob");
 
 /* "Sprite-in-atlas" reference: (atlas resource, region name). A plain value that stays valid across
  * loads, replacements and context restores; nt_atlas_ref_resolve finds the name in whatever object the

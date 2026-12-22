@@ -12,28 +12,35 @@
 
 /* ---- Name resolution from .h file ---- */
 
-#define MAX_NAME_ENTRIES 1024
-
 typedef struct {
     uint64_t hash;
     char name[256];
 } NameEntry;
 
 #if NT_LOG_MIN_LEVEL == 0
-static uint32_t parse_header_file(const char *header_path, NameEntry *entries, uint32_t max_entries) {
+/* Keeps only names of manifest entries: the label list also names every atlas region. */
+static uint32_t parse_header_file(const char *header_path, const NtAssetEntry *manifest, uint32_t manifest_count, NameEntry *entries) {
     FILE *f = fopen(header_path, "r");
     if (!f) {
         return 0;
     }
     char line[512];
     uint32_t count = 0;
-    while (fgets(line, (int)sizeof(line), f) && count < max_entries) {
+    while (fgets(line, (int)sizeof(line), f) && count < manifest_count) {
         char path_buf[256];
         /* The label registration lists every entry by path, atlas pages included (they have no define). */
         if (sscanf(line, " (void)nt_hash64_str(\"%255[^\"]", path_buf) != 1) {
             continue;
         }
-        entries[count].hash = nt_hash64_str(path_buf).value;
+        const uint64_t hash = nt_hash64_str(path_buf).value;
+        bool listed = false;
+        for (uint32_t i = 0; i < manifest_count && !listed; i++) {
+            listed = manifest[i].resource_id == hash;
+        }
+        if (!listed) {
+            continue;
+        }
+        entries[count].hash = hash;
         (void)strncpy(entries[count].name, path_buf, sizeof(entries[count].name) - 1);
         entries[count].name[sizeof(entries[count].name) - 1] = '\0';
         count++;
@@ -600,12 +607,12 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
     const NtAssetEntry *entries = (const NtAssetEntry *)(buffer + sizeof(NtPackHeader));
 
     /* Parse .h file for name resolution */
-    NameEntry *name_entries = (NameEntry *)calloc(MAX_NAME_ENTRIES, sizeof(NameEntry));
+    NameEntry *name_entries = (NameEntry *)calloc(count > 0 ? count : 1U, sizeof(NameEntry));
     uint32_t name_count = 0;
     if (name_entries) {
         char hdr_path[512];
         nt_builder_pack_to_header_path(pack_path, hdr_path, sizeof(hdr_path));
-        name_count = parse_header_file(hdr_path, name_entries, MAX_NAME_ENTRIES);
+        name_count = parse_header_file(hdr_path, entries, count, name_entries);
     }
 
     /* Allocate compression buffer (reuse for all assets) */

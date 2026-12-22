@@ -1583,11 +1583,14 @@ static uint32_t rich_build_atoms(nt_ui_rich_state_t *st, float container_w, rich
                 }
             }
         } else if (run->kind == NT_RICH_ATOM_IMAGE) {
-            /* By-name resolve: the atlas IS the registry. */
+            /* By-name resolve: the atlas IS the registry. Unresolved, the image takes no box until it loads. */
             const nt_atlas_sprite_t img = nt_atlas_ref_resolve(run->image_ref);
-            const nt_texture_region_t *reg = (img.atlas.id != 0U) ? nt_atlas_region(img.atlas, img.region) : NULL;
-            const float src_w = (reg != NULL) ? (float)reg->source_w : 1.0F;
-            const float src_h = (reg != NULL) ? (float)reg->source_h : 1.0F;
+            if (img.atlas.id == 0U) {
+                continue;
+            }
+            const nt_texture_region_t *reg = nt_atlas_region(img.atlas, img.region);
+            const float src_w = (float)reg->source_w;
+            const float src_h = (float)reg->source_h;
             NT_ASSERT(n < cap && "rich atom overflow (NT_UI_RICH_MAX_GLYPHS)");
             rich_atom_t *a = &out[n++];
             memset(a, 0, sizeof *a);

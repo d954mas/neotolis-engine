@@ -61,10 +61,8 @@ _Static_assert(sizeof(NtAtlasHeader) == 32, "NtAtlasHeader must be 32 bytes");
 #pragma pack(push, 1)
 typedef struct {
     uint64_t name_hash;      /*  0: xxh64 of region name */
-    uint16_t source_w;       /*  8: original image width in pixels (pre-trim) */
-    uint16_t source_h;       /* 10: original image height in pixels (pre-trim) */
-    int16_t trim_offset_x;   /* 12: pixels stripped from the left edge during alpha trim */
-    int16_t trim_offset_y;   /* 14: pixels stripped from the BOTTOM edge in y-up source space (v5+) */
+    uint32_t vertex_start;   /*  8: index into positions and UV arrays; regions may share a span */
+    uint32_t index_start;    /* 12: index into the index array */
     float origin_x;          /* 16: pivot X, normalized over source_w (NOT trim_w).
                               *     0.0 = left edge, 0.5 = centre (default), 1.0 = right edge.
                               *     Values outside [0, 1] are allowed — the pivot may lie outside
@@ -72,24 +70,26 @@ typedef struct {
                               *     Runtime resolves: pivot_px_x = origin_x * source_w.
                               *     Source-space (not trim-space) gives stable pivots across
                               *     animation frames where trim bounds vary. */
-    float origin_y;          /* 20: pivot Y, normalized over source_h, y-up (v5+) — 0=bottom, 1=top */
-    uint32_t vertex_start;   /* 24: index into positions and UV arrays; regions may share a span */
-    uint32_t index_start;    /* 28: index into the index array (uint32 in v3, was uint16 in v2) */
+    float origin_y;          /* 20: pivot Y, normalized over source_h, y-up — 0=bottom, 1=top */
+    uint16_t source_w;       /* 24: original image width in pixels (pre-trim) */
+    uint16_t source_h;       /* 26: original image height in pixels (pre-trim) */
+    int16_t trim_offset_x;   /* 28: pixels stripped from the left edge during alpha trim */
+    int16_t trim_offset_y;   /* 30: pixels stripped from the BOTTOM edge in y-up source space */
     uint8_t vertex_count;    /* 32: number of vertices for this region (max 16 per builder limit) */
-    uint8_t page_index;      /* 33: which texture page this region belongs to */
-    uint8_t transform;       /* 34: orientation flags — bit0=flipH, bit1=flipV, bit2=diagonal.
+    uint8_t index_count;     /* 33: triangle indices for this region. uint8_t caps at 255 =
+                              *     85 triangles; with max_vertices=16 the ear-clip/fan output
+                              *     is at most (16-2)*3 = 42 indices, so 1 byte is sufficient. */
+    uint8_t page_index;      /* 34: which texture page this region belongs to */
+    uint8_t transform;       /* 35: orientation flags — bit0=flipH, bit1=flipV, bit2=diagonal.
                               *     Apply order: diagonal → flipH → flipV. 0 = identity.
                               *     Exporter metadata only: UVs are already baked. A dedup alias
                               *     stores placement∘relative, so two regions sharing a placement
                               *     may carry different values. */
-    uint8_t index_count;     /* 35: triangle indices for this region. uint8_t caps at 255 =
-                              *     85 triangles; with max_vertices=16 the ear-clip/fan output
-                              *     is at most (16-2)*3 = 42 indices, so 1 byte is sufficient. */
     uint8_t flags;           /* 36: builder-authored render hints, see NT_ATLAS_REGION_FLAG_* */
     uint8_t _pad0;           /* 37: alignment padding for uint16 slice9_lrtb */
     uint16_t slice9_lrtb[4]; /* 38: slice9 borders [left, right, top, bottom]; all zero = no slice9 */
     uint8_t _reserved2[2];   /* 46: must be zero */
-} NtAtlasRegion;             /* 48 bytes (layout unchanged since v6) — runtime mirror: nt_texture_region_t (nt_atlas.h, different field order) */
+} NtAtlasRegion;             /* 48 bytes; the runtime nt_texture_region_t (nt_atlas.h) has the same layout and is copied whole */
 #pragma pack(pop)
 _Static_assert(sizeof(NtAtlasRegion) == 48, "NtAtlasRegion must be 48 bytes");
 
