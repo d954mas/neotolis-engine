@@ -1445,8 +1445,8 @@ static void inject_uvrect(nt_atlas_sprite_t uv_region, float *out, int off) {
 /* Copy the widget's custom_attrs verbatim, then the walker fills a_layout/a_uvrect
  * by attr_map offset (attr_map = single source of truth, no magic slots). Radial widgets fade via
  * color_packed/a_color (the walker's backgroundColor fold), never via a_tint -- a_tint.w is a reveal
- * strength, not alpha. Returns float count. */
-/* uv_region feeds a_uvrect: the payload's region, or white for GEOMETRY without one. */
+ * strength, not alpha. Returns float count.
+ * uv_region feeds a_uvrect: the payload's region, or white for GEOMETRY without one. */
 static uint8_t build_custom_block(const nt_ui_image_payload_t *p, nt_atlas_sprite_t uv_region, const nt_ui_image_custom_block_t *blk, const Clay_BoundingBox *bb, float out[16]) {
     NT_ASSERT(blk->custom_bytes > 0 && blk->custom_bytes <= NT_SPRITE_CUSTOM_STRIDE_MAX && "nt_ui custom: bad custom_bytes");
     const uint8_t fcount = (uint8_t)(blk->custom_bytes / sizeof(float));

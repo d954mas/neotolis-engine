@@ -2011,7 +2011,7 @@ static void rich_emit_images(nt_ui_rich_state_t *st, const nt_ui_custom_frame_t 
         /* Again at emit: a run can outlive the atlas object it was laid out with. */
         const nt_atlas_sprite_t img = nt_atlas_ref_resolve(run->image_ref);
         if (img.atlas.id == 0U) {
-            continue; /* no atlas published or unresolved name -> no-art early-out (mirror nt_ui_fill/radial) */
+            continue; /* the solved box stays, the image draws nothing */
         }
         nt_atlas_region_view_t view;
         nt_atlas_region_view(img, &view);

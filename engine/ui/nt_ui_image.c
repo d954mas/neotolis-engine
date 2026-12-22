@@ -100,28 +100,6 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
         NT_ASSERT(decl->userData == NULL && "nt_ui_image_custom: decl->userData must be NULL (data param controls)");
     }
 
-    /* Custom block lives in its own scratch alloc (same frame lifetime as the payload);
-     * the payload only carries a pointer, so plain images stay small. */
-    nt_ui_image_custom_block_t *blk = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_custom_block_t);
-    *blk = (nt_ui_image_custom_block_t){.custom_bytes = img->custom_bytes, .geom_mode = img->geom_mode};
-    memcpy(blk->custom_attrs, img->custom_attrs, img->custom_bytes);
-
-    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){
-        .sprite = img->sprite,
-        .origin_x = img->origin_x,
-        .origin_y = img->origin_y,
-        .slice9_scale = img->slice9_scale,
-        .flip_bits = img->flip_bits,
-        .flags = img->flags,
-        .material = img->material,
-        .custom = blk,
-    };
-    memcpy(p->slice9_override, img->slice9_lrtb, sizeof(p->slice9_override));
-
-    /* Transparency lives in opacity (element_data), not tint alpha. */
-    const Clay_Color tint = nt_ui_unpack_tint(img->color_packed);
-
     Clay_ElementDeclaration final;
     if (decl != NULL) {
         final = *decl;
@@ -130,8 +108,28 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     }
     /* REGION mode without a region keeps its box and draws nothing, as nt_ui_image. */
     if (img->geom_mode != NT_UI_IMAGE_GEOM_REGION || img->sprite.atlas.id != 0) {
+        /* Custom block lives in its own scratch alloc (same frame lifetime as the payload);
+         * the payload only carries a pointer, so plain images stay small. */
+        nt_ui_image_custom_block_t *blk = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_custom_block_t);
+        *blk = (nt_ui_image_custom_block_t){.custom_bytes = img->custom_bytes, .geom_mode = img->geom_mode};
+        memcpy(blk->custom_attrs, img->custom_attrs, img->custom_bytes);
+
+        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
+        *p = (nt_ui_image_payload_t){
+            .sprite = img->sprite,
+            .origin_x = img->origin_x,
+            .origin_y = img->origin_y,
+            .slice9_scale = img->slice9_scale,
+            .flip_bits = img->flip_bits,
+            .flags = img->flags,
+            .material = img->material,
+            .custom = blk,
+        };
+        memcpy(p->slice9_override, img->slice9_lrtb, sizeof(p->slice9_override));
+
         final.image = (Clay_ImageElementConfig){.imageData = p};
-        final.backgroundColor = tint;
+        /* Transparency lives in opacity (element_data), not tint alpha. */
+        final.backgroundColor = nt_ui_unpack_tint(img->color_packed);
     }
     final.userData = (void *)data;
 

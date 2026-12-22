@@ -83,8 +83,8 @@ static nt_resource_t s_atlas_handle;
 
 /* HD/SD toggle state — demo starts in SD.
  *
- * The toggle works by mounting/unmounting the HD pack at higher priority than
- * the SD pack. Each pack publishes its own atlas object; sprite sync finds every
+ * The first toggle mounts the HD pack above the SD pack; later ones move its
+ * priority below SD and back. Each pack publishes its own atlas object; sprite sync finds every
  * live sprite's region again by name in the new one. */
 static bool s_hd_active = false;
 static bool s_hd_load_started = false;
@@ -147,7 +147,7 @@ static bool tap_zone_hit(float px, float py, float w, float h) {
     return (px >= w - TAP_ZONE_W) && (px <= w) && (py >= 0.0F) && (py <= TAP_ZONE_H);
 }
 
-/* Mount or unmount the HD pack at higher priority than SD. Sprites keep their
+/* Mount the HD pack, or move its priority across SD. Sprites keep their
  * region names, so the next sync rebinds live bunnies to the published atlas. */
 static void toggle_atlas_quality(void) {
     if (!s_hd_load_started) {

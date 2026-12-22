@@ -3601,6 +3601,8 @@ int main(int argc, char *argv[]) {
     free(s_cmp.open);
     free(s_cmp.full);
     free(s_cmp.rows);
+    nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_gfx_shutdown();
     nt_input_shutdown();
     nt_window_shutdown();

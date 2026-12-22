@@ -205,7 +205,7 @@ Pack loaded → AssetMeta registered (REGISTERED)
   → asset_ensure_loaded() for audio:
       → read blob from pack by offset/size
       → call audio_clip_create(data, size)
-      → AudioClipState = DECODING, AssetState = LOADING
+      → AudioClipState = DECODING, AssetState stays REGISTERED
 
   ... JS/native decoding ...
 

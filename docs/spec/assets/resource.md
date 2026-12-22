@@ -587,21 +587,21 @@ page_ids[page_count]: u64
   Each entry is nt_hash64_str("<atlas_name>/tex<N>"), the resource_id of an
   NT_ASSET_ATLAS_PAGE entry in the same pack.
 
-NtAtlasRegion[region_count] (48 bytes each; v9 order, the runtime nt_texture_region_t layout)
+NtAtlasRegion[region_count] (48 bytes each; also the runtime nt_texture_region_t)
   name_hash:      u64   (xxh64 of region name)
   vertex_start:   u32   (index into positions and UV arrays; regions may share a span)
-  index_start:    u32   (index into the index array — u32 in v3, was u16 in v2)
+  index_start:    u32   (index into the index array)
   origin_x:       f32   (pivot X, normalized over source_w — 0.5 = centre, 1.0 = right edge.
                          Values outside [0, 1] are allowed for off-frame pivots. Source-space
                          NOT trim-space — stable across animation frames with varying trim bounds.)
   origin_y:       f32   (pivot Y, normalized over source_h, in y-up source space.
-                         v5 — 0.0 = bottom edge, 1.0 = top edge. Builder converts at write
+                         0.0 = bottom edge, 1.0 = top edge. Builder converts at write
                          time: origin_y = 1 - origin_y_png.)
   source_w:       u16   (original image width in pixels, pre-trim)
   source_h:       u16   (original image height in pixels, pre-trim)
   trim_offset_x:  i16   (pixels stripped from the left edge during alpha trim)
   trim_offset_y:  i16   (pixels stripped from the BOTTOM edge in y-up source space.
-                         v5 — was top edge in v4. Builder converts at write time:
+                         Builder converts at write time:
                          trim_offset_y = source_h - trim_y_png - trim_h.)
   vertex_count:   u8    (vertices for this region; ≤ max_vertices)
   index_count:    u8    (triangle indices for this region; ≤ 255)
@@ -609,10 +609,9 @@ NtAtlasRegion[region_count] (48 bytes each; v9 order, the runtime nt_texture_reg
   transform:      u8    (D4 element VALUE 0..7, encoded flipH=bit0, flipV=bit1,
                          diagonal=bit2 — not a mask; the mask domain is
                          allowed_transforms, where mask bit i permits stored VALUE i.
-                         Exporter metadata only — UVs are already baked. v7 stores
+                         Exporter metadata only — UVs are already baked. Stores
                          compose(placement, relative), so two regions sharing one
-                         placement may carry different values; v6 stored the
-                         placement orientation alone.)
+                         placement may carry different values.)
   flags:          u8    (builder-authored render hints, e.g. NT_ATLAS_REGION_FLAG_QUAD_*;
                          bit 3 reserved. The ring is stored rotated to its
                          lexicographically smallest vertex, so the same image yields
@@ -644,7 +643,7 @@ uint16[total_index_count] (at index_offset)
   Runtime adds the region's staging-buffer base to each local index.
 ```
 
-The atlas activator builds one immutable `nt_atlas_t` object from a fixed pool whose capacity the game passes to `nt_atlas_init(max_atlases)`; the capacity counts every canonical atlas entry of the open packs, both SD and HD while both are open. Activation runs in this order, so every blob and page assert fires before any state exists:
+The atlas activator builds one immutable `nt_atlas_t` object from a fixed pool whose capacity the game passes to `nt_atlas_init(max_atlases)`; the capacity counts every canonical atlas entry of the open packs, both SD and HD while both are open. Activation runs in this order; a failed assert never continues, so no step undoes the state made before one:
 
 1. Carve the blob and assert its layout (the core has already checked the header): the page cap, tightly packed sections inside the blob, per-region vertex/index spans, a declared page for every region and geometry in every region.
 2. Read every page's bytes from its own pack through `nt_resource_sibling_bytes`; a page absent from the pack asserts.
@@ -659,7 +658,7 @@ All geometry, scale and pages are ready before publication: an atlas without its
 
 A replacement atlas (another pack publishing the same name), an unmount or a context restore destroys or supersedes the object, and the next one gets a new handle and its own region indices. There is no merge, no tombstone and no stable index across objects: geometry and pages switch together, so new UVs never meet old pages. Region indices and views are valid for one object only; persistent state holds region references.
 
-A region reference `nt_atlas_region_ref_t {name_hash, atlas}` (16 bytes) names a region by atlas resource and name hash. It is a plain value: copy it, keep it in const styles, set it before the atlas loads. `nt_atlas_ref_resolve(ref)` returns `nt_atlas_sprite_t {atlas, region}`, the object the region lives in and its index there, or atlas 0 when the resource has no published object or the name is absent: read nothing and draw nothing then. Each call finds the name in the published object (one hash probe, a few nanoseconds); the reference caches nothing, so it can never go stale. State that needs the region every frame for many items (`nt_sprite_comp`, the UI white region) keeps its own resolved copy and refreshes it when the object changes. A name absent from a published object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
+A region reference `nt_atlas_region_ref_t {name_hash, atlas}` (16 bytes) names a region by atlas resource and name hash. It is a plain value: copy it, keep it in const styles, set it before the atlas loads. `nt_atlas_ref_resolve(ref)` returns `nt_atlas_sprite_t {atlas, region}`, the object the region lives in and its index there, or atlas 0 when the resource has no published object or the name is absent: read nothing and draw nothing then. Each call finds the name in the published object (one hash probe); the reference caches nothing, so it can never go stale. State that needs the region every frame for many items (`nt_sprite_comp`, the UI white region) keeps its own resolved copy and refreshes it when the object changes. A name absent from a published object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
 
 ## Placeholder policy
 

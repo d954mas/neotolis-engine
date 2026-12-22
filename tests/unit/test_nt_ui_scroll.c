@@ -729,6 +729,29 @@ static void test_scrollbar_thumb_pos_clay_sign(void) {
     TEST_ASSERT_TRUE(off_bot > off_top); /* moved DOWN the track */
 }
 
+/* A bar whose thumb art does not resolve draws no thumb, so a press on its strip is not the bar's. */
+static void test_scrollbar_unresolved_thumb_takes_no_press(void) {
+    nt_ui_scroll_style_t style = bar_style(NT_UI_SCROLLBAR_ALWAYS);
+    style.thumb_ref.name_hash = 0xDEADBEEFCAFEBABEULL; /* the atlas is published, the name is not in it */
+    nt_pointer_t p = {0};
+    p.active = true;
+    scrollbar_frame(&p, &style, 800.0F);
+    scrollbar_frame(&p, &style, 800.0F);
+
+    p.x = 195.0F;
+    p.y = 190.0F;
+    p.buttons[NT_BUTTON_LEFT].is_down = true;
+    p.buttons[NT_BUTTON_LEFT].is_pressed = true;
+    scrollbar_frame(&p, &style, 800.0F);
+    p.buttons[NT_BUTTON_LEFT] = (nt_button_state_t){.is_released = true};
+    scrollbar_frame(&p, &style, 800.0F);
+    p.buttons[NT_BUTTON_LEFT] = (nt_button_state_t){0};
+    for (int i = 0; i < 120; ++i) {
+        scrollbar_frame(&p, &style, 800.0F);
+    }
+    TEST_ASSERT_TRUE(((const nt_ui_scroll_state_t *)nt_ui_state_find(s_fx.ctx, SCROLL_ID))->pos[1] == 0.0F); /* NOLINT(cert-flp30-c) exact literal */
+}
+
 /* ---- Test 14: a track click (off the thumb) calls nt_ui_scroll_to toward the clicked
  *      fraction — clicking near the bottom of the track scrolls the offset negative. ---- */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -3672,6 +3695,7 @@ int main(void) {
     RUN_TEST(test_scrollbar_thumb_size_ratio);
     RUN_TEST(test_scrollbar_thumb_pos_clay_sign);
     RUN_TEST(test_scrollbar_track_click_scroll_to);
+    RUN_TEST(test_scrollbar_unresolved_thumb_takes_no_press);
     RUN_TEST(test_scrollbar_id_derivation_distinct);
     RUN_TEST(test_scroll_to_top_from_button_sequence);
     RUN_TEST(test_scroll_empty_press_drag_and_fling);

@@ -19,8 +19,7 @@ typedef enum { NT_UI_FILL_LTR = 0, NT_UI_FILL_RTL, NT_UI_FILL_BOTTOM_UP, NT_UI_F
 
 /* Emits the fill child of a track. ratio is clamped to [0,1]. direction picks the
  * growing edge (LTR left-anchored, RTL right, BOTTOM_UP bottom, TOP_DOWN top).
- * An unresolved / no-art fill_ref skips the emit entirely
- * (no-art rule). track_w/h are the fill container size (finite > 0).
+ * An unset fill_ref emits nothing; an unresolved one draws nothing. track_w/h are the fill container size (finite > 0).
  * Must be called between nt_ui_begin and nt_ui_end on the active ctx. */
 void nt_ui_fill_emit(nt_ui_context_t *ctx, uint8_t layer, nt_atlas_region_ref_t fill_ref, uint32_t tint, float ratio, float track_w, float track_h, nt_ui_fill_mode_t mode,
                      nt_ui_fill_direction_t direction, float opacity);

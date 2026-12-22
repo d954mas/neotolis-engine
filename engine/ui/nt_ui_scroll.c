@@ -767,7 +767,7 @@ static void scrollbar_emit_axis(nt_ui_context_t *ctx, uint32_t scroll_id, int ax
     nt_ui_clay_priv_close_element();
 
     /* Thumb piece is a separate floating image (no own id; the track owns the hit-test). */
-    if (style->thumb_ref.atlas.id != 0U) {
+    if (nt_atlas_ref_resolve(style->thumb_ref).atlas.id != 0U) {
         nt_ui_image_style_t thumb_style = nt_ui_image_style_defaults();
         thumb_style.color_packed = style->thumb_tint;
         nt_ui_image(ctx, scrollbar_make_data(layer, opacity), style->thumb_ref, &thumb_style, &thumb_decl);

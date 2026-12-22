@@ -98,11 +98,10 @@ static void build_data(nt_atlas_object_t *a, const uint8_t *data, uint32_t size,
     }
 }
 
-/* Creates the pages first: a page the device rejects (lost context, a size limit) leaves nothing. */
+/* Creates the pages before the data: a page the device rejects (lost context, a size limit) leaves nothing. */
 static uint32_t atlas_activate(const uint8_t *data, uint32_t size) {
     const uint32_t regions_offset = atlas_check_blob(data, size);
     const uint8_t page_count = (uint8_t)((const NtAtlasHeader *)data)->page_count;
-    /* Every blob and page assert runs before any state exists. */
     const uint8_t *page_bytes[NT_ATLAS_MAX_PAGES];
     uint32_t page_sizes[NT_ATLAS_MAX_PAGES];
     for (uint8_t p = 0; p < page_count; p++) {

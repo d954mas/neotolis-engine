@@ -73,8 +73,8 @@ It survives atlas replacement, context restore and region renumbering.
 
 The runtime additionally caches:
 
-- **Atlas object and region index** — the `nt_atlas_sprite_t` the reference
-  resolved to; a different published object means the atlas was replaced or rebuilt.
+- **Atlas object** — the `nt_atlas_t` the reference resolved in; a different
+  published object means the atlas was replaced or rebuilt.
 - **Resolved region data** — geometry pointers and the page texture, borrowed
   from the atlas object; the batch-key helper reads the page directly.
 - **Effective origin** — `float[2]`, either authored from the region or
@@ -134,15 +134,15 @@ Resolution is explicit, not renderer-driven magic:
 - game code requests / mounts resources
 - `resource_step()` publishes winners
 - game code calls `nt_sprite_comp_sync_resources()` (or equivalent system)
-- sync iterates dense sprite rows when the resource publication epoch
-  advanced or any sprite was bound since the last call; a per-row compare of
-  the cached atlas object keeps stable frames cheap
+- sync iterates dense sprite rows only when the resource publication epoch
+  advanced; a per-row compare of the cached atlas object skips rows whose
+  atlas did not change
 - `nt_sprite_comp_view()`, `nt_sprite_renderer_draw_list()` and
   `reset_origin` assert that a sync ran after the last change of the resource
   publication epoch (a step that publishes, an unmount, an unregister or a
   restore): resolved views borrow the atlas object, which such a change may
-  destroy. A bind only unresolves its own row, which stays unresolved
-  until the next sync
+  destroy. A bind resolves its own row at once when the atlas is published and
+  needs no sync
 - sprite render-item build skips unresolved sprites
 
 ### Bulk iteration

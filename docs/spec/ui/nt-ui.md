@@ -675,7 +675,7 @@ chain of its own content); the same holds for a game's own unclipped floating el
 declared inside a scroll: neither a drag nor the wheel over it reaches that scroll.
 Scrollbars clip to their scroll, so they belong to its chain (the wheel over a bar
 scrolls it). A thumb is not driven on an axis the style stopped scrolling (its owner is dropped the next
-frame). A bar has a hit record only while it shows a thumb that can move: thumb art,
+frame). A bar has a hit record only while it shows a thumb that can move: resolved thumb art,
 a non-zero thickness, an overflowing axis, room for the thumb to travel, and not faded out; otherwise its strip belongs to the content under
 it. `nt_ui_scroll_begin` / `_end` must balance: `nt_ui_end` asserts that no element is left
 open. A scroll's own id is its surface and must not be stepped or blocked as a widget (checked
@@ -965,8 +965,9 @@ meaning). It is a plain 16-byte value: the widget APIs that take atlas art —
 take it by value or inside const styles, and resolve it by name with `nt_atlas_ref_resolve`
 when they emit, so a replacement or restored atlas is followed. An unresolved ref (atlas
 not published, name absent) draws no art: the element keeps its box, input and any flat fill
-or text mark its style gives. Only a rich-text inline image collapses, because its size comes
-from the region.
+or text mark its style gives. Two exceptions take no box: a rich-text inline image, whose size
+comes from the region, and a dropdown chevron. A scrollbar without a resolved thumb takes no
+input.
 
 `nt_ui_set_atlas_white_region(ctx, atlas, white_name_hash)` names the context's 1×1, PPU 1
 white region the same way; the context keeps the resolved white region and refreshes it when

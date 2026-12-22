@@ -1479,12 +1479,14 @@ nt_build_result_t nt_builder_add_asset_root(NtBuilderContext *ctx, const char *p
 
 /* --- Rename: change resource_id key, keep source file --- */
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void nt_builder_rename(NtBuilderContext *ctx, const char *old_path, const char *new_path) {
     NT_BUILD_ASSERT(ctx && old_path && new_path && "invalid rename args");
 
     uint64_t old_id = nt_builder_path_id(old_path);
     int32_t idx = nt_builder_find_entry(ctx, old_id);
     NT_BUILD_ASSERT(idx >= 0 && "rename: old_path not found in pending assets");
+    NT_BUILD_ASSERT(ctx->pending[idx].kind != NT_BUILD_ASSET_ATLAS_PAGE && "rename: an atlas page keeps the id its atlas stores");
 
     uint64_t new_id = nt_builder_path_id(new_path);
 

@@ -543,9 +543,7 @@ static void preview_im_frame(const nt_pointer_t *p, float tx, float ty, nt_ui_dr
     nt_ui_end(s_fx.ctx);
 }
 
-/* A pre-resolved ref into the fixture atlas (polygon region idx 1): region != INVALID so the chevron's
- * nt_atlas_resolve_ref no-ops and the affordance actually emits (a name_hash ref would resolve to INVALID
- * against the fixture's two named regions and skip-draw). */
+/* The fixture atlas's polygon region: a name it holds, so the chevron emits. */
 static nt_atlas_region_ref_t fixture_chevron_ref(void) { return (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_POLYGON_HASH}; }
 
 static void test_dropdown_preview_trigger_draws_chevron(void) {

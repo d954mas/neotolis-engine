@@ -576,7 +576,7 @@ void nt_builder_add_textures(NtBuilderContext *ctx, const char *pattern, const n
 void nt_builder_add_shaders(NtBuilderContext *ctx, const char *pattern, nt_build_shader_stage_t stage);
 void nt_builder_add_fonts(NtBuilderContext *ctx, const char *pattern, const nt_font_opts_t *opts);
 
-/* --- Rename (change resource_id key, keep source file) --- */
+/* --- Rename (change resource_id key, keep source file); an atlas page asserts --- */
 void nt_builder_rename(NtBuilderContext *ctx, const char *old_path, const char *new_path);
 
 /* --- Scene API (parse/inspect/extract multi-mesh glTF) --- */
