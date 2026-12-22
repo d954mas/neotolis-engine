@@ -204,7 +204,8 @@ a stale non-zero handle. Clear the owner's variable to `NT_PROGRAM_INVALID`
 when destroying it.
 
 A link failure is a developer error and asserts in the `nt_gfx_begin_frame`
-that finishes the link; an invalid stage handle and an exhausted program pool
+that finishes the link, on the web only after a bounded wait for a late context
+loss ([Shader](../render/shader.md)); an invalid stage handle and an exhausted program pool
 assert at `nt_gfx_make_program`.
 
 Every active uniform block binds at link to the slot of its name. The engine

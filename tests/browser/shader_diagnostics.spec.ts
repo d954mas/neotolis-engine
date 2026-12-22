@@ -172,3 +172,53 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
     if (mode === 'link') expect(lines.findLastIndex(line => line.includes('driver detail'))).toBeLessThan(at - 1);
   });
 }
+
+// A dying GPU fails the link with every status 0 and every log empty while the browser still reports a
+// live context: its loss flag flips in a later task.
+for (const delay of [4, 400]) {
+  test(`shader diagnostics: a loss reported ${delay} ms after the failed link recovers`, async ({ page }) => {
+    const records: string[] = [];
+    page.on('console', message => { if (message.text().includes('waiting for a context loss report')) records.push(message.text()); });
+    await page.addInitScript((delay: number) => {
+      const state = (window as unknown as { __late: { failed: boolean; sawLive: boolean; restores: number } }).__late = { failed: false, sawLive: false, restores: 0 };
+      const proto = WebGL2RenderingContext.prototype;
+      const { linkProgram, getProgramParameter, getShaderParameter, isContextLost, getProgramInfoLog, getShaderInfoLog, getExtension } = proto;
+      let target: WebGLProgram | null = null;
+      const dying = () => state.failed && state.restores === 0;
+      proto.linkProgram = function(program) {
+        target ??= program;
+        return linkProgram.call(this, program);
+      };
+      proto.getProgramParameter = function(program, query) {
+        if (program !== target || query !== this.LINK_STATUS) return getProgramParameter.call(this, program, query);
+        if (!state.failed) {
+          state.failed = true;
+          const recovery = getExtension.call(this, 'WEBGL_lose_context')!;
+          this.canvas.addEventListener('webglcontextlost', () => setTimeout(() => recovery.restoreContext(), 100), { once: true });
+          this.canvas.addEventListener('webglcontextrestored', () => state.restores++, { once: true });
+          setTimeout(() => recovery.loseContext(), delay);
+        }
+        return false;
+      };
+      proto.getShaderParameter = function(shader, query) {
+        return dying() && query === this.COMPILE_STATUS ? false : getShaderParameter.call(this, shader, query);
+      };
+      proto.getProgramInfoLog = function(program) { return dying() ? '' : getProgramInfoLog.call(this, program); };
+      proto.getShaderInfoLog = function(shader) { return dying() ? '' : getShaderInfoLog.call(this, shader); };
+      proto.isContextLost = function() {
+        const lost = isContextLost.call(this);
+        if (state.failed && !lost) state.sawLive = true;
+        return lost;
+      };
+    }, delay);
+    await page.goto('/index.html?crash=read');
+    await page.waitForFunction(() => {
+      const w = window as ProbeWindow & { __late: { restores: number } };
+      return localStorage.getItem('nt.test.crash') !== null || w.__late.restores === 1 && w.__nt?.ready && w.__nt.programs_ready();
+    });
+    expect(await page.evaluate(() => localStorage.getItem('nt.test.crash'))).toBeNull();
+    expect(await page.evaluate(() => (window as unknown as { __late: object }).__late)).toEqual({ failed: true, sawLive: true, restores: 1 });
+    // One line when the link fails, not one per frame of the wait.
+    expect(records).toHaveLength(1);
+  });
+}

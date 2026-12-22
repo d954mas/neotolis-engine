@@ -1156,8 +1156,10 @@ void nt_gfx_clear(const nt_clear_desc_t *desc);
 nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc);
 /* Starts linking valid stages; nt_gfx_begin_frame finishes the link, so the program is ready no
  * earlier than the next frame. Link errors, a standalone non-sampler uniform (values arrive in
- * uniform blocks) and >NT_GFX_MAX_TEXTURE_SLOTS samplers assert there. Returns invalid while the context is lost, and for a live stage
- * whose GPU object a loss discarded -- recreate the stages and relink. Only a stale stage handle asserts.
+ * uniform blocks) and >NT_GFX_MAX_TEXTURE_SLOTS samplers assert there; on the web a link error
+ * asserts after a bounded wait, because a context loss not reported yet looks the same.
+ * Returns invalid while the context is lost, and for a live stage whose GPU object a loss
+ * discarded -- recreate the stages and relink. Only a stale stage handle asserts.
  * label is an optional debug name; static storage. */
 nt_program_t nt_gfx_make_program(nt_shader_t vs, nt_shader_t fs, const char *label);
 /* Returns the live pipeline of an equal desc or

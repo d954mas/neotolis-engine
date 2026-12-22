@@ -100,6 +100,13 @@ typedef struct {
     uint32_t program_slot; /* index into s_programs; the pipeline borrows it. 0 = free slot */
 } nt_gfx_gl_pipeline_t;
 
+/* Frames a failed link waits for a late loss report: the field shows up to 388 ms, 64 frames at 165 Hz. */
+#ifdef NT_PLATFORM_WEB
+#define NT_GFX_GL_LINK_LOSS_FRAMES 120U
+#else
+#define NT_GFX_GL_LINK_LOSS_FRAMES 0U /* native has no context loss */
+#endif
+
 /* Program reflection lives here, not on the pipelines that borrow the program. */
 typedef struct {
     GLuint program;
@@ -110,6 +117,7 @@ typedef struct {
     nt_gfx_gl_sampler_unit_t sampler_units[NT_GFX_MAX_TEXTURE_SLOTS];
     uint8_t sampler_count;
     uint8_t deferred_delete;                               /* bit 0 vs, bit 1 fs: the stage handle is gone, the last holding link deletes it */
+    uint8_t loss_wait;                                     /* frames a failed link has waited for a loss report */
     uint32_t block_sizes[NT_GFX_MAX_UNIFORM_BUFFER_SLOTS]; /* GL_UNIFORM_BLOCK_DATA_SIZE per bound slot; 0 = none */
     const char *label;                                     /* debug name; static storage */
 } nt_gfx_gl_program_t;
@@ -1797,6 +1805,14 @@ nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll
     if (!linked) {
         /* A loss fails the link before its event arrives; the caller latches it. */
         bool lost = nt_gfx_gl_ctx_query_lost();
+        /* The browser flips its loss flag in a later task than the one where a dying GPU fails the link.
+         * One line now; the full record waits for the assert, or several failures would push it out of a crash journal. */
+        if (!lost && rec->loss_wait != NT_GFX_GL_LINK_LOSS_FRAMES) {
+            if (rec->loss_wait++ == 0) {
+                log_program_failure(rec, "link", "failed, waiting for a context loss report", "frames", NT_GFX_GL_LINK_LOSS_FRAMES);
+            }
+            return NT_GFX_RESULT_UNREADY;
+        }
         if (!lost) {
             nt_gfx_gl_log_link_failure(rec);
             /* The diagnostic queries can surface the loss too. */

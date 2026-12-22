@@ -1119,8 +1119,9 @@ formats of GLES 3.0 ("Required Framebuffer Formats": `RGBA8`, `DEPTH16`, `DEPTH2
 `EXT_color_buffer_float` makes single-sample `RGBA16F` one too, and creation checks its bit), so a
 live driver must complete every target the engine builds. Two residual cases also assert: a
 texture whose GPU storage allocation failed (uploads are not polled) leaves its framebuffer
-incomplete, and a GPU-process death that fails a status while the browser reports no loss, even
-after the failure record's queries.
+incomplete, and a GPU death that fails a call while the browser still reports no loss, even
+after the failure record's queries. A failed link is the exception: it can stay pending, so on the
+web it waits for the late report before asserting ([Shader](shader.md)).
 A failure is classified by asking the browser after the failed call, for the same reason,
 and again after its failure record, whose queries can surface the loss.
 Before asserting on a live-context name failure, including the setup upload VAO,
@@ -1205,8 +1206,7 @@ directly (`getExtension`, the `glGetQueryObjectui64v` timer-result bridge and
 `glGetString` identity queries through `getParameter`) are
 counted and recorded through `NT_GL_ISSUED` at their C call site, in a separate
 statement just before the JS call. The one exception is the translated-source
-lookup of a failed link, which runs only before that link's assertion fails:
-nothing observes the frame. The
+lookup of a failed link: a one-time diagnostic, not frame work. The
 JS that Emscripten's GL layer runs behind a C call (lazy uniform location
 lookup, state shadowing) is a documented boundary: counters and capture see the
 C API call. Payload fields count calls with non-NULL CPU data and their bytes,

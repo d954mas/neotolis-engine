@@ -216,9 +216,9 @@ void nt_gfx_backend_destroy_shader(uint32_t backend_handle);
 /* Starts the link. */
 bool nt_gfx_backend_create_program(uint32_t vs_backend, uint32_t fs_backend, uint32_t slot, const char *label);
 /* poll asks the driver whether the link completed (parallel compile) instead of waiting for it.
- * UNREADY while the link runs; ACCEPTED once linked, with uniform locations cached and one texture
- * unit per active sampler element (reflection order, 0..n-1, n <= NT_GFX_MAX_TEXTURE_SLOTS);
- * CONTEXT_LOST on a loss. On a live context a failed link logs and asserts, a failed reflection asserts. */
+ * UNREADY while the link runs or, on the web, while a failed one waits for a late loss report;
+ * ACCEPTED once linked, with uniform locations cached and one texture unit per active sampler element (reflection order, 0..n-1, n <= NT_GFX_MAX_TEXTURE_SLOTS);
+ * CONTEXT_LOST on a loss. On a live context a failed link asserts after the wait, a failed reflection asserts. */
 nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll);
 void nt_gfx_backend_destroy_program(uint32_t backend_handle);
 
