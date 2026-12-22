@@ -529,7 +529,8 @@ test('context loss: texture creation rejects loss during upload', async ({ page 
   expect(errors, 'unexpected browser/gfx errors').toEqual([]);
 });
 
-// A failed framebuffer on a live context logs a record; a loss its getError surfaces must still recover.
+// A framebuffer that fails on a live-reading context logs a record. A name loss surfaces in the record's
+// getError; an incomplete status waits for a loss reported later.
 for (const fault of ['name', 'status'] as const) {
   test(`context loss: a loss surfaced by a failed framebuffer ${fault} record recovers`, async ({ page }) => {
     test.setTimeout(60_000);
@@ -551,7 +552,7 @@ for (const fault of ['name', 'status'] as const) {
       } else {
         gl.checkFramebufferStatus = function() {
           state.failed = true;
-          return gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT;
+          return gl.FRAMEBUFFER_UNSUPPORTED;
         };
       }
       gl.isContextLost = function() {
@@ -562,7 +563,8 @@ for (const fault of ['name', 'status'] as const) {
       gl.getError = function() {
         if (state.checkedLive && !state.lost) {
           state.lost = true;
-          loss.loseContext();
+          if (fault === 'name') loss.loseContext();
+          else setTimeout(() => loss.loseContext(), 400);
         }
         return getError.call(this);
       };

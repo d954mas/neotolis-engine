@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
 
-type Mode = 'vertex' | 'fragment' | 'link' | 'no-translation' | 'long-translation' | 'destroyed' | 'lost' | 'reflection' | 'loss-in-log' | 'loss-in-reflection-log';
+type Mode = 'vertex' | 'fragment' | 'link' | 'no-translation' | 'long-translation' | 'destroyed' | 'lost' | 'reflection' | 'late-loss' | 'late-loss-reflection';
 type Probe = { armed: boolean; queries: number; programLogs: number; translations: number; enables: number; failed: boolean; checkedLive: boolean; losses: number; restores: number };
 type ProbeWindow = Window & {
   __nt?: { ready: boolean; programs_ready(): boolean; loss_window(step: number): number };
   __stages: Probe;
 };
 
-for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-translation', 'destroyed', 'lost', 'reflection', 'loss-in-log', 'loss-in-reflection-log'] as Mode[]) {
+for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-translation', 'destroyed', 'lost', 'reflection', 'late-loss', 'late-loss-reflection'] as Mode[]) {
   test(`shader diagnostics: ${mode}`, async ({ page }) => {
     await page.addInitScript((mode: Mode) => {
       const state = (window as ProbeWindow).__stages = { armed: mode !== 'destroyed', queries: 0, programLogs: 0, translations: 0, enables: 0, failed: false, checkedLive: false, losses: 0, restores: 0 };
@@ -20,13 +20,13 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       const extension = proto.getExtension;
       const infoLog = proto.getShaderInfoLog;
       const error = proto.getError;
-      // A real loss inside a diagnostic query, after the engine saw the context live.
-      function loseDuringLog(gl: WebGL2RenderingContext) {
+      // A dying GPU fails the check while the context reads live; the browser reports the loss up to 388 ms later.
+      function loseLater(gl: WebGL2RenderingContext) {
         const recovery = extension.call(gl, 'WEBGL_lose_context')!;
         gl.canvas.addEventListener('webglcontextlost', () => setTimeout(() => recovery.restoreContext(), 100), { once: true });
         gl.canvas.addEventListener('webglcontextrestored', () => state.restores++, { once: true });
         state.losses++;
-        recovery.loseContext();
+        setTimeout(() => recovery.loseContext(), 400);
       }
       // Debug Emscripten builds read each parameter twice, so count stages, not calls.
       const queried = new Set<WebGLShader>();
@@ -41,7 +41,7 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
         return link.call(this, program);
       };
       proto.getProgramParameter = function(program, query) {
-        if (program === target && (mode === 'reflection' || mode === 'loss-in-reflection-log')) {
+        if (program === target && (mode === 'reflection' || mode === 'late-loss-reflection')) {
           if (query !== this.ACTIVE_UNIFORMS) return programParameter.call(this, program, query);
           state.failed = true;
           return -1;
@@ -65,12 +65,12 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
         return result;
       };
       proto.getError = function() {
-        if (mode === 'loss-in-reflection-log' && state.checkedLive && !state.losses) loseDuringLog(this);
+        if (mode === 'late-loss-reflection' && state.checkedLive && !state.losses) loseLater(this);
         return error.call(this);
       };
       proto.getProgramInfoLog = function(program) {
         if (state.failed) state.programLogs++;
-        if (program === target && mode === 'loss-in-log' && state.checkedLive && !state.losses) loseDuringLog(this);
+        if (program === target && mode === 'late-loss' && state.checkedLive && !state.losses) loseLater(this);
         return program === target && mode === 'link' ? ('driver detail ' + 'x'.repeat(80) + '\n').repeat(20) : '';
       };
       // 'destroyed' passes the driver's log through to prove the held stage stays queryable; other modes keep stage logs out.
@@ -95,8 +95,8 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
     await page.goto('/index.html?crash=read');
     const probe = () => page.evaluate(() => (window as ProbeWindow).__stages);
     const crash = () => page.evaluate(() => localStorage.getItem('nt.test.crash'));
-    if (mode === 'loss-in-log' || mode === 'loss-in-reflection-log') {
-      // The loss keeps the recoverable outcome: restore, relink, no trap.
+    if (mode === 'late-loss' || mode === 'late-loss-reflection') {
+      // A late report keeps the recoverable outcome: restore, relink, no trap.
       await page.waitForFunction(() => {
         const w = window as ProbeWindow;
         return w.__stages.restores === 1 && w.__nt?.ready && w.__nt.programs_ready();
@@ -170,55 +170,5 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
     expect(state.queries).toBe(2);
     expect(state.translations).toBe(mode === 'no-translation' ? 0 : 2);
     if (mode === 'link') expect(lines.findLastIndex(line => line.includes('driver detail'))).toBeLessThan(at - 1);
-  });
-}
-
-// A dying GPU fails the link with every status 0 and every log empty while the browser still reports a
-// live context: its loss flag flips in a later task.
-for (const delay of [4, 400]) {
-  test(`shader diagnostics: a loss reported ${delay} ms after the failed link recovers`, async ({ page }) => {
-    const records: string[] = [];
-    page.on('console', message => { if (message.text().includes('waiting for a context loss report')) records.push(message.text()); });
-    await page.addInitScript((delay: number) => {
-      const state = (window as unknown as { __late: { failed: boolean; sawLive: boolean; restores: number } }).__late = { failed: false, sawLive: false, restores: 0 };
-      const proto = WebGL2RenderingContext.prototype;
-      const { linkProgram, getProgramParameter, getShaderParameter, isContextLost, getProgramInfoLog, getShaderInfoLog, getExtension } = proto;
-      let target: WebGLProgram | null = null;
-      const dying = () => state.failed && state.restores === 0;
-      proto.linkProgram = function(program) {
-        target ??= program;
-        return linkProgram.call(this, program);
-      };
-      proto.getProgramParameter = function(program, query) {
-        if (program !== target || query !== this.LINK_STATUS) return getProgramParameter.call(this, program, query);
-        if (!state.failed) {
-          state.failed = true;
-          const recovery = getExtension.call(this, 'WEBGL_lose_context')!;
-          this.canvas.addEventListener('webglcontextlost', () => setTimeout(() => recovery.restoreContext(), 100), { once: true });
-          this.canvas.addEventListener('webglcontextrestored', () => state.restores++, { once: true });
-          setTimeout(() => recovery.loseContext(), delay);
-        }
-        return false;
-      };
-      proto.getShaderParameter = function(shader, query) {
-        return dying() && query === this.COMPILE_STATUS ? false : getShaderParameter.call(this, shader, query);
-      };
-      proto.getProgramInfoLog = function(program) { return dying() ? '' : getProgramInfoLog.call(this, program); };
-      proto.getShaderInfoLog = function(shader) { return dying() ? '' : getShaderInfoLog.call(this, shader); };
-      proto.isContextLost = function() {
-        const lost = isContextLost.call(this);
-        if (state.failed && !lost) state.sawLive = true;
-        return lost;
-      };
-    }, delay);
-    await page.goto('/index.html?crash=read');
-    await page.waitForFunction(() => {
-      const w = window as ProbeWindow & { __late: { restores: number } };
-      return localStorage.getItem('nt.test.crash') !== null || w.__late.restores === 1 && w.__nt?.ready && w.__nt.programs_ready();
-    });
-    expect(await page.evaluate(() => localStorage.getItem('nt.test.crash'))).toBeNull();
-    expect(await page.evaluate(() => (window as unknown as { __late: object }).__late)).toEqual({ failed: true, sawLive: true, restores: 1 });
-    // One line when the link fails, not one per frame of the wait.
-    expect(records).toHaveLength(1);
   });
 }

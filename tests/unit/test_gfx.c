@@ -500,11 +500,30 @@ void test_gfx_destroy_while_linking_frees_the_slot(void) {
     TEST_ASSERT_FALSE(nt_gfx_program_valid(pending));
 }
 
-/* ---- Program: a loss met while finishing a link latches it, never asserts ---- */
+/* ---- A backend failure on a context that reads live waits for the browser's loss report ---- */
 
-void test_gfx_context_loss_during_link_finish_latches_the_loss(void) {
+/* Latches the failure, then runs every frame of the wait: nothing restores before the report. */
+static nt_program_t fail_link_and_wait(void) {
     nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    nt_gfx_fake_lose_context_on_program_link();
+    nt_gfx_fake_fail_program_link();
+    for (int i = 0; i <= NT_GFX_LOSS_REPORT_FRAMES; i++) {
+        nt_gfx_end_frame();
+        nt_gfx_begin_frame(0, 0);
+        TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
+        TEST_ASSERT_FALSE(g_nt_gfx.context_restored);
+    }
+    return prog;
+}
+
+void test_gfx_unreported_loss_asserts_after_the_wait(void) {
+    (void)fail_link_and_wait();
+    nt_gfx_end_frame();
+    EXPECT_ASSERT(nt_gfx_begin_frame(0, 0));
+}
+
+void test_gfx_late_loss_report_recovers(void) {
+    nt_program_t prog = fail_link_and_wait();
+    nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
@@ -4215,7 +4234,8 @@ int main(void) {
     RUN_TEST(test_gfx_make_program_asserts_invalid_shader);
     RUN_TEST(test_gfx_program_links_at_a_begin_frame);
     RUN_TEST(test_gfx_destroy_while_linking_frees_the_slot);
-    RUN_TEST(test_gfx_context_loss_during_link_finish_latches_the_loss);
+    RUN_TEST(test_gfx_unreported_loss_asserts_after_the_wait);
+    RUN_TEST(test_gfx_late_loss_report_recovers);
     RUN_TEST(test_gfx_make_program_context_lost_returns_invalid);
     RUN_TEST(test_gfx_make_program_rejects_a_stage_left_unready_by_a_loss);
     RUN_TEST(test_gfx_program_link_context_loss_releases_every_slot);

@@ -213,12 +213,16 @@ void nt_gfx_backend_destroy_shader(uint32_t backend_handle);
  * pool slot and the backend handle, and its record is empty on entry. A bool create returns false
  * only on a lost context. The frontend never passes a husk to a destroy. */
 
+/* Frames a latched loss waits for the browser's report before it counts as a failure on a live context.
+ * The field shows up to 388 ms, 64 frames at 165 Hz. Frames, not time: browser tasks run between frames. */
+#define NT_GFX_LOSS_REPORT_FRAMES 120
+
 /* Starts the link. */
 bool nt_gfx_backend_create_program(uint32_t vs_backend, uint32_t fs_backend, uint32_t slot, const char *label);
 /* poll asks the driver whether the link completed (parallel compile) instead of waiting for it.
- * UNREADY while the link runs or, on the web, while a failed one waits for a late loss report;
- * ACCEPTED once linked, with uniform locations cached and one texture unit per active sampler element (reflection order, 0..n-1, n <= NT_GFX_MAX_TEXTURE_SLOTS);
- * CONTEXT_LOST on a loss. On a live context a failed link asserts after the wait, a failed reflection asserts. */
+ * UNREADY while the link runs; ACCEPTED once linked, with uniform locations cached and one texture
+ * unit per active sampler element (reflection order, 0..n-1, n <= NT_GFX_MAX_TEXTURE_SLOTS);
+ * CONTEXT_LOST on a loss. A link or reflection that fails while the context reads live logs its record first; native asserts there. */
 nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll);
 void nt_gfx_backend_destroy_program(uint32_t backend_handle);
 

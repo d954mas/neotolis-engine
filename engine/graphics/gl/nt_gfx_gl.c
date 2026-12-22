@@ -100,13 +100,6 @@ typedef struct {
     uint32_t program_slot; /* index into s_programs; the pipeline borrows it. 0 = free slot */
 } nt_gfx_gl_pipeline_t;
 
-/* Frames a failed link waits for a late loss report: the field shows up to 388 ms, 64 frames at 165 Hz. */
-#ifdef NT_PLATFORM_WEB
-#define NT_GFX_GL_LINK_LOSS_FRAMES 120U
-#else
-#define NT_GFX_GL_LINK_LOSS_FRAMES 0U /* native has no context loss */
-#endif
-
 /* Program reflection lives here, not on the pipelines that borrow the program. */
 typedef struct {
     GLuint program;
@@ -117,7 +110,6 @@ typedef struct {
     nt_gfx_gl_sampler_unit_t sampler_units[NT_GFX_MAX_TEXTURE_SLOTS];
     uint8_t sampler_count;
     uint8_t deferred_delete;                               /* bit 0 vs, bit 1 fs: the stage handle is gone, the last holding link deletes it */
-    uint8_t loss_wait;                                     /* frames a failed link has waited for a loss report */
     uint32_t block_sizes[NT_GFX_MAX_UNIFORM_BUFFER_SLOTS]; /* GL_UNIFORM_BLOCK_DATA_SIZE per bound slot; 0 = none */
     const char *label;                                     /* debug name; static storage */
 } nt_gfx_gl_program_t;
@@ -689,6 +681,15 @@ static void assert_name_failed_on_loss(const char *call, const char *label) {
     }
     NT_ASSERT(lost && "backend could not name a GL object on a live context");
 }
+
+/* For a device check that failed while the context reads live, after its failure record. Native has no
+ * context loss: a bug. A browser reports a loss later than the dying GPU fails the check, so there
+ * the site returns the failure and nt_gfx_begin_frame asserts if no report follows. */
+#ifdef NT_PLATFORM_WEB
+#define NT_GFX_GL_ASSERT_NO_LATE_LOSS(message) ((void)0)
+#else
+#define NT_GFX_GL_ASSERT_NO_LATE_LOSS(message) NT_ASSERT(0 && message)
+#endif
 
 static void nt_gfx_gl_init_context_features(void) {
     /* Emscripten keeps a recorded error across contexts: calls that reached the
@@ -1803,22 +1804,10 @@ nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll
     GLint linked = 0;
     NT_GL(glGetProgramiv, rec->program, GL_LINK_STATUS, &linked);
     if (!linked) {
-        /* A loss fails the link before its event arrives; the caller latches it. */
-        bool lost = nt_gfx_gl_ctx_query_lost();
-        /* The browser flips its loss flag in a later task than the one where a dying GPU fails the link.
-         * One line now; the full record waits for the assert, or several failures would push it out of a crash journal. */
-        if (!lost && rec->loss_wait != NT_GFX_GL_LINK_LOSS_FRAMES) {
-            if (rec->loss_wait++ == 0) {
-                log_program_failure(rec, "link", "failed, waiting for a context loss report", "frames", NT_GFX_GL_LINK_LOSS_FRAMES);
-            }
-            return NT_GFX_RESULT_UNREADY;
-        }
-        if (!lost) {
+        if (!nt_gfx_gl_ctx_query_lost()) {
             nt_gfx_gl_log_link_failure(rec);
-            /* The diagnostic queries can surface the loss too. */
-            lost = nt_gfx_gl_ctx_query_lost();
+            NT_GFX_GL_ASSERT_NO_LATE_LOSS("program link failed on a live context");
         }
-        NT_ASSERT(lost && "program link failed on a live context");
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
     const char *phase = "blocks";
@@ -1828,12 +1817,10 @@ nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll
         reflected = nt_gfx_gl_reflect_uniforms(rec->program, rec);
     }
     if (!reflected) {
-        bool lost = nt_gfx_gl_ctx_query_lost();
-        if (!lost) {
+        if (!nt_gfx_gl_ctx_query_lost()) {
             log_program_failure(rec, phase, "no data", "gl_error", NT_GL_RET0(glGetError));
-            lost = nt_gfx_gl_ctx_query_lost();
+            NT_GFX_GL_ASSERT_NO_LATE_LOSS("program uniform reflection failed");
         }
-        NT_ASSERT(lost && "program uniform reflection failed");
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
     write_sampler_units(rec->program, rec);
@@ -2643,13 +2630,11 @@ bool nt_gfx_backend_create_render_target(const uint32_t textures[NT_GFX_RT_ATTAC
         /* The engine's formats are required framebuffer formats (GLES 3.0 "Required Framebuffer
          * Formats"; RGBA16F with EXT_color_buffer_float): on a live context incompleteness is a bug,
          * or storage an unpolled allocation failure left out. */
-        bool lost = nt_gfx_gl_ctx_query_lost();
-        if (!lost) {
+        if (!nt_gfx_gl_ctx_query_lost()) {
             NT_LOG_ERROR("framebuffer status=0x%04X gl_error=0x%04X size=%ux%u color=%u depth=%u \"%s\"", (unsigned)status, (unsigned)NT_GL_RET0(glGetError), (unsigned)width, (unsigned)height,
                          (unsigned)color, (unsigned)depth, label != NULL ? label : "");
-            lost = nt_gfx_gl_ctx_query_lost();
+            NT_GFX_GL_ASSERT_NO_LATE_LOSS("render target incomplete on a live context");
         }
-        NT_ASSERT(lost && "render target incomplete on a live context");
         NT_GL_DELETE(glDeleteFramebuffers, 1, &fbo);
         NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, restore_fbo);
         s_bound_framebuffer = restore_fbo;

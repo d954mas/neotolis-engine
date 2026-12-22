@@ -104,7 +104,7 @@ static bool get_extension(const char *name) {
 }
 
 #if NT_LOG_MIN_LEVEL <= 2
-/* Not recorded: a one-time diagnostic of a failed link, not frame work. */
+/* Not recorded: a one-time diagnostic of a failed link. */
 /* clang-format off */
 EM_JS(int, nt_gfx_gl_ctx_translated_source, (uint32_t shader, char *out, uint32_t cap), {
     var ext = GL.currentContext.GLctx.getExtension("WEBGL_debug_shaders");

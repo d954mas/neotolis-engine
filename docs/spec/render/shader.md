@@ -108,29 +108,18 @@ its texture or sampler handle is inspected.
 
 A reflection query that reports nothing fails the finish rather than caching
 half a sampler unit table: on a lost context the program stays unready and its
-owner links a new one after the restore; on a live context it traps like a
+owner links a new one after the restore; on a live context it is handled like a
 failed link. Nothing catches an exception thrown out of reflection: on the web
 the Emscripten GL layer dereferences a null result in two of its own reflection
 helpers. Reflection follows only a successful link status, so the throw needs a
 loss that lands between the two within one finish. The engine accepts that race rather than wrap
 Emscripten's helpers.
 
-A link failure is a developer error: the `nt_gfx_begin_frame` that finishes the
-link traps (`NT_ASSERT`) after logging the program log and the logs of its stages.
-Stage creation never reads its compile status, so compile errors surface there too.
-
-On the web the trap waits. A browser flips its loss flag in a later task than the
-one where a dying GPU already fails every query, so a failed link on a context
-that still reads live is either a bad shader or a loss not reported yet, and
-the statuses and logs do not tell them apart. The program stays pending for
-`NT_GFX_GL_LINK_LOSS_FRAMES` more frames; draws skip it like any linking program.
-A loss reported meanwhile takes the normal loss path, and a context still live at the end
-traps. Frames, not time: queued browser tasks run between frames, so a long
-frame or a hidden tab cannot use the wait up. Each failed program
-logs one line at the start of its wait; the full record comes right before the
-trap, so several failures cannot push it out of a crash journal. Native has no context loss and traps at once.
-
-A pending link holds
+A link failure is a developer error and traps (`NT_ASSERT`) in the
+`nt_gfx_begin_frame` that finishes the link, after logging the program log
+and the logs of its stages. On the web the logs come at once, but the trap waits for a
+[late loss report](architecture.md#frame-observation), and nothing draws meanwhile. Stage creation never reads
+its compile status, so compile errors surface there too. A pending link holds
 the GPU objects of both stages until it resolves: destroying a stage handle
 meanwhile frees the handle at once, and the last pending link that holds the
 stage deletes its GPU object when that link finishes or its program is
@@ -153,9 +142,8 @@ rule: the record names the program slot, GL name and label, the phase (`link`,
 returned: the uniform or block, `max_len`, or `gl_error` for a failed link or an
 empty query. The link record follows the driver logs, so a journal that
 keeps its tail keeps the identity. Context loss keeps its recoverable outcome:
-finishing asks for the loss again after the record, so a loss its queries
-surface returns the context-loss outcome, and only a live failure ends in the
-assertion (for a link on the web, after the wait above). A shader whose diagnostics kill the GPU process every time therefore
+a loss reported after the record recovers, and only a live failure ends in the
+assertion. A shader whose diagnostics kill the GPU process every time therefore
 loses the context again on each relink its owner makes after a restore; it never traps.
 
 Just before that line, a link failure logs

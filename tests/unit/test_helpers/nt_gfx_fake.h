@@ -67,7 +67,8 @@ const int *nt_gfx_fake_scissor_at(uint32_t index);
 void nt_gfx_fake_hold_program_links(bool hold);
 /* Keeps only the link of the program made with this label pending; NULL releases it. */
 void nt_gfx_fake_hold_program_link(const char *label);
-void nt_gfx_fake_lose_context_on_program_link(void);
+/* Fails one link while the context still reads live: a dying GPU fails calls before the browser reports the loss. */
+void nt_gfx_fake_fail_program_link(void);
 /* Loses the context at the create. A live name failure asserts in the GL backend; native tests prove it. */
 void nt_gfx_fake_lose_context_on_sampler_create(void);
 /* Viewport size the front-end passed to the last begin_pass; 0 for the default framebuffer. */
