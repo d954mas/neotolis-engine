@@ -19,7 +19,6 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       const lost = proto.isContextLost;
       const extension = proto.getExtension;
       const infoLog = proto.getShaderInfoLog;
-      const error = proto.getError;
       // A dying GPU fails the check while the context reads live; the browser reports the loss up to 388 ms later.
       function loseLater(gl: WebGL2RenderingContext) {
         const recovery = extension.call(gl, 'WEBGL_lose_context')!;
@@ -61,16 +60,14 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       };
       proto.isContextLost = function() {
         const result = mode === 'lost' && state.failed || lost.call(this);
-        if (state.failed && !result) state.checkedLive = true;
+        if (state.failed && !result) {
+          state.checkedLive = true;
+          if (mode.startsWith('late-loss') && !state.losses) loseLater(this);
+        }
         return result;
-      };
-      proto.getError = function() {
-        if (mode === 'late-loss-reflection' && state.checkedLive && !state.losses) loseLater(this);
-        return error.call(this);
       };
       proto.getProgramInfoLog = function(program) {
         if (state.failed) state.programLogs++;
-        if (program === target && mode === 'late-loss' && state.checkedLive && !state.losses) loseLater(this);
         return program === target && mode === 'link' ? ('driver detail ' + 'x'.repeat(80) + '\n').repeat(20) : '';
       };
       // 'destroyed' passes the driver's log through to prove the held stage stays queryable; other modes keep stage logs out.

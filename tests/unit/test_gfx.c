@@ -502,11 +502,11 @@ void test_gfx_destroy_while_linking_frees_the_slot(void) {
 
 /* ---- A backend failure on a context that reads live waits for the browser's loss report ---- */
 
-/* Latches the failure, then runs every frame of the wait: nothing restores before the report. */
+/* Latches the failure, then runs the wait up to its last frame: nothing restores before the report. */
 static nt_program_t fail_link_and_wait(void) {
     nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
     nt_gfx_fake_fail_program_link();
-    for (int i = 0; i <= NT_GFX_LOSS_REPORT_FRAMES; i++) {
+    for (int i = 0; i < NT_GFX_LOSS_REPORT_FRAMES; i++) {
         nt_gfx_end_frame();
         nt_gfx_begin_frame(0, 0);
         TEST_ASSERT_TRUE(g_nt_gfx.context_lost);

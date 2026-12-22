@@ -1087,7 +1087,7 @@ restore is one CONTEXT operation: it recreates the context, probes
 capabilities and ends ACCEPTED; it recreates no frontend resource. A recreate
 that fails leaves no context, logs one error and stays lost for good. A restore
 that the browser reports lost again when it finishes stays lost without an
-error log and is retried by a later begin_frame. A browser restores only a
+restore error and is retried by a later begin_frame. A browser restores only a
 loss whose event was handled, so begin_frame has taken the latch and wiped before
 it restores.
 
@@ -1100,7 +1100,7 @@ A dying GPU fails calls before the browser reports the loss: Chromium flips
 exactly like a real one. A failed link, uniform reflection or incomplete framebuffer on a
 context that reads live therefore logs its record and latches on the web.
 begin_frame restores only after it took the lost event. Until then, each frame
-the context reads live counts toward `NT_GFX_LOSS_REPORT_FRAMES`; at the limit it was a
+the context reads live counts toward `NT_GFX_LOSS_REPORT_FRAMES`; on the last one it was a
 real failure and begin_frame asserts, and the record names it. The count is in frames,
 not time: browser tasks run between frames, so a long frame or a hidden tab
 cannot use the wait up. Native has no context loss and asserts in the failed call.
@@ -1110,8 +1110,8 @@ begin_frame while lost and in the restore; a backend read asks after its own err
 creates in a straight line: once a shader create met the loss, the program,
 pipeline and vertex input built on it end `CONTEXT_LOST` instead of asserting on
 their 0 dependencies, and the draws take the lost path too. Operations issued
-before the latch are issued and do nothing. The tables stay until the next
-begin_frame takes the lost event, so the recorded stream and capture stay
+before the latch are issued and do nothing on a lost context. The tables stay until the
+begin_frame that takes the lost event, so the recorded stream and capture stay
 consistent; a frame can see `context_restored` and a new latched loss together.
 `nt_gfx_init` latches the same way when its capability probe meets a loss, so
 nothing is made from the zero caps a lost context reports.
@@ -1121,17 +1121,15 @@ pass check, and `end_pass` closes the pass (its END is a backend no-op without a
 
 A backend call that reports a failure (a create, a link, a readback, a lazy sampler recreate at
 bind or on a cache hit) means a lost context: the loss latches as above and the operation ends
-`CONTEXT_LOST`. On a live context each of these failures is a bug and asserts, on the web after the
-wait above for a link, reflection or framebuffer and otherwise in the GL backend where it happens: a GL object that cannot be named (see
-[API contracts, Render-target handles](../core/api-contracts.md#render-target-handles)), a failed link or uniform reflection, an incomplete
-framebuffer and a readback GL error. The engine's attachment formats are required framebuffer
+`CONTEXT_LOST`. On a live context each is a bug. A GL object that cannot be named (see
+[API contracts, Render-target handles](../core/api-contracts.md#render-target-handles)) and a readback GL error
+assert in the GL backend; a failed link, uniform reflection or incomplete framebuffer asserts there on native
+and after the wait above on the web. The engine's attachment formats are required framebuffer
 formats of GLES 3.0 ("Required Framebuffer Formats": `RGBA8`, `DEPTH16`, `DEPTH24`, `DEPTH32F`;
 `EXT_color_buffer_float` makes single-sample `RGBA16F` one too, and creation checks its bit), so a
 live driver must complete every target the engine builds. A
 texture whose GPU storage allocation failed (uploads are not polled) also leaves its framebuffer
 incomplete and asserts.
-A name failure asks the browser after the failed call and again after its failure record,
-whose queries can surface the loss.
 Before asserting on a live-context name failure, including the setup upload VAO,
 the backend logs the GL call (and shader stage), the pending GL error and the
 descriptor label. An incomplete framebuffer logs its status, pending GL error,

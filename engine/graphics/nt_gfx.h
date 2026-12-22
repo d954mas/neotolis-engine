@@ -1157,7 +1157,7 @@ void nt_gfx_clear(const nt_clear_desc_t *desc);
 nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc);
 /* Starts linking valid stages; nt_gfx_begin_frame finishes the link, so the program is ready no
  * earlier than the next frame. Link errors, a standalone non-sampler uniform (values arrive in
- * uniform blocks) and >NT_GFX_MAX_TEXTURE_SLOTS samplers assert there. Returns invalid while the context is lost, and for a live stage
+ * uniform blocks) and >NT_GFX_MAX_TEXTURE_SLOTS samplers assert there; on the web a link error asserts in a later begin_frame. Returns invalid while the context is lost, and for a live stage
  * whose GPU object a loss discarded -- recreate the stages and relink. Only a stale stage handle asserts.
  * label is an optional debug name; static storage. */
 nt_program_t nt_gfx_make_program(nt_shader_t vs, nt_shader_t fs, const char *label);
@@ -1182,7 +1182,8 @@ nt_texture_t nt_gfx_make_texture(const nt_texture_desc_t *desc);
 nt_sampler_t nt_gfx_make_sampler(const nt_sampler_desc_t *desc);
 /* Caller owns the result; destroy it with nt_gfx_destroy_render_target. The target borrows its
  * textures; INVALID means context loss. Caller errors, RGBA16F color without
- * gpu_caps.has_float_render_target and an incomplete framebuffer on a live context assert. */
+ * gpu_caps.has_float_render_target and an incomplete framebuffer on a live context assert; on the
+ * web the framebuffer returns INVALID and asserts in a later begin_frame. */
 nt_render_target_t nt_gfx_make_render_target(const nt_render_target_desc_t *desc);
 
 /* ---- Resource destruction ----
