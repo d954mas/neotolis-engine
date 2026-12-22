@@ -50,8 +50,8 @@ void nt_ui_fill_emit(nt_ui_context_t *ctx, uint8_t layer, nt_atlas_region_ref_t 
 
     const float r = nt_ui_clampf(ratio, 0.0F, 1.0F);
 
-    /* No-art terminal: skip the whole emit when there is no region. */
-    if (nt_atlas_ref_resolve(fill_ref).atlas.id == 0U) {
+    /* No-art terminal: skip the whole emit for an unset ref. */
+    if (fill_ref.atlas.id == 0U) {
         return;
     }
 

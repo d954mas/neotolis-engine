@@ -94,6 +94,16 @@ static uint32_t build_fixture_atlas_blob(uint8_t *atlas_blob, uint32_t cap, floa
     return atlas_blob_size;
 }
 
+/* A replacement as a rebuilt atlas ships it: R1 moves to index 0, with another authored origin. */
+static uint32_t build_replacement_atlas_blob(uint8_t *atlas_blob, uint32_t cap) {
+    const uint32_t size = build_fixture_atlas_blob(atlas_blob, cap, 0.5F, 0.5F, 0.6F, 0.2F);
+    NtAtlasRegion *regions = (NtAtlasRegion *)(atlas_blob + sizeof(NtAtlasHeader) + sizeof(uint64_t));
+    const NtAtlasRegion r0 = regions[0];
+    regions[0] = regions[1];
+    regions[1] = r0;
+    return size;
+}
+
 static uint8_t *build_pack_blob_for_atlas(uint64_t atlas_rid, const uint8_t *atlas_blob, uint32_t atlas_blob_size, uint32_t *out_size) {
     const nt_test_page_t page = {.id = k_mock_page_ids[0], .w = 1, .h = 1};
     uint8_t *pack_blob = nt_test_build_atlas_pack(atlas_rid, atlas_blob, atlas_blob_size, &page, 1, out_size);
@@ -177,40 +187,38 @@ void test_sprite_add_defaults(void) {
     nt_entity_t e = nt_entity_create();
     nt_sprite_comp_add(e);
 
-    TEST_ASSERT_EQUAL_UINT32(0, nt_sprite_comp_atlas(e)->id);
-    TEST_ASSERT_EQUAL_UINT64(0ULL, *nt_sprite_comp_region_hash(e));
-    TEST_ASSERT_EQUAL_UINT16(0, *nt_sprite_comp_region_index(e));
+    TEST_ASSERT_EQUAL_UINT32(0, nt_sprite_comp_ref(e)->atlas.id);
+    TEST_ASSERT_EQUAL_UINT64(0ULL, nt_sprite_comp_ref(e)->name_hash);
     TEST_ASSERT_FALSE(nt_sprite_comp_is_resolved(e));
     TEST_ASSERT_EQUAL_UINT8(0, *nt_sprite_comp_flags(e));
 }
 
-/* ---- Test 3: bind-by-hash stores desired sprite before atlas is ready ---- */
+/* ---- Test 3: set_region stores the ref before the atlas is ready ---- */
 
-void test_sprite_bind_by_hash_is_deferred(void) {
+void test_sprite_set_region_waits_for_the_atlas(void) {
     setup_atlas_fixture(false);
 
     nt_entity_t e = nt_entity_create();
     nt_sprite_comp_add(e);
-    nt_sprite_comp_bind_by_hash(e, s_atlas_res, FIXTURE_R1_HASH);
+    nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH));
 
-    TEST_ASSERT_EQUAL_UINT32(s_atlas_res.id, nt_sprite_comp_atlas(e)->id);
-    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, *nt_sprite_comp_region_hash(e));
+    TEST_ASSERT_EQUAL_UINT32(s_atlas_res.id, nt_sprite_comp_ref(e)->atlas.id);
+    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, nt_sprite_comp_ref(e)->name_hash);
     TEST_ASSERT_FALSE(nt_sprite_comp_is_resolved(e));
-    TEST_ASSERT_EQUAL_UINT16(0, *nt_sprite_comp_region_index(e));
 
     const float *origin = nt_sprite_comp_origin(e);
     TEST_ASSERT_TRUE(origin[0] == 0.0F); /* NOLINT */
     TEST_ASSERT_TRUE(origin[1] == 0.0F); /* NOLINT */
 }
 
-/* ---- Test 4: sync resolves cached index and authored origin ---- */
+/* ---- Test 4: sync resolves the region and its authored origin ---- */
 
 void test_sprite_sync_resolves_ready_atlas(void) {
     setup_atlas_fixture(false);
 
     nt_entity_t e = nt_entity_create();
     nt_sprite_comp_add(e);
-    nt_sprite_comp_bind_by_hash(e, s_atlas_res, FIXTURE_R1_HASH);
+    nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH));
 
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(s_atlas_res));
@@ -218,7 +226,6 @@ void test_sprite_sync_resolves_ready_atlas(void) {
     nt_sprite_comp_sync_resources();
 
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
-    TEST_ASSERT_EQUAL_UINT16(1, *nt_sprite_comp_region_index(e));
     TEST_ASSERT_BITS(NT_SPRITE_FLAG_RESOLVED, NT_SPRITE_FLAG_RESOLVED, *nt_sprite_comp_flags(e));
 
     const float *origin = nt_sprite_comp_origin(e);
@@ -226,22 +233,25 @@ void test_sprite_sync_resolves_ready_atlas(void) {
     TEST_ASSERT_TRUE(origin[1] == 0.75F); /* NOLINT */
 }
 
-/* ---- Test 5: set_region is strict fast path for a ready atlas ---- */
+/* ---- Test 5: set_region resolves at once in a ready atlas, and again on a rebind ---- */
 
 void test_sprite_set_region_resolves_immediately(void) {
     setup_atlas_fixture(true);
 
     nt_entity_t e = nt_entity_create();
     nt_sprite_comp_add(e);
-    nt_sprite_comp_set_region(e, s_atlas_res, 0);
+    nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R0_HASH));
 
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
-    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R0_HASH, *nt_sprite_comp_region_hash(e));
-    TEST_ASSERT_EQUAL_UINT16(0, *nt_sprite_comp_region_index(e));
+    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R0_HASH, nt_sprite_comp_ref(e)->name_hash);
 
     const float *origin = nt_sprite_comp_origin(e);
     TEST_ASSERT_TRUE(origin[0] == 0.5F); /* NOLINT */
     TEST_ASSERT_TRUE(origin[1] == 0.5F); /* NOLINT */
+
+    nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH));
+    nt_sprite_comp_sync_resources();
+    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, nt_sprite_comp_view().resolved[0].region->name_hash);
 }
 
 /* ---- Test 6: explicit origin override survives deferred resolve ---- */
@@ -251,7 +261,7 @@ void test_sprite_override_survives_sync(void) {
 
     nt_entity_t e = nt_entity_create();
     nt_sprite_comp_add(e);
-    nt_sprite_comp_bind_by_hash(e, s_atlas_res, FIXTURE_R1_HASH);
+    nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH));
     nt_sprite_comp_set_origin(e, 0.1F, 0.2F);
 
     nt_resource_step();
@@ -272,7 +282,7 @@ void test_sprite_reset_origin_restores_authored_origin(void) {
 
     nt_entity_t e = nt_entity_create();
     nt_sprite_comp_add(e);
-    nt_sprite_comp_bind_by_hash(e, s_atlas_res, FIXTURE_R1_HASH);
+    nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH));
     nt_sprite_comp_sync_resources();
     nt_sprite_comp_set_origin(e, 0.9F, 0.1F);
     nt_sprite_comp_reset_origin(e);
@@ -308,8 +318,8 @@ void test_sprite_swap_and_pop_preserves_state(void) {
     nt_sprite_comp_add(e1);
     nt_sprite_comp_add(e2);
 
-    nt_sprite_comp_bind_by_hash(e1, s_atlas_res, FIXTURE_R0_HASH);
-    nt_sprite_comp_bind_by_hash(e2, s_atlas_res, FIXTURE_R1_HASH);
+    nt_sprite_comp_set_region(e1, nt_atlas_ref(s_atlas_res, FIXTURE_R0_HASH));
+    nt_sprite_comp_set_region(e2, nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH));
     nt_sprite_comp_set_origin(e2, 0.1F, 0.9F);
     nt_sprite_comp_sync_resources();
 
@@ -318,8 +328,7 @@ void test_sprite_swap_and_pop_preserves_state(void) {
     TEST_ASSERT_FALSE(nt_sprite_comp_has(e1));
     TEST_ASSERT_TRUE(nt_sprite_comp_has(e2));
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e2));
-    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, *nt_sprite_comp_region_hash(e2));
-    TEST_ASSERT_EQUAL_UINT16(1, *nt_sprite_comp_region_index(e2));
+    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, nt_sprite_comp_ref(e2)->name_hash);
     TEST_ASSERT_BITS(NT_SPRITE_FLAG_ORIGIN_OV | NT_SPRITE_FLAG_RESOLVED, NT_SPRITE_FLAG_ORIGIN_OV | NT_SPRITE_FLAG_RESOLVED, *nt_sprite_comp_flags(e2));
 
     const float *origin = nt_sprite_comp_origin(e2);
@@ -334,7 +343,7 @@ void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
 
     nt_entity_t e = nt_entity_create();
     nt_sprite_comp_add(e);
-    nt_sprite_comp_bind_by_hash(e, s_atlas_res, FIXTURE_R1_HASH);
+    nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH));
     nt_sprite_comp_sync_resources();
 
     const float *origin_before = nt_sprite_comp_origin(e);
@@ -343,7 +352,7 @@ void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
     const uint32_t object_before = nt_resource_get(s_atlas_res);
 
     uint8_t atlas_blob[1024];
-    uint32_t atlas_blob_size = build_fixture_atlas_blob(atlas_blob, sizeof(atlas_blob), 0.5F, 0.5F, 0.6F, 0.2F);
+    uint32_t atlas_blob_size = build_replacement_atlas_blob(atlas_blob, sizeof(atlas_blob));
     uint32_t pack_size = 0;
     uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size, &pack_size);
 
@@ -358,9 +367,10 @@ void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
     /* The cached view points into the new object, not the superseded one. */
     nt_atlas_region_view_t expected;
-    nt_atlas_region_view(object_after, *nt_sprite_comp_region_index(e), &expected);
+    nt_atlas_region_view((nt_atlas_sprite_t){object_after, 0}, &expected);
     const nt_sprite_comp_view_t v = nt_sprite_comp_view();
     TEST_ASSERT_EQUAL_PTR(expected.region, v.resolved[0].region);
+    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, v.resolved[0].region->name_hash);
     TEST_ASSERT_EQUAL_PTR(expected.positions, v.resolved[0].positions);
 
     const float *origin_after = nt_sprite_comp_origin(e);
@@ -375,13 +385,13 @@ void test_sprite_sync_preserves_override_on_atlas_republish(void) {
 
     nt_entity_t e = nt_entity_create();
     nt_sprite_comp_add(e);
-    nt_sprite_comp_bind_by_hash(e, s_atlas_res, FIXTURE_R1_HASH);
+    nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH));
     nt_sprite_comp_sync_resources();
     nt_sprite_comp_set_origin(e, 0.1F, 0.9F);
     const uint32_t object_before = nt_resource_get(s_atlas_res);
 
     uint8_t atlas_blob[1024];
-    uint32_t atlas_blob_size = build_fixture_atlas_blob(atlas_blob, sizeof(atlas_blob), 0.5F, 0.5F, 0.6F, 0.2F);
+    uint32_t atlas_blob_size = build_replacement_atlas_blob(atlas_blob, sizeof(atlas_blob));
     uint32_t pack_size = 0;
     uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size, &pack_size);
 
@@ -444,7 +454,7 @@ void test_sprite_sync_unresolves_when_replacement_drops_the_region(void) {
 
     nt_entity_t e = nt_entity_create();
     nt_sprite_comp_add(e);
-    nt_sprite_comp_bind_by_hash(e, s_atlas_res, FIXTURE_R1_HASH);
+    nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH));
     nt_sprite_comp_sync_resources();
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
 
@@ -460,7 +470,7 @@ void test_sprite_sync_unresolves_when_replacement_drops_the_region(void) {
     nt_sprite_comp_sync_resources();
 
     TEST_ASSERT_FALSE(nt_sprite_comp_is_resolved(e));
-    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, *nt_sprite_comp_region_hash(e)); /* the name stays for the next atlas */
+    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, nt_sprite_comp_ref(e)->name_hash); /* the name stays for the next atlas */
 
     /* Unmounting the replacement brings the old name back. */
     nt_resource_unmount((nt_hash32_t){.value = 0xBEEF});
@@ -500,31 +510,27 @@ void test_sprite_view_matches_per_entity_reads(void) {
     nt_entity_t e1 = nt_entity_create();
     nt_sprite_comp_add(e0);
     nt_sprite_comp_add(e1);
-    nt_sprite_comp_bind_by_hash(e0, s_atlas_res, FIXTURE_R0_HASH);
-    nt_sprite_comp_bind_by_hash(e1, s_atlas_res, FIXTURE_R1_HASH);
+    nt_sprite_comp_set_region(e0, nt_atlas_ref(s_atlas_res, FIXTURE_R0_HASH));
+    nt_sprite_comp_set_region(e1, nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH));
     nt_sprite_comp_set_flip(e1, true, false);
     nt_sprite_comp_sync_resources();
 
     nt_sprite_comp_view_t v = nt_sprite_comp_view();
     TEST_ASSERT_EQUAL_UINT16(2, v.count);
     TEST_ASSERT_NOT_NULL(v.entity_indices);
-    TEST_ASSERT_NOT_NULL(v.atlas);
-    TEST_ASSERT_NOT_NULL(v.region_hash);
-    TEST_ASSERT_NOT_NULL(v.region_index);
+    TEST_ASSERT_NOT_NULL(v.resolved);
     TEST_ASSERT_NOT_NULL(v.origin);
     TEST_ASSERT_NOT_NULL(v.flags);
 
     /* Check that each per-entity accessor matches the corresponding view slot,
      * and that entity_indices[i] correctly identifies the owning entity. */
     for (uint16_t i = 0; i < v.count; i++) {
-        bool found_e0 = (v.region_hash[i] == FIXTURE_R0_HASH);
-        bool found_e1 = (v.region_hash[i] == FIXTURE_R1_HASH);
+        bool found_e0 = (v.resolved[i].region->name_hash == FIXTURE_R0_HASH);
+        bool found_e1 = (v.resolved[i].region->name_hash == FIXTURE_R1_HASH);
         TEST_ASSERT_TRUE(found_e0 || found_e1);
 
         nt_entity_t e = found_e0 ? e0 : e1;
         TEST_ASSERT_EQUAL_UINT16(nt_entity_index(e), v.entity_indices[i]);
-        TEST_ASSERT_EQUAL_UINT32(nt_sprite_comp_atlas(e)->id, v.atlas[i].id);
-        TEST_ASSERT_EQUAL_UINT16(*nt_sprite_comp_region_index(e), v.region_index[i]);
         TEST_ASSERT_EQUAL_UINT8(*nt_sprite_comp_flags(e), v.flags[i]);
 
         const float *o = nt_sprite_comp_origin(e);
@@ -636,7 +642,7 @@ void test_sprite_view_without_sync_after_unmount_asserts(void) {
     setup_atlas_fixture(true);
     nt_entity_t e = nt_entity_create();
     nt_sprite_comp_add(e);
-    nt_sprite_comp_bind_by_hash(e, s_atlas_res, FIXTURE_R0_HASH);
+    nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R0_HASH));
     nt_sprite_comp_sync_resources();
     nt_resource_unmount((nt_hash32_t){.value = 0xDEAD});
     NT_TEST_EXPECT_ASSERT((void)nt_sprite_comp_view());
@@ -644,32 +650,14 @@ void test_sprite_view_without_sync_after_unmount_asserts(void) {
     TEST_ASSERT_FALSE(nt_sprite_comp_is_resolved(e));
 }
 
-void test_sprite_bind_by_hash_to_a_non_atlas_asserts(void) {
+void test_sprite_set_region_to_a_non_atlas_asserts(void) {
     setup_atlas_fixture(true);
     nt_entity_t e = nt_entity_create();
     nt_sprite_comp_add(e);
     const nt_resource_t texture = nt_resource_request(nt_hash64_str("not_an_atlas"), NT_ASSET_TEXTURE);
-    NT_TEST_EXPECT_ASSERT(nt_sprite_comp_bind_by_hash(e, texture, FIXTURE_R0_HASH));
+    NT_TEST_EXPECT_ASSERT(nt_sprite_comp_set_region(e, nt_atlas_ref(texture, FIXTURE_R0_HASH)));
 }
 #endif
-
-/* A bind only unresolves its own row: views stay readable until the next sync resolves it. */
-void test_sprite_view_after_bind_without_sync_is_valid(void) {
-    setup_atlas_fixture(true);
-    nt_entity_t a = nt_entity_create();
-    nt_sprite_comp_add(a);
-    nt_sprite_comp_bind_by_hash(a, s_atlas_res, FIXTURE_R0_HASH);
-    nt_sprite_comp_sync_resources();
-    nt_entity_t b = nt_entity_create();
-    nt_sprite_comp_add(b);
-    nt_sprite_comp_bind_by_hash(b, s_atlas_res, FIXTURE_R1_HASH);
-    const nt_sprite_comp_view_t v = nt_sprite_comp_view();
-    TEST_ASSERT_EQUAL_UINT16(2, v.count);
-    TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(a));
-    TEST_ASSERT_FALSE(nt_sprite_comp_is_resolved(b));
-    nt_sprite_comp_sync_resources();
-    TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(b));
-}
 
 /* ---- Main ---- */
 
@@ -677,7 +665,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_sprite_add_returns_true);
     RUN_TEST(test_sprite_add_defaults);
-    RUN_TEST(test_sprite_bind_by_hash_is_deferred);
+    RUN_TEST(test_sprite_set_region_waits_for_the_atlas);
     RUN_TEST(test_sprite_sync_resolves_ready_atlas);
     RUN_TEST(test_sprite_set_region_resolves_immediately);
     RUN_TEST(test_sprite_override_survives_sync);
@@ -696,11 +684,10 @@ int main(void) {
     RUN_TEST(test_sprite_comp_slice9_scale_default_one);
     RUN_TEST(test_sprite_comp_slice9_scale_setter_roundtrip);
     RUN_TEST(test_sprite_comp_slice9_scale_remove_resets);
-    RUN_TEST(test_sprite_view_after_bind_without_sync_is_valid);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_sprite_comp_slice9_scale_setter_asserts_negative);
     RUN_TEST(test_sprite_view_without_sync_after_unmount_asserts);
-    RUN_TEST(test_sprite_bind_by_hash_to_a_non_atlas_asserts);
+    RUN_TEST(test_sprite_set_region_to_a_non_atlas_asserts);
 #endif
     return UNITY_END();
 }

@@ -710,12 +710,22 @@ static void test_inline_images_not_in_image_command_count(void) {
 static void test_inline_image_resolves_by_name(void) {
     /* Independent of the widget: prove the resolve helper the widget uses lands on index 0. */
     const nt_atlas_sprite_t img = nt_atlas_ref_resolve(nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH));
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(minimal_ui_atlas_object(&s_fx.atlas).id, img.atlas.id, "resolved in the published object");
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(s_fx.atlas.white_region_idx, img.region, "by-name resolve lands on the white region index");
 
     /* And the widget emits using that resolved region (region index recorded by the solver). */
     const nt_material_t mat = s_fx.sprite_material;
     frame_text_image_text(mat, NT_RICH_VALIGN_MIDDLE, 0xFFFFFFFFU);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(s_fx.atlas.white_region_idx, nt_ui_rich_test_image_region(s_fx.ctx), "widget emits the by-name-resolved region");
+
+    /* A replacement atlas moves the region: the next frame follows it. */
+    ui_walker_fixture_end_frame(&s_fx); /* page textures are not created inside a pass */
+    minimal_ui_atlas_t replacement = minimal_ui_atlas_replace(&s_fx.atlas);
+    ui_walker_fixture_next_frame(&s_fx);
+    frame_text_image_text(mat, NT_RICH_VALIGN_MIDDLE, 0xFFFFFFFFU);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(replacement.white_region_idx, nt_ui_rich_test_image_region(s_fx.ctx), "widget follows the replacement");
+    ui_walker_fixture_end_frame(&s_fx);
+    minimal_ui_atlas_destroy(&replacement);
 }
 
 /* (8) the image sits at the solver's valign-correct y: a TOP-valign image's solved y equals

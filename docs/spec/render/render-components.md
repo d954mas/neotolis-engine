@@ -2,7 +2,7 @@
 
 Separate components per renderable kind, not one universal component: drawable
 (tag/visible/color), mesh and material handle components, the SoA sprite
-component (atlas + region_hash identity, cached resolve, origin override, flip,
+component (region reference identity, cached resolve, origin override, flip,
 explicit resource sync), and the planned text and shadow components.
 
 Related: [Items, Sorting, Batching](items-sorting-batching.md), [Material System](material.md), [Resource System](../assets/resource.md)
@@ -62,21 +62,19 @@ programs, not materials, so a component never needs re-binding.
 
 The sprite component is a SoA module — there is no monolithic `SpriteComponent`
 struct. Each sprite-bearing entity contributes one row across parallel dense
-arrays (atlas handle, region hash, cached atlas object and resolved region data,
-effective origin, flag bits). The module owns those arrays directly and
+arrays (region reference, cached resolved region, effective origin, flag bits). The module owns those arrays directly and
 exposes them via per-entity accessors and a bulk view (see header
 `engine/sprite_comp/nt_sprite_comp.h` for the full API).
 
 ### Identity
 
-Sprite identity is the pair `(nt_resource_t atlas, uint64_t region_hash)`.
-That pair survives atlas replacement, context restore and region renumbering.
+Sprite identity is a region reference, `nt_atlas_region_ref_t {name_hash, atlas}`.
+It survives atlas replacement, context restore and region renumbering.
 
 The runtime additionally caches:
 
-- **Atlas object** — the `nt_atlas_t` the region was resolved in; a different
-  published object means the atlas was replaced or rebuilt.
-- **Resolved region index** — `uint16_t` index into that object's region table.
+- **Atlas object and region index** — the `nt_atlas_sprite_t` the reference
+  resolved to; a different published object means the atlas was replaced or rebuilt.
 - **Resolved region data** — geometry pointers and the page texture, borrowed
   from the atlas object; the batch-key helper reads the page directly.
 - **Effective origin** — `float[2]`, either authored from the region or
@@ -87,24 +85,17 @@ These are implementation details. Game code reads them through the public
 accessors; layout (SoA, packed flags, sentinel choices) is not part of the
 contract.
 
-### Binding modes
+### Binding
 
-Two ways to bind a sprite to a region, picked by what the game knows:
+`nt_sprite_comp_set_region(entity, ref)` is the only way to bind, for a first
+region and for every animation frame. It resolves the name at once when the atlas
+is published (one hash probe); otherwise the sprite stays unresolved until the first
+`nt_sprite_comp_sync_resources()` after the atlas publishes.
 
-- **By hash (slow path, async-friendly).** Game knows `region_hash` only.
-  The atlas may not be ready yet. Sync resolves the hash to a region index
-  on the next `nt_sprite_comp_sync_resources()` once the atlas is published.
-  Cost: one hash-table lookup per sprite per resolve.
-- **By index (requires a published atlas).** Game already knows the numeric
-  region index of the current atlas object — typically because it cycled an
-  animation frame. `set_region` resolves at once and keeps the region's name.
-
-Either way the binding's identity is the atlas resource and the region name. A
-replacement or restored atlas is a new object with its own indices: sync finds
-the name again in it, and a name the new object lacks leaves the sprite
-unresolved, keeping its name so a later object can resolve it. A region index
-read back from a sprite is valid for the current object only; animation logic
-that cycles indices rereads them after each resource change.
+A replacement or restored atlas is a new object with its own region indices: sync
+finds the name again in it. A name the new object lacks leaves the sprite unresolved,
+keeping its reference so a later object can resolve it. Game state holds region
+names, never region indices.
 
 ### Origin override and flip
 

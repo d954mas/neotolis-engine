@@ -75,8 +75,7 @@ static void inject_frozen_cmds(int32_t count) { ui_walker_fixture_inject_cmds(&s
 /* ---- Route A: CUSTOM handler binds the radial material + emits ---- */
 
 typedef struct {
-    nt_atlas_t atlas;
-    uint32_t region_index;
+    nt_atlas_sprite_t sprite;
     nt_material_t radial_mat;
     int calls;
 } route_a_ctx_t;
@@ -92,14 +91,14 @@ static void route_a_handler(const nt_ui_custom_frame_t *frame, void *userdata) {
 
     const float positions[4][2] = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}};
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_geometry(rc->atlas, rc->region_index, positions, 4, idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, k_radial_attrs, (uint8_t)sizeof k_radial_attrs);
+    nt_sprite_renderer_emit_geometry(rc->sprite, positions, 4, idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, k_radial_attrs, (uint8_t)sizeof k_radial_attrs);
 }
 
 /* Route A proves the renderer hook end-to-end through the walker: a radial
  * CUSTOM element binds the radial material and produces one extended-stride emit
  * with the per-vertex a_radial block baked in. */
 static void test_route_a_custom_binds_radial_material(void) {
-    route_a_ctx_t rc = {.atlas = minimal_ui_atlas_object(&s_fx.atlas), .region_index = s_fx.atlas.white_region_idx, .radial_mat = make_radial_material(), .calls = 0};
+    route_a_ctx_t rc = {.sprite = {minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx}, .radial_mat = make_radial_material(), .calls = 0};
     ui_walker_fixture_next_frame(&s_fx);
     nt_ui_set_custom_handler(s_fx.ctx, route_a_handler, &rc);
 
@@ -130,7 +129,7 @@ static void test_route_a_custom_binds_radial_material(void) {
 /* N adjacent CUSTOM radials on one material and page record nothing between their emits, so
  * each emit continues the previous draw: one draw for all N. */
 static void test_route_a_custom_shared_material_merges(void) {
-    route_a_ctx_t rc = {.atlas = minimal_ui_atlas_object(&s_fx.atlas), .region_index = s_fx.atlas.white_region_idx, .radial_mat = make_radial_material(), .calls = 0};
+    route_a_ctx_t rc = {.sprite = {minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx}, .radial_mat = make_radial_material(), .calls = 0};
     ui_walker_fixture_next_frame(&s_fx);
     nt_ui_set_custom_handler(s_fx.ctx, route_a_handler, &rc);
 
@@ -172,8 +171,7 @@ static void make_image(int idx, float x, nt_atlas_t atlas, uint32_t region_index
     c->renderData.image.backgroundColor = (Clay_Color){0}; /* untinted */
     const bool custom = (material.id != 0);
     s_img_payloads[idx] = (nt_ui_image_payload_t){
-        .atlas = atlas,
-        .region_index = region_index,
+        .sprite = {atlas, region_index},
         .slice9_scale = 1.0F,
         .material = material,
         .custom = NULL,
@@ -392,8 +390,7 @@ static void test_image_custom_injects_aspect(void) {
     CLAY({.id = CLAY_ID("custom_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}};
         const nt_ui_image_custom_t img = {
-            .atlas = minimal_ui_atlas_object(&s_fx.atlas),
-            .region_index = s_fx.atlas.white_region_idx,
+            .sprite = {minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx},
             .material = mat,
             .custom_attrs = block,
             .custom_bytes = (uint8_t)sizeof block,
@@ -452,8 +449,7 @@ static void test_image_custom_name_bound_reorder_safe(void) {
     CLAY({.id = CLAY_ID("perm_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}};
         const nt_ui_image_custom_t img = {
-            .atlas = minimal_ui_atlas_object(&s_fx.atlas),
-            .region_index = s_fx.atlas.white_region_idx,
+            .sprite = {minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx},
             .material = mat,
             .custom_attrs = block,
             .custom_bytes = (uint8_t)sizeof block,

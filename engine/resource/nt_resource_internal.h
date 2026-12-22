@@ -16,12 +16,10 @@
 typedef enum {
     NT_ASSET_STATE_REGISTERED = 0, /* meta exists, data not loaded */
     NT_ASSET_STATE_FAILED,         /* error, permanent, no retry */
-    NT_ASSET_STATE_LOADING,        /* being activated (GPU upload etc.) */
     NT_ASSET_STATE_READY,          /* runtime handle valid, usable */
 } nt_asset_state_t;
 
-_Static_assert(NT_ASSET_STATE_READY > NT_ASSET_STATE_LOADING && NT_ASSET_STATE_LOADING > NT_ASSET_STATE_FAILED && NT_ASSET_STATE_FAILED > NT_ASSET_STATE_REGISTERED,
-               "nt_asset_state_t ordering is load-bearing — resolve uses numeric comparison");
+_Static_assert(NT_ASSET_STATE_READY > NT_ASSET_STATE_FAILED && NT_ASSET_STATE_FAILED > NT_ASSET_STATE_REGISTERED, "nt_asset_state_t ordering is load-bearing — resolve uses numeric comparison");
 
 /* ---- Pack type ---- */
 

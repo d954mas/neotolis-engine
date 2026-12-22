@@ -86,8 +86,7 @@ static void test_defaults_ride_every_base_emit_in_one_batch(void) {
         nt_ui_image(s_fx.ctx, NULL, plain_ref, &plain, &box);
         nt_ui_image(s_fx.ctx, NULL, slice_ref, &sliced, &box);
         const nt_ui_image_custom_t img = {
-            .atlas = minimal_ui_atlas_object(&s_fx.atlas),
-            .region_index = s_fx.atlas.white_region_idx,
+            .sprite = {minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx},
             .material = mat,
             .custom_attrs = k_widget_block,
             .custom_bytes = (uint8_t)sizeof k_widget_block,

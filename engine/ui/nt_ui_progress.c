@@ -67,11 +67,8 @@ void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     track_decl.id = (Clay_ElementId){.id = id};
     track_decl.layout.sizing = (Clay_Sizing){CLAY_SIZING_FIXED(style->track_w), CLAY_SIZING_FIXED(style->track_h)};
     track_decl.userData = (void *)progress_make_data(user, draw_layer, widget_opacity);
-    const nt_atlas_sprite_t track = nt_atlas_ref_resolve(style->track);
-    if (track.atlas.id != 0U) {
-        nt_ui_image_payload_t *tp = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *tp = (nt_ui_image_payload_t){.atlas = track.atlas, .region_index = track.region, .slice9_scale = 1.0F};
-        track_decl.image = (Clay_ImageElementConfig){.imageData = tp};
+    track_decl.image.imageData = nt_ui_internal_image_payload(style->track, 1.0F);
+    if (track_decl.image.imageData != NULL) {
         track_decl.backgroundColor = nt_ui_unpack_tint(style->track_tint);
     }
     nt_ui_clay_priv_open_element();

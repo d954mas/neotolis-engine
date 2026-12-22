@@ -96,11 +96,10 @@ typedef struct {
 } nt_ui_image_custom_block_t;
 
 /* Pointed to by Clay_ImageElementConfig.imageData; must outlive the matching nt_ui_walk.
- * cornerRadius must be 0 (pre-bake into atlas). atlas must stay live until the walk: no unmount
+ * cornerRadius must be 0 (pre-bake into atlas). The atlas object must stay live until the walk: no unmount
  * or restore_gpu between the widget call and the walk (a step only supersedes objects, it destroys none). */
 typedef struct {
-    nt_atlas_t atlas;
-    uint32_t region_index;
+    nt_atlas_sprite_t sprite;
     uint16_t slice9_override[4]; /* {0,0,0,0} + no flag = use atlas default */
     float origin_x;
     float origin_y;

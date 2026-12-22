@@ -51,23 +51,15 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
         NT_ASSERT(decl->userData == NULL && "nt_ui_image: decl->userData must be NULL (data param controls)");
     }
 
-    /* Unresolved (no atlas published or bad name) -> skip emit. */
-    const nt_atlas_sprite_t img = nt_atlas_ref_resolve(region);
-    if (img.atlas.id == 0) {
-        return;
+    /* Unresolved (no atlas published or bad name): the element keeps its box and draws nothing. */
+    nt_ui_image_payload_t *p = nt_ui_internal_image_payload(region, style->slice9_scale);
+    if (p != NULL) {
+        p->origin_x = style->origin_x;
+        p->origin_y = style->origin_y;
+        p->flip_bits = style->flip_bits;
+        p->flags = style->flags;
+        memcpy(p->slice9_override, style->slice9_lrtb, sizeof(p->slice9_override));
     }
-
-    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){
-        .atlas = img.atlas,
-        .region_index = img.region,
-        .origin_x = style->origin_x,
-        .origin_y = style->origin_y,
-        .slice9_scale = style->slice9_scale,
-        .flip_bits = style->flip_bits,
-        .flags = style->flags,
-    };
-    memcpy(p->slice9_override, style->slice9_lrtb, sizeof(p->slice9_override));
 
     /* Transparency lives in opacity, not tint alpha. */
     const Clay_Color tint = nt_ui_unpack_tint(style->color_packed);
@@ -80,7 +72,7 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
         final = (Clay_ElementDeclaration){.layout = {.sizing = {.width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_GROW(0)}}};
     }
     final.image = (Clay_ImageElementConfig){.imageData = p};
-    final.backgroundColor = tint;
+    final.backgroundColor = p != NULL ? tint : (Clay_Color){0};
     final.userData = (void *)data;
 
     CLAY(final) { nt_ui_widget_register(ctx, nt_ui_internal_current_open_element_id(), &NT_UI_IMAGE_DEF, NULL, true); }
@@ -91,7 +83,6 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     NT_ASSERT(ctx != NULL && "nt_ui_image_custom: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_image_custom: must be called between nt_ui_begin and nt_ui_end on the active ctx");
     NT_ASSERT(img != NULL && "nt_ui_image_custom: img must be non-NULL");
-    NT_ASSERT((img->geom_mode != NT_UI_IMAGE_GEOM_REGION || img->atlas.id != 0) && "nt_ui_image_custom: REGION mode needs a live atlas object");
     NT_ASSERT(img->material.id != 0 && "nt_ui_image_custom: material must be valid (custom-attr path)");
     NT_ASSERT(img->custom_bytes > 0 && img->custom_bytes <= NT_SPRITE_CUSTOM_STRIDE_MAX && "nt_ui_image_custom: custom_bytes in (0, NT_SPRITE_CUSTOM_STRIDE_MAX]");
     NT_ASSERT(img->custom_attrs != NULL && "nt_ui_image_custom: custom_attrs must be non-NULL when custom_bytes > 0");
@@ -117,8 +108,7 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
 
     nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
     *p = (nt_ui_image_payload_t){
-        .atlas = img->atlas,
-        .region_index = img->region_index,
+        .sprite = img->sprite,
         .origin_x = img->origin_x,
         .origin_y = img->origin_y,
         .slice9_scale = img->slice9_scale,
@@ -138,8 +128,11 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     } else {
         final = (Clay_ElementDeclaration){.layout = {.sizing = {.width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_GROW(0)}}};
     }
-    final.image = (Clay_ImageElementConfig){.imageData = p};
-    final.backgroundColor = tint;
+    /* REGION mode without a region keeps its box and draws nothing, as nt_ui_image. */
+    if (img->geom_mode != NT_UI_IMAGE_GEOM_REGION || img->sprite.atlas.id != 0) {
+        final.image = (Clay_ImageElementConfig){.imageData = p};
+        final.backgroundColor = tint;
+    }
     final.userData = (void *)data;
 
     CLAY(final) { nt_ui_widget_register(ctx, nt_ui_internal_current_open_element_id(), &NT_UI_IMAGE_DEF, NULL, true); }

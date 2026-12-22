@@ -1,5 +1,6 @@
 #include "test_helpers/ui_atlas.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -211,41 +212,49 @@ static void ui_atlas_build_inner_blob(uint8_t *out_blob, uint32_t suffix) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-minimal_ui_atlas_t minimal_ui_atlas_create(void) {
-    minimal_ui_atlas_t out = {0};
-    const uint32_t suffix = ++s_helper_counter;
+static minimal_ui_atlas_t ui_atlas_mount(uint32_t suffix, nt_hash64_t atlas_rid, int16_t priority, bool swap_white_packed) {
+    minimal_ui_atlas_t out = {.polygon_region_idx = 1, .packed_region_idx = 2, ._atlas_rid = atlas_rid};
 
     uint8_t inner[UI_ATLAS_BLOB_SIZE];
     ui_atlas_build_inner_blob(inner, suffix);
+    if (swap_white_packed) {
+        NtAtlasRegion *regions = (NtAtlasRegion *)(inner + (size_t)UI_ATLAS_HEADER_SIZE + (size_t)UI_ATLAS_PAGE_IDS_SIZE);
+        const NtAtlasRegion white = regions[0];
+        regions[0] = regions[2];
+        regions[2] = white;
+        out.white_region_idx = 2;
+        out.packed_region_idx = 0;
+    }
     char page_name[64];
     (void)snprintf(page_name, sizeof page_name, "ui_atlas_page_%u", suffix);
     const nt_test_page_t page = {.id = nt_hash64_str(page_name).value, .w = 1, .h = 1};
 
     char atlas_pack[64];
-    char atlas_name[64];
     (void)snprintf(atlas_pack, sizeof atlas_pack, "ui_atlas_pack_%u", suffix);
-    (void)snprintf(atlas_name, sizeof atlas_name, "ui_atlas_%u", suffix);
     out._atlas_pack_id = nt_hash32_str(atlas_pack);
-    const nt_hash64_t atlas_rid = nt_hash64_str(atlas_name);
 
-    nt_result_t rc = nt_resource_mount(out._atlas_pack_id, 0);
+    nt_result_t rc = nt_resource_mount(out._atlas_pack_id, priority);
     NT_ASSERT(rc == NT_OK);
     out._pack_blob = nt_test_build_atlas_pack(atlas_rid.value, inner, UI_ATLAS_BLOB_SIZE, &page, 1, &out._pack_total);
     NT_ASSERT(out._pack_blob != NULL);
     rc = nt_resource_parse_pack(out._atlas_pack_id, out._pack_blob, out._pack_total);
     NT_ASSERT(rc == NT_OK);
 
-    nt_resource_t atlas = nt_resource_request(atlas_rid, NT_ASSET_ATLAS);
-    NT_ASSERT(atlas.id != 0);
+    out.handle = nt_resource_request(atlas_rid, NT_ASSET_ATLAS);
+    NT_ASSERT(out.handle.id != 0);
     nt_resource_step();
-    NT_ASSERT(nt_resource_is_ready(atlas));
-
-    out.handle = atlas;
-    out.white_region_idx = 0;
-    out.polygon_region_idx = 1;
-    out.packed_region_idx = 2;
+    NT_ASSERT(nt_resource_is_ready(out.handle));
     return out;
 }
+
+minimal_ui_atlas_t minimal_ui_atlas_create(void) {
+    const uint32_t suffix = ++s_helper_counter;
+    char atlas_name[64];
+    (void)snprintf(atlas_name, sizeof atlas_name, "ui_atlas_%u", suffix);
+    return ui_atlas_mount(suffix, nt_hash64_str(atlas_name), 0, false);
+}
+
+minimal_ui_atlas_t minimal_ui_atlas_replace(const minimal_ui_atlas_t *atlas) { return ui_atlas_mount(++s_helper_counter, atlas->_atlas_rid, 10, true); }
 
 nt_atlas_t minimal_ui_atlas_object(const minimal_ui_atlas_t *atlas) { return (nt_atlas_t){nt_resource_get(atlas->handle)}; }
 

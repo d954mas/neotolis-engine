@@ -184,8 +184,8 @@ static void test_panel_payload_carries_atlas(void) {
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
     TEST_ASSERT_NOT_NULL(c);
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT32(minimal_ui_atlas_object(&s_fx.atlas).id, p->atlas.id);
-    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->region_index);
+    TEST_ASSERT_EQUAL_UINT32(minimal_ui_atlas_object(&s_fx.atlas).id, p->sprite.atlas.id);
+    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->sprite.region);
 }
 
 /* ---- Test 7: nested panel + group with opacity on inner wrapper ---- */

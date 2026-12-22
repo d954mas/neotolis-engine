@@ -34,8 +34,7 @@ nt_result_t nt_sprite_comp_init(const nt_sprite_comp_desc_t *desc);
 void nt_sprite_comp_shutdown(void);
 
 /* Explicit sync step: call after nt_resource_step() and after any unmount, unregister or restore_gpu, before
- * view, draw_list or reset_origin (they assert it): resolved views borrow the atlas object. A row
- * bound since the last sync stays unresolved until the next one. */
+ * view, draw_list or reset_origin (they assert it): resolved views borrow the atlas object. */
 void nt_sprite_comp_sync_resources(void);
 
 /* ---- Per-entity operations ---- */
@@ -47,12 +46,9 @@ bool nt_sprite_comp_is_resolved(nt_entity_t entity);
 
 /* ---- Region binding ---- */
 
-/* Atlas must be published; resolves immediately. The region index is valid for the current atlas
- * object only: the binding keeps the region's name and re-finds it in a replacement. */
-void nt_sprite_comp_set_region(nt_entity_t entity, nt_resource_t atlas, uint16_t region_index);
-
-/* Stores atlas + hash; resolves on next sync_resources(). */
-void nt_sprite_comp_bind_by_hash(nt_entity_t entity, nt_resource_t atlas, uint64_t name_hash);
+/* Binds the region the ref names. Resolves at once when the atlas is published, else at the first sync
+ * after it publishes; sync re-finds the name in every replacement. An unset atlas asserts. */
+void nt_sprite_comp_set_region(nt_entity_t entity, nt_atlas_region_ref_t ref);
 
 /* ---- Origin override ---- */
 
@@ -82,24 +78,19 @@ void nt_sprite_comp_set_flip(nt_entity_t entity, bool flip_x, bool flip_y);
  * Read-only — fields are coupled through resolve; mutate via the dedicated
  * setters above. */
 
-const nt_resource_t *nt_sprite_comp_atlas(nt_entity_t entity);
-const uint64_t *nt_sprite_comp_region_hash(nt_entity_t entity);
-/* Undefined unless is_resolved() — 0 is a valid index, not a sentinel. */
-const uint16_t *nt_sprite_comp_region_index(nt_entity_t entity);
+/* What set_region stored; zero when never bound. */
+const nt_atlas_region_ref_t *nt_sprite_comp_ref(nt_entity_t entity);
 /* ORIGIN_OV → set_origin value; else region's authored origin; (0,0) if not resolved. */
 const float *nt_sprite_comp_origin(nt_entity_t entity);
 const uint8_t *nt_sprite_comp_flags(nt_entity_t entity);
 
 /* Bulk SoA view — pointers stable for module lifetime; values shift on add/remove.
- * Reads of region_index/origin/resolved require flags[i] & RESOLVED. */
+ * Reads of origin/resolved require flags[i] & RESOLVED. */
 
 typedef struct {
     uint16_t count;
-    const uint16_t *entity_indices; /* dense_idx -> entity_index, for joining with other comps */
-    const uint16_t *sparse_indices; /* entity_index -> dense_idx; NT_INVALID_COMP_INDEX (0xFFFF) means no component */
-    const nt_resource_t *atlas;
-    const uint64_t *region_hash;
-    const uint16_t *region_index;
+    const uint16_t *entity_indices;         /* dense_idx -> entity_index, for joining with other comps */
+    const uint16_t *sparse_indices;         /* entity_index -> dense_idx; NT_INVALID_COMP_INDEX (0xFFFF) means no component */
     const nt_atlas_region_view_t *resolved; /* borrows the atlas object until the next resource change */
     const float (*origin)[2];
     const uint16_t (*slice9_lrtb)[4];

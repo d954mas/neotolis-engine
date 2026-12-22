@@ -2177,8 +2177,8 @@ static void rich_obj_bar_draw(void *user_data, float x, float y, float w, float 
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
     /* Emit THROUGH world_mat4 (byte-identical to emit_custom_geometry) so the bar lands under the
      * UI transform incl. the Y-flip. */
-    nt_sprite_renderer_emit_geometry(white.atlas, white.region, track_pos, 4, idx, 6, world_mat4, track_col, NULL, 0U);
-    nt_sprite_renderer_emit_geometry(white.atlas, white.region, fill_pos, 4, idx, 6, world_mat4, value_col, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(white, track_pos, 4, idx, 6, world_mat4, track_col, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(white, fill_pos, 4, idx, 6, world_mat4, value_col, NULL, 0U);
 }
 
 /* SPINNING ICON: a white quad rotated about its own center (the icon texture was intentionally
@@ -2209,7 +2209,7 @@ static void rich_obj_spin_draw(void *user_data, float x, float y, float w, float
         pos[i][1] = cy + (dx[i] * sn) + (dy[i] * cs);
     }
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_geometry(white.atlas, white.region, pos, 4, idx, 6, world_mat4, color, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(white, pos, 4, idx, 6, world_mat4, color, NULL, 0U);
 }
 
 /* Perspective cube remapped into the box's NDC sub-rect (no glViewport/scissor touch); the walker's

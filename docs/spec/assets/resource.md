@@ -2,7 +2,7 @@
 
 Two-level resource registry: `NtAssetMeta` per pack asset, `NtResourceSlot` per
 requested resource_id, stable `nt_resource_t` indices, and priority-stacked
-packs with target/published winner resolve. Covers resolve callbacks, owned
+packs where the best ready entry is published. Covers resolve callbacks, owned
 asset data, virtual packs, asset types with the NT_ASSET_FONT and
 NT_ASSET_ATLAS binary formats, placeholder policy, and `nt_hash` identity hashing.
 

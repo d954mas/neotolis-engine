@@ -151,11 +151,8 @@ static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *dat
     track_decl.layout.sizing = (Clay_Sizing){CLAY_SIZING_FIXED(style->track_w), CLAY_SIZING_FIXED(style->track_h)};
     track_decl.userData = (void *)slider_make_data(user, layer, eased_opacity);
     /* Track background art on the container itself (no-art skip). */
-    const nt_atlas_sprite_t track = nt_atlas_ref_resolve(nt_ui_ref_or(cell->track, idle->track));
-    if (track.atlas.id != 0U) {
-        nt_ui_image_payload_t *tp = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *tp = (nt_ui_image_payload_t){.atlas = track.atlas, .region_index = track.region, .slice9_scale = 1.0F};
-        track_decl.image = (Clay_ImageElementConfig){.imageData = tp};
+    track_decl.image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(cell->track, idle->track), 1.0F);
+    if (track_decl.image.imageData != NULL) {
         track_decl.backgroundColor = nt_ui_unpack_tint(cell->track_tint);
     }
     nt_ui_clay_priv_open_element();
@@ -167,7 +164,7 @@ static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *dat
     /* Fill child (shared helper). The fill edge meets the THUMB CENTER, not fraction*track —
      * the thumb travels [thumb/2 .. track - thumb/2], a raw fraction under/overshoots it.
      * fill_direction picks the axis (vertical anchors BOTTOM_UP/TOP_DOWN inside nt_ui_fill_emit), which
-     * skips an unresolved ref. */
+     * skips an unset ref. */
     float fill_frac = fraction;
     const float track_extent = vertical ? style->track_h : style->track_w;
     const float thumb_extent = vertical ? style->thumb_h : style->thumb_w;
@@ -178,7 +175,7 @@ static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *dat
 
     /* Thumb child: offset along the axis by fraction*(track - thumb), centered on the cross axis.
      * Vertical BOTTOM_UP places value 0 at the bottom (offset measured down from the top). nt_ui_image
-     * skips an unresolved ref. */
+     * draws nothing for an unresolved ref. */
     if (thumb_ref.atlas.id != 0U) {
         nt_ui_transform_t tt = nt_ui_transform_defaults();
         Clay_FloatingAttachPointType attach = CLAY_ATTACH_POINT_LEFT_CENTER;

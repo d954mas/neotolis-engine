@@ -899,8 +899,7 @@ static void rich_parse_img(nt_ui_context_t *ctx, const nt_ui_rich_tagset_t *tags
         scale = 1.0F;
     }
     const uint64_t region_hash = nt_hash64((const void *)region, region_len).value;
-    nt_atlas_region_ref_t ref = nt_atlas_ref(atlas, region_hash);
-    nt_ui_rich_image(ctx, ref, valign, oy, scale);
+    nt_ui_rich_image(ctx, nt_atlas_ref(atlas, region_hash), valign, oy, scale);
 }
 
 /* `<obj=name/>` self-close: a game-drawn WidgetSpan (registered size reserves the box, draw_fn paints it).
@@ -1588,7 +1587,7 @@ static uint32_t rich_build_atoms(nt_ui_rich_state_t *st, float container_w, rich
             if (img.atlas.id == 0U) {
                 continue;
             }
-            const nt_texture_region_t *reg = nt_atlas_region(img.atlas, img.region);
+            const nt_texture_region_t *reg = nt_atlas_region(img);
             const float src_w = (float)reg->source_w;
             const float src_h = (float)reg->source_h;
             NT_ASSERT(n < cap && "rich atom overflow (NT_UI_RICH_MAX_GLYPHS)");
@@ -2015,7 +2014,7 @@ static void rich_emit_images(nt_ui_rich_state_t *st, const nt_ui_custom_frame_t 
             continue; /* no atlas published or unresolved name -> no-art early-out (mirror nt_ui_fill/radial) */
         }
         nt_atlas_region_view_t view;
-        nt_atlas_region_view(img.atlas, img.region, &view);
+        nt_atlas_region_view(img, &view);
         const nt_texture_region_t *reg = view.region;
         const uint32_t base_color = nt_color_scale_alpha(s->color, frame->opacity); /* fold parent opacity (no walker fold here) */
         const nt_ui_rich_fx_result_t fx = rich_eval_fx(st, s, base_color);
@@ -2047,7 +2046,7 @@ static void rich_emit_images(nt_ui_rich_state_t *st, const nt_ui_custom_frame_t 
             nt_sprite_renderer_set_material(image_mat); /* bind ONCE: all images coalesce into one batch */
             bound = true;
         }
-        nt_sprite_renderer_emit_region(img.atlas, img.region, m, reg->origin_x, reg->origin_y, fx.color, 0U, NULL, 0U);
+        nt_sprite_renderer_emit_region(img, m, reg->origin_x, reg->origin_y, fx.color, 0U, NULL, 0U);
 #ifdef NT_TEST_ACCESS
         st->image_emit_count++;
 #endif

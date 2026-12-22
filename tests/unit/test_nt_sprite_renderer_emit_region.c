@@ -215,7 +215,7 @@ static void test_emit_region_direct_call(void) {
     const float m[16] = {
         32.0F, 0.0F, 0.0F, 0.0F, 0.0F, 32.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 10.0F, 20.0F, 0.0F, 1.0F,
     };
-    nt_sprite_renderer_emit_region(s_atlas, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, /*flip_bits=*/0U, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){s_atlas, FIXTURE_WHITE_REGION_IDX}, m, 0.0F, 0.0F, 0xFFFFFFFFU, /*flip_bits=*/0U, NULL, 0U);
 
     TEST_ASSERT_EQUAL_UINT32(4, nt_sprite_test_last_emit().vertex_count);
     TEST_ASSERT_EQUAL_UINT32(6, nt_sprite_test_last_emit().index_count);
@@ -232,7 +232,7 @@ static void test_emit_region_polygon_hull_vertex_count_preserved(void) {
     const float m[16] = {
         1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
     };
-    nt_sprite_renderer_emit_region(s_atlas, FIXTURE_POLYGON_REGION_IDX, m, 0.5F, 0.5F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){s_atlas, FIXTURE_POLYGON_REGION_IDX}, m, 0.5F, 0.5F, 0xFFFFFFFFU, 0U, NULL, 0U);
 
     TEST_ASSERT_EQUAL_UINT32(6, nt_sprite_test_last_emit().vertex_count);
     TEST_ASSERT_EQUAL_UINT32(12, nt_sprite_test_last_emit().index_count);
@@ -253,18 +253,18 @@ static void test_set_material_same_merges_change_splits(void) {
     nt_test_frame_finish_links();
     const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
     nt_sprite_renderer_set_material(mat_a);
-    nt_sprite_renderer_emit_region(s_atlas, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){s_atlas, FIXTURE_WHITE_REGION_IDX}, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(draws_before + 1U, nt_gfx_draw_calls(&g_nt_gfx.counters));
 
     /* Re-selecting the same material keeps the index range contiguous: the draw merges. */
     nt_sprite_renderer_set_material(mat_a);
-    nt_sprite_renderer_emit_region(s_atlas, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){s_atlas, FIXTURE_WHITE_REGION_IDX}, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(draws_before + 1U, nt_gfx_draw_calls(&g_nt_gfx.counters));
 
     /* Selecting records nothing; the next emit on another material starts a draw. */
     nt_sprite_renderer_set_material(mat_b);
     TEST_ASSERT_EQUAL_UINT32(draws_before + 1U, nt_gfx_draw_calls(&g_nt_gfx.counters));
-    nt_sprite_renderer_emit_region(s_atlas, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){s_atlas, FIXTURE_WHITE_REGION_IDX}, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(4, nt_sprite_test_last_emit().vertex_count);
     TEST_ASSERT_EQUAL_UINT32(draws_before + 2U, nt_gfx_draw_calls(&g_nt_gfx.counters));
 }
@@ -345,7 +345,7 @@ static void test_slice9_basic(void) {
     nt_sprite_renderer_set_material(mat);
 
     const uint16_t b4[4] = {4, 4, 4, 4};
-    nt_sprite_renderer_emit_slice9(atlas, 0, NT_MATH_MAT4_IDENTITY, 100.0F, 80.0F, 0.0F, 0.0F, b4, 1.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){atlas, 0}, NT_MATH_MAT4_IDENTITY, 100.0F, 80.0F, 0.0F, 0.0F, b4, 1.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
 
     TEST_ASSERT_EQUAL_UINT32(16, nt_sprite_test_last_emit().vertex_count);
     TEST_ASSERT_EQUAL_UINT32(54, nt_sprite_test_last_emit().index_count);
@@ -362,7 +362,7 @@ static void test_slice9_positions(void) {
 
     /* Target: (0,0,100,80), borders: (4,4,4,4) */
     const uint16_t b4[4] = {4, 4, 4, 4};
-    nt_sprite_renderer_emit_slice9(atlas, 0, NT_MATH_MAT4_IDENTITY, 100.0F, 80.0F, 0.0F, 0.0F, b4, 1.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){atlas, 0}, NT_MATH_MAT4_IDENTITY, 100.0F, 80.0F, 0.0F, 0.0F, b4, 1.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
 
     /* Expected x splits: [0, 4, 96, 100] */
     /* Expected y splits: [0, 4, 76, 80]  */
@@ -408,7 +408,7 @@ static void test_slice9_flip_x(void) {
 
     /* Asymmetric borders: L=4, R=8. */
     const uint16_t b_flipx[4] = {4, 8, 4, 4};
-    nt_sprite_renderer_emit_slice9(atlas, 0, NT_MATH_MAT4_IDENTITY, 100.0F, 80.0F, 0.0F, 0.0F, b_flipx, 1.0F, 0xFFFFFFFFU, NT_SPRITE_FLAG_FLIP_X, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){atlas, 0}, NT_MATH_MAT4_IDENTITY, 100.0F, 80.0F, 0.0F, 0.0F, b_flipx, 1.0F, 0xFFFFFFFFU, NT_SPRITE_FLAG_FLIP_X, NULL, 0U);
 
     /* Pivot (0,0) with a mirror puts the footprint in [-100, 0]. Columns keep
      * their own band and UV: the 4-wide L band still samples 4 source px
@@ -442,7 +442,7 @@ static void test_slice9_flip_y(void) {
 
     /* Asymmetric: T=4, B=8. */
     const uint16_t b_flipy[4] = {4, 4, 4, 8};
-    nt_sprite_renderer_emit_slice9(atlas, 0, NT_MATH_MAT4_IDENTITY, 100.0F, 80.0F, 0.0F, 0.0F, b_flipy, 1.0F, 0xFFFFFFFFU, NT_SPRITE_FLAG_FLIP_Y, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){atlas, 0}, NT_MATH_MAT4_IDENTITY, 100.0F, 80.0F, 0.0F, 0.0F, b_flipy, 1.0F, 0xFFFFFFFFU, NT_SPRITE_FLAG_FLIP_Y, NULL, 0U);
 
     /* Row 0 is the local bottom: B=8 wide, sampling 8 source rows down from
      * v_max (v_min=2000, v_max=6000, source_h=64 -> 62.5 v per row). */
@@ -478,7 +478,7 @@ static void test_slice9_mat4_translation(void) {
     m[13] = 30.0F;
 
     const uint16_t b4[4] = {4, 4, 4, 4};
-    nt_sprite_renderer_emit_slice9(atlas, 0, m, 100.0F, 80.0F, 0.0F, 0.0F, b4, 1.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){atlas, 0}, m, 100.0F, 80.0F, 0.0F, 0.0F, b4, 1.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
 
     /* Vertex 0 (bbox top-left in layout) = (0, 0) → (50, 30). */
     float pos[3];
@@ -510,7 +510,7 @@ static void test_slice9_mat4_rotation_90(void) {
     m[5] = 0.0F;
 
     const uint16_t b4[4] = {4, 4, 4, 4};
-    nt_sprite_renderer_emit_slice9(atlas, 0, m, 100.0F, 80.0F, 0.0F, 0.0F, b4, 1.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){atlas, 0}, m, 100.0F, 80.0F, 0.0F, 0.0F, b4, 1.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
 
     float pos[3];
     /* Vertex 0 = layout (0, 0) → (0, 0). */

@@ -860,7 +860,7 @@ void test_set_placeholder_fallback(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(ph_pid, ph_rid, NT_ASSET_TEXTURE, 999));
     nt_resource_set_placeholder_texture(ph_rid);
 
-    /* Mount file pack with resource in REGISTERED state (not READY) */
+    /* Mount a file pack whose entry fails to activate */
     nt_hash32_t pid = nt_hash32_str("ph_fallback_pack");
     nt_hash64_t rid = nt_hash64_str("ph_fallback_res");
 
@@ -870,8 +870,8 @@ void test_set_placeholder_fallback(void) {
     TEST_ASSERT_NOT_NULL(blob);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, blob_size));
 
-    nt_resource_test_set_asset_state(rid, 1, NT_ASSET_STATE_LOADING, 0);
-    /* A loading texture publishes the placeholder handle. */
+    nt_resource_test_set_asset_state(rid, 1, NT_ASSET_STATE_FAILED, 0);
+    /* A failed texture publishes the placeholder handle. */
     nt_resource_t h = nt_resource_request(rid, NT_ASSET_TEXTURE);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(999, nt_resource_get(h));
@@ -930,7 +930,7 @@ void test_placeholder_type_specific(void) {
     TEST_ASSERT_NOT_NULL(blob);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, blob_size));
 
-    nt_resource_test_set_asset_state(rid, 1, NT_ASSET_STATE_LOADING, 0);
+    nt_resource_test_set_asset_state(rid, 1, NT_ASSET_STATE_FAILED, 0);
     nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
     nt_resource_step();
 

@@ -176,10 +176,9 @@ the mesh renderer ignores them.
 
 A material stores the declared `nt_resource_t` for each texture slot and never a
 resolved handle; `nt_material_apply` resolves them with `nt_resource_get` at each
-call. A sprite or text draw waits for its own draw texture: a sprite whose atlas
-page does not resolve skips its emit or run whatever its shader samples (the page is
-the renderer's draw texture, not a material slot), while an unresolved material slot
-the program samples asserts (the placeholder contract above). There is no material
+call. A sprite's atlas page is the renderer's draw texture, not a material slot, and a
+published atlas always has its pages. An unresolved material slot the program samples
+asserts (the placeholder contract above). There is no material
 step.
 
 Between `nt_resource_init` and `nt_resource_shutdown`, a handle's published view

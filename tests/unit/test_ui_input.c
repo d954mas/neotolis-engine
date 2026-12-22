@@ -1150,8 +1150,8 @@ static void test_bg_art_emits_image(void) {
     const Clay_RenderCommand *img = find_first_image_cmd(s_fx.ctx);
     TEST_ASSERT_NOT_NULL_MESSAGE(img, "bg_art set must emit a background IMAGE command");
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)img->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT32(minimal_ui_atlas_object(&s_fx.atlas).id, p->atlas.id);
-    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->region_index);
+    TEST_ASSERT_EQUAL_UINT32(minimal_ui_atlas_object(&s_fx.atlas).id, p->sprite.atlas.id);
+    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->sprite.region);
 }
 
 /* ---- Test 30: no bg_art -> flat bg color only, no IMAGE command. ---- */
@@ -1168,7 +1168,7 @@ static uint32_t first_image_region(void) {
     if (img == NULL) {
         return 0xFFFFFFFFU;
     }
-    return ((const nt_ui_image_payload_t *)img->renderData.image.imageData)->region_index;
+    return ((const nt_ui_image_payload_t *)img->renderData.image.imageData)->sprite.region;
 }
 
 /* Pointer hovering the field center (active, not pressed) -> in.hovered, no focus. */

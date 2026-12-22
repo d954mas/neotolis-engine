@@ -66,14 +66,12 @@ static void tooltip_declare_caret(uint8_t fill_layer, const nt_ui_tooltip_style_
     if (style->caret_size == 0U) {
         return;
     }
-    const nt_atlas_sprite_t caret = nt_atlas_ref_resolve(style->caret);
-    if (caret.atlas.id == 0U) {
+    nt_ui_image_payload_t *p = nt_ui_internal_image_payload(style->caret, 1.0F);
+    if (p == NULL) {
         return;
     }
     const bool above = (side == NT_UI_POPUP_ABOVE); /* tooltip above target -> caret points DOWN */
-    const uint8_t flip = above ? NT_SPRITE_FLAG_FLIP_Y : 0U;
-    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = caret.atlas, .region_index = caret.region, .slice9_scale = 1.0F, .flip_bits = flip};
+    p->flip_bits = above ? NT_SPRITE_FLAG_FLIP_Y : 0U;
     /* Attach the caret outside the matching panel edge: its base touches the panel, the apex points at
      * the target. The y-offset pushes it fully clear of the panel by its own height. */
     const float sz = (float)style->caret_size;
@@ -128,9 +126,6 @@ bool nt_ui_tooltip(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8
     pst.ease_speed = style->open_ease_speed; /* game-controlled open tween (0 = snap) */
     pst.layer = fill_layer;                  /* widget-owned: the popup panel sits on the fill layer */
 
-    /* Resolve the panel slice9 once: art-or-flat decides whether the panel can round (IMAGE bg can't). */
-    const nt_atlas_sprite_t panel_art = nt_atlas_ref_resolve(style->panel_art);
-
     /* No overlay: it shows while the hover timer says so, then fades, above every overlay and taking no input. */
     nt_ui_popup_info_t info = {0};
     const uint32_t popup_id = tooltip_popup_id(target_id);
@@ -144,12 +139,10 @@ bool nt_ui_tooltip(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8
         Clay_ElementDeclaration panel = {.id = (Clay_ElementId){.id = panel_id},
                                          .layout = {.sizing = {.width = w, .height = CLAY_SIZING_FIT(0)}, .padding = CLAY_PADDING_ALL(style->pad)},
                                          .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)};
-        if (panel_art.atlas.id != 0U) {
+        panel.image.imageData = nt_ui_internal_image_payload(style->panel_art, style->slice9_scale);
+        if (panel.image.imageData != NULL) {
             /* slice9 panel art: tint multiplies the sprite; IMAGE bg can't round, so cornerRadius is dropped
              * (rounding is baked into the sprite corners) — same rule as dropdown/menu/tabbar. */
-            nt_ui_image_payload_t *pp = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-            *pp = (nt_ui_image_payload_t){.atlas = panel_art.atlas, .region_index = panel_art.region, .slice9_scale = style->slice9_scale};
-            panel.image = (Clay_ImageElementConfig){.imageData = pp};
             panel.backgroundColor = nt_ui_unpack_tint(style->panel_tint);
         } else {
             panel.backgroundColor = nt_ui_unpack_abgr(style->panel_bg);

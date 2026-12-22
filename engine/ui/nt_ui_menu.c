@@ -175,18 +175,6 @@ static void menu_declare_separator(uint8_t fill_layer, const nt_ui_menu_style_t 
     }
 }
 
-/* Draw the resolved per-item icon image filling the gutter cell (no-op if the ref is unset/unresolved).
- * Split out so the gutter cell stays a flat declaration (cognitive-complexity). */
-static void menu_draw_icon_image(uint8_t fill_layer, const nt_atlas_region_ref_t *icon) {
-    const nt_atlas_sprite_t ic = nt_atlas_ref_resolve(*icon);
-    if (ic.atlas.id == 0U) {
-        return;
-    }
-    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = ic.atlas, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
-    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = (Clay_ImageElementConfig){.imageData = p}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
-}
-
 /* The leading icon gutter (unified icon model): reserve icon_size px so labels stay aligned across iconed
  * and non-iconed rows; draw the per-item icon if set, else leave the gutter empty. icon_size==0 -> no
  * gutter. */
@@ -196,21 +184,19 @@ static void menu_declare_icon(uint8_t fill_layer, uint32_t icon_id, const nt_atl
     }
     const float gut = (float)style->icon_size;
     CLAY({.id = (Clay_ElementId){.id = icon_id}, .layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-        menu_draw_icon_image(fill_layer, icon);
+        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = {.imageData = nt_ui_internal_image_payload(*icon, 1.0F)}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
     }
 }
 
 /* A trailing mark (submenu arrow, checkmark): `ref`'s sprite when it resolves, else `text`. The cell id keeps
  * consecutive rows' marks apart (Clay anonymous child ids are additive). */
 static void menu_declare_mark(const nt_ui_menu_frame_t *f, uint32_t cell_id, nt_atlas_region_ref_t ref, uint32_t tint, uint16_t size, const char *text, const nt_ui_label_style_t *lbl) {
-    const nt_atlas_sprite_t mark = nt_atlas_ref_resolve(ref);
-    if (mark.atlas.id != 0U) {
-        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = mark.atlas, .region_index = mark.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
+    nt_ui_image_payload_t *mark = nt_ui_internal_image_payload(ref, 1.0F);
+    if (mark != NULL) {
         const float sz = (size > 0U) ? (float)size : (float)f->style->item_height * 0.5F;
         CLAY({.id = (Clay_ElementId){.id = cell_id},
               .layout = {.sizing = {CLAY_SIZING_FIXED(sz), CLAY_SIZING_FIXED(sz)}},
-              .image = (Clay_ImageElementConfig){.imageData = p},
+              .image = (Clay_ImageElementConfig){.imageData = mark},
               .backgroundColor = nt_ui_unpack_tint(tint),
               .userData = (void *)nt_ui_make_element_data(f->fill_layer, NULL)}) {}
     } else {
@@ -403,7 +389,6 @@ static uint32_t menu_im_row(nt_ui_menu_t *menu, uint32_t key, const char *label,
 /* Open a level's PANEL element (art-or-flat slice9) and LEAVE it open for the level's item children. The
  * caller (menu_begin / submenu_begin) balances it with nt_ui_clay_priv_close_element. */
 static void menu_open_panel(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t menu_id, uint8_t depth, const nt_ui_menu_style_t *style) {
-    const nt_atlas_sprite_t panel_art = nt_atlas_ref_resolve(style->panel_bg);
     const uint32_t panel_id = menu_panel_id(menu_id, depth);
     Clay_ElementDeclaration panel = {.id = (Clay_ElementId){.id = panel_id},
                                      .layout = {.sizing = {.width = CLAY_SIZING_FIT(.min = (float)style->min_width), .height = CLAY_SIZING_FIT(0)},
@@ -411,10 +396,8 @@ static void menu_open_panel(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t m
                                                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
                                                 .childGap = 2},
                                      .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)};
-    if (panel_art.atlas.id != 0U) {
-        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = panel_art.atlas, .region_index = panel_art.region, .slice9_scale = style->slice9_scale};
-        panel.image = (Clay_ImageElementConfig){.imageData = p};
+    panel.image.imageData = nt_ui_internal_image_payload(style->panel_bg, style->slice9_scale);
+    if (panel.image.imageData != NULL) {
         panel.backgroundColor = nt_ui_unpack_tint(style->panel_tint);
     } else {
         panel.backgroundColor = nt_ui_unpack_abgr(style->bg_color);

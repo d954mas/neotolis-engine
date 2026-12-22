@@ -103,7 +103,7 @@ static uint32_t find_runtime_region(nt_atlas_t atlas, const char *name) {
 
 static void runtime_region_uv_bbox(nt_atlas_t atlas, uint32_t region, uint16_t out_bbox[4]) {
     nt_atlas_region_view_t view;
-    nt_atlas_region_view(atlas, region, &view);
+    nt_atlas_region_view((nt_atlas_sprite_t){atlas, region}, &view);
     out_bbox[0] = UINT16_MAX;
     out_bbox[1] = UINT16_MAX;
     out_bbox[2] = 0;
@@ -173,13 +173,13 @@ void test_builder_pack_resolves_in_runtime_atlas(void) {
     uint16_t filler_bbox[4];
     const uint32_t filler_idx = find_runtime_region(atlas, "e2e_filler");
     runtime_region_uv_bbox(atlas, filler_idx, filler_bbox);
-    const nt_texture_region_t *filler = nt_atlas_region(atlas, filler_idx);
+    const nt_texture_region_t *filler = nt_atlas_region((nt_atlas_sprite_t){atlas, filler_idx});
     TEST_ASSERT_TRUE_MESSAGE(memcmp(bbox0, filler_bbox, sizeof(filler_bbox)) != 0, "the filler must keep a placement of its own");
 
     /* Region metadata round-trips the format: dims, full-glyph trim, transforms
      * inside the build mask, filler at identity. */
     nt_atlas_region_view_t root_view;
-    nt_atlas_region_view(atlas, find_runtime_region(atlas, "f_t0"), &root_view);
+    nt_atlas_region_view((nt_atlas_sprite_t){atlas, find_runtime_region(atlas, "f_t0")}, &root_view);
     const nt_texture_region_t *root = root_view.region;
     TEST_ASSERT_EQUAL_UINT16_MESSAGE(NT_ATLAS_F_W, root->source_w, "root source_w");
     TEST_ASSERT_EQUAL_UINT16_MESSAGE(NT_ATLAS_F_H, root->source_h, "root source_h");
@@ -259,7 +259,7 @@ void test_builder_ready_positions_follow_ppu_on_cache_hit(void) {
         TEST_ASSERT_TRUE(fabsf(nt_atlas_inverse_pixels_per_unit(atlas) - (1.0F / ppu)) <= 1e-6F);
         TEST_ASSERT_EQUAL_UINT32(0, find_runtime_region(atlas, "trimmed"));
         nt_atlas_region_view_t view;
-        nt_atlas_region_view(atlas, 0, &view);
+        nt_atlas_region_view((nt_atlas_sprite_t){atlas, 0}, &view);
         const nt_texture_region_t *r = view.region;
         TEST_ASSERT_EQUAL_UINT16(19, r->source_w);
         TEST_ASSERT_EQUAL_UINT16(13, r->source_h);

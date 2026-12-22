@@ -107,13 +107,7 @@ static void cb_emit_box(const cb_emit_args_t *e) {
                 .childAlignment = {align_x, CLAY_ALIGN_Y_CENTER},
             },
     };
-    /* Unresolved (no art, atlas not published, name absent): no IMAGE. */
-    const nt_atlas_sprite_t box = nt_atlas_ref_resolve(e->box_ref);
-    if (box.atlas.id != 0U) {
-        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = box.atlas, .region_index = box.region, .slice9_scale = 1.0F};
-        box_decl.image = (Clay_ImageElementConfig){.imageData = p};
-    }
+    box_decl.image.imageData = nt_ui_internal_image_payload(e->box_ref, 1.0F);
     box_decl.backgroundColor = nt_ui_unpack_tint(e->cell->box_tint);
     /* Box (and its overlay child) draw on the indicator layer; box_xform != NULL puts
      * the eased state transform here so only the indicator scales, not the label. */

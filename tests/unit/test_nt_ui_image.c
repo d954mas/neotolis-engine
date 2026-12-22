@@ -64,8 +64,8 @@ static void test_image_basic(void) {
 
     /* Payload carries the atlas object and region index. */
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT32(minimal_ui_atlas_object(&s_fx.atlas).id, p->atlas.id);
-    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->region_index);
+    TEST_ASSERT_EQUAL_UINT32(minimal_ui_atlas_object(&s_fx.atlas).id, p->sprite.atlas.id);
+    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->sprite.region);
 }
 
 /* ---- Test 2: slice9 override copies to payload ---- */
@@ -201,20 +201,26 @@ static void test_image_resolves_from_invalid_under_ready_atlas(void) {
     TEST_ASSERT_NOT_NULL(c);
     /* (b) the payload resolved to the white region index. */
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->region_index);
+    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->sprite.region);
 }
 
-/* ---- Test 9: ref with a name never present skips emit, no assert (NOT a death test) ---- */
-static void test_image_unresolved_skips_emit_no_assert(void) {
+/* ---- Test 9: an unresolved ref keeps the element's box and draws nothing ---- */
+static void test_image_unresolved_keeps_box_draws_nothing(void) {
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    /* Atlas is READY so resolve runs, but find_region returns INVALID for a never-present name. */
-    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFCAFEBABEULL);
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, ref, &s_style_default, NULL); }
+    /* The atlas is ready, the name is not in it. */
+    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFCAFEBABEULL);
+    const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(20)}}};
+    CLAY({.id = CLAY_ID("wrap")}) { nt_ui_image(s_fx.ctx, NULL, ref, &s_style_default, &decl); }
     nt_ui_end(s_fx.ctx);
 
-    /* No IMAGE command emitted; reaching here means no assert fired. */
     TEST_ASSERT_NULL(find_first_image_cmd(s_fx.ctx));
+    TEST_ASSERT_EQUAL_UINT32(0U, s_fx.ctx->frozen_cmds.length);
+    Clay_SetCurrentContext(s_fx.ctx->clay);
+    const Clay_ElementData wrap = Clay_GetElementData(CLAY_ID("wrap"));
+    TEST_ASSERT_TRUE(wrap.found);
+    TEST_ASSERT_TRUE(wrap.boundingBox.width == 40.0F);  /* NOLINT(cert-flp30-c) exact literal */
+    TEST_ASSERT_TRUE(wrap.boundingBox.height == 20.0F); /* NOLINT(cert-flp30-c) exact literal */
 }
 
 /* ---- Death tests (NT_ASSERT_FULL only) ---- */
@@ -377,7 +383,7 @@ int main(void) {
     RUN_TEST(test_image_flags_origin);
     RUN_TEST(test_image_style_defaults);
     RUN_TEST(test_image_resolves_from_invalid_under_ready_atlas);
-    RUN_TEST(test_image_unresolved_skips_emit_no_assert);
+    RUN_TEST(test_image_unresolved_keeps_box_draws_nothing);
     RUN_TEST(test_image_slice9_orientation_matches_single_quad);
     RUN_TEST(test_image_zero_border_override_emits_plain_quad);
     RUN_TEST(test_image_black_tint_faded_out_draws_no_opaque_white);

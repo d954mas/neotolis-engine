@@ -44,18 +44,12 @@ void nt_ui_panel_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, n
     final.userData = (void *)data;
 
     /* Unresolved -> open the container with no bg IMAGE. */
-    const nt_atlas_sprite_t bg = nt_atlas_ref_resolve(region);
-    if (bg.atlas.id != 0U) {
-        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){
-            .atlas = bg.atlas,
-            .region_index = bg.region,
-            .origin_x = style->origin_x,
-            .origin_y = style->origin_y,
-            .slice9_scale = style->slice9_scale,
-            .flip_bits = style->flip_bits,
-            .flags = style->flags,
-        };
+    nt_ui_image_payload_t *p = nt_ui_internal_image_payload(region, style->slice9_scale);
+    if (p != NULL) {
+        p->origin_x = style->origin_x;
+        p->origin_y = style->origin_y;
+        p->flip_bits = style->flip_bits;
+        p->flags = style->flags;
         memcpy(p->slice9_override, style->slice9_lrtb, sizeof(p->slice9_override));
         final.image = (Clay_ImageElementConfig){.imageData = p};
     }

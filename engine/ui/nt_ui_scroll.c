@@ -751,13 +751,10 @@ static void scrollbar_emit_axis(nt_ui_context_t *ctx, uint32_t scroll_id, int ax
     }
 
     /* Track piece is the registered bar id (hit-test target for drag + track-click). */
-    const nt_atlas_sprite_t track = nt_atlas_ref_resolve(style->track_ref);
     track_decl.id = (Clay_ElementId){.id = bar_id};
     track_decl.userData = (void *)scrollbar_make_data(layer, opacity);
-    if (track.atlas.id != 0U) {
-        nt_ui_image_payload_t *tp = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *tp = (nt_ui_image_payload_t){.atlas = track.atlas, .region_index = track.region, .slice9_scale = 1.0F};
-        track_decl.image = (Clay_ImageElementConfig){.imageData = tp};
+    track_decl.image.imageData = nt_ui_internal_image_payload(style->track_ref, 1.0F);
+    if (track_decl.image.imageData != NULL) {
         track_decl.backgroundColor = nt_ui_unpack_tint(style->track_tint);
     }
     nt_ui_clay_priv_open_element();
@@ -770,11 +767,11 @@ static void scrollbar_emit_axis(nt_ui_context_t *ctx, uint32_t scroll_id, int ax
     nt_ui_clay_priv_close_element();
 
     /* Thumb piece is a separate floating image (no own id; the track owns the hit-test). */
-    if (nt_atlas_ref_resolve(style->thumb_ref).atlas.id != 0U) {
+    if (style->thumb_ref.atlas.id != 0U) {
         nt_ui_image_style_t thumb_style = nt_ui_image_style_defaults();
         thumb_style.color_packed = style->thumb_tint;
         nt_ui_image(ctx, scrollbar_make_data(layer, opacity), style->thumb_ref, &thumb_style, &thumb_decl);
-        /* The bar takes presses only while it shows a thumb that can move; the front-most resolve ranks
+        /* The bar takes presses only while it has a thumb that can move; the front-most resolve ranks
          * its floating root over the content it floats on. */
         if (overflows(ccontent, clen) && track_len > thumb_len && thickness > 0.0F) {
             nt_ui_internal_register_interactive(ctx, bar_id, reg_pad);

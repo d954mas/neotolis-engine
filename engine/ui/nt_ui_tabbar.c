@@ -187,7 +187,6 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
 
     // #region resolve bg ref + flat fallback
     /* Atomic ref: a non-idle state with atlas.id==0 inherits idle's whole ref; idle no-art -> flat `fill` color. */
-    const nt_atlas_sprite_t bg = nt_atlas_ref_resolve(nt_ui_ref_or(st->bg, style->idle.bg));
     // #endregion
 
     /* Accent: eased grow-in on style->accent_side (NONE disables). resolve_accent rounds to whole px
@@ -207,13 +206,11 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
         .border = {.color = accent_col, .width = bw},
         .userData = (void *)tab_data,
     };
-    if (bg.atlas.id != 0U) {
+    decl.image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(st->bg, style->idle.bg), style->slice9_scale);
+    if (decl.image.imageData != NULL) {
         /* slice9 atlas bg: tint multiplies the art; no flat backgroundColor (the IMAGE carries it). Clay
          * rejects IMAGE + cornerRadius, so an IMAGE tab is NOT rounded here — rounding is baked into the
          * sprite's slice9 corners. (Setting both trips Clay's contract assert.) */
-        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = bg.atlas, .region_index = bg.region, .slice9_scale = style->slice9_scale};
-        decl.image = (Clay_ImageElementConfig){.imageData = p};
         decl.backgroundColor = nt_ui_unpack_tint(st->bg_tint);
     } else {
         /* Flat fill (no IMAGE present) rounds via Clay. */
@@ -254,31 +251,19 @@ void nt_ui_tabbar_end(nt_ui_context_t *ctx) {
     ctx->pending_tabbar.active = false;
 }
 
-/* Draw the resolved per-tab icon image filling the gutter cell (no-op if the ref is unset/unresolved).
- * Split out so the gutter cell stays a flat declaration (cognitive-complexity), mirroring menu_draw_icon_image. */
-static void tabbar_draw_icon_image(nt_ui_context_t *ctx, uint8_t fill_layer, const nt_atlas_region_ref_t *icon) {
-    if (icon == NULL) {
-        return;
-    }
-    const nt_atlas_sprite_t ic = nt_atlas_ref_resolve(*icon);
-    if (ic.atlas.id == 0U) {
-        return;
-    }
-    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = ic.atlas, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
-    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = (Clay_ImageElementConfig){.imageData = p}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
-}
-
 /* Leading icon gutter (UNIFIED icon model, byte-for-byte the dropdown_declare_row / menu_declare_icon
  * behavior): reserve icon_size px so labels stay aligned across iconed and non-iconed tabs; draw the
  * per-tab icon if its ref is set, else leave the gutter empty (OS-menu icon-column behavior).
  * icon_size==0 -> no gutter at all. Icons draw on fill_layer (the bar fill layer). */
-static void tabbar_declare_icon(nt_ui_context_t *ctx, uint8_t fill_layer, const nt_atlas_region_ref_t *icon, const nt_ui_tabbar_style_t *style) {
+static void tabbar_declare_icon(uint8_t fill_layer, const nt_atlas_region_ref_t *icon, const nt_ui_tabbar_style_t *style) {
     if (style->icon_size == 0U) {
         return;
     }
     const float gut = (float)style->icon_size;
-    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) { tabbar_draw_icon_image(ctx, fill_layer, icon); }
+    CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
+        nt_ui_image_payload_t *art = icon != NULL ? nt_ui_internal_image_payload(*icon, 1.0F) : NULL;
+        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = {.imageData = art}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
+    }
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) — the tab loop + asserts, not real nesting
@@ -302,7 +287,7 @@ int nt_ui_tabbar(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t
             clicked = i;
         }
         const nt_atlas_region_ref_t *icon = (icons != NULL) ? &icons[i] : NULL;
-        tabbar_declare_icon(ctx, fill_layer, icon, style);
+        tabbar_declare_icon(fill_layer, icon, style);
         const uint32_t txt = on ? style->text_selected : style->text;
         const nt_ui_label_style_t lbl = {.font_id = style->font_id, .font_size = style->font_size, .color = txt};
         /* Label cell carries a stable id so tests can probe its aligned x position (icon-gutter probe). */

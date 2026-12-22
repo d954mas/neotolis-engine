@@ -177,7 +177,7 @@ void test_atlas_activates_regions_geometry_and_pages(void) {
     TEST_ASSERT_EQUAL_UINT32(3, nt_atlas_region_count(atlas));
     const NtAtlasHeader *header = (const NtAtlasHeader *)buf;
     nt_atlas_region_view_t view;
-    nt_atlas_region_view(atlas, 2, &view);
+    nt_atlas_region_view((nt_atlas_sprite_t){atlas, 2}, &view);
     TEST_ASSERT_EQUAL_UINT64(FIXTURE_R2_HASH, view.region->name_hash);
     TEST_ASSERT_EQUAL_MEMORY(buf + header->vertex_offset + (7U * sizeof(float[2])), view.positions, 5U * sizeof(float[2]));
     TEST_ASSERT_EQUAL_MEMORY(buf + header->vertex_offset + (12U * sizeof(float[2])) + (7U * sizeof(NtAtlasUv)), view.uvs, 5U * sizeof(NtAtlasUv));
@@ -195,7 +195,7 @@ void test_atlas_activates_regions_geometry_and_pages(void) {
         TEST_ASSERT_EQUAL_UINT16(k_pages[p].h, h);
     }
     TEST_ASSERT_EQUAL_UINT32(nt_atlas_page_texture(atlas, 0).id, view.page.id); /* region 2 is on page 0 */
-    nt_atlas_region_view(atlas, 1, &view);
+    nt_atlas_region_view((nt_atlas_sprite_t){atlas, 1}, &view);
     TEST_ASSERT_EQUAL_UINT32(nt_atlas_page_texture(atlas, 1).id, view.page.id);
 }
 
@@ -204,8 +204,8 @@ void test_atlas_region_index_out_of_range_asserts(void) {
     uint32_t size = 0;
     build_fixture_blob(buf, sizeof(buf), &size);
     const nt_atlas_t atlas = activate_blob(buf, size);
-    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R2_HASH, nt_atlas_region(atlas, 2)->name_hash);
-    NT_TEST_EXPECT_ASSERT((void)nt_atlas_region(atlas, 3));
+    TEST_ASSERT_EQUAL_UINT64(FIXTURE_R2_HASH, nt_atlas_region((nt_atlas_sprite_t){atlas, 2})->name_hash);
+    NT_TEST_EXPECT_ASSERT((void)nt_atlas_region((nt_atlas_sprite_t){atlas, 3}));
     NT_TEST_EXPECT_ASSERT((void)nt_atlas_page_texture(atlas, 2));
 }
 
@@ -230,7 +230,7 @@ void test_atlas_region_field_passthrough(void) {
         .regions = &region, .region_count = 1, .vertices = verts, .total_vertex_count = 4, .indices = indices, .total_index_count = 6, .page_ids = k_mock_page_ids, .page_count = 2};
     uint8_t buf[256];
     const uint32_t size = build_mock_atlas_blob(buf, sizeof(buf), &spec);
-    const nt_texture_region_t *r = nt_atlas_region(activate_blob(buf, size), 0);
+    const nt_texture_region_t *r = nt_atlas_region((nt_atlas_sprite_t){activate_blob(buf, size), 0});
 
     TEST_ASSERT_EQUAL_UINT64(0xABCD1234ULL, r->name_hash);
     TEST_ASSERT_EQUAL_UINT16(123, r->source_w);
@@ -268,7 +268,7 @@ void test_atlas_hash_collisions_probe_correctly(void) {
     const nt_atlas_t atlas = activate_blob(buf, build_mock_atlas_blob(buf, sizeof(buf), &spec));
     for (uint32_t r = 0; r < 3; r++) {
         TEST_ASSERT_EQUAL_UINT32(r, nt_atlas_find_region(atlas, hashes[r]));
-        TEST_ASSERT_EQUAL_UINT16(10U * (r + 1U), nt_atlas_region(atlas, r)->source_w);
+        TEST_ASSERT_EQUAL_UINT16(10U * (r + 1U), nt_atlas_region((nt_atlas_sprite_t){atlas, r})->source_w);
     }
 }
 
@@ -324,7 +324,7 @@ void test_atlas_positions_hold_trim_and_scale_not_origin(void) {
     memset(buf, 0, sizeof(buf));
     assert_float_close(0.5F, nt_atlas_inverse_pixels_per_unit(atlas), 1e-6F, "intrinsic scale");
     nt_atlas_region_view_t view;
-    nt_atlas_region_view(atlas, 0, &view);
+    nt_atlas_region_view((nt_atlas_sprite_t){atlas, 0}, &view);
     assert_float_close(0.5F, view.ipu, 1e-6F, "view scale");
     for (uint32_t i = 0; i < 4; i++) {
         assert_float_close(expected[i][0], view.positions[i][0], 1e-6F, "position x");

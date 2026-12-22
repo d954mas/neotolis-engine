@@ -441,7 +441,7 @@ static uint32_t tri_overlay_region(nt_ui_tristate_t v) {
         ++seen;
         if (seen == 2) { /* box is first, overlay second */
             const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-            return p->region_index;
+            return p->sprite.region;
         }
     }
     return UINT32_MAX;

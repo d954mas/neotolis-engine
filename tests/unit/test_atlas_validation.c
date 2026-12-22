@@ -108,7 +108,7 @@ static void assert_blob_asserts_with_pages(const uint8_t *buf, uint32_t size, ui
 
 static void assert_blob_asserts(const uint8_t *buf, uint32_t size, const char *want) { assert_blob_asserts_with_pages(buf, size, 1, want); }
 
-#define NOT_PACKED "sections not packed"
+#define NOT_PACKED "do not fill the blob"
 #define UNDECLARED_PAGE "undeclared page"
 #define SPAN_OOB "total_vertex_count - region->vertex_start" /* the expression outgrows the captured 256 chars */
 

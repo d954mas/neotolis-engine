@@ -325,7 +325,7 @@ static nt_entity_t create_sprite_entity(nt_resource_t atlas, uint64_t region_has
     /* White color */
     nt_drawable_comp_set_color(e, 0xFFFFFFFFU);
 
-    nt_sprite_comp_bind_by_hash(e, atlas, region_hash);
+    nt_sprite_comp_set_region(e, nt_atlas_ref(atlas, region_hash));
     nt_sprite_comp_sync_resources();
     return e;
 }
@@ -535,7 +535,7 @@ void test_sprite_renderer_set_material_survives_a_destroyed_program(void) {
     nt_test_frame_open();
     nt_sprite_renderer_set_material(mat); /* material still names it */
     const uint32_t draws_before = recorded_draws();
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
 
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(draws_before, recorded_draws());
@@ -549,7 +549,7 @@ void test_sprite_renderer_skips_a_linking_program_until_its_link_finishes(void) 
     nt_test_frame_next();
     nt_sprite_renderer_set_material(mat);
     const uint32_t draws_before = recorded_draws();
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(draws_before, recorded_draws());
 
@@ -557,7 +557,7 @@ void test_sprite_renderer_skips_a_linking_program_until_its_link_finishes(void) 
     nt_test_frame_next();
     nt_sprite_renderer_set_material(mat);
     const uint32_t linked_before = recorded_draws();
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(linked_before + 1, recorded_draws());
 }
@@ -652,8 +652,8 @@ void test_sprite_renderer_textureless_material_binds_no_page(void) {
     nt_gfx_fake_draw_trace_reset(true);
     nt_sprite_renderer_set_material(mat);
     /* Region 0 lives on page 0, region 1 on page 1. */
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 1, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 1}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     nt_test_frame_next();
 
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_draw_trace_count());
@@ -681,7 +681,7 @@ void test_sprite_renderer_page_lands_on_its_program_unit(void) {
     nt_gfx_fake_reset();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     nt_test_frame_next();
 
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_bound_texture_count());
@@ -714,7 +714,7 @@ void test_sprite_renderer_non_page_slot_resolves_per_frame(void) {
     nt_gfx_fake_reset();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     nt_test_frame_next();
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_bound_texture_count());
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_bound_texture_slot_at(0));
@@ -730,7 +730,7 @@ void test_sprite_renderer_non_page_slot_resolves_per_frame(void) {
     /* Frame 2: the new selection binds the replacement. */
     nt_gfx_fake_reset();
     nt_sprite_renderer_set_material(mat);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     nt_test_frame_next();
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_bound_texture_count());
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_bound_texture_slot_at(0));
@@ -741,8 +741,8 @@ void test_sprite_renderer_non_page_slot_resolves_per_frame(void) {
     nt_gfx_fake_reset();
     nt_sprite_renderer_set_material(mat);
     /* Region 0 lives on page 0, region 1 on page 1. */
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 1, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 1}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     nt_test_frame_next();
     TEST_ASSERT_EQUAL_UINT32(3, nt_gfx_fake_bound_texture_count());
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_bound_texture_slot_at(0));
@@ -771,7 +771,7 @@ void test_sprite_renderer_program_replace_between_immediate_and_draw_list(void) 
     nt_gfx_fake_draw_trace_reset(true);
     const uint32_t sets_before = g_nt_gfx.counters.accepted[NT_GFX_OP_TEXTURE_SET];
     nt_sprite_renderer_set_material(mat);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     nt_material_set_program(mat, program_b);
     /* draw_list resolves the material itself, so it draws on the new program. */
     nt_sprite_renderer_draw_list(&item, 1);
@@ -813,7 +813,7 @@ void test_sprite_renderer_emit_asserts_on_unresolved_slot_with_override(void) {
     static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
-    NT_TEST_EXPECT_ASSERT(nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U));
+    NT_TEST_EXPECT_ASSERT(nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "texture_pool"));
 }
 
@@ -831,7 +831,7 @@ void test_sprite_renderer_material_missing_a_program_sampler_asserts(void) {
     static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
-    NT_TEST_EXPECT_ASSERT(nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U));
+    NT_TEST_EXPECT_ASSERT(nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "coverage is incomplete"));
 }
 
@@ -853,7 +853,7 @@ void test_sprite_renderer_unknown_sampler_name_is_ignored(void) {
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
     const uint32_t draws_before = recorded_draws();
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
 
     TEST_ASSERT_EQUAL_UINT32(1, recorded_draws() - draws_before);
     nt_test_frame_next();
@@ -984,7 +984,7 @@ void test_sprite_renderer_custom_attr_emit_bakes_per_vertex(void) {
     const float positions[4][2] = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}};
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
     uint32_t region_index = nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R0_HASH);
-    nt_sprite_renderer_emit_geometry(obj(s_atlas_res), region_index, positions, 4, idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, radial, (uint8_t)sizeof(radial));
+    nt_sprite_renderer_emit_geometry((nt_atlas_sprite_t){obj(s_atlas_res), region_index}, positions, 4, idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, radial, (uint8_t)sizeof(radial));
 
     TEST_ASSERT_EQUAL_UINT32(4, nt_sprite_test_last_emit().vertex_count);
     /* Unity is built with UNITY_EXCLUDE_FLOAT — these are exact bit-copies of
@@ -1014,7 +1014,8 @@ static nt_material_t create_defaults_test_material(float d0) {
 static void emit_test_quad(const float *custom, uint8_t custom_bytes) {
     const float positions[4][2] = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}};
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_geometry(obj(s_atlas_res), nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R0_HASH), positions, 4, idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, custom, custom_bytes);
+    nt_sprite_renderer_emit_geometry((nt_atlas_sprite_t){obj(s_atlas_res), nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R0_HASH)}, positions, 4, idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, custom,
+                                     custom_bytes);
 }
 
 static void assert_last_emit_custom(const float want[4]) {
@@ -1117,9 +1118,11 @@ void test_sprite_renderer_emit_geometry_asserts_partial_triangle(void) {
     nt_sprite_renderer_set_material(material);
     const float quad[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     const uint16_t whole[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_geometry(obj(s_atlas_res), nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R0_HASH), quad, 4, whole, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL, 0); /* control */
+    nt_sprite_renderer_emit_geometry((nt_atlas_sprite_t){obj(s_atlas_res), nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R0_HASH)}, quad, 4, whole, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL,
+                                     0); /* control */
     const uint16_t idx[4] = {0, 1, 2, 3};
-    NT_TEST_EXPECT_ASSERT(nt_sprite_renderer_emit_geometry(obj(s_atlas_res), nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R0_HASH), quad, 4, idx, 4, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL, 0));
+    NT_TEST_EXPECT_ASSERT(
+        nt_sprite_renderer_emit_geometry((nt_atlas_sprite_t){obj(s_atlas_res), nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R0_HASH)}, quad, 4, idx, 4, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL, 0));
 }
 
 /* ---- Test: FLIP_X / FLIP_Y mirror around the region pivot ---- */
@@ -1141,7 +1144,7 @@ void test_sprite_renderer_intrinsic_scale_emit_positions_and_uvs(void) {
     const float matrix[16] = {2.0F, 1.0F, 0.5F, 0.0F, -1.0F, 3.0F, -0.25F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 7.0F, -5.0F, 11.0F, 1.0F};
     for (uint8_t flip = 0; flip < 4; flip++) {
         const uint8_t flags = (uint8_t)(((flip & 1U) != 0 ? NT_SPRITE_FLAG_FLIP_X : 0U) | ((flip & 2U) != 0 ? NT_SPRITE_FLAG_FLIP_Y : 0U));
-        nt_sprite_renderer_emit_region(obj(s_atlas_res), region, matrix, 0.25F, 0.75F, 0xFFFFFFFFU, flags, NULL, 0U);
+        nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), region}, matrix, 0.25F, 0.75F, 0xFFFFFFFFU, flags, NULL, 0U);
         TEST_ASSERT_EQUAL_UINT32(4, nt_sprite_test_last_emit().vertex_count);
         TEST_ASSERT_EQUAL_UINT32(6, nt_sprite_test_last_emit().index_count);
         for (uint32_t v = 0; v < 4; v++) {
@@ -1225,7 +1228,7 @@ void test_sprite_renderer_flip_mirrors_around_pivot(void) {
 static uint32_t find_rs9_region_index(nt_resource_t atlas) {
     const uint32_t count = nt_atlas_region_count(obj(atlas));
     for (uint32_t i = 0; i < count; i++) {
-        const nt_texture_region_t *r = nt_atlas_region(obj(atlas), i);
+        const nt_texture_region_t *r = nt_atlas_region((nt_atlas_sprite_t){obj(atlas), i});
         if (r->slice9_lrtb[0] == 16 && r->slice9_lrtb[1] == 16 && r->slice9_lrtb[2] == 8 && r->slice9_lrtb[3] == 24) {
             return i;
         }
@@ -1267,7 +1270,7 @@ void test_emit_slice9_null_src_scale_one_matches_atlas(void) {
     const uint32_t rs9 = find_rs9_region_index(s_atlas_res);
     const float w = 100.0F;
     const float h = 100.0F;
-    nt_sprite_renderer_emit_slice9(obj(s_atlas_res), rs9, NT_MATH_MAT4_IDENTITY, w, h, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, NT_MATH_MAT4_IDENTITY, w, h, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
 
     TEST_ASSERT_EQUAL_UINT32(16U, nt_sprite_test_last_emit().vertex_count);
     /* Inner column 1 = x + (16 * 1.0F) = 16. */
@@ -1305,7 +1308,7 @@ void test_emit_slice9_null_src_scale_two_doubles_borders(void) {
     nt_sprite_renderer_set_material(mat);
 
     const uint32_t rs9 = find_rs9_region_index(s_atlas_res);
-    nt_sprite_renderer_emit_slice9(obj(s_atlas_res), rs9, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.0F, 0.0F, NULL, 2.0F, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.0F, 0.0F, NULL, 2.0F, 0xFFFFFFFFU, 0, NULL, 0U);
 
     TEST_ASSERT_EQUAL_UINT32(16U, nt_sprite_test_last_emit().vertex_count);
     /* Positions reflect DST (= src*scale = 32). */
@@ -1385,14 +1388,15 @@ void test_emit_slice9_pivot_centers_and_mirrors(void) {
     float pos0[3];
     float pos15[3];
 
-    nt_sprite_renderer_emit_slice9(obj(s_atlas_res), rs9, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.5F, 0.5F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.5F, 0.5F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
     nt_sprite_renderer_test_last_emit_position(0, pos0);
     nt_sprite_renderer_test_last_emit_position(15, pos15);
     TEST_ASSERT_TRUE_MESSAGE(fabsf(pos0[0] + 50.0F) < 0.5F && fabsf(pos0[1] + 50.0F) < 0.5F, "pivot 0.5 centers the grid");
     TEST_ASSERT_TRUE_MESSAGE(fabsf(pos15[0] - 50.0F) < 0.5F && fabsf(pos15[1] - 50.0F) < 0.5F, "pivot 0.5 centers the grid");
 
     /* Mirrored about the same pivot: the footprint stays where it was. */
-    nt_sprite_renderer_emit_slice9(obj(s_atlas_res), rs9, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.5F, 0.5F, NULL, 1.0F, 0xFFFFFFFFU, NT_SPRITE_FLAG_FLIP_X | NT_SPRITE_FLAG_FLIP_Y, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.5F, 0.5F, NULL, 1.0F, 0xFFFFFFFFU,
+                                   NT_SPRITE_FLAG_FLIP_X | NT_SPRITE_FLAG_FLIP_Y, NULL, 0U);
     nt_sprite_renderer_test_last_emit_position(0, pos0);
     nt_sprite_renderer_test_last_emit_position(15, pos15);
     TEST_ASSERT_TRUE_MESSAGE(fabsf(pos0[0] - 50.0F) < 0.5F && fabsf(pos0[1] - 50.0F) < 0.5F, "flip mirrors around the pivot, not away from it");
@@ -1446,7 +1450,7 @@ void test_emit_slice9_bands_follow_pixels_per_unit(void) {
         /* The replacement is its own object with its own indices: find the region by name again. */
         const uint32_t region_id = nt_atlas_find_region(obj(s_atlas_res), FIXTURE_RS9_HASH);
         TEST_ASSERT_EQUAL_UINT32(1U - variant, region_id);
-        const nt_texture_region_t *region = nt_atlas_region(obj(s_atlas_res), region_id);
+        const nt_texture_region_t *region = nt_atlas_region((nt_atlas_sprite_t){obj(s_atlas_res), region_id});
         TEST_ASSERT_EQUAL_UINT16_ARRAY(borders[variant], region->slice9_lrtb, 4);
         TEST_ASSERT_EQUAL_UINT16(source_sizes[variant][0], region->source_w);
         TEST_ASSERT_EQUAL_UINT16(source_sizes[variant][1], region->source_h);
@@ -1454,7 +1458,7 @@ void test_emit_slice9_bands_follow_pixels_per_unit(void) {
         for (uint32_t scale = 0; scale < 2; scale++) {
             const float xs[4] = {0.0F, 4.0F * scales[scale], 137.0F - (2.0F * scales[scale]), 137.0F};
             const float ys[4] = {0.0F, 5.0F * scales[scale], 91.0F - (3.0F * scales[scale]), 91.0F};
-            nt_sprite_renderer_emit_slice9(obj(s_atlas_res), region_id, NT_MATH_MAT4_IDENTITY, 137.0F, 91.0F, 0.0F, 0.0F, NULL, scales[scale], 0xFFFFFFFFU, 0, NULL, 0U);
+            nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), region_id}, NT_MATH_MAT4_IDENTITY, 137.0F, 91.0F, 0.0F, 0.0F, NULL, scales[scale], 0xFFFFFFFFU, 0, NULL, 0U);
             TEST_ASSERT_EQUAL_UINT32(16, nt_sprite_test_last_emit().vertex_count);
             for (uint32_t v = 0; v < 16; v++) {
                 float position[3];
@@ -1500,7 +1504,7 @@ void test_emit_slice9_degrades_when_dst_smaller_than_borders(void) {
     at_xy[13] = y;
 
     /* Horizontal squeeze: w=20 < (16+16)=32; inner columns must not cross. */
-    nt_sprite_renderer_emit_slice9(obj(s_atlas_res), rs9, at_xy, 20.0F, 100.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, at_xy, 20.0F, 100.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
     assert_slice9_within_rect(x, y, 20.0F, 100.0F, "narrow-w slice9 corners must stay within rect");
     /* Inner-left <= inner-right (no crossing). */
     float vl[3];
@@ -1510,7 +1514,7 @@ void test_emit_slice9_degrades_when_dst_smaller_than_borders(void) {
     TEST_ASSERT_TRUE_MESSAGE(vl[0] <= vr[0] + 0.5F, "narrow-w inner-left must not cross inner-right");
 
     /* Vertical squeeze: h=10 < 32. */
-    nt_sprite_renderer_emit_slice9(obj(s_atlas_res), rs9, at_xy, 100.0F, 10.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, at_xy, 100.0F, 10.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
     assert_slice9_within_rect(x, y, 100.0F, 10.0F, "short-h slice9 corners must stay within rect");
     float vb[3];
     float vt[3];
@@ -1520,11 +1524,11 @@ void test_emit_slice9_degrades_when_dst_smaller_than_borders(void) {
 
     /* Flipped squeeze: the footprint mirrors to [x-w, x], and the shrink must
      * still keep every vertex inside it. */
-    nt_sprite_renderer_emit_slice9(obj(s_atlas_res), rs9, at_xy, 20.0F, 100.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, NT_SPRITE_FLAG_FLIP_X, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, at_xy, 20.0F, 100.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, NT_SPRITE_FLAG_FLIP_X, NULL, 0U);
     assert_slice9_within_rect(x - 20.0F, y, 20.0F, 100.0F, "flipped narrow-w slice9 corners must stay within rect");
 
     /* Both axes squeezed: 12 x 8, both < 32. */
-    nt_sprite_renderer_emit_slice9(obj(s_atlas_res), rs9, at_xy, 12.0F, 8.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, at_xy, 12.0F, 8.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
     assert_slice9_within_rect(x, y, 12.0F, 8.0F, "tiny slice9 corners must stay within rect");
 }
 
@@ -1555,14 +1559,14 @@ void test_sprite_renderer_page_and_material_changes_split_compatible_calls_merge
 
     uint32_t before = recorded_draws();
     nt_sprite_renderer_set_material(mat_a);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(before + 1, recorded_draws(), "a material change starts a draw");
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(before + 1, recorded_draws(), "a compatible emit merges");
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 1, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 1}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(before + 2, recorded_draws(), "a page change starts a draw");
     nt_sprite_renderer_set_material(mat_b);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 1, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 1}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(before + 3, recorded_draws(), "a material change starts a draw");
 }
 
@@ -1585,7 +1589,7 @@ static nt_program_t make_param_program(void) { return nt_gfx_fake_make_program((
 /* Emits one quad and returns the params binds it recorded. */
 static uint32_t emit_params(void) {
     const uint32_t before = recorded_params();
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     return recorded_params() - before;
 }
 
@@ -1659,7 +1663,7 @@ void test_sprite_renderer_one_material_records_params_once(void) {
     const uint32_t draws_before = recorded_draws();
     const uint32_t params_before = recorded_params();
     for (uint32_t i = 0; i < 5; i++) {
-        nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+        nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     }
     TEST_ASSERT_EQUAL_UINT32(1, recorded_params() - params_before);
     TEST_ASSERT_EQUAL_UINT32(1, recorded_draws() - draws_before);
@@ -1677,11 +1681,11 @@ void test_sprite_renderer_emit_after_odd_geometry_starts_at_multiple_of_4(void) 
     const float tri[3][2] = {{0, 0}, {1, 0}, {0, 1}};
     const uint16_t tri_idx[3] = {0, 1, 2};
     const uint32_t draws_before = recorded_draws();
-    nt_sprite_renderer_emit_geometry(obj(s_atlas_res), 0, tri, 3, tri_idx, 3, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL, 0U);
+    nt_sprite_renderer_emit_geometry((nt_atlas_sprite_t){obj(s_atlas_res), 0}, tri, 3, tri_idx, 3, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL, 0U);
     const nt_sprite_test_emit_t geometry = nt_sprite_test_last_emit();
     TEST_ASSERT_EQUAL_UINT32(3, geometry.vertex_count);
 
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     const nt_sprite_test_emit_t quad = nt_sprite_test_last_emit();
     TEST_ASSERT_EQUAL_UINT32(0, quad.first_vertex % 4U);
     TEST_ASSERT_TRUE(quad.first_vertex >= geometry.first_vertex + 3U);
@@ -1736,22 +1740,22 @@ void test_sprite_renderer_emits_past_16_bit_vertex_range_use_absolute_indices(vo
     const float quad[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     const uint16_t quad_idx[6] = {0, 2, 1, 0, 3, 2};
     nt_sprite_renderer_set_material(plain);
-    nt_sprite_renderer_emit_slice9(obj(s_atlas_res), rs9, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(20, nt_sprite_test_last_emit().stride);
     assert_last_emit_absolute_indices(slice9_local, 54);
 
     nt_sprite_renderer_set_material(custom);
-    nt_sprite_renderer_emit_geometry(obj(s_atlas_res), 0, quad, 4, quad_idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL, 0U);
+    nt_sprite_renderer_emit_geometry((nt_atlas_sprite_t){obj(s_atlas_res), 0}, quad, 4, quad_idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(36, nt_sprite_test_last_emit().stride);
     assert_last_emit_absolute_indices(quad_idx, 6);
     const float defaults[4] = {1.0F, 2.0F, 3.0F, 4.0F};
     assert_last_emit_custom(defaults);
 
-    nt_sprite_renderer_emit_slice9(obj(s_atlas_res), rs9, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
     assert_last_emit_absolute_indices(slice9_local, 54);
 
     nt_sprite_renderer_set_material(plain);
-    nt_sprite_renderer_emit_slice9(obj(s_atlas_res), rs9, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(20, nt_sprite_test_last_emit().stride);
     assert_last_emit_absolute_indices(slice9_local, 54);
     float far_corner[3];
@@ -1759,7 +1763,7 @@ void test_sprite_renderer_emits_past_16_bit_vertex_range_use_absolute_indices(vo
     assert_pos_close(100.0F, 100.0F, far_corner, "slice9 past the 16-bit range keeps its geometry");
 
     const uint16_t r0_local[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     assert_last_emit_absolute_indices(r0_local, 6);
 
     const nt_entity_t entity = create_sprite_entity(s_atlas_res, FIXTURE_R0_HASH, plain);
@@ -1817,7 +1821,7 @@ void test_sprite_renderer_draws_after_context_restore_without_a_restore_call(voi
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
     nt_sprite_renderer_set_material(mat);
     draws_before = recorded_draws();
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(0, draw_list_draws(&item, 1));
     TEST_ASSERT_EQUAL_UINT32(draws_before, recorded_draws());
 
@@ -1852,7 +1856,7 @@ void test_sprite_renderer_new_layout_after_context_restore_reuses_a_dead_vertex_
     const nt_material_t material = create_test_material_textureless();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(material);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(1, nt_sprite_renderer_test_vertex_input_cache_count());
 
     nt_gfx_fake_set_context_lost(true);
@@ -1884,7 +1888,7 @@ void test_sprite_renderer_reselect_after_program_destroyed_in_frame_draws_nothin
     nt_sprite_renderer_set_material(mat);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     const uint32_t draws_before = recorded_draws();
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(draws_before, recorded_draws());
 }
 
@@ -1906,9 +1910,9 @@ void test_sprite_renderer_undeclared_sampler_after_textured_material_asserts(voi
 
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(material);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U); /* control */
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U); /* control */
     nt_sprite_renderer_set_material(bare);
-    NT_TEST_EXPECT_ASSERT(nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U));
+    NT_TEST_EXPECT_ASSERT(nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "coverage is incomplete"));
 }
 
@@ -1919,7 +1923,7 @@ void test_sprite_renderer_draws_after_gfx_reinit(void) {
     const nt_material_t material = create_test_material();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(material);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
 
     tearDown();
@@ -1930,7 +1934,7 @@ void test_sprite_renderer_draws_after_gfx_reinit(void) {
     nt_gfx_fake_reset();
     nt_gfx_fake_draw_trace_reset(true);
     nt_sprite_renderer_set_material(mat);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     nt_test_frame_next();
 
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_draw_trace_count());
@@ -1950,9 +1954,9 @@ void test_sprite_renderer_emit_with_previous_frame_selection_asserts(void) {
     const nt_material_t material = create_test_material();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(material);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U); /* control */
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U); /* control */
     nt_test_frame_next();
-    NT_TEST_EXPECT_ASSERT(nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U));
+    NT_TEST_EXPECT_ASSERT(nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "set_material in this frame"));
 }
 
@@ -1982,8 +1986,8 @@ void test_sprite_renderer_merged_emits_keep_their_notes(void) {
     nt_gfx_capture_request();
     nt_test_frame_next();
     nt_sprite_renderer_set_material(mat);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
 
     const uint32_t notes[2] = {nt_test_note(0, "sprite"), nt_test_note(nt_test_note(0, "sprite") + 1U, "sprite")};
     TEST_ASSERT_LESS_THAN_UINT32(nt_test_capture_open().count, notes[1]);
@@ -2005,7 +2009,7 @@ void test_sprite_renderer_linking_program_notes_its_skip(void) {
     nt_gfx_capture_request();
     nt_test_frame_next();
     nt_sprite_renderer_set_material(mat);
-    nt_sprite_renderer_emit_region(obj(s_atlas_res), 0, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
+    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
     nt_gfx_fake_hold_program_links(false);
 
     const uint32_t note = nt_test_note(0, "sprite");

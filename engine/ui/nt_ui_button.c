@@ -113,22 +113,14 @@ nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element
     // #endregion
     // #region open_clay_image
     /* Atomic ref: a non-idle state with atlas.id==0 inherits the idle state's whole ref. */
-    const nt_atlas_sprite_t bg = nt_atlas_ref_resolve(nt_ui_ref_or(st->bg, style->idle.bg));
+    nt_ui_image_payload_t *bg = nt_ui_internal_image_payload(nt_ui_ref_or(st->bg, style->idle.bg), style->slice9_scale);
 
     const Clay_Color tint = nt_ui_unpack_tint(st->bg_tint);
 
     Clay_ElementDeclaration final = (decl != NULL) ? *decl : (Clay_ElementDeclaration){0};
     final.id = (Clay_ElementId){.id = id};
-    /* Unresolved = text-only button (no art), atlas not published yet or name absent: no IMAGE. */
-    if (bg.atlas.id != 0U) {
-        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){
-            .atlas = bg.atlas,
-            .region_index = bg.region,
-            .slice9_scale = style->slice9_scale,
-        };
-        final.image = (Clay_ImageElementConfig){.imageData = p};
-    }
+    /* NULL = text-only button (no art), atlas not published yet or name absent. */
+    final.image.imageData = bg;
     final.backgroundColor = tint;
     final.userData = (void *)btn_data;
     nt_ui_clay_priv_open_element();

@@ -58,7 +58,9 @@ typedef struct {
 #pragma pack(pop)
 _Static_assert(sizeof(NtAtlasHeader) == 32, "NtAtlasHeader must be 32 bytes");
 
-#pragma pack(push, 1)
+/* Read in place: the payload is 4-byte aligned in a pack (NT_PACK_ASSET_ALIGN) and the header and page
+ * ids keep that, so only name_hash needs less than its natural alignment. */
+#pragma pack(push, 4)
 typedef struct {
     uint64_t name_hash;      /*  0: xxh64 of region name */
     uint32_t vertex_start;   /*  8: index into positions and UV arrays; regions may share a span */
@@ -89,18 +91,16 @@ typedef struct {
     uint8_t _pad0;           /* 37: alignment padding for uint16 slice9_lrtb */
     uint16_t slice9_lrtb[4]; /* 38: slice9 borders [left, right, top, bottom]; all zero = no slice9 */
     uint8_t _reserved2[2];   /* 46: must be zero */
-} NtAtlasRegion;             /* 48 bytes; the runtime nt_texture_region_t (nt_atlas.h) has the same layout and is copied whole */
+} NtAtlasRegion;             /* 48 bytes */
 #pragma pack(pop)
 _Static_assert(sizeof(NtAtlasRegion) == 48, "NtAtlasRegion must be 48 bytes");
 
 /* Positions are source-space, y-up: (local + trim_offset) * inverse_pixels_per_unit.
  * Origin stays dynamic and is subtracted by the renderer. */
-#pragma pack(push, 1)
 typedef struct {
     uint16_t atlas_u; /* normalized 0..65535 over atlas page width */
     uint16_t atlas_v; /* normalized 0..65535 over atlas page height, y-down */
 } NtAtlasUv;
-#pragma pack(pop)
 _Static_assert(sizeof(NtAtlasUv) == 4, "NtAtlasUv must be 4 bytes");
 
 /* Stored values for NtAtlasRegion.transform (bit encoding + apply order on the field).

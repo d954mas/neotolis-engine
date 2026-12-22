@@ -141,7 +141,7 @@ static nt_render_item_t make_sprite_item(nt_material_t material, float x, float 
     nt_transform_comp_set_position(e, x, y, 0.0F);
     nt_transform_comp_set_scale(e, w, h, 1.0F);
     nt_transform_comp_update();
-    nt_sprite_comp_set_region(e, s_atlas.handle, (uint16_t)s_atlas.white_region_idx);
+    nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH));
     nt_sprite_comp_sync_resources();
     const nt_sprite_comp_view_t sv = nt_sprite_comp_view();
     const uint16_t s_idx = sv.sparse_indices[nt_entity_index(e)];
@@ -172,7 +172,7 @@ static uint32_t emit_quad(nt_material_t material, float x0, float x1, uint32_t c
     const float positions[4][2] = {{x0, -0.5F}, {x1, -0.5F}, {x1, 0.5F}, {x0, 0.5F}};
     const uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
     nt_sprite_renderer_set_material(material);
-    nt_sprite_renderer_emit_geometry(minimal_ui_atlas_object(&s_atlas), s_atlas.white_region_idx, positions, 4, indices, 6, NT_MATH_MAT4_IDENTITY, color, custom, custom_bytes);
+    nt_sprite_renderer_emit_geometry((nt_atlas_sprite_t){minimal_ui_atlas_object(&s_atlas), s_atlas.white_region_idx}, positions, 4, indices, 6, NT_MATH_MAT4_IDENTITY, color, custom, custom_bytes);
     nt_sprite_test_emit_t emit;
     nt_sprite_renderer_test_last_emit(&emit);
     return emit.first_vertex;

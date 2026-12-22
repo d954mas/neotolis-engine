@@ -595,11 +595,11 @@ static void write_slice9(const slice9_grid_t *g, uint32_t stride, const nt_sprit
 
 // #region emit_region
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_sprite_renderer_emit_region(nt_atlas_t atlas, uint32_t region_index, const float *world_matrix, float origin_x, float origin_y, uint32_t color_packed, uint8_t flip_bits, const float *custom,
+void nt_sprite_renderer_emit_region(nt_atlas_sprite_t sprite, const float *world_matrix, float origin_x, float origin_y, uint32_t color_packed, uint8_t flip_bits, const float *custom,
                                     uint8_t custom_bytes) {
     NT_ASSERT(world_matrix != NULL);
     nt_atlas_region_view_t h;
-    nt_atlas_region_view(atlas, region_index, &h);
+    nt_atlas_region_view(sprite, &h);
     nt_sprite_alloc_t a;
     if (!emit_begin(h.page.id, h.region->vertex_count, h.region->index_count, &a)) {
         return;
@@ -613,8 +613,8 @@ void nt_sprite_renderer_emit_region(nt_atlas_t atlas, uint32_t region_index, con
 
 // #region emit_geometry
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_sprite_renderer_emit_geometry(nt_atlas_t atlas, uint32_t region_index, const float (*positions)[2], uint32_t vertex_count, const uint16_t *indices, uint32_t index_count,
-                                      const float *world_matrix, uint32_t color_packed, const float *custom, uint8_t custom_bytes) {
+void nt_sprite_renderer_emit_geometry(nt_atlas_sprite_t sprite, const float (*positions)[2], uint32_t vertex_count, const uint16_t *indices, uint32_t index_count, const float *world_matrix,
+                                      uint32_t color_packed, const float *custom, uint8_t custom_bytes) {
     NT_ASSERT(positions != NULL && indices != NULL && world_matrix != NULL);
     NT_ASSERT(vertex_count > 0U && index_count > 0U && "nt_sprite_renderer_emit_geometry: empty geometry");
     NT_ASSERT(index_count % 3U == 0U && "nt_sprite_renderer_emit_geometry: indices must form whole triangles");
@@ -622,7 +622,7 @@ void nt_sprite_renderer_emit_geometry(nt_atlas_t atlas, uint32_t region_index, c
     NT_ASSERT(vertex_count <= 65536U && index_count <= UINT32_MAX / 4U && "nt_sprite_renderer_emit_geometry: geometry too large");
 
     nt_atlas_region_view_t h;
-    nt_atlas_region_view(atlas, region_index, &h);
+    nt_atlas_region_view(sprite, &h);
     nt_sprite_alloc_t a;
     if (!emit_begin(h.page.id, vertex_count, index_count, &a)) {
         return;
@@ -671,15 +671,15 @@ void nt_sprite_renderer_emit_geometry(nt_atlas_t atlas, uint32_t region_index, c
 // #region emit_slice9
 /* src borders pick UV cut; dst borders set rendered corner/edge size. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_sprite_renderer_emit_slice9(nt_atlas_t atlas, uint32_t region_index, const float *world_matrix, float w, float h, float origin_x, float origin_y, const uint16_t src_lrtb[4],
-                                    float slice9_scale, uint32_t color_packed, uint8_t flip_bits, const float *custom, uint8_t custom_bytes) {
+void nt_sprite_renderer_emit_slice9(nt_atlas_sprite_t sprite, const float *world_matrix, float w, float h, float origin_x, float origin_y, const uint16_t src_lrtb[4], float slice9_scale,
+                                    uint32_t color_packed, uint8_t flip_bits, const float *custom, uint8_t custom_bytes) {
     NT_ASSERT(world_matrix != NULL && "emit_slice9: world_matrix must be non-NULL (pass NT_MATH_MAT4_IDENTITY for none)");
     NT_ASSERT(isfinite(w) && isfinite(h) && isfinite(origin_x) && isfinite(origin_y));
     NT_ASSERT(isfinite(slice9_scale) && slice9_scale > 0.0F && "emit_slice9: slice9_scale must be finite > 0");
     NT_ASSERT(w >= 0.0F && h >= 0.0F && "slice9 target dimensions must be non-negative");
 
     nt_atlas_region_view_t rh;
-    nt_atlas_region_view(atlas, region_index, &rh);
+    nt_atlas_region_view(sprite, &rh);
     nt_sprite_alloc_t a;
     if (!emit_begin(rh.page.id, 16U, 54U, &a)) {
         return;
@@ -724,9 +724,7 @@ static void write_item(const nt_render_item_t *item, const nt_sprite_comp_view_t
     const nt_atlas_region_view_t *resolved = &sv->resolved[s_idx];
     uint8_t flags = sv->flags[s_idx];
     NT_ASSERT((flags & NT_SPRITE_FLAG_RESOLVED) != 0 && "sprite render item: sprite is unresolved");
-    NT_ASSERT(resolved->region != NULL && "sprite render item: resolved region is NULL");
     const nt_texture_region_t *r = resolved->region;
-    NT_ASSERT(resolved->positions != NULL && resolved->uvs != NULL && resolved->indices != NULL);
 
     const float origin_x = (flags & NT_SPRITE_FLAG_ORIGIN_OV) ? sv->origin[s_idx][0] : r->origin_x;
     const float origin_y = (flags & NT_SPRITE_FLAG_ORIGIN_OV) ? sv->origin[s_idx][1] : r->origin_y;
@@ -792,7 +790,7 @@ void nt_sprite_renderer_draw_list(const nt_render_item_t *items, uint32_t count)
         /* Equal batch keys share the page: the run draws with its leader's. */
         const uint16_t leader_sprite = sv.sparse_indices[nt_entity_index(leader)];
         NT_ASSERT(leader_sprite != NT_INVALID_COMP_INDEX && "sprite render item: entity has no sprite component");
-        /* Checked here as well as per item: an unresolved leader has no page and would skip the run. */
+        /* Checked before the per-item assert: the run takes its page from the leader. */
         NT_ASSERT((sv.flags[leader_sprite] & NT_SPRITE_FLAG_RESOLVED) != 0 && "sprite render item: sprite is unresolved");
         const uint32_t page_tex = sv.resolved[leader_sprite].page.id;
         /* Before the resolve, so the run's pipeline and vertex-input creates fall under its note. */

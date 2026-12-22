@@ -48,11 +48,15 @@ typedef struct {
     void *_pack_blob;
     uint32_t _pack_total;
     nt_hash32_t _atlas_pack_id;
+    nt_hash64_t _atlas_rid;
 } minimal_ui_atlas_t;
 
 minimal_ui_atlas_t minimal_ui_atlas_create(void);
 /* The atlas object the handle publishes now. */
 nt_atlas_t minimal_ui_atlas_object(const minimal_ui_atlas_t *atlas);
+/* Mounts a higher-priority pack publishing the same atlas with its own page and the white and packed
+ * regions at each other's index, and steps. Destroy the returned atlas to fall back; the caller steps. */
+minimal_ui_atlas_t minimal_ui_atlas_replace(const minimal_ui_atlas_t *atlas);
 void minimal_ui_atlas_destroy(minimal_ui_atlas_t *atlas);
 
 #ifdef __cplusplus

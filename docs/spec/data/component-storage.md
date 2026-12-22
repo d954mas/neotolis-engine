@@ -59,7 +59,7 @@ float *nt_transform_comp_rotation(nt_entity_t e); /* vec4 quaternion */
 /* ... */
 ```
 
-Modules with cross-field invariants (e.g. sprite_comp, where `atlas` and
-`region_hash` drive a cached `region_index`) return `const` accessors and
+Modules with cross-field invariants (e.g. sprite_comp, where the region
+reference drives the cached resolved region) return `const` accessors and
 provide dedicated setters instead. See per-component sections in [Transform System](transform.md) and [Render-Related Components](../render/render-components.md)
 for the actual API surface.

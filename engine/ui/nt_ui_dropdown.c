@@ -139,41 +139,31 @@ static void assert_style_valid(const nt_ui_dropdown_style_t *style) {
 
 /* Apply a per-state look onto a decl: the state's bg art (atomic inherit from idle) tinted, or a flat fill. */
 static void dropdown_apply_bg(Clay_ElementDeclaration *decl, const nt_ui_dd_state_t *st, const nt_ui_dd_state_t *idle, float slice9_scale) {
-    const nt_atlas_sprite_t bg = nt_atlas_ref_resolve(nt_ui_ref_or(st->bg, idle->bg));
-    if (bg.atlas.id != 0U) {
-        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = bg.atlas, .region_index = bg.region, .slice9_scale = slice9_scale};
-        decl->image = (Clay_ImageElementConfig){.imageData = p};
+    decl->image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(st->bg, idle->bg), slice9_scale);
+    if (decl->image.imageData != NULL) {
         decl->backgroundColor = nt_ui_unpack_tint(st->bg_tint);
     } else {
         decl->backgroundColor = (st->fill != 0U) ? nt_ui_unpack_abgr(st->fill) : (Clay_Color){0};
     }
 }
 
-/* The chevron art, or atlas 0 when it will not draw (zero box or unresolved ref). One predicate so the
+/* The chevron art, or NULL when it will not draw (zero box or unresolved ref). One predicate so the
  * custom-trigger path gates the GROW spacer on the same condition (no spacer when no chevron). */
-static nt_atlas_sprite_t dropdown_chevron(const nt_ui_dropdown_style_t *style) {
-    if (style->chevron_size == 0U) {
-        return (nt_atlas_sprite_t){0};
-    }
-    return nt_atlas_ref_resolve(style->chevron);
-}
+static nt_ui_image_payload_t *dropdown_chevron(const nt_ui_dropdown_style_t *style) { return style->chevron_size != 0U ? nt_ui_internal_image_payload(style->chevron, 1.0F) : NULL; }
 
 /* The chevron sprite at the trigger's right edge. Eased open-rotation: 0 closed -> ~180deg open (the
  * down chevron flips to point up). Drawn on the fill layer; tinted; no-op when no ref / chevron_size 0.
  * chevron_id 0 -> anonymous (plain trigger); a derived id lets the custom-trigger path expose a bbox probe. */
-static void dropdown_declare_chevron(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t chevron_id, const nt_ui_dropdown_style_t *style, nt_atlas_sprite_t chevron, float open_t) {
-    if (chevron.atlas.id == 0U) {
+static void dropdown_declare_chevron(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t chevron_id, const nt_ui_dropdown_style_t *style, nt_ui_image_payload_t *chevron, float open_t) {
+    if (chevron == NULL) {
         return;
     }
-    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = chevron.atlas, .region_index = chevron.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
     /* Eased rotation tied to the open amount so the affordance reads the open/close reveal. */
     const nt_ui_transform_t chev_t = {.scale_x = 1.0F, .scale_y = 1.0F, .scale_z = 1.0F, .rotation_z = open_t * 3.14159265F};
     const nt_ui_element_data_t *chev_data = nt_ui_make_element_data_xform(fill_layer, NULL, &chev_t, 1.0F);
     CLAY({.id = (Clay_ElementId){.id = chevron_id},
           .layout = {.sizing = {CLAY_SIZING_FIXED((float)style->chevron_size), CLAY_SIZING_FIXED((float)style->chevron_size)}},
-          .image = (Clay_ImageElementConfig){.imageData = p},
+          .image = (Clay_ImageElementConfig){.imageData = chevron},
           .backgroundColor = nt_ui_unpack_tint(style->chevron_tint),
           .userData = (void *)chev_data}) {}
 }
@@ -229,12 +219,7 @@ static bool dropdown_declare_row(nt_ui_context_t *ctx, uint8_t fill_layer, uint8
         if (style->icon_size > 0U) {
             const float gut = (float)style->icon_size;
             CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-                const nt_atlas_sprite_t ic = nt_atlas_ref_resolve(icon);
-                if (ic.atlas.id != 0U) {
-                    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-                    *p = (nt_ui_image_payload_t){.atlas = ic.atlas, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
-                    CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = (Clay_ImageElementConfig){.imageData = p}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
-                }
+                CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = {.imageData = nt_ui_internal_image_payload(icon, 1.0F)}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
             }
         }
         /* Label cell carries a stable id so tests can probe its aligned x position (icon-gutter probe). */
@@ -306,11 +291,9 @@ static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t
 
 /* Apply the list-panel slice9 art (tinted) or the flat panel_fill onto a decl. IMAGE bg can't round, so
  * cornerRadius is only set in the flat branch. Shared by the scroll-wrapper + plain-panel list bodies. */
-static void combo_apply_panel_bg(Clay_ElementDeclaration *decl, const nt_ui_dropdown_style_t *style, nt_atlas_sprite_t panel_art) {
-    if (panel_art.atlas.id != 0U) {
-        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = panel_art.atlas, .region_index = panel_art.region, .slice9_scale = style->slice9_scale};
-        decl->image = (Clay_ImageElementConfig){.imageData = p};
+static void combo_apply_panel_bg(Clay_ElementDeclaration *decl, const nt_ui_dropdown_style_t *style) {
+    decl->image.imageData = nt_ui_internal_image_payload(style->panel_bg, style->slice9_scale);
+    if (decl->image.imageData != NULL) {
         decl->backgroundColor = nt_ui_unpack_tint(style->panel_tint);
     } else {
         decl->backgroundColor = (style->panel_fill != 0U) ? nt_ui_unpack_abgr(style->panel_fill) : (Clay_Color){0};
@@ -322,13 +305,13 @@ static void combo_apply_panel_bg(Clay_ElementDeclaration *decl, const nt_ui_drop
  * slot per open. When max_visible_rows > 0 the viewport FITs short lists and caps+scrolls long ones (the immediate API
  * discovers the row count during the frame, so the cap is a height bound, not a count branch). Otherwise a
  * plain panel. Leaves the inner row container OPEN for the selectables. */
-static void combo_open_body(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t id, const nt_ui_dropdown_style_t *style, bool scrolls, nt_atlas_sprite_t panel_art) {
+static void combo_open_body(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t id, const nt_ui_dropdown_style_t *style, bool scrolls) {
     const float panel_w = (float)style->min_width;
     if (scrolls) {
         const float view_h = ((float)style->max_visible_rows * (float)style->row_height) + (2.0F * (float)style->pad);
         nt_ui_scroll_style_t sst = style->list_scroll;
         Clay_ElementDeclaration scroll_decl = {.layout = {.sizing = {CLAY_SIZING_FIT(.min = panel_w), CLAY_SIZING_FIT(.max = view_h)}, .padding = CLAY_PADDING_ALL(style->pad)}};
-        combo_apply_panel_bg(&scroll_decl, style, panel_art);
+        combo_apply_panel_bg(&scroll_decl, style);
         nt_ui_scroll_begin(ctx, nt_ui_make_element_data(fill_layer, NULL), dropdown_scroll_id(id), &sst, &scroll_decl);
         nt_ui_clay_priv_open_element();
         nt_ui_clay_priv_configure_open_element((Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 2}});
@@ -338,7 +321,7 @@ static void combo_open_body(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t i
         .id = (Clay_ElementId){.id = dropdown_panel_id(id)},
         .layout = {.sizing = {.width = CLAY_SIZING_FIT(.min = panel_w), .height = CLAY_SIZING_FIT(0)}, .padding = CLAY_PADDING_ALL(style->pad), .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 2},
         .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)};
-    combo_apply_panel_bg(&panel, style, panel_art);
+    combo_apply_panel_bg(&panel, style);
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(panel);
 }
@@ -360,13 +343,11 @@ static bool combo_open_list(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t la
     pst.ease_speed = style->open_ease_speed;
     pst.layer = fill_layer;
 
-    const nt_atlas_sprite_t panel_art = nt_atlas_ref_resolve(style->panel_bg);
-
     if (!nt_ui_popup_begin(ctx, id, &pst, &anc, NULL)) {
         return false; /* hidden: nothing declared, no end */
     }
     const bool scrolls = (style->max_visible_rows > 0U);
-    combo_open_body(ctx, fill_layer, id, style, scrolls, panel_art);
+    combo_open_body(ctx, fill_layer, id, style, scrolls);
 
     ctx->pending_combo.style = style;
     ctx->pending_combo.id = id;
@@ -422,8 +403,8 @@ bool nt_ui_combo_preview_end(nt_ui_context_t *ctx) {
      * content — draw it in the custom trigger too. GROW spacer pushes it to the right edge past the game's
      * content (mirrors the plain trigger's [content GROW][chevron] tail). Both gated on the chevron actually
      * drawing: opting out (chevron_size 0 / no ref) emits NEITHER, so the game owns the trigger interior. */
-    const nt_atlas_sprite_t chevron = dropdown_chevron(style);
-    if (chevron.atlas.id != 0U) {
+    nt_ui_image_payload_t *chevron = dropdown_chevron(style);
+    if (chevron != NULL) {
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}}}) {}
         dropdown_declare_chevron(ctx, fill_layer, dropdown_chevron_id(id), style, chevron, ctx->pending_combo.trigger_open_t);
     }

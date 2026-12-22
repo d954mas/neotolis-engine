@@ -69,8 +69,8 @@ typedef struct {
     bool selected;              /* checkmark (toggle/radio menu items); a parent row asserts it is false */
     uint8_t _pad[2];
 } nt_ui_menu_item_opts_t;
-/* 64-bit: 24 ref + 8 ptr + 4 bools/pad = 36 -> 40 (8-align). wasm 32-bit: 24 + 4 + 4 = 32. Both = a
- * multiple of the 8-byte ref alignment; express portably as 24 + the (ptr+4) cell rounded up to 8. */
+/* 64-bit: 16 ref + 8 ptr + 4 bools/pad = 28 -> 32 (8-align). wasm 32-bit: 16 + 4 + 4 = 24. Both = a
+ * multiple of the 8-byte ref alignment; express portably as 16 + the (ptr+4) cell rounded up to 8. */
 _Static_assert(sizeof(nt_ui_menu_item_opts_t) == 16 + (((sizeof(void *) + 4) + 7) / 8 * 8), "nt_ui_menu_item_opts_t stable ABI (16 ref + ptr + 2 bool + pad, 8-aligned)");
 
 /* The mouse-aim corridor guarding one open child level. apex: the cursor when another row of the parent's

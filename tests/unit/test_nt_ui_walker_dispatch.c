@@ -69,6 +69,65 @@ static void inject_frozen_cmds(int32_t count) { ui_walker_fixture_inject_cmds(&s
 
 /* ---- Tests ---- */
 
+/* One declared and walked frame: an image of the packed region, or a filled rect on the white one. */
+static void frame_image_or_rect(bool image) {
+    const nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
+    const Clay_ElementDeclaration box = {.layout = {.sizing = {CLAY_SIZING_FIXED(32), CLAY_SIZING_FIXED(32)}}};
+    if (image) {
+        const nt_ui_image_style_t style = nt_ui_image_style_defaults();
+        nt_ui_image(s_fx.ctx, NULL, nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_PACKED_HASH), &style, &box);
+    } else {
+        CLAY({.layout = box.layout, .backgroundColor = {255, 255, 255, 255}}) {}
+    }
+    nt_ui_end(s_fx.ctx);
+    nt_ui_walk(s_fx.ctx);
+}
+
+static void assert_emit_u_range(uint16_t want_min, uint16_t want_max) {
+    uint16_t lo = UINT16_MAX;
+    uint16_t hi = 0;
+    for (uint32_t v = 0; v < nt_sprite_test_last_emit().vertex_count; v++) {
+        uint16_t uv[2];
+        nt_sprite_renderer_test_last_emit_texcoord(v, uv);
+        lo = uv[0] < lo ? uv[0] : lo;
+        hi = uv[0] > hi ? uv[0] : hi;
+    }
+    TEST_ASSERT_EQUAL_UINT16(want_min, lo);
+    TEST_ASSERT_EQUAL_UINT16(want_max, hi);
+}
+
+static void assert_ui_draws_from(nt_atlas_t object) {
+    frame_image_or_rect(true);
+    assert_emit_u_range(0x4000U, 0x8000U);
+    const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)s_fx.ctx->frozen_cmds.internalArray[0].renderData.image.imageData;
+    TEST_ASSERT_EQUAL_UINT32(object.id, p->sprite.atlas.id);
+    frame_image_or_rect(false);
+    assert_emit_u_range(0U, 0xFFFFU);
+    TEST_ASSERT_EQUAL_UINT32(object.id, s_fx.ctx->white.atlas.id);
+}
+
+/* A replacement renumbers the regions: images and the white region follow by name, and back. */
+static void test_ui_follows_a_replacement_atlas(void) {
+    const nt_atlas_t first = minimal_ui_atlas_object(&s_fx.atlas);
+    assert_ui_draws_from(first);
+
+    ui_walker_fixture_end_frame(&s_fx); /* page textures are not created inside a pass */
+    minimal_ui_atlas_t replacement = minimal_ui_atlas_replace(&s_fx.atlas);
+    ui_walker_fixture_next_frame(&s_fx);
+    const nt_atlas_t second = minimal_ui_atlas_object(&s_fx.atlas);
+    TEST_ASSERT_NOT_EQUAL_UINT32(first.id, second.id);
+    assert_ui_draws_from(second);
+
+    ui_walker_fixture_end_frame(&s_fx);
+    minimal_ui_atlas_destroy(&replacement);
+    nt_resource_step();
+    ui_walker_fixture_next_frame(&s_fx);
+    const nt_atlas_t back = minimal_ui_atlas_object(&s_fx.atlas);
+    TEST_ASSERT_NOT_EQUAL_UINT32(second.id, back.id);
+    assert_ui_draws_from(back);
+}
+
 /* RECTANGLE -> sprite renderer emit_region (4 verts for white quad) */
 static void test_dispatch_rectangle(void) {
     Clay_RenderCommand *c = &s_test_cmds[0];
@@ -130,8 +189,8 @@ static void test_dispatch_text_unbound_font_asserts(void) {
 
 /* IMAGE -> reads nt_ui_image_payload_t and emits one region. */
 static void test_dispatch_image(void) {
-    s_image_payload.atlas = minimal_ui_atlas_object(&s_fx.atlas);
-    s_image_payload.region_index = s_fx.atlas.polygon_region_idx; /* 6-vert hull */
+    s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
+    s_image_payload.sprite.region = s_fx.atlas.polygon_region_idx; /* 6-vert hull */
     s_image_payload.flip_bits = 0;
 
     Clay_RenderCommand *c = &s_test_cmds[0];
@@ -243,8 +302,8 @@ static void test_dispatch_none_silent_skip(void) {
 
 /* Non-zero tint must NOT hit the "untinted" shortcut. */
 static void test_dispatch_image_tinted_packs_color(void) {
-    s_image_payload.atlas = minimal_ui_atlas_object(&s_fx.atlas);
-    s_image_payload.region_index = s_fx.atlas.white_region_idx;
+    s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
+    s_image_payload.sprite.region = s_fx.atlas.white_region_idx;
     s_image_payload.flip_bits = 0;
 
     Clay_RenderCommand *c = &s_test_cmds[0];
@@ -412,8 +471,8 @@ static void test_dispatch_border_mixed_radii(void) {
 
 /* Rounded IMAGE asserts -- rounded edges must be baked into the atlas. */
 static void test_dispatch_image_nonzero_radius_asserts(void) {
-    s_image_payload.atlas = minimal_ui_atlas_object(&s_fx.atlas);
-    s_image_payload.region_index = s_fx.atlas.white_region_idx;
+    s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
+    s_image_payload.sprite.region = s_fx.atlas.white_region_idx;
     s_image_payload.flip_bits = 0;
 
     Clay_RenderCommand *c = &s_test_cmds[0];
@@ -429,8 +488,8 @@ static void test_dispatch_image_nonzero_radius_asserts(void) {
 
 /* Default origin (atlas 0.5,0.5) -> bbox-fill: atlas (0,8) at bbox left-mid -> GL (100,468). */
 static void test_dispatch_image_non_slice9_vertex_positions(void) {
-    s_image_payload.atlas = minimal_ui_atlas_object(&s_fx.atlas);
-    s_image_payload.region_index = s_fx.atlas.polygon_region_idx;
+    s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
+    s_image_payload.sprite.region = s_fx.atlas.polygon_region_idx;
     s_image_payload.flip_bits = 0;
 
     Clay_RenderCommand *c = &s_test_cmds[0];
@@ -457,8 +516,8 @@ static void test_dispatch_image_non_slice9_vertex_positions(void) {
  * baked twice -> m[5]=+4. emit_region: m_translate' = (132-16, 468-48) = (116, 420).
  * v0 (0, 8): (116, 4*8+420) = (116, 452). v3 (16, 16): (180, 484). */
 static void test_dispatch_image_origin_override_shifts_anchor(void) {
-    s_image_payload.atlas = minimal_ui_atlas_object(&s_fx.atlas);
-    s_image_payload.region_index = s_fx.atlas.polygon_region_idx;
+    s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
+    s_image_payload.sprite.region = s_fx.atlas.polygon_region_idx;
     s_image_payload.flip_bits = 0;
     s_image_payload.flags = NT_UI_IMAGE_ORIGIN_OVERRIDE;
     s_image_payload.origin_x = 0.25F;
@@ -779,7 +838,7 @@ static void test_dispatch_3d_element_depth_bias_uses_hierarchy_depth(void) {
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
 /* Widgets emit only resolved objects: a dead one in a payload is a missed sync. */
 static void test_dispatch_image_with_a_dead_atlas_asserts(void) {
-    nt_ui_image_payload_t bad = {.atlas = {.id = 0xDEADBEEFU}, .region_index = 0, .flip_bits = 0};
+    nt_ui_image_payload_t bad = {.sprite = {{.id = 0xDEADBEEFU}, 0}, .flip_bits = 0};
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
     c->boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 64, .height = 64};
@@ -800,6 +859,7 @@ static void test_walk_against_an_atlas_without_the_white_region_asserts(void) {
 
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_ui_follows_a_replacement_atlas);
     RUN_TEST(test_dispatch_rectangle);
     RUN_TEST(test_dispatch_rectangle_zero_radius_keeps_fast_path);
     RUN_TEST(test_dispatch_rectangle_rounded_emits_fan);

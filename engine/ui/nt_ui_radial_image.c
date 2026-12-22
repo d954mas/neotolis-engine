@@ -35,12 +35,6 @@ void nt_ui_radial_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
         NT_ASSERT(decl->userData == NULL && "nt_ui_radial_image: decl->userData must be NULL (data param controls)");
     }
 
-    /* No-art terminal: skip the emit on an unresolved/no-art ref (mirror nt_ui_fill.c). */
-    const nt_atlas_sprite_t art = nt_atlas_ref_resolve(region);
-    if (art.atlas.id == 0U) {
-        return;
-    }
-
     /* Per-widget TINT color -> a_tint (0..1 floats). mode/dim stay material-level. */
     const Clay_Color tint_rgb = nt_ui_unpack_abgr(style->tint_color_packed);
 
@@ -50,8 +44,7 @@ void nt_ui_radial_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     };
     static const char *const attr_names[] = {"a_radial", "a_tint", "a_uvrect", "a_layout", NULL};
     const nt_ui_image_custom_t img = {
-        .atlas = art.atlas,
-        .region_index = art.region,
+        .sprite = nt_atlas_ref_resolve(region),
         .material = style->material,
         .custom_attrs = blk,
         .custom_bytes = (uint8_t)sizeof blk,

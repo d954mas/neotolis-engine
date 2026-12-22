@@ -964,15 +964,16 @@ meaning). It is a plain 16-byte value: the widget APIs that take atlas art —
 `nt_ui_image`, `nt_ui_panel_begin`, `nt_ui_rich_image`, and the widget style structs —
 take it by value or inside const styles, and resolve it by name with `nt_atlas_ref_resolve`
 when they emit, so a replacement or restored atlas is followed. An unresolved ref (atlas
-not published, name absent) emits nothing: layout that measures it collapses until the
-atlas returns.
+not published, name absent) draws no art: the element keeps its box, input and any flat fill
+or text mark its style gives. Only a rich-text inline image collapses, because its size comes
+from the region.
 
 `nt_ui_set_atlas_white_region(ctx, atlas, white_name_hash)` names the context's 1×1, PPU 1
 white region the same way; the context keeps the resolved white region and refreshes it when
 the atlas publishes another object. The walk draws nothing until the atlas publishes; every
 published object must hold that name, and the first draw against an object without it asserts. Rich text's `default_atlas` is a resource too, and `<img=name/>` resolves by name
 against it. A payload carries the resolved object and region of its own frame; a payload
-naming a destroyed object is a missed resource sync and asserts.
+naming a destroyed object asserts: do not unmount or restore between declaration and walk.
 
 ## Device rect
 

@@ -32,7 +32,6 @@ typedef enum {
 typedef enum {
         NT_ASSET_STATE_REGISTERED = 0, /* meta exists, data not loaded */
         NT_ASSET_STATE_FAILED,         /* error, permanent, no retry */
-        NT_ASSET_STATE_LOADING,        /* being activated; slot state may also wait for publication */
         NT_ASSET_STATE_READY,          /* runtime handle valid; for slots this means published winner fully usable */
     } nt_asset_state_t;
 ```

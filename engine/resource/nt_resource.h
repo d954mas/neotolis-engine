@@ -138,14 +138,14 @@ const uint8_t *nt_resource_sibling_bytes(nt_hash64_t entry_id, uint8_t asset_typ
 nt_resource_t nt_resource_find(nt_hash64_t resource_id);
 
 uint32_t nt_resource_get(nt_resource_t handle);
-/* READY means the published winner is usable, including synchronized auxiliary data. */
+/* READY means the published winner is usable. */
 bool nt_resource_is_ready(nt_resource_t handle);
 uint8_t nt_resource_get_state(nt_resource_t handle);
 /* Returns the asset type (NT_ASSET_*) the slot was created for. Returns 0
  * for invalid handles. Useful for runtime type checks at API
  * boundaries (e.g. nt_atlas_*() asserting it received an atlas resource). */
 uint8_t nt_resource_get_asset_type(nt_resource_t handle);
-/* Advances during resolve when a published winner, state, or auxiliary payload changes,
+/* Advances during resolve when a published winner, handle or state changes,
  * and immediately on unmount, unregister, or restore_gpu when a published slot is cleared. */
 uint32_t nt_resource_publication_epoch(void);
 

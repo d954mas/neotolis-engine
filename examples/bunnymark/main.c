@@ -116,14 +116,17 @@ static uint32_t s_bunny_count;
 static bool s_initial_spawned;
 static uint32_t s_initial_count = BUNNY_INITIAL_COUNT;
 
-static uint16_t s_variant_region_idx[5]; /* indices in s_variant_atlas */
+/* Region hashes are codegen'd by the builder into bunnymark_sd.h. */
+static const nt_hash64_t k_variant_regions[5] = {
+    ASSET_ATLAS_REGION_BUNNIES_BUNNY_RED_PNG,    ASSET_ATLAS_REGION_BUNNIES_BUNNY_GREEN_PNG,  ASSET_ATLAS_REGION_BUNNIES_BUNNY_BLUE_PNG,
+    ASSET_ATLAS_REGION_BUNNIES_BUNNY_YELLOW_PNG, ASSET_ATLAS_REGION_BUNNIES_BUNNY_PURPLE_PNG,
+};
 
 static nt_render_item_t s_items[BUNNY_MAX];
 
 static nt_bunny_rng_t s_rng = {.state = 0x9E3779B97F4A7C15ULL}; /* non-zero seed */
 
 static bool s_pack_dumped;
-static nt_atlas_t s_variant_atlas; /* atlas object the cached indices belong to; 0 = none */
 
 /* ---- Helpers ---- */
 
@@ -176,31 +179,6 @@ static void toggle_atlas_quality(void) {
 }
 // #endregion
 
-/* An index is valid only for the object it was found in: the SD/HD toggle publishes another one. */
-static void resolve_atlas_regions(void) {
-    const nt_atlas_t atlas = {nt_resource_get(s_atlas_handle)};
-    if (atlas.id == s_variant_atlas.id) {
-        return;
-    }
-    s_variant_atlas = (nt_atlas_t){0};
-    if (atlas.id == 0) {
-        return;
-    }
-    /* Region hashes are codegen'd by the builder into bunnymark_sd.h —
-     * single source of truth. If the builder's hash function or region
-     * naming changes, this rebuilds against the new constants automatically. */
-    static const nt_hash64_t names[5] = {
-        ASSET_ATLAS_REGION_BUNNIES_BUNNY_RED_PNG,    ASSET_ATLAS_REGION_BUNNIES_BUNNY_GREEN_PNG,  ASSET_ATLAS_REGION_BUNNIES_BUNNY_BLUE_PNG,
-        ASSET_ATLAS_REGION_BUNNIES_BUNNY_YELLOW_PNG, ASSET_ATLAS_REGION_BUNNIES_BUNNY_PURPLE_PNG,
-    };
-    for (int i = 0; i < 5; i++) {
-        uint32_t ridx = nt_atlas_find_region(atlas, names[i].value);
-        NT_ASSERT(ridx != NT_ATLAS_INVALID_REGION && "bunny region not found in atlas");
-        s_variant_region_idx[i] = (uint16_t)ridx;
-    }
-    s_variant_atlas = atlas;
-}
-
 // #region spawn
 static void init_bunny_entity(uint32_t i) {
     s_entities[i] = nt_entity_create();
@@ -224,14 +202,10 @@ static void spawn_one_defold(void) {
     if (s_bunny_count >= BUNNY_MAX) {
         return; /* hard cap */
     }
-    if (s_variant_atlas.id == 0) {
-        return;
-    }
     uint32_t i = s_bunny_count++;
     init_bunny_entity(i);
     nt_bunny_init_defold(&s_bunnies[i], (float)s_canvas_w(), &s_rng);
-    /* Region picked per spawn from the cached 5. */
-    nt_sprite_comp_set_region(s_entities[i], s_atlas_handle, s_variant_region_idx[s_bunnies[i].variant]);
+    nt_sprite_comp_set_region(s_entities[i], nt_atlas_ref(s_atlas_handle, k_variant_regions[s_bunnies[i].variant].value));
     *nt_transform_comp_dirty(s_entities[i]) = true;
 }
 
@@ -311,9 +285,7 @@ static void frame(void) {
         s_pack_dumped = true;
     }
 
-    /* Region indices re-resolve per atlas object; spawns pick a variant from them. */
-    resolve_atlas_regions();
-    if (s_variant_atlas.id != 0 && !s_initial_spawned) {
+    if (nt_resource_is_ready(s_atlas_handle) && !s_initial_spawned) {
         spawn_n_defold(s_initial_count);
         s_initial_spawned = true;
     }
@@ -411,7 +383,7 @@ static void frame(void) {
 
     /* ---- Render ---- */
     const nt_material_info_t *mat_info = nt_material_get_info(s_sprite_material);
-    bool can_render = s_variant_atlas.id != 0 && mat_info && nt_gfx_program_ready(mat_info->program) && s_bunny_count > 0;
+    bool can_render = nt_resource_is_ready(s_atlas_handle) && mat_info && nt_gfx_program_ready(mat_info->program) && s_bunny_count > 0;
 
     /* nt_debug_overlay reads frame total via segment named "frame" by convention. */
 #if NT_METRICS_ENABLED && NT_GFX_GPU_TIMING_ENABLED

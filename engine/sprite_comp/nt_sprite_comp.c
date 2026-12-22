@@ -17,14 +17,11 @@
 
 static nt_comp_storage_t s_storage;
 static uint32_t s_last_publication_epoch;
-static bool s_sync_dirty;
 
 /* ---- SoA data arrays ---- */
 
-static nt_resource_t *s_atlas;
-static uint64_t *s_region_hash;
-static uint16_t *s_region_index; /* cache: index in s_object */
-static nt_atlas_t *s_object;     /* cache: atlas object the index and the view belong to */
+static nt_atlas_region_ref_t *s_ref; /* what the game bound: the identity */
+static nt_atlas_sprite_t *s_sprite;  /* cache: the ref in the object it was found in; atlas 0 = unresolved */
 static nt_atlas_region_view_t *s_resolved;
 static float (*s_origin)[2];         /* effective origin */
 static uint16_t (*s_slice9_lrtb)[4]; /* per-entity slice9 override [l,r,t,b] */
@@ -33,13 +30,11 @@ static uint8_t *s_flags;
 
 /* ---- Helpers ---- */
 
-/* Views borrow the atlas object, which unmount and restore_gpu destroy at once. A bind only
- * unresolves its own row, so it needs no sync before a view. */
+/* Views borrow the atlas object, which unmount and restore_gpu destroy at once. */
 static void sprite_assert_synced(void) { NT_ASSERT(s_last_publication_epoch == nt_resource_publication_epoch() && "sprite_comp: call nt_sprite_comp_sync_resources after the last resource change"); }
 
 static void sprite_clear_resolved(uint16_t idx) {
-    s_region_index[idx] = 0;
-    s_object[idx] = (nt_atlas_t){0};
+    s_sprite[idx] = (nt_atlas_sprite_t){0};
     s_resolved[idx] = (nt_atlas_region_view_t){0};
     s_flags[idx] &= (uint8_t)~NT_SPRITE_FLAG_RESOLVED;
     if ((s_flags[idx] & NT_SPRITE_FLAG_ORIGIN_OV) == 0) {
@@ -56,35 +51,26 @@ static void sprite_set_authored_origin(uint16_t idx) {
     s_origin[idx][1] = s_resolved[idx].region->origin_y;
 }
 
-static void sprite_cache_region(uint16_t idx, nt_atlas_t object, uint32_t region) {
-    s_object[idx] = object;
-    s_region_index[idx] = (uint16_t)region;
-    nt_atlas_region_view(object, region, &s_resolved[idx]);
-    s_flags[idx] |= (uint8_t)NT_SPRITE_FLAG_RESOLVED;
-    sprite_set_authored_origin(idx);
-}
-
-/* The name is the identity; the index is valid only for the object it was found in. */
 static void sprite_resolve_dense(uint16_t idx) {
-    const nt_atlas_t object = {nt_resource_get(s_atlas[idx])};
-    if ((s_flags[idx] & NT_SPRITE_FLAG_RESOLVED) != 0 && object.id == s_object[idx].id) {
+    const uint32_t published = nt_resource_get(s_ref[idx].atlas);
+    if (published != 0 && published == s_sprite[idx].atlas.id) {
         return;
     }
-    const uint32_t region = object.id != 0 ? nt_atlas_find_region(object, s_region_hash[idx]) : NT_ATLAS_INVALID_REGION;
-    if (region == NT_ATLAS_INVALID_REGION) {
+    s_sprite[idx] = nt_atlas_ref_resolve(s_ref[idx]);
+    if (s_sprite[idx].atlas.id == 0) {
         sprite_clear_resolved(idx);
         return;
     }
-    sprite_cache_region(idx, object, region);
+    nt_atlas_region_view(s_sprite[idx], &s_resolved[idx]);
+    s_flags[idx] |= (uint8_t)NT_SPRITE_FLAG_RESOLVED;
+    sprite_set_authored_origin(idx);
 }
 
 /* ---- Callbacks ---- */
 
 static void sprite_default(uint16_t idx) {
-    s_atlas[idx] = NT_RESOURCE_INVALID;
-    s_region_hash[idx] = 0;
-    s_region_index[idx] = 0;
-    s_object[idx] = (nt_atlas_t){0};
+    s_ref[idx] = (nt_atlas_region_ref_t){0};
+    s_sprite[idx] = (nt_atlas_sprite_t){0};
     s_resolved[idx] = (nt_atlas_region_view_t){0};
     s_origin[idx][0] = 0.0F;
     s_origin[idx][1] = 0.0F;
@@ -94,10 +80,8 @@ static void sprite_default(uint16_t idx) {
 }
 
 static void sprite_swap(uint16_t dst, uint16_t src) {
-    s_atlas[dst] = s_atlas[src];
-    s_region_hash[dst] = s_region_hash[src];
-    s_region_index[dst] = s_region_index[src];
-    s_object[dst] = s_object[src];
+    s_ref[dst] = s_ref[src];
+    s_sprite[dst] = s_sprite[src];
     s_resolved[dst] = s_resolved[src];
     s_origin[dst][0] = s_origin[src][0];
     s_origin[dst][1] = s_origin[src][1];
@@ -116,11 +100,11 @@ static void sprite_on_destroy(nt_entity_t entity) {
 static void sprite_describe(nt_entity_t entity, nt_introspect_sink *s) {
     /* atlas is the resource HANDLE (stable slot), not a name-hash resource_id — emit it as a handle,
        since `resource` on the obs surface always means an nt_hash64 name hash (joinable with resource.list). */
-    s->field_ref(s, "atlas", NT_REF_HANDLE, nt_sprite_comp_atlas(entity)->id);
+    s->field_ref(s, "atlas", NT_REF_HANDLE, nt_sprite_comp_ref(entity)->atlas.id);
     s->field_bool(s, "resolved", nt_sprite_comp_is_resolved(entity));
     s->field_u64(s, "flags", *nt_sprite_comp_flags(entity));
     s->field_floats(s, "origin", nt_sprite_comp_origin(entity), 2);
-    uint64_t rh = *nt_sprite_comp_region_hash(entity);
+    uint64_t rh = nt_sprite_comp_ref(entity)->name_hash;
     if (rh != 0) {
         s->field_u64_hex(s, "region_hash", rh); /* 64-bit name hash: exact hex, not the lossy double channel */
         const char *name = nt_hash64_label((nt_hash64_t){.value = rh});
@@ -129,7 +113,7 @@ static void sprite_describe(nt_entity_t entity, nt_introspect_sink *s) {
         }
     }
     if (nt_sprite_comp_is_resolved(entity)) {
-        s->field_u64(s, "region_index", *nt_sprite_comp_region_index(entity));
+        s->field_u64(s, "region_index", s_sprite[nt_comp_storage_index(&s_storage, entity)].region);
     }
 }
 #endif
@@ -139,7 +123,7 @@ static void sprite_describe(nt_entity_t entity, nt_introspect_sink *s) {
 nt_result_t nt_sprite_comp_init(const nt_sprite_comp_desc_t *desc) {
     NT_ASSERT(desc != NULL);
     NT_ASSERT(desc->capacity > 0);
-    NT_ASSERT(s_atlas == NULL && "sprite_comp already initialized");
+    NT_ASSERT(s_ref == NULL && "sprite_comp already initialized");
 
     nt_result_t res = nt_comp_storage_init(&s_storage, desc->capacity, sprite_default, sprite_swap);
     if (res != NT_OK) {
@@ -147,17 +131,15 @@ nt_result_t nt_sprite_comp_init(const nt_sprite_comp_desc_t *desc) {
     }
 
     uint16_t cap = desc->capacity;
-    s_atlas = (nt_resource_t *)calloc(cap, sizeof(nt_resource_t));
-    s_region_hash = (uint64_t *)calloc(cap, sizeof(uint64_t));
-    s_region_index = (uint16_t *)calloc(cap, sizeof(uint16_t));
-    s_object = (nt_atlas_t *)calloc(cap, sizeof(nt_atlas_t));
+    s_ref = (nt_atlas_region_ref_t *)calloc(cap, sizeof(nt_atlas_region_ref_t));
+    s_sprite = (nt_atlas_sprite_t *)calloc(cap, sizeof(nt_atlas_sprite_t));
     s_resolved = (nt_atlas_region_view_t *)calloc(cap, sizeof(nt_atlas_region_view_t));
     s_origin = calloc(cap, sizeof(*s_origin));
     s_slice9_lrtb = calloc(cap, sizeof(*s_slice9_lrtb));
     s_slice9_scale = (float *)calloc(cap, sizeof(float));
     s_flags = (uint8_t *)calloc(cap, sizeof(uint8_t));
 
-    if (!s_atlas || !s_region_hash || !s_region_index || !s_object || !s_resolved || !s_origin || !s_slice9_lrtb || !s_slice9_scale || !s_flags) {
+    if (!s_ref || !s_sprite || !s_resolved || !s_origin || !s_slice9_lrtb || !s_slice9_scale || !s_flags) {
         nt_sprite_comp_shutdown();
         return NT_ERR_INIT_FAILED;
     }
@@ -175,53 +157,39 @@ nt_result_t nt_sprite_comp_init(const nt_sprite_comp_desc_t *desc) {
     });
 
     s_last_publication_epoch = 0;
-    s_sync_dirty = false;
 
     return NT_OK;
 }
 
 void nt_sprite_comp_shutdown(void) {
-    free(s_atlas);
-    free(s_region_hash);
-    free(s_region_index);
-    free(s_object);
+    free(s_ref);
+    free(s_sprite);
     free(s_resolved);
     free(s_origin);
     free(s_slice9_lrtb);
     free(s_slice9_scale);
     free(s_flags);
-    s_atlas = NULL;
-    s_region_hash = NULL;
-    s_region_index = NULL;
-    s_object = NULL;
+    s_ref = NULL;
+    s_sprite = NULL;
     s_resolved = NULL;
     s_origin = NULL;
     s_slice9_lrtb = NULL;
     s_slice9_scale = NULL;
     s_flags = NULL;
     s_last_publication_epoch = 0;
-    s_sync_dirty = false;
     nt_comp_storage_shutdown(&s_storage);
 }
 
 void nt_sprite_comp_sync_resources(void) {
-    uint16_t count = nt_comp_storage_count(&s_storage);
-    uint32_t publication_epoch = nt_resource_publication_epoch();
-    if (count == 0) {
-        s_last_publication_epoch = publication_epoch;
-        s_sync_dirty = false;
+    const uint32_t publication_epoch = nt_resource_publication_epoch();
+    if (s_last_publication_epoch == publication_epoch) {
         return;
     }
-
-    if (!s_sync_dirty && s_last_publication_epoch == publication_epoch) {
-        return;
-    }
-
+    const uint16_t count = nt_comp_storage_count(&s_storage);
     for (uint16_t i = 0; i < count; i++) {
         sprite_resolve_dense(i);
     }
     s_last_publication_epoch = publication_epoch;
-    s_sync_dirty = false;
 }
 
 /* ---- Per-entity operations ---- */
@@ -240,27 +208,13 @@ bool nt_sprite_comp_is_resolved(nt_entity_t entity) {
 
 /* ---- Region binding ---- */
 
-void nt_sprite_comp_set_region(nt_entity_t entity, nt_resource_t atlas, uint16_t region_index) {
+void nt_sprite_comp_set_region(nt_entity_t entity, nt_atlas_region_ref_t ref) {
     uint16_t idx = nt_comp_storage_index(&s_storage, entity);
     NT_ASSERT(idx != NT_INVALID_COMP_INDEX);
-    const nt_atlas_t object = {nt_resource_get(atlas)};
-    NT_ASSERT(object.id != 0 && nt_resource_get_asset_type(atlas) == NT_ASSET_ATLAS && "nt_sprite_comp_set_region requires a published atlas");
-    s_atlas[idx] = atlas;
-    sprite_cache_region(idx, object, region_index);
-    s_region_hash[idx] = s_resolved[idx].region->name_hash;
-}
-
-void nt_sprite_comp_bind_by_hash(nt_entity_t entity, nt_resource_t atlas, uint64_t name_hash) {
-    uint16_t idx = nt_comp_storage_index(&s_storage, entity);
-    NT_ASSERT(idx != NT_INVALID_COMP_INDEX);
-    NT_ASSERT(atlas.id != 0 && "nt_sprite_comp_bind_by_hash requires a valid atlas handle");
-    /* Before the atlas publishes, the slot type is the type it was requested with. */
-    NT_ASSERT(nt_resource_get_asset_type(atlas) == NT_ASSET_ATLAS && "nt_sprite_comp_bind_by_hash: resource is not an atlas");
-
-    s_atlas[idx] = atlas;
-    s_region_hash[idx] = name_hash;
-    sprite_clear_resolved(idx);
-    s_sync_dirty = true;
+    NT_ASSERT(ref.atlas.id != 0 && "nt_sprite_comp_set_region: unset atlas");
+    s_ref[idx] = ref;
+    s_sprite[idx] = (nt_atlas_sprite_t){0};
+    sprite_resolve_dense(idx);
 }
 
 /* ---- Origin override ---- */
@@ -343,22 +297,10 @@ void nt_sprite_comp_set_flip(nt_entity_t entity, bool flip_x, bool flip_y) {
 
 /* ---- Read accessors ---- */
 
-const nt_resource_t *nt_sprite_comp_atlas(nt_entity_t entity) {
+const nt_atlas_region_ref_t *nt_sprite_comp_ref(nt_entity_t entity) {
     uint16_t idx = nt_comp_storage_index(&s_storage, entity);
     NT_ASSERT(idx != NT_INVALID_COMP_INDEX);
-    return &s_atlas[idx];
-}
-
-const uint64_t *nt_sprite_comp_region_hash(nt_entity_t entity) {
-    uint16_t idx = nt_comp_storage_index(&s_storage, entity);
-    NT_ASSERT(idx != NT_INVALID_COMP_INDEX);
-    return &s_region_hash[idx];
-}
-
-const uint16_t *nt_sprite_comp_region_index(nt_entity_t entity) {
-    uint16_t idx = nt_comp_storage_index(&s_storage, entity);
-    NT_ASSERT(idx != NT_INVALID_COMP_INDEX);
-    return &s_region_index[idx];
+    return &s_ref[idx];
 }
 
 const float *nt_sprite_comp_origin(nt_entity_t entity) {
@@ -381,9 +323,6 @@ nt_sprite_comp_view_t nt_sprite_comp_view(void) {
         .count = nt_comp_storage_count(&s_storage),
         .entity_indices = nt_comp_storage_entities(&s_storage),
         .sparse_indices = nt_comp_storage_sparse(&s_storage),
-        .atlas = s_atlas,
-        .region_hash = s_region_hash,
-        .region_index = s_region_index,
         .resolved = s_resolved,
         .origin = (const float (*)[2])s_origin,
         .slice9_lrtb = (const uint16_t (*)[4])s_slice9_lrtb,

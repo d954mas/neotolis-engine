@@ -586,16 +586,20 @@ void nt_ui_internal_project_layout_to_world(const float m[16], float layout_h, f
  * ctx->white is valid until the next resource change; asserts 1x1 and PPU 1 once per object. */
 nt_atlas_t nt_ui_internal_white(nt_ui_context_t *ctx);
 
-void nt_ui_internal_emit_filled_quad(nt_atlas_t atlas, uint32_t region, const float v[4][2], uint32_t color);
+/* A frame-scratch IMAGE payload of the ref's region, or NULL when it is unset or unresolved: a NULL
+ * imageData draws no image. */
+nt_ui_image_payload_t *nt_ui_internal_image_payload(nt_atlas_region_ref_t ref, float slice9_scale);
 
-void nt_ui_internal_emit_outline(nt_atlas_t atlas, uint32_t region, const float c[4][2], float thickness, uint32_t color);
+void nt_ui_internal_emit_filled_quad(nt_atlas_sprite_t sprite, const float v[4][2], uint32_t color);
+
+void nt_ui_internal_emit_outline(nt_atlas_sprite_t sprite, const float c[4][2], float thickness, uint32_t color);
 
 /* 3D-ctx variants: corners stay in the element's Clay-layout space and `model` (the recorded world
  * mat4) maps them into the scene. Caller binds the perspective view_proj so the debug overlay lands
  * on the element in 3D. The 2D-ctx helpers above pre-project to screen and emit under identity. */
-void nt_ui_internal_emit_filled_quad_m(nt_atlas_t atlas, uint32_t region, const float v[4][2], const float model[16], uint32_t color);
+void nt_ui_internal_emit_filled_quad_m(nt_atlas_sprite_t sprite, const float v[4][2], const float model[16], uint32_t color);
 
-void nt_ui_internal_emit_outline_m(nt_atlas_t atlas, uint32_t region, const float c[4][2], float thickness, const float model[16], uint32_t color);
+void nt_ui_internal_emit_outline_m(nt_atlas_sprite_t sprite, const float c[4][2], float thickness, const float model[16], uint32_t color);
 
 /* The layout AABB (Y-down edges l, t, r, b) of a layout box through m. flat: m maps layout to layout. Else
  * m is the box's world matrix; the quad is clipped to the near and far planes, as the GPU clips it, and

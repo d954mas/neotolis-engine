@@ -67,8 +67,8 @@ spawn count while the left mouse / tap is held.
 ## HD Art (the H toggle)
 
 The `H` key + top-right "Quality" tap zone toggle SD <-> HD packs at runtime.
-Atlas merge re-maps regions in place so live SpriteComponent `region_index`
-values stay valid across the toggle — no `set_region` re-binding is needed.
+Sprites are bound by region name, so `nt_sprite_comp_sync_resources` finds each one
+in the new atlas object — no `set_region` re-binding is needed.
 
 `examples/bunnymark/raw/hd/` holds 5 high-res PNGs with the same filenames as
 the SD variants (`bunny_red.png`, `bunny_green.png`, `bunny_blue.png`,

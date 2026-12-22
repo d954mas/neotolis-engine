@@ -84,22 +84,22 @@ void nt_sprite_renderer_set_material(nt_material_t mat);
 
 /* Emit one atlas region at one mat4 transform.
  *
- *   atlas, region_index - a live atlas object and a region of it (asserted),
- *                         e.g. from nt_atlas_ref_resolve.
+ *   sprite        - a region of a live atlas object (asserted), e.g. from
+ *                   nt_atlas_ref_resolve.
  *   world_matrix  - 16-float column-major mat4 (cglm convention). Only
  *                   m[0/1/2/4/5/6/12/13/14] are read: columns 0+1 carry
  *                   2D rotation/scale, m[12/13/14] carry translation.
  *   origin_x, _y  - pivot in normalized region-space (e.g. {0.5, 0.5}).
  *   color_packed  - 0xAABBGGRR, straight alpha (the shader premultiplies).
  *   flip_bits     - NT_SPRITE_FLAG_FLIP_X | _FLIP_Y, 0 = none. */
-void nt_sprite_renderer_emit_region(nt_atlas_t atlas, uint32_t region_index, const float *world_matrix, float origin_x, float origin_y, uint32_t color_packed, uint8_t flip_bits, const float *custom,
+void nt_sprite_renderer_emit_region(nt_atlas_sprite_t sprite, const float *world_matrix, float origin_x, float origin_y, uint32_t color_packed, uint8_t flip_bits, const float *custom,
                                     uint8_t custom_bytes);
 
 /* Emit a 9-quad slice9 image. Same vertex format, local space and pipeline as
  * emit_region: the grid is built Y-up around the pivot and flip_bits mirror it
  * by negating positions, so the caller's world_matrix decides which way is up.
  *
- *   atlas, region_index - as emit_region.
+ *   sprite              - as emit_region.
  *   world_matrix        - 16-float column-major mat4, same convention as
  *                         emit_region. Pass NT_MATH_MAT4_IDENTITY for none.
  *   w, h                - rendered size in the matrix's units.
@@ -117,14 +117,14 @@ void nt_sprite_renderer_emit_region(nt_atlas_t atlas, uint32_t region_index, con
  *                         blob triangles; mirroring reverses that, as in emit_region.
  *
  * Emits 16 vertices + 54 indices (4x4 shared grid). */
-void nt_sprite_renderer_emit_slice9(nt_atlas_t atlas, uint32_t region_index, const float *world_matrix, float w, float h, float origin_x, float origin_y, const uint16_t src_lrtb[4],
-                                    float slice9_scale, uint32_t color_packed, uint8_t flip_bits, const float *custom, uint8_t custom_bytes);
+void nt_sprite_renderer_emit_slice9(nt_atlas_sprite_t sprite, const float *world_matrix, float w, float h, float origin_x, float origin_y, const uint16_t src_lrtb[4], float slice9_scale,
+                                    uint32_t color_packed, uint8_t flip_bits, const float *custom, uint8_t custom_bytes);
 
 /* Emit an arbitrary triangle list sampling a single UV from the given
  * atlas region. Intended for solid-color shapes drawn against a
  * white-pixel region (rounded corners, ring sectors, custom fan/strip).
  *
- *   atlas, region_index - the region whose UV centroid is sampled by
+ *   sprite              - the region whose UV centroid is sampled by
  *                         every emitted vertex. Centroid (mean of region
  *                         vertex UVs) avoids texel-corner sampling that
  *                         would bleed neighbours under linear filtering.
@@ -135,8 +135,8 @@ void nt_sprite_renderer_emit_slice9(nt_atlas_t atlas, uint32_t region_index, con
  *   world_matrix        - 16-float column-major mat4 (cglm convention),
  *                         same subset read as emit_region.
  *   color_packed        - 0xAABBGGRR. */
-void nt_sprite_renderer_emit_geometry(nt_atlas_t atlas, uint32_t region_index, const float (*positions)[2], uint32_t vertex_count, const uint16_t *indices, uint32_t index_count,
-                                      const float *world_matrix, uint32_t color_packed, const float *custom, uint8_t custom_bytes);
+void nt_sprite_renderer_emit_geometry(nt_atlas_sprite_t sprite, const float (*positions)[2], uint32_t vertex_count, const uint16_t *indices, uint32_t index_count, const float *world_matrix,
+                                      uint32_t color_packed, const float *custom, uint8_t custom_bytes);
 
 // #region test_access
 #ifdef NT_TEST_ACCESS
