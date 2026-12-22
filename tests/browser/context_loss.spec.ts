@@ -529,7 +529,7 @@ test('context loss: texture creation rejects loss during upload', async ({ page 
   expect(errors, 'unexpected browser/gfx errors').toEqual([]);
 });
 
-// A dying GPU fails the status while the context reads live; the browser reports the loss later.
+// A dying GPU fails the status while the context reads live; the browser reports the loss frames later.
 test('context loss: a loss reported after an incomplete framebuffer recovers', async ({ page }) => {
   test.setTimeout(60_000);
   const errors = trackErrors(page);
@@ -542,7 +542,9 @@ test('context loss: a loss reported after an incomplete framebuffer recovers', a
     window.__ntLossExtension = loss;
     const { checkFramebufferStatus } = gl;
     gl.checkFramebufferStatus = function() {
-      setTimeout(() => loss.loseContext(), 400);
+      let frames = 30;
+      const tick = () => { if (frames-- > 0) requestAnimationFrame(tick); else loss.loseContext(); };
+      tick();
       return gl.FRAMEBUFFER_UNSUPPORTED;
     };
     try {

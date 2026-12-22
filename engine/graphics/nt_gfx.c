@@ -1294,12 +1294,12 @@ void nt_gfx_begin_frame(uint32_t fb_width, uint32_t fb_height) {
     }
 #endif
     if (g_nt_gfx.context_lost && !nt_gfx_backend_query_context_lost()) {
-        if (s_gfx.loss_wait_frames == 0) {
-            NT_GFX_BEGIN(NT_GFX_OP_CONTEXT, NT_GFX_OBJECT_NONE, 0);
-            NT_GFX_END(restore_context());
-        } else {
+        if (s_gfx.loss_wait_frames != 0) {
             s_gfx.loss_wait_frames--;
             NT_ASSERT(s_gfx.loss_wait_frames != 0 && "a GPU check failed on a live context, see its ERROR record");
+        } else {
+            NT_GFX_BEGIN(NT_GFX_OP_CONTEXT, NT_GFX_OBJECT_NONE, 0);
+            NT_GFX_END(restore_context());
         }
     }
     /* After the CONTEXT operation: the remake is ordinary buffer work of the frame. */

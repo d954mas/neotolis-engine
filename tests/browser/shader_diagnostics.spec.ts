@@ -19,13 +19,15 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       const lost = proto.isContextLost;
       const extension = proto.getExtension;
       const infoLog = proto.getShaderInfoLog;
-      // A dying GPU fails the check while the context reads live; the browser reports the loss up to 388 ms later.
+      // A dying GPU fails the check while the context reads live; the browser reports the loss frames later.
       function loseLater(gl: WebGL2RenderingContext) {
         const recovery = extension.call(gl, 'WEBGL_lose_context')!;
         gl.canvas.addEventListener('webglcontextlost', () => setTimeout(() => recovery.restoreContext(), 100), { once: true });
         gl.canvas.addEventListener('webglcontextrestored', () => state.restores++, { once: true });
         state.losses++;
-        setTimeout(() => recovery.loseContext(), 400);
+        let frames = 30;
+        const tick = () => { if (frames-- > 0) requestAnimationFrame(tick); else recovery.loseContext(); };
+        tick();
       }
       // Debug Emscripten builds read each parameter twice, so count stages, not calls.
       const queried = new Set<WebGLShader>();
