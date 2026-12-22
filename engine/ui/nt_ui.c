@@ -1949,7 +1949,7 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, nt_ui_walk_mode_t mode) {
 
     // #region atlas-not-ready-early-out
     /* Async-friendly: skip the walk silently while no atlas with the white region is published. */
-    if (nt_ui_internal_white(ctx).id == 0) {
+    if (!nt_ui_internal_white(ctx)) {
         if (update_metrics) {
             ctx->last_walk_draw_call_delta = 0;
             ctx->last_walk_command_count = 0;
@@ -2151,23 +2151,20 @@ void nt_ui_set_atlas_white_region(nt_ui_context_t *ctx, nt_resource_t atlas, uin
     NT_ASSERT(!ctx->in_frame && "nt_ui_set_atlas_white_region: must be called outside begin/end");
     NT_ASSERT(atlas.id != 0 && "nt_ui_set_atlas_white_region: invalid atlas handle");
     ctx->white_ref = nt_atlas_ref(atlas, white_name_hash);
-    ctx->white = (nt_atlas_sprite_t){0};
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nt_atlas_t nt_ui_internal_white(nt_ui_context_t *ctx) {
-    const uint32_t published = nt_resource_get(ctx->white_ref.atlas);
-    if (published != ctx->white.atlas.id) {
-        ctx->white = nt_atlas_ref_resolve(ctx->white_ref);
-        if (published != 0) {
-            NT_ASSERT(ctx->white.atlas.id != 0 && "nt_ui white region absent from the published atlas");
-            const nt_texture_region_t *r = nt_atlas_region(ctx->white);
-            /* mat4(w,h) needs positions {0,1}x{0,1}: 1x1 source AND PPU=1. */
-            NT_ASSERT(r->source_w == 1 && r->source_h == 1 && "nt_ui white region must be 1x1 source");
-            NT_ASSERT(nt_atlas_inverse_pixels_per_unit(ctx->white.atlas) == 1.0F && "nt_ui white region atlas must have PPU=1");
-        }
+bool nt_ui_internal_white(nt_ui_context_t *ctx) {
+    ctx->white = nt_atlas_ref_resolve(ctx->white_ref);
+    if (ctx->white.atlas.id == 0) {
+        NT_ASSERT(nt_resource_get(ctx->white_ref.atlas) == 0 && "nt_ui white region absent from the published atlas");
+        return false;
     }
-    return ctx->white.atlas;
+    nt_atlas_region_view_t view;
+    nt_atlas_region_view(ctx->white, &view);
+    /* mat4(w,h) needs positions {0,1}x{0,1}: 1x1 source AND PPU=1. */
+    NT_ASSERT(view.region->source_w == 1 && view.region->source_h == 1 && "nt_ui white region must be 1x1 source");
+    NT_ASSERT(view.ipu == 1.0F && "nt_ui white region atlas must have PPU=1");
+    return true;
 }
 
 void nt_ui_set_sprite_material(nt_ui_context_t *ctx, nt_material_t sprite_material) {

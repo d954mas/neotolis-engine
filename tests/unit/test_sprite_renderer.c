@@ -983,7 +983,7 @@ void test_sprite_renderer_custom_attr_emit_bakes_per_vertex(void) {
     /* Emit a quad against the white/rect region — 4 verts, 6 indices. */
     const float positions[4][2] = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}};
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
-    uint32_t region_index = nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R0_HASH);
+    uint32_t region_index = nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, FIXTURE_R0_HASH)).region;
     nt_sprite_renderer_emit_geometry((nt_atlas_sprite_t){obj(s_atlas_res), region_index}, positions, 4, idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, radial, (uint8_t)sizeof(radial));
 
     TEST_ASSERT_EQUAL_UINT32(4, nt_sprite_test_last_emit().vertex_count);
@@ -1014,8 +1014,7 @@ static nt_material_t create_defaults_test_material(float d0) {
 static void emit_test_quad(const float *custom, uint8_t custom_bytes) {
     const float positions[4][2] = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}};
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_geometry((nt_atlas_sprite_t){obj(s_atlas_res), nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R0_HASH)}, positions, 4, idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, custom,
-                                     custom_bytes);
+    nt_sprite_renderer_emit_geometry(nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, FIXTURE_R0_HASH)), positions, 4, idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, custom, custom_bytes);
 }
 
 static void assert_last_emit_custom(const float want[4]) {
@@ -1118,11 +1117,9 @@ void test_sprite_renderer_emit_geometry_asserts_partial_triangle(void) {
     nt_sprite_renderer_set_material(material);
     const float quad[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     const uint16_t whole[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_geometry((nt_atlas_sprite_t){obj(s_atlas_res), nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R0_HASH)}, quad, 4, whole, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL,
-                                     0); /* control */
+    nt_sprite_renderer_emit_geometry(nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, FIXTURE_R0_HASH)), quad, 4, whole, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL, 0); /* control */
     const uint16_t idx[4] = {0, 1, 2, 3};
-    NT_TEST_EXPECT_ASSERT(
-        nt_sprite_renderer_emit_geometry((nt_atlas_sprite_t){obj(s_atlas_res), nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R0_HASH)}, quad, 4, idx, 4, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL, 0));
+    NT_TEST_EXPECT_ASSERT(nt_sprite_renderer_emit_geometry(nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, FIXTURE_R0_HASH)), quad, 4, idx, 4, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, NULL, 0));
 }
 
 /* ---- Test: FLIP_X / FLIP_Y mirror around the region pivot ---- */
@@ -1140,7 +1137,7 @@ void test_sprite_renderer_intrinsic_scale_emit_positions_and_uvs(void) {
     const nt_material_t material = create_test_material();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(material);
-    const uint32_t region = nt_atlas_find_region(obj(s_atlas_res), FIXTURE_R1_HASH);
+    const uint32_t region = nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH)).region;
     const float matrix[16] = {2.0F, 1.0F, 0.5F, 0.0F, -1.0F, 3.0F, -0.25F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 7.0F, -5.0F, 11.0F, 1.0F};
     for (uint8_t flip = 0; flip < 4; flip++) {
         const uint8_t flags = (uint8_t)(((flip & 1U) != 0 ? NT_SPRITE_FLAG_FLIP_X : 0U) | ((flip & 2U) != 0 ? NT_SPRITE_FLAG_FLIP_Y : 0U));
@@ -1224,19 +1221,6 @@ void test_sprite_renderer_flip_mirrors_around_pivot(void) {
 
 /* ---- emit_slice9 NULL-src (atlas-baked borders) tests ---- */
 
-/* Helper: resolve the rs9 region's runtime index in the registered atlas. */
-static uint32_t find_rs9_region_index(nt_resource_t atlas) {
-    const uint32_t count = nt_atlas_region_count(obj(atlas));
-    for (uint32_t i = 0; i < count; i++) {
-        const nt_texture_region_t *r = nt_atlas_region((nt_atlas_sprite_t){obj(atlas), i});
-        if (r->slice9_lrtb[0] == 16 && r->slice9_lrtb[1] == 16 && r->slice9_lrtb[2] == 8 && r->slice9_lrtb[3] == 24) {
-            return i;
-        }
-    }
-    TEST_FAIL_MESSAGE("rs9 region with slice9_lrtb=16/16/8/24 not found");
-    return 0;
-}
-
 /* ---- Test: ECS slice9 honors flip ---- */
 /* The component path mirrors by negating grid positions, so a flipped sprite must
  * pair the same source edge with the opposite end of its footprint. */
@@ -1267,7 +1251,7 @@ void test_emit_slice9_null_src_scale_one_matches_atlas(void) {
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
 
-    const uint32_t rs9 = find_rs9_region_index(s_atlas_res);
+    const uint32_t rs9 = nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, FIXTURE_RS9_HASH)).region;
     const float w = 100.0F;
     const float h = 100.0F;
     nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, NT_MATH_MAT4_IDENTITY, w, h, 0.0F, 0.0F, NULL, 1.0F, 0xFFFFFFFFU, 0, NULL, 0U);
@@ -1307,7 +1291,7 @@ void test_emit_slice9_null_src_scale_two_doubles_borders(void) {
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
 
-    const uint32_t rs9 = find_rs9_region_index(s_atlas_res);
+    const uint32_t rs9 = nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, FIXTURE_RS9_HASH)).region;
     nt_sprite_renderer_emit_slice9((nt_atlas_sprite_t){obj(s_atlas_res), rs9}, NT_MATH_MAT4_IDENTITY, 100.0F, 100.0F, 0.0F, 0.0F, NULL, 2.0F, 0xFFFFFFFFU, 0, NULL, 0U);
 
     TEST_ASSERT_EQUAL_UINT32(16U, nt_sprite_test_last_emit().vertex_count);
@@ -1384,7 +1368,7 @@ void test_emit_slice9_pivot_centers_and_mirrors(void) {
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
 
-    const uint32_t rs9 = find_rs9_region_index(s_atlas_res);
+    const uint32_t rs9 = nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, FIXTURE_RS9_HASH)).region;
     float pos0[3];
     float pos15[3];
 
@@ -1448,13 +1432,15 @@ void test_emit_slice9_bands_follow_pixels_per_unit(void) {
         nt_resource_step();
         TEST_ASSERT_TRUE(nt_resource_is_ready(s_atlas_res));
         /* The replacement is its own object with its own indices: find the region by name again. */
-        const uint32_t region_id = nt_atlas_find_region(obj(s_atlas_res), FIXTURE_RS9_HASH);
+        const uint32_t region_id = nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, FIXTURE_RS9_HASH)).region;
         TEST_ASSERT_EQUAL_UINT32(1U - variant, region_id);
-        const nt_texture_region_t *region = nt_atlas_region((nt_atlas_sprite_t){obj(s_atlas_res), region_id});
+        nt_atlas_region_view_t view;
+        nt_atlas_region_view((nt_atlas_sprite_t){obj(s_atlas_res), region_id}, &view);
+        const nt_texture_region_t *region = view.region;
         TEST_ASSERT_EQUAL_UINT16_ARRAY(borders[variant], region->slice9_lrtb, 4);
         TEST_ASSERT_EQUAL_UINT16(source_sizes[variant][0], region->source_w);
         TEST_ASSERT_EQUAL_UINT16(source_sizes[variant][1], region->source_h);
-        TEST_ASSERT_TRUE(fabsf((1.0F / nt_atlas_inverse_pixels_per_unit(obj(s_atlas_res))) - ppu[variant]) <= 1e-6F);
+        TEST_ASSERT_TRUE(fabsf((1.0F / view.ipu) - ppu[variant]) <= 1e-6F);
         for (uint32_t scale = 0; scale < 2; scale++) {
             const float xs[4] = {0.0F, 4.0F * scales[scale], 137.0F - (2.0F * scales[scale]), 137.0F};
             const float ys[4] = {0.0F, 5.0F * scales[scale], 91.0F - (3.0F * scales[scale]), 91.0F};
@@ -1495,7 +1481,7 @@ void test_emit_slice9_degrades_when_dst_smaller_than_borders(void) {
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
 
-    const uint32_t rs9 = find_rs9_region_index(s_atlas_res); /* 16/16/8/24 borders */
+    const uint32_t rs9 = nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, FIXTURE_RS9_HASH)).region; /* 16/16/8/24 borders */
     const float x = 100.0F;
     const float y = 200.0F;
     float at_xy[16];
@@ -1717,7 +1703,7 @@ void test_sprite_renderer_emits_past_16_bit_vertex_range_use_absolute_indices(vo
     desc.frame_capacity[NT_GFX_FRAME_INDEX] = 64U * 1024U;
     setup_with_gfx_desc(&desc);
     s_atlas_res = register_test_atlas(0xD8ULL);
-    const uint32_t rs9 = find_rs9_region_index(s_atlas_res);
+    const uint32_t rs9 = nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, FIXTURE_RS9_HASH)).region;
     const nt_material_t plain = create_test_material();
     const nt_material_t custom = create_defaults_test_material(1.0F);
     nt_test_frame_finish_links();

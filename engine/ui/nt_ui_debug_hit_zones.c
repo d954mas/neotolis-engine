@@ -225,7 +225,7 @@ void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, nt_ui_debug_hit_mode_t mod
         return;
     }
     /* Missing text mat / font degrades to rects only. */
-    if (ctx->sprite_material.id == 0U || nt_ui_internal_white(ctx).id == 0U) {
+    if (ctx->sprite_material.id == 0U || !nt_ui_internal_white(ctx)) {
         return;
     }
     /* 3D ctx: emit Clay-layout corners under each zone's world mat4 (caller binds the perspective

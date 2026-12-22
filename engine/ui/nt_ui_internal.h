@@ -348,7 +348,7 @@ struct nt_ui_context {
 
     /* The walk and the overlays draw nothing until it resolves (nt_ui_internal_white). */
     nt_atlas_region_ref_t white_ref;
-    nt_atlas_sprite_t white; /* white_ref in the object checked last; valid while that object lives */
+    nt_atlas_sprite_t white; /* white_ref resolved for the current walk */
     /* nt_ui_walk asserts each is non-zero at entry. */
     nt_material_t sprite_material;
     nt_material_t text_material;
@@ -582,9 +582,9 @@ uint32_t nt_ui_internal_pick_zone_3d(const nt_ui_context_t *ctx, float px, float
 /* Layout point under the affine m, then flipped to the Y-up world over [0, layout_h] the 2D walk draws in. */
 void nt_ui_internal_project_layout_to_world(const float m[16], float layout_h, float x, float y, float *out_x, float *out_y);
 
-/* The white region's atlas object, or 0 while none is published: then draw nothing. On success
- * ctx->white is valid until the next resource change; asserts 1x1 and PPU 1 once per object. */
-nt_atlas_t nt_ui_internal_white(nt_ui_context_t *ctx);
+/* Resolves ctx->white for one walk or overlay and asserts it is 1x1 at PPU 1. False while no atlas
+ * publishes it: then draw nothing. */
+bool nt_ui_internal_white(nt_ui_context_t *ctx);
 
 /* A frame-scratch IMAGE payload of the ref's region, or NULL when it is unset or unresolved: a NULL
  * imageData draws no image. */

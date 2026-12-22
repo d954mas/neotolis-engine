@@ -2115,7 +2115,7 @@ void test_on_post_resolve_fires_on_restore_gpu(void) {
     nt_resource_step(); /* resolve may need extra step */
 
     /* Same winner identity (resolve_asset_idx) but different handle → on_post_resolve must fire */
-    TEST_ASSERT_TRUE(s_post_resolve_call_count >= 2);
+    TEST_ASSERT_EQUAL_UINT32(2, s_post_resolve_call_count);
     TEST_ASSERT_NOT_EQUAL(0xBEEF, s_last_post_resolve_handle);
 
     (void)remove("build/test_inv_resolve.ntpack");
@@ -2268,8 +2268,8 @@ void test_virtual_pack_carries_game_defined_types(void) {
 void test_virtual_reuse_same_handle_republishes(void) {
     reset_resolve_state();
     nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.on_post_resolve = mock_on_post_resolve});
-    nt_hash32_t pid = nt_hash32_str("aux_reuse");
-    nt_hash64_t rid = nt_hash64_str("aux_reuse_mesh");
+    nt_hash32_t pid = nt_hash32_str("virtual_reuse");
+    nt_hash64_t rid = nt_hash64_str("virtual_reuse_mesh");
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pid, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pid, rid, NT_ASSET_MESH, 42));
     nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
@@ -2710,21 +2710,19 @@ static uint8_t *build_entry_and_page_pack(uint8_t first_type, uint32_t *out_size
 }
 
 static nt_hash64_t s_sibling_id;
-static uint8_t s_sibling_type;
 static const uint8_t *s_sibling_bytes;
 static uint32_t s_sibling_size;
 
 static uint32_t sibling_probe_activate(const uint8_t *data, uint32_t size) {
     (void)data;
     (void)size;
-    s_sibling_bytes = nt_resource_sibling_bytes(s_sibling_id, s_sibling_type, &s_sibling_size);
+    s_sibling_bytes = nt_resource_sibling_bytes(s_sibling_id, &s_sibling_size);
     return 1;
 }
 
-/* Mounts a fresh copy of the pack and activates its MESH entry, which reads (id, type) as a sibling. */
-static void probe_sibling(uint32_t pack_id, const uint8_t *blob, uint32_t size, nt_hash64_t id, uint8_t type) {
+/* Mounts a fresh copy of the pack and activates its MESH entry, which reads id as a sibling. */
+static void probe_sibling(uint32_t pack_id, const uint8_t *blob, uint32_t size, nt_hash64_t id) {
     s_sibling_id = id;
-    s_sibling_type = type;
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount((nt_hash32_t){pack_id}, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){pack_id}, blob, size));
     nt_resource_step();
@@ -2737,17 +2735,17 @@ static void test_sibling_bytes_reads_another_entry_of_the_activating_pack(void) 
     const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
     const nt_hash64_t page = {entries[1].resource_id};
 
-    probe_sibling(561, blob, size, page, NT_ASSET_ATLAS_PAGE);
+    probe_sibling(561, blob, size, page);
     TEST_ASSERT_EQUAL_PTR(blob + entries[1].offset, s_sibling_bytes);
     TEST_ASSERT_EQUAL_UINT32(entries[1].size, s_sibling_size);
 
     uint32_t page_size = 0;
-    EXPECT_ASSERT((void)nt_resource_sibling_bytes(page, NT_ASSET_ATLAS_PAGE, &page_size));
+    EXPECT_ASSERT((void)nt_resource_sibling_bytes(page, &page_size));
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "only inside an activator"));
-    EXPECT_ASSERT(probe_sibling(562, blob, size, page, NT_ASSET_TEXTURE));
-    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "another type"));
+    EXPECT_ASSERT(probe_sibling(562, blob, size, (nt_hash64_t){entries[0].resource_id}));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "not an input type"));
     nt_resource_unmount((nt_hash32_t){562});
-    EXPECT_ASSERT(probe_sibling(563, blob, size, nt_hash64_str("not_in_pack"), NT_ASSET_ATLAS_PAGE));
+    EXPECT_ASSERT(probe_sibling(563, blob, size, nt_hash64_str("not_in_pack")));
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "missing from the pack"));
     free(blob);
 }

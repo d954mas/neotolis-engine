@@ -23,7 +23,7 @@ static uint32_t s_last_publication_epoch;
 static nt_atlas_region_ref_t *s_ref; /* what the game bound: the identity */
 static nt_atlas_t *s_atlas;          /* object s_resolved borrows from; 0 = unresolved */
 static nt_atlas_region_view_t *s_resolved;
-static float (*s_origin)[2];         /* effective origin */
+static float (*s_origin)[2];         /* the override; read only under ORIGIN_OV */
 static uint16_t (*s_slice9_lrtb)[4]; /* per-entity slice9 override [l,r,t,b] */
 static float *s_slice9_scale;        /* per-entity slice9 scale, default 1.0F */
 static uint8_t *s_flags;
@@ -37,18 +37,6 @@ static void sprite_clear_resolved(uint16_t idx) {
     s_atlas[idx] = (nt_atlas_t){0};
     s_resolved[idx] = (nt_atlas_region_view_t){0};
     s_flags[idx] &= (uint8_t)~NT_SPRITE_FLAG_RESOLVED;
-    if ((s_flags[idx] & NT_SPRITE_FLAG_ORIGIN_OV) == 0) {
-        s_origin[idx][0] = 0.0F;
-        s_origin[idx][1] = 0.0F;
-    }
-}
-
-static void sprite_set_authored_origin(uint16_t idx) {
-    if ((s_flags[idx] & NT_SPRITE_FLAG_ORIGIN_OV) != 0) {
-        return;
-    }
-    s_origin[idx][0] = s_resolved[idx].region->origin_x;
-    s_origin[idx][1] = s_resolved[idx].region->origin_y;
 }
 
 static void sprite_resolve_dense(uint16_t idx) {
@@ -64,7 +52,6 @@ static void sprite_resolve_dense(uint16_t idx) {
     s_atlas[idx] = sprite.atlas;
     nt_atlas_region_view(sprite, &s_resolved[idx]);
     s_flags[idx] |= (uint8_t)NT_SPRITE_FLAG_RESOLVED;
-    sprite_set_authored_origin(idx);
 }
 
 /* ---- Callbacks ---- */
@@ -73,8 +60,6 @@ static void sprite_default(uint16_t idx) {
     s_ref[idx] = (nt_atlas_region_ref_t){0};
     s_atlas[idx] = (nt_atlas_t){0};
     s_resolved[idx] = (nt_atlas_region_view_t){0};
-    s_origin[idx][0] = 0.0F;
-    s_origin[idx][1] = 0.0F;
     memset(s_slice9_lrtb[idx], 0, sizeof(s_slice9_lrtb[0]));
     s_slice9_scale[idx] = 1.0F;
     s_flags[idx] = 0;
@@ -104,7 +89,9 @@ static void sprite_describe(nt_entity_t entity, nt_introspect_sink *s) {
     s->field_ref(s, "atlas", NT_REF_HANDLE, nt_sprite_comp_ref(entity)->atlas.id);
     s->field_bool(s, "resolved", nt_sprite_comp_is_resolved(entity));
     s->field_u64(s, "flags", *nt_sprite_comp_flags(entity));
-    s->field_floats(s, "origin", nt_sprite_comp_origin(entity), 2);
+    float origin[2];
+    nt_sprite_comp_origin(entity, origin);
+    s->field_floats(s, "origin", origin, 2);
     uint64_t rh = nt_sprite_comp_ref(entity)->name_hash;
     if (rh != 0) {
         s->field_u64_hex(s, "region_hash", rh); /* 64-bit name hash: exact hex, not the lossy double channel */
@@ -234,15 +221,6 @@ void nt_sprite_comp_reset_origin(nt_entity_t entity) {
     uint16_t idx = nt_comp_storage_index(&s_storage, entity);
     NT_ASSERT(idx != NT_INVALID_COMP_INDEX);
     s_flags[idx] &= (uint8_t)~NT_SPRITE_FLAG_ORIGIN_OV;
-
-    if ((s_flags[idx] & NT_SPRITE_FLAG_RESOLVED) != 0) {
-        sprite_assert_synced();
-        sprite_set_authored_origin(idx);
-        return;
-    }
-
-    s_origin[idx][0] = 0.0F;
-    s_origin[idx][1] = 0.0F;
 }
 
 /* ---- Slice9 override ---- */
@@ -305,10 +283,23 @@ const nt_atlas_region_ref_t *nt_sprite_comp_ref(nt_entity_t entity) {
     return &s_ref[idx];
 }
 
-const float *nt_sprite_comp_origin(nt_entity_t entity) {
+void nt_sprite_comp_origin(nt_entity_t entity, float out[2]) {
     uint16_t idx = nt_comp_storage_index(&s_storage, entity);
     NT_ASSERT(idx != NT_INVALID_COMP_INDEX);
-    return s_origin[idx];
+    out[0] = 0.0F;
+    out[1] = 0.0F;
+    if ((s_flags[idx] & NT_SPRITE_FLAG_ORIGIN_OV) != 0) {
+        out[0] = s_origin[idx][0];
+        out[1] = s_origin[idx][1];
+        return;
+    }
+    /* Through the ref, not s_resolved: introspection may ask between a resource change and the sync. */
+    const nt_atlas_sprite_t sprite = nt_atlas_ref_resolve(s_ref[idx]);
+    if (sprite.atlas.id != 0) {
+        const nt_texture_region_t *region = nt_atlas_region(sprite);
+        out[0] = region->origin_x;
+        out[1] = region->origin_y;
+    }
 }
 
 const uint8_t *nt_sprite_comp_flags(nt_entity_t entity) {

@@ -311,11 +311,11 @@ static void ui_labelf(const nt_ui_label_style_t *st, const char *fmt, ...) {
     nt_ui_label(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_TEXT), buf, st);
 }
 
-static void declare_glyph(nt_atlas_region_ref_t *ref, float size_px, bool lit) {
+static void declare_glyph(nt_atlas_region_ref_t ref, float size_px, bool lit) {
     nt_ui_image_style_t st = nt_ui_image_style_defaults();
     st.color_packed = lit ? 0xFFFFFFFFU : NT_RGBA8(194, 204, 216, 255);
     const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(size_px), CLAY_SIZING_FIXED(size_px)}}};
-    nt_ui_image(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_ICON), *ref, &st, &decl);
+    nt_ui_image(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_ICON), ref, &st, &decl);
 }
 
 static void declare_diagram_button(nt_gamepad_button_t btn_id, const nt_gamepad_t *pad, gp_family_t family, float width_px, float height_px) {
@@ -343,7 +343,7 @@ static void declare_diagram_button(nt_gamepad_button_t btn_id, const nt_gamepad_
           .backgroundColor = bg,
           .border = {.color = border, .width = {1, 1, 1, 1, 0}},
           .userData = NT_UI_CLAY_DATA(LAYER_UI_BG)}) {
-        declare_glyph(&s_btn_glyphs[family][btn_id], 20.0F, is_down);
+        declare_glyph(s_btn_glyphs[family][btn_id], 20.0F, is_down);
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 1}}) {
             nt_ui_label(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_TEXT), desc->label[family], is_down ? &k_lbl_bright : &k_lbl_body);
             nt_ui_label(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_TEXT), desc->engine_name, &k_lbl_sub);
@@ -366,7 +366,7 @@ static void declare_trigger_bar(nt_gamepad_axis_t axis, const nt_gamepad_t *pad,
           .backgroundColor = k_bg_card,
           .border = {.color = k_border_card, .width = {1, 1, 1, 1, 0}},
           .userData = NT_UI_CLAY_DATA(LAYER_UI_BG)}) {
-        declare_glyph(&s_axis_glyphs[family][axis], 24.0F, value > 0.05F);
+        declare_glyph(s_axis_glyphs[family][axis], 24.0F, value > 0.05F);
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 4}}) {
             CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_CENTER}}}) {
                 ui_labelf(&k_lbl_body, "%s (%s)", desc->label[family], desc->engine_name);
@@ -415,7 +415,7 @@ static void declare_stick_card(bool is_right, const nt_gamepad_t *pad, gp_family
           .border = {.color = border, .width = {1, 1, 1, 1, 0}},
           .userData = NT_UI_CLAY_DATA(LAYER_UI_BG)}) {
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = 6, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_CENTER}}}) {
-            declare_glyph(&s_axis_glyphs[family][k_sticks[s].ax], 20.0F, lit);
+            declare_glyph(s_axis_glyphs[family][k_sticks[s].ax], 20.0F, lit);
             ui_labelf(&k_lbl_body, "%s (%s) +X R / +Y D", k_sticks[s].title, k_gp_buttons[k_sticks[s].click_btn].label[family]);
         }
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(172), CLAY_SIZING_FIXED(172)}}, .custom = {.customData = alloc_custom_cmd(emit_stick_plot, payload)}}) {}
@@ -590,7 +590,7 @@ static void declare_digital_cell(nt_gamepad_button_t bi, const nt_gamepad_t *pad
         st = &k_lbl_bright;
     }
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = 4, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_CENTER}}}) {
-        declare_glyph(&s_btn_glyphs[family][bi], 16.0F, p || r || d);
+        declare_glyph(s_btn_glyphs[family][bi], 16.0F, p || r || d);
         ui_labelf(st, "%-14s -> %-8s %c%c%c", bd->engine_name, bd->label[family], p ? 'P' : '-', r ? 'R' : '-', d ? 'D' : '-');
     }
 }
@@ -601,7 +601,7 @@ static void declare_axis_cell(nt_gamepad_axis_t ai, const nt_gamepad_t *pad, gp_
     const bool nonzero = fabsf(val) > 0.005F;
     const nt_ui_label_style_t *st = nonzero ? &k_lbl_body : &k_lbl_dim;
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = 4, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_CENTER}}}) {
-        declare_glyph(&s_axis_glyphs[family][ai], 16.0F, nonzero);
+        declare_glyph(s_axis_glyphs[family][ai], 16.0F, nonzero);
         if (ai >= NT_GAMEPAD_LEFT_TRIGGER) {
             ui_labelf(st, "%-13s -> %-4s  %.3f", ad->engine_name, ad->label[family], (double)val);
         } else {

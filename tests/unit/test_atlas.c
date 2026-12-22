@@ -174,7 +174,6 @@ void test_atlas_activates_regions_geometry_and_pages(void) {
     build_fixture_blob(buf, sizeof(buf), &size);
     const nt_atlas_t atlas = activate_blob(buf, size);
 
-    TEST_ASSERT_EQUAL_UINT32(3, nt_atlas_region_count(atlas));
     const NtAtlasHeader *header = (const NtAtlasHeader *)buf;
     nt_atlas_region_view_t view;
     nt_atlas_region_view((nt_atlas_sprite_t){atlas, 2}, &view);
@@ -267,7 +266,7 @@ void test_atlas_hash_collisions_probe_correctly(void) {
     uint8_t buf[512];
     const nt_atlas_t atlas = activate_blob(buf, build_mock_atlas_blob(buf, sizeof(buf), &spec));
     for (uint32_t r = 0; r < 3; r++) {
-        TEST_ASSERT_EQUAL_UINT32(r, nt_atlas_find_region(atlas, hashes[r]));
+        TEST_ASSERT_EQUAL_UINT32(r, nt_atlas_ref_resolve(nt_atlas_ref(atlas_resource(), hashes[r])).region);
         TEST_ASSERT_EQUAL_UINT16(10U * (r + 1U), nt_atlas_region((nt_atlas_sprite_t){atlas, r})->source_w);
     }
 }
@@ -290,15 +289,13 @@ void test_atlas_finds_each_of_1000_regions(void) {
     }
     const mock_atlas_spec_t spec = {
         .regions = regions, .region_count = N, .vertices = verts, .total_vertex_count = 3, .indices = indices, .total_index_count = 3, .page_ids = k_mock_page_ids, .page_count = 2};
-    const nt_atlas_t atlas = activate_blob(buf, build_mock_atlas_blob(buf, sizeof(buf), &spec));
-    TEST_ASSERT_EQUAL_UINT32(N, nt_atlas_region_count(atlas));
+    (void)activate_blob(buf, build_mock_atlas_blob(buf, sizeof(buf), &spec));
     for (uint32_t i = 0; i < N; i++) {
-        TEST_ASSERT_EQUAL_UINT32(i, nt_atlas_find_region(atlas, 0x1000ULL + ((uint64_t)i * 16U)));
+        TEST_ASSERT_EQUAL_UINT32(i, nt_atlas_ref_resolve(nt_atlas_ref(atlas_resource(), 0x1000ULL + ((uint64_t)i * 16U))).region);
     }
-    TEST_ASSERT_EQUAL_UINT32(NT_ATLAS_INVALID_REGION, nt_atlas_find_region(atlas, 0x1008ULL));
+    TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_ref_resolve(nt_atlas_ref(atlas_resource(), 0x1008ULL)).atlas.id);
 }
 
-/* The runtime reads serialized atlas_u/v as-is: the builder already applied any D4 transform. */
 /* Positions are source-space (local + trim) * ipu; the authored origin is not baked in. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_atlas_positions_hold_trim_and_scale_not_origin(void) {
@@ -322,7 +319,6 @@ void test_atlas_positions_hold_trim_and_scale_not_origin(void) {
     const NtAssetEntry *atlas_entry = (const NtAssetEntry *)(s_packs[0] + sizeof(NtPackHeader));
     memset(s_packs[0] + atlas_entry->offset, 0, atlas_entry->size);
     memset(buf, 0, sizeof(buf));
-    assert_float_close(0.5F, nt_atlas_inverse_pixels_per_unit(atlas), 1e-6F, "intrinsic scale");
     nt_atlas_region_view_t view;
     nt_atlas_region_view((nt_atlas_sprite_t){atlas, 0}, &view);
     assert_float_close(0.5F, view.ipu, 1e-6F, "view scale");
@@ -365,8 +361,8 @@ void test_atlas_replacement_is_a_new_object_and_refs_follow_by_name(void) {
     TEST_ASSERT_EQUAL_UINT16(2, w);
     found = nt_atlas_ref_resolve(ref);
     TEST_ASSERT_EQUAL_UINT32(second.id, found.atlas.id);
-    TEST_ASSERT_EQUAL_UINT32(0, found.region); /* the same name at its index in the new object */
-    TEST_ASSERT_EQUAL_UINT32(1, nt_atlas_region_count(second));
+    TEST_ASSERT_EQUAL_UINT32(0, found.region);                                    /* the same name at its index in the new object */
+    NT_TEST_EXPECT_ASSERT((void)nt_atlas_region((nt_atlas_sprite_t){second, 1})); /* no region of the first merged in */
 
     /* A name the replacement lacks resolves to nothing, and back once the base returns. */
     const nt_atlas_region_ref_t r1 = nt_atlas_ref(atlas_resource(), FIXTURE_R1_HASH);
@@ -394,7 +390,7 @@ void test_atlas_unmount_destroys_object_and_pages(void) {
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(pages[0]));
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(pages[1]));
     TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_ref_resolve(ref).atlas.id);
-    NT_TEST_EXPECT_ASSERT((void)nt_atlas_region_count(atlas));
+    NT_TEST_EXPECT_ASSERT((void)nt_atlas_page_count(atlas));
 }
 
 /* Context loss rebuilds the atlas as a new object with new pages. */
@@ -417,7 +413,7 @@ void test_atlas_restore_gpu_rebuilds_a_new_object(void) {
     const nt_atlas_t after = published();
     TEST_ASSERT_NOT_EQUAL_UINT32(0, after.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(before.id, after.id);
-    TEST_ASSERT_EQUAL_UINT32(3, nt_atlas_region_count(after));
+    TEST_ASSERT_NOT_NULL(nt_atlas_region((nt_atlas_sprite_t){after, 2}));
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(nt_atlas_page_texture(after, 0)));
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(nt_atlas_page_texture(after, 1)));
 }
@@ -451,7 +447,7 @@ void test_atlas_failed_replacement_keeps_the_lower_object(void) {
     mount_atlas_pack(10, hd, hd_size, pages, 2);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(first.id, published().id);
-    TEST_ASSERT_EQUAL_UINT32(3, nt_atlas_region_count(first));
+    TEST_ASSERT_NOT_NULL(nt_atlas_region((nt_atlas_sprite_t){first, 2}));
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(nt_atlas_page_texture(first, 1)));
     TEST_ASSERT_EQUAL_UINT32(live_before, live_textures());
 }

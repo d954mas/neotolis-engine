@@ -91,7 +91,6 @@ static void build_data(nt_atlas_object_t *a, const uint8_t *data, uint32_t size,
     for (uint32_t i = 0; i < a->region_count; i++) {
         uint32_t pos = (uint32_t)(a->regions[i].name_hash & mask);
         while (a->names[pos] != 0) {
-            NT_ASSERT(a->regions[a->names[pos] - 1U].name_hash != a->regions[i].name_hash && "atlas region name repeated");
             pos = (pos + 1U) & mask;
         }
         a->names[pos] = (uint16_t)(i + 1U);
@@ -107,7 +106,7 @@ static uint32_t atlas_activate(const uint8_t *data, uint32_t size) {
     for (uint8_t p = 0; p < page_count; p++) {
         uint64_t page_id = 0;
         memcpy(&page_id, data + sizeof(NtAtlasHeader) + ((size_t)p * sizeof(uint64_t)), sizeof page_id);
-        page_bytes[p] = nt_resource_sibling_bytes((nt_hash64_t){page_id}, NT_ASSET_ATLAS_PAGE, &page_sizes[p]);
+        page_bytes[p] = nt_resource_sibling_bytes((nt_hash64_t){page_id}, &page_sizes[p]);
     }
     const uint32_t id = nt_pool_alloc(&s_atlas.pool);
     NT_ASSERT(id != 0 && "atlas pool exhausted -- raise nt_atlas_init max_atlases");
@@ -155,22 +154,6 @@ void nt_atlas_shutdown(void) {
     memset(&s_atlas, 0, sizeof s_atlas);
 }
 
-uint32_t nt_atlas_region_count(nt_atlas_t atlas) { return atlas_object(atlas)->region_count; }
-
-uint32_t nt_atlas_find_region(nt_atlas_t atlas, uint64_t name_hash) {
-    const nt_atlas_object_t *a = atlas_object(atlas);
-    const uint32_t mask = a->names_capacity - 1U;
-    for (uint32_t pos = (uint32_t)(name_hash & mask);; pos = (pos + 1U) & mask) {
-        if (a->names[pos] == 0) {
-            return NT_ATLAS_INVALID_REGION;
-        }
-        const uint32_t region = a->names[pos] - 1U;
-        if (a->regions[region].name_hash == name_hash) {
-            return region;
-        }
-    }
-}
-
 const nt_texture_region_t *nt_atlas_region(nt_atlas_sprite_t sprite) {
     const nt_atlas_object_t *a = atlas_object(sprite.atlas);
     NT_ASSERT(sprite.region < a->region_count && "atlas region index out of range");
@@ -199,19 +182,21 @@ nt_texture_t nt_atlas_page_texture(nt_atlas_t atlas, uint8_t page) {
     return a->pages[page];
 }
 
-float nt_atlas_inverse_pixels_per_unit(nt_atlas_t atlas) { return atlas_object(atlas)->ipu; }
-
 nt_atlas_sprite_t nt_atlas_ref_resolve(nt_atlas_region_ref_t ref) {
     NT_ASSERT((ref.atlas.id == 0 || nt_resource_get_asset_type(ref.atlas) == NT_ASSET_ATLAS) && "nt_atlas_ref_resolve: resource is not an atlas");
     const nt_atlas_t object = {nt_resource_get(ref.atlas)};
     if (object.id == 0) {
         return (nt_atlas_sprite_t){0};
     }
-    const uint32_t region = nt_atlas_find_region(object, ref.name_hash);
-    if (region == NT_ATLAS_INVALID_REGION) {
-        nt_log_warn_unique("nt_atlas_ref_resolve: name_hash 0x%016llx not present in atlas %u (typo?)", (unsigned long long)ref.name_hash, (unsigned)ref.atlas.id);
-        return (nt_atlas_sprite_t){0};
+    const nt_atlas_object_t *a = atlas_object(object);
+    const uint32_t mask = a->names_capacity - 1U;
+    for (uint32_t pos = (uint32_t)(ref.name_hash & mask); a->names[pos] != 0; pos = (pos + 1U) & mask) {
+        const uint32_t region = a->names[pos] - 1U;
+        if (a->regions[region].name_hash == ref.name_hash) {
+            return (nt_atlas_sprite_t){object, region};
+        }
     }
-    return (nt_atlas_sprite_t){object, region};
+    nt_log_warn_unique("nt_atlas_ref_resolve: name_hash 0x%016llx not present in atlas %u (typo?)", (unsigned long long)ref.name_hash, (unsigned)ref.atlas.id);
+    return (nt_atlas_sprite_t){0};
 }
 // #endregion

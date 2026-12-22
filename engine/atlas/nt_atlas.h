@@ -10,10 +10,6 @@
 #include "nt_pack_format.h"
 #include "resource/nt_resource.h"
 
-/* ---- Public constants ---- */
-
-#define NT_ATLAS_INVALID_REGION ((uint32_t)0xFFFFFFFFU)
-
 /* NT_ATLAS_MAX_PAGES comes from nt_atlas_format.h — one cap shared with the builder. */
 
 /* ---- Public types ---- */
@@ -51,7 +47,7 @@ typedef struct {
     const nt_atlas_uv_t *uvs;
     const uint16_t *indices;
     nt_texture_t page;
-    float ipu; /* the atlas's inverse pixels per unit */
+    float ipu; /* the atlas's inverse pixels per unit, already baked into positions */
 } nt_atlas_region_view_t;
 
 /* ---- Public API ---- */
@@ -65,16 +61,11 @@ void nt_atlas_shutdown(void);
 
 /* Every accessor below asserts a live handle: an index or view kept past a replacement or a context
  * restore names a destroyed object. */
-uint32_t nt_atlas_region_count(nt_atlas_t atlas);
-/* Index of a region by name hash, or NT_ATLAS_INVALID_REGION. */
-uint32_t nt_atlas_find_region(nt_atlas_t atlas, uint64_t name_hash);
 const nt_texture_region_t *nt_atlas_region(nt_atlas_sprite_t sprite);
 void nt_atlas_region_view(nt_atlas_sprite_t sprite, nt_atlas_region_view_t *out);
 uint8_t nt_atlas_page_count(nt_atlas_t atlas);
 /* The page as an ordinary texture, owned by the atlas: draw with it, show it, never destroy it. */
 nt_texture_t nt_atlas_page_texture(nt_atlas_t atlas, uint8_t page);
-/* Intrinsic atlas scale, already baked into positions. */
-float nt_atlas_inverse_pixels_per_unit(nt_atlas_t atlas);
 
 static inline nt_atlas_region_ref_t nt_atlas_ref(nt_resource_t atlas, uint64_t name_hash) { return (nt_atlas_region_ref_t){.name_hash = name_hash, .atlas = atlas}; }
 

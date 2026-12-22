@@ -78,6 +78,8 @@ static uint8_t *read_bin_file(const char *path, size_t *out_len) {
     return buf;
 }
 
+static nt_resource_t s_atlas_res; /* the atlas load_atlas published last */
+
 /* The whole builder pack, pages included, through the resource core: the atlas named `atlas_name`
  * published from it, the later pack over the earlier. */
 static nt_atlas_t load_atlas(const char *path, const char *atlas_name) {
@@ -89,16 +91,16 @@ static nt_atlas_t load_atlas(const char *path, const char *atlas_name) {
     const nt_hash32_t pack_id = {0xE2E0U + s_pack_count};
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack_id, (int16_t)s_pack_count++));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack_id, pack, (uint32_t)pack_len));
-    const nt_resource_t res = nt_resource_request(nt_hash64_str(atlas_name), NT_ASSET_ATLAS);
+    s_atlas_res = nt_resource_request(nt_hash64_str(atlas_name), NT_ASSET_ATLAS);
     nt_resource_step();
-    TEST_ASSERT_TRUE_MESSAGE(nt_resource_is_ready(res), "the builder pack must activate in the runtime");
-    return (nt_atlas_t){nt_resource_get(res)};
+    TEST_ASSERT_TRUE_MESSAGE(nt_resource_is_ready(s_atlas_res), "the builder pack must activate in the runtime");
+    return (nt_atlas_t){nt_resource_get(s_atlas_res)};
 }
 
 static uint32_t find_runtime_region(nt_atlas_t atlas, const char *name) {
-    const uint32_t idx = nt_atlas_find_region(atlas, nt_hash64_str(name).value);
-    TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(NT_ATLAS_INVALID_REGION, idx, name);
-    return idx;
+    const nt_atlas_sprite_t sprite = nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, nt_hash64_str(name).value));
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(atlas.id, sprite.atlas.id, name);
+    return sprite.region;
 }
 
 static void runtime_region_uv_bbox(nt_atlas_t atlas, uint32_t region, uint16_t out_bbox[4]) {
@@ -154,7 +156,7 @@ void test_builder_pack_resolves_in_runtime_atlas(void) {
     /* The REAL builder pack must pass the REAL runtime layout asserts: the claim no synthetic-blob
      * suite can make. */
     const nt_atlas_t atlas = load_atlas(path, "e2e_rt");
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(5, nt_atlas_region_count(atlas), "one runtime region per sprite");
+    TEST_ASSERT_NOT_NULL(nt_atlas_region((nt_atlas_sprite_t){atlas, 4})); /* one runtime region per sprite: 5 */
     TEST_ASSERT_EQUAL_UINT8_MESSAGE(1, nt_atlas_page_count(atlas), "the fixture fits one page");
     TEST_ASSERT_TRUE_MESSAGE(nt_gfx_texture_ready(nt_atlas_page_texture(atlas, 0)), "the page entry must become the page texture");
 
@@ -256,10 +258,10 @@ void test_builder_ready_positions_follow_ppu_on_cache_hit(void) {
             TEST_ASSERT_TRUE_MESSAGE(cache_hit, "changing only PPU must reuse placement cache");
         }
         const nt_atlas_t atlas = load_atlas(paths[pass], "e2e_scale");
-        TEST_ASSERT_TRUE(fabsf(nt_atlas_inverse_pixels_per_unit(atlas) - (1.0F / ppu)) <= 1e-6F);
         TEST_ASSERT_EQUAL_UINT32(0, find_runtime_region(atlas, "trimmed"));
         nt_atlas_region_view_t view;
         nt_atlas_region_view((nt_atlas_sprite_t){atlas, 0}, &view);
+        TEST_ASSERT_TRUE(fabsf(view.ipu - (1.0F / ppu)) <= 1e-6F);
         const nt_texture_region_t *r = view.region;
         TEST_ASSERT_EQUAL_UINT16(19, r->source_w);
         TEST_ASSERT_EQUAL_UINT16(13, r->source_h);

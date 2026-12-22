@@ -62,7 +62,8 @@ programs, not materials, so a component never needs re-binding.
 
 The sprite component is a SoA module — there is no monolithic `SpriteComponent`
 struct. Each sprite-bearing entity contributes one row across parallel dense
-arrays (region reference, cached resolved region, effective origin, flag bits). The module owns those arrays directly and
+arrays (region reference, cached resolved region, origin override, slice9 override and
+scale, flag bits). The module owns those arrays directly and
 exposes them via per-entity accessors and a bulk view (see header
 `engine/sprite_comp/nt_sprite_comp.h` for the full API).
 
@@ -77,9 +78,7 @@ The runtime additionally caches:
   published object means the atlas was replaced or rebuilt.
 - **Resolved region data** — geometry pointers and the page texture, borrowed
   from the atlas object; the batch-key helper reads the page directly.
-- **Effective origin** — `float[2]`, either authored from the region or
-  overridden by the game.
-- **Flag byte** — `FLIP_X`, `FLIP_Y`, `ORIGIN_OV`, `RESOLVED`.
+- **Flag byte** — `FLIP_X`, `FLIP_Y`, `ORIGIN_OV`, `RESOLVED`, `SLICE9_OV`.
 
 These are implementation details. Game code reads them through the public
 accessors; layout (SoA, packed flags, sentinel choices) is not part of the
@@ -99,12 +98,10 @@ names, never region indices.
 
 ### Origin override and flip
 
-Each sprite carries an effective origin (`float[2]`). By default it tracks
-the region's authored origin from the atlas. The game may override it with
-`set_origin(x, y)`, which sets the `ORIGIN_OV` flag and pins the value across
-subsequent atlas republishes. `reset_origin()` clears the override and restores
-the authored value immediately for a resolved sprite. An unresolved sprite gets
-`{0, 0}` until resource sync resolves its region and applies the authored origin.
+A sprite draws with its region's authored origin, read from the resolved region.
+The game may override it with `set_origin(x, y)`, which stores the value, sets the
+`ORIGIN_OV` flag and holds across atlas republishes; `reset_origin()` clears the
+flag. The bulk view's `origin` is that override, valid only under `ORIGIN_OV`.
 
 Flip is a pair of flag bits (`FLIP_X`, `FLIP_Y`) toggled via `set_flip`.
 They are pure state — no resolve, no atlas interaction. The renderer mirrors
@@ -137,8 +134,7 @@ Resolution is explicit, not renderer-driven magic:
 - sync iterates dense sprite rows only when the resource publication epoch
   advanced; a per-row compare of the cached atlas object skips rows whose
   atlas did not change
-- `nt_sprite_comp_view()`, `nt_sprite_renderer_draw_list()` and
-  `reset_origin` assert that a sync ran after the last change of the resource
+- `nt_sprite_comp_view()` and `nt_sprite_renderer_draw_list()` assert that a sync ran after the last change of the resource
   publication epoch (a step that publishes, an unmount, an unregister or a
   restore): resolved views borrow the atlas object, which such a change may
   destroy. A bind resolves its own row at once when the atlas is published and

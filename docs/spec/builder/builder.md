@@ -415,7 +415,7 @@ Rules:
 - Constants are typed compound literals `((nt_hash64_t){...})` -- work with `nt_resource_request` without casts.
 - Hash values match `nt_hash64_str(normalized_path)` at runtime. The header is the single source of truth.
   Exception: `ATLAS_REGION` constants hash the region name alone (not the `atlas/name` path) — the runtime
-  looks regions up per-atlas by name hash (`nt_atlas_find_region`, see `engine/atlas/nt_atlas.h`), while the
+  looks regions up per-atlas by name hash (`nt_atlas_ref_resolve`, see `engine/atlas/nt_atlas.h`), while the
   identifier and comment still carry the full path for readability.
 - Identifier format: `ASSET_{TYPE}_{
     PATH
@@ -538,7 +538,8 @@ Entries that match only after encoding can retain separate cache keys while
 sharing one payload in the pack.
 
 Texture cache and early dedup use one identity, `opts_hash`; early dedup
-merges two entries only when it matches and their pixels match exactly. It covers
+merges two entries of one kind only when it matches and their pixels match exactly
+(an atlas page only shares a texture's cached encode). It covers
 the effective settings: source and level-0 dimensions, resolved pixel format, every
 `process` field (the `alpha_cutoff` as its threshold byte), sampler defaults,
 mip mode, codec and its active fields above. The same file added at two

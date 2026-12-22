@@ -117,7 +117,6 @@ static void assert_blob_activates(const uint8_t *buf, uint32_t size, uint16_t pa
     nt_resource_step();
     const nt_atlas_t atlas = {nt_resource_get(nt_resource_request((nt_hash64_t){BLOB_ATLAS_ID}, NT_ASSET_ATLAS))};
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, atlas.id, "a valid blob must activate");
-    TEST_ASSERT_EQUAL_UINT32(1, nt_atlas_region_count(atlas));
     TEST_ASSERT_EQUAL_UINT8(page_count, nt_atlas_page_count(atlas));
     nt_resource_unmount(pack_id);
     nt_resource_step();

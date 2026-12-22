@@ -143,7 +143,7 @@ void nt_ui_inspector_overlay_draw(nt_ui_context_t *ctx, nt_font_t font, float la
     if (!ctx->inspector_active || ctx->inspector_highlight_id == 0U) {
         return;
     }
-    if (ctx->sprite_material.id == 0U || nt_ui_internal_white(ctx).id == 0U) {
+    if (ctx->sprite_material.id == 0U || !nt_ui_internal_white(ctx)) {
         return;
     }
 

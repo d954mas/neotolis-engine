@@ -920,38 +920,7 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
         NT_BUILD_ASSERT(found && "early dedup: original entry not found in registry");
 
         /* Per-type counters for deduped entries */
-        switch (pe->kind) {
-        case NT_BUILD_ASSET_MESH:
-            ctx->mesh_count++;
-            break;
-        case NT_BUILD_ASSET_TEXTURE:
-        case NT_BUILD_ASSET_ATLAS_PAGE:
-            ctx->texture_count++;
-            break;
-        case NT_BUILD_ASSET_SHADER:
-            ctx->shader_count++;
-            break;
-        case NT_BUILD_ASSET_BLOB:
-            ctx->blob_count++;
-            break;
-        case NT_BUILD_ASSET_FONT:
-            ctx->font_count++;
-            break;
-        case NT_BUILD_ASSET_ATLAS:
-            ctx->atlas_count++;
-            break;
-        case NT_BUILD_ASSET_ATLAS_REGION:
-            break; /* codegen-only, no counter */
-        case NT_BUILD_ASSET_SKELETON:
-            ctx->skeleton_count++;
-            break;
-        case NT_BUILD_ASSET_SKIN_BINDING:
-            ctx->skin_binding_count++;
-            break;
-        case NT_BUILD_ASSET_CLIP:
-            ctx->clip_count++;
-            break;
-        }
+        increment_kind_counter(ctx, pe->kind);
     }
 
     NT_BUILD_ASSERT(ctx->entry_count == ctx->pending_count && "entry/pending count mismatch after encode+dedup registration");

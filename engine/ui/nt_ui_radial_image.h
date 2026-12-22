@@ -72,7 +72,8 @@ typedef struct {
 } nt_ui_radial_image_params_t;
 
 /* Two-angle form. angle_start/angle_end in radians, mathematical convention
- * (0=+X, CCW+). An unresolved region keeps the box and draws nothing. data may be NULL. decl may be NULL
+ * (0=+X, CCW+). An unresolved region keeps the box and draws nothing; the material needs its
+ * program even then (asserted). data may be NULL. decl may be NULL
  * (GROW/GROW); the widget owns image/backgroundColor/userData. Must be called
  * between nt_ui_begin and nt_ui_end on the active ctx. Sweep caveat as
  * nt_ui_radial.h: a negative fill*sweep_total puts end before start -> the

@@ -206,7 +206,8 @@ void test_sprite_set_region_waits_for_the_atlas(void) {
     TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, nt_sprite_comp_ref(e)->name_hash);
     TEST_ASSERT_FALSE(nt_sprite_comp_is_resolved(e));
 
-    const float *origin = nt_sprite_comp_origin(e);
+    float origin[2];
+    nt_sprite_comp_origin(e, origin);
     TEST_ASSERT_TRUE(origin[0] == 0.0F); /* NOLINT */
     TEST_ASSERT_TRUE(origin[1] == 0.0F); /* NOLINT */
 }
@@ -228,7 +229,8 @@ void test_sprite_sync_resolves_ready_atlas(void) {
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
     TEST_ASSERT_BITS(NT_SPRITE_FLAG_RESOLVED, NT_SPRITE_FLAG_RESOLVED, *nt_sprite_comp_flags(e));
 
-    const float *origin = nt_sprite_comp_origin(e);
+    float origin[2];
+    nt_sprite_comp_origin(e, origin);
     TEST_ASSERT_TRUE(origin[0] == 0.25F); /* NOLINT */
     TEST_ASSERT_TRUE(origin[1] == 0.75F); /* NOLINT */
 }
@@ -245,7 +247,8 @@ void test_sprite_set_region_resolves_immediately(void) {
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
     TEST_ASSERT_EQUAL_UINT64(FIXTURE_R0_HASH, nt_sprite_comp_ref(e)->name_hash);
 
-    const float *origin = nt_sprite_comp_origin(e);
+    float origin[2];
+    nt_sprite_comp_origin(e, origin);
     TEST_ASSERT_TRUE(origin[0] == 0.5F); /* NOLINT */
     TEST_ASSERT_TRUE(origin[1] == 0.5F); /* NOLINT */
 
@@ -270,7 +273,8 @@ void test_sprite_override_survives_sync(void) {
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
     TEST_ASSERT_BITS(NT_SPRITE_FLAG_ORIGIN_OV | NT_SPRITE_FLAG_RESOLVED, NT_SPRITE_FLAG_ORIGIN_OV | NT_SPRITE_FLAG_RESOLVED, *nt_sprite_comp_flags(e));
 
-    const float *origin = nt_sprite_comp_origin(e);
+    float origin[2];
+    nt_sprite_comp_origin(e, origin);
     TEST_ASSERT_TRUE(origin[0] == 0.1F); /* NOLINT */
     TEST_ASSERT_TRUE(origin[1] == 0.2F); /* NOLINT */
 }
@@ -290,7 +294,8 @@ void test_sprite_reset_origin_restores_authored_origin(void) {
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
     TEST_ASSERT_BITS(NT_SPRITE_FLAG_ORIGIN_OV, 0, *nt_sprite_comp_flags(e));
 
-    const float *origin = nt_sprite_comp_origin(e);
+    float origin[2];
+    nt_sprite_comp_origin(e, origin);
     TEST_ASSERT_TRUE(origin[0] == 0.25F); /* NOLINT */
     TEST_ASSERT_TRUE(origin[1] == 0.75F); /* NOLINT */
 }
@@ -331,7 +336,8 @@ void test_sprite_swap_and_pop_preserves_state(void) {
     TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, nt_sprite_comp_ref(e2)->name_hash);
     TEST_ASSERT_BITS(NT_SPRITE_FLAG_ORIGIN_OV | NT_SPRITE_FLAG_RESOLVED, NT_SPRITE_FLAG_ORIGIN_OV | NT_SPRITE_FLAG_RESOLVED, *nt_sprite_comp_flags(e2));
 
-    const float *origin = nt_sprite_comp_origin(e2);
+    float origin[2];
+    nt_sprite_comp_origin(e2, origin);
     TEST_ASSERT_TRUE(origin[0] == 0.1F); /* NOLINT */
     TEST_ASSERT_TRUE(origin[1] == 0.9F); /* NOLINT */
 }
@@ -346,7 +352,8 @@ void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
     nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R1_HASH));
     nt_sprite_comp_sync_resources();
 
-    const float *origin_before = nt_sprite_comp_origin(e);
+    float origin_before[2];
+    nt_sprite_comp_origin(e, origin_before);
     TEST_ASSERT_TRUE(origin_before[0] == 0.25F); /* NOLINT */
     TEST_ASSERT_TRUE(origin_before[1] == 0.75F); /* NOLINT */
     const uint32_t object_before = nt_resource_get(s_atlas_res);
@@ -373,7 +380,8 @@ void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
     TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, v.resolved[0].region->name_hash);
     TEST_ASSERT_EQUAL_PTR(expected.positions, v.resolved[0].positions);
 
-    const float *origin_after = nt_sprite_comp_origin(e);
+    float origin_after[2];
+    nt_sprite_comp_origin(e, origin_after);
     TEST_ASSERT_TRUE(origin_after[0] == 0.6F); /* NOLINT */
     TEST_ASSERT_TRUE(origin_after[1] == 0.2F); /* NOLINT */
 }
@@ -405,7 +413,8 @@ void test_sprite_sync_preserves_override_on_atlas_republish(void) {
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
     TEST_ASSERT_BITS(NT_SPRITE_FLAG_ORIGIN_OV, NT_SPRITE_FLAG_ORIGIN_OV, *nt_sprite_comp_flags(e));
 
-    const float *origin = nt_sprite_comp_origin(e);
+    float origin[2];
+    nt_sprite_comp_origin(e, origin);
     TEST_ASSERT_TRUE(origin[0] == 0.1F); /* NOLINT */
     TEST_ASSERT_TRUE(origin[1] == 0.9F); /* NOLINT */
 }
@@ -532,10 +541,6 @@ void test_sprite_view_matches_per_entity_reads(void) {
         nt_entity_t e = found_e0 ? e0 : e1;
         TEST_ASSERT_EQUAL_UINT16(nt_entity_index(e), v.entity_indices[i]);
         TEST_ASSERT_EQUAL_UINT8(*nt_sprite_comp_flags(e), v.flags[i]);
-
-        const float *o = nt_sprite_comp_origin(e);
-        TEST_ASSERT_TRUE(o[0] == v.origin[i][0]); /* NOLINT */
-        TEST_ASSERT_TRUE(o[1] == v.origin[i][1]); /* NOLINT */
     }
 }
 

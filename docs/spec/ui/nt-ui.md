@@ -965,13 +965,12 @@ meaning). It is a plain 16-byte value: the widget APIs that take atlas art —
 take it by value or inside const styles, and resolve it by name with `nt_atlas_ref_resolve`
 when they emit, so a replacement or restored atlas is followed. An unresolved ref (atlas
 not published, name absent) draws no art: the element keeps its box, input and any flat fill
-or text mark its style gives. Two exceptions take no box: a rich-text inline image, whose size
-comes from the region, and a dropdown chevron. A scrollbar without a resolved thumb takes no
-input.
+or text mark its style gives. Exceptions that take no box: a rich-text inline image, whose size
+comes from the region, a dropdown chevron, a tooltip caret and a scrollbar thumb. A scrollbar
+without a resolved thumb takes no input.
 
 `nt_ui_set_atlas_white_region(ctx, atlas, white_name_hash)` names the context's 1×1, PPU 1
-white region the same way; the context keeps the resolved white region and refreshes it when
-the atlas publishes another object. The walk draws nothing until the atlas publishes; every
+white region the same way; each walk resolves it again. The walk draws nothing until the atlas publishes; every
 published object must hold that name, and the first draw against an object without it asserts. Rich text's `default_atlas` is a resource too, and `<img=name/>` resolves by name
 against it. A payload carries the resolved object and region of its own frame; a payload
 naming a destroyed object asserts: do not unmount or restore between declaration and walk.

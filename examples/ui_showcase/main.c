@@ -581,7 +581,7 @@ static nt_font_t s_font;
 
 static bool s_font_bound;
 
-/* Slice9 panel art refs (late-bound, memoized on first emit). */
+/* Slice9 panel art refs (resolved by name at emit). */
 static nt_atlas_region_ref_t s_panel_beige_ref;
 static nt_atlas_region_ref_t s_panel_blue_ref;
 static nt_atlas_region_ref_t s_panel_brown_ref;
@@ -1273,10 +1273,10 @@ static void render_button_transform(nt_ui_context_t *ctx, tab_state_t *st) {
 }
 
 /* One reference panel at a fixed size; corners stay non-stretched. */
-static void slice9_ref(nt_ui_context_t *ctx, nt_atlas_region_ref_t *ref, float w, float h, const char *cap) {
+static void slice9_ref(nt_ui_context_t *ctx, nt_atlas_region_ref_t ref, float w, float h, const char *cap) {
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 4}}) {
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), cap, g_current->caption);
-        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(w), CLAY_SIZING_FIXED(h)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), *ref, &g_panel_img_style, NULL); }
+        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(w), CLAY_SIZING_FIXED(h)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), ref, &g_panel_img_style, NULL); }
     }
 }
 
@@ -1286,10 +1286,10 @@ static void render_slice9(nt_ui_context_t *ctx, tab_state_t *st) {
     static const Clay_ElementDeclaration ref_row = {
         .layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 16, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_TOP}}};
     CLAY(ref_row) {
-        slice9_ref(ctx, &s_panel_blue_ref, 200.0F, 70.0F, "200x70");
-        slice9_ref(ctx, &s_panel_blue_ref, 300.0F, 70.0F, "300x70");
+        slice9_ref(ctx, s_panel_blue_ref, 200.0F, 70.0F, "200x70");
+        slice9_ref(ctx, s_panel_blue_ref, 300.0F, 70.0F, "300x70");
     }
-    CLAY(ref_row) { slice9_ref(ctx, &s_panel_blue_ref, 260.0F, 160.0F, "260x160"); }
+    CLAY(ref_row) { slice9_ref(ctx, s_panel_blue_ref, 260.0F, 160.0F, "260x160"); }
 
     /* A slice9-backed nt_ui_panel container with a child label. */
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(360), CLAY_SIZING_FIXED(90)}, .padding = CLAY_PADDING_ALL(14), .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
@@ -1964,9 +1964,8 @@ static void render_radial_two_angle_row(nt_ui_context_t *ctx, const tab_state_t 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- demo render aggregates several CLAY regions
 static void render_radial(nt_ui_context_t *ctx, tab_state_t *st) {
     char buf[96];
-    /* Custom images require a program assignment; skip declaration until the radial program is ready. */
-    const nt_material_info_t *radial_info = nt_material_get_info(s_radial_material);
-    if (!radial_info || !nt_gfx_program_ready(radial_info->program)) {
+    /* Custom images require a program assignment; skip declaration until both radial programs are ready. */
+    if (!nt_gfx_program_ready(s_radial_program.program) || !nt_gfx_program_ready(s_radial_image_program.program)) {
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "radial materials not ready", g_current->caption);
         return;
     }
@@ -2159,7 +2158,7 @@ static rich_obj_demo_t s_rich_obj_demo;
 /* LIVE PROGRESS BAR: a dim track + a bright value rect filled to `progress` of the width. */
 static const nt_ui_rich_object_size_t rich_obj_bar_size = {.width = RICH_OBJ_BAR_W, .height = RICH_OBJ_BAR_H, .ascent = 11.0F};
 static void rich_obj_bar_draw(void *user_data, float x, float y, float w, float h, uint32_t color, const float world_mat4[16]) {
-    rich_obj_demo_t *d = (rich_obj_demo_t *)user_data;
+    const rich_obj_demo_t *d = (const rich_obj_demo_t *)user_data;
     const nt_atlas_sprite_t white = nt_atlas_ref_resolve(d->white);
     if (white.atlas.id == 0) {
         return;
@@ -2186,7 +2185,7 @@ static void rich_obj_bar_draw(void *user_data, float x, float y, float w, float 
  * rotation proves the mechanism. */
 static const nt_ui_rich_object_size_t rich_obj_spin_size = {.width = RICH_OBJ_SPIN, .height = RICH_OBJ_SPIN, .ascent = 18.0F};
 static void rich_obj_spin_draw(void *user_data, float x, float y, float w, float h, uint32_t color, const float world_mat4[16]) {
-    rich_obj_demo_t *d = (rich_obj_demo_t *)user_data;
+    const rich_obj_demo_t *d = (const rich_obj_demo_t *)user_data;
     const nt_atlas_sprite_t white = nt_atlas_ref_resolve(d->white);
     if (white.atlas.id == 0) {
         return;

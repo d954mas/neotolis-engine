@@ -185,10 +185,6 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
     const nt_ui_element_data_t *tab_data = nt_ui_make_element_data_xform(fill_layer, NULL, &tab_t, a->opacity);
     // #endregion
 
-    // #region resolve bg ref + flat fallback
-    /* Atomic ref: a non-idle state with atlas.id==0 inherits idle's whole ref; idle no-art -> flat `fill` color. */
-    // #endregion
-
     /* Accent: eased grow-in on style->accent_side (NONE disables). resolve_accent rounds to whole px
      * (Clay border widths are integral) and pads the content past the accent edge so it never jumps. */
     Clay_BorderWidth bw = {0};
@@ -206,6 +202,7 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
         .border = {.color = accent_col, .width = bw},
         .userData = (void *)tab_data,
     };
+    /* Atomic ref: a non-idle state with atlas.id==0 inherits idle's whole ref; idle no-art -> flat `fill` color. */
     decl.image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(st->bg, style->idle.bg), style->slice9_scale);
     if (decl.image.imageData != NULL) {
         /* slice9 atlas bg: tint multiplies the art; no flat backgroundColor (the IMAGE carries it). Clay
@@ -255,13 +252,13 @@ void nt_ui_tabbar_end(nt_ui_context_t *ctx) {
  * behavior): reserve icon_size px so labels stay aligned across iconed and non-iconed tabs; draw the
  * per-tab icon if its ref is set, else leave the gutter empty (OS-menu icon-column behavior).
  * icon_size==0 -> no gutter at all. Icons draw on fill_layer (the bar fill layer). */
-static void tabbar_declare_icon(uint8_t fill_layer, const nt_atlas_region_ref_t *icon, const nt_ui_tabbar_style_t *style) {
+static void tabbar_declare_icon(uint8_t fill_layer, nt_atlas_region_ref_t icon, const nt_ui_tabbar_style_t *style) {
     if (style->icon_size == 0U) {
         return;
     }
     const float gut = (float)style->icon_size;
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-        nt_ui_image_payload_t *art = icon != NULL ? nt_ui_internal_image_payload(*icon, 1.0F) : NULL;
+        nt_ui_image_payload_t *art = nt_ui_internal_image_payload(icon, 1.0F);
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = {.imageData = art}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
     }
 }
@@ -286,8 +283,7 @@ int nt_ui_tabbar(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t
             *active = i; /* latch the game-owned active index */
             clicked = i;
         }
-        const nt_atlas_region_ref_t *icon = (icons != NULL) ? &icons[i] : NULL;
-        tabbar_declare_icon(fill_layer, icon, style);
+        tabbar_declare_icon(fill_layer, icons != NULL ? icons[i] : (nt_atlas_region_ref_t){0}, style);
         const uint32_t txt = on ? style->text_selected : style->text;
         const nt_ui_label_style_t lbl = {.font_id = style->font_id, .font_size = style->font_size, .color = txt};
         /* Label cell carries a stable id so tests can probe its aligned x position (icon-gutter probe). */

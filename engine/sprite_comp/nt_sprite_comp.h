@@ -34,7 +34,7 @@ nt_result_t nt_sprite_comp_init(const nt_sprite_comp_desc_t *desc);
 void nt_sprite_comp_shutdown(void);
 
 /* Explicit sync step: call after nt_resource_step() and after any unmount, unregister or restore_gpu, before
- * view, draw_list or reset_origin (they assert it): resolved views borrow the atlas object. */
+ * view or draw_list (they assert it): resolved views borrow the atlas object. */
 void nt_sprite_comp_sync_resources(void);
 
 /* ---- Per-entity operations ---- */
@@ -80,12 +80,12 @@ void nt_sprite_comp_set_flip(nt_entity_t entity, bool flip_x, bool flip_y);
 
 /* What set_region stored; zero when never bound. */
 const nt_atlas_region_ref_t *nt_sprite_comp_ref(nt_entity_t entity);
-/* ORIGIN_OV → set_origin value; else region's authored origin; (0,0) if not resolved. */
-const float *nt_sprite_comp_origin(nt_entity_t entity);
+/* ORIGIN_OV → set_origin value; else region's authored origin; (0,0) if the ref does not resolve. */
+void nt_sprite_comp_origin(nt_entity_t entity, float out[2]);
 const uint8_t *nt_sprite_comp_flags(nt_entity_t entity);
 
 /* Bulk SoA view — pointers stable for module lifetime; values shift on add/remove.
- * Reads of origin/resolved require flags[i] & RESOLVED. */
+ * resolved[i] is valid under flags[i] & RESOLVED, origin[i] under ORIGIN_OV. */
 
 typedef struct {
     uint16_t count;

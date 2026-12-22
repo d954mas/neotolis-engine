@@ -128,9 +128,9 @@ nt_resource_t nt_resource_request(nt_hash64_t resource_id, uint8_t asset_type);
 const uint8_t *nt_resource_entry_bytes(nt_hash32_t pack_id, nt_hash64_t entry_id, uint32_t *out_size);
 
 /* Inside an activator only (asserted): bytes of entry_id in the pack of the entry being activated, so an
- * atlas reads its ATLAS_PAGE entries. Valid for the activator call. Asserts that the entry and its type
- * exist and checks the entry's common header. */
-const uint8_t *nt_resource_sibling_bytes(nt_hash64_t entry_id, uint8_t asset_type, uint32_t *out_size);
+ * atlas reads its ATLAS_PAGE entries. Valid for the activator call. Asserts that the entry exists and is
+ * an input type, and checks its common header. */
+const uint8_t *nt_resource_sibling_bytes(nt_hash64_t entry_id, uint32_t *out_size);
 
 /* Pure lookup — returns the handle for an already-registered resource, or
  * NT_RESOURCE_INVALID if no slot exists. Never allocates a new slot.

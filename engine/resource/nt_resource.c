@@ -226,10 +226,7 @@ static const uint8_t *asset_data_ptr(const NtAssetMeta *meta, uint32_t *out_size
 }
 
 static void schedule_pack_redownload_if_needed(NtPackMeta *pack) {
-    if (!pack->mounted || pack->pack_type == NT_PACK_VIRTUAL || pack->io_type == NT_IO_NONE) {
-        return;
-    }
-    if (pack->blob != NULL || pack->pack_state != NT_PACK_STATE_READY) {
+    if (pack->io_type == NT_IO_NONE || pack->blob != NULL || pack->pack_state != NT_PACK_STATE_READY) {
         return;
     }
     pack->pack_state = NT_PACK_STATE_NONE;
@@ -274,7 +271,7 @@ static void resource_resolve_pass(void) {
 
         /* Track best available state from any matching entry. */
         uint8_t state = s_resource.assets[meta->owner_asset].state;
-        if (state > tmp->scan_state && tmp->scan_state != NT_ASSET_STATE_READY) {
+        if (state > tmp->scan_state) {
             tmp->scan_state = state;
         }
 
@@ -327,18 +324,14 @@ static void resource_resolve_pass(void) {
         NtResourceSlot *slot = &s_resource.slots[si];
         NtResolveTemp *tmp = &resolve_temp[si];
 
-        const bool next_has_real_winner = tmp->candidate_asset_idx < s_resource.asset_hwm;
-        const uint16_t next_asset_idx = tmp->candidate_asset_idx;
-        const uint32_t next_handle = tmp->candidate_runtime_handle;
-        const bool next_changed = next_has_real_winner && (next_asset_idx != slot->resolve_asset_idx || next_handle != slot->runtime_handle);
-        tmp->post_resolve_pending = next_changed ? 1U : 0U;
+        const bool object_changed = tmp->candidate_asset_idx != slot->resolve_asset_idx || tmp->candidate_runtime_handle != slot->runtime_handle;
+        const bool publication_changed = object_changed || tmp->scan_state != slot->state;
+        /* No winner = UINT16_MAX: a placeholder is not a publication. */
+        tmp->post_resolve_pending = (object_changed && tmp->candidate_asset_idx != UINT16_MAX) ? 1U : 0U;
 
-        const uint8_t next_state = next_has_real_winner ? (uint8_t)NT_ASSET_STATE_READY : tmp->scan_state;
-        const bool publication_changed = next_asset_idx != slot->resolve_asset_idx || next_handle != slot->runtime_handle || next_state != slot->state;
-
-        slot->resolve_asset_idx = next_has_real_winner ? next_asset_idx : UINT16_MAX;
-        slot->runtime_handle = next_handle;
-        slot->state = next_state;
+        slot->resolve_asset_idx = tmp->candidate_asset_idx;
+        slot->runtime_handle = tmp->candidate_runtime_handle;
+        slot->state = tmp->scan_state;
 
         if (publication_changed) {
             resource_bump_publication_epoch();
@@ -349,20 +342,15 @@ static void resource_resolve_pass(void) {
     // #region post-resolve callbacks
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
         NtResourceSlot *slot = &s_resource.slots[si];
-        const NtResolveTemp *tmp = &resolve_temp[si];
-        if (!tmp->post_resolve_pending || slot->resolve_asset_idx >= s_resource.asset_hwm) {
-            continue;
-        }
-
-        uint8_t atype = slot->asset_type;
-        if (atype >= NT_RESOURCE_MAX_ASSET_TYPES || s_resource.types[atype].desc.on_post_resolve == NULL) {
+        const nt_post_resolve_fn on_post_resolve = s_resource.types[slot->asset_type].desc.on_post_resolve;
+        if (!resolve_temp[si].post_resolve_pending || on_post_resolve == NULL) {
             continue;
         }
 
         NtAssetMeta *winner = &s_resource.assets[slot->resolve_asset_idx];
         uint32_t size = 0;
         const uint8_t *data = asset_data_ptr(winner, &size);
-        s_resource.types[atype].desc.on_post_resolve(data, size, (nt_resource_t){.id = si}, slot->runtime_handle);
+        on_post_resolve(data, size, (nt_resource_t){.id = si}, slot->runtime_handle);
     }
     // #endregion
 }
@@ -968,13 +956,11 @@ const uint8_t *nt_resource_entry_bytes(nt_hash32_t pack_id, nt_hash64_t entry_id
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-const uint8_t *nt_resource_sibling_bytes(nt_hash64_t entry_id, uint8_t asset_type, uint32_t *out_size) {
+const uint8_t *nt_resource_sibling_bytes(nt_hash64_t entry_id, uint32_t *out_size) {
     NT_ASSERT(s_resource.activating_pack != NULL && "nt_resource_sibling_bytes: only inside an activator");
-    NT_ASSERT(out_size != NULL && entry_id.value != 0);
-    NT_ASSERT(asset_type >= NT_ASSET_MESH && asset_type <= NT_ASSET_LAST && s_asset_headers[asset_type].magic != 0 && "sibling type has no common header");
     const NtAssetMeta *meta = pack_entry((uint16_t)(s_resource.activating_pack - s_resource.packs), entry_id.value);
     NT_ASSERT(meta != NULL && "sibling entry missing from the pack -- rebuild packs");
-    NT_ASSERT(meta->asset_type == asset_type && "sibling entry has another type -- rebuild packs");
+    NT_ASSERT(s_asset_headers[meta->asset_type].input && "sibling entry is not an input type -- rebuild packs");
     const uint8_t *data = s_resource.activating_pack->blob + meta->offset;
     asset_header_check(meta, data);
     *out_size = meta->size;
