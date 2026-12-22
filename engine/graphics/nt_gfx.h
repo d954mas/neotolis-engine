@@ -1133,8 +1133,8 @@ const nt_gfx_device_info_t *nt_gfx_device_info(void);
  * begin_frame copies the counters into g_nt_gfx.last_frame, then resets
  * g_nt_gfx.counters. The loss sync takes the browser's loss events: a new loss wipes
  * every backend name and sets context_lost; while lost it restores once the browser
- * reports the context back and sets context_restored until the next begin_frame. A failed link or
- * incomplete render target on the web also sets context_lost; it asserts here if no loss is reported.
+ * reports the context back and sets context_restored until the next begin_frame. On the web a failed
+ * link, reflection or render target also sets context_lost; a later begin_frame asserts if no loss is reported.
  * fb_width x fb_height is the window framebuffer size in pixels for the whole frame (a host
  * passes g_nt_window.fb_width/fb_height), each at most 65535: window passes and window
  * reads use it. */
@@ -1158,7 +1158,7 @@ nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc);
 /* Starts linking valid stages; nt_gfx_begin_frame finishes the link, so the program is ready no
  * earlier than the next frame. Link errors, a standalone non-sampler uniform (values arrive in
  * uniform blocks) and >NT_GFX_MAX_TEXTURE_SLOTS samplers assert there; on the web a link error asserts in a later begin_frame. Returns invalid while the context is lost, and for a live stage
- * whose GPU object a loss discarded -- recreate the stages and relink. Only a stale stage handle asserts.
+ * whose GPU object a loss discarded -- recreate the stages and relink. A 0 or stale stage handle on a live context and a full pool assert.
  * label is an optional debug name; static storage. */
 nt_program_t nt_gfx_make_program(nt_shader_t vs, nt_shader_t fs, const char *label);
 /* Returns the live pipeline of an equal desc or
@@ -1181,9 +1181,9 @@ nt_buffer_t nt_gfx_make_buffer(const nt_buffer_desc_t *desc);
 nt_texture_t nt_gfx_make_texture(const nt_texture_desc_t *desc);
 nt_sampler_t nt_gfx_make_sampler(const nt_sampler_desc_t *desc);
 /* Caller owns the result; destroy it with nt_gfx_destroy_render_target. The target borrows its
- * textures; INVALID means context loss. Caller errors, RGBA16F color without
- * gpu_caps.has_float_render_target and an incomplete framebuffer on a live context assert; on the
- * web the framebuffer returns INVALID and asserts in a later begin_frame. */
+ * textures; INVALID means context loss or, on the web, an incomplete framebuffer. Caller errors, RGBA16F color without
+ * gpu_caps.has_float_render_target and an incomplete framebuffer on a live context assert, the
+ * framebuffer on the web in a later begin_frame. */
 nt_render_target_t nt_gfx_make_render_target(const nt_render_target_desc_t *desc);
 
 /* ---- Resource destruction ----

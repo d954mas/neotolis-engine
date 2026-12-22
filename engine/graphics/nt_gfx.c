@@ -297,8 +297,8 @@ static int gl_y_of(int height, int y, int h) { return height - y - h; }
 
 /* ---- Lifecycle ---- */
 
-/* A backend failure means a lost context, which the browser may not have reported yet. The first
- * failure latches it at once and every later call takes its lost path; begin_frame waits for the report. */
+/* A backend failure counts as a lost context, which the browser may not have reported yet. The first one
+ * latches it and every later call takes its lost path; begin_frame waits for the report, then asserts. */
 static nt_gfx_result_t latch_loss(void) {
     if (!g_nt_gfx.context_lost) {
         g_nt_gfx.context_lost = true;

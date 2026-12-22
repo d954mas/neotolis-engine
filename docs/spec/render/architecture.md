@@ -1079,17 +1079,14 @@ latch, so a loss and restore that both happen between two callbacks (a
 background tab) still wipe the frontend's backend state. Taking the latch turns every
 primary resource into a husk (the backend tables are emptied by the restore), sets
 `g_nt_gfx.context_lost` and logs one error. While `context_lost` is
-set, begin_frame asks the browser (the only query begin_frame issues, and only in
-the lost state; failed calls and readbacks ask on their own path); once the context is back, the same begin_frame restores it and
+set, begin_frame asks the browser; once it took the lost event and the context is back, the same begin_frame restores it and
 sets `g_nt_gfx.context_restored` until the next begin_frame. The game therefore
 sees the restore before its resource step and before it builds anything. The
 restore is one CONTEXT operation: it recreates the context, probes
 capabilities and ends ACCEPTED; it recreates no frontend resource. A recreate
-that fails leaves no context, logs one error and stays lost for good. A restore
-that the browser reports lost again when it finishes stays lost without an
-restore error and is retried by a later begin_frame. A browser restores only a
-loss whose event was handled, so begin_frame has taken the latch and wiped before
-it restores.
+that fails leaves no context and stays lost for good. A restore
+that the browser reports lost again when it finishes stays lost without a
+restore error and is retried by a later begin_frame.
 
 A loss inside an iteration latches at the first backend call that fails on it:
 the frontend sets `g_nt_gfx.context_lost` without a query of its own
@@ -1099,9 +1096,9 @@ A dying GPU fails calls before the browser reports the loss: Chromium flips
 `isContextLost` from a posted task, so no query inside the failed call can see it, and the failure looks
 exactly like a real one. A failed link, uniform reflection or incomplete framebuffer on a
 context that reads live therefore logs its record and latches on the web.
-begin_frame restores only after it took the lost event. Until then, each frame
-the context reads live counts toward `NT_GFX_LOSS_REPORT_FRAMES`; on the last one it was a
-real failure and begin_frame asserts, and the record names it. The count is in frames,
+Until begin_frame takes the lost event, each frame
+the context reads live counts toward `NT_GFX_LOSS_REPORT_FRAMES`; the last one means a
+real failure: begin_frame asserts, and the record names it. The count is in frames,
 not time: browser tasks run between frames, so a long frame or a hidden tab
 cannot use the wait up. Native has no context loss and asserts in the failed call.
 
@@ -1120,24 +1117,23 @@ On a lost context pass calls keep their sequencing asserts and record nothing:
 pass check, and `end_pass` closes the pass (its END is a backend no-op without a BEGIN).
 
 A backend call that reports a failure (a create, a link, a readback, a lazy sampler recreate at
-bind or on a cache hit) means a lost context: the loss latches as above and the operation ends
+bind or on a cache hit) is treated as a lost context: the loss latches as above and the operation ends
 `CONTEXT_LOST`. On a live context each is a bug. A GL object that cannot be named (see
 [API contracts, Render-target handles](../core/api-contracts.md#render-target-handles)) and a readback GL error
-assert in the GL backend; a failed link, uniform reflection or incomplete framebuffer asserts there on native
-and after the wait above on the web. The engine's attachment formats are required framebuffer
+assert in the GL backend at once; the other three assert as above. The engine's attachment formats are required framebuffer
 formats of GLES 3.0 ("Required Framebuffer Formats": `RGBA8`, `DEPTH16`, `DEPTH24`, `DEPTH32F`;
 `EXT_color_buffer_float` makes single-sample `RGBA16F` one too, and creation checks its bit), so a
 live driver must complete every target the engine builds. A
 texture whose GPU storage allocation failed (uploads are not polled) also leaves its framebuffer
-incomplete and asserts.
+incomplete.
 Before asserting on a live-context name failure, including the setup upload VAO,
 the backend logs the GL call (and shader stage), the pending GL error and the
 descriptor label. An incomplete framebuffer logs its status, pending GL error,
 attachment size and formats, then label, all from the create arguments. The
 pending error may come from an earlier texture allocation, not the status.
 Numbers precede labels, so a long label cannot cut the details. A loss known
-before the record emits none; a record whose loss is reported afterwards is followed
-by `WebGL context lost`, not a trap; log floor NONE removes the records and their error
+before the record emits none; a link, reflection or framebuffer record whose loss is reported
+within the wait is followed by `WebGL context lost`, not a trap; log floor NONE removes the records and their error
 queries.
 
 Initial context creation failure is fatal. Web: backend init asserts after the
@@ -1212,7 +1208,7 @@ directly (`getExtension`, the `glGetQueryObjectui64v` timer-result bridge and
 `glGetString` identity queries through `getParameter`) are
 counted and recorded through `NT_GL_ISSUED` at their C call site, in a separate
 statement just before the JS call. The one exception is the translated-source
-lookup of a failed link, a one-time diagnostic. The
+lookup, which runs only for a failed link. The
 JS that Emscripten's GL layer runs behind a C call (lazy uniform location
 lookup, state shadowing) is a documented boundary: counters and capture see the
 C API call. Payload fields count calls with non-NULL CPU data and their bytes,

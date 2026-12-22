@@ -139,7 +139,7 @@ static void test_loss_during_an_iteration_is_wiped_at_the_next_begin_frame(void)
     TEST_ASSERT_FALSE(nt_gfx_program_ready(program));
 }
 
-/* The first create that meets a loss the browser has not reported yet latches it quietly; begin_frame logs one error when it takes the report. */
+/* The first create on a loss whose event is still queued latches it quietly; the begin_frame that takes the event logs one error. */
 static void test_the_first_create_on_a_loss_latches_it_and_its_report_logs_once(void) {
     const nt_buffer_desc_t buffer_desc = {.type = NT_BUFFER_VERTEX, .size = 8};
     const nt_texture_desc_t texture_desc = {.width = 1, .height = 1, .format = NT_TEXTURE_FORMAT_RGBA8};

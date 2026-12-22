@@ -394,7 +394,7 @@ function trackErrors(page: Page): string[] {
   return errors;
 }
 
-// Chrome reports isContextLost() at once but queues webglcontextlost as a task, so the steps start
+// After loseContext() Chrome reports isContextLost() at once but queues webglcontextlost as a task, so the steps start
 // before the lost event. The first step that fails confirms the loss and latches it; the last entry
 // reports the latch (1 = the engine knows of the loss).
 async function createInLossWindow(page: Page, steps: number[]): Promise<number[]> {
@@ -471,7 +471,7 @@ for (const nullCreates of [false, true]) {
     if (nullCreates) await returnNullCreatesWhenLost(page);
     await page.goto('/index.html');
     await page.waitForFunction(() => window.__nt?.ready && window.__nt.programs_ready(), null, { timeout: 30_000 });
-    expect(await createInLossWindow(page, [1, 2]), 'stages compile live; the program link latches the loss, the shader takes the lost path').toEqual([1, 0, 0, 1]);
+    expect(await createInLossWindow(page, [1, 2]), 'stages compile live; the program create latches the loss, the shader takes the lost path').toEqual([1, 0, 0, 1]);
     await restoreAndDraw(page, errors);
     expect(errors, 'unexpected browser/gfx errors').toEqual([]);
   });

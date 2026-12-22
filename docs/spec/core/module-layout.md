@@ -195,7 +195,7 @@ passes were recorded into the frame.
 Initialization and restore create in a straight line and return nothing. A loss met
 on the way latches in gfx, and the next context restore calls
 `nt_postfx_blur_restore_gpu` again; a backend failure on a live context asserts,
-during init or restore (a failed stage, buffer or sampler) or at the first pass.
+during init or restore (a failed stage, buffer or sampler) or in a begin_frame (a failed link).
 While the context is lost, `nt_postfx_blur_gaussian` returns false at once.
 
 **Why link-time, not compile-time.** Selection happens at LINK time. This

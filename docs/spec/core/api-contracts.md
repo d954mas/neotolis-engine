@@ -203,8 +203,8 @@ on live programs. Animated values belong in uniforms, not in new pipelines.
 a stale non-zero handle. Clear the owner's variable to `NT_PROGRAM_INVALID`
 when destroying it.
 
-A link failure is a developer error and asserts in the `nt_gfx_begin_frame`
-that finishes the link; an invalid stage handle and an exhausted program pool
+A link failure is a developer error and asserts: on native in the `nt_gfx_begin_frame`
+that finishes the link, on the web in a later one; an invalid stage handle and an exhausted program pool
 assert at `nt_gfx_make_program`.
 
 Every active uniform block binds at link to the slot of its name. The engine
@@ -597,7 +597,7 @@ their sequencing asserts and record nothing (see Passes and draw state). Work is
 before the latch is issued but does nothing on a lost context, and the next begin_frame that takes
 the lost event wipes. While the browser reports the context lost, begin_frame does
 not attempt recreation. A failed recreation is a context-creation failure: it
-logs one error, and on the web it leaves no context and no loss listener, so the
+logs the cause and `context restore failed`, and on the web it leaves no context and no loss listener, so the
 engine stays lost and no later iteration recovers it. Backend failures caused by
 a loss are reported as `CONTEXT_LOST`; taking the lost event logs one error.
 A GL object that cannot be named on a live context (a shader, program, buffer,
@@ -631,7 +631,8 @@ destroying a live target while the frame is being drawn (the frame rule).
 Creating a target is allowed anywhere, inside a pass too: the create is immediate,
 and a pass binds its framebuffer only when the stream executes. Destroying an invalid or stale target is a
 no-op even then: the handle check runs first. A returned invalid target therefore means a lost
-context; an incomplete framebuffer on a live context asserts, on the web in a later begin_frame (see
+context or, on the web, an incomplete framebuffer, which asserts in a later begin_frame unless a loss is
+reported; native asserts in the call (see
 [render architecture, Frame observation](../render/architecture.md#frame-observation)). `nt_gfx_make_pipeline`
 follows the same split: a
 NULL descriptor, an invalid program or one a context loss discarded, and an exhausted
