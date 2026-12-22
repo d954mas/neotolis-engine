@@ -1,5 +1,5 @@
 # Size Report: sponza (wasm-analysis-paired)
-# Commit: 53ed0c7
+# Commit: cad3370
 
 ## WASM Section Sizes
 
@@ -13,22 +13,22 @@ Memory                 7 B
 Global                 8 B
 Export                35 B
 Elem                  82 B
-Code              206530 B
-Data              209715 B
-Custom             10503 B
+Code              205697 B
+Data              209725 B
+Custom             10489 B
 ---------------- ----------
-TOTAL             427968 B
+TOTAL             427131 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-38056 B   frame
+37266 B   frame
 31439 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27157 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
 17054 B   nt_gfx_activate_texture
  5751 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
- 5314 B   main
+ 5282 B   main
  4538 B   basist::transcode_uastc_to_etc1(basist::unpacked_uastc_block&, basist::color32 (*) [4], void*)
  4245 B   nt_window_web_on_input
  4241 B   nt_gfx_activate_mesh
@@ -55,7 +55,7 @@ TOTAL             427968 B
   770 B   __cxx_global_array_dtor
 
 Total functions: 158
-Total code size: 206268 B
+Total code size: 205436 B
 
 ## Built Engine Archives
 
@@ -65,7 +65,7 @@ Module                         Size
 ------------------------ ----------
 libnt_app.a                 2856 B
 libnt_app_stub.a            2706 B
-libnt_atlas.a               5470 B
+libnt_atlas.a               3808 B
 libnt_base64.a               988 B
 libnt_basisu_transcoder.a  668786 B
 libnt_basisu_transcoder_stub.a     788 B
@@ -104,19 +104,19 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          212238 B
+libnt_resource.a          178424 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
-libnt_skeletal_assets.a     3992 B
+libnt_skeletal_assets.a     3968 B
 libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
-libnt_sprite_comp.a         8748 B
-libnt_sprite_renderer.a    16182 B
+libnt_sprite_comp.a         6772 B
+libnt_sprite_renderer.a    15878 B
 libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                364394 B
-libnt_ui_rich.a            39674 B
+libnt_ui.a                357930 B
+libnt_ui_rich.a            41318 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1092 B
 libnt_utf8.a                1112 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2660876 B
+TOTAL (archives)         2618276 B
 
 ## Data Segments Summary
 
-Segments: 161
-Total data size: 208523 B
+Segments: 160
+Total data size: 208539 B

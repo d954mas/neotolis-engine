@@ -10664,5 +10664,43 @@
       "raw": 29527,
       "gzip": 14387
     }
+  },
+  {
+    "commit": "cad3370",
+    "date": "2026-12-22T10:03:00Z",
+    "files": {
+      "index.html": {
+        "raw": 1759,
+        "gzip": 992
+      },
+      "index_simd.wasm": {
+        "raw": 20524,
+        "gzip": 10132
+      },
+      "index.wasm": {
+        "raw": 20161,
+        "gzip": 9928
+      },
+      "index_simd.js": {
+        "raw": 7244,
+        "gzip": 3260
+      },
+      "index.js": {
+        "raw": 7244,
+        "gzip": 3255
+      }
+    },
+    "engine": {
+      "raw": 29527,
+      "gzip": 14384
+    },
+    "resources": {
+      "raw": 0,
+      "gzip": 0
+    },
+    "total": {
+      "raw": 29527,
+      "gzip": 14384
+    }
   }
 ]

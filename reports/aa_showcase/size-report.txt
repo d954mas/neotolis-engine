@@ -1,33 +1,33 @@
 # Size Report: aa_showcase (wasm-analysis-paired)
-# Commit: 53ed0c7
+# Commit: cad3370
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 314 B
+Type                 308 B
 Import               689 B
-Function             184 B
+Function             179 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                29 B
-Elem                  44 B
-Code              254510 B
-Data               22422 B
-Custom              6687 B
+Elem                  40 B
+Code              250753 B
+Data               22371 B
+Custom              6559 B
 ---------------- ----------
-TOTAL             284900 B
+TOTAL             280949 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-84079 B   frame
-17624 B   walk_command
+82370 B   frame
+17887 B   walk_command
 13103 B   create_gpu
  8737 B   Clay__ConfigureOpenElementPtr
- 8615 B   main
+ 8670 B   main
  6021 B   Clay__SizeContainersAlongAxis
  5617 B   Clay__InitializeEphemeralMemory
  4666 B   upload_glyph
@@ -38,24 +38,24 @@ TOTAL             284900 B
  3360 B   Clay__CloseElement
  3331 B   nt_ui_label
  3002 B   fmt_fp
- 2554 B   atlas_on_resolve
  2458 B   nt_sprite_renderer_set_material
  2424 B   printf_core
  2311 B   nt_gfx_apply_texture_bindings
  2255 B   nt_font_lookup_glyph_offset
- 2132 B   nt_ui_button_begin
  2100 B   Clay__InitializePersistentMemory
  2079 B   nt_hash64
- 1977 B   nt_ui_step
+ 1978 B   nt_ui_step
  1957 B   nt_shape_renderer_flush
+ 1902 B   nt_ui_button_begin
  1777 B   __rem_pio2f
  1665 B   nt_ui_anim
  1525 B   nt_gfx_make_render_target
  1351 B   Clay__AddHashMapItem
  1324 B   nt_gfx_frame_create_buffers
+ 1296 B   nt_gfx_make_pipeline
 
-Total functions: 182
-Total code size: 254193 B
+Total functions: 177
+Total code size: 250443 B
 
 ## Built Engine Archives
 
@@ -65,7 +65,7 @@ Module                         Size
 ------------------------ ----------
 libnt_app.a                 2856 B
 libnt_app_stub.a            2706 B
-libnt_atlas.a               5470 B
+libnt_atlas.a               3808 B
 libnt_base64.a               988 B
 libnt_basisu_transcoder.a  668786 B
 libnt_basisu_transcoder_stub.a     788 B
@@ -104,19 +104,19 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          212238 B
+libnt_resource.a          178424 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
-libnt_skeletal_assets.a     3992 B
+libnt_skeletal_assets.a     3968 B
 libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
-libnt_sprite_comp.a         8748 B
-libnt_sprite_renderer.a    16182 B
+libnt_sprite_comp.a         6772 B
+libnt_sprite_renderer.a    15878 B
 libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                364394 B
-libnt_ui_rich.a            39674 B
+libnt_ui.a                357930 B
+libnt_ui_rich.a            41318 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1092 B
 libnt_utf8.a                1112 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2660876 B
+TOTAL (archives)         2618276 B
 
 ## Data Segments Summary
 
-Segments: 58
-Total data size: 22011 B
+Segments: 57
+Total data size: 21967 B

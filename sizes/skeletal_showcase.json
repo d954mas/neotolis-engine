@@ -6626,5 +6626,55 @@
       "raw": 2099888,
       "gzip": 515548
     }
+  },
+  {
+    "commit": "cad3370",
+    "date": "2026-12-22T10:03:07Z",
+    "files": {
+      "index.html": {
+        "raw": 1771,
+        "gzip": 1001
+      },
+      "index_simd.wasm": {
+        "raw": 462142,
+        "gzip": 173326
+      },
+      "index.wasm": {
+        "raw": 447065,
+        "gzip": 174366
+      },
+      "index_simd.js": {
+        "raw": 22597,
+        "gzip": 9129
+      },
+      "index.js": {
+        "raw": 22597,
+        "gzip": 9124
+      },
+      "assets/skeletal_showcase.ntpack": {
+        "raw": 1470764,
+        "gzip": 288586
+      },
+      "assets/skeletal_showcase_clips.ntpack": {
+        "raw": 128712,
+        "gzip": 37640
+      },
+      "assets/skeletal_showcase_extra_clips.ntpack": {
+        "raw": 8544,
+        "gzip": 3547
+      }
+    },
+    "engine": {
+      "raw": 486510,
+      "gzip": 183456
+    },
+    "resources": {
+      "raw": 1608020,
+      "gzip": 329773
+    },
+    "total": {
+      "raw": 2094530,
+      "gzip": 513229
+    }
   }
 ]

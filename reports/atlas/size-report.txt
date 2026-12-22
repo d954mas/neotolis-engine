@@ -1,44 +1,45 @@
 # Size Report: atlas (wasm-analysis-paired)
-# Commit: 53ed0c7
+# Commit: cad3370
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 225 B
+Type                 231 B
 Import               633 B
-Function             123 B
+Function             122 B
 Table                  5 B
 Memory                 7 B
 Global                 8 B
 Export                35 B
-Elem                  70 B
-Code               91385 B
-Data                7776 B
-Custom              4668 B
+Elem                  66 B
+Code               89694 B
+Data                7756 B
+Custom              4648 B
 ---------------- ----------
-TOTAL             104935 B
+TOTAL             103205 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-30015 B   frame
- 7309 B   main
+29461 B   frame
+ 7292 B   main
  4245 B   nt_window_web_on_input
  4241 B   nt_gfx_activate_mesh
  3933 B   nt_gfx_make_texture
  3572 B   nt_http_request_ex
  2996 B   fmt_fp
- 2546 B   atlas_on_resolve
  2421 B   printf_core
  2079 B   nt_hash64
  1769 B   __rem_pio2f
  1274 B   nt_gfx_frame_create_buffers
  1099 B   nt_hash32_str
  1088 B   apply_buttons_mask
+  951 B   atlas_activate
   927 B   destroy_buffer
   796 B   nt_gfx_gl_cache_ground_state
+  723 B   nt_resource_unregister
   686 B   pop_arg_long_double
   677 B   nt_gfx_backend_bind_vertex_input
   671 B   nt_gfx_activate_texture
@@ -51,11 +52,10 @@ TOTAL             104935 B
   484 B   nt_gfx_backend_create_sampler
   483 B   find_pack
   468 B   nt_gfx_destroy_texture
-  451 B   nt_gfx_activate_shader
-  448 B   nt_resource_request
+  461 B   nt_resource_request
 
-Total functions: 122
-Total code size: 91190 B
+Total functions: 121
+Total code size: 89501 B
 
 ## Built Engine Archives
 
@@ -65,7 +65,7 @@ Module                         Size
 ------------------------ ----------
 libnt_app.a                 2856 B
 libnt_app_stub.a            2706 B
-libnt_atlas.a               5470 B
+libnt_atlas.a               3808 B
 libnt_base64.a               988 B
 libnt_basisu_transcoder.a  668786 B
 libnt_basisu_transcoder_stub.a     788 B
@@ -104,19 +104,19 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          212238 B
+libnt_resource.a          178424 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
-libnt_skeletal_assets.a     3992 B
+libnt_skeletal_assets.a     3968 B
 libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
-libnt_sprite_comp.a         8748 B
-libnt_sprite_renderer.a    16182 B
+libnt_sprite_comp.a         6772 B
+libnt_sprite_renderer.a    15878 B
 libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                364394 B
-libnt_ui_rich.a            39674 B
+libnt_ui.a                357930 B
+libnt_ui_rich.a            41318 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1092 B
 libnt_utf8.a                1112 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2660876 B
+TOTAL (archives)         2618276 B
 
 ## Data Segments Summary
 
-Segments: 24
-Total data size: 7612 B
+Segments: 23
+Total data size: 7598 B

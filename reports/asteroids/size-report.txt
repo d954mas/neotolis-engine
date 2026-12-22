@@ -1,44 +1,44 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: 53ed0c7
+# Commit: cad3370
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 415 B
+Type                 409 B
 Import               738 B
-Function             253 B
+Function             248 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                47 B
-Elem                  60 B
-Code              414111 B
-Data              218269 B
-Custom             13130 B
+Elem                  56 B
+Code              410236 B
+Data              218223 B
+Custom             13000 B
 ---------------- ----------
-TOTAL             647044 B
+TOTAL             642978 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-100575 B   frame
+99750 B   frame
 31604 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27271 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
-21805 B   ui_panel
-17608 B   walk_command
+20962 B   ui_panel
+17888 B   walk_command
 17259 B   nt_gfx_activate_texture
-10419 B   main
+10478 B   main
  8770 B   Clay__ConfigureOpenElementPtr
  6042 B   Clay__SizeContainersAlongAxis
- 5768 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
+ 5766 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
  5644 B   Clay__InitializeEphemeralMemory
  4682 B   upload_glyph
  4569 B   nt_window_web_on_input
  4543 B   basist::transcode_uastc_to_etc1(basist::unpacked_uastc_block&, basist::color32 (*) [4], void*)
  4132 B   nt_gfx_end_frame
- 4030 B   nt_gfx_make_texture
+ 4028 B   nt_gfx_make_texture
  4019 B   Clay__MeasureTextCached
  3917 B   basist::pack_eac(basist::eac_block&, unsigned char const*, unsigned int)
  3842 B   init_ui_styles
@@ -50,12 +50,12 @@ TOTAL             647044 B
  2538 B   basist::pack_eac_high_quality(basist::eac_block&, unsigned char const*, unsigned int)
  2490 B   void std::__2::__introsort[abi:nqn230103]<std::__2::_ClassicAlgPolicy, std::__2::ranges::less, unsigned int*, true>(unsigned int*, unsigned int*, std::__2::ranges::less, std::__2::iterator_traits<unsigned int*>::difference_type, bool)
  2459 B   nt_sprite_renderer_set_material
- 2457 B   nt_ui_toggle
  2436 B   printf_core
  2412 B   select_level
+ 2324 B   basist::unpack_uastc(unsigned int, unsigned int, basist::color32 const&, basist::astc_block_desc const&, basist::color32*, bool)
 
-Total functions: 251
-Total code size: 413673 B
+Total functions: 246
+Total code size: 409805 B
 
 ## Built Engine Archives
 
@@ -65,7 +65,7 @@ Module                         Size
 ------------------------ ----------
 libnt_app.a                 2856 B
 libnt_app_stub.a            2706 B
-libnt_atlas.a               5470 B
+libnt_atlas.a               3808 B
 libnt_base64.a               988 B
 libnt_basisu_transcoder.a  668786 B
 libnt_basisu_transcoder_stub.a     788 B
@@ -104,19 +104,19 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a          212238 B
+libnt_resource.a          178424 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
-libnt_skeletal_assets.a     3992 B
+libnt_skeletal_assets.a     3968 B
 libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
-libnt_sprite_comp.a         8748 B
-libnt_sprite_renderer.a    16182 B
+libnt_sprite_comp.a         6772 B
+libnt_sprite_renderer.a    15878 B
 libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                364394 B
-libnt_ui_rich.a            39674 B
+libnt_ui.a                357930 B
+libnt_ui_rich.a            41318 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1092 B
 libnt_utf8.a                1112 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2660876 B
+TOTAL (archives)         2618276 B
 
 ## Data Segments Summary
 
-Segments: 186
-Total data size: 216869 B
+Segments: 185
+Total data size: 216829 B

@@ -1,36 +1,36 @@
 # Size Report: gamepad_showcase (wasm-analysis-gamepad)
-# Commit: 53ed0c7
+# Commit: cad3370
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 331 B
+Type                 325 B
 Import               661 B
-Function             184 B
+Function             179 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                47 B
-Elem                  48 B
-Code              265637 B
-Data               20380 B
-Custom              6809 B
+Elem                  44 B
+Code              263304 B
+Data               20330 B
+Custom              6693 B
 ---------------- ----------
-TOTAL             294118 B
+TOTAL             291604 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-86707 B   frame
-17626 B   walk_command
+86198 B   frame
+17889 B   walk_command
 13112 B   create_gpu
-10852 B   main
+10980 B   main
  8737 B   Clay__ConfigureOpenElementPtr
  6021 B   Clay__SizeContainersAlongAxis
- 5685 B   nt_ui_button_begin
  5644 B   Clay__InitializeEphemeralMemory
+ 5452 B   nt_ui_button_begin
  4666 B   upload_glyph
  4554 B   nt_window_web_on_input
  4030 B   nt_gfx_make_texture
@@ -40,7 +40,6 @@ TOTAL             294118 B
  3331 B   nt_ui_label
  3002 B   fmt_fp
  2697 B   nt_material_apply
- 2554 B   atlas_on_resolve
  2460 B   nt_sprite_renderer_set_material
  2424 B   printf_core
  2302 B   nt_shape_renderer_flush
@@ -49,13 +48,14 @@ TOTAL             294118 B
  2079 B   nt_hash64
  1839 B   emit_stick_plot
  1777 B   __rem_pio2f
- 1400 B   declare_trigger_bar
+ 1450 B   declare_trigger_bar
  1351 B   Clay__AddHashMapItem
  1324 B   nt_gfx_frame_create_buffers
- 1310 B   nt_ui_image
+ 1296 B   nt_gfx_make_pipeline
+ 1288 B   declare_stick_card
 
-Total functions: 182
-Total code size: 265318 B
+Total functions: 177
+Total code size: 262992 B
 
 ## Built Engine Archives
 
@@ -64,7 +64,7 @@ Total code size: 265318 B
 Module                         Size
 ------------------------ ----------
 libnt_app.a                 2856 B
-libnt_atlas.a               5470 B
+libnt_atlas.a               3808 B
 libnt_basisu_transcoder_stub.a     788 B
 libnt_clipboard_stub.a       854 B
 libnt_comp_storage.a        2022 B
@@ -84,22 +84,22 @@ libnt_meshwire_stub.a        736 B
 libnt_platform.a             838 B
 libnt_pool.a                1418 B
 libnt_render.a              7724 B
-libnt_resource.a          212238 B
+libnt_resource.a          178424 B
 libnt_shape_renderer.a    911290 B
 libnt_sort.a                 484 B
-libnt_sprite_comp.a         8748 B
-libnt_sprite_renderer.a    16182 B
+libnt_sprite_comp.a         6772 B
+libnt_sprite_renderer.a    15878 B
 libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                364394 B
+libnt_ui.a                357930 B
 libnt_utf8.a                1112 B
 libnt_version.a              652 B
 libnt_window.a             24886 B
 ------------------------ ----------
-TOTAL (archives)         1831010 B
+TOTAL (archives)         1786790 B
 
 ## Data Segments Summary
 
 Segments: 70
-Total data size: 19885 B
+Total data size: 19835 B
