@@ -66,8 +66,7 @@ static void tooltip_declare_caret(uint8_t fill_layer, nt_ui_tooltip_style_t *sty
     if (style->caret_size == 0U) {
         return;
     }
-    (void)nt_atlas_ref_resolve(&style->caret);
-    if (style->caret.object.id == 0U || style->caret.region == NT_ATLAS_INVALID_REGION) {
+    if (nt_atlas_ref_resolve(&style->caret).id == 0U) {
         return;
     }
     const bool above = (side == NT_UI_POPUP_ABOVE); /* tooltip above target -> caret points DOWN */
@@ -129,8 +128,7 @@ bool nt_ui_tooltip(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8
     pst.layer = fill_layer;                  /* widget-owned: the popup panel sits on the fill layer */
 
     /* Resolve the panel slice9 once: art-or-flat decides whether the panel can round (IMAGE bg can't). */
-    (void)nt_atlas_ref_resolve(&style->panel_art);
-    const bool panel_art = (style->panel_art.object.id != 0U && style->panel_art.region != NT_ATLAS_INVALID_REGION);
+    const bool panel_art = nt_atlas_ref_resolve(&style->panel_art).id != 0U;
 
     /* No overlay: it shows while the hover timer says so, then fades, above every overlay and taking no input. */
     nt_ui_popup_info_t info = {0};

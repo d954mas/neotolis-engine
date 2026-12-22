@@ -52,6 +52,7 @@ static struct {
     uint64_t placeholder_texture;        /* resource_id for fallback texture, 0 = none */
     uint32_t published_placeholder_slot; /* slot index whose handle was substituted as fallback, 0 = none */
     float activate_time_budget_ms;       /* per-step time limit, 0 = unlimited */
+    const NtPackMeta *activating_pack;   /* pack of the entry an activator builds, NULL outside activators */
     /* Retry policy (global) */
     uint32_t retry_max_attempts; /* 0 = infinite */
     uint32_t retry_base_delay_ms;
@@ -269,10 +270,7 @@ static void resource_resolve_pass(void) {
         NtResourceSlot *slot = &s_resource.slots[si];
         NtResolveTemp *tmp = &resolve_temp[si];
 
-        /* Skip type mismatch (malformed pack or hash collision) */
-        if (meta->asset_type != slot->asset_type) {
-            continue;
-        }
+        NT_ASSERT(meta->asset_type == slot->asset_type && "resource requested with another type than its pack entry");
 
         /* Track best available state from any matching entry. */
         uint8_t state = s_resource.assets[meta->owner_asset].state;
@@ -659,7 +657,9 @@ void nt_resource_step(void) {
 
                 const uint8_t *asset_data = pack->blob + meta->offset;
                 asset_header_check(meta, asset_data);
+                s_resource.activating_pack = pack;
                 uint32_t handle = s_resource.types[atype].desc.activate(asset_data, meta->size);
+                s_resource.activating_pack = NULL;
                 if (handle != 0) {
                     meta->state = NT_ASSET_STATE_READY;
                     meta->runtime_handle = handle;
@@ -962,27 +962,12 @@ const uint8_t *nt_resource_entry_bytes(nt_hash32_t pack_id, nt_hash64_t entry_id
     return NULL;
 }
 
-/* The resident pack whose blob holds p. Integer compares: relational pointer compares across unrelated
- * buffers are undefined in C. Two packs parsed from one caller buffer hold equal bytes, so the first
- * match is as good as any. */
-static uint16_t pack_holding(const uint8_t *p) {
-    const uintptr_t at = (uintptr_t)p;
-    for (uint16_t pi = 0; pi < NT_RESOURCE_MAX_PACKS; pi++) {
-        const NtPackMeta *pack = &s_resource.packs[pi];
-        const uintptr_t base = (uintptr_t)pack->blob;
-        if (pack->mounted && pack->blob != NULL && at >= base && at - base < pack->blob_size) {
-            return pi;
-        }
-    }
-    NT_ASSERT(0 && "sibling_bytes: bytes outside every resident pack");
-    return 0; /* unreachable, satisfies compiler */
-}
-
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-const uint8_t *nt_resource_sibling_bytes(const uint8_t *entry_data, nt_hash64_t entry_id, uint8_t asset_type, uint32_t *out_size) {
-    NT_ASSERT(entry_data != NULL && out_size != NULL && entry_id.value != 0);
+const uint8_t *nt_resource_sibling_bytes(nt_hash64_t entry_id, uint8_t asset_type, uint32_t *out_size) {
+    NT_ASSERT(s_resource.activating_pack != NULL && "nt_resource_sibling_bytes: only inside an activator");
+    NT_ASSERT(out_size != NULL && entry_id.value != 0);
     NT_ASSERT(asset_type >= NT_ASSET_MESH && asset_type <= NT_ASSET_LAST && s_asset_headers[asset_type].magic != 0 && "sibling type has no common header");
-    const uint16_t pi = pack_holding(entry_data);
+    const uint16_t pi = (uint16_t)(s_resource.activating_pack - s_resource.packs);
     for (uint32_t i = 0; i < s_resource.asset_hwm; i++) {
         const NtAssetMeta *meta = &s_resource.assets[i];
         if (meta->resource_id == entry_id.value && meta->pack_index == pi) {

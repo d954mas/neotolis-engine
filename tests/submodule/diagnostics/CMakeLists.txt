@@ -52,8 +52,7 @@ add_subdirectory(sibling)
 
 foreach(_impl real stub)
     add_executable(log_${_impl} log_link.c)
-    # nt_atlas.h names nt_texture_t: its gfx header needs the interface's configuration.
-    target_link_libraries(log_${_impl} PRIVATE nt_core nt_shared nt_gfx_interface)
+    target_link_libraries(log_${_impl} PRIVATE nt_core nt_shared)
     target_include_directories(log_${_impl} PRIVATE "${CMAKE_BINARY_DIR}")
     nt_set_static_crt(log_${_impl})
     nt_set_sanitizer_flags(log_${_impl})

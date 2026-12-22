@@ -186,12 +186,10 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
     // #endregion
 
     // #region resolve bg ref + flat fallback
-    /* Resolve STYLE-OWNED refs in place FIRST (memoizes), then inherit by value. Atomic ref: a non-idle
-     * state with atlas.id==0 inherits idle's whole ref; idle no-art -> flat `fill` color. */
-    (void)nt_atlas_ref_resolve(&st->bg);
-    (void)nt_atlas_ref_resolve(&style->idle.bg);
-    const nt_atlas_region_ref_t bg = *nt_ui_ref_or(&st->bg, &style->idle.bg);
-    const bool has_art = (bg.object.id != 0U && bg.region != NT_ATLAS_INVALID_REGION);
+    /* Atomic ref: a non-idle state with atlas.id==0 inherits idle's whole ref (resolved in place, the
+     * style keeps the cache); idle no-art -> flat `fill` color. */
+    nt_atlas_region_ref_t *bg = nt_ui_ref_or(&st->bg, &style->idle.bg);
+    const nt_atlas_t bg_atlas = nt_atlas_ref_resolve(bg);
     // #endregion
 
     /* Accent: eased grow-in on style->accent_side (NONE disables). resolve_accent rounds to whole px
@@ -211,12 +209,12 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
         .border = {.color = accent_col, .width = bw},
         .userData = (void *)tab_data,
     };
-    if (has_art) {
+    if (bg_atlas.id != 0U) {
         /* slice9 atlas bg: tint multiplies the art; no flat backgroundColor (the IMAGE carries it). Clay
          * rejects IMAGE + cornerRadius, so an IMAGE tab is NOT rounded here — rounding is baked into the
          * sprite's slice9 corners. (Setting both trips Clay's contract assert.) */
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = bg.object, .region_index = bg.region, .slice9_scale = style->slice9_scale};
+        *p = (nt_ui_image_payload_t){.atlas = bg_atlas, .region_index = bg->region, .slice9_scale = style->slice9_scale};
         decl.image = (Clay_ImageElementConfig){.imageData = p};
         decl.backgroundColor = nt_ui_unpack_tint(st->bg_tint);
     } else {

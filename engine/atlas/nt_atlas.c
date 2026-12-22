@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "core/nt_assert.h"
+#include "log/nt_log.h"
 #include "nt_atlas_format.h"
 #include "nt_pack_format.h"
 #include "pool/nt_pool.h"
@@ -184,7 +185,7 @@ static uint32_t atlas_activate(const uint8_t *data, uint32_t size) {
     for (uint8_t p = 0; p < (uint8_t)v.hdr->page_count; p++) {
         uint64_t page_id = 0;
         memcpy(&page_id, v.page_ids_bytes + ((size_t)p * sizeof(uint64_t)), sizeof page_id);
-        page_bytes[p] = nt_resource_sibling_bytes(data, (nt_hash64_t){page_id}, NT_ASSET_ATLAS_PAGE, &page_sizes[p]);
+        page_bytes[p] = nt_resource_sibling_bytes((nt_hash64_t){page_id}, NT_ASSET_ATLAS_PAGE, &page_sizes[p]);
     }
     const uint32_t id = nt_pool_alloc(&s_atlas.pool);
     NT_ASSERT(id != 0 && "atlas pool exhausted -- raise nt_atlas_init max_atlases");
@@ -277,4 +278,17 @@ nt_texture_t nt_atlas_page_texture(nt_atlas_t atlas, uint8_t page) {
 }
 
 float nt_atlas_inverse_pixels_per_unit(nt_atlas_t atlas) { return atlas_object(atlas)->ipu; }
+
+void nt_atlas_ref_refresh(nt_atlas_region_ref_t *ref, nt_atlas_t object) {
+    ref->object = object;
+    ref->region = NT_ATLAS_INVALID_REGION;
+    if (object.id == 0) {
+        return;
+    }
+    NT_ASSERT(nt_resource_get_asset_type(ref->atlas) == NT_ASSET_ATLAS && "nt_atlas_ref_resolve: resource is not an atlas");
+    ref->region = nt_atlas_find_region(object, ref->name_hash);
+    if (ref->region == NT_ATLAS_INVALID_REGION) {
+        nt_log_warn_unique("nt_atlas_ref_resolve: name_hash 0x%016llx not present in atlas %u (typo?)", (unsigned long long)ref->name_hash, (unsigned)ref->atlas.id);
+    }
+}
 // #endregion

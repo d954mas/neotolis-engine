@@ -776,7 +776,6 @@ static void test_dispatch_3d_element_depth_bias_uses_hierarchy_depth(void) {
     TEST_ASSERT_EQUAL_INT(-1, (int)lrintf(pos[2] * 1000.0F));
 }
 
-/* Not-READY atlas must silent no-op (async loading is legitimate). */
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
 /* Widgets emit only resolved objects: a dead one in a payload is a missed sync. */
 static void test_dispatch_image_with_a_dead_atlas_asserts(void) {
@@ -789,6 +788,13 @@ static void test_dispatch_image_with_a_dead_atlas_asserts(void) {
     inject_frozen_cmds(1);
 
     NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx));
+}
+
+static void test_walk_against_an_atlas_without_the_white_region_asserts(void) {
+    nt_ui_set_atlas_white_region(s_fx.ctx, s_fx.atlas.handle, nt_hash64_str("not_in_the_atlas").value);
+    inject_frozen_cmds(0);
+    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "white region absent"));
 }
 #endif
 
@@ -827,6 +833,7 @@ int main(void) {
     RUN_TEST(test_dispatch_3d_element_depth_bias_uses_hierarchy_depth);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_dispatch_image_with_a_dead_atlas_asserts);
+    RUN_TEST(test_walk_against_an_atlas_without_the_white_region_asserts);
 #endif
     return UNITY_END();
 }

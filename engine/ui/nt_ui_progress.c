@@ -54,10 +54,6 @@ void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     const uint8_t draw_layer = (data != NULL) ? data->layer : layer;
     void *user = (data != NULL) ? data->user_data : NULL;
 
-    /* Resolve track + fill refs in place (memoizes the region index). */
-    (void)nt_atlas_ref_resolve(&style->track);
-    (void)nt_atlas_ref_resolve(&style->fill);
-
     // #region one anim call (value_t ease toward the clamped target)
     const float target = nt_ui_clampf(value_0_to_1, 0.0F, 1.0F);
     nt_ui_anim_target_t tgt = {.scale_x = 1.0F, .scale_y = 1.0F, .scale_z = 1.0F, .opacity = style->opacity, .value_t = target};
@@ -71,9 +67,10 @@ void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     track_decl.id = (Clay_ElementId){.id = id};
     track_decl.layout.sizing = (Clay_Sizing){CLAY_SIZING_FIXED(style->track_w), CLAY_SIZING_FIXED(style->track_h)};
     track_decl.userData = (void *)progress_make_data(user, draw_layer, widget_opacity);
-    if (style->track.object.id != 0U && style->track.region != NT_ATLAS_INVALID_REGION) {
+    const nt_atlas_t track_atlas = nt_atlas_ref_resolve(&style->track);
+    if (track_atlas.id != 0U) {
         nt_ui_image_payload_t *tp = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *tp = (nt_ui_image_payload_t){.atlas = style->track.object, .region_index = style->track.region, .slice9_scale = 1.0F};
+        *tp = (nt_ui_image_payload_t){.atlas = track_atlas, .region_index = style->track.region, .slice9_scale = 1.0F};
         track_decl.image = (Clay_ImageElementConfig){.imageData = tp};
         track_decl.backgroundColor = nt_ui_unpack_tint(style->track_tint);
     }
@@ -81,10 +78,10 @@ void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     nt_ui_clay_priv_configure_open_element(track_decl);
     nt_ui_widget_register(ctx, id, &NT_UI_PROGRESS_DEF, NULL, true);
 
-    /* Fill child via the shared helper; the eased ratio drives the reveal. No-art skip. */
-    if (style->fill.object.id != 0U && style->fill.region != NT_ATLAS_INVALID_REGION) {
-        nt_atlas_region_ref_t fill_ref = style->fill;
-        nt_ui_fill_emit(ctx, draw_layer, &fill_ref, style->fill_tint, eased_ratio, style->track_w, style->track_h, style->fill_mode, style->fill_direction, 1.0F);
+    /* Fill child via the shared helper (it resolves the style-owned ref and skips no-art); the eased
+     * ratio drives the reveal. */
+    if (style->fill.atlas.id != 0U) {
+        nt_ui_fill_emit(ctx, draw_layer, &style->fill, style->fill_tint, eased_ratio, style->track_w, style->track_h, style->fill_mode, style->fill_direction, 1.0F);
     }
 
     nt_ui_clay_priv_close_element();

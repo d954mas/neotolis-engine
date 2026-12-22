@@ -11,6 +11,7 @@
 #include "graphics/nt_gfx.h"
 #include "nt_atlas_format.h"
 #include "nt_pack_format.h"
+#include "test_helpers/nt_test_atlas_blob.h"
 #include "test_helpers/nt_test_pack.h"
 #include "resource/nt_resource.h"
 #include "sprite_comp/nt_sprite_comp.h"
@@ -19,84 +20,8 @@
 #include "unity.h"
 /* clang-format on */
 
-/* ---- Mock atlas blob builder (same pattern as test_atlas.c) ---- */
-
-typedef struct {
-    int16_t local_x;
-    int16_t local_y;
-    uint16_t atlas_u;
-    uint16_t atlas_v;
-} test_atlas_vertex_t;
-
-typedef struct {
-    const NtAtlasRegion *regions;
-    uint16_t region_count;
-    const test_atlas_vertex_t *vertices;
-    uint32_t total_vertex_count;
-    const uint16_t *indices;
-    uint32_t total_index_count;
-    const uint64_t *page_ids;
-    uint16_t page_count;
-    float inverse_pixels_per_unit;
-} mock_atlas_spec_t;
-
 /* The one page every fixture atlas lists; the pack carries it as a 1x1 ATLAS_PAGE entry. */
 static const uint64_t k_mock_page_ids[1] = {0xFEED0001ULL};
-
-static uint32_t build_mock_atlas_blob(uint8_t *out, uint32_t cap, const mock_atlas_spec_t *spec) {
-    const uint32_t page_bytes = (uint32_t)spec->page_count * (uint32_t)sizeof(uint64_t);
-    const uint32_t region_bytes = (uint32_t)spec->region_count * (uint32_t)sizeof(NtAtlasRegion);
-    const uint32_t position_bytes = spec->total_vertex_count * (uint32_t)sizeof(float[2]);
-    const uint32_t uv_bytes = spec->total_vertex_count * (uint32_t)sizeof(NtAtlasUv);
-    const uint32_t index_bytes = spec->total_index_count * (uint32_t)sizeof(uint16_t);
-
-    const uint32_t vertex_offset = (uint32_t)sizeof(NtAtlasHeader) + page_bytes + region_bytes;
-    const uint32_t uv_offset = vertex_offset + position_bytes;
-    const uint32_t index_offset = uv_offset + uv_bytes;
-    const uint32_t total = index_offset + index_bytes;
-
-    TEST_ASSERT_MESSAGE(total <= cap, "mock blob buffer too small");
-    memset(out, 0, total);
-
-    NtAtlasHeader *hdr = (NtAtlasHeader *)out;
-    hdr->magic = NT_ATLAS_MAGIC;
-    hdr->version = NT_ATLAS_VERSION;
-    hdr->region_count = spec->region_count;
-    hdr->page_count = spec->page_count;
-    hdr->_pad = 0;
-    hdr->vertex_offset = vertex_offset;
-    hdr->total_vertex_count = spec->total_vertex_count;
-    hdr->index_offset = index_offset;
-    hdr->total_index_count = spec->total_index_count;
-    hdr->inverse_pixels_per_unit = spec->inverse_pixels_per_unit > 0.0F ? spec->inverse_pixels_per_unit : 1.0F;
-
-    if (page_bytes > 0) {
-        memcpy(out + sizeof(NtAtlasHeader), spec->page_ids, page_bytes);
-    }
-    if (region_bytes > 0) {
-        memcpy(out + sizeof(NtAtlasHeader) + page_bytes, spec->regions, region_bytes);
-    }
-    float (*positions)[2] = (float (*)[2])(out + vertex_offset);
-    NtAtlasUv *uvs = (NtAtlasUv *)(out + uv_offset);
-    for (uint32_t i = 0; i < spec->total_vertex_count; i++) {
-        positions[i][0] = (float)spec->vertices[i].local_x * hdr->inverse_pixels_per_unit;
-        positions[i][1] = (float)spec->vertices[i].local_y * hdr->inverse_pixels_per_unit;
-        uvs[i] = (NtAtlasUv){spec->vertices[i].atlas_u, spec->vertices[i].atlas_v};
-    }
-    for (uint32_t i = 0; i < spec->region_count; i++) {
-        const NtAtlasRegion *r = &spec->regions[i];
-        for (uint32_t v = 0; v < r->vertex_count; v++) {
-            const uint32_t at = r->vertex_start + v;
-            positions[at][0] = ((float)spec->vertices[at].local_x + (float)r->trim_offset_x) * hdr->inverse_pixels_per_unit;
-            positions[at][1] = ((float)spec->vertices[at].local_y + (float)r->trim_offset_y) * hdr->inverse_pixels_per_unit;
-        }
-    }
-    if (index_bytes > 0) {
-        memcpy(out + index_offset, spec->indices, index_bytes);
-    }
-
-    return total;
-}
 
 /* ---- Atlas fixture constants ---- */
 
@@ -428,8 +353,15 @@ void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
     nt_resource_step();
     nt_sprite_comp_sync_resources();
 
-    TEST_ASSERT_NOT_EQUAL_UINT32(object_before, nt_resource_get(s_atlas_res));
+    const nt_atlas_t object_after = {nt_resource_get(s_atlas_res)};
+    TEST_ASSERT_NOT_EQUAL_UINT32(object_before, object_after.id);
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
+    /* The cached view points into the new object, not the superseded one. */
+    nt_atlas_region_view_t expected;
+    nt_atlas_region_view(object_after, *nt_sprite_comp_region_index(e), &expected);
+    const nt_sprite_comp_view_t v = nt_sprite_comp_view();
+    TEST_ASSERT_EQUAL_PTR(expected.region, v.resolved[0].region);
+    TEST_ASSERT_EQUAL_PTR(expected.positions, v.resolved[0].positions);
 
     const float *origin_after = nt_sprite_comp_origin(e);
     TEST_ASSERT_TRUE(origin_after[0] == 0.6F); /* NOLINT */
@@ -698,7 +630,46 @@ void test_sprite_comp_slice9_scale_setter_asserts_negative(void) {
     NT_TEST_EXPECT_ASSERT(nt_sprite_comp_set_slice9_scale(e, 0.0F));
     NT_TEST_EXPECT_ASSERT(nt_sprite_comp_set_slice9_scale(e, NAN));
 }
+
+/* Views borrow the atlas object: after an unmount, reading them before a sync asserts. */
+void test_sprite_view_without_sync_after_unmount_asserts(void) {
+    setup_atlas_fixture(true);
+    nt_entity_t e = nt_entity_create();
+    nt_sprite_comp_add(e);
+    nt_sprite_comp_bind_by_hash(e, s_atlas_res, FIXTURE_R0_HASH);
+    nt_sprite_comp_sync_resources();
+    nt_resource_unmount((nt_hash32_t){.value = 0xDEAD});
+    NT_TEST_EXPECT_ASSERT((void)nt_sprite_comp_view());
+    nt_sprite_comp_sync_resources();
+    TEST_ASSERT_FALSE(nt_sprite_comp_is_resolved(e));
+}
+
+void test_sprite_bind_by_hash_to_a_non_atlas_asserts(void) {
+    setup_atlas_fixture(true);
+    nt_entity_t e = nt_entity_create();
+    nt_sprite_comp_add(e);
+    const nt_resource_t texture = nt_resource_request(nt_hash64_str("not_an_atlas"), NT_ASSET_TEXTURE);
+    NT_TEST_EXPECT_ASSERT(nt_sprite_comp_bind_by_hash(e, texture, FIXTURE_R0_HASH));
+}
 #endif
+
+/* A bind only unresolves its own row: views stay readable until the next sync resolves it. */
+void test_sprite_view_after_bind_without_sync_is_valid(void) {
+    setup_atlas_fixture(true);
+    nt_entity_t a = nt_entity_create();
+    nt_sprite_comp_add(a);
+    nt_sprite_comp_bind_by_hash(a, s_atlas_res, FIXTURE_R0_HASH);
+    nt_sprite_comp_sync_resources();
+    nt_entity_t b = nt_entity_create();
+    nt_sprite_comp_add(b);
+    nt_sprite_comp_bind_by_hash(b, s_atlas_res, FIXTURE_R1_HASH);
+    const nt_sprite_comp_view_t v = nt_sprite_comp_view();
+    TEST_ASSERT_EQUAL_UINT16(2, v.count);
+    TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(a));
+    TEST_ASSERT_FALSE(nt_sprite_comp_is_resolved(b));
+    nt_sprite_comp_sync_resources();
+    TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(b));
+}
 
 /* ---- Main ---- */
 
@@ -725,8 +696,11 @@ int main(void) {
     RUN_TEST(test_sprite_comp_slice9_scale_default_one);
     RUN_TEST(test_sprite_comp_slice9_scale_setter_roundtrip);
     RUN_TEST(test_sprite_comp_slice9_scale_remove_resets);
+    RUN_TEST(test_sprite_view_after_bind_without_sync_is_valid);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_sprite_comp_slice9_scale_setter_asserts_negative);
+    RUN_TEST(test_sprite_view_without_sync_after_unmount_asserts);
+    RUN_TEST(test_sprite_bind_by_hash_to_a_non_atlas_asserts);
 #endif
     return UNITY_END();
 }

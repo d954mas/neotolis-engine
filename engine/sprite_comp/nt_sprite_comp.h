@@ -33,8 +33,9 @@ static inline nt_sprite_comp_desc_t nt_sprite_comp_desc_defaults(void) {
 nt_result_t nt_sprite_comp_init(const nt_sprite_comp_desc_t *desc);
 void nt_sprite_comp_shutdown(void);
 
-/* Explicit sync step: call after nt_resource_step() and after any unmount, restore_gpu or bind,
- * before view, draw_list or reset_origin (they assert it). Resolved views borrow the atlas object. */
+/* Explicit sync step: call after nt_resource_step() and after any unmount or restore_gpu, before
+ * view, draw_list or reset_origin (they assert it): resolved views borrow the atlas object. A row
+ * bound since the last sync stays unresolved until the next one. */
 void nt_sprite_comp_sync_resources(void);
 
 /* ---- Per-entity operations ---- */

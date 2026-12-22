@@ -17,86 +17,12 @@
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/nt_gfx_test_desc.h"
+#include "test_helpers/nt_test_atlas_blob.h"
 #include "test_helpers/nt_test_pack.h"
 /* clang-format on */
 
 /* Atlases activate from real packs through the resource core, with their pages as ATLAS_PAGE
  * entries of the same pack and the fake gfx creating the page textures. */
-
-typedef struct {
-    int16_t local_x;
-    int16_t local_y;
-    uint16_t atlas_u;
-    uint16_t atlas_v;
-} test_atlas_vertex_t;
-
-typedef struct {
-    const NtAtlasRegion *regions;
-    uint16_t region_count;
-    const test_atlas_vertex_t *vertices;
-    uint32_t total_vertex_count;
-    const uint16_t *indices;
-    uint32_t total_index_count;
-    const uint64_t *page_ids;
-    uint16_t page_count;
-    float inverse_pixels_per_unit;
-} mock_atlas_spec_t;
-
-static uint32_t build_mock_atlas_blob(uint8_t *out, uint32_t cap, const mock_atlas_spec_t *spec) {
-    const uint32_t page_bytes = (uint32_t)spec->page_count * (uint32_t)sizeof(uint64_t);
-    const uint32_t region_bytes = (uint32_t)spec->region_count * (uint32_t)sizeof(NtAtlasRegion);
-    const uint32_t position_bytes = spec->total_vertex_count * (uint32_t)sizeof(float[2]);
-    const uint32_t uv_bytes = spec->total_vertex_count * (uint32_t)sizeof(NtAtlasUv);
-    const uint32_t index_bytes = spec->total_index_count * (uint32_t)sizeof(uint16_t);
-
-    const uint32_t vertex_offset = (uint32_t)sizeof(NtAtlasHeader) + page_bytes + region_bytes;
-    const uint32_t uv_offset = vertex_offset + position_bytes;
-    const uint32_t index_offset = uv_offset + uv_bytes;
-    const uint32_t total = index_offset + index_bytes;
-
-    TEST_ASSERT_MESSAGE(total <= cap, "mock blob buffer too small");
-
-    memset(out, 0, total);
-
-    NtAtlasHeader *hdr = (NtAtlasHeader *)out;
-    hdr->magic = NT_ATLAS_MAGIC;
-    hdr->version = NT_ATLAS_VERSION;
-    hdr->region_count = spec->region_count;
-    hdr->page_count = spec->page_count;
-    hdr->_pad = 0;
-    hdr->vertex_offset = vertex_offset;
-    hdr->total_vertex_count = spec->total_vertex_count;
-    hdr->index_offset = index_offset;
-    hdr->total_index_count = spec->total_index_count;
-    hdr->inverse_pixels_per_unit = spec->inverse_pixels_per_unit > 0.0F ? spec->inverse_pixels_per_unit : 1.0F;
-
-    if (page_bytes > 0) {
-        memcpy(out + sizeof(NtAtlasHeader), spec->page_ids, page_bytes);
-    }
-    if (region_bytes > 0) {
-        memcpy(out + sizeof(NtAtlasHeader) + page_bytes, spec->regions, region_bytes);
-    }
-    float (*positions)[2] = (float (*)[2])(out + vertex_offset);
-    NtAtlasUv *uvs = (NtAtlasUv *)(out + uv_offset);
-    for (uint32_t i = 0; i < spec->total_vertex_count; i++) {
-        positions[i][0] = (float)spec->vertices[i].local_x * hdr->inverse_pixels_per_unit;
-        positions[i][1] = (float)spec->vertices[i].local_y * hdr->inverse_pixels_per_unit;
-        uvs[i] = (NtAtlasUv){spec->vertices[i].atlas_u, spec->vertices[i].atlas_v};
-    }
-    for (uint32_t i = 0; i < spec->region_count; i++) {
-        const NtAtlasRegion *r = &spec->regions[i];
-        for (uint32_t v = 0; v < r->vertex_count; v++) {
-            const uint32_t at = r->vertex_start + v;
-            positions[at][0] = ((float)spec->vertices[at].local_x + (float)r->trim_offset_x) * hdr->inverse_pixels_per_unit;
-            positions[at][1] = ((float)spec->vertices[at].local_y + (float)r->trim_offset_y) * hdr->inverse_pixels_per_unit;
-        }
-    }
-    if (index_bytes > 0) {
-        memcpy(out + index_offset, spec->indices, index_bytes);
-    }
-
-    return total;
-}
 
 /* ---- Shared state: packs, pages, warnings ---- */
 
@@ -239,43 +165,6 @@ static void assert_float_close(float expected, float actual, float tol, const ch
     }
 }
 
-static uint32_t build_corner_uv_blob(uint8_t *out, uint32_t cap, uint8_t transform) {
-    test_atlas_vertex_t verts[4];
-    /* Corner UVs in (u, v): (0,0), (1,0), (0,1), (1,1) — top-left CCW. */
-    verts[0] = (test_atlas_vertex_t){.local_x = 0, .local_y = 0, .atlas_u = 0, .atlas_v = 0};
-    verts[1] = (test_atlas_vertex_t){.local_x = 10, .local_y = 0, .atlas_u = 65535, .atlas_v = 0};
-    verts[2] = (test_atlas_vertex_t){.local_x = 0, .local_y = 10, .atlas_u = 0, .atlas_v = 65535};
-    verts[3] = (test_atlas_vertex_t){.local_x = 10, .local_y = 10, .atlas_u = 65535, .atlas_v = 65535};
-
-    uint16_t indices[6] = {0, 1, 2, 1, 3, 2};
-
-    NtAtlasRegion region;
-    memset(&region, 0, sizeof(region));
-    region.name_hash = 0xDEADBEEFULL;
-    region.source_w = 10;
-    region.source_h = 10;
-    region.origin_x = 0.0F; /* origin at (0,0) so positions == raw local (with ipu=1) */
-    region.origin_y = 0.0F;
-    region.vertex_start = 0;
-    region.index_start = 0;
-    region.vertex_count = 4;
-    region.index_count = 6;
-    region.page_index = 0;
-    region.transform = transform;
-
-    mock_atlas_spec_t spec = {
-        .regions = &region,
-        .region_count = 1,
-        .vertices = verts,
-        .total_vertex_count = 4,
-        .indices = indices,
-        .total_index_count = 6,
-        .page_ids = k_mock_page_ids,
-        .page_count = 2,
-    };
-    return build_mock_atlas_blob(out, cap, &spec);
-}
-
 // #region regions, geometry, pages
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -308,18 +197,6 @@ void test_atlas_activates_regions_geometry_and_pages(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_atlas_page_texture(atlas, 0).id, view.page.id); /* region 2 is on page 0 */
     nt_atlas_region_view(atlas, 1, &view);
     TEST_ASSERT_EQUAL_UINT32(nt_atlas_page_texture(atlas, 1).id, view.page.id);
-}
-
-void test_atlas_find_region_by_hash(void) {
-    uint8_t buf[512];
-    uint32_t size = 0;
-    build_fixture_blob(buf, sizeof(buf), &size);
-    const nt_atlas_t atlas = activate_blob(buf, size);
-
-    TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_find_region(atlas, FIXTURE_R0_HASH));
-    TEST_ASSERT_EQUAL_UINT32(1, nt_atlas_find_region(atlas, FIXTURE_R1_HASH));
-    TEST_ASSERT_EQUAL_UINT32(2, nt_atlas_find_region(atlas, FIXTURE_R2_HASH));
-    TEST_ASSERT_EQUAL_UINT32(NT_ATLAS_INVALID_REGION, nt_atlas_find_region(atlas, 0xDEADBEEFULL));
 }
 
 void test_atlas_region_index_out_of_range_asserts(void) {
@@ -422,27 +299,6 @@ void test_atlas_finds_each_of_1000_regions(void) {
 }
 
 /* The runtime reads serialized atlas_u/v as-is: the builder already applied any D4 transform. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_atlas_uv_passthrough_d4_transform(void) {
-    static const uint16_t expected[4][2] = {{0, 0}, {65535, 0}, {0, 65535}, {65535, 65535}};
-    for (uint8_t t = 0; t < 8U; t++) {
-        uint8_t buf[512];
-        const uint32_t size = build_corner_uv_blob(buf, sizeof(buf), t);
-        /* Each transform is a separate atlas in its own pack, published over the last. */
-        if (t > 0) {
-            tearDown();
-            setUp();
-        }
-        nt_atlas_region_view_t view;
-        nt_atlas_region_view(activate_blob(buf, size), 0, &view);
-        TEST_ASSERT_EQUAL_UINT8(t, view.region->transform);
-        for (uint32_t i = 0; i < 4U; i++) {
-            TEST_ASSERT_EQUAL_UINT16(expected[i][0], view.uvs[i].atlas_u);
-            TEST_ASSERT_EQUAL_UINT16(expected[i][1], view.uvs[i].atlas_v);
-        }
-    }
-}
-
 /* Positions are source-space (local + trim) * ipu; the authored origin is not baked in. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_atlas_positions_hold_trim_and_scale_not_origin(void) {
@@ -463,7 +319,8 @@ void test_atlas_positions_hold_trim_and_scale_not_origin(void) {
     uint8_t buf[512];
     const nt_atlas_t atlas = activate_blob(buf, build_mock_atlas_blob(buf, sizeof(buf), &spec));
     /* The object owns its geometry: the pack bytes may go. */
-    memset(s_packs[0], 0, sizeof(NtPackHeader));
+    const NtAssetEntry *atlas_entry = (const NtAssetEntry *)(s_packs[0] + sizeof(NtPackHeader));
+    memset(s_packs[0] + atlas_entry->offset, 0, atlas_entry->size);
     memset(buf, 0, sizeof(buf));
     assert_float_close(0.5F, nt_atlas_inverse_pixels_per_unit(atlas), 1e-6F, "intrinsic scale");
     nt_atlas_region_view_t view;
@@ -491,12 +348,20 @@ void test_atlas_replacement_is_a_new_object_and_refs_follow_by_name(void) {
     TEST_ASSERT_EQUAL_UINT32(first.id, nt_atlas_ref_resolve(&ref).id);
     TEST_ASSERT_EQUAL_UINT32(2, ref.region);
 
+    /* HD pages share the SD page names but not their bytes: each atlas reads the pages of its own pack. */
+    static const nt_test_page_t hd_pages[2] = {{.id = FIXTURE_PAGE0_ID, .w = 8, .h = 8}, {.id = FIXTURE_PAGE1_ID, .w = 16, .h = 4}};
     uint8_t hd[256];
-    mount_atlas_pack(10, hd, build_one_region_blob(hd, sizeof(hd), FIXTURE_R2_HASH, 0.5F), k_pages, 2);
+    mount_atlas_pack(10, hd, build_one_region_blob(hd, sizeof(hd), FIXTURE_R2_HASH, 0.5F), hd_pages, 2);
     nt_resource_step();
     const nt_atlas_t second = published();
     TEST_ASSERT_NOT_EQUAL_UINT32(0, second.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(first.id, second.id);
+    uint16_t w = 0;
+    uint16_t h = 0;
+    TEST_ASSERT_TRUE(nt_gfx_texture_size(nt_atlas_page_texture(second, 0), &w, &h));
+    TEST_ASSERT_EQUAL_UINT16(8, w);
+    TEST_ASSERT_TRUE(nt_gfx_texture_size(nt_atlas_page_texture(first, 0), &w, &h));
+    TEST_ASSERT_EQUAL_UINT16(2, w);
     TEST_ASSERT_EQUAL_UINT32(second.id, nt_atlas_ref_resolve(&ref).id);
     TEST_ASSERT_EQUAL_UINT32(0, ref.region); /* the same name at its index in the new object */
     TEST_ASSERT_EQUAL_UINT32(1, nt_atlas_region_count(second));
@@ -611,12 +476,10 @@ void test_atlas_shutdown_with_a_live_atlas_asserts(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_atlas_activates_regions_geometry_and_pages);
-    RUN_TEST(test_atlas_find_region_by_hash);
     RUN_TEST(test_atlas_region_index_out_of_range_asserts);
     RUN_TEST(test_atlas_region_field_passthrough);
     RUN_TEST(test_atlas_hash_collisions_probe_correctly);
     RUN_TEST(test_atlas_finds_each_of_1000_regions);
-    RUN_TEST(test_atlas_uv_passthrough_d4_transform);
     RUN_TEST(test_atlas_positions_hold_trim_and_scale_not_origin);
     RUN_TEST(test_atlas_replacement_is_a_new_object_and_refs_follow_by_name);
     RUN_TEST(test_atlas_unmount_destroys_object_and_pages);

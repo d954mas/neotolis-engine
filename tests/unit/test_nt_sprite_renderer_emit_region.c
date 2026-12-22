@@ -189,7 +189,7 @@ static uint32_t build_test_atlas(uint8_t *atlas_blob, uint32_t cap) {
 #define MAX_PACK_BLOBS 4
 static uint8_t *s_pack_blobs[MAX_PACK_BLOBS];
 static uint8_t s_pack_blob_count;
-static nt_atlas_t s_atlas_res;
+static nt_atlas_t s_atlas;
 static uint32_t s_vpack_counter;
 
 static nt_atlas_t register_test_atlas(uint64_t atlas_rid) {
@@ -237,7 +237,7 @@ static nt_material_t create_test_material(void) {
 void setUp(void) {
     s_pack_blob_count = 0;
     memset((void *)s_pack_blobs, 0, sizeof(s_pack_blobs));
-    s_atlas_res = (nt_atlas_t){0};
+    s_atlas = (nt_atlas_t){0};
     s_vpack_counter = 0;
 
     nt_gfx_init(
@@ -273,7 +273,7 @@ void tearDown(void) {
 /* ---- Test 1: direct call writes vertex_count verts ---- */
 
 static void test_emit_region_direct_call(void) {
-    s_atlas_res = register_test_atlas(0xA1ULL);
+    s_atlas = register_test_atlas(0xA1ULL);
     nt_material_t mat = create_test_material();
 
     nt_test_frame_finish_links();
@@ -287,7 +287,7 @@ static void test_emit_region_direct_call(void) {
     const float m[16] = {
         32.0F, 0.0F, 0.0F, 0.0F, 0.0F, 32.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 10.0F, 20.0F, 0.0F, 1.0F,
     };
-    nt_sprite_renderer_emit_region(s_atlas_res, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, /*flip_bits=*/0U, NULL, 0U);
+    nt_sprite_renderer_emit_region(s_atlas, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, /*flip_bits=*/0U, NULL, 0U);
 
     TEST_ASSERT_EQUAL_UINT32(4, nt_sprite_test_last_emit().vertex_count);
     TEST_ASSERT_EQUAL_UINT32(6, nt_sprite_test_last_emit().index_count);
@@ -296,7 +296,7 @@ static void test_emit_region_direct_call(void) {
 /* ---- Test 3: polygon-hull vertex_count preserved ---- */
 
 static void test_emit_region_polygon_hull_vertex_count_preserved(void) {
-    s_atlas_res = register_test_atlas(0xA3ULL);
+    s_atlas = register_test_atlas(0xA3ULL);
     nt_material_t mat = create_test_material();
     nt_test_frame_finish_links();
     nt_sprite_renderer_set_material(mat);
@@ -304,7 +304,7 @@ static void test_emit_region_polygon_hull_vertex_count_preserved(void) {
     const float m[16] = {
         1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F,
     };
-    nt_sprite_renderer_emit_region(s_atlas_res, FIXTURE_POLYGON_REGION_IDX, m, 0.5F, 0.5F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_region(s_atlas, FIXTURE_POLYGON_REGION_IDX, m, 0.5F, 0.5F, 0xFFFFFFFFU, 0U, NULL, 0U);
 
     TEST_ASSERT_EQUAL_UINT32(6, nt_sprite_test_last_emit().vertex_count);
     TEST_ASSERT_EQUAL_UINT32(12, nt_sprite_test_last_emit().index_count);
@@ -313,7 +313,7 @@ static void test_emit_region_polygon_hull_vertex_count_preserved(void) {
 /* ---- Test 4: one material merges, a material change splits ---- */
 
 static void test_set_material_same_merges_change_splits(void) {
-    s_atlas_res = register_test_atlas(0xA4ULL);
+    s_atlas = register_test_atlas(0xA4ULL);
     nt_material_t mat_a = create_test_material();
     nt_material_t mat_b = create_test_material();
     TEST_ASSERT_NOT_EQUAL(mat_a.id, mat_b.id);
@@ -325,18 +325,18 @@ static void test_set_material_same_merges_change_splits(void) {
     nt_test_frame_finish_links();
     const uint32_t draws_before = nt_gfx_draw_calls(&g_nt_gfx.counters);
     nt_sprite_renderer_set_material(mat_a);
-    nt_sprite_renderer_emit_region(s_atlas_res, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_region(s_atlas, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(draws_before + 1U, nt_gfx_draw_calls(&g_nt_gfx.counters));
 
     /* Re-selecting the same material keeps the index range contiguous: the draw merges. */
     nt_sprite_renderer_set_material(mat_a);
-    nt_sprite_renderer_emit_region(s_atlas_res, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_region(s_atlas, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(draws_before + 1U, nt_gfx_draw_calls(&g_nt_gfx.counters));
 
     /* Selecting records nothing; the next emit on another material starts a draw. */
     nt_sprite_renderer_set_material(mat_b);
     TEST_ASSERT_EQUAL_UINT32(draws_before + 1U, nt_gfx_draw_calls(&g_nt_gfx.counters));
-    nt_sprite_renderer_emit_region(s_atlas_res, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_region(s_atlas, FIXTURE_WHITE_REGION_IDX, m, 0.0F, 0.0F, 0xFFFFFFFFU, 0U, NULL, 0U);
     TEST_ASSERT_EQUAL_UINT32(4, nt_sprite_test_last_emit().vertex_count);
     TEST_ASSERT_EQUAL_UINT32(draws_before + 2U, nt_gfx_draw_calls(&g_nt_gfx.counters));
 }

@@ -147,9 +147,10 @@ Resolution is explicit, not renderer-driven magic:
   advanced or any sprite was bound since the last call; a per-row compare of
   the cached atlas object keeps stable frames cheap
 - `nt_sprite_comp_view()`, `nt_sprite_renderer_draw_list()` and
-  `reset_origin` assert that a sync ran after the last resource step, unmount,
-  restore or bind: resolved views borrow the atlas object, which a resource
-  change may destroy
+  `reset_origin` assert that a sync ran after the last resource step, unmount
+  or restore: resolved views borrow the atlas object, which a resource change
+  may destroy. A bind only unresolves its own row, which stays unresolved
+  until the next sync
 - sprite render-item build skips unresolved sprites
 
 ### Bulk iteration

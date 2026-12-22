@@ -98,14 +98,19 @@ static nt_hash32_t mount_blob(const uint8_t *buf, uint32_t size, uint16_t page_c
     return pack_id;
 }
 
-/* Activation asserts before it builds any state; the pack then goes so the next blob runs alone. */
-static void assert_blob_asserts_with_pages(const uint8_t *buf, uint32_t size, uint16_t page_count) {
+/* Activation asserts `want` before it builds any state; the pack then goes so the next blob runs alone. */
+static void assert_blob_asserts_with_pages(const uint8_t *buf, uint32_t size, uint16_t page_count, const char *want) {
     const nt_hash32_t pack_id = mount_blob(buf, size, page_count);
     NT_TEST_EXPECT_ASSERT(nt_resource_step());
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(nt_test_assert_last_expr, want), nt_test_assert_last_expr);
     nt_resource_unmount(pack_id);
 }
 
-static void assert_blob_asserts(const uint8_t *buf, uint32_t size) { assert_blob_asserts_with_pages(buf, size, 1); }
+static void assert_blob_asserts(const uint8_t *buf, uint32_t size, const char *want) { assert_blob_asserts_with_pages(buf, size, 1, want); }
+
+#define NOT_PACKED "sections not packed"
+#define UNDECLARED_PAGE "undeclared page"
+#define SPAN_OOB "total_vertex_count - region->vertex_start" /* the expression outgrows the captured 256 chars */
 
 static void assert_blob_activates(const uint8_t *buf, uint32_t size, uint16_t page_count) {
     const nt_hash32_t pack_id = mount_blob(buf, size, page_count);
@@ -125,26 +130,26 @@ void test_valid_blob_activates(void) {
 
 void test_pageless_regioned_blob_asserts(void) {
     uint8_t buf[512];
-    assert_blob_asserts_with_pages(buf, build_blob_pages(buf, sizeof(buf), 0), 0); /* a region with no backing page */
+    assert_blob_asserts_with_pages(buf, build_blob_pages(buf, sizeof(buf), 0), 0, UNDECLARED_PAGE); /* a region with no backing page */
 }
 
 void test_page_count_over_cap_asserts(void) {
     uint8_t buf[512];
-    /* Layout is consistent for MAX+1 pages, so the cap guard is the only reason to reject. */
-    assert_blob_asserts_with_pages(buf, build_blob_pages(buf, sizeof(buf), NT_ATLAS_MAX_PAGES + 1), 0);
+    /* Layout is consistent for MAX+1 pages: the cap guard rejects before any page lookup. */
+    assert_blob_asserts_with_pages(buf, build_blob_pages(buf, sizeof(buf), NT_ATLAS_MAX_PAGES + 1), 0, "over the cap");
     /* Control: the same layout at exactly the cap activates. */
     assert_blob_activates(buf, build_blob_pages(buf, sizeof(buf), NT_ATLAS_MAX_PAGES), NT_ATLAS_MAX_PAGES);
 }
 
 void test_page_absent_from_the_pack_asserts(void) {
     uint8_t buf[512];
-    assert_blob_asserts_with_pages(buf, build_blob(buf, sizeof(buf)), 0); /* the page id names no entry */
+    assert_blob_asserts_with_pages(buf, build_blob(buf, sizeof(buf)), 0, "missing from the pack"); /* the page id names no entry */
 }
 
 void test_truncated_blob_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
-    assert_blob_asserts(buf, size - 1U); /* a truncated blob */
+    assert_blob_asserts(buf, size - 1U, NOT_PACKED); /* a truncated blob */
 }
 
 /* Regions sit after the page-id table in every blob this TU builds. */
@@ -156,16 +161,16 @@ void test_page_index_unbacked_asserts(void) {
     NtAtlasRegion *region = blob_region0(buf);
     /* Boundary: page_index == page_count is the first slot without a page. */
     region->page_index = 1;
-    assert_blob_asserts(buf, size); /* a region on an unbacked page */
+    assert_blob_asserts(buf, size, UNDECLARED_PAGE); /* a region on an unbacked page */
     region->page_index = NT_ATLAS_MAX_PAGES;
-    assert_blob_asserts(buf, size); /* page_index past the slot array */
+    assert_blob_asserts(buf, size, UNDECLARED_PAGE); /* page_index past the slot array */
 }
 
 void test_region_without_geometry_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
     blob_region0(buf)->vertex_count = 0;
-    assert_blob_asserts(buf, size);
+    assert_blob_asserts(buf, size, "without geometry");
 }
 
 void test_vertex_span_oob_asserts(void) {
@@ -174,7 +179,7 @@ void test_vertex_span_oob_asserts(void) {
     NtAtlasRegion *region = blob_region0(buf);
     region->vertex_start = 3;
     region->vertex_count = 4;
-    assert_blob_asserts(buf, size); /* a vertex span past total_vertex_count */
+    assert_blob_asserts(buf, size, SPAN_OOB); /* a vertex span past total_vertex_count */
 }
 
 void test_index_span_oob_asserts(void) {
@@ -183,36 +188,36 @@ void test_index_span_oob_asserts(void) {
     NtAtlasRegion *region = blob_region0(buf);
     region->index_start = 5;
     region->index_count = 6;
-    assert_blob_asserts(buf, size); /* an index span past total_index_count */
+    assert_blob_asserts(buf, size, SPAN_OOB); /* an index span past total_index_count */
 }
 
 void test_vertex_offset_gap_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
     ((NtAtlasHeader *)buf)->vertex_offset += 4;
-    assert_blob_asserts(buf, size); /* a non-canonical vertex_offset */
+    assert_blob_asserts(buf, size, NOT_PACKED); /* a non-canonical vertex_offset */
 }
 
 void test_index_offset_gap_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
     ((NtAtlasHeader *)buf)->index_offset += 4;
-    assert_blob_asserts(buf, size); /* a non-canonical index_offset */
+    assert_blob_asserts(buf, size, NOT_PACKED); /* a non-canonical index_offset */
 }
 
 void test_truncated_index_section_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
     /* Blob ends mid-index-section: the span math must reject, not read past. */
-    assert_blob_asserts(buf, size - 2U);
+    assert_blob_asserts(buf, size - 2U, NOT_PACKED);
 }
 
 void test_truncated_position_or_uv_section_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
     const NtAtlasHeader *hdr = (const NtAtlasHeader *)buf;
-    assert_blob_asserts(buf, hdr->vertex_offset + (4U * (uint32_t)sizeof(float[2])) - 1U); /* truncated positions */
-    assert_blob_asserts(buf, hdr->index_offset - 1U);                                      /* truncated UVs */
+    assert_blob_asserts(buf, hdr->vertex_offset + (4U * (uint32_t)sizeof(float[2])) - 1U, NOT_PACKED); /* truncated positions */
+    assert_blob_asserts(buf, hdr->index_offset - 1U, NOT_PACKED);                                      /* truncated UVs */
     assert_blob_activates(buf, size, 1);
 }
 

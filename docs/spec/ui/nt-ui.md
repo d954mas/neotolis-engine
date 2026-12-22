@@ -970,8 +970,8 @@ not published, name absent) emits nothing: layout that measures it collapses unt
 atlas returns.
 
 `nt_ui_set_atlas_white_region(ctx, atlas, white_name_hash)` names the context's 1×1, PPU 1
-white region the same way. The walk draws nothing until the atlas publishes an object with
-that name. Rich text's `default_atlas` is a resource too, and `<img=name/>` resolves by name
+white region the same way. The walk draws nothing until the atlas publishes; every published
+object must hold that name, and the first walk against an object without it asserts. Rich text's `default_atlas` is a resource too, and `<img=name/>` resolves by name
 against it. A payload carries the resolved object and region of its own frame; a payload
 naming a destroyed object is a missed resource sync and asserts.
 

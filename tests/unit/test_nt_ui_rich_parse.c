@@ -664,7 +664,7 @@ static void test_parse_img_unknown_alias_graceful(void) {
 }
 
 /* (img-attrs) markup `<img=region scale=1.8 oy=-4 valign=middle/>` produces a run BYTE-IDENTICAL to the
- * builder nt_ui_rich_image(ref, &MIDDLE, -4, 1.8): same kind, same region ref, same scale/oy/valign. */
+ * builder nt_ui_rich_image(ref, MIDDLE, -4, 1.8): same kind, same region ref, same scale/oy/valign. */
 static void test_parse_img_attrs_match_builder(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[1] = s_fx.stub_font;
@@ -673,7 +673,7 @@ static void test_parse_img_attrs_match_builder(void) {
 
     /* BUILDER: a single inline image with explicit scale/oy/valign. */
     nt_ui_rich_begin(s_fx.ctx, &base);
-    const nt_atlas_region_ref_t img_ref_1 = nt_atlas_ref(s_fx.atlas.handle, h("heart"));
+    nt_atlas_region_ref_t img_ref_1 = nt_atlas_ref(s_fx.atlas.handle, h("heart"));
     nt_ui_rich_image(s_fx.ctx, &img_ref_1, NT_RICH_VALIGN_MIDDLE, -4.0F, 1.8F);
     nt_ui_rich_end(s_fx.ctx);
 
@@ -1236,7 +1236,7 @@ static void test_push_scale_bad_mult_asserts(void) {
 /* (17) rich_image with a non-positive scale -> NT_ASSERT (negative Clay fixed-size guard). */
 static void test_rich_image_bad_scale_asserts(void) {
     rich_session_begin();
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFULL);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFULL);
     NT_TEST_EXPECT_ASSERT(nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 0.0F));
     rich_session_begin();
     NT_TEST_EXPECT_ASSERT(nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, -2.0F));

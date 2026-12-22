@@ -78,7 +78,8 @@ latest mount wins.
 `nt_resource_t.id` is a `uint32_t` slot index; zero is invalid. The first request
 of a nonzero resource_id allocates a slot, and repeated request/find calls return
 that same index through unmount, provider changes, reload and remount. Find never
-allocates. Requested slots are never recycled until resource shutdown: there is
+allocates. A slot keeps the type it was first requested with; the resolve pass
+asserts when a mounted entry of that id has another type. Requested slots are never recycled until resource shutdown: there is
 no generation or free queue. After shutdown all handles are invalid; the game
 requests fresh handles after reinit. Equal numbers across registry lifetimes do
 not imply the same resource. Asset records and GPU/material/entity pools retain
@@ -422,7 +423,9 @@ typedef enum {
 `NT_ASSET_LAST` is the highest defined type; the pack parser asserts on a manifest
 type above it. `NT_RESOURCE_MAX_ASSET_TYPES`
 (`engine/resource/nt_resource_internal.h`) is 12 and a `_Static_assert` there
-keeps it above `NT_ASSET_LAST`. The three skeletal formats are specified in
+keeps it above `NT_ASSET_LAST`. Virtual packs may register game-defined types in
+`NT_ASSET_LAST + 1 .. NT_RESOURCE_MAX_ASSET_TYPES - 1`; a new engine type takes the
+lowest of them. The three skeletal formats are specified in
 [Skeletal animation, Builder, codec, wire formats](../skeletal/skeletal-animation.md#builder-codec-wire-formats).
 
 Additional types (material, audio) will be added as needed.
@@ -656,7 +659,7 @@ All geometry, scale and pages are ready before publication: an atlas without its
 
 A replacement atlas (another pack publishing the same name), an unmount or a context restore destroys or supersedes the object, and the next one gets a new handle and its own region indices. There is no merge, no tombstone and no stable index across objects: geometry and pages switch together, so new UVs never meet old pages. Region indices and views are valid for one object only; persistent state holds region references.
 
-A region reference `nt_atlas_region_ref_t {name_hash, atlas, object, region}` (24 bytes) names a region by atlas resource and name hash. `nt_atlas_ref_resolve(&ref)` returns the atlas object the region lives in, or 0 when the resource has no published object or the name is absent: read nothing and draw nothing then. It finds the name again only when the resource publishes another object, so a stable frame costs one call and one handle compare. A name absent from a published object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
+A region reference `nt_atlas_region_ref_t {name_hash, atlas, object, region}` (24 bytes) names a region by atlas resource and name hash. `nt_atlas_ref_resolve(&ref)` returns the atlas object the region lives in, or 0 when the resource has no published object or the name is absent: read nothing and draw nothing then. It finds the name again only when the resource publishes another object, so a stable frame costs one call and one handle compare. The cache lives in the reference: a copy made each frame starts uncached and finds the name again, so resolve persistent references in place. A name absent from a published object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
 
 ## Placeholder policy
 

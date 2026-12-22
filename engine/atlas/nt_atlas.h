@@ -6,7 +6,6 @@
 #include "core/nt_assert.h"
 #include "core/nt_types.h"
 #include "graphics/nt_gfx.h"
-#include "log/nt_log.h"
 #include "nt_atlas_format.h"
 #include "nt_pack_format.h"
 #include "resource/nt_resource.h"
@@ -107,6 +106,9 @@ nt_texture_t nt_atlas_page_texture(nt_atlas_t atlas, uint8_t page);
 /* Intrinsic atlas scale, already baked into positions. */
 float nt_atlas_inverse_pixels_per_unit(nt_atlas_t atlas);
 
+/* The out-of-line half of nt_atlas_ref_resolve: finds the name in a newly published object. */
+void nt_atlas_ref_refresh(nt_atlas_region_ref_t *ref, nt_atlas_t object);
+
 /* Construct an unresolved reference. */
 static inline nt_atlas_region_ref_t nt_atlas_ref(nt_resource_t atlas, uint64_t name_hash) { return (nt_atlas_region_ref_t){.name_hash = name_hash, .atlas = atlas, .region = NT_ATLAS_INVALID_REGION}; }
 
@@ -117,15 +119,7 @@ static inline nt_atlas_region_ref_t nt_atlas_ref(nt_resource_t atlas, uint64_t n
 static inline nt_atlas_t nt_atlas_ref_resolve(nt_atlas_region_ref_t *ref) {
     const nt_atlas_t object = {nt_resource_get(ref->atlas)};
     if (object.id != ref->object.id) {
-        ref->object = object;
-        ref->region = NT_ATLAS_INVALID_REGION;
-        if (object.id != 0) {
-            NT_ASSERT(nt_resource_get_asset_type(ref->atlas) == NT_ASSET_ATLAS && "nt_atlas_ref_resolve: resource is not an atlas");
-            ref->region = nt_atlas_find_region(object, ref->name_hash);
-            if (ref->region == NT_ATLAS_INVALID_REGION) {
-                nt_log_warn_unique("nt_atlas_ref_resolve: name_hash 0x%016llx not present in atlas %u (typo?)", (unsigned long long)ref->name_hash, (unsigned)ref->atlas.id);
-            }
-        }
+        nt_atlas_ref_refresh(ref, object);
     }
     return ref->region == NT_ATLAS_INVALID_REGION ? (nt_atlas_t){0} : object;
 }

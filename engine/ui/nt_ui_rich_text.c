@@ -484,13 +484,14 @@ void nt_ui_rich_text_n(nt_ui_context_t *ctx, const char *utf8, size_t len) {
     rich_text_finalize_run(st, off, (uint32_t)len);
 }
 
-void nt_ui_rich_image(nt_ui_context_t *ctx, const nt_atlas_region_ref_t *ref, nt_rich_valign_t valign, float offset_y, float scale) {
+void nt_ui_rich_image(nt_ui_context_t *ctx, nt_atlas_region_ref_t *ref, nt_rich_valign_t valign, float offset_y, float scale) {
     NT_ASSERT(scale > 0.0F && isfinite(scale) && "rich image scale must be finite > 0 (negative -> negative Clay fixed size)");
     nt_ui_rich_state_t *st = rich_state(ctx);
     const uint16_t style_idx = rich_intern_style(st, rich_style_top(st));
     nt_ui_rich_run_t *r = rich_new_run(st, NT_RICH_ATOM_IMAGE);
     r->style_idx = style_idx;
     r->link_id = st->pending_link;
+    (void)nt_atlas_ref_resolve(ref); /* in the caller's ref, so its cache outlives this frame's run */
     r->image_ref = *ref;
     r->image_valign = valign;
     r->image_offset_y = offset_y;
@@ -899,7 +900,7 @@ static void rich_parse_img(nt_ui_context_t *ctx, const nt_ui_rich_tagset_t *tags
         scale = 1.0F;
     }
     const uint64_t region_hash = nt_hash64((const void *)region, region_len).value;
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(atlas, region_hash);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(atlas, region_hash);
     nt_ui_rich_image(ctx, &ref, valign, oy, scale);
 }
 

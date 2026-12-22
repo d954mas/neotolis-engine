@@ -112,26 +112,21 @@ nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element
     const nt_ui_element_data_t *btn_data = nt_ui_make_element_data_xform((data != NULL) ? data->layer : 0U, (data != NULL) ? data->user_data : NULL, &btn_t, a->opacity);
     // #endregion
     // #region open_clay_image
-    /* Resolve the STYLE-OWNED refs in place FIRST (memoizes into the style), then inherit by value —
-     * resolving the by-value bg would lose the memoize. */
-    (void)nt_atlas_ref_resolve(&st->bg);
-    (void)nt_atlas_ref_resolve(&style->idle.bg);
-    /* Atomic ref: a non-idle state with atlas.id==0 inherits the idle state's whole ref. */
-    const nt_atlas_region_ref_t bg = *nt_ui_ref_or(&st->bg, &style->idle.bg);
-    const nt_atlas_t st_atlas = bg.object;
-    const uint32_t region = bg.region;
+    /* Atomic ref: a non-idle state with atlas.id==0 inherits the idle state's whole ref. Resolved in
+     * place, so the style keeps the cache. */
+    nt_atlas_region_ref_t *bg = nt_ui_ref_or(&st->bg, &style->idle.bg);
+    const nt_atlas_t st_atlas = nt_atlas_ref_resolve(bg);
 
     const Clay_Color tint = nt_ui_unpack_tint(st->bg_tint);
 
     Clay_ElementDeclaration final = (decl != NULL) ? *decl : (Clay_ElementDeclaration){0};
     final.id = (Clay_ElementId){.id = id};
-    /* No object = text-only button (no art) or atlas not published yet; INVALID region = name absent:
-     * skip the IMAGE this frame (mirror the image skip) rather than emit an invalid region_index. */
-    if (st_atlas.id != 0U && region != NT_ATLAS_INVALID_REGION) {
+    /* Unresolved = text-only button (no art), atlas not published yet or name absent: no IMAGE. */
+    if (st_atlas.id != 0U) {
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
         *p = (nt_ui_image_payload_t){
             .atlas = st_atlas,
-            .region_index = region,
+            .region_index = bg->region,
             .slice9_scale = style->slice9_scale,
         };
         final.image = (Clay_ImageElementConfig){.imageData = p};

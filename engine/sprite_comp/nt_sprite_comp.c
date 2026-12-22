@@ -33,10 +33,9 @@ static uint8_t *s_flags;
 
 /* ---- Helpers ---- */
 
-/* Views borrow the atlas object, which unmount and restore_gpu destroy at once. */
-static void sprite_assert_synced(void) {
-    NT_ASSERT(!s_sync_dirty && s_last_publication_epoch == nt_resource_publication_epoch() && "sprite_comp: call nt_sprite_comp_sync_resources after the last resource change or bind");
-}
+/* Views borrow the atlas object, which unmount and restore_gpu destroy at once. A bind only
+ * unresolves its own row, so it needs no sync before a view. */
+static void sprite_assert_synced(void) { NT_ASSERT(s_last_publication_epoch == nt_resource_publication_epoch() && "sprite_comp: call nt_sprite_comp_sync_resources after the last resource change"); }
 
 static void sprite_clear_resolved(uint16_t idx) {
     s_region_index[idx] = 0;
@@ -245,7 +244,7 @@ void nt_sprite_comp_set_region(nt_entity_t entity, nt_resource_t atlas, uint16_t
     uint16_t idx = nt_comp_storage_index(&s_storage, entity);
     NT_ASSERT(idx != NT_INVALID_COMP_INDEX);
     const nt_atlas_t object = {nt_resource_get(atlas)};
-    NT_ASSERT(object.id != 0 && "nt_sprite_comp_set_region requires a published atlas");
+    NT_ASSERT(object.id != 0 && nt_resource_get_asset_type(atlas) == NT_ASSET_ATLAS && "nt_sprite_comp_set_region requires a published atlas");
     s_atlas[idx] = atlas;
     sprite_cache_region(idx, object, region_index);
     s_region_hash[idx] = s_resolved[idx].region->name_hash;
@@ -255,6 +254,8 @@ void nt_sprite_comp_bind_by_hash(nt_entity_t entity, nt_resource_t atlas, uint64
     uint16_t idx = nt_comp_storage_index(&s_storage, entity);
     NT_ASSERT(idx != NT_INVALID_COMP_INDEX);
     NT_ASSERT(atlas.id != 0 && "nt_sprite_comp_bind_by_hash requires a valid atlas handle");
+    /* Before the atlas publishes, the slot type is the type it was requested with. */
+    NT_ASSERT(nt_resource_get_asset_type(atlas) == NT_ASSET_ATLAS && "nt_sprite_comp_bind_by_hash: resource is not an atlas");
 
     s_atlas[idx] = atlas;
     s_region_hash[idx] = name_hash;

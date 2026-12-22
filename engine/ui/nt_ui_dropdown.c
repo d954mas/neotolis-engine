@@ -137,21 +137,13 @@ static void assert_style_valid(const nt_ui_dropdown_style_t *style) {
     assert_state_valid(&style->row_selected);
 }
 
-/* Resolve a per-state bg ref + the atomic-inherit from idle; reports whether art should be emitted.
- * Mirrors nt_ui_tabbar: resolve STYLE-OWNED refs in place FIRST (memoizes), then inherit by value. */
-static bool dropdown_resolve_bg(nt_ui_dd_state_t *st, nt_ui_dd_state_t *idle, nt_atlas_region_ref_t *out) {
-    (void)nt_atlas_ref_resolve(&st->bg);
-    (void)nt_atlas_ref_resolve(&idle->bg);
-    const nt_atlas_region_ref_t bg = *nt_ui_ref_or(&st->bg, &idle->bg);
-    *out = bg;
-    return (bg.object.id != 0U && bg.region != NT_ATLAS_INVALID_REGION);
-}
-
-/* Apply a resolved per-state look (slice9 art tinted, or flat fill) onto a decl. */
-static void dropdown_apply_bg(Clay_ElementDeclaration *decl, bool has_art, const nt_atlas_region_ref_t *bg, const nt_ui_dd_state_t *st, float slice9_scale) {
-    if (has_art) {
+/* Apply a per-state look onto a decl: the state's bg art (atomic inherit from idle) tinted, or a flat fill. */
+static void dropdown_apply_bg(Clay_ElementDeclaration *decl, nt_ui_dd_state_t *st, nt_ui_dd_state_t *idle, float slice9_scale) {
+    nt_atlas_region_ref_t *bg = nt_ui_ref_or(&st->bg, &idle->bg);
+    const nt_atlas_t atlas = nt_atlas_ref_resolve(bg);
+    if (atlas.id != 0U) {
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = bg->object, .region_index = bg->region, .slice9_scale = slice9_scale};
+        *p = (nt_ui_image_payload_t){.atlas = atlas, .region_index = bg->region, .slice9_scale = slice9_scale};
         decl->image = (Clay_ImageElementConfig){.imageData = p};
         decl->backgroundColor = nt_ui_unpack_tint(st->bg_tint);
     } else {
@@ -166,8 +158,7 @@ static bool dropdown_has_chevron(nt_ui_dropdown_style_t *style) {
     if (style->chevron_size == 0U) {
         return false;
     }
-    (void)nt_atlas_ref_resolve(&style->chevron);
-    return style->chevron.object.id != 0U && style->chevron.region != NT_ATLAS_INVALID_REGION;
+    return nt_atlas_ref_resolve(&style->chevron).id != 0U;
 }
 
 /* The chevron sprite at the trigger's right edge. Eased open-rotation: 0 closed -> ~180deg open (the
@@ -212,9 +203,6 @@ static nt_ui_interaction_t combo_emit_row_decl(nt_ui_context_t *ctx, uint8_t fil
     const nt_ui_transform_t row_t = {.scale_x = a->scale_x, .scale_y = a->scale_y, .scale_z = 1.0F};
     const nt_ui_element_data_t *row_data = nt_ui_make_element_data_xform(fill_layer, NULL, &row_t, a->opacity);
 
-    nt_atlas_region_ref_t bg;
-    const bool has_art = dropdown_resolve_bg(st, &style->row_idle, &bg);
-
     Clay_ElementDeclaration d = {
         .id = (Clay_ElementId){.id = row_id},
         .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED((float)style->row_height)},
@@ -223,7 +211,7 @@ static nt_ui_interaction_t combo_emit_row_decl(nt_ui_context_t *ctx, uint8_t fil
                    .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
         .userData = (void *)row_data,
     };
-    dropdown_apply_bg(&d, has_art, &bg, st, style->slice9_scale);
+    dropdown_apply_bg(&d, st, &style->row_idle, style->slice9_scale);
 
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(d);
@@ -290,9 +278,6 @@ static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t
     const nt_ui_transform_t trig_t = {.scale_x = a->scale_x, .scale_y = a->scale_y, .scale_z = 1.0F};
     const nt_ui_element_data_t *trig_data = nt_ui_make_element_data_xform(fill_layer, NULL, &trig_t, a->opacity);
 
-    nt_atlas_region_ref_t bg;
-    const bool has_art = dropdown_resolve_bg(st, &style->trigger_idle, &bg);
-
     const nt_ui_label_style_t lbl = {.font_id = style->font_id, .font_size = style->font_size, .color = style->trigger_text};
     /* combo_begin owns sizing (no caller decl): FIT(min=min_width) wide, a fixed control height. The list
      * anchors to this trigger's bottom edge, so a stable height keeps the open list placement predictable. */
@@ -302,7 +287,7 @@ static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t
                                             .childGap = style->pad,
                                             .padding = {.left = style->pad, .right = style->pad},
                                             .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}};
-    dropdown_apply_bg(&d, has_art, &bg, st, style->slice9_scale);
+    dropdown_apply_bg(&d, st, &style->trigger_idle, style->slice9_scale);
     d.userData = (void *)trig_data;
 
     nt_ui_clay_priv_open_element();
@@ -379,8 +364,7 @@ static bool combo_open_list(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t la
     pst.ease_speed = style->open_ease_speed;
     pst.layer = fill_layer;
 
-    (void)nt_atlas_ref_resolve(&style->panel_bg);
-    const bool panel_art = (style->panel_bg.object.id != 0U && style->panel_bg.region != NT_ATLAS_INVALID_REGION);
+    const bool panel_art = nt_atlas_ref_resolve(&style->panel_bg).id != 0U;
 
     if (!nt_ui_popup_begin(ctx, id, &pst, &anc, NULL)) {
         return false; /* hidden: nothing declared, no end */

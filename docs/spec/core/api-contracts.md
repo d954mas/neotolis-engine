@@ -65,8 +65,7 @@ pointer to a copy the caller makes.
 
 Not in this form yet: `nt_ui_menu_item_ex`, `nt_ui_menu_submenu_begin_ex`,
 `nt_input_feed` and `nt_input_inject` take a
-larger struct by value; `nt_ui_combo_selectable_icon` takes the 16-byte
-`nt_atlas_region_ref_t` by pointer.
+larger struct by value.
 
 If the primary invalidation event cannot be named precisely, or the invalidating
 mutation set is open-ended, prefer a handle, caller-filled output, or explicit

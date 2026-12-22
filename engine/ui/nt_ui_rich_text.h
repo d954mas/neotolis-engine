@@ -188,8 +188,8 @@ void nt_ui_rich_push_effect_fn(nt_ui_context_t *ctx, nt_ui_rich_fx_fn fn, void *
 /* Copy params into block storage. NULL params uses the function defaults; fn must be non-NULL. */
 void nt_ui_rich_push_effect_ex(nt_ui_context_t *ctx, nt_ui_rich_fx_fn fn, const nt_ui_rich_fx_params_t *params);
 void nt_ui_rich_text_n(nt_ui_context_t *ctx, const char *utf8, size_t len);
-/* ref is copied; the run resolves its copy by name, so ref may be unresolved or set before the atlas loads. */
-void nt_ui_rich_image(nt_ui_context_t *ctx, const nt_atlas_region_ref_t *ref, nt_rich_valign_t valign, float offset_y, float scale);
+/* ref is resolved in place (it keeps the cache) and copied into the run; it may be set before the atlas loads. */
+void nt_ui_rich_image(nt_ui_context_t *ctx, nt_atlas_region_ref_t *ref, nt_rich_valign_t valign, float offset_y, float scale);
 /* Reserves a size.width x size.height box (finite, non-negative); draw_fn (NULL = box only)
  * paints it at walk with user_data, borrowed until that walk. */
 void nt_ui_rich_object(nt_ui_context_t *ctx, nt_ui_rich_object_size_t size, nt_ui_rich_object_draw_fn draw_fn, void *user_data);

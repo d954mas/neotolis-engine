@@ -42,7 +42,7 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
  * <= NT_SPRITE_CUSTOM_STRIDE_MAX. data/decl may be NULL.
  * spec: docs/spec/ui/radial-widgets.md */
 typedef struct {
-    nt_atlas_t atlas; /* live object, e.g. from nt_atlas_ref_resolve; may be 0 in GEOMETRY mode */
+    nt_atlas_t atlas; /* live object, e.g. from nt_atlas_ref_resolve; may be 0 in GEOMETRY mode without a_uvrect */
     uint32_t region_index;
     nt_material_t material;
     const float *custom_attrs;

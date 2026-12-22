@@ -124,7 +124,7 @@ static inline Clay_Color nt_ui_unpack_tint(uint32_t packed) { return (packed == 
 
 /* Atomic ref inherit: the WHOLE ref (incl. name_hash + memoized region) if its atlas is set, else
  * `fallback`. Keyed on atlas.id (region 0 is a valid index, so it can't double as "unset"). */
-static inline const nt_atlas_region_ref_t *nt_ui_ref_or(const nt_atlas_region_ref_t *ref, const nt_atlas_region_ref_t *fallback) { return (ref->atlas.id != 0U) ? ref : fallback; }
+static inline nt_atlas_region_ref_t *nt_ui_ref_or(nt_atlas_region_ref_t *ref, nt_atlas_region_ref_t *fallback) { return (ref->atlas.id != 0U) ? ref : fallback; }
 
 /* Shared scalar clamps for the widget TUs (fill/progress/scroll/slider). */
 static inline float nt_ui_clampf(float v, float lo, float hi) {

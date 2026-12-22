@@ -2237,6 +2237,21 @@ void test_failed_owner_does_not_retry_through_alias(void) {
     TEST_ASSERT_EQUAL_UINT8(NT_ASSET_STATE_FAILED, state);
 }
 
+void test_request_with_another_type_than_the_entry_asserts(void) {
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = test_activate});
+    nt_hash32_t pid = nt_hash32_str("type_mismatch_pack");
+    nt_hash64_t rid = nt_hash64_str("type_mismatch_res");
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
+    uint32_t blob_size = 0;
+    uint8_t *blob = build_pack_with_rid(rid.value, NT_ASSET_MESH, &blob_size);
+    TEST_ASSERT_NOT_NULL(blob);
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, blob_size));
+    (void)nt_resource_request(rid, NT_ASSET_TEXTURE);
+    EXPECT_ASSERT(nt_resource_step());
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "requested with another type"));
+    free(blob);
+}
+
 void test_virtual_pack_carries_game_defined_types(void) {
     const nt_hash32_t pid = nt_hash32_str("game_types");
     const uint8_t types[] = {0U, NT_RESOURCE_MAX_ASSET_TYPES - 1U};
@@ -2684,42 +2699,62 @@ static void test_font_entry_bytes_are_pure_and_stay_evicted_on_restore_gpu(void)
     TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0));
 }
 
-/* Entry 0 is a BLOB, entry 1 an ATLAS_PAGE: an activated entry and an input entry of one pack. */
-static uint8_t *build_blob_and_page_pack(uint32_t *out_size) {
+/* Entry 0 an activated entry of first_type, entry 1 an ATLAS_PAGE input entry of the same pack. */
+static uint8_t *build_entry_and_page_pack(uint8_t first_type, uint32_t *out_size) {
     uint8_t *blob = build_test_pack(2, out_size);
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
-    entries[0].asset_type = NT_ASSET_BLOB;
+    entries[0].asset_type = first_type;
     entries[1].asset_type = NT_ASSET_ATLAS_PAGE;
     nt_test_seal_pack(blob, *out_size);
     return blob;
 }
 
-static void test_sibling_bytes_reads_another_entry_of_the_same_pack(void) {
-    const nt_hash32_t pack = {561};
+static nt_hash64_t s_sibling_id;
+static uint8_t s_sibling_type;
+static const uint8_t *s_sibling_bytes;
+static uint32_t s_sibling_size;
+
+static uint32_t sibling_probe_activate(const uint8_t *data, uint32_t size) {
+    (void)data;
+    (void)size;
+    s_sibling_bytes = nt_resource_sibling_bytes(s_sibling_id, s_sibling_type, &s_sibling_size);
+    return 1;
+}
+
+/* Mounts a fresh copy of the pack and activates its MESH entry, which reads (id, type) as a sibling. */
+static void probe_sibling(uint32_t pack_id, const uint8_t *blob, uint32_t size, nt_hash64_t id, uint8_t type) {
+    s_sibling_id = id;
+    s_sibling_type = type;
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount((nt_hash32_t){pack_id}, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){pack_id}, blob, size));
+    nt_resource_step();
+}
+
+static void test_sibling_bytes_reads_another_entry_of_the_activating_pack(void) {
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = sibling_probe_activate, .deactivate = fake_deactivate});
     uint32_t size = 0;
-    uint8_t *blob = build_blob_and_page_pack(&size);
+    uint8_t *blob = build_entry_and_page_pack(NT_ASSET_MESH, &size);
     const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
     const nt_hash64_t page = {entries[1].resource_id};
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, size));
+
+    probe_sibling(561, blob, size, page, NT_ASSET_ATLAS_PAGE);
+    TEST_ASSERT_EQUAL_PTR(blob + entries[1].offset, s_sibling_bytes);
+    TEST_ASSERT_EQUAL_UINT32(entries[1].size, s_sibling_size);
 
     uint32_t page_size = 0;
-    /* Any byte of the pack identifies it, the activated entry's first byte included. */
-    TEST_ASSERT_EQUAL_PTR(blob + entries[1].offset, nt_resource_sibling_bytes(blob + entries[0].offset, page, NT_ASSET_ATLAS_PAGE, &page_size));
-    TEST_ASSERT_EQUAL_UINT32(entries[1].size, page_size);
-
-    EXPECT_ASSERT((void)nt_resource_sibling_bytes(blob + entries[0].offset, page, NT_ASSET_TEXTURE, &page_size));
-    EXPECT_ASSERT((void)nt_resource_sibling_bytes(blob + entries[0].offset, nt_hash64_str("not_in_pack"), NT_ASSET_ATLAS_PAGE, &page_size));
-    const uint8_t outside[8] = {0};
-    EXPECT_ASSERT((void)nt_resource_sibling_bytes(outside, page, NT_ASSET_ATLAS_PAGE, &page_size));
-    nt_resource_unmount(pack);
+    EXPECT_ASSERT((void)nt_resource_sibling_bytes(page, NT_ASSET_ATLAS_PAGE, &page_size));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "only inside an activator"));
+    EXPECT_ASSERT(probe_sibling(562, blob, size, page, NT_ASSET_TEXTURE));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "another type"));
+    EXPECT_ASSERT(probe_sibling(563, blob, size, nt_hash64_str("not_in_pack"), NT_ASSET_ATLAS_PAGE));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "missing from the pack"));
     free(blob);
 }
 
 static void test_atlas_page_entry_is_never_activated_requested_or_registered(void) {
     const nt_hash32_t pack = {562};
     uint32_t size = 0;
-    uint8_t *blob = build_blob_and_page_pack(&size);
+    uint8_t *blob = build_entry_and_page_pack(NT_ASSET_BLOB, &size);
     const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
     const nt_hash64_t page = {entries[1].resource_id};
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
@@ -2917,7 +2952,7 @@ static void test_placeholder_disabled_before_revoke_and_unrelated_same_handle_sl
 
 int main(void) {
     UNITY_BEGIN();
-    RUN_TEST(test_sibling_bytes_reads_another_entry_of_the_same_pack);
+    RUN_TEST(test_sibling_bytes_reads_another_entry_of_the_activating_pack);
     RUN_TEST(test_atlas_page_entry_is_never_activated_requested_or_registered);
     RUN_TEST(test_request_invalid_type_asserts_before_slot_creation);
     RUN_TEST(test_unmount_clears_winner_immediately_and_keeps_loser_slot);
@@ -2937,6 +2972,7 @@ int main(void) {
     RUN_TEST(test_virtual_provider_uses_default_description);
     RUN_TEST(test_blob_survives_restore_gpu);
     RUN_TEST(test_failed_owner_does_not_retry_through_alias);
+    RUN_TEST(test_request_with_another_type_than_the_entry_asserts);
     RUN_TEST(test_virtual_pack_carries_game_defined_types);
     RUN_TEST(test_virtual_reuse_same_handle_republishes);
     RUN_TEST(test_alias_only_activates_owner_after_reversed_slot_reuse);

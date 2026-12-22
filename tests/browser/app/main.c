@@ -1330,7 +1330,7 @@ static void render_rich_composition(nt_ui_context_t *ctx) {
                     nt_ui_rich_text_n(ctx, "MMMMMMMMMMMMMM", 14U);
                 } else if (row == 1U) {
                     for (uint32_t image = 0; image < 10U; image++) {
-                        const nt_atlas_region_ref_t white = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
+                        nt_atlas_region_ref_t white = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
                         nt_ui_rich_image(ctx, &white, NT_RICH_VALIGN_BASELINE, 0.0F, 32.0F);
                     }
                 } else {

@@ -47,7 +47,7 @@ static void build_hp_icon_full(nt_rich_valign_t valign) {
     base.font_id[0] = s_fx.stub_font;
     nt_ui_rich_begin(s_fx.ctx, &base);
     nt_ui_rich_text_n(s_fx.ctx, "HP ", 3);
-    const nt_atlas_region_ref_t img_ref_1 = icon_ref();
+    nt_atlas_region_ref_t img_ref_1 = icon_ref();
     nt_ui_rich_image(s_fx.ctx, &img_ref_1, valign, 0.0F, ICON_SCALE);
     nt_ui_rich_text_n(s_fx.ctx, " full", 5);
     nt_ui_rich_end(s_fx.ctx);
@@ -250,7 +250,7 @@ static void test_image_and_object_boundaries_allow_wrap_without_spaces(void) {
     base.font_id[0] = s_fx.stub_font;
     nt_ui_rich_begin(s_fx.ctx, &base);
     nt_ui_rich_text_n(s_fx.ctx, "ab", 2);
-    const nt_atlas_region_ref_t img_ref_2 = icon_ref();
+    nt_atlas_region_ref_t img_ref_2 = icon_ref();
     nt_ui_rich_image(s_fx.ctx, &img_ref_2, NT_RICH_VALIGN_BASELINE, 0.0F, ICON_SCALE);
     nt_ui_rich_text_n(s_fx.ctx, "cd", 2);
     nt_ui_rich_object(s_fx.ctx, (nt_ui_rich_object_size_t){18.0F, 12.0F, 9.0F}, NULL, NULL);
@@ -325,7 +325,7 @@ static void test_max_line_height_over_atoms(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[0] = s_fx.stub_font;
     nt_ui_rich_begin(s_fx.ctx, &base);
-    const nt_atlas_region_ref_t img_ref_3 = icon_ref();
+    nt_atlas_region_ref_t img_ref_3 = icon_ref();
     nt_ui_rich_image(s_fx.ctx, &img_ref_3, NT_RICH_VALIGN_TOP, 0.0F, ICON_SCALE);
     nt_ui_rich_text_n(s_fx.ctx, "x", 1);
     nt_ui_rich_end(s_fx.ctx);
@@ -375,7 +375,7 @@ static void test_middle_image_seated_in_reserved_box(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[0] = s_fx.stub_font;
     nt_ui_rich_begin(s_fx.ctx, &base);
-    const nt_atlas_region_ref_t img_ref_4 = icon_ref();
+    nt_atlas_region_ref_t img_ref_4 = icon_ref();
     nt_ui_rich_image(s_fx.ctx, &img_ref_4, NT_RICH_VALIGN_MIDDLE, 0.0F, ICON_SCALE);
     nt_ui_rich_text_n(s_fx.ctx, "x", 1);
     nt_ui_rich_end(s_fx.ctx);

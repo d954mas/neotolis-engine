@@ -1422,6 +1422,7 @@ static int custom_attr_float_offset(const nt_material_info_t *mi, uint32_t name_
 /* Write a_uvrect = region min/max atlas UV (0..1) at `off` so a custom-attr fs
  * can re-center over any rectangular packed sub-region. */
 static void inject_uvrect(nt_atlas_t atlas, uint32_t region_index, float *out, int off) {
+    NT_ASSERT(atlas.id != 0 && "nt_ui custom: a material with a_uvrect needs an atlas region");
     nt_atlas_region_view_t rh;
     nt_atlas_region_view(atlas, region_index, &rh);
     float u0 = 1.0F;
@@ -2141,10 +2142,12 @@ void nt_ui_set_atlas_white_region(nt_ui_context_t *ctx, nt_resource_t atlas, uin
     ctx->white = nt_atlas_ref(atlas, white_name_hash);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 nt_atlas_t nt_ui_internal_white(nt_ui_context_t *ctx) {
     const uint32_t checked = ctx->white.object.id;
     const nt_atlas_t atlas = nt_atlas_ref_resolve(&ctx->white);
-    if (atlas.id != 0 && atlas.id != checked) {
+    if (ctx->white.object.id != 0 && ctx->white.object.id != checked) {
+        NT_ASSERT(atlas.id != 0 && "nt_ui white region absent from the published atlas");
         const nt_texture_region_t *r = nt_atlas_region(atlas, ctx->white.region);
         /* mat4(w,h) needs positions {0,1}x{0,1}: 1x1 source AND PPU=1. */
         NT_ASSERT(r->source_w == 1 && r->source_h == 1 && "nt_ui white region must be 1x1 source");
