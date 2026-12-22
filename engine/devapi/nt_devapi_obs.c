@@ -591,7 +591,7 @@ static const char *pack_state_token(uint8_t state) {
 }
 
 /* nt_asset_state_t token mapping. The enum is internal (nt_resource_internal.h must not cross the
-   boundary), so the numeric values are mapped here verbatim: 0=registered,1=failed,2=loading,3=ready. */
+   boundary), so the numeric values are mapped here verbatim: 0=registered,1=failed,2=ready. */
 static const char *asset_state_token(uint8_t state) {
     switch (state) {
     case 0:
@@ -599,8 +599,6 @@ static const char *asset_state_token(uint8_t state) {
     case 1:
         return "failed";
     case 2:
-        return "loading";
-    case 3:
         return "ready";
     default:
         return "unknown";

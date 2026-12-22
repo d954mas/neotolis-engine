@@ -9,9 +9,9 @@
 
 /* ---- Asset state machine ----
  * Numeric order matters: resolve uses (state > scan_state) to pick the
- * best state across multiple assets for one slot.  READY > LOADING >
- * FAILED > REGISTERED — so a LOADING asset beats FAILED, etc.
- * Do not reorder without updating the comparison in resource_resolve_pass(). */
+ * best state across multiple assets for one slot.  READY >
+ * FAILED > REGISTERED. Do not reorder or renumber without updating the comparison
+ * in resource_resolve_pass() and the tokens in nt_devapi_obs.c. */
 
 typedef enum {
     NT_ASSET_STATE_REGISTERED = 0, /* meta exists, data not loaded */

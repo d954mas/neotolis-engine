@@ -574,6 +574,7 @@ static void test_resource_list_resource_id_hex_string(void) {
         TEST_ASSERT_TRUE(cJSON_IsString(rid_j)); /* string, never a number */
         if (strcmp(rid_j->valuestring, "0xfeedfacecafebeef") == 0) {
             found = true;
+            TEST_ASSERT_EQUAL_STRING("ready", cJSON_GetObjectItemCaseSensitive(a, "state")->valuestring);
         }
     }
     TEST_ASSERT_TRUE_MESSAGE(found, "resource_id not serialized as the exact 0x-hex string (low bits lost?)");
