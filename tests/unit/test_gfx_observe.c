@@ -139,8 +139,8 @@ static void test_loss_during_an_iteration_is_wiped_at_the_next_begin_frame(void)
     TEST_ASSERT_FALSE(nt_gfx_program_ready(program));
 }
 
-/* The first create that meets a loss the browser has not reported yet latches it with one error log; later creates end CONTEXT_LOST quietly. */
-static void test_the_first_create_on_a_loss_latches_it_with_one_log(void) {
+/* The first create on a loss whose event is still queued latches it quietly; the begin_frame that takes the event logs one error. */
+static void test_the_first_create_on_a_loss_latches_it_and_its_report_logs_once(void) {
     const nt_buffer_desc_t buffer_desc = {.type = NT_BUFFER_VERTEX, .size = 8};
     const nt_texture_desc_t texture_desc = {.width = 1, .height = 1, .format = NT_TEXTURE_FORMAT_RGBA8};
     const nt_render_target_desc_t rt_desc = {.color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8})};
@@ -154,9 +154,10 @@ static void test_the_first_create_on_a_loss_latches_it_with_one_log(void) {
         TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_make_texture(&texture_desc).id);
         TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_make_render_target(&rt_desc).id);
         TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_make_shader(&shader_desc).id);
-        TEST_ASSERT_EQUAL_UINT32(known == 0 && NT_LOG_MIN_LEVEL <= NT_LOG_LEVEL_ERROR ? 1U : 0U, s_error_logs);
+        TEST_ASSERT_EQUAL_UINT32(0, s_error_logs);
         nt_gfx_end_frame();
         nt_gfx_begin_frame(0, 0);
+        TEST_ASSERT_EQUAL_UINT32(known == 0 && NT_LOG_MIN_LEVEL <= NT_LOG_LEVEL_ERROR ? 1U : 0U, s_error_logs);
         s_error_logs = 0;
     }
 }
@@ -193,7 +194,6 @@ static void test_a_latched_loss_carries_a_whole_creation_chain(void) {
     nt_gfx_bind_vertex_input(vi);
     nt_gfx_draw(0, 3);
     nt_gfx_end_pass();
-    TEST_ASSERT_EQUAL_UINT32(NT_LOG_MIN_LEVEL <= NT_LOG_LEVEL_ERROR ? 1U : 0U, s_error_logs);
     nt_gfx_destroy_vertex_input(vi);
     nt_gfx_destroy_buffer(vbo);
     nt_gfx_destroy_program(program);
@@ -201,7 +201,7 @@ static void test_a_latched_loss_carries_a_whole_creation_chain(void) {
     nt_gfx_destroy_shader(vs);
     nt_gfx_destroy_texture((nt_texture_t){0});
     nt_gfx_deactivate_mesh(0);
-    TEST_ASSERT_EQUAL_UINT32(NT_LOG_MIN_LEVEL <= NT_LOG_LEVEL_ERROR ? 1U : 0U, s_error_logs);
+    TEST_ASSERT_EQUAL_UINT32(0, s_error_logs);
 }
 
 /* A pass and a segment that opened before the loss latched still close, so the frame ends normally. */
@@ -1486,7 +1486,7 @@ int main(void) {
     RUN_TEST(test_instanced_products_are_widened_before_multiplication);
     RUN_TEST(test_loss_is_wiped_at_begin_frame_and_pass_calls_are_no_ops);
     RUN_TEST(test_loss_during_an_iteration_is_wiped_at_the_next_begin_frame);
-    RUN_TEST(test_the_first_create_on_a_loss_latches_it_with_one_log);
+    RUN_TEST(test_the_first_create_on_a_loss_latches_it_and_its_report_logs_once);
     RUN_TEST(test_loss_and_restore_between_iterations_restore_in_one_begin_frame);
     RUN_TEST(test_a_latched_loss_carries_a_whole_creation_chain);
     RUN_TEST(test_a_loss_latched_inside_a_pass_closes_the_pass);

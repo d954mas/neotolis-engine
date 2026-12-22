@@ -394,7 +394,7 @@ function trackErrors(page: Page): string[] {
   return errors;
 }
 
-// Chrome reports isContextLost() at once but queues webglcontextlost as a task, so the steps start
+// After loseContext() Chrome reports isContextLost() at once but queues webglcontextlost as a task, so the steps start
 // before the lost event. The first step that fails confirms the loss and latches it; the last entry
 // reports the latch (1 = the engine knows of the loss).
 async function createInLossWindow(page: Page, steps: number[]): Promise<number[]> {
@@ -471,7 +471,7 @@ for (const nullCreates of [false, true]) {
     if (nullCreates) await returnNullCreatesWhenLost(page);
     await page.goto('/index.html');
     await page.waitForFunction(() => window.__nt?.ready && window.__nt.programs_ready(), null, { timeout: 30_000 });
-    expect(await createInLossWindow(page, [1, 2]), 'stages compile live; the program link latches the loss, the shader takes the lost path').toEqual([1, 0, 0, 1]);
+    expect(await createInLossWindow(page, [1, 2]), 'stages compile live; the program create latches the loss, the shader takes the lost path').toEqual([1, 0, 0, 1]);
     await restoreAndDraw(page, errors);
     expect(errors, 'unexpected browser/gfx errors').toEqual([]);
   });
@@ -529,53 +529,34 @@ test('context loss: texture creation rejects loss during upload', async ({ page 
   expect(errors, 'unexpected browser/gfx errors').toEqual([]);
 });
 
-// A failed framebuffer on a live context logs a record; a loss its getError surfaces must still recover.
-for (const fault of ['name', 'status'] as const) {
-  test(`context loss: a loss surfaced by a failed framebuffer ${fault} record recovers`, async ({ page }) => {
-    test.setTimeout(60_000);
-    const errors = trackErrors(page);
-    await page.goto('/index.html');
-    await page.waitForFunction(() => window.__nt?.ready && window.__nt.programs_ready() && window.__nt.basis_ready(), null, { timeout: 30_000 });
-    const result = await page.evaluate((fault) => {
-      const gl = document.querySelector('canvas')!.getContext('webgl2')!;
-      const loss = gl.getExtension('WEBGL_lose_context');
-      if (!loss) throw new Error('WEBGL_lose_context unavailable');
-      window.__ntLossExtension = loss;
-      const { createFramebuffer, checkFramebufferStatus, isContextLost, getError } = gl;
-      const state = { failed: false, checkedLive: false, lost: false };
-      if (fault === 'name') {
-        gl.createFramebuffer = function() {
-          state.failed = true;
-          return null;
-        };
-      } else {
-        gl.checkFramebufferStatus = function() {
-          state.failed = true;
-          return gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT;
-        };
-      }
-      gl.isContextLost = function() {
-        const lost = isContextLost.call(this);
-        if (state.failed && !lost) state.checkedLive = true;
-        return lost;
-      };
-      gl.getError = function() {
-        if (state.checkedLive && !state.lost) {
-          state.lost = true;
-          loss.loseContext();
-        }
-        return getError.call(this);
-      };
-      try {
-        return { probe: window.__nt!.float_probe(0), ...state };
-      } finally {
-        Object.assign(gl, { createFramebuffer, checkFramebufferStatus, isContextLost, getError });
-      }
-    }, fault);
-    test.skip(result.probe === -1, 'float render targets unavailable');
-    expect(result).toEqual({ probe: -2, failed: true, checkedLive: true, lost: true });
-    await restoreAndDraw(page, errors);
-    const record = fault === 'name' ? 'ERROR [gfx] glGenFramebuffers name:' : 'ERROR [gfx] framebuffer status=';
-    expect(errors.filter((error) => !error.startsWith(record)), 'unexpected browser/gfx errors').toEqual([]);
+// A dying GPU fails the status while the context reads live; the browser reports the loss frames later.
+test('context loss: a loss reported after an incomplete framebuffer recovers', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = trackErrors(page);
+  await page.goto('/index.html');
+  await page.waitForFunction(() => window.__nt?.ready && window.__nt.programs_ready() && window.__nt.basis_ready(), null, { timeout: 30_000 });
+  const probe = await page.evaluate(() => {
+    const gl = document.querySelector('canvas')!.getContext('webgl2')!;
+    const loss = gl.getExtension('WEBGL_lose_context');
+    if (!loss) throw new Error('WEBGL_lose_context unavailable');
+    window.__ntLossExtension = loss;
+    const { checkFramebufferStatus } = gl;
+    gl.checkFramebufferStatus = function() {
+      let frames = 30;
+      const tick = () => { if (frames-- > 0) requestAnimationFrame(tick); else loss.loseContext(); };
+      tick();
+      return gl.FRAMEBUFFER_UNSUPPORTED;
+    };
+    try {
+      return window.__nt!.float_probe(0);
+    } finally {
+      gl.checkFramebufferStatus = checkFramebufferStatus;
+    }
   });
-}
+  test.skip(probe === -1, 'float render targets unavailable');
+  expect(probe).toBe(-2);
+  await restoreAndDraw(page, errors);
+  const record = 'ERROR [gfx] framebuffer status=';
+  expect(errors.filter((error) => error.startsWith(record)), 'the failure logs its record while the context reads live').toHaveLength(1);
+  expect(errors.filter((error) => !error.startsWith(record)), 'unexpected browser/gfx errors').toEqual([]);
+});

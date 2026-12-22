@@ -671,16 +671,23 @@ static void nt_gfx_gl_drain_errors(void) {
 }
 
 /* WebGL names null only on a lost context, and native glGen* does not run out: a null name on a
- * live context is a bug. Asked after the failed call and again after its record: a GPU-process death
- * can fail the call before the browser reports the loss, and the record's error query can report it. */
+ * live context is a bug. */
 static void assert_name_failed_on_loss(const char *call, const char *label) {
-    bool lost = nt_gfx_gl_ctx_query_lost();
+    const bool lost = nt_gfx_gl_ctx_query_lost();
     if (!lost) {
         NT_LOG_ERROR("%s name: gl_error=0x%04X \"%s\"", call, (unsigned)NT_GL_RET0(glGetError), label != NULL ? label : "");
-        lost = nt_gfx_gl_ctx_query_lost();
     }
     NT_ASSERT(lost && "backend could not name a GL object on a live context");
 }
+
+/* For a device check that failed while the context reads live, after its failure record. Native has no
+ * context loss: a bug. A browser reports a loss later than the dying GPU fails the check, so there
+ * the site returns the failure and nt_gfx_begin_frame asserts if no report follows. */
+#ifdef NT_PLATFORM_WEB
+#define NT_GFX_GL_ASSERT_NO_LATE_LOSS(message) ((void)0)
+#else
+#define NT_GFX_GL_ASSERT_NO_LATE_LOSS(message) NT_ASSERT(0 && message)
+#endif
 
 static void nt_gfx_gl_init_context_features(void) {
     /* Emscripten keeps a recorded error across contexts: calls that reached the
@@ -1795,14 +1802,10 @@ nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll
     GLint linked = 0;
     NT_GL(glGetProgramiv, rec->program, GL_LINK_STATUS, &linked);
     if (!linked) {
-        /* A loss fails the link before its event arrives; the caller latches it. */
-        bool lost = nt_gfx_gl_ctx_query_lost();
-        if (!lost) {
+        if (!nt_gfx_gl_ctx_query_lost()) {
             nt_gfx_gl_log_link_failure(rec);
-            /* The diagnostic queries can surface the loss too. */
-            lost = nt_gfx_gl_ctx_query_lost();
+            NT_GFX_GL_ASSERT_NO_LATE_LOSS("program link failed on a live context");
         }
-        NT_ASSERT(lost && "program link failed on a live context");
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
     const char *phase = "blocks";
@@ -1812,12 +1815,10 @@ nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll
         reflected = nt_gfx_gl_reflect_uniforms(rec->program, rec);
     }
     if (!reflected) {
-        bool lost = nt_gfx_gl_ctx_query_lost();
-        if (!lost) {
+        if (!nt_gfx_gl_ctx_query_lost()) {
             log_program_failure(rec, phase, "no data", "gl_error", NT_GL_RET0(glGetError));
-            lost = nt_gfx_gl_ctx_query_lost();
+            NT_GFX_GL_ASSERT_NO_LATE_LOSS("program uniform reflection failed");
         }
-        NT_ASSERT(lost && "program uniform reflection failed");
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
     write_sampler_units(rec->program, rec);
@@ -2627,13 +2628,11 @@ bool nt_gfx_backend_create_render_target(const uint32_t textures[NT_GFX_RT_ATTAC
         /* The engine's formats are required framebuffer formats (GLES 3.0 "Required Framebuffer
          * Formats"; RGBA16F with EXT_color_buffer_float): on a live context incompleteness is a bug,
          * or storage an unpolled allocation failure left out. */
-        bool lost = nt_gfx_gl_ctx_query_lost();
-        if (!lost) {
+        if (!nt_gfx_gl_ctx_query_lost()) {
             NT_LOG_ERROR("framebuffer status=0x%04X gl_error=0x%04X size=%ux%u color=%u depth=%u \"%s\"", (unsigned)status, (unsigned)NT_GL_RET0(glGetError), (unsigned)width, (unsigned)height,
                          (unsigned)color, (unsigned)depth, label != NULL ? label : "");
-            lost = nt_gfx_gl_ctx_query_lost();
+            NT_GFX_GL_ASSERT_NO_LATE_LOSS("render target incomplete on a live context");
         }
-        NT_ASSERT(lost && "render target incomplete on a live context");
         NT_GL_DELETE(glDeleteFramebuffers, 1, &fbo);
         NT_GL(glBindFramebuffer, GL_FRAMEBUFFER, restore_fbo);
         s_bound_framebuffer = restore_fbo;

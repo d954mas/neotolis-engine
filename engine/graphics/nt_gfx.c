@@ -253,6 +253,7 @@ static struct {
     nt_gfx_instance_layout_meta_t instance_layouts[NT_GFX_MAX_INSTANCE_LAYOUTS + 1];
     uint32_t instance_layout_count;
 
+    uint8_t loss_wait_frames; /* live frames left for the browser to report a latched loss; 0 = reported, a restore may follow */
     nt_gfx_render_state_t render_state;
     uint32_t active_render_target;
     uint32_t active_resolve;              /* full handle of the texture the open pass resolves into, 0 = none */
@@ -296,13 +297,12 @@ static int gl_y_of(int height, int y, int h) { return height - y - h; }
 
 /* ---- Lifecycle ---- */
 
-/* A backend failure means a lost context: the backend asserted a live one after asking the
- * browser. The loss event may still be queued, so the first failure latches it at once and every
- * later call takes its lost path; only that first failure logs. */
+/* A backend failure counts as a lost context, which the browser may not have reported yet. The first one
+ * latches it and every later call takes its lost path; begin_frame waits for the report, then asserts. */
 static nt_gfx_result_t latch_loss(void) {
     if (!g_nt_gfx.context_lost) {
         g_nt_gfx.context_lost = true;
-        NT_LOG_ERROR("WebGL context lost");
+        s_gfx.loss_wait_frames = NT_GFX_LOSS_REPORT_FRAMES;
     }
     return NT_GFX_RESULT_CONTEXT_LOST;
 }
@@ -1156,7 +1156,6 @@ static void finish_program_links(void) {
         if (result == NT_GFX_RESULT_UNREADY) {
             continue;
         }
-        /* The backend asserts a live link failure: CONTEXT_LOST is the only other outcome. */
         if (result == NT_GFX_RESULT_CONTEXT_LOST) {
             (void)latch_loss();
             return; /* the begin_frame that takes the loss wipes every pending link */
@@ -1277,10 +1276,9 @@ void nt_gfx_begin_frame(uint32_t fb_width, uint32_t fb_height) {
      * is always taken: a loss and restore between two iterations must still wipe the tables. */
     if (nt_gfx_backend_take_context_loss()) {
         wipe_backend_handles();
-        if (!g_nt_gfx.context_lost) {
-            g_nt_gfx.context_lost = true;
-            NT_LOG_ERROR("WebGL context lost");
-        }
+        g_nt_gfx.context_lost = true;
+        s_gfx.loss_wait_frames = 0;
+        NT_LOG_ERROR("WebGL context lost");
     }
     open_frame();
 #if NT_GFX_CAPTURE_ENABLED
@@ -1296,8 +1294,13 @@ void nt_gfx_begin_frame(uint32_t fb_width, uint32_t fb_height) {
     }
 #endif
     if (g_nt_gfx.context_lost && !nt_gfx_backend_query_context_lost()) {
-        NT_GFX_BEGIN(NT_GFX_OP_CONTEXT, NT_GFX_OBJECT_NONE, 0);
-        NT_GFX_END(restore_context());
+        if (s_gfx.loss_wait_frames != 0) {
+            s_gfx.loss_wait_frames--;
+            NT_ASSERT(s_gfx.loss_wait_frames != 0 && "a GPU check failed on a live context, see its ERROR record");
+        } else {
+            NT_GFX_BEGIN(NT_GFX_OP_CONTEXT, NT_GFX_OBJECT_NONE, 0);
+            NT_GFX_END(restore_context());
+        }
     }
     /* After the CONTEXT operation: the remake is ordinary buffer work of the frame. */
     if (g_nt_gfx.context_restored) {

@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
 
-type Mode = 'vertex' | 'fragment' | 'link' | 'no-translation' | 'long-translation' | 'destroyed' | 'lost' | 'reflection' | 'loss-in-log' | 'loss-in-reflection-log';
+type Mode = 'vertex' | 'fragment' | 'link' | 'no-translation' | 'long-translation' | 'destroyed' | 'lost' | 'reflection' | 'late-loss' | 'late-loss-reflection';
 type Probe = { armed: boolean; queries: number; programLogs: number; translations: number; enables: number; failed: boolean; checkedLive: boolean; losses: number; restores: number };
 type ProbeWindow = Window & {
   __nt?: { ready: boolean; programs_ready(): boolean; loss_window(step: number): number };
   __stages: Probe;
 };
 
-for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-translation', 'destroyed', 'lost', 'reflection', 'loss-in-log', 'loss-in-reflection-log'] as Mode[]) {
+for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-translation', 'destroyed', 'lost', 'reflection', 'late-loss', 'late-loss-reflection'] as Mode[]) {
   test(`shader diagnostics: ${mode}`, async ({ page }) => {
     await page.addInitScript((mode: Mode) => {
       const state = (window as ProbeWindow).__stages = { armed: mode !== 'destroyed', queries: 0, programLogs: 0, translations: 0, enables: 0, failed: false, checkedLive: false, losses: 0, restores: 0 };
@@ -19,14 +19,15 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       const lost = proto.isContextLost;
       const extension = proto.getExtension;
       const infoLog = proto.getShaderInfoLog;
-      const error = proto.getError;
-      // A real loss inside a diagnostic query, after the engine saw the context live.
-      function loseDuringLog(gl: WebGL2RenderingContext) {
+      // A dying GPU fails the check while the context reads live; the browser reports the loss frames later.
+      function loseLater(gl: WebGL2RenderingContext) {
         const recovery = extension.call(gl, 'WEBGL_lose_context')!;
         gl.canvas.addEventListener('webglcontextlost', () => setTimeout(() => recovery.restoreContext(), 100), { once: true });
         gl.canvas.addEventListener('webglcontextrestored', () => state.restores++, { once: true });
         state.losses++;
-        recovery.loseContext();
+        let frames = 30;
+        const tick = () => { if (frames-- > 0) requestAnimationFrame(tick); else recovery.loseContext(); };
+        tick();
       }
       // Debug Emscripten builds read each parameter twice, so count stages, not calls.
       const queried = new Set<WebGLShader>();
@@ -41,7 +42,7 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
         return link.call(this, program);
       };
       proto.getProgramParameter = function(program, query) {
-        if (program === target && (mode === 'reflection' || mode === 'loss-in-reflection-log')) {
+        if (program === target && (mode === 'reflection' || mode === 'late-loss-reflection')) {
           if (query !== this.ACTIVE_UNIFORMS) return programParameter.call(this, program, query);
           state.failed = true;
           return -1;
@@ -61,16 +62,14 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       };
       proto.isContextLost = function() {
         const result = mode === 'lost' && state.failed || lost.call(this);
-        if (state.failed && !result) state.checkedLive = true;
+        if (state.failed && !result) {
+          state.checkedLive = true;
+          if (mode.startsWith('late-loss') && !state.losses) loseLater(this);
+        }
         return result;
-      };
-      proto.getError = function() {
-        if (mode === 'loss-in-reflection-log' && state.checkedLive && !state.losses) loseDuringLog(this);
-        return error.call(this);
       };
       proto.getProgramInfoLog = function(program) {
         if (state.failed) state.programLogs++;
-        if (program === target && mode === 'loss-in-log' && state.checkedLive && !state.losses) loseDuringLog(this);
         return program === target && mode === 'link' ? ('driver detail ' + 'x'.repeat(80) + '\n').repeat(20) : '';
       };
       // 'destroyed' passes the driver's log through to prove the held stage stays queryable; other modes keep stage logs out.
@@ -95,8 +94,8 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
     await page.goto('/index.html?crash=read');
     const probe = () => page.evaluate(() => (window as ProbeWindow).__stages);
     const crash = () => page.evaluate(() => localStorage.getItem('nt.test.crash'));
-    if (mode === 'loss-in-log' || mode === 'loss-in-reflection-log') {
-      // The loss keeps the recoverable outcome: restore, relink, no trap.
+    if (mode === 'late-loss' || mode === 'late-loss-reflection') {
+      // A late report keeps the recoverable outcome: restore, relink, no trap.
       await page.waitForFunction(() => {
         const w = window as ProbeWindow;
         return w.__stages.restores === 1 && w.__nt?.ready && w.__nt.programs_ready();

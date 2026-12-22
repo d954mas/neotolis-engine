@@ -194,9 +194,12 @@ void nt_gfx_backend_shutdown(void);
 /* Returns and clears the latch a lost event sets; C flag, no JS. begin_frame
  * alone takes it. */
 bool nt_gfx_backend_take_context_loss(void);
-/* Asks the browser directly (JS). The frontend asks at init, in begin_frame while lost, in the
- * restore and after a backend read that reported success; the backend classifies failed calls. */
+/* Asks the browser directly (JS). The frontend asks at init, in begin_frame while lost and in the
+ * restore; the backend asks after failed calls and reads. */
 bool nt_gfx_backend_query_context_lost(void);
+/* Frames a latched loss waits for the browser's report before it counts as a failure on a live context.
+ * Longest delay seen in the field: 388 ms, 64 frames at 165 Hz. Frames, not time: browser tasks run between frames. */
+#define NT_GFX_LOSS_REPORT_FRAMES 120
 
 void nt_gfx_backend_check_timer_disjoint(void);
 /* width x height is the viewport: the render target's size, or the frame's window size for the default framebuffer.
@@ -211,14 +214,14 @@ void nt_gfx_backend_destroy_shader(uint32_t backend_handle);
 
 /* Programs, pipelines, vertex inputs, buffers, textures and render targets: `slot` is the frontend
  * pool slot and the backend handle, and its record is empty on entry. A bool create returns false
- * only on a lost context. The frontend never passes a husk to a destroy. */
+ * only on a lost context; a render target on the web also on an incomplete framebuffer. The frontend never passes a husk to a destroy. */
 
 /* Starts the link. */
 bool nt_gfx_backend_create_program(uint32_t vs_backend, uint32_t fs_backend, uint32_t slot, const char *label);
 /* poll asks the driver whether the link completed (parallel compile) instead of waiting for it.
  * UNREADY while the link runs; ACCEPTED once linked, with uniform locations cached and one texture
  * unit per active sampler element (reflection order, 0..n-1, n <= NT_GFX_MAX_TEXTURE_SLOTS);
- * CONTEXT_LOST on a loss. On a live context a failed link logs and asserts, a failed reflection asserts. */
+ * CONTEXT_LOST on a loss. A link or reflection that fails while the context reads live logs its record; native then asserts, web returns CONTEXT_LOST. */
 nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll);
 void nt_gfx_backend_destroy_program(uint32_t backend_handle);
 

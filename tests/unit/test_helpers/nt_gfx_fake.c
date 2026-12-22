@@ -156,7 +156,7 @@ static uint32_t s_fake_last_destroyed_texture;
 static uint8_t s_fake_lose_buffer_creates;
 static bool s_fake_hold_program_links;
 static const char *s_fake_hold_program_label;
-static bool s_fake_lose_context_on_program_link;
+static bool s_fake_fail_program_link;
 static bool s_fake_lose_context_on_sampler_create;
 static bool s_fake_fail_next_backend_restore_lost;
 static bool s_fake_lose_context_during_next_restore;
@@ -229,7 +229,7 @@ uint32_t nt_gfx_fake_last_destroyed_texture(void) { return s_fake_last_destroyed
 void nt_gfx_fake_lose_context_on_buffer_creates(uint8_t mask) { s_fake_lose_buffer_creates = mask; }
 void nt_gfx_fake_hold_program_links(bool hold) { s_fake_hold_program_links = hold; }
 void nt_gfx_fake_hold_program_link(const char *label) { s_fake_hold_program_label = label; }
-void nt_gfx_fake_lose_context_on_program_link(void) { s_fake_lose_context_on_program_link = true; }
+void nt_gfx_fake_fail_program_link(void) { s_fake_fail_program_link = true; }
 void nt_gfx_fake_lose_context_on_sampler_create(void) { s_fake_lose_context_on_sampler_create = true; }
 void nt_gfx_fake_fail_next_backend_restore_lost(void) { s_fake_fail_next_backend_restore_lost = true; }
 void nt_gfx_fake_lose_context_during_next_restore(void) { s_fake_lose_context_during_next_restore = true; }
@@ -305,7 +305,7 @@ void nt_gfx_fake_reset(void) {
     s_fake_lose_buffer_creates = 0;
     s_fake_hold_program_links = false;
     s_fake_hold_program_label = NULL;
-    s_fake_lose_context_on_program_link = false;
+    s_fake_fail_program_link = false;
     s_fake_lose_context_on_sampler_create = false;
     s_fake_fail_next_backend_restore_lost = false;
     s_fake_lose_context_during_next_restore = false;
@@ -522,11 +522,8 @@ bool nt_gfx_backend_create_program(uint32_t vs_backend, uint32_t fs_backend, uin
 nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll) {
     (void)poll;
     NT_ASSERT(backend_handle != 0 && backend_handle <= s_fake_max_programs && s_fake_program_table[backend_handle].used && "finish_program: requires a live record");
-    if (s_fake_lose_context_on_program_link) {
-        /* GL reports the link complete and failed on a lost context, before the loss event. */
-        s_fake_lose_context_on_program_link = false;
-        s_fake_context_lost = true;
-        s_fake_loss_pending = true;
+    if (s_fake_fail_program_link) {
+        s_fake_fail_program_link = false;
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
     const char *label = s_fake_program_table[backend_handle].label;

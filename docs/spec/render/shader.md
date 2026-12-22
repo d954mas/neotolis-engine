@@ -108,18 +108,17 @@ its texture or sampler handle is inspected.
 
 A reflection query that reports nothing fails the finish rather than caching
 half a sampler unit table: on a lost context the program stays unready and its
-owner links a new one after the restore; on a live context it traps like a
+owner links a new one after the restore; on a live context it is handled like a
 failed link. Nothing catches an exception thrown out of reflection: on the web
 the Emscripten GL layer dereferences a null result in two of its own reflection
-helpers. The browser reports a loss through `isContextLost` at once (only the
-lost event is queued), and the finish queries it after a failed link, so the
-throw needs a loss that lands after a successful link status and before
-reflection within one finish. The engine accepts that race rather than wrap
+helpers. Reflection follows only a successful link status, so the throw needs a
+loss that lands after it within the same finish. The engine accepts that race rather than wrap
 Emscripten's helpers.
 
-A link failure is a developer error and traps (`NT_ASSERT`) in the
-`nt_gfx_begin_frame` that finishes the link, after logging the program log
-and the logs of its stages; stage creation never reads
+A link failure is a developer error and traps (`NT_ASSERT`). The
+`nt_gfx_begin_frame` that finishes the link logs the program log
+and the logs of its stages; native traps there, the web after the wait for a
+[late loss report](architecture.md#frame-observation), and nothing draws meanwhile. Stage creation never reads
 its compile status, so compile errors surface there too. A pending link holds
 the GPU objects of both stages until it resolves: destroying a stage handle
 meanwhile frees the handle at once, and the last pending link that holds the
@@ -143,9 +142,7 @@ rule: the record names the program slot, GL name and label, the phase (`link`,
 returned: the uniform or block, `max_len`, or `gl_error` for a failed link or an
 empty query. The link record follows the driver logs, so a journal that
 keeps its tail keeps the identity. Context loss keeps its recoverable outcome:
-finishing asks for the loss again after the record, so a loss its queries
-surface returns the context-loss outcome, and only a live failure ends in the
-assertion. A shader whose diagnostics kill the GPU process every time therefore
+a loss reported within the wait recovers. A shader whose diagnostics kill the GPU process every time therefore
 loses the context again on each relink its owner makes after a restore; it never traps.
 
 Just before that line, a link failure logs

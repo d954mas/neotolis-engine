@@ -66,8 +66,8 @@ frame callback calls `nt_gfx_begin_frame` once at its start, before any other gf
 use (the resource and font steps included), also when nothing renders.
 `nt_devapi_update` runs before it, between frames; gfx work of its commands (recorder
 buffers) belongs to the frame just ended. Context
-loss and restore are synced there, so the whole callback sees one stable
-`context_lost`/`context_restored` state. The callback ends with
+loss and restore are synced there; inside the callback only a failed gfx call
+can still set `context_lost`. The callback ends with
 `nt_gfx_end_frame` after its last pass and before `nt_window_swap_buffers`,
 also when nothing renders. Pre-loop loading lands in the first frame, which
 only loads; teardown work after the last callback lands in a frame that
