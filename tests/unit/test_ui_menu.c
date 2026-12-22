@@ -665,7 +665,7 @@ static void test_menu_depth_cap_asserts_on_a_disabled_parent(void) { menu_depth_
 
 /* An icon ref carries a non-zero atlas.id so the gutter draws an image cell (no real atlas binds in the
  * fixture, so the resolve no-ops, but the gutter cell itself lays out + the label aligns). */
-static const nt_atlas_region_ref_t s_icon_ref = {.atlas = {.id = 1U}, .region = NT_ATLAS_INVALID_REGION};
+static const nt_atlas_region_ref_t s_icon_ref = {.atlas = {.id = 1U}};
 
 /* One frame of the row-cell vitrine: Iconed (icon, shortcut, checkmark), a separator, Plain, a section header,
  * Bottom, Parent > ChildA, and Off (a disabled parent with an icon). */

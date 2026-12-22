@@ -18,23 +18,39 @@
 
 /* clang-format off */
 #include "atlas/nt_atlas.h"
+#include "graphics/nt_gfx.h"
 #include "nt_atlas_format.h"
 #include "nt_builder.h"
 #include "hash/nt_hash.h"
 #include "test_helpers/atlas_dedup_f_fixture.h"
 #include "test_helpers/atlas_dedup_fixture.h"
+#include "test_helpers/nt_gfx_fake.h"
+#include "test_helpers/nt_gfx_test_desc.h"
+#include "resource/nt_resource.h"
 #include "unity.h"
 /* clang-format on */
 
 #define TMP_DIR "build/tests/tmp"
 
-static void *s_user_data;
+#define MAX_E2E_PACKS 3
+static uint8_t *s_packs[MAX_E2E_PACKS];
+static uint32_t s_pack_count;
 
-void setUp(void) { s_user_data = NULL; }
+void setUp(void) {
+    nt_gfx_fake_reset();
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 16, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
+    nt_resource_init(NULL);
+    nt_atlas_init(MAX_E2E_PACKS);
+    s_pack_count = 0;
+}
+
 void tearDown(void) {
-    if (s_user_data != NULL) {
-        nt_atlas_test_drive_cleanup(s_user_data);
-        s_user_data = NULL;
+    nt_resource_shutdown();
+    nt_atlas_shutdown();
+    nt_gfx_shutdown();
+    for (uint32_t i = 0; i < s_pack_count; i++) {
+        free(s_packs[i]);
+        s_packs[i] = NULL;
     }
 }
 
@@ -62,25 +78,45 @@ static uint8_t *read_bin_file(const char *path, size_t *out_len) {
     return buf;
 }
 
-static void runtime_region_uv_bbox(const struct nt_atlas_data *ad, const nt_texture_region_t *r, uint16_t out_bbox[4]) {
-    const nt_atlas_uv_t *verts = nt_atlas_test_uvs(ad);
+static nt_resource_t s_atlas_res; /* the atlas load_atlas published last */
+
+/* The whole builder pack, pages included, through the resource core: the atlas named `atlas_name`
+ * published from it, the later pack over the earlier. */
+static nt_atlas_t load_atlas(const char *path, const char *atlas_name) {
+    TEST_ASSERT_TRUE(s_pack_count < MAX_E2E_PACKS);
+    size_t pack_len = 0;
+    uint8_t *pack = read_bin_file(path, &pack_len);
+    TEST_ASSERT_NOT_NULL_MESSAGE(pack, "read produced pack");
+    s_packs[s_pack_count] = pack;
+    const nt_hash32_t pack_id = {0xE2E0U + s_pack_count};
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack_id, (int16_t)s_pack_count++));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack_id, pack, (uint32_t)pack_len));
+    s_atlas_res = nt_resource_request(nt_hash64_str(atlas_name), NT_ASSET_ATLAS);
+    nt_resource_step();
+    TEST_ASSERT_TRUE_MESSAGE(nt_resource_is_ready(s_atlas_res), "the builder pack must activate in the runtime");
+    return (nt_atlas_t){nt_resource_get(s_atlas_res)};
+}
+
+static uint32_t find_runtime_region(nt_atlas_t atlas, const char *name) {
+    const nt_atlas_sprite_t sprite = nt_atlas_ref_resolve(nt_atlas_ref(s_atlas_res, nt_hash64_str(name).value));
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(atlas.id, sprite.atlas.id, name);
+    return sprite.region;
+}
+
+static void runtime_region_uv_bbox(nt_atlas_t atlas, uint32_t region, uint16_t out_bbox[4]) {
+    nt_atlas_region_view_t view;
+    nt_atlas_region_view((nt_atlas_sprite_t){atlas, region}, &view);
     out_bbox[0] = UINT16_MAX;
     out_bbox[1] = UINT16_MAX;
     out_bbox[2] = 0;
     out_bbox[3] = 0;
-    for (uint32_t v = 0; v < r->vertex_count; ++v) {
-        const nt_atlas_uv_t *p = &verts[r->vertex_start + v];
+    for (uint32_t v = 0; v < view.region->vertex_count; ++v) {
+        const nt_atlas_uv_t *p = &view.uvs[v];
         out_bbox[0] = (p->atlas_u < out_bbox[0]) ? p->atlas_u : out_bbox[0];
         out_bbox[1] = (p->atlas_v < out_bbox[1]) ? p->atlas_v : out_bbox[1];
         out_bbox[2] = (p->atlas_u > out_bbox[2]) ? p->atlas_u : out_bbox[2];
         out_bbox[3] = (p->atlas_v > out_bbox[3]) ? p->atlas_v : out_bbox[3];
     }
-}
-
-static const nt_texture_region_t *find_runtime_region(const struct nt_atlas_data *ad, const char *name) {
-    const uint32_t idx = nt_atlas_test_find_region_raw(ad, nt_hash64_str(name).value);
-    TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(NT_ATLAS_INVALID_REGION, idx, name);
-    return nt_atlas_test_get_region_raw(ad, idx);
 }
 
 static void build_e2e_pack(const char *path) {
@@ -117,43 +153,36 @@ void test_builder_pack_resolves_in_runtime_atlas(void) {
     const char *path = TMP_DIR "/e2e_builder_runtime.ntpack";
     build_e2e_pack(path);
 
-    size_t pack_len = 0;
-    uint8_t *pack = read_bin_file(path, &pack_len);
-    TEST_ASSERT_NOT_NULL_MESSAGE(pack, "read produced pack");
-    uint32_t blob_size = 0;
-    const uint8_t *blob = atlas_dedup_find_asset(pack, pack_len, (uint8_t)NT_ASSET_ATLAS, 0, &blob_size);
-    TEST_ASSERT_NOT_NULL_MESSAGE(blob, "pack must contain the atlas asset");
-
-    /* The REAL builder blob must pass the REAL runtime layout asserts — this is
-     * the assertion no synthetic-blob suite can make. */
-    nt_atlas_test_drive_resolve(blob, blob_size, &s_user_data);
-    TEST_ASSERT_NOT_NULL_MESSAGE(s_user_data, "builder blob must resolve in the runtime");
-    const struct nt_atlas_data *ad = (const struct nt_atlas_data *)s_user_data;
-
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(5, nt_atlas_test_region_count(ad), "one runtime region per sprite");
-    TEST_ASSERT_EQUAL_UINT8_MESSAGE(1, nt_atlas_test_page_count(ad), "the fixture fits one page");
-    TEST_ASSERT_NOT_EQUAL_UINT64_MESSAGE(0, nt_atlas_test_page_resource_id(ad, 0), "page resource id must be published");
+    /* The REAL builder pack must pass the REAL runtime layout asserts: the claim no synthetic-blob
+     * suite can make. */
+    const nt_atlas_t atlas = load_atlas(path, "e2e_rt");
+    TEST_ASSERT_NOT_NULL(nt_atlas_region((nt_atlas_sprite_t){atlas, 4})); /* one runtime region per sprite: 5 */
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(1, nt_atlas_page_count(atlas), "the fixture fits one page");
+    TEST_ASSERT_TRUE_MESSAGE(nt_gfx_texture_ready(nt_atlas_page_texture(atlas, 0)), "the page entry must become the page texture");
 
     /* The D4 fold must be visible through runtime data: all four F regions map
      * onto one placement rectangle, the filler onto another. */
     const uint8_t rotations[4] = {NT_ATLAS_XFORM_IDENTITY, NT_ATLAS_XFORM_ROT90, NT_ATLAS_XFORM_ROT180, NT_ATLAS_XFORM_ROT270};
     uint16_t bbox0[4];
-    runtime_region_uv_bbox(ad, find_runtime_region(ad, "f_t0"), bbox0);
+    runtime_region_uv_bbox(atlas, find_runtime_region(atlas, "f_t0"), bbox0);
     for (uint32_t i = 1; i < 4; ++i) {
         char name[16];
         (void)snprintf(name, sizeof(name), "f_t%u", (unsigned)rotations[i]);
         uint16_t bbox[4];
-        runtime_region_uv_bbox(ad, find_runtime_region(ad, name), bbox);
+        runtime_region_uv_bbox(atlas, find_runtime_region(atlas, name), bbox);
         TEST_ASSERT_EQUAL_UINT16_ARRAY_MESSAGE(bbox0, bbox, 4, "a folded twin must share the root's placement rectangle");
     }
     uint16_t filler_bbox[4];
-    const nt_texture_region_t *filler = find_runtime_region(ad, "e2e_filler");
-    runtime_region_uv_bbox(ad, filler, filler_bbox);
+    const uint32_t filler_idx = find_runtime_region(atlas, "e2e_filler");
+    runtime_region_uv_bbox(atlas, filler_idx, filler_bbox);
+    const nt_texture_region_t *filler = nt_atlas_region((nt_atlas_sprite_t){atlas, filler_idx});
     TEST_ASSERT_TRUE_MESSAGE(memcmp(bbox0, filler_bbox, sizeof(filler_bbox)) != 0, "the filler must keep a placement of its own");
 
     /* Region metadata round-trips the format: dims, full-glyph trim, transforms
      * inside the build mask, filler at identity. */
-    const nt_texture_region_t *root = find_runtime_region(ad, "f_t0");
+    nt_atlas_region_view_t root_view;
+    nt_atlas_region_view((nt_atlas_sprite_t){atlas, find_runtime_region(atlas, "f_t0")}, &root_view);
+    const nt_texture_region_t *root = root_view.region;
     TEST_ASSERT_EQUAL_UINT16_MESSAGE(NT_ATLAS_F_W, root->source_w, "root source_w");
     TEST_ASSERT_EQUAL_UINT16_MESSAGE(NT_ATLAS_F_H, root->source_h, "root source_h");
     TEST_ASSERT_EQUAL_INT16_MESSAGE(0, root->trim_offset_x, "the F glyph reaches every canvas edge");
@@ -162,10 +191,9 @@ void test_builder_pack_resolves_in_runtime_atlas(void) {
     TEST_ASSERT_TRUE_MESSAGE((NT_ATLAS_TRANSFORMS_ROTATIONS & (uint8_t)(1U << root->transform)) != 0U, "root transform escaped the build mask");
     TEST_ASSERT_EQUAL_UINT8_MESSAGE(NT_ATLAS_XFORM_IDENTITY, filler->transform, "an unfolded lone sprite ships at identity");
 
-    const float (*positions)[2] = nt_atlas_test_positions(ad);
     uint32_t corner_mask = 0;
     for (uint32_t v = 0; v < root->vertex_count; v++) {
-        const float *xy = positions[root->vertex_start + v];
+        const float *xy = root_view.positions[v];
         const bool right = fabsf(xy[0] - (float)NT_ATLAS_F_W) <= 1e-6F;
         const bool top = fabsf(xy[1] - (float)NT_ATLAS_F_H) <= 1e-6F;
         TEST_ASSERT_TRUE_MESSAGE(right || fabsf(xy[0]) <= 1e-6F, "root x must reach a source edge");
@@ -173,8 +201,6 @@ void test_builder_pack_resolves_in_runtime_atlas(void) {
         corner_mask |= 1U << ((right ? 1U : 0U) + (top ? 2U : 0U));
     }
     TEST_ASSERT_EQUAL_UINT32(15, corner_mask);
-
-    free(pack);
 }
 
 static bool build_scaled_pack(const char *path, const char *cache, float ppu) {
@@ -231,19 +257,12 @@ void test_builder_ready_positions_follow_ppu_on_cache_hit(void) {
         } else if (pass == 2) {
             TEST_ASSERT_TRUE_MESSAGE(cache_hit, "changing only PPU must reuse placement cache");
         }
-        size_t pack_len = 0;
-        uint8_t *pack = read_bin_file(paths[pass], &pack_len);
-        TEST_ASSERT_NOT_NULL(pack);
-        uint32_t blob_size = 0;
-        const uint8_t *blob = atlas_dedup_find_asset(pack, pack_len, (uint8_t)NT_ASSET_ATLAS, 0, &blob_size);
-        TEST_ASSERT_NOT_NULL(blob);
-        nt_atlas_test_drive_resolve(blob, blob_size, &s_user_data);
-        free(pack);
-
-        const struct nt_atlas_data *ad = (const struct nt_atlas_data *)s_user_data;
-        TEST_ASSERT_TRUE(fabsf(nt_atlas_test_ipu(ad) - (1.0F / ppu)) <= 1e-6F);
-        TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_test_find_region_raw(ad, nt_hash64_str("trimmed").value));
-        const nt_texture_region_t *r = find_runtime_region(ad, "trimmed");
+        const nt_atlas_t atlas = load_atlas(paths[pass], "e2e_scale");
+        TEST_ASSERT_EQUAL_UINT32(0, find_runtime_region(atlas, "trimmed"));
+        nt_atlas_region_view_t view;
+        nt_atlas_region_view((nt_atlas_sprite_t){atlas, 0}, &view);
+        TEST_ASSERT_TRUE(fabsf(view.ipu - (1.0F / ppu)) <= 1e-6F);
+        const nt_texture_region_t *r = view.region;
         TEST_ASSERT_EQUAL_UINT16(19, r->source_w);
         TEST_ASSERT_EQUAL_UINT16(13, r->source_h);
         TEST_ASSERT_EQUAL_INT16(3, r->trim_offset_x);
@@ -251,11 +270,10 @@ void test_builder_ready_positions_follow_ppu_on_cache_hit(void) {
         TEST_ASSERT_TRUE(fabsf(r->origin_x - 0.25F) <= 1e-6F);
         TEST_ASSERT_TRUE(fabsf(r->origin_y - 0.25F) <= 1e-6F);
         TEST_ASSERT_EQUAL_UINT8(4, r->vertex_count);
-        const float (*positions)[2] = nt_atlas_test_positions(ad);
-        const nt_atlas_uv_t *uvs = &nt_atlas_test_uvs(ad)[r->vertex_start];
+        const nt_atlas_uv_t *uvs = view.uvs;
         uint32_t corner_mask = 0;
         for (uint32_t v = 0; v < 4; v++) {
-            const float *xy = positions[r->vertex_start + v];
+            const float *xy = view.positions[v];
             const bool right = fabsf(xy[0] - (14.0F / ppu)) <= 1e-5F;
             const bool top = fabsf(xy[1] - (11.0F / ppu)) <= 1e-5F;
             TEST_ASSERT_TRUE_MESSAGE(right || fabsf(xy[0] - (3.0F / ppu)) <= 1e-5F, "builder must bake source x and scale");

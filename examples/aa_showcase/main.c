@@ -72,7 +72,6 @@ static nt_program_ref_t s_sprite_program;
 static nt_program_ref_t s_text_program;
 static nt_font_t s_font;
 static nt_atlas_region_ref_t s_white_ref;
-static bool s_atlas_bound;
 static bool s_font_bound;
 
 /* Links each pair once both its stages are ready. The programs are ours:
@@ -226,12 +225,6 @@ static void aa_present(void) {
 
 // #region ui
 static void try_bind_ui_resources(void) {
-    if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        uint32_t white_region = nt_atlas_find_region(s_atlas_handle, ASSET_ATLAS_REGION_AA_SHOWCASE_UI_ATLAS__WHITE.value);
-        NT_ASSERT(white_region != NT_ATLAS_INVALID_REGION);
-        nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, white_region);
-        s_atlas_bound = true;
-    }
     if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_AA_SHOWCASE_FONT, &size);
@@ -244,7 +237,7 @@ static void try_bind_ui_resources(void) {
 static bool ui_ready(void) {
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    return s_atlas_bound && s_font_bound && sprite_info != NULL && nt_gfx_program_ready(sprite_info->program) && text_info != NULL && nt_gfx_program_ready(text_info->program);
+    return s_font_bound && sprite_info != NULL && nt_gfx_program_ready(sprite_info->program) && text_info != NULL && nt_gfx_program_ready(text_info->program);
 }
 
 static nt_ui_button_style_t s_button_style;
@@ -420,7 +413,6 @@ static void frame(void) {
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
         /* The font keeps its CPU data; nt_font_step rebuilds its GPU textures. */
-        s_atlas_bound = false;
     }
     nt_input_poll();
     nt_arena_reset(&g_nt_mem_scratch);
@@ -486,7 +478,7 @@ int main(void) {
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init();
+    nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
     nt_ui_module_init();
@@ -509,6 +501,7 @@ int main(void) {
     s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_text_program.label = "aa_showcase/text";
     s_atlas_handle = nt_resource_request(ASSET_ATLAS_AA_SHOWCASE_UI_ATLAS, NT_ASSET_ATLAS);
+    nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, ASSET_ATLAS_REGION_AA_SHOWCASE_UI_ATLAS__WHITE.value);
     s_white_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_AA_SHOWCASE_UI_ATLAS__WHITE.value);
 
     nt_material_create_desc_t ui_material = {.blend = nt_blend_alpha_premultiplied(), .cull_mode = NT_CULL_NONE, .label = "aa_showcase_ui_sprite"};
@@ -571,6 +564,7 @@ int main(void) {
     nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();

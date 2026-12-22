@@ -117,7 +117,7 @@ static void test_input_disabled_reports_enabled_false(void) {
 
 /* A DISABLED slider forwards its real enabled state to the probe (must read false). */
 static void test_slider_disabled_reports_enabled_false(void) {
-    const nt_atlas_region_ref_t art = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     nt_ui_slider_style_t style = nt_ui_slider_style_defaults();
     for (int i = 0; i < 4; ++i) {
         style.states[i].track = art;
@@ -453,7 +453,7 @@ static void probe_setup_3d_ctx(void) {
     s_fx.ctx = nt_ui_create_context(s_arena, sizeof s_arena, &desc);
     TEST_ASSERT_NOT_NULL(s_fx.ctx);
     nt_ui_set_font(s_fx.ctx, 0U, s_fx.stub_font);
-    nt_ui_set_atlas_white_region(s_fx.ctx, s_fx.atlas.handle, s_fx.atlas.white_region_idx);
+    nt_ui_set_atlas_white_region(s_fx.ctx, s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     nt_ui_set_sprite_material(s_fx.ctx, s_fx.sprite_material);
     nt_ui_set_text_material(s_fx.ctx, s_fx.text_material);
 }
@@ -603,7 +603,7 @@ static void probe_setup_ctx_max_elements(uint32_t max_elements) {
     s_fx.ctx = nt_ui_create_context(s_arena, sizeof s_arena, &desc);
     TEST_ASSERT_NOT_NULL(s_fx.ctx);
     nt_ui_set_font(s_fx.ctx, 0U, s_fx.stub_font);
-    nt_ui_set_atlas_white_region(s_fx.ctx, s_fx.atlas.handle, s_fx.atlas.white_region_idx);
+    nt_ui_set_atlas_white_region(s_fx.ctx, s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     nt_ui_set_sprite_material(s_fx.ctx, s_fx.sprite_material);
     nt_ui_set_text_material(s_fx.ctx, s_fx.text_material);
 }

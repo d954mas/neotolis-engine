@@ -87,14 +87,14 @@ const nt_ui_debug_zone_t *nt_ui_internal_find_debug_zone(const nt_ui_context_t *
 
 // #region polygon emit helpers
 /* `model` maps the quad corners into render space (identity = corners already there). */
-void nt_ui_internal_emit_filled_quad_m(nt_resource_t atlas, uint32_t region, const float v[4][2], const float model[16], uint32_t color) {
+void nt_ui_internal_emit_filled_quad_m(nt_atlas_sprite_t sprite, const float v[4][2], const float model[16], uint32_t color) {
     const uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_geometry(atlas, region, v, 4U, indices, 6U, model, color, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(sprite, v, 4U, indices, 6U, model, color, NULL, 0U);
 }
 
 /* 4 inset quads; inset direction = unit perpendicular toward centroid. Inset runs in the corners'
  * own space, so `model` (set for 3D ctx) scales the outline thickness with the element. */
-void nt_ui_internal_emit_outline_m(nt_resource_t atlas, uint32_t region, const float c[4][2], float thickness, const float model[16], uint32_t color) {
+void nt_ui_internal_emit_outline_m(nt_atlas_sprite_t sprite, const float c[4][2], float thickness, const float model[16], uint32_t color) {
     float cx = 0.0F;
     float cy = 0.0F;
     for (uint32_t i = 0; i < 4U; ++i) {
@@ -133,16 +133,14 @@ void nt_ui_internal_emit_outline_m(nt_resource_t atlas, uint32_t region, const f
             {bx + (nx * t), by + (ny * t)},
             {ax + (nx * t), ay + (ny * t)},
         };
-        nt_ui_internal_emit_filled_quad_m(atlas, region, quad, model, color);
+        nt_ui_internal_emit_filled_quad_m(sprite, quad, model, color);
     }
 }
 
 /* Vertices already in world space (2D-ctx pre-projected path). */
-void nt_ui_internal_emit_filled_quad(nt_resource_t atlas, uint32_t region, const float v[4][2], uint32_t color) { nt_ui_internal_emit_filled_quad_m(atlas, region, v, NT_MATH_MAT4_IDENTITY, color); }
+void nt_ui_internal_emit_filled_quad(nt_atlas_sprite_t sprite, const float v[4][2], uint32_t color) { nt_ui_internal_emit_filled_quad_m(sprite, v, NT_MATH_MAT4_IDENTITY, color); }
 
-void nt_ui_internal_emit_outline(nt_resource_t atlas, uint32_t region, const float c[4][2], float thickness, uint32_t color) {
-    nt_ui_internal_emit_outline_m(atlas, region, c, thickness, NT_MATH_MAT4_IDENTITY, color);
-}
+void nt_ui_internal_emit_outline(nt_atlas_sprite_t sprite, const float c[4][2], float thickness, uint32_t color) { nt_ui_internal_emit_outline_m(sprite, c, thickness, NT_MATH_MAT4_IDENTITY, color); }
 // #endregion
 
 // #region mode filter
@@ -227,10 +225,7 @@ void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, nt_ui_debug_hit_mode_t mod
         return;
     }
     /* Missing text mat / font degrades to rects only. */
-    if (ctx->atlas.id == 0U || ctx->sprite_material.id == 0U) {
-        return;
-    }
-    if (!nt_resource_is_ready(ctx->atlas)) {
+    if (ctx->sprite_material.id == 0U || !nt_ui_internal_white(ctx)) {
         return;
     }
     /* 3D ctx: emit Clay-layout corners under each zone's world mat4 (caller binds the perspective
@@ -264,21 +259,21 @@ void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, nt_ui_debug_hit_mode_t mod
         const uint32_t fill = color_for_state(z->state_flags);
 
         if (is_3d) {
-            nt_ui_internal_emit_filled_quad_m(ctx->atlas, ctx->white_region, pad_corners, z->m, fill);
+            nt_ui_internal_emit_filled_quad_m(ctx->white, pad_corners, z->m, fill);
             /* Outline visual bbox so padding is visually distinct. */
-            nt_ui_internal_emit_outline_m(ctx->atlas, ctx->white_region, vis_corners, 2.0F, z->m, DEBUG_OUTLINE_COLOR);
+            nt_ui_internal_emit_outline_m(ctx->white, vis_corners, 2.0F, z->m, DEBUG_OUTLINE_COLOR);
             continue;
         }
 
         for (uint32_t k = 0; k < 4U; ++k) {
             nt_ui_internal_project_layout_to_world(z->m, layout_h, pad_corners[k][0], pad_corners[k][1], &pad_corners[k][0], &pad_corners[k][1]);
         }
-        nt_ui_internal_emit_filled_quad(ctx->atlas, ctx->white_region, pad_corners, fill);
+        nt_ui_internal_emit_filled_quad(ctx->white, pad_corners, fill);
 
         for (uint32_t k = 0; k < 4U; ++k) {
             nt_ui_internal_project_layout_to_world(z->m, layout_h, vis_corners[k][0], vis_corners[k][1], &vis_corners[k][0], &vis_corners[k][1]);
         }
-        nt_ui_internal_emit_outline(ctx->atlas, ctx->white_region, vis_corners, 2.0F, DEBUG_OUTLINE_COLOR);
+        nt_ui_internal_emit_outline(ctx->white, vis_corners, 2.0F, DEBUG_OUTLINE_COLOR);
     }
 
     if (tmat.id == 0U || font.id == 0U || label_size <= 0.0F) {

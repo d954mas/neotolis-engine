@@ -84,7 +84,7 @@ typedef struct {
 /* One declaration's scratch (menu_begin..menu_end), reset by nt_ui_menu_begin. */
 typedef struct {
     nt_ui_context_t *ui; /* the core ctx between begin and end; NULL outside */
-    nt_ui_menu_style_t *style;
+    const nt_ui_menu_style_t *style;
     uint32_t nav_first, nav_last;         /* first/last enabled row on the navigated level */
     uint32_t nav_prev, nav_next;          /* enabled rows before/after the focused one there */
     uint32_t hover_id;                    /* row under the pointer (0 = none) */
@@ -123,7 +123,7 @@ typedef struct {
  * sprite markers draw on data->layer (NULL = layer 0), text on label_layer. `style` is read until
  * nt_ui_menu_end. Keys must be unique among siblings; navigation rules: spec chapter "nt_ui Module",
  * section "Immediate menu + combo". */
-bool nt_ui_menu_begin(nt_ui_menu_t *menu, nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, nt_ui_menu_style_t *style);
+bool nt_ui_menu_begin(nt_ui_menu_t *menu, nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, const nt_ui_menu_style_t *style);
 bool nt_ui_menu_item(nt_ui_menu_t *menu, uint32_t key, const char *label);                                 /* plain item; true when activated (click or Enter) */
 bool nt_ui_menu_item_ex(nt_ui_menu_t *menu, uint32_t key, const char *label, nt_ui_menu_item_opts_t opts); /* rich row; true when activated */
 /* Custom-content row: item_begin opens the row element, the game declares its body, item_end closes it

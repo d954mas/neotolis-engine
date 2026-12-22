@@ -35,11 +35,11 @@ static bool nt_ui_image_attr_order_ok(const nt_material_info_t *mi, const char *
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t *region, const nt_ui_image_style_t *style, const Clay_ElementDeclaration *decl) {
+void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t region, const nt_ui_image_style_t *style, const Clay_ElementDeclaration *decl) {
     NT_ASSERT(ctx != NULL && "nt_ui_image: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_image: must be called between nt_ui_begin and nt_ui_end on the active ctx");
     NT_ASSERT(style != NULL && "nt_ui_image: style must be non-NULL");
-    NT_ASSERT(region != NULL && region->atlas.id != 0 && "nt_ui_image: invalid atlas handle");
+    NT_ASSERT(region.atlas.id != 0 && "nt_ui_image: invalid atlas handle");
     NT_ASSERT(isfinite(style->slice9_scale) && style->slice9_scale > 0.0F && "nt_ui_image: style.slice9_scale must be finite > 0");
     if (style->flags & NT_UI_IMAGE_ORIGIN_OVERRIDE) {
         NT_ASSERT(isfinite(style->origin_x) && isfinite(style->origin_y) && "nt_ui_image: ORIGIN_OVERRIDE -> style.origin_{x,y} must be finite");
@@ -51,23 +51,15 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
         NT_ASSERT(decl->userData == NULL && "nt_ui_image: decl->userData must be NULL (data param controls)");
     }
 
-    /* Late-bind: resolve lazily, memoize into *region. Unresolved (atlas not ready or bad name) -> skip emit. */
-    nt_atlas_resolve_ref(region);
-    if (region->region == NT_ATLAS_INVALID_REGION) {
-        return;
+    /* Unresolved (no atlas published or bad name): the element keeps its box and draws nothing. */
+    nt_ui_image_payload_t *p = nt_ui_internal_image_payload(region, style->slice9_scale);
+    if (p != NULL) {
+        p->origin_x = style->origin_x;
+        p->origin_y = style->origin_y;
+        p->flip_bits = style->flip_bits;
+        p->flags = style->flags;
+        memcpy(p->slice9_override, style->slice9_lrtb, sizeof(p->slice9_override));
     }
-
-    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){
-        .atlas = region->atlas,
-        .region_index = region->region,
-        .origin_x = style->origin_x,
-        .origin_y = style->origin_y,
-        .slice9_scale = style->slice9_scale,
-        .flip_bits = style->flip_bits,
-        .flags = style->flags,
-    };
-    memcpy(p->slice9_override, style->slice9_lrtb, sizeof(p->slice9_override));
 
     /* Transparency lives in opacity, not tint alpha. */
     const Clay_Color tint = nt_ui_unpack_tint(style->color_packed);
@@ -80,7 +72,7 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
         final = (Clay_ElementDeclaration){.layout = {.sizing = {.width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_GROW(0)}}};
     }
     final.image = (Clay_ImageElementConfig){.imageData = p};
-    final.backgroundColor = tint;
+    final.backgroundColor = p != NULL ? tint : (Clay_Color){0};
     final.userData = (void *)data;
 
     CLAY(final) { nt_ui_widget_register(ctx, nt_ui_internal_current_open_element_id(), &NT_UI_IMAGE_DEF, NULL, true); }
@@ -91,7 +83,6 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     NT_ASSERT(ctx != NULL && "nt_ui_image_custom: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_image_custom: must be called between nt_ui_begin and nt_ui_end on the active ctx");
     NT_ASSERT(img != NULL && "nt_ui_image_custom: img must be non-NULL");
-    NT_ASSERT(img->atlas.id != 0 && "nt_ui_image_custom: invalid atlas handle");
     NT_ASSERT(img->material.id != 0 && "nt_ui_image_custom: material must be valid (custom-attr path)");
     NT_ASSERT(img->custom_bytes > 0 && img->custom_bytes <= NT_SPRITE_CUSTOM_STRIDE_MAX && "nt_ui_image_custom: custom_bytes in (0, NT_SPRITE_CUSTOM_STRIDE_MAX]");
     NT_ASSERT(img->custom_attrs != NULL && "nt_ui_image_custom: custom_attrs must be non-NULL when custom_bytes > 0");
@@ -109,37 +100,37 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
         NT_ASSERT(decl->userData == NULL && "nt_ui_image_custom: decl->userData must be NULL (data param controls)");
     }
 
-    /* Custom block lives in its own scratch alloc (same frame lifetime as the payload);
-     * the payload only carries a pointer, so plain images stay small. */
-    nt_ui_image_custom_block_t *blk = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_custom_block_t);
-    *blk = (nt_ui_image_custom_block_t){.custom_bytes = img->custom_bytes, .geom_mode = img->geom_mode};
-    memcpy(blk->custom_attrs, img->custom_attrs, img->custom_bytes);
-
-    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){
-        .atlas = img->atlas,
-        .region_index = img->region_index,
-        .origin_x = img->origin_x,
-        .origin_y = img->origin_y,
-        .slice9_scale = img->slice9_scale,
-        .flip_bits = img->flip_bits,
-        .flags = img->flags,
-        .material = img->material,
-        .custom = blk,
-    };
-    memcpy(p->slice9_override, img->slice9_lrtb, sizeof(p->slice9_override));
-
-    /* Transparency lives in opacity (element_data), not tint alpha. */
-    const Clay_Color tint = nt_ui_unpack_tint(img->color_packed);
-
     Clay_ElementDeclaration final;
     if (decl != NULL) {
         final = *decl;
     } else {
         final = (Clay_ElementDeclaration){.layout = {.sizing = {.width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_GROW(0)}}};
     }
-    final.image = (Clay_ImageElementConfig){.imageData = p};
-    final.backgroundColor = tint;
+    /* REGION mode without a region keeps its box and draws nothing, as nt_ui_image. */
+    if (img->geom_mode != NT_UI_IMAGE_GEOM_REGION || img->sprite.atlas.id != 0) {
+        /* Custom block lives in its own scratch alloc (same frame lifetime as the payload);
+         * the payload only carries a pointer, so plain images stay small. */
+        nt_ui_image_custom_block_t *blk = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_custom_block_t);
+        *blk = (nt_ui_image_custom_block_t){.custom_bytes = img->custom_bytes, .geom_mode = img->geom_mode};
+        memcpy(blk->custom_attrs, img->custom_attrs, img->custom_bytes);
+
+        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
+        *p = (nt_ui_image_payload_t){
+            .sprite = img->sprite,
+            .origin_x = img->origin_x,
+            .origin_y = img->origin_y,
+            .slice9_scale = img->slice9_scale,
+            .flip_bits = img->flip_bits,
+            .flags = img->flags,
+            .material = img->material,
+            .custom = blk,
+        };
+        memcpy(p->slice9_override, img->slice9_lrtb, sizeof(p->slice9_override));
+
+        final.image = (Clay_ImageElementConfig){.imageData = p};
+        /* Transparency lives in opacity (element_data), not tint alpha. */
+        final.backgroundColor = nt_ui_unpack_tint(img->color_packed);
+    }
     final.userData = (void *)data;
 
     CLAY(final) { nt_ui_widget_register(ctx, nt_ui_internal_current_open_element_id(), &NT_UI_IMAGE_DEF, NULL, true); }

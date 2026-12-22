@@ -56,6 +56,7 @@ typedef struct {
             nt_rich_valign_t image_valign;
             float image_offset_y;
             float image_scale;
+            nt_atlas_sprite_t image; /* image_ref resolved at layout, for the walk of the same frame */
         };
         struct {
             nt_ui_rich_object_size_t object_size;
@@ -234,7 +235,7 @@ static bool rich_style_eq(const nt_ui_rich_style_t *a, const nt_ui_rich_style_t 
             return false;
         }
     }
-    return a->default_atlas.name_hash == b->default_atlas.name_hash && a->default_atlas.atlas.id == b->default_atlas.atlas.id && a->default_atlas.region == b->default_atlas.region;
+    return a->default_atlas.id == b->default_atlas.id;
 }
 
 /* Intern the composed style into the dedup table; returns its index. */
@@ -862,7 +863,7 @@ static void rich_parse_img(nt_ui_context_t *ctx, const nt_ui_rich_tagset_t *tags
             break;
         }
     }
-    nt_resource_t atlas = base->default_atlas.atlas;
+    nt_resource_t atlas = base->default_atlas;
     const char *region = val;
     uint32_t region_len = region_spec_len;
     if (colon < region_spec_len) {
@@ -1543,7 +1544,7 @@ static uint32_t rich_build_atoms(nt_ui_rich_state_t *st, float container_w, rich
     uint32_t n = 0;
     float chunk_width = 0.0F; /* A word can continue across style runs. */
     for (uint32_t ri = 0; ri < st->run_count; ri++) {
-        const nt_ui_rich_run_t *run = &st->runs[ri];
+        nt_ui_rich_run_t *run = &st->runs[ri];
         const nt_ui_rich_style_t *style = &st->styles[run->style_idx];
         const float size = style->font_size; /* resolved size lives in the run's interned style (<scale> already folded in at build) */
 
@@ -1582,13 +1583,14 @@ static uint32_t rich_build_atoms(nt_ui_rich_state_t *st, float container_w, rich
                 }
             }
         } else if (run->kind == NT_RICH_ATOM_IMAGE) {
-            /* By-name resolve: the atlas IS the registry. Resolve-and-memoize writes
-             * the region index back into the run's ref so emit reuses it (no per-image registry). */
-            nt_atlas_resolve_ref(&st->runs[ri].image_ref);
-            const uint32_t reg_idx = run->image_ref.region;
-            const nt_texture_region_t *reg = (reg_idx != NT_ATLAS_INVALID_REGION) ? nt_atlas_get_region(run->image_ref.atlas, reg_idx) : NULL;
-            const float src_w = (reg != NULL) ? (float)reg->source_w : 1.0F;
-            const float src_h = (reg != NULL) ? (float)reg->source_h : 1.0F;
+            /* By-name resolve: the atlas IS the registry. Unresolved, the image takes no box until it loads. */
+            run->image = nt_atlas_ref_resolve(run->image_ref);
+            if (run->image.atlas.id == 0U) {
+                continue;
+            }
+            const nt_texture_region_t *reg = nt_atlas_region(run->image);
+            const float src_w = (float)reg->source_w;
+            const float src_h = (float)reg->source_h;
             NT_ASSERT(n < cap && "rich atom overflow (NT_UI_RICH_MAX_GLYPHS)");
             rich_atom_t *a = &out[n++];
             memset(a, 0, sizeof *a);
@@ -1872,11 +1874,11 @@ static void rich_solve(nt_ui_context_t *ctx, nt_ui_rich_state_t *st, uint32_t id
     st->total_h = pen_y;
 
 #ifdef NT_TEST_ACCESS
-    st->image_region = NT_ATLAS_INVALID_REGION;
+    st->image_region = UINT32_MAX;
     st->image_y = 0.0F;
     for (uint32_t i = 0; i < st->solved_count; i++) {
         if (st->solved[i].kind == NT_RICH_ATOM_IMAGE) {
-            st->image_region = st->runs[st->solved[i].run_idx].image_ref.region;
+            st->image_region = st->runs[st->solved[i].run_idx].image.region;
             st->image_y = st->solved[i].y;
             break;
         }
@@ -2006,13 +2008,9 @@ static void rich_emit_images(nt_ui_rich_state_t *st, const nt_ui_custom_frame_t 
             continue; /* only this z-band's images (coalesced within the band) */
         }
         const nt_ui_rich_run_t *run = &st->runs[s->run_idx];
-        if (run->image_ref.region == NT_ATLAS_INVALID_REGION || run->image_ref.atlas.id == 0U) {
-            continue; /* unresolved name -> no-art early-out (mirror nt_ui_fill/radial), not OOB UVs */
-        }
-        const nt_texture_region_t *reg = nt_atlas_get_region(run->image_ref.atlas, run->image_ref.region);
-        if (reg == NULL || reg->vertex_count == 0U) {
-            continue; /* tombstoned region -> skip */
-        }
+        nt_atlas_region_view_t view;
+        nt_atlas_region_view(run->image, &view);
+        const nt_texture_region_t *reg = view.region;
         const uint32_t base_color = nt_color_scale_alpha(s->color, frame->opacity); /* fold parent opacity (no walker fold here) */
         const nt_ui_rich_fx_result_t fx = rich_eval_fx(st, s, base_color);
         if (!fx.visible) {
@@ -2027,7 +2025,7 @@ static void rich_emit_images(nt_ui_rich_state_t *st, const nt_ui_custom_frame_t 
 
         /* Build the sprite model exactly like emit_image: source (origin,origin) anchors at the box center,
          * model = world x T(cx,cy) x S(sx,-sy,1) (source Y-up inverts before world maps to layout). */
-        const float ipu = nt_atlas_get_inverse_pixels_per_unit(run->image_ref.atlas);
+        const float ipu = view.ipu;
         const float src_w = (float)reg->source_w * ipu;
         const float src_h = (float)reg->source_h * ipu;
         if (!(src_w > 0.0F) || !(src_h > 0.0F)) {
@@ -2043,7 +2041,7 @@ static void rich_emit_images(nt_ui_rich_state_t *st, const nt_ui_custom_frame_t 
             nt_sprite_renderer_set_material(image_mat); /* bind ONCE: all images coalesce into one batch */
             bound = true;
         }
-        nt_sprite_renderer_emit_region(run->image_ref.atlas, run->image_ref.region, m, reg->origin_x, reg->origin_y, fx.color, 0U, NULL, 0U);
+        nt_sprite_renderer_emit_region(run->image, m, reg->origin_x, reg->origin_y, fx.color, 0U, NULL, 0U);
 #ifdef NT_TEST_ACCESS
         st->image_emit_count++;
 #endif

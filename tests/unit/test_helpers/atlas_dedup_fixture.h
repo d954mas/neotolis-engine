@@ -318,7 +318,7 @@ static inline bool atlas_dedup_read_page_rgba(const void *pack_bytes, size_t pac
         return false;
     }
     uint32_t tsize = 0;
-    const uint8_t *tblob = atlas_dedup_find_asset(pack_bytes, pack_len, (uint8_t)NT_ASSET_TEXTURE, page_index, &tsize);
+    const uint8_t *tblob = atlas_dedup_find_asset(pack_bytes, pack_len, (uint8_t)NT_ASSET_ATLAS_PAGE, page_index, &tsize);
     if (tblob == NULL || tsize < sizeof(NtTextureAssetHeader)) {
         return false;
     }

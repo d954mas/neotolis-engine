@@ -186,7 +186,6 @@ void test_access_rejects_unallocated_slot_indices(void) {
         TEST_ASSERT_FALSE(nt_resource_is_ready(invalid[i]));
         TEST_ASSERT_EQUAL(NT_ASSET_STATE_FAILED, nt_resource_get_state(invalid[i]));
         TEST_ASSERT_EQUAL_UINT8(0, nt_resource_get_asset_type(invalid[i]));
-        TEST_ASSERT_NULL(nt_resource_peek_user_data(invalid[i]));
     }
 }
 
@@ -861,7 +860,7 @@ void test_set_placeholder_fallback(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(ph_pid, ph_rid, NT_ASSET_TEXTURE, 999));
     nt_resource_set_placeholder_texture(ph_rid);
 
-    /* Mount file pack with resource in REGISTERED state (not READY) */
+    /* Mount a file pack whose entry fails to activate */
     nt_hash32_t pid = nt_hash32_str("ph_fallback_pack");
     nt_hash64_t rid = nt_hash64_str("ph_fallback_res");
 
@@ -871,8 +870,8 @@ void test_set_placeholder_fallback(void) {
     TEST_ASSERT_NOT_NULL(blob);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, blob_size));
 
-    nt_resource_test_set_asset_state(rid, 1, NT_ASSET_STATE_LOADING, 0);
-    /* A loading texture publishes the placeholder handle. */
+    nt_resource_test_set_asset_state(rid, 1, NT_ASSET_STATE_FAILED, 0);
+    /* A failed texture publishes the placeholder handle. */
     nt_resource_t h = nt_resource_request(rid, NT_ASSET_TEXTURE);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(999, nt_resource_get(h));
@@ -931,7 +930,7 @@ void test_placeholder_type_specific(void) {
     TEST_ASSERT_NOT_NULL(blob);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, blob_size));
 
-    nt_resource_test_set_asset_state(rid, 1, NT_ASSET_STATE_LOADING, 0);
+    nt_resource_test_set_asset_state(rid, 1, NT_ASSET_STATE_FAILED, 0);
     nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
     nt_resource_step();
 
@@ -1191,58 +1190,28 @@ void test_asset_holes_shared_by_file_and_virtual_packs(void) {
     free(blob);
 }
 
-/* ---- Mock on_resolve / on_cleanup for user_data tests ---- */
+/* ---- Mock on_post_resolve ---- */
 
-static uint32_t s_resolve_call_count;
-static uint32_t s_cleanup_call_count;
 static uint32_t s_post_resolve_call_count;
-static void *s_last_resolve_user_data;
-static uint32_t s_last_resolve_handle;
-static uint32_t s_last_resolve_size;
+static uint32_t s_last_post_resolve_handle;
+static uint32_t s_last_post_resolve_size;
 static nt_resource_t s_last_post_resolve_requested;
 static uint64_t s_post_resolve_dependency_rid;
 
 static void reset_resolve_state(void) {
-    s_resolve_call_count = 0;
-    s_cleanup_call_count = 0;
     s_post_resolve_call_count = 0;
-    s_last_resolve_user_data = NULL;
-    s_last_resolve_handle = 0;
-    s_last_resolve_size = 0;
+    s_last_post_resolve_handle = 0;
+    s_last_post_resolve_size = 0;
     s_last_post_resolve_requested = NT_RESOURCE_INVALID;
     s_post_resolve_dependency_rid = 0;
 }
 
-static void mock_on_resolve(const uint8_t *data, uint32_t size, uint32_t runtime_handle, void **user_data) {
+static void mock_on_post_resolve(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle) {
     (void)data;
-    s_resolve_call_count++;
-    s_last_resolve_handle = runtime_handle;
-    s_last_resolve_size = size;
-    if (*user_data == NULL) {
-        /* First activation -- allocate */
-        *user_data = malloc(sizeof(uint32_t));
-        *(uint32_t *)*user_data = 42;
-    } else {
-        /* Re-activation (merge) -- increment */
-        *(uint32_t *)*user_data += 1;
-    }
-    s_last_resolve_user_data = *user_data;
-}
-
-static void other_on_cleanup(void *user_data) { (void)user_data; }
-
-static void mock_on_cleanup(void *user_data) {
-    s_cleanup_call_count++;
-    free(user_data);
-}
-
-static void mock_on_post_resolve(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle, void *user_data) {
-    (void)data;
-    (void)size;
     (void)handle;
-    (void)runtime_handle;
-    (void)user_data;
     s_post_resolve_call_count++;
+    s_last_post_resolve_handle = runtime_handle;
+    s_last_post_resolve_size = size;
     if (s_post_resolve_dependency_rid != 0) {
         s_last_post_resolve_requested = nt_resource_request((nt_hash64_t){s_post_resolve_dependency_rid}, NT_ASSET_TEXTURE);
     }
@@ -1263,23 +1232,6 @@ static void write_test_pack_file(const char *path, uint64_t rid, uint8_t atype) 
         (void)fclose(f);
     }
     free(blob);
-}
-
-static void write_test_alias_pack_file(const char *path, uint64_t rid, uint8_t atype) {
-    uint32_t size = 0;
-    uint8_t *blob = build_alias_pack_with_rid(rid, atype, &size);
-    TEST_ASSERT_NOT_NULL(blob);
-    FILE *file = fopen(path, "wb");
-    if (file == NULL) {
-        free(blob);
-        TEST_FAIL_MESSAGE("could not create alias pack fixture");
-        return;
-    }
-    size_t written = fwrite(blob, 1, size, file);
-    int closed = fclose(file);
-    free(blob);
-    TEST_ASSERT_EQUAL_UINT32(size, (uint32_t)written);
-    TEST_ASSERT_EQUAL_INT(0, closed);
 }
 
 /* ---- Pack loading tests ---- */
@@ -2029,13 +1981,13 @@ void test_parse_after_eviction_rejected_until_remount(void) {
     (void)remove(path);
 }
 
-/* ---- Resolve callbacks and user_data tests ---- */
+/* ---- Post-resolve callback tests ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_on_resolve_fires_on_winner_change(void) {
+void test_on_post_resolve_fires_on_winner_change(void) {
     reset_resolve_state();
     s_activate_call_count = 0;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .on_post_resolve = mock_on_post_resolve});
 
     nt_hash32_t pid = nt_hash32_str("resolve_pack");
     nt_hash64_t rid = nt_hash64_str("resolve_test");
@@ -2048,14 +2000,9 @@ void test_on_resolve_fires_on_winner_change(void) {
 
     nt_resource_step(); /* I/O + parse + activate + resolve */
 
-    /* on_resolve should have fired once */
-    TEST_ASSERT_EQUAL_UINT32(1, s_resolve_call_count);
-    TEST_ASSERT_EQUAL_UINT32(0xBEEF, s_last_resolve_handle);
-    TEST_ASSERT_TRUE(s_last_resolve_size > 0);
-
-    /* user_data allocated with value 42 */
-    TEST_ASSERT_NOT_NULL(s_last_resolve_user_data);
-    TEST_ASSERT_EQUAL_UINT32(42, *(uint32_t *)s_last_resolve_user_data);
+    TEST_ASSERT_EQUAL_UINT32(1, s_post_resolve_call_count);
+    TEST_ASSERT_EQUAL_UINT32(0xBEEF, s_last_post_resolve_handle);
+    TEST_ASSERT_TRUE(s_last_post_resolve_size > 0);
 
     /* nt_resource_get confirms runtime handle */
     TEST_ASSERT_EQUAL_UINT32(0xBEEF, nt_resource_get(h));
@@ -2067,13 +2014,8 @@ void test_on_post_resolve_can_request_dependency_and_resolve_same_step(void) {
     reset_resolve_state();
     s_activate_call_count = 0;
     s_next_handle = 0xBEEF;
-    nt_resource_register_type(NT_ASSET_MESH,
-                              &(nt_resource_type_desc_t){
-                                  .activate = fake_activate_seq, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup, .on_post_resolve = mock_on_post_resolve});
-    nt_resource_register_type(
-        NT_ASSET_TEXTURE,
-        &(nt_resource_type_desc_t){
-            .activate = fake_activate_seq, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup, .behavior_flags = NT_RESOURCE_BEHAVIOR_AUX_BACKED});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate, .on_post_resolve = mock_on_post_resolve});
+    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate});
 
     nt_hash32_t pid = nt_hash32_str("post_resolve_dep_pack");
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
@@ -2103,350 +2045,18 @@ void test_on_post_resolve_can_request_dependency_and_resolve_same_step(void) {
     TEST_ASSERT_TRUE(nt_resource_is_ready(s_last_post_resolve_requested));
     TEST_ASSERT_TRUE(nt_resource_get(s_last_post_resolve_requested) != 0);
 
-    TEST_ASSERT_NOT_NULL(nt_resource_peek_user_data(s_last_post_resolve_requested));
-    TEST_ASSERT_EQUAL_UINT32(2, s_resolve_call_count);
     TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0));
     nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(2, s_resolve_call_count);
+    TEST_ASSERT_EQUAL_UINT32(1, s_post_resolve_call_count);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pid));
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_on_resolve_merge_on_reactivation(void) {
+void test_on_post_resolve_fires_on_priority_change(void) {
     reset_resolve_state();
     s_activate_call_count = 0;
     s_next_handle = 0xBEEF;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup});
-
-    nt_hash64_t rid = nt_hash64_str("merge_test");
-
-    /* First pack at priority 0 */
-    nt_hash32_t pid1 = nt_hash32_str("merge_pack1");
-    write_test_pack_file("build/test_merge1.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid1, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid1, "build/test_merge1.ntpack"));
-
-    nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step(); /* activate + resolve -> on_resolve fires (first time, user_data=42) */
-
-    TEST_ASSERT_EQUAL_UINT32(1, s_resolve_call_count);
-    TEST_ASSERT_EQUAL_UINT32(42, *(uint32_t *)s_last_resolve_user_data);
-    void *first_user_data = s_last_resolve_user_data;
-
-    /* Second pack with same resource_id at higher priority */
-    nt_hash32_t pid2 = nt_hash32_str("merge_pack2");
-    write_test_pack_file("build/test_merge2.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid2, 10));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid2, "build/test_merge2.ntpack"));
-    nt_resource_step(); /* new winner from higher-prio pack -> on_resolve fires again (merge) */
-
-    TEST_ASSERT_EQUAL_UINT32(2, s_resolve_call_count);
-    /* Merge incremented value: 42 + 1 = 43 */
-    TEST_ASSERT_EQUAL_UINT32(43, *(uint32_t *)s_last_resolve_user_data);
-    /* Same pointer reused (merge, not re-alloc) */
-    TEST_ASSERT_EQUAL_PTR(first_user_data, s_last_resolve_user_data);
-
-    (void)h;
-    (void)remove("build/test_merge1.ntpack");
-    (void)remove("build/test_merge2.ntpack");
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void check_aux_publish_falls_back_to_best_usable_winner(bool aliases) {
-    reset_resolve_state();
-    s_activate_call_count = 0;
-    s_next_handle = 0xBEEF;
-    nt_resource_register_type(
-        NT_ASSET_MESH,
-        &(nt_resource_type_desc_t){
-            .activate = fake_activate_seq, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup, .behavior_flags = NT_RESOURCE_BEHAVIOR_AUX_BACKED});
-    void (*write_pack)(const char *, uint64_t, uint8_t) = aliases ? write_test_alias_pack_file : write_test_pack_file;
-
-    nt_hash64_t rid = nt_hash64_str("aux_publish_fallback_res");
-
-    nt_hash32_t pid_b = nt_hash32_str("aux_publish_pack_b");
-    write_pack("build/test_aux_publish_b.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid_b, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid_b, "build/test_aux_publish_b.ntpack"));
-
-    nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step();
-    uint32_t handle_b = nt_resource_get(h);
-    TEST_ASSERT_TRUE(nt_resource_is_ready(h));
-    TEST_ASSERT_TRUE(handle_b != 0);
-
-    nt_hash32_t pid_a = nt_hash32_str("aux_publish_pack_a");
-    write_pack("build/test_aux_publish_a.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid_a, 10));
-    nt_resource_evict(pid_a);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid_a, "build/test_aux_publish_a.ntpack"));
-    nt_resource_step();
-    uint32_t handle_a = nt_resource_get(h);
-    TEST_ASSERT_TRUE(nt_resource_is_ready(h));
-    TEST_ASSERT_NOT_EQUAL(handle_b, handle_a);
-
-    nt_hash32_t pid_c = nt_hash32_str("aux_publish_pack_c");
-    write_pack("build/test_aux_publish_c.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid_c, 20));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid_c, "build/test_aux_publish_c.ntpack"));
-    nt_resource_step();
-    uint32_t handle_c = nt_resource_get(h);
-    TEST_ASSERT_TRUE(nt_resource_is_ready(h));
-    TEST_ASSERT_NOT_EQUAL(handle_a, handle_c);
-    TEST_ASSERT_EQUAL_UINT32(3, s_activate_call_count);
-
-    nt_resource_step(); /* evict pack A while pack C is still published */
-    TEST_ASSERT_EQUAL_UINT8(0, nt_resource_test_pack_blob_resident(1));
-
-    nt_resource_unmount(pid_c);
-    TEST_ASSERT_NOT_NULL(nt_resource_peek_user_data(h));
-    nt_resource_step(); /* target A missing -> published should fall back to resident B */
-
-    TEST_ASSERT_TRUE(nt_resource_is_ready(h));
-    TEST_ASSERT_EQUAL_UINT32(handle_b, nt_resource_get(h));
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(pid_a));
-    TEST_ASSERT_EQUAL_UINT32(4, s_resolve_call_count);
-    TEST_ASSERT_EQUAL_UINT32(45U, *(uint32_t *)s_last_resolve_user_data);
-
-    nt_resource_step(); /* re-download A and republish it */
-    if (nt_resource_pack_state(pid_a) == NT_PACK_STATE_REQUESTED) {
-        nt_resource_step();
-    }
-
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pid_a));
-    TEST_ASSERT_TRUE(nt_resource_is_ready(h));
-    TEST_ASSERT_EQUAL_UINT32(handle_a, nt_resource_get(h));
-    TEST_ASSERT_EQUAL_UINT32(5, s_resolve_call_count);
-    TEST_ASSERT_EQUAL_UINT32(46U, *(uint32_t *)s_last_resolve_user_data);
-    TEST_ASSERT_EQUAL_UINT32(3, s_activate_call_count);
-    TEST_ASSERT_EQUAL_UINT8(0, nt_resource_test_pack_blob_resident(1));
-
-    (void)remove("build/test_aux_publish_b.ntpack");
-    (void)remove("build/test_aux_publish_a.ntpack");
-    (void)remove("build/test_aux_publish_c.ntpack");
-}
-
-void test_aux_publish_falls_back_to_best_usable_winner(void) { check_aux_publish_falls_back_to_best_usable_winner(false); }
-
-void test_alias_aux_publish_falls_back_then_reloads(void) { check_aux_publish_falls_back_to_best_usable_winner(true); }
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void check_aux_publish_waits_for_reload_when_no_usable_fallback_exists(bool aliases) {
-    reset_resolve_state();
-    s_activate_call_count = 0;
-    s_next_handle = 0xBEEF;
-    nt_resource_register_type(
-        NT_ASSET_MESH,
-        &(nt_resource_type_desc_t){
-            .activate = fake_activate_seq, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup, .behavior_flags = NT_RESOURCE_BEHAVIOR_AUX_BACKED});
-    void (*write_pack)(const char *, uint64_t, uint8_t) = aliases ? write_test_alias_pack_file : write_test_pack_file;
-
-    nt_hash64_t rid = nt_hash64_str("aux_publish_reload_res");
-
-    nt_hash32_t pid_b = nt_hash32_str("aux_reload_pack_b");
-    write_pack("build/test_aux_reload_b.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid_b, 0));
-    nt_resource_evict(pid_b);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid_b, "build/test_aux_reload_b.ntpack"));
-
-    nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step();
-    uint32_t handle_b = nt_resource_get(h);
-    TEST_ASSERT_TRUE(nt_resource_is_ready(h));
-    TEST_ASSERT_TRUE(handle_b != 0);
-
-    nt_hash32_t pid_a = nt_hash32_str("aux_reload_pack_a");
-    write_pack("build/test_aux_reload_a.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid_a, 10));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid_a, "build/test_aux_reload_a.ntpack"));
-    nt_resource_step();
-    uint32_t handle_a = nt_resource_get(h);
-    TEST_ASSERT_TRUE(nt_resource_is_ready(h));
-    TEST_ASSERT_NOT_EQUAL(handle_b, handle_a);
-
-    nt_resource_step(); /* evict fallback B while A is published */
-    TEST_ASSERT_EQUAL_UINT8(0, nt_resource_test_pack_blob_resident(0));
-
-    nt_resource_unmount(pid_a);
-    nt_resource_step(); /* target B missing and no other usable winner */
-
-    TEST_ASSERT_FALSE(nt_resource_is_ready(h));
-    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(h));
-    TEST_ASSERT_EQUAL_UINT8(NT_ASSET_STATE_LOADING, nt_resource_get_state(h));
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(pid_b));
-    TEST_ASSERT_EQUAL_UINT32(1, s_cleanup_call_count);
-    TEST_ASSERT_NULL(nt_resource_peek_user_data(h));
-
-    nt_resource_step(); /* re-download B and publish it again */
-    if (nt_resource_pack_state(pid_b) == NT_PACK_STATE_REQUESTED) {
-        nt_resource_step();
-    }
-
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pid_b));
-    TEST_ASSERT_TRUE(nt_resource_is_ready(h));
-    TEST_ASSERT_EQUAL_UINT32(handle_b, nt_resource_get(h));
-    TEST_ASSERT_EQUAL_UINT32(3, s_resolve_call_count);
-    TEST_ASSERT_NOT_NULL(nt_resource_peek_user_data(h));
-    TEST_ASSERT_EQUAL_UINT32(2, s_activate_call_count);
-    TEST_ASSERT_EQUAL_UINT8(0, nt_resource_test_pack_blob_resident(0));
-    nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(3, s_resolve_call_count);
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pid_b));
-
-    (void)remove("build/test_aux_reload_b.ntpack");
-    (void)remove("build/test_aux_reload_a.ntpack");
-}
-
-void test_aux_publish_waits_for_reload_when_no_usable_fallback_exists(void) { check_aux_publish_waits_for_reload_when_no_usable_fallback_exists(false); }
-
-void test_alias_aux_waits_for_reload_without_fallback(void) { check_aux_publish_waits_for_reload_when_no_usable_fallback_exists(true); }
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_on_cleanup_fires_on_unmount(void) {
-    reset_resolve_state();
-    s_activate_call_count = 0;
-    s_deactivate_call_count = 0;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup});
-
-    nt_hash32_t pid = nt_hash32_str("cleanup_unmount_pack");
-    nt_hash64_t rid = nt_hash64_str("cleanup_unmount_res");
-
-    write_test_pack_file("build/test_cleanup_unmount.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid, "build/test_cleanup_unmount.ntpack"));
-
-    (void)nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step(); /* activate + resolve -> on_resolve sets user_data */
-
-    TEST_ASSERT_EQUAL_UINT32(1, s_resolve_call_count);
-    TEST_ASSERT_EQUAL_UINT32(0, s_cleanup_call_count);
-
-    /* Unmount pack -> deactivates asset, then step triggers resolve */
-    nt_resource_unmount(pid);
-    nt_resource_step(); /* resolve: winner goes to 0 -> on_cleanup fires */
-
-    TEST_ASSERT_EQUAL_UINT32(1, s_cleanup_call_count);
-
-    (void)remove("build/test_cleanup_unmount.ntpack");
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_on_cleanup_fires_on_shutdown(void) {
-    reset_resolve_state();
-    s_activate_call_count = 0;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup});
-
-    nt_hash32_t pid = nt_hash32_str("cleanup_shutdown_pack");
-    nt_hash64_t rid = nt_hash64_str("cleanup_shutdown_res");
-
-    write_test_pack_file("build/test_cleanup_shutdown.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid, "build/test_cleanup_shutdown.ntpack"));
-
-    (void)nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step(); /* activate + resolve -> on_resolve sets user_data */
-
-    TEST_ASSERT_EQUAL_UINT32(1, s_resolve_call_count);
-    TEST_ASSERT_EQUAL_UINT32(0, s_cleanup_call_count);
-
-    /* Shutdown should clean up remaining user_data */
-    nt_resource_shutdown();
-
-    TEST_ASSERT_EQUAL_UINT32(1, s_cleanup_call_count);
-
-    /* Re-init so tearDown's shutdown doesn't crash */
-    nt_resource_init(&s_desc);
-    nt_resource_register_type(NT_ASSET_BLOB, &(nt_resource_type_desc_t){.activate = nt_blob_activate, .deactivate = nt_blob_deactivate});
-
-    (void)remove("build/test_cleanup_shutdown.ntpack");
-}
-
-void test_peek_user_data_valid_handle(void) {
-    reset_resolve_state();
-    s_activate_call_count = 0;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup});
-
-    nt_hash32_t pid = nt_hash32_str("ud_valid_pack");
-    nt_hash64_t rid = nt_hash64_str("ud_valid_res");
-
-    write_test_pack_file("build/test_ud_valid.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid, "build/test_ud_valid.ntpack"));
-
-    nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step(); /* activate + resolve -> on_resolve sets user_data */
-
-    const void *ud = nt_resource_peek_user_data(h);
-    TEST_ASSERT_NOT_NULL(ud);
-    TEST_ASSERT_EQUAL_PTR(s_last_resolve_user_data, ud);
-
-    (void)remove("build/test_ud_valid.ntpack");
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_peek_user_data_invalid_handle(void) {
-    /* Invalid zero handle */
-    TEST_ASSERT_NULL(nt_resource_peek_user_data((nt_resource_t){0}));
-
-    /* An allocated slot exposes its provider; an unallocated index has no aux data. */
-    reset_resolve_state();
-    s_activate_call_count = 0;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup});
-
-    nt_hash32_t pid = nt_hash32_str("ud_invalid_pack");
-    nt_hash64_t rid = nt_hash64_str("ud_invalid_res");
-
-    write_test_pack_file("build/test_ud_invalid.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid, "build/test_ud_invalid.ntpack"));
-
-    nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step();
-
-    /* Handle is valid now */
-    TEST_ASSERT_NOT_NULL(nt_resource_peek_user_data(h));
-
-    TEST_ASSERT_NULL(nt_resource_peek_user_data((nt_resource_t){.id = h.id + 1U}));
-
-    (void)remove("build/test_ud_invalid.ntpack");
-}
-
-void test_no_on_resolve_without_registration(void) {
-    reset_resolve_state();
-    s_activate_call_count = 0;
-    /* Register only activator, NOT resolve callbacks */
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate, .deactivate = fake_deactivate});
-
-    nt_hash32_t pid = nt_hash32_str("no_resolve_pack");
-    nt_hash64_t rid = nt_hash64_str("no_resolve_res");
-
-    write_test_pack_file("build/test_no_resolve.ntpack", rid.value, NT_ASSET_MESH);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid, "build/test_no_resolve.ntpack"));
-
-    (void)nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step(); /* Should not crash even without resolve callbacks */
-
-    /* on_resolve was never called */
-    TEST_ASSERT_EQUAL_UINT32(0, s_resolve_call_count);
-
-    (void)remove("build/test_no_resolve.ntpack");
-}
-
-void test_user_data_null_initially(void) {
-    /* Request a resource without any pack mounted or activation */
-    nt_hash64_t rid = nt_hash64_str("ud_null_initial");
-    nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
-
-    TEST_ASSERT_NULL(nt_resource_peek_user_data(h));
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_on_resolve_fires_on_priority_change(void) {
-    reset_resolve_state();
-    s_activate_call_count = 0;
-    s_next_handle = 0xBEEF;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate, .on_post_resolve = mock_on_post_resolve});
 
     nt_hash64_t rid = nt_hash64_str("prio_change_res");
 
@@ -2463,30 +2073,28 @@ void test_on_resolve_fires_on_priority_change(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pidB, "build/test_prio_b.ntpack"));
 
     (void)nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step(); /* A wins (prio 10 > 0) → on_resolve fires */
+    nt_resource_step(); /* A wins (prio 10 > 0) → on_post_resolve fires */
 
-    TEST_ASSERT_EQUAL_UINT32(1, s_resolve_call_count);
-    uint32_t first_handle = s_last_resolve_handle;
+    TEST_ASSERT_EQUAL_UINT32(1, s_post_resolve_call_count);
+    uint32_t first_handle = s_last_post_resolve_handle;
 
     /* Lower A's priority below B → B becomes winner */
     nt_resource_set_priority(pidA, -5);
-    nt_resource_step(); /* B wins now → on_resolve fires again */
+    nt_resource_step(); /* B wins now → on_post_resolve fires again */
 
-    TEST_ASSERT_EQUAL_UINT32(2, s_resolve_call_count);
-    TEST_ASSERT_NOT_EQUAL(first_handle, s_last_resolve_handle);
-    /* Merge: 42 + 1 = 43 */
-    TEST_ASSERT_EQUAL_UINT32(43, *(uint32_t *)s_last_resolve_user_data);
+    TEST_ASSERT_EQUAL_UINT32(2, s_post_resolve_call_count);
+    TEST_ASSERT_NOT_EQUAL(first_handle, s_last_post_resolve_handle);
 
     (void)remove("build/test_prio_a.ntpack");
     (void)remove("build/test_prio_b.ntpack");
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_on_resolve_fires_on_restore_gpu(void) {
+void test_on_post_resolve_fires_on_restore_gpu(void) {
     reset_resolve_state();
     s_activate_call_count = 0;
     s_next_handle = 0xBEEF;
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup});
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = fake_activate_seq, .deactivate = fake_deactivate, .on_post_resolve = mock_on_post_resolve});
 
     nt_hash32_t pid = nt_hash32_str("inv_resolve_pack");
     nt_hash64_t rid = nt_hash64_str("inv_resolve_res");
@@ -2496,21 +2104,19 @@ void test_on_resolve_fires_on_restore_gpu(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_load_file(pid, "build/test_inv_resolve.ntpack"));
 
     (void)nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step(); /* activate (handle=0xBEEF) + resolve → on_resolve */
+    nt_resource_step(); /* activate (handle=0xBEEF) + resolve → on_post_resolve */
 
-    TEST_ASSERT_EQUAL_UINT32(1, s_resolve_call_count);
-    TEST_ASSERT_EQUAL_UINT32(0xBEEF, s_last_resolve_handle);
+    TEST_ASSERT_EQUAL_UINT32(1, s_post_resolve_call_count);
+    TEST_ASSERT_EQUAL_UINT32(0xBEEF, s_last_post_resolve_handle);
 
     /* Restore → deactivates, sets REGISTERED. Next step re-activates with new handle. */
     nt_resource_restore_gpu();
     nt_resource_step(); /* re-activate (handle=0xBEF0) + resolve */
     nt_resource_step(); /* resolve may need extra step */
 
-    /* Same winner identity (resolve_asset_idx) but different handle → on_resolve must fire */
-    TEST_ASSERT_TRUE(s_resolve_call_count >= 2);
-    TEST_ASSERT_NOT_EQUAL(0xBEEF, s_last_resolve_handle);
-    /* Merge: 42 + 1 = 43 */
-    TEST_ASSERT_EQUAL_UINT32(43, *(uint32_t *)s_last_resolve_user_data);
+    /* Same winner identity (resolve_asset_idx) but different handle → on_post_resolve must fire */
+    TEST_ASSERT_EQUAL_UINT32(2, s_post_resolve_call_count);
+    TEST_ASSERT_NOT_EQUAL(0xBEEF, s_last_post_resolve_handle);
 
     (void)remove("build/test_inv_resolve.ntpack");
 }
@@ -2631,11 +2237,39 @@ void test_failed_owner_does_not_retry_through_alias(void) {
     TEST_ASSERT_EQUAL_UINT8(NT_ASSET_STATE_FAILED, state);
 }
 
-void test_virtual_reuse_same_handle_rebuilds_aux(void) {
+void test_request_with_another_type_than_the_entry_asserts(void) {
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = test_activate});
+    nt_hash32_t pid = nt_hash32_str("type_mismatch_pack");
+    nt_hash64_t rid = nt_hash64_str("type_mismatch_res");
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
+    uint32_t blob_size = 0;
+    uint8_t *blob = build_pack_with_rid(rid.value, NT_ASSET_MESH, &blob_size);
+    TEST_ASSERT_NOT_NULL(blob);
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, blob, blob_size));
+    (void)nt_resource_request(rid, NT_ASSET_TEXTURE);
+    EXPECT_ASSERT(nt_resource_step());
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "requested with another type"));
+    free(blob);
+}
+
+void test_virtual_pack_carries_game_defined_types(void) {
+    const nt_hash32_t pid = nt_hash32_str("game_types");
+    const uint8_t types[] = {NT_ASSET_LAST + 1U, NT_RESOURCE_MAX_ASSET_TYPES - 1U};
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pid, 0));
+    for (uint32_t i = 0; i < 2U; i++) {
+        const nt_hash64_t rid = {0x6A7E0000ULL + i};
+        TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pid, rid, types[i], 7U + i));
+        const nt_resource_t h = nt_resource_request(rid, types[i]);
+        nt_resource_step();
+        TEST_ASSERT_EQUAL_UINT32(7U + i, nt_resource_get(h));
+    }
+}
+
+void test_virtual_reuse_same_handle_republishes(void) {
     reset_resolve_state();
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup, .behavior_flags = NT_RESOURCE_BEHAVIOR_AUX_BACKED});
-    nt_hash32_t pid = nt_hash32_str("aux_reuse");
-    nt_hash64_t rid = nt_hash64_str("aux_reuse_mesh");
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.on_post_resolve = mock_on_post_resolve});
+    nt_hash32_t pid = nt_hash32_str("virtual_reuse");
+    nt_hash64_t rid = nt_hash64_str("virtual_reuse_mesh");
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pid, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pid, rid, NT_ASSET_MESH, 42));
     nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
@@ -2645,7 +2279,7 @@ void test_virtual_reuse_same_handle_rebuilds_aux(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pid, rid, NT_ASSET_MESH, 42));
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(42, nt_resource_get(h));
-    TEST_ASSERT_EQUAL_UINT32(2, s_resolve_call_count);
+    TEST_ASSERT_EQUAL_UINT32(2, s_post_resolve_call_count);
     TEST_ASSERT_TRUE(nt_resource_publication_epoch() != epoch);
 }
 
@@ -2867,22 +2501,10 @@ void test_blob_reuse_stays_unpublished_until_step(void) {
 
 /* ---- Startup type registration ---- */
 
-static void test_type_registration_rejects_incomplete_description_before_registering(void) {
-    nt_resource_type_desc_t desc = {.on_resolve = mock_on_resolve};
-    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_MESH, &desc));
-    desc = (nt_resource_type_desc_t){.behavior_flags = NT_RESOURCE_BEHAVIOR_AUX_BACKED};
-    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_MESH, &desc));
-    desc.on_resolve = mock_on_resolve;
-    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_MESH, &desc));
-    desc.on_resolve = NULL;
-    desc.on_cleanup = mock_on_cleanup;
-    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_MESH, &desc));
-    desc.on_resolve = mock_on_resolve;
+static void test_type_registration_rejects_misuse_before_registering(void) {
+    nt_resource_type_desc_t desc = {.on_post_resolve = mock_on_post_resolve};
     EXPECT_ASSERT(nt_resource_register_type(NT_RESOURCE_MAX_ASSET_TYPES, &desc));
     EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_MESH, NULL));
-    desc.behavior_flags = UINT8_MAX;
-    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_MESH, &desc));
-    desc.behavior_flags = NT_RESOURCE_BEHAVIOR_AUX_BACKED;
     nt_resource_register_type(NT_ASSET_MESH, &desc);
     const nt_hash32_t pack = {991};
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pack, 0));
@@ -2890,15 +2512,14 @@ static void test_type_registration_rejects_incomplete_description_before_registe
     nt_resource_t resource = nt_resource_request((nt_hash64_t){991}, NT_ASSET_MESH);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(resource));
-    TEST_ASSERT_NOT_NULL(nt_resource_peek_user_data(resource));
 }
 
 static void test_type_registration_copies_and_preserves_complete_description(void) {
     reset_resolve_state();
-    nt_resource_type_desc_t desc = {.activate = fake_activate, .deactivate = fake_deactivate, .on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup, .on_post_resolve = mock_on_post_resolve};
+    nt_resource_type_desc_t desc = {.activate = fake_activate, .deactivate = fake_deactivate, .on_post_resolve = mock_on_post_resolve};
     const nt_resource_type_desc_t original = desc;
     nt_resource_register_type(NT_ASSET_MESH, &desc);
-    for (uint32_t field = 0; field < 6; field++) {
+    for (uint32_t field = 0; field < 3; field++) {
         desc = original;
         switch (field) {
         case 0:
@@ -2907,17 +2528,8 @@ static void test_type_registration_copies_and_preserves_complete_description(voi
         case 1:
             desc.deactivate = NULL;
             break;
-        case 2:
-            desc.on_resolve = NULL;
-            break;
-        case 3:
-            desc.on_cleanup = other_on_cleanup;
-            break;
-        case 4:
-            desc.on_post_resolve = NULL;
-            break;
         default:
-            desc.behavior_flags = NT_RESOURCE_BEHAVIOR_AUX_BACKED;
+            desc.on_post_resolve = NULL;
             break;
         }
         EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_MESH, &desc));
@@ -2929,12 +2541,8 @@ static void test_type_registration_copies_and_preserves_complete_description(voi
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pack, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pack, rid, NT_ASSET_MESH, 77));
     nt_resource_step();
-    TEST_ASSERT_NOT_NULL(nt_resource_peek_user_data(resource));
-    TEST_ASSERT_EQUAL_UINT32(1, s_resolve_call_count);
+    TEST_ASSERT_EQUAL_UINT32(77, nt_resource_get(resource));
     TEST_ASSERT_EQUAL_UINT32(1, s_post_resolve_call_count);
-    nt_resource_unmount(pack);
-    nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(1, s_cleanup_call_count);
 }
 
 static void test_virtual_provider_uses_default_description(void) {
@@ -2960,7 +2568,7 @@ static void test_blob_survives_restore_gpu(void) {
     TEST_ASSERT_NOT_NULL(blob);
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, size));
-    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_BLOB, &(nt_resource_type_desc_t){.on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup}));
+    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_BLOB, &(nt_resource_type_desc_t){.on_post_resolve = mock_on_post_resolve}));
     const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
     nt_resource_t handles[2] = {nt_resource_request((nt_hash64_t){entries[0].resource_id}, NT_ASSET_BLOB), nt_resource_request((nt_hash64_t){entries[1].resource_id}, NT_ASSET_BLOB)};
     nt_resource_step();
@@ -3091,6 +2699,87 @@ static void test_font_entry_bytes_are_pure_and_stay_evicted_on_restore_gpu(void)
     TEST_ASSERT_FALSE(nt_resource_test_pack_blob_resident(0));
 }
 
+/* Entry 0 an activated entry of first_type, entry 1 an ATLAS_PAGE input entry of the same pack. */
+static uint8_t *build_entry_and_page_pack(uint8_t first_type, uint32_t *out_size) {
+    uint8_t *blob = build_test_pack(2, out_size);
+    NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
+    entries[0].asset_type = first_type;
+    entries[1].asset_type = NT_ASSET_ATLAS_PAGE;
+    nt_test_seal_pack(blob, *out_size);
+    return blob;
+}
+
+static nt_hash64_t s_sibling_id;
+static const uint8_t *s_sibling_bytes;
+static uint32_t s_sibling_size;
+
+static uint32_t sibling_probe_activate(const uint8_t *data, uint32_t size) {
+    (void)data;
+    (void)size;
+    s_sibling_bytes = nt_resource_sibling_bytes(s_sibling_id, &s_sibling_size);
+    return 1;
+}
+
+/* Mounts a fresh copy of the pack and activates its MESH entry, which reads id as a sibling. */
+static void probe_sibling(uint32_t pack_id, const uint8_t *blob, uint32_t size, nt_hash64_t id) {
+    s_sibling_id = id;
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount((nt_hash32_t){pack_id}, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack((nt_hash32_t){pack_id}, blob, size));
+    nt_resource_step();
+}
+
+static void test_sibling_bytes_reads_another_entry_of_the_activating_pack(void) {
+    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = sibling_probe_activate, .deactivate = fake_deactivate});
+    uint32_t size = 0;
+    uint8_t *blob = build_entry_and_page_pack(NT_ASSET_MESH, &size);
+    const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
+    const nt_hash64_t page = {entries[1].resource_id};
+
+    probe_sibling(561, blob, size, page);
+    TEST_ASSERT_EQUAL_PTR(blob + entries[1].offset, s_sibling_bytes);
+    TEST_ASSERT_EQUAL_UINT32(entries[1].size, s_sibling_size);
+
+    uint32_t page_size = 0;
+    EXPECT_ASSERT((void)nt_resource_sibling_bytes(page, &page_size));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "only inside an activator"));
+    EXPECT_ASSERT(probe_sibling(562, blob, size, (nt_hash64_t){entries[0].resource_id}));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "not an input type"));
+    nt_resource_unmount((nt_hash32_t){562});
+    EXPECT_ASSERT(probe_sibling(563, blob, size, nt_hash64_str("not_in_pack")));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "missing from the pack"));
+    free(blob);
+}
+
+static void test_atlas_page_entry_is_never_activated_requested_or_registered(void) {
+    const nt_hash32_t pack = {562};
+    uint32_t size = 0;
+    uint8_t *blob = build_entry_and_page_pack(NT_ASSET_BLOB, &size);
+    const NtAssetEntry *entries = (const NtAssetEntry *)(blob + sizeof(NtPackHeader));
+    const nt_hash64_t page = {entries[1].resource_id};
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
+    /* No ATLAS_PAGE activator is registered, and parsing does not ask for one. */
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, size));
+    nt_resource_step();
+
+    nt_resource_asset_info_t info;
+    for (uint16_t i = 0; i < nt_resource_asset_count(); i++) {
+        TEST_ASSERT_TRUE(nt_resource_asset_info(i, &info));
+        const uint8_t expected = info.type == NT_ASSET_ATLAS_PAGE ? NT_ASSET_STATE_REGISTERED : NT_ASSET_STATE_READY;
+        TEST_ASSERT_EQUAL_UINT8(expected, info.state);
+    }
+    EXPECT_ASSERT((void)nt_resource_request(page, NT_ASSET_ATLAS_PAGE));
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_find(page).id);
+    const nt_hash32_t virtual_pack = {563};
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(virtual_pack, 0));
+    EXPECT_ASSERT((void)nt_resource_register(virtual_pack, page, NT_ASSET_ATLAS_PAGE, 1));
+    const nt_resource_type_desc_t desc = {.activate = fake_activate};
+    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_ATLAS_PAGE, &desc));
+    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_FONT, &desc));
+    EXPECT_ASSERT(nt_resource_register_type(0, &desc));
+    nt_resource_unmount(pack);
+    free(blob);
+}
+
 static void test_request_invalid_type_asserts_before_slot_creation(void) {
     const nt_hash64_t name = nt_hash64_str("invalid_type");
     EXPECT_ASSERT((void)nt_resource_request(name, NT_RESOURCE_MAX_ASSET_TYPES));
@@ -3177,31 +2866,6 @@ static void test_restore_gpu_clears_slot_immediately_before_step_and_skips_virtu
     TEST_ASSERT_EQUAL_UINT32(55, nt_resource_get(vh));
 
     (void)remove("build/test_imm_inv.ntpack");
-}
-
-static void test_aux_backed_unmount_cleanup_bumps_epoch_on_step(void) {
-    reset_resolve_state();
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.on_resolve = mock_on_resolve, .on_cleanup = mock_on_cleanup, .behavior_flags = NT_RESOURCE_BEHAVIOR_AUX_BACKED});
-
-    const nt_hash32_t pack = nt_hash32_str("imm_aux_pack");
-    const nt_hash64_t rid = nt_hash64_str("imm_aux_res");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pack, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pack, rid, NT_ASSET_MESH, 88));
-    const nt_resource_t h = nt_resource_request(rid, NT_ASSET_MESH);
-    nt_resource_step();
-    TEST_ASSERT_NOT_NULL(nt_resource_peek_user_data(h));
-
-    /* Unmount clears handle immediately and bumps epoch; step runs on_cleanup and bumps epoch again. */
-    const uint32_t epoch_ready = nt_resource_publication_epoch();
-    nt_resource_unmount(pack);
-    const uint32_t epoch_after_unmount = nt_resource_publication_epoch();
-    TEST_ASSERT_NOT_EQUAL_UINT32(epoch_ready, epoch_after_unmount);
-    TEST_ASSERT_NOT_NULL(nt_resource_peek_user_data(h));
-
-    nt_resource_step();
-    TEST_ASSERT_NULL(nt_resource_peek_user_data(h));
-    TEST_ASSERT_EQUAL_UINT32(1, s_cleanup_call_count);
-    TEST_ASSERT_NOT_EQUAL_UINT32(epoch_after_unmount, nt_resource_publication_epoch());
 }
 
 static void test_placeholder_unmount_and_unregister_clear_fallback_before_step(void) {
@@ -3291,11 +2955,12 @@ static void test_placeholder_disabled_before_revoke_and_unrelated_same_handle_sl
 
 int main(void) {
     UNITY_BEGIN();
+    RUN_TEST(test_sibling_bytes_reads_another_entry_of_the_activating_pack);
+    RUN_TEST(test_atlas_page_entry_is_never_activated_requested_or_registered);
     RUN_TEST(test_request_invalid_type_asserts_before_slot_creation);
     RUN_TEST(test_unmount_clears_winner_immediately_and_keeps_loser_slot);
     RUN_TEST(test_unregister_virtual_clears_slot_immediately_before_step);
     RUN_TEST(test_restore_gpu_clears_slot_immediately_before_step_and_skips_virtual);
-    RUN_TEST(test_aux_backed_unmount_cleanup_bumps_epoch_on_step);
     RUN_TEST(test_placeholder_unmount_and_unregister_clear_fallback_before_step);
     RUN_TEST(test_placeholder_file_unmount_and_restore_gpu_clear_fallback_before_step);
     RUN_TEST(test_placeholder_disabled_before_revoke_and_unrelated_same_handle_slot);
@@ -3305,12 +2970,14 @@ int main(void) {
     RUN_TEST(test_file_mount_closes_type_registration_until_reinit);
     RUN_TEST(test_virtual_mount_closes_type_registration_until_reinit);
     RUN_TEST(test_file_owner_requires_activator);
-    RUN_TEST(test_type_registration_rejects_incomplete_description_before_registering);
+    RUN_TEST(test_type_registration_rejects_misuse_before_registering);
     RUN_TEST(test_type_registration_copies_and_preserves_complete_description);
     RUN_TEST(test_virtual_provider_uses_default_description);
     RUN_TEST(test_blob_survives_restore_gpu);
     RUN_TEST(test_failed_owner_does_not_retry_through_alias);
-    RUN_TEST(test_virtual_reuse_same_handle_rebuilds_aux);
+    RUN_TEST(test_request_with_another_type_than_the_entry_asserts);
+    RUN_TEST(test_virtual_pack_carries_game_defined_types);
+    RUN_TEST(test_virtual_reuse_same_handle_republishes);
     RUN_TEST(test_alias_only_activates_owner_after_reversed_slot_reuse);
     RUN_TEST(test_parse_manifest_violations_assert);
     RUN_TEST(test_virtual_zero_ids_and_file_unregister_assert_before_mutation);
@@ -3440,22 +3107,11 @@ int main(void) {
     RUN_TEST(test_blob_asset_ready_after_activation);
     RUN_TEST(test_get_blob_returns_data);
 
-    /* Resolve callbacks and user_data tests */
-    RUN_TEST(test_on_resolve_fires_on_winner_change);
+    /* Post-resolve callback tests */
+    RUN_TEST(test_on_post_resolve_fires_on_winner_change);
     RUN_TEST(test_on_post_resolve_can_request_dependency_and_resolve_same_step);
-    RUN_TEST(test_on_resolve_merge_on_reactivation);
-    RUN_TEST(test_aux_publish_falls_back_to_best_usable_winner);
-    RUN_TEST(test_aux_publish_waits_for_reload_when_no_usable_fallback_exists);
-    RUN_TEST(test_alias_aux_publish_falls_back_then_reloads);
-    RUN_TEST(test_alias_aux_waits_for_reload_without_fallback);
-    RUN_TEST(test_on_cleanup_fires_on_unmount);
-    RUN_TEST(test_on_cleanup_fires_on_shutdown);
-    RUN_TEST(test_peek_user_data_valid_handle);
-    RUN_TEST(test_peek_user_data_invalid_handle);
-    RUN_TEST(test_no_on_resolve_without_registration);
-    RUN_TEST(test_user_data_null_initially);
-    RUN_TEST(test_on_resolve_fires_on_priority_change);
-    RUN_TEST(test_on_resolve_fires_on_restore_gpu);
+    RUN_TEST(test_on_post_resolve_fires_on_priority_change);
+    RUN_TEST(test_on_post_resolve_fires_on_restore_gpu);
 
     /* Enumeration accessors */
     RUN_TEST(test_pack_count_zero_when_empty);

@@ -117,7 +117,7 @@ static void test_unbound_atlas_resets_only_walk_timing(void) {
     build_rect(s_fx.ctx);
     nt_ui_walk(s_fx.ctx);
     assert_timings(s_fx.ctx, 125, 125);
-    s_fx.ctx->atlas = (nt_resource_t){0};
+    s_fx.ctx->white_ref.atlas = (nt_resource_t){0};
     s_clock_reads = 0U;
     ui_walker_fixture_next_frame(&s_fx);
     nt_gfx_fake_draw_trace_reset(true);
@@ -159,7 +159,7 @@ static void test_context_timing_is_independent(void) {
     const nt_ui_create_desc_t desc = nt_ui_create_desc_defaults();
     s_other_ctx = nt_ui_create_context(s_other_arena, sizeof s_other_arena, &desc);
     TEST_ASSERT_NOT_NULL(s_other_ctx);
-    nt_ui_set_atlas_white_region(s_other_ctx, s_fx.atlas.handle, s_fx.atlas.white_region_idx);
+    nt_ui_set_atlas_white_region(s_other_ctx, s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     nt_ui_set_sprite_material(s_other_ctx, s_fx.sprite_material);
     nt_ui_set_text_material(s_other_ctx, s_fx.text_material);
     assert_timings(s_other_ctx, 0, 0);

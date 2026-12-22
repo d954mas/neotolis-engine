@@ -160,29 +160,14 @@ uploads. A module with no GPU data works headless with no registry.
 
 ### Atlas
 
-`nt_atlas_t` is immutable. Regions, the hash table, geometry and scale share one allocation; it owns
-up to `NT_ATLAS_MAX_PAGES` page textures. The pool capacity comes from the game, and the object's
-pool handle is a real runtime handle.
+Shipped in #505: the atlas object, its ATLAS_PAGE entries, activation, replacement and context loss
+are specified in [the atlas format](resource.md#nt_asset_atlas-binary-format). Remaining here:
 
-- **Format:** page payloads stay separate pack entries, in the same pack, with the new type
-  ATLAS_PAGE. It uses the texture payload format and the common header check. It has no activator and
-  no resource slot, and cannot be installed as a texture. Pages stay visible in the catalog. The
-  builder's texture encode, cache and dedupe stay, and it generates no per-page asset IDs.
-- **Activation:** the activator reads its page entries from its own pack and creates everything in
-  one call, destroying what it made if a later page fails. The cost is measured on the HD `bunnymark`
-  atlas on a phone; resumable activation is added only if the hitch is visible.
-- **Replacement:** a new object through the ordinary install. Geometry and pages switch together,
-  so new UVs can never meet old pages. There is no merge, no tombstone and no name directory.
-- **Readiness:** READY means geometry and pages are usable. An atlas without its pages does not exist.
-- **Sampling a page:** a game passes `nt_atlas_page_texture(atlas, page)` as a draw texture at draw
-  time. Material bindings store only resources, and a page has none.
-- **Context loss:** the whole object is retired and rebuilt from the pack, so no partial state exists.
+- `on_post_resolve` leaves the resource core with #504; `examples/skeletal_showcase` compares
+  handles instead.
 - **Direct constructor:** deferred until a caller needs one.
-
-`nt_atlas` links gfx; a headless composition uses its stub. The atlas uses no `on_resolve`,
-`on_cleanup` or `on_post_resolve`. It is the only engine user of the first two and of `AUX_BACKED`, so
-that path leaves the resource core with it. `on_post_resolve` leaves too; `examples/skeletal_showcase`
-compares handles instead.
+- **Activation cost:** measured on the HD `bunnymark` atlas on a phone; resumable activation is
+  added only if the hitch is visible.
 
 ## 5. Consumers
 
@@ -197,22 +182,9 @@ unready texture slot, so `get != 0` never substitutes for the readiness check.
 
 ### 5.2 Region references
 
-A persistent region reference is `(atlas resource, region name)` plus a cached index and the atlas
-handle it was resolved against. The pool handle changes with every new object, so it serves as the
-revision and no separate counter exists.
-
-`nt_resource_get(atlas) == 0` means unresolved: read nothing and draw nothing. When the handle differs
-from the cached one, resolve the name again before reading any old pointer, then refresh geometry,
-UVs, sizes, scale, authored origin and page texture. A missing name becomes unresolved and may recover
-later. Explicit game overrides keep their setter contracts.
-
-An index passed to a one-call API belongs to the current object only, and such an API requires a READY
-atlas. Persistent engine state therefore holds references, not indices, including the UI white region
-and rich text. While an atlas is rebuilt after loss, its images draw nothing and layout that measures
-them collapses until it returns; this is accepted.
-
-This costs one call and one comparison per widget lookup and grows `nt_atlas_region_ref_t` from 16 to
-24 bytes; report both measured numbers per the hot-path rule.
+Shipped in #505: [region references](resource.md#nt_asset_atlas-binary-format) resolve by name
+against the current atlas object, and persistent engine state holds references, not indices
+([UI atlas region identity](../ui/nt-ui.md#atlas-region-identity)).
 
 ### 5.3 Frame order
 

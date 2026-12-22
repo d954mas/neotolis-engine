@@ -5,9 +5,6 @@
 
 #include "hash/nt_hash.h"
 
-/* --- TEXTURE --- */
-#define ASSET_TEXTURE_BUNNIES_TEX0 ((nt_hash64_t){0x36DF2D9321D4B121ULL}) /* bunnies/tex0 */
-
 /* --- ATLAS --- */
 #define ASSET_ATLAS_BUNNIES ((nt_hash64_t){0x31B54C49EECB76B4ULL}) /* bunnies */
 

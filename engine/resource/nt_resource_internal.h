@@ -9,19 +9,17 @@
 
 /* ---- Asset state machine ----
  * Numeric order matters: resolve uses (state > scan_state) to pick the
- * best state across multiple assets for one slot.  READY > LOADING >
- * FAILED > REGISTERED — so a LOADING asset beats FAILED, etc.
- * Do not reorder without updating the comparison in resource_resolve_pass(). */
+ * best state across multiple assets for one slot.  READY >
+ * FAILED > REGISTERED. Do not reorder or renumber without updating the comparison
+ * in resource_resolve_pass() and the tokens in nt_devapi_obs.c. */
 
 typedef enum {
     NT_ASSET_STATE_REGISTERED = 0, /* meta exists, data not loaded */
     NT_ASSET_STATE_FAILED,         /* error, permanent, no retry */
-    NT_ASSET_STATE_LOADING,        /* being activated (GPU upload etc.) */
     NT_ASSET_STATE_READY,          /* runtime handle valid, usable */
 } nt_asset_state_t;
 
-_Static_assert(NT_ASSET_STATE_READY > NT_ASSET_STATE_LOADING && NT_ASSET_STATE_LOADING > NT_ASSET_STATE_FAILED && NT_ASSET_STATE_FAILED > NT_ASSET_STATE_REGISTERED,
-               "nt_asset_state_t ordering is load-bearing — resolve uses numeric comparison");
+_Static_assert(NT_ASSET_STATE_READY > NT_ASSET_STATE_FAILED && NT_ASSET_STATE_FAILED > NT_ASSET_STATE_REGISTERED, "nt_asset_state_t ordering is load-bearing — resolve uses numeric comparison");
 
 /* ---- Pack type ---- */
 
@@ -40,7 +38,7 @@ typedef enum {
 
 /* ---- Activator callbacks ---- */
 
-#define NT_RESOURCE_MAX_ASSET_TYPES 12
+#define NT_RESOURCE_MAX_ASSET_TYPES 16
 
 /* The registry indexes by asset type, so a new type must not outgrow it. */
 _Static_assert(NT_ASSET_LAST < NT_RESOURCE_MAX_ASSET_TYPES, "NT_RESOURCE_MAX_ASSET_TYPES must exceed the highest asset type");
@@ -95,29 +93,24 @@ typedef struct {
 
 /* Persistent per-slot state — survives across frames.
  * One entry per unique resource_id requested by the game.
- * Tracks the currently published winner and auxiliary data. */
+ * Tracks the currently published winner. */
 typedef struct {
-    uint64_t resource_id;         /* nt_hash64 value */
-    uint32_t runtime_handle;      /* published winner's runtime handle (what game sees) */
-    uint16_t resolve_asset_idx;   /* index into assets[] of published winner */
-    uint16_t user_data_asset_idx; /* asset idx last used to build user_data (aux sync check) */
-    uint8_t asset_type;           /* nt_asset_type_t */
-    uint8_t state;                /* nt_asset_state_t visible to game code */
-    void *user_data;              /* per-slot auxiliary data (on_resolve/on_cleanup) */
+    uint64_t resource_id;       /* nt_hash64 value */
+    uint32_t runtime_handle;    /* published winner's runtime handle (what game sees) */
+    uint16_t resolve_asset_idx; /* index into assets[] of published winner */
+    uint8_t asset_type;         /* nt_asset_type_t */
+    uint8_t state;              /* nt_asset_state_t visible to game code */
 } NtResourceSlot;
 
 /* Per-slot scratch reset for each resolve pass, separate from the published state. */
 typedef struct {
-    uint32_t candidate_runtime_handle; /* best READY asset handle that is publishable now */
-    int16_t target_prio;               /* priority of target winner */
-    int16_t candidate_prio;            /* priority of publishable candidate */
-    uint32_t target_seq;               /* mount_seq of target winner */
-    uint32_t candidate_seq;            /* mount_seq of publishable candidate */
-    uint16_t target_asset_idx;         /* assets[] index of target winner */
-    uint16_t candidate_asset_idx;      /* assets[] index of publishable candidate */
+    uint32_t candidate_runtime_handle; /* winner's runtime handle */
+    uint32_t candidate_seq;            /* winner's pack mount_seq */
+    int16_t candidate_prio;            /* winner's pack priority */
+    uint16_t candidate_asset_idx;      /* assets[] index of the winner */
     uint8_t scan_state;                /* best nt_asset_state_t seen among all matching assets */
     uint8_t post_resolve_pending;      /* on_post_resolve should fire after the pass */
-    uint8_t _pad;
+    uint8_t _pad[2];
 } NtResolveTemp;
 
 #endif /* NT_RESOURCE_INTERNAL_H */

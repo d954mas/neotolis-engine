@@ -87,7 +87,7 @@ static void two_tabbars_with_content_frame(const ui_walker_fixture_t *fx, const 
     static const nt_ui_label_style_t lbl = {.font_id = 0U, .font_size = 14.0F, .color = NT_RGBA8(255, 255, 255, 255)};
     static const nt_ui_image_style_t img = {.color_packed = 0xFFFFFFFFU, .slice9_scale = 1.0F};
     /* One shared icon ref reused on every demo tab -- the showcase repeats the bunny icon across tabs. */
-    nt_atlas_region_ref_t icon = nt_atlas_ref_idx(fx->atlas.handle, 0, fx->atlas.white_region_idx);
+    nt_atlas_region_ref_t icon = nt_atlas_ref(fx->atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
 
     nt_ui_tabbar_style_t nav_st = nt_ui_tabbar_style_defaults();
     nt_ui_tabbar_style_t demo_st = nt_ui_tabbar_style_defaults();
@@ -103,7 +103,7 @@ static void two_tabbars_with_content_frame(const ui_walker_fixture_t *fx, const 
             nt_ui_tabbar_begin(fx->ctx, NT_UI_DATA_LAYER(1), 2U, TAB_BASE + 0x100U, &demo_st);
             for (int i = 0; i < 4; ++i) {
                 (void)nt_ui_tab_begin(fx->ctx, i, i == demo_active);
-                CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(24), CLAY_SIZING_FIXED(24)}}}) { nt_ui_image(fx->ctx, NT_UI_DATA_LAYER(1), &icon, &img, NULL); }
+                CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(24), CLAY_SIZING_FIXED(24)}}}) { nt_ui_image(fx->ctx, NT_UI_DATA_LAYER(1), icon, &img, NULL); }
                 nt_ui_label(fx->ctx, NT_UI_DATA_LAYER(2), s_tabs[i], &lbl);
                 nt_ui_tab_end(fx->ctx);
             }

@@ -5,9 +5,6 @@
 
 #include "hash/nt_hash.h"
 
-/* --- TEXTURE --- */
-#define ASSET_TEXTURE_RTT_SHOWCASE_UI_ATLAS_TEX0 ((nt_hash64_t){0xE896AEE6E5EE13F6ULL}) /* rtt_showcase_ui_atlas/tex0 */
-
 /* --- SHADER --- */
 #define ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG ((nt_hash64_t){0xC1C3907ABE639DDCULL}) /* assets/shaders/slug_text.frag */
 #define ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT ((nt_hash64_t){0x8ECB088C8983CC2FULL}) /* assets/shaders/slug_text.vert */

@@ -67,8 +67,8 @@ static void test_defaults_ride_every_base_emit_in_one_batch(void) {
     ui_walker_fixture_next_frame(&s_fx);
     nt_ui_set_sprite_material(s_fx.ctx, mat);
 
-    nt_atlas_region_ref_t plain_ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
-    nt_atlas_region_ref_t slice_ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.packed_region_idx);
+    nt_atlas_region_ref_t plain_ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    nt_atlas_region_ref_t slice_ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_PACKED_HASH);
     const nt_ui_image_style_t plain = nt_ui_image_style_defaults();
     nt_ui_image_style_t sliced = nt_ui_image_style_defaults();
     sliced.flags |= NT_UI_IMAGE_SLICE9_OVERRIDE;
@@ -83,11 +83,10 @@ static void test_defaults_ride_every_base_emit_in_one_batch(void) {
     CLAY({.id = CLAY_ID("root")}) {
         CLAY({.id = CLAY_ID("rect"), .layout = box.layout, .backgroundColor = {255, 0, 0, 255}}) {}
         CLAY({.id = CLAY_ID("border"), .layout = box.layout, .border = {.color = {0, 255, 0, 255}, .width = {.left = 2, .right = 2, .top = 2, .bottom = 2}}}) {}
-        nt_ui_image(s_fx.ctx, NULL, &plain_ref, &plain, &box);
-        nt_ui_image(s_fx.ctx, NULL, &slice_ref, &sliced, &box);
+        nt_ui_image(s_fx.ctx, NULL, plain_ref, &plain, &box);
+        nt_ui_image(s_fx.ctx, NULL, slice_ref, &sliced, &box);
         const nt_ui_image_custom_t img = {
-            .atlas = s_fx.atlas.handle,
-            .region_index = s_fx.atlas.white_region_idx,
+            .sprite = {minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx},
             .material = mat,
             .custom_attrs = k_widget_block,
             .custom_bytes = (uint8_t)sizeof k_widget_block,
@@ -144,8 +143,8 @@ static nt_material_t make_radial_layout_material(void) {
 
 /* Base emits of 6 (polygon), 16 (slice9) and fan-sized (rounded rect) vertices, then optionally a radial. */
 static void declare_mixed_frame(nt_material_t mat, bool with_radial) {
-    nt_atlas_region_ref_t poly_ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.polygon_region_idx);
-    nt_atlas_region_ref_t slice_ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.packed_region_idx);
+    nt_atlas_region_ref_t poly_ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_POLYGON_HASH);
+    nt_atlas_region_ref_t slice_ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_PACKED_HASH);
     const nt_ui_image_style_t plain = nt_ui_image_style_defaults();
     nt_ui_image_style_t sliced = nt_ui_image_style_defaults();
     sliced.flags |= NT_UI_IMAGE_SLICE9_OVERRIDE;
@@ -161,8 +160,8 @@ static void declare_mixed_frame(nt_material_t mat, bool with_radial) {
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         CLAY({.id = CLAY_ID("rounded"), .layout = box.layout, .backgroundColor = {255, 0, 0, 255}, .cornerRadius = CLAY_CORNER_RADIUS(6)}) {}
-        nt_ui_image(s_fx.ctx, NULL, &slice_ref, &sliced, &box);
-        nt_ui_image(s_fx.ctx, NULL, &poly_ref, &plain, &box);
+        nt_ui_image(s_fx.ctx, NULL, slice_ref, &sliced, &box);
+        nt_ui_image(s_fx.ctx, NULL, poly_ref, &plain, &box);
         if (with_radial) {
             nt_ui_radial(s_fx.ctx, NULL, 0.25F, 1.75F, &radial, &box);
         }

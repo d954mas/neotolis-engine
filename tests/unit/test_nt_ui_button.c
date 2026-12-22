@@ -54,7 +54,7 @@ static const nt_ui_image_style_t s_img_style = {
 void setUp(void) {
     nt_test_assert_install();
     ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
-    s_btn_style.idle.bg.atlas = s_fx.atlas.handle;
+    s_btn_style.idle.bg = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
 }
 
 void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }
@@ -137,7 +137,7 @@ static void test_button_icon_only_children(void) {
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("btn"), &s_btn_style, NULL, true);
-        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_image(s_fx.ctx, NULL, (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
         (void)nt_ui_button_end(s_fx.ctx);
     }
     nt_ui_end(s_fx.ctx);
@@ -153,7 +153,7 @@ static void test_button_icon_and_text_children(void) {
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("btn"), &s_btn_style, NULL, true);
-        nt_ui_image(s_fx.ctx, NULL, &(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .region = s_fx.atlas.white_region_idx}, &s_img_style, NULL);
+        nt_ui_image(s_fx.ctx, NULL, (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, &s_img_style, NULL);
         nt_ui_label(s_fx.ctx, NULL, "Save", &s_label_style);
         (void)nt_ui_button_end(s_fx.ctx);
     }

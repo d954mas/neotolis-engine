@@ -27,7 +27,7 @@ static void nt_builder_free_entry_data(NtBuildEntry *entry) {
     if (!entry->data) {
         return;
     }
-    if (entry->kind == NT_BUILD_ASSET_TEXTURE) {
+    if (nt_builder_kind_has_texture_payload(entry->kind)) {
         NtBuildTextureData *td = (NtBuildTextureData *)entry->data;
         free(td->source_data);
         free(td->source_path);
@@ -37,7 +37,7 @@ static void nt_builder_free_entry_data(NtBuildEntry *entry) {
         free(fd->charset);
     }
     /* ATLAS entries use decoded_data for the serialized blob, no type-specific data struct */
-    /* TEXTURE -> NtBuildTextureData*, SHADER -> NtBuildShaderData*, FONT -> NtBuildFontData*, others -> NULL */
+    /* TEXTURE, ATLAS_PAGE -> NtBuildTextureData*, SHADER -> NtBuildShaderData*, FONT -> NtBuildFontData*, others -> NULL */
     free(entry->data);
     entry->data = NULL;
 }
@@ -311,6 +311,7 @@ static void increment_kind_counter(NtBuilderContext *ctx, nt_build_asset_kind_t 
         ctx->mesh_count++;
         break;
     case NT_BUILD_ASSET_TEXTURE:
+    case NT_BUILD_ASSET_ATLAS_PAGE:
         ctx->texture_count++;
         break;
     case NT_BUILD_ASSET_SHADER:
@@ -347,6 +348,9 @@ static void derive_asset_type(nt_build_asset_kind_t kind, nt_asset_type_t *out_t
         break;
     case NT_BUILD_ASSET_TEXTURE:
         *out_type = NT_ASSET_TEXTURE;
+        break;
+    case NT_BUILD_ASSET_ATLAS_PAGE:
+        *out_type = NT_ASSET_ATLAS_PAGE;
         break;
     case NT_BUILD_ASSET_SHADER:
         *out_type = NT_ASSET_SHADER_CODE;
@@ -394,7 +398,8 @@ static void encode_one_asset(const NtBuildEntry *pe, NtEncodeResult *result, uin
         result->size = pe->decoded_size;
         return;
     }
-    case NT_BUILD_ASSET_TEXTURE: {
+    case NT_BUILD_ASSET_TEXTURE:
+    case NT_BUILD_ASSET_ATLAS_PAGE: {
         NtBuildTextureData *td = (NtBuildTextureData *)pe->data;
         void *pixels = pe->decoded_data;
         bool pixels_owned = false;
@@ -573,7 +578,7 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
                 continue;
             }
             /* Another source shape or level-0 size is another image, not the same data. */
-            if (pe->kind == NT_BUILD_ASSET_TEXTURE) {
+            if (nt_builder_kind_has_texture_payload(pe->kind)) {
                 const NtBuildTextureData *ta = (const NtBuildTextureData *)pe->data;
                 const NtBuildTextureData *tb = (const NtBuildTextureData *)candidate->data;
                 uint32_t a_extent[2] = {0};
@@ -599,7 +604,7 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
                 if (memcmp(pe->decoded_data, candidate->decoded_data, pe->decoded_size) != 0) {
                     continue;
                 }
-            } else if (pe->kind == NT_BUILD_ASSET_TEXTURE) {
+            } else if (nt_builder_kind_has_texture_payload(pe->kind)) {
                 /* Re-decode textures for verification when decoded_data was freed */
                 void *a_data = pe->decoded_data;
                 void *b_data = candidate->decoded_data;
@@ -646,7 +651,7 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
         if (pe->dedup_original >= 0) {
             continue;
         }
-        if (pe->kind == NT_BUILD_ASSET_TEXTURE) {
+        if (nt_builder_kind_has_texture_payload(pe->kind)) {
             NtBuildTextureData *td = (NtBuildTextureData *)pe->data;
             if (td->opts.compress.codec != NT_BASISU_CODEC_NONE) {
                 needs_basis = true;
@@ -803,7 +808,7 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
         uint32_t heavy_count = 0;
         for (uint32_t wi = 0; wi < work_count; wi++) {
             NtBuildEntry *pe = &ctx->pending[work_indices[wi]];
-            if (pe->kind == NT_BUILD_ASSET_TEXTURE) {
+            if (nt_builder_kind_has_texture_payload(pe->kind)) {
                 NtBuildTextureData *td = (NtBuildTextureData *)pe->data;
                 uint32_t tw = 0;
                 uint32_t th = 0;
@@ -915,37 +920,7 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
         NT_BUILD_ASSERT(found && "early dedup: original entry not found in registry");
 
         /* Per-type counters for deduped entries */
-        switch (pe->kind) {
-        case NT_BUILD_ASSET_MESH:
-            ctx->mesh_count++;
-            break;
-        case NT_BUILD_ASSET_TEXTURE:
-            ctx->texture_count++;
-            break;
-        case NT_BUILD_ASSET_SHADER:
-            ctx->shader_count++;
-            break;
-        case NT_BUILD_ASSET_BLOB:
-            ctx->blob_count++;
-            break;
-        case NT_BUILD_ASSET_FONT:
-            ctx->font_count++;
-            break;
-        case NT_BUILD_ASSET_ATLAS:
-            ctx->atlas_count++;
-            break;
-        case NT_BUILD_ASSET_ATLAS_REGION:
-            break; /* codegen-only, no counter */
-        case NT_BUILD_ASSET_SKELETON:
-            ctx->skeleton_count++;
-            break;
-        case NT_BUILD_ASSET_SKIN_BINDING:
-            ctx->skin_binding_count++;
-            break;
-        case NT_BUILD_ASSET_CLIP:
-            ctx->clip_count++;
-            break;
-        }
+        increment_kind_counter(ctx, pe->kind);
     }
 
     NT_BUILD_ASSERT(ctx->entry_count == ctx->pending_count && "entry/pending count mismatch after encode+dedup registration");
@@ -1065,7 +1040,7 @@ nt_build_result_t nt_builder_finish_pack(NtBuilderContext *ctx) {
         NT_LOG_INFO("  %-4s %-40s %-10s %-24s %-8s", "#", "Name", "Type", "Size", "Time");
         NT_LOG_INFO("  %-4s %-40s %-10s %-24s %-8s", "--", "----", "----", "----", "----");
     }
-    static const char *kind_names[] = {"MESH", "TEX", "SHADER", "BLOB", "FONT", "ATLAS", "REGION", "SKEL", "SKIN", "CLIP"};
+    static const char *kind_names[] = {"MESH", "TEX", "SHADER", "BLOB", "FONT", "ATLAS", "REGION", "SKEL", "SKIN", "CLIP", "PAGE"};
     for (uint32_t i = 0; i < ctx->pending_count; i++) {
         const NtBuildEntry *pe = &ctx->pending[i];
         const char *display = pe->rename_key ? pe->rename_key : pe->path;
@@ -1473,12 +1448,14 @@ nt_build_result_t nt_builder_add_asset_root(NtBuilderContext *ctx, const char *p
 
 /* --- Rename: change resource_id key, keep source file --- */
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void nt_builder_rename(NtBuilderContext *ctx, const char *old_path, const char *new_path) {
     NT_BUILD_ASSERT(ctx && old_path && new_path && "invalid rename args");
 
     uint64_t old_id = nt_builder_path_id(old_path);
     int32_t idx = nt_builder_find_entry(ctx, old_id);
     NT_BUILD_ASSERT(idx >= 0 && "rename: old_path not found in pending assets");
+    NT_BUILD_ASSERT(ctx->pending[idx].kind != NT_BUILD_ASSET_ATLAS_PAGE && "rename: an atlas page keeps the id its atlas stores");
 
     uint64_t new_id = nt_builder_path_id(new_path);
 

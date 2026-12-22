@@ -106,10 +106,10 @@ static const CodegenEntry s_skeletal_entries[] = {
 
 #define CODEGEN_TMP_PATH "codegen_skeletal_defines.tmp"
 
-static char *write_skeletal_defines(void) {
+static char *write_defines(const CodegenEntry *entries, uint32_t count) {
     FILE *f = fopen(CODEGEN_TMP_PATH, "wb");
     TEST_ASSERT_NOT_NULL(f);
-    write_sorted_defines(f, s_skeletal_entries, (uint32_t)(sizeof(s_skeletal_entries) / sizeof(s_skeletal_entries[0])));
+    write_sorted_defines(f, entries, count);
     (void)fclose(f);
 
     f = fopen(CODEGEN_TMP_PATH, "rb");
@@ -130,7 +130,7 @@ static char *write_skeletal_defines(void) {
  * group, emitted after the older kinds and in enum order. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_skeletal_kinds_emit_prefixed_identifiers_in_group_order(void) {
-    char *text = write_skeletal_defines();
+    char *text = write_defines(s_skeletal_entries, (uint32_t)(sizeof(s_skeletal_entries) / sizeof(s_skeletal_entries[0])));
 
     const char *skeleton = strstr(text, "#define ASSET_SKELETON_RIGS_HERO_NSKL ");
     const char *binding = strstr(text, "#define ASSET_SKIN_BINDING_RIGS_HERO_NSKN ");
@@ -150,11 +150,24 @@ static void test_skeletal_kinds_emit_prefixed_identifiers_in_group_order(void) {
     free(text);
 }
 
+/* Atlas pages are reached through their atlas, never by name: they get no define. */
+static void test_atlas_pages_get_no_define(void) {
+    static const CodegenEntry entries[] = {
+        {.path = "ui/atlas/tex0", .resource_id = 0x40, .kind = NT_BUILD_ASSET_ATLAS_PAGE},
+        {.path = "ui/logo.png", .resource_id = 0x41, .kind = NT_BUILD_ASSET_TEXTURE},
+    };
+    char *text = write_defines(entries, 2);
+    TEST_ASSERT_NOT_NULL(strstr(text, "#define ASSET_TEXTURE_UI_LOGO_PNG "));
+    TEST_ASSERT_NULL(strstr(text, "TEX0"));
+    free(text);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_collision_check_asserts_on_allocation_failure);
     RUN_TEST(test_collision_check_rejects_matching_identifiers);
     RUN_TEST(test_collision_check_accepts_distinct_identifiers);
     RUN_TEST(test_skeletal_kinds_emit_prefixed_identifiers_in_group_order);
+    RUN_TEST(test_atlas_pages_get_no_define);
     return UNITY_END();
 }

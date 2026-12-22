@@ -29,7 +29,11 @@ typedef enum {
     NT_BUILD_ASSET_SKELETON = 7,
     NT_BUILD_ASSET_SKIN_BINDING = 8,
     NT_BUILD_ASSET_CLIP = 9,
+    NT_BUILD_ASSET_ATLAS_PAGE = 10, /* a texture the atlas activator builds: NtBuildTextureData, no codegen define */
 } nt_build_asset_kind_t;
+
+/* Kinds encoded as a texture payload from NtBuildTextureData. */
+static inline bool nt_builder_kind_has_texture_payload(nt_build_asset_kind_t kind) { return kind == NT_BUILD_ASSET_TEXTURE || kind == NT_BUILD_ASSET_ATLAS_PAGE; }
 
 /* Type-specific data for shader entries */
 typedef struct {

@@ -27,12 +27,14 @@ uint64_t nt_builder_compute_opts_hash(const NtBuildEntry *pe) {
     memcpy(buf + pos, &version, sizeof(version));
     pos += (uint32_t)sizeof(version);
 
-    uint32_t kind = (uint32_t)pe->kind;
+    /* A page encodes exactly like a texture, so it shares cached texture encodes. */
+    uint32_t kind = (uint32_t)(pe->kind == NT_BUILD_ASSET_ATLAS_PAGE ? NT_BUILD_ASSET_TEXTURE : pe->kind);
     memcpy(buf + pos, &kind, sizeof(kind));
     pos += (uint32_t)sizeof(kind);
 
     switch (pe->kind) {
-    case NT_BUILD_ASSET_TEXTURE: {
+    case NT_BUILD_ASSET_TEXTURE:
+    case NT_BUILD_ASSET_ATLAS_PAGE: {
         const NtBuildTextureData *td = (const NtBuildTextureData *)pe->data;
         /* Equal pixel bytes can still differ in shape; the level-0 size is the
            target extent, so a max_size above the source changes nothing. */

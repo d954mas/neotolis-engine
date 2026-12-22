@@ -29,10 +29,11 @@ typedef enum {
     NT_ASSET_SKELETON = 7,     /* skeleton rig: parents, subtree ends, joint ids, rest pose (NSKL) */
     NT_ASSET_SKIN_BINDING = 8, /* skin binding: palette remap + inverse bind matrices (NSKN) */
     NT_ASSET_CLIP = 9,         /* animation clip: base pose + sampled rows on one grid (NANM) */
+    NT_ASSET_ATLAS_PAGE = 10,  /* one page of an atlas in the same pack: texture payload, read by the atlas only */
 } nt_asset_type_t;
 
 /* Highest defined asset type; the pack parser asserts on anything above it. */
-#define NT_ASSET_LAST NT_ASSET_CLIP
+#define NT_ASSET_LAST NT_ASSET_ATLAS_PAGE
 
 /* PackHeader: 12 bytes. The manifest follows at byte 12, so entries are read through the packed type.
  * Payloads follow the manifest with no padding. */

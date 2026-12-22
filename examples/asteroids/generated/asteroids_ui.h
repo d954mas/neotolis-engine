@@ -5,9 +5,6 @@
 
 #include "hash/nt_hash.h"
 
-/* --- TEXTURE --- */
-#define ASSET_TEXTURE_ASTEROIDS_UI_ATLAS_TEX0 ((nt_hash64_t){0xF6A250611E8A5176ULL}) /* asteroids_ui_atlas/tex0 */
-
 /* --- SHADER --- */
 #define ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG ((nt_hash64_t){0x96ED6312E7B10087ULL}) /* assets/shaders/sprite.frag */
 #define ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT ((nt_hash64_t){0x75A9EEA4D1472026ULL}) /* assets/shaders/sprite.vert */

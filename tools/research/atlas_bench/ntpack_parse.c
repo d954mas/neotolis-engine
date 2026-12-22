@@ -232,7 +232,7 @@ int nt_bench_parse_atlas_blob(const uint8_t *blob, size_t blob_size, nt_bench_at
 }
 
 /* Locate the single NT_ASSET_ATLAS entry, feed its blob to the blob parser,
- * then recover each page's pixel dims from the paired NT_ASSET_TEXTURE asset
+ * then recover each page's pixel dims from the paired NT_ASSET_ATLAS_PAGE asset
  * (matched by resource_id — the atlas page_ids[] key it). Densities are then
  * poly_px / page_px (texture) and poly_px / used-bbox_px (frontier), summed
  * over pages so they line up with the packer's own BENCH fill numbers.
@@ -325,7 +325,7 @@ int nt_bench_parse_ntpack(const char *pack_path, nt_bench_atlas_metrics_t *out) 
         bool found_page = false;
         memcpy(&page_id, page_ids_bytes + ((uint64_t)p * sizeof(uint64_t)), sizeof(uint64_t));
         for (uint16_t i = 0; i < hdr->asset_count; i++) {
-            if (entries[i].asset_type != NT_ASSET_TEXTURE || entries[i].resource_id != page_id) {
+            if (entries[i].asset_type != NT_ASSET_ATLAS_PAGE || entries[i].resource_id != page_id) {
                 continue;
             }
             if (entries[i].offset < file_size && (uint64_t)entries[i].size <= file_size - entries[i].offset && entries[i].size >= sizeof(NtTextureAssetHeader)) {

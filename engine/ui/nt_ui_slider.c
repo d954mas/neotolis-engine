@@ -143,18 +143,7 @@ static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *dat
     const uint8_t layer = (data != NULL) ? data->layer : 0U;
     void *user = (data != NULL) ? data->user_data : NULL;
 
-    /* Resolve style-owned cell + idle refs in place BEFORE the inherit pick. */
-    nt_ui_slider_cell_t *mcell = (nt_ui_slider_cell_t *)cell;
-    nt_ui_slider_cell_t *micell = (nt_ui_slider_cell_t *)idle;
-    nt_atlas_resolve_ref(&mcell->track);
-    nt_atlas_resolve_ref(&mcell->fill);
-    nt_atlas_resolve_ref(&mcell->thumb);
-    nt_atlas_resolve_ref(&micell->track);
-    nt_atlas_resolve_ref(&micell->fill);
-    nt_atlas_resolve_ref(&micell->thumb);
-    nt_atlas_region_ref_t track_ref = nt_ui_ref_or(mcell->track, micell->track);
-    nt_atlas_region_ref_t fill_ref = nt_ui_ref_or(mcell->fill, micell->fill);
-    nt_atlas_region_ref_t thumb_ref = nt_ui_ref_or(mcell->thumb, micell->thumb);
+    const nt_atlas_region_ref_t thumb_ref = nt_ui_ref_or(cell->thumb, idle->thumb);
 
     /* OUTER track container is the registered widget id. */
     Clay_ElementDeclaration track_decl = (decl != NULL) ? *decl : (Clay_ElementDeclaration){0};
@@ -162,10 +151,8 @@ static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *dat
     track_decl.layout.sizing = (Clay_Sizing){CLAY_SIZING_FIXED(style->track_w), CLAY_SIZING_FIXED(style->track_h)};
     track_decl.userData = (void *)slider_make_data(user, layer, eased_opacity);
     /* Track background art on the container itself (no-art skip). */
-    if (track_ref.atlas.id != 0U && track_ref.region != NT_ATLAS_INVALID_REGION) {
-        nt_ui_image_payload_t *tp = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *tp = (nt_ui_image_payload_t){.atlas = track_ref.atlas, .region_index = track_ref.region, .slice9_scale = 1.0F};
-        track_decl.image = (Clay_ImageElementConfig){.imageData = tp};
+    track_decl.image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(cell->track, idle->track), 1.0F);
+    if (track_decl.image.imageData != NULL) {
         track_decl.backgroundColor = nt_ui_unpack_tint(cell->track_tint);
     }
     nt_ui_clay_priv_open_element();
@@ -176,20 +163,20 @@ static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *dat
 
     /* Fill child (shared helper). The fill edge meets the THUMB CENTER, not fraction*track —
      * the thumb travels [thumb/2 .. track - thumb/2], a raw fraction under/overshoots it.
-     * fill_direction picks the axis (vertical anchors BOTTOM_UP/TOP_DOWN inside nt_ui_fill_emit). */
-    if (fill_ref.atlas.id != 0U && fill_ref.region != NT_ATLAS_INVALID_REGION) {
-        float fill_frac = fraction;
-        const float track_extent = vertical ? style->track_h : style->track_w;
-        const float thumb_extent = vertical ? style->thumb_h : style->thumb_w;
-        if (thumb_extent > 0.0F && track_extent > thumb_extent) {
-            fill_frac = ((thumb_extent * 0.5F) + (fraction * (track_extent - thumb_extent))) / track_extent;
-        }
-        nt_ui_fill_emit(ctx, layer, &fill_ref, cell->fill_tint, fill_frac, style->track_w, style->track_h, style->fill_mode, fill_dir, 1.0F);
+     * fill_direction picks the axis (vertical anchors BOTTOM_UP/TOP_DOWN inside nt_ui_fill_emit), which
+     * skips an unset ref. */
+    float fill_frac = fraction;
+    const float track_extent = vertical ? style->track_h : style->track_w;
+    const float thumb_extent = vertical ? style->thumb_h : style->thumb_w;
+    if (thumb_extent > 0.0F && track_extent > thumb_extent) {
+        fill_frac = ((thumb_extent * 0.5F) + (fraction * (track_extent - thumb_extent))) / track_extent;
     }
+    nt_ui_fill_emit(ctx, layer, nt_ui_ref_or(cell->fill, idle->fill), cell->fill_tint, fill_frac, style->track_w, style->track_h, style->fill_mode, fill_dir, 1.0F);
 
     /* Thumb child: offset along the axis by fraction*(track - thumb), centered on the cross axis.
-     * Vertical BOTTOM_UP places value 0 at the bottom (offset measured down from the top). No-art skip. */
-    if (thumb_ref.atlas.id != 0U && thumb_ref.region != NT_ATLAS_INVALID_REGION) {
+     * Vertical BOTTOM_UP places value 0 at the bottom (offset measured down from the top). nt_ui_image
+     * draws nothing for an unresolved ref. */
+    if (thumb_ref.atlas.id != 0U) {
         nt_ui_transform_t tt = nt_ui_transform_defaults();
         Clay_FloatingAttachPointType attach = CLAY_ATTACH_POINT_LEFT_CENTER;
         if (vertical) {
@@ -214,8 +201,7 @@ static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *dat
             .layout = {.sizing = {CLAY_SIZING_FIXED(style->thumb_w), CLAY_SIZING_FIXED(style->thumb_h)}},
             .floating = {.attachTo = CLAY_ATTACH_TO_PARENT, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT, .attachPoints = {.element = attach, .parent = attach}},
         };
-        nt_atlas_region_ref_t tref = thumb_ref;
-        nt_ui_image(ctx, thumb_data, &tref, &thumb_style, &thumb_decl);
+        nt_ui_image(ctx, thumb_data, thumb_ref, &thumb_style, &thumb_decl);
     }
 
     /* Optional label child (after the parts, like checkbox cb_emit_text ordering). */
@@ -253,7 +239,7 @@ static void slider_effective_pad(const nt_ui_slider_style_t *style, int16_t out[
  * clamped fraction; *changed when it differs from in_frac. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static float slider_core(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, float in_frac, float min, float max, float step_frac,
-                         nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled, bool *changed) {
+                         const nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled, bool *changed) {
     // #region entry asserts
     NT_ASSERT(ctx != NULL && "nt_ui_slider: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_slider: must be called between nt_ui_begin and nt_ui_end on the active ctx");
@@ -355,7 +341,7 @@ static float slider_core(nt_ui_context_t *ctx, const nt_ui_element_data_t *data,
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 bool nt_ui_slider_float(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, float *value, float min, float max, float step,
-                        nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled) {
+                        const nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled) {
     NT_ASSERT(value != NULL && "nt_ui_slider_float: value must be non-NULL");
     NT_ASSERT(isfinite(min) && isfinite(max) && min < max && "nt_ui_slider_float: min must be < max (reversed range inverts clamps)");
     NT_ASSERT(isfinite(step) && step >= 0.0F && "nt_ui_slider_float: step must be finite >= 0");
@@ -377,8 +363,8 @@ bool nt_ui_slider_float(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-bool nt_ui_slider_int(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, int *value, int min, int max, int step, nt_ui_slider_style_t *style,
-                      const Clay_ElementDeclaration *decl, bool enabled) {
+bool nt_ui_slider_int(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, int *value, int min, int max, int step,
+                      const nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled) {
     NT_ASSERT(value != NULL && "nt_ui_slider_int: value must be non-NULL");
     NT_ASSERT(min < max && "nt_ui_slider_int: min must be < max (reversed range inverts clamps)");
     NT_ASSERT(step >= 0 && "nt_ui_slider_int: step must be >= 0");

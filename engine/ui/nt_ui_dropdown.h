@@ -95,7 +95,7 @@ nt_ui_dropdown_style_t nt_ui_dropdown_style_defaults(void);
  * opens it. Returns "declare the selectables this frame?" — true while the list body
  * should be built. Call combo_selectable rows between this and nt_ui_combo_end. id non-zero; preview may
  * be NULL (empty trigger text); style non-NULL. data carries the fill layer; text on label_layer. */
-bool nt_ui_combo_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *preview, nt_ui_dropdown_style_t *style);
+bool nt_ui_combo_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *preview, const nt_ui_dropdown_style_t *style);
 
 /* The trigger widget's id (its bbox, hover, a tooltip on it): the combo id itself is the list's overlay. */
 uint32_t nt_ui_combo_trigger_id(uint32_t combo_id);
@@ -108,7 +108,7 @@ uint32_t nt_ui_combo_trigger_id(uint32_t combo_id);
  *   nt_ui_combo_preview_begin(ctx, NT_UI_DATA_LAYER(LAYER_IMG), LAYER_TEXT, id, &style);
  *   ... game trigger content ...
  *   if (nt_ui_combo_preview_end(ctx)) { ...selectables...; nt_ui_combo_end(ctx); } */
-void nt_ui_combo_preview_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, nt_ui_dropdown_style_t *style);
+void nt_ui_combo_preview_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const nt_ui_dropdown_style_t *style);
 bool nt_ui_combo_preview_end(nt_ui_context_t *ctx);
 
 /* One list row: a per-state rect + label (row_selected look when `selected`). Returns true on the frame
@@ -119,9 +119,9 @@ bool nt_ui_combo_selectable(nt_ui_context_t *ctx, uint32_t key, const char *labe
 
 /* Iconed row: same single engine column as the plain selectable — the icon is drawn in the leading
  * gutter (style->icon_size) and the label is left-aligned past it, so iconed and text-only rows align
- * their labels at the SAME x. Requires style->icon_size > 0 to show a gutter. `icon` non-NULL; pass NULL
- * to nt_ui_combo_selectable instead for an explicitly empty-gutter row. */
-bool nt_ui_combo_selectable_icon(nt_ui_context_t *ctx, uint32_t key, const nt_atlas_region_ref_t *icon, const char *label, bool selected);
+ * their labels at the SAME x. Requires style->icon_size > 0 to show a gutter; an unset or unresolved
+ * icon leaves the gutter empty. */
+bool nt_ui_combo_selectable_icon(nt_ui_context_t *ctx, uint32_t key, nt_atlas_region_ref_t icon, const char *label, bool selected);
 
 /* Custom-content row, symmetric with the menu's item_begin/item_end (both _end carry the click).
  * _begin opens the row element for the game's children (icon+label, badges) and returns void — the combo

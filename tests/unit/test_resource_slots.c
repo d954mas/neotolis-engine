@@ -1,7 +1,6 @@
 #include <stdint.h>
 
 #include "nt_pack_format.h"
-#include "renderers/nt_sprite_renderer.h"
 #include "resource/nt_resource.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "unity.h"
@@ -17,11 +16,10 @@ void setUp(void) {
 
 void tearDown(void) { nt_resource_shutdown(); }
 
-static void record_publication(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle, void *user_data) {
+static void record_publication(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle) {
     (void)data;
     (void)size;
     (void)runtime_handle;
-    (void)user_data;
     TEST_ASSERT_LESS_THAN_UINT32(2, s_published_count);
     s_published[s_published_count++] = handle.id;
 }
@@ -85,8 +83,8 @@ static void test_zero_resource_id_is_rejected_before_allocation(void) {
 
 static void test_shutdown_without_requests(void) { nt_resource_step(); }
 
-static void request_dependent_page(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle, void *user_data) {
-    record_publication(data, size, handle, runtime_handle, user_data);
+static void request_dependent_page(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle) {
+    record_publication(data, size, handle, runtime_handle);
     if (handle.id == 1) {
         TEST_ASSERT_EQUAL_UINT32(NT_RESOURCE_MAX_SLOTS, nt_resource_request((nt_hash64_t){NT_RESOURCE_MAX_SLOTS}, NT_ASSET_MESH).id);
     }
@@ -106,21 +104,6 @@ static void test_post_resolve_allocates_last_slot(void) {
     TEST_ASSERT_EQUAL_UINT32(202, nt_resource_get(nt_resource_find((nt_hash64_t){NT_RESOURCE_MAX_SLOTS})));
 }
 
-#if NT_RESOURCE_MAX_SLOTS > 65536
-static void test_sprite_key_uses_texture_not_large_resource_index(void) {
-    for (uint32_t i = 1; i <= NT_RESOURCE_MAX_SLOTS; i++) {
-        nt_resource_request((nt_hash64_t){i}, NT_ASSET_TEXTURE);
-    }
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack((nt_hash32_t){1}, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register((nt_hash32_t){1}, (nt_hash64_t){1}, NT_ASSET_TEXTURE, 0x10001));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register((nt_hash32_t){1}, (nt_hash64_t){65537}, NT_ASSET_TEXTURE, 0x10002));
-    nt_resource_step();
-    const nt_material_t material = {.id = 0x10002};
-    TEST_ASSERT_EQUAL_HEX32(0x20001, nt_sprite_renderer_batch_key(material, nt_resource_find((nt_hash64_t){1})));
-    TEST_ASSERT_EQUAL_HEX32(0x20002, nt_sprite_renderer_batch_key(material, nt_resource_find((nt_hash64_t){65537})));
-}
-#endif
-
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_slots_cross_16_bit_boundary_and_survive_unmount);
@@ -128,8 +111,5 @@ int main(void) {
     RUN_TEST(test_zero_resource_id_is_rejected_before_allocation);
     RUN_TEST(test_shutdown_without_requests);
     RUN_TEST(test_post_resolve_allocates_last_slot);
-#if NT_RESOURCE_MAX_SLOTS > 65536
-    RUN_TEST(test_sprite_key_uses_texture_not_large_resource_index);
-#endif
     return UNITY_END();
 }

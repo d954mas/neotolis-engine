@@ -72,19 +72,19 @@ typedef struct {
 } nt_ui_radial_image_params_t;
 
 /* Two-angle form. angle_start/angle_end in radians, mathematical convention
- * (0=+X, CCW+). region is by-pointer: resolved lazily, memoized into *region; an
- * unresolved/no-art ref skips the emit. data may be NULL. decl may be NULL
+ * (0=+X, CCW+). An unresolved region keeps the box and draws nothing; the material needs its
+ * program even then (asserted). data may be NULL. decl may be NULL
  * (GROW/GROW); the widget owns image/backgroundColor/userData. Must be called
  * between nt_ui_begin and nt_ui_end on the active ctx. Sweep caveat as
  * nt_ui_radial.h: a negative fill*sweep_total puts end before start -> the
  * complementary span, not a short reverse arc. */
-void nt_ui_radial_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t *region, float angle_start, float angle_end, const nt_ui_radial_image_style_t *style,
+void nt_ui_radial_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t region, float angle_start, float angle_end, const nt_ui_radial_image_style_t *style,
                         const Clay_ElementDeclaration *decl);
 
 /* fill convenience: angle_end = angle_start + clamp(fill,0,1) * sweep_total
  * (shares nt_ui_radial_fill_to_end). The common cooldown / nt_ui_hold_progress idiom.
  * fill is clamped [0,1]; sweep_total is the full sweep in radians. */
-void nt_ui_radial_image_fill(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t *region, float angle_start, float fill, float sweep_total,
+void nt_ui_radial_image_fill(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t region, float angle_start, float fill, float sweep_total,
                              const nt_ui_radial_image_style_t *style, const Clay_ElementDeclaration *decl);
 
 #endif /* NT_UI_RADIAL_IMAGE_H */

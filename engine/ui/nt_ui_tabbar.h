@@ -83,8 +83,8 @@ nt_ui_tabbar_style_t nt_ui_tabbar_style_defaults(void);
  *   nt_ui_tabbar_end(ctx);
  *
  * Layers: bar bg + tab fills/icons draw on data->layer; labels on label_layer (split batches fills-then-
- * text). data may be NULL (fills fall to layer 0). style is mutated in place to memoize resolved refs. */
-void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t base_id, nt_ui_tabbar_style_t *style);
+ * text). data may be NULL (fills fall to layer 0). */
+void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t base_id, const nt_ui_tabbar_style_t *style);
 
 /* Opens ONE tab element (id = mixed hash of base_id + index, collision-proof vs Clay anon child ids):
  * picks idle/hover/selected, runs one nt_ui_anim
@@ -114,7 +114,7 @@ void nt_ui_tabbar_end(nt_ui_context_t *ctx);
  * split (fills on the img layer, text on the text layer) to batch fills-then-text in one segment. data may
  * be NULL (fills fall to layer 0). */
 int nt_ui_tabbar(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t base_id, const char *const *labels, const nt_atlas_region_ref_t *icons, int count, int *active,
-                 nt_ui_tabbar_style_t *style);
+                 const nt_ui_tabbar_style_t *style);
 
 #ifdef NT_TEST_ACCESS
 /* The prev-frame bbox of a wrapper tab's text label cell (icon-gutter alignment probe; mirrors the

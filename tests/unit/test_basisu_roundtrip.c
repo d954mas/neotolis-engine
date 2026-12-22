@@ -416,11 +416,12 @@ static void check_public_pack(const char *path, uint32_t texture_count, const ui
     TEST_ASSERT_EQUAL(pack.asset_count, fread(entries, sizeof(entries[0]), pack.asset_count, file));
     uint32_t textures = 0;
     for (uint32_t i = 0; i < pack.asset_count; i++) {
-        if (entries[i].asset_type != NT_ASSET_TEXTURE) {
+        const bool atlas_page = entries[i].asset_type == NT_ASSET_ATLAS_PAGE;
+        if (entries[i].asset_type != NT_ASSET_TEXTURE && !atlas_page) {
             continue;
         }
         textures++;
-        bool atlas_page = entries[i].resource_id == nt_hash64_str("atlas/tex0").value;
+        TEST_ASSERT_EQUAL(atlas_page, entries[i].resource_id == nt_hash64_str("atlas/tex0").value);
         (void)fseek(file, (long)entries[i].offset, SEEK_SET);
         NtTextureAssetHeader header = {0};
         TEST_ASSERT_EQUAL(1, fread(&header, sizeof(header), 1, file));

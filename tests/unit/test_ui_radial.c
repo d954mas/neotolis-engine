@@ -75,8 +75,7 @@ static void inject_frozen_cmds(int32_t count) { ui_walker_fixture_inject_cmds(&s
 /* ---- Route A: CUSTOM handler binds the radial material + emits ---- */
 
 typedef struct {
-    nt_resource_t atlas;
-    uint32_t region_index;
+    nt_atlas_sprite_t sprite;
     nt_material_t radial_mat;
     int calls;
 } route_a_ctx_t;
@@ -92,14 +91,14 @@ static void route_a_handler(const nt_ui_custom_frame_t *frame, void *userdata) {
 
     const float positions[4][2] = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}};
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_geometry(rc->atlas, rc->region_index, positions, 4, idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, k_radial_attrs, (uint8_t)sizeof k_radial_attrs);
+    nt_sprite_renderer_emit_geometry(rc->sprite, positions, 4, idx, 6, NT_MATH_MAT4_IDENTITY, 0xFFFFFFFFU, k_radial_attrs, (uint8_t)sizeof k_radial_attrs);
 }
 
 /* Route A proves the renderer hook end-to-end through the walker: a radial
  * CUSTOM element binds the radial material and produces one extended-stride emit
  * with the per-vertex a_radial block baked in. */
 static void test_route_a_custom_binds_radial_material(void) {
-    route_a_ctx_t rc = {.atlas = s_fx.atlas.handle, .region_index = s_fx.atlas.white_region_idx, .radial_mat = make_radial_material(), .calls = 0};
+    route_a_ctx_t rc = {.sprite = {minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx}, .radial_mat = make_radial_material(), .calls = 0};
     ui_walker_fixture_next_frame(&s_fx);
     nt_ui_set_custom_handler(s_fx.ctx, route_a_handler, &rc);
 
@@ -130,7 +129,7 @@ static void test_route_a_custom_binds_radial_material(void) {
 /* N adjacent CUSTOM radials on one material and page record nothing between their emits, so
  * each emit continues the previous draw: one draw for all N. */
 static void test_route_a_custom_shared_material_merges(void) {
-    route_a_ctx_t rc = {.atlas = s_fx.atlas.handle, .region_index = s_fx.atlas.white_region_idx, .radial_mat = make_radial_material(), .calls = 0};
+    route_a_ctx_t rc = {.sprite = {minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx}, .radial_mat = make_radial_material(), .calls = 0};
     ui_walker_fixture_next_frame(&s_fx);
     nt_ui_set_custom_handler(s_fx.ctx, route_a_handler, &rc);
 
@@ -164,7 +163,7 @@ static const nt_ui_element_data_t k_layer0 = {.layer = 0U};
  * material is never bound to a plain (no-custom-attr) emit. The batching semantics under
  * test (one material .id = one draw) are unchanged. A .id==0 material is a plain image
  * (custom_bytes 0). */
-static void make_image(int idx, float x, nt_resource_t atlas, uint32_t region_index, nt_material_t material) {
+static void make_image(int idx, float x, nt_atlas_t atlas, uint32_t region_index, nt_material_t material) {
     Clay_RenderCommand *c = &s_test_cmds[idx];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
     c->zIndex = 0;
@@ -172,8 +171,7 @@ static void make_image(int idx, float x, nt_resource_t atlas, uint32_t region_in
     c->renderData.image.backgroundColor = (Clay_Color){0}; /* untinted */
     const bool custom = (material.id != 0);
     s_img_payloads[idx] = (nt_ui_image_payload_t){
-        .atlas = atlas,
-        .region_index = region_index,
+        .sprite = {atlas, region_index},
         .slice9_scale = 1.0F,
         .material = material,
         .custom = NULL,
@@ -194,8 +192,8 @@ static void test_route_b_shared_material_batches(void) {
     const uint32_t region = s_fx.atlas.white_region_idx;
 
     /* Two radials sharing one material. */
-    make_image(0, 0.0F, s_fx.atlas.handle, region, radial);
-    make_image(1, 40.0F, s_fx.atlas.handle, region, radial);
+    make_image(0, 0.0F, minimal_ui_atlas_object(&s_fx.atlas), region, radial);
+    make_image(1, 40.0F, minimal_ui_atlas_object(&s_fx.atlas), region, radial);
     inject_frozen_cmds(2);
     nt_ui_walk(s_fx.ctx);
     const uint32_t calls_2 = nt_ui_get_last_walk_draw_calls(s_fx.ctx);
@@ -206,7 +204,7 @@ static void test_route_b_shared_material_batches(void) {
     /* Five radials sharing the SAME material. If batching holds, the draw-call
      * count does NOT grow with N. */
     for (int i = 0; i < 5; i++) {
-        make_image(i, (float)(i * 40), s_fx.atlas.handle, region, radial);
+        make_image(i, (float)(i * 40), minimal_ui_atlas_object(&s_fx.atlas), region, radial);
     }
     inject_frozen_cmds(5);
     nt_ui_walk(s_fx.ctx);
@@ -229,7 +227,7 @@ static void test_route_b_distinct_material_switches(void) {
     r->boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 10, .height = 10};
     r->renderData.rectangle.backgroundColor = (Clay_Color){.r = 255, .g = 0, .b = 0, .a = 255};
     r->userData = (void *)&k_layer0;
-    make_image(1, 40.0F, s_fx.atlas.handle, s_fx.atlas.white_region_idx, radial);
+    make_image(1, 40.0F, minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx, radial);
     inject_frozen_cmds(2);
 
     nt_ui_walk(s_fx.ctx);
@@ -247,7 +245,7 @@ static void test_route_b_zero_material_uses_base(void) {
     r->boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 10, .height = 10};
     r->renderData.rectangle.backgroundColor = (Clay_Color){.r = 255, .g = 0, .b = 0, .a = 255};
     r->userData = (void *)&k_layer0;
-    make_image(1, 40.0F, s_fx.atlas.handle, s_fx.atlas.white_region_idx, NT_MATERIAL_INVALID);
+    make_image(1, 40.0F, minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx, NT_MATERIAL_INVALID);
     inject_frozen_cmds(2);
 
     nt_ui_walk(s_fx.ctx);
@@ -262,7 +260,7 @@ static void test_walker_material_cache_batches_plain(void) {
     const uint32_t region = s_fx.atlas.white_region_idx;
     /* Five plain images (material.id==0 → walker base) all share one material. */
     for (int i = 0; i < 5; i++) {
-        make_image(i, (float)(i * 40), s_fx.atlas.handle, region, NT_MATERIAL_INVALID);
+        make_image(i, (float)(i * 40), minimal_ui_atlas_object(&s_fx.atlas), region, NT_MATERIAL_INVALID);
     }
     inject_frozen_cmds(5);
     nt_ui_walk(s_fx.ctx);
@@ -275,7 +273,7 @@ static void test_walker_material_cache_batches_plain(void) {
 static void test_image_runs_around_empty_text_merge(void) {
     const uint32_t region = s_fx.atlas.white_region_idx;
     /* image(base) @0, TEXT @1, image(base) @2 — all layer 0, same z-segment order. */
-    make_image(0, 0.0F, s_fx.atlas.handle, region, NT_MATERIAL_INVALID);
+    make_image(0, 0.0F, minimal_ui_atlas_object(&s_fx.atlas), region, NT_MATERIAL_INVALID);
 
     Clay_RenderCommand *t = &s_test_cmds[1];
     t->commandType = CLAY_RENDER_COMMAND_TYPE_TEXT;
@@ -288,7 +286,7 @@ static void test_image_runs_around_empty_text_merge(void) {
     t->renderData.text.stringContents.length = 1;
     t->userData = (void *)&k_layer0;
 
-    make_image(2, 80.0F, s_fx.atlas.handle, region, NT_MATERIAL_INVALID);
+    make_image(2, 80.0F, minimal_ui_atlas_object(&s_fx.atlas), region, NT_MATERIAL_INVALID);
     inject_frozen_cmds(3);
 
     nt_ui_walk(s_fx.ctx);
@@ -392,8 +390,7 @@ static void test_image_custom_injects_aspect(void) {
     CLAY({.id = CLAY_ID("custom_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}};
         const nt_ui_image_custom_t img = {
-            .atlas = s_fx.atlas.handle,
-            .region_index = s_fx.atlas.white_region_idx,
+            .sprite = {minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx},
             .material = mat,
             .custom_attrs = block,
             .custom_bytes = (uint8_t)sizeof block,
@@ -452,8 +449,7 @@ static void test_image_custom_name_bound_reorder_safe(void) {
     CLAY({.id = CLAY_ID("perm_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}};
         const nt_ui_image_custom_t img = {
-            .atlas = s_fx.atlas.handle,
-            .region_index = s_fx.atlas.white_region_idx,
+            .sprite = {minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx},
             .material = mat,
             .custom_attrs = block,
             .custom_bytes = (uint8_t)sizeof block,
@@ -554,7 +550,7 @@ static void radial_image_walk(nt_atlas_region_ref_t *ref, nt_ui_radial_image_sty
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("ri_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(fixed_w), CLAY_SIZING_FIXED(fixed_h)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(fixed_w), CLAY_SIZING_FIXED(fixed_h)}}};
-        nt_ui_radial_image(s_fx.ctx, NULL, ref, 0.25F, 1.75F, style, &decl);
+        nt_ui_radial_image(s_fx.ctx, NULL, *ref, 0.25F, 1.75F, style, &decl);
     }
     nt_ui_end(s_fx.ctx);
 
@@ -571,7 +567,7 @@ static void test_radial_image_region_bakes_payload(void) {
     ui_walker_fixture_next_frame(&s_fx);
     style.inner_radius_norm = 0.5F;
 
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     radial_image_walk(&ref, &style, 64.0F, 32.0F);
 
     /* White region = 4 verts; every vert carries the same 64 B block. aspect is now in
@@ -602,7 +598,7 @@ static void test_radial_image_reveal_mode_plumbed(void) {
     style.tint_color_packed = 0xFF0080FFU; /* 0xAABBGGRR: r=255, g=128, b=0 -> orange */
     style.tint_strength = 0.75F;
 
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     radial_image_walk(&ref, &style, 40.0F, 40.0F);
 
     /* a_tint (floats 4..7 of the custom block) baked per-vertex: rgb 0..1 + strength. */
@@ -643,7 +639,7 @@ static void test_radial_image_packed_region_bakes_uvrect(void) {
     style.material = make_radial_image_material();
     ui_walker_fixture_next_frame(&s_fx);
 
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.packed_region_idx);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_PACKED_HASH);
     radial_image_walk(&ref, &style, 64.0F, 64.0F);
 
     /* Packed quad = 4 verts; every vert carries the same a_uvrect = the region UV bounds. */
@@ -670,11 +666,11 @@ static void test_radial_image_fill_emit(void) {
     const float fill = 0.25F;
 
     nt_pointer_t mouse = {0};
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("ri_fill_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}};
-        nt_ui_radial_image_fill(s_fx.ctx, NULL, &ref, start, fill, sweep, &style, &decl);
+        nt_ui_radial_image_fill(s_fx.ctx, NULL, ref, start, fill, sweep, &style, &decl);
     }
     nt_ui_end(s_fx.ctx);
 
@@ -695,7 +691,7 @@ static void radial_image_walk_under_opacity(nt_atlas_region_ref_t *ref, nt_ui_ra
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("ri_op_root"), .userData = (void *)NT_UI_DATA_XFORM(0U, &identity, opacity), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}};
-        nt_ui_radial_image(s_fx.ctx, NULL, ref, 0.25F, 1.75F, style, &decl);
+        nt_ui_radial_image(s_fx.ctx, NULL, *ref, 0.25F, 1.75F, style, &decl);
     }
     nt_ui_end(s_fx.ctx);
 
@@ -713,7 +709,7 @@ static void test_radial_image_opacity_preserves_tint_strength(void) {
     ui_walker_fixture_next_frame(&s_fx);
     style.tint_strength = 0.6F; /* defaults to 0.6, asserted below as the un-faded value */
 
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     radial_image_walk_under_opacity(&ref, &style, 0.5F);
 
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);

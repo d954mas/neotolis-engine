@@ -32,7 +32,6 @@ typedef enum {
 typedef enum {
         NT_ASSET_STATE_REGISTERED = 0, /* meta exists, data not loaded */
         NT_ASSET_STATE_FAILED,         /* error, permanent, no retry */
-        NT_ASSET_STATE_LOADING,        /* being activated; slot state may also wait for publication */
         NT_ASSET_STATE_READY,          /* runtime handle valid; for slots this means published winner fully usable */
     } nt_asset_state_t;
 ```
@@ -62,9 +61,8 @@ Asset activation (eager with a time budget):
 
 Resolve/publication:
   → dirty slots run a resolve pass after activation / mount / unmount / priority change / restore_gpu
-  → simple asset types publish immediately once the target winner is READY
-  → aux-backed asset types run on_resolve to build per-slot user_data before publication
-  → if the highest-priority target winner needs aux data but its blob is missing, the slot keeps the best usable fallback published or reports LOADING and schedules a reload
+  → each slot publishes its highest-priority READY asset
+  → on_post_resolve fires once per new publication
 ```
 
 `nt_resource_load_url` takes a URL, `nt_resource_load_file` a filesystem path,
@@ -79,7 +77,7 @@ The private `NtPackMeta` layout lives in
 It stores per-pack I/O progress (`bytes_received`, `bytes_total`), request linkage,
 retry state, blob residency, and the activation cursor described below.
 
-`retry_*`, `io_type`, and `load_path` drive both normal retry/backoff and immediate aux-miss reloads. `evict_bytes` remembers an explicit eviction request across rereads. Activated assets and copied auxiliary snapshots own their data and survive source-byte eviction; see [Resource System — owned asset data](resource.md#owned-asset-data). Caller-owned blobs passed to `nt_resource_parse_pack` remain resident until unmount or shutdown regardless of eviction requests.
+`retry_*`, `io_type`, and `load_path` drive retry/backoff and rereads. `evict_bytes` remembers an explicit eviction request across rereads. Activated assets own their data and survive source-byte eviction; see [Resource System — owned asset data](resource.md#owned-asset-data). Caller-owned blobs passed to `nt_resource_parse_pack` remain resident until unmount or shutdown regardless of eviction requests.
 
 ## HTTP requests — nt_http contract
 
@@ -190,10 +188,10 @@ shutdown/init.
 **Eager with a time budget:** `nt_resource_step()` visits packs by registry index,
 then their canonical owners by asset index. Only READY packs with resident bytes
 and REGISTERED owners are eligible. Parsing requires an activator for every
-non-FONT file type, configured before the first mount. At least one eligible
+file type except the raw inputs FONT and ATLAS_PAGE, configured before the first mount. At least one eligible
 activation is attempted per step; a zero budget is unlimited. Aliases consume no
 activation attempts and read owner state directly, regardless of which names
-the game requested. FONT entries are raw inputs and are skipped; BLOB uses ordinary activation. Success and failure
+the game requested. FONT and ATLAS_PAGE entries are raw inputs and are skipped (an atlas activator reads its pages); BLOB uses ordinary activation. Success and failure
 both dirty resolve. A failed GPU entry retries after `nt_resource_restore_gpu`; any
 failed entry retries after unmount/remount. Restoring evicted bytes alone does not
 reset its state.
@@ -215,12 +213,12 @@ cannot gain activators after mounting, so a completed cursor cannot conceal
 owners waiting for late registration. READY and FAILED owners do not themselves
 hold the blob. The cursor check may conservatively retain a completed pack while
 other registry growth remains unscanned. Explicit unmount still removes a pack
-with pending activation. Eviction runs only after all AUX resolve/post-resolve
+with pending activation. Eviction runs only after the resolve and post-resolve
 passes, including after a reread. There is no additional owner scan or pending counter.
 
-Any change that can affect publication (`mount`, `unmount`, `set_priority`, asset activation, virtual register/unregister, restore_gpu, placeholder change, or aux-miss reload scheduling) marks the registry dirty. Dirty frames run a resolve scan over assets to compute each slot's target winner and published winner. Clean frames stay on the O(1) fast path.
+Any change that can affect publication (`mount`, `unmount`, `set_priority`, asset activation, virtual register/unregister, restore_gpu or placeholder change) marks the registry dirty. Dirty frames run a resolve scan over assets to compute each slot's winner. Clean frames stay on the O(1) fast path.
 
-If `on_post_resolve` work creates new dependent slots (for example atlas page textures), `resource_step()` may execute additional resolve passes in the same frame. The total pass count is bounded to avoid infinite loops.
+If `on_post_resolve` work creates new dependent slots, `resource_step()` may execute additional resolve passes in the same frame. The total pass count is bounded to avoid infinite loops.
 
 ## Retry policy
 
@@ -236,8 +234,6 @@ decision; callers needing bounded retries must configure that limit explicitly.
 pack request issued afterwards, retries included (default 0, disabled). A stalled
 pack request then fails like any other load failure and follows this policy, so a
 stalled pack retries without limit unless the game also bounds `max_attempts`.
-
-Aux-miss reloads (target winner requires aux data but its blob was evicted) reuse the same I/O path, but schedule an immediate retry on the next `resource_step()` instead of waiting for backoff.
 
 ## Memory note
 

@@ -75,15 +75,13 @@ static uint32_t activate(const uint8_t *data, uint32_t size) {
     return 100U + data[sizeof(NtShaderCodeHeader)];
 }
 
-static void resolve(const uint8_t *data, uint32_t size, uint32_t handle, void **user_data) {
+static void resolve(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle) {
     (void)data;
     (void)size;
     (void)handle;
-    (void)user_data;
+    (void)runtime_handle;
     s_seconds += 0.5;
 }
-
-static void cleanup(void *user_data) { (void)user_data; }
 
 double nt_time_now(void) {
     ++s_reads;
@@ -187,7 +185,7 @@ static void test_budget_dedup_and_resolve_keep_their_phase_boundaries(void) {
     s_tick = 0.0;
     s_activation_seconds = 0.25;
     nt_resource_set_activate_time_budget(125.0F);
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = activate, .on_resolve = resolve, .on_cleanup = cleanup});
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = activate, .on_post_resolve = resolve});
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(s_id, 0));
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(s_id, s_blob, sizeof s_blob));
     nt_resource_t first = nt_resource_request((nt_hash64_t){101}, NT_ASSET_SHADER_CODE);

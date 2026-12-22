@@ -580,7 +580,7 @@ static void parse_img_null_tagset(const char *m) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[1] = s_fx.stub_font;
     base.font_id[3] = s_fx.stub_font;
-    base.default_atlas.atlas = s_fx.atlas.handle;
+    base.default_atlas = s_fx.atlas.handle;
     nt_ui_rich_parse(s_fx.ctx, NULL, &base, m, strlen(m));
 }
 /* An atlas alias with a NULL tagset logs and skips the image without asserting. */
@@ -648,7 +648,7 @@ static void parse_img_no_alias(const char *m) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[1] = s_fx.stub_font;
     base.font_id[3] = s_fx.stub_font;
-    base.default_atlas.atlas = s_fx.atlas.handle;
+    base.default_atlas = s_fx.atlas.handle;
     nt_ui_rich_parse(s_fx.ctx, &ts, &base, m, strlen(m));
 }
 static void test_parse_img_unknown_alias_graceful(void) {
@@ -669,11 +669,12 @@ static void test_parse_img_attrs_match_builder(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[1] = s_fx.stub_font;
     base.font_id[3] = s_fx.stub_font;
-    base.default_atlas.atlas = s_fx.atlas.handle;
+    base.default_atlas = s_fx.atlas.handle;
 
     /* BUILDER: a single inline image with explicit scale/oy/valign. */
     nt_ui_rich_begin(s_fx.ctx, &base);
-    nt_ui_rich_image(s_fx.ctx, nt_atlas_ref(s_fx.atlas.handle, h("heart")), NT_RICH_VALIGN_MIDDLE, -4.0F, 1.8F);
+    nt_atlas_region_ref_t img_ref_1 = nt_atlas_ref(s_fx.atlas.handle, h("heart"));
+    nt_ui_rich_image(s_fx.ctx, img_ref_1, NT_RICH_VALIGN_MIDDLE, -4.0F, 1.8F);
     nt_ui_rich_end(s_fx.ctx);
 
     const uint32_t b_runs = nt_ui_rich_test_run_count(s_fx.ctx);
@@ -703,7 +704,7 @@ static void test_parse_img_attrs_match_builder(void) {
     TEST_ASSERT_EQUAL_UINT8_MESSAGE(NT_RICH_ATOM_IMAGE, nt_ui_rich_test_run_kind(s_fx.ctx, 0), "parser run is an IMAGE");
     const nt_atlas_region_ref_t p_ref = nt_ui_rich_test_run_image_ref(s_fx.ctx, 0);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(b_ref.atlas.id, p_ref.atlas.id, "parser image atlas == builder");
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(b_ref.region, p_ref.region, "parser image region == builder");
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(b_ref.name_hash, p_ref.name_hash, "parser image name == builder");
     uint32_t p_scale_bits = 0;
     uint32_t p_oy_bits = 0;
     {
@@ -722,7 +723,7 @@ static void test_parse_img_no_attrs_defaults(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[1] = s_fx.stub_font;
     base.font_id[3] = s_fx.stub_font;
-    base.default_atlas.atlas = s_fx.atlas.handle;
+    base.default_atlas = s_fx.atlas.handle;
     nt_arena_reset(&g_nt_mem_scratch);
     s_fx.ctx->pending_rich = NULL;
     s_fx.ctx->rich_session_open = false;
@@ -770,7 +771,7 @@ static void test_parse_img_bad_attr_float_graceful(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[1] = s_fx.stub_font;
     base.font_id[3] = s_fx.stub_font;
-    base.default_atlas.atlas = s_fx.atlas.handle;
+    base.default_atlas = s_fx.atlas.handle;
     nt_arena_reset(&g_nt_mem_scratch);
     s_fx.ctx->pending_rich = NULL;
     s_fx.ctx->rich_session_open = false;
@@ -789,7 +790,7 @@ static void test_parse_img_bad_valign_graceful(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[1] = s_fx.stub_font;
     base.font_id[3] = s_fx.stub_font;
-    base.default_atlas.atlas = s_fx.atlas.handle;
+    base.default_atlas = s_fx.atlas.handle;
     nt_arena_reset(&g_nt_mem_scratch);
     s_fx.ctx->pending_rich = NULL;
     s_fx.ctx->rich_session_open = false;
@@ -811,7 +812,7 @@ static void test_parse_img_unknown_attr_key_graceful(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[1] = s_fx.stub_font;
     base.font_id[3] = s_fx.stub_font;
-    base.default_atlas.atlas = s_fx.atlas.handle;
+    base.default_atlas = s_fx.atlas.handle;
     nt_arena_reset(&g_nt_mem_scratch);
     s_fx.ctx->pending_rich = NULL;
     s_fx.ctx->rich_session_open = false;
@@ -997,7 +998,7 @@ static void test_parse_img_zero_scale_graceful(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[1] = s_fx.stub_font;
     base.font_id[3] = s_fx.stub_font;
-    base.default_atlas.atlas = s_fx.atlas.handle;
+    base.default_atlas = s_fx.atlas.handle;
     nt_arena_reset(&g_nt_mem_scratch);
     s_fx.ctx->pending_rich = NULL;
     s_fx.ctx->rich_session_open = false;
@@ -1235,7 +1236,7 @@ static void test_push_scale_bad_mult_asserts(void) {
 /* (17) rich_image with a non-positive scale -> NT_ASSERT (negative Clay fixed-size guard). */
 static void test_rich_image_bad_scale_asserts(void) {
     rich_session_begin();
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFULL);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFULL);
     NT_TEST_EXPECT_ASSERT(nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 0.0F));
     rich_session_begin();
     NT_TEST_EXPECT_ASSERT(nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, -2.0F));

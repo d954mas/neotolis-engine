@@ -33,8 +33,8 @@ _Static_assert(sizeof(nt_ui_image_style_t) <= 28, "nt_ui_image_style_t fits in 2
 static inline nt_ui_image_style_t nt_ui_image_style_defaults(void) { return (nt_ui_image_style_t){.color_packed = 0xFFFFFFFF, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F}; }
 
 /* decl may be NULL (GROW/GROW); engine owns image/backgroundColor/userData.
- * region is by-pointer: the engine resolves it lazily and memoizes the index into *region. */
-void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t *region, const nt_ui_image_style_t *style, const Clay_ElementDeclaration *decl);
+ * An unresolved region (atlas not published, name absent) keeps the element's box and draws nothing. */
+void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t region, const nt_ui_image_style_t *style, const Clay_ElementDeclaration *decl);
 
 /* Generic custom-attr atlas-region emit (radial/radial_image/SDF). Injection is name-bound:
  * the material attr_map names the floats; the walker fills a_layout/a_uvrect by name, bakes
@@ -42,8 +42,7 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
  * <= NT_SPRITE_CUSTOM_STRIDE_MAX. data/decl may be NULL.
  * spec: docs/spec/ui/radial-widgets.md */
 typedef struct {
-    nt_resource_t atlas;
-    uint32_t region_index;
+    nt_atlas_sprite_t sprite; /* from nt_atlas_ref_resolve. Atlas 0: REGION draws nothing, GEOMETRY takes a_uvrect from the white region */
     nt_material_t material;
     const float *custom_attrs;
     uint8_t custom_bytes;

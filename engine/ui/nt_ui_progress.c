@@ -31,7 +31,7 @@ static nt_ui_element_data_t *progress_make_data(void *user_data, uint8_t layer, 
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t layer, uint32_t id, float value_0_to_1, nt_ui_progress_style_t *style, const Clay_ElementDeclaration *decl) {
+void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t layer, uint32_t id, float value_0_to_1, const nt_ui_progress_style_t *style, const Clay_ElementDeclaration *decl) {
     // #region entry asserts
     NT_ASSERT(ctx != NULL && "nt_ui_progress: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_progress: must be called between nt_ui_begin and nt_ui_end on the active ctx");
@@ -54,10 +54,6 @@ void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     const uint8_t draw_layer = (data != NULL) ? data->layer : layer;
     void *user = (data != NULL) ? data->user_data : NULL;
 
-    /* Resolve track + fill refs in place (memoizes the region index). */
-    nt_atlas_resolve_ref(&style->track);
-    nt_atlas_resolve_ref(&style->fill);
-
     // #region one anim call (value_t ease toward the clamped target)
     const float target = nt_ui_clampf(value_0_to_1, 0.0F, 1.0F);
     nt_ui_anim_target_t tgt = {.scale_x = 1.0F, .scale_y = 1.0F, .scale_z = 1.0F, .opacity = style->opacity, .value_t = target};
@@ -71,21 +67,16 @@ void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     track_decl.id = (Clay_ElementId){.id = id};
     track_decl.layout.sizing = (Clay_Sizing){CLAY_SIZING_FIXED(style->track_w), CLAY_SIZING_FIXED(style->track_h)};
     track_decl.userData = (void *)progress_make_data(user, draw_layer, widget_opacity);
-    if (style->track.atlas.id != 0U && style->track.region != NT_ATLAS_INVALID_REGION) {
-        nt_ui_image_payload_t *tp = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *tp = (nt_ui_image_payload_t){.atlas = style->track.atlas, .region_index = style->track.region, .slice9_scale = 1.0F};
-        track_decl.image = (Clay_ImageElementConfig){.imageData = tp};
+    track_decl.image.imageData = nt_ui_internal_image_payload(style->track, 1.0F);
+    if (track_decl.image.imageData != NULL) {
         track_decl.backgroundColor = nt_ui_unpack_tint(style->track_tint);
     }
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(track_decl);
     nt_ui_widget_register(ctx, id, &NT_UI_PROGRESS_DEF, NULL, true);
 
-    /* Fill child via the shared helper; the eased ratio drives the reveal. No-art skip. */
-    if (style->fill.atlas.id != 0U && style->fill.region != NT_ATLAS_INVALID_REGION) {
-        nt_atlas_region_ref_t fill_ref = style->fill;
-        nt_ui_fill_emit(ctx, draw_layer, &fill_ref, style->fill_tint, eased_ratio, style->track_w, style->track_h, style->fill_mode, style->fill_direction, 1.0F);
-    }
+    /* Fill child via the shared helper (it skips no-art); the eased ratio drives the reveal. */
+    nt_ui_fill_emit(ctx, draw_layer, style->fill, style->fill_tint, eased_ratio, style->track_w, style->track_h, style->fill_mode, style->fill_direction, 1.0F);
 
     nt_ui_clay_priv_close_element();
 }

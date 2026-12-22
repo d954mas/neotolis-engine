@@ -101,8 +101,8 @@ Once the checksum matches, the pack is builder output and every violation
 asserts: a `version` other than `NT_PACK_VERSION`, a manifest that does not fit
 the file, an asset type outside
 `NT_ASSET_MESH..NT_ASSET_LAST`, a byte range outside the payload region, a zero
-resource ID or a malformed owner link. Every non-FONT file type requires an
-activator configured before the first mount; a missing one asserts. Capacity
+resource ID or a malformed owner link. Every file type except FONT and ATLAS_PAGE
+requires an activator configured before the first mount; a missing one asserts. Capacity
 exhaustion asserts.
 
 Each mount accepts one successful parse, including an empty pack. A later parse

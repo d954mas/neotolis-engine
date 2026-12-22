@@ -488,7 +488,7 @@ static void frame_text_image_text(nt_material_t img_mat, nt_rich_valign_t valign
     base.font_id[0] = s_fx.stub_font;
     base.image_material = img_mat;
     /* By-name resolve target: the fixture's white region, addressed by its name_hash. */
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
 
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
@@ -601,7 +601,7 @@ static void frame_image_with_opacity(nt_material_t img_mat, float opacity) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[0] = s_fx.stub_font;
     base.image_material = img_mat;
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
 
     nt_ui_element_data_t block_data = {.user_data = NULL, .layer = 0U, .flags = (uint8_t)NT_UI_ELEM_FLAG_HAS_OPACITY, .transform = nt_ui_transform_defaults(), .opacity = opacity};
 
@@ -655,7 +655,7 @@ static void frame_two_images(nt_material_t img_mat) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[0] = s_fx.stub_font;
     base.image_material = img_mat;
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
 
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
@@ -706,17 +706,26 @@ static void test_inline_images_not_in_image_command_count(void) {
 }
 
 /* (7) by-name resolve: <img by name_hash> resolves to the white region index (0) via
- * nt_atlas_ref + nt_atlas_resolve_ref -- no per-image registry. */
+ * nt_atlas_ref + nt_atlas_ref_resolve -- no per-image registry. */
 static void test_inline_image_resolves_by_name(void) {
     /* Independent of the widget: prove the resolve helper the widget uses lands on index 0. */
-    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
-    nt_atlas_resolve_ref(&ref);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(s_fx.atlas.white_region_idx, ref.region, "by-name resolve lands on the white region index");
+    const nt_atlas_sprite_t img = nt_atlas_ref_resolve(nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH));
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(minimal_ui_atlas_object(&s_fx.atlas).id, img.atlas.id, "resolved in the published object");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(s_fx.atlas.white_region_idx, img.region, "by-name resolve lands on the white region index");
 
     /* And the widget emits using that resolved region (region index recorded by the solver). */
     const nt_material_t mat = s_fx.sprite_material;
     frame_text_image_text(mat, NT_RICH_VALIGN_MIDDLE, 0xFFFFFFFFU);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(s_fx.atlas.white_region_idx, nt_ui_rich_test_image_region(s_fx.ctx), "widget emits the by-name-resolved region");
+
+    /* A replacement atlas moves the region: the next frame follows it. */
+    ui_walker_fixture_end_frame(&s_fx); /* page textures are not created inside a pass */
+    minimal_ui_atlas_t replacement = minimal_ui_atlas_replace(&s_fx.atlas);
+    ui_walker_fixture_next_frame(&s_fx);
+    frame_text_image_text(mat, NT_RICH_VALIGN_MIDDLE, 0xFFFFFFFFU);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(replacement.white_region_idx, nt_ui_rich_test_image_region(s_fx.ctx), "widget follows the replacement");
+    ui_walker_fixture_end_frame(&s_fx);
+    minimal_ui_atlas_destroy(&replacement);
 }
 
 /* (8) the image sits at the solver's valign-correct y: a TOP-valign image's solved y equals
@@ -1074,7 +1083,7 @@ static float frame_tuned_wave_image_y(nt_material_t img_mat, const nt_ui_rich_fx
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[0] = s_fx.stub_font;
     base.image_material = img_mat;
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
 
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
@@ -1162,7 +1171,7 @@ static void frame_effected_image(nt_material_t img_mat, nt_ui_rich_fx_fn effect_
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[0] = s_fx.stub_font;
     base.image_material = img_mat;
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
 
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
@@ -2112,7 +2121,7 @@ static void frame_text_image_object(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[0] = s_fx.stub_font;
     base.image_material = s_fx.sprite_material;
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
 
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
@@ -2184,7 +2193,7 @@ static void test_layer_override(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[0] = s_fx.stub_font;
     base.image_material = s_fx.sprite_material;
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
 
     s_order_img_at_object_draw = 0xFFFFFFFFU;   /* sentinel: stays unset if the object never draws */
     s_order_draws_at_object_draw = 0xFFFFFFFFU; /* sentinel: stays unset if the object never draws */
@@ -2359,7 +2368,7 @@ static void frame_two_layer_images(nt_material_t img_mat) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[0] = s_fx.stub_font;
     base.image_material = img_mat;
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
 
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
@@ -2431,7 +2440,7 @@ static void test_mixed_auto_and_explicit_layers(void) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[0] = s_fx.stub_font;
     base.image_material = s_fx.sprite_material;
-    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
 
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));

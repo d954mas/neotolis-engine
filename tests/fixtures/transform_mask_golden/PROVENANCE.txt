@@ -5,8 +5,8 @@ re-captured at atlas format v7 and again once the QUAD_* hint started firing
 Single-threaded (NT_BUILDER_THREADS=1), nt_atlas_opts_defaults().
 Atlas name "transform_golden" — the name seeds the texture page resource ids,
 so the SHA depends on it; re-capture with any other name will not match.
-etalon_all      = allow_transform=true  sha256 4d2e67ebda42205e12b797024d60509d5c5096075505b0d9f2518879017e6370
-etalon_identity = allow_transform=false sha256 53ca2acd6cdacab0cfb6c1514a3753b963b354d005f3c6834a3af4a91052b4c7
+etalon_all      = allow_transform=true
+etalon_identity = allow_transform=false
 test_atlas_transform_mask re-packs the same fixture with allowed_transforms=0xFF/0x01
 and asserts byte-identity against these dump + sha256 files.
 Both packs are captured with atlas dedup explicitly OFF, so these etalons are a
@@ -36,3 +36,14 @@ NTPACK v5 migration (2026-12-16): recaptured pack SHA after shortening the
 header to 12 bytes, dropping the data padding and switching the checksum to
 XXH64. Reverse conversion of every new pack to v4 reproduced its previous SHA
 exactly; payloads and structural region dumps are unchanged.
+
+Atlas v9 / ATLAS_PAGE migration (2026-12-22): recaptured pack SHA after atlas
+pages became NT_ASSET_ATLAS_PAGE entries (type 10, was TEXTURE) and the atlas
+format moved to version 9. Reverse conversion of every new pack (page type back
+to TEXTURE, atlas version back to 8, checksum recomputed) reproduced its
+previous SHA exactly; payloads and structural region dumps are unchanged.
+
+Atlas v9 region layout (2026-12-22): NtAtlasRegion fields reordered to the
+runtime nt_texture_region_t layout (activation copies the array whole).
+Reverse conversion of every new pack (regions back to the old field order,
+checksum recomputed) reproduced its previous SHA exactly.

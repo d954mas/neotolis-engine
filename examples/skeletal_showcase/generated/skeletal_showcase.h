@@ -23,7 +23,6 @@
 #define ASSET_TEXTURE_SKELETAL_SHOWCASE_KAYKIT_TEXTURE ((nt_hash64_t){0xDD88C95FA9433343ULL}) /* skeletal_showcase/kaykit.texture */
 #define ASSET_TEXTURE_SKELETAL_SHOWCASE_TINT_TEXTURE ((nt_hash64_t){0xADFD7062B73081D1ULL}) /* skeletal_showcase/tint.texture */
 #define ASSET_TEXTURE_SKELETAL_SHOWCASE_WHITE_TEXTURE ((nt_hash64_t){0x20A6950FDA55BD5FULL}) /* skeletal_showcase/white.texture */
-#define ASSET_TEXTURE_SKELETAL_SHOWCASE_UI_TEX0 ((nt_hash64_t){0x7CA2C6FD03D37F1AULL}) /* skeletal_showcase_ui/tex0 */
 
 /* --- SHADER --- */
 #define ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG ((nt_hash64_t){0x407D2737917D7489ULL}) /* assets/shaders/mesh_inst.frag */

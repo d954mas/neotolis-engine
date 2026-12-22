@@ -78,7 +78,6 @@ static nt_program_ref_t s_text_program;
 static nt_font_t s_font;
 static nt_atlas_region_ref_t s_btn_glyphs[2][NT_GAMEPAD_BUTTON_COUNT];
 static nt_atlas_region_ref_t s_axis_glyphs[2][NT_GAMEPAD_AXIS_COUNT];
-static bool s_atlas_bound;
 static bool s_font_bound;
 
 static gp_inspector_t s_inspector;
@@ -169,12 +168,6 @@ static void link_programs(void) {
 }
 
 static void try_bind_ui_resources(void) {
-    if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        const uint32_t white_region = nt_atlas_find_region(s_atlas_handle, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS__WHITE.value);
-        NT_ASSERT(white_region != NT_ATLAS_INVALID_REGION);
-        nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, white_region);
-        s_atlas_bound = true;
-    }
     if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_GAMEPAD_SHOWCASE_MONO, &size);
@@ -184,7 +177,7 @@ static void try_bind_ui_resources(void) {
     }
 }
 
-static bool ui_ready(void) { return s_atlas_bound && s_font_bound && nt_gfx_program_ready(s_sprite_program.program) && nt_gfx_program_ready(s_text_program.program); }
+static bool ui_ready(void) { return s_font_bound && nt_gfx_program_ready(s_sprite_program.program) && nt_gfx_program_ready(s_text_program.program); }
 // #endregion
 
 // #region custom_shapes
@@ -318,7 +311,7 @@ static void ui_labelf(const nt_ui_label_style_t *st, const char *fmt, ...) {
     nt_ui_label(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_TEXT), buf, st);
 }
 
-static void declare_glyph(nt_atlas_region_ref_t *ref, float size_px, bool lit) {
+static void declare_glyph(nt_atlas_region_ref_t ref, float size_px, bool lit) {
     nt_ui_image_style_t st = nt_ui_image_style_defaults();
     st.color_packed = lit ? 0xFFFFFFFFU : NT_RGBA8(194, 204, 216, 255);
     const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(size_px), CLAY_SIZING_FIXED(size_px)}}};
@@ -350,7 +343,7 @@ static void declare_diagram_button(nt_gamepad_button_t btn_id, const nt_gamepad_
           .backgroundColor = bg,
           .border = {.color = border, .width = {1, 1, 1, 1, 0}},
           .userData = NT_UI_CLAY_DATA(LAYER_UI_BG)}) {
-        declare_glyph(&s_btn_glyphs[family][btn_id], 20.0F, is_down);
+        declare_glyph(s_btn_glyphs[family][btn_id], 20.0F, is_down);
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 1}}) {
             nt_ui_label(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_TEXT), desc->label[family], is_down ? &k_lbl_bright : &k_lbl_body);
             nt_ui_label(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_TEXT), desc->engine_name, &k_lbl_sub);
@@ -373,7 +366,7 @@ static void declare_trigger_bar(nt_gamepad_axis_t axis, const nt_gamepad_t *pad,
           .backgroundColor = k_bg_card,
           .border = {.color = k_border_card, .width = {1, 1, 1, 1, 0}},
           .userData = NT_UI_CLAY_DATA(LAYER_UI_BG)}) {
-        declare_glyph(&s_axis_glyphs[family][axis], 24.0F, value > 0.05F);
+        declare_glyph(s_axis_glyphs[family][axis], 24.0F, value > 0.05F);
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 4}}) {
             CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_CENTER}}}) {
                 ui_labelf(&k_lbl_body, "%s (%s)", desc->label[family], desc->engine_name);
@@ -422,7 +415,7 @@ static void declare_stick_card(bool is_right, const nt_gamepad_t *pad, gp_family
           .border = {.color = border, .width = {1, 1, 1, 1, 0}},
           .userData = NT_UI_CLAY_DATA(LAYER_UI_BG)}) {
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = 6, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_CENTER}}}) {
-            declare_glyph(&s_axis_glyphs[family][k_sticks[s].ax], 20.0F, lit);
+            declare_glyph(s_axis_glyphs[family][k_sticks[s].ax], 20.0F, lit);
             ui_labelf(&k_lbl_body, "%s (%s) +X R / +Y D", k_sticks[s].title, k_gp_buttons[k_sticks[s].click_btn].label[family]);
         }
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(172), CLAY_SIZING_FIXED(172)}}, .custom = {.customData = alloc_custom_cmd(emit_stick_plot, payload)}}) {}
@@ -597,7 +590,7 @@ static void declare_digital_cell(nt_gamepad_button_t bi, const nt_gamepad_t *pad
         st = &k_lbl_bright;
     }
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = 4, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_CENTER}}}) {
-        declare_glyph(&s_btn_glyphs[family][bi], 16.0F, p || r || d);
+        declare_glyph(s_btn_glyphs[family][bi], 16.0F, p || r || d);
         ui_labelf(st, "%-14s -> %-8s %c%c%c", bd->engine_name, bd->label[family], p ? 'P' : '-', r ? 'R' : '-', d ? 'D' : '-');
     }
 }
@@ -608,7 +601,7 @@ static void declare_axis_cell(nt_gamepad_axis_t ai, const nt_gamepad_t *pad, gp_
     const bool nonzero = fabsf(val) > 0.005F;
     const nt_ui_label_style_t *st = nonzero ? &k_lbl_body : &k_lbl_dim;
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childGap = 4, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_CENTER}}}) {
-        declare_glyph(&s_axis_glyphs[family][ai], 16.0F, nonzero);
+        declare_glyph(s_axis_glyphs[family][ai], 16.0F, nonzero);
         if (ai >= NT_GAMEPAD_LEFT_TRIGGER) {
             ui_labelf(st, "%-13s -> %-4s  %.3f", ad->engine_name, ad->label[family], (double)val);
         } else {
@@ -834,7 +827,7 @@ int main(void) {
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof(s_scratch_mem));
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init();
+    nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
     nt_ui_module_init();
@@ -857,6 +850,7 @@ int main(void) {
     s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_text_program.label = "gamepad_showcase/text";
     s_atlas_handle = nt_resource_request(ASSET_ATLAS_GAMEPAD_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
+    nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS__WHITE.value);
     init_glyph_refs();
 
     nt_material_create_desc_t ui_material = {.blend = nt_blend_alpha_premultiplied(), .cull_mode = NT_CULL_NONE, .label = "gamepad_showcase_ui_sprite"};
@@ -932,6 +926,7 @@ int main(void) {
     nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();

@@ -574,9 +574,7 @@ static nt_material_t s_sprite_material;
 static nt_material_t s_text_material;
 static nt_program_ref_t s_sprite_program;
 static nt_program_ref_t s_text_program;
-static bool s_atlas_bound;
 static bool s_font_bound;
-static uint32_t s_white_region;
 static nt_ui_button_style_t s_button_style;
 static nt_ui_slider_style_t s_slider_style;
 static nt_ui_checkbox_style_t s_checkbox_style;
@@ -1947,10 +1945,9 @@ static void replace_cpu_mesh(cpu_mesh_t *source, const uint8_t *data, const char
 }
 
 /* MESH on_post_resolve: every new publication of an imported mesh replaces its copy. */
-static void on_mesh_published(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle, void *user_data) {
+static void on_mesh_published(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle) {
     (void)size;
     (void)runtime_handle;
-    (void)user_data;
     for (uint32_t rig = RIG_FOX; rig < RIG_KNIGHT; ++rig) {
         if (handle.id == s_mesh_resource[rig].id) {
             replace_cpu_mesh(&s_cpu_mesh[rig], data, s_rig_names[rig]);
@@ -2522,12 +2519,6 @@ static void link_programs(void) {
 }
 
 static void try_bind_resources(void) {
-    if (!s_atlas_bound && nt_resource_is_ready(s_atlas)) {
-        s_white_region = nt_atlas_find_region(s_atlas, ASSET_ATLAS_REGION_SKELETAL_SHOWCASE_UI__WHITE.value);
-        NT_ASSERT(s_white_region != NT_ATLAS_INVALID_REGION);
-        nt_ui_set_atlas_white_region(s_ui, s_atlas, s_white_region);
-        s_atlas_bound = true;
-    }
     if (!s_font_bound && nt_resource_pack_state(nt_hash32_str("skeletal_showcase")) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(nt_hash32_str("skeletal_showcase"), ASSET_FONT_SKELETAL_SHOWCASE_FONT, &size);
@@ -4817,7 +4808,6 @@ static void frame(void) {
         nt_shape_renderer_restore_gpu();
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        s_atlas_bound = false;
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -4846,8 +4836,8 @@ static void frame(void) {
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A minimized window (empty framebuffer) skips the UI frame; the 800x600 stand-in keeps the uniforms finite. */
-    const bool ready = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_atlas_bound && s_font_bound && sprite_info != NULL && text_info != NULL &&
-                       nt_gfx_program_ready(sprite_info->program) && nt_gfx_program_ready(text_info->program);
+    const bool ready = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_font_bound && sprite_info != NULL && text_info != NULL && nt_gfx_program_ready(sprite_info->program) &&
+                       nt_gfx_program_ready(text_info->program);
     if (ready) {
         const float css_w = g_nt_window.width > 0U ? (float)g_nt_window.width : fb_w;
         const float css_h = g_nt_window.height > 0U ? (float)g_nt_window.height : fb_h;
@@ -5111,7 +5101,7 @@ int main(int argc, char *argv[]) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
     /* Capacity counts every skeletal asset of the mounted packs: an NSKL and an NSKN per imported rig plus the clips. */
     nt_skeletal_assets_init(SKELETAL_ASSET_COUNT);
-    nt_atlas_init();
+    nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 24});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
     nt_shape_renderer_init();
@@ -5130,6 +5120,7 @@ int main(int argc, char *argv[]) {
     s_text_program.label = "skeletal_showcase/text";
     s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas = nt_resource_request(ASSET_ATLAS_SKELETAL_SHOWCASE_UI, NT_ASSET_ATLAS);
+    nt_ui_set_atlas_white_region(s_ui, s_atlas, ASSET_ATLAS_REGION_SKELETAL_SHOWCASE_UI__WHITE.value);
 
     s_rig_resource[RIG_FOX] = nt_resource_request(ASSET_SKELETON_SKELETAL_SHOWCASE_FOX_NSKL, NT_ASSET_SKELETON);
     s_rig_resource[RIG_CESIUMMAN] = nt_resource_request(ASSET_SKELETON_SKELETAL_SHOWCASE_CESIUMMAN_NSKL, NT_ASSET_SKELETON);
@@ -5203,6 +5194,7 @@ int main(int argc, char *argv[]) {
     nt_material_destroy(s_text_material);
     nt_material_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_skeletal_assets_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();

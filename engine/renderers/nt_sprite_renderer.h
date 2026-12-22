@@ -1,12 +1,12 @@
 #ifndef NT_SPRITE_RENDERER_H
 #define NT_SPRITE_RENDERER_H
 
+#include "atlas/nt_atlas.h"
 #include "core/nt_assert.h"
 #include "core/nt_types.h"
 #include "material/nt_material.h"
 #include "pool/nt_pool.h"
 #include "render/nt_render_defs.h"
-#include "resource/nt_resource.h"
 
 _Static_assert(NT_POOL_SLOT_SHIFT == 16 && NT_POOL_SLOT_MASK == UINT16_MAX, "sprite batch key requires 16-bit material slots");
 
@@ -28,15 +28,13 @@ _Static_assert(sizeof(nt_sprite_vertex_t) == 20, "sprite vertex must be 20 bytes
 #define NT_SPRITE_CUSTOM_STRIDE_MAX 64
 #endif
 
-/* Only RESOLVED, non-tombstoned sprites have a page_resource. Material and the
- * currently published texture must stay live and unrebound until draw_list returns.
- * Store the returned token unchanged: draw_list takes a run's page from its first item. */
-static inline uint32_t nt_sprite_renderer_batch_key(nt_material_t material, nt_resource_t page_resource) {
+/* page is a RESOLVED sprite's resolved.page. The material and the page's atlas must stay live until
+ * draw_list returns. Store the returned token unchanged: draw_list takes a run's page from its first item. */
+static inline uint32_t nt_sprite_renderer_batch_key(nt_material_t material, nt_texture_t page) {
     uint32_t material_slot = nt_pool_slot_index(material.id);
     NT_ASSERT(material_slot != 0);
-    NT_ASSERT(page_resource.id != 0);
-    uint32_t texture_slot = nt_pool_slot_index(nt_resource_get(page_resource));
-    return (material_slot << NT_POOL_SLOT_SHIFT) | texture_slot;
+    NT_ASSERT(page.id != 0);
+    return (material_slot << NT_POOL_SLOT_SHIFT) | nt_pool_slot_index(page.id);
 }
 
 /* ---- Contracts ----
@@ -49,16 +47,16 @@ static inline uint32_t nt_sprite_renderer_batch_key(nt_material_t material, nt_r
  * Each emit and run applies its material (nt_material_apply): the Material block and the
  * material's own textures. The atlas page is a draw texture named u_texture with the page's
  * default sampler (baked by the builder); a material does not declare it, and a program that
- * does not sample it ignores it. A sprite whose page is not resolved yet is skipped. Every
- * declared material slot must resolve to a texture (register a placeholder for async loads). */
+ * does not sample it ignores it. Every declared material slot must resolve to a texture
+ * (register a placeholder for async loads). */
 
 /* Destroys the cached vertex inputs. Required before nt_gfx_shutdown or a gfx re-init: new gfx
  * pools reuse handle ids. */
 void nt_sprite_renderer_shutdown(void);
 
 /* Contracts:
- *   1. Caller pre-filters invisible, unresolved, and tombstoned sprites;
- *      renderer draws every entry.
+ *   1. Caller pre-filters invisible and unresolved sprites; renderer draws
+ *      every entry. Sync sprite_comp after the last resource change (asserted).
  *   2. Equal batch keys share material and page: a run draws with its first item's page.
  *   3. Frame blocks (Globals, game blocks) are the caller's: bind them in the
  *      pass before draw_list; the renderer binds only Material (nt_material_apply).
@@ -86,22 +84,22 @@ void nt_sprite_renderer_set_material(nt_material_t mat);
 
 /* Emit one atlas region at one mat4 transform.
  *
- *   atlas         - must be a READY atlas resource (asserted).
- *   region_index  - tombstoned regions silently no-op.
+ *   sprite        - a region of a live atlas object (asserted), e.g. from
+ *                   nt_atlas_ref_resolve.
  *   world_matrix  - 16-float column-major mat4 (cglm convention). Only
  *                   m[0/1/2/4/5/6/12/13/14] are read: columns 0+1 carry
  *                   2D rotation/scale, m[12/13/14] carry translation.
  *   origin_x, _y  - pivot in normalized region-space (e.g. {0.5, 0.5}).
  *   color_packed  - 0xAABBGGRR, straight alpha (the shader premultiplies).
  *   flip_bits     - NT_SPRITE_FLAG_FLIP_X | _FLIP_Y, 0 = none. */
-void nt_sprite_renderer_emit_region(nt_resource_t atlas, uint32_t region_index, const float *world_matrix, float origin_x, float origin_y, uint32_t color_packed, uint8_t flip_bits,
-                                    const float *custom, uint8_t custom_bytes);
+void nt_sprite_renderer_emit_region(nt_atlas_sprite_t sprite, const float *world_matrix, float origin_x, float origin_y, uint32_t color_packed, uint8_t flip_bits, const float *custom,
+                                    uint8_t custom_bytes);
 
 /* Emit a 9-quad slice9 image. Same vertex format, local space and pipeline as
  * emit_region: the grid is built Y-up around the pivot and flip_bits mirror it
  * by negating positions, so the caller's world_matrix decides which way is up.
  *
- *   atlas, region_index - must be READY; tombstones no-op.
+ *   sprite              - as emit_region.
  *   world_matrix        - 16-float column-major mat4, same convention as
  *                         emit_region. Pass NT_MATH_MAT4_IDENTITY for none.
  *   w, h                - rendered size in the matrix's units.
@@ -119,27 +117,26 @@ void nt_sprite_renderer_emit_region(nt_resource_t atlas, uint32_t region_index, 
  *                         blob triangles; mirroring reverses that, as in emit_region.
  *
  * Emits 16 vertices + 54 indices (4x4 shared grid). */
-void nt_sprite_renderer_emit_slice9(nt_resource_t atlas, uint32_t region_index, const float *world_matrix, float w, float h, float origin_x, float origin_y, const uint16_t src_lrtb[4],
-                                    float slice9_scale, uint32_t color_packed, uint8_t flip_bits, const float *custom, uint8_t custom_bytes);
+void nt_sprite_renderer_emit_slice9(nt_atlas_sprite_t sprite, const float *world_matrix, float w, float h, float origin_x, float origin_y, const uint16_t src_lrtb[4], float slice9_scale,
+                                    uint32_t color_packed, uint8_t flip_bits, const float *custom, uint8_t custom_bytes);
 
 /* Emit an arbitrary triangle list sampling a single UV from the given
  * atlas region. Intended for solid-color shapes drawn against a
  * white-pixel region (rounded corners, ring sectors, custom fan/strip).
  *
- *   atlas, region_index - the region whose UV centroid is sampled by
+ *   sprite              - the region whose UV centroid is sampled by
  *                         every emitted vertex. Centroid (mean of region
  *                         vertex UVs) avoids texel-corner sampling that
  *                         would bleed neighbours under linear filtering.
- *                         Region must be READY and have vertex_count > 0;
- *                         tombstones no-op.
+ *                         Live atlas and region asserted, as emit_region.
  *   positions           - vertex_count XY pairs in local space.
  *   indices             - index_count uint16s, local to this emit. Must
  *                         reference indices < vertex_count.
  *   world_matrix        - 16-float column-major mat4 (cglm convention),
  *                         same subset read as emit_region.
  *   color_packed        - 0xAABBGGRR. */
-void nt_sprite_renderer_emit_geometry(nt_resource_t atlas, uint32_t region_index, const float (*positions)[2], uint32_t vertex_count, const uint16_t *indices, uint32_t index_count,
-                                      const float *world_matrix, uint32_t color_packed, const float *custom, uint8_t custom_bytes);
+void nt_sprite_renderer_emit_geometry(nt_atlas_sprite_t sprite, const float (*positions)[2], uint32_t vertex_count, const uint16_t *indices, uint32_t index_count, const float *world_matrix,
+                                      uint32_t color_packed, const float *custom, uint8_t custom_bytes);
 
 // #region test_access
 #ifdef NT_TEST_ACCESS

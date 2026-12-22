@@ -212,7 +212,7 @@ static nt_ui_rich_style_t base_with_atlas(nt_resource_t atlas) {
     nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
     base.font_id[1] = s_fx.stub_font;
     base.font_id[3] = s_fx.stub_font;
-    base.default_atlas = nt_atlas_ref(atlas, 0U); /* name_hash filled per-image by the parser/builder */
+    base.default_atlas = atlas;
     return base;
 }
 
@@ -228,7 +228,8 @@ static void test_markup_equals_builder_core(void) {
     nt_ui_rich_text_n(s_fx.ctx, "HP", 2);
     nt_ui_rich_pop(s_fx.ctx);
     nt_ui_rich_text_n(s_fx.ctx, " ", 1);
-    nt_ui_rich_image(s_fx.ctx, nt_atlas_ref(atlas, heart), NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+    nt_atlas_region_ref_t img_ref_1 = nt_atlas_ref(atlas, heart);
+    nt_ui_rich_image(s_fx.ctx, img_ref_1, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
     nt_ui_rich_text_n(s_fx.ctx, " full", 5);
     nt_ui_rich_end(s_fx.ctx);
     run_snapshot_t builder;
@@ -302,7 +303,8 @@ static void test_markup_img_alias(void) {
     const uint64_t gold = nt_hash64_str("gold").value;
 
     nt_ui_rich_begin(s_fx.ctx, &base);
-    nt_ui_rich_image(s_fx.ctx, nt_atlas_ref(icons_atlas, gold), NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+    nt_atlas_region_ref_t img_ref_2 = nt_atlas_ref(icons_atlas, gold);
+    nt_ui_rich_image(s_fx.ctx, img_ref_2, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
     nt_ui_rich_end(s_fx.ctx);
     run_snapshot_t builder;
     snapshot_runs(s_fx.ctx, &builder);

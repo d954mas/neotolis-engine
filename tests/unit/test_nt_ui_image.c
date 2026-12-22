@@ -54,18 +54,18 @@ static const Clay_RenderCommand *find_first_image_cmd(const nt_ui_context_t *ctx
 static void test_image_basic(void) {
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, &ref, &s_style_default, NULL); }
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, ref, &s_style_default, NULL); }
     nt_ui_end(s_fx.ctx);
 
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
     TEST_ASSERT_NOT_NULL(c);
     TEST_ASSERT_NOT_NULL(c->renderData.image.imageData);
 
-    /* Payload carries the atlas handle and region index. */
+    /* Payload carries the atlas object and region index. */
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.handle.id, p->atlas.id);
-    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->region_index);
+    TEST_ASSERT_EQUAL_UINT32(minimal_ui_atlas_object(&s_fx.atlas).id, p->sprite.atlas.id);
+    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->sprite.region);
 }
 
 /* ---- Test 2: slice9 override copies to payload ---- */
@@ -78,8 +78,8 @@ static void test_image_slice9_override(void) {
     };
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, &ref, &s, NULL); }
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, ref, &s, NULL); }
     nt_ui_end(s_fx.ctx);
 
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
@@ -101,8 +101,8 @@ static void test_image_tint_color(void) {
     };
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, &ref, &s, NULL); }
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, ref, &s, NULL); }
     nt_ui_end(s_fx.ctx);
 
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
@@ -119,8 +119,8 @@ static void test_image_element_data_passthrough(void) {
     int marker = 77;
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NT_UI_DATA_FULL(5, &marker), &ref, &s_style_default, NULL); }
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NT_UI_DATA_FULL(5, &marker), ref, &s_style_default, NULL); }
     nt_ui_end(s_fx.ctx);
 
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
@@ -141,8 +141,8 @@ static void test_image_flip_bits(void) {
     };
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, &ref, &s, NULL); }
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, ref, &s, NULL); }
     nt_ui_end(s_fx.ctx);
 
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
@@ -163,8 +163,8 @@ static void test_image_flags_origin(void) {
     };
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, &ref, &s, NULL); }
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, ref, &s, NULL); }
     nt_ui_end(s_fx.ctx);
 
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
@@ -188,14 +188,12 @@ static void test_image_style_defaults(void) {
 /* Fixture white region 0 is registered under this name hash (ui_atlas.c region0). */
 #define UI_ATLAS_WHITE_HASH 0x57484954454E4555ULL /* "WHITEENU" */
 
-/* ---- Test 8: ref built unresolved resolves to the white index under a ready atlas + memoizes ---- */
+/* ---- Test 8: a ref by name resolves to the white index under a ready atlas ---- */
 static void test_image_resolves_from_invalid_under_ready_atlas(void) {
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    /* Constructed unresolved (region == INVALID); the fixture atlas is READY so the engine resolves it. */
-    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, UI_ATLAS_WHITE_HASH);
-    TEST_ASSERT_EQUAL_UINT32(NT_ATLAS_INVALID_REGION, ref.region);
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, &ref, &s_style_default, NULL); }
+    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, UI_ATLAS_WHITE_HASH);
+    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, ref, &s_style_default, NULL); }
     nt_ui_end(s_fx.ctx);
 
     /* (a) an IMAGE command was emitted. */
@@ -203,23 +201,26 @@ static void test_image_resolves_from_invalid_under_ready_atlas(void) {
     TEST_ASSERT_NOT_NULL(c);
     /* (b) the payload resolved to the white region index. */
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->region_index);
-    /* (c) the ref was memoized back (no longer INVALID). */
-    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, ref.region);
+    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->sprite.region);
 }
 
-/* ---- Test 9: ref with a name never present skips emit, no assert (NOT a death test) ---- */
-static void test_image_unresolved_skips_emit_no_assert(void) {
+/* ---- Test 9: an unresolved ref keeps the element's box and draws nothing ---- */
+static void test_image_unresolved_keeps_box_draws_nothing(void) {
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    /* Atlas is READY so resolve runs, but find_region returns INVALID for a never-present name. */
-    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFCAFEBABEULL);
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, &ref, &s_style_default, NULL); }
+    /* The atlas is ready, the name is not in it. */
+    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFCAFEBABEULL);
+    const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(20)}}};
+    CLAY({.id = CLAY_ID("wrap")}) { nt_ui_image(s_fx.ctx, NULL, ref, &s_style_default, &decl); }
     nt_ui_end(s_fx.ctx);
 
-    /* No IMAGE command emitted; the ref stays INVALID; reaching here means no assert fired. */
     TEST_ASSERT_NULL(find_first_image_cmd(s_fx.ctx));
-    TEST_ASSERT_EQUAL_UINT32(NT_ATLAS_INVALID_REGION, ref.region);
+    TEST_ASSERT_EQUAL_UINT32(0U, s_fx.ctx->frozen_cmds.length);
+    Clay_SetCurrentContext(s_fx.ctx->clay);
+    const Clay_ElementData wrap = Clay_GetElementData(CLAY_ID("wrap"));
+    TEST_ASSERT_TRUE(wrap.found);
+    TEST_ASSERT_TRUE(wrap.boundingBox.width == 40.0F);  /* NOLINT(cert-flp30-c) exact literal */
+    TEST_ASSERT_TRUE(wrap.boundingBox.height == 20.0F); /* NOLINT(cert-flp30-c) exact literal */
 }
 
 /* ---- Death tests (NT_ASSERT_FULL only) ---- */
@@ -229,8 +230,8 @@ static void test_image_unresolved_skips_emit_no_assert(void) {
 static void test_image_null_style_asserts(void) {
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, 0);
-    CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT(nt_ui_image(s_fx.ctx, NULL, &ref, NULL, NULL)); }
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT(nt_ui_image(s_fx.ctx, NULL, ref, NULL, NULL)); }
     nt_ui_end(s_fx.ctx);
 }
 
@@ -239,8 +240,8 @@ static void test_image_invalid_atlas_asserts(void) {
     nt_resource_t bad = {.id = 0};
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(bad, 0, 0);
-    CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT(nt_ui_image(s_fx.ctx, NULL, &ref, &s_style_default, NULL)); }
+    nt_atlas_region_ref_t ref = nt_atlas_ref(bad, MINIMAL_UI_ATLAS_WHITE_HASH);
+    CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT(nt_ui_image(s_fx.ctx, NULL, ref, &s_style_default, NULL)); }
     nt_ui_end(s_fx.ctx);
 }
 
@@ -267,10 +268,10 @@ static uint16_t top_edge_v(uint32_t vertex_count) {
 
 static uint16_t walk_image_top_edge_v(const nt_ui_image_style_t *style) {
     nt_pointer_t mouse = {0};
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.packed_region_idx);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_PACKED_HASH);
     const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(60)}}};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, &ref, style, &decl); }
+    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, ref, style, &decl); }
     nt_ui_end(s_fx.ctx);
     nt_ui_walk(s_fx.ctx);
     return top_edge_v(nt_sprite_test_last_emit().vertex_count);
@@ -329,10 +330,10 @@ static void test_image_black_tint_faded_out_draws_no_opaque_white(void) {
     st.color_packed = 0xFF000000U;
     const nt_ui_transform_t t = nt_ui_transform_defaults();
     nt_pointer_t mouse = {0};
-    nt_atlas_region_ref_t ref = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(60)}}};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("root"), .userData = NT_UI_CLAY_DATA_XFORM(0U, &t, 0.0F)}) { nt_ui_image(s_fx.ctx, NULL, &ref, &st, &decl); }
+    CLAY({.id = CLAY_ID("root"), .userData = NT_UI_CLAY_DATA_XFORM(0U, &t, 0.0F)}) { nt_ui_image(s_fx.ctx, NULL, ref, &st, &decl); }
     nt_ui_end(s_fx.ctx);
     const uint32_t vertex_used = g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].used;
     nt_ui_walk(s_fx.ctx);
@@ -382,7 +383,7 @@ int main(void) {
     RUN_TEST(test_image_flags_origin);
     RUN_TEST(test_image_style_defaults);
     RUN_TEST(test_image_resolves_from_invalid_under_ready_atlas);
-    RUN_TEST(test_image_unresolved_skips_emit_no_assert);
+    RUN_TEST(test_image_unresolved_keeps_box_draws_nothing);
     RUN_TEST(test_image_slice9_orientation_matches_single_quad);
     RUN_TEST(test_image_zero_border_override_emits_plain_quad);
     RUN_TEST(test_image_black_tint_faded_out_draws_no_opaque_white);

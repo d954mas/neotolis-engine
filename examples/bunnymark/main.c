@@ -83,9 +83,9 @@ static nt_resource_t s_atlas_handle;
 
 /* HD/SD toggle state — demo starts in SD.
  *
- * The toggle works by mounting/unmounting the HD pack at higher priority than
- * the SD pack. Atlas merge re-maps regions in place so all live
- * SpriteComponent.region_index values stay valid across the toggle. */
+ * The first toggle mounts the HD pack above the SD pack; later ones move its
+ * priority below SD and back. Each pack publishes its own atlas object; sprite sync finds every
+ * live sprite's region again by name in the new one. */
 static bool s_hd_active = false;
 static bool s_hd_load_started = false;
 
@@ -116,14 +116,17 @@ static uint32_t s_bunny_count;
 static bool s_initial_spawned;
 static uint32_t s_initial_count = BUNNY_INITIAL_COUNT;
 
-static uint16_t s_variant_region_idx[5]; /* resolved at startup once */
+/* Region hashes are codegen'd by the builder into bunnymark_sd.h. */
+static const nt_hash64_t k_variant_regions[5] = {
+    ASSET_ATLAS_REGION_BUNNIES_BUNNY_RED_PNG,    ASSET_ATLAS_REGION_BUNNIES_BUNNY_GREEN_PNG,  ASSET_ATLAS_REGION_BUNNIES_BUNNY_BLUE_PNG,
+    ASSET_ATLAS_REGION_BUNNIES_BUNNY_YELLOW_PNG, ASSET_ATLAS_REGION_BUNNIES_BUNNY_PURPLE_PNG,
+};
 
 static nt_render_item_t s_items[BUNNY_MAX];
 
 static nt_bunny_rng_t s_rng = {.state = 0x9E3779B97F4A7C15ULL}; /* non-zero seed */
 
 static bool s_pack_dumped;
-static bool s_atlas_resolved;
 
 /* ---- Helpers ---- */
 
@@ -144,9 +147,8 @@ static bool tap_zone_hit(float px, float py, float w, float h) {
     return (px >= w - TAP_ZONE_W) && (px <= w) && (py >= 0.0F) && (py <= TAP_ZONE_H);
 }
 
-/* Mount or unmount the HD pack at higher priority than SD. Atlas merge re-maps
- * regions in place — region_index values stay stable across the toggle, so
- * live bunnies don't need set_region re-binding. */
+/* Mount the HD pack, or move its priority across SD. Sprites keep their
+ * region names, so the next sync rebinds live bunnies to the published atlas. */
 static void toggle_atlas_quality(void) {
     if (!s_hd_load_started) {
         /* First activation: mount the HD pack at a higher priority than SD
@@ -177,26 +179,6 @@ static void toggle_atlas_quality(void) {
 }
 // #endregion
 
-static void resolve_atlas_regions(void) {
-    if (s_atlas_resolved || !nt_resource_is_ready(s_atlas_handle)) {
-        return;
-    }
-    /* Region hashes are codegen'd by the builder into bunnymark_sd.h —
-     * single source of truth. If the builder's hash function or region
-     * naming changes, this rebuilds against the new constants automatically. */
-    static const nt_hash64_t names[5] = {
-        ASSET_ATLAS_REGION_BUNNIES_BUNNY_RED_PNG,    ASSET_ATLAS_REGION_BUNNIES_BUNNY_GREEN_PNG,  ASSET_ATLAS_REGION_BUNNIES_BUNNY_BLUE_PNG,
-        ASSET_ATLAS_REGION_BUNNIES_BUNNY_YELLOW_PNG, ASSET_ATLAS_REGION_BUNNIES_BUNNY_PURPLE_PNG,
-    };
-    for (int i = 0; i < 5; i++) {
-        uint32_t ridx = nt_atlas_find_region(s_atlas_handle, names[i].value);
-        NT_ASSERT(ridx != NT_ATLAS_INVALID_REGION && "bunny region not found in atlas");
-        s_variant_region_idx[i] = (uint16_t)ridx;
-    }
-    s_atlas_resolved = true;
-    nt_log_info("Bunnymark: atlas resolved, 5 region indices cached");
-}
-
 // #region spawn
 static void init_bunny_entity(uint32_t i) {
     s_entities[i] = nt_entity_create();
@@ -220,14 +202,10 @@ static void spawn_one_defold(void) {
     if (s_bunny_count >= BUNNY_MAX) {
         return; /* hard cap */
     }
-    if (!s_atlas_resolved) {
-        return;
-    }
     uint32_t i = s_bunny_count++;
     init_bunny_entity(i);
     nt_bunny_init_defold(&s_bunnies[i], (float)s_canvas_w(), &s_rng);
-    /* Region picked per spawn from the cached 5. */
-    nt_sprite_comp_set_region(s_entities[i], s_atlas_handle, s_variant_region_idx[s_bunnies[i].variant]);
+    nt_sprite_comp_set_region(s_entities[i], nt_atlas_ref(s_atlas_handle, k_variant_regions[s_bunnies[i].variant].value));
     *nt_transform_comp_dirty(s_entities[i]) = true;
 }
 
@@ -307,9 +285,7 @@ static void frame(void) {
         s_pack_dumped = true;
     }
 
-    /* Atlas region indices resolve once — picks variant per spawn. */
-    resolve_atlas_regions();
-    if (s_atlas_resolved && !s_initial_spawned) {
+    if (nt_resource_is_ready(s_atlas_handle) && !s_initial_spawned) {
         spawn_n_defold(s_initial_count);
         s_initial_spawned = true;
     }
@@ -407,7 +383,7 @@ static void frame(void) {
 
     /* ---- Render ---- */
     const nt_material_info_t *mat_info = nt_material_get_info(s_sprite_material);
-    bool can_render = s_atlas_resolved && mat_info && nt_gfx_program_ready(mat_info->program) && s_bunny_count > 0;
+    bool can_render = nt_resource_is_ready(s_atlas_handle) && mat_info && nt_gfx_program_ready(mat_info->program) && s_bunny_count > 0;
 
     /* nt_debug_overlay reads frame total via segment named "frame" by convention. */
 #if NT_METRICS_ENABLED && NT_GFX_GPU_TIMING_ENABLED
@@ -429,13 +405,9 @@ static void frame(void) {
             if (sprite_idx == UINT16_MAX || (sprites.flags[sprite_idx] & NT_SPRITE_FLAG_RESOLVED) == 0) {
                 continue;
             }
-            const nt_sprite_resolved_region_t *resolved = &sprites.resolved[sprite_idx];
-            if (resolved->region->vertex_count == 0) {
-                continue;
-            }
             s_items[item_count].sort_key = 0; /* unsorted in Bunnymark; renderer ignores */
             s_items[item_count].entity = s_entities[i].id;
-            s_items[item_count].batch_key = nt_sprite_renderer_batch_key(s_sprite_material, resolved->page_resource);
+            s_items[item_count].batch_key = nt_sprite_renderer_batch_key(s_sprite_material, sprites.resolved[sprite_idx].page);
             item_count++;
         }
         nt_sprite_renderer_draw_list(s_items, item_count);
@@ -580,7 +552,7 @@ int main(int argc, char **argv) {
     /* Activators */
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init();
+    nt_atlas_init(2); /* SD and HD both stay mounted */
 
     /* Components — capacity sized for full bunny pool. */
     nt_entity_init(&(nt_entity_desc_t){.max_entities = BUNNY_MAX + 8});
@@ -678,6 +650,7 @@ int main(int argc, char **argv) {
     nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();

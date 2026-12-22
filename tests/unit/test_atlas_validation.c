@@ -1,17 +1,44 @@
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "atlas/nt_atlas.h"
+#include "graphics/nt_gfx.h"
 #include "nt_atlas_format.h"
+#include "resource/nt_resource.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/nt_gfx_fake.h"
+#include "test_helpers/nt_gfx_test_desc.h"
+#include "test_helpers/nt_test_pack.h"
 #include "unity.h"
 
-void setUp(void) { nt_test_assert_install(); }
-void tearDown(void) {}
+/* The activator asserts malformed structure: each blob goes through a real pack and resource step. */
 
-/* Minimal valid v8 blob: 1 region, `page_count` pages (each region needs a
- * backing page), 4 vertices, 6 indices, sections tightly packed. Offsets stay
- * consistent for ANY page_count so a cap test isolates the cap check alone. */
+#define BLOB_ATLAS_ID 0xA71A5ULL
+#define MAX_TEST_PACKS 4
+
+static uint8_t *s_packs[MAX_TEST_PACKS];
+static uint32_t s_pack_count;
+
+void setUp(void) {
+    nt_test_assert_install();
+    nt_gfx_fake_reset();
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 16, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
+    nt_resource_init(NULL);
+    nt_atlas_init(MAX_TEST_PACKS);
+    s_pack_count = 0;
+}
+
+void tearDown(void) {
+    nt_resource_shutdown();
+    nt_atlas_shutdown();
+    nt_gfx_shutdown();
+    for (uint32_t i = 0; i < s_pack_count; i++) {
+        free(s_packs[i]);
+        s_packs[i] = NULL;
+    }
+}
+
 static uint32_t build_blob_pages(uint8_t *out, uint32_t cap, uint16_t page_count) {
     const uint32_t page_bytes = (uint32_t)page_count * (uint32_t)sizeof(uint64_t);
     const uint32_t vertex_offset = (uint32_t)sizeof(NtAtlasHeader) + page_bytes + (uint32_t)sizeof(NtAtlasRegion);
@@ -53,65 +80,75 @@ static uint32_t build_blob_pages(uint8_t *out, uint32_t cap, uint16_t page_count
 
 static uint32_t build_blob(uint8_t *out, uint32_t cap) { return build_blob_pages(out, cap, 1); }
 
-/* Resolve asserts malformed structure before it builds any state. */
-static void assert_blob_asserts(uint8_t *buf, uint32_t size) {
-    void *user_data = NULL;
-    NT_TEST_EXPECT_ASSERT(nt_atlas_test_drive_resolve(buf, size, &user_data));
-    TEST_ASSERT_NULL(user_data);
+/* Mounts the atlas bytes with `page_count` 1x1 pages named as build_blob_pages names them. */
+static nt_hash32_t mount_blob(const uint8_t *buf, uint32_t size, uint16_t page_count) {
+    TEST_ASSERT_TRUE_MESSAGE(s_pack_count < MAX_TEST_PACKS, "test pack overflow");
+    nt_test_page_t pages[NT_ATLAS_MAX_PAGES];
+    for (uint16_t pg = 0; pg < page_count; pg++) {
+        pages[pg] = (nt_test_page_t){.id = 0xA000ULL + pg, .w = 1, .h = 1};
+    }
+    uint32_t pack_size = 0;
+    uint8_t *pack = nt_test_build_atlas_pack(BLOB_ATLAS_ID, buf, size, pages, page_count, &pack_size);
+    TEST_ASSERT_NOT_NULL(pack);
+    s_packs[s_pack_count] = pack;
+    const nt_hash32_t pack_id = {0xBA0U + s_pack_count++};
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack_id, 0));
+    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack_id, pack, pack_size));
+    (void)nt_resource_request((nt_hash64_t){BLOB_ATLAS_ID}, NT_ASSET_ATLAS);
+    return pack_id;
+}
+
+/* Activation asserts `want` before it builds any state; the pack then goes so the next blob runs alone. */
+static void assert_blob_asserts_with_pages(const uint8_t *buf, uint32_t size, uint16_t page_count, const char *want) {
+    const nt_hash32_t pack_id = mount_blob(buf, size, page_count);
+    NT_TEST_EXPECT_ASSERT(nt_resource_step());
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(nt_test_assert_last_expr, want), nt_test_assert_last_expr);
+    nt_resource_unmount(pack_id);
+}
+
+static void assert_blob_asserts(const uint8_t *buf, uint32_t size, const char *want) { assert_blob_asserts_with_pages(buf, size, 1, want); }
+
+#define NOT_PACKED "do not fill the blob"
+#define UNDECLARED_PAGE "undeclared page"
+#define SPAN_OOB "total_vertex_count - region->vertex_start" /* the expression outgrows the captured 256 chars */
+
+static void assert_blob_activates(const uint8_t *buf, uint32_t size, uint16_t page_count) {
+    const nt_hash32_t pack_id = mount_blob(buf, size, page_count);
+    nt_resource_step();
+    const nt_atlas_t atlas = {nt_resource_get(nt_resource_request((nt_hash64_t){BLOB_ATLAS_ID}, NT_ASSET_ATLAS))};
+    TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, atlas.id, "a valid blob must activate");
+    TEST_ASSERT_EQUAL_UINT8(page_count, nt_atlas_page_count(atlas));
+    nt_resource_unmount(pack_id);
+    nt_resource_step();
 }
 
 void test_valid_blob_activates(void) {
     uint8_t buf[512];
-    const uint32_t size = build_blob(buf, sizeof(buf));
-    /* Control for the assert helper: the resolve path does create state. */
-    void *user_data = NULL;
-    nt_atlas_test_drive_resolve(buf, size, &user_data);
-    TEST_ASSERT_NOT_NULL_MESSAGE(user_data, "a valid blob must resolve");
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1, nt_atlas_test_region_count((const struct nt_atlas_data *)user_data), "resolved atlas must carry its region");
-    nt_atlas_test_drive_cleanup(user_data);
+    assert_blob_activates(buf, build_blob(buf, sizeof(buf)), 1);
 }
 
 void test_pageless_regioned_blob_asserts(void) {
     uint8_t buf[512];
-    /* The only input separating the strict page rule from the old lenient
-     * page_count > 0 form — a revert must fail here, not pass the suite. */
-    const uint32_t size = build_blob_pages(buf, sizeof(buf), 0);
-    assert_blob_asserts(buf, size); /* a region with no backing page */
-}
-
-void test_corrupt_merge_blob_leaves_atlas_unchanged(void) {
-    uint8_t buf[512];
-    const uint32_t size = build_blob(buf, sizeof(buf));
-    void *user_data = NULL;
-    nt_atlas_test_drive_resolve(buf, size, &user_data);
-    TEST_ASSERT_NOT_NULL_MESSAGE(user_data, "baseline resolve must succeed");
-    ((NtAtlasHeader *)buf)->page_count = NT_ATLAS_MAX_PAGES + 1;
-    void *before = user_data;
-    NT_TEST_EXPECT_ASSERT(nt_atlas_test_drive_resolve(buf, size, &user_data));
-    TEST_ASSERT_EQUAL_PTR_MESSAGE(before, user_data, "a corrupt merge blob must not replace user_data");
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1, nt_atlas_test_region_count((const struct nt_atlas_data *)user_data), "a corrupt merge blob must not touch existing regions");
-    nt_atlas_test_drive_cleanup(user_data);
+    assert_blob_asserts_with_pages(buf, build_blob_pages(buf, sizeof(buf), 0), 0, UNDECLARED_PAGE); /* a region with no backing page */
 }
 
 void test_page_count_over_cap_asserts(void) {
     uint8_t buf[512];
-    /* Layout is consistent for MAX+1 pages, so the cap guard is the ONLY reason
-     * to reject — mutating page_count on a 1-page blob would also break the
-     * section offsets and let any other check mask a deleted cap guard. */
-    const uint32_t size = build_blob_pages(buf, sizeof(buf), NT_ATLAS_MAX_PAGES + 1);
-    assert_blob_asserts(buf, size); /* page_count past the cap */
-    /* Control: the same layout at exactly the cap is accepted. */
-    const uint32_t ok_size = build_blob_pages(buf, sizeof(buf), NT_ATLAS_MAX_PAGES);
-    void *user_data = NULL;
-    nt_atlas_test_drive_resolve(buf, ok_size, &user_data);
-    TEST_ASSERT_NOT_NULL_MESSAGE(user_data, "exactly the cap must resolve");
-    nt_atlas_test_drive_cleanup(user_data);
+    /* Layout is consistent for MAX+1 pages: the cap guard rejects before any page lookup. */
+    assert_blob_asserts_with_pages(buf, build_blob_pages(buf, sizeof(buf), NT_ATLAS_MAX_PAGES + 1), 0, "over the cap");
+    /* Control: the same layout at exactly the cap activates. */
+    assert_blob_activates(buf, build_blob_pages(buf, sizeof(buf), NT_ATLAS_MAX_PAGES), NT_ATLAS_MAX_PAGES);
+}
+
+void test_page_absent_from_the_pack_asserts(void) {
+    uint8_t buf[512];
+    assert_blob_asserts_with_pages(buf, build_blob(buf, sizeof(buf)), 0, "missing from the pack"); /* the page id names no entry */
 }
 
 void test_truncated_blob_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
-    assert_blob_asserts(buf, size - 1U); /* a truncated blob */
+    assert_blob_asserts(buf, size - 1U, NOT_PACKED); /* a truncated blob */
 }
 
 /* Regions sit after the page-id table in every blob this TU builds. */
@@ -123,16 +160,16 @@ void test_page_index_unbacked_asserts(void) {
     NtAtlasRegion *region = blob_region0(buf);
     /* Boundary: page_index == page_count is the first slot without a page. */
     region->page_index = 1;
-    assert_blob_asserts(buf, size); /* a region on an unbacked page */
+    assert_blob_asserts(buf, size, UNDECLARED_PAGE); /* a region on an unbacked page */
     region->page_index = NT_ATLAS_MAX_PAGES;
-    assert_blob_asserts(buf, size); /* page_index past the slot array */
+    assert_blob_asserts(buf, size, UNDECLARED_PAGE); /* page_index past the slot array */
 }
 
-void test_tombstone_region_hash_asserts(void) {
+void test_region_without_geometry_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
-    blob_region0(buf)->name_hash = NT_ATLAS_TOMBSTONE_HASH;
-    assert_blob_asserts(buf, size);
+    blob_region0(buf)->vertex_count = 0;
+    assert_blob_asserts(buf, size, "without geometry");
 }
 
 void test_vertex_span_oob_asserts(void) {
@@ -141,7 +178,7 @@ void test_vertex_span_oob_asserts(void) {
     NtAtlasRegion *region = blob_region0(buf);
     region->vertex_start = 3;
     region->vertex_count = 4;
-    assert_blob_asserts(buf, size); /* a vertex span past total_vertex_count */
+    assert_blob_asserts(buf, size, SPAN_OOB); /* a vertex span past total_vertex_count */
 }
 
 void test_index_span_oob_asserts(void) {
@@ -150,40 +187,37 @@ void test_index_span_oob_asserts(void) {
     NtAtlasRegion *region = blob_region0(buf);
     region->index_start = 5;
     region->index_count = 6;
-    assert_blob_asserts(buf, size); /* an index span past total_index_count */
+    assert_blob_asserts(buf, size, SPAN_OOB); /* an index span past total_index_count */
 }
 
 void test_vertex_offset_gap_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
     ((NtAtlasHeader *)buf)->vertex_offset += 4;
-    assert_blob_asserts(buf, size); /* a non-canonical vertex_offset */
+    assert_blob_asserts(buf, size, NOT_PACKED); /* a non-canonical vertex_offset */
 }
 
 void test_index_offset_gap_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
     ((NtAtlasHeader *)buf)->index_offset += 4;
-    assert_blob_asserts(buf, size); /* a non-canonical index_offset */
+    assert_blob_asserts(buf, size, NOT_PACKED); /* a non-canonical index_offset */
 }
 
 void test_truncated_index_section_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
     /* Blob ends mid-index-section: the span math must reject, not read past. */
-    assert_blob_asserts(buf, size - 2U); /* an index section past the blob end */
+    assert_blob_asserts(buf, size - 2U, NOT_PACKED);
 }
 
 void test_truncated_position_or_uv_section_asserts(void) {
     uint8_t buf[512];
     const uint32_t size = build_blob(buf, sizeof(buf));
     const NtAtlasHeader *hdr = (const NtAtlasHeader *)buf;
-    assert_blob_asserts(buf, hdr->vertex_offset + (4U * (uint32_t)sizeof(float[2])) - 1U); /* truncated positions must be rejected */
-    assert_blob_asserts(buf, hdr->index_offset - 1U);                                      /* truncated UVs must be rejected */
-    void *user_data = NULL;
-    nt_atlas_test_drive_resolve(buf, size, &user_data);
-    TEST_ASSERT_NOT_NULL(user_data);
-    nt_atlas_test_drive_cleanup(user_data);
+    assert_blob_asserts(buf, hdr->vertex_offset + (4U * (uint32_t)sizeof(float[2])) - 1U, NOT_PACKED); /* truncated positions */
+    assert_blob_asserts(buf, hdr->index_offset - 1U, NOT_PACKED);                                      /* truncated UVs */
+    assert_blob_activates(buf, size, 1);
 }
 
 int main(void) {
@@ -191,11 +225,11 @@ int main(void) {
     RUN_TEST(test_valid_blob_activates);
     RUN_TEST(test_truncated_position_or_uv_section_asserts);
     RUN_TEST(test_pageless_regioned_blob_asserts);
-    RUN_TEST(test_corrupt_merge_blob_leaves_atlas_unchanged);
     RUN_TEST(test_page_count_over_cap_asserts);
+    RUN_TEST(test_page_absent_from_the_pack_asserts);
     RUN_TEST(test_truncated_blob_asserts);
     RUN_TEST(test_page_index_unbacked_asserts);
-    RUN_TEST(test_tombstone_region_hash_asserts);
+    RUN_TEST(test_region_without_geometry_asserts);
     RUN_TEST(test_vertex_span_oob_asserts);
     RUN_TEST(test_index_span_oob_asserts);
     RUN_TEST(test_vertex_offset_gap_asserts);

@@ -80,10 +80,10 @@ typedef struct {
  *   else if (dragging && in.released_now) { dragging = false; commit(value); }
  *   else if (dragging && !in.pressed) { dragging = false; value = before; } */
 bool nt_ui_slider_float(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, float *value, float min, float max, float step,
-                        nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled);
+                        const nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled);
 
-bool nt_ui_slider_int(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, int *value, int min, int max, int step, nt_ui_slider_style_t *style,
-                      const Clay_ElementDeclaration *decl, bool enabled);
+bool nt_ui_slider_int(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, int *value, int min, int max, int step,
+                      const nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled);
 
 /* Thumb screen pos for game drag-bubbles. Reads the prev-frame track bbox + the last
  * value fraction. {0,0,false} if the slider was not declared last frame. */

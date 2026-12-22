@@ -137,54 +137,33 @@ static void assert_style_valid(const nt_ui_dropdown_style_t *style) {
     assert_state_valid(&style->row_selected);
 }
 
-/* Resolve a per-state bg ref + the atomic-inherit from idle; reports whether art should be emitted.
- * Mirrors nt_ui_tabbar: resolve STYLE-OWNED refs in place FIRST (memoizes), then inherit by value. */
-static bool dropdown_resolve_bg(nt_ui_dd_state_t *st, nt_ui_dd_state_t *idle, nt_atlas_region_ref_t *out) {
-    nt_atlas_resolve_ref(&st->bg);
-    nt_atlas_resolve_ref(&idle->bg);
-    const nt_atlas_region_ref_t bg = nt_ui_ref_or(st->bg, idle->bg);
-    *out = bg;
-    return (bg.atlas.id != 0U && bg.region != NT_ATLAS_INVALID_REGION);
-}
-
-/* Apply a resolved per-state look (slice9 art tinted, or flat fill) onto a decl. */
-static void dropdown_apply_bg(Clay_ElementDeclaration *decl, bool has_art, const nt_atlas_region_ref_t *bg, const nt_ui_dd_state_t *st, float slice9_scale) {
-    if (has_art) {
-        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = bg->atlas, .region_index = bg->region, .slice9_scale = slice9_scale};
-        decl->image = (Clay_ImageElementConfig){.imageData = p};
+/* Apply a per-state look onto a decl: the state's bg art (atomic inherit from idle) tinted, or a flat fill. */
+static void dropdown_apply_bg(Clay_ElementDeclaration *decl, const nt_ui_dd_state_t *st, const nt_ui_dd_state_t *idle, float slice9_scale) {
+    decl->image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(st->bg, idle->bg), slice9_scale);
+    if (decl->image.imageData != NULL) {
         decl->backgroundColor = nt_ui_unpack_tint(st->bg_tint);
     } else {
         decl->backgroundColor = (st->fill != 0U) ? nt_ui_unpack_abgr(st->fill) : (Clay_Color){0};
     }
 }
 
-/* Whether the chevron will actually draw: a non-zero box AND a resolvable ref. Single predicate so the
- * custom-trigger path can gate the GROW spacer on the same condition (no spacer when no chevron). The
- * resolve is idempotent/caching, so calling it here and again in dropdown_declare_chevron is free. */
-static bool dropdown_has_chevron(nt_ui_dropdown_style_t *style) {
-    if (style->chevron_size == 0U) {
-        return false;
-    }
-    nt_atlas_resolve_ref(&style->chevron);
-    return style->chevron.atlas.id != 0U && style->chevron.region != NT_ATLAS_INVALID_REGION;
-}
+/* The chevron art, or NULL when it will not draw (zero box or unresolved ref). One predicate so the
+ * custom-trigger path gates the GROW spacer on the same condition (no spacer when no chevron). */
+static nt_ui_image_payload_t *dropdown_chevron(const nt_ui_dropdown_style_t *style) { return style->chevron_size != 0U ? nt_ui_internal_image_payload(style->chevron, 1.0F) : NULL; }
 
 /* The chevron sprite at the trigger's right edge. Eased open-rotation: 0 closed -> ~180deg open (the
  * down chevron flips to point up). Drawn on the fill layer; tinted; no-op when no ref / chevron_size 0.
  * chevron_id 0 -> anonymous (plain trigger); a derived id lets the custom-trigger path expose a bbox probe. */
-static void dropdown_declare_chevron(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t chevron_id, nt_ui_dropdown_style_t *style, float open_t) {
-    if (!dropdown_has_chevron(style)) {
+static void dropdown_declare_chevron(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t chevron_id, const nt_ui_dropdown_style_t *style, nt_ui_image_payload_t *chevron, float open_t) {
+    if (chevron == NULL) {
         return;
     }
-    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = style->chevron.atlas, .region_index = style->chevron.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
     /* Eased rotation tied to the open amount so the affordance reads the open/close reveal. */
     const nt_ui_transform_t chev_t = {.scale_x = 1.0F, .scale_y = 1.0F, .scale_z = 1.0F, .rotation_z = open_t * 3.14159265F};
     const nt_ui_element_data_t *chev_data = nt_ui_make_element_data_xform(fill_layer, NULL, &chev_t, 1.0F);
     CLAY({.id = (Clay_ElementId){.id = chevron_id},
           .layout = {.sizing = {CLAY_SIZING_FIXED((float)style->chevron_size), CLAY_SIZING_FIXED((float)style->chevron_size)}},
-          .image = (Clay_ImageElementConfig){.imageData = p},
+          .image = (Clay_ImageElementConfig){.imageData = chevron},
           .backgroundColor = nt_ui_unpack_tint(style->chevron_tint),
           .userData = (void *)chev_data}) {}
 }
@@ -194,11 +173,11 @@ static void dropdown_declare_chevron(nt_ui_context_t *ctx, uint8_t fill_layer, u
  * the per-state bg, then OPEN the row element (LEFT open for the caller's children). Returns the prev-frame
  * interaction so the caller can act on `in.clicked` (custom path) or feed it to a later step (plain path).
  * The caller balances the open element with nt_ui_clay_priv_close_element. */
-static nt_ui_interaction_t combo_emit_row_decl(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t row_id, bool selected, nt_ui_dropdown_style_t *style) {
+static nt_ui_interaction_t combo_emit_row_decl(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t row_id, bool selected, const nt_ui_dropdown_style_t *style) {
     const nt_ui_interaction_t in = nt_ui_query_interaction(ctx, row_id);
 
-    /* Priority: selected -> pressed (held + over) -> hover -> idle. Non-const so the resolve memoizes. */
-    nt_ui_dd_state_t *st = &style->row_idle;
+    /* Priority: selected -> pressed (held + over) -> hover -> idle. */
+    const nt_ui_dd_state_t *st = &style->row_idle;
     if (selected) {
         st = &style->row_selected;
     } else if (in.pressed && in.hovered) {
@@ -212,9 +191,6 @@ static nt_ui_interaction_t combo_emit_row_decl(nt_ui_context_t *ctx, uint8_t fil
     const nt_ui_transform_t row_t = {.scale_x = a->scale_x, .scale_y = a->scale_y, .scale_z = 1.0F};
     const nt_ui_element_data_t *row_data = nt_ui_make_element_data_xform(fill_layer, NULL, &row_t, a->opacity);
 
-    nt_atlas_region_ref_t bg;
-    const bool has_art = dropdown_resolve_bg(st, &style->row_idle, &bg);
-
     Clay_ElementDeclaration d = {
         .id = (Clay_ElementId){.id = row_id},
         .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED((float)style->row_height)},
@@ -223,7 +199,7 @@ static nt_ui_interaction_t combo_emit_row_decl(nt_ui_context_t *ctx, uint8_t fil
                    .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
         .userData = (void *)row_data,
     };
-    dropdown_apply_bg(&d, has_art, &bg, st, style->slice9_scale);
+    dropdown_apply_bg(&d, st, &style->row_idle, style->slice9_scale);
 
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(d);
@@ -233,8 +209,8 @@ static nt_ui_interaction_t combo_emit_row_decl(nt_ui_context_t *ctx, uint8_t fil
 /* One list row: the shared row rect + an engine column (optional leading icon gutter + left label), closed
  * here. Returns clicked (the mutating nt_ui_step). */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) — icon-gutter CLAY nesting, not deep control flow
-static bool dropdown_declare_row(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t label_layer, uint32_t row_id, uint32_t label_id, const char *label, const nt_atlas_region_ref_t *icon, bool selected,
-                                 nt_ui_dropdown_style_t *style) {
+static bool dropdown_declare_row(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t label_layer, uint32_t row_id, uint32_t label_id, const char *label, nt_atlas_region_ref_t icon, bool selected,
+                                 const nt_ui_dropdown_style_t *style) {
     (void)combo_emit_row_decl(ctx, fill_layer, row_id, selected, style); /* opens the row element; the engine column follows */
     const nt_ui_label_style_t lbl = {.font_id = style->font_id, .font_size = style->font_size, .color = style->row_text};
     {
@@ -243,15 +219,7 @@ static bool dropdown_declare_row(nt_ui_context_t *ctx, uint8_t fill_layer, uint8
         if (style->icon_size > 0U) {
             const float gut = (float)style->icon_size;
             CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-                if (icon != NULL && icon->atlas.id != 0U) {
-                    nt_atlas_region_ref_t ic = *icon; /* by-value copy: per-row refs aren't style-owned, can't memoize */
-                    nt_atlas_resolve_ref(&ic);
-                    if (ic.region != NT_ATLAS_INVALID_REGION) {
-                        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-                        *p = (nt_ui_image_payload_t){.atlas = ic.atlas, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
-                        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = (Clay_ImageElementConfig){.imageData = p}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
-                    }
-                }
+                CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = {.imageData = nt_ui_internal_image_payload(icon, 1.0F)}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
             }
         }
         /* Label cell carries a stable id so tests can probe its aligned x position (icon-gutter probe). */
@@ -275,11 +243,11 @@ static bool dropdown_declare_row(nt_ui_context_t *ctx, uint8_t fill_layer, uint8
  * the preview content) and combo_preview_end appends the chevron tail + closes + does the ONE step; otherwise
  * emit the preview label + chevron inline here, close, and do the step (a click opens the list). The
  * trigger interior is fed a single `preview` string (the game-owned current-selection label). */
-static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t label_layer, uint32_t id, const char *preview, nt_ui_dropdown_style_t *style, bool leave_open) {
+static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t label_layer, uint32_t id, const char *preview, const nt_ui_dropdown_style_t *style, bool leave_open) {
     const uint32_t trig = nt_ui_combo_trigger_id(id);
     const nt_ui_interaction_t in = nt_ui_query_interaction(ctx, trig);
 
-    nt_ui_dd_state_t *st = &style->trigger_idle;
+    const nt_ui_dd_state_t *st = &style->trigger_idle;
     if (in.pressed && in.hovered) {
         st = &style->trigger_pressed;
     } else if (nt_ui_hovered_within(ctx, trig)) {
@@ -291,9 +259,6 @@ static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t
     const nt_ui_transform_t trig_t = {.scale_x = a->scale_x, .scale_y = a->scale_y, .scale_z = 1.0F};
     const nt_ui_element_data_t *trig_data = nt_ui_make_element_data_xform(fill_layer, NULL, &trig_t, a->opacity);
 
-    nt_atlas_region_ref_t bg;
-    const bool has_art = dropdown_resolve_bg(st, &style->trigger_idle, &bg);
-
     const nt_ui_label_style_t lbl = {.font_id = style->font_id, .font_size = style->font_size, .color = style->trigger_text};
     /* combo_begin owns sizing (no caller decl): FIT(min=min_width) wide, a fixed control height. The list
      * anchors to this trigger's bottom edge, so a stable height keeps the open list placement predictable. */
@@ -303,7 +268,7 @@ static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t
                                             .childGap = style->pad,
                                             .padding = {.left = style->pad, .right = style->pad},
                                             .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}};
-    dropdown_apply_bg(&d, has_art, &bg, st, style->slice9_scale);
+    dropdown_apply_bg(&d, st, &style->trigger_idle, style->slice9_scale);
     d.userData = (void *)trig_data;
 
     nt_ui_clay_priv_open_element();
@@ -317,7 +282,7 @@ static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
         nt_ui_label(ctx, nt_ui_make_element_data(label_layer, NULL), (preview != NULL) ? preview : "", &lbl);
     }
-    dropdown_declare_chevron(ctx, fill_layer, 0U, style, a->value_t);
+    dropdown_declare_chevron(ctx, fill_layer, 0U, style, dropdown_chevron(style), a->value_t);
     nt_ui_clay_priv_close_element();
     if (nt_ui_step(ctx, trig, NULL).clicked) {
         nt_ui_popup_open(ctx, id); /* an open list's catcher covers the trigger: a click only opens */
@@ -326,11 +291,9 @@ static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t
 
 /* Apply the list-panel slice9 art (tinted) or the flat panel_fill onto a decl. IMAGE bg can't round, so
  * cornerRadius is only set in the flat branch. Shared by the scroll-wrapper + plain-panel list bodies. */
-static void combo_apply_panel_bg(Clay_ElementDeclaration *decl, const nt_ui_dropdown_style_t *style, bool panel_art) {
-    if (panel_art) {
-        nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = style->panel_bg.atlas, .region_index = style->panel_bg.region, .slice9_scale = style->slice9_scale};
-        decl->image = (Clay_ImageElementConfig){.imageData = p};
+static void combo_apply_panel_bg(Clay_ElementDeclaration *decl, const nt_ui_dropdown_style_t *style) {
+    decl->image.imageData = nt_ui_internal_image_payload(style->panel_bg, style->slice9_scale);
+    if (decl->image.imageData != NULL) {
         decl->backgroundColor = nt_ui_unpack_tint(style->panel_tint);
     } else {
         decl->backgroundColor = (style->panel_fill != 0U) ? nt_ui_unpack_abgr(style->panel_fill) : (Clay_Color){0};
@@ -342,13 +305,13 @@ static void combo_apply_panel_bg(Clay_ElementDeclaration *decl, const nt_ui_drop
  * slot per open. When max_visible_rows > 0 the viewport FITs short lists and caps+scrolls long ones (the immediate API
  * discovers the row count during the frame, so the cap is a height bound, not a count branch). Otherwise a
  * plain panel. Leaves the inner row container OPEN for the selectables. */
-static void combo_open_body(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t id, nt_ui_dropdown_style_t *style, bool scrolls, bool panel_art) {
+static void combo_open_body(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t id, const nt_ui_dropdown_style_t *style, bool scrolls) {
     const float panel_w = (float)style->min_width;
     if (scrolls) {
         const float view_h = ((float)style->max_visible_rows * (float)style->row_height) + (2.0F * (float)style->pad);
         nt_ui_scroll_style_t sst = style->list_scroll;
         Clay_ElementDeclaration scroll_decl = {.layout = {.sizing = {CLAY_SIZING_FIT(.min = panel_w), CLAY_SIZING_FIT(.max = view_h)}, .padding = CLAY_PADDING_ALL(style->pad)}};
-        combo_apply_panel_bg(&scroll_decl, style, panel_art);
+        combo_apply_panel_bg(&scroll_decl, style);
         nt_ui_scroll_begin(ctx, nt_ui_make_element_data(fill_layer, NULL), dropdown_scroll_id(id), &sst, &scroll_decl);
         nt_ui_clay_priv_open_element();
         nt_ui_clay_priv_configure_open_element((Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 2}});
@@ -358,7 +321,7 @@ static void combo_open_body(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t i
         .id = (Clay_ElementId){.id = dropdown_panel_id(id)},
         .layout = {.sizing = {.width = CLAY_SIZING_FIT(.min = panel_w), .height = CLAY_SIZING_FIT(0)}, .padding = CLAY_PADDING_ALL(style->pad), .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 2},
         .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)};
-    combo_apply_panel_bg(&panel, style, panel_art);
+    combo_apply_panel_bg(&panel, style);
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(panel);
 }
@@ -366,7 +329,7 @@ static void combo_open_body(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t i
 /* Open the list popup + the inner row container after the trigger has emitted. Returns whether the body
  * should be declared this frame (the popup is visible). On true, pushes pending_combo so the per-row
  * selectables + combo_end find their bookkeeping. */
-static bool combo_open_list(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t label_layer, uint32_t id, nt_ui_dropdown_style_t *style) {
+static bool combo_open_list(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t label_layer, uint32_t id, const nt_ui_dropdown_style_t *style) {
     nt_ui_popup_anchor_t anc = {.prefer_side = NT_UI_POPUP_BELOW};
     const nt_ui_bbox_t bb = nt_ui_get_bbox(ctx, nt_ui_combo_trigger_id(id));
     if (bb.found) {
@@ -380,14 +343,11 @@ static bool combo_open_list(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t la
     pst.ease_speed = style->open_ease_speed;
     pst.layer = fill_layer;
 
-    nt_atlas_resolve_ref(&style->panel_bg);
-    const bool panel_art = (style->panel_bg.atlas.id != 0U && style->panel_bg.region != NT_ATLAS_INVALID_REGION);
-
     if (!nt_ui_popup_begin(ctx, id, &pst, &anc, NULL)) {
         return false; /* hidden: nothing declared, no end */
     }
     const bool scrolls = (style->max_visible_rows > 0U);
-    combo_open_body(ctx, fill_layer, id, style, scrolls, panel_art);
+    combo_open_body(ctx, fill_layer, id, style, scrolls);
 
     ctx->pending_combo.style = style;
     ctx->pending_combo.id = id;
@@ -403,7 +363,7 @@ static bool combo_open_list(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t la
     return true;
 }
 
-bool nt_ui_combo_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *preview, nt_ui_dropdown_style_t *style) {
+bool nt_ui_combo_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *preview, const nt_ui_dropdown_style_t *style) {
     NT_ASSERT(ctx != NULL && ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_combo_begin: call between nt_ui_begin/end on the active ctx");
     NT_ASSERT(id != 0U && style != NULL && "nt_ui_combo_begin: id non-zero, style non-NULL");
     NT_ASSERT(!ctx->pending_combo.active && !ctx->pending_combo.trigger_open && "nt_ui_combo_begin: combos do not nest");
@@ -414,7 +374,7 @@ bool nt_ui_combo_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, u
     return combo_open_list(ctx, fill_layer, label_layer, id, style);
 }
 
-void nt_ui_combo_preview_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, nt_ui_dropdown_style_t *style) {
+void nt_ui_combo_preview_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const nt_ui_dropdown_style_t *style) {
     NT_ASSERT(ctx != NULL && ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_combo_preview_begin: call between nt_ui_begin/end on the active ctx");
     NT_ASSERT(id != 0U && style != NULL && "nt_ui_combo_preview_begin: id non-zero, style non-NULL");
     NT_ASSERT(!ctx->pending_combo.active && !ctx->pending_combo.trigger_open && "nt_ui_combo_preview_begin: combos do not nest");
@@ -435,7 +395,7 @@ bool nt_ui_combo_preview_end(nt_ui_context_t *ctx) {
     NT_ASSERT(ctx->pending_combo.trigger_open && "nt_ui_combo_preview_end without combo_preview_begin");
 
     const uint32_t id = ctx->pending_combo.id;
-    nt_ui_dropdown_style_t *style = (nt_ui_dropdown_style_t *)ctx->pending_combo.style;
+    const nt_ui_dropdown_style_t *style = ctx->pending_combo.style;
     const uint8_t fill_layer = ctx->pending_combo.fill_layer;
     const uint8_t label_layer = ctx->pending_combo.label_layer;
 
@@ -443,9 +403,10 @@ bool nt_ui_combo_preview_end(nt_ui_context_t *ctx) {
      * content — draw it in the custom trigger too. GROW spacer pushes it to the right edge past the game's
      * content (mirrors the plain trigger's [content GROW][chevron] tail). Both gated on the chevron actually
      * drawing: opting out (chevron_size 0 / no ref) emits NEITHER, so the game owns the trigger interior. */
-    if (dropdown_has_chevron(style)) {
+    nt_ui_image_payload_t *chevron = dropdown_chevron(style);
+    if (chevron != NULL) {
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}}}) {}
-        dropdown_declare_chevron(ctx, fill_layer, dropdown_chevron_id(id), style, ctx->pending_combo.trigger_open_t);
+        dropdown_declare_chevron(ctx, fill_layer, dropdown_chevron_id(id), style, chevron, ctx->pending_combo.trigger_open_t);
     }
 
     nt_ui_clay_priv_close_element();
@@ -460,8 +421,8 @@ bool nt_ui_combo_preview_end(nt_ui_context_t *ctx) {
 /* Shared row emit for the plain + iconed selectable: one engine-owned column ([icon gutter][label LEFT]),
  * so iconed and text-only rows align their labels at the SAME x (icon drawn in the gutter when set, else
  * the gutter is empty). `icon` may be NULL (text-only). */
-static bool combo_emit_selectable(nt_ui_context_t *ctx, uint32_t key, const nt_atlas_region_ref_t *icon, const char *label, bool selected) {
-    nt_ui_dropdown_style_t *style = (nt_ui_dropdown_style_t *)ctx->pending_combo.style;
+static bool combo_emit_selectable(nt_ui_context_t *ctx, uint32_t key, nt_atlas_region_ref_t icon, const char *label, bool selected) {
+    const nt_ui_dropdown_style_t *style = ctx->pending_combo.style;
     const uint16_t idx = ctx->pending_combo.row_idx++;
     const uint32_t row_id = combo_row_id(ctx->pending_combo.id, key); /* key-stable interactive identity */
     const uint32_t label_id = combo_row_label_id(ctx->pending_combo.id, idx);
@@ -476,10 +437,10 @@ static bool combo_emit_selectable(nt_ui_context_t *ctx, uint32_t key, const nt_a
 bool nt_ui_combo_selectable(nt_ui_context_t *ctx, uint32_t key, const char *label, bool selected) {
     NT_ASSERT(ctx != NULL && ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_combo_selectable: call between nt_ui_begin/end on the active ctx");
     NT_ASSERT(ctx->pending_combo.active && !ctx->pending_combo.row_open && "nt_ui_combo_selectable: call between combo_begin and combo_end, not inside a custom row");
-    return combo_emit_selectable(ctx, key, NULL, label, selected);
+    return combo_emit_selectable(ctx, key, (nt_atlas_region_ref_t){0}, label, selected);
 }
 
-bool nt_ui_combo_selectable_icon(nt_ui_context_t *ctx, uint32_t key, const nt_atlas_region_ref_t *icon, const char *label, bool selected) {
+bool nt_ui_combo_selectable_icon(nt_ui_context_t *ctx, uint32_t key, nt_atlas_region_ref_t icon, const char *label, bool selected) {
     NT_ASSERT(ctx != NULL && ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_combo_selectable_icon: call between nt_ui_begin/end on the active ctx");
     NT_ASSERT(ctx->pending_combo.active && !ctx->pending_combo.row_open && "nt_ui_combo_selectable_icon: call between combo_begin and combo_end, not inside a custom row");
     return combo_emit_selectable(ctx, key, icon, label, selected);
@@ -489,7 +450,7 @@ void nt_ui_combo_selectable_begin(nt_ui_context_t *ctx, uint32_t key, bool selec
     NT_ASSERT(ctx != NULL && ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_combo_selectable_begin: call between nt_ui_begin/end on the active ctx");
     NT_ASSERT(ctx->pending_combo.active && !ctx->pending_combo.row_open && "nt_ui_combo_selectable_begin: call between combo_begin and combo_end, not nested");
 
-    nt_ui_dropdown_style_t *style = (nt_ui_dropdown_style_t *)ctx->pending_combo.style;
+    const nt_ui_dropdown_style_t *style = ctx->pending_combo.style;
     const uint16_t idx = ctx->pending_combo.row_idx++;
     const uint32_t row_id = combo_row_id(ctx->pending_combo.id, key); /* key-stable interactive identity */
     const uint32_t label_id = combo_row_label_id(ctx->pending_combo.id, idx);

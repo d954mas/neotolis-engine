@@ -3673,7 +3673,7 @@ static void pipeline_serialize(AtlasPipeline *p) {
     uint32_t total_index_count = index_cursor;
     // #endregion
 
-    /* Serialize blob: header + texture_resource_ids + regions + positions + UVs + indices. */
+    /* Serialize blob: header + page_ids + regions + positions + UVs + indices. */
     uint32_t regions_offset = (uint32_t)sizeof(NtAtlasHeader) + (p->page_count * (uint32_t)sizeof(uint64_t));
     uint32_t vertex_offset = regions_offset + (p->sprite_count * (uint32_t)sizeof(NtAtlasRegion));
     uint32_t uv_offset = vertex_offset + (total_vertex_count * (uint32_t)sizeof(float[2]));
@@ -3747,7 +3747,6 @@ static void pipeline_serialize(AtlasPipeline *p) {
 
         NtAtlasRegion *reg = &regions[i];
         reg->name_hash = nt_hash64_str(p->sprites[i].name).value;
-        NT_BUILD_ASSERT(reg->name_hash != 0xFFFFFFFFFFFFFFFFULL && "pipeline_serialize: region name_hash collides with runtime tombstone sentinel");
         /* Sprite dims and trim offsets are validated pre-pack in pipeline_validate
          * (SPRITE_TOO_LARGE / TRIM_OFFSET_OVERFLOW), so the uint16/int16 casts
          * below are provably in range here. */
@@ -3833,7 +3832,7 @@ static char *atlas_region_path(const char *atlas_name, const char *sprite_name) 
     return path;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity) — registers N page textures and N region codegen entries in one pass; splitting would just shuffle locals
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) — registers N pages and N region codegen entries in one pass; splitting would just shuffle locals
 static void pipeline_publish_outputs(AtlasPipeline *p) {
     NtBuilderContext *ctx = p->ctx;
     nt_builder_add_entry(ctx, p->state->name, NT_BUILD_ASSET_ATLAS, NULL, p->atlas_blob, p->atlas_blob_size, p->atlas_blob_hash);
@@ -3861,7 +3860,7 @@ static void pipeline_publish_outputs(AtlasPipeline *p) {
         td->opts.wrap_u = p->opts->wrap_u;
         td->opts.wrap_v = p->opts->wrap_v;
         td->opts.mips = p->opts->mips;
-        nt_builder_add_entry(ctx, tex_path, NT_BUILD_ASSET_TEXTURE, td, p->page_pixels[pg], (uint32_t)pixel_bytes, tex_hash);
+        nt_builder_add_entry(ctx, tex_path, NT_BUILD_ASSET_ATLAS_PAGE, td, p->page_pixels[pg], (uint32_t)pixel_bytes, tex_hash);
         p->page_pixels[pg] = NULL;
         free(tex_path);
     }

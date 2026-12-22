@@ -454,9 +454,8 @@ Texture and sampler travel together in one `nt_gfx_texture_binding_t`; a materia
 without an override selects the texture's asset default. At every material
 transition the renderer resolves the material's declared `nt_resource_t` texture
 handles, and every sprite emit and run submits the complete semantic set; a
-skinned mesh draw adds its draw texture to it (see Mesh draws). The sprite batch key packs the material pool slot and the currently published GPU
-texture pool slot, resolved from the stable page resource index; a run draws with
-its first item's page. Both bindings
+skinned mesh draw adds its draw texture to it (see Mesh draws). The sprite batch key packs the material pool slot and the page texture pool slot
+of the sprite's resolved atlas object; a run draws with its first item's page. Both bindings
 remain live and unchanged from list construction through draw completion; a new
 list resolves the current publication again. The
 gfx front-end maps names to the bound program's canonical units,
@@ -1637,7 +1636,7 @@ means the selection has no pipeline, a lost context included.
 | Label | Fields | Written |
 |---|---|---|
 | `mesh` | `material`, `mesh`; `drop`: `program not ready`, `context lost`, `mesh not ready` | before each run of `draw_list`, `draw_list_skinned` and each direct mesh draw; a deformation-only split notes the same pair again |
-| `sprite` | `material`, `page` (a texture HANDLE, 0 when not ready); `drop`: `program not ready`, `page not ready` | before each immediate emit of a live region and each `draw_list` run; a merged emit keeps its note before a `CACHE` draw |
+| `sprite` | `material`, `page` (a texture HANDLE); `drop`: `program not ready` | before each immediate emit of a live region and each `draw_list` run; a merged emit keeps its note before a `CACHE` draw |
 | `text` | `material`, `font`; `drop`: `program not ready`, `font not loaded`, `font texture not ready` | once per non-empty `draw_n` call |
 | `shape` | none; `drop`: `program not ready` | before each shape draw of a flush, or once for a non-empty flush whose programs are not ready |
 

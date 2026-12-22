@@ -28,6 +28,8 @@ static const char *type_prefix_for_kind(nt_build_asset_kind_t kind) {
         return "SKIN_BINDING";
     case NT_BUILD_ASSET_CLIP:
         return "CLIP";
+    case NT_BUILD_ASSET_ATLAS_PAGE:
+        return "ATLAS_PAGE"; /* not in type_order: a page gets a label, never a define */
     }
     return "UNKNOWN";
 }

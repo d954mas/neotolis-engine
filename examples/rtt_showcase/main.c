@@ -108,7 +108,6 @@ static void link_programs(void) {
 }
 static nt_font_t s_font;
 static nt_atlas_region_ref_t s_white_ref;
-static bool s_atlas_bound;
 static bool s_font_bound;
 
 static const nt_ui_label_style_t s_title_style = {
@@ -265,17 +264,6 @@ static void make_targets(uint16_t width, uint16_t height) {
 }
 
 static void try_bind_ui_resources(void) {
-    if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        uint32_t white_region = nt_atlas_find_region(s_atlas_handle, ASSET_ATLAS_REGION_RTT_SHOWCASE_UI_ATLAS__WHITE.value);
-        NT_ASSERT(white_region != NT_ATLAS_INVALID_REGION);
-        if (white_region == NT_ATLAS_INVALID_REGION) {
-            return;
-        }
-        nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, white_region);
-        s_atlas_bound = true;
-        nt_log_info("rtt_showcase: UI atlas white region bound");
-    }
-
     if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_RTT_SHOWCASE_FONT, &size);
@@ -323,7 +311,7 @@ static void declare_slider_control(const char *title, const char *value_text, ui
 static bool ui_ready(void) {
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    return s_atlas_bound && s_font_bound && sprite_info != NULL && nt_gfx_program_ready(sprite_info->program) && text_info != NULL && nt_gfx_program_ready(text_info->program);
+    return s_font_bound && sprite_info != NULL && nt_gfx_program_ready(sprite_info->program) && text_info != NULL && nt_gfx_program_ready(text_info->program);
 }
 
 /* Before the first pass: slider values apply to this frame's scene and blur. */
@@ -511,7 +499,6 @@ static void frame(void) {
         nt_resource_restore_gpu();
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        s_atlas_bound = false;
         /* The font keeps its CPU data across a restore -- only its GPU textures
          * died, and nt_font_step rebuilds those itself. Clearing this would make
          * the gate call nt_font_fill twice, which asserts on the duplicate. */
@@ -576,7 +563,7 @@ int main(void) {
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init();
+    nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
     nt_ui_module_init();
@@ -599,6 +586,7 @@ int main(void) {
     s_text_program.label = "rtt_showcase/text";
     s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_request(ASSET_ATLAS_RTT_SHOWCASE_UI_ATLAS, NT_ASSET_ATLAS);
+    nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, ASSET_ATLAS_REGION_RTT_SHOWCASE_UI_ATLAS__WHITE.value);
 
     s_white_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_RTT_SHOWCASE_UI_ATLAS__WHITE.value);
 
@@ -653,6 +641,7 @@ int main(void) {
     nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();

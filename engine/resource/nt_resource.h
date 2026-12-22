@@ -60,39 +60,18 @@ typedef struct {
 
 typedef uint32_t (*nt_activate_fn)(const uint8_t *data, uint32_t size);
 typedef void (*nt_deactivate_fn)(uint32_t runtime_handle);
-/* Borrowed pack bytes; NULL for virtual winners or an evicted blob. Never free or mutate.
- * Non-NULL bytes are valid only during the callback; copy anything retained. */
-typedef void (*nt_resolve_fn)(const uint8_t *data, uint32_t size, uint32_t runtime_handle, void **user_data);
-typedef void (*nt_cleanup_fn)(void *user_data);
-typedef void (*nt_post_resolve_fn)(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle, void *user_data);
-
-/* ---- Resolve behavior flags ----
- *
- * Asset types that derive persistent auxiliary state from pack bytes (atlas,
- * future similar assets) can opt into deferred publish:
- *   - the highest-priority READY asset remains the target winner
- *   - the published winner stays on the best currently usable asset
- *   - when the target needs aux data but its blob is missing, the slot is not
- *     published as READY until aux state is synchronized, and the pack is
- *     scheduled for immediate re-download
- */
-typedef enum {
-    NT_RESOURCE_BEHAVIOR_NONE = 0,
-    NT_RESOURCE_BEHAVIOR_AUX_BACKED = 1 << 0,
-} nt_resource_behavior_t;
+/* Fires once per new publication of a slot. data: borrowed pack bytes of the winner, NULL for a
+ * virtual winner or an evicted blob; valid only during the callback, never free or mutate. */
+typedef void (*nt_post_resolve_fn)(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle);
 
 typedef struct {
     nt_activate_fn activate;
     nt_deactivate_fn deactivate;
-    nt_resolve_fn on_resolve;
-    nt_cleanup_fn on_cleanup;
     nt_post_resolve_fn on_post_resolve;
-    uint8_t behavior_flags;
 } nt_resource_type_desc_t;
 
 /* Copies non-NULL desc; pointer borrowed only for this call. Register once per type after resource init, before the first successful file or virtual mount.
- * Duplicate or late registration asserts. on_resolve requires on_cleanup;
- * AUX_BACKED requires both.
+ * Duplicate or late registration asserts.
  * Simple virtual providers need no registration. BLOB packs register nt_blob adapters. Full contract: docs/spec/assets/resource.md. */
 void nt_resource_register_type(uint8_t asset_type, const nt_resource_type_desc_t *desc);
 
@@ -131,14 +110,14 @@ nt_result_t nt_resource_set_priority(nt_hash32_t pack_id, int16_t new_priority);
 
 /* A file mount accepts one parse; remount to replace data. Returns NT_ERR_INVALID_ARG and retains nothing for an unmounted
  * or already parsed pack, bytes that are not a pack, or a checksum mismatch. Verified bytes are builder output: a wrong
- * version, a manifest violation or a missing non-FONT activator asserts; register activators before mounting.
+ * version, a manifest violation or a missing activator (FONT and ATLAS_PAGE need none) asserts; register activators before mounting.
  * blob starts at a 4-byte aligned address and is read in place: the caller keeps it valid and unchanged until
  * unmount/shutdown, and it is never evicted. Asserts on an unparsed pack whose load or retry is in flight. */
 nt_result_t nt_resource_parse_pack(nt_hash32_t pack_id, const uint8_t *blob, uint32_t blob_size);
 
 /* ---- Resource access ---- */
 
-/* Zero names, out-of-range types and FONT assert before creating a slot. */
+/* Zero names, out-of-range types, FONT and ATLAS_PAGE assert before creating a slot. */
 nt_resource_t nt_resource_request(nt_hash64_t resource_id, uint8_t asset_type);
 
 /* Bridge until the pack registry owns entry bytes.
@@ -148,26 +127,31 @@ nt_resource_t nt_resource_request(nt_hash64_t resource_id, uint8_t asset_type);
  * Copy/fill before then. FONT entries are inputs to nt_font_fill, not resources. */
 const uint8_t *nt_resource_entry_bytes(nt_hash32_t pack_id, nt_hash64_t entry_id, uint32_t *out_size);
 
+/* Inside an activator only (asserted): bytes of entry_id in the pack of the entry being activated, so an
+ * atlas reads its ATLAS_PAGE entries. Valid for the activator call. Asserts that the entry exists and is
+ * an input type, and checks its common header. */
+const uint8_t *nt_resource_sibling_bytes(nt_hash64_t entry_id, uint32_t *out_size);
+
 /* Pure lookup — returns the handle for an already-registered resource, or
  * NT_RESOURCE_INVALID if no slot exists. Never allocates a new slot.
  * Safe to call inside all resource callbacks. */
 nt_resource_t nt_resource_find(nt_hash64_t resource_id);
 
 uint32_t nt_resource_get(nt_resource_t handle);
-/* READY means the published winner is usable, including synchronized auxiliary data. */
+/* READY means the published winner is usable. */
 bool nt_resource_is_ready(nt_resource_t handle);
 uint8_t nt_resource_get_state(nt_resource_t handle);
 /* Returns the asset type (NT_ASSET_*) the slot was created for. Returns 0
  * for invalid handles. Useful for runtime type checks at API
  * boundaries (e.g. nt_atlas_*() asserting it received an atlas resource). */
 uint8_t nt_resource_get_asset_type(nt_resource_t handle);
-/* Advances during resolve when a published winner, state, or auxiliary payload changes,
+/* Advances during resolve when a published winner, handle or state changes,
  * and immediately on unmount, unregister, or restore_gpu when a published slot is cleared. */
 uint32_t nt_resource_publication_epoch(void);
 
 /* ---- Virtual packs ---- */
 
-/* Virtual packs store caller-owned runtime handles; unregister/unmount never deactivate their objects. Cleanup callbacks may still release per-slot user_data.
+/* Virtual packs store caller-owned runtime handles; unregister/unmount never deactivate their objects.
  * Register/unregister assert on zero resource_id.
  * Re-registering an existing name requires the same asset type; a mismatch asserts before mutation.
  * Unregister is virtual-only; file assets leave through whole-pack unmount. */
@@ -190,12 +174,6 @@ nt_result_t nt_resource_load_auto(nt_hash32_t pack_id, const char *path);
 nt_pack_state_t nt_resource_pack_state(nt_hash32_t pack_id);
 void nt_resource_pack_progress(nt_hash32_t pack_id, uint32_t *received, uint32_t *total);
 
-/* Borrowed current slot aux pointer. Returns NULL for invalid handles or
- * slots with no current aux data. Non-NULL is valid only until the next resource
- * resolve/cleanup that changes this slot, or shutdown. Resolve/cleanup callbacks
- * own mutation and freeing; caller must not free, mutate, or store it. */
-const void *nt_resource_peek_user_data(nt_resource_t handle);
-
 /* ---- Activation time budget ---- */
 
 /* Set max milliseconds spent activating assets per nt_resource_step() call.
@@ -210,7 +188,7 @@ void nt_resource_set_retry_policy(uint32_t max_attempts, uint32_t base_delay_ms,
  * A stalled request fails and follows the retry policy. */
 void nt_resource_set_http_idle_timeout(uint32_t idle_timeout_ms);
 
-/* Release owned pack bytes at the end of step, after activation and AUX resolve.
+/* Release owned pack bytes at the end of step, after activation and resolve.
  * Future activation rereads the source and releases those bytes again. Caller-owned
  * parse_pack bytes stay borrowed until unmount/shutdown. Unmounted pack asserts.
  * Fill fonts from the pack's FONT entries first: the bytes may go in the same step. */

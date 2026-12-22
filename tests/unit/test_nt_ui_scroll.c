@@ -601,7 +601,7 @@ static void scrollbar_frame(nt_pointer_t *p, const nt_ui_scroll_style_t *style, 
 
 /* A style with track + thumb art bound from the fixture white region, y-only. */
 static nt_ui_scroll_style_t bar_style(nt_ui_scrollbar_visibility_t vis) {
-    const nt_atlas_region_ref_t art = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     nt_ui_scroll_style_t style = nt_ui_scroll_style_defaults();
     style.scroll_y = true;
     style.scroll_x = false;
@@ -727,6 +727,29 @@ static void test_scrollbar_thumb_pos_clay_sign(void) {
     /* Bottom end: thumb offset == track_len - thumb_len. */
     TEST_ASSERT_TRUE(ui_fx_float_near(off_bot, track_len - thumb_len, 2.0F));
     TEST_ASSERT_TRUE(off_bot > off_top); /* moved DOWN the track */
+}
+
+/* A bar whose thumb art does not resolve draws no thumb, so a press on its strip is not the bar's. */
+static void test_scrollbar_unresolved_thumb_takes_no_press(void) {
+    nt_ui_scroll_style_t style = bar_style(NT_UI_SCROLLBAR_ALWAYS);
+    style.thumb_ref.name_hash = 0xDEADBEEFCAFEBABEULL; /* the atlas is published, the name is not in it */
+    nt_pointer_t p = {0};
+    p.active = true;
+    scrollbar_frame(&p, &style, 800.0F);
+    scrollbar_frame(&p, &style, 800.0F);
+
+    p.x = 195.0F;
+    p.y = 190.0F;
+    p.buttons[NT_BUTTON_LEFT].is_down = true;
+    p.buttons[NT_BUTTON_LEFT].is_pressed = true;
+    scrollbar_frame(&p, &style, 800.0F);
+    p.buttons[NT_BUTTON_LEFT] = (nt_button_state_t){.is_released = true};
+    scrollbar_frame(&p, &style, 800.0F);
+    p.buttons[NT_BUTTON_LEFT] = (nt_button_state_t){0};
+    for (int i = 0; i < 120; ++i) {
+        scrollbar_frame(&p, &style, 800.0F);
+    }
+    TEST_ASSERT_TRUE(((const nt_ui_scroll_state_t *)nt_ui_state_find(s_fx.ctx, SCROLL_ID))->pos[1] == 0.0F); /* NOLINT(cert-flp30-c) exact literal */
 }
 
 /* ---- Test 14: a track click (off the thumb) calls nt_ui_scroll_to toward the clicked
@@ -1948,7 +1971,7 @@ static void test_scroll_wheel_no_broadcast_under_churn(void) {
     style_a.bar_visibility = NT_UI_SCROLLBAR_AUTO_HIDE;
     style_a.bar_hide_delay = 0.15F; /* short linger so the bar fades out and back in repeatedly */
     style_a.bar_fade_speed = 10.0F;
-    const nt_atlas_region_ref_t art = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     style_a.track_ref = art;
     style_a.thumb_ref = art;
 
@@ -3672,6 +3695,7 @@ int main(void) {
     RUN_TEST(test_scrollbar_thumb_size_ratio);
     RUN_TEST(test_scrollbar_thumb_pos_clay_sign);
     RUN_TEST(test_scrollbar_track_click_scroll_to);
+    RUN_TEST(test_scrollbar_unresolved_thumb_takes_no_press);
     RUN_TEST(test_scrollbar_id_derivation_distinct);
     RUN_TEST(test_scroll_to_top_from_button_sequence);
     RUN_TEST(test_scroll_empty_press_drag_and_fling);

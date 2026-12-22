@@ -21,6 +21,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "atlas/nt_atlas.h"
 #include "core/nt_types.h"
 #include "font/nt_font.h"
 #include "input/nt_input.h"
@@ -95,10 +96,10 @@ typedef struct {
 } nt_ui_image_custom_block_t;
 
 /* Pointed to by Clay_ImageElementConfig.imageData; must outlive the matching nt_ui_walk.
- * cornerRadius must be 0 (pre-bake into atlas). */
+ * cornerRadius must be 0 (pre-bake into atlas). The atlas object must stay live until the walk: no unmount
+ * or restore_gpu between the widget call and the walk (a step only supersedes objects, it destroys none). */
 typedef struct {
-    nt_resource_t atlas;
-    uint32_t region_index;
+    nt_atlas_sprite_t sprite;
     uint16_t slice9_override[4]; /* {0,0,0,0} + no flag = use atlas default */
     float origin_x;
     float origin_y;
@@ -236,8 +237,10 @@ const nt_ui_element_data_t *nt_ui_make_element_data_xform(nt_ui_layer_t layer, v
 /* void*-returning xform variant so Clay's .userData slot needs no const-cast. */
 #define NT_UI_CLAY_DATA_XFORM(layer_value, t_ptr, opacity_value) ((void *)nt_ui_make_element_data_xform((layer_value), NULL, (t_ptr), (opacity_value)))
 
-/* Required per context before the first walk: the walk asserts both materials and skips until the atlas is ready. */
-void nt_ui_set_atlas_white_region(nt_ui_context_t *ctx, nt_resource_t atlas, uint32_t white_region_idx);
+/* Required per context before the first walk: the walk asserts both materials and draws nothing until
+ * the atlas publishes. Every published object must hold the named 1x1, PPU 1 white region (asserted);
+ * a replacement is followed by name. */
+void nt_ui_set_atlas_white_region(nt_ui_context_t *ctx, nt_resource_t atlas, uint64_t white_name_hash);
 void nt_ui_set_sprite_material(nt_ui_context_t *ctx, nt_material_t sprite_material);
 void nt_ui_set_text_material(nt_ui_context_t *ctx, nt_material_t text_material);
 /* NULL fn silently skips CUSTOM commands. userdata may be NULL. Non-NULL userdata

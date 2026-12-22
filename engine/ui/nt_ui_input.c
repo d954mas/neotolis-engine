@@ -581,21 +581,6 @@ static void emit_text(nt_ui_context_t *ctx, uint8_t text_layer, float x, float y
     nt_ui_clay_priv_close_element();
 }
 
-/* Frame-scratch bg-sprite payload, or NULL when unset/unresolved. Resolves a local copy: the style is
- * shared and const, so the ref is never memoized into it. slice9 comes from the region's baked borders. */
-static nt_ui_image_payload_t *make_bg_payload(nt_atlas_region_ref_t art) {
-    if (art.atlas.id == 0U) {
-        return NULL;
-    }
-    nt_atlas_resolve_ref(&art);
-    if (art.region == NT_ATLAS_INVALID_REGION) {
-        return NULL;
-    }
-    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = art.atlas, .region_index = art.region, .slice9_scale = 1.0F};
-    return p;
-}
-
 /* Resolve the active interaction state to a visual skin. Order: disabled > focused > hover > idle.
  * A non-idle skin left ALL-ZERO inherits idle, so hover/disabled look like idle until authored. */
 static const nt_ui_input_skin_t *resolve_skin(const nt_ui_input_style_t *style, bool enabled, bool focused, bool hovered) {
@@ -1001,7 +986,7 @@ static void emit_field(input_frame_t *f) {
 
     /* A resolved bg_art draws the sprite with bg_color as its tint (zero = untinted); the sprite snaps
      * across states, only the flat colour cross-fades. */
-    nt_ui_image_payload_t *bg_art_p = make_bg_payload(skin->bg_art);
+    nt_ui_image_payload_t *bg_art_p = nt_ui_internal_image_payload(skin->bg_art, 1.0F);
     if (bg_art_p != NULL) {
         root.image = (Clay_ImageElementConfig){.imageData = bg_art_p};
     }

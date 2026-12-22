@@ -1010,10 +1010,10 @@ bool nt_ui_widget_get_hit_padding(const nt_ui_context_t *ctx, uint32_t id, int16
 
 // #region helper_emit_screen_rect
 /* Unit square (0,0..1,1) onto the Clay bbox: origin at the bbox's bottom-left in layout, scaled by its size. */
-static inline void emit_screen_rect(nt_resource_t atlas, uint32_t region_index, float x, float y, float w, float h, uint32_t color_packed, const float world_mat4[16]) {
+static inline void emit_screen_rect(nt_atlas_sprite_t sprite, float x, float y, float w, float h, uint32_t color_packed, const float world_mat4[16]) {
     float m[16];
     nt_ui_sprite_mat4(world_mat4, x, y + h, w, h, m);
-    nt_sprite_renderer_emit_region(atlas, region_index, m, 0.0F, 0.0F, color_packed, 0U, NULL, 0U);
+    nt_sprite_renderer_emit_region(sprite, m, 0.0F, 0.0F, color_packed, 0U, NULL, 0U);
 }
 // #endregion
 
@@ -1048,7 +1048,7 @@ static inline void clamp_radii_css3(float w, float h, float *tl, float *tr, floa
 
 // #region helper_emit_rounded_rect
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void emit_rounded_rect(nt_resource_t atlas, uint32_t region_index, float x, float y, float w, float h, Clay_CornerRadius cr, uint32_t color_packed, const float world_mat4[16]) {
+static void emit_rounded_rect(nt_atlas_sprite_t sprite, float x, float y, float w, float h, Clay_CornerRadius cr, uint32_t color_packed, const float world_mat4[16]) {
     float tl = cr.topLeft;
     float tr = cr.topRight;
     float bl = cr.bottomLeft;
@@ -1058,7 +1058,7 @@ static void emit_rounded_rect(nt_resource_t atlas, uint32_t region_index, float 
     const float half_h = h * 0.5F;
 
     if (tl == 0.0F && tr == 0.0F && bl == 0.0F && br == 0.0F) {
-        emit_screen_rect(atlas, region_index, x, y, w, h, color_packed, world_mat4);
+        emit_screen_rect(sprite, x, y, w, h, color_packed, world_mat4);
         return;
     }
 
@@ -1133,13 +1133,13 @@ static void emit_rounded_rect(nt_resource_t atlas, uint32_t region_index, float 
     }
 
     /* Vertices are in Clay layout-space; world_mat4 maps layout → world directly. */
-    nt_sprite_renderer_emit_geometry(atlas, region_index, positions, vi, indices, ii, world_mat4, color_packed, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(sprite, positions, vi, indices, ii, world_mat4, color_packed, NULL, 0U);
 }
 // #endregion
 
 // #region helper_emit_border
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void emit_square_border(nt_resource_t atlas, uint32_t region_index, Clay_BoundingBox bb, Clay_BorderWidth widths, uint32_t col, const float world_mat4[16]) {
+static void emit_square_border(nt_atlas_sprite_t sprite, Clay_BoundingBox bb, Clay_BorderWidth widths, uint32_t col, const float world_mat4[16]) {
     // #region axis-aligned-fast-path
     const float top = (float)widths.top;
     const float bot = (float)widths.bottom;
@@ -1150,16 +1150,16 @@ static void emit_square_border(nt_resource_t atlas, uint32_t region_index, Clay_
     const bool axis_aligned = (world_mat4[1] == 0.0F && world_mat4[4] == 0.0F);
     if (axis_aligned) {
         if (widths.top) {
-            emit_screen_rect(atlas, region_index, bb.x, bb.y, bb.width, top, col, world_mat4);
+            emit_screen_rect(sprite, bb.x, bb.y, bb.width, top, col, world_mat4);
         }
         if (widths.bottom) {
-            emit_screen_rect(atlas, region_index, bb.x, bb.y + bb.height - bot, bb.width, bot, col, world_mat4);
+            emit_screen_rect(sprite, bb.x, bb.y + bb.height - bot, bb.width, bot, col, world_mat4);
         }
         if (widths.left) {
-            emit_screen_rect(atlas, region_index, bb.x, bb.y + top, lft, bb.height - top - bot, col, world_mat4);
+            emit_screen_rect(sprite, bb.x, bb.y + top, lft, bb.height - top - bot, col, world_mat4);
         }
         if (widths.right) {
-            emit_screen_rect(atlas, region_index, bb.x + bb.width - rgt, bb.y + top, rgt, bb.height - top - bot, col, world_mat4);
+            emit_screen_rect(sprite, bb.x + bb.width - rgt, bb.y + top, rgt, bb.height - top - bot, col, world_mat4);
         }
         return;
     }
@@ -1258,7 +1258,7 @@ static void emit_square_border(nt_resource_t atlas, uint32_t region_index, Clay_
         return;
     }
     /* Positions are in Clay layout-space; world_mat4 maps layout → world directly. */
-    nt_sprite_renderer_emit_geometry(atlas, region_index, positions, vi, indices, ii, world_mat4, col, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(sprite, positions, vi, indices, ii, world_mat4, col, NULL, 0U);
     // #endregion
 }
 
@@ -1291,8 +1291,7 @@ static uint32_t emit_corner_strip_pairs(float (*pos)[2], uint32_t vi, float radi
 
 /* Caller (emit_border) clamps radii and guarantees at least one is non-zero. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void emit_rounded_border(nt_resource_t atlas, uint32_t region_index, Clay_BoundingBox bb, Clay_BorderWidth widths, float tl, float tr, float bl, float br, uint32_t color_packed,
-                                const float world_mat4[16]) {
+static void emit_rounded_border(nt_atlas_sprite_t sprite, Clay_BoundingBox bb, Clay_BorderWidth widths, float tl, float tr, float bl, float br, uint32_t color_packed, const float world_mat4[16]) {
     const float x = bb.x;
     const float y = bb.y;
     const float w = bb.width;
@@ -1328,7 +1327,7 @@ static void emit_rounded_border(nt_resource_t atlas, uint32_t region_index, Clay
     }
 
     /* Positions are in Clay layout-space; world_mat4 maps layout → world directly. */
-    nt_sprite_renderer_emit_geometry(atlas, region_index, positions, vi, indices, ii, world_mat4, color_packed, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(sprite, positions, vi, indices, ii, world_mat4, color_packed, NULL, 0U);
 }
 
 static void emit_border(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, const float world_mat4[16]) {
@@ -1349,10 +1348,10 @@ static void emit_border(const nt_ui_context_t *ctx, const Clay_RenderCommand *c,
     clamp_radii_css3(bb.width, bb.height, &tl, &tr, &bl, &br);
 
     if (tl == 0.0F && tr == 0.0F && bl == 0.0F && br == 0.0F) {
-        emit_square_border(ctx->atlas, ctx->white_region, bb, b->width, col, world_mat4);
+        emit_square_border(ctx->white, bb, b->width, col, world_mat4);
         return;
     }
-    emit_rounded_border(ctx->atlas, ctx->white_region, bb, b->width, tl, tr, bl, br, col, world_mat4);
+    emit_rounded_border(ctx->white, bb, b->width, tl, tr, bl, br, col, world_mat4);
 }
 // #endregion
 
@@ -1361,12 +1360,8 @@ static void emit_border(const nt_ui_context_t *ctx, const Clay_RenderCommand *c,
 static void emit_image(const Clay_RenderCommand *c, const float world_mat4[16], const float *custom, uint8_t custom_bytes) {
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
     NT_ASSERT(p != NULL && "nt_ui IMAGE: imageData must point to nt_ui_image_payload_t");
-    NT_ASSERT(p->atlas.id != 0 && "nt_ui IMAGE payload: invalid atlas handle");
     const Clay_CornerRadius cr = c->renderData.image.cornerRadius;
     NT_ASSERT(cr.topLeft == 0.0F && cr.topRight == 0.0F && cr.bottomLeft == 0.0F && cr.bottomRight == 0.0F && "nt_ui IMAGE: cornerRadius unsupported; pre-bake into atlas");
-    if (!nt_resource_is_ready(p->atlas)) {
-        return;
-    }
 
     const Clay_BoundingBox bb = c->boundingBox;
 
@@ -1375,10 +1370,9 @@ static void emit_image(const Clay_RenderCommand *c, const float world_mat4[16], 
     const bool default_untinted = (tint.r == 0.0F && tint.g == 0.0F && tint.b == 0.0F && tint.a == 0.0F);
     const uint32_t col = default_untinted ? 0xFFFFFFFFU : nt_ui_pack_clay(tint);
 
-    const nt_texture_region_t *r = nt_atlas_get_region(p->atlas, p->region_index);
-    if (r->vertex_count == 0U) {
-        return;
-    }
+    nt_atlas_region_view_t view;
+    nt_atlas_region_view(p->sprite, &view);
+    const nt_texture_region_t *r = view.region;
 
     /* The flag or a non-zero lrtb selects the override; the flag with zeros turns a baked
      * nine-patch back into a plain quad (nt_ui_fill's CROP reveal relies on that). */
@@ -1393,9 +1387,8 @@ static void emit_image(const Clay_RenderCommand *c, const float world_mat4[16], 
     float sx_f = 1.0F;
     float sy_f = 1.0F;
     if (!sliced) {
-        const float ipu = nt_atlas_get_inverse_pixels_per_unit(p->atlas);
-        const float src_w = (float)r->source_w * ipu;
-        const float src_h = (float)r->source_h * ipu;
+        const float src_w = (float)r->source_w * view.ipu;
+        const float src_h = (float)r->source_h * view.ipu;
         NT_ASSERT(src_w > 0.0F && src_h > 0.0F && "nt_ui IMAGE: atlas region has zero source dimensions (broken atlas data)");
         sx_f = bb.width / src_w;
         sy_f = bb.height / src_h;
@@ -1409,10 +1402,10 @@ static void emit_image(const Clay_RenderCommand *c, const float world_mat4[16], 
         origin_y = p->origin_y;
     }
     if (sliced) {
-        nt_sprite_renderer_emit_slice9(p->atlas, p->region_index, m, bb.width, bb.height, origin_x, origin_y, s9, p->slice9_scale, col, p->flip_bits, custom, custom_bytes);
+        nt_sprite_renderer_emit_slice9(p->sprite, m, bb.width, bb.height, origin_x, origin_y, s9, p->slice9_scale, col, p->flip_bits, custom, custom_bytes);
         return;
     }
-    nt_sprite_renderer_emit_region(p->atlas, p->region_index, m, origin_x, origin_y, col, p->flip_bits, custom, custom_bytes);
+    nt_sprite_renderer_emit_region(p->sprite, m, origin_x, origin_y, col, p->flip_bits, custom, custom_bytes);
 }
 
 /* Float-offset (i*4) of attr `name_hash` in the block, or -1 if absent.
@@ -1428,9 +1421,9 @@ static int custom_attr_float_offset(const nt_material_info_t *mi, uint32_t name_
 
 /* Write a_uvrect = region min/max atlas UV (0..1) at `off` so a custom-attr fs
  * can re-center over any rectangular packed sub-region. */
-static void inject_uvrect(nt_resource_t atlas, uint32_t region_index, float *out, int off) {
-    nt_atlas_region_handles_t rh;
-    nt_atlas_get_region_handles(atlas, region_index, &rh);
+static void inject_uvrect(nt_atlas_sprite_t uv_region, float *out, int off) {
+    nt_atlas_region_view_t rh;
+    nt_atlas_region_view(uv_region, &rh);
     float u0 = 1.0F;
     float v0 = 1.0F;
     float u1 = 0.0F;
@@ -1452,8 +1445,9 @@ static void inject_uvrect(nt_resource_t atlas, uint32_t region_index, float *out
 /* Copy the widget's custom_attrs verbatim, then the walker fills a_layout/a_uvrect
  * by attr_map offset (attr_map = single source of truth, no magic slots). Radial widgets fade via
  * color_packed/a_color (the walker's backgroundColor fold), never via a_tint -- a_tint.w is a reveal
- * strength, not alpha. Returns float count. */
-static uint8_t build_custom_block(const nt_ui_image_payload_t *p, const nt_ui_image_custom_block_t *blk, const Clay_BoundingBox *bb, float out[16]) {
+ * strength, not alpha. Returns float count.
+ * uv_region feeds a_uvrect: the payload's region, or white for GEOMETRY without one. */
+static uint8_t build_custom_block(const nt_ui_image_payload_t *p, nt_atlas_sprite_t uv_region, const nt_ui_image_custom_block_t *blk, const Clay_BoundingBox *bb, float out[16]) {
     NT_ASSERT(blk->custom_bytes > 0 && blk->custom_bytes <= NT_SPRITE_CUSTOM_STRIDE_MAX && "nt_ui custom: bad custom_bytes");
     const uint8_t fcount = (uint8_t)(blk->custom_bytes / sizeof(float));
     memcpy(out, blk->custom_attrs, blk->custom_bytes);
@@ -1481,7 +1475,7 @@ static uint8_t build_custom_block(const nt_ui_image_payload_t *p, const nt_ui_im
     }
     const int uo = custom_attr_float_offset(mi, s_hash_uvrect);
     if (uo >= 0) {
-        inject_uvrect(p->atlas, p->region_index, out, uo);
+        inject_uvrect(uv_region, out, uo);
     }
     return fcount;
 }
@@ -1500,7 +1494,7 @@ static void emit_custom_geometry(const nt_ui_context_t *ctx, const Clay_RenderCo
      * 0..3 → local {-1,-1}/{+1,-1}/{+1,+1}/{-1,+1}. */
     const float positions[4][2] = {{bb.x, bb.y}, {bb.x + bb.width, bb.y}, {bb.x + bb.width, bb.y + bb.height}, {bb.x, bb.y + bb.height}};
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_geometry(ctx->atlas, ctx->white_region, positions, 4, idx, 6, world_mat4, col, custom, custom_bytes);
+    nt_sprite_renderer_emit_geometry(ctx->white, positions, 4, idx, 6, world_mat4, col, custom, custom_bytes);
 }
 // #endregion
 
@@ -1843,7 +1837,7 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
         Clay_Color fill = r->backgroundColor;
         fill.a *= ws->accum_opacity; /* the one pack rounds the folded alpha, as on every Clay command */
         const uint32_t col = nt_ui_pack_clay(fill);
-        emit_rounded_rect(ctx->atlas, ctx->white_region, c->boundingBox.x, c->boundingBox.y, c->boundingBox.width, c->boundingBox.height, r->cornerRadius, col, world_mat4);
+        emit_rounded_rect(ctx->white, c->boundingBox.x, c->boundingBox.y, c->boundingBox.width, c->boundingBox.height, r->cornerRadius, col, world_mat4);
         return;
     }
     case CLAY_RENDER_COMMAND_TYPE_BORDER: {
@@ -1887,7 +1881,8 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
         float blk[16];
         uint8_t blk_bytes = 0U;
         if (ip != NULL && ip->custom != NULL) {
-            blk_bytes = (uint8_t)(build_custom_block(ip, ip->custom, &c->boundingBox, blk) * sizeof(float));
+            const nt_atlas_sprite_t uv_region = ip->sprite.atlas.id != 0 ? ip->sprite : ctx->white;
+            blk_bytes = (uint8_t)(build_custom_block(ip, uv_region, ip->custom, &c->boundingBox, blk) * sizeof(float));
             if (ip->custom->geom_mode == NT_UI_IMAGE_GEOM_GEOMETRY) {
                 const Clay_Color rt = local.renderData.image.backgroundColor;
                 const bool rt_untinted = (rt.r == 0.0F && rt.g == 0.0F && rt.b == 0.0F && rt.a == 0.0F);
@@ -1953,8 +1948,8 @@ static void nt_ui_walk_impl(nt_ui_context_t *ctx, nt_ui_walk_mode_t mode) {
     NT_ASSERT(ctx->text_material.id != 0 && "nt_ui_set_text_material(ctx,...) required before nt_ui_walk");
 
     // #region atlas-not-ready-early-out
-    /* Async-friendly: skip walk silently if atlas not yet bound or still loading. */
-    if (ctx->atlas.id == 0 || !nt_resource_is_ready(ctx->atlas)) {
+    /* Async-friendly: skip the walk silently while no atlas with the white region is published. */
+    if (!nt_ui_internal_white(ctx)) {
         if (update_metrics) {
             ctx->last_walk_draw_call_delta = 0;
             ctx->last_walk_command_count = 0;
@@ -2140,21 +2135,36 @@ void nt_ui_debug_inspector_walk(nt_ui_context_t *ctx) { nt_ui_walk_impl(ctx, NT_
 #endif
 // #endregion
 
+nt_ui_image_payload_t *nt_ui_internal_image_payload(nt_atlas_region_ref_t ref, float slice9_scale) {
+    const nt_atlas_sprite_t sprite = nt_atlas_ref_resolve(ref);
+    if (sprite.atlas.id == 0U) {
+        return NULL;
+    }
+    nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
+    *p = (nt_ui_image_payload_t){.sprite = sprite, .slice9_scale = slice9_scale};
+    return p;
+}
+
 // #region setters
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_ui_set_atlas_white_region(nt_ui_context_t *ctx, nt_resource_t atlas, uint32_t white_region_idx) {
+void nt_ui_set_atlas_white_region(nt_ui_context_t *ctx, nt_resource_t atlas, uint64_t white_name_hash) {
     NT_ASSERT(ctx != NULL && "nt_ui_set_atlas_white_region: ctx must be non-NULL");
     NT_ASSERT(!ctx->in_frame && "nt_ui_set_atlas_white_region: must be called outside begin/end");
     NT_ASSERT(atlas.id != 0 && "nt_ui_set_atlas_white_region: invalid atlas handle");
-    NT_ASSERT(nt_resource_is_ready(atlas) && "nt_ui_set_atlas_white_region: atlas must be READY");
-    const nt_texture_region_t *r = nt_atlas_get_region(atlas, white_region_idx);
-    NT_ASSERT(r->vertex_count > 0U && "nt_ui_set_atlas_white_region: white region tombstoned");
+    ctx->white_ref = nt_atlas_ref(atlas, white_name_hash);
+}
+
+bool nt_ui_internal_white(nt_ui_context_t *ctx) {
+    ctx->white = nt_atlas_ref_resolve(ctx->white_ref);
+    if (ctx->white.atlas.id == 0) {
+        NT_ASSERT(nt_resource_get(ctx->white_ref.atlas) == 0 && "nt_ui white region absent from the published atlas");
+        return false;
+    }
+    nt_atlas_region_view_t view;
+    nt_atlas_region_view(ctx->white, &view);
     /* mat4(w,h) needs positions {0,1}x{0,1}: 1x1 source AND PPU=1. */
-    NT_ASSERT(r->source_w == 1 && r->source_h == 1 && "nt_ui_set_atlas_white_region: white region must be 1x1 source");
-    /* mat4(w,h) needs positions {0,1}x{0,1}: 1x1 source AND PPU=1. */
-    NT_ASSERT(nt_atlas_get_inverse_pixels_per_unit(atlas) == 1.0F && "nt_ui_set_atlas_white_region: atlas must have PPU=1");
-    ctx->atlas = atlas;
-    ctx->white_region = white_region_idx;
+    NT_ASSERT(view.region->source_w == 1 && view.region->source_h == 1 && "nt_ui white region must be 1x1 source");
+    NT_ASSERT(view.ipu == 1.0F && "nt_ui white region atlas must have PPU=1");
+    return true;
 }
 
 void nt_ui_set_sprite_material(nt_ui_context_t *ctx, nt_material_t sprite_material) {

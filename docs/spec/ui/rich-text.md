@@ -227,7 +227,7 @@ sequences these emits is **[Per-atom z-layers](#per-atom-z-layers-explicit-draw-
   Changing the limit requires recompiling the rich library consistently with
   its consumers. Programmer overflow asserts. Markup overflow warns and applies
   identity to the new span without overwriting prior slots or unbalancing pop.
-  `nt_ui_rich_style_t` remains 72 bytes; its `effect_id` is an internal block
+  `nt_ui_rich_style_t` is 60 bytes; its `effect_id` is an internal block
   index (slot + 1) or zero. Public `base.effect_id` must
   be zero and is checked before scratch allocation. No effect IDs are serialized.
 

@@ -40,7 +40,8 @@ data block with zero placeholders where walker-derived attrs sit; the walker
 scans the `attr_map` and fills any attr it recognizes **by name**:
 
 - `a_layout` vec4 = `{aspect = bbox w/h, bbox_width_px, bbox_height_px, 0}`
-- `a_uvrect` vec4 = `{u0, v0, u1, v1}` = the region's min/max atlas UV
+- `a_uvrect` vec4 = `{u0, v0, u1, v1}` = the region's min/max atlas UV; a
+  GEOMETRY element without a region (atlas 0) gets the white region's
 
 The block float-offset of attr *i* is `i*4` (attr_map declaration order; each
 attr is one FLOAT4). Everything the walker does not recognize by name is baked

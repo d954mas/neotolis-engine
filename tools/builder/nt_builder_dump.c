@@ -12,62 +12,33 @@
 
 /* ---- Name resolution from .h file ---- */
 
-#define MAX_NAME_ENTRIES 1024
-
 typedef struct {
-    uint64_t hash;
-    char name[256];
+    char name[256]; /* empty = unknown */
 } NameEntry;
 
 #if NT_LOG_MIN_LEVEL == 0
-static uint32_t parse_header_file(const char *header_path, NameEntry *entries, uint32_t max_entries) {
+/* names[i] names manifest[i]. The label list also holds atlas region names, which match no entry. */
+static void parse_header_file(const char *header_path, const NtAssetEntry *manifest, uint32_t manifest_count, NameEntry *names) {
     FILE *f = fopen(header_path, "r");
     if (!f) {
-        return 0;
+        return;
     }
     char line[512];
-    uint32_t count = 0;
-    while (fgets(line, (int)sizeof(line), f) && count < max_entries) {
+    while (fgets(line, (int)sizeof(line), f)) {
         char path_buf[256];
-        /* Find the hex value between {0x and ULL} */
-        const char *hex_start = strstr(line, "{0x");
-        const char *ull_end = strstr(line, "ULL}");
-        if (!hex_start || !ull_end || ull_end <= hex_start) {
+        /* The label registration lists every entry by path, atlas pages included (they have no define). */
+        if (sscanf(line, " (void)nt_hash64_str(\"%255[^\"]", path_buf) != 1) {
             continue;
         }
-        /* Parse hex value using strtoull (cert-err34-c compliant) */
-        char *endptr = NULL;
-        unsigned long long hash_val = strtoull(hex_start + 1, &endptr, 16); /* skip '{', parse "0x..." */
-        if (!endptr || endptr == hex_start + 1) {
-            continue;
+        const uint64_t hash = nt_hash64_str(path_buf).value;
+        for (uint32_t i = 0; i < manifest_count; i++) {
+            if (manifest[i].resource_id == hash) {
+                memcpy(names[i].name, path_buf, sizeof(path_buf));
+                break;
+            }
         }
-        /* Extract path from comment: / * path * / */
-        if (sscanf(line, "#define %*s %*s /* %255[^*]", path_buf) != 1) {
-            continue;
-        }
-        /* Trim trailing whitespace from path_buf */
-        size_t len = strlen(path_buf);
-        while (len > 0 && (path_buf[len - 1] == ' ' || path_buf[len - 1] == '\n' || path_buf[len - 1] == '\r')) {
-            path_buf[--len] = '\0';
-        }
-        entries[count].hash = (uint64_t)hash_val;
-        (void)strncpy(entries[count].name, path_buf, sizeof(entries[count].name) - 1);
-        entries[count].name[sizeof(entries[count].name) - 1] = '\0';
-        count++;
     }
     (void)fclose(f);
-    return count;
-}
-
-static const char *lookup_name(uint64_t hash, const NameEntry *entries, uint32_t entry_count, char *fallback_buf, size_t fallback_buf_size) {
-    for (uint32_t i = 0; i < entry_count; i++) {
-        if (entries[i].hash == hash) {
-            return entries[i].name;
-        }
-    }
-    /* Fallback: truncated hex hash (last 12 chars) */
-    (void)snprintf(fallback_buf, fallback_buf_size, "...%012llX", (unsigned long long)hash);
-    return fallback_buf;
 }
 
 /* ---- Gzip size estimation via miniz ---- */
@@ -182,6 +153,8 @@ static const char *nt_asset_type_name(uint8_t type) {
         return "SKIN";
     case NT_ASSET_CLIP:
         return "CLIP";
+    case NT_ASSET_ATLAS_PAGE:
+        return "PAGE";
     default:
         return "UNKNOWN";
     }
@@ -189,7 +162,7 @@ static const char *nt_asset_type_name(uint8_t type) {
 
 /* Short type tag for the table (merges type + texture format) */
 static const char *asset_type_tag(uint8_t type, const uint8_t *asset_data, uint32_t asset_size) {
-    if (type == NT_ASSET_TEXTURE) {
+    if (type == NT_ASSET_TEXTURE || type == NT_ASSET_ATLAS_PAGE) {
         return texture_format_str(asset_data, asset_size);
     }
     return nt_asset_type_name(type);
@@ -412,6 +385,7 @@ static void accumulate_stats(DumpStats *st, const NtAssetEntry *e, const uint8_t
         st->mesh_raw += asset_size;
         break;
     case NT_ASSET_TEXTURE:
+    case NT_ASSET_ATLAS_PAGE:
         st->tex_count++;
         st->tex_raw += asset_size;
         accumulate_texture_stats(st, asset_data, asset_size);
@@ -614,12 +588,11 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
     const NtAssetEntry *entries = (const NtAssetEntry *)(buffer + sizeof(NtPackHeader));
 
     /* Parse .h file for name resolution */
-    NameEntry *name_entries = (NameEntry *)calloc(MAX_NAME_ENTRIES, sizeof(NameEntry));
-    uint32_t name_count = 0;
+    NameEntry *name_entries = (NameEntry *)calloc(count > 0 ? count : 1U, sizeof(NameEntry));
     if (name_entries) {
         char hdr_path[512];
         nt_builder_pack_to_header_path(pack_path, hdr_path, sizeof(hdr_path));
-        name_count = parse_header_file(hdr_path, name_entries, MAX_NAME_ENTRIES);
+        parse_header_file(hdr_path, entries, count, name_entries);
     }
 
     /* Allocate compression buffer (reuse for all assets) */
@@ -650,7 +623,8 @@ nt_build_result_t nt_builder_dump_pack(const char *pack_path) {
 
         /* Name resolution */
         char fallback_name[32];
-        const char *name = lookup_name(e->resource_id, name_entries, name_count, fallback_name, sizeof(fallback_name));
+        (void)snprintf(fallback_name, sizeof(fallback_name), "...%012llX", (unsigned long long)e->resource_id);
+        const char *name = (name_entries && name_entries[i].name[0] != '\0') ? name_entries[i].name : fallback_name;
 
         /* Type tag (handles texture sub-formats) */
         const char *type_tag = asset_type_tag(e->asset_type, asset_data, asset_size);

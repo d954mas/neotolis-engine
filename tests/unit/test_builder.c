@@ -868,7 +868,7 @@ void test_atlas_texture_option_aliases_are_canonicalized(void) {
     bool found_page = false;
     const NtBuildTextureData *td = NULL;
     for (uint32_t i = 0; i < ctx->pending_count; i++) {
-        if (ctx->pending[i].kind == NT_BUILD_ASSET_TEXTURE) {
+        if (ctx->pending[i].kind == NT_BUILD_ASSET_ATLAS_PAGE) {
             td = (const NtBuildTextureData *)ctx->pending[i].data;
             TEST_ASSERT_EQUAL(NT_TEXTURE_FORMAT_RGBA8, td->opts.format);
             found_page = true;
@@ -1112,6 +1112,54 @@ void test_texture_mips_opts_contract(void) {
     EXPECT_BUILD_ASSERT_MATCH(NULL, (void)nt_builder_assert_texture_opts(&opts), "mips out of range");
 }
 
+/* One atlas "ui" with the region "icon" on one page. */
+static void add_icon_atlas(NtBuilderContext *ctx) {
+    uint8_t rgba[8 * 8 * 4];
+    memset(rgba, 200, sizeof(rgba));
+    const nt_atlas_opts_t opts = nt_atlas_opts_defaults();
+    NtAtlasBuild *build = nt_atlas_begin(ctx, "ui", &opts);
+    nt_atlas_add_raw(build, rgba, 8, 8, &(nt_atlas_sprite_opts_t){.name = "icon", .origin_x = 0.5F, .origin_y = 0.5F});
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_atlas_commit(build));
+}
+
+/* The serialized atlas names its pages by id, so a renamed page would be lost at load. */
+void test_rename_atlas_page_asserts(void) {
+    NtBuilderContext *ctx = nt_builder_start_pack(TMP_DIR "/rename_page.ntpack");
+    add_icon_atlas(ctx);
+    EXPECT_BUILD_ASSERT_MATCH(ctx, nt_builder_rename(ctx, "ui/tex0", "shared/tex0"), "atlas page");
+}
+
+typedef struct {
+    bool page;
+    bool texture;
+} dump_names_t;
+
+static void dump_names_sink(nt_log_level_t level, const char *domain, const char *msg, void *user) {
+    (void)level;
+    (void)domain;
+    dump_names_t *seen = (dump_names_t *)user;
+    seen->page = seen->page || strstr(msg, "ui/tex0") != NULL;
+    seen->texture = seen->texture || strstr(msg, "zz_last") != NULL;
+}
+
+/* An atlas region and a texture may share a path; the repeated label must not push out another entry's name. */
+void test_dump_names_every_entry_with_a_repeated_label(void) {
+    NtBuilderContext *ctx = nt_builder_start_pack(TMP_DIR "/dump_names.ntpack");
+    const uint8_t pixels[2 * 2 * 4] = {0};
+    nt_builder_add_texture_raw(ctx, pixels, 2, 2, "ui/icon", NULL);
+    nt_builder_add_texture_raw(ctx, pixels, 2, 2, "zz_last", NULL);
+    add_icon_atlas(ctx);
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_finish_pack(ctx));
+    nt_builder_free_pack(ctx);
+    dump_names_t seen = {0};
+    nt_log_add_sink(dump_names_sink, &seen);
+    const nt_build_result_t result = nt_builder_dump_pack(TMP_DIR "/dump_names.ntpack");
+    nt_log_remove_sink(dump_names_sink, &seen);
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, result);
+    TEST_ASSERT_TRUE(seen.page);
+    TEST_ASSERT_TRUE(seen.texture);
+}
+
 /* Atlas pages go through the same rules. */
 void test_atlas_mips_follow_the_texture_rules(void) {
     nt_atlas_opts_t atlas = nt_atlas_opts_defaults();
@@ -1142,7 +1190,7 @@ void test_atlas_page_carries_the_mip_mode(void) {
         const NtAssetEntry *entries = (const NtAssetEntry *)(pack + sizeof(NtPackHeader));
         const NtTextureAssetHeader *tex = NULL;
         for (uint32_t i = 0; i < pack_hdr->asset_count; i++) {
-            if (entries[i].asset_type == NT_ASSET_TEXTURE) {
+            if (entries[i].asset_type == NT_ASSET_ATLAS_PAGE) {
                 tex = (const NtTextureAssetHeader *)(pack + entries[i].offset);
             }
         }
@@ -2906,33 +2954,6 @@ void test_dump_gzip_sizes(void) {
     nt_builder_free_pack(ctx);
 
     /* Dump with gzip estimation should succeed */
-    r = nt_builder_dump_pack(pack_path);
-    TEST_ASSERT_EQUAL(NT_BUILD_OK, r);
-}
-
-void test_dump_name_resolution(void) {
-    /* Build a pack with a shader */
-    const char *vert_path = TMP_DIR "/dump_name.vert";
-    write_test_shader(vert_path, "precision mediump float;\n"
-                                 "void main() { gl_Position = vec4(0); }\n");
-
-    const char *pack_path = TMP_DIR "/dump_name_test.ntpack";
-    NtBuilderContext *ctx = nt_builder_start_pack(pack_path);
-    nt_builder_add_shader(ctx, vert_path, NT_BUILD_SHADER_VERTEX);
-    nt_build_result_t r = nt_builder_finish_pack(ctx);
-    TEST_ASSERT_EQUAL(NT_BUILD_OK, r);
-    nt_builder_free_pack(ctx);
-
-    /* Write a fake .h file next to .ntpack with known hash-to-name mapping */
-    nt_hash64_t h = nt_builder_normalize_and_hash(vert_path);
-    char header_path[512];
-    (void)snprintf(header_path, sizeof(header_path), "%s", TMP_DIR "/dump_name_test.h");
-    FILE *hf = fopen(header_path, "w");
-    TEST_ASSERT_NOT_NULL(hf);
-    (void)fprintf(hf, "#define ASSET_DUMP_NAME_VERT ((nt_hash64_t){0x%016llXULL}) /* %s */\n", (unsigned long long)h.value, vert_path);
-    (void)fclose(hf);
-
-    /* Dump should succeed and use names from .h file */
     r = nt_builder_dump_pack(pack_path);
     TEST_ASSERT_EQUAL(NT_BUILD_OK, r);
 }
@@ -8176,7 +8197,7 @@ void test_atlas_real_pipeline_preserves_hole(void) {
     const NtAssetEntry *entries = (const NtAssetEntry *)(pack + sizeof(NtPackHeader));
     const NtAssetEntry *tex_entry = NULL;
     for (uint32_t i = 0; i < hdr->asset_count; i++) {
-        if (entries[i].asset_type == NT_ASSET_TEXTURE) {
+        if (entries[i].asset_type == NT_ASSET_ATLAS_PAGE) {
             tex_entry = &entries[i];
             break;
         }
@@ -9925,7 +9946,7 @@ void test_alpha_threshold_zero_domain_and_compose(void) {
     const NtAssetEntry *entries = (const NtAssetEntry *)(pack + sizeof(NtPackHeader));
     const NtAssetEntry *tex_entry = NULL;
     for (uint32_t i = 0; i < hdr->asset_count; i++) {
-        if (entries[i].asset_type == NT_ASSET_TEXTURE) {
+        if (entries[i].asset_type == NT_ASSET_ATLAS_PAGE) {
             tex_entry = &entries[i];
             break;
         }
@@ -10091,7 +10112,7 @@ static bool atlas_page0_resource_resolves(const char *pack_path) {
     memcpy(&page0_id, ablob + sizeof(NtAtlasHeader), sizeof(page0_id));
     bool found = false;
     for (uint32_t i = 0; i < pack->asset_count; i++) {
-        if (entries[i].asset_type == NT_ASSET_TEXTURE && entries[i].resource_id == page0_id) {
+        if (entries[i].asset_type == NT_ASSET_ATLAS_PAGE && entries[i].resource_id == page0_id) {
             found = true;
             break;
         }
@@ -10593,7 +10614,7 @@ static void atlas_blob_page_sizes(const uint8_t *pack_buf, uint32_t (*out)[2]) {
             uint64_t page_id = 0;
             memcpy(&page_id, ablob + sizeof(NtAtlasHeader) + ((size_t)pg * sizeof(uint64_t)), sizeof(page_id));
             for (uint32_t i = 0; i < pack->asset_count; i++) {
-                if (entries[i].asset_type == NT_ASSET_TEXTURE && entries[i].resource_id == page_id) {
+                if (entries[i].asset_type == NT_ASSET_ATLAS_PAGE && entries[i].resource_id == page_id) {
                     const NtTextureAssetHeader *tex = (const NtTextureAssetHeader *)(pack_buf + entries[i].offset);
                     out[pg][0] = tex->width;
                     out[pg][1] = tex->height;
@@ -10995,7 +11016,7 @@ void test_atlas_failed_pack_builds_subsequent_atlas(void) {
 
     TEST_ASSERT_EQUAL_UINT32(2, ctx->pending_count);
     TEST_ASSERT_EQUAL_INT(NT_BUILD_ASSET_ATLAS, ctx->pending[0].kind);
-    TEST_ASSERT_EQUAL_INT(NT_BUILD_ASSET_TEXTURE, ctx->pending[1].kind);
+    TEST_ASSERT_EQUAL_INT(NT_BUILD_ASSET_ATLAS_PAGE, ctx->pending[1].kind);
     TEST_ASSERT_EQUAL_UINT32(1, ctx->atlas_region_count);
 
     uint32_t after_b = 0;
@@ -11501,7 +11522,7 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_dump_truncated_atlas_page_table);
     RUN_TEST(test_dump_invalid_file_errors);
     RUN_TEST(test_dump_gzip_sizes);
-    RUN_TEST(test_dump_name_resolution);
+    RUN_TEST(test_dump_names_every_entry_with_a_repeated_label);
     RUN_TEST(test_dump_without_header);
 
     /* Multi-asset and stage */
@@ -11516,6 +11537,7 @@ int main(int argc, char *argv[]) {
 
     /* Rename */
     RUN_TEST(test_rename_changes_resource_id);
+    RUN_TEST(test_rename_atlas_page_asserts);
 
     /* Lifecycle */
     RUN_TEST(test_free_pack_without_finish);

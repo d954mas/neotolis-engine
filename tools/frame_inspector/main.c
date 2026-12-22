@@ -244,7 +244,7 @@ static nt_ui_context_t *s_ctx;
 static void *s_ui_arena;
 static nt_resource_t s_atlas;
 static nt_font_t s_font;
-static bool s_bound_atlas, s_bound_font;
+static bool s_bound_font;
 static nt_material_t s_sprite_material, s_text_material;
 static nt_program_ref_t s_sprite_program, s_text_program;
 
@@ -3212,12 +3212,6 @@ static void declare_ui(void) {
 }
 
 static void try_bind(void) {
-    if (!s_bound_atlas && nt_resource_is_ready(s_atlas)) {
-        const uint32_t white = nt_atlas_find_region(s_atlas, ASSET_ATLAS_REGION_FRAME_INSPECTOR_ATLAS__WHITE.value);
-        NT_ASSERT(white != NT_ATLAS_INVALID_REGION);
-        nt_ui_set_atlas_white_region(s_ctx, s_atlas, white);
-        s_bound_atlas = true;
-    }
     if (!s_bound_font && nt_resource_pack_state(nt_hash32_str("frame_inspector")) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(nt_hash32_str("frame_inspector"), ASSET_FONT_FRAME_INSPECTOR_MONO, &size);
@@ -3294,7 +3288,7 @@ static void frame(void) {
     const nt_material_info_t *sprite = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *txt = nt_material_get_info(s_text_material);
     /* The 1600x900 stand-in keeps the monkey's input finite; a minimized window skips the UI frame. */
-    const bool can_render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_bound_atlas && s_bound_font && nt_gfx_program_ready(sprite->program) && nt_gfx_program_ready(txt->program);
+    const bool can_render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_bound_font && nt_gfx_program_ready(sprite->program) && nt_gfx_program_ready(txt->program);
     /* The wheel over the tracks (last frame's layout) belongs to the frame axis: the UI gets the pointer without it. */
     nt_pointer_t pointer = *frame_pointer();
     const nt_ui_bbox_t tracks = nt_ui_get_bbox(s_ctx, CLAY_ID("tracks").id);
@@ -3541,7 +3535,7 @@ int main(int argc, char *argv[]) {
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init();
+    nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 2});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
     nt_ui_module_init();
@@ -3569,6 +3563,7 @@ int main(int argc, char *argv[]) {
                                         .fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
                                         .label = "frame_inspector/text"};
     s_atlas = nt_resource_request(ASSET_ATLAS_FRAME_INSPECTOR_ATLAS, NT_ASSET_ATLAS);
+    nt_ui_set_atlas_white_region(s_ctx, s_atlas, ASSET_ATLAS_REGION_FRAME_INSPECTOR_ATLAS__WHITE.value);
 
     s_sprite_material = make_material("frame_inspector_sprite");
     s_text_material = make_material("frame_inspector_text");
@@ -3606,6 +3601,8 @@ int main(int argc, char *argv[]) {
     free(s_cmp.open);
     free(s_cmp.full);
     free(s_cmp.rows);
+    nt_resource_shutdown();
+    nt_atlas_shutdown();
     nt_gfx_shutdown();
     nt_input_shutdown();
     nt_window_shutdown();

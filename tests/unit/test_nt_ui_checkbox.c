@@ -54,11 +54,11 @@ static const nt_ui_label_style_t s_label_style = {
 
 static void init_style(void) {
     s_style = (nt_ui_checkbox_style_t){0};
-    const nt_atlas_region_ref_t box = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
-    const nt_atlas_region_ref_t check = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t box = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    const nt_atlas_region_ref_t check = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     /* Mixed dash uses a DISTINCT region (packed sub-region) so the render-row test can
      * tell the MIXED overlay apart from the checked overlay by region_index. */
-    const nt_atlas_region_ref_t dash = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.packed_region_idx);
+    const nt_atlas_region_ref_t dash = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_PACKED_HASH);
     for (int i = 0; i < 4; ++i) {
         s_style.unchecked[i] = (nt_ui_cb_state_t){.box = box, .box_tint = 0xFFFFFFFFU, .check_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F};
         s_style.checked[i] = (nt_ui_cb_state_t){.box = box, .check = check, .box_tint = 0xFFFFFFFFU, .check_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F};
@@ -363,7 +363,7 @@ static void test_style_defaults_valid_baseline(void) {
     }
     TEST_ASSERT_TRUE(s.box_w > 0.0F && s.box_h > 0.0F);
     /* Defaults leave art refs zero; supply idle art so the value row is valid. */
-    const nt_atlas_region_ref_t art = nt_atlas_ref_idx(s_fx.atlas.handle, 0, s_fx.atlas.white_region_idx);
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     s.unchecked[NT_UI_CB_IDLE].box = art;
     s.checked[NT_UI_CB_IDLE].box = art;
     s.checked[NT_UI_CB_IDLE].check = art;
@@ -441,7 +441,7 @@ static uint32_t tri_overlay_region(nt_ui_tristate_t v) {
         ++seen;
         if (seen == 2) { /* box is first, overlay second */
             const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-            return p->region_index;
+            return p->sprite.region;
         }
     }
     return UINT32_MAX;
