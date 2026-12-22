@@ -28,11 +28,11 @@ typedef struct {
     float value_speed;                     /* fill ease toward value (0 = instant) */
     float opacity;                         /* whole-widget, INHERITS to children */
 } nt_ui_progress_style_t;
-_Static_assert(sizeof(nt_ui_progress_style_t) == 80, "nt_ui_progress_style_t stable ABI (2x24 ref + 2 tint + 2 size + 2 enum + speed + opacity)");
+_Static_assert(sizeof(nt_ui_progress_style_t) == 64, "nt_ui_progress_style_t stable ABI (2x16 ref + 2 tint + 2 size + 2 enum + speed + opacity)");
 
 /* Read-only bar; value clamped to [0,1]. No interaction (no return value). Engine owns
  * .id/.userData on the decl; data must NOT set HAS_TRANSFORM/HAS_OPACITY. */
-void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t layer, uint32_t id, float value_0_to_1, nt_ui_progress_style_t *style, const Clay_ElementDeclaration *decl);
+void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t layer, uint32_t id, float value_0_to_1, const nt_ui_progress_style_t *style, const Clay_ElementDeclaration *decl);
 
 /* Valid baseline: opacity 1, no tint, sensible track size, STRETCH/LTR, value_speed ~10.
  * Caller supplies art (track/fill refs). Avoids the zero-init trap. */

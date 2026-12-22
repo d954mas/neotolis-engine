@@ -178,15 +178,12 @@ static void menu_declare_separator(uint8_t fill_layer, const nt_ui_menu_style_t 
 /* Draw the resolved per-item icon image filling the gutter cell (no-op if the ref is unset/unresolved).
  * Split out so the gutter cell stays a flat declaration (cognitive-complexity). */
 static void menu_draw_icon_image(uint8_t fill_layer, const nt_atlas_region_ref_t *icon) {
-    if (icon->atlas.id == 0U) {
-        return;
-    }
-    nt_atlas_region_ref_t ic = *icon; /* per-item ref (not style-owned): resolve by-value, never memoize */
-    if (nt_atlas_ref_resolve(&ic).id == 0U) {
+    const nt_atlas_sprite_t ic = nt_atlas_ref_resolve(*icon);
+    if (ic.atlas.id == 0U) {
         return;
     }
     nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = ic.object, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
+    *p = (nt_ui_image_payload_t){.atlas = ic.atlas, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = (Clay_ImageElementConfig){.imageData = p}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
 }
 
@@ -205,10 +202,11 @@ static void menu_declare_icon(uint8_t fill_layer, uint32_t icon_id, const nt_atl
 
 /* A trailing mark (submenu arrow, checkmark): `ref`'s sprite when it resolves, else `text`. The cell id keeps
  * consecutive rows' marks apart (Clay anonymous child ids are additive). */
-static void menu_declare_mark(const nt_ui_menu_frame_t *f, uint32_t cell_id, nt_atlas_region_ref_t *ref, uint32_t tint, uint16_t size, const char *text, const nt_ui_label_style_t *lbl) {
-    if (nt_atlas_ref_resolve(ref).id != 0U) {
+static void menu_declare_mark(const nt_ui_menu_frame_t *f, uint32_t cell_id, nt_atlas_region_ref_t ref, uint32_t tint, uint16_t size, const char *text, const nt_ui_label_style_t *lbl) {
+    const nt_atlas_sprite_t mark = nt_atlas_ref_resolve(ref);
+    if (mark.atlas.id != 0U) {
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = ref->object, .region_index = ref->region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
+        *p = (nt_ui_image_payload_t){.atlas = mark.atlas, .region_index = mark.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
         const float sz = (size > 0U) ? (float)size : (float)f->style->item_height * 0.5F;
         CLAY({.id = (Clay_ElementId){.id = cell_id},
               .layout = {.sizing = {CLAY_SIZING_FIXED(sz), CLAY_SIZING_FIXED(sz)}},
@@ -222,7 +220,7 @@ static void menu_declare_mark(const nt_ui_menu_frame_t *f, uint32_t cell_id, nt_
 
 /* The right-aligned shortcut text cell (e.g. "Ctrl+S") drawn in style->shortcut_text. The cell carries an
  * explicit fmix id so sibling rows' shortcut cells never collide. */
-static void menu_declare_shortcut(nt_ui_context_t *ctx, uint8_t label_layer, uint32_t shortcut_id, const char *shortcut, nt_ui_menu_style_t *style) {
+static void menu_declare_shortcut(nt_ui_context_t *ctx, uint8_t label_layer, uint32_t shortcut_id, const char *shortcut, const nt_ui_menu_style_t *style) {
     const nt_ui_label_style_t sc = {.font_id = style->font_id, .font_size = style->font_size, .color = style->shortcut_text};
     CLAY({.id = (Clay_ElementId){.id = shortcut_id}, .layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}}}) { nt_ui_label(ctx, nt_ui_make_element_data(label_layer, NULL), shortcut, &sc); }
 }
@@ -333,7 +331,7 @@ static uint32_t menu_im_row(nt_ui_menu_t *menu, uint32_t key, const char *label,
     const uint8_t depth = f->depth;
     const uint32_t scope = f->scope[depth];
     const uint32_t row_id = menu_item_id(scope, key);
-    nt_ui_menu_style_t *style = f->style;
+    const nt_ui_menu_style_t *style = f->style;
     const bool enabled = !opts->disabled;
 
     /* A custom row stays under the pointer over its own interactive child (hot, declared later), so
@@ -392,10 +390,10 @@ static uint32_t menu_im_row(nt_ui_menu_t *menu, uint32_t key, const char *label,
             menu_declare_shortcut(ctx, f->label_layer, menu_cell_id(row_id, NT_UI_MENU_KIND_SHORTCUT), opts->shortcut, style);
         }
         if (opts->selected) {
-            menu_declare_mark(f, menu_cell_id(row_id, NT_UI_MENU_KIND_CHECK), &style->checkmark, style->check_tint, style->check_size, "\xE2\x9C\x93", &lbl);
+            menu_declare_mark(f, menu_cell_id(row_id, NT_UI_MENU_KIND_CHECK), style->checkmark, style->check_tint, style->check_size, "\xE2\x9C\x93", &lbl);
         }
         if (has_sub) {
-            menu_declare_mark(f, menu_cell_id(row_id, NT_UI_MENU_KIND_ARROW), &style->arrow, style->arrow_tint, style->arrow_size, ">", &lbl);
+            menu_declare_mark(f, menu_cell_id(row_id, NT_UI_MENU_KIND_ARROW), style->arrow, style->arrow_tint, style->arrow_size, ">", &lbl);
         }
         nt_ui_clay_priv_close_element();
     }
@@ -404,8 +402,8 @@ static uint32_t menu_im_row(nt_ui_menu_t *menu, uint32_t key, const char *label,
 
 /* Open a level's PANEL element (art-or-flat slice9) and LEAVE it open for the level's item children. The
  * caller (menu_begin / submenu_begin) balances it with nt_ui_clay_priv_close_element. */
-static void menu_open_panel(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t menu_id, uint8_t depth, nt_ui_menu_style_t *style) {
-    const bool panel_art = nt_atlas_ref_resolve(&style->panel_bg).id != 0U;
+static void menu_open_panel(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t menu_id, uint8_t depth, const nt_ui_menu_style_t *style) {
+    const nt_atlas_sprite_t panel_art = nt_atlas_ref_resolve(style->panel_bg);
     const uint32_t panel_id = menu_panel_id(menu_id, depth);
     Clay_ElementDeclaration panel = {.id = (Clay_ElementId){.id = panel_id},
                                      .layout = {.sizing = {.width = CLAY_SIZING_FIT(.min = (float)style->min_width), .height = CLAY_SIZING_FIT(0)},
@@ -413,9 +411,9 @@ static void menu_open_panel(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t m
                                                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
                                                 .childGap = 2},
                                      .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)};
-    if (panel_art) {
+    if (panel_art.atlas.id != 0U) {
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = style->panel_bg.object, .region_index = style->panel_bg.region, .slice9_scale = style->slice9_scale};
+        *p = (nt_ui_image_payload_t){.atlas = panel_art.atlas, .region_index = panel_art.region, .slice9_scale = style->slice9_scale};
         panel.image = (Clay_ImageElementConfig){.imageData = p};
         panel.backgroundColor = nt_ui_unpack_tint(style->panel_tint);
     } else {
@@ -441,7 +439,7 @@ static bool menu_open_level(const nt_ui_menu_t *menu, uint8_t depth, const nt_ui
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the leading validation assert chain inflates the count; control flow is flat (one open/closed branch)
-bool nt_ui_menu_begin(nt_ui_menu_t *menu, nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, nt_ui_menu_style_t *style) {
+bool nt_ui_menu_begin(nt_ui_menu_t *menu, nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, const nt_ui_menu_style_t *style) {
     NT_ASSERT(menu != NULL && "nt_ui_menu_begin: menu must be non-NULL");
     NT_ASSERT(ctx != NULL && "nt_ui_menu_begin: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_menu_begin: call between nt_ui_begin/end");

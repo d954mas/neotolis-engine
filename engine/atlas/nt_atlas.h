@@ -62,17 +62,21 @@ typedef struct {
     uint8_t _pad[2];         /* 46: alignment padding to 48 bytes */
 } nt_texture_region_t;
 
-/* Persistent "sprite-in-atlas" reference. Identity is (atlas resource, region name); object and region
- * cache the atlas object and index the name last resolved to, refreshed by nt_atlas_ref_resolve when
- * the resource publishes another object. atlas.id == 0 = unset/no art. */
+/* "Sprite-in-atlas" reference: (atlas resource, region name). A plain value that stays valid across
+ * loads, replacements and context restores; nt_atlas_ref_resolve finds the name in whatever object the
+ * resource publishes. atlas.id == 0 = unset/no art. */
 typedef struct {
-    uint64_t name_hash;  /*  0: xxh64 of region name */
-    nt_resource_t atlas; /*  8: may be set before the atlas loads */
-    nt_atlas_t object;   /* 12: cache: object `region` was resolved in, 0 = never */
-    uint32_t region;     /* 16: cache: index in `object`, NT_ATLAS_INVALID_REGION = name absent */
-    uint32_t _pad;       /* 20 */
+    uint64_t name_hash;  /* xxh64 of region name */
+    nt_resource_t atlas; /* may be set before the atlas loads */
+    uint32_t _pad;
 } nt_atlas_region_ref_t;
-_Static_assert(sizeof(nt_atlas_region_ref_t) == 24, "nt_atlas_region_ref_t: 8B hash + 4B resource + 4B object + 4B region + 4B pad");
+_Static_assert(sizeof(nt_atlas_region_ref_t) == 16, "nt_atlas_region_ref_t: 8B hash + 4B resource + 4B pad");
+
+/* A region of one atlas object; valid until that object is destroyed. atlas.id == 0 = nothing to draw. */
+typedef struct {
+    nt_atlas_t atlas;
+    uint32_t region;
+} nt_atlas_sprite_t;
 
 /* Borrowed views of one region, valid while its atlas object lives. */
 typedef struct {
@@ -106,22 +110,10 @@ nt_texture_t nt_atlas_page_texture(nt_atlas_t atlas, uint8_t page);
 /* Intrinsic atlas scale, already baked into positions. */
 float nt_atlas_inverse_pixels_per_unit(nt_atlas_t atlas);
 
-/* The out-of-line half of nt_atlas_ref_resolve: finds the name in a newly published object. */
-void nt_atlas_ref_refresh(nt_atlas_region_ref_t *ref, nt_atlas_t object);
+static inline nt_atlas_region_ref_t nt_atlas_ref(nt_resource_t atlas, uint64_t name_hash) { return (nt_atlas_region_ref_t){.name_hash = name_hash, .atlas = atlas}; }
 
-/* Construct an unresolved reference. */
-static inline nt_atlas_region_ref_t nt_atlas_ref(nt_resource_t atlas, uint64_t name_hash) { return (nt_atlas_region_ref_t){.name_hash = name_hash, .atlas = atlas, .region = NT_ATLAS_INVALID_REGION}; }
-
-/* The atlas object the reference's region lives in, or 0 (no published atlas, or the name is absent):
- * read nothing and draw nothing then. Finds the name again only when the resource publishes another
- * object. Afterwards ref->object and ref->region describe the current state (resolved iff object.id != 0
- * and region != NT_ATLAS_INVALID_REGION) until the next resource change. */
-static inline nt_atlas_t nt_atlas_ref_resolve(nt_atlas_region_ref_t *ref) {
-    const nt_atlas_t object = {nt_resource_get(ref->atlas)};
-    if (object.id != ref->object.id) {
-        nt_atlas_ref_refresh(ref, object);
-    }
-    return ref->region == NT_ATLAS_INVALID_REGION ? (nt_atlas_t){0} : object;
-}
+/* The named region in the atlas's published object, found each call (one hash probe). atlas.id == 0
+ * when the ref is unset, no object is published, or the name is absent (warned once): draw nothing. */
+nt_atlas_sprite_t nt_atlas_ref_resolve(nt_atlas_region_ref_t ref);
 
 #endif /* NT_ATLAS_H */

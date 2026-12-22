@@ -179,7 +179,7 @@ static void build_block(nt_atlas_object_t *a, const nt_atlas_blob_view_t *v) {
 /* Creates the pages first: a page the device rejects (lost context, a size limit) leaves nothing. */
 static uint32_t atlas_activate(const uint8_t *data, uint32_t size) {
     const nt_atlas_blob_view_t v = atlas_carve_blob(data, size);
-    /* Every pack-structure assert runs before any state exists. */
+    /* Every blob and page assert runs before any state exists. */
     const uint8_t *page_bytes[NT_ATLAS_MAX_PAGES];
     uint32_t page_sizes[NT_ATLAS_MAX_PAGES];
     for (uint8_t p = 0; p < (uint8_t)v.hdr->page_count; p++) {
@@ -279,16 +279,17 @@ nt_texture_t nt_atlas_page_texture(nt_atlas_t atlas, uint8_t page) {
 
 float nt_atlas_inverse_pixels_per_unit(nt_atlas_t atlas) { return atlas_object(atlas)->ipu; }
 
-void nt_atlas_ref_refresh(nt_atlas_region_ref_t *ref, nt_atlas_t object) {
-    ref->object = object;
-    ref->region = NT_ATLAS_INVALID_REGION;
+nt_atlas_sprite_t nt_atlas_ref_resolve(nt_atlas_region_ref_t ref) {
+    const nt_atlas_t object = {nt_resource_get(ref.atlas)};
     if (object.id == 0) {
-        return;
+        return (nt_atlas_sprite_t){0};
     }
-    NT_ASSERT(nt_resource_get_asset_type(ref->atlas) == NT_ASSET_ATLAS && "nt_atlas_ref_resolve: resource is not an atlas");
-    ref->region = nt_atlas_find_region(object, ref->name_hash);
-    if (ref->region == NT_ATLAS_INVALID_REGION) {
-        nt_log_warn_unique("nt_atlas_ref_resolve: name_hash 0x%016llx not present in atlas %u (typo?)", (unsigned long long)ref->name_hash, (unsigned)ref->atlas.id);
+    NT_ASSERT(nt_resource_get_asset_type(ref.atlas) == NT_ASSET_ATLAS && "nt_atlas_ref_resolve: resource is not an atlas");
+    const uint32_t region = nt_atlas_find_region(object, ref.name_hash);
+    if (region == NT_ATLAS_INVALID_REGION) {
+        nt_log_warn_unique("nt_atlas_ref_resolve: name_hash 0x%016llx not present in atlas %u (typo?)", (unsigned long long)ref.name_hash, (unsigned)ref.atlas.id);
+        return (nt_atlas_sprite_t){0};
     }
+    return (nt_atlas_sprite_t){object, region};
 }
 // #endregion

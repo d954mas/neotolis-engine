@@ -122,9 +122,8 @@ static inline uint32_t nt_ui_pack_clay(Clay_Color c) { return nt_color_round_u8(
  * (the walker maps a {0,0,0,0} backgroundColor back to white). Text must NOT use this. */
 static inline Clay_Color nt_ui_unpack_tint(uint32_t packed) { return (packed == 0xFFFFFFFFU) ? (Clay_Color){0} : nt_ui_unpack_abgr(packed); }
 
-/* Atomic ref inherit: the WHOLE ref (incl. name_hash + memoized region) if its atlas is set, else
- * `fallback`. Keyed on atlas.id (region 0 is a valid index, so it can't double as "unset"). */
-static inline nt_atlas_region_ref_t *nt_ui_ref_or(nt_atlas_region_ref_t *ref, nt_atlas_region_ref_t *fallback) { return (ref->atlas.id != 0U) ? ref : fallback; }
+/* Atomic ref inherit: the whole ref if its atlas is set, else `fallback`. */
+static inline nt_atlas_region_ref_t nt_ui_ref_or(nt_atlas_region_ref_t ref, nt_atlas_region_ref_t fallback) { return (ref.atlas.id != 0U) ? ref : fallback; }
 
 /* Shared scalar clamps for the widget TUs (fill/progress/scroll/slider). */
 static inline float nt_ui_clampf(float v, float lo, float hi) {
@@ -348,7 +347,8 @@ struct nt_ui_context {
     bool rich_session_open;
 
     /* The walk and the overlays draw nothing until it resolves (nt_ui_internal_white). */
-    nt_atlas_region_ref_t white;
+    nt_atlas_region_ref_t white_ref;
+    nt_atlas_sprite_t white; /* white_ref in the object checked last; valid while that object lives */
     /* nt_ui_walk asserts each is non-zero at entry. */
     nt_material_t sprite_material;
     nt_material_t text_material;
@@ -583,7 +583,7 @@ uint32_t nt_ui_internal_pick_zone_3d(const nt_ui_context_t *ctx, float px, float
 void nt_ui_internal_project_layout_to_world(const float m[16], float layout_h, float x, float y, float *out_x, float *out_y);
 
 /* The white region's atlas object, or 0 while none is published: then draw nothing. On success
- * ctx->white.object/.region are valid until the next resource change; asserts 1x1 and PPU 1 once per object. */
+ * ctx->white is valid until the next resource change; asserts 1x1 and PPU 1 once per object. */
 nt_atlas_t nt_ui_internal_white(nt_ui_context_t *ctx);
 
 void nt_ui_internal_emit_filled_quad(nt_atlas_t atlas, uint32_t region, const float v[4][2], uint32_t color);

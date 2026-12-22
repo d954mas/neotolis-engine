@@ -32,7 +32,7 @@ typedef struct {
     uint32_t track_tint, fill_tint, thumb_tint; /* 0xFFFFFFFF = no tint */
     float opacity;                              /* whole-widget, INHERITS to children */
 } nt_ui_slider_cell_t;
-_Static_assert(sizeof(nt_ui_slider_cell_t) == 88, "nt_ui_slider_cell_t stable ABI (3x24 ref + 3 tint + 1 float + 4B align pad)");
+_Static_assert(sizeof(nt_ui_slider_cell_t) == 64, "nt_ui_slider_cell_t stable ABI (3x16 ref + 3 tint + 1 float)");
 
 /* Drag AXIS. orientation is the source of truth; fill_direction is the anchor WITHIN
  * the axis (VERTICAL -> BOTTOM_UP/TOP_DOWN, HORIZONTAL -> LTR only — RTL is rejected, as
@@ -53,7 +53,7 @@ typedef struct {
      * by (thumb_w-track_w)/2 — so the overhang is always clickable even at zero pad. */
     int16_t hit_padding_lrtb[4];
 } nt_ui_slider_style_t;
-_Static_assert(sizeof(nt_ui_slider_style_t) == 400, "nt_ui_slider_style_t stable ABI (396 + 4B orientation, 8-byte aligned)");
+_Static_assert(sizeof(nt_ui_slider_style_t) == 304, "nt_ui_slider_style_t stable ABI (296 + 4B orientation, 8-byte aligned)");
 
 /* Thumb screen position for game-drawn drag-bubbles. found=false if the
  * slider was not declared the immediately preceding frame. */
@@ -80,10 +80,10 @@ typedef struct {
  *   else if (dragging && in.released_now) { dragging = false; commit(value); }
  *   else if (dragging && !in.pressed) { dragging = false; value = before; } */
 bool nt_ui_slider_float(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, float *value, float min, float max, float step,
-                        nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled);
+                        const nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled);
 
-bool nt_ui_slider_int(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, int *value, int min, int max, int step, nt_ui_slider_style_t *style,
-                      const Clay_ElementDeclaration *decl, bool enabled);
+bool nt_ui_slider_int(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, int *value, int min, int max, int step,
+                      const nt_ui_slider_style_t *style, const Clay_ElementDeclaration *decl, bool enabled);
 
 /* Thumb screen pos for game drag-bubbles. Reads the prev-frame track bbox + the last
  * value fraction. {0,0,false} if the slider was not declared last frame. */

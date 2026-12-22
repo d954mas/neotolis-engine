@@ -40,19 +40,18 @@ static Clay_ChildAlignment fill_alignment(nt_ui_fill_direction_t d) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_ui_fill_emit(nt_ui_context_t *ctx, uint8_t layer, nt_atlas_region_ref_t *fill_ref, uint32_t tint, float ratio, float track_w, float track_h, nt_ui_fill_mode_t mode,
+void nt_ui_fill_emit(nt_ui_context_t *ctx, uint8_t layer, nt_atlas_region_ref_t fill_ref, uint32_t tint, float ratio, float track_w, float track_h, nt_ui_fill_mode_t mode,
                      nt_ui_fill_direction_t direction, float opacity) {
     NT_ASSERT(ctx != NULL && "nt_ui_fill_emit: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_fill_emit: must be called between nt_ui_begin and nt_ui_end on the active ctx");
-    NT_ASSERT(fill_ref != NULL && "nt_ui_fill_emit: fill_ref must be non-NULL");
     NT_ASSERT(isfinite(ratio) && "nt_ui_fill_emit: ratio must be finite");
     NT_ASSERT(isfinite(track_w) && track_w > 0.0F && isfinite(track_h) && track_h > 0.0F && "nt_ui_fill_emit: track_w/h must be finite > 0");
     NT_ASSERT(isfinite(opacity) && opacity >= 0.0F && opacity <= 1.0F && "nt_ui_fill_emit: opacity must be finite in [0,1]");
 
     const float r = nt_ui_clampf(ratio, 0.0F, 1.0F);
 
-    /* No-art terminal: resolve in place; skip the whole emit when there is no region. */
-    if (nt_atlas_ref_resolve(fill_ref).id == 0U) {
+    /* No-art terminal: skip the whole emit when there is no region. */
+    if (nt_atlas_ref_resolve(fill_ref).atlas.id == 0U) {
         return;
     }
 

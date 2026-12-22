@@ -261,21 +261,21 @@ void nt_ui_debug_draw_hit_zones(nt_ui_context_t *ctx, nt_ui_debug_hit_mode_t mod
         const uint32_t fill = color_for_state(z->state_flags);
 
         if (is_3d) {
-            nt_ui_internal_emit_filled_quad_m(ctx->white.object, ctx->white.region, pad_corners, z->m, fill);
+            nt_ui_internal_emit_filled_quad_m(ctx->white.atlas, ctx->white.region, pad_corners, z->m, fill);
             /* Outline visual bbox so padding is visually distinct. */
-            nt_ui_internal_emit_outline_m(ctx->white.object, ctx->white.region, vis_corners, 2.0F, z->m, DEBUG_OUTLINE_COLOR);
+            nt_ui_internal_emit_outline_m(ctx->white.atlas, ctx->white.region, vis_corners, 2.0F, z->m, DEBUG_OUTLINE_COLOR);
             continue;
         }
 
         for (uint32_t k = 0; k < 4U; ++k) {
             nt_ui_internal_project_layout_to_world(z->m, layout_h, pad_corners[k][0], pad_corners[k][1], &pad_corners[k][0], &pad_corners[k][1]);
         }
-        nt_ui_internal_emit_filled_quad(ctx->white.object, ctx->white.region, pad_corners, fill);
+        nt_ui_internal_emit_filled_quad(ctx->white.atlas, ctx->white.region, pad_corners, fill);
 
         for (uint32_t k = 0; k < 4U; ++k) {
             nt_ui_internal_project_layout_to_world(z->m, layout_h, vis_corners[k][0], vis_corners[k][1], &vis_corners[k][0], &vis_corners[k][1]);
         }
-        nt_ui_internal_emit_outline(ctx->white.object, ctx->white.region, vis_corners, 2.0F, DEBUG_OUTLINE_COLOR);
+        nt_ui_internal_emit_outline(ctx->white.atlas, ctx->white.region, vis_corners, 2.0F, DEBUG_OUTLINE_COLOR);
     }
 
     if (tmat.id == 0U || font.id == 0U || label_size <= 0.0F) {

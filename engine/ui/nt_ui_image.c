@@ -35,11 +35,11 @@ static bool nt_ui_image_attr_order_ok(const nt_material_info_t *mi, const char *
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t *region, const nt_ui_image_style_t *style, const Clay_ElementDeclaration *decl) {
+void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t region, const nt_ui_image_style_t *style, const Clay_ElementDeclaration *decl) {
     NT_ASSERT(ctx != NULL && "nt_ui_image: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_image: must be called between nt_ui_begin and nt_ui_end on the active ctx");
     NT_ASSERT(style != NULL && "nt_ui_image: style must be non-NULL");
-    NT_ASSERT(region != NULL && region->atlas.id != 0 && "nt_ui_image: invalid atlas handle");
+    NT_ASSERT(region.atlas.id != 0 && "nt_ui_image: invalid atlas handle");
     NT_ASSERT(isfinite(style->slice9_scale) && style->slice9_scale > 0.0F && "nt_ui_image: style.slice9_scale must be finite > 0");
     if (style->flags & NT_UI_IMAGE_ORIGIN_OVERRIDE) {
         NT_ASSERT(isfinite(style->origin_x) && isfinite(style->origin_y) && "nt_ui_image: ORIGIN_OVERRIDE -> style.origin_{x,y} must be finite");
@@ -51,16 +51,16 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
         NT_ASSERT(decl->userData == NULL && "nt_ui_image: decl->userData must be NULL (data param controls)");
     }
 
-    /* Late-bind: resolve lazily, memoize into *region. Unresolved (no atlas published or bad name) -> skip emit. */
-    const nt_atlas_t atlas = nt_atlas_ref_resolve(region);
-    if (atlas.id == 0) {
+    /* Unresolved (no atlas published or bad name) -> skip emit. */
+    const nt_atlas_sprite_t img = nt_atlas_ref_resolve(region);
+    if (img.atlas.id == 0) {
         return;
     }
 
     nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
     *p = (nt_ui_image_payload_t){
-        .atlas = atlas,
-        .region_index = region->region,
+        .atlas = img.atlas,
+        .region_index = img.region,
         .origin_x = style->origin_x,
         .origin_y = style->origin_y,
         .slice9_scale = style->slice9_scale,

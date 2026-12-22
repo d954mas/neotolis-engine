@@ -169,13 +169,12 @@ static void link_programs(void) {
     }
 }
 static nt_font_t s_font;
-static bool s_atlas_bound;
 static bool s_font_bound;
 
 /* UI. */
 static nt_ui_context_t *s_ctx;
 _Alignas(16) static uint8_t s_ui_arena[UI_ARENA_SIZE];
-/* Mutable so the engine memoizes the resolved region in place; bg refs filled upfront. */
+/* Bg refs filled upfront; they resolve by name at emit. */
 static nt_ui_button_style_t s_btn_idle;
 static nt_ui_button_style_t s_btn_active; /* highlighted for current selection */
 static const Clay_ElementDeclaration s_btn_decl = {
@@ -485,8 +484,7 @@ static bool cursor_object_distance(float px, float py, float fb_w, float fb_h, c
 // #endregion
 
 // #region resource binding
-/* Fill the button-bg refs upfront; the handle is valid before the atlas data loads
- * and the widget resolves + memoizes the region lazily. */
+/* The handle is valid before the atlas data loads; the widget resolves the region at emit. */
 static void init_button_styles(void) {
     const uint64_t blue = ASSET_ATLAS_REGION_UI_3D_DEMO_ATLAS_BUTTON_BLUE.value;
     const uint64_t green = ASSET_ATLAS_REGION_UI_3D_DEMO_ATLAS_BUTTON_GREEN.value;
@@ -508,13 +506,8 @@ static void init_button_styles(void) {
     s_btn_active.disabled.bg = nt_atlas_ref(s_atlas_handle, green);
 }
 
-/* White-region + font stay is_ready-gated (white is the deferred path; font needs the loaded resource). */
+/* The font binds once its pack is READY: it needs the loaded bytes. */
 static void try_bind_resources(void) {
-    if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_3D_DEMO_ATLAS__WHITE.value);
-        s_atlas_bound = true;
-        nt_log_info("ui_3d_demo: atlas white region bound");
-    }
     if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_3D_DEMO_FONT, &size);
@@ -808,7 +801,6 @@ static void frame(void) {
         nt_program_ref_drop(&s_sprite_cutoff_program);
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        s_atlas_bound = false;
         /* The font keeps its CPU data across a restore -- only its GPU textures
          * died, and nt_font_step rebuilds those itself. Clearing this would make
          * the gate call nt_font_fill twice, which asserts on the duplicate. */
@@ -897,8 +889,8 @@ static void frame(void) {
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A minimized window (empty framebuffer) skips the UI frame; the 800x600 stand-in only keeps the scene math finite. */
-    const bool ui_can_render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info &&
-                               nt_gfx_program_ready(text_info->program);
+    const bool ui_can_render =
+        g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (ui_can_render) {
         nt_pointer_t aim = g_nt_input.pointers[g_nt_input.primary];
@@ -1071,6 +1063,7 @@ int main(int argc, char *argv[]) {
     s_text_program.label = "ui_3d_demo/text";
     s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_request(ASSET_ATLAS_UI_3D_DEMO_ATLAS, NT_ASSET_ATLAS);
+    nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_3D_DEMO_ATLAS__WHITE.value);
 
     /* Handle is valid immediately; fill late-bound button-bg refs upfront. */
     init_button_styles();

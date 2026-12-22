@@ -43,7 +43,7 @@ typedef struct {
     float scale;              /* eased render-only scale (1.0 = none) */
     float opacity;            /* eased render-only opacity [0,1] */
 } nt_ui_dd_state_t;
-_Static_assert(sizeof(nt_ui_dd_state_t) == 40, "nt_ui_dd_state_t stable ABI (24 ref + 2 u32 + 2 float)");
+_Static_assert(sizeof(nt_ui_dd_state_t) == 32, "nt_ui_dd_state_t stable ABI (16 ref + 2 u32 + 2 float)");
 
 /* Visual knobs. Colors are 0xAABBGGRR. The trigger + rows are per-state models; the list panel is an
  * optional slice9 (panel_bg ref) with a flat panel_fill fallback. layer comes from the call
@@ -73,7 +73,7 @@ typedef struct {
     uint16_t chevron_size;                                           /* px chevron sprite box (0 = no chevron even if a ref is set) */
     uint16_t panel_corner_radius;                                    /* px panel rounding (flat fallback only; IMAGE bg can't round) */
 } nt_ui_dropdown_style_t;
-_Static_assert(sizeof(nt_ui_dropdown_style_t) == 488, "nt_ui_dropdown_style_t stable ABI (7x40 state + 2x24 ref + 104 scroll + 5 u32 + 5 float + 8 u16 + tail pad)");
+_Static_assert(sizeof(nt_ui_dropdown_style_t) == 400, "nt_ui_dropdown_style_t stable ABI (7x32 state + 2x16 ref + 88 scroll + 5 u32 + 5 float + 8 u16 + tail pad)");
 
 /* Valid baseline style (dark) that looks polished with flat colors and NO atlas art (wire refs to opt in). */
 nt_ui_dropdown_style_t nt_ui_dropdown_style_defaults(void);
@@ -95,7 +95,7 @@ nt_ui_dropdown_style_t nt_ui_dropdown_style_defaults(void);
  * opens it. Returns "declare the selectables this frame?" — true while the list body
  * should be built. Call combo_selectable rows between this and nt_ui_combo_end. id non-zero; preview may
  * be NULL (empty trigger text); style non-NULL. data carries the fill layer; text on label_layer. */
-bool nt_ui_combo_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *preview, nt_ui_dropdown_style_t *style);
+bool nt_ui_combo_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *preview, const nt_ui_dropdown_style_t *style);
 
 /* The trigger widget's id (its bbox, hover, a tooltip on it): the combo id itself is the list's overlay. */
 uint32_t nt_ui_combo_trigger_id(uint32_t combo_id);
@@ -108,7 +108,7 @@ uint32_t nt_ui_combo_trigger_id(uint32_t combo_id);
  *   nt_ui_combo_preview_begin(ctx, NT_UI_DATA_LAYER(LAYER_IMG), LAYER_TEXT, id, &style);
  *   ... game trigger content ...
  *   if (nt_ui_combo_preview_end(ctx)) { ...selectables...; nt_ui_combo_end(ctx); } */
-void nt_ui_combo_preview_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, nt_ui_dropdown_style_t *style);
+void nt_ui_combo_preview_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const nt_ui_dropdown_style_t *style);
 bool nt_ui_combo_preview_end(nt_ui_context_t *ctx);
 
 /* One list row: a per-state rect + label (row_selected look when `selected`). Returns true on the frame

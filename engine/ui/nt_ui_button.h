@@ -33,15 +33,15 @@ typedef struct {
     /* Multiplies the atlas region's baked slice9 borders. */
     float slice9_scale;
 } nt_ui_button_style_t;
-_Static_assert(sizeof(nt_ui_btn_state_t) == 48, "nt_ui_btn_state_t stable ABI (24 ref + tint + 4 float + 4B align pad)");
-_Static_assert(sizeof(nt_ui_button_style_t) == 208, "nt_ui_button_style_t stable ABI");
+_Static_assert(sizeof(nt_ui_btn_state_t) == 40, "nt_ui_btn_state_t stable ABI (16 ref + tint + 4 float + 8B align pad)");
+_Static_assert(sizeof(nt_ui_button_style_t) == 176, "nt_ui_button_style_t stable ABI");
 
 /* enabled=false short-circuits interaction and forces the disabled visual.
  * Engine OWNS .id/.image/.backgroundColor/.userData on the Clay decl.
  * style->idle.bg.atlas.id == 0 = text-only button (no background IMAGE emitted);
  * other states inherit idle when their bg.atlas.id == 0.
  * Returns this frame's interaction (zero when disabled); nt_ui_button_end returns the same clicked. */
-nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t id, nt_ui_button_style_t *style, const Clay_ElementDeclaration *decl, bool enabled);
+nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t id, const nt_ui_button_style_t *style, const Clay_ElementDeclaration *decl, bool enabled);
 bool nt_ui_button_end(nt_ui_context_t *ctx);
 
 #endif /* NT_UI_BUTTON_H */

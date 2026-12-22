@@ -78,7 +78,7 @@ static void assert_style_valid(const nt_ui_tabbar_style_t *style) {
     assert_state_valid(&style->selected);
 }
 
-void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t base_id, nt_ui_tabbar_style_t *style) {
+void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t base_id, const nt_ui_tabbar_style_t *style) {
     NT_ASSERT(ctx != NULL && ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_tabbar_begin: call between nt_ui_begin/end on the active ctx");
     NT_ASSERT(base_id != 0U && style != NULL && "nt_ui_tabbar_begin: base_id non-zero, style non-NULL");
     NT_ASSERT(!ctx->pending_tabbar.active && "nt_ui_tabbar_begin: nested tab-bars unsupported");
@@ -146,7 +146,7 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
     NT_ASSERT(!ctx->pending_tab.active && "nt_ui_tab_begin: nested tabs unsupported");
     NT_ASSERT(index >= 0 && "nt_ui_tab_begin: index must be >= 0");
 
-    nt_ui_tabbar_style_t *style = (nt_ui_tabbar_style_t *)ctx->pending_tabbar.style;
+    const nt_ui_tabbar_style_t *style = ctx->pending_tabbar.style;
     const uint8_t fill_layer = ctx->pending_tabbar.fill_layer;
     const uint8_t label_layer = ctx->pending_tabbar.label_layer;
     (void)label_layer; /* the game owns labels now; kept so the wrapper can read it via the pending state */
@@ -155,8 +155,8 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
 
     const nt_ui_interaction_t in = nt_ui_query_interaction(ctx, tab_id);
 
-    /* Priority: selected -> hover -> idle. Non-const so the resolve memoizes into the style. */
-    nt_ui_tab_state_t *st = &style->idle;
+    /* Priority: selected -> hover -> idle. */
+    const nt_ui_tab_state_t *st = &style->idle;
     if (active) {
         st = &style->selected;
     } else if (nt_ui_hovered_within(ctx, tab_id)) {
@@ -186,10 +186,8 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
     // #endregion
 
     // #region resolve bg ref + flat fallback
-    /* Atomic ref: a non-idle state with atlas.id==0 inherits idle's whole ref (resolved in place, the
-     * style keeps the cache); idle no-art -> flat `fill` color. */
-    nt_atlas_region_ref_t *bg = nt_ui_ref_or(&st->bg, &style->idle.bg);
-    const nt_atlas_t bg_atlas = nt_atlas_ref_resolve(bg);
+    /* Atomic ref: a non-idle state with atlas.id==0 inherits idle's whole ref; idle no-art -> flat `fill` color. */
+    const nt_atlas_sprite_t bg = nt_atlas_ref_resolve(nt_ui_ref_or(st->bg, style->idle.bg));
     // #endregion
 
     /* Accent: eased grow-in on style->accent_side (NONE disables). resolve_accent rounds to whole px
@@ -209,12 +207,12 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
         .border = {.color = accent_col, .width = bw},
         .userData = (void *)tab_data,
     };
-    if (bg_atlas.id != 0U) {
+    if (bg.atlas.id != 0U) {
         /* slice9 atlas bg: tint multiplies the art; no flat backgroundColor (the IMAGE carries it). Clay
          * rejects IMAGE + cornerRadius, so an IMAGE tab is NOT rounded here — rounding is baked into the
          * sprite's slice9 corners. (Setting both trips Clay's contract assert.) */
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = bg_atlas, .region_index = bg->region, .slice9_scale = style->slice9_scale};
+        *p = (nt_ui_image_payload_t){.atlas = bg.atlas, .region_index = bg.region, .slice9_scale = style->slice9_scale};
         decl.image = (Clay_ImageElementConfig){.imageData = p};
         decl.backgroundColor = nt_ui_unpack_tint(st->bg_tint);
     } else {
@@ -259,15 +257,15 @@ void nt_ui_tabbar_end(nt_ui_context_t *ctx) {
 /* Draw the resolved per-tab icon image filling the gutter cell (no-op if the ref is unset/unresolved).
  * Split out so the gutter cell stays a flat declaration (cognitive-complexity), mirroring menu_draw_icon_image. */
 static void tabbar_draw_icon_image(nt_ui_context_t *ctx, uint8_t fill_layer, const nt_atlas_region_ref_t *icon) {
-    if (icon == NULL || icon->atlas.id == 0U) {
+    if (icon == NULL) {
         return;
     }
-    nt_atlas_region_ref_t ic = *icon; /* per-tab ref (not style-owned): resolve by-value, never memoize */
-    if (nt_atlas_ref_resolve(&ic).id == 0U) {
+    const nt_atlas_sprite_t ic = nt_atlas_ref_resolve(*icon);
+    if (ic.atlas.id == 0U) {
         return;
     }
     nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = ic.object, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
+    *p = (nt_ui_image_payload_t){.atlas = ic.atlas, .region_index = ic.region, .origin_x = 0.5F, .origin_y = 0.5F, .slice9_scale = 1.0F};
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = (Clay_ImageElementConfig){.imageData = p}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
 }
 
@@ -285,7 +283,7 @@ static void tabbar_declare_icon(nt_ui_context_t *ctx, uint8_t fill_layer, const 
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) — the tab loop + asserts, not real nesting
 int nt_ui_tabbar(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t base_id, const char *const *labels, const nt_atlas_region_ref_t *icons, int count, int *active,
-                 nt_ui_tabbar_style_t *style) {
+                 const nt_ui_tabbar_style_t *style) {
     NT_ASSERT(ctx != NULL && ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_tabbar: call between nt_ui_begin/end on the active ctx");
     NT_ASSERT(base_id != 0U && labels != NULL && active != NULL && style != NULL && "nt_ui_tabbar: base_id non-zero, pointers non-NULL");
     NT_ASSERT(count >= 0 && "nt_ui_tabbar: count must be >= 0");

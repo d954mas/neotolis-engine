@@ -394,9 +394,9 @@ static const struct {
     [NT_ASSET_ATLAS_PAGE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, false, true},
 };
 
-/* Virtual packs also carry game-defined types up to NT_RESOURCE_MAX_ASSET_TYPES. */
+/* Virtual packs also carry game-defined types above NT_ASSET_LAST. 0 is no type. */
 static bool asset_type_is_input(uint8_t asset_type) {
-    NT_ASSERT(asset_type < NT_RESOURCE_MAX_ASSET_TYPES && "asset type out of range");
+    NT_ASSERT(asset_type != 0 && asset_type < NT_RESOURCE_MAX_ASSET_TYPES && "asset type out of range");
     return asset_type <= NT_ASSET_LAST && s_asset_headers[asset_type].input;
 }
 
@@ -945,6 +945,16 @@ nt_resource_t nt_resource_request(nt_hash64_t resource_id, uint8_t asset_type) {
     return handle;
 }
 
+static const NtAssetMeta *pack_entry(uint16_t pack_index, uint64_t entry_id) {
+    for (uint32_t i = 0; i < s_resource.asset_hwm; i++) {
+        const NtAssetMeta *meta = &s_resource.assets[i];
+        if (meta->resource_id == entry_id && entry_id != 0 && meta->pack_index == pack_index) {
+            return meta;
+        }
+    }
+    return NULL;
+}
+
 const uint8_t *nt_resource_entry_bytes(nt_hash32_t pack_id, nt_hash64_t entry_id, uint32_t *out_size) {
     if (out_size != NULL) {
         *out_size = 0;
@@ -953,13 +963,8 @@ const uint8_t *nt_resource_entry_bytes(nt_hash32_t pack_id, nt_hash64_t entry_id
     if (pi < 0 || s_resource.packs[pi].pack_type == NT_PACK_VIRTUAL) {
         return NULL;
     }
-    for (uint32_t i = 0; i < s_resource.asset_hwm; i++) {
-        const NtAssetMeta *meta = &s_resource.assets[i];
-        if (meta->resource_id == entry_id.value && meta->resource_id != 0 && meta->pack_index == (uint16_t)pi) {
-            return asset_data_ptr(meta, out_size);
-        }
-    }
-    return NULL;
+    const NtAssetMeta *meta = pack_entry((uint16_t)pi, entry_id.value);
+    return meta != NULL ? asset_data_ptr(meta, out_size) : NULL;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -967,19 +972,13 @@ const uint8_t *nt_resource_sibling_bytes(nt_hash64_t entry_id, uint8_t asset_typ
     NT_ASSERT(s_resource.activating_pack != NULL && "nt_resource_sibling_bytes: only inside an activator");
     NT_ASSERT(out_size != NULL && entry_id.value != 0);
     NT_ASSERT(asset_type >= NT_ASSET_MESH && asset_type <= NT_ASSET_LAST && s_asset_headers[asset_type].magic != 0 && "sibling type has no common header");
-    const uint16_t pi = (uint16_t)(s_resource.activating_pack - s_resource.packs);
-    for (uint32_t i = 0; i < s_resource.asset_hwm; i++) {
-        const NtAssetMeta *meta = &s_resource.assets[i];
-        if (meta->resource_id == entry_id.value && meta->pack_index == pi) {
-            NT_ASSERT(meta->asset_type == asset_type && "sibling entry has another type -- rebuild packs");
-            const uint8_t *data = s_resource.packs[pi].blob + meta->offset;
-            asset_header_check(meta, data);
-            *out_size = meta->size;
-            return data;
-        }
-    }
-    NT_ASSERT(0 && "sibling entry missing from the pack -- rebuild packs");
-    return NULL; /* unreachable, satisfies compiler */
+    const NtAssetMeta *meta = pack_entry((uint16_t)(s_resource.activating_pack - s_resource.packs), entry_id.value);
+    NT_ASSERT(meta != NULL && "sibling entry missing from the pack -- rebuild packs");
+    NT_ASSERT(meta->asset_type == asset_type && "sibling entry has another type -- rebuild packs");
+    const uint8_t *data = s_resource.activating_pack->blob + meta->offset;
+    asset_header_check(meta, data);
+    *out_size = meta->size;
+    return data;
 }
 
 nt_resource_t nt_resource_find(nt_hash64_t resource_id) {

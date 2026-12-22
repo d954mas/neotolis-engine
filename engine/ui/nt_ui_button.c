@@ -30,7 +30,7 @@ static void assert_state_valid(const nt_ui_btn_state_t *st, const char *which) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t id, nt_ui_button_style_t *style, const Clay_ElementDeclaration *decl, bool enabled) {
+nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t id, const nt_ui_button_style_t *style, const Clay_ElementDeclaration *decl, bool enabled) {
     NT_ASSERT(ctx != NULL && "nt_ui_button_begin: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_button_begin: must be called between nt_ui_begin and nt_ui_end on the active ctx");
     NT_ASSERT(style != NULL && "nt_ui_button_begin: style must be non-NULL");
@@ -67,10 +67,10 @@ nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element
         nt_ui_debug_record_disabled_zone(ctx, id, style->hit_padding_lrtb);
     }
 
-    /* Priority: disabled → pressed → hover → idle. Non-const so the resolve memoizes into the style.
+    /* Priority: disabled → pressed → hover → idle.
      * VISUAL pressed only while held AND over (dragging off un-presses, re-presses on return); the
      * click/capture semantics in nt_ui_step are untouched. */
-    nt_ui_btn_state_t *st = &style->idle;
+    const nt_ui_btn_state_t *st = &style->idle;
     if (!enabled) {
         st = &style->disabled;
     } else if (in.pressed && in.hovered) {
@@ -112,21 +112,19 @@ nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element
     const nt_ui_element_data_t *btn_data = nt_ui_make_element_data_xform((data != NULL) ? data->layer : 0U, (data != NULL) ? data->user_data : NULL, &btn_t, a->opacity);
     // #endregion
     // #region open_clay_image
-    /* Atomic ref: a non-idle state with atlas.id==0 inherits the idle state's whole ref. Resolved in
-     * place, so the style keeps the cache. */
-    nt_atlas_region_ref_t *bg = nt_ui_ref_or(&st->bg, &style->idle.bg);
-    const nt_atlas_t st_atlas = nt_atlas_ref_resolve(bg);
+    /* Atomic ref: a non-idle state with atlas.id==0 inherits the idle state's whole ref. */
+    const nt_atlas_sprite_t bg = nt_atlas_ref_resolve(nt_ui_ref_or(st->bg, style->idle.bg));
 
     const Clay_Color tint = nt_ui_unpack_tint(st->bg_tint);
 
     Clay_ElementDeclaration final = (decl != NULL) ? *decl : (Clay_ElementDeclaration){0};
     final.id = (Clay_ElementId){.id = id};
     /* Unresolved = text-only button (no art), atlas not published yet or name absent: no IMAGE. */
-    if (st_atlas.id != 0U) {
+    if (bg.atlas.id != 0U) {
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
         *p = (nt_ui_image_payload_t){
-            .atlas = st_atlas,
-            .region_index = bg->region,
+            .atlas = bg.atlas,
+            .region_index = bg.region,
             .slice9_scale = style->slice9_scale,
         };
         final.image = (Clay_ImageElementConfig){.imageData = p};

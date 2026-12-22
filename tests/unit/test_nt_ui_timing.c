@@ -117,7 +117,7 @@ static void test_unbound_atlas_resets_only_walk_timing(void) {
     build_rect(s_fx.ctx);
     nt_ui_walk(s_fx.ctx);
     assert_timings(s_fx.ctx, 125, 125);
-    s_fx.ctx->white.atlas = (nt_resource_t){0};
+    s_fx.ctx->white_ref.atlas = (nt_resource_t){0};
     s_clock_reads = 0U;
     ui_walker_fixture_next_frame(&s_fx);
     nt_gfx_fake_draw_trace_reset(true);

@@ -113,7 +113,6 @@ static const nt_ui_label_style_t g_seg_label = {.font_id = 0, .font_size = 14, .
 // #endregion
 
 // #region palette widget styles (filled with late-bound atlas refs at init)
-/* Mutable so the engine can memoize the resolved atlas region index in place. */
 static nt_ui_button_style_t s_btn_primary_dark, s_btn_primary_light;
 static nt_ui_button_style_t s_btn_secondary_dark, s_btn_secondary_light;
 static nt_ui_button_style_t s_btn_scale_dark, s_btn_scale_light;
@@ -165,23 +164,22 @@ static nt_ui_tabbar_style_t s_tabs_demo_dark, s_tabs_demo_light;
 typedef struct {
     const nt_ui_label_style_t *h1, *body, *caption;
     const nt_ui_label_style_t *title, *row_sel, *link;
-    /* Non-const: the engine memoizes the resolved atlas region index in place on first emit. */
-    nt_ui_button_style_t *btn_primary, *btn_secondary, *listrow;
-    nt_ui_button_style_t *btn_scale, *btn_swap, *btn_nopad;
-    nt_ui_checkbox_style_t *check, *radio, *toggle;
-    nt_ui_slider_style_t *slider;
-    nt_ui_slider_style_t *slider_props; /* card-fitted slider for the focused-properties panel */
-    nt_ui_slider_style_t *slider_vert;  /* vertical volume/mixer slider (BOTTOM_UP) */
-    nt_ui_progress_style_t *progress;
-    nt_ui_progress_style_t *progress_crop, *progress_vert;
-    nt_ui_scroll_style_t *scroll_hide, *scroll_always, *scroll_horiz, *scroll_xy;
-    nt_ui_input_style_t *input, *input_caret, *input_sel;
+    const nt_ui_button_style_t *btn_primary, *btn_secondary, *listrow;
+    const nt_ui_button_style_t *btn_scale, *btn_swap, *btn_nopad;
+    const nt_ui_checkbox_style_t *check, *radio, *toggle;
+    const nt_ui_slider_style_t *slider;
+    const nt_ui_slider_style_t *slider_props; /* card-fitted slider for the focused-properties panel */
+    const nt_ui_slider_style_t *slider_vert;  /* vertical volume/mixer slider (BOTTOM_UP) */
+    const nt_ui_progress_style_t *progress;
+    const nt_ui_progress_style_t *progress_crop, *progress_vert;
+    const nt_ui_scroll_style_t *scroll_hide, *scroll_always, *scroll_horiz, *scroll_xy;
+    const nt_ui_input_style_t *input, *input_caret, *input_sel;
     const nt_ui_modal_style_t *modal;
-    nt_ui_dropdown_style_t *dropdown; /* non-const: nt_ui_dropdown memoizes atlas-ref resolves into the style */
-    nt_ui_tooltip_style_t *tooltip;   /* non-const: nt_ui_tooltip memoizes atlas-ref resolves into the style */
-    nt_ui_menu_style_t *menu;         /* non-const: nt_ui_menu memoizes atlas-ref resolves into the style */
-    nt_ui_tabbar_style_t *tabbar;     /* non-const: nt_ui_tabbar memoizes atlas-ref resolves into the style */
-    nt_ui_tabbar_style_t *tabs_demo;  /* begin/end-core demo strip (horizontal, BOTTOM accent) */
+    const nt_ui_dropdown_style_t *dropdown;
+    const nt_ui_tooltip_style_t *tooltip;
+    const nt_ui_menu_style_t *menu;
+    const nt_ui_tabbar_style_t *tabbar;
+    const nt_ui_tabbar_style_t *tabs_demo; /* begin/end-core demo strip (horizontal, BOTTOM accent) */
     /* panel_alt: a distinct shade for the props control card so it reads apart from the stage panel. */
     Clay_Color bg, panel, panel_alt, list_bg, list_sel, accent, border;
     const char *name;
@@ -581,7 +579,6 @@ static nt_ui_rich_tagset_t s_rich_tagset;
 static bool s_rich_ready;
 static nt_font_t s_font;
 
-static bool s_atlas_bound;
 static bool s_font_bound;
 
 /* Slice9 panel art refs (late-bound, memoized on first emit). */
@@ -1150,13 +1147,8 @@ static void init_styles(void) {
 
 // #region binding
 static void try_bind_resources(void) {
-    if (s_atlas_bound && s_font_bound && s_rich_font_bound) {
+    if (s_font_bound && s_rich_font_bound) {
         return;
-    }
-    if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
-        s_atlas_bound = true;
-        nt_log_info("ui_showcase: atlas white region bound");
     }
     if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
@@ -1181,7 +1173,7 @@ static void try_bind_resources(void) {
 
 // #region widget tab render fns
 /* rounded=false for atlas-bg buttons: a non-zero cornerRadius on a bg IMAGE asserts in the engine. */
-static void button_cell(nt_ui_context_t *ctx, uint32_t id, nt_ui_button_style_t *style, const char *text, bool enabled, bool rounded) {
+static void button_cell(nt_ui_context_t *ctx, uint32_t id, const nt_ui_button_style_t *style, const char *text, bool enabled, bool rounded) {
     nt_ui_button_begin(
         ctx, NT_UI_DATA_LAYER(LAYER_IMG), id, style,
         &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(240), CLAY_SIZING_FIXED(72)}, .padding = CLAY_PADDING_ALL(8), .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
@@ -1206,7 +1198,7 @@ static void render_labels(nt_ui_context_t *ctx, tab_state_t *st) {
 }
 
 /* A captioned button cell: a variant title/sub above one button, themed via the palette. */
-static void labelled_button_cell(nt_ui_context_t *ctx, const char *title, const char *sub, uint32_t id, nt_ui_button_style_t *style, const char *text, bool enabled, bool rounded) {
+static void labelled_button_cell(nt_ui_context_t *ctx, const char *title, const char *sub, uint32_t id, const nt_ui_button_style_t *style, const char *text, bool enabled, bool rounded) {
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 4, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_TOP}}}) {
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), title, g_current->body);
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), sub, g_current->caption);
@@ -1239,7 +1231,7 @@ static void render_buttons(nt_ui_context_t *ctx, tab_state_t *st) {
                     .layout = {.sizing = {CLAY_SIZING_FIXED(240), CLAY_SIZING_FIXED(72)}, .padding = CLAY_PADDING_ALL(8), .childGap = 14, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
                     .cornerRadius = CLAY_CORNER_RADIUS(8)},
                 true);
-            CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(48), CLAY_SIZING_FIXED(48)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_icon_bunny_ref, &g_panel_img_style, NULL); }
+            CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(48), CLAY_SIZING_FIXED(48)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_icon_bunny_ref, &g_panel_img_style, NULL); }
             nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Play", g_current->body);
             (void)nt_ui_button_end(ctx);
         }
@@ -1284,7 +1276,7 @@ static void render_button_transform(nt_ui_context_t *ctx, tab_state_t *st) {
 static void slice9_ref(nt_ui_context_t *ctx, nt_atlas_region_ref_t *ref, float w, float h, const char *cap) {
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 4}}) {
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), cap, g_current->caption);
-        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(w), CLAY_SIZING_FIXED(h)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), ref, &g_panel_img_style, NULL); }
+        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(w), CLAY_SIZING_FIXED(h)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), *ref, &g_panel_img_style, NULL); }
     }
 }
 
@@ -1301,7 +1293,7 @@ static void render_slice9(nt_ui_context_t *ctx, tab_state_t *st) {
 
     /* A slice9-backed nt_ui_panel container with a child label. */
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(360), CLAY_SIZING_FIXED(90)}, .padding = CLAY_PADDING_ALL(14), .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-        nt_ui_panel_begin(ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_panel_beige_ref, &g_panel_img_style, NULL);
+        nt_ui_panel_begin(ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_panel_beige_ref, &g_panel_img_style, NULL);
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Panel with child (corners crisp)", g_current->body);
         nt_ui_panel_end(ctx);
     }
@@ -1315,7 +1307,7 @@ static void render_slice9(nt_ui_context_t *ctx, tab_state_t *st) {
         .flags = NT_UI_IMAGE_SLICE9_OVERRIDE,
     };
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED((float)st->s9.target_w), CLAY_SIZING_FIXED((float)st->s9.target_h)}}}) {
-        nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_panel_brown_ref, &live, NULL);
+        nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_panel_brown_ref, &live, NULL);
     }
 }
 
@@ -1422,7 +1414,7 @@ static void scroll_cell(nt_ui_context_t *ctx, const char *text, float w, float h
 }
 
 /* A captioned scroll tile: title above its own scroll container (NOT nested in another scroll). */
-static void scroll_tile_begin(nt_ui_context_t *ctx, const char *title, uint32_t id, nt_ui_scroll_style_t *style, float w, float h) {
+static void scroll_tile_begin(nt_ui_context_t *ctx, const char *title, uint32_t id, const nt_ui_scroll_style_t *style, float w, float h) {
     nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), title, g_current->caption);
     nt_ui_scroll_begin(ctx, NULL, id, style,
                        &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(w), CLAY_SIZING_FIXED(h)}, .padding = CLAY_PADDING_ALL(6)},
@@ -1934,7 +1926,7 @@ static void render_radial_tint_row(nt_ui_context_t *ctx) {
                 tstyle.material = s_radial_image_material[NT_UI_RADIAL_REVEAL_TINT];
                 tstyle.tint_color_packed = tint_colors[t];
                 tstyle.tint_strength = 0.85F;
-                nt_ui_radial_image_fill(ctx, NT_UI_DATA_LAYER(LAYER_RADIAL_IMG), &s_radial_art_ref, 0.5F * NT_PI, 0.35F, RADIAL_TAU, &tstyle, &timg_decl);
+                nt_ui_radial_image_fill(ctx, NT_UI_DATA_LAYER(LAYER_RADIAL_IMG), s_radial_art_ref, 0.5F * NT_PI, 0.35F, RADIAL_TAU, &tstyle, &timg_decl);
                 nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), tint_labels[t], g_current->caption);
             }
         }
@@ -2039,7 +2031,7 @@ static void render_radial(nt_ui_context_t *ctx, tab_state_t *st) {
                 /* mode + dim baked on the per-mode material; tint is per-widget (gold here). */
                 istyle.tint_color_packed = 0xFF33BFFFU; /* 0xAABBGGRR gold (r255 g191 b51) */
                 istyle.tint_strength = 0.85F;
-                nt_ui_radial_image_fill(ctx, NT_UI_DATA_LAYER(LAYER_RADIAL_IMG), &s_radial_art_ref, 0.5F * NT_PI, st->radial.cooldown, RADIAL_TAU, &istyle, &img_decl);
+                nt_ui_radial_image_fill(ctx, NT_UI_DATA_LAYER(LAYER_RADIAL_IMG), s_radial_art_ref, 0.5F * NT_PI, st->radial.cooldown, RADIAL_TAU, &istyle, &img_decl);
                 nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), mode_labels[m], g_current->caption);
             }
         }
@@ -2054,7 +2046,7 @@ static void render_radial(nt_ui_context_t *ctx, tab_state_t *st) {
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 4, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
             nt_ui_radial_image_style_t pstyle = nt_ui_radial_image_style_defaults();
             pstyle.material = s_radial_image_packed_material;
-            nt_ui_radial_image_fill(ctx, NT_UI_DATA_LAYER(LAYER_RADIAL_IMG), &s_icon_bunny_ref, 0.5F * NT_PI, st->radial.cooldown, RADIAL_TAU, &pstyle, &img_decl);
+            nt_ui_radial_image_fill(ctx, NT_UI_DATA_LAYER(LAYER_RADIAL_IMG), s_icon_bunny_ref, 0.5F * NT_PI, st->radial.cooldown, RADIAL_TAU, &pstyle, &img_decl);
             nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "packed (bunny)", g_current->caption);
         }
     }
@@ -2168,8 +2160,8 @@ static rich_obj_demo_t s_rich_obj_demo;
 static const nt_ui_rich_object_size_t rich_obj_bar_size = {.width = RICH_OBJ_BAR_W, .height = RICH_OBJ_BAR_H, .ascent = 11.0F};
 static void rich_obj_bar_draw(void *user_data, float x, float y, float w, float h, uint32_t color, const float world_mat4[16]) {
     rich_obj_demo_t *d = (rich_obj_demo_t *)user_data;
-    const nt_atlas_t white = nt_atlas_ref_resolve(&d->white);
-    if (white.id == 0) {
+    const nt_atlas_sprite_t white = nt_atlas_ref_resolve(d->white);
+    if (white.atlas.id == 0) {
         return;
     }
     /* The selection this callback finds is the band's image material: select its own. */
@@ -2185,8 +2177,8 @@ static void rich_obj_bar_draw(void *user_data, float x, float y, float w, float 
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
     /* Emit THROUGH world_mat4 (byte-identical to emit_custom_geometry) so the bar lands under the
      * UI transform incl. the Y-flip. */
-    nt_sprite_renderer_emit_geometry(white, d->white.region, track_pos, 4, idx, 6, world_mat4, track_col, NULL, 0U);
-    nt_sprite_renderer_emit_geometry(white, d->white.region, fill_pos, 4, idx, 6, world_mat4, value_col, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(white.atlas, white.region, track_pos, 4, idx, 6, world_mat4, track_col, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(white.atlas, white.region, fill_pos, 4, idx, 6, world_mat4, value_col, NULL, 0U);
 }
 
 /* SPINNING ICON: a white quad rotated about its own center (the icon texture was intentionally
@@ -2195,8 +2187,8 @@ static void rich_obj_bar_draw(void *user_data, float x, float y, float w, float 
 static const nt_ui_rich_object_size_t rich_obj_spin_size = {.width = RICH_OBJ_SPIN, .height = RICH_OBJ_SPIN, .ascent = 18.0F};
 static void rich_obj_spin_draw(void *user_data, float x, float y, float w, float h, uint32_t color, const float world_mat4[16]) {
     rich_obj_demo_t *d = (rich_obj_demo_t *)user_data;
-    const nt_atlas_t white = nt_atlas_ref_resolve(&d->white);
-    if (white.id == 0) {
+    const nt_atlas_sprite_t white = nt_atlas_ref_resolve(d->white);
+    if (white.atlas.id == 0) {
         return;
     }
     nt_sprite_renderer_set_material(d->material);
@@ -2217,7 +2209,7 @@ static void rich_obj_spin_draw(void *user_data, float x, float y, float w, float
         pos[i][1] = cy + (dx[i] * sn) + (dy[i] * cs);
     }
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
-    nt_sprite_renderer_emit_geometry(white, d->white.region, pos, 4, idx, 6, world_mat4, color, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(white.atlas, white.region, pos, 4, idx, 6, world_mat4, color, NULL, 0U);
 }
 
 /* Perspective cube remapped into the box's NDC sub-rect (no glViewport/scissor touch); the walker's
@@ -2456,12 +2448,12 @@ static void render_rich_builder_block(nt_ui_context_t *ctx, rich_link_look_t loo
 
     /* Reward run: the gold icon + a smaller "gold" word + the heart icon. */
     nt_ui_rich_push_color(ctx, 0xFF3CC8FAU); /* gold */
-    nt_ui_rich_image(ctx, &s_rich_gold_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+    nt_ui_rich_image(ctx, s_rich_gold_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
     nt_ui_rich_push_scale(ctx, 0.85F);
     RICH_TEXT_LIT(ctx, " 100 gold ");
     nt_ui_rich_pop(ctx); /* scale */
     nt_ui_rich_pop(ctx); /* color */
-    nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+    nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
     RICH_TEXT_LIT(ctx, ". Effects: ");
 
     /* Effects gallery: 7 stock effects + a custom looping-fade fn, one per labelled word, same clock. */
@@ -2503,15 +2495,15 @@ static void render_rich_builder_block(nt_ui_context_t *ctx, rich_link_look_t loo
     RICH_TEXT_LIT(ctx, "Z-layer  [img over text] ");
     RICH_TEXT_LIT(ctx, "LOVE");
     nt_ui_rich_push_effect_fn(ctx, rich_fx_pull_left, (void *)&s_rich_overlap_pull);
-    nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.8F); /* heart lands on "LOVE", default layer 1 -> on top */
-    nt_ui_rich_pop(ctx);                                                         /* effect */
+    nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.8F); /* heart lands on "LOVE", default layer 1 -> on top */
+    nt_ui_rich_pop(ctx);                                                        /* effect */
     RICH_TEXT_LIT(ctx, "   [text over img] ");
     nt_ui_rich_push_layer(ctx, 3U); /* lift the word above the heart's default layer 1 */
     RICH_TEXT_LIT(ctx, "LOVE");
     nt_ui_rich_pop(ctx); /* layer */
     nt_ui_rich_push_effect_fn(ctx, rich_fx_pull_left, (void *)&s_rich_overlap_pull);
-    nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.8F); /* same heart, but the word now sits above it */
-    nt_ui_rich_pop(ctx);                                                         /* effect */
+    nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.8F); /* same heart, but the word now sits above it */
+    nt_ui_rich_pop(ctx);                                                        /* effect */
     RICH_TEXT_LIT(ctx, ". ");
 
     /* Interactive link: brightens + a visual-only pulse on hover, green "Accepted" latch on click.
@@ -2558,7 +2550,7 @@ static void render_base_material(nt_ui_context_t *ctx, tab_state_t *st) {
             CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(72), CLAY_SIZING_FIXED(72)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
                   .backgroundColor = {60, 70, 90, 255},
                   .cornerRadius = CLAY_CORNER_RADIUS(12)}) {
-                CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_icon_bunny_ref, &g_panel_img_style, NULL); }
+                CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_icon_bunny_ref, &g_panel_img_style, NULL); }
             }
             rs.color_packed = showcase_hue_abgr((float)i / 4.0F);
             nt_ui_radial_fill(ctx, NT_UI_DATA_LAYER(LAYER_IMG), 0.5F * NT_PI, c, RADIAL_TAU, &rs, &cell);
@@ -2720,15 +2712,15 @@ static void render_rich(nt_ui_context_t *ctx, tab_state_t *st) {
     {
         const nt_ui_rich_style_t va_base = rich_base_style();
         nt_ui_rich_begin(ctx, &va_base);
-        nt_ui_rich_image(ctx, &s_rich_gold_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 3.0F); /* tall ref: makes line ascent+descent exceed the small hearts so their valigns separate */
+        nt_ui_rich_image(ctx, s_rich_gold_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 3.0F); /* tall ref: makes line ascent+descent exceed the small hearts so their valigns separate */
         RICH_TEXT_LIT(ctx, "  base ");
-        nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_BASELINE, 0.0F, 1.0F);
+        nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_BASELINE, 0.0F, 1.0F);
         RICH_TEXT_LIT(ctx, "  mid ");
-        nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+        nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
         RICH_TEXT_LIT(ctx, "  top ");
-        nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_TOP, 0.0F, 1.0F);
+        nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_TOP, 0.0F, 1.0F);
         RICH_TEXT_LIT(ctx, "  bot ");
-        nt_ui_rich_image(ctx, &s_rich_heart_ref, NT_RICH_VALIGN_BOTTOM, 0.0F, 1.0F);
+        nt_ui_rich_image(ctx, s_rich_heart_ref, NT_RICH_VALIGN_BOTTOM, 0.0F, 1.0F);
         nt_ui_rich_end(ctx);
         nt_ui_rich_text(ctx, nt_ui_id("showcase/rich_valign"), NT_UI_DATA_LAYER(LAYER_TEXT), &va_base, container_w, NT_RICH_ALIGN_LEFT, st->rich.time, NULL);
     }
@@ -2984,7 +2976,7 @@ static void render_dropdown(nt_ui_context_t *ctx, tab_state_t *st) {
         /* Reserve the icon gutter every state so the label x stays put; draw the icon only for iconed rows. */
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
             if (sel >= 0 && fruit_iconed[sel]) {
-                CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_icon_bunny_ref, &g_panel_img_style, NULL); }
+                CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_icon_bunny_ref, &g_panel_img_style, NULL); }
             }
         }
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), (sel >= 0) ? fruits[sel] : "Pick a fruit", g_current->body);
@@ -3244,7 +3236,7 @@ static void render_menu(nt_ui_context_t *ctx, tab_state_t *st) {
 static void render_tabs(nt_ui_context_t *ctx, tab_state_t *st) {
     static const char *const names[] = {"Home", "Search", "Profile", "Settings"};
     static const int count = (int)(sizeof names / sizeof names[0]);
-    nt_ui_tabbar_style_t *style = g_current->tabs_demo;
+    const nt_ui_tabbar_style_t *style = g_current->tabs_demo;
 
     nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT),
                 "Begin/end core: the GAME composes each tab (icon + text); the selected tab swaps in a different icon. The engine owns the bg, the BOTTOM accent, and the click.", g_current->caption);
@@ -3259,12 +3251,12 @@ static void render_tabs(nt_ui_context_t *ctx, tab_state_t *st) {
             }
             /* Game-owned content: the tab keeps its OWN icon always (swapping it to a checkmark loses the
              * tab's identity); the selected tab ADDS a trailing checkmark badge instead. */
-            CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(24), CLAY_SIZING_FIXED(24)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_tabs_icon_idle_ref, &g_panel_img_style, NULL); }
+            CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(24), CLAY_SIZING_FIXED(24)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_tabs_icon_idle_ref, &g_panel_img_style, NULL); }
             const nt_ui_label_style_t lbl = {.font_id = style->font_id, .font_size = style->font_size, .color = on ? g_current->row_sel->color : g_current->caption->color};
             nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), names[i], &lbl);
             if (on) {
                 /* Selected badge: a small checkmark trailing the label (added, not replacing the icon). */
-                CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(16), CLAY_SIZING_FIXED(16)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_tabs_icon_sel_ref, &g_panel_img_style, NULL); }
+                CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(16), CLAY_SIZING_FIXED(16)}}}) { nt_ui_image(ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_tabs_icon_sel_ref, &g_panel_img_style, NULL); }
             }
             nt_ui_tab_end(ctx);
         }
@@ -3765,8 +3757,6 @@ static void frame(void) {
         nt_program_ref_drop(&s_radial_program);
         nt_program_ref_drop(&s_radial_image_program);
         nt_program_ref_drop(&s_base_program);
-        /* Force a style re-init so memoized atlas region indices refresh after GL restore. */
-        s_atlas_bound = false;
         /* The font keeps its CPU data across a restore -- only its GPU textures
          * died, and nt_font_step rebuilds those itself. Clearing this would make
          * the gate call nt_font_fill twice, which asserts on the duplicate. */
@@ -3816,14 +3806,7 @@ static void frame(void) {
         s_state.rich.latch_b -= g_nt_app.dt;
     }
 
-    if (!s_atlas_bound) {
-        try_bind_resources();
-        if (s_atlas_bound) {
-            init_styles();
-        }
-    } else {
-        try_bind_resources();
-    }
+    try_bind_resources();
 
     /* An empty framebuffer (minimized window) skips the UI frame. */
     const bool has_fb = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
@@ -3854,7 +3837,7 @@ static void frame(void) {
 
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool can_render = has_fb && s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
         ensure_ids();
@@ -4055,6 +4038,7 @@ int main(int argc, char *argv[]) {
     s_text_program.label = "ui_showcase/text";
     s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_request(ASSET_ATLAS_UI_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
+    nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
 
     /* Radial shaders + the dedicated radial-art atlas + its full-bleed texture. */
     s_radial_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_RADIAL_VERT, NT_ASSET_SHADER_CODE);
@@ -4069,10 +4053,10 @@ int main(int argc, char *argv[]) {
     s_radial_art_atlas_handle = nt_resource_request(ASSET_ATLAS_UI_SHOWCASE_RADIAL_ART, NT_ASSET_ATLAS);
     s_radial_art_ref = nt_atlas_ref(s_radial_art_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_RADIAL_ART_RADIAL_ART.value);
 
-    /* Rich-text inline icons (heart/gold) live in the MAIN ui_showcase atlas now. The by-name refs
-     * resolve lazily (memoized on first emit) -- the atlas IS the registry. */
+    /* Rich-text inline icons (heart/gold) live in the main atlas; refs resolve by name at emit. */
     s_rich_heart_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS_HEART.value);
     s_rich_gold_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS_GOLD.value);
+    init_styles();
 
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
         .blend = nt_blend_alpha_premultiplied(),

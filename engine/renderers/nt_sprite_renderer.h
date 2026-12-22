@@ -47,8 +47,8 @@ static inline uint32_t nt_sprite_renderer_batch_key(nt_material_t material, nt_t
  * Each emit and run applies its material (nt_material_apply): the Material block and the
  * material's own textures. The atlas page is a draw texture named u_texture with the page's
  * default sampler (baked by the builder); a material does not declare it, and a program that
- * does not sample it ignores it. Every
- * declared material slot must resolve to a texture (register a placeholder for async loads). */
+ * does not sample it ignores it. Every declared material slot must resolve to a texture
+ * (register a placeholder for async loads). */
 
 /* Destroys the cached vertex inputs. Required before nt_gfx_shutdown or a gfx re-init: new gfx
  * pools reuse handle ids. */

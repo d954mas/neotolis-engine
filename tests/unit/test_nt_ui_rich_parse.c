@@ -674,7 +674,7 @@ static void test_parse_img_attrs_match_builder(void) {
     /* BUILDER: a single inline image with explicit scale/oy/valign. */
     nt_ui_rich_begin(s_fx.ctx, &base);
     nt_atlas_region_ref_t img_ref_1 = nt_atlas_ref(s_fx.atlas.handle, h("heart"));
-    nt_ui_rich_image(s_fx.ctx, &img_ref_1, NT_RICH_VALIGN_MIDDLE, -4.0F, 1.8F);
+    nt_ui_rich_image(s_fx.ctx, img_ref_1, NT_RICH_VALIGN_MIDDLE, -4.0F, 1.8F);
     nt_ui_rich_end(s_fx.ctx);
 
     const uint32_t b_runs = nt_ui_rich_test_run_count(s_fx.ctx);
@@ -704,7 +704,7 @@ static void test_parse_img_attrs_match_builder(void) {
     TEST_ASSERT_EQUAL_UINT8_MESSAGE(NT_RICH_ATOM_IMAGE, nt_ui_rich_test_run_kind(s_fx.ctx, 0), "parser run is an IMAGE");
     const nt_atlas_region_ref_t p_ref = nt_ui_rich_test_run_image_ref(s_fx.ctx, 0);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(b_ref.atlas.id, p_ref.atlas.id, "parser image atlas == builder");
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(b_ref.region, p_ref.region, "parser image region == builder");
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(b_ref.name_hash, p_ref.name_hash, "parser image name == builder");
     uint32_t p_scale_bits = 0;
     uint32_t p_oy_bits = 0;
     {
@@ -1237,9 +1237,9 @@ static void test_push_scale_bad_mult_asserts(void) {
 static void test_rich_image_bad_scale_asserts(void) {
     rich_session_begin();
     nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFULL);
-    NT_TEST_EXPECT_ASSERT(nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 0.0F));
+    NT_TEST_EXPECT_ASSERT(nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 0.0F));
     rich_session_begin();
-    NT_TEST_EXPECT_ASSERT(nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, -2.0F));
+    NT_TEST_EXPECT_ASSERT(nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, -2.0F));
 }
 
 /* (18) the public widget + markup entries with id==0 -> NT_ASSERT (id drives bbox/link origin). */

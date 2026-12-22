@@ -6,9 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifndef NT_TEST_ACCESS
-#define NT_TEST_ACCESS 1
-#endif
 #include "atlas/nt_atlas.h"
 #include "core/nt_assert.h"
 #include "graphics/nt_gfx.h"
@@ -54,9 +51,8 @@
 #define UI_ATLAS_INDEX_OFFSET (UI_ATLAS_UV_OFFSET + UI_ATLAS_UVS_SIZE)
 #define UI_ATLAS_BLOB_SIZE (UI_ATLAS_INDEX_OFFSET + UI_ATLAS_INDICES_SIZE)
 
-/* Pack name suffix counter so multiple coexisting instances (and
- * sequential create/destroy cycles) don't collide on tombstoned
- * resource-table slots. Monotonic across the whole test binary. */
+/* Unique pack, atlas and page names per instance, so coexisting instances never share
+ * a resource id. Monotonic across the whole test binary. */
 static uint32_t s_helper_counter;
 
 static void ui_atlas_build_inner_blob(uint8_t *out_blob, uint32_t suffix) {

@@ -229,7 +229,7 @@ static nt_hash32_t s_noise_name, s_sky_names[6], s_diffuse_name;
 static char s_notice[160];
 static const char s_upstream_url[] = "https://github.com/MethanePowered/MethaneAsteroids";
 
-static bool s_ui_panel_open, s_ui_built, s_ui_atlas_bound;
+static bool s_ui_panel_open, s_ui_built;
 static bool s_ui_modal_shown; /* the compact modal is shown (fading included): the scene takes no pointer */
 static int s_ui_level, s_ui_tab;
 static void *s_ui_arena;
@@ -1089,7 +1089,6 @@ static void restore_gpu(void) {
     nt_text_renderer_shutdown();
     nt_sprite_renderer_shutdown();
     nt_program_ref_drop(&s_ui_program);
-    s_ui_atlas_bound = false;
     init_ui_styles();
     for (uint32_t i = 0; i < 5; i++) {
         nt_program_ref_drop(&s_programs[i]);
@@ -1273,6 +1272,7 @@ static void init_ui(void) {
     s_ui = nt_ui_create_context(s_ui_arena, s_ui_arena_size, &desc);
     NT_ASSERT(s_ui != NULL);
     s_ui_atlas = nt_resource_request(ASSET_ATLAS_ASTEROIDS_UI_ATLAS, NT_ASSET_ATLAS);
+    nt_ui_set_atlas_white_region(s_ui, s_ui_atlas, ASSET_ATLAS_REGION_ASTEROIDS_UI_ATLAS__WHITE.value);
     s_ui_program.vs = nt_resource_request(nt_hash64_str("assets/shaders/sprite.vert"), NT_ASSET_SHADER_CODE);
     s_ui_program.label = "asteroids/ui";
     s_ui_program.fs = nt_resource_request(nt_hash64_str("assets/shaders/sprite.frag"), NT_ASSET_SHADER_CODE);
@@ -1432,7 +1432,7 @@ static void ui_panel(float width, float height) {
     s_ui_tabs.tab_extent = (uint16_t)((width - 28) / 3);
     CLAY({.id = CLAY_ID("asteroids.panel"), .layout = {.sizing = {CLAY_SIZING_FIXED(width), CLAY_SIZING_FIXED(height)}}}) {
         nt_ui_block_pointer(s_ui, CLAY_ID("asteroids.panel").id, NULL);
-        nt_ui_panel_begin(s_ui, NT_UI_DATA_LAYER(0), &s_ui_panel_art, &(nt_ui_image_style_t){.color_packed = NT_RGBA8(12, 22, 32, 238), .slice9_scale = 1},
+        nt_ui_panel_begin(s_ui, NT_UI_DATA_LAYER(0), s_ui_panel_art, &(nt_ui_image_style_t){.color_packed = NT_RGBA8(12, 22, 32, 238), .slice9_scale = 1},
                           &(Clay_ElementDeclaration){
                               .layout = {.sizing = {CLAY_SIZING_FIXED(width), CLAY_SIZING_FIXED(height)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .padding = CLAY_PADDING_ALL(14), .childGap = 12}});
 
@@ -1472,10 +1472,6 @@ static void build_ui(void) {
     if (!nt_resource_is_ready(s_ui_atlas) || !nt_gfx_program_ready(s_ui_program.program) || !nt_gfx_program_ready(s_programs[3].program) || nt_font_get_metrics(s_font).units_per_em == 0) {
         return;
     }
-    if (!s_ui_atlas_bound) {
-        nt_ui_set_atlas_white_region(s_ui, s_ui_atlas, ASSET_ATLAS_REGION_ASTEROIDS_UI_ATLAS__WHITE.value);
-        s_ui_atlas_bound = true;
-    }
     if (g_nt_window.width == 0 || g_nt_window.height == 0 || g_nt_window.fb_width == 0 || g_nt_window.fb_height == 0) {
         return;
     }
@@ -1501,7 +1497,7 @@ static void build_ui(void) {
             CLAY({.id = CLAY_ID("asteroids.status"), .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(status_height)}}}) {
                 nt_ui_block_pointer(s_ui, CLAY_ID("asteroids.status").id, NULL);
                 nt_ui_panel_begin(
-                    s_ui, NT_UI_DATA_LAYER(0), &s_ui_panel_art, &(nt_ui_image_style_t){.color_packed = NT_RGBA8(12, 22, 32, 210), .slice9_scale = 1},
+                    s_ui, NT_UI_DATA_LAYER(0), s_ui_panel_art, &(nt_ui_image_style_t){.color_packed = NT_RGBA8(12, 22, 32, 210), .slice9_scale = 1},
                     &(Clay_ElementDeclaration){
                         .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(status_height)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .padding = CLAY_PADDING_ALL(6), .childGap = 4}});
                 char status[160];

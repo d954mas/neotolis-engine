@@ -48,7 +48,7 @@ static void build_hp_icon_full(nt_rich_valign_t valign) {
     nt_ui_rich_begin(s_fx.ctx, &base);
     nt_ui_rich_text_n(s_fx.ctx, "HP ", 3);
     nt_atlas_region_ref_t img_ref_1 = icon_ref();
-    nt_ui_rich_image(s_fx.ctx, &img_ref_1, valign, 0.0F, ICON_SCALE);
+    nt_ui_rich_image(s_fx.ctx, img_ref_1, valign, 0.0F, ICON_SCALE);
     nt_ui_rich_text_n(s_fx.ctx, " full", 5);
     nt_ui_rich_end(s_fx.ctx);
 }
@@ -251,7 +251,7 @@ static void test_image_and_object_boundaries_allow_wrap_without_spaces(void) {
     nt_ui_rich_begin(s_fx.ctx, &base);
     nt_ui_rich_text_n(s_fx.ctx, "ab", 2);
     nt_atlas_region_ref_t img_ref_2 = icon_ref();
-    nt_ui_rich_image(s_fx.ctx, &img_ref_2, NT_RICH_VALIGN_BASELINE, 0.0F, ICON_SCALE);
+    nt_ui_rich_image(s_fx.ctx, img_ref_2, NT_RICH_VALIGN_BASELINE, 0.0F, ICON_SCALE);
     nt_ui_rich_text_n(s_fx.ctx, "cd", 2);
     nt_ui_rich_object(s_fx.ctx, (nt_ui_rich_object_size_t){18.0F, 12.0F, 9.0F}, NULL, NULL);
     nt_ui_rich_text_n(s_fx.ctx, "ef", 2);
@@ -326,7 +326,7 @@ static void test_max_line_height_over_atoms(void) {
     base.font_id[0] = s_fx.stub_font;
     nt_ui_rich_begin(s_fx.ctx, &base);
     nt_atlas_region_ref_t img_ref_3 = icon_ref();
-    nt_ui_rich_image(s_fx.ctx, &img_ref_3, NT_RICH_VALIGN_TOP, 0.0F, ICON_SCALE);
+    nt_ui_rich_image(s_fx.ctx, img_ref_3, NT_RICH_VALIGN_TOP, 0.0F, ICON_SCALE);
     nt_ui_rich_text_n(s_fx.ctx, "x", 1);
     nt_ui_rich_end(s_fx.ctx);
     nt_ui_rich_test_solve_ex(s_fx.ctx, RICH_ID, 10000.0F, 4.0F, NT_RICH_ALIGN_LEFT);
@@ -376,7 +376,7 @@ static void test_middle_image_seated_in_reserved_box(void) {
     base.font_id[0] = s_fx.stub_font;
     nt_ui_rich_begin(s_fx.ctx, &base);
     nt_atlas_region_ref_t img_ref_4 = icon_ref();
-    nt_ui_rich_image(s_fx.ctx, &img_ref_4, NT_RICH_VALIGN_MIDDLE, 0.0F, ICON_SCALE);
+    nt_ui_rich_image(s_fx.ctx, img_ref_4, NT_RICH_VALIGN_MIDDLE, 0.0F, ICON_SCALE);
     nt_ui_rich_text_n(s_fx.ctx, "x", 1);
     nt_ui_rich_end(s_fx.ctx);
     nt_ui_rich_test_solve_ex(s_fx.ctx, RICH_ID, 10000.0F, 2.0F, NT_RICH_ALIGN_LEFT); /* size 2 -> ascent 1.6px */

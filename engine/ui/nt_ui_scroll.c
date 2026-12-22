@@ -751,13 +751,12 @@ static void scrollbar_emit_axis(nt_ui_context_t *ctx, uint32_t scroll_id, int ax
     }
 
     /* Track piece is the registered bar id (hit-test target for drag + track-click). */
-    nt_atlas_region_ref_t track_ref = style->track_ref;
-    (void)nt_atlas_ref_resolve(&track_ref);
+    const nt_atlas_sprite_t track = nt_atlas_ref_resolve(style->track_ref);
     track_decl.id = (Clay_ElementId){.id = bar_id};
     track_decl.userData = (void *)scrollbar_make_data(layer, opacity);
-    if (track_ref.object.id != 0U && track_ref.region != NT_ATLAS_INVALID_REGION) {
+    if (track.atlas.id != 0U) {
         nt_ui_image_payload_t *tp = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *tp = (nt_ui_image_payload_t){.atlas = track_ref.object, .region_index = track_ref.region, .slice9_scale = 1.0F};
+        *tp = (nt_ui_image_payload_t){.atlas = track.atlas, .region_index = track.region, .slice9_scale = 1.0F};
         track_decl.image = (Clay_ImageElementConfig){.imageData = tp};
         track_decl.backgroundColor = nt_ui_unpack_tint(style->track_tint);
     }
@@ -771,12 +770,10 @@ static void scrollbar_emit_axis(nt_ui_context_t *ctx, uint32_t scroll_id, int ax
     nt_ui_clay_priv_close_element();
 
     /* Thumb piece is a separate floating image (no own id; the track owns the hit-test). */
-    nt_atlas_region_ref_t thumb_ref = style->thumb_ref;
-    (void)nt_atlas_ref_resolve(&thumb_ref);
-    if (thumb_ref.object.id != 0U && thumb_ref.region != NT_ATLAS_INVALID_REGION) {
+    if (nt_atlas_ref_resolve(style->thumb_ref).atlas.id != 0U) {
         nt_ui_image_style_t thumb_style = nt_ui_image_style_defaults();
         thumb_style.color_packed = style->thumb_tint;
-        nt_ui_image(ctx, scrollbar_make_data(layer, opacity), &thumb_ref, &thumb_style, &thumb_decl);
+        nt_ui_image(ctx, scrollbar_make_data(layer, opacity), style->thumb_ref, &thumb_style, &thumb_decl);
         /* The bar takes presses only while it shows a thumb that can move; the front-most resolve ranks
          * its floating root over the content it floats on. */
         if (overflows(ccontent, clen) && track_len > thumb_len && thickness > 0.0F) {

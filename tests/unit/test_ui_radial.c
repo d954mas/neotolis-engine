@@ -554,7 +554,7 @@ static void radial_image_walk(nt_atlas_region_ref_t *ref, nt_ui_radial_image_sty
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("ri_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(fixed_w), CLAY_SIZING_FIXED(fixed_h)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(fixed_w), CLAY_SIZING_FIXED(fixed_h)}}};
-        nt_ui_radial_image(s_fx.ctx, NULL, ref, 0.25F, 1.75F, style, &decl);
+        nt_ui_radial_image(s_fx.ctx, NULL, *ref, 0.25F, 1.75F, style, &decl);
     }
     nt_ui_end(s_fx.ctx);
 
@@ -674,7 +674,7 @@ static void test_radial_image_fill_emit(void) {
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("ri_fill_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}};
-        nt_ui_radial_image_fill(s_fx.ctx, NULL, &ref, start, fill, sweep, &style, &decl);
+        nt_ui_radial_image_fill(s_fx.ctx, NULL, ref, start, fill, sweep, &style, &decl);
     }
     nt_ui_end(s_fx.ctx);
 
@@ -695,7 +695,7 @@ static void radial_image_walk_under_opacity(nt_atlas_region_ref_t *ref, nt_ui_ra
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("ri_op_root"), .userData = (void *)NT_UI_DATA_XFORM(0U, &identity, opacity), .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}}) {
         const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(40)}}};
-        nt_ui_radial_image(s_fx.ctx, NULL, ref, 0.25F, 1.75F, style, &decl);
+        nt_ui_radial_image(s_fx.ctx, NULL, *ref, 0.25F, 1.75F, style, &decl);
     }
     nt_ui_end(s_fx.ctx);
 

@@ -31,7 +31,7 @@ static nt_ui_element_data_t *progress_make_data(void *user_data, uint8_t layer, 
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t layer, uint32_t id, float value_0_to_1, nt_ui_progress_style_t *style, const Clay_ElementDeclaration *decl) {
+void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t layer, uint32_t id, float value_0_to_1, const nt_ui_progress_style_t *style, const Clay_ElementDeclaration *decl) {
     // #region entry asserts
     NT_ASSERT(ctx != NULL && "nt_ui_progress: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_progress: must be called between nt_ui_begin and nt_ui_end on the active ctx");
@@ -67,10 +67,10 @@ void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     track_decl.id = (Clay_ElementId){.id = id};
     track_decl.layout.sizing = (Clay_Sizing){CLAY_SIZING_FIXED(style->track_w), CLAY_SIZING_FIXED(style->track_h)};
     track_decl.userData = (void *)progress_make_data(user, draw_layer, widget_opacity);
-    const nt_atlas_t track_atlas = nt_atlas_ref_resolve(&style->track);
-    if (track_atlas.id != 0U) {
+    const nt_atlas_sprite_t track = nt_atlas_ref_resolve(style->track);
+    if (track.atlas.id != 0U) {
         nt_ui_image_payload_t *tp = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *tp = (nt_ui_image_payload_t){.atlas = track_atlas, .region_index = style->track.region, .slice9_scale = 1.0F};
+        *tp = (nt_ui_image_payload_t){.atlas = track.atlas, .region_index = track.region, .slice9_scale = 1.0F};
         track_decl.image = (Clay_ImageElementConfig){.imageData = tp};
         track_decl.backgroundColor = nt_ui_unpack_tint(style->track_tint);
     }
@@ -78,11 +78,8 @@ void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     nt_ui_clay_priv_configure_open_element(track_decl);
     nt_ui_widget_register(ctx, id, &NT_UI_PROGRESS_DEF, NULL, true);
 
-    /* Fill child via the shared helper (it resolves the style-owned ref and skips no-art); the eased
-     * ratio drives the reveal. */
-    if (style->fill.atlas.id != 0U) {
-        nt_ui_fill_emit(ctx, draw_layer, &style->fill, style->fill_tint, eased_ratio, style->track_w, style->track_h, style->fill_mode, style->fill_direction, 1.0F);
-    }
+    /* Fill child via the shared helper (it skips no-art); the eased ratio drives the reveal. */
+    nt_ui_fill_emit(ctx, draw_layer, style->fill, style->fill_tint, eased_ratio, style->track_w, style->track_h, style->fill_mode, style->fill_direction, 1.0F);
 
     nt_ui_clay_priv_close_element();
 }

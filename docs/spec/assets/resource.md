@@ -422,9 +422,9 @@ typedef enum {
 
 `NT_ASSET_LAST` is the highest defined type; the pack parser asserts on a manifest
 type above it. `NT_RESOURCE_MAX_ASSET_TYPES`
-(`engine/resource/nt_resource_internal.h`) is 12 and a `_Static_assert` there
+(`engine/resource/nt_resource_internal.h`) is 16 and a `_Static_assert` there
 keeps it above `NT_ASSET_LAST`. Virtual packs may register game-defined types in
-`NT_ASSET_LAST + 1 .. NT_RESOURCE_MAX_ASSET_TYPES - 1`; a new engine type takes the
+`NT_ASSET_LAST + 1 .. NT_RESOURCE_MAX_ASSET_TYPES - 1` (0 is no type and asserts); a new engine type takes the
 lowest of them. The three skeletal formats are specified in
 [Skeletal animation, Builder, codec, wire formats](../skeletal/skeletal-animation.md#builder-codec-wire-formats).
 
@@ -644,12 +644,12 @@ uint16[total_index_count] (at index_offset)
   Runtime adds the region's staging-buffer base to each local index.
 ```
 
-The atlas activator builds one immutable `nt_atlas_t` object from a fixed pool whose capacity the game passes to `nt_atlas_init(max_atlases)`; the capacity counts every canonical atlas entry of the open packs, both SD and HD while both are open. Activation runs in this order, so every pack-structure assert fires before any state exists:
+The atlas activator builds one immutable `nt_atlas_t` object from a fixed pool whose capacity the game passes to `nt_atlas_init(max_atlases)`; the capacity counts every canonical atlas entry of the open packs, both SD and HD while both are open. Activation runs in this order, so every blob and page assert fires before any state exists:
 
 1. Carve the blob and assert its layout (the core has already checked the header): the page cap, tightly packed sections inside the blob, per-region vertex/index spans, a declared page for every region and geometry in every region.
 2. Read every page's bytes from its own pack through `nt_resource_sibling_bytes`; a page absent from the pack asserts.
 3. Take a pool id and create each page texture with `nt_gfx_activate_texture`. A page the device rejects (above the maximum texture size, a lost context) destroys the pages already made and returns 0: the atlas becomes FAILED and a lower-priority pack stays published.
-4. Copy regions, the open-addressing name table, positions, UVs and indices into one allocation. A repeated region name asserts.
+4. Copy regions, the open-addressing name table, positions, UVs and indices into one allocation. A repeated region name (the builder rejects it) asserts here, after the pages exist.
 
 UVs are pre-normalized and triangles are pre-built by the builder using validated Clipper2 CDT. Activation runs once per entry, never per frame; it is a construction boundary, so its allocation is not a hot-path one.
 
@@ -659,7 +659,7 @@ All geometry, scale and pages are ready before publication: an atlas without its
 
 A replacement atlas (another pack publishing the same name), an unmount or a context restore destroys or supersedes the object, and the next one gets a new handle and its own region indices. There is no merge, no tombstone and no stable index across objects: geometry and pages switch together, so new UVs never meet old pages. Region indices and views are valid for one object only; persistent state holds region references.
 
-A region reference `nt_atlas_region_ref_t {name_hash, atlas, object, region}` (24 bytes) names a region by atlas resource and name hash. `nt_atlas_ref_resolve(&ref)` returns the atlas object the region lives in, or 0 when the resource has no published object or the name is absent: read nothing and draw nothing then. It finds the name again only when the resource publishes another object, so a stable frame costs one call and one handle compare. The cache lives in the reference: a copy made each frame starts uncached and finds the name again, so resolve persistent references in place. A name absent from a published object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
+A region reference `nt_atlas_region_ref_t {name_hash, atlas}` (16 bytes) names a region by atlas resource and name hash. It is a plain value: copy it, keep it in const styles, set it before the atlas loads. `nt_atlas_ref_resolve(ref)` returns `nt_atlas_sprite_t {atlas, region}`, the object the region lives in and its index there, or atlas 0 when the resource has no published object or the name is absent: read nothing and draw nothing then. Each call finds the name in the published object (one hash probe, a few nanoseconds); the reference caches nothing, so it can never go stale. State that needs the region every frame for many items (`nt_sprite_comp`, the UI white region) keeps its own resolved copy and refreshes it when the object changes. A name absent from a published object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
 
 ## Placeholder policy
 

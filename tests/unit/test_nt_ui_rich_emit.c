@@ -498,7 +498,7 @@ static void frame_text_image_text(nt_material_t img_mat, nt_rich_valign_t valign
             nt_ui_rich_push_color(s_fx.ctx, tint_abgr);
         }
         nt_ui_rich_text_n(s_fx.ctx, "A ", 2);
-        nt_ui_rich_image(s_fx.ctx, &ref, valign, 0.0F, 1.0F);
+        nt_ui_rich_image(s_fx.ctx, ref, valign, 0.0F, 1.0F);
         nt_ui_rich_text_n(s_fx.ctx, " B", 2);
         if (tint_abgr != 0xFFFFFFFFU) {
             nt_ui_rich_pop(s_fx.ctx);
@@ -610,7 +610,7 @@ static void frame_image_with_opacity(nt_material_t img_mat, float opacity) {
     CLAY({.id = CLAY_ID("rich_op_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(400), CLAY_SIZING_FIXED(200)}}}) {
         nt_ui_rich_begin(s_fx.ctx, &base);
         nt_ui_rich_text_n(s_fx.ctx, "A ", 2);
-        nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+        nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
         nt_ui_rich_text_n(s_fx.ctx, " B", 2);
         nt_ui_rich_end(s_fx.ctx);
         nt_ui_rich_text(s_fx.ctx, CLAY_ID("rich_op").id, &block_data, &base, 400.0F, NT_RICH_ALIGN_LEFT, 0.0F, NULL);
@@ -662,9 +662,9 @@ static void frame_two_images(nt_material_t img_mat) {
     CLAY({.id = CLAY_ID("rich_2img_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(400), CLAY_SIZING_FIXED(200)}}}) {
         nt_ui_rich_begin(s_fx.ctx, &base);
         nt_ui_rich_text_n(s_fx.ctx, "A ", 2);
-        nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+        nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
         nt_ui_rich_text_n(s_fx.ctx, " B ", 3);
-        nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+        nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
         nt_ui_rich_text_n(s_fx.ctx, " C", 2);
         nt_ui_rich_end(s_fx.ctx);
         nt_ui_rich_text(s_fx.ctx, CLAY_ID("rich_2img").id, NULL, &base, 800.0F, NT_RICH_ALIGN_LEFT, 0.0F, NULL);
@@ -706,12 +706,11 @@ static void test_inline_images_not_in_image_command_count(void) {
 }
 
 /* (7) by-name resolve: <img by name_hash> resolves to the white region index (0) via
- * nt_atlas_ref + nt_atlas_resolve_ref -- no per-image registry. */
+ * nt_atlas_ref + nt_atlas_ref_resolve -- no per-image registry. */
 static void test_inline_image_resolves_by_name(void) {
     /* Independent of the widget: prove the resolve helper the widget uses lands on index 0. */
-    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH);
-    (void)nt_atlas_ref_resolve(&ref);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(s_fx.atlas.white_region_idx, ref.region, "by-name resolve lands on the white region index");
+    const nt_atlas_sprite_t img = nt_atlas_ref_resolve(nt_atlas_ref(s_fx.atlas.handle, FX_WHITE_NAME_HASH));
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(s_fx.atlas.white_region_idx, img.region, "by-name resolve lands on the white region index");
 
     /* And the widget emits using that resolved region (region index recorded by the solver). */
     const nt_material_t mat = s_fx.sprite_material;
@@ -1082,7 +1081,7 @@ static float frame_tuned_wave_image_y(nt_material_t img_mat, const nt_ui_rich_fx
         nt_ui_rich_begin(s_fx.ctx, &base);
         nt_ui_rich_push_effect_ex(s_fx.ctx, nt_ui_rich_fx_wave, params);
         nt_ui_rich_text_n(s_fx.ctx, "A ", 2);
-        nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+        nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
         nt_ui_rich_text_n(s_fx.ctx, " B", 2);
         nt_ui_rich_pop(s_fx.ctx);
         nt_ui_rich_end(s_fx.ctx);
@@ -1170,7 +1169,7 @@ static void frame_effected_image(nt_material_t img_mat, nt_ui_rich_fx_fn effect_
         nt_ui_rich_begin(s_fx.ctx, &base);
         nt_ui_rich_push_effect(s_fx.ctx, effect_fn); /* effect on TEXT + IMAGE together */
         nt_ui_rich_text_n(s_fx.ctx, "A ", 2);
-        nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+        nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
         nt_ui_rich_text_n(s_fx.ctx, " B", 2);
         nt_ui_rich_pop(s_fx.ctx);
         nt_ui_rich_end(s_fx.ctx);
@@ -2119,7 +2118,7 @@ static void frame_text_image_object(void) {
     CLAY({.id = CLAY_ID("rich_tio_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(400), CLAY_SIZING_FIXED(200)}}}) {
         nt_ui_rich_begin(s_fx.ctx, &base);
         nt_ui_rich_text_n(s_fx.ctx, "T ", 2);
-        nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+        nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
         nt_ui_rich_text_n(s_fx.ctx, " ", 1);
         nt_ui_rich_object(s_fx.ctx, stub_size, stub_draw, NULL);
         nt_ui_rich_end(s_fx.ctx);
@@ -2195,7 +2194,7 @@ static void test_layer_override(void) {
         nt_ui_rich_begin(s_fx.ctx, &base);
         nt_ui_rich_push_layer(s_fx.ctx, 5U);
         nt_ui_rich_text_n(s_fx.ctx, "X ", 2);
-        nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+        nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
         nt_ui_rich_text_n(s_fx.ctx, " Y", 2);
         nt_ui_rich_object(s_fx.ctx, stub_size, order_recording_draw, NULL); /* same <layer=5> band as text + image */
         nt_ui_rich_pop(s_fx.ctx);
@@ -2367,12 +2366,12 @@ static void frame_two_layer_images(nt_material_t img_mat) {
         nt_ui_rich_begin(s_fx.ctx, &base);
         nt_ui_rich_push_layer(s_fx.ctx, 0U);
         nt_ui_rich_push_color(s_fx.ctx, 0xFF0000FFU); /* red (0xAABBGGRR): r=255 g=0 b=0 a=255 */
-        nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+        nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
         nt_ui_rich_pop(s_fx.ctx);
         nt_ui_rich_pop(s_fx.ctx);
         nt_ui_rich_push_layer(s_fx.ctx, 1U);
         nt_ui_rich_push_color(s_fx.ctx, 0xFF00FF00U); /* green: r=0 g=255 b=0 a=255 */
-        nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
+        nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F);
         nt_ui_rich_pop(s_fx.ctx);
         nt_ui_rich_pop(s_fx.ctx);
         nt_ui_rich_end(s_fx.ctx);
@@ -2440,8 +2439,8 @@ static void test_mixed_auto_and_explicit_layers(void) {
         nt_ui_rich_push_layer(s_fx.ctx, 5U);
         nt_ui_rich_text_n(s_fx.ctx, "W ", 2); /* explicit layer 5 */
         nt_ui_rich_pop(s_fx.ctx);
-        nt_ui_rich_text_n(s_fx.ctx, "auto ", 5);                             /* AUTO text -> 0 */
-        nt_ui_rich_image(s_fx.ctx, &ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F); /* AUTO image -> 1 */
+        nt_ui_rich_text_n(s_fx.ctx, "auto ", 5);                            /* AUTO text -> 0 */
+        nt_ui_rich_image(s_fx.ctx, ref, NT_RICH_VALIGN_MIDDLE, 0.0F, 1.0F); /* AUTO image -> 1 */
         nt_ui_rich_end(s_fx.ctx);
         nt_ui_rich_text(s_fx.ctx, CLAY_ID("rich_mix").id, NULL, &base, 800.0F, NT_RICH_ALIGN_LEFT, 0.0F, NULL);
     }

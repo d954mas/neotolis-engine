@@ -8,12 +8,12 @@
 #include "ui/nt_ui_internal.h"
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void nt_ui_radial_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t *region, float angle_start, float angle_end, const nt_ui_radial_image_style_t *style,
+void nt_ui_radial_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t region, float angle_start, float angle_end, const nt_ui_radial_image_style_t *style,
                         const Clay_ElementDeclaration *decl) {
     NT_ASSERT(ctx != NULL && "nt_ui_radial_image: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_radial_image: must be called between nt_ui_begin and nt_ui_end on the active ctx");
     NT_ASSERT(style != NULL && "nt_ui_radial_image: style must be non-NULL");
-    NT_ASSERT(region != NULL && region->atlas.id != 0 && "nt_ui_radial_image: invalid atlas handle");
+    NT_ASSERT(region.atlas.id != 0 && "nt_ui_radial_image: invalid atlas handle");
     NT_ASSERT(style->material.id != 0 && "nt_ui_radial_image: style.material must be a valid radial-image material");
     NT_ASSERT(isfinite(angle_start) && isfinite(angle_end) && "nt_ui_radial_image: angles must be finite");
     NT_ASSERT(isfinite(style->inner_radius_norm) && style->inner_radius_norm >= 0.0F && style->inner_radius_norm < 1.0F && "nt_ui_radial_image: inner_radius_norm must be finite in [0,1)");
@@ -35,9 +35,9 @@ void nt_ui_radial_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
         NT_ASSERT(decl->userData == NULL && "nt_ui_radial_image: decl->userData must be NULL (data param controls)");
     }
 
-    /* No-art terminal: resolve lazily, memoize into *region; skip the emit on an
-     * unresolved/no-art ref (mirror nt_ui_fill.c). */
-    if (nt_atlas_ref_resolve(region).id == 0U) {
+    /* No-art terminal: skip the emit on an unresolved/no-art ref (mirror nt_ui_fill.c). */
+    const nt_atlas_sprite_t art = nt_atlas_ref_resolve(region);
+    if (art.atlas.id == 0U) {
         return;
     }
 
@@ -50,8 +50,8 @@ void nt_ui_radial_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     };
     static const char *const attr_names[] = {"a_radial", "a_tint", "a_uvrect", "a_layout", NULL};
     const nt_ui_image_custom_t img = {
-        .atlas = region->object,
-        .region_index = region->region,
+        .atlas = art.atlas,
+        .region_index = art.region,
         .material = style->material,
         .custom_attrs = blk,
         .custom_bytes = (uint8_t)sizeof blk,
@@ -69,7 +69,7 @@ void nt_ui_radial_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     nt_ui_image_custom(ctx, data, &img, decl);
 }
 
-void nt_ui_radial_image_fill(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t *region, float angle_start, float fill, float sweep_total,
+void nt_ui_radial_image_fill(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atlas_region_ref_t region, float angle_start, float fill, float sweep_total,
                              const nt_ui_radial_image_style_t *style, const Clay_ElementDeclaration *decl) {
     NT_ASSERT(isfinite(angle_start) && isfinite(fill) && isfinite(sweep_total) && "nt_ui_radial_image_fill: angle_start/fill/sweep_total must be finite");
     const float angle_end = nt_ui_radial_fill_to_end(angle_start, fill, sweep_total);

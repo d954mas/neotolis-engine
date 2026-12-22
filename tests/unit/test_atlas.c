@@ -344,9 +344,10 @@ void test_atlas_replacement_is_a_new_object_and_refs_follow_by_name(void) {
     uint32_t base_size = 0;
     build_fixture_blob(base, sizeof(base), &base_size);
     const nt_atlas_t first = activate_blob(base, base_size);
-    nt_atlas_region_ref_t ref = nt_atlas_ref(atlas_resource(), FIXTURE_R2_HASH);
-    TEST_ASSERT_EQUAL_UINT32(first.id, nt_atlas_ref_resolve(&ref).id);
-    TEST_ASSERT_EQUAL_UINT32(2, ref.region);
+    const nt_atlas_region_ref_t ref = nt_atlas_ref(atlas_resource(), FIXTURE_R2_HASH);
+    nt_atlas_sprite_t found = nt_atlas_ref_resolve(ref);
+    TEST_ASSERT_EQUAL_UINT32(first.id, found.atlas.id);
+    TEST_ASSERT_EQUAL_UINT32(2, found.region);
 
     /* HD pages share the SD page names but not their bytes: each atlas reads the pages of its own pack. */
     static const nt_test_page_t hd_pages[2] = {{.id = FIXTURE_PAGE0_ID, .w = 8, .h = 8}, {.id = FIXTURE_PAGE1_ID, .w = 16, .h = 4}};
@@ -362,18 +363,19 @@ void test_atlas_replacement_is_a_new_object_and_refs_follow_by_name(void) {
     TEST_ASSERT_EQUAL_UINT16(8, w);
     TEST_ASSERT_TRUE(nt_gfx_texture_size(nt_atlas_page_texture(first, 0), &w, &h));
     TEST_ASSERT_EQUAL_UINT16(2, w);
-    TEST_ASSERT_EQUAL_UINT32(second.id, nt_atlas_ref_resolve(&ref).id);
-    TEST_ASSERT_EQUAL_UINT32(0, ref.region); /* the same name at its index in the new object */
+    found = nt_atlas_ref_resolve(ref);
+    TEST_ASSERT_EQUAL_UINT32(second.id, found.atlas.id);
+    TEST_ASSERT_EQUAL_UINT32(0, found.region); /* the same name at its index in the new object */
     TEST_ASSERT_EQUAL_UINT32(1, nt_atlas_region_count(second));
 
     /* A name the replacement lacks resolves to nothing, and back once the base returns. */
-    nt_atlas_region_ref_t r1 = nt_atlas_ref(atlas_resource(), FIXTURE_R1_HASH);
-    TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_ref_resolve(&r1).id);
+    const nt_atlas_region_ref_t r1 = nt_atlas_ref(atlas_resource(), FIXTURE_R1_HASH);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_ref_resolve(r1).atlas.id);
     nt_resource_unmount((nt_hash32_t){0xBA1U});
     nt_resource_step();
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_atlas_ref_resolve(&r1).id);
-    TEST_ASSERT_EQUAL_UINT32(1, r1.region);
-    TEST_ASSERT_EQUAL_UINT32(2, (nt_atlas_ref_resolve(&ref), ref.region));
+    TEST_ASSERT_EQUAL_UINT32(first.id, nt_atlas_ref_resolve(r1).atlas.id);
+    TEST_ASSERT_EQUAL_UINT32(1, nt_atlas_ref_resolve(r1).region);
+    TEST_ASSERT_EQUAL_UINT32(2, nt_atlas_ref_resolve(ref).region);
 }
 
 /* Unmount destroys the object and its pages; a kept handle then asserts. */
@@ -383,16 +385,15 @@ void test_atlas_unmount_destroys_object_and_pages(void) {
     build_fixture_blob(buf, sizeof(buf), &size);
     const nt_atlas_t atlas = activate_blob(buf, size);
     const nt_texture_t pages[2] = {nt_atlas_page_texture(atlas, 0), nt_atlas_page_texture(atlas, 1)};
-    nt_atlas_region_ref_t ref = nt_atlas_ref(atlas_resource(), FIXTURE_R0_HASH);
-    TEST_ASSERT_EQUAL_UINT32(atlas.id, nt_atlas_ref_resolve(&ref).id);
+    const nt_atlas_region_ref_t ref = nt_atlas_ref(atlas_resource(), FIXTURE_R0_HASH);
+    TEST_ASSERT_EQUAL_UINT32(atlas.id, nt_atlas_ref_resolve(ref).atlas.id);
 
     nt_resource_unmount((nt_hash32_t){0xBA0U});
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(0, published().id);
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(pages[0]));
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(pages[1]));
-    TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_ref_resolve(&ref).id);
-    TEST_ASSERT_EQUAL_UINT32(NT_ATLAS_INVALID_REGION, ref.region);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_ref_resolve(ref).atlas.id);
     NT_TEST_EXPECT_ASSERT((void)nt_atlas_region_count(atlas));
 }
 
@@ -435,6 +436,25 @@ void test_atlas_page_over_device_limit_fails_and_rolls_back(void) {
     TEST_ASSERT_EQUAL_UINT32(0, published().id);
     TEST_ASSERT_EQUAL_UINT32(live_before, live_textures());
 }
+
+/* A replacement that fails leaves the object below it published and untouched. */
+void test_atlas_failed_replacement_keeps_the_lower_object(void) {
+    uint8_t base[512];
+    uint32_t base_size = 0;
+    build_fixture_blob(base, sizeof(base), &base_size);
+    const nt_atlas_t first = activate_blob(base, base_size);
+    const uint32_t live_before = live_textures();
+    const nt_test_page_t pages[2] = {k_pages[0], {.id = FIXTURE_PAGE1_ID, .w = 4097, .h = 1}};
+    uint8_t hd[512];
+    uint32_t hd_size = 0;
+    build_fixture_blob(hd, sizeof(hd), &hd_size);
+    mount_atlas_pack(10, hd, hd_size, pages, 2);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL_UINT32(first.id, published().id);
+    TEST_ASSERT_EQUAL_UINT32(3, nt_atlas_region_count(first));
+    TEST_ASSERT_TRUE(nt_gfx_texture_ready(nt_atlas_page_texture(first, 1)));
+    TEST_ASSERT_EQUAL_UINT32(live_before, live_textures());
+}
 // #endregion
 
 // #region refs and module contracts
@@ -445,12 +465,12 @@ void test_atlas_ref_to_an_absent_name_warns(void) {
     build_fixture_blob(buf, sizeof(buf), &size);
     (void)activate_blob(buf, size);
     nt_log_add_sink(capture_warnings, NULL);
-    nt_atlas_region_ref_t ref = nt_atlas_ref(atlas_resource(), 0x7E57ABULL);
-    TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_ref_resolve(&ref).id);
+    const nt_atlas_region_ref_t ref = nt_atlas_ref(atlas_resource(), 0x7E57ABULL);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_ref_resolve(ref).atlas.id);
     TEST_ASSERT_EQUAL_UINT32(1, s_warning_count);
     TEST_ASSERT_NOT_NULL(strstr(s_last_warning, "nt_atlas_ref_resolve"));
-    /* The cache holds the miss until the resource publishes another object. */
-    TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_ref_resolve(&ref).id);
+    /* Every call finds the name again; the warning is logged once. */
+    TEST_ASSERT_EQUAL_UINT32(0, nt_atlas_ref_resolve(ref).atlas.id);
     TEST_ASSERT_EQUAL_UINT32(1, s_warning_count);
 }
 
@@ -459,8 +479,7 @@ void test_atlas_ref_to_another_type_asserts(void) {
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_register((nt_hash32_t){0xF00U}, (nt_hash64_t){0xF01ULL}, NT_ASSET_TEXTURE, 7U));
     const nt_resource_t texture = nt_resource_request((nt_hash64_t){0xF01ULL}, NT_ASSET_TEXTURE);
     nt_resource_step();
-    nt_atlas_region_ref_t ref = nt_atlas_ref(texture, FIXTURE_R0_HASH);
-    NT_TEST_EXPECT_ASSERT((void)nt_atlas_ref_resolve(&ref));
+    NT_TEST_EXPECT_ASSERT((void)nt_atlas_ref_resolve(nt_atlas_ref(texture, FIXTURE_R0_HASH)));
 }
 
 void test_atlas_shutdown_with_a_live_atlas_asserts(void) {
@@ -485,6 +504,7 @@ int main(void) {
     RUN_TEST(test_atlas_unmount_destroys_object_and_pages);
     RUN_TEST(test_atlas_restore_gpu_rebuilds_a_new_object);
     RUN_TEST(test_atlas_page_over_device_limit_fails_and_rolls_back);
+    RUN_TEST(test_atlas_failed_replacement_keeps_the_lower_object);
     RUN_TEST(test_atlas_ref_to_an_absent_name_warns);
     RUN_TEST(test_atlas_ref_to_another_type_asserts);
     RUN_TEST(test_atlas_shutdown_with_a_live_atlas_asserts);

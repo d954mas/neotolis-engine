@@ -581,18 +581,14 @@ static void emit_text(nt_ui_context_t *ctx, uint8_t text_layer, float x, float y
     nt_ui_clay_priv_close_element();
 }
 
-/* Frame-scratch bg-sprite payload, or NULL when unset/unresolved. Resolves a local copy: the style is
- * shared and const, so the ref is never memoized into it. slice9 comes from the region's baked borders. */
-static nt_ui_image_payload_t *make_bg_payload(const nt_atlas_region_ref_t *skin_art) {
-    if (skin_art->atlas.id == 0U) {
-        return NULL;
-    }
-    nt_atlas_region_ref_t art = *skin_art;
-    if (nt_atlas_ref_resolve(&art).id == 0U) {
+/* Frame-scratch bg-sprite payload, or NULL when unset/unresolved. slice9 comes from the region's baked borders. */
+static nt_ui_image_payload_t *make_bg_payload(nt_atlas_region_ref_t skin_art) {
+    const nt_atlas_sprite_t art = nt_atlas_ref_resolve(skin_art);
+    if (art.atlas.id == 0U) {
         return NULL;
     }
     nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.atlas = art.object, .region_index = art.region, .slice9_scale = 1.0F};
+    *p = (nt_ui_image_payload_t){.atlas = art.atlas, .region_index = art.region, .slice9_scale = 1.0F};
     return p;
 }
 
@@ -1001,7 +997,7 @@ static void emit_field(input_frame_t *f) {
 
     /* A resolved bg_art draws the sprite with bg_color as its tint (zero = untinted); the sprite snaps
      * across states, only the flat colour cross-fades. */
-    nt_ui_image_payload_t *bg_art_p = make_bg_payload(&skin->bg_art);
+    nt_ui_image_payload_t *bg_art_p = make_bg_payload(skin->bg_art);
     if (bg_art_p != NULL) {
         root.image = (Clay_ImageElementConfig){.imageData = bg_art_p};
     }

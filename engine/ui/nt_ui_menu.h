@@ -54,7 +54,7 @@ typedef struct {
     uint16_t check_size;             /* px checkmark sprite box (used only when the checkmark ref is set) */
     uint16_t separator_height;       /* px separator divider thickness */
 } nt_ui_menu_style_t;
-_Static_assert(sizeof(nt_ui_menu_style_t) == 136, "nt_ui_menu_style_t stable ABI (3 ref + 9 u32 + 3 float + 8 u16)");
+_Static_assert(sizeof(nt_ui_menu_style_t) == 112, "nt_ui_menu_style_t stable ABI (3 ref + 9 u32 + 3 float + 8 u16)");
 
 /* Valid baseline style (dark). */
 nt_ui_menu_style_t nt_ui_menu_style_defaults(void);
@@ -71,7 +71,7 @@ typedef struct {
 } nt_ui_menu_item_opts_t;
 /* 64-bit: 24 ref + 8 ptr + 4 bools/pad = 36 -> 40 (8-align). wasm 32-bit: 24 + 4 + 4 = 32. Both = a
  * multiple of the 8-byte ref alignment; express portably as 24 + the (ptr+4) cell rounded up to 8. */
-_Static_assert(sizeof(nt_ui_menu_item_opts_t) == 24 + (((sizeof(void *) + 4) + 7) / 8 * 8), "nt_ui_menu_item_opts_t stable ABI (24 ref + ptr + 2 bool + pad, 8-aligned)");
+_Static_assert(sizeof(nt_ui_menu_item_opts_t) == 16 + (((sizeof(void *) + 4) + 7) / 8 * 8), "nt_ui_menu_item_opts_t stable ABI (16 ref + ptr + 2 bool + pad, 8-aligned)");
 
 /* The mouse-aim corridor guarding one open child level. apex: the cursor when another row of the parent's
  * level was first hovered; timer: time since then, reset over the child. depth 0 = not primed. */
@@ -84,7 +84,7 @@ typedef struct {
 /* One declaration's scratch (menu_begin..menu_end), reset by nt_ui_menu_begin. */
 typedef struct {
     nt_ui_context_t *ui; /* the core ctx between begin and end; NULL outside */
-    nt_ui_menu_style_t *style;
+    const nt_ui_menu_style_t *style;
     uint32_t nav_first, nav_last;         /* first/last enabled row on the navigated level */
     uint32_t nav_prev, nav_next;          /* enabled rows before/after the focused one there */
     uint32_t hover_id;                    /* row under the pointer (0 = none) */
@@ -123,7 +123,7 @@ typedef struct {
  * sprite markers draw on data->layer (NULL = layer 0), text on label_layer. `style` is read until
  * nt_ui_menu_end. Keys must be unique among siblings; navigation rules: spec chapter "nt_ui Module",
  * section "Immediate menu + combo". */
-bool nt_ui_menu_begin(nt_ui_menu_t *menu, nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, nt_ui_menu_style_t *style);
+bool nt_ui_menu_begin(nt_ui_menu_t *menu, nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, const nt_ui_menu_style_t *style);
 bool nt_ui_menu_item(nt_ui_menu_t *menu, uint32_t key, const char *label);                                 /* plain item; true when activated (click or Enter) */
 bool nt_ui_menu_item_ex(nt_ui_menu_t *menu, uint32_t key, const char *label, nt_ui_menu_item_opts_t opts); /* rich row; true when activated */
 /* Custom-content row: item_begin opens the row element, the game declares its body, item_end closes it

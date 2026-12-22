@@ -84,8 +84,8 @@ typedef struct {
     const char *label;
     const nt_ui_checkbox_style_t *style;
     const nt_ui_cb_state_t *cell;
-    nt_atlas_region_ref_t *box_ref; /* style-owned: resolved in place, the style keeps the cache */
-    nt_atlas_region_ref_t *check_ref;
+    nt_atlas_region_ref_t box_ref;
+    nt_atlas_region_ref_t check_ref;
     float eased_value;
     bool is_toggle;
     uint8_t indicator_layer;            /* box + overlay draw here (from data->layer) */
@@ -108,10 +108,10 @@ static void cb_emit_box(const cb_emit_args_t *e) {
             },
     };
     /* Unresolved (no art, atlas not published, name absent): no IMAGE. */
-    const nt_atlas_t box_atlas = nt_atlas_ref_resolve(e->box_ref);
-    if (box_atlas.id != 0U) {
+    const nt_atlas_sprite_t box = nt_atlas_ref_resolve(e->box_ref);
+    if (box.atlas.id != 0U) {
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){.atlas = box_atlas, .region_index = e->box_ref->region, .slice9_scale = 1.0F};
+        *p = (nt_ui_image_payload_t){.atlas = box.atlas, .region_index = box.region, .slice9_scale = 1.0F};
         box_decl.image = (Clay_ImageElementConfig){.imageData = p};
     }
     box_decl.backgroundColor = nt_ui_unpack_tint(e->cell->box_tint);
@@ -124,7 +124,7 @@ static void cb_emit_box(const cb_emit_args_t *e) {
     /* Overlay child. Checkbox/radio: value-gated pop (skip when eased value is
      * below eps). Toggle: the thumb is ALWAYS visible (the SLIDE, not appearance,
      * is the affordance) — emit whenever there is art, regardless of value_t. */
-    const bool overlay_visible = e->is_toggle ? (e->check_ref->atlas.id != 0U) : (e->eased_value > NT_UI_CB_OVERLAY_EPS && e->check_ref->atlas.id != 0U);
+    const bool overlay_visible = e->is_toggle ? (e->check_ref.atlas.id != 0U) : (e->eased_value > NT_UI_CB_OVERLAY_EPS && e->check_ref.atlas.id != 0U);
     if (overlay_visible) {
         nt_ui_transform_t ov_t = nt_ui_transform_defaults();
         if (e->is_toggle) {
@@ -184,7 +184,7 @@ static void cb_emit_text(const cb_emit_args_t *e) {
  *   out_clicked        receives the release-over-widget edge for the wrapper. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void cb_core(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, int row_idx, bool is_toggle, const nt_ui_widget_def_t *def,
-                    nt_ui_checkbox_style_t *style, const Clay_ElementDeclaration *decl, bool enabled, bool *out_clicked) {
+                    const nt_ui_checkbox_style_t *style, const Clay_ElementDeclaration *decl, bool enabled, bool *out_clicked) {
     // #region entry asserts
     NT_ASSERT(ctx != NULL && "nt_ui_checkbox: ctx must be non-NULL");
     NT_ASSERT(ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_checkbox: must be called between nt_ui_begin and nt_ui_end on the active ctx");
@@ -229,10 +229,9 @@ static void cb_core(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     *out_clicked = in.clicked;
     // #endregion
     // #region value-row + state pick
-    /* Non-const row so the resolve memoizes into the style-owned cell refs.
-     * Any non-1/non-2 value coerces to unchecked -> row is bounded to the three
+    /* Any non-1/non-2 value coerces to unchecked -> row is bounded to the three
      * known arrays (no over-index even on a corrupt value). */
-    nt_ui_cb_state_t *row = style->unchecked;
+    const nt_ui_cb_state_t *row = style->unchecked;
     if (row_idx == 1) {
         row = style->checked;
     } else if (row_idx == 2) {
@@ -248,9 +247,9 @@ static void cb_core(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     } else if (in.hovered) {
         state = NT_UI_CB_HOVER;
     }
-    nt_ui_cb_state_t *cell = &row[state];
-    nt_atlas_region_ref_t *box_ref = nt_ui_ref_or(&cell->box, &row[NT_UI_CB_IDLE].box);
-    nt_atlas_region_ref_t *check_ref = nt_ui_ref_or(&cell->check, &row[NT_UI_CB_IDLE].check);
+    const nt_ui_cb_state_t *cell = &row[state];
+    const nt_atlas_region_ref_t box_ref = nt_ui_ref_or(cell->box, row[NT_UI_CB_IDLE].box);
+    const nt_atlas_region_ref_t check_ref = nt_ui_ref_or(cell->check, row[NT_UI_CB_IDLE].check);
     // #endregion
     // #region one anim call
     /* ONE combined target: state group at state_speed + value_t at value_speed. */
@@ -326,7 +325,7 @@ static void cb_core(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     nt_ui_clay_priv_close_element(); /* close ROW */
 }
 
-bool nt_ui_checkbox(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, bool *value, nt_ui_checkbox_style_t *style,
+bool nt_ui_checkbox(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, bool *value, const nt_ui_checkbox_style_t *style,
                     const Clay_ElementDeclaration *decl, bool enabled) {
     NT_ASSERT(value != NULL && "nt_ui_checkbox: value must be non-NULL");
     bool clicked = false;
@@ -338,7 +337,7 @@ bool nt_ui_checkbox(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     return false;
 }
 
-bool nt_ui_radio(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, int *selected, int my_value, nt_ui_checkbox_style_t *style,
+bool nt_ui_radio(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, int *selected, int my_value, const nt_ui_checkbox_style_t *style,
                  const Clay_ElementDeclaration *decl, bool enabled) {
     NT_ASSERT(selected != NULL && "nt_ui_radio: selected must be non-NULL");
     /* Exclusivity is FREE: every radio in the group reads the same *selected, so
@@ -354,7 +353,7 @@ bool nt_ui_radio(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t
     return false;
 }
 
-bool nt_ui_toggle(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, bool *value, nt_ui_checkbox_style_t *style,
+bool nt_ui_toggle(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, bool *value, const nt_ui_checkbox_style_t *style,
                   const Clay_ElementDeclaration *decl, bool enabled) {
     NT_ASSERT(value != NULL && "nt_ui_toggle: value must be non-NULL");
     /* Same value logic as checkbox; is_toggle=true drives the always-visible
@@ -368,7 +367,7 @@ bool nt_ui_toggle(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_
     return false;
 }
 
-bool nt_ui_checkbox_tri(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, nt_ui_tristate_t *value, nt_ui_checkbox_style_t *style,
+bool nt_ui_checkbox_tri(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, nt_ui_tristate_t *value, const nt_ui_checkbox_style_t *style,
                         const Clay_ElementDeclaration *decl, bool enabled) {
     NT_ASSERT(value != NULL && "nt_ui_checkbox_tri: value must be non-NULL");
     NT_ASSERT((*value == NT_UI_TRI_OFF || *value == NT_UI_TRI_ON || *value == NT_UI_TRI_MIXED) && "nt_ui_checkbox_tri: *value must be OFF/ON/MIXED");

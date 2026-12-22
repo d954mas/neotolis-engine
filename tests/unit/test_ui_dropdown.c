@@ -52,8 +52,8 @@ void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }
 
 /* ---- ABI sanity ---- */
 static void test_dropdown_abi_size(void) {
-    TEST_ASSERT_EQUAL_UINT(488U, (unsigned)sizeof(nt_ui_dropdown_style_t));
-    TEST_ASSERT_EQUAL_UINT(40U, (unsigned)sizeof(nt_ui_dd_state_t));
+    TEST_ASSERT_EQUAL_UINT(400U, (unsigned)sizeof(nt_ui_dropdown_style_t));
+    TEST_ASSERT_EQUAL_UINT(32U, (unsigned)sizeof(nt_ui_dd_state_t));
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) — flat TEST_ASSERT chain, not real nesting

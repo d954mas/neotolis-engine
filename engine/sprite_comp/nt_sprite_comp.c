@@ -71,7 +71,7 @@ static void sprite_resolve_dense(uint16_t idx) {
         return;
     }
     const uint32_t region = object.id != 0 ? nt_atlas_find_region(object, s_region_hash[idx]) : NT_ATLAS_INVALID_REGION;
-    if (region == NT_ATLAS_INVALID_REGION || region > UINT16_MAX) {
+    if (region == NT_ATLAS_INVALID_REGION) {
         sprite_clear_resolved(idx);
         return;
     }

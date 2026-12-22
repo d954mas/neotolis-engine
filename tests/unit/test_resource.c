@@ -2254,7 +2254,7 @@ void test_request_with_another_type_than_the_entry_asserts(void) {
 
 void test_virtual_pack_carries_game_defined_types(void) {
     const nt_hash32_t pid = nt_hash32_str("game_types");
-    const uint8_t types[] = {0U, NT_RESOURCE_MAX_ASSET_TYPES - 1U};
+    const uint8_t types[] = {NT_ASSET_LAST + 1U, NT_RESOURCE_MAX_ASSET_TYPES - 1U};
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pid, 0));
     for (uint32_t i = 0; i < 2U; i++) {
         const nt_hash64_t rid = {0x6A7E0000ULL + i};
@@ -2746,6 +2746,7 @@ static void test_sibling_bytes_reads_another_entry_of_the_activating_pack(void) 
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "only inside an activator"));
     EXPECT_ASSERT(probe_sibling(562, blob, size, page, NT_ASSET_TEXTURE));
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "another type"));
+    nt_resource_unmount((nt_hash32_t){562});
     EXPECT_ASSERT(probe_sibling(563, blob, size, nt_hash64_str("not_in_pack"), NT_ASSET_ATLAS_PAGE));
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "missing from the pack"));
     free(blob);
@@ -2773,6 +2774,10 @@ static void test_atlas_page_entry_is_never_activated_requested_or_registered(voi
     const nt_hash32_t virtual_pack = {563};
     TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(virtual_pack, 0));
     EXPECT_ASSERT((void)nt_resource_register(virtual_pack, page, NT_ASSET_ATLAS_PAGE, 1));
+    const nt_resource_type_desc_t desc = {.activate = fake_activate};
+    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_ATLAS_PAGE, &desc));
+    EXPECT_ASSERT(nt_resource_register_type(NT_ASSET_FONT, &desc));
+    EXPECT_ASSERT(nt_resource_register_type(0, &desc));
     nt_resource_unmount(pack);
     free(blob);
 }

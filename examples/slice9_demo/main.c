@@ -124,11 +124,9 @@ static void link_programs(void) {
 }
 static nt_font_t s_font;
 
-static bool s_atlas_bound;
 static bool s_font_bound;
 
-/* Late-bound art refs filled upfront (init_atlas_refs); mutable so the engine memoizes
- * the resolved region index in place on first emit under a ready atlas. */
+/* Art refs filled upfront (init_atlas_refs); they resolve by name at emit. */
 static nt_atlas_region_ref_t s_panel_beige_ref;
 static nt_atlas_region_ref_t s_panel_blue_ref;
 static nt_atlas_region_ref_t s_panel_brown_ref;
@@ -151,8 +149,7 @@ static float s_time;
 // #endregion
 
 // #region binding
-/* Fill the late-bound art refs upfront; the handle is valid before the data loads
- * and the widget resolves + memoizes the region lazily. */
+/* The handle is valid before the data loads; the widget resolves the region at emit. */
 static void init_atlas_refs(void) {
     s_panel_beige_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_SLICE9_DEMO_ATLAS_PANEL_BEIGE.value);
     s_panel_blue_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_SLICE9_DEMO_ATLAS_PANEL_BLUE.value);
@@ -161,18 +158,11 @@ static void init_atlas_refs(void) {
     s_button_green_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_SLICE9_DEMO_ATLAS_BUTTON_GREEN.value);
 }
 
-/* White-region + font stay is_ready-gated (white is the deferred path; font needs the loaded resource). */
+/* The font binds once its pack is READY: it needs the loaded bytes. */
 static void try_bind_resources(void) {
-    if (s_atlas_bound && s_font_bound) {
+    if (s_font_bound) {
         return;
     }
-
-    if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_SLICE9_DEMO_ATLAS__WHITE.value);
-        s_atlas_bound = true;
-        nt_log_info("slice9_demo: atlas white region bound");
-    }
-
     if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_SLICE9_DEMO_FONT, &size);
@@ -194,16 +184,16 @@ static void declare_static_panels(void) {
     CLAY({.id = CLAY_ID("static-row"),
           .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 16, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
 
-        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(60)}}}) { nt_ui_image(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_panel_beige_ref, &g_panel_style, NULL); }
-        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(70)}}}) { nt_ui_image(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_panel_blue_ref, &g_panel_style, NULL); }
-        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(350), CLAY_SIZING_FIXED(80)}}}) { nt_ui_image(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_panel_brown_ref, &g_panel_style, NULL); }
+        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(60)}}}) { nt_ui_image(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_panel_beige_ref, &g_panel_style, NULL); }
+        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(70)}}}) { nt_ui_image(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_panel_blue_ref, &g_panel_style, NULL); }
+        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(350), CLAY_SIZING_FIXED(80)}}}) { nt_ui_image(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_panel_brown_ref, &g_panel_style, NULL); }
     }
 
     /* Kenney buttons */
     CLAY({.id = CLAY_ID("btn-row"),
           .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 12, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(160), CLAY_SIZING_FIXED(40)}}}) { nt_ui_image(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_button_blue_ref, &g_panel_style, NULL); }
-        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(250), CLAY_SIZING_FIXED(40)}}}) { nt_ui_image(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_button_green_ref, &g_panel_style, NULL); }
+        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(160), CLAY_SIZING_FIXED(40)}}}) { nt_ui_image(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_button_blue_ref, &g_panel_style, NULL); }
+        CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(250), CLAY_SIZING_FIXED(40)}}}) { nt_ui_image(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_button_green_ref, &g_panel_style, NULL); }
     }
 }
 // #endregion
@@ -240,7 +230,7 @@ static void declare_animated_panel(void) {
                          .childGap = 8,
                          .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
               .userData = (void *)NT_UI_DATA_XFORM(0U, &t, opacity)}) {
-            nt_ui_panel_begin(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_panel_brown_ref, &g_panel_style, NULL);
+            nt_ui_panel_begin(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_panel_brown_ref, &g_panel_style, NULL);
             {
                 nt_ui_label(s_ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Animated Panel", &g_panel_label_style);
                 nt_ui_label(s_ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Hello World", &g_child_label_style);
@@ -284,16 +274,16 @@ static void declare_nested_panels(void) {
         /* Outer beige panel — userData carries outer_t to all children via DFS. */
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(500), CLAY_SIZING_FIXED(140)}, .padding = CLAY_PADDING_ALL(12), .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
               .userData = (void *)NT_UI_DATA_XFORM(0U, &outer_t, 1.0F)}) {
-            nt_ui_panel_begin(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_panel_beige_ref, &g_panel_style, NULL);
+            nt_ui_panel_begin(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_panel_beige_ref, &g_panel_style, NULL);
             {
                 /* Middle blue panel — wrapping CLAY composes mid_opacity onto inherited outer_t. */
                 CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .padding = CLAY_PADDING_ALL(10), .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
                       .userData = (void *)NT_UI_DATA_XFORM(0U, &mid_identity, mid_opacity)}) {
-                    nt_ui_panel_begin(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_panel_blue_ref, &g_panel_style, NULL);
+                    nt_ui_panel_begin(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_panel_blue_ref, &g_panel_style, NULL);
                     {
                         // clang-format off
                         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}, .padding = CLAY_PADDING_ALL(8), .childGap = 4, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-                            nt_ui_panel_begin(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), &s_panel_brown_ref, &g_panel_style, NULL);
+                            nt_ui_panel_begin(s_ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_panel_brown_ref, &g_panel_style, NULL);
                             { nt_ui_label(s_ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Nested child", &g_child_label_style); }
                             nt_ui_panel_end(s_ctx);
                         }
@@ -340,7 +330,6 @@ static void frame(void) {
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        s_atlas_bound = false;
         /* The font keeps its CPU data across a restore -- only its GPU textures
          * died, and nt_font_step rebuilds those itself. Clearing this would make
          * the gate call nt_font_fill twice, which asserts on the duplicate. */
@@ -426,7 +415,7 @@ static void frame(void) {
 
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool can_render = has_fb && s_atlas_bound && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
         /* Pass the RAW device pointer; the ctx converts it via the scale-derived viewport. */
@@ -591,6 +580,7 @@ int main(int argc, char *argv[]) {
     s_text_program.label = "slice9_demo/text";
     s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_request(ASSET_ATLAS_SLICE9_DEMO_ATLAS, NT_ASSET_ATLAS);
+    nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_SLICE9_DEMO_ATLAS__WHITE.value);
 
     /* Handle is valid immediately; fill late-bound art refs upfront. */
     init_atlas_refs();

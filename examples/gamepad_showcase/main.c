@@ -78,7 +78,6 @@ static nt_program_ref_t s_text_program;
 static nt_font_t s_font;
 static nt_atlas_region_ref_t s_btn_glyphs[2][NT_GAMEPAD_BUTTON_COUNT];
 static nt_atlas_region_ref_t s_axis_glyphs[2][NT_GAMEPAD_AXIS_COUNT];
-static bool s_atlas_bound;
 static bool s_font_bound;
 
 static gp_inspector_t s_inspector;
@@ -169,10 +168,6 @@ static void link_programs(void) {
 }
 
 static void try_bind_ui_resources(void) {
-    if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS__WHITE.value);
-        s_atlas_bound = true;
-    }
     if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_GAMEPAD_SHOWCASE_MONO, &size);
@@ -182,7 +177,7 @@ static void try_bind_ui_resources(void) {
     }
 }
 
-static bool ui_ready(void) { return s_atlas_bound && s_font_bound && nt_gfx_program_ready(s_sprite_program.program) && nt_gfx_program_ready(s_text_program.program); }
+static bool ui_ready(void) { return s_font_bound && nt_gfx_program_ready(s_sprite_program.program) && nt_gfx_program_ready(s_text_program.program); }
 // #endregion
 
 // #region custom_shapes
@@ -320,7 +315,7 @@ static void declare_glyph(nt_atlas_region_ref_t *ref, float size_px, bool lit) {
     nt_ui_image_style_t st = nt_ui_image_style_defaults();
     st.color_packed = lit ? 0xFFFFFFFFU : NT_RGBA8(194, 204, 216, 255);
     const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(size_px), CLAY_SIZING_FIXED(size_px)}}};
-    nt_ui_image(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_ICON), ref, &st, &decl);
+    nt_ui_image(s_ui_ctx, NT_UI_DATA_LAYER(LAYER_UI_ICON), *ref, &st, &decl);
 }
 
 static void declare_diagram_button(nt_gamepad_button_t btn_id, const nt_gamepad_t *pad, gp_family_t family, float width_px, float height_px) {
@@ -855,6 +850,7 @@ int main(void) {
     s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_text_program.label = "gamepad_showcase/text";
     s_atlas_handle = nt_resource_request(ASSET_ATLAS_GAMEPAD_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
+    nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS__WHITE.value);
     init_glyph_refs();
 
     nt_material_create_desc_t ui_material = {.blend = nt_blend_alpha_premultiplied(), .cull_mode = NT_CULL_NONE, .label = "gamepad_showcase_ui_sprite"};

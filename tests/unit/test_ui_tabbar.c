@@ -103,7 +103,7 @@ static void two_tabbars_with_content_frame(const ui_walker_fixture_t *fx, const 
             nt_ui_tabbar_begin(fx->ctx, NT_UI_DATA_LAYER(1), 2U, TAB_BASE + 0x100U, &demo_st);
             for (int i = 0; i < 4; ++i) {
                 (void)nt_ui_tab_begin(fx->ctx, i, i == demo_active);
-                CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(24), CLAY_SIZING_FIXED(24)}}}) { nt_ui_image(fx->ctx, NT_UI_DATA_LAYER(1), &icon, &img, NULL); }
+                CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(24), CLAY_SIZING_FIXED(24)}}}) { nt_ui_image(fx->ctx, NT_UI_DATA_LAYER(1), icon, &img, NULL); }
                 nt_ui_label(fx->ctx, NT_UI_DATA_LAYER(2), s_tabs[i], &lbl);
                 nt_ui_tab_end(fx->ctx);
             }
@@ -123,7 +123,7 @@ static void test_tabbar_two_bars_with_content_no_duplicate_id(void) {
 }
 
 /* ---- ABI sanity ---- */
-static void test_tabbar_abi_size(void) { TEST_ASSERT_EQUAL_UINT(168U, (unsigned)sizeof(nt_ui_tabbar_style_t)); }
+static void test_tabbar_abi_size(void) { TEST_ASSERT_EQUAL_UINT(144U, (unsigned)sizeof(nt_ui_tabbar_style_t)); }
 
 static void test_tabbar_defaults_valid(void) {
     nt_ui_tabbar_style_t st = nt_ui_tabbar_style_defaults();

@@ -40,7 +40,7 @@ typedef enum {
 
 /* ---- Activator callbacks ---- */
 
-#define NT_RESOURCE_MAX_ASSET_TYPES 12
+#define NT_RESOURCE_MAX_ASSET_TYPES 16
 
 /* The registry indexes by asset type, so a new type must not outgrow it. */
 _Static_assert(NT_ASSET_LAST < NT_RESOURCE_MAX_ASSET_TYPES, "NT_RESOURCE_MAX_ASSET_TYPES must exceed the highest asset type");

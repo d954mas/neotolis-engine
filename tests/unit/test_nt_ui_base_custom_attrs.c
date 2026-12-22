@@ -83,8 +83,8 @@ static void test_defaults_ride_every_base_emit_in_one_batch(void) {
     CLAY({.id = CLAY_ID("root")}) {
         CLAY({.id = CLAY_ID("rect"), .layout = box.layout, .backgroundColor = {255, 0, 0, 255}}) {}
         CLAY({.id = CLAY_ID("border"), .layout = box.layout, .border = {.color = {0, 255, 0, 255}, .width = {.left = 2, .right = 2, .top = 2, .bottom = 2}}}) {}
-        nt_ui_image(s_fx.ctx, NULL, &plain_ref, &plain, &box);
-        nt_ui_image(s_fx.ctx, NULL, &slice_ref, &sliced, &box);
+        nt_ui_image(s_fx.ctx, NULL, plain_ref, &plain, &box);
+        nt_ui_image(s_fx.ctx, NULL, slice_ref, &sliced, &box);
         const nt_ui_image_custom_t img = {
             .atlas = minimal_ui_atlas_object(&s_fx.atlas),
             .region_index = s_fx.atlas.white_region_idx,
@@ -161,8 +161,8 @@ static void declare_mixed_frame(nt_material_t mat, bool with_radial) {
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) {
         CLAY({.id = CLAY_ID("rounded"), .layout = box.layout, .backgroundColor = {255, 0, 0, 255}, .cornerRadius = CLAY_CORNER_RADIUS(6)}) {}
-        nt_ui_image(s_fx.ctx, NULL, &slice_ref, &sliced, &box);
-        nt_ui_image(s_fx.ctx, NULL, &poly_ref, &plain, &box);
+        nt_ui_image(s_fx.ctx, NULL, slice_ref, &sliced, &box);
+        nt_ui_image(s_fx.ctx, NULL, poly_ref, &plain, &box);
         if (with_radial) {
             nt_ui_radial(s_fx.ctx, NULL, 0.25F, 1.75F, &radial, &box);
         }

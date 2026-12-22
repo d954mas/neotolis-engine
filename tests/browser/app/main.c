@@ -129,7 +129,6 @@ static void link_programs(void) {
 static nt_font_t s_font;
 static nt_font_t s_rich_font[4]; /* R/B/I/BI faces for the rich block */
 
-static bool s_atlas_bound;
 static bool s_font_bound;
 static bool s_rich_font_bound;
 static nt_atlas_region_ref_t s_atlas_white; /* the composition object's solid fill */
@@ -326,11 +325,6 @@ static void mesh_probe_draw(void) {
 
 // #region resource binding
 static void try_bind_resources(void) {
-    if (!s_atlas_bound && nt_resource_is_ready(s_atlas_handle)) {
-        s_atlas_white = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
-        nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
-        s_atlas_bound = true;
-    }
     if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_SHOWCASE_FONT, &size);
@@ -1294,14 +1288,14 @@ static const nt_ui_rich_object_size_t composition_object_size = {.width = 320.0F
 
 static void composition_object_draw(void *user_data, float x, float y, float w, float h, uint32_t color, const float world_mat4[16]) {
     (void)user_data;
-    const nt_atlas_t white = nt_atlas_ref_resolve(&s_atlas_white);
-    if (white.id == 0) {
+    const nt_atlas_sprite_t white = nt_atlas_ref_resolve(s_atlas_white);
+    if (white.atlas.id == 0) {
         return;
     }
     const float positions[4][2] = {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}};
     const uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
     nt_sprite_renderer_set_material(s_sprite_material);
-    nt_sprite_renderer_emit_geometry(white, s_atlas_white.region, positions, 4U, indices, 6U, world_mat4, color, NULL, 0U);
+    nt_sprite_renderer_emit_geometry(white.atlas, white.region, positions, 4U, indices, 6U, world_mat4, color, NULL, 0U);
 }
 
 static void render_rich_composition(nt_ui_context_t *ctx) {
@@ -1331,7 +1325,7 @@ static void render_rich_composition(nt_ui_context_t *ctx) {
                 } else if (row == 1U) {
                     for (uint32_t image = 0; image < 10U; image++) {
                         nt_atlas_region_ref_t white = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
-                        nt_ui_rich_image(ctx, &white, NT_RICH_VALIGN_BASELINE, 0.0F, 32.0F);
+                        nt_ui_rich_image(ctx, white, NT_RICH_VALIGN_BASELINE, 0.0F, 32.0F);
                     }
                 } else {
                     nt_ui_rich_object(ctx, composition_object_size, composition_object_draw, NULL);
@@ -1384,7 +1378,6 @@ static void frame(void) {
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        s_atlas_bound = false;
         /* Font sources survive restore; nt_font_step rebuilds their textures. */
         s_gpu_restore_pending = true;
     }
@@ -1434,8 +1427,8 @@ static void frame(void) {
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A pending restore means renderer buffers may be missing; submitting
      * sprites then asserts by contract, so rendering waits it out. */
-    const bool can_render = has_fb && !s_gpu_restore_pending && s_atlas_bound && s_font_bound && s_rich_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info &&
-                            nt_gfx_program_ready(text_info->program);
+    const bool can_render =
+        has_fb && !s_gpu_restore_pending && s_font_bound && s_rich_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
         nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = ui_mapping, .dt = g_nt_app.dt, .pointers = &g_nt_input.pointers[g_nt_input.primary], .pointer_count = 1, .px_per_dp = g_nt_window.dpr});
@@ -1645,6 +1638,8 @@ int main(int argc, char *argv[]) {
     s_text_program.label = "browser/text";
     s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_request(ASSET_ATLAS_UI_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
+    s_atlas_white = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
+    nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
 #if defined(__EMSCRIPTEN__)
     /* Resource ids are the hashed asset names. */
 #if NT_BASISU_HAS_ETC1S
