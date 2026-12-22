@@ -19,6 +19,7 @@
 #include "log/nt_log.h"
 #include "log/nt_log_ring.h"
 #include "metrics/nt_metrics.h"
+#include "nt_pack_format.h"
 #include "resource/nt_resource.h"
 #include "transform_comp/nt_transform_comp.h"
 #include "devapi/nt_devapi_internal.h"
@@ -561,7 +562,7 @@ static void test_resource_list_resource_id_hex_string(void) {
     TEST_ASSERT_EQUAL_INT(NT_OK, nt_resource_create_pack(pid, 0));
     /* 0xFEEDFACECAFEBEEF: > 2^53, low bits would be lost as a JSON double. */
     nt_hash64_t rid = {0xFEEDFACECAFEBEEFULL};
-    TEST_ASSERT_EQUAL_INT(NT_OK, nt_resource_register(pid, rid, 0U, 1U));
+    TEST_ASSERT_EQUAL_INT(NT_OK, nt_resource_register(pid, rid, NT_ASSET_BLOB, 1U));
 
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"include_assets\":true}}"));
     cJSON *assets = cJSON_GetObjectItemCaseSensitive(result_of(root), "assets");
@@ -592,7 +593,7 @@ static void test_resource_list_assets_cap_trips(void) {
     TEST_ASSERT_EQUAL_INT(NT_OK, nt_resource_create_pack(pid, 0));
     for (int i = 0; i < n; i++) {
         nt_hash64_t rid = {0x1000000000000000ULL + (uint64_t)i}; /* distinct, non-zero, hi-bit */
-        TEST_ASSERT_EQUAL_INT(NT_OK, nt_resource_register(pid, rid, 0U, (uint32_t)(i + 1)));
+        TEST_ASSERT_EQUAL_INT(NT_OK, nt_resource_register(pid, rid, NT_ASSET_BLOB, (uint32_t)(i + 1)));
     }
 
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"include_assets\":true}}"));
@@ -619,11 +620,11 @@ static void test_resource_list_pack_id_filters_assets(void) {
     const int count_b = 5;
     for (int i = 0; i < count_a; i++) {
         nt_hash64_t rid = {0xA000000000000000ULL + (uint64_t)i};
-        TEST_ASSERT_EQUAL_INT(NT_OK, nt_resource_register(pid_a, rid, 0U, (uint32_t)(i + 1)));
+        TEST_ASSERT_EQUAL_INT(NT_OK, nt_resource_register(pid_a, rid, NT_ASSET_BLOB, (uint32_t)(i + 1)));
     }
     for (int i = 0; i < count_b; i++) {
         nt_hash64_t rid = {0xB000000000000000ULL + (uint64_t)i};
-        TEST_ASSERT_EQUAL_INT(NT_OK, nt_resource_register(pid_b, rid, 0U, (uint32_t)(100 + i)));
+        TEST_ASSERT_EQUAL_INT(NT_OK, nt_resource_register(pid_b, rid, NT_ASSET_BLOB, (uint32_t)(100 + i)));
     }
 
     /* Resolve pack A's raw slot index so we can assert each returned asset's "pack_index" matches it. */
