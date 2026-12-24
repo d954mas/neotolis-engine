@@ -1,5 +1,5 @@
 # Size Report: gamepad_showcase (wasm-analysis-gamepad)
-# Commit: 8949f9d
+# Commit: 59cca02
 
 ## WASM Section Sizes
 
