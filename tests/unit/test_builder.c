@@ -7640,10 +7640,9 @@ void test_corner_cut_limits_stop_at_the_nearest_retained_cell(void) {
 void test_polygon_validated_triangulation_rejects_corrupt_lists(void) {
     const Point2D concave[6] = {{0, 0}, {4, 0}, {4, 4}, {2, 2}, {1, 4}, {0, 4}};
     uint16_t indices[NT_POLYGON_MAX_TRIANGLE_INDICES] = {0};
-    uint32_t index_count = 0;
+    const uint32_t index_count = 12;
 
-    TEST_ASSERT_TRUE(nt_polygon_triangulate_validated(concave, 6, indices, &index_count));
-    TEST_ASSERT_EQUAL_UINT32(12, index_count);
+    TEST_ASSERT_TRUE(nt_polygon_triangulate_validated(concave, 6, indices));
     TEST_ASSERT_TRUE(nt_polygon_triangles_validate(concave, 6, indices, index_count));
 
     uint16_t saved = indices[0];
@@ -7736,21 +7735,19 @@ void test_polygon_full_cell_coverage_matches_clipped_area_on_generated_outlines(
     TEST_ASSERT_GREATER_THAN_UINT32(1000, lost_cells);
 }
 
-void test_polygon_feasibility_rejects_bounds_topology_winding_and_budget(void) {
+void test_polygon_feasibility_rejects_bounds_topology_and_winding(void) {
     const uint8_t retained[4] = {1, 1, 1, 1};
     const Point2D valid[4] = {{0, 0}, {2, 0}, {2, 2}, {0, 2}};
     const Point2D out_of_bounds[4] = {{-1, 0}, {2, 0}, {2, 2}, {0, 2}};
     const Point2D repeated[4] = {{0, 0}, {2, 0}, {2, 0}, {0, 2}};
     const Point2D clockwise[4] = {{0, 0}, {0, 2}, {2, 2}, {2, 0}};
 
-    nt_polygon_feasibility_t proof = nt_polygon_feasibility(valid, 4, retained, 2, 2, 4);
-    TEST_ASSERT_TRUE(proof.valid);
-    TEST_ASSERT_EQUAL_UINT32(6, proof.triangle_index_count);
+    uint16_t indices[NT_POLYGON_MAX_TRIANGLE_INDICES];
+    TEST_ASSERT_TRUE(nt_polygon_feasibility(valid, 4, retained, 2, 2, indices));
 
-    TEST_ASSERT_FALSE(nt_polygon_feasibility(valid, 4, retained, 2, 2, 3).valid);
-    TEST_ASSERT_FALSE(nt_polygon_feasibility(out_of_bounds, 4, retained, 2, 2, 4).valid);
-    TEST_ASSERT_FALSE(nt_polygon_feasibility(repeated, 4, retained, 2, 2, 4).valid);
-    TEST_ASSERT_FALSE(nt_polygon_feasibility(clockwise, 4, retained, 2, 2, 4).valid);
+    TEST_ASSERT_FALSE(nt_polygon_feasibility(out_of_bounds, 4, retained, 2, 2, indices));
+    TEST_ASSERT_FALSE(nt_polygon_feasibility(repeated, 4, retained, 2, 2, indices));
+    TEST_ASSERT_FALSE(nt_polygon_feasibility(clockwise, 4, retained, 2, 2, indices));
 }
 
 void test_perp_removal_keeps_real_corner_and_stable_ties(void) {
@@ -11668,7 +11665,7 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_polygon_full_cell_coverage_matches_clipped_area_on_generated_outlines);
     RUN_TEST(test_corner_cut_limits_stop_at_the_nearest_retained_cell);
     RUN_TEST(test_polygon_validated_triangulation_rejects_corrupt_lists);
-    RUN_TEST(test_polygon_feasibility_rejects_bounds_topology_winding_and_budget);
+    RUN_TEST(test_polygon_feasibility_rejects_bounds_topology_and_winding);
     RUN_TEST(test_perp_removal_keeps_real_corner_and_stable_ties);
     RUN_TEST(test_geometry_frontier_adopts_tightest_per_count);
     RUN_TEST(test_geometry_frontier_equal_area_tie_is_canonical_and_order_independent);

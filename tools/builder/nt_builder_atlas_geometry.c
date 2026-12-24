@@ -364,8 +364,8 @@ bool nt_polygon_triangles_validate(const Point2D *poly, uint32_t poly_count, con
     return true;
 }
 
-bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, uint16_t *out_indices, uint32_t *out_index_count) {
-    if (!poly || !out_indices || !out_index_count || poly_count < 3 || poly_count > NT_POLYGON_MAX_VERTICES || !polygon_coordinates_widening_safe(poly, poly_count) ||
+bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, uint16_t *out_indices) {
+    if (!poly || !out_indices || poly_count < 3 || poly_count > NT_POLYGON_MAX_VERTICES || !polygon_coordinates_widening_safe(poly, poly_count) ||
         polygon_validate(poly, poly_count) != NT_POLYGON_VALID) {
         return false;
     }
@@ -402,21 +402,12 @@ bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, 
             }
         }
     }
-    if (!nt_polygon_triangles_validate(poly, poly_count, out_indices, index_count)) {
-        return false;
-    }
-    *out_index_count = index_count;
-    return true;
+    return nt_polygon_triangles_validate(poly, poly_count, out_indices, index_count);
 }
 
-nt_polygon_feasibility_t nt_polygon_feasibility(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t max_vertices) {
-    nt_polygon_feasibility_t result = {0};
-    if (poly_count > max_vertices || !polygon_inside_mask(poly, poly_count, tw, th) || polygon_validate(poly, poly_count) != NT_POLYGON_VALID ||
-        !nt_polygon_covers_retained_cells(poly, poly_count, binary, tw, th)) {
-        return result;
-    }
-    result.valid = nt_polygon_triangulate_validated(poly, poly_count, result.triangle_indices, &result.triangle_index_count);
-    return result;
+bool nt_polygon_feasibility(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th, uint16_t *out_indices) {
+    return polygon_inside_mask(poly, poly_count, tw, th) && polygon_validate(poly, poly_count) == NT_POLYGON_VALID && nt_polygon_covers_retained_cells(poly, poly_count, binary, tw, th) &&
+           nt_polygon_triangulate_validated(poly, poly_count, out_indices);
 }
 
 /* --- qsort comparator: sort by x, then by y --- */

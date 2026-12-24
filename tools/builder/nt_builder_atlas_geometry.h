@@ -82,12 +82,6 @@ enum {
     NT_POLYGON_MAX_TRIANGLE_INDICES = (NT_POLYGON_MAX_VERTICES - 2) * 3,
 };
 
-typedef struct {
-    bool valid;
-    uint32_t triangle_index_count;
-    uint16_t triangle_indices[NT_POLYGON_MAX_TRIANGLE_INDICES];
-} nt_polygon_feasibility_t;
-
 /* Reduce a CCW convex polygon, one vertex at a time, while keeping every prior point enclosed. Writes
  * the outline with k vertices to out[k] for each k from the returned count to min(n, max_vertices).
  * The reduction stops early when no finite, non-degenerate enclosing step exists. */
@@ -104,10 +98,10 @@ bool nt_polygon_covers_retained_cells(const Point2D *poly, uint32_t poly_count, 
 bool nt_polygon_triangles_validate(const Point2D *poly, uint32_t poly_count, const uint16_t *indices, uint32_t index_count);
 
 /* Triangulate without fallback and publish only a fully validated triangle list. */
-bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, uint16_t *out_indices, uint32_t *out_index_count);
+bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, uint16_t *out_indices);
 
 /* One fail-closed proof for bounds, topology, coverage, and triangulation. */
-nt_polygon_feasibility_t nt_polygon_feasibility(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t max_vertices);
+bool nt_polygon_feasibility(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th, uint16_t *out_indices);
 
 /* Float-coord point-in-polygon — used to test pixel centers (px+0.5, py+0.5)
  * against an integer polygon. Avoids the off-by-one of integer corner tests

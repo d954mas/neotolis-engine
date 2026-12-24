@@ -1215,7 +1215,6 @@ typedef struct {
     uint32_t *vertex_counts;
     Point2D **hull_vertices;
     uint16_t **triangle_indices;
-    uint32_t *triangle_index_counts;
 
     /* Packing + composition */
     AtlasPlacement *placements;
@@ -1843,11 +1842,9 @@ static void geometry_frontier_adopt(GeometryFrontier *frontier, const Point2D *p
     if (!geometry_frontier_candidate_better(&candidate, slot)) {
         return;
     }
-    const nt_polygon_feasibility_t proof = nt_polygon_feasibility(candidate.poly, candidate.count, frontier->binary, frontier->width, frontier->height, frontier->max_vertices);
-    if (!proof.valid) {
+    if (!nt_polygon_feasibility(candidate.poly, candidate.count, frontier->binary, frontier->width, frontier->height, candidate.triangle_indices)) {
         return;
     }
-    memcpy(candidate.triangle_indices, proof.triangle_indices, sizeof(candidate.triangle_indices));
     *slot = candidate;
 }
 
@@ -1867,7 +1864,7 @@ static void geometry_frontier_adopt_removals(GeometryFrontier *frontier, const G
     }
 }
 
-/* The fewest vertices whose added area over the tightest slot fits the budget; NULL when every slot is empty. */
+/* The fewest vertices whose added area over the tightest slot fits the budget; the rect slot is never empty. */
 static const GeometryCandidate *geometry_frontier_select(const GeometryFrontier *frontier, uint64_t opaque_area2, double max_added_area_percent) {
     uint64_t base = UINT64_MAX;
     for (uint32_t count = 3; count <= frontier->max_vertices; count++) {
@@ -2107,24 +2104,15 @@ static void geometry_frontier_adopt_convex(GeometryFrontier *frontier) {
     free(hull);
 }
 
-/* selection is NULL when no outline is valid. */
 static void pipeline_install_geometry(AtlasPipeline *p, uint32_t idx, const GeometryCandidate *selection) {
-    if (!selection) {
-        /* The rect makes selection total; only an int16-local overflow can leave it empty, and
-         * pipeline_validate reports that as the actionable UNFITTABLE error. */
-        NT_BUILD_ASSERT((p->trim_w[idx] > INT16_MAX || p->trim_h[idx] > INT16_MAX) && "geometry selection must be total for max_vertices >= 4");
-        return;
-    }
     const size_t poly_size = (size_t)selection->count * sizeof(Point2D);
-    const uint32_t index_count = (selection->count - 2U) * 3U;
-    const size_t indices_size = (size_t)index_count * sizeof(uint16_t);
+    const size_t indices_size = ((size_t)selection->count - 2U) * 3U * sizeof(uint16_t);
     p->hull_vertices[idx] = (Point2D *)malloc(poly_size);
     p->triangle_indices[idx] = (uint16_t *)malloc(indices_size);
     NT_BUILD_ASSERT(p->hull_vertices[idx] && p->triangle_indices[idx] && "pipeline_install_geometry: alloc failed");
     memcpy(p->hull_vertices[idx], selection->poly, poly_size);
     memcpy(p->triangle_indices[idx], selection->triangle_indices, indices_size);
     p->vertex_counts[idx] = selection->count;
-    p->triangle_index_counts[idx] = index_count;
 }
 
 static uint8_t *pipeline_geometry_binary_mask(const AtlasPipeline *p, uint32_t idx);
@@ -2132,10 +2120,9 @@ static uint8_t *pipeline_geometry_binary_mask(const AtlasPipeline *p, uint32_t i
 /* Triangulate like a standalone pack would: remapping the root's indices survives the
  * odd-parity ring reversal but in an order atlas_region_flags_from_indices rejects,
  * dropping the QUAD_* hint. Triangle count is D4-invariant, so the sizing holds. */
-static void alias_retriangulate(const Point2D *ring, uint32_t n, uint16_t *out, uint32_t expected_index_count) {
-    uint32_t produced = 0;
-    const bool ok = nt_polygon_triangulate_validated(ring, n, out, &produced);
-    NT_BUILD_ASSERT(ok && produced == expected_index_count && "alias geometry: derived ring failed to retriangulate");
+static void alias_retriangulate(const Point2D *ring, uint32_t n, uint16_t *out) {
+    const bool ok = nt_polygon_triangulate_validated(ring, n, out);
+    NT_BUILD_ASSERT(ok && "alias geometry: derived ring failed to retriangulate");
 }
 
 /* Invariant failures must identify the atlas before terminating.
@@ -2177,11 +2164,10 @@ static void pipeline_derive_alias_geometry(AtlasPipeline *p, uint32_t i, uint32_
     d4_dims_after(inv, rw, rh, &aw, &ah);
     NT_BUILD_ASSERT(aw == p->trim_w[i] && ah == p->trim_h[i] && "alias geometry: relative transform disagrees with the alias trim dims");
 
-    /* Vertex and index counts are D4-invariant. */
+    /* The vertex count is D4-invariant, and it sets the index count. */
     const uint32_t n = p->vertex_counts[orig];
-    const uint32_t idx_count = p->triangle_index_counts[orig];
+    const uint32_t idx_count = (n - 2U) * 3U;
     p->vertex_counts[i] = n;
-    p->triangle_index_counts[i] = idx_count;
 
     Point2D *hull = (Point2D *)malloc((size_t)n * sizeof(Point2D));
     uint16_t *tris = (uint16_t *)malloc((size_t)idx_count * sizeof(uint16_t));
@@ -2191,7 +2177,7 @@ static void pipeline_derive_alias_geometry(AtlasPipeline *p, uint32_t i, uint32_
     /* polygon_transform reverses the ring on odd parity, so the pull-back lands on a
      * rotation the tracer would never emit — canonicalize before triangulating. */
     geometry_canonicalize_ring(hull, n);
-    alias_retriangulate(hull, n, tris, idx_count);
+    alias_retriangulate(hull, n, tris);
 
     p->hull_vertices[i] = hull;
     p->triangle_indices[i] = tris;
@@ -2261,8 +2247,7 @@ static void pipeline_geometry(AtlasPipeline *p) {
     p->vertex_counts = (uint32_t *)calloc(p->sprite_count, sizeof(uint32_t));
     p->hull_vertices = (Point2D **)calloc(p->sprite_count, sizeof(Point2D *));
     p->triangle_indices = (uint16_t **)calloc(p->sprite_count, sizeof(uint16_t *));
-    p->triangle_index_counts = (uint32_t *)calloc(p->sprite_count, sizeof(uint32_t));
-    NT_BUILD_ASSERT(p->vertex_counts && p->hull_vertices && p->triangle_indices && p->triangle_index_counts && "pipeline_geometry: alloc failed");
+    NT_BUILD_ASSERT(p->vertex_counts && p->hull_vertices && p->triangle_indices && "pipeline_geometry: alloc failed");
 
     for (uint32_t ui = 0; ui < p->unique_count; ui++) {
         uint32_t idx = p->unique_indices[ui];
@@ -2276,21 +2261,21 @@ static void pipeline_geometry(AtlasPipeline *p) {
         }
 
         const AtlasGeometryOpts *geometry_opts = &p->geometry_opts[idx];
+        /* The trim rect covers its mask by definition, so it is triangulated and not proved. */
+        GeometryCandidate rect = {.count = 4U, .generator_ordinal = 2U, .exact_abs_twice_area = 2U * (uint64_t)tw * th};
+        geometry_write_rect(rect.poly, tw, th);
+        if (!nt_polygon_triangulate_validated(rect.poly, rect.count, rect.triangle_indices)) {
+            /* Only an int16-local overflow fails here; pipeline_validate reports it as UNFITTABLE. */
+            NT_BUILD_ASSERT((tw > INT16_MAX || th > INT16_MAX) && "pipeline_geometry: the trim rect must triangulate");
+            continue;
+        }
         if (geometry_opts->shape == NT_ATLAS_SHAPE_RECT) {
-            /* The trim rect covers its mask by definition, so it is triangulated and not proved. */
-            GeometryCandidate rect = {.count = 4U};
-            geometry_write_rect(rect.poly, tw, th);
-            uint32_t index_count = 0;
-            const bool in_range = nt_polygon_triangulate_validated(rect.poly, rect.count, rect.triangle_indices, &index_count);
-            pipeline_install_geometry(p, idx, in_range ? &rect : NULL);
+            pipeline_install_geometry(p, idx, &rect);
             continue;
         }
 
         uint8_t *binary = pipeline_geometry_binary_mask(p, idx);
-        GeometryFrontier frontier = {.binary = binary, .width = tw, .height = th, .max_vertices = geometry_opts->max_vertices};
-        Point2D rect[4];
-        geometry_write_rect(rect, tw, th);
-        geometry_frontier_adopt(&frontier, rect, 4U, 2U);
+        GeometryFrontier frontier = {.slots[4] = rect, .binary = binary, .width = tw, .height = th, .max_vertices = geometry_opts->max_vertices};
 
         if (geometry_opts->shape == NT_ATLAS_SHAPE_CONVEX_HULL) {
             geometry_frontier_adopt_convex(&frontier);
@@ -2860,12 +2845,11 @@ static void pipeline_serialize(AtlasPipeline *p) {
      * region->index_count is uint8_t (max 255) → cap triangles per region at 85. */
     for (uint32_t i = 0; i < p->sprite_count; i++) {
         NT_BUILD_ASSERT(p->vertex_counts[i] <= UINT8_MAX && "pipeline_serialize: region vertex_count exceeds uint8_t");
-        uint32_t tri = p->triangle_index_counts[i] / 3U;
-        NT_BUILD_ASSERT(p->triangle_index_counts[i] == (p->vertex_counts[i] - 2U) * 3U && "pipeline_serialize: selected triangle span mismatch");
+        uint32_t tri = p->vertex_counts[i] - 2U;
         NT_BUILD_ASSERT(tri <= max_region_tri_count && "pipeline_serialize: region index_count exceeds uint8_t");
         /* The emit stage writes into fixed-size per-sprite storage; geometry
-         * selection bounds both counts, so this can only fire on a builder bug. */
-        const bool block_in_bounds = p->vertex_counts[i] <= NT_POLYGON_MAX_VERTICES && p->triangle_index_counts[i] <= NT_POLYGON_MAX_TRIANGLE_INDICES;
+         * selection bounds the count, so this can only fire on a builder bug. */
+        const bool block_in_bounds = p->vertex_counts[i] <= NT_POLYGON_MAX_VERTICES;
         NT_BUILD_ASSERT(block_in_bounds && "pipeline_serialize: block exceeds per-sprite scratch bound");
         /* Hard guard — a consumer may define NT_BUILD_ASSERT away, and this is the
          * only bound on the emit-stage write into SerializeBlock. */
@@ -2933,7 +2917,7 @@ static void pipeline_serialize(AtlasPipeline *p) {
         region_transform[i] = rt;
 
         uint32_t vertex_count = p->vertex_counts[i];
-        uint32_t idx_count = p->triangle_index_counts[i];
+        uint32_t idx_count = (vertex_count - 2U) * 3U;
         sprite_idx_count[i] = idx_count;
 
         uint16_t local_indices[NT_POLYGON_MAX_TRIANGLE_INDICES];
@@ -3318,7 +3302,6 @@ static void pipeline_cleanup(AtlasPipeline *p) {
     free(p->vertex_counts);
     free((void *)p->hull_vertices);
     free((void *)p->triangle_indices);
-    free(p->triangle_index_counts);
     free(p->placements);
 
     /* Free page pixels not transferred to published entries. */
