@@ -1,5 +1,5 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: cad3370
+# Commit: 8949f9d
 
 ## WASM Section Sizes
 
