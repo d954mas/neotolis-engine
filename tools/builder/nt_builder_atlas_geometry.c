@@ -202,92 +202,125 @@ static bool point_in_or_on_polygon_scaled(const Point2D *poly, uint32_t count, i
     return winding != 0;
 }
 
-static bool segment_crosses_open_cell(Point2D a, Point2D b, uint32_t x, uint32_t y) {
-    int64_t ax = (int64_t)a.x * 2;
-    int64_t ay = (int64_t)a.y * 2;
-    int64_t bx = (int64_t)b.x * 2;
-    int64_t by = (int64_t)b.y * 2;
-    int64_t left = (int64_t)x * 2;
-    int64_t top = (int64_t)y * 2;
-    int64_t right = left + 2;
-    int64_t bottom = top + 2;
-    int64_t min_x = ax < bx ? ax : bx;
-    int64_t max_x = ax > bx ? ax : bx;
-    int64_t min_y = ay < by ? ay : by;
-    int64_t max_y = ay > by ? ay : by;
-    if (max_x <= left || min_x >= right || max_y <= top || min_y >= bottom) {
-        return false;
-    }
+static int64_t floor_div(int64_t n, int64_t d) { return (n / d) - ((n % d != 0 && n < 0) ? 1 : 0); }
 
-    typedef struct {
-        int64_t numerator;
-        int64_t denominator;
-    } SegmentFraction;
-    SegmentFraction lower = {0, 1};
-    SegmentFraction upper = {1, 1};
-    const int64_t starts[2] = {ax, ay};
-    const int64_t deltas[2] = {bx - ax, by - ay};
-    const int64_t lows[2] = {left, top};
-    const int64_t highs[2] = {right, bottom};
-    for (uint32_t axis = 0; axis < 2; axis++) {
-        if (deltas[axis] == 0) {
-            if (starts[axis] <= lows[axis] || starts[axis] >= highs[axis]) {
-                return false;
-            }
-            continue;
-        }
-        SegmentFraction axis_lower = {0};
-        SegmentFraction axis_upper = {0};
-        if (deltas[axis] > 0) {
-            axis_lower = (SegmentFraction){lows[axis] - starts[axis], deltas[axis]};
-            axis_upper = (SegmentFraction){highs[axis] - starts[axis], deltas[axis]};
-        } else {
-            axis_lower = (SegmentFraction){starts[axis] - highs[axis], -deltas[axis]};
-            axis_upper = (SegmentFraction){starts[axis] - lows[axis], -deltas[axis]};
-        }
-        if ((lower.numerator * axis_lower.denominator) < (axis_lower.numerator * lower.denominator)) {
-            lower = axis_lower;
-        }
-        if ((axis_upper.numerator * upper.denominator) < (upper.numerator * axis_upper.denominator)) {
-            upper = axis_upper;
-        }
+static uint32_t clamp_column(int64_t x, uint32_t columns) {
+    if (x < 0) {
+        return 0;
     }
-    return (lower.numerator * upper.denominator) < (upper.numerator * lower.denominator);
+    return x > (int64_t)columns ? columns : (uint32_t)x;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity) -- exact coverage stays single-pass.
+/* Sets row[from, to), leaving out the part past either end of the row. */
+static void mark_columns(uint8_t *row, uint32_t columns, int64_t from, int64_t to) {
+    const uint32_t first = clamp_column(from, columns);
+    const uint32_t last = clamp_column(to, columns);
+    if (last > first) {
+        memset(row + first, 1, last - first);
+    }
+}
+
+typedef struct {
+    Point2D low; /* the end with the smaller y */
+    int64_t width;
+    int64_t height;
+    int32_t turn; /* winding of a point left of the edge */
+} RowEdge;
+
+static RowEdge polygon_row_edge(const Point2D *poly, uint32_t count, uint32_t i) {
+    const Point2D a = poly[i];
+    const Point2D b = poly[(i + 1U) % count];
+    if (a.y <= b.y) {
+        return (RowEdge){a, (int64_t)b.x - a.x, (int64_t)b.y - a.y, 1};
+    }
+    return (RowEdge){b, (int64_t)a.x - b.x, (int64_t)a.y - b.y, -1};
+}
+
+/* inside[x] = the lattice point (x, y) lies in or on the polygon. */
+static void polygon_row_corners(const Point2D *poly, uint32_t count, int64_t y, uint32_t points, int32_t *turns, uint8_t *inside) {
+    memset(turns, 0, ((size_t)points + 1U) * sizeof(*turns));
+    memset(inside, 0, points);
+    for (uint32_t i = 0; i < count; i++) {
+        const RowEdge edge = polygon_row_edge(poly, count, i);
+        const int64_t down = y - edge.low.y;
+        if (down < 0 || down > edge.height) {
+            continue;
+        }
+        if (edge.height == 0) {
+            const int64_t end = edge.low.x + edge.width;
+            mark_columns(inside, points, edge.width < 0 ? end : edge.low.x, (edge.width < 0 ? edge.low.x : end) + 1);
+            continue;
+        }
+        /* Points left of `right` are strictly left of the edge; a point in [right, on_end) is on it. */
+        const int64_t right = edge.low.x - floor_div(-(edge.width * down), edge.height);
+        const int64_t on_end = edge.low.x + floor_div(edge.width * down, edge.height) + 1;
+        mark_columns(inside, points, right, on_end);
+        if (down < edge.height) {
+            turns[0] += edge.turn;
+            turns[clamp_column(right, points)] -= edge.turn;
+        }
+    }
+    int32_t winding = 0;
+    for (uint32_t x = 0; x < points; x++) {
+        winding += turns[x];
+        inside[x] |= (uint8_t)(winding != 0);
+    }
+}
+
+/* crossed[x] = an edge passes through the open cell (x, y). Vertices are integer, so an edge that
+ * enters the open row spans all of it. */
+static void polygon_row_crossings(const Point2D *poly, uint32_t count, int64_t y, uint32_t cells, uint8_t *crossed) {
+    memset(crossed, 0, cells);
+    for (uint32_t i = 0; i < count; i++) {
+        const RowEdge edge = polygon_row_edge(poly, count, i);
+        const int64_t down = y - edge.low.y;
+        if (down < 0 || down >= edge.height) {
+            continue;
+        }
+        const int64_t top = edge.width * down;
+        const int64_t bottom = top + edge.width;
+        const int64_t left = edge.width < 0 ? bottom : top;
+        const int64_t right = edge.width < 0 ? top : bottom;
+        mark_columns(crossed, cells, edge.low.x + floor_div(left, edge.height), edge.low.x - floor_div(-right, edge.height));
+    }
+}
+
 bool nt_polygon_covers_retained_cells(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t *out_retained_cells, uint32_t *out_lost_cells) {
-    uint32_t retained_cells = 0;
-    uint32_t lost_cells = 0;
+    if (out_retained_cells) {
+        *out_retained_cells = 0;
+    }
+    if (out_lost_cells) {
+        *out_lost_cells = 0;
+    }
     if (!poly || poly_count < 3 || !binary || tw > INT16_MAX || th > INT16_MAX || !polygon_coordinates_widening_safe(poly, poly_count)) {
-        if (out_retained_cells) {
-            *out_retained_cells = 0;
-        }
-        if (out_lost_cells) {
-            *out_lost_cells = 0;
-        }
         return false;
     }
 
-    for (uint32_t y = 0; y < th; y++) {
+    const uint32_t points = tw + 1U;
+    int32_t *turns = (int32_t *)malloc((((size_t)points + 1U) * sizeof(*turns)) + ((size_t)points * 3U));
+    NT_BUILD_ASSERT(turns && "nt_polygon_covers_retained_cells: alloc failed");
+    uint8_t *above = (uint8_t *)(turns + points + 1U);
+    uint8_t *below = above + points;
+    uint8_t *crossed = below + points;
+    const bool counts_wanted = out_retained_cells || out_lost_cells;
+    uint32_t retained_cells = 0;
+    uint32_t lost_cells = 0;
+    polygon_row_corners(poly, poly_count, 0, points, turns, below);
+    for (uint32_t y = 0; y < th && (counts_wanted || lost_cells == 0); y++) {
+        uint8_t *previous = above;
+        above = below;
+        below = previous;
+        polygon_row_corners(poly, poly_count, (int64_t)y + 1, points, turns, below);
+        polygon_row_crossings(poly, poly_count, y, tw, crossed);
+        const uint8_t *row = binary + ((size_t)y * tw);
         for (uint32_t x = 0; x < tw; x++) {
-            if (binary[((size_t)y * tw) + x] == 0) {
-                continue;
-            }
-            retained_cells++;
-            bool covered = point_in_or_on_polygon_scaled(poly, poly_count, x, y, 1) && point_in_or_on_polygon_scaled(poly, poly_count, (int64_t)x + 1, y, 1) &&
-                           point_in_or_on_polygon_scaled(poly, poly_count, (int64_t)x + 1, (int64_t)y + 1, 1) && point_in_or_on_polygon_scaled(poly, poly_count, x, (int64_t)y + 1, 1);
-            for (uint32_t edge = 0; covered && edge < poly_count; edge++) {
-                covered = !segment_crosses_open_cell(poly[edge], poly[(edge + 1U) % poly_count], x, y);
-            }
-            if (!covered) {
-                lost_cells++;
-                if (!out_retained_cells && !out_lost_cells) {
-                    return false;
-                }
-            }
+            const uint32_t retained = row[x] != 0;
+            const uint32_t corners = above[x] & above[x + 1U] & below[x] & below[x + 1U];
+            retained_cells += retained;
+            lost_cells += retained & ((corners ^ 1U) | crossed[x]);
         }
     }
+    free(turns);
 
     if (out_retained_cells) {
         *out_retained_cells = retained_cells;

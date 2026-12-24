@@ -7632,6 +7632,110 @@ void test_polygon_validated_triangulation_rejects_corrupt_lists(void) {
     TEST_ASSERT_FALSE(nt_polygon_triangles_validate(concave, 6, indices, index_count, NULL));
 }
 
+/* The definition, cell by cell: the four corners lie in or on the polygon and no edge enters the open
+ * cell. An edge with integer ends that enters it spans the whole row, so its columns at the row's top
+ * and bottom bound where it passes. */
+static bool reference_point_in_or_on(const Point2D *poly, uint32_t count, int64_t px, int64_t py) {
+    int winding = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        const Point2D a = poly[i];
+        const Point2D b = poly[(i + 1U) % count];
+        const int64_t cross = (((int64_t)b.x - a.x) * (py - a.y)) - (((int64_t)b.y - a.y) * (px - a.x));
+        const bool in_box = px >= (a.x < b.x ? a.x : b.x) && px <= (a.x > b.x ? a.x : b.x) && py >= (a.y < b.y ? a.y : b.y) && py <= (a.y > b.y ? a.y : b.y);
+        if (cross == 0 && in_box) {
+            return true;
+        }
+        if (a.y <= py && b.y > py && cross > 0) {
+            winding++;
+        } else if (a.y > py && b.y <= py && cross < 0) {
+            winding--;
+        }
+    }
+    return winding != 0;
+}
+
+static bool reference_edge_enters_cell(Point2D a, Point2D b, int64_t x, int64_t y) {
+    const Point2D low = a.y <= b.y ? a : b;
+    const Point2D high = a.y <= b.y ? b : a;
+    if (low.y > y || high.y < y + 1) {
+        return false;
+    }
+    /* Columns times the edge height, to stay in integers. */
+    const int64_t height = (int64_t)high.y - low.y;
+    const int64_t top = (low.x * height) + (((int64_t)high.x - low.x) * (y - low.y));
+    const int64_t bottom = top + ((int64_t)high.x - low.x);
+    const int64_t left = top < bottom ? top : bottom;
+    const int64_t right = top < bottom ? bottom : top;
+    return left < (x + 1) * height && right > x * height;
+}
+
+static bool reference_cell_covered(const Point2D *poly, uint32_t count, int64_t x, int64_t y) {
+    bool covered = reference_point_in_or_on(poly, count, x, y) && reference_point_in_or_on(poly, count, x + 1, y) && reference_point_in_or_on(poly, count, x + 1, y + 1) &&
+                   reference_point_in_or_on(poly, count, x, y + 1);
+    for (uint32_t i = 0; covered && i < count; i++) {
+        covered = !reference_edge_enters_cell(poly[i], poly[(i + 1U) % count], x, y);
+    }
+    return covered;
+}
+
+static uint32_t coverage_random(uint32_t *state, uint32_t bound) {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    return *state % bound;
+}
+
+/* Any ring counts, not only valid outlines: self-intersecting, clockwise, repeated vertices, and
+ * vertices outside the mask. */
+void test_polygon_full_cell_coverage_matches_the_definition_on_generated_rings(void) {
+    enum { CASES = 20000, MAX_SIDE = 14, MAX_COUNT = 10, MARGIN = 3 };
+    uint32_t state = 12345;
+    uint32_t covering = 0;
+    uint32_t partial = 0;
+    for (uint32_t n = 0; n < CASES; n++) {
+        const uint32_t w = 1U + coverage_random(&state, MAX_SIDE);
+        const uint32_t h = 1U + coverage_random(&state, MAX_SIDE);
+        const uint32_t count = 3U + coverage_random(&state, MAX_COUNT - 2U);
+        const uint32_t margin = coverage_random(&state, 2) * MARGIN;
+        Point2D poly[MAX_COUNT];
+        for (uint32_t i = 0; i < count; i++) {
+            poly[i].x = (int32_t)coverage_random(&state, w + 1U + (2U * margin)) - (int32_t)margin;
+            poly[i].y = (int32_t)coverage_random(&state, h + 1U + (2U * margin)) - (int32_t)margin;
+        }
+        /* Random rings rarely cover a mask, so every second one starts with its outline. */
+        if (n % 2U == 0 && count >= 4) {
+            poly[0] = (Point2D){0, 0};
+            poly[1] = (Point2D){(int32_t)w, 0};
+            poly[2] = (Point2D){(int32_t)w, (int32_t)h};
+            poly[3] = (Point2D){0, (int32_t)h};
+        }
+        const uint32_t density = 1U + coverage_random(&state, 4);
+        uint8_t binary[MAX_SIDE * MAX_SIDE];
+        uint32_t retained = 0;
+        uint32_t lost = 0;
+        for (uint32_t y = 0; y < h; y++) {
+            for (uint32_t x = 0; x < w; x++) {
+                const bool opaque = coverage_random(&state, 4) < density;
+                binary[(y * w) + x] = opaque ? 255 : 0;
+                retained += opaque ? 1U : 0U;
+                lost += opaque && !reference_cell_covered(poly, count, x, y) ? 1U : 0U;
+            }
+        }
+        const bool expected = retained > 0 && lost == 0;
+        uint32_t retained_count = 0;
+        uint32_t lost_count = 0;
+        TEST_ASSERT_EQUAL(expected, nt_polygon_covers_retained_cells(poly, count, binary, w, h, &retained_count, &lost_count));
+        TEST_ASSERT_EQUAL_UINT32(retained, retained_count);
+        TEST_ASSERT_EQUAL_UINT32(lost, lost_count);
+        TEST_ASSERT_EQUAL(expected, nt_polygon_covers_retained_cells(poly, count, binary, w, h, NULL, NULL));
+        covering += expected ? 1U : 0U;
+        partial += lost > 0 && lost < retained ? 1U : 0U;
+    }
+    /* Both answers must occur often, or the comparison proves nothing. */
+    TEST_ASSERT_GREATER_THAN_UINT32(CASES / 100, covering);
+    TEST_ASSERT_GREATER_THAN_UINT32(CASES / 100, partial);
+}
+
 void test_polygon_feasibility_rejects_bounds_topology_winding_and_budget(void) {
     const uint8_t retained[4] = {1, 1, 1, 1};
     const Point2D valid[4] = {{0, 0}, {2, 0}, {2, 2}, {0, 2}};
@@ -11696,6 +11800,7 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_polygon_full_cell_coverage_rejects_center_only_triangle);
     RUN_TEST(test_polygon_full_cell_coverage_rejects_open_cell_boundary_crossing);
     RUN_TEST(test_polygon_validated_triangulation_rejects_corrupt_lists);
+    RUN_TEST(test_polygon_full_cell_coverage_matches_the_definition_on_generated_rings);
     RUN_TEST(test_polygon_feasibility_rejects_bounds_topology_winding_and_budget);
     RUN_TEST(test_polygon_boundary_distance_rejects_oversized_container);
     RUN_TEST(test_perp_removal_keeps_real_corner_and_stable_ties);
