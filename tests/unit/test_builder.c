@@ -7518,8 +7518,21 @@ void test_rdp_simplify_restores_input_when_epsilon_would_collapse_polygon(void) 
     const Point2D hull[4] = {{0, 0}, {4, 0}, {4, 4}, {0, 4}};
     Point2D out[4] = {{INT32_MIN, INT32_MIN}, {INT32_MIN, INT32_MIN}, {INT32_MIN, INT32_MIN}, {INT32_MIN, INT32_MIN}};
 
-    TEST_ASSERT_EQUAL_UINT32(4, rdp_simplify(hull, 4, 100.0, out));
+    double tolerances_sq[4];
+    rdp_tolerances_sq(hull, 4, tolerances_sq);
+    TEST_ASSERT_EQUAL_UINT32(4, rdp_simplify(hull, tolerances_sq, 4, 100.0, out));
     TEST_ASSERT_EQUAL_MEMORY(hull, out, sizeof(hull));
+}
+
+/* A vertex that deviates more than the split above it still goes with that split. */
+void test_rdp_tolerance_is_capped_by_the_split_above(void) {
+    const Point2D ring[5] = {{5, -5}, {10, 0}, {5, 3}, {4, -2}, {0, 0}};
+    Point2D out[5];
+    double tolerances_sq[5];
+
+    rdp_tolerances_sq(ring, 5, tolerances_sq);
+    TEST_ASSERT_EQUAL_UINT32(5, rdp_simplify(ring, tolerances_sq, 5, 2.5, out));
+    TEST_ASSERT_EQUAL_UINT32(3, rdp_simplify(ring, tolerances_sq, 5, 3.2, out));
 }
 
 void test_hull_simplify_covering_keeps_earliest_equal_error_pair(void) {
@@ -7529,23 +7542,19 @@ void test_hull_simplify_covering_keeps_earliest_equal_error_pair(void) {
     const Point2D expected[7] = {
         {5, -2}, {10, 3}, {10, 7}, {7, 10}, {3, 10}, {0, 7}, {0, 3},
     };
-    Point2D first[8];
-    Point2D second[8];
+    Point2D outlines[8][NT_POLYGON_MAX_VERTICES];
 
-    TEST_ASSERT_EQUAL_UINT32(7, hull_simplify_covering(hull, 8, 7, first));
-    TEST_ASSERT_EQUAL_UINT32(7, hull_simplify_covering(hull, 8, 7, second));
-    TEST_ASSERT_EQUAL_MEMORY(expected, first, sizeof(expected));
-    TEST_ASSERT_EQUAL_MEMORY(first, second, sizeof(expected));
+    TEST_ASSERT_EQUAL_UINT32(4, hull_simplify_covering(hull, 8, 7, outlines));
+    TEST_ASSERT_EQUAL_MEMORY(expected, outlines[7], sizeof(expected));
+    TEST_ASSERT_EQUAL_UINT64(196, polygon_abs_twice_area(outlines[4], 4));
 }
 
-void test_hull_simplify_covering_rejects_parallel_square_and_degenerate_edges(void) {
+void test_hull_simplify_covering_rejects_parallel_square(void) {
     const Point2D square[4] = {{0, 0}, {4, 0}, {4, 4}, {0, 4}};
-    const Point2D repeated[4] = {{0, 0}, {4, 0}, {4, 0}, {0, 4}};
-    Point2D out[4];
+    Point2D outlines[4][NT_POLYGON_MAX_VERTICES];
 
     /* Parallel opposite edges: no finite 3-vertex enclosing reduction exists. */
-    TEST_ASSERT_EQUAL_UINT32(0, hull_simplify_covering(square, 4, 3, out));
-    TEST_ASSERT_EQUAL_UINT32(0, hull_simplify_covering(repeated, 4, 3, out));
+    TEST_ASSERT_EQUAL_UINT32(4, hull_simplify_covering(square, 4, 3, outlines));
 }
 
 void test_polygon_validate_rejects_invalid_rings_with_stable_reasons(void) {
@@ -7566,33 +7575,13 @@ void test_polygon_validate_rejects_invalid_rings_with_stable_reasons(void) {
     TEST_ASSERT_EQUAL(NT_POLYGON_INVALID_ZERO_AREA, polygon_validate(zero_area, 3));
 }
 
-void test_polygon_coverage_metrics_counts_exact_pixel_centers(void) {
-    const Point2D poly[] = {{0, 0}, {3, 0}, {3, 3}, {0, 3}};
-    uint8_t binary[4 * 4] = {0};
-    binary[(1 * 4) + 1] = 1;
-    binary[(3 * 4) + 3] = 1;
-
-    nt_polygon_coverage_metrics_t first = polygon_coverage_metrics(poly, 4, binary, 4, 4);
-    nt_polygon_coverage_metrics_t second = polygon_coverage_metrics(poly, 4, binary, 4, 4);
-    TEST_ASSERT_EQUAL_UINT32(1, first.lost_retained_pixels);
-    TEST_ASSERT_EQUAL_UINT32(8, first.extra_covered_pixels);
-    TEST_ASSERT_EQUAL_MEMORY(&first, &second, sizeof(first));
-    TEST_ASSERT_TRUE(polygon_max_outside_pixel_distance(poly, 4, binary, 4, 4) > 0.0);
-}
-
 void test_polygon_full_cell_coverage_rejects_center_only_triangle(void) {
     const Point2D half_cell[3] = {{0, 0}, {1, 0}, {0, 1}};
     const Point2D whole_cell[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     const uint8_t retained[1] = {1};
-    uint32_t retained_count = 0;
-    uint32_t lost_count = 0;
 
-    TEST_ASSERT_TRUE(point_in_polygon_f(half_cell, 3, 0.5, 0.5) || polygon_coverage_metrics(half_cell, 3, retained, 1, 1).lost_retained_pixels == 0);
-    TEST_ASSERT_FALSE(nt_polygon_covers_retained_cells(half_cell, 3, retained, 1, 1, &retained_count, &lost_count));
-    TEST_ASSERT_EQUAL_UINT32(1, retained_count);
-    TEST_ASSERT_EQUAL_UINT32(1, lost_count);
-    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(whole_cell, 4, retained, 1, 1, &retained_count, &lost_count));
-    TEST_ASSERT_EQUAL_UINT32(0, lost_count);
+    TEST_ASSERT_FALSE(nt_polygon_covers_retained_cells(half_cell, 3, retained, 1, 1));
+    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(whole_cell, 4, retained, 1, 1));
 }
 
 void test_polygon_full_cell_coverage_rejects_open_cell_boundary_crossing(void) {
@@ -7600,16 +7589,25 @@ void test_polygon_full_cell_coverage_rejects_open_cell_boundary_crossing(void) {
     const Point2D container[4] = {{0, 0}, {3, 0}, {3, 3}, {0, 3}};
     uint8_t retained[3 * 3] = {0};
     retained[1] = 1;
-    uint32_t retained_count = 0;
-    uint32_t lost_count = 0;
 
     TEST_ASSERT_EQUAL(NT_POLYGON_VALID, polygon_validate(crossing, 7));
-    TEST_ASSERT_FALSE(nt_polygon_covers_retained_cells(crossing, 7, retained, 3, 3, &retained_count, &lost_count));
-    TEST_ASSERT_EQUAL_UINT32(1, retained_count);
-    TEST_ASSERT_EQUAL_UINT32(1, lost_count);
-    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(container, 4, retained, 3, 3, &retained_count, &lost_count));
-    TEST_ASSERT_EQUAL_UINT32(1, retained_count);
-    TEST_ASSERT_EQUAL_UINT32(0, lost_count);
+    TEST_ASSERT_FALSE(nt_polygon_covers_retained_cells(crossing, 7, retained, 3, 3));
+    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(container, 4, retained, 3, 3));
+}
+
+/* All four corners of a cell in a one-cell slit lie on the polygon, and no edge enters the cell. */
+void test_polygon_full_cell_coverage_rejects_one_cell_slit(void) {
+    const Point2D slit_down[8] = {{0, 0}, {1, 0}, {1, 2}, {2, 2}, {2, 0}, {4, 0}, {4, 3}, {0, 3}};
+    const Point2D slit_across[8] = {{0, 0}, {4, 0}, {4, 3}, {0, 3}, {0, 2}, {3, 2}, {3, 1}, {0, 1}};
+    const uint8_t in_slit_down[4 * 3] = {0, 0, 0, 0, 0, 1};
+    const uint8_t in_slit_across[4 * 3] = {0, 0, 0, 0, 1};
+    const uint8_t around_slit_down[4 * 3] = {1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1};
+
+    TEST_ASSERT_EQUAL(NT_POLYGON_VALID, polygon_validate(slit_down, 8));
+    TEST_ASSERT_EQUAL(NT_POLYGON_VALID, polygon_validate(slit_across, 8));
+    TEST_ASSERT_FALSE(nt_polygon_covers_retained_cells(slit_down, 8, in_slit_down, 4, 3));
+    TEST_ASSERT_FALSE(nt_polygon_covers_retained_cells(slit_across, 8, in_slit_across, 4, 3));
+    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(slit_down, 8, around_slit_down, 4, 3));
 }
 
 void test_polygon_validated_triangulation_rejects_corrupt_lists(void) {
@@ -7632,6 +7630,87 @@ void test_polygon_validated_triangulation_rejects_corrupt_lists(void) {
     TEST_ASSERT_FALSE(nt_polygon_triangles_validate(concave, 6, indices, index_count, NULL));
 }
 
+/* The definition: a cell is covered when the outline clipped to it has the whole area of the cell. That
+ * area is the signed sum over the edges of the area under each one, so no point or crossing test. */
+static double clamp_between(double value, double low, double high) { return fmin(fmax(value, low), high); }
+
+/* Area under edge a-b inside the cell, signed by the direction of the edge along x. */
+static double cell_area_under_edge(Point2D a, Point2D b, double x, double y) {
+    const double from = a.x < b.x ? a.x : b.x;
+    const double to = a.x < b.x ? b.x : a.x;
+    const double left = from > x ? from : x;
+    const double right = to < x + 1.0 ? to : x + 1.0;
+    if (left >= right) {
+        return 0.0;
+    }
+    const double slope = (double)(b.y - a.y) / (double)(b.x - a.x);
+    /* Split where the edge leaves the cell through its top or bottom; each piece is a trapezoid. */
+    double stops[4] = {left, right, left, right};
+    if (b.y != a.y) {
+        stops[2] = clamp_between(a.x + ((y - a.y) / slope), left, right);
+        stops[3] = clamp_between(a.x + ((y + 1.0 - a.y) / slope), left, right);
+    }
+    const double middle_low = stops[2] < stops[3] ? stops[2] : stops[3];
+    const double middle_high = stops[2] < stops[3] ? stops[3] : stops[2];
+    const double xs[4] = {left, middle_low, middle_high, right};
+    double area = 0.0;
+    for (uint32_t i = 0; i < 3; i++) {
+        const double h0 = clamp_between(a.y + ((xs[i] - a.x) * slope), y, y + 1.0) - y;
+        const double h1 = clamp_between(a.y + ((xs[i + 1U] - a.x) * slope), y, y + 1.0) - y;
+        area += (xs[i + 1U] - xs[i]) * (h0 + h1) * 0.5;
+    }
+    return a.x < b.x ? area : -area;
+}
+
+static bool reference_cell_covered(const Point2D *poly, uint32_t count, uint32_t x, uint32_t y) {
+    double area = 0.0;
+    for (uint32_t i = 0; i < count; i++) {
+        area += cell_area_under_edge(poly[i], poly[(i + 1U) % count], x, y);
+    }
+    return fabs(area) > 1.0 - 1e-6;
+}
+
+static uint32_t coverage_random(uint32_t *state, uint32_t bound) {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    return *state % bound;
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void test_polygon_full_cell_coverage_matches_clipped_area_on_generated_outlines(void) {
+    enum { RINGS = 40000, MAX_SIDE = 9, MAX_COUNT = 9 };
+    uint32_t state = 12345;
+    uint32_t covered_cells = 0;
+    uint32_t lost_cells = 0;
+    for (uint32_t n = 0; n < RINGS; n++) {
+        const uint32_t w = 2U + coverage_random(&state, MAX_SIDE - 1U);
+        const uint32_t h = 2U + coverage_random(&state, MAX_SIDE - 1U);
+        const uint32_t count = 3U + coverage_random(&state, MAX_COUNT - 2U);
+        Point2D poly[MAX_COUNT];
+        for (uint32_t i = 0; i < count; i++) {
+            poly[i] = (Point2D){(int32_t)coverage_random(&state, w + 1U), (int32_t)coverage_random(&state, h + 1U)};
+        }
+        if (polygon_validate(poly, count) != NT_POLYGON_VALID) {
+            continue;
+        }
+        uint8_t covered[MAX_SIDE * MAX_SIDE] = {0};
+        for (uint32_t cell = 0; cell < w * h; cell++) {
+            uint8_t retained[MAX_SIDE * MAX_SIDE] = {0};
+            retained[cell] = 1;
+            const bool expected = reference_cell_covered(poly, count, cell % w, cell / w);
+            TEST_ASSERT_EQUAL(expected, nt_polygon_covers_retained_cells(poly, count, retained, w, h));
+            covered[cell] = expected ? 1 : 0;
+            covered_cells += expected ? 1U : 0U;
+            lost_cells += expected ? 0U : 1U;
+        }
+        TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(poly, count, covered, w, h));
+    }
+    /* Both answers must occur often, or the comparison proves nothing. */
+    TEST_ASSERT_GREATER_THAN_UINT32(1000, covered_cells);
+    TEST_ASSERT_GREATER_THAN_UINT32(1000, lost_cells);
+}
+
 void test_polygon_feasibility_rejects_bounds_topology_winding_and_budget(void) {
     const uint8_t retained[4] = {1, 1, 1, 1};
     const Point2D valid[4] = {{0, 0}, {2, 0}, {2, 2}, {0, 2}};
@@ -7641,32 +7720,13 @@ void test_polygon_feasibility_rejects_bounds_topology_winding_and_budget(void) {
 
     nt_polygon_feasibility_t proof = nt_polygon_feasibility(valid, 4, retained, 2, 2, 4);
     TEST_ASSERT_TRUE(proof.valid);
-    TEST_ASSERT_EQUAL_UINT64(8, proof.retained_area2);
     TEST_ASSERT_EQUAL_UINT64(8, proof.polygon_area2);
-    TEST_ASSERT_EQUAL_UINT64(0, proof.lost_area2);
     TEST_ASSERT_EQUAL_UINT32(6, proof.triangle_index_count);
 
     TEST_ASSERT_FALSE(nt_polygon_feasibility(valid, 4, retained, 2, 2, 3).valid);
     TEST_ASSERT_FALSE(nt_polygon_feasibility(out_of_bounds, 4, retained, 2, 2, 4).valid);
     TEST_ASSERT_FALSE(nt_polygon_feasibility(repeated, 4, retained, 2, 2, 4).valid);
     TEST_ASSERT_FALSE(nt_polygon_feasibility(clockwise, 4, retained, 2, 2, 4).valid);
-}
-
-void test_polygon_boundary_distance_rejects_oversized_container(void) {
-    const Point2D reference[8] = {
-        {0, 0}, {8, 0}, {8, 8}, {5, 8}, {5, 3}, {3, 3}, {3, 8}, {0, 8},
-    };
-    const Point2D container[4] = {{0, 0}, {8, 0}, {8, 8}, {0, 8}};
-    uint8_t binary[8 * 8] = {0};
-    for (uint32_t y = 0; y < 8; y++) {
-        for (uint32_t x = 0; x < 8; x++) {
-            binary[(y * 8) + x] = point_in_polygon_f(reference, 8, (double)x + 0.5, (double)y + 0.5) ? 1 : 0;
-        }
-    }
-
-    TEST_ASSERT_TRUE(fabs(polygon_max_boundary_distance(reference, 8, reference, 8)) < 1e-12);
-    TEST_ASSERT_TRUE(fabs(polygon_max_boundary_distance(reference, 8, container, 4) - 3.0) < 1e-12);
-    TEST_ASSERT_TRUE(fabs(polygon_max_outside_pixel_distance(container, 4, binary, 8, 8)) < 1e-12);
 }
 
 void test_perp_removal_keeps_real_corner_and_stable_ties(void) {
@@ -7677,15 +7737,15 @@ void test_perp_removal_keeps_real_corner_and_stable_ties(void) {
     const Point2D equal_error[6] = {{0, 0}, {2, 0}, {4, 0}, {6, 0}, {6, 6}, {0, 6}};
     const Point2D expected_equal_error[5] = {{0, 0}, {4, 0}, {6, 0}, {6, 6}, {0, 6}};
     Point2D out[10];
-    double max_dev = 0.0;
+    uint32_t ranks[10];
 
-    TEST_ASSERT_EQUAL_UINT32(5, hull_simplify_perp(stair_and_corner, 10, 5, out, &max_dev));
+    hull_perp_ranks(stair_and_corner, 10, ranks);
+    TEST_ASSERT_EQUAL_UINT32(5, hull_simplify_perp(stair_and_corner, ranks, 10, 5, out));
     TEST_ASSERT_EQUAL_MEMORY(expected, out, sizeof(expected));
-    TEST_ASSERT_TRUE(max_dev < 2.2);
 
-    TEST_ASSERT_EQUAL_UINT32(5, hull_simplify_perp(equal_error, 6, 5, out, &max_dev));
+    hull_perp_ranks(equal_error, 6, ranks);
+    TEST_ASSERT_EQUAL_UINT32(5, hull_simplify_perp(equal_error, ranks, 6, 5, out));
     TEST_ASSERT_EQUAL_MEMORY(expected_equal_error, out, sizeof(expected_equal_error));
-    TEST_ASSERT_TRUE(fabs(max_dev) < 1e-12);
 }
 
 void test_geometry_frontier_adopts_tightest_per_count_and_owns_buffers(void) {
@@ -7698,9 +7758,7 @@ void test_geometry_frontier_adopts_tightest_per_count_and_owns_buffers(void) {
     const uint8_t retained[4] = {1, 0, 0, 0};
     NtAtlasFrontierTestResult result = {0};
 
-    nt_polygon_feasibility_t triangle_feasibility = nt_polygon_feasibility(covering_triangle, 3, retained, 2, 2, 4);
-    TEST_ASSERT_TRUE(triangle_feasibility.coverage_valid);
-    TEST_ASSERT_TRUE(triangle_feasibility.triangulation_valid);
+    TEST_ASSERT_TRUE(nt_polygon_feasibility(covering_triangle, 3, retained, 2, 2, 4).valid);
     TEST_ASSERT_TRUE(nt_atlas_test_frontier_evaluate(polygons, counts, 4, retained, 2, 2, 4, 0.0F, &result));
     TEST_ASSERT_EQUAL_UINT32((1U << 3U) | (1U << 4U), result.slot_mask);
     TEST_ASSERT_EQUAL_UINT64(4, result.slot_area2[3]);
@@ -7821,12 +7879,6 @@ void test_geometry_frontier_selector_rejects_zero_area_and_avoids_overflow(void)
     TEST_ASSERT_EQUAL_UINT32(3, nt_atlas_test_frontier_select_areas(areas, slots, 100, 4, 10.0F));
 }
 
-void test_geometry_frontier_selection_proof_mismatch_asserts(void) {
-    (void)MKDIR(TMP_DIR);
-    NtBuilderContext *ctx = nt_builder_start_pack(TMP_DIR "/frontier-proof-mismatch.ntpack");
-    EXPECT_BUILD_ASSERT_MATCH(ctx, nt_atlas_test_frontier_selection_proof_mismatch(), "selected geometry proof mismatch");
-}
-
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_geometry_frontier_donut_metrics_cancel_hole_from_added_area(void) {
     const Point2D outer[4] = {{0, 0}, {3, 0}, {3, 3}, {0, 3}};
@@ -7850,37 +7902,6 @@ void test_geometry_frontier_donut_metrics_cancel_hole_from_added_area(void) {
         TEST_ASSERT_TRUE(nt_atlas_test_frontier_evaluate(polygons, counts, 1, donut, 3, 3, 4, 0.0F, &repeated));
         TEST_ASSERT_EQUAL_MEMORY(&first, &repeated, sizeof(first));
     }
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_selected_geometry_validator_rejects_corrupt_claims(void) {
-    const uint8_t retained[2] = {1, 1};
-    const Point2D quad[4] = {{0, 0}, {2, 0}, {2, 1}, {0, 1}};
-    const uint16_t triangles[6] = {0, 1, 2, 0, 2, 3};
-    nt_selected_geometry_proof_t proof = nt_selected_geometry_validate(retained, 2, 1, 4, quad, 4, 4, triangles, 6, quad, 4, 4, triangles, 6, 0.0F, 4);
-    TEST_ASSERT_TRUE(proof.valid);
-    TEST_ASSERT_EQUAL_UINT64(4, proof.opaque_area2);
-    TEST_ASSERT_EQUAL_UINT64(4, proof.base_area2);
-    TEST_ASSERT_EQUAL_UINT64(4, proof.selected_area2);
-
-    TEST_ASSERT_FALSE(nt_selected_geometry_validate(retained, 2, 1, 2, quad, 4, 4, triangles, 6, quad, 4, 4, triangles, 6, 0.0F, 4).valid);
-    TEST_ASSERT_FALSE(nt_selected_geometry_validate(retained, 2, 1, 4, quad, 4, 6, triangles, 6, quad, 4, 4, triangles, 6, 0.0F, 4).valid);
-    TEST_ASSERT_FALSE(nt_selected_geometry_validate(retained, 2, 1, 4, quad, 4, 4, triangles, 6, quad, 4, 6, triangles, 6, 0.0F, 4).valid);
-
-    uint16_t corrupt[6] = {0, 1, 4, 0, 2, 3};
-    TEST_ASSERT_FALSE(nt_selected_geometry_validate(retained, 2, 1, 4, quad, 4, 4, triangles, 6, quad, 4, 4, corrupt, 6, 0.0F, 4).valid);
-    const uint16_t reversed[6] = {0, 2, 1, 0, 3, 2};
-    TEST_ASSERT_FALSE(nt_selected_geometry_validate(retained, 2, 1, 4, quad, 4, 4, triangles, 6, quad, 4, 4, reversed, 6, 0.0F, 4).valid);
-    TEST_ASSERT_FALSE(nt_selected_geometry_validate(retained, 2, 1, 4, quad, 4, 4, triangles, 6, quad, 4, 4, triangles, 6, -1.0F, 4).valid);
-    TEST_ASSERT_FALSE(nt_selected_geometry_validate(retained, 2, 1, 4, quad, 4, 4, triangles, 6, quad, 4, 4, triangles, 6, 0.0F, 3).valid);
-
-    const uint8_t retained_with_gap[3] = {1, 1, 0};
-    const Point2D expanded[4] = {{0, 0}, {3, 0}, {3, 1}, {0, 1}};
-    nt_selected_geometry_proof_t boundary = nt_selected_geometry_validate(retained_with_gap, 3, 1, 4, quad, 4, 4, triangles, 6, expanded, 4, 6, triangles, 6, 50.0F, 4);
-    TEST_ASSERT_TRUE(boundary.valid);
-    TEST_ASSERT_FALSE(nt_selected_geometry_validate(retained_with_gap, 3, 1, 4, quad, 4, 4, triangles, 6, expanded, 4, 6, triangles, 6, 49.99F, 4).valid);
-    TEST_ASSERT_TRUE(nt_selected_geometry_proof_equal(&boundary, &boundary));
-    TEST_ASSERT_FALSE(nt_selected_geometry_proof_equal(&proof, &boundary));
 }
 
 void test_max_vertices_floor_is_four(void) {
@@ -9481,10 +9502,39 @@ void test_aa_triangle_added_area_percent_preserves_full_cell_coverage(void) {
 
         Point2D emitted[16];
         uint32_t emitted_count = decode_serialized_region_y_down(&regions[0], atlas_blob_vertices(pack), H, emitted);
-        TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(emitted, emitted_count, binary, W, H, NULL, NULL));
+        TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(emitted, emitted_count, binary, W, H));
         free(pack);
         (void)remove(paths[shape]);
     }
+}
+
+/* The tightest candidate for this mask cuts a one-cell slit through opaque pixels of row 4. */
+void test_concave_outline_never_cuts_a_slit_through_opaque_pixels(void) {
+    (void)MKDIR(TMP_DIR);
+    enum { W = 25, H = 10, BUDGET = 11 };
+    const char *const mask[H] = {
+        ".########################", ".########################", ".########################", "...############....######", ".....######........######",
+        "...................######", "#...............#########", "###..........############", "#####.....###############", "#########################",
+    };
+    uint8_t rgba[W * H * 4] = {0};
+    uint8_t binary[W * H] = {0};
+    for (uint32_t i = 0; i < W * H; i++) {
+        binary[i] = mask[i / W][i % W] == '#' ? 1 : 0;
+        rgba[(i * 4) + 3] = binary[i] ? 255 : 0;
+    }
+
+    const char *path = TMP_DIR "/concave_slit.ntpack";
+    build_concave_added_area_fixture(path, rgba, W, H, 5.0F, BUDGET, "slit");
+    const NtAtlasRegion *regions = NULL;
+    uint32_t region_count = 0;
+    uint8_t *pack = read_atlas_blob(path, &regions, &region_count);
+    TEST_ASSERT_NOT_NULL(pack);
+    TEST_ASSERT_EQUAL_UINT32(1, region_count);
+    Point2D emitted[16];
+    const uint32_t emitted_count = decode_serialized_region_y_down(&regions[0], atlas_blob_vertices(pack), H, emitted);
+    TEST_ASSERT_TRUE_MESSAGE(polygon_max_outside_pixel_distance(emitted, emitted_count, binary, W, H) <= 0.0, "an opaque pixel lies outside the packed outline");
+    free(pack);
+    (void)remove(path);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -9526,8 +9576,7 @@ void test_connected_mask_serializes_simple_exact_triangulation(void) {
     Point2D emitted[16];
     uint32_t emitted_count = decode_serialized_region_y_down(&regions[0], atlas_blob_vertices(pack), TRIM_H, emitted);
     TEST_ASSERT_EQUAL(NT_POLYGON_VALID, polygon_validate(emitted, emitted_count));
-    nt_polygon_coverage_metrics_t coverage = polygon_coverage_metrics(emitted, emitted_count, local_binary, TRIM_W, TRIM_H);
-    TEST_ASSERT_EQUAL_UINT32(0, coverage.lost_retained_pixels);
+    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(emitted, emitted_count, local_binary, TRIM_W, TRIM_H));
 
     const uint16_t *indices = atlas_blob_indices(pack);
     TEST_ASSERT_NOT_NULL(indices);
@@ -9641,7 +9690,7 @@ void test_concave_added_area_percent_respects_budget_and_coverage(void) {
 
     Point2D emitted[16];
     uint32_t emitted_count = decode_serialized_region_y_down(&regions[0], atlas_blob_vertices(pack), H, emitted);
-    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(emitted, emitted_count, binary, W, H, NULL, NULL));
+    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(emitted, emitted_count, binary, W, H));
 
     free(pack);
     (void)remove(path);
@@ -9687,7 +9736,7 @@ void test_convex_added_area_percent_does_not_increase_vertex_count(void) {
 
     Point2D emitted[16];
     uint32_t emitted_count = decode_serialized_region_y_down(&positive_regions[0], atlas_blob_vertices(positive_pack), H, emitted);
-    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(emitted, emitted_count, binary, W, H, NULL, NULL));
+    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(emitted, emitted_count, binary, W, H));
 
     free(positive_pack);
     free(zero_pack);
@@ -10071,9 +10120,9 @@ void test_mixed_sprite_geometry_overrides_are_isolated(void) {
 
     Point2D emitted[16];
     uint32_t emitted_count = decode_serialized_region_y_down(tolerance, vertices, H, emitted);
-    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(emitted, emitted_count, threshold_mask, W - 1, H, NULL, NULL));
+    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(emitted, emitted_count, threshold_mask, W - 1, H));
     emitted_count = decode_serialized_region_y_down(threshold, vertices, H, emitted);
-    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(emitted, emitted_count, override_mask, W, H, NULL, NULL));
+    TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(emitted, emitted_count, override_mask, W, H));
 
     free(pack);
     (void)remove(path);
@@ -11689,15 +11738,16 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_rdp_simplify_no_reduction);
     RUN_TEST(test_rdp_simplify_reduction);
     RUN_TEST(test_rdp_simplify_restores_input_when_epsilon_would_collapse_polygon);
+    RUN_TEST(test_rdp_tolerance_is_capped_by_the_split_above);
     RUN_TEST(test_hull_simplify_covering_keeps_earliest_equal_error_pair);
-    RUN_TEST(test_hull_simplify_covering_rejects_parallel_square_and_degenerate_edges);
+    RUN_TEST(test_hull_simplify_covering_rejects_parallel_square);
     RUN_TEST(test_polygon_validate_rejects_invalid_rings_with_stable_reasons);
-    RUN_TEST(test_polygon_coverage_metrics_counts_exact_pixel_centers);
     RUN_TEST(test_polygon_full_cell_coverage_rejects_center_only_triangle);
     RUN_TEST(test_polygon_full_cell_coverage_rejects_open_cell_boundary_crossing);
+    RUN_TEST(test_polygon_full_cell_coverage_rejects_one_cell_slit);
+    RUN_TEST(test_polygon_full_cell_coverage_matches_clipped_area_on_generated_outlines);
     RUN_TEST(test_polygon_validated_triangulation_rejects_corrupt_lists);
     RUN_TEST(test_polygon_feasibility_rejects_bounds_topology_winding_and_budget);
-    RUN_TEST(test_polygon_boundary_distance_rejects_oversized_container);
     RUN_TEST(test_perp_removal_keeps_real_corner_and_stable_ties);
     RUN_TEST(test_geometry_frontier_adopts_tightest_per_count_and_owns_buffers);
     RUN_TEST(test_geometry_frontier_equal_area_tie_is_canonical_and_order_independent);
@@ -11705,9 +11755,7 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_geometry_frontier_base_area_is_global_and_zero_selects_smallest_base_tie);
     RUN_TEST(test_geometry_frontier_percent_boundaries_are_exact);
     RUN_TEST(test_geometry_frontier_selector_rejects_zero_area_and_avoids_overflow);
-    RUN_TEST(test_geometry_frontier_selection_proof_mismatch_asserts);
     RUN_TEST(test_geometry_frontier_donut_metrics_cancel_hole_from_added_area);
-    RUN_TEST(test_selected_geometry_validator_rejects_corrupt_claims);
     RUN_TEST(test_max_vertices_floor_is_four);
     RUN_TEST(test_oversized_trim_reports_unfittable_before_hull_selection);
     RUN_TEST(test_vpack_point_in_nfp_block_any_ring);
@@ -11831,6 +11879,7 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_atlas_dedup_distinguishes_area_override_presence);
     RUN_TEST(test_aa_triangle_added_area_percent_preserves_full_cell_coverage);
     RUN_TEST(test_connected_mask_serializes_simple_exact_triangulation);
+    RUN_TEST(test_concave_outline_never_cuts_a_slit_through_opaque_pixels);
     RUN_TEST(test_disjoint_component_merge_has_small_work_bound);
     RUN_TEST(test_disjoint_component_closing_restores_outer_silhouette);
     RUN_TEST(test_disjoint_component_closing_preserves_trim_edges);

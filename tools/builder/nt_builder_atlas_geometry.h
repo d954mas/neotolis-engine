@@ -37,16 +37,12 @@ uint32_t convex_hull(const Point2D *pts, uint32_t n, Point2D *out);
 /* May cut inside the source hull; use hull_simplify_covering when enclosure is required. */
 uint32_t hull_simplify(const Point2D *hull, uint32_t n, uint32_t max_vertices, Point2D *out);
 
-/* Reduce a CCW convex polygon while keeping every prior point enclosed.
- * Returns 0 when no finite, non-degenerate enclosing reduction exists. */
-uint32_t hull_simplify_covering(const Point2D *hull, uint32_t n, uint32_t max_vertices, Point2D *out);
+/* Greedy perpendicular-distance removal, flattest vertex first, down to a triangle. A rank is the
+ * vertex count at which that vertex goes, 0 if it never does; one ranking serves every budget. */
+void hull_perp_ranks(const Point2D *hull, uint32_t n, uint32_t *out_ranks);
 
-/* Greedy perpendicular-distance simplification. Always produces exactly
- * min(n, max_vertices) vertices. out_max_dev returns the largest seen
- * perp distance during removals (coarse upper bound). */
-uint32_t hull_simplify_perp(const Point2D *hull, uint32_t n, uint32_t max_vertices, Point2D *out, double *out_max_dev);
-
-/* --- Triangulation --------------------------------------------------- */
+/* The min(n, max_vertices) vertices that greedy removal leaves; max_vertices >= 3. */
+uint32_t hull_simplify_perp(const Point2D *hull, const uint32_t *ranks, uint32_t n, uint32_t max_vertices, Point2D *out);
 
 /* --- Contour tracing and polygon simplification ---------------------- */
 
@@ -58,8 +54,12 @@ uint32_t trace_contour(const uint8_t *binary, uint32_t tw, uint32_t th, Point2D 
 /* Remove collinear vertices from a closed polygon. */
 uint32_t remove_collinear(const Point2D *in, uint32_t n, Point2D *out);
 
-/* Ramer-Douglas-Peucker simplification for a closed polygon. */
-uint32_t rdp_simplify(const Point2D *poly, uint32_t n, double epsilon, Point2D *out);
+/* Ramer-Douglas-Peucker for a closed polygon: the squared epsilon from which each vertex is dropped.
+ * One pass serves every epsilon. */
+void rdp_tolerances_sq(const Point2D *poly, uint32_t n, double *out_tolerances_sq);
+
+/* The vertices kept at epsilon, or the whole polygon when fewer than 3 are. */
+uint32_t rdp_simplify(const Point2D *poly, const double *tolerances_sq, uint32_t n, double epsilon, Point2D *out);
 
 /* --- Polygon predicates and measurements ----------------------------- */
 
@@ -73,69 +73,29 @@ typedef enum {
     NT_POLYGON_INVALID_COORD_RANGE,
 } nt_polygon_validity_t;
 
-typedef struct {
-    uint32_t lost_retained_pixels;
-    uint32_t extra_covered_pixels;
-} nt_polygon_coverage_metrics_t;
-
 enum {
     NT_POLYGON_MAX_VERTICES = 16,
     NT_POLYGON_MAX_TRIANGLE_INDICES = (NT_POLYGON_MAX_VERTICES - 2) * 3,
 };
 
 typedef struct {
-    bool bounds_valid;
-    bool topology_valid;
-    bool coverage_valid;
-    bool triangulation_valid;
     bool valid;
-    uint32_t retained_cell_count;
-    uint32_t lost_retained_cell_count;
     uint32_t triangle_index_count;
-    uint64_t retained_area2;
     uint64_t polygon_area2;
-    uint64_t lost_area2;
     uint16_t triangle_indices[NT_POLYGON_MAX_TRIANGLE_INDICES];
 } nt_polygon_feasibility_t;
 
-typedef struct {
-    bool inputs_valid;
-    bool opaque_area_valid;
-    bool base_bounds_valid;
-    bool base_topology_valid;
-    bool base_coverage_valid;
-    bool base_triangulation_valid;
-    bool base_area_valid;
-    bool selected_bounds_valid;
-    bool selected_topology_valid;
-    bool selected_coverage_valid;
-    bool selected_triangulation_valid;
-    bool selected_area_valid;
-    bool metric_order_valid;
-    bool allowance_valid;
-    bool ceiling_valid;
-    bool valid;
-    uint32_t retained_cell_count;
-    uint32_t base_vertex_count;
-    uint32_t selected_vertex_count;
-    uint32_t base_triangle_index_count;
-    uint32_t selected_triangle_index_count;
-    uint32_t max_vertices;
-    float max_added_area_percent;
-    uint64_t opaque_area2;
-    uint64_t base_area2;
-    uint64_t selected_area2;
-    uint64_t added_area2;
-} nt_selected_geometry_proof_t;
+/* Reduce a CCW convex polygon, one vertex at a time, while keeping every prior point enclosed. Writes
+ * the outline with k vertices to out[k] for each k from the returned count to min(n, max_vertices).
+ * The reduction stops early when no finite, non-degenerate enclosing step exists. */
+uint32_t hull_simplify_covering(const Point2D *hull, uint32_t n, uint32_t max_vertices, Point2D out[][NT_POLYGON_MAX_VERTICES]);
 
 /* Validate a closed CCW ring. Adjacent edges may share only their common endpoint. */
 nt_polygon_validity_t polygon_validate(const Point2D *poly, uint32_t count);
 
-/* Count retained centers outside and transparent centers inside the polygon. */
-nt_polygon_coverage_metrics_t polygon_coverage_metrics(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th);
-
-/* Prove that every retained unit cell is wholly inside or on the polygon. */
-bool nt_polygon_covers_retained_cells(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t *out_retained_cells, uint32_t *out_lost_cells);
+/* Prove that every retained unit cell is wholly inside or on the polygon. The polygon must lie inside
+ * the mask, which every candidate is clamped to. */
+bool nt_polygon_covers_retained_cells(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th);
 
 /* Validate an existing triangle list against the polygon's exact topology and area. */
 bool nt_polygon_triangles_validate(const Point2D *poly, uint32_t poly_count, const uint16_t *indices, uint32_t index_count, uint64_t *out_area2);
@@ -145,17 +105,6 @@ bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, 
 
 /* One fail-closed proof for bounds, topology, coverage, and triangulation. */
 nt_polygon_feasibility_t nt_polygon_feasibility(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t max_vertices);
-
-/* Validate the complete selected-geometry contract without owning any input. */
-nt_selected_geometry_proof_t nt_selected_geometry_validate(const uint8_t *binary, uint32_t width, uint32_t height, uint64_t claimed_opaque_area2, const Point2D *base_poly, uint32_t base_count,
-                                                           uint64_t claimed_base_area2, const uint16_t *base_indices, uint32_t base_index_count, const Point2D *selected_poly, uint32_t selected_count,
-                                                           uint64_t claimed_selected_area2, const uint16_t *selected_indices, uint32_t selected_index_count, float max_added_area_percent,
-                                                           uint32_t max_vertices);
-
-bool nt_selected_geometry_proof_equal(const nt_selected_geometry_proof_t *left, const nt_selected_geometry_proof_t *right);
-
-/* Ray-casting point-in-polygon test (even-odd rule). */
-bool point_in_polygon(const Point2D *poly, uint32_t n, Point2D p);
 
 /* Float-coord point-in-polygon — used to test pixel centers (px+0.5, py+0.5)
  * against an integer polygon. Avoids the off-by-one of integer corner tests
@@ -219,8 +168,8 @@ void binary_erode_4conn(const uint8_t *in, uint8_t *out, uint32_t tw, uint32_t t
 uint32_t binary_count_components(const uint8_t *M, uint32_t tw, uint32_t th, uint8_t *visited, int32_t *stack);
 
 /* Build a convex polygon enclosing all opaque pixels of the binary mask,
- * simplified down to at most max_vertices. Caller frees returned array. */
-Point2D *binary_build_convex_polygon(const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t max_vertices, uint32_t *out_count);
+ * or NULL when there is none. Caller frees returned array. */
+Point2D *binary_build_convex_polygon(const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t *out_count);
 
 #ifdef __cplusplus
 }

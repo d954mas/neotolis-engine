@@ -33,12 +33,6 @@ typedef struct {
     char source[NT_BENCH_STR_MAX];
     char baseline_pack_sha256[65];
     char selected_pack_sha256[65];
-    bool valid;
-    bool full_cell_coverage;
-    bool topology_valid;
-    bool triangulation_valid;
-    bool allowance_valid;
-    bool ceiling_valid;
     uint32_t retained_cell_count;
     uint32_t base_vertex_count;
     uint32_t selected_vertex_count;
@@ -46,7 +40,6 @@ typedef struct {
     uint64_t base_area2;
     uint64_t selected_area2;
     uint64_t added_area2;
-    uint64_t lost_area2;
     double base_overdraw_percent;
     double added_area_percent;
     double total_overdraw_percent;
