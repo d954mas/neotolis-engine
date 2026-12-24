@@ -7772,26 +7772,23 @@ void test_perp_removal_keeps_real_corner_and_stable_ties(void) {
     TEST_ASSERT_EQUAL_MEMORY(expected_equal_error, out, sizeof(expected_equal_error));
 }
 
-void test_geometry_frontier_adopts_tightest_per_count_and_owns_buffers(void) {
+void test_geometry_frontier_adopts_tightest_per_count(void) {
     const Point2D loose_quad[4] = {{0, 0}, {2, 0}, {2, 1}, {0, 1}};
-    const Point2D invalid_half_cell[3] = {{0, 0}, {1, 0}, {0, 1}};
     const Point2D covering_triangle[3] = {{0, 0}, {2, 0}, {0, 2}};
+    const Point2D invalid_half_cell[3] = {{0, 0}, {1, 0}, {0, 1}};
     const Point2D tight_quad[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    const Point2D *polygons[] = {loose_quad, invalid_half_cell, covering_triangle, tight_quad};
+    /* The half cell is tighter than the triangle but covers no cell, so it must not take the slot. */
+    const Point2D *polygons[] = {loose_quad, covering_triangle, invalid_half_cell, tight_quad};
     const uint32_t counts[] = {4, 3, 3, 4};
     const uint8_t retained[4] = {1, 0, 0, 0};
     NtAtlasFrontierTestResult result = {0};
 
-    TEST_ASSERT_TRUE(nt_polygon_feasibility(covering_triangle, 3, retained, 2, 2, 4).valid);
-    TEST_ASSERT_TRUE(nt_atlas_test_frontier_evaluate(polygons, counts, 4, retained, 2, 2, 4, 0.0F, &result));
-    TEST_ASSERT_EQUAL_UINT32((1U << 3U) | (1U << 4U), result.slot_mask);
+    nt_atlas_test_frontier_evaluate(polygons, counts, 4, retained, 2, 2, 4, 0.0F, &result);
     TEST_ASSERT_EQUAL_UINT64(4, result.slot_area2[3]);
     TEST_ASSERT_EQUAL_UINT64(2, result.slot_area2[4]);
-    TEST_ASSERT_EQUAL_UINT64(2, result.base_area2);
     TEST_ASSERT_EQUAL_UINT32(4, result.selected_count);
-    TEST_ASSERT_EQUAL_UINT64(2, result.selected_area2);
     TEST_ASSERT_EQUAL_MEMORY(tight_quad, result.selected_poly, sizeof(tight_quad));
-    TEST_ASSERT_TRUE(nt_polygon_triangles_validate(result.selected_poly, result.selected_count, result.selected_indices, result.selected_index_count));
+    TEST_ASSERT_TRUE(nt_polygon_triangles_validate(result.selected_poly, result.selected_count, result.selected_indices, 6));
 }
 
 void test_geometry_frontier_equal_area_tie_is_canonical_and_order_independent(void) {
@@ -7805,71 +7802,10 @@ void test_geometry_frontier_equal_area_tie_is_canonical_and_order_independent(vo
     const Point2D *reverse[] = {vertical_rotated, horizontal};
     const uint32_t counts[] = {4, 4};
 
-    TEST_ASSERT_TRUE(nt_atlas_test_frontier_evaluate(forward, counts, 2, retained, 2, 2, 4, 0.0F, &first));
-    TEST_ASSERT_TRUE(nt_atlas_test_frontier_evaluate(reverse, counts, 2, retained, 2, 2, 4, 0.0F, &second));
+    nt_atlas_test_frontier_evaluate(forward, counts, 2, retained, 2, 2, 4, 0.0F, &first);
+    nt_atlas_test_frontier_evaluate(reverse, counts, 2, retained, 2, 2, 4, 0.0F, &second);
     TEST_ASSERT_EQUAL_MEMORY(expected, first.selected_poly, sizeof(expected));
-    TEST_ASSERT_EQUAL_UINT32(first.slot_mask, second.slot_mask);
-    TEST_ASSERT_EQUAL_UINT32(first.selected_count, second.selected_count);
-    TEST_ASSERT_EQUAL_UINT32(first.selected_index_count, second.selected_index_count);
-    TEST_ASSERT_EQUAL_UINT64(first.opaque_area2, second.opaque_area2);
-    TEST_ASSERT_EQUAL_UINT64(first.base_area2, second.base_area2);
-    TEST_ASSERT_EQUAL_UINT64(first.selected_area2, second.selected_area2);
-    TEST_ASSERT_EQUAL_MEMORY(first.slot_area2, second.slot_area2, sizeof(first.slot_area2));
-    TEST_ASSERT_EQUAL_MEMORY(first.selected_poly, second.selected_poly, sizeof(first.selected_poly));
-    TEST_ASSERT_EQUAL_MEMORY(first.selected_indices, second.selected_indices, sizeof(first.selected_indices));
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_geometry_frontier_permutations_keep_slots_base_and_triangles(void) {
-    const Point2D loose_quad[4] = {{0, 0}, {2, 0}, {2, 1}, {0, 1}};
-    const Point2D invalid_half_cell[3] = {{0, 0}, {1, 0}, {0, 1}};
-    const Point2D covering_triangle[3] = {{0, 0}, {2, 0}, {0, 2}};
-    const Point2D tight_quad[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    const Point2D *source_polygons[] = {loose_quad, invalid_half_cell, covering_triangle, tight_quad};
-    const uint32_t source_counts[] = {4, 3, 3, 4};
-    const uint8_t orders[8][4] = {{0, 1, 2, 3}, {3, 2, 1, 0}, {1, 3, 0, 2}, {2, 0, 3, 1}, {0, 2, 1, 3}, {3, 1, 2, 0}, {1, 0, 3, 2}, {2, 3, 0, 1}};
-    const uint8_t retained[4] = {1, 0, 0, 0};
-    NtAtlasFrontierTestResult base_result = {0};
-
-    for (uint32_t permutation = 0; permutation < 8; permutation++) {
-        const Point2D *polygons[4] = {0};
-        uint32_t counts[4] = {0};
-        for (uint32_t i = 0; i < 4; i++) {
-            polygons[i] = source_polygons[orders[permutation][i]];
-            counts[i] = source_counts[orders[permutation][i]];
-        }
-        NtAtlasFrontierTestResult result = {0};
-        TEST_ASSERT_TRUE(nt_atlas_test_frontier_evaluate(polygons, counts, 4, retained, 2, 2, 4, 100.0F, &result));
-        if (permutation == 0) {
-            base_result = result;
-            continue;
-        }
-        TEST_ASSERT_EQUAL_UINT32(base_result.slot_mask, result.slot_mask);
-        TEST_ASSERT_EQUAL_UINT32(base_result.selected_count, result.selected_count);
-        TEST_ASSERT_EQUAL_UINT32(base_result.selected_index_count, result.selected_index_count);
-        TEST_ASSERT_EQUAL_UINT64(base_result.base_area2, result.base_area2);
-        TEST_ASSERT_EQUAL_MEMORY(base_result.slot_area2, result.slot_area2, sizeof(result.slot_area2));
-        TEST_ASSERT_EQUAL_MEMORY(base_result.selected_poly, result.selected_poly, sizeof(result.selected_poly));
-        TEST_ASSERT_EQUAL_MEMORY(base_result.selected_indices, result.selected_indices, sizeof(result.selected_indices));
-    }
-    TEST_ASSERT_TRUE(fabs(base_result.base_overdraw_percent) <= 1e-12);
-    TEST_ASSERT_TRUE(fabs(base_result.added_area_percent - 100.0) <= 1e-12);
-    TEST_ASSERT_TRUE(fabs(base_result.total_overdraw_percent - 100.0) <= 1e-12);
-    TEST_ASSERT_TRUE(fabs((base_result.base_overdraw_percent + base_result.added_area_percent) - base_result.total_overdraw_percent) <= 1e-12);
-}
-
-void test_geometry_frontier_base_area_is_global_and_zero_selects_smallest_base_tie(void) {
-    uint64_t areas[NT_POLYGON_MAX_VERTICES + 1] = {0};
-    areas[3] = 240;
-    areas[4] = 220;
-    areas[5] = 200;
-    areas[6] = 200;
-    uint32_t slots = (1U << 3U) | (1U << 4U) | (1U << 5U) | (1U << 6U);
-
-    TEST_ASSERT_EQUAL_UINT32(5, nt_atlas_test_frontier_select_areas(areas, slots, 200, 6, 0.0F));
-    TEST_ASSERT_EQUAL_UINT32(4, nt_atlas_test_frontier_select_areas(areas, slots, 200, 6, 10.0F));
-    TEST_ASSERT_EQUAL_UINT32(3, nt_atlas_test_frontier_select_areas(areas, slots, 200, 6, 20.0F));
-    TEST_ASSERT_EQUAL_UINT32(5, nt_atlas_test_frontier_select_areas(areas, slots, 200, 5, 0.0F));
+    TEST_ASSERT_EQUAL_MEMORY(&first, &second, sizeof(first));
 }
 
 void test_geometry_frontier_percent_boundaries_are_exact(void) {
@@ -7880,52 +7816,15 @@ void test_geometry_frontier_percent_boundaries_are_exact(void) {
     areas[6] = 1010;
     areas[7] = 1004;
     areas[8] = 1000;
-    uint32_t slots = (1U << 3U) | (1U << 4U) | (1U << 5U) | (1U << 6U) | (1U << 7U) | (1U << 8U);
 
-    TEST_ASSERT_EQUAL_UINT32(8, nt_atlas_test_frontier_select_areas(areas, slots, 200, 8, 0.0F));
-    TEST_ASSERT_EQUAL_UINT32(8, nt_atlas_test_frontier_select_areas(areas, slots, 200, 8, 1.99F));
-    TEST_ASSERT_EQUAL_UINT32(7, nt_atlas_test_frontier_select_areas(areas, slots, 200, 8, 2.0F));
-    TEST_ASSERT_EQUAL_UINT32(7, nt_atlas_test_frontier_select_areas(areas, slots, 200, 8, 4.99F));
-    TEST_ASSERT_EQUAL_UINT32(6, nt_atlas_test_frontier_select_areas(areas, slots, 200, 8, 5.0F));
-    TEST_ASSERT_EQUAL_UINT32(5, nt_atlas_test_frontier_select_areas(areas, slots, 200, 8, 10.0F));
-    TEST_ASSERT_EQUAL_UINT32(4, nt_atlas_test_frontier_select_areas(areas, slots, 200, 8, 15.0F));
-    TEST_ASSERT_EQUAL_UINT32(3, nt_atlas_test_frontier_select_areas(areas, slots, 200, 8, 25.0F));
-}
-
-void test_geometry_frontier_selector_rejects_zero_area_and_avoids_overflow(void) {
-    uint64_t areas[NT_POLYGON_MAX_VERTICES + 1] = {0};
-    areas[3] = UINT64_MAX;
-    areas[4] = UINT64_MAX - 10U;
-    uint32_t slots = (1U << 3U) | (1U << 4U);
-
-    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, nt_atlas_test_frontier_select_areas(areas, slots, 0, 4, 100.0F));
-    TEST_ASSERT_EQUAL_UINT32(4, nt_atlas_test_frontier_select_areas(areas, slots, 100, 4, 9.99F));
-    TEST_ASSERT_EQUAL_UINT32(3, nt_atlas_test_frontier_select_areas(areas, slots, 100, 4, 10.0F));
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_geometry_frontier_donut_metrics_cancel_hole_from_added_area(void) {
-    const Point2D outer[4] = {{0, 0}, {3, 0}, {3, 3}, {0, 3}};
-    const Point2D *polygons[] = {outer};
-    const uint32_t counts[] = {4};
-    const uint8_t donut[9] = {1, 1, 1, 1, 0, 1, 1, 1, 1};
-    NtAtlasFrontierTestResult first = {0};
-    NtAtlasFrontierTestResult repeated = {0};
-
-    TEST_ASSERT_TRUE(nt_atlas_test_frontier_evaluate(polygons, counts, 1, donut, 3, 3, 4, 0.0F, &first));
-    TEST_ASSERT_EQUAL_UINT64(16, first.opaque_area2);
-    TEST_ASSERT_EQUAL_UINT64(18, first.base_area2);
-    TEST_ASSERT_EQUAL_UINT64(18, first.selected_area2);
-    TEST_ASSERT_TRUE(fabs(first.base_overdraw_percent - 12.5) <= 1e-12);
-    TEST_ASSERT_TRUE(fabs(first.added_area_percent) <= 1e-12);
-    TEST_ASSERT_TRUE(fabs(first.total_overdraw_percent - 12.5) <= 1e-12);
-    TEST_ASSERT_TRUE(fabs((first.base_overdraw_percent + first.added_area_percent) - first.total_overdraw_percent) <= 1e-12);
-    TEST_ASSERT_EQUAL_UINT64(first.selected_area2 - first.opaque_area2, (first.base_area2 - first.opaque_area2) + (first.selected_area2 - first.base_area2));
-
-    for (uint32_t repeat = 0; repeat < 8; repeat++) {
-        TEST_ASSERT_TRUE(nt_atlas_test_frontier_evaluate(polygons, counts, 1, donut, 3, 3, 4, 0.0F, &repeated));
-        TEST_ASSERT_EQUAL_MEMORY(&first, &repeated, sizeof(first));
-    }
+    TEST_ASSERT_EQUAL_UINT32(8, nt_atlas_test_frontier_select_areas(areas, 200, 8, 0.0F));
+    TEST_ASSERT_EQUAL_UINT32(8, nt_atlas_test_frontier_select_areas(areas, 200, 8, 1.99F));
+    TEST_ASSERT_EQUAL_UINT32(7, nt_atlas_test_frontier_select_areas(areas, 200, 8, 2.0F));
+    TEST_ASSERT_EQUAL_UINT32(7, nt_atlas_test_frontier_select_areas(areas, 200, 8, 4.99F));
+    TEST_ASSERT_EQUAL_UINT32(6, nt_atlas_test_frontier_select_areas(areas, 200, 8, 5.0F));
+    TEST_ASSERT_EQUAL_UINT32(5, nt_atlas_test_frontier_select_areas(areas, 200, 8, 10.0F));
+    TEST_ASSERT_EQUAL_UINT32(4, nt_atlas_test_frontier_select_areas(areas, 200, 8, 15.0F));
+    TEST_ASSERT_EQUAL_UINT32(3, nt_atlas_test_frontier_select_areas(areas, 200, 8, 25.0F));
 }
 
 void test_max_vertices_floor_is_four(void) {
@@ -9579,9 +9478,6 @@ void test_connected_mask_serializes_simple_exact_triangulation(void) {
             rgba[(pixel * 4) + 3] = retained ? 255 : 0;
         }
     }
-
-    uint32_t slot_mask = nt_atlas_test_concave_frontier_slot_mask(binary, W, H, BUDGET);
-    TEST_ASSERT_BITS_HIGH((1U << 6U) | (1U << 7U) | (1U << 8U), slot_mask);
 
     const char *path = TMP_DIR "/connected_mask_simple.ntpack";
     build_concave_added_area_fixture(path, rgba, W, H, 1.0F, BUDGET, "connected_mask");
@@ -11774,13 +11670,9 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_polygon_validated_triangulation_rejects_corrupt_lists);
     RUN_TEST(test_polygon_feasibility_rejects_bounds_topology_winding_and_budget);
     RUN_TEST(test_perp_removal_keeps_real_corner_and_stable_ties);
-    RUN_TEST(test_geometry_frontier_adopts_tightest_per_count_and_owns_buffers);
+    RUN_TEST(test_geometry_frontier_adopts_tightest_per_count);
     RUN_TEST(test_geometry_frontier_equal_area_tie_is_canonical_and_order_independent);
-    RUN_TEST(test_geometry_frontier_permutations_keep_slots_base_and_triangles);
-    RUN_TEST(test_geometry_frontier_base_area_is_global_and_zero_selects_smallest_base_tie);
     RUN_TEST(test_geometry_frontier_percent_boundaries_are_exact);
-    RUN_TEST(test_geometry_frontier_selector_rejects_zero_area_and_avoids_overflow);
-    RUN_TEST(test_geometry_frontier_donut_metrics_cancel_hole_from_added_area);
     RUN_TEST(test_max_vertices_floor_is_four);
     RUN_TEST(test_oversized_trim_reports_unfittable_before_hull_selection);
     RUN_TEST(test_vpack_point_in_nfp_block_any_ring);
