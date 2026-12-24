@@ -206,6 +206,11 @@ static uint8_t *build_retained_mask(const char *path, uint8_t threshold, uint32_
     return mask;
 }
 
+static bool pack_geometry_valid(const nt_bench_selected_geometry_t *geometry, const uint8_t *mask, uint32_t mask_w, uint32_t mask_h) {
+    return nt_polygon_feasibility(geometry->polygon, geometry->vertex_count, mask, mask_w, mask_h, BENCH_MAX_VERTICES).valid &&
+           nt_polygon_triangles_validate(geometry->polygon, geometry->vertex_count, geometry->triangle_indices, geometry->triangle_index_count, NULL);
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- CLI validation and one cleanup path stay linear.
 int main(int argc, char *argv[]) {
     if (argc < 6) {
@@ -328,13 +333,10 @@ int main(int argc, char *argv[]) {
     const uint64_t opaque_area2 = (uint64_t)retained * 2U;
     const uint64_t base_area2 = polygon_abs_twice_area(baseline_geometry.polygon, baseline_geometry.vertex_count);
     const uint64_t selected_area2 = polygon_abs_twice_area(selected_geometry.polygon, selected_geometry.vertex_count);
-    const nt_selected_geometry_proof_t reconstructed =
-        nt_selected_geometry_validate(mask, mask_w, mask_h, opaque_area2, baseline_geometry.polygon, baseline_geometry.vertex_count, base_area2, baseline_geometry.triangle_indices,
-                                      baseline_geometry.triangle_index_count, selected_geometry.polygon, selected_geometry.vertex_count, selected_area2, selected_geometry.triangle_indices,
-                                      selected_geometry.triangle_index_count, max_added_area_percent, BENCH_MAX_VERTICES);
-    const nt_polygon_feasibility_t selected_feasibility = nt_polygon_feasibility(selected_geometry.polygon, selected_geometry.vertex_count, mask, mask_w, mask_h, BENCH_MAX_VERTICES);
-    if (!reconstructed.valid) {
-        (void)fprintf(stderr, "atlas_bench: reconstructed production proof failed\n");
+    const double added_area_percent = ((double)selected_area2 - (double)base_area2) * 100.0 / (double)opaque_area2;
+    if (!pack_geometry_valid(&baseline_geometry, mask, mask_w, mask_h) || !pack_geometry_valid(&selected_geometry, mask, mask_w, mask_h) || base_area2 < opaque_area2 || selected_area2 < base_area2 ||
+        added_area_percent > (double)max_added_area_percent) {
+        (void)fprintf(stderr, "atlas_bench: produced geometry breaks the coverage or area contract\n");
         goto cleanup;
     }
 
@@ -397,23 +399,16 @@ int main(int argc, char *argv[]) {
         (void)fprintf(stderr, "atlas_bench: failed to hash production packs\n");
         goto cleanup;
     }
-    proof->valid = reconstructed.valid;
-    proof->full_cell_coverage = reconstructed.base_coverage_valid && reconstructed.selected_coverage_valid;
-    proof->topology_valid = reconstructed.base_topology_valid && reconstructed.selected_topology_valid;
-    proof->triangulation_valid = reconstructed.base_triangulation_valid && reconstructed.selected_triangulation_valid;
-    proof->allowance_valid = reconstructed.allowance_valid;
-    proof->ceiling_valid = reconstructed.ceiling_valid;
-    proof->retained_cell_count = reconstructed.retained_cell_count;
-    proof->base_vertex_count = reconstructed.base_vertex_count;
-    proof->selected_vertex_count = reconstructed.selected_vertex_count;
-    proof->opaque_area2 = reconstructed.opaque_area2;
-    proof->base_area2 = reconstructed.base_area2;
-    proof->selected_area2 = reconstructed.selected_area2;
-    proof->added_area2 = reconstructed.added_area2;
-    proof->lost_area2 = selected_feasibility.lost_area2;
-    proof->base_overdraw_percent = opaque_area2 > 0U ? ((double)(base_area2 - opaque_area2) * 100.0) / (double)opaque_area2 : 0.0;
-    proof->added_area_percent = opaque_area2 > 0U ? ((double)reconstructed.added_area2 * 100.0) / (double)opaque_area2 : 0.0;
-    proof->total_overdraw_percent = opaque_area2 > 0U ? ((double)(selected_area2 - opaque_area2) * 100.0) / (double)opaque_area2 : 0.0;
+    proof->retained_cell_count = retained;
+    proof->base_vertex_count = baseline_geometry.vertex_count;
+    proof->selected_vertex_count = selected_geometry.vertex_count;
+    proof->opaque_area2 = opaque_area2;
+    proof->base_area2 = base_area2;
+    proof->selected_area2 = selected_area2;
+    proof->added_area2 = selected_area2 - base_area2;
+    proof->base_overdraw_percent = ((double)(base_area2 - opaque_area2) * 100.0) / (double)opaque_area2;
+    proof->added_area_percent = added_area_percent;
+    proof->total_overdraw_percent = ((double)(selected_area2 - opaque_area2) * 100.0) / (double)opaque_area2;
 
     json_write_started = true;
     const int wrc = nt_bench_write_json(out_json, &run);

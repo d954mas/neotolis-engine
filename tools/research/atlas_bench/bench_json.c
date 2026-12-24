@@ -113,21 +113,16 @@ int nt_bench_write_json(const char *out_path, const nt_bench_run_t *run) {
     json_str(f, proof->baseline_pack_sha256);
     (void)fputs(",\n    \"selected_pack_sha256\": ", f);
     json_str(f, proof->selected_pack_sha256);
-    (void)fprintf(f, ",\n    \"valid\": %s,\n", proof->valid ? "true" : "false");
-    (void)fprintf(f, "    \"retained_cell_count\": %u,\n", proof->retained_cell_count);
+    (void)fprintf(f, ",\n    \"retained_cell_count\": %u,\n", proof->retained_cell_count);
     (void)fprintf(f, "    \"base_vertex_count\": %u,\n", proof->base_vertex_count);
     (void)fprintf(f, "    \"selected_vertex_count\": %u,\n", proof->selected_vertex_count);
     (void)fprintf(f, "    \"opaque_area2\": %llu,\n", (unsigned long long)proof->opaque_area2);
     (void)fprintf(f, "    \"base_area2\": %llu,\n", (unsigned long long)proof->base_area2);
     (void)fprintf(f, "    \"selected_area2\": %llu,\n", (unsigned long long)proof->selected_area2);
     (void)fprintf(f, "    \"added_area2\": %llu,\n", (unsigned long long)proof->added_area2);
-    (void)fprintf(f, "    \"lost_area2\": %llu,\n", (unsigned long long)proof->lost_area2);
     (void)fprintf(f, "    \"base_overdraw_percent\": %.8f,\n", proof->base_overdraw_percent);
     (void)fprintf(f, "    \"added_area_percent\": %.8f,\n", proof->added_area_percent);
-    (void)fprintf(f, "    \"total_overdraw_percent\": %.8f,\n", proof->total_overdraw_percent);
-    (void)fputs("    \"gates\": {", f);
-    (void)fprintf(f, "\"full_cell_coverage\":%s,\"topology\":%s,\"triangulation\":%s,\"allowance\":%s,\"ceiling\":%s}\n", proof->full_cell_coverage ? "true" : "false",
-                  proof->topology_valid ? "true" : "false", proof->triangulation_valid ? "true" : "false", proof->allowance_valid ? "true" : "false", proof->ceiling_valid ? "true" : "false");
+    (void)fprintf(f, "    \"total_overdraw_percent\": %.8f\n", proof->total_overdraw_percent);
     (void)fputs("  }\n", f);
 
     (void)fputs("}\n", f);

@@ -178,157 +178,92 @@ nt_polygon_validity_t polygon_validate(const Point2D *poly, uint32_t count) {
     return twice_area > 0 ? NT_POLYGON_VALID : NT_POLYGON_INVALID_WINDING;
 }
 
-static bool point_in_or_on_polygon_scaled(const Point2D *poly, uint32_t count, int64_t px, int64_t py, int64_t scale) {
+/* (px2, py2) is the point in half units, so an edge midpoint stays integer. */
+static bool half_point_in_or_on_polygon(const Point2D *poly, uint32_t count, int64_t px2, int64_t py2) {
     int winding = 0;
     for (uint32_t i = 0; i < count; i++) {
         Point2D a = poly[i];
         Point2D b = poly[(i + 1U) % count];
-        int64_t ax = (int64_t)a.x * scale;
-        int64_t ay = (int64_t)a.y * scale;
-        int64_t bx = (int64_t)b.x * scale;
-        int64_t by = (int64_t)b.y * scale;
-        int64_t cross = ((bx - ax) * (py - ay)) - ((by - ay) * (px - ax));
-        if (cross == 0 && px >= (ax < bx ? ax : bx) && px <= (ax > bx ? ax : bx) && py >= (ay < by ? ay : by) && py <= (ay > by ? ay : by)) {
+        int64_t ax = (int64_t)a.x * 2;
+        int64_t ay = (int64_t)a.y * 2;
+        int64_t bx = (int64_t)b.x * 2;
+        int64_t by = (int64_t)b.y * 2;
+        int64_t cross = ((bx - ax) * (py2 - ay)) - ((by - ay) * (px2 - ax));
+        if (cross == 0 && px2 >= (ax < bx ? ax : bx) && px2 <= (ax > bx ? ax : bx) && py2 >= (ay < by ? ay : by) && py2 <= (ay > by ? ay : by)) {
             return true;
         }
-        if (ay <= py) {
-            if (by > py && cross > 0) {
+        if (ay <= py2) {
+            if (by > py2 && cross > 0) {
                 winding++;
             }
-        } else if (by <= py && cross < 0) {
+        } else if (by <= py2 && cross < 0) {
             winding--;
         }
     }
     return winding != 0;
 }
 
-static int64_t floor_div(int64_t n, int64_t d) { return (n / d) - ((n % d != 0 && n < 0) ? 1 : 0); }
-
-static uint32_t clamp_column(int64_t x, uint32_t columns) {
-    if (x < 0) {
-        return 0;
-    }
-    return x > (int64_t)columns ? columns : (uint32_t)x;
-}
-
-/* Sets row[from, to), leaving out the part past either end of the row. */
-static void mark_columns(uint8_t *row, uint32_t columns, int64_t from, int64_t to) {
-    const uint32_t first = clamp_column(from, columns);
-    const uint32_t last = clamp_column(to, columns);
-    if (last > first) {
-        memset(row + first, 1, last - first);
-    }
-}
-
-typedef struct {
-    Point2D low; /* the end with the smaller y */
-    int64_t width;
-    int64_t height;
-    int32_t turn; /* winding of a point left of the edge */
-} RowEdge;
-
-static RowEdge polygon_row_edge(const Point2D *poly, uint32_t count, uint32_t i) {
-    const Point2D a = poly[i];
-    const Point2D b = poly[(i + 1U) % count];
-    if (a.y <= b.y) {
-        return (RowEdge){a, (int64_t)b.x - a.x, (int64_t)b.y - a.y, 1};
-    }
-    return (RowEdge){b, (int64_t)a.x - b.x, (int64_t)a.y - b.y, -1};
-}
-
-/* inside[x] = the lattice point (x, y) lies in or on the polygon. */
-static void polygon_row_corners(const Point2D *poly, uint32_t count, int64_t y, uint32_t points, int32_t *turns, uint8_t *inside) {
-    memset(turns, 0, ((size_t)points + 1U) * sizeof(*turns));
-    memset(inside, 0, points);
-    for (uint32_t i = 0; i < count; i++) {
-        const RowEdge edge = polygon_row_edge(poly, count, i);
-        const int64_t down = y - edge.low.y;
-        if (down < 0 || down > edge.height) {
-            continue;
-        }
-        if (edge.height == 0) {
-            const int64_t end = edge.low.x + edge.width;
-            mark_columns(inside, points, edge.width < 0 ? end : edge.low.x, (edge.width < 0 ? edge.low.x : end) + 1);
-            continue;
-        }
-        /* Points left of `right` are strictly left of the edge; a point in [right, on_end) is on it. */
-        const int64_t right = edge.low.x - floor_div(-(edge.width * down), edge.height);
-        const int64_t on_end = edge.low.x + floor_div(edge.width * down, edge.height) + 1;
-        mark_columns(inside, points, right, on_end);
-        if (down < edge.height) {
-            turns[0] += edge.turn;
-            turns[clamp_column(right, points)] -= edge.turn;
-        }
-    }
-    int32_t winding = 0;
-    for (uint32_t x = 0; x < points; x++) {
-        winding += turns[x];
-        inside[x] |= (uint8_t)(winding != 0);
-    }
-}
-
-/* crossed[x] = an edge passes through the open cell (x, y). Vertices are integer, so an edge that
- * enters the open row spans all of it. */
-static void polygon_row_crossings(const Point2D *poly, uint32_t count, int64_t y, uint32_t cells, uint8_t *crossed) {
-    memset(crossed, 0, cells);
-    for (uint32_t i = 0; i < count; i++) {
-        const RowEdge edge = polygon_row_edge(poly, count, i);
-        const int64_t down = y - edge.low.y;
-        if (down < 0 || down >= edge.height) {
-            continue;
-        }
-        const int64_t top = edge.width * down;
-        const int64_t bottom = top + edge.width;
-        const int64_t left = edge.width < 0 ? bottom : top;
-        const int64_t right = edge.width < 0 ? top : bottom;
-        mark_columns(crossed, cells, edge.low.x + floor_div(left, edge.height), edge.low.x - floor_div(-right, edge.height));
-    }
-}
-
-bool nt_polygon_covers_retained_cells(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t *out_retained_cells, uint32_t *out_lost_cells) {
-    if (out_retained_cells) {
-        *out_retained_cells = 0;
-    }
-    if (out_lost_cells) {
-        *out_lost_cells = 0;
-    }
-    if (!poly || poly_count < 3 || !binary || tw > INT16_MAX || th > INT16_MAX || !polygon_coordinates_widening_safe(poly, poly_count)) {
+static bool polygon_inside_mask(const Point2D *poly, uint32_t count, uint32_t width, uint32_t height) {
+    if (!poly || count < 3 || count > NT_POLYGON_MAX_VERTICES || width == 0 || height == 0 || width > INT16_MAX || height > INT16_MAX) {
         return false;
     }
+    for (uint32_t i = 0; i < count; i++) {
+        if (poly[i].x < 0 || poly[i].y < 0 || (uint32_t)poly[i].x > width || (uint32_t)poly[i].y > height) {
+            return false;
+        }
+    }
+    return true;
+}
 
-    const uint32_t points = tw + 1U;
-    int32_t *turns = (int32_t *)malloc((((size_t)points + 1U) * sizeof(*turns)) + ((size_t)points * 3U));
+/* Differences along a row of cells: turns = winding of the cells right of an edge, cuts = edges that
+ * pass through a cell. Vertices are integer, so an edge that enters the row spans it, and its two ends
+ * in the row bound the cells it passes through. */
+static void polygon_row_edges(const Point2D *poly, uint32_t count, uint32_t y, int32_t *turns, int32_t *cuts) {
+    for (uint32_t i = 0; i < count; i++) {
+        const Point2D a = poly[i];
+        const Point2D b = poly[(i + 1U) % count];
+        const bool down = a.y < b.y;
+        const Point2D low = down ? a : b;
+        const Point2D high = down ? b : a;
+        if ((int64_t)y < low.y || (int64_t)y >= high.y) {
+            continue;
+        }
+        /* Columns times the edge height, to stay in integers. */
+        const int64_t height = (int64_t)high.y - low.y;
+        const int64_t width = (int64_t)high.x - low.x;
+        const int64_t top = (low.x * height) + (width * ((int64_t)y - low.y));
+        const int64_t bottom = top + width;
+        const int64_t first = (top < bottom ? top : bottom) / height;
+        const int64_t last = ((top < bottom ? bottom : top) + height - 1) / height;
+        turns[last] += down ? 1 : -1;
+        cuts[first]++;
+        cuts[last]--;
+    }
+}
+
+/* A cell that no edge enters lies wholly inside or wholly outside, so its winding decides. Its corners
+ * do not: all four lie on the outline of a one-cell slit too. */
+bool nt_polygon_covers_retained_cells(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th) {
+    NT_BUILD_ASSERT(polygon_inside_mask(poly, poly_count, tw, th) && "nt_polygon_covers_retained_cells: polygon must lie inside the mask");
+    const size_t columns = (size_t)tw + 1U;
+    int32_t *turns = (int32_t *)malloc(columns * 2U * sizeof(*turns));
     NT_BUILD_ASSERT(turns && "nt_polygon_covers_retained_cells: alloc failed");
-    uint8_t *above = (uint8_t *)(turns + points + 1U);
-    uint8_t *below = above + points;
-    uint8_t *crossed = below + points;
-    const bool counts_wanted = out_retained_cells || out_lost_cells;
-    uint32_t retained_cells = 0;
-    uint32_t lost_cells = 0;
-    polygon_row_corners(poly, poly_count, 0, points, turns, below);
-    for (uint32_t y = 0; y < th && (counts_wanted || lost_cells == 0); y++) {
-        uint8_t *previous = above;
-        above = below;
-        below = previous;
-        polygon_row_corners(poly, poly_count, (int64_t)y + 1, points, turns, below);
-        polygon_row_crossings(poly, poly_count, y, tw, crossed);
+    int32_t *cuts = turns + columns;
+    bool covered = true;
+    for (uint32_t y = 0; covered && y < th; y++) {
+        memset(turns, 0, columns * 2U * sizeof(*turns));
+        polygon_row_edges(poly, poly_count, y, turns, cuts);
         const uint8_t *row = binary + ((size_t)y * tw);
-        for (uint32_t x = 0; x < tw; x++) {
-            const uint32_t retained = row[x] != 0;
-            const uint32_t corners = above[x] & above[x + 1U] & below[x] & below[x + 1U];
-            retained_cells += retained;
-            lost_cells += retained & ((corners ^ 1U) | crossed[x]);
+        int32_t winding = 0;
+        int32_t edges_inside = 0;
+        for (uint32_t x = 0; covered && x < tw; x++) {
+            winding += turns[x];
+            edges_inside += cuts[x];
+            covered = row[x] == 0 || (edges_inside == 0 && winding != 0);
         }
     }
     free(turns);
-
-    if (out_retained_cells) {
-        *out_retained_cells = retained_cells;
-    }
-    if (out_lost_cells) {
-        *out_lost_cells = lost_cells;
-    }
-    return retained_cells > 0 && lost_cells == 0;
+    return covered;
 }
 
 typedef struct {
@@ -344,7 +279,7 @@ static bool triangle_diagonal_inside(const Point2D *poly, uint32_t count, uint16
     }
     Point2D a = poly[from];
     Point2D b = poly[to];
-    if (!point_in_or_on_polygon_scaled(poly, count, (int64_t)a.x + b.x, (int64_t)a.y + b.y, 2)) {
+    if (!half_point_in_or_on_polygon(poly, count, (int64_t)a.x + b.x, (int64_t)a.y + b.y)) {
         return false;
     }
     for (uint32_t edge = 0; edge < count; edge++) {
@@ -480,111 +415,12 @@ bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, 
 
 nt_polygon_feasibility_t nt_polygon_feasibility(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t max_vertices) {
     nt_polygon_feasibility_t result = {0};
-    if (!poly || !binary || poly_count < 3 || poly_count > max_vertices || poly_count > NT_POLYGON_MAX_VERTICES || tw == 0 || th == 0 || tw > INT16_MAX || th > INT16_MAX) {
+    if (poly_count > max_vertices || !polygon_inside_mask(poly, poly_count, tw, th) || polygon_validate(poly, poly_count) != NT_POLYGON_VALID ||
+        !nt_polygon_covers_retained_cells(poly, poly_count, binary, tw, th)) {
         return result;
     }
-    result.bounds_valid = true;
-    for (uint32_t i = 0; i < poly_count; i++) {
-        if (poly[i].x < 0 || poly[i].y < 0 || (uint32_t)poly[i].x > tw || (uint32_t)poly[i].y > th) {
-            result.bounds_valid = false;
-            return result;
-        }
-    }
-    result.topology_valid = polygon_validate(poly, poly_count) == NT_POLYGON_VALID;
-    if (!result.topology_valid) {
-        return result;
-    }
-    result.coverage_valid = nt_polygon_covers_retained_cells(poly, poly_count, binary, tw, th, &result.retained_cell_count, &result.lost_retained_cell_count);
-    result.retained_area2 = (uint64_t)result.retained_cell_count * 2U;
-    result.lost_area2 = (uint64_t)result.lost_retained_cell_count * 2U;
-    result.polygon_area2 = polygon_abs_twice_area(poly, poly_count);
-    if (!result.coverage_valid) {
-        return result;
-    }
-    result.triangulation_valid = nt_polygon_triangulate_validated(poly, poly_count, result.triangle_indices, &result.triangle_index_count, NULL);
-    result.valid = result.bounds_valid && result.topology_valid && result.coverage_valid && result.triangulation_valid;
+    result.valid = nt_polygon_triangulate_validated(poly, poly_count, result.triangle_indices, &result.triangle_index_count, &result.polygon_area2);
     return result;
-}
-
-static bool selected_geometry_bounds_valid(const Point2D *poly, uint32_t count, uint32_t width, uint32_t height) {
-    if (!poly || count < 3 || count > NT_POLYGON_MAX_VERTICES || width == 0 || height == 0 || width > INT16_MAX || height > INT16_MAX) {
-        return false;
-    }
-    for (uint32_t i = 0; i < count; i++) {
-        if (poly[i].x < 0 || poly[i].y < 0 || (uint32_t)poly[i].x > width || (uint32_t)poly[i].y > height) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nt_selected_geometry_proof_t nt_selected_geometry_validate(const uint8_t *binary, uint32_t width, uint32_t height, uint64_t claimed_opaque_area2, const Point2D *base_poly, uint32_t base_count,
-                                                           uint64_t claimed_base_area2, const uint16_t *base_indices, uint32_t base_index_count, const Point2D *selected_poly, uint32_t selected_count,
-                                                           uint64_t claimed_selected_area2, const uint16_t *selected_indices, uint32_t selected_index_count, float max_added_area_percent,
-                                                           uint32_t max_vertices) {
-    nt_selected_geometry_proof_t proof = {0};
-    proof.base_vertex_count = base_count;
-    proof.selected_vertex_count = selected_count;
-    proof.base_triangle_index_count = base_index_count;
-    proof.selected_triangle_index_count = selected_index_count;
-    proof.max_vertices = max_vertices;
-    /* -0.0F -> +0.0F so proof equality can memcmp-compare the stored percent. */
-    proof.max_added_area_percent = max_added_area_percent == 0.0F ? 0.0F : max_added_area_percent;
-    proof.opaque_area2 = claimed_opaque_area2;
-    proof.base_area2 = claimed_base_area2;
-    proof.selected_area2 = claimed_selected_area2;
-    proof.inputs_valid = binary && base_poly && base_indices && selected_poly && selected_indices && width > 0 && height > 0 && width <= INT16_MAX && height <= INT16_MAX && max_vertices >= 3 &&
-                         max_vertices <= NT_POLYGON_MAX_VERTICES && isfinite(max_added_area_percent) && max_added_area_percent >= 0.0F;
-    if (!proof.inputs_valid) {
-        return proof;
-    }
-
-    uint32_t retained = 0;
-    size_t cell_count = (size_t)width * height;
-    for (size_t i = 0; i < cell_count; i++) {
-        retained += binary[i] != 0 ? 1U : 0U;
-    }
-    proof.retained_cell_count = retained;
-    uint64_t recomputed_opaque_area2 = (uint64_t)retained * 2U;
-    proof.opaque_area_valid = retained > 0 && claimed_opaque_area2 == recomputed_opaque_area2;
-
-    proof.base_bounds_valid = selected_geometry_bounds_valid(base_poly, base_count, width, height);
-    proof.base_topology_valid = proof.base_bounds_valid && polygon_validate(base_poly, base_count) == NT_POLYGON_VALID;
-    proof.base_coverage_valid = proof.base_topology_valid && nt_polygon_covers_retained_cells(base_poly, base_count, binary, width, height, NULL, NULL);
-    uint64_t recomputed_base_area2 = 0;
-    proof.base_triangulation_valid = proof.base_coverage_valid && nt_polygon_triangles_validate(base_poly, base_count, base_indices, base_index_count, &recomputed_base_area2);
-    proof.base_area_valid = proof.base_triangulation_valid && recomputed_base_area2 == claimed_base_area2;
-
-    proof.selected_bounds_valid = selected_geometry_bounds_valid(selected_poly, selected_count, width, height);
-    proof.selected_topology_valid = proof.selected_bounds_valid && polygon_validate(selected_poly, selected_count) == NT_POLYGON_VALID;
-    proof.selected_coverage_valid = proof.selected_topology_valid && nt_polygon_covers_retained_cells(selected_poly, selected_count, binary, width, height, NULL, NULL);
-    uint64_t recomputed_selected_area2 = 0;
-    proof.selected_triangulation_valid =
-        proof.selected_coverage_valid && nt_polygon_triangles_validate(selected_poly, selected_count, selected_indices, selected_index_count, &recomputed_selected_area2);
-    proof.selected_area_valid = proof.selected_triangulation_valid && recomputed_selected_area2 == claimed_selected_area2;
-
-    proof.metric_order_valid =
-        proof.opaque_area_valid && proof.base_area_valid && proof.selected_area_valid && claimed_base_area2 >= claimed_opaque_area2 && claimed_selected_area2 >= claimed_base_area2;
-    proof.added_area2 = proof.metric_order_valid ? claimed_selected_area2 - claimed_base_area2 : 0;
-    proof.allowance_valid = proof.metric_order_valid && ((double)proof.added_area2 * 100.0) <= ((double)claimed_opaque_area2 * (double)max_added_area_percent);
-    proof.ceiling_valid = base_count <= max_vertices && selected_count <= max_vertices;
-    proof.valid = proof.inputs_valid && proof.opaque_area_valid && proof.base_bounds_valid && proof.base_topology_valid && proof.base_coverage_valid && proof.base_triangulation_valid &&
-                  proof.base_area_valid && proof.selected_bounds_valid && proof.selected_topology_valid && proof.selected_coverage_valid && proof.selected_triangulation_valid &&
-                  proof.selected_area_valid && proof.metric_order_valid && proof.allowance_valid && proof.ceiling_valid;
-    return proof;
-}
-
-bool nt_selected_geometry_proof_equal(const nt_selected_geometry_proof_t *left, const nt_selected_geometry_proof_t *right) {
-    return left && right && left->inputs_valid == right->inputs_valid && left->opaque_area_valid == right->opaque_area_valid && left->base_bounds_valid == right->base_bounds_valid &&
-           left->base_topology_valid == right->base_topology_valid && left->base_coverage_valid == right->base_coverage_valid && left->base_triangulation_valid == right->base_triangulation_valid &&
-           left->base_area_valid == right->base_area_valid && left->selected_bounds_valid == right->selected_bounds_valid && left->selected_topology_valid == right->selected_topology_valid &&
-           left->selected_coverage_valid == right->selected_coverage_valid && left->selected_triangulation_valid == right->selected_triangulation_valid &&
-           left->selected_area_valid == right->selected_area_valid && left->metric_order_valid == right->metric_order_valid && left->allowance_valid == right->allowance_valid &&
-           left->ceiling_valid == right->ceiling_valid && left->valid == right->valid && left->retained_cell_count == right->retained_cell_count &&
-           left->base_vertex_count == right->base_vertex_count && left->selected_vertex_count == right->selected_vertex_count && left->base_triangle_index_count == right->base_triangle_index_count &&
-           left->selected_triangle_index_count == right->selected_triangle_index_count && left->max_vertices == right->max_vertices && left->max_added_area_percent == right->max_added_area_percent &&
-           left->opaque_area2 == right->opaque_area2 && left->base_area2 == right->base_area2 && left->selected_area2 == right->selected_area2 && left->added_area2 == right->added_area2;
 }
 
 /* --- qsort comparator: sort by x, then by y --- */
@@ -785,16 +621,9 @@ static bool covering_encloses(const Point2D *poly, uint32_t poly_count, const Po
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-uint32_t hull_simplify_covering(const Point2D *hull, uint32_t n, uint32_t max_vertices, Point2D *out) {
-    if (!hull || !out || n < 3 || max_vertices < 3) {
-        return 0;
-    }
+uint32_t hull_simplify_covering(const Point2D *hull, uint32_t n, uint32_t max_vertices, Point2D out[][NT_POLYGON_MAX_VERTICES]) {
     if (polygon_validate(hull, n) != NT_POLYGON_VALID) {
-        return 0;
-    }
-    if (n <= max_vertices) {
-        memcpy(out, hull, (size_t)n * sizeof(Point2D));
-        return n;
+        return UINT32_MAX;
     }
 
     Point2D *current = (Point2D *)malloc((size_t)n * sizeof(Point2D));
@@ -808,7 +637,13 @@ uint32_t hull_simplify_covering(const Point2D *hull, uint32_t n, uint32_t max_ve
     }
 
     uint32_t count = n;
-    while (count > max_vertices) {
+    for (;;) {
+        if (count <= max_vertices) {
+            memcpy(out[count], current, (size_t)count * sizeof(Point2D));
+        }
+        if (count == 3) {
+            break;
+        }
         bool found = false;
         double best_error = HUGE_VAL;
         uint32_t best_source = UINT32_MAX;
@@ -872,11 +707,7 @@ uint32_t hull_simplify_covering(const Point2D *hull, uint32_t n, uint32_t max_ve
         if (!found) {
             /* Parallel opposite edges admit no finite enclosing reduction; the
              * frontier's rect candidate covers this case instead. */
-            free(scratch_sources);
-            free(current_sources);
-            free(scratch);
-            free(current);
-            return 0;
+            break;
         }
 
         covering_replace_edge(current, current_sources, count, best_edge, best_point, scratch, scratch_sources);
@@ -889,7 +720,6 @@ uint32_t hull_simplify_covering(const Point2D *hull, uint32_t n, uint32_t max_ve
         count--;
     }
 
-    memcpy(out, current, (size_t)count * sizeof(Point2D));
     free(scratch_sources);
     free(current_sources);
     free(scratch);
@@ -897,68 +727,55 @@ uint32_t hull_simplify_covering(const Point2D *hull, uint32_t n, uint32_t max_ve
     return count;
 }
 
-/* Greedy perpendicular-distance simplification: iteratively removes the vertex with
- * smallest perpendicular distance to its prev-next chord until exactly max_vertices
- * remain. Always produces exactly min(n, max_vertices) vertices (no RDP discontinuity).
- * out_max_dev returns the largest perpendicular deviation seen during removals — but
- * callers that need the exact inflate amount should post-compute it from the final
- * polygon (this tracker is only a coarse upper bound). */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity) — greedy perpendicular-distance simplification with per-step min search; O(n²) control flow is inherent
-uint32_t hull_simplify_perp(const Point2D *hull, uint32_t n, uint32_t max_vertices, Point2D *out, double *out_max_dev) {
-    if (n <= max_vertices) {
-        memcpy(out, hull, n * sizeof(Point2D));
-        *out_max_dev = 0.0;
-        return n;
+static double perp_deviation(Point2D prev, Point2D p, Point2D next) {
+    const double dx = (double)(next.x - prev.x);
+    const double dy = (double)(next.y - prev.y);
+    const double base = sqrt((dx * dx) + (dy * dy));
+    const double cross = fabs(((double)(p.x - prev.x) * dy) - ((double)(p.y - prev.y) * dx));
+    return base > 0.0 ? cross / base : 0.0;
+}
+
+void hull_perp_ranks(const Point2D *hull, uint32_t n, uint32_t *out_ranks) {
+    memset(out_ranks, 0, (size_t)n * sizeof(*out_ranks));
+    if (n <= 3) {
+        return;
     }
-    bool *keep = (bool *)malloc(n * sizeof(bool));
-    NT_BUILD_ASSERT(keep && "hull_simplify_perp: alloc failed");
+    uint32_t *prev = (uint32_t *)malloc((size_t)n * sizeof(*prev));
+    uint32_t *next = (uint32_t *)malloc((size_t)n * sizeof(*next));
+    double *deviation = (double *)malloc((size_t)n * sizeof(*deviation));
+    NT_BUILD_ASSERT(prev && next && deviation && "hull_perp_ranks: alloc failed");
     for (uint32_t i = 0; i < n; i++) {
-        keep[i] = true;
+        prev[i] = (i + n - 1U) % n;
+        next[i] = (i + 1U) % n;
+        deviation[i] = perp_deviation(hull[prev[i]], hull[i], hull[next[i]]);
     }
-    uint32_t current_count = n;
-    double max_dev = 0.0;
-    while (current_count > max_vertices) {
-        double min_dev = 1e30;
-        uint32_t min_idx = 0;
+    for (uint32_t left = n; left > 3; left--) {
+        uint32_t flattest = UINT32_MAX;
         for (uint32_t i = 0; i < n; i++) {
-            if (!keep[i]) {
-                continue;
-            }
-            uint32_t prev = i;
-            do {
-                prev = (prev == 0) ? (n - 1) : (prev - 1);
-            } while (!keep[prev] && prev != i);
-            uint32_t next = i;
-            do {
-                next = (next + 1) % n;
-            } while (!keep[next] && next != i);
-            if (prev == i || next == i) {
-                continue;
-            }
-            double dx = (double)(hull[next].x - hull[prev].x);
-            double dy = (double)(hull[next].y - hull[prev].y);
-            double base = sqrt((dx * dx) + (dy * dy));
-            double cross = fabs(((double)(hull[i].x - hull[prev].x) * dy) - ((double)(hull[i].y - hull[prev].y) * dx));
-            double dev = (base > 0.0) ? (cross / base) : 0.0;
-            if (dev < min_dev) {
-                min_dev = dev;
-                min_idx = i;
+            if (out_ranks[i] == 0 && (flattest == UINT32_MAX || deviation[i] < deviation[flattest])) {
+                flattest = i;
             }
         }
-        if (min_dev > max_dev) {
-            max_dev = min_dev;
-        }
-        keep[min_idx] = false;
-        current_count--;
+        out_ranks[flattest] = left;
+        const uint32_t before = prev[flattest];
+        const uint32_t after = next[flattest];
+        next[before] = after;
+        prev[after] = before;
+        deviation[before] = perp_deviation(hull[prev[before]], hull[before], hull[after]);
+        deviation[after] = perp_deviation(hull[before], hull[after], hull[next[after]]);
     }
+    free(deviation);
+    free(next);
+    free(prev);
+}
+
+uint32_t hull_simplify_perp(const Point2D *hull, const uint32_t *ranks, uint32_t n, uint32_t max_vertices, Point2D *out) {
     uint32_t count = 0;
     for (uint32_t i = 0; i < n; i++) {
-        if (keep[i]) {
+        if (ranks[i] <= max_vertices) {
             out[count++] = hull[i];
         }
     }
-    free(keep);
-    *out_max_dev = max_dev;
     return count;
 }
 
@@ -1024,24 +841,6 @@ static double polygon_point_edge_distance_sq(const Point2D *poly, uint32_t poly_
         }
     }
     return min_d_sq;
-}
-
-nt_polygon_coverage_metrics_t polygon_coverage_metrics(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th) {
-    nt_polygon_coverage_metrics_t metrics = {0};
-    if (!poly || poly_count < 3 || !binary) {
-        return metrics;
-    }
-    for (uint32_t y = 0; y < th; y++) {
-        for (uint32_t x = 0; x < tw; x++) {
-            double cx = (double)x + 0.5;
-            double cy = (double)y + 0.5;
-            bool covered = point_in_polygon_f(poly, poly_count, cx, cy) || polygon_point_edge_distance_sq(poly, poly_count, cx, cy) <= 1e-18;
-            bool retained = binary[((size_t)y * tw) + x] != 0;
-            metrics.lost_retained_pixels += retained && !covered ? 1U : 0U;
-            metrics.extra_covered_pixels += !retained && covered ? 1U : 0U;
-        }
-    }
-    return metrics;
 }
 
 // #region test_access
@@ -1604,12 +1403,10 @@ static double rdp_dist_sq(Point2D a, Point2D b, Point2D p) {
     return (cross * cross) / len_sq;
 }
 
-/* Recursive RDP on an open sub-range [start..end] of a polygon. */
+/* Which vertex splits a range does not depend on epsilon, so one full recursion serves every epsilon:
+ * a vertex is kept while it and every split above it deviate more. */
 // NOLINTNEXTLINE(misc-no-recursion) — Ramer-Douglas-Peucker is a recursive divide-and-conquer algorithm by definition; iterative version would need an explicit stack and be less clear
-static void rdp_recurse(const Point2D *pts, bool *keep, uint32_t start, uint32_t end, double eps_sq) {
-    if (end <= start + 1) {
-        return;
-    }
+static void rdp_recurse(const Point2D *pts, double *tolerances_sq, uint32_t start, uint32_t end, double parent_sq) {
     double max_dist = 0.0;
     uint32_t max_idx = start;
     for (uint32_t i = start + 1; i < end; i++) {
@@ -1619,24 +1416,17 @@ static void rdp_recurse(const Point2D *pts, bool *keep, uint32_t start, uint32_t
             max_idx = i;
         }
     }
-    if (max_dist > eps_sq) {
-        keep[max_idx] = true;
-        rdp_recurse(pts, keep, start, max_idx, eps_sq);
-        rdp_recurse(pts, keep, max_idx, end, eps_sq);
+    if (max_dist > 0.0) {
+        const double tolerance_sq = max_dist < parent_sq ? max_dist : parent_sq;
+        tolerances_sq[max_idx] = tolerance_sq;
+        rdp_recurse(pts, tolerances_sq, start, max_idx, tolerance_sq);
+        rdp_recurse(pts, tolerances_sq, max_idx, end, tolerance_sq);
     }
 }
 
-/* RDP simplification for a closed polygon. epsilon controls max deviation in pixels.
- * Output polygon has at least 3 vertices. Returns vertex count. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity) — closed-loop RDP with double-pivot splitting; step count reflects the algorithm, not tangled control flow
-uint32_t rdp_simplify(const Point2D *poly, uint32_t n, double epsilon, Point2D *out) {
-    if (n <= 3) {
-        memcpy(out, poly, n * sizeof(Point2D));
-        return n;
-    }
-    double eps_sq = epsilon * epsilon;
-
-    /* Find the two most distant vertices to use as split points */
+void rdp_tolerances_sq(const Point2D *poly, uint32_t n, double *out_tolerances_sq) {
+    NT_BUILD_ASSERT(n >= 3 && "rdp_tolerances_sq: not a polygon");
+    /* The two most distant vertices split the ring into two open chains. */
     uint32_t i0 = 0;
     uint32_t i1 = 0;
     int64_t max_dist_sq = 0;
@@ -1653,78 +1443,31 @@ uint32_t rdp_simplify(const Point2D *poly, uint32_t n, double epsilon, Point2D *
         }
     }
 
-    /* Linearize closed polygon into two open chains: i0→i1 and i1→i0 (wrapping) */
-    uint32_t chain_len = n + 1; /* worst case: entire polygon + wrap */
-    Point2D *chain = (Point2D *)malloc(chain_len * sizeof(Point2D));
-    NT_BUILD_ASSERT(chain && "rdp_simplify: alloc failed");
-
-    /* Chain A: i0 → i1 */
-    uint32_t a_len = 0;
-    uint32_t *a_map = (uint32_t *)malloc(chain_len * sizeof(uint32_t));
-    NT_BUILD_ASSERT(a_map && "rdp_simplify: alloc failed");
-    for (uint32_t i = i0;; i = (i + 1) % n) {
-        a_map[a_len] = i;
-        chain[a_len] = poly[i];
-        a_len++;
-        if (i == i1) {
-            break;
-        }
+    /* The ring from i0 round to i0 again: both chains in one array. */
+    Point2D *chain = (Point2D *)malloc(((size_t)n + 1U) * sizeof(*chain));
+    double *chain_tolerances_sq = (double *)calloc((size_t)n + 1U, sizeof(*chain_tolerances_sq));
+    NT_BUILD_ASSERT(chain && chain_tolerances_sq && "rdp_tolerances_sq: alloc failed");
+    for (uint32_t i = 0; i <= n; i++) {
+        chain[i] = poly[(i0 + i) % n];
     }
-
-    bool *keep_a = (bool *)calloc(a_len, sizeof(bool));
-    NT_BUILD_ASSERT(keep_a && "rdp_simplify: alloc failed");
-    keep_a[0] = true;
-    keep_a[a_len - 1] = true;
-    rdp_recurse(chain, keep_a, 0, a_len - 1, eps_sq);
-
-    /* Chain B: i1 → i0 (wrapping) */
-    uint32_t b_len = 0;
-    uint32_t *b_map = (uint32_t *)malloc(chain_len * sizeof(uint32_t));
-    NT_BUILD_ASSERT(b_map && "rdp_simplify: alloc failed");
-    for (uint32_t i = i1;; i = (i + 1) % n) {
-        b_map[b_len] = i;
-        chain[b_len] = poly[i];
-        b_len++;
-        if (i == i0) {
-            break;
-        }
+    chain_tolerances_sq[0] = HUGE_VAL;
+    chain_tolerances_sq[i1 - i0] = HUGE_VAL;
+    rdp_recurse(chain, chain_tolerances_sq, 0, i1 - i0, HUGE_VAL);
+    rdp_recurse(chain, chain_tolerances_sq, i1 - i0, n, HUGE_VAL);
+    for (uint32_t i = 0; i < n; i++) {
+        out_tolerances_sq[(i0 + i) % n] = chain_tolerances_sq[i];
     }
+    free(chain_tolerances_sq);
+    free(chain);
+}
 
-    bool *keep_b = (bool *)calloc(b_len, sizeof(bool));
-    NT_BUILD_ASSERT(keep_b && "rdp_simplify: alloc failed");
-    keep_b[0] = true;
-    keep_b[b_len - 1] = true;
-    rdp_recurse(chain, keep_b, 0, b_len - 1, eps_sq);
-
-    /* Merge: mark kept vertices in original polygon */
-    bool *keep_final = (bool *)calloc(n, sizeof(bool));
-    NT_BUILD_ASSERT(keep_final && "rdp_simplify: alloc failed");
-    for (uint32_t i = 0; i < a_len; i++) {
-        if (keep_a[i]) {
-            keep_final[a_map[i]] = true;
-        }
-    }
-    for (uint32_t i = 0; i < b_len; i++) {
-        if (keep_b[i]) {
-            keep_final[b_map[i]] = true;
-        }
-    }
-
-    /* Collect kept vertices in order */
+uint32_t rdp_simplify(const Point2D *poly, const double *tolerances_sq, uint32_t n, double epsilon, Point2D *out) {
     uint32_t count = 0;
     for (uint32_t i = 0; i < n; i++) {
-        if (keep_final[i]) {
+        if (tolerances_sq[i] > epsilon * epsilon) {
             out[count++] = poly[i];
         }
     }
-
-    free(keep_final);
-    free(keep_b);
-    free(b_map);
-    free(keep_a);
-    free(a_map);
-    free(chain);
-
     if (count < 3) {
         memcpy(out, poly, (size_t)n * sizeof(Point2D));
         return n;

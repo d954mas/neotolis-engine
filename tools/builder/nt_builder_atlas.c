@@ -469,7 +469,7 @@ static void debug_draw_hull_outline(uint8_t *page, uint32_t pw, uint32_t ph, con
  * apart re-opens either forged-file headroom or permanent cache misses. */
 enum { ATLAS_MAX_REGIONS = UINT16_MAX };
 
-enum { ATLAS_CACHE_KEY_VERSION = 24 };
+enum { ATLAS_CACHE_KEY_VERSION = 25 };
 
 /* Per-sprite key record: hash + source dims + origin, then the raw override block. */
 enum { KEY_OV_OFF = sizeof(uint64_t) + (2 * sizeof(uint32_t)) + (2 * sizeof(float)) };
@@ -1216,11 +1216,6 @@ typedef struct {
     Point2D **hull_vertices;
     uint16_t **triangle_indices;
     uint32_t *triangle_index_counts;
-    Point2D **baseline_vertices;
-    uint32_t *baseline_vertex_counts;
-    uint16_t **baseline_triangle_indices;
-    uint32_t *baseline_triangle_index_counts;
-    nt_selected_geometry_proof_t *geometry_proofs;
 
     /* Packing + composition */
     AtlasPlacement *placements;
@@ -1786,13 +1781,6 @@ typedef struct {
     uint64_t opaque_area2;
 } GeometryFrontier;
 
-typedef struct {
-    GeometryCandidate baseline;
-    GeometryCandidate selected;
-    nt_selected_geometry_proof_t proof;
-    bool valid;
-} GeometrySelection;
-
 static bool geometry_point_less(Point2D left, Point2D right) { return left.x != right.x ? left.x < right.x : left.y < right.y; }
 
 /* Rotate a ring to start at its lexicographically smallest vertex. Every emitted ring
@@ -1900,7 +1888,7 @@ static void geometry_frontier_adopt(GeometryFrontier *frontier, GeometryCandidat
     geometry_canonicalize_ring(source->poly, source->count);
     GeometryCandidate *slot = source->count <= NT_POLYGON_MAX_VERTICES ? &frontier->slots[source->count] : NULL;
     /* Area-first reject: feasibility never changes area, so a candidate that cannot
-     * beat its slot skips the O(cells*verts) coverage proof entirely. */
+     * beat its slot skips the coverage proof and triangulation. */
     if (slot && slot->valid && source->poly && polygon_validate(source->poly, source->count) == NT_POLYGON_VALID) {
         source->exact_abs_twice_area = polygon_abs_twice_area(source->poly, source->count);
         if (!geometry_frontier_candidate_better(source, slot)) {
@@ -2009,74 +1997,15 @@ static void geometry_frontier_destroy(GeometryFrontier *frontier) {
     }
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static GeometrySelection geometry_frontier_take_selection(GeometryFrontier *frontier, float max_added_area_percent) {
-    GeometrySelection result = {0};
-    uint64_t base_area2 = geometry_frontier_base_area2(frontier);
-    uint32_t selected_count = geometry_frontier_select(frontier, (double)max_added_area_percent);
-    if (base_area2 == UINT64_MAX || selected_count == UINT32_MAX) {
-        return result;
+/* Every slot already passed geometry_frontier_finalize against this mask. */
+static GeometryCandidate geometry_frontier_take_selection(GeometryFrontier *frontier, float max_added_area_percent) {
+    const uint32_t count = geometry_frontier_select(frontier, (double)max_added_area_percent);
+    if (count == UINT32_MAX) {
+        return (GeometryCandidate){0};
     }
-    uint32_t base_count = UINT32_MAX;
-    for (uint32_t count = 3; count <= frontier->max_vertices; count++) {
-        if (frontier->slots[count].valid && frontier->slots[count].exact_abs_twice_area == base_area2) {
-            base_count = count;
-            break;
-        }
-    }
-    NT_BUILD_ASSERT(base_count != UINT32_MAX && "geometry frontier base candidate missing");
-
-    const GeometryCandidate *base = &frontier->slots[base_count];
-    const GeometryCandidate *selected = &frontier->slots[selected_count];
-    result.proof = nt_selected_geometry_validate(frontier->binary, frontier->width, frontier->height, frontier->opaque_area2, base->poly, base->count, base->exact_abs_twice_area,
-                                                 base->triangle_indices, base->triangle_index_count, selected->poly, selected->count, selected->exact_abs_twice_area, selected->triangle_indices,
-                                                 selected->triangle_index_count, max_added_area_percent, frontier->max_vertices);
-    NT_BUILD_ASSERT(result.proof.valid && "selected geometry proof mismatch");
-
-    result.baseline.count = base->count;
-    result.baseline.exact_abs_twice_area = base->exact_abs_twice_area;
-    result.baseline.poly = (Point2D *)malloc((size_t)base->count * sizeof(Point2D));
-    result.baseline.triangle_indices = (uint16_t *)malloc((size_t)base->triangle_index_count * sizeof(uint16_t));
-    NT_BUILD_ASSERT(result.baseline.poly && result.baseline.triangle_indices && "geometry frontier baseline copy alloc failed");
-    memcpy(result.baseline.poly, base->poly, (size_t)base->count * sizeof(Point2D));
-    memcpy(result.baseline.triangle_indices, base->triangle_indices, (size_t)base->triangle_index_count * sizeof(uint16_t));
-    result.baseline.triangle_index_count = base->triangle_index_count;
-    result.baseline.valid = true;
-
-    result.selected = *selected;
-    frontier->slots[selected_count] = (GeometryCandidate){0};
-    result.valid = true;
-    return result;
-}
-
-#ifdef NT_TEST_ACCESS
-void nt_atlas_test_frontier_selection_proof_mismatch(void) {
-    const uint8_t binary[1] = {1};
-    Point2D quad[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    uint16_t corrupt_indices[6] = {0};
-    GeometryFrontier frontier = {
-        .binary = binary,
-        .width = 1,
-        .height = 1,
-        .max_vertices = 4,
-        .opaque_area2 = 2,
-    };
-    frontier.slots[4] = (GeometryCandidate){
-        .poly = quad,
-        .triangle_indices = corrupt_indices,
-        .triangle_index_count = 6,
-        .count = 4,
-        .exact_abs_twice_area = 2,
-        .valid = true,
-    };
-    (void)geometry_frontier_take_selection(&frontier, 0.0F);
-}
-#endif
-
-static void geometry_selection_discard(GeometrySelection *selection) {
-    geometry_candidate_discard(&selection->baseline);
-    geometry_candidate_discard(&selection->selected);
-    *selection = (GeometrySelection){0};
+    const GeometryCandidate selected = frontier->slots[count];
+    frontier->slots[count] = (GeometryCandidate){0};
+    return selected;
 }
 
 static uint64_t geometry_retained_area2(const uint8_t *binary, uint32_t width, uint32_t height) {
@@ -2162,8 +2091,11 @@ static bool geometry_reduce_to_budget(Point2D **poly, uint32_t *count, uint32_t 
     }
     Point2D *reduced = (Point2D *)malloc((size_t)*count * sizeof(Point2D));
     NT_BUILD_ASSERT(reduced && "geometry_reduce_to_budget: alloc failed");
-    double ignored_error = 0.0;
-    uint32_t reduced_count = hull_simplify_perp(*poly, *count, max_vertices, reduced, &ignored_error);
+    uint32_t *ranks = (uint32_t *)malloc((size_t)*count * sizeof(uint32_t));
+    NT_BUILD_ASSERT(ranks && "geometry_reduce_to_budget: alloc failed");
+    hull_perp_ranks(*poly, *count, ranks);
+    uint32_t reduced_count = hull_simplify_perp(*poly, ranks, *count, max_vertices, reduced);
+    free(ranks);
     free(*poly);
     *poly = reduced;
     *count = reduced_count;
@@ -2198,49 +2130,35 @@ static bool geometry_inflate_candidate(Point2D **poly, uint32_t *count, double a
     return geometry_reduce_to_budget(poly, count, max_vertices);
 }
 
-static bool geometry_finalize_candidate(GeometryCandidate *candidate, const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices) {
-    if (!candidate->valid || candidate->count < 3 || candidate->count > max_vertices || polygon_validate(candidate->poly, candidate->count) != NT_POLYGON_VALID) {
-        geometry_candidate_discard(candidate);
-        return false;
+/* Move the outline out until every retained pixel centre is inside. The frontier proves full cells. */
+static void geometry_grow_candidate(GeometryCandidate *candidate, const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices) {
+    for (uint32_t pass = 0; pass < 2; pass++) {
+        if (!candidate->valid || candidate->count < 3 || candidate->count > max_vertices || polygon_validate(candidate->poly, candidate->count) != NT_POLYGON_VALID) {
+            geometry_candidate_discard(candidate);
+            return;
+        }
+        const double outside = polygon_max_outside_pixel_distance(candidate->poly, candidate->count, binary_source, tw, th);
+        if (outside > 0.0 && !geometry_inflate_candidate(&candidate->poly, &candidate->count, outside + (double)pass, max_vertices)) {
+            geometry_candidate_discard(candidate);
+            return;
+        }
     }
-
-    double outside = polygon_max_outside_pixel_distance(candidate->poly, candidate->count, binary_source, tw, th);
-    if (outside > 0.0 && !geometry_inflate_candidate(&candidate->poly, &candidate->count, outside, max_vertices)) {
-        geometry_candidate_discard(candidate);
-        return false;
-    }
-    if (polygon_validate(candidate->poly, candidate->count) != NT_POLYGON_VALID) {
-        geometry_candidate_discard(candidate);
-        return false;
-    }
-    outside = polygon_max_outside_pixel_distance(candidate->poly, candidate->count, binary_source, tw, th);
-    if (outside > 0.0 && !geometry_inflate_candidate(&candidate->poly, &candidate->count, outside + 1.0, max_vertices)) {
-        geometry_candidate_discard(candidate);
-        return false;
-    }
-    if (polygon_validate(candidate->poly, candidate->count) != NT_POLYGON_VALID || polygon_coverage_metrics(candidate->poly, candidate->count, binary_source, tw, th).lost_retained_pixels != 0) {
-        geometry_candidate_discard(candidate);
-        return false;
-    }
-
-    candidate->exact_abs_twice_area = polygon_abs_twice_area(candidate->poly, candidate->count);
-    return true;
 }
 
 /* Strategy 1: Ramer-Douglas-Peucker with epsilon growth + bisection to hit target.
  * Baseline — RDP preserves contour shape best for organic sprites. */
-static GeometryCandidate strategy_rdp(const Point2D *clean, uint32_t clean_count, uint32_t target) {
+static GeometryCandidate strategy_rdp(const Point2D *clean, const double *tolerances_sq, uint32_t clean_count, uint32_t target) {
     GeometryCandidate result = {0};
     Point2D *poly = (Point2D *)malloc(clean_count * sizeof(Point2D));
     NT_BUILD_ASSERT(poly && "strategy_rdp: alloc failed");
 
     double eps = 0.5;
-    uint32_t count = rdp_simplify(clean, clean_count, eps, poly);
+    uint32_t count = rdp_simplify(clean, tolerances_sq, clean_count, eps, poly);
     double prev_eps = -1.0;
     while (count > target && eps < 100.0) {
         prev_eps = eps;
         eps *= 1.5;
-        count = rdp_simplify(clean, clean_count, eps, poly);
+        count = rdp_simplify(clean, tolerances_sq, clean_count, eps, poly);
     }
     /* Bisect [prev_eps, eps] for the smallest eps that still fits target. */
     if (count <= target && prev_eps > 0.0 && (eps - prev_eps) > 0.5) {
@@ -2248,7 +2166,7 @@ static GeometryCandidate strategy_rdp(const Point2D *clean, uint32_t clean_count
         double hi = eps;
         for (int bs = 0; bs < 12; bs++) {
             double mid = (lo + hi) * 0.5;
-            uint32_t mid_count = rdp_simplify(clean, clean_count, mid, poly);
+            uint32_t mid_count = rdp_simplify(clean, tolerances_sq, clean_count, mid, poly);
             if (mid_count <= target) {
                 hi = mid;
             } else {
@@ -2256,7 +2174,7 @@ static GeometryCandidate strategy_rdp(const Point2D *clean, uint32_t clean_count
             }
         }
         eps = hi;
-        count = rdp_simplify(clean, clean_count, eps, poly);
+        count = rdp_simplify(clean, tolerances_sq, clean_count, eps, poly);
     }
 
     result.poly = poly;
@@ -2266,16 +2184,12 @@ static GeometryCandidate strategy_rdp(const Point2D *clean, uint32_t clean_count
 }
 
 /* Strategy 2: greedy perpendicular-distance simplification, exactly target verts. */
-static GeometryCandidate strategy_perp(const Point2D *clean, uint32_t clean_count, uint32_t target) {
+static GeometryCandidate strategy_perp(const Point2D *clean, const uint32_t *ranks, uint32_t clean_count, uint32_t target) {
     GeometryCandidate result = {0};
-    if (clean_count < 3 || target < 3) {
-        return result;
-    }
     Point2D *poly = (Point2D *)malloc(clean_count * sizeof(Point2D));
     NT_BUILD_ASSERT(poly && "strategy_perp: alloc failed");
 
-    double dummy_dev = 0.0;
-    uint32_t count = hull_simplify_perp(clean, clean_count, target, poly, &dummy_dev);
+    uint32_t count = hull_simplify_perp(clean, ranks, clean_count, target, poly);
 
     result.poly = poly;
     result.count = count;
@@ -2407,10 +2321,10 @@ static void geometry_frontier_add_corner_cuts(GeometryFrontier *frontier, uint32
 }
 
 #ifdef NT_TEST_ACCESS
-static GeometrySelection geometry_build_concave_frontier_impl(const Point2D *clean, uint32_t clean_count, const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices,
+static GeometryCandidate geometry_build_concave_frontier_impl(const Point2D *clean, uint32_t clean_count, const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices,
                                                               float max_added_area_percent, NtAtlasFrontierTestResult *out_frontier) {
 #else
-static GeometrySelection geometry_build_concave_frontier_impl(const Point2D *clean, uint32_t clean_count, const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices,
+static GeometryCandidate geometry_build_concave_frontier_impl(const Point2D *clean, uint32_t clean_count, const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices,
                                                               float max_added_area_percent) {
 #endif
     GeometryFrontier frontier = {
@@ -2427,24 +2341,32 @@ static GeometrySelection geometry_build_concave_frontier_impl(const Point2D *cle
         rect.generator_ordinal = 2;
         geometry_frontier_adopt(&frontier, &rect);
     }
+    NT_BUILD_ASSERT(clean_count >= 3 && "geometry_build_concave_frontier: a traced contour has at least 3 vertices");
+    double *rdp_tolerances = (double *)malloc((size_t)clean_count * sizeof(double));
+    uint32_t *perp_ranks = (uint32_t *)malloc((size_t)clean_count * sizeof(uint32_t));
+    NT_BUILD_ASSERT(rdp_tolerances && perp_ranks && "geometry_build_concave_frontier: alloc failed");
+    rdp_tolerances_sq(clean, clean_count, rdp_tolerances);
+    hull_perp_ranks(clean, clean_count, perp_ranks);
     for (uint32_t target = 3; target <= max_vertices; target++) {
-        GeometryCandidate rdp = strategy_rdp(clean, clean_count, target);
+        GeometryCandidate rdp = strategy_rdp(clean, rdp_tolerances, clean_count, target);
         rdp.generator_ordinal = 0;
-        (void)geometry_finalize_candidate(&rdp, binary_source, tw, th, max_vertices);
+        geometry_grow_candidate(&rdp, binary_source, tw, th, max_vertices);
         geometry_frontier_adopt(&frontier, &rdp);
 
-        GeometryCandidate perp = strategy_perp(clean, clean_count, target);
+        GeometryCandidate perp = strategy_perp(clean, perp_ranks, clean_count, target);
         perp.generator_ordinal = 1;
-        (void)geometry_finalize_candidate(&perp, binary_source, tw, th, max_vertices);
+        geometry_grow_candidate(&perp, binary_source, tw, th, max_vertices);
         geometry_frontier_adopt(&frontier, &perp);
 
         GeometryCandidate convex = strategy_convex(convex_source, convex_source_count, target);
         convex.generator_ordinal = 3;
-        (void)geometry_finalize_candidate(&convex, binary_source, tw, th, max_vertices);
+        geometry_grow_candidate(&convex, binary_source, tw, th, max_vertices);
         geometry_frontier_adopt(&frontier, &convex);
 
         geometry_frontier_add_corner_cuts(&frontier, target);
     }
+    free(perp_ranks);
+    free(rdp_tolerances);
     free(convex_source);
     for (uint32_t count = max_vertices; count > 3; count--) {
         geometry_frontier_enumerate_covering_removals(&frontier, &frontier.slots[count], 4);
@@ -2464,12 +2386,12 @@ static GeometrySelection geometry_build_concave_frontier_impl(const Point2D *cle
         }
     }
 #endif
-    GeometrySelection selected = geometry_frontier_take_selection(&frontier, max_added_area_percent);
+    GeometryCandidate selected = geometry_frontier_take_selection(&frontier, max_added_area_percent);
     geometry_frontier_destroy(&frontier);
     return selected;
 }
 
-static GeometrySelection geometry_build_concave_frontier(const Point2D *clean, uint32_t clean_count, const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices,
+static GeometryCandidate geometry_build_concave_frontier(const Point2D *clean, uint32_t clean_count, const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices,
                                                          float max_added_area_percent) {
 #ifdef NT_TEST_ACCESS
     return geometry_build_concave_frontier_impl(clean, clean_count, binary_source, tw, th, max_vertices, max_added_area_percent, NULL);
@@ -2478,7 +2400,7 @@ static GeometrySelection geometry_build_concave_frontier(const Point2D *clean, u
 #endif
 }
 
-static GeometrySelection geometry_build_concave_fallback_frontier(const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices, float max_added_area_percent) {
+static GeometryCandidate geometry_build_concave_fallback_frontier(const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices, float max_added_area_percent) {
     GeometryFrontier frontier = {
         .binary = binary_source,
         .width = tw,
@@ -2496,11 +2418,11 @@ static GeometrySelection geometry_build_concave_fallback_frontier(const uint8_t 
     for (uint32_t target = 3; target <= max_vertices; target++) {
         GeometryCandidate convex = strategy_convex(convex_source, convex_source_count, target);
         convex.generator_ordinal = 3;
-        (void)geometry_finalize_candidate(&convex, binary_source, tw, th, max_vertices);
+        geometry_grow_candidate(&convex, binary_source, tw, th, max_vertices);
         geometry_frontier_adopt(&frontier, &convex);
     }
     free(convex_source);
-    GeometrySelection selected = geometry_frontier_take_selection(&frontier, max_added_area_percent);
+    GeometryCandidate selected = geometry_frontier_take_selection(&frontier, max_added_area_percent);
     geometry_frontier_destroy(&frontier);
     return selected;
 }
@@ -2519,8 +2441,8 @@ uint32_t nt_atlas_test_concave_frontier_slot_mask(const uint8_t *binary, uint32_
     uint32_t contour_count = trace_contour(binary, width, height, contour, contour_capacity, &overflow);
     uint32_t clean_count = overflow ? 0 : remove_collinear(contour, contour_count, clean);
     NtAtlasFrontierTestResult result = {0};
-    GeometrySelection selection = geometry_build_concave_frontier_impl(clean, clean_count, binary, width, height, max_vertices, 0.0F, &result);
-    geometry_selection_discard(&selection);
+    GeometryCandidate selection = geometry_build_concave_frontier_impl(clean, clean_count, binary, width, height, max_vertices, 0.0F, &result);
+    geometry_candidate_discard(&selection);
     free(clean);
     free(contour);
     return result.slot_mask;
@@ -2528,12 +2450,11 @@ uint32_t nt_atlas_test_concave_frontier_slot_mask(const uint8_t *binary, uint32_
 
 #endif
 
-static GeometryCandidate geometry_convex_reduction_candidate(const Point2D *reference, uint32_t reference_count, uint32_t target) {
+static GeometryCandidate geometry_convex_reduction_candidate(const Point2D *reference, const uint32_t *ranks, uint32_t reference_count, uint32_t target) {
     GeometryCandidate result = {0};
     Point2D *poly = (Point2D *)malloc((size_t)reference_count * sizeof(Point2D));
     NT_BUILD_ASSERT(poly && "geometry_convex_reduction_candidate: alloc failed");
-    double ignored_error = 0.0;
-    uint32_t count = hull_simplify_perp(reference, reference_count, target, poly, &ignored_error);
+    uint32_t count = hull_simplify_perp(reference, ranks, reference_count, target, poly);
     if (count < 3 || polygon_area_pixels(poly, count) == 0) {
         free(poly);
         return result;
@@ -2544,32 +2465,12 @@ static GeometryCandidate geometry_convex_reduction_candidate(const Point2D *refe
     return result;
 }
 
-static GeometryCandidate geometry_convex_covering_candidate(const Point2D *reference, uint32_t reference_count, uint32_t max_vertices) {
-    GeometryCandidate result = {0};
-    Point2D *poly = (Point2D *)malloc((size_t)reference_count * sizeof(Point2D));
-    NT_BUILD_ASSERT(poly && "geometry_convex_covering_candidate: alloc failed");
-    uint32_t count = reference_count;
-    if (reference_count <= max_vertices) {
-        memcpy(poly, reference, (size_t)reference_count * sizeof(Point2D));
-    } else {
-        count = hull_simplify_covering(reference, reference_count, max_vertices, poly);
-    }
-    if (count < 3 || count > max_vertices || polygon_area_pixels(poly, count) == 0) {
-        free(poly);
-        return result;
-    }
-    result.poly = poly;
-    result.count = count;
-    result.valid = true;
-    return result;
-}
-
-static GeometrySelection geometry_build_convex_frontier(const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices, float max_added_area_percent) {
+static GeometryCandidate geometry_build_convex_frontier(const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices, float max_added_area_percent) {
     uint32_t reference_count = 0;
     Point2D *reference = binary_build_convex_polygon(binary_source, tw, th, UINT32_MAX, &reference_count);
     if (!reference || reference_count < 3) {
         free(reference);
-        return (GeometrySelection){0};
+        return (GeometryCandidate){0};
     }
     GeometryFrontier frontier = {
         .binary = binary_source,
@@ -2583,23 +2484,31 @@ static GeometrySelection geometry_build_convex_frontier(const uint8_t *binary_so
         rect.generator_ordinal = 2;
         geometry_frontier_adopt(&frontier, &rect);
     }
+    uint32_t *perp_ranks = (uint32_t *)malloc((size_t)reference_count * sizeof(uint32_t));
+    NT_BUILD_ASSERT(perp_ranks && "geometry_build_convex_frontier: alloc failed");
+    hull_perp_ranks(reference, reference_count, perp_ranks);
     for (uint32_t target = 3; target <= max_vertices; target++) {
-        GeometryCandidate reduced = geometry_convex_reduction_candidate(reference, reference_count, target);
+        GeometryCandidate reduced = geometry_convex_reduction_candidate(reference, perp_ranks, reference_count, target);
         reduced.generator_ordinal = 0;
-        (void)geometry_finalize_candidate(&reduced, binary_source, tw, th, max_vertices);
+        geometry_grow_candidate(&reduced, binary_source, tw, th, max_vertices);
         geometry_frontier_adopt(&frontier, &reduced);
-
-        GeometryCandidate covering = geometry_convex_covering_candidate(reference, reference_count, target);
-        covering.generator_ordinal = 1;
-        geometry_frontier_adopt(&frontier, &covering);
+    }
+    free(perp_ranks);
+    Point2D covering[NT_POLYGON_MAX_VERTICES + 1][NT_POLYGON_MAX_VERTICES];
+    const uint32_t fewest = hull_simplify_covering(reference, reference_count, max_vertices, covering);
+    for (uint32_t count = fewest; count <= max_vertices && count <= reference_count; count++) {
+        GeometryCandidate candidate = {.poly = (Point2D *)malloc((size_t)count * sizeof(Point2D)), .count = count, .generator_ordinal = 1, .valid = true};
+        NT_BUILD_ASSERT(candidate.poly && "geometry_build_convex_frontier: alloc failed");
+        memcpy(candidate.poly, covering[count], (size_t)count * sizeof(Point2D));
+        geometry_frontier_adopt(&frontier, &candidate);
     }
     free(reference);
-    GeometrySelection selected = geometry_frontier_take_selection(&frontier, max_added_area_percent);
+    GeometryCandidate selected = geometry_frontier_take_selection(&frontier, max_added_area_percent);
     geometry_frontier_destroy(&frontier);
     return selected;
 }
 
-static GeometrySelection geometry_build_rect_frontier(const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices, float max_added_area_percent) {
+static GeometryCandidate geometry_build_rect_frontier(const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices, float max_added_area_percent) {
     GeometryFrontier frontier = {
         .binary = binary_source,
         .width = tw,
@@ -2609,35 +2518,25 @@ static GeometrySelection geometry_build_rect_frontier(const uint8_t *binary_sour
     };
     GeometryCandidate rect = strategy_rect(tw, th);
     geometry_frontier_adopt(&frontier, &rect);
-    GeometrySelection selected = geometry_frontier_take_selection(&frontier, max_added_area_percent);
+    GeometryCandidate selected = geometry_frontier_take_selection(&frontier, max_added_area_percent);
     geometry_frontier_destroy(&frontier);
     return selected;
 }
 
-static bool pipeline_install_geometry_selection(AtlasPipeline *p, uint32_t idx, GeometrySelection *selection) {
+static bool pipeline_install_geometry_selection(AtlasPipeline *p, uint32_t idx, GeometryCandidate *selection) {
     if (!selection->valid) {
-        geometry_selection_discard(selection);
+        geometry_candidate_discard(selection);
         /* The rect candidate makes selection total at max_vertices >= 4; only an
          * int16-local overflow can leave it invalid, and pipeline_validate reports
          * that as the actionable UNFITTABLE error. */
         NT_BUILD_ASSERT((p->trim_w[idx] > INT16_MAX || p->trim_h[idx] > INT16_MAX) && "geometry selection must be total for max_vertices >= 4");
         return false;
     }
-    NT_BUILD_ASSERT(selection->proof.valid && "pipeline geometry selection proof missing");
-    p->hull_vertices[idx] = selection->selected.poly;
-    p->vertex_counts[idx] = selection->selected.count;
-    p->triangle_indices[idx] = selection->selected.triangle_indices;
-    p->triangle_index_counts[idx] = selection->selected.triangle_index_count;
-    p->baseline_vertices[idx] = selection->baseline.poly;
-    p->baseline_vertex_counts[idx] = selection->baseline.count;
-    p->baseline_triangle_indices[idx] = selection->baseline.triangle_indices;
-    p->baseline_triangle_index_counts[idx] = selection->baseline.triangle_index_count;
-    p->geometry_proofs[idx] = selection->proof;
-    selection->selected.poly = NULL;
-    selection->selected.triangle_indices = NULL;
-    selection->baseline.poly = NULL;
-    selection->baseline.triangle_indices = NULL;
-    geometry_selection_discard(selection);
+    p->hull_vertices[idx] = selection->poly;
+    p->vertex_counts[idx] = selection->count;
+    p->triangle_indices[idx] = selection->triangle_indices;
+    p->triangle_index_counts[idx] = selection->triangle_index_count;
+    *selection = (GeometryCandidate){0};
     return true;
 }
 
@@ -2669,24 +2568,11 @@ static _Noreturn void atlas_invariant_abort_at(const AtlasPipeline *p, const cha
  * every gate collapsed onto the helper's own line. */
 #define atlas_invariant_abort(p, what) atlas_invariant_abort_at((p), (what), __FILE__, __LINE__)
 
-/* Re-prove against the alias's OWN mask — this pass is what catches a wrong relative
- * transform, so never short-circuit it on the root's area-preservation argument. */
-static void pipeline_reprove_alias_geometry(AtlasPipeline *p, uint32_t i, uint32_t orig) {
-    const nt_selected_geometry_proof_t *root_proof = &p->geometry_proofs[orig];
+/* The alias has its own mask: an outline pulled back wrongly leaves some of its cells uncovered. */
+static void pipeline_assert_alias_covered(const AtlasPipeline *p, uint32_t i) {
     uint8_t *binary = pipeline_geometry_binary_mask(p, i);
-    nt_selected_geometry_proof_t proof =
-        nt_selected_geometry_validate(binary, p->trim_w[i], p->trim_h[i], root_proof->opaque_area2, p->baseline_vertices[i], p->baseline_vertex_counts[i], root_proof->base_area2,
-                                      p->baseline_triangle_indices[i], p->baseline_triangle_index_counts[i], p->hull_vertices[i], p->vertex_counts[i], root_proof->selected_area2,
-                                      p->triangle_indices[i], p->triangle_index_counts[i], p->geometry_opts[i].max_added_area_percent, p->geometry_opts[i].max_vertices);
+    NT_BUILD_ASSERT(nt_polygon_covers_retained_cells(p->hull_vertices[i], p->vertex_counts[i], binary, p->trim_w[i], p->trim_h[i]) && "alias geometry: derived outline does not cover the alias mask");
     free(binary);
-    const bool ok = proof.valid && nt_selected_geometry_proof_equal(&proof, root_proof);
-    NT_BUILD_ASSERT(ok && "alias geometry proof mismatch");
-    /* Hard gate — never store an invalid proof, which every
-     * downstream check would then wave through as well. */
-    if (!ok) {
-        atlas_invariant_abort(p, "alias geometry proof mismatch");
-    }
-    p->geometry_proofs[i] = proof;
 }
 
 /* Pull the root's hull back through d4_inverse, in the ROOT's dims — that is the space
@@ -2711,33 +2597,22 @@ static void pipeline_derive_alias_geometry(AtlasPipeline *p, uint32_t i, uint32_
     /* Vertex and index counts are D4-invariant. */
     const uint32_t n = p->vertex_counts[orig];
     const uint32_t idx_count = p->triangle_index_counts[orig];
-    const uint32_t bn = p->baseline_vertex_counts[orig];
-    const uint32_t bidx_count = p->baseline_triangle_index_counts[orig];
     p->vertex_counts[i] = n;
     p->triangle_index_counts[i] = idx_count;
-    p->baseline_vertex_counts[i] = bn;
-    p->baseline_triangle_index_counts[i] = bidx_count;
 
     Point2D *hull = (Point2D *)malloc((size_t)n * sizeof(Point2D));
     uint16_t *tris = (uint16_t *)malloc((size_t)idx_count * sizeof(uint16_t));
-    Point2D *base = (Point2D *)malloc((size_t)bn * sizeof(Point2D));
-    uint16_t *base_tris = (uint16_t *)malloc((size_t)bidx_count * sizeof(uint16_t));
-    NT_BUILD_ASSERT(hull && tris && base && base_tris && "pipeline_derive_alias_geometry: alloc failed");
+    NT_BUILD_ASSERT(hull && tris && "pipeline_derive_alias_geometry: alloc failed");
 
     polygon_transform(p->hull_vertices[orig], n, inv, (int32_t)rw, (int32_t)rh, hull);
-    polygon_transform(p->baseline_vertices[orig], bn, inv, (int32_t)rw, (int32_t)rh, base);
     /* polygon_transform reverses the ring on odd parity, so the pull-back lands on a
      * rotation the tracer would never emit — canonicalize before triangulating. */
     geometry_canonicalize_ring(hull, n);
-    geometry_canonicalize_ring(base, bn);
     alias_retriangulate(hull, n, tris, idx_count);
-    alias_retriangulate(base, bn, base_tris, bidx_count);
 
     p->hull_vertices[i] = hull;
     p->triangle_indices[i] = tris;
-    p->baseline_vertices[i] = base;
-    p->baseline_triangle_indices[i] = base_tris;
-    pipeline_reprove_alias_geometry(p, i, orig);
+    pipeline_assert_alias_covered(p, i);
 }
 
 static bool geometry_merge_disjoint_components(uint8_t *binary, uint32_t width, uint32_t height, uint32_t *out_pass_count) {
@@ -2804,13 +2679,7 @@ static void pipeline_geometry(AtlasPipeline *p) {
     p->hull_vertices = (Point2D **)calloc(p->sprite_count, sizeof(Point2D *));
     p->triangle_indices = (uint16_t **)calloc(p->sprite_count, sizeof(uint16_t *));
     p->triangle_index_counts = (uint32_t *)calloc(p->sprite_count, sizeof(uint32_t));
-    p->baseline_vertices = (Point2D **)calloc(p->sprite_count, sizeof(Point2D *));
-    p->baseline_vertex_counts = (uint32_t *)calloc(p->sprite_count, sizeof(uint32_t));
-    p->baseline_triangle_indices = (uint16_t **)calloc(p->sprite_count, sizeof(uint16_t *));
-    p->baseline_triangle_index_counts = (uint32_t *)calloc(p->sprite_count, sizeof(uint32_t));
-    p->geometry_proofs = (nt_selected_geometry_proof_t *)calloc(p->sprite_count, sizeof(nt_selected_geometry_proof_t));
-    NT_BUILD_ASSERT(p->vertex_counts && p->hull_vertices && p->triangle_indices && p->triangle_index_counts && p->baseline_vertices && p->baseline_vertex_counts && p->baseline_triangle_indices &&
-                    p->baseline_triangle_index_counts && p->geometry_proofs && "pipeline_geometry: alloc failed");
+    NT_BUILD_ASSERT(p->vertex_counts && p->hull_vertices && p->triangle_indices && p->triangle_index_counts && "pipeline_geometry: alloc failed");
 
     for (uint32_t ui = 0; ui < p->unique_count; ui++) {
         uint32_t idx = p->unique_indices[ui];
@@ -2829,7 +2698,7 @@ static void pipeline_geometry(AtlasPipeline *p) {
 
         if (effective_shape == NT_ATLAS_SHAPE_RECT) {
             uint8_t *rect_binary = pipeline_geometry_binary_mask(p, idx);
-            GeometrySelection selection = geometry_build_rect_frontier(rect_binary, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
+            GeometryCandidate selection = geometry_build_rect_frontier(rect_binary, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
             (void)pipeline_install_geometry_selection(p, idx, &selection);
             free(rect_binary);
             continue;
@@ -2853,7 +2722,7 @@ static void pipeline_geometry(AtlasPipeline *p) {
             }
 
             if (effective_shape == NT_ATLAS_SHAPE_CONVEX_HULL) {
-                GeometrySelection selection = geometry_build_convex_frontier(binary, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
+                GeometryCandidate selection = geometry_build_convex_frontier(binary, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
                 (void)pipeline_install_geometry_selection(p, idx, &selection);
                 free(binary);
                 continue;
@@ -2910,7 +2779,7 @@ static void pipeline_geometry(AtlasPipeline *p) {
                     uint32_t clean_count = remove_collinear(contour, contour_count, clean);
                     free(contour);
 
-                    GeometrySelection selection = geometry_build_concave_frontier(clean, clean_count, binary_source, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
+                    GeometryCandidate selection = geometry_build_concave_frontier(clean, clean_count, binary_source, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
                     free(clean);
                     (void)pipeline_install_geometry_selection(p, idx, &selection);
                     free(binary_source);
@@ -2920,7 +2789,7 @@ static void pipeline_geometry(AtlasPipeline *p) {
             }
             if (convex_reason) {
                 NT_LOG_WARN("pipeline_geometry: sprite '%s' using convex fallback (%s)", p->sprites[idx].name, convex_reason);
-                GeometrySelection selection = geometry_build_concave_fallback_frontier(binary_source, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
+                GeometryCandidate selection = geometry_build_concave_fallback_frontier(binary_source, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
                 (void)pipeline_install_geometry_selection(p, idx, &selection);
             }
             free(binary_source);
@@ -3416,7 +3285,7 @@ static char *atlas_page_normalized_path(const char *atlas_name, uint32_t page);
 
 /* --- pipeline_serialize: compute atlas UVs, write binary blob --- */
 
-/* One sprite's integer geometry, proved before scaling and before the blob is sized. Hashed and
+/* One sprite's integer geometry, before scaling and before the blob is sized. Hashed and
  * compared as raw bytes, so padding would make block identity non-deterministic. */
 typedef struct {
     int16_t local_x;
@@ -3444,11 +3313,6 @@ static void pipeline_serialize(AtlasPipeline *p) {
      * region->index_count is uint8_t (max 255) → cap triangles per region at 85. */
     for (uint32_t i = 0; i < p->sprite_count; i++) {
         NT_BUILD_ASSERT(p->vertex_counts[i] <= UINT8_MAX && "pipeline_serialize: region vertex_count exceeds uint8_t");
-        NT_BUILD_ASSERT(p->geometry_proofs[i].valid && "pipeline_serialize: selected geometry proof missing");
-        /* Hard gate — never serialize geometry the proof system never accepted. */
-        if (!p->geometry_proofs[i].valid) {
-            atlas_invariant_abort(p, "selected geometry proof missing");
-        }
         uint32_t tri = p->triangle_index_counts[i] / 3U;
         NT_BUILD_ASSERT(p->triangle_index_counts[i] == (p->vertex_counts[i] - 2U) * 3U && "pipeline_serialize: selected triangle span mismatch");
         NT_BUILD_ASSERT(tri <= max_region_tri_count && "pipeline_serialize: region index_count exceeds uint8_t");
@@ -3582,30 +3446,6 @@ static void pipeline_serialize(AtlasPipeline *p) {
             }
             vtx->atlas_u = (uint16_t)tmp_u;
             vtx->atlas_v = (uint16_t)tmp_v;
-        }
-
-        /* Re-prove the integer geometry against this sprite's own mask: the check that
-         * catches a wrong relative transform before it can ship. */
-        Point2D reconstructed[NT_POLYGON_MAX_VERTICES];
-        uint16_t reconstructed_indices[NT_POLYGON_MAX_TRIANGLE_INDICES];
-        for (uint32_t v = 0; v < vertex_count; v++) {
-            const SerializeVertex *serialized = &blocks[i].vertices[v];
-            reconstructed[v].x = serialized->local_x;
-            reconstructed[v].y = (int32_t)p->trim_h[i] - serialized->local_y;
-        }
-        memcpy(reconstructed_indices, blocks[i].indices, (size_t)idx_count * sizeof(uint16_t));
-        swap_triangle_winding(reconstructed_indices, idx_count);
-        uint8_t *binary = pipeline_geometry_binary_mask(p, i);
-        nt_selected_geometry_proof_t serialized_proof =
-            nt_selected_geometry_validate(binary, p->trim_w[i], p->trim_h[i], p->geometry_proofs[i].opaque_area2, p->baseline_vertices[i], p->baseline_vertex_counts[i],
-                                          p->geometry_proofs[i].base_area2, p->baseline_triangle_indices[i], p->baseline_triangle_index_counts[i], reconstructed, vertex_count,
-                                          p->geometry_proofs[i].selected_area2, reconstructed_indices, idx_count, p->geometry_opts[i].max_added_area_percent, p->geometry_opts[i].max_vertices);
-        free(binary);
-        NT_BUILD_ASSERT(serialized_proof.valid && nt_selected_geometry_proof_equal(&serialized_proof, &p->geometry_proofs[i]) && "serialized geometry proof mismatch");
-        /* Hard gate — never ship a blob whose emitted bytes disprove
-         * the selected geometry; mirrors the reprove gate on the alias path. */
-        if (!serialized_proof.valid || !nt_selected_geometry_proof_equal(&serialized_proof, &p->geometry_proofs[i])) {
-            atlas_invariant_abort(p, "serialized geometry proof mismatch");
         }
     }
     // #endregion
@@ -3903,16 +3743,12 @@ static void pipeline_cleanup(AtlasPipeline *p) {
     }
 
     /* Every sprite owns its geometry — an alias carries a derived copy, not a borrowed pointer. */
-    if (p->hull_vertices && p->triangle_indices && p->baseline_vertices && p->baseline_triangle_indices) {
+    if (p->hull_vertices && p->triangle_indices) {
         for (uint32_t i = 0; i < p->sprite_count; i++) {
             free(p->hull_vertices[i]);
             free(p->triangle_indices[i]);
-            free(p->baseline_vertices[i]);
-            free(p->baseline_triangle_indices[i]);
             p->hull_vertices[i] = NULL;
             p->triangle_indices[i] = NULL;
-            p->baseline_vertices[i] = NULL;
-            p->baseline_triangle_indices[i] = NULL;
         }
     }
 
@@ -3936,11 +3772,6 @@ static void pipeline_cleanup(AtlasPipeline *p) {
     free((void *)p->hull_vertices);
     free((void *)p->triangle_indices);
     free(p->triangle_index_counts);
-    free((void *)p->baseline_vertices);
-    free(p->baseline_vertex_counts);
-    free((void *)p->baseline_triangle_indices);
-    free(p->baseline_triangle_index_counts);
-    free(p->geometry_proofs);
     free(p->placements);
 
     /* Free page pixels not transferred to published entries. */

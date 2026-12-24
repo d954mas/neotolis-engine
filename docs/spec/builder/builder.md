@@ -647,7 +647,7 @@ nt_build_result_t atlas_result = nt_atlas_commit(atlas);
 6. **tile_pack** — call `vector_pack` (NFP packer, see below) to assign each unique sprite to a page and (x, y) position.
 7. **compose** — blit trimmed pixels onto page buffers, run AABB edge-extrude only when packing uses rectangles; in polygon mode, require `extrude=0` and rely on `padding`.
 8. **serialize** — build the atlas blob in transaction-owned storage.
-   - Every sprite's integer geometry is proved before float conversion. Its block
+   - Every sprite's integer geometry comes proved from the geometry stage. Its block
      includes local XY, baked UVs and triangle indices; equal blocks with equal
      trim offsets share one range, first writer in add order wins. This key is
      sufficient for equal serialized geometry at the atlas's single scale.
@@ -736,7 +736,7 @@ Named mask presets are exact bit sets: `NT_ATLAS_TRANSFORMS_IDENTITY`,
 - `NT_ATLAS_SHAPE_CONVEX_HULL` — convex hull of opaque pixels via `binary_build_convex_polygon`, simplified by a bounded frontier of convex reduction, covering simplification, and the trim AABB. With enough area allowance, the selector may therefore choose the 4-vertex AABB. Skips morphological closing, contour tracing, RDP, and the concave 4-strategy pipeline entirely. Good compromise when sprites are roughly convex: noticeably denser than `RECT` without paying the full concave cost.
 - `NT_ATLAS_SHAPE_CONCAVE_CONTOUR` (default) — traces the concave alpha boundary, runs a deterministic multi-strategy frontier, and selects by the area-budget contract below. It falls back to a covering RECT/convex frontier when the traced contour is unusable (logged as a warning), so selection always succeeds. Densest packing, highest cost.
 
-**Threshold, area budget, and selected-geometry proof:**
+**Threshold, area budget, and geometry proof:**
 
 Every frontier adopts the trim-rect candidate, so with `max_vertices >= 4` geometry selection is provably total: there is no content-dependent geometry failure. An invalid selection for an in-range trim is a builder bug and asserts.
 
@@ -748,7 +748,8 @@ Every frontier adopts the trim-rect candidate, so with `max_vertices >= 4` geome
 - Donut-style transparent holes are not subtracted as "lost" pixels. The retained pixels around the hole must be covered; the simple polygon may also cover the transparent interior, and that contributes to base/total overdraw.
 - Candidate generators may temporarily produce points outside the trim rectangle while searching for a covering simplification. Before selection/publish, every candidate is clamped back to trim-local bounds and re-proved; if the clamp breaks retained-cell coverage or topology, that candidate is rejected.
 - Corner-cut candidates are nested as depth increases, so the builder bisects for a deepest cut under the combined coverage-and-validity predicate instead of testing every pixel depth. Coverage is monotone in depth; polygon validity can break at degenerate depths (e.g. two cuts meeting), so the bisection may settle on a slightly shallower — still valid and deterministic — cut. This keeps a tight candidate without making cost linear in sprite dimensions.
-- Candidate geometry and the integer geometry prepared for serialization both pass the same selected-geometry proof: inputs valid, opaque area valid, base/selected bounds, topology, full retained-cell coverage, triangulation, metric order, allowance, and ceiling. Corrupt area, allowance, ceiling, polygon, or triangle data fails the proof. Float positions are baked afterward and checked for finiteness.
+- Geometry is proved once, where it is made. A candidate enters the frontier only with valid bounds, topology, vertex count, full retained-cell coverage and triangulation, so the selected one needs no second proof. An alias outline is derived, not searched: it is re-triangulated, and its coverage is asserted against the alias's own mask. Serialization converts proved integers exactly and only asserts their ranges.
+- A retained cell is covered when no edge enters it and the outline winds around it. Its four corners do not decide: in a one-cell-wide slit all of them lie on the outline, and the cell is outside.
 - These controls affect builder geometry, composed page pixels, and atlas cache identity. They do not change the runtime API or the on-disk atlas blob format.
 
 **Premultiplied alpha (default):** atlas pages are encoded through the regular texture pipeline, and the atlas defaults set `process.alpha = PREMULTIPLIED`: every stored page level is filtered alpha-weighted and then premultiplied once, `RGB' = (RGB * A + 127) / 255`, before it is stored (uncompressed `RGBA8`) or passed to `nt_basisu_encode` (BASIS path). The resulting texture sets `NT_TEXTURE_FLAG_PREMULTIPLIED` in `NtTextureAssetHeader.flags`, and the runtime must draw with `(ONE, ONE_MINUS_SRC_ALPHA)` blending. This is what keeps NFP-packed sprites free of dark fringes at sub-pixel clearance: `(0,0,0,0)` gap pixels are the identity for premultiplied blending, so bilinear filtering at sprite edges stays correct. `STRAIGHT` pages fill gap RGB by dilation instead, and `DATA` keeps the composed RGB; `PREMULTIPLIED` with a non-RGBA8 `format`, including an sRGB one, is a hard assert.
