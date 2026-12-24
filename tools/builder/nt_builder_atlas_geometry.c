@@ -294,7 +294,7 @@ static bool triangle_diagonal_inside(const Point2D *poly, uint32_t count, uint16
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-bool nt_polygon_triangles_validate(const Point2D *poly, uint32_t poly_count, const uint16_t *indices, uint32_t index_count, uint64_t *out_area2) {
+bool nt_polygon_triangles_validate(const Point2D *poly, uint32_t poly_count, const uint16_t *indices, uint32_t index_count) {
     if (!poly || !indices || poly_count < 3 || poly_count > NT_POLYGON_MAX_VERTICES || !polygon_coordinates_widening_safe(poly, poly_count) || polygon_validate(poly, poly_count) != NT_POLYGON_VALID ||
         index_count != (poly_count - 2U) * 3U) {
         return false;
@@ -361,13 +361,10 @@ bool nt_polygon_triangles_validate(const Point2D *poly, uint32_t poly_count, con
         }
     }
 
-    if (out_area2) {
-        *out_area2 = triangle_area2;
-    }
     return true;
 }
 
-bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, uint16_t *out_indices, uint32_t *out_index_count, uint64_t *out_area2) {
+bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, uint16_t *out_indices, uint32_t *out_index_count) {
     if (!poly || !out_indices || !out_index_count || poly_count < 3 || poly_count > NT_POLYGON_MAX_VERTICES || !polygon_coordinates_widening_safe(poly, poly_count) ||
         polygon_validate(poly, poly_count) != NT_POLYGON_VALID) {
         return false;
@@ -405,7 +402,7 @@ bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, 
             }
         }
     }
-    if (!nt_polygon_triangles_validate(poly, poly_count, out_indices, index_count, out_area2)) {
+    if (!nt_polygon_triangles_validate(poly, poly_count, out_indices, index_count)) {
         return false;
     }
     *out_index_count = index_count;
@@ -418,7 +415,7 @@ nt_polygon_feasibility_t nt_polygon_feasibility(const Point2D *poly, uint32_t po
         !nt_polygon_covers_retained_cells(poly, poly_count, binary, tw, th)) {
         return result;
     }
-    result.valid = nt_polygon_triangulate_validated(poly, poly_count, result.triangle_indices, &result.triangle_index_count, &result.polygon_area2);
+    result.valid = nt_polygon_triangulate_validated(poly, poly_count, result.triangle_indices, &result.triangle_index_count);
     return result;
 }
 
@@ -1281,6 +1278,27 @@ uint32_t rdp_simplify(const Point2D *poly, const double *tolerances_sq, uint32_t
         return n;
     }
     return count;
+}
+
+void corner_cut_limits(const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t out_limits[4]) {
+    for (uint32_t corner = 0; corner < 4U; corner++) {
+        out_limits[corner] = (tw < th ? tw : th) / 2U;
+    }
+    for (uint32_t y = 0; y < th; y++) {
+        for (uint32_t x = 0; x < tw; x++) {
+            if (binary[((size_t)y * tw) + x] == 0) {
+                continue;
+            }
+            const uint32_t right = tw - 1U - x;
+            const uint32_t bottom = th - 1U - y;
+            const uint32_t depths[4] = {x + y, right + y, right + bottom, x + bottom};
+            for (uint32_t corner = 0; corner < 4U; corner++) {
+                if (depths[corner] < out_limits[corner]) {
+                    out_limits[corner] = depths[corner];
+                }
+            }
+        }
+    }
 }
 
 /* --- Polygon inflation via Clipper2 (handles concave corners correctly) --- */

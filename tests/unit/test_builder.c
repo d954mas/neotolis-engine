@@ -7610,24 +7610,49 @@ void test_polygon_full_cell_coverage_rejects_one_cell_slit(void) {
     TEST_ASSERT_TRUE(nt_polygon_covers_retained_cells(slit_down, 8, around_slit_down, 4, 3));
 }
 
+void test_corner_cut_limits_stop_at_the_nearest_retained_cell(void) {
+    const uint8_t lopsided[8 * 6] = {
+        0, 1, 1, 1, 0, 0, 0, 0, /**/
+        1, 1, 1, 1, 1, 0, 0, 0, /**/
+        1, 1, 1, 1, 1, 1, 1, 0, /**/
+        1, 1, 1, 1, 1, 1, 1, 1, /**/
+        1, 1, 1, 1, 1, 1, 1, 0, /**/
+        1, 1, 1, 1, 1, 0, 0, 0,
+    };
+    const uint32_t lopsided_limits[4] = {1, 3, 2, 0};
+    /* The empty corners are 4 deep, past half the side. */
+    const uint8_t diagonal[5 * 5] = {
+        1, 0, 0, 0, 0, /**/
+        0, 1, 0, 0, 0, /**/
+        0, 0, 1, 0, 0, /**/
+        0, 0, 0, 1, 0, /**/
+        0, 0, 0, 0, 1,
+    };
+    const uint32_t diagonal_limits[4] = {0, 2, 0, 2};
+    uint32_t limits[4];
+
+    corner_cut_limits(lopsided, 8, 6, limits);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(lopsided_limits, limits, 4);
+    corner_cut_limits(diagonal, 5, 5, limits);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(diagonal_limits, limits, 4);
+}
+
 void test_polygon_validated_triangulation_rejects_corrupt_lists(void) {
     const Point2D concave[6] = {{0, 0}, {4, 0}, {4, 4}, {2, 2}, {1, 4}, {0, 4}};
     uint16_t indices[NT_POLYGON_MAX_TRIANGLE_INDICES] = {0};
     uint32_t index_count = 0;
-    uint64_t area2 = 0;
 
-    TEST_ASSERT_TRUE(nt_polygon_triangulate_validated(concave, 6, indices, &index_count, &area2));
+    TEST_ASSERT_TRUE(nt_polygon_triangulate_validated(concave, 6, indices, &index_count));
     TEST_ASSERT_EQUAL_UINT32(12, index_count);
-    TEST_ASSERT_EQUAL_UINT64(polygon_abs_twice_area(concave, 6), area2);
-    TEST_ASSERT_TRUE(nt_polygon_triangles_validate(concave, 6, indices, index_count, NULL));
+    TEST_ASSERT_TRUE(nt_polygon_triangles_validate(concave, 6, indices, index_count));
 
     uint16_t saved = indices[0];
     indices[0] = 6;
-    TEST_ASSERT_FALSE(nt_polygon_triangles_validate(concave, 6, indices, index_count, NULL));
+    TEST_ASSERT_FALSE(nt_polygon_triangles_validate(concave, 6, indices, index_count));
     indices[0] = saved;
-    TEST_ASSERT_FALSE(nt_polygon_triangles_validate(concave, 6, indices, index_count - 3, NULL));
+    TEST_ASSERT_FALSE(nt_polygon_triangles_validate(concave, 6, indices, index_count - 3));
     indices[1] = indices[0];
-    TEST_ASSERT_FALSE(nt_polygon_triangles_validate(concave, 6, indices, index_count, NULL));
+    TEST_ASSERT_FALSE(nt_polygon_triangles_validate(concave, 6, indices, index_count));
 }
 
 /* The definition: a cell is covered when the outline clipped to it has the whole area of the cell. That
@@ -7720,7 +7745,6 @@ void test_polygon_feasibility_rejects_bounds_topology_winding_and_budget(void) {
 
     nt_polygon_feasibility_t proof = nt_polygon_feasibility(valid, 4, retained, 2, 2, 4);
     TEST_ASSERT_TRUE(proof.valid);
-    TEST_ASSERT_EQUAL_UINT64(8, proof.polygon_area2);
     TEST_ASSERT_EQUAL_UINT32(6, proof.triangle_index_count);
 
     TEST_ASSERT_FALSE(nt_polygon_feasibility(valid, 4, retained, 2, 2, 3).valid);
@@ -7767,7 +7791,7 @@ void test_geometry_frontier_adopts_tightest_per_count_and_owns_buffers(void) {
     TEST_ASSERT_EQUAL_UINT32(4, result.selected_count);
     TEST_ASSERT_EQUAL_UINT64(2, result.selected_area2);
     TEST_ASSERT_EQUAL_MEMORY(tight_quad, result.selected_poly, sizeof(tight_quad));
-    TEST_ASSERT_TRUE(nt_polygon_triangles_validate(result.selected_poly, result.selected_count, result.selected_indices, result.selected_index_count, NULL));
+    TEST_ASSERT_TRUE(nt_polygon_triangles_validate(result.selected_poly, result.selected_count, result.selected_indices, result.selected_index_count));
 }
 
 void test_geometry_frontier_equal_area_tie_is_canonical_and_order_independent(void) {
@@ -11746,6 +11770,7 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_polygon_full_cell_coverage_rejects_open_cell_boundary_crossing);
     RUN_TEST(test_polygon_full_cell_coverage_rejects_one_cell_slit);
     RUN_TEST(test_polygon_full_cell_coverage_matches_clipped_area_on_generated_outlines);
+    RUN_TEST(test_corner_cut_limits_stop_at_the_nearest_retained_cell);
     RUN_TEST(test_polygon_validated_triangulation_rejects_corrupt_lists);
     RUN_TEST(test_polygon_feasibility_rejects_bounds_topology_winding_and_budget);
     RUN_TEST(test_perp_removal_keeps_real_corner_and_stable_ties);

@@ -61,6 +61,10 @@ void rdp_tolerances_sq(const Point2D *poly, uint32_t n, double *out_tolerances_s
 /* The vertices kept at epsilon, or the whole polygon when fewer than 3 are. */
 uint32_t rdp_simplify(const Point2D *poly, const double *tolerances_sq, uint32_t n, double epsilon, Point2D *out);
 
+/* How deep each rect corner can be cut at 45 degrees and keep every retained cell, at most half the
+ * shorter side. Corners go clockwise on screen from the top left. */
+void corner_cut_limits(const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t out_limits[4]);
+
 /* --- Polygon predicates and measurements ----------------------------- */
 
 typedef enum {
@@ -81,7 +85,6 @@ enum {
 typedef struct {
     bool valid;
     uint32_t triangle_index_count;
-    uint64_t polygon_area2;
     uint16_t triangle_indices[NT_POLYGON_MAX_TRIANGLE_INDICES];
 } nt_polygon_feasibility_t;
 
@@ -98,10 +101,10 @@ nt_polygon_validity_t polygon_validate(const Point2D *poly, uint32_t count);
 bool nt_polygon_covers_retained_cells(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th);
 
 /* Validate an existing triangle list against the polygon's exact topology and area. */
-bool nt_polygon_triangles_validate(const Point2D *poly, uint32_t poly_count, const uint16_t *indices, uint32_t index_count, uint64_t *out_area2);
+bool nt_polygon_triangles_validate(const Point2D *poly, uint32_t poly_count, const uint16_t *indices, uint32_t index_count);
 
 /* Triangulate without fallback and publish only a fully validated triangle list. */
-bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, uint16_t *out_indices, uint32_t *out_index_count, uint64_t *out_area2);
+bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, uint16_t *out_indices, uint32_t *out_index_count);
 
 /* One fail-closed proof for bounds, topology, coverage, and triangulation. */
 nt_polygon_feasibility_t nt_polygon_feasibility(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t max_vertices);

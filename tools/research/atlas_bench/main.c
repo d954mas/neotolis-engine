@@ -208,7 +208,7 @@ static uint8_t *build_retained_mask(const char *path, uint8_t threshold, uint32_
 
 static bool pack_geometry_valid(const nt_bench_selected_geometry_t *geometry, const uint8_t *mask, uint32_t mask_w, uint32_t mask_h) {
     return nt_polygon_feasibility(geometry->polygon, geometry->vertex_count, mask, mask_w, mask_h, BENCH_MAX_VERTICES).valid &&
-           nt_polygon_triangles_validate(geometry->polygon, geometry->vertex_count, geometry->triangle_indices, geometry->triangle_index_count, NULL);
+           nt_polygon_triangles_validate(geometry->polygon, geometry->vertex_count, geometry->triangle_indices, geometry->triangle_index_count);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- CLI validation and one cleanup path stay linear.
