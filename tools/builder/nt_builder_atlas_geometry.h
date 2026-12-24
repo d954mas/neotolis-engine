@@ -44,8 +44,6 @@ void hull_perp_ranks(const Point2D *hull, uint32_t n, uint32_t *out_ranks);
 /* The min(n, max_vertices) vertices that greedy removal leaves; max_vertices >= 3. */
 uint32_t hull_simplify_perp(const Point2D *hull, const uint32_t *ranks, uint32_t n, uint32_t max_vertices, Point2D *out);
 
-/* --- Triangulation --------------------------------------------------- */
-
 /* --- Contour tracing and polygon simplification ---------------------- */
 
 /* Trace outer boundary of opaque pixels (CCW). Returns vertex count.
@@ -107,9 +105,6 @@ bool nt_polygon_triangulate_validated(const Point2D *poly, uint32_t poly_count, 
 
 /* One fail-closed proof for bounds, topology, coverage, and triangulation. */
 nt_polygon_feasibility_t nt_polygon_feasibility(const Point2D *poly, uint32_t poly_count, const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t max_vertices);
-
-/* Ray-casting point-in-polygon test (even-odd rule). */
-bool point_in_polygon(const Point2D *poly, uint32_t n, Point2D p);
 
 /* Float-coord point-in-polygon — used to test pixel centers (px+0.5, py+0.5)
  * against an integer polygon. Avoids the off-by-one of integer corner tests
@@ -173,8 +168,8 @@ void binary_erode_4conn(const uint8_t *in, uint8_t *out, uint32_t tw, uint32_t t
 uint32_t binary_count_components(const uint8_t *M, uint32_t tw, uint32_t th, uint8_t *visited, int32_t *stack);
 
 /* Build a convex polygon enclosing all opaque pixels of the binary mask,
- * simplified down to at most max_vertices. Caller frees returned array. */
-Point2D *binary_build_convex_polygon(const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t max_vertices, uint32_t *out_count);
+ * or NULL when there is none. Caller frees returned array. */
+Point2D *binary_build_convex_polygon(const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t *out_count);
 
 #ifdef __cplusplus
 }

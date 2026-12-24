@@ -6,7 +6,6 @@
 
 /* clang-format off */
 #include "nt_builder_atlas_geometry.h"
-#include "nt_builder_atlas_test.h" /* polygon_max_boundary_distance */
 #include "nt_builder.h"          /* NT_BUILD_ASSERT */
 #include "nt_clipper2_bridge.h"  /* nt_clipper2_inflate, nt_clipper2_triangulate */
 #include "log/nt_log.h"          /* NT_LOG_WARN */
@@ -622,9 +621,7 @@ static bool covering_encloses(const Point2D *poly, uint32_t poly_count, const Po
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 uint32_t hull_simplify_covering(const Point2D *hull, uint32_t n, uint32_t max_vertices, Point2D out[][NT_POLYGON_MAX_VERTICES]) {
-    if (polygon_validate(hull, n) != NT_POLYGON_VALID) {
-        return UINT32_MAX;
-    }
+    NT_BUILD_ASSERT(polygon_validate(hull, n) == NT_POLYGON_VALID && "hull_simplify_covering: not a valid ring");
 
     Point2D *current = (Point2D *)malloc((size_t)n * sizeof(Point2D));
     Point2D *scratch = (Point2D *)malloc((size_t)n * sizeof(Point2D));
@@ -779,18 +776,6 @@ uint32_t hull_simplify_perp(const Point2D *hull, const uint32_t *ranks, uint32_t
     return count;
 }
 
-/* --- Point-in-polygon test (ray casting, even-odd rule) --- */
-
-bool point_in_polygon(const Point2D *poly, uint32_t n, Point2D p) {
-    bool inside = false;
-    for (uint32_t i = 0, j = n - 1; i < n; j = i++) {
-        if (((poly[i].y > p.y) != (poly[j].y > p.y)) && (p.x < (int32_t)((((int64_t)(poly[j].x - poly[i].x) * (int64_t)(p.y - poly[i].y)) / (int64_t)(poly[j].y - poly[i].y)) + poly[i].x))) {
-            inside = !inside;
-        }
-    }
-    return inside;
-}
-
 /* Float-coord point-in-polygon (even-odd rule) — used to test pixel centers
  * (which live at non-integer (x+0.5, y+0.5) positions) against an integer
  * polygon. */
@@ -842,170 +827,6 @@ static double polygon_point_edge_distance_sq(const Point2D *poly, uint32_t poly_
     }
     return min_d_sq;
 }
-
-// #region test_access
-#ifdef NT_TEST_ACCESS
-typedef struct {
-    double a;
-    double b;
-    double c;
-    double begin;
-    double end;
-} BoundaryDistancePiece;
-
-static void boundary_piece_set_endpoint(BoundaryDistancePiece *piece, Point2D reference_start, Point2D reference_end, Point2D endpoint) {
-    double vx = (double)reference_end.x - (double)reference_start.x;
-    double vy = (double)reference_end.y - (double)reference_start.y;
-    double ox = (double)reference_start.x - (double)endpoint.x;
-    double oy = (double)reference_start.y - (double)endpoint.y;
-    piece->a = (vx * vx) + (vy * vy);
-    piece->b = 2.0 * ((ox * vx) + (oy * vy));
-    piece->c = (ox * ox) + (oy * oy);
-}
-
-static void boundary_piece_set_line(BoundaryDistancePiece *piece, Point2D reference_start, Point2D reference_end, Point2D edge_start, Point2D edge_end) {
-    double vx = (double)reference_end.x - (double)reference_start.x;
-    double vy = (double)reference_end.y - (double)reference_start.y;
-    double ex = (double)edge_end.x - (double)edge_start.x;
-    double ey = (double)edge_end.y - (double)edge_start.y;
-    double ox = (double)reference_start.x - (double)edge_start.x;
-    double oy = (double)reference_start.y - (double)edge_start.y;
-    double edge_len_sq = (ex * ex) + (ey * ey);
-    double cross_start = (ox * ey) - (oy * ex);
-    double cross_step = (vx * ey) - (vy * ex);
-    piece->a = (cross_step * cross_step) / edge_len_sq;
-    piece->b = (2.0 * cross_start * cross_step) / edge_len_sq;
-    piece->c = (cross_start * cross_start) / edge_len_sq;
-}
-
-static uint32_t boundary_edge_pieces(Point2D reference_start, Point2D reference_end, Point2D edge_start, Point2D edge_end, BoundaryDistancePiece *pieces) {
-    double ex = (double)edge_end.x - (double)edge_start.x;
-    double ey = (double)edge_end.y - (double)edge_start.y;
-    double edge_len_sq = (ex * ex) + (ey * ey);
-    if (edge_len_sq == 0.0) {
-        pieces[0].begin = 0.0;
-        pieces[0].end = 1.0;
-        boundary_piece_set_endpoint(&pieces[0], reference_start, reference_end, edge_start);
-        return 1;
-    }
-
-    double vx = (double)reference_end.x - (double)reference_start.x;
-    double vy = (double)reference_end.y - (double)reference_start.y;
-    double ox = (double)reference_start.x - (double)edge_start.x;
-    double oy = (double)reference_start.y - (double)edge_start.y;
-    double projection_start = ((ox * ex) + (oy * ey)) / edge_len_sq;
-    double projection_step = ((vx * ex) + (vy * ey)) / edge_len_sq;
-    double cuts[4] = {0.0, 1.0, 0.0, 0.0};
-    uint32_t cut_count = 2;
-    if (projection_step != 0.0) {
-        double zero_crossing = -projection_start / projection_step;
-        double one_crossing = (1.0 - projection_start) / projection_step;
-        if (zero_crossing > 0.0 && zero_crossing < 1.0) {
-            cuts[cut_count++] = zero_crossing;
-        }
-        if (one_crossing > 0.0 && one_crossing < 1.0) {
-            cuts[cut_count++] = one_crossing;
-        }
-    }
-    for (uint32_t i = 1; i < cut_count; i++) {
-        double key = cuts[i];
-        uint32_t j = i;
-        while (j > 0 && cuts[j - 1] > key) {
-            cuts[j] = cuts[j - 1];
-            j--;
-        }
-        cuts[j] = key;
-    }
-
-    uint32_t piece_count = 0;
-    for (uint32_t i = 0; i + 1 < cut_count; i++) {
-        if (cuts[i + 1] <= cuts[i]) {
-            continue;
-        }
-        BoundaryDistancePiece *piece = &pieces[piece_count++];
-        piece->begin = cuts[i];
-        piece->end = cuts[i + 1];
-        double midpoint = (piece->begin + piece->end) * 0.5;
-        double projection = projection_start + (projection_step * midpoint);
-        if (projection <= 0.0) {
-            boundary_piece_set_endpoint(piece, reference_start, reference_end, edge_start);
-        } else if (projection >= 1.0) {
-            boundary_piece_set_endpoint(piece, reference_start, reference_end, edge_end);
-        } else {
-            boundary_piece_set_line(piece, reference_start, reference_end, edge_start, edge_end);
-        }
-    }
-    return piece_count;
-}
-
-static void boundary_consider_t(const Point2D *candidate, uint32_t candidate_count, Point2D start, Point2D end, double t, double *max_distance_sq) {
-    double x = (double)start.x + (t * ((double)end.x - (double)start.x));
-    double y = (double)start.y + (t * ((double)end.y - (double)start.y));
-    double distance_sq = polygon_point_edge_distance_sq(candidate, candidate_count, x, y);
-    if (distance_sq > *max_distance_sq) {
-        *max_distance_sq = distance_sq;
-    }
-}
-
-static void boundary_consider_piece_intersections(const BoundaryDistancePiece *lhs, const BoundaryDistancePiece *rhs, const Point2D *candidate, uint32_t candidate_count, Point2D start, Point2D end,
-                                                  double *max_distance_sq) {
-    double begin = lhs->begin > rhs->begin ? lhs->begin : rhs->begin;
-    double finish = lhs->end < rhs->end ? lhs->end : rhs->end;
-    if (finish < begin) {
-        return;
-    }
-    double a = lhs->a - rhs->a;
-    double b = lhs->b - rhs->b;
-    double c = lhs->c - rhs->c;
-    if (fabs(a) < 1e-12) {
-        if (fabs(b) < 1e-12) {
-            return;
-        }
-        double root = -c / b;
-        if (root >= begin && root <= finish) {
-            boundary_consider_t(candidate, candidate_count, start, end, root, max_distance_sq);
-        }
-        return;
-    }
-    double discriminant = (b * b) - (4.0 * a * c);
-    if (discriminant < 0.0) {
-        return;
-    }
-    double root_span = sqrt(discriminant);
-    double roots[2] = {(-b - root_span) / (2.0 * a), (-b + root_span) / (2.0 * a)};
-    for (uint32_t i = 0; i < 2; i++) {
-        if (roots[i] >= begin && roots[i] <= finish) {
-            boundary_consider_t(candidate, candidate_count, start, end, roots[i], max_distance_sq);
-        }
-    }
-}
-
-double polygon_max_boundary_distance(const Point2D *reference, uint32_t reference_count, const Point2D *candidate, uint32_t candidate_count) {
-    enum { MAX_CANDIDATE_VERTICES = 16, MAX_DISTANCE_PIECES = MAX_CANDIDATE_VERTICES * 3 };
-    NT_BUILD_ASSERT(reference && candidate && reference_count >= 3 && candidate_count >= 3 && candidate_count <= MAX_CANDIDATE_VERTICES);
-    double max_distance_sq = 0.0;
-    for (uint32_t reference_index = 0; reference_index < reference_count; reference_index++) {
-        Point2D start = reference[reference_index];
-        Point2D end = reference[(reference_index + 1) % reference_count];
-        BoundaryDistancePiece pieces[MAX_DISTANCE_PIECES];
-        uint32_t piece_count = 0;
-        for (uint32_t candidate_index = 0; candidate_index < candidate_count; candidate_index++) {
-            Point2D edge_start = candidate[candidate_index];
-            Point2D edge_end = candidate[(candidate_index + 1) % candidate_count];
-            piece_count += boundary_edge_pieces(start, end, edge_start, edge_end, &pieces[piece_count]);
-        }
-        for (uint32_t i = 0; i < piece_count; i++) {
-            boundary_consider_t(candidate, candidate_count, start, end, pieces[i].begin, &max_distance_sq);
-            boundary_consider_t(candidate, candidate_count, start, end, pieces[i].end, &max_distance_sq);
-            for (uint32_t j = i + 1; j < piece_count; j++) {
-                boundary_consider_piece_intersections(&pieces[i], &pieces[j], candidate, candidate_count, start, end, &max_distance_sq);
-            }
-        }
-    }
-    return sqrt(max_distance_sq);
-}
-#endif
-// #endregion
 
 /* Scanline inside/outside classification — computes per-row x-intersections
  * using EXACTLY the same edge-crossing formula as point_in_polygon_f, then
@@ -1183,7 +1004,7 @@ static bool binary_is_boundary_pixel(const uint8_t *binary, uint32_t tw, uint32_
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) — iterative convex hull + ensure-fully-enclosed refinement loop; refactoring into helpers would obscure the termination invariant
-Point2D *binary_build_convex_polygon(const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t max_vertices, uint32_t *out_count) {
+Point2D *binary_build_convex_polygon(const uint8_t *binary, uint32_t tw, uint32_t th, uint32_t *out_count) {
     uint32_t boundary_pixel_count = 0;
     for (uint32_t y = 0; y < th; y++) {
         for (uint32_t x = 0; x < tw; x++) {
@@ -1227,21 +1048,8 @@ Point2D *binary_build_convex_polygon(const uint8_t *binary, uint32_t tw, uint32_
         *out_count = 0;
         return NULL;
     }
-    if (hull_count > max_vertices) {
-        Point2D *reduced = (Point2D *)malloc((size_t)hull_count * sizeof(Point2D));
-        NT_BUILD_ASSERT(reduced && "binary_build_convex_polygon: alloc failed");
-        hull_count = hull_simplify(hull, hull_count, max_vertices, reduced);
-        free(hull);
-        hull = reduced;
-    }
-
-    Point2D *result = (Point2D *)malloc((size_t)hull_count * sizeof(Point2D));
-    NT_BUILD_ASSERT(result && "binary_build_convex_polygon: alloc failed");
-    memcpy(result, hull, (size_t)hull_count * sizeof(Point2D));
-    free(hull);
-
     *out_count = hull_count;
-    return result;
+    return hull;
 }
 
 /* --- Contour tracing: extract alpha boundary as CCW polygon --- */

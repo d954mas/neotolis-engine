@@ -7524,6 +7524,17 @@ void test_rdp_simplify_restores_input_when_epsilon_would_collapse_polygon(void) 
     TEST_ASSERT_EQUAL_MEMORY(hull, out, sizeof(hull));
 }
 
+/* A vertex that deviates more than the split above it still goes with that split. */
+void test_rdp_tolerance_is_capped_by_the_split_above(void) {
+    const Point2D ring[5] = {{5, -5}, {10, 0}, {5, 3}, {4, -2}, {0, 0}};
+    Point2D out[5];
+    double tolerances_sq[5];
+
+    rdp_tolerances_sq(ring, 5, tolerances_sq);
+    TEST_ASSERT_EQUAL_UINT32(5, rdp_simplify(ring, tolerances_sq, 5, 2.5, out));
+    TEST_ASSERT_EQUAL_UINT32(3, rdp_simplify(ring, tolerances_sq, 5, 3.2, out));
+}
+
 void test_hull_simplify_covering_keeps_earliest_equal_error_pair(void) {
     const Point2D hull[8] = {
         {3, 0}, {7, 0}, {10, 3}, {10, 7}, {7, 10}, {3, 10}, {0, 7}, {0, 3},
@@ -7533,18 +7544,17 @@ void test_hull_simplify_covering_keeps_earliest_equal_error_pair(void) {
     };
     Point2D outlines[8][NT_POLYGON_MAX_VERTICES];
 
-    TEST_ASSERT_LESS_OR_EQUAL_UINT32(7, hull_simplify_covering(hull, 8, 7, outlines));
+    TEST_ASSERT_EQUAL_UINT32(4, hull_simplify_covering(hull, 8, 7, outlines));
     TEST_ASSERT_EQUAL_MEMORY(expected, outlines[7], sizeof(expected));
+    TEST_ASSERT_EQUAL_UINT64(196, polygon_abs_twice_area(outlines[4], 4));
 }
 
-void test_hull_simplify_covering_rejects_parallel_square_and_degenerate_edges(void) {
+void test_hull_simplify_covering_rejects_parallel_square(void) {
     const Point2D square[4] = {{0, 0}, {4, 0}, {4, 4}, {0, 4}};
-    const Point2D repeated[4] = {{0, 0}, {4, 0}, {4, 0}, {0, 4}};
     Point2D outlines[4][NT_POLYGON_MAX_VERTICES];
 
     /* Parallel opposite edges: no finite 3-vertex enclosing reduction exists. */
     TEST_ASSERT_EQUAL_UINT32(4, hull_simplify_covering(square, 4, 3, outlines));
-    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, hull_simplify_covering(repeated, 4, 3, outlines));
 }
 
 void test_polygon_validate_rejects_invalid_rings_with_stable_reasons(void) {
@@ -7717,23 +7727,6 @@ void test_polygon_feasibility_rejects_bounds_topology_winding_and_budget(void) {
     TEST_ASSERT_FALSE(nt_polygon_feasibility(out_of_bounds, 4, retained, 2, 2, 4).valid);
     TEST_ASSERT_FALSE(nt_polygon_feasibility(repeated, 4, retained, 2, 2, 4).valid);
     TEST_ASSERT_FALSE(nt_polygon_feasibility(clockwise, 4, retained, 2, 2, 4).valid);
-}
-
-void test_polygon_boundary_distance_rejects_oversized_container(void) {
-    const Point2D reference[8] = {
-        {0, 0}, {8, 0}, {8, 8}, {5, 8}, {5, 3}, {3, 3}, {3, 8}, {0, 8},
-    };
-    const Point2D container[4] = {{0, 0}, {8, 0}, {8, 8}, {0, 8}};
-    uint8_t binary[8 * 8] = {0};
-    for (uint32_t y = 0; y < 8; y++) {
-        for (uint32_t x = 0; x < 8; x++) {
-            binary[(y * 8) + x] = point_in_polygon_f(reference, 8, (double)x + 0.5, (double)y + 0.5) ? 1 : 0;
-        }
-    }
-
-    TEST_ASSERT_TRUE(fabs(polygon_max_boundary_distance(reference, 8, reference, 8)) < 1e-12);
-    TEST_ASSERT_TRUE(fabs(polygon_max_boundary_distance(reference, 8, container, 4) - 3.0) < 1e-12);
-    TEST_ASSERT_TRUE(fabs(polygon_max_outside_pixel_distance(container, 4, binary, 8, 8)) < 1e-12);
 }
 
 void test_perp_removal_keeps_real_corner_and_stable_ties(void) {
@@ -11745,8 +11738,9 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_rdp_simplify_no_reduction);
     RUN_TEST(test_rdp_simplify_reduction);
     RUN_TEST(test_rdp_simplify_restores_input_when_epsilon_would_collapse_polygon);
+    RUN_TEST(test_rdp_tolerance_is_capped_by_the_split_above);
     RUN_TEST(test_hull_simplify_covering_keeps_earliest_equal_error_pair);
-    RUN_TEST(test_hull_simplify_covering_rejects_parallel_square_and_degenerate_edges);
+    RUN_TEST(test_hull_simplify_covering_rejects_parallel_square);
     RUN_TEST(test_polygon_validate_rejects_invalid_rings_with_stable_reasons);
     RUN_TEST(test_polygon_full_cell_coverage_rejects_center_only_triangle);
     RUN_TEST(test_polygon_full_cell_coverage_rejects_open_cell_boundary_crossing);
@@ -11754,7 +11748,6 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_polygon_full_cell_coverage_matches_clipped_area_on_generated_outlines);
     RUN_TEST(test_polygon_validated_triangulation_rejects_corrupt_lists);
     RUN_TEST(test_polygon_feasibility_rejects_bounds_topology_winding_and_budget);
-    RUN_TEST(test_polygon_boundary_distance_rejects_oversized_container);
     RUN_TEST(test_perp_removal_keeps_real_corner_and_stable_ties);
     RUN_TEST(test_geometry_frontier_adopts_tightest_per_count_and_owns_buffers);
     RUN_TEST(test_geometry_frontier_equal_area_tie_is_canonical_and_order_independent);

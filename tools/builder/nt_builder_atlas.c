@@ -2335,7 +2335,7 @@ static GeometryCandidate geometry_build_concave_frontier_impl(const Point2D *cle
         .opaque_area2 = geometry_retained_area2(binary_source, tw, th),
     };
     uint32_t convex_source_count = 0U;
-    Point2D *convex_source = binary_build_convex_polygon(binary_source, tw, th, UINT32_MAX, &convex_source_count);
+    Point2D *convex_source = binary_build_convex_polygon(binary_source, tw, th, &convex_source_count);
     if (max_vertices >= 4U) {
         GeometryCandidate rect = strategy_rect(tw, th);
         rect.generator_ordinal = 2;
@@ -2409,7 +2409,7 @@ static GeometryCandidate geometry_build_concave_fallback_frontier(const uint8_t 
         .opaque_area2 = geometry_retained_area2(binary_source, tw, th),
     };
     uint32_t convex_source_count = 0U;
-    Point2D *convex_source = binary_build_convex_polygon(binary_source, tw, th, UINT32_MAX, &convex_source_count);
+    Point2D *convex_source = binary_build_convex_polygon(binary_source, tw, th, &convex_source_count);
     if (max_vertices >= 4U) {
         GeometryCandidate rect = strategy_rect(tw, th);
         rect.generator_ordinal = 2;
@@ -2467,7 +2467,7 @@ static GeometryCandidate geometry_convex_reduction_candidate(const Point2D *refe
 
 static GeometryCandidate geometry_build_convex_frontier(const uint8_t *binary_source, uint32_t tw, uint32_t th, uint32_t max_vertices, float max_added_area_percent) {
     uint32_t reference_count = 0;
-    Point2D *reference = binary_build_convex_polygon(binary_source, tw, th, UINT32_MAX, &reference_count);
+    Point2D *reference = binary_build_convex_polygon(binary_source, tw, th, &reference_count);
     if (!reference || reference_count < 3) {
         free(reference);
         return (GeometryCandidate){0};
@@ -2523,21 +2523,19 @@ static GeometryCandidate geometry_build_rect_frontier(const uint8_t *binary_sour
     return selected;
 }
 
-static bool pipeline_install_geometry_selection(AtlasPipeline *p, uint32_t idx, GeometryCandidate *selection) {
+static void pipeline_install_geometry_selection(AtlasPipeline *p, uint32_t idx, GeometryCandidate *selection) {
     if (!selection->valid) {
-        geometry_candidate_discard(selection);
         /* The rect candidate makes selection total at max_vertices >= 4; only an
          * int16-local overflow can leave it invalid, and pipeline_validate reports
          * that as the actionable UNFITTABLE error. */
         NT_BUILD_ASSERT((p->trim_w[idx] > INT16_MAX || p->trim_h[idx] > INT16_MAX) && "geometry selection must be total for max_vertices >= 4");
-        return false;
+        return;
     }
     p->hull_vertices[idx] = selection->poly;
     p->vertex_counts[idx] = selection->count;
     p->triangle_indices[idx] = selection->triangle_indices;
     p->triangle_index_counts[idx] = selection->triangle_index_count;
     *selection = (GeometryCandidate){0};
-    return true;
 }
 
 static uint8_t *pipeline_geometry_binary_mask(const AtlasPipeline *p, uint32_t idx);
@@ -2549,10 +2547,6 @@ static void alias_retriangulate(const Point2D *ring, uint32_t n, uint16_t *out, 
     uint32_t produced = 0;
     const bool ok = nt_polygon_triangulate_validated(ring, n, out, &produced, NULL);
     NT_BUILD_ASSERT(ok && produced == expected_index_count && "alias geometry: derived ring failed to retriangulate");
-    /* The failure path may leave out unwritten. */
-    if (!ok || produced != expected_index_count) {
-        memset(out, 0, (size_t)expected_index_count * sizeof(uint16_t));
-    }
 }
 
 /* Invariant failures must identify the atlas before terminating.
@@ -2568,7 +2562,7 @@ static _Noreturn void atlas_invariant_abort_at(const AtlasPipeline *p, const cha
  * every gate collapsed onto the helper's own line. */
 #define atlas_invariant_abort(p, what) atlas_invariant_abort_at((p), (what), __FILE__, __LINE__)
 
-/* The alias has its own mask: an outline pulled back wrongly leaves some of its cells uncovered. */
+/* The alias has its own mask, and only the right pull-back is sure to cover it. */
 static void pipeline_assert_alias_covered(const AtlasPipeline *p, uint32_t i) {
     uint8_t *binary = pipeline_geometry_binary_mask(p, i);
     NT_BUILD_ASSERT(nt_polygon_covers_retained_cells(p->hull_vertices[i], p->vertex_counts[i], binary, p->trim_w[i], p->trim_h[i]) && "alias geometry: derived outline does not cover the alias mask");
@@ -2699,7 +2693,7 @@ static void pipeline_geometry(AtlasPipeline *p) {
         if (effective_shape == NT_ATLAS_SHAPE_RECT) {
             uint8_t *rect_binary = pipeline_geometry_binary_mask(p, idx);
             GeometryCandidate selection = geometry_build_rect_frontier(rect_binary, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
-            (void)pipeline_install_geometry_selection(p, idx, &selection);
+            pipeline_install_geometry_selection(p, idx, &selection);
             free(rect_binary);
             continue;
         }
@@ -2707,23 +2701,11 @@ static void pipeline_geometry(AtlasPipeline *p) {
         /* Polygon modes (CONVEX_HULL or CONCAVE_CONTOUR): extract a binary alpha
          * mask for the trimmed region, then dispatch on shape. */
         {
-            const uint8_t *ap = p->alpha_planes[idx];
-            uint32_t aw = p->sprites[idx].width;
-
-            uint8_t *binary = (uint8_t *)calloc((size_t)tw * th, 1);
-            NT_BUILD_ASSERT(binary && "pipeline_geometry: alloc failed");
-            for (uint32_t y = 0; y < th; y++) {
-                for (uint32_t x = 0; x < tw; x++) {
-                    uint8_t a = ap[((size_t)(p->trim_y[idx] + y) * aw) + p->trim_x[idx] + x];
-                    if (a >= geometry_opts->effective_alpha_threshold) {
-                        binary[((size_t)y * tw) + x] = 1;
-                    }
-                }
-            }
+            uint8_t *binary = pipeline_geometry_binary_mask(p, idx);
 
             if (effective_shape == NT_ATLAS_SHAPE_CONVEX_HULL) {
                 GeometryCandidate selection = geometry_build_convex_frontier(binary, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
-                (void)pipeline_install_geometry_selection(p, idx, &selection);
+                pipeline_install_geometry_selection(p, idx, &selection);
                 free(binary);
                 continue;
             }
@@ -2781,7 +2763,7 @@ static void pipeline_geometry(AtlasPipeline *p) {
 
                     GeometryCandidate selection = geometry_build_concave_frontier(clean, clean_count, binary_source, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
                     free(clean);
-                    (void)pipeline_install_geometry_selection(p, idx, &selection);
+                    pipeline_install_geometry_selection(p, idx, &selection);
                     free(binary_source);
                     free(binary);
                     continue;
@@ -2790,7 +2772,7 @@ static void pipeline_geometry(AtlasPipeline *p) {
             if (convex_reason) {
                 NT_LOG_WARN("pipeline_geometry: sprite '%s' using convex fallback (%s)", p->sprites[idx].name, convex_reason);
                 GeometryCandidate selection = geometry_build_concave_fallback_frontier(binary_source, tw, th, effective_max_verts, geometry_opts->max_added_area_percent);
-                (void)pipeline_install_geometry_selection(p, idx, &selection);
+                pipeline_install_geometry_selection(p, idx, &selection);
             }
             free(binary_source);
             free(binary);
