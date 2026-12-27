@@ -54,7 +54,7 @@ first (and can reload the clips pack live during playback). The optional third
 pack, `skeletal_showcase_extra_clips.ntpack`, holds `Knight Cheer (extra)`
 (`skeletal_showcase/kaykit/cheer.nanm`, 30 fps, `q_bits = 12`, 8.36 KB raw /
 3.47 KB gzip) exported from the same `raw/KayKit_Knight_Mixing.glb`; it stays
-closed at startup until opened on demand via `Mount +Cheer` (R6: adding a
+closed at startup until opened on demand via `Load +Cheer` (R6: adding a
 clip pack at runtime without rebuilding the character). `raw/README.md` and
 `CREDITS.md` list the raw inputs and their attribution.
 
@@ -166,11 +166,10 @@ Controls, top to bottom:
 - `Reverse`: negates the speed. Pause, step, loop and clamp all follow the
   sign.
 - `Reload clips`: at the top of the next frame (before `nt_resource_step()` and
-  `refresh_views()`) clears the clip names and closes
-  `skeletal_showcase_clips.ntpack`, then opens it again a frame later, while
-  playback is running, proving view refetch across reload without stale pointers
+  `refresh_views()`) clears the clip names and reads
+  `skeletal_showcase_clips.ntpack` again, while playback is running, proving view refetch across reload without stale pointers
   or crashes.
-- `Mount +Cheer` / `Unmount extra`: opens, or clears and closes, the optional third
+- `Load +Cheer` / `Unload extra`: opens, or clears and closes, the optional third
   pack `skeletal_showcase_extra_clips.ntpack` at runtime (R6), adding
   `Knight Cheer (extra)` to the `Clip` dropdown on the running Knight without
   rebuilding the rig.
@@ -325,7 +324,7 @@ Controls:
 - `Respawn NPCs`: destroys and recreates all `s_baked_crowd_entities` in place,
   exercising `nt_entity` + `nt_transform_comp` swap-and-pop and slot reuse
   (increments `Respawns`).
-- `Mount +Cheer` & `Swap bank (+Cheer)` / `Revert bank (7)`: opens the R6
+- `Load +Cheer` & `Swap bank (+Cheer)` / `Revert bank (7)`: opens the R6
   extra clip pack (`skeletal_showcase_extra_clips.ntpack`) and bakes a
   replacement 8-clip bank pair (`Bank (2x8 clips)`), verifies
   `nt_gfx_texture_ready`, swaps it live, and shuts down the previous bank
@@ -987,7 +986,7 @@ native OpenGL and WebGL2:
 - **Showcase end-to-end DevAPI gate (`tools/devapi/scenarios/skeletal_v1_gate.py`,
   verified on native GL + real Chromium WebGL2):** exercises all six scenes,
   live `Reload clips` (verifying reloaded clip readiness and time advancement),
-  R6 `Mount +Cheer` + `Knight Cheer (extra)`, shipped **`V1d` GPU-vs-CPU
+  R6 `Load +Cheer` + `Knight Cheer (extra)`, shipped **`V1d` GPU-vs-CPU
   parity** on the 2-binding 8-mesh Knight (`0 / 8,040` mismatched pixels on
   native GL, `0 / 7,191` on WebGL2), `Order & Instancing` 2-pass `ntcapture 5`
   (`accepted.PASS = 2`, `gl.glTexSubImage2D = 1`, `32,768 B`, `Pass 1 Depth 1/1`

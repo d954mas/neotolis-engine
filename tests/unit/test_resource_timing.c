@@ -70,7 +70,7 @@ static uint32_t activate(const uint8_t *data, uint32_t size) {
     return 100U + data[sizeof(NtShaderCodeHeader)];
 }
 
-static void register_shader(nt_activate_fn fn) { nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = fn, .deactivate = deactivate}); }
+static void register_shader(nt_activate_fn fn) { nt_resource_register_type(NT_ASSET_SHADER_CODE, fn, deactivate); }
 
 /* The registry takes its own heap copy of the static bytes. */
 static void open_copy(nt_hash32_t id, const void *data, uint32_t size) {
@@ -219,11 +219,11 @@ static void test_multiple_parses_do_not_sum(void) {
     write_pack(s_path_a, s_blob, sizeof s_blob);
     s_pack.magic = 0;
     write_pack(s_path_b, &s_pack, sizeof s_pack);
-    nt_resource_open(s_id, s_path_a);
-    nt_resource_open(s_other_id, s_path_b);
+    const nt_hash32_t good = nt_resource_open(s_path_a);
+    const nt_hash32_t bad = nt_resource_open(s_path_b);
     nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(s_id));
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(s_other_id));
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(good));
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(bad));
     TEST_ASSERT_EQUAL_UINT16(3, nt_resource_asset_count());
     assert_parse(125);
     nt_resource_step();
@@ -256,21 +256,21 @@ static void test_budget_resumes_in_name_order(void) {
 
 static void test_resident_bytes_across_close_reread_and_forget(void) {
     register_shader(activate);
-    nt_resource_set_activate_time_budget(0.0F);
     assert_bytes(0);
     open_copy(s_other_id, &s_pack, sizeof s_pack);
     write_pack(s_path_a, s_blob, sizeof s_blob);
-    nt_resource_open(s_id, s_path_a);
+    const nt_hash32_t file = nt_resource_open(s_path_a);
     nt_resource_step();
-    const nt_resource_t first = assign(s_id, 101);
-    (void)assign(s_id, 103);
+    const nt_resource_t first = assign(file, 101);
+    (void)assign(file, 103);
     nt_resource_step();
     assert_bytes(sizeof s_blob + sizeof s_pack);
     assert_parse(125);
     TEST_ASSERT_EQUAL_UINT32(2, s_activations);
-    nt_resource_close(s_id);
+    nt_resource_close(file);
     nt_resource_step();
     assert_bytes(sizeof s_pack);
+    s_tick = 0.25;
     nt_resource_restore_gpu();
     nt_resource_step(); /* issues the reread */
     nt_resource_step();
@@ -278,8 +278,8 @@ static void test_resident_bytes_across_close_reread_and_forget(void) {
     TEST_ASSERT_TRUE(nt_resource_is_ready(first));
     nt_resource_step();
     assert_bytes(sizeof s_pack);
-    assert_parse(125); /* a reread parses no list */
-    nt_resource_clear_all(s_id);
+    assert_parse(250); /* the reread checked the bytes */
+    nt_resource_clear_all(file);
     nt_resource_step();
     assert_bytes(sizeof s_pack);
     nt_resource_close(s_other_id);
@@ -304,7 +304,7 @@ static void test_retry_waits_until_deadline(void) {
     s_tick = 0.0;
     s_seconds = 1.0;
     nt_resource_set_retry_policy(4, 1000, 2000);
-    nt_resource_open(s_id, s_path_a);
+    const nt_hash32_t file = nt_resource_open(s_path_a);
     static const double waits[] = {1.0, 1.5, 2.0}; /* seconds; the third is clamped */
     for (uint32_t i = 0; i < 3; i++) {
         nt_resource_step(); /* takes the failure */
@@ -317,7 +317,7 @@ static void test_retry_waits_until_deadline(void) {
         nt_resource_step(); /* issues the read */
     }
     nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(s_id));
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(file));
 }
 
 int main(void) {

@@ -199,9 +199,9 @@ static void frame(void) {
         if (s_load_state == STATE_EMPTY) {
             nt_log_info("======== LOAD PIXEL PACK ========");
 #ifdef NT_CDN_URL
-            nt_resource_open(s_pixel_pack_id, NT_CDN_URL "/textured_quad/lenna_pixel.ntpack");
+            s_pixel_pack_id = nt_resource_open(NT_CDN_URL "/textured_quad/lenna_pixel.ntpack");
 #else
-            nt_resource_open(s_pixel_pack_id, "assets/lenna_pixel.ntpack");
+            s_pixel_pack_id = nt_resource_open("assets/lenna_pixel.ntpack");
 #endif
             s_pixel_dumped = false;
             s_load_state = STATE_PIXEL;
@@ -209,9 +209,9 @@ static void frame(void) {
         } else if (s_load_state == STATE_PIXEL) {
             nt_log_info("======== LOAD HIRES PACK ========");
 #ifdef NT_CDN_URL
-            nt_resource_open(s_hires_pack_id, NT_CDN_URL "/textured_quad/lenna_hires.ntpack");
+            s_hires_pack_id = nt_resource_open(NT_CDN_URL "/textured_quad/lenna_hires.ntpack");
 #else
-            nt_resource_open(s_hires_pack_id, "assets/lenna_hires.ntpack");
+            s_hires_pack_id = nt_resource_open("assets/lenna_hires.ntpack");
 #endif
             s_hires_dumped = false;
             s_load_state = STATE_BOTH;
@@ -398,14 +398,11 @@ int main(int argc, char *argv[]) {
     nt_resource_init();
 
     /* Register GFX activators */
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_MESH, nt_gfx_activate_mesh, nt_gfx_deactivate_mesh);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
 
     /* Compute pack IDs */
-    s_base_pack_id = nt_hash32_str("base");
-    s_pixel_pack_id = nt_hash32_str("lenna_pixel");
-    s_hires_pack_id = nt_hash32_str("lenna_hires");
 
     /* Init material system */
     nt_material_desc_t mat_desc = nt_material_desc_defaults();
@@ -476,13 +473,10 @@ int main(int argc, char *argv[]) {
 
     /* Load base pack (cube mesh + instanced shaders -- always present) */
 #ifdef NT_CDN_URL
-    nt_resource_open(s_base_pack_id, NT_CDN_URL "/textured_quad/base.ntpack");
+    s_base_pack_id = nt_resource_open(NT_CDN_URL "/textured_quad/base.ntpack");
 #else
-    nt_resource_open(s_base_pack_id, "assets/base.ntpack");
+    s_base_pack_id = nt_resource_open("assets/base.ntpack");
 #endif
-
-    /* Unlimited activation during init — small scene, activates in first frame */
-    nt_resource_set_activate_time_budget(0);
 
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();

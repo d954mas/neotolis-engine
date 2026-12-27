@@ -244,7 +244,7 @@ static nt_ui_context_t *s_ctx;
 static void *s_ui_arena;
 static nt_resource_t s_atlas;
 static nt_font_t s_font;
-static bool s_bound_font;
+static nt_hash32_t s_pack;
 static nt_material_t s_sprite_material, s_text_material;
 static nt_program_ref_t s_sprite_program, s_text_program;
 
@@ -3213,17 +3213,15 @@ static void declare_ui(void) {
 
 /* Runs once: close makes the pack state NONE. The font is filled first, from the pack bytes. */
 static void take_pack(void) {
-    const nt_hash32_t pack = nt_hash32_str("frame_inspector");
-    if (nt_resource_pack_state(pack) != NT_PACK_STATE_READY) {
+    if (nt_resource_pack_state(s_pack) != NT_PACK_STATE_READY) {
         return;
     }
     uint32_t size = 0;
-    const uint8_t *bytes = nt_resource_entry_bytes(pack, ASSET_FONT_FRAME_INSPECTOR_MONO, &size);
+    const uint8_t *bytes = nt_resource_entry_bytes(s_pack, ASSET_FONT_FRAME_INSPECTOR_MONO, &size);
     nt_font_fill(s_font, bytes, size);
     nt_ui_set_font(s_ctx, 0U, s_font);
-    s_bound_font = true;
-    nt_resource_assign_all(pack);
-    nt_resource_close(pack);
+    nt_resource_assign_all(s_pack);
+    nt_resource_close(s_pack);
 }
 
 static void link_programs(void) {
@@ -3297,7 +3295,7 @@ static void frame(void) {
     const nt_material_info_t *sprite = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *txt = nt_material_get_info(s_text_material);
     /* The 1600x900 stand-in keeps the monkey's input finite; a minimized window skips the UI frame. */
-    const bool can_render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_bound_font && nt_gfx_program_ready(sprite->program) && nt_gfx_program_ready(txt->program);
+    const bool can_render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && nt_gfx_program_ready(sprite->program) && nt_gfx_program_ready(txt->program);
     /* The wheel over the tracks (last frame's layout) belongs to the frame axis: the UI gets the pointer without it. */
     nt_pointer_t pointer = *frame_pointer();
     const nt_ui_bbox_t tracks = nt_ui_get_bbox(s_ctx, CLAY_ID("tracks").id);
@@ -3542,8 +3540,8 @@ int main(int argc, char *argv[]) {
     nt_gfx_init(&gfx);
     nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 2});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
@@ -3556,14 +3554,13 @@ int main(int argc, char *argv[]) {
     s_ctx = nt_ui_create_context(s_ui_arena, arena, &ui); /* asserts a missing or misaligned arena */
 
     /* The pack sits next to the executable, so the inspector opens files from any directory. */
-    char pack[1024];
+    char pack_path[1024];
     const char *end = NULL;
     for (const char *c = argv[0]; *c != '\0'; c++) {
         end = *c == '/' || *c == '\\' ? c : end;
     }
-    (void)snprintf(pack, sizeof(pack), "%.*sassets/frame_inspector.ntpack", end != NULL ? (int)(end - argv[0] + 1) : 0, argv[0]);
-    const nt_hash32_t pack_id = nt_hash32_str("frame_inspector");
-    nt_resource_open(pack_id, pack);
+    (void)snprintf(pack_path, sizeof(pack_path), "%.*sassets/frame_inspector.ntpack", end != NULL ? (int)(end - argv[0] + 1) : 0, argv[0]);
+    s_pack = nt_resource_open(pack_path);
     s_sprite_program = (nt_program_ref_t){.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
                                           .fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
                                           .label = "frame_inspector/sprite"};
@@ -3578,8 +3575,6 @@ int main(int argc, char *argv[]) {
     nt_ui_set_sprite_material(s_ctx, s_sprite_material);
     nt_ui_set_text_material(s_ctx, s_text_material);
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 128, .measure_cache_size = 1024});
-    nt_resource_set_activate_time_budget(0);
-
     if (s_devapi_listen && !devapi_start()) {
         return 1; /* the bot would wait for a listener that never comes */
     }

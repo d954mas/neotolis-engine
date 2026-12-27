@@ -129,7 +129,6 @@ static void link_programs(void) {
 static nt_font_t s_font;
 static nt_font_t s_rich_font[4]; /* R/B/I/BI faces for the rich block */
 
-static bool s_fonts_filled;
 static nt_atlas_region_ref_t s_atlas_white; /* the composition object's solid fill */
 static uint32_t s_rich_composition_mode;
 static bool s_input_wrap;
@@ -337,7 +336,6 @@ static void take_pack(void) {
         bytes = nt_resource_entry_bytes(s_pack_id, rich[i], &size);
         nt_font_fill(s_rich_font[i], bytes, size);
     }
-    s_fonts_filled = true;
     nt_resource_assign_all(s_pack_id);
     nt_resource_close(s_pack_id);
 }
@@ -979,10 +977,9 @@ static nt_hash32_t s_nt_stall_pack_id;
 
 EMSCRIPTEN_KEEPALIVE void nt_test_pack_stall_start(int mode) {
     NT_ASSERT(mode == 0 || mode == 1);
-    s_nt_stall_pack_id = nt_hash32_str(mode == 0 ? "stall_headers" : "stall_body");
     nt_resource_set_retry_policy(3, 20, 20);
     nt_resource_set_http_idle_timeout(1000);
-    nt_resource_open(s_nt_stall_pack_id, mode == 0 ? "/pack-stall-headers" : "/pack-stall-body");
+    s_nt_stall_pack_id = nt_resource_open(mode == 0 ? "/pack-stall-headers" : "/pack-stall-body");
 }
 EMSCRIPTEN_KEEPALIVE int nt_test_pack_stall_state(void) { return (int)nt_resource_pack_state(s_nt_stall_pack_id); }
 
@@ -1429,7 +1426,7 @@ static void frame(void) {
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A pending restore means renderer buffers may be missing; submitting
      * sprites then asserts by contract, so rendering waits it out. */
-    const bool can_render = has_fb && !s_gpu_restore_pending && s_fonts_filled && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && !s_gpu_restore_pending && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
         nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = ui_mapping, .dt = g_nt_app.dt, .pointers = &g_nt_input.pointers[g_nt_input.primary], .pointer_count = 1, .px_per_dp = g_nt_window.dpr});
@@ -1596,8 +1593,8 @@ int main(int argc, char *argv[]) {
     nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(2); /* the ui_showcase pack: two atlases */
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 8}); /* sprite, text, mesh/skeletal probes */
@@ -1619,16 +1616,14 @@ int main(int argc, char *argv[]) {
     g_nt_app.target_dt = 0.0F;
 
     /* Reuse the showcase pack (same generated asset ids); the CMake copies ui_showcase.ntpack here. */
-    s_pack_id = nt_hash32_str("ui_showcase");
 #ifdef NT_CDN_URL
-    nt_resource_open(s_pack_id, NT_CDN_URL "/ui_showcase/ui_showcase.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/ui_showcase/ui_showcase.ntpack");
 #else
-    nt_resource_open(s_pack_id, "assets/ui_showcase.ntpack");
+    s_pack_id = nt_resource_open("assets/ui_showcase.ntpack");
 #endif
 
     /* Basis fixture pack, produced per admission set by build_fixture_pack.c. */
-    s_basis_pack_id = nt_hash32_str("basis_fixture");
-    nt_resource_open(s_basis_pack_id, "assets/basis_fixture.ntpack");
+    s_basis_pack_id = nt_resource_open("assets/basis_fixture.ntpack");
 
     s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "browser/sprite";
@@ -1701,8 +1696,6 @@ int main(int argc, char *argv[]) {
     s_input_style.border_width = 1.0F;
 
     s_id_input_cyrillic = nt_ui_id("app/input_cyrillic");
-
-    nt_resource_set_activate_time_budget(0);
 
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();

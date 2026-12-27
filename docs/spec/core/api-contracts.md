@@ -140,9 +140,8 @@ Generational handles are values, not owned pointers. Passing a handle does not
 transfer ownership of the backing resource. An API that destroys, unregisters,
 invalidates, or releases backing state must say so explicitly.
 
-Virtual-resource APIs that publish a runtime handle do not automatically own or
-destroy the runtime object unless the function says it consumes ownership of the
-runtime object represented by that handle.
+`nt_resource_bind` shows an object under a name without taking it over: the game
+still destroys it, after clearing or rebinding the name.
 
 Every gfx pool sized by `nt_gfx_desc_t` (`max_shaders`, `max_programs`,
 `max_pipelines`, `max_vertex_inputs`, `max_buffers`, `max_textures`,

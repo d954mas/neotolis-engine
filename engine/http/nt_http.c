@@ -272,7 +272,8 @@ void nt_http_update(void) {
 nt_http_request_t nt_http_request(const char *url) { return nt_http_request_ex(url, NULL); }
 
 nt_http_request_t nt_http_request_ex(const char *url, const nt_http_options_t *opts) {
-    if (!s_http.initialized || url == NULL) {
+    NT_ASSERT(s_http.initialized && "nt_http is not initialized");
+    if (url == NULL) {
         return NT_HTTP_REQUEST_INVALID;
     }
     if (s_http.queue_top == 0) {

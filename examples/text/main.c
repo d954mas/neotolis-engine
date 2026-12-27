@@ -247,9 +247,9 @@ static void frame(void) {
         nt_platform_web_loading_complete();
 #endif
 #ifdef NT_CDN_URL
-        nt_resource_open(s_cjk_pack_id, NT_CDN_URL "/text/text_cjk.ntpack");
+        s_cjk_pack_id = nt_resource_open(NT_CDN_URL "/text/text_cjk.ntpack");
 #else
-        nt_resource_open(s_cjk_pack_id, "assets/text_cjk.ntpack");
+        s_cjk_pack_id = nt_resource_open("assets/text_cjk.ntpack");
 #endif
     }
     if (nt_resource_pack_state(s_cjk_pack_id) == NT_PACK_STATE_READY) {
@@ -446,7 +446,7 @@ int main(int argc, char *argv[]) {
     nt_resource_init();
 
     /* 6. Register activators */
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
 
     /* 7. Font init */
     nt_font_init(&(nt_font_desc_t){.max_fonts = 4});
@@ -457,14 +457,11 @@ int main(int argc, char *argv[]) {
     /* 9. Text renderer init */
 
     /* 11. Start base pack loading; the CJK pack opens in frame() once base is ready */
-    s_base_pack_id = nt_hash32_str("text_base");
 #ifdef NT_CDN_URL
-    nt_resource_open(s_base_pack_id, NT_CDN_URL "/text/text_base.ntpack");
+    s_base_pack_id = nt_resource_open(NT_CDN_URL "/text/text_base.ntpack");
 #else
-    nt_resource_open(s_base_pack_id, "assets/text_base.ntpack");
+    s_base_pack_id = nt_resource_open("assets/text_base.ntpack");
 #endif
-
-    s_cjk_pack_id = nt_hash32_str("text_cjk");
 
     /* 12. Declare the shader names */
     s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
@@ -485,9 +482,6 @@ int main(int argc, char *argv[]) {
         .max_glyphs = 256,
         .measure_cache_size = 256,
     });
-
-    /* 15. Unlimited activation budget during loading (0 = no time limit) */
-    nt_resource_set_activate_time_budget(0);
 
     /* 16. Run main loop */
     nt_app_run(frame);

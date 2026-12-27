@@ -1,7 +1,7 @@
 # Memory Policy
 
 Memory rules: no heap allocation in the hot path, preallocated component
-storages, resident asset metadata, transient pack blobs, fixed-capacity bump
+storages, transient pack blobs with a list of assets per pack, fixed-capacity bump
 arenas (`nt_arena_t`) and one global per-frame arena (`g_nt_mem_scratch`). Capacities split into compile-time hard caps
 and init-time component capacities chosen by the game.
 
@@ -11,7 +11,7 @@ Related: [Frame Lifecycle](frame-lifecycle.md), [Component Storage](../data/comp
 
 - no heap allocation in hot path if avoidable
 - component storages preallocated
-- asset metadata always resident
+- a pack's list of assets lives while the pack is open or names use its assets
 - pack blobs transient
 - frame temporary memory reset every frame
 - renderer staging/batch buffers explicitly sized
@@ -23,7 +23,7 @@ Related: [Frame Lifecycle](frame-lifecycle.md), [Component Storage](../data/comp
 
 Lifetime ≈ engine/application lifetime.
 
-Examples: entity tables, component storages, asset metadata, shader metadata, persistent runtime pools.
+Examples: entity tables, component storages, resource names, shader metadata, persistent runtime pools.
 
 ### Pack/blob transient memory
 

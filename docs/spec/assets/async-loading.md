@@ -24,15 +24,15 @@ when its activator refused it or its pack's bytes could not be read.
 ## Loading flow
 
 ```text
-nt_resource_open(pack, path)        → request starts, LOADING
+pack = nt_resource_open(path)       → request starts, LOADING
 nt_resource_step, some frames later → takes the bytes, reads the list, READY
 nt_resource_assign_all(pack)        → names point at the entries (game code)
-nt_resource_step                    → creates assets within the budget, names show them
+nt_resource_step                    → creates the assets, names show them
 nt_resource_close(pack)             → bytes go once the assigned assets are created
 ```
 
 The path is a URL for `nt_http` on web, where relative paths resolve against the page, and a
-file for `nt_fs` on native. To load a pack over the network on native, download it with `nt_http` and
+file for `nt_fs` on native; the game initializes both modules, and a request without it asserts. To load a pack over the network on native, download it with `nt_http` and
 hand the bytes over with `nt_resource_open_memory`.
 
 `nt_resource_pack_progress` reports transport progress on web, ends at the file size, and stays 0 on native.
@@ -41,16 +41,19 @@ hand the bytes over with `nt_resource_open_memory`.
 
 A closed pack has no bytes. When a name needs one of its assets that has no object, which happens
 after a context loss, the step reads the same path again and frees the bytes once the assets are
-created. A pack never has two requests: opening a pack that is being reread joins that request. If
+created. A pack never has two requests: opening a pack that is being reread joins that request and
+its series of attempts. If
 no name waits for the bytes any more, the reread still finishes, retries included, and the bytes are
 freed on arrival. A pack that no name uses at all is forgotten together with its request.
 
 A reread must return the file first read: its size and checksum are compared, and the checksum
 covers the list, so known offsets still fit. Other bytes, for example after a new deployment, or
 attempts that ran out make the pack FAILED. Its waiting assets become FAILED and the created ones
-stay; the names that waited report `NT_ASSET_STATE_FAILED`. `nt_resource_restore_gpu` starts another
-reread. The game may also open the pack again and, once it is READY, assign again. To take the changed file, the game
-empties the pack's names with `nt_resource_clear_all` and opens the pack after the next step. In both
+stay; the names that waited report `NT_ASSET_STATE_FAILED`, which a game watches after a loss.
+
+To try again, open the pack and close it: once the bytes arrive, the names that waited fill in
+without another assign. `nt_resource_restore_gpu` starts another reread too. To take a changed file, the
+game empties the pack's names with `nt_resource_clear_all` and opens the pack after the next step. In both
 cases a pack that is still open is closed first.
 
 ## HTTP requests — nt_http contract
@@ -160,8 +163,9 @@ shutdown/init.
 ## Asset activation
 
 `nt_resource_step()` creates the assets that names point at, in declaration order of the names,
-until `nt_resource_set_activate_time_budget` runs out (default 8 ms). It attempts at least one per
-step; a zero budget is unlimited. One activation is never interrupted. Entries without a name are
+until the limit of `nt_resource_set_activate_time_budget` runs out. By default there is no limit, and
+everything assigned from a READY pack exists after one step; a game that streams while it draws sets
+one. A step attempts at least one asset. One activation is never interrupted. Entries without a name are
 never created. The order of the whole step is in
 [Resource System](resource.md#resource-step); callbacks follow the
 [callback contract](resource.md#resource-callback-contract).
@@ -169,7 +173,7 @@ never created. The order of the whole step is in
 ## Retry policy
 
 Normal load failures use 1-2 retries with exponential backoff. After retries fail the pack is FAILED with
-an error log and the game decides: show an error, or close the pack and open it again. Each open and each
+an error log and the game decides: show an error, or close the pack and open it again. Each load and each
 reread starts a new series of attempts. Rejected bytes (not a pack, a wrong checksum, another file on a
 reread) fail the pack without a retry.
 

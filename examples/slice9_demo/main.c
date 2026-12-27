@@ -124,8 +124,6 @@ static void link_programs(void) {
 }
 static nt_font_t s_font;
 
-static bool s_font_bound;
-
 /* Art refs filled upfront (init_atlas_refs); they resolve by name at emit. */
 static nt_atlas_region_ref_t s_panel_beige_ref;
 static nt_atlas_region_ref_t s_panel_blue_ref;
@@ -167,7 +165,6 @@ static void take_pack(void) {
     const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_SLICE9_DEMO_FONT, &size);
     nt_font_fill(s_font, bytes, size);
     nt_ui_set_font(s_ctx, 0U, s_font);
-    s_font_bound = true;
     nt_resource_assign_all(s_pack_id);
     nt_resource_close(s_pack_id);
 }
@@ -411,7 +408,7 @@ static void frame(void) {
 
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool can_render = has_fb && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
         /* Pass the RAW device pointer; the ctx converts it via the scale-derived viewport. */
@@ -547,8 +544,8 @@ int main(int argc, char *argv[]) {
     nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
@@ -561,11 +558,10 @@ int main(int argc, char *argv[]) {
 
     g_nt_app.target_dt = 0.0F;
 
-    s_pack_id = nt_hash32_str("slice9_demo");
 #ifdef NT_CDN_URL
-    nt_resource_open(s_pack_id, NT_CDN_URL "/slice9_demo/slice9_demo.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/slice9_demo/slice9_demo.ntpack");
 #else
-    nt_resource_open(s_pack_id, "assets/slice9_demo.ntpack");
+    s_pack_id = nt_resource_open("assets/slice9_demo.ntpack");
 #endif
 
     s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
@@ -602,8 +598,6 @@ int main(int argc, char *argv[]) {
         .max_glyphs = 256,
         .measure_cache_size = 256,
     });
-
-    nt_resource_set_activate_time_budget(0);
 
     /* nt_metrics is the perf store; the overlay HUD is a pure consumer, so init metrics first. */
     nt_metrics_init();

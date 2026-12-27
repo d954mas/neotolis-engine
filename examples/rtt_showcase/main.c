@@ -108,7 +108,6 @@ static void link_programs(void) {
 }
 static nt_font_t s_font;
 static nt_atlas_region_ref_t s_white_ref;
-static bool s_font_bound;
 
 static const nt_ui_label_style_t s_title_style = {
     .font_id = 0,
@@ -272,7 +271,6 @@ static void take_pack(void) {
     const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_RTT_SHOWCASE_FONT, &size);
     nt_font_fill(s_font, bytes, size);
     nt_ui_set_font(s_ui_ctx, 0U, s_font);
-    s_font_bound = true;
     nt_resource_assign_all(s_pack_id);
     nt_resource_close(s_pack_id);
 }
@@ -314,7 +312,7 @@ static void declare_slider_control(const char *title, const char *value_text, ui
 static bool ui_ready(void) {
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    return s_font_bound && sprite_info != NULL && nt_gfx_program_ready(sprite_info->program) && text_info != NULL && nt_gfx_program_ready(text_info->program);
+    return sprite_info != NULL && nt_gfx_program_ready(sprite_info->program) && text_info != NULL && nt_gfx_program_ready(text_info->program);
 }
 
 /* Before the first pass: slider values apply to this frame's scene and blur. */
@@ -562,8 +560,8 @@ int main(void) {
 #endif
     nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
@@ -572,11 +570,10 @@ int main(void) {
     s_ui_ctx = nt_ui_create_context(s_ui_arena, sizeof s_ui_arena, &ui_desc);
     NT_ASSERT(s_ui_ctx != NULL && "rtt_showcase: failed to create UI context");
 
-    s_pack_id = nt_hash32_str("rtt_showcase");
 #ifdef NT_CDN_URL
-    nt_resource_open(s_pack_id, NT_CDN_URL "/rtt_showcase/rtt_showcase.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/rtt_showcase/rtt_showcase.ntpack");
 #else
-    nt_resource_open(s_pack_id, "assets/rtt_showcase.ntpack");
+    s_pack_id = nt_resource_open("assets/rtt_showcase.ntpack");
 #endif
 
     s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
@@ -610,8 +607,6 @@ int main(void) {
         .max_glyphs = 256,
         .measure_cache_size = 256,
     });
-    nt_resource_set_activate_time_budget(0);
-
     memset(&s_demo, 0, sizeof(s_demo));
     s_demo.sample_zoom = 1.0F;
     s_demo.blur_radius = 8.0F;

@@ -1,6 +1,6 @@
 """End-to-end skeletal v1 gate driving skeletal_showcase on native GL and WebGL2.
 
-Verifies all six scenes, clip-pack live reload, R6 extra clip pack mount and
+Verifies all six scenes, clip-pack live reload, R6 extra clip pack load and
 replacement bank swap, entity destroy/respawn, sequential DEPTH24 + Color
 two-pass rendering (with ntcapture pass + glTexSubImage2D proof), Stress direct
 instancing (CPU and Baked FP16), GPU-vs-CPU parity via skeletal_compare, and
@@ -39,7 +39,7 @@ STRESS_MODES = ("CPU", "Baked FP32", "Baked FP16")
 RIGS = ("Humanoid", "Fox", "CesiumMan", "Knight")
 KNIGHT_CLIPS = ("none", "Knight Idle", "Knight Walk", "Knight Run", "Knight Jump", "Knight Punch", "Knight Death", "Knight Stand up", "Knight Cheer (extra)")
 
-_RELOAD_RE = re.compile(r"^Reloads: (\d+) \| Extra: (unmounted|loading|ready)$")
+_RELOAD_RE = re.compile(r"^Reloads: (\d+) \| Extra: (not loaded|loading|ready)$")
 _TRANSPORT_RE = re.compile(r"^(.+?)  ([0-9.]+) / ([0-9.]+) s$")
 _PASS1_RE = re.compile(r"^Pass 1 \(Depth\): draws (\d+) / exp (\d+)$")
 _PASS2_RE = re.compile(r"^Pass 2 \(Color\): draws (\d+) / exp (\d+)$")
@@ -249,7 +249,7 @@ def run(client, out_dir):
     client.wait_frames(6)
     report["scenes"]["skeleton_pose"] = _capture_stage(client, output, "01_skeleton_pose")
 
-    # 2. Skinned Meshes: Knight reload clips + R6 Mount +Cheer + V1d GPU-vs-CPU compare + WebGL2 restore
+    # 2. Skinned Meshes: Knight reload clips + R6 Load +Cheer + V1d GPU-vs-CPU compare + WebGL2 restore
     _select_scene(client, "Skinned Meshes")
     _select_combo_v(client, RIGS, "Knight")
     client.wait_frames(10)

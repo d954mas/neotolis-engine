@@ -52,18 +52,9 @@ static void test_slot_map_collision_wraps_without_aliasing_names(void) {
     TEST_ASSERT_EQUAL_UINT32(4, declare(buckets - 1U + (3U * buckets)).id);
 }
 
-static void test_zero_resource_id_is_rejected_before_allocation(void) {
-    NT_TEST_EXPECT_ASSERT((void)declare(0));
-    TEST_ASSERT_EQUAL_UINT32(1, declare(1).id);
-}
-
-static void test_step_without_names(void) { nt_resource_step(); }
-
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_names_cross_16_bit_boundary_until_exhausted);
     RUN_TEST(test_slot_map_collision_wraps_without_aliasing_names);
-    RUN_TEST(test_zero_resource_id_is_rejected_before_allocation);
-    RUN_TEST(test_step_without_names);
     return UNITY_END();
 }

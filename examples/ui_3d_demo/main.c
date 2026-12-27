@@ -169,7 +169,6 @@ static void link_programs(void) {
     }
 }
 static nt_font_t s_font;
-static bool s_font_bound;
 
 /* UI. */
 static nt_ui_context_t *s_ctx;
@@ -515,7 +514,6 @@ static void take_pack(void) {
     const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_3D_DEMO_FONT, &size);
     nt_font_fill(s_font, bytes, size);
     nt_ui_set_font(s_ctx, 0U, s_font);
-    s_font_bound = true;
     nt_resource_assign_all(s_pack_id);
     nt_resource_close(s_pack_id);
 }
@@ -700,9 +698,6 @@ static void draw_hud_block(const char *text, float x, float y, float size, uint3
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void draw_hud(float fb_w, float fb_h) {
-    if (!s_font_bound) {
-        return;
-    }
     nt_text_renderer_set_material(s_overlay_text_material);
 
     const uint32_t white = NT_RGBA8(242, 242, 250, 255);
@@ -890,7 +885,7 @@ static void frame(void) {
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A minimized window (empty framebuffer) skips the UI frame; the 800x600 stand-in only keeps the scene math finite. */
     const bool ui_can_render =
-        g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+        g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (ui_can_render) {
         nt_pointer_t aim = g_nt_input.pointers[g_nt_input.primary];
@@ -928,15 +923,13 @@ static void frame(void) {
         nt_ui_walk(s_ctx);
 
         /* World-space text with no background, drawn after the scene it may cover. */
-        if (s_font_bound) {
-            const uint32_t yellow = NT_RGBA8(255, 255, 51, 255);
-            nt_text_renderer_set_material(s_text_material);
-            mat4 text_model;
-            glm_mat4_identity(text_model);
-            glm_translate(text_model, (vec3){-7.0F, 4.0F, 0.0F});
-            const nt_text_style_t style = {.font = s_font, .size = 0.8F, .color = yellow};
-            nt_text_renderer_draw(&style, (const float *)text_model, "HELLO 3D WORLD");
-        }
+        const uint32_t yellow = NT_RGBA8(255, 255, 51, 255);
+        nt_text_renderer_set_material(s_text_material);
+        mat4 text_model;
+        glm_mat4_identity(text_model);
+        glm_translate(text_model, (vec3){-7.0F, 4.0F, 0.0F});
+        const nt_text_style_t style = {.font = s_font, .size = 0.8F, .color = yellow};
+        nt_text_renderer_draw(&style, (const float *)text_model, "HELLO 3D WORLD");
     }
 
     /* HUD: ortho VP. */
@@ -1027,8 +1020,8 @@ int main(int argc, char *argv[]) {
     nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 6}); /* sprite, text, overlay sprite+text, + margin */
     nt_font_init(&(nt_font_desc_t){.max_fonts = 2});
@@ -1045,11 +1038,10 @@ int main(int argc, char *argv[]) {
 
     g_nt_app.target_dt = 0.0F;
 
-    s_pack_id = nt_hash32_str("ui_3d_demo");
 #ifdef NT_CDN_URL
-    nt_resource_open(s_pack_id, NT_CDN_URL "/ui_3d_demo/ui_3d_demo.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/ui_3d_demo/ui_3d_demo.ntpack");
 #else
-    nt_resource_open(s_pack_id, "assets/ui_3d_demo.ntpack");
+    s_pack_id = nt_resource_open("assets/ui_3d_demo.ntpack");
 #endif
 
     s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
@@ -1112,7 +1104,6 @@ int main(int argc, char *argv[]) {
         .measure_cache_size = 256,
     });
 
-    nt_resource_set_activate_time_budget(0);
     /* nt_metrics is the perf store; the overlay HUD is a pure consumer, so init metrics first. */
     nt_metrics_init();
     nt_debug_overlay_init();

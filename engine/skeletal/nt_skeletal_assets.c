@@ -194,9 +194,9 @@ void nt_skeletal_assets_init(uint16_t max_assets) {
     s_assets.slots = (nt_skeletal_slot_t *)calloc((size_t)max_assets + 1U, sizeof(nt_skeletal_slot_t));
     NT_ASSERT(s_assets.slots);
 
-    nt_resource_register_type(NT_ASSET_SKELETON, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skeleton, .deactivate = nt_skeletal_assets_deactivate});
-    nt_resource_register_type(NT_ASSET_SKIN_BINDING, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_skin_binding, .deactivate = nt_skeletal_assets_deactivate});
-    nt_resource_register_type(NT_ASSET_CLIP, &(nt_resource_type_desc_t){.activate = nt_skeletal_assets_activate_clip, .deactivate = nt_skeletal_assets_deactivate});
+    nt_resource_register_type(NT_ASSET_SKELETON, nt_skeletal_assets_activate_skeleton, nt_skeletal_assets_deactivate);
+    nt_resource_register_type(NT_ASSET_SKIN_BINDING, nt_skeletal_assets_activate_skin_binding, nt_skeletal_assets_deactivate);
+    nt_resource_register_type(NT_ASSET_CLIP, nt_skeletal_assets_activate_clip, nt_skeletal_assets_deactivate);
 }
 
 void nt_skeletal_assets_shutdown(void) {

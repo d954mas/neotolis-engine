@@ -12,6 +12,7 @@
 /* clang-format off */
 #include "drawable_comp/nt_drawable_comp.h"
 #include "entity/nt_entity.h"
+#include "fs/nt_fs.h"
 #include "material/nt_material.h"
 #include "material_comp/nt_material_comp.h"
 #include "mesh_comp/nt_mesh_comp.h"
@@ -51,8 +52,9 @@ void setUp(void) {
     TEST_ASSERT_EQUAL_INT(NT_OK, nt_drawable_comp_init(&ddesc));
     nt_mesh_comp_desc_t mdesc = nt_mesh_comp_desc_defaults();
     TEST_ASSERT_EQUAL_INT(NT_OK, nt_mesh_comp_init(&mdesc));
+    nt_fs_init();
     nt_resource_init();
-    nt_resource_register_type(NT_ASSET_BLOB, &(nt_resource_type_desc_t){.activate = obs_blob_activate, .deactivate = obs_blob_deactivate});
+    nt_resource_register_type(NT_ASSET_BLOB, obs_blob_activate, obs_blob_deactivate);
     /* material runtime + component, for the NT_REF_MATERIAL label-resolution test. */
     nt_material_desc_t matdesc = nt_material_desc_defaults();
     nt_material_init(&matdesc);
@@ -68,6 +70,7 @@ void tearDown(void) {
     nt_material_comp_shutdown();
     nt_material_shutdown();
     nt_resource_shutdown();
+    nt_fs_shutdown();
     nt_mesh_comp_shutdown();
     nt_drawable_comp_shutdown();
     nt_transform_comp_shutdown();
@@ -577,14 +580,13 @@ static void test_resource_list_packs(void) {
     const nt_hash32_t ready = nt_hash32_str("list_ready");
     const nt_hash32_t closed = nt_hash32_str("list_closed");
     const nt_hash32_t failed = nt_hash32_str("list_failed");
-    const nt_hash32_t loading = nt_hash32_str("list_loading");
     open_blob_pack(ready, 0x100U, 2, OBS_NO_FAILING_ASSET);
     open_blob_pack(closed, 0x200U, 1, OBS_NO_FAILING_ASSET);
     nt_resource_assign_all(closed);
     nt_resource_step();
-    nt_resource_close(closed);                                     /* listed while a name uses its asset */
-    nt_resource_open_memory(failed, (uint8_t *)calloc(1, 64), 64); /* not a pack */
-    nt_resource_open(loading, "never/arrives.ntpack");             /* the I/O stubs leave it between attempts */
+    nt_resource_close(closed);                                            /* listed while a name uses its asset */
+    nt_resource_open_memory(failed, (uint8_t *)calloc(1, 64), 64);        /* not a pack */
+    const nt_hash32_t loading = nt_resource_open("never/arrives.ntpack"); /* the I/O stub leaves it between attempts */
 
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\"}"));
     cJSON *r = result_of(root);

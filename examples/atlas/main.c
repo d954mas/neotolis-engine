@@ -257,12 +257,10 @@ int main(int argc, char *argv[]) {
 #endif
     nt_resource_init();
 
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_MESH, nt_gfx_activate_mesh, nt_gfx_deactivate_mesh);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
-
-    s_pack_id = nt_hash32_str("atlas_demo");
 
     nt_material_desc_t mat_desc = nt_material_desc_defaults();
     nt_material_init(&mat_desc);
@@ -314,12 +312,10 @@ int main(int argc, char *argv[]) {
 
     /* Load atlas pack */
 #ifdef NT_CDN_URL
-    nt_resource_open(s_pack_id, NT_CDN_URL "/atlas/atlas_demo.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/atlas/atlas_demo.ntpack");
 #else
-    nt_resource_open(s_pack_id, "assets/atlas_demo.ntpack");
+    s_pack_id = nt_resource_open("assets/atlas_demo.ntpack");
 #endif
-
-    nt_resource_set_activate_time_budget(0);
 
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();

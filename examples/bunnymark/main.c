@@ -148,9 +148,9 @@ static bool tap_zone_hit(float px, float py, float w, float h) {
 static void toggle_atlas_quality(void) {
     if (nt_resource_pack_state(s_hd_pack_id) == NT_PACK_STATE_NONE) {
 #ifdef NT_CDN_URL
-        nt_resource_open(s_hd_pack_id, NT_CDN_URL "/bunnymark/bunnymark_hd.ntpack");
+        s_hd_pack_id = nt_resource_open(NT_CDN_URL "/bunnymark/bunnymark_hd.ntpack");
 #else
-        nt_resource_open(s_hd_pack_id, "assets/bunnymark_hd.ntpack");
+        s_hd_pack_id = nt_resource_open("assets/bunnymark_hd.ntpack");
 #endif
     }
     s_hd_wanted = !s_hd_wanted;
@@ -528,8 +528,8 @@ int main(int argc, char **argv) {
     nt_resource_init();
 
     /* Activators */
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(2); /* a replaced atlas lives until the next step */
 
     /* Components — capacity sized for full bunny pool. */
@@ -551,14 +551,11 @@ int main(int argc, char **argv) {
     g_nt_app.target_dt = 0.0F;
 
     /* Open the SD pack; the HD pack opens on the first toggle. */
-    s_pack_id = nt_hash32_str("bunnymark_sd");
 #ifdef NT_CDN_URL
-    nt_resource_open(s_pack_id, NT_CDN_URL "/bunnymark/bunnymark_sd.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/bunnymark/bunnymark_sd.ntpack");
 #else
-    nt_resource_open(s_pack_id, "assets/bunnymark_sd.ntpack");
+    s_pack_id = nt_resource_open("assets/bunnymark_sd.ntpack");
 #endif
-
-    s_hd_pack_id = nt_hash32_str("bunnymark_hd");
 
     /* Resource handles */
     s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
@@ -590,8 +587,6 @@ int main(int argc, char **argv) {
         .max_glyphs = 256,
         .measure_cache_size = 0, /* bunnymark never calls nt_font_measure*; disable to skip the alloc. */
     });
-
-    nt_resource_set_activate_time_budget(0);
 
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();

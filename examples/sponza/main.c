@@ -113,6 +113,7 @@ static float s_move_speed = MOVE_SPEED_DEFAULT;
 /* Load order: one pack at a time. core is assigned first: its 1x1 stand-ins share names with the real textures. */
 enum { PACK_CORE, PACK_GEO, PACK_TEX, PACK_FULL, PACK_COUNT };
 static const char *const s_pack_names[PACK_COUNT] = {"sponza_core", "sponza_geo", "sponza_tex", "sponza_full"};
+static nt_hash32_t s_packs[PACK_COUNT];
 static uint32_t s_packs_assigned; /* the pack with this index is the one loading */
 
 static nt_resource_t s_manifest_handle;
@@ -365,10 +366,8 @@ static void open_pack(uint32_t index) {
 #else
     (void)snprintf(path, sizeof path, "assets/%s.ntpack", s_pack_names[index]);
 #endif
-    nt_resource_open(nt_hash32_str(s_pack_names[index]), path);
+    s_packs[index] = nt_resource_open(path);
 }
-
-static void assign_pack(uint32_t index) { nt_resource_assign_all(nt_hash32_str(s_pack_names[index])); }
 
 /* ---- Frame callback ---- */
 
@@ -400,17 +399,20 @@ static void frame(void) {
     if (s_packs_assigned == PACK_COUNT && nt_input_key_is_pressed(NT_KEY_ENTER)) {
         s_full_quality = !s_full_quality;
         if (s_full_quality) {
-            assign_pack(PACK_FULL);
+            nt_resource_assign_all(s_packs[PACK_FULL]);
             nt_log_info(">> Switched to FULL quality");
         } else {
-            assign_pack(PACK_GEO);
-            assign_pack(PACK_TEX);
+            nt_resource_assign_all(s_packs[PACK_GEO]);
+            nt_resource_assign_all(s_packs[PACK_TEX]);
             nt_log_info(">> Switched to BASE quality");
         }
     }
 
-    if (s_packs_assigned < PACK_COUNT && nt_resource_pack_state(nt_hash32_str(s_pack_names[s_packs_assigned])) == NT_PACK_STATE_READY) {
-        assign_pack(s_packs_assigned);
+    if (s_packs_assigned < PACK_COUNT && nt_resource_pack_state(s_packs[s_packs_assigned]) == NT_PACK_STATE_READY) {
+        nt_resource_assign_all(s_packs[s_packs_assigned]);
+        if (s_packs_assigned == PACK_CORE) { /* the others stay open for the quality toggle */
+            nt_resource_close(s_packs[PACK_CORE]);
+        }
         nt_log_info("%s ready", s_pack_names[s_packs_assigned]);
         s_packs_assigned++;
         if (s_packs_assigned < PACK_COUNT) {
@@ -431,8 +433,8 @@ static void frame(void) {
 
     if (!s_loading_done && s_scene_loaded && scene_meshes_ready()) {
         s_loading_done = true;
-        /* Loading screen gone: restore the default time budget to avoid frame spikes while textures stream in. */
-        nt_resource_set_activate_time_budget(NT_RESOURCE_ACTIVATE_TIME_BUDGET_MS);
+        /* Loading screen gone: a time budget avoids frame spikes while textures stream in. */
+        nt_resource_set_activate_time_budget(8.0F);
 #ifdef NT_PLATFORM_WEB
         nt_platform_web_loading_complete();
 #endif
@@ -638,12 +640,12 @@ int main(int argc, char **argv) {
 #endif
     nt_blob_init(2);
     nt_resource_init();
-    nt_resource_register_type(NT_ASSET_BLOB, &(nt_resource_type_desc_t){.activate = nt_blob_activate, .deactivate = nt_blob_deactivate});
+    nt_resource_register_type(NT_ASSET_BLOB, nt_blob_activate, nt_blob_deactivate);
 
     /* 6. Register GFX activators */
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_MESH, nt_gfx_activate_mesh, nt_gfx_deactivate_mesh);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
 
     /* 7. Material init */
     nt_material_desc_t mat_desc = {.max_materials = 256};
@@ -681,9 +683,6 @@ int main(int argc, char **argv) {
     /* 15. Open core now; the other packs open in sequence in frame() */
     nt_resource_set_placeholder_texture(nt_resource_declare(ASSET_TEXTURE_SPONZA_FALLBACK_CHECKER, NT_ASSET_TEXTURE));
     open_pack(PACK_CORE);
-
-    /* 16. Unlimited activation budget during loading screen (0 = no time limit) */
-    nt_resource_set_activate_time_budget(0);
 
     /* 17. Loading screen stays until the scene meshes are ready (see frame()) */
 

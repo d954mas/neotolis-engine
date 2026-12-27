@@ -21,11 +21,8 @@ _Static_assert(NT_RESOURCE_MAX_PACKS > 0 && NT_RESOURCE_MAX_PACKS <= UINT16_MAX,
 /* Names live until shutdown and are never reused; the slot map reserves two buckets for each. */
 _Static_assert(NT_RESOURCE_MAX_SLOTS > 0 && NT_RESOURCE_MAX_SLOTS <= UINT32_MAX / 2U, "NT_RESOURCE_MAX_SLOTS must be in [1, UINT32_MAX / 2]");
 
-/* ---- Activation time budget (ms per nt_resource_step call) ---- */
-
-#ifndef NT_RESOURCE_ACTIVATE_TIME_BUDGET_MS
-#define NT_RESOURCE_ACTIVATE_TIME_BUDGET_MS 8.0f
-#endif
+/* Asset types are below this. The engine uses 1..NT_ASSET_LAST; a game may bind objects of its own types above. */
+#define NT_RESOURCE_MAX_ASSET_TYPES 16
 
 /* Model: a pack is a file with a list of assets; a name is what the game draws with. The game decides which
  * asset stands under a name, and an asset lives while at least one name points at it.
@@ -42,7 +39,7 @@ typedef enum {
 
 typedef enum {
     NT_ASSET_STATE_REGISTERED = 0, /* not created */
-    NT_ASSET_STATE_FAILED,         /* the activator refused it, or its pack failed; assign again to try again (a failed pack: open it first) */
+    NT_ASSET_STATE_FAILED,         /* the activator refused it: assign again; or its pack failed: open the pack again */
     NT_ASSET_STATE_READY,          /* the object is usable */
 } nt_asset_state_t;
 
@@ -64,14 +61,9 @@ typedef uint32_t (*nt_activate_fn)(const uint8_t *data, uint32_t size);
 /* Runs in nt_resource_step, nt_resource_restore_gpu and shutdown only. */
 typedef void (*nt_deactivate_fn)(uint32_t runtime_handle);
 
-typedef struct {
-    nt_activate_fn activate;
-    nt_deactivate_fn deactivate;
-} nt_resource_type_desc_t;
-
-/* Copies desc; both callbacks are required. Once per type after init, before the first assign of that type.
+/* Both callbacks are required. Once per type after init, before the first assign of that type.
  * Bound objects need no registration. */
-void nt_resource_register_type(uint8_t asset_type, const nt_resource_type_desc_t *desc);
+void nt_resource_register_type(uint8_t asset_type, nt_activate_fn activate, nt_deactivate_fn deactivate);
 
 /* ---- Lifecycle ---- */
 
@@ -86,7 +78,7 @@ void nt_resource_step(void);
 
 /* ---- Diagnostics ---- */
 
-/* Last completed parse, including recoverable failures. */
+/* The last read of a pack: checksum and, the first time, its list. Rejected bytes count too. */
 float nt_resource_get_last_parse_ms(void);
 /* Last step; activation includes scans and CPU activator calls.
  * Nested durations must not be added. All timings start at zero and return zero with timing OFF. */
@@ -99,23 +91,25 @@ uint64_t nt_resource_get_resident_blob_bytes(void);
 
 /* ---- Packs ---- */
 
-/* Opens a pack by path: an HTTP request on web, a file read on native. Changes no name: wait for
- * NT_PACK_STATE_READY, then assign. The path is copied and may be read again after a context loss.
- * One id names one file. A closed pack may be opened again by the same path and keeps its assets; another path
- * asserts while the registry still remembers the pack, and so does opening an open pack. */
-void nt_resource_open(nt_hash32_t pack_id, const char *path);
+/* Opens a pack by path: an HTTP request on web, a file read on native. The path is the pack's identity: returns its
+ * id, nt_hash32_str(path). Changes no name: wait for NT_PACK_STATE_READY, then assign. The path is copied and may be
+ * read again after a context loss. A closed pack that names still use may be opened again: its assets stay, and those
+ * that failed for lack of bytes are created without another assign. Opening an open pack asserts. */
+nt_hash32_t nt_resource_open(const char *path);
 
-/* Opens a pack from complete .ntpack bytes: READY at once, or FAILED for bytes that are not a pack or are damaged.
+/* Opens a pack from complete .ntpack bytes under an id of the game's choice: READY at once, or FAILED for bytes that
+ * are not a pack or are damaged.
  * Takes over blob, a malloc'd buffer such as nt_http_take_data returns, and frees it, a rejected one too.
- * After a context loss a closed memory pack has nothing to reread: open the same bytes again, names stay assigned. */
+ * After a context loss a closed memory pack has nothing to reread: open the same bytes again and close, names stay
+ * assigned. */
 void nt_resource_open_memory(nt_hash32_t pack_id, uint8_t *blob, uint32_t blob_size);
 
 /* Frees the pack's bytes once its assigned assets are created, so it may directly follow assign_all. Assets under names
- * stay, and after a context loss the engine rereads the file for them. Fill fonts first. Closing a pack that is not
- * open asserts. */
+ * stay, and after a context loss the engine rereads the file for them. Fill fonts first, and once: a font keeps its
+ * glyphs. Closing a pack that is not open asserts. */
 void nt_resource_close(nt_hash32_t pack_id);
 
-/* NONE for a closed or unknown pack. READY says nothing about assets: ask nt_resource_is_ready for a name. */
+/* NONE for a closed or unknown pack and for a zero id. READY says nothing about assets: ask nt_resource_is_ready for a name. */
 nt_pack_state_t nt_resource_pack_state(nt_hash32_t pack_id);
 void nt_resource_pack_progress(nt_hash32_t pack_id, uint32_t *received, uint32_t *total);
 
@@ -148,7 +142,8 @@ void nt_resource_bind(nt_resource_t res, uint32_t runtime_handle);
 /* Empties a name at once: do not draw with it later in the frame. The asset is released in the next step
  * unless another name uses it. */
 void nt_resource_clear(nt_resource_t res);
-/* Empties every name that points at an asset of the pack, open or closed; other names stay. Unknown pack: no-op. */
+/* Drops the assets of the pack, open or closed, from every name: a shown one empties the name, an assigned one no longer
+ * replaces what the name shows. */
 void nt_resource_clear_all(nt_hash32_t pack_id);
 
 /* An empty texture name shows this name's texture instead; it does not become ready. NT_RESOURCE_INVALID turns it off. */
@@ -169,9 +164,8 @@ uint32_t nt_resource_publication_epoch(void);
 
 /* ---- Activation time budget ---- */
 
-/* Set max milliseconds spent activating assets per nt_resource_step() call.
- * 0 = unlimited (activate all pending assets immediately).
- * Default: NT_RESOURCE_ACTIVATE_TIME_BUDGET_MS (8ms). */
+/* Milliseconds one nt_resource_step may spend creating assets, at least one asset per step. 0, the default, is no limit:
+ * everything assigned from a READY pack exists after one step. */
 void nt_resource_set_activate_time_budget(float max_ms);
 
 /* ---- Retry policy ---- */
@@ -197,7 +191,7 @@ void nt_resource_dump_pack(nt_hash32_t pack_id);
  * the JSON layer maps it to a stable token. Accessors return false on out-of-range index. */
 
 typedef struct {
-    uint32_t id;          /* nt_hash32 value of pack name/path */
+    uint32_t id;          /* nt_hash32 of the path, or the id of a memory pack */
     uint16_t pack_index;  /* raw packs[] slot index — same index space as nt_resource_asset_info_t.pack_index */
     uint16_t asset_count; /* entries in the pack's list, 0 until its first read */
     uint8_t state;        /* nt_pack_state_t value; for a closed pack the outcome of its last read */

@@ -365,7 +365,6 @@ static void init_v1_stack_with_textures(uint16_t max_skeletal_assets, uint16_t m
     nt_gfx_init(&gfx);
 
     nt_resource_init();
-    nt_resource_set_activate_time_budget(0.0F);
     nt_skeletal_assets_init(max_skeletal_assets);
 
     TEST_ASSERT_EQUAL(NT_OK, nt_entity_init(&(nt_entity_desc_t){.max_entities = GATE_MAX_ENTITIES}));

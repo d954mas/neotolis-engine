@@ -1065,14 +1065,17 @@ static void select_level(uint32_t level) {
 // #endregion
 
 // #region pack and GPU lifetimes
-static void load_pack(nt_hash32_t pack, const char *filename) {
+enum { PACK_UI, PACK_CORE, PACK_SPACE, PACK_COUNT };
+static nt_hash32_t s_packs[PACK_COUNT];
+
+static nt_hash32_t load_pack(const char *filename) {
     char path[256];
 #ifdef NT_CDN_URL
     (void)snprintf(path, sizeof(path), NT_CDN_URL "/asteroids/%s", filename);
 #else
     (void)snprintf(path, sizeof(path), "assets/%s", filename);
 #endif
-    nt_resource_open(pack, path);
+    return nt_resource_open(path);
 }
 
 static void restore_gpu(void) {
@@ -2139,17 +2142,15 @@ static void frame(void) {
     }
     nt_arena_reset(&g_nt_mem_scratch);
     /* Each pack is taken once: close makes its state NONE. The font is filled first, from the pack bytes. */
-    const nt_hash32_t core = nt_hash32_str("asteroids_core");
-    if (nt_resource_pack_state(core) == NT_PACK_STATE_READY) {
+    if (nt_resource_pack_state(s_packs[PACK_CORE]) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(core, nt_hash64_str("asteroids/font"), &size);
+        const uint8_t *bytes = nt_resource_entry_bytes(s_packs[PACK_CORE], nt_hash64_str("asteroids/font"), &size);
         nt_font_fill(s_font, bytes, size);
     }
-    const nt_hash32_t packs[] = {nt_hash32_str("asteroids_ui"), core, nt_hash32_str("asteroids_space")};
     for (uint32_t i = 0; i < 3; i++) {
-        if (nt_resource_pack_state(packs[i]) == NT_PACK_STATE_READY) {
-            nt_resource_assign_all(packs[i]);
-            nt_resource_close(packs[i]);
+        if (nt_resource_pack_state(s_packs[i]) == NT_PACK_STATE_READY) {
+            nt_resource_assign_all(s_packs[i]);
+            nt_resource_close(s_packs[i]);
         }
     }
     nt_resource_step();
@@ -2302,8 +2303,8 @@ int main(int argc, char **argv) {
     nt_fs_init();
 #endif
     nt_resource_init();
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 128, .measure_cache_size = 128});
 
@@ -2337,10 +2338,9 @@ int main(int argc, char **argv) {
     }
     s_noise_name = nt_hash32_str("u_noise");
     s_diffuse_name = nt_hash32_str("u_diffuse");
-    load_pack(nt_hash32_str("asteroids_ui"), "asteroids_ui.ntpack");
-    load_pack(nt_hash32_str("asteroids_core"), "asteroids_core.ntpack");
-    load_pack(nt_hash32_str("asteroids_space"), "asteroids_space.ntpack");
-    nt_resource_set_activate_time_budget(0);
+    s_packs[PACK_UI] = load_pack("asteroids_ui.ntpack");
+    s_packs[PACK_CORE] = load_pack("asteroids_core.ntpack");
+    s_packs[PACK_SPACE] = load_pack("asteroids_space.ntpack");
     const uint8_t deep[AST_SUBDIVISIONS][3] = {{0, 128, 0}, {0, 64, 128}, {96, 0, 128}, {128, 0, 0}};
     const uint8_t shallow[AST_SUBDIVISIONS][3] = {{0, 255, 0}, {0, 128, 255}, {196, 0, 255}, {255, 0, 0}};
     for (uint32_t i = 0; i < AST_SUBDIVISIONS; i++) {
