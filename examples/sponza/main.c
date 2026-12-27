@@ -156,11 +156,12 @@ static void drop_programs(void) {
     }
 }
 static bool s_scene_loaded;
-static bool s_full_quality;  /* true = full pack has higher priority */
-static bool s_geo_loading;   /* true = geo pack download started */
-static bool s_tex_loading;   /* true = tex pack download started */
-static bool s_full_loading;  /* true = full pack download started */
-static bool s_full_promoted; /* true = full pack auto-promoted */
+static bool s_loading_done;
+static bool s_core_assigned;
+static bool s_geo_assigned;
+static bool s_tex_assigned;
+static bool s_full_assigned;
+static bool s_full_quality; /* true = the full pack's assets stand under the names */
 
 /* ---- Pitch clamp (89 degrees in radians) ---- */
 
@@ -264,19 +265,19 @@ static void load_scene_from_manifest(void) {
     for (uint32_t i = 0; i < node_count; i++) {
         const SponzaManifestNode *mn = &nodes[i];
 
-        /* Request mesh resource */
-        s_mesh_handles[i] = nt_resource_request((nt_hash64_t){.value = mn->mesh_rid}, NT_ASSET_MESH);
+        /* Declare the mesh name */
+        s_mesh_handles[i] = nt_resource_declare((nt_hash64_t){.value = mn->mesh_rid}, NT_ASSET_MESH);
 
-        /* Request texture resources */
+        /* Declare the texture names */
         uint32_t tex_base = i * 3;
         if (mn->diffuse_rid != 0) {
-            s_tex_handles[tex_base + 0] = nt_resource_request((nt_hash64_t){.value = mn->diffuse_rid}, NT_ASSET_TEXTURE);
+            s_tex_handles[tex_base + 0] = nt_resource_declare((nt_hash64_t){.value = mn->diffuse_rid}, NT_ASSET_TEXTURE);
         }
         if (mn->normal_rid != 0) {
-            s_tex_handles[tex_base + 1] = nt_resource_request((nt_hash64_t){.value = mn->normal_rid}, NT_ASSET_TEXTURE);
+            s_tex_handles[tex_base + 1] = nt_resource_declare((nt_hash64_t){.value = mn->normal_rid}, NT_ASSET_TEXTURE);
         }
         if (mn->specular_rid != 0) {
-            s_tex_handles[tex_base + 2] = nt_resource_request((nt_hash64_t){.value = mn->specular_rid}, NT_ASSET_TEXTURE);
+            s_tex_handles[tex_base + 2] = nt_resource_declare((nt_hash64_t){.value = mn->specular_rid}, NT_ASSET_TEXTURE);
         }
 
         s_material_shader_types[i] = (mn->shader_type < 3) ? mn->shader_type : (uint8_t)SPONZA_SHADER_DIFFUSE;
@@ -350,6 +351,15 @@ static void load_scene_from_manifest(void) {
     nt_log_info("Sponza scene loaded: %u entities, %u materials", node_count, node_count);
 }
 
+static bool scene_meshes_ready(void) {
+    for (uint32_t i = 0; i < s_entity_count; i++) {
+        if (!nt_resource_is_ready(s_mesh_handles[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* ---- Frame callback ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -376,76 +386,74 @@ static void frame(void) {
     }
 #endif
 
-    /* Enter toggles full quality on/off (only after full pack is loaded) */
-    if (s_full_promoted && nt_input_key_is_pressed(NT_KEY_ENTER)) {
+    /* Enter toggles full quality on/off (only after the full pack is assigned); the base set is geo + tex */
+    if (s_full_assigned && nt_input_key_is_pressed(NT_KEY_ENTER)) {
         s_full_quality = !s_full_quality;
         if (s_full_quality) {
-            nt_resource_set_priority(s_full_pack_id, 50);
+            nt_resource_assign_all(s_full_pack_id);
             nt_log_info(">> Switched to FULL quality");
         } else {
-            nt_resource_set_priority(s_full_pack_id, 10);
+            nt_resource_assign_all(s_geo_pack_id);
+            nt_resource_assign_all(s_tex_pack_id);
             nt_log_info(">> Switched to BASE quality");
         }
+    }
+
+    /* Sequential loading chain: core -> geo -> tex -> full. core is assigned first: its 1x1 stand-ins share
+     * names with the real textures. */
+    if (!s_core_assigned && nt_resource_pack_state(s_core_pack_id) == NT_PACK_STATE_READY) {
+        s_core_assigned = true;
+        nt_resource_assign_all(s_core_pack_id);
+        nt_log_info("Core pack ready, starting geo download...");
+#ifdef NT_CDN_URL
+        nt_resource_open(s_geo_pack_id, NT_CDN_URL "/sponza/sponza_geo.ntpack");
+#else
+        nt_resource_open(s_geo_pack_id, "assets/sponza_geo.ntpack");
+#endif
+    }
+    if (!s_geo_assigned && nt_resource_pack_state(s_geo_pack_id) == NT_PACK_STATE_READY) {
+        s_geo_assigned = true;
+        nt_resource_assign_all(s_geo_pack_id);
+        nt_log_info("Geo pack ready, starting tex download...");
+#ifdef NT_CDN_URL
+        nt_resource_open(s_tex_pack_id, NT_CDN_URL "/sponza/sponza_tex.ntpack");
+#else
+        nt_resource_open(s_tex_pack_id, "assets/sponza_tex.ntpack");
+#endif
+    }
+    if (!s_tex_assigned && nt_resource_pack_state(s_tex_pack_id) == NT_PACK_STATE_READY) {
+        s_tex_assigned = true;
+        nt_resource_assign_all(s_tex_pack_id);
+        nt_log_info("Tex pack ready, starting full quality download...");
+#ifdef NT_CDN_URL
+        nt_resource_open(s_full_pack_id, NT_CDN_URL "/sponza/sponza_full.ntpack");
+#else
+        nt_resource_open(s_full_pack_id, "assets/sponza_full.ntpack");
+#endif
+    }
+    if (!s_full_assigned && nt_resource_pack_state(s_full_pack_id) == NT_PACK_STATE_READY) {
+        s_full_assigned = true;
+        s_full_quality = true;
+        nt_resource_assign_all(s_full_pack_id);
+        nt_log_info("Full quality pack loaded and assigned");
     }
 
     /* Step resource system */
     nt_resource_step();
     link_programs();
 
-    /* Sequential loading chain: core -> geo -> tex -> full */
-
-    /* core READY -> register fallback texture, start geo download */
-    if (!s_geo_loading && nt_resource_pack_state(s_core_pack_id) == NT_PACK_STATE_READY) {
-        s_geo_loading = true;
-        /* Checkerboard from core pack becomes the fallback for all unloaded textures */
-        nt_resource_set_placeholder_texture(ASSET_TEXTURE_SPONZA_FALLBACK_CHECKER);
-        nt_log_info("Core pack ready, starting geo download...");
-#ifdef NT_CDN_URL
-        nt_resource_load_auto(s_geo_pack_id, NT_CDN_URL "/sponza/sponza_geo.ntpack");
-#else
-        nt_resource_load_auto(s_geo_pack_id, "assets/sponza_geo.ntpack");
-#endif
+    /* Check if manifest is ready and scene not yet loaded */
+    if (!s_scene_loaded && nt_resource_is_ready(s_manifest_handle)) {
+        load_scene_from_manifest();
     }
 
-    /* geo READY -> hide loading screen, start tex download */
-    if (!s_tex_loading && nt_resource_pack_state(s_geo_pack_id) == NT_PACK_STATE_READY) {
-        s_tex_loading = true;
-        /* Loading screen gone — player sees the scene. Restore default time budget
-         * to avoid frame spikes while textures stream in during gameplay. */
+    if (!s_loading_done && s_scene_loaded && scene_meshes_ready()) {
+        s_loading_done = true;
+        /* Loading screen gone: restore the default time budget to avoid frame spikes while textures stream in. */
         nt_resource_set_activate_time_budget(NT_RESOURCE_ACTIVATE_TIME_BUDGET_MS);
 #ifdef NT_PLATFORM_WEB
         nt_platform_web_loading_complete();
 #endif
-        nt_log_info("Geo pack ready, starting tex download...");
-#ifdef NT_CDN_URL
-        nt_resource_load_auto(s_tex_pack_id, NT_CDN_URL "/sponza/sponza_tex.ntpack");
-#else
-        nt_resource_load_auto(s_tex_pack_id, "assets/sponza_tex.ntpack");
-#endif
-    }
-
-    /* tex READY -> start full download */
-    if (!s_full_loading && nt_resource_pack_state(s_tex_pack_id) == NT_PACK_STATE_READY) {
-        s_full_loading = true;
-        nt_log_info("Tex pack ready, starting full quality download...");
-#ifdef NT_CDN_URL
-        nt_resource_load_auto(s_full_pack_id, NT_CDN_URL "/sponza/sponza_full.ntpack");
-#else
-        nt_resource_load_auto(s_full_pack_id, "assets/sponza_full.ntpack");
-#endif
-    }
-
-    /* full READY -> auto-promote to priority 50 */
-    if (s_full_loading && !s_full_promoted && nt_resource_pack_state(s_full_pack_id) == NT_PACK_STATE_READY) {
-        s_full_promoted = true;
-        s_full_quality = true;
-        nt_resource_set_priority(s_full_pack_id, 50);
-        nt_log_info("Full quality pack loaded and promoted");
-    }
-
-    /* Check if manifest is ready and scene not yet loaded */
-    if (!s_scene_loaded && nt_resource_is_ready(s_manifest_handle)) {
-        load_scene_from_manifest();
     }
 
     /* Camera update */
@@ -600,7 +608,7 @@ static void frame(void) {
         nt_gfx_end_pass();
     }
     nt_gfx_end_frame();
-    nt_example_frames_end(s_full_promoted && s_scene_loaded);
+    nt_example_frames_end(s_full_assigned && s_scene_loaded);
 
     if (render_enabled) {
 #ifdef NT_DEVAPI_ENABLED
@@ -671,45 +679,40 @@ int main(int argc, char **argv) {
     /* 10. Mesh renderer init */
     nt_mesh_renderer_init();
 
-    /* 11. Request shader resource handles (6 shaders, 3 permutations) */
-    s_programs[SPONZA_SHADER_FULL].vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPONZA_FULL_VERT, NT_ASSET_SHADER_CODE);
-    s_programs[SPONZA_SHADER_FULL].fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPONZA_FULL_FRAG, NT_ASSET_SHADER_CODE);
+    /* 11. Declare the shader names (6 shaders, 3 permutations) */
+    s_programs[SPONZA_SHADER_FULL].vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_FULL_VERT, NT_ASSET_SHADER_CODE);
+    s_programs[SPONZA_SHADER_FULL].fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_FULL_FRAG, NT_ASSET_SHADER_CODE);
     s_programs[SPONZA_SHADER_FULL].label = "sponza/full";
-    s_programs[SPONZA_SHADER_DIFFUSE].vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPONZA_DIFFUSE_VERT, NT_ASSET_SHADER_CODE);
-    s_programs[SPONZA_SHADER_DIFFUSE].fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPONZA_DIFFUSE_FRAG, NT_ASSET_SHADER_CODE);
+    s_programs[SPONZA_SHADER_DIFFUSE].vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_DIFFUSE_VERT, NT_ASSET_SHADER_CODE);
+    s_programs[SPONZA_SHADER_DIFFUSE].fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_DIFFUSE_FRAG, NT_ASSET_SHADER_CODE);
     s_programs[SPONZA_SHADER_DIFFUSE].label = "sponza/diffuse";
-    s_programs[SPONZA_SHADER_ALPHA].vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPONZA_ALPHA_VERT, NT_ASSET_SHADER_CODE);
-    s_programs[SPONZA_SHADER_ALPHA].fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPONZA_ALPHA_FRAG, NT_ASSET_SHADER_CODE);
+    s_programs[SPONZA_SHADER_ALPHA].vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_ALPHA_VERT, NT_ASSET_SHADER_CODE);
+    s_programs[SPONZA_SHADER_ALPHA].fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_ALPHA_FRAG, NT_ASSET_SHADER_CODE);
     s_programs[SPONZA_SHADER_ALPHA].label = "sponza/alpha";
 
-    /* 12. Request the manifest resource handle */
-    s_manifest_handle = nt_resource_request(ASSET_BLOB_SPONZA_MANIFEST, NT_ASSET_BLOB);
+    /* 12. Declare the manifest and neutral texture names */
+    s_manifest_handle = nt_resource_declare(ASSET_BLOB_SPONZA_MANIFEST, NT_ASSET_BLOB);
 
-    s_neutral_white_handle = nt_resource_request(ASSET_TEXTURE_SPONZA_NEUTRAL_WHITE, NT_ASSET_TEXTURE);
-    s_neutral_normal_handle = nt_resource_request(ASSET_TEXTURE_SPONZA_NEUTRAL_NORMAL, NT_ASSET_TEXTURE);
+    s_neutral_white_handle = nt_resource_declare(ASSET_TEXTURE_SPONZA_NEUTRAL_WHITE, NT_ASSET_TEXTURE);
+    s_neutral_normal_handle = nt_resource_declare(ASSET_TEXTURE_SPONZA_NEUTRAL_NORMAL, NT_ASSET_TEXTURE);
 
-    /* 15. Mount all 4 packs, load core immediately (rest loaded sequentially in frame) */
+    /* 15. Open core now; the other packs open in sequence in frame() */
+    nt_resource_set_placeholder_texture(nt_resource_declare(ASSET_TEXTURE_SPONZA_FALLBACK_CHECKER, NT_ASSET_TEXTURE));
     s_core_pack_id = nt_hash32_str("sponza_core");
-    nt_resource_mount(s_core_pack_id, 5); /* lowest priority — placeholders, overridden by real data */
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_core_pack_id, NT_CDN_URL "/sponza/sponza_core.ntpack");
+    nt_resource_open(s_core_pack_id, NT_CDN_URL "/sponza/sponza_core.ntpack");
 #else
-    nt_resource_load_auto(s_core_pack_id, "assets/sponza_core.ntpack");
+    nt_resource_open(s_core_pack_id, "assets/sponza_core.ntpack");
 #endif
 
     s_geo_pack_id = nt_hash32_str("sponza_geo");
-    nt_resource_mount(s_geo_pack_id, 30); /* meshes override nothing, just need to exist */
-
     s_tex_pack_id = nt_hash32_str("sponza_tex");
-    nt_resource_mount(s_tex_pack_id, 20); /* 512px textures override placeholders */
-
     s_full_pack_id = nt_hash32_str("sponza_full");
-    nt_resource_mount(s_full_pack_id, 10); /* starts low, promoted to 50 when loaded */
 
     /* 16. Unlimited activation budget during loading screen (0 = no time limit) */
     nt_resource_set_activate_time_budget(0);
 
-    /* 17. Loading screen stays until geo pack is ready (see frame()) */
+    /* 17. Loading screen stays until the scene meshes are ready (see frame()) */
 
 #ifdef NT_DEVAPI_ENABLED
     if (nt_devapi_init() != NT_OK) {

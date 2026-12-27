@@ -65,8 +65,8 @@ static void load_asset(nt_hash64_t rid, uint8_t type, const void *data, uint32_t
     header->checksum = nt_test_pack_checksum(blob, total_size);
 
     const nt_hash32_t pack = {.value = ++s_test_pack_count};
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, total_size));
+    nt_resource_open_memory(pack, blob, total_size);
+    nt_resource_assign_all(pack);
 }
 
 static void load_manifest(void) {
@@ -160,10 +160,10 @@ void setUp(void) {
     nt_drawable_comp_init(&(nt_drawable_comp_desc_t){.capacity = TEST_NODE_COUNT});
 
     for (uint32_t type = 0; type < 3U; type++) {
-        s_programs[type].vs = nt_resource_request(s_vertex_ids[type], NT_ASSET_SHADER_CODE);
-        s_programs[type].fs = nt_resource_request(s_fragment_ids[type], NT_ASSET_SHADER_CODE);
+        s_programs[type].vs = nt_resource_declare(s_vertex_ids[type], NT_ASSET_SHADER_CODE);
+        s_programs[type].fs = nt_resource_declare(s_fragment_ids[type], NT_ASSET_SHADER_CODE);
     }
-    s_manifest_handle = nt_resource_request(ASSET_BLOB_SPONZA_MANIFEST, NT_ASSET_BLOB);
+    s_manifest_handle = nt_resource_declare(ASSET_BLOB_SPONZA_MANIFEST, NT_ASSET_BLOB);
 }
 
 void tearDown(void) {
@@ -272,7 +272,7 @@ static void test_context_restore_reassigns_existing_material_handles(void) {
     assert_idle_link();
 }
 
-static void test_core_and_full_manifests_coexist(void) {
+static void test_full_manifest_replaces_core(void) {
     load_manifest();
     const nt_blob_t core = {nt_resource_get(s_manifest_handle)};
     const nt_blob_view_t retained = nt_blob_read(core);
@@ -289,7 +289,7 @@ static void test_core_and_full_manifests_coexist(void) {
 
 int main(void) {
     UNITY_BEGIN();
-    RUN_TEST(test_core_and_full_manifests_coexist);
+    RUN_TEST(test_full_manifest_replaces_core);
     RUN_TEST(test_stages_before_manifest_assigns_at_material_creation);
     RUN_TEST(test_manifest_before_stages_assigns_all_programs_in_one_step);
     RUN_TEST(test_shader_pairs_arrive_in_separate_steps);

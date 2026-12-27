@@ -540,11 +540,9 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
         .mag_filter = NT_FILTER_NEAREST,
         .label = "bank_native_surface",
     });
-    const nt_hash32_t pack_id = nt_hash32_str("bank_native_surf_pack");
     const nt_hash64_t surf_id = nt_hash64_str("bank_native_surf_res");
-    nt_resource_create_pack(pack_id, 2);
-    nt_resource_register(pack_id, surf_id, NT_ASSET_TEXTURE, s_surf_tex.id);
-    const nt_resource_t surf_res = nt_resource_request(surf_id, NT_ASSET_TEXTURE);
+    const nt_resource_t surf_res = nt_resource_declare(surf_id, NT_ASSET_TEXTURE);
+    nt_resource_bind(surf_res, s_surf_tex.id);
     nt_resource_step();
 
     const nt_skeletal_skeleton_t skel = make_test_skel();

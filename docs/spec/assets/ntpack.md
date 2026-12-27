@@ -63,7 +63,7 @@ to find the payload bytes.
 `checksum` is the low 32 bits of XXH64 (seed 0) over every byte after the
 checksum field, from `NT_PACK_CHECKSUM_START` to the end of the file: `version`,
 `asset_count`, the manifest and the payloads. The builder writes it; the runtime
-verifies it on the first parse and on every reread of an evicted pack.
+verifies it on the first read and on every reread of a closed pack.
 
 It detects accidental damage: a truncated or altered download, a damaged cache
 entry, a file of the wrong length. It is not authentication. A complete pack
@@ -87,40 +87,22 @@ the same hash in the builder and at runtime.
 
 ## Runtime parsing
 
-Parsing requires a file mount; virtual packs accept registrations only. The
-bytes are rejected in two cases, both with `NT_ERR_INVALID_ARG` before any
-record is reserved or any byte retained:
+The runtime reads the list once, when the bytes first arrive. They are rejected in
+two cases, before any record is reserved, and the pack becomes `NT_PACK_STATE_FAILED`:
 
 - the bytes are not a pack: shorter than the header, or a wrong magic;
 - the checksum does not match.
-
-A rejected mount stays unparsed: `nt_resource_parse_pack` accepts corrected
-bytes on it, while a resource-managed load ends in `NT_PACK_STATE_FAILED`.
 
 Once the checksum matches, the pack is builder output and every violation
 asserts: a `version` other than `NT_PACK_VERSION`, a manifest that does not fit
 the file, an asset type outside
 `NT_ASSET_MESH..NT_ASSET_LAST`, a byte range outside the payload region, a zero
-resource ID or a malformed owner link. Every file type except FONT and ATLAS_PAGE
-requires an activator configured before the first mount; a missing one asserts. Capacity
-exhaustion asserts.
+resource ID or a malformed owner link. Capacity exhaustion asserts.
 
-Each mount accepts one successful parse, including an empty pack. A later parse
-returns `NT_ERR_INVALID_ARG` even after blob eviction: eviction preserves the
-registered assets and original blob size. Resource-managed I/O restores
-evicted bytes without parsing the manifest again. The URL/path must return
-identical bytes for the mount's lifetime: reload asserts that the size and the
-checksum match the first parse. The checksum covers the manifest, so the retained
-records still describe the new bytes. Unmount and
-mount again to replace the pack. A direct parse of an unparsed pack asserts while
-resource-managed I/O loads it; a successful direct parse makes the bytes
-caller-owned, so eviction and unmount never free them.
-
-For direct parsing without resource-managed I/O, success retains the caller's
-blob pointer without copying or taking ownership. The caller keeps the bytes
-valid and unchanged until unmount or shutdown and frees them afterward. A rejected
-parse does not retain the supplied buffer. Resource-managed I/O owns its loaded
-buffer and frees it on eviction or unmount.
+Opening, closing and rereading are specified in [Resource System](resource.md#packs) and
+[Async Loading](async-loading.md#rereading-a-closed-pack). Bytes of a file belong to the
+registry. Bytes given to `nt_resource_open_memory` stay the caller's: they start at a 4-byte
+aligned address and stay valid and unchanged until close or shutdown.
 
 `owner_entry` rules:
 
@@ -134,7 +116,7 @@ buffer and frees it on eviction or unmount.
   by sorting or searching ranges at runtime.
 
 The registry has a preallocated stack of free uint16 indices, initialized to
-return low indices first. Unmount and virtual unregister return each live index
+return low indices first. Forgetting a closed pack returns each of its indices
 once. A parse reserves N indices; its reserved stack suffix maps manifest ordinals
 to registry indices while filling records:
 

@@ -27,7 +27,7 @@ declare global {
 
 const DONE = 3;
 const FAILED = 4;
-const PACK_READY = 4; // nt_pack_state_t
+const PACK_READY = 2; // nt_pack_state_t
 
 test('http: POST body arrives verbatim, headers/status surface, 404 is DONE', async ({ page }) => {
   await page.goto('/index.html');

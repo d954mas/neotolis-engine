@@ -5,7 +5,7 @@
  *   lenna_hires.ntpack  — full resolution lenna
  *
  * Both texture packs share resource_id "textures/lenna"
- * so the resource system resolves by priority.
+ * so the game picks which pack's entry stands under the name.
  *
  * Usage: build_tq_packs <output_dir>
  *   output_dir — where to write .ntpack files (e.g. build/examples/textured_quad)

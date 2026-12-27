@@ -190,7 +190,7 @@ static nt_atlas_t obj(nt_resource_t atlas) { return (nt_atlas_t){nt_resource_get
 
 static nt_texture_t page_tex(uint8_t page) { return nt_atlas_page_texture(obj(s_atlas_res), page); }
 
-static nt_resource_t extra_resource(void) { return nt_resource_request((nt_hash64_t){FIXTURE_EXTRA_RID}, NT_ASSET_TEXTURE); }
+static nt_resource_t extra_resource(void) { return nt_resource_declare((nt_hash64_t){FIXTURE_EXTRA_RID}, NT_ASSET_TEXTURE); }
 
 /* ---- Helper: register an atlas resource via the full pipeline ---- */
 
@@ -207,10 +207,10 @@ static nt_resource_t register_test_atlas_ppu(uint64_t atlas_rid, float ppu) {
     (void)snprintf(pack_name, sizeof(pack_name), "atlas_pack_%u", s_vpack_counter++);
     nt_hash32_t pid = nt_hash32_str(pack_name);
 
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, pack_blob, pack_total));
+    nt_resource_open_memory(pid, pack_blob, pack_total);
 
-    nt_resource_t atlas = nt_resource_request((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
+    nt_resource_t atlas = nt_resource_declare((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
+    nt_resource_assign(atlas, pid, (nt_hash64_t){.value = atlas_rid});
     TEST_ASSERT_TRUE(atlas.id != 0);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));
@@ -358,11 +358,9 @@ static void setup_with_gfx_desc(const nt_gfx_desc_t *gfx_desc) {
     nt_resource_init(&(nt_resource_desc_t){0});
     nt_atlas_init(MAX_PACK_BLOBS);
 
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(nt_hash32_str("sprite_renderer_extra"), 100));
     s_extra_tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = s_white_pixel, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "extra"});
     TEST_ASSERT_TRUE(s_extra_tex.id != 0);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(nt_hash32_str("sprite_renderer_extra"), (nt_hash64_t){FIXTURE_EXTRA_RID}, NT_ASSET_TEXTURE, s_extra_tex.id));
-    (void)extra_resource();
+    nt_resource_bind(extra_resource(), s_extra_tex.id);
     nt_resource_step();
 
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 64});
@@ -723,7 +721,7 @@ void test_sprite_renderer_non_page_slot_resolves_per_frame(void) {
     /* Republish that resource under a different texture. */
     nt_texture_t replacement = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = s_white_pixel, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "page1_v2"});
     TEST_ASSERT_TRUE(replacement.id != 0);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(nt_hash32_str("sprite_renderer_extra"), (nt_hash64_t){FIXTURE_EXTRA_RID}, NT_ASSET_TEXTURE, replacement.id));
+    nt_resource_bind(extra_resource(), replacement.id);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(replacement.id, nt_resource_get(extra_resource()));
 
@@ -1426,9 +1424,9 @@ void test_emit_slice9_bands_follow_pixels_per_unit(void) {
         char pack_name[32];
         (void)snprintf(pack_name, sizeof(pack_name), "atlas_pack_%u", s_vpack_counter++);
         const nt_hash32_t pid = nt_hash32_str(pack_name);
-        TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, (int16_t)variant));
-        TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, pack, pack_size));
-        s_atlas_res = nt_resource_request((nt_hash64_t){0xB8ULL}, NT_ASSET_ATLAS);
+        nt_resource_open_memory(pid, pack, pack_size);
+        s_atlas_res = nt_resource_declare((nt_hash64_t){0xB8ULL}, NT_ASSET_ATLAS);
+        nt_resource_assign(s_atlas_res, pid, (nt_hash64_t){0xB8ULL});
         nt_resource_step();
         TEST_ASSERT_TRUE(nt_resource_is_ready(s_atlas_res));
         /* The replacement is its own object with its own indices: find the region by name again. */

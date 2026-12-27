@@ -20,8 +20,6 @@
 
 /* ---- Virtual pack ID counter (unique per test) ---- */
 
-static uint32_t s_vpack_counter;
-
 /* ---- Unity setUp / tearDown ---- */
 
 static void init_material_defaults(void) {
@@ -35,7 +33,6 @@ void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 32, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
     nt_gfx_begin_frame(0, 0);
     init_material_defaults();
-    s_vpack_counter = 0;
 }
 
 void tearDown(void) {
@@ -46,19 +43,12 @@ void tearDown(void) {
     nt_hash_shutdown();
 }
 
-/* ---- Helper: create virtual pack and register a resource with a given handle ---- */
+/* ---- Helper: a declared name showing a given handle ---- */
 
 static nt_resource_t register_test_resource(const char *name, uint8_t asset_type, uint32_t runtime_handle) {
-    /* Create a uniquely-named virtual pack for this resource */
-    char pack_name[64];
-    (void)snprintf(pack_name, sizeof(pack_name), "vp_%s_%u", name, s_vpack_counter++);
-    nt_hash32_t pid = nt_hash32_str(pack_name);
-    nt_hash64_t rid = nt_hash64_str(name);
-
-    nt_resource_create_pack(pid, 0);
-    nt_resource_register(pid, rid, asset_type, runtime_handle);
-
-    return nt_resource_request(rid, asset_type);
+    const nt_resource_t res = nt_resource_declare(nt_hash64_str(name), asset_type);
+    nt_resource_bind(res, runtime_handle);
+    return res;
 }
 
 /* ---- Helper: build a basic material descriptor ---- */

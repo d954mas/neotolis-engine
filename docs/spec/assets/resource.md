@@ -1,10 +1,10 @@
 # Resource System
 
-Two-level resource registry: `NtAssetMeta` per pack asset, `NtResourceSlot` per
-requested resource_id, stable `nt_resource_t` indices, and priority-stacked
-packs where the best ready entry is published. Covers resolve callbacks, owned
-asset data, virtual packs, asset types with the NT_ASSET_FONT and
-NT_ASSET_ATLAS binary formats, placeholder policy, and `nt_hash` identity hashing.
+A pack is a file with a list of assets. A name is what the game draws with. The
+game decides which asset stands under a name, and an asset lives while at least
+one name points at it. Covers packs, names, replacement, callbacks, owned asset
+data, context loss, asset types with the NT_ASSET_FONT and NT_ASSET_ATLAS binary
+formats, placeholder policy, and `nt_hash` identity hashing.
 
 Related: [Async Loading](async-loading.md), [Pack Format](ntpack.md), [Builder Architecture](../builder/builder.md)
 
@@ -19,225 +19,224 @@ implementation requires the flag to be defined.
 
 | Getter | Last completed work, in milliseconds |
 | --- | --- |
-| `nt_resource_get_last_parse_ms()` | One `nt_resource_parse_pack()` call, including the checksum, registration and owner translation |
-| `nt_resource_get_last_activate_ms()` | The activation phase of the last initialized step, including scans and canonical-owner CPU activator calls |
-| `nt_resource_get_last_step_ms()` | The last initialized `nt_resource_step()` through resolve completion |
+| `nt_resource_get_last_parse_ms()` | The last first read of a pack: checksum, registration and owner translation |
+| `nt_resource_get_last_activate_ms()` | The creation phase of the last step, including scans and CPU activator calls |
+| `nt_resource_get_last_step_ms()` | The last `nt_resource_step()` |
 
-Direct parse calls and recoverable failures replace the parse result. Multiple
+`nt_resource_open_memory` and recoverable failures replace the parse result. Multiple
 parses in one step retain the last result, not a sum. A step without parsing,
-including a blob re-download that reuses registered assets, preserves it.
-Step/activation results update even on passes without activations. An inactive
-step remains a no-op. Results start at zero and reset at shutdown/init.
+including a reread of a known pack, preserves it. Step and activation results
+update on idle steps too. Results start at zero and reset at shutdown/init.
 Activation and any parses performed by a step are
 nested in step. Do not add nested durations. Step excludes network waiting and
 separately executing Web callbacks; activation does not measure GPU completion.
 
-OFF removes the three diagnostic result fields and additional clock reads,
-including the activation duration used by the INFO log; timing getters return
-zero. Budget and retry clocks retain their operational purpose.
+OFF removes the three diagnostic result fields and additional clock reads; timing
+getters return zero. Budget and retry clocks retain their operational purpose.
 There is no measurement history, per-asset timer or diagnostic allocation.
 The host may forward values to its existing metrics collector; the last parse
 must not be reported as the cost of every frame. JS memory peaks and JS-to-WASM
 copy time belong to an external benchmark, not this producer.
 
 `nt_resource_get_resident_blob_bytes()` sums resident pack blobs on demand, once
-per pack and caller-owned included; it works with timing OFF. Evicted and virtual
-packs contribute zero. It is not registry storage, I/O buffers, runtime CPU/GPU
+per pack and caller-owned included; it works with timing OFF. A closed pack whose
+bytes are gone contributes zero. It is not registry storage, I/O buffers, runtime CPU/GPU
 assets or process memory.
 
 Owned FONT and BLOB data have separate construction and steady-state costs. With
 source pack size P and owned payloads totaling C (each font's merged copy of
 its fills, one per canonical BLOB), those bytes occupy P + C while the pack is
-resident and C after byte eviction. BLOB aliases share their canonical copy;
+resident and C after close. BLOB aliases share their canonical copy;
 separate font objects own separate payloads. Glyph caches, GPU textures, registry
 storage and allocator overhead are additional. A font fill temporarily holds
 the caller's new bytes, the font's old copy and the merged copy.
 
-## Core concepts
+## Model
 
-- `publication_epoch`: monotonic counter that changes when the published view of any slot changes
+- **A pack is a file.** Its bytes come from a path or from memory, and it holds a list of
+  assets. It knows nothing about the game's names and owns no assets. Opening one changes
+  no name.
+- **A name owns what stands under it.** The game declares a name once, keeps its handle and
+  draws with it. It puts an asset of any pack under the name, and may change it at any time.
+- **An asset is loaded while a name points at it.** When the last name leaves, the next step
+  destroys the object. Nothing counts how often a handle is read or who holds it.
+- **The last assignment wins.** There are no priorities, no automatic fallback and no
+  assignments that wait for a pack.
+- **A bound object belongs to the game.** The engine shows it, and never destroys or recreates it.
 
-- `resource_id`: 64-bit xxHash of asset path (`nt_hash64_t`) — stable resource identity
-- `NtAssetMeta`: per-asset metadata entry (one per asset per pack)
-- `NtResourceSlot`: per unique resource requested by game code — holds the published handle
-- `nt_resource_t`: stable 32-bit slot index — what game code holds and passes around
+An object is *published* while a name shows it.
 
-Two-level system:
-- **Assets** (MAX_ASSETS): metadata from all packs. Same resource_id can appear in multiple packs.
-- **Slots** (MAX_SLOTS): unique resources requested by game. One slot per resource_id, holds the published handle.
+```c
+nt_resource_open(game_pack, "game.ntpack");
 
-A slot publishes the highest-priority READY asset for its resource_id; among equal priorities the
-latest mount wins.
+/* each frame, before nt_resource_step and the first pass */
+if (!s_assigned && nt_resource_pack_state(game_pack) == NT_PACK_STATE_READY) {
+    nt_resource_assign_all(game_pack);
+    s_assigned = true;
+}
+nt_resource_step();
+```
 
-## ResourceId
+One pack may hold every quality variant of an asset under different entry names: the game
+assigns the variant it wants. Packs that hold variants under the same entry names replace
+each other with `nt_resource_assign_all`. When two packs share only some names, the order of
+the `assign_all` calls decides what those names show.
 
-`resource_id` is a `uint64_t` xxHash (XXH64) of the asset path, wrapped in `nt_hash64_t` for type safety. Game code obtains it via `nt_hash64_str("path")`. The `nt_hash` module provides centralized hashing for both builder and runtime. The registry uses resource_id to match assets across packs and resolve priority.
+## Names
 
-## Stable resource handles
+`resource_id` is the 64-bit xxHash of a name (`nt_hash64_t`, usually `nt_hash64_str("path")`).
+`nt_resource_declare(name, type)` returns the name's `nt_resource_t`, a slot index that is
+valid until resource shutdown. Declaring a name again returns the same handle; another type
+asserts. Declaring loads nothing.
 
-`nt_resource_t.id` is a `uint32_t` slot index; zero is invalid. The first request
-of a nonzero resource_id allocates a slot, and repeated request/find calls return
-that same index through unmount, provider changes, reload and remount. Find never
-allocates. A slot keeps the type it was first requested with; the resolve pass
-asserts when a mounted entry of that id has another type. Requested slots are never recycled until resource shutdown: there is
-no generation or free queue. After shutdown all handles are invalid; the game
-requests fresh handles after reinit. Equal numbers across registry lifetimes do
-not imply the same resource. Asset records and GPU/material/entity pools retain
-their independent reuse rules and generations where applicable.
+`NT_RESOURCE_MAX_SLOTS` (default 2048) counts every name declared during the registry
+lifetime, `assign_all` included: names are never recycled. The storage is preallocated and
+exhausting it asserts. The compile-time range is `1..UINT32_MAX / 2` because the name map
+has two buckets per slot. Equal handle numbers across registry lifetimes do not imply the
+same name.
 
-`NT_RESOURCE_MAX_SLOTS` (default 2048) counts all unique names requested during
-the registry lifetime, including dependent requests from post-resolve callbacks.
-It is a preallocated capacity; exhausting it asserts. Slot-map indices, counts
-and allocated-prefix scans use uint32_t. The compile-time range is
-`1..UINT32_MAX / 2` because the map has two buckets per slot; actual arrays must
-also fit the target address space. Unmount frees asset records, not requested slots.
+| Call | Effect | Visible |
+| --- | --- | --- |
+| `assign(res, pack, entry)` | The entry of a READY pack will stand under the name; the types must match, the names need not | when the asset is ready, in a step |
+| `assign_all(pack)` | Declares and assigns every entry under its own name, except FONT and ATLAS_PAGE | the same |
+| `bind(res, handle)` | Shows an object the game owns | at once |
+| `clear(res)` | Empties the name | at once |
+| `clear_all(pack)` | Drops every reference to an asset of the pack, shown or assigned; other references stay | at once |
 
-Accessors reject zero and unallocated indices with their documented empty results.
-`nt_resource_get()` returns the current published runtime handle.
-`nt_resource_is_ready()` means the published winner is usable under its asset
-type's contract, not merely that a runtime handle exists somewhere in the stack.
-For textures, READY does not verify GPU storage allocation or upload success;
-texture creation does not poll GPU errors.
+Waiting for a pack is the game's duty: assigning from a pack that is not READY asserts.
 
-Typed wrappers (MeshHandle, TextureHandle) live outside nt_resource — game code or future phases.
+A name keeps what it shows until the newly assigned asset is ready, then switches inside a
+step, under the same handle. If the new asset fails, the name keeps the old one. Assigning
+the shown asset again cancels the replacement. Assigning a FAILED asset tries it again;
+repeating an assignment otherwise changes nothing.
 
-`nt_resource_publication_epoch()` exposes a monotonic change counter for systems that want to skip work when published slot data has not changed.
+`nt_resource_get()` returns the runtime handle under the name, 0 while it is empty; an empty
+texture name returns the [placeholder](#placeholder-policy). `nt_resource_is_ready()` means the
+name shows its own object. For textures, ready does not verify GPU storage allocation or
+upload success; texture creation does not poll GPU errors. `nt_resource_get_state()` is
+READY while the name shows an object, otherwise the state of the assigned asset.
+`NT_RESOURCE_INVALID` reads as an empty name; a handle that was never declared asserts.
 
-## AssetMeta stability
+A cleared name is empty for the rest of the frame: a material that samples it asserts, so do
+not draw with it.
 
-**Unmount** removes asset entries (resource_id = 0) — slots are recycled for new packs. **Unload** clears runtime handle/state but preserves metadata — enables fast reload without re-parsing.
+## Packs
 
-`nt_resource_evict` releases only bytes loaded through resource-managed FS/HTTP I/O.
-Direct `nt_resource_parse_pack` borrows the caller's bytes without copying; the
-registry retains that pointer until unmount/shutdown regardless of an eviction request. The caller keeps those bytes valid and unchanged for that lifetime. They start at a 4-byte aligned address: activation reads assets in place.
+A pack id names one file. The registry remembers a pack from open until it is closed and no
+name points at its assets, because it may have to read the file again. Opening the same path
+again in that time is legal and keeps the assets; opening another path asserts, so another
+file takes another id. `NT_RESOURCE_MAX_PACKS` (default 16) and `NT_RESOURCE_MAX_ASSETS` count
+remembered packs and their entries: a pack closed in this frame counts until the next step.
 
-Eviction clears only the pack blob bytes. Already-activated assets keep `state == READY` and their
-`runtime_handle`, and a published slot stays usable: every activator copies, decodes or uploads what
-it keeps.
+`nt_resource_open(pack, path)` loads over HTTP on web and from the file system on native.
+Progress, retries and rereads are in [Async Loading](async-loading.md).
+`nt_resource_open_memory(pack, blob, size)` opens complete `.ntpack` bytes the game already
+holds: the pack is READY, or FAILED for rejected bytes, before the call returns.
 
-Eviction runs at the end of `nt_resource_step`, after activation and all resolve/
-post-resolve passes. The activation cursor keeps bytes resident through budget
-carryover. One eviction-intent bit also releases future rereads at that boundary.
-READY/FAILED owners do not retain bytes. Every file type except FONT and ATLAS_PAGE requires a
-registered activator; those entries are raw inputs skipped by activation.
-Explicit unmount removes a pack even while activation is pending.
+`nt_resource_close(pack)` releases the bytes and nothing else: assets under names stay.
+The bytes of a file go once the pack's assigned assets are created, so a pack may be closed
+right after `assign_all`. The game reads what it needs from the bytes (`nt_resource_entry_bytes`,
+font fills) before closing. The bytes of a memory pack return to the caller at once, so closing
+it asserts while an assigned asset is not created yet.
 
-## Registry state split
+To unload a pack with its assets, call `nt_resource_clear_all` and `nt_resource_close`; a name
+that already shows something else is not touched. Group assets into packs by when they are
+needed, not by who shares them: assets are released one by one.
+
+`nt_resource_next_asset` lists the entries of a READY pack for a game that assigns by hand.
+
+## Resource step
+
+`nt_resource_step()` runs once per frame, after the frame's assignments and before the first
+pass, because it destroys GPU objects (the
+[frame rule](../render/architecture.md#draw-phase-command-stream)). It pumps `nt_http`, finishes pack
+reads, and returns unless a name, an object or a reread changed something. A working step:
+
+1. finds which assets the names point at, shown or assigned;
+2. destroys the objects no name needs;
+3. forgets closed packs no name needs, starts rereads, and frees the bytes of closed packs
+   with no asset left to create;
+4. creates the needed assets within the time budget, in declaration order of their names, and
+   switches each name whose new asset is ready.
+
+Release comes before creation. A level change in one frame (`clear_all(A)`, `close(A)`,
+`assign_all(B)`) therefore needs room for one level.
+
+A replaced object lives until the next step, because a name switches only after its new asset
+exists. Pools (textures, meshes, atlases, BLOBs, skeletal assets) and GPU memory need room
+for the assets under names plus the ones being replaced at the same time. Switch a large
+scene in parts if that peak is too high.
+
+A step that created or switched anything is followed by one more working step. After that the
+step walks no table until something changes again.
+
+`publication_epoch` advances in every working step and in `nt_resource_restore_gpu`. Equal
+epochs mean that handles read since then still name live objects, so a consumer skips its
+sync. `assign`, `bind` and `clear` are reported by the next step: until then a cached view of a
+cleared name's object stays valid.
+
+## Registry state
 
 Layouts live in `engine/resource/nt_resource_internal.h` (not public API — do not
-mirror them here). The contract is the SPLIT, not the fields:
+mirror them here):
 
-- **`NtAssetMeta`** — one record per asset per mounted pack: identity
-  (`resource_id`), where the bytes are (`pack_index`, `offset`, `size`), and a
-  direct `owner_asset` index. Owners reference themselves;
-  aliases reference a canonical record in the same pack. Only the owner has
-  authoritative activation state and runtime handle; aliases read through it.
-  Payload headers retain their own format versions.
-- **`NtResourceSlot`** — one persistent record per unique resource_id the game
-  asked for. Holds what the game currently sees (`runtime_handle`, `state`) and the published
-  winner's identity (`resolve_asset_idx`). Change detection compares these published fields before
-  replacing them with the next winner.
-- **`NtResolveTemp`** — per-slot scratch valid only inside one resolve pass, in
-  a preallocated module array separate from the published slot state. The array
-  is cleared before each pass; resolve runs only when `needs_resolve` is set.
-  It carries the winning candidate and the post-resolve callback flag the pass consumes.
+- **`NtPackMeta`** — one per pack: the bytes while they are resident, what identifies the file
+  (size and checksum), its path and its I/O.
+- **`NtAssetMeta`** — one per entry of a registered pack, at most `NT_RESOURCE_MAX_ASSETS`: where
+  the bytes are, and the state and handle of the object. An alias points at its canonical record,
+  which alone has a state and an object.
+- **`NtResourceSlot`** — one per declared name: the handle the game sees, the `current` record
+  whose object is shown and the `pending` record assigned after it. A bound object has neither.
 
-`nt_resource_get_state()` and `nt_resource_is_ready()` report the published state.
+The builder writes canonical ownership into the manifest: compatible entries with identical
+encoded bytes share one runtime object within one pack. Names assigned to any of them share
+that object, and it lives until the last of those names leaves. Sharing never crosses packs.
 
 ### Resource callback contract
 
-Activate/deactivate and post-resolve callbacks must not change
-resource lifecycle or registrations: init/shutdown/step, mount/unmount/load/parse,
-register/unregister, restore_gpu, or type registration. A change
-to activation eligibility could rewind a cursor that the active traversal then
-overwrites with its own progress.
-
-For resource access, callbacks may use their arguments and APIs explicitly marked
-callback-safe, such as `nt_resource_find`. Only post-resolve may additionally
-request slots and use get-style accessors after publication. Calls into other
-engine modules follow those modules' own contracts.
+Activate and deactivate callbacks must not step the registry, change packs, names or type
+registrations, or restore: the step borrows registry state while it calls them. They may use
+their arguments and `nt_resource_sibling_bytes`. Calls into other engine modules follow
+those modules' own contracts.
 
 ### Startup type registration
 
-`nt_resource_register_type(type, desc)` copies one complete `nt_resource_type_desc_t`
-into the registry's type table. The descriptor pointer is borrowed only for the
-call. Its fields are `activate`, `deactivate` and `on_post_resolve`.
+`nt_resource_register_type(type, desc)` copies the `activate` and `deactivate` callbacks of a
+type; both are required. Register each type once after resource init and before the first
+assignment of an entry of that type, which asserts without an activator. A repeated
+registration asserts, including an identical one. Opening a pack with unregistered types is
+legal: nothing is created until it is assigned. Bound objects need no registration.
 
-Register each type once after resource init and before the first successful
-file or virtual mount. That first mount closes type registration until resource
-shutdown/init, even if every pack is later unmounted. Repeated registration
-asserts, including an identical description. No replace, freeze or finalize API
-exists; parsing and publication do not change type descriptions.
+Atlas init (`nt_atlas_init`) and skeletal assets init (`nt_skeletal_assets_init`) register their
+own types. The game registers the gfx and BLOB activators it uses. Font init is independent of
+the registry.
 
-Atlas init (`nt_atlas_init`) and skeletal assets init (`nt_skeletal_assets_init`) register their own descriptions. The game registers the gfx and BLOB
-activators it uses before mounting packs. Font init is independent of the registry.
-Simple virtual providers use the empty default without explicit registration.
 Packs are trusted output of the engine builder. Before an activator runs, the
 resource core asserts the payload's common `{u32 magic; u16 version}` prefix and
 its header size against the asset type's format; a mismatch means a stale pack
 that needs a rebuild. An activator asserts only the structure its views address
-(sizes, counts, indices, layout). It returns 0, and the asset becomes FAILED with
-a lower-priority pack still published, only for device or build limits such as a
-texture above the GPU's maximum size or a lost context.
+(sizes, counts, indices, layout). It returns 0, and the asset becomes FAILED, only for
+device or build limits such as a texture above the GPU's maximum size or a lost context. A
+FAILED asset is not tried again until it is assigned again or `nt_resource_restore_gpu` runs.
 
-Every file asset type except FONT and ATLAS_PAGE requires a configured activator, including
-BLOB. Missing one asserts during parse.
-FONT has no resource object: its common header is checked by `nt_font_fill`. ATLAS_PAGE has none
-either: its atlas's activator reads it through `nt_resource_sibling_bytes`.
-An unknown manifest type asserts: the manifest is builder output.
-
-Registration requires an initialized registry, a valid type-table index, a non-NULL
-descriptor and a type with activation (FONT and ATLAS_PAGE assert). Validation precedes
-registration, so an invalid description leaves the type available for a valid first registration.
-Callbacks stay for the registry lifetime.
-
-### Post-resolve callback
-
-```c
-typedef void (*nt_post_resolve_fn)(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle);
-```
-
-`on_post_resolve` fires once per new publication of a slot: when its published asset identity or
-`runtime_handle` changes (a new winner, re-activation after unmount/remount or
-`nt_resource_restore_gpu`). It runs after the resolve iteration finishes and may call `request` /
-`find` / `get` style accessors under the callback contract above. `data` borrows the winner's pack
-bytes, NULL for a virtual winner or an evicted blob; it is valid only during the call and is never
-freed or mutated. Placeholder substitution does not fire it: placeholders are visual fallbacks, not
-real winners.
-
-`resource_step()` may run more than one resolve pass in the same frame when `on_post_resolve` work
-creates new slots that need resolution. The pass count is bounded.
+FONT and ATLAS_PAGE entries are input bytes: they have no activator and never stand under a
+name. `nt_font_fill` checks a font's header; an atlas's activator reads its pages through
+`nt_resource_sibling_bytes`, which checks theirs.
 
 ### Owned asset data
 
-An activator turns the payload into a self-contained runtime object and never reads the pack blob
-again. MESH
-owns GPU buffers; the skeletal types (`NSKL`, `NSKN`, `NANM`,
+An activator turns the payload into a self-contained runtime object and never reads the pack
+bytes again. MESH owns GPU buffers; the skeletal types (`NSKL`, `NSKN`, `NANM`,
 `nt_skeletal_assets` in `engine/skeletal`) own one CPU allocation per canonical asset (NANM: the
-decoded clip, not the payload).
-BLOB owns its payload bytes. ATLAS owns one allocation for its regions and geometry plus its page
-textures.
-Aliases share their canonical owner's object.
+decoded clip, not the payload). BLOB owns its payload bytes. ATLAS owns one allocation for its
+regions and geometry plus its page textures.
 
-`nt_resource_evict` requests byte release at the end of step, after activation
-and all resolve/post-resolve passes complete. Requested resources do not retain their source blob. Caller-owned
-bytes passed to `nt_resource_parse_pack` remain borrowed until unmount or
-shutdown and are never evicted by the registry.
-
-Explicit file-pack unmount (`nt_resource_unmount`) and GPU restore
-(`nt_resource_restore_gpu`) deactivate affected canonical runtime objects once,
-whereas virtual `nt_resource_unregister` and virtual unmount never deactivate
-caller-owned runtime objects. In all three cases, any resource slot whose
-published winner was released or retired immediately clears
-`runtime_handle` and `resolve_asset_idx` (resetting its state to `REGISTERED`
-and bumping `publication_epoch` so `nt_resource_is_ready()` immediately returns
-false before the next `nt_resource_step()`), and any non-ready texture slots
-holding a revoked placeholder texture's substituted `runtime_handle` are also
-cleared to `0`. Unmount releases its asset records and pack data.
+The registry calls `deactivate` once for each object: in a step when no name needs it, in
+`nt_resource_restore_gpu` for GPU types, and at shutdown. It never destroys a bound object.
 
 `nt_blob` owns a fixed-capacity generational pool independent of the registry.
 The game calls `nt_blob_init(max_blobs)` and registers `nt_blob_activate` /
-`nt_blob_deactivate` for BLOB packs. `nt_blob_create` copies caller bytes,
+`nt_blob_deactivate` for BLOB entries. `nt_blob_create` copies caller bytes,
 `nt_blob_read` returns an immutable view until destroy or module shutdown,
 and `nt_blob_destroy` frees it. An empty BLOB has a valid handle and {NULL, 0}
 view. Stale reads/destroys and pool/OOM failures assert; destroying zero is a no-op.
@@ -311,34 +310,32 @@ program bumps its slot generation, so `nt_gfx_program_ready(info->program)`
 reports false. Material handles remain unchanged; ECS components, the UI context,
 and game-side structures need no re-binding.
 
-`nt_resource_restore_gpu` retires every canonical file-pack entry of a GPU type,
-FAILED included. The engine fixes the GPU types per asset type: MESH, TEXTURE,
-SHADER_CODE and ATLAS, whose registrations need a `deactivate` (a restore that retires a READY
-object without one asserts). For each entry: a READY object is deactivated (destroying a dead gfx handle skips
-the backend), the entry returns to activation, and its published slots clear at
-once. Activation is eager, so every such entry of an open pack is rebuilt, under
-the normal activation budget. ATLAS is a GPU type too: it owns its page textures, so a restore
-destroys the object and activation builds a new one, with a new handle. A font retains its own
-compact payload and has no resource object; BLOB and skeletal objects are CPU-only. None of them is
-retired or rebuilt. `nt_font_step` rebuilds glyph
+`nt_resource_restore_gpu` retires every created asset of a GPU type, FAILED ones included. The
+engine fixes the GPU types per asset type: MESH, TEXTURE, SHADER_CODE and ATLAS. A READY object is
+deactivated (destroying a dead gfx handle skips the backend) and the names that showed it are empty
+at once. Assignments stay, so the next steps create the assets again under the same names, within
+the normal activation budget. Only assets under names come back. ATLAS is a GPU type because it
+owns its page textures: a restore destroys the object and builds a new one, with a new handle. A
+font retains its own compact payload and has no resource object; BLOB and skeletal objects are
+CPU-only. None of them is retired or rebuilt. `nt_font_step` rebuilds glyph
 textures locally; call it after `nt_gfx_begin_frame` and before any render pass.
 No refill or source reread is needed.
 
-A restore schedules a reread only for evicted packs that hold GPU entries.
-A reread must match the retained size and checksum, or it asserts; the checksum
-covers the manifest. A reread that finds no free I/O slot is a failed attempt
-under the retry policy, so one restore may reread more packs than there are slots.
-An evicted empty, FONT-only or CPU-only pack remains evicted. Ready objects of CPU
-types remain intact.
+A closed pack is reread only if a name needs one of its GPU assets. The bytes go again once those
+assets are created. A reread that finds no free I/O slot is a failed attempt under the retry policy,
+so one restore may reread more packs than there are slots. A closed memory pack has nothing to
+reread: the game calls `nt_resource_open_memory` with the same bytes, and the names, still assigned,
+fill in the next steps. If a loss catches a name between two assets, whichever is created first is
+shown, and the assigned one replaces it when ready.
 
 Programs from file-backed stages come back as the resource step re-activates
 their stages from `NT_ASSET_SHADER_CODE` within its activation budget, starting
 with the restored iteration's own step. The game links a new program once both
-stages resolve and assigns it with `nt_material_set_program`. Assigning the same handle
+stages are ready and assigns it with `nt_material_set_program`. Assigning the same handle
 is a no-op, so each material may be gated on its own program every frame without
-an assignment latch. A resident pack can
-re-activate on the next step within the activation budget; an evicted pack must
-re-download first. Rebuild resource-dependent render state after publication.
+an assignment latch. An open pack's assets return on the next steps within the activation
+budget; a closed pack must download first. Rebuild resource-dependent render state when the
+names are ready.
 
 The mesh, sprite and text renderers skip a material whose program is not ready
 (still linking, or lost). The skip is normal runtime state, not a
@@ -349,59 +346,23 @@ game stops feeding it once its program gate goes false. During the UI walk, `nt_
 those setters for declared widgets, so gate widget declarations on program
 availability.
 
-`nt_resource_restore_gpu()` skips virtual packs. A game-owned GPU object published
-through a virtual pack must be destroyed, recreated from game-owned source data,
-and published again with `nt_resource_register()`.
+`nt_resource_restore_gpu()` leaves bound objects alone. The game destroys its own dead object,
+creates a new one from its source data and binds it again. A stand-in that the game bound under the
+name of a pack asset is recreated only while the name still shows it:
+
+```c
+if (nt_resource_get(ground) == old_stand_in) {
+    nt_resource_bind(ground, new_stand_in); /* drops the assignment */
+    if (nt_resource_pack_state(pack) == NT_PACK_STATE_READY) {
+        nt_resource_assign(ground, pack, entry);
+    }
+}
+```
 
 Render targets and their attachment textures are game-owned: a loss frees the
 targets and leaves the textures as husks, and after restore the game destroys
 the husks, makes new textures and targets, and redraws their contents; see
 [API contracts: Render-target handles](../core/api-contracts.md#render-target-handles).
-
-## Pack lifetime (mount / unmount)
-
-Asset lifetime is **explicit pack-level mount/unmount, owned by the developer** —
-there is **no refcounting by design** (declined: it hides lifetime instead of
-expressing it; see api-contracts "Do not introduce refcounting"). Group assets by
-lifetime: level assets go in level packs, mounted on enter and unmounted on
-leave.
-
-## Virtual packs
-
-Game code can create virtual packs to register runtime-created resources (procedural textures, generated meshes) into the registry. Virtual pack assets participate in priority stacking identically to file pack assets. Unmount clears registry entries but does not destroy resources — game owns them.
-
-```c
-nt_resource_create_pack(pack_id, priority);
-nt_resource_register(pack_id, resource_id, asset_type, runtime_handle);
-nt_resource_unregister(pack_id, resource_id);
-```
-
-Register/unregister assert a nonzero resource_id. Unregister applies only to
-virtual packs; file entries leave together on unmount. Re-registering an existing
-virtual name updates its runtime handle without allocating; changing its asset
-type asserts before mutation. Virtual records own their
-registry identity, while the game retains ownership of their runtime objects.
-
-## Shared runtime objects and free slots
-
-The builder writes canonical ownership into the manifest. Compatible names with
-identical encoded bytes may share one runtime object within one pack. Either name
-works without requesting the other: activation is eager for canonical owners.
-Aliases retain their own resource ID and priority selection. A failed owner makes its aliases unavailable until explicit
-recovery; aliases never attempt activation independently. Ownership never crosses
-packs, so a usable lower-priority pack can still supply the existing fallback.
-Unmount and `nt_resource_restore_gpu` deactivate each owned object once.
-
-Free AssetMeta indices live in a preallocated uint16 stack. Allocation and release
-pop/push once; the asset high-water mark still bounds registry scans. The existing
-virtual-name lookup remains a scan. Parsing reserves a suffix of the stack and
-uses it to translate manifest ordinals without allocating a separate map.
-
-Before releasing an index, invalidate a matching published-winner index in its
-requested slot, and clear the slot's published
-handle/state immediately (bumping `publication_epoch`) so no caller can read a
-deactivated runtime handle before the next step. A released BLOB handle is stale; consumers
-reacquire the runtime object after the next resource step.
 
 ## Asset types
 
@@ -423,7 +384,7 @@ typedef enum {
 `NT_ASSET_LAST` is the highest defined type; the pack parser asserts on a manifest
 type above it. `NT_RESOURCE_MAX_ASSET_TYPES`
 (`engine/resource/nt_resource_internal.h`) is 16 and a `_Static_assert` there
-keeps it above `NT_ASSET_LAST`. Virtual packs may register game-defined types in
+keeps it above `NT_ASSET_LAST`. A game may bind objects of its own types in
 `NT_ASSET_LAST + 1 .. NT_RESOURCE_MAX_ASSET_TYPES - 1` (0 is no type and asserts); a new engine type takes the
 lowest of them. The three skeletal formats are specified in
 [Skeletal animation, Builder, codec, wire formats](../skeletal/skeletal-animation.md#builder-codec-wire-formats).
@@ -449,12 +410,10 @@ assert before publication. The first fill owns decoration
 metrics. Ranges are selected in the builder; runtime replacement is not provided
 yet. Destroy and shutdown free the owned copy.
 
-FONT pack entries are raw inputs, with no activator and no resource slot.
-`nt_resource_entry_bytes(pack, entry, &size)` is a temporary bridge; #504 replaces it
-with `nt_pack_entry_bytes`. It reads a resident entry without I/O
-or activation; absence/nonresidency returns NULL and size 0. The view is borrowed
-until byte eviction, unmount or shutdown. The game fills its font before evicting.
-Requesting or registering FONT as a resource asserts.
+FONT pack entries are input bytes, with no activator and no name.
+`nt_resource_entry_bytes(pack, entry, &size)` reads an entry of an open pack without I/O or
+activation; it returns NULL and size 0 when the pack is not ready or has no such entry. The view
+is borrowed until close or shutdown: the game fills its font before closing the pack.
 
 A first fill or a fill that adds glyphs advances the global `nt_font_content_epoch`
 and clears only the font measurement cache; a later empty fill changes nothing. CPU data survives GPU context loss, so texture recovery needs
@@ -566,7 +525,7 @@ Limits of the padding:
 
 ### NT_ASSET_ATLAS binary format
 
-Builder produces atlas assets from a set of sprite PNGs (or raw RGBA buffers). One atlas yields **two kinds of pack entries** in the same pack: a single `NT_ASSET_ATLAS` blob with region metadata, plus N `NT_ASSET_ATLAS_PAGE` entries (named `<atlas>/tex0`, `<atlas>/tex1`, …) in the texture payload format. Pages are inputs of their atlas: they have no activator, no resource slot and no generated asset constant, and the common header check covers them like a texture.
+Builder produces atlas assets from a set of sprite PNGs (or raw RGBA buffers). One atlas yields **two kinds of pack entries** in the same pack: a single `NT_ASSET_ATLAS` blob with region metadata, plus N `NT_ASSET_ATLAS_PAGE` entries (named `<atlas>/tex0`, `<atlas>/tex1`, …) in the texture payload format. Pages are inputs of their atlas: they have no activator, no name in the registry and no generated asset constant, and the common header check covers them like a texture.
 
 Binary layout (`shared/include/nt_atlas_format.h`, packed, **v9**):
 
@@ -643,33 +602,30 @@ uint16[total_index_count] (at index_offset)
   Runtime adds the region's staging-buffer base to each local index.
 ```
 
-The atlas activator builds one immutable `nt_atlas_t` object from a fixed pool whose capacity the game passes to `nt_atlas_init(max_atlases)`; the capacity counts every canonical atlas entry of the open packs, both SD and HD while both are open. Activation runs in this order; a failed assert never continues, so no step undoes the state made before one:
+The atlas activator builds one immutable `nt_atlas_t` object from a fixed pool whose capacity the game passes to `nt_atlas_init(max_atlases)`; the capacity counts every atlas under a name plus the ones being replaced, SD and HD together during a switch. Activation runs in this order; a failed assert never continues, so no step undoes the state made before one:
 
 1. Carve the blob and assert its layout (the core has already checked the header): the page cap, tightly packed sections inside the blob, per-region vertex/index spans, a declared page for every region and geometry in every region.
 2. Read every page's bytes from its own pack through `nt_resource_sibling_bytes`; a page absent from the pack asserts.
-3. Take a pool id and create each page texture with `nt_gfx_activate_texture`. A page the device rejects (above the maximum texture size, a lost context) destroys the pages already made and returns 0: the atlas becomes FAILED and a lower-priority pack stays published.
+3. Take a pool id and create each page texture with `nt_gfx_activate_texture`. A page the device rejects (above the maximum texture size, a lost context) destroys the pages already made and returns 0: the atlas becomes FAILED and the name keeps the atlas it shows.
 4. Copy regions, the open-addressing name table, positions, UVs and indices into one allocation. The builder rejects a repeated region name.
 
-UVs are pre-normalized and triangles are pre-built by the builder using validated Clipper2 CDT. Activation runs once per entry, never per frame; it is a construction boundary, so its allocation is not a hot-path one.
+UVs are pre-normalized and triangles are pre-built by the builder using validated Clipper2 CDT. Activation runs once per created object, never per frame; it is a construction boundary, so its allocation is not a hot-path one.
 
 The builder asserts that PPU, its reciprocal, baked positions, and source dimensions in game units are finite and representable. Runtime trusts the prebuilt coordinates without a per-vertex float scan. The intrinsic atlas scale is immutable. The renderer still applies origin, flip, and the game's transform. Slice9 converts border pixels to game units using `inverse_pixels_per_unit * slice9_scale`. If opposite borders exceed the target dimension, their destination widths shrink proportionally.
 
-All geometry, scale and pages are ready before publication: an atlas without its pages does not exist. Accessors (`nt_atlas_region`, `nt_atlas_region_view`, `nt_atlas_page_texture`, …) take the object handle and assert it is live; their views borrow the object until it is destroyed. `nt_atlas_page_texture(atlas, page)` returns a page as an ordinary texture owned by the atlas, for drawing or inspection; the game never destroys it.
+All geometry, scale and pages are ready before a name shows the atlas: an atlas without its pages does not exist. Accessors (`nt_atlas_region`, `nt_atlas_region_view`, `nt_atlas_page_texture`, …) take the object handle and assert it is live; their views borrow the object until it is destroyed. `nt_atlas_page_texture(atlas, page)` returns a page as an ordinary texture owned by the atlas, for drawing or inspection; the game never destroys it.
 
-A replacement atlas (another pack publishing the same name), an unmount or a context restore destroys or supersedes the object, and the next one gets a new handle and its own region indices. There is no merge, no tombstone and no stable index across objects: geometry and pages switch together, so new UVs never meet old pages. Region indices and views are valid for one object only; persistent state holds region references.
+A replacement, a cleared name or a context restore ends the object, and the next one gets a new handle and its own region indices. There is no merge, no tombstone and no stable index across objects: geometry and pages switch together, so new UVs never meet old pages. Region indices and views are valid for one object only; persistent state holds region references.
 
-A region reference `nt_atlas_region_ref_t {name_hash, atlas}` (16 bytes) names a region by atlas resource and name hash. It is a plain value: copy it, keep it in const styles, set it before the atlas loads. `nt_atlas_ref_resolve(ref)` returns `nt_atlas_sprite_t {atlas, region}`, the object the region lives in and its index there, or atlas 0 when the resource has no published object or the name is absent: read nothing and draw nothing then. Each call finds the name in the published object (one hash probe); the reference caches nothing, so it can never go stale. State that needs the region every frame for many items (`nt_sprite_comp`) keeps its own resolved copy and refreshes it when the object changes. A name absent from a published object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
+A region reference `nt_atlas_region_ref_t {name_hash, atlas}` (16 bytes) names a region by atlas resource and name hash. It is a plain value: copy it, keep it in const styles, set it before the atlas loads. `nt_atlas_ref_resolve(ref)` returns `nt_atlas_sprite_t {atlas, region}`, the object the region lives in and its index there, or atlas 0 when the resource is not ready or the name is absent: read nothing and draw nothing then. Each call finds the name in the current object (one hash probe); the reference caches nothing, so it can never go stale. State that needs the region every frame for many items (`nt_sprite_comp`) keeps its own resolved copy and refreshes it when the object changes. A name absent from the current object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
 
 ## Placeholder policy
 
-Texture-only placeholder: if a texture slot has no publishable READY asset, `nt_resource_step()` may publish the placeholder resource's handle for rendering. Non-texture resources never publish placeholder handles and return handle 0 when not ready.
-
-```c
-// Placeholder is a regular resource (e.g. from a virtual pack or base pack)
-nt_resource_set_placeholder_texture(nt_hash64_str("textures/placeholder.png"));
-```
-
-The function automatically requests a slot for the placeholder resource_id if one does not exist. Placeholder participates in the same resolve system — if the placeholder resource itself has no publishable READY winner, no substitution occurs. Publishing a placeholder handle does not make the slot READY: `nt_resource_is_ready()` remains false and `nt_resource_get_state()` continues to report the non-ready state.
+`nt_resource_set_placeholder_texture(res)` names a texture that stands in for every empty texture
+name: `nt_resource_get()` returns its handle while the asked name has none. The placeholder is an
+ordinary name, assigned from a pack or bound; while it is empty there is no substitution. A
+substituted name does not become ready. Other types have no placeholder and return 0.
+`NT_RESOURCE_INVALID` turns the placeholder off.
 
 ## nt_hash -- Identity Hashing
 

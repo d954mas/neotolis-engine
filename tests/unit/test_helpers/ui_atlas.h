@@ -26,8 +26,8 @@ extern "C" {
 #define MINIMAL_UI_ATLAS_PACKED_U1 (0x8000 / 65535.0F)
 #define MINIMAL_UI_ATLAS_PACKED_V1 (MINIMAL_UI_ATLAS_PACKED_V1_RAW / 65535.0F)
 
-/* Mounts a pack with a synthetic atlas blob and a 1x1 white page and parses it
- * through the full atlas activator, yielding a real READY resource
+/* Opens a memory pack with a synthetic atlas blob and a 1x1 white page and assigns
+ * its atlas through the full atlas activator, yielding a real READY resource
  * handle with a 1x1 white region at index 0 (4 verts), a 6-vertex
  * polygon region at index 1 (for polygon-hull preservation tests), and
  * a 4-vert PACKED sub-region at index 2 whose atlas UV does NOT span
@@ -54,9 +54,10 @@ typedef struct {
 minimal_ui_atlas_t minimal_ui_atlas_create(void);
 /* The atlas object the handle publishes now. */
 nt_atlas_t minimal_ui_atlas_object(const minimal_ui_atlas_t *atlas);
-/* Mounts a higher-priority pack publishing the same atlas with its own page and the white and packed
- * regions at each other's index, and steps. Destroy the returned atlas to fall back; the caller steps. */
+/* Opens a second pack and assigns its atlas under the same name, with its own page and the white and
+ * packed regions at each other's index, and steps. */
 minimal_ui_atlas_t minimal_ui_atlas_replace(const minimal_ui_atlas_t *atlas);
+/* Empties the names that show this pack and closes it; the objects go in the next nt_resource_step. */
 void minimal_ui_atlas_destroy(minimal_ui_atlas_t *atlas);
 
 #ifdef __cplusplus

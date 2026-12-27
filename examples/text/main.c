@@ -80,6 +80,7 @@ static nt_program_ref_t s_text_program;
 static nt_hash32_t s_base_pack_id;
 static nt_hash32_t s_cjk_pack_id;
 static bool s_cjk_loading;
+static int s_font_stage; /* 0: empty, 1: base filled, 2: CJK filled */
 
 /* ---- Resize tracking (skip trackball during window resize drag) ---- */
 static uint32_t s_prev_fb_w;
@@ -236,8 +237,12 @@ static void frame(void) {
 #endif
 
     /* Step resource system */
+    static bool s_base_assigned;
+    if (!s_base_assigned && nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
+        nt_resource_assign_all(s_base_pack_id);
+        s_base_assigned = true;
+    }
     nt_resource_step();
-    static int s_font_stage; /* 0: empty, 1: base filled, 2: CJK filled */
     if (s_font_stage == 0 && nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(s_base_pack_id, ASSET_FONT_TEXT_FONT_BASE, &size);
@@ -248,7 +253,7 @@ static void frame(void) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(s_cjk_pack_id, ASSET_FONT_TEXT_FONT_CJK, &size);
         nt_font_fill(s_font, bytes, size);
-        nt_resource_evict(s_cjk_pack_id);
+        nt_resource_close(s_cjk_pack_id);
         s_font_stage = 2;
     }
     if (nt_program_ref_update(&s_text_program)) {
@@ -262,9 +267,9 @@ static void frame(void) {
         nt_platform_web_loading_complete();
 #endif
 #ifdef NT_CDN_URL
-        nt_resource_load_auto(s_cjk_pack_id, NT_CDN_URL "/text/text_cjk.ntpack");
+        nt_resource_open(s_cjk_pack_id, NT_CDN_URL "/text/text_cjk.ntpack");
 #else
-        nt_resource_load_auto(s_cjk_pack_id, "assets/text_cjk.ntpack");
+        nt_resource_open(s_cjk_pack_id, "assets/text_cjk.ntpack");
 #endif
     }
 
@@ -365,7 +370,7 @@ static void frame(void) {
 
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_example_frames_end(can_render && s_cjk_loading && nt_resource_pack_state(s_cjk_pack_id) == NT_PACK_STATE_READY);
+    nt_example_frames_end(can_render && s_font_stage == 2);
 
     nt_window_swap_buffers();
 
@@ -383,7 +388,7 @@ static void frame(void) {
     // #endregion
 
     // #region Profiling — reset on CJK load
-    if (s_cjk_loading && !s_prof_cjk_reset && nt_resource_pack_state(s_cjk_pack_id) == NT_PACK_STATE_READY) {
+    if (!s_prof_cjk_reset && s_font_stage == 2) {
         s_prof_cjk_reset = true;
         s_prof_reported = false;
         s_prof_draw_sum = 0.0;
@@ -392,7 +397,7 @@ static void frame(void) {
         s_prof_font_step_max = 0.0;
         s_prof_frames = 0;
         s_prof_reset_time = nt_time_now();
-        nt_log_info("--- profiling reset (CJK pack loaded) ---");
+        nt_log_info("--- profiling reset (CJK font filled) ---");
     }
     // #endregion
 
@@ -460,23 +465,20 @@ int main(int argc, char *argv[]) {
 
     /* 9. Text renderer init */
 
-    /* 11. Mount packs and start base pack loading */
+    /* 11. Start base pack loading; the CJK pack opens in frame() once base is ready */
     s_base_pack_id = nt_hash32_str("text_base");
-    nt_resource_mount(s_base_pack_id, 10);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_base_pack_id, NT_CDN_URL "/text/text_base.ntpack");
+    nt_resource_open(s_base_pack_id, NT_CDN_URL "/text/text_base.ntpack");
 #else
-    nt_resource_load_auto(s_base_pack_id, "assets/text_base.ntpack");
+    nt_resource_open(s_base_pack_id, "assets/text_base.ntpack");
 #endif
 
     s_cjk_pack_id = nt_hash32_str("text_cjk");
-    nt_resource_mount(s_cjk_pack_id, 20);
-    /* CJK pack loaded progressively in frame() after base is ready */
 
-    /* 12. Request shader resources */
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    /* 12. Declare the shader names */
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
     s_text_program.label = "text/text";
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
 
     /* 13. Create text material (shader pair, alpha blend for Slug) */
     s_text_material = nt_material_create(&(nt_material_create_desc_t){

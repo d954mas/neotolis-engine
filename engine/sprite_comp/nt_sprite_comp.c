@@ -30,7 +30,7 @@ static uint8_t *s_flags;
 
 /* ---- Helpers ---- */
 
-/* Views borrow the atlas object, which unmount and restore_gpu destroy at once. */
+/* Views borrow the atlas object, which a resource step or restore_gpu may destroy. */
 static void sprite_assert_synced(void) { NT_ASSERT(s_last_publication_epoch == nt_resource_publication_epoch() && "sprite_comp: call nt_sprite_comp_sync_resources after the last resource change"); }
 
 static void sprite_clear_resolved(uint16_t idx) {

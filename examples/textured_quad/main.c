@@ -5,7 +5,7 @@
  *   Entity/components → render items → nt_mesh_renderer_draw_list → frame storage → GPU
  *
  * Shows: asset packs, material system, entity system, instanced mesh rendering,
- * UBO frame uniforms, texture hot-swap via resource priorities.
+ * UBO frame uniforms, texture hot-swap by assigning another pack's entry.
  *
  * Packs:
  *   base.ntpack         -- cube mesh + instanced shaders (loaded on start)
@@ -14,7 +14,7 @@
  *
  * Controls:
  *   SPACE -- cycle: load pixel -> load hires -> unload both
- *   ENTER -- swap texture pack priorities
+ *   ENTER -- swap which texture pack is preferred
  *   ESC   -- quit (native only)
  *
  * Build packs first:  build_tq_packs  (from project root)
@@ -113,8 +113,9 @@ static void link_programs(void) {
     }
 }
 
-static int16_t s_pixel_prio = 10;
-static int16_t s_hires_prio = 20;
+static bool s_hires_preferred = true;
+static nt_hash32_t s_lenna_pack; /* pack whose entry stands under the lenna name; 0 = none */
+static nt_resource_t s_fallback_handle;
 
 /* ---- Entities ---- */
 
@@ -148,23 +149,22 @@ static bool s_base_dumped;
 static bool s_pixel_dumped;
 static bool s_hires_dumped;
 
-/* ---- Status print: show current pack priorities ---- */
+/* ---- Texture choice ---- */
+
+/* The preferred READY texture pack, else the other one; 0 while neither is READY. */
+static nt_hash32_t best_lenna_pack(void) {
+    const nt_hash32_t first = s_hires_preferred ? s_hires_pack_id : s_pixel_pack_id;
+    const nt_hash32_t second = s_hires_preferred ? s_pixel_pack_id : s_hires_pack_id;
+    if (nt_resource_pack_state(first) == NT_PACK_STATE_READY) {
+        return first;
+    }
+    return nt_resource_pack_state(second) == NT_PACK_STATE_READY ? second : (nt_hash32_t){0};
+}
 
 static void print_status(void) {
-    nt_log_info("  base   prio=100  state=%d", (int)nt_resource_pack_state(s_base_pack_id));
-    if (s_load_state >= STATE_PIXEL) {
-        nt_log_info("  pixel  prio=%d  state=%d", (int)s_pixel_prio, (int)nt_resource_pack_state(s_pixel_pack_id));
-    }
-    if (s_load_state >= STATE_BOTH) {
-        nt_log_info("  hires  prio=%d  state=%d", (int)s_hires_prio, (int)nt_resource_pack_state(s_hires_pack_id));
-    }
-    if (s_load_state == STATE_EMPTY) {
-        nt_log_info("  Texture: (fallback)");
-    } else if (s_load_state == STATE_PIXEL) {
-        nt_log_info("  Texture winner: pixel (only texture pack)");
-    } else {
-        nt_log_info("  Texture winner: %s", s_pixel_prio > s_hires_prio ? "pixel" : "hires");
-    }
+    nt_log_info("  packs: base state=%d pixel state=%d hires state=%d", (int)nt_resource_pack_state(s_base_pack_id), (int)nt_resource_pack_state(s_pixel_pack_id),
+                (int)nt_resource_pack_state(s_hires_pack_id));
+    nt_log_info("  preference: %s", s_hires_preferred ? "hires > pixel" : "pixel > hires");
 }
 
 /* ---- Frame callback ---- */
@@ -178,10 +178,10 @@ static void frame(void) {
         /* Retire all GPU-backed pack resources so they re-activate from blobs */
         nt_resource_restore_gpu();
 
-        /* Re-register virtual pack resources (restore_gpu skips virtual packs) */
+        /* A bound texture is ours to recreate. */
         nt_gfx_destroy_texture(s_fallback_texture);
         s_fallback_texture = make_fallback_texture();
-        nt_resource_register(nt_hash32_str("__fallback__"), nt_hash64_str("__fallback_checker__"), NT_ASSET_TEXTURE, s_fallback_texture.id);
+        nt_resource_bind(s_fallback_handle, s_fallback_texture.id);
 
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_cube_program);
@@ -200,48 +200,52 @@ static void frame(void) {
     if (nt_input_key_is_pressed(NT_KEY_SPACE)) {
         if (s_load_state == STATE_EMPTY) {
             nt_log_info("======== LOAD PIXEL PACK ========");
-            nt_resource_mount(s_pixel_pack_id, s_pixel_prio);
 #ifdef NT_CDN_URL
-            nt_resource_load_auto(s_pixel_pack_id, NT_CDN_URL "/textured_quad/lenna_pixel.ntpack");
+            nt_resource_open(s_pixel_pack_id, NT_CDN_URL "/textured_quad/lenna_pixel.ntpack");
 #else
-            nt_resource_load_auto(s_pixel_pack_id, "assets/lenna_pixel.ntpack");
+            nt_resource_open(s_pixel_pack_id, "assets/lenna_pixel.ntpack");
 #endif
             s_pixel_dumped = false;
             s_load_state = STATE_PIXEL;
             print_status();
         } else if (s_load_state == STATE_PIXEL) {
             nt_log_info("======== LOAD HIRES PACK ========");
-            nt_resource_mount(s_hires_pack_id, s_hires_prio);
 #ifdef NT_CDN_URL
-            nt_resource_load_auto(s_hires_pack_id, NT_CDN_URL "/textured_quad/lenna_hires.ntpack");
+            nt_resource_open(s_hires_pack_id, NT_CDN_URL "/textured_quad/lenna_hires.ntpack");
 #else
-            nt_resource_load_auto(s_hires_pack_id, "assets/lenna_hires.ntpack");
+            nt_resource_open(s_hires_pack_id, "assets/lenna_hires.ntpack");
 #endif
             s_hires_dumped = false;
             s_load_state = STATE_BOTH;
             print_status();
         } else {
             nt_log_info("======== UNLOAD ALL ========");
-            nt_resource_unmount(s_pixel_pack_id);
-            nt_resource_unmount(s_hires_pack_id);
+            nt_resource_clear_all(s_pixel_pack_id);
+            nt_resource_clear_all(s_hires_pack_id);
+            nt_resource_close(s_pixel_pack_id);
+            nt_resource_close(s_hires_pack_id);
+            s_lenna_pack = (nt_hash32_t){0};
             s_load_state = STATE_EMPTY;
             print_status();
         }
     }
 
-    /* ENTER: swap priorities */
+    /* ENTER: swap the preference */
     if (nt_input_key_is_pressed(NT_KEY_ENTER)) {
-        int16_t tmp = s_pixel_prio;
-        s_pixel_prio = s_hires_prio;
-        s_hires_prio = tmp;
-        if (s_load_state >= STATE_PIXEL) {
-            nt_resource_set_priority(s_pixel_pack_id, s_pixel_prio);
-        }
-        if (s_load_state >= STATE_BOTH) {
-            nt_resource_set_priority(s_hires_pack_id, s_hires_prio);
-        }
-        nt_log_info("======== SWAP PRIORITIES ========");
+        s_hires_preferred = !s_hires_preferred;
+        nt_log_info("======== SWAP PREFERENCE ========");
         print_status();
+    }
+
+    static bool s_base_assigned;
+    if (!s_base_assigned && nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
+        nt_resource_assign_all(s_base_pack_id);
+        s_base_assigned = true;
+    }
+    const nt_hash32_t best = best_lenna_pack();
+    if (best.value != 0 && best.value != s_lenna_pack.value) {
+        nt_resource_assign(s_lenna_handle, best, ASSET_TEXTURE_TEXTURES_LENNA);
+        s_lenna_pack = best;
     }
 
     /* Step resource system */
@@ -422,12 +426,12 @@ int main(int argc, char *argv[]) {
     /* Init mesh renderer */
     nt_mesh_renderer_init();
 
-    /* Request resource handles (instanced shaders) */
-    s_mesh_handle = nt_resource_request(ASSET_MESH_ASSETS_MESHES_CUBE_GLB, NT_ASSET_MESH);
-    s_cube_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE);
+    /* Declare the names (instanced shaders) */
+    s_mesh_handle = nt_resource_declare(ASSET_MESH_ASSETS_MESHES_CUBE_GLB, NT_ASSET_MESH);
+    s_cube_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE);
     s_cube_program.label = "textured_quad/cube";
-    s_cube_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE);
-    s_lenna_handle = nt_resource_request(ASSET_TEXTURE_TEXTURES_LENNA, NT_ASSET_TEXTURE);
+    s_cube_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE);
+    s_lenna_handle = nt_resource_declare(ASSET_TEXTURE_TEXTURES_LENNA, NT_ASSET_TEXTURE);
 
     /* Create material from resource handles */
     s_cube_material = nt_material_create(&(nt_material_create_desc_t){
@@ -471,18 +475,15 @@ int main(int argc, char *argv[]) {
 
     /* Fallback checkerboard texture */
     s_fallback_texture = make_fallback_texture();
-    nt_hash64_t checker_rid = nt_hash64_str("__fallback_checker__");
-    nt_hash32_t checker_pid = nt_hash32_str("__fallback__");
-    nt_resource_create_pack(checker_pid, 0);
-    nt_resource_register(checker_pid, checker_rid, NT_ASSET_TEXTURE, s_fallback_texture.id);
-    nt_resource_set_placeholder_texture(checker_rid);
+    s_fallback_handle = nt_resource_declare(nt_hash64_str("__fallback_checker__"), NT_ASSET_TEXTURE);
+    nt_resource_bind(s_fallback_handle, s_fallback_texture.id);
+    nt_resource_set_placeholder_texture(s_fallback_handle);
 
     /* Load base pack (cube mesh + instanced shaders -- always present) */
-    nt_resource_mount(s_base_pack_id, 100);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_base_pack_id, NT_CDN_URL "/textured_quad/base.ntpack");
+    nt_resource_open(s_base_pack_id, NT_CDN_URL "/textured_quad/base.ntpack");
 #else
-    nt_resource_load_auto(s_base_pack_id, "assets/base.ntpack");
+    nt_resource_open(s_base_pack_id, "assets/base.ntpack");
 #endif
 
     /* Unlimited activation during init — small scene, activates in first frame */

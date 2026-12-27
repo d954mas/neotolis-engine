@@ -1,9 +1,8 @@
 # Async Loading System
 
 All loading is potentially async on every platform (the web cannot block).
-Defines the pack and asset state machines, the fetch-bridge loading flow, eager
-rate-limited asset activation, dirty-slot resolve passes, retry with backoff,
-and the `NtPackMeta` fields including blob eviction.
+Defines the pack and asset states, the loading flow, rereads of closed packs, the
+`nt_http` contract, the activation budget and retry with backoff.
 
 Related: [Resource System](resource.md), [Pack Format](ntpack.md), [Platform Architecture](../runtime/platform.md)
 
@@ -13,71 +12,58 @@ On the web, all data loading is asynchronous. `fetch()` returns a Promise. The m
 
 The same async contract applies to all platforms for consistency — desktop implementations may complete instantly but the API contract remains "potentially async."
 
-## Pack state machine
+## Pack states
 
-```c
-typedef enum {
-    NT_PACK_STATE_NONE = 0,    /* not loaded */
-    NT_PACK_STATE_REQUESTED,   /* I/O request issued */
-    NT_PACK_STATE_DOWNLOADING, /* receiving data (progress available) */
-    NT_PACK_STATE_LOADED,      /* data received, not yet parsed */
-    NT_PACK_STATE_READY,       /* parsed, assets registered */
-    NT_PACK_STATE_FAILED,      /* load failed (may retry) */
-} nt_pack_state_t;
-```
+| State | Meaning |
+| --- | --- |
+| `NT_PACK_STATE_NONE` | not open: never opened, or closed |
+| `NT_PACK_STATE_LOADING` | a request is in flight or waits for its next attempt |
+| `NT_PACK_STATE_READY` | the list is known and the bytes are resident: the game may assign |
+| `NT_PACK_STATE_FAILED` | attempts ran out, or the bytes are not this pack |
 
-## Asset state machine
+READY says nothing about assets: they are created after the game assigns them, over one or more
+steps. Wait for `nt_resource_is_ready` of the names a scene needs.
 
-```c
-typedef enum {
-        NT_ASSET_STATE_REGISTERED = 0, /* meta exists, data not loaded */
-        NT_ASSET_STATE_FAILED,         /* error, permanent, no retry */
-        NT_ASSET_STATE_READY,          /* runtime handle valid; for slots this means published winner fully usable */
-    } nt_asset_state_t;
-```
+## Asset states
 
-## Pack loading flow
+| State | Meaning |
+| --- | --- |
+| `NT_ASSET_STATE_REGISTERED` | in a pack's list, no object |
+| `NT_ASSET_STATE_FAILED` | the activator refused it, or its pack's bytes could not be read |
+| `NT_ASSET_STATE_READY` | the object exists |
+
+## Loading flow
 
 ```text
-game code: nt_resource_mount(pack_id, priority)
-  → nt_resource_load_url(pack_id, url)
-  → HTTP wrapper starts fetch through its JS bridge
-
-... N frames pass ...
-
-Next nt_resource_step():
-  → nt_http_update() delivers the completed response into a C buffer
-  → polls the HTTP request and takes its completed buffer
-  → first load: parses the manifest and registers assets for activation
-  → reload after eviction: restores bytes for retained records without reparsing
-  → pack state = READY
-
-Asset activation (eager with a time budget):
-  → visits eligible canonical owners in pack-index, then asset-index order
-  → reads data from blob by offset/size
-  → parses runtime format
-  → calls the registered asset-type activator
-  → owner state = READY on a nonzero handle, FAILED otherwise
-
-Resolve/publication:
-  → dirty slots run a resolve pass after activation / mount / unmount / priority change / restore_gpu
-  → each slot publishes its highest-priority READY asset
-  → on_post_resolve fires once per new publication
+nt_resource_open(pack, path)        → request starts, LOADING
+nt_resource_step, some frames later → takes the bytes, reads the list, READY
+nt_resource_assign_all(pack)        → names point at the entries (game code)
+nt_resource_step                    → creates assets within the budget, names show them
+nt_resource_close(pack)             → bytes go once the assigned assets are created
 ```
 
-`nt_resource_load_url` takes a URL, `nt_resource_load_file` a filesystem path,
-and `nt_resource_load_auto` picks per platform — it is the portable entry point.
-There is no filesystem on web: `nt_resource_load_file` is not declared there and
-the `NT_IO_FS` path is compiled out, so `load_auto` resolves to `nt_http`.
+The path is a URL for `nt_http` on web, where relative paths resolve against the page, and a
+file for `nt_fs` on native. To load a pack over the network on native, download it with `nt_http` and
+open the bytes with `nt_resource_open_memory`.
 
-## Loading progress
-
-The private `NtPackMeta` layout lives in
+`nt_resource_pack_progress` reports transport progress on web, ends at the file size, and stays 0 on native. The private
+`NtPackMeta` layout lives in
 [`nt_resource_internal.h`](../../../engine/resource/nt_resource_internal.h).
-It stores per-pack I/O progress (`bytes_received`, `bytes_total`), request linkage,
-retry state, blob residency, and the activation cursor described below.
 
-`retry_*`, `io_type`, and `load_path` drive retry/backoff and rereads. `evict_bytes` remembers an explicit eviction request across rereads. Activated assets own their data and survive source-byte eviction; see [Resource System — owned asset data](resource.md#owned-asset-data). Caller-owned blobs passed to `nt_resource_parse_pack` remain resident until unmount or shutdown regardless of eviction requests.
+## Rereading a closed pack
+
+A closed pack has no bytes. When a name needs one of its assets that has no object, which happens
+after a context loss, the step reads the same path again and frees the bytes once the assets are
+created. A pack never has two requests: opening a pack that is being reread joins that request. A
+reread of a closed pack that no name waits for any more is called off.
+
+A reread must return the file first read: its size and checksum are compared, and the checksum
+covers the list, so known offsets still fit. Other bytes, for example after a new deployment, or
+attempts that ran out make the pack FAILED. Its waiting assets become FAILED and the created ones
+stay; the names that waited report `NT_ASSET_STATE_FAILED`. `nt_resource_restore_gpu` starts another
+reread. The game may also open the pack again and assign again. To take the changed file, the game
+empties the pack's names with `nt_resource_clear_all` and opens the pack after the next step. In both
+cases a pack that is still open is closed first.
 
 ## HTTP requests — nt_http contract
 
@@ -183,46 +169,21 @@ drop it), so late handlers of a cancelled fetch write only to the dropped
 record. The handle generation rejects stale game handles across slot reuse and
 shutdown/init.
 
-## Asset activation strategy
+## Asset activation
 
-**Eager with a time budget:** `nt_resource_step()` visits packs by registry index,
-then their canonical owners by asset index. Only READY packs with resident bytes
-and REGISTERED owners are eligible. Parsing requires an activator for every
-file type except the raw inputs FONT and ATLAS_PAGE, configured before the first mount. At least one eligible
-activation is attempted per step; a zero budget is unlimited. Aliases consume no
-activation attempts and read owner state directly, regardless of which names
-the game requested. FONT and ATLAS_PAGE entries are raw inputs and are skipped (an atlas activator reads its pages); BLOB uses ordinary activation. Success and failure
-both dirty resolve. A failed GPU entry retries after `nt_resource_restore_gpu`; any
-failed entry retries after unmount/remount. Restoring evicted bytes alone does not
-reset its state.
-
-Each pack retains an activation cursor into the asset registry. A budget stop
-leaves it on the eligible owner not yet attempted; a completed scan leaves it at
-the current asset high-water mark. Subsequent steps skip that completed prefix.
-`nt_resource_restore_gpu` rewinds the packs of the owners it retires; a new mount starts at zero.
-Restoring an evicted blob preserves the cursor because it preserves asset states.
-Growing the global registry may make completed packs scan its new suffix once.
-The activation phase of a stable idle registry needs only the bounded pack walk.
-Cursor movement alone does not dirty resolve or change the publication epoch.
-Callbacks follow the [resource callback contract](resource.md#resource-callback-contract).
-
-Bytes requested for eviction remain resident while their activation cursor is
-below the asset high-water mark. A budget stop leaves the cursor before the
-pending owner, so eviction cannot remove bytes needed on a later step. Types
-cannot gain activators after mounting, so a completed cursor cannot conceal
-owners waiting for late registration. READY and FAILED owners do not themselves
-hold the blob. The cursor check may conservatively retain a completed pack while
-other registry growth remains unscanned. Explicit unmount still removes a pack
-with pending activation. Eviction runs only after the resolve and post-resolve
-passes, including after a reread. There is no additional owner scan or pending counter.
-
-Any change that can affect publication (`mount`, `unmount`, `set_priority`, asset activation, virtual register/unregister, restore_gpu or placeholder change) marks the registry dirty. Dirty frames run a resolve scan over assets to compute each slot's winner. Clean frames stay on the O(1) fast path.
-
-If `on_post_resolve` work creates new dependent slots, `resource_step()` may execute additional resolve passes in the same frame. The total pass count is bounded to avoid infinite loops.
+`nt_resource_step()` creates the assets that names point at, in declaration order of the names,
+until `nt_resource_set_activate_time_budget` runs out (default 8 ms). It attempts at least one per
+step; a zero budget is unlimited. One activation is never interrupted. Entries without a name are
+never created. The order of the whole step is in
+[Resource System](resource.md#resource-step); callbacks follow the
+[callback contract](resource.md#resource-callback-contract).
 
 ## Retry policy
 
-Normal load failures use 1-2 retries with exponential backoff. After retries fail: PackState = FAILED, log error, game code decides response (show error, retry later).
+Normal load failures use 1-2 retries with exponential backoff. After retries fail the pack is FAILED with
+an error log and the game decides: show an error, or close the pack and open it again. Each open and each
+reread starts a new series of attempts. Rejected bytes (not a pack, a wrong checksum, another file on a
+reread) fail the pack without a retry.
 
 **Known spec/code divergence:** the policy above is bounded, but `nt_resource_init`
 currently sets `retry_max_attempts = 0`, which means unlimited attempts.

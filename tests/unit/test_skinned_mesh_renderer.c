@@ -91,15 +91,8 @@ static nt_texture_t make_deformation_texture(void) {
     });
 }
 
-static bool s_surface_pack_created;
-
 static nt_resource_t make_surface_resource(void) {
-    const nt_hash32_t pack_id = nt_hash32_str("skinned_renderer_test_pack");
     const nt_hash64_t resource_id = nt_hash64_str("skinned_renderer_surface");
-    if (!s_surface_pack_created) {
-        nt_resource_create_pack(pack_id, 2);
-        s_surface_pack_created = true;
-    }
     static const uint8_t white[4] = {255, 255, 255, 255};
     nt_texture_t texture = nt_gfx_make_texture(&(nt_texture_desc_t){
         .width = 1,
@@ -108,8 +101,8 @@ static nt_resource_t make_surface_resource(void) {
         .format = NT_TEXTURE_FORMAT_RGBA8,
         .label = "skin_test_surface",
     });
-    nt_resource_register(pack_id, resource_id, NT_ASSET_TEXTURE, texture.id);
-    nt_resource_t resource = nt_resource_request(resource_id, NT_ASSET_TEXTURE);
+    nt_resource_t resource = nt_resource_declare(resource_id, NT_ASSET_TEXTURE);
+    nt_resource_bind(resource, texture.id);
     nt_resource_step();
     return resource;
 }
@@ -174,7 +167,6 @@ static void core_draw_frame(nt_mesh_t mesh, nt_material_t material, nt_texture_t
 
 void setUp(void) {
     nt_gfx_fake_reset();
-    s_surface_pack_created = false;
     nt_gfx_init(&NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 8, .max_programs = 8, .max_pipelines = 16, .max_buffers = 32, .max_textures = 16,
                                   .max_meshes = 8,
                                   /* 48 non-mesh inputs + the per-(mesh, stream) vertex inputs of 8 meshes. */

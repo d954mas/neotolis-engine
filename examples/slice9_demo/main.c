@@ -345,6 +345,11 @@ static void frame(void) {
     }
 #endif
 
+    static bool s_assigned;
+    if (!s_assigned && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
+        nt_resource_assign_all(s_pack_id);
+        s_assigned = true;
+    }
     nt_resource_step();
     link_programs();
 
@@ -566,20 +571,19 @@ int main(int argc, char *argv[]) {
     g_nt_app.target_dt = 0.0F;
 
     s_pack_id = nt_hash32_str("slice9_demo");
-    nt_resource_mount(s_pack_id, 100);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/slice9_demo/slice9_demo.ntpack");
+    nt_resource_open(s_pack_id, NT_CDN_URL "/slice9_demo/slice9_demo.ntpack");
 #else
-    nt_resource_load_auto(s_pack_id, "assets/slice9_demo.ntpack");
+    nt_resource_open(s_pack_id, "assets/slice9_demo.ntpack");
 #endif
 
-    s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "slice9_demo/sprite";
-    s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
     s_text_program.label = "slice9_demo/text";
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
-    s_atlas_handle = nt_resource_request(ASSET_ATLAS_SLICE9_DEMO_ATLAS, NT_ASSET_ATLAS);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_atlas_handle = nt_resource_declare(ASSET_ATLAS_SLICE9_DEMO_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_SLICE9_DEMO_ATLAS__WHITE.value);
 
     /* Handle is valid immediately; fill late-bound art refs upfront. */

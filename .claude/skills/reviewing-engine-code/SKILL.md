@@ -62,8 +62,8 @@ principle check is never optional.
    gates; transitive dependencies; submodule consumption; wasm vs native target skew.
 5. **Performance & size** — hot-path allocations; per-frame work added; batching and
    GL state-change regressions; binary size risk from new code or data.
-6. **Resource lifecycle** — pack mount/unmount ordering; blob pins; eviction; provider
-   severing; use-after-free on handles that outlive their pack.
+6. **Resource lifecycle** — open/assign/close ordering; assets released when no name points
+   at them; pool room for a replaced asset; use-after-free on handles kept past a step.
 7. **UI state & retained data** — nt_ui state cells; id collisions (additive Clay child
    ids); retained-state cleanup on widget removal; layer/z/scissor ordering.
 8. **Tests as spec** — do the new tests pin the new behavior or merely execute it;
@@ -77,7 +77,7 @@ Directory-to-lens hints (a diff usually spans several rows; pick the dominant on
 | an `engine/` module with a state machine or public API change | 2         |
 | `engine/*/web/`, `EM_JS`, `library_*.js`, exported symbols | 3            |
 | `CMakeLists.txt`, `cmake/`, stubs/interface targets       | 4             |
-| `engine/resource/`, atlas, pack format, mount/unmount, builder pack output | 6 |
+| `engine/resource/`, atlas, pack format, open/assign/close, builder pack output | 6 |
 | `engine/ui/`, widgets, `nt_ui_*`, Clay integration        | 7             |
 | `tests/` dominating the diff, or a bugfix branch          | 8             |
 | Anything (always)                                         | 1             |
@@ -148,7 +148,7 @@ normalized.
      is provably impossible (type range, compile-time constant, established invariant).
 3. "Feels speculative" is NOT grounds for refutation when the state is realistic —
    error paths, cold caches, boundary values, falsy zero, first/last iteration, and
-   unmount-during-use all count as realistic. Refute with evidence or keep the finding.
+   release-during-use all count as realistic. Refute with evidence or keep the finding.
 4. When two subagents disagree about the same location (one flags it, one implicitly
    treats it as fine), the flag wins the right to be judged — absence of a finding in
    another report is not evidence of absence. Judge it on the code alone.

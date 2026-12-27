@@ -38,7 +38,7 @@ clear from the signature, name, or nearby comment:
 - whether the callee may store the pointer, and until which unregister, clear,
   destroy, replacement, or shutdown event
 - the exact invalidation event: next call, named mutation,
-  the scratch reset (`nt_arena_reset(&g_nt_mem_scratch)`), unmount, destroy, shutdown, etc.
+  the scratch reset (`nt_arena_reset(&g_nt_mem_scratch)`), close, destroy, shutdown, etc.
 - whether `NULL` is a valid result/input or a programmer bug
 - for output parameters, including `out_*`, size, count, progress, and data
   pointers: whether the pointer itself may be `NULL`, what value is written on
@@ -427,7 +427,7 @@ The byte formats take any address. Creation and `nt_gfx_update_texture` assert o
 The upload reads those units in place, and on web the address becomes an index of that
 size: an unaligned pointer would be rounded down and upload other bytes with no error.
 Texture data in a pack sits at a 4-byte offset of the pack (an asset starts on a 4-byte
-boundary and the texture header is 28 bytes), and `nt_resource_parse_pack` takes a blob
+boundary and the texture header is 28 bytes), and `nt_resource_open_memory` takes a blob
 that starts at a 4-byte aligned address, so that data is aligned.
 
 Creation is one shot: the handle is published after every declared level was issued
@@ -715,9 +715,8 @@ In hot paths, prefer handles, borrowed views, scratch-backed temporaries,
 caller-filled output storage, or preallocated module storage. Heap allocation,
 persistent deep copy, and ownership transfer belong in init, builder, explicit
 load/activation boundaries, debug/devapi, or APIs documented as non-hot.
-Resource resolve runs from `nt_resource_step()` and is part of the hot path. Do
-not add resolve-time heap work as a style fix. The resource registry reuses
-preallocated module storage for its transient resolve-pass candidates.
+`nt_resource_step()` runs every frame and is part of the hot path: only the activators
+it calls and the pack reads it starts may allocate.
 
 ## Wording Examples
 
@@ -736,5 +735,5 @@ and invalidation events before copying a pattern.
 
 ```c
 /* Borrowed module view. Returns NULL when absent. Non-NULL data is valid until
- * this slot publishes another winner, unmount, destroy, or shutdown. */
+ * the name shows another object, destroy, or shutdown. */
 ```

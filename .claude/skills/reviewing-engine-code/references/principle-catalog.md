@@ -136,8 +136,8 @@ divergence being explicitly flagged** in the change (AGENTS.md forbids silently 
 behavior by guessing). A flagged, justified deviation is fine; a silent one is a finding.
 **Cite:** AGENTS.md §"Read before changing" + the specific `docs/spec/` chapter.
 **Scope:** all engine code with a corresponding spec chapter.
-✅ "Deviates from docs/spec/assets/resource.md §blob-pins because …" in the PR/commit.
-❌ resolve pass double-decrements `blob_ref` where the chapter says the resolve pass is the single owner — with no note.
+✅ "Deviates from docs/spec/assets/resource.md, Resource step, because …" in the PR/commit.
+❌ a step creates assets before it releases, where the chapter says release comes first — with no note.
 
 ## 11. Comments: short WHY only — P2
 

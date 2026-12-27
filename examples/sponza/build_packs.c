@@ -5,7 +5,7 @@
  *   sponza_tex.ntpack  -- all textures, 512px max, ETC1S compressed
  *   sponza_full.ntpack -- full quality meshes + textures + manifest (overlay, UASTC compressed)
  *
- * All packs share resource_ids -- pack stacking (priority) resolves at runtime.
+ * All packs share resource_ids -- the game assigns the pack it wants at runtime.
  * Core loads first for instant feedback, geo next for visible geometry, then
  * real textures progressively replace placeholders.
  *

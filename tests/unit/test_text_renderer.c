@@ -107,14 +107,12 @@ static void draw_and_execute(void) {
 /* ---- nt_program_ref: the async link gate ---- */
 
 static nt_resource_t publish_stage(const char *name, uint32_t shader_id) {
-    nt_hash32_t pid = nt_hash32_str(name);
-    nt_hash64_t rid = nt_hash64_str(name);
-    nt_resource_create_pack(pid, 0);
-    nt_resource_register(pid, rid, NT_ASSET_SHADER_CODE, shader_id);
-    return nt_resource_request(rid, NT_ASSET_SHADER_CODE);
+    const nt_resource_t res = nt_resource_declare(nt_hash64_str(name), NT_ASSET_SHADER_CODE);
+    nt_resource_bind(res, shader_id);
+    return res;
 }
 
-static void republish_stage(const char *name, uint32_t shader_id) { nt_resource_register(nt_hash32_str(name), nt_hash64_str(name), NT_ASSET_SHADER_CODE, shader_id); }
+static void republish_stage(const char *name, uint32_t shader_id) { nt_resource_bind(nt_resource_declare(nt_hash64_str(name), NT_ASSET_SHADER_CODE), shader_id); }
 
 static nt_shader_t make_stage(nt_shader_type_t type) { return nt_gfx_make_shader(&(nt_shader_desc_t){.type = type, .source = (type == NT_SHADER_FRAGMENT) ? "f" : "void main(){}"}); }
 

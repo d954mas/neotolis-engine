@@ -1072,12 +1072,7 @@ static void load_pack(nt_hash32_t pack, const char *filename) {
 #else
     (void)snprintf(path, sizeof(path), "assets/%s", filename);
 #endif
-    nt_result_t result = nt_resource_mount(pack, 10);
-    NT_ASSERT(result == NT_OK);
-    result = nt_resource_load_auto(pack, path);
-    if (result != NT_OK) {
-        nt_log_error("Unable to start Asteroids pack load: %s", path);
-    }
+    nt_resource_open(pack, path);
 }
 
 static void restore_gpu(void) {
@@ -1271,11 +1266,11 @@ static void init_ui(void) {
     NT_ASSERT(s_ui_arena != NULL);
     s_ui = nt_ui_create_context(s_ui_arena, s_ui_arena_size, &desc);
     NT_ASSERT(s_ui != NULL);
-    s_ui_atlas = nt_resource_request(ASSET_ATLAS_ASTEROIDS_UI_ATLAS, NT_ASSET_ATLAS);
+    s_ui_atlas = nt_resource_declare(ASSET_ATLAS_ASTEROIDS_UI_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ui, s_ui_atlas, ASSET_ATLAS_REGION_ASTEROIDS_UI_ATLAS__WHITE.value);
-    s_ui_program.vs = nt_resource_request(nt_hash64_str("assets/shaders/sprite.vert"), NT_ASSET_SHADER_CODE);
+    s_ui_program.vs = nt_resource_declare(nt_hash64_str("assets/shaders/sprite.vert"), NT_ASSET_SHADER_CODE);
     s_ui_program.label = "asteroids/ui";
-    s_ui_program.fs = nt_resource_request(nt_hash64_str("assets/shaders/sprite.frag"), NT_ASSET_SHADER_CODE);
+    s_ui_program.fs = nt_resource_declare(nt_hash64_str("assets/shaders/sprite.frag"), NT_ASSET_SHADER_CODE);
     s_ui_material =
         nt_material_create(&(nt_material_create_desc_t){.blend = nt_blend_alpha_premultiplied(), .depth_test = false, .depth_write = false, .cull_mode = NT_CULL_NONE, .label = "asteroids_controls"});
     nt_ui_set_sprite_material(s_ui, s_ui_material);
@@ -2143,15 +2138,14 @@ static void frame(void) {
         nt_input_poll();
     }
     nt_arena_reset(&g_nt_mem_scratch);
-    /* The notice frame is presented before the blocking generation starts. */
-    if (!s_generated && !g_nt_gfx.context_lost) {
-        if (s_notice[0] == '\0') {
-            (void)snprintf(s_notice, sizeof(s_notice), "Generating asteroids...");
-        } else if (!s_noise_pending && nt_gfx_program_ready(s_programs[4].program)) {
-            start_content(s_programs[4].program);
+    static const char *const pack_names[] = {"asteroids_ui", "asteroids_core", "asteroids_space"};
+    static bool s_assigned[3];
+    for (uint32_t i = 0; i < 3; i++) {
+        const nt_hash32_t pack = nt_hash32_str(pack_names[i]);
+        if (!s_assigned[i] && nt_resource_pack_state(pack) == NT_PACK_STATE_READY) {
+            nt_resource_assign_all(pack);
+            s_assigned[i] = true;
         }
-    } else if (s_requested_level != s_level) {
-        select_level(s_requested_level);
     }
     nt_resource_step();
     static bool s_font_filled;
@@ -2163,6 +2157,16 @@ static void frame(void) {
     }
     nt_font_step();
     const bool ready = prepare_gpu();
+    /* The notice frame is presented before the blocking generation starts. */
+    if (!s_generated && !g_nt_gfx.context_lost) {
+        if (s_notice[0] == '\0') {
+            (void)snprintf(s_notice, sizeof(s_notice), "Generating asteroids...");
+        } else if (!s_noise_pending && nt_gfx_program_ready(s_programs[4].program)) {
+            start_content(s_programs[4].program);
+        }
+    } else if (s_requested_level != s_level) {
+        select_level(s_requested_level);
+    }
     if (ready && !s_ready) {
         s_notice[0] = '\0';
         nt_log_info("Methane Asteroids ready: complexity=%u instances=%u unique_meshes=%u textures=%u subdivisions=4 seed=%u", s_level, s_complexities[s_level].instances,
@@ -2314,23 +2318,23 @@ int main(int argc, char **argv) {
     for (uint32_t i = 0; i < 3; i++) {
         char path[128];
         (void)snprintf(path, sizeof(path), "examples/asteroids/shaders/%s.vert", vertices[i]);
-        s_programs[i].vs = nt_resource_request(nt_hash64_str(path), NT_ASSET_SHADER_CODE);
+        s_programs[i].vs = nt_resource_declare(nt_hash64_str(path), NT_ASSET_SHADER_CODE);
         (void)snprintf(path, sizeof(path), "examples/asteroids/shaders/%s.frag", fragments[i]);
-        s_programs[i].fs = nt_resource_request(nt_hash64_str(path), NT_ASSET_SHADER_CODE);
+        s_programs[i].fs = nt_resource_declare(nt_hash64_str(path), NT_ASSET_SHADER_CODE);
         s_programs[i].label = labels[i];
     }
-    s_programs[3].vs = nt_resource_request(nt_hash64_str("assets/shaders/slug_text.vert"), NT_ASSET_SHADER_CODE);
-    s_programs[3].fs = nt_resource_request(nt_hash64_str("assets/shaders/slug_text.frag"), NT_ASSET_SHADER_CODE);
+    s_programs[3].vs = nt_resource_declare(nt_hash64_str("assets/shaders/slug_text.vert"), NT_ASSET_SHADER_CODE);
+    s_programs[3].fs = nt_resource_declare(nt_hash64_str("assets/shaders/slug_text.frag"), NT_ASSET_SHADER_CODE);
     s_programs[3].label = "asteroids/text";
-    s_programs[4].vs = nt_resource_request(nt_hash64_str("examples/asteroids/shaders/noise.vert"), NT_ASSET_SHADER_CODE);
-    s_programs[4].fs = nt_resource_request(nt_hash64_str("examples/asteroids/shaders/noise.frag"), NT_ASSET_SHADER_CODE);
+    s_programs[4].vs = nt_resource_declare(nt_hash64_str("examples/asteroids/shaders/noise.vert"), NT_ASSET_SHADER_CODE);
+    s_programs[4].fs = nt_resource_declare(nt_hash64_str("examples/asteroids/shaders/noise.frag"), NT_ASSET_SHADER_CODE);
     s_programs[4].label = "asteroids/noise";
-    s_mars = nt_resource_request(nt_hash64_str("asteroids/mars"), NT_ASSET_TEXTURE);
+    s_mars = nt_resource_declare(nt_hash64_str("asteroids/mars"), NT_ASSET_TEXTURE);
     const char *sky_names[] = {"u_sky_px", "u_sky_nx", "u_sky_py", "u_sky_ny", "u_sky_pz", "u_sky_nz"};
     for (uint32_t i = 0; i < 6; i++) {
         char path[64];
         (void)snprintf(path, sizeof(path), "asteroids/sky/%u", i);
-        s_sky_faces[i] = nt_resource_request(nt_hash64_str(path), NT_ASSET_TEXTURE);
+        s_sky_faces[i] = nt_resource_declare(nt_hash64_str(path), NT_ASSET_TEXTURE);
         s_sky_names[i] = nt_hash32_str(sky_names[i]);
     }
     s_noise_name = nt_hash32_str("u_noise");

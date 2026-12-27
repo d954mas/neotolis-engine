@@ -16,13 +16,13 @@ typedef struct {
     nt_program_t program; /* filled by update(), cleared by drop() */
 } nt_program_ref_t;
 
-/* ref is required, with both stage resources assigned. Returns true when a link starts; the
+/* ref is required, with both stage resources set. Returns true when a link starts; the
  * caller assigns ref->program to materials then, and renderers skip it until it is ready.
  * Linking waits for both stages to be ready. Call each frame; after a context loss, drop()
  * before the first pass so the next update links again. */
 static inline bool nt_program_ref_update(nt_program_ref_t *ref) {
     NT_ASSERT(ref != NULL && "nt_program_ref_update: ref is required");
-    NT_ASSERT(ref->vs.id != 0 && ref->fs.id != 0 && "nt_program_ref: request both stage resources before update()");
+    NT_ASSERT(ref->vs.id != 0 && ref->fs.id != 0 && "nt_program_ref: declare both stage resources before update()");
     if (ref->program.id != 0) {
         return false;
     }
@@ -32,7 +32,7 @@ static inline bool nt_program_ref_update(nt_program_ref_t *ref) {
         return false;
     }
     /* A stage handle outlives its GPU object, so a resolved id is not enough:
-     * after a context loss these stay non-zero until the asset re-activates. */
+     * after a context loss these stay non-zero until nt_resource_restore_gpu. */
     if (!nt_gfx_shader_ready((nt_shader_t){vs}) || !nt_gfx_shader_ready((nt_shader_t){fs})) {
         return false;
     }

@@ -278,15 +278,11 @@ static void reinit_assets(uint16_t max_assets) {
     nt_skeletal_assets_init(max_assets);
 }
 
-/* The views take a resource handle, so a directly activated handle is published
- * through a virtual pack. A virtual pack stores caller-owned handles and never
- * deactivates them, so the test keeps ownership. */
+/* The views take a resource handle, so a directly activated handle is bound to a
+ * name; the engine never deactivates a bound object, so the test keeps ownership. */
 static nt_resource_t publish_handle(const char *name, uint8_t asset_type, uint32_t runtime_handle) {
-    const nt_hash32_t pack_id = nt_hash32_str(name);
-    const nt_hash64_t resource_id = nt_hash64_str(name);
-    const nt_resource_t handle = nt_resource_request(resource_id, asset_type);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pack_id, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pack_id, resource_id, asset_type, runtime_handle));
+    const nt_resource_t handle = nt_resource_declare(nt_hash64_str(name), asset_type);
+    nt_resource_bind(handle, runtime_handle);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(handle));
     return handle;
@@ -854,15 +850,13 @@ void test_two_packs_share_one_skeleton(void) {
     /* setUp called nt_skeletal_assets_init, which auto-registered all three skeletal types. */
     const nt_hash32_t pid_a = nt_hash32_str("skeletal_pack_a");
     const nt_hash32_t pid_b = nt_hash32_str("skeletal_pack_b");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid_a, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid_a, pack_a, size_a));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid_b, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid_b, pack_b, size_b));
+    nt_resource_open_memory(pid_a, pack_a, size_a);
+    nt_resource_open_memory(pid_b, pack_b, size_b);
 
-    const nt_resource_t rig = nt_resource_request(nt_builder_normalize_and_hash("rigs/hero.nskl"), NT_ASSET_SKELETON);
-    const nt_resource_t run = nt_resource_request(nt_builder_normalize_and_hash("clips/run.nanm"), NT_ASSET_CLIP);
-    const nt_resource_t walk = nt_resource_request(nt_builder_normalize_and_hash("clips/walk.nanm"), NT_ASSET_CLIP);
-    const nt_resource_t missing_bind = nt_resource_request(nt_builder_normalize_and_hash("skins/missing.nskn"), NT_ASSET_SKIN_BINDING);
+    const nt_resource_t rig = nt_resource_declare(nt_builder_normalize_and_hash("rigs/hero.nskl"), NT_ASSET_SKELETON);
+    const nt_resource_t run = nt_resource_declare(nt_builder_normalize_and_hash("clips/run.nanm"), NT_ASSET_CLIP);
+    const nt_resource_t walk = nt_resource_declare(nt_builder_normalize_and_hash("clips/walk.nanm"), NT_ASSET_CLIP);
+    const nt_resource_t missing_bind = nt_resource_declare(nt_builder_normalize_and_hash("skins/missing.nskn"), NT_ASSET_SKIN_BINDING);
     /* Invalid or not-yet-ready handles return NULL instead of trapping. */
     TEST_ASSERT_NULL(nt_skeletal_assets_skeleton((nt_resource_t){0}));
     TEST_ASSERT_NULL(nt_skeletal_assets_skin_binding((nt_resource_t){0}));
@@ -870,6 +864,8 @@ void test_two_packs_share_one_skeleton(void) {
     TEST_ASSERT_NULL(nt_skeletal_assets_skeleton(rig));
     TEST_ASSERT_NULL(nt_skeletal_assets_skin_binding(missing_bind));
     TEST_ASSERT_NULL(nt_skeletal_assets_clip(walk));
+    nt_resource_assign_all(pid_a);
+    nt_resource_assign_all(pid_b);
     nt_resource_step();
 
     TEST_ASSERT_TRUE_MESSAGE(nt_resource_is_ready(rig), "skeleton ready");
@@ -911,13 +907,14 @@ void test_two_packs_share_one_skeleton(void) {
         ASSERT_BITS_EQUAL(k_rest[j].s, skeleton->rest[j].s, 3);
     }
 
-    /* Unmounting one clip pack immediately clears the deactivated view before step,
+    /* Leaving one clip pack immediately empties its view before step,
      * and leaves the other pack's clip playable. */
-    nt_resource_unmount(pid_b);
-    TEST_ASSERT_FALSE_MESSAGE(nt_resource_is_ready(walk), "unmount clears ready immediately");
-    TEST_ASSERT_NULL_MESSAGE(nt_skeletal_assets_clip(walk), "unmounted clip returns NULL before step");
+    nt_resource_clear_all(pid_b);
+    nt_resource_close(pid_b);
+    TEST_ASSERT_FALSE_MESSAGE(nt_resource_is_ready(walk), "clear_all empties the name immediately");
+    TEST_ASSERT_NULL_MESSAGE(nt_skeletal_assets_clip(walk), "cleared clip returns NULL before step");
     nt_resource_step();
-    TEST_ASSERT_FALSE_MESSAGE(nt_resource_is_ready(walk), "the unmounted clip is gone");
+    TEST_ASSERT_FALSE_MESSAGE(nt_resource_is_ready(walk), "the cleared clip is gone");
     TEST_ASSERT_TRUE_MESSAGE(nt_resource_is_ready(run), "the other pack's clip survives");
     TEST_ASSERT_TRUE_MESSAGE(nt_resource_is_ready(rig), "the skeleton survives");
 
@@ -926,7 +923,8 @@ void test_two_packs_share_one_skeleton(void) {
     TEST_ASSERT_EQUAL_MEMORY_MESSAGE(before, after, sizeof(before), "the surviving clip samples identically");
     TEST_ASSERT_EQUAL_UINT16(SKEL_JOINTS, nt_skeletal_assets_skeleton(rig)->joint_count);
 
-    nt_resource_unmount(pid_a);
+    nt_resource_clear_all(pid_a);
+    nt_resource_close(pid_a);
     nt_resource_step();
     TEST_ASSERT_FALSE(nt_resource_is_ready(run));
     TEST_ASSERT_FALSE(nt_resource_is_ready(rig));

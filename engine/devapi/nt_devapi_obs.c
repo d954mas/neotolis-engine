@@ -575,12 +575,8 @@ static const char *pack_state_token(uint8_t state) {
     switch (state) {
     case NT_PACK_STATE_NONE:
         return "none";
-    case NT_PACK_STATE_REQUESTED:
-        return "requested";
-    case NT_PACK_STATE_DOWNLOADING:
-        return "downloading";
-    case NT_PACK_STATE_LOADED:
-        return "loaded";
+    case NT_PACK_STATE_LOADING:
+        return "loading";
     case NT_PACK_STATE_READY:
         return "ready";
     case NT_PACK_STATE_FAILED:
@@ -590,15 +586,14 @@ static const char *pack_state_token(uint8_t state) {
     }
 }
 
-/* nt_asset_state_t token mapping. The enum is internal (nt_resource_internal.h must not cross the
-   boundary), so the numeric values are mapped here verbatim: 0=registered,1=failed,2=ready. */
+/* nt_asset_state_t token mapping (stable JSON). */
 static const char *asset_state_token(uint8_t state) {
     switch (state) {
-    case 0:
+    case NT_ASSET_STATE_REGISTERED:
         return "registered";
-    case 1:
+    case NT_ASSET_STATE_FAILED:
         return "failed";
-    case 2:
+    case NT_ASSET_STATE_READY:
         return "ready";
     default:
         return "unknown";
@@ -607,10 +602,10 @@ static const char *asset_state_token(uint8_t state) {
 
 /* Parse the optional {pack_id} filter. Absent -> filter off. On a value, resolve it to the raw
    packs[] slot index (NtAssetMeta.pack_index space) so the asset filter can match exactly; an
-   unmounted/unknown pack_id leaves filter on with no matching slot (empty result, not an error). */
+   forgotten/unknown pack_id leaves filter on with no matching slot (empty result, not an error). */
 static bool resolve_pack_filter(const cJSON *params, bool *out_filter, uint16_t *out_slot, uint32_t *out_id, nt_devapi_error *err) {
     *out_filter = false;
-    *out_slot = UINT16_MAX; /* sentinel: no mounted pack matches (UINT16_MAX is never a real slot) */
+    *out_slot = UINT16_MAX; /* sentinel: no pack matches (UINT16_MAX is never a real slot) */
     *out_id = 0;
     const cJSON *jpid = cJSON_GetObjectItemCaseSensitive(params, "pack_id");
     if (jpid == NULL) {
@@ -737,7 +732,7 @@ static bool cmd_resource_list(const cJSON *params, cJSON *result, nt_devapi_erro
         NT_ASSERT(o != NULL);
         devapi_add_number(o, "id", (double)info.id);
         devapi_add_string(o, "state", pack_state_token(info.state));
-        devapi_add_number(o, "priority", (double)info.priority);
+        devapi_add_bool(o, "closed", info.closed);
         devapi_add_number(o, "asset_count", (double)info.asset_count);
         cJSON_bool added = cJSON_AddItemToArray(packs, o);
         NT_ASSERT(added);
@@ -790,9 +785,9 @@ static const nt_devapi_command k_obs_cmds[] = {
     },
     {
         .method = "resource.list",
-        .summary = "mounted packs (id/state/priority/asset_count); flat assets[] (capped, pack_id-filtered) when include_assets; paginated with total",
+        .summary = "open packs and closed ones still in use (id/state/closed/asset_count); flat assets[] (capped, pack_id-filtered) when include_assets; paginated with total",
         .params_shape = "{offset?:number, limit?:number, pack_id?:number, include_assets?:bool}",
-        .result_shape = "{total:number,packs:[{id,state,priority,asset_count}],assets?:[{resource_id:string,type,state,pack_index}],asset_total?:number,assets_truncated?:bool}",
+        .result_shape = "{total:number,packs:[{id,state,closed,asset_count}],assets?:[{resource_id:string,type,state,pack_index}],asset_total?:number,assets_truncated?:bool}",
         .fn = cmd_resource_list,
     },
 };

@@ -48,13 +48,13 @@ reversed joint remap order and a non-identity mesh bind space `C`, identical
 `skeletal_showcase_clips.ntpack`, holds the four Khronos clips (Fox `Survey`,
 `Walk`, `Run` and the CesiumMan walk) plus ten KayKit clips (seven core clips
 and three root-motion clips: `dodge_back_retained`, `dodge_back_extracted`,
-`aim_yaw`). Both mount at
+`aim_yaw`). Both open at
 init, and `Skinned Meshes` plays clips from the second pack on skeletons of the
 first (and can reload the clips pack live during playback). The optional third
 pack, `skeletal_showcase_extra_clips.ntpack`, holds `Knight Cheer (extra)`
 (`skeletal_showcase/kaykit/cheer.nanm`, 30 fps, `q_bits = 12`, 8.36 KB raw /
 3.47 KB gzip) exported from the same `raw/KayKit_Knight_Mixing.glb`; it stays
-unmounted at startup until mounted on demand via `Mount +Cheer` (R6: adding a
+closed at startup until opened on demand via `Mount +Cheer` (R6: adding a
 clip pack at runtime without rebuilding the character). `raw/README.md` and
 `CREDITS.md` list the raw inputs and their attribution.
 
@@ -165,12 +165,13 @@ Controls, top to bottom:
   clamps to `[0, duration]` and holds.
 - `Reverse`: negates the speed. Pause, step, loop and clamp all follow the
   sign.
-- `Reload clips`: queues an unmount + remount of `skeletal_showcase_clips.ntpack`
-  at the top of the next frame (before `nt_resource_step()` and `refresh_views()`)
-  while playback is running, proving view refetch across reload without stale
-  pointers or crashes.
-- `Mount +Cheer` / `Unmount extra`: mounts or unmounts the optional third pack
-  `skeletal_showcase_extra_clips.ntpack` at runtime (R6), adding
+- `Reload clips`: at the top of the next frame (before `nt_resource_step()` and
+  `refresh_views()`) clears the clip names and closes
+  `skeletal_showcase_clips.ntpack`, then opens it again a frame later, while
+  playback is running, proving view refetch across reload without stale pointers
+  or crashes.
+- `Mount +Cheer` / `Unmount extra`: opens, or clears and closes, the optional third
+  pack `skeletal_showcase_extra_clips.ntpack` at runtime (R6), adding
   `Knight Cheer (extra)` to the `Clip` dropdown on the running Knight without
   rebuilding the rig.
 - The status line `<clip>  time / duration s` is the read-out for checks; `no
@@ -188,8 +189,8 @@ settings. The visual check is that nothing changes when toggled. `Step`, the
 time slider and clip selection move the reference; disable it to enable Play
 again. Reset also remains paused while the reference is enabled.
 
-The MESH type registration's `on_post_resolve` copies each imported mesh when
-its provider publishes, decodes SOA/index compression, and keeps its own source
+When the main pack is `READY`, the example copies each imported mesh from
+`nt_resource_entry_bytes`, decodes SOA/index compression, and keeps its own source
 bytes independent of the pack and the GPU. Four packed weight bytes divided by
 255 feed a scalar CPU deformation. Its RAW result is rasterized by the static
 mesh renderer and survives context loss in CPU memory. The reference is rebuilt
@@ -324,7 +325,7 @@ Controls:
 - `Respawn NPCs`: destroys and recreates all `s_baked_crowd_entities` in place,
   exercising `nt_entity` + `nt_transform_comp` swap-and-pop and slot reuse
   (increments `Respawns`).
-- `Mount +Cheer` & `Swap bank (+Cheer)` / `Revert bank (7)`: mounts the R6
+- `Mount +Cheer` & `Swap bank (+Cheer)` / `Revert bank (7)`: opens the R6
   extra clip pack (`skeletal_showcase_extra_clips.ntpack`) and bakes a
   replacement 8-clip bank pair (`Bank (2x8 clips)`), verifies
   `nt_gfx_texture_ready`, swaps it live, and shuts down the previous bank
@@ -959,7 +960,7 @@ native OpenGL and WebGL2:
   (CPU mix/override + `nt_skeletal_gpu` + `nt_skeletal_bank` + sequential
   2-pass Depth/Color + direct `nt_mesh_renderer_draw_skinned`), balanced 1-alloc
   bank metadata lifetime (freed on re-bake/shutdown), live clip-pack reload
-  during playback without stale views or pool growth, R6 extra clip pack mount
+  during playback without stale views or pool growth, R6 extra clip pack load
   + replacement bank swap, entity destroy/respawn slot reuse, 10 context-loss /
   restore cycles under tight texture/shader pools (`max_textures = 2`), and
   capacity-overflow assertions.

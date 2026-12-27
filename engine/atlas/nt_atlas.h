@@ -53,10 +53,10 @@ typedef struct {
 /* ---- Public API ---- */
 
 /* Creates the atlas pool and registers the ATLAS type. Call after nt_resource_init(), before the
- * first mount. max_atlases counts every canonical atlas entry of the open packs, both SD and HD while
- * both are open. Zero capacity and double init assert. */
+ * first assign. max_atlases counts atlases under names plus the ones being replaced: SD and HD together
+ * during a switch. Zero capacity and double init assert. */
 void nt_atlas_init(uint16_t max_atlases);
-/* After nt_resource_shutdown (unmount destroys the objects and their pages); asserts that none is left. */
+/* After nt_resource_shutdown (it destroys the objects and their pages); asserts that none is left. */
 void nt_atlas_shutdown(void);
 
 /* Every accessor below asserts a live handle: an index or view kept past a replacement or a context

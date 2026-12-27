@@ -9,7 +9,7 @@ directory under Apache License 2.0, the skeleton (NSKL), skin binding (NSKN)
 and skinned mesh (MESH) of all three rigs. The clips pack
 (`skeletal_showcase_clips.ntpack`) holds the three Fox clips (Survey, Walk, Run)
 and the CesiumMan and KayKit clips, so the showcase plays clips from a pack
-mounted separately from their skeletons. The Khronos clips are sampled at
+loaded separately from their skeletons. The Khronos clips are sampled at
 24 fps: Fox Survey, Walk and CesiumMan are whole frames at
 that rate; Fox Run is authored at 27.8 frames, so the builder warns about the
 fractional frame and the report shows the larger interpolation error the

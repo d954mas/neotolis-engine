@@ -981,10 +981,9 @@ static nt_hash32_t s_nt_stall_pack_id;
 EMSCRIPTEN_KEEPALIVE void nt_test_pack_stall_start(int mode) {
     NT_ASSERT(mode == 0 || mode == 1);
     s_nt_stall_pack_id = nt_hash32_str(mode == 0 ? "stall_headers" : "stall_body");
-    nt_resource_mount(s_nt_stall_pack_id, 1);
     nt_resource_set_retry_policy(3, 20, 20);
     nt_resource_set_http_idle_timeout(1000);
-    nt_resource_load_url(s_nt_stall_pack_id, mode == 0 ? "/pack-stall-headers" : "/pack-stall-body");
+    nt_resource_open(s_nt_stall_pack_id, mode == 0 ? "/pack-stall-headers" : "/pack-stall-body");
 }
 EMSCRIPTEN_KEEPALIVE int nt_test_pack_stall_state(void) { return (int)nt_resource_pack_state(s_nt_stall_pack_id); }
 
@@ -1393,6 +1392,16 @@ static void frame(void) {
 #endif
     nt_arena_reset(&g_nt_mem_scratch);
 
+    static bool s_assigned;
+    if (!s_assigned && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
+        nt_resource_assign_all(s_pack_id);
+        s_assigned = true;
+    }
+    static bool s_basis_assigned;
+    if (!s_basis_assigned && nt_resource_pack_state(s_basis_pack_id) == NT_PACK_STATE_READY) {
+        nt_resource_assign_all(s_basis_pack_id);
+        s_basis_assigned = true;
+    }
     nt_resource_step();
     link_programs();
 
@@ -1619,42 +1628,40 @@ int main(int argc, char *argv[]) {
 
     /* Reuse the showcase pack (same generated asset ids); the CMake copies ui_showcase.ntpack here. */
     s_pack_id = nt_hash32_str("ui_showcase");
-    nt_resource_mount(s_pack_id, 100);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/ui_showcase/ui_showcase.ntpack");
+    nt_resource_open(s_pack_id, NT_CDN_URL "/ui_showcase/ui_showcase.ntpack");
 #else
-    nt_resource_load_auto(s_pack_id, "assets/ui_showcase.ntpack");
+    nt_resource_open(s_pack_id, "assets/ui_showcase.ntpack");
 #endif
 
     /* Basis fixture pack, produced per admission set by build_fixture_pack.c. */
     s_basis_pack_id = nt_hash32_str("basis_fixture");
-    nt_resource_mount(s_basis_pack_id, 50);
-    nt_resource_load_auto(s_basis_pack_id, "assets/basis_fixture.ntpack");
+    nt_resource_open(s_basis_pack_id, "assets/basis_fixture.ntpack");
 
-    s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "browser/sprite";
-    s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
     s_text_program.label = "browser/text";
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
-    s_atlas_handle = nt_resource_request(ASSET_ATLAS_UI_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_atlas_handle = nt_resource_declare(ASSET_ATLAS_UI_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
     s_atlas_white = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
 #if defined(__EMSCRIPTEN__)
     /* Resource ids are the hashed asset names. */
 #if NT_BASISU_HAS_ETC1S
-    s_basis_tex_handle = nt_resource_request(nt_hash64_str("basis_etc1s_rgba"), NT_ASSET_TEXTURE);
-    s_basis_rgb_handle = nt_resource_request(nt_hash64_str("basis_etc1s_rgb"), NT_ASSET_TEXTURE);
-    s_basis_srgb_handle = nt_resource_request(nt_hash64_str("basis_etc1s_srgb_rgba"), NT_ASSET_TEXTURE);
-    s_basis_srgb_rgb_handle = nt_resource_request(nt_hash64_str("basis_etc1s_srgb_rgb"), NT_ASSET_TEXTURE);
+    s_basis_tex_handle = nt_resource_declare(nt_hash64_str("basis_etc1s_rgba"), NT_ASSET_TEXTURE);
+    s_basis_rgb_handle = nt_resource_declare(nt_hash64_str("basis_etc1s_rgb"), NT_ASSET_TEXTURE);
+    s_basis_srgb_handle = nt_resource_declare(nt_hash64_str("basis_etc1s_srgb_rgba"), NT_ASSET_TEXTURE);
+    s_basis_srgb_rgb_handle = nt_resource_declare(nt_hash64_str("basis_etc1s_srgb_rgb"), NT_ASSET_TEXTURE);
 #else
-    s_basis_tex_handle = nt_resource_request(nt_hash64_str("basis_uastc_rgba"), NT_ASSET_TEXTURE);
-    s_basis_rgb_handle = nt_resource_request(nt_hash64_str("basis_uastc_rgb"), NT_ASSET_TEXTURE);
-    s_basis_srgb_handle = nt_resource_request(nt_hash64_str("basis_uastc_srgb_rgba"), NT_ASSET_TEXTURE);
-    s_basis_srgb_rgb_handle = nt_resource_request(nt_hash64_str("basis_uastc_srgb_rgb"), NT_ASSET_TEXTURE);
+    s_basis_tex_handle = nt_resource_declare(nt_hash64_str("basis_uastc_rgba"), NT_ASSET_TEXTURE);
+    s_basis_rgb_handle = nt_resource_declare(nt_hash64_str("basis_uastc_rgb"), NT_ASSET_TEXTURE);
+    s_basis_srgb_handle = nt_resource_declare(nt_hash64_str("basis_uastc_srgb_rgba"), NT_ASSET_TEXTURE);
+    s_basis_srgb_rgb_handle = nt_resource_declare(nt_hash64_str("basis_uastc_srgb_rgb"), NT_ASSET_TEXTURE);
 #endif
-    s_srgb_texel_handle = nt_resource_request(nt_hash64_str("srgb_texel"), NT_ASSET_TEXTURE);
-    s_hdr_handle = nt_resource_request(nt_hash64_str("hdr_rgb9e5"), NT_ASSET_TEXTURE);
+    s_srgb_texel_handle = nt_resource_declare(nt_hash64_str("srgb_texel"), NT_ASSET_TEXTURE);
+    s_hdr_handle = nt_resource_declare(nt_hash64_str("hdr_rgb9e5"), NT_ASSET_TEXTURE);
 #endif
 
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){

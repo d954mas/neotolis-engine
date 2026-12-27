@@ -3262,6 +3262,11 @@ static void frame(void) {
         monkey_input(fb_w, fb_h);
     }
     nt_arena_reset(&g_nt_mem_scratch);
+    static bool s_assigned;
+    if (!s_assigned && nt_resource_pack_state(nt_hash32_str("frame_inspector")) == NT_PACK_STATE_READY) {
+        nt_resource_assign_all(nt_hash32_str("frame_inspector"));
+        s_assigned = true;
+    }
     nt_resource_step();
     try_bind();
     nt_font_step();
@@ -3554,15 +3559,14 @@ int main(int argc, char *argv[]) {
     }
     (void)snprintf(pack, sizeof(pack), "%.*sassets/frame_inspector.ntpack", end != NULL ? (int)(end - argv[0] + 1) : 0, argv[0]);
     const nt_hash32_t pack_id = nt_hash32_str("frame_inspector");
-    nt_resource_mount(pack_id, 100);
-    nt_resource_load_auto(pack_id, pack);
-    s_sprite_program = (nt_program_ref_t){.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
-                                          .fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
+    nt_resource_open(pack_id, pack);
+    s_sprite_program = (nt_program_ref_t){.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
+                                          .fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
                                           .label = "frame_inspector/sprite"};
-    s_text_program = (nt_program_ref_t){.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
-                                        .fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
+    s_text_program = (nt_program_ref_t){.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
+                                        .fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
                                         .label = "frame_inspector/text"};
-    s_atlas = nt_resource_request(ASSET_ATLAS_FRAME_INSPECTOR_ATLAS, NT_ASSET_ATLAS);
+    s_atlas = nt_resource_declare(ASSET_ATLAS_FRAME_INSPECTOR_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas, ASSET_ATLAS_REGION_FRAME_INSPECTOR_ATLAS__WHITE.value);
 
     s_sprite_material = make_material("frame_inspector_sprite");

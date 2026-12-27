@@ -56,9 +56,9 @@ context loss -- `nt_program_ref_drop` clears the program and the same gate links
 again once the stages re-activate. A shader embedded as a source string needs
 none of this: compile and link at init, with nothing to wait for.
 
-Pack priority does not reach a material's program. A material stores a linked
-`nt_program_t`, not the `NT_ASSET_SHADER_CODE` stages behind it, so a
-higher-priority pack republishing a stage changes only what `nt_resource_get`
+Assigning another stage does not reach a material's program. A material stores a linked
+`nt_program_t`, not the `NT_ASSET_SHADER_CODE` stages behind it, so a new stage under the
+same name changes only what `nt_resource_get`
 returns: nothing relinks, and no material changes. A game that wants the new
 stage links a second program and assigns it with `nt_material_set_program` --
 a supported flat replace, and the only runtime shader replacement there is.

@@ -7,110 +7,55 @@
 
 #include "nt_pack_format.h"
 
-/* ---- Asset state machine ----
- * Numeric order matters: resolve uses (state > scan_state) to pick the
- * best state across multiple assets for one slot.  READY >
- * FAILED > REGISTERED. Do not reorder or renumber without updating the comparison
- * in resource_resolve_pass() and the tokens in nt_devapi_obs.c. */
-
-typedef enum {
-    NT_ASSET_STATE_REGISTERED = 0, /* meta exists, data not loaded */
-    NT_ASSET_STATE_FAILED,         /* error, permanent, no retry */
-    NT_ASSET_STATE_READY,          /* runtime handle valid, usable */
-} nt_asset_state_t;
-
-_Static_assert(NT_ASSET_STATE_READY > NT_ASSET_STATE_FAILED && NT_ASSET_STATE_FAILED > NT_ASSET_STATE_REGISTERED, "nt_asset_state_t ordering is load-bearing — resolve uses numeric comparison");
-
-/* ---- Pack type ---- */
-
-typedef enum {
-    NT_PACK_FILE = 0,    /* loaded from NTPACK file */
-    NT_PACK_VIRTUAL = 1, /* runtime-created resources */
-} nt_pack_type_t;
-
-/* ---- I/O request type ---- */
-
-typedef enum {
-    NT_IO_NONE = 0,
-    NT_IO_FS = 1,
-    NT_IO_HTTP = 2,
-} nt_io_type_t;
-
-/* ---- Activator callbacks ---- */
-
 #define NT_RESOURCE_MAX_ASSET_TYPES 16
 
 /* The registry indexes by asset type, so a new type must not outgrow it. */
 _Static_assert(NT_ASSET_LAST < NT_RESOURCE_MAX_ASSET_TYPES, "NT_RESOURCE_MAX_ASSET_TYPES must exceed the highest asset type");
 
-typedef struct {
-    nt_resource_type_desc_t desc;
-    bool registered;
-} NtResourceTypeEntry;
+/* No asset record. NT_RESOURCE_MAX_ASSETS <= UINT16_MAX keeps it out of the index range. */
+#define NT_ASSET_INDEX_NONE UINT16_MAX
 
-/* ---- Per-asset metadata (one per asset from all packs) ---- */
+/* ---- One entry of a pack's list ---- */
 
 typedef struct {
-    uint64_t resource_id;    /* nt_hash64 value */
+    uint64_t resource_id;    /* nt_hash64 value of the entry name, 0 = free record */
     uint32_t offset;         /* byte offset in pack blob */
     uint32_t size;           /* asset data size in bytes */
-    uint32_t runtime_handle; /* GFX handle (uint32), 0 = none */
+    uint32_t runtime_handle; /* object made by the type's activator, 0 = none */
     uint16_t owner_asset;    /* canonical record index; self for owners */
     uint16_t pack_index;     /* index into packs[] array */
-    uint8_t asset_type;      /* nt_asset_type_t (mesh/texture/shader) */
-    uint8_t state;           /* nt_asset_state_t */
+    uint8_t asset_type;      /* nt_asset_type_t */
+    uint8_t state;           /* nt_asset_state_t; aliases never leave REGISTERED while their pack is readable */
+    bool needed;             /* a name points here; valid only inside nt_resource_step */
 } NtAssetMeta;
 
-/* ---- Per-pack metadata ---- */
+/* ---- One pack: a file or caller bytes with a list of assets ---- */
 
 typedef struct {
-    uint32_t pack_id;    /* nt_hash32 value of pack name/path */
-    int16_t priority;    /* higher = wins on conflict, signed */
-    uint8_t pack_type;   /* nt_pack_type_t */
-    uint8_t mounted;     /* 1 if mounted, 0 if slot available */
-    uint32_t mount_seq;  /* monotonic mount order for tiebreak (runtime-only, not serialized) */
+    uint32_t pack_id;    /* nt_hash32 value of pack name, 0 = free record */
     uint8_t pack_state;  /* nt_pack_state_t */
-    bool evict_bytes;    /* release after activation and resolve, including future rereads */
-    const uint8_t *blob; /* loaded pack data */
-    uint32_t blob_size;  /* size of loaded blob */
-    uint32_t checksum;   /* pack checksum from the first parse; a re-download must match it */
-    /* Loading progress */
+    bool closed;         /* the game closed it; the record stays while a name uses one of its assets */
+    const uint8_t *blob; /* pack bytes, NULL while they are not resident */
+    uint32_t blob_size;  /* size from the first parse, 0 = the list was never read */
+    uint32_t checksum;   /* from the first parse; a reread must match it */
+    char *path;          /* owned copy for retries and rereads; NULL = caller bytes, never freed or reread */
     uint32_t bytes_received;
     uint32_t bytes_total;
-    /* I/O request linkage */
-    uint32_t io_request_id; /* nt_http or nt_fs handle.id */
-    uint8_t io_type;        /* nt_io_type_t */
-    /* Retry state */
-    uint16_t attempt_count;
+    /* LOADING: a request in flight, or 0 while waiting for the next attempt */
+    uint32_t io_request_id; /* nt_http (web) or nt_fs (native) handle.id */
+    uint32_t attempt_count;
     uint32_t retry_delay_ms;
-    uint32_t retry_time_ms;   /* wall clock ms of next retry */
-    uint32_t activate_cursor; /* no activation-eligible owner lies below this registry index */
-    /* Original load path for retry and re-download after restore_gpu */
-    char load_path[256];
+    uint32_t retry_time_ms; /* wall clock ms of the next attempt */
 } NtPackMeta;
 
-/* ---- Per unique ResourceId requested by game ---- */
+/* ---- One name the game declared ---- */
 
-/* Persistent per-slot state — survives across frames.
- * One entry per unique resource_id requested by the game.
- * Tracks the currently published winner. */
 typedef struct {
-    uint64_t resource_id;       /* nt_hash64 value */
-    uint32_t runtime_handle;    /* published winner's runtime handle (what game sees) */
-    uint16_t resolve_asset_idx; /* index into assets[] of published winner */
-    uint8_t asset_type;         /* nt_asset_type_t */
-    uint8_t state;              /* nt_asset_state_t visible to game code */
+    uint64_t resource_id;    /* nt_hash64 value of the name */
+    uint32_t runtime_handle; /* what the game sees; 0 = nothing */
+    uint16_t current;        /* record whose object is shown; NT_ASSET_INDEX_NONE for a bound object or an empty name */
+    uint16_t pending;        /* assigned record not shown yet, or NT_ASSET_INDEX_NONE */
+    uint8_t asset_type;      /* nt_asset_type_t */
 } NtResourceSlot;
-
-/* Per-slot scratch reset for each resolve pass, separate from the published state. */
-typedef struct {
-    uint32_t candidate_runtime_handle; /* winner's runtime handle */
-    uint32_t candidate_seq;            /* winner's pack mount_seq */
-    int16_t candidate_prio;            /* winner's pack priority */
-    uint16_t candidate_asset_idx;      /* assets[] index of the winner */
-    uint8_t scan_state;                /* best nt_asset_state_t seen among all matching assets */
-    uint8_t post_resolve_pending;      /* on_post_resolve should fire after the pass */
-    uint8_t _pad[2];
-} NtResolveTemp;
 
 #endif /* NT_RESOURCE_INTERNAL_H */

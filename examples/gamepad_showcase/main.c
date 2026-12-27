@@ -777,6 +777,11 @@ static void frame(void) {
     nt_arena_reset(&g_nt_mem_scratch);
 
     handle_hotkeys();
+    static bool s_assigned;
+    if (!s_assigned && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
+        nt_resource_assign_all(s_pack_id);
+        s_assigned = true;
+    }
     nt_resource_step();
     link_programs();
     try_bind_ui_resources();
@@ -836,20 +841,19 @@ int main(void) {
     NT_ASSERT(s_ui_ctx != NULL && "gamepad_showcase: failed to create UI context");
 
     s_pack_id = nt_hash32_str("gamepad_showcase");
-    nt_resource_mount(s_pack_id, 100);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/gamepad_showcase/gamepad_showcase.ntpack");
+    nt_resource_open(s_pack_id, NT_CDN_URL "/gamepad_showcase/gamepad_showcase.ntpack");
 #else
-    nt_resource_load_auto(s_pack_id, "assets/gamepad_showcase.ntpack");
+    nt_resource_open(s_pack_id, "assets/gamepad_showcase.ntpack");
 #endif
 
-    s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
-    s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
+    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "gamepad_showcase/sprite";
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_text_program.label = "gamepad_showcase/text";
-    s_atlas_handle = nt_resource_request(ASSET_ATLAS_GAMEPAD_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
+    s_atlas_handle = nt_resource_declare(ASSET_ATLAS_GAMEPAD_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS__WHITE.value);
     init_glyph_refs();
 

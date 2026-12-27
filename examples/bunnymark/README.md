@@ -77,8 +77,8 @@ the SD variants (`bunny_red.png`, `bunny_green.png`, `bunny_blue.png`,
 originals (the HD pack uses `pixels_per_unit = 17.0`, so HD sprites render at
 the same on-screen size as SD).
 
-If the HD pack fails to mount, the toggle logs a warning ("HD pack not
-available — toggle is a no-op") instead of crashing.
+The first toggle opens the HD pack; the switch happens once it is `READY`. If it fails to
+load, the names keep the SD art.
 
 ## Asset License
 

@@ -162,8 +162,7 @@ int main(int argc, char *argv[]) {
         nt_builder_set_threads_auto(ctx_hd);
     }
 
-    /* HD pack carries no shaders — they're already in SD pack and stack via
-     * the resource registry by id (highest-priority winner serves both). */
+    /* HD pack carries no shaders: assigning it changes only the names it has. */
 
     nt_atlas_opts_t hd_opts = nt_atlas_opts_defaults();
     hd_opts.shape = NT_ATLAS_SHAPE_RECT;

@@ -844,6 +844,11 @@ static void frame(void) {
     player_update(dt);
     s_shape_yaw += s_speed_table[s_speed_kind] * dt;
 
+    static bool s_assigned;
+    if (!s_assigned && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
+        nt_resource_assign_all(s_pack_id);
+        s_assigned = true;
+    }
     nt_resource_step();
     link_programs();
     try_bind_resources();
@@ -1046,23 +1051,22 @@ int main(int argc, char *argv[]) {
     g_nt_app.target_dt = 0.0F;
 
     s_pack_id = nt_hash32_str("ui_3d_demo");
-    nt_resource_mount(s_pack_id, 100);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/ui_3d_demo/ui_3d_demo.ntpack");
+    nt_resource_open(s_pack_id, NT_CDN_URL "/ui_3d_demo/ui_3d_demo.ntpack");
 #else
-    nt_resource_load_auto(s_pack_id, "assets/ui_3d_demo.ntpack");
+    nt_resource_open(s_pack_id, "assets/ui_3d_demo.ntpack");
 #endif
 
-    s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "ui_3d_demo/sprite";
     s_sprite_cutoff_program.vs = s_sprite_program.vs; /* one vertex stage, two fragment variants */
     s_sprite_cutoff_program.label = "ui_3d_demo/sprite_cutoff";
-    s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_sprite_cutoff_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_CUTOFF_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
+    s_sprite_cutoff_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_CUTOFF_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
     s_text_program.label = "ui_3d_demo/text";
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
-    s_atlas_handle = nt_resource_request(ASSET_ATLAS_UI_3D_DEMO_ATLAS, NT_ASSET_ATLAS);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_atlas_handle = nt_resource_declare(ASSET_ATLAS_UI_3D_DEMO_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_3D_DEMO_ATLAS__WHITE.value);
 
     /* Handle is valid immediately; fill late-bound button-bg refs upfront. */
