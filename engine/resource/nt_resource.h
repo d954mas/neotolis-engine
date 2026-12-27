@@ -94,7 +94,8 @@ uint64_t nt_resource_get_resident_blob_bytes(void);
 /* Opens a pack by path: an HTTP request on web, a file read on native. The path is the pack's identity: returns its
  * id, nt_hash32_str(path). Changes no name: wait for NT_PACK_STATE_READY, then assign. The path is copied and may be
  * read again after a context loss. A closed pack that names still use may be opened again: its assets stay, and those
- * that failed for lack of bytes are created without another assign. Opening an open pack asserts. */
+ * that failed for lack of bytes are created without another assign. The file may have changed only if no name uses the
+ * pack any more: clear_all, close and open in one frame reload it. Opening an open pack asserts. */
 nt_hash32_t nt_resource_open(const char *path);
 
 /* Opens a pack from complete .ntpack bytes under an id of the game's choice: READY at once, or FAILED for bytes that

@@ -51,10 +51,12 @@ so known offsets still fit. Other bytes, for example after a new deployment, or
 attempts that ran out make the pack FAILED. Its waiting assets become FAILED and the created ones
 stay; the names that waited report `NT_ASSET_STATE_FAILED`, which a game watches after a loss.
 
-To try again, open the pack and close it: once the bytes arrive, the names that waited fill in
-without another assign. `nt_resource_restore_gpu` starts another reread too. To take a changed file, the
-game empties the pack's names with `nt_resource_clear_all` and opens the pack after the next step. In both
-cases a pack that is still open is closed first.
+To try again, close the pack if it is still open, then open it and close it: once the bytes arrive, the
+names that waited fill in without another assign. `nt_resource_restore_gpu` starts another reread too.
+
+A changed file is accepted once no name uses the pack: the game calls `nt_resource_clear_all`,
+`nt_resource_close` and `nt_resource_open` in one frame. `nt_resource_open_memory` checks its bytes inside
+the call, so other bytes under the same id need a step before it.
 
 ## HTTP requests — nt_http contract
 

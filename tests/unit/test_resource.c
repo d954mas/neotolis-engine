@@ -1061,17 +1061,39 @@ static void test_close_before_the_list_is_read_forgets_the_pack(void) {
     TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
 }
 
-static void test_close_and_open_in_one_frame_needs_no_read(void) {
+static void test_close_and_open_in_one_frame_reads_again_and_keeps_the_objects(void) {
     const char *path = load_file("same", s_one_tex, 1);
     nt_resource_assign_all(fid("same"));
     nt_resource_step();
     nt_resource_close(fid("same"));
     nt_resource_open(path);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("same")));
+    nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("same")));
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
     nt_resource_assign_all(fid("same"));
     steps(3);
     assert_counts(1, 0);
+}
+
+static void test_open_joins_the_request_in_flight(void) {
+    const char *path = write_pack("join", s_one_tex, 1);
+    nt_resource_open(path);
+    nt_resource_close(fid("join"));
+    nt_resource_open(path);
+    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots());
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("join")));
+}
+
+static void test_reopened_pack_no_name_uses_drops_its_old_list_before_the_read_ends(void) {
+    const char *path = load_file("gone", s_one_tex, 1);
+    set_file_hidden(path, true);
+    nt_resource_close(fid("gone"));
+    nt_resource_open(path);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("gone")));
+    TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
+    TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
 }
 
 static void test_another_path_after_a_failed_load_is_another_pack(void) {
@@ -1109,13 +1131,10 @@ static void test_open_and_second_loss_during_a_reread_add_no_request(void) {
     nt_resource_close(fid("re"));
     nt_resource_step();
     nt_resource_restore_gpu();
-    nt_resource_step(); /* issues the reread */
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots());
-    nt_resource_open(path);
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("re")));
+    nt_resource_open(path); /* the reread is in flight */
     nt_resource_restore_gpu();
     TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots());
-    steps(3);
+    steps(3); /* a second request would keep a slot */
     TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
     assert_counts(2, 1);
     TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE + 1U, nt_resource_get(tex("rock")));
@@ -1130,7 +1149,8 @@ static void test_open_and_loss_during_a_retry_wait_add_no_request(void) {
     set_file_hidden(path, true);
     nt_resource_set_retry_policy(0, 1000000, 1000000);
     nt_resource_restore_gpu();
-    steps(2); /* reads, fails, waits */
+    steps(2);                     /* reads, fails, waits */
+    set_file_hidden(path, false); /* another read would succeed */
     nt_resource_open(path);
     nt_resource_restore_gpu();
     nt_resource_step();
@@ -1332,12 +1352,12 @@ static void test_retry_series_restarts_for_each_reread(void) {
         nt_resource_restore_gpu();
         steps(2); /* one failed attempt */
         set_file_hidden(path, false);
-        steps(3);
+        steps(5); /* created, then the bytes are freed */
         TEST_ASSERT_TRUE(nt_resource_is_ready(tex("rock")));
     }
     set_file_hidden(path, true);
     nt_resource_restore_gpu();
-    steps(5);
+    steps(4);
     TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_LOADING, info_of(fid("series")).state);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_FAILED, info_of(fid("series")).state);
@@ -1424,16 +1444,33 @@ static void check_changed_file_fails_the_reread(change_t change) {
 
 static void test_damaged_file_fails_the_reread(void) { check_changed_file_fails_the_reread(DAMAGED_BYTE); }
 static void test_cut_file_fails_the_reread(void) { check_changed_file_fails_the_reread(CUT_SHORT); }
-static void test_other_file_fails_the_reread_until_the_pack_is_forgotten(void) {
+static void test_other_file_fails_the_reread_while_names_use_the_old(void) {
     check_changed_file_fails_the_reread(OTHER_BYTES);
     nt_resource_clear_all(fid("changed"));
-    nt_resource_step();
     nt_resource_open("build/test_resource_changed.ntpack");
     nt_resource_step();
     nt_resource_assign_all(fid("changed"));
     nt_resource_step();
     assert_counts(2, 1);
     TEST_ASSERT_TRUE(nt_resource_is_ready(mesh("hull")));
+}
+
+static void test_changed_file_is_taken_in_one_frame(void) {
+    const char *path = load_file("live", s_one_tex, 1);
+    nt_resource_assign_all(fid("live"));
+    nt_resource_step();
+    (void)write_pack("live", s_one_mesh, 1);
+    nt_resource_clear_all(fid("live"));
+    nt_resource_close(fid("live"));
+    nt_resource_open(path);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("live")));
+    assert_counts(1, 1);
+    nt_resource_assign_all(fid("live"));
+    nt_resource_step();
+    TEST_ASSERT_TRUE(nt_resource_is_ready(mesh("hull")));
+    TEST_ASSERT_FALSE(nt_resource_is_ready(tex("rock")));
+    assert_counts(2, 1);
 }
 // #endregion
 
@@ -1760,7 +1797,9 @@ int main(void) {
     RUN_TEST(test_close_of_a_file_pack_before_creation);
     RUN_TEST(test_close_of_a_memory_pack_before_creation);
     RUN_TEST(test_close_before_the_list_is_read_forgets_the_pack);
-    RUN_TEST(test_close_and_open_in_one_frame_needs_no_read);
+    RUN_TEST(test_close_and_open_in_one_frame_reads_again_and_keeps_the_objects);
+    RUN_TEST(test_open_joins_the_request_in_flight);
+    RUN_TEST(test_reopened_pack_no_name_uses_drops_its_old_list_before_the_read_ends);
     RUN_TEST(test_another_path_after_a_failed_load_is_another_pack);
     RUN_TEST(test_memory_bytes_under_the_id_of_a_used_file_pack_assert);
     RUN_TEST(test_open_and_second_loss_during_a_reread_add_no_request);
@@ -1780,7 +1819,8 @@ int main(void) {
     RUN_TEST(test_reread_without_io_slot_follows_retry_policy);
     RUN_TEST(test_damaged_file_fails_the_reread);
     RUN_TEST(test_cut_file_fails_the_reread);
-    RUN_TEST(test_other_file_fails_the_reread_until_the_pack_is_forgotten);
+    RUN_TEST(test_other_file_fails_the_reread_while_names_use_the_old);
+    RUN_TEST(test_changed_file_is_taken_in_one_frame);
 
     RUN_TEST(test_memory_pack_assets_outlive_its_bytes);
     RUN_TEST(test_loss_waits_for_a_closed_memory_pack_to_be_opened_again);

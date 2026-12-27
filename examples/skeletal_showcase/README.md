@@ -165,9 +165,10 @@ Controls, top to bottom:
   clamps to `[0, duration]` and holds.
 - `Reverse`: negates the speed. Pause, step, loop and clamp all follow the
   sign.
-- `Reload clips`: in the next frame clears the clip names before `nt_resource_step()` and opens
-  `skeletal_showcase_clips.ntpack` again after it, so a rebuilt pack is accepted. Playback keeps
-  running, proving view refetch across reload without stale pointers or crashes.
+- `Reload clips`: at the top of the next frame (before `nt_resource_step()` and
+  `refresh_views()`) clears the clip names and opens `skeletal_showcase_clips.ntpack` again; a
+  rebuilt pack is accepted. Playback keeps running, proving view refetch across reload without
+  stale pointers or crashes.
 - `Load +Cheer` / `Unload extra`: opens, or clears and closes, the optional third
   pack `skeletal_showcase_extra_clips.ntpack` at runtime (R6), adding
   `Knight Cheer (extra)` to the `Clip` dropdown on the running Knight without

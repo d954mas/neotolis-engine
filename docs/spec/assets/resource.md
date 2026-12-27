@@ -46,6 +46,7 @@ nt_resource_step();
 | Leave a level | `clear_all(A)`, then load B as above |
 | Replace a level without empty names | `open(B)`. Once READY: `assign_all(B)`, `close(B)`. Once `get_state` of B's names is READY: `clear_all(A)` drops what only A had |
 | Context loss | `nt_resource_restore_gpu()` once; a closed memory pack also needs `open_memory` with the same bytes, then `close` |
+| Take a changed file | `clear_all(A)`, `close(A)` if it is open, `open(A)` in one frame, then as the first load; fonts keep what they were filled with |
 | A pack is FAILED | `close`, `open` again. If its names were assigned before, `close` again: they fill by themselves |
 | Bytes already in memory | `open_memory(A, buffer, size)`, then the same as a READY file |
 | Object made by the game | `bind(name, handle)`; `clear` the name before destroying the object |
@@ -131,13 +132,14 @@ needed, not by who shares them: assets are released one by one.
 
 `nt_resource_step()` runs once per frame, after the frame's assignments and before the first
 pass, because it destroys GPU objects (the
-[frame rule](../render/architecture.md#draw-phase-command-stream)). It pumps `nt_http`, finishes pack
-reads, and returns unless a name, an asset or a pack changed. A working step:
+[frame rule](../render/architecture.md#draw-phase-command-stream)). It pumps `nt_http`, does the work below
+if a name, an asset or a pack changed, and then takes the pack bytes that arrived: the next step uses them.
+A working step:
 
 1. finds which assets the names point at, shown or assigned;
 2. destroys the objects no name needs;
-3. forgets closed packs no name needs, starts rereads, and frees the bytes of closed packs
-   with no asset left to create;
+3. forgets closed packs no name needs, and the old list of one opened again; starts rereads, and
+   frees the bytes of closed packs with no asset left to create;
 4. creates the needed assets within the time budget, in declaration order of their names, and
    switches each name whose new asset is ready.
 

@@ -50,7 +50,7 @@ typedef struct NtPackMeta {
     uint8_t pack_state;  /* nt_pack_state_t */
     bool closed;         /* the game closed it; the record stays while a name uses one of its assets */
     uint8_t *blob;       /* owned pack bytes, NULL while they are not resident */
-    uint32_t blob_size;  /* size from the first parse, 0 = the list was never read */
+    uint32_t blob_size;  /* size of the bytes last accepted */
     uint32_t checksum;   /* from the first parse; a reread must match it */
     NtAssetMeta *assets; /* the list, allocated by the first read */
     uint32_t asset_count;
@@ -531,6 +531,12 @@ static void names_update(void) {
         } else if (pack->closed && !waiting) {
             free(pack->blob);
             pack->blob = NULL;
+        } else if (!needed && pack->pack_state == NT_PACK_STATE_LOADING) { /* opened again after its last name left: the file may have changed */
+            free(pack->blob);
+            free(pack->assets);
+            pack->blob = NULL;
+            pack->assets = NULL;
+            pack->asset_count = 0;
         }
     }
     // #endregion
@@ -583,10 +589,10 @@ void nt_resource_step(void) {
 
     /* The only pump of nt_http, for the game's own requests too. */
     nt_http_update();
-    packs_poll();
     if (s_resource.dirty) {
         names_update();
     }
+    packs_poll(); /* last: a pack drops the list no name needs before it takes new bytes */
 
 #if NT_RESOURCE_TIMING_ENABLED
     s_resource.step_ms = (float)((nt_time_now() - step_start) * 1000.0);
@@ -605,7 +611,7 @@ nt_hash32_t nt_resource_open(const char *path) {
         NT_ASSERT(pack->path != NULL);
         memcpy(pack->path, path, path_size);
     }
-    if (pack->blob == NULL && pack->pack_state != NT_PACK_STATE_LOADING) {
+    if (pack->pack_state != NT_PACK_STATE_LOADING) {
         pack_load(pack);
     }
     return pack_id;
