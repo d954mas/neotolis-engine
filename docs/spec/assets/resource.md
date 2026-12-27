@@ -8,49 +8,6 @@ formats, placeholder policy, and `nt_hash` identity hashing.
 
 Related: [Async Loading](async-loading.md), [Pack Format](ntpack.md), [Builder Architecture](../builder/builder.md)
 
-## Optional measurements and resident bytes
-
-`NT_RESOURCE_TIMING_ENABLED` is independent of metrics, DevAPI and UI. CMake
-uses OFF by default, Debug presets and `native-release-test` use ON, and
-production Release presets use OFF. For performance comparisons use Release
-with this flag explicitly ON. The `nt_resource` target publishes the numeric
-0/1 definition. The public header and API are independent of it; only the
-implementation requires the flag to be defined.
-
-| Getter | Last completed work, in milliseconds |
-| --- | --- |
-| `nt_resource_get_last_parse_ms()` | The last first read of a pack: checksum, registration and owner translation |
-| `nt_resource_get_last_activate_ms()` | The creation phase of the last step, including scans and CPU activator calls |
-| `nt_resource_get_last_step_ms()` | The last `nt_resource_step()` |
-
-`nt_resource_open_memory` and recoverable failures replace the parse result. Multiple
-parses in one step retain the last result, not a sum. A step without parsing,
-including a reread of a known pack, preserves it. Step and activation results
-update on idle steps too. Results start at zero and reset at shutdown/init.
-Activation and any parses performed by a step are
-nested in step. Do not add nested durations. Step excludes network waiting and
-separately executing Web callbacks; activation does not measure GPU completion.
-
-OFF removes the three diagnostic result fields and additional clock reads; timing
-getters return zero. Budget and retry clocks retain their operational purpose.
-There is no measurement history, per-asset timer or diagnostic allocation.
-The host may forward values to its existing metrics collector; the last parse
-must not be reported as the cost of every frame. JS memory peaks and JS-to-WASM
-copy time belong to an external benchmark, not this producer.
-
-`nt_resource_get_resident_blob_bytes()` sums resident pack blobs on demand, once
-per pack and caller-owned included; it works with timing OFF. A closed pack whose
-bytes are gone contributes zero. It is not registry storage, I/O buffers, runtime CPU/GPU
-assets or process memory.
-
-Owned FONT and BLOB data have separate construction and steady-state costs. With
-source pack size P and owned payloads totaling C (each font's merged copy of
-its fills, one per canonical BLOB), those bytes occupy P + C while the pack is
-resident and C after close. BLOB aliases share their canonical copy;
-separate font objects own separate payloads. Glyph caches, GPU textures, registry
-storage and allocator overhead are additional. A font fill temporarily holds
-the caller's new bytes, the font's old copy and the merged copy.
-
 ## Model
 
 - **A pack is a file.** Its bytes come from a path or from memory, and it holds a list of
@@ -70,12 +27,22 @@ An object is *published* while a name shows it.
 nt_resource_open(game_pack, "game.ntpack");
 
 /* each frame, before nt_resource_step and the first pass */
-if (!s_assigned && nt_resource_pack_state(game_pack) == NT_PACK_STATE_READY) {
+if (nt_resource_pack_state(game_pack) == NT_PACK_STATE_READY) {
     nt_resource_assign_all(game_pack);
-    s_assigned = true;
+    nt_resource_close(game_pack); /* the state is NONE from here on, so this runs once */
 }
 nt_resource_step();
 ```
+
+| Situation | Calls |
+| --- | --- |
+| First load | `open(A)`. Once READY: fill fonts, `assign_all(A)`, `close(A)` |
+| Change quality | `open(HD)`. Once READY: `assign_all(HD)`, `close(HD)`. Each name shows SD until its HD asset is ready |
+| Switch back and forth | keep both packs open and `assign_all` the wanted one: no read, but both files stay in memory |
+| Leave a level | `clear_all(A)`, then load B as above |
+| Context loss | `nt_resource_restore_gpu()` once; a closed memory pack also needs `open_memory` with the same bytes |
+| Bytes already in memory | `open_memory(A, buffer, size)`, then the same as a READY file |
+| Object made by the game | `bind(name, handle)`; `clear` the name before destroying the object |
 
 One pack may hold every quality variant of an asset under different entry names: the game
 assigns the variant it wants. Packs that hold variants under the same entry names replace
@@ -115,32 +82,34 @@ texture name returns the [placeholder](#placeholder-policy). `nt_resource_is_rea
 name shows its own object. For textures, ready does not verify GPU storage allocation or
 upload success; texture creation does not poll GPU errors. `nt_resource_get_state()` is
 READY while the name shows an object, otherwise the state of the assigned asset.
-`NT_RESOURCE_INVALID` reads as an empty name; a handle that was never declared asserts.
+A name with nothing assigned is REGISTERED. `NT_RESOURCE_INVALID` reads as an empty name; a
+handle that was never declared asserts.
 
-A cleared name is empty for the rest of the frame: a material that samples it asserts, so do
-not draw with it.
+A cleared name is empty at once: a material that samples it asserts unless a placeholder is set.
+Sprites already synced to a cleared atlas may draw until the next step.
 
 ## Packs
 
 A pack id names one file. The registry remembers a pack from open until it is closed and no
 name points at its assets, because it may have to read the file again. Opening the same path
 again in that time is legal and keeps the assets; opening another path asserts, so another
-file takes another id. `NT_RESOURCE_MAX_PACKS` (default 16) and `NT_RESOURCE_MAX_ASSETS` count
-remembered packs and their entries: a pack closed in this frame counts until the next step.
+file takes another id. `NT_RESOURCE_MAX_PACKS` (default 16) counts remembered packs: a pack
+closed in this frame counts until the next step. The first read allocates the pack's list, one record
+per entry, and forgetting the pack frees it.
 
 `nt_resource_open(pack, path)` loads over HTTP on web and from the file system on native.
 Progress, retries and rereads are in [Async Loading](async-loading.md).
 `nt_resource_open_memory(pack, blob, size)` opens complete `.ntpack` bytes the game already
-holds: the pack is READY, or FAILED for rejected bytes, before the call returns.
+holds: the pack is READY, or FAILED for rejected bytes, before the call returns. The registry takes
+over `blob`, a malloc'd buffer such as `nt_http_take_data` returns, and frees it in both cases.
 
 `nt_resource_close(pack)` releases the bytes and nothing else: assets under names stay.
-The bytes of a file go once the pack's assigned assets are created, so a pack may be closed
-right after `assign_all`. The game reads what it needs from the bytes (`nt_resource_entry_bytes`,
-font fills) before closing. The bytes of a memory pack return to the caller at once, so closing
-it asserts while an assigned asset is not created yet.
+The bytes go once the pack's assigned assets are created, so a pack may be closed right after
+`assign_all`. The game reads what it needs from the bytes (`nt_resource_entry_bytes`, font fills)
+before closing.
 
-To unload a pack with its assets, call `nt_resource_clear_all` and `nt_resource_close`; a name
-that already shows something else is not touched. Group assets into packs by when they are
+To unload a pack with its assets, call `nt_resource_clear_all`, and `nt_resource_close` if it is still
+open; a name that already shows something else is not touched. Group assets into packs by when they are
 needed, not by who shares them: assets are released one by one.
 
 `nt_resource_next_asset` lists the entries of a READY pack for a game that assigns by hand.
@@ -150,7 +119,7 @@ needed, not by who shares them: assets are released one by one.
 `nt_resource_step()` runs once per frame, after the frame's assignments and before the first
 pass, because it destroys GPU objects (the
 [frame rule](../render/architecture.md#draw-phase-command-stream)). It pumps `nt_http`, finishes pack
-reads, and returns unless a name, an object or a reread changed something. A working step:
+reads, and returns unless a name, an asset or a pack changed. A working step:
 
 1. finds which assets the names point at, shown or assigned;
 2. destroys the objects no name needs;
@@ -159,8 +128,7 @@ reads, and returns unless a name, an object or a reread changed something. A wor
 4. creates the needed assets within the time budget, in declaration order of their names, and
    switches each name whose new asset is ready.
 
-Release comes before creation. A level change in one frame (`clear_all(A)`, `close(A)`,
-`assign_all(B)`) therefore needs room for one level.
+Release comes before creation. A level change in one frame (`clear_all(A)`, `assign_all(B)`) therefore needs room for one level.
 
 A replaced object lives until the next step, because a name switches only after its new asset
 exists. Pools (textures, meshes, atlases, BLOBs, skeletal assets) and GPU memory need room
@@ -168,7 +136,7 @@ for the assets under names plus the ones being replaced at the same time. Switch
 scene in parts if that peak is too high.
 
 A step that created or switched anything is followed by one more working step. After that the
-step walks no table until something changes again.
+step walks only the pack records until something changes again.
 
 `publication_epoch` advances in every working step and in `nt_resource_restore_gpu`. Equal
 epochs mean that handles read since then still name live objects, so a consumer skips its
@@ -176,17 +144,6 @@ sync. `assign`, `bind` and `clear` are reported by the next step: until then a c
 cleared name's object stays valid.
 
 ## Registry state
-
-Layouts live in `engine/resource/nt_resource_internal.h` (not public API — do not
-mirror them here):
-
-- **`NtPackMeta`** — one per pack: the bytes while they are resident, what identifies the file
-  (size and checksum), its path and its I/O.
-- **`NtAssetMeta`** — one per entry of a registered pack, at most `NT_RESOURCE_MAX_ASSETS`: where
-  the bytes are, and the state and handle of the object. An alias points at its canonical record,
-  which alone has a state and an object.
-- **`NtResourceSlot`** — one per declared name: the handle the game sees, the `current` record
-  whose object is shown and the `pending` record assigned after it. A bound object has neither.
 
 The builder writes canonical ownership into the manifest: compatible entries with identical
 encoded bytes share one runtime object within one pack. Names assigned to any of them share
@@ -241,6 +198,49 @@ The game calls `nt_blob_init(max_blobs)` and registers `nt_blob_activate` /
 and `nt_blob_destroy` frees it. An empty BLOB has a valid handle and {NULL, 0}
 view. Stale reads/destroys and pool/OOM failures assert; destroying zero is a no-op.
 The resource registry shuts down before the BLOB pool so deactivation can finish.
+
+## Optional measurements and resident bytes
+
+`NT_RESOURCE_TIMING_ENABLED` is independent of metrics, DevAPI and UI. CMake
+uses OFF by default, Debug presets and `native-release-test` use ON, and
+production Release presets use OFF. For performance comparisons use Release
+with this flag explicitly ON. The `nt_resource` target publishes the numeric
+0/1 definition. The public header and API are independent of it; only the
+implementation requires the flag to be defined.
+
+| Getter | Last completed work, in milliseconds |
+| --- | --- |
+| `nt_resource_get_last_parse_ms()` | The last first read of a pack: checksum, registration and owner translation |
+| `nt_resource_get_last_activate_ms()` | The creation phase of the last step, including scans and CPU activator calls |
+| `nt_resource_get_last_step_ms()` | The last `nt_resource_step()` |
+
+The first read of a pack replaces the parse result, rejected bytes included. Multiple
+parses in one step retain the last result, not a sum. A step without parsing,
+including a reread of a known pack, preserves it. Step and activation results
+update on idle steps too. Results start at zero and reset at shutdown/init.
+Activation and any parses performed by a step are
+nested in step. Do not add nested durations. Step excludes network waiting and
+separately executing Web callbacks; activation does not measure GPU completion.
+
+OFF removes the three diagnostic result fields and additional clock reads; timing
+getters return zero. Budget and retry clocks retain their operational purpose.
+There is no measurement history, per-asset timer or diagnostic allocation.
+The host may forward values to its existing metrics collector; the last parse
+must not be reported as the cost of every frame. JS memory peaks and JS-to-WASM
+copy time belong to an external benchmark, not this producer.
+
+`nt_resource_get_resident_blob_bytes()` sums resident pack blobs on demand, once
+per pack; it works with timing OFF. A closed pack whose
+bytes are gone contributes zero. It is not registry storage, I/O buffers, runtime CPU/GPU
+assets or process memory.
+
+Owned FONT and BLOB data have separate construction and steady-state costs. With
+source pack size P and owned payloads totaling C (each font's merged copy of
+its fills, one per canonical BLOB), those bytes occupy P + C while the pack is
+resident and C after close. BLOB aliases share their canonical copy;
+separate font objects own separate payloads. Glyph caches, GPU textures, registry
+storage and allocator overhead are additional. A font fill temporarily holds
+the caller's new bytes, the font's old copy and the merged copy.
 
 ## GPU context loss recovery
 
@@ -310,7 +310,7 @@ program bumps its slot generation, so `nt_gfx_program_ready(info->program)`
 reports false. Material handles remain unchanged; ECS components, the UI context,
 and game-side structures need no re-binding.
 
-`nt_resource_restore_gpu` retires every created asset of a GPU type, FAILED ones included. The
+`nt_resource_restore_gpu` resets every asset of a GPU type, FAILED ones included. The
 engine fixes the GPU types per asset type: MESH, TEXTURE, SHADER_CODE and ATLAS. A READY object is
 deactivated (destroying a dead gfx handle skips the backend) and the names that showed it are empty
 at once. Assignments stay, so the next steps create the assets again under the same names, within
@@ -323,7 +323,8 @@ No refill or source reread is needed.
 
 A closed pack is reread only if a name needs one of its GPU assets. The bytes go again once those
 assets are created. A reread that finds no free I/O slot is a failed attempt under the retry policy,
-so one restore may reread more packs than there are slots. A closed memory pack has nothing to
+so one restore may reread more packs than there are slots; with a finite policy the packs beyond them can
+end FAILED. A closed memory pack has nothing to
 reread: the game calls `nt_resource_open_memory` with the same bytes, and the names, still assigned,
 fill in the next steps. If a loss catches a name between two assets, whichever is created first is
 shown, and the assigned one replaces it when ready.

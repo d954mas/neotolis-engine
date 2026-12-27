@@ -427,8 +427,8 @@ The byte formats take any address. Creation and `nt_gfx_update_texture` assert o
 The upload reads those units in place, and on web the address becomes an index of that
 size: an unaligned pointer would be rounded down and upload other bytes with no error.
 Texture data in a pack sits at a 4-byte offset of the pack (an asset starts on a 4-byte
-boundary and the texture header is 28 bytes), and `nt_resource_open_memory` takes a blob
-that starts at a 4-byte aligned address, so that data is aligned.
+boundary and the texture header is 28 bytes), and a pack's bytes are one malloc'd buffer, so that
+data is aligned.
 
 Creation is one shot: the handle is published after every declared level was issued
 and the default sampler was acquired (multisampled storage has none). A context loss detected at the texture name or

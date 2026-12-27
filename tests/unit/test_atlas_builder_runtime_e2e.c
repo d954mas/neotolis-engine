@@ -33,13 +33,12 @@
 #define TMP_DIR "build/tests/tmp"
 
 #define MAX_E2E_PACKS 3
-static uint8_t *s_packs[MAX_E2E_PACKS];
 static uint32_t s_pack_count;
 
 void setUp(void) {
     nt_gfx_fake_reset();
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 16, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
-    nt_resource_init(NULL);
+    nt_resource_init();
     nt_atlas_init(MAX_E2E_PACKS);
     s_pack_count = 0;
 }
@@ -48,10 +47,6 @@ void tearDown(void) {
     nt_resource_shutdown();
     nt_atlas_shutdown();
     nt_gfx_shutdown();
-    for (uint32_t i = 0; i < s_pack_count; i++) {
-        free(s_packs[i]);
-        s_packs[i] = NULL;
-    }
 }
 
 static uint8_t *read_bin_file(const char *path, size_t *out_len) {
@@ -87,7 +82,6 @@ static nt_atlas_t load_atlas(const char *path, const char *atlas_name) {
     size_t pack_len = 0;
     uint8_t *pack = read_bin_file(path, &pack_len);
     TEST_ASSERT_NOT_NULL_MESSAGE(pack, "read produced pack");
-    s_packs[s_pack_count] = pack;
     const nt_hash32_t pack_id = {0xE2E0U + s_pack_count++};
     nt_resource_open_memory(pack_id, pack, (uint32_t)pack_len);
     s_atlas_res = nt_resource_declare(nt_hash64_str(atlas_name), NT_ASSET_ATLAS);

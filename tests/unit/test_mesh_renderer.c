@@ -233,7 +233,7 @@ void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 32, .max_programs = 64, .max_pipelines = 64, .max_buffers = 256, .max_textures = 32,
                                   .max_meshes = 32, .max_vertex_inputs = TEST_MAX_VERTEX_INPUTS, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 64});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 64});
     nt_mesh_comp_init(&(nt_mesh_comp_desc_t){.capacity = 64});

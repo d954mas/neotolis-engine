@@ -79,7 +79,6 @@ static nt_program_ref_t s_text_program;
 
 static nt_hash32_t s_base_pack_id;
 static nt_hash32_t s_cjk_pack_id;
-static bool s_cjk_loading;
 static int s_font_stage; /* 0: empty, 1: base filled, 2: CJK filled */
 
 /* ---- Resize tracking (skip trackball during window resize drag) ---- */
@@ -236,33 +235,14 @@ static void frame(void) {
     }
 #endif
 
-    /* Step resource system */
-    static bool s_base_assigned;
-    if (!s_base_assigned && nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
-        nt_resource_assign_all(s_base_pack_id);
-        s_base_assigned = true;
-    }
-    nt_resource_step();
-    if (s_font_stage == 0 && nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
+    /* Each pack is taken once: close makes its state NONE. The CJK pack starts loading after the base pack. */
+    if (nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(s_base_pack_id, ASSET_FONT_TEXT_FONT_BASE, &size);
         nt_font_fill(s_font, bytes, size);
         s_font_stage = 1;
-    }
-    if (s_font_stage == 1 && nt_resource_pack_state(s_cjk_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_cjk_pack_id, ASSET_FONT_TEXT_FONT_CJK, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_resource_close(s_cjk_pack_id);
-        s_font_stage = 2;
-    }
-    if (nt_program_ref_update(&s_text_program)) {
-        nt_material_set_program(s_text_material, s_text_program.program);
-    }
-
-    /* Progressive loading: start CJK pack after base pack is ready */
-    if (!s_cjk_loading && nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
-        s_cjk_loading = true;
+        nt_resource_assign_all(s_base_pack_id);
+        nt_resource_close(s_base_pack_id);
 #ifdef NT_PLATFORM_WEB
         nt_platform_web_loading_complete();
 #endif
@@ -271,6 +251,17 @@ static void frame(void) {
 #else
         nt_resource_open(s_cjk_pack_id, "assets/text_cjk.ntpack");
 #endif
+    }
+    if (nt_resource_pack_state(s_cjk_pack_id) == NT_PACK_STATE_READY) {
+        uint32_t size = 0;
+        const uint8_t *bytes = nt_resource_entry_bytes(s_cjk_pack_id, ASSET_FONT_TEXT_FONT_CJK, &size);
+        nt_font_fill(s_font, bytes, size);
+        nt_resource_close(s_cjk_pack_id);
+        s_font_stage = 2;
+    }
+    nt_resource_step();
+    if (nt_program_ref_update(&s_text_program)) {
+        nt_material_set_program(s_text_material, s_text_program.program);
     }
 
     /* Trackball camera update — skip during resize to avoid drag input
@@ -452,7 +443,7 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
 
     /* 6. Register activators */
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});

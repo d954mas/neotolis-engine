@@ -116,7 +116,6 @@ without recompiling the engine.
 #define NT_MAX_ENTITIES 65536 /* sparse side, generation tables */
 #define NT_MAX_PACKS 16
 #define NT_MAX_SLOTS 2048
-#define NT_MAX_ASSETS 2048
 #define NT_MAX_RENDER_ITEMS 16384
 #define NT_MAX_AUDIO_CLIPS 256
 #define NT_MAX_AUDIO_VOICES 32

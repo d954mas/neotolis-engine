@@ -263,15 +263,18 @@ static void make_targets(uint16_t width, uint16_t height) {
     s_demo.rt_height = height;
 }
 
-static void try_bind_ui_resources(void) {
-    if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_RTT_SHOWCASE_FONT, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ui_ctx, 0U, s_font);
-        s_font_bound = true;
-        nt_log_info("rtt_showcase: UI font bound at slot 0");
+/* Runs once: close makes the pack state NONE. The font is filled first, from the pack bytes. */
+static void take_pack(void) {
+    if (nt_resource_pack_state(s_pack_id) != NT_PACK_STATE_READY) {
+        return;
     }
+    uint32_t size = 0;
+    const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_RTT_SHOWCASE_FONT, &size);
+    nt_font_fill(s_font, bytes, size);
+    nt_ui_set_font(s_ui_ctx, 0U, s_font);
+    s_font_bound = true;
+    nt_resource_assign_all(s_pack_id);
+    nt_resource_close(s_pack_id);
 }
 
 static nt_ui_slider_style_t make_slider_style(uint32_t fill_tint) {
@@ -499,9 +502,7 @@ static void frame(void) {
         nt_resource_restore_gpu();
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        /* The font keeps its CPU data across a restore -- only its GPU textures
-         * died, and nt_font_step rebuilds those itself. Clearing this would make
-         * the gate call nt_font_fill twice, which asserts on the duplicate. */
+        /* The font keeps its CPU data; nt_font_step rebuilds its GPU textures. */
 
         /* Loss freed the targets; their textures are husks that only we can destroy. */
         destroy_targets();
@@ -520,14 +521,9 @@ static void frame(void) {
         destroy_targets();
         make_targets(s_demo.large_target ? 768 : 512, s_demo.large_target ? 432 : 288);
     }
-    static bool s_assigned;
-    if (!s_assigned && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        nt_resource_assign_all(s_pack_id);
-        s_assigned = true;
-    }
+    take_pack();
     nt_resource_step();
     link_programs();
-    try_bind_ui_resources();
 
     nt_font_step();
     declare_ui_overlay();
@@ -564,7 +560,7 @@ int main(void) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});

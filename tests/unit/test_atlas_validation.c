@@ -17,14 +17,13 @@
 #define BLOB_ATLAS_ID 0xA71A5ULL
 #define MAX_TEST_PACKS 4
 
-static uint8_t *s_packs[MAX_TEST_PACKS];
 static uint32_t s_pack_count;
 
 void setUp(void) {
     nt_test_assert_install();
     nt_gfx_fake_reset();
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 16, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
-    nt_resource_init(NULL);
+    nt_resource_init();
     nt_atlas_init(MAX_TEST_PACKS);
     s_pack_count = 0;
 }
@@ -33,10 +32,6 @@ void tearDown(void) {
     nt_resource_shutdown();
     nt_atlas_shutdown();
     nt_gfx_shutdown();
-    for (uint32_t i = 0; i < s_pack_count; i++) {
-        free(s_packs[i]);
-        s_packs[i] = NULL;
-    }
 }
 
 static uint32_t build_blob_pages(uint8_t *out, uint32_t cap, uint16_t page_count) {
@@ -90,7 +85,6 @@ static nt_hash32_t open_blob(const uint8_t *buf, uint32_t size, uint16_t page_co
     uint32_t pack_size = 0;
     uint8_t *pack = nt_test_build_atlas_pack(BLOB_ATLAS_ID, buf, size, pages, page_count, &pack_size);
     TEST_ASSERT_NOT_NULL(pack);
-    s_packs[s_pack_count] = pack;
     const nt_hash32_t pack_id = {0xBA0U + s_pack_count++};
     nt_resource_open_memory(pack_id, pack, pack_size);
     nt_resource_assign(nt_resource_declare((nt_hash64_t){BLOB_ATLAS_ID}, NT_ASSET_ATLAS), pack_id, (nt_hash64_t){BLOB_ATLAS_ID});

@@ -88,7 +88,7 @@ the same hash in the builder and at runtime.
 ## Runtime parsing
 
 The runtime reads the list once, when the bytes first arrive. They are rejected in
-two cases, before any record is reserved, and the pack becomes `NT_PACK_STATE_FAILED`:
+two cases, before the list is built, and the pack becomes `NT_PACK_STATE_FAILED`:
 
 - the bytes are not a pack: shorter than the header, or a wrong magic;
 - the checksum does not match.
@@ -97,12 +97,10 @@ Once the checksum matches, the pack is builder output and every violation
 asserts: a `version` other than `NT_PACK_VERSION`, a manifest that does not fit
 the file, an asset type outside
 `NT_ASSET_MESH..NT_ASSET_LAST`, a byte range outside the payload region, a zero
-resource ID or a malformed owner link. Capacity exhaustion asserts.
+resource ID or a malformed owner link.
 
 Opening, closing and rereading are specified in [Resource System](resource.md#packs) and
-[Async Loading](async-loading.md#rereading-a-closed-pack). Bytes of a file belong to the
-registry. Bytes given to `nt_resource_open_memory` stay the caller's: they start at a 4-byte
-aligned address and stay valid and unchanged until close or shutdown.
+[Async Loading](async-loading.md#rereading-a-closed-pack).
 
 `owner_entry` rules:
 
@@ -114,24 +112,6 @@ aligned address and stay valid and unchanged until close or shutdown.
 - Equal byte ranges do not imply sharing: separately self-owned entries are
   valid. Ownership is explicitly authored by the builder, never reconstructed
   by sorting or searching ranges at runtime.
-
-The registry has a preallocated stack of free uint16 indices, initialized to
-return low indices first. Forgetting a closed pack returns each of its indices
-once. A parse reserves N indices; its reserved stack suffix maps manifest ordinals
-to registry indices while filling records:
-
-```text
-old_top = free_count
-free_count -= N
-r(i) = free_assets[old_top - 1 - i]
-assets[r(i)].owner_asset = r(entries[i].owner_entry)
-```
-
-Parsing invokes no callbacks while using that suffix and retains no pointer into
-it. Every live record stores its translated owner index before the suffix can be
-overwritten by later frees. Empty packs access no stack entries. Registration
-needs no temporary allocation or capacity-sized WASM stack array; the persistent
-index stack uses two bytes per configured asset slot (4 KiB at the default limit).
 
 ## Asset data access
 

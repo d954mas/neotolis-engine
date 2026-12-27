@@ -110,10 +110,10 @@ static float s_move_speed = MOVE_SPEED_DEFAULT;
 
 /* ---- Resource handles ---- */
 
-static nt_hash32_t s_core_pack_id;
-static nt_hash32_t s_geo_pack_id;
-static nt_hash32_t s_tex_pack_id;
-static nt_hash32_t s_full_pack_id;
+/* Load order: one pack at a time. core is assigned first: its 1x1 stand-ins share names with the real textures. */
+enum { PACK_CORE, PACK_GEO, PACK_TEX, PACK_FULL, PACK_COUNT };
+static const char *const s_pack_names[PACK_COUNT] = {"sponza_core", "sponza_geo", "sponza_tex", "sponza_full"};
+static uint32_t s_packs_assigned; /* the pack with this index is the one loading */
 
 static nt_resource_t s_manifest_handle;
 
@@ -157,10 +157,6 @@ static void drop_programs(void) {
 }
 static bool s_scene_loaded;
 static bool s_loading_done;
-static bool s_core_assigned;
-static bool s_geo_assigned;
-static bool s_tex_assigned;
-static bool s_full_assigned;
 static bool s_full_quality; /* true = the full pack's assets stand under the names */
 
 /* ---- Pitch clamp (89 degrees in radians) ---- */
@@ -360,6 +356,20 @@ static bool scene_meshes_ready(void) {
     return true;
 }
 
+/* ---- Packs ---- */
+
+static void open_pack(uint32_t index) {
+    char path[256];
+#ifdef NT_CDN_URL
+    (void)snprintf(path, sizeof path, NT_CDN_URL "/sponza/%s.ntpack", s_pack_names[index]);
+#else
+    (void)snprintf(path, sizeof path, "assets/%s.ntpack", s_pack_names[index]);
+#endif
+    nt_resource_open(nt_hash32_str(s_pack_names[index]), path);
+}
+
+static void assign_pack(uint32_t index) { nt_resource_assign_all(nt_hash32_str(s_pack_names[index])); }
+
 /* ---- Frame callback ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -387,55 +397,27 @@ static void frame(void) {
 #endif
 
     /* Enter toggles full quality on/off (only after the full pack is assigned); the base set is geo + tex */
-    if (s_full_assigned && nt_input_key_is_pressed(NT_KEY_ENTER)) {
+    if (s_packs_assigned == PACK_COUNT && nt_input_key_is_pressed(NT_KEY_ENTER)) {
         s_full_quality = !s_full_quality;
         if (s_full_quality) {
-            nt_resource_assign_all(s_full_pack_id);
+            assign_pack(PACK_FULL);
             nt_log_info(">> Switched to FULL quality");
         } else {
-            nt_resource_assign_all(s_geo_pack_id);
-            nt_resource_assign_all(s_tex_pack_id);
+            assign_pack(PACK_GEO);
+            assign_pack(PACK_TEX);
             nt_log_info(">> Switched to BASE quality");
         }
     }
 
-    /* Sequential loading chain: core -> geo -> tex -> full. core is assigned first: its 1x1 stand-ins share
-     * names with the real textures. */
-    if (!s_core_assigned && nt_resource_pack_state(s_core_pack_id) == NT_PACK_STATE_READY) {
-        s_core_assigned = true;
-        nt_resource_assign_all(s_core_pack_id);
-        nt_log_info("Core pack ready, starting geo download...");
-#ifdef NT_CDN_URL
-        nt_resource_open(s_geo_pack_id, NT_CDN_URL "/sponza/sponza_geo.ntpack");
-#else
-        nt_resource_open(s_geo_pack_id, "assets/sponza_geo.ntpack");
-#endif
-    }
-    if (!s_geo_assigned && nt_resource_pack_state(s_geo_pack_id) == NT_PACK_STATE_READY) {
-        s_geo_assigned = true;
-        nt_resource_assign_all(s_geo_pack_id);
-        nt_log_info("Geo pack ready, starting tex download...");
-#ifdef NT_CDN_URL
-        nt_resource_open(s_tex_pack_id, NT_CDN_URL "/sponza/sponza_tex.ntpack");
-#else
-        nt_resource_open(s_tex_pack_id, "assets/sponza_tex.ntpack");
-#endif
-    }
-    if (!s_tex_assigned && nt_resource_pack_state(s_tex_pack_id) == NT_PACK_STATE_READY) {
-        s_tex_assigned = true;
-        nt_resource_assign_all(s_tex_pack_id);
-        nt_log_info("Tex pack ready, starting full quality download...");
-#ifdef NT_CDN_URL
-        nt_resource_open(s_full_pack_id, NT_CDN_URL "/sponza/sponza_full.ntpack");
-#else
-        nt_resource_open(s_full_pack_id, "assets/sponza_full.ntpack");
-#endif
-    }
-    if (!s_full_assigned && nt_resource_pack_state(s_full_pack_id) == NT_PACK_STATE_READY) {
-        s_full_assigned = true;
-        s_full_quality = true;
-        nt_resource_assign_all(s_full_pack_id);
-        nt_log_info("Full quality pack loaded and assigned");
+    if (s_packs_assigned < PACK_COUNT && nt_resource_pack_state(nt_hash32_str(s_pack_names[s_packs_assigned])) == NT_PACK_STATE_READY) {
+        assign_pack(s_packs_assigned);
+        nt_log_info("%s ready", s_pack_names[s_packs_assigned]);
+        s_packs_assigned++;
+        if (s_packs_assigned < PACK_COUNT) {
+            open_pack(s_packs_assigned);
+        } else {
+            s_full_quality = true;
+        }
     }
 
     /* Step resource system */
@@ -608,7 +590,7 @@ static void frame(void) {
         nt_gfx_end_pass();
     }
     nt_gfx_end_frame();
-    nt_example_frames_end(s_full_assigned && s_scene_loaded);
+    nt_example_frames_end(s_packs_assigned == PACK_COUNT && s_scene_loaded);
 
     if (render_enabled) {
 #ifdef NT_DEVAPI_ENABLED
@@ -655,7 +637,7 @@ int main(int argc, char **argv) {
     nt_fs_init();
 #endif
     nt_blob_init(2);
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_resource_register_type(NT_ASSET_BLOB, &(nt_resource_type_desc_t){.activate = nt_blob_activate, .deactivate = nt_blob_deactivate});
 
     /* 6. Register GFX activators */
@@ -698,16 +680,7 @@ int main(int argc, char **argv) {
 
     /* 15. Open core now; the other packs open in sequence in frame() */
     nt_resource_set_placeholder_texture(nt_resource_declare(ASSET_TEXTURE_SPONZA_FALLBACK_CHECKER, NT_ASSET_TEXTURE));
-    s_core_pack_id = nt_hash32_str("sponza_core");
-#ifdef NT_CDN_URL
-    nt_resource_open(s_core_pack_id, NT_CDN_URL "/sponza/sponza_core.ntpack");
-#else
-    nt_resource_open(s_core_pack_id, "assets/sponza_core.ntpack");
-#endif
-
-    s_geo_pack_id = nt_hash32_str("sponza_geo");
-    s_tex_pack_id = nt_hash32_str("sponza_tex");
-    s_full_pack_id = nt_hash32_str("sponza_full");
+    open_pack(PACK_CORE);
 
     /* 16. Unlimited activation budget during loading screen (0 = no time limit) */
     nt_resource_set_activate_time_budget(0);

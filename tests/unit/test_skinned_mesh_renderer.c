@@ -172,7 +172,7 @@ void setUp(void) {
                                   /* 48 non-mesh inputs + the per-(mesh, stream) vertex inputs of 8 meshes. */
                                   .max_vertex_inputs = 96, .max_render_targets = 4));
     nt_gfx_begin_frame(0, 0);
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 16});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 16});
     nt_mesh_comp_init(&(nt_mesh_comp_desc_t){.capacity = 16});

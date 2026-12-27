@@ -601,7 +601,7 @@ static const char *asset_state_token(uint8_t state) {
 }
 
 /* Parse the optional {pack_id} filter. Absent -> filter off. On a value, resolve it to the raw
-   packs[] slot index (NtAssetMeta.pack_index space) so the asset filter can match exactly; an
+   packs[] slot index (nt_resource_asset_info_t.pack_index space) so the asset filter can match exactly; an
    forgotten/unknown pack_id leaves filter on with no matching slot (empty result, not an error). */
 static bool resolve_pack_filter(const cJSON *params, bool *out_filter, uint16_t *out_slot, uint32_t *out_id, nt_devapi_error *err) {
     *out_filter = false;
@@ -652,10 +652,10 @@ static void add_asset_entry(cJSON *assets, const nt_resource_asset_info_t *ai) {
 static void add_assets_section(cJSON *result, bool filter_pack, uint16_t filter_slot) {
     cJSON *assets = cJSON_AddArrayToObject(result, "assets");
     NT_ASSERT(assets != NULL);
-    uint16_t asset_count = nt_resource_asset_count();
+    const uint32_t asset_count = nt_resource_asset_count();
     uint32_t emitted = 0;
     uint32_t scoped_total = 0;
-    for (uint16_t i = 0; i < asset_count; i++) {
+    for (uint32_t i = 0; i < asset_count; i++) {
         nt_resource_asset_info_t ai;
         if (!nt_resource_asset_info(i, &ai)) {
             continue;

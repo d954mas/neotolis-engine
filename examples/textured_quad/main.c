@@ -145,7 +145,6 @@ static const float s_cube_colors[NUM_CUBES][4] = {
 
 enum { STATE_EMPTY = 0, STATE_PIXEL = 1, STATE_BOTH = 2 };
 static int s_load_state = STATE_EMPTY;
-static bool s_base_dumped;
 static bool s_pixel_dumped;
 static bool s_hires_dumped;
 
@@ -162,8 +161,7 @@ static nt_hash32_t best_lenna_pack(void) {
 }
 
 static void print_status(void) {
-    nt_log_info("  packs: base state=%d pixel state=%d hires state=%d", (int)nt_resource_pack_state(s_base_pack_id), (int)nt_resource_pack_state(s_pixel_pack_id),
-                (int)nt_resource_pack_state(s_hires_pack_id));
+    nt_log_info("  packs: pixel state=%d hires state=%d", (int)nt_resource_pack_state(s_pixel_pack_id), (int)nt_resource_pack_state(s_hires_pack_id));
     nt_log_info("  preference: %s", s_hires_preferred ? "hires > pixel" : "pixel > hires");
 }
 
@@ -175,7 +173,7 @@ static void frame(void) {
     nt_example_frames_begin();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
-        /* Retire all GPU-backed pack resources so they re-activate from blobs */
+        /* The next steps create the pack assets again under the same names. */
         nt_resource_restore_gpu();
 
         /* A bound texture is ours to recreate. */
@@ -237,10 +235,12 @@ static void frame(void) {
         print_status();
     }
 
-    static bool s_base_assigned;
-    if (!s_base_assigned && nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
+    /* Runs once: close makes the pack state NONE. The two texture packs stay open to switch between them. */
+    if (nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
+        nt_log_info("======== BASE PACK READY ========");
+        nt_resource_dump_pack(s_base_pack_id);
         nt_resource_assign_all(s_base_pack_id);
-        s_base_assigned = true;
+        nt_resource_close(s_base_pack_id);
     }
     const nt_hash32_t best = best_lenna_pack();
     if (best.value != 0 && best.value != s_lenna_pack.value) {
@@ -253,11 +253,6 @@ static void frame(void) {
     link_programs();
 
     /* Dump pack contents when they become READY */
-    if (!s_base_dumped && nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
-        nt_log_info("======== BASE PACK READY ========");
-        nt_resource_dump_pack(s_base_pack_id);
-        s_base_dumped = true;
-    }
     if (!s_pixel_dumped && s_load_state >= STATE_PIXEL && nt_resource_pack_state(s_pixel_pack_id) == NT_PACK_STATE_READY) {
         nt_log_info("======== PIXEL PACK READY ========");
         nt_resource_dump_pack(s_pixel_pack_id);
@@ -370,7 +365,7 @@ static void frame(void) {
 
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_example_frames_end(can_render && s_base_dumped);
+    nt_example_frames_end(can_render);
 
     nt_window_swap_buffers();
 }
@@ -400,7 +395,7 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
 
     /* Register GFX activators */
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});

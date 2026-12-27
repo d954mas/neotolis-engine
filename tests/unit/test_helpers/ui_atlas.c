@@ -4,7 +4,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "atlas/nt_atlas.h"
@@ -233,9 +232,10 @@ static minimal_ui_atlas_t ui_atlas_open(uint32_t suffix, nt_hash64_t atlas_rid, 
     (void)snprintf(atlas_pack, sizeof atlas_pack, "ui_atlas_pack_%u", suffix);
     out._atlas_pack_id = nt_hash32_str(atlas_pack);
 
-    out._pack_blob = nt_test_build_atlas_pack(atlas_rid.value, inner, UI_ATLAS_BLOB_SIZE, &page, 1, &out._pack_total);
-    NT_ASSERT(out._pack_blob != NULL);
-    nt_resource_open_memory(out._atlas_pack_id, out._pack_blob, out._pack_total);
+    uint32_t pack_size = 0;
+    uint8_t *pack = nt_test_build_atlas_pack(atlas_rid.value, inner, UI_ATLAS_BLOB_SIZE, &page, 1, &pack_size);
+    NT_ASSERT(pack != NULL);
+    nt_resource_open_memory(out._atlas_pack_id, pack, pack_size);
 
     out.handle = nt_resource_declare(atlas_rid, NT_ASSET_ATLAS);
     const uint32_t previous = nt_resource_get(out.handle);
@@ -264,6 +264,5 @@ void minimal_ui_atlas_destroy(minimal_ui_atlas_t *atlas) {
         nt_resource_clear_all(atlas->_atlas_pack_id);
         nt_resource_close(atlas->_atlas_pack_id);
     }
-    free(atlas->_pack_blob);
     *atlas = (minimal_ui_atlas_t){0};
 }

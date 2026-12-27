@@ -158,19 +158,18 @@ static void init_atlas_refs(void) {
     s_button_green_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_SLICE9_DEMO_ATLAS_BUTTON_GREEN.value);
 }
 
-/* The font binds once its pack is READY: it needs the loaded bytes. */
-static void try_bind_resources(void) {
-    if (s_font_bound) {
+/* Runs once: close makes the pack state NONE. The font is filled first, from the pack bytes. */
+static void take_pack(void) {
+    if (nt_resource_pack_state(s_pack_id) != NT_PACK_STATE_READY) {
         return;
     }
-    if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_SLICE9_DEMO_FONT, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ctx, 0U, s_font);
-        s_font_bound = true;
-        nt_log_info("slice9_demo: font bound at slot 0");
-    }
+    uint32_t size = 0;
+    const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_SLICE9_DEMO_FONT, &size);
+    nt_font_fill(s_font, bytes, size);
+    nt_ui_set_font(s_ctx, 0U, s_font);
+    s_font_bound = true;
+    nt_resource_assign_all(s_pack_id);
+    nt_resource_close(s_pack_id);
 }
 // #endregion
 
@@ -330,9 +329,7 @@ static void frame(void) {
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        /* The font keeps its CPU data across a restore -- only its GPU textures
-         * died, and nt_font_step rebuilds those itself. Clearing this would make
-         * the gate call nt_font_fill twice, which asserts on the duplicate. */
+        /* The font keeps its CPU data; nt_font_step rebuilds its GPU textures. */
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -345,11 +342,7 @@ static void frame(void) {
     }
 #endif
 
-    static bool s_assigned;
-    if (!s_assigned && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        nt_resource_assign_all(s_pack_id);
-        s_assigned = true;
-    }
+    take_pack();
     nt_resource_step();
     link_programs();
 
@@ -387,8 +380,6 @@ static void frame(void) {
     // #endregion
 
     s_time += g_nt_app.dt;
-
-    try_bind_resources();
 
     /* An empty framebuffer (minimized window) skips the UI frame. */
     const bool has_fb = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
@@ -553,7 +544,7 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});

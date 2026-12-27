@@ -1886,7 +1886,7 @@ static void retain_cpu_output(cpu_mesh_t *source) {
     memcpy(source->output, source->data, size);
 }
 
-/* The standard MESH activator already checked structure. Decode once per publication;
+/* The builder guarantees the structure. Decode once;
  * keep exactly its packed attribute bytes for the independent scalar reference. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void copy_mesh_source(cpu_mesh_t *source, const uint8_t *wire) {
@@ -2444,9 +2444,6 @@ static void open_pack(const char *name);
 static bool s_pending_reload_clips;
 static bool s_pending_toggle_extra;
 static bool s_pending_open_clips;
-static bool s_main_assigned;
-static bool s_clips_assigned;
-static bool s_extra_assigned;
 
 /* UI buttons queue pack mutations for the top of the next frame (before nt_resource_step)
  * so views already fetched for the current frame stay valid through update and draw. */
@@ -2454,27 +2451,36 @@ static void reload_clips_pack(void) { s_pending_reload_clips = true; }
 
 static void toggle_extra_pack(void) { s_pending_toggle_extra = true; }
 
-static void assign_when_ready(const char *name, bool *assigned) {
+/* Each pack is taken once: close makes its state NONE. */
+static void take_ready_pack(const char *name) {
     const nt_hash32_t pack_id = nt_hash32_str(name);
-    if (!*assigned && nt_resource_pack_state(pack_id) == NT_PACK_STATE_READY) {
+    if (nt_resource_pack_state(pack_id) == NT_PACK_STATE_READY) {
         nt_resource_assign_all(pack_id);
-        *assigned = true;
+        nt_resource_close(pack_id);
     }
 }
 
-static void assign_ready_packs(void) {
-    if (!s_main_assigned && nt_resource_pack_state(nt_hash32_str("skeletal_showcase")) == NT_PACK_STATE_READY) {
+static void take_ready_packs(void) {
+    const nt_hash32_t main_pack = nt_hash32_str("skeletal_showcase");
+    if (nt_resource_pack_state(main_pack) == NT_PACK_STATE_READY) { /* what reads pack bytes goes before the close */
         copy_imported_meshes();
+        uint32_t size = 0;
+        const uint8_t *bytes = nt_resource_entry_bytes(main_pack, ASSET_FONT_SKELETAL_SHOWCASE_FONT, &size);
+        nt_font_fill(s_font, bytes, size);
+        nt_ui_set_font(s_ui, 0U, s_font);
+        s_font_bound = true;
     }
-    assign_when_ready("skeletal_showcase", &s_main_assigned);
-    assign_when_ready("skeletal_showcase_clips", &s_clips_assigned);
-    assign_when_ready("skeletal_showcase_extra_clips", &s_extra_assigned);
+    take_ready_pack("skeletal_showcase");
+    take_ready_pack("skeletal_showcase_clips");
+    take_ready_pack("skeletal_showcase_extra_clips");
 }
 
 static void drop_pack(const char *name) {
     const nt_hash32_t pack_id = nt_hash32_str(name);
     nt_resource_clear_all(pack_id);
-    nt_resource_close(pack_id);
+    if (nt_resource_pack_state(pack_id) != NT_PACK_STATE_NONE) { /* dropped before it arrived */
+        nt_resource_close(pack_id);
+    }
 }
 
 static bool apply_pending_pack_actions(void) {
@@ -2487,7 +2493,6 @@ static bool apply_pending_pack_actions(void) {
     if (s_pending_reload_clips) {
         s_pending_reload_clips = false;
         drop_pack("skeletal_showcase_clips");
-        s_clips_assigned = false;
         s_pending_open_clips = true;
         /* Drop baked banks so they rebake once reloaded clips become ready. */
         nt_skeletal_bank_shutdown(&s_knight_banks.body);
@@ -2503,7 +2508,6 @@ static bool apply_pending_pack_actions(void) {
             s_extra_pack_open = true;
         } else {
             drop_pack("skeletal_showcase_extra_clips");
-            s_extra_assigned = false;
             s_extra_pack_open = false;
             if (s_skinned_scene.player.clip == KNIGHT_CLIP_EXTRA) {
                 player_deselect_clip(&s_skinned_scene.player);
@@ -2542,16 +2546,6 @@ static void link_programs(void) {
     }
     if (nt_program_ref_update(&s_text_program)) {
         nt_material_set_program(s_text_material, s_text_program.program);
-    }
-}
-
-static void try_bind_resources(void) {
-    if (!s_font_bound && nt_resource_pack_state(nt_hash32_str("skeletal_showcase")) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(nt_hash32_str("skeletal_showcase"), ASSET_FONT_SKELETAL_SHOWCASE_FONT, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ui, 0U, s_font);
-        s_font_bound = true;
     }
 }
 
@@ -4840,14 +4834,13 @@ static void frame(void) {
     }
     nt_arena_reset(&g_nt_mem_scratch);
     const bool sync_crowd = apply_pending_pack_actions();
-    assign_ready_packs();
+    take_ready_packs();
     nt_resource_step();
     refresh_views();
     if (sync_crowd) {
         baked_crowd_sync_assignments(true);
     }
     link_programs();
-    try_bind_resources();
 
     const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800);
     const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 600);
@@ -5121,12 +5114,12 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    /* Capacity counts every skeletal asset of the open packs: an NSKL and an NSKN per imported rig plus the clips. */
+    /* Every skeletal asset can stand under its name at once: an NSKL and an NSKN per imported rig plus the clips. */
     nt_skeletal_assets_init(SKELETAL_ASSET_COUNT);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 24});

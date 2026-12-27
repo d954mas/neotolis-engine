@@ -3211,14 +3211,22 @@ static void declare_ui(void) {
     }
 }
 
-static void try_bind(void) {
-    if (!s_bound_font && nt_resource_pack_state(nt_hash32_str("frame_inspector")) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(nt_hash32_str("frame_inspector"), ASSET_FONT_FRAME_INSPECTOR_MONO, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ctx, 0U, s_font);
-        s_bound_font = true;
+/* Runs once: close makes the pack state NONE. The font is filled first, from the pack bytes. */
+static void take_pack(void) {
+    const nt_hash32_t pack = nt_hash32_str("frame_inspector");
+    if (nt_resource_pack_state(pack) != NT_PACK_STATE_READY) {
+        return;
     }
+    uint32_t size = 0;
+    const uint8_t *bytes = nt_resource_entry_bytes(pack, ASSET_FONT_FRAME_INSPECTOR_MONO, &size);
+    nt_font_fill(s_font, bytes, size);
+    nt_ui_set_font(s_ctx, 0U, s_font);
+    s_bound_font = true;
+    nt_resource_assign_all(pack);
+    nt_resource_close(pack);
+}
+
+static void link_programs(void) {
     if (nt_program_ref_update(&s_sprite_program)) {
         nt_material_set_program(s_sprite_material, s_sprite_program.program);
     }
@@ -3262,13 +3270,9 @@ static void frame(void) {
         monkey_input(fb_w, fb_h);
     }
     nt_arena_reset(&g_nt_mem_scratch);
-    static bool s_assigned;
-    if (!s_assigned && nt_resource_pack_state(nt_hash32_str("frame_inspector")) == NT_PACK_STATE_READY) {
-        nt_resource_assign_all(nt_hash32_str("frame_inspector"));
-        s_assigned = true;
-    }
+    take_pack();
     nt_resource_step();
-    try_bind();
+    link_programs();
     nt_font_step();
     if (s.dirty) {
         rebuild_rows(); /* keys move over the rows the last frame's clicks left */
@@ -3536,7 +3540,7 @@ int main(int argc, char *argv[]) {
     gfx.frame_capacity[NT_GFX_FRAME_VERTEX] = 4U * 1024U * 1024U;
     gfx.frame_capacity[NT_GFX_FRAME_INDEX] = 1024U * 1024U;
     nt_gfx_init(&gfx);
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});

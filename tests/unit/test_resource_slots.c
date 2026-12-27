@@ -5,10 +5,7 @@
 #include "test_helpers/nt_assert_trap.h"
 #include "unity.h"
 
-void setUp(void) {
-    const nt_resource_desc_t desc = {0};
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_init(&desc));
-}
+void setUp(void) { nt_resource_init(); }
 
 void tearDown(void) { nt_resource_shutdown(); }
 

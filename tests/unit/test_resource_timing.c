@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "fs/nt_fs.h"
@@ -71,6 +72,14 @@ static uint32_t activate(const uint8_t *data, uint32_t size) {
 
 static void register_shader(nt_activate_fn fn) { nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = fn, .deactivate = deactivate}); }
 
+/* The registry takes its own heap copy of the static bytes. */
+static void open_copy(nt_hash32_t id, const void *data, uint32_t size) {
+    uint8_t *blob = (uint8_t *)malloc(size);
+    TEST_ASSERT_NOT_NULL(blob);
+    memcpy(blob, data, size);
+    nt_resource_open_memory(id, blob, size);
+}
+
 /* Declares the name `name` and assigns the entry of the same id to it. */
 static nt_resource_t assign(nt_hash32_t pack, uint64_t name) {
     const nt_resource_t res = nt_resource_declare((nt_hash64_t){name}, NT_ASSET_SHADER_CODE);
@@ -96,8 +105,7 @@ void setUp(void) {
     nt_http_init();
     nt_fs_init();
     make_blob();
-    const nt_resource_desc_t desc = {0};
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_init(&desc));
+    nt_resource_init();
     s_pack = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION};
     s_pack.checksum = nt_test_pack_checksum((const uint8_t *)&s_pack, sizeof s_pack);
 }
@@ -122,13 +130,13 @@ static void test_direct_parse_and_rejection_replace_last_result(void) {
     TEST_ASSERT_TRUE(nt_resource_get_last_step_ms() == 0.0F);
     TEST_ASSERT_TRUE(nt_resource_get_last_activate_ms() == 0.0F);
     s_pack.checksum ^= 1U;
-    nt_resource_open_memory(s_id, (const uint8_t *)&s_pack, sizeof s_pack);
+    open_copy(s_id, &s_pack, sizeof s_pack);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(s_id));
     assert_parse(125);
     nt_resource_close(s_id);
     s_pack.checksum ^= 1U;
     s_tick = 0.25;
-    nt_resource_open_memory(s_id, (const uint8_t *)&s_pack, sizeof s_pack);
+    open_copy(s_id, &s_pack, sizeof s_pack);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(s_id));
     assert_parse(250);
 #if NT_RESOURCE_TIMING_ENABLED
@@ -154,7 +162,7 @@ static void assert_bytes(uint64_t expected) {
 }
 
 static void test_steps_refresh_step_and_preserve_parse(void) {
-    nt_resource_open_memory(s_id, (const uint8_t *)&s_pack, sizeof s_pack);
+    open_copy(s_id, &s_pack, sizeof s_pack);
     const nt_resource_t bound = nt_resource_declare((nt_hash64_t){1}, NT_ASSET_SHADER_CODE);
     nt_resource_bind(bound, 1);
     s_reads = 0;
@@ -181,7 +189,7 @@ static void test_budget_stops_after_one_slow_activation(void) {
     s_activation_seconds = 0.25;
     nt_resource_set_activate_time_budget(125.0F);
     register_shader(activate);
-    nt_resource_open_memory(s_id, s_blob, sizeof s_blob);
+    open_copy(s_id, s_blob, sizeof s_blob);
     const nt_resource_t first = assign(s_id, 101);
     const nt_resource_t last = assign(s_id, 103);
     s_reads = 0;
@@ -227,9 +235,9 @@ static void test_budget_resumes_in_name_order(void) {
     s_activation_seconds = 0.25;
     nt_resource_set_activate_time_budget(125.0F);
     register_shader(activate);
-    nt_resource_open_memory(s_id, s_blob, sizeof s_blob);
+    open_copy(s_id, s_blob, sizeof s_blob);
     make_other_blob();
-    nt_resource_open_memory(s_other_id, s_other_blob, sizeof s_other_blob);
+    open_copy(s_other_id, s_other_blob, sizeof s_other_blob);
     const nt_resource_t first = assign(s_other_id, 203);
     (void)assign(s_id, 103);
     (void)assign(s_other_id, 201);
@@ -246,35 +254,11 @@ static void test_budget_resumes_in_name_order(void) {
     TEST_ASSERT_EQUAL_UINT32(4, s_activations);
 }
 
-static void test_restore_gpu_restarts_from_the_first_name(void) {
-    s_tick = 0.0;
-    s_activation_seconds = 0.25;
-    nt_resource_set_activate_time_budget(125.0F);
-    register_shader(activate);
-    nt_resource_open_memory(s_id, s_blob, sizeof s_blob);
-    const nt_resource_t alias = assign(s_id, 102);
-    const nt_resource_t last = assign(s_id, 103);
-    nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(1, s_activations);
-    TEST_ASSERT_TRUE(nt_resource_is_ready(alias));
-    TEST_ASSERT_FALSE(nt_resource_is_ready(last));
-    nt_resource_restore_gpu();
-    nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(2, s_activations);
-    TEST_ASSERT_TRUE(nt_resource_is_ready(alias));
-    TEST_ASSERT_FALSE(nt_resource_is_ready(last));
-    nt_resource_step();
-    TEST_ASSERT_TRUE(nt_resource_is_ready(last));
-    TEST_ASSERT_EQUAL_UINT32(3, s_activations);
-    const uint8_t expected[] = {1, 1, 2};
-    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, s_activation_order, sizeof expected);
-}
-
 static void test_resident_bytes_across_close_reread_and_forget(void) {
     register_shader(activate);
     nt_resource_set_activate_time_budget(0.0F);
     assert_bytes(0);
-    nt_resource_open_memory(s_other_id, (const uint8_t *)&s_pack, sizeof s_pack);
+    open_copy(s_other_id, &s_pack, sizeof s_pack);
     write_pack(s_path_a, s_blob, sizeof s_blob);
     nt_resource_open(s_id, s_path_a);
     nt_resource_step();
@@ -299,111 +283,41 @@ static void test_resident_bytes_across_close_reread_and_forget(void) {
     nt_resource_step();
     assert_bytes(sizeof s_pack);
     nt_resource_close(s_other_id);
+    nt_resource_step();
     assert_bytes(0);
 }
 
-static void test_borrowed_blob_survives_restore_gpu(void) {
-    s_tick = 0.0;
-    nt_resource_set_activate_time_budget(0.0F);
-    register_shader(activate);
-    nt_resource_open_memory(s_id, s_blob, sizeof s_blob);
-    const nt_resource_t alias = assign(s_id, 102);
-    (void)assign(s_id, 103);
+/* A request holds its I/O slot until a step takes the result. */
+static void step_issues_no_read(void) {
     nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(2, s_activations);
-    nt_resource_step();
-    assert_bytes(sizeof s_blob);
-    nt_resource_restore_gpu();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(s_id));
-    nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(4, s_activations);
-    TEST_ASSERT_EQUAL_UINT32(101, nt_resource_get(alias));
-    assert_bytes(sizeof s_blob);
-    nt_resource_close(s_id);
-    assert_bytes(0);
-    TEST_ASSERT_EQUAL_UINT8(1, s_blob[72 + sizeof(NtShaderCodeHeader)]);
+    nt_fs_request_t held[NT_FS_MAX_REQUESTS];
+    for (uint32_t i = 0; i < NT_FS_MAX_REQUESTS; i++) {
+        held[i] = nt_fs_read_file(s_path_b);
+        TEST_ASSERT_NOT_EQUAL_UINT32(0, held[i].id);
+    }
+    for (uint32_t i = 0; i < NT_FS_MAX_REQUESTS; i++) {
+        nt_fs_free(held[i]);
+    }
 }
 
 static void test_retry_waits_until_deadline(void) {
     s_tick = 0.0;
     s_seconds = 1.0;
-    nt_resource_set_retry_policy(3, 1000, 1000);
+    nt_resource_set_retry_policy(4, 1000, 2000);
     nt_resource_open(s_id, s_path_a);
-    nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(s_id));
-    write_pack(s_path_a, &s_pack, sizeof s_pack);
-    s_seconds = 1.5;
-    nt_resource_step();
-    nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(s_id));
-    s_seconds = 2.0;
-    nt_resource_step(); /* issues the read */
+    static const double waits[] = {1.0, 1.5, 2.0}; /* seconds; the third is clamped */
+    for (uint32_t i = 0; i < 3; i++) {
+        nt_resource_step(); /* takes the failure */
+        s_seconds += waits[i] - 0.1;
+        step_issues_no_read();
+        s_seconds += 0.1;
+        if (i == 2) {
+            write_pack(s_path_a, &s_pack, sizeof s_pack);
+        }
+        nt_resource_step(); /* issues the read */
+    }
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(s_id));
-    assert_bytes(sizeof s_pack);
-}
-
-/* Each pack keeps its bytes until its last assigned asset is created; a closed one then frees them. */
-static void check_bytes_during_budget(bool close, float budget) {
-    s_tick = 0.0;
-    s_activation_seconds = 0.01;
-    make_other_blob();
-    write_pack(s_path_a, s_blob, sizeof s_blob);
-    write_pack(s_path_b, s_other_blob, sizeof s_other_blob);
-    register_shader(activate);
-    nt_resource_set_activate_time_budget(budget);
-    nt_resource_open(s_id, s_path_a);
-    nt_resource_open(s_other_id, s_path_b);
-    nt_resource_step();
-    nt_resource_t handles[6];
-    for (uint32_t i = 0; i < 6; i++) {
-        handles[i] = assign(i < 3 ? s_id : s_other_id, 101U + (i % 3U) + (100U * (i / 3U)));
-    }
-    if (close) {
-        nt_resource_close(s_id);
-        nt_resource_close(s_other_id);
-    }
-    const uint32_t steps = budget == 0.0F ? 1U : 4U;
-    for (uint32_t i = 0; i < steps; i++) {
-        nt_resource_step();
-        TEST_ASSERT_EQUAL_UINT32(budget == 0.0F ? 4U : i + 1U, s_activations);
-        assert_bytes(close && i >= 2 ? sizeof s_blob : 2U * sizeof s_blob);
-    }
-    nt_resource_step();
-    assert_bytes(close ? 0U : 2U * sizeof s_blob);
-    const uint8_t expected[] = {1, 2, 3, 4};
-    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, s_activation_order, sizeof expected);
-    for (uint32_t i = 0; i < 6; i++) {
-        TEST_ASSERT_TRUE(nt_resource_is_ready(handles[i]));
-    }
-    TEST_ASSERT_EQUAL_UINT32(nt_resource_get(handles[0]), nt_resource_get(handles[1]));
-    TEST_ASSERT_EQUAL_UINT32(nt_resource_get(handles[3]), nt_resource_get(handles[4]));
-    TEST_ASSERT_EQUAL_UINT32(4, s_activations);
-}
-
-static void test_closed_packs_keep_bytes_for_budget_delayed_owners(void) { check_bytes_during_budget(true, 1.0F); }
-static void test_open_packs_keep_bytes_with_small_budget(void) { check_bytes_during_budget(false, 1.0F); }
-static void test_unlimited_budget_frees_closed_packs_after_one_step(void) { check_bytes_during_budget(true, 0.0F); }
-
-static uint32_t activate_failed(const uint8_t *data, uint32_t size) {
-    (void)activate(data, size);
-    return 0;
-}
-
-static void test_failed_owners_do_not_retain_bytes(void) {
-    s_tick = 0.0;
-    register_shader(activate_failed);
-    write_pack(s_path_a, s_blob, sizeof s_blob);
-    nt_resource_open(s_id, s_path_a);
-    nt_resource_step();
-    const nt_resource_t alias = assign(s_id, 102);
-    (void)assign(s_id, 103);
-    nt_resource_close(s_id);
-    nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(2, s_activations);
-    nt_resource_step();
-    assert_bytes(0);
-    TEST_ASSERT_EQUAL_UINT8(NT_ASSET_STATE_FAILED, nt_resource_get_state(alias));
 }
 
 int main(void) {
@@ -412,14 +326,8 @@ int main(void) {
     RUN_TEST(test_steps_refresh_step_and_preserve_parse);
     RUN_TEST(test_budget_stops_after_one_slow_activation);
     RUN_TEST(test_budget_resumes_in_name_order);
-    RUN_TEST(test_restore_gpu_restarts_from_the_first_name);
     RUN_TEST(test_multiple_parses_do_not_sum);
     RUN_TEST(test_resident_bytes_across_close_reread_and_forget);
-    RUN_TEST(test_borrowed_blob_survives_restore_gpu);
     RUN_TEST(test_retry_waits_until_deadline);
-    RUN_TEST(test_closed_packs_keep_bytes_for_budget_delayed_owners);
-    RUN_TEST(test_open_packs_keep_bytes_with_small_budget);
-    RUN_TEST(test_unlimited_budget_frees_closed_packs_after_one_step);
-    RUN_TEST(test_failed_owners_do_not_retain_bytes);
     return UNITY_END();
 }

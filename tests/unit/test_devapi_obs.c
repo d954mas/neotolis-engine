@@ -27,11 +27,7 @@
 #include "unity.h"
 /* clang-format on */
 
-/* resource.list packs are real memory packs; their bytes live until resource shutdown. */
-#define OBS_MAX_PACK_BLOBS 4
 #define OBS_NO_FAILING_ASSET UINT32_MAX
-static uint8_t *s_pack_blobs[OBS_MAX_PACK_BLOBS];
-static uint32_t s_pack_blob_count;
 
 /* A marked last payload byte refuses the asset. */
 static uint32_t obs_blob_activate(const uint8_t *data, uint32_t size) { return data[size - 1U] == 0xFF ? 0U : 1U; }
@@ -55,8 +51,7 @@ void setUp(void) {
     TEST_ASSERT_EQUAL_INT(NT_OK, nt_drawable_comp_init(&ddesc));
     nt_mesh_comp_desc_t mdesc = nt_mesh_comp_desc_defaults();
     TEST_ASSERT_EQUAL_INT(NT_OK, nt_mesh_comp_init(&mdesc));
-    nt_resource_desc_t rdesc = {0};
-    TEST_ASSERT_EQUAL_INT(NT_OK, nt_resource_init(&rdesc));
+    nt_resource_init();
     nt_resource_register_type(NT_ASSET_BLOB, &(nt_resource_type_desc_t){.activate = obs_blob_activate, .deactivate = obs_blob_deactivate});
     /* material runtime + component, for the NT_REF_MATERIAL label-resolution test. */
     nt_material_desc_t matdesc = nt_material_desc_defaults();
@@ -73,10 +68,6 @@ void tearDown(void) {
     nt_material_comp_shutdown();
     nt_material_shutdown();
     nt_resource_shutdown();
-    for (uint32_t i = 0; i < s_pack_blob_count; i++) {
-        free(s_pack_blobs[i]);
-    }
-    s_pack_blob_count = 0;
     nt_mesh_comp_shutdown();
     nt_drawable_comp_shutdown();
     nt_transform_comp_shutdown();
@@ -546,8 +537,6 @@ static void open_blob_pack(nt_hash32_t pid, uint64_t first_id, uint32_t count, u
     const uint32_t size = data_start + (count * NT_TEST_ASSET_PAYLOAD);
     uint8_t *blob = (uint8_t *)calloc(1, size);
     TEST_ASSERT_NOT_NULL(blob);
-    TEST_ASSERT_TRUE(s_pack_blob_count < OBS_MAX_PACK_BLOBS);
-    s_pack_blobs[s_pack_blob_count++] = blob;
 
     *(NtPackHeader *)blob = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = (uint16_t)count};
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
@@ -585,7 +574,6 @@ static void assert_pack(cJSON *packs, nt_hash32_t pid, const char *state, bool c
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_resource_list_packs(void) {
-    static const uint8_t garbage[64] = {0};
     const nt_hash32_t ready = nt_hash32_str("list_ready");
     const nt_hash32_t closed = nt_hash32_str("list_closed");
     const nt_hash32_t failed = nt_hash32_str("list_failed");
@@ -594,9 +582,9 @@ static void test_resource_list_packs(void) {
     open_blob_pack(closed, 0x200U, 1, OBS_NO_FAILING_ASSET);
     nt_resource_assign_all(closed);
     nt_resource_step();
-    nt_resource_close(closed); /* listed while a name uses its asset */
-    nt_resource_open_memory(failed, garbage, sizeof(garbage));
-    nt_resource_open(loading, "never/arrives.ntpack"); /* the I/O stubs leave it between attempts */
+    nt_resource_close(closed);                                     /* listed while a name uses its asset */
+    nt_resource_open_memory(failed, (uint8_t *)calloc(1, 64), 64); /* not a pack */
+    nt_resource_open(loading, "never/arrives.ntpack");             /* the I/O stubs leave it between attempts */
 
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\"}"));
     cJSON *r = result_of(root);
@@ -689,8 +677,7 @@ static void test_resource_list_resource_id_hex_string(void) {
 /* The flat assets[] is DoS-capped at NT_DEVAPI_OBS_LIMIT_MAX. Load more than the
    cap, then assert the returned array length == cap, assets_truncated == true, and asset_total is the
    HONEST real count (not clamped). The entity-cap true-branch needs a 4096-entity working set or a
-   per-lib -D override (cap is PRIVATE to nt_devapi), so it is left to the override path; the assets
-   cap is exercised here directly since NT_RESOURCE_MAX_ASSETS (2048) > the 512 cap. */
+   per-lib -D override (cap is PRIVATE to nt_devapi), so it is left to the override path. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_resource_list_assets_cap_trips(void) {
     enum { OBS_LIMIT_MAX = 512 }; /* mirrors nt_devapi_obs.c NT_DEVAPI_OBS_LIMIT_MAX default */

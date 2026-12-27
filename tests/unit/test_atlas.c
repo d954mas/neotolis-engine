@@ -38,7 +38,6 @@ static const uint64_t k_mock_page_ids[2] = {FIXTURE_PAGE0_ID, FIXTURE_PAGE1_ID};
 /* Distinct sizes so each page texture is identifiable. */
 static const nt_test_page_t k_pages[2] = {{.id = FIXTURE_PAGE0_ID, .w = 2, .h = 2}, {.id = FIXTURE_PAGE1_ID, .w = 4, .h = 1}};
 
-static uint8_t *s_packs[MAX_TEST_PACKS];
 static uint32_t s_pack_count;
 static uint32_t s_warning_count;
 static uint32_t live_textures(void) { return nt_gfx_fake_texture_create_count() - nt_gfx_fake_texture_destroy_count(); }
@@ -57,7 +56,7 @@ void setUp(void) {
     nt_test_assert_install();
     nt_gfx_fake_reset();
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 16, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
-    nt_resource_init(NULL);
+    nt_resource_init();
     nt_atlas_init(MAX_TEST_PACKS);
     s_pack_count = 0;
     s_warning_count = 0;
@@ -69,10 +68,6 @@ void tearDown(void) {
     nt_resource_shutdown();
     nt_atlas_shutdown();
     nt_gfx_shutdown();
-    for (uint32_t i = 0; i < s_pack_count; i++) {
-        free(s_packs[i]);
-        s_packs[i] = NULL;
-    }
 }
 
 static nt_resource_t atlas_resource(void) { return nt_resource_declare((nt_hash64_t){FIXTURE_ATLAS_ID}, NT_ASSET_ATLAS); }
@@ -83,7 +78,6 @@ static void open_atlas_pack(const uint8_t *blob, uint32_t size, const nt_test_pa
     uint32_t pack_size = 0;
     uint8_t *pack = nt_test_build_atlas_pack(FIXTURE_ATLAS_ID, blob, size, pages, page_count, &pack_size);
     TEST_ASSERT_NOT_NULL(pack);
-    s_packs[s_pack_count] = pack;
     const nt_hash32_t pack_id = {0xBA0U + s_pack_count++};
     nt_resource_open_memory(pack_id, pack, pack_size);
     nt_resource_assign(atlas_resource(), pack_id, (nt_hash64_t){FIXTURE_ATLAS_ID});
@@ -316,8 +310,9 @@ void test_atlas_positions_hold_trim_and_scale_not_origin(void) {
     uint8_t buf[512];
     const nt_atlas_t atlas = activate_blob(buf, build_mock_atlas_blob(buf, sizeof(buf), &spec));
     /* The object owns its geometry: the pack bytes may go. */
-    const NtAssetEntry *atlas_entry = (const NtAssetEntry *)(s_packs[0] + sizeof(NtPackHeader));
-    memset(s_packs[0] + atlas_entry->offset, 0, atlas_entry->size);
+    uint32_t entry_size = 0;
+    const uint8_t *entry = nt_resource_entry_bytes((nt_hash32_t){0xBA0U}, (nt_hash64_t){FIXTURE_ATLAS_ID}, &entry_size);
+    memset((void *)entry, 0, entry_size);
     memset(buf, 0, sizeof(buf));
     nt_atlas_region_view_t view;
     nt_atlas_region_view((nt_atlas_sprite_t){atlas, 0}, &view);

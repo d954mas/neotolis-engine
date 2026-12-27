@@ -260,7 +260,7 @@ static void assert_row_near(const float *expected, const float *actual, uint32_t
 
 // #region unity fixture
 void setUp(void) {
-    nt_resource_init(NULL);
+    nt_resource_init();
     nt_skeletal_assets_init(4);
 }
 
@@ -274,7 +274,7 @@ void tearDown(void) {
 static void reinit_assets(uint16_t max_assets) {
     nt_resource_shutdown();
     nt_skeletal_assets_shutdown();
-    nt_resource_init(NULL);
+    nt_resource_init();
     nt_skeletal_assets_init(max_assets);
 }
 
@@ -929,8 +929,6 @@ void test_two_packs_share_one_skeleton(void) {
     TEST_ASSERT_FALSE(nt_resource_is_ready(run));
     TEST_ASSERT_FALSE(nt_resource_is_ready(rig));
 
-    free(pack_a);
-    free(pack_b);
     (void)remove(path_a);
     (void)remove(path_b);
 }

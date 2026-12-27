@@ -98,9 +98,7 @@ static nt_program_ref_t s_program;
 
 static nt_entity_t s_cube;
 
-/* ---- State ---- */
-
-static bool s_pack_dumped;
+/* ---- Page texture ---- */
 
 static void sync_page_texture(void) {
     const nt_atlas_t atlas = {nt_resource_get(s_atlas_handle)};
@@ -132,8 +130,6 @@ static void frame(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         nt_resource_restore_gpu();
-        /* restore_gpu destroyed the atlas and its pages; the next step publishes a new atlas. */
-        sync_page_texture();
 
         nt_gfx_destroy_texture(s_fallback_texture);
         s_fallback_texture = make_fallback_texture();
@@ -152,21 +148,16 @@ static void frame(void) {
     }
 #endif
 
-    static bool s_assigned;
-    if (!s_assigned && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
+    /* Runs once: close makes the pack state NONE. */
+    if (nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
+        nt_log_info("======== ATLAS PACK READY ========");
+        nt_resource_dump_pack(s_pack_id);
         nt_resource_assign_all(s_pack_id);
-        s_assigned = true;
+        nt_resource_close(s_pack_id);
     }
     nt_resource_step();
     sync_page_texture();
     link_program();
-
-    /* Dump pack contents when ready */
-    if (!s_pack_dumped && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        nt_log_info("======== ATLAS PACK READY ========");
-        nt_resource_dump_pack(s_pack_id);
-        s_pack_dumped = true;
-    }
 
     /* Slowly rotate the cube */
     static float s_time;
@@ -235,7 +226,7 @@ static void frame(void) {
 
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_example_frames_end(can_render && s_pack_dumped);
+    nt_example_frames_end(can_render);
 
     nt_window_swap_buffers();
 }
@@ -264,7 +255,7 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
 
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
     nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh});

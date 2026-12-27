@@ -2,6 +2,7 @@
 #include "test_helpers/nt_gfx_test_frame.h"
 #include "test_helpers/nt_test_pack.h"
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "material/nt_material.h"
@@ -22,12 +23,9 @@ static void count_material_assignment(nt_material_t material, nt_program_t progr
 #include "unity.h"
 
 #define TEST_NODE_COUNT 4U
-#define TEST_PACK_COUNT 7U
-#define TEST_PACK_BYTES 1024U
 
 static uint32_t s_assignment_count;
 static uint32_t s_test_pack_count;
-static uint8_t s_test_pack_blobs[TEST_PACK_COUNT][TEST_PACK_BYTES];
 static const uint8_t s_expected_types[TEST_NODE_COUNT] = {SPONZA_SHADER_FULL, SPONZA_SHADER_DIFFUSE, SPONZA_SHADER_ALPHA, SPONZA_SHADER_DIFFUSE};
 
 static const nt_hash64_t s_vertex_ids[3] = {
@@ -49,10 +47,8 @@ static void count_material_assignment(nt_material_t material, nt_program_t progr
 static void load_asset(nt_hash64_t rid, uint8_t type, const void *data, uint32_t size) {
     const uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
     const uint32_t total_size = header_size + size;
-    TEST_ASSERT_LESS_THAN_UINT32(TEST_PACK_COUNT, s_test_pack_count);
-    TEST_ASSERT_LESS_OR_EQUAL_UINT32(TEST_PACK_BYTES, total_size);
-    uint8_t *blob = s_test_pack_blobs[s_test_pack_count];
-    memset(blob, 0, TEST_PACK_BYTES);
+    uint8_t *blob = (uint8_t *)calloc(1, total_size);
+    TEST_ASSERT_NOT_NULL(blob);
     NtPackHeader *header = (NtPackHeader *)blob;
     *header = (NtPackHeader){
         .magic = NT_PACK_MAGIC,
@@ -148,7 +144,7 @@ void setUp(void) {
     nt_http_init();
     nt_fs_init();
     nt_blob_init(2);
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_resource_register_type(NT_ASSET_BLOB, &(nt_resource_type_desc_t){.activate = nt_blob_activate, .deactivate = nt_blob_deactivate});
     nt_resource_set_activate_time_budget(0);
     nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});

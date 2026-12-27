@@ -86,8 +86,7 @@ static nt_resource_t s_atlas_handle;
  * The first toggle opens the HD pack; each switch assigns the wanted pack's entries over the same names. Each
  * pack publishes its own atlas object; sprite sync finds every live sprite's region again by name in the new one. */
 static bool s_hd_wanted;
-static bool s_hd_applied;
-static bool s_hd_opened;
+static nt_hash32_t s_shown_pack; /* the quality pack assigned last, 0 = none yet */
 
 static nt_material_t s_sprite_material;
 
@@ -126,8 +125,6 @@ static nt_render_item_t s_items[BUNNY_MAX];
 
 static nt_bunny_rng_t s_rng = {.state = 0x9E3779B97F4A7C15ULL}; /* non-zero seed */
 
-static bool s_pack_dumped;
-
 /* ---- Helpers ---- */
 
 static uint32_t s_canvas_w(void) { return g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800; }
@@ -149,13 +146,12 @@ static bool tap_zone_hit(float px, float py, float w, float h) {
 
 /* Sprites keep their region names, so the sync after the switch rebinds live bunnies to the published atlas. */
 static void toggle_atlas_quality(void) {
-    if (!s_hd_opened) {
+    if (nt_resource_pack_state(s_hd_pack_id) == NT_PACK_STATE_NONE) {
 #ifdef NT_CDN_URL
         nt_resource_open(s_hd_pack_id, NT_CDN_URL "/bunnymark/bunnymark_hd.ntpack");
 #else
         nt_resource_open(s_hd_pack_id, "assets/bunnymark_hd.ntpack");
 #endif
-        s_hd_opened = true;
     }
     s_hd_wanted = !s_hd_wanted;
     nt_log_info("Bunnymark: atlas toggled %s", s_hd_wanted ? "HD" : "SD");
@@ -250,34 +246,22 @@ static void frame(void) {
     }
 #endif
 
-    static bool s_sd_assigned;
-    if (!s_sd_assigned && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        nt_resource_assign_all(s_pack_id);
-        s_sd_assigned = true;
-    }
-    /* After the first SD assignment, so that it cannot override an HD pack that arrived first. */
-    const nt_hash32_t wanted_pack = s_hd_wanted ? s_hd_pack_id : s_pack_id;
-    if (s_sd_assigned && s_hd_wanted != s_hd_applied && nt_resource_pack_state(wanted_pack) == NT_PACK_STATE_READY) {
+    /* SD goes first: only it carries the shaders and the font. */
+    const nt_hash32_t wanted_pack = s_hd_wanted && s_shown_pack.value != 0 ? s_hd_pack_id : s_pack_id;
+    if (wanted_pack.value != s_shown_pack.value && nt_resource_pack_state(wanted_pack) == NT_PACK_STATE_READY) {
+        if (s_shown_pack.value == 0) {
+            uint32_t size = 0;
+            const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_BUNNYMARK_FONT_OVERLAY, &size);
+            nt_font_fill(s_overlay_font, bytes, size);
+            nt_log_info("======== BUNNYMARK PACK READY ========");
+            nt_resource_dump_pack(s_pack_id);
+        }
         nt_resource_assign_all(wanted_pack);
-        s_hd_applied = s_hd_wanted;
+        s_shown_pack = wanted_pack;
     }
     nt_resource_step();
-    static bool s_overlay_font_filled;
-    if (!s_overlay_font_filled && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_BUNNYMARK_FONT_OVERLAY, &size);
-        nt_font_fill(s_overlay_font, bytes, size);
-        s_overlay_font_filled = true;
-    }
     link_programs();
     nt_sprite_comp_sync_resources();
-
-    /* Dump pack contents once, when ready. */
-    if (!s_pack_dumped && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        nt_log_info("======== BUNNYMARK PACK READY ========");
-        nt_resource_dump_pack(s_pack_id);
-        s_pack_dumped = true;
-    }
 
     if (nt_resource_is_ready(s_atlas_handle) && !s_initial_spawned) {
         spawn_n_defold(s_initial_count);
@@ -541,7 +525,7 @@ int main(int argc, char **argv) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
 
     /* Activators */
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});

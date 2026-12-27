@@ -1,8 +1,8 @@
 /* Integrated v1 skeletal gate (runs on native and Node/WASM):
  *   - zero hot-path heap allocations across a full v1 frame (CPU + baked + 2-pass)
  *     and balanced bank allocations (enforced via -Wl,--wrap on WASM/Linux)
- *   - clip reload during playback with immediate unmount invalidation and view refetch
- *   - R6 on-demand extra clip pack mount + replacement bank swap
+ *   - clip reload during playback: names empty at once, views refetched
+ *   - R6 extra clip pack opened on demand + replacement bank swap
  *   - entity destroy and slot reuse with draw_skinned
  *   - CPU <-> Baked hard switches and context loss/restore in every mode
  *   - capacity overflow assertions */
@@ -364,7 +364,7 @@ static void init_v1_stack_with_textures(uint16_t max_skeletal_assets, uint16_t m
     gfx.frame_capacity[NT_GFX_FRAME_VERTEX] = 16U * 1024U;
     nt_gfx_init(&gfx);
 
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_init(&(nt_resource_desc_t){0}));
+    nt_resource_init();
     nt_resource_set_activate_time_budget(0.0F);
     nt_skeletal_assets_init(max_skeletal_assets);
 
@@ -398,7 +398,10 @@ static void shutdown_v1_stack(void) {
     s_stack_initialized = false;
 }
 
-static void open_and_assign(nt_hash32_t pack, const uint8_t *blob, uint32_t size) {
+static void open_and_assign(nt_hash32_t pack, const uint8_t *bytes, uint32_t size) {
+    uint8_t *blob = (uint8_t *)malloc(size);
+    TEST_ASSERT_NOT_NULL(blob);
+    memcpy(blob, bytes, size);
     nt_resource_open_memory(pack, blob, size);
     nt_resource_assign_all(pack);
 }

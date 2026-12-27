@@ -117,7 +117,7 @@ static nt_resource_t publish_clip(uint32_t runtime_handle) {
 }
 
 void setUp(void) {
-    nt_resource_init(NULL);
+    nt_resource_init();
     nt_skeletal_assets_init(1);
 }
 

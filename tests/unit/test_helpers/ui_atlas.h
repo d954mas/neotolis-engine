@@ -36,7 +36,7 @@ extern "C" {
  * Caller must have init'd nt_hash, nt_gfx, nt_resource, nt_atlas before
  * calling create. Lifetime: valid until destroy.
  *
- * Multiple instances coexist (each owns its own pack ids + blob), so
+ * Multiple instances coexist (each owns its own pack id), so
  * tests that need two atlases get two with no interaction. */
 typedef struct {
     nt_resource_t handle;
@@ -45,8 +45,6 @@ typedef struct {
     uint32_t packed_region_idx;  /* always 2 — non-[0,1] UV sub-region */
 
     /* Implementation-private. Do not access directly. */
-    void *_pack_blob;
-    uint32_t _pack_total;
     nt_hash32_t _atlas_pack_id;
     nt_hash64_t _atlas_rid;
 } minimal_ui_atlas_t;

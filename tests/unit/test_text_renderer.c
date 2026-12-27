@@ -178,7 +178,7 @@ void setUp(void) {
                                   .max_meshes = 8, .max_vertex_inputs = 16, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_set_samplers((const char *const[]){"u_curve_texture"}, 1);
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 8});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 4});

@@ -6,7 +6,6 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 /* clang-format off */
@@ -170,9 +169,6 @@ static uint32_t build_test_atlas_blob(uint8_t *atlas_blob, uint32_t cap, float p
 
 /* ---- Shared test state ---- */
 
-#define MAX_PACK_BLOBS 8
-static uint8_t *s_pack_blobs[MAX_PACK_BLOBS];
-static uint8_t s_pack_blob_count;
 static nt_resource_t s_atlas_res;
 static uint32_t s_vpack_counter;
 static const uint8_t s_white_pixel[4] = {255, 255, 255, 255};
@@ -200,8 +196,6 @@ static nt_resource_t register_test_atlas_ppu(uint64_t atlas_rid, float ppu) {
 
     uint32_t pack_total = 0;
     uint8_t *pack_blob = build_atlas_pack(atlas_rid, atlas_blob, atlas_blob_size, &pack_total);
-    TEST_ASSERT_TRUE_MESSAGE(s_pack_blob_count < MAX_PACK_BLOBS, "pack blob fixture overflow");
-    s_pack_blobs[s_pack_blob_count++] = pack_blob;
 
     char pack_name[32];
     (void)snprintf(pack_name, sizeof(pack_name), "atlas_pack_%u", s_vpack_counter++);
@@ -347,16 +341,14 @@ static nt_gfx_desc_t test_gfx_desc(void) {
 
 static void setup_with_gfx_desc(const nt_gfx_desc_t *gfx_desc) {
     nt_gfx_fake_reset();
-    s_pack_blob_count = 0;
-    memset((void *)s_pack_blobs, 0, sizeof(s_pack_blobs));
     s_atlas_res = NT_RESOURCE_INVALID;
     s_vpack_counter = 0;
     s_radial_shared_program = NT_PROGRAM_INVALID;
 
     nt_gfx_init(gfx_desc);
     nt_gfx_begin_frame(0, 0);
-    nt_resource_init(&(nt_resource_desc_t){0});
-    nt_atlas_init(MAX_PACK_BLOBS);
+    nt_resource_init();
+    nt_atlas_init(8);
 
     s_extra_tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = s_white_pixel, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "extra"});
     TEST_ASSERT_TRUE(s_extra_tex.id != 0);
@@ -404,12 +396,6 @@ void tearDown(void) {
     nt_atlas_shutdown();
     nt_gfx_shutdown();
     nt_hash_shutdown();
-
-    for (uint8_t i = 0; i < s_pack_blob_count; i++) {
-        free(s_pack_blobs[i]);
-        s_pack_blobs[i] = NULL;
-    }
-    s_pack_blob_count = 0;
 }
 
 /* ---- Test: vertex size assert ---- */
@@ -1419,8 +1405,6 @@ void test_emit_slice9_bands_follow_pixels_per_unit(void) {
         const uint32_t atlas_size = build_mock_atlas_blob(atlas_blob, sizeof(atlas_blob), &spec);
         uint32_t pack_size = 0;
         uint8_t *pack = build_atlas_pack(0xB8ULL, atlas_blob, atlas_size, &pack_size);
-        TEST_ASSERT_TRUE(s_pack_blob_count < MAX_PACK_BLOBS);
-        s_pack_blobs[s_pack_blob_count++] = pack;
         char pack_name[32];
         (void)snprintf(pack_name, sizeof(pack_name), "atlas_pack_%u", s_vpack_counter++);
         const nt_hash32_t pid = nt_hash32_str(pack_name);

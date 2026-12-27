@@ -129,8 +129,7 @@ static void link_programs(void) {
 static nt_font_t s_font;
 static nt_font_t s_rich_font[4]; /* R/B/I/BI faces for the rich block */
 
-static bool s_font_bound;
-static bool s_rich_font_bound;
+static bool s_fonts_filled;
 static nt_atlas_region_ref_t s_atlas_white; /* the composition object's solid fill */
 static uint32_t s_rich_composition_mode;
 static bool s_input_wrap;
@@ -324,23 +323,23 @@ static void mesh_probe_draw(void) {
 // #endregion
 
 // #region resource binding
-static void try_bind_resources(void) {
-    if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_SHOWCASE_FONT, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ctx, 0U, s_font);
-        s_font_bound = true;
+/* Runs once: close makes the pack state NONE. The fonts are filled first, from the pack bytes. */
+static void take_pack(void) {
+    if (nt_resource_pack_state(s_pack_id) != NT_PACK_STATE_READY) {
+        return;
     }
-    if (!s_rich_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        const nt_hash64_t entries[4] = {ASSET_FONT_UI_SHOWCASE_FONT_RICH_R, ASSET_FONT_UI_SHOWCASE_FONT_RICH_B, ASSET_FONT_UI_SHOWCASE_FONT_RICH_I, ASSET_FONT_UI_SHOWCASE_FONT_RICH_BI};
-        for (uint32_t i = 0; i < 4U; i++) {
-            uint32_t size = 0;
-            const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, entries[i], &size);
-            nt_font_fill(s_rich_font[i], bytes, size);
-        }
-        s_rich_font_bound = true;
+    uint32_t size = 0;
+    const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_SHOWCASE_FONT, &size);
+    nt_font_fill(s_font, bytes, size);
+    nt_ui_set_font(s_ctx, 0U, s_font);
+    const nt_hash64_t rich[4] = {ASSET_FONT_UI_SHOWCASE_FONT_RICH_R, ASSET_FONT_UI_SHOWCASE_FONT_RICH_B, ASSET_FONT_UI_SHOWCASE_FONT_RICH_I, ASSET_FONT_UI_SHOWCASE_FONT_RICH_BI};
+    for (uint32_t i = 0; i < 4U; i++) {
+        bytes = nt_resource_entry_bytes(s_pack_id, rich[i], &size);
+        nt_font_fill(s_rich_font[i], bytes, size);
     }
+    s_fonts_filled = true;
+    nt_resource_assign_all(s_pack_id);
+    nt_resource_close(s_pack_id);
 }
 // #endregion
 
@@ -1392,12 +1391,8 @@ static void frame(void) {
 #endif
     nt_arena_reset(&g_nt_mem_scratch);
 
-    static bool s_assigned;
-    if (!s_assigned && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        nt_resource_assign_all(s_pack_id);
-        s_assigned = true;
-    }
-    static bool s_basis_assigned;
+    take_pack();
+    static bool s_basis_assigned; /* this pack stays open: a restore finds its bytes resident */
     if (!s_basis_assigned && nt_resource_pack_state(s_basis_pack_id) == NT_PACK_STATE_READY) {
         nt_resource_assign_all(s_basis_pack_id);
         s_basis_assigned = true;
@@ -1406,8 +1401,6 @@ static void frame(void) {
     link_programs();
 
     s_state.time += g_nt_app.dt;
-
-    try_bind_resources();
 
     /* An empty framebuffer (minimized window) skips the UI frame. */
     const bool has_fb = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
@@ -1436,8 +1429,7 @@ static void frame(void) {
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A pending restore means renderer buffers may be missing; submitting
      * sprites then asserts by contract, so rendering waits it out. */
-    const bool can_render =
-        has_fb && !s_gpu_restore_pending && s_font_bound && s_rich_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && !s_gpu_restore_pending && s_fonts_filled && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
         nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = ui_mapping, .dt = g_nt_app.dt, .pointers = &g_nt_input.pointers[g_nt_input.primary], .pointer_count = 1, .px_per_dp = g_nt_window.dpr});
@@ -1601,7 +1593,7 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});

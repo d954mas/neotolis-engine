@@ -32,9 +32,6 @@ static const uint64_t k_mock_page_ids[1] = {0xFEED0001ULL};
 
 static bool s_atlas_initialized;
 static nt_resource_t s_atlas_res;
-#define NT_TEST_MAX_PACK_BLOBS 8
-static uint8_t *s_pack_blobs[NT_TEST_MAX_PACK_BLOBS]; /* heap-allocated pack blobs for cleanup */
-static uint8_t s_pack_blob_count;
 
 /* ---- Atlas fixture: full resource pipeline ---- */
 
@@ -108,8 +105,6 @@ static uint8_t *build_pack_blob_for_atlas(uint64_t atlas_rid, const uint8_t *atl
     const nt_test_page_t page = {.id = k_mock_page_ids[0], .w = 1, .h = 1};
     uint8_t *pack_blob = nt_test_build_atlas_pack(atlas_rid, atlas_blob, atlas_blob_size, &page, 1, out_size);
     TEST_ASSERT_NOT_NULL(pack_blob);
-    TEST_ASSERT_TRUE_MESSAGE(s_pack_blob_count < NT_TEST_MAX_PACK_BLOBS, "pack blob test fixture overflow");
-    s_pack_blobs[s_pack_blob_count++] = pack_blob;
     return pack_blob;
 }
 
@@ -123,7 +118,7 @@ static void setup_atlas_fixture(bool resolve_now) {
 
     // #region Resource system init + parse + optional step
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
-    nt_resource_init(NULL);
+    nt_resource_init();
     nt_atlas_init(2);
 
     nt_resource_open_memory((nt_hash32_t){.value = 0xDEAD}, pack_blob, pack_size);
@@ -148,11 +143,6 @@ static void teardown_atlas_fixture(void) {
         nt_gfx_shutdown();
         s_atlas_initialized = false;
     }
-    for (uint8_t i = 0; i < s_pack_blob_count; i++) {
-        free(s_pack_blobs[i]);
-        s_pack_blobs[i] = NULL;
-    }
-    s_pack_blob_count = 0;
 }
 
 /* ---- setUp / tearDown ---- */
@@ -160,8 +150,6 @@ static void teardown_atlas_fixture(void) {
 void setUp(void) {
     s_atlas_initialized = false;
     s_atlas_res = NT_RESOURCE_INVALID;
-    memset((void *)s_pack_blobs, 0, sizeof(s_pack_blobs));
-    s_pack_blob_count = 0;
     nt_test_assert_install();
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 16});
     nt_sprite_comp_init(&(nt_sprite_comp_desc_t){.capacity = 16});
@@ -480,6 +468,11 @@ void test_sprite_sync_unresolves_when_replacement_drops_the_region(void) {
 
     TEST_ASSERT_FALSE(nt_sprite_comp_is_resolved(e));
     TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, nt_sprite_comp_ref(e)->name_hash); /* the name stays for the next atlas */
+
+    nt_resource_assign(s_atlas_res, (nt_hash32_t){.value = 0xDEAD}, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
+    nt_resource_step();
+    nt_sprite_comp_sync_resources();
+    TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
 }
 
 /* clear and bind change a handle at once but destroy nothing, so the frame's views stay readable. */

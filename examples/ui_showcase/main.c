@@ -573,13 +573,11 @@ static nt_atlas_region_ref_t s_rich_gold_ref;
 /* Rich-text font family (variant slots R/B/I/BI -> real DejaVu faces). Index = NT_UI_RICH_VARIANT_*
  * bitmask: [0]=R, [1]=Bold, [2]=Italic, [3]=Bold-Italic (matches rich_resolve_font). */
 static nt_font_t s_rich_font[4];
-static bool s_rich_font_bound; /* all 4 family faces attached to their handles */
 /* The markup-front vocabulary: named colors + the stock effects + the icons atlas alias. */
 static nt_ui_rich_tagset_t s_rich_tagset;
 static bool s_rich_ready;
 static nt_font_t s_font;
-
-static bool s_font_bound;
+static bool s_fonts_filled;
 
 /* Slice9 panel art refs (resolved by name at emit). */
 static nt_atlas_region_ref_t s_panel_beige_ref;
@@ -1146,28 +1144,23 @@ static void init_styles(void) {
 // #endregion
 
 // #region binding
-static void try_bind_resources(void) {
-    if (s_font_bound && s_rich_font_bound) {
+/* Runs once: close makes the pack state NONE. The fonts are filled first, from the pack bytes. */
+static void take_pack(void) {
+    if (nt_resource_pack_state(s_pack_id) != NT_PACK_STATE_READY) {
         return;
     }
-    if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_SHOWCASE_FONT, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ctx, 0U, s_font);
-        s_font_bound = true;
-        nt_log_info("ui_showcase: font bound at slot 0");
+    uint32_t size = 0;
+    const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_SHOWCASE_FONT, &size);
+    nt_font_fill(s_font, bytes, size);
+    nt_ui_set_font(s_ctx, 0U, s_font);
+    const nt_hash64_t rich[4] = {ASSET_FONT_UI_SHOWCASE_FONT_RICH_R, ASSET_FONT_UI_SHOWCASE_FONT_RICH_B, ASSET_FONT_UI_SHOWCASE_FONT_RICH_I, ASSET_FONT_UI_SHOWCASE_FONT_RICH_BI};
+    for (uint32_t i = 0; i < 4U; i++) {
+        bytes = nt_resource_entry_bytes(s_pack_id, rich[i], &size);
+        nt_font_fill(s_rich_font[i], bytes, size);
     }
-    if (!s_rich_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        const nt_hash64_t entries[4] = {ASSET_FONT_UI_SHOWCASE_FONT_RICH_R, ASSET_FONT_UI_SHOWCASE_FONT_RICH_B, ASSET_FONT_UI_SHOWCASE_FONT_RICH_I, ASSET_FONT_UI_SHOWCASE_FONT_RICH_BI};
-        for (uint32_t i = 0; i < 4U; i++) {
-            uint32_t size = 0;
-            const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, entries[i], &size);
-            nt_font_fill(s_rich_font[i], bytes, size);
-        }
-        s_rich_font_bound = true;
-        nt_log_info("ui_showcase: rich-text family R/B/I/BI bound");
-    }
+    s_fonts_filled = true;
+    nt_resource_assign_all(s_pack_id);
+    nt_resource_close(s_pack_id);
 }
 // #endregion
 
@@ -2325,7 +2318,7 @@ static void rich_obj_oblique_draw(void *user_data, float x, float y, float w, fl
  * effects plus a custom effect fn, the inline-icon atlas alias, and the rich font family. The CODE-FIRST
  * builder never touches the tagset -- it gets real values directly. */
 static void rich_ensure_setup(void) {
-    if (s_rich_ready || !s_rich_font_bound || s_sprite_material.id == 0U) {
+    if (s_rich_ready || !s_fonts_filled || s_sprite_material.id == 0U) {
         return;
     }
     nt_ui_rich_tagset_init(&s_rich_tagset);
@@ -3756,20 +3749,14 @@ static void frame(void) {
         nt_program_ref_drop(&s_radial_program);
         nt_program_ref_drop(&s_radial_image_program);
         nt_program_ref_drop(&s_base_program);
-        /* The font keeps its CPU data across a restore -- only its GPU textures
-         * died, and nt_font_step rebuilds those itself. Clearing this would make
-         * the gate call nt_font_fill twice, which asserts on the duplicate. */
+        /* The fonts keep their CPU data; nt_font_step rebuilds their GPU textures. */
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
     }
     nt_arena_reset(&g_nt_mem_scratch);
 
-    static bool s_assigned;
-    if (!s_assigned && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        nt_resource_assign_all(s_pack_id);
-        s_assigned = true;
-    }
+    take_pack();
     nt_resource_step();
     link_programs();
 
@@ -3810,8 +3797,6 @@ static void frame(void) {
         s_state.rich.latch_b -= g_nt_app.dt;
     }
 
-    try_bind_resources();
-
     /* An empty framebuffer (minimized window) skips the UI frame. */
     const bool has_fb = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
     nt_ui_mapping_t ui_mapping = {0};
@@ -3841,7 +3826,7 @@ static void frame(void) {
 
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool can_render = has_fb && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && s_fonts_filled && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
         ensure_ids();
@@ -3936,7 +3921,7 @@ static void frame(void) {
 #endif
 
     nt_gfx_end_frame();
-    nt_example_frames_end(can_render && s_rich_font_bound);
+    nt_example_frames_end(can_render);
 
 #if NT_METRICS_ENABLED
     float cpu_ms = (float)((nt_time_now() - cpu_begin) * 1000.0);
@@ -4001,7 +3986,7 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 
     nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});

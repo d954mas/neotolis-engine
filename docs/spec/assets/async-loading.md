@@ -12,25 +12,14 @@ On the web, all data loading is asynchronous. `fetch()` returns a Promise. The m
 
 The same async contract applies to all platforms for consistency — desktop implementations may complete instantly but the API contract remains "potentially async."
 
-## Pack states
+## Readiness
 
-| State | Meaning |
-| --- | --- |
-| `NT_PACK_STATE_NONE` | not open: never opened, or closed |
-| `NT_PACK_STATE_LOADING` | a request is in flight or waits for its next attempt |
-| `NT_PACK_STATE_READY` | the list is known and the bytes are resident: the game may assign |
-| `NT_PACK_STATE_FAILED` | attempts ran out, or the bytes are not this pack |
-
-READY says nothing about assets: they are created after the game assigns them, over one or more
+`NT_PACK_STATE_READY` means that the pack's list is known and its bytes are resident: the game may
+assign. It says nothing about assets: they are created after the game assigns them, over one or more
 steps. Wait for `nt_resource_is_ready` of the names a scene needs.
 
-## Asset states
-
-| State | Meaning |
-| --- | --- |
-| `NT_ASSET_STATE_REGISTERED` | in a pack's list, no object |
-| `NT_ASSET_STATE_FAILED` | the activator refused it, or its pack's bytes could not be read |
-| `NT_ASSET_STATE_READY` | the object exists |
+A pack becomes FAILED when its attempts ran out or the bytes are not this pack. An asset becomes FAILED
+when its activator refused it or its pack's bytes could not be read.
 
 ## Loading flow
 
@@ -44,24 +33,23 @@ nt_resource_close(pack)             → bytes go once the assigned assets are cr
 
 The path is a URL for `nt_http` on web, where relative paths resolve against the page, and a
 file for `nt_fs` on native. To load a pack over the network on native, download it with `nt_http` and
-open the bytes with `nt_resource_open_memory`.
+hand the bytes over with `nt_resource_open_memory`.
 
-`nt_resource_pack_progress` reports transport progress on web, ends at the file size, and stays 0 on native. The private
-`NtPackMeta` layout lives in
-[`nt_resource_internal.h`](../../../engine/resource/nt_resource_internal.h).
+`nt_resource_pack_progress` reports transport progress on web, ends at the file size, and stays 0 on native.
 
 ## Rereading a closed pack
 
 A closed pack has no bytes. When a name needs one of its assets that has no object, which happens
 after a context loss, the step reads the same path again and frees the bytes once the assets are
-created. A pack never has two requests: opening a pack that is being reread joins that request. A
-reread of a closed pack that no name waits for any more is called off.
+created. A pack never has two requests: opening a pack that is being reread joins that request. If
+no name waits for the bytes any more, the reread still finishes, retries included, and the bytes are
+freed on arrival. A pack that no name uses at all is forgotten together with its request.
 
 A reread must return the file first read: its size and checksum are compared, and the checksum
 covers the list, so known offsets still fit. Other bytes, for example after a new deployment, or
 attempts that ran out make the pack FAILED. Its waiting assets become FAILED and the created ones
 stay; the names that waited report `NT_ASSET_STATE_FAILED`. `nt_resource_restore_gpu` starts another
-reread. The game may also open the pack again and assign again. To take the changed file, the game
+reread. The game may also open the pack again and, once it is READY, assign again. To take the changed file, the game
 empties the pack's names with `nt_resource_clear_all` and opens the pack after the next step. In both
 cases a pack that is still open is closed first.
 
