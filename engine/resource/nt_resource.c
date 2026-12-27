@@ -793,11 +793,11 @@ bool nt_resource_is_ready(nt_resource_t handle) {
 nt_asset_state_t nt_resource_get_state(nt_resource_t handle) {
     NT_ASSERT(handle.id <= s_resource.slot_count && "not a declared resource handle");
     const NtResourceSlot *slot = &s_resource.slots[handle.id];
-    if (slot->runtime_handle != 0) {
-        return NT_ASSET_STATE_READY;
+    const NtAssetMeta *assigned = slot->pending != NULL ? slot->pending : slot->current;
+    if (assigned != NULL && assigned->state == NT_ASSET_STATE_FAILED) {
+        return NT_ASSET_STATE_FAILED;
     }
-    const NtAssetMeta *source = slot->pending != NULL ? slot->pending : slot->current;
-    return source != NULL && source->state == NT_ASSET_STATE_FAILED ? NT_ASSET_STATE_FAILED : NT_ASSET_STATE_REGISTERED;
+    return slot->pending == NULL && slot->runtime_handle != 0 ? NT_ASSET_STATE_READY : NT_ASSET_STATE_REGISTERED;
 }
 
 uint8_t nt_resource_get_asset_type(nt_resource_t handle) {
@@ -919,18 +919,19 @@ void nt_resource_set_http_idle_timeout(uint32_t idle_timeout_ms) {
 /* ---- Context loss recovery ---- */
 
 void nt_resource_restore_gpu(void) {
-    /* FAILED ones too: the loss may be why they failed. The next step destroys the objects no name holds and rereads closed packs. */
+    /* Every object, also one no name shows: until the step releases it, a name may take it back. FAILED ones too: the loss may be why they failed. */
+    for (uint16_t pi = 0; pi < NT_RESOURCE_MAX_PACKS; pi++) {
+        const NtPackMeta *pack = &s_resource.packs[pi];
+        for (uint32_t i = 0; i < pack->asset_count; i++) {
+            if (s_asset_headers[pack->assets[i].asset_type].gpu) {
+                asset_release(&pack->assets[i]);
+            }
+        }
+    }
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
         NtResourceSlot *slot = &s_resource.slots[si];
-        if (!s_asset_headers[slot->asset_type].gpu) {
-            continue;
-        }
-        if (slot->pending != NULL) {
-            asset_release(slot->pending);
-        }
         if (slot->current != NULL) {
-            asset_release(slot->current);
-            slot->runtime_handle = 0;
+            slot->runtime_handle = slot->current->runtime_handle;
         }
     }
     s_resource.publication_epoch++;

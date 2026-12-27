@@ -46,8 +46,8 @@ its series of attempts. If
 no name waits for the bytes any more, the reread still finishes, retries included, and the bytes are
 freed on arrival. A pack that no name uses at all is forgotten together with its request.
 
-A reread must return the file first read: its size and checksum are compared, and the checksum
-covers the list, so known offsets still fit. Other bytes, for example after a new deployment, or
+A reread must return the file first read: its checksum is compared, and the checksum covers the list,
+so known offsets still fit. Other bytes, for example after a new deployment, or
 attempts that ran out make the pack FAILED. Its waiting assets become FAILED and the created ones
 stay; the names that waited report `NT_ASSET_STATE_FAILED`, which a game watches after a loss.
 

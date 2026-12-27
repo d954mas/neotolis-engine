@@ -776,13 +776,36 @@ static void test_failed_hd_keeps_sd_and_a_new_assign_tries_again(void) {
     steps(5);
     TEST_ASSERT_EQUAL_UINT32(2, s_attempts); /* no retry on its own */
     TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE, nt_resource_get(env));
-    TEST_ASSERT_EQUAL(NT_ASSET_STATE_READY, nt_resource_get_state(env));
+    TEST_ASSERT_TRUE(nt_resource_is_ready(env));
+    TEST_ASSERT_EQUAL(NT_ASSET_STATE_FAILED, nt_resource_get_state(env));
     TEST_ASSERT_EQUAL_UINT8(NT_ASSET_STATE_FAILED, entry_state("hd"));
     assert_counts(1, 0);
     nt_resource_assign(env, pack, eid("hd"));
+    TEST_ASSERT_EQUAL(NT_ASSET_STATE_REGISTERED, nt_resource_get_state(env));
     steps(3);
     assert_counts(2, 1);
+    TEST_ASSERT_EQUAL(NT_ASSET_STATE_READY, nt_resource_get_state(env));
     TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE + 1U, nt_resource_get(env));
+}
+
+static void test_replacing_a_level_is_over_when_its_names_report_ready(void) {
+    const nt_hash32_t a = open_memory("level_a", s_three_tex, 3);
+    const nt_hash32_t b = open_memory("level_b", s_three_tex, 3);
+    nt_resource_assign_all(a);
+    nt_resource_step();
+    const nt_resource_t last = tex("c");
+    nt_resource_set_activate_time_budget(0.5F); /* one object per step */
+    s_activate_seconds = 0.002;
+    nt_resource_assign_all(b);
+    for (uint32_t i = 0; i < 3; i++) {
+        TEST_ASSERT_TRUE(nt_resource_is_ready(last));
+        TEST_ASSERT_EQUAL(NT_ASSET_STATE_REGISTERED, nt_resource_get_state(last));
+        nt_resource_step();
+    }
+    TEST_ASSERT_EQUAL(NT_ASSET_STATE_READY, nt_resource_get_state(last));
+    nt_resource_clear_all(a);
+    TEST_ASSERT_EQUAL_UINT32(6, s_created);
+    TEST_ASSERT_TRUE(nt_resource_is_ready(last));
 }
 
 static void test_level_change_in_one_frame_fits_one_level_of_objects(void) {
@@ -1182,6 +1205,29 @@ static void test_loss_rereads_no_cpu_only_pack(void) {
     nt_resource_clear(rig);
     nt_resource_step();
     assert_counts(1, 1);
+}
+
+/* The loss comes while a replaced and a cleared object still wait for the step that destroys them. */
+static void test_loss_retires_objects_that_names_take_back(void) {
+    const nt_hash32_t pack = open_memory("v", s_sd_hd, 3);
+    const nt_resource_t env = tex("env");
+    const nt_resource_t face = tex("face");
+    nt_resource_assign(env, pack, eid("sd"));
+    nt_resource_assign(face, pack, eid("face"));
+    nt_resource_step();
+    nt_resource_assign(env, pack, eid("hd"));
+    nt_resource_step();
+    nt_resource_clear(face);
+    nt_resource_restore_gpu();
+    assert_counts(3, 3);
+    nt_resource_assign(env, pack, eid("sd"));
+    nt_resource_assign(face, pack, eid("face"));
+    nt_resource_step();
+    assert_counts(6, 3); /* HD, still shown when SD was assigned, comes back too */
+    TEST_ASSERT_FALSE(s_dead[nt_resource_get(env) - FIRST_HANDLE]);
+    TEST_ASSERT_FALSE(s_dead[nt_resource_get(face) - FIRST_HANDLE]);
+    nt_resource_step();
+    assert_counts(6, 4);
 }
 
 static void test_loss_after_the_last_name_left_rereads_nothing(void) {
@@ -1698,6 +1744,7 @@ int main(void) {
     RUN_TEST(test_upgrade_keeps_sd_until_hd_is_ready);
     RUN_TEST(test_reassigning_before_the_step_leaves_one_pending);
     RUN_TEST(test_failed_hd_keeps_sd_and_a_new_assign_tries_again);
+    RUN_TEST(test_replacing_a_level_is_over_when_its_names_report_ready);
     RUN_TEST(test_level_change_in_one_frame_fits_one_level_of_objects);
     RUN_TEST(test_last_assign_all_wins_in_either_order);
     RUN_TEST(test_close_after_assigning_hd_keeps_sd_until_hd_is_ready);
@@ -1722,6 +1769,7 @@ int main(void) {
     RUN_TEST(test_loss_rereads_a_closed_pack_and_keeps_handles);
     RUN_TEST(test_loss_keeps_cpu_objects_and_bound_objects);
     RUN_TEST(test_loss_rereads_no_cpu_only_pack);
+    RUN_TEST(test_loss_retires_objects_that_names_take_back);
     RUN_TEST(test_loss_after_the_last_name_left_rereads_nothing);
     RUN_TEST(test_reread_no_name_waits_for_frees_its_bytes);
     RUN_TEST(test_loss_with_pending_hd_arriving_first);

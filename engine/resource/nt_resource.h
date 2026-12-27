@@ -153,7 +153,8 @@ void nt_resource_set_placeholder_texture(nt_resource_t res);
 uint32_t nt_resource_get(nt_resource_t handle);
 /* The name shows its own object, not the placeholder. */
 bool nt_resource_is_ready(nt_resource_t handle);
-/* READY while the name shows an object, even if a newer assignment failed. REGISTERED also when nothing is assigned. */
+/* State of the last assignment: REGISTERED until the name shows it, FAILED if it could not be created, though the name
+ * may still show the previous object. READY for a bound object, REGISTERED when nothing is assigned. */
 nt_asset_state_t nt_resource_get_state(nt_resource_t handle);
 /* The declared type (NT_ASSET_*); 0 for NT_RESOURCE_INVALID. */
 uint8_t nt_resource_get_asset_type(nt_resource_t handle);

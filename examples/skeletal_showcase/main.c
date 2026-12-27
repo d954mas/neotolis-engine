@@ -2480,8 +2480,8 @@ static bool apply_pending_pack_actions(void) {
     bool sync_crowd = false;
     if (s_pending_reload_clips) {
         s_pending_reload_clips = false;
-        drop_pack(s_clips_pack); /* this frame's step releases the old clips */
-        s_clips_pack = open_pack("skeletal_showcase_clips");
+        drop_pack(s_clips_pack);
+        s_clips_pack = (nt_hash32_t){0}; /* opened again after this frame's step */
         /* Drop baked banks so they rebake once reloaded clips become ready. */
         nt_skeletal_bank_shutdown(&s_knight_banks.body);
         nt_skeletal_bank_shutdown(&s_knight_banks.clothes);
@@ -4822,6 +4822,9 @@ static void frame(void) {
     const bool sync_crowd = apply_pending_pack_actions();
     take_ready_packs();
     nt_resource_step();
+    if (s_clips_pack.value == 0) { /* the step forgot the old file, so a rebuilt one is accepted */
+        s_clips_pack = open_pack("skeletal_showcase_clips");
+    }
     refresh_views();
     if (sync_crowd) {
         baked_crowd_sync_assignments(true);

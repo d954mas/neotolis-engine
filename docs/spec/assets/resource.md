@@ -44,7 +44,7 @@ nt_resource_step();
 | Change quality | `open(HD)`. Once READY: `assign_all(HD)`, `close(HD)`. Each name shows SD until its HD asset is ready |
 | Switch back and forth | keep both packs open and `assign_all` the wanted one: no read, but both files stay in memory |
 | Leave a level | `clear_all(A)`, then load B as above |
-| Replace a level without empty names | `open(B)`. Once READY: `assign_all(B)`, `close(B)`. Once B's names are ready: `clear_all(A)` drops what only A had |
+| Replace a level without empty names | `open(B)`. Once READY: `assign_all(B)`, `close(B)`. Once `get_state` of B's names is READY: `clear_all(A)` drops what only A had |
 | Context loss | `nt_resource_restore_gpu()` once; a closed memory pack also needs `open_memory` with the same bytes, then `close` |
 | A pack is FAILED | `close`, `open` again. If its names were assigned before, `close` again: they fill by themselves |
 | Bytes already in memory | `open_memory(A, buffer, size)`, then the same as a READY file |
@@ -86,10 +86,13 @@ repeating an assignment otherwise changes nothing.
 `nt_resource_get()` returns the runtime handle under the name, 0 while it is empty; an empty
 texture name returns the [placeholder](#placeholder-policy). `nt_resource_is_ready()` means the
 name shows its own object. For textures, ready does not verify GPU storage allocation or
-upload success; texture creation does not poll GPU errors. `nt_resource_get_state()` is
-READY while the name shows an object, FAILED when it is empty and its assigned asset failed,
-otherwise REGISTERED, also with nothing assigned. `NT_RESOURCE_INVALID` reads as an empty name; a
-handle that was never declared asserts.
+upload success; texture creation does not poll GPU errors. `NT_RESOURCE_INVALID` reads as an
+empty name; a handle that was never declared asserts.
+
+`nt_resource_get_state()` tells how the last assignment went, whatever the name shows meanwhile:
+REGISTERED until the name shows the assigned asset, then READY, or FAILED when it could not be
+created. A bound object is READY; with nothing assigned the state is REGISTERED. Before drawing ask
+`is_ready`; to learn that a replacement is over ask `get_state`.
 
 A cleared name is empty at once: a material that samples it asserts unless a placeholder is set.
 Sprites already synced to a cleared atlas may draw until the next step.
