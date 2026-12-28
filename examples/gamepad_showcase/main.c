@@ -779,6 +779,7 @@ static void frame(void) {
     nt_arena_reset(&g_nt_mem_scratch);
 
     handle_hotkeys();
+    nt_http_update();
     take_pack();
     nt_resource_step();
     link_programs();

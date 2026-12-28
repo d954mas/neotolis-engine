@@ -245,9 +245,7 @@ void nt_http_shutdown(void) {
 }
 
 void nt_http_update(void) {
-    if (!s_http.initialized) {
-        return;
-    }
+    NT_ASSERT(s_http.initialized && "nt_http is not initialized");
     nt_http_backend_update();
     /* Judged after the backend update, so whatever it took this frame counts as progress */
     for (uint16_t i = 1; i <= NT_HTTP_MAX_REQUESTS; i++) {

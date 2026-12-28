@@ -30,7 +30,8 @@ nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deac
 /* ...the other types the game assigns */
 const nt_pack_t game_pack = nt_resource_open("game.ntpack");
 
-/* each frame, before nt_resource_step and the first pass */
+/* each frame, before the first pass */
+nt_http_update();
 if (nt_resource_pack_state(game_pack) == NT_PACK_STATE_READY) {
     nt_resource_assign_all(game_pack);
     nt_resource_close(game_pack); /* the state is NONE from here on, so this runs once */
@@ -135,7 +136,7 @@ needed, not by who shares them: assets are released one by one.
 
 `nt_resource_step()` runs once per frame, after the frame's assignments and before the first
 pass, because it destroys GPU objects (the
-[frame rule](../render/architecture.md#draw-phase-command-stream)). It pumps `nt_http`, does the work below
+[frame rule](../render/architecture.md#draw-phase-command-stream)). It does the work below
 if a name, an asset or a pack changed, and then takes the pack bytes that arrived: the next step uses them.
 A working step:
 

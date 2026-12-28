@@ -246,6 +246,7 @@ static void frame(void) {
     }
 #endif
 
+    nt_http_update();
     /* SD goes first: only it carries the shaders and the font. */
     const nt_pack_t wanted_pack = s_hd_wanted && s_shown_pack.id != 0 ? s_hd_pack_id : s_pack_id;
     if (wanted_pack.id != s_shown_pack.id && nt_resource_pack_state(wanted_pack) == NT_PACK_STATE_READY) {

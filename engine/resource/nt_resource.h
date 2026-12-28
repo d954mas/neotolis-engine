@@ -77,7 +77,7 @@ void nt_resource_init(void);
 void nt_resource_shutdown(void);
 /* Once per frame, before the first pass and after this frame's assigns: it creates, shows and destroys objects.
  * Creates assigned assets within the time budget, switches names whose new asset is ready, releases assets no
- * name points at. A replaced asset lives until the next step, so pools need room for both. Pumps nt_http. */
+ * name points at. A replaced asset lives until the next step, so pools need room for both. */
 void nt_resource_step(void);
 
 /* ---- Diagnostics ---- */
@@ -96,7 +96,8 @@ uint64_t nt_resource_get_resident_blob_bytes(void);
 /* ---- Packs ---- */
 
 /* Reads a pack from a path: a URL on web, a file on native. The path is copied and is the pack's identity.
- * Wait for NT_PACK_STATE_READY, then assign. Opening a closed pack reads its file again; an open one asserts.
+ * On web the bytes arrive only while the game calls nt_http_update. Wait for NT_PACK_STATE_READY, then assign.
+ * Opening a closed pack reads its file again; an open one asserts.
  * How to take a changed file or retry a FAILED pack: docs/spec/assets/resource.md, Model. */
 nt_pack_t nt_resource_open(const char *path);
 

@@ -4812,6 +4812,7 @@ static void frame(void) {
         nt_input_poll();
     }
     nt_arena_reset(&g_nt_mem_scratch);
+    nt_http_update();
     const bool sync_crowd = apply_pending_pack_actions();
     take_ready_packs();
     nt_resource_step();

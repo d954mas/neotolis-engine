@@ -8,7 +8,6 @@
 #include "blob/nt_blob.h"
 #include "resource/nt_resource.h"
 #include "hash/nt_hash.h"
-#include "http/nt_http.h"
 #include "fs/nt_fs.h"
 #include "time/nt_time.h"
 #include "nt_blob_format.h"
@@ -245,7 +244,6 @@ void setUp(void) {
     s_activate_seconds = 0.0;
     memset(s_dead, 0, sizeof s_dead);
     nt_blob_init(8);
-    nt_http_init();
     nt_fs_init();
     nt_resource_init();
     register_counting(NT_ASSET_MESH);
@@ -257,7 +255,6 @@ void tearDown(void) {
     nt_resource_shutdown();
     nt_blob_shutdown();
     nt_fs_shutdown();
-    nt_http_shutdown();
     for (uint32_t i = 0; i < s_file_count; i++) {
         char away[128];
         (void)snprintf(away, sizeof away, "%s.hidden", s_files[i]);

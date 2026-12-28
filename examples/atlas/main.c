@@ -148,6 +148,7 @@ static void frame(void) {
     }
 #endif
 
+    nt_http_update();
     /* Runs once: close makes the pack state NONE. */
     if (nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
         nt_log_info("======== ATLAS PACK READY ========");

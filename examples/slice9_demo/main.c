@@ -339,6 +339,7 @@ static void frame(void) {
     }
 #endif
 
+    nt_http_update();
     take_pack();
     nt_resource_step();
     link_programs();

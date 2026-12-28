@@ -423,6 +423,7 @@ static void frame(void) {
         nt_app_quit();
     }
 #endif
+    nt_http_update();
     take_pack();
     nt_resource_step();
     link_programs();

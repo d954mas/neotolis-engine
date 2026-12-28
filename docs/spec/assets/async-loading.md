@@ -88,10 +88,10 @@ body is data, not a transport error) — the caller checks `nt_http_status()`;
 **FAILED = transport error, timeout, idle stall or cancel** (a status may still be recorded).
 `nt_http_response_headers()` returns `"name: value\n"` lines with lowercased names, valid
 until `nt_http_free`/`nt_http_shutdown`. `nt_http_update()` advances
-transfers on native and web (no-op on stub) — call it once per frame while requests are in
-flight; `nt_resource_step()` calls it too, and the pump is global, so it
-advances the game's own requests as well (see
-[frame lifecycle](../runtime/frame-lifecycle.md)).
+transfers on native and web (no-op on stub). The game calls it once per frame, before it looks at
+its packs and requests (see [frame lifecycle](../runtime/frame-lifecycle.md)). One call serves every
+request, pack loads included. Nothing else calls it: without it a request stays in flight and, on web,
+a pack stays LOADING with no error.
 
 Connections are kept alive and reused across requests, as `fetch()` does. A
 request sent on a reused connection that the server closed before any response

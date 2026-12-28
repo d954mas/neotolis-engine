@@ -392,6 +392,7 @@ static void frame(void) {
         }
     }
 
+    nt_http_update();
     if (s_packs_assigned < PACK_COUNT && nt_resource_pack_state(s_packs[s_packs_assigned]) == NT_PACK_STATE_READY) {
         nt_resource_assign_all(s_packs[s_packs_assigned]);
         nt_log_info("%s ready", s_pack_paths[s_packs_assigned]);

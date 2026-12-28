@@ -235,6 +235,7 @@ static void frame(void) {
     }
 #endif
 
+    nt_http_update();
     /* Each pack is taken once: close makes its state NONE. The CJK pack starts loading after the base pack. */
     if (nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;

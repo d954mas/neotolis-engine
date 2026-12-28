@@ -4,7 +4,6 @@
 #include <string.h>
 
 #include "fs/nt_fs.h"
-#include "http/nt_http.h"
 #include "nt_pack_format.h"
 #include "resource/nt_resource.h"
 #include "test_helpers/nt_test_pack.h"
@@ -102,7 +101,6 @@ void setUp(void) {
     s_activation_seconds = 0.0;
     (void)remove(s_path_a);
     (void)remove(s_path_b);
-    nt_http_init();
     nt_fs_init();
     make_blob();
     nt_resource_init();
@@ -113,7 +111,6 @@ void setUp(void) {
 void tearDown(void) {
     nt_resource_shutdown();
     nt_fs_shutdown();
-    nt_http_shutdown();
     (void)remove(s_path_a);
     (void)remove(s_path_b);
 }

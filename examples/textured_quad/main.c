@@ -233,6 +233,7 @@ static void frame(void) {
         print_status();
     }
 
+    nt_http_update();
     /* Runs once: close makes the pack state NONE. The two texture packs stay open to switch between them. */
     if (nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
         nt_log_info("======== BASE PACK READY ========");

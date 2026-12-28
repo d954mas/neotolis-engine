@@ -7,11 +7,12 @@
 
 #include "core/nt_assert.h"
 #include "core/nt_platform.h"
-#ifndef NT_PLATFORM_WEB
+#ifdef NT_PLATFORM_WEB
+#include "http/nt_http.h"
+#else
 #include "fs/nt_fs.h"
 #endif
 #include "hash/nt_hash.h"
-#include "http/nt_http.h"
 #include "log/nt_log.h"
 #include "nt_atlas_format.h"
 #include "nt_blob_format.h"
@@ -573,8 +574,6 @@ void nt_resource_step(void) {
     s_resource.activate_ms = 0.0F;
 #endif
 
-    /* The only pump of nt_http, for the game's own requests too. */
-    nt_http_update();
     if (s_resource.dirty) {
         names_update();
     }
