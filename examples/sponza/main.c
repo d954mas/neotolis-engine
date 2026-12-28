@@ -663,6 +663,9 @@ int main(int argc, char **argv) {
     /* 10. Mesh renderer init */
     nt_mesh_renderer_init();
 
+    /* The placeholder first: assets are created in declaration order, and a material may draw as soon as its program links. */
+    nt_resource_set_placeholder_texture(nt_resource_declare(ASSET_TEXTURE_SPONZA_FALLBACK_CHECKER, NT_ASSET_TEXTURE));
+
     /* 11. Declare the shader names (6 shaders, 3 permutations) */
     s_programs[SPONZA_SHADER_FULL].vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_FULL_VERT, NT_ASSET_SHADER_CODE);
     s_programs[SPONZA_SHADER_FULL].fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_FULL_FRAG, NT_ASSET_SHADER_CODE);
@@ -681,7 +684,6 @@ int main(int argc, char **argv) {
     s_neutral_normal_handle = nt_resource_declare(ASSET_TEXTURE_SPONZA_NEUTRAL_NORMAL, NT_ASSET_TEXTURE);
 
     /* 15. Open core now; the other packs open in sequence in frame() */
-    nt_resource_set_placeholder_texture(nt_resource_declare(ASSET_TEXTURE_SPONZA_FALLBACK_CHECKER, NT_ASSET_TEXTURE));
     open_pack(PACK_CORE);
 
     /* 17. Loading screen stays until the scene meshes are ready (see frame()) */

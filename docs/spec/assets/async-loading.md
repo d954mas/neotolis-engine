@@ -18,8 +18,8 @@ The same async contract applies to all platforms for consistency — desktop imp
 assign. It says nothing about assets: they are created after the game assigns them, over one or more
 steps. Wait for `nt_resource_is_ready` of the names a scene needs.
 
-A pack becomes FAILED when its attempts ran out or the bytes are not this pack. An asset becomes FAILED
-when its activator refused it or its pack's bytes could not be read.
+A pack becomes FAILED when its attempts ran out or the bytes are not this pack. An asset is FAILED
+when its activator refused it, or while it waits for the bytes of a FAILED pack.
 
 ## Loading flow
 
@@ -32,7 +32,7 @@ nt_resource_close(pack)             → bytes go once the assigned assets are cr
 ```
 
 The path is a URL for `nt_http` on web, where relative paths resolve against the page, and a
-file for `nt_fs` on native; the game initializes both modules, and a request without it asserts. To load a pack over the network on native, download it with `nt_http` and
+file for `nt_fs` on native; the game initializes `nt_http` and, on native, `nt_fs`: a request without it asserts. To load a pack over the network on native, download it with `nt_http` and
 hand the bytes over with `nt_resource_open_memory`.
 
 `nt_resource_pack_progress` reports transport progress on web, ends at the file size, and stays 0 on native.
@@ -48,14 +48,15 @@ freed on arrival. A pack that no name uses at all is forgotten together with its
 
 A reread must return the file first read: its checksum is compared, and the checksum covers the list,
 so known offsets still fit. Other bytes, for example after a new deployment, or
-attempts that ran out make the pack FAILED. Its waiting assets become FAILED and the created ones
-stay; the names that waited report `NT_ASSET_STATE_FAILED`, which a game watches after a loss.
+attempts that ran out make the pack FAILED. The created assets stay; the names that wait for the others
+report `NT_ASSET_STATE_FAILED`, which a game watches after a loss, until the pack is opened again.
 
 To try again, close the pack if it is still open, then open it and close it: once the bytes arrive, the
 names that waited fill in without another assign. `nt_resource_restore_gpu` starts another reread too.
 
 A changed file is accepted once no name uses the pack: the game calls `nt_resource_clear_all`,
-`nt_resource_close` and `nt_resource_open` in one frame. `nt_resource_open_memory` checks its bytes inside
+`nt_resource_close` if the pack is open, and `nt_resource_open` in one frame. If a request for the pack is
+still in flight, the open joins it and may get the old file. `nt_resource_open_memory` checks its bytes inside
 the call, so other bytes under the same id need a step before it.
 
 ## HTTP requests — nt_http contract
@@ -174,16 +175,13 @@ never created. The order of the whole step is in
 
 ## Retry policy
 
-Normal load failures use 1-2 retries with exponential backoff. After retries fail the pack is FAILED with
-an error log and the game decides: show an error, or close the pack and open it again. Each load and each
-reread starts a new series of attempts. Rejected bytes (not a pack, a wrong checksum, another file on a
+A failed attempt (a transport error, a non-2xx status, an empty body, no free I/O slot) is repeated after a
+delay that grows by half each time, from 500 ms to 10 s by default. By default attempts never run out: a
+player's connection may come back, and a wrong path stays LOADING. `nt_resource_set_retry_policy` changes the
+delays and limits the attempts, the first one included; `1` disables retries. After the last attempt the pack is
+FAILED with an error log and the game decides: show an error, or close the pack and open it again. Each load and
+each reread starts a new series of attempts. Rejected bytes (not a pack, a wrong checksum, another file on a
 reread) fail the pack without a retry.
-
-**Known spec/code divergence:** the policy above is bounded, but `nt_resource_init`
-currently sets `retry_max_attempts = 0`, which means unlimited attempts.
-`nt_resource_set_retry_policy` can set a finite total attempt limit, including the
-initial attempt; `1` disables retries. The default policy still needs a separate
-decision; callers needing bounded retries must configure that limit explicitly.
 
 `nt_resource_set_http_idle_timeout(ms)` sets the `idle_timeout_ms` of every HTTP
 pack request issued afterwards, retries included (default 0, disabled). A stalled

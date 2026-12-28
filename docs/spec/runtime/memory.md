@@ -27,7 +27,7 @@ Examples: entity tables, component storages, resource names, shader metadata, pe
 
 ### Pack/blob transient memory
 
-Lifetime ≈ load operation or recent-use cache window.
+Lifetime: until the pack is closed and its assigned assets are created.
 
 Examples: loaded pack blob, manifest read buffer, temporary decompression buffer if ever needed.
 

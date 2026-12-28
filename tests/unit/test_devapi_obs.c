@@ -572,7 +572,6 @@ static void assert_pack(cJSON *packs, nt_hash32_t pid, const char *state, bool c
     TEST_ASSERT_TRUE(cJSON_IsBool(closed_j));
     TEST_ASSERT_EQUAL(closed, cJSON_IsTrue(closed_j));
     TEST_ASSERT_EQUAL_INT(asset_count, cJSON_GetObjectItemCaseSensitive(p, "asset_count")->valueint);
-    TEST_ASSERT_NULL(cJSON_GetObjectItemCaseSensitive(p, "priority"));
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)

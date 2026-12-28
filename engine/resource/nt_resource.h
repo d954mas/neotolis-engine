@@ -34,7 +34,7 @@ typedef enum {
     NT_PACK_STATE_NONE = 0, /* not open */
     NT_PACK_STATE_LOADING,  /* a request is in flight or waits for its next attempt */
     NT_PACK_STATE_READY,    /* the list is known and the bytes are resident: assign from it */
-    NT_PACK_STATE_FAILED,   /* attempts ran out, or the bytes are not this pack; close and open to try again */
+    NT_PACK_STATE_FAILED,   /* attempts ran out (they never do by default), or the bytes are not this pack; close and open to try again */
 } nt_pack_state_t;
 
 typedef enum {
@@ -91,27 +91,23 @@ uint64_t nt_resource_get_resident_blob_bytes(void);
 
 /* ---- Packs ---- */
 
-/* Opens a pack by path: an HTTP request on web, a file read on native. The path is the pack's identity: returns its
- * id, nt_hash32_str(path). Changes no name: wait for NT_PACK_STATE_READY, then assign. The path is copied and may be
- * read again after a context loss. A closed pack that names still use may be opened again: its assets stay, and those
- * that failed for lack of bytes are created without another assign. The file may have changed only if no name uses the
- * pack any more: clear_all, close and open in one frame reload it. Opening an open pack asserts. */
+/* Reads a pack from a path: a URL on web, a file on native. The path is copied and is the pack's identity: returns its id,
+ * nt_hash32_str(path). Wait for NT_PACK_STATE_READY, then assign. A closed pack may be opened again, an open one asserts.
+ * How to take a changed file or retry a FAILED pack: docs/spec/assets/resource.md, Model. */
 nt_hash32_t nt_resource_open(const char *path);
 
-/* Opens a pack from complete .ntpack bytes under an id of the game's choice: READY at once, or FAILED for bytes that
- * are not a pack or are damaged.
- * Takes over blob, a malloc'd buffer such as nt_http_take_data returns, and frees it, a rejected one too.
- * After a context loss a closed memory pack has nothing to reread: open the same bytes again and close, names stay
- * assigned. */
+/* Opens a pack from complete .ntpack bytes under an id of the game's choice: READY or FAILED at once. Takes over blob, a
+ * malloc'd buffer such as nt_http_take_data returns, and frees it, a rejected one too. Other bytes under the same id need
+ * a step after close. After a context loss a closed memory pack needs the same bytes again. */
 void nt_resource_open_memory(nt_hash32_t pack_id, uint8_t *blob, uint32_t blob_size);
 
-/* Frees the pack's bytes once its assigned assets are created, so it may directly follow assign_all. Assets under names
- * stay, and after a context loss the engine rereads the file for them. Fill fonts first, and once: a font keeps its
- * glyphs. Closing a pack that is not open asserts. */
+/* Frees the pack's bytes once its assigned assets are created, so it may directly follow assign_all; assets under names
+ * stay. Fill fonts first, and once: a font keeps its glyphs. Closing a pack that is not open asserts. */
 void nt_resource_close(nt_hash32_t pack_id);
 
 /* NONE for a closed or unknown pack and for a zero id. READY says nothing about assets: ask nt_resource_is_ready for a name. */
 nt_pack_state_t nt_resource_pack_state(nt_hash32_t pack_id);
+/* Transport bytes of an open pack; 0 and 0 once it is closed, and always on native. Either pointer may be NULL. */
 void nt_resource_pack_progress(nt_hash32_t pack_id, uint32_t *received, uint32_t *total);
 
 /* Pure lookup of a named entry in an open pack. No I/O, activation or name.
@@ -172,6 +168,8 @@ void nt_resource_set_activate_time_budget(float max_ms);
 
 /* ---- Retry policy ---- */
 
+/* max_attempts counts the first try; 0, the default, never gives up: a missing file stays LOADING. The delay grows by half
+ * each time, from base_delay_ms to max_delay_ms (500 and 10000 by default). */
 void nt_resource_set_retry_policy(uint32_t max_attempts, uint32_t base_delay_ms, uint32_t max_delay_ms);
 /* Idle limit for HTTP pack requests issued from now on, retries included; 0 disables.
  * A stalled request fails and follows the retry policy. */
@@ -196,7 +194,7 @@ typedef struct {
     uint32_t id;          /* nt_hash32 of the path, or the id of a memory pack */
     uint16_t pack_index;  /* raw packs[] slot index — same index space as nt_resource_asset_info_t.pack_index */
     uint16_t asset_count; /* entries in the pack's list, 0 until its first read */
-    uint8_t state;        /* nt_pack_state_t value; for a closed pack the outcome of its last read */
+    uint8_t state;        /* nt_pack_state_t value, of a closed pack too: LOADING during a reread */
     bool closed;          /* the game closed it; names still use its assets */
 } nt_resource_pack_info_t;
 
@@ -220,7 +218,7 @@ uint32_t nt_resource_asset_count(void);
 bool nt_resource_asset_info(uint32_t i, nt_resource_asset_info_t *out);
 
 #if NT_INTROSPECT_ENABLED
-/* Dev-only: the resource_id (nt_hash64 of the asset name) that shows runtime `handle` for
+/* Dev-only: the resource_id of the first declared name that shows runtime `handle` for
    `asset_type` (nt_asset_type_t), or 0 if no name shows it (procedural / not resource-backed).
    O(slots) scan of the canonical slot table — no separate index, no desync; introspection only, not a
    hot path. Pair with nt_hash64_label() for the human name when NT_HASH_LABELS is built. */

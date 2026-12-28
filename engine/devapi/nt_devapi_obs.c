@@ -601,7 +601,7 @@ static const char *asset_state_token(uint8_t state) {
 }
 
 /* Parse the optional {pack_id} filter. Absent -> filter off. On a value, resolve it to the raw
-   packs[] slot index (nt_resource_asset_info_t.pack_index space) so the asset filter can match exactly; an
+   packs[] slot index (nt_resource_asset_info_t.pack_index space) so the asset filter can match exactly; a
    forgotten/unknown pack_id leaves filter on with no matching slot (empty result, not an error). */
 static bool resolve_pack_filter(const cJSON *params, bool *out_filter, uint16_t *out_slot, uint32_t *out_id, nt_devapi_error *err) {
     *out_filter = false;

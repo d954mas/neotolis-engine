@@ -107,8 +107,8 @@ closed and no name points at its assets, because it may have to read the file ag
 until the next step. The first read allocates the pack's list, one record
 per entry, and forgetting the pack frees it.
 
-Opening a closed pack again while names use it keeps its assets and assignments. Assets that failed
-are created from the new bytes under the names they are assigned to, so do not repeat what the first
+Opening a closed pack again while names use it keeps its assets and assignments. Assets not created
+yet wait for the new read and appear under the names they are assigned to, so do not repeat what the first
 load did: `assign_all` would overwrite later choices, and a font filled twice asserts.
 
 `nt_resource_open` loads over HTTP on web and from the file system on native; the registry copies the
@@ -189,8 +189,8 @@ its header size against the asset type's format; a mismatch means a stale pack
 that needs a rebuild. An activator asserts only the structure its views address
 (sizes, counts, indices, layout). It returns 0, and the asset becomes FAILED, only for
 device or build limits such as a texture above the GPU's maximum size or a lost context. A
-FAILED asset is tried again when it is assigned again, when its pack gets fresh bytes, or after
-`nt_resource_restore_gpu`.
+refused asset is tried again when it is assigned again or, for a GPU type, after `nt_resource_restore_gpu`.
+An asset that waits for a FAILED pack reports FAILED too, until the pack is opened again.
 
 FONT and ATLAS_PAGE entries are input bytes: they have no activator and never stand under a
 name. `nt_font_fill` checks a font's header; an atlas's activator reads its pages through
@@ -632,7 +632,8 @@ A region reference `nt_atlas_region_ref_t {name_hash, atlas}` (16 bytes) names a
 
 `nt_resource_set_placeholder_texture(res)` names a texture that stands in for every empty texture
 name: `nt_resource_get()` returns its handle while the asked name has none. The placeholder is an
-ordinary name, assigned from a pack or bound; while it is empty there is no substitution. A
+ordinary name, assigned from a pack or bound; while it is empty there is no substitution, so a game with
+an activation budget declares it first. A
 substituted name does not become ready. Other types have no placeholder and return 0.
 `NT_RESOURCE_INVALID` turns the placeholder off.
 

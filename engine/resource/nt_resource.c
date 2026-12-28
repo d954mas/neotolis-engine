@@ -39,7 +39,7 @@ typedef struct NtAssetMeta {
     struct NtAssetMeta *owner; /* canonical record; self for owners */
     struct NtPackMeta *pack;
     uint8_t asset_type; /* nt_asset_type_t */
-    uint8_t state;      /* nt_asset_state_t; meaningful for owners only */
+    uint8_t state;      /* nt_asset_state_t of the object alone, see asset_state(); meaningful for owners only */
     bool needed;        /* a name points here; valid only inside nt_resource_step */
 } NtAssetMeta;
 
@@ -237,6 +237,12 @@ static void asset_release(NtAssetMeta *meta) {
     meta->runtime_handle = 0;
 }
 
+/* What waits for bytes fails with its pack, and waits again once the pack is opened again. */
+static nt_asset_state_t asset_state(const NtAssetMeta *owner) {
+    const bool no_bytes = owner->state == NT_ASSET_STATE_REGISTERED && owner->pack->pack_state == NT_PACK_STATE_FAILED;
+    return no_bytes ? NT_ASSET_STATE_FAILED : (nt_asset_state_t)owner->state;
+}
+
 static void asset_create(NtAssetMeta *meta) {
     const NtPackMeta *pack = meta->pack;
     const uint8_t *data = pack->blob + meta->offset;
@@ -249,20 +255,10 @@ static void asset_create(NtAssetMeta *meta) {
 
 /* ---- Pack bytes and I/O ---- */
 
-/* Gives up on the pack's bytes. Live assets stay; the ones that waited fail until new bytes come. */
-static void pack_fail(NtPackMeta *pack) {
-    pack->pack_state = NT_PACK_STATE_FAILED;
-    for (uint32_t i = 0; i < pack->asset_count; i++) {
-        if (pack->assets[i].state == NT_ASSET_STATE_REGISTERED) {
-            pack->assets[i].state = NT_ASSET_STATE_FAILED;
-        }
-    }
-}
-
 static void pack_attempt_failed(NtPackMeta *pack) {
     if (s_resource.retry_max_attempts != 0 && pack->attempt_count >= s_resource.retry_max_attempts) {
         NT_LOG_ERROR("pack 0x%08X FAILED after %u attempts", pack->pack_id, pack->attempt_count);
-        pack_fail(pack);
+        pack->pack_state = NT_PACK_STATE_FAILED;
         return;
     }
     NT_LOG_INFO("pack 0x%08X attempt %u, retry in %ums", pack->pack_id, pack->attempt_count, pack->retry_delay_ms);
@@ -385,8 +381,6 @@ static void pack_accept(NtPackMeta *pack, uint8_t *blob, uint32_t blob_size) {
 #if NT_RESOURCE_TIMING_ENABLED
     const double start = nt_time_now();
 #endif
-    free(pack->blob);
-    pack->blob = NULL;
     if (pack_bytes_valid(pack, blob, blob_size)) {
         if (pack->assets == NULL) {
             pack_read_list(pack, blob, blob_size);
@@ -394,17 +388,11 @@ static void pack_accept(NtPackMeta *pack, uint8_t *blob, uint32_t blob_size) {
         pack->blob = blob;
         pack->blob_size = blob_size;
         pack->pack_state = NT_PACK_STATE_READY;
-        /* What failed for lack of bytes is still assigned: it is created now, without another assign. */
-        for (uint32_t i = 0; i < pack->asset_count; i++) {
-            if (pack->assets[i].state == NT_ASSET_STATE_FAILED) {
-                pack->assets[i].state = NT_ASSET_STATE_REGISTERED;
-            }
-        }
         s_resource.dirty = true;
         NT_LOG_INFO("pack 0x%08X ready (%u bytes)", pack->pack_id, blob_size);
     } else {
         free(blob);
-        pack_fail(pack);
+        pack->pack_state = NT_PACK_STATE_FAILED;
     }
 #if NT_RESOURCE_TIMING_ENABLED
     s_resource.parse_ms = (float)((nt_time_now() - start) * 1000.0);
@@ -454,6 +442,8 @@ static NtPackMeta *pack_record(nt_hash32_t pack_id) {
     NT_ASSERT(pack != NULL && "pack records exhausted -- raise NT_RESOURCE_MAX_PACKS");
     pack->pack_id = pack_id.value;
     pack->closed = false;
+    free(pack->blob); /* bytes are resident only while READY: this open brings its own */
+    pack->blob = NULL;
     return pack;
 }
 
@@ -526,15 +516,13 @@ static void names_update(void) {
         }
         if (pack->closed && !needed) {
             pack_forget(pack);
-        } else if (waiting && pack->blob == NULL && pack->path != NULL && pack->pack_state != NT_PACK_STATE_LOADING) {
+        } else if (waiting && pack->blob == NULL && pack->path != NULL && pack->pack_state == NT_PACK_STATE_READY) {
             pack_load(pack);
         } else if (pack->closed && !waiting) {
             free(pack->blob);
             pack->blob = NULL;
         } else if (!needed && pack->pack_state == NT_PACK_STATE_LOADING) { /* opened again after its last name left: the file may have changed */
-            free(pack->blob);
             free(pack->assets);
-            pack->blob = NULL;
             pack->assets = NULL;
             pack->asset_count = 0;
         }
@@ -650,7 +638,7 @@ static void asset_info_fill(const NtAssetMeta *meta, nt_resource_asset_info_t *o
         .resource_id = meta->resource_id,
         .pack_index = (uint16_t)(meta->pack - s_resource.packs),
         .type = meta->asset_type,
-        .state = meta->owner->state,
+        .state = (uint8_t)asset_state(meta->owner),
     };
 }
 
@@ -674,7 +662,7 @@ static NtAssetMeta *pack_entry(const NtPackMeta *pack, nt_hash64_t entry_id) {
 
 const uint8_t *nt_resource_entry_bytes(nt_hash32_t pack_id, nt_hash64_t entry_id, uint32_t *out_size) {
     const NtPackMeta *pack = pack_find_open(pack_id);
-    const NtAssetMeta *meta = pack != NULL && pack->blob != NULL ? pack_entry(pack, entry_id) : NULL;
+    const NtAssetMeta *meta = pack != NULL && pack->pack_state == NT_PACK_STATE_READY ? pack_entry(pack, entry_id) : NULL;
     if (out_size != NULL) {
         *out_size = meta != NULL ? meta->size : 0;
     }
@@ -800,7 +788,7 @@ nt_asset_state_t nt_resource_get_state(nt_resource_t handle) {
     NT_ASSERT(handle.id <= s_resource.slot_count && "not a declared resource handle");
     const NtResourceSlot *slot = &s_resource.slots[handle.id];
     const NtAssetMeta *assigned = slot->pending != NULL ? slot->pending : slot->current;
-    if (assigned != NULL && assigned->state == NT_ASSET_STATE_FAILED) {
+    if (assigned != NULL && asset_state(assigned) == NT_ASSET_STATE_FAILED) {
         return NT_ASSET_STATE_FAILED;
     }
     return slot->pending == NULL && slot->runtime_handle != 0 ? NT_ASSET_STATE_READY : NT_ASSET_STATE_REGISTERED;
@@ -878,7 +866,7 @@ uint64_t nt_resource_source_of(uint8_t asset_type, uint32_t runtime_handle) {
     if (runtime_handle == 0) {
         return 0;
     }
-    /* Scan the canonical slot table (no separate index to desync). A name shows one runtime handle; handles are unique per gfx object, so the first match is the source. */
+    /* Several names may show one object: the first declared one answers. */
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
         const NtResourceSlot *slot = &s_resource.slots[si];
         if (slot->asset_type == asset_type && slot->runtime_handle == runtime_handle) {
@@ -927,11 +915,14 @@ void nt_resource_set_http_idle_timeout(uint32_t idle_timeout_ms) {
 void nt_resource_restore_gpu(void) {
     /* Every object, also one no name shows: until the step releases it, a name may take it back. FAILED ones too: the loss may be why they failed. */
     for (uint16_t pi = 0; pi < NT_RESOURCE_MAX_PACKS; pi++) {
-        const NtPackMeta *pack = &s_resource.packs[pi];
+        NtPackMeta *pack = &s_resource.packs[pi];
         for (uint32_t i = 0; i < pack->asset_count; i++) {
             if (s_asset_headers[pack->assets[i].asset_type].gpu) {
                 asset_release(&pack->assets[i]);
             }
+        }
+        if (pack->pack_state == NT_PACK_STATE_FAILED && pack->assets != NULL && pack->path != NULL) {
+            pack_load(pack); /* a failed reread gets a new series of attempts */
         }
     }
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {

@@ -92,7 +92,7 @@ as "until X or Y, whichever happens first."
 
 Use `peek` instead of `get` when the returned pointer is mutation-sensitive
 slot/module auxiliary state that must not be stored, such as a pointer
-invalidated by resource resolve/cleanup. Established `get_*` pointer APIs may
+invalidated by the resource step. Established `get_*` pointer APIs may
 keep their names when renaming would only normalize style, but their lifetime
 and invalidation events must be explicit.
 

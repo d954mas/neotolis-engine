@@ -2147,7 +2147,7 @@ static void frame(void) {
         const uint8_t *bytes = nt_resource_entry_bytes(s_packs[PACK_CORE], nt_hash64_str("asteroids/font"), &size);
         nt_font_fill(s_font, bytes, size);
     }
-    for (uint32_t i = 0; i < 3; i++) {
+    for (uint32_t i = 0; i < PACK_COUNT; i++) {
         if (nt_resource_pack_state(s_packs[i]) == NT_PACK_STATE_READY) {
             nt_resource_assign_all(s_packs[i]);
             nt_resource_close(s_packs[i]);

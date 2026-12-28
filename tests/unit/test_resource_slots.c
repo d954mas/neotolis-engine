@@ -18,9 +18,7 @@ static void test_names_cross_16_bit_boundary_until_exhausted(void) {
     const nt_resource_t low = declare(1);
     const nt_resource_t high = declare(NT_RESOURCE_MAX_SLOTS);
     TEST_ASSERT_EQUAL_UINT32(65535, declare(65535).id);
-#if NT_RESOURCE_MAX_SLOTS > 65535
     TEST_ASSERT_EQUAL_UINT32(65536, declare(65536).id);
-#endif
     TEST_ASSERT_EQUAL_UINT32(NT_RESOURCE_MAX_SLOTS, high.id);
     nt_resource_bind(low, 101);
     nt_resource_bind(high, 202);
