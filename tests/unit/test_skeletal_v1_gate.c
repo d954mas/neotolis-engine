@@ -672,6 +672,7 @@ static void test_r6_extra_clip_pack_and_replacement_bank_swap(void) {
                                  });
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(bank.texture));
 
+    (void)nt_hash32_str("gate_extra"); /* a labels build keeps a copy of a string at its first hash: not a leak of the cycles */
     alloc_track_begin();
     const int32_t live_before = s_live_allocs;
     const uint32_t tex_delta_before = nt_gfx_fake_texture_create_count() - nt_gfx_fake_texture_destroy_count();
