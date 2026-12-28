@@ -79,7 +79,7 @@ static nt_program_ref_t s_text_program;
 
 static nt_hash32_t s_base_pack_id;
 static nt_hash32_t s_cjk_pack_id;
-static int s_font_stage; /* 0: empty, 1: base filled, 2: CJK filled */
+static bool s_cjk_filled;
 
 /* ---- Resize tracking (skip trackball during window resize drag) ---- */
 static uint32_t s_prev_fb_w;
@@ -240,7 +240,6 @@ static void frame(void) {
         uint32_t size = 0;
         const uint8_t *bytes = nt_resource_entry_bytes(s_base_pack_id, ASSET_FONT_TEXT_FONT_BASE, &size);
         nt_font_fill(s_font, bytes, size);
-        s_font_stage = 1;
         nt_resource_assign_all(s_base_pack_id);
         nt_resource_close(s_base_pack_id);
 #ifdef NT_PLATFORM_WEB
@@ -257,7 +256,7 @@ static void frame(void) {
         const uint8_t *bytes = nt_resource_entry_bytes(s_cjk_pack_id, ASSET_FONT_TEXT_FONT_CJK, &size);
         nt_font_fill(s_font, bytes, size);
         nt_resource_close(s_cjk_pack_id);
-        s_font_stage = 2;
+        s_cjk_filled = true;
     }
     nt_resource_step();
     if (nt_program_ref_update(&s_text_program)) {
@@ -359,7 +358,7 @@ static void frame(void) {
 
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_example_frames_end(can_render && s_font_stage == 2);
+    nt_example_frames_end(can_render && s_cjk_filled);
 
     nt_window_swap_buffers();
 
@@ -377,7 +376,7 @@ static void frame(void) {
     // #endregion
 
     // #region Profiling — reset on CJK load
-    if (!s_prof_cjk_reset && s_font_stage == 2) {
+    if (!s_prof_cjk_reset && s_cjk_filled) {
         s_prof_cjk_reset = true;
         s_prof_reported = false;
         s_prof_draw_sum = 0.0;

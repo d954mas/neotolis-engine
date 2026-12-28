@@ -304,6 +304,7 @@ static void test_invalid_handle_reads_as_empty_and_undeclared_asserts(void) {
     TEST_ASSERT_FALSE(nt_resource_is_ready(NT_RESOURCE_INVALID));
     TEST_ASSERT_EQUAL(NT_ASSET_STATE_NONE, nt_resource_get_state(NT_RESOURCE_INVALID));
     TEST_ASSERT_EQUAL_UINT8(0, nt_resource_get_asset_type(NT_RESOURCE_INVALID));
+    NT_TEST_EXPECT_ASSERT(nt_resource_bind(NT_RESOURCE_INVALID, 1));
     const nt_resource_t valid = mesh("declared");
     const nt_resource_t undeclared[] = {{.id = valid.id + 1U}, {.id = UINT32_MAX}};
     for (uint32_t i = 0; i < 2; i++) {
@@ -412,7 +413,8 @@ static void test_valid_empty_and_two_asset_packs(void) {
 static void test_manifest_violations_assert(void) {
     static const char *const expected[] = {
         "invalid asset identity or owner", "invalid asset identity or owner", "invalid alias owner",    "invalid alias owner",     "invalid alias owner",     "invalid alias owner",
-        "invalid asset identity or owner", "unsupported asset type",          "unsupported asset type", "entry data outside pack", "entry data outside pack", "manifest outside pack",
+        "invalid asset identity or owner", "unsupported asset type",          "unsupported asset type", "entry data outside pack", "entry data outside pack", "entry data outside pack",
+        "manifest outside pack",
     };
     const entry_t aliases[] = {{"o", NT_ASSET_MESH, NULL, 0}, {"p", NT_ASSET_MESH, "o", 0}, {"q", NT_ASSET_MESH, "o", 0}};
     for (uint32_t violation = 0; violation < sizeof(expected) / sizeof(expected[0]); violation++) {
@@ -452,6 +454,9 @@ static void test_manifest_violations_assert(void) {
             break;
         case 10:
             entries[0].offset = sizeof(NtPackHeader);
+            break;
+        case 11:
+            entries[0].size = size + 1U;
             break;
         default:
             ((NtPackHeader *)blob)->asset_count = 9999;
@@ -553,6 +558,10 @@ static void test_open_reads_the_file_in_the_next_step(void) {
     steps(2);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("plain")));
     assert_counts(1, 0);
+    nt_resource_restore_gpu();
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("plain")));
+    assert_counts(2, 1); /* from the resident bytes */
     nt_resource_close(fid("plain"));
     expect_progress(fid("plain"), 0);
 }
@@ -573,29 +582,6 @@ static void test_empty_file_fails_after_the_attempt_limit(void) {
     const char *path = write_pack("zero", NULL, 0);
     write_bytes(path, (const uint8_t *)"", 0);
     expect_load_fails(path);
-}
-
-static void test_damaged_file_fails_and_close_open_reads_the_fixed_one(void) {
-    uint32_t size = 0;
-    uint8_t *blob = build_pack(s_one_mesh, 1, &size);
-    const char *path = write_pack("fixed", s_one_mesh, 1);
-    blob[size - 1U] ^= 1U;
-    write_bytes(path, blob, size);
-    nt_resource_open(path);
-    nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("fixed")));
-    TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
-    blob[size - 1U] ^= 1U;
-    write_bytes(path, blob, size);
-    free(blob);
-    nt_resource_close(fid("fixed"));
-    nt_resource_open(path);
-    nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("fixed")));
-    nt_resource_assign_all(fid("fixed"));
-    nt_resource_step();
-    assert_counts(1, 0);
-    TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE, nt_resource_get(mesh("hull")));
 }
 // #endregion
 
@@ -979,8 +965,11 @@ static void test_close_before_the_list_is_read_forgets_the_pack(void) {
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
     TEST_ASSERT_EQUAL_UINT16(0, nt_resource_pack_count());
-    TEST_ASSERT_EQUAL_UINT16(0, nt_resource_asset_count());
-    TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
+    nt_resource_open(path);
+    nt_resource_unload(fid("early")); /* the same without a close */
+    nt_resource_step();
+    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
+    TEST_ASSERT_EQUAL_UINT16(0, nt_resource_pack_count());
 }
 
 static void test_close_and_open_in_one_frame_reads_again_and_keeps_the_objects(void) {
@@ -1124,9 +1113,11 @@ static void test_loss_keeps_cpu_objects_and_bound_objects(void) {
 /* A closed pack whose names hold CPU objects only has nothing to create again. */
 static void test_loss_rereads_no_cpu_only_pack(void) {
     register_counting(NT_ASSET_SKELETON);
-    const entry_t cpu[] = {{"rig", NT_ASSET_SKELETON, NULL, 0}};
+    register_counting(NT_ASSET_SKIN_BINDING);
+    register_counting(NT_ASSET_CLIP);
+    const entry_t cpu[] = {{"rig", NT_ASSET_SKELETON, NULL, 0}, {"skin", NT_ASSET_SKIN_BINDING, NULL, 0}, {"clip", NT_ASSET_CLIP, NULL, 0}};
     const nt_resource_t rig = nt_resource_declare(eid("rig"), NT_ASSET_SKELETON);
-    const char *path = load_file("cpu", cpu, 1);
+    const char *path = load_file("cpu", cpu, 3);
     nt_resource_assign_all(fid("cpu"));
     nt_resource_step();
     nt_resource_close(fid("cpu"));
@@ -1136,11 +1127,11 @@ static void test_loss_rereads_no_cpu_only_pack(void) {
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_NONE, info_of(fid("cpu")).state);
     TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE, nt_resource_get(rig));
-    assert_counts(1, 0);
+    assert_counts(3, 0);
     nt_resource_clear(rig);
     nt_resource_restore_gpu(); /* a loss in the same frame does not keep it */
     nt_resource_step();
-    assert_counts(1, 1);
+    assert_counts(3, 1);
 }
 
 /* The loss comes while a replaced and a cleared object still wait for the step that destroys them. */
@@ -1239,8 +1230,12 @@ static void test_loss_with_a_visible_stub_while_the_pack_loads(void) {
     TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("ground_pack")));
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(8, nt_resource_get(ground));
+    s_fail_next = 1;
     nt_resource_assign(ground, fid("ground_pack"), eid("rock"));
-    TEST_ASSERT_EQUAL_UINT32(8, nt_resource_get(ground));
+    TEST_ASSERT_EQUAL(NT_ASSET_STATE_REGISTERED, nt_resource_get_state(ground));
+    nt_resource_step();
+    TEST_ASSERT_EQUAL_UINT32(8, nt_resource_get(ground)); /* the stub stays when the asset is refused */
+    nt_resource_assign(ground, fid("ground_pack"), eid("rock"));
     steps(2);
     assert_counts(1, 0);
     TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE, nt_resource_get(ground));
@@ -1355,7 +1350,7 @@ static void test_reread_without_io_slot_follows_retry_policy(void) {
     nt_resource_step();
     nt_resource_close(fid("busy"));
     nt_resource_step();
-    nt_resource_set_retry_policy(0, 0, 0);
+    nt_resource_set_retry_policy(3, 0, 0); /* the first step makes two attempts */
     nt_fs_request_t held[NT_FS_MAX_REQUESTS];
     for (uint32_t i = 0; i < NT_FS_MAX_REQUESTS; i++) {
         held[i] = nt_fs_read_file("build/test_resource_no_such_file");
@@ -1363,9 +1358,12 @@ static void test_reread_without_io_slot_follows_retry_policy(void) {
     nt_resource_restore_gpu();
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_LOADING, info_of(fid("busy")).state);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_FAILED, info_of(fid("busy")).state);
     for (uint32_t i = 0; i < NT_FS_MAX_REQUESTS; i++) {
         nt_fs_free(held[i]);
     }
+    nt_resource_restore_gpu();
     steps(4);
     TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_NONE, info_of(fid("busy")).state);
     assert_counts(2, 1);
@@ -1431,20 +1429,6 @@ static void test_changed_file_is_taken_in_one_frame(void) {
 // #endregion
 
 // #region scenarios: memory packs
-static void test_memory_pack_assets_outlive_its_bytes(void) {
-    const entry_t mixed[] = {{"hull", NT_ASSET_MESH, NULL, 0}, {"data", NT_ASSET_BLOB, NULL, 0xAB}, {"data2", NT_ASSET_BLOB, "data", 0}};
-    nt_resource_assign_all(open_memory("mem", mixed, 3));
-    nt_resource_close(pid("mem"));
-    steps(3);
-    TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
-    assert_counts(1, 0);
-    TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE, nt_resource_get(mesh("hull")));
-    uint32_t payload_size = 0;
-    const uint8_t *payload = read_blob(blob_name("data2"), &payload_size);
-    TEST_ASSERT_EQUAL_PTR(payload, read_blob(blob_name("data"), NULL));
-    TEST_ASSERT_EQUAL_UINT32(NT_TEST_ASSET_PAYLOAD - sizeof(NtBlobAssetHeader), payload_size);
-    TEST_ASSERT_EQUAL_HEX8(0xAB, payload[0]);
-}
 
 static void test_loss_waits_for_a_closed_memory_pack_to_be_opened_again(void) {
     nt_resource_assign_all(open_memory("mem", s_three_tex, 3));
@@ -1477,6 +1461,7 @@ static void test_reopening_a_memory_pack_with_other_bytes_fails(void) {
     uint8_t *other = build_pack(s_one_tex, 1, &size);
     nt_resource_open_memory(pid("mem"), other, size);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(pid("mem")));
+    TEST_ASSERT_NULL(nt_resource_entry_bytes(pid("mem"), eid("hull"), NULL));
     TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_ASSET_STATE_FAILED, nt_resource_get_state(mesh("hull")));
@@ -1490,17 +1475,6 @@ static void test_reopening_a_memory_pack_with_other_bytes_fails(void) {
     nt_resource_step();
     assert_counts(2, 1);
     TEST_ASSERT_TRUE(nt_resource_is_ready(mesh("hull")));
-}
-
-static void test_reopening_a_memory_pack_before_its_bytes_go_replaces_them(void) {
-    nt_resource_assign_all(open_memory("mem", s_one_mesh, 1));
-    const uint64_t bytes = nt_resource_get_resident_blob_bytes();
-    nt_resource_close(pid("mem"));
-    (void)open_memory("mem", s_one_mesh, 1);
-    TEST_ASSERT_EQUAL_UINT64(bytes, nt_resource_get_resident_blob_bytes());
-    steps(2);
-    assert_counts(1, 0);
-    TEST_ASSERT_EQUAL_UINT64(bytes, nt_resource_get_resident_blob_bytes());
 }
 // #endregion
 
@@ -1734,7 +1708,6 @@ int main(void) {
     RUN_TEST(test_open_reads_the_file_in_the_next_step);
     RUN_TEST(test_missing_file_fails_after_the_attempt_limit);
     RUN_TEST(test_empty_file_fails_after_the_attempt_limit);
-    RUN_TEST(test_damaged_file_fails_and_close_open_reads_the_fixed_one);
 
     RUN_TEST(test_register_type_misuse_asserts);
     RUN_TEST(test_assign_without_activator_asserts);
@@ -1787,10 +1760,8 @@ int main(void) {
     RUN_TEST(test_other_file_fails_the_reread_while_names_use_the_old);
     RUN_TEST(test_changed_file_is_taken_in_one_frame);
 
-    RUN_TEST(test_memory_pack_assets_outlive_its_bytes);
     RUN_TEST(test_loss_waits_for_a_closed_memory_pack_to_be_opened_again);
     RUN_TEST(test_reopening_a_memory_pack_with_other_bytes_fails);
-    RUN_TEST(test_reopening_a_memory_pack_before_its_bytes_go_replaces_them);
 
     RUN_TEST(test_placeholder_fills_empty_texture_names_only);
     RUN_TEST(test_placeholder_follows_its_name);

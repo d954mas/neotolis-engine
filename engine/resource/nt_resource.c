@@ -517,8 +517,8 @@ static void names_update(void) {
         }
         if (pack->closed && !needed) {
             pack_forget(pack);
-        } else if (waiting && pack->path != NULL && (pack->pack_state == NT_PACK_STATE_NONE || (s_resource.gpu_lost && pack->pack_state == NT_PACK_STATE_FAILED))) {
-            pack_load(pack); /* after a loss a FAILED pack gets a new series of attempts */
+        } else if (s_resource.gpu_lost && waiting && pack->path != NULL && (pack->pack_state == NT_PACK_STATE_NONE || pack->pack_state == NT_PACK_STATE_FAILED)) {
+            pack_load(pack); /* only a loss leaves names waiting for bytes that are gone; a FAILED pack gets new attempts */
         } else if (pack->closed && !waiting) {
             pack_drop_bytes(pack);
         } else if (!needed && pack->pack_state == NT_PACK_STATE_LOADING) { /* opened again after its last name left: the file may have changed */

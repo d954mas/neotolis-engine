@@ -251,13 +251,13 @@ static void frame(void) {
     link_programs();
 
     /* Dump pack contents when they become READY */
-    if (!s_pixel_dumped && s_load_state >= STATE_PIXEL && nt_resource_pack_state(s_pixel_pack_id) == NT_PACK_STATE_READY) {
+    if (!s_pixel_dumped && nt_resource_pack_state(s_pixel_pack_id) == NT_PACK_STATE_READY) {
         nt_log_info("======== PIXEL PACK READY ========");
         nt_resource_dump_pack(s_pixel_pack_id);
         print_status();
         s_pixel_dumped = true;
     }
-    if (!s_hires_dumped && s_load_state >= STATE_BOTH && nt_resource_pack_state(s_hires_pack_id) == NT_PACK_STATE_READY) {
+    if (!s_hires_dumped && nt_resource_pack_state(s_hires_pack_id) == NT_PACK_STATE_READY) {
         nt_log_info("======== HIRES PACK READY ========");
         nt_resource_dump_pack(s_hires_pack_id);
         print_status();

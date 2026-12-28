@@ -31,13 +31,13 @@ typedef enum {
     NT_PACK_STATE_NONE = 0, /* not open */
     NT_PACK_STATE_LOADING,  /* a request is in flight or waits for its next attempt */
     NT_PACK_STATE_READY,    /* the list is known and the bytes are resident: assign from it */
-    NT_PACK_STATE_FAILED,   /* attempts ran out (they never do by default), or the bytes are not this pack; close and open to try again */
+    NT_PACK_STATE_FAILED,   /* attempts ran out (they never do by default), or the bytes are not the expected pack */
 } nt_pack_state_t;
 
 typedef enum {
     NT_ASSET_STATE_NONE = 0,   /* a name with nothing assigned or bound */
-    NT_ASSET_STATE_REGISTERED, /* not created yet */
-    NT_ASSET_STATE_FAILED,     /* the activator refused it: assign again; or its pack failed: open the pack again */
+    NT_ASSET_STATE_REGISTERED, /* not created yet, or for a name not shown yet */
+    NT_ASSET_STATE_FAILED,     /* the activator refused it: assign again; or it waits for a FAILED pack */
     NT_ASSET_STATE_READY,      /* the object is usable */
 } nt_asset_state_t;
 
@@ -114,9 +114,8 @@ void nt_resource_pack_progress(nt_hash32_t pack_id, uint32_t *received, uint32_t
  * Borrowed bytes remain valid until close or shutdown. FONT entries are inputs to nt_font_fill, not resources. */
 const uint8_t *nt_resource_entry_bytes(nt_hash32_t pack_id, nt_hash64_t entry_id, uint32_t *out_size);
 
-/* Inside an activator only (asserted): bytes of entry_id in the pack of the entry being activated, so an
- * atlas reads its ATLAS_PAGE entries. Valid for the activator call. Asserts that the entry exists and is
- * an input type, and checks its common header. */
+/* Inside an activator only (asserted): bytes of an ATLAS_PAGE entry in the pack of the entry being activated.
+ * Valid for the activator call. Asserts that the page exists and checks its common header. */
 const uint8_t *nt_resource_sibling_bytes(nt_hash64_t entry_id, uint32_t *out_size);
 
 /* ---- Names ---- */
@@ -155,8 +154,9 @@ nt_asset_state_t nt_resource_get_state(nt_resource_t handle);
 /* The declared type (NT_ASSET_*); 0 for NT_RESOURCE_INVALID. */
 uint8_t nt_resource_get_asset_type(nt_resource_t handle);
 
-/* Advances in every step that updates names or assets. Equal epochs mean the handles read since then still name live
- * objects. The next step reports assign, bind, clear, unload and restore_gpu; a new placeholder is not reported. */
+/* Advances in every step that has work: names, assets or pack bytes changed. Equal epochs mean the handles read since
+ * then still name live objects. The next step reports assign, bind, clear, unload and restore_gpu; a new placeholder is
+ * not reported. */
 uint32_t nt_resource_publication_epoch(void);
 
 /* ---- Activation time budget ---- */
@@ -168,7 +168,7 @@ void nt_resource_set_activate_time_budget(float max_ms);
 /* ---- Retry policy ---- */
 
 /* max_attempts counts the first try; 0, the default, never gives up: a missing file stays LOADING. The delay grows by half
- * each time, from base_delay_ms to max_delay_ms (500 and 10000 by default). */
+ * each time, from base_delay_ms to max_delay_ms (500 and 10000 by default). A load under way follows the new limits too. */
 void nt_resource_set_retry_policy(uint32_t max_attempts, uint32_t base_delay_ms, uint32_t max_delay_ms);
 /* Idle limit for HTTP pack requests issued from now on, retries included; 0 disables.
  * A stalled request fails and follows the retry policy. */
@@ -192,7 +192,7 @@ void nt_resource_dump_pack(nt_hash32_t pack_id);
 typedef struct {
     uint32_t id;          /* nt_hash32 of the path, or the id of a memory pack */
     uint16_t pack_index;  /* raw packs[] slot index — same index space as nt_resource_asset_info_t.pack_index */
-    uint16_t asset_count; /* entries in the pack's list, 0 until its first read */
+    uint16_t asset_count; /* entries in the pack's list, 0 while it is not read */
     uint8_t state;        /* nt_pack_state_t value; a step turns a closed pack to NONE once no name waits for its bytes */
     bool closed;          /* the game closed it; names still use its assets */
 } nt_resource_pack_info_t;

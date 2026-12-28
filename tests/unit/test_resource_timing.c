@@ -320,14 +320,26 @@ static void test_retry_waits_until_deadline(void) {
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(file));
 }
 
-/* 500 ms, growing to 10 s, without an attempt limit. */
+static void test_default_first_retry_waits_500_ms(void) {
+    s_tick = 0.0;
+    s_seconds = 1.0;
+    const nt_hash32_t file = nt_resource_open(s_path_a);
+    nt_resource_step(); /* takes the failure */
+    write_pack(s_path_a, &s_pack, sizeof s_pack);
+    s_seconds += 0.4;
+    step_issues_no_read();
+    s_seconds += 0.1;
+    nt_resource_step(); /* issues the read */
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(file));
+}
+
+/* The delay grows to 10 s; the attempts never run out. */
 static void test_default_retry_never_gives_up(void) {
     s_tick = 0.0;
     s_seconds = 1.0;
     const nt_hash32_t file = nt_resource_open(s_path_a);
     nt_resource_step(); /* takes the failure */
-    s_seconds += 0.4;
-    step_issues_no_read();
     for (uint32_t i = 0; i < 100; i++) {
         s_seconds += 10.0;
         nt_resource_step(); /* issues the read */
@@ -352,6 +364,7 @@ int main(void) {
     RUN_TEST(test_multiple_parses_do_not_sum);
     RUN_TEST(test_resident_bytes_across_close_reread_and_forget);
     RUN_TEST(test_retry_waits_until_deadline);
+    RUN_TEST(test_default_first_retry_waits_500_ms);
     RUN_TEST(test_default_retry_never_gives_up);
     return UNITY_END();
 }

@@ -353,15 +353,6 @@ static void load_scene_from_manifest(void) {
     nt_log_info("Sponza scene loaded: %u entities, %u materials", node_count, node_count);
 }
 
-static bool scene_meshes_ready(void) {
-    for (uint32_t i = 0; i < s_entity_count; i++) {
-        if (!nt_resource_is_ready(s_mesh_handles[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /* ---- Frame callback ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -403,9 +394,6 @@ static void frame(void) {
 
     if (s_packs_assigned < PACK_COUNT && nt_resource_pack_state(s_packs[s_packs_assigned]) == NT_PACK_STATE_READY) {
         nt_resource_assign_all(s_packs[s_packs_assigned]);
-        if (s_packs_assigned == PACK_CORE) { /* the others stay open for the quality toggle */
-            nt_resource_close(s_packs[PACK_CORE]);
-        }
         nt_log_info("%s ready", s_pack_paths[s_packs_assigned]);
         s_packs_assigned++;
         if (s_packs_assigned < PACK_COUNT) {
@@ -424,7 +412,7 @@ static void frame(void) {
         load_scene_from_manifest();
     }
 
-    if (!s_loading_done && s_scene_loaded && scene_meshes_ready()) {
+    if (!s_loading_done && s_scene_loaded && s_packs_assigned > PACK_GEO) {
         s_loading_done = true;
         /* Loading screen gone: a time budget avoids frame spikes while textures stream in. A measured run
          * starts once the last pack is assigned, so there everything must be created in that frame. */

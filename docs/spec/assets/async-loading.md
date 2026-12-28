@@ -39,8 +39,8 @@ is cancelled.
 A reread must return the file first read: its checksum is compared, and the checksum covers the list,
 so known offsets still fit. Other bytes, for example after a new deployment, or
 attempts that ran out make the pack FAILED. The created assets stay; the names that wait for the others
-report `NT_ASSET_STATE_FAILED`, which a game watches after a loss, until the game opens the pack again or
-the next `nt_resource_restore_gpu` rereads it.
+report `NT_ASSET_STATE_FAILED`, which a game watches after a loss. The next `nt_resource_restore_gpu` rereads
+the pack; how the game retries by itself is in [Resource System, Model](resource.md#model).
 
 A changed file is accepted once no name uses the pack: `nt_resource_unload`, then `nt_resource_open`.
 `nt_resource_open_memory` checks its bytes inside the call, so other bytes under the same id need a step
@@ -166,7 +166,7 @@ A failed attempt (a transport error, a non-2xx status, an empty body, no free I/
 delay that grows by half each time, from 500 ms to 10 s by default. By default attempts never run out: a
 player's connection may come back, and a wrong path stays LOADING. `nt_resource_set_retry_policy` changes the
 delays and limits the attempts, the first one included; `1` disables retries. After the last attempt the pack is
-FAILED with an error log and the game decides: show an error, or open the pack again (`close` it first if it is still open). Each load and
+FAILED with an error log and the game decides: show an error, or [try again](resource.md#model). Each load and
 each reread starts a new series of attempts. Rejected bytes (not a pack, a wrong checksum, another file on a
 reread) fail the pack without a retry.
 
