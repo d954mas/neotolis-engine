@@ -44,8 +44,8 @@ typedef struct {
 nt_result_t nt_http_init(void);
 void nt_http_shutdown(void);
 /* After nt_http_init (asserted). Advances in-flight transfers: pumps curl on native, delivers
- * fetch progress and completion on web. The game calls it once per frame, before nt_resource_step
- * and its own requests: nothing else does, and without it a request never completes. */
+ * fetch progress and completion on web. The game calls it once per frame, before nt_resource_step:
+ * nothing else does, and without it a request stays in flight. */
 void nt_http_update(void);
 /* After nt_http_init (asserted). Returns NT_HTTP_REQUEST_INVALID when url is NULL or
  * all NT_HTTP_MAX_REQUESTS slots are busy (logged) — free finished requests to reuse slots. */

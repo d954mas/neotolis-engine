@@ -125,8 +125,8 @@ else keeps it, but loses an assignment that still waits for this pack. Group ass
 needed, not by who shares them: assets are released one by one.
 
 For tools, `nt_resource_next_pack` walks the remembered packs with the bytes each holds in memory, and
-`nt_resource_next_name` the declared names with the asset each shows and the one it waits for. DevAPI prints
-both in `resource.list`: [Logging, Errors, Debugging](../debug/logging-errors-debugging.md), Observability.
+`nt_resource_name_info` tells for each of the `nt_resource_name_count` declared names the asset it shows and
+the one it waits for. DevAPI prints both in `resource.list`: [Logging, Errors, Debugging](../debug/logging-errors-debugging.md), Observability.
 
 ## Resource step
 

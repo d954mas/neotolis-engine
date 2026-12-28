@@ -71,18 +71,23 @@ static bool parse_tail_n(const cJSON *jn, uint16_t *out, nt_devapi_error *err) {
     return nt_devapi_parse_u16_param_exact(jn, NT_LOG_RING_DEPTH, err, "log.tail: n must be an integer in [0, NT_LOG_RING_DEPTH]", out);
 }
 
+static cJSON *add_array_object(cJSON *array) {
+    cJSON *o = cJSON_CreateObject();
+    NT_ASSERT(o != NULL);
+    cJSON_bool added = cJSON_AddItemToArray(array, o);
+    NT_ASSERT(added);
+    (void)added;
+    return o;
+}
+
 static void add_log_entries(cJSON *result, const nt_log_ring_entry_t *tail, uint16_t got) {
     cJSON *arr = cJSON_AddArrayToObject(result, "entries");
     NT_ASSERT(arr != NULL);
     for (uint16_t i = 0; i < got; i++) {
-        cJSON *e = cJSON_CreateObject();
-        NT_ASSERT(e != NULL);
+        cJSON *e = add_array_object(arr);
         devapi_add_string(e, "level", log_level_token(tail[i].level));
         devapi_add_string(e, "domain", tail[i].domain);
         devapi_add_string(e, "msg", tail[i].msg);
-        cJSON_bool added = cJSON_AddItemToArray(arr, e);
-        NT_ASSERT(added);
-        (void)added;
     }
 }
 
@@ -385,10 +390,9 @@ static void add_hash(cJSON *o, const char *key, nt_hash64_t id) {
 static void j_asset(nt_introspect_sink *s, uint8_t asset_type, uint32_t handle) {
     cJSON *o = json_top((obs_json_sink *)s);
     devapi_add_number(o, "handle", (double)handle);
-    nt_resource_name_info_t info;
-    uint32_t cursor = 0;
-    while (handle != 0 && nt_resource_next_name(&cursor, &info)) {
-        if (info.type == asset_type && info.runtime_handle == handle) {
+    for (nt_resource_t res = {1}; handle != 0 && res.id <= nt_resource_name_count(); res.id++) {
+        const nt_resource_name_info_t info = nt_resource_name_info(res);
+        if (nt_resource_get_asset_type(res) == asset_type && info.runtime_handle == handle) {
             add_hash(o, "resource", info.name);
             return;
         }
@@ -418,15 +422,9 @@ static void obs_json_sink_init(obs_json_sink *j, cJSON *root) {
    array via the generic introspection walk — no component-specific code here. Pass 2 only reaches
    proven-live slots, so the live shape carries no `alive` field: every entry is live by construction. */
 static void add_entity_entry(cJSON *arr, nt_entity_t e) {
-    cJSON *o = cJSON_CreateObject();
-    NT_ASSERT(o != NULL);
     obs_json_sink sink;
-    obs_json_sink_init(&sink, o);
+    obs_json_sink_init(&sink, add_array_object(arr));
     nt_entity_introspect(e, &sink.base);
-
-    cJSON_bool added = cJSON_AddItemToArray(arr, o);
-    NT_ASSERT(added);
-    (void)added;
 }
 
 /* Per-clause term cap: bounds the stack id arrays + a DoS ceiling on filter size. Override with -D. */
@@ -592,19 +590,11 @@ static const char *const k_asset_states[] = {
     [NT_ASSET_STATE_READY] = "ready",
 };
 /* FONT and ATLAS_PAGE entries are never put under a name. */
+_Static_assert(NT_ASSET_LAST == NT_ASSET_ATLAS_PAGE, "a new asset type needs its token here");
 static const char *const k_asset_types[NT_ASSET_LAST + 1] = {
     [NT_ASSET_MESH] = "mesh",   [NT_ASSET_TEXTURE] = "texture",   [NT_ASSET_SHADER_CODE] = "shader_code",   [NT_ASSET_BLOB] = "blob",
     [NT_ASSET_ATLAS] = "atlas", [NT_ASSET_SKELETON] = "skeleton", [NT_ASSET_SKIN_BINDING] = "skin_binding", [NT_ASSET_CLIP] = "clip",
 };
-
-static cJSON *add_array_object(cJSON *array) {
-    cJSON *o = cJSON_CreateObject();
-    NT_ASSERT(o != NULL);
-    cJSON_bool added = cJSON_AddItemToArray(array, o);
-    NT_ASSERT(added);
-    (void)added;
-    return o;
-}
 
 static void add_source(cJSON *o, const char *key, nt_resource_source_t source) {
     if (source.pack.id == 0) {
@@ -619,11 +609,7 @@ static void add_source(cJSON *o, const char *key, nt_resource_source_t source) {
 
 /* resource.list{offset?, limit?}: every pack, and declared names paginated with `total`. */
 static bool cmd_resource_list(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
-    (void)ud;
-    nt_resource_name_info_t info;
-    uint32_t total = 0;
-    while (nt_resource_next_name(&total, &info)) {
-    }
+    const uint32_t total = nt_resource_name_count();
     uint32_t begin = 0;
     uint32_t end = 0;
     if (!resolve_page(params, total, "resource.list: offset/limit must be integers in [0, UINT32_MAX]", &begin, &end, err)) {
@@ -646,11 +632,13 @@ static bool cmd_resource_list(const cJSON *params, cJSON *result, nt_devapi_erro
     devapi_add_number(result, "total", (double)total);
     cJSON *names = cJSON_AddArrayToObject(result, "names");
     NT_ASSERT(names != NULL);
-    for (uint32_t cursor = begin; cursor < end && nt_resource_next_name(&cursor, &info);) {
+    for (uint32_t i = begin; i < end; i++) {
+        const nt_resource_t res = {i + 1U};
+        const nt_resource_name_info_t info = nt_resource_name_info(res);
         cJSON *o = add_array_object(names);
         add_hash(o, "resource", info.name);
-        devapi_add_string(o, "type", k_asset_types[info.type]);
-        devapi_add_string(o, "state", k_asset_states[info.state]);
+        devapi_add_string(o, "type", k_asset_types[nt_resource_get_asset_type(res)]);
+        devapi_add_string(o, "state", k_asset_states[nt_resource_get_state(res)]);
         devapi_add_number(o, "handle", (double)info.runtime_handle);
         add_source(o, "current", info.current);
         add_source(o, "pending", info.pending);
@@ -698,7 +686,8 @@ static const nt_devapi_command k_obs_cmds[] = {
     },
     {
         .method = "resource.list",
-        .summary = "open packs and closed ones still in use, and what each declared name shows: `current` is the asset shown, `pending` the one assigned and not shown yet, null when there is none; "
+        .summary = "open packs and closed ones still in use, and what each declared name shows: `current` is the asset shown, or to be shown again after a context loss, `pending` the one assigned "
+                   "and not shown yet, null when there is none; "
                    "a handle without `current` is an object bound by the game; names paginated with total",
         .params_shape = "{offset?:number, limit?:number}",
         .result_shape = "{packs:[{id,path,state,closed,entry_count,resident_bytes}],total:number,names:[{resource:string,name?:string,type,state,handle,"

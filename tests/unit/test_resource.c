@@ -235,13 +235,6 @@ static totals_t totals(void) {
     return sum;
 }
 
-static nt_resource_name_info_t name_info(nt_resource_t res) {
-    uint32_t cursor = res.id - 1U;
-    nt_resource_name_info_t info = {0};
-    TEST_ASSERT_TRUE(nt_resource_next_name(&cursor, &info));
-    return info;
-}
-
 static nt_resource_t tex(const char *name) { return nt_resource_declare(eid(name), NT_ASSET_TEXTURE); }
 static nt_resource_t mesh(const char *name) { return nt_resource_declare(eid(name), NT_ASSET_MESH); }
 static nt_resource_t blob_name(const char *name) { return nt_resource_declare(eid(name), NT_ASSET_BLOB); }
@@ -1503,6 +1496,19 @@ static void test_other_file_fails_the_reread_while_names_use_the_old(void) {
     TEST_ASSERT_TRUE(nt_resource_is_ready(mesh("hull")));
 }
 
+static void test_opening_a_changed_file_fails_while_names_use_the_old(void) {
+    const char *path = load_file("swap", s_one_mesh, 1);
+    nt_resource_assign_all(fid("swap"));
+    nt_resource_step();
+    (void)write_pack("swap", s_one_tex, 1);
+    nt_resource_close(fid("swap"));
+    nt_resource_open(path);
+    steps(2);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("swap")));
+    TEST_ASSERT_NULL(nt_resource_entry_bytes(fid("swap"), eid("hull"), NULL));
+    TEST_ASSERT_EQUAL(NT_ASSET_STATE_READY, nt_resource_get_state(mesh("hull")));
+}
+
 static void test_changed_file_is_taken_in_one_frame(void) {
     const char *path = load_file("live", s_one_tex, 1);
     nt_resource_assign_all(fid("live"));
@@ -1713,16 +1719,16 @@ static void test_next_pack_lists_open_packs_and_closed_ones_in_use(void) {
 }
 
 static void check_name_info(nt_resource_t res, nt_resource_source_t current, nt_resource_source_t pending, uint32_t handle, nt_asset_state_t state) {
-    const nt_resource_name_info_t info = name_info(res);
+    const nt_resource_name_info_t info = nt_resource_name_info(res);
     TEST_ASSERT_EQUAL_UINT32(current.pack.id, info.current.pack.id);
     TEST_ASSERT_EQUAL_UINT64(current.entry.value, info.current.entry.value);
     TEST_ASSERT_EQUAL_UINT32(pending.pack.id, info.pending.pack.id);
     TEST_ASSERT_EQUAL_UINT64(pending.entry.value, info.pending.entry.value);
     TEST_ASSERT_EQUAL_UINT32(handle, info.runtime_handle);
-    TEST_ASSERT_EQUAL(state, info.state);
+    TEST_ASSERT_EQUAL(state, nt_resource_get_state(res));
 }
 
-static void test_next_name_tells_what_a_name_shows_from_what_it_waits_for(void) {
+static void test_name_info_tells_what_a_name_shows_from_what_it_waits_for(void) {
     const nt_resource_source_t none = {0};
     const nt_resource_source_t sd = {open_pack("sd_pack", s_sd_hd, 3), eid("sd")};
     const nt_resource_source_t hd = {open_pack("hd_pack", s_sd_hd, 3), eid("hd")};
@@ -1748,20 +1754,16 @@ static void test_next_name_tells_what_a_name_shows_from_what_it_waits_for(void) 
     check_name_info(env, hd, none, 0, NT_ASSET_STATE_REGISTERED);
 }
 
-static void test_next_name_goes_in_declaration_order(void) {
+static void test_names_are_counted_in_declaration_order(void) {
     const entry_t aliases[] = {{"rock", NT_ASSET_TEXTURE, NULL, 0}, {"stone", NT_ASSET_TEXTURE, "rock", 0}};
     (void)mesh("first");
     nt_resource_assign_all(open_pack("m", aliases, 2));
     const char *const names[] = {"first", "rock", "stone"};
-    uint32_t cursor = 0;
-    nt_resource_name_info_t info;
+    TEST_ASSERT_EQUAL_UINT32(3, nt_resource_name_count());
     for (uint32_t i = 0; i < 3; i++) {
-        TEST_ASSERT_TRUE(nt_resource_next_name(&cursor, &info));
-        TEST_ASSERT_EQUAL_UINT64(eid(names[i]).value, info.name.value);
-        TEST_ASSERT_EQUAL_UINT8(i == 0 ? NT_ASSET_MESH : NT_ASSET_TEXTURE, info.type);
+        TEST_ASSERT_EQUAL_UINT64(eid(names[i]).value, nt_resource_name_info((nt_resource_t){i + 1U}).name.value);
     }
-    TEST_ASSERT_EQUAL_UINT64(eid("rock").value, info.pending.entry.value); /* the owner of the alias */
-    TEST_ASSERT_FALSE(nt_resource_next_name(&cursor, &info));
+    TEST_ASSERT_EQUAL_UINT64(eid("rock").value, nt_resource_name_info(tex("stone")).pending.entry.value); /* the owner of the alias */
 }
 // #endregion
 
@@ -1842,6 +1844,7 @@ int main(void) {
     RUN_TEST(test_reread_without_io_slot_follows_retry_policy);
     RUN_TEST(test_damaged_file_fails_the_reread);
     RUN_TEST(test_other_file_fails_the_reread_while_names_use_the_old);
+    RUN_TEST(test_opening_a_changed_file_fails_while_names_use_the_old);
     RUN_TEST(test_changed_file_is_taken_in_one_frame);
 
     RUN_TEST(test_placeholder_fills_empty_texture_names_only);
@@ -1854,7 +1857,7 @@ int main(void) {
     RUN_TEST(test_sibling_bytes_of_a_stale_page_assert);
 
     RUN_TEST(test_next_pack_lists_open_packs_and_closed_ones_in_use);
-    RUN_TEST(test_next_name_tells_what_a_name_shows_from_what_it_waits_for);
-    RUN_TEST(test_next_name_goes_in_declaration_order);
+    RUN_TEST(test_name_info_tells_what_a_name_shows_from_what_it_waits_for);
+    RUN_TEST(test_names_are_counted_in_declaration_order);
     return UNITY_END();
 }

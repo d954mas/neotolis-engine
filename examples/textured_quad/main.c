@@ -158,11 +158,6 @@ static nt_pack_t best_lenna_pack(void) {
     return nt_resource_pack_state(second) == NT_PACK_STATE_READY ? second : (nt_pack_t){0};
 }
 
-static void print_status(void) {
-    nt_log_info("  packs: pixel state=%d hires state=%d", (int)nt_resource_pack_state(s_pixel_pack_id), (int)nt_resource_pack_state(s_hires_pack_id));
-    nt_log_info("  preference: %s", s_hires_preferred ? "hires > pixel" : "pixel > hires");
-}
-
 /* ---- Frame callback ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -202,7 +197,6 @@ static void frame(void) {
             s_pixel_pack_id = nt_resource_open("assets/lenna_pixel.ntpack");
 #endif
             s_load_state = STATE_PIXEL;
-            print_status();
         } else if (s_load_state == STATE_PIXEL) {
             nt_log_info("======== LOAD HIRES PACK ========");
 #ifdef NT_CDN_URL
@@ -211,28 +205,24 @@ static void frame(void) {
             s_hires_pack_id = nt_resource_open("assets/lenna_hires.ntpack");
 #endif
             s_load_state = STATE_BOTH;
-            print_status();
         } else {
             nt_log_info("======== UNLOAD ALL ========");
             nt_resource_unload(s_pixel_pack_id);
             nt_resource_unload(s_hires_pack_id);
             s_lenna_pack = (nt_pack_t){0};
             s_load_state = STATE_EMPTY;
-            print_status();
         }
     }
 
     /* ENTER: swap the preference */
     if (nt_input_key_is_pressed(NT_KEY_ENTER)) {
         s_hires_preferred = !s_hires_preferred;
-        nt_log_info("======== SWAP PREFERENCE ========");
-        print_status();
+        nt_log_info("======== PREFER %s ========", s_hires_preferred ? "HIRES" : "PIXEL");
     }
 
     nt_http_update();
     /* Runs once: close makes the pack state NONE. The two texture packs stay open to switch between them. */
     if (nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
-        nt_log_info("======== BASE PACK READY ========");
         nt_resource_assign_all(s_base_pack_id);
         nt_resource_close(s_base_pack_id);
     }

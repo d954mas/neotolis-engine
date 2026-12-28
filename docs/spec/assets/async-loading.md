@@ -19,7 +19,8 @@ when its activator refused it, or while it waits for the bytes of a FAILED pack.
 
 The calls of a load are in [Resource System, Model](resource.md#model). The path is a URL for `nt_http` on
 web, where relative paths resolve against the page, and a file for `nt_fs` on native; the game initializes
-that module first: a request without it asserts, and so does `nt_http_update`. A native game that takes a pack
+that module first: a request without it asserts. `nt_http_update` asserts without `nt_http_init`, so a native game
+that shares the frame code with web initializes `nt_http` or its stub too. A native game that takes a pack
 from the network downloads it with `nt_http` and saves it as a file first.
 
 `nt_resource_pack_progress` reports the transport progress of a request on web and nothing on native; once the
@@ -86,7 +87,7 @@ body is data, not a transport error) — the caller checks `nt_http_status()`;
 **FAILED = transport error, timeout, idle stall or cancel** (a status may still be recorded).
 `nt_http_response_headers()` returns `"name: value\n"` lines with lowercased names, valid
 until `nt_http_free`/`nt_http_shutdown`. `nt_http_update()` advances
-transfers. The game calls it once per frame, before `nt_resource_step` and its own requests (see
+transfers. The game calls it once per frame, before `nt_resource_step` (see
 [frame lifecycle](../runtime/frame-lifecycle.md)). One call serves every request, pack loads included.
 Nothing else calls it: without it a request stays in flight and, on web, a pack stays LOADING with no error.
 

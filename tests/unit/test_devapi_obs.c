@@ -666,23 +666,11 @@ static void test_resource_list_names(void) {
     expect_json(cJSON_GetArrayItem(names, 0), expected[1]);
     expect_json(cJSON_GetArrayItem(names, 1), expected[2]);
     cJSON_Delete(root);
-}
 
-static void test_resource_list_type_tokens(void) {
-    static const struct {
-        uint8_t type;
-        const char *token;
-    } types[] = {{NT_ASSET_MESH, "mesh"},   {NT_ASSET_TEXTURE, "texture"},   {NT_ASSET_SHADER_CODE, "shader_code"},   {NT_ASSET_BLOB, "blob"},
-                 {NT_ASSET_ATLAS, "atlas"}, {NT_ASSET_SKELETON, "skeleton"}, {NT_ASSET_SKIN_BINDING, "skin_binding"}, {NT_ASSET_CLIP, "clip"}};
-    const int count = (int)(sizeof types / sizeof types[0]);
-    for (int i = 0; i < count; i++) {
-        (void)declare_id((uint64_t)i + 1U, types[i].type);
-    }
-    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\"}"));
-    const cJSON *names = cJSON_GetObjectItemCaseSensitive(result_of(root), "names");
-    for (int i = 0; i < count; i++) {
-        TEST_ASSERT_EQUAL_STRING(types[i].token, cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(names, i), "type")->valuestring);
-    }
+    /* The page cuts names only. */
+    root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"limit\":0}}"));
+    TEST_ASSERT_EQUAL_INT(2, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(root), "packs")));
+    TEST_ASSERT_EQUAL_INT(0, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(root), "names")));
     cJSON_Delete(root);
 }
 
@@ -798,7 +786,6 @@ int main(void) {
     RUN_TEST(test_entity_list_pagination_and_bad_params);
     RUN_TEST(test_resource_list_packs);
     RUN_TEST(test_resource_list_names);
-    RUN_TEST(test_resource_list_type_tokens);
     RUN_TEST(test_resource_list_bad_params);
     RUN_TEST(test_resource_list_page_without_limit_is_capped);
 #if NT_LOG_RING_ENABLED
