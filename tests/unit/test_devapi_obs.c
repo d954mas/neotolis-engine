@@ -584,6 +584,7 @@ static void test_resource_list_packs(void) {
     nt_resource_assign_all(closed);
     nt_resource_step();
     nt_resource_close(closed);                                            /* listed while a name uses its asset */
+    nt_resource_step();                                                   /* frees its bytes */
     nt_resource_open_memory(failed, (uint8_t *)calloc(1, 64), 64);        /* not a pack */
     const nt_hash32_t loading = nt_resource_open("never/arrives.ntpack"); /* the I/O stub leaves it between attempts */
 
@@ -593,7 +594,7 @@ static void test_resource_list_packs(void) {
     cJSON *packs = cJSON_GetObjectItemCaseSensitive(r, "packs");
     TEST_ASSERT_EQUAL_INT(4, cJSON_GetArraySize(packs));
     assert_pack(packs, ready, "ready", false, 2);
-    assert_pack(packs, closed, "ready", true, 1);
+    assert_pack(packs, closed, "none", true, 1);
     assert_pack(packs, failed, "failed", false, 0);
     assert_pack(packs, loading, "loading", false, 0);
     /* without include_assets there is no assets array. */

@@ -287,9 +287,11 @@ Destroying a program destroys its pipelines, destroying a pipeline never consult
 its program, and restore entry points discard queued work without flushing:
 work queued before the loss names pipelines and vertex inputs the loss freed.
 
-No step needs pool headroom over the steady state: every rebuild destroys before
+Apart from shader slots, no step needs pool headroom over the steady state: every rebuild destroys before
 it recreates, whether it is a renderer relinking inside its own restore entry
-point or `nt_program_ref_drop` freeing a dead handle before `nt_program_ref_update` links again.
+point or `nt_program_ref_drop` freeing a dead handle before `nt_program_ref_update` links again. Stages
+compiled only to link a program do need free slots, because the dead pack stages keep theirs until the resource
+step: `nt_postfx_present_restore_gpu` needs three, as many as its init.
 
 Restore entry points leave never-initialized or explicitly shut-down modules
 untouched, so a game may call all of them without activating unused renderers.
@@ -338,8 +340,8 @@ CPU-only. None of them is retired or rebuilt. `nt_font_step` rebuilds glyph
 textures locally; call it after `nt_gfx_begin_frame` and before any render pass.
 No refill or source reread is needed.
 
-A closed pack is reread, and a FAILED one tried again, only if a name needs one of its GPU assets. The bytes go again once those
-assets are created. A reread that finds no free I/O slot is a failed attempt under the retry policy,
+A closed pack is reread, and a FAILED one tried again, only if a name waits for one of its assets. The bytes go
+again once those assets are created. A reread that finds no free I/O slot is a failed attempt under the retry policy,
 so one restore may reread more packs than there are slots; with a finite policy the packs beyond them can
 end FAILED. A closed memory pack has nothing to
 reread: the game calls `nt_resource_open_memory` with the same bytes and `nt_resource_close`, and the

@@ -515,6 +515,7 @@ static void test_alias_ranges_share_by_owner_only(void) {
     assert_counts(6, 0);
     for (uint32_t i = 0; i < 8; i++) {
         TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE + objects[i], nt_resource_get(tex(names[i])));
+        TEST_ASSERT_EQUAL_UINT8(NT_ASSET_STATE_READY, entry_state(names[i])); /* an alias reports its owner */
     }
     nt_resource_restore_gpu();
     nt_resource_step();
@@ -990,6 +991,7 @@ static void test_close_and_open_in_one_frame_reads_again_and_keeps_the_objects(v
     nt_resource_open(path);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("same")));
     TEST_ASSERT_NULL(nt_resource_entry_bytes(fid("same"), eid("rock"), NULL)); /* the old bytes go before the read ends */
+    expect_progress(fid("same"), 0);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("same")));
     nt_resource_assign_all(fid("same"));
@@ -1131,6 +1133,7 @@ static void test_loss_rereads_no_cpu_only_pack(void) {
     TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE, nt_resource_get(rig));
     assert_counts(1, 0);
     nt_resource_clear(rig);
+    nt_resource_restore_gpu(); /* a loss in the same frame does not keep it */
     nt_resource_step();
     assert_counts(1, 1);
 }
