@@ -112,7 +112,12 @@ static float s_move_speed = MOVE_SPEED_DEFAULT;
 
 /* Load order: one pack at a time. core is assigned first: its 1x1 stand-ins share names with the real textures. */
 enum { PACK_CORE, PACK_GEO, PACK_TEX, PACK_FULL, PACK_COUNT };
-static const char *const s_pack_names[PACK_COUNT] = {"sponza_core", "sponza_geo", "sponza_tex", "sponza_full"};
+#ifdef NT_CDN_URL
+#define PACK_DIR NT_CDN_URL "/sponza/"
+#else
+#define PACK_DIR "assets/"
+#endif
+static const char *const s_pack_paths[PACK_COUNT] = {PACK_DIR "sponza_core.ntpack", PACK_DIR "sponza_geo.ntpack", PACK_DIR "sponza_tex.ntpack", PACK_DIR "sponza_full.ntpack"};
 static nt_hash32_t s_packs[PACK_COUNT];
 static uint32_t s_packs_assigned; /* the pack with this index is the one loading */
 
@@ -357,18 +362,6 @@ static bool scene_meshes_ready(void) {
     return true;
 }
 
-/* ---- Packs ---- */
-
-static void open_pack(uint32_t index) {
-    char path[256];
-#ifdef NT_CDN_URL
-    (void)snprintf(path, sizeof path, NT_CDN_URL "/sponza/%s.ntpack", s_pack_names[index]);
-#else
-    (void)snprintf(path, sizeof path, "assets/%s.ntpack", s_pack_names[index]);
-#endif
-    s_packs[index] = nt_resource_open(path);
-}
-
 /* ---- Frame callback ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -413,10 +406,10 @@ static void frame(void) {
         if (s_packs_assigned == PACK_CORE) { /* the others stay open for the quality toggle */
             nt_resource_close(s_packs[PACK_CORE]);
         }
-        nt_log_info("%s ready", s_pack_names[s_packs_assigned]);
+        nt_log_info("%s ready", s_pack_paths[s_packs_assigned]);
         s_packs_assigned++;
         if (s_packs_assigned < PACK_COUNT) {
-            open_pack(s_packs_assigned);
+            s_packs[s_packs_assigned] = nt_resource_open(s_pack_paths[s_packs_assigned]);
         } else {
             s_full_quality = true;
         }
@@ -433,8 +426,11 @@ static void frame(void) {
 
     if (!s_loading_done && s_scene_loaded && scene_meshes_ready()) {
         s_loading_done = true;
-        /* Loading screen gone: a time budget avoids frame spikes while textures stream in. */
-        nt_resource_set_activate_time_budget(8.0F);
+        /* Loading screen gone: a time budget avoids frame spikes while textures stream in. A measured run
+         * starts once the last pack is assigned, so there everything must be created in that frame. */
+        if (!nt_example_frames_on()) {
+            nt_resource_set_activate_time_budget(8.0F);
+        }
 #ifdef NT_PLATFORM_WEB
         nt_platform_web_loading_complete();
 #endif
@@ -684,7 +680,7 @@ int main(int argc, char **argv) {
     s_neutral_normal_handle = nt_resource_declare(ASSET_TEXTURE_SPONZA_NEUTRAL_NORMAL, NT_ASSET_TEXTURE);
 
     /* 15. Open core now; the other packs open in sequence in frame() */
-    open_pack(PACK_CORE);
+    s_packs[PACK_CORE] = nt_resource_open(s_pack_paths[PACK_CORE]);
 
     /* 17. Loading screen stays until the scene meshes are ready (see frame()) */
 

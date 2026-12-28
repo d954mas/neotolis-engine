@@ -279,7 +279,7 @@ static void pack_attempt(NtPackMeta *pack) {
     }
 }
 
-/* First read or reread, with a fresh series of attempts. LOADING lasts until bytes or FAILED, so a pack never has two requests. */
+/* First read or reread, with a fresh series of attempts. The caller has dropped an earlier request. */
 static void pack_load(NtPackMeta *pack) {
     NT_LOG_INFO("loading pack 0x%08X from %s", pack->pack_id, pack->path);
     pack->pack_state = NT_PACK_STATE_LOADING;
@@ -424,6 +424,21 @@ static void packs_poll(void) {
 
 /* ---- Pack records ---- */
 
+/* Frees the bytes, or gives up the read that would bring them. */
+static void pack_drop_bytes(NtPackMeta *pack) {
+    if (pack->io_request_id != 0) {
+#ifdef NT_PLATFORM_WEB
+        nt_http_free((nt_http_request_t){.id = pack->io_request_id});
+#else
+        nt_fs_free((nt_fs_request_t){.id = pack->io_request_id});
+#endif
+        pack->io_request_id = 0;
+    }
+    free(pack->blob);
+    pack->blob = NULL;
+    pack->pack_state = NT_PACK_STATE_NONE;
+}
+
 /* The record of a closed pack opened again, or a free one. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static NtPackMeta *pack_record(nt_hash32_t pack_id) {
@@ -438,21 +453,13 @@ static NtPackMeta *pack_record(nt_hash32_t pack_id) {
     NT_ASSERT(pack != NULL && "pack records exhausted -- raise NT_RESOURCE_MAX_PACKS");
     pack->pack_id = pack_id.value;
     pack->closed = false;
-    free(pack->blob); /* bytes are resident only while READY: this open brings its own */
-    pack->blob = NULL;
+    pack_drop_bytes(pack); /* this open brings its own */
     return pack;
 }
 
 /* No name may point at the pack. */
 static void pack_forget(NtPackMeta *pack) {
-    if (pack->io_request_id != 0) {
-#ifdef NT_PLATFORM_WEB
-        nt_http_free((nt_http_request_t){.id = pack->io_request_id});
-#else
-        nt_fs_free((nt_fs_request_t){.id = pack->io_request_id});
-#endif
-    }
-    free(pack->blob);
+    pack_drop_bytes(pack);
     free(pack->path);
     free(pack->assets);
     *pack = (NtPackMeta){0};
@@ -512,10 +519,8 @@ static void names_update(void) {
             pack_forget(pack);
         } else if (waiting && pack->path != NULL && (pack->pack_state == NT_PACK_STATE_NONE || (s_resource.gpu_lost && pack->pack_state == NT_PACK_STATE_FAILED))) {
             pack_load(pack); /* after a loss a FAILED pack gets a new series of attempts */
-        } else if (pack->closed && !waiting && pack->pack_state == NT_PACK_STATE_READY) {
-            free(pack->blob);
-            pack->blob = NULL;
-            pack->pack_state = NT_PACK_STATE_NONE;
+        } else if (pack->closed && !waiting) {
+            pack_drop_bytes(pack);
         } else if (!needed && pack->pack_state == NT_PACK_STATE_LOADING) { /* opened again after its last name left: the file may have changed */
             free(pack->assets);
             pack->assets = NULL;
@@ -590,9 +595,7 @@ nt_hash32_t nt_resource_open(const char *path) {
         NT_ASSERT(pack->path != NULL);
         memcpy(pack->path, path, path_size);
     }
-    if (pack->pack_state != NT_PACK_STATE_LOADING) {
-        pack_load(pack);
-    }
+    pack_load(pack);
     return pack_id;
 }
 

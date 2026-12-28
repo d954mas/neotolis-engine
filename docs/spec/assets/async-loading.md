@@ -28,11 +28,13 @@ be less than `received` when the server compresses the file.
 
 ## Rereading a closed pack
 
-A closed pack drops its bytes once its assigned assets are created. When a name needs one of its assets that has no object, which happens
-after a context loss, the step reads the same path again and frees the bytes once the assets are
-created. A pack never has two requests: opening a pack that is being reread joins that request and
-its series of attempts. If no name waits for the bytes any more, the reread still finishes, retries
-included, and the bytes are freed on arrival. A pack that no name uses at all is forgotten together with its request.
+A closed pack holds or reads its bytes only while a name waits for one of its assets. When a name needs
+an asset that has no object, which happens after a context loss, the step reads the same path again. Once no name waits, because
+the assets are created or the names left, the step frees the bytes or cancels the read with its retries.
+A pack that no name uses at all is forgotten.
+
+`nt_resource_open` always reads the file from the start, in a new series of attempts; a read still under way
+is cancelled.
 
 A reread must return the file first read: its checksum is compared, and the checksum covers the list,
 so known offsets still fit. Other bytes, for example after a new deployment, or
@@ -40,8 +42,7 @@ attempts that ran out make the pack FAILED. The created assets stay; the names t
 report `NT_ASSET_STATE_FAILED`, which a game watches after a loss, until the game opens the pack again or
 the next `nt_resource_restore_gpu` rereads it.
 
-A changed file is accepted once no name uses the pack: `nt_resource_unload`, then `nt_resource_open`. If a
-request for the pack is still in flight, the open joins it and may get the old file.
+A changed file is accepted once no name uses the pack: `nt_resource_unload`, then `nt_resource_open`.
 `nt_resource_open_memory` checks its bytes inside the call, so other bytes under the same id need a step
 before it.
 

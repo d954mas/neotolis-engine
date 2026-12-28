@@ -999,14 +999,16 @@ static void test_close_and_open_in_one_frame_reads_again_and_keeps_the_objects(v
     assert_counts(1, 0);
 }
 
-static void test_open_joins_the_request_in_flight(void) {
-    const char *path = write_pack("join", s_one_tex, 1);
+static void test_open_during_a_read_reads_the_file_again(void) {
+    const char *path = write_pack("again", s_one_tex, 1);
     nt_resource_open(path);
-    nt_resource_close(fid("join"));
+    nt_resource_close(fid("again"));
+    (void)write_pack("again", s_three_tex, 3); /* the first read has the old bytes */
     nt_resource_open(path);
     TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots());
     nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("join")));
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("again")));
+    TEST_ASSERT_EQUAL_UINT16(3, info_of(fid("again")).asset_count);
 }
 
 static void test_reopened_pack_no_name_uses_drops_its_old_list_before_the_read_ends(void) {
@@ -1048,7 +1050,7 @@ static void test_open_and_losses_before_the_step_start_one_read(void) {
     TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE + 1U, nt_resource_get(tex("rock")));
 }
 
-static void test_open_and_loss_during_a_retry_wait_add_no_request(void) {
+static void test_open_during_a_retry_wait_reads_at_once(void) {
     const char *path = load_file("wait", s_one_tex, 1);
     nt_resource_assign_all(fid("wait"));
     nt_resource_step();
@@ -1057,14 +1059,17 @@ static void test_open_and_loss_during_a_retry_wait_add_no_request(void) {
     set_file_hidden(path, true);
     nt_resource_set_retry_policy(0, 1000000, 1000000);
     nt_resource_restore_gpu();
-    steps(2);                     /* reads, fails, waits */
-    set_file_hidden(path, false); /* another read would succeed */
-    nt_resource_open(path);
-    nt_resource_restore_gpu();
+    steps(2); /* reads, fails, waits */
+    set_file_hidden(path, false);
+    nt_resource_restore_gpu(); /* a second loss does not cut the wait short */
     nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("wait")));
+    TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_LOADING, info_of(fid("wait")).state);
     TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
-    assert_counts(1, 1);
+    nt_resource_open(path);
+    steps(2);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("wait")));
+    TEST_ASSERT_TRUE(nt_resource_is_ready(tex("rock")));
+    assert_counts(2, 1);
 }
 // #endregion
 
@@ -1160,8 +1165,8 @@ static void test_loss_retires_objects_that_names_take_back(void) {
     assert_counts(6, 4);
 }
 
-/* The blob keeps the pack remembered while the reread that no name needs any more finishes. */
-static void test_reread_no_name_waits_for_frees_its_bytes(void) {
+/* The blob keeps the pack remembered, but only the texture waits for its bytes. */
+static void test_reread_stops_once_no_name_waits_for_it(void) {
     const entry_t mixed[] = {{"rock", NT_ASSET_TEXTURE, NULL, 0}, {"data", NT_ASSET_BLOB, NULL, 5}};
     const char *path = load_file("off", mixed, 2);
     nt_resource_assign_all(fid("off"));
@@ -1171,15 +1176,15 @@ static void test_reread_no_name_waits_for_frees_its_bytes(void) {
     set_file_hidden(path, true);
     nt_resource_set_retry_policy(0, 0, 0);
     nt_resource_restore_gpu();
-    nt_resource_step();
-    nt_resource_clear(tex("rock"));
-    nt_resource_step();
+    steps(2); /* the first attempt failed, the second is out */
     TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_LOADING, info_of(fid("off")).state);
-    set_file_hidden(path, false);
-    steps(4);
-    TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_NONE, info_of(fid("off")).state);
-    TEST_ASSERT_EQUAL_UINT64(0, nt_resource_get_resident_blob_bytes());
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
+    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots());
+    nt_resource_clear(tex("rock"));
+    for (uint32_t i = 0; i < 3; i++) {
+        nt_resource_step();
+        TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_NONE, info_of(fid("off")).state);
+        TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
+    }
     assert_counts(1, 1);
     TEST_ASSERT_TRUE(nt_resource_is_ready(blob_name("data")));
 }
@@ -1329,10 +1334,15 @@ static void test_next_loss_leaves_a_failed_pack_no_name_waits_for(void) {
     steps(2);
     TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_FAILED, info_of(fid("idle")).state);
     nt_resource_clear(tex("rock"));
+    nt_resource_step();
+    TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_NONE, info_of(fid("idle")).state);
+    nt_resource_open(path);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("idle")));
     set_file_hidden(path, false); /* a reread would succeed */
     nt_resource_restore_gpu();
     steps(3);
-    TEST_ASSERT_EQUAL_UINT8(NT_PACK_STATE_FAILED, info_of(fid("idle")).state);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("idle")));
 }
 
 static void test_next_loss_rereads_a_failed_closed_pack(void) { check_next_loss_rereads_a_failed_pack("again", false); }
@@ -1753,17 +1763,17 @@ int main(void) {
     RUN_TEST(test_close_before_creation_keeps_bytes_until_the_budget_is_done);
     RUN_TEST(test_close_before_the_list_is_read_forgets_the_pack);
     RUN_TEST(test_close_and_open_in_one_frame_reads_again_and_keeps_the_objects);
-    RUN_TEST(test_open_joins_the_request_in_flight);
+    RUN_TEST(test_open_during_a_read_reads_the_file_again);
     RUN_TEST(test_reopened_pack_no_name_uses_drops_its_old_list_before_the_read_ends);
     RUN_TEST(test_memory_bytes_under_the_id_of_a_used_file_pack_assert);
     RUN_TEST(test_open_and_losses_before_the_step_start_one_read);
-    RUN_TEST(test_open_and_loss_during_a_retry_wait_add_no_request);
+    RUN_TEST(test_open_during_a_retry_wait_reads_at_once);
 
     RUN_TEST(test_loss_rereads_a_closed_pack_and_keeps_handles);
     RUN_TEST(test_loss_keeps_cpu_objects_and_bound_objects);
     RUN_TEST(test_loss_rereads_no_cpu_only_pack);
     RUN_TEST(test_loss_retires_objects_that_names_take_back);
-    RUN_TEST(test_reread_no_name_waits_for_frees_its_bytes);
+    RUN_TEST(test_reread_stops_once_no_name_waits_for_it);
     RUN_TEST(test_loss_with_pending_hd_arriving_first);
     RUN_TEST(test_loss_with_pending_hd_arriving_second);
     RUN_TEST(test_loss_with_a_visible_stub_while_the_pack_loads);

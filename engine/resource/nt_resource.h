@@ -90,7 +90,7 @@ uint64_t nt_resource_get_resident_blob_bytes(void);
 /* ---- Packs ---- */
 
 /* Reads a pack from a path: a URL on web, a file on native. The path is copied and is the pack's identity: returns its id,
- * nt_hash32_str(path). Wait for NT_PACK_STATE_READY, then assign. A closed pack may be opened again, an open one asserts.
+ * nt_hash32_str(path). Wait for NT_PACK_STATE_READY, then assign. Opening a closed pack reads its file again; an open one asserts.
  * How to take a changed file or retry a FAILED pack: docs/spec/assets/resource.md, Model. */
 nt_hash32_t nt_resource_open(const char *path);
 
@@ -193,7 +193,7 @@ typedef struct {
     uint32_t id;          /* nt_hash32 of the path, or the id of a memory pack */
     uint16_t pack_index;  /* raw packs[] slot index — same index space as nt_resource_asset_info_t.pack_index */
     uint16_t asset_count; /* entries in the pack's list, 0 until its first read */
-    uint8_t state;        /* nt_pack_state_t value; a closed pack goes to NONE with its bytes and to LOADING for a reread */
+    uint8_t state;        /* nt_pack_state_t value; a step turns a closed pack to NONE once no name waits for its bytes */
     bool closed;          /* the game closed it; names still use its assets */
 } nt_resource_pack_info_t;
 
