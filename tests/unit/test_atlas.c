@@ -38,6 +38,7 @@ static const uint64_t k_mock_page_ids[2] = {FIXTURE_PAGE0_ID, FIXTURE_PAGE1_ID};
 /* Distinct sizes so each page texture is identifiable. */
 static const nt_test_page_t k_pages[2] = {{.id = FIXTURE_PAGE0_ID, .w = 2, .h = 2}, {.id = FIXTURE_PAGE1_ID, .w = 4, .h = 1}};
 
+static nt_pack_t s_packs[MAX_TEST_PACKS];
 static uint32_t s_pack_count;
 static uint32_t s_warning_count;
 static uint32_t live_textures(void) { return nt_gfx_fake_texture_create_count() - nt_gfx_fake_texture_destroy_count(); }
@@ -78,9 +79,10 @@ static void open_atlas_pack(const uint8_t *blob, uint32_t size, const nt_test_pa
     uint32_t pack_size = 0;
     uint8_t *pack = nt_test_build_atlas_pack(FIXTURE_ATLAS_ID, blob, size, pages, page_count, &pack_size);
     TEST_ASSERT_NOT_NULL(pack);
-    const nt_hash32_t pack_id = {0xBA0U + s_pack_count++};
-    nt_resource_open_memory(pack_id, pack, pack_size);
-    nt_resource_assign(atlas_resource(), pack_id, (nt_hash64_t){FIXTURE_ATLAS_ID});
+    char path[16];
+    (void)snprintf(path, sizeof path, "atlas_%u", s_pack_count);
+    s_packs[s_pack_count] = nt_resource_open_memory(path, pack, pack_size);
+    nt_resource_assign(atlas_resource(), s_packs[s_pack_count++], (nt_hash64_t){FIXTURE_ATLAS_ID});
 }
 
 static nt_atlas_t published(void) { return (nt_atlas_t){nt_resource_get(atlas_resource())}; }
@@ -311,7 +313,7 @@ void test_atlas_positions_hold_trim_and_scale_not_origin(void) {
     const nt_atlas_t atlas = activate_blob(buf, build_mock_atlas_blob(buf, sizeof(buf), &spec));
     /* The object owns its geometry: the pack bytes may go. */
     uint32_t entry_size = 0;
-    const uint8_t *entry = nt_resource_entry_bytes((nt_hash32_t){0xBA0U}, (nt_hash64_t){FIXTURE_ATLAS_ID}, &entry_size);
+    const uint8_t *entry = nt_resource_entry_bytes(s_packs[0], (nt_hash64_t){FIXTURE_ATLAS_ID}, &entry_size);
     memset((void *)entry, 0, entry_size);
     memset(buf, 0, sizeof(buf));
     nt_atlas_region_view_t view;
@@ -374,7 +376,7 @@ void test_atlas_unload_destroys_object_and_pages(void) {
     const nt_atlas_region_ref_t ref = nt_atlas_ref(atlas_resource(), FIXTURE_R0_HASH);
     TEST_ASSERT_EQUAL_UINT32(atlas.id, nt_atlas_ref_resolve(ref).atlas.id);
 
-    nt_resource_unload((nt_hash32_t){0xBA0U});
+    nt_resource_unload(s_packs[0]);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(0, published().id);
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(pages[0]));

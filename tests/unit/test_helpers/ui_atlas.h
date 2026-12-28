@@ -45,7 +45,7 @@ typedef struct {
     uint32_t packed_region_idx;  /* always 2 — non-[0,1] UV sub-region */
 
     /* Implementation-private. Do not access directly. */
-    nt_hash32_t _atlas_pack_id;
+    nt_pack_t _atlas_pack;
     nt_hash64_t _atlas_rid;
 } minimal_ui_atlas_t;
 

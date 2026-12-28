@@ -144,7 +144,7 @@ static float s_shape_yaw;
 static bool s_debug_overlay;
 
 /* Resources. */
-static nt_hash32_t s_pack_id;
+static nt_pack_t s_pack_id;
 static nt_resource_t s_atlas_handle;
 static nt_material_t s_sprite_material;
 static nt_material_t s_text_material;

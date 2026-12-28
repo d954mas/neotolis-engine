@@ -848,10 +848,8 @@ void test_two_packs_share_one_skeleton(void) {
     uint8_t *pack_b = read_file_bytes(path_b, &size_b);
 
     /* setUp called nt_skeletal_assets_init, which auto-registered all three skeletal types. */
-    const nt_hash32_t pid_a = nt_hash32_str("skeletal_pack_a");
-    const nt_hash32_t pid_b = nt_hash32_str("skeletal_pack_b");
-    nt_resource_open_memory(pid_a, pack_a, size_a);
-    nt_resource_open_memory(pid_b, pack_b, size_b);
+    const nt_pack_t opened_a = nt_resource_open_memory(path_a, pack_a, size_a);
+    const nt_pack_t opened_b = nt_resource_open_memory(path_b, pack_b, size_b);
 
     const nt_resource_t rig = nt_resource_declare(nt_builder_normalize_and_hash("rigs/hero.nskl"), NT_ASSET_SKELETON);
     const nt_resource_t run = nt_resource_declare(nt_builder_normalize_and_hash("clips/run.nanm"), NT_ASSET_CLIP);
@@ -864,8 +862,8 @@ void test_two_packs_share_one_skeleton(void) {
     TEST_ASSERT_NULL(nt_skeletal_assets_skeleton(rig));
     TEST_ASSERT_NULL(nt_skeletal_assets_skin_binding(missing_bind));
     TEST_ASSERT_NULL(nt_skeletal_assets_clip(walk));
-    nt_resource_assign_all(pid_a);
-    nt_resource_assign_all(pid_b);
+    nt_resource_assign_all(opened_a);
+    nt_resource_assign_all(opened_b);
     nt_resource_step();
 
     TEST_ASSERT_TRUE_MESSAGE(nt_resource_is_ready(rig), "skeleton ready");
@@ -909,7 +907,7 @@ void test_two_packs_share_one_skeleton(void) {
 
     /* Leaving one clip pack immediately empties its view before step,
      * and leaves the other pack's clip playable. */
-    nt_resource_unload(pid_b);
+    nt_resource_unload(opened_b);
     TEST_ASSERT_FALSE_MESSAGE(nt_resource_is_ready(walk), "unload empties the name immediately");
     TEST_ASSERT_NULL_MESSAGE(nt_skeletal_assets_clip(walk), "cleared clip returns NULL before step");
     nt_resource_step();
@@ -922,7 +920,7 @@ void test_two_packs_share_one_skeleton(void) {
     TEST_ASSERT_EQUAL_MEMORY_MESSAGE(before, after, sizeof(before), "the surviving clip samples identically");
     TEST_ASSERT_EQUAL_UINT16(SKEL_JOINTS, nt_skeletal_assets_skeleton(rig)->joint_count);
 
-    nt_resource_unload(pid_a);
+    nt_resource_unload(opened_a);
     nt_resource_step();
     TEST_ASSERT_FALSE(nt_resource_is_ready(run));
     TEST_ASSERT_FALSE(nt_resource_is_ready(rig));

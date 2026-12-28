@@ -1066,9 +1066,9 @@ static void select_level(uint32_t level) {
 
 // #region pack and GPU lifetimes
 enum { PACK_UI, PACK_CORE, PACK_SPACE, PACK_COUNT };
-static nt_hash32_t s_packs[PACK_COUNT];
+static nt_pack_t s_packs[PACK_COUNT];
 
-static nt_hash32_t load_pack(const char *filename) {
+static nt_pack_t load_pack(const char *filename) {
     char path[256];
 #ifdef NT_CDN_URL
     (void)snprintf(path, sizeof(path), NT_CDN_URL "/asteroids/%s", filename);

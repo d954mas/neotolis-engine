@@ -93,9 +93,9 @@ static nt_texture_t make_fallback_texture(void) {
 
 /* ---- Resource handles ---- */
 
-static nt_hash32_t s_base_pack_id;
-static nt_hash32_t s_pixel_pack_id;
-static nt_hash32_t s_hires_pack_id;
+static nt_pack_t s_base_pack_id;
+static nt_pack_t s_pixel_pack_id;
+static nt_pack_t s_hires_pack_id;
 
 static nt_resource_t s_mesh_handle;
 static nt_resource_t s_lenna_handle;
@@ -114,7 +114,7 @@ static void link_programs(void) {
 }
 
 static bool s_hires_preferred = true;
-static nt_hash32_t s_lenna_pack; /* pack whose entry stands under the lenna name; 0 = none */
+static nt_pack_t s_lenna_pack; /* pack whose entry stands under the lenna name; 0 = none */
 static nt_resource_t s_fallback_handle;
 
 /* ---- Entities ---- */
@@ -151,13 +151,13 @@ static bool s_hires_dumped;
 /* ---- Texture choice ---- */
 
 /* The preferred READY texture pack, else the other one; 0 while neither is READY. */
-static nt_hash32_t best_lenna_pack(void) {
-    const nt_hash32_t first = s_hires_preferred ? s_hires_pack_id : s_pixel_pack_id;
-    const nt_hash32_t second = s_hires_preferred ? s_pixel_pack_id : s_hires_pack_id;
+static nt_pack_t best_lenna_pack(void) {
+    const nt_pack_t first = s_hires_preferred ? s_hires_pack_id : s_pixel_pack_id;
+    const nt_pack_t second = s_hires_preferred ? s_pixel_pack_id : s_hires_pack_id;
     if (nt_resource_pack_state(first) == NT_PACK_STATE_READY) {
         return first;
     }
-    return nt_resource_pack_state(second) == NT_PACK_STATE_READY ? second : (nt_hash32_t){0};
+    return nt_resource_pack_state(second) == NT_PACK_STATE_READY ? second : (nt_pack_t){0};
 }
 
 static void print_status(void) {
@@ -220,7 +220,7 @@ static void frame(void) {
             nt_log_info("======== UNLOAD ALL ========");
             nt_resource_unload(s_pixel_pack_id);
             nt_resource_unload(s_hires_pack_id);
-            s_lenna_pack = (nt_hash32_t){0};
+            s_lenna_pack = (nt_pack_t){0};
             s_load_state = STATE_EMPTY;
             print_status();
         }
@@ -240,8 +240,8 @@ static void frame(void) {
         nt_resource_assign_all(s_base_pack_id);
         nt_resource_close(s_base_pack_id);
     }
-    const nt_hash32_t best = best_lenna_pack();
-    if (best.value != 0 && best.value != s_lenna_pack.value) {
+    const nt_pack_t best = best_lenna_pack();
+    if (best.id != 0 && best.id != s_lenna_pack.id) {
         nt_resource_assign(s_lenna_handle, best, ASSET_TEXTURE_TEXTURES_LENNA);
         s_lenna_pack = best;
     }

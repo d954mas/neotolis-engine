@@ -199,12 +199,10 @@ static nt_resource_t register_test_atlas_ppu(uint64_t atlas_rid, float ppu) {
 
     char pack_name[32];
     (void)snprintf(pack_name, sizeof(pack_name), "atlas_pack_%u", s_vpack_counter++);
-    nt_hash32_t pid = nt_hash32_str(pack_name);
-
-    nt_resource_open_memory(pid, pack_blob, pack_total);
+    const nt_pack_t pack = nt_resource_open_memory(pack_name, pack_blob, pack_total);
 
     nt_resource_t atlas = nt_resource_declare((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
-    nt_resource_assign(atlas, pid, (nt_hash64_t){.value = atlas_rid});
+    nt_resource_assign(atlas, pack, (nt_hash64_t){.value = atlas_rid});
     TEST_ASSERT_TRUE(atlas.id != 0);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));
@@ -1406,10 +1404,9 @@ void test_emit_slice9_bands_follow_pixels_per_unit(void) {
         uint8_t *pack = build_atlas_pack(0xB8ULL, atlas_blob, atlas_size, &pack_size);
         char pack_name[32];
         (void)snprintf(pack_name, sizeof(pack_name), "atlas_pack_%u", s_vpack_counter++);
-        const nt_hash32_t pid = nt_hash32_str(pack_name);
-        nt_resource_open_memory(pid, pack, pack_size);
+        const nt_pack_t opened = nt_resource_open_memory(pack_name, pack, pack_size);
         s_atlas_res = nt_resource_declare((nt_hash64_t){0xB8ULL}, NT_ASSET_ATLAS);
-        nt_resource_assign(s_atlas_res, pid, (nt_hash64_t){0xB8ULL});
+        nt_resource_assign(s_atlas_res, opened, (nt_hash64_t){0xB8ULL});
         nt_resource_step();
         TEST_ASSERT_TRUE(nt_resource_is_ready(s_atlas_res));
         /* The replacement is its own object with its own indices: find the region by name again. */

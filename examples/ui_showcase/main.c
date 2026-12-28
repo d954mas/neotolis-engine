@@ -522,7 +522,7 @@ static NT_UI_DECLARE_ARENA(s_ui_arena, UI_ARENA_SIZE);
 
 static nt_ui_context_t *s_ctx;
 
-static nt_hash32_t s_pack_id;
+static nt_pack_t s_pack_id;
 static nt_resource_t s_atlas_handle;
 /* Rich-text family resources: DejaVu R/B/I/BI faces baked into the pack (variant slots). */
 /* Radial: shared extended-layout VS + flat SDF FS + textured reveal FS. */

@@ -82,11 +82,12 @@ static nt_atlas_t load_atlas(const char *path, const char *atlas_name) {
     size_t pack_len = 0;
     uint8_t *pack = read_bin_file(path, &pack_len);
     TEST_ASSERT_NOT_NULL_MESSAGE(pack, "read produced pack");
-    const nt_hash32_t pack_id = {0xE2E0U + s_pack_count++};
-    nt_resource_open_memory(pack_id, pack, (uint32_t)pack_len);
+    char pack_path[16];
+    (void)snprintf(pack_path, sizeof pack_path, "e2e_%u", s_pack_count++);
+    const nt_pack_t opened = nt_resource_open_memory(pack_path, pack, (uint32_t)pack_len);
     s_atlas_res = nt_resource_declare(nt_hash64_str(atlas_name), NT_ASSET_ATLAS);
     const uint32_t previous = nt_resource_get(s_atlas_res);
-    nt_resource_assign(s_atlas_res, pack_id, nt_hash64_str(atlas_name));
+    nt_resource_assign(s_atlas_res, opened, nt_hash64_str(atlas_name));
     nt_resource_step();
     TEST_ASSERT_TRUE_MESSAGE(nt_resource_is_ready(s_atlas_res), "the builder pack must activate in the runtime");
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(previous, nt_resource_get(s_atlas_res), "the builder pack must activate in the runtime");

@@ -97,8 +97,8 @@ static struct {
 static nt_ui_context_t *s_ctx;
 static uint8_t s_ui_arena[1U << 20];
 
-static nt_hash32_t s_pack_id;
-static nt_hash32_t s_basis_pack_id;
+static nt_pack_t s_pack_id;
+static nt_pack_t s_basis_pack_id;
 static nt_resource_t s_atlas_handle;
 #if defined(__EMSCRIPTEN__)
 /* Read only by the web probes. basis_fixture.ntpack textures, ETC1S when admitted and UASTC otherwise; both activate through the
@@ -973,7 +973,7 @@ EMSCRIPTEN_KEEPALIVE void nt_test_hide_probe(int mode) {
 static uint8_t s_nt_http_body[300];
 static uint32_t s_nt_http_body_size;
 static nt_http_request_t s_nt_http_req;
-static nt_hash32_t s_nt_stall_pack_id;
+static nt_pack_t s_nt_stall_pack_id;
 
 EMSCRIPTEN_KEEPALIVE void nt_test_pack_stall_start(int mode) {
     static const char *const paths[] = {"/pack-stall-headers", "/pack-stall-body", "/pack-missing"};

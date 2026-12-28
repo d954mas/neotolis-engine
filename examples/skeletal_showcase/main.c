@@ -545,9 +545,9 @@ static uint32_t s_humanoid_joint_ids[HUMANOID_JOINT_COUNT];
 static nt_resource_t s_rig_resource[RIG_COUNT]; /* RIG_HUMANOID stays NT_RESOURCE_INVALID */
 static nt_resource_t s_clip_resource[CLIP_COUNT];
 static uint32_t s_clips_reload_count;
-static nt_hash32_t s_main_pack;
-static nt_hash32_t s_clips_pack;
-static nt_hash32_t s_extra_pack; /* 0 while it is not wanted */
+static nt_pack_t s_main_pack;
+static nt_pack_t s_clips_pack;
+static nt_pack_t s_extra_pack; /* 0 while it is not wanted */
 static struct {
     nt_texture_t depth_tex;
     nt_render_target_t depth_rt;
@@ -2440,7 +2440,7 @@ static void shutdown_mesh_scene(void) {
 // #endregion
 
 // #region resources
-static nt_hash32_t open_pack(const char *name);
+static nt_pack_t open_pack(const char *name);
 
 static bool s_pending_reload_clips;
 static bool s_pending_toggle_extra;
@@ -2460,7 +2460,7 @@ static void take_ready_packs(void) {
         nt_ui_set_font(s_ui, 0U, s_font);
     }
     /* Each open is taken once: close makes the state NONE. */
-    const nt_hash32_t packs[] = {s_main_pack, s_clips_pack, s_extra_pack};
+    const nt_pack_t packs[] = {s_main_pack, s_clips_pack, s_extra_pack};
     for (uint32_t i = 0; i < 3; ++i) {
         if (nt_resource_pack_state(packs[i]) == NT_PACK_STATE_READY) {
             nt_resource_assign_all(packs[i]);
@@ -2484,11 +2484,11 @@ static bool apply_pending_pack_actions(void) {
     }
     if (s_pending_toggle_extra) {
         s_pending_toggle_extra = false;
-        if (s_extra_pack.value == 0) {
+        if (s_extra_pack.id == 0) {
             s_extra_pack = open_pack("skeletal_showcase_extra_clips");
         } else {
             nt_resource_unload(s_extra_pack);
-            s_extra_pack = (nt_hash32_t){0};
+            s_extra_pack = (nt_pack_t){0};
             if (s_skinned_scene.player.clip == KNIGHT_CLIP_EXTRA) {
                 player_deselect_clip(&s_skinned_scene.player);
             }
@@ -2859,13 +2859,13 @@ static void skinned_declare_controls(void) {
             if (text_button_fixed(nt_ui_id("skinned/reload_clips"), "Reload clips", false, 114.0F, 30.0F)) {
                 reload_clips_pack();
             }
-            if (text_button_fixed(nt_ui_id("skinned/extra_pack"), s_extra_pack.value != 0 ? "Unload extra" : "Load +Cheer", s_extra_pack.value != 0, 126.0F, 30.0F)) {
+            if (text_button_fixed(nt_ui_id("skinned/extra_pack"), s_extra_pack.id != 0 ? "Unload extra" : "Load +Cheer", s_extra_pack.id != 0, 126.0F, 30.0F)) {
                 toggle_extra_pack();
             }
         }
         char pack_buf[128];
         const char *extra_state = "not loaded";
-        if (s_extra_pack.value != 0) {
+        if (s_extra_pack.id != 0) {
             extra_state = nt_resource_is_ready(s_clip_resource[KNIGHT_CLIP_EXTRA]) ? "ready" : "loading";
         }
         (void)snprintf(pack_buf, sizeof pack_buf, "Reloads: %u | Extra: %s", s_clips_reload_count, extra_state);
@@ -3034,7 +3034,7 @@ static void baked_crowd_declare_controls(void) {
             }
         }
         CLAY({.layout = {.layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 5}}) {
-            if (text_button_fixed(nt_ui_id("baked_crowd/extra_pack"), s_extra_pack.value != 0 ? "Unload extra" : "Load +Cheer", s_extra_pack.value != 0, 118.0F, 28.0F)) {
+            if (text_button_fixed(nt_ui_id("baked_crowd/extra_pack"), s_extra_pack.id != 0 ? "Unload extra" : "Load +Cheer", s_extra_pack.id != 0, 118.0F, 28.0F)) {
                 toggle_extra_pack();
             }
             const bool can_swap = s_baked_crowd.extra_clip != NULL;
@@ -4782,7 +4782,7 @@ static void reset_active_scene(void) {
 
 // #region frame and init
 /* Every pack comes from the same CDN folder or the local assets dir. */
-static nt_hash32_t open_pack(const char *name) {
+static nt_pack_t open_pack(const char *name) {
     char path[256];
 #ifdef NT_CDN_URL
     const int len = snprintf(path, sizeof path, "%s/skeletal_showcase/%s.ntpack", NT_CDN_URL, name);

@@ -126,12 +126,10 @@ static nt_atlas_t register_test_atlas(uint64_t atlas_rid) {
 
     char pack_name[32];
     (void)snprintf(pack_name, sizeof(pack_name), "atlas_pack_%u", s_vpack_counter++);
-    nt_hash32_t pid = nt_hash32_str(pack_name);
-
-    nt_resource_open_memory(pid, pack_blob, pack_total);
+    const nt_pack_t pack = nt_resource_open_memory(pack_name, pack_blob, pack_total);
 
     nt_resource_t atlas = nt_resource_declare((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
-    nt_resource_assign(atlas, pid, (nt_hash64_t){.value = atlas_rid});
+    nt_resource_assign(atlas, pack, (nt_hash64_t){.value = atlas_rid});
     TEST_ASSERT_TRUE(atlas.id != 0);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));
@@ -309,12 +307,10 @@ static nt_atlas_t register_slice9_atlas(uint64_t rid) {
 
     char pack_name[32];
     (void)snprintf(pack_name, sizeof(pack_name), "s9_pack_%u", s_vpack_counter++);
-    nt_hash32_t pid = nt_hash32_str(pack_name);
-
-    nt_resource_open_memory(pid, pack_blob, pack_total);
+    const nt_pack_t pack = nt_resource_open_memory(pack_name, pack_blob, pack_total);
 
     nt_resource_t atlas = nt_resource_declare((nt_hash64_t){.value = rid}, NT_ASSET_ATLAS);
-    nt_resource_assign(atlas, pid, (nt_hash64_t){.value = rid});
+    nt_resource_assign(atlas, pack, (nt_hash64_t){.value = rid});
     TEST_ASSERT_TRUE(atlas.id != 0);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));

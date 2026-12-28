@@ -118,7 +118,7 @@ enum { PACK_CORE, PACK_GEO, PACK_TEX, PACK_FULL, PACK_COUNT };
 #define PACK_DIR "assets/"
 #endif
 static const char *const s_pack_paths[PACK_COUNT] = {PACK_DIR "sponza_core.ntpack", PACK_DIR "sponza_geo.ntpack", PACK_DIR "sponza_tex.ntpack", PACK_DIR "sponza_full.ntpack"};
-static nt_hash32_t s_packs[PACK_COUNT];
+static nt_pack_t s_packs[PACK_COUNT];
 static uint32_t s_packs_assigned; /* the pack with this index is the one loading */
 
 static nt_resource_t s_manifest_handle;
@@ -412,7 +412,7 @@ static void frame(void) {
         load_scene_from_manifest();
     }
 
-    if (!s_loading_done && s_scene_loaded && s_packs_assigned > PACK_GEO) {
+    if (!s_loading_done && s_scene_loaded && s_packs_assigned > PACK_GEO && !g_nt_gfx.context_lost) {
         s_loading_done = true;
         /* Loading screen gone: a time budget avoids frame spikes while textures stream in. A measured run
          * starts once the last pack is assigned, so there everything must be created in that frame. */

@@ -77,8 +77,8 @@ static nt_font_t s_font;
 static nt_material_t s_text_material;
 static nt_program_ref_t s_text_program;
 
-static nt_hash32_t s_base_pack_id;
-static nt_hash32_t s_cjk_pack_id;
+static nt_pack_t s_base_pack_id;
+static nt_pack_t s_cjk_pack_id;
 static bool s_cjk_filled;
 
 /* ---- Resize tracking (skip trackball during window resize drag) ---- */

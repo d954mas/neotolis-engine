@@ -76,8 +76,8 @@
 
 /* ---- State ---- */
 
-static nt_hash32_t s_pack_id;
-static nt_hash32_t s_hd_pack_id;
+static nt_pack_t s_pack_id;
+static nt_pack_t s_hd_pack_id;
 
 static nt_resource_t s_atlas_handle;
 
@@ -86,7 +86,7 @@ static nt_resource_t s_atlas_handle;
  * The first toggle opens the HD pack; each switch assigns the wanted pack's entries over the same names. Each
  * assign shows another atlas object; sprite sync finds every live sprite's region again by name in the new one. */
 static bool s_hd_wanted;
-static nt_hash32_t s_shown_pack; /* the quality pack assigned last, 0 = none yet */
+static nt_pack_t s_shown_pack; /* the quality pack assigned last, 0 = none yet */
 
 static nt_material_t s_sprite_material;
 
@@ -247,9 +247,9 @@ static void frame(void) {
 #endif
 
     /* SD goes first: only it carries the shaders and the font. */
-    const nt_hash32_t wanted_pack = s_hd_wanted && s_shown_pack.value != 0 ? s_hd_pack_id : s_pack_id;
-    if (wanted_pack.value != s_shown_pack.value && nt_resource_pack_state(wanted_pack) == NT_PACK_STATE_READY) {
-        if (s_shown_pack.value == 0) {
+    const nt_pack_t wanted_pack = s_hd_wanted && s_shown_pack.id != 0 ? s_hd_pack_id : s_pack_id;
+    if (wanted_pack.id != s_shown_pack.id && nt_resource_pack_state(wanted_pack) == NT_PACK_STATE_READY) {
+        if (s_shown_pack.id == 0) {
             uint32_t size = 0;
             const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_BUNNYMARK_FONT_OVERLAY, &size);
             nt_font_fill(s_overlay_font, bytes, size);

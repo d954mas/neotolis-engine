@@ -43,7 +43,7 @@ report `NT_ASSET_STATE_FAILED`, which a game watches after a loss. The next `nt_
 the pack; how the game retries by itself is in [Resource System, Model](resource.md#model).
 
 A changed file is accepted once no name uses the pack: `nt_resource_unload`, then `nt_resource_open`.
-`nt_resource_open_memory` checks its bytes inside the call, so other bytes under the same id need a step
+`nt_resource_open_memory` checks its bytes inside the call, so other bytes under the same path need a step
 before it.
 
 ## HTTP requests — nt_http contract
@@ -155,7 +155,8 @@ shutdown/init.
 `nt_resource_step()` creates the assets that names point at, in declaration order of the names,
 until the limit of `nt_resource_set_activate_time_budget` runs out. By default there is no limit, and
 everything assigned from a READY pack exists after one step; a game that streams while it draws sets
-one. A step attempts at least one asset. One activation is never interrupted. Entries without a name are
+one after the step that follows its first `assign_all`: set earlier, it spreads that load over many
+frames. A step attempts at least one asset. One activation is never interrupted. Entries without a name are
 never created. The order of the whole step is in
 [Resource System](resource.md#resource-step); callbacks follow the
 [callback contract](resource.md#resource-callback-contract).
@@ -163,7 +164,7 @@ never created. The order of the whole step is in
 ## Retry policy
 
 A failed attempt (a transport error, a non-2xx status, an empty body, no free I/O slot) is repeated after a
-delay that grows by half each time, from 500 ms to 10 s by default. By default attempts never run out: a
+delay that grows by half each time, from 500 ms to 10 s by default; the pack is LOADING meanwhile. By default attempts never run out: a
 player's connection may come back, and a wrong path stays LOADING. `nt_resource_set_retry_policy` changes the
 delays and limits the attempts, the first one included; `1` disables retries. After the last attempt the pack is
 FAILED with an error log and the game decides: show an error, or [try again](resource.md#model). Each load and

@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -76,7 +77,7 @@ static uint32_t build_blob_pages(uint8_t *out, uint32_t cap, uint16_t page_count
 static uint32_t build_blob(uint8_t *out, uint32_t cap) { return build_blob_pages(out, cap, 1); }
 
 /* Opens and assigns the atlas bytes with `page_count` 1x1 pages named as build_blob_pages names them. */
-static nt_hash32_t open_blob(const uint8_t *buf, uint32_t size, uint16_t page_count) {
+static nt_pack_t open_blob(const uint8_t *buf, uint32_t size, uint16_t page_count) {
     TEST_ASSERT_TRUE_MESSAGE(s_pack_count < MAX_TEST_PACKS, "test pack overflow");
     nt_test_page_t pages[NT_ATLAS_MAX_PAGES];
     for (uint16_t pg = 0; pg < page_count; pg++) {
@@ -85,18 +86,19 @@ static nt_hash32_t open_blob(const uint8_t *buf, uint32_t size, uint16_t page_co
     uint32_t pack_size = 0;
     uint8_t *pack = nt_test_build_atlas_pack(BLOB_ATLAS_ID, buf, size, pages, page_count, &pack_size);
     TEST_ASSERT_NOT_NULL(pack);
-    const nt_hash32_t pack_id = {0xBA0U + s_pack_count++};
-    nt_resource_open_memory(pack_id, pack, pack_size);
-    nt_resource_assign(nt_resource_declare((nt_hash64_t){BLOB_ATLAS_ID}, NT_ASSET_ATLAS), pack_id, (nt_hash64_t){BLOB_ATLAS_ID});
-    return pack_id;
+    char path[16];
+    (void)snprintf(path, sizeof path, "atlas_%u", s_pack_count++);
+    const nt_pack_t opened = nt_resource_open_memory(path, pack, pack_size);
+    nt_resource_assign(nt_resource_declare((nt_hash64_t){BLOB_ATLAS_ID}, NT_ASSET_ATLAS), opened, (nt_hash64_t){BLOB_ATLAS_ID});
+    return opened;
 }
 
 /* Activation asserts `want` before it builds any state; the pack then goes so the next blob runs alone. */
 static void assert_blob_asserts_with_pages(const uint8_t *buf, uint32_t size, uint16_t page_count, const char *want) {
-    const nt_hash32_t pack_id = open_blob(buf, size, page_count);
+    const nt_pack_t pack = open_blob(buf, size, page_count);
     NT_TEST_EXPECT_ASSERT(nt_resource_step());
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(nt_test_assert_last_expr, want), nt_test_assert_last_expr);
-    nt_resource_unload(pack_id);
+    nt_resource_unload(pack);
 }
 
 static void assert_blob_asserts(const uint8_t *buf, uint32_t size, const char *want) { assert_blob_asserts_with_pages(buf, size, 1, want); }
@@ -106,12 +108,12 @@ static void assert_blob_asserts(const uint8_t *buf, uint32_t size, const char *w
 #define SPAN_OOB "total_vertex_count - region->vertex_start" /* the expression outgrows the captured 256 chars */
 
 static void assert_blob_activates(const uint8_t *buf, uint32_t size, uint16_t page_count) {
-    const nt_hash32_t pack_id = open_blob(buf, size, page_count);
+    const nt_pack_t pack = open_blob(buf, size, page_count);
     nt_resource_step();
     const nt_atlas_t atlas = {nt_resource_get(nt_resource_declare((nt_hash64_t){BLOB_ATLAS_ID}, NT_ASSET_ATLAS))};
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, atlas.id, "a valid blob must activate");
     TEST_ASSERT_EQUAL_UINT8(page_count, nt_atlas_page_count(atlas));
-    nt_resource_unload(pack_id);
+    nt_resource_unload(pack);
     nt_resource_step();
 }
 

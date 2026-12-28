@@ -32,6 +32,7 @@ static const uint64_t k_mock_page_ids[1] = {0xFEED0001ULL};
 
 static bool s_atlas_initialized;
 static nt_resource_t s_atlas_res;
+static nt_pack_t s_atlas_pack;
 
 /* ---- Atlas fixture: full resource pipeline ---- */
 
@@ -121,10 +122,10 @@ static void setup_atlas_fixture(bool resolve_now) {
     nt_resource_init();
     nt_atlas_init(2);
 
-    nt_resource_open_memory((nt_hash32_t){.value = 0xDEAD}, pack_blob, pack_size);
+    s_atlas_pack = nt_resource_open_memory("atlas", pack_blob, pack_size);
 
     s_atlas_res = nt_resource_declare((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
-    nt_resource_assign(s_atlas_res, (nt_hash32_t){.value = 0xDEAD}, (nt_hash64_t){.value = atlas_rid});
+    nt_resource_assign(s_atlas_res, s_atlas_pack, (nt_hash64_t){.value = atlas_rid});
     TEST_ASSERT_TRUE(s_atlas_res.id != 0);
 
     if (resolve_now) {
@@ -351,8 +352,8 @@ void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
     uint32_t pack_size = 0;
     uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size, &pack_size);
 
-    nt_resource_open_memory((nt_hash32_t){.value = 0xBEEF}, pack_blob, pack_size);
-    nt_resource_assign(s_atlas_res, (nt_hash32_t){.value = 0xBEEF}, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
+    const nt_pack_t other = nt_resource_open_memory("other_atlas", pack_blob, pack_size);
+    nt_resource_assign(s_atlas_res, other, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
 
     nt_resource_step();
     nt_sprite_comp_sync_resources();
@@ -391,8 +392,8 @@ void test_sprite_sync_preserves_override_on_atlas_republish(void) {
     uint32_t pack_size = 0;
     uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size, &pack_size);
 
-    nt_resource_open_memory((nt_hash32_t){.value = 0xBEEF}, pack_blob, pack_size);
-    nt_resource_assign(s_atlas_res, (nt_hash32_t){.value = 0xBEEF}, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
+    const nt_pack_t other = nt_resource_open_memory("other_atlas", pack_blob, pack_size);
+    nt_resource_assign(s_atlas_res, other, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
 
     nt_resource_step();
     nt_sprite_comp_sync_resources();
@@ -460,8 +461,8 @@ void test_sprite_sync_unresolves_when_replacement_drops_the_region(void) {
     uint32_t pack_size = 0;
     uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size, &pack_size);
 
-    nt_resource_open_memory((nt_hash32_t){.value = 0xBEEF}, pack_blob, pack_size);
-    nt_resource_assign(s_atlas_res, (nt_hash32_t){.value = 0xBEEF}, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
+    const nt_pack_t other = nt_resource_open_memory("other_atlas", pack_blob, pack_size);
+    nt_resource_assign(s_atlas_res, other, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
 
     nt_resource_step();
     nt_sprite_comp_sync_resources();
@@ -469,7 +470,7 @@ void test_sprite_sync_unresolves_when_replacement_drops_the_region(void) {
     TEST_ASSERT_FALSE(nt_sprite_comp_is_resolved(e));
     TEST_ASSERT_EQUAL_UINT64(FIXTURE_R1_HASH, nt_sprite_comp_ref(e)->name_hash); /* the name stays for the next atlas */
 
-    nt_resource_assign(s_atlas_res, (nt_hash32_t){.value = 0xDEAD}, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
+    nt_resource_assign(s_atlas_res, s_atlas_pack, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
     nt_resource_step();
     nt_sprite_comp_sync_resources();
     TEST_ASSERT_TRUE(nt_sprite_comp_is_resolved(e));
@@ -656,7 +657,7 @@ void test_sprite_view_without_sync_after_clear_step_asserts(void) {
     nt_sprite_comp_add(e);
     nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R0_HASH));
     nt_sprite_comp_sync_resources();
-    nt_resource_unload((nt_hash32_t){.value = 0xDEAD});
+    nt_resource_unload(s_atlas_pack);
     nt_resource_step();
     NT_TEST_EXPECT_ASSERT((void)nt_sprite_comp_view());
     nt_sprite_comp_sync_resources();

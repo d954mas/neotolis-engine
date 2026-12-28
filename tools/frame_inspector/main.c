@@ -244,7 +244,7 @@ static nt_ui_context_t *s_ctx;
 static void *s_ui_arena;
 static nt_resource_t s_atlas;
 static nt_font_t s_font;
-static nt_hash32_t s_pack;
+static nt_pack_t s_pack;
 static nt_material_t s_sprite_material, s_text_material;
 static nt_program_ref_t s_sprite_program, s_text_program;
 

@@ -2,6 +2,7 @@
 #include "test_helpers/nt_gfx_test_frame.h"
 #include "test_helpers/nt_test_pack.h"
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -60,9 +61,9 @@ static void load_asset(nt_hash64_t rid, uint8_t type, const void *data, uint32_t
     memcpy(blob + header_size, data, size);
     header->checksum = nt_test_pack_checksum(blob, total_size);
 
-    const nt_hash32_t pack = {.value = ++s_test_pack_count};
-    nt_resource_open_memory(pack, blob, total_size);
-    nt_resource_assign_all(pack);
+    char path[16];
+    (void)snprintf(path, sizeof path, "asset_%u", s_test_pack_count++);
+    nt_resource_assign_all(nt_resource_open_memory(path, blob, total_size));
 }
 
 static void load_manifest(void) {

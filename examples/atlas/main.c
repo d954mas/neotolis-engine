@@ -77,7 +77,7 @@ static nt_texture_t make_fallback_texture(void) {
 
 /* ---- Resource handles ---- */
 
-static nt_hash32_t s_pack_id;
+static nt_pack_t s_pack_id;
 
 static nt_resource_t s_mesh_handle;
 static nt_resource_t s_atlas_handle;

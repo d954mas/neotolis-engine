@@ -120,7 +120,7 @@ static void test_ui_follows_a_replacement_atlas(void) {
     assert_ui_draws_from(second);
 
     ui_walker_fixture_end_frame(&s_fx);
-    nt_resource_assign(s_fx.atlas.handle, s_fx.atlas._atlas_pack_id, s_fx.atlas._atlas_rid);
+    nt_resource_assign(s_fx.atlas.handle, s_fx.atlas._atlas_pack, s_fx.atlas._atlas_rid);
     nt_resource_step();
     minimal_ui_atlas_destroy(&replacement);
     ui_walker_fixture_next_frame(&s_fx);

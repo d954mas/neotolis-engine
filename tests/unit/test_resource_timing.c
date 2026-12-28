@@ -15,7 +15,7 @@ static double s_seconds;
 static double s_tick;
 static uint32_t s_reads;
 static NtPackHeader s_pack;
-static const nt_hash32_t s_id = {1};
+static nt_pack_t s_memory;
 static uint8_t s_blob[104];
 static uint8_t s_other_blob[104];
 static uint32_t s_activations;
@@ -23,7 +23,7 @@ static uint8_t s_activation_order[8];
 static double s_activation_seconds;
 static const char *const s_path_a = "test_resource_timing_a.ntpack";
 static const char *const s_path_b = "test_resource_timing_b.ntpack";
-static const nt_hash32_t s_other_id = {2};
+static nt_pack_t s_other_memory;
 
 static void make_blob(void) {
     memset(s_blob, 0, sizeof s_blob);
@@ -73,15 +73,15 @@ static uint32_t activate(const uint8_t *data, uint32_t size) {
 static void register_shader(nt_activate_fn fn) { nt_resource_register_type(NT_ASSET_SHADER_CODE, fn, deactivate); }
 
 /* The registry takes its own heap copy of the static bytes. */
-static void open_copy(nt_hash32_t id, const void *data, uint32_t size) {
+static nt_pack_t open_copy(const char *path, const void *data, uint32_t size) {
     uint8_t *blob = (uint8_t *)malloc(size);
     TEST_ASSERT_NOT_NULL(blob);
     memcpy(blob, data, size);
-    nt_resource_open_memory(id, blob, size);
+    return nt_resource_open_memory(path, blob, size);
 }
 
 /* Declares the name `name` and assigns the entry of the same id to it. */
-static nt_resource_t assign(nt_hash32_t pack, uint64_t name) {
+static nt_resource_t assign(nt_pack_t pack, uint64_t name) {
     const nt_resource_t res = nt_resource_declare((nt_hash64_t){name}, NT_ASSET_SHADER_CODE);
     nt_resource_assign(res, pack, (nt_hash64_t){name});
     return res;
@@ -130,14 +130,14 @@ static void test_direct_parse_and_rejection_replace_last_result(void) {
     TEST_ASSERT_TRUE(nt_resource_get_last_step_ms() == 0.0F);
     TEST_ASSERT_TRUE(nt_resource_get_last_activate_ms() == 0.0F);
     s_pack.checksum ^= 1U;
-    open_copy(s_id, &s_pack, sizeof s_pack);
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(s_id));
+    s_memory = open_copy("memory", &s_pack, sizeof s_pack);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(s_memory));
     assert_parse(125);
-    nt_resource_close(s_id);
+    nt_resource_close(s_memory);
     s_pack.checksum ^= 1U;
     s_tick = 0.25;
-    open_copy(s_id, &s_pack, sizeof s_pack);
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(s_id));
+    s_memory = open_copy("memory", &s_pack, sizeof s_pack);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(s_memory));
     assert_parse(250);
 #if NT_RESOURCE_TIMING_ENABLED
     TEST_ASSERT_EQUAL_UINT32(4, s_reads);
@@ -162,7 +162,7 @@ static void assert_bytes(uint64_t expected) {
 }
 
 static void test_steps_refresh_step_and_preserve_parse(void) {
-    open_copy(s_id, &s_pack, sizeof s_pack);
+    s_memory = open_copy("memory", &s_pack, sizeof s_pack);
     const nt_resource_t bound = nt_resource_declare((nt_hash64_t){1}, NT_ASSET_SHADER_CODE);
     nt_resource_bind(bound, 1);
     s_reads = 0;
@@ -189,9 +189,9 @@ static void test_budget_stops_after_one_slow_activation(void) {
     s_activation_seconds = 0.25;
     nt_resource_set_activate_time_budget(125.0F);
     register_shader(activate);
-    open_copy(s_id, s_blob, sizeof s_blob);
-    const nt_resource_t first = assign(s_id, 101);
-    const nt_resource_t last = assign(s_id, 103);
+    s_memory = open_copy("memory", s_blob, sizeof s_blob);
+    const nt_resource_t first = assign(s_memory, 101);
+    const nt_resource_t last = assign(s_memory, 103);
     s_reads = 0;
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(1, s_activations);
@@ -208,7 +208,7 @@ static void test_budget_stops_after_one_slow_activation(void) {
     TEST_ASSERT_EQUAL_UINT32(2, s_activations);
     TEST_ASSERT_EQUAL_UINT32(102, nt_resource_get(last));
     assert_step(250, 250);
-    const nt_resource_t duplicate = assign(s_id, 102); /* alias of 101: no activation */
+    const nt_resource_t duplicate = assign(s_memory, 102); /* alias of 101: no activation */
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(nt_resource_get(first), nt_resource_get(duplicate));
     TEST_ASSERT_EQUAL_UINT32(2, s_activations);
@@ -219,8 +219,8 @@ static void test_multiple_parses_do_not_sum(void) {
     write_pack(s_path_a, s_blob, sizeof s_blob);
     s_pack.magic = 0;
     write_pack(s_path_b, &s_pack, sizeof s_pack);
-    const nt_hash32_t good = nt_resource_open(s_path_a);
-    const nt_hash32_t bad = nt_resource_open(s_path_b);
+    const nt_pack_t good = nt_resource_open(s_path_a);
+    const nt_pack_t bad = nt_resource_open(s_path_b);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(good));
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(bad));
@@ -235,13 +235,13 @@ static void test_budget_resumes_in_name_order(void) {
     s_activation_seconds = 0.25;
     nt_resource_set_activate_time_budget(125.0F);
     register_shader(activate);
-    open_copy(s_id, s_blob, sizeof s_blob);
+    s_memory = open_copy("memory", s_blob, sizeof s_blob);
     make_other_blob();
-    open_copy(s_other_id, s_other_blob, sizeof s_other_blob);
-    const nt_resource_t first = assign(s_other_id, 203);
-    (void)assign(s_id, 103);
-    (void)assign(s_other_id, 201);
-    const nt_resource_t last = assign(s_id, 101);
+    s_other_memory = open_copy("other", s_other_blob, sizeof s_other_blob);
+    const nt_resource_t first = assign(s_other_memory, 203);
+    (void)assign(s_memory, 103);
+    (void)assign(s_other_memory, 201);
+    const nt_resource_t last = assign(s_memory, 101);
     for (uint32_t step = 1; step <= 4; ++step) {
         nt_resource_step();
         TEST_ASSERT_EQUAL_UINT32(step, s_activations);
@@ -257,9 +257,9 @@ static void test_budget_resumes_in_name_order(void) {
 static void test_resident_bytes_across_close_reread_and_forget(void) {
     register_shader(activate);
     assert_bytes(0);
-    open_copy(s_other_id, &s_pack, sizeof s_pack);
+    s_other_memory = open_copy("other", &s_pack, sizeof s_pack);
     write_pack(s_path_a, s_blob, sizeof s_blob);
-    const nt_hash32_t file = nt_resource_open(s_path_a);
+    const nt_pack_t file = nt_resource_open(s_path_a);
     nt_resource_step();
     const nt_resource_t first = assign(file, 101);
     (void)assign(file, 103);
@@ -282,7 +282,7 @@ static void test_resident_bytes_across_close_reread_and_forget(void) {
     nt_resource_unload(file);
     nt_resource_step();
     assert_bytes(sizeof s_pack);
-    nt_resource_close(s_other_id);
+    nt_resource_close(s_other_memory);
     nt_resource_step();
     assert_bytes(0);
 }
@@ -304,7 +304,7 @@ static void test_retry_waits_until_deadline(void) {
     s_tick = 0.0;
     s_seconds = 1.0;
     nt_resource_set_retry_policy(4, 1000, 2000);
-    const nt_hash32_t file = nt_resource_open(s_path_a);
+    const nt_pack_t file = nt_resource_open(s_path_a);
     static const double waits[] = {1.0, 1.5, 2.0}; /* seconds; the third is clamped */
     for (uint32_t i = 0; i < 3; i++) {
         nt_resource_step(); /* takes the failure */
@@ -323,7 +323,7 @@ static void test_retry_waits_until_deadline(void) {
 static void test_default_first_retry_waits_500_ms(void) {
     s_tick = 0.0;
     s_seconds = 1.0;
-    const nt_hash32_t file = nt_resource_open(s_path_a);
+    const nt_pack_t file = nt_resource_open(s_path_a);
     nt_resource_step(); /* takes the failure */
     write_pack(s_path_a, &s_pack, sizeof s_pack);
     s_seconds += 0.4;
@@ -338,7 +338,7 @@ static void test_default_first_retry_waits_500_ms(void) {
 static void test_default_retry_never_gives_up(void) {
     s_tick = 0.0;
     s_seconds = 1.0;
-    const nt_hash32_t file = nt_resource_open(s_path_a);
+    const nt_pack_t file = nt_resource_open(s_path_a);
     nt_resource_step(); /* takes the failure */
     for (uint32_t i = 0; i < 100; i++) {
         s_seconds += 10.0;

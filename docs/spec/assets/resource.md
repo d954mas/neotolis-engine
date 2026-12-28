@@ -10,7 +10,7 @@ Related: [Async Loading](async-loading.md), [Pack Format](ntpack.md), [Builder A
 
 ## Model
 
-- **A pack is a file.** Its path is its identity (bytes from memory get an id from the game), and it
+- **A pack is a file.** Its path is its identity, also for bytes the game brings itself, and it
   holds a list of assets. It knows nothing about the game's names and owns no assets. Opening one changes
   no name.
 - **A name owns what stands under it.** The game declares a name once, keeps its handle and
@@ -28,7 +28,7 @@ An object is *published* while a name shows it.
 nt_resource_init();
 nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
 /* ...the other types the game assigns */
-const nt_hash32_t game_pack = nt_resource_open("game.ntpack");
+const nt_pack_t game_pack = nt_resource_open("game.ntpack");
 
 /* each frame, before nt_resource_step and the first pass */
 if (nt_resource_pack_state(game_pack) == NT_PACK_STATE_READY) {
@@ -46,10 +46,10 @@ nt_resource_step();
 | Leave a level | `unload(A)`, then load B as above |
 | Replace a level without empty names | `open(B)`. Once READY: `assign_all(B)`, `close(B)`. Once `get_state` of B's names is READY: `unload(A)` drops what only A had |
 | Context loss | `nt_resource_restore_gpu()` once; a closed memory pack also needs `open_memory` with the same bytes, then `close` |
-| Take a changed file, or retry a FAILED pack | `unload(A)`, `open(A)` in one frame. Once READY: `assign_all(A)`, `close(A)`. Fonts keep what they were filled with: do not fill them again. A pack that was already closed reads as NONE when it fails: its names report FAILED |
-| Retry after the attempts ran out, keeping the assignments | `close(A)` if it is still open, `open(A)`, `close(A)`: the names fill by themselves. The file must be the one first read |
-| Bytes already in memory | `open_memory(A, buffer, size)`, then the same as a READY file |
-| Object made by the game | `bind(name, handle)`. Before destroying the object, `clear` or rebind the name, and do not draw with the name again until the next step |
+| Take a changed file, or retry a FAILED pack | `unload(A)`, `open(A)` in one frame, then as First load, but fill only the fonts that are still empty. `assign_all(A)` also takes back names given to other packs since |
+| Retry a failed reread, keeping the assignments | `close(A)` if it is still open, `open(A)`, `close(A)`: the names fill by themselves. The file must be the one first read. A pack whose first read failed is forgotten by this: use the row above |
+| Bytes already in memory | `open_memory(path, buffer, size)`, then the same as a READY file |
+| Object made by the game | `bind(name, handle)`. Before destroying the object, `clear` the name or bind another object, which may be drawn with at once |
 
 One pack may hold every quality variant of an asset under different entry names: the game
 assigns the variant it wants. Packs that hold variants under the same entry names replace
@@ -101,8 +101,9 @@ Sprites already synced to a cleared atlas may draw until the next step.
 
 ## Packs
 
-`nt_resource_open(path)` returns the pack id, `nt_hash32_str(path)`: another path is another pack.
-A zero id is a pack that was never opened. The registry remembers a pack from open until it is
+`nt_resource_open(path)` returns the pack's handle, `nt_pack_t`. Only the two open calls make one: the game keeps it
+and passes it on. The same path always gives the same handle, another path is another pack, and a zero handle is a
+pack never opened. Logs and DevAPI print its `id`, the `nt_hash32` of the path. The registry remembers a pack from open until it is
 closed and no name points at its assets, because it may have to read the file again.
 `NT_RESOURCE_MAX_PACKS` (default 16) counts remembered packs: a pack closed in this frame counts
 until the next step. The first read allocates the pack's list, one record
@@ -114,11 +115,12 @@ load did: `assign_all` would overwrite later choices, and a font filled twice as
 
 `nt_resource_open` loads over HTTP on web and from the file system on native; the registry copies the
 path. Progress, retries and rereads are in [Async Loading](async-loading.md).
-`nt_resource_open_memory(pack, blob, size)` opens complete `.ntpack` bytes the game already
-holds, under an id of the game's choice, but not the id of a file pack that names still use: the pack is READY, or FAILED for rejected bytes, before the call returns. The registry takes
+`nt_resource_open_memory(path, blob, size)` opens complete `.ntpack` bytes the game already
+holds. The path only identifies the pack and must not be that of a file pack that names still use. The pack is READY, or FAILED for rejected bytes, before the call returns. The registry takes
 over `blob`, a malloc'd buffer such as `nt_http_take_data` returns, and frees it in both cases.
 
-`nt_resource_close(pack)` releases the bytes and nothing else: assets under names stay.
+`nt_resource_close(pack)` releases the bytes and nothing else: assets under names stay. A closed pack reads as NONE,
+so a game that asks again whether a pack arrived keeps its own flag. When its reread fails, its names report FAILED.
 The bytes go once the pack's assigned assets are created, so a pack may be closed right after
 `assign_all`. Whatever reads the bytes itself (`nt_resource_entry_bytes`, font fills) must run
 before the close.
