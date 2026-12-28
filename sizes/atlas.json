@@ -9532,5 +9532,47 @@
       "raw": 8522256,
       "gzip": 1239935
     }
+  },
+  {
+    "commit": "13a2608",
+    "date": "2026-12-28T17:20:26Z",
+    "files": {
+      "index.html": {
+        "raw": 1764,
+        "gzip": 996
+      },
+      "index_simd.wasm": {
+        "raw": 99340,
+        "gzip": 43782
+      },
+      "index.wasm": {
+        "raw": 96446,
+        "gzip": 43415
+      },
+      "index_simd.js": {
+        "raw": 21835,
+        "gzip": 8949
+      },
+      "index.js": {
+        "raw": 21835,
+        "gzip": 8944
+      },
+      "assets/atlas_demo.ntpack": {
+        "raw": 8397112,
+        "gzip": 1184764
+      }
+    },
+    "engine": {
+      "raw": 122939,
+      "gzip": 53727
+    },
+    "resources": {
+      "raw": 8397112,
+      "gzip": 1184764
+    },
+    "total": {
+      "raw": 8520051,
+      "gzip": 1238491
+    }
   }
 ]
