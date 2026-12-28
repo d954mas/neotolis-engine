@@ -471,7 +471,7 @@ static void test_manifest_violations_assert(void) {
     }
 }
 
-/* A stale payload asserts before the activator. Cases corrupt magic, version or length. */
+/* A stale payload asserts before the activator or a reader of raw bytes. Cases corrupt magic, version or length. */
 static void expect_header_assert(uint32_t which) {
     const entry_t one[] = {{"stale", NT_ASSET_MESH, NULL, 0}};
     uint32_t size = 0;
@@ -484,8 +484,10 @@ static void expect_header_assert(uint32_t which) {
     }
     ((NtPackHeader *)blob)->checksum = nt_test_pack_checksum(blob, size);
     nt_resource_open_memory("stale_pack", blob, size);
+    const char *want = which == 2 ? "shorter than its header" : "magic or version mismatch";
+    EXPECT_ASSERT_WITH(nt_resource_entry_bytes(pid("stale_pack"), eid("stale"), NULL), want);
     nt_resource_assign_all(pid("stale_pack"));
-    EXPECT_ASSERT_WITH(nt_resource_step(), which == 2 ? "shorter than its header" : "magic or version mismatch");
+    EXPECT_ASSERT_WITH(nt_resource_step(), want);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, s_attempts, "the activator never sees a mismatched header");
 }
 

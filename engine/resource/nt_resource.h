@@ -117,6 +117,7 @@ void nt_resource_pack_progress(nt_pack_t handle, uint32_t *received, uint32_t *t
 
 /* Pure lookup of a named entry in an open pack. No I/O, activation or name.
  * Returns NULL if the pack is not ready or has no such entry; out_size may be NULL, receives 0 on miss.
+ * Asserts the magic, version and minimum size of the entry's header: a stale pack stops here, not in the reader.
  * Borrowed bytes remain valid until close or shutdown. FONT entries are inputs to nt_font_fill, not resources. */
 const uint8_t *nt_resource_entry_bytes(nt_pack_t handle, nt_hash64_t entry_id, uint32_t *out_size);
 

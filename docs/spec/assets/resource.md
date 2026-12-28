@@ -198,8 +198,8 @@ An asset that waits for a FAILED pack reports FAILED too, until the pack is open
 restore rereads it.
 
 FONT and ATLAS_PAGE entries are input bytes: they have no activator and never stand under a
-name. `nt_font_fill` checks a font's header; an atlas's activator reads its pages through
-`nt_resource_sibling_bytes`, which checks theirs.
+name. The game reads a font through `nt_resource_entry_bytes`, an atlas's activator its pages through
+`nt_resource_sibling_bytes`; both assert the header first.
 
 ### Owned asset data
 
@@ -425,8 +425,9 @@ yet. Destroy and shutdown free the owned copy.
 
 FONT pack entries are input bytes, with no activator and no name.
 `nt_resource_entry_bytes(pack, entry, &size)` reads an entry of an open pack without I/O or
-activation; it returns NULL and size 0 when the pack is not ready or has no such entry. The view
-is borrowed until close or shutdown: the game fills its font before closing the pack.
+activation; it returns NULL and size 0 when the pack is not ready or has no such entry, and asserts the
+entry's magic, version and minimum size. The view is borrowed until close or shutdown: the game fills
+its font before closing the pack.
 
 A first fill or a fill that adds glyphs advances the global `nt_font_content_epoch`
 and clears only the font measurement cache; a later empty fill changes nothing. CPU data survives GPU context loss, so texture recovery needs

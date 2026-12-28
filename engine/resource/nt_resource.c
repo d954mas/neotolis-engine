@@ -15,6 +15,7 @@
 #include "log/nt_log.h"
 #include "nt_atlas_format.h"
 #include "nt_blob_format.h"
+#include "nt_font_format.h"
 #include "nt_mesh_format.h"
 #include "nt_pack_format.h"
 #include "nt_shader_format.h"
@@ -180,9 +181,10 @@ static uint32_t *slot_map_bucket(uint64_t resource_id) {
 
 /* ---- Asset header check ---- */
 
-/* Every activator payload starts with its type's {u32 magic; u16 version}. */
+/* Every asset payload starts with its type's {u32 magic; u16 version}. */
 _Static_assert(offsetof(NtMeshAssetHeader, version) == 4 && offsetof(NtTextureAssetHeader, version) == 4 && offsetof(NtShaderCodeHeader, version) == 4 && offsetof(NtAtlasHeader, version) == 4 &&
-                   offsetof(NtSklHeader, version) == 4 && offsetof(NtSknHeader, version) == 4 && offsetof(NtAnmHeader, version) == 4 && offsetof(NtBlobAssetHeader, version) == 4,
+                   offsetof(NtSklHeader, version) == 4 && offsetof(NtSknHeader, version) == 4 && offsetof(NtAnmHeader, version) == 4 && offsetof(NtBlobAssetHeader, version) == 4 &&
+                   offsetof(NtFontAssetHeader, version) == 4,
                "asset headers share the {u32 magic; u16 version} prefix");
 typedef enum {
     ASSET_CPU,
@@ -199,8 +201,7 @@ static const struct {
     [NT_ASSET_TEXTURE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, ASSET_GPU},
     [NT_ASSET_SHADER_CODE] = {NT_SHADER_CODE_MAGIC, sizeof(NtShaderCodeHeader), NT_SHADER_CODE_VERSION, ASSET_GPU},
     [NT_ASSET_BLOB] = {NT_BLOB_MAGIC, sizeof(NtBlobAssetHeader), NT_BLOB_VERSION, ASSET_CPU},
-    /* nt_font_fill checks the font header. */
-    [NT_ASSET_FONT] = {0, 0, 0, ASSET_INPUT},
+    [NT_ASSET_FONT] = {NT_FONT_MAGIC, sizeof(NtFontAssetHeader), NT_FONT_VERSION, ASSET_INPUT},
     /* The atlas owns its page textures: context loss rebuilds it. */
     [NT_ASSET_ATLAS] = {NT_ATLAS_MAGIC, sizeof(NtAtlasHeader), NT_ATLAS_VERSION, ASSET_GPU},
     [NT_ASSET_SKELETON] = {NT_SKL_MAGIC, sizeof(NtSklHeader), NT_SKELETAL_FORMAT_VERSION, ASSET_CPU},
@@ -661,7 +662,12 @@ const uint8_t *nt_resource_entry_bytes(nt_pack_t handle, nt_hash64_t entry_id, u
     if (out_size != NULL) {
         *out_size = meta != NULL ? meta->size : 0;
     }
-    return meta != NULL ? pack->blob + meta->offset : NULL;
+    if (meta == NULL) {
+        return NULL;
+    }
+    const uint8_t *data = pack->blob + meta->offset;
+    asset_header_check(meta, data);
+    return data;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
