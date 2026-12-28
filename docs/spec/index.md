@@ -55,7 +55,7 @@ The chapters below define engine behavior.
 | [render/shader.md](render/shader.md) | ShaderAsset interface and the four levels of shader data |
 | [render/material.md](render/material.md) | Material model, vec4 params, render state ownership, draw-time texture resolve |
 | [render/anti-aliasing.md](render/anti-aliasing.md) | Off / FXAA / MSAA choice, `nt_postfx_present` (copy, FXAA) contract, scene-target and render-scale frame recipe |
-| [assets/resource.md](assets/resource.md) | Resource registry, handles, resolve/publication, owned asset data, asset types |
+| [assets/resource.md](assets/resource.md) | Packs, names, replacement, context loss, owned asset data, asset types |
 | [assets/resource-refactor.md](assets/resource-refactor.md) | What is left of epic #501: cleanup and parked work |
 | [assets/async-loading.md](assets/async-loading.md) | Pack/asset state machines, async loading flow, retry policy |
 | [assets/ntpack.md](assets/ntpack.md) | NTPACK flat binary pack format and parsing |

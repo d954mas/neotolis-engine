@@ -26,9 +26,6 @@
 #error "NT_RESOURCE_TIMING_ENABLED must be defined by the build (0 or 1)"
 #endif
 
-/* The registry indexes by asset type, so a new type must not outgrow it. */
-_Static_assert(NT_ASSET_LAST < NT_RESOURCE_MAX_ASSET_TYPES, "NT_RESOURCE_MAX_ASSET_TYPES must exceed the highest asset type");
-
 /* ---- One entry of a pack's list ---- */
 
 typedef struct NtAssetMeta {
@@ -49,14 +46,12 @@ typedef struct NtPackMeta {
     uint32_t pack_id;    /* nt_hash32 of the path, or the id the game gave a memory pack; 0 = free record */
     uint8_t pack_state;  /* nt_pack_state_t */
     bool closed;         /* the game closed it; the record stays while a name uses one of its assets */
-    uint8_t *blob;       /* owned pack bytes, NULL while they are not resident */
+    uint8_t *blob;       /* owned pack bytes, resident exactly while READY */
     uint32_t blob_size;  /* size of the bytes last accepted */
     uint32_t checksum;   /* from the first parse; a reread must match it */
     NtAssetMeta *assets; /* the list, allocated by the first read */
-    uint32_t asset_count;
+    uint16_t asset_count;
     char *path; /* owned copy for retries and rereads; NULL = opened from memory, nothing to reread */
-    uint32_t bytes_received;
-    uint32_t bytes_total;
     /* LOADING: a request in flight, or 0 while waiting for the next attempt */
     uint32_t io_request_id; /* nt_http (web) or nt_fs (native) handle.id */
     uint32_t attempt_count;
@@ -86,7 +81,7 @@ static struct {
     struct {
         nt_activate_fn activate;
         nt_deactivate_fn deactivate;
-    } types[NT_RESOURCE_MAX_ASSET_TYPES];
+    } types[NT_ASSET_LAST + 1];
     uint32_t slot_map[NT_SLOT_MAP_SIZE];
     uint32_t slot_count;
     uint32_t publication_epoch;        /* bumps when what names show may have changed */
@@ -99,6 +94,7 @@ static struct {
     uint32_t retry_max_delay_ms;
     uint32_t http_idle_timeout_ms; /* 0 = disabled */
     bool dirty;                    /* names, objects or pack bytes changed: the next step walks the tables */
+    bool gpu_lost;                 /* the next step destroys the dead GPU objects and rereads FAILED packs once more */
     bool initialized;
 #if NT_RESOURCE_TIMING_ENABLED
     float parse_ms;
@@ -188,31 +184,34 @@ static uint32_t *slot_map_bucket(uint64_t resource_id) {
 _Static_assert(offsetof(NtMeshAssetHeader, version) == 4 && offsetof(NtTextureAssetHeader, version) == 4 && offsetof(NtShaderCodeHeader, version) == 4 && offsetof(NtAtlasHeader, version) == 4 &&
                    offsetof(NtSklHeader, version) == 4 && offsetof(NtSknHeader, version) == 4 && offsetof(NtAnmHeader, version) == 4 && offsetof(NtBlobAssetHeader, version) == 4,
                "asset headers share the {u32 magic; u16 version} prefix");
+typedef enum {
+    ASSET_CPU,
+    ASSET_GPU,   /* a context loss kills the object: nt_resource_restore_gpu makes a new one */
+    ASSET_INPUT, /* bytes another object reads: never activated or put under a name */
+} asset_kind_t;
 static const struct {
     uint32_t magic;
     uint32_t header_size;
     uint16_t version;
-    bool gpu;   /* activate makes GPU objects: nt_resource_restore_gpu retires them */
-    bool input; /* bytes another object reads: never activated or put under a name */
-} s_asset_headers[NT_RESOURCE_MAX_ASSET_TYPES] = {
-    [NT_ASSET_MESH] = {NT_MESH_MAGIC, sizeof(NtMeshAssetHeader), NT_MESH_VERSION, true, false},
-    [NT_ASSET_TEXTURE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, true, false},
-    [NT_ASSET_SHADER_CODE] = {NT_SHADER_CODE_MAGIC, sizeof(NtShaderCodeHeader), NT_SHADER_CODE_VERSION, true, false},
-    [NT_ASSET_BLOB] = {NT_BLOB_MAGIC, sizeof(NtBlobAssetHeader), NT_BLOB_VERSION, false, false},
+    asset_kind_t kind;
+} s_asset_headers[NT_ASSET_LAST + 1] = {
+    [NT_ASSET_MESH] = {NT_MESH_MAGIC, sizeof(NtMeshAssetHeader), NT_MESH_VERSION, ASSET_GPU},
+    [NT_ASSET_TEXTURE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, ASSET_GPU},
+    [NT_ASSET_SHADER_CODE] = {NT_SHADER_CODE_MAGIC, sizeof(NtShaderCodeHeader), NT_SHADER_CODE_VERSION, ASSET_GPU},
+    [NT_ASSET_BLOB] = {NT_BLOB_MAGIC, sizeof(NtBlobAssetHeader), NT_BLOB_VERSION, ASSET_CPU},
     /* nt_font_fill checks the font header. */
-    [NT_ASSET_FONT] = {0, 0, 0, false, true},
+    [NT_ASSET_FONT] = {0, 0, 0, ASSET_INPUT},
     /* The atlas owns its page textures: context loss rebuilds it. */
-    [NT_ASSET_ATLAS] = {NT_ATLAS_MAGIC, sizeof(NtAtlasHeader), NT_ATLAS_VERSION, true, false},
-    [NT_ASSET_SKELETON] = {NT_SKL_MAGIC, sizeof(NtSklHeader), NT_SKELETAL_FORMAT_VERSION, false, false},
-    [NT_ASSET_SKIN_BINDING] = {NT_SKN_MAGIC, sizeof(NtSknHeader), NT_SKELETAL_FORMAT_VERSION, false, false},
-    [NT_ASSET_CLIP] = {NT_ANM_MAGIC, sizeof(NtAnmHeader), NT_SKELETAL_FORMAT_VERSION, false, false},
-    [NT_ASSET_ATLAS_PAGE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, false, true},
+    [NT_ASSET_ATLAS] = {NT_ATLAS_MAGIC, sizeof(NtAtlasHeader), NT_ATLAS_VERSION, ASSET_GPU},
+    [NT_ASSET_SKELETON] = {NT_SKL_MAGIC, sizeof(NtSklHeader), NT_SKELETAL_FORMAT_VERSION, ASSET_CPU},
+    [NT_ASSET_SKIN_BINDING] = {NT_SKN_MAGIC, sizeof(NtSknHeader), NT_SKELETAL_FORMAT_VERSION, ASSET_CPU},
+    [NT_ASSET_CLIP] = {NT_ANM_MAGIC, sizeof(NtAnmHeader), NT_SKELETAL_FORMAT_VERSION, ASSET_CPU},
+    [NT_ASSET_ATLAS_PAGE] = {NT_TEXTURE_MAGIC, sizeof(NtTextureAssetHeader), NT_TEXTURE_VERSION, ASSET_INPUT},
 };
 
-/* A game may also bind objects of its own types above NT_ASSET_LAST: their headers are all zero. 0 is no type. */
 static bool asset_type_is_input(uint8_t asset_type) {
-    NT_ASSERT(asset_type != 0 && asset_type < NT_RESOURCE_MAX_ASSET_TYPES && "asset type out of range");
-    return s_asset_headers[asset_type].input;
+    NT_ASSERT(asset_type >= NT_ASSET_MESH && asset_type <= NT_ASSET_LAST && "asset type out of range");
+    return s_asset_headers[asset_type].kind == ASSET_INPUT;
 }
 
 /* A mismatch means a stale pack: rebuild packs after a format change. */
@@ -286,8 +285,6 @@ static void pack_load(NtPackMeta *pack) {
     pack->pack_state = NT_PACK_STATE_LOADING;
     pack->attempt_count = 0;
     pack->retry_delay_ms = s_resource.retry_base_delay_ms;
-    pack->bytes_received = 0;
-    pack->bytes_total = 0;
     pack_attempt(pack);
 }
 
@@ -296,7 +293,6 @@ static bool pack_io_done(NtPackMeta *pack, uint8_t **blob, uint32_t *blob_size) 
 #ifdef NT_PLATFORM_WEB
     const nt_http_request_t req = {.id = pack->io_request_id};
     const nt_http_state_t state = nt_http_state(req);
-    nt_http_progress(req, &pack->bytes_received, &pack->bytes_total);
     if (state != NT_HTTP_STATE_DONE && state != NT_HTTP_STATE_FAILED) {
         return false;
     }
@@ -466,7 +462,6 @@ static void pack_forget(NtPackMeta *pack) {
 
 void nt_resource_init(void) {
     NT_ASSERT(!s_resource.initialized && "nt_resource is already initialized");
-    s_resource.retry_max_attempts = 0; /* infinite by default */
     s_resource.retry_base_delay_ms = 500;
     s_resource.retry_max_delay_ms = 10000;
     s_resource.initialized = true;
@@ -506,33 +501,33 @@ static void names_update(void) {
         bool waiting = false; /* a needed asset is not created yet */
         for (uint32_t i = 0; i < pack->asset_count; i++) {
             NtAssetMeta *meta = &pack->assets[i];
-            if (meta->needed) {
-                needed = true;
-                waiting = waiting || meta->state == NT_ASSET_STATE_REGISTERED;
-            } else {
+            if (!meta->needed || (s_resource.gpu_lost && s_asset_headers[meta->asset_type].kind == ASSET_GPU)) {
                 asset_release(meta);
             }
+            needed = needed || meta->needed;
+            waiting = waiting || (meta->needed && meta->state == NT_ASSET_STATE_REGISTERED);
             meta->needed = false;
         }
         if (pack->closed && !needed) {
             pack_forget(pack);
-        } else if (waiting && pack->blob == NULL && pack->path != NULL && pack->pack_state == NT_PACK_STATE_READY) {
-            pack_load(pack);
-        } else if (pack->closed && !waiting) {
+        } else if (waiting && pack->path != NULL && (pack->pack_state == NT_PACK_STATE_NONE || (s_resource.gpu_lost && pack->pack_state == NT_PACK_STATE_FAILED))) {
+            pack_load(pack); /* after a loss a FAILED pack gets a new series of attempts */
+        } else if (pack->closed && !waiting && pack->pack_state == NT_PACK_STATE_READY) {
             free(pack->blob);
             pack->blob = NULL;
+            pack->pack_state = NT_PACK_STATE_NONE;
         } else if (!needed && pack->pack_state == NT_PACK_STATE_LOADING) { /* opened again after its last name left: the file may have changed */
             free(pack->assets);
             pack->assets = NULL;
             pack->asset_count = 0;
         }
     }
+    s_resource.gpu_lost = false;
     // #endregion
 
     // #region create within the time budget and show
     const double start = nt_time_now();
     const double budget_s = (double)s_resource.activate_time_budget_ms / 1000.0;
-    uint32_t created = 0;
     bool in_budget = true;
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
         NtResourceSlot *slot = &s_resource.slots[si];
@@ -546,7 +541,6 @@ static void names_update(void) {
             s_resource.dirty = true;
             if (in_budget) {
                 asset_create(meta);
-                created++;
                 in_budget = budget_s <= 0.0 || nt_time_now() - start < budget_s; /* checked after an asset, so a small budget cannot starve */
             }
         }
@@ -563,9 +557,6 @@ static void names_update(void) {
 #if NT_RESOURCE_TIMING_ENABLED
     s_resource.activate_ms = (float)((nt_time_now() - start) * 1000.0);
 #endif
-    if (created > 0) {
-        NT_LOG_INFO("created %u assets", created);
-    }
 }
 
 void nt_resource_step(void) {
@@ -625,12 +616,13 @@ nt_pack_state_t nt_resource_pack_state(nt_hash32_t pack_id) {
 
 void nt_resource_pack_progress(nt_hash32_t pack_id, uint32_t *received, uint32_t *total) {
     const NtPackMeta *pack = pack_find_open(pack_id);
-    if (received != NULL) {
-        *received = pack != NULL ? pack->bytes_received : 0;
+    *received = pack != NULL && pack->blob != NULL ? pack->blob_size : 0;
+    *total = *received;
+#ifdef NT_PLATFORM_WEB
+    if (pack != NULL && pack->io_request_id != 0) {
+        nt_http_progress((nt_http_request_t){.id = pack->io_request_id}, received, total);
     }
-    if (total != NULL) {
-        *total = pack != NULL ? pack->bytes_total : 0;
-    }
+#endif
 }
 
 static void asset_info_fill(const NtAssetMeta *meta, nt_resource_asset_info_t *out) {
@@ -674,7 +666,7 @@ const uint8_t *nt_resource_sibling_bytes(nt_hash64_t entry_id, uint32_t *out_siz
     NT_ASSERT(s_resource.activating_pack != NULL && "nt_resource_sibling_bytes: only inside an activator");
     const NtAssetMeta *meta = pack_entry(s_resource.activating_pack, entry_id);
     NT_ASSERT(meta != NULL && "sibling entry missing from the pack -- rebuild packs");
-    NT_ASSERT(s_asset_headers[meta->asset_type].input && "sibling entry is not an input type -- rebuild packs");
+    NT_ASSERT(s_asset_headers[meta->asset_type].kind == ASSET_INPUT && "sibling entry is not an input type -- rebuild packs");
     const uint8_t *data = s_resource.activating_pack->blob + meta->offset;
     asset_header_check(meta, data);
     *out_size = meta->size;
@@ -731,7 +723,7 @@ void nt_resource_assign_all(nt_hash32_t pack_id) {
     const NtPackMeta *pack = pack_find_ready(pack_id);
     for (uint32_t i = 0; i < pack->asset_count; i++) {
         NtAssetMeta *meta = &pack->assets[i];
-        if (!s_asset_headers[meta->asset_type].input) {
+        if (s_asset_headers[meta->asset_type].kind != ASSET_INPUT) {
             slot_assign(slot_of(nt_resource_declare((nt_hash64_t){meta->resource_id}, meta->asset_type)), meta);
         }
     }
@@ -750,8 +742,12 @@ void nt_resource_bind(nt_resource_t res, uint32_t runtime_handle) {
 
 void nt_resource_clear(nt_resource_t res) { nt_resource_bind(res, 0); }
 
-void nt_resource_clear_all(nt_hash32_t pack_id) {
-    const NtPackMeta *pack = pack_find(pack_id); /* NULL once forgotten: no name points at it */
+void nt_resource_unload(nt_hash32_t pack_id) {
+    NtPackMeta *pack = pack_find(pack_id);
+    if (pack == NULL) {
+        return; /* never opened, or forgotten: no name points at it */
+    }
+    pack->closed = true;
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
         NtResourceSlot *slot = &s_resource.slots[si];
         if (slot->pending != NULL && slot->pending->pack == pack) {
@@ -788,7 +784,10 @@ nt_asset_state_t nt_resource_get_state(nt_resource_t handle) {
     NT_ASSERT(handle.id <= s_resource.slot_count && "not a declared resource handle");
     const NtResourceSlot *slot = &s_resource.slots[handle.id];
     const NtAssetMeta *assigned = slot->pending != NULL ? slot->pending : slot->current;
-    if (assigned != NULL && asset_state(assigned) == NT_ASSET_STATE_FAILED) {
+    if (assigned == NULL) {
+        return slot->runtime_handle != 0 ? NT_ASSET_STATE_READY : NT_ASSET_STATE_NONE;
+    }
+    if (asset_state(assigned) == NT_ASSET_STATE_FAILED) {
         return NT_ASSET_STATE_FAILED;
     }
     return slot->pending == NULL && slot->runtime_handle != 0 ? NT_ASSET_STATE_READY : NT_ASSET_STATE_REGISTERED;
@@ -826,8 +825,8 @@ bool nt_resource_pack_info(uint16_t i, nt_resource_pack_info_t *out) {
         if (seen == i) {
             *out = (nt_resource_pack_info_t){
                 .id = pack->pack_id,
-                .pack_index = slot, /* raw packs[] slot — same index space as nt_resource_asset_info_t.pack_index */
-                .asset_count = (uint16_t)pack->asset_count,
+                .pack_index = slot,
+                .asset_count = pack->asset_count,
                 .state = pack->pack_state,
                 .closed = pack->closed,
             };
@@ -913,25 +912,13 @@ void nt_resource_set_http_idle_timeout(uint32_t idle_timeout_ms) {
 /* ---- Context loss recovery ---- */
 
 void nt_resource_restore_gpu(void) {
-    /* Every object, also one no name shows: until the step releases it, a name may take it back. FAILED ones too: the loss may be why they failed. */
-    for (uint16_t pi = 0; pi < NT_RESOURCE_MAX_PACKS; pi++) {
-        NtPackMeta *pack = &s_resource.packs[pi];
-        for (uint32_t i = 0; i < pack->asset_count; i++) {
-            if (s_asset_headers[pack->assets[i].asset_type].gpu) {
-                asset_release(&pack->assets[i]);
-            }
-        }
-        if (pack->pack_state == NT_PACK_STATE_FAILED && pack->assets != NULL && pack->path != NULL) {
-            pack_load(pack); /* a failed reread gets a new series of attempts */
-        }
-    }
     for (uint32_t si = 1; si <= s_resource.slot_count; si++) {
         NtResourceSlot *slot = &s_resource.slots[si];
-        if (slot->current != NULL) {
-            slot->runtime_handle = slot->current->runtime_handle;
+        if (slot->current != NULL && s_asset_headers[slot->asset_type].kind == ASSET_GPU) {
+            slot->runtime_handle = 0; /* the step creates its asset again */
         }
     }
-    s_resource.publication_epoch++;
+    s_resource.gpu_lost = true;
     s_resource.dirty = true;
 }
 

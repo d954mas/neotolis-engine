@@ -656,7 +656,7 @@ void test_sprite_view_without_sync_after_clear_step_asserts(void) {
     nt_sprite_comp_add(e);
     nt_sprite_comp_set_region(e, nt_atlas_ref(s_atlas_res, FIXTURE_R0_HASH));
     nt_sprite_comp_sync_resources();
-    nt_resource_clear_all((nt_hash32_t){.value = 0xDEAD});
+    nt_resource_unload((nt_hash32_t){.value = 0xDEAD});
     nt_resource_step();
     NT_TEST_EXPECT_ASSERT((void)nt_sprite_comp_view());
     nt_sprite_comp_sync_resources();

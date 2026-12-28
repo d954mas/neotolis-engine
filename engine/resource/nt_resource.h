@@ -21,9 +21,6 @@ _Static_assert(NT_RESOURCE_MAX_PACKS > 0 && NT_RESOURCE_MAX_PACKS <= UINT16_MAX,
 /* Names live until shutdown and are never reused; the slot map reserves two buckets for each. */
 _Static_assert(NT_RESOURCE_MAX_SLOTS > 0 && NT_RESOURCE_MAX_SLOTS <= UINT32_MAX / 2U, "NT_RESOURCE_MAX_SLOTS must be in [1, UINT32_MAX / 2]");
 
-/* Asset types are below this. The engine uses 1..NT_ASSET_LAST; a game may bind objects of its own types above. */
-#define NT_RESOURCE_MAX_ASSET_TYPES 16
-
 /* Model: a pack is a file with a list of assets; a name is what the game draws with. The game decides which
  * asset stands under a name, and an asset lives while at least one name points at it.
  * Full contract: docs/spec/assets/resource.md. */
@@ -38,9 +35,10 @@ typedef enum {
 } nt_pack_state_t;
 
 typedef enum {
-    NT_ASSET_STATE_REGISTERED = 0, /* not created */
-    NT_ASSET_STATE_FAILED,         /* the activator refused it: assign again; or its pack failed: open the pack again */
-    NT_ASSET_STATE_READY,          /* the object is usable */
+    NT_ASSET_STATE_NONE = 0,   /* a name with nothing assigned or bound */
+    NT_ASSET_STATE_REGISTERED, /* not created yet */
+    NT_ASSET_STATE_FAILED,     /* the activator refused it: assign again; or its pack failed: open the pack again */
+    NT_ASSET_STATE_READY,      /* the object is usable */
 } nt_asset_state_t;
 
 /* Stable index of a declared name until resource shutdown; what stands under the name changes, the handle does not.
@@ -58,7 +56,7 @@ typedef struct {
 
 /* Returns the runtime handle, or 0 when a device or build limit refuses the asset. */
 typedef uint32_t (*nt_activate_fn)(const uint8_t *data, uint32_t size);
-/* Runs in nt_resource_step, nt_resource_restore_gpu and shutdown only. */
+/* Runs in nt_resource_step and shutdown only. */
 typedef void (*nt_deactivate_fn)(uint32_t runtime_handle);
 
 /* Both callbacks are required. Once per type after init, before the first assign of that type.
@@ -98,7 +96,7 @@ nt_hash32_t nt_resource_open(const char *path);
 
 /* Opens a pack from complete .ntpack bytes under an id of the game's choice: READY or FAILED at once. Takes over blob, a
  * malloc'd buffer such as nt_http_take_data returns, and frees it, a rejected one too. Other bytes under the same id need
- * a step after close. After a context loss a closed memory pack needs the same bytes again. */
+ * nt_resource_unload and a step first. After a context loss a closed memory pack needs the same bytes again. */
 void nt_resource_open_memory(nt_hash32_t pack_id, uint8_t *blob, uint32_t blob_size);
 
 /* Frees the pack's bytes once its assigned assets are created, so it may directly follow assign_all; assets under names
@@ -107,7 +105,7 @@ void nt_resource_close(nt_hash32_t pack_id);
 
 /* NONE for a closed or unknown pack and for a zero id. READY says nothing about assets: ask nt_resource_is_ready for a name. */
 nt_pack_state_t nt_resource_pack_state(nt_hash32_t pack_id);
-/* Transport bytes of an open pack; 0 and 0 once it is closed, and always on native. Either pointer may be NULL. */
+/* Transport bytes of an open pack: the file size once READY, 0 and 0 between attempts, once closed, and on native until READY. */
 void nt_resource_pack_progress(nt_hash32_t pack_id, uint32_t *received, uint32_t *total);
 
 /* Pure lookup of a named entry in an open pack. No I/O, activation or name.
@@ -139,9 +137,8 @@ void nt_resource_bind(nt_resource_t res, uint32_t runtime_handle);
 /* Empties a name at once: do not draw with it later in the frame. The asset is released in the next step
  * unless another name uses it. */
 void nt_resource_clear(nt_resource_t res);
-/* Drops the assets of the pack, open or closed, from every name: a shown one empties the name, an assigned one no longer
- * replaces what the name shows. */
-void nt_resource_clear_all(nt_hash32_t pack_id);
+/* Closes the pack if it is open and takes its assets, shown or assigned, off every name. An unknown pack is fine. */
+void nt_resource_unload(nt_hash32_t pack_id);
 
 /* An empty texture name shows this name's texture instead; it does not become ready. NT_RESOURCE_INVALID turns it off. */
 void nt_resource_set_placeholder_texture(nt_resource_t res);
@@ -151,13 +148,13 @@ uint32_t nt_resource_get(nt_resource_t handle);
 /* The name shows its own object, not the placeholder. */
 bool nt_resource_is_ready(nt_resource_t handle);
 /* State of the last assignment: REGISTERED until the name shows it, FAILED if it could not be created, though the name
- * may still show the previous object. READY for a bound object, REGISTERED when nothing is assigned. */
+ * may still show the previous object. READY for a bound object, NONE when nothing is assigned: often a misspelled name. */
 nt_asset_state_t nt_resource_get_state(nt_resource_t handle);
 /* The declared type (NT_ASSET_*); 0 for NT_RESOURCE_INVALID. */
 uint8_t nt_resource_get_asset_type(nt_resource_t handle);
 
-/* Advances in every step that did any work and in nt_resource_restore_gpu. Equal epochs mean the handles
- * read since then still name live objects; assign, bind and clear are reported by the next step. */
+/* Advances in every step that did any work. Equal epochs mean the handles read since then still name live
+ * objects; assign, bind, clear and restore_gpu are reported by the next step. */
 uint32_t nt_resource_publication_epoch(void);
 
 /* ---- Activation time budget ---- */
@@ -178,8 +175,8 @@ void nt_resource_set_http_idle_timeout(uint32_t idle_timeout_ms);
 /* ---- Context loss recovery ---- */
 
 /* Call once when g_nt_gfx.context_restored is set, after nt_gfx_begin_frame and before this frame's nt_resource_step and first pass.
- * Destroys the dead objects of GPU types (MESH, TEXTURE, SHADER_CODE, ATLAS) and empties the names that showed them.
- * The next steps create them again under the same names, rereading closed packs. CPU types and bound objects are untouched. */
+ * Empties the names that show objects of GPU types (MESH, TEXTURE, SHADER_CODE, ATLAS). The next steps destroy the dead
+ * objects and create them again under the same names, rereading closed packs. CPU types and bound objects are untouched. */
 void nt_resource_restore_gpu(void);
 
 /* ---- Debug: dump loaded pack contents to log ---- */
@@ -194,7 +191,7 @@ typedef struct {
     uint32_t id;          /* nt_hash32 of the path, or the id of a memory pack */
     uint16_t pack_index;  /* raw packs[] slot index — same index space as nt_resource_asset_info_t.pack_index */
     uint16_t asset_count; /* entries in the pack's list, 0 until its first read */
-    uint8_t state;        /* nt_pack_state_t value, of a closed pack too: LOADING during a reread */
+    uint8_t state;        /* nt_pack_state_t value; a closed pack goes to NONE with its bytes and to LOADING for a reread */
     bool closed;          /* the game closed it; names still use its assets */
 } nt_resource_pack_info_t;
 
@@ -218,10 +215,8 @@ uint32_t nt_resource_asset_count(void);
 bool nt_resource_asset_info(uint32_t i, nt_resource_asset_info_t *out);
 
 #if NT_INTROSPECT_ENABLED
-/* Dev-only: the resource_id of the first declared name that shows runtime `handle` for
-   `asset_type` (nt_asset_type_t), or 0 if no name shows it (procedural / not resource-backed).
-   O(slots) scan of the canonical slot table — no separate index, no desync; introspection only, not a
-   hot path. Pair with nt_hash64_label() for the human name when NT_HASH_LABELS is built. */
+/* Dev-only: the resource_id of the first declared name that shows the object, 0 if none does. O(names): not for a
+ * hot path. nt_hash64_label() gives the text when NT_HASH_LABELS is built. */
 uint64_t nt_resource_source_of(uint8_t asset_type, uint32_t runtime_handle);
 #endif
 

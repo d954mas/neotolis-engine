@@ -976,12 +976,19 @@ static nt_http_request_t s_nt_http_req;
 static nt_hash32_t s_nt_stall_pack_id;
 
 EMSCRIPTEN_KEEPALIVE void nt_test_pack_stall_start(int mode) {
-    NT_ASSERT(mode == 0 || mode == 1);
+    static const char *const paths[] = {"/pack-stall-headers", "/pack-stall-body", "/pack-missing"};
+    NT_ASSERT(mode >= 0 && mode < 3);
     nt_resource_set_retry_policy(3, 20, 20);
     nt_resource_set_http_idle_timeout(1000);
-    s_nt_stall_pack_id = nt_resource_open(mode == 0 ? "/pack-stall-headers" : "/pack-stall-body");
+    s_nt_stall_pack_id = nt_resource_open(paths[mode]);
 }
 EMSCRIPTEN_KEEPALIVE int nt_test_pack_stall_state(void) { return (int)nt_resource_pack_state(s_nt_stall_pack_id); }
+EMSCRIPTEN_KEEPALIVE int nt_test_pack_stall_progress(int want_total) {
+    uint32_t received = 0;
+    uint32_t total = 0;
+    nt_resource_pack_progress(s_nt_stall_pack_id, &received, &total);
+    return (int)(want_total != 0 ? total : received);
+}
 
 EMSCRIPTEN_KEEPALIVE void nt_test_http_post_echo(void) {
     s_nt_http_body_size = (uint32_t)sizeof(s_nt_http_body);
@@ -1189,6 +1196,7 @@ EM_JS(void, nt_test_install_io_hooks, (void), {
         'http_get_drip': function() { _nt_test_http_get_drip(); },
         'pack_stall_start': function(mode) { _nt_test_pack_stall_start(mode); },
         'pack_stall_state': function() { return _nt_test_pack_stall_state(); },
+        'pack_stall_progress': function(wantTotal) { return _nt_test_pack_stall_progress(wantTotal); },
         'http_state': function() { return _nt_test_http_state(); },
         'http_status': function() { return _nt_test_http_status(); },
         'http_total': function() { return _nt_test_http_total(); },

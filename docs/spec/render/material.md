@@ -182,7 +182,7 @@ asserts (the placeholder contract above). There is no material
 step.
 
 Between `nt_resource_init` and `nt_resource_shutdown`, an assigned asset appears under a
-name only inside `nt_resource_step`; `nt_resource_bind`, `nt_resource_clear` and
+name only inside `nt_resource_step`; `nt_resource_bind`, `nt_resource_clear`, `nt_resource_unload` and
 `nt_resource_restore_gpu` change the name at once. `nt_resource_shutdown` ends every
 name: a material that outlives the resource module asserts on its next resolve. A frame
 that changes names and steps resources before it emits or draws sees one set of
@@ -190,8 +190,8 @@ handles across every renderer, and a material created mid-frame binds its
 textures on its first draw. Changing a name between submissions within one
 frame is unsupported: commands already open keep the handles they resolved.
 
-`nt_resource_step` and `nt_resource_restore_gpu` destroy GPU objects of pack assets, so
-they run before the frame's first pass (the frame rule). Bound objects stay with the
+`nt_resource_step` destroys GPU objects of pack assets, so
+it runs before the frame's first pass (the frame rule). Bound objects stay with the
 game. After a restore a material resolves 0, or the placeholder if one is set, until a
 later step has created the asset again.
 

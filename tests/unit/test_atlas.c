@@ -365,7 +365,7 @@ void test_atlas_replacement_is_a_new_object_and_refs_follow_by_name(void) {
 }
 
 /* Clearing the last name destroys the object and its pages; a kept handle then asserts. */
-void test_atlas_clear_all_destroys_object_and_pages(void) {
+void test_atlas_unload_destroys_object_and_pages(void) {
     uint8_t buf[512];
     uint32_t size = 0;
     build_fixture_blob(buf, sizeof(buf), &size);
@@ -374,8 +374,7 @@ void test_atlas_clear_all_destroys_object_and_pages(void) {
     const nt_atlas_region_ref_t ref = nt_atlas_ref(atlas_resource(), FIXTURE_R0_HASH);
     TEST_ASSERT_EQUAL_UINT32(atlas.id, nt_atlas_ref_resolve(ref).atlas.id);
 
-    nt_resource_clear_all((nt_hash32_t){0xBA0U});
-    nt_resource_close((nt_hash32_t){0xBA0U});
+    nt_resource_unload((nt_hash32_t){0xBA0U});
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(0, published().id);
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(pages[0]));
@@ -490,7 +489,7 @@ int main(void) {
     RUN_TEST(test_atlas_finds_each_of_1000_regions);
     RUN_TEST(test_atlas_positions_hold_trim_and_scale_not_origin);
     RUN_TEST(test_atlas_replacement_is_a_new_object_and_refs_follow_by_name);
-    RUN_TEST(test_atlas_clear_all_destroys_object_and_pages);
+    RUN_TEST(test_atlas_unload_destroys_object_and_pages);
     RUN_TEST(test_atlas_restore_gpu_rebuilds_a_new_object);
     RUN_TEST(test_atlas_page_over_device_limit_fails_and_rolls_back);
     RUN_TEST(test_atlas_failed_replacement_keeps_the_shown_object);

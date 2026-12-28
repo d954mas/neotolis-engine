@@ -1,6 +1,5 @@
 /* System headers before Unity to avoid noreturn / __declspec conflict on MSVC */
 #include <setjmp.h>
-#include <stdio.h>
 #include <string.h>
 
 /* clang-format off */
@@ -17,8 +16,6 @@
 #include "test_helpers/nt_gfx_test_frame.h"
 #include "unity.h"
 /* clang-format on */
-
-/* ---- Virtual pack ID counter (unique per test) ---- */
 
 /* ---- Unity setUp / tearDown ---- */
 

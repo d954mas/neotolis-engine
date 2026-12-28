@@ -96,8 +96,7 @@ static void assert_blob_asserts_with_pages(const uint8_t *buf, uint32_t size, ui
     const nt_hash32_t pack_id = open_blob(buf, size, page_count);
     NT_TEST_EXPECT_ASSERT(nt_resource_step());
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(nt_test_assert_last_expr, want), nt_test_assert_last_expr);
-    nt_resource_clear_all(pack_id);
-    nt_resource_close(pack_id);
+    nt_resource_unload(pack_id);
 }
 
 static void assert_blob_asserts(const uint8_t *buf, uint32_t size, const char *want) { assert_blob_asserts_with_pages(buf, size, 1, want); }
@@ -112,8 +111,7 @@ static void assert_blob_activates(const uint8_t *buf, uint32_t size, uint16_t pa
     const nt_atlas_t atlas = {nt_resource_get(nt_resource_declare((nt_hash64_t){BLOB_ATLAS_ID}, NT_ASSET_ATLAS))};
     TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(0, atlas.id, "a valid blob must activate");
     TEST_ASSERT_EQUAL_UINT8(page_count, nt_atlas_page_count(atlas));
-    nt_resource_clear_all(pack_id);
-    nt_resource_close(pack_id);
+    nt_resource_unload(pack_id);
     nt_resource_step();
 }
 

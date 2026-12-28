@@ -218,10 +218,8 @@ static void frame(void) {
             print_status();
         } else {
             nt_log_info("======== UNLOAD ALL ========");
-            nt_resource_clear_all(s_pixel_pack_id);
-            nt_resource_clear_all(s_hires_pack_id);
-            nt_resource_close(s_pixel_pack_id);
-            nt_resource_close(s_hires_pack_id);
+            nt_resource_unload(s_pixel_pack_id);
+            nt_resource_unload(s_hires_pack_id);
             s_lenna_pack = (nt_hash32_t){0};
             s_load_state = STATE_EMPTY;
             print_status();
@@ -401,8 +399,6 @@ int main(int argc, char *argv[]) {
     nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
     nt_resource_register_type(NT_ASSET_MESH, nt_gfx_activate_mesh, nt_gfx_deactivate_mesh);
     nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
-
-    /* Compute pack IDs */
 
     /* Init material system */
     nt_material_desc_t mat_desc = nt_material_desc_defaults();

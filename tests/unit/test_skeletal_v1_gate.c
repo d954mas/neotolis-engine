@@ -613,9 +613,8 @@ static void test_clip_reload_during_playback_no_stale_views_or_growth(void) {
     alloc_track_begin();
     const int32_t live_baseline = s_live_allocs;
     for (int cycle = 0; cycle < 8; ++cycle) {
-        nt_resource_clear_all(p_clips);
-        nt_resource_close(p_clips);
-        /* clear_all empties the names at once, so views return NULL even before nt_resource_step. */
+        nt_resource_unload(p_clips);
+        /* unload empties the names at once, so views return NULL even before nt_resource_step. */
         TEST_ASSERT_FALSE(nt_resource_is_ready(r_ca));
         TEST_ASSERT_NULL(nt_skeletal_assets_clip(r_ca));
         nt_resource_step();
@@ -721,8 +720,7 @@ static void test_r6_extra_clip_pack_and_replacement_bank_swap(void) {
         TEST_ASSERT_EQUAL_UINT16(b.y0, b.y1);
 
         /* Leave the extra pack and swap back to 2-clip bank: zero leaks or texture slot growth. */
-        nt_resource_clear_all(p_extra);
-        nt_resource_close(p_extra);
+        nt_resource_unload(p_extra);
         TEST_ASSERT_NULL(nt_skeletal_assets_clip(r_cc));
         nt_resource_step();
         TEST_ASSERT_FALSE(nt_resource_is_ready(r_cc));

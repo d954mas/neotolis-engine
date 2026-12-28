@@ -909,9 +909,8 @@ void test_two_packs_share_one_skeleton(void) {
 
     /* Leaving one clip pack immediately empties its view before step,
      * and leaves the other pack's clip playable. */
-    nt_resource_clear_all(pid_b);
-    nt_resource_close(pid_b);
-    TEST_ASSERT_FALSE_MESSAGE(nt_resource_is_ready(walk), "clear_all empties the name immediately");
+    nt_resource_unload(pid_b);
+    TEST_ASSERT_FALSE_MESSAGE(nt_resource_is_ready(walk), "unload empties the name immediately");
     TEST_ASSERT_NULL_MESSAGE(nt_skeletal_assets_clip(walk), "cleared clip returns NULL before step");
     nt_resource_step();
     TEST_ASSERT_FALSE_MESSAGE(nt_resource_is_ready(walk), "the cleared clip is gone");
@@ -923,8 +922,7 @@ void test_two_packs_share_one_skeleton(void) {
     TEST_ASSERT_EQUAL_MEMORY_MESSAGE(before, after, sizeof(before), "the surviving clip samples identically");
     TEST_ASSERT_EQUAL_UINT16(SKEL_JOINTS, nt_skeletal_assets_skeleton(rig)->joint_count);
 
-    nt_resource_clear_all(pid_a);
-    nt_resource_close(pid_a);
+    nt_resource_unload(pid_a);
     nt_resource_step();
     TEST_ASSERT_FALSE(nt_resource_is_ready(run));
     TEST_ASSERT_FALSE(nt_resource_is_ready(rig));

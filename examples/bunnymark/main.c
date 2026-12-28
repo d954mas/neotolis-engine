@@ -84,7 +84,7 @@ static nt_resource_t s_atlas_handle;
 /* HD/SD toggle state — demo starts in SD.
  *
  * The first toggle opens the HD pack; each switch assigns the wanted pack's entries over the same names. Each
- * pack publishes its own atlas object; sprite sync finds every live sprite's region again by name in the new one. */
+ * assign shows another atlas object; sprite sync finds every live sprite's region again by name in the new one. */
 static bool s_hd_wanted;
 static nt_hash32_t s_shown_pack; /* the quality pack assigned last, 0 = none yet */
 

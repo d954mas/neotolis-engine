@@ -135,8 +135,8 @@ Resolution is explicit, not renderer-driven magic:
   advanced; a per-row compare of the cached atlas object skips rows whose
   atlas did not change
 - `nt_sprite_comp_view()` and `nt_sprite_renderer_draw_list()` assert that a sync ran after the last change of the resource
-  publication epoch (a working resource step or a restore): resolved views borrow
-  the atlas object, which such a change may destroy. A `clear` or `nt_resource_bind`
+  publication epoch (a working resource step): resolved views borrow
+  the atlas object, which such a step may destroy. A `clear` or `nt_resource_bind`
   between the sync and the draw is legal and shows after the next step and sync. A
   sprite bind resolves its own row at once when the atlas is ready and needs no sync
 - sprite render-item build skips unresolved sprites

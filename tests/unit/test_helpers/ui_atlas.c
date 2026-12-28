@@ -261,8 +261,7 @@ void minimal_ui_atlas_destroy(minimal_ui_atlas_t *atlas) {
         return;
     }
     if (atlas->_atlas_pack_id.value != 0) {
-        nt_resource_clear_all(atlas->_atlas_pack_id);
-        nt_resource_close(atlas->_atlas_pack_id);
+        nt_resource_unload(atlas->_atlas_pack_id);
     }
     *atlas = (minimal_ui_atlas_t){0};
 }

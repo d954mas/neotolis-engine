@@ -34,8 +34,6 @@
 
 #define TEST_MAX_VERTEX_INPUTS 160
 
-/* ---- Virtual pack counter (unique per test) ---- */
-
 /* ---- Helper: build a minimal mesh blob and activate it via nt_gfx ---- */
 
 /* The engine layout: registering an equal descriptor returns the renderer's handle. */

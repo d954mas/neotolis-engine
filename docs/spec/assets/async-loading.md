@@ -6,12 +6,6 @@ Defines the pack and asset states, the loading flow, rereads of closed packs, th
 
 Related: [Resource System](resource.md), [Pack Format](ntpack.md), [Platform Architecture](../runtime/platform.md)
 
-## Overview
-
-On the web, all data loading is asynchronous. `fetch()` returns a Promise. The main thread cannot be blocked. Loading must be non-blocking and integrated into the frame loop.
-
-The same async contract applies to all platforms for consistency — desktop implementations may complete instantly but the API contract remains "potentially async."
-
 ## Readiness
 
 `NT_PACK_STATE_READY` means that the pack's list is known and its bytes are resident: the game may
@@ -23,41 +17,32 @@ when its activator refused it, or while it waits for the bytes of a FAILED pack.
 
 ## Loading flow
 
-```text
-pack = nt_resource_open(path)       → request starts, LOADING
-nt_resource_step, some frames later → takes the bytes, reads the list, READY
-nt_resource_assign_all(pack)        → names point at the entries (game code)
-nt_resource_step                    → creates the assets, names show them
-nt_resource_close(pack)             → bytes go once the assigned assets are created
-```
+The calls of a load are in [Resource System, Model](resource.md#model). The path is a URL for `nt_http` on
+web, where relative paths resolve against the page, and a file for `nt_fs` on native; the game initializes
+`nt_http` and, on native, `nt_fs`: a request without it asserts. To load a pack over the network on native,
+download it with `nt_http` and hand the bytes over with `nt_resource_open_memory`.
 
-The path is a URL for `nt_http` on web, where relative paths resolve against the page, and a
-file for `nt_fs` on native; the game initializes `nt_http` and, on native, `nt_fs`: a request without it asserts. To load a pack over the network on native, download it with `nt_http` and
-hand the bytes over with `nt_resource_open_memory`.
-
-`nt_resource_pack_progress` reports transport progress on web, ends at the file size, and stays 0 on native.
+`nt_resource_pack_progress` reports the transport progress of a request on web and nothing on native; once the
+pack is READY both numbers are the file size.
 
 ## Rereading a closed pack
 
 A closed pack has no bytes. When a name needs one of its assets that has no object, which happens
 after a context loss, the step reads the same path again and frees the bytes once the assets are
 created. A pack never has two requests: opening a pack that is being reread joins that request and
-its series of attempts. If
-no name waits for the bytes any more, the reread still finishes, retries included, and the bytes are
-freed on arrival. A pack that no name uses at all is forgotten together with its request.
+its series of attempts. If no name waits for the bytes any more, the reread still finishes, retries
+included, and the bytes are freed on arrival. A pack that no name uses at all is forgotten together with its request.
 
 A reread must return the file first read: its checksum is compared, and the checksum covers the list,
 so known offsets still fit. Other bytes, for example after a new deployment, or
 attempts that ran out make the pack FAILED. The created assets stay; the names that wait for the others
-report `NT_ASSET_STATE_FAILED`, which a game watches after a loss, until the pack is opened again.
+report `NT_ASSET_STATE_FAILED`, which a game watches after a loss, until the game opens the pack again or
+the next `nt_resource_restore_gpu` rereads it.
 
-To try again, close the pack if it is still open, then open it and close it: once the bytes arrive, the
-names that waited fill in without another assign. `nt_resource_restore_gpu` starts another reread too.
-
-A changed file is accepted once no name uses the pack: the game calls `nt_resource_clear_all`,
-`nt_resource_close` if the pack is open, and `nt_resource_open` in one frame. If a request for the pack is
-still in flight, the open joins it and may get the old file. `nt_resource_open_memory` checks its bytes inside
-the call, so other bytes under the same id need a step before it.
+A changed file is accepted once no name uses the pack: `nt_resource_unload`, then `nt_resource_open`. If a
+request for the pack is still in flight, the open joins it and may get the old file.
+`nt_resource_open_memory` checks its bytes inside the call, so other bytes under the same id need a step
+before it.
 
 ## HTTP requests — nt_http contract
 

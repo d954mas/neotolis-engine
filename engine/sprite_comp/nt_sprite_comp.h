@@ -33,8 +33,8 @@ static inline nt_sprite_comp_desc_t nt_sprite_comp_desc_defaults(void) {
 nt_result_t nt_sprite_comp_init(const nt_sprite_comp_desc_t *desc);
 void nt_sprite_comp_shutdown(void);
 
-/* Explicit sync step: call after nt_resource_step() and nt_resource_restore_gpu(), before view or draw_list
- * (they assert it): resolved views borrow the atlas object. */
+/* Explicit sync step: call after nt_resource_step(), before view or draw_list (they assert it): resolved views
+ * borrow the atlas object. */
 void nt_sprite_comp_sync_resources(void);
 
 /* ---- Per-entity operations ---- */

@@ -673,8 +673,8 @@ index decoding, so peak staging stays max(vertex bytes, decoded index bytes).
 A live mesh whose buffers were lost still has queryable metadata. Its vertex-input
 lookup returns INVALID and the renderer skips it until the game reconstructs it.
 Stale mesh handles remain errors in
-draw/vertex-input paths. Resource invalidation destroys pack-owned meshes before
-rebuilding; procedural objects are recreated by the game.
+draw/vertex-input paths. The resource step after `nt_resource_restore_gpu` destroys pack-owned meshes and
+creates them again; procedural objects are recreated by the game.
 
 ### Mesh draws
 

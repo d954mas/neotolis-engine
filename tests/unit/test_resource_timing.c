@@ -279,7 +279,7 @@ static void test_resident_bytes_across_close_reread_and_forget(void) {
     nt_resource_step();
     assert_bytes(sizeof s_pack);
     assert_parse(250); /* the reread checked the bytes */
-    nt_resource_clear_all(file);
+    nt_resource_unload(file);
     nt_resource_step();
     assert_bytes(sizeof s_pack);
     nt_resource_close(s_other_id);
@@ -320,6 +320,29 @@ static void test_retry_waits_until_deadline(void) {
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(file));
 }
 
+/* 500 ms, growing to 10 s, without an attempt limit. */
+static void test_default_retry_never_gives_up(void) {
+    s_tick = 0.0;
+    s_seconds = 1.0;
+    const nt_hash32_t file = nt_resource_open(s_path_a);
+    nt_resource_step(); /* takes the failure */
+    s_seconds += 0.4;
+    step_issues_no_read();
+    for (uint32_t i = 0; i < 100; i++) {
+        s_seconds += 10.0;
+        nt_resource_step(); /* issues the read */
+        nt_resource_step(); /* takes the failure */
+    }
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(file));
+    s_seconds += 9.9;
+    step_issues_no_read();
+    write_pack(s_path_a, &s_pack, sizeof s_pack);
+    s_seconds += 0.1;
+    nt_resource_step();
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(file));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_direct_parse_and_rejection_replace_last_result);
@@ -329,5 +352,6 @@ int main(void) {
     RUN_TEST(test_multiple_parses_do_not_sum);
     RUN_TEST(test_resident_bytes_across_close_reread_and_forget);
     RUN_TEST(test_retry_waits_until_deadline);
+    RUN_TEST(test_default_retry_never_gives_up);
     return UNITY_END();
 }

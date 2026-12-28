@@ -2469,18 +2469,11 @@ static void take_ready_packs(void) {
     }
 }
 
-static void drop_pack(nt_hash32_t pack) {
-    nt_resource_clear_all(pack);
-    if (nt_resource_pack_state(pack) != NT_PACK_STATE_NONE) { /* dropped before it arrived */
-        nt_resource_close(pack);
-    }
-}
-
 static bool apply_pending_pack_actions(void) {
     bool sync_crowd = false;
     if (s_pending_reload_clips) {
         s_pending_reload_clips = false;
-        drop_pack(s_clips_pack);
+        nt_resource_unload(s_clips_pack);
         s_clips_pack = open_pack("skeletal_showcase_clips"); /* a rebuilt file is accepted: no name uses the old one */
         /* Drop baked banks so they rebake once reloaded clips become ready. */
         nt_skeletal_bank_shutdown(&s_knight_banks.body);
@@ -2494,7 +2487,7 @@ static bool apply_pending_pack_actions(void) {
         if (s_extra_pack.value == 0) {
             s_extra_pack = open_pack("skeletal_showcase_extra_clips");
         } else {
-            drop_pack(s_extra_pack);
+            nt_resource_unload(s_extra_pack);
             s_extra_pack = (nt_hash32_t){0};
             if (s_skinned_scene.player.clip == KNIGHT_CLIP_EXTRA) {
                 player_deselect_clip(&s_skinned_scene.player);

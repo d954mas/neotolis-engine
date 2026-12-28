@@ -43,10 +43,10 @@ nt_resource_step();
 | First load | `open(A)`. Once READY: fill fonts, `assign_all(A)`, `close(A)` |
 | Change quality | `open(HD)`. Once READY: `assign_all(HD)`, `close(HD)`. Each name shows SD until its HD asset is ready |
 | Switch back and forth | keep both packs open and `assign_all` the wanted one: no read, but both files stay in memory |
-| Leave a level | `clear_all(A)`, then load B as above |
-| Replace a level without empty names | `open(B)`. Once READY: `assign_all(B)`, `close(B)`. Once `get_state` of B's names is READY: `clear_all(A)` drops what only A had |
+| Leave a level | `unload(A)`, then load B as above |
+| Replace a level without empty names | `open(B)`. Once READY: `assign_all(B)`, `close(B)`. Once `get_state` of B's names is READY: `unload(A)` drops what only A had |
 | Context loss | `nt_resource_restore_gpu()` once; a closed memory pack also needs `open_memory` with the same bytes, then `close` |
-| Take a changed file | `clear_all(A)`, `close(A)` if it is open, `open(A)` in one frame, then as the first load; fonts keep what they were filled with |
+| Take a changed file | `unload(A)`, `open(A)` in one frame. Once READY: `assign_all(A)`, `close(A)`. Fonts keep what they were filled with: do not fill them again |
 | A pack is FAILED | `close`, `open` again. If its names were assigned before, `close` again: they fill by themselves |
 | Bytes already in memory | `open_memory(A, buffer, size)`, then the same as a READY file |
 | Object made by the game | `bind(name, handle)`; `clear` the name before destroying the object |
@@ -75,7 +75,7 @@ same name.
 | `assign_all(pack)` | Declares and assigns every entry under its own name, except FONT and ATLAS_PAGE | the same |
 | `bind(res, handle)` | Shows an object the game owns | at once |
 | `clear(res)` | Empties the name | at once |
-| `clear_all(pack)` | Drops every reference to an asset of the pack, shown or assigned; other references stay | at once |
+| `unload(pack)` | Closes the pack if it is open and drops every reference to its assets, shown or assigned; other references stay | at once |
 
 Waiting for a pack is the game's duty: assigning from a pack that is not READY asserts.
 
@@ -92,7 +92,8 @@ empty name; a handle that was never declared asserts.
 
 `nt_resource_get_state()` tells how the last assignment went, whatever the name shows meanwhile:
 REGISTERED until the name shows the assigned asset, then READY, or FAILED when it could not be
-created. A bound object is READY; with nothing assigned the state is REGISTERED. Before drawing ask
+created. A bound object is READY. With nothing assigned the state is NONE: after `assign_all` that means the
+pack has no entry of this name, so look for a misspelled one. Before drawing ask
 `is_ready`; to learn that a replacement is over ask `get_state`.
 
 A cleared name is empty at once: a material that samples it asserts unless a placeholder is set.
@@ -119,11 +120,11 @@ over `blob`, a malloc'd buffer such as `nt_http_take_data` returns, and frees it
 
 `nt_resource_close(pack)` releases the bytes and nothing else: assets under names stay.
 The bytes go once the pack's assigned assets are created, so a pack may be closed right after
-`assign_all`. The game reads what it needs from the bytes (`nt_resource_entry_bytes`, font fills)
-before closing.
+`assign_all`. Whatever reads the bytes itself (`nt_resource_entry_bytes`, font fills) must run
+before the close.
 
-To unload a pack with its assets, call `nt_resource_clear_all`, and `nt_resource_close` if it is still
-open; a name that already shows something else is not touched. Group assets into packs by when they are
+`nt_resource_unload(pack)` closes the pack and takes its assets off the names; a name that already shows
+something else is not touched. Group assets into packs by when they are
 needed, not by who shares them: assets are released one by one.
 
 `nt_resource_next_asset` lists the entries of a READY pack for a game that assigns by hand.
@@ -137,13 +138,13 @@ if a name, an asset or a pack changed, and then takes the pack bytes that arrive
 A working step:
 
 1. finds which assets the names point at, shown or assigned;
-2. destroys the objects no name needs;
+2. destroys the objects no name needs and, after `nt_resource_restore_gpu`, every GPU object;
 3. forgets closed packs no name needs, and the old list of one opened again; starts rereads, and
    frees the bytes of closed packs with no asset left to create;
 4. creates the needed assets within the time budget, in declaration order of their names, and
    switches each name whose new asset is ready.
 
-Release comes before creation. A level change in one frame (`clear_all(A)`, `assign_all(B)`) therefore needs room for one level.
+Release comes before creation. A level change in one frame (`unload(A)`, `assign_all(B)`) therefore needs room for one level.
 
 A replaced object lives until the next step, because a name switches only after its new asset
 exists. Pools (textures, meshes, atlases, BLOBs, skeletal assets) and GPU memory need room
@@ -153,12 +154,12 @@ scene in parts if that peak is too high.
 A step that created or switched anything is followed by one more working step. After that the
 step walks only the pack records until something changes again.
 
-`publication_epoch` advances in every working step and in `nt_resource_restore_gpu`. Equal
+`publication_epoch` advances in every working step. Equal
 epochs mean that handles read since then still name live objects, so a consumer skips its
-sync. `assign`, `bind` and `clear` are reported by the next step: until then a cached view of a
-cleared name's object stays valid.
+sync. `assign`, `bind`, `clear`, `unload` and `nt_resource_restore_gpu` are reported by the next step: until
+then a cached view of a cleared name's object stays valid.
 
-## Registry state
+## Shared bytes
 
 The builder writes canonical ownership into the manifest: compatible entries with identical
 encoded bytes share one runtime object within one pack. Names assigned to any of them share
@@ -190,7 +191,8 @@ that needs a rebuild. An activator asserts only the structure its views address
 (sizes, counts, indices, layout). It returns 0, and the asset becomes FAILED, only for
 device or build limits such as a texture above the GPU's maximum size or a lost context. A
 refused asset is tried again when it is assigned again or, for a GPU type, after `nt_resource_restore_gpu`.
-An asset that waits for a FAILED pack reports FAILED too, until the pack is opened again.
+An asset that waits for a FAILED pack reports FAILED too, until the pack is opened again or the next
+restore rereads it.
 
 FONT and ATLAS_PAGE entries are input bytes: they have no activator and never stand under a
 name. `nt_font_fill` checks a font's header; an atlas's activator reads its pages through
@@ -204,8 +206,8 @@ bytes again. MESH owns GPU buffers; the skeletal types (`NSKL`, `NSKN`, `NANM`,
 decoded clip, not the payload). BLOB owns its payload bytes. ATLAS owns one allocation for its
 regions and geometry plus its page textures.
 
-The registry calls `deactivate` once for each object: in a step when no name needs it, in
-`nt_resource_restore_gpu` for GPU types, and at shutdown. It never destroys a bound object.
+The registry calls `deactivate` once for each object: in the step when no name needs it or, for a GPU
+type, in the step after `nt_resource_restore_gpu`, and at shutdown. It never destroys a bound object.
 
 `nt_blob` owns a fixed-capacity generational pool independent of the registry.
 The game calls `nt_blob_init(max_blobs)` and registers `nt_blob_activate` /
@@ -325,18 +327,18 @@ program bumps its slot generation, so `nt_gfx_program_ready(info->program)`
 reports false. Material handles remain unchanged; ECS components, the UI context,
 and game-side structures need no re-binding.
 
-`nt_resource_restore_gpu` resets every asset of a GPU type, FAILED ones included. The
-engine fixes the GPU types per asset type: MESH, TEXTURE, SHADER_CODE and ATLAS. A READY object is
-deactivated (destroying a dead gfx handle skips the backend) and the names that showed it are empty
-at once. Assignments stay, so the next steps create the assets again under the same names, within
-the activation budget. Only assets under names come back. ATLAS is a GPU type because it
+`nt_resource_restore_gpu` empties at once the names that show an asset of a GPU type. The
+engine fixes the GPU types per asset type: MESH, TEXTURE, SHADER_CODE and ATLAS. The next step
+deactivates their objects (destroying a dead gfx handle skips the backend) and resets every asset of
+these types, FAILED ones included. Assignments stay, so that step and the following ones create the assets
+again under the same names, within the activation budget. Only assets under names come back. ATLAS is a GPU type because it
 owns its page textures: a restore destroys the object and builds a new one, with a new handle. A
 font retains its own compact payload and has no resource object; BLOB and skeletal objects are
 CPU-only. None of them is retired or rebuilt. `nt_font_step` rebuilds glyph
 textures locally; call it after `nt_gfx_begin_frame` and before any render pass.
 No refill or source reread is needed.
 
-A closed pack is reread only if a name needs one of its GPU assets. The bytes go again once those
+A closed pack is reread, and a FAILED one tried again, only if a name needs one of its GPU assets. The bytes go again once those
 assets are created. A reread that finds no free I/O slot is a failed attempt under the retry policy,
 so one restore may reread more packs than there are slots; with a finite policy the packs beyond them can
 end FAILED. A closed memory pack has nothing to
@@ -391,11 +393,8 @@ typedef enum {
     } nt_asset_type_t;
 ```
 
-`NT_ASSET_LAST` is the highest defined type; the pack parser asserts on a manifest
-type above it. `NT_RESOURCE_MAX_ASSET_TYPES` (`engine/resource/nt_resource.h`) is 16 and a
-`_Static_assert` keeps it above `NT_ASSET_LAST`. A game may bind objects of its own types in
-`NT_ASSET_LAST + 1 .. NT_RESOURCE_MAX_ASSET_TYPES - 1` (0 is no type and asserts); a new engine type takes the
-lowest of them. The three skeletal formats are specified in
+`NT_ASSET_LAST` is the highest defined type; the pack parser and `nt_resource_declare` assert on 0 and on
+a type above it. The three skeletal formats are specified in
 [Skeletal animation, Builder, codec, wire formats](../skeletal/skeletal-animation.md#builder-codec-wire-formats).
 
 Additional types (material, audio) will be added as needed.

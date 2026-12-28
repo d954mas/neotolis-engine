@@ -86,13 +86,16 @@ const server = createServer(async (req, res) => {
     send();
     return;
   }
-  if (urlPath === '/pack-stall-headers' || urlPath === '/pack-stall-body') {
+  if (urlPath === '/pack-stall-headers' || urlPath === '/pack-stall-body' || urlPath === '/pack-missing') {
     const attempt = (stallAttempts.get(urlPath) || 0) + 1;
     stallAttempts.set(urlPath, attempt);
     const data = await readFile(join(ROOT, 'assets', 'basis_fixture.ntpack'));
     res.setHeader('Content-Length', String(data.length));
     res.setHeader('Content-Type', 'application/octet-stream');
-    if (attempt <= 2) {
+    if (attempt <= 2 && urlPath === '/pack-missing') {
+      res.statusCode = 404; // the body is the whole pack, so only the status can reject it
+      res.end(data);
+    } else if (attempt <= 2) {
       // stall-headers never answers; stall-body sends headers and 3 bytes, then stops
       if (urlPath === '/pack-stall-body') res.write(data.subarray(0, 3));
     } else {
