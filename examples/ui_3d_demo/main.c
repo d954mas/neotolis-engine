@@ -144,7 +144,7 @@ static float s_shape_yaw;
 static bool s_debug_overlay;
 
 /* Resources. */
-static nt_hash32_t s_pack_id;
+static nt_pack_t s_pack_id;
 static nt_resource_t s_atlas_handle;
 static nt_material_t s_sprite_material;
 static nt_material_t s_text_material;
@@ -169,7 +169,6 @@ static void link_programs(void) {
     }
 }
 static nt_font_t s_font;
-static bool s_font_bound;
 
 /* UI. */
 static nt_ui_context_t *s_ctx;
@@ -506,16 +505,17 @@ static void init_button_styles(void) {
     s_btn_active.disabled.bg = nt_atlas_ref(s_atlas_handle, green);
 }
 
-/* The font binds once its pack is READY: it needs the loaded bytes. */
-static void try_bind_resources(void) {
-    if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_3D_DEMO_FONT, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ctx, 0U, s_font);
-        s_font_bound = true;
-        nt_log_info("ui_3d_demo: font bound");
+/* Runs once: close makes the pack state NONE. The font is filled first, from the pack bytes. */
+static void take_pack(void) {
+    if (nt_resource_pack_state(s_pack_id) != NT_PACK_STATE_READY) {
+        return;
     }
+    uint32_t size = 0;
+    const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_3D_DEMO_FONT, &size);
+    nt_font_fill(s_font, bytes, size);
+    nt_ui_set_font(s_ctx, 0U, s_font);
+    nt_resource_assign_all(s_pack_id);
+    nt_resource_close(s_pack_id);
 }
 // #endregion
 
@@ -698,9 +698,6 @@ static void draw_hud_block(const char *text, float x, float y, float size, uint3
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void draw_hud(float fb_w, float fb_h) {
-    if (!s_font_bound) {
-        return;
-    }
     nt_text_renderer_set_material(s_overlay_text_material);
 
     const uint32_t white = NT_RGBA8(242, 242, 250, 255);
@@ -801,9 +798,7 @@ static void frame(void) {
         nt_program_ref_drop(&s_sprite_cutoff_program);
         nt_program_ref_drop(&s_sprite_program);
         nt_program_ref_drop(&s_text_program);
-        /* The font keeps its CPU data across a restore -- only its GPU textures
-         * died, and nt_font_step rebuilds those itself. Clearing this would make
-         * the gate call nt_font_fill twice, which asserts on the duplicate. */
+        /* The font keeps its CPU data; nt_font_step rebuilds its GPU textures. */
     }
     nt_input_poll();
     nt_arena_reset(&g_nt_mem_scratch);
@@ -844,9 +839,9 @@ static void frame(void) {
     player_update(dt);
     s_shape_yaw += s_speed_table[s_speed_kind] * dt;
 
+    take_pack();
     nt_resource_step();
     link_programs();
-    try_bind_resources();
 
     const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800);
     const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 600);
@@ -890,7 +885,7 @@ static void frame(void) {
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A minimized window (empty framebuffer) skips the UI frame; the 800x600 stand-in only keeps the scene math finite. */
     const bool ui_can_render =
-        g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+        g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (ui_can_render) {
         nt_pointer_t aim = g_nt_input.pointers[g_nt_input.primary];
@@ -928,15 +923,13 @@ static void frame(void) {
         nt_ui_walk(s_ctx);
 
         /* World-space text with no background, drawn after the scene it may cover. */
-        if (s_font_bound) {
-            const uint32_t yellow = NT_RGBA8(255, 255, 51, 255);
-            nt_text_renderer_set_material(s_text_material);
-            mat4 text_model;
-            glm_mat4_identity(text_model);
-            glm_translate(text_model, (vec3){-7.0F, 4.0F, 0.0F});
-            const nt_text_style_t style = {.font = s_font, .size = 0.8F, .color = yellow};
-            nt_text_renderer_draw(&style, (const float *)text_model, "HELLO 3D WORLD");
-        }
+        const uint32_t yellow = NT_RGBA8(255, 255, 51, 255);
+        nt_text_renderer_set_material(s_text_material);
+        mat4 text_model;
+        glm_mat4_identity(text_model);
+        glm_translate(text_model, (vec3){-7.0F, 4.0F, 0.0F});
+        const nt_text_style_t style = {.font = s_font, .size = 0.8F, .color = yellow};
+        nt_text_renderer_draw(&style, (const float *)text_model, "HELLO 3D WORLD");
     }
 
     /* HUD: ortho VP. */
@@ -1024,11 +1017,11 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 6}); /* sprite, text, overlay sprite+text, + margin */
     nt_font_init(&(nt_font_desc_t){.max_fonts = 2});
@@ -1045,24 +1038,22 @@ int main(int argc, char *argv[]) {
 
     g_nt_app.target_dt = 0.0F;
 
-    s_pack_id = nt_hash32_str("ui_3d_demo");
-    nt_resource_mount(s_pack_id, 100);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/ui_3d_demo/ui_3d_demo.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/ui_3d_demo/ui_3d_demo.ntpack");
 #else
-    nt_resource_load_auto(s_pack_id, "assets/ui_3d_demo.ntpack");
+    s_pack_id = nt_resource_open("assets/ui_3d_demo.ntpack");
 #endif
 
-    s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "ui_3d_demo/sprite";
     s_sprite_cutoff_program.vs = s_sprite_program.vs; /* one vertex stage, two fragment variants */
     s_sprite_cutoff_program.label = "ui_3d_demo/sprite_cutoff";
-    s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_sprite_cutoff_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_CUTOFF_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
+    s_sprite_cutoff_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_CUTOFF_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
     s_text_program.label = "ui_3d_demo/text";
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
-    s_atlas_handle = nt_resource_request(ASSET_ATLAS_UI_3D_DEMO_ATLAS, NT_ASSET_ATLAS);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_atlas_handle = nt_resource_declare(ASSET_ATLAS_UI_3D_DEMO_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_3D_DEMO_ATLAS__WHITE.value);
 
     /* Handle is valid immediately; fill late-bound button-bg refs upfront. */
@@ -1113,7 +1104,6 @@ int main(int argc, char *argv[]) {
         .measure_cache_size = 256,
     });
 
-    nt_resource_set_activate_time_budget(0);
     /* nt_metrics is the perf store; the overlay HUD is a pure consumer, so init metrics first. */
     nt_metrics_init();
     nt_debug_overlay_init();

@@ -77,17 +77,17 @@ static nt_texture_t make_fallback_texture(void) {
 
 /* ---- Resource handles ---- */
 
-static nt_hash32_t s_pack_id;
+static nt_pack_t s_pack_id;
 
 static nt_resource_t s_mesh_handle;
 static nt_resource_t s_atlas_handle;
 static nt_resource_t s_page_tex_handle;
 
 /* The atlas owns its pages. The cube samples page 0 through a texture resource of the game's own,
- * registered in a virtual pack while the atlas object lives. */
-static const char *const PAGE_PACK_NAME = "atlas_page";
+ * bound to a name while the atlas object lives. */
 static const char *const PAGE_TEXTURE_NAME = "spineboy/page0";
-static nt_atlas_t s_page_atlas; /* atlas object whose page is registered; 0 = none */
+static nt_atlas_t s_page_atlas; /* atlas object whose page is bound; 0 = none */
+static nt_resource_t s_fallback_handle;
 
 /* ---- Material ---- */
 
@@ -98,9 +98,7 @@ static nt_program_ref_t s_program;
 
 static nt_entity_t s_cube;
 
-/* ---- State ---- */
-
-static bool s_pack_dumped;
+/* ---- Page texture ---- */
 
 static void sync_page_texture(void) {
     const nt_atlas_t atlas = {nt_resource_get(s_atlas_handle)};
@@ -109,10 +107,10 @@ static void sync_page_texture(void) {
     }
     s_page_atlas = atlas;
     if (atlas.id == 0) {
-        nt_resource_unregister(nt_hash32_str(PAGE_PACK_NAME), nt_hash64_str(PAGE_TEXTURE_NAME));
+        nt_resource_clear(s_page_tex_handle);
         return;
     }
-    (void)nt_resource_register(nt_hash32_str(PAGE_PACK_NAME), nt_hash64_str(PAGE_TEXTURE_NAME), NT_ASSET_TEXTURE, nt_atlas_page_texture(atlas, 0).id);
+    nt_resource_bind(s_page_tex_handle, nt_atlas_page_texture(atlas, 0).id);
 }
 
 /* Links once both stages are ready. The program is ours: the material only
@@ -132,12 +130,10 @@ static void frame(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         nt_resource_restore_gpu();
-        /* restore_gpu destroyed the atlas and its pages; the next step publishes a new atlas. */
-        sync_page_texture();
 
         nt_gfx_destroy_texture(s_fallback_texture);
         s_fallback_texture = make_fallback_texture();
-        nt_resource_register(nt_hash32_str("__fallback__"), nt_hash64_str("__fallback_checker__"), NT_ASSET_TEXTURE, s_fallback_texture.id);
+        nt_resource_bind(s_fallback_handle, s_fallback_texture.id);
 
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_program);
@@ -152,16 +148,16 @@ static void frame(void) {
     }
 #endif
 
+    /* Runs once: close makes the pack state NONE. */
+    if (nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
+        nt_log_info("======== ATLAS PACK READY ========");
+        nt_resource_dump_pack(s_pack_id);
+        nt_resource_assign_all(s_pack_id);
+        nt_resource_close(s_pack_id);
+    }
     nt_resource_step();
     sync_page_texture();
     link_program();
-
-    /* Dump pack contents when ready */
-    if (!s_pack_dumped && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        nt_log_info("======== ATLAS PACK READY ========");
-        nt_resource_dump_pack(s_pack_id);
-        s_pack_dumped = true;
-    }
 
     /* Slowly rotate the cube */
     static float s_time;
@@ -230,7 +226,7 @@ static void frame(void) {
 
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_example_frames_end(can_render && s_pack_dumped);
+    nt_example_frames_end(can_render);
 
     nt_window_swap_buffers();
 }
@@ -259,14 +255,12 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
 
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_MESH, nt_gfx_activate_mesh, nt_gfx_deactivate_mesh);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
-
-    s_pack_id = nt_hash32_str("atlas_demo");
 
     nt_material_desc_t mat_desc = nt_material_desc_defaults();
     nt_material_init(&mat_desc);
@@ -279,14 +273,13 @@ int main(int argc, char *argv[]) {
 
     nt_mesh_renderer_init();
 
-    /* Request resource handles */
-    s_mesh_handle = nt_resource_request(ASSET_MESH_ASSETS_MESHES_CUBE_GLB, NT_ASSET_MESH);
-    s_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE);
+    /* Declare the names */
+    s_mesh_handle = nt_resource_declare(ASSET_MESH_ASSETS_MESHES_CUBE_GLB, NT_ASSET_MESH);
+    s_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE);
     s_program.label = "atlas/atlas";
-    s_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE);
-    s_atlas_handle = nt_resource_request(ASSET_ATLAS_SPINEBOY, NT_ASSET_ATLAS);
-    nt_resource_create_pack(nt_hash32_str(PAGE_PACK_NAME), 0);
-    s_page_tex_handle = nt_resource_request(nt_hash64_str(PAGE_TEXTURE_NAME), NT_ASSET_TEXTURE);
+    s_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE);
+    s_atlas_handle = nt_resource_declare(ASSET_ATLAS_SPINEBOY, NT_ASSET_ATLAS);
+    s_page_tex_handle = nt_resource_declare(nt_hash64_str(PAGE_TEXTURE_NAME), NT_ASSET_TEXTURE);
 
     /* Create material with atlas page texture */
     s_material = nt_material_create(&(nt_material_create_desc_t){
@@ -313,21 +306,16 @@ int main(int argc, char *argv[]) {
 
     /* Fallback checkerboard */
     s_fallback_texture = make_fallback_texture();
-    nt_hash64_t checker_rid = nt_hash64_str("__fallback_checker__");
-    nt_hash32_t checker_pid = nt_hash32_str("__fallback__");
-    nt_resource_create_pack(checker_pid, 0);
-    nt_resource_register(checker_pid, checker_rid, NT_ASSET_TEXTURE, s_fallback_texture.id);
-    nt_resource_set_placeholder_texture(checker_rid);
+    s_fallback_handle = nt_resource_declare(nt_hash64_str("__fallback_checker__"), NT_ASSET_TEXTURE);
+    nt_resource_bind(s_fallback_handle, s_fallback_texture.id);
+    nt_resource_set_placeholder_texture(s_fallback_handle);
 
     /* Load atlas pack */
-    nt_resource_mount(s_pack_id, 100);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/atlas/atlas_demo.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/atlas/atlas_demo.ntpack");
 #else
-    nt_resource_load_auto(s_pack_id, "assets/atlas_demo.ntpack");
+    s_pack_id = nt_resource_open("assets/atlas_demo.ntpack");
 #endif
-
-    nt_resource_set_activate_time_budget(0);
 
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();

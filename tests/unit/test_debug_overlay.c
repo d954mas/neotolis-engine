@@ -149,7 +149,7 @@ static void test_stats_user_counter_uint64_exact(void) {
 /* ---- draw records the HUD through the text renderer ---- */
 
 static void test_draw_records_a_text_draw(void) {
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 2});
     nt_debug_overlay_init();

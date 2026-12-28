@@ -44,10 +44,10 @@ typedef struct {
 nt_result_t nt_http_init(void);
 void nt_http_shutdown(void);
 /* Advances in-flight transfers: pumps curl on native, delivers fetch progress and
- * completion on web; no-op on stub. Call once per frame while requests are in flight
- * (nt_resource_step pumps for its own packs). */
+ * completion on web; no-op on stub. Call once per frame while requests are in flight,
+ * unless nt_resource_step runs: it pumps every request. */
 void nt_http_update(void);
-/* Returns NT_HTTP_REQUEST_INVALID when the module is uninitialized, url is NULL, or
+/* After nt_http_init (asserted). Returns NT_HTTP_REQUEST_INVALID when url is NULL or
  * all NT_HTTP_MAX_REQUESTS slots are busy (logged) — free finished requests to reuse slots. */
 nt_http_request_t nt_http_request(const char *url);                                   /* GET shorthand */
 nt_http_request_t nt_http_request_ex(const char *url, const nt_http_options_t *opts); /* opts NULL -> GET */

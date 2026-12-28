@@ -305,6 +305,16 @@ static nt_resource_t s_knight_clothes_skin_resource;
 static nt_resource_t s_mix_mesh_resource[MIX_MESH_COUNT];
 static nt_resource_t s_knight_clothes_mesh_resource[KNIGHT_CLOTHES_MESH_COUNT];
 
+/* Mix parts first, then the clothes: the order of knight_mesh_resource(). */
+static nt_hash64_t knight_mesh_id(uint32_t index) {
+    const nt_hash64_t ids[KNIGHT_MESH_COUNT] = {
+        ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_ARM_LEFT_MESH, ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_ARM_RIGHT_MESH, ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_BODY_MESH,
+        ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_HEAD_MESH,     ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_LEG_LEFT_MESH,  ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_LEG_RIGHT_MESH,
+        ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_HELMET_MESH,   ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_CAPE_MESH,
+    };
+    return ids[index];
+}
+
 typedef enum {
     STRESS_MODE_CPU = 0,
     STRESS_MODE_BAKED_FP32,
@@ -535,7 +545,9 @@ static uint32_t s_humanoid_joint_ids[HUMANOID_JOINT_COUNT];
 static nt_resource_t s_rig_resource[RIG_COUNT]; /* RIG_HUMANOID stays NT_RESOURCE_INVALID */
 static nt_resource_t s_clip_resource[CLIP_COUNT];
 static uint32_t s_clips_reload_count;
-static bool s_extra_pack_mounted;
+static nt_pack_t s_main_pack;
+static nt_pack_t s_clips_pack;
+static nt_pack_t s_extra_pack; /* 0 while it is not wanted */
 static struct {
     nt_texture_t depth_tex;
     nt_render_target_t depth_rt;
@@ -574,7 +586,6 @@ static nt_material_t s_sprite_material;
 static nt_material_t s_text_material;
 static nt_program_ref_t s_sprite_program;
 static nt_program_ref_t s_text_program;
-static bool s_font_bound;
 static nt_ui_button_style_t s_button_style;
 static nt_ui_slider_style_t s_slider_style;
 static nt_ui_checkbox_style_t s_checkbox_style;
@@ -645,7 +656,7 @@ static const skeletal_scene_desc_t s_scene_registry[] = {
     },
     {
         .title = "Skinned Meshes",
-        .description = "Clip playback, GPU vs CPU reference deformation, live clip-pack reload, and on-demand extra clip pack mounting (R6).",
+        .description = "Clip playback, GPU vs CPU reference deformation, live clip-pack reload, and on-demand extra clip pack loading (R6).",
         .source = "nt_skeletal + nt_skeletal_assets + nt_skeletal_gpu | examples/skeletal_showcase/main.c [playback]",
         .reset = skinned_reset,
         .update = skinned_update,
@@ -1876,7 +1887,7 @@ static void retain_cpu_output(cpu_mesh_t *source) {
     memcpy(source->output, source->data, size);
 }
 
-/* The standard MESH activator already checked structure. Decode once per publication;
+/* The builder guarantees the structure. Decode once;
  * keep exactly its packed attribute bytes for the independent scalar reference. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void copy_mesh_source(cpu_mesh_t *source, const uint8_t *wire) {
@@ -1932,31 +1943,19 @@ static void copy_mesh_source(cpu_mesh_t *source, const uint8_t *wire) {
     retain_cpu_output(source);
 }
 
-static void replace_cpu_mesh(cpu_mesh_t *source, const uint8_t *data, const char *label) {
-    NT_ASSERT(data != NULL && "skeletal_showcase: packs keep their blobs");
-    if (source->reference.id != 0) {
-        nt_gfx_destroy_mesh(source->reference);
-    }
-    free(source->data);
-    free(source->output);
-    *source = (cpu_mesh_t){0};
+static void copy_imported_mesh(cpu_mesh_t *source, nt_hash64_t mesh_id, const char *label) {
+    const uint8_t *data = nt_resource_entry_bytes(s_main_pack, mesh_id, NULL);
+    NT_ASSERT(data != NULL && "skeletal_showcase: the main pack has every imported mesh");
     copy_mesh_source(source, data);
     nt_log_info("skeletal_showcase: copied %s MESH (%u bytes)", label, source->size);
 }
 
-/* MESH on_post_resolve: every new publication of an imported mesh replaces its copy. */
-static void on_mesh_published(const uint8_t *data, uint32_t size, nt_resource_t handle, uint32_t runtime_handle) {
-    (void)size;
-    (void)runtime_handle;
-    for (uint32_t rig = RIG_FOX; rig < RIG_KNIGHT; ++rig) {
-        if (handle.id == s_mesh_resource[rig].id) {
-            replace_cpu_mesh(&s_cpu_mesh[rig], data, s_rig_names[rig]);
-        }
-    }
+/* The CPU reference path deforms its own copy of each imported mesh's source bytes. */
+static void copy_imported_meshes(void) {
+    copy_imported_mesh(&s_cpu_mesh[RIG_FOX], ASSET_MESH_SKELETAL_SHOWCASE_FOX_MESH, s_rig_names[RIG_FOX]);
+    copy_imported_mesh(&s_cpu_mesh[RIG_CESIUMMAN], ASSET_MESH_SKELETAL_SHOWCASE_CESIUMMAN_MESH, s_rig_names[RIG_CESIUMMAN]);
     for (uint32_t m = 0; m < KNIGHT_MESH_COUNT; ++m) {
-        if (handle.id == knight_mesh_resource(m).id) {
-            replace_cpu_mesh(&s_cpu_mesh[CPU_KNIGHT_BASE + m], data, "Knight");
-        }
+        copy_imported_mesh(&s_cpu_mesh[CPU_KNIGHT_BASE + m], knight_mesh_id(m), "Knight");
     }
 }
 
@@ -2339,26 +2338,23 @@ static void init_mesh_scene(void) {
     }
     nt_transform_comp_update();
     init_humanoid_meshes();
-    s_mesh_resource[RIG_FOX] = nt_resource_request(ASSET_MESH_SKELETAL_SHOWCASE_FOX_MESH, NT_ASSET_MESH);
-    s_mesh_resource[RIG_CESIUMMAN] = nt_resource_request(ASSET_MESH_SKELETAL_SHOWCASE_CESIUMMAN_MESH, NT_ASSET_MESH);
-    s_skin_resource[RIG_FOX] = nt_resource_request(ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_FOX_NSKN, NT_ASSET_SKIN_BINDING);
-    s_skin_resource[RIG_CESIUMMAN] = nt_resource_request(ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_CESIUMMAN_NSKN, NT_ASSET_SKIN_BINDING);
-    s_texture_resource[RIG_HUMANOID] = nt_resource_request(ASSET_TEXTURE_SKELETAL_SHOWCASE_WHITE_TEXTURE, NT_ASSET_TEXTURE);
-    s_texture_resource[RIG_FOX] = nt_resource_request(ASSET_TEXTURE_SKELETAL_SHOWCASE_FOX_TEXTURE, NT_ASSET_TEXTURE);
-    s_texture_resource[RIG_CESIUMMAN] = nt_resource_request(ASSET_TEXTURE_SKELETAL_SHOWCASE_CESIUMMAN_TEXTURE, NT_ASSET_TEXTURE);
-    s_texture_resource[RIG_KNIGHT] = nt_resource_request(ASSET_TEXTURE_SKELETAL_SHOWCASE_KAYKIT_TEXTURE, NT_ASSET_TEXTURE);
-    s_texture_resource[RIG_COUNT] = nt_resource_request(ASSET_TEXTURE_SKELETAL_SHOWCASE_TINT_TEXTURE, NT_ASSET_TEXTURE);
-    const nt_hash64_t mix_mesh_ids[MIX_MESH_COUNT] = {
-        ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_ARM_LEFT_MESH, ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_ARM_RIGHT_MESH, ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_BODY_MESH,
-        ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_HEAD_MESH,     ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_LEG_LEFT_MESH,  ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_LEG_RIGHT_MESH,
-    };
+    s_mesh_resource[RIG_FOX] = nt_resource_declare(ASSET_MESH_SKELETAL_SHOWCASE_FOX_MESH, NT_ASSET_MESH);
+    s_mesh_resource[RIG_CESIUMMAN] = nt_resource_declare(ASSET_MESH_SKELETAL_SHOWCASE_CESIUMMAN_MESH, NT_ASSET_MESH);
+    s_skin_resource[RIG_FOX] = nt_resource_declare(ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_FOX_NSKN, NT_ASSET_SKIN_BINDING);
+    s_skin_resource[RIG_CESIUMMAN] = nt_resource_declare(ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_CESIUMMAN_NSKN, NT_ASSET_SKIN_BINDING);
+    s_texture_resource[RIG_HUMANOID] = nt_resource_declare(ASSET_TEXTURE_SKELETAL_SHOWCASE_WHITE_TEXTURE, NT_ASSET_TEXTURE);
+    s_texture_resource[RIG_FOX] = nt_resource_declare(ASSET_TEXTURE_SKELETAL_SHOWCASE_FOX_TEXTURE, NT_ASSET_TEXTURE);
+    s_texture_resource[RIG_CESIUMMAN] = nt_resource_declare(ASSET_TEXTURE_SKELETAL_SHOWCASE_CESIUMMAN_TEXTURE, NT_ASSET_TEXTURE);
+    s_texture_resource[RIG_KNIGHT] = nt_resource_declare(ASSET_TEXTURE_SKELETAL_SHOWCASE_KAYKIT_TEXTURE, NT_ASSET_TEXTURE);
+    s_texture_resource[RIG_COUNT] = nt_resource_declare(ASSET_TEXTURE_SKELETAL_SHOWCASE_TINT_TEXTURE, NT_ASSET_TEXTURE);
     for (uint32_t i = 0; i < MIX_MESH_COUNT; ++i) {
-        s_mix_mesh_resource[i] = nt_resource_request(mix_mesh_ids[i], NT_ASSET_MESH);
+        s_mix_mesh_resource[i] = nt_resource_declare(knight_mesh_id(i), NT_ASSET_MESH);
     }
-    s_knight_clothes_mesh_resource[0] = nt_resource_request(ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_HELMET_MESH, NT_ASSET_MESH);
-    s_knight_clothes_mesh_resource[1] = nt_resource_request(ASSET_MESH_SKELETAL_SHOWCASE_KAYKIT_CAPE_MESH, NT_ASSET_MESH);
-    s_skin_resource[RIG_KNIGHT] = nt_resource_request(ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_KAYKIT_NSKN, NT_ASSET_SKIN_BINDING);
-    s_knight_clothes_skin_resource = nt_resource_request(ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_KAYKIT_CLOTHES_NSKN, NT_ASSET_SKIN_BINDING);
+    for (uint32_t i = 0; i < KNIGHT_CLOTHES_MESH_COUNT; ++i) {
+        s_knight_clothes_mesh_resource[i] = nt_resource_declare(knight_mesh_id(MIX_MESH_COUNT + i), NT_ASSET_MESH);
+    }
+    s_skin_resource[RIG_KNIGHT] = nt_resource_declare(ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_KAYKIT_NSKN, NT_ASSET_SKIN_BINDING);
+    s_knight_clothes_skin_resource = nt_resource_declare(ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_KAYKIT_CLOTHES_NSKN, NT_ASSET_SKIN_BINDING);
     for (uint32_t i = 0; i <= RIG_COUNT; ++i) {
         s_skin_material[i] = make_mesh_material(s_texture_resource[i]);
         s_static_material[i] = make_mesh_material(s_texture_resource[i]);
@@ -2372,10 +2368,10 @@ static void init_mesh_scene(void) {
     });
     s_order_depth.tex_name = nt_hash32_str("u_texture");
     create_order_depth_gpu();
-    s_skin_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SKINNED_VERT, NT_ASSET_SHADER_CODE);
+    s_skin_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SKINNED_VERT, NT_ASSET_SHADER_CODE);
     s_skin_program.label = "skeletal_showcase/skin";
-    s_skin_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE);
-    s_static_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE);
+    s_skin_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE);
+    s_static_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE);
     s_static_program.label = "skeletal_showcase/static";
     s_static_program.fs = s_skin_program.fs;
 }
@@ -2444,24 +2440,41 @@ static void shutdown_mesh_scene(void) {
 // #endregion
 
 // #region resources
-static void mount_pack(const char *name);
+static nt_pack_t open_pack(const char *name);
 
 static bool s_pending_reload_clips;
 static bool s_pending_toggle_extra;
 
-/* UI buttons queue pack mutations for the top of the next frame (before nt_resource_step)
- * so views already fetched for the current frame stay valid through update and draw. */
+/* UI buttons queue pack changes for the top of the next frame, before refresh_views. Applied at once, the banks they
+ * drop would be baked again this frame from the old clips. */
 static void reload_clips_pack(void) { s_pending_reload_clips = true; }
 
 static void toggle_extra_pack(void) { s_pending_toggle_extra = true; }
+
+static void take_ready_packs(void) {
+    if (nt_resource_pack_state(s_main_pack) == NT_PACK_STATE_READY) { /* what reads pack bytes goes before the close */
+        copy_imported_meshes();
+        uint32_t size = 0;
+        const uint8_t *bytes = nt_resource_entry_bytes(s_main_pack, ASSET_FONT_SKELETAL_SHOWCASE_FONT, &size);
+        nt_font_fill(s_font, bytes, size);
+        nt_ui_set_font(s_ui, 0U, s_font);
+    }
+    /* Each open is taken once: close makes the state NONE. */
+    const nt_pack_t packs[] = {s_main_pack, s_clips_pack, s_extra_pack};
+    for (uint32_t i = 0; i < 3; ++i) {
+        if (nt_resource_pack_state(packs[i]) == NT_PACK_STATE_READY) {
+            nt_resource_assign_all(packs[i]);
+            nt_resource_close(packs[i]);
+        }
+    }
+}
 
 static bool apply_pending_pack_actions(void) {
     bool sync_crowd = false;
     if (s_pending_reload_clips) {
         s_pending_reload_clips = false;
-        const nt_hash32_t pack_id = nt_hash32_str("skeletal_showcase_clips");
-        nt_resource_unmount(pack_id);
-        mount_pack("skeletal_showcase_clips");
+        nt_resource_unload(s_clips_pack);
+        s_clips_pack = open_pack("skeletal_showcase_clips"); /* a rebuilt file is accepted: no name uses the old one */
         /* Drop baked banks so they rebake once reloaded clips become ready. */
         nt_skeletal_bank_shutdown(&s_knight_banks.body);
         nt_skeletal_bank_shutdown(&s_knight_banks.clothes);
@@ -2471,13 +2484,11 @@ static bool apply_pending_pack_actions(void) {
     }
     if (s_pending_toggle_extra) {
         s_pending_toggle_extra = false;
-        const nt_hash32_t pack_id = nt_hash32_str("skeletal_showcase_extra_clips");
-        if (!s_extra_pack_mounted) {
-            mount_pack("skeletal_showcase_extra_clips");
-            s_extra_pack_mounted = true;
+        if (s_extra_pack.id == 0) {
+            s_extra_pack = open_pack("skeletal_showcase_extra_clips");
         } else {
-            nt_resource_unmount(pack_id);
-            s_extra_pack_mounted = false;
+            nt_resource_unload(s_extra_pack);
+            s_extra_pack = (nt_pack_t){0};
             if (s_skinned_scene.player.clip == KNIGHT_CLIP_EXTRA) {
                 player_deselect_clip(&s_skinned_scene.player);
             }
@@ -2515,16 +2526,6 @@ static void link_programs(void) {
     }
     if (nt_program_ref_update(&s_text_program)) {
         nt_material_set_program(s_text_material, s_text_program.program);
-    }
-}
-
-static void try_bind_resources(void) {
-    if (!s_font_bound && nt_resource_pack_state(nt_hash32_str("skeletal_showcase")) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(nt_hash32_str("skeletal_showcase"), ASSET_FONT_SKELETAL_SHOWCASE_FONT, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ui, 0U, s_font);
-        s_font_bound = true;
     }
 }
 
@@ -2858,13 +2859,13 @@ static void skinned_declare_controls(void) {
             if (text_button_fixed(nt_ui_id("skinned/reload_clips"), "Reload clips", false, 114.0F, 30.0F)) {
                 reload_clips_pack();
             }
-            if (text_button_fixed(nt_ui_id("skinned/extra_pack"), s_extra_pack_mounted ? "Unmount extra" : "Mount +Cheer", s_extra_pack_mounted, 126.0F, 30.0F)) {
+            if (text_button_fixed(nt_ui_id("skinned/extra_pack"), s_extra_pack.id != 0 ? "Unload extra" : "Load +Cheer", s_extra_pack.id != 0, 126.0F, 30.0F)) {
                 toggle_extra_pack();
             }
         }
         char pack_buf[128];
-        const char *extra_state = "unmounted";
-        if (s_extra_pack_mounted) {
+        const char *extra_state = "not loaded";
+        if (s_extra_pack.id != 0) {
             extra_state = nt_resource_is_ready(s_clip_resource[KNIGHT_CLIP_EXTRA]) ? "ready" : "loading";
         }
         (void)snprintf(pack_buf, sizeof pack_buf, "Reloads: %u | Extra: %s", s_clips_reload_count, extra_state);
@@ -3033,7 +3034,7 @@ static void baked_crowd_declare_controls(void) {
             }
         }
         CLAY({.layout = {.layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 5}}) {
-            if (text_button_fixed(nt_ui_id("baked_crowd/extra_pack"), s_extra_pack_mounted ? "Unmount extra" : "Mount +Cheer", s_extra_pack_mounted, 118.0F, 28.0F)) {
+            if (text_button_fixed(nt_ui_id("baked_crowd/extra_pack"), s_extra_pack.id != 0 ? "Unload extra" : "Load +Cheer", s_extra_pack.id != 0, 118.0F, 28.0F)) {
                 toggle_extra_pack();
             }
             const bool can_swap = s_baked_crowd.extra_clip != NULL;
@@ -4780,8 +4781,8 @@ static void reset_active_scene(void) {
 // #endregion
 
 // #region frame and init
-/* Both packs come from the same CDN folder or the local assets dir. */
-static void mount_pack(const char *name) {
+/* Every pack comes from the same CDN folder or the local assets dir. */
+static nt_pack_t open_pack(const char *name) {
     char path[256];
 #ifdef NT_CDN_URL
     const int len = snprintf(path, sizeof path, "%s/skeletal_showcase/%s.ntpack", NT_CDN_URL, name);
@@ -4789,9 +4790,7 @@ static void mount_pack(const char *name) {
     const int len = snprintf(path, sizeof path, "assets/%s.ntpack", name);
 #endif
     NT_ASSERT(len > 0 && len < (int)sizeof path && "skeletal_showcase: pack path truncated");
-    const nt_hash32_t pack_id = nt_hash32_str(name);
-    (void)nt_resource_mount(pack_id, 100);
-    (void)nt_resource_load_auto(pack_id, path);
+    return nt_resource_open(path);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -4814,13 +4813,13 @@ static void frame(void) {
     }
     nt_arena_reset(&g_nt_mem_scratch);
     const bool sync_crowd = apply_pending_pack_actions();
+    take_ready_packs();
     nt_resource_step();
     refresh_views();
     if (sync_crowd) {
         baked_crowd_sync_assignments(true);
     }
     link_programs();
-    try_bind_resources();
 
     const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800);
     const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 600);
@@ -4836,8 +4835,8 @@ static void frame(void) {
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A minimized window (empty framebuffer) skips the UI frame; the 800x600 stand-in keeps the uniforms finite. */
-    const bool ready = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && s_font_bound && sprite_info != NULL && text_info != NULL && nt_gfx_program_ready(sprite_info->program) &&
-                       nt_gfx_program_ready(text_info->program);
+    const bool ready =
+        g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && sprite_info != NULL && text_info != NULL && nt_gfx_program_ready(sprite_info->program) && nt_gfx_program_ready(text_info->program);
     if (ready) {
         const float css_w = g_nt_window.width > 0U ? (float)g_nt_window.width : fb_w;
         const float css_h = g_nt_window.height > 0U ? (float)g_nt_window.height : fb_h;
@@ -5094,12 +5093,13 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
+    nt_resource_set_activate_time_budget(8.0F); /* packs also load while scenes play */
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_MESH, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_mesh, .deactivate = nt_gfx_deactivate_mesh, .on_post_resolve = on_mesh_published});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    /* Capacity counts every skeletal asset of the mounted packs: an NSKL and an NSKN per imported rig plus the clips. */
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_MESH, nt_gfx_activate_mesh, nt_gfx_deactivate_mesh);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
+    /* Every skeletal asset can stand under its name at once: an NSKL and an NSKN per imported rig plus the clips. */
     nt_skeletal_assets_init(SKELETAL_ASSET_COUNT);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 24});
@@ -5111,28 +5111,28 @@ int main(int argc, char *argv[]) {
     s_ui = nt_ui_create_context(s_ui_arena, sizeof s_ui_arena, &ui_desc);
     NT_ASSERT(s_ui != NULL);
 
-    mount_pack("skeletal_showcase");
-    mount_pack("skeletal_showcase_clips");
-    s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    s_main_pack = open_pack("skeletal_showcase");
+    s_clips_pack = open_pack("skeletal_showcase_clips");
+    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "skeletal_showcase/sprite";
-    s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
     s_text_program.label = "skeletal_showcase/text";
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
-    s_atlas = nt_resource_request(ASSET_ATLAS_SKELETAL_SHOWCASE_UI, NT_ASSET_ATLAS);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_atlas = nt_resource_declare(ASSET_ATLAS_SKELETAL_SHOWCASE_UI, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ui, s_atlas, ASSET_ATLAS_REGION_SKELETAL_SHOWCASE_UI__WHITE.value);
 
-    s_rig_resource[RIG_FOX] = nt_resource_request(ASSET_SKELETON_SKELETAL_SHOWCASE_FOX_NSKL, NT_ASSET_SKELETON);
-    s_rig_resource[RIG_CESIUMMAN] = nt_resource_request(ASSET_SKELETON_SKELETAL_SHOWCASE_CESIUMMAN_NSKL, NT_ASSET_SKELETON);
-    s_rig_resource[RIG_KNIGHT] = nt_resource_request(ASSET_SKELETON_SKELETAL_SHOWCASE_KAYKIT_NSKL, NT_ASSET_SKELETON);
+    s_rig_resource[RIG_FOX] = nt_resource_declare(ASSET_SKELETON_SKELETAL_SHOWCASE_FOX_NSKL, NT_ASSET_SKELETON);
+    s_rig_resource[RIG_CESIUMMAN] = nt_resource_declare(ASSET_SKELETON_SKELETAL_SHOWCASE_CESIUMMAN_NSKL, NT_ASSET_SKELETON);
+    s_rig_resource[RIG_KNIGHT] = nt_resource_declare(ASSET_SKELETON_SKELETAL_SHOWCASE_KAYKIT_NSKL, NT_ASSET_SKELETON);
     for (int i = 0; i < CLIP_COUNT; ++i) {
         if (s_clips[i].id.value != 0) {
-            s_clip_resource[i] = nt_resource_request(s_clips[i].id, NT_ASSET_CLIP);
+            s_clip_resource[i] = nt_resource_declare(s_clips[i].id, NT_ASSET_CLIP);
         }
     }
-    s_rm_clip_resource[0] = nt_resource_request(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_DODGE_BACK_RETAINED_NANM, NT_ASSET_CLIP);
-    s_rm_clip_resource[1] = nt_resource_request(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_DODGE_BACK_EXTRACTED_NANM, NT_ASSET_CLIP);
-    s_rm_clip_resource[2] = nt_resource_request(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_AIM_YAW_NANM, NT_ASSET_CLIP);
+    s_rm_clip_resource[0] = nt_resource_declare(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_DODGE_BACK_RETAINED_NANM, NT_ASSET_CLIP);
+    s_rm_clip_resource[1] = nt_resource_declare(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_DODGE_BACK_EXTRACTED_NANM, NT_ASSET_CLIP);
+    s_rm_clip_resource[2] = nt_resource_declare(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_AIM_YAW_NANM, NT_ASSET_CLIP);
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){.blend = nt_blend_alpha_premultiplied(), .cull_mode = NT_CULL_NONE, .label = "skeletal_showcase_sprite"});
     s_text_material = nt_material_create(&(nt_material_create_desc_t){.blend = nt_blend_alpha_premultiplied(), .cull_mode = NT_CULL_NONE, .label = "skeletal_showcase_text"});
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 256, .measure_cache_size = 256});

@@ -36,7 +36,9 @@ nt_gfx_begin_frame    ← takes the window framebuffer size for the frame (g_nt_
                         nt_gfx_capture_read
 nt_input_poll         ← publishes the input frame (no event is applied here)
     → if pointer pressed && audio suspended → audio_try_resume()
-resource_step         ← async loading processing (also pumps nt_http_update)
+assign from ready packs ← game code: nt_resource_assign_all / nt_resource_assign
+resource_step         ← reads packs, creates assigned assets, destroys released ones; before the
+                        first pass (also pumps nt_http_update)
     → a game issuing its own nt_http requests without resource_step calls
       nt_http_update() itself once per frame (no-op on stub)
 game-defined resource sync helpers

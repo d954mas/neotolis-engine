@@ -522,7 +522,7 @@ static NT_UI_DECLARE_ARENA(s_ui_arena, UI_ARENA_SIZE);
 
 static nt_ui_context_t *s_ctx;
 
-static nt_hash32_t s_pack_id;
+static nt_pack_t s_pack_id;
 static nt_resource_t s_atlas_handle;
 /* Rich-text family resources: DejaVu R/B/I/BI faces baked into the pack (variant slots). */
 /* Radial: shared extended-layout VS + flat SDF FS + textured reveal FS. */
@@ -573,13 +573,10 @@ static nt_atlas_region_ref_t s_rich_gold_ref;
 /* Rich-text font family (variant slots R/B/I/BI -> real DejaVu faces). Index = NT_UI_RICH_VARIANT_*
  * bitmask: [0]=R, [1]=Bold, [2]=Italic, [3]=Bold-Italic (matches rich_resolve_font). */
 static nt_font_t s_rich_font[4];
-static bool s_rich_font_bound; /* all 4 family faces attached to their handles */
 /* The markup-front vocabulary: named colors + the stock effects + the icons atlas alias. */
 static nt_ui_rich_tagset_t s_rich_tagset;
 static bool s_rich_ready;
 static nt_font_t s_font;
-
-static bool s_font_bound;
 
 /* Slice9 panel art refs (resolved by name at emit). */
 static nt_atlas_region_ref_t s_panel_beige_ref;
@@ -1146,28 +1143,22 @@ static void init_styles(void) {
 // #endregion
 
 // #region binding
-static void try_bind_resources(void) {
-    if (s_font_bound && s_rich_font_bound) {
+/* Runs once: close makes the pack state NONE. The fonts are filled first, from the pack bytes. */
+static void take_pack(void) {
+    if (nt_resource_pack_state(s_pack_id) != NT_PACK_STATE_READY) {
         return;
     }
-    if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_SHOWCASE_FONT, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ctx, 0U, s_font);
-        s_font_bound = true;
-        nt_log_info("ui_showcase: font bound at slot 0");
+    uint32_t size = 0;
+    const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_SHOWCASE_FONT, &size);
+    nt_font_fill(s_font, bytes, size);
+    nt_ui_set_font(s_ctx, 0U, s_font);
+    const nt_hash64_t rich[4] = {ASSET_FONT_UI_SHOWCASE_FONT_RICH_R, ASSET_FONT_UI_SHOWCASE_FONT_RICH_B, ASSET_FONT_UI_SHOWCASE_FONT_RICH_I, ASSET_FONT_UI_SHOWCASE_FONT_RICH_BI};
+    for (uint32_t i = 0; i < 4U; i++) {
+        bytes = nt_resource_entry_bytes(s_pack_id, rich[i], &size);
+        nt_font_fill(s_rich_font[i], bytes, size);
     }
-    if (!s_rich_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        const nt_hash64_t entries[4] = {ASSET_FONT_UI_SHOWCASE_FONT_RICH_R, ASSET_FONT_UI_SHOWCASE_FONT_RICH_B, ASSET_FONT_UI_SHOWCASE_FONT_RICH_I, ASSET_FONT_UI_SHOWCASE_FONT_RICH_BI};
-        for (uint32_t i = 0; i < 4U; i++) {
-            uint32_t size = 0;
-            const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, entries[i], &size);
-            nt_font_fill(s_rich_font[i], bytes, size);
-        }
-        s_rich_font_bound = true;
-        nt_log_info("ui_showcase: rich-text family R/B/I/BI bound");
-    }
+    nt_resource_assign_all(s_pack_id);
+    nt_resource_close(s_pack_id);
 }
 // #endregion
 
@@ -2321,11 +2312,11 @@ static void rich_obj_oblique_draw(void *user_data, float x, float y, float w, fl
     }
 }
 
-/* Build the markup-front vocabulary once the font + materials are ready: the named colours, the stock
+/* Build the markup-front vocabulary once, on first use: the named colours, the stock
  * effects plus a custom effect fn, the inline-icon atlas alias, and the rich font family. The CODE-FIRST
  * builder never touches the tagset -- it gets real values directly. */
 static void rich_ensure_setup(void) {
-    if (s_rich_ready || !s_rich_font_bound || s_sprite_material.id == 0U) {
+    if (s_rich_ready) {
         return;
     }
     nt_ui_rich_tagset_init(&s_rich_tagset);
@@ -2563,10 +2554,6 @@ static void render_base_material(nt_ui_context_t *ctx, tab_state_t *st) {
 static void render_rich(nt_ui_context_t *ctx, tab_state_t *st) {
     char buf[128];
     rich_ensure_setup();
-    if (!s_rich_ready) {
-        nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "rich-text font / material not ready", g_current->caption);
-        return;
-    }
 
     nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Rich text: real bold/italic/bold-italic faces + scaled words + 7 stock effects + a custom looping-fade fn + inline icons + a clickable link.",
                 g_current->caption);
@@ -2834,10 +2821,6 @@ static void deco_header(nt_ui_context_t *ctx, const char *h) { nt_ui_label(ctx, 
 static void render_deco(nt_ui_context_t *ctx, tab_state_t *st) {
     (void)st;
     rich_ensure_setup();
-    if (!s_rich_ready) {
-        nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "rich-text font / material not ready", g_current->caption);
-        return;
-    }
     const float cw = 620.0F;
 
     nt_ui_rich_style_t db = rich_base_style();
@@ -3756,15 +3739,14 @@ static void frame(void) {
         nt_program_ref_drop(&s_radial_program);
         nt_program_ref_drop(&s_radial_image_program);
         nt_program_ref_drop(&s_base_program);
-        /* The font keeps its CPU data across a restore -- only its GPU textures
-         * died, and nt_font_step rebuilds those itself. Clearing this would make
-         * the gate call nt_font_fill twice, which asserts on the duplicate. */
+        /* The fonts keep their CPU data; nt_font_step rebuilds their GPU textures. */
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
     }
     nt_arena_reset(&g_nt_mem_scratch);
 
+    take_pack();
     nt_resource_step();
     link_programs();
 
@@ -3805,8 +3787,6 @@ static void frame(void) {
         s_state.rich.latch_b -= g_nt_app.dt;
     }
 
-    try_bind_resources();
-
     /* An empty framebuffer (minimized window) skips the UI frame. */
     const bool has_fb = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
     nt_ui_mapping_t ui_mapping = {0};
@@ -3836,7 +3816,7 @@ static void frame(void) {
 
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool can_render = has_fb && s_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
         ensure_ids();
@@ -3931,7 +3911,7 @@ static void frame(void) {
 #endif
 
     nt_gfx_end_frame();
-    nt_example_frames_end(can_render && s_rich_font_bound);
+    nt_example_frames_end(can_render);
 
 #if NT_METRICS_ENABLED
     float cpu_ms = (float)((nt_time_now() - cpu_begin) * 1000.0);
@@ -3996,11 +3976,11 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(2); /* ui_showcase_atlas + ui_showcase_radial_art */
 
     /* sprite + text + base radial + 4 radial-image reveal-mode + packed-region + UI base = 9. */
@@ -4022,34 +4002,32 @@ int main(int argc, char *argv[]) {
 
     g_nt_app.target_dt = 0.0F;
 
-    s_pack_id = nt_hash32_str("ui_showcase");
-    nt_resource_mount(s_pack_id, 100);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/ui_showcase/ui_showcase.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/ui_showcase/ui_showcase.ntpack");
 #else
-    nt_resource_load_auto(s_pack_id, "assets/ui_showcase.ntpack");
+    s_pack_id = nt_resource_open("assets/ui_showcase.ntpack");
 #endif
 
-    s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "ui_showcase/sprite";
-    s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
     s_text_program.label = "ui_showcase/text";
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
-    s_atlas_handle = nt_resource_request(ASSET_ATLAS_UI_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_atlas_handle = nt_resource_declare(ASSET_ATLAS_UI_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
 
     /* Radial shaders + the dedicated radial-art atlas + its full-bleed texture. */
-    s_radial_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_RADIAL_VERT, NT_ASSET_SHADER_CODE);
+    s_radial_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_RADIAL_VERT, NT_ASSET_SHADER_CODE);
     s_radial_program.label = "ui_showcase/radial";
-    s_radial_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_RADIAL_FRAG, NT_ASSET_SHADER_CODE);
+    s_radial_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_RADIAL_FRAG, NT_ASSET_SHADER_CODE);
     s_radial_image_program.vs = s_radial_program.vs; /* shares the radial vertex stage */
     s_radial_image_program.label = "ui_showcase/radial_image";
-    s_radial_image_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_RADIAL_IMAGE_FRAG, NT_ASSET_SHADER_CODE);
+    s_radial_image_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_RADIAL_IMAGE_FRAG, NT_ASSET_SHADER_CODE);
     s_base_program.vs = s_radial_program.vs;
     s_base_program.label = "ui_showcase/base";
-    s_base_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_UI_BASE_FRAG, NT_ASSET_SHADER_CODE);
-    s_radial_art_atlas_handle = nt_resource_request(ASSET_ATLAS_UI_SHOWCASE_RADIAL_ART, NT_ASSET_ATLAS);
+    s_base_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_UI_BASE_FRAG, NT_ASSET_SHADER_CODE);
+    s_radial_art_atlas_handle = nt_resource_declare(ASSET_ATLAS_UI_SHOWCASE_RADIAL_ART, NT_ASSET_ATLAS);
     s_radial_art_ref = nt_atlas_ref(s_radial_art_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_RADIAL_ART_RADIAL_ART.value);
 
     /* Rich-text inline icons (heart/gold) live in the main atlas; refs resolve by name at emit. */
@@ -4154,8 +4132,6 @@ int main(int argc, char *argv[]) {
             .measure_cache_size = 256,
         });
     }
-
-    nt_resource_set_activate_time_budget(0);
 
     /* nt_metrics is the perf store; the overlay HUD is a pure consumer, so init metrics first. */
     nt_metrics_init();

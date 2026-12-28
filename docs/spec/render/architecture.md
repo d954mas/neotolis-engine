@@ -146,7 +146,7 @@ execution.
 **The frame rule.** A frame is *being drawn* from its first `nt_gfx_begin_pass`
 until `nt_gfx_end_frame`. While it is being drawn, destroying a live object
 asserts: every `nt_gfx_destroy_*` and `nt_gfx_deactivate_*`, and so every
-module shutdown, unmount or restore that destroys GPU objects, because a recorded
+module shutdown, resource step or restore that destroys GPU objects, because a recorded
 command may still name it. A readback buffer is exempt: no recorded command
 names it (see Readback). Before the first pass and after `nt_gfx_end_frame`
 destroys are allowed; a destroy of a stale or invalid handle keeps its own
@@ -673,8 +673,8 @@ index decoding, so peak staging stays max(vertex bytes, decoded index bytes).
 A live mesh whose buffers were lost still has queryable metadata. Its vertex-input
 lookup returns INVALID and the renderer skips it until the game reconstructs it.
 Stale mesh handles remain errors in
-draw/vertex-input paths. Resource invalidation destroys pack-owned meshes before
-rebuilding; procedural objects are recreated by the game.
+draw/vertex-input paths. The resource step after `nt_resource_restore_gpu` destroys pack-owned meshes and
+creates them again; procedural objects are recreated by the game.
 
 ### Mesh draws
 
@@ -790,7 +790,7 @@ A shadow list drawn in several cascades packs once per cascade; to pack once,
 the game writes the instances itself and draws them through the core in each
 cascade. The sprite and text renderers record into frame storage at each emit
 or draw, inside a pass; the shape renderer copies each kind into frame storage at
-`flush`. Lifetime work (resource unmounts, `nt_program_ref_drop`,
+`flush`. Lifetime work (the resource step, `nt_program_ref_drop`,
 renderer restores, any destroy but of a readback buffer) runs before the first
 pass or after `nt_gfx_end_frame` (the frame rule); `nt_gfx_read_pixels` runs after
 `nt_gfx_end_frame`, before the swap.

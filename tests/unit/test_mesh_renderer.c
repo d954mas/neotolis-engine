@@ -34,8 +34,6 @@
 
 #define TEST_MAX_VERTEX_INPUTS 160
 
-/* ---- Virtual pack counter (unique per test) ---- */
-
 /* ---- Helper: build a minimal mesh blob and activate it via nt_gfx ---- */
 
 /* The engine layout: registering an equal descriptor returns the renderer's handle. */
@@ -116,7 +114,6 @@ static nt_material_t create_test_material_with_blend(nt_blend_state_t blend) { r
  * measure binding deltas, materials on different ones measure slot changes. */
 #define TEST_TEXTURE_COUNT 2
 static nt_resource_t s_test_tex_res[TEST_TEXTURE_COUNT];
-static bool s_test_tex_pack_created;
 
 static nt_resource_t test_texture(uint32_t index) {
     TEST_ASSERT_LESS_THAN_UINT32(TEST_TEXTURE_COUNT, index);
@@ -124,15 +121,10 @@ static nt_resource_t test_texture(uint32_t index) {
         static const uint8_t white[4] = {255, 255, 255, 255};
         char name[32];
         (void)snprintf(name, sizeof(name), "mesh_renderer_tex%u", index);
-        nt_hash32_t pid = nt_hash32_str("mesh_renderer_tex_pack");
         nt_hash64_t rid = nt_hash64_str(name);
-        if (!s_test_tex_pack_created) {
-            nt_resource_create_pack(pid, 4);
-            s_test_tex_pack_created = true;
-        }
         nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = white, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "mesh_tex"});
-        nt_resource_register(pid, rid, NT_ASSET_TEXTURE, tex.id);
-        s_test_tex_res[index] = nt_resource_request(rid, NT_ASSET_TEXTURE);
+        s_test_tex_res[index] = nt_resource_declare(rid, NT_ASSET_TEXTURE);
+        nt_resource_bind(s_test_tex_res[index], tex.id);
         nt_resource_step();
     }
     return s_test_tex_res[index];
@@ -236,11 +228,10 @@ static void draw_list(const nt_render_item_t *items, uint32_t count) {
 void setUp(void) {
     nt_gfx_fake_reset();
     memset(s_test_tex_res, 0, sizeof(s_test_tex_res));
-    s_test_tex_pack_created = false;
     nt_gfx_init(&NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 32, .max_programs = 64, .max_pipelines = 64, .max_buffers = 256, .max_textures = 32,
                                   .max_meshes = 32, .max_vertex_inputs = TEST_MAX_VERTEX_INPUTS, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 64});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 64});
     nt_mesh_comp_init(&(nt_mesh_comp_desc_t){.capacity = 64});
@@ -648,7 +639,7 @@ void test_declared_sampler_without_a_resolved_texture_asserts(void) {
     memset(&desc, 0, sizeof(desc));
     desc.program = create_test_tex_program();
     desc.textures[0].name = "u_tex";
-    desc.textures[0].resource = nt_resource_request(nt_hash64_str("never_registered"), NT_ASSET_TEXTURE);
+    desc.textures[0].resource = nt_resource_declare(nt_hash64_str("never_registered"), NT_ASSET_TEXTURE);
     desc.texture_count = 1;
     desc.label = "unresolved_tex_material";
     nt_material_t mat = nt_material_create(&desc);
@@ -663,18 +654,15 @@ void test_declared_sampler_without_a_resolved_texture_asserts(void) {
 }
 
 /* Textures resolve at the material transition, so a slot published after the material
- * was created binds on its first draw, and a republished id replaces it on the next. */
+ * was created binds on its first draw, and a rebound id replaces it on the next. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_texture_published_after_material_create_binds_at_next_draw(void) {
     nt_mesh_t mesh = create_test_mesh();
 
-    /* Own pack: test_texture() latches "mesh_renderer_tex_pack" for its own slots. */
-    const nt_hash32_t pid = nt_hash32_str("mesh_renderer_late_pack");
     const nt_hash64_t rid = nt_hash64_str("mesh_renderer_late_tex");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(pid, 0));
 
-    /* Requested before anything registers it: the slot publishes 0. */
-    nt_resource_t res = nt_resource_request(rid, NT_ASSET_TEXTURE);
+    /* Declared before anything binds it: the name reads 0. */
+    nt_resource_t res = nt_resource_declare(rid, NT_ASSET_TEXTURE);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(res));
 
@@ -693,7 +681,7 @@ void test_texture_published_after_material_create_binds_at_next_draw(void) {
 
     static const uint8_t white[4] = {255, 255, 255, 255};
     nt_texture_t tex1 = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = white, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "late_tex1"});
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pid, rid, NT_ASSET_TEXTURE, tex1.id));
+    nt_resource_bind(res, tex1.id);
     nt_resource_step();
 
     nt_entity_t e = create_test_entity(mesh, mat);
@@ -704,10 +692,10 @@ void test_texture_published_after_material_create_binds_at_next_draw(void) {
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_bound_texture_count());
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(tex1), nt_gfx_fake_bound_texture_at(0));
 
-    /* Re-registering the same (pack, rid) republishes; the next transition follows it. */
+    /* Rebinding republishes; the next transition follows it. */
     nt_texture_t tex2 = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = white, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "late_tex2"});
     TEST_ASSERT_NOT_EQUAL_UINT32(tex1.id, tex2.id);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pid, rid, NT_ASSET_TEXTURE, tex2.id));
+    nt_resource_bind(res, tex2.id);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(tex2.id, nt_resource_get(res));
 

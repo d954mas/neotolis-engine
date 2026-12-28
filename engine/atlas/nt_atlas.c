@@ -141,7 +141,7 @@ void nt_atlas_init(uint16_t max_atlases) {
     nt_pool_init(&s_atlas.pool, max_atlases);
     s_atlas.objects = (nt_atlas_object_t *)calloc((size_t)max_atlases + 1U, sizeof(*s_atlas.objects));
     NT_ASSERT(s_atlas.objects != NULL);
-    nt_resource_register_type(NT_ASSET_ATLAS, &(nt_resource_type_desc_t){.activate = atlas_activate, .deactivate = atlas_deactivate});
+    nt_resource_register_type(NT_ASSET_ATLAS, atlas_activate, atlas_deactivate);
 }
 
 void nt_atlas_shutdown(void) {

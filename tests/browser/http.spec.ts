@@ -21,13 +21,14 @@ declare global {
       http_free(): void;
       pack_stall_start(mode: number): void;
       pack_stall_state(): number;
+      pack_stall_progress(wantTotal: number): number;
     };
   }
 }
 
 const DONE = 3;
 const FAILED = 4;
-const PACK_READY = 4; // nt_pack_state_t
+const PACK_READY = 2; // nt_pack_state_t
 
 test('http: POST body arrives verbatim, headers/status surface, 404 is DONE', async ({ page }) => {
   await page.goto('/index.html');
@@ -65,17 +66,22 @@ test('http: idle timeout resets on body bytes', async ({ page }) => {
   await page.evaluate(() => window.__nt!.http_free());
 });
 
-for (const [mode, path] of [[0, '/pack-stall-headers'], [1, '/pack-stall-body']] as const) {
-  test(`resource: idle HTTP ${path} fails and every retry keeps the limit`, async ({ page }) => {
+for (const [mode, path] of [[0, '/pack-stall-headers'], [1, '/pack-stall-body'], [2, '/pack-missing']] as const) {
+  test(`resource: HTTP ${path} fails twice and the third attempt loads`, async ({ page }) => {
     await page.goto('/index.html');
     await page.waitForFunction(() => window.__nt?.ready === true, null, { timeout: 30_000 });
     await page.evaluate(async (p) => {
       await fetch('/stall-reset' + p, { method: 'POST' });
     }, path);
     await page.evaluate((m) => window.__nt!.pack_stall_start(m), mode);
+    if (path === '/pack-stall-body') { // 3 bytes arrive, then nothing
+      await expect.poll(() => page.evaluate(() => window.__nt!.pack_stall_progress(0)), { timeout: 10_000 }).toBe(3);
+    }
     await expect.poll(() => page.evaluate(() => window.__nt!.pack_stall_state()), { timeout: 10_000 }).toBe(PACK_READY);
     const attempts = await page.evaluate(async () => await (await fetch('/stall-attempts')).json());
-    expect(attempts[path]).toBe(3); // attempts 1 and 2 stall
+    expect(attempts[path]).toBe(3);
+    const size = await page.evaluate(async () => (await (await fetch('/assets/basis_fixture.ntpack')).arrayBuffer()).byteLength);
+    expect(await page.evaluate(() => [window.__nt!.pack_stall_progress(0), window.__nt!.pack_stall_progress(1)])).toEqual([size, size]);
   });
 }
 

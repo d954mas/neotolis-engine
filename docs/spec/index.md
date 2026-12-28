@@ -23,8 +23,8 @@ transforms, loads runtime assets from NTPACK packs asynchronously, and provides 
 WebGL 2 render backend and input/platform services (audio is planned). Data flows
 through a small set of composable modules: entities own hierarchy, per-kind
 components hold render state, thin render items are sorted and batched by
-game-chosen policy, and stable resource indices resolve resources published from
-priority-stacked packs.
+game-chosen policy, and stable resource names show the pack assets or runtime
+objects that the game puts under them.
 
 The builder is a separate native binary that does the heavy work offline: it imports
 source assets, validates compatibility, converts them to custom runtime formats, and
@@ -55,8 +55,8 @@ The chapters below define engine behavior.
 | [render/shader.md](render/shader.md) | ShaderAsset interface and the four levels of shader data |
 | [render/material.md](render/material.md) | Material model, vec4 params, render state ownership, draw-time texture resolve |
 | [render/anti-aliasing.md](render/anti-aliasing.md) | Off / FXAA / MSAA choice, `nt_postfx_present` (copy, FXAA) contract, scene-target and render-scale frame recipe |
-| [assets/resource.md](assets/resource.md) | Resource registry, handles, resolve/publication, owned asset data, asset types |
-| [assets/resource-refactor.md](assets/resource-refactor.md) | Remaining target of epic #501: pack and resource registries, atlas object, GPU restore |
+| [assets/resource.md](assets/resource.md) | Packs, names, replacement, context loss, owned asset data, asset types |
+| [assets/resource-refactor.md](assets/resource-refactor.md) | What is left of epic #501: cleanup and parked work |
 | [assets/async-loading.md](assets/async-loading.md) | Pack/asset state machines, async loading flow, retry policy |
 | [assets/ntpack.md](assets/ntpack.md) | NTPACK flat binary pack format and parsing |
 | [assets/runtime-formats.md](assets/runtime-formats.md) | Runtime-format rule, validation, mesh format strategy |

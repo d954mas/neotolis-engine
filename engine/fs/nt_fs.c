@@ -1,5 +1,7 @@
 #include "fs/nt_fs_internal.h"
 
+#include "core/nt_assert.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -66,7 +68,8 @@ void nt_fs_shutdown(void) {
 /* ---- Request management ---- */
 
 nt_fs_request_t nt_fs_read_file(const char *path) {
-    if (!s_fs.initialized || path == NULL || s_fs.queue_top == 0) {
+    NT_ASSERT(s_fs.initialized && "nt_fs is not initialized");
+    if (path == NULL || s_fs.queue_top == 0) {
         return NT_FS_REQUEST_INVALID;
     }
 

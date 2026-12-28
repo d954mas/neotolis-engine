@@ -1,8 +1,8 @@
 /* Integrated v1 skeletal gate (runs on native and Node/WASM):
  *   - zero hot-path heap allocations across a full v1 frame (CPU + baked + 2-pass)
  *     and balanced bank allocations (enforced via -Wl,--wrap on WASM/Linux)
- *   - clip reload during playback with immediate unmount invalidation and view refetch
- *   - R6 on-demand extra clip pack mount + replacement bank swap
+ *   - clip reload during playback: names empty at once, views refetched
+ *   - R6 extra clip pack opened on demand + replacement bank swap
  *   - entity destroy and slot reuse with draw_skinned
  *   - CPU <-> Baked hard switches and context loss/restore in every mode
  *   - capacity overflow assertions */
@@ -364,8 +364,7 @@ static void init_v1_stack_with_textures(uint16_t max_skeletal_assets, uint16_t m
     gfx.frame_capacity[NT_GFX_FRAME_VERTEX] = 16U * 1024U;
     nt_gfx_init(&gfx);
 
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_init(&(nt_resource_desc_t){0}));
-    nt_resource_set_activate_time_budget(0.0F);
+    nt_resource_init();
     nt_skeletal_assets_init(max_skeletal_assets);
 
     TEST_ASSERT_EQUAL(NT_OK, nt_entity_init(&(nt_entity_desc_t){.max_entities = GATE_MAX_ENTITIES}));
@@ -396,6 +395,15 @@ static void shutdown_v1_stack(void) {
     nt_gfx_shutdown();
     nt_gfx_fake_reset();
     s_stack_initialized = false;
+}
+
+static nt_pack_t open_and_assign(const char *path, const uint8_t *bytes, uint32_t size) {
+    uint8_t *blob = (uint8_t *)malloc(size);
+    TEST_ASSERT_NOT_NULL(blob);
+    memcpy(blob, bytes, size);
+    const nt_pack_t pack = nt_resource_open_memory(path, blob, size);
+    nt_resource_assign_all(pack);
+    return pack;
 }
 
 static nt_entity_t spawn_transform_entity(float x) {
@@ -438,17 +446,13 @@ void tearDown(void) {
 static void test_v1_steady_frame_zero_hot_heap_and_multipass(void) {
     init_v1_stack(8U);
 
-    const nt_hash32_t p_rig = nt_hash32_str("gate_rig");
-    const nt_hash32_t p_clips = nt_hash32_str("gate_clips");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(p_rig, 100));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(p_rig, s_rig_pack, s_rig_pack_size));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(p_clips, 100));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(p_clips, s_clips_pack, s_clips_pack_size));
+    (void)open_and_assign("gate_rig", s_rig_pack, s_rig_pack_size);
+    (void)open_and_assign("gate_clips", s_clips_pack, s_clips_pack_size);
 
-    const nt_resource_t r_skel = nt_resource_request(s_id_skel, NT_ASSET_SKELETON);
-    const nt_resource_t r_skin = nt_resource_request(s_id_skin, NT_ASSET_SKIN_BINDING);
-    const nt_resource_t r_ca = nt_resource_request(s_id_clip_a, NT_ASSET_CLIP);
-    const nt_resource_t r_cb = nt_resource_request(s_id_clip_b, NT_ASSET_CLIP);
+    const nt_resource_t r_skel = nt_resource_declare(s_id_skel, NT_ASSET_SKELETON);
+    const nt_resource_t r_skin = nt_resource_declare(s_id_skin, NT_ASSET_SKIN_BINDING);
+    const nt_resource_t r_ca = nt_resource_declare(s_id_clip_a, NT_ASSET_CLIP);
+    const nt_resource_t r_cb = nt_resource_declare(s_id_clip_b, NT_ASSET_CLIP);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(r_skel));
     TEST_ASSERT_TRUE(nt_resource_is_ready(r_skin));
@@ -588,18 +592,14 @@ static void test_v1_steady_frame_zero_hot_heap_and_multipass(void) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_clip_reload_during_playback_no_stale_views_or_growth(void) {
-    /* Tight skeletal asset pool: 2 rig + 2 clips = 4 slots; unmount+remount must reuse them without overflow. */
+    /* Tight skeletal asset pool: 2 rig + 2 clips = 4 slots; unload+reopen must reuse them without overflow. */
     init_v1_stack(4U);
 
-    const nt_hash32_t p_rig = nt_hash32_str("gate_rig");
-    const nt_hash32_t p_clips = nt_hash32_str("gate_clips");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(p_rig, 100));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(p_rig, s_rig_pack, s_rig_pack_size));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(p_clips, 100));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(p_clips, s_clips_pack, s_clips_pack_size));
+    (void)open_and_assign("gate_rig", s_rig_pack, s_rig_pack_size);
+    const nt_pack_t clips = open_and_assign("gate_clips", s_clips_pack, s_clips_pack_size);
 
-    const nt_resource_t r_skel = nt_resource_request(s_id_skel, NT_ASSET_SKELETON);
-    const nt_resource_t r_ca = nt_resource_request(s_id_clip_a, NT_ASSET_CLIP);
+    const nt_resource_t r_skel = nt_resource_declare(s_id_skel, NT_ASSET_SKELETON);
+    const nt_resource_t r_ca = nt_resource_declare(s_id_clip_a, NT_ASSET_CLIP);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(r_skel));
     TEST_ASSERT_TRUE(nt_resource_is_ready(r_ca));
@@ -610,8 +610,8 @@ static void test_clip_reload_during_playback_no_stale_views_or_growth(void) {
     alloc_track_begin();
     const int32_t live_baseline = s_live_allocs;
     for (int cycle = 0; cycle < 8; ++cycle) {
-        nt_resource_unmount(p_clips);
-        /* Unmount immediately clears published state so views return NULL even before nt_resource_step. */
+        nt_resource_unload(clips);
+        /* unload empties the names at once, so views return NULL even before nt_resource_step. */
         TEST_ASSERT_FALSE(nt_resource_is_ready(r_ca));
         TEST_ASSERT_NULL(nt_skeletal_assets_clip(r_ca));
         nt_resource_step();
@@ -619,12 +619,11 @@ static void test_clip_reload_during_playback_no_stale_views_or_growth(void) {
         /* Clock state owns no pack pointers: advancing across unload stays valid. */
         clip_time = nt_skeletal_advance_span(clip_time, clip_duration, 0.05, true).cur;
 
-        TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(p_clips, 100));
-        TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(p_clips, s_clips_pack, s_clips_pack_size));
+        (void)open_and_assign("gate_clips", s_clips_pack, s_clips_pack_size);
         nt_resource_step();
         TEST_ASSERT_TRUE(nt_resource_is_ready(r_ca));
         /* Stable resource handle stays identical across reload. */
-        TEST_ASSERT_EQUAL_UINT32(r_ca.id, nt_resource_find(s_id_clip_a).id);
+        TEST_ASSERT_EQUAL_UINT32(r_ca.id, nt_resource_declare(s_id_clip_a, NT_ASSET_CLIP).id);
 
         const nt_skeletal_clip_t *view = nt_skeletal_assets_clip(r_ca);
         const nt_skeletal_skeleton_t *skel = nt_skeletal_assets_skeleton(r_skel);
@@ -647,19 +646,14 @@ static void test_clip_reload_during_playback_no_stale_views_or_growth(void) {
 static void test_r6_extra_clip_pack_and_replacement_bank_swap(void) {
     init_v1_stack(6U);
 
-    const nt_hash32_t p_rig = nt_hash32_str("gate_rig");
-    const nt_hash32_t p_clips = nt_hash32_str("gate_clips");
-    const nt_hash32_t p_extra = nt_hash32_str("gate_extra");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(p_rig, 100));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(p_rig, s_rig_pack, s_rig_pack_size));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(p_clips, 100));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(p_clips, s_clips_pack, s_clips_pack_size));
+    (void)open_and_assign("gate_rig", s_rig_pack, s_rig_pack_size);
+    (void)open_and_assign("gate_clips", s_clips_pack, s_clips_pack_size);
 
-    const nt_resource_t r_skel = nt_resource_request(s_id_skel, NT_ASSET_SKELETON);
-    const nt_resource_t r_skin = nt_resource_request(s_id_skin, NT_ASSET_SKIN_BINDING);
-    const nt_resource_t r_ca = nt_resource_request(s_id_clip_a, NT_ASSET_CLIP);
-    const nt_resource_t r_cb = nt_resource_request(s_id_clip_b, NT_ASSET_CLIP);
-    const nt_resource_t r_cc = nt_resource_request(s_id_clip_c, NT_ASSET_CLIP);
+    const nt_resource_t r_skel = nt_resource_declare(s_id_skel, NT_ASSET_SKELETON);
+    const nt_resource_t r_skin = nt_resource_declare(s_id_skin, NT_ASSET_SKIN_BINDING);
+    const nt_resource_t r_ca = nt_resource_declare(s_id_clip_a, NT_ASSET_CLIP);
+    const nt_resource_t r_cb = nt_resource_declare(s_id_clip_b, NT_ASSET_CLIP);
+    const nt_resource_t r_cc = nt_resource_declare(s_id_clip_c, NT_ASSET_CLIP);
     nt_resource_step();
     TEST_ASSERT_NULL(nt_skeletal_assets_clip(r_cc));
 
@@ -678,14 +672,14 @@ static void test_r6_extra_clip_pack_and_replacement_bank_swap(void) {
                                  });
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(bank.texture));
 
+    (void)nt_hash32_str("gate_extra"); /* a labels build keeps a copy of a string at its first hash: not a leak of the cycles */
     alloc_track_begin();
     const int32_t live_before = s_live_allocs;
     const uint32_t tex_delta_before = nt_gfx_fake_texture_create_count() - nt_gfx_fake_texture_destroy_count();
 
     for (int cycle = 0; cycle < 4; ++cycle) {
-        /* Mount additional clip pack during playback, play its clip on the running character, then swap bank. */
-        TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(p_extra, 100));
-        TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(p_extra, s_extra_pack, s_extra_pack_size));
+        /* Open an additional clip pack during playback, play its clip on the running character, then swap bank. */
+        const nt_pack_t extra = open_and_assign("gate_extra", s_extra_pack, s_extra_pack_size);
         nt_resource_step();
 
         const nt_skeletal_clip_t *cc = nt_skeletal_assets_clip(r_cc);
@@ -720,8 +714,8 @@ static void test_r6_extra_clip_pack_and_replacement_bank_swap(void) {
         TEST_ASSERT_EQUAL_UINT16(b.x0, b.x1);
         TEST_ASSERT_EQUAL_UINT16(b.y0, b.y1);
 
-        /* Unmount extra pack and swap back to 2-clip bank: zero leaks or texture slot growth. */
-        nt_resource_unmount(p_extra);
+        /* Leave the extra pack and swap back to 2-clip bank: zero leaks or texture slot growth. */
+        nt_resource_unload(extra);
         TEST_ASSERT_NULL(nt_skeletal_assets_clip(r_cc));
         nt_resource_step();
         TEST_ASSERT_FALSE(nt_resource_is_ready(r_cc));
@@ -836,17 +830,13 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
     /* Tight texture pool (2 slots: 1 skeletal_gpu + 1 skeletal_bank): any leaked husk across 10 loss/restore cycles traps. */
     init_v1_stack_with_textures(8U, 2U);
 
-    const nt_hash32_t p_rig = nt_hash32_str("gate_rig");
-    const nt_hash32_t p_clips = nt_hash32_str("gate_clips");
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(p_rig, 100));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(p_rig, s_rig_pack, s_rig_pack_size));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(p_clips, 100));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(p_clips, s_clips_pack, s_clips_pack_size));
+    (void)open_and_assign("gate_rig", s_rig_pack, s_rig_pack_size);
+    (void)open_and_assign("gate_clips", s_clips_pack, s_clips_pack_size);
 
-    const nt_resource_t r_skel = nt_resource_request(s_id_skel, NT_ASSET_SKELETON);
-    const nt_resource_t r_skin = nt_resource_request(s_id_skin, NT_ASSET_SKIN_BINDING);
-    const nt_resource_t r_ca = nt_resource_request(s_id_clip_a, NT_ASSET_CLIP);
-    const nt_resource_t r_cb = nt_resource_request(s_id_clip_b, NT_ASSET_CLIP);
+    const nt_resource_t r_skel = nt_resource_declare(s_id_skel, NT_ASSET_SKELETON);
+    const nt_resource_t r_skin = nt_resource_declare(s_id_skin, NT_ASSET_SKIN_BINDING);
+    const nt_resource_t r_ca = nt_resource_declare(s_id_clip_a, NT_ASSET_CLIP);
+    const nt_resource_t r_cb = nt_resource_declare(s_id_clip_b, NT_ASSET_CLIP);
     nt_resource_step();
 
     const nt_skeletal_skeleton_t *skel = nt_skeletal_assets_skeleton(r_skel);

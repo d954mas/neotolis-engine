@@ -4,7 +4,7 @@
 #include "core/nt_types.h"
 
 #ifdef __EMSCRIPTEN__
-#error "nt_fs is native-only: the browser has no filesystem -- load packs with nt_http / nt_resource_load_auto"
+#error "nt_fs is native-only: the browser has no filesystem -- load packs with nt_http / nt_resource_open"
 #endif
 
 #ifndef NT_FS_MAX_REQUESTS

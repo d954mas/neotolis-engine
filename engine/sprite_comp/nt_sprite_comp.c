@@ -30,7 +30,7 @@ static uint8_t *s_flags;
 
 /* ---- Helpers ---- */
 
-/* Views borrow the atlas object, which unmount and restore_gpu destroy at once. */
+/* Views borrow the atlas object, which a resource step may destroy. */
 static void sprite_assert_synced(void) { NT_ASSERT(s_last_publication_epoch == nt_resource_publication_epoch() && "sprite_comp: call nt_sprite_comp_sync_resources after the last resource change"); }
 
 static void sprite_clear_resolved(uint16_t idx) {
@@ -85,7 +85,7 @@ static void sprite_on_destroy(nt_entity_t entity) {
 #if NT_INTROSPECT_ENABLED
 static void sprite_describe(nt_entity_t entity, nt_introspect_sink *s) {
     /* atlas is the resource HANDLE (stable slot), not a name-hash resource_id — emit it as a handle,
-       since `resource` on the obs surface always means an nt_hash64 name hash (joinable with resource.list). */
+       since `resource` on the obs surface always means an nt_hash64 name hash. */
     s->field_ref(s, "atlas", NT_REF_HANDLE, nt_sprite_comp_ref(entity)->atlas.id);
     s->field_bool(s, "resolved", nt_sprite_comp_is_resolved(entity));
     s->field_u64(s, "flags", *nt_sprite_comp_flags(entity));

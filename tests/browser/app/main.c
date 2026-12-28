@@ -97,8 +97,8 @@ static struct {
 static nt_ui_context_t *s_ctx;
 static uint8_t s_ui_arena[1U << 20];
 
-static nt_hash32_t s_pack_id;
-static nt_hash32_t s_basis_pack_id;
+static nt_pack_t s_pack_id;
+static nt_pack_t s_basis_pack_id;
 static nt_resource_t s_atlas_handle;
 #if defined(__EMSCRIPTEN__)
 /* Read only by the web probes. basis_fixture.ntpack textures, ETC1S when admitted and UASTC otherwise; both activate through the
@@ -129,8 +129,6 @@ static void link_programs(void) {
 static nt_font_t s_font;
 static nt_font_t s_rich_font[4]; /* R/B/I/BI faces for the rich block */
 
-static bool s_font_bound;
-static bool s_rich_font_bound;
 static nt_atlas_region_ref_t s_atlas_white; /* the composition object's solid fill */
 static uint32_t s_rich_composition_mode;
 static bool s_input_wrap;
@@ -324,23 +322,22 @@ static void mesh_probe_draw(void) {
 // #endregion
 
 // #region resource binding
-static void try_bind_resources(void) {
-    if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_SHOWCASE_FONT, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ctx, 0U, s_font);
-        s_font_bound = true;
+/* Runs once: close makes the pack state NONE. The fonts are filled first, from the pack bytes. */
+static void take_pack(void) {
+    if (nt_resource_pack_state(s_pack_id) != NT_PACK_STATE_READY) {
+        return;
     }
-    if (!s_rich_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        const nt_hash64_t entries[4] = {ASSET_FONT_UI_SHOWCASE_FONT_RICH_R, ASSET_FONT_UI_SHOWCASE_FONT_RICH_B, ASSET_FONT_UI_SHOWCASE_FONT_RICH_I, ASSET_FONT_UI_SHOWCASE_FONT_RICH_BI};
-        for (uint32_t i = 0; i < 4U; i++) {
-            uint32_t size = 0;
-            const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, entries[i], &size);
-            nt_font_fill(s_rich_font[i], bytes, size);
-        }
-        s_rich_font_bound = true;
+    uint32_t size = 0;
+    const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_UI_SHOWCASE_FONT, &size);
+    nt_font_fill(s_font, bytes, size);
+    nt_ui_set_font(s_ctx, 0U, s_font);
+    const nt_hash64_t rich[4] = {ASSET_FONT_UI_SHOWCASE_FONT_RICH_R, ASSET_FONT_UI_SHOWCASE_FONT_RICH_B, ASSET_FONT_UI_SHOWCASE_FONT_RICH_I, ASSET_FONT_UI_SHOWCASE_FONT_RICH_BI};
+    for (uint32_t i = 0; i < 4U; i++) {
+        bytes = nt_resource_entry_bytes(s_pack_id, rich[i], &size);
+        nt_font_fill(s_rich_font[i], bytes, size);
     }
+    nt_resource_assign_all(s_pack_id);
+    nt_resource_close(s_pack_id);
 }
 // #endregion
 
@@ -976,17 +973,22 @@ EMSCRIPTEN_KEEPALIVE void nt_test_hide_probe(int mode) {
 static uint8_t s_nt_http_body[300];
 static uint32_t s_nt_http_body_size;
 static nt_http_request_t s_nt_http_req;
-static nt_hash32_t s_nt_stall_pack_id;
+static nt_pack_t s_nt_stall_pack_id;
 
 EMSCRIPTEN_KEEPALIVE void nt_test_pack_stall_start(int mode) {
-    NT_ASSERT(mode == 0 || mode == 1);
-    s_nt_stall_pack_id = nt_hash32_str(mode == 0 ? "stall_headers" : "stall_body");
-    nt_resource_mount(s_nt_stall_pack_id, 1);
+    static const char *const paths[] = {"/pack-stall-headers", "/pack-stall-body", "/pack-missing"};
+    NT_ASSERT(mode >= 0 && mode < 3);
     nt_resource_set_retry_policy(3, 20, 20);
     nt_resource_set_http_idle_timeout(1000);
-    nt_resource_load_url(s_nt_stall_pack_id, mode == 0 ? "/pack-stall-headers" : "/pack-stall-body");
+    s_nt_stall_pack_id = nt_resource_open(paths[mode]);
 }
 EMSCRIPTEN_KEEPALIVE int nt_test_pack_stall_state(void) { return (int)nt_resource_pack_state(s_nt_stall_pack_id); }
+EMSCRIPTEN_KEEPALIVE int nt_test_pack_stall_progress(int want_total) {
+    uint32_t received = 0;
+    uint32_t total = 0;
+    nt_resource_pack_progress(s_nt_stall_pack_id, &received, &total);
+    return (int)(want_total != 0 ? total : received);
+}
 
 EMSCRIPTEN_KEEPALIVE void nt_test_http_post_echo(void) {
     s_nt_http_body_size = (uint32_t)sizeof(s_nt_http_body);
@@ -1194,6 +1196,7 @@ EM_JS(void, nt_test_install_io_hooks, (void), {
         'http_get_drip': function() { _nt_test_http_get_drip(); },
         'pack_stall_start': function(mode) { _nt_test_pack_stall_start(mode); },
         'pack_stall_state': function() { return _nt_test_pack_stall_state(); },
+        'pack_stall_progress': function(wantTotal) { return _nt_test_pack_stall_progress(wantTotal); },
         'http_state': function() { return _nt_test_http_state(); },
         'http_status': function() { return _nt_test_http_status(); },
         'http_total': function() { return _nt_test_http_total(); },
@@ -1393,12 +1396,16 @@ static void frame(void) {
 #endif
     nt_arena_reset(&g_nt_mem_scratch);
 
+    take_pack();
+    static bool s_basis_assigned; /* this pack stays open: a restore finds its bytes resident */
+    if (!s_basis_assigned && nt_resource_pack_state(s_basis_pack_id) == NT_PACK_STATE_READY) {
+        nt_resource_assign_all(s_basis_pack_id);
+        s_basis_assigned = true;
+    }
     nt_resource_step();
     link_programs();
 
     s_state.time += g_nt_app.dt;
-
-    try_bind_resources();
 
     /* An empty framebuffer (minimized window) skips the UI frame. */
     const bool has_fb = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0;
@@ -1427,8 +1434,7 @@ static void frame(void) {
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A pending restore means renderer buffers may be missing; submitting
      * sprites then asserts by contract, so rendering waits it out. */
-    const bool can_render =
-        has_fb && !s_gpu_restore_pending && s_font_bound && s_rich_font_bound && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && !s_gpu_restore_pending && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
 
     if (can_render) {
         nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = ui_mapping, .dt = g_nt_app.dt, .pointers = &g_nt_input.pointers[g_nt_input.primary], .pointer_count = 1, .px_per_dp = g_nt_window.dpr});
@@ -1592,11 +1598,11 @@ int main(int argc, char *argv[]) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(2); /* the ui_showcase pack: two atlases */
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 8}); /* sprite, text, mesh/skeletal probes */
@@ -1618,43 +1624,39 @@ int main(int argc, char *argv[]) {
     g_nt_app.target_dt = 0.0F;
 
     /* Reuse the showcase pack (same generated asset ids); the CMake copies ui_showcase.ntpack here. */
-    s_pack_id = nt_hash32_str("ui_showcase");
-    nt_resource_mount(s_pack_id, 100);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/ui_showcase/ui_showcase.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/ui_showcase/ui_showcase.ntpack");
 #else
-    nt_resource_load_auto(s_pack_id, "assets/ui_showcase.ntpack");
+    s_pack_id = nt_resource_open("assets/ui_showcase.ntpack");
 #endif
 
     /* Basis fixture pack, produced per admission set by build_fixture_pack.c. */
-    s_basis_pack_id = nt_hash32_str("basis_fixture");
-    nt_resource_mount(s_basis_pack_id, 50);
-    nt_resource_load_auto(s_basis_pack_id, "assets/basis_fixture.ntpack");
+    s_basis_pack_id = nt_resource_open("assets/basis_fixture.ntpack");
 
-    s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "browser/sprite";
-    s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
     s_text_program.label = "browser/text";
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
-    s_atlas_handle = nt_resource_request(ASSET_ATLAS_UI_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_atlas_handle = nt_resource_declare(ASSET_ATLAS_UI_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
     s_atlas_white = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
 #if defined(__EMSCRIPTEN__)
     /* Resource ids are the hashed asset names. */
 #if NT_BASISU_HAS_ETC1S
-    s_basis_tex_handle = nt_resource_request(nt_hash64_str("basis_etc1s_rgba"), NT_ASSET_TEXTURE);
-    s_basis_rgb_handle = nt_resource_request(nt_hash64_str("basis_etc1s_rgb"), NT_ASSET_TEXTURE);
-    s_basis_srgb_handle = nt_resource_request(nt_hash64_str("basis_etc1s_srgb_rgba"), NT_ASSET_TEXTURE);
-    s_basis_srgb_rgb_handle = nt_resource_request(nt_hash64_str("basis_etc1s_srgb_rgb"), NT_ASSET_TEXTURE);
+    s_basis_tex_handle = nt_resource_declare(nt_hash64_str("basis_etc1s_rgba"), NT_ASSET_TEXTURE);
+    s_basis_rgb_handle = nt_resource_declare(nt_hash64_str("basis_etc1s_rgb"), NT_ASSET_TEXTURE);
+    s_basis_srgb_handle = nt_resource_declare(nt_hash64_str("basis_etc1s_srgb_rgba"), NT_ASSET_TEXTURE);
+    s_basis_srgb_rgb_handle = nt_resource_declare(nt_hash64_str("basis_etc1s_srgb_rgb"), NT_ASSET_TEXTURE);
 #else
-    s_basis_tex_handle = nt_resource_request(nt_hash64_str("basis_uastc_rgba"), NT_ASSET_TEXTURE);
-    s_basis_rgb_handle = nt_resource_request(nt_hash64_str("basis_uastc_rgb"), NT_ASSET_TEXTURE);
-    s_basis_srgb_handle = nt_resource_request(nt_hash64_str("basis_uastc_srgb_rgba"), NT_ASSET_TEXTURE);
-    s_basis_srgb_rgb_handle = nt_resource_request(nt_hash64_str("basis_uastc_srgb_rgb"), NT_ASSET_TEXTURE);
+    s_basis_tex_handle = nt_resource_declare(nt_hash64_str("basis_uastc_rgba"), NT_ASSET_TEXTURE);
+    s_basis_rgb_handle = nt_resource_declare(nt_hash64_str("basis_uastc_rgb"), NT_ASSET_TEXTURE);
+    s_basis_srgb_handle = nt_resource_declare(nt_hash64_str("basis_uastc_srgb_rgba"), NT_ASSET_TEXTURE);
+    s_basis_srgb_rgb_handle = nt_resource_declare(nt_hash64_str("basis_uastc_srgb_rgb"), NT_ASSET_TEXTURE);
 #endif
-    s_srgb_texel_handle = nt_resource_request(nt_hash64_str("srgb_texel"), NT_ASSET_TEXTURE);
-    s_hdr_handle = nt_resource_request(nt_hash64_str("hdr_rgb9e5"), NT_ASSET_TEXTURE);
+    s_srgb_texel_handle = nt_resource_declare(nt_hash64_str("srgb_texel"), NT_ASSET_TEXTURE);
+    s_hdr_handle = nt_resource_declare(nt_hash64_str("hdr_rgb9e5"), NT_ASSET_TEXTURE);
 #endif
 
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
@@ -1702,8 +1704,6 @@ int main(int argc, char *argv[]) {
     s_input_style.border_width = 1.0F;
 
     s_id_input_cyrillic = nt_ui_id("app/input_cyrillic");
-
-    nt_resource_set_activate_time_budget(0);
 
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();

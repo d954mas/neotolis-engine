@@ -106,8 +106,7 @@ would only disguise a platform mistake as a load failure; a wasm link that asks
 for either target fails the link with an unknown-library error (CMake passes the
 name through as `-lnt_fs`), and `fs/nt_fs.h` refuses to be included there at all.
 `nt_resource`
-compiles its `NT_IO_FS` path out on web, where `nt_resource_load_file` does not
-exist and `nt_resource_load_auto` routes to `nt_http`.
+reads packs through `nt_http` on web and through `nt_fs` on native; the other path is not compiled.
 
 `nt_basisu_transcoder` is the size-motivated pair: the real impl is the C++
 Basis Universal transcoder (plus the C++ stdlib on wasm), the stub keeps a

@@ -64,7 +64,7 @@ _Alignas(max_align_t) static uint8_t s_scratch_mem[SCRATCH_ARENA_SIZE];
 static NT_UI_DECLARE_ARENA(s_ui_arena, UI_ARENA_SIZE);
 
 static nt_ui_context_t *s_ui_ctx;
-static nt_hash32_t s_pack_id;
+static nt_pack_t s_pack_id;
 static nt_resource_t s_atlas_handle;
 static nt_material_t s_sprite_material;
 static nt_material_t s_text_material;
@@ -72,7 +72,6 @@ static nt_program_ref_t s_sprite_program;
 static nt_program_ref_t s_text_program;
 static nt_font_t s_font;
 static nt_atlas_region_ref_t s_white_ref;
-static bool s_font_bound;
 
 /* Links each pair once both its stages are ready. The programs are ours:
  * materials only borrow the handles, and context loss forces a relink. */
@@ -224,20 +223,23 @@ static void aa_present(void) {
 // #endregion
 
 // #region ui
-static void try_bind_ui_resources(void) {
-    if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_AA_SHOWCASE_FONT, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ui_ctx, 0U, s_font);
-        s_font_bound = true;
+/* Runs once: close makes the pack state NONE. The font is filled first, from the pack bytes. */
+static void take_pack(void) {
+    if (nt_resource_pack_state(s_pack_id) != NT_PACK_STATE_READY) {
+        return;
     }
+    uint32_t size = 0;
+    const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_AA_SHOWCASE_FONT, &size);
+    nt_font_fill(s_font, bytes, size);
+    nt_ui_set_font(s_ui_ctx, 0U, s_font);
+    nt_resource_assign_all(s_pack_id);
+    nt_resource_close(s_pack_id);
 }
 
 static bool ui_ready(void) {
     const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    return s_font_bound && sprite_info != NULL && nt_gfx_program_ready(sprite_info->program) && text_info != NULL && nt_gfx_program_ready(text_info->program);
+    return sprite_info != NULL && nt_gfx_program_ready(sprite_info->program) && text_info != NULL && nt_gfx_program_ready(text_info->program);
 }
 
 static nt_ui_button_style_t s_button_style;
@@ -421,9 +423,9 @@ static void frame(void) {
         nt_app_quit();
     }
 #endif
+    take_pack();
     nt_resource_step();
     link_programs();
-    try_bind_ui_resources();
     nt_font_step();
 
     const float fb_w = (float)g_nt_window.fb_width;
@@ -474,10 +476,10 @@ int main(void) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
@@ -486,21 +488,19 @@ int main(void) {
     s_ui_ctx = nt_ui_create_context(s_ui_arena, sizeof s_ui_arena, &ui_desc);
     NT_ASSERT(s_ui_ctx != NULL && "aa_showcase: failed to create UI context");
 
-    s_pack_id = nt_hash32_str("aa_showcase");
-    nt_resource_mount(s_pack_id, 100);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/aa_showcase/aa_showcase.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/aa_showcase/aa_showcase.ntpack");
 #else
-    nt_resource_load_auto(s_pack_id, "assets/aa_showcase.ntpack");
+    s_pack_id = nt_resource_open("assets/aa_showcase.ntpack");
 #endif
 
-    s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
-    s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
+    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "aa_showcase/sprite";
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_text_program.label = "aa_showcase/text";
-    s_atlas_handle = nt_resource_request(ASSET_ATLAS_AA_SHOWCASE_UI_ATLAS, NT_ASSET_ATLAS);
+    s_atlas_handle = nt_resource_declare(ASSET_ATLAS_AA_SHOWCASE_UI_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, ASSET_ATLAS_REGION_AA_SHOWCASE_UI_ATLAS__WHITE.value);
     s_white_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_AA_SHOWCASE_UI_ATLAS__WHITE.value);
 
@@ -511,7 +511,6 @@ int main(void) {
     nt_ui_set_sprite_material(s_ui_ctx, s_sprite_material);
     nt_ui_set_text_material(s_ui_ctx, s_text_material);
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 256, .measure_cache_size = 256});
-    nt_resource_set_activate_time_budget(0);
     init_button_styles();
 
 #ifdef NT_DEVAPI_ENABLED

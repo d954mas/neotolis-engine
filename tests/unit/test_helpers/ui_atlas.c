@@ -4,7 +4,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "atlas/nt_atlas.h"
@@ -212,7 +211,7 @@ static void ui_atlas_build_inner_blob(uint8_t *out_blob, uint32_t suffix) {
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static minimal_ui_atlas_t ui_atlas_mount(uint32_t suffix, nt_hash64_t atlas_rid, int16_t priority, bool swap_white_packed) {
+static minimal_ui_atlas_t ui_atlas_open(uint32_t suffix, nt_hash64_t atlas_rid, bool swap_white_packed) {
     minimal_ui_atlas_t out = {.polygon_region_idx = 1, .packed_region_idx = 2, ._atlas_rid = atlas_rid};
 
     uint8_t inner[UI_ATLAS_BLOB_SIZE];
@@ -231,19 +230,17 @@ static minimal_ui_atlas_t ui_atlas_mount(uint32_t suffix, nt_hash64_t atlas_rid,
 
     char atlas_pack[64];
     (void)snprintf(atlas_pack, sizeof atlas_pack, "ui_atlas_pack_%u", suffix);
-    out._atlas_pack_id = nt_hash32_str(atlas_pack);
 
-    nt_result_t rc = nt_resource_mount(out._atlas_pack_id, priority);
-    NT_ASSERT(rc == NT_OK);
-    out._pack_blob = nt_test_build_atlas_pack(atlas_rid.value, inner, UI_ATLAS_BLOB_SIZE, &page, 1, &out._pack_total);
-    NT_ASSERT(out._pack_blob != NULL);
-    rc = nt_resource_parse_pack(out._atlas_pack_id, out._pack_blob, out._pack_total);
-    NT_ASSERT(rc == NT_OK);
+    uint32_t pack_size = 0;
+    uint8_t *pack = nt_test_build_atlas_pack(atlas_rid.value, inner, UI_ATLAS_BLOB_SIZE, &page, 1, &pack_size);
+    NT_ASSERT(pack != NULL);
+    out._atlas_pack = nt_resource_open_memory(atlas_pack, pack, pack_size);
 
-    out.handle = nt_resource_request(atlas_rid, NT_ASSET_ATLAS);
-    NT_ASSERT(out.handle.id != 0);
+    out.handle = nt_resource_declare(atlas_rid, NT_ASSET_ATLAS);
+    const uint32_t previous = nt_resource_get(out.handle);
+    nt_resource_assign(out.handle, out._atlas_pack, atlas_rid);
     nt_resource_step();
-    NT_ASSERT(nt_resource_is_ready(out.handle));
+    NT_ASSERT(nt_resource_get(out.handle) != previous);
     return out;
 }
 
@@ -251,10 +248,10 @@ minimal_ui_atlas_t minimal_ui_atlas_create(void) {
     const uint32_t suffix = ++s_helper_counter;
     char atlas_name[64];
     (void)snprintf(atlas_name, sizeof atlas_name, "ui_atlas_%u", suffix);
-    return ui_atlas_mount(suffix, nt_hash64_str(atlas_name), 0, false);
+    return ui_atlas_open(suffix, nt_hash64_str(atlas_name), false);
 }
 
-minimal_ui_atlas_t minimal_ui_atlas_replace(const minimal_ui_atlas_t *atlas) { return ui_atlas_mount(++s_helper_counter, atlas->_atlas_rid, 10, true); }
+minimal_ui_atlas_t minimal_ui_atlas_replace(const minimal_ui_atlas_t *atlas) { return ui_atlas_open(++s_helper_counter, atlas->_atlas_rid, true); }
 
 nt_atlas_t minimal_ui_atlas_object(const minimal_ui_atlas_t *atlas) { return (nt_atlas_t){nt_resource_get(atlas->handle)}; }
 
@@ -262,9 +259,8 @@ void minimal_ui_atlas_destroy(minimal_ui_atlas_t *atlas) {
     if (atlas == NULL) {
         return;
     }
-    if (atlas->_atlas_pack_id.value != 0) {
-        nt_resource_unmount(atlas->_atlas_pack_id);
+    if (atlas->_atlas_pack.id != 0) {
+        nt_resource_unload(atlas->_atlas_pack);
     }
-    free(atlas->_pack_blob);
     *atlas = (minimal_ui_atlas_t){0};
 }

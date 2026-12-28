@@ -6,7 +6,6 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 /* clang-format off */
@@ -114,9 +113,6 @@ static uint32_t build_test_atlas(uint8_t *atlas_blob, uint32_t cap) {
 
 /* ---- Shared test state ---- */
 
-#define MAX_PACK_BLOBS 4
-static uint8_t *s_pack_blobs[MAX_PACK_BLOBS];
-static uint8_t s_pack_blob_count;
 static nt_atlas_t s_atlas;
 static uint32_t s_vpack_counter;
 
@@ -127,17 +123,13 @@ static nt_atlas_t register_test_atlas(uint64_t atlas_rid) {
     uint32_t pack_total = 0;
     uint8_t *pack_blob = nt_test_build_atlas_pack(atlas_rid, atlas_blob, atlas_blob_size, &(nt_test_page_t){.id = FIXTURE_PAGE0_RID, .w = 1, .h = 1}, 1, &pack_total);
     TEST_ASSERT_NOT_NULL(pack_blob);
-    TEST_ASSERT_TRUE_MESSAGE(s_pack_blob_count < MAX_PACK_BLOBS, "pack blob fixture overflow");
-    s_pack_blobs[s_pack_blob_count++] = pack_blob;
 
     char pack_name[32];
     (void)snprintf(pack_name, sizeof(pack_name), "atlas_pack_%u", s_vpack_counter++);
-    nt_hash32_t pid = nt_hash32_str(pack_name);
+    const nt_pack_t pack = nt_resource_open_memory(pack_name, pack_blob, pack_total);
 
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, pack_blob, pack_total));
-
-    nt_resource_t atlas = nt_resource_request((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
+    nt_resource_t atlas = nt_resource_declare((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
+    nt_resource_assign(atlas, pack, (nt_hash64_t){.value = atlas_rid});
     TEST_ASSERT_TRUE(atlas.id != 0);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));
@@ -163,16 +155,14 @@ static nt_material_t create_test_material(void) {
 /* ---- setUp / tearDown ---- */
 
 void setUp(void) {
-    s_pack_blob_count = 0;
-    memset((void *)s_pack_blobs, 0, sizeof(s_pack_blobs));
     s_atlas = (nt_atlas_t){0};
     s_vpack_counter = 0;
 
     nt_gfx_init(
         &NT_GFX_TEST_DESC(.max_shaders = 32, .max_programs = 16, .max_pipelines = 16, .max_buffers = 64, .max_textures = 32, .max_meshes = 16, .max_vertex_inputs = 16, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
-    nt_resource_init(&(nt_resource_desc_t){0});
-    nt_atlas_init(MAX_PACK_BLOBS);
+    nt_resource_init();
+    nt_atlas_init(4);
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 32});
 
@@ -190,12 +180,6 @@ void tearDown(void) {
     nt_atlas_shutdown();
     nt_gfx_shutdown();
     nt_hash_shutdown();
-
-    for (uint8_t i = 0; i < s_pack_blob_count; i++) {
-        free(s_pack_blobs[i]);
-        s_pack_blobs[i] = NULL;
-    }
-    s_pack_blob_count = 0;
 }
 
 /* ---- Test 1: direct call writes vertex_count verts ---- */
@@ -320,17 +304,13 @@ static nt_atlas_t register_slice9_atlas(uint64_t rid) {
     uint32_t pack_total = 0;
     uint8_t *pack_blob = nt_test_build_atlas_pack(rid, atlas_blob, atlas_blob_size, &(nt_test_page_t){.id = FIXTURE_PAGE0_RID, .w = 1, .h = 1}, 1, &pack_total);
     TEST_ASSERT_NOT_NULL(pack_blob);
-    TEST_ASSERT_TRUE_MESSAGE(s_pack_blob_count < MAX_PACK_BLOBS, "pack blob fixture overflow");
-    s_pack_blobs[s_pack_blob_count++] = pack_blob;
 
     char pack_name[32];
     (void)snprintf(pack_name, sizeof(pack_name), "s9_pack_%u", s_vpack_counter++);
-    nt_hash32_t pid = nt_hash32_str(pack_name);
+    const nt_pack_t pack = nt_resource_open_memory(pack_name, pack_blob, pack_total);
 
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, pack_blob, pack_total));
-
-    nt_resource_t atlas = nt_resource_request((nt_hash64_t){.value = rid}, NT_ASSET_ATLAS);
+    nt_resource_t atlas = nt_resource_declare((nt_hash64_t){.value = rid}, NT_ASSET_ATLAS);
+    nt_resource_assign(atlas, pack, (nt_hash64_t){.value = rid});
     TEST_ASSERT_TRUE(atlas.id != 0);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));

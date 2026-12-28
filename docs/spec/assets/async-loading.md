@@ -1,83 +1,50 @@
 # Async Loading System
 
 All loading is potentially async on every platform (the web cannot block).
-Defines the pack and asset state machines, the fetch-bridge loading flow, eager
-rate-limited asset activation, dirty-slot resolve passes, retry with backoff,
-and the `NtPackMeta` fields including blob eviction.
+Defines the pack and asset states, the loading flow, rereads of closed packs, the
+`nt_http` contract, the activation budget and retry with backoff.
 
 Related: [Resource System](resource.md), [Pack Format](ntpack.md), [Platform Architecture](../runtime/platform.md)
 
-## Overview
+## Readiness
 
-On the web, all data loading is asynchronous. `fetch()` returns a Promise. The main thread cannot be blocked. Loading must be non-blocking and integrated into the frame loop.
+`NT_PACK_STATE_READY` means that the pack's list is known and its bytes are resident: the game may
+assign. It says nothing about assets: they are created after the game assigns them, over one or more
+steps. Wait for `nt_resource_is_ready` of the names a scene needs.
 
-The same async contract applies to all platforms for consistency — desktop implementations may complete instantly but the API contract remains "potentially async."
+A pack becomes FAILED when its attempts ran out or the bytes are not this pack. An asset is FAILED
+when its activator refused it, or while it waits for the bytes of a FAILED pack.
 
-## Pack state machine
+## Loading flow
 
-```c
-typedef enum {
-    NT_PACK_STATE_NONE = 0,    /* not loaded */
-    NT_PACK_STATE_REQUESTED,   /* I/O request issued */
-    NT_PACK_STATE_DOWNLOADING, /* receiving data (progress available) */
-    NT_PACK_STATE_LOADED,      /* data received, not yet parsed */
-    NT_PACK_STATE_READY,       /* parsed, assets registered */
-    NT_PACK_STATE_FAILED,      /* load failed (may retry) */
-} nt_pack_state_t;
-```
+The calls of a load are in [Resource System, Model](resource.md#model). The path is a URL for `nt_http` on
+web, where relative paths resolve against the page, and a file for `nt_fs` on native; the game initializes
+`nt_http` and, on native, `nt_fs`: a request without it asserts. To load a pack over the network on native,
+download it with `nt_http` and hand the bytes over with `nt_resource_open_memory`.
 
-## Asset state machine
+`nt_resource_pack_progress` reports the transport progress of a request on web and nothing on native; once the
+pack is READY both numbers are the file size. In flight, `total` is 0 when the server sends no length, and it may
+be less than `received` when the server compresses the file.
 
-```c
-typedef enum {
-        NT_ASSET_STATE_REGISTERED = 0, /* meta exists, data not loaded */
-        NT_ASSET_STATE_FAILED,         /* error, permanent, no retry */
-        NT_ASSET_STATE_READY,          /* runtime handle valid; for slots this means published winner fully usable */
-    } nt_asset_state_t;
-```
+## Rereading a closed pack
 
-## Pack loading flow
+A closed pack holds or reads its bytes only while a name waits for one of its assets. When a name needs
+an asset that has no object, which happens after a context loss, the step reads the same path again. Once no name waits, because
+the assets are created or the names left, the step frees the bytes or cancels the read with its retries.
+A pack that no name uses at all is forgotten.
 
-```text
-game code: nt_resource_mount(pack_id, priority)
-  → nt_resource_load_url(pack_id, url)
-  → HTTP wrapper starts fetch through its JS bridge
+`nt_resource_open` always reads the file from the start, in a new series of attempts; a read still under way
+is cancelled.
 
-... N frames pass ...
+A reread must return the file first read: its checksum is compared, and the checksum covers the list,
+so known offsets still fit. Other bytes, for example after a new deployment, or
+attempts that ran out make the pack FAILED. The created assets stay; the names that wait for the others
+report `NT_ASSET_STATE_FAILED`, which a game watches after a loss. The next `nt_resource_restore_gpu` rereads
+the pack; how the game retries by itself is in [Resource System, Model](resource.md#model).
 
-Next nt_resource_step():
-  → nt_http_update() delivers the completed response into a C buffer
-  → polls the HTTP request and takes its completed buffer
-  → first load: parses the manifest and registers assets for activation
-  → reload after eviction: restores bytes for retained records without reparsing
-  → pack state = READY
-
-Asset activation (eager with a time budget):
-  → visits eligible canonical owners in pack-index, then asset-index order
-  → reads data from blob by offset/size
-  → parses runtime format
-  → calls the registered asset-type activator
-  → owner state = READY on a nonzero handle, FAILED otherwise
-
-Resolve/publication:
-  → dirty slots run a resolve pass after activation / mount / unmount / priority change / restore_gpu
-  → each slot publishes its highest-priority READY asset
-  → on_post_resolve fires once per new publication
-```
-
-`nt_resource_load_url` takes a URL, `nt_resource_load_file` a filesystem path,
-and `nt_resource_load_auto` picks per platform — it is the portable entry point.
-There is no filesystem on web: `nt_resource_load_file` is not declared there and
-the `NT_IO_FS` path is compiled out, so `load_auto` resolves to `nt_http`.
-
-## Loading progress
-
-The private `NtPackMeta` layout lives in
-[`nt_resource_internal.h`](../../../engine/resource/nt_resource_internal.h).
-It stores per-pack I/O progress (`bytes_received`, `bytes_total`), request linkage,
-retry state, blob residency, and the activation cursor described below.
-
-`retry_*`, `io_type`, and `load_path` drive retry/backoff and rereads. `evict_bytes` remembers an explicit eviction request across rereads. Activated assets own their data and survive source-byte eviction; see [Resource System — owned asset data](resource.md#owned-asset-data). Caller-owned blobs passed to `nt_resource_parse_pack` remain resident until unmount or shutdown regardless of eviction requests.
+A changed file is accepted once no name uses the pack: `nt_resource_unload`, then `nt_resource_open`.
+`nt_resource_open_memory` checks its bytes inside the call, so other bytes under the same path need a step
+before it.
 
 ## HTTP requests — nt_http contract
 
@@ -119,7 +86,7 @@ parity is cheap.
 State semantics: **DONE = a full response arrived with ANY HTTP status** (a 404
 body is data, not a transport error) — the caller checks `nt_http_status()`;
 **FAILED = transport error, timeout, idle stall or cancel** (a status may still be recorded).
-`nt_http_response_headers()` returns lowercased `"name: value\n"` lines, valid
+`nt_http_response_headers()` returns `"name: value\n"` lines with lowercased names, valid
 until `nt_http_free`/`nt_http_shutdown`. `nt_http_update()` advances
 transfers on native and web (no-op on stub) — call it once per frame while requests are in
 flight; `nt_resource_step()` calls it too, and the pump is global, so it
@@ -183,52 +150,26 @@ drop it), so late handlers of a cancelled fetch write only to the dropped
 record. The handle generation rejects stale game handles across slot reuse and
 shutdown/init.
 
-## Asset activation strategy
+## Asset activation
 
-**Eager with a time budget:** `nt_resource_step()` visits packs by registry index,
-then their canonical owners by asset index. Only READY packs with resident bytes
-and REGISTERED owners are eligible. Parsing requires an activator for every
-file type except the raw inputs FONT and ATLAS_PAGE, configured before the first mount. At least one eligible
-activation is attempted per step; a zero budget is unlimited. Aliases consume no
-activation attempts and read owner state directly, regardless of which names
-the game requested. FONT and ATLAS_PAGE entries are raw inputs and are skipped (an atlas activator reads its pages); BLOB uses ordinary activation. Success and failure
-both dirty resolve. A failed GPU entry retries after `nt_resource_restore_gpu`; any
-failed entry retries after unmount/remount. Restoring evicted bytes alone does not
-reset its state.
-
-Each pack retains an activation cursor into the asset registry. A budget stop
-leaves it on the eligible owner not yet attempted; a completed scan leaves it at
-the current asset high-water mark. Subsequent steps skip that completed prefix.
-`nt_resource_restore_gpu` rewinds the packs of the owners it retires; a new mount starts at zero.
-Restoring an evicted blob preserves the cursor because it preserves asset states.
-Growing the global registry may make completed packs scan its new suffix once.
-The activation phase of a stable idle registry needs only the bounded pack walk.
-Cursor movement alone does not dirty resolve or change the publication epoch.
-Callbacks follow the [resource callback contract](resource.md#resource-callback-contract).
-
-Bytes requested for eviction remain resident while their activation cursor is
-below the asset high-water mark. A budget stop leaves the cursor before the
-pending owner, so eviction cannot remove bytes needed on a later step. Types
-cannot gain activators after mounting, so a completed cursor cannot conceal
-owners waiting for late registration. READY and FAILED owners do not themselves
-hold the blob. The cursor check may conservatively retain a completed pack while
-other registry growth remains unscanned. Explicit unmount still removes a pack
-with pending activation. Eviction runs only after the resolve and post-resolve
-passes, including after a reread. There is no additional owner scan or pending counter.
-
-Any change that can affect publication (`mount`, `unmount`, `set_priority`, asset activation, virtual register/unregister, restore_gpu or placeholder change) marks the registry dirty. Dirty frames run a resolve scan over assets to compute each slot's winner. Clean frames stay on the O(1) fast path.
-
-If `on_post_resolve` work creates new dependent slots, `resource_step()` may execute additional resolve passes in the same frame. The total pass count is bounded to avoid infinite loops.
+`nt_resource_step()` creates the assets that names point at, in declaration order of the names,
+until the limit of `nt_resource_set_activate_time_budget` runs out. By default there is no limit, and
+everything assigned from a READY pack exists after one step; a game that streams while it draws sets
+one after the step that follows its first `assign_all`: set earlier, it spreads that load over many
+frames. A step attempts at least one asset. One activation is never interrupted. Entries without a name are
+never created. The order of the whole step is in
+[Resource System](resource.md#resource-step); callbacks follow the
+[callback contract](resource.md#resource-callback-contract).
 
 ## Retry policy
 
-Normal load failures use 1-2 retries with exponential backoff. After retries fail: PackState = FAILED, log error, game code decides response (show error, retry later).
-
-**Known spec/code divergence:** the policy above is bounded, but `nt_resource_init`
-currently sets `retry_max_attempts = 0`, which means unlimited attempts.
-`nt_resource_set_retry_policy` can set a finite total attempt limit, including the
-initial attempt; `1` disables retries. The default policy still needs a separate
-decision; callers needing bounded retries must configure that limit explicitly.
+A failed attempt (a transport error, a non-2xx status, an empty body, no free I/O slot) is repeated after a
+delay that grows by half each time, from 500 ms to 10 s by default; the pack is LOADING meanwhile. By default attempts never run out: a
+player's connection may come back, and a wrong path stays LOADING. `nt_resource_set_retry_policy` changes the
+delays and limits the attempts, the first one included; `1` disables retries. After the last attempt the pack is
+FAILED with an error log and the game decides: show an error, or [try again](resource.md#model). Each load and
+each reread starts a new series of attempts. Rejected bytes (not a pack, a wrong checksum, another file on a
+reread) fail the pack without a retry.
 
 `nt_resource_set_http_idle_timeout(ms)` sets the `idle_timeout_ms` of every HTTP
 pack request issued afterwards, retries included (default 0, disabled). A stalled

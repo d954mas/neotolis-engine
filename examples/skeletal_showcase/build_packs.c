@@ -1,7 +1,7 @@
 /* Build the Skeletal showcase packs: the rig pack carries the UI atlas, font
  * and the three rigs (skeleton, skin binding, skinned mesh); the clips pack
  * carries every clip, so the showcase plays clips from one pack on a skeleton
- * mounted from another. The font is reused from ui_showcase and is distributed
+ * loaded from another. The font is reused from ui_showcase and is distributed
  * under Apache 2.0. */
 
 /* clang-format off */
@@ -234,7 +234,7 @@ static const clip_desc_t k_kaykit_clips[] = {
     {"2H_Ranged_Aiming", "skeletal_showcase/kaykit/aim_yaw.nanm", &k_aim_yaw_opts},
 };
 
-/* Optional R6 clip mounted on demand during playback without rebuilding the character. */
+/* Optional R6 clip loaded on demand during playback without rebuilding the character. */
 static const clip_desc_t k_kaykit_extra_clips[] = {
     {"Cheer", "skeletal_showcase/kaykit/cheer.nanm", NULL},
 };

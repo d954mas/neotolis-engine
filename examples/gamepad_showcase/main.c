@@ -69,7 +69,7 @@ static _Alignas(max_align_t) uint8_t s_scratch_mem[SCRATCH_ARENA_SIZE];
 static NT_UI_DECLARE_ARENA(s_ui_arena, UI_ARENA_SIZE);
 
 static nt_ui_context_t *s_ui_ctx;
-static nt_hash32_t s_pack_id;
+static nt_pack_t s_pack_id;
 static nt_resource_t s_atlas_handle;
 static nt_material_t s_sprite_material;
 static nt_material_t s_text_material;
@@ -78,7 +78,6 @@ static nt_program_ref_t s_text_program;
 static nt_font_t s_font;
 static nt_atlas_region_ref_t s_btn_glyphs[2][NT_GAMEPAD_BUTTON_COUNT];
 static nt_atlas_region_ref_t s_axis_glyphs[2][NT_GAMEPAD_AXIS_COUNT];
-static bool s_font_bound;
 
 static gp_inspector_t s_inspector;
 static gp_style_mode_t s_style_mode;
@@ -167,17 +166,20 @@ static void link_programs(void) {
     }
 }
 
-static void try_bind_ui_resources(void) {
-    if (!s_font_bound && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_GAMEPAD_SHOWCASE_MONO, &size);
-        nt_font_fill(s_font, bytes, size);
-        nt_ui_set_font(s_ui_ctx, 0U, s_font);
-        s_font_bound = true;
+/* Runs once: close makes the pack state NONE. The font is filled first, from the pack bytes. */
+static void take_pack(void) {
+    if (nt_resource_pack_state(s_pack_id) != NT_PACK_STATE_READY) {
+        return;
     }
+    uint32_t size = 0;
+    const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_GAMEPAD_SHOWCASE_MONO, &size);
+    nt_font_fill(s_font, bytes, size);
+    nt_ui_set_font(s_ui_ctx, 0U, s_font);
+    nt_resource_assign_all(s_pack_id);
+    nt_resource_close(s_pack_id);
 }
 
-static bool ui_ready(void) { return s_font_bound && nt_gfx_program_ready(s_sprite_program.program) && nt_gfx_program_ready(s_text_program.program); }
+static bool ui_ready(void) { return nt_gfx_program_ready(s_sprite_program.program) && nt_gfx_program_ready(s_text_program.program); }
 // #endregion
 
 // #region custom_shapes
@@ -777,9 +779,9 @@ static void frame(void) {
     nt_arena_reset(&g_nt_mem_scratch);
 
     handle_hotkeys();
+    take_pack();
     nt_resource_step();
     link_programs();
-    try_bind_ui_resources();
     nt_font_step();
 
     if (g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0) {
@@ -823,10 +825,10 @@ int main(void) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof(s_scratch_mem));
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
@@ -835,21 +837,19 @@ int main(void) {
     s_ui_ctx = nt_ui_create_context(s_ui_arena, sizeof(s_ui_arena), &ui_desc);
     NT_ASSERT(s_ui_ctx != NULL && "gamepad_showcase: failed to create UI context");
 
-    s_pack_id = nt_hash32_str("gamepad_showcase");
-    nt_resource_mount(s_pack_id, 100);
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/gamepad_showcase/gamepad_showcase.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/gamepad_showcase/gamepad_showcase.ntpack");
 #else
-    nt_resource_load_auto(s_pack_id, "assets/gamepad_showcase.ntpack");
+    s_pack_id = nt_resource_open("assets/gamepad_showcase.ntpack");
 #endif
 
-    s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
-    s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
+    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "gamepad_showcase/sprite";
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_text_program.label = "gamepad_showcase/text";
-    s_atlas_handle = nt_resource_request(ASSET_ATLAS_GAMEPAD_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
+    s_atlas_handle = nt_resource_declare(ASSET_ATLAS_GAMEPAD_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, ASSET_ATLAS_REGION_GAMEPAD_SHOWCASE_ATLAS__WHITE.value);
     init_glyph_refs();
 
@@ -862,7 +862,6 @@ int main(void) {
 
     nt_font_create_desc_t font_desc = nt_font_create_desc_defaults();
     s_font = nt_font_create(&font_desc);
-    nt_resource_set_activate_time_budget(0);
     s_btn_style = make_btn_style(NT_RGBA8(36, 43, 54, 255), NT_RGBA8(48, 58, 72, 255), NT_RGBA8(62, 74, 92, 255));
     s_btn_selected_style = make_btn_style(NT_RGBA8(31, 119, 204, 255), NT_RGBA8(46, 136, 224, 255), NT_RGBA8(20, 102, 184, 255));
     s_btn_active_style = make_btn_style(NT_RGBA8(40, 110, 62, 255), NT_RGBA8(50, 130, 75, 255), NT_RGBA8(34, 94, 54, 255));

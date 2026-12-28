@@ -177,25 +177,24 @@ the mesh renderer ignores them.
 A material stores the declared `nt_resource_t` for each texture slot and never a
 resolved handle; `nt_material_apply` resolves them with `nt_resource_get` at each
 call. A sprite's atlas page is the renderer's draw texture, not a material slot, and a
-published atlas always has its pages. An unresolved material slot the program samples
+ready atlas always has its pages. An unresolved material slot the program samples
 asserts (the placeholder contract above). There is no material
 step.
 
-Between `nt_resource_init` and `nt_resource_shutdown`, a handle's published view
-gains or replaces an object only inside `nt_resource_step`; `nt_resource_unmount`,
-`nt_resource_unregister` and `nt_resource_restore_gpu` clear it at once (below). `nt_resource_shutdown` unpublishes
-every slot: a material that outlives the resource module resolves to 0 and trips
-the gfx coverage assert. A frame that steps resources before it emits or draws sees one set of
+Between `nt_resource_init` and `nt_resource_shutdown`, an assigned asset appears under a
+name only inside `nt_resource_step`; `nt_resource_bind`, `nt_resource_clear`, `nt_resource_unload` and
+`nt_resource_restore_gpu` change the name at once. `nt_resource_shutdown` ends every
+name: a material that outlives the resource module asserts on its next resolve. A frame
+that changes names and steps resources before it emits or draws sees one set of
 handles across every renderer, and a material created mid-frame binds its
-textures on its first draw. Stepping resources between submissions within one
+textures on its first draw. Changing a name between submissions within one
 frame is unsupported: commands already open keep the handles they resolved.
 
-Publication is not GPU lifetime. `nt_resource_restore_gpu` and
-`nt_resource_unmount` destroy the GPU objects of file-pack assets immediately
-(virtual-pack handles stay game-owned), so they run before the frame's first pass
-(the frame rule). They clear the published slots at once, so a material resolves
-0 until a later `nt_resource_step` publishes what is available: the rebuilt object or,
-for a missing texture, the placeholder if one is set.
+`nt_resource_step` destroys GPU objects of pack assets, so
+it runs before the frame's first pass (the frame rule). Bound objects stay with the
+game. After a restore a material resolves 0 until a
+later step has created the asset again. A placeholder covers the gap only if it is a bound texture that the
+game has made again.
 
 ## Render state and material
 

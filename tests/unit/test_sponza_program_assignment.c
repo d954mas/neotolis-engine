@@ -2,6 +2,8 @@
 #include "test_helpers/nt_gfx_test_frame.h"
 #include "test_helpers/nt_test_pack.h"
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "material/nt_material.h"
@@ -22,12 +24,9 @@ static void count_material_assignment(nt_material_t material, nt_program_t progr
 #include "unity.h"
 
 #define TEST_NODE_COUNT 4U
-#define TEST_PACK_COUNT 7U
-#define TEST_PACK_BYTES 1024U
 
 static uint32_t s_assignment_count;
 static uint32_t s_test_pack_count;
-static uint8_t s_test_pack_blobs[TEST_PACK_COUNT][TEST_PACK_BYTES];
 static const uint8_t s_expected_types[TEST_NODE_COUNT] = {SPONZA_SHADER_FULL, SPONZA_SHADER_DIFFUSE, SPONZA_SHADER_ALPHA, SPONZA_SHADER_DIFFUSE};
 
 static const nt_hash64_t s_vertex_ids[3] = {
@@ -49,10 +48,8 @@ static void count_material_assignment(nt_material_t material, nt_program_t progr
 static void load_asset(nt_hash64_t rid, uint8_t type, const void *data, uint32_t size) {
     const uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
     const uint32_t total_size = header_size + size;
-    TEST_ASSERT_LESS_THAN_UINT32(TEST_PACK_COUNT, s_test_pack_count);
-    TEST_ASSERT_LESS_OR_EQUAL_UINT32(TEST_PACK_BYTES, total_size);
-    uint8_t *blob = s_test_pack_blobs[s_test_pack_count];
-    memset(blob, 0, TEST_PACK_BYTES);
+    uint8_t *blob = (uint8_t *)calloc(1, total_size);
+    TEST_ASSERT_NOT_NULL(blob);
     NtPackHeader *header = (NtPackHeader *)blob;
     *header = (NtPackHeader){
         .magic = NT_PACK_MAGIC,
@@ -64,9 +61,9 @@ static void load_asset(nt_hash64_t rid, uint8_t type, const void *data, uint32_t
     memcpy(blob + header_size, data, size);
     header->checksum = nt_test_pack_checksum(blob, total_size);
 
-    const nt_hash32_t pack = {.value = ++s_test_pack_count};
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pack, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pack, blob, total_size));
+    char path[16];
+    (void)snprintf(path, sizeof path, "asset_%u", s_test_pack_count++);
+    nt_resource_assign_all(nt_resource_open_memory(path, blob, total_size));
 }
 
 static void load_manifest(void) {
@@ -148,10 +145,9 @@ void setUp(void) {
     nt_http_init();
     nt_fs_init();
     nt_blob_init(2);
-    nt_resource_init(&(nt_resource_desc_t){0});
-    nt_resource_register_type(NT_ASSET_BLOB, &(nt_resource_type_desc_t){.activate = nt_blob_activate, .deactivate = nt_blob_deactivate});
-    nt_resource_set_activate_time_budget(0);
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
+    nt_resource_init();
+    nt_resource_register_type(NT_ASSET_BLOB, nt_blob_activate, nt_blob_deactivate);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_material_init(&(nt_material_desc_t){.max_materials = TEST_NODE_COUNT});
     nt_entity_init(&(nt_entity_desc_t){.max_entities = TEST_NODE_COUNT});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = TEST_NODE_COUNT});
@@ -160,10 +156,10 @@ void setUp(void) {
     nt_drawable_comp_init(&(nt_drawable_comp_desc_t){.capacity = TEST_NODE_COUNT});
 
     for (uint32_t type = 0; type < 3U; type++) {
-        s_programs[type].vs = nt_resource_request(s_vertex_ids[type], NT_ASSET_SHADER_CODE);
-        s_programs[type].fs = nt_resource_request(s_fragment_ids[type], NT_ASSET_SHADER_CODE);
+        s_programs[type].vs = nt_resource_declare(s_vertex_ids[type], NT_ASSET_SHADER_CODE);
+        s_programs[type].fs = nt_resource_declare(s_fragment_ids[type], NT_ASSET_SHADER_CODE);
     }
-    s_manifest_handle = nt_resource_request(ASSET_BLOB_SPONZA_MANIFEST, NT_ASSET_BLOB);
+    s_manifest_handle = nt_resource_declare(ASSET_BLOB_SPONZA_MANIFEST, NT_ASSET_BLOB);
 }
 
 void tearDown(void) {
@@ -272,7 +268,7 @@ static void test_context_restore_reassigns_existing_material_handles(void) {
     assert_idle_link();
 }
 
-static void test_core_and_full_manifests_coexist(void) {
+static void test_full_manifest_replaces_core(void) {
     load_manifest();
     const nt_blob_t core = {nt_resource_get(s_manifest_handle)};
     const nt_blob_view_t retained = nt_blob_read(core);
@@ -289,7 +285,7 @@ static void test_core_and_full_manifests_coexist(void) {
 
 int main(void) {
     UNITY_BEGIN();
-    RUN_TEST(test_core_and_full_manifests_coexist);
+    RUN_TEST(test_full_manifest_replaces_core);
     RUN_TEST(test_stages_before_manifest_assigns_at_material_creation);
     RUN_TEST(test_manifest_before_stages_assigns_all_programs_in_one_step);
     RUN_TEST(test_shader_pairs_arrive_in_separate_steps);

@@ -414,7 +414,7 @@ void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16]
     nt_font_metrics_t metrics = nt_font_get_metrics(style->font);
     if (metrics.units_per_em == 0) {
         NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id), NT_NOTE_STR("drop", "font not loaded"));
-        return; /* no resource loaded yet (or all unmounted) */
+        return; /* the font was never filled */
     }
     if (!nt_gfx_texture_ready(nt_font_get_curve_texture(style->font))) {
         NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id), NT_NOTE_STR("drop", "font texture not ready"));

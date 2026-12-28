@@ -27,7 +27,7 @@ if(NOT EMSCRIPTEN)
     add_compile_definitions(NT_TEST_ACCESS)
     set(NT_TEST_ACCESS_LIBS
         nt_atlas nt_ui nt_ui_rich nt_gfx nt_gfx_fake nt_font nt_text_renderer
-        nt_resource nt_skeletal_assets nt_sprite_renderer nt_mesh_renderer nt_debug_overlay
+        nt_skeletal_assets nt_sprite_renderer nt_mesh_renderer nt_debug_overlay
         nt_shape_renderer nt_postfx_blur nt_memory nt_metrics
         nt_builder
     )
@@ -856,38 +856,34 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(test_blob PRIVATE nt_blob unity)
     nt_setup_test_target(test_blob)
 
-    add_executable(test_resource unit/test_resource.c)
+    add_executable(test_resource unit/test_resource.c unit/test_helpers/nt_assert_trap.c)
     add_executable(test_resource_timing unit/test_resource_timing.c)
     target_link_libraries(test_resource_timing PRIVATE nt_resource nt_http_stub nt_fs nt_log_stub unity)
     target_compile_definitions(test_resource_timing PRIVATE _CRT_SECURE_NO_WARNINGS)
     nt_setup_test_target(test_resource_timing)
     # Real nt_fs/nt_http: test_resource drives the real loader pipeline (native
     # file reads + request-fail paths). Stubs make nt_fs_read_file return INVALID,
-    # so assets never activate and the activation/resolve callbacks never fire.
+    # so assets never activate.
     target_link_libraries(test_resource PRIVATE nt_resource nt_blob nt_http nt_fs nt_log_stub unity)
+    target_include_directories(test_resource PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     target_compile_definitions(test_resource PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
     nt_setup_test_target(test_resource WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 
-    foreach(slot_capacity IN ITEMS 65537 65535)
-        set(slot_target test_resource_slots)
-        if(slot_capacity EQUAL 65535)
-            set(slot_target test_resource_slots_65535)
-        endif()
-        add_executable(${slot_target}
-            unit/test_resource_slots.c
-            unit/test_helpers/nt_assert_trap.c
-            ${CMAKE_SOURCE_DIR}/engine/resource/nt_resource.c
-        )
-        target_include_directories(${slot_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
-        target_link_libraries(${slot_target} PRIVATE nt_core nt_shared nt_gfx_interface nt_http_stub nt_fs_stub nt_log_stub nt_time nt_hash unity)
-        target_compile_definitions(${slot_target} PRIVATE
-            NT_RESOURCE_MAX_SLOTS=${slot_capacity}
-            NT_RESOURCE_TIMING_ENABLED=$<BOOL:${NT_RESOURCE_TIMING_ENABLED}>
-            NT_LOG_DOMAIN="resource"
-            _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE
-        )
-        nt_setup_test_target(${slot_target} TIMEOUT 10)
-    endforeach()
+    # Its own copy of the registry: more names than 16 bits count.
+    add_executable(test_resource_slots
+        unit/test_resource_slots.c
+        unit/test_helpers/nt_assert_trap.c
+        ${CMAKE_SOURCE_DIR}/engine/resource/nt_resource.c
+    )
+    target_include_directories(test_resource_slots PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+    target_link_libraries(test_resource_slots PRIVATE nt_core nt_shared nt_gfx_interface nt_http_stub nt_fs_stub nt_log_stub nt_time nt_hash unity)
+    target_compile_definitions(test_resource_slots PRIVATE
+        NT_RESOURCE_MAX_SLOTS=65537
+        NT_RESOURCE_TIMING_ENABLED=$<BOOL:${NT_RESOURCE_TIMING_ENABLED}>
+        NT_LOG_DOMAIN="resource"
+        _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE
+    )
+    nt_setup_test_target(test_resource_slots TIMEOUT 10)
 
     # --- Atlas module tests ---
     add_executable(test_atlas unit/test_atlas.c unit/test_helpers/nt_assert_trap.c)

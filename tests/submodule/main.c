@@ -34,8 +34,7 @@ int main(void) {
     nt_skeletal_bank_t bank = {0};
     nt_skeletal_bank_shutdown(&bank);
 
-    nt_resource_desc_t res_desc = {0};
-    nt_resource_init(&res_desc);
+    nt_resource_init();
     nt_skeletal_assets_init(4U);
 
     nt_resource_shutdown();

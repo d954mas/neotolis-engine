@@ -108,19 +108,17 @@ static uint32_t fixture_wire(uint8_t *payload) {
 }
 
 static nt_resource_t publish_clip(uint32_t runtime_handle) {
-    const nt_hash32_t pack_id = nt_hash32_str("decode/virtual");
     const nt_hash64_t resource_id = nt_hash64_str("decode/clip");
-    const nt_resource_t handle = nt_resource_request(resource_id, NT_ASSET_CLIP);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(pack_id, resource_id, NT_ASSET_CLIP, runtime_handle));
+    const nt_resource_t handle = nt_resource_declare(resource_id, NT_ASSET_CLIP);
+    nt_resource_bind(handle, runtime_handle);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(handle));
     return handle;
 }
 
 void setUp(void) {
-    nt_resource_init(NULL);
+    nt_resource_init();
     nt_skeletal_assets_init(1);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(nt_hash32_str("decode/virtual"), 0));
 }
 
 void tearDown(void) {

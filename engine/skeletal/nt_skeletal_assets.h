@@ -19,8 +19,8 @@
  * nt_skeletal_assets_init registers NT_ASSET_SKELETON, NT_ASSET_SKIN_BINDING,
  * and NT_ASSET_CLIP with nt_resource automatically.
  *
- * Views are borrowed and live until their asset is deactivated (unmount,
- * reload, shutdown), so the game refetches them after nt_resource_step
+ * Views are borrowed and live until their asset is deactivated (no name uses
+ * it, or shutdown), so the game refetches them after nt_resource_step
  * (skeletal spec, Resources and lifetimes).
  * rig_compat_id is not cross-checked here — no second asset exists at
  * activation; the game asserts equal rig_compat_id once, when it pairs a
@@ -31,13 +31,11 @@
  * skeletal assets may be live at a time, exactly like nt_font's max_fonts.
  * Activating past the capacity is a programming error, not a load failure.
  *
- * The capacity counts every *activated* asset, not every published one: when
- * one resource id sits in two mounted packs both copies activate and take a
- * slot, only the winner is published, and the loser is released when its own
- * pack unmounts. Size the pool for the peak mounted set, overlaps included.
+ * The capacity counts the assets under names plus the ones being replaced: a
+ * replaced asset keeps its slot until the next nt_resource_step.
  *
  * A second init without shutdown asserts. Call after nt_resource_init and
- * before the first mount; registers all three skeletal asset types with
+ * before the first assign; registers all three skeletal asset types with
  * nt_resource. */
 void nt_skeletal_assets_init(uint16_t max_assets);
 /* Frees every still-live asset and the pool itself; every view published by

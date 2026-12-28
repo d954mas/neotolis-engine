@@ -6,7 +6,6 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 /* clang-format off */
@@ -170,9 +169,6 @@ static uint32_t build_test_atlas_blob(uint8_t *atlas_blob, uint32_t cap, float p
 
 /* ---- Shared test state ---- */
 
-#define MAX_PACK_BLOBS 8
-static uint8_t *s_pack_blobs[MAX_PACK_BLOBS];
-static uint8_t s_pack_blob_count;
 static nt_resource_t s_atlas_res;
 static uint32_t s_vpack_counter;
 static const uint8_t s_white_pixel[4] = {255, 255, 255, 255};
@@ -190,7 +186,7 @@ static nt_atlas_t obj(nt_resource_t atlas) { return (nt_atlas_t){nt_resource_get
 
 static nt_texture_t page_tex(uint8_t page) { return nt_atlas_page_texture(obj(s_atlas_res), page); }
 
-static nt_resource_t extra_resource(void) { return nt_resource_request((nt_hash64_t){FIXTURE_EXTRA_RID}, NT_ASSET_TEXTURE); }
+static nt_resource_t extra_resource(void) { return nt_resource_declare((nt_hash64_t){FIXTURE_EXTRA_RID}, NT_ASSET_TEXTURE); }
 
 /* ---- Helper: register an atlas resource via the full pipeline ---- */
 
@@ -200,17 +196,13 @@ static nt_resource_t register_test_atlas_ppu(uint64_t atlas_rid, float ppu) {
 
     uint32_t pack_total = 0;
     uint8_t *pack_blob = build_atlas_pack(atlas_rid, atlas_blob, atlas_blob_size, &pack_total);
-    TEST_ASSERT_TRUE_MESSAGE(s_pack_blob_count < MAX_PACK_BLOBS, "pack blob fixture overflow");
-    s_pack_blobs[s_pack_blob_count++] = pack_blob;
 
     char pack_name[32];
     (void)snprintf(pack_name, sizeof(pack_name), "atlas_pack_%u", s_vpack_counter++);
-    nt_hash32_t pid = nt_hash32_str(pack_name);
+    const nt_pack_t pack = nt_resource_open_memory(pack_name, pack_blob, pack_total);
 
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, 0));
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, pack_blob, pack_total));
-
-    nt_resource_t atlas = nt_resource_request((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
+    nt_resource_t atlas = nt_resource_declare((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
+    nt_resource_assign(atlas, pack, (nt_hash64_t){.value = atlas_rid});
     TEST_ASSERT_TRUE(atlas.id != 0);
     nt_resource_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));
@@ -347,22 +339,18 @@ static nt_gfx_desc_t test_gfx_desc(void) {
 
 static void setup_with_gfx_desc(const nt_gfx_desc_t *gfx_desc) {
     nt_gfx_fake_reset();
-    s_pack_blob_count = 0;
-    memset((void *)s_pack_blobs, 0, sizeof(s_pack_blobs));
     s_atlas_res = NT_RESOURCE_INVALID;
     s_vpack_counter = 0;
     s_radial_shared_program = NT_PROGRAM_INVALID;
 
     nt_gfx_init(gfx_desc);
     nt_gfx_begin_frame(0, 0);
-    nt_resource_init(&(nt_resource_desc_t){0});
-    nt_atlas_init(MAX_PACK_BLOBS);
+    nt_resource_init();
+    nt_atlas_init(8);
 
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_create_pack(nt_hash32_str("sprite_renderer_extra"), 100));
     s_extra_tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = s_white_pixel, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "extra"});
     TEST_ASSERT_TRUE(s_extra_tex.id != 0);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(nt_hash32_str("sprite_renderer_extra"), (nt_hash64_t){FIXTURE_EXTRA_RID}, NT_ASSET_TEXTURE, s_extra_tex.id));
-    (void)extra_resource();
+    nt_resource_bind(extra_resource(), s_extra_tex.id);
     nt_resource_step();
 
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 64});
@@ -406,12 +394,6 @@ void tearDown(void) {
     nt_atlas_shutdown();
     nt_gfx_shutdown();
     nt_hash_shutdown();
-
-    for (uint8_t i = 0; i < s_pack_blob_count; i++) {
-        free(s_pack_blobs[i]);
-        s_pack_blobs[i] = NULL;
-    }
-    s_pack_blob_count = 0;
 }
 
 /* ---- Test: vertex size assert ---- */
@@ -691,9 +673,8 @@ void test_sprite_renderer_page_lands_on_its_program_unit(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(page_tex(0)), nt_gfx_fake_bound_texture_at(1));
 }
 
-/* The material's own textures resolve at each apply, and publication changes only between
- * frames, so a resource republished by the resource step reaches the next frame. A page change
- * rebinds only the page unit. */
+/* The material's own textures resolve at each apply, so a texture bound to a name between frames
+ * reaches the next one. A page change rebinds only the page unit. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_sprite_renderer_non_page_slot_resolves_per_frame(void) {
     s_atlas_res = register_test_atlas(0xEBULL);
@@ -723,7 +704,7 @@ void test_sprite_renderer_non_page_slot_resolves_per_frame(void) {
     /* Republish that resource under a different texture. */
     nt_texture_t replacement = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = s_white_pixel, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "page1_v2"});
     TEST_ASSERT_TRUE(replacement.id != 0);
-    TEST_ASSERT_EQUAL(NT_OK, nt_resource_register(nt_hash32_str("sprite_renderer_extra"), (nt_hash64_t){FIXTURE_EXTRA_RID}, NT_ASSET_TEXTURE, replacement.id));
+    nt_resource_bind(extra_resource(), replacement.id);
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(replacement.id, nt_resource_get(extra_resource()));
 
@@ -1421,14 +1402,11 @@ void test_emit_slice9_bands_follow_pixels_per_unit(void) {
         const uint32_t atlas_size = build_mock_atlas_blob(atlas_blob, sizeof(atlas_blob), &spec);
         uint32_t pack_size = 0;
         uint8_t *pack = build_atlas_pack(0xB8ULL, atlas_blob, atlas_size, &pack_size);
-        TEST_ASSERT_TRUE(s_pack_blob_count < MAX_PACK_BLOBS);
-        s_pack_blobs[s_pack_blob_count++] = pack;
         char pack_name[32];
         (void)snprintf(pack_name, sizeof(pack_name), "atlas_pack_%u", s_vpack_counter++);
-        const nt_hash32_t pid = nt_hash32_str(pack_name);
-        TEST_ASSERT_EQUAL(NT_OK, nt_resource_mount(pid, (int16_t)variant));
-        TEST_ASSERT_EQUAL(NT_OK, nt_resource_parse_pack(pid, pack, pack_size));
-        s_atlas_res = nt_resource_request((nt_hash64_t){0xB8ULL}, NT_ASSET_ATLAS);
+        const nt_pack_t opened = nt_resource_open_memory(pack_name, pack, pack_size);
+        s_atlas_res = nt_resource_declare((nt_hash64_t){0xB8ULL}, NT_ASSET_ATLAS);
+        nt_resource_assign(s_atlas_res, opened, (nt_hash64_t){0xB8ULL});
         nt_resource_step();
         TEST_ASSERT_TRUE(nt_resource_is_ready(s_atlas_res));
         /* The replacement is its own object with its own indices: find the region by name again. */

@@ -76,18 +76,17 @@
 
 /* ---- State ---- */
 
-static nt_hash32_t s_pack_id;
-static nt_hash32_t s_hd_pack_id;
+static nt_pack_t s_pack_id;
+static nt_pack_t s_hd_pack_id;
 
 static nt_resource_t s_atlas_handle;
 
 /* HD/SD toggle state — demo starts in SD.
  *
- * The first toggle mounts the HD pack above the SD pack; later ones move its
- * priority below SD and back. Each pack publishes its own atlas object; sprite sync finds every
- * live sprite's region again by name in the new one. */
-static bool s_hd_active = false;
-static bool s_hd_load_started = false;
+ * The first toggle opens the HD pack; each switch assigns the wanted pack's entries over the same names. Each
+ * assign shows another atlas object; sprite sync finds every live sprite's region again by name in the new one. */
+static bool s_hd_wanted;
+static nt_pack_t s_shown_pack; /* the quality pack assigned last, 0 = none yet */
 
 static nt_material_t s_sprite_material;
 
@@ -126,8 +125,6 @@ static nt_render_item_t s_items[BUNNY_MAX];
 
 static nt_bunny_rng_t s_rng = {.state = 0x9E3779B97F4A7C15ULL}; /* non-zero seed */
 
-static bool s_pack_dumped;
-
 /* ---- Helpers ---- */
 
 static uint32_t s_canvas_w(void) { return g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800; }
@@ -147,35 +144,17 @@ static bool tap_zone_hit(float px, float py, float w, float h) {
     return (px >= w - TAP_ZONE_W) && (px <= w) && (py >= 0.0F) && (py <= TAP_ZONE_H);
 }
 
-/* Mount the HD pack, or move its priority across SD. Sprites keep their
- * region names, so the next sync rebinds live bunnies to the published atlas. */
+/* Sprites keep their region names, so the sync after the switch rebinds live bunnies to the published atlas. */
 static void toggle_atlas_quality(void) {
-    if (!s_hd_load_started) {
-        /* First activation: mount the HD pack at a higher priority than SD
-         * (SD priority is 100; HD = 200) and kick off the auto-load. */
-        nt_result_t mount_r = nt_resource_mount(s_hd_pack_id, 200);
-        NT_ASSERT(mount_r == NT_OK);
+    if (nt_resource_pack_state(s_hd_pack_id) == NT_PACK_STATE_NONE) {
 #ifdef NT_CDN_URL
-        nt_resource_load_auto(s_hd_pack_id, NT_CDN_URL "/bunnymark/bunnymark_hd.ntpack");
+        s_hd_pack_id = nt_resource_open(NT_CDN_URL "/bunnymark/bunnymark_hd.ntpack");
 #else
-        nt_resource_load_auto(s_hd_pack_id, "assets/bunnymark_hd.ntpack");
+        s_hd_pack_id = nt_resource_open("assets/bunnymark_hd.ntpack");
 #endif
-        s_hd_load_started = true;
-        s_hd_active = true;
-        nt_log_info("Bunnymark: atlas toggled HD (HD pack mounted at priority 200)");
-    } else {
-        if (s_hd_active) {
-            /* Lower priority below SD instead of unmounting, avoiding reload. */
-            nt_resource_set_priority(s_hd_pack_id, 50);
-            s_hd_active = false;
-            nt_log_info("Bunnymark: atlas toggled SD (HD pack priority lowered to 50)");
-        } else {
-            /* Raise priority above SD. */
-            nt_resource_set_priority(s_hd_pack_id, 200);
-            s_hd_active = true;
-            nt_log_info("Bunnymark: atlas toggled HD (HD pack priority raised to 200)");
-        }
     }
+    s_hd_wanted = !s_hd_wanted;
+    nt_log_info("Bunnymark: atlas toggled %s", s_hd_wanted ? "HD" : "SD");
 }
 // #endregion
 
@@ -251,7 +230,7 @@ static void frame(void) {
     nt_example_frames_begin();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
-        /* Before this iteration's steps: they re-resolve what is retired here. */
+        /* Before this iteration's resource step, which creates the assets again. */
         nt_resource_restore_gpu();
         /* Materials keep their handles and draw again once their programs relink. */
         nt_program_ref_drop(&s_sprite_program);
@@ -267,23 +246,22 @@ static void frame(void) {
     }
 #endif
 
-    nt_resource_step();
-    static bool s_overlay_font_filled;
-    if (!s_overlay_font_filled && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        uint32_t size = 0;
-        const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_BUNNYMARK_FONT_OVERLAY, &size);
-        nt_font_fill(s_overlay_font, bytes, size);
-        s_overlay_font_filled = true;
+    /* SD goes first: only it carries the shaders and the font. */
+    const nt_pack_t wanted_pack = s_hd_wanted && s_shown_pack.id != 0 ? s_hd_pack_id : s_pack_id;
+    if (wanted_pack.id != s_shown_pack.id && nt_resource_pack_state(wanted_pack) == NT_PACK_STATE_READY) {
+        if (s_shown_pack.id == 0) {
+            uint32_t size = 0;
+            const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_BUNNYMARK_FONT_OVERLAY, &size);
+            nt_font_fill(s_overlay_font, bytes, size);
+            nt_log_info("======== BUNNYMARK PACK READY ========");
+            nt_resource_dump_pack(s_pack_id);
+        }
+        nt_resource_assign_all(wanted_pack);
+        s_shown_pack = wanted_pack;
     }
+    nt_resource_step();
     link_programs();
     nt_sprite_comp_sync_resources();
-
-    /* Dump pack contents once, when ready. */
-    if (!s_pack_dumped && nt_resource_pack_state(s_pack_id) == NT_PACK_STATE_READY) {
-        nt_log_info("======== BUNNYMARK PACK READY ========");
-        nt_resource_dump_pack(s_pack_id);
-        s_pack_dumped = true;
-    }
 
     if (nt_resource_is_ready(s_atlas_handle) && !s_initial_spawned) {
         spawn_n_defold(s_initial_count);
@@ -421,7 +399,7 @@ static void frame(void) {
     /* Publish demo counters into nt_metrics before the HUD reads them back via format_lines. */
 #if NT_METRICS_ENABLED
     nt_metrics_count("bunnies", (uint64_t)s_bunny_count);
-    nt_metrics_count("atlas_quality", s_hd_active ? 1ULL : 0ULL);
+    nt_metrics_count("atlas_quality", s_hd_wanted ? 1ULL : 0ULL);
 #endif
 
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
@@ -501,7 +479,7 @@ static void frame(void) {
     if ((++s_log_frame_counter % 60U) == 0U) {
         nt_metrics_frame_t last;
         nt_metrics_last(&last);
-        const char *atlas_str = s_hd_active ? "HD" : "SD";
+        const char *atlas_str = s_hd_wanted ? "HD" : "SD";
         if (last.gpu_ms < 0.0F) {
             nt_log_info("fps=%.1f cpu=%.2fms gpu=N/A draws=%u bunnies=%u atlas=%s", (double)nt_metrics_fps(), (double)last.cpu_ms, last.draw_calls, s_bunny_count, atlas_str);
         } else {
@@ -527,7 +505,7 @@ int main(int argc, char **argv) {
 
     /* Pattern 7 init order: window → input → gfx + globals UBO register →
      * I/O (http/fs/hash/resource) → activator registrations → component
-     * subsystems → renderer modules → mount packs → run frame loop. */
+     * subsystems → renderer modules → open packs → run frame loop. */
     g_nt_window.width = 800;
     g_nt_window.height = 600;
     nt_window_init();
@@ -547,12 +525,12 @@ int main(int argc, char **argv) {
 #ifndef NT_PLATFORM_WEB
     nt_fs_init();
 #endif
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
 
     /* Activators */
-    nt_resource_register_type(NT_ASSET_TEXTURE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_texture, .deactivate = nt_gfx_deactivate_texture});
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, &(nt_resource_type_desc_t){.activate = nt_gfx_activate_shader, .deactivate = nt_gfx_deactivate_shader});
-    nt_atlas_init(2); /* SD and HD both stay mounted */
+    nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
+    nt_atlas_init(2); /* a replaced atlas lives until the next step */
 
     /* Components — capacity sized for full bunny pool. */
     nt_entity_init(&(nt_entity_desc_t){.max_entities = BUNNY_MAX + 8});
@@ -572,26 +550,18 @@ int main(int argc, char **argv) {
      * dt-scaled physics already produces the same trajectories at any FPS. */
     g_nt_app.target_dt = 0.0F;
 
-    /* Mount + load the SD pack. SD is the base layer (priority 100); HD will
-     * stack on top at priority 200 when the user toggles it on — demo starts
-     * in SD with HD lazy-mounted on first toggle. */
-    s_pack_id = nt_hash32_str("bunnymark_sd");
-    nt_resource_mount(s_pack_id, 100);
+    /* Open the SD pack; the HD pack opens on the first toggle. */
 #ifdef NT_CDN_URL
-    nt_resource_load_auto(s_pack_id, NT_CDN_URL "/bunnymark/bunnymark_sd.ntpack");
+    s_pack_id = nt_resource_open(NT_CDN_URL "/bunnymark/bunnymark_sd.ntpack");
 #else
-    nt_resource_load_auto(s_pack_id, "assets/bunnymark_sd.ntpack");
+    s_pack_id = nt_resource_open("assets/bunnymark_sd.ntpack");
 #endif
 
-    /* HD pack id is reserved up front; the actual mount/load happens lazily on
-     * first toggle. */
-    s_hd_pack_id = nt_hash32_str("bunnymark_hd");
-
     /* Resource handles */
-    s_sprite_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "bunnymark/sprite";
-    s_sprite_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_atlas_handle = nt_resource_request(ASSET_ATLAS_BUNNIES, NT_ASSET_ATLAS);
+    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
+    s_atlas_handle = nt_resource_declare(ASSET_ATLAS_BUNNIES, NT_ASSET_ATLAS);
 
     /* Material — premultiplied-alpha blend, depth off. */
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
@@ -603,9 +573,9 @@ int main(int argc, char **argv) {
     });
 
     /* Stats overlay material (Slug shader) + Latin font for FPS / draws / bunnies HUD. */
-    s_text_program.vs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
     s_text_program.label = "bunnymark/text";
-    s_text_program.fs = nt_resource_request(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
+    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
         .blend = nt_blend_alpha_premultiplied(),
         .depth_test = false,
@@ -618,8 +588,6 @@ int main(int argc, char **argv) {
         .measure_cache_size = 0, /* bunnymark never calls nt_font_measure*; disable to skip the alloc. */
     });
 
-    nt_resource_set_activate_time_budget(0);
-
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();
 #endif
@@ -629,7 +597,7 @@ int main(int argc, char **argv) {
      * GPU detection is browser/driver-side and the engine doesn't yet expose a
      * caps query — gpu=unknown until that ships (documented in README). */
     nt_log_info("Bunnymark conditions: viewport=%ux%u sprite_size=~26x37 px blend=%s atlas=%s pages=1 initial=%d click=%d hold_rate=%d bunny_max=%u gpu=%s", (unsigned)s_canvas_w(),
-                (unsigned)s_canvas_h(), "premultiplied", s_hd_active ? "HD" : "SD", BUNNY_INITIAL_COUNT, BUNNY_CLICK_SPAWN_COUNT, BUNNY_HOLD_SPAWN_RATE, (unsigned)BUNNY_MAX, "unknown");
+                (unsigned)s_canvas_h(), "premultiplied", s_hd_wanted ? "HD" : "SD", BUNNY_INITIAL_COUNT, BUNNY_CLICK_SPAWN_COUNT, BUNNY_HOLD_SPAWN_RATE, (unsigned)BUNNY_MAX, "unknown");
 
     nt_app_run(frame);
 

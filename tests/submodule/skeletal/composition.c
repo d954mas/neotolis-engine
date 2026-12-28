@@ -186,7 +186,7 @@ int main(int argc, char **argv) {
     g_nt_gfx.gpu_caps.max_texture_size = 2048U;
     g_nt_gfx.last_frame.frame_sequence = 1U;
     g_nt_gfx.counters.frame_sequence = 2U;
-    nt_resource_init(&(nt_resource_desc_t){0});
+    nt_resource_init();
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 4});
     nt_transform_comp_init(&(nt_transform_comp_desc_t){.capacity = 4});
     nt_mesh_comp_init(&(nt_mesh_comp_desc_t){.capacity = 4});
