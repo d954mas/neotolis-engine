@@ -328,7 +328,7 @@ void test_atlas_positions_hold_trim_and_scale_not_origin(void) {
 
 // #region lifetime: replacement, unload, restore, failure
 
-/* Assigning the other pack shows a new object; a ref follows its name there and back. */
+/* Assigning the other pack shows a new object; a ref then finds its name in it. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_atlas_replacement_is_a_new_object_and_refs_follow_by_name(void) {
     uint8_t base[512];

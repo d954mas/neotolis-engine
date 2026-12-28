@@ -593,7 +593,7 @@ static void test_v1_steady_frame_zero_hot_heap_and_multipass(void) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_clip_reload_during_playback_no_stale_views_or_growth(void) {
-    /* Tight skeletal asset pool: 2 rig + 2 clips = 4 slots; close+reopen must reuse them without overflow. */
+    /* Tight skeletal asset pool: 2 rig + 2 clips = 4 slots; unload+reopen must reuse them without overflow. */
     init_v1_stack(4U);
 
     const nt_hash32_t p_rig = nt_hash32_str("gate_rig");

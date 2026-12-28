@@ -105,7 +105,8 @@ void nt_resource_close(nt_hash32_t pack_id);
 
 /* NONE for a closed or unknown pack and for a zero id. READY says nothing about assets: ask nt_resource_is_ready for a name. */
 nt_pack_state_t nt_resource_pack_state(nt_hash32_t pack_id);
-/* Transport bytes of an open pack: the file size once READY, 0 and 0 between attempts, once closed, and on native until READY. */
+/* Transport bytes of an open pack: the file size once READY, 0 and 0 between attempts, once closed or FAILED, and on native
+ * until READY. In flight on web total may be 0 (unknown) or less than received (a compressed transfer). */
 void nt_resource_pack_progress(nt_hash32_t pack_id, uint32_t *received, uint32_t *total);
 
 /* Pure lookup of a named entry in an open pack. No I/O, activation or name.
@@ -143,7 +144,8 @@ void nt_resource_unload(nt_hash32_t pack_id);
 /* An empty texture name shows this name's texture instead; it does not become ready. NT_RESOURCE_INVALID turns it off. */
 void nt_resource_set_placeholder_texture(nt_resource_t res);
 
-/* Runtime handle under the name, 0 while empty. Here and below NT_RESOURCE_INVALID reads as an empty name. */
+/* Runtime handle under the name, 0 while empty; an empty texture name returns the placeholder's, so ask nt_resource_is_ready.
+ * Here and below NT_RESOURCE_INVALID reads as an empty name. */
 uint32_t nt_resource_get(nt_resource_t handle);
 /* The name shows its own object, not the placeholder. */
 bool nt_resource_is_ready(nt_resource_t handle);
@@ -153,8 +155,8 @@ nt_asset_state_t nt_resource_get_state(nt_resource_t handle);
 /* The declared type (NT_ASSET_*); 0 for NT_RESOURCE_INVALID. */
 uint8_t nt_resource_get_asset_type(nt_resource_t handle);
 
-/* Advances in every step that did any work. Equal epochs mean the handles read since then still name live
- * objects; assign, bind, clear and restore_gpu are reported by the next step. */
+/* Advances in every step that updates names or assets. Equal epochs mean the handles read since then still name live
+ * objects. The next step reports assign, bind, clear, unload and restore_gpu; a new placeholder is not reported. */
 uint32_t nt_resource_publication_epoch(void);
 
 /* ---- Activation time budget ---- */

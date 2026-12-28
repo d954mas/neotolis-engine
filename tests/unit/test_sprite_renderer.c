@@ -675,9 +675,8 @@ void test_sprite_renderer_page_lands_on_its_program_unit(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(page_tex(0)), nt_gfx_fake_bound_texture_at(1));
 }
 
-/* The material's own textures resolve at each apply, and publication changes only between
- * frames, so a resource republished by the resource step reaches the next frame. A page change
- * rebinds only the page unit. */
+/* The material's own textures resolve at each apply, so a texture bound to a name between frames
+ * reaches the next one. A page change rebinds only the page unit. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_sprite_renderer_non_page_slot_resolves_per_frame(void) {
     s_atlas_res = register_test_atlas(0xEBULL);

@@ -1032,14 +1032,14 @@ static void test_memory_bytes_under_the_id_of_a_used_file_pack_assert(void) {
     free(blob);
 }
 
-static void test_open_and_second_loss_during_a_reread_add_no_request(void) {
+static void test_open_and_losses_before_the_step_start_one_read(void) {
     const char *path = load_file("re", s_one_tex, 1);
     nt_resource_assign_all(fid("re"));
     nt_resource_step();
     nt_resource_close(fid("re"));
     nt_resource_step();
     nt_resource_restore_gpu();
-    nt_resource_open(path); /* the reread is in flight */
+    nt_resource_open(path); /* starts the only read: a loss alone waits for the step */
     nt_resource_restore_gpu();
     TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots());
     steps(3); /* a second request would keep a slot */
@@ -1251,7 +1251,7 @@ static void test_retry_series_restarts_for_each_reread(void) {
     for (uint32_t i = 0; i < 3; i++) {
         set_file_hidden(path, true);
         nt_resource_restore_gpu();
-        steps(2); /* one failed attempt */
+        steps(2); /* two of the three attempts miss the file */
         set_file_hidden(path, false);
         steps(5); /* created, then the bytes are freed */
         TEST_ASSERT_TRUE(nt_resource_is_ready(tex("rock")));
@@ -1756,7 +1756,7 @@ int main(void) {
     RUN_TEST(test_open_joins_the_request_in_flight);
     RUN_TEST(test_reopened_pack_no_name_uses_drops_its_old_list_before_the_read_ends);
     RUN_TEST(test_memory_bytes_under_the_id_of_a_used_file_pack_assert);
-    RUN_TEST(test_open_and_second_loss_during_a_reread_add_no_request);
+    RUN_TEST(test_open_and_losses_before_the_step_start_one_read);
     RUN_TEST(test_open_and_loss_during_a_retry_wait_add_no_request);
 
     RUN_TEST(test_loss_rereads_a_closed_pack_and_keeps_handles);

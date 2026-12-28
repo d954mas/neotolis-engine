@@ -13,7 +13,7 @@
  *   sponza_core.ntpack -- shaders + manifest + placeholder textures (~80 KB)
  *   sponza_geo.ntpack  -- all meshes, float16/int16 (~2-3 MB)
  *   sponza_tex.ntpack  -- all textures, 512px (~43 MB)
- *   sponza_full.ntpack -- full quality meshes + textures + shaders + manifest
+ *   sponza_full.ntpack -- full quality meshes + textures + manifest
  *
  * Controls:
  *   WASD       -- move (fly mode, follows pitch)

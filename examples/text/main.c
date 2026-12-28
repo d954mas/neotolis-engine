@@ -320,9 +320,7 @@ static void frame(void) {
     const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     bool can_render = text_info != NULL && nt_gfx_program_ready(text_info->program);
 
-    /* Restore GPU resources after WebGL context loss */
-
-    /* Step font system -- resolves pending resources, uploads GPU data */
+    /* Step font system: rebuilds glyph textures after a context loss, before any pass */
 #if NT_LOG_MIN_LEVEL == 0
     double t_font_step = nt_time_now();
 #endif
@@ -477,7 +475,7 @@ int main(int argc, char *argv[]) {
         .label = "slug_text",
     });
 
-    /* 14. Create font and add font resources */
+    /* 14. Create font */
     s_font = nt_font_create(&(nt_font_create_desc_t){
         .max_glyphs = 256,
         .measure_cache_size = 256,

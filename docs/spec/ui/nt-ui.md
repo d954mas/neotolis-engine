@@ -973,7 +973,7 @@ without a resolved thumb takes no input.
 white region the same way; each walk resolves it again. The walk draws nothing until the atlas is ready; every
 object under that atlas name must hold the region, and the first draw against an object without it asserts. Rich text's `default_atlas` is a resource too, and `<img=name/>` resolves by name
 against it. A payload carries the resolved object and region of its own frame; a payload
-naming a destroyed object asserts: do not step resources or restore between declaration and walk.
+naming a destroyed object asserts: do not step resources between declaration and walk.
 
 ## Device rect
 

@@ -47,9 +47,9 @@ nt_resource_step();
 | Replace a level without empty names | `open(B)`. Once READY: `assign_all(B)`, `close(B)`. Once `get_state` of B's names is READY: `unload(A)` drops what only A had |
 | Context loss | `nt_resource_restore_gpu()` once; a closed memory pack also needs `open_memory` with the same bytes, then `close` |
 | Take a changed file | `unload(A)`, `open(A)` in one frame. Once READY: `assign_all(A)`, `close(A)`. Fonts keep what they were filled with: do not fill them again |
-| A pack is FAILED | `close`, `open` again. If its names were assigned before, `close` again: they fill by themselves |
+| A pack is FAILED | Still open: `close`, `open`. Already closed (`nt_resource_pack_state` is NONE, its names report FAILED): `open`. Then, if its names were assigned before, `close`: they fill by themselves |
 | Bytes already in memory | `open_memory(A, buffer, size)`, then the same as a READY file |
-| Object made by the game | `bind(name, handle)`; `clear` the name before destroying the object |
+| Object made by the game | `bind(name, handle)`. Before destroying the object, `clear` or rebind the name, and do not draw with the name again until the next step |
 
 One pack may hold every quality variant of an asset under different entry names: the game
 assigns the variant it wants. Packs that hold variants under the same entry names replace
@@ -115,7 +115,7 @@ load did: `assign_all` would overwrite later choices, and a font filled twice as
 `nt_resource_open` loads over HTTP on web and from the file system on native; the registry copies the
 path. Progress, retries and rereads are in [Async Loading](async-loading.md).
 `nt_resource_open_memory(pack, blob, size)` opens complete `.ntpack` bytes the game already
-holds, under an id of the game's choice: the pack is READY, or FAILED for rejected bytes, before the call returns. The registry takes
+holds, under an id of the game's choice, but not the id of a file pack that names still use: the pack is READY, or FAILED for rejected bytes, before the call returns. The registry takes
 over `blob`, a malloc'd buffer such as `nt_http_take_data` returns, and frees it in both cases.
 
 `nt_resource_close(pack)` releases the bytes and nothing else: assets under names stay.
@@ -123,8 +123,8 @@ The bytes go once the pack's assigned assets are created, so a pack may be close
 `assign_all`. Whatever reads the bytes itself (`nt_resource_entry_bytes`, font fills) must run
 before the close.
 
-`nt_resource_unload(pack)` closes the pack and takes its assets off the names; a name that already shows
-something else is not touched. Group assets into packs by when they are
+`nt_resource_unload(pack)` closes the pack and takes its assets off the names. A name that shows something
+else keeps it, but loses an assignment that still waits for this pack. Group assets into packs by when they are
 needed, not by who shares them: assets are released one by one.
 
 `nt_resource_next_asset` lists the entries of a READY pack for a game that assigns by hand.
@@ -157,7 +157,8 @@ step walks only the pack records until something changes again.
 `publication_epoch` advances in every working step. Equal
 epochs mean that handles read since then still name live objects, so a consumer skips its
 sync. `assign`, `bind`, `clear`, `unload` and `nt_resource_restore_gpu` are reported by the next step: until
-then a cached view of a cleared name's object stays valid.
+then a cached view of a cleared name's object stays valid, unless the object was a bound one and the game
+destroyed it. A new placeholder is not reported.
 
 ## Shared bytes
 
@@ -169,7 +170,7 @@ that object, and it lives until the last of those names leaves. Sharing never cr
 
 Activate and deactivate callbacks must not step the registry, change packs, names or type
 registrations, or restore: the step borrows registry state while it calls them. They may use
-their arguments and `nt_resource_sibling_bytes`. Calls into other engine modules follow
+their arguments; an activator may also call `nt_resource_sibling_bytes`. Calls into other engine modules follow
 those modules' own contracts.
 
 ### Startup type registration
@@ -458,7 +459,7 @@ Per-glyph data (at data_offset):
   NtFontKernEntry[kern_count] (4 bytes each, sorted by right_glyph_index)
     right_glyph_index: u16
     value:             i16
-  Contour data (delta-encoded int16 coordinates, line/quadratic bitmask)
+  Contour data (first point int16, then int8 deltas with an int16 escape; one bit per point marks it as on the curve)
 ```
 
 Runtime does not parse TTF. Glyph contours are delta-encoded quadratic Bezier curves (lines promoted to degenerate quadratics). At lookup time, contours are decoded into float control points, decomposed into horizontal and vertical bands, and uploaded to a GPU texture for Slug-style vector rendering. Glyphs are cached with LRU eviction — not immutable once loaded.
@@ -625,7 +626,7 @@ The builder asserts that PPU, its reciprocal, baked positions, and source dimens
 
 All geometry, scale and pages are ready before a name shows the atlas: an atlas without its pages does not exist. Accessors (`nt_atlas_region`, `nt_atlas_region_view`, `nt_atlas_page_texture`, …) take the object handle and assert it is live; their views borrow the object until it is destroyed. `nt_atlas_page_texture(atlas, page)` returns a page as an ordinary texture owned by the atlas, for drawing or inspection; the game never destroys it.
 
-A replacement, a cleared name or a context restore ends the object, and the next one gets a new handle and its own region indices. There is no merge, no tombstone and no stable index across objects: geometry and pages switch together, so new UVs never meet old pages. Region indices and views are valid for one object only; persistent state holds region references.
+The step after a context restore, or after the last name leaves the object, destroys it. The next object gets a new handle and its own region indices. There is no merge, no tombstone and no stable index across objects: geometry and pages switch together, so new UVs never meet old pages. Region indices and views are valid for one object only; persistent state holds region references.
 
 A region reference `nt_atlas_region_ref_t {name_hash, atlas}` (16 bytes) names a region by atlas resource and name hash. It is a plain value: copy it, keep it in const styles, set it before the atlas loads. `nt_atlas_ref_resolve(ref)` returns `nt_atlas_sprite_t {atlas, region}`, the object the region lives in and its index there, or atlas 0 when the resource is not ready or the name is absent: read nothing and draw nothing then. Each call finds the name in the current object (one hash probe); the reference caches nothing, so it can never go stale. State that needs the region every frame for many items (`nt_sprite_comp`) keeps its own resolved copy and refreshes it when the object changes. A name absent from the current object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
 

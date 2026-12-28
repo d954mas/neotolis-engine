@@ -192,8 +192,9 @@ frame is unsupported: commands already open keep the handles they resolved.
 
 `nt_resource_step` destroys GPU objects of pack assets, so
 it runs before the frame's first pass (the frame rule). Bound objects stay with the
-game. After a restore a material resolves 0, or the placeholder if one is set, until a
-later step has created the asset again.
+game. After a restore a material resolves 0 until a
+later step has created the asset again. A placeholder covers the gap only if it is a bound texture that the
+game has made again.
 
 ## Render state and material
 

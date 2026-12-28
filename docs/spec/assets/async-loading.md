@@ -23,11 +23,12 @@ web, where relative paths resolve against the page, and a file for `nt_fs` on na
 download it with `nt_http` and hand the bytes over with `nt_resource_open_memory`.
 
 `nt_resource_pack_progress` reports the transport progress of a request on web and nothing on native; once the
-pack is READY both numbers are the file size.
+pack is READY both numbers are the file size. In flight, `total` is 0 when the server sends no length, and it may
+be less than `received` when the server compresses the file.
 
 ## Rereading a closed pack
 
-A closed pack has no bytes. When a name needs one of its assets that has no object, which happens
+A closed pack drops its bytes once its assigned assets are created. When a name needs one of its assets that has no object, which happens
 after a context loss, the step reads the same path again and frees the bytes once the assets are
 created. A pack never has two requests: opening a pack that is being reread joins that request and
 its series of attempts. If no name waits for the bytes any more, the reread still finishes, retries
@@ -84,7 +85,7 @@ parity is cheap.
 State semantics: **DONE = a full response arrived with ANY HTTP status** (a 404
 body is data, not a transport error) — the caller checks `nt_http_status()`;
 **FAILED = transport error, timeout, idle stall or cancel** (a status may still be recorded).
-`nt_http_response_headers()` returns lowercased `"name: value\n"` lines, valid
+`nt_http_response_headers()` returns `"name: value\n"` lines with lowercased names, valid
 until `nt_http_free`/`nt_http_shutdown`. `nt_http_update()` advances
 transfers on native and web (no-op on stub) — call it once per frame while requests are in
 flight; `nt_resource_step()` calls it too, and the pump is global, so it
@@ -164,7 +165,7 @@ A failed attempt (a transport error, a non-2xx status, an empty body, no free I/
 delay that grows by half each time, from 500 ms to 10 s by default. By default attempts never run out: a
 player's connection may come back, and a wrong path stays LOADING. `nt_resource_set_retry_policy` changes the
 delays and limits the attempts, the first one included; `1` disables retries. After the last attempt the pack is
-FAILED with an error log and the game decides: show an error, or close the pack and open it again. Each load and
+FAILED with an error log and the game decides: show an error, or open the pack again (`close` it first if it is still open). Each load and
 each reread starts a new series of attempts. Rejected bytes (not a pack, a wrong checksum, another file on a
 reread) fail the pack without a retry.
 

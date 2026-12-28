@@ -12,7 +12,7 @@ Related: [Resource System](resource.md), [Async Loading](async-loading.md), [Bui
 
 Custom flat binary format instead of ZIP. Rationale:
 
-- no external library dependency (no miniz in WASM, saves ~15-25KB binary size)
+- no external library dependency (no miniz in WASM)
 - trivial parsing: direct struct reads, no variable-length header parsing
 - borrowed construction input: pointer + offset into loaded blob
 - manifest is embedded in header, not a separate file

@@ -64,7 +64,7 @@ typedef struct NtPackMeta {
 typedef struct {
     uint64_t resource_id;    /* nt_hash64 value of the name */
     uint32_t runtime_handle; /* what the game sees; 0 = nothing */
-    NtAssetMeta *current;    /* record whose object is shown; NULL for a bound object or an empty name */
+    NtAssetMeta *current;    /* record the name shows, or will again after a restore; NULL otherwise, as for a bound object */
     NtAssetMeta *pending;    /* assigned record not shown yet, or NULL */
     uint8_t asset_type;      /* nt_asset_type_t */
 } NtResourceSlot;
@@ -186,7 +186,7 @@ _Static_assert(offsetof(NtMeshAssetHeader, version) == 4 && offsetof(NtTextureAs
                "asset headers share the {u32 magic; u16 version} prefix");
 typedef enum {
     ASSET_CPU,
-    ASSET_GPU,   /* a context loss kills the object: nt_resource_restore_gpu makes a new one */
+    ASSET_GPU,   /* a context loss kills the object: after nt_resource_restore_gpu a step makes a new one */
     ASSET_INPUT, /* bytes another object reads: never activated or put under a name */
 } asset_kind_t;
 static const struct {
@@ -288,7 +288,7 @@ static void pack_load(NtPackMeta *pack) {
     pack_attempt(pack);
 }
 
-/* True when the request ended; *blob stays NULL unless it brought bytes. */
+/* True when the request ended; *blob stays NULL unless it brought a buffer, possibly an empty one. */
 static bool pack_io_done(NtPackMeta *pack, uint8_t **blob, uint32_t *blob_size) {
 #ifdef NT_PLATFORM_WEB
     const nt_http_request_t req = {.id = pack->io_request_id};

@@ -2445,8 +2445,8 @@ static nt_hash32_t open_pack(const char *name);
 static bool s_pending_reload_clips;
 static bool s_pending_toggle_extra;
 
-/* UI buttons queue pack mutations for the top of the next frame (before nt_resource_step)
- * so views already fetched for the current frame stay valid through update and draw. */
+/* UI buttons queue pack changes for the top of the next frame, before refresh_views. Applied at once, the banks they
+ * drop would be baked again this frame from the old clips. */
 static void reload_clips_pack(void) { s_pending_reload_clips = true; }
 
 static void toggle_extra_pack(void) { s_pending_toggle_extra = true; }
