@@ -951,7 +951,8 @@ if(NOT EMSCRIPTEN)
     nt_setup_test_target(test_sprite_comp)
 
     # --- HTTP module tests ---
-    add_executable(test_http unit/test_http.c)
+    add_executable(test_http unit/test_http.c unit/test_helpers/nt_assert_trap.c)
+    target_include_directories(test_http PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     target_link_libraries(test_http PRIVATE nt_http_stub nt_log_stub unity)
     nt_set_warning_flags(test_http)
     nt_set_sanitizer_flags(test_http)

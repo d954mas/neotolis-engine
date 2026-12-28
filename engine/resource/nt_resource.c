@@ -169,8 +169,9 @@ static bool asset_type_is_input(uint8_t asset_type) {
     return s_asset_headers[asset_type].kind == ASSET_INPUT;
 }
 
-/* A mismatch means a stale pack: rebuild packs after a format change. */
-static void asset_header_check(const NtAssetMeta *meta, const uint8_t *data) {
+/* The entry's bytes in a READY pack. A header mismatch means a stale pack: rebuild packs after a format change. */
+static const uint8_t *asset_bytes(const NtAssetMeta *meta) {
+    const uint8_t *data = meta->pack->blob + meta->offset;
     const uint8_t atype = meta->asset_type;
     NT_ASSERT(meta->size >= s_asset_headers[atype].header_size && "asset shorter than its header -- rebuild packs");
     uint32_t magic;
@@ -178,6 +179,7 @@ static void asset_header_check(const NtAssetMeta *meta, const uint8_t *data) {
     memcpy(&magic, data, sizeof magic);
     memcpy(&version, data + sizeof magic, sizeof version);
     NT_ASSERT(magic == s_asset_headers[atype].magic && version == s_asset_headers[atype].version && "asset magic or version mismatch -- rebuild packs");
+    return data;
 }
 
 /* ---- Asset records ---- */
@@ -198,10 +200,8 @@ static nt_asset_state_t asset_state(const NtAssetMeta *owner) {
 }
 
 static void asset_create(NtAssetMeta *meta) {
-    const NtPackMeta *pack = meta->pack;
-    const uint8_t *data = pack->blob + meta->offset;
-    asset_header_check(meta, data);
-    s_resource.activating_pack = pack;
+    const uint8_t *data = asset_bytes(meta);
+    s_resource.activating_pack = meta->pack;
     meta->runtime_handle = s_resource.types[meta->asset_type].activate(data, meta->size);
     s_resource.activating_pack = NULL;
     meta->state = meta->runtime_handle != 0 ? NT_ASSET_STATE_READY : NT_ASSET_STATE_FAILED;
@@ -215,7 +215,7 @@ static void pack_attempt_failed(NtPackMeta *pack) {
         pack->pack_state = NT_PACK_STATE_FAILED;
         return;
     }
-    NT_LOG_INFO("pack %s attempt %u, retry in %ums", pack->path, pack->attempt_count, pack->retry_delay_ms);
+    NT_LOG_WARN("pack %s: attempt %u failed, retry in %ums", pack->path, pack->attempt_count, pack->retry_delay_ms);
     pack->retry_at = nt_time_now() + ((double)pack->retry_delay_ms / 1000.0);
     const uint32_t longer = pack->retry_delay_ms + (pack->retry_delay_ms / 2U);
     pack->retry_delay_ms = longer < s_resource.retry_max_delay_ms ? longer : s_resource.retry_max_delay_ms;
@@ -566,12 +566,7 @@ const uint8_t *nt_resource_entry_bytes(nt_pack_t handle, nt_hash64_t entry_id, u
     if (out_size != NULL) {
         *out_size = meta != NULL ? meta->size : 0;
     }
-    if (meta == NULL) {
-        return NULL;
-    }
-    const uint8_t *data = pack->blob + meta->offset;
-    asset_header_check(meta, data);
-    return data;
+    return meta != NULL ? asset_bytes(meta) : NULL;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -580,10 +575,8 @@ const uint8_t *nt_resource_sibling_bytes(nt_hash64_t entry_id, uint32_t *out_siz
     const NtAssetMeta *meta = pack_entry(s_resource.activating_pack, entry_id);
     NT_ASSERT(meta != NULL && "sibling entry missing from the pack -- rebuild packs");
     NT_ASSERT(s_asset_headers[meta->asset_type].kind == ASSET_INPUT && "sibling entry is not an input type -- rebuild packs");
-    const uint8_t *data = s_resource.activating_pack->blob + meta->offset;
-    asset_header_check(meta, data);
     *out_size = meta->size;
-    return data;
+    return asset_bytes(meta);
 }
 
 /* ---- Names ---- */
@@ -713,17 +706,7 @@ uint8_t nt_resource_get_asset_type(nt_resource_t handle) {
 
 uint32_t nt_resource_publication_epoch(void) { return s_resource.publication_epoch; }
 
-/* ---- Walks ---- */
-
-bool nt_resource_next_entry(nt_pack_t pack, uint32_t *cursor, nt_resource_entry_t *out) {
-    const NtPackMeta *meta = pack_find_ready(pack);
-    if (*cursor >= meta->asset_count) {
-        return false;
-    }
-    const NtAssetMeta *entry = &meta->assets[(*cursor)++];
-    *out = (nt_resource_entry_t){.id = {entry->resource_id}, .type = entry->asset_type};
-    return true;
-}
+/* ---- Walks for tools ---- */
 
 bool nt_resource_next_pack(uint32_t *cursor, nt_resource_pack_info_t *out) {
     while (*cursor < NT_RESOURCE_MAX_PACKS) {

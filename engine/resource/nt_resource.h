@@ -172,27 +172,19 @@ void nt_resource_set_http_idle_timeout(uint32_t idle_timeout_ms);
  * objects and create them again under the same names, rereading closed packs. CPU types and bound objects are untouched. */
 void nt_resource_restore_gpu(void);
 
-/* ---- Walks ----
+/* ---- Walks for tools ----
  * One item per call: start with *cursor = 0, false ends the walk. */
-
-typedef struct {
-    nt_hash64_t id;
-    uint8_t type; /* NT_ASSET_*; FONT and ATLAS_PAGE entries cannot be put under a name */
-} nt_resource_entry_t;
-
-/* The entries of a READY pack, for a game that assigns by hand. */
-bool nt_resource_next_entry(nt_pack_t pack, uint32_t *cursor, nt_resource_entry_t *out);
 
 typedef struct {
     nt_pack_t pack;
     const char *path;        /* valid until the next nt_resource_step */
     uint32_t resident_bytes; /* the pack's bytes in memory, 0 when it has none */
     uint16_t entry_count;    /* 0 until the first read */
-    bool closed;             /* the game closed it; names still use its assets */
+    bool closed;             /* the next step forgets it unless names use its assets */
     nt_pack_state_t state;   /* a step turns a closed pack to NONE once no name waits for its bytes */
 } nt_resource_pack_info_t;
 
-/* For tools: open packs and closed ones still in use. */
+/* Open packs and closed ones not forgotten yet. */
 bool nt_resource_next_pack(uint32_t *cursor, nt_resource_pack_info_t *out);
 
 typedef struct {
@@ -209,7 +201,7 @@ typedef struct {
     nt_asset_state_t state;       /* as nt_resource_get_state */
 } nt_resource_name_info_t;
 
-/* For tools: names in declaration order. *cursor counts the names passed, so a walk may start at any of them.
+/* Names in declaration order. *cursor counts the names passed, so a walk may start at any of them.
  * An alias entry is reported as the entry that owns its bytes. */
 bool nt_resource_next_name(uint32_t *cursor, nt_resource_name_info_t *out);
 

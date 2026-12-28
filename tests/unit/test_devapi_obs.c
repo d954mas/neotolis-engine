@@ -433,7 +433,9 @@ static void test_entity_query_all_any_none(void) {
 
     const nt_hash64_t mesh_name = nt_hash64_str("obs/mesh");
     nt_resource_bind(nt_resource_declare(nt_hash64_str("obs/texture"), NT_ASSET_TEXTURE), 42); /* another type: not the one */
+    (void)nt_resource_declare(nt_hash64_str("obs/empty_mesh"), NT_ASSET_MESH);
     nt_resource_bind(nt_resource_declare(mesh_name, NT_ASSET_MESH), 42);
+    nt_resource_bind(nt_resource_declare(nt_hash64_str("obs/same_mesh"), NT_ASSET_MESH), 42); /* the first name is reported */
 
     /* all:[transform,mesh] -> only `a`; its mesh group exposes the runtime handle and the name that shows it. */
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"entity.list\",\"params\":{\"all\":[\"transform\",\"mesh\"]}}"));
@@ -449,6 +451,13 @@ static void test_entity_query_all_any_none(void) {
 #if NT_HASH_LABELS
     TEST_ASSERT_EQUAL_STRING("obs/mesh", cJSON_GetObjectItemCaseSensitive(mesh, "name")->valuestring);
 #endif
+    cJSON_Delete(root);
+
+    /* A component without a mesh gets no name, though a declared name is empty too. */
+    *nt_mesh_comp_handle(a) = (nt_mesh_t){0};
+    root = parse_ok(nt_devapi_submit("{\"method\":\"entity.list\",\"params\":{\"component\":\"mesh\"}}"));
+    ent = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result_of(root), "entities"), 0);
+    TEST_ASSERT_NULL(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(ent, "mesh"), "resource"));
     cJSON_Delete(root);
 
     /* any:[mesh,drawable] -> a (mesh) + b (drawable). */
@@ -572,13 +581,11 @@ static void expect_json(const cJSON *item, const char *expected) {
 }
 
 static void expect_pack(const cJSON *packs, nt_pack_t pack, const char *rest) {
-    char id[24];
-    (void)snprintf(id, sizeof id, "{\"id\":%u,", pack.id);
     const cJSON *p = NULL;
     cJSON_ArrayForEach(p, packs) {
         if ((uint32_t)cJSON_GetObjectItemCaseSensitive(p, "id")->valuedouble == pack.id) {
             char expected[256];
-            (void)snprintf(expected, sizeof expected, "%s%s}", id, rest);
+            (void)snprintf(expected, sizeof expected, "{\"id\":%u,%s}", pack.id, rest);
             expect_json(p, expected);
             return;
         }
@@ -611,25 +618,32 @@ static void test_resource_list_packs(void) {
 
 static nt_resource_t declare_id(uint64_t id, uint8_t type) { return nt_resource_declare((nt_hash64_t){id}, type); }
 
-/* An empty name, a bound object, a shown asset with another assigned, and a refused one. The ids need all 64 bits. */
+#if NT_HASH_LABELS
+#define OBS_ENV_NAME ",\"name\":\"obs/env\""
+#else
+#define OBS_ENV_NAME ""
+#endif
+
+/* An empty name, a bound object, a shown asset with another assigned, and a refused one. The first id needs all 64 bits. */
 static void test_resource_list_names(void) {
+    const nt_hash64_t env = nt_hash64_str("obs/env"); /* the text of the name and of the entry that waits */
     const nt_pack_t a = open_blob_pack("names_a", 0x300U, 2, 1);
-    const nt_pack_t b = open_blob_pack("names_b", 0xFEEDFACECAFEBEEFULL, 1, OBS_NO_FAILING_ASSET);
-    (void)declare_id(1, NT_ASSET_MESH);
+    const nt_pack_t b = open_blob_pack("names_b", env.value, 1, OBS_NO_FAILING_ASSET);
+    (void)declare_id(0xFEEDFACECAFEBEEFULL, NT_ASSET_MESH);
     nt_resource_bind(declare_id(2, NT_ASSET_TEXTURE), 7);
-    const nt_resource_t shown = declare_id(0xFEEDFACECAFEBEE0ULL, NT_ASSET_BLOB);
+    const nt_resource_t shown = nt_resource_declare(env, NT_ASSET_BLOB);
     nt_resource_assign(shown, a, (nt_hash64_t){0x300U});
     nt_resource_assign(declare_id(4, NT_ASSET_BLOB), a, (nt_hash64_t){0x301U});
     nt_resource_step();
-    nt_resource_assign(shown, b, (nt_hash64_t){0xFEEDFACECAFEBEEFULL});
+    nt_resource_assign(shown, b, env);
 
-    char expected[4][256];
-    (void)snprintf(expected[0], sizeof expected[0], "{\"resource\":\"0x0000000000000001\",\"type\":\"mesh\",\"state\":\"none\",\"handle\":0,\"current\":null,\"pending\":null}");
+    char expected[4][320];
+    (void)snprintf(expected[0], sizeof expected[0], "{\"resource\":\"0xfeedfacecafebeef\",\"type\":\"mesh\",\"state\":\"none\",\"handle\":0,\"current\":null,\"pending\":null}");
     (void)snprintf(expected[1], sizeof expected[1], "{\"resource\":\"0x0000000000000002\",\"type\":\"texture\",\"state\":\"ready\",\"handle\":7,\"current\":null,\"pending\":null}");
     (void)snprintf(expected[2], sizeof expected[2],
-                   "{\"resource\":\"0xfeedfacecafebee0\",\"type\":\"blob\",\"state\":\"registered\",\"handle\":1,"
-                   "\"current\":{\"pack\":%u,\"entry\":\"0x0000000000000300\"},\"pending\":{\"pack\":%u,\"entry\":\"0xfeedfacecafebeef\"}}",
-                   a.id, b.id);
+                   "{\"resource\":\"0x%016" PRIx64 "\"" OBS_ENV_NAME ",\"type\":\"blob\",\"state\":\"registered\",\"handle\":1,"
+                   "\"current\":{\"pack\":%u,\"entry\":\"0x0000000000000300\"},\"pending\":{\"pack\":%u,\"entry\":\"0x%016" PRIx64 "\"" OBS_ENV_NAME "}}",
+                   env.value, a.id, b.id, env.value);
     (void)snprintf(expected[3], sizeof expected[3],
                    "{\"resource\":\"0x0000000000000004\",\"type\":\"blob\",\"state\":\"failed\",\"handle\":0,\"current\":null,\"pending\":{\"pack\":%u,\"entry\":\"0x0000000000000301\"}}", a.id);
 
@@ -654,17 +668,36 @@ static void test_resource_list_names(void) {
     cJSON_Delete(root);
 }
 
+static void test_resource_list_type_tokens(void) {
+    static const struct {
+        uint8_t type;
+        const char *token;
+    } types[] = {{NT_ASSET_MESH, "mesh"},   {NT_ASSET_TEXTURE, "texture"},   {NT_ASSET_SHADER_CODE, "shader_code"},   {NT_ASSET_BLOB, "blob"},
+                 {NT_ASSET_ATLAS, "atlas"}, {NT_ASSET_SKELETON, "skeleton"}, {NT_ASSET_SKIN_BINDING, "skin_binding"}, {NT_ASSET_CLIP, "clip"}};
+    const int count = (int)(sizeof types / sizeof types[0]);
+    for (int i = 0; i < count; i++) {
+        (void)declare_id((uint64_t)i + 1U, types[i].type);
+    }
+    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\"}"));
+    const cJSON *names = cJSON_GetObjectItemCaseSensitive(result_of(root), "names");
+    for (int i = 0; i < count; i++) {
+        TEST_ASSERT_EQUAL_STRING(types[i].token, cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(names, i), "type")->valuestring);
+    }
+    cJSON_Delete(root);
+}
+
 static void test_resource_list_bad_params(void) {
     assert_bad_params(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"offset\":-1}}"));
     assert_bad_params(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"limit\":1.5}}"));
 }
 
-static void test_resource_list_page_is_capped(void) {
+/* entity.list checks the cap on a given limit, this one the page without a limit. */
+static void test_resource_list_page_without_limit_is_capped(void) {
     enum { OBS_LIMIT_MAX = 512 }; /* mirrors nt_devapi_obs.c NT_DEVAPI_OBS_LIMIT_MAX default */
     for (uint64_t id = 1; id <= OBS_LIMIT_MAX + 1; id++) {
         (void)declare_id(id, NT_ASSET_MESH);
     }
-    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"limit\":1000}}"));
+    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\"}"));
     cJSON *r = result_of(root);
     TEST_ASSERT_EQUAL_INT(OBS_LIMIT_MAX, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(r, "names")));
     TEST_ASSERT_EQUAL_INT(OBS_LIMIT_MAX + 1, cJSON_GetObjectItemCaseSensitive(r, "total")->valueint);
@@ -765,8 +798,9 @@ int main(void) {
     RUN_TEST(test_entity_list_pagination_and_bad_params);
     RUN_TEST(test_resource_list_packs);
     RUN_TEST(test_resource_list_names);
+    RUN_TEST(test_resource_list_type_tokens);
     RUN_TEST(test_resource_list_bad_params);
-    RUN_TEST(test_resource_list_page_is_capped);
+    RUN_TEST(test_resource_list_page_without_limit_is_capped);
 #if NT_LOG_RING_ENABLED
     RUN_TEST(test_log_sink_idempotent_add_and_remove);
 #endif

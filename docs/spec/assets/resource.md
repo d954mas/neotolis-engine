@@ -124,10 +124,9 @@ before the close.
 else keeps it, but loses an assignment that still waits for this pack. Group assets into packs by when they are
 needed, not by who shares them: assets are released one by one.
 
-`nt_resource_next_entry` lists the entries of a READY pack for a game that assigns by hand. For tools,
-`nt_resource_next_pack` walks the remembered packs with the bytes each holds in memory, and `nt_resource_next_name`
-the declared names with the asset each shows and the one it waits for. DevAPI prints both in
-`resource.list`: [Logging, Errors, Debugging](../debug/logging-errors-debugging.md), Observability.
+For tools, `nt_resource_next_pack` walks the remembered packs with the bytes each holds in memory, and
+`nt_resource_next_name` the declared names with the asset each shows and the one it waits for. DevAPI prints
+both in `resource.list`: [Logging, Errors, Debugging](../debug/logging-errors-debugging.md), Observability.
 
 ## Resource step
 

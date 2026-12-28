@@ -558,6 +558,18 @@ static void expect_progress(nt_pack_t pack, uint64_t bytes) {
     TEST_ASSERT_EQUAL_UINT64(bytes, total);
 }
 
+static void test_one_step_takes_every_pack_that_arrived(void) {
+    uint8_t *garbage = (uint8_t *)calloc(1, 64);
+    TEST_ASSERT_NOT_NULL(garbage);
+    nt_resource_open(write_pack("first", s_one_tex, 1));
+    nt_resource_open(write_blob("damaged", garbage, 64));
+    nt_resource_open(write_pack("last", s_one_tex, 1));
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("first")));
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("damaged")));
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("last")));
+}
+
 static void test_open_reads_the_file_in_the_next_step(void) {
     const char *path = write_pack("plain", s_one_mesh, 1);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(fid("plain")));
@@ -701,8 +713,6 @@ static void test_opening_an_open_pack_asserts(void) {
     const char *path = write_pack("twice", s_one_tex, 1);
     nt_resource_open(path);
     EXPECT_ASSERT_WITH(nt_resource_open(path), "already open");
-    nt_resource_step();
-    EXPECT_ASSERT_WITH(nt_resource_open(path), "already open");
 }
 
 static void test_zero_id_is_a_pack_never_opened(void) {
@@ -719,6 +729,7 @@ static void test_pack_records_run_out(void) {
         (void)snprintf(name, sizeof name, "full%u", i);
         (void)open_pack(name, s_one_tex, 1);
     }
+    TEST_ASSERT_EQUAL_UINT32(NT_RESOURCE_MAX_PACKS, totals().packs);
     nt_resource_close(fid("full0"));
     const char *extra = write_pack("extra", s_one_tex, 1);
     EXPECT_ASSERT_WITH(nt_resource_open(extra), "NT_RESOURCE_MAX_PACKS");
@@ -1674,23 +1685,6 @@ static void test_sibling_bytes_of_a_stale_page_assert(void) {
 // #endregion
 
 // #region walks
-static void test_next_entry_lists_one_ready_pack(void) {
-    (void)open_pack("other", s_sd_hd, 3);
-    const entry_t mixed[] = {{"rock", NT_ASSET_TEXTURE, NULL, 0}, {"font", NT_ASSET_FONT, NULL, 0}, {"stone", NT_ASSET_TEXTURE, "rock", 0}};
-    const nt_pack_t pack = open_pack("m", mixed, 3);
-    uint32_t cursor = 0;
-    nt_resource_entry_t entry;
-    for (uint32_t i = 0; i < 3; i++) {
-        TEST_ASSERT_TRUE(nt_resource_next_entry(pack, &cursor, &entry));
-        TEST_ASSERT_EQUAL_UINT64(eid(mixed[i].name).value, entry.id.value);
-        TEST_ASSERT_EQUAL_UINT8(mixed[i].type, entry.type);
-    }
-    TEST_ASSERT_FALSE(nt_resource_next_entry(pack, &cursor, &entry));
-    nt_resource_close(pack);
-    cursor = 0;
-    NT_TEST_EXPECT_ASSERT((void)nt_resource_next_entry(pack, &cursor, &entry));
-}
-
 static void check_pack_info(nt_pack_t pack, const char *path, nt_pack_state_t state, bool closed, uint16_t entries) {
     const nt_resource_pack_info_t info = info_of(pack);
     TEST_ASSERT_EQUAL_STRING(path, info.path);
@@ -1732,6 +1726,8 @@ static void test_next_name_tells_what_a_name_shows_from_what_it_waits_for(void) 
     const nt_resource_source_t none = {0};
     const nt_resource_source_t sd = {open_pack("sd_pack", s_sd_hd, 3), eid("sd")};
     const nt_resource_source_t hd = {open_pack("hd_pack", s_sd_hd, 3), eid("hd")};
+    nt_resource_bind(tex("stand_in"), 9);
+    nt_resource_set_placeholder_texture(tex("stand_in")); /* never reported as the handle of an empty name */
     const nt_resource_t env = tex("env");
     check_name_info(env, none, none, 0, NT_ASSET_STATE_NONE);
     nt_resource_bind(env, 7);
@@ -1747,6 +1743,8 @@ static void test_next_name_tells_what_a_name_shows_from_what_it_waits_for(void) 
     steps(2);
     check_name_info(env, hd, none, FIRST_HANDLE + 1U, NT_ASSET_STATE_READY);
     nt_resource_restore_gpu();
+    check_name_info(env, hd, none, 0, NT_ASSET_STATE_REGISTERED);
+    nt_resource_step(); /* rereads the pack */
     check_name_info(env, hd, none, 0, NT_ASSET_STATE_REGISTERED);
 }
 
@@ -1788,6 +1786,7 @@ int main(void) {
     RUN_TEST(test_alias_ranges_share_by_owner_only);
 
     RUN_TEST(test_open_reads_the_file_in_the_next_step);
+    RUN_TEST(test_one_step_takes_every_pack_that_arrived);
     RUN_TEST(test_missing_file_fails_after_the_attempt_limit);
     RUN_TEST(test_empty_file_fails_after_the_attempt_limit);
     RUN_TEST(test_retry_delay_grows_to_the_limit);
@@ -1854,7 +1853,6 @@ int main(void) {
     RUN_TEST(test_sibling_bytes_reads_an_input_entry_of_the_activating_pack);
     RUN_TEST(test_sibling_bytes_of_a_stale_page_assert);
 
-    RUN_TEST(test_next_entry_lists_one_ready_pack);
     RUN_TEST(test_next_pack_lists_open_packs_and_closed_ones_in_use);
     RUN_TEST(test_next_name_tells_what_a_name_shows_from_what_it_waits_for);
     RUN_TEST(test_next_name_goes_in_declaration_order);

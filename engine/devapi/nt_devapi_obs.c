@@ -327,13 +327,13 @@ static void j_end_group(nt_introspect_sink *s) {
 static void j_f32(nt_introspect_sink *s, const char *key, float v) { devapi_add_number(json_top((obs_json_sink *)s), key, (double)v); }
 static void j_i64(nt_introspect_sink *s, const char *key, int64_t v) { devapi_add_number(json_top((obs_json_sink *)s), key, (double)v); }
 static void j_u64(nt_introspect_sink *s, const char *key, uint64_t v) { devapi_add_number(json_top((obs_json_sink *)s), key, (double)v); }
-/* 64-bit opaque id as a 0x-hex string: a JSON number is a double, so an id above 2^53 loses its low
-   bits (mirrors j_ref/resource_id). */
-static void j_u64_hex(nt_introspect_sink *s, const char *key, uint64_t v) {
-    char hex[19];
+/* 64-bit opaque id as a 0x-hex string: a JSON number is a double, so an id above 2^53 loses its low bits. */
+static void add_hex(cJSON *o, const char *key, uint64_t v) {
+    char hex[19]; /* "0x" + 16 hex + NUL */
     (void)snprintf(hex, sizeof(hex), "0x%016" PRIx64, v);
-    devapi_add_string(json_top((obs_json_sink *)s), key, hex);
+    devapi_add_string(o, key, hex);
 }
+static void j_u64_hex(nt_introspect_sink *s, const char *key, uint64_t v) { add_hex(json_top((obs_json_sink *)s), key, v); }
 static void j_bool(nt_introspect_sink *s, const char *key, bool v) { devapi_add_bool(json_top((obs_json_sink *)s), key, v); }
 
 static void j_floats(nt_introspect_sink *s, const char *key, const float *v, int count) {
@@ -370,12 +370,9 @@ static void j_ref(nt_introspect_sink *s, const char *key, nt_ref_kind_t kind, ui
     }
 }
 
-/* The id as a 0x-hex string (a JSON number is a double and loses the low bits), and its text in "name" when
-   nt_hash keeps labels. */
+/* The id, and its text in "name" when nt_hash keeps labels. */
 static void add_hash(cJSON *o, const char *key, nt_hash64_t id) {
-    char hex[19]; /* "0x" + 16 hex + NUL */
-    (void)snprintf(hex, sizeof(hex), "0x%016" PRIx64, id.value);
-    devapi_add_string(o, key, hex);
+    add_hex(o, key, id.value);
     const char *label = nt_hash64_label(id);
     if (label != NULL) {
         devapi_add_string(o, "name", label);
@@ -595,7 +592,7 @@ static const char *const k_asset_states[] = {
     [NT_ASSET_STATE_READY] = "ready",
 };
 /* FONT and ATLAS_PAGE entries are never put under a name. */
-static const char *const k_asset_types[] = {
+static const char *const k_asset_types[NT_ASSET_LAST + 1] = {
     [NT_ASSET_MESH] = "mesh",   [NT_ASSET_TEXTURE] = "texture",   [NT_ASSET_SHADER_CODE] = "shader_code",   [NT_ASSET_BLOB] = "blob",
     [NT_ASSET_ATLAS] = "atlas", [NT_ASSET_SKELETON] = "skeleton", [NT_ASSET_SKIN_BINDING] = "skin_binding", [NT_ASSET_CLIP] = "clip",
 };
@@ -701,7 +698,7 @@ static const nt_devapi_command k_obs_cmds[] = {
     },
     {
         .method = "resource.list",
-        .summary = "open packs and closed ones still in use, and what each declared name shows: `current` and `pending` are the assets shown and assigned, null when there is none; "
+        .summary = "open packs and closed ones still in use, and what each declared name shows: `current` is the asset shown, `pending` the one assigned and not shown yet, null when there is none; "
                    "a handle without `current` is an object bound by the game; names paginated with total",
         .params_shape = "{offset?:number, limit?:number}",
         .result_shape = "{packs:[{id,path,state,closed,entry_count,resident_bytes}],total:number,names:[{resource:string,name?:string,type,state,handle,"
