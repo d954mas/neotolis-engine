@@ -26,6 +26,7 @@
 #include "test_helpers/atlas_dedup_fixture.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/nt_gfx_test_desc.h"
+#include "test_helpers/nt_test_pack_io.h"
 #include "resource/nt_resource.h"
 #include "unity.h"
 /* clang-format on */
@@ -84,7 +85,7 @@ static nt_atlas_t load_atlas(const char *path, const char *atlas_name) {
     TEST_ASSERT_NOT_NULL_MESSAGE(pack, "read produced pack");
     char pack_path[16];
     (void)snprintf(pack_path, sizeof pack_path, "e2e_%u", s_pack_count++);
-    const nt_pack_t opened = nt_resource_open_memory(pack_path, pack, (uint32_t)pack_len);
+    const nt_pack_t opened = nt_test_open_pack(pack_path, pack, (uint32_t)pack_len);
     s_atlas_res = nt_resource_declare(nt_hash64_str(atlas_name), NT_ASSET_ATLAS);
     const uint32_t previous = nt_resource_get(s_atlas_res);
     nt_resource_assign(s_atlas_res, opened, nt_hash64_str(atlas_name));

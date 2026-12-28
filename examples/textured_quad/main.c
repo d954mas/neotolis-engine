@@ -145,8 +145,6 @@ static const float s_cube_colors[NUM_CUBES][4] = {
 
 enum { STATE_EMPTY = 0, STATE_PIXEL = 1, STATE_BOTH = 2 };
 static int s_load_state = STATE_EMPTY;
-static bool s_pixel_dumped;
-static bool s_hires_dumped;
 
 /* ---- Texture choice ---- */
 
@@ -203,7 +201,6 @@ static void frame(void) {
 #else
             s_pixel_pack_id = nt_resource_open("assets/lenna_pixel.ntpack");
 #endif
-            s_pixel_dumped = false;
             s_load_state = STATE_PIXEL;
             print_status();
         } else if (s_load_state == STATE_PIXEL) {
@@ -213,7 +210,6 @@ static void frame(void) {
 #else
             s_hires_pack_id = nt_resource_open("assets/lenna_hires.ntpack");
 #endif
-            s_hires_dumped = false;
             s_load_state = STATE_BOTH;
             print_status();
         } else {
@@ -237,7 +233,6 @@ static void frame(void) {
     /* Runs once: close makes the pack state NONE. The two texture packs stay open to switch between them. */
     if (nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
         nt_log_info("======== BASE PACK READY ========");
-        nt_resource_dump_pack(s_base_pack_id);
         nt_resource_assign_all(s_base_pack_id);
         nt_resource_close(s_base_pack_id);
     }
@@ -250,20 +245,6 @@ static void frame(void) {
     /* Step resource system */
     nt_resource_step();
     link_programs();
-
-    /* Dump pack contents when they become READY */
-    if (!s_pixel_dumped && nt_resource_pack_state(s_pixel_pack_id) == NT_PACK_STATE_READY) {
-        nt_log_info("======== PIXEL PACK READY ========");
-        nt_resource_dump_pack(s_pixel_pack_id);
-        print_status();
-        s_pixel_dumped = true;
-    }
-    if (!s_hires_dumped && nt_resource_pack_state(s_hires_pack_id) == NT_PACK_STATE_READY) {
-        nt_log_info("======== HIRES PACK READY ========");
-        nt_resource_dump_pack(s_hires_pack_id);
-        print_status();
-        s_hires_dumped = true;
-    }
 
     /* ---- Update entity transforms ---- */
 

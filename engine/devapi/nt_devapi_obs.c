@@ -12,6 +12,7 @@
 #include "log/nt_log_ring.h"
 #include "material/nt_material.h" /* NT_REF_MATERIAL label resolution in j_ref */
 #include "metrics/nt_metrics.h"
+#include "nt_pack_format.h"
 #include "resource/nt_resource.h"
 
 /* Observability command group (log / perf / entity / resource): every command is an IMMEDIATE read,
@@ -369,20 +370,30 @@ static void j_ref(nt_introspect_sink *s, const char *key, nt_ref_kind_t kind, ui
     }
 }
 
-/* Resolving asset sink: a runtime handle -> its source resource_id (reverse scan) -> name (label),
-   written flat into the component's own group. The resource/hash deps live HERE (devapi already links
-   them), so resource-backed components stay decoupled. */
+/* The id as a 0x-hex string (a JSON number is a double and loses the low bits), and its text in "name" when
+   nt_hash keeps labels. */
+static void add_hash(cJSON *o, const char *key, nt_hash64_t id) {
+    char hex[19]; /* "0x" + 16 hex + NUL */
+    (void)snprintf(hex, sizeof(hex), "0x%016" PRIx64, id.value);
+    devapi_add_string(o, key, hex);
+    const char *label = nt_hash64_label(id);
+    if (label != NULL) {
+        devapi_add_string(o, "name", label);
+    }
+}
+
+/* Resolving asset sink: a runtime handle -> the first declared name that shows it, written flat into the
+   component's own group. The resource/hash deps live HERE (devapi already links them), so resource-backed
+   components stay decoupled. */
 static void j_asset(nt_introspect_sink *s, uint8_t asset_type, uint32_t handle) {
     cJSON *o = json_top((obs_json_sink *)s);
     devapi_add_number(o, "handle", (double)handle);
-    uint64_t src = nt_resource_source_of(asset_type, handle);
-    if (src != 0) {
-        char hex[19];
-        (void)snprintf(hex, sizeof(hex), "0x%" PRIx64, src);
-        devapi_add_string(o, "resource", hex);
-        const char *name = nt_hash64_label((nt_hash64_t){.value = src});
-        if (name != NULL) {
-            devapi_add_string(o, "name", name);
+    nt_resource_name_info_t info;
+    uint32_t cursor = 0;
+    while (handle != 0 && nt_resource_next_name(&cursor, &info)) {
+        if (info.type == asset_type && info.runtime_handle == handle) {
+            add_hash(o, "resource", info.name);
+            return;
         }
     }
 }
@@ -570,177 +581,82 @@ static bool cmd_entity_list(const cJSON *params, cJSON *result, nt_devapi_error 
 // #endregion
 
 // #region resource.*
-/* nt_pack_state_t token mapping (stable JSON). */
-static const char *pack_state_token(uint8_t state) {
-    switch (state) {
-    case NT_PACK_STATE_NONE:
-        return "none";
-    case NT_PACK_STATE_LOADING:
-        return "loading";
-    case NT_PACK_STATE_READY:
-        return "ready";
-    case NT_PACK_STATE_FAILED:
-        return "failed";
-    default:
-        return "unknown";
-    }
-}
+/* Stable JSON tokens. */
+static const char *const k_pack_states[] = {
+    [NT_PACK_STATE_NONE] = "none",
+    [NT_PACK_STATE_LOADING] = "loading",
+    [NT_PACK_STATE_READY] = "ready",
+    [NT_PACK_STATE_FAILED] = "failed",
+};
+static const char *const k_asset_states[] = {
+    [NT_ASSET_STATE_NONE] = "none",
+    [NT_ASSET_STATE_REGISTERED] = "registered",
+    [NT_ASSET_STATE_FAILED] = "failed",
+    [NT_ASSET_STATE_READY] = "ready",
+};
+/* FONT and ATLAS_PAGE entries are never put under a name. */
+static const char *const k_asset_types[] = {
+    [NT_ASSET_MESH] = "mesh",   [NT_ASSET_TEXTURE] = "texture",   [NT_ASSET_SHADER_CODE] = "shader_code",   [NT_ASSET_BLOB] = "blob",
+    [NT_ASSET_ATLAS] = "atlas", [NT_ASSET_SKELETON] = "skeleton", [NT_ASSET_SKIN_BINDING] = "skin_binding", [NT_ASSET_CLIP] = "clip",
+};
 
-/* nt_asset_state_t token mapping (stable JSON). */
-static const char *asset_state_token(uint8_t state) {
-    switch (state) {
-    case NT_ASSET_STATE_REGISTERED:
-        return "registered";
-    case NT_ASSET_STATE_FAILED:
-        return "failed";
-    case NT_ASSET_STATE_READY:
-        return "ready";
-    default:
-        return "unknown";
-    }
-}
-
-/* Parse the optional {pack_id} filter. Absent -> filter off. On a value, resolve it to the raw
-   packs[] slot index (nt_resource_asset_info_t.pack_index space) so the asset filter can match exactly; a
-   forgotten/unknown pack_id leaves filter on with no matching slot (empty result, not an error). */
-static bool resolve_pack_filter(const cJSON *params, bool *out_filter, uint16_t *out_slot, uint32_t *out_id, nt_devapi_error *err) {
-    *out_filter = false;
-    *out_slot = UINT16_MAX; /* sentinel: no pack matches (UINT16_MAX is never a real slot) */
-    *out_id = 0;
-    const cJSON *jpid = cJSON_GetObjectItemCaseSensitive(params, "pack_id");
-    if (jpid == NULL) {
-        return true;
-    }
-    uint32_t pack_id = 0;
-    if (!nt_devapi_parse_u32_param_exact(jpid, UINT32_MAX, err, "resource.list: pack_id must be a non-negative integer", &pack_id)) {
-        return false;
-    }
-    *out_filter = true;
-    *out_id = pack_id;
-    uint16_t pack_count = nt_resource_pack_count();
-    for (uint16_t i = 0; i < pack_count; i++) {
-        nt_resource_pack_info_t info;
-        if (nt_resource_pack_info(i, &info) && info.id == pack_id) {
-            *out_slot = info.pack_index; /* raw slot — matches the asset's pack_index */
-            break;
-        }
-    }
-    return true;
-}
-
-static void add_asset_entry(cJSON *assets, const nt_resource_asset_info_t *ai) {
+static cJSON *add_array_object(cJSON *array) {
     cJSON *o = cJSON_CreateObject();
     NT_ASSERT(o != NULL);
-    /* 64-bit hash as a 0x-hex string: a JSON double loses the low bits above 2^53, so the id
-       could not round-trip. entity/pack ids stay numbers (uint32, exact in a double). */
-    char rid_hex[19]; /* "0x" + 16 hex + NUL */
-    (void)snprintf(rid_hex, sizeof(rid_hex), "0x%016" PRIx64, ai->resource_id);
-    devapi_add_string(o, "resource_id", rid_hex);
-    devapi_add_number(o, "type", (double)ai->type);
-    devapi_add_string(o, "state", asset_state_token(ai->state));
-    /* pack_index = the raw packs[] slot (matches resource.list's pack_id filter resolution), not the
-       public pack_id; named explicitly so a bot does not mistake it for the pack's id. */
-    devapi_add_number(o, "pack_index", (double)ai->pack_index);
-    cJSON_bool added = cJSON_AddItemToArray(assets, o);
+    cJSON_bool added = cJSON_AddItemToArray(array, o);
     NT_ASSERT(added);
     (void)added;
+    return o;
 }
 
-/* Emit the flat assets[] for the (optionally pack-filtered) scope. asset_total is the HONEST count
-   for the filtered scope; the emitted prefix is bounded at NT_DEVAPI_OBS_LIMIT_MAX (DoS cap) and
-   assets_truncated flags when more match than were emitted. */
-static void add_assets_section(cJSON *result, bool filter_pack, uint16_t filter_slot) {
-    cJSON *assets = cJSON_AddArrayToObject(result, "assets");
-    NT_ASSERT(assets != NULL);
-    const uint32_t asset_count = nt_resource_asset_count();
-    uint32_t emitted = 0;
-    uint32_t scoped_total = 0;
-    for (uint32_t i = 0; i < asset_count; i++) {
-        nt_resource_asset_info_t ai;
-        if (!nt_resource_asset_info(i, &ai)) {
-            continue;
-        }
-        if (filter_pack && ai.pack_index != filter_slot) {
-            continue;
-        }
-        scoped_total++;
-        if (emitted < NT_DEVAPI_OBS_LIMIT_MAX) {
-            add_asset_entry(assets, &ai);
-            emitted++;
-        }
+static void add_source(cJSON *o, const char *key, nt_resource_source_t source) {
+    if (source.pack.id == 0) {
+        devapi_add_null(o, key);
+        return;
     }
-    devapi_add_number(result, "asset_total", (double)scoped_total);
-    devapi_add_bool(result, "assets_truncated", scoped_total > emitted);
+    cJSON *s = cJSON_AddObjectToObject(o, key);
+    NT_ASSERT(s != NULL);
+    devapi_add_number(s, "pack", (double)source.pack.id);
+    add_hash(s, "entry", source.entry);
 }
 
-/* resource.list{offset?, limit?, pack_id?, include_assets?}: always packs[]; flat assets[] only when
-   include_assets true. Pagination over packs with `total`; optional pack_id filter.
-   When pack_id filters, assets[] is restricted to that pack too. State values mapped to stable
-   tokens. Bad pack_id/offset/limit -> bad_params. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+/* resource.list{offset?, limit?}: every pack, and declared names paginated with `total`. */
 static bool cmd_resource_list(const cJSON *params, cJSON *result, nt_devapi_error *err, void *ud) {
-    bool include_assets = false;
-    const cJSON *jia = cJSON_GetObjectItemCaseSensitive(params, "include_assets");
-    if (jia != NULL) {
-        if (!cJSON_IsBool(jia)) {
-            return nt_devapi_fail(err, "resource.list: include_assets must be a bool");
-        }
-        include_assets = cJSON_IsTrue(jia);
+    (void)ud;
+    nt_resource_name_info_t info;
+    uint32_t total = 0;
+    while (nt_resource_next_name(&total, &info)) {
     }
-    bool filter_pack = false;
-    uint16_t filter_slot = UINT16_MAX;
-    uint32_t pack_id = 0;
-    if (!resolve_pack_filter(params, &filter_pack, &filter_slot, &pack_id, err)) {
-        return false;
-    }
-
-    uint16_t pack_count = nt_resource_pack_count();
-    uint32_t total = filter_pack ? 0 : (uint32_t)pack_count;
-    if (filter_pack) {
-        for (uint16_t i = 0; i < pack_count; i++) {
-            nt_resource_pack_info_t info;
-            if (nt_resource_pack_info(i, &info) && info.id == pack_id) {
-                total++;
-            }
-        }
-    }
-
     uint32_t begin = 0;
     uint32_t end = 0;
     if (!resolve_page(params, total, "resource.list: offset/limit must be integers in [0, UINT32_MAX]", &begin, &end, err)) {
         return false;
     }
 
-    devapi_add_number(result, "total", (double)total);
     cJSON *packs = cJSON_AddArrayToObject(result, "packs");
     NT_ASSERT(packs != NULL);
-    uint32_t matched = 0; /* running index over the filtered pack set, for pagination */
-    for (uint16_t i = 0; i < pack_count; i++) {
-        nt_resource_pack_info_t info;
-        if (!nt_resource_pack_info(i, &info)) {
-            continue;
-        }
-        if (filter_pack && info.id != pack_id) {
-            continue;
-        }
-        if (matched < begin || matched >= end) {
-            matched++;
-            continue;
-        }
-        matched++;
-        cJSON *o = cJSON_CreateObject();
-        NT_ASSERT(o != NULL);
-        devapi_add_number(o, "id", (double)info.id);
-        devapi_add_string(o, "state", pack_state_token(info.state));
-        devapi_add_bool(o, "closed", info.closed);
-        devapi_add_number(o, "asset_count", (double)info.asset_count);
-        cJSON_bool added = cJSON_AddItemToArray(packs, o);
-        NT_ASSERT(added);
-        (void)added;
+    nt_resource_pack_info_t pack;
+    for (uint32_t cursor = 0; nt_resource_next_pack(&cursor, &pack);) {
+        cJSON *o = add_array_object(packs);
+        devapi_add_number(o, "id", (double)pack.pack.id);
+        devapi_add_string(o, "path", pack.path);
+        devapi_add_string(o, "state", k_pack_states[pack.state]);
+        devapi_add_bool(o, "closed", pack.closed);
+        devapi_add_number(o, "entry_count", (double)pack.entry_count);
+        devapi_add_number(o, "resident_bytes", (double)pack.resident_bytes);
     }
 
-    if (include_assets) {
-        add_assets_section(result, filter_pack, filter_slot);
+    devapi_add_number(result, "total", (double)total);
+    cJSON *names = cJSON_AddArrayToObject(result, "names");
+    NT_ASSERT(names != NULL);
+    for (uint32_t cursor = begin; cursor < end && nt_resource_next_name(&cursor, &info);) {
+        cJSON *o = add_array_object(names);
+        add_hash(o, "resource", info.name);
+        devapi_add_string(o, "type", k_asset_types[info.type]);
+        devapi_add_string(o, "state", k_asset_states[info.state]);
+        devapi_add_number(o, "handle", (double)info.runtime_handle);
+        add_source(o, "current", info.current);
+        add_source(o, "pending", info.pending);
     }
     return true;
 }
@@ -785,9 +701,11 @@ static const nt_devapi_command k_obs_cmds[] = {
     },
     {
         .method = "resource.list",
-        .summary = "open packs and closed ones still in use (id/state/closed/asset_count); flat assets[] (capped, pack_id-filtered) when include_assets; paginated with total",
-        .params_shape = "{offset?:number, limit?:number, pack_id?:number, include_assets?:bool}",
-        .result_shape = "{total:number,packs:[{id,state,closed,asset_count}],assets?:[{resource_id:string,type,state,pack_index}],asset_total?:number,assets_truncated?:bool}",
+        .summary = "open packs and closed ones still in use, and what each declared name shows: `current` and `pending` are the assets shown and assigned, null when there is none; "
+                   "a handle without `current` is an object bound by the game; names paginated with total",
+        .params_shape = "{offset?:number, limit?:number}",
+        .result_shape = "{packs:[{id,path,state,closed,entry_count,resident_bytes}],total:number,names:[{resource:string,name?:string,type,state,handle,"
+                        "current:{pack,entry:string,name?:string}|null,pending:{pack,entry:string,name?:string}|null}]}",
         .fn = cmd_resource_list,
     },
 };

@@ -255,7 +255,6 @@ static void frame(void) {
             const uint8_t *bytes = nt_resource_entry_bytes(s_pack_id, ASSET_FONT_BUNNYMARK_FONT_OVERLAY, &size);
             nt_font_fill(s_overlay_font, bytes, size);
             nt_log_info("======== BUNNYMARK PACK READY ========");
-            nt_resource_dump_pack(s_pack_id);
         }
         nt_resource_assign_all(wanted_pack);
         s_shown_pack = wanted_pack;

@@ -23,6 +23,7 @@
 #include "test_helpers/nt_test_pack.h"
 #include "renderers/nt_sprite_renderer.h"
 #include "test_helpers/nt_sprite_test_emit.h"
+#include "test_helpers/nt_test_pack_io.h"
 #include "resource/nt_resource.h"
 #include "sprite_comp/nt_sprite_comp.h"
 
@@ -126,7 +127,7 @@ static nt_atlas_t register_test_atlas(uint64_t atlas_rid) {
 
     char pack_name[32];
     (void)snprintf(pack_name, sizeof(pack_name), "atlas_pack_%u", s_vpack_counter++);
-    const nt_pack_t pack = nt_resource_open_memory(pack_name, pack_blob, pack_total);
+    const nt_pack_t pack = nt_test_open_pack(pack_name, pack_blob, pack_total);
 
     nt_resource_t atlas = nt_resource_declare((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
     nt_resource_assign(atlas, pack, (nt_hash64_t){.value = atlas_rid});
@@ -307,7 +308,7 @@ static nt_atlas_t register_slice9_atlas(uint64_t rid) {
 
     char pack_name[32];
     (void)snprintf(pack_name, sizeof(pack_name), "s9_pack_%u", s_vpack_counter++);
-    const nt_pack_t pack = nt_resource_open_memory(pack_name, pack_blob, pack_total);
+    const nt_pack_t pack = nt_test_open_pack(pack_name, pack_blob, pack_total);
 
     nt_resource_t atlas = nt_resource_declare((nt_hash64_t){.value = rid}, NT_ASSET_ATLAS);
     nt_resource_assign(atlas, pack, (nt_hash64_t){.value = rid});

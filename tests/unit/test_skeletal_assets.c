@@ -31,6 +31,7 @@
 #include "nt_skeletal_format.h"
 #include "unity.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/nt_test_pack_io.h"
 /* clang-format on */
 
 #define TMP_DIR "build/tests/tmp"
@@ -848,8 +849,8 @@ void test_two_packs_share_one_skeleton(void) {
     uint8_t *pack_b = read_file_bytes(path_b, &size_b);
 
     /* setUp called nt_skeletal_assets_init, which auto-registered all three skeletal types. */
-    const nt_pack_t opened_a = nt_resource_open_memory(path_a, pack_a, size_a);
-    const nt_pack_t opened_b = nt_resource_open_memory(path_b, pack_b, size_b);
+    const nt_pack_t opened_a = nt_test_open_pack(path_a, pack_a, size_a);
+    const nt_pack_t opened_b = nt_test_open_pack(path_b, pack_b, size_b);
 
     const nt_resource_t rig = nt_resource_declare(nt_builder_normalize_and_hash("rigs/hero.nskl"), NT_ASSET_SKELETON);
     const nt_resource_t run = nt_resource_declare(nt_builder_normalize_and_hash("clips/run.nanm"), NT_ASSET_CLIP);

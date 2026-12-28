@@ -103,7 +103,6 @@ foreach(_name ETC1S UASTC ETC2 BC7 ASTC)
 endforeach()
 
 option(NT_UI_TIMING_ENABLED "Measure UI layout, tree building and walking." OFF)
-option(NT_RESOURCE_TIMING_ENABLED "Measure pack parsing and resource steps." OFF)
 option(NT_GFX_GPU_TIMING_ENABLED "Build optional GPU timer queries and segment labels." OFF)
 option(NT_GFX_CAPTURE_ENABLED "Record bounded graphics command traces." OFF)
 # Every nt_hash*_str call then records its string under a spinlock, so nt_hash*_label can name the hash.

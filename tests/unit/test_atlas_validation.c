@@ -11,6 +11,7 @@
 #include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/nt_gfx_test_desc.h"
 #include "test_helpers/nt_test_pack.h"
+#include "test_helpers/nt_test_pack_io.h"
 #include "unity.h"
 
 /* The activator asserts malformed structure: each blob goes through a real pack and resource step. */
@@ -88,7 +89,7 @@ static nt_pack_t open_blob(const uint8_t *buf, uint32_t size, uint16_t page_coun
     TEST_ASSERT_NOT_NULL(pack);
     char path[16];
     (void)snprintf(path, sizeof path, "atlas_%u", s_pack_count++);
-    const nt_pack_t opened = nt_resource_open_memory(path, pack, pack_size);
+    const nt_pack_t opened = nt_test_open_pack(path, pack, pack_size);
     nt_resource_assign(nt_resource_declare((nt_hash64_t){BLOB_ATLAS_ID}, NT_ASSET_ATLAS), opened, (nt_hash64_t){BLOB_ATLAS_ID});
     return opened;
 }

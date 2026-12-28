@@ -19,8 +19,8 @@ when its activator refused it, or while it waits for the bytes of a FAILED pack.
 
 The calls of a load are in [Resource System, Model](resource.md#model). The path is a URL for `nt_http` on
 web, where relative paths resolve against the page, and a file for `nt_fs` on native; the game initializes
-`nt_http` and, on native, `nt_fs`: a request without it asserts. To load a pack over the network on native,
-download it with `nt_http` and hand the bytes over with `nt_resource_open_memory`.
+`nt_http` and, on native, `nt_fs`: a request without it asserts. A native game that takes a pack
+from the network downloads it with `nt_http` and saves it as a file first.
 
 `nt_resource_pack_progress` reports the transport progress of a request on web and nothing on native; once the
 pack is READY both numbers are the file size. In flight, `total` is 0 when the server sends no length, and it may
@@ -43,8 +43,6 @@ report `NT_ASSET_STATE_FAILED`, which a game watches after a loss. The next `nt_
 the pack; how the game retries by itself is in [Resource System, Model](resource.md#model).
 
 A changed file is accepted once no name uses the pack: `nt_resource_unload`, then `nt_resource_open`.
-`nt_resource_open_memory` checks its bytes inside the call, so other bytes under the same path need a step
-before it.
 
 ## HTTP requests — nt_http contract
 
@@ -183,4 +181,4 @@ bytes in transport buffers: JS response chunks plus their WASM copy. The bridge
 drops its JS record after copying; garbage collection timing is browser-owned.
 This is transport accounting, not a bound on the complete loading peak.
 
-See [resource memory accounting](resource.md#optional-measurements-and-resident-bytes).
+See [Resource System, Memory](resource.md#memory).
