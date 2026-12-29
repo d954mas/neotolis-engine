@@ -672,20 +672,29 @@ upload VAO with a live context asserts.
 
 `nt_gfx_begin_pass` asserts on invalid sequencing (a nested pass or a pass
 outside `nt_gfx_begin_frame`..`nt_gfx_end_frame`, also on a lost context), on discarding
-the default framebuffer color or resolving it, and, on a live context, on an invalid or stale
+the default framebuffer color, and, on a live context, on an invalid or stale
 target (a loss frees every target). Callers check `nt_gfx_render_target_valid` before a pass on a target
 that a loss or a cascade may have freed; there is no non-asserting pass-begin
 variant.
 
-`nt_pass_desc_t.resolve_target` names a render target whose color the pass's
-multisampled color resolves into at `nt_gfx_end_pass`, before the pass's discards
-apply, as WebGPU's `resolveTarget` does. On a live context it asserts unless the pass's
-target has a multisampled color attachment and the resolve target is live, has no
-depth, and has a single-sampled color of that color's size and format. Depth never
-resolves, and there is no resolve into the default framebuffer: the game draws the
-resolve target's color texture. Sampling that texture inside its pass asserts; from
-the next pass on it is an ordinary texture. A multisampled target may also end a pass
-without a resolve and keep its contents for a later `load_color` pass that resolves.
+`nt_pass_desc_t.resolve_target` names a render target. At `nt_gfx_end_pass`, before the
+pass's discards apply, every attachment it has receives the pass's attachment
+of the same kind: a multisampled pass resolves its samples, a single-sampled one copies, so a
+game that switches multisampling keeps its passes. The pass's target may have more
+attachments, so a resolve of the color alone names a target that borrows only the color. On a live context it asserts unless the pass's
+target has each of those attachments, and the resolve target is live,
+single-sampled, of the same size and formats and shares no texture with the pass's target. A depth resolves as `DEPTH24` or
+`DEPTH32F`; `DEPTH16` asserts, because Firefox stores a `DEPTH16` renderbuffer as 24 bits and
+the blit, the color included, fails there. It asserts without multisampling too, so that switching the count never does.
+
+A resolved color is usually the average of its samples. A resolved depth is one value per
+pixel, between the nearest and the farthest of its samples; the device picks how.
+
+There is no resolve into the default framebuffer: the game draws the resolve target's color
+texture. Sampling a texture of the resolve target inside its pass asserts; from the next pass
+on it is an ordinary texture. A pass that does not discard its contents keeps them, resolved or
+not, for a later `load_color` or `load_depth` pass, also on another target that borrows the
+same texture.
 
 Draw-state calls require an open pass. `nt_gfx_set_scissor`,
 `nt_gfx_set_viewport`, `nt_gfx_bind_uniform_block` and

@@ -1064,7 +1064,8 @@ void nt_gfx_backend_end_pass(const nt_pass_desc_t *desc, uint32_t resolve_backen
     if (resolve_backend != 0) {
         NT_GL(glScissor, 0, 0, (GLsizei)width, (GLsizei)height); /* the blit honors the scissor test */
         NT_GL(glBindFramebuffer, GL_DRAW_FRAMEBUFFER, s_render_target_gl[resolve_backend]);
-        NT_GL(glBlitFramebuffer, 0, 0, (GLint)width, (GLint)height, 0, 0, (GLint)width, (GLint)height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        /* GL ignores the bit of an attachment the resolve target lacks. */
+        NT_GL(glBlitFramebuffer, 0, 0, (GLint)width, (GLint)height, 0, 0, (GLint)width, (GLint)height, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
         target = GL_READ_FRAMEBUFFER;
     }
     /* Stencil has no pass API; it shares the depth lifetime so a packed depth-stencil buffer is dropped whole. */

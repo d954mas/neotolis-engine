@@ -92,8 +92,9 @@ FXAA, the resolve under MSAA.
 - MSAA resolves `RGBA8` or `RGBA16F` color; an HDR scene resolves before its tonemap, so bright edges
   against dark ones lose their gradient. A tonemap per sample needs a custom resolve, which the
   engine does not have.
-- Depth never resolves: an effect that needs scene depth under MSAA renders a single-sampled depth
-  pass of its own.
+- An effect that needs scene depth names a depth texture to receive it, with MSAA or without (see [Multisampled targets](architecture.md#multisampled-targets)).
+  Under MSAA an edge pixel then has one depth but several surfaces, so a per-pixel effect can halo there; compare the
+  fragment's own depth with the resolved one.
 - Render scale below 100 % blurs the whole scene; the recipe keeps the UI at window resolution.
 
 ## Later

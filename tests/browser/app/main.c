@@ -168,7 +168,7 @@ static const char *s_mesh_fs_src = "precision mediump float;\n"
 
 /* The GL probes draw with programs linked at startup and after a restore: a link finishes
  * in a later frame, so a probe cannot link and draw inside one call. */
-enum { PROBE_FLOAT, PROBE_BASIS, PROBE_DEPTH, PROBE_OBSERVE, PROBE_EDGE, PROBE_COUNT };
+enum { PROBE_FLOAT, PROBE_BASIS, PROBE_DEPTH, PROBE_OBSERVE, PROBE_EDGE, PROBE_DEPTH_VIEW, PROBE_COUNT };
 typedef struct {
     const char *vs_source;
     const char *fs_source;
@@ -193,11 +193,14 @@ static probe_program_t s_probe_programs[PROBE_COUNT] = {
     /* A lower-left triangle with a slanted edge across the target. */
     [PROBE_EDGE] = {.vs_source = "void main(){vec2 p[3]=vec2[3](vec2(-1.0,-1.0),vec2(1.0,-1.0),vec2(-1.0,0.7));gl_Position=vec4(p[gl_VertexID],0.0,1.0);}",
                     .fs_source = "precision mediump float;out vec4 color;void main(){color=vec4(0.0,1.0,0.0,1.0);}"},
+    /* readPixels reads no depth in WebGL 2, so a draw copies it into a color. */
+    [PROBE_DEPTH_VIEW] = {.vs_source = "void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}",
+                          .fs_source = "precision highp float;uniform highp sampler2D u_depth;out vec4 color;void main(){color=vec4(texelFetch(u_depth,ivec2(gl_FragCoord.xy),0).r);}"},
 };
 
 /* False when a loss interrupted creation: the restore step runs again. */
 static bool probe_programs_create(void) {
-    static const char *const program_labels[] = {"browser/float", "browser/basis", "browser/depth", "browser/observe", "browser/edge"};
+    static const char *const program_labels[] = {"browser/float", "browser/basis", "browser/depth", "browser/observe", "browser/edge", "browser/depth_view"};
     bool ok = true;
     for (int i = 0; i < PROBE_COUNT; i++) {
         probe_program_t *p = &s_probe_programs[i];
@@ -690,12 +693,14 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
     return result;
 }
 
-/* Bits: 1 the device reports 4x for RGBA8 and depth, 2 a 4x RGBA8 + DEPTH24 target resolves its clear color whole,
- * 4 a second resolve into another target keeps a slanted edge's partial coverage: blue behind, green inside, and edge
- * pixels in between. */
-EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
+/* The same passes with samples 4 (resolve) and 1 (copy).
+ * Bits: 1 the device reports the count for RGBA8 and depth, 2 an RGBA8 + DEPTH24 target resolves its clear color whole,
+ * 4 a depth-only pass resolves its depth into a texture the next pass samples: the triangle's 0.5 inside, the cleared
+ * 1.0 outside, 8 a color pass on another target then loads the same depth: green inside, blue behind, and partial
+ * coverage on the slanted edge only with 4 samples. */
+EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(uint32_t samples) {
     const nt_gfx_gpu_caps_t *caps = nt_gfx_gpu_caps();
-    if ((caps->sample_counts & 4U) == 0) {
+    if ((caps->sample_counts & samples) == 0) {
         return 0;
     }
     uint32_t result = 1U;
@@ -703,22 +708,46 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     const nt_texture_t first = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_first"});
     const nt_texture_t second = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_second"});
-    const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4, .label = "msaa_probe_color"});
-    const nt_texture_t depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_DEPTH24, .samples = 4, .label = "msaa_probe_depth"});
-    const nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = msaa, .depth = depth, .label = "msaa_probe_rt"});
-    const nt_render_target_t resolve_first = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = first});
+    const nt_texture_t view = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_view"});
+    const nt_texture_t depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_DEPTH24, .label = "msaa_probe_depth"});
+    const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = (uint8_t)samples, .label = "msaa_probe_color_nx"});
+    const nt_texture_t msaa_depth =
+        nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_DEPTH24, .samples = (uint8_t)samples, .label = "msaa_probe_depth_nx"});
+    const nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = msaa, .depth = msaa_depth, .label = "msaa_probe_rt"});
+    const nt_render_target_t prepass = nt_gfx_make_render_target(&(nt_render_target_desc_t){.depth = msaa_depth});
+    const nt_render_target_t resolve_first = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = first, .depth = depth});
+    const nt_render_target_t resolve_depth = nt_gfx_make_render_target(&(nt_render_target_desc_t){.depth = depth});
     const nt_render_target_t resolve_second = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = second});
-    const nt_pipeline_t edge = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_probe_programs[PROBE_EDGE].program});
+    const nt_render_target_t view_rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = view});
+    const nt_program_t edge = s_probe_programs[PROBE_EDGE].program;
+    const nt_pipeline_t write = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = edge, .depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_LESS});
+    const nt_pipeline_t equal = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = edge, .depth_test = true, .depth_func = NT_DEPTH_EQUAL});
+    const nt_pipeline_t copy = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_probe_programs[PROBE_DEPTH_VIEW].program});
     const nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {1, 0, 0, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_target = resolve_first});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {1, 0, 0, 1}, .discard_color = true, .discard_depth = true, .resolve_target = resolve_first});
     nt_gfx_end_pass();
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {0, 0, 1, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_target = resolve_second});
-    nt_gfx_bind_pipeline(edge);
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = prepass, .clear_depth = 1.0F, .resolve_target = resolve_depth});
+    nt_gfx_bind_pipeline(write);
+    nt_gfx_bind_vertex_input(input);
+    nt_gfx_apply_texture_bindings(NULL, 0);
+    nt_gfx_draw(0, 3);
+    nt_gfx_end_pass();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = view_rt});
+    nt_gfx_bind_pipeline(copy);
+    nt_gfx_bind_vertex_input(input);
+    nt_gfx_apply_texture_bindings(&(nt_gfx_texture_binding_t){.name = nt_hash32_str("u_depth"), .texture = depth}, 1);
+    nt_gfx_draw(0, 3);
+    nt_gfx_end_pass();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {0, 0, 1, 1}, .load_depth = true, .discard_color = true, .discard_depth = true, .resolve_target = resolve_second});
+    nt_gfx_bind_pipeline(equal);
     nt_gfx_bind_vertex_input(input);
     nt_gfx_apply_texture_bindings(NULL, 0);
     nt_gfx_draw(0, 3);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
+    /* read_pixels rows run top-down: the bottom-left corner is inside, the top-right outside. */
+    const uint32_t inside = (SIZE - 1) * SIZE * 4;
+    const uint32_t outside = (SIZE - 1) * 4;
     uint8_t pixels[SIZE * SIZE * 4] = {0};
     if (nt_gfx_read_pixels(resolve_first, 0, 0, SIZE, SIZE, pixels, sizeof(pixels))) {
         bool red = true;
@@ -727,20 +756,23 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
         }
         result |= red ? 2U : 0U;
     }
+    if (nt_gfx_read_pixels(view_rt, 0, 0, SIZE, SIZE, pixels, sizeof(pixels))) {
+        result |= pixels[inside] >= 127U && pixels[inside] <= 128U && pixels[outside] == 255U ? 4U : 0U;
+    }
     if (nt_gfx_read_pixels(resolve_second, 0, 0, SIZE, SIZE, pixels, sizeof(pixels))) {
         uint32_t partial = 0;
         for (uint32_t i = 0; i < SIZE * SIZE; i++) {
             partial += pixels[(i * 4U) + 1U] > 8U && pixels[(i * 4U) + 1U] < 247U;
         }
-        /* read_pixels rows run top-down: the bottom-left corner is inside, the top-right outside. */
-        const bool corners = pixels[(SIZE - 1) * SIZE * 4 + 1] == 255 && pixels[((SIZE - 1) * 4) + 2] == 255;
-        result |= partial > 0 && corners ? 4U : 0U;
+        result |= (partial > 0) == (samples > 1) && pixels[inside + 1U] == 255U && pixels[outside + 2U] == 255U ? 8U : 0U;
     }
     nt_gfx_destroy_vertex_input(input);
     nt_gfx_destroy_texture(msaa);
-    nt_gfx_destroy_texture(depth);
+    nt_gfx_destroy_texture(msaa_depth);
     nt_gfx_destroy_texture(first);
     nt_gfx_destroy_texture(second);
+    nt_gfx_destroy_texture(view);
+    nt_gfx_destroy_texture(depth);
     return result;
 }
 
@@ -1146,7 +1178,6 @@ EM_JS(void, nt_test_install_hooks, (void), {
                 'ui': _nt_test_diagnostics_config(1), 'gpu': _nt_test_diagnostics_config(2), 'metrics': _nt_test_diagnostics_config(3) };
         },
         'pass_actions_probe': function(mode) { return _nt_test_pass_actions_probe(mode); },
-        'msaa_probe': function() { return _nt_test_msaa_probe(); },
         'present_probe': function() { return _nt_test_present_probe(); },
         'observe_probe': function(mode) { return _nt_test_observe_probe(mode); },
         'observe_value': function(index) { return _nt_test_observe_value(index); },
@@ -1187,6 +1218,7 @@ EM_JS(void, nt_test_install_hooks, (void), {
 /* A second block because one EM_JS body must stay under the 4095-character C string limit. */
 EM_JS(void, nt_test_install_io_hooks, (void), {
     Object.assign(window['__nt'], {
+        'msaa_probe': function(samples) { return _nt_test_msaa_probe(samples); },
         'http_post_echo': function() { _nt_test_http_post_echo(); },
         'http_get_404': function() { _nt_test_http_get_404(); },
         'http_get_slow_timeout': function(idle) { _nt_test_http_get_slow_timeout(idle ? 1 : 0); },

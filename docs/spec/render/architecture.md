@@ -994,19 +994,27 @@ Multisampling follows WebGPU: the sample count belongs to the texture
 (`nt_texture_desc_t.samples`, WebGPU `sampleCount`), and the resolve is an action
 of the pass (`nt_pass_desc_t.resolve_target`, WebGPU `resolveTarget`). A target whose
 attachments are multisampled storage is multisampled; all its attachments share one
-count. The game draws into it, and the pass that drew last names as its `resolve_target`
-an ordinary render target with a single-sampled color of the same size and format and
-no depth. At `end_pass` the backend resolves the color into it, then applies the pass's
-discards. Later passes sample that target's color texture, and `nt_gfx_read_pixels`
-reads the target; the multisampled storage itself is never sampled, read back or
+count. The game draws into it, and a pass names as its `resolve_target`
+an ordinary single-sampled render target of the same size and formats. At `end_pass` the
+backend resolves into every attachment that target has, color, depth or both, then applies the
+pass's discards. Later passes sample that target's textures, and `nt_gfx_read_pixels`
+reads its color; the multisampled storage itself is never sampled, read back or
 uploaded to. The resolve target is a render target rather than a texture because GL
 blits between framebuffers: the destination needs one, and the render target already
-owns it, checks its completeness and dies with its texture. Depth never resolves, and nothing resolves into the default
+owns it, checks its completeness and dies with its texture. Nothing resolves into the default
 framebuffer, whose size and format the game does not control (a render-scale target
 could not resolve into it anyway). So the usual frame is: draw the scene into the
 multisampled target with `discard_color` and `discard_depth` and a `resolve_target`, then
 draw its color texture into the window (an upscale or a post effect), then the
 UI.
+
+A game that samples scene depth while it shades (ambient occlusion, soft particles) needs the
+depth before the color. A depth-only target and the scene target borrow one depth
+texture: the first pass draws depth and resolves it into a depth-only target, the effect samples
+that texture, and the color pass sets `load_depth` to test against the kept depth. These passes
+are the same at every sample count: with one sample the resolve is a copy, which the color pass
+needs because no pass samples the depth it is attached to. A game that samples depth only between the two passes
+can skip the copy without multisampling and sample the attached texture itself.
 
 Counts come from `gpu_caps.sample_counts` (`RGBA8`, `DEPTH*`) and
 `sample_counts_rgba16f`: masks whose bits are the counts the device allocates
@@ -1016,18 +1024,20 @@ stays a separate, fixed choice.
 
 On GL the storage is a renderbuffer (`glRenderbufferStorageMultisample`); WebGL 2
 has no multisampled textures. The resolve is `glBlitFramebuffer` of the whole image
-into the resolve target's framebuffer. The blit obeys the scissor test, so the backend sets the
+into the resolve target's framebuffer, one call for color and depth. The blit obeys the scissor test, so the backend sets the
 whole-target box before it. The pass's discards invalidate the source directly after the blit: ANGLE's
 Vulkan backend (Chrome on Android) can turn a whole-image blit followed by an invalidate
 of the read framebuffer into a resolve inside the render pass, so a pass with
 `discard_color` may never store the multisampled image; the backend only keeps that
-pattern, ANGLE decides. A pass that keeps its color for a later `load_color` pass
-stores it. Elsewhere in WebGL the multisampled image is
+pattern, ANGLE decides. A pass that keeps its samples for a later `load_color` or
+`load_depth` pass stores them. ANGLE turns the in-pass resolve of depth off on NVIDIA and the proprietary
+Qualcomm driver, so the depth samples are stored there (read from its source, not measured on a phone). Elsewhere in WebGL the multisampled image is
 stored and read back by the blit, which costs memory bandwidth on tiled mobile GPUs;
 measure on the device before enabling it there.
 
-The rule that a pass's resolve target's color is not sampled inside it is WebGPU's
-usage-scope rule; on GL the read is defined.
+The rule that a pass's resolve target is not sampled inside it is WebGPU's usage-scope rule for
+the color, and the depth follows it; on GL the read is defined. WebGPU has no `resolveTarget` for
+depth; a backend there needs a shader pass, and a texture copy for a single-sampled source.
 
 ## Frame observation
 
@@ -1486,10 +1496,10 @@ record at stream start, so a document says what it holds and what it lacks.
 
 - **Stream start** opens the execution range, before `end_frame` uploads frame storage: every
   other immediate write issued before `end_frame` (creates, `update_buffer`, `update_texture`) precedes it, and after it only
-  the frame storage buffers (recorded from staging, below), pass attachments and the colors of pass resolve targets change. The window
+  the frame storage buffers (recorded from staging, below), pass attachments and the attachments of pass resolve targets change. The window
   color it reads is what a loading window pass finds, which presentation does not preserve. The set is marked while the frame records: the active
   entries of every texture set, the vertex and index buffers of every bound vertex input, instance
-  buffers, the attachments of every pass target, the color of every pass resolve target and the window color of every window pass. The
+  buffers, the attachments of every pass target and of every pass resolve target and the window color of every window pass. The
   frame's first access decides: a pass clears whole each attachment it does not load
   (`load_color` or `load_depth` false), so an attachment the frame first accesses that way is
   `SKIPPED_CLEARED`; anything else is read.
@@ -1499,9 +1509,9 @@ record at stream start, so a document says what it holds and what it lacks.
   met a lost context) has no record. Records come in this order: frame storage, buffers, the window
   color, textures.
 - **A pass end** records the target's color and depth textures, or the window color and then the window depth, before
-  `nt_gfx_backend_end_pass` resolves and applies the pass's discard, and the resolve target's color
+  `nt_gfx_backend_end_pass` resolves and applies the pass's discard, and the resolve target's color and depth
   after it. Whether the pass discards them is in the PASS record the `END_PASS` closes. A resolve
-  writes its whole texture, so a frame whose first access to a texture is a resolve marks it like a
+  writes each texture whole, so a frame whose first access to a texture is a resolve marks it like a
   cleared attachment. Multisampled storage is `UNSUPPORTED`, so a frame that loads multisampled
   contents from an earlier frame cannot be reproduced from its contents.
 - **Layout.** A texture's payload holds every level it has back to back (generated mips
@@ -1541,8 +1551,8 @@ record at stream start, so a document says what it holds and what it lacks.
 
 - **Run cache.** Within a run a texture or buffer unchanged since its last read is referenced,
   not read again; each run starts empty. `update_texture` and `update_buffer` invalidate it; so
-  does every executed pass for its attachments and its resolve target's color, until a later successful read renews
-  them: that pass's own end read (of an attachment it does not discard, and always of the resolved color), or a later frame's
+  does every executed pass for its attachments and those of its resolve target, until a later successful read renews
+  them: that pass's own end read (of an attachment it does not discard, and always of a resolved one), or a later frame's
   stream-start read. A context loss needs no reset: its objects are husks, which no stream reads; a texture
   made in a freed slot is another handle. Pass ends
   always read the device. The payload stores equal bytes once, so a static scene stores each pass

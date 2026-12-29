@@ -762,20 +762,22 @@ static void test_an_array_texture_reads_as_unsupported(void) {
     assert_text_round_trip(&view);
 }
 
-/* Multisampled storage is never read; the resolve target's color is recorded after the blit, read again after each
+/* Multisampled storage is never read; the resolve target's textures are recorded after the blit, read again after each
  * resolve. */
 static void test_a_resolve_records_its_texture_after_the_blit(void) {
     if ((g_nt_gfx.gpu_caps.sample_counts & 4U) == 0) {
         TEST_IGNORE_MESSAGE("the driver reports no exact 4x");
     }
     const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4});
+    const nt_texture_t msaa_depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_DEPTH24, .samples = 4});
     const nt_texture_t resolved = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8});
-    const nt_render_target_t resolve_rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = resolved});
-    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = msaa});
+    const nt_texture_t resolved_depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_DEPTH24});
+    const nt_render_target_t resolve_rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = resolved, .depth = resolved_depth});
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = msaa, .depth = msaa_depth});
     run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_EVERY_PASS);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {1.0F, 0.0F, 0.0F, 1.0F}, .discard_color = true, .resolve_target = resolve_rt});
     nt_gfx_end_pass();
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0.0F, 1.0F, 0.0F, 1.0F}, .resolve_target = resolve_rt});
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_color = {0.0F, 1.0F, 0.0F, 1.0F}, .clear_depth = 1.0F, .resolve_target = resolve_rt});
     nt_gfx_end_pass();
     const nt_gfx_capture_view_t view = run_close();
 
@@ -789,8 +791,12 @@ static void test_a_resolve_records_its_texture_after_the_blit(void) {
 
     /* The first access is the resolve, which writes the whole texture. */
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_SKIPPED_CLEARED, content(&view, NT_GFX_OBJECT_TEXTURE, resolved.id, 0)->data.content.status);
+    TEST_ASSERT_EQUAL_UINT32(NT_GFX_CONTENT_SKIPPED_CLEARED, content(&view, NT_GFX_OBJECT_TEXTURE, resolved_depth.id, 0)->data.content.status);
     uint8_t red[64];
     uint8_t green[64];
+    const uint8_t near_depth[64] = {0};
+    uint8_t far_depth[64];
+    memset(far_depth, 0xFF, sizeof(far_depth));
     for (uint32_t i = 0; i < 16; i++) {
         memcpy(red + ((size_t)i * 4U), (const uint8_t[4]){255, 0, 0, 255}, 4);
         memcpy(green + ((size_t)i * 4U), (const uint8_t[4]){0, 255, 0, 255}, 4);
@@ -799,6 +805,8 @@ static void test_a_resolve_records_its_texture_after_the_blit(void) {
     const nt_gfx_event_t *first = content(&view, NT_GFX_OBJECT_TEXTURE, resolved.id, 1);
     assert_captured(first, s_storage, red, sizeof(red));
     assert_captured(content(&view, NT_GFX_OBJECT_TEXTURE, resolved.id, 2), s_storage, green, sizeof(green));
+    assert_captured(content(&view, NT_GFX_OBJECT_TEXTURE, resolved_depth.id, 1), s_storage, near_depth, sizeof(near_depth));
+    assert_captured(content(&view, NT_GFX_OBJECT_TEXTURE, resolved_depth.id, 2), s_storage, far_depth, sizeof(far_depth));
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_OP_END_PASS, view.events[first->link - 1U].operation);
     uint32_t blits = 0;
     for (uint32_t i = 0; i < view.count; i++) {
@@ -809,6 +817,42 @@ static void test_a_resolve_records_its_texture_after_the_blit(void) {
     }
     TEST_ASSERT_EQUAL_UINT32(1, blits);
     assert_text_round_trip(&view);
+}
+
+/* Without pass-end reads a resolve still drops its textures from the run cache. */
+static void test_a_resolved_target_is_read_again(void) {
+    if ((g_nt_gfx.gpu_caps.sample_counts & 4U) == 0) {
+        TEST_IGNORE_MESSAGE("the driver reports no exact 4x");
+    }
+    const nt_pipeline_t pip = make_pipeline(k_vs_fullscreen, k_fs_sample);
+    const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
+    nt_texture_t textures[2][2]; /* [resolved][color, depth] */
+    nt_render_target_t targets[2];
+    for (uint32_t i = 0; i < 2; i++) {
+        const uint8_t samples = i == 0 ? 4 : 1;
+        textures[i][0] = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = samples});
+        textures[i][1] = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_DEPTH24, .samples = samples});
+        targets[i] = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = textures[i][0], .depth = textures[i][1]});
+    }
+    uint8_t before[64];
+    memset(before, 0xFF, sizeof(before));
+    const uint8_t after[64] = {0};
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = targets[1], .clear_color = {1.0F, 1.0F, 1.0F, 1.0F}, .clear_depth = 1.0F});
+    nt_gfx_end_pass();
+    run_open(s_storage, sizeof(s_storage), NT_GFX_POINTS_STREAM_START);
+    sample_in_window_pass(pip, vi, textures[1][0]);
+    sample_in_window_pass(pip, vi, textures[1][1]);
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = targets[0], .resolve_target = targets[1]}); /* clears both to 0 */
+    nt_gfx_end_pass();
+    const nt_gfx_capture_view_t first = run_next();
+    for (uint32_t a = 0; a < 2; a++) {
+        assert_captured(content(&first, NT_GFX_OBJECT_TEXTURE, textures[1][a].id, 0), s_storage, before, sizeof(before));
+        sample_in_window_pass(pip, vi, textures[1][a]);
+    }
+    const nt_gfx_capture_view_t second = run_close();
+    for (uint32_t a = 0; a < 2; a++) {
+        assert_captured(content(&second, NT_GFX_OBJECT_TEXTURE, textures[1][a].id, 0), s_storage, after, sizeof(after));
+    }
 }
 
 #else
@@ -846,6 +890,7 @@ int main(void) {
     RUN_TEST(test_a_run_inherits_a_binding_per_texture_type);
     RUN_TEST(test_an_array_texture_reads_as_unsupported);
     RUN_TEST(test_a_resolve_records_its_texture_after_the_blit);
+    RUN_TEST(test_a_resolved_target_is_read_again);
 #endif
     const int failures = UNITY_END();
     nt_window_shutdown();

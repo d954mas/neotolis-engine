@@ -256,7 +256,7 @@ static struct {
     uint8_t loss_wait_frames; /* live frames left for the browser to report a latched loss; 0 = reported, a restore may follow */
     nt_gfx_render_state_t render_state;
     uint32_t active_render_target;
-    uint32_t active_resolve;              /* full handle of the texture the open pass resolves into, 0 = none */
+    uint32_t active_resolve_target;       /* full handle of the target the open pass resolves into, 0 = none */
     uint16_t window_width, window_height; /* the window framebuffer size begin_frame took */
     uint32_t bound_pipeline;              /* full handle of the bound pipeline, 0 = none */
     uint32_t bound_vertex_input;          /* full handle of the bound vertex input, 0 = none */
@@ -282,11 +282,12 @@ _Static_assert(NT_GFX_MAX_TEXTURE_SLOTS <= 8, "texture unit masks are uint8_t");
 
 static void discard_texture_set(void) { s_gfx.texture_set_applied = false; }
 
+/* An absent attachment gives slot 0: all zero, format INVALID. */
 static const nt_gfx_texture_meta_t *render_target_attachment_meta(uint32_t rt_slot, int attachment) {
     return &s_gfx.texture_metas[nt_pool_slot_index(s_gfx.render_target_metas[rt_slot].attachments[attachment].id)];
 }
 
-/* All attachments share the target size and at least one is present. */
+/* All attachments share the target size and sample count, and at least one is present. */
 static const nt_gfx_texture_meta_t *render_target_size_meta(uint32_t rt_slot) {
     const bool has_color = s_gfx.render_target_metas[rt_slot].attachments[NT_GFX_RT_COLOR].id != 0;
     return render_target_attachment_meta(rt_slot, has_color ? NT_GFX_RT_COLOR : NT_GFX_RT_DEPTH);
@@ -443,10 +444,6 @@ void nt_gfx_marker_pop(void) {
     NT_ASSERT(g_nt_gfx_capture.marker_depth > 0 && "nt_gfx_marker_pop: no open marker");
     g_nt_gfx_capture.marker_depth--;
     NT_GFX_RECORD(NT_GFX_EVENT_MARKER_POP, 0, (void)0);
-}
-
-static uint32_t render_target_attachment_format(uint32_t rt_slot, int attachment) {
-    return s_gfx.render_target_metas[rt_slot].attachments[attachment].id != 0 ? render_target_attachment_meta(rt_slot, attachment)->format : 0;
 }
 
 static nt_gfx_source_t *source_keep(const char *text) {
@@ -631,8 +628,8 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
                 event->data.render_target.depth = s_gfx.render_target_metas[slot].attachments[NT_GFX_RT_DEPTH].id;
                 event->data.render_target.width = render_target_size_meta(slot)->width;
                 event->data.render_target.height = render_target_size_meta(slot)->height;
-                event->data.render_target.color_format = render_target_attachment_format(slot, NT_GFX_RT_COLOR);
-                event->data.render_target.depth_format = render_target_attachment_format(slot, NT_GFX_RT_DEPTH);
+                event->data.render_target.color_format = render_target_attachment_meta(slot, NT_GFX_RT_COLOR)->format;
+                event->data.render_target.depth_format = render_target_attachment_meta(slot, NT_GFX_RT_DEPTH)->format;
                 event->data.render_target.label = label;
                 break;
             case NT_GFX_OBJECT_INSTANCE_LAYOUT:
@@ -719,22 +716,24 @@ static void content_mark_vertex_input(uint32_t slot) {
     content_mark_buffer(s_gfx.vertex_input_metas[slot].ibo_id);
 }
 
+static void content_mark_texture(uint32_t id, bool clears) {
+    if (id != 0) {
+        content_mark(&g_nt_gfx_capture.textures[nt_pool_slot_index(id)], clears);
+    }
+}
+
 static void content_mark_pass(const nt_pass_desc_t *desc) {
     if (desc->target.id == 0) {
         content_mark(&g_nt_gfx_capture.window, !desc->load_color);
         return;
     }
-    const nt_gfx_render_target_meta_t *target = &s_gfx.render_target_metas[nt_pool_slot_index(desc->target.id)];
-    const bool clears[NT_GFX_RT_ATTACHMENTS] = {[NT_GFX_RT_COLOR] = !desc->load_color, [NT_GFX_RT_DEPTH] = !desc->load_depth};
-    for (uint32_t a = 0; a < NT_GFX_RT_ATTACHMENTS; a++) {
-        if (target->attachments[a].id != 0) {
-            content_mark(&g_nt_gfx_capture.textures[nt_pool_slot_index(target->attachments[a].id)], clears[a]);
-        }
-    }
-    /* A resolve writes the whole texture and nothing reads it inside the pass. */
-    if (s_gfx.active_resolve != 0) {
-        content_mark(&g_nt_gfx_capture.textures[nt_pool_slot_index(s_gfx.active_resolve)], true);
-    }
+    const nt_texture_t *target = s_gfx.render_target_metas[nt_pool_slot_index(desc->target.id)].attachments;
+    content_mark_texture(target[NT_GFX_RT_COLOR].id, !desc->load_color);
+    content_mark_texture(target[NT_GFX_RT_DEPTH].id, !desc->load_depth);
+    /* A resolve writes each texture whole and nothing reads it inside the pass. Without one, slot 0 has no attachments. */
+    const nt_texture_t *resolve = s_gfx.render_target_metas[nt_pool_slot_index(desc->resolve_target.id)].attachments;
+    content_mark_texture(resolve[NT_GFX_RT_COLOR].id, true);
+    content_mark_texture(resolve[NT_GFX_RT_DEPTH].id, true);
 }
 
 /* The bytes of a texture, a buffer or (kind NONE) the window into the payload: its color as RGBA8, or with `depth` its
@@ -833,42 +832,38 @@ static void capture_stream_contents(void) {
     content_stream_pool(NT_GFX_OBJECT_TEXTURE, &s_gfx.texture_pool, g_nt_gfx_capture.textures);
 }
 
-/* The pass wrote its attachments: their cached bytes are stale unless a read without a discard after it renews them. */
+/* A pass wrote the texture: its cached bytes are stale unless a read after it, which needs kept contents, renews them. */
+static void content_pass_wrote(uint32_t id, bool kept) {
+    if (id == 0) {
+        return;
+    }
+    nt_gfx_content_entry_t *entry = &g_nt_gfx_capture.textures[nt_pool_slot_index(id)];
+    entry->cached = 0;
+    if (g_nt_gfx_capture.view.points == NT_GFX_POINTS_EVERY_PASS) {
+        content_record(NT_GFX_OBJECT_TEXTURE, id, false, entry, false, kept);
+    }
+}
+
 void nt_gfx_capture_pass_contents(const nt_gfx_cmd_begin_pass_t *pass) {
-    const bool read = g_nt_gfx_capture.view.points == NT_GFX_POINTS_EVERY_PASS;
-    if (pass->render_target == 0) {
-        if (read) {
+    if (pass->desc.target.id == 0) {
+        if (g_nt_gfx_capture.view.points == NT_GFX_POINTS_EVERY_PASS) {
             content_record(NT_GFX_OBJECT_NONE, 0, false, &g_nt_gfx_capture.window, false, false);
             /* The depth is a second record, and only here: see render architecture, Resource contents. */
             content_record(NT_GFX_OBJECT_NONE, 0, true, &g_nt_gfx_capture.window, false, false);
         }
         return;
     }
-    const nt_gfx_render_target_meta_t *target = &s_gfx.render_target_metas[pass->render_target];
-    const bool discard[NT_GFX_RT_ATTACHMENTS] = {[NT_GFX_RT_COLOR] = pass->desc.discard_color, [NT_GFX_RT_DEPTH] = pass->desc.discard_depth};
-    for (uint32_t a = 0; a < NT_GFX_RT_ATTACHMENTS; a++) {
-        const uint32_t id = target->attachments[a].id;
-        if (id != 0) {
-            nt_gfx_content_entry_t *entry = &g_nt_gfx_capture.textures[nt_pool_slot_index(id)];
-            entry->cached = 0;
-            if (read) {
-                content_record(NT_GFX_OBJECT_TEXTURE, id, false, entry, false, !discard[a]);
-            }
-        }
-    }
+    const nt_texture_t *target = s_gfx.render_target_metas[nt_pool_slot_index(pass->desc.target.id)].attachments;
+    content_pass_wrote(target[NT_GFX_RT_COLOR].id, !pass->desc.discard_color);
+    content_pass_wrote(target[NT_GFX_RT_DEPTH].id, !pass->desc.discard_depth);
 }
 
-/* After the backend end: the resolve wrote its target's color, which no discard touches. The frame rule keeps the
+/* After the backend end: the resolve wrote its target's attachments, which no discard touches. The frame rule keeps the
  * target alive until the frame executes. */
 void nt_gfx_capture_pass_resolve(const nt_gfx_cmd_begin_pass_t *pass) {
-    if (pass->desc.resolve_target.id != 0) {
-        const uint32_t id = s_gfx.render_target_metas[nt_pool_slot_index(pass->desc.resolve_target.id)].attachments[NT_GFX_RT_COLOR].id;
-        nt_gfx_content_entry_t *entry = &g_nt_gfx_capture.textures[nt_pool_slot_index(id)];
-        entry->cached = 0;
-        if (g_nt_gfx_capture.view.points == NT_GFX_POINTS_EVERY_PASS) {
-            content_record(NT_GFX_OBJECT_TEXTURE, id, false, entry, false, true);
-        }
-    }
+    const nt_texture_t *resolve = s_gfx.render_target_metas[nt_pool_slot_index(pass->desc.resolve_target.id)].attachments;
+    content_pass_wrote(resolve[NT_GFX_RT_COLOR].id, true);
+    content_pass_wrote(resolve[NT_GFX_RT_DEPTH].id, true);
 }
 /* Marks and run-cache invalidation happen only while a replay frame records: replay_begin forgets every entry. */
 #define NT_GFX_CONTENT_HOOK(call)                                                                                                                                                                      \
@@ -1452,7 +1447,6 @@ const uint8_t *nt_gfx_wait_readback(nt_buffer_t buf) {
 static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
     NT_ASSERT((s_gfx.render_state == NT_GFX_STATE_IDLE || s_gfx.render_state == NT_GFX_STATE_DRAWN) && "begin_pass: needs an open frame with no open pass");
     NT_ASSERT((desc->target.id != 0 || !desc->discard_color) && "begin_pass: discarding the window color loses the presented frame");
-    NT_ASSERT((desc->target.id != 0 || desc->resolve_target.id == 0) && "begin_pass: only a multisampled render target resolves");
     /* Bound state is pass-scoped: the pass clear touches draw state. */
     s_gfx.bound_pipeline = 0;
     discard_texture_set();
@@ -1470,37 +1464,40 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
 
-    uint32_t render_target_backend = 0;
+    const uint32_t target = nt_pool_slot_index(desc->target.id);
     uint16_t width = s_gfx.window_width;
     uint16_t height = s_gfx.window_height;
     if (desc->target.id != 0) {
         NT_ASSERT(nt_pool_valid(&s_gfx.render_target_pool, desc->target.id) && "begin_pass: invalid render target");
-        render_target_backend = nt_pool_slot_index(desc->target.id);
-        const nt_gfx_texture_meta_t *size = render_target_size_meta(render_target_backend);
+        const nt_gfx_texture_meta_t *size = render_target_size_meta(target);
         width = size->width;
         height = size->height;
     }
-    uint32_t resolve_color = 0;
     if (desc->resolve_target.id != 0) {
-        NT_ASSERT(s_gfx.render_target_metas[render_target_backend].attachments[NT_GFX_RT_COLOR].id != 0 && "begin_pass: a resolve needs a multisampled color attachment");
-        const nt_gfx_texture_meta_t *color = render_target_attachment_meta(render_target_backend, NT_GFX_RT_COLOR);
-        NT_ASSERT(color->samples > 1 && "begin_pass: a resolve needs a multisampled color attachment");
         /* A live target has live attachments: a loss frees every target. */
         NT_ASSERT(nt_pool_valid(&s_gfx.render_target_pool, desc->resolve_target.id) && "begin_pass: invalid resolve target");
-        const nt_texture_t *dst_attachments = s_gfx.render_target_metas[nt_pool_slot_index(desc->resolve_target.id)].attachments;
-        NT_ASSERT(dst_attachments[NT_GFX_RT_COLOR].id != 0 && dst_attachments[NT_GFX_RT_DEPTH].id == 0 && "begin_pass: a resolve target has a color attachment and no depth");
-        const nt_gfx_texture_meta_t *dst = render_target_attachment_meta(nt_pool_slot_index(desc->resolve_target.id), NT_GFX_RT_COLOR);
-        NT_ASSERT(dst->samples == 1 && "begin_pass: a resolve target is single-sampled");
-        NT_ASSERT(dst->width == color->width && dst->height == color->height && dst->format == color->format && "begin_pass: resolve target size and format must equal the color attachment's");
-        resolve_color = dst_attachments[NT_GFX_RT_COLOR].id;
+        const uint32_t resolve = nt_pool_slot_index(desc->resolve_target.id);
+        const nt_gfx_texture_meta_t *size = render_target_size_meta(resolve);
+        NT_ASSERT(size->samples == 1 && "begin_pass: a resolve target is single-sampled");
+        NT_ASSERT(size->width == width && size->height == height && "begin_pass: the resolve target's and the pass target's sizes differ");
+        for (int a = 0; a < NT_GFX_RT_ATTACHMENTS; a++) {
+            const uint32_t texture = s_gfx.render_target_metas[resolve].attachments[a].id;
+            NT_ASSERT((texture == 0 || texture != s_gfx.render_target_metas[target].attachments[a].id) && "begin_pass: the resolve target shares a texture with the pass's target");
+            const uint8_t format = render_target_attachment_meta(resolve, a)->format;
+            NT_ASSERT((format == NT_TEXTURE_FORMAT_INVALID || format == render_target_attachment_meta(target, a)->format) &&
+                      "begin_pass: the resolve target has an attachment the pass's target lacks or holds in another format");
+            /* Firefox stores a DEPTH16 renderbuffer as 24 bits: its blit, the color included, fails. A copy would work, but
+             * then only turning MSAA on would assert. */
+            NT_ASSERT(format != NT_TEXTURE_FORMAT_DEPTH16 && "begin_pass: DEPTH16 does not resolve -- use DEPTH24 or DEPTH32F");
+        }
     }
 
     s_gfx.render_state = NT_GFX_STATE_PASS;
     s_gfx.active_render_target = desc->target.id;
-    s_gfx.active_resolve = resolve_color;
+    s_gfx.active_resolve_target = desc->resolve_target.id;
     s_gfx.pass_height = height;
     NT_GFX_CONTENT_HOOK(content_mark_pass(desc));
-    nt_gfx_frame_begin_pass(desc, render_target_backend, width, height);
+    nt_gfx_frame_begin_pass(desc, width, height);
     return NT_GFX_RESULT_ACCEPTED;
 }
 
@@ -1524,7 +1521,7 @@ static nt_gfx_result_t end_pass(void) {
     NT_ASSERT(s_gfx.render_state == NT_GFX_STATE_PASS);
     s_gfx.render_state = NT_GFX_STATE_DRAWN;
     s_gfx.active_render_target = 0;
-    s_gfx.active_resolve = 0;
+    s_gfx.active_resolve_target = 0;
     nt_gfx_frame_end_pass();
     return NT_GFX_RESULT_ACCEPTED;
 }
@@ -2559,13 +2556,15 @@ static nt_gfx_result_t resolve_sampler_backend(uint32_t texture_slot, nt_sampler
     return NT_GFX_RESULT_ACCEPTED;
 }
 
-/* The resolve target's color belongs to the pass as its attachments do: WebGPU forbids sampling it there. */
+static bool target_has_texture(uint32_t target, nt_texture_t texture) {
+    const nt_texture_t *attachments = s_gfx.render_target_metas[nt_pool_slot_index(target)].attachments;
+    return texture.id == attachments[NT_GFX_RT_COLOR].id || texture.id == attachments[NT_GFX_RT_DEPTH].id;
+}
+
+/* The resolve target's attachments belong to the pass as its own do: WebGPU forbids sampling the color there. */
 static bool texture_is_active_attachment(nt_texture_t texture) {
-    if (s_gfx.active_render_target == 0) {
-        return false;
-    }
-    const nt_gfx_render_target_meta_t *target = &s_gfx.render_target_metas[nt_pool_slot_index(s_gfx.active_render_target)];
-    return texture.id == target->attachments[NT_GFX_RT_COLOR].id || texture.id == target->attachments[NT_GFX_RT_DEPTH].id || texture.id == s_gfx.active_resolve;
+    return (s_gfx.active_render_target != 0 && target_has_texture(s_gfx.active_render_target, texture)) ||
+           (s_gfx.active_resolve_target != 0 && target_has_texture(s_gfx.active_resolve_target, texture));
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- contract asserts expand into nested handler branches
@@ -2603,7 +2602,7 @@ static nt_gfx_result_t apply_texture_bindings(const nt_gfx_texture_binding_t *bi
         NT_ASSERT(!texture_is_active_attachment(bindings[i].texture) && "apply_texture_bindings: cannot sample an attachment of the active pass's target or resolve target");
         const uint32_t texture_slot = nt_pool_slot_index(bindings[i].texture.id);
         NT_ASSERT(s_gfx.texture_metas[texture_slot].live && "apply_texture_bindings: texture has no live backend -- recreate it after context restore");
-        NT_ASSERT(s_gfx.texture_metas[texture_slot].samples == 1 && "apply_texture_bindings: multisampled storage cannot be sampled -- bind the color of its resolve target");
+        NT_ASSERT(s_gfx.texture_metas[texture_slot].samples == 1 && "apply_texture_bindings: multisampled storage cannot be sampled -- bind the texture its pass resolved into");
         NT_ASSERT(s_gfx.texture_metas[texture_slot].type == info.texture_type && "apply_texture_bindings: texture type does not match the program sampler");
         NT_GFX_CONTENT_HOOK(content_mark(&g_nt_gfx_capture.textures[texture_slot], false));
         uint32_t sampler_backend = 0;
