@@ -1,5 +1,5 @@
 # Size Report: spinning_cube (wasm-analysis-paired)
-# Commit: 6671de8
+# Commit: cfb19b3
 
 ## WASM Section Sizes
 
@@ -7,24 +7,24 @@ Section                Size
 ---------------- ----------
 Type                 186 B
 Import               479 B
-Function              95 B
+Function              94 B
 Table                  5 B
 Memory                 7 B
 Global                 8 B
 Export                29 B
-Elem                  34 B
-Code               77415 B
-Data               14862 B
-Custom              3925 B
+Elem                  33 B
+Code               77617 B
+Data               14931 B
+Custom              3906 B
 ---------------- ----------
-TOTAL              97045 B
+TOTAL              97295 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-21145 B   frame
-16766 B   main
+21260 B   frame
+16855 B   main
  4245 B   nt_window_web_on_input
  2996 B   fmt_fp
  2599 B   printf_core
@@ -34,6 +34,7 @@ TOTAL              97045 B
  1274 B   nt_gfx_frame_create_buffers
  1088 B   apply_buttons_mask
  1040 B   draw_instances
+ 1019 B   nt_gfx_gl_ctx_detect_gpu_caps
  1018 B   wire_template_path
   980 B   nt_gfx_destroy_buffer
   977 B   nt_gfx_make_vertex_input
@@ -42,7 +43,6 @@ TOTAL              97045 B
   686 B   pop_arg_long_double
   679 B   nt_gfx_make_buffer
   677 B   nt_gfx_backend_bind_vertex_input
-  643 B   gl_sample_counts
   540 B   claim_more_memory
   531 B   nt_gfx_gl_ctx_create
   500 B   emmalloc_memalign
@@ -54,8 +54,8 @@ TOTAL              97045 B
   407 B   nt_log_write
   403 B   vsnprintf
 
-Total functions: 94
-Total code size: 77260 B
+Total functions: 93
+Total code size: 77464 B
 
 ## Built Engine Archives
 
@@ -79,8 +79,8 @@ libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63862 B
-libnt_gfx.a               117626 B
-libnt_gfx_stub.a            6940 B
+libnt_gfx.a               117686 B
+libnt_gfx_stub.a            6956 B
 libnt_hash.a                6038 B
 libnt_http.a               18280 B
 libnt_http_stub.a          13190 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2523574 B
+TOTAL (archives)         2523650 B
 
 ## Data Segments Summary
 
 Segments: 44
-Total data size: 14550 B
+Total data size: 14619 B

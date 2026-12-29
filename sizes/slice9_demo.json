@@ -9132,5 +9132,47 @@
       "raw": 1322321,
       "gzip": 119077
     }
+  },
+  {
+    "commit": "cfb19b3",
+    "date": "2026-12-29T18:24:19Z",
+    "files": {
+      "index.html": {
+        "raw": 1765,
+        "gzip": 997
+      },
+      "index_simd.wasm": {
+        "raw": 230704,
+        "gzip": 90745
+      },
+      "index.wasm": {
+        "raw": 227859,
+        "gzip": 91608
+      },
+      "index_simd.js": {
+        "raw": 22316,
+        "gzip": 9028
+      },
+      "index.js": {
+        "raw": 22316,
+        "gzip": 9023
+      },
+      "assets/slice9_demo.ntpack": {
+        "raw": 1067672,
+        "gzip": 18403
+      }
+    },
+    "engine": {
+      "raw": 254785,
+      "gzip": 100770
+    },
+    "resources": {
+      "raw": 1067672,
+      "gzip": 18403
+    },
+    "total": {
+      "raw": 1322457,
+      "gzip": 119173
+    }
   }
 ]
