@@ -81,7 +81,7 @@ void nt_resource_step(void);
 
 /* Both calls below open a pack; the bytes arrive in later steps. Wait for NT_PACK_STATE_READY, then assign. The path is
  * copied and is the pack's identity. Opening a closed pack reads it again; an open one asserts.
- * How to take a changed file or retry a FAILED pack: docs/spec/assets/resource.md, Model. */
+ * How to take a changed file: docs/spec/assets/resource.md, Model. */
 
 typedef struct {
     uint32_t max_attempts;       /* of a load and of each reread, the first one included; 0 -> no limit */
@@ -97,6 +97,10 @@ nt_pack_t nt_resource_open_url(const char *url, const nt_resource_url_options_t 
 /* The next nt_resource_step reads the file, blocking; the path is what fopen takes. A missing, unreadable or empty file fails the pack at once. */
 nt_pack_t nt_resource_open_file(const char *path);
 #endif
+
+/* Loads a FAILED pack again from the same place, with the same options. Assignments stay, and a closed pack stays closed.
+ * It fails again if the file changed while names use the old one: nt_resource_unload, then open. Asserts in any other state. */
+void nt_resource_retry(nt_pack_t handle);
 
 /* Frees the pack's bytes once its assigned assets are created, so it may directly follow assign_all; assets under names
  * stay. Fill fonts first, and once: a font keeps its glyphs. Closing a pack that is not open asserts. */

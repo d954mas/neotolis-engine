@@ -1591,16 +1591,46 @@ static void test_reread_stops_at_the_attempt_limit(void) { check_attempts_after_
 static void test_reread_without_a_limit_never_gives_up(void) { check_attempts_after_a_loss(0, false); }
 static void test_loss_keeps_the_limit_of_a_load_under_way(void) { check_attempts_after_a_loss(3, true); }
 
-static void test_failed_first_load_is_retried_in_one_frame(void) {
-    const char *path = write_pack("first", s_one_tex, 1);
-    set_file_hidden(path, true);
+static void test_retry_serves_the_first_load_and_the_reread(void) {
+    const char *path = write_pack("retry", s_one_tex, 1);
     s_url_options.max_attempts = 1;
+    set_file_hidden(path, true);
     const nt_pack_t pack = open_url(path);
+    for (uint32_t round = 0; round < 2; round++) {
+        nt_resource_step();
+        TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(pack));
+        set_file_hidden(path, false);
+        nt_resource_retry(pack);
+        nt_resource_step();
+        if (round == 0) {
+            nt_resource_assign_all(pack);
+            nt_resource_close(pack);
+        }
+        steps(2);
+        TEST_ASSERT_TRUE(nt_resource_is_ready(tex("rock")));
+        TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(pack)); /* still closed */
+        EXPECT_ASSERT_WITH(nt_resource_retry(pack), "not FAILED");
+        set_file_hidden(path, true);
+        nt_resource_restore_gpu();
+    }
+}
+
+static void test_retry_takes_a_changed_file_no_name_uses(void) {
+    const char *path = load_file("retry", s_one_tex, 1);
+    const nt_pack_t pack = fid("retry");
+    nt_resource_assign_all(pack);
+    nt_resource_close(pack);
+    steps(2);
+    s_url_options.max_attempts = 1;
+    set_file_hidden(path, true);
+    open_url(path);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(pack));
+    nt_resource_clear(tex("rock"));
+    nt_resource_step();
+    (void)write_pack("retry", s_three_tex, 3);
     set_file_hidden(path, false);
-    nt_resource_unload(pack);
-    TEST_ASSERT_EQUAL_UINT32(pack.id, open_url(path).id);
+    nt_resource_retry(pack);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pack));
 }
@@ -2090,7 +2120,8 @@ int main(void) {
     RUN_TEST(test_reread_stops_at_the_attempt_limit);
     RUN_TEST(test_reread_without_a_limit_never_gives_up);
     RUN_TEST(test_loss_keeps_the_limit_of_a_load_under_way);
-    RUN_TEST(test_failed_first_load_is_retried_in_one_frame);
+    RUN_TEST(test_retry_serves_the_first_load_and_the_reread);
+    RUN_TEST(test_retry_takes_a_changed_file_no_name_uses);
     RUN_TEST(test_reopened_url_takes_its_new_options_and_counts_again);
     RUN_TEST(test_reopening_after_a_failed_reread_fills_the_names);
     RUN_TEST(test_next_loss_leaves_a_failed_pack_no_name_waits_for);

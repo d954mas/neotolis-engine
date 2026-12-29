@@ -175,7 +175,7 @@ no built-in values:
 | `idle_timeout_ms` | an attempt fails after this time without new body bytes | disabled: a stalled server holds the pack LOADING |
 
 After the last attempt the pack is FAILED with an error log and the game decides: show an error, or
-[try again](resource.md#model).
+load it again with `nt_resource_retry`.
 
 Nothing is repeated when it cannot help, and the pack is FAILED at once:
 
@@ -184,7 +184,7 @@ Nothing is repeated when it cannot help, and the pack is FAILED at once:
 - a file that is missing, unreadable or empty.
 
 A reread after a context loss follows the same numbers, with a fresh count. Once it fails, the waiting names stay without
-their objects until the game [tries again](resource.md#model). `max_attempts` 0 rules out only running out of attempts:
+their objects until `nt_resource_retry` loads the pack. `max_attempts` 0 rules out only running out of attempts:
 a 4xx status or a changed file fails the pack under any limit.
 
 `nt_http` runs `NT_HTTP_MAX_REQUESTS` requests at a time. A pack that finds no free slot stays LOADING and tries again

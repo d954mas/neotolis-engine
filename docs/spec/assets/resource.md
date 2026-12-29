@@ -48,8 +48,8 @@ nt_resource_step();
 | Leave a level | `unload(A)`, then load B as above |
 | Replace a level without empty names | `open(B)`. Once READY: `assign_all(B)`, `close(B)`. Once `get_state` of B's names is READY: `unload(A)` drops what only A had |
 | Context loss | `nt_resource_restore_gpu()` once |
-| Take a changed file, or retry a FAILED pack | `unload(A)`, `open(A)` in one frame, then as First load, but fill only the fonts that are still empty. `assign_all(A)` also takes back names given to other packs since |
-| Retry a failed reread, keeping the assignments | `close(A)` if it is open, `open(A)`, `close(A)`: the names fill by themselves. The file must be the one first read. A pack whose first read failed is forgotten by this: use the row above |
+| Take a changed file | `unload(A)`, `open(A)` in one frame, then as First load, but fill only the fonts that are still empty. `assign_all(A)` also takes back names given to other packs since |
+| Retry a FAILED pack | `retry(A)`. After a failed first load go on as First load once READY; after a failed reread the names fill by themselves. If the log says that the file differs from the one first read, use the row above |
 | Object made by the game | `bind(name, handle)`. Before destroying the object, `clear` the name or bind another object, which may be drawn with at once |
 
 One pack may hold every quality variant of an asset under different entry names: the game
@@ -142,7 +142,7 @@ A working step:
 
 1. finds which assets the names point at, shown or assigned;
 2. destroys the objects no name needs and, after `nt_resource_restore_gpu`, every GPU object;
-3. forgets closed packs no name needs, and the old list of one opened again; after a loss starts rereads;
+3. forgets closed packs no name needs, and the old list of one loaded again; after a loss starts rereads;
    frees the bytes of closed packs with no asset left to create, or cancels their reads;
 4. creates the needed assets within the time budget, in declaration order of their names, and
    switches each name whose new asset is ready.
