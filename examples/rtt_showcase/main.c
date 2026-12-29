@@ -481,7 +481,7 @@ static void render_frame(void) {
     draw_scene_contents();
     nt_gfx_end_pass();
 
-    /* The scene depth keeps only the part of the sphere the camera sees. */
+    /* Tested against the scene depth, only the visible part of the sphere passes. */
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_demo.mask, .load_depth = true});
     draw_sphere(NT_RGBA8(255, 255, 255, 255));
     nt_shape_renderer_flush();

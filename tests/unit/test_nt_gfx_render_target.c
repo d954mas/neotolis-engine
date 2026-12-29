@@ -187,7 +187,7 @@ static void test_a_create_that_meets_the_loss_frees_its_slot(void) {
     }
 }
 
-/* Without float rendering the backend reports 0 counts. The game checks the capability and picks its format; gfx does not try and fail. */
+/* Without float rendering the backend reports 0 counts for RGBA16F. The game checks the capability and picks its format; gfx does not try and fail. */
 static void test_make_asserts_on_rgba16f_without_float_rendering(void) {
     nt_texture_t half = make_attachment(NT_TEXTURE_FORMAT_RGBA16F, 64, 32);
     g_nt_gfx.gpu_caps.sample_counts[NT_TEXTURE_FORMAT_RGBA16F] = 0;

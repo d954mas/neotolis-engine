@@ -1137,7 +1137,8 @@ bind or on a cache hit) is treated as a lost context: the loss latches as above 
 [API contracts, Render-target handles](../core/api-contracts.md#render-target-handles)) and a readback GL error
 assert in the GL backend at once; the other three assert as above. The engine's attachment formats are required framebuffer
 formats of GLES 3.0 ("Required Framebuffer Formats": `RGBA8`, `R8`, `DEPTH16`, `DEPTH24`, `DEPTH32F`;
-`EXT_color_buffer_float` makes single-sample `RGBA16F` one too, and creation checks its bit), so a
+`EXT_color_buffer_float` makes single-sample `RGBA16F` one too, and creation checks that its
+`sample_counts` mask is not 0), so a
 live driver must complete every target the engine builds. A
 texture whose GPU storage allocation failed (uploads are not polled) also leaves its framebuffer
 incomplete.
