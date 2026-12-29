@@ -21,7 +21,6 @@
 #include "entity/nt_entity.h"
 #include "font/nt_font.h"
 #ifndef NT_PLATFORM_WEB
-#include "fs/nt_fs.h"
 #endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
@@ -61,6 +60,7 @@
 #include "window/nt_window.h"
 
 #include "../shared/nt_example_frames.h"
+#include "../shared/nt_example_pack.h"
 #include "clay.h"
 #include "skeletal_showcase.h"
 #include "skeletal_showcase_clips.h"
@@ -4781,16 +4781,11 @@ static void reset_active_scene(void) {
 // #endregion
 
 // #region frame and init
-/* Every pack comes from the same CDN folder or the local assets dir. */
 static nt_pack_t open_pack(const char *name) {
     char path[256];
-#ifdef NT_CDN_URL
-    const int len = snprintf(path, sizeof path, "%s/skeletal_showcase/%s.ntpack", NT_CDN_URL, name);
-#else
-    const int len = snprintf(path, sizeof path, "assets/%s.ntpack", name);
-#endif
+    const int len = snprintf(path, sizeof path, NT_EXAMPLE_PACK("skeletal_showcase", "%s.ntpack"), name);
     NT_ASSERT(len > 0 && len < (int)sizeof path && "skeletal_showcase: pack path truncated");
-    return nt_resource_open(path);
+    return nt_example_open_pack(path);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -5091,9 +5086,6 @@ int main(int argc, char *argv[]) {
     gfx_desc.frame_capacity[NT_GFX_FRAME_INDEX] = SKELETAL_SHOWCASE_UI_INDEX_BYTES;
     nt_gfx_init(&gfx_desc);
     nt_http_init();
-#ifndef NT_PLATFORM_WEB
-    nt_fs_init();
-#endif
     nt_resource_init();
     nt_resource_set_activate_time_budget(8.0F); /* packs also load while scenes play */
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
@@ -5197,7 +5189,6 @@ int main(int argc, char *argv[]) {
     nt_resource_shutdown();
     nt_atlas_shutdown();
     nt_skeletal_assets_shutdown();
-    nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
     nt_gfx_shutdown();

@@ -4,7 +4,6 @@
 
 #include "fi_model.h"
 #include "fi_query.h"
-#include "fs/nt_fs.h"
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_capture_text.h"
 #include "hash/nt_hash.h"
@@ -470,10 +469,7 @@ static void test_content_calls_stay_out_of_groups(void) {
 static void test_real_captures_recount(void) {
     const char *const paths[] = {NT_CAPTURE_FIXTURE, NT_NATIVE_FIXTURE};
     for (uint32_t p = 0; p < 2; p++) {
-        TEST_ASSERT_EQUAL(NT_OK, nt_fs_init());
-        const bool opened = fi_file_open(&s_file, paths[p]);
-        nt_fs_shutdown();
-        TEST_ASSERT_TRUE(opened);
+        TEST_ASSERT_TRUE(fi_file_open(&s_file, paths[p]));
         for (uint32_t f = 0; f < s_file.frame_count; f++) {
             const fi_frame_t *fr = &s_file.frames[f];
             TEST_ASSERT_NULL(fr->error);
@@ -483,9 +479,7 @@ static void test_real_captures_recount(void) {
         }
         fi_file_close(&s_file);
     }
-    TEST_ASSERT_EQUAL(NT_OK, nt_fs_init());
     TEST_ASSERT_TRUE(fi_file_open(&s_file, NT_NATIVE_FIXTURE));
-    nt_fs_shutdown();
     TEST_ASSERT_GREATER_THAN_UINT64(0, fi_cell(&s_file.frames[0], (fi_query_t){.kind = FI_Q_MERGED}).n);
 }
 // #endregion

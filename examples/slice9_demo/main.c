@@ -15,7 +15,6 @@
 #include "font/nt_font.h"
 #include "version/nt_version.h"
 #ifndef NT_PLATFORM_WEB
-#include "fs/nt_fs.h"
 #endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
@@ -38,6 +37,7 @@
 #include "window/nt_window.h"
 
 #include "../shared/nt_example_frames.h"
+#include "../shared/nt_example_pack.h"
 #include "math/nt_math.h"
 #include "memory/nt_mem_scratch.h"
 #include "nt_pack_format.h"
@@ -539,9 +539,6 @@ int main(int argc, char *argv[]) {
     nt_gfx_init(&gfx_desc);
 
     nt_http_init();
-#ifndef NT_PLATFORM_WEB
-    nt_fs_init();
-#endif
     nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 
@@ -559,11 +556,7 @@ int main(int argc, char *argv[]) {
 
     g_nt_app.target_dt = 0.0F;
 
-#ifdef NT_CDN_URL
-    s_pack_id = nt_resource_open(NT_CDN_URL "/slice9_demo/slice9_demo.ntpack");
-#else
-    s_pack_id = nt_resource_open("assets/slice9_demo.ntpack");
-#endif
+    s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("slice9_demo", "slice9_demo.ntpack"));
 
     s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "slice9_demo/sprite";
@@ -627,7 +620,6 @@ int main(int argc, char *argv[]) {
     nt_debug_overlay_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();
-    nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
     nt_gfx_shutdown();

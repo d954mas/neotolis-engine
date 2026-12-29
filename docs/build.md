@@ -592,8 +592,8 @@ these simple patterns check recording correctness, not dense-scene compression q
 ### CI and platform differences
 
 - **GNU ld:** archives resolve left-to-right. Providers/stubs must follow
-  consumers (`nt_resource ... nt_fs_stub nt_log_stub`; `nt_resource` needs `nt_http`
-  on web and `nt_fs` on native). Linux links with the pinned lld and `--warn-backrefs
+  consumers (`nt_resource ... nt_http_stub nt_log_stub`; `nt_resource` needs `nt_http`
+  or its stub). Linux links with the pinned lld and `--warn-backrefs
   --fatal-warnings`, which rejects every order GNU ld cannot resolve. A standalone math test may need conditional linking to `m` on
   non-Windows platforms. See `tests/submodule/CMakeLists.txt`.
 - **Platform branches:** Windows tidy does not check Linux-only `#if` blocks.

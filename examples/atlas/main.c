@@ -15,7 +15,6 @@
 #include "entity/nt_entity.h"
 #include "version/nt_version.h"
 #ifndef NT_PLATFORM_WEB
-#include "fs/nt_fs.h"
 #endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
@@ -35,6 +34,7 @@
 #include "window/nt_window.h"
 
 #include "../shared/nt_example_frames.h"
+#include "../shared/nt_example_pack.h"
 #include "atlas_demo.h"
 #include "math/nt_math.h"
 #include "nt_pack_format.h"
@@ -251,9 +251,6 @@ int main(int argc, char *argv[]) {
     nt_gfx_init(&gfx_desc);
 
     nt_http_init();
-#ifndef NT_PLATFORM_WEB
-    nt_fs_init();
-#endif
     nt_resource_init();
 
     nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
@@ -310,11 +307,7 @@ int main(int argc, char *argv[]) {
     nt_resource_set_placeholder_texture(s_fallback_handle);
 
     /* Load atlas pack */
-#ifdef NT_CDN_URL
-    s_pack_id = nt_resource_open(NT_CDN_URL "/atlas/atlas_demo.ntpack");
-#else
-    s_pack_id = nt_resource_open("assets/atlas_demo.ntpack");
-#endif
+    s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("atlas", "atlas_demo.ntpack"));
 
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();
@@ -334,7 +327,6 @@ int main(int argc, char *argv[]) {
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();
-    nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
     nt_gfx_destroy_texture(s_fallback_texture);

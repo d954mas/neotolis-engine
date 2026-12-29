@@ -24,7 +24,7 @@ function(nt_add_ui_composition name rich effects link_rich)
         nt_ui nt_sprite_renderer nt_text_renderer nt_font nt_material
         nt_resource nt_hash nt_pool nt_atlas nt_core nt_memory
         nt_gfx_stub nt_basisu_transcoder_stub nt_meshwire_stub
-        nt_clipboard_stub $<IF:$<BOOL:${EMSCRIPTEN}>,nt_http_stub,nt_fs_stub>)
+        nt_clipboard_stub nt_http_stub)
     target_link_libraries(${name} PRIVATE nt_log_stub)
     if(NOT WIN32)
         target_link_libraries(${name} PRIVATE m)

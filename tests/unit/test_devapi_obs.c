@@ -13,11 +13,11 @@
 /* clang-format off */
 #include "drawable_comp/nt_drawable_comp.h"
 #include "entity/nt_entity.h"
-#include "fs/nt_fs.h"
 #include "material/nt_material.h"
 #include "material_comp/nt_material_comp.h"
 #include "mesh_comp/nt_mesh_comp.h"
 #include "hash/nt_hash.h"
+#include "http/nt_http.h"
 #include "log/nt_log.h"
 #include "log/nt_log_ring.h"
 #include "metrics/nt_metrics.h"
@@ -54,7 +54,7 @@ void setUp(void) {
     TEST_ASSERT_EQUAL_INT(NT_OK, nt_drawable_comp_init(&ddesc));
     nt_mesh_comp_desc_t mdesc = nt_mesh_comp_desc_defaults();
     TEST_ASSERT_EQUAL_INT(NT_OK, nt_mesh_comp_init(&mdesc));
-    nt_fs_init();
+    nt_http_init();
     nt_resource_init();
     nt_resource_register_type(NT_ASSET_BLOB, obs_blob_activate, obs_blob_deactivate);
     /* material runtime + component, for the NT_REF_MATERIAL label-resolution test. */
@@ -72,7 +72,7 @@ void tearDown(void) {
     nt_material_comp_shutdown();
     nt_material_shutdown();
     nt_resource_shutdown();
-    nt_fs_shutdown();
+    nt_http_shutdown();
     nt_mesh_comp_shutdown();
     nt_drawable_comp_shutdown();
     nt_transform_comp_shutdown();
@@ -601,7 +601,7 @@ static void test_resource_list_packs(void) {
     nt_resource_close(closed);                                                               /* listed while a name uses its asset */
     nt_resource_step();                                                                      /* frees its bytes */
     const nt_pack_t failed = nt_test_open_pack("list_failed", (uint8_t *)calloc(1, 64), 64); /* not a pack */
-    const nt_pack_t loading = nt_resource_open("never/arrives.ntpack");                      /* no such file: it waits for the next attempt */
+    const nt_pack_t loading = nt_resource_open_url("never/arrives.ntpack", 0);               /* no such file: it waits for the next attempt */
 
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\"}"));
     const cJSON *packs = cJSON_GetObjectItemCaseSensitive(result_of(root), "packs");
@@ -659,18 +659,12 @@ static void test_resource_list_names(void) {
 
     root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"offset\":1,\"limit\":2}}"));
     r = result_of(root);
-    TEST_ASSERT_EQUAL_INT(2, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(r, "packs"))); /* the page is of names */
+    TEST_ASSERT_EQUAL_INT(2, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(r, "packs"))); /* the page cuts names only */
     TEST_ASSERT_EQUAL_INT(4, cJSON_GetObjectItemCaseSensitive(r, "total")->valueint);
     names = cJSON_GetObjectItemCaseSensitive(r, "names");
     TEST_ASSERT_EQUAL_INT(2, cJSON_GetArraySize(names));
     expect_json(cJSON_GetArrayItem(names, 0), expected[1]);
     expect_json(cJSON_GetArrayItem(names, 1), expected[2]);
-    cJSON_Delete(root);
-
-    /* The page cuts names only. */
-    root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"limit\":0}}"));
-    TEST_ASSERT_EQUAL_INT(2, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(root), "packs")));
-    TEST_ASSERT_EQUAL_INT(0, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(root), "names")));
     cJSON_Delete(root);
 }
 

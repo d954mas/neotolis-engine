@@ -11,7 +11,7 @@ target_include_directories(textured_quad PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ge
 if(EMSCRIPTEN)
     target_link_libraries(textured_quad PRIVATE nt_platform_web nt_gfx nt_http nt_basisu_transcoder_stub nt_meshwire)
 else()
-    target_link_libraries(textured_quad PRIVATE nt_gfx nt_http_stub nt_fs nt_basisu_transcoder_stub nt_meshwire)
+    target_link_libraries(textured_quad PRIVATE nt_gfx nt_http_stub nt_basisu_transcoder_stub nt_meshwire)
 endif()
 
 nt_set_warning_flags(textured_quad)

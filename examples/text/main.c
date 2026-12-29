@@ -20,7 +20,6 @@
 #include "font/nt_font.h"
 #include "version/nt_version.h"
 #ifndef NT_PLATFORM_WEB
-#include "fs/nt_fs.h"
 #endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
@@ -36,6 +35,7 @@
 #include "window/nt_window.h"
 
 #include "../shared/nt_example_frames.h"
+#include "../shared/nt_example_pack.h"
 #include "math/nt_math.h"
 #include "nt_pack_format.h"
 #include "text_base.h"
@@ -246,11 +246,7 @@ static void frame(void) {
 #ifdef NT_PLATFORM_WEB
         nt_platform_web_loading_complete();
 #endif
-#ifdef NT_CDN_URL
-        s_cjk_pack_id = nt_resource_open(NT_CDN_URL "/text/text_cjk.ntpack");
-#else
-        s_cjk_pack_id = nt_resource_open("assets/text_cjk.ntpack");
-#endif
+        s_cjk_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("text", "text_cjk.ntpack"));
     }
     if (nt_resource_pack_state(s_cjk_pack_id) == NT_PACK_STATE_READY) {
         uint32_t size = 0;
@@ -438,9 +434,6 @@ int main(int argc, char *argv[]) {
 
     /* 5. I/O init */
     nt_http_init();
-#ifndef NT_PLATFORM_WEB
-    nt_fs_init();
-#endif
     nt_resource_init();
 
     /* 6. Register activators */
@@ -455,11 +448,7 @@ int main(int argc, char *argv[]) {
     /* 9. Text renderer init */
 
     /* 11. Start base pack loading; the CJK pack opens in frame() once base is ready */
-#ifdef NT_CDN_URL
-    s_base_pack_id = nt_resource_open(NT_CDN_URL "/text/text_base.ntpack");
-#else
-    s_base_pack_id = nt_resource_open("assets/text_base.ntpack");
-#endif
+    s_base_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("text", "text_base.ntpack"));
 
     /* 12. Declare the shader names */
     s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
@@ -493,7 +482,6 @@ int main(int argc, char *argv[]) {
     nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_resource_shutdown();
-    nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
     nt_gfx_shutdown();

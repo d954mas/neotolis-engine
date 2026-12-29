@@ -45,7 +45,6 @@
 #endif
 #include <inttypes.h>
 #ifndef NT_PLATFORM_WEB
-#include "fs/nt_fs.h"
 #endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
@@ -66,6 +65,7 @@
 #include "window/nt_window.h"
 
 #include "../shared/nt_example_frames.h"
+#include "../shared/nt_example_pack.h"
 #include "math/nt_math.h"
 #include "nt_pack_format.h"
 #include "sponza_core.h"
@@ -112,12 +112,8 @@ static float s_move_speed = MOVE_SPEED_DEFAULT;
 
 /* Load order: one pack at a time. core is assigned first: its 1x1 stand-ins share names with the real textures. */
 enum { PACK_CORE, PACK_GEO, PACK_TEX, PACK_FULL, PACK_COUNT };
-#ifdef NT_CDN_URL
-#define PACK_DIR NT_CDN_URL "/sponza/"
-#else
-#define PACK_DIR "assets/"
-#endif
-static const char *const s_pack_paths[PACK_COUNT] = {PACK_DIR "sponza_core.ntpack", PACK_DIR "sponza_geo.ntpack", PACK_DIR "sponza_tex.ntpack", PACK_DIR "sponza_full.ntpack"};
+static const char *const s_pack_paths[PACK_COUNT] = {NT_EXAMPLE_PACK("sponza", "sponza_core.ntpack"), NT_EXAMPLE_PACK("sponza", "sponza_geo.ntpack"), NT_EXAMPLE_PACK("sponza", "sponza_tex.ntpack"),
+                                                     NT_EXAMPLE_PACK("sponza", "sponza_full.ntpack")};
 static nt_pack_t s_packs[PACK_COUNT];
 static uint32_t s_packs_assigned; /* the pack with this index is the one loading */
 
@@ -398,7 +394,7 @@ static void frame(void) {
         nt_log_info("%s ready", s_pack_paths[s_packs_assigned]);
         s_packs_assigned++;
         if (s_packs_assigned < PACK_COUNT) {
-            s_packs[s_packs_assigned] = nt_resource_open(s_pack_paths[s_packs_assigned]);
+            s_packs[s_packs_assigned] = nt_example_open_pack(s_pack_paths[s_packs_assigned]);
         } else {
             s_full_quality = true;
         }
@@ -620,9 +616,6 @@ int main(int argc, char **argv) {
 
     /* 5. I/O init */
     nt_http_init();
-#ifndef NT_PLATFORM_WEB
-    nt_fs_init();
-#endif
     nt_blob_init(2);
     nt_resource_init();
     nt_resource_register_type(NT_ASSET_BLOB, nt_blob_activate, nt_blob_deactivate);
@@ -669,7 +662,7 @@ int main(int argc, char **argv) {
     s_neutral_normal_handle = nt_resource_declare(ASSET_TEXTURE_SPONZA_NEUTRAL_NORMAL, NT_ASSET_TEXTURE);
 
     /* 15. Open core now; the other packs open in sequence in frame() */
-    s_packs[PACK_CORE] = nt_resource_open(s_pack_paths[PACK_CORE]);
+    s_packs[PACK_CORE] = nt_example_open_pack(s_pack_paths[PACK_CORE]);
 
     /* 17. Loading screen stays until the scene meshes are ready (see frame()) */
 
@@ -726,7 +719,6 @@ int main(int argc, char **argv) {
     }
     nt_resource_shutdown();
     nt_blob_shutdown();
-    nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
     nt_gfx_shutdown();

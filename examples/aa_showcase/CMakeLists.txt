@@ -20,7 +20,7 @@ target_include_directories(aa_showcase PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/gene
 if(EMSCRIPTEN)
     target_link_libraries(aa_showcase PRIVATE nt_platform_web nt_platform nt_gfx nt_http nt_clipboard_stub nt_basisu_transcoder_stub nt_meshwire_stub)
 else()
-    target_link_libraries(aa_showcase PRIVATE nt_gfx nt_http_stub nt_fs nt_clipboard_stub nt_platform nt_basisu_transcoder_stub nt_meshwire_stub)
+    target_link_libraries(aa_showcase PRIVATE nt_gfx nt_http_stub nt_clipboard_stub nt_platform nt_basisu_transcoder_stub nt_meshwire_stub)
 endif()
 
 nt_set_warning_flags(aa_showcase)

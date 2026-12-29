@@ -8,7 +8,7 @@
 #include "blob/nt_blob.h"
 #include "resource/nt_resource.h"
 #include "hash/nt_hash.h"
-#include "fs/nt_fs.h"
+#include "http/nt_http_internal.h"
 #include "time/nt_time.h"
 #include "nt_blob_format.h"
 #include "nt_mesh_format.h"
@@ -81,10 +81,53 @@ typedef struct {
     uint8_t tag;          /* first payload byte after a blob header */
 } entry_t;                // NOLINT(clang-analyzer-optin.performance.Padding) -- field order follows the initializers
 
+#define DISK_FILE "build/test_resource_disk.ntpack"
 #define MAX_FILES (NT_RESOURCE_MAX_PACKS + 1U)
 
-static char s_files[MAX_FILES][96];
+typedef struct {
+    char url[96];
+    uint8_t *data;
+    uint32_t size;
+    bool hidden; /* the server answers s_hidden_status */
+} file_t;
+
+static file_t s_files[MAX_FILES]; /* what the server behind nt_http holds */
 static uint32_t s_file_count;
+static uint16_t s_hidden_status; /* 0: the server never answers */
+
+static file_t *find_file(const char *url) {
+    for (uint32_t i = 0; i < s_file_count; i++) {
+        if (strcmp(s_files[i].url, url) == 0) {
+            return &s_files[i];
+        }
+    }
+    return NULL;
+}
+
+/* The backend of nt_http. A request ends at once, but its slot stays taken until the registry reads the result. */
+bool nt_http_backend_init(void) { return true; }
+void nt_http_backend_shutdown(void) {}
+void nt_http_backend_update(void) {}
+void nt_http_backend_cancel(uint16_t slot_index) { (void)slot_index; }
+void nt_http_backend_request(uint16_t slot_index) {
+    NtHttpSlot *slot = nt_http_get_slot(slot_index);
+    const file_t *file = find_file(slot->url);
+    if (file == NULL) {
+        slot->state = (uint8_t)NT_HTTP_STATE_FAILED; /* no such server */
+        return;
+    }
+    if (file->hidden && s_hidden_status == 0) {
+        return;
+    }
+    slot->state = (uint8_t)NT_HTTP_STATE_DONE;
+    slot->status = file->hidden ? s_hidden_status : 200;
+    if (file->size > 0) { /* a hidden file is sent too: only the status rejects it */
+        slot->data = (uint8_t *)malloc(file->size);
+        TEST_ASSERT_NOT_NULL(slot->data);
+        memcpy(slot->data, file->data, file->size);
+        slot->size = file->size;
+    }
+}
 
 static nt_hash64_t eid(const char *name) { return nt_hash64_str(name); }
 
@@ -94,6 +137,10 @@ static nt_pack_t fid(const char *name) {
     (void)snprintf(path, sizeof path, "build/test_resource_%s.ntpack", name);
     return (nt_pack_t){nt_hash32_str(path).value};
 }
+
+static uint32_t s_max_attempts; /* of the packs opened from now on */
+
+static nt_pack_t open_url(const char *url) { return nt_resource_open_url(url, s_max_attempts); }
 
 /* Returns malloc'd sealed bytes. */
 static uint8_t *build_pack(const entry_t *specs, uint32_t count, uint32_t *out_size) {
@@ -127,22 +174,28 @@ static uint8_t *build_pack(const entry_t *specs, uint32_t count, uint32_t *out_s
     return blob;
 }
 
-static void write_bytes(const char *path, const uint8_t *data, uint32_t size) {
-    FILE *file = fopen(path, "wb");
-    TEST_ASSERT_NOT_NULL(file);
-    const size_t written = fwrite(data, 1, size, file);
-    TEST_ASSERT_EQUAL_INT(0, fclose(file));
-    TEST_ASSERT_EQUAL_UINT32(size, (uint32_t)written);
+/* Puts a copy on the server, over the file of the same URL. */
+static void write_bytes(const char *url, const uint8_t *data, uint32_t size) {
+    file_t *file = find_file(url);
+    if (file == NULL) {
+        TEST_ASSERT_LESS_THAN_UINT32(MAX_FILES, s_file_count);
+        file = &s_files[s_file_count++];
+        (void)snprintf(file->url, sizeof file->url, "%s", url);
+    }
+    free(file->data);
+    file->data = (uint8_t *)malloc(size + 1U);
+    TEST_ASSERT_NOT_NULL(file->data);
+    memcpy(file->data, data, size);
+    file->size = size;
 }
 
-/* The returned path lives until tearDown, which removes the file. Frees blob. */
+/* The returned URL lives until tearDown. Frees blob. */
 static const char *write_blob(const char *pack, uint8_t *blob, uint32_t size) {
-    TEST_ASSERT_LESS_THAN_UINT32(MAX_FILES, s_file_count);
-    char *path = s_files[s_file_count++];
-    (void)snprintf(path, sizeof s_files[0], "build/test_resource_%s.ntpack", pack);
-    write_bytes(path, blob, size);
+    char url[96];
+    (void)snprintf(url, sizeof url, "build/test_resource_%s.ntpack", pack);
+    write_bytes(url, blob, size);
     free(blob);
-    return path;
+    return find_file(url)->url;
 }
 
 static const char *write_pack(const char *pack, const entry_t *specs, uint32_t count) {
@@ -156,7 +209,7 @@ static const char *load_file(const char *pack, const entry_t *specs, uint32_t co
     const char *path = write_pack(pack, specs, count);
     char passed[96];
     memcpy(passed, path, sizeof passed);
-    TEST_ASSERT_EQUAL_UINT32(fid(pack).id, nt_resource_open(passed).id);
+    TEST_ASSERT_EQUAL_UINT32(fid(pack).id, open_url(passed).id);
     memset(passed, 0, sizeof passed); /* later reads must not need the caller's string */
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid(pack)));
@@ -170,38 +223,35 @@ static nt_pack_t open_pack(const char *pack, const entry_t *specs, uint32_t coun
 
 /* The same for bytes the test built itself, a pack or not. */
 static nt_pack_t open_blob(const char *pack, uint8_t *blob, uint32_t size) {
-    const nt_pack_t opened = nt_resource_open(write_blob(pack, blob, size));
+    const nt_pack_t opened = open_url(write_blob(pack, blob, size));
     nt_resource_step();
     return opened;
 }
 
-static void set_file_hidden(const char *path, bool hidden) {
-    char away[128];
-    (void)snprintf(away, sizeof away, "%s.hidden", path);
-    TEST_ASSERT_EQUAL_INT(0, rename(hidden ? path : away, hidden ? away : path));
-}
+static void set_file_hidden(const char *url, bool hidden) { find_file(url)->hidden = hidden; }
 // #endregion
 
 // #region observation
 static void steps(uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
+        s_now += 8.0; /* the longest wait between two attempts */
         nt_resource_step();
     }
 }
 
 /* A request holds its I/O slot until the result is taken, so the free ones tell how many are out. */
 static uint32_t free_io_slots(void) {
-    nt_fs_request_t held[NT_FS_MAX_REQUESTS];
+    nt_http_request_t held[NT_HTTP_MAX_REQUESTS];
     uint32_t count = 0;
-    while (count < NT_FS_MAX_REQUESTS) {
-        held[count] = nt_fs_read_file("build/test_resource_no_such_file");
+    while (count < NT_HTTP_MAX_REQUESTS) {
+        held[count] = nt_http_request("build/test_resource_no_such_file");
         if (held[count].id == 0) {
             break;
         }
         count++;
     }
     for (uint32_t i = 0; i < count; i++) {
-        nt_fs_free(held[i]);
+        nt_http_free(held[i]);
     }
     return count;
 }
@@ -256,9 +306,11 @@ void setUp(void) {
     s_fail_next = 0;
     s_activate_seconds = 0.0;
     s_now = 0.0;
+    s_max_attempts = 0;
+    s_hidden_status = 503;
     memset(s_dead, 0, sizeof s_dead);
     nt_blob_init(8);
-    nt_fs_init();
+    nt_http_init();
     nt_resource_init();
     register_counting(NT_ASSET_MESH);
     register_counting(NT_ASSET_TEXTURE);
@@ -268,14 +320,13 @@ void setUp(void) {
 void tearDown(void) {
     nt_resource_shutdown();
     nt_blob_shutdown();
-    nt_fs_shutdown();
+    nt_http_shutdown();
     for (uint32_t i = 0; i < s_file_count; i++) {
-        char away[128];
-        (void)snprintf(away, sizeof away, "%s.hidden", s_files[i]);
-        (void)remove(s_files[i]);
-        (void)remove(away);
+        free(s_files[i].data);
+        s_files[i] = (file_t){0};
     }
     s_file_count = 0;
+    (void)remove(DISK_FILE);
 }
 
 static const entry_t s_one_tex[] = {{"rock", NT_ASSET_TEXTURE, NULL, 0}};
@@ -297,8 +348,6 @@ static void test_second_init_asserts(void) { EXPECT_ASSERT_WITH(nt_resource_init
 static void test_settings_before_init_assert(void) {
     nt_resource_shutdown();
     EXPECT_ASSERT_WITH(nt_resource_set_activate_time_budget(1.0F), "not initialized");
-    EXPECT_ASSERT_WITH(nt_resource_set_retry_policy(1, 1, 1), "not initialized");
-    EXPECT_ASSERT_WITH(nt_resource_set_http_idle_timeout(1), "not initialized");
 }
 
 static void test_declare_returns_stable_handles(void) {
@@ -404,7 +453,7 @@ static void test_bad_version_asserts(void) {
     uint8_t *blob = build_pack(NULL, 0, &size);
     ((NtPackHeader *)blob)->version = 99;
     nt_test_seal_pack(blob, size);
-    nt_resource_open(write_blob("ver", blob, size));
+    open_url(write_blob("ver", blob, size));
     EXPECT_ASSERT_WITH(nt_resource_step(), "pack version mismatch");
 }
 
@@ -474,7 +523,7 @@ static void test_manifest_violations_assert(void) {
             break;
         }
         nt_test_seal_pack(blob, size);
-        nt_resource_open(write_blob("violation", blob, size));
+        open_url(write_blob("violation", blob, size));
         EXPECT_ASSERT_WITH(nt_resource_step(), expected[violation]);
         tearDown();
         setUp();
@@ -554,9 +603,9 @@ static void expect_progress(nt_pack_t pack, uint64_t bytes) {
 static void test_one_step_takes_every_pack_that_arrived(void) {
     uint8_t *garbage = (uint8_t *)calloc(1, 64);
     TEST_ASSERT_NOT_NULL(garbage);
-    nt_resource_open(write_pack("first", s_one_tex, 1));
-    nt_resource_open(write_blob("damaged", garbage, 64));
-    nt_resource_open(write_pack("last", s_one_tex, 1));
+    open_url(write_pack("first", s_one_tex, 1));
+    open_url(write_blob("damaged", garbage, 64));
+    open_url(write_pack("last", s_one_tex, 1));
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("first")));
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("damaged")));
@@ -566,7 +615,7 @@ static void test_one_step_takes_every_pack_that_arrived(void) {
 static void test_open_reads_the_file_in_the_next_step(void) {
     const char *path = write_pack("plain", s_one_mesh, 1);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(fid("plain")));
-    nt_resource_open(path);
+    open_url(path);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("plain")));
     TEST_ASSERT_EQUAL_UINT32(0, totals().entries);
     expect_progress(fid("plain"), 0);
@@ -590,35 +639,35 @@ static void test_open_reads_the_file_in_the_next_step(void) {
 }
 
 static void expect_load_fails(const char *path) {
-    nt_resource_set_retry_policy(3, 0, 0);
-    const nt_pack_t pack = nt_resource_open(path);
+    s_max_attempts = 3;
+    const nt_pack_t pack = open_url(path);
     steps(4); /* three attempts, each a read and a poll; the last poll is still ahead */
     TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(pack));
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(pack));
 }
 
-static void test_missing_file_fails_after_the_attempt_limit(void) { expect_load_fails("build/test_resource_no_such_file"); }
+static void test_broken_transfer_fails_after_the_attempt_limit(void) { expect_load_fails("build/test_resource_no_such_file"); }
 
-/* The step took a failed attempt: the next read starts `seconds` later, not before. */
+/* The step took a failed attempt: the next request starts `seconds` later, not before. */
 static void expect_retry_after(double seconds) {
     s_now += seconds - 0.125;
     nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
     s_now += 0.125;
     nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots());
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS - 1, free_io_slots());
 }
 
 static void test_retry_delay_grows_to_the_limit(void) {
     const char *path = write_pack("late", s_one_tex, 1);
     set_file_hidden(path, true);
-    nt_resource_set_retry_policy(4, 1000, 2000);
-    nt_resource_open(path);
-    static const double delays[] = {1.0, 1.5, 2.0}; /* the third would be 2.25 */
-    for (uint32_t i = 0; i < 3; i++) {
+    s_max_attempts = 7;
+    open_url(path);
+    static const double delays[] = {0.5, 1.0, 2.0, 4.0, 8.0, 8.0};
+    for (uint32_t i = 0; i < 6; i++) {
         nt_resource_step();
-        if (i == 2) {
+        if (i == 5) {
             set_file_hidden(path, false);
         }
         expect_retry_after(delays[i]);
@@ -627,31 +676,164 @@ static void test_retry_delay_grows_to_the_limit(void) {
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("late")));
 }
 
-static void test_default_retry_starts_at_500_ms_and_never_gives_up(void) {
+static void test_load_without_a_limit_never_gives_up(void) {
     const char *path = write_pack("late", s_one_tex, 1);
     set_file_hidden(path, true);
-    nt_resource_open(path);
-    nt_resource_step();
-    expect_retry_after(0.5);
-    for (uint32_t i = 0; i < 100; i++) {
-        nt_resource_step(); /* takes the failure */
-        s_now += 10.0;
-        nt_resource_step();
-        TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots()); /* reads again */
-    }
-    nt_resource_step();
+    open_url(path);
+    steps(200);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("late")));
     set_file_hidden(path, false);
-    expect_retry_after(10.0);
-    nt_resource_step();
+    steps(3); /* the request on its way fails, the next one brings the pack */
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("late")));
 }
 
-/* A completed read with no bytes is a failed attempt, not a request stuck in flight. */
-static void test_empty_file_fails_after_the_attempt_limit(void) {
+static void test_client_error_fails_the_pack_at_once(void) {
+    static const struct {
+        uint16_t status;
+        nt_pack_state_t state;
+    } cases[] = {
+        {403, NT_PACK_STATE_FAILED},  {404, NT_PACK_STATE_FAILED},  {410, NT_PACK_STATE_FAILED},  {408, NT_PACK_STATE_LOADING},
+        {429, NT_PACK_STATE_LOADING}, {500, NT_PACK_STATE_LOADING}, {503, NT_PACK_STATE_LOADING},
+    };
+    const char *path = write_pack("status", s_one_tex, 1);
+    set_file_hidden(path, true);
+    for (uint32_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        s_hidden_status = cases[i].status;
+        open_url(path);
+        nt_resource_step();
+        TEST_ASSERT_EQUAL_MESSAGE(cases[i].state, nt_resource_pack_state(fid("status")), "status");
+        TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
+        nt_resource_unload(fid("status"));
+        nt_resource_step();
+    }
+}
+
+static void test_stalled_request_is_a_failed_attempt(void) {
+    const char *path = write_pack("stall", s_one_tex, 1);
+    set_file_hidden(path, true);
+    s_hidden_status = 0;
+    open_url(path);
+    nt_http_update(); /* starts the idle clock */
+    s_now += 29.0;
+    nt_http_update();
+    nt_resource_step();
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS - 1, free_io_slots());
+    s_now += 1.0;
+    nt_http_update();
+    nt_resource_step();
+    set_file_hidden(path, false);
+    expect_retry_after(0.5);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("stall")));
+}
+
+/* Waiting for a slot is not an attempt: a pack that waited still has its only one. */
+static void test_packs_beyond_the_http_slots_keep_their_attempts(void) {
+    enum { PACKS = NT_HTTP_MAX_REQUESTS + 4 };
+    nt_pack_t packs[PACKS];
+    s_max_attempts = 1;
+    for (uint32_t i = 0; i < PACKS; i++) {
+        char name[16];
+        (void)snprintf(name, sizeof name, "many%u", i);
+        const char *path = write_pack(name, s_one_tex, 1);
+        set_file_hidden(path, i == PACKS - 1);
+        packs[i] = open_url(path);
+    }
+    steps(3);
+    for (uint32_t i = 0; i < PACKS; i++) {
+        TEST_ASSERT_EQUAL(i < PACKS - 1 ? NT_PACK_STATE_READY : NT_PACK_STATE_FAILED, nt_resource_pack_state(packs[i]));
+    }
+}
+
+/* An answer without bytes is a failed attempt, not a request stuck in flight. */
+static void test_empty_body_fails_after_the_attempt_limit(void) {
     const char *path = write_pack("zero", NULL, 0);
     write_bytes(path, (const uint8_t *)"", 0);
     expect_load_fails(path);
+}
+// #endregion
+
+// #region files
+
+static void write_disk(const entry_t *specs, uint32_t count) {
+    uint32_t size = 0;
+    uint8_t *blob = build_pack(specs, count, &size);
+    FILE *file = fopen(DISK_FILE, "wb");
+    TEST_ASSERT_NOT_NULL(file);
+    const size_t written = fwrite(blob, 1, size, file);
+    free(blob);
+    TEST_ASSERT_EQUAL_INT(0, fclose(file));
+    TEST_ASSERT_EQUAL_UINT32(size, (uint32_t)written);
+}
+
+/* No second read: the file that appears later is not noticed. */
+static void test_missing_file_fails_at_once(void) {
+    const nt_pack_t pack = nt_resource_open_file(DISK_FILE);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(pack));
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(pack));
+    write_disk(s_one_tex, 1);
+    steps(3);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(pack));
+    nt_resource_unload(pack);
+    (void)nt_resource_open_file(DISK_FILE);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pack));
+}
+
+static void test_empty_file_fails(void) {
+    FILE *file = fopen(DISK_FILE, "wb");
+    TEST_ASSERT_NOT_NULL(file);
+    (void)fclose(file);
+    const nt_pack_t pack = nt_resource_open_file(DISK_FILE);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(pack));
+}
+
+/* A server that holds other bytes under the same path proves where the reread went. */
+static void test_pack_is_reread_from_where_it_was_opened(void) {
+    write_disk(s_one_tex, 1);
+    write_bytes(DISK_FILE, (const uint8_t *)"not a pack at all", 17);
+    const nt_pack_t pack = nt_resource_open_file(DISK_FILE);
+    nt_resource_step();
+    nt_resource_assign_all(pack);
+    nt_resource_close(pack);
+    steps(2);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, info_of(pack).state);
+    nt_resource_restore_gpu();
+    steps(3);
+    TEST_ASSERT_TRUE(nt_resource_is_ready(tex("rock")));
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
+
+    TEST_ASSERT_EQUAL_INT(0, remove(DISK_FILE));
+    nt_resource_restore_gpu();
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, info_of(pack).state);
+    TEST_ASSERT_EQUAL(NT_ASSET_STATE_FAILED, nt_resource_get_state(tex("rock")));
+    write_disk(s_one_tex, 1);
+    nt_resource_restore_gpu();
+    steps(3);
+    TEST_ASSERT_TRUE(nt_resource_is_ready(tex("rock")));
+
+    TEST_ASSERT_EQUAL_UINT32(pack.id, open_url(DISK_FILE).id); /* the last open decides */
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(pack));
+}
+
+static void test_changed_disk_file_is_taken_in_one_frame(void) {
+    write_disk(s_one_tex, 1);
+    const nt_pack_t pack = nt_resource_open_file(DISK_FILE);
+    nt_resource_step();
+    nt_resource_assign_all(pack);
+    nt_resource_step();
+    write_disk(s_one_mesh, 1);
+    nt_resource_unload(pack);
+    (void)nt_resource_open_file(DISK_FILE);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pack));
+    nt_resource_assign_all(pack);
+    nt_resource_step();
+    TEST_ASSERT_TRUE(nt_resource_is_ready(mesh("hull")));
 }
 // #endregion
 
@@ -683,7 +865,7 @@ static void test_assign_from_a_pack_that_is_not_ready_asserts(void) {
     NT_TEST_EXPECT_ASSERT(nt_resource_assign(res, fid("unknown"), eid("rock")));
     NT_TEST_EXPECT_ASSERT(nt_resource_assign_all(fid("unknown")));
     const char *path = write_pack("late", s_one_tex, 1);
-    nt_resource_open(path);
+    open_url(path);
     NT_TEST_EXPECT_ASSERT(nt_resource_assign(res, fid("late"), eid("rock")));
     NT_TEST_EXPECT_ASSERT(nt_resource_assign_all(fid("late")));
     nt_resource_step();
@@ -704,8 +886,8 @@ static void test_assign_missing_entry_or_wrong_type_asserts(void) {
 
 static void test_opening_an_open_pack_asserts(void) {
     const char *path = write_pack("twice", s_one_tex, 1);
-    nt_resource_open(path);
-    EXPECT_ASSERT_WITH(nt_resource_open(path), "already open");
+    open_url(path);
+    EXPECT_ASSERT_WITH(open_url(path), "already open");
 }
 
 static void test_zero_id_is_a_pack_never_opened(void) {
@@ -725,9 +907,9 @@ static void test_pack_records_run_out(void) {
     TEST_ASSERT_EQUAL_UINT32(NT_RESOURCE_MAX_PACKS, totals().packs);
     nt_resource_close(fid("full0"));
     const char *extra = write_pack("extra", s_one_tex, 1);
-    EXPECT_ASSERT_WITH(nt_resource_open(extra), "NT_RESOURCE_MAX_PACKS");
+    EXPECT_ASSERT_WITH(open_url(extra), "NT_RESOURCE_MAX_PACKS");
     nt_resource_step();
-    nt_resource_open(extra);
+    open_url(extra);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("extra")));
 }
@@ -1036,17 +1218,17 @@ static void test_close_before_creation_keeps_bytes_until_the_budget_is_done(void
 
 static void test_close_before_the_list_is_read_forgets_the_pack(void) {
     const char *path = write_pack("early", s_one_tex, 1);
-    nt_resource_open(path);
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots());
+    open_url(path);
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS - 1, free_io_slots());
     nt_resource_close(fid("early"));
     TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(fid("early")));
     nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
     TEST_ASSERT_EQUAL_UINT32(0, totals().packs);
-    nt_resource_open(path);
+    open_url(path);
     nt_resource_unload(fid("early")); /* the same without a close */
     nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
     TEST_ASSERT_EQUAL_UINT32(0, totals().packs);
 }
 
@@ -1055,7 +1237,7 @@ static void test_close_and_open_in_one_frame_reads_again_and_keeps_the_objects(v
     nt_resource_assign_all(fid("same"));
     nt_resource_step();
     nt_resource_close(fid("same"));
-    nt_resource_open(path);
+    open_url(path);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("same")));
     TEST_ASSERT_NULL(nt_resource_entry_bytes(fid("same"), eid("rock"), NULL)); /* the old bytes go before the read ends */
     expect_progress(fid("same"), 0);
@@ -1068,11 +1250,11 @@ static void test_close_and_open_in_one_frame_reads_again_and_keeps_the_objects(v
 
 static void test_open_during_a_read_reads_the_file_again(void) {
     const char *path = write_pack("again", s_one_tex, 1);
-    nt_resource_open(path);
+    open_url(path);
     nt_resource_close(fid("again"));
     (void)write_pack("again", s_three_tex, 3); /* the first read has the old bytes */
-    nt_resource_open(path);
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots());
+    open_url(path);
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS - 1, free_io_slots());
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("again")));
     TEST_ASSERT_EQUAL_UINT16(3, info_of(fid("again")).entry_count);
@@ -1082,7 +1264,7 @@ static void test_reopened_pack_no_name_uses_drops_its_old_list_before_the_read_e
     const char *path = load_file("gone", s_one_tex, 1);
     set_file_hidden(path, true);
     nt_resource_close(fid("gone"));
-    nt_resource_open(path);
+    open_url(path);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("gone")));
     TEST_ASSERT_EQUAL_UINT32(0, totals().entries);
@@ -1096,11 +1278,11 @@ static void test_open_and_losses_before_the_step_start_one_read(void) {
     nt_resource_close(fid("re"));
     nt_resource_step();
     nt_resource_restore_gpu();
-    nt_resource_open(path); /* starts the only read: a loss alone waits for the step */
+    open_url(path); /* starts the only read: a loss alone waits for the step */
     nt_resource_restore_gpu();
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots());
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS - 1, free_io_slots());
     steps(3); /* a second request would keep a slot */
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
     assert_counts(2, 1);
     TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE + 1U, nt_resource_get(tex("rock")));
 }
@@ -1112,15 +1294,14 @@ static void test_open_during_a_retry_wait_reads_at_once(void) {
     nt_resource_close(fid("wait"));
     nt_resource_step();
     set_file_hidden(path, true);
-    nt_resource_set_retry_policy(0, 1000000, 1000000);
     nt_resource_restore_gpu();
-    steps(2); /* reads, fails, waits */
+    nt_resource_step(); /* asks, fails, waits */
     set_file_hidden(path, false);
     nt_resource_restore_gpu(); /* a second loss does not cut the wait short */
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, info_of(fid("wait")).state);
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
-    nt_resource_open(path);
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
+    open_url(path);
     steps(2);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("wait")));
     TEST_ASSERT_TRUE(nt_resource_is_ready(tex("rock")));
@@ -1238,16 +1419,15 @@ static void test_reread_stops_once_no_name_waits_for_it(void) {
     nt_resource_close(fid("off"));
     nt_resource_step();
     set_file_hidden(path, true);
-    nt_resource_set_retry_policy(0, 0, 0);
     nt_resource_restore_gpu();
     steps(2); /* the first attempt failed, the second is out */
     TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, info_of(fid("off")).state);
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS - 1, free_io_slots());
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS - 1, free_io_slots());
     nt_resource_clear(tex("rock"));
     for (uint32_t i = 0; i < 3; i++) {
         nt_resource_step();
         TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, info_of(fid("off")).state);
-        TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
+        TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
     }
     assert_counts(1, 1);
     TEST_ASSERT_TRUE(nt_resource_is_ready(blob_name("data")));
@@ -1269,7 +1449,6 @@ static void check_loss_with_pending_hd(bool hd_first) {
     nt_resource_close(fid("hd_pack"));
     steps(2);
     TEST_ASSERT_EQUAL_UINT32(0, totals().bytes);
-    nt_resource_set_retry_policy(0, 0, 0);
     const char *late = hd_first ? sd_path : hd_path;
     set_file_hidden(late, true);
 
@@ -1287,14 +1466,14 @@ static void check_loss_with_pending_hd(bool hd_first) {
         TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE + 2U, nt_resource_get(env));
     }
     TEST_ASSERT_EQUAL_UINT32(1, totals().packs);
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
 }
 
 static void test_loss_with_pending_hd_arriving_first(void) { check_loss_with_pending_hd(true); }
 static void test_loss_with_pending_hd_arriving_second(void) { check_loss_with_pending_hd(false); }
 
 static void test_loss_with_a_visible_stub_while_the_pack_loads(void) {
-    nt_resource_open(write_pack("ground_pack", s_one_tex, 1));
+    open_url(write_pack("ground_pack", s_one_tex, 1));
     const nt_resource_t ground = tex("rock");
     nt_resource_bind(ground, 7);
     nt_resource_restore_gpu();
@@ -1314,43 +1493,68 @@ static void test_loss_with_a_visible_stub_while_the_pack_loads(void) {
     TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE, nt_resource_get(ground));
 }
 
-static void test_retry_series_restarts_for_each_reread(void) {
+static void test_waits_start_again_for_each_reread(void) {
     const char *path = load_file("series", s_one_tex, 1);
     nt_resource_assign_all(fid("series"));
     nt_resource_step();
     nt_resource_close(fid("series"));
     nt_resource_step();
-    nt_resource_set_retry_policy(3, 0, 0);
-    for (uint32_t i = 0; i < 3; i++) {
+    for (uint32_t i = 0; i < 2; i++) {
         set_file_hidden(path, true);
         nt_resource_restore_gpu();
-        steps(2); /* two of the three attempts miss the file */
+        nt_resource_step();
+        expect_retry_after(0.5);
+        nt_resource_step();
         set_file_hidden(path, false);
-        steps(5); /* created, then the bytes are freed */
+        expect_retry_after(1.0);
+        steps(3); /* the bytes arrive, the texture is created, the bytes go */
         TEST_ASSERT_TRUE(nt_resource_is_ready(tex("rock")));
+        TEST_ASSERT_EQUAL_UINT32(0, totals().bytes);
     }
+}
+
+/* The load the game started, over or still under way, had two attempts; the names need the file whatever it takes. */
+static void check_loss_lifts_the_attempt_limit(bool under_way) {
+    s_max_attempts = 2;
+    const char *path = load_file("limit", s_one_tex, 1);
+    nt_resource_assign_all(fid("limit"));
+    nt_resource_close(fid("limit"));
+    steps(2);
     set_file_hidden(path, true);
+    if (under_way) {
+        open_url(path);
+    }
+    nt_resource_restore_gpu();
+    steps(20);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, info_of(fid("limit")).state);
+    set_file_hidden(path, false);
+    steps(4);
+    TEST_ASSERT_TRUE(nt_resource_is_ready(tex("rock")));
+}
+
+static void test_reread_has_no_attempt_limit(void) { check_loss_lifts_the_attempt_limit(false); }
+static void test_loss_lifts_the_limit_of_a_load_names_wait_for(void) { check_loss_lifts_the_attempt_limit(true); }
+
+static void test_loss_keeps_the_limit_of_a_load_no_name_waits_for(void) {
+    s_max_attempts = 2;
+    const char *path = write_pack("boot", s_one_tex, 1);
+    set_file_hidden(path, true);
+    open_url(path);
     nt_resource_restore_gpu();
     steps(4);
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, info_of(fid("series")).state);
-    nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, info_of(fid("series")).state);
-    TEST_ASSERT_EQUAL(NT_ASSET_STATE_FAILED, nt_resource_get_state(tex("rock")));
-    nt_resource_bind(tex("other"), 7);
-    nt_resource_step(); /* unrelated work starts no new series */
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, info_of(fid("series")).state);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("boot")));
 }
 
 static void test_failed_first_load_is_retried_in_one_frame(void) {
     const char *path = write_pack("first", s_one_tex, 1);
     set_file_hidden(path, true);
-    nt_resource_set_retry_policy(1, 0, 0);
-    const nt_pack_t pack = nt_resource_open(path);
+    s_max_attempts = 1;
+    const nt_pack_t pack = open_url(path);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(pack));
     set_file_hidden(path, false);
     nt_resource_unload(pack);
-    TEST_ASSERT_EQUAL_UINT32(pack.id, nt_resource_open(path).id);
+    TEST_ASSERT_EQUAL_UINT32(pack.id, open_url(path).id);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pack));
 }
@@ -1363,13 +1567,13 @@ static void test_reopening_after_a_failed_reread_fills_the_names(void) {
     nt_resource_bind(tex("b"), 7); /* a later choice stays */
     nt_resource_step();
     set_file_hidden(path, true);
-    nt_resource_set_retry_policy(1, 0, 0);
+    s_hidden_status = 404;
     nt_resource_restore_gpu();
     steps(2);
     TEST_ASSERT_EQUAL(NT_ASSET_STATE_FAILED, nt_resource_get_state(tex("a")));
     set_file_hidden(path, false);
 
-    (void)nt_resource_open(path);
+    (void)open_url(path);
     nt_resource_close(fid("back"));
     TEST_ASSERT_EQUAL(NT_ASSET_STATE_REGISTERED, nt_resource_get_state(tex("a"))); /* waiting again */
     steps(3);
@@ -1387,16 +1591,19 @@ static void check_next_loss_rereads_a_failed_pack(const char *pack, bool open) {
     nt_resource_close(fid(pack));
     nt_resource_step();
     set_file_hidden(path, true);
-    nt_resource_set_retry_policy(1, 0, 0);
+    s_hidden_status = 404;
     nt_resource_restore_gpu();
     steps(2);
     if (open) {
-        nt_resource_open(path);
+        open_url(path);
         nt_resource_step();
     }
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, info_of(fid(pack)).state);
     TEST_ASSERT_EQUAL(NT_ASSET_STATE_FAILED, nt_resource_get_state(tex("rock")));
     set_file_hidden(path, false);
+    nt_resource_bind(tex("other"), 7);
+    nt_resource_step(); /* unrelated work starts no new load */
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, info_of(fid(pack)).state);
     nt_resource_restore_gpu();
     steps(2);
     TEST_ASSERT_TRUE(nt_resource_is_ready(tex("rock")));
@@ -1410,14 +1617,14 @@ static void test_next_loss_leaves_a_failed_pack_no_name_waits_for(void) {
     nt_resource_close(fid("idle"));
     steps(2);
     set_file_hidden(path, true);
-    nt_resource_set_retry_policy(1, 0, 0);
+    s_hidden_status = 404;
     nt_resource_restore_gpu();
     steps(2);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, info_of(fid("idle")).state);
     nt_resource_clear(tex("rock"));
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, info_of(fid("idle")).state);
-    nt_resource_open(path);
+    open_url(path);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("idle")));
     set_file_hidden(path, false); /* a reread would succeed */
@@ -1428,32 +1635,6 @@ static void test_next_loss_leaves_a_failed_pack_no_name_waits_for(void) {
 
 static void test_next_loss_rereads_a_failed_closed_pack(void) { check_next_loss_rereads_a_failed_pack("again", false); }
 static void test_next_loss_rereads_a_failed_open_pack(void) { check_next_loss_rereads_a_failed_pack("again", true); }
-
-/* One restore can reread more closed packs than there are I/O slots: finding none is a failed attempt, not a failed pack. */
-static void test_reread_without_io_slot_follows_retry_policy(void) {
-    (void)load_file("busy", s_one_tex, 1);
-    nt_resource_assign_all(fid("busy"));
-    nt_resource_step();
-    nt_resource_close(fid("busy"));
-    nt_resource_step();
-    nt_resource_set_retry_policy(3, 0, 0); /* the first step makes two attempts */
-    nt_fs_request_t held[NT_FS_MAX_REQUESTS];
-    for (uint32_t i = 0; i < NT_FS_MAX_REQUESTS; i++) {
-        held[i] = nt_fs_read_file("build/test_resource_no_such_file");
-    }
-    nt_resource_restore_gpu();
-    nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, info_of(fid("busy")).state);
-    nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, info_of(fid("busy")).state);
-    for (uint32_t i = 0; i < NT_FS_MAX_REQUESTS; i++) {
-        nt_fs_free(held[i]);
-    }
-    nt_resource_restore_gpu();
-    steps(4);
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, info_of(fid("busy")).state);
-    assert_counts(2, 1);
-}
 
 static void check_changed_file_fails_the_reread(bool damaged) {
     const entry_t first[] = {{"hull", NT_ASSET_MESH, NULL, 0}, {"data", NT_ASSET_BLOB, NULL, 5}};
@@ -1480,7 +1661,7 @@ static void check_changed_file_fails_the_reread(bool damaged) {
     TEST_ASSERT_TRUE(nt_resource_is_ready(blob_name("data")));
     TEST_ASSERT_EQUAL_UINT32(cpu, nt_resource_get(blob_name("data")));
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("bystander")));
-    TEST_ASSERT_EQUAL_UINT32(NT_FS_MAX_REQUESTS, free_io_slots());
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
     assert_counts(1, 1);
 }
 
@@ -1488,7 +1669,7 @@ static void test_damaged_file_fails_the_reread(void) { check_changed_file_fails_
 static void test_other_file_fails_the_reread_while_names_use_the_old(void) {
     check_changed_file_fails_the_reread(false);
     nt_resource_unload(fid("changed")); /* closed already */
-    nt_resource_open("build/test_resource_changed.ntpack");
+    open_url("build/test_resource_changed.ntpack");
     nt_resource_step();
     nt_resource_assign_all(fid("changed"));
     nt_resource_step();
@@ -1502,7 +1683,7 @@ static void test_opening_a_changed_file_fails_while_names_use_the_old(void) {
     nt_resource_step();
     (void)write_pack("swap", s_one_tex, 1);
     nt_resource_close(fid("swap"));
-    nt_resource_open(path);
+    open_url(path);
     steps(2);
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("swap")));
     TEST_ASSERT_NULL(nt_resource_entry_bytes(fid("swap"), eid("hull"), NULL));
@@ -1515,7 +1696,7 @@ static void test_changed_file_is_taken_in_one_frame(void) {
     nt_resource_step();
     (void)write_pack("live", s_one_mesh, 1);
     nt_resource_unload(fid("live"));
-    nt_resource_open(path);
+    open_url(path);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("live")));
     assert_counts(1, 1);
@@ -1607,7 +1788,7 @@ static void test_entry_bytes_need_an_open_resident_pack(void) {
     uint32_t size = 99;
     TEST_ASSERT_NULL(nt_resource_entry_bytes(fid("font"), eid("font"), &size));
     TEST_ASSERT_EQUAL_UINT32(0, size);
-    nt_resource_open(path);
+    open_url(path);
     TEST_ASSERT_NULL(nt_resource_entry_bytes(fid("font"), eid("font"), &size));
     nt_resource_step();
     const uint8_t *bytes = nt_resource_entry_bytes(fid("font"), eid("font"), &size);
@@ -1627,7 +1808,7 @@ static void test_entry_bytes_need_an_open_resident_pack(void) {
     steps(3);
     assert_counts(2, 1);
     TEST_ASSERT_NULL(nt_resource_entry_bytes(fid("font"), eid("font"), &size));
-    nt_resource_open(path);
+    open_url(path);
     nt_resource_step();
     TEST_ASSERT_NOT_NULL(nt_resource_entry_bytes(fid("font"), eid("font"), &size));
 }
@@ -1705,7 +1886,7 @@ static void test_next_pack_lists_open_packs_and_closed_ones_in_use(void) {
     const char *used = load_file("used", s_three_tex, 3);
     const char *open = load_file("open", s_one_tex, 1);
     const char *missing = "build/test_resource_no_such_file";
-    const nt_pack_t loading = nt_resource_open(missing);
+    const nt_pack_t loading = open_url(missing);
     nt_resource_assign(tex("a"), fid("used"), eid("a"));
     nt_resource_close(fid("used"));
     nt_resource_close(fid("gone"));
@@ -1789,10 +1970,17 @@ int main(void) {
 
     RUN_TEST(test_open_reads_the_file_in_the_next_step);
     RUN_TEST(test_one_step_takes_every_pack_that_arrived);
-    RUN_TEST(test_missing_file_fails_after_the_attempt_limit);
-    RUN_TEST(test_empty_file_fails_after_the_attempt_limit);
+    RUN_TEST(test_broken_transfer_fails_after_the_attempt_limit);
+    RUN_TEST(test_empty_body_fails_after_the_attempt_limit);
+    RUN_TEST(test_client_error_fails_the_pack_at_once);
+    RUN_TEST(test_stalled_request_is_a_failed_attempt);
+    RUN_TEST(test_packs_beyond_the_http_slots_keep_their_attempts);
+    RUN_TEST(test_missing_file_fails_at_once);
+    RUN_TEST(test_empty_file_fails);
+    RUN_TEST(test_pack_is_reread_from_where_it_was_opened);
+    RUN_TEST(test_changed_disk_file_is_taken_in_one_frame);
     RUN_TEST(test_retry_delay_grows_to_the_limit);
-    RUN_TEST(test_default_retry_starts_at_500_ms_and_never_gives_up);
+    RUN_TEST(test_load_without_a_limit_never_gives_up);
 
     RUN_TEST(test_register_type_misuse_asserts);
     RUN_TEST(test_assign_without_activator_asserts);
@@ -1835,13 +2023,15 @@ int main(void) {
     RUN_TEST(test_loss_with_pending_hd_arriving_first);
     RUN_TEST(test_loss_with_pending_hd_arriving_second);
     RUN_TEST(test_loss_with_a_visible_stub_while_the_pack_loads);
-    RUN_TEST(test_retry_series_restarts_for_each_reread);
+    RUN_TEST(test_waits_start_again_for_each_reread);
+    RUN_TEST(test_reread_has_no_attempt_limit);
+    RUN_TEST(test_loss_lifts_the_limit_of_a_load_names_wait_for);
+    RUN_TEST(test_loss_keeps_the_limit_of_a_load_no_name_waits_for);
     RUN_TEST(test_failed_first_load_is_retried_in_one_frame);
     RUN_TEST(test_reopening_after_a_failed_reread_fills_the_names);
     RUN_TEST(test_next_loss_leaves_a_failed_pack_no_name_waits_for);
     RUN_TEST(test_next_loss_rereads_a_failed_closed_pack);
     RUN_TEST(test_next_loss_rereads_a_failed_open_pack);
-    RUN_TEST(test_reread_without_io_slot_follows_retry_policy);
     RUN_TEST(test_damaged_file_fails_the_reread);
     RUN_TEST(test_other_file_fails_the_reread_while_names_use_the_old);
     RUN_TEST(test_opening_a_changed_file_fails_while_names_use_the_old);

@@ -25,8 +25,10 @@ static void net_sleep_ms(unsigned ms) {
 
 /* clang-format off */
 #include "http/nt_http.h"
+#include "resource/nt_resource.h"
 #include "time/nt_time.h"
 #include "unity.h"
+#include "test_helpers/nt_test_pack.h"
 /* clang-format on */
 
 static char s_url[512];
@@ -414,6 +416,60 @@ static void test_shutdown_with_inflight(void) {
     nt_http_update();
 }
 
+/* ---- Packs over the network ---- */
+
+static uint32_t s_textures_created;
+
+static uint32_t count_activate(const uint8_t *data, uint32_t size) {
+    (void)data;
+    (void)size;
+    return ++s_textures_created;
+}
+static void ignore_deactivate(uint32_t handle) { (void)handle; }
+
+static void pump_until_ready(nt_resource_t name) {
+    for (int i = 0; i < 1000 && !nt_resource_is_ready(name); i++) {
+        nt_http_update();
+        nt_resource_step();
+        net_sleep_ms(1);
+    }
+    TEST_ASSERT_TRUE(nt_resource_is_ready(name));
+}
+
+static void test_pack_opened_by_url_is_read_again_after_a_context_loss(void) {
+    _Alignas(8) uint8_t pack[sizeof(NtPackHeader) + sizeof(NtAssetEntry) + NT_TEST_ASSET_PAYLOAD] = {0};
+    *(NtPackHeader *)pack = (NtPackHeader){.magic = NT_PACK_MAGIC, .version = NT_PACK_VERSION, .asset_count = 1};
+    *(NtAssetEntry *)(pack + sizeof(NtPackHeader)) = (NtAssetEntry){
+        .resource_id = nt_hash64_str("rock").value,
+        .asset_type = NT_ASSET_TEXTURE,
+        .offset = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry)),
+        .size = NT_TEST_ASSET_PAYLOAD,
+    };
+    nt_test_seal_pack(pack, sizeof pack);
+    const nt_http_request_t put = nt_http_request_ex(make_url("/stored"), &(nt_http_options_t){.method = "PUT", .body = pack, .body_size = sizeof pack});
+    TEST_ASSERT_EQUAL(NT_HTTP_STATE_DONE, pump_to_completion(put));
+    nt_http_free(put);
+
+    nt_resource_init();
+    nt_resource_register_type(NT_ASSET_TEXTURE, count_activate, ignore_deactivate);
+    const nt_pack_t handle = nt_resource_open_url(make_url("/stored"), 1);
+    for (int i = 0; i < 1000 && nt_resource_pack_state(handle) == NT_PACK_STATE_LOADING; i++) {
+        nt_http_update();
+        nt_resource_step();
+        net_sleep_ms(1);
+    }
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(handle));
+    nt_resource_assign_all(handle);
+    nt_resource_close(handle);
+    const nt_resource_t rock = nt_resource_declare(nt_hash64_str("rock"), NT_ASSET_TEXTURE);
+    pump_until_ready(rock);
+    nt_resource_restore_gpu();
+    TEST_ASSERT_FALSE(nt_resource_is_ready(rock));
+    pump_until_ready(rock);
+    TEST_ASSERT_EQUAL_UINT32(2, s_textures_created);
+    nt_resource_shutdown();
+}
+
 /* ---- Main ---- */
 
 int main(void) {
@@ -440,5 +496,6 @@ int main(void) {
     RUN_TEST(test_cancel_in_flight);
     RUN_TEST(test_burst_reuses_previous_burst_connections);
     RUN_TEST(test_shutdown_with_inflight);
+    RUN_TEST(test_pack_opened_by_url_is_read_again_after_a_context_loss);
     return UNITY_END();
 }

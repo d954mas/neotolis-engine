@@ -1,3 +1,4 @@
+#include "../shared/nt_example_pack.h"
 #include "app/nt_app.h"
 #include "atlas/nt_atlas.h"
 #include "clay.h"
@@ -8,7 +9,6 @@
 #include "font/nt_font.h"
 #include "version/nt_version.h"
 #ifndef NT_PLATFORM_WEB
-#include "fs/nt_fs.h"
 #endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
@@ -556,9 +556,6 @@ int main(void) {
     gfx_desc.frame_capacity[NT_GFX_FRAME_INDEX] = RTT_SHOWCASE_INDEX_BYTES;
     nt_gfx_init(&gfx_desc);
     nt_http_init();
-#ifndef NT_PLATFORM_WEB
-    nt_fs_init();
-#endif
     nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
     nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
@@ -571,11 +568,7 @@ int main(void) {
     s_ui_ctx = nt_ui_create_context(s_ui_arena, sizeof s_ui_arena, &ui_desc);
     NT_ASSERT(s_ui_ctx != NULL && "rtt_showcase: failed to create UI context");
 
-#ifdef NT_CDN_URL
-    s_pack_id = nt_resource_open(NT_CDN_URL "/rtt_showcase/rtt_showcase.ntpack");
-#else
-    s_pack_id = nt_resource_open("assets/rtt_showcase.ntpack");
-#endif
+    s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("rtt_showcase", "rtt_showcase.ntpack"));
 
     s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "rtt_showcase/sprite";
@@ -638,7 +631,6 @@ int main(void) {
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();
-    nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
     nt_postfx_blur_shutdown();

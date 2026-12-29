@@ -9,9 +9,9 @@ X-Echo-* response headers), GET /hello, /status404, /slow (5 s stall),
 /slowbody (headers then stall), /gzip, /truncated, /empty, /loop,
 /r301hello + /hello301 (redirect probes), /drip (one byte every 180 ms),
 /latebody (half the body, a 1 s gap, the rest), /gzipdrip (gzip header
-dripped before any decoded byte), and /peer (a short hold, then the number of
-the TCP connection it arrived on, so a test can tell a reused connection from
-a new one). tests/browser/serve.mjs serves the same /status404, /slow and
+dripped before any decoded byte), /stored (PUT keeps a body, GET returns it),
+and /peer (a short hold, then the number of the TCP connection it arrived on,
+so a test can tell a reused connection from a new one). tests/browser/serve.mjs serves the same /status404, /slow and
 /drip and a narrower POST /echo (Content-Type and X-NT-Test reflected); the
 rest are native-only.
 """
@@ -32,6 +32,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     # Numbers every accepted connection; next() on a count is atomic under the GIL
     _connections = itertools.count(1)
+    _stored = b""
 
     def setup(self):
         super().setup()
@@ -76,6 +77,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         if self.path == "/echo":
             self._echo()
+        elif self.path == "/stored":
+            Handler._stored = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            self._reply(200, b"")
         elif self.path == "/r301hello":
             self._redirect(301, "/hello301")
         else:
@@ -84,6 +88,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/hello":
             self._reply(200, b"hello-neotolis", [("Content-Type", "text/plain"), ("X-NT-Server", "echo")])
+        elif self.path == "/stored":
+            self._reply(200, Handler._stored)
         elif self.path == "/status404":
             self._reply(404, b"missing")
         elif self.path == "/slow":

@@ -29,8 +29,8 @@ target_link_libraries(submodule_test PRIVATE
     nt_pool
     nt_hash
     # GNU ld resolves archives left-to-right, so swappable impls and nt_log must
-    # trail every lib that references them (nt_resource -> nt_http/nt_fs -> nt_log).
-    $<IF:$<BOOL:${EMSCRIPTEN}>,nt_http_stub,nt_fs_stub>
+    # trail every lib that references them (nt_resource -> nt_http -> nt_log).
+    nt_http_stub
     nt_meshwire_stub
     nt_log_stub
 )

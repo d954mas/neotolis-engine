@@ -144,7 +144,6 @@ void setUp(void) {
     nt_gfx_init(&gfx);
     nt_gfx_begin_frame(0, 0);
     nt_http_init();
-    nt_fs_init();
     nt_blob_init(2);
     nt_resource_init();
     nt_resource_register_type(NT_ASSET_BLOB, nt_blob_activate, nt_blob_deactivate);
@@ -173,7 +172,6 @@ void tearDown(void) {
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_blob_shutdown();
-    nt_fs_shutdown();
     nt_http_shutdown();
     nt_gfx_shutdown();
     nt_hash_shutdown();
