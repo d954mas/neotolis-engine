@@ -15,7 +15,7 @@
 
 static inline nt_pack_t nt_example_open_pack(const char *path) {
 #ifdef NT_PLATFORM_WEB
-    return nt_resource_open_url(path, 0);
+    return nt_resource_open_url(path, &(nt_resource_url_options_t){.max_attempts = 0, .retry_delay_ms = 500, .max_retry_delay_ms = 8000, .idle_timeout_ms = 30000});
 #else
     return nt_resource_open_file(path);
 #endif

@@ -138,9 +138,9 @@ static nt_pack_t fid(const char *name) {
     return (nt_pack_t){nt_hash32_str(path).value};
 }
 
-static uint32_t s_max_attempts; /* of the packs opened from now on */
+static nt_resource_url_options_t s_url_options; /* of the packs opened from now on */
 
-static nt_pack_t open_url(const char *url) { return nt_resource_open_url(url, s_max_attempts); }
+static nt_pack_t open_url(const char *url) { return nt_resource_open_url(url, &s_url_options); }
 
 /* Returns malloc'd sealed bytes. */
 static uint8_t *build_pack(const entry_t *specs, uint32_t count, uint32_t *out_size) {
@@ -306,7 +306,7 @@ void setUp(void) {
     s_fail_next = 0;
     s_activate_seconds = 0.0;
     s_now = 0.0;
-    s_max_attempts = 0;
+    s_url_options = (nt_resource_url_options_t){.retry_delay_ms = 500, .max_retry_delay_ms = 8000, .idle_timeout_ms = 30000};
     s_hidden_status = 503;
     memset(s_dead, 0, sizeof s_dead);
     nt_blob_init(8);
@@ -639,7 +639,7 @@ static void test_open_reads_the_file_in_the_next_step(void) {
 }
 
 static void expect_load_fails(const char *path) {
-    s_max_attempts = 3;
+    s_url_options.max_attempts = 3;
     const nt_pack_t pack = open_url(path);
     steps(4); /* three attempts, each a read and a poll; the last poll is still ahead */
     TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(pack));
@@ -662,9 +662,10 @@ static void expect_retry_after(double seconds) {
 static void test_retry_delay_grows_to_the_limit(void) {
     const char *path = write_pack("late", s_one_tex, 1);
     set_file_hidden(path, true);
-    s_max_attempts = 7;
+    s_url_options.max_attempts = 7;
+    s_url_options.max_retry_delay_ms = 5000;
     open_url(path);
-    static const double delays[] = {0.5, 1.0, 2.0, 4.0, 8.0, 8.0};
+    static const double delays[] = {0.5, 1.0, 2.0, 4.0, 5.0, 5.0};
     for (uint32_t i = 0; i < 6; i++) {
         nt_resource_step();
         if (i == 5) {
@@ -674,6 +675,33 @@ static void test_retry_delay_grows_to_the_limit(void) {
     }
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("late")));
+}
+
+static void test_each_url_keeps_its_own_waits(void) {
+    const char *slow = write_pack("slow", s_one_tex, 1);
+    set_file_hidden(slow, true);
+    s_url_options.retry_delay_ms = 2000;
+    s_url_options.max_retry_delay_ms = 2000;
+    open_url(slow);
+    const char *fast = write_pack("fast", s_one_tex, 1);
+    set_file_hidden(fast, true);
+    s_url_options.retry_delay_ms = 250;
+    open_url(fast);
+    nt_resource_step();
+    set_file_hidden(fast, false);
+    set_file_hidden(slow, false);
+    expect_retry_after(0.25);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("fast")));
+    expect_retry_after(1.75);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("slow")));
+}
+
+static void test_url_options_need_delays(void) {
+    EXPECT_ASSERT_WITH(nt_resource_open_url("a.ntpack", NULL), "retry delays");
+    EXPECT_ASSERT_WITH(nt_resource_open_url("a.ntpack", &(nt_resource_url_options_t){.max_retry_delay_ms = 1}), "retry delays");
+    EXPECT_ASSERT_WITH(nt_resource_open_url("a.ntpack", &(nt_resource_url_options_t){.retry_delay_ms = 2, .max_retry_delay_ms = 1}), "retry delays");
 }
 
 static void test_load_without_a_limit_never_gives_up(void) {
@@ -712,9 +740,10 @@ static void test_stalled_request_is_a_failed_attempt(void) {
     const char *path = write_pack("stall", s_one_tex, 1);
     set_file_hidden(path, true);
     s_hidden_status = 0;
+    s_url_options.idle_timeout_ms = 10000;
     open_url(path);
     nt_http_update(); /* starts the idle clock */
-    s_now += 29.0;
+    s_now += 9.0;
     nt_http_update();
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS - 1, free_io_slots());
@@ -727,11 +756,38 @@ static void test_stalled_request_is_a_failed_attempt(void) {
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("stall")));
 }
 
+static void test_request_without_an_idle_timeout_waits_for_the_server(void) {
+    const char *path = write_pack("stall", s_one_tex, 1);
+    set_file_hidden(path, true);
+    s_hidden_status = 0;
+    s_url_options.idle_timeout_ms = 0;
+    open_url(path);
+    for (uint32_t i = 0; i < 3; i++) {
+        nt_http_update();
+        nt_resource_step();
+        s_now += 1000.0;
+    }
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS - 1, free_io_slots());
+}
+
+static void test_pack_asks_for_a_busy_slot_after_its_own_delay(void) {
+    nt_http_request_t busy[NT_HTTP_MAX_REQUESTS];
+    for (uint32_t i = 0; i < NT_HTTP_MAX_REQUESTS; i++) {
+        busy[i] = nt_http_request("other");
+    }
+    s_url_options.retry_delay_ms = 2000;
+    open_url(write_pack("queued", s_one_tex, 1));
+    for (uint32_t i = 0; i < NT_HTTP_MAX_REQUESTS; i++) {
+        nt_http_free(busy[i]);
+    }
+    expect_retry_after(2.0);
+}
+
 /* Waiting for a slot is not an attempt: a pack that waited still has its only one. */
 static void test_packs_beyond_the_http_slots_keep_their_attempts(void) {
     enum { PACKS = NT_HTTP_MAX_REQUESTS + 4 };
     nt_pack_t packs[PACKS];
-    s_max_attempts = 1;
+    s_url_options.max_attempts = 1;
     for (uint32_t i = 0; i < PACKS; i++) {
         char name[16];
         (void)snprintf(name, sizeof name, "many%u", i);
@@ -1515,7 +1571,7 @@ static void test_waits_start_again_for_each_reread(void) {
 
 /* The load the game started, over or still under way, had two attempts; the names need the file whatever it takes. */
 static void check_loss_lifts_the_attempt_limit(bool under_way) {
-    s_max_attempts = 2;
+    s_url_options.max_attempts = 2;
     const char *path = load_file("limit", s_one_tex, 1);
     nt_resource_assign_all(fid("limit"));
     nt_resource_close(fid("limit"));
@@ -1536,7 +1592,7 @@ static void test_reread_has_no_attempt_limit(void) { check_loss_lifts_the_attemp
 static void test_loss_lifts_the_limit_of_a_load_names_wait_for(void) { check_loss_lifts_the_attempt_limit(true); }
 
 static void test_loss_keeps_the_limit_of_a_load_no_name_waits_for(void) {
-    s_max_attempts = 2;
+    s_url_options.max_attempts = 2;
     const char *path = write_pack("boot", s_one_tex, 1);
     set_file_hidden(path, true);
     open_url(path);
@@ -1548,7 +1604,7 @@ static void test_loss_keeps_the_limit_of_a_load_no_name_waits_for(void) {
 static void test_failed_first_load_is_retried_in_one_frame(void) {
     const char *path = write_pack("first", s_one_tex, 1);
     set_file_hidden(path, true);
-    s_max_attempts = 1;
+    s_url_options.max_attempts = 1;
     const nt_pack_t pack = open_url(path);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(pack));
@@ -1557,6 +1613,20 @@ static void test_failed_first_load_is_retried_in_one_frame(void) {
     TEST_ASSERT_EQUAL_UINT32(pack.id, open_url(path).id);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pack));
+}
+
+static void test_reopened_url_takes_its_new_options_and_counts_again(void) {
+    const char *path = load_file("again", s_one_tex, 1); /* one attempt, no limit */
+    nt_resource_assign_all(fid("again"));
+    nt_resource_close(fid("again"));
+    steps(2);
+    set_file_hidden(path, true);
+    s_url_options.max_attempts = 2;
+    open_url(path);
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("again")));
+    steps(2);
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("again")));
 }
 
 static void test_reopening_after_a_failed_reread_fills_the_names(void) {
@@ -1973,7 +2043,11 @@ int main(void) {
     RUN_TEST(test_broken_transfer_fails_after_the_attempt_limit);
     RUN_TEST(test_empty_body_fails_after_the_attempt_limit);
     RUN_TEST(test_client_error_fails_the_pack_at_once);
+    RUN_TEST(test_each_url_keeps_its_own_waits);
+    RUN_TEST(test_url_options_need_delays);
     RUN_TEST(test_stalled_request_is_a_failed_attempt);
+    RUN_TEST(test_request_without_an_idle_timeout_waits_for_the_server);
+    RUN_TEST(test_pack_asks_for_a_busy_slot_after_its_own_delay);
     RUN_TEST(test_packs_beyond_the_http_slots_keep_their_attempts);
     RUN_TEST(test_missing_file_fails_at_once);
     RUN_TEST(test_empty_file_fails);
@@ -2028,6 +2102,7 @@ int main(void) {
     RUN_TEST(test_loss_lifts_the_limit_of_a_load_names_wait_for);
     RUN_TEST(test_loss_keeps_the_limit_of_a_load_no_name_waits_for);
     RUN_TEST(test_failed_first_load_is_retried_in_one_frame);
+    RUN_TEST(test_reopened_url_takes_its_new_options_and_counts_again);
     RUN_TEST(test_reopening_after_a_failed_reread_fills_the_names);
     RUN_TEST(test_next_loss_leaves_a_failed_pack_no_name_waits_for);
     RUN_TEST(test_next_loss_rereads_a_failed_closed_pack);

@@ -27,7 +27,9 @@ An object is *published* while a name shows it.
 nt_resource_init();
 nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
 /* ...the other types the game assigns */
-const nt_pack_t game_pack = nt_resource_open_url("game.ntpack", 6); /* or nt_resource_open_file on native */
+const nt_pack_t game_pack = nt_resource_open_url("game.ntpack", &(nt_resource_url_options_t){
+    .max_attempts = 6, .retry_delay_ms = 500, .max_retry_delay_ms = 8000, .idle_timeout_ms = 30000,
+}); /* or nt_resource_open_file("game.ntpack") on native */
 
 /* each frame, before the first pass */
 nt_http_update();

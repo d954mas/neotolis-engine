@@ -452,7 +452,7 @@ static void test_pack_opened_by_url_is_read_again_after_a_context_loss(void) {
 
     nt_resource_init();
     nt_resource_register_type(NT_ASSET_TEXTURE, count_activate, ignore_deactivate);
-    const nt_pack_t handle = nt_resource_open_url(make_url("/stored"), 1);
+    const nt_pack_t handle = nt_resource_open_url(make_url("/stored"), &(nt_resource_url_options_t){.max_attempts = 1, .retry_delay_ms = 1, .max_retry_delay_ms = 1});
     for (int i = 0; i < 1000 && nt_resource_pack_state(handle) == NT_PACK_STATE_LOADING; i++) {
         nt_http_update();
         nt_resource_step();

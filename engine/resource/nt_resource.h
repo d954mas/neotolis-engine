@@ -83,11 +83,16 @@ void nt_resource_step(void);
  * copied and is the pack's identity. Opening a closed pack reads it again; an open one asserts.
  * How to take a changed file or retry a FAILED pack: docs/spec/assets/resource.md, Model. */
 
-/* Requests the pack through nt_http, which the game initializes and updates each frame. A failed attempt, 30 s without new
- * bytes included, is repeated after 0.5 s, then twice as long each time, up to 8 s. max_attempts counts the first one;
- * 0 = no limit. A 4xx status other than 408 and 429 fails the pack at once. A context loss lifts the limit if names wait
- * for the pack. */
-nt_pack_t nt_resource_open_url(const char *url, uint32_t max_attempts);
+typedef struct {
+    uint32_t max_attempts;       /* the first one included; 0 -> no limit. A context loss lifts it if names wait for the pack */
+    uint32_t retry_delay_ms;     /* the wait after the first failed attempt, then twice as long each time; not 0 */
+    uint32_t max_retry_delay_ms; /* the longest wait; at least retry_delay_ms */
+    uint32_t idle_timeout_ms;    /* 0 -> disabled; an attempt fails after this time without new body bytes */
+} nt_resource_url_options_t;
+
+/* Requests the pack through nt_http, which the game initializes and updates each frame. opts is copied, NULL asserts. A 4xx
+ * status other than 408 and 429 fails the pack at once. */
+nt_pack_t nt_resource_open_url(const char *url, const nt_resource_url_options_t *opts);
 #ifndef NT_PLATFORM_WEB
 /* The next nt_resource_step reads the file, blocking. A missing, unreadable or empty file fails the pack at once. */
 nt_pack_t nt_resource_open_file(const char *path);

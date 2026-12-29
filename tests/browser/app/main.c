@@ -980,7 +980,7 @@ EMSCRIPTEN_KEEPALIVE void nt_test_pack_open(int status) {
     char url[16];
     (void)snprintf(url, sizeof url, "/pack-%d", status);
     nt_resource_unload(s_nt_http_pack_id);
-    s_nt_http_pack_id = nt_resource_open_url(url, 3);
+    s_nt_http_pack_id = nt_resource_open_url(url, &(nt_resource_url_options_t){.max_attempts = 3, .retry_delay_ms = 50, .max_retry_delay_ms = 50});
 }
 EMSCRIPTEN_KEEPALIVE int nt_test_pack_state(void) { return (int)nt_resource_pack_state(s_nt_http_pack_id); }
 EMSCRIPTEN_KEEPALIVE int nt_test_pack_progress(int want_total) {

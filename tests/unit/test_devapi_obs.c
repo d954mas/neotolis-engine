@@ -601,7 +601,8 @@ static void test_resource_list_packs(void) {
     nt_resource_close(closed);                                                               /* listed while a name uses its asset */
     nt_resource_step();                                                                      /* frees its bytes */
     const nt_pack_t failed = nt_test_open_pack("list_failed", (uint8_t *)calloc(1, 64), 64); /* not a pack */
-    const nt_pack_t loading = nt_resource_open_url("never/arrives.ntpack", 0);               /* no such file: it waits for the next attempt */
+    const nt_pack_t loading =
+        nt_resource_open_url("never/arrives.ntpack", &(nt_resource_url_options_t){.retry_delay_ms = 1000, .max_retry_delay_ms = 1000}); /* no such file: it waits for the next attempt */
 
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\"}"));
     const cJSON *packs = cJSON_GetObjectItemCaseSensitive(result_of(root), "packs");

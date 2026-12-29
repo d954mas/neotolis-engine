@@ -52,8 +52,9 @@ typedef struct NtPackMeta {
     /* LOADING a URL: a request in flight, or 0 while waiting for the next attempt */
     uint32_t io_request_id; /* nt_http handle.id */
     uint32_t attempt_count;
-    uint32_t max_attempts; /* 0 = no limit */
-    double retry_at;       /* nt_time_now of the next attempt */
+    uint32_t delay_ms; /* the wait after the next failed attempt */
+    double retry_at;   /* nt_time_now of the next attempt */
+    nt_resource_url_options_t url_options;
 } NtPackMeta;
 
 /* ---- One name the game declared ---- */
@@ -199,11 +200,11 @@ static void asset_create(NtAssetMeta *meta) {
 /* ---- Pack bytes and I/O ---- */
 
 static void pack_attempt(NtPackMeta *pack) {
-    pack->io_request_id = nt_http_request_ex(pack->path, &(nt_http_options_t){.idle_timeout_ms = 30000}).id;
+    pack->io_request_id = nt_http_request_ex(pack->path, &(nt_http_options_t){.idle_timeout_ms = pack->url_options.idle_timeout_ms}).id;
     if (pack->io_request_id != 0) {
         pack->attempt_count++;
     } else { /* all HTTP slots are busy: wait for a free one, no attempt was made */
-        pack->retry_at = nt_time_now() + 0.5;
+        pack->retry_at = nt_time_now() + ((double)pack->url_options.retry_delay_ms / 1000.0);
     }
 }
 
@@ -213,6 +214,7 @@ static void pack_load(NtPackMeta *pack) {
     NT_LOG_INFO("loading pack %s", pack->path);
     pack->pack_state = NT_PACK_STATE_LOADING;
     pack->attempt_count = 0;
+    pack->delay_ms = pack->url_options.retry_delay_ms;
     if (!pack->is_file) {
         pack_attempt(pack);
     }
@@ -302,14 +304,15 @@ static void pack_poll_request(NtPackMeta *pack) {
         return;
     }
     const bool refused = status / 100 == 4 && status != 408 && status != 429; /* asking again will not help; these two mean "later" */
-    if (refused || pack->attempt_count == pack->max_attempts) {               /* the count is at least 1, so 0 is no limit */
+    if (refused || pack->attempt_count == pack->url_options.max_attempts) {   /* the count is at least 1, so 0 is no limit */
         NT_LOG_ERROR("pack %s FAILED after %u attempts, http status %u", pack->path, pack->attempt_count, status);
         pack->pack_state = NT_PACK_STATE_FAILED;
         return;
     }
-    const uint32_t delay_ms = 250U << (pack->attempt_count < 5U ? pack->attempt_count : 5U); /* 500, then twice as long each time, up to 8000 */
-    NT_LOG_WARN("pack %s: attempt %u failed, http status %u, retry in %ums", pack->path, pack->attempt_count, status, delay_ms);
-    pack->retry_at = nt_time_now() + ((double)delay_ms / 1000.0);
+    NT_LOG_WARN("pack %s: attempt %u failed, http status %u, retry in %ums", pack->path, pack->attempt_count, status, pack->delay_ms);
+    pack->retry_at = nt_time_now() + ((double)pack->delay_ms / 1000.0);
+    const uint32_t max_delay_ms = pack->url_options.max_retry_delay_ms;
+    pack->delay_ms = pack->delay_ms > max_delay_ms / 2U ? max_delay_ms : pack->delay_ms * 2U;
 }
 
 #ifndef NT_PLATFORM_WEB
@@ -416,7 +419,7 @@ static void names_update(void) {
         if (pack->closed && !needed) {
             pack_forget(pack);
         } else if (s_resource.gpu_lost && waiting) { /* names wait again for bytes that may be gone: they must arrive */
-            pack->max_attempts = 0;                  /* a limit chosen for a loading screen must not leave the names empty */
+            pack->url_options.max_attempts = 0;      /* a limit chosen for a loading screen must not leave the names empty */
             if (pack->pack_state == NT_PACK_STATE_NONE || pack->pack_state == NT_PACK_STATE_FAILED) {
                 pack_load(pack);
             }
@@ -472,8 +475,9 @@ void nt_resource_step(void) {
 
 /* ---- Packs ---- */
 
+/* url_options is NULL for a file. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static nt_pack_t pack_open(const char *path, bool is_file, uint32_t max_attempts) {
+static nt_pack_t pack_open(const char *path, const nt_resource_url_options_t *url_options) {
     NT_ASSERT(path != NULL);
     const nt_pack_t handle = {nt_hash32_str(path).value};
     NtPackMeta *pack = pack_find(handle);
@@ -494,15 +498,21 @@ static nt_pack_t pack_open(const char *path, bool is_file, uint32_t max_attempts
         NT_ASSERT(pack->path != NULL);
         memcpy(pack->path, path, path_size);
     }
-    pack->is_file = is_file;
-    pack->max_attempts = max_attempts;
+    pack->is_file = url_options == NULL;
+    if (url_options != NULL) {
+        pack->url_options = *url_options;
+    }
     pack_load(pack);
     return handle;
 }
 
-nt_pack_t nt_resource_open_url(const char *url, uint32_t max_attempts) { return pack_open(url, false, max_attempts); }
+nt_pack_t nt_resource_open_url(const char *url, const nt_resource_url_options_t *opts) {
+    NT_ASSERT(opts != NULL && opts->retry_delay_ms > 0 && opts->max_retry_delay_ms >= opts->retry_delay_ms && "a URL needs its retry delays");
+    return pack_open(url, opts);
+}
+
 #ifndef NT_PLATFORM_WEB
-nt_pack_t nt_resource_open_file(const char *path) { return pack_open(path, true, 0); }
+nt_pack_t nt_resource_open_file(const char *path) { return pack_open(path, NULL); }
 #endif
 
 void nt_resource_close(nt_pack_t handle) {

@@ -23,7 +23,7 @@ nt_pack_t nt_test_open_pack(const char *path, uint8_t *blob, uint32_t size) {
     (void)nt_http_init(); /* the first call does it, the others change nothing */
     s_file = blob;
     s_file_size = size;
-    const nt_pack_t pack = nt_resource_open_url(path, 1);
+    const nt_pack_t pack = nt_resource_open_url(path, &(nt_resource_url_options_t){.max_attempts = 1, .retry_delay_ms = 1, .max_retry_delay_ms = 1});
     nt_resource_step();
     return pack;
 }

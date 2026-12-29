@@ -22,7 +22,7 @@ engine guesses it neither from the platform nor from the text of the path:
 
 | Call | Where | How |
 | --- | --- | --- |
-| `nt_resource_open_url(url, max_attempts)` | web and native | A request of `nt_http` leaves at once; the game initializes that module first and updates it each frame. A relative URL resolves against the page; native has no page, so there every attempt fails |
+| `nt_resource_open_url(url, opts)` | web and native | A request of `nt_http` leaves at once; the game initializes that module first and updates it each frame. A relative URL resolves against the page; native has no page, so there every attempt fails |
 | `nt_resource_open_file(path)` | native only: a web build that calls it does not compile | The next `nt_resource_step` reads the whole file through `nt_fs` and blocks meanwhile |
 
 A native program that opens only files links `nt_http_stub`: the registry refers to `nt_http` on every platform.
@@ -166,10 +166,18 @@ never created. The order of the whole step is in
 
 ## Retries
 
-An attempt to load a URL fails on a broken transfer, 30 s without new bytes, a non-2xx status or an empty body. The pack
-stays LOADING and asks again after 0.5 s, then waits twice as long each time, up to 8 s. `max_attempts` of
-`nt_resource_open_url` counts the first attempt too: 1 means no retry, 6 give up after about 15 s of waiting, 0 never
-gives up. After the last attempt the pack is FAILED with an error log and the game decides: show an error, or
+An attempt to load a URL fails on a broken transfer, a stall, a non-2xx status or an empty body. The pack
+stays LOADING and asks again after a wait. The game sets the numbers for each URL in `nt_resource_url_options_t`; there are
+no built-in values:
+
+| Field | Meaning | 0 |
+| --- | --- | --- |
+| `max_attempts` | attempts, the first one included | no limit |
+| `retry_delay_ms` | the wait after the first failed attempt; each next one is twice as long | asserts |
+| `max_retry_delay_ms` | the longest wait; equal to `retry_delay_ms`, it makes every wait the same | asserts, as does a value below `retry_delay_ms` |
+| `idle_timeout_ms` | an attempt fails after this time without new body bytes | disabled: a stalled server holds the pack LOADING |
+
+After the last attempt the pack is FAILED with an error log and the game decides: show an error, or
 [try again](resource.md#model).
 
 Nothing is repeated when it cannot help, and the pack is FAILED at once:
@@ -178,12 +186,12 @@ Nothing is repeated when it cannot help, and the pack is FAILED at once:
 - rejected bytes: not a pack, a wrong checksum, another file on a reread;
 - a file that is missing, unreadable or empty.
 
-`max_attempts` limits a load the game asked for. A reread after a context loss has no limit, and a load under way at the
+`max_attempts` limits a load the game asked for. A reread after a context loss uses the same waits without a limit, and a load under way at the
 loss loses its limit if a name waits for its assets: a limit chosen for a loading screen must not cost the game its
 textures later.
 
-`nt_http` runs `NT_HTTP_MAX_REQUESTS` requests at a time. A pack that finds no free slot stays LOADING and tries again every
-0.5 s; that is not an attempt, so one step may open or reread more packs than there are slots.
+`nt_http` runs `NT_HTTP_MAX_REQUESTS` requests at a time. A pack that finds no free slot stays LOADING and tries again
+every `retry_delay_ms`; that is not an attempt, so one step may open or reread more packs than there are slots.
 
 ## Memory note
 
