@@ -1,5 +1,5 @@
 # Size Report: hello (wasm-analysis-paired)
-# Commit: 5bfb100
+# Commit: 6671de8
 
 ## WASM Section Sizes
 
@@ -78,11 +78,11 @@ libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63862 B
-libnt_gfx.a               117526 B
+libnt_gfx.a               117626 B
 libnt_gfx_stub.a            6940 B
 libnt_hash.a                6038 B
-libnt_http.a               18272 B
-libnt_http_stub.a          13182 B
+libnt_http.a               18280 B
+libnt_http_stub.a          13190 B
 libnt_input.a              14540 B
 libnt_introspect.a           922 B
 libnt_log.a                11768 B
@@ -103,7 +103,7 @@ libnt_postfx_blur.a         6752 B
 libnt_postfx_present.a      7454 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
-libnt_resource.a           82884 B
+libnt_resource.a           83782 B
 libnt_shape_renderer.a    911290 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3840 B
@@ -123,7 +123,7 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2522560 B
+TOTAL (archives)         2523574 B
 
 ## Data Segments Summary
 

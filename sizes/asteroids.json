@@ -6084,5 +6084,55 @@
       "raw": 4254462,
       "gzip": 3835122
     }
+  },
+  {
+    "commit": "6671de8",
+    "date": "2026-12-29T16:06:50Z",
+    "files": {
+      "index.html": {
+        "raw": 2161,
+        "gzip": 1143
+      },
+      "index_simd.wasm": {
+        "raw": 665150,
+        "gzip": 292304
+      },
+      "index.wasm": {
+        "raw": 628827,
+        "gzip": 285396
+      },
+      "index_simd.js": {
+        "raw": 23666,
+        "gzip": 9490
+      },
+      "index.js": {
+        "raw": 23666,
+        "gzip": 9485
+      },
+      "assets/asteroids_core.ntpack": {
+        "raw": 24808,
+        "gzip": 10616
+      },
+      "assets/asteroids_space.ntpack": {
+        "raw": 3521308,
+        "gzip": 3520564
+      },
+      "assets/asteroids_ui.ntpack": {
+        "raw": 17724,
+        "gzip": 1098
+      }
+    },
+    "engine": {
+      "raw": 690977,
+      "gzip": 302937
+    },
+    "resources": {
+      "raw": 3563840,
+      "gzip": 3532278
+    },
+    "total": {
+      "raw": 4254817,
+      "gzip": 3835215
+    }
   }
 ]
