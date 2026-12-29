@@ -2762,8 +2762,8 @@ static nt_texture_t make_sloped_attachment(nt_texture_format_t format, uint8_t s
 
 /* The attachments of the destination choose what resolves: color and depth, or depth alone. Its depth starts at 0, so a
  * blit without the depth fails. */
-static void test_resolve_writes_color_and_depth(void) {
-    require_samples(g_nt_gfx.gpu_caps.sample_counts, 4);
+static void check_resolve_writes_color_and_depth(uint8_t samples) {
+    require_samples(g_nt_gfx.gpu_caps.sample_counts, samples);
     /* The shared fixture holds three textures and three targets. */
     nt_gfx_shutdown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
@@ -2773,8 +2773,8 @@ static void test_resolve_writes_color_and_depth(void) {
     const nt_texture_format_t formats[] = {NT_TEXTURE_FORMAT_DEPTH24, NT_TEXTURE_FORMAT_DEPTH32F};
     for (uint32_t f = 0; f < 2; f++) {
         const nt_texture_t depths[] = {make_sloped_attachment(formats[f], 1), make_sloped_attachment(formats[f], 1)};
-        const nt_render_target_t msaa =
-            nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = make_sloped_attachment(NT_TEXTURE_FORMAT_RGBA8, 4), .depth = make_sloped_attachment(formats[f], 4)});
+        const nt_render_target_t source =
+            nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = make_sloped_attachment(NT_TEXTURE_FORMAT_RGBA8, samples), .depth = make_sloped_attachment(formats[f], samples)});
         const nt_render_target_t resolved[] = {
             nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = make_sloped_attachment(NT_TEXTURE_FORMAT_RGBA8, 1), .depth = depths[0]}),
             nt_gfx_make_render_target(&(nt_render_target_desc_t){.depth = depths[1]}),
@@ -2782,7 +2782,7 @@ static void test_resolve_writes_color_and_depth(void) {
         for (uint32_t r = 0; r < 2; r++) {
             nt_gfx_begin_pass(&(nt_pass_desc_t){.target = resolved[r], .clear_depth = 0.0F});
             nt_gfx_end_pass();
-            nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .clear_color = {0, 0, 1, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_target = resolved[r]});
+            nt_gfx_begin_pass(&(nt_pass_desc_t){.target = source, .clear_color = {0, 0, 1, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_target = resolved[r]});
             nt_gfx_bind_pipeline(pipeline);
             bind_empty_vertex_input();
             nt_gfx_draw(0, 3);
@@ -2797,6 +2797,8 @@ static void test_resolve_writes_color_and_depth(void) {
         assert_rgba(&pixels[(size_t)(SLOPED_W - 1) * 4U], 1, 0, 0, 255, 255);
     }
 }
+static void test_resolve_writes_color_and_depth(void) { check_resolve_writes_color_and_depth(4); }
+static void test_a_single_sampled_pass_copies_color_and_depth(void) { check_resolve_writes_color_and_depth(1); }
 // #endregion
 
 /* Lists per format, descending as GL returns them; 6 is not a power of two. */
@@ -2858,6 +2860,7 @@ int main(void) {
     RUN_TEST(test_a_later_load_color_pass_resolves);
     RUN_TEST(test_half_float_msaa_with_depth_resolves_values_above_one);
     RUN_TEST(test_resolve_writes_color_and_depth);
+    RUN_TEST(test_a_single_sampled_pass_copies_color_and_depth);
     RUN_TEST(test_pass_load_preserves_color_and_depth_independently);
     RUN_TEST(test_pass_clear_covers_attachment_and_starts_with_whole_target_scissor);
     RUN_TEST(test_read_pixels_to_buffer_gives_bottom_up_bgra);

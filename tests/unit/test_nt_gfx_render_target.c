@@ -899,17 +899,37 @@ static void test_resolve_rejects_depth16(void) {
     nt_gfx_end_pass();
 }
 
-/* Only a multisampled target resolves, and only what it has. */
-static void test_resolve_needs_a_multisampled_source(void) {
-    const nt_render_target_t single = make_target(make_color(), NO_TEXTURE);
+/* The pass's target has every attachment that resolves; the window has none. */
+static void test_resolve_needs_its_attachments_in_the_source(void) {
     const nt_render_target_t depth_only = make_target(NO_TEXTURE, make_msaa(NT_TEXTURE_FORMAT_DEPTH24, 4));
     const nt_render_target_t resolved = make_resolve_target();
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(64, 32); /* the window has the resolve target's size */
     NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.resolve_target = resolved}));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "only a multisampled render target resolves"));
-    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = single, .resolve_target = resolved}));
-    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "only a multisampled render target resolves"));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "the pass's target lacks"));
     NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = depth_only, .resolve_target = resolved}));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "the pass's target lacks"));
+}
+
+/* Without multisampling the pass copies, so its two targets must not share a texture; DEPTH16 asserts as with it. */
+static void test_a_single_sampled_pass_resolves_into_other_textures(void) {
+    const nt_texture_t depth = make_depth();
+    const nt_render_target_t scene = make_target(make_color(), depth);
+    const nt_render_target_t copy = make_target(NO_TEXTURE, make_depth());
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = scene, .clear_depth = 1.0F, .resolve_target = copy});
+    nt_gfx_end_pass();
+    nt_gfx_end_frame();
+    TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(copy.id), nt_gfx_fake_last_pass_resolve());
+    nt_gfx_begin_frame(0, 0);
+    const nt_render_target_t shared = make_target(NO_TEXTURE, depth);
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = scene, .resolve_target = shared}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "shares a texture"));
+    nt_gfx_destroy_render_target(shared);
+    nt_gfx_destroy_render_target(copy);
+    const nt_render_target_t depth16 = make_target(NO_TEXTURE, make_attachment(NT_TEXTURE_FORMAT_DEPTH16, 64, 32));
+    const nt_render_target_t depth16_copy = make_target(NO_TEXTURE, make_attachment(NT_TEXTURE_FORMAT_DEPTH16, 64, 32));
+    NT_TEST_EXPECT_ASSERT(nt_gfx_begin_pass(&(nt_pass_desc_t){.target = depth16, .resolve_target = depth16_copy}));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "DEPTH16"));
 }
 
 /* The resolve target is live, single-sampled and of the source's size and format. */
@@ -932,18 +952,18 @@ static void test_resolve_target_shape_asserts(void) {
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "in another format"));
 }
 
-/* The resolve target's textures belong to its pass; the next pass samples them. */
+/* The textures of both targets belong to the pass; the next pass samples them. */
 static void test_resolved_textures_are_sampled_only_after_their_pass(void) {
-    const nt_texture_t resolved_textures[] = {make_color(), make_depth()};
-    const nt_render_target_t msaa = make_target(make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4), make_msaa(NT_TEXTURE_FORMAT_DEPTH24, 4));
-    const nt_render_target_t resolved = make_target(resolved_textures[0], resolved_textures[1]);
+    const nt_texture_t textures[] = {make_color(), make_depth(), make_color(), make_depth()};
+    const nt_render_target_t source = make_target(textures[0], textures[1]);
+    const nt_render_target_t resolved = make_target(textures[2], textures[3]);
     const nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_tex"}, 1);
     nt_test_gfx_link_wait(program, 0, 0);
     const nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     const nt_sampler_t sampler = make_nearest_sampler();
-    for (uint32_t i = 0; i < 2; i++) {
-        const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = resolved_textures[i], .sampler = sampler};
-        nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .resolve_target = resolved});
+    for (uint32_t i = 0; i < 4; i++) {
+        const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = textures[i], .sampler = sampler};
+        nt_gfx_begin_pass(&(nt_pass_desc_t){.target = source, .resolve_target = resolved});
         nt_gfx_bind_pipeline(pipeline);
         NT_TEST_EXPECT_ASSERT(nt_gfx_apply_texture_bindings(&binding, 1));
         TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "or resolve target"));
@@ -1015,7 +1035,8 @@ int main(void) {
     RUN_TEST(test_msaa_target_needs_one_sample_count);
     RUN_TEST(test_resolve_reaches_the_backend_with_the_destination_slot);
     RUN_TEST(test_resolve_rejects_depth16);
-    RUN_TEST(test_resolve_needs_a_multisampled_source);
+    RUN_TEST(test_resolve_needs_its_attachments_in_the_source);
+    RUN_TEST(test_a_single_sampled_pass_resolves_into_other_textures);
     RUN_TEST(test_resolve_target_shape_asserts);
     RUN_TEST(test_resolved_textures_are_sampled_only_after_their_pass);
     RUN_TEST(test_msaa_storage_is_never_sampled_updated_or_read);

@@ -675,20 +675,21 @@ that a loss or a cascade may have freed; there is no non-asserting pass-begin
 variant.
 
 `nt_pass_desc_t.resolve_target` names a render target. At `nt_gfx_end_pass`, before the
-pass's discards apply, every attachment it has receives the pass's multisampled attachment
-of the same kind: its color the color, its depth the depth. The pass's target may have more
+pass's discards apply, every attachment it has receives the pass's attachment
+of the same kind: a multisampled pass resolves its samples, a single-sampled one copies, so a
+game that switches multisampling keeps its passes. The pass's target may have more
 attachments, so a resolve of the color alone names a target that borrows only the color. On a live context it asserts unless the pass's
-target is multisampled and has each of those attachments, and the resolve target is live,
-single-sampled and of the same size and formats. A depth resolves as `DEPTH24` or
+target has each of those attachments, and the resolve target is live,
+single-sampled, of the same size and formats and shares no texture with the pass's target. A depth resolves as `DEPTH24` or
 `DEPTH32F`; `DEPTH16` asserts, because Firefox stores a `DEPTH16` renderbuffer as 24 bits and
-the blit, the color included, fails there.
+the blit, the color included, fails there. It asserts without multisampling too, so that switching the count never does.
 
 A resolved color is usually the average of its samples. A resolved depth is one value per
 pixel, between the nearest and the farthest of its samples; the device picks how.
 
 There is no resolve into the default framebuffer: the game draws the resolve target's color
 texture. Sampling a texture of the resolve target inside its pass asserts; from the next pass
-on it is an ordinary texture. A pass that does not discard its samples keeps them, resolved or
+on it is an ordinary texture. A pass that does not discard its contents keeps them, resolved or
 not, for a later `load_color` or `load_depth` pass, also on another target that borrows the
 same texture.
 

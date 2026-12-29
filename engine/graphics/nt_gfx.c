@@ -1478,14 +1478,16 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
         NT_ASSERT(nt_pool_valid(&s_gfx.render_target_pool, desc->resolve_target.id) && "begin_pass: invalid resolve target");
         const uint32_t resolve = nt_pool_slot_index(desc->resolve_target.id);
         const nt_gfx_texture_meta_t *size = render_target_size_meta(resolve);
-        NT_ASSERT(render_target_size_meta(target)->samples > 1 && "begin_pass: only a multisampled render target resolves");
         NT_ASSERT(size->samples == 1 && "begin_pass: a resolve target is single-sampled");
         NT_ASSERT(size->width == width && size->height == height && "begin_pass: the resolve target's and the pass target's sizes differ");
         for (int a = 0; a < NT_GFX_RT_ATTACHMENTS; a++) {
+            const uint32_t texture = s_gfx.render_target_metas[resolve].attachments[a].id;
+            NT_ASSERT((texture == 0 || texture != s_gfx.render_target_metas[target].attachments[a].id) && "begin_pass: the resolve target shares a texture with the pass's target");
             const uint8_t format = render_target_attachment_meta(resolve, a)->format;
             NT_ASSERT((format == NT_TEXTURE_FORMAT_INVALID || format == render_target_attachment_meta(target, a)->format) &&
                       "begin_pass: the resolve target has an attachment the pass's target lacks or holds in another format");
-            /* Firefox stores a DEPTH16 renderbuffer as 24 bits: its blit, the color included, fails. */
+            /* Firefox stores a DEPTH16 renderbuffer as 24 bits: its blit, the color included, fails. A copy would work, but
+             * then only turning MSAA on would assert. */
             NT_ASSERT(format != NT_TEXTURE_FORMAT_DEPTH16 && "begin_pass: DEPTH16 does not resolve -- use DEPTH24 or DEPTH32F");
         }
     }
@@ -2554,15 +2556,15 @@ static nt_gfx_result_t resolve_sampler_backend(uint32_t texture_slot, nt_sampler
     return NT_GFX_RESULT_ACCEPTED;
 }
 
-/* The resolve target's attachments belong to the pass as its own do: WebGPU forbids sampling the color there. A pass
- * that resolves needs only them checked: its own are multisampled, which no binding takes. */
-static bool texture_is_active_attachment(nt_texture_t texture) {
-    if (s_gfx.active_render_target == 0) {
-        return false;
-    }
-    const uint32_t target = s_gfx.active_resolve_target != 0 ? s_gfx.active_resolve_target : s_gfx.active_render_target;
+static bool target_has_texture(uint32_t target, nt_texture_t texture) {
     const nt_texture_t *attachments = s_gfx.render_target_metas[nt_pool_slot_index(target)].attachments;
     return texture.id == attachments[NT_GFX_RT_COLOR].id || texture.id == attachments[NT_GFX_RT_DEPTH].id;
+}
+
+/* The resolve target's attachments belong to the pass as its own do: WebGPU forbids sampling the color there. */
+static bool texture_is_active_attachment(nt_texture_t texture) {
+    return (s_gfx.active_render_target != 0 && target_has_texture(s_gfx.active_render_target, texture)) ||
+           (s_gfx.active_resolve_target != 0 && target_has_texture(s_gfx.active_resolve_target, texture));
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- contract asserts expand into nested handler branches

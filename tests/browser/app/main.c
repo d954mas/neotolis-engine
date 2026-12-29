@@ -695,13 +695,14 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
     return result;
 }
 
-/* Bits: 1 the device reports 4x for RGBA8 and depth, 2 a 4x RGBA8 + DEPTH24 target resolves its clear color whole,
+/* The same passes with samples 4 (resolve) and 1 (copy).
+ * Bits: 1 the device reports the count for RGBA8 and depth, 2 an RGBA8 + DEPTH24 target resolves its clear color whole,
  * 4 a depth-only pass resolves its depth into a texture the next pass samples: the triangle's 0.5 inside, the cleared
- * 1.0 outside, 8 a color pass on another target then loads the same samples: EQUAL keeps the slanted edge's partial
- * coverage, green inside and blue behind. */
-EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
+ * 1.0 outside, 8 a color pass on another target then loads the same depth: green inside, blue behind, and partial
+ * coverage on the slanted edge only with 4 samples. */
+EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(uint32_t samples) {
     const nt_gfx_gpu_caps_t *caps = nt_gfx_gpu_caps();
-    if ((caps->sample_counts & 4U) == 0) {
+    if ((caps->sample_counts & samples) == 0) {
         return 0;
     }
     uint32_t result = 1U;
@@ -711,8 +712,9 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
     const nt_texture_t second = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_second"});
     const nt_texture_t view = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "msaa_probe_view"});
     const nt_texture_t depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_DEPTH24, .label = "msaa_probe_depth"});
-    const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = 4, .label = "msaa_probe_color_4x"});
-    const nt_texture_t msaa_depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_DEPTH24, .samples = 4, .label = "msaa_probe_depth_4x"});
+    const nt_texture_t msaa = nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_RGBA8, .samples = (uint8_t)samples, .label = "msaa_probe_color_nx"});
+    const nt_texture_t msaa_depth =
+        nt_gfx_make_texture(&(nt_texture_desc_t){.width = SIZE, .height = SIZE, .format = NT_TEXTURE_FORMAT_DEPTH24, .samples = (uint8_t)samples, .label = "msaa_probe_depth_nx"});
     const nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = msaa, .depth = msaa_depth, .label = "msaa_probe_rt"});
     const nt_render_target_t prepass = nt_gfx_make_render_target(&(nt_render_target_desc_t){.depth = msaa_depth});
     const nt_render_target_t resolve_first = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = first, .depth = depth});
@@ -764,7 +766,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(void) {
         for (uint32_t i = 0; i < SIZE * SIZE; i++) {
             partial += pixels[(i * 4U) + 1U] > 8U && pixels[(i * 4U) + 1U] < 247U;
         }
-        result |= partial > 0 && pixels[inside + 1U] == 255U && pixels[outside + 2U] == 255U ? 8U : 0U;
+        result |= (partial > 0) == (samples > 1) && pixels[inside + 1U] == 255U && pixels[outside + 2U] == 255U ? 8U : 0U;
     }
     nt_gfx_destroy_vertex_input(input);
     nt_gfx_destroy_texture(msaa);
@@ -1178,7 +1180,6 @@ EM_JS(void, nt_test_install_hooks, (void), {
                 'ui': _nt_test_diagnostics_config(1), 'gpu': _nt_test_diagnostics_config(2), 'metrics': _nt_test_diagnostics_config(3) };
         },
         'pass_actions_probe': function(mode) { return _nt_test_pass_actions_probe(mode); },
-        'msaa_probe': function() { return _nt_test_msaa_probe(); },
         'present_probe': function() { return _nt_test_present_probe(); },
         'observe_probe': function(mode) { return _nt_test_observe_probe(mode); },
         'observe_value': function(index) { return _nt_test_observe_value(index); },
@@ -1219,6 +1220,7 @@ EM_JS(void, nt_test_install_hooks, (void), {
 /* A second block because one EM_JS body must stay under the 4095-character C string limit. */
 EM_JS(void, nt_test_install_io_hooks, (void), {
     Object.assign(window['__nt'], {
+        'msaa_probe': function(samples) { return _nt_test_msaa_probe(samples); },
         'http_post_echo': function() { _nt_test_http_post_echo(); },
         'http_get_404': function() { _nt_test_http_get_404(); },
         'http_get_slow_timeout': function() { _nt_test_http_get_slow_timeout(); },

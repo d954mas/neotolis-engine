@@ -1009,9 +1009,12 @@ draw its color texture into the window (an upscale or a post effect), then the
 UI.
 
 A game that samples scene depth while it shades (ambient occlusion, soft particles) needs the
-depth before the color. A depth-only target and the scene target borrow one multisampled depth
+depth before the color. A depth-only target and the scene target borrow one depth
 texture: the first pass draws depth and resolves it into a depth-only target, the effect samples
-that texture, and the color pass sets `load_depth` to test against the kept samples.
+that texture, and the color pass sets `load_depth` to test against the kept depth. These passes
+are the same at every sample count: with one sample the resolve is a copy, which the color pass
+needs because no pass samples the depth it is attached to. A game that samples depth only between the two passes
+can skip the copy without multisampling and sample the attached texture itself.
 
 Counts come from `gpu_caps.sample_counts` (`RGBA8`, `DEPTH*`) and
 `sample_counts_rgba16f`: masks whose bits are the counts the device allocates
@@ -1034,7 +1037,7 @@ measure on the device before enabling it there.
 
 The rule that a pass's resolve target is not sampled inside it is WebGPU's usage-scope rule for
 the color, and the depth follows it; on GL the read is defined. WebGPU has no `resolveTarget` for
-depth; a backend there needs a shader pass.
+depth; a backend there needs a shader pass, and a texture copy for a single-sampled source.
 
 ## Frame observation
 

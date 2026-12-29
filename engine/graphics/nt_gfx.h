@@ -494,9 +494,10 @@ typedef struct {
     /* Contents are undefined after end_pass; texture handles stay valid.
      * discard_depth also discards stencil; discard_color requires a render target. */
     bool discard_color, discard_depth;
-    /* At end_pass, before the discards, every attachment of this single-sampled target receives the pass's multisampled
-     * one of the same kind, size and format: color usually averaged, depth (not DEPTH16) between the pixel's nearest
-     * and farthest sample. Sampling them inside this pass asserts. INVALID = no resolve. */
+    /* At end_pass, before the discards, every attachment of this single-sampled target receives the pass's one of the same
+     * kind, size and format; the two targets share no texture. A single-sampled pass copies. A multisampled one resolves:
+     * color usually averaged, depth between the pixel's nearest and farthest sample. DEPTH16 asserts in both. Sampling
+     * them inside this pass asserts. INVALID = none. */
     nt_render_target_t resolve_target;
 } nt_pass_desc_t;
 
