@@ -527,7 +527,7 @@ sampling one returns linear RGB. Engine shaders and tints stay display-encoded,
 so sampling an sRGB texture in a shader that writes display values (UI, sprites,
 postfx blur) darkens it. A game that lights in linear space keeps its light and
 material colors linear and encodes once on output with `common/color.glsl`.
-The canvas is never an sRGB framebuffer and render-target colors are RGBA8 or
+The canvas is never an sRGB framebuffer and render-target colors are RGBA8, R8 or
 RGBA16F, so blending acts on whatever the shader writes. The Sponza example
 works this way.
 
@@ -916,6 +916,11 @@ Single-sampled attachments are ordinary textures: `NT_SAMPLER_DEFAULT` selects t
 their own descriptor, and a binding may override it, for example with a
 comparison sampler for a shadow lookup.
 
+`R8` is the scalar path: masks, ambient occlusion, glow intensity, at a quarter of the `RGBA8` texel
+size. The producing shader writes the value in red, and a later pass reads `texture(u_mask, uv).r`:
+red is not replicated, a sample is `(r, 0, 0, 1)`. Blending still uses the alpha the shader writes,
+but the target stores none: the destination alpha reads 1, so a `DST_ALPHA` factor does not see the mask.
+
 `RGBA16F` is the HDR color path: it carries values above 1.0, so a tone-mapping
 or bright-pass stage has headroom instead of a buffer already clamped at write
 time. It stays filterable in WebGL 2 core, so `LINEAR` on a single-sampled color
@@ -998,7 +1003,7 @@ count. The game draws into it, and a pass names as its `resolve_target`
 an ordinary single-sampled render target of the same size and formats. At `end_pass` the
 backend resolves into every attachment that target has, color, depth or both, then applies the
 pass's discards. Later passes sample that target's textures, and `nt_gfx_read_pixels`
-reads its color; the multisampled storage itself is never sampled, read back or
+reads an `RGBA8` color; the multisampled storage itself is never sampled, read back or
 uploaded to. The resolve target is a render target rather than a texture because GL
 blits between framebuffers: the destination needs one, and the render target already
 owns it, checks its completeness and dies with its texture. Nothing resolves into the default
@@ -1016,7 +1021,7 @@ are the same at every sample count: with one sample the resolve is a copy, which
 needs because no pass samples the depth it is attached to. A game that samples depth only between the two passes
 can skip the copy without multisampling and sample the attached texture itself.
 
-Counts come from `gpu_caps.sample_counts` (`RGBA8`, `DEPTH*`) and
+Counts come from `gpu_caps.sample_counts` (`RGBA8`, `R8`, `DEPTH*`) and
 `sample_counts_rgba16f`: masks whose bits are the counts the device allocates
 exactly. Switching the count live is making new textures and a new target; the
 context is never recreated. The default framebuffer's `nt_gfx_desc_t.antialias`
@@ -1130,7 +1135,7 @@ bind or on a cache hit) is treated as a lost context: the loss latches as above 
 `CONTEXT_LOST`. On a live context each is a bug. A GL object that cannot be named (see
 [API contracts, Render-target handles](../core/api-contracts.md#render-target-handles)) and a readback GL error
 assert in the GL backend at once; the other three assert as above. The engine's attachment formats are required framebuffer
-formats of GLES 3.0 ("Required Framebuffer Formats": `RGBA8`, `DEPTH16`, `DEPTH24`, `DEPTH32F`;
+formats of GLES 3.0 ("Required Framebuffer Formats": `RGBA8`, `R8`, `DEPTH16`, `DEPTH24`, `DEPTH32F`;
 `EXT_color_buffer_float` makes single-sample `RGBA16F` one too, and creation checks its bit), so a
 live driver must complete every target the engine builds. A
 texture whose GPU storage allocation failed (uploads are not polled) also leaves its framebuffer

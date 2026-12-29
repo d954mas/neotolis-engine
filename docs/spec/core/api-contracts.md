@@ -388,7 +388,7 @@ chain from that layer alone.
 
 `samples` makes multisampled attachment storage for a render target. `0` and `1`
 both mean single-sampled, `0` being the zero-init spelling. `N > 1` is a power of
-two and a bit of the format's mask in `gpu_caps`: `sample_counts` for `RGBA8` and
+two and a bit of the format's mask in `gpu_caps`: `sample_counts` for `RGBA8`, `R8` and
 every `DEPTH*` format, `sample_counts_rgba16f` for `RGBA16F`. Each bit's value is a
 sample count (`1|2|4|8`...), and only counts the device allocates exactly are set,
 so `(gpu_caps.sample_counts & 4) != 0` means 4x is available; a game builds its
@@ -620,9 +620,10 @@ A render-target descriptor names the color and depth textures; an invalid
 handle means that attachment is absent, and at least one must be present. The
 textures must be live, 2D, single-level and of one size, which becomes the target
 size, and of one sample count, which makes the target multisampled when it is above
-1. Color takes `RGBA8` or `RGBA16F`, which requires
-`gpu_caps.has_float_render_target`; depth takes a `DEPTH*` format. The
-descriptor carries no sampler state.
+1. Color takes `RGBA8`, `R8` or `RGBA16F`, which requires
+`gpu_caps.has_float_render_target`; depth takes a `DEPTH*` format. These are the
+formats with a sample-count mask in `gpu_caps`, so every attachment format can also be
+multisampled. The descriptor carries no sampler state.
 
 An unsupported color or depth format, `RGBA16F` without float rendering, a
 target with no attachment, and an

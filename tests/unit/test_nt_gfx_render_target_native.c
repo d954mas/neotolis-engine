@@ -244,6 +244,16 @@ static const char *s_raw_fs = "precision highp float;\n"
                               "    frag_color = vec4(d, d, d, 1.0);\n"
                               "}\n";
 
+static const char *s_big_triangle_vs = "void main() {\n"
+                                       "    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
+                                       "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+                                       "}\n";
+/* White lower-left triangle with a slanted edge. */
+static const char *s_edge_vs = "void main() {\n"
+                               "    vec2 p[3] = vec2[3](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 0.7));\n"
+                               "    gl_Position = vec4(p[gl_VertexID], 0.0, 1.0);\n"
+                               "}\n";
+
 typedef struct {
     float pos[2];
     float uv[2];
@@ -837,6 +847,49 @@ static void test_half_float_target_is_complete_and_keeps_values_above_one(void) 
     TEST_ASSERT_INT_WITHIN(10, 250, (int)(pixels[1] * 1000.0F));
 
     destroy_test_target(&target);
+}
+
+/* Left texel cleared to 0.2, right one drawn as 0.8. The missing destination alpha reads 1, so the DST_ALPHA factor keeps
+ * the drawn value although the pass cleared alpha to 0. The view copies the whole sample at 0.4 of the width: NEAREST
+ * takes the left texel, LINEAR 0.7 of it and 0.3 of the right one. */
+static void test_r8_target_keeps_red_and_samples_nearest_and_linear(void) {
+    const nt_pipeline_t view_pip =
+        make_test_pipeline(s_big_triangle_vs, "precision highp float;\nuniform sampler2D u_mask;\nout vec4 frag_color;\nvoid main() { frag_color = texture(u_mask, vec2(0.4, 0.5)); }\n", false);
+    const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_big_triangle_vs});
+    const nt_shader_t fs =
+        nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "precision mediump float;\nout vec4 frag_color;\nvoid main() { frag_color = vec4(0.8, 0.9, 0.9, 0.5); }\n"});
+    const nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_blend_state_t blend = nt_blend_multiply();
+    blend.src_rgb = NT_BLEND_DST_ALPHA;
+    const nt_pipeline_t mask_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program, .depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_LESS, .blend = blend});
+    const nt_sampler_t linear = nt_gfx_make_sampler(&(nt_sampler_desc_t){.min_filter = NT_FILTER_LINEAR, .mag_filter = NT_FILTER_LINEAR});
+    const test_target_t mask = make_test_target(2, 1, NT_TEXTURE_FORMAT_R8, NT_TEXTURE_FORMAT_DEPTH24);
+    const test_target_t view = make_test_target(2, 1, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_INVALID);
+
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = mask.target, .clear_color = {0.2F, 1, 1, 0}, .clear_depth = 1.0F});
+    nt_gfx_set_scissor(1, 0, 1, 1);
+    nt_gfx_bind_pipeline(mask_pip);
+    bind_empty_vertex_input();
+    nt_gfx_draw(0, 3);
+    nt_gfx_end_pass();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = view.target});
+    nt_gfx_bind_pipeline(view_pip);
+    bind_empty_vertex_input();
+    const nt_sampler_t samplers[2] = {NT_SAMPLER_DEFAULT, linear};
+    for (int x = 0; x < 2; x++) {
+        nt_gfx_set_scissor(x, 0, 1, 1);
+        nt_gfx_apply_texture_bindings(&(nt_gfx_texture_binding_t){.name = nt_hash32_str("u_mask"), .texture = mask.color, .sampler = samplers[x]}, 1);
+        nt_gfx_draw(0, 3);
+    }
+    uint8_t pixels[2 * 4] = {0};
+    read_after_frame(view.target, 2, 1, pixels, sizeof(pixels));
+    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
+    assert_rgba(&pixels[0], 1, 51, 0, 0, 255);
+    assert_rgba(&pixels[4], 1, 97, 0, 0, 255);
+
+    destroy_test_target(&view);
+    destroy_test_target(&mask);
 }
 
 static void test_rgba32f_linear_filtering_and_generated_mips(void) {
@@ -2572,26 +2625,25 @@ static void test_sample_count_masks_report_exact_counts(void) {
         if ((caps->sample_counts & n) == 0) {
             continue;
         }
-        const nt_texture_t tex = make_msaa(NT_TEXTURE_FORMAT_RGBA8, 4, (uint8_t)n);
-        GLint name = 0;
-        GLint samples = 0;
-        glGetIntegerv(GL_RENDERBUFFER_BINDING, &name);
-        glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &samples);
-        TEST_ASSERT_EQUAL_INT((int)n, samples);
-        nt_gfx_destroy_texture(tex);
-        TEST_ASSERT_FALSE(glIsRenderbuffer((GLuint)name));
+        static const nt_texture_format_t formats[] = {NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_R8};
+        for (size_t f = 0; f < sizeof(formats) / sizeof(formats[0]); f++) {
+            const nt_texture_t tex = make_msaa(formats[f], 4, (uint8_t)n);
+            GLint name = 0;
+            GLint samples = 0;
+            glGetIntegerv(GL_RENDERBUFFER_BINDING, &name);
+            glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &samples);
+            TEST_ASSERT_EQUAL_INT((int)n, samples);
+            nt_gfx_destroy_texture(tex);
+            TEST_ASSERT_FALSE(glIsRenderbuffer((GLuint)name));
+        }
     }
     TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
 }
 
-/* White lower-left triangle with a slanted edge: a resolved 2x/4x edge holds partial coverage, 1x color never does. */
+/* A resolved 2x/4x edge holds partial coverage, 1x color never does. */
 static uint32_t count_partial_edge_pixels(uint8_t samples) {
-    static const char *vs_src = "void main() {\n"
-                                "    vec2 p[3] = vec2[3](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 0.7));\n"
-                                "    gl_Position = vec4(p[gl_VertexID], 0.0, 1.0);\n"
-                                "}\n";
     enum { SIZE = 16 };
-    const nt_pipeline_t pipeline = make_test_pipeline(vs_src, s_depth_fs, false);
+    const nt_pipeline_t pipeline = make_test_pipeline(s_edge_vs, s_depth_fs, false);
     const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = make_msaa(NT_TEXTURE_FORMAT_RGBA8, SIZE, samples)});
     const nt_render_target_t resolved = samples > 1 ? make_resolve_target(NT_TEXTURE_FORMAT_RGBA8, SIZE, SIZE) : rt;
     TEST_ASSERT_TRUE(nt_gfx_render_target_valid(rt) && nt_gfx_render_target_valid(resolved));
@@ -2643,6 +2695,42 @@ static void test_resolve_shows_partial_coverage_and_switches_live(void) {
         }
     }
     TEST_ASSERT_EQUAL_UINT32(0, count_partial_edge_pixels(1));
+}
+
+/* An R8 target resolves partial coverage; read_pixels takes RGBA8 only, so a draw copies the mask. */
+static void test_r8_msaa_resolves_partial_coverage(void) {
+    require_samples(g_nt_gfx.gpu_caps.sample_counts, 4);
+    enum { SIZE = 16 };
+    const nt_pipeline_t edge = make_test_pipeline(s_edge_vs, s_depth_fs, false);
+    const nt_pipeline_t copy = make_test_pipeline(
+        s_big_triangle_vs, "precision highp float;\nuniform highp sampler2D u_mask;\nout vec4 frag_color;\nvoid main() { frag_color = texelFetch(u_mask, ivec2(gl_FragCoord.xy), 0); }\n", false);
+    const nt_render_target_t rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = make_msaa(NT_TEXTURE_FORMAT_R8, SIZE, 4)});
+    const nt_render_target_t resolved = make_resolve_target(NT_TEXTURE_FORMAT_R8, SIZE, SIZE);
+    const nt_render_target_t view = make_resolve_target(NT_TEXTURE_FORMAT_RGBA8, SIZE, SIZE);
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .discard_color = true, .resolve_target = resolved});
+    nt_gfx_bind_pipeline(edge);
+    bind_empty_vertex_input();
+    nt_gfx_draw(0, 3);
+    nt_gfx_end_pass();
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = view});
+    nt_gfx_bind_pipeline(copy);
+    bind_empty_vertex_input();
+    nt_gfx_apply_texture_bindings(&(nt_gfx_texture_binding_t){.name = nt_hash32_str("u_mask"), .texture = nt_gfx_render_target_color(resolved)}, 1);
+    nt_gfx_draw(0, 3);
+    uint8_t pixels[SIZE * SIZE * 4] = {0};
+    read_after_frame(view, SIZE, SIZE, pixels, sizeof(pixels));
+    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
+    uint32_t partial = 0;
+    for (uint32_t i = 0; i < SIZE * SIZE; i++) {
+        partial += pixels[(size_t)i * 4U] > 8U && pixels[(size_t)i * 4U] < 247U;
+    }
+    TEST_ASSERT_GREATER_THAN_UINT32(0, partial);
+    /* read_pixels rows run top-down: the bottom-left corner is inside, the top-right outside. */
+    assert_rgba(&pixels[(size_t)(SIZE - 1) * SIZE * 4U], 1, 255, 0, 0, 255);
+    assert_rgba(&pixels[(size_t)(SIZE - 1) * 4U], 1, 0, 0, 0, 255);
+    destroy_target(view);
+    destroy_target(resolved);
+    destroy_target(rt);
 }
 
 /* The blit obeys the scissor test; a pass that left a small scissor still resolves the whole image. */
@@ -2808,7 +2896,7 @@ static void GLAD_API_PTR fake_sample_counts(GLenum target, GLenum format, GLenum
     static const struct {
         GLenum format;
         GLint counts[3];
-    } lists[] = {{GL_RGBA8, {8, 4, 2}}, {GL_DEPTH_COMPONENT16, {8, 4}}, {GL_DEPTH_COMPONENT24, {6, 4, 2}}, {GL_DEPTH_COMPONENT32F, {4, 2}}, {GL_RGBA16F, {8, 2}}};
+    } lists[] = {{GL_RGBA8, {8, 4, 2}}, {GL_R8, {8, 4}}, {GL_DEPTH_COMPONENT16, {8, 4, 2}}, {GL_DEPTH_COMPONENT24, {6, 4, 2}}, {GL_DEPTH_COMPONENT32F, {4, 2}}, {GL_RGBA16F, {8, 2}}};
     for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++) {
         if (lists[i].format == format) {
             memcpy(params, lists[i].counts, (size_t)(count < 3 ? count : 3) * sizeof(GLint)); /* zeros end a short list */
@@ -2821,8 +2909,8 @@ static void restart_gfx(void) {
     setUp();
 }
 
-/* sample_counts holds the counts RGBA8 and every depth format share, powers of two only; without the query no count
- * is exact. */
+/* sample_counts holds the counts RGBA8, R8 and every depth format share, powers of two only; without the query no count
+ * is exact. Only R8 lacks 2 here. */
 static void test_sample_count_masks_intersect_formats_and_need_the_query(void) {
     glad_glGetInternalformativ = fake_sample_counts;
     restart_gfx();
@@ -2854,6 +2942,7 @@ int main(void) {
     RUN_TEST(test_pass_discard_maps_attachments_and_finishes_before_unbind);
     RUN_TEST(test_sample_count_masks_report_exact_counts);
     RUN_TEST(test_resolve_shows_partial_coverage_and_switches_live);
+    RUN_TEST(test_r8_msaa_resolves_partial_coverage);
     RUN_TEST(test_resolve_ignores_the_pass_scissor);
     RUN_TEST(test_sample_count_masks_intersect_formats_and_need_the_query);
     RUN_TEST(test_resolve_follows_the_destination);
@@ -2878,6 +2967,7 @@ int main(void) {
     RUN_TEST(test_depth_only_shadow_map_renders_and_recreates_at_new_size);
     RUN_TEST(test_two_targets_share_one_depth_texture);
     RUN_TEST(test_half_float_target_is_complete_and_keeps_values_above_one);
+    RUN_TEST(test_r8_target_keeps_red_and_samples_nearest_and_linear);
     RUN_TEST(test_rgba32f_linear_filtering_and_generated_mips);
     RUN_TEST(test_begin_pass_clears_depth_after_depth_writes_were_disabled);
     RUN_TEST(test_global_block_from_the_desc_binds_in_the_program);

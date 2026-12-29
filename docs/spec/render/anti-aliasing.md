@@ -19,7 +19,7 @@ are left out: they cost both, and FXAA softens again the edges MSAA already smoo
 | FXAA | every contrast edge in the final image: geometry, alpha-tested cutouts, shading; it also softens text and fine texture detail drawn into the scene | one fullscreen draw at render resolution; a post target only below 100 % render scale |
 | MSAA N | geometry edges only (coverage per sample); not alpha-tested cutouts or shading | N× the color and depth storage, a resolve at `end_pass` and the resolve target; bandwidth on tiled mobile GPUs unless the driver resolves on tile |
 
-MSAA counts come from `gpu_caps.sample_counts`, which already holds only the counts that `RGBA8` and
+MSAA counts come from `gpu_caps.sample_counts`, which already holds only the counts that `RGBA8`, `R8` and
 every `DEPTH*` format allocate. The window's own `nt_gfx_desc_t.antialias` is a separate fixed choice
 made at init; a game with a scene target leaves it off.
 
@@ -89,7 +89,7 @@ FXAA, the resolve under MSAA.
 ## Limits
 
 - FXAA reads display-encoded values. A linear HDR scene tonemaps first and runs FXAA on the result.
-- MSAA resolves `RGBA8` or `RGBA16F` color; an HDR scene resolves before its tonemap, so bright edges
+- MSAA resolves `RGBA8`, `R8` or `RGBA16F` color; an HDR scene resolves before its tonemap, so bright edges
   against dark ones lose their gradient. A tonemap per sample needs a custom resolve, which the
   engine does not have.
 - An effect that needs scene depth names a depth texture to receive it, with MSAA or without (see [Multisampled targets](architecture.md#multisampled-targets)).

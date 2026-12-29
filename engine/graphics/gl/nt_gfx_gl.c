@@ -1361,7 +1361,8 @@ void nt_gfx_gl_read_limits(nt_gfx_gpu_caps_t *caps) {
     const bool exact = glad_glGetInternalformativ != NULL;
 #endif
     if (exact) {
-        caps->sample_counts = (uint8_t)(gl_sample_counts(GL_RGBA8) & gl_sample_counts(GL_DEPTH_COMPONENT16) & gl_sample_counts(GL_DEPTH_COMPONENT24) & gl_sample_counts(GL_DEPTH_COMPONENT32F));
+        caps->sample_counts =
+            (uint8_t)(gl_sample_counts(GL_RGBA8) & gl_sample_counts(GL_R8) & gl_sample_counts(GL_DEPTH_COMPONENT16) & gl_sample_counts(GL_DEPTH_COMPONENT24) & gl_sample_counts(GL_DEPTH_COMPONENT32F));
         if (caps->has_float_render_target) {
             caps->sample_counts_rgba16f = gl_sample_counts(GL_RGBA16F);
         }

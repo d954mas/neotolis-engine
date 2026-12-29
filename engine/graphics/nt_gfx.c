@@ -1096,12 +1096,13 @@ void nt_gfx_shutdown(void) {
 
 const nt_gfx_gpu_caps_t *nt_gfx_gpu_caps(void) { return &g_nt_gfx.gpu_caps; }
 
-/* The gpu_caps mask of the counts a format allocates exactly; 0 for a format that is never multisampled. */
-static uint8_t texture_sample_counts(nt_texture_format_t format) {
+/* The gpu_caps mask of the counts an attachment of this format allocates exactly, bit 1 = single-sampled; 0 = the
+ * device or the engine has no attachment of this format. A format joins a shared mask only if every device renders to it. */
+static uint8_t attachment_sample_counts(nt_texture_format_t format) {
     if (format == NT_TEXTURE_FORMAT_RGBA16F) {
         return g_nt_gfx.gpu_caps.sample_counts_rgba16f;
     }
-    if (format == NT_TEXTURE_FORMAT_RGBA8 || nt_texture_format_is_depth(format)) {
+    if (format == NT_TEXTURE_FORMAT_RGBA8 || format == NT_TEXTURE_FORMAT_R8 || nt_texture_format_is_depth(format)) {
         return g_nt_gfx.gpu_caps.sample_counts;
     }
     return 0;
@@ -1342,7 +1343,7 @@ static uint32_t read_source_slot(nt_render_target_t src, int x, int y, int w, in
     }
     NT_ASSERT(nt_pool_valid(&s_gfx.render_target_pool, src.id) && "read_pixels: invalid render target");
     uint32_t rt_slot = nt_pool_slot_index(src.id);
-    /* WebGL reads RGBA/UNSIGNED_BYTE only from a normalized fixed-point color buffer. */
+    /* The bytes returned are the stored texels, four per pixel. */
     NT_ASSERT(s_gfx.render_target_metas[rt_slot].attachments[NT_GFX_RT_COLOR].id != 0 && render_target_attachment_meta(rt_slot, NT_GFX_RT_COLOR)->format == NT_TEXTURE_FORMAT_RGBA8 &&
               "read_pixels: the source needs an RGBA8 color attachment");
     /* GL reads no multisampled framebuffer; read the target its pass resolved into. */
@@ -2014,8 +2015,8 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
     const uint8_t samples = local_desc.samples > 1 ? local_desc.samples : 1;
     if (samples > 1) {
         NT_ASSERT((samples & (samples - 1U)) == 0 && "make_texture: samples must be a power of two");
-        const uint8_t counts = texture_sample_counts(local_desc.format);
-        NT_ASSERT((counts & samples) != 0 && "make_texture: samples is not in gpu_caps.sample_counts (RGBA8, DEPTH*) or sample_counts_rgba16f (RGBA16F)");
+        const uint8_t counts = attachment_sample_counts(local_desc.format);
+        NT_ASSERT((counts & samples) != 0 && "make_texture: samples is not in gpu_caps.sample_counts (RGBA8, R8, DEPTH*) or sample_counts_rgba16f (RGBA16F)");
         NT_ASSERT(local_desc.data == NULL && local_desc.level_count <= 1 && local_desc.type == NT_TEXTURE_2D && "make_texture: multisampled storage is a single-level 2D texture without data");
     }
     // #endregion
@@ -2113,11 +2114,9 @@ static nt_gfx_result_t make_render_target(const nt_render_target_desc_t *desc, n
         NT_ASSERT((size == NULL || meta->samples == size->samples) && "make_render_target: attachment sample counts differ");
         size = meta;
     }
-    NT_ASSERT((desc->color.id == 0 || nt_gfx_texture_format(desc->color) == NT_TEXTURE_FORMAT_RGBA8 || nt_gfx_texture_format(desc->color) == NT_TEXTURE_FORMAT_RGBA16F) &&
-              "make_render_target: color texture must be RGBA8 or RGBA16F");
     /* After the context_lost check: a lost probe reports zero caps. The game checks the bit and picks its format. */
-    NT_ASSERT((desc->color.id == 0 || nt_gfx_texture_format(desc->color) != NT_TEXTURE_FORMAT_RGBA16F || g_nt_gfx.gpu_caps.has_float_render_target) &&
-              "make_render_target: an RGBA16F color attachment requires gpu_caps.has_float_render_target");
+    NT_ASSERT((desc->color.id == 0 || (!nt_texture_format_is_depth(formats[NT_GFX_RT_COLOR]) && attachment_sample_counts(formats[NT_GFX_RT_COLOR]) != 0)) &&
+              "make_render_target: color texture must be RGBA8, R8, or RGBA16F with gpu_caps.has_float_render_target");
     NT_ASSERT((desc->depth.id == 0 || nt_texture_format_is_depth(nt_gfx_texture_format(desc->depth))) && "make_render_target: depth texture must be DEPTH*");
 
     uint32_t id = nt_pool_alloc(&s_gfx.render_target_pool);

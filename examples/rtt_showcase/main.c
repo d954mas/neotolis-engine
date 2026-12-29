@@ -72,6 +72,10 @@ static const char *s_quad_fs_src = "precision highp float;\n"
                                    "        frag_color = vec4(depth, depth, depth, 1.0);\n"
                                    "        return;\n"
                                    "    }\n"
+                                   "    if (u_mode.x == 2) {\n"
+                                   "        frag_color = vec4(sample_color.rrr, 1.0);\n"
+                                   "        return;\n"
+                                   "    }\n"
                                    "    frag_color = sample_color * u_tint;\n"
                                    "}\n";
 
@@ -122,10 +126,12 @@ static const nt_ui_label_style_t s_value_style = {
 static struct {
     /* Borrowed by the targets below. */
     nt_texture_t scene_color;
-    nt_texture_t scene_depth;
+    nt_texture_t scene_depth; /* shared by scene and mask */
+    nt_texture_t mask_color;  /* R8 */
     nt_texture_t temp_color;
     nt_texture_t blur_color;
     nt_render_target_t scene;
+    nt_render_target_t mask;
     nt_render_target_t temp;
     nt_render_target_t blur;
     nt_texture_t white;
@@ -142,10 +148,10 @@ static struct {
     float blur_radius;
 } s_demo;
 
-/* The five frame quads in clip space (x0, y0, x1, y1), one immutable VBO made with the other quad resources. */
-enum { QUAD_LEFT_FRAME, QUAD_RIGHT_FRAME, QUAD_SCENE, QUAD_BLUR, QUAD_DEPTH, QUAD_COUNT };
+/* The six frame quads in clip space (x0, y0, x1, y1), one immutable VBO made with the other quad resources. */
+enum { QUAD_LEFT_FRAME, QUAD_RIGHT_FRAME, QUAD_SCENE, QUAD_BLUR, QUAD_DEPTH, QUAD_MASK, QUAD_COUNT };
 static const float s_quad_rects[QUAD_COUNT][4] = {
-    {-0.96F, -0.76F, -0.08F, 0.78F}, {0.08F, -0.76F, 0.96F, 0.78F}, {-0.92F, -0.62F, -0.12F, 0.70F}, {0.12F, -0.62F, 0.92F, 0.70F}, {-0.44F, -0.95F, 0.44F, -0.78F},
+    {-0.96F, -0.98F, -0.08F, 0.74F}, {0.08F, -0.98F, 0.96F, 0.74F}, {-0.92F, -0.10F, -0.12F, 0.70F}, {0.12F, -0.10F, 0.92F, 0.70F}, {-0.92F, -0.94F, -0.12F, -0.14F}, {0.12F, -0.94F, 0.92F, -0.14F},
 };
 
 static void destroy_quad_resources(void) {
@@ -236,12 +242,13 @@ static nt_texture_t make_attachment(const char *label, uint16_t width, uint16_t 
 
 /* Destroying the textures destroys the targets that borrow them. */
 static void destroy_targets(void) {
-    nt_texture_t *textures[] = {&s_demo.scene_color, &s_demo.scene_depth, &s_demo.temp_color, &s_demo.blur_color};
+    nt_texture_t *textures[] = {&s_demo.scene_color, &s_demo.scene_depth, &s_demo.mask_color, &s_demo.temp_color, &s_demo.blur_color};
     for (size_t i = 0; i < sizeof(textures) / sizeof(textures[0]); i++) {
         nt_gfx_destroy_texture(*textures[i]);
         *textures[i] = (nt_texture_t){0};
     }
     s_demo.scene = NT_RENDER_TARGET_INVALID;
+    s_demo.mask = NT_RENDER_TARGET_INVALID;
     s_demo.temp = NT_RENDER_TARGET_INVALID;
     s_demo.blur = NT_RENDER_TARGET_INVALID;
 }
@@ -249,13 +256,15 @@ static void destroy_targets(void) {
 static void make_targets(uint16_t width, uint16_t height) {
     s_demo.scene_color = make_attachment("rtt_scene_color", width, height, NT_TEXTURE_FORMAT_RGBA8, NT_FILTER_LINEAR);
     s_demo.scene_depth = make_attachment("rtt_scene_depth", width, height, NT_TEXTURE_FORMAT_DEPTH24, NT_FILTER_NEAREST);
+    s_demo.mask_color = make_attachment("rtt_mask_color", width, height, NT_TEXTURE_FORMAT_R8, NT_FILTER_LINEAR);
     s_demo.temp_color = make_attachment("rtt_blur_temp_color", width, height, NT_TEXTURE_FORMAT_RGBA8, NT_FILTER_LINEAR);
     s_demo.blur_color = make_attachment("rtt_blur_color", width, height, NT_TEXTURE_FORMAT_RGBA8, NT_FILTER_LINEAR);
     s_demo.scene = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = s_demo.scene_color, .depth = s_demo.scene_depth, .label = "rtt_scene"});
+    s_demo.mask = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = s_demo.mask_color, .depth = s_demo.scene_depth, .label = "rtt_mask"});
     s_demo.temp = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = s_demo.temp_color, .label = "rtt_blur_temp"});
     s_demo.blur = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = s_demo.blur_color, .label = "rtt_blur_dest"});
     /* Target 0 means the window, so a failed make would draw the scene there instead of trapping. */
-    NT_ASSERT((g_nt_gfx.context_lost || (s_demo.scene.id != 0 && s_demo.temp.id != 0 && s_demo.blur.id != 0)) && "rtt_showcase: render targets were not made");
+    NT_ASSERT((g_nt_gfx.context_lost || (s_demo.scene.id != 0 && s_demo.mask.id != 0 && s_demo.temp.id != 0 && s_demo.blur.id != 0)) && "rtt_showcase: render targets were not made");
     s_demo.rt_width = width;
     s_demo.rt_height = height;
 }
@@ -386,6 +395,9 @@ static void draw_ui_overlay(void) {
     nt_ui_walk(s_ui_ctx);
 }
 
+/* The mask pass draws it again: the same geometry passes LEQUAL against its own depth. */
+static void draw_sphere(uint32_t color) { nt_shape_renderer_sphere((float[3]){1.05F, 0.65F, -0.55F}, 0.55F, NULL, color); }
+
 static void draw_scene_contents(void) {
     float aspect = (float)s_demo.rt_width / (float)s_demo.rt_height;
     mat4 view;
@@ -406,9 +418,8 @@ static void draw_scene_contents(void) {
     uint32_t red = NT_RGBA8(242, 38, 26, 255);
     nt_shape_renderer_cube(cube_pos, cube_size, cube_rot, red);
 
-    float sphere_pos[3] = {1.05F, 0.65F, -0.55F};
     uint32_t teal = NT_RGBA8(13, 217, 242, 255);
-    nt_shape_renderer_sphere(sphere_pos, 0.55F, NULL, teal);
+    draw_sphere(teal);
 
     float cyl_pos[3] = {0.25F, 1.55F, 0.75F};
     uint32_t yellow = NT_RGBA8(255, 209, 38, 255);
@@ -436,7 +447,7 @@ static void draw_textured_quad(nt_texture_t texture, uint32_t quad, int mode, co
         float tint[4];
         int32_t mode[4];
         float zoom[4];
-    } block = {.mode = {mode}, .zoom = {mode == 1 ? 1.0F : s_demo.sample_zoom}};
+    } block = {.mode = {mode}, .zoom = {mode == 0 ? s_demo.sample_zoom : 1.0F}};
     memcpy(block.tint, tint, sizeof(block.tint));
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_DRAW, &block, sizeof(block));
     nt_gfx_draw(quad * 6U, 6);
@@ -454,6 +465,7 @@ static void draw_default_frame(bool blurred) {
         draw_textured_quad(s_demo.blur_color, QUAD_BLUR, 0, white);
     }
     draw_textured_quad(s_demo.scene_depth, QUAD_DEPTH, 1, white);
+    draw_textured_quad(s_demo.mask_color, QUAD_MASK, 2, white);
 }
 
 static void render_frame(void) {
@@ -467,6 +479,12 @@ static void render_frame(void) {
         .clear_depth = 1.0F,
     });
     draw_scene_contents();
+    nt_gfx_end_pass();
+
+    /* The scene depth keeps only the part of the sphere the camera sees. */
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_demo.mask, .load_depth = true});
+    draw_sphere(NT_RGBA8(255, 255, 255, 255));
+    nt_shape_renderer_flush();
     nt_gfx_end_pass();
 
     const bool blurred = nt_postfx_blur_gaussian(&(nt_postfx_blur_pass_t){
@@ -545,7 +563,7 @@ int main(void) {
     nt_input_init();
 
     nt_gfx_desc_t gfx_desc = nt_gfx_desc_defaults();
-    /* The view block, the shape Draw block, a Draw block per blur pass and per presented quad (5):
+    /* The view block, a shape Draw block per scene and mask pass, a Draw block per blur pass and per presented quad (6):
      * 256 B or less each, plus any offset alignment up to 256. */
     gfx_desc.max_render_targets = 8;
     gfx_desc.max_textures = 32;
