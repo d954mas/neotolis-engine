@@ -6,12 +6,11 @@
 
 #include "core/nt_assert.h"
 #include "core/nt_platform.h"
-#ifdef NT_PLATFORM_WEB
-#include "http/nt_http.h"
-#else
+#ifndef NT_PLATFORM_WEB
 #include "fs/nt_fs.h"
 #endif
 #include "hash/nt_hash.h"
+#include "http/nt_http.h"
 #include "log/nt_log.h"
 #include "nt_atlas_format.h"
 #include "nt_blob_format.h"
@@ -42,18 +41,19 @@ typedef struct NtAssetMeta {
 typedef struct NtPackMeta {
     uint32_t pack_id;    /* nt_hash32 of the path; 0 = free record */
     uint8_t pack_state;  /* nt_pack_state_t */
+    bool is_file;        /* a file to read, not a URL to request; the last open decides */
     bool closed;         /* the game closed it; the record stays while a name uses one of its assets */
     uint8_t *blob;       /* owned pack bytes, resident exactly while READY */
     uint32_t blob_size;  /* 0 without a blob */
     uint32_t checksum;   /* from the first parse; a reread must match it */
     NtAssetMeta *assets; /* the list, allocated by the first read */
     uint16_t asset_count;
-    char *path; /* owned copy for retries and rereads */
-    /* LOADING: a request in flight, or 0 while waiting for the next attempt */
-    uint32_t io_request_id; /* nt_http (web) or nt_fs (native) handle.id */
+    char *path;                /* owned copy for retries and rereads */
+    nt_http_request_t request; /* LOADING a URL: in flight, or none while waiting for the next attempt */
     uint32_t attempt_count;
-    uint32_t retry_delay_ms; /* wait before the next attempt; grows with each one */
-    double retry_at;         /* nt_time_now of the next attempt */
+    uint32_t delay_ms; /* the wait after the next failed attempt */
+    double retry_at;   /* nt_time_now of the next attempt */
+    nt_resource_url_options_t url_options;
 } NtPackMeta;
 
 /* ---- One name the game declared ---- */
@@ -85,13 +85,8 @@ static struct {
     uint32_t placeholder_slot;         /* name whose texture stands in for empty texture names, 0 = none */
     float activate_time_budget_ms;     /* per-step time limit, 0 = unlimited */
     const NtPackMeta *activating_pack; /* pack of the entry an activator builds, NULL outside activators */
-    /* Retry policy (global) */
-    uint32_t retry_max_attempts; /* 0 = infinite */
-    uint32_t retry_base_delay_ms;
-    uint32_t retry_max_delay_ms;
-    uint32_t http_idle_timeout_ms; /* 0 = disabled */
-    bool dirty;                    /* names, objects or pack bytes changed: the next step walks the tables */
-    bool gpu_lost;                 /* the next step destroys the dead GPU objects and rereads the packs whose bytes are needed again */
+    bool dirty;                        /* names, objects or pack bytes changed: the next step walks the tables */
+    bool gpu_lost;                     /* the next step destroys the dead GPU objects and rereads the packs whose bytes are needed again */
     bool initialized;
 } s_resource;
 
@@ -203,80 +198,33 @@ static void asset_create(NtAssetMeta *meta) {
 
 /* ---- Pack bytes and I/O ---- */
 
-static void pack_attempt_failed(NtPackMeta *pack) {
-    if (s_resource.retry_max_attempts != 0 && pack->attempt_count >= s_resource.retry_max_attempts) {
-        NT_LOG_ERROR("pack %s FAILED after %u attempts", pack->path, pack->attempt_count);
-        pack->pack_state = NT_PACK_STATE_FAILED;
-        return;
-    }
-    NT_LOG_WARN("pack %s: attempt %u failed, retry in %ums", pack->path, pack->attempt_count, pack->retry_delay_ms);
-    pack->retry_at = nt_time_now() + ((double)pack->retry_delay_ms / 1000.0);
-    const uint32_t longer = pack->retry_delay_ms + (pack->retry_delay_ms / 2U);
-    pack->retry_delay_ms = longer < s_resource.retry_max_delay_ms ? longer : s_resource.retry_max_delay_ms;
-}
-
 static void pack_attempt(NtPackMeta *pack) {
-    pack->attempt_count++;
-#ifdef NT_PLATFORM_WEB
-    pack->io_request_id = nt_http_request_ex(pack->path, &(nt_http_options_t){.idle_timeout_ms = s_resource.http_idle_timeout_ms}).id;
-#else
-    pack->io_request_id = nt_fs_read_file(pack->path).id;
-#endif
-    if (pack->io_request_id == 0) {
-        /* All I/O slots busy, as when one context restore rereads every closed pack: an ordinary failed attempt. */
-        pack_attempt_failed(pack);
+    pack->request = nt_http_request_ex(pack->path, &(nt_http_options_t){.idle_timeout_ms = pack->url_options.idle_timeout_ms});
+    if (pack->request.id != 0) {
+        pack->attempt_count++;
+    } else { /* all HTTP slots are busy: wait for a free one, no attempt was made */
+        pack->retry_at = nt_time_now() + ((double)pack->url_options.retry_delay_ms / 1000.0);
     }
 }
 
-/* First read or reread, with a fresh series of attempts. The caller has dropped an earlier request. */
+/* First read or reread, with a fresh series of attempts. The caller has dropped an earlier request. A file waits for packs_poll. */
 static void pack_load(NtPackMeta *pack) {
     NT_LOG_INFO("loading pack %s", pack->path);
     pack->pack_state = NT_PACK_STATE_LOADING;
     pack->attempt_count = 0;
-    pack->retry_delay_ms = s_resource.retry_base_delay_ms;
-    pack_attempt(pack);
-}
-
-/* True when the request ended; *blob stays NULL unless it brought a buffer, possibly an empty one. */
-static bool pack_io_done(NtPackMeta *pack, uint8_t **blob, uint32_t *blob_size) {
-#ifdef NT_PLATFORM_WEB
-    const nt_http_request_t req = {.id = pack->io_request_id};
-    const nt_http_state_t state = nt_http_state(req);
-    if (state != NT_HTTP_STATE_DONE && state != NT_HTTP_STATE_FAILED) {
-        return false;
+    pack->delay_ms = pack->url_options.retry_delay_ms;
+    if (!pack->is_file) {
+        pack_attempt(pack);
     }
-    if (state == NT_HTTP_STATE_DONE) {
-        /* DONE means a full response, any status: a 404 body is not a pack */
-        const uint16_t status = nt_http_status(req);
-        if (status / 100 == 2) {
-            *blob = nt_http_take_data(req, blob_size);
-        } else {
-            NT_LOG_WARN("pack %s http status %u", pack->path, status);
-        }
-    }
-    nt_http_free(req);
-#else
-    const nt_fs_request_t req = {.id = pack->io_request_id};
-    const nt_fs_state_t state = nt_fs_state(req);
-    if (state != NT_FS_STATE_DONE && state != NT_FS_STATE_FAILED) {
-        return false;
-    }
-    if (state == NT_FS_STATE_DONE) {
-        *blob = nt_fs_take_data(req, blob_size);
-    }
-    nt_fs_free(req);
-#endif
-    pack->io_request_id = 0;
-    return true;
 }
 
 /* ---- Pack parsing ---- */
 
-/* The only recoverable rejections: not a pack, damaged, or not the file whose list the pack holds. */
+/* The only recoverable rejections: no bytes, not a pack, damaged, or not the file whose list the pack holds. */
 static bool pack_bytes_valid(const NtPackMeta *pack, const uint8_t *blob, uint32_t blob_size) {
     const NtPackHeader *h = (const NtPackHeader *)blob;
     if (blob_size < sizeof(NtPackHeader) || h->magic != NT_PACK_MAGIC) {
-        NT_LOG_ERROR("pack %s: not a pack", pack->path);
+        NT_LOG_ERROR("pack %s: %s", pack->path, blob != NULL ? "not a pack" : "the file is missing, unreadable or empty");
         return false;
     }
     if ((uint32_t)nt_hash64(blob + NT_PACK_CHECKSUM_START, blob_size - NT_PACK_CHECKSUM_START).value != h->checksum) {
@@ -338,29 +286,50 @@ static void pack_accept(NtPackMeta *pack, uint8_t *blob, uint32_t blob_size) {
     NT_LOG_INFO("pack %s ready (%u bytes)", pack->path, blob_size);
 }
 
+static void pack_poll_request(NtPackMeta *pack) {
+    const nt_http_state_t state = nt_http_state(pack->request);
+    if (state != NT_HTTP_STATE_DONE && state != NT_HTTP_STATE_FAILED) {
+        return;
+    }
+    const uint16_t status = nt_http_status(pack->request);
+    uint32_t size = 0;
+    uint8_t *blob = status / 100 == 2 ? nt_http_take_data(pack->request, &size) : NULL; /* NULL for a broken transfer and an empty body too */
+    nt_http_free(pack->request);
+    pack->request = NT_HTTP_REQUEST_INVALID;
+    if (blob != NULL) {
+        pack_accept(pack, blob, size);
+        return;
+    }
+    const bool refused = status / 100 == 4 && status != 408 && status != 429; /* asking again will not help; these two mean "later" */
+    if (refused || pack->attempt_count == pack->url_options.max_attempts) {   /* the count is at least 1, so 0 is no limit */
+        NT_LOG_ERROR("pack %s FAILED after %u attempts, http status %u", pack->path, pack->attempt_count, status);
+        pack->pack_state = NT_PACK_STATE_FAILED;
+        return;
+    }
+    NT_LOG_WARN("pack %s: attempt %u failed, http status %u, retry in %ums", pack->path, pack->attempt_count, status, pack->delay_ms);
+    pack->retry_at = nt_time_now() + ((double)pack->delay_ms / 1000.0);
+    const uint32_t max_delay_ms = pack->url_options.max_retry_delay_ms;
+    pack->delay_ms = pack->delay_ms > max_delay_ms / 2U ? max_delay_ms : pack->delay_ms * 2U;
+}
+
 static void packs_poll(void) {
     for (uint32_t pi = 0; pi < NT_RESOURCE_MAX_PACKS; pi++) {
         NtPackMeta *pack = &s_resource.packs[pi];
-        if (pack->pack_id == 0 || pack->pack_state != NT_PACK_STATE_LOADING) {
+        if (pack->pack_state != NT_PACK_STATE_LOADING) {
             continue;
         }
-        if (pack->io_request_id == 0) {
-            if (nt_time_now() >= pack->retry_at) {
-                pack_attempt(pack);
-            }
+#ifndef NT_PLATFORM_WEB
+        if (pack->is_file) {
+            uint32_t size = 0;
+            uint8_t *blob = nt_fs_read_file(pack->path, &size);
+            pack_accept(pack, blob, size);
             continue;
         }
-        uint8_t *blob = NULL;
-        uint32_t blob_size = 0;
-        if (!pack_io_done(pack, &blob, &blob_size)) {
-            continue;
-        }
-        /* A completed load with no bytes (204, empty file) is a failed attempt; nt_fs may hand over a non-NULL empty buffer. */
-        if (blob == NULL || blob_size == 0) {
-            free(blob);
-            pack_attempt_failed(pack);
-        } else {
-            pack_accept(pack, blob, blob_size);
+#endif
+        if (pack->request.id != 0) {
+            pack_poll_request(pack);
+        } else if (nt_time_now() >= pack->retry_at) {
+            pack_attempt(pack);
         }
     }
 }
@@ -369,14 +338,8 @@ static void packs_poll(void) {
 
 /* Frees the bytes, or gives up the read that would bring them. */
 static void pack_drop_bytes(NtPackMeta *pack) {
-    if (pack->io_request_id != 0) {
-#ifdef NT_PLATFORM_WEB
-        nt_http_free((nt_http_request_t){.id = pack->io_request_id});
-#else
-        nt_fs_free((nt_fs_request_t){.id = pack->io_request_id});
-#endif
-        pack->io_request_id = 0;
-    }
+    nt_http_free(pack->request);
+    pack->request = NT_HTTP_REQUEST_INVALID;
     free(pack->blob);
     pack->blob = NULL;
     pack->blob_size = 0;
@@ -395,8 +358,6 @@ static void pack_forget(NtPackMeta *pack) {
 
 void nt_resource_init(void) {
     NT_ASSERT(!s_resource.initialized && "nt_resource is already initialized");
-    s_resource.retry_base_delay_ms = 500;
-    s_resource.retry_max_delay_ms = 10000;
     s_resource.initialized = true;
 }
 
@@ -444,10 +405,10 @@ static void names_update(void) {
         if (pack->closed && !needed) {
             pack_forget(pack);
         } else if (s_resource.gpu_lost && waiting && (pack->pack_state == NT_PACK_STATE_NONE || pack->pack_state == NT_PACK_STATE_FAILED)) {
-            pack_load(pack); /* names wait again for bytes that are gone; a FAILED pack gets new attempts */
+            pack_load(pack);
         } else if (pack->closed && !waiting) {
             pack_drop_bytes(pack);
-        } else if (!needed && pack->pack_state == NT_PACK_STATE_LOADING) { /* opened again after its last name left: the file may have changed */
+        } else if (!needed && pack->pack_state == NT_PACK_STATE_LOADING) { /* loaded again after its last name left: the file may have changed */
             free(pack->assets);
             pack->assets = NULL;
             pack->asset_count = 0;
@@ -498,7 +459,7 @@ void nt_resource_step(void) {
 /* ---- Packs ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nt_pack_t nt_resource_open(const char *path) {
+static nt_pack_t pack_open(const char *path, bool is_file, nt_resource_url_options_t url_options) {
     NT_ASSERT(path != NULL);
     const nt_pack_t handle = {nt_hash32_str(path).value};
     NtPackMeta *pack = pack_find(handle);
@@ -519,8 +480,26 @@ nt_pack_t nt_resource_open(const char *path) {
         NT_ASSERT(pack->path != NULL);
         memcpy(pack->path, path, path_size);
     }
+    pack->is_file = is_file;
+    pack->url_options = url_options;
     pack_load(pack);
     return handle;
+}
+
+nt_pack_t nt_resource_open_url(const char *url, const nt_resource_url_options_t *opts) {
+    NT_ASSERT(opts != NULL && opts->retry_delay_ms > 0 && opts->max_retry_delay_ms >= opts->retry_delay_ms && "a URL needs its retry delays");
+    return pack_open(url, false, *opts);
+}
+
+#ifndef NT_PLATFORM_WEB
+nt_pack_t nt_resource_open_file(const char *path) { return pack_open(path, true, (nt_resource_url_options_t){0}); }
+#endif
+
+void nt_resource_retry(nt_pack_t handle) {
+    NtPackMeta *pack = pack_find(handle);
+    NT_ASSERT(pack != NULL && pack->pack_state == NT_PACK_STATE_FAILED && "retry: the pack is not FAILED");
+    pack_load(pack);
+    s_resource.dirty = true; /* the step drops a list no name needs */
 }
 
 void nt_resource_close(nt_pack_t handle) {
@@ -531,19 +510,20 @@ void nt_resource_close(nt_pack_t handle) {
 }
 
 nt_pack_state_t nt_resource_pack_state(nt_pack_t handle) {
-    const NtPackMeta *pack = pack_find_open(handle);
-    return pack != NULL ? (nt_pack_state_t)pack->pack_state : NT_PACK_STATE_NONE;
+    const NtPackMeta *pack = pack_find(handle);
+    if (pack == NULL || (pack->closed && pack->pack_state == NT_PACK_STATE_READY)) { /* nothing can be assigned from a closed pack */
+        return NT_PACK_STATE_NONE;
+    }
+    return (nt_pack_state_t)pack->pack_state;
 }
 
 void nt_resource_pack_progress(nt_pack_t handle, uint32_t *received, uint32_t *total) {
-    const NtPackMeta *pack = pack_find_open(handle);
+    const NtPackMeta *pack = pack_find(handle);
     *received = pack != NULL ? pack->blob_size : 0;
     *total = *received;
-#ifdef NT_PLATFORM_WEB
-    if (pack != NULL && pack->io_request_id != 0) {
-        nt_http_progress((nt_http_request_t){.id = pack->io_request_id}, received, total);
+    if (pack != NULL && pack->request.id != 0) {
+        nt_http_progress(pack->request, received, total);
     }
-#endif
 }
 
 static NtAssetMeta *pack_entry(const NtPackMeta *pack, nt_hash64_t entry_id) {
@@ -755,20 +735,6 @@ void nt_resource_register_type(uint8_t asset_type, nt_activate_fn activate, nt_d
 void nt_resource_set_activate_time_budget(float max_ms) {
     NT_ASSERT(s_resource.initialized && "nt_resource is not initialized");
     s_resource.activate_time_budget_ms = max_ms;
-}
-
-/* ---- Retry policy ---- */
-
-void nt_resource_set_retry_policy(uint32_t max_attempts, uint32_t base_delay_ms, uint32_t max_delay_ms) {
-    NT_ASSERT(s_resource.initialized && "nt_resource is not initialized");
-    s_resource.retry_max_attempts = max_attempts;
-    s_resource.retry_base_delay_ms = base_delay_ms;
-    s_resource.retry_max_delay_ms = max_delay_ms;
-}
-
-void nt_resource_set_http_idle_timeout(uint32_t idle_timeout_ms) {
-    NT_ASSERT(s_resource.initialized && "nt_resource is not initialized");
-    s_resource.http_idle_timeout_ms = idle_timeout_ms;
 }
 
 /* ---- Context loss recovery ---- */

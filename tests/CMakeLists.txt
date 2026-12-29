@@ -21,9 +21,9 @@ target_compile_definitions(nt_gfx_fake PRIVATE NT_LOG_DOMAIN_DEFAULT="gfx_fake" 
 nt_set_warning_flags(nt_gfx_fake)
 nt_set_sanitizer_flags(nt_gfx_fake)
 
-# The I/O module nt_resource reads packs with, over a backend that serves the bytes a test hands it.
+# nt_http over a backend that serves the pack bytes a test hands it.
 add_library(nt_test_pack_io STATIC
-    $<IF:$<BOOL:${EMSCRIPTEN}>,${CMAKE_SOURCE_DIR}/engine/http/nt_http.c,${CMAKE_SOURCE_DIR}/engine/fs/nt_fs.c>
+    ${CMAKE_SOURCE_DIR}/engine/http/nt_http.c
     unit/test_helpers/nt_test_pack_io.c
 )
 target_include_directories(nt_test_pack_io PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/unit")
@@ -437,12 +437,12 @@ if(NOT EMSCRIPTEN)
     endif()
     if(TARGET fi_model)
         add_executable(test_frame_inspector_model unit/test_frame_inspector_model.c)
-        target_link_libraries(test_frame_inspector_model PRIVATE fi_model nt_gfx_fake nt_fs nt_basisu_transcoder_stub nt_log unity nt_meshwire_stub)
+        target_link_libraries(test_frame_inspector_model PRIVATE fi_model nt_gfx_fake nt_basisu_transcoder_stub nt_log unity nt_meshwire_stub)
         target_compile_definitions(test_frame_inspector_model PRIVATE NT_CAPTURE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frames_web.ntcapture.txt"
                                                                      NT_NATIVE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_native_skeletal.ntcapture.txt")
         nt_setup_test_target(test_frame_inspector_model)
         add_executable(test_frame_inspector_query unit/test_frame_inspector_query.c)
-        target_link_libraries(test_frame_inspector_query PRIVATE fi_model nt_gfx_fake nt_fs nt_basisu_transcoder_stub nt_log unity nt_meshwire_stub)
+        target_link_libraries(test_frame_inspector_query PRIVATE fi_model nt_gfx_fake nt_basisu_transcoder_stub nt_log unity nt_meshwire_stub)
         target_compile_definitions(test_frame_inspector_query PRIVATE NT_NATIVE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_native_skeletal.ntcapture.txt"
                                                                      NT_WEB_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/gfx_frame_web_skeletal.ntcapture.txt")
         nt_setup_test_target(test_frame_inspector_query)
@@ -568,7 +568,7 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(test_skinned_mesh_renderer_native PRIVATE
         nt_mesh_renderer nt_skeletal_gpu nt_render nt_gfx nt_basisu_transcoder_stub
         nt_window nt_input nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
-        nt_drawable_comp nt_material nt_resource nt_hash nt_fs_stub
+        nt_drawable_comp nt_material nt_resource nt_hash nt_http_stub
         nt_log unity glad nt_meshwire_stub
     )
     target_compile_definitions(test_skinned_mesh_renderer_native PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -580,7 +580,7 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(test_skeletal_bank_native PRIVATE
         nt_skeletal_gpu nt_mesh_renderer nt_render nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
         nt_drawable_comp nt_material nt_resource nt_hash nt_gfx nt_basisu_transcoder_stub
-        nt_window nt_input nt_fs_stub nt_log unity glad nt_meshwire_stub
+        nt_window nt_input nt_http_stub nt_log unity glad nt_meshwire_stub
     )
     target_compile_definitions(test_skeletal_bank_native PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_include_directories(test_skeletal_bank_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
@@ -592,7 +592,7 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(test_skeletal_v1_gate_native PRIVATE
         nt_skeletal_gpu nt_mesh_renderer nt_render nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
         nt_drawable_comp nt_material nt_resource nt_hash nt_gfx nt_basisu_transcoder_stub
-        nt_window nt_input nt_fs_stub nt_log unity glad nt_meshwire_stub
+        nt_window nt_input nt_http_stub nt_log unity glad nt_meshwire_stub
     )
     target_compile_definitions(test_skeletal_v1_gate_native PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_include_directories(test_skeletal_v1_gate_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
@@ -613,7 +613,7 @@ if(NOT EMSCRIPTEN)
     add_executable(test_text_renderer_native unit/test_text_renderer_native.c unit/test_helpers/nt_test_font_blob.c)
     target_link_libraries(test_text_renderer_native PRIVATE
         nt_text_renderer nt_font nt_material nt_resource nt_hash nt_pool nt_gfx nt_basisu_transcoder_stub
-        nt_window nt_input nt_fs_stub nt_log unity glad nt_meshwire_stub
+        nt_window nt_input nt_http_stub nt_log unity glad nt_meshwire_stub
     )
     target_compile_definitions(test_text_renderer_native PRIVATE _CRT_SECURE_NO_WARNINGS NT_SHADER_DIR="${CMAKE_SOURCE_DIR}/assets/shaders/")
     target_include_directories(test_text_renderer_native PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
@@ -658,7 +658,7 @@ if(NOT EMSCRIPTEN)
     add_executable(test_nt_gfx_scissor unit/test_nt_gfx_scissor.c unit/test_helpers/nt_assert_trap.c)
     target_link_libraries(test_nt_gfx_scissor PRIVATE
         nt_sprite_renderer nt_text_renderer nt_font nt_material
-        nt_resource nt_hash nt_pool nt_gfx_fake nt_basisu_transcoder_stub nt_fs_stub nt_log_stub unity
+        nt_resource nt_hash nt_pool nt_gfx_fake nt_basisu_transcoder_stub nt_http_stub nt_log_stub unity
      nt_meshwire_stub)
     target_compile_definitions(test_nt_gfx_scissor PRIVATE _CRT_SECURE_NO_WARNINGS)
     nt_setup_test_target(test_nt_gfx_scissor)
@@ -757,7 +757,7 @@ if(NOT EMSCRIPTEN)
         nt_mesh_renderer nt_app_stub nt_input nt_window_stub nt_resource nt_blob nt_material
         nt_entity nt_transform_comp nt_mesh_comp nt_material_comp nt_drawable_comp nt_render
         nt_hash nt_math nt_time nt_shared nt_core nt_version
-        nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_http_stub nt_test_pack_io nt_log_stub unity
+        nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_test_pack_io nt_log_stub unity
     )
     nt_setup_test_target(test_sponza_program_assignment)
     # Compile after the builder may have rewritten the header it includes.
@@ -771,7 +771,7 @@ if(NOT EMSCRIPTEN)
         nt_text_renderer nt_font nt_app_stub nt_input nt_window_stub
         nt_ui nt_atlas nt_sprite_renderer nt_memory
         nt_resource nt_material nt_hash nt_math nt_time nt_shared nt_core nt_version nt_platform
-        nt_gfx_fake nt_clipboard_stub nt_basisu_transcoder_stub nt_meshwire_stub nt_http_stub nt_fs_stub nt_log_stub unity
+        nt_gfx_fake nt_clipboard_stub nt_basisu_transcoder_stub nt_meshwire_stub nt_http_stub nt_log_stub unity
     )
     nt_setup_test_target(test_asteroids_scene)
     if(TARGET asteroids_pack_build)
@@ -790,7 +790,7 @@ if(NOT EMSCRIPTEN)
         nt_sprite_renderer nt_text_renderer nt_font nt_ui nt_shape_renderer
         nt_render nt_hash nt_memory nt_entity nt_transform_comp nt_drawable_comp
         nt_mesh_comp nt_material_comp nt_skeletal_gpu nt_mesh_renderer
-        nt_gfx_fake nt_http_stub nt_fs_stub nt_platform
+        nt_gfx_fake nt_http_stub nt_platform
         nt_basisu_transcoder_stub nt_meshwire_stub unity
     )
     nt_setup_test_target(test_skeletal_showcase_mixing)
@@ -834,14 +834,14 @@ if(NOT EMSCRIPTEN)
     # nt_assert_trap.c backs the dead-program death-test; needs unit/ on the include
     # path so it resolves "test_helpers/nt_assert_trap.h".
     add_executable(test_text_renderer unit/test_text_renderer.c unit/test_helpers/nt_assert_trap.c unit/test_helpers/nt_test_font_blob.c)
-    target_link_libraries(test_text_renderer PRIVATE nt_text_renderer nt_font nt_gfx_fake nt_basisu_transcoder_stub nt_resource nt_hash nt_pool nt_material nt_time nt_fs_stub nt_log unity nt_meshwire_stub)
+    target_link_libraries(test_text_renderer PRIVATE nt_text_renderer nt_font nt_gfx_fake nt_basisu_transcoder_stub nt_resource nt_hash nt_pool nt_material nt_time nt_http_stub nt_log unity nt_meshwire_stub)
     target_include_directories(test_text_renderer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     target_compile_definitions(test_text_renderer PRIVATE _CRT_SECURE_NO_WARNINGS)
     nt_setup_test_target(test_text_renderer)
 
     # --- Material module tests ---
     add_executable(test_material unit/test_material.c unit/test_helpers/nt_assert_trap.c)
-    target_link_libraries(test_material PRIVATE nt_material nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_resource nt_hash nt_fs_stub nt_log_stub unity)
+    target_link_libraries(test_material PRIVATE nt_material nt_gfx_fake nt_basisu_transcoder_stub nt_meshwire_stub nt_resource nt_hash nt_http_stub nt_log_stub unity)
     target_compile_definitions(test_material PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_include_directories(test_material PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     nt_set_warning_flags(test_material)
@@ -867,11 +867,11 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(test_blob PRIVATE nt_blob unity)
     nt_setup_test_target(test_blob)
 
-    add_executable(test_resource unit/test_resource.c unit/test_helpers/nt_assert_trap.c)
-    # The real nt_fs: test_resource writes pack files and drives the real loader.
-    target_link_libraries(test_resource PRIVATE nt_resource nt_blob nt_fs nt_log_stub unity)
+    # nt_http over the test's own backend, a server in memory.
+    add_executable(test_resource unit/test_resource.c unit/test_helpers/nt_assert_trap.c ${CMAKE_SOURCE_DIR}/engine/http/nt_http.c)
+    target_link_libraries(test_resource PRIVATE nt_resource nt_blob nt_log_stub unity)
     target_include_directories(test_resource PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
-    target_compile_definitions(test_resource PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
+    target_compile_definitions(test_resource PRIVATE NT_LOG_DOMAIN="http" _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
     nt_setup_test_target(test_resource WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 
     # Its own copy of the registry: more names than 16 bits count.
@@ -881,7 +881,7 @@ if(NOT EMSCRIPTEN)
         ${CMAKE_SOURCE_DIR}/engine/resource/nt_resource.c
     )
     target_include_directories(test_resource_slots PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
-    target_link_libraries(test_resource_slots PRIVATE nt_core nt_shared nt_gfx_interface nt_fs_stub nt_log_stub nt_time nt_hash unity)
+    target_link_libraries(test_resource_slots PRIVATE nt_core nt_shared nt_gfx_interface nt_http_stub nt_fs nt_log_stub nt_time nt_hash unity)
     target_compile_definitions(test_resource_slots PRIVATE
         NT_RESOURCE_MAX_SLOTS=65537
         NT_LOG_DOMAIN="resource"
@@ -969,7 +969,8 @@ if(NOT EMSCRIPTEN)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND AND NT_HTTP_CURL)
         add_executable(test_http_native_net unit/test_http_native_net.c)
-        target_link_libraries(test_http_native_net PRIVATE nt_http nt_log_stub unity)
+        target_include_directories(test_http_native_net PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
+        target_link_libraries(test_http_native_net PRIVATE nt_resource nt_http nt_log_stub unity)
         target_compile_definitions(test_http_native_net PRIVATE _CRT_SECURE_NO_WARNINGS)
         nt_set_warning_flags(test_http_native_net)
         nt_set_sanitizer_flags(test_http_native_net)
@@ -1077,12 +1078,12 @@ if(NOT EMSCRIPTEN)
         if(NT_DEVAPI_GROUP_OBS)
             list(APPEND _disc_group_provider_libs
                 nt_log_ring nt_metrics nt_introspect nt_entity
-                nt_material nt_pool nt_resource nt_shared nt_hash nt_fs_stub)
+                nt_material nt_pool nt_resource nt_shared nt_hash nt_http_stub)
         endif()
         if(NT_DEVAPI_GROUP_ENTITY_WRITE)
             list(APPEND _disc_group_provider_libs
                 nt_introspect nt_entity nt_transform_comp nt_drawable_comp nt_comp_storage
-                nt_resource nt_math nt_shared nt_fs_stub)
+                nt_resource nt_math nt_shared nt_http_stub)
         endif()
         if(NT_DEVAPI_GROUP_CAPTURE)
             list(APPEND _disc_group_provider_libs nt_fpng)
@@ -1168,7 +1169,7 @@ if(NOT EMSCRIPTEN)
                 nt_devapi_entity_write nt_devapi cjson nt_app_stub
                 nt_introspect nt_entity nt_transform_comp nt_drawable_comp nt_comp_storage
                 nt_resource nt_math nt_shared
-                nt_gfx_fake nt_basisu_transcoder_stub nt_input nt_fs_stub
+                nt_gfx_fake nt_basisu_transcoder_stub nt_input nt_http_stub
                 nt_core nt_log_stub nt_hash unity
              nt_meshwire_stub)
             target_compile_definitions(test_devapi_entity_write PRIVATE
@@ -1210,7 +1211,7 @@ if(NOT EMSCRIPTEN)
     # --- File system module tests ---
     add_executable(test_fs unit/test_fs.c)
     target_link_libraries(test_fs PRIVATE nt_fs unity)
-    target_compile_definitions(test_fs PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
+    target_compile_definitions(test_fs PRIVATE _CRT_SECURE_NO_WARNINGS)
     nt_setup_test_target(test_fs WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 
     # --- Clipboard module tests (real/stub twins, same source) ---
@@ -1513,7 +1514,7 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(test_mesh_renderer PRIVATE
         nt_mesh_renderer nt_render nt_gfx_fake nt_basisu_transcoder_stub
         nt_entity nt_transform_comp nt_mesh_comp nt_material_comp nt_drawable_comp
-        nt_material nt_resource nt_hash nt_fs_stub nt_log unity
+        nt_material nt_resource nt_hash nt_http_stub nt_log unity
      nt_meshwire_stub)
     target_compile_definitions(test_mesh_renderer PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_include_directories(test_mesh_renderer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
@@ -1529,7 +1530,7 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(test_skinned_mesh_renderer PRIVATE
         nt_mesh_renderer nt_skeletal_gpu nt_render nt_gfx_fake nt_basisu_transcoder_stub
         nt_entity nt_transform_comp nt_mesh_comp nt_material_comp nt_drawable_comp
-        nt_material nt_resource nt_hash nt_fs_stub nt_log unity nt_meshwire_stub
+        nt_material nt_resource nt_hash nt_http_stub nt_log unity nt_meshwire_stub
     )
     target_compile_definitions(test_skinned_mesh_renderer PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_include_directories(test_skinned_mesh_renderer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
@@ -1565,7 +1566,7 @@ if(NOT EMSCRIPTEN)
         nt_ui nt_memory nt_core
         nt_gfx_fake nt_basisu_transcoder_stub nt_input nt_resource nt_font nt_material nt_atlas
         nt_sprite_renderer nt_text_renderer nt_hash nt_pool
-        nt_fs_stub nt_log_stub unity
+        nt_http_stub nt_log_stub unity
      nt_meshwire_stub)
     target_include_directories(test_nt_ui_element_data PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
     target_compile_definitions(test_nt_ui_element_data PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -1577,7 +1578,7 @@ if(NOT EMSCRIPTEN)
     add_executable(test_debug_overlay unit/test_debug_overlay.c unit/test_helpers/nt_test_font_blob.c)
     target_link_libraries(test_debug_overlay PRIVATE
         nt_debug_overlay nt_metrics nt_text_renderer nt_font nt_material nt_resource
-        nt_gfx_fake nt_basisu_transcoder_stub nt_hash nt_pool nt_fs_stub nt_log_stub unity
+        nt_gfx_fake nt_basisu_transcoder_stub nt_hash nt_pool nt_http_stub nt_log_stub unity
      nt_meshwire_stub)
     target_compile_definitions(test_debug_overlay PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_include_directories(test_debug_overlay PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit")
@@ -1827,7 +1828,7 @@ endif()
 # Wire decoding and activation use literal fixtures without the native builder.
 add_executable(test_skeletal_decode unit/test_skeletal_decode.c unit/test_helpers/nt_assert_trap.c)
 target_include_directories(test_skeletal_decode PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/unit" "${CMAKE_SOURCE_DIR}/shared/include")
-target_link_libraries(test_skeletal_decode PRIVATE nt_skeletal_assets nt_resource nt_skeletal nt_hash $<IF:$<BOOL:${EMSCRIPTEN}>,nt_http_stub,nt_fs_stub> nt_log_stub unity)
+target_link_libraries(test_skeletal_decode PRIVATE nt_skeletal_assets nt_resource nt_skeletal nt_hash nt_http_stub nt_log_stub unity)
 if(EMSCRIPTEN)
     if(TARGET nt_skeletal_assets)
         target_compile_definitions(nt_skeletal_assets PRIVATE NT_TEST_ACCESS)

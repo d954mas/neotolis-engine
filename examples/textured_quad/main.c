@@ -26,11 +26,6 @@
 #include "core/nt_platform.h"
 #include "drawable_comp/nt_drawable_comp.h"
 #include "entity/nt_entity.h"
-#include "version/nt_version.h"
-#include <inttypes.h>
-#ifndef NT_PLATFORM_WEB
-#include "fs/nt_fs.h"
-#endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
 #include "http/nt_http.h"
@@ -46,9 +41,12 @@
 #include "resource/nt_resource.h"
 #include "time/nt_time.h"
 #include "transform_comp/nt_transform_comp.h"
+#include "version/nt_version.h"
 #include "window/nt_window.h"
+#include <inttypes.h>
 
 #include "../shared/nt_example_frames.h"
+#include "../shared/nt_example_pack.h"
 #include "base.h"
 #include "lenna_hires.h"
 #include "lenna_pixel.h"
@@ -191,19 +189,11 @@ static void frame(void) {
     if (nt_input_key_is_pressed(NT_KEY_SPACE)) {
         if (s_load_state == STATE_EMPTY) {
             nt_log_info("======== LOAD PIXEL PACK ========");
-#ifdef NT_CDN_URL
-            s_pixel_pack_id = nt_resource_open(NT_CDN_URL "/textured_quad/lenna_pixel.ntpack");
-#else
-            s_pixel_pack_id = nt_resource_open("assets/lenna_pixel.ntpack");
-#endif
+            s_pixel_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("textured_quad", "lenna_pixel.ntpack"));
             s_load_state = STATE_PIXEL;
         } else if (s_load_state == STATE_PIXEL) {
             nt_log_info("======== LOAD HIRES PACK ========");
-#ifdef NT_CDN_URL
-            s_hires_pack_id = nt_resource_open(NT_CDN_URL "/textured_quad/lenna_hires.ntpack");
-#else
-            s_hires_pack_id = nt_resource_open("assets/lenna_hires.ntpack");
-#endif
+            s_hires_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("textured_quad", "lenna_hires.ntpack"));
             s_load_state = STATE_BOTH;
         } else {
             nt_log_info("======== UNLOAD ALL ========");
@@ -362,9 +352,6 @@ int main(int argc, char *argv[]) {
 
     /* Init I/O and resource systems */
     nt_http_init();
-#ifndef NT_PLATFORM_WEB
-    nt_fs_init();
-#endif
     nt_resource_init();
 
     /* Register GFX activators */
@@ -440,11 +427,7 @@ int main(int argc, char *argv[]) {
     nt_resource_set_placeholder_texture(s_fallback_handle);
 
     /* Load base pack (cube mesh + instanced shaders -- always present) */
-#ifdef NT_CDN_URL
-    s_base_pack_id = nt_resource_open(NT_CDN_URL "/textured_quad/base.ntpack");
-#else
-    s_base_pack_id = nt_resource_open("assets/base.ntpack");
-#endif
+    s_base_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("textured_quad", "base.ntpack"));
 
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();
@@ -463,7 +446,6 @@ int main(int argc, char *argv[]) {
     nt_program_ref_drop(&s_cube_program);
     nt_material_shutdown();
     nt_resource_shutdown();
-    nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
     nt_gfx_destroy_texture(s_fallback_texture);

@@ -276,7 +276,7 @@ nt_http_request_t nt_http_request_ex(const char *url, const nt_http_options_t *o
     }
     if (s_http.queue_top == 0) {
         /* Pool exhaustion would be a silent INVALID otherwise — indistinguishable from bad args */
-        NT_LOG_WARN("all %d request slots busy, dropping %s", NT_HTTP_MAX_REQUESTS, url);
+        NT_LOG_WARN("all %d request slots busy, %s is not requested", NT_HTTP_MAX_REQUESTS, url);
         return NT_HTTP_REQUEST_INVALID;
     }
 

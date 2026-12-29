@@ -203,10 +203,8 @@ void fi_file_load(fi_file_t *file, const char *name, char *text, size_t len) {
 }
 
 bool fi_file_open(fi_file_t *file, const char *path) {
-    const nt_fs_request_t req = nt_fs_read_file(path);
     uint32_t size = 0;
-    uint8_t *data = nt_fs_state(req) == NT_FS_STATE_DONE ? nt_fs_take_data(req, &size) : NULL;
-    nt_fs_free(req);
+    uint8_t *data = nt_fs_read_file(path, &size);
     if (data == NULL) {
         return false;
     }

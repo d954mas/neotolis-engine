@@ -17,8 +17,8 @@ A fixed module is a single directory with its header + TU(s).
 
 A **swappable** module is a directory with a public interface header plus
 per-platform impl subdirs (`native/`, `web/`, `stub/`); the executable picks one.
-A module may omit a platform whose capability does not exist there (`nt_fs` has
-no `web/`), in which case nothing on that platform can select it.
+A module may omit a platform whose capability does not exist there, in which case nothing on that
+platform can select it.
 
 ```text
 engine/
@@ -38,7 +38,7 @@ engine/
         nt_clipboard.h
         native/  web/  stub/
         CMakeLists.txt
-    fs/                     # swappable: nt_fs.h + native/ stub/ (no web impl)
+    fs/                     # fixed, native only
     http/                   # swappable: nt_http.h + native/ web/ stub/
     window/                 # swappable: nt_window.h + native/ web/ stub/
     app/                    # swappable: nt_app.h + native/ web/ stub/
@@ -97,16 +97,15 @@ Two gates enforce this:
 platform pump feeds and which games, tests and the devapi link directly.
 
 Current swappable pairs: `nt_log`, `nt_http`, `nt_gfx`,
-`nt_basisu_transcoder`, `nt_meshwire`, `nt_window`, `nt_app`, `nt_fs` (native
-only), `nt_clipboard`.
+`nt_basisu_transcoder`, `nt_meshwire`, `nt_window`, `nt_app`, `nt_clipboard`.
 
-`nt_fs` is native-only: neither `nt_fs` nor `nt_fs_stub` is declared under
+`nt_fs` is one blocking function that reads a whole file, native only: the target is not declared under
 `EMSCRIPTEN`. The browser has no filesystem, so an always-failing web backend
 would only disguise a platform mistake as a load failure; a wasm link that asks
-for either target fails the link with an unknown-library error (CMake passes the
+for it fails with an unknown-library error (CMake passes the
 name through as `-lnt_fs`), and `fs/nt_fs.h` refuses to be included there at all.
-`nt_resource`
-reads packs through `nt_http` on web and through `nt_fs` on native; the other path is not compiled.
+`nt_resource` requests packs through `nt_http` on both platforms, so the executable picks `nt_http` or its stub,
+and links `nt_fs` itself on native.
 
 `nt_basisu_transcoder` is the size-motivated pair: the real impl is the C++
 Basis Universal transcoder (plus the C++ stdlib on wasm), the stub keeps a
@@ -240,8 +239,8 @@ sampler names explicitly from its fixture and does not parse GLSL. Shader
 compilation, reflection and pixel correctness are checked against the real GL
 backend.
 
-Tests that load packs from bytes in memory link `nt_test_pack_io` in place of the
-real I/O module. It is the shared part of `nt_fs` (`nt_http` on web) over a backend
+Tests that load packs from bytes in memory link `nt_test_pack_io` in place of `nt_http`.
+It is the shared part of `nt_http` over a backend
 that serves those bytes, so `nt_resource` runs its real loading path.
 
 A no-op / empty stub is safe ONLY when the caller already treats "nothing

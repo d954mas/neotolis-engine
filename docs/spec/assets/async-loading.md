@@ -12,38 +12,43 @@ Related: [Resource System](resource.md), [Pack Format](ntpack.md), [Platform Arc
 assign. It says nothing about assets: they are created after the game assigns them, over one or more
 steps. Wait for `nt_resource_is_ready` of the names a scene needs.
 
-A pack becomes FAILED when its attempts ran out or the bytes are not this pack. An asset is FAILED
+A pack becomes FAILED when its bytes did not come or are not this pack. An asset is FAILED
 when its activator refused it, or while it waits for the bytes of a FAILED pack.
 
 ## Loading flow
 
-The calls of a load are in [Resource System, Model](resource.md#model). The path is a URL for `nt_http` on
-web, where relative paths resolve against the page, and a file for `nt_fs` on native; the game initializes
-that module first: a request without it asserts. `nt_http_update` asserts without `nt_http_init`, so a native game
-that shares the frame code with web initializes `nt_http` or its stub too. A native game that takes a pack
-from the network downloads it with `nt_http` and saves it as a file first.
+The calls of a load are in [Resource System, Model](resource.md#model). The game says where a pack comes from; the
+engine guesses it neither from the platform nor from the text of the path:
 
-`nt_resource_pack_progress` reports the transport progress of a request on web and nothing on native; once the
-pack is READY both numbers are the file size. In flight, `total` is 0 when the server sends no length, and it may
+| Call | Where | How |
+| --- | --- | --- |
+| `nt_resource_open_url(url, opts)` | web and native | A request of `nt_http` leaves at once; the game initializes that module first and updates it each frame. A relative URL resolves against the page; native has no page, so there every attempt fails |
+| `nt_resource_open_file(path)` | native only: a web build that calls it does not compile | The next `nt_resource_step` reads the whole file through `nt_fs` and blocks meanwhile |
+
+A native program that opens only files links `nt_http_stub`: the registry refers to `nt_http` on every platform.
+
+`nt_resource_pack_progress` reports the transport progress of a request and nothing for a file; once the
+pack is READY both numbers are the file size. In flight, `total` is 0 when the server sends no length; on web it may
 be less than `received` when the server compresses the file.
 
 ## Rereading a closed pack
 
 A closed pack holds or reads its bytes only while a name waits for one of its assets. When a name needs
-an asset that has no object, which happens after a context loss, the step reads the same path again. Once no name waits, because
+an asset that has no object, which happens after a context loss, the step reads the pack again from where the last
+open took it. Once no name waits, because
 the assets are created or the names left, the step frees the bytes or cancels the read with its retries.
 A pack that no name uses at all is forgotten.
 
-`nt_resource_open` always reads the file from the start, in a new series of attempts; a read still under way
+Opening a pack always reads it from the start, in a new series of attempts; a read still under way
 is cancelled.
 
 A reread must return the file first read: its checksum is compared, and the checksum covers the list,
-so known offsets still fit. Other bytes, for example after a new deployment, or
-attempts that ran out make the pack FAILED. The created assets stay; the names that wait for the others
-report `NT_ASSET_STATE_FAILED`, which a game watches after a loss. The next `nt_resource_restore_gpu` rereads
+so known offsets still fit. Other bytes, for example after a new deployment, a file that
+is gone, or attempts that ran out make the pack FAILED. The created assets stay; the names that wait for the others
+report `NT_ASSET_STATE_FAILED`. The next `nt_resource_restore_gpu` rereads
 the pack; how the game retries by itself is in [Resource System, Model](resource.md#model).
 
-A changed file is accepted once no name uses the pack: `nt_resource_unload`, then `nt_resource_open`.
+A changed file is accepted once no name uses the pack: `nt_resource_unload`, then open it again.
 
 ## HTTP requests — nt_http contract
 
@@ -89,15 +94,12 @@ body is data, not a transport error) — the caller checks `nt_http_status()`;
 until `nt_http_free`/`nt_http_shutdown`. `nt_http_update()` advances
 transfers. The game calls it once per frame, before `nt_resource_step` (see
 [frame lifecycle](../runtime/frame-lifecycle.md)). One call serves every request, pack loads included.
-Nothing else calls it: without it a request stays in flight and, on web, a pack stays LOADING with no error.
+Nothing else calls it: without it a request stays in flight and a pack opened by URL stays LOADING with no error.
 
 Connections are kept alive and reused across requests, as `fetch()` does. A
 request sent on a reused connection that the server closed before any response
 arrived may be sent again on a new connection, on both backends; an endpoint that
 must not act twice needs its own request id.
-
-The pack loader treats a non-2xx status and a 2xx response with an empty body as
-load failures (normal retry policy applies).
 
 Both backends follow redirects (303 → GET on both; a GET/HEAD request keeps
 its method) and negotiate compression,
@@ -159,20 +161,34 @@ never created. The order of the whole step is in
 [Resource System](resource.md#resource-step); callbacks follow the
 [callback contract](resource.md#resource-callback-contract).
 
-## Retry policy
+## Retries
 
-A failed attempt (a transport error, a non-2xx status, an empty body, no free I/O slot) is repeated after a
-delay that grows by half each time, from 500 ms to 10 s by default; the pack is LOADING meanwhile. By default attempts never run out: a
-player's connection may come back, and a wrong path stays LOADING. `nt_resource_set_retry_policy` changes the
-delays and limits the attempts, the first one included; `1` disables retries. After the last attempt the pack is
-FAILED with an error log and the game decides: show an error, or [try again](resource.md#model). Each load and
-each reread starts a new series of attempts. Rejected bytes (not a pack, a wrong checksum, another file on a
-reread) fail the pack without a retry.
+An attempt to load a URL fails on a broken transfer, a stall, a non-2xx status or an empty body. The pack
+stays LOADING and asks again after a wait. The game sets the numbers for each URL in `nt_resource_url_options_t`; there are
+no built-in values:
 
-`nt_resource_set_http_idle_timeout(ms)` sets the `idle_timeout_ms` of every HTTP
-pack request issued afterwards, retries included (default 0, disabled). A stalled
-pack request then fails like any other load failure and follows this policy, so a
-stalled pack retries without limit unless the game also bounds `max_attempts`.
+| Field | Meaning | 0 |
+| --- | --- | --- |
+| `max_attempts` | attempts of a load and of each reread, the first one included | no limit |
+| `retry_delay_ms` | the wait after the first failed attempt; each next one is twice as long | asserts |
+| `max_retry_delay_ms` | the longest wait; equal to `retry_delay_ms`, it makes every wait the same | asserts, as does a value below `retry_delay_ms` |
+| `idle_timeout_ms` | an attempt fails after this time without new body bytes | disabled: a stalled server holds the pack LOADING |
+
+After the last attempt the pack is FAILED with an error log and the game decides: show an error, or
+load it again with `nt_resource_retry`.
+
+Nothing is repeated when it cannot help, and the pack is FAILED at once:
+
+- a 4xx status: the server has no such file, or refuses it. 408 and 429 mean "later" and are retried;
+- rejected bytes: not a pack, a wrong checksum, another file on a reread;
+- a file that is missing, unreadable or empty.
+
+A reread after a context loss follows the same numbers, with a fresh count. Once it fails, the waiting names stay without
+their objects until `nt_resource_retry` loads the pack. `max_attempts` 0 rules out only running out of attempts:
+a 4xx status or a changed file fails the pack under any limit.
+
+`nt_http` runs `NT_HTTP_MAX_REQUESTS` requests at a time. A pack that finds no free slot stays LOADING and tries again
+every `retry_delay_ms`; that is not an attempt, so one step may open or reread more packs than there are slots.
 
 ## Memory note
 

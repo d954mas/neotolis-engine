@@ -55,13 +55,16 @@ or free path. A good contract says "valid until X" and "freed by Y".
 Input pointers are borrowed only for the duration of the call unless the API
 says it copies, stores, consumes, or pins them.
 
-A struct argument the function always needs, of at most 16 bytes on every
-target (a handle, a hash, `nt_texture_rect_t`), is passed by value: `NULL`
-cannot be represented and the call takes no `&`. Every other struct argument
-is passed by `const` pointer: a larger struct, a descriptor, style or options
-struct of any size, an optional argument (`NULL` means absent) and an array.
-The limit bounds the copy: on wasm a struct of several fields travels as a
-pointer to a copy the caller makes.
+What a struct argument means decides how it is passed:
+
+- A value (a handle, a hash, a color, `nt_texture_rect_t`) of at most 16 bytes on
+  every target is passed by value: `NULL` cannot be represented and the call takes
+  no `&`. The limit bounds the copy: on wasm a struct of several fields travels as
+  a pointer to a copy the caller makes.
+- A description (a descriptor, style or options struct) is passed by `const`
+  pointer whatever its size, so a new field never changes the signature.
+- A larger value, an optional argument (`NULL` means absent) and an array are
+  passed by `const` pointer too.
 
 Not in this form yet: `nt_ui_menu_item_ex`, `nt_ui_menu_submenu_begin_ex`,
 `nt_input_feed` and `nt_input_inject` take a

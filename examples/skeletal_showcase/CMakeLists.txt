@@ -28,7 +28,7 @@ if(EMSCRIPTEN)
     )
 else()
     target_link_libraries(skeletal_showcase PRIVATE
-        nt_gfx nt_http_stub nt_fs nt_clipboard_stub nt_platform
+        nt_gfx nt_http_stub nt_clipboard_stub nt_platform
         nt_basisu_transcoder_stub nt_meshwire
     )
 endif()

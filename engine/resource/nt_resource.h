@@ -25,10 +25,10 @@ _Static_assert(NT_RESOURCE_MAX_SLOTS > 0 && NT_RESOURCE_MAX_SLOTS <= UINT32_MAX 
 /* ---- States ---- */
 
 typedef enum {
-    NT_PACK_STATE_NONE = 0, /* not open */
-    NT_PACK_STATE_LOADING,  /* a request is in flight or waits for its next attempt */
+    NT_PACK_STATE_NONE = 0, /* never opened, or closed without a reread */
+    NT_PACK_STATE_LOADING,  /* waits for the bytes, between two attempts too */
     NT_PACK_STATE_READY,    /* the list is known and the bytes are resident: assign from it */
-    NT_PACK_STATE_FAILED,   /* attempts ran out (they never do by default), or the bytes are not the expected pack */
+    NT_PACK_STATE_FAILED,   /* the bytes did not come, or are not the expected pack */
 } nt_pack_state_t;
 
 typedef enum {
@@ -38,7 +38,7 @@ typedef enum {
     NT_ASSET_STATE_READY,      /* the object is usable */
 } nt_asset_state_t;
 
-/* A pack's handle, made by nt_resource_open. A path always gives the same handle, and a closed pack opened again keeps it.
+/* The handle of an opened pack. A path always gives the same handle, and a closed pack opened again keeps it.
  * {0} is a pack never opened. */
 typedef struct {
     uint32_t id; /* nt_hash32 of the path */
@@ -79,20 +79,39 @@ void nt_resource_step(void);
 
 /* ---- Packs ---- */
 
-/* Reads a pack from a path: a URL on web, a file on native. The path is copied and is the pack's identity.
- * On web the bytes arrive only while the game calls nt_http_update. Wait for NT_PACK_STATE_READY, then assign.
- * Opening a closed pack reads its file again; an open one asserts.
- * How to take a changed file or retry a FAILED pack: docs/spec/assets/resource.md, Model. */
-nt_pack_t nt_resource_open(const char *path);
+/* Both calls below open a pack; the bytes arrive in later steps. Wait for NT_PACK_STATE_READY, then assign. The path is
+ * copied and is the pack's identity. Opening a closed pack reads it again; an open one asserts.
+ * How to take a changed file: docs/spec/assets/resource.md, Model. */
+
+typedef struct {
+    uint32_t max_attempts;       /* of a load and of each reread, the first one included; 0 -> no limit */
+    uint32_t retry_delay_ms;     /* the wait after the first failed attempt, then twice as long each time; the wait for a free nt_http slot; not 0 */
+    uint32_t max_retry_delay_ms; /* the longest wait; at least retry_delay_ms */
+    uint32_t idle_timeout_ms;    /* 0 -> disabled; an attempt fails after this time without new body bytes */
+} nt_resource_url_options_t;
+
+/* Requests the pack through nt_http, which the game initializes and updates each frame. opts is copied, NULL asserts. A 4xx
+ * status other than 408 and 429 fails the pack at once. */
+nt_pack_t nt_resource_open_url(const char *url, const nt_resource_url_options_t *opts);
+#ifndef NT_PLATFORM_WEB
+/* The next nt_resource_step reads the file, blocking; the path is what fopen takes. A missing, unreadable or empty file fails the pack at once. */
+nt_pack_t nt_resource_open_file(const char *path);
+#endif
+
+/* Loads a FAILED pack again from the same place, with the same options. Assignments stay, and a closed pack stays closed.
+ * It fails again if the file changed while names use the old one: nt_resource_unload, then open. Asserts in any other state. */
+void nt_resource_retry(nt_pack_t handle);
 
 /* Frees the pack's bytes once its assigned assets are created, so it may directly follow assign_all; assets under names
  * stay. Fill fonts first, and once: a font keeps its glyphs. Closing a pack that is not open asserts. */
 void nt_resource_close(nt_pack_t handle);
 
-/* NONE for a closed pack and one never opened. READY says nothing about assets: ask nt_resource_is_ready for a name. */
+/* One check per frame covers the first load and the reread of a closed pack after a context loss: that is LOADING or
+ * FAILED too, but never READY, as nothing can be assigned from it. After close or unload a load that has not ended well
+ * shows until the next step. READY says nothing about assets: ask nt_resource_is_ready for a name. */
 nt_pack_state_t nt_resource_pack_state(nt_pack_t handle);
-/* Transport bytes of an open pack: the file size once READY, 0 and 0 between attempts, once closed or FAILED, and on native
- * until READY. In flight on web total may be 0 (unknown) or less than received (a compressed transfer). */
+/* Transport bytes: the file size while the pack holds its bytes, 0 and 0 between attempts, once FAILED, and for a file
+ * until it is read. In flight total may be 0 (unknown) or, on web, less than received (a compressed transfer). */
 void nt_resource_pack_progress(nt_pack_t handle, uint32_t *received, uint32_t *total);
 
 /* Pure lookup of a named entry in an open pack. No I/O, activation or name.
@@ -131,7 +150,7 @@ void nt_resource_unload(nt_pack_t handle);
 void nt_resource_set_placeholder_texture(nt_resource_t res);
 
 /* Runtime handle under the name, 0 while empty; an empty texture name returns the placeholder's, so ask nt_resource_is_ready.
- * Here and below NT_RESOURCE_INVALID reads as an empty name. */
+ * Like the next two calls, it reads NT_RESOURCE_INVALID as an empty name. */
 uint32_t nt_resource_get(nt_resource_t handle);
 /* The name shows its own object, not the placeholder. */
 bool nt_resource_is_ready(nt_resource_t handle);
@@ -151,16 +170,6 @@ uint32_t nt_resource_publication_epoch(void);
 /* Milliseconds one nt_resource_step may spend creating assets, at least one asset per step. 0, the default, is no limit:
  * everything assigned from a READY pack exists after one step. */
 void nt_resource_set_activate_time_budget(float max_ms);
-
-/* ---- Retry policy ---- */
-
-/* max_attempts counts the first try; 0, the default, never gives up: a missing file stays LOADING. The delay grows by half
- * each time, from base_delay_ms to max_delay_ms (500 and 10000 by default). A load under way takes a new max_attempts at its
- * next failure and a new max_delay_ms one wait later; base_delay_ms counts from the next load. */
-void nt_resource_set_retry_policy(uint32_t max_attempts, uint32_t base_delay_ms, uint32_t max_delay_ms);
-/* Idle limit for HTTP pack requests issued from now on, retries included; 0 disables.
- * A stalled request fails and follows the retry policy. */
-void nt_resource_set_http_idle_timeout(uint32_t idle_timeout_ms);
 
 /* ---- Context loss recovery ---- */
 

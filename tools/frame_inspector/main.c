@@ -49,7 +49,6 @@
 #include "file_dialog/nt_file_dialog.h"
 #include "font/nt_font.h"
 #include "frame_inspector.h"
-#include "fs/nt_fs.h"
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_capture_text.h"
 #include "hash/nt_hash.h"
@@ -3443,7 +3442,6 @@ static int run_query(int argc, char *argv[]) {
     (void)_setmode(_fileno(stdout), _O_BINARY); /* answers end in \n on every OS: a client matches "= ok" exactly */
 #endif
     const bool serve = strcmp(argv[1], "--serve") == 0;
-    (void)nt_fs_init();
     fi_session_t session = {.files = files};
     char line[1027] = ""; /* a 1023-character command, its \r\n and the NUL */
     size_t at = 0;
@@ -3507,7 +3505,6 @@ static int run_query(int argc, char *argv[]) {
     for (uint32_t f = 0; f < session.file_count; f++) {
         fi_file_close(&files[f]);
     }
-    nt_fs_shutdown();
     return ok ? 0 : 1;
 }
 
@@ -3527,7 +3524,6 @@ int main(int argc, char *argv[]) {
     if (nt_engine_init(&config) != NT_OK) {
         return 1;
     }
-    nt_fs_init();
     parse_args(argc, argv);
 
     g_nt_window.width = 1600;
@@ -3560,7 +3556,7 @@ int main(int argc, char *argv[]) {
         end = *c == '/' || *c == '\\' ? c : end;
     }
     (void)snprintf(pack_path, sizeof(pack_path), "%.*sassets/frame_inspector.ntpack", end != NULL ? (int)(end - argv[0] + 1) : 0, argv[0]);
-    s_pack = nt_resource_open(pack_path);
+    s_pack = nt_resource_open_file(pack_path);
     s_sprite_program = (nt_program_ref_t){.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
                                           .fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
                                           .label = "frame_inspector/sprite"};
@@ -3609,7 +3605,6 @@ int main(int argc, char *argv[]) {
     nt_gfx_shutdown();
     nt_input_shutdown();
     nt_window_shutdown();
-    nt_fs_shutdown();
     nt_engine_shutdown();
     return 0;
 }

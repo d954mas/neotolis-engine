@@ -31,7 +31,7 @@ function(nt_add_skeletal_composition name mode)
             nt_material nt_resource nt_entity nt_transform_comp nt_mesh_comp nt_material_comp
             nt_drawable_comp nt_comp_storage nt_render nt_sort nt_math nt_hash nt_pool nt_core
             nt_memory nt_time nt_gfx_stub nt_basisu_transcoder_stub nt_meshwire_stub
-            $<IF:$<BOOL:${EMSCRIPTEN}>,nt_http_stub,nt_fs_stub>)
+            nt_http_stub)
         target_link_libraries(${name} PRIVATE nt_log_stub)
     endif()
 

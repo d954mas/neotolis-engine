@@ -3,15 +3,13 @@
  * clickable <link>) and exposes the window.__nt hooks. Extracted from examples/ui_showcase. */
 
 // #region includes
+#include "../../../examples/shared/nt_example_pack.h"
 #include "atlas/nt_atlas.h"
 #include "color/nt_color.h"
 #include "core/nt_assert.h"
 #include "core/nt_core.h"
 #include "core/nt_platform.h"
 #include "font/nt_font.h"
-#ifndef NT_PLATFORM_WEB
-#include "fs/nt_fs.h"
-#endif
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_internal.h" /* loss_seen reads the backend loss latch */
 #include "hash/nt_hash.h"
@@ -973,20 +971,20 @@ EMSCRIPTEN_KEEPALIVE void nt_test_hide_probe(int mode) {
 static uint8_t s_nt_http_body[300];
 static uint32_t s_nt_http_body_size;
 static nt_http_request_t s_nt_http_req;
-static nt_pack_t s_nt_stall_pack_id;
+static nt_pack_t s_nt_http_pack_id;
 
-EMSCRIPTEN_KEEPALIVE void nt_test_pack_stall_start(int mode) {
-    static const char *const paths[] = {"/pack-stall-headers", "/pack-stall-body", "/pack-missing"};
-    NT_ASSERT(mode >= 0 && mode < 3);
-    nt_resource_set_retry_policy(3, 20, 20);
-    nt_resource_set_http_idle_timeout(1000);
-    s_nt_stall_pack_id = nt_resource_open(paths[mode]);
+/* The server answers the first two requests with this status. */
+EMSCRIPTEN_KEEPALIVE void nt_test_pack_open(int status) {
+    char url[16];
+    (void)snprintf(url, sizeof url, "/pack-%d", status);
+    nt_resource_unload(s_nt_http_pack_id);
+    s_nt_http_pack_id = nt_resource_open_url(url, &(nt_resource_url_options_t){.max_attempts = 3, .retry_delay_ms = 50, .max_retry_delay_ms = 50});
 }
-EMSCRIPTEN_KEEPALIVE int nt_test_pack_stall_state(void) { return (int)nt_resource_pack_state(s_nt_stall_pack_id); }
-EMSCRIPTEN_KEEPALIVE int nt_test_pack_stall_progress(int want_total) {
+EMSCRIPTEN_KEEPALIVE int nt_test_pack_state(void) { return (int)nt_resource_pack_state(s_nt_http_pack_id); }
+EMSCRIPTEN_KEEPALIVE int nt_test_pack_progress(int want_total) {
     uint32_t received = 0;
     uint32_t total = 0;
-    nt_resource_pack_progress(s_nt_stall_pack_id, &received, &total);
+    nt_resource_pack_progress(s_nt_http_pack_id, &received, &total);
     return (int)(want_total != 0 ? total : received);
 }
 
@@ -1008,8 +1006,8 @@ EMSCRIPTEN_KEEPALIVE void nt_test_http_post_echo(void) {
     s_nt_http_req = nt_http_request_ex("/echo", &opts);
 }
 EMSCRIPTEN_KEEPALIVE void nt_test_http_get_404(void) { s_nt_http_req = nt_http_request("/status404"); }
-EMSCRIPTEN_KEEPALIVE void nt_test_http_get_slow_timeout(void) {
-    nt_http_options_t opts = {.timeout_ms = 300};
+EMSCRIPTEN_KEEPALIVE void nt_test_http_get_slow_timeout(int idle) {
+    nt_http_options_t opts = {.timeout_ms = idle ? 0 : 300, .idle_timeout_ms = idle ? 300 : 0};
     s_nt_http_req = nt_http_request_ex("/slow", &opts);
 }
 EMSCRIPTEN_KEEPALIVE void nt_test_http_get_slow(void) { s_nt_http_req = nt_http_request("/slow"); }
@@ -1191,12 +1189,12 @@ EM_JS(void, nt_test_install_io_hooks, (void), {
     Object.assign(window['__nt'], {
         'http_post_echo': function() { _nt_test_http_post_echo(); },
         'http_get_404': function() { _nt_test_http_get_404(); },
-        'http_get_slow_timeout': function() { _nt_test_http_get_slow_timeout(); },
+        'http_get_slow_timeout': function(idle) { _nt_test_http_get_slow_timeout(idle ? 1 : 0); },
         'http_get_slow': function() { _nt_test_http_get_slow(); },
         'http_get_drip': function() { _nt_test_http_get_drip(); },
-        'pack_stall_start': function(mode) { _nt_test_pack_stall_start(mode); },
-        'pack_stall_state': function() { return _nt_test_pack_stall_state(); },
-        'pack_stall_progress': function(wantTotal) { return _nt_test_pack_stall_progress(wantTotal); },
+        'pack_open': function(status) { _nt_test_pack_open(status); },
+        'pack_state': function() { return _nt_test_pack_state(); },
+        'pack_progress': function(wantTotal) { return _nt_test_pack_progress(wantTotal); },
         'http_state': function() { return _nt_test_http_state(); },
         'http_status': function() { return _nt_test_http_status(); },
         'http_total': function() { return _nt_test_http_total(); },
@@ -1596,9 +1594,6 @@ int main(int argc, char *argv[]) {
     nt_gfx_init(&gfx_desc);
 
     nt_http_init();
-#ifndef NT_PLATFORM_WEB
-    nt_fs_init();
-#endif
     nt_resource_init();
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem);
 
@@ -1625,14 +1620,10 @@ int main(int argc, char *argv[]) {
     g_nt_app.target_dt = 0.0F;
 
     /* Reuse the showcase pack (same generated asset ids); the CMake copies ui_showcase.ntpack here. */
-#ifdef NT_CDN_URL
-    s_pack_id = nt_resource_open(NT_CDN_URL "/ui_showcase/ui_showcase.ntpack");
-#else
-    s_pack_id = nt_resource_open("assets/ui_showcase.ntpack");
-#endif
+    s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("ui_showcase", "ui_showcase.ntpack"));
 
     /* Basis fixture pack, produced per admission set by build_fixture_pack.c. */
-    s_basis_pack_id = nt_resource_open("assets/basis_fixture.ntpack");
+    s_basis_pack_id = nt_example_open_pack("assets/basis_fixture.ntpack");
 
     s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
     s_sprite_program.label = "browser/sprite";
@@ -1753,7 +1744,6 @@ int main(int argc, char *argv[]) {
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();
-    nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
     mesh_probe_destroy();

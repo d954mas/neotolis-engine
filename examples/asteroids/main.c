@@ -17,6 +17,7 @@ meshes, noise textures and the scene are generated at startup from a seed, as
 in the source; the sky and Mars images come from packs. See CREDITS.md.
 ******************************************************************************/
 #include "../shared/nt_example_frames.h"
+#include "../shared/nt_example_pack.h"
 #include "app/nt_app.h"
 #include "atlas/nt_atlas.h"
 #include "clipboard/nt_clipboard.h"
@@ -51,9 +52,7 @@ in the source; the sky and Mars images come from packs. See CREDITS.md.
 #include "ui/nt_ui_tabbar.h"
 #include "version/nt_version.h"
 #include "window/nt_window.h"
-#ifndef NT_PLATFORM_WEB
-#include "fs/nt_fs.h"
-#else
+#ifdef NT_PLATFORM_WEB
 #include "platform/web/nt_platform_web.h"
 #endif
 #include <float.h>
@@ -1070,12 +1069,8 @@ static nt_pack_t s_packs[PACK_COUNT];
 
 static nt_pack_t load_pack(const char *filename) {
     char path[256];
-#ifdef NT_CDN_URL
-    (void)snprintf(path, sizeof(path), NT_CDN_URL "/asteroids/%s", filename);
-#else
-    (void)snprintf(path, sizeof(path), "assets/%s", filename);
-#endif
-    return nt_resource_open(path);
+    (void)snprintf(path, sizeof(path), NT_EXAMPLE_PACK("asteroids", "%s"), filename);
+    return nt_example_open_pack(path);
 }
 
 static void restore_gpu(void) {
@@ -2300,9 +2295,6 @@ int main(int argc, char **argv) {
     gfx.frame_capacity[NT_GFX_FRAME_UNIFORM] = (AST_MAX_TEXTURES + 4U) * 512U;
     nt_gfx_init(&gfx);
     nt_http_init();
-#ifndef NT_PLATFORM_WEB
-    nt_fs_init();
-#endif
     nt_resource_init();
     nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
     nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
@@ -2370,7 +2362,6 @@ int main(int argc, char **argv) {
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();
-    nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
     nt_gfx_shutdown();

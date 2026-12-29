@@ -6,7 +6,6 @@
 #include <string.h>
 
 #include "fi_query.h"
-#include "fs/nt_fs.h"
 #include "unity.h"
 
 static fi_file_t s_file;
@@ -14,10 +13,7 @@ static fi_session_t s_session;
 static fi_out_t s_out;
 
 void setUp(void) {
-    TEST_ASSERT_EQUAL(NT_OK, nt_fs_init());
-    const bool opened = fi_file_open(&s_file, NT_NATIVE_FIXTURE);
-    nt_fs_shutdown();
-    TEST_ASSERT_TRUE(opened);
+    TEST_ASSERT_TRUE(fi_file_open(&s_file, NT_NATIVE_FIXTURE));
     s_session = (fi_session_t){.files = &s_file, .file_count = 1};
 }
 
@@ -357,10 +353,7 @@ static void test_compare_names_no_resolve_none(void) {
  * viewports and scissors differ, because the two windows differ in size. */
 static void test_native_and_web_align(void) {
     static fi_file_t files[2];
-    TEST_ASSERT_EQUAL(NT_OK, nt_fs_init());
-    const bool opened = fi_file_open(&files[0], NT_NATIVE_FIXTURE) && fi_file_open(&files[1], NT_WEB_FIXTURE);
-    nt_fs_shutdown();
-    TEST_ASSERT_TRUE(opened);
+    TEST_ASSERT_TRUE(fi_file_open(&files[0], NT_NATIVE_FIXTURE) && fi_file_open(&files[1], NT_WEB_FIXTURE));
     const fi_frame_t *a = &files[0].frames[0];
     const fi_frame_t *b = &files[1].frames[0];
     TEST_ASSERT_EQUAL(NT_GFX_CAPTURE_WEB, b->view.platform);
@@ -566,10 +559,7 @@ static void test_a_command_without_calls_takes_the_stream_point(void) {
 /* Every row of the native and web fixtures is built from fields: no generic list survives outside an issued call. */
 static void test_every_row_names_its_fields(void) {
     fi_file_t web = {0};
-    TEST_ASSERT_EQUAL(NT_OK, nt_fs_init());
-    const bool opened = fi_file_open(&web, NT_WEB_FIXTURE);
-    nt_fs_shutdown();
-    TEST_ASSERT_TRUE(opened);
+    TEST_ASSERT_TRUE(fi_file_open(&web, NT_WEB_FIXTURE));
     const fi_frame_t *frames[2] = {&s_file.frames[0], &web.frames[0]};
     for (uint32_t f = 0; f < 2; f++) {
         for (uint32_t i = 0; i < frames[f]->view.count; i++) {
@@ -587,10 +577,7 @@ static void test_every_row_names_its_fields(void) {
 /* Every GL name of the native and web fixtures reads as the object it belonged to, or as a role. */
 static void test_every_gl_name_has_an_owner(void) {
     fi_file_t web = {0};
-    TEST_ASSERT_EQUAL(NT_OK, nt_fs_init());
-    const bool opened = fi_file_open(&web, NT_WEB_FIXTURE);
-    nt_fs_shutdown();
-    TEST_ASSERT_TRUE(opened);
+    TEST_ASSERT_TRUE(fi_file_open(&web, NT_WEB_FIXTURE));
     const fi_frame_t *frames[2] = {&s_file.frames[0], &web.frames[0]};
     uint32_t names = 0;
     for (uint32_t f = 0; f < 2; f++) {

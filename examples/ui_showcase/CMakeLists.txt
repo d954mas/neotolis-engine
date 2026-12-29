@@ -21,7 +21,7 @@ if(EMSCRIPTEN)
     target_link_libraries(ui_showcase PRIVATE nt_platform_web nt_platform nt_gfx nt_http nt_clipboard nt_basisu_transcoder_stub nt_meshwire_stub)
 else()
     # nt_platform supplies nt_platform_memory_usage for the metrics mem_used channel.
-    target_link_libraries(ui_showcase PRIVATE nt_gfx nt_http_stub nt_fs nt_clipboard nt_platform nt_basisu_transcoder_stub nt_meshwire_stub)
+    target_link_libraries(ui_showcase PRIVATE nt_gfx nt_http_stub nt_clipboard nt_platform nt_basisu_transcoder_stub nt_meshwire_stub)
 endif()
 
 nt_set_warning_flags(ui_showcase)

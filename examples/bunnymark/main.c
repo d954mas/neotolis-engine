@@ -24,10 +24,6 @@
 #include "drawable_comp/nt_drawable_comp.h"
 #include "entity/nt_entity.h"
 #include "font/nt_font.h"
-#include "version/nt_version.h"
-#ifndef NT_PLATFORM_WEB
-#include "fs/nt_fs.h"
-#endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
 #include "http/nt_http.h"
@@ -44,9 +40,11 @@
 #include "sprite_comp/nt_sprite_comp.h"
 #include "time/nt_time.h"
 #include "transform_comp/nt_transform_comp.h"
+#include "version/nt_version.h"
 #include "window/nt_window.h"
 
 #include "../shared/nt_example_frames.h"
+#include "../shared/nt_example_pack.h"
 #include "bunny_physics.h"
 #include "math/nt_math.h"
 #include "nt_pack_format.h"
@@ -147,11 +145,7 @@ static bool tap_zone_hit(float px, float py, float w, float h) {
 /* Sprites keep their region names, so the sync after the switch rebinds live bunnies to the published atlas. */
 static void toggle_atlas_quality(void) {
     if (nt_resource_pack_state(s_hd_pack_id) == NT_PACK_STATE_NONE) {
-#ifdef NT_CDN_URL
-        s_hd_pack_id = nt_resource_open(NT_CDN_URL "/bunnymark/bunnymark_hd.ntpack");
-#else
-        s_hd_pack_id = nt_resource_open("assets/bunnymark_hd.ntpack");
-#endif
+        s_hd_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("bunnymark", "bunnymark_hd.ntpack"));
     }
     s_hd_wanted = !s_hd_wanted;
     nt_log_info("Bunnymark: atlas toggled %s", s_hd_wanted ? "HD" : "SD");
@@ -521,9 +515,6 @@ int main(int argc, char **argv) {
     nt_gfx_init(&gfx_desc);
 
     nt_http_init();
-#ifndef NT_PLATFORM_WEB
-    nt_fs_init();
-#endif
     nt_resource_init();
 
     /* Activators */
@@ -550,11 +541,7 @@ int main(int argc, char **argv) {
     g_nt_app.target_dt = 0.0F;
 
     /* Open the SD pack; the HD pack opens on the first toggle. */
-#ifdef NT_CDN_URL
-    s_pack_id = nt_resource_open(NT_CDN_URL "/bunnymark/bunnymark_sd.ntpack");
-#else
-    s_pack_id = nt_resource_open("assets/bunnymark_sd.ntpack");
-#endif
+    s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("bunnymark", "bunnymark_sd.ntpack"));
 
     /* Resource handles */
     s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
@@ -618,7 +605,6 @@ int main(int argc, char **argv) {
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();
-    nt_fs_shutdown();
     nt_http_shutdown();
     nt_hash_shutdown();
     nt_gfx_shutdown();

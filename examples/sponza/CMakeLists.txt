@@ -24,7 +24,7 @@ target_include_directories(sponza PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/generated
 if(EMSCRIPTEN)
     target_link_libraries(sponza PRIVATE nt_platform_web nt_gfx nt_http nt_basisu_transcoder nt_meshwire)
 else()
-    target_link_libraries(sponza PRIVATE nt_gfx nt_http_stub nt_fs nt_basisu_transcoder nt_meshwire)
+    target_link_libraries(sponza PRIVATE nt_gfx nt_http_stub nt_basisu_transcoder nt_meshwire)
 endif()
 
 nt_set_warning_flags(sponza)

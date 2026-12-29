@@ -23,13 +23,8 @@ target_link_libraries(devapi_host PRIVATE
     nt_transform_comp nt_drawable_comp nt_comp_storage nt_entity nt_math
     nt_platform
     nt_gfx nt_basisu_transcoder_stub nt_meshwire_stub)
-# nt_resource reads packs over nt_http on web and from nt_fs on native.
-# Provider trails its consumer (nt_resource above) for GNU ld single-pass.
-if(EMSCRIPTEN)
-    target_link_libraries(devapi_host PRIVATE nt_http)
-else()
-    target_link_libraries(devapi_host PRIVATE nt_fs)
-endif()
+# The host opens no packs. The provider trails its consumer (nt_resource above) for GNU ld single-pass.
+target_link_libraries(devapi_host PRIVATE nt_http_stub)
 
 nt_configure_shell(devapi_host TITLE "DevAPI Host - Neotolis Engine")
 if(EMSCRIPTEN)
