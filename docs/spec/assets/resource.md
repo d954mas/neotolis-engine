@@ -35,7 +35,7 @@ const nt_pack_t game_pack = nt_resource_open_url("game.ntpack", &(nt_resource_ur
 nt_http_update();
 if (nt_resource_pack_state(game_pack) == NT_PACK_STATE_READY) {
     nt_resource_assign_all(game_pack);
-    nt_resource_close(game_pack); /* the state is NONE from here on, so this runs once */
+    nt_resource_close(game_pack); /* a closed pack is never READY, so this runs once */
 }
 nt_resource_step();
 ```
@@ -49,6 +49,7 @@ nt_resource_step();
 | Replace a level without empty names | `open(B)`. Once READY: `assign_all(B)`, `close(B)`. Once `get_state` of B's names is READY: `unload(A)` drops what only A had |
 | Context loss | `nt_resource_restore_gpu()` once |
 | Take a changed file, or retry a FAILED pack | `unload(A)`, `open(A)` in one frame, then as First load, but fill only the fonts that are still empty. `assign_all(A)` also takes back names given to other packs since |
+| Retry a failed reread, keeping the assignments | `close(A)` if it is open, `open(A)`, `close(A)`: the names fill by themselves. The file must be the one first read. A pack whose first read failed is forgotten by this: use the row above |
 | Object made by the game | `bind(name, handle)`. Before destroying the object, `clear` the name or bind another object, which may be drawn with at once |
 
 One pack may hold every quality variant of an asset under different entry names: the game
@@ -115,8 +116,10 @@ load did: `assign_all` would overwrite later choices, and a font filled twice as
 The registry copies the path. What each open call does, progress, retries and rereads are in
 [Async Loading](async-loading.md).
 
-`nt_resource_close(pack)` releases the bytes and nothing else: assets under names stay. A closed pack reads as NONE,
-so a game that asks again whether a pack arrived keeps its own flag. When its reread fails, its names report FAILED.
+`nt_resource_close(pack)` releases the bytes and nothing else: assets under names stay. Nothing can be assigned from
+a closed pack, so `nt_resource_pack_state` never calls it READY, but it does show its reread as LOADING or FAILED, and NONE
+otherwise: one check per frame covers the first load and a reread. A load that was under way or had failed at the close
+shows until the next step.
 The bytes go once the pack's assigned assets are created, so a pack may be closed right after
 `assign_all`. Whatever reads the bytes itself (`nt_resource_entry_bytes`, font fills) must run
 before the close.

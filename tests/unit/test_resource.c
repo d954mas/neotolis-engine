@@ -117,6 +117,7 @@ void nt_http_backend_request(uint16_t slot_index) {
         return;
     }
     if (file->hidden && s_hidden_status == 0) {
+        slot->received = slot->total = 7;
         return;
     }
     slot->state = (uint8_t)NT_HTTP_STATE_DONE;
@@ -414,6 +415,7 @@ static void open_rejected(const char *pack, const uint8_t *bytes, uint32_t size)
     TEST_ASSERT_EQUAL_UINT32(0, totals().entries);
     TEST_ASSERT_EQUAL_UINT32(0, totals().bytes);
     nt_resource_close(opened);
+    nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(opened));
 }
 
@@ -635,6 +637,7 @@ static void test_open_reads_the_file_in_the_next_step(void) {
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("plain")));
     assert_counts(2, 1); /* from the resident bytes */
     nt_resource_close(fid("plain"));
+    nt_resource_step();
     expect_progress(fid("plain"), 0);
 }
 
@@ -677,25 +680,23 @@ static void test_retry_delay_grows_to_the_limit(void) {
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("late")));
 }
 
-static void test_each_url_keeps_its_own_waits(void) {
+static void test_each_url_keeps_its_own_options(void) {
     const char *slow = write_pack("slow", s_one_tex, 1);
     set_file_hidden(slow, true);
-    s_url_options.retry_delay_ms = 2000;
-    s_url_options.max_retry_delay_ms = 2000;
+    s_url_options = (nt_resource_url_options_t){.max_attempts = 2, .retry_delay_ms = 2000, .max_retry_delay_ms = 2000};
     open_url(slow);
     const char *fast = write_pack("fast", s_one_tex, 1);
     set_file_hidden(fast, true);
-    s_url_options.retry_delay_ms = 250;
+    s_url_options = (nt_resource_url_options_t){.retry_delay_ms = 250, .max_retry_delay_ms = 250};
     open_url(fast);
     nt_resource_step();
     set_file_hidden(fast, false);
-    set_file_hidden(slow, false);
     expect_retry_after(0.25);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("fast")));
     expect_retry_after(1.75);
     nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(fid("slow")));
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("slow")));
 }
 
 static void test_url_options_need_delays(void) {
@@ -765,9 +766,12 @@ static void test_request_without_an_idle_timeout_waits_for_the_server(void) {
     for (uint32_t i = 0; i < 3; i++) {
         nt_http_update();
         nt_resource_step();
+        TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS - 1, free_io_slots());
         s_now += 1000.0;
     }
-    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS - 1, free_io_slots());
+    expect_progress(fid("stall"), 7);
+    nt_resource_shutdown();
+    TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
 }
 
 static void test_pack_asks_for_a_busy_slot_after_its_own_delay(void) {
@@ -835,15 +839,6 @@ static void test_missing_file_fails_at_once(void) {
     (void)nt_resource_open_file(DISK_FILE);
     nt_resource_step();
     TEST_ASSERT_EQUAL(NT_PACK_STATE_READY, nt_resource_pack_state(pack));
-}
-
-static void test_empty_file_fails(void) {
-    FILE *file = fopen(DISK_FILE, "wb");
-    TEST_ASSERT_NOT_NULL(file);
-    (void)fclose(file);
-    const nt_pack_t pack = nt_resource_open_file(DISK_FILE);
-    nt_resource_step();
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(pack));
 }
 
 /* A server that holds other bytes under the same path proves where the reread went. */
@@ -1277,8 +1272,8 @@ static void test_close_before_the_list_is_read_forgets_the_pack(void) {
     open_url(path);
     TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS - 1, free_io_slots());
     nt_resource_close(fid("early"));
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(fid("early")));
     nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_NONE, nt_resource_pack_state(fid("early")));
     TEST_ASSERT_EQUAL_UINT32(NT_HTTP_MAX_REQUESTS, free_io_slots());
     TEST_ASSERT_EQUAL_UINT32(0, totals().packs);
     open_url(path);
@@ -1582,8 +1577,10 @@ static void check_attempts_after_a_loss(uint32_t max_attempts, bool under_way) {
     }
     nt_resource_restore_gpu();
     nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, nt_resource_pack_state(fid("limit")));
     TEST_ASSERT_EQUAL(NT_ASSET_STATE_REGISTERED, nt_resource_get_state(tex("rock")));
     steps(20);
+    TEST_ASSERT_EQUAL(max_attempts == 0 ? NT_PACK_STATE_LOADING : NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("limit")));
     TEST_ASSERT_EQUAL(max_attempts == 0 ? NT_ASSET_STATE_REGISTERED : NT_ASSET_STATE_FAILED, nt_resource_get_state(tex("rock")));
     set_file_hidden(path, false);
     steps(4);
@@ -2036,14 +2033,13 @@ int main(void) {
     RUN_TEST(test_broken_transfer_fails_after_the_attempt_limit);
     RUN_TEST(test_empty_body_fails_after_the_attempt_limit);
     RUN_TEST(test_client_error_fails_the_pack_at_once);
-    RUN_TEST(test_each_url_keeps_its_own_waits);
+    RUN_TEST(test_each_url_keeps_its_own_options);
     RUN_TEST(test_url_options_need_delays);
     RUN_TEST(test_stalled_request_is_a_failed_attempt);
     RUN_TEST(test_request_without_an_idle_timeout_waits_for_the_server);
     RUN_TEST(test_pack_asks_for_a_busy_slot_after_its_own_delay);
     RUN_TEST(test_packs_beyond_the_http_slots_keep_their_attempts);
     RUN_TEST(test_missing_file_fails_at_once);
-    RUN_TEST(test_empty_file_fails);
     RUN_TEST(test_pack_is_reread_from_where_it_was_opened);
     RUN_TEST(test_changed_disk_file_is_taken_in_one_frame);
     RUN_TEST(test_retry_delay_grows_to_the_limit);

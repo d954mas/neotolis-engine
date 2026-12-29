@@ -30,9 +30,6 @@
 #include "core/nt_platform.h"
 #include "debug_overlay/nt_debug_overlay.h"
 #include "font/nt_font.h"
-#include "version/nt_version.h"
-#ifndef NT_PLATFORM_WEB
-#endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
 #include "http/nt_http.h"
@@ -53,6 +50,7 @@
 #include "ui/nt_ui_button.h"
 #include "ui/nt_ui_inspector.h"
 #include "ui/nt_ui_label.h"
+#include "version/nt_version.h"
 #include "window/nt_window.h"
 
 #include "nt_pack_format.h"

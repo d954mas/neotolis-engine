@@ -20,8 +20,6 @@
 #include "drawable_comp/nt_drawable_comp.h"
 #include "entity/nt_entity.h"
 #include "font/nt_font.h"
-#ifndef NT_PLATFORM_WEB
-#endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
 #include "http/nt_http.h"

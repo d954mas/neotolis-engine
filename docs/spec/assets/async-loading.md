@@ -28,7 +28,7 @@ engine guesses it neither from the platform nor from the text of the path:
 A native program that opens only files links `nt_http_stub`: the registry refers to `nt_http` on every platform.
 
 `nt_resource_pack_progress` reports the transport progress of a request and nothing for a file; once the
-pack is READY both numbers are the file size. In flight, `total` is 0 when the server sends no length, and it may
+pack is READY both numbers are the file size. In flight, `total` is 0 when the server sends no length; on web it may
 be less than `received` when the server compresses the file.
 
 ## Rereading a closed pack
@@ -45,7 +45,7 @@ is cancelled.
 A reread must return the file first read: its checksum is compared, and the checksum covers the list,
 so known offsets still fit. Other bytes, for example after a new deployment, a file that
 is gone, or attempts that ran out make the pack FAILED. The created assets stay; the names that wait for the others
-report `NT_ASSET_STATE_FAILED`, which a game watches after a loss. The next `nt_resource_restore_gpu` rereads
+report `NT_ASSET_STATE_FAILED`. The next `nt_resource_restore_gpu` rereads
 the pack; how the game retries by itself is in [Resource System, Model](resource.md#model).
 
 A changed file is accepted once no name uses the pack: `nt_resource_unload`, then open it again.
@@ -94,15 +94,12 @@ body is data, not a transport error) — the caller checks `nt_http_status()`;
 until `nt_http_free`/`nt_http_shutdown`. `nt_http_update()` advances
 transfers. The game calls it once per frame, before `nt_resource_step` (see
 [frame lifecycle](../runtime/frame-lifecycle.md)). One call serves every request, pack loads included.
-Nothing else calls it: without it a request stays in flight and, on web, a pack stays LOADING with no error.
+Nothing else calls it: without it a request stays in flight and a pack opened by URL stays LOADING with no error.
 
 Connections are kept alive and reused across requests, as `fetch()` does. A
 request sent on a reused connection that the server closed before any response
 arrived may be sent again on a new connection, on both backends; an endpoint that
 must not act twice needs its own request id.
-
-The pack loader treats a non-2xx status and a 2xx response with an empty body as failed attempts
-([Retries](#retries)).
 
 Both backends follow redirects (303 → GET on both; a GET/HEAD request keeps
 its method) and negotiate compression,
@@ -186,9 +183,9 @@ Nothing is repeated when it cannot help, and the pack is FAILED at once:
 - rejected bytes: not a pack, a wrong checksum, another file on a reread;
 - a file that is missing, unreadable or empty.
 
-A reread after a context loss follows the same numbers, with a fresh count. When it gives up, the names that wait for the
-pack report `NT_ASSET_STATE_FAILED` and stay without their objects: a game that sets a limit watches for it after a loss
-and opens the pack again, a game that never wants to handle it sets 0.
+A reread after a context loss follows the same numbers, with a fresh count. Once it fails, the waiting names stay without
+their objects until the game [tries again](resource.md#model). `max_attempts` 0 rules out only running out of attempts:
+a 4xx status or a changed file fails the pack under any limit.
 
 `nt_http` runs `NT_HTTP_MAX_REQUESTS` requests at a time. A pack that finds no free slot stays LOADING and tries again
 every `retry_delay_ms`; that is not an attempt, so one step may open or reread more packs than there are slots.

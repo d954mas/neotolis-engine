@@ -26,10 +26,6 @@
 #include "core/nt_platform.h"
 #include "drawable_comp/nt_drawable_comp.h"
 #include "entity/nt_entity.h"
-#include "version/nt_version.h"
-#include <inttypes.h>
-#ifndef NT_PLATFORM_WEB
-#endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
 #include "http/nt_http.h"
@@ -45,7 +41,9 @@
 #include "resource/nt_resource.h"
 #include "time/nt_time.h"
 #include "transform_comp/nt_transform_comp.h"
+#include "version/nt_version.h"
 #include "window/nt_window.h"
+#include <inttypes.h>
 
 #include "../shared/nt_example_frames.h"
 #include "../shared/nt_example_pack.h"

@@ -43,9 +43,6 @@
 #include "devapi/nt_devapi_net.h"
 #endif
 #endif
-#include <inttypes.h>
-#ifndef NT_PLATFORM_WEB
-#endif
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
 #include "http/nt_http.h"
@@ -63,6 +60,7 @@
 #include "time/nt_time.h"
 #include "transform_comp/nt_transform_comp.h"
 #include "window/nt_window.h"
+#include <inttypes.h>
 
 #include "../shared/nt_example_frames.h"
 #include "../shared/nt_example_pack.h"

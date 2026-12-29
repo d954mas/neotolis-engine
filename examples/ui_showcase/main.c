@@ -1,6 +1,8 @@
 /* UI Showcase -- tabbed vitrine demoing the engine's UI widgets; see README. */
 
 // #region includes
+#include "../shared/nt_example_frames.h"
+#include "../shared/nt_example_pack.h"
 #include "app/nt_app.h"
 #include "atlas/nt_atlas.h"
 #include "color/nt_color.h"
@@ -9,11 +11,6 @@
 #include "core/nt_platform.h"
 #include "debug_overlay/nt_debug_overlay.h"
 #include "font/nt_font.h"
-#include "version/nt_version.h"
-#ifndef NT_PLATFORM_WEB
-#endif
-#include "../shared/nt_example_frames.h"
-#include "../shared/nt_example_pack.h"
 #include "graphics/nt_gfx.h"
 #include "hash/nt_hash.h"
 #include "http/nt_http.h"
@@ -49,6 +46,7 @@
 #include "ui/nt_ui_tabbar.h"
 #include "ui/nt_ui_tooltip.h"
 #include "ui/nt_ui_vlist.h"
+#include "version/nt_version.h"
 #include "window/nt_window.h"
 
 #include "math/nt_math.h"

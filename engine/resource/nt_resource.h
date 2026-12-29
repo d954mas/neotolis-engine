@@ -25,7 +25,7 @@ _Static_assert(NT_RESOURCE_MAX_SLOTS > 0 && NT_RESOURCE_MAX_SLOTS <= UINT32_MAX 
 /* ---- States ---- */
 
 typedef enum {
-    NT_PACK_STATE_NONE = 0, /* not open */
+    NT_PACK_STATE_NONE = 0, /* never opened, or closed without a reread */
     NT_PACK_STATE_LOADING,  /* waits for the bytes, between two attempts too */
     NT_PACK_STATE_READY,    /* the list is known and the bytes are resident: assign from it */
     NT_PACK_STATE_FAILED,   /* the bytes did not come, or are not the expected pack */
@@ -85,7 +85,7 @@ void nt_resource_step(void);
 
 typedef struct {
     uint32_t max_attempts;       /* of a load and of each reread, the first one included; 0 -> no limit */
-    uint32_t retry_delay_ms;     /* the wait after the first failed attempt, then twice as long each time; not 0 */
+    uint32_t retry_delay_ms;     /* the wait after the first failed attempt, then twice as long each time; the wait for a free nt_http slot; not 0 */
     uint32_t max_retry_delay_ms; /* the longest wait; at least retry_delay_ms */
     uint32_t idle_timeout_ms;    /* 0 -> disabled; an attempt fails after this time without new body bytes */
 } nt_resource_url_options_t;
@@ -94,7 +94,7 @@ typedef struct {
  * status other than 408 and 429 fails the pack at once. */
 nt_pack_t nt_resource_open_url(const char *url, const nt_resource_url_options_t *opts);
 #ifndef NT_PLATFORM_WEB
-/* The next nt_resource_step reads the file, blocking. A missing, unreadable or empty file fails the pack at once. */
+/* The next nt_resource_step reads the file, blocking; the path is what fopen takes. A missing, unreadable or empty file fails the pack at once. */
 nt_pack_t nt_resource_open_file(const char *path);
 #endif
 
@@ -102,10 +102,12 @@ nt_pack_t nt_resource_open_file(const char *path);
  * stay. Fill fonts first, and once: a font keeps its glyphs. Closing a pack that is not open asserts. */
 void nt_resource_close(nt_pack_t handle);
 
-/* NONE for a closed pack and one never opened. READY says nothing about assets: ask nt_resource_is_ready for a name. */
+/* One check per frame covers the first load and the reread of a closed pack after a context loss: that is LOADING or
+ * FAILED too, but never READY, as nothing can be assigned from it. After close or unload a load that has not ended well
+ * shows until the next step. READY says nothing about assets: ask nt_resource_is_ready for a name. */
 nt_pack_state_t nt_resource_pack_state(nt_pack_t handle);
-/* Transport bytes of an open pack: the file size once READY, 0 and 0 between attempts, once closed or FAILED, and for
- * a file until READY. In flight total may be 0 (unknown) or, on web, less than received (a compressed transfer). */
+/* Transport bytes: the file size while the pack holds its bytes, 0 and 0 between attempts, once FAILED, and for a file
+ * until it is read. In flight total may be 0 (unknown) or, on web, less than received (a compressed transfer). */
 void nt_resource_pack_progress(nt_pack_t handle, uint32_t *received, uint32_t *total);
 
 /* Pure lookup of a named entry in an open pack. No I/O, activation or name.

@@ -208,8 +208,7 @@ static void pack_attempt(NtPackMeta *pack) {
     }
 }
 
-/* First read or reread, with a fresh series of attempts. The caller has dropped an earlier request.
- * A file waits for packs_poll: a pack drops the list no name needs before it takes new bytes. */
+/* First read or reread, with a fresh series of attempts. The caller has dropped an earlier request. A file waits for packs_poll. */
 static void pack_load(NtPackMeta *pack) {
     NT_LOG_INFO("loading pack %s", pack->path);
     pack->pack_state = NT_PACK_STATE_LOADING;
@@ -222,11 +221,11 @@ static void pack_load(NtPackMeta *pack) {
 
 /* ---- Pack parsing ---- */
 
-/* The only recoverable rejections: not a pack, damaged, or not the file whose list the pack holds. */
+/* The only recoverable rejections: no bytes, not a pack, damaged, or not the file whose list the pack holds. */
 static bool pack_bytes_valid(const NtPackMeta *pack, const uint8_t *blob, uint32_t blob_size) {
     const NtPackHeader *h = (const NtPackHeader *)blob;
     if (blob_size < sizeof(NtPackHeader) || h->magic != NT_PACK_MAGIC) {
-        NT_LOG_ERROR("pack %s: not a pack", pack->path);
+        NT_LOG_ERROR("pack %s: %s", pack->path, blob != NULL ? "not a pack" : "the file is missing, unreadable or empty");
         return false;
     }
     if ((uint32_t)nt_hash64(blob + NT_PACK_CHECKSUM_START, blob_size - NT_PACK_CHECKSUM_START).value != h->checksum) {
@@ -315,19 +314,6 @@ static void pack_poll_request(NtPackMeta *pack) {
     pack->delay_ms = pack->delay_ms > max_delay_ms / 2U ? max_delay_ms : pack->delay_ms * 2U;
 }
 
-#ifndef NT_PLATFORM_WEB
-static void pack_read_file(NtPackMeta *pack) {
-    uint32_t size = 0;
-    uint8_t *blob = nt_fs_read_file(pack->path, &size);
-    if (blob != NULL) {
-        pack_accept(pack, blob, size);
-    } else {
-        NT_LOG_ERROR("pack %s FAILED: the file is missing, unreadable or empty", pack->path);
-        pack->pack_state = NT_PACK_STATE_FAILED;
-    }
-}
-#endif
-
 static void packs_poll(void) {
     for (uint32_t pi = 0; pi < NT_RESOURCE_MAX_PACKS; pi++) {
         NtPackMeta *pack = &s_resource.packs[pi];
@@ -336,7 +322,9 @@ static void packs_poll(void) {
         }
 #ifndef NT_PLATFORM_WEB
         if (pack->is_file) {
-            pack_read_file(pack);
+            uint32_t size = 0;
+            uint8_t *blob = nt_fs_read_file(pack->path, &size);
+            pack_accept(pack, blob, size);
             continue;
         }
 #endif
@@ -472,9 +460,8 @@ void nt_resource_step(void) {
 
 /* ---- Packs ---- */
 
-/* url_options is NULL for a file. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static nt_pack_t pack_open(const char *path, const nt_resource_url_options_t *url_options) {
+static nt_pack_t pack_open(const char *path, bool is_file, nt_resource_url_options_t url_options) {
     NT_ASSERT(path != NULL);
     const nt_pack_t handle = {nt_hash32_str(path).value};
     NtPackMeta *pack = pack_find(handle);
@@ -495,21 +482,19 @@ static nt_pack_t pack_open(const char *path, const nt_resource_url_options_t *ur
         NT_ASSERT(pack->path != NULL);
         memcpy(pack->path, path, path_size);
     }
-    pack->is_file = url_options == NULL;
-    if (url_options != NULL) {
-        pack->url_options = *url_options;
-    }
+    pack->is_file = is_file;
+    pack->url_options = url_options;
     pack_load(pack);
     return handle;
 }
 
 nt_pack_t nt_resource_open_url(const char *url, const nt_resource_url_options_t *opts) {
     NT_ASSERT(opts != NULL && opts->retry_delay_ms > 0 && opts->max_retry_delay_ms >= opts->retry_delay_ms && "a URL needs its retry delays");
-    return pack_open(url, opts);
+    return pack_open(url, false, *opts);
 }
 
 #ifndef NT_PLATFORM_WEB
-nt_pack_t nt_resource_open_file(const char *path) { return pack_open(path, NULL); }
+nt_pack_t nt_resource_open_file(const char *path) { return pack_open(path, true, (nt_resource_url_options_t){0}); }
 #endif
 
 void nt_resource_close(nt_pack_t handle) {
@@ -520,12 +505,15 @@ void nt_resource_close(nt_pack_t handle) {
 }
 
 nt_pack_state_t nt_resource_pack_state(nt_pack_t handle) {
-    const NtPackMeta *pack = pack_find_open(handle);
-    return pack != NULL ? (nt_pack_state_t)pack->pack_state : NT_PACK_STATE_NONE;
+    const NtPackMeta *pack = pack_find(handle);
+    if (pack == NULL || (pack->closed && pack->pack_state == NT_PACK_STATE_READY)) { /* nothing can be assigned from a closed pack */
+        return NT_PACK_STATE_NONE;
+    }
+    return (nt_pack_state_t)pack->pack_state;
 }
 
 void nt_resource_pack_progress(nt_pack_t handle, uint32_t *received, uint32_t *total) {
-    const NtPackMeta *pack = pack_find_open(handle);
+    const NtPackMeta *pack = pack_find(handle);
     *received = pack != NULL ? pack->blob_size : 0;
     *total = *received;
     if (pack != NULL && pack->io_request_id != 0) {

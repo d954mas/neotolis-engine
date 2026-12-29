@@ -10,8 +10,6 @@
 #include "core/nt_core.h"
 #include "core/nt_platform.h"
 #include "font/nt_font.h"
-#ifndef NT_PLATFORM_WEB
-#endif
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_internal.h" /* loss_seen reads the backend loss latch */
 #include "hash/nt_hash.h"

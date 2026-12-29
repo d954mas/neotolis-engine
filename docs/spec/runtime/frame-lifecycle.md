@@ -36,7 +36,7 @@ nt_gfx_begin_frame    ← takes the window framebuffer size for the frame (g_nt_
                         nt_gfx_capture_read
 nt_input_poll         ← publishes the input frame (no event is applied here)
     → if pointer pressed && audio suspended → audio_try_resume()
-nt_http_update        ← advances every HTTP request, web pack loads included
+nt_http_update        ← advances every HTTP request, packs opened by URL included
 assign from ready packs ← game code: nt_resource_assign_all / nt_resource_assign
 resource_step         ← reads packs, creates assigned assets, destroys released ones; before the
                         first pass

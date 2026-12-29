@@ -52,8 +52,7 @@ in the source; the sky and Mars images come from packs. See CREDITS.md.
 #include "ui/nt_ui_tabbar.h"
 #include "version/nt_version.h"
 #include "window/nt_window.h"
-#ifndef NT_PLATFORM_WEB
-#else
+#ifdef NT_PLATFORM_WEB
 #include "platform/web/nt_platform_web.h"
 #endif
 #include <float.h>
