@@ -26,7 +26,7 @@ extern "C" {
 #define MINIMAL_UI_ATLAS_PACKED_U1 (0x8000 / 65535.0F)
 #define MINIMAL_UI_ATLAS_PACKED_V1 (MINIMAL_UI_ATLAS_PACKED_V1_RAW / 65535.0F)
 
-/* Opens a memory pack with a synthetic atlas blob and a 1x1 white page and assigns
+/* Opens a pack with a synthetic atlas blob and a 1x1 white page and assigns
  * its atlas through the full atlas activator, yielding a real READY resource
  * handle with a 1x1 white region at index 0 (4 verts), a 6-vertex
  * polygon region at index 1 (for polygon-hull preservation tests), and

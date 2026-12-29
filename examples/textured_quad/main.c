@@ -145,8 +145,6 @@ static const float s_cube_colors[NUM_CUBES][4] = {
 
 enum { STATE_EMPTY = 0, STATE_PIXEL = 1, STATE_BOTH = 2 };
 static int s_load_state = STATE_EMPTY;
-static bool s_pixel_dumped;
-static bool s_hires_dumped;
 
 /* ---- Texture choice ---- */
 
@@ -158,11 +156,6 @@ static nt_pack_t best_lenna_pack(void) {
         return first;
     }
     return nt_resource_pack_state(second) == NT_PACK_STATE_READY ? second : (nt_pack_t){0};
-}
-
-static void print_status(void) {
-    nt_log_info("  packs: pixel state=%d hires state=%d", (int)nt_resource_pack_state(s_pixel_pack_id), (int)nt_resource_pack_state(s_hires_pack_id));
-    nt_log_info("  preference: %s", s_hires_preferred ? "hires > pixel" : "pixel > hires");
 }
 
 /* ---- Frame callback ---- */
@@ -203,9 +196,7 @@ static void frame(void) {
 #else
             s_pixel_pack_id = nt_resource_open("assets/lenna_pixel.ntpack");
 #endif
-            s_pixel_dumped = false;
             s_load_state = STATE_PIXEL;
-            print_status();
         } else if (s_load_state == STATE_PIXEL) {
             nt_log_info("======== LOAD HIRES PACK ========");
 #ifdef NT_CDN_URL
@@ -213,30 +204,25 @@ static void frame(void) {
 #else
             s_hires_pack_id = nt_resource_open("assets/lenna_hires.ntpack");
 #endif
-            s_hires_dumped = false;
             s_load_state = STATE_BOTH;
-            print_status();
         } else {
             nt_log_info("======== UNLOAD ALL ========");
             nt_resource_unload(s_pixel_pack_id);
             nt_resource_unload(s_hires_pack_id);
             s_lenna_pack = (nt_pack_t){0};
             s_load_state = STATE_EMPTY;
-            print_status();
         }
     }
 
     /* ENTER: swap the preference */
     if (nt_input_key_is_pressed(NT_KEY_ENTER)) {
         s_hires_preferred = !s_hires_preferred;
-        nt_log_info("======== SWAP PREFERENCE ========");
-        print_status();
+        nt_log_info("======== PREFER %s ========", s_hires_preferred ? "HIRES" : "PIXEL");
     }
 
+    nt_http_update();
     /* Runs once: close makes the pack state NONE. The two texture packs stay open to switch between them. */
     if (nt_resource_pack_state(s_base_pack_id) == NT_PACK_STATE_READY) {
-        nt_log_info("======== BASE PACK READY ========");
-        nt_resource_dump_pack(s_base_pack_id);
         nt_resource_assign_all(s_base_pack_id);
         nt_resource_close(s_base_pack_id);
     }
@@ -249,20 +235,6 @@ static void frame(void) {
     /* Step resource system */
     nt_resource_step();
     link_programs();
-
-    /* Dump pack contents when they become READY */
-    if (!s_pixel_dumped && nt_resource_pack_state(s_pixel_pack_id) == NT_PACK_STATE_READY) {
-        nt_log_info("======== PIXEL PACK READY ========");
-        nt_resource_dump_pack(s_pixel_pack_id);
-        print_status();
-        s_pixel_dumped = true;
-    }
-    if (!s_hires_dumped && nt_resource_pack_state(s_hires_pack_id) == NT_PACK_STATE_READY) {
-        nt_log_info("======== HIRES PACK READY ========");
-        nt_resource_dump_pack(s_hires_pack_id);
-        print_status();
-        s_hires_dumped = true;
-    }
 
     /* ---- Update entity transforms ---- */
 

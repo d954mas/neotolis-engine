@@ -100,7 +100,7 @@ class Checks:
         print("PASS: all 18 macro forms at floors 0..3; exact marker/latch/reference presence")
 
     def headers(self):
-        checks = [partial(self.compile, "resource-header-without-timing", '#include "resource/nt_resource.h"\n', DEFINES)]
+        checks = []
         headers = {
             "NT_ASSERT_MODE": "core/nt_assert.h",
             "NT_SKELETAL_CHECKS": "skeletal/nt_skeletal.h",
@@ -165,12 +165,12 @@ class Checks:
                   "-DNT_DEVAPI_GROUP_UI=ON", "-DNT_DEVAPI_GROUP_OBS=ON", "-DNT_DEVAPI_GROUP_ENTITY_WRITE=ON"]
         policies = {
             "quiet": {"NT_ASSERT_MODE": "1", "NT_UI_CHECKS": "ON", "NT_SKELETAL_CHECKS": "ON",
-                    "NT_RESOURCE_TIMING_ENABLED": "OFF", "NT_LOG_MIN_LEVEL": "3", "NT_UI_TIMING_ENABLED": "OFF", "NT_GFX_GPU_TIMING_ENABLED": "OFF",
+                    "NT_LOG_MIN_LEVEL": "3", "NT_UI_TIMING_ENABLED": "OFF", "NT_GFX_GPU_TIMING_ENABLED": "OFF",
                     "NT_GFX_CAPTURE_ENABLED": "OFF",
                     "NT_INTROSPECT_ENABLED": "ON", "NT_INTROSPECT_WRITE_ENABLED": "OFF",
                     "NT_METRICS_ENABLED": "OFF", "NT_LOG_RING_ENABLED": "OFF"},
             "on": {"NT_ASSERT_MODE": "2", "NT_UI_CHECKS": "OFF", "NT_SKELETAL_CHECKS": "OFF",
-                   "NT_RESOURCE_TIMING_ENABLED": "ON", "NT_LOG_MIN_LEVEL": "1", "NT_UI_TIMING_ENABLED": "ON", "NT_GFX_GPU_TIMING_ENABLED": "ON",
+                   "NT_LOG_MIN_LEVEL": "1", "NT_UI_TIMING_ENABLED": "ON", "NT_GFX_GPU_TIMING_ENABLED": "ON",
                    "NT_GFX_CAPTURE_ENABLED": "ON",
                    "NT_INTROSPECT_ENABLED": "OFF", "NT_INTROSPECT_WRITE_ENABLED": "OFF",
                    "NT_METRICS_ENABLED": "ON", "NT_LOG_RING_ENABLED": "ON", "NT_HASH_LABELS": "ON", "NT_INPUT_MAX_GAMEPADS": "4"},

@@ -25,9 +25,10 @@ static void test_names_cross_16_bit_boundary_until_exhausted(void) {
     nt_resource_step();
     TEST_ASSERT_EQUAL_UINT32(101, nt_resource_get(low));
     TEST_ASSERT_EQUAL_UINT32(202, nt_resource_get(high));
-#if NT_INTROSPECT_ENABLED
-    TEST_ASSERT_EQUAL_UINT64(NT_RESOURCE_MAX_SLOTS, nt_resource_source_of(NT_ASSET_MESH, 202));
-#endif
+    const nt_resource_name_info_t last = nt_resource_name_info(high);
+    TEST_ASSERT_EQUAL_UINT32(NT_RESOURCE_MAX_SLOTS, nt_resource_name_count());
+    TEST_ASSERT_EQUAL_UINT64(NT_RESOURCE_MAX_SLOTS, last.name.value);
+    TEST_ASSERT_EQUAL_UINT32(202, last.runtime_handle);
     NT_TEST_EXPECT_ASSERT((void)declare(NT_RESOURCE_MAX_SLOTS + 1U));
 
     nt_resource_clear(low);

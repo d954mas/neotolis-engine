@@ -10,9 +10,8 @@ Related: [Async Loading](async-loading.md), [Pack Format](ntpack.md), [Builder A
 
 ## Model
 
-- **A pack is a file.** Its path is its identity, also for bytes the game brings itself, and it
-  holds a list of assets. It knows nothing about the game's names and owns no assets. Opening one changes
-  no name.
+- **A pack is a file.** Its path is its identity, and it holds a list of assets. It knows nothing
+  about the game's names and owns no assets. Opening one changes no name.
 - **A name owns what stands under it.** The game declares a name once, keeps its handle and
   draws with it. It puts an asset of any pack under the name, and may change it at any time.
 - **An asset is loaded while a name points at it.** When the last name leaves, the next step
@@ -30,7 +29,8 @@ nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deac
 /* ...the other types the game assigns */
 const nt_pack_t game_pack = nt_resource_open("game.ntpack");
 
-/* each frame, before nt_resource_step and the first pass */
+/* each frame, before the first pass */
+nt_http_update();
 if (nt_resource_pack_state(game_pack) == NT_PACK_STATE_READY) {
     nt_resource_assign_all(game_pack);
     nt_resource_close(game_pack); /* the state is NONE from here on, so this runs once */
@@ -45,10 +45,9 @@ nt_resource_step();
 | Switch back and forth | keep both packs open and `assign_all` the wanted one: no read, but both files stay in memory |
 | Leave a level | `unload(A)`, then load B as above |
 | Replace a level without empty names | `open(B)`. Once READY: `assign_all(B)`, `close(B)`. Once `get_state` of B's names is READY: `unload(A)` drops what only A had |
-| Context loss | `nt_resource_restore_gpu()` once; a closed memory pack also needs `open_memory` with the same bytes, then `close` |
+| Context loss | `nt_resource_restore_gpu()` once |
 | Take a changed file, or retry a FAILED pack | `unload(A)`, `open(A)` in one frame, then as First load, but fill only the fonts that are still empty. `assign_all(A)` also takes back names given to other packs since |
 | Retry a failed reread, keeping the assignments | `close(A)` if it is still open, `open(A)`, `close(A)`: the names fill by themselves. The file must be the one first read. A pack whose first read failed is forgotten by this: use the row above |
-| Bytes already in memory | `open_memory(path, buffer, size)`, then the same as a READY file |
 | Object made by the game | `bind(name, handle)`. Before destroying the object, `clear` the name or bind another object, which may be drawn with at once |
 
 One pack may hold every quality variant of an asset under different entry names: the game
@@ -101,13 +100,12 @@ Sprites already synced to a cleared atlas may draw until the next step.
 
 ## Packs
 
-`nt_resource_open(path)` returns the pack's handle, `nt_pack_t`. Only the two open calls make one: the game keeps it
-and passes it on. The same path always gives the same handle, another path is another pack, and a zero handle is a
-pack never opened. Logs and DevAPI print its `id`, the `nt_hash32` of the path. The registry remembers a pack from open until it is
-closed and no name points at its assets, because it may have to read the file again.
-`NT_RESOURCE_MAX_PACKS` (default 16) counts remembered packs: a pack closed in this frame counts
-until the next step. The first read allocates the pack's list, one record
-per entry, and forgetting the pack frees it.
+`nt_resource_open(path)` returns the pack's handle, `nt_pack_t`: the game keeps it and passes it on. The same path
+always gives the same handle, another path is another pack, and a zero handle is a pack never opened. Its `id` is the
+`nt_hash32` of the path. The registry remembers a pack from open until it is closed and no name points at its assets,
+because it may have to read the file again. `NT_RESOURCE_MAX_PACKS` (default 16) counts remembered packs: a pack closed
+in this frame counts until the next step. The first read allocates the pack's list, one record per entry, and forgetting
+the pack frees it.
 
 Opening a closed pack again while names use it keeps its assets and assignments. Assets not created
 yet wait for the new read and appear under the names they are assigned to, so do not repeat what the first
@@ -115,9 +113,6 @@ load did: `assign_all` would overwrite later choices, and a font filled twice as
 
 `nt_resource_open` loads over HTTP on web and from the file system on native; the registry copies the
 path. Progress, retries and rereads are in [Async Loading](async-loading.md).
-`nt_resource_open_memory(path, blob, size)` opens complete `.ntpack` bytes the game already
-holds. The path only identifies the pack and must not be that of a file pack that names still use. The pack is READY, or FAILED for rejected bytes, before the call returns. The registry takes
-over `blob`, a malloc'd buffer such as `nt_http_take_data` returns, and frees it in both cases.
 
 `nt_resource_close(pack)` releases the bytes and nothing else: assets under names stay. A closed pack reads as NONE,
 so a game that asks again whether a pack arrived keeps its own flag. When its reread fails, its names report FAILED.
@@ -129,13 +124,15 @@ before the close.
 else keeps it, but loses an assignment that still waits for this pack. Group assets into packs by when they are
 needed, not by who shares them: assets are released one by one.
 
-`nt_resource_next_asset` lists the entries of a READY pack for a game that assigns by hand.
+For tools, `nt_resource_next_pack` walks the remembered packs with the bytes each holds in memory, and
+`nt_resource_name_info` tells for each of the `nt_resource_name_count` declared names the asset it shows and
+the one it waits for. DevAPI prints both in `resource.list`: [Logging, Errors, Debugging](../debug/logging-errors-debugging.md), Observability.
 
 ## Resource step
 
 `nt_resource_step()` runs once per frame, after the frame's assignments and before the first
 pass, because it destroys GPU objects (the
-[frame rule](../render/architecture.md#draw-phase-command-stream)). It pumps `nt_http`, does the work below
+[frame rule](../render/architecture.md#draw-phase-command-stream)). It does the work below
 if a name, an asset or a pack changed, and then takes the pack bytes that arrived: the next step uses them.
 A working step:
 
@@ -220,39 +217,7 @@ and `nt_blob_destroy` frees it. An empty BLOB has a valid handle and {NULL, 0}
 view. Stale reads/destroys and pool/OOM failures assert; destroying zero is a no-op.
 The resource registry shuts down before the BLOB pool so deactivation can finish.
 
-## Optional measurements and resident bytes
-
-`NT_RESOURCE_TIMING_ENABLED` is independent of metrics, DevAPI and UI. CMake
-uses OFF by default, Debug presets and `native-release-test` use ON, and
-production Release presets use OFF. For performance comparisons use Release
-with this flag explicitly ON. The `nt_resource` target publishes the numeric
-0/1 definition. The public header and API are independent of it; only the
-implementation requires the flag to be defined.
-
-| Getter | Last completed work, in milliseconds |
-| --- | --- |
-| `nt_resource_get_last_parse_ms()` | The last read of a pack: checksum and, the first time, its list |
-| `nt_resource_get_last_activate_ms()` | The creation phase of the last step, including scans and CPU activator calls |
-| `nt_resource_get_last_step_ms()` | The last `nt_resource_step()` |
-
-Every read of a pack replaces the parse result, rereads and rejected bytes included. Multiple
-reads in one step retain the last result, not a sum. A step that takes no bytes preserves it. Step and activation results
-update on idle steps too. Results start at zero and reset at shutdown/init.
-Activation and any parses performed by a step are
-nested in step. Do not add nested durations. Step excludes network waiting and
-separately executing Web callbacks; activation does not measure GPU completion.
-
-OFF removes the three diagnostic result fields and additional clock reads; timing
-getters return zero. Budget and retry clocks retain their operational purpose.
-There is no measurement history, per-asset timer or diagnostic allocation.
-The host may forward values to its existing metrics collector; the last parse
-must not be reported as the cost of every frame. JS memory peaks and JS-to-WASM
-copy time belong to an external benchmark, not this producer.
-
-`nt_resource_get_resident_blob_bytes()` sums resident pack blobs on demand, once
-per pack; it works with timing OFF. A closed pack whose
-bytes are gone contributes zero. It is not registry storage, I/O buffers, runtime CPU/GPU
-assets or process memory.
+## Memory
 
 Owned FONT and BLOB data have separate construction and steady-state costs. With
 source pack size P and owned payloads totaling C (each font's merged copy of
@@ -346,11 +311,8 @@ No refill or source reread is needed.
 A closed pack is reread, and a FAILED one tried again, only if a name waits for one of its assets. The bytes go
 again once those assets are created. A reread that finds no free I/O slot is a failed attempt under the retry policy,
 so one restore may reread more packs than there are slots; with a finite policy the packs beyond them can
-end FAILED. A closed memory pack has nothing to
-reread: the game calls `nt_resource_open_memory` with the same bytes and `nt_resource_close`, and the
-names, still assigned, fill in the next steps. A pack that is loading when the context is lost
-goes on loading. If a loss catches a name between two assets, whichever is created first is
-shown, and the assigned one replaces it when ready.
+end FAILED. A pack that is loading when the context is lost goes on loading. If a loss catches a name between two
+assets, whichever is created first is shown, and the assigned one replaces it when ready.
 
 Programs from file-backed stages come back as the resource step re-activates
 their stages from `NT_ASSET_SHADER_CODE` within its activation budget, starting

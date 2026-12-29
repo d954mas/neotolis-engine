@@ -19,6 +19,7 @@
 #include "test_helpers/nt_gfx_test_desc.h"
 #include "test_helpers/nt_test_atlas_blob.h"
 #include "test_helpers/nt_test_pack.h"
+#include "test_helpers/nt_test_pack_io.h"
 /* clang-format on */
 
 /* Atlases activate from real packs through the resource core, with their pages as ATLAS_PAGE
@@ -81,7 +82,7 @@ static void open_atlas_pack(const uint8_t *blob, uint32_t size, const nt_test_pa
     TEST_ASSERT_NOT_NULL(pack);
     char path[16];
     (void)snprintf(path, sizeof path, "atlas_%u", s_pack_count);
-    s_packs[s_pack_count] = nt_resource_open_memory(path, pack, pack_size);
+    s_packs[s_pack_count] = nt_test_open_pack(path, pack, pack_size);
     nt_resource_assign(atlas_resource(), s_packs[s_pack_count++], (nt_hash64_t){FIXTURE_ATLAS_ID});
 }
 

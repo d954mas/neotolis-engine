@@ -129,7 +129,6 @@ is no longer a valid configuration.
 | `NT_ASSERT_MODE` | 1 (TRAP) | Debug and release-test presets select FULL (2); production Release presets select TRAP (1). OFF (0) is rejected. |
 | `NT_SKELETAL_CHECKS` | OFF | Expensive skeletal numerical checks (finite TRS values, unit quaternions). Cheap pointer, index, count and capacity assertions remain independent of this flag, including inside joint/palette loops. Debug/release-test presets select ON; production Release selects OFF. Explicit ON enables checks in any build type. |
 | `NT_LOG_MIN_LEVEL` | 0 (INFO) | Debug/release-test 0; production Release 1 (WARN). Also 2 ERROR, 3 NONE. |
-| `NT_RESOURCE_TIMING_ENABLED` | OFF | Debug/release-test ON; production Release OFF. |
 | `NT_UI_TIMING_ENABLED` | OFF | Debug/release-test ON; production Release OFF. |
 | `NT_GFX_GPU_TIMING_ENABLED` | OFF | Debug/release-test ON; production Release OFF. |
 | `NT_GFX_CAPTURE_ENABLED` | OFF | Bounded gfx command capture. Debug/release-test ON; production Release OFF. Recording is opt-in at runtime. Ticks and all gfx counters exist in every build. Requires `NT_HASH_LABELS` (configure error otherwise). |
@@ -160,7 +159,6 @@ is no longer a valid configuration.
 Contracts and less common options:
 
 - [Log/assert policy, measurement producers and DevAPI group options](spec/debug/logging-errors-debugging.md).
-- [Resource measurements and resident bytes](spec/assets/resource.md#optional-measurements-and-resident-bytes).
 - [Font synthesis and rich markup](spec/ui/rich-text.md), [Clay debug view](spec/ui/nt-ui.md).
 - [WASM build variants](../README.md#wasm-builds).
 
@@ -594,8 +592,8 @@ these simple patterns check recording correctness, not dense-scene compression q
 ### CI and platform differences
 
 - **GNU ld:** archives resolve left-to-right. Providers/stubs must follow
-  consumers (`nt_resource ... nt_http_stub nt_fs_stub nt_log_stub`); FS is
-  native-only. Linux links with the pinned lld and `--warn-backrefs
+  consumers (`nt_resource ... nt_fs_stub nt_log_stub`; `nt_resource` needs `nt_http`
+  on web and `nt_fs` on native). Linux links with the pinned lld and `--warn-backrefs
   --fatal-warnings`, which rejects every order GNU ld cannot resolve. A standalone math test may need conditional linking to `m` on
   non-Windows platforms. See `tests/submodule/CMakeLists.txt`.
 - **Platform branches:** Windows tidy does not check Linux-only `#if` blocks.

@@ -10,7 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = ("test_log_floor", "test_log_api", "test_log_api_stub", "test_log_ring",
-           "test_introspect", "test_resource_timing", "test_nt_ui_timing", "test_nt_gfx_gpu_timing_native", "test_gfx_stub")
+           "test_introspect", "test_nt_ui_timing", "test_nt_gfx_gpu_timing_native", "test_gfx_stub")
 CRASH_TARGETS = ("test_crash_record", "test_crash_stub_link")
 CRASH_TESTS = ("test_crash_stub_link",) + tuple(f"test_crash_record_{mode}{suffix}" for mode in ("trap", "abort", "segv")
                                                 for suffix in ("", "_check"))
@@ -31,12 +31,12 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     # Both independent combinations are exercised without a metrics collector.
-    cases = ((0, "ON", "ON", "ON", 2, "OFF"), (1, "OFF", "OFF", "ON", 2, "ON"),
-             (2, "ON", "OFF", "OFF", 2, "ON"), (3, "OFF", "ON", "OFF", 2, "OFF"),
-             (2, "ON", "OFF", "OFF", 1, "ON"), (3, "OFF", "ON", "OFF", 1, "OFF"),
-             (2, "ON", "OFF", "ON", 2, "ON"), (3, "OFF", "ON", "ON", 2, "OFF"))
+    cases = ((0, "ON", "ON", "ON", 2), (1, "OFF", "OFF", "ON", 2),
+             (2, "ON", "OFF", "OFF", 2), (3, "OFF", "ON", "OFF", 2),
+             (2, "ON", "OFF", "OFF", 1), (3, "OFF", "ON", "OFF", 1),
+             (2, "ON", "OFF", "ON", 2), (3, "OFF", "ON", "ON", 2))
     rows = []
-    for floor, ui, gpu, metrics, asserts, resource in cases:
+    for floor, ui, gpu, metrics, asserts in cases:
         name = f"diagnostics-floor-{floor}" + ("-trap" if asserts == 1 else "")
         if floor >= 2 and metrics == "ON":
             name += "-obs"
@@ -52,7 +52,7 @@ def main():
         if obs == "ON":
             targets += ("test_devapi_obs",)
         if floor >= 2 and metrics == "ON":
-            targets = ("test_devapi_obs", "test_resource_timing", "test_nt_ui_timing", "test_nt_gfx_gpu_timing_native")
+            targets = ("test_devapi_obs", "test_nt_ui_timing", "test_nt_gfx_gpu_timing_native")
         targets += ("test_gfx_observe", "test_nt_gfx_observe_native", "test_gfx_stub") if "test_gfx_stub" not in targets else ("test_gfx_observe", "test_nt_gfx_observe_native")
         tests = targets
         if floor == 3:
@@ -63,7 +63,7 @@ def main():
         fresh = not cache.exists() or cache.stat().st_mtime < (ROOT / ".toolchain-versions").stat().st_mtime
         configure = ["cmake", "--preset", "native-release-test", *(["--fresh"] if fresh else []), "-B", str(args.output / name),
                      f"-DNT_PRESET_NAME={name}", f"-DNT_LOG_MIN_LEVEL={floor}",
-                     f"-DNT_RESOURCE_TIMING_ENABLED={resource}", f"-DNT_UI_TIMING_ENABLED={ui}", f"-DNT_GFX_GPU_TIMING_ENABLED={gpu}",
+                     f"-DNT_UI_TIMING_ENABLED={ui}", f"-DNT_GFX_GPU_TIMING_ENABLED={gpu}",
                      f"-DNT_GFX_CAPTURE_ENABLED={capture}",
                      f"-DNT_METRICS_ENABLED={metrics}", f"-DNT_UI_DEBUG_TOOLS={ui_debug}", f"-DNT_UI_CHECKS={ui_checks}",
                      "-DNT_LOG_RING_ENABLED=ON", "-DNT_INTROSPECT_ENABLED=ON",
@@ -72,7 +72,7 @@ def main():
                      f"-DNT_ASSERT_MODE={asserts}",
                      # No target uses HTTP; vendored curl would double each configure.
                      "-DNT_HTTP_CURL=OFF"]
-        summary = (f"floor={floor}, UI={ui}, GPU={gpu}, capture={capture}, resource={resource}, metrics={metrics}, "
+        summary = (f"floor={floor}, UI={ui}, GPU={gpu}, capture={capture}, metrics={metrics}, "
                    f"inspector={ui_debug}, UI checks={ui_checks}, asserts={asserts}; {len(tests)} tests")
         rows.append((name, args.output / name, targets, tests, capture, configure, summary))
     try:

@@ -151,21 +151,14 @@ def check_entity_list(client: DevApiClient) -> None:
 
 
 def check_resource_list(client: DevApiClient) -> None:
-    """5. resource.list always returns packs[]; assets[] appears flat only when include_assets."""
-    base = client.result("resource.list")
-    assert isinstance(base.get("packs"), list), f"resource.list.packs is {base.get('packs')!r}, expected a list"
-    assert isinstance(base.get("total"), int), f"resource.list.total is {base.get('total')!r}, expected an int"
-    assert "assets" not in base, "resource.list omitted include_assets but still returned an assets[]"
-    with_assets = client.result("resource.list", {"include_assets": True})
-    assert isinstance(with_assets.get("packs"), list), "resource.list(include_assets).packs missing"
-    assert isinstance(with_assets.get("assets"), list), "resource.list(include_assets) did not return a flat assets[]"
-    # The flat assets[] is DoS-capped; asset_total + assets_truncated report the real count vs cap.
-    assert isinstance(with_assets.get("asset_total"), int), f"resource.list.asset_total is {with_assets.get('asset_total')!r}, expected an int"
-    assert isinstance(with_assets.get("assets_truncated"), bool), f"resource.list.assets_truncated is {with_assets.get('assets_truncated')!r}, expected a bool"
-    print(
-        f"PASS[5/5] resource.list: packs[] always (total={base['total']}); "
-        f"assets[] flat only with include_assets ({len(with_assets['assets'])} assets)."
-    )
+    """5. resource.list returns every pack and a page of the declared names; the host loads none, so both may be empty."""
+    res = client.result("resource.list", {"limit": 8})
+    packs, names, total = res.get("packs"), res.get("names"), res.get("total")
+    assert isinstance(packs, list), f"resource.list.packs is {packs!r}, expected a list"
+    assert isinstance(names, list), f"resource.list.names is {names!r}, expected a list"
+    assert isinstance(total, int), f"resource.list.total is {total!r}, expected an int"
+    assert len(names) == min(total, 8), f"resource.list returned {len(names)} names of {total}, expected a full page"
+    print(f"PASS[5/5] resource.list: {len(packs)} packs, {len(names)} of {total} names.")
 
 
 def run(client: DevApiClient, out_dir: str) -> None:

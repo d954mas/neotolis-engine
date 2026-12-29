@@ -1,9 +1,10 @@
 /* L2 devapi obs group (log.* / perf.* / entity.* / resource.*) via submit() (no socket): each
    command is an IMMEDIATE read of the L1 capabilities. Asserts the serialized
    shapes (log.tail entries, perf.snapshot keys + gpu_ms null, perf.stats per-channel aggregates,
-   entity.list pagination + total, resource.list packs/assets) and every bad_params path. */
+   entity.list pagination + total, resource.list packs/names) and every bad_params path. */
 
 /* System headers before Unity to avoid noreturn / __declspec conflict on MSVC */
+#include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,7 @@
 #include "transform_comp/nt_transform_comp.h"
 #include "devapi/nt_devapi_internal.h"
 #include "test_helpers/nt_test_pack.h"
+#include "test_helpers/nt_test_pack_io.h"
 #include "unity.h"
 /* clang-format on */
 
@@ -429,8 +431,13 @@ static void test_entity_query_all_any_none(void) {
     nt_entity_t c = nt_entity_create(); /* transform only */
     nt_transform_comp_add(c);
 
-    /* all:[transform,mesh] -> only `a`; its mesh group exposes the runtime handle (no resource published
-       it in this test, so no name) — proves field_asset + the empty-group-on-describe-less path. */
+    const nt_hash64_t mesh_name = nt_hash64_str("obs/mesh");
+    nt_resource_bind(nt_resource_declare(nt_hash64_str("obs/texture"), NT_ASSET_TEXTURE), 42); /* another type: not the one */
+    (void)nt_resource_declare(nt_hash64_str("obs/empty_mesh"), NT_ASSET_MESH);
+    nt_resource_bind(nt_resource_declare(mesh_name, NT_ASSET_MESH), 42);
+    nt_resource_bind(nt_resource_declare(nt_hash64_str("obs/same_mesh"), NT_ASSET_MESH), 42); /* the first name is reported */
+
+    /* all:[transform,mesh] -> only `a`; its mesh group exposes the runtime handle and the name that shows it. */
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"entity.list\",\"params\":{\"all\":[\"transform\",\"mesh\"]}}"));
     cJSON *r = result_of(root);
     TEST_ASSERT_EQUAL_INT(1, cJSON_GetObjectItemCaseSensitive(r, "total")->valueint);
@@ -438,6 +445,19 @@ static void test_entity_query_all_any_none(void) {
     cJSON *mesh = cJSON_GetObjectItemCaseSensitive(ent, "mesh");
     TEST_ASSERT_TRUE(cJSON_IsObject(mesh));
     TEST_ASSERT_EQUAL_INT(42, cJSON_GetObjectItemCaseSensitive(mesh, "handle")->valueint);
+    char hex[19];
+    (void)snprintf(hex, sizeof hex, "0x%016" PRIx64, mesh_name.value);
+    TEST_ASSERT_EQUAL_STRING(hex, cJSON_GetObjectItemCaseSensitive(mesh, "resource")->valuestring);
+#if NT_HASH_LABELS
+    TEST_ASSERT_EQUAL_STRING("obs/mesh", cJSON_GetObjectItemCaseSensitive(mesh, "name")->valuestring);
+#endif
+    cJSON_Delete(root);
+
+    /* A component without a mesh gets no name, though a declared name is empty too. */
+    *nt_mesh_comp_handle(a) = (nt_mesh_t){0};
+    root = parse_ok(nt_devapi_submit("{\"method\":\"entity.list\",\"params\":{\"component\":\"mesh\"}}"));
+    ent = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(result_of(root), "entities"), 0);
+    TEST_ASSERT_NULL(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(ent, "mesh"), "resource"));
     cJSON_Delete(root);
 
     /* any:[mesh,drawable] -> a (mesh) + b (drawable). */
@@ -534,7 +554,7 @@ static void test_entity_list_pagination_and_bad_params(void) {
 
 /* ---- resource.list ---- */
 
-/* A memory pack of `count` BLOB assets named first_id, first_id + 1, ... */
+/* A pack of `count` BLOB entries named first_id, first_id + 1, ... */
 static nt_pack_t open_blob_pack(const char *path, uint64_t first_id, uint32_t count, uint32_t failing_index) {
     const uint32_t data_start = (uint32_t)sizeof(NtPackHeader) + (count * (uint32_t)sizeof(NtAssetEntry));
     const uint32_t size = data_start + (count * NT_TEST_ASSET_PAYLOAD);
@@ -551,177 +571,124 @@ static nt_pack_t open_blob_pack(const char *path, uint64_t first_id, uint32_t co
         }
     }
     nt_test_seal_pack(blob, size);
-    return nt_resource_open_memory(path, blob, size);
+    return nt_test_open_pack(path, blob, size);
 }
 
-static cJSON *find_pack(cJSON *packs, nt_pack_t pack) {
-    cJSON *p = NULL;
+static void expect_json(const cJSON *item, const char *expected) {
+    char *text = cJSON_PrintUnformatted(item);
+    TEST_ASSERT_EQUAL_STRING(expected, text);
+    cJSON_free(text);
+}
+
+static void expect_pack(const cJSON *packs, nt_pack_t pack, const char *rest) {
+    const cJSON *p = NULL;
     cJSON_ArrayForEach(p, packs) {
         if ((uint32_t)cJSON_GetObjectItemCaseSensitive(p, "id")->valuedouble == pack.id) {
-            return p;
+            char expected[256];
+            (void)snprintf(expected, sizeof expected, "{\"id\":%u,%s}", pack.id, rest);
+            expect_json(p, expected);
+            return;
         }
     }
     TEST_FAIL_MESSAGE("pack missing from resource.list");
-    return NULL;
 }
 
-static void assert_pack(cJSON *packs, nt_pack_t pack, const char *state, bool closed, int asset_count) {
-    cJSON *p = find_pack(packs, pack);
-    TEST_ASSERT_EQUAL_STRING(state, cJSON_GetObjectItemCaseSensitive(p, "state")->valuestring);
-    cJSON *closed_j = cJSON_GetObjectItemCaseSensitive(p, "closed");
-    TEST_ASSERT_TRUE(cJSON_IsBool(closed_j));
-    TEST_ASSERT_EQUAL(closed, cJSON_IsTrue(closed_j));
-    TEST_ASSERT_EQUAL_INT(asset_count, cJSON_GetObjectItemCaseSensitive(p, "asset_count")->valueint);
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_resource_list_packs(void) {
     const nt_pack_t ready = open_blob_pack("list_ready", 0x100U, 2, OBS_NO_FAILING_ASSET);
     const nt_pack_t closed = open_blob_pack("list_closed", 0x200U, 1, OBS_NO_FAILING_ASSET);
     nt_resource_assign_all(closed);
     nt_resource_step();
-    nt_resource_close(closed);                                                                     /* listed while a name uses its asset */
-    nt_resource_step();                                                                            /* frees its bytes */
-    const nt_pack_t failed = nt_resource_open_memory("list_failed", (uint8_t *)calloc(1, 64), 64); /* not a pack */
-    const nt_pack_t loading = nt_resource_open("never/arrives.ntpack");                            /* the I/O stub leaves it between attempts */
+    nt_resource_close(closed);                                                               /* listed while a name uses its asset */
+    nt_resource_step();                                                                      /* frees its bytes */
+    const nt_pack_t failed = nt_test_open_pack("list_failed", (uint8_t *)calloc(1, 64), 64); /* not a pack */
+    const nt_pack_t loading = nt_resource_open("never/arrives.ntpack");                      /* no such file: it waits for the next attempt */
+
+    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\"}"));
+    const cJSON *packs = cJSON_GetObjectItemCaseSensitive(result_of(root), "packs");
+    TEST_ASSERT_EQUAL_INT(4, cJSON_GetArraySize(packs));
+    char rest[160];
+    (void)snprintf(rest, sizeof rest, "\"path\":\"list_ready\",\"state\":\"ready\",\"closed\":false,\"entry_count\":2,\"resident_bytes\":%u",
+                   (uint32_t)(sizeof(NtPackHeader) + (2U * (sizeof(NtAssetEntry) + NT_TEST_ASSET_PAYLOAD))));
+    expect_pack(packs, ready, rest);
+    expect_pack(packs, closed, "\"path\":\"list_closed\",\"state\":\"none\",\"closed\":true,\"entry_count\":1,\"resident_bytes\":0");
+    expect_pack(packs, failed, "\"path\":\"list_failed\",\"state\":\"failed\",\"closed\":false,\"entry_count\":0,\"resident_bytes\":0");
+    expect_pack(packs, loading, "\"path\":\"never/arrives.ntpack\",\"state\":\"loading\",\"closed\":false,\"entry_count\":0,\"resident_bytes\":0");
+    cJSON_Delete(root);
+}
+
+static nt_resource_t declare_id(uint64_t id, uint8_t type) { return nt_resource_declare((nt_hash64_t){id}, type); }
+
+#if NT_HASH_LABELS
+#define OBS_ENV_NAME ",\"name\":\"obs/env\""
+#else
+#define OBS_ENV_NAME ""
+#endif
+
+/* An empty name, a bound object, a shown asset with another assigned, and a refused one. The first id needs all 64 bits. */
+static void test_resource_list_names(void) {
+    const nt_hash64_t env = nt_hash64_str("obs/env"); /* the text of the name and of the entry that waits */
+    const nt_pack_t a = open_blob_pack("names_a", 0x300U, 2, 1);
+    const nt_pack_t b = open_blob_pack("names_b", env.value, 1, OBS_NO_FAILING_ASSET);
+    (void)declare_id(0xFEEDFACECAFEBEEFULL, NT_ASSET_MESH);
+    nt_resource_bind(declare_id(2, NT_ASSET_TEXTURE), 7);
+    const nt_resource_t shown = nt_resource_declare(env, NT_ASSET_BLOB);
+    nt_resource_assign(shown, a, (nt_hash64_t){0x300U});
+    nt_resource_assign(declare_id(4, NT_ASSET_BLOB), a, (nt_hash64_t){0x301U});
+    nt_resource_step();
+    nt_resource_assign(shown, b, env);
+
+    char expected[4][320];
+    (void)snprintf(expected[0], sizeof expected[0], "{\"resource\":\"0xfeedfacecafebeef\",\"type\":\"mesh\",\"state\":\"none\",\"handle\":0,\"current\":null,\"pending\":null}");
+    (void)snprintf(expected[1], sizeof expected[1], "{\"resource\":\"0x0000000000000002\",\"type\":\"texture\",\"state\":\"ready\",\"handle\":7,\"current\":null,\"pending\":null}");
+    (void)snprintf(expected[2], sizeof expected[2],
+                   "{\"resource\":\"0x%016" PRIx64 "\"" OBS_ENV_NAME ",\"type\":\"blob\",\"state\":\"registered\",\"handle\":1,"
+                   "\"current\":{\"pack\":%u,\"entry\":\"0x0000000000000300\"},\"pending\":{\"pack\":%u,\"entry\":\"0x%016" PRIx64 "\"" OBS_ENV_NAME "}}",
+                   env.value, a.id, b.id, env.value);
+    (void)snprintf(expected[3], sizeof expected[3],
+                   "{\"resource\":\"0x0000000000000004\",\"type\":\"blob\",\"state\":\"failed\",\"handle\":0,\"current\":null,\"pending\":{\"pack\":%u,\"entry\":\"0x0000000000000301\"}}", a.id);
 
     cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\"}"));
     cJSON *r = result_of(root);
     TEST_ASSERT_EQUAL_INT(4, cJSON_GetObjectItemCaseSensitive(r, "total")->valueint);
-    cJSON *packs = cJSON_GetObjectItemCaseSensitive(r, "packs");
-    TEST_ASSERT_EQUAL_INT(4, cJSON_GetArraySize(packs));
-    assert_pack(packs, ready, "ready", false, 2);
-    assert_pack(packs, closed, "none", true, 1);
-    assert_pack(packs, failed, "failed", false, 0);
-    assert_pack(packs, loading, "loading", false, 0);
-    /* without include_assets there is no assets array. */
-    TEST_ASSERT_NULL(cJSON_GetObjectItemCaseSensitive(r, "assets"));
-
-    cJSON *page_root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"offset\":1,\"limit\":2}}"));
-    cJSON *page = result_of(page_root);
-    TEST_ASSERT_EQUAL_INT(4, cJSON_GetObjectItemCaseSensitive(page, "total")->valueint);
-    cJSON *page_packs = cJSON_GetObjectItemCaseSensitive(page, "packs");
-    TEST_ASSERT_EQUAL_INT(2, cJSON_GetArraySize(page_packs));
-    for (int i = 0; i < 2; i++) {
-        TEST_ASSERT_EQUAL_HEX32((uint32_t)cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(packs, i + 1), "id")->valuedouble,
-                                (uint32_t)cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(page_packs, i), "id")->valuedouble);
+    const cJSON *names = cJSON_GetObjectItemCaseSensitive(r, "names");
+    TEST_ASSERT_EQUAL_INT(4, cJSON_GetArraySize(names));
+    for (int i = 0; i < 4; i++) {
+        expect_json(cJSON_GetArrayItem(names, i), expected[i]);
     }
-    cJSON_Delete(page_root);
     cJSON_Delete(root);
-}
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_resource_list_include_assets_flat(void) {
-    const nt_pack_t pack = open_blob_pack("flat_pack", 0x300U, 3, 1);
-    nt_resource_assign(nt_resource_declare((nt_hash64_t){0x300U}, NT_ASSET_BLOB), pack, (nt_hash64_t){0x300U});
-    nt_resource_assign(nt_resource_declare((nt_hash64_t){0x301U}, NT_ASSET_BLOB), pack, (nt_hash64_t){0x301U});
-    nt_resource_step();
+    root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"offset\":1,\"limit\":2}}"));
+    r = result_of(root);
+    TEST_ASSERT_EQUAL_INT(2, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(r, "packs"))); /* the page is of names */
+    TEST_ASSERT_EQUAL_INT(4, cJSON_GetObjectItemCaseSensitive(r, "total")->valueint);
+    names = cJSON_GetObjectItemCaseSensitive(r, "names");
+    TEST_ASSERT_EQUAL_INT(2, cJSON_GetArraySize(names));
+    expect_json(cJSON_GetArrayItem(names, 0), expected[1]);
+    expect_json(cJSON_GetArrayItem(names, 1), expected[2]);
+    cJSON_Delete(root);
 
-    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"include_assets\":true}}"));
-    cJSON *r = result_of(root);
-    cJSON *assets = cJSON_GetObjectItemCaseSensitive(r, "assets");
-    TEST_ASSERT_TRUE(cJSON_IsArray(assets));
-    TEST_ASSERT_EQUAL_INT(3, cJSON_GetArraySize(assets));
-    static const char *const ids[3] = {"0x0000000000000300", "0x0000000000000301", "0x0000000000000302"};
-    static const char *const states[3] = {"ready", "failed", "registered"};
-    for (int i = 0; i < 3; i++) {
-        cJSON *a = cJSON_GetArrayItem(assets, i);
-        TEST_ASSERT_EQUAL_STRING(ids[i], cJSON_GetObjectItemCaseSensitive(a, "resource_id")->valuestring);
-        TEST_ASSERT_EQUAL_STRING(states[i], cJSON_GetObjectItemCaseSensitive(a, "state")->valuestring);
-        TEST_ASSERT_EQUAL_INT(NT_ASSET_BLOB, cJSON_GetObjectItemCaseSensitive(a, "type")->valueint);
-    }
-    /* The flat assets[] is bounded (DoS cap); asset_total + assets_truncated report the cap. */
-    TEST_ASSERT_EQUAL_INT(3, cJSON_GetObjectItemCaseSensitive(r, "asset_total")->valueint);
-    TEST_ASSERT_TRUE(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(r, "assets_truncated")));
+    /* The page cuts names only. */
+    root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"limit\":0}}"));
+    TEST_ASSERT_EQUAL_INT(2, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(root), "packs")));
+    TEST_ASSERT_EQUAL_INT(0, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(result_of(root), "names")));
     cJSON_Delete(root);
 }
 
 static void test_resource_list_bad_params(void) {
-    assert_bad_params(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"pack_id\":-1}}"));
     assert_bad_params(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"offset\":-1}}"));
-    assert_bad_params(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"include_assets\":\"yes\"}}"));
-    /* strict numeric parse: fractional pack_id rejected, not truncated. */
-    assert_bad_params(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"pack_id\":1.5}}"));
+    assert_bad_params(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"limit\":1.5}}"));
 }
 
-/* resource_id is a 64-bit hash; a JSON double drops the low bits above 2^53, so it can't
-   round-trip. It must serialize as a 0x-hex string. Load an asset whose id sets bits above 2^53
-   and that would alias a neighbouring value when squashed through a double, then assert the exact hex. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_resource_list_resource_id_hex_string(void) {
-    /* 0xFEEDFACECAFEBEEF: > 2^53, low bits would be lost as a JSON double. */
-    const nt_pack_t pack = open_blob_pack("ser2_pack", 0xFEEDFACECAFEBEEFULL, 1, OBS_NO_FAILING_ASSET);
-    nt_resource_assign_all(pack);
-    nt_resource_step();
-
-    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"include_assets\":true}}"));
-    cJSON *assets = cJSON_GetObjectItemCaseSensitive(result_of(root), "assets");
-    TEST_ASSERT_TRUE(cJSON_IsArray(assets));
-    bool found = false;
-    cJSON *a = NULL;
-    cJSON_ArrayForEach(a, assets) {
-        cJSON *rid_j = cJSON_GetObjectItemCaseSensitive(a, "resource_id");
-        TEST_ASSERT_TRUE(cJSON_IsString(rid_j)); /* string, never a number */
-        if (strcmp(rid_j->valuestring, "0xfeedfacecafebeef") == 0) {
-            found = true;
-            TEST_ASSERT_EQUAL_STRING("ready", cJSON_GetObjectItemCaseSensitive(a, "state")->valuestring);
-        }
-    }
-    TEST_ASSERT_TRUE_MESSAGE(found, "resource_id not serialized as the exact 0x-hex string (low bits lost?)");
-    cJSON_Delete(root);
-}
-
-/* The flat assets[] is DoS-capped at NT_DEVAPI_OBS_LIMIT_MAX. Load more than the
-   cap, then assert the returned array length == cap, assets_truncated == true, and asset_total is the
-   HONEST real count (not clamped). The entity-cap true-branch needs a 4096-entity working set or a
-   per-lib -D override (cap is PRIVATE to nt_devapi), so it is left to the override path. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_resource_list_assets_cap_trips(void) {
+/* entity.list checks the cap on a given limit, this one the page without a limit. */
+static void test_resource_list_page_without_limit_is_capped(void) {
     enum { OBS_LIMIT_MAX = 512 }; /* mirrors nt_devapi_obs.c NT_DEVAPI_OBS_LIMIT_MAX default */
-    const int n = OBS_LIMIT_MAX + 1;
-    open_blob_pack("cap_pack", 0x1000000000000000ULL, (uint32_t)n, OBS_NO_FAILING_ASSET); /* distinct, non-zero, hi-bit */
-
-    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\",\"params\":{\"include_assets\":true}}"));
-    cJSON *r = result_of(root);
-    cJSON *assets = cJSON_GetObjectItemCaseSensitive(r, "assets");
-    TEST_ASSERT_TRUE(cJSON_IsArray(assets));
-    TEST_ASSERT_EQUAL_INT(OBS_LIMIT_MAX, cJSON_GetArraySize(assets)); /* emitted prefix == cap */
-    TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "assets_truncated")));
-    TEST_ASSERT_EQUAL_INT(n, cJSON_GetObjectItemCaseSensitive(r, "asset_total")->valueint); /* honest total */
-    cJSON_Delete(root);
-}
-
-/* resource.list{pack_id} must filter the flat assets[] to that pack, not emit assets for ALL
-   packs. Open two packs with distinct asset counts, then assert a pack_id-filtered
-   include_assets request returns only pack A's assets and asset_total == pack A's count. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_resource_list_pack_id_filters_assets(void) {
-    const int count_a = 3;
-    const int count_b = 5;
-    const nt_pack_t pack_a = open_blob_pack("filter_pack_a", 0xA000000000000000ULL, (uint32_t)count_a, OBS_NO_FAILING_ASSET);
-    open_blob_pack("filter_pack_b", 0xB000000000000000ULL, (uint32_t)count_b, OBS_NO_FAILING_ASSET);
-
-    /* Resolve pack A's raw slot index so we can assert each returned asset's "pack_index" matches it. */
-    uint16_t slot_a = UINT16_MAX;
-    uint16_t pack_count = nt_resource_pack_count();
-    for (uint16_t i = 0; i < pack_count; i++) {
-        nt_resource_pack_info_t info;
-        if (nt_resource_pack_info(i, &info) && info.id == pack_a.id) {
-            slot_a = info.pack_index;
-        }
+    for (uint64_t id = 1; id <= OBS_LIMIT_MAX + 1; id++) {
+        (void)declare_id(id, NT_ASSET_MESH);
     }
-    TEST_ASSERT_NOT_EQUAL(UINT16_MAX, slot_a);
-
-    char req[128];
-    (void)snprintf(req, sizeof(req), "{\"method\":\"resource.list\",\"params\":{\"pack_id\":%u,\"include_assets\":true}}", pack_a.id);
-    cJSON *root = parse_ok(nt_devapi_submit(req));
+    cJSON *root = parse_ok(nt_devapi_submit("{\"method\":\"resource.list\"}"));
     cJSON *r = result_of(root);
-    cJSON *assets = cJSON_GetObjectItemCaseSensitive(r, "assets");
-    TEST_ASSERT_TRUE(cJSON_IsArray(assets));
-    TEST_ASSERT_EQUAL_INT(count_a, cJSON_GetArraySize(assets));
-    TEST_ASSERT_EQUAL_INT(count_a, cJSON_GetObjectItemCaseSensitive(r, "asset_total")->valueint);
-    cJSON *a = NULL;
-    cJSON_ArrayForEach(a, assets) { TEST_ASSERT_EQUAL_INT(slot_a, cJSON_GetObjectItemCaseSensitive(a, "pack_index")->valueint); }
+    TEST_ASSERT_EQUAL_INT(OBS_LIMIT_MAX, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(r, "names")));
+    TEST_ASSERT_EQUAL_INT(OBS_LIMIT_MAX + 1, cJSON_GetObjectItemCaseSensitive(r, "total")->valueint);
     cJSON_Delete(root);
 }
 
@@ -818,11 +785,9 @@ int main(void) {
     RUN_TEST(test_entity_list_limit_clamps_to_cap);
     RUN_TEST(test_entity_list_pagination_and_bad_params);
     RUN_TEST(test_resource_list_packs);
-    RUN_TEST(test_resource_list_include_assets_flat);
+    RUN_TEST(test_resource_list_names);
     RUN_TEST(test_resource_list_bad_params);
-    RUN_TEST(test_resource_list_resource_id_hex_string);
-    RUN_TEST(test_resource_list_assets_cap_trips);
-    RUN_TEST(test_resource_list_pack_id_filters_assets);
+    RUN_TEST(test_resource_list_page_without_limit_is_capped);
 #if NT_LOG_RING_ENABLED
     RUN_TEST(test_log_sink_idempotent_add_and_remove);
 #endif

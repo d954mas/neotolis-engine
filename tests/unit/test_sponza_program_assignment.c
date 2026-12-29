@@ -1,6 +1,7 @@
 #include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/nt_gfx_test_frame.h"
 #include "test_helpers/nt_test_pack.h"
+#include "test_helpers/nt_test_pack_io.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,7 +64,7 @@ static void load_asset(nt_hash64_t rid, uint8_t type, const void *data, uint32_t
 
     char path[16];
     (void)snprintf(path, sizeof path, "asset_%u", s_test_pack_count++);
-    nt_resource_assign_all(nt_resource_open_memory(path, blob, total_size));
+    nt_resource_assign_all(nt_test_open_pack(path, blob, total_size));
 }
 
 static void load_manifest(void) {

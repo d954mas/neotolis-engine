@@ -1396,6 +1396,7 @@ static void frame(void) {
 #endif
     nt_arena_reset(&g_nt_mem_scratch);
 
+    nt_http_update();
     take_pack();
     static bool s_basis_assigned; /* this pack stays open: a restore finds its bytes resident */
     if (!s_basis_assigned && nt_resource_pack_state(s_basis_pack_id) == NT_PACK_STATE_READY) {

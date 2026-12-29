@@ -11,9 +11,6 @@
 #define NT_RESOURCE_MAX_PACKS 16
 #endif
 
-/* nt_resource_pack_count() returns uint16_t, so an override past UINT16_MAX would wrap. */
-_Static_assert(NT_RESOURCE_MAX_PACKS > 0 && NT_RESOURCE_MAX_PACKS <= UINT16_MAX, "NT_RESOURCE_MAX_PACKS must be in (0, UINT16_MAX]");
-
 #ifndef NT_RESOURCE_MAX_SLOTS
 #define NT_RESOURCE_MAX_SLOTS 2048
 #endif
@@ -41,8 +38,8 @@ typedef enum {
     NT_ASSET_STATE_READY,      /* the object is usable */
 } nt_asset_state_t;
 
-/* A pack's handle: only nt_resource_open and nt_resource_open_memory make one. A path always gives the same handle, and
- * a closed pack opened again keeps it. {0} is a pack never opened. */
+/* A pack's handle, made by nt_resource_open. A path always gives the same handle, and a closed pack opened again keeps it.
+ * {0} is a pack never opened. */
 typedef struct {
     uint32_t id; /* nt_hash32 of the path */
 } nt_pack_t;
@@ -77,33 +74,16 @@ void nt_resource_init(void);
 void nt_resource_shutdown(void);
 /* Once per frame, before the first pass and after this frame's assigns: it creates, shows and destroys objects.
  * Creates assigned assets within the time budget, switches names whose new asset is ready, releases assets no
- * name points at. A replaced asset lives until the next step, so pools need room for both. Pumps nt_http. */
+ * name points at. A replaced asset lives until the next step, so pools need room for both. */
 void nt_resource_step(void);
-
-/* ---- Diagnostics ---- */
-
-/* The last read of a pack: checksum and, the first time, its list. Rejected bytes count too. */
-float nt_resource_get_last_parse_ms(void);
-/* Last step; activation includes scans and CPU activator calls.
- * Nested durations must not be added. All timings start at zero and return zero with timing OFF. */
-float nt_resource_get_last_activate_ms(void);
-float nt_resource_get_last_step_ms(void);
-
-/* Current non-NULL pack blobs, once per pack.
- * Available with timing OFF; excludes registry, I/O buffers and runtime assets. */
-uint64_t nt_resource_get_resident_blob_bytes(void);
 
 /* ---- Packs ---- */
 
 /* Reads a pack from a path: a URL on web, a file on native. The path is copied and is the pack's identity.
- * Wait for NT_PACK_STATE_READY, then assign. Opening a closed pack reads its file again; an open one asserts.
+ * On web the bytes arrive only while the game calls nt_http_update. Wait for NT_PACK_STATE_READY, then assign.
+ * Opening a closed pack reads its file again; an open one asserts.
  * How to take a changed file or retry a FAILED pack: docs/spec/assets/resource.md, Model. */
 nt_pack_t nt_resource_open(const char *path);
-
-/* Opens a pack from complete .ntpack bytes: READY or FAILED at once. path only identifies the pack: nothing is read from it.
- * Takes over blob, a malloc'd buffer such as nt_http_take_data returns, and frees it, a rejected one too. Other bytes under
- * the same path need nt_resource_unload and a step first. After a context loss a closed memory pack needs the same bytes again. */
-nt_pack_t nt_resource_open_memory(const char *path, uint8_t *blob, uint32_t blob_size);
 
 /* Frees the pack's bytes once its assigned assets are created, so it may directly follow assign_all; assets under names
  * stay. Fill fonts first, and once: a font keeps its glyphs. Closing a pack that is not open asserts. */
@@ -189,45 +169,35 @@ void nt_resource_set_http_idle_timeout(uint32_t idle_timeout_ms);
  * objects and create them again under the same names, rereading closed packs. CPU types and bound objects are untouched. */
 void nt_resource_restore_gpu(void);
 
-/* ---- Debug: dump loaded pack contents to log ---- */
-
-void nt_resource_dump_pack(nt_pack_t handle);
-
-/* ---- Enumeration accessors (compact POD; no internal struct crosses the boundary) ----
- * `state` carries the nt_pack_state_t / nt_asset_state_t numeric value verbatim;
- * the JSON layer maps it to a stable token. Accessors return false on out-of-range index. */
+/* ---- Views for tools ---- */
 
 typedef struct {
-    uint32_t id;          /* the id of its nt_pack_t */
-    uint16_t pack_index;  /* raw packs[] slot index — same index space as nt_resource_asset_info_t.pack_index */
-    uint16_t asset_count; /* entries in the pack's list, 0 while it is not read */
-    uint8_t state;        /* nt_pack_state_t value; a step turns a closed pack to NONE once no name waits for its bytes */
-    bool closed;          /* the game closed it; names still use its assets */
+    nt_pack_t pack;
+    const char *path;        /* valid until the next nt_resource_step or shutdown */
+    uint32_t resident_bytes; /* the pack's bytes in memory, 0 when it has none */
+    uint16_t entry_count;    /* 0 while its list is not known */
+    bool closed;             /* the next step forgets it unless names use its assets */
+    nt_pack_state_t state;   /* a step turns a closed pack to NONE once no name waits for its bytes */
 } nt_resource_pack_info_t;
 
+/* Open packs and closed ones not forgotten yet, one per call: start with *cursor = 0, false ends the walk. */
+bool nt_resource_next_pack(uint32_t *cursor, nt_resource_pack_info_t *out);
+
 typedef struct {
-    uint64_t resource_id; /* nt_hash64 value */
-    uint16_t pack_index;  /* index into the pack store (packs[]) */
-    uint8_t type;         /* nt_asset_type_t */
-    uint8_t state;        /* nt_asset_state_t value */
-} nt_resource_asset_info_t;
+    nt_pack_t pack; /* {0}: nothing */
+    nt_hash64_t entry;
+} nt_resource_source_t;
 
-/* The entries of a READY pack, one per call: start with *cursor = 0, false ends the list. FONT and ATLAS_PAGE entries
- * are listed too; they cannot be declared or assigned. */
-bool nt_resource_next_asset(nt_pack_t handle, uint32_t *cursor, nt_resource_asset_info_t *out);
+typedef struct {
+    nt_hash64_t name;
+    nt_resource_source_t current; /* what the name shows, or will again after a context loss */
+    nt_resource_source_t pending; /* assigned, not shown yet */
+    uint32_t runtime_handle;      /* never the placeholder's; without current it is an object bound by the game */
+} nt_resource_name_info_t;
 
-/* Count of open packs and closed ones still in use; enumeration index runs 0..count-1. */
-uint16_t nt_resource_pack_count(void);
-bool nt_resource_pack_info(uint16_t i, nt_resource_pack_info_t *out);
-
-/* Entries of all remembered packs; enumeration index runs 0..count-1. */
-uint32_t nt_resource_asset_count(void);
-bool nt_resource_asset_info(uint32_t i, nt_resource_asset_info_t *out);
-
-#if NT_INTROSPECT_ENABLED
-/* Dev-only: the resource_id of the first declared name that shows the object, 0 if none does. O(names): not for a
- * hot path. nt_hash64_label() gives the text when NT_HASH_LABELS is built. */
-uint64_t nt_resource_source_of(uint8_t asset_type, uint32_t runtime_handle);
-#endif
+/* The declared names are the handles {1} to {count}, in declaration order. */
+uint32_t nt_resource_name_count(void);
+/* An alias entry is reported as the entry that owns its bytes. */
+nt_resource_name_info_t nt_resource_name_info(nt_resource_t res);
 
 #endif /* NT_RESOURCE_H */

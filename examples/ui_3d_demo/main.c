@@ -839,6 +839,7 @@ static void frame(void) {
     player_update(dt);
     s_shape_yaw += s_speed_table[s_speed_kind] * dt;
 
+    nt_http_update();
     take_pack();
     nt_resource_step();
     link_programs();

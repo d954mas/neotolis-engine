@@ -5,6 +5,7 @@
 
 /* clang-format off */
 #include "http/nt_http.h"
+#include "test_helpers/nt_assert_trap.h"
 #include "unity.h"
 /* clang-format on */
 
@@ -159,6 +160,11 @@ static void test_update_is_safe(void) {
     nt_http_free(req);
 }
 
+static void test_update_before_init_asserts(void) {
+    nt_http_shutdown();
+    NT_TEST_EXPECT_ASSERT(nt_http_update());
+}
+
 /* ---- Main ---- */
 
 int main(void) {
@@ -178,5 +184,6 @@ int main(void) {
     RUN_TEST(test_request_ex_full_options_slot_lifecycle);
     RUN_TEST(test_status_invalid_handle);
     RUN_TEST(test_update_is_safe);
+    RUN_TEST(test_update_before_init_asserts);
     return UNITY_END();
 }

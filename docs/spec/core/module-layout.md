@@ -240,6 +240,10 @@ sampler names explicitly from its fixture and does not parse GLSL. Shader
 compilation, reflection and pixel correctness are checked against the real GL
 backend.
 
+Tests that load packs from bytes in memory link `nt_test_pack_io` in place of the
+real I/O module. It is the shared part of `nt_fs` (`nt_http` on web) over a backend
+that serves those bytes, so `nt_resource` runs its real loading path.
+
 A no-op / empty stub is safe ONLY when the caller already treats "nothing
 happened" as a legitimate runtime state, not an error:
 

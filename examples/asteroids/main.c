@@ -2141,6 +2141,7 @@ static void frame(void) {
         nt_input_poll();
     }
     nt_arena_reset(&g_nt_mem_scratch);
+    nt_http_update();
     /* Each pack is taken once: close makes its state NONE. The font is filled first, from the pack bytes. */
     if (nt_resource_pack_state(s_packs[PACK_CORE]) == NT_PACK_STATE_READY) {
         uint32_t size = 0;

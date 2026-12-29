@@ -519,6 +519,7 @@ static void frame(void) {
         destroy_targets();
         make_targets(s_demo.large_target ? 768 : 512, s_demo.large_target ? 432 : 288);
     }
+    nt_http_update();
     take_pack();
     nt_resource_step();
     link_programs();

@@ -19,8 +19,9 @@ when its activator refused it, or while it waits for the bytes of a FAILED pack.
 
 The calls of a load are in [Resource System, Model](resource.md#model). The path is a URL for `nt_http` on
 web, where relative paths resolve against the page, and a file for `nt_fs` on native; the game initializes
-`nt_http` and, on native, `nt_fs`: a request without it asserts. To load a pack over the network on native,
-download it with `nt_http` and hand the bytes over with `nt_resource_open_memory`.
+that module first: a request without it asserts. `nt_http_update` asserts without `nt_http_init`, so a native game
+that shares the frame code with web initializes `nt_http` or its stub too. A native game that takes a pack
+from the network downloads it with `nt_http` and saves it as a file first.
 
 `nt_resource_pack_progress` reports the transport progress of a request on web and nothing on native; once the
 pack is READY both numbers are the file size. In flight, `total` is 0 when the server sends no length, and it may
@@ -43,8 +44,6 @@ report `NT_ASSET_STATE_FAILED`, which a game watches after a loss. The next `nt_
 the pack; how the game retries by itself is in [Resource System, Model](resource.md#model).
 
 A changed file is accepted once no name uses the pack: `nt_resource_unload`, then `nt_resource_open`.
-`nt_resource_open_memory` checks its bytes inside the call, so other bytes under the same path need a step
-before it.
 
 ## HTTP requests — nt_http contract
 
@@ -88,10 +87,9 @@ body is data, not a transport error) — the caller checks `nt_http_status()`;
 **FAILED = transport error, timeout, idle stall or cancel** (a status may still be recorded).
 `nt_http_response_headers()` returns `"name: value\n"` lines with lowercased names, valid
 until `nt_http_free`/`nt_http_shutdown`. `nt_http_update()` advances
-transfers on native and web (no-op on stub) — call it once per frame while requests are in
-flight; `nt_resource_step()` calls it too, and the pump is global, so it
-advances the game's own requests as well (see
-[frame lifecycle](../runtime/frame-lifecycle.md)).
+transfers. The game calls it once per frame, before `nt_resource_step` (see
+[frame lifecycle](../runtime/frame-lifecycle.md)). One call serves every request, pack loads included.
+Nothing else calls it: without it a request stays in flight and, on web, a pack stays LOADING with no error.
 
 Connections are kept alive and reused across requests, as `fetch()` does. A
 request sent on a reused connection that the server closed before any response
@@ -183,4 +181,4 @@ bytes in transport buffers: JS response chunks plus their WASM copy. The bridge
 drops its JS record after copying; garbage collection timing is browser-owned.
 This is transport accounting, not a bound on the complete loading peak.
 
-See [resource memory accounting](resource.md#optional-measurements-and-resident-bytes).
+See [Resource System, Memory](resource.md#memory).

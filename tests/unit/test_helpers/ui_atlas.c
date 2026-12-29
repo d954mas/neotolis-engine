@@ -1,4 +1,5 @@
 #include "test_helpers/ui_atlas.h"
+#include "test_helpers/nt_test_pack_io.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -234,7 +235,7 @@ static minimal_ui_atlas_t ui_atlas_open(uint32_t suffix, nt_hash64_t atlas_rid, 
     uint32_t pack_size = 0;
     uint8_t *pack = nt_test_build_atlas_pack(atlas_rid.value, inner, UI_ATLAS_BLOB_SIZE, &page, 1, &pack_size);
     NT_ASSERT(pack != NULL);
-    out._atlas_pack = nt_resource_open_memory(atlas_pack, pack, pack_size);
+    out._atlas_pack = nt_test_open_pack(atlas_pack, pack, pack_size);
 
     out.handle = nt_resource_declare(atlas_rid, NT_ASSET_ATLAS);
     const uint32_t previous = nt_resource_get(out.handle);

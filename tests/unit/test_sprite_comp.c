@@ -17,6 +17,7 @@
 #include "sprite_comp/nt_sprite_comp.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_test_desc.h"
+#include "test_helpers/nt_test_pack_io.h"
 #include "unity.h"
 /* clang-format on */
 
@@ -122,7 +123,7 @@ static void setup_atlas_fixture(bool resolve_now) {
     nt_resource_init();
     nt_atlas_init(2);
 
-    s_atlas_pack = nt_resource_open_memory("atlas", pack_blob, pack_size);
+    s_atlas_pack = nt_test_open_pack("atlas", pack_blob, pack_size);
 
     s_atlas_res = nt_resource_declare((nt_hash64_t){.value = atlas_rid}, NT_ASSET_ATLAS);
     nt_resource_assign(s_atlas_res, s_atlas_pack, (nt_hash64_t){.value = atlas_rid});
@@ -352,7 +353,7 @@ void test_sprite_sync_refreshes_authored_origin_on_atlas_republish(void) {
     uint32_t pack_size = 0;
     uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size, &pack_size);
 
-    const nt_pack_t other = nt_resource_open_memory("other_atlas", pack_blob, pack_size);
+    const nt_pack_t other = nt_test_open_pack("other_atlas", pack_blob, pack_size);
     nt_resource_assign(s_atlas_res, other, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
 
     nt_resource_step();
@@ -392,7 +393,7 @@ void test_sprite_sync_preserves_override_on_atlas_republish(void) {
     uint32_t pack_size = 0;
     uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size, &pack_size);
 
-    const nt_pack_t other = nt_resource_open_memory("other_atlas", pack_blob, pack_size);
+    const nt_pack_t other = nt_test_open_pack("other_atlas", pack_blob, pack_size);
     nt_resource_assign(s_atlas_res, other, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
 
     nt_resource_step();
@@ -461,7 +462,7 @@ void test_sprite_sync_unresolves_when_replacement_drops_the_region(void) {
     uint32_t pack_size = 0;
     uint8_t *pack_blob = build_pack_blob_for_atlas(0x1234567890ABCDEFULL, atlas_blob, atlas_blob_size, &pack_size);
 
-    const nt_pack_t other = nt_resource_open_memory("other_atlas", pack_blob, pack_size);
+    const nt_pack_t other = nt_test_open_pack("other_atlas", pack_blob, pack_size);
     nt_resource_assign(s_atlas_res, other, (nt_hash64_t){.value = 0x1234567890ABCDEFULL});
 
     nt_resource_step();

@@ -35,6 +35,7 @@
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/nt_test_pack.h"
+#include "test_helpers/nt_test_pack_io.h"
 #include "transform_comp/nt_transform_comp.h"
 #include "unity.h"
 
@@ -401,7 +402,7 @@ static nt_pack_t open_and_assign(const char *path, const uint8_t *bytes, uint32_
     uint8_t *blob = (uint8_t *)malloc(size);
     TEST_ASSERT_NOT_NULL(blob);
     memcpy(blob, bytes, size);
-    const nt_pack_t pack = nt_resource_open_memory(path, blob, size);
+    const nt_pack_t pack = nt_test_open_pack(path, blob, size);
     nt_resource_assign_all(pack);
     return pack;
 }
