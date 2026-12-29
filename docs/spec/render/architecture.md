@@ -1022,8 +1022,9 @@ are the same at every sample count: with one sample the resolve is a copy, which
 needs because no pass samples the depth it is attached to. A game that samples depth only between the two passes
 can skip the copy without multisampling and sample the attached texture itself.
 
-Counts come from `gpu_caps.sample_counts[format]`: a mask whose bits are the counts the device allocates
-exactly. Switching the count live is making new textures and a new target; the
+Counts come from `gpu_caps.sample_counts[format]`, see
+[API contracts, Texture descriptors](../core/api-contracts.md#texture-descriptors). Switching the count
+live is making new textures and a new target; the
 context is never recreated. The default framebuffer's `nt_gfx_desc_t.antialias`
 stays a separate, fixed choice.
 

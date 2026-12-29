@@ -393,7 +393,7 @@ sample count (`1|2|4|8`...), and only counts the device allocates exactly are se
 formats are `RGBA8`, `R8`, `RGBA16F` and `DEPTH*`; every other format holds 0. All attachments of a
 target share one count, so a game intersects the masks of the formats it uses:
 `(sample_counts[NT_TEXTURE_FORMAT_RGBA8] & sample_counts[NT_TEXTURE_FORMAT_DEPTH24] & 4) != 0` means 4x is available; it builds its
-anti-aliasing choices from the mask. Another format, a count outside the mask, a
+anti-aliasing choices from the mask. A count outside the mask, a
 non-power of two, `data`, `level_count > 1`, `gen_mipmaps`, an array, and a filter or
 wrap other than the default (`NEAREST`, `CLAMP_TO_EDGE`) assert. The
 storage is a GL renderbuffer: it is never sampled, updated or read, so the texture

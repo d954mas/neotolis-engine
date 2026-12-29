@@ -249,6 +249,7 @@ static const char *s_big_triangle_vs = "void main() {\n"
                                        "    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
                                        "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
                                        "}\n";
+
 typedef struct {
     float pos[2];
     float uv[2];
@@ -858,7 +859,7 @@ static void test_r8_target_keeps_red_and_samples_nearest_and_linear(void) {
     nt_blend_state_t blend = nt_blend_multiply();
     blend.src_rgb = NT_BLEND_DST_ALPHA;
     blend.dst_rgb = NT_BLEND_SRC_ALPHA;
-    const nt_pipeline_t mask_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program, .depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_LESS, .blend = blend});
+    const nt_pipeline_t mask_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program, .blend = blend});
     const nt_sampler_t linear = nt_gfx_make_sampler(&(nt_sampler_desc_t){.min_filter = NT_FILTER_LINEAR, .mag_filter = NT_FILTER_LINEAR});
     const test_target_t mask = make_test_target(2, 1, NT_TEXTURE_FORMAT_R8, NT_TEXTURE_FORMAT_DEPTH24);
     const test_target_t view = make_test_target(2, 1, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_INVALID);
@@ -901,10 +902,7 @@ static void test_rgba32f_linear_filtering_and_generated_mips(void) {
         .gen_mipmaps = true,
     });
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(texture));
-    nt_pipeline_t pipeline = make_test_pipeline("void main() {\n"
-                                                "    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
-                                                "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
-                                                "}\n",
+    nt_pipeline_t pipeline = make_test_pipeline(s_big_triangle_vs,
                                                 "precision highp float;\n"
                                                 "uniform sampler2D u_tex;\n"
                                                 "out vec4 frag_color;\n"
@@ -2757,7 +2755,7 @@ static void test_a_later_load_color_pass_resolves(void) {
 /* Multisampled depth makes a complete target; RGBA16F keeps values above one through the resolve. */
 static void test_half_float_msaa_with_depth_resolves_values_above_one(void) {
     require_samples(NT_TEXTURE_FORMAT_RGBA16F, 4);
-    require_samples(NT_TEXTURE_FORMAT_RGBA8, 4);
+    require_samples(NT_TEXTURE_FORMAT_DEPTH24, 4);
     const nt_texture_t color = make_msaa(NT_TEXTURE_FORMAT_RGBA16F, 2, 4);
     const nt_texture_t depth = make_msaa(NT_TEXTURE_FORMAT_DEPTH24, 2, 4);
     const nt_render_target_t resolved = make_resolve_target(NT_TEXTURE_FORMAT_RGBA16F, 2, 2);
@@ -2815,6 +2813,8 @@ static nt_texture_t make_sloped_attachment(nt_texture_format_t format, uint8_t s
  * blit without the depth fails. */
 static void check_resolve_writes_color_and_depth(uint8_t samples) {
     require_samples(NT_TEXTURE_FORMAT_RGBA8, samples);
+    require_samples(NT_TEXTURE_FORMAT_DEPTH24, samples);
+    require_samples(NT_TEXTURE_FORMAT_DEPTH32F, samples);
     /* The shared fixture holds three textures and three targets. */
     nt_gfx_shutdown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
@@ -2884,12 +2884,13 @@ static void test_sample_counts_are_read_per_format(void) {
     glad_glGetInternalformativ = fake_sample_counts;
     restart_gfx();
     assert_sample_counts(&g_nt_gfx.gpu_caps, 1 | 2 | 4 | 8, 1 | 4 | 8, 1 | 2 | 8, 1 | 2 | 4, 1 | 4, 1 | 8);
+    TEST_ASSERT_NOT_NULL(strstr(nt_gfx_device_info()->caps, " samples=15,13,11,7,5,9 "));
+    nt_gfx_gpu_caps_t no_float = {0};
+    nt_gfx_gl_read_limits(&no_float);
+    assert_sample_counts(&no_float, 1 | 2 | 4 | 8, 1 | 4 | 8, 0, 1 | 2 | 4, 1 | 4, 1 | 8);
     glad_glGetInternalformativ = NULL;
     restart_gfx();
     assert_sample_counts(&g_nt_gfx.gpu_caps, 1, 1, 1, 1, 1, 1);
-    nt_gfx_gpu_caps_t no_float = {0};
-    nt_gfx_gl_read_limits(&no_float);
-    assert_sample_counts(&no_float, 1, 1, 0, 1, 1, 1);
 }
 
 int main(void) {
