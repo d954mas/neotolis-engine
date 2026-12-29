@@ -845,7 +845,7 @@ static void content_pass_wrote(uint32_t id, bool kept) {
 }
 
 void nt_gfx_capture_pass_contents(const nt_gfx_cmd_begin_pass_t *pass) {
-    if (pass->render_target == 0) {
+    if (pass->desc.target.id == 0) {
         if (g_nt_gfx_capture.view.points == NT_GFX_POINTS_EVERY_PASS) {
             content_record(NT_GFX_OBJECT_NONE, 0, false, &g_nt_gfx_capture.window, false, false);
             /* The depth is a second record, and only here: see render architecture, Resource contents. */
@@ -853,7 +853,7 @@ void nt_gfx_capture_pass_contents(const nt_gfx_cmd_begin_pass_t *pass) {
         }
         return;
     }
-    const nt_texture_t *target = s_gfx.render_target_metas[pass->render_target].attachments;
+    const nt_texture_t *target = s_gfx.render_target_metas[nt_pool_slot_index(pass->desc.target.id)].attachments;
     content_pass_wrote(target[NT_GFX_RT_COLOR].id, !pass->desc.discard_color);
     content_pass_wrote(target[NT_GFX_RT_DEPTH].id, !pass->desc.discard_depth);
 }
@@ -1464,13 +1464,12 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
 
-    uint32_t render_target_backend = 0;
+    const uint32_t target = nt_pool_slot_index(desc->target.id);
     uint16_t width = s_gfx.window_width;
     uint16_t height = s_gfx.window_height;
     if (desc->target.id != 0) {
         NT_ASSERT(nt_pool_valid(&s_gfx.render_target_pool, desc->target.id) && "begin_pass: invalid render target");
-        render_target_backend = nt_pool_slot_index(desc->target.id);
-        const nt_gfx_texture_meta_t *size = render_target_size_meta(render_target_backend);
+        const nt_gfx_texture_meta_t *size = render_target_size_meta(target);
         width = size->width;
         height = size->height;
     }
@@ -1479,12 +1478,12 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
         NT_ASSERT(nt_pool_valid(&s_gfx.render_target_pool, desc->resolve_target.id) && "begin_pass: invalid resolve target");
         const uint32_t resolve = nt_pool_slot_index(desc->resolve_target.id);
         const nt_gfx_texture_meta_t *size = render_target_size_meta(resolve);
-        NT_ASSERT(render_target_size_meta(render_target_backend)->samples > 1 && "begin_pass: only a multisampled render target resolves");
+        NT_ASSERT(render_target_size_meta(target)->samples > 1 && "begin_pass: only a multisampled render target resolves");
         NT_ASSERT(size->samples == 1 && "begin_pass: a resolve target is single-sampled");
         NT_ASSERT(size->width == width && size->height == height && "begin_pass: the resolve target's and the pass target's sizes differ");
         for (int a = 0; a < NT_GFX_RT_ATTACHMENTS; a++) {
             const uint8_t format = render_target_attachment_meta(resolve, a)->format;
-            NT_ASSERT((format == NT_TEXTURE_FORMAT_INVALID || format == render_target_attachment_meta(render_target_backend, a)->format) &&
+            NT_ASSERT((format == NT_TEXTURE_FORMAT_INVALID || format == render_target_attachment_meta(target, a)->format) &&
                       "begin_pass: the resolve target has an attachment the pass's target lacks or holds in another format");
             /* Firefox stores a DEPTH16 renderbuffer as 24 bits: its blit, the color included, fails. */
             NT_ASSERT(format != NT_TEXTURE_FORMAT_DEPTH16 && "begin_pass: DEPTH16 does not resolve -- use DEPTH24 or DEPTH32F");
@@ -1496,7 +1495,7 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
     s_gfx.active_resolve_target = desc->resolve_target.id;
     s_gfx.pass_height = height;
     NT_GFX_CONTENT_HOOK(content_mark_pass(desc));
-    nt_gfx_frame_begin_pass(desc, render_target_backend, width, height);
+    nt_gfx_frame_begin_pass(desc, width, height);
     return NT_GFX_RESULT_ACCEPTED;
 }
 

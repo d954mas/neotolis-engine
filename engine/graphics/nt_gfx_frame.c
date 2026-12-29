@@ -124,7 +124,7 @@ void nt_gfx_frame_execute(void) {
         switch (op) {
         case NT_GFX_CMD_BEGIN_PASS: {
             const nt_gfx_cmd_begin_pass_t *c = (const nt_gfx_cmd_begin_pass_t *)w;
-            nt_gfx_backend_begin_pass(&c->desc, c->render_target, c->width, c->height);
+            nt_gfx_backend_begin_pass(&c->desc, nt_pool_slot_index(c->desc.target.id), c->width, c->height);
             w += NT_GFX_CMD_WORDS(sizeof(*c));
             pass = c;
             break;
