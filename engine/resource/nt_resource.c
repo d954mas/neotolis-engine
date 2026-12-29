@@ -418,11 +418,8 @@ static void names_update(void) {
         }
         if (pack->closed && !needed) {
             pack_forget(pack);
-        } else if (s_resource.gpu_lost && waiting) { /* names wait again for bytes that may be gone: they must arrive */
-            pack->url_options.max_attempts = 0;      /* a limit chosen for a loading screen must not leave the names empty */
-            if (pack->pack_state == NT_PACK_STATE_NONE || pack->pack_state == NT_PACK_STATE_FAILED) {
-                pack_load(pack);
-            }
+        } else if (s_resource.gpu_lost && waiting && (pack->pack_state == NT_PACK_STATE_NONE || pack->pack_state == NT_PACK_STATE_FAILED)) {
+            pack_load(pack);
         } else if (pack->closed && !waiting) {
             pack_drop_bytes(pack);
         } else if (!needed && pack->pack_state == NT_PACK_STATE_LOADING) { /* opened again after its last name left: the file may have changed */

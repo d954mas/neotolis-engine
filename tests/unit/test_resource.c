@@ -1569,9 +1569,9 @@ static void test_waits_start_again_for_each_reread(void) {
     }
 }
 
-/* The load the game started, over or still under way, had two attempts; the names need the file whatever it takes. */
-static void check_loss_lifts_the_attempt_limit(bool under_way) {
-    s_url_options.max_attempts = 2;
+/* The numbers of the URL hold for a reread and for a load under way at the loss. */
+static void check_attempts_after_a_loss(uint32_t max_attempts, bool under_way) {
+    s_url_options.max_attempts = max_attempts;
     const char *path = load_file("limit", s_one_tex, 1);
     nt_resource_assign_all(fid("limit"));
     nt_resource_close(fid("limit"));
@@ -1581,25 +1581,18 @@ static void check_loss_lifts_the_attempt_limit(bool under_way) {
         open_url(path);
     }
     nt_resource_restore_gpu();
+    nt_resource_step();
+    TEST_ASSERT_EQUAL(NT_ASSET_STATE_REGISTERED, nt_resource_get_state(tex("rock")));
     steps(20);
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_LOADING, info_of(fid("limit")).state);
+    TEST_ASSERT_EQUAL(max_attempts == 0 ? NT_ASSET_STATE_REGISTERED : NT_ASSET_STATE_FAILED, nt_resource_get_state(tex("rock")));
     set_file_hidden(path, false);
     steps(4);
-    TEST_ASSERT_TRUE(nt_resource_is_ready(tex("rock")));
+    TEST_ASSERT_EQUAL(max_attempts == 0, nt_resource_is_ready(tex("rock")));
 }
 
-static void test_reread_has_no_attempt_limit(void) { check_loss_lifts_the_attempt_limit(false); }
-static void test_loss_lifts_the_limit_of_a_load_names_wait_for(void) { check_loss_lifts_the_attempt_limit(true); }
-
-static void test_loss_keeps_the_limit_of_a_load_no_name_waits_for(void) {
-    s_url_options.max_attempts = 2;
-    const char *path = write_pack("boot", s_one_tex, 1);
-    set_file_hidden(path, true);
-    open_url(path);
-    nt_resource_restore_gpu();
-    steps(4);
-    TEST_ASSERT_EQUAL(NT_PACK_STATE_FAILED, nt_resource_pack_state(fid("boot")));
-}
+static void test_reread_stops_at_the_attempt_limit(void) { check_attempts_after_a_loss(3, false); }
+static void test_reread_without_a_limit_never_gives_up(void) { check_attempts_after_a_loss(0, false); }
+static void test_loss_keeps_the_limit_of_a_load_under_way(void) { check_attempts_after_a_loss(3, true); }
 
 static void test_failed_first_load_is_retried_in_one_frame(void) {
     const char *path = write_pack("first", s_one_tex, 1);
@@ -2098,9 +2091,9 @@ int main(void) {
     RUN_TEST(test_loss_with_pending_hd_arriving_second);
     RUN_TEST(test_loss_with_a_visible_stub_while_the_pack_loads);
     RUN_TEST(test_waits_start_again_for_each_reread);
-    RUN_TEST(test_reread_has_no_attempt_limit);
-    RUN_TEST(test_loss_lifts_the_limit_of_a_load_names_wait_for);
-    RUN_TEST(test_loss_keeps_the_limit_of_a_load_no_name_waits_for);
+    RUN_TEST(test_reread_stops_at_the_attempt_limit);
+    RUN_TEST(test_reread_without_a_limit_never_gives_up);
+    RUN_TEST(test_loss_keeps_the_limit_of_a_load_under_way);
     RUN_TEST(test_failed_first_load_is_retried_in_one_frame);
     RUN_TEST(test_reopened_url_takes_its_new_options_and_counts_again);
     RUN_TEST(test_reopening_after_a_failed_reread_fills_the_names);

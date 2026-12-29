@@ -43,8 +43,8 @@ Opening a pack always reads it from the start, in a new series of attempts; a re
 is cancelled.
 
 A reread must return the file first read: its checksum is compared, and the checksum covers the list,
-so known offsets still fit. Other bytes, for example after a new deployment, or a file that
-is gone make the pack FAILED. The created assets stay; the names that wait for the others
+so known offsets still fit. Other bytes, for example after a new deployment, a file that
+is gone, or attempts that ran out make the pack FAILED. The created assets stay; the names that wait for the others
 report `NT_ASSET_STATE_FAILED`, which a game watches after a loss. The next `nt_resource_restore_gpu` rereads
 the pack; how the game retries by itself is in [Resource System, Model](resource.md#model).
 
@@ -172,7 +172,7 @@ no built-in values:
 
 | Field | Meaning | 0 |
 | --- | --- | --- |
-| `max_attempts` | attempts, the first one included | no limit |
+| `max_attempts` | attempts of a load and of each reread, the first one included | no limit |
 | `retry_delay_ms` | the wait after the first failed attempt; each next one is twice as long | asserts |
 | `max_retry_delay_ms` | the longest wait; equal to `retry_delay_ms`, it makes every wait the same | asserts, as does a value below `retry_delay_ms` |
 | `idle_timeout_ms` | an attempt fails after this time without new body bytes | disabled: a stalled server holds the pack LOADING |
@@ -186,9 +186,9 @@ Nothing is repeated when it cannot help, and the pack is FAILED at once:
 - rejected bytes: not a pack, a wrong checksum, another file on a reread;
 - a file that is missing, unreadable or empty.
 
-`max_attempts` limits a load the game asked for. A reread after a context loss uses the same waits without a limit, and a load under way at the
-loss loses its limit if a name waits for its assets: a limit chosen for a loading screen must not cost the game its
-textures later.
+A reread after a context loss follows the same numbers, with a fresh count. When it gives up, the names that wait for the
+pack report `NT_ASSET_STATE_FAILED` and stay without their objects: a game that sets a limit watches for it after a loss
+and opens the pack again, a game that never wants to handle it sets 0.
 
 `nt_http` runs `NT_HTTP_MAX_REQUESTS` requests at a time. A pack that finds no free slot stays LOADING and tries again
 every `retry_delay_ms`; that is not an attempt, so one step may open or reread more packs than there are slots.

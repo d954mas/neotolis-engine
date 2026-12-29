@@ -84,7 +84,7 @@ void nt_resource_step(void);
  * How to take a changed file or retry a FAILED pack: docs/spec/assets/resource.md, Model. */
 
 typedef struct {
-    uint32_t max_attempts;       /* the first one included; 0 -> no limit. A context loss lifts it if names wait for the pack */
+    uint32_t max_attempts;       /* of a load and of each reread, the first one included; 0 -> no limit */
     uint32_t retry_delay_ms;     /* the wait after the first failed attempt, then twice as long each time; not 0 */
     uint32_t max_retry_delay_ms; /* the longest wait; at least retry_delay_ms */
     uint32_t idle_timeout_ms;    /* 0 -> disabled; an attempt fails after this time without new body bytes */

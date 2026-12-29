@@ -310,8 +310,8 @@ textures locally; call it after `nt_gfx_begin_frame` and before any render pass.
 No refill or source reread is needed.
 
 A closed pack is reread, and a FAILED one tried again, only if a name waits for one of its assets. The bytes go
-again once those assets are created. A reread over HTTP is repeated [without a limit](async-loading.md#retries).
-A pack that is loading when the context is lost goes on loading. If a loss catches a name between two
+again once those assets are created. A failed attempt is
+repeated as the game set for that URL ([Retries](async-loading.md#retries)). A pack that is loading when the context is lost goes on loading. If a loss catches a name between two
 assets, whichever is created first is shown, and the assigned one replaces it when ready.
 
 Programs from file-backed stages come back as the resource step re-activates
