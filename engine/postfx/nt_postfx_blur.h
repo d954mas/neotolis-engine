@@ -27,7 +27,7 @@ void nt_postfx_blur_shutdown(void);
 void nt_postfx_blur_restore_gpu(void);
 /* Borrows a ready source texture and valid temp/dest targets of matching dimensions; source must be
  * R8/RG8/RGB8/RGBA8/RGBA16F/RGBA32F (sampler2D); the blur runs at mediump, so float values beyond
- * +-65504 are not preserved.
+ * +-65504 are not preserved. temp/dest take any color target format and drop the channels it lacks.
  * The source is sampled NEAREST with clamped edges; taps land on texel centres.
  * Runs outside a pass; its own passes start with the whole-target scissor. Pass and binding state are not restored.
  * The helper never creates, destroys, or stores caller handles.

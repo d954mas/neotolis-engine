@@ -388,13 +388,15 @@ chain from that layer alone.
 
 `samples` makes multisampled attachment storage for a render target. `0` and `1`
 both mean single-sampled, `0` being the zero-init spelling. `N > 1` is a power of
-two and a bit of the format's mask in `gpu_caps`: `sample_counts` for `RGBA8` and
-every `DEPTH*` format, `sample_counts_rgba16f` for `RGBA16F`. Each bit's value is a
-sample count (`1|2|4|8`...), and only counts the device allocates exactly are set,
-so `(gpu_caps.sample_counts & 4) != 0` means 4x is available; a game builds its
-anti-aliasing choices from the mask. Another format, a count outside the mask, a
-non-power of two, `data`, `level_count > 1`, `gen_mipmaps`, an array, and a filter or
-wrap other than the default (`NEAREST`, `CLAMP_TO_EDGE`) assert. The
+two and a bit of `gpu_caps.sample_counts[format]`. Each bit's value is a sample count
+(`1|2|4|8`...), and only counts the device allocates exactly are set; a format that no
+target takes on this device holds 0 (see [Render-target handles](#render-target-handles)).
+All attachments of a target share one count, so a game builds its anti-aliasing choices
+from the masks of the formats it uses: 4x is available when
+`sample_counts[NT_TEXTURE_FORMAT_RGBA8] & sample_counts[NT_TEXTURE_FORMAT_DEPTH24] & 4`
+is nonzero. A count outside the mask, a non-power of two, `data`, `level_count > 1`,
+`gen_mipmaps`, an array, and a filter or wrap other than the default (`NEAREST`,
+`CLAMP_TO_EDGE`) assert. The
 storage is a GL renderbuffer: it is never sampled, updated or read, so the texture
 has no default sampler (`nt_gfx_get_texture_default_sampler` returns `NT_SAMPLER_INVALID`). Its pixels
 reach a sampled texture only through a pass resolve (see Passes and draw state).
@@ -402,8 +404,7 @@ The size limit is `gpu_caps.max_texture_size`, as for every texture. Memory is
 width × height × samples × bytes per texel for each attachment, and creation does
 not poll allocation errors, so a game also picks the count by its memory budget.
 Native GL without `GL_ARB_internalformat_query` (core in GL 4.2) cannot report exact
-counts and reports `sample_counts = 1` and `sample_counts_rgba16f = 1` (0 without
-`has_float_render_target`).
+counts and reports 1 for every attachment format.
 
 `level_count` is the number of mip levels the descriptor declares. `0` and `1` both
 mean base level only, `0` being the zero-init spelling. `N > 1` means levels `0..N-1`;
@@ -620,7 +621,7 @@ A render-target descriptor names the color and depth textures; an invalid
 handle means that attachment is absent, and at least one must be present. The
 textures must be live, 2D, single-level and of one size, which becomes the target
 size, and of one sample count, which makes the target multisampled when it is above
-1. Color takes `RGBA8` or `RGBA16F`, which requires
+1. Color takes `RGBA8`, `R8` or `RGBA16F`, which requires
 `gpu_caps.has_float_render_target`; depth takes a `DEPTH*` format. The
 descriptor carries no sampler state.
 

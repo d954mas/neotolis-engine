@@ -35,22 +35,24 @@ human-validated in this example.
 
 Build and run the native example, then confirm:
 
-1. The left panel shows the raw offscreen color texture on the default
+1. The top left panel shows the raw offscreen color texture on the default
    framebuffer. The scene is intentionally asymmetric so UV or axis flips are
    visible.
-2. The right panel shows the same offscreen scene blurred through
+2. The top right panel shows the same offscreen scene blurred through
    `nt_postfx_blur` using caller-supplied source, temp, and destination targets.
    Drag the `Blur radius` UI slider and confirm the blur strength changes
    continuously while its text value updates.
-3. Press `R`. The target size changes, the scene redraws, and the display
-   recovers without rebinding sampled target/color/depth handles. The top status
-   bar stays green when handle stability is intact.
+3. Press `R`. The targets are made again at the next size, and all four panels
+   recover.
 4. Drag the `Sample zoom` UI slider and confirm the sampled raw/blur panels zoom
-   into the same offscreen texture without changing the depth debug strip. Its
+   into the same offscreen texture without changing the two bottom panels. Its
    text value should update in-place.
-5. The bottom strip samples the target depth texture directly. It should change
+5. The bottom left panel samples the target depth texture directly. It should change
    with the scene depth and read as a low-level depth-texture debug view, not a
    shadow map.
+6. The bottom right panel shows an `R8` mask of the sphere, drawn in its own pass
+   over the shared scene depth: the sphere is white, everything else black, and the
+   yellow cylinder cuts its part out of the sphere.
 
 ## Scope
 

@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 type Hooks = { ready: boolean; programs_ready(): boolean; msaa_probe(samples: number): number; restore_frames(): number };
 type Probe = { active: boolean; calls: { name: string; target: number }[]; errors: number[] };
 
-test('passes resolve or copy color and depth whole, invalidate the read framebuffer after the blit, and survive a restore', async ({ page }) => {
+test('passes resolve or copy color, an R8 mask and depth whole, invalidate the read framebuffer after the blit, and survive a restore', async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -41,15 +41,16 @@ test('passes resolve or copy color and depth whole, invalidate the read framebuf
       probe.active = false;
       return { result, calls: probe.calls, errors: probe.errors };
     }, samples);
-    // Every WebGL 2 device supports 4x for RGBA8 and DEPTH24 (MAX_SAMPLES >= 4); bit 8 needs partial edge coverage with 4x only.
-    expect(run.result).toBe(15);
+    // Every WebGL 2 device supports 4x for RGBA8, R8 and DEPTH24 (MAX_SAMPLES >= 4); bits 8 and 16 need partial edge coverage with 4x only.
+    expect(run.result).toBe(31);
     expect(run.errors).toEqual([]);
     // Each resolve is a blit followed directly by an invalidate of the read framebuffer (the ANGLE Vulkan fast path);
-    // the depth prepass, second here, keeps its samples for the color pass.
+    // the depth prepass, second here, keeps its samples for the mask and color passes.
     const READ_FRAMEBUFFER = 0x8ca8;
     expect(run.calls).toEqual([
       { name: 'blitFramebuffer', target: 0 }, { name: 'invalidateFramebuffer', target: READ_FRAMEBUFFER },
       { name: 'blitFramebuffer', target: 0 },
+      { name: 'blitFramebuffer', target: 0 }, { name: 'invalidateFramebuffer', target: READ_FRAMEBUFFER },
       { name: 'blitFramebuffer', target: 0 }, { name: 'invalidateFramebuffer', target: READ_FRAMEBUFFER },
     ]);
     if (cycle === 1) {

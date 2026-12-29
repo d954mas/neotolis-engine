@@ -778,7 +778,11 @@ nt_gfx_gpu_caps_t nt_gfx_gl_ctx_detect_gpu_caps(void) {
     return (nt_gfx_gpu_caps_t){.max_texture_size = 4096,
                                .has_float_render_target = true,
                                .has_float_texture_linear = true,
-                               .sample_counts = 1 | 2 | 4 | 8,
-                               .sample_counts_rgba16f = 1 | 4,
+                               .sample_counts = {[NT_TEXTURE_FORMAT_RGBA8] = 1 | 2 | 4 | 8,
+                                                 [NT_TEXTURE_FORMAT_R8] = 1 | 2 | 4 | 8,
+                                                 [NT_TEXTURE_FORMAT_RGBA16F] = 1 | 4,
+                                                 [NT_TEXTURE_FORMAT_DEPTH16] = 1 | 2 | 4 | 8,
+                                                 [NT_TEXTURE_FORMAT_DEPTH24] = 1 | 2 | 4 | 8,
+                                                 [NT_TEXTURE_FORMAT_DEPTH32F] = 1 | 2 | 4 | 8},
                                .uniform_buffer_offset_alignment = s_fake_uniform_buffer_offset_alignment};
 }

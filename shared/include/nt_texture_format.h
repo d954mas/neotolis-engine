@@ -36,7 +36,9 @@ typedef enum {
     NT_TEXTURE_FORMAT_RGB9E5 = 21,                /* GL_RGB9_E5, 4 bytes per pixel: linear unsigned HDR, shared exponent; not color-renderable */
 } nt_texture_format_t;
 
-static inline bool nt_texture_format_valid(nt_texture_format_t fmt) { return fmt >= NT_TEXTURE_FORMAT_RGBA8 && fmt <= NT_TEXTURE_FORMAT_RGB9E5; }
+#define NT_TEXTURE_FORMAT_COUNT (NT_TEXTURE_FORMAT_RGB9E5 + 1) /* for arrays indexed by format */
+
+static inline bool nt_texture_format_valid(nt_texture_format_t fmt) { return fmt >= NT_TEXTURE_FORMAT_RGBA8 && fmt < NT_TEXTURE_FORMAT_COUNT; }
 
 static inline bool nt_texture_format_is_depth(nt_texture_format_t fmt) { return fmt >= NT_TEXTURE_FORMAT_DEPTH16 && fmt <= NT_TEXTURE_FORMAT_DEPTH32F; }
 

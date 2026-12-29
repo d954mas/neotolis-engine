@@ -1300,21 +1300,6 @@ static NT_NOINLINE uint32_t gl_limit(GLenum name) {
     return (uint32_t)value;
 }
 
-/* Bit value = count, exact counts only. WebGL accepts only GL_SAMPLES; the list is descending, so a short buffer drops
- * only the smallest counts. A count that is not a power of two would set false bits. */
-static uint8_t gl_sample_counts(GLenum internal_format) {
-    GLint counts[16] = {0};
-    NT_GL(glGetInternalformativ, GL_RENDERBUFFER, internal_format, GL_SAMPLES, 16, counts);
-    uint8_t mask = 1;
-    for (uint32_t i = 0; i < 16; i++) {
-        const GLint c = counts[i];
-        if (c >= 2 && c <= 128 && (c & (c - 1)) == 0) {
-            mask |= (uint8_t)c;
-        }
-    }
-    return mask;
-}
-
 #if NT_GFX_CAPTURE_ENABLED
 #if !defined(NT_PLATFORM_WEB)
 /* Core GL has no GL_*_BITS: each buffer of the default framebuffer is asked, and the size of one it lacks is an error. */
@@ -1347,34 +1332,6 @@ static void read_window_format(void) {
     }
 }
 #endif
-
-void nt_gfx_gl_read_limits(nt_gfx_gpu_caps_t *caps) {
-#if NT_GFX_CAPTURE_ENABLED
-    read_window_format();
-#endif
-    caps->sample_counts = 1;
-    caps->sample_counts_rgba16f = caps->has_float_render_target ? 1 : 0;
-#if defined(NT_PLATFORM_WEB)
-    const bool exact = true;
-#else
-    /* GL 3.3 treats a requested count as a minimum; without the query (core in 4.2) no count is known exactly. */
-    const bool exact = glad_glGetInternalformativ != NULL;
-#endif
-    if (exact) {
-        caps->sample_counts = (uint8_t)(gl_sample_counts(GL_RGBA8) & gl_sample_counts(GL_DEPTH_COMPONENT16) & gl_sample_counts(GL_DEPTH_COMPONENT24) & gl_sample_counts(GL_DEPTH_COMPONENT32F));
-        if (caps->has_float_render_target) {
-            caps->sample_counts_rgba16f = gl_sample_counts(GL_RGBA16F);
-        }
-    }
-    caps->max_texture_size = gl_limit(GL_MAX_TEXTURE_SIZE);
-    caps->uniform_buffer_offset_alignment = gl_limit(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT);
-    caps->max_varying_components = gl_limit(GL_MAX_VARYING_COMPONENTS);
-    caps->max_vertex_uniform_components = gl_limit(GL_MAX_VERTEX_UNIFORM_COMPONENTS);
-    caps->max_fragment_uniform_components = gl_limit(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS);
-    caps->max_vertex_uniform_blocks = gl_limit(GL_MAX_VERTEX_UNIFORM_BLOCKS);
-    caps->max_fragment_uniform_blocks = gl_limit(GL_MAX_FRAGMENT_UNIFORM_BLOCKS);
-    caps->max_uniform_block_size = gl_limit(GL_MAX_UNIFORM_BLOCK_SIZE);
-}
 
 /* ---- Resource management (shader / buffer / pipeline) ---- */
 
@@ -2239,6 +2196,50 @@ static nt_gfx_gl_fmt_t nt_gfx_gl_texture_format(nt_texture_format_t fmt) {
         NT_ASSERT(0 && "unsupported texture format");
         return (nt_gfx_gl_fmt_t){0};
     }
+}
+
+/* Bit value = count, exact counts only. WebGL accepts only GL_SAMPLES; the list is descending, so a short buffer drops
+ * only the smallest counts. A count that is not a power of two would set false bits. */
+static uint8_t gl_sample_counts(GLenum internal_format) {
+    GLint counts[16] = {0};
+    NT_GL(glGetInternalformativ, GL_RENDERBUFFER, internal_format, GL_SAMPLES, 16, counts);
+    uint8_t mask = 1;
+    for (uint32_t i = 0; i < 16; i++) {
+        const GLint c = counts[i];
+        if (c >= 2 && c <= 128 && (c & (c - 1)) == 0) {
+            mask |= (uint8_t)c;
+        }
+    }
+    return mask;
+}
+
+void nt_gfx_gl_read_limits(nt_gfx_gpu_caps_t *caps) {
+#if NT_GFX_CAPTURE_ENABLED
+    read_window_format();
+#endif
+#if defined(NT_PLATFORM_WEB)
+    const bool exact = true;
+#else
+    /* GL 3.3 treats a requested count as a minimum; without the query (core in 4.2) no count is known exactly. */
+    const bool exact = glad_glGetInternalformativ != NULL;
+#endif
+    /* Every render-target attachment format; RGBA16F is one only with float rendering. */
+    static const nt_texture_format_t attachments[] = {NT_TEXTURE_FORMAT_RGBA8,   NT_TEXTURE_FORMAT_R8,      NT_TEXTURE_FORMAT_RGBA16F,
+                                                      NT_TEXTURE_FORMAT_DEPTH16, NT_TEXTURE_FORMAT_DEPTH24, NT_TEXTURE_FORMAT_DEPTH32F};
+    for (size_t i = 0; i < NT_COUNTOF(attachments); i++) {
+        const nt_texture_format_t format = attachments[i];
+        if (format != NT_TEXTURE_FORMAT_RGBA16F || caps->has_float_render_target) {
+            caps->sample_counts[format] = exact ? gl_sample_counts(nt_gfx_gl_texture_format(format).internal) : 1;
+        }
+    }
+    caps->max_texture_size = gl_limit(GL_MAX_TEXTURE_SIZE);
+    caps->uniform_buffer_offset_alignment = gl_limit(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT);
+    caps->max_varying_components = gl_limit(GL_MAX_VARYING_COMPONENTS);
+    caps->max_vertex_uniform_components = gl_limit(GL_MAX_VERTEX_UNIFORM_COMPONENTS);
+    caps->max_fragment_uniform_components = gl_limit(GL_MAX_FRAGMENT_UNIFORM_COMPONENTS);
+    caps->max_vertex_uniform_blocks = gl_limit(GL_MAX_VERTEX_UNIFORM_BLOCKS);
+    caps->max_fragment_uniform_blocks = gl_limit(GL_MAX_FRAGMENT_UNIFORM_BLOCKS);
+    caps->max_uniform_block_size = gl_limit(GL_MAX_UNIFORM_BLOCK_SIZE);
 }
 
 /* A name is bound under its own type only, so no other row can hold it. */

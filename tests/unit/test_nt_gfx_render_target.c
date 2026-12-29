@@ -187,10 +187,10 @@ static void test_a_create_that_meets_the_loss_frees_its_slot(void) {
     }
 }
 
-/* The game checks the capability bit and picks its format; gfx does not try and fail. */
+/* Without float rendering the backend reports 0 counts for RGBA16F. The game checks the capability and picks its format; gfx does not try and fail. */
 static void test_make_asserts_on_rgba16f_without_float_rendering(void) {
     nt_texture_t half = make_attachment(NT_TEXTURE_FORMAT_RGBA16F, 64, 32);
-    g_nt_gfx.gpu_caps.has_float_render_target = false;
+    g_nt_gfx.gpu_caps.sample_counts[NT_TEXTURE_FORMAT_RGBA16F] = 0;
     NT_TEST_EXPECT_ASSERT(make_target(half, NO_TEXTURE));
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_render_target_create_count());
     TEST_ASSERT_TRUE(nt_gfx_render_target_valid(make_target(make_color(), NO_TEXTURE)));
@@ -466,9 +466,9 @@ static void test_read_pixels_asserts_on_depth_only_source(void) {
     nt_gfx_begin_frame(0, 0);
 }
 
-/* WebGL reads RGBA/UNSIGNED_BYTE only from a normalized color buffer: a half-float target is rejected. */
-static void test_read_pixels_asserts_on_half_float_source(void) {
-    nt_render_target_t rt = make_target(make_attachment(NT_TEXTURE_FORMAT_RGBA16F, 64, 32), NO_TEXTURE);
+/* An R8 target is a normalized color too, but holds no RGBA8 texels to return. */
+static void test_read_pixels_asserts_on_a_source_that_is_not_rgba8(void) {
+    nt_render_target_t rt = make_target(make_attachment(NT_TEXTURE_FORMAT_R8, 64, 32), NO_TEXTURE);
     uint8_t pixel[4];
 
     nt_gfx_end_frame();
@@ -796,7 +796,7 @@ static void test_pass_discarding_window_color_asserts(void) {
 // #region multisampled targets
 static nt_texture_t make_msaa(nt_texture_format_t format, uint8_t samples) { return nt_gfx_make_texture(&(nt_texture_desc_t){.width = 64, .height = 32, .format = format, .samples = samples}); }
 
-/* The fake reports sample_counts 1|2|4|8 and sample_counts_rgba16f 1|4. */
+/* The fake reports 1|2|4|8, and 1|4 for RGBA16F. */
 static void expect_mask_assert(nt_texture_format_t format, uint8_t samples) {
     NT_TEST_EXPECT_ASSERT(make_msaa(format, samples));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "is not in gpu_caps"));
@@ -843,8 +843,7 @@ static void test_msaa_texture_sampler_fields_assert(void) {
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_texture_create_count());
 }
 
-/* RGBA8 and DEPTH* take sample_counts (8x here), RGBA16F sample_counts_rgba16f; nothing samples the storage, so it
- * has no default sampler. */
+/* Each format takes the counts of its own mask; nothing samples the storage, so it has no default sampler. */
 static void test_msaa_texture_takes_its_format_mask_and_no_sampler(void) {
     const nt_texture_t color = make_msaa(NT_TEXTURE_FORMAT_RGBA8, 8);
     const nt_texture_t depth = make_msaa(NT_TEXTURE_FORMAT_DEPTH24, 8);
@@ -1069,7 +1068,7 @@ int main(void) {
     RUN_TEST(test_pass_sequencing_and_capacity_misuse_assert);
     RUN_TEST(test_read_pixels_asserts_inside_a_frame);
     RUN_TEST(test_read_pixels_asserts_on_depth_only_source);
-    RUN_TEST(test_read_pixels_asserts_on_half_float_source);
+    RUN_TEST(test_read_pixels_asserts_on_a_source_that_is_not_rgba8);
     RUN_TEST(test_read_pixels_asserts_on_a_rect_outside_the_target);
     RUN_TEST(test_read_pixels_asserts_on_a_destroyed_source);
     RUN_TEST(test_read_pixels_reads_an_rgba8_target_between_frames);
