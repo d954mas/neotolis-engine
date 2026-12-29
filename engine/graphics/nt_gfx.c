@@ -282,6 +282,7 @@ _Static_assert(NT_GFX_MAX_TEXTURE_SLOTS <= 8, "texture unit masks are uint8_t");
 
 static void discard_texture_set(void) { s_gfx.texture_set_applied = false; }
 
+/* An absent attachment gives slot 0: all zero, format INVALID. */
 static const nt_gfx_texture_meta_t *render_target_attachment_meta(uint32_t rt_slot, int attachment) {
     return &s_gfx.texture_metas[nt_pool_slot_index(s_gfx.render_target_metas[rt_slot].attachments[attachment].id)];
 }
@@ -443,10 +444,6 @@ void nt_gfx_marker_pop(void) {
     NT_ASSERT(g_nt_gfx_capture.marker_depth > 0 && "nt_gfx_marker_pop: no open marker");
     g_nt_gfx_capture.marker_depth--;
     NT_GFX_RECORD(NT_GFX_EVENT_MARKER_POP, 0, (void)0);
-}
-
-static uint32_t render_target_attachment_format(uint32_t rt_slot, int attachment) {
-    return s_gfx.render_target_metas[rt_slot].attachments[attachment].id != 0 ? render_target_attachment_meta(rt_slot, attachment)->format : 0;
 }
 
 static nt_gfx_source_t *source_keep(const char *text) {
@@ -631,8 +628,8 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
                 event->data.render_target.depth = s_gfx.render_target_metas[slot].attachments[NT_GFX_RT_DEPTH].id;
                 event->data.render_target.width = render_target_size_meta(slot)->width;
                 event->data.render_target.height = render_target_size_meta(slot)->height;
-                event->data.render_target.color_format = render_target_attachment_format(slot, NT_GFX_RT_COLOR);
-                event->data.render_target.depth_format = render_target_attachment_format(slot, NT_GFX_RT_DEPTH);
+                event->data.render_target.color_format = render_target_attachment_meta(slot, NT_GFX_RT_COLOR)->format;
+                event->data.render_target.depth_format = render_target_attachment_meta(slot, NT_GFX_RT_DEPTH)->format;
                 event->data.render_target.label = label;
                 break;
             case NT_GFX_OBJECT_INSTANCE_LAYOUT:
@@ -1486,7 +1483,7 @@ static nt_gfx_result_t begin_pass(const nt_pass_desc_t *desc) {
         NT_ASSERT(size->samples == 1 && "begin_pass: a resolve target is single-sampled");
         NT_ASSERT(size->width == width && size->height == height && "begin_pass: the resolve target's and the pass target's sizes differ");
         for (int a = 0; a < NT_GFX_RT_ATTACHMENTS; a++) {
-            const uint8_t format = render_target_attachment_meta(resolve, a)->format; /* INVALID for an absent attachment */
+            const uint8_t format = render_target_attachment_meta(resolve, a)->format;
             NT_ASSERT((format == NT_TEXTURE_FORMAT_INVALID || format == render_target_attachment_meta(render_target_backend, a)->format) &&
                       "begin_pass: the resolve target has an attachment the pass's target lacks or holds in another format");
             /* Firefox stores a DEPTH16 renderbuffer as 24 bits: its blit, the color included, fails. */
