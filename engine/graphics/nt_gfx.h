@@ -448,10 +448,10 @@ typedef struct {
      * nt_texture_level_bytes * layers. NT_TEXTURE_2D: 0. */
     uint16_t layers;
     /* 0 or 1 = single-sampled. N > 1, a power of two: multisampled attachment storage for a render
-     * target; N must be a bit of gpu_caps.sample_counts (RGBA8, R8, DEPTH*) or
-     * sample_counts_rgba16f (RGBA16F). It is never sampled, updated, read or mipmapped: data NULL, level_count <= 1,
-     * gen_mipmaps false, NT_TEXTURE_2D, filters and wrap at their defaults. It has no default sampler;
-     * its pixels reach a sampled texture only through a pass resolve. */
+     * target; N must be a bit of gpu_caps.sample_counts[format]. It is never sampled, updated, read
+     * or mipmapped: data NULL, level_count <= 1, gen_mipmaps false, NT_TEXTURE_2D, filters and wrap at
+     * their defaults. It has no default sampler; its pixels reach a sampled texture only through a pass
+     * resolve. */
     uint8_t samples;
     const char *label; /* debug name; static storage */
 } nt_texture_desc_t;
@@ -1050,10 +1050,9 @@ typedef struct {
     bool has_float_render_target;     /* RGBA16F as a colour attachment (EXT_color_buffer_float / core GL 3.0+) */
     bool has_float_texture_linear;    /* RGBA32F filtering (OES_texture_float_linear / core GL 3.0+) */
     bool has_parallel_shader_compile; /* link completion polled without blocking (KHR_parallel_shader_compile / KHR|ARB) */
-    /* Multisampled render-target sample counts: each bit's value is a count (1|2|4|8...), so
-     * (sample_counts & 4) != 0 means 4x. Only exact counts; 1 = no multisampling. */
-    uint8_t sample_counts;                    /* RGBA8, R8 and every DEPTH* format */
-    uint8_t sample_counts_rgba16f;            /* RGBA16F; 0 without has_float_render_target */
+    /* By format: the exact sample counts of a render-target attachment. Each bit's value is a count (1|2|4|8...), so
+     * (sample_counts[format] & 4) != 0 means 4x; 1 = single-sampled only, 0 = not an attachment on this device. */
+    uint8_t sample_counts[NT_TEXTURE_FORMAT_COUNT];
     uint32_t max_texture_size;                /* GL_MAX_TEXTURE_SIZE, queried at init */
     uint32_t uniform_buffer_offset_alignment; /* GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT: uniform blocks start at a multiple; size frame_capacity by it */
     /* Shader resource limits: a driver may fail a link over them without a log. */

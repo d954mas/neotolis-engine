@@ -388,10 +388,11 @@ chain from that layer alone.
 
 `samples` makes multisampled attachment storage for a render target. `0` and `1`
 both mean single-sampled, `0` being the zero-init spelling. `N > 1` is a power of
-two and a bit of the format's mask in `gpu_caps`: `sample_counts` for `RGBA8`, `R8` and
-every `DEPTH*` format, `sample_counts_rgba16f` for `RGBA16F`. Each bit's value is a
-sample count (`1|2|4|8`...), and only counts the device allocates exactly are set,
-so `(gpu_caps.sample_counts & 4) != 0` means 4x is available; a game builds its
+two and a bit of `gpu_caps.sample_counts[format]`. Each bit's value is a
+sample count (`1|2|4|8`...), and only counts the device allocates exactly are set. The attachment
+formats are `RGBA8`, `R8`, `RGBA16F` and `DEPTH*`; every other format holds 0. All attachments of a
+target share one count, so a game intersects the masks of the formats it uses:
+`(sample_counts[NT_TEXTURE_FORMAT_RGBA8] & sample_counts[NT_TEXTURE_FORMAT_DEPTH24] & 4) != 0` means 4x is available; it builds its
 anti-aliasing choices from the mask. Another format, a count outside the mask, a
 non-power of two, `data`, `level_count > 1`, `gen_mipmaps`, an array, and a filter or
 wrap other than the default (`NEAREST`, `CLAMP_TO_EDGE`) assert. The
@@ -402,8 +403,7 @@ The size limit is `gpu_caps.max_texture_size`, as for every texture. Memory is
 width × height × samples × bytes per texel for each attachment, and creation does
 not poll allocation errors, so a game also picks the count by its memory budget.
 Native GL without `GL_ARB_internalformat_query` (core in GL 4.2) cannot report exact
-counts and reports `sample_counts = 1` and `sample_counts_rgba16f = 1` (0 without
-`has_float_render_target`).
+counts and reports 1 for every attachment format. `RGBA16F` holds 0 without `has_float_render_target`.
 
 `level_count` is the number of mip levels the descriptor declares. `0` and `1` both
 mean base level only, `0` being the zero-init spelling. `N > 1` means levels `0..N-1`;
@@ -621,9 +621,8 @@ handle means that attachment is absent, and at least one must be present. The
 textures must be live, 2D, single-level and of one size, which becomes the target
 size, and of one sample count, which makes the target multisampled when it is above
 1. Color takes `RGBA8`, `R8` or `RGBA16F`, which requires
-`gpu_caps.has_float_render_target`; depth takes a `DEPTH*` format. These are the
-formats with a sample-count mask in `gpu_caps`, so every attachment format can also be
-multisampled. The descriptor carries no sampler state.
+`gpu_caps.has_float_render_target`; depth takes a `DEPTH*` format. The
+descriptor carries no sampler state.
 
 An unsupported color or depth format, `RGBA16F` without float rendering, a
 target with no attachment, and an

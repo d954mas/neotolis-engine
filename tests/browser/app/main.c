@@ -190,7 +190,7 @@ static probe_program_t s_probe_programs[PROBE_COUNT] = {
          .fs_source = "precision highp float; out vec4 color; void main() { color = vec4(0.0, 1.0, 0.0, 1.0); }"},
     [PROBE_OBSERVE] = {.vs_source = "void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}",
                        .fs_source = "precision mediump float;uniform sampler2D tex;layout(std140) uniform Draw{vec4 tint;};out vec4 color;void main(){color=texture(tex,vec2(0.5))*tint;}"},
-    /* A lower-left triangle with a slanted edge across the target; red for the R8 mask, green for the RGBA8 color. */
+    /* A lower-left triangle with a slanted edge across the target, yellow: the R8 mask keeps its red. */
     [PROBE_EDGE] = {.vs_source = "void main(){vec2 p[3]=vec2[3](vec2(-1.0,-1.0),vec2(1.0,-1.0),vec2(-1.0,0.7));gl_Position=vec4(p[gl_VertexID],0.0,1.0);}",
                     .fs_source = "precision mediump float;out vec4 color;void main(){color=vec4(1.0,1.0,0.0,1.0);}"},
     /* read_pixels takes RGBA8 only, so a draw copies depth or an R8 mask into it. */
@@ -694,13 +694,13 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
 }
 
 /* The same passes with samples 4 (resolve) and 1 (copy).
- * Bits: 1 the device reports the count for RGBA8, R8 and depth, 2 an RGBA8 + DEPTH24 target resolves its clear color whole,
+ * Bits: 1 the device reports the count for RGBA8, R8 and DEPTH24, 2 an RGBA8 + DEPTH24 target resolves its clear color whole,
  * 4 a depth-only pass resolves its depth into a texture the next pass samples: the triangle's 0.5 inside, the cleared
- * 1.0 outside, 8 a color pass on another target then loads the same depth: green inside, blue behind, and partial
+ * 1.0 outside, 8 a color pass on another target then loads the same depth: yellow inside, blue behind, and partial
  * coverage on the slanted edge only with 4 samples, 16 an R8 mask on that depth holds the same coverage in red. */
 EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(uint32_t samples) {
     const nt_gfx_gpu_caps_t *caps = nt_gfx_gpu_caps();
-    if ((caps->sample_counts & samples) == 0) {
+    if ((caps->sample_counts[NT_TEXTURE_FORMAT_RGBA8] & caps->sample_counts[NT_TEXTURE_FORMAT_R8] & caps->sample_counts[NT_TEXTURE_FORMAT_DEPTH24] & samples) == 0) {
         return 0;
     }
     uint32_t result = 1U;

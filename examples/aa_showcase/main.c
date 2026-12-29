@@ -102,7 +102,7 @@ typedef enum { AA_OFF, AA_FXAA, AA_MSAA } aa_mode_t;
 
 static struct {
     aa_mode_t mode;
-    uint8_t samples;           /* AA_MSAA: a bit of gpu_caps.sample_counts */
+    uint8_t samples;           /* AA_MSAA: a bit of aa_sample_counts() */
     uint32_t scale_pct;        /* render scale, 50..100 */
     uint16_t width, height;    /* of the targets below */
     nt_texture_t color, depth; /* the scene; multisampled under MSAA */
@@ -161,11 +161,17 @@ static void aa_choose(aa_mode_t mode, uint8_t samples, uint32_t scale_pct) {
     }
 }
 
+/* The counts this GPU offers for both scene attachments. */
+static uint32_t aa_sample_counts(void) {
+    const nt_gfx_gpu_caps_t *caps = nt_gfx_gpu_caps();
+    return (uint32_t)caps->sample_counts[NT_TEXTURE_FORMAT_RGBA8] & caps->sample_counts[NT_TEXTURE_FORMAT_DEPTH24];
+}
+
 /* Before the frame's first pass, with a nonzero window: makes the targets when there are none, when the
  * window size changed or when a context loss freed them. */
 static void aa_apply(void) {
     /* A restored context may run on another adapter, without this count. */
-    if (s_aa.mode == AA_MSAA && (nt_gfx_gpu_caps()->sample_counts & s_aa.samples) == 0) {
+    if (s_aa.mode == AA_MSAA && (aa_sample_counts() & s_aa.samples) == 0) {
         aa_choose(AA_OFF, 0, s_aa.scale_pct);
     }
     if (aa_direct()) {
@@ -281,7 +287,7 @@ static void declare_aa_choice(void) {
         declare_aa_button("aa_off", "Off", AA_OFF, 0);
         declare_aa_button("aa_fxaa", "FXAA", AA_FXAA, 0);
         for (size_t i = 0; i < NT_COUNTOF(msaa_counts); i++) {
-            if ((nt_gfx_gpu_caps()->sample_counts & msaa_counts[i]) != 0) {
+            if ((aa_sample_counts() & msaa_counts[i]) != 0) {
                 declare_aa_button(msaa_ids[i], msaa_texts[i], AA_MSAA, msaa_counts[i]);
             }
         }

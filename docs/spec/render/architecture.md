@@ -78,7 +78,8 @@ The snapshot is the last observed device, for diagnostics and game workarounds
 of known device bugs; feature decisions read `nt_gfx_gpu_caps()`. Context
 creation refreshes the identity before backend setup, so setup failures already
 carry it. `caps` is `nt_gfx_gpu_caps_t` as text
-(`astc=1 bc7=0 etc2=1 float_rt=1 float_linear=1 parallel_compile=1 samples=15 samples_rgba16f=15 max_texture=16384 ubo_align=256 vary=60 vs_uni=1024 fs_uni=896 vs_ubo=12 fs_ubo=12 ubo_size=16384`),
+(`astc=1 bc7=0 etc2=1 float_rt=1 float_linear=1 parallel_compile=1 samples=15,15,15,15,15,15 max_texture=16384 ubo_align=256 vary=60 vs_uni=1024 fs_uni=896 vs_ubo=12 fs_ubo=12 ubo_size=16384`),
+`samples` lists `RGBA8`, `R8`, `RGBA16F`, `DEPTH16`, `DEPTH24` and `DEPTH32F`; the text is
 written after each successful detection at init and restore; the struct itself
 is reset with `g_nt_gfx`. Web publishes only observations made without context
 loss; loss, failed recreation and shutdown keep the previous snapshot. Steady
@@ -1021,8 +1022,7 @@ are the same at every sample count: with one sample the resolve is a copy, which
 needs because no pass samples the depth it is attached to. A game that samples depth only between the two passes
 can skip the copy without multisampling and sample the attached texture itself.
 
-Counts come from `gpu_caps.sample_counts` (`RGBA8`, `R8`, `DEPTH*`) and
-`sample_counts_rgba16f`: masks whose bits are the counts the device allocates
+Counts come from `gpu_caps.sample_counts[format]`: a mask whose bits are the counts the device allocates
 exactly. Switching the count live is making new textures and a new target; the
 context is never recreated. The default framebuffer's `nt_gfx_desc_t.antialias`
 stays a separate, fixed choice.

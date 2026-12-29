@@ -1352,19 +1352,27 @@ void nt_gfx_gl_read_limits(nt_gfx_gpu_caps_t *caps) {
 #if NT_GFX_CAPTURE_ENABLED
     read_window_format();
 #endif
-    caps->sample_counts = 1;
-    caps->sample_counts_rgba16f = caps->has_float_render_target ? 1 : 0;
 #if defined(NT_PLATFORM_WEB)
     const bool exact = true;
 #else
     /* GL 3.3 treats a requested count as a minimum; without the query (core in 4.2) no count is known exactly. */
     const bool exact = glad_glGetInternalformativ != NULL;
 #endif
-    if (exact) {
-        caps->sample_counts =
-            (uint8_t)(gl_sample_counts(GL_RGBA8) & gl_sample_counts(GL_R8) & gl_sample_counts(GL_DEPTH_COMPONENT16) & gl_sample_counts(GL_DEPTH_COMPONENT24) & gl_sample_counts(GL_DEPTH_COMPONENT32F));
-        if (caps->has_float_render_target) {
-            caps->sample_counts_rgba16f = gl_sample_counts(GL_RGBA16F);
+    /* Every render-target attachment format; RGBA16F is one only with float rendering. */
+    static const struct {
+        nt_texture_format_t format;
+        GLenum internal;
+    } attachments[] = {
+        {NT_TEXTURE_FORMAT_RGBA8, GL_RGBA8},
+        {NT_TEXTURE_FORMAT_R8, GL_R8},
+        {NT_TEXTURE_FORMAT_RGBA16F, GL_RGBA16F},
+        {NT_TEXTURE_FORMAT_DEPTH16, GL_DEPTH_COMPONENT16},
+        {NT_TEXTURE_FORMAT_DEPTH24, GL_DEPTH_COMPONENT24},
+        {NT_TEXTURE_FORMAT_DEPTH32F, GL_DEPTH_COMPONENT32F},
+    };
+    for (size_t i = 0; i < NT_COUNTOF(attachments); i++) {
+        if (attachments[i].format != NT_TEXTURE_FORMAT_RGBA16F || caps->has_float_render_target) {
+            caps->sample_counts[attachments[i].format] = exact ? gl_sample_counts(attachments[i].internal) : 1;
         }
     }
     caps->max_texture_size = gl_limit(GL_MAX_TEXTURE_SIZE);

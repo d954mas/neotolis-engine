@@ -178,7 +178,8 @@ The source uses any `sampler2D` color format — the uncompressed set (`R8`,
 (`ETC2_RGB8`, `ETC2_RGBA8`, `BC7_RGBA`, `ASTC_4x4_RGBA`) and the sRGB formats
 (`SRGB8_ALPHA8`, `SRGB8` and the compressed twins), which it reads as linear
 values; integer and depth formats are invalid. `temp` and
-`dest` are distinct valid `RGBA8` targets matching the source size. The helper
+`dest` are distinct valid targets of any color format matching the source size; channels their format
+lacks are dropped, so an `R8` mask blurs through `R8` targets. The helper
 samples the source `NEAREST` with clamped edges, whatever its default sampler;
 taps land on texel centres. Its own passes start with the whole-target scissor, so the
 caller's scissor does not affect it. The helper does not restore prior graphics

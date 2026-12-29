@@ -185,11 +185,12 @@ const nt_gfx_device_info_t *nt_gfx_device_info(void) { return &g_nt_gfx_device_i
 static void record_caps(const nt_gfx_gpu_caps_t *caps) {
     (void)snprintf(
         g_nt_gfx_device_info.caps, sizeof(g_nt_gfx_device_info.caps),
-        "astc=%d bc7=%d etc2=%d float_rt=%d float_linear=%d parallel_compile=%d samples=%u samples_rgba16f=%u max_texture=%u ubo_align=%u vary=%u vs_uni=%u fs_uni=%u vs_ubo=%u fs_ubo=%u ubo_size=%u",
+        "astc=%d bc7=%d etc2=%d float_rt=%d float_linear=%d parallel_compile=%d samples=%u,%u,%u,%u,%u,%u max_texture=%u ubo_align=%u vary=%u vs_uni=%u fs_uni=%u vs_ubo=%u fs_ubo=%u ubo_size=%u",
         (int)caps->has_astc, (int)caps->has_bc7, (int)caps->has_etc2, (int)caps->has_float_render_target, (int)caps->has_float_texture_linear, (int)caps->has_parallel_shader_compile,
-        (unsigned)caps->sample_counts, (unsigned)caps->sample_counts_rgba16f, (unsigned)caps->max_texture_size, (unsigned)caps->uniform_buffer_offset_alignment, (unsigned)caps->max_varying_components,
-        (unsigned)caps->max_vertex_uniform_components, (unsigned)caps->max_fragment_uniform_components, (unsigned)caps->max_vertex_uniform_blocks, (unsigned)caps->max_fragment_uniform_blocks,
-        (unsigned)caps->max_uniform_block_size);
+        (unsigned)caps->sample_counts[NT_TEXTURE_FORMAT_RGBA8], (unsigned)caps->sample_counts[NT_TEXTURE_FORMAT_R8], (unsigned)caps->sample_counts[NT_TEXTURE_FORMAT_RGBA16F],
+        (unsigned)caps->sample_counts[NT_TEXTURE_FORMAT_DEPTH16], (unsigned)caps->sample_counts[NT_TEXTURE_FORMAT_DEPTH24], (unsigned)caps->sample_counts[NT_TEXTURE_FORMAT_DEPTH32F],
+        (unsigned)caps->max_texture_size, (unsigned)caps->uniform_buffer_offset_alignment, (unsigned)caps->max_varying_components, (unsigned)caps->max_vertex_uniform_components,
+        (unsigned)caps->max_fragment_uniform_components, (unsigned)caps->max_vertex_uniform_blocks, (unsigned)caps->max_fragment_uniform_blocks, (unsigned)caps->max_uniform_block_size);
 }
 
 /* ---- File-scope internal state ---- */
@@ -1095,18 +1096,6 @@ void nt_gfx_shutdown(void) {
 }
 
 const nt_gfx_gpu_caps_t *nt_gfx_gpu_caps(void) { return &g_nt_gfx.gpu_caps; }
-
-/* The gpu_caps mask of the counts an attachment of this format allocates exactly, bit 1 = single-sampled; 0 = the
- * device or the engine has no attachment of this format. A format joins a shared mask only if every device renders to it. */
-static uint8_t attachment_sample_counts(nt_texture_format_t format) {
-    if (format == NT_TEXTURE_FORMAT_RGBA16F) {
-        return g_nt_gfx.gpu_caps.sample_counts_rgba16f;
-    }
-    if (format == NT_TEXTURE_FORMAT_RGBA8 || format == NT_TEXTURE_FORMAT_R8 || nt_texture_format_is_depth(format)) {
-        return g_nt_gfx.gpu_caps.sample_counts;
-    }
-    return 0;
-}
 
 static bool texture_filter_uses_linear(nt_texture_filter_t filter) { return filter != NT_FILTER_NEAREST && filter != NT_FILTER_NEAREST_MIPMAP_NEAREST; }
 
@@ -2015,8 +2004,7 @@ static nt_gfx_result_t make_texture(const nt_texture_desc_t *desc, nt_texture_t 
     const uint8_t samples = local_desc.samples > 1 ? local_desc.samples : 1;
     if (samples > 1) {
         NT_ASSERT((samples & (samples - 1U)) == 0 && "make_texture: samples must be a power of two");
-        const uint8_t counts = attachment_sample_counts(local_desc.format);
-        NT_ASSERT((counts & samples) != 0 && "make_texture: samples is not in gpu_caps.sample_counts (RGBA8, R8, DEPTH*) or sample_counts_rgba16f (RGBA16F)");
+        NT_ASSERT((g_nt_gfx.gpu_caps.sample_counts[local_desc.format] & samples) != 0 && "make_texture: samples is not in gpu_caps.sample_counts of the format");
         NT_ASSERT(local_desc.data == NULL && local_desc.level_count <= 1 && local_desc.type == NT_TEXTURE_2D && "make_texture: multisampled storage is a single-level 2D texture without data");
     }
     // #endregion
@@ -2115,7 +2103,7 @@ static nt_gfx_result_t make_render_target(const nt_render_target_desc_t *desc, n
         size = meta;
     }
     /* After the context_lost check: a lost probe reports zero caps. The game checks the bit and picks its format. */
-    NT_ASSERT((desc->color.id == 0 || (!nt_texture_format_is_depth(formats[NT_GFX_RT_COLOR]) && attachment_sample_counts(formats[NT_GFX_RT_COLOR]) != 0)) &&
+    NT_ASSERT((desc->color.id == 0 || (!nt_texture_format_is_depth(formats[NT_GFX_RT_COLOR]) && g_nt_gfx.gpu_caps.sample_counts[formats[NT_GFX_RT_COLOR]] != 0)) &&
               "make_render_target: color texture must be RGBA8, R8, or RGBA16F with gpu_caps.has_float_render_target");
     NT_ASSERT((desc->depth.id == 0 || nt_texture_format_is_depth(nt_gfx_texture_format(desc->depth))) && "make_render_target: depth texture must be DEPTH*");
 

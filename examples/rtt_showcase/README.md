@@ -42,9 +42,8 @@ Build and run the native example, then confirm:
    `nt_postfx_blur` using caller-supplied source, temp, and destination targets.
    Drag the `Blur radius` UI slider and confirm the blur strength changes
    continuously while its text value updates.
-3. Press `R`. The target size changes, the scene redraws, and the display
-   recovers without rebinding sampled target/color/depth handles. The top status
-   bar stays green when handle stability is intact.
+3. Press `R`. The targets are made again at the next size, and all four panels
+   recover.
 4. Drag the `Sample zoom` UI slider and confirm the sampled raw/blur panels zoom
    into the same offscreen texture without changing the two bottom panels. Its
    text value should update in-place.
