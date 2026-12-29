@@ -7,6 +7,7 @@
 #include "unity.h"
 #include "window/nt_window.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -2727,6 +2728,75 @@ static void test_half_float_msaa_with_depth_resolves_values_above_one(void) {
     nt_gfx_destroy_texture(depth);
     destroy_target(resolved);
 }
+
+enum { SLOPED_W = 32, SLOPED_H = 16 };
+/* Its depth slopes in x and y, so a flipped or cropped resolve shows. */
+static const char *s_sloped_vs = "void main() {\n"
+                                 "    vec2 p[3] = vec2[3](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 0.7));\n"
+                                 "    vec2 v = p[gl_VertexID];\n"
+                                 "    gl_Position = vec4(v, v.x * 0.3 + v.y * 0.15, 1.0);\n"
+                                 "}\n";
+
+/* The window depth of the triangle at a pixel's center; row 0 is the bottom. */
+static float sloped_depth(int x, int y) {
+    const float clip_x = (((float)x + 0.5F) / (float)SLOPED_W * 2.0F) - 1.0F;
+    const float clip_y = (((float)y + 0.5F) / (float)SLOPED_H * 2.0F) - 1.0F;
+    return (((clip_x * 0.3F) + (clip_y * 0.15F)) * 0.5F) + 0.5F;
+}
+
+/* A resolved pixel lies between its samples, so within the slope across one pixel. */
+static void assert_sloped_depth(nt_texture_t depth) {
+    float texels[SLOPED_W * SLOPED_H] = {0};
+    nt_gfx_backend_bind_texture_unit(nt_gfx_test_texture_backend_id(depth), nt_gfx_test_sampler_backend_id(nt_gfx_get_texture_default_sampler(depth)), 0);
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, GL_FLOAT, texels);
+    const float slope = (0.3F / (float)SLOPED_W) + (0.15F / (float)SLOPED_H);
+    TEST_ASSERT_TRUE(fabsf(texels[0] - sloped_depth(0, 0)) <= slope);
+    TEST_ASSERT_TRUE(fabsf(texels[24] - sloped_depth(24, 0)) <= slope);
+    TEST_ASSERT_TRUE(fabsf(texels[(size_t)10 * SLOPED_W] - sloped_depth(0, 10)) <= slope);
+    TEST_ASSERT_TRUE(fabsf(texels[(SLOPED_W * SLOPED_H) - 1] - 1.0F) <= 0.0001F); /* cleared */
+}
+
+static nt_texture_t make_sloped_attachment(nt_texture_format_t format, uint8_t samples) {
+    return nt_gfx_make_texture(&(nt_texture_desc_t){.width = SLOPED_W, .height = SLOPED_H, .format = format, .samples = samples});
+}
+
+/* The attachments of the destination choose what resolves: color and depth, or depth alone. Its depth starts at 0, so a
+ * blit without the depth fails. */
+static void test_resolve_writes_color_and_depth(void) {
+    require_samples(g_nt_gfx.gpu_caps.sample_counts, 4);
+    /* The shared fixture holds three textures and three targets. */
+    nt_gfx_shutdown();
+    nt_gfx_desc_t desc = nt_gfx_desc_defaults();
+    nt_gfx_init(&desc);
+    nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+    const nt_pipeline_t pipeline = make_test_pipeline(s_sloped_vs, s_depth_fs, true);
+    const nt_texture_format_t formats[] = {NT_TEXTURE_FORMAT_DEPTH24, NT_TEXTURE_FORMAT_DEPTH32F};
+    for (uint32_t f = 0; f < 2; f++) {
+        const nt_texture_t depths[] = {make_sloped_attachment(formats[f], 1), make_sloped_attachment(formats[f], 1)};
+        const nt_render_target_t msaa =
+            nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = make_sloped_attachment(NT_TEXTURE_FORMAT_RGBA8, 4), .depth = make_sloped_attachment(formats[f], 4)});
+        const nt_render_target_t resolved[] = {
+            nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = make_sloped_attachment(NT_TEXTURE_FORMAT_RGBA8, 1), .depth = depths[0]}),
+            nt_gfx_make_render_target(&(nt_render_target_desc_t){.depth = depths[1]}),
+        };
+        for (uint32_t r = 0; r < 2; r++) {
+            nt_gfx_begin_pass(&(nt_pass_desc_t){.target = resolved[r], .clear_depth = 0.0F});
+            nt_gfx_end_pass();
+            nt_gfx_begin_pass(&(nt_pass_desc_t){.target = msaa, .clear_color = {0, 0, 1, 1}, .clear_depth = 1.0F, .discard_color = true, .discard_depth = true, .resolve_target = resolved[r]});
+            nt_gfx_bind_pipeline(pipeline);
+            bind_empty_vertex_input();
+            nt_gfx_draw(0, 3);
+            nt_gfx_end_pass();
+            nt_gfx_frame_execute();
+            TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
+            assert_sloped_depth(depths[r]);
+        }
+        uint8_t pixels[SLOPED_W * SLOPED_H * 4] = {0};
+        read_target(resolved[0], SLOPED_W, SLOPED_H, pixels, sizeof(pixels)); /* rows run top-down */
+        assert_rgba(&pixels[(size_t)(SLOPED_H - 1) * SLOPED_W * 4U], 1, 255, 255, 255, 255);
+        assert_rgba(&pixels[(size_t)(SLOPED_W - 1) * 4U], 1, 0, 0, 255, 255);
+    }
+}
 // #endregion
 
 /* Lists per format, descending as GL returns them; 6 is not a power of two. */
@@ -2787,6 +2857,7 @@ int main(void) {
     RUN_TEST(test_resolve_follows_the_destination);
     RUN_TEST(test_a_later_load_color_pass_resolves);
     RUN_TEST(test_half_float_msaa_with_depth_resolves_values_above_one);
+    RUN_TEST(test_resolve_writes_color_and_depth);
     RUN_TEST(test_pass_load_preserves_color_and_depth_independently);
     RUN_TEST(test_pass_clear_covers_attachment_and_starts_with_whole_target_scissor);
     RUN_TEST(test_read_pixels_to_buffer_gives_bottom_up_bgra);

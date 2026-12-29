@@ -494,10 +494,9 @@ typedef struct {
     /* Contents are undefined after end_pass; texture handles stay valid.
      * discard_depth also discards stencil; discard_color requires a render target. */
     bool discard_color, discard_depth;
-    /* Where the multisampled color goes: at end_pass, before the discards, its samples are resolved (usually
-     * averaged) into this target's color, a single-sampled texture of the color's size and format; the target has no
-     * depth. Later passes sample that texture. INVALID = no resolve; depth never resolves. Sampling it inside this
-     * pass asserts. */
+    /* At end_pass, before the discards, every attachment of this single-sampled target receives the pass's multisampled
+     * one of the same kind, size and format: color usually averaged, depth (not DEPTH16) between the pixel's nearest
+     * and farthest sample. Sampling them inside this pass asserts. INVALID = no resolve. */
     nt_render_target_t resolve_target;
 } nt_pass_desc_t;
 
@@ -1271,7 +1270,7 @@ void nt_gfx_bind_vertex_input_instanced(nt_vertex_input_t vi, nt_instance_layout
 /* Applies the complete active sampler interface of the bound pipeline's program.
  * `bindings` is borrowed only for this call and may be NULL iff count is zero.
  * Inactive names are ignored before their handles are read. Contract violations
- * assert, including sampling an attachment of the active render target and a texture
+ * assert, including sampling an attachment of the pass's target or resolve target and a texture
  * husk the owner did not recreate after a restore. A context loss (also one a lazy
  * sampler recreate meets) publishes no set and no backend bind. A set that changes no
  * unit of the pass ends CACHE. */

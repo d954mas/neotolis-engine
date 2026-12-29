@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 type Hooks = { ready: boolean; programs_ready(): boolean; msaa_probe(): number; restore_frames(): number };
 type Probe = { active: boolean; calls: { name: string; target: number }[]; errors: number[] };
 
-test('multisampled targets resolve whole, invalidate the read framebuffer after the blit, and survive a restore', async ({ page }) => {
+test('multisampled targets resolve color and depth whole, invalidate the read framebuffer after the blit, and survive a restore', async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -40,13 +40,15 @@ test('multisampled targets resolve whole, invalidate the read framebuffer after 
       probe.active = false;
       return { result, calls: probe.calls, errors: probe.errors };
     });
-    // Every WebGL 2 device supports 4x for RGBA8 and DEPTH24 (MAX_SAMPLES >= 4); bit 4 needs partial edge coverage.
-    expect(run.result).toBe(7);
+    // Every WebGL 2 device supports 4x for RGBA8 and DEPTH24 (MAX_SAMPLES >= 4); bit 8 needs partial edge coverage.
+    expect(run.result).toBe(15);
     expect(run.errors).toEqual([]);
-    // Each resolve is a blit followed directly by an invalidate of the read framebuffer (the ANGLE Vulkan fast path).
+    // Each resolve is a blit followed directly by an invalidate of the read framebuffer (the ANGLE Vulkan fast path);
+    // the depth prepass, second here, keeps its samples for the color pass.
     const READ_FRAMEBUFFER = 0x8ca8;
     expect(run.calls).toEqual([
       { name: 'blitFramebuffer', target: 0 }, { name: 'invalidateFramebuffer', target: READ_FRAMEBUFFER },
+      { name: 'blitFramebuffer', target: 0 },
       { name: 'blitFramebuffer', target: 0 }, { name: 'invalidateFramebuffer', target: READ_FRAMEBUFFER },
     ]);
     if (cycle === 0) {
