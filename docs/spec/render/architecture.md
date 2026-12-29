@@ -1126,7 +1126,7 @@ before the latch are issued and do nothing on a lost context. The tables stay un
 begin_frame that takes the lost event, so the recorded stream and capture stay
 consistent; a frame can see `context_restored` and a new latched loss together.
 `nt_gfx_init` latches the same way when its capability probe meets a loss, so
-nothing is made from the zero caps a lost context reports.
+nothing is made from the caps of a probe that learned nothing.
 On a lost context pass calls keep their sequencing asserts and record nothing:
 `begin_pass` still opens the pass, pass-scoped calls end `CONTEXT_LOST` after the
 pass check, and `end_pass` closes the pass (its END is a backend no-op without a BEGIN).

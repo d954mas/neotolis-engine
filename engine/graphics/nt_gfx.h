@@ -1051,7 +1051,8 @@ typedef struct {
     bool has_float_texture_linear;    /* RGBA32F filtering (OES_texture_float_linear / core GL 3.0+) */
     bool has_parallel_shader_compile; /* link completion polled without blocking (KHR_parallel_shader_compile / KHR|ARB) */
     /* By format: the exact sample counts of a render-target attachment. Each bit's value is a count (1|2|4|8...), so
-     * (sample_counts[format] & 4) != 0 means 4x; 1 = single-sampled only, 0 = not an attachment on this device. */
+     * (sample_counts[format] & 4) != 0 means 4x; 1 = single-sampled only, 0 = not an attachment on this device.
+     * Attachments of one target share a count: AND the masks of its formats. */
     uint8_t sample_counts[NT_TEXTURE_FORMAT_COUNT];
     uint32_t max_texture_size;                /* GL_MAX_TEXTURE_SIZE, queried at init */
     uint32_t uniform_buffer_offset_alignment; /* GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT: uniform blocks start at a multiple; size frame_capacity by it */

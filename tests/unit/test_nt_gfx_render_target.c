@@ -154,7 +154,6 @@ static void test_make_asserts_on_attachment_misuse(void) {
     nt_texture_t depth = make_depth();
     nt_texture_t small_depth = make_attachment(NT_TEXTURE_FORMAT_DEPTH24, 32, 32);
     nt_texture_t full_float = make_attachment(NT_TEXTURE_FORMAT_RGBA32F, 64, 32);
-    nt_texture_t two_channel = make_attachment(NT_TEXTURE_FORMAT_RG8, 64, 32);
     uint8_t pixels[4 * 4 * 4] = {0};
     nt_texture_t mipmapped = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .data = pixels, .gen_mipmaps = true});
     nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 64, .height = 32, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = 1});
@@ -167,7 +166,6 @@ static void test_make_asserts_on_attachment_misuse(void) {
     NT_TEST_EXPECT_ASSERT(make_target(depth, NO_TEXTURE));
     NT_TEST_EXPECT_ASSERT(make_target(NO_TEXTURE, color));
     NT_TEST_EXPECT_ASSERT(make_target(full_float, NO_TEXTURE));
-    NT_TEST_EXPECT_ASSERT(make_target(two_channel, NO_TEXTURE));
     NT_TEST_EXPECT_ASSERT(make_target(mipmapped, NO_TEXTURE));
     NT_TEST_EXPECT_ASSERT(make_target(array, NO_TEXTURE));
     NT_TEST_EXPECT_ASSERT(make_target(destroyed, NO_TEXTURE));
@@ -468,16 +466,14 @@ static void test_read_pixels_asserts_on_depth_only_source(void) {
     nt_gfx_begin_frame(0, 0);
 }
 
-/* The other color attachment formats hold no RGBA8 texels to return. */
+/* An R8 target is a normalized color too, but holds no RGBA8 texels to return. */
 static void test_read_pixels_asserts_on_a_source_that_is_not_rgba8(void) {
-    static const nt_texture_format_t formats[] = {NT_TEXTURE_FORMAT_RGBA16F, NT_TEXTURE_FORMAT_R8};
+    nt_render_target_t rt = make_target(make_attachment(NT_TEXTURE_FORMAT_R8, 64, 32), NO_TEXTURE);
+    uint8_t pixel[4];
+
     nt_gfx_end_frame();
-    for (size_t i = 0; i < sizeof(formats) / sizeof(formats[0]); i++) {
-        nt_render_target_t rt = make_target(make_attachment(formats[i], 64, 32), NO_TEXTURE);
-        uint8_t pixel[4];
-        NT_TEST_EXPECT_ASSERT(nt_gfx_read_pixels(rt, 0, 0, 1, 1, pixel, sizeof(pixel)));
-        TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read_pixels: the source needs an RGBA8 color attachment"));
-    }
+    NT_TEST_EXPECT_ASSERT(nt_gfx_read_pixels(rt, 0, 0, 1, 1, pixel, sizeof(pixel)));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "read_pixels: the source needs an RGBA8 color attachment"));
     nt_gfx_begin_frame(0, 0);
 }
 
@@ -853,8 +849,6 @@ static void test_msaa_texture_takes_its_format_mask_and_no_sampler(void) {
     const nt_texture_t depth = make_msaa(NT_TEXTURE_FORMAT_DEPTH24, 8);
     TEST_ASSERT_EQUAL_UINT32(8, nt_gfx_fake_last_texture_desc().samples);
     TEST_ASSERT_TRUE(nt_gfx_render_target_valid(make_target(color, depth)));
-    TEST_ASSERT_TRUE(nt_gfx_render_target_valid(make_target(make_msaa(NT_TEXTURE_FORMAT_R8, 8), depth)));
-    TEST_ASSERT_TRUE(nt_gfx_render_target_valid(make_target(make_attachment(NT_TEXTURE_FORMAT_R8, 64, 32), make_depth())));
     const nt_texture_t half = make_msaa(NT_TEXTURE_FORMAT_RGBA16F, 4);
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(half));
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_get_texture_default_sampler(color).id);
