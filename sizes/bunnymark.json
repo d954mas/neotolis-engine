@@ -10486,5 +10486,51 @@
       "raw": 3312690,
       "gzip": 1057392
     }
+  },
+  {
+    "commit": "5bfb100",
+    "date": "2026-12-29T06:46:25Z",
+    "files": {
+      "index.html": {
+        "raw": 1768,
+        "gzip": 999
+      },
+      "index_simd.wasm": {
+        "raw": 456389,
+        "gzip": 209316
+      },
+      "index.wasm": {
+        "raw": 427621,
+        "gzip": 203210
+      },
+      "index_simd.js": {
+        "raw": 22616,
+        "gzip": 9150
+      },
+      "index.js": {
+        "raw": 22616,
+        "gzip": 9145
+      },
+      "assets/bunnymark_hd.ntpack": {
+        "raw": 2797284,
+        "gzip": 824831
+      },
+      "assets/bunnymark_sd.ntpack": {
+        "raw": 33860,
+        "gzip": 12910
+      }
+    },
+    "engine": {
+      "raw": 480773,
+      "gzip": 219465
+    },
+    "resources": {
+      "raw": 2831144,
+      "gzip": 837741
+    },
+    "total": {
+      "raw": 3311917,
+      "gzip": 1057206
+    }
   }
 ]
