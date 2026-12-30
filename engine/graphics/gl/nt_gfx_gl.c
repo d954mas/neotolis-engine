@@ -97,7 +97,7 @@ typedef struct {
     bool polygon_offset_enabled;
     float polygon_offset_factor;
     float polygon_offset_units;
-    uint32_t program_slot; /* index into s_programs; the pipeline borrows it. 0 = free slot */
+    uint32_t program_slot; /* index into s_programs; 0 = free slot */
 } nt_gfx_gl_pipeline_t;
 
 /* Program reflection lives here, not on the pipelines of the program. */

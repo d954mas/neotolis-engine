@@ -34,17 +34,20 @@ Clear the name (`nt_resource_clear`) before destroying the shader, and after a c
 the shader again and bind it. Pack shaders come back by themselves.
 
 **Replacing shaders.** Assign or bind another shader under the name; every material that names
-it takes the new pair at the step that finds both names `NT_ASSET_STATE_READY`. Unless that pair is already linked, it then draws nothing until
-the link finishes, one frame at least. For a change without a gap, name the new pair in a second
-material and switch once `nt_material_ready` is true.
+it takes the new pair at the step that finds both names `NT_ASSET_STATE_READY`. Unless that pair is
+already linked, it then draws nothing until the link finishes, one frame at least. For a change without
+a gap, name the new pair in a second material and switch once `nt_material_ready` is true.
 
 To replace both shaders, assign both names in one frame. One may be created a few steps before the
 other (activation budget, another pack still loading), and the material never links a new shader with
 an old one: it keeps its program until both have arrived. A replaced pack shader is destroyed one step
 after the new one shows and takes that program along, so the gap starts then. If the new pack is `FAILED`, the
 material waits for `nt_resource_retry` or another assignment; after a context loss it has no old program to
-draw with meanwhile. Unloading the new pack halfway leaves the names on whatever they show, possibly a mixed pair:
-assign the pack to go back to first.
+draw with meanwhile.
+
+Unloading the new pack halfway empties the name that already shows its shader: the material draws nothing
+until that name is assigned again. If the new shaders come from two packs, unloading only one of them can
+mix the pair: its name keeps the old shader, now `READY`, next to the new one. Assign both names first.
 
 Old and new programs exist together until the old shaders die: `max_programs` must hold both. Old
 shaders the game keeps alive, under another name or as its own objects, keep their programs.

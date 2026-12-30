@@ -733,7 +733,7 @@ static void test_pipeline_cache_hit_defines_nothing(void) {
     TEST_ASSERT_EQUAL_UINT32(1, cache);
 }
 
-/* A pair's program is asked for again on every restore or material change: a hit is one CACHE pair, no definition, and
+/* nt_material_step asks for a live pair again whenever any resource changes: a hit is one CACHE pair, no definition, and
  * the first label stays. */
 static void test_program_cache_hit_defines_nothing_and_keeps_the_label(void) {
     const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});

@@ -224,7 +224,7 @@ void nt_sprite_renderer_set_material(nt_material_t mat) {
     const nt_material_info_t *mi = nt_material_get_info(mat);
     NT_ASSERT(mi != NULL && "nt_sprite_renderer_set_material: invalid material");
     nt_sprite_material_t *c = &s_sprite.current;
-    /* Programs and pipelines change only before the frame's first pass, so one resolve holds for the frame. */
+    /* Selection follows nt_material_step, and programs do not change after it: one resolve holds for the frame. */
     const uint64_t frame = g_nt_gfx.counters.frame_sequence;
     if (mat.id == c->material.id && frame == c->frame) {
         return;

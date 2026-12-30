@@ -90,8 +90,8 @@ static inline nt_material_desc_t nt_material_desc_defaults(void) {
 /* ---- Material info (read-only query for render module) ---- */
 
 typedef struct {
-    /* Program of the two shaders, taken at create and in nt_material_step. INVALID while a shader is missing, and may
-     * name one still linking or already dead: ask nt_gfx_program_ready(program) before drawing with it. */
+    /* Program of the two shaders, taken at create and in nt_material_step once both have arrived. INVALID before that, and
+     * may name one still linking or already dead: ask nt_gfx_program_ready(program) before drawing with it. */
     nt_program_t program;
     uint32_t attr_map_hashes[NT_MATERIAL_MAX_ATTR_MAP];
     uint8_t attr_map_locations[NT_MATERIAL_MAX_ATTR_MAP];

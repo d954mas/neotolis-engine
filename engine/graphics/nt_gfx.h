@@ -396,7 +396,7 @@ typedef struct {
  * stored densely, so its padding costs nothing. */
 // NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
 typedef struct {
-    /* Borrowed; destroying either of its shaders also destroys this pipeline. */
+    /* Destroying either of its shaders also destroys this pipeline. */
     nt_program_t program;
     bool depth_test;
     bool depth_write;
@@ -1152,11 +1152,9 @@ void nt_gfx_clear(const nt_clear_desc_t *desc);
 /* ---- Resource creation ---- */
 
 nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc);
-/* The program of this exact shader pair: the first call starts the link, later ones return the same handle until either
- * shader dies, so keep both. nt_gfx_begin_frame finishes the link, next frame at the earliest, and asserts link errors (web:
- * a later one), standalone non-sampler uniforms and >NT_GFX_MAX_TEXTURE_SLOTS samplers. Invalid while the context is lost and
- * for a shader whose GPU object a loss discarded; a 0 or stale shader on a live context and a full pool assert.
- * label is an optional debug name in static storage; the first call's stays. */
+/* The program of this exact shader pair, one handle until either shader dies; ready next frame at the earliest. Invalid on a
+ * lost context and for a shader a loss discarded; a 0 or stale shader and a full pool assert. label: optional, static storage,
+ * the first call's stays. Link rules: docs/spec/render/shader.md, "Runtime objects: ShaderCode, Program". */
 nt_program_t nt_gfx_make_program(nt_shader_t vs, nt_shader_t fs, const char *label);
 /* Returns the live pipeline of an equal desc or
  * creates one; gfx owns it until its program is destroyed. Accepts a linking program; binding the

@@ -772,8 +772,8 @@ void test_a_new_program_after_shutdown_does_not_reuse_the_old_pipeline(void) {
     TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_pipeline_create_count());
 }
 
-/* A material still holding a destroyed program is what the whole restore window
- * looks like, so the selection draws nothing rather than trapping. */
+/* Until the next nt_material_step a material still names a program its shader took along: the selection
+ * draws nothing rather than trapping. */
 void test_a_destroyed_program_draws_nothing(void) {
     const nt_shader_t fs = make_stage(NT_SHADER_FRAGMENT);
     const nt_test_shaders_t shaders = nt_test_shaders(make_stage(NT_SHADER_VERTEX), fs);

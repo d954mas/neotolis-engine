@@ -665,7 +665,7 @@ void test_gfx_context_loss_frees_every_program_slot(void) {
     }
 }
 
-/* ---- Program: pipelines borrow it, they never link ---- */
+/* ---- Program: pipelines share it, they never link ---- */
 
 void test_gfx_two_pipelines_share_one_program(void) {
     nt_gfx_fake_reset();

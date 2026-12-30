@@ -255,14 +255,15 @@ A material takes its program from two shader names in `nt_material_step`
 Sprite and text have no staged work: `nt_sprite_renderer_set_material` and
 `nt_text_renderer_set_material` resolve the material for the current gfx frame,
 are called every frame before drawing (asserted), and each emit or draw applies
-its material at the call (`nt_material_apply`). Selecting the same material again
-in one frame is free. Sprite `draw_list` resolves each run's material itself. Each apply binds the
-material's own params, so no draw depends on what another material wrote. A shader, and with it its programs, is destroyed only outside a drawn frame (the frame rule), so a
-pipeline resolved at `set_material` stays live for the frame's draws.
+its material at the call (`nt_material_apply`). Select after the frame's `nt_material_step`:
+selecting the same material again in one frame keeps what the first call resolved. Sprite `draw_list`
+resolves each run's material itself. Each apply binds the material's own params, so no draw depends on
+what another material wrote. A shader, and with it its programs, is destroyed only outside a drawn frame
+(the frame rule), so a pipeline resolved at `set_material` stays live for the frame's draws.
 
-`nt_material_ready(mat)` tells whether the program is linked and every declared texture, or the placeholder, can be bound.
 The mesh, sprite and text renderers skip a material whose program is not ready silently, `set_material`
-included: a linking program is a normal state of every cold start. They do not wait for its textures.
+included: a linking program is a normal state of every cold start. They do not wait for its
+textures; `nt_material_ready` does ([material](../render/material.md#shaders-and-program)).
 
 Every material declares a slot for every sampler its program uses that the
 material owns; a texture owned by the draw (the sprite atlas page, the font curve
