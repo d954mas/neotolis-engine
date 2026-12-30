@@ -146,13 +146,8 @@ static void cb_emit_box(const cb_emit_args_t *e) {
     nt_ui_clay_priv_close_element();
 }
 
-/* gap spacer + the label text child. Per-cell text_color overrides text_base. */
+/* gap spacer + the label text child. */
 static void cb_emit_text(const cb_emit_args_t *e) {
-    nt_ui_label_style_t text_style = e->style->text_base;
-    /* text_color 0 = inherit text_base; 0xFFFFFFFF is literal white (text has no "untinted" sentinel). */
-    if (e->cell->text_color != 0U) {
-        text_style.color = e->cell->text_color;
-    }
     /* Label draws on its own layer; no transform/opacity of its own (whole-widget
      * opacity inherits from the row; scale stays on the indicator unless scale_label). */
     nt_ui_element_data_t *text_data = cb_make_data(NULL, e->label_layer, NULL, -1.0F);
@@ -163,11 +158,11 @@ static void cb_emit_text(const cb_emit_args_t *e) {
      * (label_side != 0), BEFORE it for text-right. Otherwise text-left would
      * push the gap to the row's outer edge and butt the label against the box. */
     if (e->style->label_side != 0U) {
-        nt_ui_label(e->ctx, text_data, e->label, &text_style);
+        nt_ui_label(e->ctx, text_data, e->label, &e->style->text_base);
         CLAY(gap_decl) {}
     } else {
         CLAY(gap_decl) {}
-        nt_ui_label(e->ctx, text_data, e->label, &text_style);
+        nt_ui_label(e->ctx, text_data, e->label, &e->style->text_base);
     }
 }
 
@@ -384,7 +379,7 @@ bool nt_ui_checkbox_tri(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
 
 nt_ui_checkbox_style_t nt_ui_checkbox_style_defaults(void) {
     /* Valid baseline: every cell scale/opacity = 1, no tint. Caller supplies art. */
-    const nt_ui_cb_state_t cell = {.box_tint = 0xFFFFFFFFU, .check_tint = 0xFFFFFFFFU, .text_color = 0U, .scale = 1.0F, .offset_x = 0.0F, .offset_y = 0.0F, .opacity = 1.0F};
+    const nt_ui_cb_state_t cell = {.box_tint = 0xFFFFFFFFU, .check_tint = 0xFFFFFFFFU, .scale = 1.0F, .offset_x = 0.0F, .offset_y = 0.0F, .opacity = 1.0F};
     nt_ui_checkbox_style_t s; /* memset, not = {0}: emscripten -Werror rejects {0} on this aggregate-first struct */
     memset(&s, 0, sizeof s);
     for (int i = 0; i < 4; ++i) {

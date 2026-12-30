@@ -90,7 +90,7 @@ void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
                    .padding = CLAY_PADDING_ALL(style->pad),
                    .layoutDirection = horizontal ? CLAY_LEFT_TO_RIGHT : CLAY_TOP_TO_BOTTOM,
                    .childGap = style->gap},
-        .backgroundColor = (style->bar_bg != 0U) ? nt_ui_unpack_abgr(style->bar_bg) : (Clay_Color){0},
+        .backgroundColor = nt_ui_unpack_abgr(style->bar_bg),
         .userData = (void *)nt_ui_make_element_data(fill_layer, NULL),
     };
     nt_ui_clay_priv_open_element();

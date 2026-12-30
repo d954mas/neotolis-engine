@@ -90,9 +90,6 @@ typedef struct {
     nt_oklab_t bg; /* current eased bg colour */
     nt_oklab_t bd; /* current eased border colour */
 } input_fade_cell_t;
-
-/* Eased OKLab cell -> Clay_Color via the packed gamut-clamp path. */
-static inline Clay_Color oklab_to_clay(nt_oklab_t o) { return nt_ui_unpack_abgr(nt_color_oklab_to_packed(o)); }
 // #endregion
 
 // #region utf8 helpers
@@ -581,8 +578,7 @@ static void emit_text(nt_ui_context_t *ctx, uint8_t text_layer, float x, float y
     nt_ui_clay_priv_close_element();
 }
 
-/* Resolve the active interaction state to a visual skin. Order: disabled > focused > hover > idle.
- * A non-idle skin left ALL-ZERO inherits idle, so hover/disabled look like idle until authored. */
+/* Resolve the active interaction state to a visual skin. Order: disabled > focused > hover > idle. */
 static const nt_ui_input_skin_t *resolve_skin(const nt_ui_input_style_t *style, bool enabled, bool focused, bool hovered) {
     int state = NT_UI_INPUT_IDLE;
     if (!enabled) {
@@ -592,11 +588,7 @@ static const nt_ui_input_skin_t *resolve_skin(const nt_ui_input_style_t *style, 
     } else if (hovered) {
         state = NT_UI_INPUT_HOVER;
     }
-    const nt_ui_input_skin_t *s = &style->skin[state];
-    if (state != NT_UI_INPUT_IDLE && s->bg.art.atlas.id == 0U && s->bg.color == 0U && s->border_color == 0U) {
-        return &style->skin[NT_UI_INPUT_IDLE]; /* unauthored non-idle state: inherit idle */
-    }
-    return s;
+    return &style->skin[state];
 }
 // #endregion
 
@@ -984,15 +976,12 @@ static void emit_field(input_frame_t *f) {
     /* Pick the per-state skin (disabled > focused > hover > idle); the bg/border below all read from it. */
     const nt_ui_input_skin_t *skin = resolve_skin(style, enabled, focused, f->in.hovered);
 
-    nt_ui_internal_apply_bg(&root, skin->bg.art, skin->bg.color, 1.0F);
-
-    const bool has_art = (skin->bg.art.atlas.id != 0U); /* a sprite snaps across states, only a flat fill cross-fades */
-    const bool has_bg = (!has_art && skin->bg.color != 0U);
-    const bool has_border = (style->border_width > 0.0F && skin->border_color != 0U);
-    if (style->state_speed > 0.0F && !has_art && (has_bg || has_border)) {
-        /* An absent channel targets its colour at alpha 0, so toggles fade too. */
-        const nt_oklab_t bg_t = nt_color_packed_to_oklab(skin->bg.color, has_bg);
-        const nt_oklab_t bd_t = nt_color_packed_to_oklab(skin->border_color, has_border);
+    uint32_t fill = skin->bg.color;
+    uint32_t border = skin->border_color;
+    /* Art snaps across states; a flat fill and its border cross-fade. */
+    if (style->state_speed > 0.0F && skin->bg.art.atlas.id == 0U) {
+        const nt_oklab_t bg_t = nt_color_packed_to_oklab(fill);
+        const nt_oklab_t bd_t = nt_color_packed_to_oklab(border);
         input_fade_cell_t *cell = (input_fade_cell_t *)nt_ui_state(ctx, nt_ui_derived_id(id, NT_UI_INPUT_FADE_SALT), (uint32_t)sizeof *cell, NT_UI_INPUT_FADE_TAG);
         if (!cell->seen) {
             /* First-touch / id-replace: snap cur=target, no flash. */
@@ -1007,21 +996,13 @@ static void emit_field(input_frame_t *f) {
             nt_color_oklab_lerp(&cell->bg, bg_t, k);
             nt_color_oklab_lerp(&cell->bd, bd_t, k);
         }
-        if (has_bg) {
-            root.backgroundColor = oklab_to_clay(cell->bg);
-        }
-        if (has_border) {
-            root.border = (Clay_BorderElementConfig){
-                .color = oklab_to_clay(cell->bd),
-                .width = {.left = (uint16_t)style->border_width, .right = (uint16_t)style->border_width, .top = (uint16_t)style->border_width, .bottom = (uint16_t)style->border_width}};
-        }
-    } else {
-        /* state_speed == 0 (default) or sprite-bg: instant snap (no cross-fade). */
-        if (has_border) {
-            root.border = (Clay_BorderElementConfig){
-                .color = nt_ui_unpack_abgr(skin->border_color),
-                .width = {.left = (uint16_t)style->border_width, .right = (uint16_t)style->border_width, .top = (uint16_t)style->border_width, .bottom = (uint16_t)style->border_width}};
-        }
+        fill = nt_color_oklab_to_packed(cell->bg);
+        border = nt_color_oklab_to_packed(cell->bd);
+    }
+    nt_ui_internal_apply_bg(&root, skin->bg.art, fill, 1.0F);
+    if (style->border_width > 0.0F && border >> 24 != 0U) {
+        const uint16_t bw = (uint16_t)style->border_width;
+        root.border = (Clay_BorderElementConfig){.color = nt_ui_unpack_abgr(border), .width = {.left = bw, .right = bw, .top = bw, .bottom = bw}};
     }
     /* No vertical padding: the line is centered and clips on both axes, so a vertical inset would shave
      * descenders. */
@@ -1154,7 +1135,7 @@ nt_ui_input_style_t nt_ui_input_style_defaults(void) {
     s.skin[NT_UI_INPUT_IDLE] = (nt_ui_input_skin_t){.bg = {.color = 0xFF202020U}, .border_color = 0xFF505050U};
     s.skin[NT_UI_INPUT_FOCUSED] = (nt_ui_input_skin_t){.bg = {.color = 0xFF303030U}, .border_color = 0xFF80B0E0U};
     s.skin[NT_UI_INPUT_DISABLED] = (nt_ui_input_skin_t){.bg = {.color = 0xFF181818U}, .border_color = 0xFF383838U}; /* dimmer than idle */
-    /* skin[NT_UI_INPUT_HOVER] left zero -> inherits idle (author fills it to differentiate). */
+    s.skin[NT_UI_INPUT_HOVER] = s.skin[NT_UI_INPUT_IDLE];
     s.caret_color = 0xFFFFFFFFU;
     s.selection_color = 0x80E0B080U; /* translucent blue-grey highlight behind the text */
     s.caret_blink_rate = 1.0F;

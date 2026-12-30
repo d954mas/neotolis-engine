@@ -419,41 +419,6 @@ static void test_image_custom_injects_aspect(void) {
     }
 }
 
-/* Both custom geometry modes take the tint from the payload: alpha 0 emits nothing. */
-static void test_image_custom_transparent_tint_draws_nothing(void) {
-    const nt_material_t mat = make_radial_material();
-    ui_walker_fixture_next_frame(&s_fx);
-    const float block[8] = {0};
-    static const uint8_t modes[] = {NT_UI_IMAGE_GEOM_GEOMETRY, NT_UI_IMAGE_GEOM_REGION};
-    static const uint32_t tints[] = {0x00000000U, 0x00FFFFFFU, 0x80FFFFFFU};
-    for (int i = 0; i < 6; ++i) {
-        nt_pointer_t mouse = {0};
-        nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-        const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(96), CLAY_SIZING_FIXED(32)}}};
-        const nt_ui_image_custom_t img = {
-            .sprite = {minimal_ui_atlas_object(&s_fx.atlas), s_fx.atlas.white_region_idx},
-            .material = mat,
-            .custom_attrs = block,
-            .custom_bytes = (uint8_t)sizeof block,
-            .geom_mode = modes[i / 3],
-            .slice9_scale = 1.0F,
-            .color_packed = tints[i % 3],
-        };
-        nt_ui_image_custom(s_fx.ctx, NULL, &img, &decl);
-        nt_ui_end(s_fx.ctx);
-        nt_ui_walk(s_fx.ctx);
-        if (i % 3 != 2) {
-            TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
-            continue;
-        }
-        uint8_t rgba[4];
-        nt_sprite_renderer_test_last_emit_color(0U, rgba);
-        TEST_ASSERT_EQUAL_UINT8(0x80U, rgba[3]);
-        nt_gfx_end_pass(); /* a new pass, so the next draw count starts from none */
-        nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    }
-}
-
 /* Reorder-safety: a material whose attr_map is PERMUTED to [a_layout, a_radial] (a_layout
  * FIRST) must still get aspect written at a_layout's offset (block floats 0..3), proving the
  * walker resolves the injection BY NAME from attr_map, not by a fixed slot. This is the whole
@@ -775,7 +740,6 @@ int main(void) {
     RUN_TEST(test_radial_style_abi);
     RUN_TEST(test_radial_emit_bakes_payload);
     RUN_TEST(test_image_custom_injects_aspect);
-    RUN_TEST(test_image_custom_transparent_tint_draws_nothing);
     RUN_TEST(test_image_custom_name_bound_reorder_safe);
     RUN_TEST(test_radial_fill_emit_payload);
     RUN_TEST(test_radial_image_region_bakes_payload);

@@ -347,11 +347,8 @@ static uint32_t menu_im_row(nt_ui_menu_t *menu, uint32_t key, const char *label,
      * easing them (a row shown again after a gap snaps there by itself). */
     const bool reopened = style->state_speed > 0.0F && f->opening;
     const nt_ui_anim_interaction_t *a = reopened ? nt_ui_anim_seed(ctx, row_id, &tgt) : nt_ui_anim(ctx, row_id, &tgt, 0.0F, style->state_speed);
-    Clay_Color bg = {0};
-    if (style->item_hover_color != 0U) {
-        bg = nt_ui_unpack_abgr(style->item_hover_color);
-        bg.a = bg.a * a->value_t;
-    }
+    Clay_Color bg = nt_ui_unpack_abgr(style->item_hover_color);
+    bg.a *= a->value_t;
     const uint32_t txt = enabled ? style->text_color : style->text_disabled;
     const nt_ui_label_style_t lbl = {.font_id = style->font_id, .font_size = style->font_size, .color = txt};
     const Clay_ElementDeclaration row = {

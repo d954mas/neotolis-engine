@@ -151,8 +151,7 @@ static void test_click_box_toggles_value(void) {
     TEST_ASSERT_TRUE(value);
 }
 
-/* ---- Test 2: press→release over the LABEL region (not the box) toggles the
- *      same id -- the whole row is one clickable area. ---- */
+/* ---- A cell without art draws neither a box nor its tint as a fill. ---- */
 static void test_box_without_art_draws_no_background(void) {
     bool v = false;
     for (int i = 0; i < 4; ++i) {
@@ -166,6 +165,8 @@ static void test_box_without_art_draws_no_background(void) {
     TEST_ASSERT_EQUAL_UINT32(0U, count_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_IMAGE));
 }
 
+/* ---- Test 2: press→release over the LABEL region (not the box) toggles the
+ *      same id -- the whole row is one clickable area. ---- */
 static void test_click_label_toggles_value(void) {
     bool value = false;
 
@@ -312,59 +313,6 @@ static void test_label_side_order(void) {
 
     box_and_text_x(0U, &box_x, &text_x); /* text-right */
     TEST_ASSERT_TRUE(text_x > box_x);
-}
-
-/* ---- Test 8: per-cell text_color overrides text_base; 0 inherits text_base.color.
- *      Pins the literal-unpack fix (0xFFFFFFFF must mean white, 0 = inherit). ---- */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void test_text_color_override(void) {
-    /* Distinct packed AABBGGRR: a=0xFF b=0x33 g=0x99 r=0xCC. */
-    s_style.checked[NT_UI_CB_IDLE].text_color = 0xFF3399CCU;
-    bool value = true;
-    nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("root")}) { (void)nt_ui_checkbox(s_fx.ctx, NULL, 0, nt_ui_id("cb"), "Enable", &value, &s_style, &s_row_decl, true); }
-    nt_ui_end(s_fx.ctx);
-    const Clay_RenderCommand *text = first_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_TEXT);
-    TEST_ASSERT_NOT_NULL(text);
-    /* Unity built with UNITY_EXCLUDE_FLOAT -> compare integer-valued components as int32_t. */
-    Clay_Color c = text->renderData.text.textColor;
-    TEST_ASSERT_EQUAL_INT32(204, (int32_t)c.r); /* 0xCC */
-    TEST_ASSERT_EQUAL_INT32(153, (int32_t)c.g); /* 0x99 */
-    TEST_ASSERT_EQUAL_INT32(51, (int32_t)c.b);  /* 0x33 */
-    TEST_ASSERT_EQUAL_INT32(255, (int32_t)c.a); /* 0xFF */
-
-    /* text_color 0 -> inherit text_base.color (a non-white base, so inherit is not a white fallback). */
-    s_style.text_base.color = NT_RGBA8(10, 20, 30, 200);
-    for (int state = NT_UI_CB_IDLE; state <= NT_UI_CB_DISABLED; ++state) {
-        s_style.checked[state].text_color = 0U; /* whichever state the pointer leaves the row in */
-    }
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("root")}) { (void)nt_ui_checkbox(s_fx.ctx, NULL, 0, nt_ui_id("cb"), "Enable", &value, &s_style, &s_row_decl, true); }
-    nt_ui_end(s_fx.ctx);
-    text = first_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_TEXT);
-    TEST_ASSERT_NOT_NULL(text);
-    c = text->renderData.text.textColor;
-    TEST_ASSERT_EQUAL_INT32(10, (int32_t)c.r);
-    TEST_ASSERT_EQUAL_INT32(20, (int32_t)c.g);
-    TEST_ASSERT_EQUAL_INT32(30, (int32_t)c.b);
-    TEST_ASSERT_EQUAL_INT32(200, (int32_t)c.a);
-
-    /* 0xFFFFFFFF is literal white, not an "untinted" sentinel. Every state: the pointer at (0,0) now
-     * hovers the laid-out row. */
-    for (int state = NT_UI_CB_IDLE; state <= NT_UI_CB_DISABLED; ++state) {
-        s_style.checked[state].text_color = 0xFFFFFFFFU;
-    }
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("root")}) { (void)nt_ui_checkbox(s_fx.ctx, NULL, 0, nt_ui_id("cb"), "Enable", &value, &s_style, &s_row_decl, true); }
-    nt_ui_end(s_fx.ctx);
-    text = first_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_TEXT);
-    TEST_ASSERT_NOT_NULL(text);
-    c = text->renderData.text.textColor;
-    TEST_ASSERT_EQUAL_INT32(255, (int32_t)c.r);
-    TEST_ASSERT_EQUAL_INT32(255, (int32_t)c.g);
-    TEST_ASSERT_EQUAL_INT32(255, (int32_t)c.b);
-    TEST_ASSERT_EQUAL_INT32(255, (int32_t)c.a);
 }
 
 /* ---- Test: nt_ui_checkbox_style_defaults() is a valid baseline that renders. ---- */
@@ -633,7 +581,6 @@ int main(void) {
     RUN_TEST(test_layer_propagation);
     RUN_TEST(test_scale_label_routing);
     RUN_TEST(test_label_side_order);
-    RUN_TEST(test_text_color_override);
     RUN_TEST(test_style_defaults_valid_baseline);
     RUN_TEST(test_tri_mixed_click_on);
     RUN_TEST(test_tri_never_mixed_via_click);

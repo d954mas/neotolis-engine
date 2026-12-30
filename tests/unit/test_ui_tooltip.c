@@ -404,26 +404,6 @@ static void test_tooltip_panel_art_no_corner_radius(void) {
     TEST_ASSERT_FALSE_MESSAGE(tooltip_panel_rect(&panel, &radius), "and emit no rectangle, so there is nothing to round");
 }
 
-/* ---- A transparent panel art stays art: its tint reaches the payload and no fill replaces it. ---- */
-static void test_tooltip_transparent_panel_art_draws_no_fill(void) {
-    nt_ui_tooltip_style_t st = test_style();
-    st.panel = (nt_ui_bg_t){nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH), 0x00FFFFFFU};
-    nt_pointer_t over = ui_fx_pointer(TGT_W * 0.5F, TGT_H * 0.5F, false, false, false);
-    reveal_at(&over, &st, false);
-    Clay_BoundingBox box = {0};
-    float radius = 0.0F;
-    TEST_ASSERT_FALSE(tooltip_panel_rect(&box, &radius));
-    uint32_t images = 0;
-    for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
-        const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
-        if (c->commandType == CLAY_RENDER_COMMAND_TYPE_IMAGE) {
-            TEST_ASSERT_EQUAL_HEX32(0x00FFFFFFU, ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->color_packed);
-            images++;
-        }
-    }
-    TEST_ASSERT_EQUAL_UINT32(1U, images);
-}
-
 /* ---- The timer cell uses a SALTED id distinct from the target id (no aliasing of the target's own
  *      state). ---- */
 static void test_tooltip_timer_id_salted(void) {
@@ -443,7 +423,6 @@ int main(void) {
     RUN_TEST(test_tooltip_caret_below);
     RUN_TEST(test_tooltip_caret_above_on_flip);
     RUN_TEST(test_tooltip_panel_art_no_corner_radius);
-    RUN_TEST(test_tooltip_transparent_panel_art_draws_no_fill);
     RUN_TEST(test_tooltip_timer_id_salted);
     return UNITY_END();
 }

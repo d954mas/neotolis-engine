@@ -38,12 +38,12 @@ enum { NT_UI_CB_IDLE = 0, NT_UI_CB_HOVER, NT_UI_CB_PRESSED, NT_UI_CB_DISABLED };
 typedef struct {
     nt_atlas_region_ref_t box;   /* indicator / track background */
     nt_atlas_region_ref_t check; /* overlay sprite (checkmark / dot / thumb) */
-    /* Per-part LOCAL packed colors. 0xFFFFFFFF = no tint; text_color 0 = inherit text_base.color. */
-    uint32_t box_tint, check_tint, text_color;
+    /* Per-part LOCAL packed colors. 0xFFFFFFFF = no tint. */
+    uint32_t box_tint, check_tint;
     float scale, offset_x, offset_y; /* whole-widget render-only transform */
     float opacity;                   /* whole-widget, INHERITS to children */
 } nt_ui_cb_state_t;
-_Static_assert(sizeof(nt_ui_cb_state_t) == 64, "nt_ui_cb_state_t stable ABI (2x16 ref + 3 tint + 4 float + 8B align pad)");
+_Static_assert(sizeof(nt_ui_cb_state_t) == 56, "nt_ui_cb_state_t stable ABI (2x16 ref + 2 tint + 4 float)");
 
 /* ONE shared style for all three widgets (strict superset). Layout
  * sizing/padding live on the Clay decl; the FIXED box_w/box_h size only the
@@ -65,7 +65,7 @@ typedef struct {
 /* scale_label occupies one of label_side's former tail padding bytes -> size unchanged.
  * Layers are NOT in the style (mirrors button/label): the indicator layer comes from
  * data->layer, the label layer from the label_layer function arg. */
-_Static_assert(sizeof(nt_ui_checkbox_style_t) == 848, "nt_ui_checkbox_style_t stable ABI");
+_Static_assert(sizeof(nt_ui_checkbox_style_t) == 752, "nt_ui_checkbox_style_t stable ABI");
 
 /* All three are LEAF widgets (no begin/end). Returns `changed` = the frame the value
  * flipped (checkbox/toggle: *value = !*value; radio: *selected = my_value).

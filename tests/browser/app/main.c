@@ -1751,6 +1751,7 @@ int main(int argc, char *argv[]) {
     s_input_style.pad_x = 10.0F;
     s_input_style.skin[NT_UI_INPUT_IDLE].bg.color = 0xFF303438U;
     s_input_style.skin[NT_UI_INPUT_IDLE].border_color = 0xFF505860U;
+    s_input_style.skin[NT_UI_INPUT_HOVER] = s_input_style.skin[NT_UI_INPUT_IDLE];
     s_input_style.skin[NT_UI_INPUT_FOCUSED].bg.color = 0xFF383E44U;
     s_input_style.skin[NT_UI_INPUT_FOCUSED].border_color = 0xFFF0A040U;
     s_input_style.border_width = 1.0F;

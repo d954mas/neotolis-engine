@@ -220,19 +220,19 @@ static void test_image_unresolved_keeps_box_draws_nothing(void) {
     TEST_ASSERT_TRUE(wrap.boundingBox.height == 20.0F); /* NOLINT(cert-flp30-c) exact literal */
 }
 
-/* ---- Test 10: a tint of alpha 0 draws nothing at any opacity; the box stays ---- */
+/* ---- Test 10: a tint of alpha 0, or an opacity of 0, draws nothing; the box stays ---- */
 static void test_image_transparent_tint_draws_nothing(void) {
     const nt_ui_transform_t identity = nt_ui_transform_defaults();
-    static const uint32_t tints[] = {0x00000000U, 0x00FFFFFFU};
-    static const float opacities[] = {1.0F, 0.5F};
+    static const uint32_t tints[] = {0x00000000U, 0x00FFFFFFU, 0x00FFFFFFU, 0xFF000000U};
+    static const float opacities[] = {1.0F, 1.0F, 0.5F, 0.0F};
     const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(20)}}};
     for (int i = 0; i < 4; ++i) {
         nt_ui_image_style_t style = s_style_default;
-        style.color_packed = tints[i & 1];
+        style.color_packed = tints[i];
         nt_pointer_t mouse = {0};
         nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-        CLAY({.id = CLAY_ID("wrap"), .userData = (void *)NT_UI_DATA_XFORM(0U, &identity, opacities[i >> 1])}) { nt_ui_image(s_fx.ctx, NULL, ref, &style, &decl); }
+        CLAY({.id = CLAY_ID("wrap"), .userData = (void *)NT_UI_DATA_XFORM(0U, &identity, opacities[i])}) { nt_ui_image(s_fx.ctx, NULL, ref, &style, &decl); }
         nt_ui_end(s_fx.ctx);
         nt_ui_walk(s_fx.ctx);
         TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
@@ -359,23 +359,6 @@ static void test_image_zero_border_override_emits_plain_quad(void) {
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
 }
 
-/* At opacity 0 a black tint folds to {0,0,0,0}, the "untinted" sentinel: it must draw nothing, not white. */
-static void test_image_black_tint_faded_out_draws_no_opaque_white(void) {
-    nt_ui_image_style_t st = nt_ui_image_style_defaults();
-    st.color_packed = 0xFF000000U;
-    const nt_ui_transform_t t = nt_ui_transform_defaults();
-    nt_pointer_t mouse = {0};
-    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
-    const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(60)}}};
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("root"), .userData = NT_UI_CLAY_DATA_XFORM(0U, &t, 0.0F)}) { nt_ui_image(s_fx.ctx, NULL, ref, &st, &decl); }
-    nt_ui_end(s_fx.ctx);
-    const uint32_t vertex_used = g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].used;
-    nt_ui_walk(s_fx.ctx);
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_image_command_count(s_fx.ctx));
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(vertex_used, g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].used, "an invisible image emits no vertices");
-}
-
 /* ---- Test 12: the slice9 grid lands exactly on the bbox, and the origin moves it ---- */
 static void test_image_slice9_grid_covers_the_bbox(void) {
     nt_ui_image_style_t sliced = nt_ui_image_style_defaults();
@@ -423,7 +406,6 @@ int main(void) {
     RUN_TEST(test_image_tint_folds_opacity);
     RUN_TEST(test_image_slice9_orientation_matches_single_quad);
     RUN_TEST(test_image_zero_border_override_emits_plain_quad);
-    RUN_TEST(test_image_black_tint_faded_out_draws_no_opaque_white);
     RUN_TEST(test_image_slice9_grid_covers_the_bbox);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_image_null_style_asserts);

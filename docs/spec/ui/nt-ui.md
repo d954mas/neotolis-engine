@@ -590,20 +590,21 @@ momentum). Slider drag state and scroll physics state both ride it, keyed by
 ## Colors and backgrounds
 
 A color in a style is only a color: `0xFFFFFFFF` is white (art drawn as it is) and alpha 0
-is invisible. No color value means "not set", "inherit" or "use a fallback". There are two
-exceptions: 0 in the checkbox state's `text_color` keeps the label's `text_base` color, and a
-text input skin with everything zero (art, color, border) is unauthored and shows idle's.
+is invisible. No color value means "not set", "inherit" or "use a fallback".
 
-A widget background is `nt_ui_bg_t { art, color }`: with art the color multiplies it,
-without art the color fills the box as a rectangle. Art counts as present when its ref is
-set (`atlas.id != 0`), the state's own or, where the widget inherits, idle's; the color is always
-the state's own. So art that is set but not resolved draws no background at all, never a fill
-in its place. `cornerRadius` shapes only the fill.
+Button, dropdown, tabbar, menu, tooltip and text input take a background as
+`nt_ui_bg_t { art, color }`: with art the color multiplies it, without art the color fills the
+box as a rectangle. Art counts as present when its ref is set (`atlas.id != 0`), the state's own
+or, where the widget inherits, idle's; the color is always the state's own. So art that is set but
+not resolved draws no background at all, never a fill in its place. `cornerRadius` rounds the fill
+and the border; art drops it, so a border around art is square. The other widgets take a ref and a
+tint, and a part without art is not drawn.
 
 An image's color travels in its payload (`nt_ui_image_payload_t.color_packed`), never in Clay's
-`backgroundColor`: Clay drops a background of alpha 0 and an image without one would draw
-white. The walker folds the element's opacity into that color, skips the image at alpha 0
-and asserts on an IMAGE command that carries a Clay background color or corner radius.
+`backgroundColor`: Clay turns a colored element without an image into a rectangle, so an art that
+is not resolved would show as a block of its tint. The walker folds the element's opacity into the
+payload color, skips the image at alpha 0 and asserts on an IMAGE command that carries a Clay
+background color or corner radius.
 
 ## Stateful widgets
 

@@ -937,6 +937,7 @@ static void init_styles(void) {
     s_input_light.text.color = NT_RGBA8(28, 30, 38, 255);
     s_input_light.placeholder.color = NT_RGBA8(150, 154, 162, 255); /* dimmed grey on the light bg */
     s_input_light.skin[NT_UI_INPUT_IDLE].bg.color = 0xFFF0F0F0U;
+    s_input_light.skin[NT_UI_INPUT_HOVER] = s_input_light.skin[NT_UI_INPUT_IDLE];
     s_input_light.skin[NT_UI_INPUT_FOCUSED].bg.color = 0xFFFFFFFFU;
     s_input_light.skin[NT_UI_INPUT_DISABLED] = (nt_ui_input_skin_t){.bg = {.color = 0xFFD8D8D8U}, .border_color = 0xFFB0B0B0U}; /* light-theme greyed */
     s_input_light.caret_color = 0xFF202020U;
@@ -1149,12 +1150,11 @@ static void take_pack(void) {
 // #endregion
 
 // #region widget tab render fns
-/* rounded=false for atlas-bg buttons: a non-zero cornerRadius on a bg IMAGE asserts in the engine. */
-static void button_cell(nt_ui_context_t *ctx, uint32_t id, const nt_ui_button_style_t *style, const char *text, bool enabled, bool rounded) {
+static void button_cell(nt_ui_context_t *ctx, uint32_t id, const nt_ui_button_style_t *style, const char *text, bool enabled) {
     nt_ui_button_begin(
         ctx, NT_UI_DATA_LAYER(LAYER_IMG), id, style,
         &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(240), CLAY_SIZING_FIXED(72)}, .padding = CLAY_PADDING_ALL(8), .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
-                                   .cornerRadius = rounded ? CLAY_CORNER_RADIUS(8) : CLAY_CORNER_RADIUS(0)},
+                                   .cornerRadius = CLAY_CORNER_RADIUS(8)},
         enabled);
     nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), text, g_current->body);
     (void)nt_ui_button_end(ctx);
@@ -1175,11 +1175,11 @@ static void render_labels(nt_ui_context_t *ctx, tab_state_t *st) {
 }
 
 /* A captioned button cell: a variant title/sub above one button, themed via the palette. */
-static void labelled_button_cell(nt_ui_context_t *ctx, const char *title, const char *sub, uint32_t id, const nt_ui_button_style_t *style, const char *text, bool enabled, bool rounded) {
+static void labelled_button_cell(nt_ui_context_t *ctx, const char *title, const char *sub, uint32_t id, const nt_ui_button_style_t *style, const char *text, bool enabled) {
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 4, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_TOP}}}) {
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), title, g_current->body);
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), sub, g_current->caption);
-        button_cell(ctx, id, style, text, enabled, rounded);
+        button_cell(ctx, id, style, text, enabled);
     }
 }
 
@@ -1191,13 +1191,13 @@ static void render_buttons(nt_ui_context_t *ctx, tab_state_t *st) {
         .layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 24, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_TOP}}};
 
     CLAY(grid_row) {
-        labelled_button_cell(ctx, "Standard", "idle/hover/pressed/disabled", nt_ui_id("showcase/btn_standard"), g_current->btn_primary, "Primary", true, true);
-        labelled_button_cell(ctx, "Scale", "hover 1.20 / press 0.80", nt_ui_id("showcase/btn_scale"), g_current->btn_scale, "Boom", true, true);
-        /* Art-swap bg is an atlas IMAGE: rounding is baked into the art, so the cell sets no cornerRadius. */
-        labelled_button_cell(ctx, "Art swap", "blue idle / green hover / red press", nt_ui_id("showcase/btn_swap"), g_current->btn_swap, "Swap", true, false);
+        labelled_button_cell(ctx, "Standard", "idle/hover/pressed/disabled", nt_ui_id("showcase/btn_standard"), g_current->btn_primary, "Primary", true);
+        labelled_button_cell(ctx, "Scale", "hover 1.20 / press 0.80", nt_ui_id("showcase/btn_scale"), g_current->btn_scale, "Boom", true);
+        /* Art-swap bg is an atlas IMAGE: rounding is baked into the art, and the button drops the cell's cornerRadius. */
+        labelled_button_cell(ctx, "Art swap", "blue idle / green hover / red press", nt_ui_id("showcase/btn_swap"), g_current->btn_swap, "Swap", true);
     }
     CLAY(grid_row) {
-        labelled_button_cell(ctx, "No-pad", "hit==visual (no touch padding)", nt_ui_id("showcase/btn_nopad"), g_current->btn_nopad, "Tight", true, true);
+        labelled_button_cell(ctx, "No-pad", "hit==visual (no touch padding)", nt_ui_id("showcase/btn_nopad"), g_current->btn_nopad, "Tight", true);
         /* Icon button: bunny child, untinted (its own art color), inside the no-pad style. */
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 4, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_TOP}}}) {
             nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Icon", g_current->body);
@@ -1212,7 +1212,7 @@ static void render_buttons(nt_ui_context_t *ctx, tab_state_t *st) {
             nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Play", g_current->body);
             (void)nt_ui_button_end(ctx);
         }
-        labelled_button_cell(ctx, "Disabled", "enabled=false short-circuits + dims", nt_ui_id("showcase/btn_disabled"), g_current->btn_primary, "Locked", false, true);
+        labelled_button_cell(ctx, "Disabled", "enabled=false short-circuits + dims", nt_ui_id("showcase/btn_disabled"), g_current->btn_primary, "Locked", false);
     }
 }
 

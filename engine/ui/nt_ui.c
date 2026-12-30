@@ -1851,7 +1851,6 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
         NT_ASSERT(p != NULL && "nt_ui IMAGE: imageData must point to nt_ui_image_payload_t");
         const Clay_CornerRadius cr = c->renderData.image.cornerRadius;
         NT_ASSERT(cr.topLeft == 0.0F && cr.topRight == 0.0F && cr.bottomLeft == 0.0F && cr.bottomRight == 0.0F && "nt_ui IMAGE: cornerRadius unsupported; pre-bake into atlas");
-        /* Clay drops a color of alpha 0, so a tint there could not say "transparent". */
         NT_ASSERT(c->renderData.image.backgroundColor.a == 0.0F && "nt_ui IMAGE: the tint is payload.color_packed; leave backgroundColor zero");
         const uint32_t col = nt_color_scale_alpha(p->color_packed, ws->accum_opacity);
         if (col >> 24 == 0U) {

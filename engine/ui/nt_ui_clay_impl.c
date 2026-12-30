@@ -1657,7 +1657,6 @@ static void nt_ui_internal_emit_inspector_layout(nt_ui_context_t *ctx) {
                         }
                     }
                     /* SHARED/IMAGE/TEXT carry full bodies; other configs are header-only. */
-                    const bool selected_image = Clay__ElementHasConfig(selectedItem->layoutElement, CLAY__ELEMENT_CONFIG_TYPE_IMAGE);
                     for (int32_t cfgIdx = 0; cfgIdx < selectedItem->layoutElement->elementConfigs.length; ++cfgIdx) {
                         Clay_ElementConfig *elementConfig = Clay__ElementConfigArraySlice_Get(&selectedItem->layoutElement->elementConfigs, cfgIdx);
                         Clay_Color hdr_color = cdv_config_color((uint8_t)elementConfig->type);
@@ -1667,7 +1666,7 @@ static void nt_ui_internal_emit_inspector_layout(nt_ui_context_t *ctx) {
                                       CLAY_TEXT_CONFIG({.textColor = hdr_color, .fontSize = font_sz, .userData = debug_text_data}));
                         }
                         const bool is_image = (elementConfig->type == CLAY__ELEMENT_CONFIG_TYPE_IMAGE);
-                        if (is_image || (elementConfig->type == CLAY__ELEMENT_CONFIG_TYPE_SHARED && !selected_image)) {
+                        if (is_image || (elementConfig->type == CLAY__ELEMENT_CONFIG_TYPE_SHARED && elementConfig->config.sharedElementConfig->backgroundColor.a > 0.0F)) {
                             const Clay_Color color = is_image ? nt_ui_unpack_abgr(((const nt_ui_image_payload_t *)elementConfig->config.imageElementConfig->imageData)->color_packed)
                                                               : elementConfig->config.sharedElementConfig->backgroundColor;
                             CLAY({.layout = {.padding = attributeConfigPadding, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM}, .userData = debug_bg_data}) {

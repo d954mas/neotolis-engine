@@ -1246,19 +1246,6 @@ static void test_skin_hover_selected(void) {
     TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.polygon_region_idx, first_image_region()); /* hover art, not idle */
 }
 
-/* ---- Test 31d: an unauthored (all-zero) hover skin inherits idle. ---- */
-static void test_skin_hover_inherits_idle(void) {
-    char buf[8] = {0};
-    const uint32_t id = nt_ui_id("hin");
-    s_style.skin[NT_UI_INPUT_IDLE].bg = (nt_ui_bg_t){(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, 0xFFFFFFFFU};
-    /* skin[HOVER] left zero -> inherit idle. */
-    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL); /* warm bbox */
-    nt_pointer_t h = hover_ptr();
-    (void)field_frame(&h, id, buf, sizeof buf, true, NULL);
-    TEST_ASSERT_FALSE(nt_ui_input_focused(s_fx.ctx, id));
-    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, first_image_region()); /* idle art via hover->idle inherit */
-}
-
 /* ---- Test 32: a drag is abandoned when focus leaves the field mid-drag (no stale caret move). ---- */
 static void test_drag_abandoned_on_focus_loss(void) {
     char buf[32];
@@ -1542,6 +1529,30 @@ static void test_offscreen_clip_scissor_balanced(void) {
         }
     }
     TEST_ASSERT_EQUAL_INT_MESSAGE(ends, starts, "offscreen clip must emit balanced SCISSOR_START/END");
+}
+
+/* ---- Test 37b: a fill and a border whose next color is 0 fade out under state_speed, they do not snap. ---- */
+static void test_state_speed_fades_out_to_zero(void) {
+    char buf[8] = {0};
+    const uint32_t id = nt_ui_id("fade_out");
+    s_style.state_speed = 0.5F / UI_FX_DT; /* half the way per frame */
+    s_style.skin[NT_UI_INPUT_FOCUSED] = (nt_ui_input_skin_t){0};
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+
+    nt_pointer_t press = ui_fx_pointer(IN_X + PAD_X + 1.0F, IN_Y + (IN_H * 0.5F), true, true, false);
+    (void)field_frame(&press, id, buf, sizeof buf, true, NULL);
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, id));
+    const Clay_RenderCommand *rc = find_field_bg_rect(s_fx.ctx);
+    TEST_ASSERT_NOT_NULL(rc);
+    TEST_ASSERT_INT_WITHIN(1, 128, (int)rc->renderData.rectangle.backgroundColor.a);
+    TEST_ASSERT_EQUAL_UINT32(1U, count_borders());
+
+    for (int i = 0; i < 12; ++i) {
+        (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    }
+    TEST_ASSERT_NULL(find_field_bg_rect(s_fx.ctx));
+    TEST_ASSERT_EQUAL_UINT32(0U, count_borders());
 }
 
 /* ---- Test 38: state_speed > 0 cross-fades the bg between skin states (mid-transition color sits
@@ -2285,7 +2296,6 @@ int main(void) {
     RUN_TEST(test_skin_focused_selected);
     RUN_TEST(test_skin_disabled_selected);
     RUN_TEST(test_skin_hover_selected);
-    RUN_TEST(test_skin_hover_inherits_idle);
     RUN_TEST(test_drag_abandoned_on_focus_loss);
     RUN_TEST(test_max_length_byte_cap);
     RUN_TEST(test_click_refocus_other_field);
@@ -2296,6 +2306,7 @@ int main(void) {
     RUN_TEST(test_tab_wrap_skips_disabled_first_field);
     RUN_TEST(test_scroll_responsive_width);
     RUN_TEST(test_offscreen_clip_scissor_balanced);
+    RUN_TEST(test_state_speed_fades_out_to_zero);
     RUN_TEST(test_state_speed_eases_bg_color);
     RUN_TEST(test_state_speed_oklab_midpoint);
     RUN_TEST(test_state_speed_cell_reuse);

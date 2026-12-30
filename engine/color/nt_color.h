@@ -142,16 +142,14 @@ static inline void nt_color_oklab_to_linear_rgb(nt_oklab_t o, float out_rgb[3]) 
 }
 // NOLINTEND(readability-math-missing-parentheses)
 
-/* Packed sRGB 0xAABBGGRR -> OKLab (L,a,b) + linear alpha. `with_alpha`==false yields the
- * colour's L,a,b at alpha 0 so an appearing/disappearing channel cross-fades its alpha. */
-static inline nt_oklab_t nt_color_packed_to_oklab(uint32_t packed, bool with_alpha) {
+/* Packed sRGB 0xAABBGGRR -> OKLab (L,a,b) + linear alpha. */
+static inline nt_oklab_t nt_color_packed_to_oklab(uint32_t packed) {
     float rgba[4];
     nt_color_unpack(packed, rgba);
     const float r = nt_color_srgb_to_linear(rgba[0]);
     const float g = nt_color_srgb_to_linear(rgba[1]);
     const float b = nt_color_srgb_to_linear(rgba[2]);
-    nt_oklab_t o = nt_color_linear_rgb_to_oklab(r, g, b, with_alpha ? rgba[3] : 0.0F);
-    return o;
+    return nt_color_linear_rgb_to_oklab(r, g, b, rgba[3]);
 }
 
 /* OKLab (L,a,b) + linear alpha -> packed 0xAABBGGRR. Out-of-sRGB interpolants saturate in the pack,

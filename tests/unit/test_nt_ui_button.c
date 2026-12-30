@@ -167,6 +167,8 @@ static void test_button_art_background(void) {
     nt_sprite_renderer_test_last_emit_color(0U, got);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(want, got, 4);
 
+    nt_gfx_end_pass(); /* in the same pass a second draw would merge into the first and not count */
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     bg_button_frame((nt_ui_bg_t){art, 0x00000000U}, 0.0F);
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
 

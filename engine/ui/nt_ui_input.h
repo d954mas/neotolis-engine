@@ -31,15 +31,14 @@ typedef enum {
 } nt_ui_input_keyboard_t;
 
 /* Interaction state for the field's visual skin. Mirrors button/checkbox: bg/border vary by state,
- * resolved disabled > focused > hover > idle. A non-idle skin left ALL-ZERO inherits idle (so hover/
- * disabled look like idle until authored). */
+ * resolved disabled > focused > hover > idle. No state inherits: a style that changes idle sets hover too. */
 enum { NT_UI_INPUT_IDLE = 0, NT_UI_INPUT_HOVER, NT_UI_INPUT_FOCUSED, NT_UI_INPUT_DISABLED, NT_UI_INPUT_STATE_COUNT };
 
 /* Per-state background skin: a tinted sprite (9-slice if baked) or a flat fill. bg.art never inherits on
- * its own, so a skin that only changes the tint repeats idle's art. */
+ * its own, so a skin that only changes the tint repeats idle's art. Art drops the decl's cornerRadius. */
 typedef struct {
     nt_ui_bg_t bg;
-    uint32_t border_color; /* vector border color (0 = no border); thickness = style->border_width */
+    uint32_t border_color; /* vector border color (alpha 0 = no border); thickness = style->border_width */
 } nt_ui_input_skin_t;
 
 /* Style for the field -- PURELY visual, so many fields can share one look. text reuses
@@ -48,7 +47,7 @@ typedef struct {
 typedef struct {
     nt_ui_label_style_t text;                         /* the entered text */
     nt_ui_label_style_t placeholder;                  /* dimmed render style for the empty-field hint (the hint STRING is in props) */
-    nt_ui_input_skin_t skin[NT_UI_INPUT_STATE_COUNT]; /* [idle, hover, focused, disabled]; non-idle all-zero inherits idle */
+    nt_ui_input_skin_t skin[NT_UI_INPUT_STATE_COUNT]; /* [idle, hover, focused, disabled] */
     uint32_t caret_color;                             /* caret rect tint */
     uint32_t selection_color;                         /* selection highlight rect color (alpha 0 = none) */
     float caret_blink_rate;                           /* seconds per full blink cycle; <= 0 = no blink (always on) */
