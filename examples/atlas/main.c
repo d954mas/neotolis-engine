@@ -302,7 +302,7 @@ int main(int argc, char *argv[]) {
     s_fallback_texture = make_fallback_texture();
     s_fallback_handle = nt_resource_declare(nt_hash64_str("__fallback_checker__"), NT_ASSET_TEXTURE);
     nt_resource_bind(s_fallback_handle, s_fallback_texture.id);
-    nt_resource_set_placeholder_texture(s_fallback_handle);
+    nt_material_set_placeholder_texture(s_fallback_handle);
 
     /* Load atlas pack */
     s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("atlas", "atlas_demo.ntpack"));

@@ -294,7 +294,7 @@ A declared name the program does not sample is ignored before its descriptor
 handle is inspected.
 
 Every active declared slot must resolve to a texture. Register a
-placeholder with `nt_resource_set_placeholder_texture` to survive async load
+placeholder with `nt_material_set_placeholder_texture` to survive async load
 races; a sampler override does not exempt a normally resolved slot, since the
 override only picks filtering for a texture that still has to exist. At each
 material transition the renderer applies the complete combined set; gfx resolves

@@ -1798,46 +1798,6 @@ static void test_changed_file_is_taken_in_one_frame(void) {
 }
 // #endregion
 
-// #region placeholder
-static void test_placeholder_fills_empty_texture_names_only(void) {
-    const nt_resource_t stand_in = tex("stand_in");
-    const nt_resource_t empty = tex("empty");
-    const nt_resource_t shown = tex("shown");
-    const nt_resource_t no_mesh = mesh("no_mesh");
-    nt_resource_bind(stand_in, 999);
-    nt_resource_set_placeholder_texture(stand_in);
-    nt_resource_bind(shown, 42);
-    s_fail_next = 1;
-    nt_resource_assign(tex("rock"), open_pack("m", s_one_tex, 1), eid("rock"));
-    nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(999, nt_resource_get(empty));
-    TEST_ASSERT_EQUAL_UINT32(999, nt_resource_get(tex("rock"))); /* failed */
-    TEST_ASSERT_EQUAL(NT_ASSET_STATE_FAILED, nt_resource_get_state(tex("rock")));
-    TEST_ASSERT_FALSE(nt_resource_is_ready(empty));
-    TEST_ASSERT_EQUAL(NT_ASSET_STATE_NONE, nt_resource_get_state(empty));
-    TEST_ASSERT_EQUAL_UINT32(42, nt_resource_get(shown));
-    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(no_mesh));
-    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(NT_RESOURCE_INVALID));
-    nt_resource_set_placeholder_texture(NT_RESOURCE_INVALID);
-    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(empty));
-    NT_TEST_EXPECT_ASSERT(nt_resource_set_placeholder_texture(no_mesh));
-}
-
-static void test_placeholder_follows_its_name(void) {
-    nt_resource_assign_all(open_pack("m", s_one_tex, 1));
-    const nt_resource_t empty = tex("empty");
-    nt_resource_set_placeholder_texture(tex("rock"));
-    nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE, nt_resource_get(empty));
-    nt_resource_restore_gpu();
-    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(empty));
-    nt_resource_step();
-    TEST_ASSERT_EQUAL_UINT32(FIRST_HANDLE + 1U, nt_resource_get(empty));
-    nt_resource_clear(tex("rock"));
-    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(empty));
-}
-// #endregion
-
 // #region publication epoch
 static void expect_epoch_moves(uint32_t *epoch) {
     TEST_ASSERT_EQUAL_UINT32(*epoch, nt_resource_publication_epoch()); /* only the step reports it */
@@ -1995,7 +1955,7 @@ static void check_name_info(nt_resource_t res, nt_resource_source_t current, nt_
     TEST_ASSERT_EQUAL_UINT64(current.entry.value, info.current.entry.value);
     TEST_ASSERT_EQUAL_UINT32(pending.pack.id, info.pending.pack.id);
     TEST_ASSERT_EQUAL_UINT64(pending.entry.value, info.pending.entry.value);
-    TEST_ASSERT_EQUAL_UINT32(handle, info.runtime_handle);
+    TEST_ASSERT_EQUAL_UINT32(handle, nt_resource_get(res));
     TEST_ASSERT_EQUAL(state, nt_resource_get_state(res));
 }
 
@@ -2003,8 +1963,6 @@ static void test_name_info_tells_what_a_name_shows_from_what_it_waits_for(void) 
     const nt_resource_source_t none = {0};
     const nt_resource_source_t sd = {open_pack("sd_pack", s_sd_hd, 3), eid("sd")};
     const nt_resource_source_t hd = {open_pack("hd_pack", s_sd_hd, 3), eid("hd")};
-    nt_resource_bind(tex("stand_in"), 9);
-    nt_resource_set_placeholder_texture(tex("stand_in")); /* never reported as the handle of an empty name */
     const nt_resource_t env = tex("env");
     check_name_info(env, none, none, 0, NT_ASSET_STATE_NONE);
     nt_resource_bind(env, 7);
@@ -2132,8 +2090,6 @@ int main(void) {
     RUN_TEST(test_opening_a_changed_file_fails_while_names_use_the_old);
     RUN_TEST(test_changed_file_is_taken_in_one_frame);
 
-    RUN_TEST(test_placeholder_fills_empty_texture_names_only);
-    RUN_TEST(test_placeholder_follows_its_name);
     RUN_TEST(test_epoch_moves_only_after_a_change);
 
     RUN_TEST(test_entry_bytes_need_an_open_resident_pack);

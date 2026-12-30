@@ -34,7 +34,7 @@ typedef enum {
 
 typedef struct {
     const char *name;       /* required sampler uniform name; hashed at create, not retained */
-    nt_resource_t resource; /* resolved by nt_material_apply at each call */
+    nt_resource_t resource; /* resolved by nt_material_apply at each call; the placeholder stands in while the name is empty */
     nt_sampler_t sampler;   /* override; .id==0 = use texture's asset-baked default */
 } nt_material_texture_desc_t;
 
@@ -123,6 +123,10 @@ void nt_material_set_program(nt_material_t mat, nt_program_t program);
 const nt_material_info_t *nt_material_get_info(nt_material_t mat);
 
 /* ---- Params and apply ---- */
+
+/* Texture bound for a material texture whose name is empty: not loaded yet, failed or cleared. A texture name, or
+ * NT_RESOURCE_INVALID, the default, for none. Draw textures never use it. */
+void nt_material_set_placeholder_texture(nt_resource_t res);
 
 /* Replaces the params bytes; size must equal the create-time params_size. A draw reads the bytes
  * of its nt_material_apply, so a write reaches the draws applied after it. */

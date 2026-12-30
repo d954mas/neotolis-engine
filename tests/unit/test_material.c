@@ -530,6 +530,12 @@ void test_apply_snapshots_the_params(void) {
 
 /* ---- Test 21: get_info returns NULL for invalid handle ---- */
 
+void test_placeholder_must_be_a_texture_name(void) {
+    NT_TEST_EXPECT_ASSERT(nt_material_set_placeholder_texture(nt_resource_declare(nt_hash64_str("hull"), NT_ASSET_MESH)));
+    nt_material_set_placeholder_texture(nt_resource_declare(nt_hash64_str("gray"), NT_ASSET_TEXTURE));
+    nt_material_set_placeholder_texture(NT_RESOURCE_INVALID);
+}
+
 void test_get_info_returns_null_for_invalid(void) {
     const nt_material_info_t *info = nt_material_get_info(NT_MATERIAL_INVALID);
     TEST_ASSERT_NULL(info);
@@ -605,6 +611,7 @@ int main(void) {
 
     /* Query edge cases */
     RUN_TEST(test_get_info_returns_null_for_invalid);
+    RUN_TEST(test_placeholder_must_be_a_texture_name);
 
     return UNITY_END();
 }

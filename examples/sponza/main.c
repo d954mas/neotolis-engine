@@ -640,7 +640,7 @@ int main(int argc, char **argv) {
     nt_mesh_renderer_init();
 
     /* The placeholder first: assets are created in declaration order, and a material may draw as soon as its program links. */
-    nt_resource_set_placeholder_texture(nt_resource_declare(ASSET_TEXTURE_SPONZA_FALLBACK_CHECKER, NT_ASSET_TEXTURE));
+    nt_material_set_placeholder_texture(nt_resource_declare(ASSET_TEXTURE_SPONZA_FALLBACK_CHECKER, NT_ASSET_TEXTURE));
 
     /* 11. Declare the shader names (6 shaders, 3 permutations) */
     s_programs[SPONZA_SHADER_FULL].vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_FULL_VERT, NT_ASSET_SHADER_CODE);

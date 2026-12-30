@@ -705,6 +705,53 @@ void test_texture_published_after_material_create_binds_at_next_draw(void) {
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(tex2), nt_gfx_fake_bound_texture_at(0));
 }
 
+static nt_texture_t make_white_texture(const char *label) {
+    static const uint8_t white[4] = {255, 255, 255, 255};
+    return nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = white, .format = NT_TEXTURE_FORMAT_RGBA8, .label = label});
+}
+
+static void expect_bound_texture(const nt_render_item_t *item, nt_texture_t texture) {
+    nt_gfx_fake_reset();
+    draw_list(item, 1);
+    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_bound_texture_count());
+    TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(texture), nt_gfx_fake_bound_texture_at(0));
+}
+
+void test_placeholder_stands_in_while_the_texture_name_is_empty(void) {
+    const nt_resource_t late = nt_resource_declare(nt_hash64_str("placeholder_late"), NT_ASSET_TEXTURE);
+    const nt_resource_t stand_in = nt_resource_declare(nt_hash64_str("placeholder_stand_in"), NT_ASSET_TEXTURE);
+    const nt_texture_t own = make_white_texture("own");
+    const nt_texture_t gray = make_white_texture("stand_in");
+    nt_material_create_desc_t desc = {.program = create_test_tex_program(), .textures = {{.name = "u_tex", .resource = late}}, .texture_count = 1};
+    const nt_mesh_t mesh = create_test_mesh();
+    const nt_material_t mat = nt_material_create(&desc);
+    const nt_render_item_t item = {.entity = create_test_entity(mesh, mat).id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
+
+    nt_material_set_placeholder_texture(stand_in);
+    nt_resource_bind(stand_in, gray.id);
+    expect_bound_texture(&item, gray);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(late)); /* only the material substitutes */
+    nt_resource_bind(late, own.id);
+    expect_bound_texture(&item, own);
+    nt_resource_clear(late);
+    expect_bound_texture(&item, gray);
+
+    nt_material_set_placeholder_texture(NT_RESOURCE_INVALID);
+    NT_TEST_EXPECT_ASSERT(draw_list(&item, 1));
+}
+
+/* A forgotten .resource must not hide behind the placeholder. */
+void test_placeholder_does_not_cover_a_texture_without_a_name(void) {
+    const nt_resource_t stand_in = nt_resource_declare(nt_hash64_str("placeholder_stand_in"), NT_ASSET_TEXTURE);
+    nt_resource_bind(stand_in, make_white_texture("stand_in").id);
+    nt_material_set_placeholder_texture(stand_in);
+    nt_material_create_desc_t desc = {.program = create_test_tex_program(), .textures = {{.name = "u_tex"}}, .texture_count = 1};
+    const nt_mesh_t mesh = create_test_mesh();
+    const nt_material_t mat = nt_material_create(&desc);
+    const nt_render_item_t item = {.entity = create_test_entity(mesh, mat).id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
+    NT_TEST_EXPECT_ASSERT(draw_list(&item, 1));
+}
+
 /* The declared name is what selects the unit, so a material whose program has no such
  * sampler simply skips the slot -- and the program's empty interface stays covered. */
 void test_declared_sampler_unknown_to_the_program_is_ignored(void) {
@@ -1882,6 +1929,8 @@ int main(void) {
     RUN_TEST(test_draw_list_asserts_on_an_item_without_transform);
     RUN_TEST(test_declared_sampler_without_a_resolved_texture_asserts);
     RUN_TEST(test_texture_published_after_material_create_binds_at_next_draw);
+    RUN_TEST(test_placeholder_stands_in_while_the_texture_name_is_empty);
+    RUN_TEST(test_placeholder_does_not_cover_a_texture_without_a_name);
     RUN_TEST(test_declared_sampler_unknown_to_the_program_is_ignored);
     RUN_TEST(test_material_missing_a_program_sampler_asserts);
     RUN_TEST(test_texture_lands_on_the_program_sampler_unit);

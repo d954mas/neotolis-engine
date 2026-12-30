@@ -6,6 +6,7 @@
 #include "core/nt_assert.h"
 #include "hash/nt_hash.h"
 #include "log/nt_log.h"
+#include "nt_pack_format.h"
 #include "pool/nt_pool.h"
 
 /* ---- Module state ---- */
@@ -25,6 +26,7 @@ typedef struct {
 static struct {
     nt_pool_t pool;
     nt_material_record_t *slots; /* [capacity+1], index 0 reserved */
+    nt_resource_t placeholder;   /* texture name, or INVALID */
     bool initialized;
 } s_mat;
 
@@ -162,6 +164,12 @@ void nt_material_set_program(nt_material_t mat, nt_program_t program) {
 
 /* ---- Params and apply ---- */
 
+void nt_material_set_placeholder_texture(nt_resource_t res) {
+    NT_ASSERT(s_mat.initialized && "material module not initialized");
+    NT_ASSERT((res.id == 0 || nt_resource_get_asset_type(res) == NT_ASSET_TEXTURE) && "the placeholder must be a texture");
+    s_mat.placeholder = res;
+}
+
 void nt_material_set_params(nt_material_t mat, const void *params, uint32_t size) {
     nt_material_record_t *rec = get_record(mat);
     NT_ASSERT(rec && "set_params on invalid material handle");
@@ -180,9 +188,14 @@ void nt_material_apply(nt_material_t mat, const nt_gfx_texture_binding_t *draw_t
     }
     nt_gfx_texture_binding_t bindings[NT_GFX_MAX_TEXTURE_SLOTS];
     for (uint8_t t = 0; t < rec->tex_count; t++) {
+        const nt_resource_t resource = rec->textures[t].resource;
+        uint32_t texture = nt_resource_get(resource);
+        if (texture == 0 && resource.id != 0) { /* a texture without a name is a forgotten one: gfx asserts */
+            texture = nt_resource_get(s_mat.placeholder);
+        }
         bindings[t] = (nt_gfx_texture_binding_t){
             .name = rec->textures[t].name,
-            .texture = {.id = nt_resource_get(rec->textures[t].resource)},
+            .texture = {.id = texture},
             .sampler = rec->textures[t].sampler,
         };
     }

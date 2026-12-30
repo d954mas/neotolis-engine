@@ -55,8 +55,7 @@ program reflection, and two materials may list the same samplers in any order. T
 slots naming one sampler assert at create. A declared name the program does not
 sample is ignored before its handle is inspected, so one material can over-declare
 for a family of shaders. Normally each active slot must resolve to a texture, so
-register a placeholder with `nt_resource_set_placeholder_texture` for slots that
-load asynchronously.
+set a [placeholder](#placeholder-texture) for slots that load asynchronously.
 
 A texture whose value is the draw's, not the material's, is a draw texture: the
 caller passes it to `nt_material_apply` next to the material's declarations, and
@@ -68,6 +67,16 @@ renderer's atlas page is `u_texture`, the text renderer's font curve texture is
 pass with a material passes its per-draw textures (a render target, for instance)
 the same way. A texture shared by a frame (a shadow map) stays a material slot on a
 published resource.
+
+### Placeholder texture
+
+`nt_material_set_placeholder_texture(res)` names one texture for all materials: `nt_material_apply`
+binds it for a material texture whose name is empty (not loaded yet, failed or cleared). The name itself stays
+not ready. The placeholder is an ordinary texture name, assigned from a pack or bound; while it is empty there is
+no substitution, so a game with an activation budget declares it first. `NT_RESOURCE_INVALID`, the default, means
+no placeholder. It does not stand in for a material texture whose `resource` is `NT_RESOURCE_INVALID`, which
+is a forgotten field, nor for a draw texture: both assert when the program samples them. Code that reads
+`nt_resource_get` itself gets 0 for an empty name and picks its own stand-in.
 
 ## Apply
 
@@ -178,7 +187,7 @@ A material stores the declared `nt_resource_t` for each texture slot and never a
 resolved handle; `nt_material_apply` resolves them with `nt_resource_get` at each
 call. A sprite's atlas page is the renderer's draw texture, not a material slot, and a
 ready atlas always has its pages. An unresolved material slot the program samples
-asserts (the placeholder contract above). There is no material
+asserts unless the placeholder covers it. There is no material
 step.
 
 Between `nt_resource_init` and `nt_resource_shutdown`, an assigned asset appears under a

@@ -4,7 +4,7 @@ A pack is a file with a list of assets. A name is what the game draws with. The
 game decides which asset stands under a name, and an asset lives while at least
 one name points at it. Covers packs, names, replacement, callbacks, owned asset
 data, context loss, asset types with the NT_ASSET_FONT and NT_ASSET_ATLAS binary
-formats, placeholder policy, and `nt_hash` identity hashing.
+formats, and `nt_hash` identity hashing.
 
 Related: [Async Loading](async-loading.md), [Pack Format](ntpack.md), [Builder Architecture](../builder/builder.md)
 
@@ -85,9 +85,8 @@ step, under the same handle. If the new asset fails, the name keeps the old one.
 the shown asset again cancels the replacement. Assigning a FAILED asset tries it again;
 repeating an assignment otherwise changes nothing.
 
-`nt_resource_get()` returns the runtime handle under the name, 0 while it is empty; an empty
-texture name returns the [placeholder](#placeholder-policy). `nt_resource_is_ready()` means the
-name shows its own object. For textures, ready does not verify GPU storage allocation or
+`nt_resource_get()` returns the runtime handle under the name, 0 while it is empty;
+`nt_resource_is_ready()` means it is not 0. For textures, ready does not verify GPU storage allocation or
 upload success; texture creation does not poll GPU errors. `NT_RESOURCE_INVALID` reads as an
 empty name; a handle that was never declared asserts.
 
@@ -97,7 +96,8 @@ created. A bound object is READY. With nothing assigned the state is NONE: after
 pack has no entry of this name, so look for a misspelled one. Before drawing ask
 `is_ready`; to learn that a replacement is over ask `get_state`.
 
-A cleared name is empty at once: a material that samples it asserts unless a placeholder is set.
+A cleared name is empty at once: a material that samples it asserts unless a
+[placeholder](../render/material.md#placeholder-texture) is set.
 Sprites already synced to a cleared atlas may draw until the next step.
 
 ## Packs
@@ -161,7 +161,7 @@ step walks only the pack records until something changes again.
 epochs mean that handles read since then still name live objects, so a consumer skips its
 sync. `assign`, `bind`, `clear`, `unload` and `nt_resource_restore_gpu` are reported by the next step: until
 then a cached view of a cleared name's object stays valid, unless the object was a bound one and the game
-destroyed it. A new placeholder is not reported.
+destroyed it.
 
 ## Shared bytes
 
@@ -338,7 +338,7 @@ availability.
 `nt_resource_restore_gpu()` leaves bound objects alone. The game destroys its own dead object,
 creates a new one from its source data and binds it again. Binding drops the name's assignment, so
 do not bind a temporary stand-in under the name of a pack asset: textures have the
-[placeholder](#placeholder-policy), and for other types the game keeps the stand-in in its own
+[placeholder](../render/material.md#placeholder-texture), and for other types the game keeps the stand-in in its own
 variable and draws with it until the name is ready.
 
 Render targets and their attachment textures are game-owned: a loss frees the
@@ -597,15 +597,6 @@ All geometry, scale and pages are ready before a name shows the atlas: an atlas 
 The step after a context restore, or after the last name leaves the object, destroys it. The next object gets a new handle and its own region indices. There is no merge, no tombstone and no stable index across objects: geometry and pages switch together, so new UVs never meet old pages. Region indices and views are valid for one object only; persistent state holds region references.
 
 A region reference `nt_atlas_region_ref_t {name_hash, atlas}` (16 bytes) names a region by atlas resource and name hash. It is a plain value: copy it, keep it in const styles, set it before the atlas loads. `nt_atlas_ref_resolve(ref)` returns `nt_atlas_sprite_t {atlas, region}`, the object the region lives in and its index there, or atlas 0 when the resource is not ready or the name is absent: read nothing and draw nothing then. Each call finds the name in the current object (one hash probe); the reference caches nothing, so it can never go stale. State that needs the region every frame for many items (`nt_sprite_comp`) keeps its own resolved copy and refreshes it when the object changes. A name absent from the current object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
-
-## Placeholder policy
-
-`nt_resource_set_placeholder_texture(res)` names a texture that stands in for every empty texture
-name: `nt_resource_get()` returns its handle while the asked name has none. The placeholder is an
-ordinary name, assigned from a pack or bound; while it is empty there is no substitution, so a game with
-an activation budget declares it first. A
-substituted name does not become ready. Other types have no placeholder and return 0.
-`NT_RESOURCE_INVALID` turns the placeholder off.
 
 ## nt_hash -- Identity Hashing
 

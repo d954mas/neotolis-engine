@@ -82,7 +82,6 @@ static struct {
     uint32_t slot_map[NT_SLOT_MAP_SIZE];
     uint32_t slot_count;
     uint32_t publication_epoch;        /* bumps when what names show may have changed */
-    uint32_t placeholder_slot;         /* name whose texture stands in for empty texture names, 0 = none */
     float activate_time_budget_ms;     /* per-step time limit, 0 = unlimited */
     const NtPackMeta *activating_pack; /* pack of the entry an activator builds, NULL outside activators */
     bool dirty;                        /* names, objects or pack bytes changed: the next step walks the tables */
@@ -642,24 +641,12 @@ void nt_resource_unload(nt_pack_t handle) {
     s_resource.dirty = true;
 }
 
-void nt_resource_set_placeholder_texture(nt_resource_t res) {
-    NT_ASSERT((res.id == 0 || slot_of(res)->asset_type == NT_ASSET_TEXTURE) && "the placeholder must be a texture");
-    s_resource.placeholder_slot = res.id;
-}
-
 uint32_t nt_resource_get(nt_resource_t handle) {
     NT_ASSERT(handle.id <= s_resource.slot_count && "not a declared resource handle");
-    const NtResourceSlot *slot = &s_resource.slots[handle.id];
-    if (slot->runtime_handle == 0 && slot->asset_type == NT_ASSET_TEXTURE) {
-        return s_resource.slots[s_resource.placeholder_slot].runtime_handle;
-    }
-    return slot->runtime_handle;
+    return s_resource.slots[handle.id].runtime_handle;
 }
 
-bool nt_resource_is_ready(nt_resource_t handle) {
-    NT_ASSERT(handle.id <= s_resource.slot_count && "not a declared resource handle");
-    return s_resource.slots[handle.id].runtime_handle != 0;
-}
+bool nt_resource_is_ready(nt_resource_t handle) { return nt_resource_get(handle) != 0; }
 
 nt_asset_state_t nt_resource_get_state(nt_resource_t handle) {
     NT_ASSERT(handle.id <= s_resource.slot_count && "not a declared resource handle");
@@ -714,7 +701,6 @@ nt_resource_name_info_t nt_resource_name_info(nt_resource_t res) {
         .name = {slot->resource_id},
         .current = source_of(slot->current),
         .pending = source_of(slot->pending),
-        .runtime_handle = slot->runtime_handle,
     };
 }
 
