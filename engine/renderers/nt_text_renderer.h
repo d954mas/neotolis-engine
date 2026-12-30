@@ -44,7 +44,7 @@ void nt_text_renderer_shutdown(void);
  * Another set_material replaces it, so a caller selects its own before drawing.
  * The shader pads each glyph by half a screen pixel, so Globals.resolution must hold the physical
  * pixel size of the viewport drawn into.
- * Requires an assigned slug_text program, premultiplied-compatible blend and cull NONE.
+ * Requires the slug_text shaders, premultiplied-compatible blend and cull NONE.
  * slug_text.frag never discards (tile-GPU HSR). A depth-writing material needs a discarding FS, and
  * the overlapping quads of one draw (outline, shadow, neighbor glyphs) may z-fight: the game's call.
  * A text material does not declare u_curve_texture: the renderer supplies it. */

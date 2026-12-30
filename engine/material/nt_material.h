@@ -47,8 +47,10 @@ typedef struct {
 /* ---- Creation descriptor ---- */
 
 typedef struct {
-    /* Borrowed: the material never links, destroys or checks the program. */
-    nt_program_t program;
+    /* Declared NT_ASSET_SHADER_CODE names, both required (asserted). gfx makes one program per pair of shaders,
+     * so materials with the same pair share it. */
+    nt_resource_t vertex_shader;
+    nt_resource_t fragment_shader;
     /* The material's own samplers; a renderer supplies its textures (atlas page, font, skin)
      * per draw through nt_material_apply. */
     nt_material_texture_desc_t textures[NT_MATERIAL_MAX_TEXTURES];
@@ -68,7 +70,7 @@ typedef struct {
     bool depth_write;
     nt_blend_state_t blend;
     nt_cull_mode_t cull_mode;
-    const char *label; /* optional debug name; static storage */
+    const char *label; /* optional debug name, also of a program this material makes first; static storage */
 } nt_material_create_desc_t;
 
 /* ---- Init descriptor ---- */
@@ -88,9 +90,8 @@ static inline nt_material_desc_t nt_material_desc_defaults(void) {
 /* ---- Material info (read-only query for render module) ---- */
 
 typedef struct {
-    /* Borrowed: the material never links, destroys or inspects it. May name a
-     * program still linking, one that died with the GL context or one its owner
-     * destroyed -- ask nt_gfx_program_ready(program) before drawing with it. */
+    /* Program of the two shaders, taken at create and in nt_material_step. INVALID while a shader is missing, and may
+     * name one still linking or already dead: ask nt_gfx_program_ready(program) before drawing with it. */
     nt_program_t program;
     uint32_t attr_map_hashes[NT_MATERIAL_MAX_ATTR_MAP];
     uint8_t attr_map_locations[NT_MATERIAL_MAX_ATTR_MAP];
@@ -115,12 +116,14 @@ void nt_material_shutdown(void);
 nt_material_t nt_material_create(const nt_material_create_desc_t *desc);
 void nt_material_destroy(nt_material_t mat);
 bool nt_material_valid(nt_material_t mat);
-/* Replaces the borrowed program; INVALID clears it and assigning the same handle changes nothing.
- * Neither program is owned or destroyed here. mat must be valid.
- * Query readiness with
- * nt_gfx_program_ready(nt_material_get_info(mat)->program). */
-void nt_material_set_program(nt_material_t mat, nt_program_t program);
+/* Gives the materials the programs of the shaders their names show now. Call every frame right after nt_resource_step
+ * and before the first pass, with no return from the frame between them; does nothing while the names did not change. */
+void nt_material_step(void);
+/* NULL for an invalid handle. Asserts when nt_material_step did not follow the last nt_resource_step that changed names. */
 const nt_material_info_t *nt_material_get_info(nt_material_t mat);
+/* The program is linked and every texture the material declares, or the placeholder in its place, can be bound.
+ * Says nothing about what a renderer supplies: the atlas page, the font, the skin. */
+bool nt_material_ready(nt_material_t mat);
 
 /* ---- Params and apply ---- */
 

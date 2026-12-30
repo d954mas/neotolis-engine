@@ -7,8 +7,10 @@
 #include "material_comp/nt_material_comp.h"
 #include "mesh_comp/nt_mesh_comp.h"
 #include "nt_mesh_format.h"
+#include "nt_pack_format.h"
 #include "nt_vertex_locations.h"
 #include "renderers/nt_mesh_renderer.h"
+#include "resource/nt_resource.h"
 #include "transform_comp/nt_transform_comp.h"
 #include "window/nt_window.h"
 
@@ -61,13 +63,25 @@ static const char *const *const s_vs_src[PROBE_PROGRAM_COUNT] = {&s_mesh_vs_src,
 static nt_shader_t s_vs[PROBE_PROGRAM_COUNT];
 static nt_shader_t s_fs;
 static nt_program_t s_program[PROBE_PROGRAM_COUNT];
+/* The materials take the stages by name. */
+static nt_resource_t s_vs_name[PROBE_PROGRAM_COUNT];
+static nt_resource_t s_fs_name;
+
+static nt_resource_t show_shader(const char *name, nt_shader_t shader) {
+    const nt_resource_t res = nt_resource_declare(nt_hash64_str(name), NT_ASSET_SHADER_CODE);
+    nt_resource_bind(res, shader.id);
+    return res;
+}
 
 static bool programs_ready(void) {
     static const char *const program_labels[] = {"browser/mesh-color", "browser/mesh-colorless", "browser/skinned-color"};
     if (s_fs.id == 0) {
         s_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src, .label = "mesh_color_probe_fs"});
+        /* Linking takes at least a frame, so the app's resource step shows the names before a material needs them. */
+        s_fs_name = show_shader("mesh_color_probe.frag", s_fs);
         for (uint32_t i = 0; i < PROBE_PROGRAM_COUNT; i++) {
             s_vs[i] = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = *s_vs_src[i], .label = "mesh_color_probe_vs"});
+            s_vs_name[i] = show_shader(program_labels[i], s_vs[i]);
             s_program[i] = nt_gfx_make_program(s_vs[i], s_fs, program_labels[i]);
         }
     }
@@ -102,9 +116,10 @@ static nt_mesh_t make_quad(void) {
     return (nt_mesh_t){.id = nt_gfx_activate_mesh(blob, (uint32_t)sizeof(blob))};
 }
 
-static nt_material_t make_material(nt_program_t program) {
+static nt_material_t make_material(uint32_t program) {
     nt_material_create_desc_t desc = {
-        .program = program,
+        .vertex_shader = s_vs_name[program],
+        .fragment_shader = s_fs_name,
         .cull_mode = NT_CULL_NONE,
         .label = "mesh_color_probe",
     };
@@ -167,9 +182,9 @@ static uint32_t draw_and_check(nt_render_target_t target, nt_texture_t deformati
     const uint32_t tint = nt_color_pack((const float[4]){0.1F, 0.2F, 0.3F, 0.5F}); /* alpha 128: blending is off, so it reaches the target */
     const uint32_t skinned_tint = nt_color_pack((const float[4]){0.3F, 0.2F, 0.1F, 0.5F});
     nt_mesh_t quad = make_quad();
-    nt_material_t mesh_material = make_material(s_program[PROBE_MESH]);
-    nt_material_t colorless_material = make_material(s_program[PROBE_COLORLESS]);
-    nt_material_t skinned_material = make_material(s_program[PROBE_SKINNED]);
+    nt_material_t mesh_material = make_material(PROBE_MESH);
+    nt_material_t colorless_material = make_material(PROBE_COLORLESS);
+    nt_material_t skinned_material = make_material(PROBE_SKINNED);
     const nt_render_item_t mesh_items[2] = {make_item(quad, mesh_material, -0.5F, 0.5F, tint), make_item(quad, mesh_material, 0.5F, 0.5F, 0xFFFFFFFFU)};
     const nt_render_item_t colorless_item = make_item(quad, colorless_material, 0.0F, 0.0F, tint);
     nt_transform_comp_update();

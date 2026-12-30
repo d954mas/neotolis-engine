@@ -116,6 +116,9 @@ static const char *s_fxaa_fs_src = "precision highp float;\n"
                                    "}\n";
 
 static struct {
+    nt_shader_t vs;
+    nt_shader_t copy_fs;
+    nt_shader_t fxaa_fs;
     nt_program_t copy;
     nt_program_t fxaa;
     nt_pipeline_t copy_pipeline;
@@ -128,8 +131,9 @@ static struct {
 
 static void destroy_gpu_resources(void) {
     nt_gfx_destroy_vertex_input(s_present.vertex_input);
-    nt_gfx_destroy_program(s_present.copy);
-    nt_gfx_destroy_program(s_present.fxaa);
+    nt_gfx_destroy_shader(s_present.vs);
+    nt_gfx_destroy_shader(s_present.copy_fs);
+    nt_gfx_destroy_shader(s_present.fxaa_fs);
 }
 
 /* Straight line: a loss met on the way latches in gfx, and every later create returns 0. */
@@ -137,15 +141,11 @@ static void make_gpu_resources(void) {
     /* FXAA taps between texels on purpose (edge search, final blend), whatever the source's filter. */
     s_present.sampler = nt_gfx_make_sampler(
         &(nt_sampler_desc_t){.min_filter = NT_FILTER_LINEAR, .mag_filter = NT_FILTER_LINEAR, .wrap_u = NT_WRAP_CLAMP_TO_EDGE, .wrap_v = NT_WRAP_CLAMP_TO_EDGE, .label = "postfx_present_sampler"});
-    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src, .label = "postfx_present_vs"});
-    nt_shader_t copy_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_copy_fs_src, .label = "postfx_copy_fs"});
-    nt_shader_t fxaa_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fxaa_fs_src, .label = "postfx_fxaa_fs"});
-    s_present.copy = nt_gfx_make_program(vs, copy_fs, "postfx/copy");
-    s_present.fxaa = nt_gfx_make_program(vs, fxaa_fs, "postfx/fxaa");
-    /* A pending link holds its stages. */
-    nt_gfx_destroy_shader(vs);
-    nt_gfx_destroy_shader(copy_fs);
-    nt_gfx_destroy_shader(fxaa_fs);
+    s_present.vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src, .label = "postfx_present_vs"});
+    s_present.copy_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_copy_fs_src, .label = "postfx_copy_fs"});
+    s_present.fxaa_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fxaa_fs_src, .label = "postfx_fxaa_fs"});
+    s_present.copy = nt_gfx_make_program(s_present.vs, s_present.copy_fs, "postfx/copy");
+    s_present.fxaa = nt_gfx_make_program(s_present.vs, s_present.fxaa_fs, "postfx/fxaa");
     s_present.copy_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_present.copy});
     s_present.fxaa_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_present.fxaa});
     s_present.vertex_input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.label = "postfx_present_vi"});

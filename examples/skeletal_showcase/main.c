@@ -26,7 +26,6 @@
 #include "input/nt_input.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "material_comp/nt_material_comp.h"
 #include "math/nt_math.h"
 #include "memory/nt_mem_scratch.h"
@@ -297,8 +296,6 @@ static nt_resource_t s_skin_resource[RIG_COUNT];
 static nt_resource_t s_texture_resource[RIG_COUNT + 1];
 static nt_material_t s_skin_material[RIG_COUNT + 1];
 static nt_material_t s_static_material[RIG_COUNT + 1];
-static nt_program_ref_t s_skin_program;
-static nt_program_ref_t s_static_program;
 static nt_resource_t s_knight_clothes_skin_resource;
 static nt_resource_t s_mix_mesh_resource[MIX_MESH_COUNT];
 static nt_resource_t s_knight_clothes_mesh_resource[KNIGHT_CLOTHES_MESH_COUNT];
@@ -550,7 +547,7 @@ static struct {
     nt_texture_t depth_tex;
     nt_render_target_t depth_rt;
     nt_shader_t depth_fs;
-    nt_program_t depth_program;
+    nt_resource_t depth_fs_name; /* shows depth_fs, so a material can take the embedded shader */
     nt_material_t depth_material;
     nt_shader_t quad_vs;
     nt_shader_t quad_fs;
@@ -582,8 +579,6 @@ static nt_resource_t s_atlas;
 static nt_font_t s_font;
 static nt_material_t s_sprite_material;
 static nt_material_t s_text_material;
-static nt_program_ref_t s_sprite_program;
-static nt_program_ref_t s_text_program;
 static nt_ui_button_style_t s_button_style;
 static nt_ui_slider_style_t s_slider_style;
 static nt_ui_checkbox_style_t s_checkbox_style;
@@ -2195,18 +2190,13 @@ static void destroy_order_depth_gpu(void) {
     if (s_order_depth.depth_tex.id != 0U) {
         nt_gfx_destroy_texture(s_order_depth.depth_tex);
     }
-    if (s_order_depth.depth_program.id != 0U) {
-        nt_gfx_destroy_program(s_order_depth.depth_program);
-    }
     if (s_order_depth.depth_fs.id != 0U) {
+        nt_resource_clear(s_order_depth.depth_fs_name);
         nt_gfx_destroy_shader(s_order_depth.depth_fs);
     }
     nt_gfx_destroy_vertex_input(s_order_depth.quad_vi);
     if (s_order_depth.quad_vbo.id != 0U) {
         nt_gfx_destroy_buffer(s_order_depth.quad_vbo);
-    }
-    if (s_order_depth.quad_program.id != 0U) {
-        nt_gfx_destroy_program(s_order_depth.quad_program);
     }
     if (s_order_depth.quad_fs.id != 0U) {
         nt_gfx_destroy_shader(s_order_depth.quad_fs);
@@ -2216,7 +2206,6 @@ static void destroy_order_depth_gpu(void) {
     }
     s_order_depth.depth_rt = NT_RENDER_TARGET_INVALID;
     s_order_depth.depth_tex = (nt_texture_t){0};
-    s_order_depth.depth_program = NT_PROGRAM_INVALID;
     s_order_depth.depth_fs = (nt_shader_t){0};
     s_order_depth.quad_vi = NT_VERTEX_INPUT_INVALID;
     s_order_depth.quad_vbo = (nt_buffer_t){0};
@@ -2224,9 +2213,6 @@ static void destroy_order_depth_gpu(void) {
     s_order_depth.quad_program = NT_PROGRAM_INVALID;
     s_order_depth.quad_fs = (nt_shader_t){0};
     s_order_depth.quad_vs = (nt_shader_t){0};
-    if (s_order_depth.depth_material.id != 0U) {
-        nt_material_set_program(s_order_depth.depth_material, NT_PROGRAM_INVALID);
-    }
 }
 
 static void create_order_depth_gpu(void) {
@@ -2247,6 +2233,9 @@ static void create_order_depth_gpu(void) {
         });
     }
     s_order_depth.depth_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_order_depth_fs_src, .label = "ordering_depth_fs"});
+    if (s_order_depth.depth_fs.id != 0U) {
+        nt_resource_bind(s_order_depth.depth_fs_name, s_order_depth.depth_fs.id);
+    }
     s_order_depth.quad_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_depth_quad_vs_src, .label = "ordering_quad_vs"});
     s_order_depth.quad_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_depth_quad_fs_src, .label = "ordering_quad_fs"});
     if (s_order_depth.quad_vs.id != 0U && s_order_depth.quad_fs.id != 0U) {
@@ -2289,15 +2278,17 @@ static void create_order_depth_gpu(void) {
     }
 }
 
-static nt_material_t make_mesh_material(nt_resource_t texture) {
+static nt_material_t make_mesh_material(nt_hash64_t vertex_shader, nt_resource_t texture, const char *label) {
     nt_material_create_desc_t desc = {
+        .vertex_shader = nt_resource_declare(vertex_shader, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE),
         .textures = {{.name = "u_texture", .resource = texture}},
         .texture_count = 1,
         .blend = nt_blend_opaque(),
         .cull_mode = NT_CULL_NONE,
         .depth_test = true,
         .depth_write = true,
-        .label = "skeletal_surface",
+        .label = label,
     };
     return nt_material_create(&desc);
 }
@@ -2354,10 +2345,13 @@ static void init_mesh_scene(void) {
     s_skin_resource[RIG_KNIGHT] = nt_resource_declare(ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_KAYKIT_NSKN, NT_ASSET_SKIN_BINDING);
     s_knight_clothes_skin_resource = nt_resource_declare(ASSET_SKIN_BINDING_SKELETAL_SHOWCASE_KAYKIT_CLOTHES_NSKN, NT_ASSET_SKIN_BINDING);
     for (uint32_t i = 0; i <= RIG_COUNT; ++i) {
-        s_skin_material[i] = make_mesh_material(s_texture_resource[i]);
-        s_static_material[i] = make_mesh_material(s_texture_resource[i]);
+        s_skin_material[i] = make_mesh_material(ASSET_SHADER_ASSETS_SHADERS_SKINNED_VERT, s_texture_resource[i], "skeletal_skin");
+        s_static_material[i] = make_mesh_material(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, s_texture_resource[i], "skeletal_static");
     }
+    s_order_depth.depth_fs_name = nt_resource_declare(nt_hash64_str("skeletal_showcase/ordering_depth.frag"), NT_ASSET_SHADER_CODE);
     s_order_depth.depth_material = nt_material_create(&(nt_material_create_desc_t){
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SKINNED_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = s_order_depth.depth_fs_name,
         .blend = nt_blend_opaque(),
         .cull_mode = NT_CULL_NONE,
         .depth_test = true,
@@ -2366,12 +2360,6 @@ static void init_mesh_scene(void) {
     });
     s_order_depth.tex_name = nt_hash32_str("u_texture");
     create_order_depth_gpu();
-    s_skin_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SKINNED_VERT, NT_ASSET_SHADER_CODE);
-    s_skin_program.label = "skeletal_showcase/skin";
-    s_skin_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE);
-    s_static_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE);
-    s_static_program.label = "skeletal_showcase/static";
-    s_static_program.fs = s_skin_program.fs;
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -2384,8 +2372,6 @@ static void restore_mesh_scene(void) {
     nt_skeletal_bank_shutdown(&s_rm_banks.clothes);
     destroy_order_depth_gpu();
     create_order_depth_gpu();
-    nt_program_ref_drop(&s_skin_program);
-    nt_program_ref_drop(&s_static_program);
     const uint32_t sources[3] = {RIG_HUMANOID, CPU_CLOTHES, CPU_ORDER_CLOTHES};
     for (uint32_t i = 0; i < 3; ++i) {
         nt_gfx_destroy_mesh(s_procedural_mesh[i]);
@@ -2426,8 +2412,6 @@ static void shutdown_mesh_scene(void) {
         nt_material_destroy(s_skin_material[i]);
         nt_material_destroy(s_static_material[i]);
     }
-    nt_program_ref_drop(&s_skin_program);
-    nt_program_ref_drop(&s_static_program);
     nt_drawable_comp_shutdown();
     nt_material_comp_shutdown();
     nt_mesh_comp_shutdown();
@@ -2497,34 +2481,6 @@ static bool apply_pending_pack_actions(void) {
         }
     }
     return sync_crowd;
-}
-
-static void link_programs(void) {
-    if (nt_program_ref_update(&s_skin_program)) {
-        for (uint32_t i = 0; i <= RIG_COUNT; ++i) {
-            nt_material_set_program(s_skin_material[i], s_skin_program.program);
-        }
-    }
-    if (s_order_depth.depth_program.id == 0U && nt_gfx_shader_ready(s_order_depth.depth_fs) && nt_resource_is_ready(s_skin_program.vs)) {
-        const nt_shader_t vs = {.id = nt_resource_get(s_skin_program.vs)};
-        if (nt_gfx_shader_ready(vs)) {
-            s_order_depth.depth_program = nt_gfx_make_program(vs, s_order_depth.depth_fs, "skeletal_showcase/depth");
-            if (s_order_depth.depth_program.id != 0U) {
-                nt_material_set_program(s_order_depth.depth_material, s_order_depth.depth_program);
-            }
-        }
-    }
-    if (nt_program_ref_update(&s_static_program)) {
-        for (uint32_t i = 0; i <= RIG_COUNT; ++i) {
-            nt_material_set_program(s_static_material[i], s_static_program.program);
-        }
-    }
-    if (nt_program_ref_update(&s_sprite_program)) {
-        nt_material_set_program(s_sprite_material, s_sprite_program.program);
-    }
-    if (nt_program_ref_update(&s_text_program)) {
-        nt_material_set_program(s_text_material, s_text_program.program);
-    }
 }
 
 static void init_ui_styles(void) {
@@ -3684,8 +3640,7 @@ static void skinned_prepare(void) {
         const nt_mesh_t gpu_mesh = humanoid ? s_procedural_mesh[i] : (nt_mesh_t){nt_resource_get(mesh_res)};
         const nt_mesh_t mesh = cpu ? sources[i]->reference : gpu_mesh;
         const nt_material_t material = cpu ? s_static_material[textures[i]] : s_skin_material[textures[i]];
-        if ((!cpu && !humanoid && !nt_resource_is_ready(mesh_res)) || mesh.id == 0 || !nt_resource_is_ready(s_texture_resource[textures[i]]) ||
-            !nt_gfx_program_ready(nt_material_get_info(material)->program)) {
+        if ((!cpu && !humanoid && !nt_resource_is_ready(mesh_res)) || mesh.id == 0 || !nt_material_ready(material)) {
             continue;
         }
         const nt_entity_t e = s_mesh_entities[i];
@@ -3778,8 +3733,7 @@ static struct {
 
 static void mixing_prepare(void) {
     s_mixing_frame.ready = false;
-    if (!mixing_ready() || s_mixing_scene.draw_model[0] == NULL || g_nt_gfx.context_lost || s_stage_bbox.height <= 1.0F || !nt_resource_is_ready(s_texture_resource[RIG_KNIGHT]) ||
-        !nt_gfx_program_ready(s_skin_program.program)) {
+    if (!mixing_ready() || s_mixing_scene.draw_model[0] == NULL || g_nt_gfx.context_lost || s_stage_bbox.height <= 1.0F || !nt_material_ready(s_skin_material[RIG_KNIGHT])) {
         return;
     }
     for (uint32_t mesh = 0; mesh < MIX_MESH_COUNT; ++mesh) {
@@ -3829,10 +3783,7 @@ static void mixing_draw(void) {
     draw_skinned_list(s_mixing_frame.items, s_mixing_frame.count);
 }
 
-static bool ordering_ready(void) {
-    return !g_nt_gfx.context_lost && s_stage_bbox.height > 1.0F && nt_resource_is_ready(s_texture_resource[RIG_HUMANOID]) && nt_resource_is_ready(s_texture_resource[RIG_COUNT]) &&
-           nt_gfx_program_ready(s_skin_program.program);
-}
+static bool ordering_ready(void) { return !g_nt_gfx.context_lost && s_stage_bbox.height > 1.0F && nt_material_ready(s_skin_material[RIG_HUMANOID]) && nt_material_ready(s_skin_material[RIG_COUNT]); }
 
 static bool s_ordering_prepared; /* palettes of this frame are flushed */
 
@@ -3873,7 +3824,7 @@ static void ordering_prepare(void) {
     nt_skeletal_gpu_flush(&s_skeletal_gpu);
 }
 
-static bool ordering_depth_pass_ready(void) { return s_ordering_prepared && nt_gfx_render_target_valid(s_order_depth.depth_rt) && nt_gfx_program_ready(s_order_depth.depth_program); }
+static bool ordering_depth_pass_ready(void) { return s_ordering_prepared && nt_gfx_render_target_valid(s_order_depth.depth_rt) && nt_material_ready(s_order_depth.depth_material); }
 
 /* Real sequential Pass 1: offscreen DEPTH24-only pass reading the exact same prepared frame bindings and instance slice. */
 static void ordering_draw_depth_pass(void) {
@@ -3946,7 +3897,7 @@ static void ordering_draw(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT macro expansions inflate the score.
 static bool baked_crowd_assets_ready(void) {
     if (s_baked_crowd.skel == NULL || s_baked_crowd.body_skin == NULL || s_baked_crowd.clothes_skin == NULL || g_nt_gfx.context_lost || s_stage_bbox.height <= 1.0F ||
-        !nt_resource_is_ready(s_texture_resource[RIG_KNIGHT]) || !nt_gfx_program_ready(s_skin_program.program)) {
+        !nt_material_ready(s_skin_material[RIG_KNIGHT])) {
         return false;
     }
     for (uint32_t i = 0; i < MIX_CLIP_COUNT; ++i) {
@@ -4136,7 +4087,7 @@ static struct {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT macro expansions inflate the score.
 static bool stress_ready(void) {
     if (s_stress_scene.skel == NULL || s_stress_scene.body_skin == NULL || s_stress_scene.clothes_skin == NULL || s_stress_scene.clip == NULL || g_nt_gfx.context_lost || s_stage_bbox.height <= 1.0F ||
-        !nt_resource_is_ready(s_texture_resource[RIG_KNIGHT]) || !nt_gfx_program_ready(s_skin_program.program)) {
+        !nt_material_ready(s_skin_material[RIG_KNIGHT])) {
         return false;
     }
     if (s_stress_scene.mode != STRESS_MODE_CPU) {
@@ -4802,8 +4753,6 @@ static void frame(void) {
         nt_resource_restore_gpu();
         restore_mesh_scene();
         nt_shape_renderer_restore_gpu();
-        nt_program_ref_drop(&s_sprite_program);
-        nt_program_ref_drop(&s_text_program);
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -4813,11 +4762,11 @@ static void frame(void) {
     const bool sync_crowd = apply_pending_pack_actions();
     take_ready_packs();
     nt_resource_step();
+    nt_material_step();
     refresh_views();
     if (sync_crowd) {
         baked_crowd_sync_assignments(true);
     }
-    link_programs();
 
     const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800);
     const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 600);
@@ -4830,11 +4779,8 @@ static void frame(void) {
     nt_font_step();
     const bool render_enabled = nt_app_render_enabled();
 
-    const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
-    const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A minimized window (empty framebuffer) skips the UI frame; the 800x600 stand-in keeps the uniforms finite. */
-    const bool ready =
-        g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && sprite_info != NULL && text_info != NULL && nt_gfx_program_ready(sprite_info->program) && nt_gfx_program_ready(text_info->program);
+    const bool ready = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && nt_material_ready(s_sprite_material) && nt_material_ready(s_text_material);
     if (ready) {
         const float css_w = g_nt_window.width > 0U ? (float)g_nt_window.width : fb_w;
         const float css_h = g_nt_window.height > 0U ? (float)g_nt_window.height : fb_h;
@@ -5108,12 +5054,6 @@ int main(int argc, char *argv[]) {
 
     s_main_pack = open_pack("skeletal_showcase");
     s_clips_pack = open_pack("skeletal_showcase_clips");
-    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
-    s_sprite_program.label = "skeletal_showcase/sprite";
-    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
-    s_text_program.label = "skeletal_showcase/text";
-    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas = nt_resource_declare(ASSET_ATLAS_SKELETAL_SHOWCASE_UI, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ui, s_atlas, ASSET_ATLAS_REGION_SKELETAL_SHOWCASE_UI__WHITE.value);
 
@@ -5128,8 +5068,20 @@ int main(int argc, char *argv[]) {
     s_rm_clip_resource[0] = nt_resource_declare(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_DODGE_BACK_RETAINED_NANM, NT_ASSET_CLIP);
     s_rm_clip_resource[1] = nt_resource_declare(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_DODGE_BACK_EXTRACTED_NANM, NT_ASSET_CLIP);
     s_rm_clip_resource[2] = nt_resource_declare(ASSET_CLIP_SKELETAL_SHOWCASE_KAYKIT_AIM_YAW_NANM, NT_ASSET_CLIP);
-    s_sprite_material = nt_material_create(&(nt_material_create_desc_t){.blend = nt_blend_alpha_premultiplied(), .cull_mode = NT_CULL_NONE, .label = "skeletal_showcase_sprite"});
-    s_text_material = nt_material_create(&(nt_material_create_desc_t){.blend = nt_blend_alpha_premultiplied(), .cull_mode = NT_CULL_NONE, .label = "skeletal_showcase_text"});
+    s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
+        .blend = nt_blend_alpha_premultiplied(),
+        .cull_mode = NT_CULL_NONE,
+        .label = "skeletal_showcase_sprite",
+    });
+    s_text_material = nt_material_create(&(nt_material_create_desc_t){
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
+        .blend = nt_blend_alpha_premultiplied(),
+        .cull_mode = NT_CULL_NONE,
+        .label = "skeletal_showcase_text",
+    });
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 256, .measure_cache_size = 256});
     nt_ui_set_sprite_material(s_ui, s_sprite_material);
     nt_ui_set_text_material(s_ui, s_text_material);

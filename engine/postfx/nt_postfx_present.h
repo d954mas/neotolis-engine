@@ -4,7 +4,7 @@
 #include "graphics/nt_gfx.h"
 
 /* Fullscreen draws of a single-sampled color texture into the pass the caller has open, stretched over
- * its viewport; contract in docs/spec/render/anti-aliasing.md. The module owns its programs and empty
+ * its viewport; contract in docs/spec/render/anti-aliasing.md. The module owns its shaders and empty
  * vertex input, and never opens a pass or makes a render target. */
 void nt_postfx_present_init(void);
 void nt_postfx_present_shutdown(void);

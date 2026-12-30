@@ -245,8 +245,6 @@ At the start of the iteration, right after `nt_gfx_begin_frame` and before the
 frame's first pass, `nt_resource_step()` and `nt_font_step()`, when
 `context_restored` is true, the game:
 
-- destroys its own `nt_program_t` handles and sets each handle variable to
-  `NT_PROGRAM_INVALID`. Destroying a stale non-zero handle asserts
 - calls the restore entry point of every active GPU-owning module, and destroys and
   recreates its own GPU objects
 - calls `nt_resource_restore_gpu()` once
@@ -254,29 +252,25 @@ frame's first pass, `nt_resource_step()` and `nt_font_step()`, when
 It then runs its resource step and renders the iteration normally. Assets that
 are not ready yet are handled by the normal readiness gates, as during loading.
 
-Program destruction and renderer restoration may occur in either order.
-Destroying a program destroys its pipelines, destroying a pipeline never consults
-its program, and restore entry points discard queued work without flushing:
+The loss has already freed every program, pipeline, vertex input and render target, so a program handle kept by the game
+is stale: overwrite it, there is nothing to destroy. Restore entry points discard queued work without flushing:
 work queued before the loss names pipelines and vertex inputs the loss freed.
 
-Apart from shader slots, no step needs pool headroom over the steady state: every rebuild destroys before
-it recreates, whether it is a renderer relinking inside its own restore entry
-point or `nt_program_ref_drop` freeing a dead handle before `nt_program_ref_update` links again. Stages
-compiled only to link a program do need free slots, because the dead pack stages keep theirs until the resource
-step: `nt_postfx_present_restore_gpu` needs three, as many as its init.
+No step needs pool headroom over the steady state: every rebuild destroys before
+it recreates.
 
 Restore entry points leave never-initialized or explicitly shut-down modules
 untouched, so a game may call all of them without activating unused renderers.
 
-`nt_shape_renderer`, `nt_postfx_blur` and `nt_postfx_present` own their programs and relink embedded
-sources inside their restore entry points. Until those links finish (at startup and
+`nt_shape_renderer`, `nt_postfx_blur` and `nt_postfx_present` keep shaders of embedded sources and make them and their
+programs again inside their restore entry points. Until those links finish (at startup and
 after a restore), shape flush drops its queued shapes, `nt_postfx_blur_gaussian`
 validates its pass, records nothing and returns false, leaving `dest` unwritten, and
 the `nt_postfx_present` draws record nothing; while only the FXAA program links, its FXAA draw presents
 the copy. A loss during a restore latches in
 gfx, and the next context restore calls the entry points again; owners keep no
-retry state. `nt_mesh_renderer`, `nt_sprite_renderer`, and `nt_text_renderer` borrow game material programs:
-the game relinks them. The
+retry state. `nt_mesh_renderer`, `nt_sprite_renderer`, and `nt_text_renderer` draw with the materials' programs,
+which `nt_material_step` brings back. The
 mesh, sprite and text renderers have no restore entry point: they
 own no buffer, they ask gfx for their pipelines again (the loss freed them), the sprite and text vertex-input
 caches validate on lookup and recreate what the loss freed, and meshes make
@@ -289,17 +283,15 @@ Draw entry points that check handles before gfx (`nt_mesh_renderer_draw`,
 `nt_postfx_blur_gaussian`, `nt_postfx_present_copy`, `nt_postfx_present_fxaa`) return at
 once while `g_nt_gfx.context_lost`, so a game may keep calling them through a loss,
 including after a restore that met a second loss and left handles 0.
-`nt_sprite_renderer_set_material` accepts a material whose relink met that loss;
+`nt_sprite_renderer_set_material` accepts a material whose program the loss freed;
 its emits draw nothing until its new program is ready.
 
 Every restore entry point is an inactive no-op and returns void. GPU creation
 inside it runs in a straight line: a loss latches in gfx and the next context
 restore calls it again, and a failure on a live context asserts.
 
-Materials survive teardown and retain their old program handles. Destroying a
-program bumps its slot generation, so `nt_gfx_program_ready(info->program)`
-reports false. Material handles remain unchanged; ECS components, the UI context,
-and game-side structures need no re-binding.
+Materials survive the loss: their handles do not change, so ECS components, the UI context
+and game-side structures need no re-binding. Until their new shaders are ready `nt_material_ready` is false.
 
 `nt_resource_restore_gpu` empties at once the names that show an asset of a GPU type. The
 engine fixes the GPU types per asset type: MESH, TEXTURE, SHADER_CODE and ATLAS. The next step
@@ -317,26 +309,20 @@ again once those assets are created. A failed attempt is
 repeated as the game set for that URL ([Retries](async-loading.md#retries)). A pack that is loading when the context is lost goes on loading. If a loss catches a name between two
 assets, whichever is created first is shown, and the assigned one replaces it when ready.
 
-Programs from file-backed stages come back as the resource step re-activates
-their stages from `NT_ASSET_SHADER_CODE` within its activation budget, starting
-with the restored iteration's own step. The game links a new program once both
-stages are ready and assigns it with `nt_material_set_program`. Assigning the same handle
-is a no-op, so each material may be gated on its own program every frame without
-an assignment latch. An open pack's assets return on the next steps within the activation
+Materials with pack shaders come back without game code: the resource step creates the shaders again within its
+activation budget, starting with the restored iteration's own step, and `nt_material_step` after it takes their
+new program. An open pack's assets return on the next steps within the activation
 budget; a closed pack must download first. Rebuild resource-dependent render state when the
 names are ready.
 
 The mesh, sprite and text renderers skip a material whose program is not ready
-(still linking, or lost). The skip is normal runtime state, not a
-caller error: `nt_sprite_renderer_set_material` asserts only that a program was
-assigned, and its emits draw nothing until the program is ready.
-`nt_text_renderer_set_material` also asserts only assignment, not liveness; the
-game stops feeding it once its program gate goes false. During the UI walk, `nt_ui` calls
-those setters for declared widgets, so gate widget declarations on program
-availability.
+(a shader is missing, the link runs, or the context was lost). The skip is normal runtime state, not a
+caller error: `nt_sprite_renderer_set_material` and `nt_text_renderer_set_material` accept such a material, and
+draws with it do nothing until its program is ready.
 
 `nt_resource_restore_gpu()` leaves bound objects alone. The game destroys its own dead object,
-creates a new one from its source data and binds it again. Binding drops the name's assignment, so
+creates a new one from its source data and binds it again, a shader made at run time too. Clear the
+name before destroying a live object it shows: a step after that would hand out a dead handle. Binding drops the name's assignment, so
 do not bind a temporary stand-in under the name of a pack asset: textures have the
 [placeholder](../render/material.md#placeholder-texture), and for other types the game keeps the stand-in in its own
 variable and draws with it until the name is ready.

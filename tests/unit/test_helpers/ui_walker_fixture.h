@@ -9,6 +9,7 @@
 #include "font/nt_font.h"
 #include "material/nt_material.h"
 #include "test_helpers/nt_gfx_fake.h"
+#include "test_helpers/nt_test_shaders.h"
 #include "test_helpers/ui_atlas.h"
 #include "test_helpers/ui_test_arena.h"
 #include "ui/nt_ui.h"
@@ -32,6 +33,7 @@ typedef struct {
     nt_ui_context_t *ctx;
     minimal_ui_atlas_t atlas;
     nt_material_t sprite_material;
+    nt_test_shaders_t sprite_shaders; /* for a test material on the sprite program */
     nt_material_t text_material;
     nt_material_t text_material_b; /* a second text material, never bound to the ctx */
     /* Empty font handle bound to ctx->fonts[0]. Passes nt_font_valid check

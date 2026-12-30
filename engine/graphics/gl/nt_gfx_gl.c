@@ -100,7 +100,7 @@ typedef struct {
     uint32_t program_slot; /* index into s_programs; the pipeline borrows it. 0 = free slot */
 } nt_gfx_gl_pipeline_t;
 
-/* Program reflection lives here, not on the pipelines that borrow the program. */
+/* Program reflection lives here, not on the pipelines of the program. */
 typedef struct {
     GLuint program;
     GLuint vs; /* stages held while the link is pending, so a failed link can query them; 0 after */
@@ -1805,7 +1805,7 @@ void nt_gfx_backend_create_pipeline(const nt_pipeline_desc_t *desc, uint32_t pro
     NT_ASSERT(program_backend > 0 && program_backend <= s_init_desc.max_programs);
     NT_ASSERT(slot > 0 && slot <= s_init_desc.max_pipelines && s_pipelines[slot].program_slot == 0);
 
-    /* Store pipeline data (fixed-function state + borrowed program only) */
+    /* Store pipeline data (fixed-function state + the program's record only) */
     nt_gfx_gl_pipeline_t *pip = &s_pipelines[slot];
     pip->program_slot = program_backend;
     pip->depth_test_enabled = desc->depth_test;

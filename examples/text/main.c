@@ -24,7 +24,6 @@
 #include "input/nt_input.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "render/nt_render_defs.h"
 #include "renderers/nt_text_renderer.h"
 #include "resource/nt_resource.h"
@@ -73,7 +72,6 @@ static float s_cam_dist = 12.0F;
 
 static nt_font_t s_font;
 static nt_material_t s_text_material;
-static nt_program_ref_t s_text_program;
 
 static nt_pack_t s_base_pack_id;
 static nt_pack_t s_cjk_pack_id;
@@ -218,8 +216,6 @@ static void frame(void) {
     nt_example_frames_begin();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
-        /* Materials keep their handles and draw again once their programs relink. */
-        nt_program_ref_drop(&s_text_program);
         nt_resource_restore_gpu();
     }
     if (!nt_example_frames_on()) {
@@ -254,9 +250,7 @@ static void frame(void) {
         s_cjk_filled = true;
     }
     nt_resource_step();
-    if (nt_program_ref_update(&s_text_program)) {
-        nt_material_set_program(s_text_material, s_text_program.program);
-    }
+    nt_material_step();
 
     /* Trackball camera update — skip during resize to avoid drag input
      * from window edge being interpreted as camera rotation */
@@ -308,11 +302,7 @@ static void frame(void) {
 
     /* ---- Render ---- */
 
-    /* The program links only once both shader stages resolve, and the immediate-mode
-     * set_material asserts on a material without one -- so gate on readiness, not
-     * just on the restore flag. */
-    const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    bool can_render = text_info != NULL && nt_gfx_program_ready(text_info->program);
+    bool can_render = nt_material_ready(s_text_material);
 
     /* Step font system: rebuilds glyph textures after a context loss, before any pass */
 #if NT_LOG_MIN_LEVEL == 0
@@ -448,17 +438,14 @@ int main(int argc, char *argv[]) {
     /* 11. Start base pack loading; the CJK pack opens in frame() once base is ready */
     s_base_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("text", "text_base.ntpack"));
 
-    /* 12. Declare the shader names */
-    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
-    s_text_program.label = "text/text";
-    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
-
     /* 13. Create text material (shader pair, alpha blend for Slug) */
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
         .blend = nt_blend_alpha_premultiplied(),
         .depth_test = true,
         .depth_write = false,
         .cull_mode = NT_CULL_NONE,
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
         .label = "slug_text",
     });
 
@@ -477,7 +464,6 @@ int main(int argc, char *argv[]) {
     nt_font_destroy(s_font);
     nt_font_shutdown();
     nt_material_destroy(s_text_material);
-    nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_http_shutdown();

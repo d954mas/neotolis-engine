@@ -39,10 +39,7 @@ typedef struct {
     uint32_t id;
 } nt_shader_t;
 
-/* Linked stage pair owned by the caller; destroy with nt_gfx_destroy_program.
- * Linking never deduplicates. Pipelines and materials borrow the handle.
- * Linkage is immutable; context recovery
- * requires a newly linked program. */
+/* The program of one shader pair, owned by gfx: it lives until either shader is destroyed or the context is lost. */
 typedef struct {
     uint32_t id;
 } nt_program_t;
@@ -361,7 +358,7 @@ typedef struct {
 
 typedef struct {
     uint16_t max_shaders;   /* default: 32 */
-    uint16_t max_programs;  /* default: 16 */
+    uint16_t max_programs;  /* default: 16; replacing shaders under their names keeps old and new programs for a frame */
     uint16_t max_pipelines; /* default: 16 */
     uint16_t max_buffers;   /* default: 128; each enabled frame storage stream takes one */
     uint16_t max_textures;  /* default: 64 */
@@ -1155,11 +1152,13 @@ void nt_gfx_clear(const nt_clear_desc_t *desc);
 /* ---- Resource creation ---- */
 
 nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc);
-/* Starts linking valid stages; nt_gfx_begin_frame finishes the link, so the program is ready no
+/* The program of this exact pair of handles: made on the first call, the same handle after that. There is no destroy:
+ * nt_gfx_destroy_shader takes it along, so keep both shaders while the program is needed.
+ * The first call starts the link; nt_gfx_begin_frame finishes it, so the program is ready no
  * earlier than the next frame. Link errors, a standalone non-sampler uniform (values arrive in
  * uniform blocks) and >NT_GFX_MAX_TEXTURE_SLOTS samplers assert there; on the web a link error asserts in a later begin_frame. Returns invalid while the context is lost, and for a live stage
- * whose GPU object a loss discarded -- recreate the stages and relink. A 0 or stale stage handle on a live context and a full pool assert.
- * label is an optional debug name; static storage. */
+ * whose GPU object a loss discarded -- recreate the stages and ask again. A 0 or stale stage handle on a live context and a full pool assert.
+ * label is an optional debug name in static storage; the first call's label stays. */
 nt_program_t nt_gfx_make_program(nt_shader_t vs, nt_shader_t fs, const char *label);
 /* Returns the live pipeline of an equal desc or
  * creates one; gfx owns it until its program is destroyed. Accepts a linking program; binding the
@@ -1191,13 +1190,9 @@ nt_render_target_t nt_gfx_make_render_target(const nt_render_target_desc_t *desc
  * Frame rule: destroying a live object asserts from the first nt_gfx_begin_pass until
  * nt_gfx_end_frame, also through nt_gfx_deactivate_*. */
 
-/* Programs linked or linking from the stage stay usable; a pending link keeps its GPU object until
- * the link resolves, so a failed link still logs the stage. */
+/* Destroys the programs made from this shader, linked or linking, and their pipelines. Clear or rebind a resource
+ * name that shows the shader first. */
 void nt_gfx_destroy_shader(nt_shader_t shd);
-/* Destroys the program and its pipelines -- the only way a pipeline dies besides a context loss
- * and nt_gfx_shutdown; materials retain the now-unready handle. INVALID is a no-op; stale nonzero
- * handles assert. Clear the caller's handle to NT_PROGRAM_INVALID after destruction. */
-void nt_gfx_destroy_program(nt_program_t prog);
 /* Invalid and stale handles are no-ops because buffer destruction also
  * destroys dependent vertex inputs (see nt_gfx_destroy_buffer). */
 void nt_gfx_destroy_vertex_input(nt_vertex_input_t vi);
@@ -1223,12 +1218,9 @@ bool nt_gfx_render_target_valid(nt_render_target_t rt);
 /* Reports a backend object not discarded by engine loss synchronization;
  * does not verify GPU storage allocation or upload success. */
 bool nt_gfx_texture_ready(nt_texture_t tex);
-/* Reports a live stage backend. Readiness lost to context loss never returns for that handle;
- * re-read the new handle from its resource after reactivation. */
-bool nt_gfx_shader_ready(nt_shader_t shd);
-/* Reports a live pool slot, independent of GPU readiness. */
+/* Linking or ready; false once either shader is destroyed or the context is lost. */
 bool nt_gfx_program_valid(nt_program_t prog);
-/* Reports a live pipeline slot; false after its program's destruction or a
+/* Reports a live pipeline slot; false once its program dies or after a
  * context loss (loss frees every pipeline slot -- pipelines are baked objects,
  * like vertex inputs). Renderers check a held selection with it. */
 bool nt_gfx_pipeline_valid(nt_pipeline_t pip);

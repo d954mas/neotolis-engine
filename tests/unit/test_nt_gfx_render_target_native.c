@@ -29,7 +29,6 @@ static GLenum s_invalidated_target;
 static uint32_t s_blit_count_at_invalidate;
 static PFNGLBLITFRAMEBUFFERPROC s_blit;
 static uint32_t s_blit_count;
-static PFNGLDELETESHADERPROC s_delete_shader;         /* tearDown restores it even when a test fails mid-hook */
 static PFNGLGETINTERNALFORMATIVPROC s_internalformat; /* the loader's pointer, saved in main */
 
 static void GLAD_API_PTR record_invalidate(GLenum target, GLsizei count, const GLenum *attachments) {
@@ -85,13 +84,11 @@ void setUp(void) {
     s_blit_count_at_invalidate = 0;
     s_blit = glad_glBlitFramebuffer;
     s_blit_count = 0;
-    s_delete_shader = glad_glDeleteShader;
 }
 
 void tearDown(void) {
     glad_glInvalidateFramebuffer = s_invalidate;
     glad_glBlitFramebuffer = s_blit;
-    glad_glDeleteShader = s_delete_shader;
     glad_glGetInternalformativ = s_internalformat;
     nt_gfx_shutdown();
 }
@@ -316,7 +313,6 @@ static void test_all_public_depth_functions_reach_gl(void) {
     }
     nt_gfx_end_pass();
     nt_gfx_end_frame();
-    nt_gfx_destroy_program(program);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
 }
@@ -392,7 +388,6 @@ static void test_gequal_depth_accepts_equal_and_nearer_fragments(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     nt_gfx_destroy_vertex_input(input);
-    nt_gfx_destroy_program(program);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
     destroy_test_target(&target);
@@ -1003,7 +998,6 @@ static void test_global_block_from_the_desc_binds_in_the_program(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
 
-    nt_gfx_destroy_program(prog);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
 }
@@ -1063,7 +1057,6 @@ static void test_block_bound_under_one_pipeline_feeds_the_next(void) {
     assert_rgba(pixels, 16, 64, 128, 191, 255);
 
     destroy_test_target(&target);
-    nt_gfx_destroy_program(prog);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
 }
@@ -1115,15 +1108,13 @@ static void test_each_pipeline_binds_its_own_program(void) {
     assert_rgba(pixels, 16, 0, 0, 255, 255);
 
     destroy_test_target(&target);
-    nt_gfx_destroy_program(blue);
-    nt_gfx_destroy_program(red);
     nt_gfx_destroy_shader(blue_fs);
     nt_gfx_destroy_shader(red_fs);
     nt_gfx_destroy_shader(vs);
 }
 
-/* Destroying one program takes its pipelines only: another program's pipeline keeps drawing. */
-static void test_destroying_one_program_leaves_another_programs_pipeline_drawing(void) {
+/* Destroying a stage takes its own programs and pipelines only: a program that shares the other stage keeps drawing. */
+static void test_destroying_a_stage_leaves_another_programs_pipeline_drawing(void) {
     static const char *vertex_source = "void main() {\n"
                                        "    float x = float((gl_VertexID << 1) & 2);\n"
                                        "    float y = float(gl_VertexID & 2);\n"
@@ -1137,7 +1128,8 @@ static void test_destroying_one_program_leaves_another_programs_pipeline_drawing
 
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t doomed = nt_gfx_make_program(vs, fs, NULL);
+    nt_shader_t doomed_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
+    nt_program_t doomed = nt_gfx_make_program(vs, doomed_fs, NULL);
     nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
     nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pip_a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = doomed, .depth_test = true});
@@ -1147,7 +1139,7 @@ static void test_destroying_one_program_leaves_another_programs_pipeline_drawing
 
     test_target_t target = make_test_target(4, 4, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH24);
 
-    nt_gfx_destroy_program(doomed);
+    nt_gfx_destroy_shader(doomed_fs);
     TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip_a));
     TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip_b));
 
@@ -1160,7 +1152,6 @@ static void test_destroying_one_program_leaves_another_programs_pipeline_drawing
     assert_rgba(pixels, 16, 0, 255, 0, 255);
 
     destroy_test_target(&target);
-    nt_gfx_destroy_program(prog);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
 }
@@ -1405,8 +1396,7 @@ static void test_cube_array_sampler_types_assert_at_link(void) {
         nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
         NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height));
         TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "unsupported sampler type"));
-        nt_gfx_destroy_program(prog); /* else the next begin_frame finishes it again */
-        nt_gfx_destroy_shader(fs);
+        nt_gfx_destroy_shader(fs); /* takes the program: else the next begin_frame finishes it again */
     }
     nt_gfx_destroy_shader(vs);
 }
@@ -1431,8 +1421,7 @@ static void test_shadow_and_integer_array_samplers_assert_at_link(void) {
         nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
         NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height));
         TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "unsupported sampler type"));
-        nt_gfx_destroy_program(prog); /* else the next begin_frame finishes it again */
-        nt_gfx_destroy_shader(fs);
+        nt_gfx_destroy_shader(fs); /* takes the program: else the next begin_frame finishes it again */
     }
     nt_gfx_destroy_shader(vs);
 }
@@ -2122,7 +2111,7 @@ static void test_failed_link_logs_its_stage_and_asserts_at_begin_frame(void) {
         TEST_ASSERT_NOT_NULL(strstr(s_program_failure_log, " link: "));
         TEST_ASSERT_NOT_NULL(strstr(s_program_failure_log, "\"<unnamed>\""));
     }
-    nt_gfx_destroy_program(prog);
+    nt_gfx_destroy_shader(fs);
     if (debug_output) {
         glEnable(GL_DEBUG_OUTPUT);
     }
@@ -2163,9 +2152,6 @@ static void test_failed_link_records_both_compile_statuses_without_driver_logs(v
         nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0); }"});
         nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(1.0); }"});
         nt_program_t program = nt_gfx_make_program(vs, fs, "failure/stages");
-        /* The pending link holds both stages, so their status stays readable. */
-        nt_gfx_destroy_shader(fs);
-        nt_gfx_destroy_shader(vs);
         s_get_program_iv = glad_glGetProgramiv;
         s_stage_parameter = glad_glGetShaderiv;
         glad_glGetProgramiv = fail_link_without_driver_log;
@@ -2179,7 +2165,8 @@ static void test_failed_link_records_both_compile_statuses_without_driver_logs(v
         nt_log_remove_sink(capture_program_failure, NULL);
         glad_glGetProgramiv = s_get_program_iv;
         glad_glGetShaderiv = s_stage_parameter;
-        nt_gfx_destroy_program(program);
+        nt_gfx_destroy_shader(fs);
+        nt_gfx_destroy_shader(vs);
         TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "program link failed"));
         TEST_ASSERT_EQUAL_UINT32(NT_LOG_MIN_LEVEL <= NT_LOG_LEVEL_ERROR ? 2U : 0U, s_compile_queries);
         TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
@@ -2195,49 +2182,50 @@ static void test_failed_link_records_both_compile_statuses_without_driver_logs(v
     }
 }
 
-static uint32_t s_deleted_shaders;
+/* A stage takes the programs that still link from it; a program that shares only the other stage finishes and draws. */
+static void test_destroying_a_stage_drops_its_pending_links_only(void) {
+    static const char *vertex_source = "void main() {\n"
+                                       "    float x = float((gl_VertexID << 1) & 2);\n"
+                                       "    float y = float(gl_VertexID & 2);\n"
+                                       "    gl_Position = vec4((vec2(x, y) * 2.0) - 1.0, 0.0, 1.0);\n"
+                                       "}\n";
+    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
+    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(0.0, 1.0, 0.0, 1.0); }"});
+    nt_shader_t doomed_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0); }"});
+    nt_shader_t doomed_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(1.0, 0.0, 0.0, 1.0); }"});
+    nt_program_t by_fs = nt_gfx_make_program(vs, doomed_fs, "cascade/by-fs");
+    nt_program_t by_vs = nt_gfx_make_program(doomed_vs, fs, "cascade/by-vs");
+    nt_program_t kept = nt_gfx_make_program(vs, fs, "cascade/kept");
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = kept});
+    nt_pipeline_t doomed_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = by_fs});
 
-static void GLAD_API_PTR count_shader_delete(GLuint shader) {
-    s_deleted_shaders++;
-    s_delete_shader(shader);
-}
+    /* No begin_frame ran since the links started, so all three are pending. */
+    const uint32_t programs = g_nt_gfx.counters.gl[NT_GFX_GL_glDeleteProgram];
+    const uint32_t shaders = g_nt_gfx.counters.gl[NT_GFX_GL_glDeleteShader];
+    nt_gfx_destroy_shader(doomed_fs);
+    TEST_ASSERT_EQUAL_UINT32(programs + 1U, g_nt_gfx.counters.gl[NT_GFX_GL_glDeleteProgram]);
+    TEST_ASSERT_EQUAL_UINT32(shaders + 1U, g_nt_gfx.counters.gl[NT_GFX_GL_glDeleteShader]);
+    nt_gfx_destroy_shader(doomed_vs);
+    TEST_ASSERT_EQUAL_UINT32(programs + 2U, g_nt_gfx.counters.gl[NT_GFX_GL_glDeleteProgram]);
+    TEST_ASSERT_EQUAL_UINT32(shaders + 2U, g_nt_gfx.counters.gl[NT_GFX_GL_glDeleteShader]);
+    TEST_ASSERT_FALSE(nt_gfx_program_valid(by_fs) || nt_gfx_program_valid(by_vs) || nt_gfx_pipeline_valid(doomed_pipeline));
+    TEST_ASSERT_TRUE(nt_gfx_program_valid(kept) && nt_gfx_pipeline_valid(pipeline));
+    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
 
-static void test_destroyed_stages_live_until_the_last_pending_link_resolves(void) {
-    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0); }"});
-    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(1.0); }"});
-    nt_program_t kept = nt_gfx_make_program(vs, fs, "hold/kept");
-    nt_program_t dropped = nt_gfx_make_program(vs, fs, "hold/dropped");
-    glad_glDeleteShader = count_shader_delete;
-    s_deleted_shaders = 0;
-
-    nt_gfx_destroy_shader(vs);
-    nt_gfx_destroy_shader(fs);
-    TEST_ASSERT_EQUAL_UINT32(0, s_deleted_shaders);
-    nt_gfx_destroy_program(dropped);
-    TEST_ASSERT_EQUAL_UINT32(0, s_deleted_shaders);
     nt_test_gfx_link_wait(kept, g_nt_window.fb_width, g_nt_window.fb_height);
-    TEST_ASSERT_EQUAL_UINT32(2, s_deleted_shaders);
-    nt_gfx_destroy_program(kept);
-    TEST_ASSERT_EQUAL_UINT32(2, s_deleted_shaders);
+    test_target_t target = make_test_target(4, 4, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_INVALID);
+    nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {0.0F, 0.0F, 0.0F, 1.0F}});
+    nt_gfx_bind_pipeline(pipeline);
+    bind_empty_vertex_input();
+    nt_gfx_draw(0, 3);
+    uint8_t pixels[4 * 4 * 4] = {0};
+    read_after_frame(target.target, 4, 4, pixels, sizeof(pixels));
+    assert_rgba(pixels, 16, 0, 255, 0, 255);
+    TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
 
-    /* A resolved link holds nothing, so destroying a stage afterwards deletes it at once. */
-    nt_shader_t late = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0); }"});
-    nt_shader_t late_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(1.0); }"});
-    nt_program_t linked = nt_gfx_make_program(late, late_fs, "hold/linked");
-    nt_test_gfx_link_wait(linked, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_gfx_destroy_shader(late);
-    TEST_ASSERT_EQUAL_UINT32(3, s_deleted_shaders);
-    nt_gfx_destroy_program(linked);
-
-    /* Destroying the last pending link runs the deferred delete of the stage it held; a live stage stays. */
-    nt_shader_t live_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0); }"});
-    nt_program_t pending = nt_gfx_make_program(live_vs, late_fs, "hold/pending");
-    nt_gfx_destroy_shader(late_fs);
-    TEST_ASSERT_EQUAL_UINT32(3, s_deleted_shaders);
-    nt_gfx_destroy_program(pending);
-    TEST_ASSERT_EQUAL_UINT32(4, s_deleted_shaders);
-    nt_gfx_destroy_shader(live_vs);
-    TEST_ASSERT_EQUAL_UINT32(5, s_deleted_shaders);
+    destroy_test_target(&target);
+    nt_gfx_destroy_shader(fs);
+    nt_gfx_destroy_shader(vs);
 }
 
 /* The record carries the label, the phase, and the name and value the driver reflected. */
@@ -2249,7 +2237,6 @@ static void expect_program_failure_record(const char *fragment_source, const cha
     nt_log_add_sink(capture_program_failure, NULL);
     NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height));
     nt_log_remove_sink(capture_program_failure, NULL);
-    nt_gfx_destroy_program(program);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, reason));
@@ -2277,7 +2264,6 @@ static void test_long_label_keeps_the_failure_cause(void) {
     nt_log_add_sink(capture_program_failure, NULL);
     NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height));
     nt_log_remove_sink(capture_program_failure, NULL);
-    nt_gfx_destroy_program(program);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
     if (NT_LOG_MIN_LEVEL <= NT_LOG_LEVEL_ERROR) {
@@ -2569,7 +2555,6 @@ static void test_explicit_clear_preserves_unselected_pixels_and_draw_state(void)
     read_after_frame(target.target, 4, 3, pixels, sizeof(pixels));
     assert_rgba(pixels, 12, 0, 0, 255, 255);
     nt_gfx_destroy_vertex_input(input);
-    nt_gfx_destroy_program(program);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
     destroy_test_target(&target);
@@ -2943,7 +2928,7 @@ int main(void) {
     RUN_TEST(test_global_block_from_the_desc_binds_in_the_program);
     RUN_TEST(test_block_bound_under_one_pipeline_feeds_the_next);
     RUN_TEST(test_each_pipeline_binds_its_own_program);
-    RUN_TEST(test_destroying_one_program_leaves_another_programs_pipeline_drawing);
+    RUN_TEST(test_destroying_a_stage_leaves_another_programs_pipeline_drawing);
     RUN_TEST(test_standalone_value_uniform_asserts_at_link);
     RUN_TEST(test_unknown_block_name_asserts_at_link);
     RUN_TEST(test_non_vec4_block_member_asserts_at_link);
@@ -2975,7 +2960,7 @@ int main(void) {
     RUN_TEST(test_make_program_does_not_query_link_status);
     RUN_TEST(test_failed_link_logs_its_stage_and_asserts_at_begin_frame);
     RUN_TEST(test_failed_link_records_both_compile_statuses_without_driver_logs);
-    RUN_TEST(test_destroyed_stages_live_until_the_last_pending_link_resolves);
+    RUN_TEST(test_destroying_a_stage_drops_its_pending_links_only);
     RUN_TEST(test_reflection_invariant_records_its_program_and_phase);
     RUN_TEST(test_block_binding_invariant_records_its_phase);
     RUN_TEST(test_long_label_keeps_the_failure_cause);

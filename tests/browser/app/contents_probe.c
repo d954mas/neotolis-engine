@@ -63,13 +63,11 @@ NT_TEST_KEEPALIVE double nt_test_contents_value(int index) { return index >= 0 &
 
 static const char *const k_vs_fullscreen = "void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}";
 
+/* The stages stay alive with the program: the app never destroys them. */
 static nt_program_t make_program(const char *vs_source, const char *fs_source) {
     const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
     const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_source});
-    const nt_program_t program = nt_gfx_make_program(vs, fs, "contents_probe");
-    nt_gfx_destroy_shader(vs);
-    nt_gfx_destroy_shader(fs);
-    return program;
+    return nt_gfx_make_program(vs, fs, "contents_probe");
 }
 
 /* A window pass that samples tex: binding it is the access the stream starts from. */

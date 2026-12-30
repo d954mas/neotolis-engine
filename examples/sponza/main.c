@@ -49,7 +49,6 @@
 #include "input/nt_input.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "material_comp/nt_material_comp.h"
 #include "mesh_comp/nt_mesh_comp.h"
 #include "render/nt_render_defs.h"
@@ -133,28 +132,13 @@ static nt_material_t s_materials[MAX_SCENE_NODES];
 static nt_entity_t s_entities[MAX_SCENE_NODES];
 static nt_render_item_t s_sort_scratch[MAX_SCENE_NODES];
 static uint32_t s_entity_count;
-static uint8_t s_material_shader_types[MAX_SCENE_NODES];
-static nt_program_ref_t s_programs[3]; /* indexed by SponzaShaderType */
 
-/* New materials take the current program at creation; relinks update survivors. */
-static void link_programs(void) {
-    bool linked_any = false;
-    for (uint32_t t = 0; t < 3; t++) {
-        linked_any = nt_program_ref_update(&s_programs[t]) || linked_any;
-    }
-    if (!linked_any) {
-        return;
-    }
-    for (uint32_t i = 0; i < s_entity_count; i++) {
-        nt_material_set_program(s_materials[i], s_programs[s_material_shader_types[i]].program);
-    }
-}
+static struct {
+    nt_resource_t vs;
+    nt_resource_t fs;
+    const char *label;
+} s_shaders[3]; /* indexed by SponzaShaderType */
 
-static void drop_programs(void) {
-    for (uint32_t t = 0; t < 3; t++) {
-        nt_program_ref_drop(&s_programs[t]);
-    }
-}
 static bool s_scene_loaded;
 static bool s_loading_done;
 static bool s_full_quality; /* true = the full pack's assets stand under the names */
@@ -276,12 +260,13 @@ static void load_scene_from_manifest(void) {
             s_tex_handles[tex_base + 2] = nt_resource_declare((nt_hash64_t){.value = mn->specular_rid}, NT_ASSET_TEXTURE);
         }
 
-        s_material_shader_types[i] = (mn->shader_type < 3) ? mn->shader_type : (uint8_t)SPONZA_SHADER_DIFFUSE;
+        const uint8_t shader_type = (mn->shader_type < 3) ? mn->shader_type : (uint8_t)SPONZA_SHADER_DIFFUSE;
 
         /* Material { vec4 u_base_color; vec4 u_alpha_cutoff; }, the cutoff only in the alpha shader; params are copied at create */
         float params[8] = {mn->base_color[0], mn->base_color[1], mn->base_color[2], mn->base_color[3]};
         nt_material_create_desc_t mat_desc = {
-            .program = s_programs[s_material_shader_types[i]].program,
+            .vertex_shader = s_shaders[shader_type].vs,
+            .fragment_shader = s_shaders[shader_type].fs,
             .params = params,
             .params_size = 4 * sizeof(float),
             .depth_test = true,
@@ -310,7 +295,7 @@ static void load_scene_from_manifest(void) {
             mat_desc.texture_count = 1;
         }
 
-        mat_desc.label = "sponza_material";
+        mat_desc.label = s_shaders[shader_type].label;
 
         s_materials[i] = nt_material_create(&mat_desc);
 
@@ -359,9 +344,6 @@ static void frame(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         nt_resource_restore_gpu();
-
-        /* Materials keep their handles and draw again once their programs relink. */
-        drop_programs(); /* GL objects are gone; this frees the pool slots too */
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -400,7 +382,7 @@ static void frame(void) {
 
     /* Step resource system */
     nt_resource_step();
-    link_programs();
+    nt_material_step();
 
     /* Check if manifest is ready and scene not yet loaded */
     if (!s_scene_loaded && nt_resource_is_ready(s_manifest_handle)) {
@@ -482,8 +464,7 @@ static void frame(void) {
                 continue;
             }
 
-            const nt_material_info_t *mat_info = nt_material_get_info(s_materials[i]);
-            if (!mat_info || !nt_gfx_program_ready(mat_info->program)) {
+            if (!nt_material_ready(s_materials[i])) {
 #if NT_LOG_MIN_LEVEL == 0
                 skip_mat++;
 #endif
@@ -643,15 +624,15 @@ int main(int argc, char **argv) {
     nt_material_set_placeholder_texture(nt_resource_declare(ASSET_TEXTURE_SPONZA_FALLBACK_CHECKER, NT_ASSET_TEXTURE));
 
     /* 11. Declare the shader names (6 shaders, 3 permutations) */
-    s_programs[SPONZA_SHADER_FULL].vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_FULL_VERT, NT_ASSET_SHADER_CODE);
-    s_programs[SPONZA_SHADER_FULL].fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_FULL_FRAG, NT_ASSET_SHADER_CODE);
-    s_programs[SPONZA_SHADER_FULL].label = "sponza/full";
-    s_programs[SPONZA_SHADER_DIFFUSE].vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_DIFFUSE_VERT, NT_ASSET_SHADER_CODE);
-    s_programs[SPONZA_SHADER_DIFFUSE].fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_DIFFUSE_FRAG, NT_ASSET_SHADER_CODE);
-    s_programs[SPONZA_SHADER_DIFFUSE].label = "sponza/diffuse";
-    s_programs[SPONZA_SHADER_ALPHA].vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_ALPHA_VERT, NT_ASSET_SHADER_CODE);
-    s_programs[SPONZA_SHADER_ALPHA].fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_ALPHA_FRAG, NT_ASSET_SHADER_CODE);
-    s_programs[SPONZA_SHADER_ALPHA].label = "sponza/alpha";
+    s_shaders[SPONZA_SHADER_FULL].vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_FULL_VERT, NT_ASSET_SHADER_CODE);
+    s_shaders[SPONZA_SHADER_FULL].fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_FULL_FRAG, NT_ASSET_SHADER_CODE);
+    s_shaders[SPONZA_SHADER_FULL].label = "sponza/full";
+    s_shaders[SPONZA_SHADER_DIFFUSE].vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_DIFFUSE_VERT, NT_ASSET_SHADER_CODE);
+    s_shaders[SPONZA_SHADER_DIFFUSE].fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_DIFFUSE_FRAG, NT_ASSET_SHADER_CODE);
+    s_shaders[SPONZA_SHADER_DIFFUSE].label = "sponza/diffuse";
+    s_shaders[SPONZA_SHADER_ALPHA].vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_ALPHA_VERT, NT_ASSET_SHADER_CODE);
+    s_shaders[SPONZA_SHADER_ALPHA].fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPONZA_ALPHA_FRAG, NT_ASSET_SHADER_CODE);
+    s_shaders[SPONZA_SHADER_ALPHA].label = "sponza/alpha";
 
     /* 12. Declare the manifest and neutral texture names */
     s_manifest_handle = nt_resource_declare(ASSET_BLOB_SPONZA_MANIFEST, NT_ASSET_BLOB);
@@ -712,9 +693,6 @@ int main(int argc, char **argv) {
         nt_material_destroy(s_materials[i]);
     }
     nt_material_shutdown();
-    for (uint32_t t = 0; t < 3; t++) {
-        nt_program_ref_drop(&s_programs[t]);
-    }
     nt_resource_shutdown();
     nt_blob_shutdown();
     nt_http_shutdown();

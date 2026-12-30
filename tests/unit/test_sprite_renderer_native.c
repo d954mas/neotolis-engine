@@ -17,6 +17,7 @@
 #include "sprite_comp/nt_sprite_comp.h"
 #include "test_helpers/nt_gfx_test_desc.h"
 #include "test_helpers/nt_gfx_test_frame.h"
+#include "test_helpers/nt_test_shaders.h"
 #include "test_helpers/ui_atlas.h"
 #include "transform_comp/nt_transform_comp.h"
 #include "unity.h"
@@ -56,13 +57,13 @@ static nt_material_t s_plain;
 static nt_material_t s_tint;
 static uint8_t s_pixels[CAPTURE_BYTES];
 
-static nt_program_t make_program(const char *vs_src) {
+static nt_test_shaders_t make_shaders(const char *vs_src) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, program.id);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    return program;
+    const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, shaders.program.id);
+    nt_test_gfx_link_wait(shaders.program, g_nt_window.fb_width, g_nt_window.fb_height);
+    return shaders;
 }
 
 void setUp(void) {
@@ -77,11 +78,14 @@ void setUp(void) {
     nt_sprite_comp_init(&(nt_sprite_comp_desc_t){.capacity = 8});
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     s_atlas = minimal_ui_atlas_create();
+    nt_material_step();
 
     /* Textureless: the renderer needs no page for them. */
-    s_plain = nt_material_create(&(nt_material_create_desc_t){.program = make_program(s_plain_vs_src), .cull_mode = NT_CULL_NONE, .label = "native_sprite_plain"});
+    const nt_test_shaders_t plain = make_shaders(s_plain_vs_src);
+    const nt_test_shaders_t tint = make_shaders(s_tint_vs_src);
+    s_plain = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(plain), .cull_mode = NT_CULL_NONE, .label = "native_sprite_plain"});
     s_tint = nt_material_create(&(nt_material_create_desc_t){
-        .program = make_program(s_tint_vs_src),
+        NT_TEST_SHADERS(tint),
         .attr_map = {{.stream_name = "a_tint", .location = 4, .default_value = {0.0F, 0.0F, 1.0F, 1.0F}}},
         .attr_map_count = 1,
         .has_attr_defaults = true,

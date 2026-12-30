@@ -32,7 +32,6 @@
 #include "input/nt_input.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "material_comp/nt_material_comp.h"
 #include "mesh_comp/nt_mesh_comp.h"
 #include "render/nt_render_defs.h"
@@ -101,15 +100,6 @@ static nt_resource_t s_lenna_handle;
 /* ---- Material ---- */
 
 static nt_material_t s_cube_material;
-static nt_program_ref_t s_cube_program;
-
-/* Links once both stages are ready. The program is ours: the material only
- * borrows the handle, and context loss forces a relink. */
-static void link_programs(void) {
-    if (nt_program_ref_update(&s_cube_program)) {
-        nt_material_set_program(s_cube_material, s_cube_program.program);
-    }
-}
 
 static bool s_hires_preferred = true;
 static nt_pack_t s_lenna_pack; /* pack whose entry stands under the lenna name; 0 = none */
@@ -171,9 +161,6 @@ static void frame(void) {
         nt_gfx_destroy_texture(s_fallback_texture);
         s_fallback_texture = make_fallback_texture();
         nt_resource_bind(s_fallback_handle, s_fallback_texture.id);
-
-        /* Materials keep their handles and draw again once their programs relink. */
-        nt_program_ref_drop(&s_cube_program);
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -224,7 +211,7 @@ static void frame(void) {
 
     /* Step resource system */
     nt_resource_step();
-    link_programs();
+    nt_material_step();
 
     /* ---- Update entity transforms ---- */
 
@@ -281,8 +268,7 @@ static void frame(void) {
 
     /* ---- Build render items ---- */
 
-    const nt_material_info_t *mat_info = nt_material_get_info(s_cube_material);
-    bool can_render = mat_info && nt_gfx_program_ready(mat_info->program) && nt_resource_is_ready(s_mesh_handle);
+    bool can_render = nt_material_ready(s_cube_material) && nt_resource_is_ready(s_mesh_handle);
 
     /* ---- Render ---- */
 
@@ -375,9 +361,6 @@ int main(int argc, char *argv[]) {
 
     /* Declare the names (instanced shaders) */
     s_mesh_handle = nt_resource_declare(ASSET_MESH_ASSETS_MESHES_CUBE_GLB, NT_ASSET_MESH);
-    s_cube_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE);
-    s_cube_program.label = "textured_quad/cube";
-    s_cube_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE);
     s_lenna_handle = nt_resource_declare(ASSET_TEXTURE_TEXTURES_LENNA, NT_ASSET_TEXTURE);
 
     /* Create material from resource handles */
@@ -387,6 +370,8 @@ int main(int argc, char *argv[]) {
         .depth_test = true,
         .depth_write = true,
         .cull_mode = NT_CULL_BACK,
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE),
         .label = "cube_lenna_instanced",
     });
 
@@ -443,7 +428,6 @@ int main(int argc, char *argv[]) {
     nt_transform_comp_shutdown();
     nt_entity_shutdown();
     nt_material_destroy(s_cube_material);
-    nt_program_ref_drop(&s_cube_program);
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_http_shutdown();

@@ -55,7 +55,6 @@
 #include "input/nt_input.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "math/nt_math.h"
 #include "memory/nt_mem_scratch.h"
 #include "nt_pack_format.h"
@@ -245,7 +244,6 @@ static nt_resource_t s_atlas;
 static nt_font_t s_font;
 static nt_pack_t s_pack;
 static nt_material_t s_sprite_material, s_text_material;
-static nt_program_ref_t s_sprite_program, s_text_program;
 
 /* This frame's keys, read once so every handler sees one set (a monkey run fills it instead). */
 static struct {
@@ -3223,15 +3221,6 @@ static void take_pack(void) {
     nt_resource_close(s_pack);
 }
 
-static void link_programs(void) {
-    if (nt_program_ref_update(&s_sprite_program)) {
-        nt_material_set_program(s_sprite_material, s_sprite_program.program);
-    }
-    if (nt_program_ref_update(&s_text_program)) {
-        nt_material_set_program(s_text_material, s_text_program.program);
-    }
-}
-
 /* Side effects the UI asked for that change the files, run between frames; the monkey's random clicks drop them. A
  * devapi bot gets them as a person does. */
 static void run_requests(void) {
@@ -3269,7 +3258,7 @@ static void frame(void) {
     nt_arena_reset(&g_nt_mem_scratch);
     take_pack();
     nt_resource_step();
-    link_programs();
+    nt_material_step();
     nt_font_step();
     if (s.dirty) {
         rebuild_rows(); /* keys move over the rows the last frame's clicks left */
@@ -3291,10 +3280,8 @@ static void frame(void) {
     uniforms.near_far[0] = -1.0F;
     uniforms.near_far[1] = 1.0F;
 
-    const nt_material_info_t *sprite = nt_material_get_info(s_sprite_material);
-    const nt_material_info_t *txt = nt_material_get_info(s_text_material);
     /* The 1600x900 stand-in keeps the monkey's input finite; a minimized window skips the UI frame. */
-    const bool can_render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && nt_gfx_program_ready(sprite->program) && nt_gfx_program_ready(txt->program);
+    const bool can_render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && nt_material_ready(s_sprite_material) && nt_material_ready(s_text_material);
     /* The wheel over the tracks (last frame's layout) belongs to the frame axis: the UI gets the pointer without it. */
     nt_pointer_t pointer = *frame_pointer();
     const nt_ui_bbox_t tracks = nt_ui_get_bbox(s_ctx, CLAY_ID("tracks").id);
@@ -3429,8 +3416,9 @@ static void parse_args(int argc, char *argv[]) {
     }
 }
 
-static nt_material_t make_material(const char *label) {
-    return nt_material_create(&(nt_material_create_desc_t){.blend = nt_blend_alpha_premultiplied(), .depth_test = false, .depth_write = false, .cull_mode = NT_CULL_NONE, .label = label});
+static nt_material_t make_material(nt_resource_t vs, nt_resource_t fs, const char *label) {
+    return nt_material_create(&(nt_material_create_desc_t){
+        .vertex_shader = vs, .fragment_shader = fs, .blend = nt_blend_alpha_premultiplied(), .depth_test = false, .depth_write = false, .cull_mode = NT_CULL_NONE, .label = label});
 }
 
 /* query FILE... [--frame INDEX] COMMAND [ARGS], or --serve FILE... [--frame INDEX] with a command per stdin
@@ -3557,17 +3545,13 @@ int main(int argc, char *argv[]) {
     }
     (void)snprintf(pack_path, sizeof(pack_path), "%.*sassets/frame_inspector.ntpack", end != NULL ? (int)(end - argv[0] + 1) : 0, argv[0]);
     s_pack = nt_resource_open_file(pack_path);
-    s_sprite_program = (nt_program_ref_t){.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
-                                          .fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
-                                          .label = "frame_inspector/sprite"};
-    s_text_program = (nt_program_ref_t){.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
-                                        .fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
-                                        .label = "frame_inspector/text"};
     s_atlas = nt_resource_declare(ASSET_ATLAS_FRAME_INSPECTOR_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas, ASSET_ATLAS_REGION_FRAME_INSPECTOR_ATLAS__WHITE.value);
 
-    s_sprite_material = make_material("frame_inspector_sprite");
-    s_text_material = make_material("frame_inspector_text");
+    s_sprite_material = make_material(nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
+                                      nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE), "frame_inspector_sprite");
+    s_text_material = make_material(nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
+                                    nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE), "frame_inspector_text");
     nt_ui_set_sprite_material(s_ctx, s_sprite_material);
     nt_ui_set_text_material(s_ctx, s_text_material);
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 128, .measure_cache_size = 1024});

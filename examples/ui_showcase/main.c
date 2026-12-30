@@ -17,7 +17,6 @@
 #include "input/nt_input.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "render/nt_render_defs.h"
 #include "renderers/nt_shape_renderer.h"
 #include "renderers/nt_sprite_renderer.h"
@@ -535,34 +534,7 @@ static nt_material_t s_radial_material;
 static nt_material_t s_radial_image_material[4];     /* indexed by nt_ui_radial_reveal_mode_t */
 static nt_material_t s_radial_image_packed_material; /* radial-image on the SHARED atlas (packed sub-region proof) */
 static nt_material_t s_base_material;                /* Base Material tab: sprites + flat radials, one batch */
-static nt_program_ref_t s_sprite_program;
-static nt_program_ref_t s_text_program;
-static nt_program_ref_t s_radial_program;
-static nt_program_ref_t s_radial_image_program; /* shared by all five radial-image materials */
-static nt_program_ref_t s_base_program;
 
-/* Links each pair once both its stages are ready. The programs are ours:
- * materials only borrow the handles, and context loss forces a relink. */
-static void link_programs(void) {
-    if (nt_program_ref_update(&s_sprite_program)) {
-        nt_material_set_program(s_sprite_material, s_sprite_program.program);
-    }
-    if (nt_program_ref_update(&s_text_program)) {
-        nt_material_set_program(s_text_material, s_text_program.program);
-    }
-    if (nt_program_ref_update(&s_radial_program)) {
-        nt_material_set_program(s_radial_material, s_radial_program.program);
-    }
-    if (nt_program_ref_update(&s_radial_image_program)) {
-        for (int m = 0; m < 4; ++m) {
-            nt_material_set_program(s_radial_image_material[m], s_radial_image_program.program);
-        }
-        nt_material_set_program(s_radial_image_packed_material, s_radial_image_program.program);
-    }
-    if (nt_program_ref_update(&s_base_program)) {
-        nt_material_set_program(s_base_material, s_base_program.program);
-    }
-}
 static nt_atlas_region_ref_t s_radial_art_ref;
 /* Rich-text inline-image by-name refs into the MAIN ui_showcase atlas (heart/gold). Inline images ride
  * the u8 sprite path on the ctx sprite material (no dedicated material). */
@@ -1939,12 +1911,6 @@ static void render_radial_two_angle_row(nt_ui_context_t *ctx, const tab_state_t 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- demo render aggregates several CLAY regions
 static void render_radial(nt_ui_context_t *ctx, tab_state_t *st) {
     char buf[96];
-    /* Custom images require a program assignment; skip declaration until both radial programs are ready. */
-    if (!nt_gfx_program_ready(s_radial_program.program) || !nt_gfx_program_ready(s_radial_image_program.program)) {
-        nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "radial materials not ready", g_current->caption);
-        return;
-    }
-
     nt_ui_radial_style_t rstyle = nt_ui_radial_style_defaults();
     rstyle.material = s_radial_material;
 
@@ -2511,12 +2477,6 @@ static void render_base_material(nt_ui_context_t *ctx, tab_state_t *st) {
 
     nt_ui_radial_style_t rs = nt_ui_radial_style_defaults();
     rs.material = st->base_sdf ? s_base_material : s_radial_material;
-    /* Custom images require a program assignment; skip declaration until it links. */
-    const nt_material_info_t *rs_info = nt_material_get_info(rs.material);
-    if (!rs_info || !nt_gfx_program_ready(rs_info->program)) {
-        nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "materials not ready", g_current->caption);
-        return;
-    }
     rs.inner_radius_norm = 0.5F;
     const float c = st->radial.cooldown;
     CLAY(row) {
@@ -3716,13 +3676,7 @@ static void frame(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         nt_resource_restore_gpu();
-        /* Materials keep their handles and draw again once their programs relink. */
         nt_shape_renderer_restore_gpu();
-        nt_program_ref_drop(&s_sprite_program);
-        nt_program_ref_drop(&s_text_program);
-        nt_program_ref_drop(&s_radial_program);
-        nt_program_ref_drop(&s_radial_image_program);
-        nt_program_ref_drop(&s_base_program);
         /* The fonts keep their CPU data; nt_font_step rebuilds their GPU textures. */
     }
     if (!nt_example_frames_on()) {
@@ -3733,7 +3687,7 @@ static void frame(void) {
     nt_http_update();
     take_pack();
     nt_resource_step();
-    link_programs();
+    nt_material_step();
 
     /* Auto-animate progress when its panel toggle is on. On the off->on edge, derive the ramp direction
      * from the current value so it continues toward the nearer end instead of snapping. */
@@ -3799,15 +3753,12 @@ static void frame(void) {
 
     nt_font_step();
 
-    const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
-    const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool can_render = has_fb && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && nt_material_ready(s_sprite_material) && nt_material_ready(s_text_material);
 
     if (can_render) {
         ensure_ids();
 
-        const nt_material_info_t *base_info = nt_material_get_info(s_base_material);
-        const bool base_on = g_tabs[s_active_tab].render == render_base_material && s_state.base_sdf && base_info && nt_gfx_program_ready(base_info->program);
+        const bool base_on = g_tabs[s_active_tab].render == render_base_material && s_state.base_sdf && nt_material_ready(s_base_material);
         nt_ui_set_sprite_material(s_ctx, base_on ? s_base_material : s_sprite_material);
 
         s_state.cursor = NT_CURSOR_SYSTEM_ARROW;
@@ -3986,25 +3937,10 @@ int main(int argc, char *argv[]) {
 
     s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("ui_showcase", "ui_showcase.ntpack"));
 
-    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
-    s_sprite_program.label = "ui_showcase/sprite";
-    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
-    s_text_program.label = "ui_showcase/text";
-    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_declare(ASSET_ATLAS_UI_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
 
-    /* Radial shaders + the dedicated radial-art atlas + its full-bleed texture. */
-    s_radial_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_RADIAL_VERT, NT_ASSET_SHADER_CODE);
-    s_radial_program.label = "ui_showcase/radial";
-    s_radial_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_RADIAL_FRAG, NT_ASSET_SHADER_CODE);
-    s_radial_image_program.vs = s_radial_program.vs; /* shares the radial vertex stage */
-    s_radial_image_program.label = "ui_showcase/radial_image";
-    s_radial_image_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_RADIAL_IMAGE_FRAG, NT_ASSET_SHADER_CODE);
-    s_base_program.vs = s_radial_program.vs;
-    s_base_program.label = "ui_showcase/base";
-    s_base_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_UI_BASE_FRAG, NT_ASSET_SHADER_CODE);
+    /* The dedicated radial-art atlas + its full-bleed texture. */
     s_radial_art_atlas_handle = nt_resource_declare(ASSET_ATLAS_UI_SHOWCASE_RADIAL_ART, NT_ASSET_ATLAS);
     s_radial_art_ref = nt_atlas_ref(s_radial_art_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_RADIAL_ART_RADIAL_ART.value);
 
@@ -4013,11 +3949,17 @@ int main(int argc, char *argv[]) {
     s_rich_gold_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS_GOLD.value);
     init_styles();
 
+    /* The radial, radial-image and base materials share one vertex stage. */
+    const nt_resource_t radial_vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_RADIAL_VERT, NT_ASSET_SHADER_CODE);
+    const nt_resource_t radial_image_fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_RADIAL_IMAGE_FRAG, NT_ASSET_SHADER_CODE);
+
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
         .blend = nt_blend_alpha_premultiplied(),
         .depth_test = false,
         .depth_write = false,
         .cull_mode = NT_CULL_NONE,
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
         .label = "ui_showcase_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
@@ -4025,6 +3967,8 @@ int main(int argc, char *argv[]) {
         .depth_test = false,
         .depth_write = false,
         .cull_mode = NT_CULL_NONE,
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
         .label = "ui_showcase_text",
     });
 
@@ -4039,6 +3983,8 @@ int main(int argc, char *argv[]) {
         .attr_map[0] = {.stream_name = "a_radial", .location = 4},
         .attr_map[1] = {.stream_name = "a_layout", .location = 7},
         .attr_map_count = 2,
+        .vertex_shader = radial_vs,
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_RADIAL_FRAG, NT_ASSET_SHADER_CODE),
         .label = "ui_showcase_radial",
     });
 
@@ -4053,6 +3999,8 @@ int main(int argc, char *argv[]) {
         .attr_map[1] = {.stream_name = "a_layout", .location = 7, .default_value = {0.0F, 0.0F, 0.0F, 0.0F}},
         .attr_map_count = 2,
         .has_attr_defaults = true,
+        .vertex_shader = radial_vs,
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_UI_BASE_FRAG, NT_ASSET_SHADER_CODE),
         .label = "ui_showcase_base",
     });
 
@@ -4074,6 +4022,8 @@ int main(int argc, char *argv[]) {
             .attr_map_count = 4,
             .params = &(nt_ui_radial_image_params_t){.reveal_mode = {(float)m, 0.4F, 0.0F, 0.0F}},
             .params_size = sizeof(nt_ui_radial_image_params_t),
+            .vertex_shader = radial_vs,
+            .fragment_shader = radial_image_fs,
             .label = k_radial_image_labels[m],
         });
     }
@@ -4093,6 +4043,8 @@ int main(int argc, char *argv[]) {
         .attr_map_count = 4,
         .params = &(nt_ui_radial_image_params_t){.reveal_mode = {(float)NT_UI_RADIAL_REVEAL_DESATURATE, 0.4F, 0.0F, 0.0F}},
         .params_size = sizeof(nt_ui_radial_image_params_t),
+        .vertex_shader = radial_vs,
+        .fragment_shader = radial_image_fs,
         .label = "ui_showcase_radial_img_packed",
     });
 
@@ -4142,11 +4094,6 @@ int main(int argc, char *argv[]) {
     }
     nt_material_destroy(s_radial_image_packed_material);
     nt_material_destroy(s_base_material);
-    nt_program_ref_drop(&s_sprite_program);
-    nt_program_ref_drop(&s_text_program);
-    nt_program_ref_drop(&s_radial_program);
-    nt_program_ref_drop(&s_radial_image_program);
-    nt_program_ref_drop(&s_base_program);
     nt_material_shutdown();
     nt_debug_overlay_shutdown();
     nt_resource_shutdown();

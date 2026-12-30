@@ -820,10 +820,10 @@ static void test_index_data_ops_do_not_rewire_bound_vertex_input(void) {
  * the orthogonal vertex-input binding. */
 static void test_rejected_pipeline_bind_preserves_vertex_input(void) {
     nt_pipeline_t pip = make_red_pipeline();
-    nt_program_t doomed = nt_gfx_make_program(nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src}),
-                                              nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src}), NULL);
+    nt_shader_t doomed_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
+    nt_program_t doomed = nt_gfx_make_program(nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src}), doomed_fs, NULL);
     nt_pipeline_t stale = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = doomed});
-    nt_gfx_destroy_program(doomed);
+    nt_gfx_destroy_shader(doomed_fs);
     TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(stale));
 
     nt_vertex_input_t vi_full = make_vi(make_vbo(s_full), (nt_buffer_t){0});
@@ -1312,7 +1312,11 @@ static void test_ground_state_viewport_reissued_after_reinit(void) {
  * old lifetime left on is off, and the first bind that wants it says so again. */
 static void test_recreate_all_resources_grounds_cache(void) {
     static const uint8_t layers[2 * 4] = {0};
-    nt_pipeline_t blend_pip = make_pipeline_ex(s_vs_src, s_fs_src, false, true, true);
+    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
+    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
+    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
+    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_pipeline_t blend_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program, .depth_write = true, .blend = nt_blend_alpha()});
     nt_buffer_t vbo = make_vbo(s_full);
     nt_vertex_input_t vi = make_vi(vbo, (nt_buffer_t){0});
     /* A backend-only array record: it stays bound across the recreate, and no frontend texture is left live on a wiped record. */
@@ -1333,7 +1337,8 @@ static void test_recreate_all_resources_grounds_cache(void) {
 
     /* A real restore follows the loss wipe, which leaves no frontend object on a backend record. */
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_gfx_destroy_program(nt_gfx_pipeline_program(blend_pip));
+    nt_gfx_destroy_shader(fs);
+    nt_gfx_destroy_shader(vs);
     nt_gfx_destroy_buffer(vbo);
     TEST_ASSERT_TRUE(nt_gfx_backend_recreate_all_resources());
     glDeleteTextures(1, &old_array_gl);
@@ -1549,7 +1554,7 @@ static void test_destroy_current_program_then_relink_reissues_use_program(void) 
     GLint old_program = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &old_program);
     TEST_ASSERT_NOT_EQUAL_INT(0, old_program);
-    nt_gfx_destroy_program(prog_p); /* cascades into pip_p */
+    nt_gfx_destroy_shader(fs); /* cascades into prog_p and pip_p */
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_gl_test_cached_program());
 
     begin_black_pass();
@@ -1560,7 +1565,8 @@ static void test_destroy_current_program_then_relink_reissues_use_program(void) 
     glGetIntegerv(GL_CURRENT_PROGRAM, &current_program);
     TEST_ASSERT_EQUAL_INT(0, current_program);
 
-    nt_program_t prog_q = nt_gfx_make_program(vs, fs, NULL);
+    nt_shader_t fs_q = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
+    nt_program_t prog_q = nt_gfx_make_program(vs, fs_q, NULL);
     nt_test_gfx_link_wait(prog_q, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_pipeline_t pip_q = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog_q});
     TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip_q));

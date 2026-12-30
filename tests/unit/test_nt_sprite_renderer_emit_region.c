@@ -24,6 +24,7 @@
 #include "renderers/nt_sprite_renderer.h"
 #include "test_helpers/nt_sprite_test_emit.h"
 #include "test_helpers/nt_test_pack_io.h"
+#include "test_helpers/nt_test_shaders.h"
 #include "resource/nt_resource.h"
 #include "sprite_comp/nt_sprite_comp.h"
 
@@ -133,6 +134,7 @@ static nt_atlas_t register_test_atlas(uint64_t atlas_rid) {
     nt_resource_assign(atlas, pack, (nt_hash64_t){.value = atlas_rid});
     TEST_ASSERT_TRUE(atlas.id != 0);
     nt_resource_step();
+    nt_material_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));
     return (nt_atlas_t){nt_resource_get(atlas)};
 }
@@ -143,7 +145,9 @@ static nt_material_t create_test_material(void) {
 
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof(desc));
-    desc.program = nt_gfx_make_program(vs, fs, NULL);
+    const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
+    desc.vertex_shader = shaders.vs;
+    desc.fragment_shader = shaders.fs;
     desc.depth_test = false;
     desc.depth_write = false;
     desc.cull_mode = NT_CULL_NONE;
@@ -314,6 +318,7 @@ static nt_atlas_t register_slice9_atlas(uint64_t rid) {
     nt_resource_assign(atlas, pack, (nt_hash64_t){.value = rid});
     TEST_ASSERT_TRUE(atlas.id != 0);
     nt_resource_step();
+    nt_material_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(atlas));
     return (nt_atlas_t){nt_resource_get(atlas)};
 }

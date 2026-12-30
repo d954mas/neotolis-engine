@@ -18,7 +18,6 @@
 #include "hash/nt_hash.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "nt_font_format.h"
 #include "nt_half.h"
 #include "nt_pack_format.h"
@@ -26,6 +25,7 @@
 #include "resource/nt_resource.h"
 #include "test_helpers/nt_assert_trap.h"
 #include "test_helpers/nt_test_font_blob.h"
+#include "test_helpers/nt_test_shaders.h"
 #include "time/nt_time.h"
 #include "color/nt_color.h"
 #include "unity.h"
@@ -63,17 +63,36 @@ static nt_text_style_t plain(void) { return (nt_text_style_t){.font = s_font, .s
 /* The frame's selection; next_frame selects it again. */
 static nt_material_t s_mat;
 
-static nt_material_t create_test_material_with_blend(nt_blend_state_t blend) {
-    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
-    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
-    nt_material_t material = nt_material_create(&(nt_material_create_desc_t){
-        .program = nt_gfx_make_program(vs, fs, NULL),
+static nt_shader_t make_stage(nt_shader_type_t type) { return nt_gfx_make_shader(&(nt_shader_desc_t){.type = type, .source = "void main(){}"}); }
+
+/* The fake's sampler template stays as the test set it. */
+static nt_test_shaders_t make_shaders(void) {
+    const nt_shader_t vs = make_stage(NT_SHADER_VERTEX);
+    const nt_shader_t fs = make_stage(NT_SHADER_FRAGMENT);
+    return nt_test_shaders(vs, fs);
+}
+
+/* The materials on `names` take the program of `from`. */
+static void use_shaders(nt_test_shaders_t names, nt_test_shaders_t from) {
+    nt_resource_bind(names.vs, nt_resource_get(from.vs));
+    nt_resource_bind(names.fs, nt_resource_get(from.fs));
+    nt_resource_step();
+    nt_material_step();
+}
+
+static nt_material_t create_test_material_on(nt_test_shaders_t shaders, nt_blend_state_t blend) {
+    return nt_material_create(&(nt_material_create_desc_t){
+        NT_TEST_SHADERS(shaders),
         .blend = blend,
         .cull_mode = NT_CULL_NONE,
         .label = "text_test_material",
     });
-    return material;
 }
+
+static nt_material_t create_test_material_with_blend(nt_blend_state_t blend) { return create_test_material_on(make_shaders(), blend); }
+
+/* The shaders of setUp's material. */
+static nt_test_shaders_t s_shaders;
 
 static void select_material(nt_material_t material) {
     s_mat = material;
@@ -102,66 +121,6 @@ static void draw_and_execute(void) {
     const nt_text_style_t style = plain();
     nt_text_renderer_draw(&style, s_identity, "AB");
     next_frame();
-}
-
-/* ---- nt_program_ref: the async link gate ---- */
-
-static nt_resource_t publish_stage(const char *name, uint32_t shader_id) {
-    const nt_resource_t res = nt_resource_declare(nt_hash64_str(name), NT_ASSET_SHADER_CODE);
-    nt_resource_bind(res, shader_id);
-    return res;
-}
-
-static void republish_stage(const char *name, uint32_t shader_id) { nt_resource_bind(nt_resource_declare(nt_hash64_str(name), NT_ASSET_SHADER_CODE), shader_id); }
-
-static nt_shader_t make_stage(nt_shader_type_t type) { return nt_gfx_make_shader(&(nt_shader_desc_t){.type = type, .source = (type == NT_SHADER_FRAGMENT) ? "f" : "void main(){}"}); }
-
-/* A ref links once: update starts the link and keeps the program, ready or not, until the owner
- * drops it; after a context loss the owner drops it and the ref links again once the stages are back. */
-void test_program_ref_links_once_and_relinks_after_drop(void) {
-    nt_gfx_end_pass();
-    nt_program_ref_t ref = {0};
-    ref.vs = publish_stage("ref_vs", make_stage(NT_SHADER_VERTEX).id);
-    ref.fs = publish_stage("ref_fs", make_stage(NT_SHADER_FRAGMENT).id);
-    ref.label = "ref/test";
-    nt_resource_step();
-
-    TEST_ASSERT_TRUE(nt_program_ref_update(&ref));
-    TEST_ASSERT_EQUAL_STRING("ref/test", nt_gfx_fake_last_program_label());
-    const nt_program_t first = ref.program;
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(first)); /* the link finishes at a begin_frame */
-    TEST_ASSERT_FALSE(nt_program_ref_update(&ref));
-    nt_test_gfx_link_wait(first, 0, 0);
-    TEST_ASSERT_FALSE(nt_program_ref_update(&ref));
-
-    /* Context dies: handles stay valid, GPU objects do not; the ref keeps its program. */
-    nt_gfx_fake_set_context_lost(true);
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
-    nt_gfx_fake_set_context_lost(false);
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(first));
-    TEST_ASSERT_FALSE(nt_program_ref_update(&ref));
-    TEST_ASSERT_EQUAL_UINT32(first.id, ref.program.id);
-
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
-    nt_program_ref_drop(&ref);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(first));
-
-    /* The stages died too: no link until the resource step brings them back. */
-    TEST_ASSERT_FALSE(nt_program_ref_update(&ref));
-    TEST_ASSERT_EQUAL_UINT32(0, ref.program.id);
-    republish_stage("ref_vs", make_stage(NT_SHADER_VERTEX).id);
-    republish_stage("ref_fs", make_stage(NT_SHADER_FRAGMENT).id);
-    nt_resource_step();
-
-    TEST_ASSERT_TRUE(nt_program_ref_update(&ref));
-    TEST_ASSERT_NOT_EQUAL_UINT32(first.id, ref.program.id);
-    nt_test_gfx_link_wait(ref.program, 0, 0);
-
-    nt_program_ref_drop(&ref);
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
 }
 
 /* ---- Unity setUp / tearDown ---- */
@@ -194,7 +153,8 @@ void setUp(void) {
 
     nt_font_step();
 
-    const nt_material_t material = create_test_material_with_blend(nt_blend_alpha());
+    s_shaders = make_shaders();
+    const nt_material_t material = create_test_material_on(s_shaders, nt_blend_alpha());
     nt_test_gfx_link_wait(nt_material_get_info(material)->program, 0, 0);
     select_material(material);
     nt_test_frame_begin_pass();
@@ -423,11 +383,10 @@ void test_glyph_beyond_the_axis_range_asserts(void) {
 /* The font's curve texture is a draw texture, so a text material may declare textures of its
  * own; a name the program does not sample is ignored before its resource is resolved. */
 void test_text_material_may_declare_its_own_textures(void) {
-    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
-    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
+    const nt_test_shaders_t shaders = make_shaders();
     nt_material_t textured = nt_material_create(&(nt_material_create_desc_t){
         .label = "test_material",
-        .program = nt_gfx_make_program(vs, fs, NULL),
+        NT_TEST_SHADERS(shaders),
         .cull_mode = NT_CULL_NONE,
         .textures[0] = {.name = "u_extra", .resource = NT_RESOURCE_INVALID},
         .texture_count = 1,
@@ -546,15 +505,13 @@ void test_equal_draws_merge_and_a_font_change_splits(void) {
  * nothing, and every pass binds again. */
 void test_material_params_bind_once_per_change(void) {
     const nt_text_style_t style = plain();
-    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
-    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
-    nt_program_t shared = nt_gfx_make_program(vs, fs, NULL);
+    const nt_test_shaders_t shared = make_shaders();
     static const float red[4] = {1, 0, 0, 1};
     static const float green[4] = {0, 1, 0, 1};
-    nt_material_t a =
-        nt_material_create(&(nt_material_create_desc_t){.label = "test_material", .program = shared, .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE, .params = red, .params_size = sizeof(red)});
+    nt_material_t a = nt_material_create(
+        &(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE, .params = red, .params_size = sizeof(red)});
     nt_material_t b = nt_material_create(
-        &(nt_material_create_desc_t){.label = "test_material", .program = shared, .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE, .params = green, .params_size = sizeof(green)});
+        &(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE, .params = green, .params_size = sizeof(green)});
 
     nt_test_frame_finish_links();
     nt_gfx_fake_reset();
@@ -587,11 +544,9 @@ void test_material_params_bind_once_per_change(void) {
 /* Two materials on one program and one render state are one pipeline: the key is
  * the pipeline signature, not the material's identity. */
 void test_materials_sharing_a_program_share_one_pipeline(void) {
-    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
-    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
-    nt_program_t shared = nt_gfx_make_program(vs, fs, NULL);
-    nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", .program = shared, .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
-    nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", .program = shared, .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
+    const nt_test_shaders_t shared = make_shaders();
+    nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
+    nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
 
     nt_test_frame_finish_links();
     nt_gfx_fake_reset();
@@ -605,11 +560,9 @@ void test_materials_sharing_a_program_share_one_pipeline(void) {
 
 /* Render state is folded in, so one program with two states is two pipelines. */
 void test_one_program_with_two_render_states_builds_two_pipelines(void) {
-    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
-    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
-    nt_program_t shared = nt_gfx_make_program(vs, fs, NULL);
-    nt_material_t opaque_mat = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", .program = shared, .blend = nt_blend_opaque(), .cull_mode = NT_CULL_NONE});
-    nt_material_t blended = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", .program = shared, .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
+    const nt_test_shaders_t shared = make_shaders();
+    nt_material_t opaque_mat = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_opaque(), .cull_mode = NT_CULL_NONE});
+    nt_material_t blended = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
 
     nt_test_frame_finish_links();
     nt_gfx_fake_reset();
@@ -624,15 +577,11 @@ void test_one_program_with_two_render_states_builds_two_pipelines(void) {
 /* Programs come out of the pool in creation order, so two shader pairs get
  * neighbouring ids; one cull step on the neighbour must not land on the same key. */
 void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void) {
-    nt_shader_t vs0 = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
-    nt_shader_t fs0 = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
-    nt_program_t p0 = nt_gfx_make_program(vs0, fs0, NULL);
-    nt_shader_t vs1 = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
-    nt_shader_t fs1 = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
-    nt_program_t p1 = nt_gfx_make_program(vs1, fs1, NULL);
-    TEST_ASSERT_EQUAL_UINT32(p0.id + 1, p1.id);
-    nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", .program = p0, .blend = nt_blend_alpha(), .cull_mode = NT_CULL_BACK});
-    nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", .program = p1, .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
+    const nt_test_shaders_t p0 = make_shaders();
+    const nt_test_shaders_t p1 = make_shaders();
+    TEST_ASSERT_EQUAL_UINT32(p0.program.id + 1, p1.program.id);
+    nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(p0), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_BACK});
+    nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(p1), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
 
     nt_test_frame_finish_links();
     nt_gfx_fake_reset();
@@ -644,15 +593,17 @@ void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void
 
     TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(p0.id, nt_gfx_fake_draw_trace_at(0).program.id);
-    TEST_ASSERT_EQUAL_UINT32(p1.id, nt_gfx_fake_draw_trace_at(1).program.id);
+    TEST_ASSERT_EQUAL_UINT32(p0.program.id, nt_gfx_fake_draw_trace_at(0).program.id);
+    TEST_ASSERT_EQUAL_UINT32(p1.program.id, nt_gfx_fake_draw_trace_at(1).program.id);
 }
 
 /* Reusing the program slot changes its generation. The next selection must resolve
  * the replacement even when the material handle is unchanged. */
 void test_a_reused_program_slot_does_not_hit_the_dead_entry(void) {
-    nt_material_t mat = create_test_material_with_blend(nt_blend_opaque());
-    const nt_program_t dead = nt_material_get_info(mat)->program;
+    const nt_shader_t fs = make_stage(NT_SHADER_FRAGMENT);
+    const nt_test_shaders_t shaders = nt_test_shaders(make_stage(NT_SHADER_VERTEX), fs);
+    nt_material_t mat = create_test_material_on(shaders, nt_blend_opaque());
+    const nt_program_t dead = shaders.program;
 
     nt_test_frame_finish_links();
     nt_gfx_fake_reset();
@@ -661,14 +612,12 @@ void test_a_reused_program_slot_does_not_hit_the_dead_entry(void) {
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_pipeline_create_count());
 
     nt_test_frame_close();
-    nt_gfx_destroy_program(dead);
-    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
-    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
-    nt_program_t reborn = nt_gfx_make_program(vs, fs, NULL); /* same pool slot, new generation */
-    TEST_ASSERT_NOT_EQUAL_UINT32(dead.id, reborn.id);
+    nt_resource_clear(shaders.fs);
+    nt_gfx_destroy_shader(fs);
+    const nt_test_shaders_t reborn = make_shaders(); /* same pool slot, new generation */
+    TEST_ASSERT_NOT_EQUAL_UINT32(dead.id, reborn.program.id);
 
-    nt_material_set_program(mat, NT_PROGRAM_INVALID);
-    nt_material_set_program(mat, reborn);
+    use_shaders(shaders, reborn);
     open_frame();
 
     select_material(mat);
@@ -747,11 +696,10 @@ void test_unready_font_skips_glyph_and_decoration_uploads(void) {
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0); /* takes the loss and restores */
-    /* The game relinks the material, so only the font gates the draws below. */
-    nt_program_t relinked = nt_gfx_make_program(nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"}),
-                                                nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"}), NULL);
-    nt_material_set_program(s_mat, relinked);
-    nt_test_gfx_link_wait(relinked, 0, 0);
+    /* The game reloads the material's shaders, so only the font gates the draws below. */
+    const nt_test_shaders_t relinked = make_shaders();
+    use_shaders(s_shaders, relinked);
+    nt_test_gfx_link_wait(relinked.program, 0, 0);
 
     s_error_count = 0;
     const uint32_t uploads = nt_gfx_fake_update_texture_count();
@@ -811,9 +759,9 @@ void test_switching_back_to_a_material_reuses_its_pipeline(void) {
 /* Shutdown leaves nothing behind: the next draw builds a pipeline for the new
  * program rather than reusing the entry built on the old one. */
 void test_a_new_program_after_shutdown_does_not_reuse_the_old_pipeline(void) {
-    nt_material_t mat = create_test_material_with_blend(nt_blend_opaque());
-    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
-    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
+    const nt_test_shaders_t shaders = make_shaders();
+    nt_material_t mat = create_test_material_on(shaders, nt_blend_opaque());
+    const nt_test_shaders_t next = make_shaders();
 
     nt_test_frame_finish_links();
     nt_gfx_fake_reset();
@@ -823,7 +771,7 @@ void test_a_new_program_after_shutdown_does_not_reuse_the_old_pipeline(void) {
 
     nt_test_frame_close();
     nt_text_renderer_shutdown();
-    nt_material_set_program(mat, nt_gfx_make_program(vs, fs, NULL));
+    use_shaders(shaders, next);
     open_frame();
 
     select_material(mat);
@@ -835,11 +783,14 @@ void test_a_new_program_after_shutdown_does_not_reuse_the_old_pipeline(void) {
 /* A material still holding a destroyed program is what the whole restore window
  * looks like, so the selection draws nothing rather than trapping. */
 void test_a_destroyed_program_draws_nothing(void) {
-    nt_material_t material = create_test_material_with_blend(nt_blend_opaque());
+    const nt_shader_t fs = make_stage(NT_SHADER_FRAGMENT);
+    const nt_test_shaders_t shaders = nt_test_shaders(make_stage(NT_SHADER_VERTEX), fs);
+    nt_material_t material = create_test_material_on(shaders, nt_blend_opaque());
     nt_test_frame_finish_links();
     nt_test_frame_close();
-    /* The material keeps the handle: recovery destroys programs, not materials. */
-    nt_gfx_destroy_program(nt_material_get_info(material)->program);
+    /* No step: the material keeps naming the dead program. */
+    nt_resource_clear(shaders.fs);
+    nt_gfx_destroy_shader(fs);
     open_frame();
 
     nt_gfx_fake_reset();
@@ -876,8 +827,9 @@ void test_vertex_input_create_that_meets_a_loss_draws_nothing(void) {
  * pipeline, and the vertex input comes back over the new frame buffers. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_context_loss_recovers_without_a_restore_call(void) {
-    nt_material_t material = create_test_material_with_blend(nt_blend_opaque());
-    const nt_program_t first = nt_material_get_info(material)->program;
+    const nt_test_shaders_t shaders = make_shaders();
+    nt_material_t material = create_test_material_on(shaders, nt_blend_opaque());
+    const nt_program_t first = shaders.program;
 
     nt_test_frame_finish_links();
     nt_gfx_fake_reset();
@@ -885,25 +837,22 @@ void test_context_loss_recovers_without_a_restore_call(void) {
     draw_and_execute();
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_pipeline_create_count());
 
-    /* Context dies: handles stay valid, GPU objects do not. */
+    /* Context dies: gfx frees the programs. */
     nt_gfx_end_pass();
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_TRUE(nt_gfx_program_valid(first));
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(first));
+    TEST_ASSERT_FALSE(nt_gfx_program_valid(first));
 
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    nt_gfx_destroy_program(first);
     TEST_ASSERT_TRUE(nt_material_valid(material));
 
-    /* The game's gate relinks and re-assigns onto the same material. */
-    nt_program_t second = nt_gfx_make_program(nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"}),
-                                              nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"}), NULL);
-    nt_material_set_program(material, second);
-    nt_test_gfx_link_wait(second, 0, 0);
+    /* The game reloads the shaders under the same names. */
+    const nt_test_shaders_t second = make_shaders();
+    use_shaders(shaders, second);
+    nt_test_gfx_link_wait(second.program, 0, 0);
     nt_font_step();
 
     nt_gfx_fake_reset();
@@ -914,7 +863,7 @@ void test_context_loss_recovers_without_a_restore_call(void) {
 
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(second.id, nt_gfx_fake_draw_trace_at(0).program.id);
+    TEST_ASSERT_EQUAL_UINT32(second.program.id, nt_gfx_fake_draw_trace_at(0).program.id);
     TEST_ASSERT_EQUAL_UINT64(12U, g_nt_gfx.last_frame.indices);
 }
 
@@ -1338,7 +1287,6 @@ int main(void) {
     RUN_TEST(test_one_program_with_two_render_states_builds_two_pipelines);
     RUN_TEST(test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines);
     RUN_TEST(test_a_reused_program_slot_does_not_hit_the_dead_entry);
-    RUN_TEST(test_program_ref_links_once_and_relinks_after_drop);
     RUN_TEST(test_full_glyph_cache_still_draws_the_entire_run);
     RUN_TEST(test_decoration_only_run_draws);
     RUN_TEST(test_unready_font_skips_glyph_and_decoration_uploads);

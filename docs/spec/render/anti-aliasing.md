@@ -45,8 +45,8 @@ lose precision past about 1024 pixels and the edge search lands on the wrong tex
 source alpha exactly.
 
 Each draw is one attribute-less triangle (`gl_VertexID`), so the helper owns no buffer. It owns two
-programs (and with them their pipelines) over one vertex shader, and one empty vertex input; it destroys
-its shader stages once the programs are made, and its sampler is a gfx-cached sampler object, not
+programs (and with them their pipelines) over one vertex shader, and one empty vertex input; it keeps
+its shader stages as long as the programs, and its sampler is a gfx-cached sampler object, not
 destroyed by the helper. A draw binds its pipeline, vertex input and texture, restores none of them and
 binds no uniform block. Init, restore and the lost-context return follow `nt_postfx_blur`
 ([Module Layout](../core/module-layout.md)). While the context is lost, and while a program links after

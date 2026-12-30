@@ -12,7 +12,6 @@
 #include "http/nt_http.h"
 #include "input/nt_input.h"
 #include "log/nt_log.h"
-#include "material/nt_program_ref.h"
 #include "math/nt_math.h"
 #include "memory/nt_mem_scratch.h"
 #include "nt_pack_format.h"
@@ -95,19 +94,6 @@ static nt_pack_t s_pack_id;
 static nt_resource_t s_atlas_handle;
 static nt_material_t s_sprite_material;
 static nt_material_t s_text_material;
-static nt_program_ref_t s_sprite_program;
-static nt_program_ref_t s_text_program;
-
-/* Links each pair once both its stages are ready. The programs are ours:
- * materials only borrow the handles, and context loss forces a relink. */
-static void link_programs(void) {
-    if (nt_program_ref_update(&s_sprite_program)) {
-        nt_material_set_program(s_sprite_material, s_sprite_program.program);
-    }
-    if (nt_program_ref_update(&s_text_program)) {
-        nt_material_set_program(s_text_material, s_text_program.program);
-    }
-}
 static nt_font_t s_font;
 static nt_atlas_region_ref_t s_white_ref;
 
@@ -158,9 +144,6 @@ static void destroy_quad_resources(void) {
     nt_gfx_destroy_vertex_input(s_demo.quad_vi);
     if (s_demo.quad_vbo.id != 0) {
         nt_gfx_destroy_buffer(s_demo.quad_vbo);
-    }
-    if (s_demo.quad_program.id != 0) {
-        nt_gfx_destroy_program(s_demo.quad_program);
     }
     if (s_demo.quad_fs.id != 0) {
         nt_gfx_destroy_shader(s_demo.quad_fs);
@@ -320,11 +303,7 @@ static void declare_slider_control(const char *title, const char *value_text, ui
     }
 }
 
-static bool ui_ready(void) {
-    const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
-    const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    return sprite_info != NULL && nt_gfx_program_ready(sprite_info->program) && text_info != NULL && nt_gfx_program_ready(text_info->program);
-}
+static bool ui_ready(void) { return nt_material_ready(s_sprite_material) && nt_material_ready(s_text_material); }
 
 /* Before the first pass: slider values apply to this frame's scene and blur. */
 static void declare_ui_overlay(void) {
@@ -512,14 +491,11 @@ static void frame(void) {
     nt_window_poll();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
-        /* Materials keep their handles and draw again once their programs relink. */
         nt_shape_renderer_restore_gpu();
         nt_postfx_blur_restore_gpu();
         destroy_quad_resources();
         make_quad_resources();
         nt_resource_restore_gpu();
-        nt_program_ref_drop(&s_sprite_program);
-        nt_program_ref_drop(&s_text_program);
         /* The font keeps its CPU data; nt_font_step rebuilds its GPU textures. */
 
         /* Loss freed the targets; their textures are husks that only we can destroy. */
@@ -542,7 +518,7 @@ static void frame(void) {
     nt_http_update();
     take_pack();
     nt_resource_step();
-    link_programs();
+    nt_material_step();
 
     nt_font_step();
     declare_ui_overlay();
@@ -590,18 +566,14 @@ int main(void) {
 
     s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("rtt_showcase", "rtt_showcase.ntpack"));
 
-    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
-    s_sprite_program.label = "rtt_showcase/sprite";
-    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
-    s_text_program.label = "rtt_showcase/text";
-    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_declare(ASSET_ATLAS_RTT_SHOWCASE_UI_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ui_ctx, s_atlas_handle, ASSET_ATLAS_REGION_RTT_SHOWCASE_UI_ATLAS__WHITE.value);
 
     s_white_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_RTT_SHOWCASE_UI_ATLAS__WHITE.value);
 
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
         .blend = nt_blend_alpha_premultiplied(),
         .depth_test = false,
         .depth_write = false,
@@ -609,6 +581,8 @@ int main(void) {
         .label = "rtt_showcase_ui_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
         .blend = nt_blend_alpha_premultiplied(),
         .depth_test = false,
         .depth_write = false,
@@ -646,8 +620,6 @@ int main(void) {
     nt_font_shutdown();
     nt_material_destroy(s_sprite_material);
     nt_material_destroy(s_text_material);
-    nt_program_ref_drop(&s_sprite_program);
-    nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();

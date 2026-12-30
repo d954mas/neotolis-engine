@@ -30,7 +30,6 @@
 #include "input/nt_input.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "material_comp/nt_material_comp.h"
 #include "metrics/nt_metrics.h"
 #include "render/nt_render_defs.h"
@@ -90,19 +89,7 @@ static nt_material_t s_sprite_material;
 
 /* Stats overlay — separate material/font from sprites. */
 static nt_material_t s_text_material;
-static nt_program_ref_t s_sprite_program;
-static nt_program_ref_t s_text_program;
 
-/* Links each pair once both its stages are ready. The programs are ours:
- * materials only borrow the handles, and context loss forces a relink. */
-static void link_programs(void) {
-    if (nt_program_ref_update(&s_sprite_program)) {
-        nt_material_set_program(s_sprite_material, s_sprite_program.program);
-    }
-    if (nt_program_ref_update(&s_text_program)) {
-        nt_material_set_program(s_text_material, s_text_program.program);
-    }
-}
 static nt_font_t s_overlay_font;
 
 /* Demo-level BunnyComponent payload. Engine rendering still goes through
@@ -226,9 +213,6 @@ static void frame(void) {
     if (g_nt_gfx.context_restored) {
         /* Before this iteration's resource step, which creates the assets again. */
         nt_resource_restore_gpu();
-        /* Materials keep their handles and draw again once their programs relink. */
-        nt_program_ref_drop(&s_sprite_program);
-        nt_program_ref_drop(&s_text_program);
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -253,7 +237,7 @@ static void frame(void) {
         s_shown_pack = wanted_pack;
     }
     nt_resource_step();
-    link_programs();
+    nt_material_step();
     nt_sprite_comp_sync_resources();
 
     if (nt_resource_is_ready(s_atlas_handle) && !s_initial_spawned) {
@@ -353,8 +337,7 @@ static void frame(void) {
     // #endregion
 
     /* ---- Render ---- */
-    const nt_material_info_t *mat_info = nt_material_get_info(s_sprite_material);
-    bool can_render = nt_resource_is_ready(s_atlas_handle) && mat_info && nt_gfx_program_ready(mat_info->program) && s_bunny_count > 0;
+    bool can_render = nt_resource_is_ready(s_atlas_handle) && nt_material_ready(s_sprite_material) && s_bunny_count > 0;
 
     /* nt_debug_overlay reads frame total via segment named "frame" by convention. */
 #if NT_METRICS_ENABLED && NT_GFX_GPU_TIMING_ENABLED
@@ -395,8 +378,7 @@ static void frame(void) {
     nt_metrics_count("atlas_quality", s_hd_wanted ? 1ULL : 0ULL);
 #endif
 
-    const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    if (text_info && nt_gfx_program_ready(text_info->program)) {
+    if (nt_material_ready(s_text_material)) {
         const float overlay_size = 22.0F;
         mat4 overlay_model;
         glm_mat4_identity(overlay_model);
@@ -544,9 +526,6 @@ int main(int argc, char **argv) {
     s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("bunnymark", "bunnymark_sd.ntpack"));
 
     /* Resource handles */
-    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
-    s_sprite_program.label = "bunnymark/sprite";
-    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_declare(ASSET_ATLAS_BUNNIES, NT_ASSET_ATLAS);
 
     /* Material — premultiplied-alpha blend, depth off. */
@@ -555,18 +534,19 @@ int main(int argc, char **argv) {
         .depth_test = false,
         .depth_write = false,
         .cull_mode = NT_CULL_NONE,
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
         .label = "sprite",
     });
 
     /* Stats overlay material (Slug shader) + Latin font for FPS / draws / bunnies HUD. */
-    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
-    s_text_program.label = "bunnymark/text";
-    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
         .blend = nt_blend_alpha_premultiplied(),
         .depth_test = false,
         .depth_write = false,
         .cull_mode = NT_CULL_NONE,
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
         .label = "stats_overlay",
     });
     s_overlay_font = nt_font_create(&(nt_font_create_desc_t){
@@ -600,8 +580,6 @@ int main(int argc, char **argv) {
     nt_entity_shutdown();
     nt_material_destroy(s_sprite_material);
     nt_material_destroy(s_text_material);
-    nt_program_ref_drop(&s_sprite_program);
-    nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();

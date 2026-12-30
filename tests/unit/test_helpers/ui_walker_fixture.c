@@ -33,10 +33,11 @@
 
 _Alignas(max_align_t) static uint8_t s_scratch_mem[(size_t)64U * 1024U];
 
-static nt_material_t make_material(bool with_page_sampler) {
+static nt_material_t make_material(nt_test_shaders_t shaders) {
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof desc);
-    desc.program = with_page_sampler ? nt_gfx_fake_make_program((const char *const[]){"u_texture"}, 1) : nt_gfx_fake_make_program((const char *const[]){"u_curve_texture"}, 1);
+    desc.vertex_shader = shaders.vs;
+    desc.fragment_shader = shaders.fs;
     /* Programs the engine links later (shape renderer) must not inherit this template. */
     nt_gfx_fake_set_samplers(NULL, 0);
     desc.depth_test = false;
@@ -78,9 +79,11 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
      * fixture calls. */
 
     fx->atlas = minimal_ui_atlas_create();
-    fx->sprite_material = make_material(true);
-    fx->text_material = make_material(false);
-    fx->text_material_b = make_material(false);
+    nt_material_step();
+    fx->sprite_shaders = nt_test_fake_shaders((const char *const[]){"u_texture"}, 1);
+    fx->sprite_material = make_material(fx->sprite_shaders);
+    fx->text_material = make_material(nt_test_fake_shaders((const char *const[]){"u_curve_texture"}, 1));
+    fx->text_material_b = make_material(nt_test_fake_shaders((const char *const[]){"u_curve_texture"}, 1));
     /* Program links finish at a begin_frame, so wait for them before any pass. */
     nt_test_gfx_link_wait(nt_material_get_info(fx->sprite_material)->program, 800, 600);
     nt_test_gfx_link_wait(nt_material_get_info(fx->text_material)->program, 800, 600);

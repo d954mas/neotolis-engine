@@ -3,6 +3,7 @@
 #include "test_helpers/nt_gfx_test_desc.h"
 #include "test_helpers/nt_gfx_test_frame.h"
 #include "test_helpers/nt_gfx_test_notes.h"
+#include "test_helpers/nt_test_shaders.h"
 /* System headers before Unity to avoid noreturn / __declspec conflict on MSVC */
 #include <stdio.h>
 #include <string.h>
@@ -85,17 +86,38 @@ static nt_mesh_t create_test_mesh(void) {
     return (nt_mesh_t){.id = handle};
 }
 
-/* ---- Helper: link a real GFX program, then create a material on it ---- */
+/* ---- Helper: make a shader pair, then create a material on it ---- */
 
-static nt_program_t create_test_program(void) { return nt_gfx_fake_make_program(NULL, 0); }
+static nt_test_shaders_t create_test_program(void) { return nt_test_fake_shaders(NULL, 0); }
 
-static nt_program_t create_test_tex_program(void) { return nt_gfx_fake_make_program((const char *const[]){"u_tex"}, 1); }
+static nt_test_shaders_t create_test_tex_program(void) { return nt_test_fake_shaders((const char *const[]){"u_tex"}, 1); }
 
-static nt_material_t create_test_material_on(nt_program_t program, nt_blend_state_t blend) {
+static void publish(void) {
+    nt_resource_step();
+    nt_material_step();
+}
+
+/* The materials on `names` take the program of `from`. */
+static void use_shaders(nt_test_shaders_t names, nt_test_shaders_t from) {
+    nt_resource_bind(names.vs, nt_resource_get(from.vs));
+    nt_resource_bind(names.fs, nt_resource_get(from.fs));
+    publish();
+}
+
+/* Leaves the materials on `p` without a program; returns the shader to bind again. */
+static nt_shader_t clear_fs(nt_test_shaders_t p) {
+    const nt_shader_t fs = {nt_resource_get(p.fs)};
+    nt_resource_clear(p.fs);
+    publish();
+    return fs;
+}
+
+static nt_material_t create_test_material_on(nt_test_shaders_t program, nt_blend_state_t blend) {
 
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof(desc));
-    desc.program = program;
+    desc.vertex_shader = program.vs;
+    desc.fragment_shader = program.fs;
     desc.depth_test = true;
     desc.depth_write = true;
     desc.blend = blend;
@@ -125,7 +147,7 @@ static nt_resource_t test_texture(uint32_t index) {
         nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = white, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "mesh_tex"});
         s_test_tex_res[index] = nt_resource_declare(rid, NT_ASSET_TEXTURE);
         nt_resource_bind(s_test_tex_res[index], tex.id);
-        nt_resource_step();
+        publish();
     }
     return s_test_tex_res[index];
 }
@@ -134,10 +156,11 @@ static nt_resource_t test_texture(uint32_t index) {
  * params-bind and texture-slot counts would be vacuous without this. */
 static const float s_tint_one[4] = {1.0F, 0.0F, 0.0F, 0.0F};
 
-static nt_material_t create_test_material_on_texture(nt_program_t program, nt_blend_state_t blend, nt_sampler_t override_sampler, uint32_t tex_index) {
+static nt_material_t create_test_material_on_texture(nt_test_shaders_t program, nt_blend_state_t blend, nt_sampler_t override_sampler, uint32_t tex_index) {
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof(desc));
-    desc.program = program;
+    desc.vertex_shader = program.vs;
+    desc.fragment_shader = program.fs;
     desc.textures[0].name = "u_tex";
     desc.textures[0].resource = test_texture(tex_index);
     desc.textures[0].sampler = override_sampler;
@@ -153,7 +176,7 @@ static nt_material_t create_test_material_on_texture(nt_program_t program, nt_bl
     return mat;
 }
 
-static nt_material_t create_test_material_textured(nt_program_t program, nt_blend_state_t blend, nt_sampler_t override_sampler) {
+static nt_material_t create_test_material_textured(nt_test_shaders_t program, nt_blend_state_t blend, nt_sampler_t override_sampler) {
     return create_test_material_on_texture(program, blend, override_sampler, 0);
 }
 
@@ -282,7 +305,9 @@ void test_draw_list_null_items_asserts_when_nonempty(void) { NT_TEST_EXPECT_ASSE
 
 void test_unready_program_skips_until_a_ready_program_is_assigned(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat = create_test_material_on(NT_PROGRAM_INVALID, nt_blend_opaque());
+    const nt_test_shaders_t program = create_test_program();
+    const nt_shader_t fs = clear_fs(program);
+    nt_material_t mat = create_test_material_on(program, nt_blend_opaque());
     nt_entity_t entity = create_test_entity(mesh, mat);
     nt_render_item_t item = {.entity = entity.id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
 
@@ -290,13 +315,15 @@ void test_unready_program_skips_until_a_ready_program_is_assigned(void) {
     draw_list(&item, 1);
     TEST_ASSERT_EQUAL_UINT32(0, drawn_calls());
 
-    nt_program_t program = create_test_program();
-    nt_material_set_program(mat, program);
+    nt_resource_bind(program.fs, fs.id);
+    publish();
     draw_list(&item, 1);
     TEST_ASSERT_EQUAL_UINT32(1, drawn_calls());
 
+    /* No step: the material keeps naming the dead program. */
+    nt_resource_clear(program.fs);
     nt_test_frame_close();
-    nt_gfx_destroy_program(program);
+    nt_gfx_destroy_shader(fs);
     nt_test_frame_open();
     draw_list(&item, 1);
     draw_list(&item, 1);
@@ -407,9 +434,10 @@ void test_draw_list_same_material_mesh_batching(void) {
 /* An unready run is neither packed nor drawn: the next ready run starts the list. */
 void test_draw_list_skips_a_not_ready_run_without_packing_it(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_material_t not_ready = create_test_material();
+    const nt_test_shaders_t unready = create_test_program();
+    nt_material_t not_ready = create_test_material_on(unready, nt_blend_opaque());
     nt_material_t ready = create_test_material();
-    nt_material_set_program(not_ready, NT_PROGRAM_INVALID);
+    (void)clear_fs(unready);
 
     nt_entity_t e0 = create_test_entity(mesh, not_ready);
     nt_entity_t e1 = create_test_entity(mesh, ready);
@@ -434,11 +462,15 @@ void test_draw_list_skips_a_not_ready_run_without_packing_it(void) {
  * asking assignment here would reach make_pipeline's readiness assert. */
 void test_draw_list_skips_a_run_whose_program_was_destroyed(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat = create_test_material();
+    const nt_test_shaders_t program = create_test_program();
+    nt_material_t mat = create_test_material_on(program, nt_blend_opaque());
     nt_entity_t e = create_test_entity(mesh, mat);
 
+    /* No step: the material keeps naming the dead program. */
+    const nt_shader_t fs = {nt_resource_get(program.fs)};
+    nt_resource_clear(program.fs);
     nt_test_frame_close();
-    nt_gfx_destroy_program(nt_material_get_info(mat)->program);
+    nt_gfx_destroy_shader(fs);
     nt_test_frame_open();
 
     nt_render_item_t items[1];
@@ -454,12 +486,13 @@ void test_draw_list_skips_a_run_whose_program_was_destroyed(void) {
 /* A linking program is skipped like an invalid one: no pipeline, no bind, until a begin_frame finishes it. */
 void test_draw_list_skips_a_linking_program_until_its_link_finishes(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat = create_test_material();
+    const nt_test_shaders_t program = create_test_program();
+    nt_material_t mat = create_test_material_on(program, nt_blend_opaque());
     nt_entity_t entity = create_test_entity(mesh, mat);
     nt_render_item_t item = {.entity = entity.id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
 
     nt_gfx_fake_hold_program_links(true);
-    nt_material_set_program(mat, create_test_program());
+    use_shaders(program, create_test_program());
     mark_draws();
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1); /* the frame that made the program */
     nt_test_frame_next();
@@ -596,9 +629,9 @@ void test_pipeline_cache_different_layouts(void) {
  * neighbouring ids; one cull step on the neighbour must not land on the same key. */
 void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_program_t p0 = create_test_program();
-    nt_program_t p1 = create_test_program();
-    TEST_ASSERT_EQUAL_UINT32(p0.id + 1, p1.id);
+    const nt_test_shaders_t p0 = create_test_program();
+    const nt_test_shaders_t p1 = create_test_program();
+    TEST_ASSERT_EQUAL_UINT32(p0.program.id + 1, p1.program.id);
 
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof(desc));
@@ -607,10 +640,12 @@ void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void
     desc.depth_test = true;
     desc.depth_write = true;
     desc.blend = nt_blend_opaque();
-    desc.program = p0;
+    desc.vertex_shader = p0.vs;
+    desc.fragment_shader = p0.fs;
     desc.cull_mode = NT_CULL_BACK;
     nt_material_t mat_a = nt_material_create(&desc);
-    desc.program = p1;
+    desc.vertex_shader = p1.vs;
+    desc.fragment_shader = p1.fs;
     desc.cull_mode = NT_CULL_NONE;
     nt_material_t mat_b = nt_material_create(&desc);
 
@@ -626,8 +661,8 @@ void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void
 
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(p0.id, nt_gfx_fake_draw_trace_at(0).program.id);
-    TEST_ASSERT_EQUAL_UINT32(p1.id, nt_gfx_fake_draw_trace_at(1).program.id);
+    TEST_ASSERT_EQUAL_UINT32(p0.program.id, nt_gfx_fake_draw_trace_at(0).program.id);
+    TEST_ASSERT_EQUAL_UINT32(p1.program.id, nt_gfx_fake_draw_trace_at(1).program.id);
 }
 
 /* An unresolved slot would leave the previous material's texture on the unit, so the
@@ -637,7 +672,9 @@ void test_declared_sampler_without_a_resolved_texture_asserts(void) {
 
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof(desc));
-    desc.program = create_test_tex_program();
+    const nt_test_shaders_t program = create_test_tex_program();
+    desc.vertex_shader = program.vs;
+    desc.fragment_shader = program.fs;
     desc.textures[0].name = "u_tex";
     desc.textures[0].resource = nt_resource_declare(nt_hash64_str("never_registered"), NT_ASSET_TEXTURE);
     desc.texture_count = 1;
@@ -663,12 +700,14 @@ void test_texture_published_after_material_create_binds_at_next_draw(void) {
 
     /* Declared before anything binds it: the name reads 0. */
     nt_resource_t res = nt_resource_declare(rid, NT_ASSET_TEXTURE);
-    nt_resource_step();
+    publish();
     TEST_ASSERT_EQUAL_UINT32(0, nt_resource_get(res));
 
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof(desc));
-    desc.program = create_test_tex_program();
+    const nt_test_shaders_t program = create_test_tex_program();
+    desc.vertex_shader = program.vs;
+    desc.fragment_shader = program.fs;
     desc.textures[0].name = "u_tex";
     desc.textures[0].resource = res;
     desc.texture_count = 1;
@@ -682,7 +721,7 @@ void test_texture_published_after_material_create_binds_at_next_draw(void) {
     static const uint8_t white[4] = {255, 255, 255, 255};
     nt_texture_t tex1 = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = white, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "late_tex1"});
     nt_resource_bind(res, tex1.id);
-    nt_resource_step();
+    publish();
 
     nt_entity_t e = create_test_entity(mesh, mat);
     nt_render_item_t items[1] = {{.sort_key = 0, .entity = e.id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)}};
@@ -696,7 +735,7 @@ void test_texture_published_after_material_create_binds_at_next_draw(void) {
     nt_texture_t tex2 = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = white, .format = NT_TEXTURE_FORMAT_RGBA8, .label = "late_tex2"});
     TEST_ASSERT_NOT_EQUAL_UINT32(tex1.id, tex2.id);
     nt_resource_bind(res, tex2.id);
-    nt_resource_step();
+    publish();
     TEST_ASSERT_EQUAL_UINT32(tex2.id, nt_resource_get(res));
 
     nt_gfx_fake_reset();
@@ -722,7 +761,8 @@ void test_placeholder_stands_in_while_the_texture_name_is_empty(void) {
     const nt_resource_t stand_in = nt_resource_declare(nt_hash64_str("placeholder_stand_in"), NT_ASSET_TEXTURE);
     const nt_texture_t own = make_white_texture("own");
     const nt_texture_t gray = make_white_texture("stand_in");
-    nt_material_create_desc_t desc = {.program = create_test_tex_program(), .textures = {{.name = "u_tex", .resource = late}}, .texture_count = 1};
+    const nt_test_shaders_t program = create_test_tex_program();
+    nt_material_create_desc_t desc = {NT_TEST_SHADERS(program), .textures = {{.name = "u_tex", .resource = late}}, .texture_count = 1};
     const nt_mesh_t mesh = create_test_mesh();
     const nt_material_t mat = nt_material_create(&desc);
     const nt_render_item_t item = {.entity = create_test_entity(mesh, mat).id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
@@ -745,7 +785,8 @@ void test_placeholder_does_not_cover_a_texture_without_a_name(void) {
     const nt_resource_t stand_in = nt_resource_declare(nt_hash64_str("placeholder_stand_in"), NT_ASSET_TEXTURE);
     nt_resource_bind(stand_in, make_white_texture("stand_in").id);
     nt_material_set_placeholder_texture(stand_in);
-    nt_material_create_desc_t desc = {.program = create_test_tex_program(), .textures = {{.name = "u_tex"}}, .texture_count = 1};
+    const nt_test_shaders_t program = create_test_tex_program();
+    nt_material_create_desc_t desc = {NT_TEST_SHADERS(program), .textures = {{.name = "u_tex"}}, .texture_count = 1};
     const nt_mesh_t mesh = create_test_mesh();
     const nt_material_t mat = nt_material_create(&desc);
     const nt_render_item_t item = {.entity = create_test_entity(mesh, mat).id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
@@ -771,7 +812,7 @@ void test_declared_sampler_unknown_to_the_program_is_ignored(void) {
  * whatever the previous material left on that unit. */
 void test_material_missing_a_program_sampler_asserts(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_program_t two = nt_gfx_fake_make_program((const char *const[]){"u_tex", "u_second"}, 2);
+    const nt_test_shaders_t two = nt_test_fake_shaders((const char *const[]){"u_tex", "u_second"}, 2);
     nt_material_t mat = create_test_material_textured(two, nt_blend_opaque(), NT_SAMPLER_DEFAULT);
     nt_entity_t e = create_test_entity(mesh, mat);
     nt_render_item_t items[1] = {{.sort_key = 0, .entity = e.id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)}};
@@ -783,10 +824,11 @@ void test_material_missing_a_program_sampler_asserts(void) {
 /* The texture goes to the unit the link assigned, not to the material slot index. */
 void test_texture_lands_on_the_program_sampler_unit(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_program_t second_unit = nt_gfx_fake_make_program((const char *const[]){"u_other", "u_tex"}, 2);
+    const nt_test_shaders_t second_unit = nt_test_fake_shaders((const char *const[]){"u_other", "u_tex"}, 2);
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof(desc));
-    desc.program = second_unit;
+    desc.vertex_shader = second_unit.vs;
+    desc.fragment_shader = second_unit.fs;
     desc.textures[0].name = "u_tex";
     desc.textures[0].resource = test_texture(0);
     desc.textures[1].name = "u_other";
@@ -910,7 +952,7 @@ void test_materials_share_the_mesh_vertex_input(void) {
 void test_consecutive_meshes_and_streams_do_not_alias(void) {
     nt_mesh_t meshes[2] = {create_test_mesh(), create_test_mesh()};
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(meshes[0].id) + 1U, nt_pool_slot_index(meshes[1].id));
-    nt_program_t program = create_test_program();
+    const nt_test_shaders_t program = create_test_program();
     nt_material_t mat = create_test_material_on(program, nt_blend_opaque());
     nt_material_t moved = create_test_material_on(program, nt_blend_alpha());
     nt_gfx_fake_reset();
@@ -1032,10 +1074,11 @@ void test_core_draw_skips_a_vertex_input_create_that_meets_a_loss(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_core_draw_waits_for_the_program_link(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat = create_test_material();
+    const nt_test_shaders_t program = create_test_program();
+    nt_material_t mat = create_test_material_on(program, nt_blend_opaque());
     nt_buffer_t instances = make_owned_instances(2);
     nt_gfx_fake_hold_program_links(true);
-    nt_material_set_program(mat, create_test_program());
+    use_shaders(program, create_test_program());
     nt_test_frame_next();
     mark_draws();
     nt_mesh_renderer_draw(mesh, mat, mesh_layout(), instances, 0, 1);
@@ -1051,7 +1094,8 @@ void test_core_draw_waits_for_the_program_link(void) {
 
 /* Mesh streams feed their pack locations, so a material mapping streams by name is a mistake. */
 void test_mesh_material_with_an_attr_map_asserts(void) {
-    nt_material_create_desc_t desc = {.program = create_test_program(), .attr_map = {{.stream_name = "uv0", .location = 1}}, .attr_map_count = 1, .label = "mapped"};
+    const nt_test_shaders_t program = create_test_program();
+    nt_material_create_desc_t desc = {NT_TEST_SHADERS(program), .attr_map = {{.stream_name = "uv0", .location = 1}}, .attr_map_count = 1, .label = "mapped"};
     nt_material_t mat = nt_material_create(&desc);
     nt_mesh_t mesh = create_test_mesh();
     nt_render_item_t item = {.entity = create_test_entity(mesh, mat).id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
@@ -1077,7 +1121,8 @@ void test_draw_from_an_unsized_stream_asserts(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_real_restore_rebinds_new_stream_and_owned_buffers(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat = create_test_material();
+    const nt_test_shaders_t program = create_test_program();
+    nt_material_t mat = create_test_material_on(program, nt_blend_opaque());
     nt_entity_t e = create_test_entity(mesh, mat);
     nt_render_item_t item = {.entity = e.id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
     nt_buffer_t owned = make_owned_instances(2);
@@ -1097,7 +1142,7 @@ void test_real_restore_rebinds_new_stream_and_owned_buffers(void) {
     mesh = create_test_mesh();
     *nt_mesh_comp_handle(e) = mesh;
     item.batch_key = nt_mesh_renderer_batch_key(mat, mesh);
-    nt_material_set_program(mat, create_test_program());
+    use_shaders(program, create_test_program());
     owned = make_owned_instances(2);
     nt_gfx_end_frame();
     nt_test_frame_open();
@@ -1137,7 +1182,7 @@ void test_core_draw_asserts_on_instances_outside_the_stream(void) {
 
 void test_state_three_materials_same_mesh(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_program_t program = create_test_tex_program();
+    const nt_test_shaders_t program = create_test_tex_program();
     nt_material_t mats[3] = {
         create_test_material_textured(program, nt_blend_opaque(), NT_SAMPLER_DEFAULT),
         create_test_material_textured(program, nt_blend_opaque(), NT_SAMPLER_DEFAULT),
@@ -1166,7 +1211,7 @@ void test_state_three_materials_same_mesh(void) {
 
 void test_state_render_state_split(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_program_t program = create_test_tex_program();
+    const nt_test_shaders_t program = create_test_tex_program();
     nt_material_t mat_a = create_test_material_textured(program, nt_blend_opaque(), NT_SAMPLER_DEFAULT);
     nt_material_t mat_b = create_test_material_textured(program, nt_blend_alpha(), NT_SAMPLER_DEFAULT);
     nt_material_t mats[3] = {mat_a, mat_b, mat_a};
@@ -1211,7 +1256,8 @@ void test_state_set_params_between_calls_reaches_the_next_call(void) {
 
 void test_state_program_replaced_between_calls(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat = create_test_material_textured(create_test_tex_program(), nt_blend_opaque(), NT_SAMPLER_DEFAULT);
+    const nt_test_shaders_t program = create_test_tex_program();
+    nt_material_t mat = create_test_material_textured(program, nt_blend_opaque(), NT_SAMPLER_DEFAULT);
     nt_entity_t e = create_test_entity(mesh, mat);
     nt_render_item_t items[1];
     fill_items(items, &e, &mat, &mesh, 1);
@@ -1220,14 +1266,14 @@ void test_state_program_replaced_between_calls(void) {
     nt_gfx_fake_draw_trace_reset(true);
     draw_list(items, 1);
 
-    nt_program_t p2 = create_test_tex_program();
-    nt_material_set_program(mat, p2);
+    const nt_test_shaders_t p2 = create_test_tex_program();
+    use_shaders(program, p2);
     draw_list(items, 1);
 
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
     const nt_gfx_fake_draw_t first = nt_gfx_fake_draw_trace_at(0);
     const nt_gfx_fake_draw_t second = nt_gfx_fake_draw_trace_at(1);
-    TEST_ASSERT_EQUAL_UINT32(p2.id, second.program.id);
+    TEST_ASSERT_EQUAL_UINT32(p2.program.id, second.program.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(first.pipeline.id, second.pipeline.id);
     /* Bound state is call-scoped, so the new program's unit is filled again. */
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_bound_texture_count());
@@ -1238,7 +1284,7 @@ void test_state_program_replaced_between_calls(void) {
  * even when the previous material left an override on the unit. */
 void test_state_texture_sampler_transitions(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_program_t program = create_test_tex_program();
+    const nt_test_shaders_t program = create_test_tex_program();
     nt_sampler_t override = nt_gfx_make_sampler(&(nt_sampler_desc_t){
         .min_filter = NT_FILTER_LINEAR,
         .mag_filter = NT_FILTER_LINEAR,
@@ -1299,7 +1345,7 @@ void test_state_override_binds_one_sampler_per_texture_change(void) {
  * changes, and the sampler unit is rewritten with it. */
 void test_state_distinct_textures_a_b_a(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_program_t program = create_test_tex_program();
+    const nt_test_shaders_t program = create_test_tex_program();
     nt_material_t mat_a = create_test_material_on_texture(program, nt_blend_opaque(), NT_SAMPLER_DEFAULT, 0);
     nt_material_t mat_b = create_test_material_on_texture(program, nt_blend_opaque(), NT_SAMPLER_DEFAULT, 1);
     const uint32_t tex_x = nt_gfx_test_texture_backend_id((nt_texture_t){.id = nt_resource_get(test_texture(0))});
@@ -1328,8 +1374,9 @@ void test_state_distinct_textures_a_b_a(void) {
 void test_state_skip_mid_list_resolves_next_run(void) {
     nt_mesh_t mesh = create_test_mesh();
     nt_material_t mat_a = create_test_material_textured(create_test_tex_program(), nt_blend_opaque(), NT_SAMPLER_DEFAULT);
-    nt_material_t not_ready = create_test_material_textured(create_test_tex_program(), nt_blend_opaque(), NT_SAMPLER_DEFAULT);
-    nt_material_set_program(not_ready, NT_PROGRAM_INVALID);
+    const nt_test_shaders_t unready = create_test_tex_program();
+    nt_material_t not_ready = create_test_material_textured(unready, nt_blend_opaque(), NT_SAMPLER_DEFAULT);
+    (void)clear_fs(unready);
 
     nt_material_t mats[3] = {mat_a, not_ready, mat_a};
     nt_mesh_t meshes[3] = {mesh, mesh, mesh};
@@ -1351,7 +1398,7 @@ void test_state_skip_mid_list_resolves_next_run(void) {
 
 void test_state_same_tex_same_sampler_diff_params(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_program_t program = create_test_tex_program();
+    const nt_test_shaders_t program = create_test_tex_program();
     nt_material_t mat_a = create_test_material_textured(program, nt_blend_opaque(), NT_SAMPLER_DEFAULT);
     nt_material_t mat_b = create_test_material_textured(program, nt_blend_opaque(), NT_SAMPLER_DEFAULT);
     nt_material_t mats[2] = {mat_a, mat_b};
@@ -1379,7 +1426,7 @@ void test_state_same_tex_same_sampler_diff_params(void) {
  * program, same layout and state, must collapse to a single pipeline. */
 void test_pipeline_cache_shared_program_collapses(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_program_t shared = create_test_program();
+    const nt_test_shaders_t shared = create_test_program();
     nt_material_t mat_a = create_test_material_on(shared, nt_blend_opaque());
     nt_material_t mat_b = create_test_material_on(shared, nt_blend_opaque());
     nt_entity_t e0 = create_test_entity(mesh, mat_a);
@@ -1715,8 +1762,9 @@ void test_lists_read_bindings_at_the_call(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_list_after_a_program_change_reapplies_the_texture_set(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat = create_test_material_textured(create_test_tex_program(), nt_blend_opaque(), NT_SAMPLER_DEFAULT);
-    nt_program_t p2 = create_test_tex_program();
+    const nt_test_shaders_t program = create_test_tex_program();
+    nt_material_t mat = create_test_material_textured(program, nt_blend_opaque(), NT_SAMPLER_DEFAULT);
+    const nt_test_shaders_t p2 = create_test_tex_program();
     nt_entity_t e = create_test_entity(mesh, mat);
     nt_render_item_t items[1];
     fill_items(items, &e, &mat, &mesh, 1);
@@ -1726,12 +1774,12 @@ void test_list_after_a_program_change_reapplies_the_texture_set(void) {
     nt_gfx_fake_reset();
     mark_draws();
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, 1);
-    nt_material_set_program(mat, p2);
+    use_shaders(program, p2);
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, 1);
     nt_test_frame_next();
 
     TEST_ASSERT_EQUAL_UINT32(2, drawn_calls());
-    TEST_ASSERT_EQUAL_UINT32(p2.id, nt_gfx_fake_draw_trace_at(s_draw_mark + 1).program.id);
+    TEST_ASSERT_EQUAL_UINT32(p2.program.id, nt_gfx_fake_draw_trace_at(s_draw_mark + 1).program.id);
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_bind_pipeline_count());
     /* The new program needs its set applied again; its units equal the pass state, so it ends CACHE. */
     TEST_ASSERT_EQUAL_UINT32(1, g_nt_gfx.last_frame.accepted[NT_GFX_OP_TEXTURE_SET]);
@@ -1767,8 +1815,9 @@ void test_skipped_run_allocates_nothing(void) {
     nt_mesh_t mesh = create_test_mesh();
     nt_material_t mat_a = create_test_material();
     nt_material_t mat_b = create_test_material();
-    nt_material_t not_ready = create_test_material();
-    nt_material_set_program(not_ready, NT_PROGRAM_INVALID);
+    const nt_test_shaders_t unready = create_test_program();
+    nt_material_t not_ready = create_test_material_on(unready, nt_blend_opaque());
+    (void)clear_fs(unready);
     nt_render_item_t items[3] = {
         {.entity = create_test_entity(mesh, not_ready).id, .batch_key = nt_mesh_renderer_batch_key(not_ready, mesh)},
         {.entity = create_test_entity(mesh, mat_a).id, .batch_key = nt_mesh_renderer_batch_key(mat_a, mesh)},
@@ -1839,7 +1888,8 @@ void test_mesh_stream_cannot_overlap_the_color_location(void) {
 #if NT_GFX_CAPTURE_ENABLED
 void test_restored_context_notes_unreconstructed_mesh(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat = create_test_material();
+    const nt_test_shaders_t program = create_test_program();
+    nt_material_t mat = create_test_material_on(program, nt_blend_opaque());
     nt_render_item_t item = {.entity = create_test_entity(mesh, mat).id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
     draw_list(&item, 1);
     TEST_ASSERT_EQUAL_UINT32(1, drawn_calls());
@@ -1848,7 +1898,7 @@ void test_restored_context_notes_unreconstructed_mesh(void) {
     nt_gfx_fake_lose_and_restore_context();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
-    nt_material_set_program(mat, create_test_program());
+    use_shaders(program, create_test_program());
     nt_gfx_end_frame();
     nt_test_frame_open();
     TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
@@ -1865,9 +1915,10 @@ void test_restored_context_notes_unreconstructed_mesh(void) {
 /* Each run notes its material and mesh before its work; a run whose program is not ready notes the skip. */
 void test_draw_list_notes_each_run_and_its_skip(void) {
     nt_mesh_t mesh = create_test_mesh();
-    nt_material_t not_ready = nt_material_create(&(nt_material_create_desc_t){.label = "not_ready", .program = create_test_program(), .blend = nt_blend_opaque(), .cull_mode = NT_CULL_BACK});
+    const nt_test_shaders_t unready = create_test_program();
+    nt_material_t not_ready = nt_material_create(&(nt_material_create_desc_t){.label = "not_ready", NT_TEST_SHADERS(unready), .blend = nt_blend_opaque(), .cull_mode = NT_CULL_BACK});
     nt_material_t ready = create_test_material();
-    nt_material_set_program(not_ready, NT_PROGRAM_INVALID);
+    (void)clear_fs(unready);
     nt_entity_t e0 = create_test_entity(mesh, not_ready);
     nt_entity_t e1 = create_test_entity(mesh, ready);
     nt_render_item_t items[2] = {

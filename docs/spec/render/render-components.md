@@ -55,8 +55,8 @@ API in `engine/material_comp/nt_material_comp.h`. There is no
 `MaterialComponent` struct — just one handle per entity. The `nt_material`
 module behind the handle is described in [Material System](material.md).
 
-The handle survives a GPU context restore: recovery destroys and relinks
-programs, not materials, so a component never needs re-binding.
+The handle survives a GPU context restore: the material keeps its handle and takes a new
+program, so a component never needs re-binding.
 
 ## Sprite component
 

@@ -36,6 +36,7 @@
 #include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/nt_test_pack.h"
 #include "test_helpers/nt_test_pack_io.h"
+#include "test_helpers/nt_test_shaders.h"
 #include "transform_comp/nt_transform_comp.h"
 #include "unity.h"
 
@@ -455,6 +456,7 @@ static void test_v1_steady_frame_zero_hot_heap_and_multipass(void) {
     const nt_resource_t r_ca = nt_resource_declare(s_id_clip_a, NT_ASSET_CLIP);
     const nt_resource_t r_cb = nt_resource_declare(s_id_clip_b, NT_ASSET_CLIP);
     nt_resource_step();
+    nt_material_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(r_skel));
     TEST_ASSERT_TRUE(nt_resource_is_ready(r_skin));
     TEST_ASSERT_TRUE(nt_resource_is_ready(r_ca));
@@ -487,10 +489,10 @@ static void test_v1_steady_frame_zero_hot_heap_and_multipass(void) {
     alloc_track_end();
 
     const char *skin_samplers[1] = {"u_skin_matrices"};
-    const nt_program_t depth_prog = nt_gfx_fake_make_program(skin_samplers, 1U);
-    const nt_program_t color_prog = nt_gfx_fake_make_program(skin_samplers, 1U);
-    const nt_material_t depth_mat = nt_material_create(&(nt_material_create_desc_t){.program = depth_prog, .depth_test = true, .depth_write = true});
-    const nt_material_t color_mat = nt_material_create(&(nt_material_create_desc_t){.program = color_prog, .depth_test = true, .depth_write = true});
+    const nt_test_shaders_t depth_shaders = nt_test_fake_shaders(skin_samplers, 1U);
+    const nt_test_shaders_t color_shaders = nt_test_fake_shaders(skin_samplers, 1U);
+    const nt_material_t depth_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(depth_shaders), .depth_test = true, .depth_write = true});
+    const nt_material_t color_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(color_shaders), .depth_test = true, .depth_write = true});
     const nt_texture_t depth_tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 64, .height = 64, .format = NT_TEXTURE_FORMAT_DEPTH24});
     const nt_render_target_t depth_rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.depth = depth_tex});
     const nt_mesh_t mesh = make_fake_skinned_mesh();
@@ -512,6 +514,7 @@ static void test_v1_steady_frame_zero_hot_heap_and_multipass(void) {
         }
         nt_gfx_begin_frame(0, 0);
         nt_resource_step();
+        nt_material_step();
         skel = nt_skeletal_assets_skeleton(r_skel);
         skin = nt_skeletal_assets_skin_binding(r_skin);
         clips[0] = nt_skeletal_assets_clip(r_ca);
@@ -602,6 +605,7 @@ static void test_clip_reload_during_playback_no_stale_views_or_growth(void) {
     const nt_resource_t r_skel = nt_resource_declare(s_id_skel, NT_ASSET_SKELETON);
     const nt_resource_t r_ca = nt_resource_declare(s_id_clip_a, NT_ASSET_CLIP);
     nt_resource_step();
+    nt_material_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(r_skel));
     TEST_ASSERT_TRUE(nt_resource_is_ready(r_ca));
 
@@ -616,12 +620,14 @@ static void test_clip_reload_during_playback_no_stale_views_or_growth(void) {
         TEST_ASSERT_FALSE(nt_resource_is_ready(r_ca));
         TEST_ASSERT_NULL(nt_skeletal_assets_clip(r_ca));
         nt_resource_step();
+        nt_material_step();
         TEST_ASSERT_FALSE(nt_resource_is_ready(r_ca));
         /* Clock state owns no pack pointers: advancing across unload stays valid. */
         clip_time = nt_skeletal_advance_span(clip_time, clip_duration, 0.05, true).cur;
 
         (void)open_and_assign("gate_clips", s_clips_pack, s_clips_pack_size);
         nt_resource_step();
+        nt_material_step();
         TEST_ASSERT_TRUE(nt_resource_is_ready(r_ca));
         /* Stable resource handle stays identical across reload. */
         TEST_ASSERT_EQUAL_UINT32(r_ca.id, nt_resource_declare(s_id_clip_a, NT_ASSET_CLIP).id);
@@ -656,6 +662,7 @@ static void test_r6_extra_clip_pack_and_replacement_bank_swap(void) {
     const nt_resource_t r_cb = nt_resource_declare(s_id_clip_b, NT_ASSET_CLIP);
     const nt_resource_t r_cc = nt_resource_declare(s_id_clip_c, NT_ASSET_CLIP);
     nt_resource_step();
+    nt_material_step();
     TEST_ASSERT_NULL(nt_skeletal_assets_clip(r_cc));
 
     const nt_skeletal_skeleton_t *skel = nt_skeletal_assets_skeleton(r_skel);
@@ -682,6 +689,7 @@ static void test_r6_extra_clip_pack_and_replacement_bank_swap(void) {
         /* Open an additional clip pack during playback, play its clip on the running character, then swap bank. */
         const nt_pack_t extra = open_and_assign("gate_extra", s_extra_pack, s_extra_pack_size);
         nt_resource_step();
+        nt_material_step();
 
         const nt_skeletal_clip_t *cc = nt_skeletal_assets_clip(r_cc);
         TEST_ASSERT_NOT_NULL(cc);
@@ -719,6 +727,7 @@ static void test_r6_extra_clip_pack_and_replacement_bank_swap(void) {
         nt_resource_unload(extra);
         TEST_ASSERT_NULL(nt_skeletal_assets_clip(r_cc));
         nt_resource_step();
+        nt_material_step();
         TEST_ASSERT_FALSE(nt_resource_is_ready(r_cc));
 
         nt_skeletal_bank_t back_bank = {0};
@@ -746,8 +755,8 @@ static void test_entity_destroy_and_slot_reuse_under_draw_skinned(void) {
     init_v1_stack(4U);
 
     const char *skin_samplers[1] = {"u_skin_matrices"};
-    const nt_program_t prog = nt_gfx_fake_make_program(skin_samplers, 1U);
-    const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){.program = prog});
+    const nt_test_shaders_t shaders = nt_test_fake_shaders(skin_samplers, 1U);
+    const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders)});
     const nt_mesh_t mesh = make_fake_skinned_mesh();
     const nt_instance_layout_t skin_layout = nt_gfx_make_instance_layout(&nt_skinned_mesh_instance_layout);
     nt_skeletal_gpu_t gpu = {0};
@@ -819,12 +828,11 @@ static void test_entity_destroy_and_slot_reuse_under_draw_skinned(void) {
     shutdown_v1_stack();
 }
 
-static nt_program_t make_skin_program_owned(nt_shader_t *out_vs, nt_shader_t *out_fs) {
+static void make_skin_shaders_owned(nt_shader_t *out_vs, nt_shader_t *out_fs) {
     static const char *const k_samplers[1] = {"u_skin_matrices"};
     nt_gfx_fake_set_samplers(k_samplers, 1U);
     *out_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = ""});
     *out_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = ""});
-    return nt_gfx_make_program(*out_vs, *out_fs, "gate_skin");
 }
 
 static void test_hard_switches_and_context_loss_restore_all_modes(void) {
@@ -839,6 +847,7 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
     const nt_resource_t r_ca = nt_resource_declare(s_id_clip_a, NT_ASSET_CLIP);
     const nt_resource_t r_cb = nt_resource_declare(s_id_clip_b, NT_ASSET_CLIP);
     nt_resource_step();
+    nt_material_step();
 
     const nt_skeletal_skeleton_t *skel = nt_skeletal_assets_skeleton(r_skel);
     const nt_skin_binding_t *skin = nt_skeletal_assets_skin_binding(r_skin);
@@ -859,8 +868,9 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
 
     nt_shader_t vs = {0};
     nt_shader_t fs = {0};
-    nt_program_t prog = make_skin_program_owned(&vs, &fs);
-    const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){.program = prog});
+    make_skin_shaders_owned(&vs, &fs);
+    const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
+    const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders)});
     nt_mesh_t mesh = make_fake_skinned_mesh();
     const nt_instance_layout_t skin_layout = nt_gfx_make_instance_layout(&nt_skinned_mesh_instance_layout);
     static const float k_id_world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -900,11 +910,15 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
                                          .width = 64U,
                                          .fp16_tolerance = 0.01F,
                                      });
-        nt_gfx_destroy_program(prog);
-        nt_gfx_destroy_shader(fs);
-        nt_gfx_destroy_shader(vs);
-        prog = make_skin_program_owned(&vs, &fs);
-        nt_material_set_program(mat, prog);
+        const nt_shader_t old_vs = vs;
+        const nt_shader_t old_fs = fs;
+        make_skin_shaders_owned(&vs, &fs);
+        nt_resource_bind(shaders.vs, vs.id);
+        nt_resource_bind(shaders.fs, fs.id);
+        nt_resource_step();
+        nt_material_step();
+        nt_gfx_destroy_shader(old_fs);
+        nt_gfx_destroy_shader(old_vs);
         nt_gfx_destroy_mesh(mesh);
         mesh = make_fake_skinned_mesh();
         TEST_ASSERT_TRUE(nt_gfx_texture_ready(gpu.texture));
@@ -913,7 +927,7 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
 
         /* Next frame finishes async program link so draw_skinned actually records a draw. */
         nt_gfx_begin_frame(0, 0);
-        TEST_ASSERT_TRUE(nt_gfx_program_ready(prog));
+        TEST_ASSERT_TRUE(nt_gfx_program_ready(nt_material_get_info(mat)->program));
         nt_deformation_binding_t b;
         if (!use_baked) {
             nt_skeletal_trs_t local[GATE_JOINTS];
@@ -944,7 +958,8 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
     TEST_ASSERT_EQUAL_INT32(live_before, s_live_allocs);
     alloc_track_end();
 
-    nt_gfx_destroy_program(prog);
+    nt_resource_clear(shaders.vs);
+    nt_resource_clear(shaders.fs);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
     nt_gfx_destroy_mesh(mesh);

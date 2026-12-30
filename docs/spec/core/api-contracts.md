@@ -165,20 +165,17 @@ next `nt_skeletal_bank_bake`, `nt_skeletal_bank_shutdown`, or context loss.
 
 ### Program handles
 
-`nt_program_t` is the linked (vertex, fragment) pair and has exactly one owner:
-whoever called `nt_gfx_make_program`. Pipelines and materials store the handle
-without owning it. Destroying the program destroys its pipelines; the owner
-does not need to walk them. Shader stages have independent lifetimes: destroying
-a stage handle does not affect a program linked or linking from it; a pending
-link keeps the stage's GPU object for its
-[failure diagnostics](../render/shader.md#runtime-objects-shadercode-program).
+`nt_program_t` is the linked (vertex, fragment) pair. gfx owns programs, one per exact pair of shader handles:
+`nt_gfx_make_program` returns the live program of the pair with a `CACHE` result, or starts a link. There is no
+program destroy. A program lives until `nt_gfx_destroy_shader` of one of its shaders, which destroys the programs of that
+shader, linking ones included, with their pipelines; a context loss; or `nt_gfx_shutdown`. `max_programs`
+budgets every pair in use on live shaders.
 
-The optional program label is a debug name in static storage and is not identity; see
+The optional program label is a debug name in static storage and is not identity: the first caller's stays; see
 [shader diagnostics](../render/shader.md#runtime-objects-shadercode-program).
 
 A program's linked executable and identity are immutable after
 `nt_gfx_make_program`, and so are its sampler units and block bindings.
-Recovery requires the owner to destroy the old program and link a new handle.
 
 Handle validity and readiness are separate. `nt_gfx_program_valid` reports
 whether the handle still refers to a live slot; `nt_gfx_program_ready` reports
@@ -186,23 +183,18 @@ whether the link finished on the current context. `nt_gfx_make_program` only
 starts the link, and `nt_gfx_begin_frame` finishes it, so a new program is
 ready no earlier than the next frame and never becomes ready inside a
 frame (see [shader](../render/shader.md#runtime-objects-shadercode-program)).
-Processing context loss clears readiness while handles stay valid, and because
-no API relinks, that program never becomes ready again: a valid program that is
-not ready is either still linking or lost. `nt_gfx_make_pipeline` accepts a
+Processing a context loss frees every program: the handles become invalid, and a valid program that is
+not ready is still linking. `nt_gfx_make_pipeline` accepts a
 linking or ready program; while the loss is latched it returns invalid, and after
-the restore a lost program asserts. Binding a pipeline whose program is not
+the restore a handle from before the loss asserts. Binding a pipeline whose program is not
 ready asserts.
 
 `nt_gfx_make_pipeline` is get-or-create: a descriptor equal to a live
 pipeline's returns that
 handle and records a `CACHE` result. gfx owns pipelines; there is no pipeline
-destroy. A pipeline lives until its program is destroyed, a context loss, or
+destroy. A pipeline lives until its program dies, a context loss, or
 `nt_gfx_shutdown`, so `max_pipelines` budgets every distinct state made
 on live programs. Animated values belong in uniforms, not in new pipelines.
-
-`nt_gfx_destroy_program` accepts `NT_PROGRAM_INVALID` as a no-op and asserts on
-a stale non-zero handle. Clear the owner's variable to `NT_PROGRAM_INVALID`
-when destroying it.
 
 A link failure is a developer error and asserts: on native in the `nt_gfx_begin_frame`
 that finishes the link, on the web in a later one; an invalid stage handle and an exhausted program pool
@@ -258,32 +250,28 @@ loss leaves behind, and for nothing else. The first is the loss itself: a loss
 already latched (by `nt_gfx_begin_frame` or an earlier failed call, which also
 covers a stage the loss left 0), or a program creation the browser reports lost, which latches it. The second
 is a stage handle that is still live but whose GPU object that loss discarded —
-permanently unready (END result `UNREADY`), so the owner recreates the stage and
-links again. Both are
+permanently unready (END result `UNREADY`), so whoever made the stage makes it again and
+asks again. Both are
 recoverable and neither asserts. On a live context a 0 or stale stage handle
 remains a developer error and traps.
 
-`nt_material_set_program` is the only setter for the borrowed handle, including assignment
-from or to `NT_PROGRAM_INVALID`. Assigning the same handle is a no-op, so a
-per-frame gate needs no assignment latch.
+A material takes its program from two shader names; the game calls `nt_material_step` every frame right after
+`nt_resource_step`, and `nt_material_get_info` asserts it was not forgotten. Replacing the shader under a name changes the
+program at that step ([material, Shaders and program](../render/material.md#shaders-and-program)).
 
 Sprite and text have no staged work: `nt_sprite_renderer_set_material` and
 `nt_text_renderer_set_material` resolve the material for the current gfx frame,
 are called every frame before drawing (asserted), and each emit or draw applies
-its material at the call (`nt_material_apply`). A program replaced
+its material at the call (`nt_material_apply`). A new program
 behind the same material handle takes effect at the next `set_material`, which
 compares the program as well as the handle; draws already recorded keep their
 pipeline. Sprite `draw_list` resolves each run's material itself. Each apply binds the
-material's own params, so no draw depends on what another material wrote. A program is destroyed only outside a drawn frame (the frame rule), so a
+material's own params, so no draw depends on what another material wrote. A shader, and with it its programs, is destroyed only outside a drawn frame (the frame rule), so a
 pipeline resolved at `set_material` stays live for the frame's draws.
 
-A material carries no readiness field. Callers derive readiness with
-`nt_gfx_program_ready(nt_material_get_info(mat)->program)`, which is false before
-the first assignment, while the program links, after context loss is processed,
-or after program destruction. The mesh, sprite and text renderers skip unready
-programs silently: a linking program is a normal state of every cold start. The
-immediate-mode `nt_sprite_renderer_set_material` / `nt_text_renderer_set_material`
-entry points assert only that a program was assigned.
+`nt_material_ready(mat)` tells whether the program is linked and every declared texture, or the placeholder, can be bound.
+The mesh, sprite and text renderers skip a material whose program is not ready silently, `set_material`
+included: a linking program is a normal state of every cold start. They do not wait for its textures.
 
 Every material declares a slot for every sampler its program uses that the
 material owns; a texture owned by the draw (the sprite atlas page, the font curve
@@ -326,13 +314,6 @@ variant includes `common/slug_coverage.glsl` and reads the coverage from
 `SlugCoverage()` and the color from `v_color`. The two files declare the
 vertex inputs and the varyings between the stages. A game consumes them from
 the engine's shader directory: a copy does not follow a layout change.
-
-Pipeline identity includes the program handle, so replacement makes a
-different pipeline. Destroying the old program (before the first pass or after
-`nt_gfx_end_frame`, by the frame rule) frees its pipelines immediately. An
-unassigned program kept alive by its owner keeps its pipelines alive too.
-Materials retain the stale program handle until reassignment; readiness reports
-false without mutating the material.
 
 `nt_pipeline_desc_t.depth_func` is the fragment depth comparison, independent of
 the pass's clear value and of `nt_sampler_desc_t.compare_func`. It accepts all
