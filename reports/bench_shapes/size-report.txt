@@ -1,5 +1,5 @@
 # Size Report: bench_shapes (wasm-analysis-paired)
-# Commit: cfb19b3
+# Commit: 255f35d
 
 ## WASM Section Sizes
 
@@ -115,7 +115,7 @@ libnt_sprite_renderer.a    15878 B
 libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                357930 B
+libnt_ui.a                352482 B
 libnt_ui_rich.a            41318 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1092 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2523650 B
+TOTAL (archives)         2518202 B
 
 ## Data Segments Summary
 

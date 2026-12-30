@@ -1,11 +1,11 @@
 # Size Report: aa_showcase (wasm-analysis-paired)
-# Commit: cfb19b3
+# Commit: 255f35d
 
 ## WASM Section Sizes
 
 Section                Size
 ---------------- ----------
-Type                 308 B
+Type                 309 B
 Import               689 B
 Function             178 B
 Table                  5 B
@@ -13,21 +13,21 @@ Memory                 7 B
 Global                 9 B
 Export                29 B
 Elem                  40 B
-Code              250009 B
+Code              248661 B
 Data               22481 B
 Custom              6546 B
 ---------------- ----------
-TOTAL             280301 B
+TOTAL             278954 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-82768 B   frame
-17887 B   walk_command
+82712 B   frame
+16736 B   walk_command
 13103 B   create_gpu
  8737 B   Clay__ConfigureOpenElementPtr
- 8408 B   main
+ 8415 B   main
  6021 B   Clay__SizeContainersAlongAxis
  5617 B   Clay__InitializeEphemeralMemory
  4666 B   upload_glyph
@@ -46,7 +46,7 @@ TOTAL             280301 B
  2079 B   nt_hash64
  1978 B   nt_ui_step
  1957 B   nt_shape_renderer_flush
- 1902 B   nt_ui_button_begin
+ 1841 B   nt_ui_button_begin
  1777 B   __rem_pio2f
  1665 B   nt_ui_anim
  1356 B   nt_gfx_make_render_target
@@ -55,7 +55,7 @@ TOTAL             280301 B
  1296 B   nt_gfx_make_pipeline
 
 Total functions: 176
-Total code size: 249702 B
+Total code size: 248354 B
 
 ## Built Engine Archives
 
@@ -115,7 +115,7 @@ libnt_sprite_renderer.a    15878 B
 libnt_text_renderer.a       7886 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                357930 B
+libnt_ui.a                352482 B
 libnt_ui_rich.a            41318 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1092 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2523650 B
+TOTAL (archives)         2518202 B
 
 ## Data Segments Summary
 
