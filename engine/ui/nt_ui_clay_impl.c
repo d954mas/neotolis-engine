@@ -328,34 +328,6 @@ nt_ui_inspector_element_info_t nt_ui_internal_get_element_info(const nt_ui_conte
     info.bbox_h = item->boundingBox.height;
     info.id_string = item->elementId.stringId.chars;
     info.id_string_len = (uint16_t)((item->elementId.stringId.length < 0) ? 0 : item->elementId.stringId.length);
-    Clay_LayoutConfig *lc = item->layoutElement->layoutConfig;
-    info.layout_direction = (uint8_t)lc->layoutDirection;
-    info.padding_l = lc->padding.left;
-    info.padding_r = lc->padding.right;
-    info.padding_t = lc->padding.top;
-    info.padding_b = lc->padding.bottom;
-    info.child_gap = lc->childGap;
-    info.child_align_x = (uint8_t)lc->childAlignment.x;
-    info.child_align_y = (uint8_t)lc->childAlignment.y;
-    info.config_mask = inspector_element_config_mask(item->layoutElement);
-
-    for (int32_t i = 0; i < item->layoutElement->elementConfigs.length; ++i) {
-        Clay_ElementConfig *cfg = Clay__ElementConfigArraySlice_Get(&item->layoutElement->elementConfigs, i);
-        if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_SHARED) {
-            info.corner_tl = cfg->config.sharedElementConfig->cornerRadius.topLeft;
-            info.corner_tr = cfg->config.sharedElementConfig->cornerRadius.topRight;
-            info.corner_bl = cfg->config.sharedElementConfig->cornerRadius.bottomLeft;
-            info.corner_br = cfg->config.sharedElementConfig->cornerRadius.bottomRight;
-        } else if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_TEXT) {
-            info.text_font_size = cfg->config.textElementConfig->fontSize;
-            info.text_font_id = cfg->config.textElementConfig->fontId;
-            info.text_color_r = cfg->config.textElementConfig->textColor.r;
-            info.text_color_g = cfg->config.textElementConfig->textColor.g;
-            info.text_color_b = cfg->config.textElementConfig->textColor.b;
-            info.text_color_a = cfg->config.textElementConfig->textColor.a;
-            info.text_align = (uint8_t)cfg->config.textElementConfig->textAlignment;
-        }
-    }
     Clay_SetCurrentContext(saved);
     return info;
 }

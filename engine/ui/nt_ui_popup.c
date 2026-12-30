@@ -193,7 +193,7 @@ static bool popup_declare(nt_ui_context_t *ctx, uint32_t id, const nt_ui_popup_s
     }
     // #endregion
     // #region catcher/backdrop
-    const bool has_backdrop = ext->backdrop_color != 0U;
+    const bool has_backdrop = ext->backdrop_color >> 24 != 0U;
     const uint32_t catcher_id = nt_ui_internal_popup_catcher_id(id);
     if (catcher || has_backdrop) {
         /* Full-viewport catcher on the panel's band. Transparent for a popup; a visible dim rect when a

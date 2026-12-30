@@ -86,9 +86,9 @@ static inline uint32_t input_state_id(uint32_t id) { return nt_ui_derived_id(id,
 #define NT_UI_INPUT_FADE_TAG NT_UI_STATE_TAG('i', 'f', 'a', 'd')
 
 typedef struct {
-    bool seen;     /* false until the first ease snaps cur=tgt (no-flash first-touch) */
-    nt_oklab_t bg; /* current eased bg colour */
-    nt_oklab_t bd; /* current eased border colour */
+    uint32_t last_touch; /* current_generation of the last ease, 0 = never; a gap snaps cur=tgt */
+    nt_oklab_t bg;       /* current eased bg colour */
+    nt_oklab_t bd;       /* current eased border colour */
 } input_fade_cell_t;
 // #endregion
 
@@ -983,19 +983,19 @@ static void emit_field(input_frame_t *f) {
         const nt_oklab_t bg_t = nt_color_packed_to_oklab(bg.color);
         const nt_oklab_t bd_t = nt_color_packed_to_oklab(border);
         input_fade_cell_t *cell = (input_fade_cell_t *)nt_ui_state(ctx, nt_ui_derived_id(id, NT_UI_INPUT_FADE_SALT), (uint32_t)sizeof *cell, NT_UI_INPUT_FADE_TAG);
-        if (!cell->seen) {
-            /* First-touch / id-replace: snap cur=target, no flash. */
-            cell->seen = true;
+        if (cell->last_touch == 0U || ctx->current_generation - cell->last_touch > 1U) {
+            /* First touch, or the field was hidden or drew art: snap, never ease from a stale color. */
             cell->bg = bg_t;
             cell->bd = bd_t;
         } else {
             float k = style->state_speed * ctx->frame_dt;
             if (k > 1.0F) {
-                k = 1.0F; /* cap a large dt*state_speed overshoot (first-frame no-flash is the !seen snap above) */
+                k = 1.0F; /* cap a large dt*state_speed overshoot */
             }
             nt_color_oklab_lerp(&cell->bg, bg_t, k);
             nt_color_oklab_lerp(&cell->bd, bd_t, k);
         }
+        cell->last_touch = ctx->current_generation;
         bg.color = nt_color_oklab_to_packed(cell->bg);
         border = nt_color_oklab_to_packed(cell->bd);
     }

@@ -298,6 +298,7 @@ static nt_ui_slider_style_t make_slider_style(uint32_t fill_tint) {
     for (int i = NT_UI_SLIDER_HOVER; i <= NT_UI_SLIDER_DISABLED; i++) {
         style.states[i] = style.states[NT_UI_SLIDER_IDLE];
     }
+    style.states[NT_UI_SLIDER_DISABLED].opacity = 0.5F;
     style.states[NT_UI_SLIDER_HOVER].thumb_tint = 0xFFFFFFFFU;
     style.states[NT_UI_SLIDER_PRESSED].thumb_tint = 0xFFFFFFFFU;
     return style;

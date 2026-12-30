@@ -123,14 +123,26 @@ void test_oklab_lerp_t1_reaches_target(void) {
 
 void test_oklab_lerp_t_half_midpoint(void) {
     nt_oklab_t c = LERP_CUR;
+    c.alpha = LERP_TGT.alpha;
     nt_color_oklab_lerp(&c, LERP_TGT, 0.5F);
     const nt_oklab_t mid = {
         .l = 0.5F * (LERP_CUR.l + LERP_TGT.l),
         .a = 0.5F * (LERP_CUR.a + LERP_TGT.a),
         .b = 0.5F * (LERP_CUR.b + LERP_TGT.b),
-        .alpha = 0.5F * (LERP_CUR.alpha + LERP_TGT.alpha),
+        .alpha = LERP_TGT.alpha,
     };
     assert_oklab_eq(c, mid, 1e-6F);
+}
+
+/* A transparent end changes only the alpha; the visible color stays, in both directions. */
+void test_oklab_lerp_transparent_end_keeps_the_color(void) {
+    const nt_oklab_t half = {.l = LERP_TGT.l, .a = LERP_TGT.a, .b = LERP_TGT.b, .alpha = 0.5F};
+    nt_oklab_t in = LERP_CUR; /* alpha 0 */
+    nt_color_oklab_lerp(&in, LERP_TGT, 0.5F);
+    assert_oklab_eq(in, half, 1e-6F);
+    nt_oklab_t out = LERP_TGT;
+    nt_color_oklab_lerp(&out, LERP_CUR, 0.5F);
+    assert_oklab_eq(out, half, 1e-6F);
 }
 
 /* ---- BYTE-IDENTITY guard ----
@@ -246,6 +258,7 @@ int main(void) {
     RUN_TEST(test_oklab_lerp_t0_unchanged);
     RUN_TEST(test_oklab_lerp_t1_reaches_target);
     RUN_TEST(test_oklab_lerp_t_half_midpoint);
+    RUN_TEST(test_oklab_lerp_transparent_end_keeps_the_color);
     RUN_TEST(test_byte_identity_input_fade);
     RUN_TEST(test_parse_hex_rrggbb);
     RUN_TEST(test_parse_hex_rrggbbaa);

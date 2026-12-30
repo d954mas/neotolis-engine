@@ -276,7 +276,6 @@ struct nt_ui_context {
         const void *style; /* nt_ui_tabbar_style_t* (void to keep the internal header widget-agnostic) */
         uint32_t base_id;
         uint8_t fill_layer;
-        uint8_t label_layer;
         bool active;
     } pending_tabbar;
     struct {
@@ -513,19 +512,8 @@ int32_t nt_ui_internal_collect_tree_rows(const nt_ui_context_t *ctx, nt_ui_inspe
 typedef struct nt_ui_inspector_element_info {
     bool found;
     float bbox_x, bbox_y, bbox_w, bbox_h;
-    uint8_t layout_direction; /* matches Clay_LayoutDirection */
-    uint16_t padding_l, padding_r, padding_t, padding_b;
-    uint16_t child_gap;
-    uint8_t child_align_x;
-    uint8_t child_align_y;
     const char *id_string;
     uint16_t id_string_len;
-    uint8_t config_mask;
-    float corner_tl, corner_tr, corner_bl, corner_br;
-    uint16_t text_font_size;
-    uint16_t text_font_id;
-    float text_color_r, text_color_g, text_color_b, text_color_a;
-    uint8_t text_align; /* 0=LEFT 1=CENTER 2=RIGHT */
 } nt_ui_inspector_element_info_t;
 
 nt_ui_inspector_element_info_t nt_ui_internal_get_element_info(const nt_ui_context_t *ctx, uint32_t id);

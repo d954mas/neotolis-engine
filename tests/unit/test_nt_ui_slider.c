@@ -903,6 +903,28 @@ static void test_horizontal_rtl_unsupported_no_mutation(void) {
     TEST_ASSERT_EQUAL_INT(NT_UI_FILL_RTL, s_style.fill_direction); /* caller's style untouched (coerce is local) */
 }
 
+/* Art in idle but none in another state -> assert, whatever state is drawn. */
+static void test_assert_state_without_art(void) {
+    float value = 0.5F;
+    nt_ui_slider_style_t bad = s_style;
+    bad.states[NT_UI_SLIDER_HOVER] = nt_ui_slider_style_defaults().states[NT_UI_SLIDER_HOVER];
+    nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
+    CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT((void)nt_ui_slider_float(s_fx.ctx, NULL, 0, nt_ui_id("sl"), NULL, &value, 0.0F, 1.0F, 0.0F, &bad, &s_track_decl, true)); }
+    nt_ui_end(s_fx.ctx);
+}
+
+/* A style without any art is a slider the game draws itself: it runs and emits no image. */
+static void test_slider_without_art(void) {
+    float value = 0.5F;
+    const nt_ui_slider_style_t bare = nt_ui_slider_style_defaults();
+    nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
+    CLAY({.id = CLAY_ID("root")}) { (void)nt_ui_slider_float(s_fx.ctx, NULL, 0, nt_ui_id("sl"), NULL, &value, 0.0F, 1.0F, 0.0F, &bare, &s_track_decl, true); }
+    nt_ui_end(s_fx.ctx);
+    TEST_ASSERT_EQUAL_INT32(0, s_fx.ctx->frozen_cmds.length);
+}
+
 /* track_w == 0 -> assert. */
 static void test_assert_track_w_zero(void) {
     float value = 0.5F;
@@ -1129,6 +1151,8 @@ int main(void) {
     RUN_TEST(test_assert_data_flags_transform);
     RUN_TEST(test_assert_negative_step);
     RUN_TEST(test_assert_orientation_invalid);
+    RUN_TEST(test_assert_state_without_art);
+    RUN_TEST(test_slider_without_art);
 #endif
     return UNITY_END();
 }

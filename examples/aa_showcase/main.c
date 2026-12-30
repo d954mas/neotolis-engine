@@ -310,6 +310,7 @@ static void declare_scale_slider(void) {
     for (int i = NT_UI_SLIDER_HOVER; i <= NT_UI_SLIDER_DISABLED; i++) {
         style.states[i] = style.states[NT_UI_SLIDER_IDLE];
     }
+    style.states[NT_UI_SLIDER_DISABLED].opacity = 0.5F;
     style.states[NT_UI_SLIDER_HOVER].thumb_tint = 0xFFFFFFFFU;
     style.states[NT_UI_SLIDER_PRESSED].thumb_tint = 0xFFFFFFFFU;
     static const Clay_ElementDeclaration slider_decl = {

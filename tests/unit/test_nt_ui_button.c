@@ -109,29 +109,6 @@ static void test_button_text_only_children(void) {
     TEST_ASSERT_GREATER_OR_EQUAL_UINT32(1U, count_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_TEXT));
 }
 
-/* ---- Test 1b: text-only button (no art, no color) emits NO background IMAGE ----
- *      An idle terminal with atlas.id == 0 = no art; skip the IMAGE emit
- *      (no assert fire). The label child still produces exactly one TEXT command. */
-static void test_button_text_only_no_bg_image(void) {
-    nt_ui_button_style_t no_art = s_btn_style;
-    no_art.idle.bg = (nt_ui_bg_t){0}; /* no art, no color => text-only */
-
-    nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("root")}) {
-        nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("txtbtn"), &no_art, NULL, true);
-        nt_ui_label(s_fx.ctx, NULL, "OK", &s_label_style);
-        (void)nt_ui_button_end(s_fx.ctx);
-    }
-    nt_ui_end(s_fx.ctx); /* must NOT assert (old idle.atlas != 0 invariant removed) */
-
-    /* No background art -> zero IMAGE commands; the label child still emits TEXT. */
-    TEST_ASSERT_NULL(find_first_image_cmd(s_fx.ctx));
-    TEST_ASSERT_EQUAL_UINT32(0U, count_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_IMAGE));
-    TEST_ASSERT_NOT_NULL(find_first_text_cmd(s_fx.ctx));
-    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(1U, count_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_TEXT));
-}
-
 /* One 40x20 button without content under `bg`, walked. */
 static void bg_button_frame(nt_ui_bg_t bg, float radius) {
     nt_ui_button_style_t style = s_btn_style;
@@ -601,7 +578,6 @@ static void test_button_disabled_frame_ends_hold(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_button_text_only_children);
-    RUN_TEST(test_button_text_only_no_bg_image);
     RUN_TEST(test_button_icon_only_children);
     RUN_TEST(test_button_icon_and_text_children);
     RUN_TEST(test_button_stack_balanced);

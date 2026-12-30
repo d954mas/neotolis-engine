@@ -19,8 +19,7 @@ const nt_ui_widget_def_t NT_UI_BUTTON_DEF = {
 
 /* Fail early on out-of-range style values — silent "almost works" would otherwise leak. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void assert_state_valid(const nt_ui_btn_state_t *st, const char *which) {
-    (void)which;
+static void assert_state_valid(const nt_ui_btn_state_t *st) {
     NT_ASSERT(isfinite(st->scale) && st->scale > 0.0F && "nt_ui_button_begin: style.scale must be finite and > 0");
     NT_ASSERT(isfinite(st->offset_x) && isfinite(st->offset_y) && "nt_ui_button_begin: style.offset must be finite");
     NT_ASSERT(isfinite(st->opacity) && st->opacity >= 0.0F && st->opacity <= 1.0F && "nt_ui_button_begin: style.opacity must be finite in [0,1]");
@@ -35,10 +34,10 @@ nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element
     NT_ASSERT(!ctx->pending_button.active && "nt_ui_button: nested buttons unsupported");
     NT_ASSERT(isfinite(style->transition_speed) && style->transition_speed >= 0.0F && "nt_ui_button_begin: style.transition_speed must be finite >= 0");
     NT_ASSERT(isfinite(style->slice9_scale) && style->slice9_scale > 0.0F && "nt_ui_button_begin: style.slice9_scale must be finite > 0");
-    assert_state_valid(&style->idle, "idle");
-    assert_state_valid(&style->hover, "hover");
-    assert_state_valid(&style->pressed, "pressed");
-    assert_state_valid(&style->disabled, "disabled");
+    assert_state_valid(&style->idle);
+    assert_state_valid(&style->hover);
+    assert_state_valid(&style->pressed);
+    assert_state_valid(&style->disabled);
     /* Engine owns id/image/backgroundColor/userData; caller's decl must leave these zero. */
     if (decl != NULL) {
         NT_ASSERT(decl->id.id == 0U && "nt_ui_button_begin: decl->id must be 0 (id is the explicit param)");

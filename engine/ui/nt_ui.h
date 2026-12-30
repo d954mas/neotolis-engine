@@ -121,7 +121,8 @@ _Static_assert(sizeof(nt_ui_image_payload_t) == 40U + sizeof(void *), "nt_ui_ima
  * that is set but not resolved yet (atlas loading, name absent) draws no background. Art drops the element's
  * cornerRadius: bake the rounding into the region.
  * A state draws only its own bg, nothing comes from idle: set the art and the color of every state
- * ({ref, 0xFFFFFFFF} draws the art as is). */
+ * ({ref, 0xFFFFFFFF} draws the art as is). Style defaults hold fill colors, dark or transparent, so assign art
+ * together with its color. */
 typedef struct {
     nt_atlas_region_ref_t art; /* atlas.id == 0 = none */
     uint32_t color;            /* 0xAABBGGRR; alpha 0 draws nothing */

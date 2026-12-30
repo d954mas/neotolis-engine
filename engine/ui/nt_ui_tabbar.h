@@ -68,17 +68,16 @@ nt_ui_tabbar_style_t nt_ui_tabbar_style_defaults(void);
  * interaction; the GAME owns each tab's content (icon + text, a different icon when selected, badges).
  *
  * Usage:
- *   nt_ui_tabbar_begin(ctx, data, label_layer, base_id, style);
+ *   nt_ui_tabbar_begin(ctx, data, base_id, style);
  *   for (i ...) {
  *       bool clicked = nt_ui_tab_begin(ctx, i, i == active);   // tab element is now OPEN
- *       // declare content children here (nt_ui_image on the fill layer, nt_ui_label on label_layer)
+ *       // declare content children here (icons and labels, each on the layer the game picks)
  *       nt_ui_tab_end(ctx);
  *   }
  *   nt_ui_tabbar_end(ctx);
  *
- * Layers: bar bg + tab fills/icons draw on data->layer; labels on label_layer (split batches fills-then-
- * text). data may be NULL (fills fall to layer 0). */
-void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t base_id, const nt_ui_tabbar_style_t *style);
+ * The bar bg + tab fills draw on data->layer (NULL data = layer 0). */
+void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t base_id, const nt_ui_tabbar_style_t *style);
 
 /* Opens ONE tab element (id = mixed hash of base_id + index, collision-proof vs Clay anon child ids):
  * picks idle/hover/selected, runs one nt_ui_anim

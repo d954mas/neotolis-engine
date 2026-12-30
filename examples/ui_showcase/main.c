@@ -848,6 +848,7 @@ static void init_styles(void) {
     for (int i = NT_UI_SLIDER_HOVER; i <= NT_UI_SLIDER_DISABLED; i++) {
         slider_base.states[i] = slider_base.states[NT_UI_SLIDER_IDLE];
     }
+    slider_base.states[NT_UI_SLIDER_DISABLED].opacity = 0.5F;
     s_slider_dark = slider_base;
     s_slider_light = slider_base;
 
@@ -3223,7 +3224,7 @@ static void render_tabs(nt_ui_context_t *ctx, tab_state_t *st) {
 
     /* Wrap the strip so it sizes to content height instead of growing to fill the scroll. */
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(72)}}}) {
-        nt_ui_tabbar_begin(ctx, NT_UI_DATA_LAYER(LAYER_IMG), LAYER_TEXT, s_id_tabs_demo_base, style);
+        nt_ui_tabbar_begin(ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_id_tabs_demo_base, style);
         for (int i = 0; i < count; ++i) {
             const bool on = (i == st->tabs_demo_active);
             if (nt_ui_tab_begin(ctx, i, on)) {

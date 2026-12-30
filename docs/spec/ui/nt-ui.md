@@ -600,7 +600,8 @@ and the border; art drops it, so a border around art is square. The other widget
 tint, and a part without art is not drawn.
 
 A state of any widget draws only what it holds: neither art nor color comes from idle. A style that
-shares a look between states copies it (`style.hover = style.idle`).
+shares a look between states copies it (`style.hover = style.idle`). A state left without any art asserts
+in a checkbox, and in a slider whose idle has some; a slider with no art at all is one the game draws.
 
 An image's color travels in its payload (`nt_ui_image_payload_t.color_packed`), never in Clay's
 `backgroundColor`: Clay turns a colored element without an image into a rectangle, so an art that

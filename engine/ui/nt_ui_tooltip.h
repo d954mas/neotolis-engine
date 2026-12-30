@@ -33,7 +33,7 @@ typedef struct {
     nt_atlas_region_ref_t caret; /* optional caret/arrow sprite pointing at the target; atlas.id==0 = no caret */
     uint32_t text_color;         /* tooltip label color */
     uint32_t caret_tint;         /* caret sprite tint 0xAABBGGRR */
-    uint32_t border_color;       /* thin panel border 0xAABBGGRR (0 = no border) */
+    uint32_t border_color;       /* thin panel border 0xAABBGGRR (alpha 0 = no border) */
     float delay_secs;            /* accumulated hover before reveal; asserted finite && >= 0 */
     float font_size;             /* px; asserted > 0 */
     float open_ease_speed;       /* popup open/close tween speed (0 = snap; game opts into a tween) */

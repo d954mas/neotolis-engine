@@ -166,12 +166,15 @@ static inline uint32_t nt_color_oklab_to_packed(nt_oklab_t o) {
     return nt_color_pack(rgba);
 }
 
-/* cur += (tgt - cur) * t for all four lanes (L,a,b eased perceptually; alpha eased linearly). */
+/* Moves cur toward tgt by t, alpha linearly. L,a,b mix by coverage (premultiplied), so a transparent end adds
+ * no color of its own: a fade to or from alpha 0 keeps the visible color. */
 static inline void nt_color_oklab_lerp(nt_oklab_t *cur, nt_oklab_t tgt, float t) {
-    cur->l += (tgt.l - cur->l) * t;
-    cur->a += (tgt.a - cur->a) * t;
-    cur->b += (tgt.b - cur->b) * t;
-    cur->alpha += (tgt.alpha - cur->alpha) * t;
+    const float alpha = cur->alpha + ((tgt.alpha - cur->alpha) * t);
+    const float w = (alpha > 0.0F) ? (tgt.alpha * t / alpha) : t;
+    cur->l += (tgt.l - cur->l) * w;
+    cur->a += (tgt.a - cur->a) * w;
+    cur->b += (tgt.b - cur->b) * w;
+    cur->alpha = alpha;
 }
 
 #endif /* NT_COLOR_H */

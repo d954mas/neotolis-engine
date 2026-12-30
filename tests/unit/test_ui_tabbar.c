@@ -62,7 +62,7 @@ static int tabbar_core_frame(const nt_pointer_t *p, int count, int *active, nt_u
     CLAY({.id = (Clay_ElementId){.id = 0x7AB0F0U},
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 0.0F, .y = 0.0F}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(300)}}}) {
-        nt_ui_tabbar_begin(s_fx.ctx, NT_UI_DATA_LAYER(1), 2U, TAB_BASE, st);
+        nt_ui_tabbar_begin(s_fx.ctx, NT_UI_DATA_LAYER(1), TAB_BASE, st);
         for (int i = 0; i < count; ++i) {
             if (nt_ui_tab_begin(s_fx.ctx, i, i == *active)) {
                 *active = i;
@@ -100,7 +100,7 @@ static void two_tabbars_with_content_frame(const ui_walker_fixture_t *fx, const 
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_GROW(0)}}}) { (void)nt_ui_tabbar(fx->ctx, NT_UI_DATA_LAYER(1), 2U, TAB_BASE, s_tabs, NULL, 4, &nav_active, &nav_st); }
         /* Demo: the begin/end core, a DIFFERENT base; each tab holds an icon + a label. */
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(72)}}}) {
-            nt_ui_tabbar_begin(fx->ctx, NT_UI_DATA_LAYER(1), 2U, TAB_BASE + 0x100U, &demo_st);
+            nt_ui_tabbar_begin(fx->ctx, NT_UI_DATA_LAYER(1), TAB_BASE + 0x100U, &demo_st);
             for (int i = 0; i < 4; ++i) {
                 (void)nt_ui_tab_begin(fx->ctx, i, i == demo_active);
                 CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(24), CLAY_SIZING_FIXED(24)}}}) { nt_ui_image(fx->ctx, NT_UI_DATA_LAYER(1), icon, &img, NULL); }

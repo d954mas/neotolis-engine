@@ -1546,6 +1546,7 @@ static void test_state_speed_fades_out_to_zero(void) {
     const Clay_RenderCommand *rc = find_field_bg_rect(s_fx.ctx);
     TEST_ASSERT_NOT_NULL(rc);
     TEST_ASSERT_INT_WITHIN(1, 128, (int)rc->renderData.rectangle.backgroundColor.a);
+    TEST_ASSERT_INT_WITHIN(1, 0x20, (int)rc->renderData.rectangle.backgroundColor.r); /* fades, does not darken */
     TEST_ASSERT_EQUAL_UINT32(1U, count_borders());
 
     for (int i = 0; i < 12; ++i) {
@@ -1553,6 +1554,23 @@ static void test_state_speed_fades_out_to_zero(void) {
     }
     TEST_ASSERT_NULL(find_field_bg_rect(s_fx.ctx));
     TEST_ASSERT_EQUAL_UINT32(0U, count_borders());
+}
+
+/* ---- A field shown again takes its color at once, it does not ease from the one it had when hidden. ---- */
+static void test_state_speed_snaps_after_a_gap(void) {
+    char buf[8] = {0};
+    const uint32_t id = nt_ui_id("gap");
+    s_style.state_speed = 0.5F / UI_FX_DT;
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    ui_fx_frame_begin(s_fx.ctx, NULL);
+    CLAY({.id = CLAY_ID("root")}) {}
+    nt_ui_end(s_fx.ctx);
+
+    s_style.skin[NT_UI_INPUT_IDLE].bg.color = 0xFFD0D0D0U;
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    const Clay_RenderCommand *rc = find_field_bg_rect(s_fx.ctx);
+    TEST_ASSERT_NOT_NULL(rc);
+    TEST_ASSERT_INT_WITHIN(1, 0xD0, (int)rc->renderData.rectangle.backgroundColor.r);
 }
 
 /* ---- Test 37c: the skin owns the border, so one on the decl asserts instead of showing when the skin has none. ---- */
@@ -2317,6 +2335,7 @@ int main(void) {
     RUN_TEST(test_scroll_responsive_width);
     RUN_TEST(test_offscreen_clip_scissor_balanced);
     RUN_TEST(test_state_speed_fades_out_to_zero);
+    RUN_TEST(test_state_speed_snaps_after_a_gap);
     RUN_TEST(test_decl_border_asserts);
     RUN_TEST(test_state_speed_eases_bg_color);
     RUN_TEST(test_state_speed_oklab_midpoint);
