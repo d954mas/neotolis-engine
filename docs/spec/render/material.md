@@ -42,8 +42,8 @@ new shader may be created a few steps earlier than the other (activation budget,
 loading), and the material does not link the new one with the old one. It keeps its
 program until both names are `NT_ASSET_STATE_READY`. If the first new shader has already released its old one, that
 program is gone and the material draws nothing until the pair is complete. If one of the new shaders is `FAILED`,
-materials wait in the same way, and one created meanwhile has no program; `nt_resource_retry` or another
-assignment resolves it. While the old shaders stay alive, under another name or as the game's own objects, their programs
+materials wait in the same way, and one created meanwhile has no program. When its pack is `FAILED`,
+`nt_resource_retry` resolves it; when the pack loaded but the shader could not be created, assign it again. While the old shaders stay alive, under another name or as the game's own objects, their programs
 do too: `max_programs` counts both sets.
 
 `nt_material_ready(mat)`: the program is linked, and every texture the material declares, or the

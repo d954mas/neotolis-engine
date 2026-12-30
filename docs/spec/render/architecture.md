@@ -1429,7 +1429,7 @@ Every other record has no data fields. A husk's definition carries `slot` or
 `gl_name` 0. A shader definition carries result `UNKNOWN`: the
 frontend retains no shader stage, so that field is absent,
 not zero. A program definition carries `UNKNOWN` unless it references both stage
-sources: in a trace frame, when the payload ran out, and for a husk. A vertex-input
+sources: in a trace frame and when the payload ran out. A vertex-input
 definition carries `UNKNOWN` only in a trace frame's initial snapshot. At creation the layout is known in both modes.
 `DEFINITION/ATTRIBUTE` records for its per-vertex attributes (divisor 0, naming the vertex
 buffer handle) follow the definition at its create, in either frame, and in a replay
@@ -1444,8 +1444,8 @@ backend's vertex-input definition holds the instance binding its pointers hold
 that finds its buffer already bound to `GL_ARRAY_BUFFER` records a `SKIP` of
 `glBindBuffer`. Both bind forms are `NT_GFX_OP_VERTEX_INPUT`; the instanced one
 names its instance buffer, layout and offset. Restore defines no resource.
-Primary resources survive a loss as husks and get no fresh definition; pipelines,
-vertex inputs and render targets that the first detection frees get no DESTROY
+Primary resources survive a loss as husks and get no fresh definition; programs,
+pipelines, vertex inputs and render targets that the first detection frees get no DESTROY
 record. Samplers are re-defined when lazily recreated. Definitions remain
 meaningful after resource destruction or slot reuse.
 

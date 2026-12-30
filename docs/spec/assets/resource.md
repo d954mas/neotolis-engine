@@ -38,6 +38,7 @@ if (nt_resource_pack_state(game_pack) == NT_PACK_STATE_READY) {
     nt_resource_close(game_pack); /* a closed pack is never READY, so this runs once */
 }
 nt_resource_step();
+nt_material_step(); /* when the game has materials */
 ```
 
 | Situation | Calls |

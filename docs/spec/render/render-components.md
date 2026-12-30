@@ -116,6 +116,7 @@ source size; the transform's scale scales its corner bands too, and
 nt_sprite_comp_init(&(nt_sprite_comp_desc_t){.capacity = 4096});
 /* per-frame: */
 nt_resource_step();
+nt_material_step();
 nt_sprite_comp_sync_resources(); /* explicit, after publication */
 /* on shutdown: */
 nt_sprite_comp_shutdown();

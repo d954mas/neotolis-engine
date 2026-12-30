@@ -588,12 +588,12 @@ texture, renderbuffer, sampler, vertex input or framebuffer) asserts: WebGL crea
 native `glGen*` does not run out of names. The backend tables of programs,
 pipelines, vertex inputs, buffers, textures and render targets are indexed by the
 frontend pool slot, so there is one allocation per object; a create into an
-occupied backend record asserts. A program, buffer or texture husk never reaches
+occupied backend record asserts. A buffer or texture husk never reaches
 the backend: its destroy frees only the pool slot, because after a restore its
 old GL name may belong to a new object (a shader husk passes name 0, a no-op). Dead records stay until the restore empties every table.
 A sampler cache hit whose recreate meets the loss keeps its stable id and ends
 `CONTEXT_LOST`; a texture whose default sampler met it is not made.
-A loss frees every render-target slot, as it frees pipelines and vertex inputs;
+A loss frees every render-target slot, as it frees programs, pipelines and vertex inputs;
 the attachment textures stay as husks. After restore the owner destroys the
 husks and makes new textures and targets. A restore that meets a new loss is
 that loss: the engine stays lost and a later begin_frame restores again.

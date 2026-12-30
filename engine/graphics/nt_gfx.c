@@ -162,7 +162,7 @@ typedef struct {
     nt_sampler_t default_sampler;
 } nt_gfx_texture_meta_t;
 
-/* A program's GPU object; NONE is a free slot or a husk a loss left. */
+/* A program's GPU object; NONE is a free slot. */
 typedef enum {
     NT_GFX_PROGRAM_NONE,
     NT_GFX_PROGRAM_LINKING,

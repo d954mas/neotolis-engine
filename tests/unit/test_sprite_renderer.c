@@ -1626,7 +1626,7 @@ void test_sprite_renderer_set_params_reaches_the_next_emit(void) {
 
 /* A program replaced after set_material takes effect at the next set_material; the material's
  * params stay bound across the program change. */
-void test_sprite_renderer_set_program_applies_at_next_set_material(void) {
+void test_sprite_renderer_a_new_program_applies_at_next_set_material(void) {
     s_atlas_res = register_test_atlas(0xD5ULL);
     const nt_test_shaders_t program_a = make_param_program();
     const nt_test_shaders_t program_b = make_param_program();
@@ -2070,7 +2070,7 @@ int main(void) {
 #endif
     RUN_TEST(test_sprite_renderer_params_rebind_when_material_returns);
     RUN_TEST(test_sprite_renderer_set_params_reaches_the_next_emit);
-    RUN_TEST(test_sprite_renderer_set_program_applies_at_next_set_material);
+    RUN_TEST(test_sprite_renderer_a_new_program_applies_at_next_set_material);
     RUN_TEST(test_sprite_renderer_one_material_records_params_once);
     RUN_TEST(test_sprite_renderer_emit_after_odd_geometry_starts_at_multiple_of_4);
     RUN_TEST(test_sprite_renderer_emits_past_16_bit_vertex_range_use_absolute_indices);

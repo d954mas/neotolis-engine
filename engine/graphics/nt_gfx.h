@@ -396,7 +396,7 @@ typedef struct {
  * stored densely, so its padding costs nothing. */
 // NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
 typedef struct {
-    /* Borrowed; destroying the program also destroys this pipeline. */
+    /* Borrowed; destroying either of its shaders also destroys this pipeline. */
     nt_program_t program;
     bool depth_test;
     bool depth_write;
