@@ -307,6 +307,9 @@ static void declare_scale_slider(void) {
     style.states[NT_UI_SLIDER_IDLE].track_tint = 0xFF2A3240U;
     style.states[NT_UI_SLIDER_IDLE].fill_tint = 0xFFFF8E38U;
     style.states[NT_UI_SLIDER_IDLE].thumb_tint = 0xFFEAF1FFU;
+    for (int i = NT_UI_SLIDER_HOVER; i <= NT_UI_SLIDER_DISABLED; i++) {
+        style.states[i] = style.states[NT_UI_SLIDER_IDLE];
+    }
     style.states[NT_UI_SLIDER_HOVER].thumb_tint = 0xFFFFFFFFU;
     style.states[NT_UI_SLIDER_PRESSED].thumb_tint = 0xFFFFFFFFU;
     static const Clay_ElementDeclaration slider_decl = {

@@ -31,11 +31,11 @@ typedef enum {
 } nt_ui_input_keyboard_t;
 
 /* Interaction state for the field's visual skin. Mirrors button/checkbox: bg/border vary by state,
- * resolved disabled > focused > hover > idle. No state inherits: a style that changes idle sets hover too. */
+ * resolved disabled > focused > hover > idle. */
 enum { NT_UI_INPUT_IDLE = 0, NT_UI_INPUT_HOVER, NT_UI_INPUT_FOCUSED, NT_UI_INPUT_DISABLED, NT_UI_INPUT_STATE_COUNT };
 
-/* Per-state background skin: a tinted sprite (9-slice if baked) or a flat fill. bg.art never inherits on
- * its own, so a skin that only changes the tint repeats idle's art. Art drops the decl's cornerRadius. */
+/* Per-state background skin: a tinted sprite (9-slice if baked) or a flat fill. Art drops the decl's
+ * cornerRadius. */
 typedef struct {
     nt_ui_bg_t bg;
     uint32_t border_color; /* vector border color (alpha 0 = no border); thickness = style->border_width */
@@ -81,7 +81,7 @@ nt_ui_input_style_t nt_ui_input_style_defaults(void);
  * frame's edits). enabled=false = inert occluder, no edit. The placeholder shows only while the
  * buffer is empty and the field is unfocused.
  *
- * Engine owns the decl id/image/backgroundColor/userData; data->flags must NOT set HAS_TRANSFORM/HAS_OPACITY. */
+ * Engine owns the decl id/image/backgroundColor/border/userData; data->flags must NOT set HAS_TRANSFORM/HAS_OPACITY. */
 bool nt_ui_input_text(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t text_layer, uint32_t id, char *buffer, size_t buffer_size, const nt_ui_input_props_t *props,
                       const nt_ui_input_style_t *style, const Clay_ElementDeclaration *decl, bool enabled, bool *out_submitted);
 

@@ -393,7 +393,7 @@ static void menu_open_panel(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t m
                                                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
                                                 .childGap = 2},
                                      .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)};
-    nt_ui_internal_apply_bg(&panel, style->panel.art, style->panel.color, style->slice9_scale);
+    nt_ui_internal_apply_bg(&panel, &style->panel, style->slice9_scale);
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(panel);
 }

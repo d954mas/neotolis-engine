@@ -663,6 +663,17 @@ static const showcase_entry_t g_tabs[] = {
 // #endregion
 
 // #region init styles (fill late-bound refs into dark/light variants)
+/* Every state keeps the row's idle look; disabled dims it like the buttons. */
+static void checkbox_states_from_idle(nt_ui_checkbox_style_t *style) {
+    nt_ui_cb_state_t *const rows[] = {style->unchecked, style->checked, style->mixed};
+    for (size_t r = 0; r < NT_COUNTOF(rows); r++) {
+        for (int i = NT_UI_CB_HOVER; i <= NT_UI_CB_DISABLED; i++) {
+            rows[r][i] = rows[r][NT_UI_CB_IDLE];
+        }
+        rows[r][NT_UI_CB_DISABLED].opacity = 0.4F;
+    }
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void init_styles(void) {
     const nt_atlas_region_ref_t box = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS_BOX_OFF.value);
@@ -738,6 +749,7 @@ static void init_styles(void) {
     s_btn_swap_dark.idle.bg.art = btn_blue;
     s_btn_swap_dark.hover.bg.art = btn_green;
     s_btn_swap_dark.pressed.bg.art = btn_red;
+    s_btn_swap_dark.disabled.bg.art = btn_blue;
     s_btn_swap_light = s_btn_swap_dark;
 
     /* No-pad variant: zero hit padding so visual == hit. */
@@ -779,12 +791,7 @@ static void init_styles(void) {
     check_base.mixed[NT_UI_CB_IDLE].box = box;
     check_base.mixed[NT_UI_CB_IDLE].check = mixed_dash;
     check_base.mixed[NT_UI_CB_IDLE].check_tint = 0xFF40C0FF; /* amber (0xAABBGGRR) */
-    /* Disabled dim: box/check refs left {0} inherit the idle art (engine ref_or); only opacity
-     * differs per cell (no fallback), so set it here to match the buttons' 0.4 disabled dim.
-     * On check_base => radio/toggle inherit the same disabled look. */
-    check_base.unchecked[NT_UI_CB_DISABLED].opacity = 0.4F;
-    check_base.checked[NT_UI_CB_DISABLED].opacity = 0.4F;
-    check_base.mixed[NT_UI_CB_DISABLED].opacity = 0.4F;
+    checkbox_states_from_idle(&check_base);
     s_check_dark = check_base;
     s_check_light = check_base;
     s_check_light.text_base.color = NT_RGBA8(30, 32, 40, 255);
@@ -801,6 +808,7 @@ static void init_styles(void) {
     radio_base.checked[NT_UI_CB_IDLE].box = ring;
     radio_base.checked[NT_UI_CB_IDLE].check = dot;
     radio_base.checked[NT_UI_CB_IDLE].check_tint = 0xFF6CC0F0;
+    checkbox_states_from_idle(&radio_base);
     s_radio_dark = radio_base;
     s_radio_light = radio_base;
     s_radio_light.text_base.color = NT_RGBA8(30, 32, 40, 255);
@@ -820,6 +828,7 @@ static void init_styles(void) {
     switch_base.checked[NT_UI_CB_IDLE].box = track_on;
     switch_base.checked[NT_UI_CB_IDLE].check = thumb;
     switch_base.checked[NT_UI_CB_IDLE].check_tint = 0xFFFFFFFF;
+    checkbox_states_from_idle(&switch_base);
     s_switch_dark = switch_base;
     s_switch_light = switch_base;
     s_switch_light.text_base.color = NT_RGBA8(30, 32, 40, 255);
@@ -836,6 +845,9 @@ static void init_styles(void) {
     slider_base.states[NT_UI_SLIDER_IDLE].track = bar_track;
     slider_base.states[NT_UI_SLIDER_IDLE].fill = bar_fill;
     slider_base.states[NT_UI_SLIDER_IDLE].thumb = thumb;
+    for (int i = NT_UI_SLIDER_HOVER; i <= NT_UI_SLIDER_DISABLED; i++) {
+        slider_base.states[i] = slider_base.states[NT_UI_SLIDER_IDLE];
+    }
     s_slider_dark = slider_base;
     s_slider_light = slider_base;
 

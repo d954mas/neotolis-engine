@@ -976,11 +976,11 @@ static void emit_field(input_frame_t *f) {
     /* Pick the per-state skin (disabled > focused > hover > idle); the bg/border below all read from it. */
     const nt_ui_input_skin_t *skin = resolve_skin(style, enabled, focused, f->in.hovered);
 
-    uint32_t fill = skin->bg.color;
+    nt_ui_bg_t bg = skin->bg;
     uint32_t border = skin->border_color;
     /* Art snaps across states; a flat fill and its border cross-fade. */
-    if (style->state_speed > 0.0F && skin->bg.art.atlas.id == 0U) {
-        const nt_oklab_t bg_t = nt_color_packed_to_oklab(fill);
+    if (style->state_speed > 0.0F && bg.art.atlas.id == 0U) {
+        const nt_oklab_t bg_t = nt_color_packed_to_oklab(bg.color);
         const nt_oklab_t bd_t = nt_color_packed_to_oklab(border);
         input_fade_cell_t *cell = (input_fade_cell_t *)nt_ui_state(ctx, nt_ui_derived_id(id, NT_UI_INPUT_FADE_SALT), (uint32_t)sizeof *cell, NT_UI_INPUT_FADE_TAG);
         if (!cell->seen) {
@@ -996,10 +996,10 @@ static void emit_field(input_frame_t *f) {
             nt_color_oklab_lerp(&cell->bg, bg_t, k);
             nt_color_oklab_lerp(&cell->bd, bd_t, k);
         }
-        fill = nt_color_oklab_to_packed(cell->bg);
+        bg.color = nt_color_oklab_to_packed(cell->bg);
         border = nt_color_oklab_to_packed(cell->bd);
     }
-    nt_ui_internal_apply_bg(&root, skin->bg.art, fill, 1.0F);
+    nt_ui_internal_apply_bg(&root, &bg, 1.0F);
     if (style->border_width > 0.0F && border >> 24 != 0U) {
         const uint16_t bw = (uint16_t)style->border_width;
         root.border = (Clay_BorderElementConfig){.color = nt_ui_unpack_abgr(border), .width = {.left = bw, .right = bw, .top = bw, .bottom = bw}};
@@ -1078,6 +1078,8 @@ bool nt_ui_input_text(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, ui
         NT_ASSERT(decl->id.id == 0U && "nt_ui_input_text: decl->id must be 0 (id is the explicit param)");
         NT_ASSERT(decl->image.imageData == NULL && "nt_ui_input_text: decl->image.imageData must be NULL (the skin's bg.art controls)");
         NT_ASSERT(decl->backgroundColor.a == 0.0F && "nt_ui_input_text: decl->backgroundColor must be zero (the skin's bg.color controls)");
+        NT_ASSERT((decl->border.width.left | decl->border.width.right | decl->border.width.top | decl->border.width.bottom) == 0 &&
+                  "nt_ui_input_text: decl->border must be zero (the skin's border_color controls)");
         NT_ASSERT(decl->userData == NULL && "nt_ui_input_text: decl->userData must be NULL (data param controls)");
     }
     if (data != NULL) {

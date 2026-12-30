@@ -31,7 +31,7 @@ typedef enum { NT_UI_TABBAR_ACCENT_NONE = 0, NT_UI_TABBAR_ACCENT_LEFT, NT_UI_TAB
 /* One tab visual state (idle/hover/selected). scale/opacity are the eased render-only transform applied
  * through the data->layer xform channel. */
 typedef struct {
-    nt_ui_bg_t bg; /* bg.art unset = inherit idle's art; bg.color never inherits */
+    nt_ui_bg_t bg;
     float scale;   /* eased render-only scale (1.0 = none) */
     float opacity; /* eased render-only opacity [0,1] */
 } nt_ui_tab_state_t;

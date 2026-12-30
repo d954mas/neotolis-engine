@@ -33,7 +33,7 @@ extern const nt_ui_widget_def_t NT_UI_DROPDOWN_DEF;
 /* One trigger/row visual state. scale/opacity are the eased render-only transform via the data->layer
  * xform channel. */
 typedef struct {
-    nt_ui_bg_t bg; /* bg.art unset = inherit idle's art; bg.color never inherits */
+    nt_ui_bg_t bg;
     float scale;   /* eased render-only scale (1.0 = none) */
     float opacity; /* eased render-only opacity [0,1] */
 } nt_ui_dd_state_t;

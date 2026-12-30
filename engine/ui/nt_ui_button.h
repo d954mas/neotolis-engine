@@ -18,7 +18,7 @@ extern const nt_ui_widget_def_t NT_UI_BUTTON_DEF;
 
 /* Layout/sizing/padding live on the Clay begin element, not on the style. */
 typedef struct {
-    nt_ui_bg_t bg; /* bg.art unset = inherit idle's art; bg.color never inherits */
+    nt_ui_bg_t bg;
     float scale;
     float offset_x, offset_y;
     float opacity; /* inherits to content */
@@ -37,8 +37,8 @@ _Static_assert(sizeof(nt_ui_button_style_t) == 176, "nt_ui_button_style_t stable
 
 /* enabled=false short-circuits interaction and forces the disabled visual.
  * Engine OWNS .id/.image/.backgroundColor/.userData on the Clay decl.
- * No art in idle = a flat button: each state fills its box with bg.color (alpha 0 = no background). Art
- * drops the decl's cornerRadius.
+ * A state without art is flat: it fills the box with bg.color (alpha 0 = no background). Art drops the
+ * decl's cornerRadius.
  * Returns this frame's interaction (zero when disabled); nt_ui_button_end returns the same clicked. */
 nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t id, const nt_ui_button_style_t *style, const Clay_ElementDeclaration *decl, bool enabled);
 bool nt_ui_button_end(nt_ui_context_t *ctx);

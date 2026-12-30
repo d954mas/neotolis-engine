@@ -2125,12 +2125,12 @@ nt_ui_image_payload_t *nt_ui_internal_image_payload(nt_atlas_region_ref_t ref, f
     return p;
 }
 
-void nt_ui_internal_apply_bg(Clay_ElementDeclaration *decl, nt_atlas_region_ref_t art, uint32_t color, float slice9_scale) {
-    if (art.atlas.id != 0U) {
-        decl->image.imageData = nt_ui_internal_image_payload(art, slice9_scale, color);
+void nt_ui_internal_apply_bg(Clay_ElementDeclaration *decl, const nt_ui_bg_t *bg, float slice9_scale) {
+    if (bg->art.atlas.id != 0U) {
+        decl->image.imageData = nt_ui_internal_image_payload(bg->art, slice9_scale, bg->color);
         decl->cornerRadius = (Clay_CornerRadius){0};
     } else {
-        decl->backgroundColor = nt_ui_unpack_abgr(color);
+        decl->backgroundColor = nt_ui_unpack_abgr(bg->color);
     }
 }
 

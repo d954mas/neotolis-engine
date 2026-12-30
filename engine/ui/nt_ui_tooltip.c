@@ -138,7 +138,7 @@ bool nt_ui_tooltip(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8
                                          .layout = {.sizing = {.width = w, .height = CLAY_SIZING_FIT(0)}, .padding = CLAY_PADDING_ALL(style->pad)},
                                          .cornerRadius = CLAY_CORNER_RADIUS((float)style->corner_radius),
                                          .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)};
-        nt_ui_internal_apply_bg(&panel, style->panel.art, style->panel.color, style->slice9_scale);
+        nt_ui_internal_apply_bg(&panel, &style->panel, style->slice9_scale);
         if (style->border_px > 0U && style->border_color != 0U) {
             const uint16_t bw = style->border_px;
             panel.border = (Clay_BorderElementConfig){.color = nt_ui_unpack_abgr(style->border_color), .width = {.left = bw, .right = bw, .top = bw, .bottom = bw}};

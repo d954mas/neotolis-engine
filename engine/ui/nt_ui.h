@@ -120,8 +120,8 @@ _Static_assert(sizeof(nt_ui_image_payload_t) == 40U + sizeof(void *), "nt_ui_ima
 /* A widget background: `art` multiplied by `color`, or a flat fill of `color` when no art is set. An art
  * that is set but not resolved yet (atlas loading, name absent) draws no background. Art drops the element's
  * cornerRadius: bake the rounding into the region.
- * A state that inherits idle's art still draws it in its OWN color, and a widget's defaults color its flat
- * look: when you give idle an art, set the color of every state ({ref, 0xFFFFFFFF} draws the art as is). */
+ * A state draws only its own bg, nothing comes from idle: set the art and the color of every state
+ * ({ref, 0xFFFFFFFF} draws the art as is). */
 typedef struct {
     nt_atlas_region_ref_t art; /* atlas.id == 0 = none */
     uint32_t color;            /* 0xAABBGGRR; alpha 0 draws nothing */

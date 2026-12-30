@@ -111,7 +111,7 @@ nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element
     // #region open_clay_image
     Clay_ElementDeclaration final = (decl != NULL) ? *decl : (Clay_ElementDeclaration){0};
     final.id = (Clay_ElementId){.id = id};
-    nt_ui_internal_apply_bg(&final, nt_ui_ref_or(st->bg.art, style->idle.bg.art), st->bg.color, style->slice9_scale);
+    nt_ui_internal_apply_bg(&final, &st->bg, style->slice9_scale);
     final.userData = (void *)btn_data;
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(final);

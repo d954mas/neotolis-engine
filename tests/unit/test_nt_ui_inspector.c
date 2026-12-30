@@ -58,7 +58,7 @@ static const nt_ui_label_style_t s_label_style = {
 void setUp(void) {
     nt_test_assert_install();
     ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
-    s_btn_style.idle.bg.art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    s_btn_style.idle.bg.art = s_btn_style.hover.bg.art = s_btn_style.pressed.bg.art = s_btn_style.disabled.bg.art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
 }
 
 void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }

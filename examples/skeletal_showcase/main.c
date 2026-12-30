@@ -2597,6 +2597,10 @@ static void init_ui_styles(void) {
     s_checkbox_style.checked[NT_UI_CB_IDLE].box = box;
     s_checkbox_style.checked[NT_UI_CB_IDLE].check = check;
     s_checkbox_style.checked[NT_UI_CB_IDLE].check_tint = 0xFF7CE08CU;
+    for (int i = NT_UI_CB_HOVER; i <= NT_UI_CB_DISABLED; ++i) {
+        s_checkbox_style.unchecked[i] = s_checkbox_style.unchecked[NT_UI_CB_IDLE];
+        s_checkbox_style.checked[i] = s_checkbox_style.checked[NT_UI_CB_IDLE];
+    }
     s_checkbox_style.unchecked[NT_UI_CB_DISABLED].opacity = 0.45F;
     s_checkbox_style.checked[NT_UI_CB_DISABLED].opacity = 0.45F;
 }

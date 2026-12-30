@@ -113,9 +113,6 @@ static inline Clay_Color nt_ui_unpack_abgr(uint32_t packed) {
 /* Clay_Color -> 0xAABBGGRR: Clay's floats are already byte scale (0..255, unclamped), so each rounds straight to a byte. */
 static inline uint32_t nt_ui_pack_clay(Clay_Color c) { return nt_color_round_u8(c.r) | (nt_color_round_u8(c.g) << 8) | (nt_color_round_u8(c.b) << 16) | (nt_color_round_u8(c.a) << 24); }
 
-/* Atomic ref inherit: the whole ref if its atlas is set, else `fallback`. */
-static inline nt_atlas_region_ref_t nt_ui_ref_or(nt_atlas_region_ref_t ref, nt_atlas_region_ref_t fallback) { return (ref.atlas.id != 0U) ? ref : fallback; }
-
 /* Shared scalar clamps for the widget TUs (fill/progress/scroll/slider). */
 static inline float nt_ui_clampf(float v, float lo, float hi) {
     if (v < lo) {
@@ -580,9 +577,9 @@ bool nt_ui_internal_white(nt_ui_context_t *ctx);
  * imageData draws no image. */
 nt_ui_image_payload_t *nt_ui_internal_image_payload(nt_atlas_region_ref_t ref, float slice9_scale, uint32_t color_packed);
 
-/* Puts a widget's nt_ui_bg_t on decl (`art` already carries the idle inherit): the art tinted by color, or
- * the fill. An IMAGE cannot round, so art drops decl's cornerRadius. */
-void nt_ui_internal_apply_bg(Clay_ElementDeclaration *decl, nt_atlas_region_ref_t art, uint32_t color, float slice9_scale);
+/* Puts a widget background on decl: the art tinted by color, or the fill. An IMAGE cannot round, so art drops
+ * decl's cornerRadius. */
+void nt_ui_internal_apply_bg(Clay_ElementDeclaration *decl, const nt_ui_bg_t *bg, float slice9_scale);
 
 void nt_ui_internal_emit_filled_quad(nt_atlas_sprite_t sprite, const float v[4][2], uint32_t color);
 

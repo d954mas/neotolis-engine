@@ -200,7 +200,7 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
         .cornerRadius = CLAY_CORNER_RADIUS((float)style->corner_radius),
         .userData = (void *)tab_data,
     };
-    nt_ui_internal_apply_bg(&decl, nt_ui_ref_or(st->bg.art, style->idle.bg.art), st->bg.color, style->slice9_scale);
+    nt_ui_internal_apply_bg(&decl, &st->bg, style->slice9_scale);
 
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(decl);

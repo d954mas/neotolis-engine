@@ -186,7 +186,7 @@ static nt_ui_interaction_t combo_emit_row_decl(nt_ui_context_t *ctx, uint8_t fil
                    .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
         .userData = (void *)row_data,
     };
-    nt_ui_internal_apply_bg(&d, nt_ui_ref_or(st->bg.art, style->row_idle.bg.art), st->bg.color, style->slice9_scale);
+    nt_ui_internal_apply_bg(&d, &st->bg, style->slice9_scale);
 
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(d);
@@ -257,7 +257,7 @@ static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t
                                             .childGap = style->pad,
                                             .padding = {.left = style->pad, .right = style->pad},
                                             .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}};
-    nt_ui_internal_apply_bg(&d, nt_ui_ref_or(st->bg.art, style->trigger_idle.bg.art), st->bg.color, style->slice9_scale);
+    nt_ui_internal_apply_bg(&d, &st->bg, style->slice9_scale);
     d.userData = (void *)trig_data;
 
     nt_ui_clay_priv_open_element();
@@ -289,7 +289,7 @@ static void combo_open_body(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t i
         nt_ui_scroll_style_t sst = style->list_scroll;
         Clay_ElementDeclaration scroll_decl = {.layout = {.sizing = {CLAY_SIZING_FIT(.min = panel_w), CLAY_SIZING_FIT(.max = view_h)}, .padding = CLAY_PADDING_ALL(style->pad)},
                                                .cornerRadius = CLAY_CORNER_RADIUS((float)style->panel_corner_radius)};
-        nt_ui_internal_apply_bg(&scroll_decl, style->panel.art, style->panel.color, style->slice9_scale);
+        nt_ui_internal_apply_bg(&scroll_decl, &style->panel, style->slice9_scale);
         nt_ui_scroll_begin(ctx, nt_ui_make_element_data(fill_layer, NULL), dropdown_scroll_id(id), &sst, &scroll_decl);
         nt_ui_clay_priv_open_element();
         nt_ui_clay_priv_configure_open_element((Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 2}});
@@ -300,7 +300,7 @@ static void combo_open_body(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t i
         .layout = {.sizing = {.width = CLAY_SIZING_FIT(.min = panel_w), .height = CLAY_SIZING_FIT(0)}, .padding = CLAY_PADDING_ALL(style->pad), .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 2},
         .cornerRadius = CLAY_CORNER_RADIUS((float)style->panel_corner_radius),
         .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)};
-    nt_ui_internal_apply_bg(&panel, style->panel.art, style->panel.color, style->slice9_scale);
+    nt_ui_internal_apply_bg(&panel, &style->panel, style->slice9_scale);
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(panel);
 }

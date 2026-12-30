@@ -1182,9 +1182,9 @@ static void init_ui_styles(void) {
     const nt_atlas_region_ref_t thumb = nt_atlas_ref(s_ui_atlas, ASSET_ATLAS_REGION_ASTEROIDS_UI_ATLAS_THUMB.value);
     s_ui_panel_art = rounded;
     s_ui_button = (nt_ui_button_style_t){.idle = {.bg = {rounded, NT_RGBA8(37, 58, 73, 255)}, .scale = 1, .opacity = 1},
-                                         .hover = {.bg = {.color = NT_RGBA8(50, 84, 103, 255)}, .scale = 1, .opacity = 1},
-                                         .pressed = {.bg = {.color = NT_RGBA8(24, 110, 128, 255)}, .scale = 1, .opacity = 1},
-                                         .disabled = {.bg = {.color = NT_RGBA8(28, 40, 49, 255)}, .scale = 1, .opacity = 0.45F},
+                                         .hover = {.bg = {rounded, NT_RGBA8(50, 84, 103, 255)}, .scale = 1, .opacity = 1},
+                                         .pressed = {.bg = {rounded, NT_RGBA8(24, 110, 128, 255)}, .scale = 1, .opacity = 1},
+                                         .disabled = {.bg = {rounded, NT_RGBA8(28, 40, 49, 255)}, .scale = 1, .opacity = 0.45F},
                                          .transition_speed = 18,
                                          .slice9_scale = 1};
     s_ui_primary = s_ui_button;

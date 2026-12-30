@@ -323,11 +323,11 @@ static void test_style_defaults_valid_baseline(void) {
         TEST_ASSERT_TRUE(s.checked[i].scale > 0.0F);
     }
     TEST_ASSERT_TRUE(s.box_w > 0.0F && s.box_h > 0.0F);
-    /* Defaults leave art refs zero; supply idle art so the value row is valid. */
+    /* Defaults leave art refs zero; every state of a value row needs some. */
     const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
-    s.unchecked[NT_UI_CB_IDLE].box = art;
-    s.checked[NT_UI_CB_IDLE].box = art;
-    s.checked[NT_UI_CB_IDLE].check = art;
+    for (int i = 0; i < 4; ++i) {
+        s.unchecked[i].box = s.checked[i].box = s.checked[i].check = art;
+    }
     bool value = false;
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
@@ -471,12 +471,12 @@ static void test_assert_box_h_zero(void) {
     nt_ui_end(s_fx.ctx);
 }
 
-/* A value row with neither box.idle nor check.idle art -> assert. */
+/* A value row with a state that has neither box nor check art -> assert, whatever state is drawn. */
 static void test_assert_empty_value_row(void) {
     bool value = false;
     nt_ui_checkbox_style_t bad = s_style;
-    bad.unchecked[NT_UI_CB_IDLE].box = (nt_atlas_region_ref_t){0};
-    bad.unchecked[NT_UI_CB_IDLE].check = (nt_atlas_region_ref_t){0};
+    bad.unchecked[NT_UI_CB_HOVER].box = (nt_atlas_region_ref_t){0};
+    bad.unchecked[NT_UI_CB_HOVER].check = (nt_atlas_region_ref_t){0};
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT((void)nt_ui_checkbox(s_fx.ctx, NULL, 0, nt_ui_id("cb"), "x", &value, &bad, &s_row_decl, true)); }

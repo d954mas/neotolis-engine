@@ -1555,6 +1555,16 @@ static void test_state_speed_fades_out_to_zero(void) {
     TEST_ASSERT_EQUAL_UINT32(0U, count_borders());
 }
 
+/* ---- Test 37c: the skin owns the border, so one on the decl asserts instead of showing when the skin has none. ---- */
+static void test_decl_border_asserts(void) {
+    char buf[8] = {0};
+    Clay_ElementDeclaration decl = s_field_decl;
+    decl.border = (Clay_BorderElementConfig){.color = {255.0F, 0.0F, 0.0F, 255.0F}, .width = {.top = 1}};
+    ui_fx_frame_begin(s_fx.ctx, NULL);
+    CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT((void)nt_ui_input_text(s_fx.ctx, NULL, 0, nt_ui_id("f"), buf, sizeof buf, &s_props, &s_style, &decl, true, NULL)); }
+    nt_ui_end(s_fx.ctx);
+}
+
 /* ---- Test 38: state_speed > 0 cross-fades the bg between skin states (mid-transition color sits
  * strictly between the idle and focused bg for at least one frame); state_speed == 0 snaps instantly. ---- */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -2307,6 +2317,7 @@ int main(void) {
     RUN_TEST(test_scroll_responsive_width);
     RUN_TEST(test_offscreen_clip_scissor_balanced);
     RUN_TEST(test_state_speed_fades_out_to_zero);
+    RUN_TEST(test_decl_border_asserts);
     RUN_TEST(test_state_speed_eases_bg_color);
     RUN_TEST(test_state_speed_oklab_midpoint);
     RUN_TEST(test_state_speed_cell_reuse);

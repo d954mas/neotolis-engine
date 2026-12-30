@@ -594,11 +594,13 @@ is invisible. No color value means "not set", "inherit" or "use a fallback".
 
 Button, dropdown, tabbar, menu, tooltip and text input take a background as
 `nt_ui_bg_t { art, color }`: with art the color multiplies it, without art the color fills the
-box as a rectangle. Art counts as present when its ref is set (`atlas.id != 0`), the state's own
-or, where the widget inherits, idle's; the color is always the state's own. So art that is set but
-not resolved draws no background at all, never a fill in its place. `cornerRadius` rounds the fill
+box as a rectangle. Art counts as present when its ref is set (`atlas.id != 0`), so art that is
+set but not resolved draws no background at all, never a fill in its place. `cornerRadius` rounds the fill
 and the border; art drops it, so a border around art is square. The other widgets take a ref and a
 tint, and a part without art is not drawn.
+
+A state of any widget draws only what it holds: neither art nor color comes from idle. A style that
+shares a look between states copies it (`style.hover = style.idle`).
 
 An image's color travels in its payload (`nt_ui_image_payload_t.color_packed`), never in Clay's
 `backgroundColor`: Clay turns a colored element without an image into a rectangle, so an art that
