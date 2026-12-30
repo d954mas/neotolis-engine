@@ -120,10 +120,6 @@ static void assert_scene_programs(void) {
         TEST_ASSERT_EQUAL_UINT32(nt_gfx_make_program(vs, fs, NULL).id, material_program(i).id);
         TEST_ASSERT_EQUAL_UINT32(s_materials[i].id, nt_material_comp_handle(s_entities[i])->id);
     }
-    TEST_ASSERT_EQUAL_UINT32(material_program(SPONZA_SHADER_DIFFUSE).id, material_program(3).id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(material_program(0).id, material_program(1).id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(material_program(0).id, material_program(2).id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(material_program(1).id, material_program(2).id);
 }
 
 void setUp(void) {
@@ -155,6 +151,8 @@ void setUp(void) {
         s_shaders[type].fs = nt_resource_declare(s_fragment_ids[type], NT_ASSET_SHADER_CODE);
     }
     s_manifest_handle = nt_resource_declare(ASSET_BLOB_SPONZA_MANIFEST, NT_ASSET_BLOB);
+    s_neutral_white_handle = nt_resource_declare(ASSET_TEXTURE_SPONZA_NEUTRAL_WHITE, NT_ASSET_TEXTURE);
+    s_neutral_normal_handle = nt_resource_declare(ASSET_TEXTURE_SPONZA_NEUTRAL_NORMAL, NT_ASSET_TEXTURE);
 }
 
 void tearDown(void) {

@@ -365,7 +365,7 @@ static bool probe_programs_ready(void) {
 }
 
 /* The game programs and the probe programs linked -- false from the loss until a begin_frame
- * finishes every relink. */
+ * finishes every new link. */
 EMSCRIPTEN_KEEPALIVE int nt_test_programs_ready(void) {
     return (nt_material_ready(s_sprite_material) && nt_material_ready(s_text_material) && nt_gfx_program_ready(s_mesh_program) && probe_programs_ready()) ? 1 : 0;
 }

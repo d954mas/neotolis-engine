@@ -380,7 +380,7 @@ void test_text_material_may_declare_its_own_textures(void) {
         .label = "test_material",
         NT_TEST_SHADERS(shaders),
         .cull_mode = NT_CULL_NONE,
-        .textures[0] = {.name = "u_extra", .resource = NT_RESOURCE_INVALID},
+        .textures[0] = {.name = "u_extra", .resource = nt_resource_declare(nt_hash64_str("never_loaded"), NT_ASSET_TEXTURE)},
         .texture_count = 1,
     });
 

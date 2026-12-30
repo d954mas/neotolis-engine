@@ -284,15 +284,13 @@ Draw entry points that check handles before gfx (`nt_mesh_renderer_draw`,
 `nt_postfx_blur_gaussian`, `nt_postfx_present_copy`, `nt_postfx_present_fxaa`) return at
 once while `g_nt_gfx.context_lost`, so a game may keep calling them through a loss,
 including after a restore that met a second loss and left handles 0.
-`nt_sprite_renderer_set_material` accepts a material whose program the loss freed;
-its emits draw nothing until its new program is ready.
 
 Every restore entry point is an inactive no-op and returns void. GPU creation
 inside it runs in a straight line: a loss latches in gfx and the next context
 restore calls it again, and a failure on a live context asserts.
 
 Materials survive the loss: their handles do not change, so ECS components, the UI context
-and game-side structures need no re-binding. Until their new shaders are ready `nt_material_ready` is false.
+and game-side structures need no re-binding. `nt_material_ready` is false until their programs link again and their textures are back.
 
 `nt_resource_restore_gpu` empties at once the names that show an asset of a GPU type. The
 engine fixes the GPU types per asset type: MESH, TEXTURE, SHADER_CODE and ATLAS. The next step
@@ -323,7 +321,7 @@ draws with it do nothing until its program is ready.
 
 `nt_resource_restore_gpu()` leaves bound objects alone. The game destroys its own dead object,
 creates a new one from its source data and binds it again, a shader made at run time too. Clear the
-name before destroying a live object it shows: a step after that would hand out a dead handle. Binding drops the name's assignment, so
+name before destroying a live object it shows: otherwise the name keeps showing a dead handle. Binding drops the name's assignment, so
 do not bind a temporary stand-in under the name of a pack asset: textures have the
 [placeholder](../render/material.md#placeholder-texture), and for other types the game keeps the stand-in in its own
 variable and draws with it until the name is ready.

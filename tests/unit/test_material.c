@@ -72,7 +72,7 @@ static nt_material_create_desc_t make_test_desc(void) {
     d.fragment_shader = nt_resource_declare(nt_hash64_str("test.frag"), NT_ASSET_SHADER_CODE);
     d.label = "test_material";
     d.textures[0].name = "u_albedo";
-    d.textures[0].resource = (nt_resource_t){.id = 3};
+    d.textures[0].resource = nt_resource_declare(nt_hash64_str("test.albedo"), NT_ASSET_TEXTURE);
     d.texture_count = 1;
     d.params = s_params;
     d.params_size = sizeof(s_params);
@@ -300,11 +300,21 @@ void test_create_asserts_null_texture_name(void) {
     NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
 }
 
+/* A forgotten .resource or a name of another type would leave the material not ready without a word. */
+void test_create_asserts_a_texture_slot_without_a_texture_name(void) {
+    nt_material_create_desc_t d = make_test_desc();
+    d.textures[0].resource = NT_RESOURCE_INVALID;
+    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
+    d.textures[0].resource = nt_resource_declare(nt_hash64_str("hull"), NT_ASSET_MESH);
+    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "NT_ASSET_TEXTURE name"));
+}
+
 /* Two slots on one sampler name would fight over its unit at every draw. */
 void test_create_asserts_duplicate_texture_name(void) {
     nt_material_create_desc_t d = make_test_desc();
     d.textures[1].name = d.textures[0].name;
-    d.textures[1].resource = (nt_resource_t){.id = 4};
+    d.textures[1].resource = d.textures[0].resource;
     d.texture_count = 2;
     NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "same sampler uniform"));
@@ -508,6 +518,10 @@ void test_a_replaced_pack_pair_draws_nothing_until_it_is_complete(void) {
             TEST_ASSERT_EQUAL(at < m + 2, nt_material_get_info(mats[m])->program.id == old[m].id);
             TEST_ASSERT_EQUAL(at < m + 1, nt_material_ready(mats[m]));
         }
+        if (at == 0) { /* a material created now sees a new and an old shader */
+            const nt_material_t late = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = names[0], .fragment_shader = names[2]});
+            TEST_ASSERT_EQUAL_UINT32(0, nt_material_get_info(late)->program.id);
+        }
     }
     nt_test_gfx_link_wait(nt_material_get_info(mats[1])->program, 0, 0);
     TEST_ASSERT_TRUE(nt_material_ready(mats[0]) && nt_material_ready(mats[1]));
@@ -692,6 +706,7 @@ int main(void) {
     RUN_TEST(test_blend_reserved_byte_is_canonicalized);
     RUN_TEST(test_create_stores_attr_map);
     RUN_TEST(test_create_asserts_null_texture_name);
+    RUN_TEST(test_create_asserts_a_texture_slot_without_a_texture_name);
     RUN_TEST(test_create_asserts_duplicate_texture_name);
 
     /* Valid / destroy */

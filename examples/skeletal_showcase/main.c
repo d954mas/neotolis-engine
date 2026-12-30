@@ -2190,10 +2190,8 @@ static void destroy_order_depth_gpu(void) {
     if (s_order_depth.depth_tex.id != 0U) {
         nt_gfx_destroy_texture(s_order_depth.depth_tex);
     }
-    if (s_order_depth.depth_fs.id != 0U) {
-        nt_resource_clear(s_order_depth.depth_fs_name);
-        nt_gfx_destroy_shader(s_order_depth.depth_fs);
-    }
+    nt_resource_clear(s_order_depth.depth_fs_name);
+    nt_gfx_destroy_shader(s_order_depth.depth_fs);
     nt_gfx_destroy_vertex_input(s_order_depth.quad_vi);
     if (s_order_depth.quad_vbo.id != 0U) {
         nt_gfx_destroy_buffer(s_order_depth.quad_vbo);
@@ -2233,9 +2231,7 @@ static void create_order_depth_gpu(void) {
         });
     }
     s_order_depth.depth_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_order_depth_fs_src, .label = "ordering_depth_fs"});
-    if (s_order_depth.depth_fs.id != 0U) {
-        nt_resource_bind(s_order_depth.depth_fs_name, s_order_depth.depth_fs.id);
-    }
+    nt_resource_bind(s_order_depth.depth_fs_name, s_order_depth.depth_fs.id);
     s_order_depth.quad_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_depth_quad_vs_src, .label = "ordering_quad_vs"});
     s_order_depth.quad_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_depth_quad_fs_src, .label = "ordering_quad_fs"});
     if (s_order_depth.quad_vs.id != 0U && s_order_depth.quad_fs.id != 0U) {

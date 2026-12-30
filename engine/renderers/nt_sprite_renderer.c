@@ -35,7 +35,6 @@ _Static_assert(NT_SPRITE_RENDERER_MAX_LAYOUTS <= 65535, "NT_SPRITE_RENDERER_MAX_
 typedef struct {
     nt_material_t material;
     const nt_material_info_t *info;
-    nt_program_t program; /* the program `pipeline` was built on: the material may take another */
     nt_pipeline_t pipeline;
     nt_vertex_input_t vertex_input;
     uint32_t stride; /* 20 + attr_map_count * 16 */
@@ -201,7 +200,6 @@ static void resolve_material(nt_material_t mat, const nt_material_info_t *mi, nt
               "sprite renderer: set nt_gfx_desc_t.frame_capacity[NT_GFX_FRAME_VERTEX] and [NT_GFX_FRAME_INDEX]");
     out->material = mat;
     out->info = mi;
-    out->program = mi->program;
     out->stride = (uint32_t)NT_SPRITE_BASE_STRIDE + ((uint32_t)mi->attr_map_count * 16U);
     out->pipeline = find_or_create_pipeline(mi);
     out->vertex_input = (out->pipeline.id != 0) ? find_or_create_vertex_input(mi) : NT_VERTEX_INPUT_INVALID;
@@ -226,10 +224,9 @@ void nt_sprite_renderer_set_material(nt_material_t mat) {
     const nt_material_info_t *mi = nt_material_get_info(mat);
     NT_ASSERT(mi != NULL && "nt_sprite_renderer_set_material: invalid material");
     nt_sprite_material_t *c = &s_sprite.current;
-    /* A failed resolve (pipeline 0) retries next frame; a dead program takes its pipeline
-     * with it, so that selection resolves again. */
+    /* Programs and pipelines change only before the frame's first pass, so one resolve holds for the frame. */
     const uint64_t frame = g_nt_gfx.counters.frame_sequence;
-    if (mat.id == c->material.id && mi->program.id == c->program.id && frame == c->frame && (c->pipeline.id == 0 || nt_gfx_pipeline_valid(c->pipeline))) {
+    if (mat.id == c->material.id && frame == c->frame) {
         return;
     }
     resolve_material(mat, mi, c);

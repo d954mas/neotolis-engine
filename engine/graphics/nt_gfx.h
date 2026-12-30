@@ -358,7 +358,7 @@ typedef struct {
 
 typedef struct {
     uint16_t max_shaders;   /* default: 32 */
-    uint16_t max_programs;  /* default: 16; replacing shaders under their names keeps old and new programs for a frame */
+    uint16_t max_programs;  /* default: 16; holds old and new programs until replaced shaders die */
     uint16_t max_pipelines; /* default: 16 */
     uint16_t max_buffers;   /* default: 128; each enabled frame storage stream takes one */
     uint16_t max_textures;  /* default: 64 */
@@ -1152,13 +1152,11 @@ void nt_gfx_clear(const nt_clear_desc_t *desc);
 /* ---- Resource creation ---- */
 
 nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc);
-/* The program of this exact pair of handles: linked by the first call, the same handle after that. It dies with either
- * shader, so keep both while it is needed.
- * The first call starts the link; nt_gfx_begin_frame finishes it, so the program is ready no
- * earlier than the next frame. Link errors, a standalone non-sampler uniform (values arrive in
- * uniform blocks) and >NT_GFX_MAX_TEXTURE_SLOTS samplers assert there; on the web a link error asserts in a later begin_frame. Returns invalid while the context is lost, and for a live stage
- * whose GPU object a loss discarded -- recreate the stages and ask again. A 0 or stale stage handle on a live context and a full pool assert.
- * label is an optional debug name in static storage; the first call's label stays. */
+/* The program of this exact shader pair: the first call starts the link, later ones return the same handle until either
+ * shader dies, so keep both. nt_gfx_begin_frame finishes the link, next frame at the earliest, and asserts link errors (web:
+ * a later one), standalone non-sampler uniforms and >NT_GFX_MAX_TEXTURE_SLOTS samplers. Invalid while the context is lost and
+ * for a shader whose GPU object a loss discarded; a 0 or stale shader on a live context and a full pool assert.
+ * label is an optional debug name in static storage; the first call's stays. */
 nt_program_t nt_gfx_make_program(nt_shader_t vs, nt_shader_t fs, const char *label);
 /* Returns the live pipeline of an equal desc or
  * creates one; gfx owns it until its program is destroyed. Accepts a linking program; binding the
@@ -1222,7 +1220,7 @@ bool nt_gfx_texture_ready(nt_texture_t tex);
 bool nt_gfx_program_valid(nt_program_t prog);
 /* Reports a live pipeline slot; false once its program dies or after a
  * context loss (loss frees every pipeline slot -- pipelines are baked objects,
- * like vertex inputs). Renderers check a held selection with it. */
+ * like vertex inputs). */
 bool nt_gfx_pipeline_valid(nt_pipeline_t pip);
 /* Reports a live vertex-input slot; false after direct destruction, the
  * destroy_buffer cascade, or a context loss (loss frees every vertex-input
@@ -1232,7 +1230,7 @@ bool nt_gfx_vertex_input_valid(nt_vertex_input_t vi);
 /* True once nt_gfx_begin_frame finished the link on the current context; never turns true inside a frame.
  * Required to bind a pipeline on the program. Readiness lost to context loss never returns for that handle. */
 bool nt_gfx_program_ready(nt_program_t prog);
-/* The program the pipeline borrows; INVALID for an invalid or stale pipeline. */
+/* The pipeline's program; INVALID for an invalid or stale pipeline. */
 nt_program_t nt_gfx_pipeline_program(nt_pipeline_t pip);
 /* Writes logical dimensions. Outputs are required; invalid handles write zero and return false. */
 bool nt_gfx_texture_size(nt_texture_t tex, uint16_t *out_width, uint16_t *out_height);

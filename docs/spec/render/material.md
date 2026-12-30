@@ -23,33 +23,35 @@ initialization result.
 material is created before its shaders load. gfx keeps one program per pair of shaders
 ([shader](shader.md#runtime-objects-shadercode-program)), so materials with one pair share it.
 
-`nt_material_step()` gives every material the program of the shaders its names show now. The game
-calls it every frame right after `nt_resource_step()`, before the first pass, with no return
-from the frame between the two. It works only when
-`nt_resource_publication_epoch` moved, so a frame without changes costs one compare.
-`nt_material_get_info` asserts that the step was not forgotten. A material created
-later takes its program at create. While a name is empty the material has no program.
+`nt_material_step()` gives every material the program of the shaders its names show now, and none when a
+name is empty. The game calls it every frame right after `nt_resource_step()`, before the first pass.
+It works only when `nt_resource_publication_epoch` moved, so a frame without changes costs one compare.
+`nt_material_get_info` asserts that the step was not forgotten. `nt_material_create` takes the program
+by the same rules.
 
 A shader made at run time gets a name too: `nt_resource_declare`, then `nt_resource_bind` of the shader.
 Clear the name (`nt_resource_clear`) before destroying the shader, and after a context restore make
 the shader again and bind it. Pack shaders come back by themselves.
 
 **Replacing shaders.** Assign or bind another shader under the name; every material that names
-it takes the new pair at the step. Unless that pair is already linked, it then draws nothing until
+it takes the new pair at the step that finds both names `NT_ASSET_STATE_READY`. Unless that pair is already linked, it then draws nothing until
 the link finishes, one frame at least. For a change without a gap, name the new pair in a second
 material and switch once `nt_material_ready` is true.
 
 To replace both shaders, assign both names in one frame. One may be created a few steps before the
 other (activation budget, another pack still loading), and the material never links a new shader with
-an old one: it keeps its program until both names are `NT_ASSET_STATE_READY`. A replaced pack shader
-is destroyed meanwhile and takes that program along, so the gap starts then. A new shader that is
-`FAILED` keeps the material waiting: `nt_resource_retry` loads a `FAILED` pack again; a shader that
-could not be created needs another assignment. Old shaders that stay alive, under another name or as
-the game's own objects, keep their programs: `max_programs` counts both sets.
+an old one: it keeps its program until both have arrived. A replaced pack shader is destroyed one step
+after the new one shows and takes that program along, so the gap starts then. If the new pack is `FAILED`, the
+material waits for `nt_resource_retry` or another assignment; after a context loss it has no old program to
+draw with meanwhile. Unloading the new pack halfway leaves the names on whatever they show, possibly a mixed pair:
+assign the pack to go back to first.
+
+Old and new programs exist together until the old shaders die: `max_programs` must hold both. Old
+shaders the game keeps alive, under another name or as its own objects, keep their programs.
 
 `nt_material_ready(mat)`: the program is linked, and every texture the material declares, or the
-[placeholder](#placeholder-texture) in its place, can be bound. It is stricter than drawing: a renderer draws a
-material whose program is ready, and a declared texture the program does not sample does not stop it. It says nothing about
+[placeholder](#placeholder-texture) in its place, can be bound. It is stricter than drawing: a renderer draws as soon as
+the program is ready, and a texture that has not arrived asserts there only if the program samples it. It says nothing about
 what a renderer supplies (the atlas page, the font, the skin).
 `nt_gfx_program_ready(nt_material_get_info(mat)->program)` asks about the program alone.
 
@@ -109,8 +111,7 @@ published resource.
 binds it for a material texture whose name is empty (not loaded yet, failed or cleared). The name itself stays
 not ready. The placeholder is an ordinary texture name, assigned from a pack or bound; while it is empty there is
 no substitution, so a game with an activation budget declares it first. `NT_RESOURCE_INVALID`, the default, means
-no placeholder. It does not stand in for a material texture whose `resource` is `NT_RESOURCE_INVALID`, which
-is a forgotten field, nor for a draw texture: both assert when the program samples them. Code that reads
+no placeholder. It does not stand in for a draw texture: a missing one asserts when the program samples it. Code that reads
 `nt_resource_get` itself gets 0 for an empty name and picks its own stand-in.
 
 ## Apply

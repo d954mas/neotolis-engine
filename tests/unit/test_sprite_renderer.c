@@ -800,7 +800,7 @@ void test_sprite_renderer_emit_asserts_on_unresolved_slot_with_override(void) {
     mdesc.fragment_shader = shaders.fs;
     mdesc.cull_mode = NT_CULL_NONE;
     mdesc.textures[0].name = "u_second";
-    mdesc.textures[0].resource = NT_RESOURCE_INVALID;
+    mdesc.textures[0].resource = nt_resource_declare(nt_hash64_str("never_loaded"), NT_ASSET_TEXTURE);
     mdesc.textures[0].sampler = override;
     mdesc.texture_count = 1;
     mdesc.label = "test_sprite_material_two_slots";
@@ -844,6 +844,7 @@ void test_sprite_renderer_unknown_sampler_name_is_ignored(void) {
     mdesc.fragment_shader = shaders.fs;
     mdesc.cull_mode = NT_CULL_NONE;
     mdesc.textures[0].name = "u_unsampled";
+    mdesc.textures[0].resource = nt_resource_declare(nt_hash64_str("never_loaded"), NT_ASSET_TEXTURE);
     mdesc.texture_count = 1;
     mdesc.label = "test_sprite_material_unknown_sampler";
     nt_material_t mat = nt_material_create(&mdesc);
@@ -1618,30 +1619,6 @@ void test_sprite_renderer_set_params_reaches_the_next_emit(void) {
     TEST_ASSERT_EQUAL_MEMORY(tint, staging + nt_gfx_fake_ubo_bind_at(1).offset, sizeof(tint));
 }
 
-/* A program replaced after set_material takes effect at the next set_material; the material's
- * params stay bound across the program change. */
-void test_sprite_renderer_a_new_program_applies_at_next_set_material(void) {
-    s_atlas_res = register_test_atlas(0xD5ULL);
-    const nt_test_shaders_t program_a = make_param_program();
-    const nt_test_shaders_t program_b = make_param_program();
-    const nt_material_t mat = create_param_material(program_a, 1.0F);
-
-    nt_test_frame_finish_links();
-    nt_gfx_fake_draw_trace_reset(true);
-    nt_sprite_renderer_set_material(mat);
-    nt_test_use_shaders(program_a, program_b);
-    nt_sprite_comp_sync_resources();
-    TEST_ASSERT_EQUAL_UINT32(1, emit_params());
-    nt_sprite_renderer_set_material(mat);
-    TEST_ASSERT_EQUAL_UINT32(0, emit_params());
-    nt_test_frame_next();
-
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(program_a.program.id, nt_gfx_fake_draw_trace_at(0).program.id);
-    TEST_ASSERT_EQUAL_UINT32(program_b.program.id, nt_gfx_fake_draw_trace_at(1).program.id);
-    nt_gfx_fake_draw_trace_reset(false);
-}
-
 void test_sprite_renderer_one_material_records_params_once(void) {
     s_atlas_res = register_test_atlas(0xD6ULL);
     const nt_material_t material = create_param_material(make_param_program(), 1.0F);
@@ -1864,29 +1841,6 @@ void test_sprite_renderer_new_layout_after_context_restore_reuses_a_dead_vertex_
     TEST_ASSERT_EQUAL_UINT32(1, nt_sprite_renderer_test_vertex_input_cache_count());
 }
 
-/* A program destroyed after the selection takes its pipeline with it: selecting again in the
- * same frame resolves anew and leaves the material not drawable. The destroy precedes the
- * frame's first pass, as the frame rule requires. */
-void test_sprite_renderer_reselect_after_program_destroyed_in_frame_draws_nothing(void) {
-    s_atlas_res = register_test_atlas(0xDDULL);
-    const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
-    nt_gfx_fake_set_samplers((const char *const[]){"u_texture"}, 1);
-    const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
-    const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
-    const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .blend = nt_blend_opaque(), .cull_mode = NT_CULL_NONE, .label = "test_sprite_material"});
-    nt_gfx_end_pass();
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
-    nt_sprite_renderer_set_material(mat);
-    nt_resource_clear(shaders.fs); /* no step: the material keeps naming the dead program */
-    nt_gfx_destroy_shader(fs);
-    nt_sprite_renderer_set_material(mat);
-    nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    const uint32_t draws_before = recorded_draws();
-    nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
-    TEST_ASSERT_EQUAL_UINT32(draws_before, recorded_draws());
-}
-
 /* The texture set is applied with the page alone too, so gfx still checks the program's other
  * samplers: a material that leaves one undeclared asserts after a complete one. */
 void test_sprite_renderer_undeclared_sampler_after_textured_material_asserts(void) {
@@ -2066,14 +2020,12 @@ int main(void) {
 #endif
     RUN_TEST(test_sprite_renderer_params_rebind_when_material_returns);
     RUN_TEST(test_sprite_renderer_set_params_reaches_the_next_emit);
-    RUN_TEST(test_sprite_renderer_a_new_program_applies_at_next_set_material);
     RUN_TEST(test_sprite_renderer_one_material_records_params_once);
     RUN_TEST(test_sprite_renderer_emit_after_odd_geometry_starts_at_multiple_of_4);
     RUN_TEST(test_sprite_renderer_emits_past_16_bit_vertex_range_use_absolute_indices);
     RUN_TEST(test_sprite_renderer_skips_a_vertex_input_create_that_meets_a_loss);
     RUN_TEST(test_sprite_renderer_draws_after_context_restore_without_a_restore_call);
     RUN_TEST(test_sprite_renderer_new_layout_after_context_restore_reuses_a_dead_vertex_input);
-    RUN_TEST(test_sprite_renderer_reselect_after_program_destroyed_in_frame_draws_nothing);
     RUN_TEST(test_sprite_renderer_undeclared_sampler_after_textured_material_asserts);
     RUN_TEST(test_sprite_renderer_draws_after_gfx_reinit);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL

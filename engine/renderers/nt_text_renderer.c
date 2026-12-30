@@ -46,7 +46,6 @@ static struct {
     struct {
         nt_material_t material;
         const nt_material_info_t *info;
-        nt_program_t program; /* the program `pipeline` was built on: the material may take another */
         nt_pipeline_t pipeline;
         uint64_t frame; /* gfx frame of the selection */
     } current;
@@ -129,7 +128,6 @@ static void resolve_material(nt_material_t mat, const nt_material_info_t *info) 
               "text renderer: set nt_gfx_desc_t.frame_capacity[NT_GFX_FRAME_VERTEX] and [NT_GFX_FRAME_INDEX]");
     s_text.current.material = mat;
     s_text.current.info = info;
-    s_text.current.program = info->program;
     s_text.current.pipeline = find_or_create_pipeline(info);
     if (s_text.current.pipeline.id != 0 && find_or_create_vertex_input().id == 0) {
         s_text.current.pipeline = (nt_pipeline_t){0};
@@ -142,11 +140,9 @@ static void resolve_material(nt_material_t mat, const nt_material_info_t *info) 
 void nt_text_renderer_set_material(nt_material_t mat) {
     const nt_material_info_t *info = nt_material_get_info(mat);
     NT_ASSERT(info != NULL && "nt_text_renderer_set_material: invalid material");
-    /* A failed resolve (pipeline 0) retries next frame; a dead program takes its pipeline
-     * with it, so that selection resolves again. */
+    /* Programs and pipelines change only before the frame's first pass, so one resolve holds for the frame. */
     const uint64_t frame = g_nt_gfx.counters.frame_sequence;
-    if (mat.id == s_text.current.material.id && info->program.id == s_text.current.program.id && frame == s_text.current.frame &&
-        (s_text.current.pipeline.id == 0 || nt_gfx_pipeline_valid(s_text.current.pipeline))) {
+    if (mat.id == s_text.current.material.id && frame == s_text.current.frame) {
         return;
     }
     resolve_material(mat, info);

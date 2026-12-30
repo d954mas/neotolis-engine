@@ -764,19 +764,6 @@ void test_placeholder_stands_in_while_the_texture_name_is_empty(void) {
     NT_TEST_EXPECT_ASSERT(draw_list(&item, 1));
 }
 
-/* A forgotten .resource must not hide behind the placeholder. */
-void test_placeholder_does_not_cover_a_texture_without_a_name(void) {
-    const nt_resource_t stand_in = nt_resource_declare(nt_hash64_str("placeholder_stand_in"), NT_ASSET_TEXTURE);
-    nt_resource_bind(stand_in, make_white_texture("stand_in").id);
-    nt_material_set_placeholder_texture(stand_in);
-    const nt_test_shaders_t program = create_test_tex_program();
-    nt_material_create_desc_t desc = {NT_TEST_SHADERS(program), .textures = {{.name = "u_tex"}}, .texture_count = 1};
-    const nt_mesh_t mesh = create_test_mesh();
-    const nt_material_t mat = nt_material_create(&desc);
-    const nt_render_item_t item = {.entity = create_test_entity(mesh, mat).id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
-    NT_TEST_EXPECT_ASSERT(draw_list(&item, 1));
-}
-
 /* The declared name is what selects the unit, so a material whose program has no such
  * sampler simply skips the slot -- and the program's empty interface stays covered. */
 void test_declared_sampler_unknown_to_the_program_is_ignored(void) {
@@ -1965,7 +1952,6 @@ int main(void) {
     RUN_TEST(test_declared_sampler_without_a_resolved_texture_asserts);
     RUN_TEST(test_texture_published_after_material_create_binds_at_next_draw);
     RUN_TEST(test_placeholder_stands_in_while_the_texture_name_is_empty);
-    RUN_TEST(test_placeholder_does_not_cover_a_texture_without_a_name);
     RUN_TEST(test_declared_sampler_unknown_to_the_program_is_ignored);
     RUN_TEST(test_material_missing_a_program_sampler_asserts);
     RUN_TEST(test_texture_lands_on_the_program_sampler_unit);

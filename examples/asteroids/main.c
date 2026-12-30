@@ -1085,14 +1085,13 @@ static void restore_gpu(void) {
     nt_text_renderer_shutdown();
     nt_sprite_renderer_shutdown();
     init_ui_styles();
-    memset(s_pipelines, 0, sizeof(s_pipelines));
     nt_resource_restore_gpu();
 }
 
 static bool prepare_gpu(void) {
     bool ready = !g_nt_gfx.context_lost && s_generated;
     for (uint32_t i = 0; i < PROGRAM_COUNT; i++) {
-        if (!nt_gfx_program_valid(s_programs[i].program) && nt_resource_get_state(s_programs[i].vs) == NT_ASSET_STATE_READY && nt_resource_get_state(s_programs[i].fs) == NT_ASSET_STATE_READY) {
+        if (nt_resource_get_state(s_programs[i].vs) == NT_ASSET_STATE_READY && nt_resource_get_state(s_programs[i].fs) == NT_ASSET_STATE_READY) {
             s_programs[i].program = nt_gfx_make_program((nt_shader_t){nt_resource_get(s_programs[i].vs)}, (nt_shader_t){nt_resource_get(s_programs[i].fs)}, s_programs[i].label);
         }
         ready = nt_gfx_program_ready(s_programs[i].program) && ready;
@@ -1103,12 +1102,11 @@ static bool prepare_gpu(void) {
         ready = nt_resource_is_ready(s_sky_faces[i]) && ready;
     }
     for (uint32_t i = 0; i < 3; i++) {
-        if (!nt_gfx_pipeline_valid(s_pipelines[i]) && nt_gfx_program_ready(s_programs[i].program)) {
+        if (nt_gfx_program_ready(s_programs[i].program)) {
             /* Rock and planet fronts are clockwise after the LH projection; the camera sits inside the sky. */
             s_pipelines[i] = nt_gfx_make_pipeline(
                 &(nt_pipeline_desc_t){.program = s_programs[i].program, .depth_test = true, .depth_write = i != 2, .depth_func = NT_DEPTH_GEQUAL, .cull_mode = i == 2 ? NT_CULL_NONE : NT_CULL_FRONT});
         }
-        ready = s_pipelines[i].id != 0 && ready;
     }
     return ready && !g_nt_gfx.context_lost;
 }

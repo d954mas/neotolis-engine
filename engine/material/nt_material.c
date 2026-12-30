@@ -128,6 +128,7 @@ nt_material_t nt_material_create(const nt_material_create_desc_t *desc) {
     for (uint8_t i = 0; i < desc->texture_count; i++) {
         /* A slot with no uniform name is a declaration nothing can bind. */
         NT_ASSERT(desc->textures[i].name != NULL && "material texture slot needs a sampler uniform name");
+        NT_ASSERT(nt_resource_get_asset_type(desc->textures[i].resource) == NT_ASSET_TEXTURE && "material: a texture slot needs a declared NT_ASSET_TEXTURE name");
         rec->textures[i].resource = desc->textures[i].resource;
         rec->textures[i].name = nt_hash32_str(desc->textures[i].name);
         rec->textures[i].sampler = desc->textures[i].sampler;
@@ -200,11 +201,8 @@ void nt_material_set_placeholder_texture(nt_resource_t res) {
 }
 
 static nt_texture_t resolve_texture(nt_resource_t name) {
-    uint32_t texture = nt_resource_get(name);
-    if (texture == 0 && name.id != 0) { /* a texture without a name is a forgotten one: gfx asserts */
-        texture = nt_resource_get(s_mat.placeholder);
-    }
-    return (nt_texture_t){texture};
+    const uint32_t texture = nt_resource_get(name);
+    return (nt_texture_t){texture != 0 ? texture : nt_resource_get(s_mat.placeholder)};
 }
 
 bool nt_material_ready(nt_material_t mat) {

@@ -395,7 +395,7 @@ static void frame(void) {
 }
 
 int main(int argc, char *argv[]) {
-    /* 1. Engine init */
+    /* Engine init */
     nt_engine_config_t config = {0};
     config.app_name = "text_demo";
 
@@ -405,40 +405,40 @@ int main(int argc, char *argv[]) {
     }
     nt_log_info("engine %s", nt_version_engine());
 
-    /* 2. Window init */
+    /* Window init */
     g_nt_window.width = 800;
     g_nt_window.height = 600;
     nt_window_init();
 
-    /* 3. Input init */
+    /* Input init */
     nt_input_init();
     nt_example_frames_init(argc, argv);
 
-    /* 4. GFX init */
+    /* GFX init */
     nt_gfx_desc_t gfx_desc = nt_gfx_desc_defaults();
     gfx_desc.frame_capacity[NT_GFX_FRAME_VERTEX] = 32U * 1024U; /* the scene peaks at 9.4 KB: 60 glyphs */
     gfx_desc.frame_capacity[NT_GFX_FRAME_INDEX] = 4U * 1024U;
     nt_gfx_init(&gfx_desc);
 
-    /* 5. I/O init */
+    /* I/O init */
     nt_http_init();
     nt_resource_init();
 
-    /* 6. Register activators */
+    /* Register activators */
     nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
 
-    /* 7. Font init */
+    /* Font init */
     nt_font_init(&(nt_font_desc_t){.max_fonts = 4});
 
-    /* 8. Material init */
+    /* Material init */
     nt_material_init(&(nt_material_desc_t){.max_materials = 8});
 
-    /* 9. Text renderer init */
+    /* Text renderer init */
 
-    /* 11. Start base pack loading; the CJK pack opens in frame() once base is ready */
+    /* Start base pack loading; the CJK pack opens in frame() once base is ready */
     s_base_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("text", "text_base.ntpack"));
 
-    /* 13. Create text material (shader pair, alpha blend for Slug) */
+    /* Create text material (shader pair, alpha blend for Slug) */
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
         .blend = nt_blend_alpha_premultiplied(),
         .depth_test = true,
@@ -449,16 +449,16 @@ int main(int argc, char *argv[]) {
         .label = "slug_text",
     });
 
-    /* 14. Create font */
+    /* Create font */
     s_font = nt_font_create(&(nt_font_create_desc_t){
         .max_glyphs = 256,
         .measure_cache_size = 256,
     });
 
-    /* 16. Run main loop */
+    /* Run main loop */
     nt_app_run(frame);
 
-    /* 17. Shutdown (native only) */
+    /* Shutdown (native only) */
 #ifndef NT_PLATFORM_WEB
     nt_text_renderer_shutdown();
     nt_font_destroy(s_font);

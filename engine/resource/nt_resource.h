@@ -194,7 +194,7 @@ typedef struct {
 
 typedef struct {
     nt_hash64_t name;
-    nt_resource_source_t current; /* what the name shows, or will again after a context loss; {0} for an object bound by the game */
+    nt_resource_source_t current; /* what the name shows, or will again after a context loss; {0} for an empty name and for an object bound by the game */
     nt_resource_source_t pending; /* assigned, not shown yet */
 } nt_resource_name_info_t;
 

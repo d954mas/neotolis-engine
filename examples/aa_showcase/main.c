@@ -12,6 +12,7 @@
 #include "http/nt_http.h"
 #include "input/nt_input.h"
 #include "log/nt_log.h"
+#include "material/nt_material.h"
 #include "math/nt_math.h"
 #include "memory/nt_mem_scratch.h"
 #include "nt_pack_format.h"

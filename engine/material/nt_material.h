@@ -34,7 +34,7 @@ typedef enum {
 
 typedef struct {
     const char *name;       /* required sampler uniform name; hashed at create, not retained */
-    nt_resource_t resource; /* resolved by nt_material_apply at each call; the placeholder stands in while the name is empty */
+    nt_resource_t resource; /* declared NT_ASSET_TEXTURE name (asserted), read at each nt_material_apply; the placeholder stands in while it is empty */
     nt_sampler_t sampler;   /* override; .id==0 = use texture's asset-baked default */
 } nt_material_texture_desc_t;
 
@@ -117,7 +117,7 @@ nt_material_t nt_material_create(const nt_material_create_desc_t *desc);
 void nt_material_destroy(nt_material_t mat);
 bool nt_material_valid(nt_material_t mat);
 /* Gives the materials the programs of the shaders their names show now. Call every frame right after nt_resource_step
- * and before the first pass, with no return from the frame between them; does nothing while the names did not change. */
+ * and before the first pass; one compare in a frame where nt_resource_step had no work. */
 void nt_material_step(void);
 /* NULL for an invalid handle. Asserts when nt_material_step did not follow the last nt_resource_step that changed names. */
 const nt_material_info_t *nt_material_get_info(nt_material_t mat);

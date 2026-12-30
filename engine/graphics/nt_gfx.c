@@ -1660,8 +1660,7 @@ static void assert_layout_webgl2_rules(const nt_vertex_layout_t *layout) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
 static nt_gfx_result_t make_pipeline(const nt_pipeline_desc_t *desc, nt_pipeline_t *out) {
     /* Everything a caller controls is a developer error and traps. A lost context returns an
-     * invalid handle the caller retries on a later frame; the backend create only fills a record. */
-    /* First: a program the loss failed to make is 0, and that must not trap below. */
+     * invalid handle the caller retries on a later frame, and comes first: a program the loss failed is 0. */
     if (g_nt_gfx.context_lost) {
         return NT_GFX_RESULT_CONTEXT_LOST;
     }

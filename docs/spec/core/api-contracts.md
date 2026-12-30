@@ -178,8 +178,7 @@ whether the link finished on the current context. `nt_gfx_make_program` only
 starts the link, and `nt_gfx_begin_frame` finishes it, so a new program is
 ready no earlier than the next frame and never becomes ready inside a
 frame (see [shader](../render/shader.md#runtime-objects-shadercode-program)).
-Processing a context loss frees every program: the handles become invalid, and a valid program that is
-not ready is still linking. `nt_gfx_make_pipeline` accepts a
+Processing a context loss frees every program: the handles become invalid. `nt_gfx_make_pipeline` accepts a
 linking or ready program; while the loss is latched it returns invalid, and after
 the restore a handle from before the loss asserts. Binding a pipeline whose program is not
 ready asserts.
@@ -250,17 +249,14 @@ asks again. Both are
 recoverable and neither asserts. On a live context a 0 or stale stage handle
 remains a developer error and traps.
 
-A material takes its program from two shader names; the game calls `nt_material_step` every frame right after
-`nt_resource_step`, and `nt_material_get_info` asserts it was not forgotten. Replacing the shader under a name changes the
-program at that step ([material, Shaders and program](../render/material.md#shaders-and-program)).
+A material takes its program from two shader names in `nt_material_step`
+([material, Shaders and program](../render/material.md#shaders-and-program)).
 
 Sprite and text have no staged work: `nt_sprite_renderer_set_material` and
 `nt_text_renderer_set_material` resolve the material for the current gfx frame,
 are called every frame before drawing (asserted), and each emit or draw applies
-its material at the call (`nt_material_apply`). A new program
-behind the same material handle takes effect at the next `set_material`, which
-compares the program as well as the handle; draws already recorded keep their
-pipeline. Sprite `draw_list` resolves each run's material itself. Each apply binds the
+its material at the call (`nt_material_apply`). Selecting the same material again
+in one frame is free. Sprite `draw_list` resolves each run's material itself. Each apply binds the
 material's own params, so no draw depends on what another material wrote. A shader, and with it its programs, is destroyed only outside a drawn frame (the frame rule), so a
 pipeline resolved at `set_material` stays live for the frame's draws.
 
