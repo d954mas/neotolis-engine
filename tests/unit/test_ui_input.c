@@ -164,7 +164,7 @@ void tearDown(void) {
 
 static const nt_pointer_t IDLE_PTR = {.x = 0.0F, .y = 0.0F, .active = true};
 
-/* First IMAGE render command in the frozen list (the field's bg sprite, when bg_art is set). */
+/* First IMAGE render command in the frozen list (the field's bg sprite, when bg.art is set). */
 static const Clay_RenderCommand *find_first_image_cmd(const nt_ui_context_t *ctx) {
     for (int32_t i = 0; i < ctx->frozen_cmds.length; ++i) {
         const Clay_RenderCommand *c = &ctx->frozen_cmds.internalArray[i];
@@ -1141,25 +1141,56 @@ static void test_placeholder_empty_unfocused_only(void) {
     TEST_ASSERT_NULL(nt_ui_input_placeholder_for("", "", false));
 }
 
-/* ---- Test 29: idle skin bg_art set -> field draws the sprite (IMAGE cmd) with the payload pinned. ---- */
+/* ---- Test 29: idle skin bg.art set -> field draws the sprite (IMAGE cmd) with the payload pinned. ---- */
 static void test_bg_art_emits_image(void) {
     char buf[8] = {0};
-    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH};
+    s_style.skin[NT_UI_INPUT_IDLE].bg = (nt_ui_bg_t){(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, 0xFFFFFFFFU};
     (void)field_frame(&IDLE_PTR, nt_ui_id("bg"), buf, sizeof buf, true, NULL);
 
     const Clay_RenderCommand *img = find_first_image_cmd(s_fx.ctx);
-    TEST_ASSERT_NOT_NULL_MESSAGE(img, "bg_art set must emit a background IMAGE command");
+    TEST_ASSERT_NOT_NULL_MESSAGE(img, "bg.art set must emit a background IMAGE command");
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)img->renderData.image.imageData;
     TEST_ASSERT_EQUAL_UINT32(minimal_ui_atlas_object(&s_fx.atlas).id, p->sprite.atlas.id);
     TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, p->sprite.region);
 }
 
-/* ---- Test 30: no bg_art -> flat bg color only, no IMAGE command. ---- */
+/* ---- Test 30: no bg.art -> flat bg color only, no IMAGE command. ---- */
 static void test_no_bg_art_no_image(void) {
     char buf[8] = {0};
-    /* init_style() (defaults) leaves every skin's bg_art zero-init (atlas.id == 0 = none). */
+    /* init_style() (defaults) leaves every skin's bg.art zero-init (atlas.id == 0 = none). */
     (void)field_frame(&IDLE_PTR, nt_ui_id("nobg"), buf, sizeof buf, true, NULL);
-    TEST_ASSERT_NULL_MESSAGE(find_first_image_cmd(s_fx.ctx), "unset bg_art must not emit an IMAGE command");
+    TEST_ASSERT_NULL_MESSAGE(find_first_image_cmd(s_fx.ctx), "unset bg.art must not emit an IMAGE command");
+}
+
+static uint32_t count_borders(void) {
+    uint32_t n = 0;
+    for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
+        n += (s_fx.ctx->frozen_cmds.internalArray[i].commandType == CLAY_RENDER_COMMAND_TYPE_BORDER) ? 1U : 0U;
+    }
+    return n;
+}
+
+/* ---- Test 30b: an art that is set but not resolved draws no background, not a fill, also under the
+ * cross-fade; a transparent one draws no pixels. The border stays either way. ---- */
+static void test_bg_art_never_falls_back_to_a_fill(void) {
+    char buf[8] = {0};
+    const uint32_t id = nt_ui_id("nofill");
+    for (int fade = 0; fade < 2; ++fade) {
+        s_style.state_speed = (float)fade * 10.0F;
+        s_style.skin[NT_UI_INPUT_IDLE].bg = (nt_ui_bg_t){nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFCAFEBABEULL), 0xFF2060A0U};
+        (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+        TEST_ASSERT_NULL(find_field_bg_rect(s_fx.ctx));
+        TEST_ASSERT_NULL(find_first_image_cmd(s_fx.ctx));
+        TEST_ASSERT_EQUAL_UINT32(1U, count_borders());
+
+        s_style.skin[NT_UI_INPUT_IDLE].bg = (nt_ui_bg_t){nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH), 0x00FFFFFFU};
+        (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+        TEST_ASSERT_NULL(find_field_bg_rect(s_fx.ctx));
+        const Clay_RenderCommand *img = find_first_image_cmd(s_fx.ctx);
+        TEST_ASSERT_NOT_NULL(img);
+        TEST_ASSERT_EQUAL_HEX32(0x00FFFFFFU, ((const nt_ui_image_payload_t *)img->renderData.image.imageData)->style.color_packed);
+        TEST_ASSERT_EQUAL_UINT32(1U, count_borders());
+    }
 }
 
 /* Region in the first IMAGE command, or UINT32_MAX if none. */
@@ -1180,12 +1211,12 @@ static nt_pointer_t hover_ptr(void) {
     return p;
 }
 
-/* ---- Test 31: focus selects skin[FOCUSED].bg_art (distinct region in the payload). ---- */
+/* ---- Test 31: focus selects skin[FOCUSED].bg.art (distinct region in the payload). ---- */
 static void test_skin_focused_selected(void) {
     char buf[8] = {0};
     const uint32_t id = nt_ui_id("swap");
-    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH};
-    s_style.skin[NT_UI_INPUT_FOCUSED].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_POLYGON_HASH};
+    s_style.skin[NT_UI_INPUT_IDLE].bg = (nt_ui_bg_t){(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, 0xFFFFFFFFU};
+    s_style.skin[NT_UI_INPUT_FOCUSED].bg = (nt_ui_bg_t){(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_POLYGON_HASH}, 0xFFFFFFFFU};
     warmup_focus(id, buf, sizeof buf); /* leaves the field focused */
     TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, id));
 
@@ -1193,39 +1224,26 @@ static void test_skin_focused_selected(void) {
     TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.polygon_region_idx, first_image_region()); /* focused art, not idle */
 }
 
-/* ---- Test 31b: enabled=false selects skin[DISABLED].bg_art. ---- */
+/* ---- Test 31b: enabled=false selects skin[DISABLED].bg.art. ---- */
 static void test_skin_disabled_selected(void) {
     char buf[8] = {0};
-    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH};
-    s_style.skin[NT_UI_INPUT_DISABLED].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_POLYGON_HASH};
+    s_style.skin[NT_UI_INPUT_IDLE].bg = (nt_ui_bg_t){(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, 0xFFFFFFFFU};
+    s_style.skin[NT_UI_INPUT_DISABLED].bg = (nt_ui_bg_t){(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_POLYGON_HASH}, 0xFFFFFFFFU};
     (void)field_frame(&IDLE_PTR, nt_ui_id("dis"), buf, sizeof buf, false, NULL);   /* enabled=false */
     TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.polygon_region_idx, first_image_region()); /* disabled art, not idle */
 }
 
-/* ---- Test 31c: hovering selects skin[HOVER].bg_art. ---- */
+/* ---- Test 31c: hovering selects skin[HOVER].bg.art. ---- */
 static void test_skin_hover_selected(void) {
     char buf[8] = {0};
     const uint32_t id = nt_ui_id("hov");
-    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH};
-    s_style.skin[NT_UI_INPUT_HOVER].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_POLYGON_HASH};
+    s_style.skin[NT_UI_INPUT_IDLE].bg = (nt_ui_bg_t){(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH}, 0xFFFFFFFFU};
+    s_style.skin[NT_UI_INPUT_HOVER].bg = (nt_ui_bg_t){(nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_POLYGON_HASH}, 0xFFFFFFFFU};
     (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL); /* warm bbox */
     nt_pointer_t h = hover_ptr();
     (void)field_frame(&h, id, buf, sizeof buf, true, NULL);
     TEST_ASSERT_FALSE(nt_ui_input_focused(s_fx.ctx, id));                          /* hovered, not focused */
     TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.polygon_region_idx, first_image_region()); /* hover art, not idle */
-}
-
-/* ---- Test 31d: an unauthored (all-zero) hover skin inherits idle. ---- */
-static void test_skin_hover_inherits_idle(void) {
-    char buf[8] = {0};
-    const uint32_t id = nt_ui_id("hin");
-    s_style.skin[NT_UI_INPUT_IDLE].bg_art = (nt_atlas_region_ref_t){.atlas = s_fx.atlas.handle, .name_hash = MINIMAL_UI_ATLAS_WHITE_HASH};
-    /* skin[HOVER] left zero -> inherit idle. */
-    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL); /* warm bbox */
-    nt_pointer_t h = hover_ptr();
-    (void)field_frame(&h, id, buf, sizeof buf, true, NULL);
-    TEST_ASSERT_FALSE(nt_ui_input_focused(s_fx.ctx, id));
-    TEST_ASSERT_EQUAL_UINT32(s_fx.atlas.white_region_idx, first_image_region()); /* idle art via hover->idle inherit */
 }
 
 /* ---- Test 32: a drag is abandoned when focus leaves the field mid-drag (no stale caret move). ---- */
@@ -1513,6 +1531,66 @@ static void test_offscreen_clip_scissor_balanced(void) {
     TEST_ASSERT_EQUAL_INT_MESSAGE(ends, starts, "offscreen clip must emit balanced SCISSOR_START/END");
 }
 
+/* ---- Test 37b: a fill and a border whose next color is 0 fade out under state_speed, they do not snap. ---- */
+static void test_state_speed_fades_out_to_zero(void) {
+    char buf[8] = {0};
+    const uint32_t id = nt_ui_id("fade_out");
+    s_style.state_speed = 0.5F / UI_FX_DT; /* half the way per frame */
+    s_style.skin[NT_UI_INPUT_FOCUSED] = (nt_ui_input_skin_t){0};
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+
+    nt_pointer_t press = ui_fx_pointer(IN_X + PAD_X + 1.0F, IN_Y + (IN_H * 0.5F), true, true, false);
+    (void)field_frame(&press, id, buf, sizeof buf, true, NULL);
+    TEST_ASSERT_TRUE(nt_ui_input_focused(s_fx.ctx, id));
+    const Clay_RenderCommand *rc = find_field_bg_rect(s_fx.ctx);
+    TEST_ASSERT_NOT_NULL(rc);
+    TEST_ASSERT_INT_WITHIN(1, 128, (int)rc->renderData.rectangle.backgroundColor.a);
+    TEST_ASSERT_INT_WITHIN(1, 0x20, (int)rc->renderData.rectangle.backgroundColor.r); /* fades, does not darken */
+    TEST_ASSERT_EQUAL_UINT32(1U, count_borders());
+
+    for (int i = 0; i < 12; ++i) {
+        (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    }
+    TEST_ASSERT_NULL(find_field_bg_rect(s_fx.ctx));
+    TEST_ASSERT_EQUAL_UINT32(0U, count_borders());
+}
+
+/* ---- A field that was hidden or drew art takes its color at once, it does not ease from the old one. ---- */
+static void test_state_speed_snaps_after_a_gap(void) {
+    char buf[8] = {0};
+    const uint32_t id = nt_ui_id("gap");
+    s_style.state_speed = 0.5F / UI_FX_DT;
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    ui_fx_frame_begin(s_fx.ctx, NULL);
+    CLAY({.id = CLAY_ID("root")}) {}
+    nt_ui_end(s_fx.ctx);
+
+    s_style.skin[NT_UI_INPUT_IDLE].bg.color = 0xFFD0D0D0U;
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    const Clay_RenderCommand *rc = find_field_bg_rect(s_fx.ctx);
+    TEST_ASSERT_NOT_NULL(rc);
+    TEST_ASSERT_INT_WITHIN(1, 0xD0, (int)rc->renderData.rectangle.backgroundColor.r);
+
+    s_style.skin[NT_UI_INPUT_IDLE].bg = (nt_ui_bg_t){nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH), 0xFFFFFFFFU};
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    s_style.skin[NT_UI_INPUT_IDLE].bg = (nt_ui_bg_t){.color = 0xFF202020U};
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    rc = find_field_bg_rect(s_fx.ctx);
+    TEST_ASSERT_NOT_NULL(rc);
+    TEST_ASSERT_INT_WITHIN(1, 0x20, (int)rc->renderData.rectangle.backgroundColor.r);
+}
+
+/* ---- Test 37c: the skin owns the border, so one on the decl asserts instead of showing when the skin has none. ---- */
+static void test_decl_border_asserts(void) {
+    char buf[8] = {0};
+    Clay_ElementDeclaration decl = s_field_decl;
+    decl.border = (Clay_BorderElementConfig){.color = {255.0F, 0.0F, 0.0F, 255.0F}, .width = {.top = 1}};
+    ui_fx_frame_begin(s_fx.ctx, NULL);
+    CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT((void)nt_ui_input_text(s_fx.ctx, NULL, 0, nt_ui_id("f"), buf, sizeof buf, &s_props, &s_style, &decl, true, NULL)); }
+    nt_ui_end(s_fx.ctx);
+}
+
 /* ---- Test 38: state_speed > 0 cross-fades the bg between skin states (mid-transition color sits
  * strictly between the idle and focused bg for at least one frame); state_speed == 0 snaps instantly. ---- */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -1625,8 +1703,8 @@ static void test_state_speed_oklab_midpoint(void) {
     s_style.state_speed = 0.5F / UI_FX_DT;
     const uint32_t from = 0xFFE04020U; /* saturated blue (0xAABBGGRR: r=0x20 g=0x40 b=0xE0) */
     const uint32_t to = 0xFF20C0E0U;   /* saturated yellow (r=0xE0 g=0xC0 b=0x20) */
-    s_style.skin[NT_UI_INPUT_IDLE].bg_color = from;
-    s_style.skin[NT_UI_INPUT_FOCUSED].bg_color = to;
+    s_style.skin[NT_UI_INPUT_IDLE].bg.color = from;
+    s_style.skin[NT_UI_INPUT_FOCUSED].bg.color = to;
 
     /* Settle unfocused so the cell holds the idle (from) colour. */
     (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
@@ -1660,8 +1738,8 @@ static void test_state_speed_oklab_midpoint(void) {
     init_style(); /* restore the shared style for later tests */
 }
 
-/* ---- The colour-ease cell persists across frames: ONE cell is reused (state-pool occupancy does not
- * grow per frame once warm) and the eased bg.r moves MONOTONICALLY toward the focused target, staying
+/* ---- The fade persists across frames in the field's ONE state cell (state-pool occupancy does not
+ * grow per frame) and the eased bg.r moves MONOTONICALLY toward the focused target, staying
  * in [0,255] -- proving the cell retains its in-flight OKLab colour rather than re-snapping. ---- */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_state_speed_cell_reuse(void) {
@@ -1670,12 +1748,11 @@ static void test_state_speed_cell_reuse(void) {
     s_style.state_speed = 4.0F; /* slow ease so several intermediate frames are observable */
     /* Idle 0x20 grey -> focused 0xD0 grey: bg.r climbs from 32 toward 208. */
     const float focused_r = (float)0xD0;
-    s_style.skin[NT_UI_INPUT_FOCUSED].bg_color = 0xFFD0D0D0U;
+    s_style.skin[NT_UI_INPUT_FOCUSED].bg.color = 0xFFD0D0D0U;
 
     /* Warm: two settled unfocused frames create the cell once. */
     (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
     (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
-    const uint32_t slots_warm = nt_ui_state_used_slots(s_fx.ctx);
 
     /* Focus, then ease over many frames. The cell must be REUSED each frame (occupancy flat), and the
      * eased bg.r must be non-decreasing toward the focused target (monotone ease == persisted cell). */
@@ -1696,7 +1773,7 @@ static void test_state_speed_cell_reuse(void) {
     }
 
     /* The whole focus-and-ease run reused ONE cell: state-pool occupancy did not grow per frame. */
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(slots_warm, nt_ui_state_used_slots(s_fx.ctx), "re-solving the field reuses one colour-ease cell (no per-frame cell leak / occupancy growth)");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, nt_ui_state_used_slots(s_fx.ctx), "a fading field takes one state cell");
 
     init_style(); /* restore the shared style */
 }
@@ -2250,10 +2327,10 @@ int main(void) {
     RUN_TEST(test_key_repeat_timing);
     RUN_TEST(test_bg_art_emits_image);
     RUN_TEST(test_no_bg_art_no_image);
+    RUN_TEST(test_bg_art_never_falls_back_to_a_fill);
     RUN_TEST(test_skin_focused_selected);
     RUN_TEST(test_skin_disabled_selected);
     RUN_TEST(test_skin_hover_selected);
-    RUN_TEST(test_skin_hover_inherits_idle);
     RUN_TEST(test_drag_abandoned_on_focus_loss);
     RUN_TEST(test_max_length_byte_cap);
     RUN_TEST(test_click_refocus_other_field);
@@ -2264,6 +2341,9 @@ int main(void) {
     RUN_TEST(test_tab_wrap_skips_disabled_first_field);
     RUN_TEST(test_scroll_responsive_width);
     RUN_TEST(test_offscreen_clip_scissor_balanced);
+    RUN_TEST(test_state_speed_fades_out_to_zero);
+    RUN_TEST(test_state_speed_snaps_after_a_gap);
+    RUN_TEST(test_decl_border_asserts);
     RUN_TEST(test_state_speed_eases_bg_color);
     RUN_TEST(test_state_speed_oklab_midpoint);
     RUN_TEST(test_state_speed_cell_reuse);

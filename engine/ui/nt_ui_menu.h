@@ -25,20 +25,17 @@ extern const nt_ui_widget_def_t NT_UI_MENU_DEF;
 #endif
 
 /* Visual knobs. Colors are 0xAABBGGRR. Item rows are plain rects + labels (no button widget) so the
- * hover-intent owns the open/keep/switch decision. The panel is an OPTIONAL slice9 sprite (panel_bg
- * ref) with a flat bg_color fallback; the submenu marker is an OPTIONAL arrow sprite with a ">" text
+ * hover-intent owns the open/keep/switch decision. The submenu marker is an OPTIONAL arrow sprite with a ">" text
  * fallback; rows reserve a leading icon gutter (icon_size). layer comes from the call (data->layer for
  * fills, label_layer for text), NOT the style — mirrors checkbox/dropdown/tabbar. */
 typedef struct {
-    nt_atlas_region_ref_t panel_bg;  /* optional panel slice9 art; atlas.id==0 = flat bg_color */
+    nt_ui_bg_t panel;                /* panel background */
     nt_atlas_region_ref_t arrow;     /* optional submenu marker sprite; atlas.id==0 = ">" text fallback */
     nt_atlas_region_ref_t checkmark; /* optional selected-item checkmark sprite; atlas.id==0 = "✓" text fallback */
-    uint32_t bg_color;               /* flat panel background fallback */
     uint32_t item_hover_color;       /* hovered/focused row highlight (eased in) */
     uint32_t text_color;             /* enabled item text */
     uint32_t text_disabled;          /* disabled item text */
     uint32_t shortcut_text;          /* right-aligned shortcut-column text color */
-    uint32_t panel_tint;             /* multiplies the panel slice9 art; 0xFFFFFFFF = no tint */
     uint32_t arrow_tint;             /* multiplies the arrow sprite; 0xFFFFFFFF = no tint */
     uint32_t check_tint;             /* multiplies the checkmark sprite; 0xFFFFFFFF = no tint */
     uint32_t separator_color;        /* separator divider and section-header text color */
@@ -54,7 +51,7 @@ typedef struct {
     uint16_t check_size;             /* px checkmark sprite box (used only when the checkmark ref is set) */
     uint16_t separator_height;       /* px separator divider thickness */
 } nt_ui_menu_style_t;
-_Static_assert(sizeof(nt_ui_menu_style_t) == 112, "nt_ui_menu_style_t stable ABI (3 ref + 9 u32 + 3 float + 8 u16)");
+_Static_assert(sizeof(nt_ui_menu_style_t) == 112, "nt_ui_menu_style_t stable ABI (24 bg + 2 ref + 7 u32 + 3 float + 8 u16)");
 
 /* Valid baseline style (dark). */
 nt_ui_menu_style_t nt_ui_menu_style_defaults(void);

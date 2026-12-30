@@ -1,7 +1,6 @@
 #include "ui/nt_ui_panel.h"
 
 #include <math.h>
-#include <string.h>
 
 #include "core/nt_assert.h"
 #include "memory/nt_mem_scratch.h"
@@ -37,22 +36,15 @@ void nt_ui_panel_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, n
         NT_ASSERT(decl->userData == NULL && "nt_ui_panel_begin: decl->userData must be NULL (data param controls)");
     }
 
-    const Clay_Color tint = nt_ui_unpack_tint(style->color_packed);
-
     Clay_ElementDeclaration final = (decl != NULL) ? *decl : (Clay_ElementDeclaration){0};
-    final.backgroundColor = tint;
     final.userData = (void *)data;
 
     /* Unresolved -> open the container with no bg IMAGE. */
-    nt_ui_image_payload_t *p = nt_ui_internal_image_payload(region, style->slice9_scale);
+    nt_ui_image_payload_t *p = nt_ui_internal_image_payload(region, style->slice9_scale, style->color_packed);
     if (p != NULL) {
-        p->origin_x = style->origin_x;
-        p->origin_y = style->origin_y;
-        p->flip_bits = style->flip_bits;
-        p->flags = style->flags;
-        memcpy(p->slice9_override, style->slice9_lrtb, sizeof(p->slice9_override));
-        final.image = (Clay_ImageElementConfig){.imageData = p};
+        p->style = *style;
     }
+    final.image.imageData = p;
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(final);
 

@@ -138,12 +138,9 @@ static float slider_resolve_drag(nt_ui_context_t *ctx, uint32_t id, const nt_ui_
  * the OUTER track container (one clickable target). */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, const nt_ui_slider_cell_t *cell,
-                           const nt_ui_slider_cell_t *idle, const nt_ui_slider_style_t *style, nt_ui_fill_direction_t fill_dir, float fraction, float eased_opacity,
-                           const Clay_ElementDeclaration *decl, bool enabled) {
+                           const nt_ui_slider_style_t *style, nt_ui_fill_direction_t fill_dir, float fraction, float eased_opacity, const Clay_ElementDeclaration *decl, bool enabled) {
     const uint8_t layer = (data != NULL) ? data->layer : 0U;
     void *user = (data != NULL) ? data->user_data : NULL;
-
-    const nt_atlas_region_ref_t thumb_ref = nt_ui_ref_or(cell->thumb, idle->thumb);
 
     /* OUTER track container is the registered widget id. */
     Clay_ElementDeclaration track_decl = (decl != NULL) ? *decl : (Clay_ElementDeclaration){0};
@@ -151,10 +148,7 @@ static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *dat
     track_decl.layout.sizing = (Clay_Sizing){CLAY_SIZING_FIXED(style->track_w), CLAY_SIZING_FIXED(style->track_h)};
     track_decl.userData = (void *)slider_make_data(user, layer, eased_opacity);
     /* Track background art on the container itself (no-art skip). */
-    track_decl.image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(cell->track, idle->track), 1.0F);
-    if (track_decl.image.imageData != NULL) {
-        track_decl.backgroundColor = nt_ui_unpack_tint(cell->track_tint);
-    }
+    track_decl.image.imageData = nt_ui_internal_image_payload(cell->track, 1.0F, cell->track_tint);
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(track_decl);
     nt_ui_widget_register(ctx, id, &NT_UI_SLIDER_DEF, NULL, enabled);
@@ -171,12 +165,12 @@ static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *dat
     if (thumb_extent > 0.0F && track_extent > thumb_extent) {
         fill_frac = ((thumb_extent * 0.5F) + (fraction * (track_extent - thumb_extent))) / track_extent;
     }
-    nt_ui_fill_emit(ctx, layer, nt_ui_ref_or(cell->fill, idle->fill), cell->fill_tint, fill_frac, style->track_w, style->track_h, style->fill_mode, fill_dir, 1.0F);
+    nt_ui_fill_emit(ctx, layer, cell->fill, cell->fill_tint, fill_frac, style->track_w, style->track_h, style->fill_mode, fill_dir, 1.0F);
 
     /* Thumb child: offset along the axis by fraction*(track - thumb), centered on the cross axis.
      * Vertical BOTTOM_UP places value 0 at the bottom (offset measured down from the top). nt_ui_image
      * draws nothing for an unresolved ref. */
-    if (thumb_ref.atlas.id != 0U) {
+    if (cell->thumb.atlas.id != 0U) {
         nt_ui_transform_t tt = nt_ui_transform_defaults();
         Clay_FloatingAttachPointType attach = CLAY_ATTACH_POINT_LEFT_CENTER;
         if (vertical) {
@@ -201,7 +195,7 @@ static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *dat
             .layout = {.sizing = {CLAY_SIZING_FIXED(style->thumb_w), CLAY_SIZING_FIXED(style->thumb_h)}},
             .floating = {.attachTo = CLAY_ATTACH_TO_PARENT, .clipTo = CLAY_CLIP_TO_ATTACHED_PARENT, .attachPoints = {.element = attach, .parent = attach}},
         };
-        nt_ui_image(ctx, thumb_data, thumb_ref, &thumb_style, &thumb_decl);
+        nt_ui_image(ctx, thumb_data, cell->thumb, &thumb_style, &thumb_decl);
     }
 
     /* Optional label child (after the parts, like checkbox cb_emit_text ordering). */
@@ -332,7 +326,7 @@ static float slider_core(nt_ui_context_t *ctx, const nt_ui_element_data_t *data,
     view->orientation = (uint8_t)style->orientation;
     view->invert = (uint8_t)(vertical && (style->fill_direction == NT_UI_FILL_BOTTOM_UP)); /* matches the emit invert */
 
-    slider_compose(ctx, data, label_layer, id, label, cell, &style->states[NT_UI_SLIDER_IDLE], style, style->fill_direction, eased_frac, a->opacity, decl, enabled);
+    slider_compose(ctx, data, label_layer, id, label, cell, style, style->fill_direction, eased_frac, a->opacity, decl, enabled);
 
     /* Changed when the drag moved the (snapped) fraction off the incoming game value. */
     *changed = enabled && (fabsf(frac - in_frac) > 1e-6F);

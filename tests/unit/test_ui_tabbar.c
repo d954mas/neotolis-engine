@@ -62,7 +62,7 @@ static int tabbar_core_frame(const nt_pointer_t *p, int count, int *active, nt_u
     CLAY({.id = (Clay_ElementId){.id = 0x7AB0F0U},
           .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {.x = 0.0F, .y = 0.0F}},
           .layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_FIXED(300)}}}) {
-        nt_ui_tabbar_begin(s_fx.ctx, NT_UI_DATA_LAYER(1), 2U, TAB_BASE, st);
+        nt_ui_tabbar_begin(s_fx.ctx, NT_UI_DATA_LAYER(1), TAB_BASE, st);
         for (int i = 0; i < count; ++i) {
             if (nt_ui_tab_begin(s_fx.ctx, i, i == *active)) {
                 *active = i;
@@ -100,7 +100,7 @@ static void two_tabbars_with_content_frame(const ui_walker_fixture_t *fx, const 
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(200), CLAY_SIZING_GROW(0)}}}) { (void)nt_ui_tabbar(fx->ctx, NT_UI_DATA_LAYER(1), 2U, TAB_BASE, s_tabs, NULL, 4, &nav_active, &nav_st); }
         /* Demo: the begin/end core, a DIFFERENT base; each tab holds an icon + a label. */
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(72)}}}) {
-            nt_ui_tabbar_begin(fx->ctx, NT_UI_DATA_LAYER(1), 2U, TAB_BASE + 0x100U, &demo_st);
+            nt_ui_tabbar_begin(fx->ctx, NT_UI_DATA_LAYER(1), TAB_BASE + 0x100U, &demo_st);
             for (int i = 0; i < 4; ++i) {
                 (void)nt_ui_tab_begin(fx->ctx, i, i == demo_active);
                 CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(24), CLAY_SIZING_FIXED(24)}}}) { nt_ui_image(fx->ctx, NT_UI_DATA_LAYER(1), icon, &img, NULL); }
@@ -134,9 +134,35 @@ static void test_tabbar_defaults_valid(void) {
     TEST_ASSERT_TRUE(st.state_speed >= 0.0F && st.value_speed >= 0.0F);
     TEST_ASSERT_TRUE(st.slice9_scale > 0.0F);
     /* Atlas-free defaults: idle carries no art (flat-color fallback path). */
-    TEST_ASSERT_EQUAL_UINT(0U, st.idle.bg.atlas.id);
+    TEST_ASSERT_EQUAL_UINT(0U, st.idle.bg.art.atlas.id);
     /* accent_side defaults to LEFT (the current vertical-bar leading edge). */
     TEST_ASSERT_EQUAL_UINT((unsigned)NT_UI_TABBAR_ACCENT_LEFT, st.accent_side);
+}
+
+/* ---- A state draws only its own bg: without art it is a fill of its color, whatever idle holds. ---- */
+static void test_tabbar_state_takes_nothing_from_idle(void) {
+    nt_ui_tabbar_style_t st = nt_ui_tabbar_style_defaults();
+    st.bar_bg = 0U;
+    st.accent_px = 0U;
+    st.idle.bg = (nt_ui_bg_t){nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH), 0xFF101010U};
+    st.selected.bg = (nt_ui_bg_t){.color = 0xFF2060A0U};
+    int active = 0;
+    const nt_pointer_t away = ui_fx_pointer(700.0F, 500.0F, false, false, false);
+    tabbar_core_frame(&away, 2, &active, &st);
+    uint32_t images = 0;
+    uint32_t fills = 0;
+    for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
+        const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
+        if (c->commandType == CLAY_RENDER_COMMAND_TYPE_IMAGE) {
+            TEST_ASSERT_EQUAL_HEX32(0xFF101010U, ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->style.color_packed);
+            images++;
+        } else if (c->commandType == CLAY_RENDER_COMMAND_TYPE_RECTANGLE) {
+            TEST_ASSERT_EQUAL_HEX32(0xFF2060A0U, nt_ui_pack_clay(c->renderData.rectangle.backgroundColor));
+            fills++;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT32(1U, images);
+    TEST_ASSERT_EQUAL_UINT32(1U, fills);
 }
 
 /* ---- begin/end core: a click on tab i sets *active = i (parity with the convenience wrapper). ---- */
@@ -283,6 +309,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_tabbar_abi_size);
     RUN_TEST(test_tabbar_defaults_valid);
+    RUN_TEST(test_tabbar_state_takes_nothing_from_idle);
     RUN_TEST(test_tabbar_icon_size_default_zero);
     RUN_TEST(test_tabbar_click_sets_active);
     RUN_TEST(test_tabbar_no_click_returns_negative);

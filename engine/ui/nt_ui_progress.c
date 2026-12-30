@@ -67,10 +67,7 @@ void nt_ui_progress(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
     track_decl.id = (Clay_ElementId){.id = id};
     track_decl.layout.sizing = (Clay_Sizing){CLAY_SIZING_FIXED(style->track_w), CLAY_SIZING_FIXED(style->track_h)};
     track_decl.userData = (void *)progress_make_data(user, draw_layer, widget_opacity);
-    track_decl.image.imageData = nt_ui_internal_image_payload(style->track, 1.0F);
-    if (track_decl.image.imageData != NULL) {
-        track_decl.backgroundColor = nt_ui_unpack_tint(style->track_tint);
-    }
+    track_decl.image.imageData = nt_ui_internal_image_payload(style->track, 1.0F, style->track_tint);
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(track_decl);
     nt_ui_widget_register(ctx, id, &NT_UI_PROGRESS_DEF, NULL, true);

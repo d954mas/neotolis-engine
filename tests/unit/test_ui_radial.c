@@ -168,11 +168,10 @@ static void make_image(int idx, float x, nt_atlas_t atlas, uint32_t region_index
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
     c->zIndex = 0;
     c->boundingBox = (Clay_BoundingBox){.x = x, .y = 0, .width = 32, .height = 32};
-    c->renderData.image.backgroundColor = (Clay_Color){0}; /* untinted */
     const bool custom = (material.id != 0);
     s_img_payloads[idx] = (nt_ui_image_payload_t){
         .sprite = {atlas, region_index},
-        .slice9_scale = 1.0F,
+        .style = nt_ui_image_style_defaults(),
         .material = material,
         .custom = NULL,
     };
@@ -395,8 +394,7 @@ static void test_image_custom_injects_aspect(void) {
             .custom_attrs = block,
             .custom_bytes = (uint8_t)sizeof block,
             .geom_mode = NT_UI_IMAGE_GEOM_GEOMETRY,
-            .slice9_scale = 1.0F,
-            .color_packed = 0xFFFFFFFFU,
+            .style = nt_ui_image_style_defaults(),
         };
         nt_ui_image_custom(s_fx.ctx, NULL, &img, &decl);
     }
@@ -454,8 +452,7 @@ static void test_image_custom_name_bound_reorder_safe(void) {
             .custom_attrs = block,
             .custom_bytes = (uint8_t)sizeof block,
             .geom_mode = NT_UI_IMAGE_GEOM_GEOMETRY,
-            .slice9_scale = 1.0F,
-            .color_packed = 0xFFFFFFFFU,
+            .style = nt_ui_image_style_defaults(),
         };
         nt_ui_image_custom(s_fx.ctx, NULL, &img, &decl);
     }
@@ -617,8 +614,8 @@ static void test_radial_image_reveal_mode_plumbed(void) {
 static void test_radial_image_style_abi(void) {
     TEST_ASSERT_EQUAL_UINT32(44U, (uint32_t)sizeof(nt_ui_radial_image_style_t));
     nt_ui_radial_image_style_t d = nt_ui_radial_image_style_defaults();
-    TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFFU, d.color_packed);
-    TEST_ASSERT_TRUE(approx(d.slice9_scale, 1.0F));
+    TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFFU, d.image.color_packed);
+    TEST_ASSERT_TRUE(approx(d.image.slice9_scale, 1.0F));
     TEST_ASSERT_EQUAL_UINT32(0U, d.material.id);
     TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFFU, d.tint_color_packed);
     TEST_ASSERT_TRUE(approx(d.tint_strength, 0.6F));

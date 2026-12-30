@@ -46,9 +46,7 @@ static void assert_cell_valid(const nt_ui_cb_state_t *st) {
     NT_ASSERT(isfinite(st->opacity) && st->opacity >= 0.0F && st->opacity <= 1.0F && "nt_ui_checkbox: style cell opacity must be finite in [0,1]");
 }
 
-/* A value row (unchecked/checked) needs SOME art at idle: box or check non-zero. */
 static void assert_row_valid(const nt_ui_cb_state_t row[4]) {
-    NT_ASSERT((row[NT_UI_CB_IDLE].box.atlas.id != 0U || row[NT_UI_CB_IDLE].check.atlas.id != 0U) && "nt_ui_checkbox: value row idle must have box or check art");
     for (int i = 0; i < 4; ++i) {
         assert_cell_valid(&row[i]);
     }
@@ -84,8 +82,6 @@ typedef struct {
     const char *label;
     const nt_ui_checkbox_style_t *style;
     const nt_ui_cb_state_t *cell;
-    nt_atlas_region_ref_t box_ref;
-    nt_atlas_region_ref_t check_ref;
     float eased_value;
     bool is_toggle;
     uint8_t indicator_layer;            /* box + overlay draw here (from data->layer) */
@@ -107,8 +103,7 @@ static void cb_emit_box(const cb_emit_args_t *e) {
                 .childAlignment = {align_x, CLAY_ALIGN_Y_CENTER},
             },
     };
-    box_decl.image.imageData = nt_ui_internal_image_payload(e->box_ref, 1.0F);
-    box_decl.backgroundColor = nt_ui_unpack_tint(e->cell->box_tint);
+    box_decl.image.imageData = nt_ui_internal_image_payload(e->cell->box, 1.0F, e->cell->box_tint);
     /* Box (and its overlay child) draw on the indicator layer; box_xform != NULL puts
      * the eased state transform here so only the indicator scales, not the label. */
     box_decl.userData = (void *)cb_make_data(NULL, e->indicator_layer, e->box_xform, -1.0F);
@@ -118,7 +113,7 @@ static void cb_emit_box(const cb_emit_args_t *e) {
     /* Overlay child. Checkbox/radio: value-gated pop (skip when eased value is
      * below eps). Toggle: the thumb is ALWAYS visible (the SLIDE, not appearance,
      * is the affordance) — emit whenever there is art, regardless of value_t. */
-    const bool overlay_visible = e->is_toggle ? (e->check_ref.atlas.id != 0U) : (e->eased_value > NT_UI_CB_OVERLAY_EPS && e->check_ref.atlas.id != 0U);
+    const bool overlay_visible = e->is_toggle ? (e->cell->check.atlas.id != 0U) : (e->eased_value > NT_UI_CB_OVERLAY_EPS && e->cell->check.atlas.id != 0U);
     if (overlay_visible) {
         nt_ui_transform_t ov_t = nt_ui_transform_defaults();
         if (e->is_toggle) {
@@ -141,19 +136,14 @@ static void cb_emit_box(const cb_emit_args_t *e) {
         const Clay_ElementDeclaration ov_decl = {
             .layout = {.sizing = {CLAY_SIZING_FIXED(e->style->overlay_w), CLAY_SIZING_FIXED(e->style->overlay_h)}},
         };
-        nt_ui_image(e->ctx, ov_data, e->check_ref, &ov_style, &ov_decl);
+        nt_ui_image(e->ctx, ov_data, e->cell->check, &ov_style, &ov_decl);
     }
 
     nt_ui_clay_priv_close_element();
 }
 
-/* gap spacer + the label text child. Per-cell text_color overrides text_base. */
+/* gap spacer + the label text child. */
 static void cb_emit_text(const cb_emit_args_t *e) {
-    nt_ui_label_style_t text_style = e->style->text_base;
-    /* text_color 0 = inherit text_base; 0xFFFFFFFF is literal white (text has no "untinted" sentinel). */
-    if (e->cell->text_color != 0U) {
-        text_style.color = e->cell->text_color;
-    }
     /* Label draws on its own layer; no transform/opacity of its own (whole-widget
      * opacity inherits from the row; scale stays on the indicator unless scale_label). */
     nt_ui_element_data_t *text_data = cb_make_data(NULL, e->label_layer, NULL, -1.0F);
@@ -164,11 +154,11 @@ static void cb_emit_text(const cb_emit_args_t *e) {
      * (label_side != 0), BEFORE it for text-right. Otherwise text-left would
      * push the gap to the row's outer edge and butt the label against the box. */
     if (e->style->label_side != 0U) {
-        nt_ui_label(e->ctx, text_data, e->label, &text_style);
+        nt_ui_label(e->ctx, text_data, e->label, &e->style->text_base);
         CLAY(gap_decl) {}
     } else {
         CLAY(gap_decl) {}
-        nt_ui_label(e->ctx, text_data, e->label, &text_style);
+        nt_ui_label(e->ctx, text_data, e->label, &e->style->text_base);
     }
 }
 
@@ -242,8 +232,6 @@ static void cb_core(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
         state = NT_UI_CB_HOVER;
     }
     const nt_ui_cb_state_t *cell = &row[state];
-    const nt_atlas_region_ref_t box_ref = nt_ui_ref_or(cell->box, row[NT_UI_CB_IDLE].box);
-    const nt_atlas_region_ref_t check_ref = nt_ui_ref_or(cell->check, row[NT_UI_CB_IDLE].check);
     // #endregion
     // #region one anim call
     /* ONE combined target: state group at state_speed + value_t at value_speed. */
@@ -298,8 +286,6 @@ static void cb_core(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint
         .label = label,
         .style = style,
         .cell = cell,
-        .box_ref = box_ref,
-        .check_ref = check_ref,
         .eased_value = eased_value,
         .is_toggle = is_toggle,
         .indicator_layer = indicator_layer,
@@ -385,7 +371,7 @@ bool nt_ui_checkbox_tri(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
 
 nt_ui_checkbox_style_t nt_ui_checkbox_style_defaults(void) {
     /* Valid baseline: every cell scale/opacity = 1, no tint. Caller supplies art. */
-    const nt_ui_cb_state_t cell = {.box_tint = 0xFFFFFFFFU, .check_tint = 0xFFFFFFFFU, .text_color = 0U, .scale = 1.0F, .offset_x = 0.0F, .offset_y = 0.0F, .opacity = 1.0F};
+    const nt_ui_cb_state_t cell = {.box_tint = 0xFFFFFFFFU, .check_tint = 0xFFFFFFFFU, .scale = 1.0F, .offset_x = 0.0F, .offset_y = 0.0F, .opacity = 1.0F};
     nt_ui_checkbox_style_t s; /* memset, not = {0}: emscripten -Werror rejects {0} on this aggregate-first struct */
     memset(&s, 0, sizeof s);
     for (int i = 0; i < 4; ++i) {

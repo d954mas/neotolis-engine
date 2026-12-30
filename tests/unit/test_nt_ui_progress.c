@@ -216,18 +216,18 @@ static void test_crop_disables_slice9_on_reveal(void) {
     TEST_ASSERT_NOT_NULL(crop);
     /* Override flag set with all-zero borders -> walker's has_s9_override is true with zero src,
      * so it draws a plain quad rather than reading the atlas region's default slice9. */
-    TEST_ASSERT_TRUE((crop->flags & NT_UI_IMAGE_SLICE9_OVERRIDE) != 0U);
-    TEST_ASSERT_EQUAL_UINT16(0, crop->slice9_override[0]);
-    TEST_ASSERT_EQUAL_UINT16(0, crop->slice9_override[1]);
-    TEST_ASSERT_EQUAL_UINT16(0, crop->slice9_override[2]);
-    TEST_ASSERT_EQUAL_UINT16(0, crop->slice9_override[3]);
+    TEST_ASSERT_TRUE((crop->style.flags & NT_UI_IMAGE_SLICE9_OVERRIDE) != 0U);
+    TEST_ASSERT_EQUAL_UINT16(0, crop->style.slice9_lrtb[0]);
+    TEST_ASSERT_EQUAL_UINT16(0, crop->style.slice9_lrtb[1]);
+    TEST_ASSERT_EQUAL_UINT16(0, crop->style.slice9_lrtb[2]);
+    TEST_ASSERT_EQUAL_UINT16(0, crop->style.slice9_lrtb[3]);
 
     /* STRETCH honors slice9: the fill image must NOT carry the forced override flag. */
     init_style(NT_UI_FILL_STRETCH, NT_UI_FILL_LTR, 0.0F);
     progress_frame(0.5F);
     const nt_ui_image_payload_t *stretch = fill_image_payload();
     TEST_ASSERT_NOT_NULL(stretch);
-    TEST_ASSERT_TRUE((stretch->flags & NT_UI_IMAGE_SLICE9_OVERRIDE) == 0U);
+    TEST_ASSERT_TRUE((stretch->style.flags & NT_UI_IMAGE_SLICE9_OVERRIDE) == 0U);
 }
 
 /* ---- Test 4: all 4 directions place the fill on the correct edge (ASYMMETRIC track +

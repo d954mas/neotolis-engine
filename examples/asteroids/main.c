@@ -1181,16 +1181,16 @@ static void init_ui_styles(void) {
     const nt_atlas_region_ref_t pill = nt_atlas_ref(s_ui_atlas, ASSET_ATLAS_REGION_ASTEROIDS_UI_ATLAS_PILL.value);
     const nt_atlas_region_ref_t thumb = nt_atlas_ref(s_ui_atlas, ASSET_ATLAS_REGION_ASTEROIDS_UI_ATLAS_THUMB.value);
     s_ui_panel_art = rounded;
-    s_ui_button = (nt_ui_button_style_t){.idle = {.bg = rounded, .bg_tint = NT_RGBA8(37, 58, 73, 255), .scale = 1, .opacity = 1},
-                                         .hover = {.bg_tint = NT_RGBA8(50, 84, 103, 255), .scale = 1, .opacity = 1},
-                                         .pressed = {.bg_tint = NT_RGBA8(24, 110, 128, 255), .scale = 1, .opacity = 1},
-                                         .disabled = {.bg_tint = NT_RGBA8(28, 40, 49, 255), .scale = 1, .opacity = 0.45F},
+    s_ui_button = (nt_ui_button_style_t){.idle = {.bg = {rounded, NT_RGBA8(37, 58, 73, 255)}, .scale = 1, .opacity = 1},
+                                         .hover = {.bg = {rounded, NT_RGBA8(50, 84, 103, 255)}, .scale = 1, .opacity = 1},
+                                         .pressed = {.bg = {rounded, NT_RGBA8(24, 110, 128, 255)}, .scale = 1, .opacity = 1},
+                                         .disabled = {.bg = {rounded, NT_RGBA8(28, 40, 49, 255)}, .scale = 1, .opacity = 0.45F},
                                          .transition_speed = 18,
                                          .slice9_scale = 1};
     s_ui_primary = s_ui_button;
-    s_ui_primary.idle.bg_tint = NT_RGBA8(20, 111, 130, 255);
-    s_ui_primary.hover.bg_tint = NT_RGBA8(28, 142, 160, 255);
-    s_ui_primary.pressed.bg_tint = NT_RGBA8(15, 88, 106, 255);
+    s_ui_primary.idle.bg.color = NT_RGBA8(20, 111, 130, 255);
+    s_ui_primary.hover.bg.color = NT_RGBA8(28, 142, 160, 255);
+    s_ui_primary.pressed.bg.color = NT_RGBA8(15, 88, 106, 255);
     s_ui_toggle = nt_ui_checkbox_style_defaults();
     s_ui_toggle.box_w = 44;
     s_ui_toggle.box_h = 24;
@@ -1231,9 +1231,9 @@ static void init_ui_styles(void) {
     s_ui_tabs.font_size = 13;
     s_ui_tabs.accent = NT_RGBA8(67, 214, 230, 255);
     s_ui_tabs.bar_bg = NT_RGBA8(13, 24, 34, 255);
-    s_ui_tabs.idle.fill = 0;
-    s_ui_tabs.hover.fill = NT_RGBA8(35, 54, 68, 255);
-    s_ui_tabs.selected.fill = NT_RGBA8(28, 53, 66, 255);
+    s_ui_tabs.idle.bg.color = 0;
+    s_ui_tabs.hover.bg.color = NT_RGBA8(35, 54, 68, 255);
+    s_ui_tabs.selected.bg.color = NT_RGBA8(28, 53, 66, 255);
     s_ui_tabs.selected.scale = 1;
     s_ui_tabs.text = NT_RGBA8(157, 179, 194, 255);
     s_ui_tabs.text_selected = NT_RGBA8(238, 252, 255, 255);

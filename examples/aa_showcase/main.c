@@ -252,17 +252,17 @@ static nt_ui_button_style_t s_button_selected_style;
 static void init_button_styles(void) {
     s_button_style.idle.scale = 1.0F;
     s_button_style.idle.opacity = 1.0F;
-    s_button_style.idle.bg_tint = 0xFF2A3240U;
+    s_button_style.idle.bg.color = 0xFF2A3240U;
     s_button_style.hover = s_button_style.idle;
-    s_button_style.hover.bg_tint = 0xFF3A4658U;
+    s_button_style.hover.bg.color = 0xFF3A4658U;
     s_button_style.pressed = s_button_style.idle;
-    s_button_style.pressed.bg_tint = 0xFF4A5870U;
+    s_button_style.pressed.bg.color = 0xFF4A5870U;
     s_button_style.disabled = s_button_style.idle;
     s_button_style.slice9_scale = 1.0F;
     s_button_selected_style = s_button_style;
-    s_button_selected_style.idle.bg_tint = 0xFF3888FFU;
-    s_button_selected_style.hover.bg_tint = 0xFF3888FFU;
-    s_button_selected_style.pressed.bg_tint = 0xFF3888FFU;
+    s_button_selected_style.idle.bg.color = 0xFF3888FFU;
+    s_button_selected_style.hover.bg.color = 0xFF3888FFU;
+    s_button_selected_style.pressed.bg.color = 0xFF3888FFU;
 }
 
 /* One button of the anti-aliasing choice; picking it sets the mode and, for MSAA, the count. */
@@ -307,6 +307,10 @@ static void declare_scale_slider(void) {
     style.states[NT_UI_SLIDER_IDLE].track_tint = 0xFF2A3240U;
     style.states[NT_UI_SLIDER_IDLE].fill_tint = 0xFFFF8E38U;
     style.states[NT_UI_SLIDER_IDLE].thumb_tint = 0xFFEAF1FFU;
+    for (int i = NT_UI_SLIDER_HOVER; i <= NT_UI_SLIDER_DISABLED; i++) {
+        style.states[i] = style.states[NT_UI_SLIDER_IDLE];
+    }
+    style.states[NT_UI_SLIDER_DISABLED].opacity = 0.5F;
     style.states[NT_UI_SLIDER_HOVER].thumb_tint = 0xFFFFFFFFU;
     style.states[NT_UI_SLIDER_PRESSED].thumb_tint = 0xFFFFFFFFU;
     static const Clay_ElementDeclaration slider_decl = {

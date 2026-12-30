@@ -6,7 +6,7 @@
  * widget never owns the index. No popup: a tab is a plain click.
  *
  * Customizable game UI (button/checkbox parity): each tab visual is a per-state model (idle/hover/
- * selected) with an OPTIONAL atlas-ref bg (slice9), a tint, and a flat fallback color — atlas-free still
+ * selected) with a background (nt_ui_bg_t: tinted slice9 art or a flat fill) — atlas-free still
  * looks good. Hover/selected ease via nt_ui_anim through the data->layer xform channel. */
 
 #include <stdbool.h>
@@ -28,24 +28,18 @@ typedef enum { NT_UI_TABBAR_VERTICAL = 0, NT_UI_TABBAR_HORIZONTAL } nt_ui_tabbar
  * so a horizontal strip can underline (BOTTOM) while a vertical nav marks the leading LEFT edge. */
 typedef enum { NT_UI_TABBAR_ACCENT_NONE = 0, NT_UI_TABBAR_ACCENT_LEFT, NT_UI_TABBAR_ACCENT_RIGHT, NT_UI_TABBAR_ACCENT_TOP, NT_UI_TABBAR_ACCENT_BOTTOM } nt_ui_tabbar_accent_t;
 
-/* One tab visual state (idle/hover/selected). bg is an atomic nt_atlas_region_ref_t:
- *   non-idle atlas.id==0 -> inherit the idle state's WHOLE ref (region 0 is a valid index, so it can't
- *   double as a per-field sentinel); idle atlas.id==0 -> NO ART, fall back to the flat `fill` color.
- * `fill` is the flat fallback rect color (0xAABBGGRR; 0 = transparent, bar bg shows through).
- * `bg_tint` multiplies the atlas art (0xFFFFFFFF = no tint). scale/opacity are the eased render-only
- * transform applied through the data->layer xform channel. */
+/* One tab visual state (idle/hover/selected). scale/opacity are the eased render-only transform applied
+ * through the data->layer xform channel. */
 typedef struct {
-    nt_atlas_region_ref_t bg; /* atomic ref; atlas.id==0 = inherit idle.bg whole (idle = no art -> flat) */
-    uint32_t fill;            /* flat fallback rect color 0xAABBGGRR (0 = transparent) */
-    uint32_t bg_tint;         /* multiplies atlas art; 0xFFFFFFFF = no tint */
-    float scale;              /* eased render-only scale (1.0 = none) */
-    float opacity;            /* eased render-only opacity [0,1] */
+    nt_ui_bg_t bg;
+    float scale;   /* eased render-only scale (1.0 = none) */
+    float opacity; /* eased render-only opacity [0,1] */
 } nt_ui_tab_state_t;
-_Static_assert(sizeof(nt_ui_tab_state_t) == 32, "nt_ui_tab_state_t stable ABI (16 ref + 2 u32 + 2 float)");
+_Static_assert(sizeof(nt_ui_tab_state_t) == 32, "nt_ui_tab_state_t stable ABI (24 bg + 2 float)");
 
-/* Visual knobs. Colors are 0xAABBGGRR. Per-tab art/fill lives in the idle/hover/selected states. */
+/* Visual knobs. Colors are 0xAABBGGRR. Per-tab backgrounds live in the idle/hover/selected states. */
 typedef struct {
-    nt_ui_tab_state_t idle, hover, selected; /* per-state bg ref + flat fill + tint + eased scale/opacity */
+    nt_ui_tab_state_t idle, hover, selected; /* per-state background + eased scale/opacity */
     uint32_t bar_bg;                         /* the bar container background (0 = transparent) */
     uint32_t accent;                         /* active-tab accent bar color */
     uint32_t text;                           /* unselected tab text */
@@ -56,7 +50,7 @@ typedef struct {
     float value_speed;                       /* eases the selected accent-bar grow-in (0 = instant) */
     uint16_t tab_extent;                     /* px height (vertical) or width (horizontal) of each tab */
     uint16_t accent_px;                      /* px accent-bar thickness on the leading edge */
-    uint16_t corner_radius;                  /* px tab corner rounding */
+    uint16_t corner_radius;                  /* px rounding of a flat tab and of the accent; art has its own corners */
     uint16_t pad;                            /* px inner padding */
     uint16_t gap;                            /* px gap between tabs */
     uint16_t font_id;                        /* label font */
@@ -74,17 +68,16 @@ nt_ui_tabbar_style_t nt_ui_tabbar_style_defaults(void);
  * interaction; the GAME owns each tab's content (icon + text, a different icon when selected, badges).
  *
  * Usage:
- *   nt_ui_tabbar_begin(ctx, data, label_layer, base_id, style);
+ *   nt_ui_tabbar_begin(ctx, data, base_id, style);
  *   for (i ...) {
  *       bool clicked = nt_ui_tab_begin(ctx, i, i == active);   // tab element is now OPEN
- *       // declare content children here (nt_ui_image on the fill layer, nt_ui_label on label_layer)
+ *       // declare content children here (icons and labels, each on the layer the game picks)
  *       nt_ui_tab_end(ctx);
  *   }
  *   nt_ui_tabbar_end(ctx);
  *
- * Layers: bar bg + tab fills/icons draw on data->layer; labels on label_layer (split batches fills-then-
- * text). data may be NULL (fills fall to layer 0). */
-void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t base_id, const nt_ui_tabbar_style_t *style);
+ * The bar bg + tab fills draw on data->layer (NULL data = layer 0). */
+void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t base_id, const nt_ui_tabbar_style_t *style);
 
 /* Opens ONE tab element (id = mixed hash of base_id + index, collision-proof vs Clay anon child ids):
  * picks idle/hover/selected, runs one nt_ui_anim

@@ -88,11 +88,6 @@ _Static_assert(sizeof(nt_ui_dfs_frame_t) == 80, "nt_ui_dfs_frame_t fixed at 80B"
  *   a = m[0], b = m[4], c = m[1], d = m[5], tx = m[12], ty = m[13]
  * Callers (walker, hit-test, debug_zone fill) inline this indexing directly. */
 
-/* Packed 0xAABBGGRR -> Clay_Color (0..255), literal (no sentinel). Callers that
- * treat 0xFFFFFFFF as "no tint" must guard it before calling. Routes the packed
- * layout through nt_color (the canonical home) then scales [0,1]->0..255; the
- * byte/255*255 round-trip is exact for all 256 byte values, so output is
- * byte-identical to a direct byte extract. */
 /* model = world × T(ox, oy) × S(sx, -sy, 1). Sprite and text renderers are Y-up locally while layout
  * is Y-down, so col1 is negated — here and nowhere else. Glyphs read upright under any world_mat4
  * (2D ortho, 3D billboard via negative scale_y, inspector screen-space) for the same reason. */
@@ -117,13 +112,6 @@ static inline Clay_Color nt_ui_unpack_abgr(uint32_t packed) {
 
 /* Clay_Color -> 0xAABBGGRR: Clay's floats are already byte scale (0..255, unclamped), so each rounds straight to a byte. */
 static inline uint32_t nt_ui_pack_clay(Clay_Color c) { return nt_color_round_u8(c.r) | (nt_color_round_u8(c.g) << 8) | (nt_color_round_u8(c.b) << 16) | (nt_color_round_u8(c.a) << 24); }
-
-/* 0xAABBGGRR -> Clay_Color with the IMAGE "no tint" sentinel: 0xFFFFFFFF -> {0}
- * (the walker maps a {0,0,0,0} backgroundColor back to white). Text must NOT use this. */
-static inline Clay_Color nt_ui_unpack_tint(uint32_t packed) { return (packed == 0xFFFFFFFFU) ? (Clay_Color){0} : nt_ui_unpack_abgr(packed); }
-
-/* Atomic ref inherit: the whole ref if its atlas is set, else `fallback`. */
-static inline nt_atlas_region_ref_t nt_ui_ref_or(nt_atlas_region_ref_t ref, nt_atlas_region_ref_t fallback) { return (ref.atlas.id != 0U) ? ref : fallback; }
 
 /* Shared scalar clamps for the widget TUs (fill/progress/scroll/slider). */
 static inline float nt_ui_clampf(float v, float lo, float hi) {
@@ -288,7 +276,6 @@ struct nt_ui_context {
         const void *style; /* nt_ui_tabbar_style_t* (void to keep the internal header widget-agnostic) */
         uint32_t base_id;
         uint8_t fill_layer;
-        uint8_t label_layer;
         bool active;
     } pending_tabbar;
     struct {
@@ -525,20 +512,8 @@ int32_t nt_ui_internal_collect_tree_rows(const nt_ui_context_t *ctx, nt_ui_inspe
 typedef struct nt_ui_inspector_element_info {
     bool found;
     float bbox_x, bbox_y, bbox_w, bbox_h;
-    uint8_t layout_direction; /* matches Clay_LayoutDirection */
-    uint16_t padding_l, padding_r, padding_t, padding_b;
-    uint16_t child_gap;
-    uint8_t child_align_x;
-    uint8_t child_align_y;
     const char *id_string;
     uint16_t id_string_len;
-    uint8_t config_mask;
-    float bg_r, bg_g, bg_b, bg_a;
-    float corner_tl, corner_tr, corner_bl, corner_br;
-    uint16_t text_font_size;
-    uint16_t text_font_id;
-    float text_color_r, text_color_g, text_color_b, text_color_a;
-    uint8_t text_align; /* 0=LEFT 1=CENTER 2=RIGHT */
 } nt_ui_inspector_element_info_t;
 
 nt_ui_inspector_element_info_t nt_ui_internal_get_element_info(const nt_ui_context_t *ctx, uint32_t id);
@@ -588,7 +563,10 @@ bool nt_ui_internal_white(nt_ui_context_t *ctx);
 
 /* A frame-scratch IMAGE payload of the ref's region, or NULL when it is unset or unresolved: a NULL
  * imageData draws no image. */
-nt_ui_image_payload_t *nt_ui_internal_image_payload(nt_atlas_region_ref_t ref, float slice9_scale);
+nt_ui_image_payload_t *nt_ui_internal_image_payload(nt_atlas_region_ref_t ref, float slice9_scale, uint32_t color_packed);
+
+/* Puts a widget background on decl: the art tinted by color, or the fill. */
+void nt_ui_internal_apply_bg(Clay_ElementDeclaration *decl, const nt_ui_bg_t *bg, float slice9_scale);
 
 void nt_ui_internal_emit_filled_quad(nt_atlas_sprite_t sprite, const float v[4][2], uint32_t color);
 

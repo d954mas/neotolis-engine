@@ -2,7 +2,7 @@
 #define NT_UI_SLIDER_H
 
 /* Interactive slider (float + int): track + fill + thumb, each a per-state
- * nt_atlas_region_ref_t with inherit-from-idle and no-art skip. Value lives in the GAME
+ * nt_atlas_region_ref_t; a part without art is not drawn. Value lives in the GAME
  * (float* / int*); the engine stores only the eased visual (value_t) and the press-scoped
  * drag offset. Press ON the thumb grabs with offset (relative drag); press on the track
  * jumps to the click point. Thumb tracks the value 1:1 during drag; a game-driven value
@@ -21,12 +21,10 @@ typedef struct nt_ui_context nt_ui_context_t;
 
 extern const nt_ui_widget_def_t NT_UI_SLIDER_DEF;
 
-/* 4-state index: idle/hover/pressed/disabled (inherit-from-idle). */
+/* 4-state index: idle/hover/pressed/disabled. */
 enum { NT_UI_SLIDER_IDLE = 0, NT_UI_SLIDER_HOVER, NT_UI_SLIDER_PRESSED, NT_UI_SLIDER_DISABLED };
 
-/* One cell of the 4-state grid. track/fill/thumb are atomic nt_atlas_region_ref_t:
- *   non-idle atlas.id==0 -> inherit the idle cell's WHOLE ref;
- *   idle terminal atlas.id==0 -> NO ART (that part skips its IMAGE). */
+/* One cell of the 4-state grid. atlas.id==0 = that part is not drawn in this state. */
 typedef struct {
     nt_atlas_region_ref_t track, fill, thumb;
     uint32_t track_tint, fill_tint, thumb_tint; /* 0xFFFFFFFF = no tint */
@@ -40,7 +38,7 @@ _Static_assert(sizeof(nt_ui_slider_cell_t) == 64, "nt_ui_slider_cell_t stable AB
 typedef enum { NT_UI_SLIDER_HORIZONTAL = 0, NT_UI_SLIDER_VERTICAL } nt_ui_slider_orientation_t;
 
 typedef struct {
-    nt_ui_slider_cell_t states[4];          /* idle/hover/pressed/disabled, inherit-from-idle */
+    nt_ui_slider_cell_t states[4];          /* idle/hover/pressed/disabled */
     float track_w, track_h;                 /* track FIXED layout px; asserted > 0 */
     float thumb_w, thumb_h;                 /* thumb FIXED layout px; asserted finite >= 0 */
     nt_ui_fill_mode_t fill_mode;            /* STRETCH (slice9) | CROP */

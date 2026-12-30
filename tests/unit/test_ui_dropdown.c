@@ -72,8 +72,8 @@ static void test_dropdown_defaults_valid(void) {
     TEST_ASSERT_EQUAL_UINT(0U, st.list_scroll.thumb_ref.atlas.id);
     TEST_ASSERT_TRUE(st.list_scroll.scroll_y);
     /* Atlas-free baseline: per-state bgs carry no art (flat fallback path). */
-    TEST_ASSERT_EQUAL_UINT(0U, st.trigger_idle.bg.atlas.id);
-    TEST_ASSERT_EQUAL_UINT(0U, st.row_idle.bg.atlas.id);
+    TEST_ASSERT_EQUAL_UINT(0U, st.trigger_idle.bg.art.atlas.id);
+    TEST_ASSERT_EQUAL_UINT(0U, st.row_idle.bg.art.atlas.id);
     TEST_ASSERT_TRUE(st.trigger_idle.scale > 0.0F);
     TEST_ASSERT_TRUE(st.row_selected.scale > 0.0F);
     /* Default is text-only (no icon gutter). */
@@ -129,6 +129,31 @@ static void combo_open_by_click(float tx, float ty, const char *const *labels, i
         combo_im_frame(&seq[k], tx, ty, labels, count, selected, st, NULL);
     }
     TEST_ASSERT_TRUE_MESSAGE(nt_ui_is_open(s_fx.ctx, DD_A), "a trigger click opens the list");
+}
+
+/* ---- Trigger and panel art carry their colors in the payload; neither leaves a fill behind. ---- */
+static void test_dropdown_art_backgrounds(void) {
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    nt_ui_dropdown_style_t st = nt_ui_dropdown_style_defaults();
+    st.trigger_idle.bg = st.trigger_hover.bg = st.trigger_pressed.bg = (nt_ui_bg_t){art, 0x00FFFFFFU};
+    st.panel = (nt_ui_bg_t){art, 0xFF2060A0U};
+    int selected = -1;
+    combo_open_by_click(30.0F, 30.0F, s_short, 3, &selected, &st);
+    const nt_pointer_t away = ui_fx_pointer(700.0F, 500.0F, false, false, false);
+    combo_im_frame(&away, 30.0F, 30.0F, s_short, 3, &selected, &st, NULL);
+    uint32_t trigger = 0;
+    uint32_t panel = 0;
+    for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
+        const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
+        TEST_ASSERT_NOT_EQUAL_INT(CLAY_RENDER_COMMAND_TYPE_RECTANGLE, c->commandType); /* idle rows have no fill */
+        if (c->commandType == CLAY_RENDER_COMMAND_TYPE_IMAGE) {
+            const uint32_t color = ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->style.color_packed;
+            trigger += (color == 0x00FFFFFFU) ? 1U : 0U;
+            panel += (color == 0xFF2060A0U) ? 1U : 0U;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT32(1U, trigger);
+    TEST_ASSERT_EQUAL_UINT32(1U, panel);
 }
 
 /* ---- A trigger click opens the list (combo_begin's step). ---- */
@@ -290,7 +315,7 @@ static void test_dropdown_long_list_shows_scrollbar(void) {
     TEST_ASSERT_TRUE_MESSAGE(opacity > 0.0F, "ALWAYS-visible scrollbar must be opaque");
 }
 
-/* ---- Showcase-fidelity scrollbar: replicate the City dropdown EXACTLY (panel_art slice9 bg, icon
+/* ---- Showcase-fidelity scrollbar: replicate the City dropdown EXACTLY (slice9 panel art, icon
  *      gutter, eased open, ALWAYS bar via embedded list_scroll) and assert the y-bar still emits with
  *      real geometry on the combo list path. ---- */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -301,8 +326,8 @@ static void test_dropdown_long_list_scrollbar_showcase_fidelity(void) {
     st.icon_size = 22U;
     st.open_ease_speed = 14.0F; /* eased open, like the showcase */
     /* IMAGE panel + bar sprites, exactly mirroring s_dropdown_dark. */
-    st.panel_bg = nt_atlas_ref((nt_resource_t){.id = 1U}, 0x200U);
-    st.panel_tint = 0xFFB0AAA4U;
+    st.panel.art = nt_atlas_ref((nt_resource_t){.id = 1U}, 0x200U);
+    st.panel.color = 0xFFB0AAA4U;
     st.list_scroll = nt_ui_scroll_style_defaults();
     st.list_scroll.track_ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH); /* real art: the probe reads what is drawn */
     st.list_scroll.thumb_ref = st.list_scroll.track_ref;
@@ -737,7 +762,7 @@ static void test_dropdown_custom_selectable_click_selects(void) {
 /* The custom row's fill in the last frame is its hover fill; idle rows draw no fill. */
 static bool combo_custom_row_hover_lit(void) {
     const uint32_t row_id = nt_ui_dropdown_test_combo_row_id(DD_A, ROW_KEY(0));
-    const Clay_Color hover = nt_ui_unpack_abgr(nt_ui_dropdown_style_defaults().row_hover.fill);
+    const Clay_Color hover = nt_ui_unpack_abgr(nt_ui_dropdown_style_defaults().row_hover.bg.color);
     const Clay_RenderCommandArray *arr = &s_fx.ctx->frozen_cmds;
     for (int32_t i = 0; i < arr->length; ++i) {
         const Clay_RenderCommand *c = &arr->internalArray[i];
@@ -778,6 +803,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_dropdown_abi_size);
     RUN_TEST(test_dropdown_defaults_valid);
+    RUN_TEST(test_dropdown_art_backgrounds);
     RUN_TEST(test_dropdown_trigger_click_opens);
     RUN_TEST(test_dropdown_combo_keyboard);
     RUN_TEST(test_dropdown_preview_trigger_click_opens);

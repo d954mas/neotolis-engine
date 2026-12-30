@@ -142,16 +142,14 @@ static inline void nt_color_oklab_to_linear_rgb(nt_oklab_t o, float out_rgb[3]) 
 }
 // NOLINTEND(readability-math-missing-parentheses)
 
-/* Packed sRGB 0xAABBGGRR -> OKLab (L,a,b) + linear alpha. `with_alpha`==false yields the
- * colour's L,a,b at alpha 0 so an appearing/disappearing channel cross-fades its alpha. */
-static inline nt_oklab_t nt_color_packed_to_oklab(uint32_t packed, bool with_alpha) {
+/* Packed sRGB 0xAABBGGRR -> OKLab (L,a,b) + linear alpha. */
+static inline nt_oklab_t nt_color_packed_to_oklab(uint32_t packed) {
     float rgba[4];
     nt_color_unpack(packed, rgba);
     const float r = nt_color_srgb_to_linear(rgba[0]);
     const float g = nt_color_srgb_to_linear(rgba[1]);
     const float b = nt_color_srgb_to_linear(rgba[2]);
-    nt_oklab_t o = nt_color_linear_rgb_to_oklab(r, g, b, with_alpha ? rgba[3] : 0.0F);
-    return o;
+    return nt_color_linear_rgb_to_oklab(r, g, b, rgba[3]);
 }
 
 /* OKLab (L,a,b) + linear alpha -> packed 0xAABBGGRR. Out-of-sRGB interpolants saturate in the pack,
@@ -168,12 +166,15 @@ static inline uint32_t nt_color_oklab_to_packed(nt_oklab_t o) {
     return nt_color_pack(rgba);
 }
 
-/* cur += (tgt - cur) * t for all four lanes (L,a,b eased perceptually; alpha eased linearly). */
+/* Moves cur toward tgt by t, alpha linearly. L,a,b mix by coverage (premultiplied), so a transparent end adds
+ * no color of its own: a fade to or from alpha 0 keeps the visible color. */
 static inline void nt_color_oklab_lerp(nt_oklab_t *cur, nt_oklab_t tgt, float t) {
-    cur->l += (tgt.l - cur->l) * t;
-    cur->a += (tgt.a - cur->a) * t;
-    cur->b += (tgt.b - cur->b) * t;
-    cur->alpha += (tgt.alpha - cur->alpha) * t;
+    const float alpha = cur->alpha + ((tgt.alpha - cur->alpha) * t);
+    const float w = (alpha > 0.0F) ? (tgt.alpha * t / alpha) : t;
+    cur->l += (tgt.l - cur->l) * w;
+    cur->a += (tgt.a - cur->a) * w;
+    cur->b += (tgt.b - cur->b) * w;
+    cur->alpha = alpha;
 }
 
 #endif /* NT_COLOR_H */

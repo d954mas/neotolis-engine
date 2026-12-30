@@ -140,7 +140,7 @@ static nt_ui_input_style_t s_input_dark, s_input_light;
 static nt_ui_input_style_t s_input_caret_dark, s_input_caret_light;
 static nt_ui_input_style_t s_input_sel_dark, s_input_sel_light;
 /* Sprite-backed variant: a 9-slice panel frame as the field background (idle vs focused art swap),
- * theme-agnostic. Shows bg_art/focused_bg_art -- the .image + tint convention shared with panel/button. */
+ * theme-agnostic. Shows a sprite per state in skin[].bg. */
 static nt_ui_input_style_t s_input_art;
 
 /* Slice9 panel image style (untinted, atlas-default slice9). */
@@ -663,6 +663,17 @@ static const showcase_entry_t g_tabs[] = {
 // #endregion
 
 // #region init styles (fill late-bound refs into dark/light variants)
+/* Every state keeps the row's idle look; disabled dims it like the buttons. */
+static void checkbox_states_from_idle(nt_ui_checkbox_style_t *style) {
+    nt_ui_cb_state_t *const rows[] = {style->unchecked, style->checked, style->mixed};
+    for (size_t r = 0; r < NT_COUNTOF(rows); r++) {
+        for (int i = NT_UI_CB_HOVER; i <= NT_UI_CB_DISABLED; i++) {
+            rows[r][i] = rows[r][NT_UI_CB_IDLE];
+        }
+        rows[r][NT_UI_CB_DISABLED].opacity = 0.4F;
+    }
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void init_styles(void) {
     const nt_atlas_region_ref_t box = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS_BOX_OFF.value);
@@ -693,22 +704,22 @@ static void init_styles(void) {
     s_tabs_icon_idle_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS_ICON_BUNNY.value);
     s_tabs_icon_sel_ref = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS_CHECKMARK.value);
 
-    /* Flat buttons: no atlas art (idle.bg.atlas.id stays 0); solid bg via per-state bg_tint. */
+    /* Flat buttons: no atlas art (bg.art stays unset); solid bg via per-state bg.color. */
     nt_ui_button_style_t flat_primary = {
-        .idle = {.bg_tint = 0xFFCC7A3CU, .scale = 1.0F, .opacity = 1.0F},                       /* solid blue */
-        .hover = {.bg_tint = 0xFFE08F4FU, .scale = 1.05F, .opacity = 1.0F},                     /* lighter */
-        .pressed = {.bg_tint = 0xFFA86230U, .scale = 0.95F, .offset_y = 2.0F, .opacity = 1.0F}, /* darker */
-        .disabled = {.bg_tint = 0xFFCC7A3CU, .scale = 1.0F, .opacity = 0.4F},
+        .idle = {.bg = {.color = 0xFFCC7A3CU}, .scale = 1.0F, .opacity = 1.0F},                       /* solid blue */
+        .hover = {.bg = {.color = 0xFFE08F4FU}, .scale = 1.05F, .opacity = 1.0F},                     /* lighter */
+        .pressed = {.bg = {.color = 0xFFA86230U}, .scale = 0.95F, .offset_y = 2.0F, .opacity = 1.0F}, /* darker */
+        .disabled = {.bg = {.color = 0xFFCC7A3CU}, .scale = 1.0F, .opacity = 0.4F},
         .transition_speed = 12.0F,
         .hit_padding_lrtb = {16, 16, 16, 16},
         .slice9_scale = 1.0F,
     };
     /* Flat secondary: same shape, green tints. */
     nt_ui_button_style_t flat_secondary = flat_primary;
-    flat_secondary.idle.bg_tint = 0xFF5FA84FU;
-    flat_secondary.hover.bg_tint = 0xFF72C25FU;
-    flat_secondary.pressed.bg_tint = 0xFF4A8A3CU;
-    flat_secondary.disabled.bg_tint = 0xFF5FA84FU;
+    flat_secondary.idle.bg.color = 0xFF5FA84FU;
+    flat_secondary.hover.bg.color = 0xFF72C25FU;
+    flat_secondary.pressed.bg.color = 0xFF4A8A3CU;
+    flat_secondary.disabled.bg.color = 0xFF5FA84FU;
 
     /* Flat styles are theme-agnostic -> dark == light. */
     s_btn_primary_dark = flat_primary;
@@ -724,20 +735,16 @@ static void init_styles(void) {
     s_btn_scale_dark.pressed.offset_y = 0.0F;
     s_btn_scale_light = s_btn_scale_dark;
 
-    /* Per-state art swap: bg_tint stays no-tint (0xFFFFFFFF) so the art shows its own color. */
-    nt_ui_button_style_t swap_base = {
-        .idle = {.bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F},
-        .hover = {.bg_tint = 0xFFFFFFFFU, .scale = 1.05F, .opacity = 1.0F},
-        .pressed = {.bg_tint = 0xFFFFFFFFU, .scale = 0.95F, .offset_y = 2.0F, .opacity = 1.0F},
-        .disabled = {.bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 0.4F},
+    /* Per-state art swap: bg.color stays white so the art shows its own color. */
+    s_btn_swap_dark = (nt_ui_button_style_t){
+        .idle = {.bg = {btn_blue, 0xFFFFFFFFU}, .scale = 1.0F, .opacity = 1.0F},
+        .hover = {.bg = {btn_green, 0xFFFFFFFFU}, .scale = 1.05F, .opacity = 1.0F},
+        .pressed = {.bg = {btn_red, 0xFFFFFFFFU}, .scale = 0.95F, .offset_y = 2.0F, .opacity = 1.0F},
+        .disabled = {.bg = {btn_blue, 0xFFFFFFFFU}, .scale = 1.0F, .opacity = 0.4F},
         .transition_speed = 12.0F,
         .hit_padding_lrtb = {16, 16, 16, 16},
         .slice9_scale = 1.0F,
     };
-    s_btn_swap_dark = swap_base;
-    s_btn_swap_dark.idle.bg = btn_blue;
-    s_btn_swap_dark.hover.bg = btn_green;
-    s_btn_swap_dark.pressed.bg = btn_red;
     s_btn_swap_light = s_btn_swap_dark;
 
     /* No-pad variant: zero hit padding so visual == hit. */
@@ -748,12 +755,12 @@ static void init_styles(void) {
     s_btn_nopad_dark.hit_padding_lrtb[3] = 0;
     s_btn_nopad_light = s_btn_nopad_dark;
 
-    /* Tab-row target: idle bg_tint 0xFFFFFFFF is no-tint, so the row's CLAY bg shows through. */
+    /* Tab-row target: no idle fill, so the row's CLAY bg shows through. */
     nt_ui_button_style_t listrow_base = {
-        .idle = {.bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F},
-        .hover = {.bg_tint = 0x22FFFFFFU, .scale = 1.0F, .opacity = 1.0F},   /* ~13% white lighten */
-        .pressed = {.bg_tint = 0x3AFFFFFFU, .scale = 1.0F, .opacity = 1.0F}, /* ~23% white lighten */
-        .disabled = {.bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F},
+        .idle = {.scale = 1.0F, .opacity = 1.0F},
+        .hover = {.bg = {.color = 0x22FFFFFFU}, .scale = 1.0F, .opacity = 1.0F},   /* ~13% white lighten */
+        .pressed = {.bg = {.color = 0x3AFFFFFFU}, .scale = 1.0F, .opacity = 1.0F}, /* ~23% white lighten */
+        .disabled = {.scale = 1.0F, .opacity = 1.0F},
         .transition_speed = 16.0F,
         .hit_padding_lrtb = {0, 0, 0, 0},
         .slice9_scale = 1.0F,
@@ -779,12 +786,7 @@ static void init_styles(void) {
     check_base.mixed[NT_UI_CB_IDLE].box = box;
     check_base.mixed[NT_UI_CB_IDLE].check = mixed_dash;
     check_base.mixed[NT_UI_CB_IDLE].check_tint = 0xFF40C0FF; /* amber (0xAABBGGRR) */
-    /* Disabled dim: box/check refs left {0} inherit the idle art (engine ref_or); only opacity
-     * differs per cell (no fallback), so set it here to match the buttons' 0.4 disabled dim.
-     * On check_base => radio/toggle inherit the same disabled look. */
-    check_base.unchecked[NT_UI_CB_DISABLED].opacity = 0.4F;
-    check_base.checked[NT_UI_CB_DISABLED].opacity = 0.4F;
-    check_base.mixed[NT_UI_CB_DISABLED].opacity = 0.4F;
+    checkbox_states_from_idle(&check_base);
     s_check_dark = check_base;
     s_check_light = check_base;
     s_check_light.text_base.color = NT_RGBA8(30, 32, 40, 255);
@@ -801,6 +803,7 @@ static void init_styles(void) {
     radio_base.checked[NT_UI_CB_IDLE].box = ring;
     radio_base.checked[NT_UI_CB_IDLE].check = dot;
     radio_base.checked[NT_UI_CB_IDLE].check_tint = 0xFF6CC0F0;
+    checkbox_states_from_idle(&radio_base);
     s_radio_dark = radio_base;
     s_radio_light = radio_base;
     s_radio_light.text_base.color = NT_RGBA8(30, 32, 40, 255);
@@ -820,6 +823,7 @@ static void init_styles(void) {
     switch_base.checked[NT_UI_CB_IDLE].box = track_on;
     switch_base.checked[NT_UI_CB_IDLE].check = thumb;
     switch_base.checked[NT_UI_CB_IDLE].check_tint = 0xFFFFFFFF;
+    checkbox_states_from_idle(&switch_base);
     s_switch_dark = switch_base;
     s_switch_light = switch_base;
     s_switch_light.text_base.color = NT_RGBA8(30, 32, 40, 255);
@@ -836,6 +840,10 @@ static void init_styles(void) {
     slider_base.states[NT_UI_SLIDER_IDLE].track = bar_track;
     slider_base.states[NT_UI_SLIDER_IDLE].fill = bar_fill;
     slider_base.states[NT_UI_SLIDER_IDLE].thumb = thumb;
+    for (int i = NT_UI_SLIDER_HOVER; i <= NT_UI_SLIDER_DISABLED; i++) {
+        slider_base.states[i] = slider_base.states[NT_UI_SLIDER_IDLE];
+    }
+    slider_base.states[NT_UI_SLIDER_DISABLED].opacity = 0.5F;
     s_slider_dark = slider_base;
     s_slider_light = slider_base;
 
@@ -936,9 +944,10 @@ static void init_styles(void) {
     s_input_light = input_base;
     s_input_light.text.color = NT_RGBA8(28, 30, 38, 255);
     s_input_light.placeholder.color = NT_RGBA8(150, 154, 162, 255); /* dimmed grey on the light bg */
-    s_input_light.skin[NT_UI_INPUT_IDLE].bg_color = 0xFFF0F0F0U;
-    s_input_light.skin[NT_UI_INPUT_FOCUSED].bg_color = 0xFFFFFFFFU;
-    s_input_light.skin[NT_UI_INPUT_DISABLED] = (nt_ui_input_skin_t){.bg_color = 0xFFD8D8D8U, .border_color = 0xFFB0B0B0U}; /* light-theme greyed */
+    s_input_light.skin[NT_UI_INPUT_IDLE].bg.color = 0xFFF0F0F0U;
+    s_input_light.skin[NT_UI_INPUT_HOVER] = s_input_light.skin[NT_UI_INPUT_IDLE];
+    s_input_light.skin[NT_UI_INPUT_FOCUSED].bg.color = 0xFFFFFFFFU;
+    s_input_light.skin[NT_UI_INPUT_DISABLED] = (nt_ui_input_skin_t){.bg = {.color = 0xFFD8D8D8U}, .border_color = 0xFFB0B0B0U}; /* light-theme greyed */
     s_input_light.caret_color = 0xFF202020U;
 
     /* Caret variant: a thick, bright-amber caret that never blinks (blink_rate <= 0 = always on) --
@@ -962,16 +971,15 @@ static void init_styles(void) {
     s_input_sel_light.caret_blink_rate = 0.4F;
 
     /* Sprite background: a 9-slice panel frame per state -- idle beige, hover brown, focused blue -- so
-     * the field shows three distinct frame arts (skin[]) on interaction. bg_color stays 0 (untinted) so
+     * the field shows three distinct frame arts (skin[]) on interaction. bg.color is white (untinted) so
      * each frame draws its natural color; the frames are light enough that the dark text reads. */
     s_input_art = input_base;
     s_input_art.text.color = NT_RGBA8(28, 30, 38, 255);
     s_input_art.placeholder.color = NT_RGBA8(90, 80, 70, 255);
     s_input_art.caret_color = 0xFF202020U;
-    /* bg_color stays 0 (untinted); each state shows a distinct frame sprite. */
-    s_input_art.skin[NT_UI_INPUT_IDLE] = (nt_ui_input_skin_t){.bg_art = s_panel_beige_ref};
-    s_input_art.skin[NT_UI_INPUT_HOVER] = (nt_ui_input_skin_t){.bg_art = s_panel_brown_ref};
-    s_input_art.skin[NT_UI_INPUT_FOCUSED] = (nt_ui_input_skin_t){.bg_art = s_panel_blue_ref};
+    s_input_art.skin[NT_UI_INPUT_IDLE] = (nt_ui_input_skin_t){.bg = {s_panel_beige_ref, 0xFFFFFFFFU}};
+    s_input_art.skin[NT_UI_INPUT_HOVER] = (nt_ui_input_skin_t){.bg = {s_panel_brown_ref, 0xFFFFFFFFU}};
+    s_input_art.skin[NT_UI_INPUT_FOCUSED] = (nt_ui_input_skin_t){.bg = {s_panel_blue_ref, 0xFFFFFFFFU}};
     s_input_art.border_width = 0.0F; /* frame lives in the art now, no vector border */
 
     /* Modal: only backdrop_color flips per palette; the props panel sets its alpha. */
@@ -987,7 +995,7 @@ static void init_styles(void) {
      * NO clashing solid-blue button. States differentiate by tint only: muted idle -> lifted hover ->
      * brightened pressed/selected, with a warm accent on the selected row. The chevron eases its open-
      * rotation; an icon gutter aligns iconed + text-only rows. The long list shows a scrollbar (scroll_track
-     * / bar_thumb sprites). Flat colors stay as the atlas-free fallback. corner_radius is moot for IMAGE bg. ---- */
+     * / bar_thumb sprites). ---- */
     s_dropdown_dark = nt_ui_dropdown_style_defaults();
     s_dropdown_dark.row_height = 30U;
     s_dropdown_dark.max_visible_rows = 6U; /* the long city list scrolls past this */
@@ -996,23 +1004,16 @@ static void init_styles(void) {
     s_dropdown_dark.chevron_tint = 0xFFE8F0FCU;
     s_dropdown_dark.slice9_scale = 1.0F;
     /* Trigger: the panel sprite tinted per-state (muted idle -> lifted hover -> brightened pressed). */
-    s_dropdown_dark.trigger_idle.bg = s_panel_brown_ref;
-    s_dropdown_dark.trigger_idle.bg_tint = 0xFF8C8C8CU; /* muted neutral at rest */
-    s_dropdown_dark.trigger_idle.fill = 0xFF3A3A3AU;    /* atlas-free fallback */
-    s_dropdown_dark.trigger_hover.bg = s_panel_brown_ref;
-    s_dropdown_dark.trigger_hover.bg_tint = 0xFFB0AAA4U; /* lifted on hover */
-    s_dropdown_dark.trigger_hover.fill = 0xFF464646U;
-    s_dropdown_dark.trigger_pressed.bg = s_panel_brown_ref;
-    s_dropdown_dark.trigger_pressed.bg_tint = 0xFFD6CDC6U; /* brightened while held */
-    s_dropdown_dark.trigger_pressed.fill = 0xFF2E2E2EU;
+    s_dropdown_dark.trigger_idle.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFF8C8C8CU};
+    s_dropdown_dark.trigger_hover.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFFB0AAA4U};
+    s_dropdown_dark.trigger_pressed.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFFD6CDC6U};
     s_dropdown_dark.trigger_pressed.scale = 0.98F;
     /* List panel: the same panel_brown slice9 frame; rows ride flat fills over it (transparent idle so the
      * panel shows through), with a warm accent on the selected row — one cohesive family. */
-    s_dropdown_dark.panel_bg = s_panel_brown_ref;
-    s_dropdown_dark.panel_tint = 0xFFB0AAA4U;     /* lift the panel so rows read against it */
-    s_dropdown_dark.row_hover.fill = 0x40FFFFFFU; /* translucent white wash on hover */
-    s_dropdown_dark.row_pressed.fill = 0xFF4A3A34U;
-    s_dropdown_dark.row_selected.fill = 0xFF50B0E0U; /* warm gold accent, matches the tab-bar accent */
+    s_dropdown_dark.panel = (nt_ui_bg_t){s_panel_brown_ref, 0xFFB0AAA4U}; /* lift the panel so rows read against it */
+    s_dropdown_dark.row_hover.bg.color = 0x40FFFFFFU;                     /* translucent white wash on hover */
+    s_dropdown_dark.row_pressed.bg.color = 0xFF4A3A34U;
+    s_dropdown_dark.row_selected.bg.color = 0xFF50B0E0U; /* warm gold accent, matches the tab-bar accent */
     s_dropdown_dark.trigger_text = 0xFFFCF7F5U;
     s_dropdown_dark.row_text = 0xFFFCF7F5U;
     /* Game owns the list scroll feel + bar via the embedded list_scroll style; wire the bar sprites so the
@@ -1027,13 +1028,13 @@ static void init_styles(void) {
     s_dropdown_light.trigger_text = 0xFF381C0CU;
     s_dropdown_light.row_text = 0xFF381C0CU;
     s_dropdown_light.chevron_tint = 0xFF24364CU;
-    s_dropdown_light.trigger_idle.bg_tint = 0xFFC4C4C4U; /* lighter neutral on the pale card */
-    s_dropdown_light.trigger_hover.bg_tint = 0xFFE0DAD4U;
-    s_dropdown_light.trigger_pressed.bg_tint = 0xFFFFFFFFU;
-    s_dropdown_light.panel_tint = 0xFFFFFFFFU;     /* full warm panel on the pale theme */
-    s_dropdown_light.row_hover.fill = 0x30000000U; /* translucent dark wash on hover */
-    s_dropdown_light.row_pressed.fill = 0xFFF0B68AU;
-    s_dropdown_light.row_selected.fill = 0xFF3C8CC8U; /* warm amber accent for the pale theme */
+    s_dropdown_light.trigger_idle.bg.color = 0xFFC4C4C4U; /* lighter neutral on the pale card */
+    s_dropdown_light.trigger_hover.bg.color = 0xFFE0DAD4U;
+    s_dropdown_light.trigger_pressed.bg.color = 0xFFFFFFFFU;
+    s_dropdown_light.panel.color = 0xFFFFFFFFU;        /* full warm panel on the pale theme */
+    s_dropdown_light.row_hover.bg.color = 0x30000000U; /* translucent dark wash on hover */
+    s_dropdown_light.row_pressed.bg.color = 0xFFF0B68AU;
+    s_dropdown_light.row_selected.bg.color = 0xFF3C8CC8U; /* warm amber accent for the pale theme */
 
     /* ---- Tooltip: a short reveal delay; dark uses the panel_blue slice9 frame + a caret pointing at the
      * target (flips ABOVE near the bottom border). Light flips to a pale flat panel + dark text, keeping
@@ -1042,14 +1043,12 @@ static void init_styles(void) {
     s_tooltip_dark.delay_secs = 0.5F;
     s_tooltip_dark.font_size = 16.0F;
     s_tooltip_dark.open_ease_speed = 14.0F; /* demo the new open-tween knob: the tooltip eases open */
-    s_tooltip_dark.panel_art = s_panel_blue_ref;
-    s_tooltip_dark.panel_tint = 0xFFFFFFFFU;
+    s_tooltip_dark.panel = (nt_ui_bg_t){s_panel_blue_ref, 0xFFFFFFFFU};
     s_tooltip_dark.caret = s_caret_ref;
     s_tooltip_dark.caret_tint = 0xFFCFE2FAU; /* pale blue caret matching the panel_blue frame */
     s_tooltip_dark.caret_size = 14U;
     s_tooltip_light = s_tooltip_dark;
-    s_tooltip_light.panel_art = (nt_atlas_region_ref_t){0}; /* flat pale panel on the light theme (no art) */
-    s_tooltip_light.panel_bg = 0xFFF4F4F4U;
+    s_tooltip_light.panel = (nt_ui_bg_t){.color = 0xFFF4F4F4U}; /* flat pale panel on the light theme (no art) */
     s_tooltip_light.text_color = 0xFF202830U;
     s_tooltip_light.caret_tint = 0xFFF4F4F4U;   /* caret matches the pale panel */
     s_tooltip_light.border_color = 0xFFB8C2CCU; /* thin cool-grey border around the pale panel */
@@ -1057,56 +1056,44 @@ static void init_styles(void) {
 
     /* ---- Context menu (dogfood): panel_blue slice9 frame + arrow_right submenu marker + an icon gutter
      * (bunny on some rows, aligned-empty on the rest). Rows keep the eased flat hover highlight over the
-     * sprite panel for legibility. Flat bg_color + ">" text marker remain the atlas-free fallback. ---- */
+     * sprite panel for legibility. The ">" text marker remains the atlas-free fallback. ---- */
     s_menu_dark = nt_ui_menu_style_defaults();
     s_menu_dark.item_height = 30U;
     s_menu_dark.font_size = 16.0F;
     s_menu_dark.min_width = 200U;
     s_menu_dark.icon_size = 22U; /* leading gutter so iconed + text-only rows align */
-    s_menu_dark.panel_bg = s_panel_blue_ref;
-    s_menu_dark.panel_tint = 0xFFFFFFFFU;
+    s_menu_dark.panel = (nt_ui_bg_t){s_panel_blue_ref, 0xFFFFFFFFU};
     s_menu_dark.arrow = s_arrow_right_ref;
     s_menu_dark.arrow_tint = 0xFFE8F0FCU;
     s_menu_dark.checkmark = s_tabs_icon_sel_ref; /* the showcase font has no U+2713 for the text fallback */
     s_menu_dark.text_disabled = 0xFF6E7682U;     /* muted slate: legible on the LIGHT slice9 panel (default grey blends in) */
     s_menu_light = s_menu_dark;
-    s_menu_light.bg_color = 0xFFFFFFFFU;
     s_menu_light.item_hover_color = 0xFFDCE6F4U;
     s_menu_light.text_color = 0xFF202830U;
     s_menu_light.arrow_tint = 0xFF24364CU;
 
     /* ---- Tab-bar (dogfood): sprite-based game UI. Each state draws a Kenney slice9 button sprite
      * tinted per-state (idle muted neutral, hover lightened, selected full blue) so the nav eases
-     * between real slice9 art, not flat rects. corner_radius=0: an IMAGE bg can't round (asserts).
-     * fill stays set as the atlas-free fallback. ---- */
+     * between real slice9 art, not flat rects. ---- */
     s_tabbar_dark = nt_ui_tabbar_style_defaults();
-    s_tabbar_dark.bar_bg = 0U;        /* the surrounding card owns the bg; tabs sit on it */
-    s_tabbar_dark.corner_radius = 0U; /* IMAGE bg: rounding is baked into the sprite, not Clay */
-    s_tabbar_dark.tab_extent = 40U;   /* a touch taller so the 16px slice9 caps read */
-    s_tabbar_dark.idle.bg = s_panel_brown_ref;
-    s_tabbar_dark.idle.bg_tint = 0xFF6E6E6EU; /* muted neutral so unselected tabs recede */
-    s_tabbar_dark.idle.fill = 0xFF221A18U;    /* atlas-free fallback: list_bg {24,26,34} */
+    s_tabbar_dark.bar_bg = 0U;                                            /* the surrounding card owns the bg; tabs sit on it */
+    s_tabbar_dark.corner_radius = 0U;                                     /* a straight accent bar */
+    s_tabbar_dark.tab_extent = 40U;                                       /* a touch taller so the 16px slice9 caps read */
+    s_tabbar_dark.idle.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFF6E6E6EU}; /* muted neutral so unselected tabs recede */
     /* All states share the idle panel sprite so hover/selected stay in-family — differentiate by tint
      * (lighter on hover, brighter on selected) + the accent bar, not a different sprite. */
-    s_tabbar_dark.hover.bg = s_panel_brown_ref;
-    s_tabbar_dark.hover.bg_tint = 0xFF8C8C8CU; /* same panel, lifted neutral on hover */
-    s_tabbar_dark.hover.fill = 0xFF332826U;    /* fallback */
-    s_tabbar_dark.selected.bg = s_panel_brown_ref;
-    s_tabbar_dark.selected.bg_tint = 0xFFD6CDC6U; /* same panel, brightened so the active tab reads */
-    s_tabbar_dark.selected.fill = 0xFF4A3A34U;    /* fallback: list_sel */
-    s_tabbar_dark.selected.scale = 1.04F;         /* gentle pop on the active tab */
-    s_tabbar_dark.accent = 0xFF50B0E0U;           /* warm gold {224,176,80} — harmonizes with the brown panel */
-    s_tabbar_dark.text = 0xFFB6AAA5U;             /* caption {165,170,182} */
-    s_tabbar_dark.text_selected = 0xFFFCF7F5U;    /* row_sel {245,247,252} */
+    s_tabbar_dark.hover.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFF8C8C8CU};
+    s_tabbar_dark.selected.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFFD6CDC6U};
+    s_tabbar_dark.selected.scale = 1.04F;      /* gentle pop on the active tab */
+    s_tabbar_dark.accent = 0xFF50B0E0U;        /* warm gold {224,176,80} — harmonizes with the brown panel */
+    s_tabbar_dark.text = 0xFFB6AAA5U;          /* caption {165,170,182} */
+    s_tabbar_dark.text_selected = 0xFFFCF7F5U; /* row_sel {245,247,252} */
     s_tabbar_dark.font_size = 16.0F;
     s_tabbar_light = s_tabbar_dark;
-    s_tabbar_light.idle.bg_tint = 0xFFB0B0B0U;     /* lighter neutral on the pale card */
-    s_tabbar_light.idle.fill = 0xFFEBE3E0U;        /* fallback: list_bg {224,227,235} */
-    s_tabbar_light.hover.bg_tint = 0xFFC4C4C4U;    /* same panel, gentle lift on the pale card */
-    s_tabbar_light.hover.fill = 0xFFDDD3D0U;       /* fallback */
-    s_tabbar_light.selected.bg_tint = 0xFFFFFFFFU; /* full warm panel on the active tab */
-    s_tabbar_light.selected.fill = 0xFFF0B68AU;    /* fallback: list_sel */
-    s_tabbar_light.accent = 0xFF3C8CC8U;           /* warm amber accent for the pale theme */
+    s_tabbar_light.idle.bg.color = 0xFFB0B0B0U;     /* lighter neutral on the pale card */
+    s_tabbar_light.hover.bg.color = 0xFFC4C4C4U;    /* same panel, gentle lift on the pale card */
+    s_tabbar_light.selected.bg.color = 0xFFFFFFFFU; /* full warm panel on the active tab */
+    s_tabbar_light.accent = 0xFF3C8CC8U;            /* warm amber accent for the pale theme */
     /* Idle nav labels must read on the tan brown-panel tab fill: the prior mid-grey ({90,92,104}) was too
      * close in luminance to the medium-tan tint -> unreadable. Use a dark warm slate so idle labels have
      * strong contrast; selected stays the darker navy so the active tab still differentiates. */
@@ -1122,9 +1109,9 @@ static void init_styles(void) {
     s_tabs_demo_dark.bar_bg = 0xFF221A18U; /* card list_bg */
     s_tabs_demo_dark.tab_extent = 132U;    /* width (horizontal): room for icon + label */
     s_tabs_demo_dark.corner_radius = 8U;
-    s_tabs_demo_dark.idle.fill = 0U; /* transparent: the bar bg shows through */
-    s_tabs_demo_dark.hover.fill = 0xFF332826U;
-    s_tabs_demo_dark.selected.fill = 0xFF4A3A34U; /* list_sel */
+    s_tabs_demo_dark.idle.bg.color = 0U; /* transparent: the bar bg shows through */
+    s_tabs_demo_dark.hover.bg.color = 0xFF332826U;
+    s_tabs_demo_dark.selected.bg.color = 0xFF4A3A34U; /* list_sel */
     s_tabs_demo_dark.selected.scale = 1.04F;
     s_tabs_demo_dark.accent = 0xFF50B0E0U; /* warm gold */
     s_tabs_demo_dark.text = 0xFFB6AAA5U;
@@ -1132,8 +1119,8 @@ static void init_styles(void) {
     s_tabs_demo_dark.font_size = 16.0F;
     s_tabs_demo_light = s_tabs_demo_dark;
     s_tabs_demo_light.bar_bg = 0xFFEBE3E0U; /* pale card list_bg */
-    s_tabs_demo_light.hover.fill = 0xFFDDD3D0U;
-    s_tabs_demo_light.selected.fill = 0xFFF0B68AU; /* list_sel */
+    s_tabs_demo_light.hover.bg.color = 0xFFDDD3D0U;
+    s_tabs_demo_light.selected.bg.color = 0xFFF0B68AU; /* list_sel */
     s_tabs_demo_light.accent = 0xFF3C8CC8U;
     s_tabs_demo_light.text = 0xFF685C5AU;
     s_tabs_demo_light.text_selected = 0xFF381C0CU;
@@ -1161,12 +1148,11 @@ static void take_pack(void) {
 // #endregion
 
 // #region widget tab render fns
-/* rounded=false for atlas-bg buttons: a non-zero cornerRadius on a bg IMAGE asserts in the engine. */
-static void button_cell(nt_ui_context_t *ctx, uint32_t id, const nt_ui_button_style_t *style, const char *text, bool enabled, bool rounded) {
+static void button_cell(nt_ui_context_t *ctx, uint32_t id, const nt_ui_button_style_t *style, const char *text, bool enabled) {
     nt_ui_button_begin(
         ctx, NT_UI_DATA_LAYER(LAYER_IMG), id, style,
         &(Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_FIXED(240), CLAY_SIZING_FIXED(72)}, .padding = CLAY_PADDING_ALL(8), .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}},
-                                   .cornerRadius = rounded ? CLAY_CORNER_RADIUS(8) : CLAY_CORNER_RADIUS(0)},
+                                   .cornerRadius = CLAY_CORNER_RADIUS(8)},
         enabled);
     nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), text, g_current->body);
     (void)nt_ui_button_end(ctx);
@@ -1187,11 +1173,11 @@ static void render_labels(nt_ui_context_t *ctx, tab_state_t *st) {
 }
 
 /* A captioned button cell: a variant title/sub above one button, themed via the palette. */
-static void labelled_button_cell(nt_ui_context_t *ctx, const char *title, const char *sub, uint32_t id, const nt_ui_button_style_t *style, const char *text, bool enabled, bool rounded) {
+static void labelled_button_cell(nt_ui_context_t *ctx, const char *title, const char *sub, uint32_t id, const nt_ui_button_style_t *style, const char *text, bool enabled) {
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 4, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_TOP}}}) {
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), title, g_current->body);
         nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), sub, g_current->caption);
-        button_cell(ctx, id, style, text, enabled, rounded);
+        button_cell(ctx, id, style, text, enabled);
     }
 }
 
@@ -1203,13 +1189,13 @@ static void render_buttons(nt_ui_context_t *ctx, tab_state_t *st) {
         .layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = 24, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_TOP}}};
 
     CLAY(grid_row) {
-        labelled_button_cell(ctx, "Standard", "idle/hover/pressed/disabled", nt_ui_id("showcase/btn_standard"), g_current->btn_primary, "Primary", true, true);
-        labelled_button_cell(ctx, "Scale", "hover 1.20 / press 0.80", nt_ui_id("showcase/btn_scale"), g_current->btn_scale, "Boom", true, true);
-        /* Art-swap bg is an atlas IMAGE: rounding is baked into the art, so the cell sets no cornerRadius. */
-        labelled_button_cell(ctx, "Art swap", "blue idle / green hover / red press", nt_ui_id("showcase/btn_swap"), g_current->btn_swap, "Swap", true, false);
+        labelled_button_cell(ctx, "Standard", "idle/hover/pressed/disabled", nt_ui_id("showcase/btn_standard"), g_current->btn_primary, "Primary", true);
+        labelled_button_cell(ctx, "Scale", "hover 1.20 / press 0.80", nt_ui_id("showcase/btn_scale"), g_current->btn_scale, "Boom", true);
+        /* Art-swap bg is an atlas IMAGE: rounding is baked into the art. */
+        labelled_button_cell(ctx, "Art swap", "blue idle / green hover / red press", nt_ui_id("showcase/btn_swap"), g_current->btn_swap, "Swap", true);
     }
     CLAY(grid_row) {
-        labelled_button_cell(ctx, "No-pad", "hit==visual (no touch padding)", nt_ui_id("showcase/btn_nopad"), g_current->btn_nopad, "Tight", true, true);
+        labelled_button_cell(ctx, "No-pad", "hit==visual (no touch padding)", nt_ui_id("showcase/btn_nopad"), g_current->btn_nopad, "Tight", true);
         /* Icon button: bunny child, untinted (its own art color), inside the no-pad style. */
         CLAY({.layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 4, .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_TOP}}}) {
             nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Icon", g_current->body);
@@ -1224,7 +1210,7 @@ static void render_buttons(nt_ui_context_t *ctx, tab_state_t *st) {
             nt_ui_label(ctx, NT_UI_DATA_LAYER(LAYER_TEXT), "Play", g_current->body);
             (void)nt_ui_button_end(ctx);
         }
-        labelled_button_cell(ctx, "Disabled", "enabled=false short-circuits + dims", nt_ui_id("showcase/btn_disabled"), g_current->btn_primary, "Locked", false, true);
+        labelled_button_cell(ctx, "Disabled", "enabled=false short-circuits + dims", nt_ui_id("showcase/btn_disabled"), g_current->btn_primary, "Locked", false);
     }
 }
 
@@ -3223,7 +3209,7 @@ static void render_tabs(nt_ui_context_t *ctx, tab_state_t *st) {
 
     /* Wrap the strip so it sizes to content height instead of growing to fill the scroll. */
     CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(72)}}}) {
-        nt_ui_tabbar_begin(ctx, NT_UI_DATA_LAYER(LAYER_IMG), LAYER_TEXT, s_id_tabs_demo_base, style);
+        nt_ui_tabbar_begin(ctx, NT_UI_DATA_LAYER(LAYER_IMG), s_id_tabs_demo_base, style);
         for (int i = 0; i < count; ++i) {
             const bool on = (i == st->tabs_demo_active);
             if (nt_ui_tab_begin(ctx, i, on)) {

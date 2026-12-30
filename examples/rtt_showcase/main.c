@@ -295,6 +295,10 @@ static nt_ui_slider_style_t make_slider_style(uint32_t fill_tint) {
     style.states[NT_UI_SLIDER_IDLE].track_tint = 0xFF2A3240U;
     style.states[NT_UI_SLIDER_IDLE].fill_tint = fill_tint;
     style.states[NT_UI_SLIDER_IDLE].thumb_tint = 0xFFEAF1FFU;
+    for (int i = NT_UI_SLIDER_HOVER; i <= NT_UI_SLIDER_DISABLED; i++) {
+        style.states[i] = style.states[NT_UI_SLIDER_IDLE];
+    }
+    style.states[NT_UI_SLIDER_DISABLED].opacity = 0.5F;
     style.states[NT_UI_SLIDER_HOVER].thumb_tint = 0xFFFFFFFFU;
     style.states[NT_UI_SLIDER_PRESSED].thumb_tint = 0xFFFFFFFFU;
     return style;

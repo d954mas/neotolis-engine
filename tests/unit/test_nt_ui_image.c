@@ -85,33 +85,10 @@ static void test_image_slice9_override(void) {
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
     TEST_ASSERT_NOT_NULL(c);
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT16(4, p->slice9_override[0]);
-    TEST_ASSERT_EQUAL_UINT16(4, p->slice9_override[1]);
-    TEST_ASSERT_EQUAL_UINT16(4, p->slice9_override[2]);
-    TEST_ASSERT_EQUAL_UINT16(4, p->slice9_override[3]);
-}
-
-/* ---- Test 3: tint color unpacked to Clay_Color ---- */
-static void test_image_tint_color(void) {
-    static const nt_ui_image_style_t s = {
-        .color_packed = 0x80FF8040, /* A=0x80, B=0xFF, G=0x80, R=0x40 */
-        .flip_bits = 0,
-        .slice9_lrtb = {0, 0, 0, 0},
-        .slice9_scale = 1.0F,
-    };
-    nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, ref, &s, NULL); }
-    nt_ui_end(s_fx.ctx);
-
-    const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
-    TEST_ASSERT_NOT_NULL(c);
-    /* backgroundColor carries the tint. */
-    TEST_ASSERT_EQUAL_INT32(64, (int32_t)c->renderData.image.backgroundColor.r);
-    TEST_ASSERT_EQUAL_INT32(128, (int32_t)c->renderData.image.backgroundColor.g);
-    TEST_ASSERT_EQUAL_INT32(255, (int32_t)c->renderData.image.backgroundColor.b);
-    TEST_ASSERT_EQUAL_INT32(128, (int32_t)c->renderData.image.backgroundColor.a);
+    TEST_ASSERT_EQUAL_UINT16(4, p->style.slice9_lrtb[0]);
+    TEST_ASSERT_EQUAL_UINT16(4, p->style.slice9_lrtb[1]);
+    TEST_ASSERT_EQUAL_UINT16(4, p->style.slice9_lrtb[2]);
+    TEST_ASSERT_EQUAL_UINT16(4, p->style.slice9_lrtb[3]);
 }
 
 /* ---- Test 4: element_data passthrough ---- */
@@ -148,7 +125,7 @@ static void test_image_flip_bits(void) {
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
     TEST_ASSERT_NOT_NULL(c);
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT8(3, p->flip_bits);
+    TEST_ASSERT_EQUAL_UINT8(3, p->style.flip_bits);
 }
 
 /* ---- Test 6: flags + origin copied to payload ---- */
@@ -170,9 +147,9 @@ static void test_image_flags_origin(void) {
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
     TEST_ASSERT_NOT_NULL(c);
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT8(NT_UI_IMAGE_ORIGIN_OVERRIDE | NT_UI_IMAGE_SLICE9_OVERRIDE, p->flags);
-    TEST_ASSERT_TRUE(p->origin_x == 0.25F); /* NOLINT(cert-flp30-c) exact literal */
-    TEST_ASSERT_TRUE(p->origin_y == 0.75F); /* NOLINT(cert-flp30-c) exact literal */
+    TEST_ASSERT_EQUAL_UINT8(NT_UI_IMAGE_ORIGIN_OVERRIDE | NT_UI_IMAGE_SLICE9_OVERRIDE, p->style.flags);
+    TEST_ASSERT_TRUE(p->style.origin_x == 0.25F); /* NOLINT(cert-flp30-c) exact literal */
+    TEST_ASSERT_TRUE(p->style.origin_y == 0.75F); /* NOLINT(cert-flp30-c) exact literal */
 }
 
 /* ---- Test 7: defaults() sets origin to 0.5 and flags to 0 ---- */
@@ -221,6 +198,44 @@ static void test_image_unresolved_keeps_box_draws_nothing(void) {
     TEST_ASSERT_TRUE(wrap.found);
     TEST_ASSERT_TRUE(wrap.boundingBox.width == 40.0F);  /* NOLINT(cert-flp30-c) exact literal */
     TEST_ASSERT_TRUE(wrap.boundingBox.height == 20.0F); /* NOLINT(cert-flp30-c) exact literal */
+}
+
+/* ---- Test 10: a tint of alpha 0, or an opacity of 0, draws nothing; the box stays ---- */
+static void test_image_transparent_tint_draws_nothing(void) {
+    const nt_ui_transform_t identity = nt_ui_transform_defaults();
+    static const uint32_t tints[] = {0x00000000U, 0x00FFFFFFU, 0x00000000U, 0x00FFFFFFU, 0xFF000000U};
+    static const float opacities[] = {1.0F, 1.0F, 0.5F, 0.5F, 0.0F};
+    const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(20)}}};
+    for (int i = 0; i < 5; ++i) {
+        nt_ui_image_style_t style = s_style_default;
+        style.color_packed = tints[i];
+        nt_pointer_t mouse = {0};
+        nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
+        CLAY({.id = CLAY_ID("wrap"), .userData = (void *)NT_UI_DATA_XFORM(0U, &identity, opacities[i])}) { nt_ui_image(s_fx.ctx, NULL, ref, &style, &decl); }
+        nt_ui_end(s_fx.ctx);
+        nt_ui_walk(s_fx.ctx);
+        TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
+        const nt_ui_bbox_t box = nt_ui_get_bbox(s_fx.ctx, CLAY_ID("wrap").id);
+        TEST_ASSERT_TRUE(box.found && box.width == 40.0F && box.height == 20.0F); /* NOLINT(cert-flp30-c) exact literals */
+    }
+}
+
+/* ---- Test 11: the parent opacity folds into the tint alpha ---- */
+static void test_image_tint_folds_opacity(void) {
+    const nt_ui_transform_t identity = nt_ui_transform_defaults();
+    nt_ui_image_style_t style = s_style_default;
+    style.color_packed = 0x80FF8040U;
+    nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
+    const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(20)}}};
+    CLAY({.userData = (void *)NT_UI_DATA_XFORM(0U, &identity, 0.5F)}) { nt_ui_image(s_fx.ctx, NULL, nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH), &style, &decl); }
+    nt_ui_end(s_fx.ctx);
+    nt_ui_walk(s_fx.ctx);
+    static const uint8_t want[4] = {0x40, 0x80, 0xFF, 0x40};
+    uint8_t got[4];
+    nt_sprite_renderer_test_last_emit_color(0U, got);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, got, 4);
 }
 
 /* ---- Death tests (NT_ASSERT_FULL only) ---- */
@@ -324,23 +339,6 @@ static void test_image_zero_border_override_emits_plain_quad(void) {
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
 }
 
-/* At opacity 0 a black tint folds to {0,0,0,0}, the "untinted" sentinel: it must draw nothing, not white. */
-static void test_image_black_tint_faded_out_draws_no_opaque_white(void) {
-    nt_ui_image_style_t st = nt_ui_image_style_defaults();
-    st.color_packed = 0xFF000000U;
-    const nt_ui_transform_t t = nt_ui_transform_defaults();
-    nt_pointer_t mouse = {0};
-    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
-    const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(80), CLAY_SIZING_FIXED(60)}}};
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("root"), .userData = NT_UI_CLAY_DATA_XFORM(0U, &t, 0.0F)}) { nt_ui_image(s_fx.ctx, NULL, ref, &st, &decl); }
-    nt_ui_end(s_fx.ctx);
-    const uint32_t vertex_used = g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].used;
-    nt_ui_walk(s_fx.ctx);
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_image_command_count(s_fx.ctx));
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(vertex_used, g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].used, "an invisible image emits no vertices");
-}
-
 /* ---- Test 12: the slice9 grid lands exactly on the bbox, and the origin moves it ---- */
 static void test_image_slice9_grid_covers_the_bbox(void) {
     nt_ui_image_style_t sliced = nt_ui_image_style_defaults();
@@ -377,16 +375,16 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_image_basic);
     RUN_TEST(test_image_slice9_override);
-    RUN_TEST(test_image_tint_color);
     RUN_TEST(test_image_element_data_passthrough);
     RUN_TEST(test_image_flip_bits);
     RUN_TEST(test_image_flags_origin);
     RUN_TEST(test_image_style_defaults);
     RUN_TEST(test_image_resolves_from_invalid_under_ready_atlas);
     RUN_TEST(test_image_unresolved_keeps_box_draws_nothing);
+    RUN_TEST(test_image_transparent_tint_draws_nothing);
+    RUN_TEST(test_image_tint_folds_opacity);
     RUN_TEST(test_image_slice9_orientation_matches_single_quad);
     RUN_TEST(test_image_zero_border_override_emits_plain_quad);
-    RUN_TEST(test_image_black_tint_faded_out_draws_no_opaque_white);
     RUN_TEST(test_image_slice9_grid_covers_the_bbox);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_image_null_style_asserts);

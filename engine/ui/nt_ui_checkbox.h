@@ -31,19 +31,17 @@ typedef enum { NT_UI_TRI_OFF = 0, NT_UI_TRI_ON, NT_UI_TRI_MIXED } nt_ui_tristate
 /* 2x4 grid index: value(unchecked/checked) x interaction. */
 enum { NT_UI_CB_IDLE = 0, NT_UI_CB_HOVER, NT_UI_CB_PRESSED, NT_UI_CB_DISABLED };
 
-/* One cell of the 2x4 grid. box/check are atomic nt_atlas_region_ref_t:
- *   non-idle atlas.id==0 -> inherit the value-row idle cell's WHOLE ref (region 0 is
- *   a valid index, so it can't double as a per-field sentinel);
- *   idle terminal atlas.id==0 -> NO ART (skip that part's IMAGE). */
+/* One cell of the 2x4 grid. box/check with atlas.id==0 = that part is not drawn in this
+ * state. */
 typedef struct {
     nt_atlas_region_ref_t box;   /* indicator / track background */
     nt_atlas_region_ref_t check; /* overlay sprite (checkmark / dot / thumb) */
-    /* Per-part LOCAL packed colors. 0xFFFFFFFF = no tint; text_color 0 = inherit text_base.color. */
-    uint32_t box_tint, check_tint, text_color;
+    /* Per-part LOCAL packed colors. 0xFFFFFFFF = no tint. */
+    uint32_t box_tint, check_tint;
     float scale, offset_x, offset_y; /* whole-widget render-only transform */
     float opacity;                   /* whole-widget, INHERITS to children */
 } nt_ui_cb_state_t;
-_Static_assert(sizeof(nt_ui_cb_state_t) == 64, "nt_ui_cb_state_t stable ABI (2x16 ref + 3 tint + 4 float + 8B align pad)");
+_Static_assert(sizeof(nt_ui_cb_state_t) == 56, "nt_ui_cb_state_t stable ABI (2x16 ref + 2 tint + 4 float)");
 
 /* ONE shared style for all three widgets (strict superset). Layout
  * sizing/padding live on the Clay decl; the FIXED box_w/box_h size only the
@@ -51,7 +49,7 @@ _Static_assert(sizeof(nt_ui_cb_state_t) == 64, "nt_ui_cb_state_t stable ABI (2x1
 typedef struct {
     nt_ui_cb_state_t unchecked[4]; /* idle/hover/pressed/disabled */
     nt_ui_cb_state_t checked[4];
-    nt_ui_cb_state_t mixed[4];     /* tristate MIXED dash row; inherit-from-idle like the others */
+    nt_ui_cb_state_t mixed[4];     /* tristate MIXED dash row */
     nt_ui_label_style_t text_base; /* font/size/color/align/wrap -- parts that DON'T vary by state */
     float box_w, box_h;            /* indicator/track FIXED layout px; asserted > 0 */
     float overlay_w, overlay_h;    /* overlay px (set to art aspect) */
@@ -65,7 +63,7 @@ typedef struct {
 /* scale_label occupies one of label_side's former tail padding bytes -> size unchanged.
  * Layers are NOT in the style (mirrors button/label): the indicator layer comes from
  * data->layer, the label layer from the label_layer function arg. */
-_Static_assert(sizeof(nt_ui_checkbox_style_t) == 848, "nt_ui_checkbox_style_t stable ABI");
+_Static_assert(sizeof(nt_ui_checkbox_style_t) == 752, "nt_ui_checkbox_style_t stable ABI");
 
 /* All three are LEAF widgets (no begin/end). Returns `changed` = the frame the value
  * flipped (checkbox/toggle: *value = !*value; radio: *selected = my_value).
@@ -82,7 +80,7 @@ _Static_assert(sizeof(nt_ui_checkbox_style_t) == 848, "nt_ui_checkbox_style_t st
  * Engine OWNS .id/.image/.backgroundColor/.userData on the decl AND forces the row's
  * layoutDirection + childAlignment; the caller's decl supplies sizing/padding only.
  * data->flags must NOT set HAS_TRANSFORM/HAS_OPACITY (the widget owns these).
- * box_w/box_h > 0 required; each value row needs box.idle OR check.idle non-zero.
+ * box_w/box_h > 0 required.
  * enabled=false short-circuits interaction + forces the disabled cell. */
 bool nt_ui_checkbox(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, bool *value, const nt_ui_checkbox_style_t *style,
                     const Clay_ElementDeclaration *decl, bool enabled);

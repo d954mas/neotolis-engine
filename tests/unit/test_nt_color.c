@@ -82,7 +82,7 @@ void test_oklab_packed_roundtrip(void) {
         0xFF202020U, 0xFF80B0E0U, 0xFFD8D8D8U, /* skin samples */
     };
     for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
-        const nt_oklab_t o = nt_color_packed_to_oklab(samples[i], true);
+        const nt_oklab_t o = nt_color_packed_to_oklab(samples[i]);
         const uint32_t back = nt_color_oklab_to_packed(o);
         /* opaque round-trip is byte-exact in practice; allow 1 LSB per RGB lane for safety */
         for (int sh = 0; sh < 24; sh += 8) {
@@ -93,18 +93,6 @@ void test_oklab_packed_roundtrip(void) {
         /* alpha lane must be preserved exactly */
         TEST_ASSERT_EQUAL_HEX32(samples[i] & 0xFF000000U, back & 0xFF000000U);
     }
-}
-
-/* with_alpha == false yields alpha 0 (the appear/disappear fade) */
-void test_packed_to_oklab_alpha_gate(void) {
-    const nt_oklab_t with = nt_color_packed_to_oklab(0xFF202020U, true);
-    const nt_oklab_t without = nt_color_packed_to_oklab(0xFF202020U, false);
-    TEST_ASSERT_TRUE(approx(with.alpha, 1.0F, 1e-6F));
-    TEST_ASSERT_TRUE(approx(without.alpha, 0.0F, 0.0F));
-    /* L,a,b identical regardless of the alpha gate */
-    TEST_ASSERT_TRUE(approx(with.l, without.l, 1e-6F));
-    TEST_ASSERT_TRUE(approx(with.a, without.a, 1e-6F));
-    TEST_ASSERT_TRUE(approx(with.b, without.b, 1e-6F));
 }
 
 /* ---- perceptual lerp ---- */
@@ -135,14 +123,26 @@ void test_oklab_lerp_t1_reaches_target(void) {
 
 void test_oklab_lerp_t_half_midpoint(void) {
     nt_oklab_t c = LERP_CUR;
+    c.alpha = LERP_TGT.alpha;
     nt_color_oklab_lerp(&c, LERP_TGT, 0.5F);
     const nt_oklab_t mid = {
         .l = 0.5F * (LERP_CUR.l + LERP_TGT.l),
         .a = 0.5F * (LERP_CUR.a + LERP_TGT.a),
         .b = 0.5F * (LERP_CUR.b + LERP_TGT.b),
-        .alpha = 0.5F * (LERP_CUR.alpha + LERP_TGT.alpha),
+        .alpha = LERP_TGT.alpha,
     };
     assert_oklab_eq(c, mid, 1e-6F);
+}
+
+/* A transparent end changes only the alpha; the visible color stays, in both directions. */
+void test_oklab_lerp_transparent_end_keeps_the_color(void) {
+    const nt_oklab_t half = {.l = LERP_TGT.l, .a = LERP_TGT.a, .b = LERP_TGT.b, .alpha = 0.5F};
+    nt_oklab_t in = LERP_CUR; /* alpha 0 */
+    nt_color_oklab_lerp(&in, LERP_TGT, 0.5F);
+    assert_oklab_eq(in, half, 1e-6F);
+    nt_oklab_t out = LERP_TGT;
+    nt_color_oklab_lerp(&out, LERP_CUR, 0.5F);
+    assert_oklab_eq(out, half, 1e-6F);
 }
 
 /* ---- BYTE-IDENTITY guard ----
@@ -170,7 +170,7 @@ void test_byte_identity_input_fade(void) {
         {0xFFB0B0B0U, 0xFFB0B0B0U}, /* disabled border (light) */
     };
     for (size_t i = 0; i < sizeof(pins) / sizeof(pins[0]); i++) {
-        const uint32_t out = nt_color_oklab_to_packed(nt_color_packed_to_oklab(pins[i].in, true));
+        const uint32_t out = nt_color_oklab_to_packed(nt_color_packed_to_oklab(pins[i].in));
         TEST_ASSERT_EQUAL_HEX32(pins[i].expect, out);
     }
 }
@@ -255,10 +255,10 @@ int main(void) {
     RUN_TEST(test_srgb_linear_endpoints_exact);
     RUN_TEST(test_srgb_linear_roundtrip);
     RUN_TEST(test_oklab_packed_roundtrip);
-    RUN_TEST(test_packed_to_oklab_alpha_gate);
     RUN_TEST(test_oklab_lerp_t0_unchanged);
     RUN_TEST(test_oklab_lerp_t1_reaches_target);
     RUN_TEST(test_oklab_lerp_t_half_midpoint);
+    RUN_TEST(test_oklab_lerp_transparent_end_keeps_the_color);
     RUN_TEST(test_byte_identity_input_fade);
     RUN_TEST(test_parse_hex_rrggbb);
     RUN_TEST(test_parse_hex_rrggbbaa);

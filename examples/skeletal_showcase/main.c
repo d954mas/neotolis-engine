@@ -2531,15 +2531,15 @@ static void init_ui_styles(void) {
     memset(&s_button_style, 0, sizeof s_button_style);
     s_button_style.idle.scale = 1.0F;
     s_button_style.idle.opacity = 1.0F;
-    s_button_style.idle.bg_tint = 0xFF1C2B42U;
+    s_button_style.idle.bg.color = 0xFF1C2B42U;
     s_button_style.hover = s_button_style.idle;
-    s_button_style.hover.bg_tint = 0xFF2E4C6BU;
+    s_button_style.hover.bg.color = 0xFF2E4C6BU;
     s_button_style.hover.scale = 1.03F;
     s_button_style.pressed = s_button_style.idle;
-    s_button_style.pressed.bg_tint = 0xFF3C78A8U;
+    s_button_style.pressed.bg.color = 0xFF3C78A8U;
     s_button_style.pressed.scale = 0.97F;
     s_button_style.disabled = s_button_style.idle;
-    s_button_style.disabled.bg_tint = 0xFF1C2B42U;
+    s_button_style.disabled.bg.color = 0xFF1C2B42U;
     s_button_style.disabled.opacity = 0.45F;
     s_button_style.transition_speed = 10.0F;
     s_button_style.slice9_scale = 1.0F;
@@ -2552,14 +2552,14 @@ static void init_ui_styles(void) {
     s_joint_combo_style.row_height = 28U;
     s_joint_combo_style.min_width = 250U;
     s_joint_combo_style.max_visible_rows = 8U;
-    s_joint_combo_style.trigger_idle.fill = 0xFF1C2B42U;
-    s_joint_combo_style.trigger_hover.fill = 0xFF2E4C6BU;
-    s_joint_combo_style.trigger_pressed.fill = 0xFF3C78A8U;
-    s_joint_combo_style.row_idle.fill = 0xFF1C2B42U;
-    s_joint_combo_style.row_hover.fill = 0xFF2E4C6BU;
-    s_joint_combo_style.row_pressed.fill = 0xFF3C78A8U;
-    s_joint_combo_style.row_selected.fill = 0xFF3C78A8U;
-    s_joint_combo_style.panel_fill = 0xFF152238U;
+    s_joint_combo_style.trigger_idle.bg.color = 0xFF1C2B42U;
+    s_joint_combo_style.trigger_hover.bg.color = 0xFF2E4C6BU;
+    s_joint_combo_style.trigger_pressed.bg.color = 0xFF3C78A8U;
+    s_joint_combo_style.row_idle.bg.color = 0xFF1C2B42U;
+    s_joint_combo_style.row_hover.bg.color = 0xFF2E4C6BU;
+    s_joint_combo_style.row_pressed.bg.color = 0xFF3C78A8U;
+    s_joint_combo_style.row_selected.bg.color = 0xFF3C78A8U;
+    s_joint_combo_style.panel.color = 0xFF152238U;
     s_scene_combo_style = s_joint_combo_style;
     s_scene_combo_style.min_width = 210U;
     s_scene_combo_style.max_visible_rows = 8U;
@@ -2597,6 +2597,10 @@ static void init_ui_styles(void) {
     s_checkbox_style.checked[NT_UI_CB_IDLE].box = box;
     s_checkbox_style.checked[NT_UI_CB_IDLE].check = check;
     s_checkbox_style.checked[NT_UI_CB_IDLE].check_tint = 0xFF7CE08CU;
+    for (int i = NT_UI_CB_HOVER; i <= NT_UI_CB_DISABLED; ++i) {
+        s_checkbox_style.unchecked[i] = s_checkbox_style.unchecked[NT_UI_CB_IDLE];
+        s_checkbox_style.checked[i] = s_checkbox_style.checked[NT_UI_CB_IDLE];
+    }
     s_checkbox_style.unchecked[NT_UI_CB_DISABLED].opacity = 0.45F;
     s_checkbox_style.checked[NT_UI_CB_DISABLED].opacity = 0.45F;
 }

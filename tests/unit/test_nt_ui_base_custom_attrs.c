@@ -91,10 +91,7 @@ static void test_defaults_ride_every_base_emit_in_one_batch(void) {
             .custom_attrs = k_widget_block,
             .custom_bytes = (uint8_t)sizeof k_widget_block,
             .geom_mode = NT_UI_IMAGE_GEOM_REGION,
-            .origin_x = 0.5F,
-            .origin_y = 0.5F,
-            .slice9_scale = 1.0F,
-            .color_packed = 0xFFFFFFFFU,
+            .style = nt_ui_image_style_defaults(),
         };
         nt_ui_image_custom(s_fx.ctx, NULL, &img, &box);
     }

@@ -20,12 +20,9 @@ const nt_ui_widget_def_t NT_UI_TABBAR_DEF = {
 
 nt_ui_tabbar_style_t nt_ui_tabbar_style_defaults(void) {
     /* Flat-color baseline: no atlas art, eased states, dark vertical nav that looks good out of the box. */
-    const nt_ui_tab_state_t idle = {.fill = 0U, /* transparent: the bar bg shows through unselected tabs */
-                                    .bg_tint = 0xFFFFFFFFU,
-                                    .scale = 1.0F,
-                                    .opacity = 1.0F};
-    const nt_ui_tab_state_t hover = {.fill = 0xFF3A3F46U, .bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F};
-    const nt_ui_tab_state_t selected = {.fill = 0xFF2E629EU, .bg_tint = 0xFFFFFFFFU, .scale = 1.03F, .opacity = 1.0F};
+    const nt_ui_tab_state_t idle = {.scale = 1.0F, .opacity = 1.0F}; /* no fill: the bar bg shows through unselected tabs */
+    const nt_ui_tab_state_t hover = {.bg = {.color = 0xFF3A3F46U}, .scale = 1.0F, .opacity = 1.0F};
+    const nt_ui_tab_state_t selected = {.bg = {.color = 0xFF2E629EU}, .scale = 1.03F, .opacity = 1.0F};
     return (nt_ui_tabbar_style_t){
         .idle = idle,
         .hover = hover,
@@ -78,14 +75,14 @@ static void assert_style_valid(const nt_ui_tabbar_style_t *style) {
     assert_state_valid(&style->selected);
 }
 
-void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t base_id, const nt_ui_tabbar_style_t *style) {
+void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint32_t base_id, const nt_ui_tabbar_style_t *style) {
     NT_ASSERT(ctx != NULL && ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_tabbar_begin: call between nt_ui_begin/end on the active ctx");
     NT_ASSERT(base_id != 0U && style != NULL && "nt_ui_tabbar_begin: base_id non-zero, style non-NULL");
     NT_ASSERT(!ctx->pending_tabbar.active && "nt_ui_tabbar_begin: nested tab-bars unsupported");
     assert_style_valid(style);
 
     const bool horizontal = (style->dir == NT_UI_TABBAR_HORIZONTAL);
-    const uint8_t fill_layer = (data != NULL) ? data->layer : 0U; /* fills on data->layer, text on label_layer (batch split) */
+    const uint8_t fill_layer = (data != NULL) ? data->layer : 0U;
 
     /* The container has no explicit id (base_id salts each tab id via tabbar_tab_id). */
     const Clay_ElementDeclaration bar = {
@@ -93,7 +90,7 @@ void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
                    .padding = CLAY_PADDING_ALL(style->pad),
                    .layoutDirection = horizontal ? CLAY_LEFT_TO_RIGHT : CLAY_TOP_TO_BOTTOM,
                    .childGap = style->gap},
-        .backgroundColor = (style->bar_bg != 0U) ? nt_ui_unpack_abgr(style->bar_bg) : (Clay_Color){0},
+        .backgroundColor = nt_ui_unpack_abgr(style->bar_bg),
         .userData = (void *)nt_ui_make_element_data(fill_layer, NULL),
     };
     nt_ui_clay_priv_open_element();
@@ -102,19 +99,18 @@ void nt_ui_tabbar_begin(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     ctx->pending_tabbar.style = style;
     ctx->pending_tabbar.base_id = base_id;
     ctx->pending_tabbar.fill_layer = fill_layer;
-    ctx->pending_tabbar.label_layer = label_layer;
     ctx->pending_tabbar.active = true;
 }
 
 /* Maps style->accent_side to a Clay border edge + the matching label-pad offset so content never jumps
- * as the accent eases in. Returns the eased px width (0 -> NONE/not selected); fills bw + the side's pad. */
-static uint16_t resolve_accent(const nt_ui_tabbar_style_t *style, float value_t, Clay_BorderWidth *bw, Clay_Padding *pad) {
+ * as the accent eases in. Fills bw + the side's pad; NONE or a zero eased width leaves both. */
+static void resolve_accent(const nt_ui_tabbar_style_t *style, float value_t, Clay_BorderWidth *bw, Clay_Padding *pad) {
     if (style->accent_side == NT_UI_TABBAR_ACCENT_NONE) {
-        return 0U;
+        return;
     }
     const uint16_t a_px = (uint16_t)lroundf((float)style->accent_px * value_t);
     if (a_px == 0U) {
-        return 0U;
+        return;
     }
     switch (style->accent_side) {
     case NT_UI_TABBAR_ACCENT_LEFT:
@@ -136,10 +132,9 @@ static uint16_t resolve_accent(const nt_ui_tabbar_style_t *style, float value_t,
     default:
         break;
     }
-    return a_px;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity) — per-state pick + accent ease + bg branch, not real nesting
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) — per-state pick + accent ease, not real nesting
 bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
     NT_ASSERT(ctx != NULL && ctx->in_frame && ctx == nt_ui_internal_get_inframe_ctx() && "nt_ui_tab_begin: call between nt_ui_begin/end on the active ctx");
     NT_ASSERT(ctx->pending_tabbar.active && "nt_ui_tab_begin: must be called between nt_ui_tabbar_begin/end");
@@ -148,8 +143,6 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
 
     const nt_ui_tabbar_style_t *style = ctx->pending_tabbar.style;
     const uint8_t fill_layer = ctx->pending_tabbar.fill_layer;
-    const uint8_t label_layer = ctx->pending_tabbar.label_layer;
-    (void)label_layer; /* the game owns labels now; kept so the wrapper can read it via the pending state */
     const uint32_t tab_id = tabbar_tab_id(ctx->pending_tabbar.base_id, (uint32_t)index);
     const bool horizontal = (style->dir == NT_UI_TABBAR_HORIZONTAL);
 
@@ -189,8 +182,7 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
      * (Clay border widths are integral) and pads the content past the accent edge so it never jumps. */
     Clay_BorderWidth bw = {0};
     Clay_Padding pad = {.left = style->pad, .right = style->pad, .top = style->pad, .bottom = style->pad};
-    const uint16_t a_px = resolve_accent(style, a->value_t, &bw, &pad);
-    const Clay_Color accent_col = (a_px > 0U) ? nt_ui_unpack_abgr(style->accent) : (Clay_Color){0};
+    resolve_accent(style, a->value_t, &bw, &pad);
 
     Clay_ElementDeclaration decl = {
         .id = (Clay_ElementId){.id = tab_id},
@@ -199,21 +191,11 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
                    .padding = pad,
                    .childGap = style->pad,
                    .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_CENTER}},
-        .border = {.color = accent_col, .width = bw},
+        .border = {.color = nt_ui_unpack_abgr(style->accent), .width = bw},
+        .cornerRadius = CLAY_CORNER_RADIUS((float)style->corner_radius),
         .userData = (void *)tab_data,
     };
-    /* Atomic ref: a non-idle state with atlas.id==0 inherits idle's whole ref; idle no-art -> flat `fill` color. */
-    decl.image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(st->bg, style->idle.bg), style->slice9_scale);
-    if (decl.image.imageData != NULL) {
-        /* slice9 atlas bg: tint multiplies the art; no flat backgroundColor (the IMAGE carries it). Clay
-         * rejects IMAGE + cornerRadius, so an IMAGE tab is NOT rounded here — rounding is baked into the
-         * sprite's slice9 corners. (Setting both trips Clay's contract assert.) */
-        decl.backgroundColor = nt_ui_unpack_tint(st->bg_tint);
-    } else {
-        /* Flat fill (no IMAGE present) rounds via Clay. */
-        decl.backgroundColor = (st->fill != 0U) ? nt_ui_unpack_abgr(st->fill) : (Clay_Color){0};
-        decl.cornerRadius = CLAY_CORNER_RADIUS((float)style->corner_radius);
-    }
+    nt_ui_internal_apply_bg(&decl, &st->bg, style->slice9_scale);
 
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(decl);
@@ -244,7 +226,6 @@ void nt_ui_tabbar_end(nt_ui_context_t *ctx) {
     ctx->pending_tabbar.style = NULL;
     ctx->pending_tabbar.base_id = 0U;
     ctx->pending_tabbar.fill_layer = 0U;
-    ctx->pending_tabbar.label_layer = 0U;
     ctx->pending_tabbar.active = false;
 }
 
@@ -258,7 +239,7 @@ static void tabbar_declare_icon(uint8_t fill_layer, nt_atlas_region_ref_t icon, 
     }
     const float gut = (float)style->icon_size;
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-        nt_ui_image_payload_t *art = nt_ui_internal_image_payload(icon, 1.0F);
+        nt_ui_image_payload_t *art = nt_ui_internal_image_payload(icon, 1.0F, 0xFFFFFFFFU);
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = {.imageData = art}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
     }
 }
@@ -275,7 +256,7 @@ int nt_ui_tabbar(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t
     /* Convenience wrapper built ON the begin/end core: an optional leading icon gutter + a label child per
      * tab. `icons` is an OPTIONAL parallel array (NULL = text-only); the gutter mirrors the combo row gutter. */
     const uint8_t fill_layer = (data != NULL) ? data->layer : 0U; /* icons on data->layer, labels on label_layer */
-    nt_ui_tabbar_begin(ctx, data, label_layer, base_id, style);
+    nt_ui_tabbar_begin(ctx, data, base_id, style);
     for (int i = 0; i < count; ++i) {
         NT_ASSERT(labels[i] != NULL && "nt_ui_tabbar: label entry must be non-NULL");
         const bool on = (i == *active);

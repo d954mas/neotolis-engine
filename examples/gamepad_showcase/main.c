@@ -114,9 +114,9 @@ static nt_ui_button_style_t s_btn_active_style;
 // #region resources
 static nt_ui_button_style_t make_btn_style(uint32_t idle, uint32_t hover, uint32_t pressed) {
     nt_ui_button_style_t s = {.slice9_scale = 1.0F};
-    s.idle = (nt_ui_btn_state_t){.scale = 1.0F, .opacity = 1.0F, .bg_tint = idle};
-    s.hover = (nt_ui_btn_state_t){.scale = 1.0F, .opacity = 1.0F, .bg_tint = hover};
-    s.pressed = (nt_ui_btn_state_t){.scale = 1.0F, .opacity = 1.0F, .bg_tint = pressed};
+    s.idle = (nt_ui_btn_state_t){.scale = 1.0F, .opacity = 1.0F, .bg = {.color = idle}};
+    s.hover = (nt_ui_btn_state_t){.scale = 1.0F, .opacity = 1.0F, .bg = {.color = hover}};
+    s.pressed = (nt_ui_btn_state_t){.scale = 1.0F, .opacity = 1.0F, .bg = {.color = pressed}};
     s.disabled = s.idle;
     return s;
 }
