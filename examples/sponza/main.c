@@ -117,7 +117,6 @@ static uint32_t s_packs_assigned; /* the pack with this index is the one loading
 static nt_resource_t s_manifest_handle;
 
 static nt_resource_t s_mesh_handles[MAX_SCENE_NODES];
-static nt_resource_t s_tex_handles[MAX_SCENE_NODES * 3]; /* diffuse, normal, specular per node */
 
 /* A material must cover every sampler its program reads, so a node without a normal
  * or specular map still declares the slot and points it at a 1x1 neutral from the core pack. */
@@ -219,6 +218,9 @@ static void camera_update(float dt) {
 
 /* ---- Scene loading from manifest ---- */
 
+/* A map the source material lacks takes the neutral texture. */
+static nt_resource_t declare_texture(uint64_t rid, nt_resource_t neutral) { return rid != 0 ? nt_resource_declare((nt_hash64_t){.value = rid}, NT_ASSET_TEXTURE) : neutral; }
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void load_scene_from_manifest(void) {
     const nt_blob_view_t view = nt_blob_read((nt_blob_t){nt_resource_get(s_manifest_handle)});
@@ -248,18 +250,6 @@ static void load_scene_from_manifest(void) {
         /* Declare the mesh name */
         s_mesh_handles[i] = nt_resource_declare((nt_hash64_t){.value = mn->mesh_rid}, NT_ASSET_MESH);
 
-        /* Declare the texture names */
-        uint32_t tex_base = i * 3;
-        if (mn->diffuse_rid != 0) {
-            s_tex_handles[tex_base + 0] = nt_resource_declare((nt_hash64_t){.value = mn->diffuse_rid}, NT_ASSET_TEXTURE);
-        }
-        if (mn->normal_rid != 0) {
-            s_tex_handles[tex_base + 1] = nt_resource_declare((nt_hash64_t){.value = mn->normal_rid}, NT_ASSET_TEXTURE);
-        }
-        if (mn->specular_rid != 0) {
-            s_tex_handles[tex_base + 2] = nt_resource_declare((nt_hash64_t){.value = mn->specular_rid}, NT_ASSET_TEXTURE);
-        }
-
         const uint8_t shader_type = (mn->shader_type < 3) ? mn->shader_type : (uint8_t)SPONZA_SHADER_DIFFUSE;
 
         /* Material { vec4 u_base_color; vec4 u_alpha_cutoff; }, the cutoff only in the alpha shader; params are copied at create */
@@ -277,13 +267,13 @@ static void load_scene_from_manifest(void) {
         /* Textures depend on shader type */
         if (mn->shader_type == SPONZA_SHADER_FULL) {
             /* Full: diffuse + normal + specular, 4 streams */
-            mat_desc.textures[0] = (nt_material_texture_desc_t){.name = "u_diffuse", .resource = (mn->diffuse_rid != 0) ? s_tex_handles[tex_base + 0] : s_neutral_white_handle};
-            mat_desc.textures[1] = (nt_material_texture_desc_t){.name = "u_normal", .resource = (mn->normal_rid != 0) ? s_tex_handles[tex_base + 1] : s_neutral_normal_handle};
-            mat_desc.textures[2] = (nt_material_texture_desc_t){.name = "u_specular", .resource = (mn->specular_rid != 0) ? s_tex_handles[tex_base + 2] : s_neutral_white_handle};
+            mat_desc.textures[0] = (nt_material_texture_desc_t){.name = "u_diffuse", .resource = declare_texture(mn->diffuse_rid, s_neutral_white_handle)};
+            mat_desc.textures[1] = (nt_material_texture_desc_t){.name = "u_normal", .resource = declare_texture(mn->normal_rid, s_neutral_normal_handle)};
+            mat_desc.textures[2] = (nt_material_texture_desc_t){.name = "u_specular", .resource = declare_texture(mn->specular_rid, s_neutral_white_handle)};
             mat_desc.texture_count = 3;
         } else if (mn->shader_type == SPONZA_SHADER_ALPHA) {
             /* Alpha: diffuse only, 3 streams, double-sided */
-            mat_desc.textures[0] = (nt_material_texture_desc_t){.name = "u_diffuse", .resource = (mn->diffuse_rid != 0) ? s_tex_handles[tex_base + 0] : s_neutral_white_handle};
+            mat_desc.textures[0] = (nt_material_texture_desc_t){.name = "u_diffuse", .resource = declare_texture(mn->diffuse_rid, s_neutral_white_handle)};
             mat_desc.texture_count = 1;
             params[4] = mn->alpha_cutoff;
             mat_desc.params_size = sizeof(params);
@@ -291,7 +281,7 @@ static void load_scene_from_manifest(void) {
             mat_desc.cull_mode = NT_CULL_NONE; /* double-sided for foliage */
         } else {
             /* Diffuse: diffuse only, 3 streams */
-            mat_desc.textures[0] = (nt_material_texture_desc_t){.name = "u_diffuse", .resource = (mn->diffuse_rid != 0) ? s_tex_handles[tex_base + 0] : s_neutral_white_handle};
+            mat_desc.textures[0] = (nt_material_texture_desc_t){.name = "u_diffuse", .resource = declare_texture(mn->diffuse_rid, s_neutral_white_handle)};
             mat_desc.texture_count = 1;
         }
 

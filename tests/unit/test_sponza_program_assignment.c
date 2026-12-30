@@ -128,7 +128,6 @@ void setUp(void) {
     s_scene_loaded = false;
     memset(s_materials, 0, sizeof(s_materials));
     memset(s_entities, 0, sizeof(s_entities));
-    memset(s_tex_handles, 0, sizeof(s_tex_handles));
 
     nt_gfx_desc_t gfx = nt_gfx_desc_defaults();
     gfx.max_programs = 8;

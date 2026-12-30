@@ -186,9 +186,14 @@ static nt_material_record_t *get_record(nt_material_t mat) {
     return &s_mat.slots[nt_pool_slot_index(mat.id)];
 }
 
-const nt_material_info_t *nt_material_get_info(nt_material_t mat) {
+/* The record for a read of its program, which only nt_material_step keeps current. */
+static const nt_material_record_t *get_stepped_record(nt_material_t mat) {
     NT_ASSERT(s_mat.resource_epoch == nt_resource_publication_epoch() && "call nt_material_step right after nt_resource_step");
-    const nt_material_record_t *rec = get_record(mat);
+    return get_record(mat);
+}
+
+const nt_material_info_t *nt_material_get_info(nt_material_t mat) {
+    const nt_material_record_t *rec = get_stepped_record(mat);
     return rec != NULL ? &rec->info : NULL;
 }
 
@@ -206,11 +211,10 @@ static nt_texture_t resolve_texture(nt_resource_t name) {
 }
 
 bool nt_material_ready(nt_material_t mat) {
-    const nt_material_info_t *info = nt_material_get_info(mat);
-    if (info == NULL || !nt_gfx_program_ready(info->program)) {
+    const nt_material_record_t *rec = get_stepped_record(mat);
+    if (rec == NULL || !nt_gfx_program_ready(rec->info.program)) {
         return false;
     }
-    const nt_material_record_t *rec = get_record(mat);
     for (uint8_t t = 0; t < rec->tex_count; t++) {
         if (!nt_gfx_texture_ready(resolve_texture(rec->textures[t].resource))) {
             return false;
