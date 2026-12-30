@@ -53,6 +53,13 @@ static nt_resource_t register_test_resource(const char *name, uint8_t asset_type
     return res;
 }
 
+static void step(void) {
+    nt_resource_step();
+    nt_material_step();
+}
+
+static nt_shader_t make_test_shader(nt_shader_type_t type) { return nt_gfx_make_shader(&(nt_shader_desc_t){.type = type, .source = "void main(){}"}); }
+
 /* ---- Helper: build a basic material descriptor ---- */
 
 /* The `Material` block of the test shaders: one vec4. */
@@ -352,6 +359,10 @@ void test_pool_full_returns_invalid(void) {
     /* One more should fail */
     nt_material_t overflow = nt_material_create(&d);
     TEST_ASSERT_EQUAL_UINT32(0, overflow.id);
+    nt_resource_bind(d.vertex_shader, make_test_shader(NT_SHADER_VERTEX).id);
+    nt_resource_bind(d.fragment_shader, make_test_shader(NT_SHADER_FRAGMENT).id);
+    step();
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_material_get_info(handles[3])->program.id);
 
     /* Cleanup */
     for (int i = 0; i < 4; i++) {
@@ -361,14 +372,7 @@ void test_pool_full_returns_invalid(void) {
 
 /* ---- The program of the two shaders ---- */
 
-static void step(void) {
-    nt_resource_step();
-    nt_material_step();
-}
-
 static nt_material_t make_shader_material(nt_test_shaders_t shaders) { return nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .label = "test_material"}); }
-
-static nt_shader_t make_test_shader(nt_shader_type_t type) { return nt_gfx_make_shader(&(nt_shader_desc_t){.type = type, .source = "void main(){}"}); }
 
 void test_materials_with_one_pair_share_its_program(void) {
     const nt_test_shaders_t first = nt_test_fake_shaders(NULL, 0);
@@ -393,22 +397,12 @@ void test_the_program_waits_for_both_shaders(void) {
     nt_resource_bind(d.fragment_shader, make_test_shader(NT_SHADER_FRAGMENT).id);
     step();
     TEST_ASSERT_TRUE(nt_gfx_program_valid(info->program));
+    TEST_ASSERT_EQUAL_STRING("test_material", nt_gfx_fake_last_program_label());
     nt_resource_clear(d.vertex_shader);
+    nt_material_step(); /* nothing published yet */
+    TEST_ASSERT_TRUE(nt_gfx_program_valid(info->program));
     step();
     TEST_ASSERT_EQUAL_UINT32(0, info->program.id);
-}
-
-void test_a_replaced_shader_gives_a_new_program(void) {
-    const nt_test_shaders_t shaders = nt_test_fake_shaders(NULL, 0);
-    step();
-    const nt_material_t mat = make_shader_material(shaders);
-    const nt_shader_t vs = {nt_resource_get(shaders.vs)};
-    const nt_shader_t fs = make_test_shader(NT_SHADER_FRAGMENT);
-    nt_resource_bind(shaders.fs, fs.id);
-    step();
-    const nt_program_t replaced = nt_material_get_info(mat)->program;
-    TEST_ASSERT_NOT_EQUAL_UINT32(shaders.program.id, replaced.id);
-    TEST_ASSERT_EQUAL_UINT32(nt_gfx_make_program(vs, fs, NULL).id, replaced.id);
 }
 
 void test_new_shaders_after_a_loss_bring_the_program_back(void) {
@@ -449,33 +443,19 @@ void test_get_info_asserts_a_forgotten_step(void) {
 
 // #region replacement under a time budget
 /* Longer than the test's budget, so a step creates one object. */
-static void wait_past_budget(void) {
+static uint32_t slow_activate_shader(const uint8_t *data, uint32_t size) {
     const double end = nt_time_now() + 0.002;
     while (nt_time_now() < end) {
     }
-}
-
-static uint32_t slow_activate_shader(const uint8_t *data, uint32_t size) {
-    wait_past_budget();
     return nt_gfx_activate_shader(data, size);
 }
 
-static uint32_t slow_activate_texture(const uint8_t *data, uint32_t size) {
-    wait_past_budget();
-    return nt_gfx_activate_texture(data, size);
-}
+/* A step apart, so pair 0 gets its vertex shader first and pair 1 its fragment shader. */
+static const char *const s_pack_names[4] = {"v0", "f1", "f0", "v1"};
 
-static void create_one_object_per_step(void) {
-    nt_resource_register_type(NT_ASSET_SHADER_CODE, slow_activate_shader, nt_gfx_deactivate_shader);
-    nt_resource_register_type(NT_ASSET_TEXTURE, slow_activate_texture, nt_gfx_deactivate_texture);
-    nt_resource_set_activate_time_budget(0.5F);
-}
-
-/* The entries "vert", "gap" (a texture) and "frag". */
 static nt_pack_t open_shader_pack(const char *name) {
     static const char source[] = "void main(){}";
-    enum { COUNT = 3, STRIDE = 128, DATA = (sizeof(NtPackHeader) + (COUNT * sizeof(NtAssetEntry)) + NT_PACK_ASSET_ALIGN - 1U) & ~(NT_PACK_ASSET_ALIGN - 1U), TOTAL = DATA + (COUNT * STRIDE) };
-    const char *const names[COUNT] = {"vert", "gap", "frag"};
+    enum { COUNT = 4, STRIDE = 128, DATA = (sizeof(NtPackHeader) + (COUNT * sizeof(NtAssetEntry)) + NT_PACK_ASSET_ALIGN - 1U) & ~(NT_PACK_ASSET_ALIGN - 1U), TOTAL = DATA + (COUNT * STRIDE) };
     uint8_t *blob = (uint8_t *)calloc(1, TOTAL);
     TEST_ASSERT_NOT_NULL(blob);
     NtPackHeader *header = (NtPackHeader *)blob;
@@ -483,94 +463,54 @@ static nt_pack_t open_shader_pack(const char *name) {
     NtAssetEntry *entries = (NtAssetEntry *)(blob + sizeof(NtPackHeader));
     for (uint32_t i = 0; i < COUNT; i++) {
         uint8_t *data = blob + DATA + ((size_t)i * STRIDE);
-        const bool texture = i == 1;
-        uint32_t size = nt_test_texture_payload_size(1, 1);
-        if (texture) {
-            nt_test_write_texture_payload(data, 1, 1);
-        } else {
-            const NtShaderCodeHeader code = {
-                .magic = NT_SHADER_CODE_MAGIC,
-                .version = NT_SHADER_CODE_VERSION,
-                .stage = (uint8_t)(i == 0 ? NT_SHADER_STAGE_VERTEX : NT_SHADER_STAGE_FRAGMENT),
-                .code_size = sizeof(source),
-            };
-            memcpy(data, &code, sizeof(code));
-            memcpy(data + sizeof(code), source, sizeof(source));
-            size = (uint32_t)(sizeof(code) + sizeof(source));
-        }
-        entries[i] = (NtAssetEntry){.resource_id = nt_hash64_str(names[i]).value,
+        const NtShaderCodeHeader code = {
+            .magic = NT_SHADER_CODE_MAGIC,
+            .version = NT_SHADER_CODE_VERSION,
+            .stage = (uint8_t)(s_pack_names[i][0] == 'v' ? NT_SHADER_STAGE_VERTEX : NT_SHADER_STAGE_FRAGMENT),
+            .code_size = sizeof(source),
+        };
+        memcpy(data, &code, sizeof(code));
+        memcpy(data + sizeof(code), source, sizeof(source));
+        entries[i] = (NtAssetEntry){.resource_id = nt_hash64_str(s_pack_names[i]).value,
                                     .offset = DATA + (i * STRIDE),
-                                    .size = size,
+                                    .size = (uint32_t)(sizeof(code) + sizeof(source)),
                                     .owner_entry = (uint16_t)i,
-                                    .asset_type = (uint8_t)(texture ? NT_ASSET_TEXTURE : NT_ASSET_SHADER_CODE)};
+                                    .asset_type = NT_ASSET_SHADER_CODE};
     }
     header->checksum = nt_test_pack_checksum(blob, TOTAL);
     return nt_test_open_pack(name, blob, TOTAL);
 }
 
-/* The new shaders arrive two steps apart; until the second the material keeps the old pair. */
-void test_a_replacement_never_mixes_the_pairs(void) {
-    create_one_object_per_step();
-    const nt_resource_t vs = nt_resource_declare(nt_hash64_str("vert"), NT_ASSET_SHADER_CODE);
-    const nt_resource_t gap = nt_resource_declare(nt_hash64_str("gap"), NT_ASSET_TEXTURE);
-    const nt_resource_t fs = nt_resource_declare(nt_hash64_str("frag"), NT_ASSET_SHADER_CODE);
-    const nt_shader_t old_vs = make_test_shader(NT_SHADER_VERTEX);
-    const nt_shader_t old_fs = make_test_shader(NT_SHADER_FRAGMENT);
-    nt_resource_bind(vs, old_vs.id);
-    nt_resource_bind(fs, old_fs.id);
-    step();
-    const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = vs, .fragment_shader = fs, .label = "test_material"});
-    const nt_program_t old_program = nt_material_get_info(mat)->program;
-    TEST_ASSERT_TRUE(nt_gfx_program_valid(old_program));
-
-    nt_resource_assign_all(open_shader_pack("shaders"));
-    step();
-    TEST_ASSERT_NOT_EQUAL_UINT32(old_vs.id, nt_resource_get(vs));
-    TEST_ASSERT_EQUAL_UINT32(old_fs.id, nt_resource_get(fs));
-    TEST_ASSERT_EQUAL_UINT32(old_program.id, nt_material_get_info(mat)->program.id);
-    step();
-    TEST_ASSERT_TRUE(nt_resource_is_ready(gap));
-    TEST_ASSERT_EQUAL_UINT32(old_fs.id, nt_resource_get(fs));
-    TEST_ASSERT_EQUAL_UINT32(old_program.id, nt_material_get_info(mat)->program.id);
-    step();
-    const nt_program_t replaced = nt_material_get_info(mat)->program;
-    TEST_ASSERT_NOT_EQUAL_UINT32(old_program.id, replaced.id);
-    TEST_ASSERT_EQUAL_UINT32(nt_gfx_make_program((nt_shader_t){nt_resource_get(vs)}, (nt_shader_t){nt_resource_get(fs)}, NULL).id, replaced.id);
-}
-
-/* A pack shader its name no longer shows is destroyed, and the old program with it: the material has
- * a dead program until the new pair is complete. */
+/* Whichever shader of a pair arrives first, the material never links a mixed pair. The replaced shader dies a
+ * step later with the old program: the material draws nothing until its pair is complete. */
 void test_a_replaced_pack_pair_draws_nothing_until_it_is_complete(void) {
-    create_one_object_per_step();
-    const nt_resource_t vs = nt_resource_declare(nt_hash64_str("vert"), NT_ASSET_SHADER_CODE);
-    (void)nt_resource_declare(nt_hash64_str("gap"), NT_ASSET_TEXTURE);
-    const nt_resource_t fs = nt_resource_declare(nt_hash64_str("frag"), NT_ASSET_SHADER_CODE);
-    const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = vs, .fragment_shader = fs, .label = "test_material"});
+    nt_resource_register_type(NT_ASSET_SHADER_CODE, slow_activate_shader, nt_gfx_deactivate_shader);
+    nt_resource_set_activate_time_budget(0.5F);
+    nt_resource_t names[4];
+    for (uint32_t i = 0; i < 4; i++) {
+        names[i] = nt_resource_declare(nt_hash64_str(s_pack_names[i]), NT_ASSET_SHADER_CODE);
+    }
+    const nt_material_t mats[2] = {
+        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = names[0], .fragment_shader = names[2]}),
+        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = names[3], .fragment_shader = names[1]}),
+    };
     nt_resource_assign_all(open_shader_pack("old"));
-    for (uint32_t i = 0; i < 3; i++) {
+    for (uint32_t i = 0; i < 4; i++) {
         step();
     }
-    const nt_program_t old_program = nt_material_get_info(mat)->program;
-    nt_test_gfx_link_wait(old_program, 0, 0);
-    TEST_ASSERT_TRUE(nt_material_ready(mat));
+    const nt_program_t old[2] = {nt_material_get_info(mats[0])->program, nt_material_get_info(mats[1])->program};
+    nt_test_gfx_link_wait(old[1], 0, 0);
 
     nt_resource_assign_all(open_shader_pack("new"));
-    const uint32_t old_vs = nt_resource_get(vs);
-    const uint32_t old_fs = nt_resource_get(fs);
-    for (uint32_t i = 0; i < 2; i++) {
+    for (uint32_t at = 0; at < 4; at++) {
         step();
-        TEST_ASSERT_NOT_EQUAL_UINT32(old_vs, nt_resource_get(vs));
-        TEST_ASSERT_EQUAL_UINT32(old_fs, nt_resource_get(fs));
-        TEST_ASSERT_EQUAL_UINT32(old_program.id, nt_material_get_info(mat)->program.id);
-        /* The replaced shader lives until the step after the one that showed the new one. */
-        TEST_ASSERT_EQUAL(i == 0, nt_gfx_program_valid(old_program));
-        TEST_ASSERT_EQUAL(i == 0, nt_material_ready(mat));
+        for (uint32_t m = 0; m < 2; m++) { /* the shaders of pair m change at steps m and m + 2 */
+            TEST_ASSERT_EQUAL(at < m + 2, nt_material_get_info(mats[m])->program.id == old[m].id);
+            TEST_ASSERT_EQUAL(at < m + 1, nt_material_ready(mats[m]));
+        }
     }
-    step();
-    const nt_program_t replaced = nt_material_get_info(mat)->program;
-    TEST_ASSERT_NOT_EQUAL_UINT32(old_fs, nt_resource_get(fs));
-    nt_test_gfx_link_wait(replaced, 0, 0);
-    TEST_ASSERT_TRUE(nt_material_ready(mat));
+    nt_test_gfx_link_wait(nt_material_get_info(mats[1])->program, 0, 0);
+    TEST_ASSERT_TRUE(nt_material_ready(mats[0]) && nt_material_ready(mats[1]));
 }
 // #endregion
 
@@ -585,9 +525,11 @@ static nt_texture_t make_test_texture(uint8_t marker) {
 void test_ready_wants_the_program_and_every_texture_or_the_placeholder(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_albedo"}, 1);
     const nt_resource_t albedo = nt_resource_declare(nt_hash64_str("albedo"), NT_ASSET_TEXTURE);
+    const nt_resource_t white = register_test_resource("white", NT_ASSET_TEXTURE, make_test_texture(3).id);
     step();
     const nt_material_t plain = make_shader_material(shaders);
-    const nt_material_t textured = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .textures = {{.name = "u_albedo", .resource = albedo}}, .texture_count = 1});
+    const nt_material_t textured =
+        nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .textures = {{.name = "u_white", .resource = white}, {.name = "u_albedo", .resource = albedo}}, .texture_count = 2});
     TEST_ASSERT_FALSE(nt_material_ready(NT_MATERIAL_INVALID));
     TEST_ASSERT_FALSE(nt_material_ready(plain)); /* still linking */
     nt_test_gfx_link_wait(shaders.program, 0, 0);
@@ -603,6 +545,8 @@ void test_ready_wants_the_program_and_every_texture_or_the_placeholder(void) {
     nt_resource_bind(albedo, make_test_texture(2).id);
     step();
     TEST_ASSERT_TRUE(nt_material_ready(textured));
+    nt_gfx_destroy_texture((nt_texture_t){nt_resource_get(albedo)}); /* as after a loss: the name shows a dead texture */
+    TEST_ASSERT_FALSE(nt_material_ready(textured));
 }
 
 /* A program sampling u_albedo (the material's) and u_page (a draw texture). */
@@ -712,8 +656,6 @@ void test_apply_snapshots_the_params(void) {
     nt_gfx_begin_frame(0, 0);
 }
 
-/* ---- Test 21: get_info returns NULL for invalid handle ---- */
-
 void test_placeholder_must_be_a_texture_name(void) {
     NT_TEST_EXPECT_ASSERT(nt_material_set_placeholder_texture(nt_resource_declare(nt_hash64_str("hull"), NT_ASSET_MESH)));
     nt_material_set_placeholder_texture(nt_resource_declare(nt_hash64_str("gray"), NT_ASSET_TEXTURE));
@@ -764,11 +706,9 @@ int main(void) {
     /* The program of the two shaders */
     RUN_TEST(test_materials_with_one_pair_share_its_program);
     RUN_TEST(test_the_program_waits_for_both_shaders);
-    RUN_TEST(test_a_replaced_shader_gives_a_new_program);
     RUN_TEST(test_new_shaders_after_a_loss_bring_the_program_back);
     RUN_TEST(test_create_asserts_names_that_are_not_shaders);
     RUN_TEST(test_get_info_asserts_a_forgotten_step);
-    RUN_TEST(test_a_replacement_never_mixes_the_pairs);
     RUN_TEST(test_a_replaced_pack_pair_draws_nothing_until_it_is_complete);
     RUN_TEST(test_ready_wants_the_program_and_every_texture_or_the_placeholder);
 

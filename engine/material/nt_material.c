@@ -67,7 +67,7 @@ static void update_program(nt_material_record_t *rec) {
     if (vs.id == 0 || fs.id == 0) {
         rec->info.program = NT_PROGRAM_INVALID;
     } else if (nt_resource_get_state(rec->vertex_shader) == NT_ASSET_STATE_READY && nt_resource_get_state(rec->fragment_shader) == NT_ASSET_STATE_READY) {
-        rec->info.program = nt_gfx_make_program(vs, fs, rec->info.label[0] != '\0' ? rec->info.label : NULL);
+        rec->info.program = nt_gfx_make_program(vs, fs, rec->info.label);
     }
     /* Otherwise a replacement is under way: one name may already show the new shader and the other still the old one. */
 }

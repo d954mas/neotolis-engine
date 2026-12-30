@@ -1152,8 +1152,8 @@ void nt_gfx_clear(const nt_clear_desc_t *desc);
 /* ---- Resource creation ---- */
 
 nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc);
-/* The program of this exact pair of handles: made on the first call, the same handle after that. There is no destroy:
- * nt_gfx_destroy_shader takes it along, so keep both shaders while the program is needed.
+/* The program of this exact pair of handles: linked by the first call, the same handle after that. It dies with either
+ * shader, so keep both while it is needed.
  * The first call starts the link; nt_gfx_begin_frame finishes it, so the program is ready no
  * earlier than the next frame. Link errors, a standalone non-sampler uniform (values arrive in
  * uniform blocks) and >NT_GFX_MAX_TEXTURE_SLOTS samplers assert there; on the web a link error asserts in a later begin_frame. Returns invalid while the context is lost, and for a live stage

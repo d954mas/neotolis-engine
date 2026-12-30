@@ -1092,10 +1092,8 @@ static void restore_gpu(void) {
 static bool prepare_gpu(void) {
     bool ready = !g_nt_gfx.context_lost && s_generated;
     for (uint32_t i = 0; i < PROGRAM_COUNT; i++) {
-        const nt_shader_t vs = {nt_resource_get(s_programs[i].vs)};
-        const nt_shader_t fs = {nt_resource_get(s_programs[i].fs)};
-        if (!nt_gfx_program_valid(s_programs[i].program) && vs.id != 0 && fs.id != 0) {
-            s_programs[i].program = nt_gfx_make_program(vs, fs, s_programs[i].label);
+        if (!nt_gfx_program_valid(s_programs[i].program) && nt_resource_get_state(s_programs[i].vs) == NT_ASSET_STATE_READY && nt_resource_get_state(s_programs[i].fs) == NT_ASSET_STATE_READY) {
+            s_programs[i].program = nt_gfx_make_program((nt_shader_t){nt_resource_get(s_programs[i].vs)}, (nt_shader_t){nt_resource_get(s_programs[i].fs)}, s_programs[i].label);
         }
         ready = nt_gfx_program_ready(s_programs[i].program) && ready;
     }

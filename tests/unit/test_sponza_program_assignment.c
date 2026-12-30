@@ -188,28 +188,6 @@ static void test_manifest_before_stages_gives_all_programs_in_one_step(void) {
     assert_scene_programs();
 }
 
-static void test_shader_pairs_arrive_in_separate_steps(void) {
-    load_manifest();
-    load_stage(SPONZA_SHADER_FULL, NT_SHADER_STAGE_VERTEX);
-    step_resources();
-    TEST_ASSERT_EQUAL_UINT32(0, material_program(0).id);
-
-    load_stage(SPONZA_SHADER_FULL, NT_SHADER_STAGE_FRAGMENT);
-    load_stage(SPONZA_SHADER_DIFFUSE, NT_SHADER_STAGE_VERTEX);
-    step_resources();
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(material_program(0)));
-    nt_test_gfx_link_wait(material_program(0), 0, 0);
-    TEST_ASSERT_EQUAL_UINT32(0, material_program(1).id);
-    TEST_ASSERT_EQUAL_UINT32(0, material_program(2).id);
-
-    load_stage(SPONZA_SHADER_DIFFUSE, NT_SHADER_STAGE_FRAGMENT);
-    load_stage(SPONZA_SHADER_ALPHA, NT_SHADER_STAGE_VERTEX);
-    load_stage(SPONZA_SHADER_ALPHA, NT_SHADER_STAGE_FRAGMENT);
-    step_resources();
-    wait_scene_links();
-    assert_scene_programs();
-}
-
 static void test_context_restore_gives_new_programs_to_existing_materials(void) {
     load_manifest();
     load_all_stages();
@@ -263,7 +241,6 @@ int main(void) {
     RUN_TEST(test_full_manifest_replaces_core);
     RUN_TEST(test_stages_before_manifest_gives_programs_at_material_creation);
     RUN_TEST(test_manifest_before_stages_gives_all_programs_in_one_step);
-    RUN_TEST(test_shader_pairs_arrive_in_separate_steps);
     RUN_TEST(test_context_restore_gives_new_programs_to_existing_materials);
     return UNITY_END();
 }

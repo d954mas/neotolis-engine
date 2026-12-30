@@ -54,7 +54,8 @@ A game normally names two shaders in a [material](material.md#shaders-and-progra
 A module that draws without a material makes its shaders from embedded strings
 at init, keeps their handles and asks for the program at once; after a restore it destroys
 the dead shaders and makes them again. A game that draws pack shaders without a material asks once
-`nt_gfx_program_valid` is false and both names show a shader.
+`nt_gfx_program_valid` is false and `nt_resource_get_state` of both names is `NT_ASSET_STATE_READY`: a name that only
+shows a shader may still show the old one of a pair being replaced.
 
 Uniform block bindings are program state, not material state: a program is
 shared by many materials, so a material-declared binding would be

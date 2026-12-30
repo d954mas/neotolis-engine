@@ -72,14 +72,6 @@ static nt_test_shaders_t make_shaders(void) {
     return nt_test_shaders(vs, fs);
 }
 
-/* The materials on `names` take the program of `from`. */
-static void use_shaders(nt_test_shaders_t names, nt_test_shaders_t from) {
-    nt_resource_bind(names.vs, nt_resource_get(from.vs));
-    nt_resource_bind(names.fs, nt_resource_get(from.fs));
-    nt_resource_step();
-    nt_material_step();
-}
-
 static nt_material_t create_test_material_on(nt_test_shaders_t shaders, nt_blend_state_t blend) {
     return nt_material_create(&(nt_material_create_desc_t){
         NT_TEST_SHADERS(shaders),
@@ -617,7 +609,7 @@ void test_a_reused_program_slot_does_not_hit_the_dead_entry(void) {
     const nt_test_shaders_t reborn = make_shaders(); /* same pool slot, new generation */
     TEST_ASSERT_NOT_EQUAL_UINT32(dead.id, reborn.program.id);
 
-    use_shaders(shaders, reborn);
+    nt_test_use_shaders(shaders, reborn);
     open_frame();
 
     select_material(mat);
@@ -698,7 +690,7 @@ void test_unready_font_skips_glyph_and_decoration_uploads(void) {
     nt_gfx_begin_frame(0, 0); /* takes the loss and restores */
     /* The game reloads the material's shaders, so only the font gates the draws below. */
     const nt_test_shaders_t relinked = make_shaders();
-    use_shaders(s_shaders, relinked);
+    nt_test_use_shaders(s_shaders, relinked);
     nt_test_gfx_link_wait(relinked.program, 0, 0);
 
     s_error_count = 0;
@@ -771,7 +763,7 @@ void test_a_new_program_after_shutdown_does_not_reuse_the_old_pipeline(void) {
 
     nt_test_frame_close();
     nt_text_renderer_shutdown();
-    use_shaders(shaders, next);
+    nt_test_use_shaders(shaders, next);
     open_frame();
 
     select_material(mat);
@@ -851,7 +843,7 @@ void test_context_loss_recovers_without_a_restore_call(void) {
 
     /* The game reloads the shaders under the same names. */
     const nt_test_shaders_t second = make_shaders();
-    use_shaders(shaders, second);
+    nt_test_use_shaders(shaders, second);
     nt_test_gfx_link_wait(second.program, 0, 0);
     nt_font_step();
 

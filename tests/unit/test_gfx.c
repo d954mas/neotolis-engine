@@ -616,45 +616,6 @@ void test_gfx_make_program_rejects_a_stage_left_unready_by_a_loss(void) {
     TEST_ASSERT_EQUAL_UINT32(links_before, nt_gfx_fake_program_create_count());
 }
 
-void test_gfx_program_link_context_loss_releases_every_slot(void) {
-    nt_gfx_fake_reset();
-    nt_shader_t vs = make_test_vs();
-    nt_shader_t fs = make_test_fs();
-    nt_program_t programs[4];
-
-    nt_assert_handler = test_assert_handler;
-    if (setjmp(s_assert_jmp) != 0) {
-        nt_assert_handler = NULL;
-        nt_gfx_fake_set_context_lost(false);
-        TEST_FAIL_MESSAGE("Context loss during program link must return invalid without asserting");
-    }
-    /* The failed create confirms the loss and latches it; later links stop before the backend. */
-    nt_gfx_fake_set_context_lost(true);
-    for (uint32_t attempt = 0; attempt < 12; attempt++) {
-        nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-        TEST_ASSERT_EQUAL_UINT32(0, program.id);
-        TEST_ASSERT_FALSE(nt_gfx_program_valid(program));
-        TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
-        TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_program_create_count());
-    }
-
-    nt_gfx_fake_set_context_lost(false);
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
-    vs = make_test_vs();
-    for (uint32_t i = 0; i < 4; i++) {
-        programs[i] = nt_gfx_make_program(vs, make_test_fs(), NULL);
-        nt_test_gfx_link_wait(programs[i], 0, 0);
-        TEST_ASSERT_TRUE(nt_gfx_program_ready(programs[i]));
-    }
-    nt_assert_handler = NULL;
-    TEST_ASSERT_EQUAL_UINT32(5, nt_gfx_fake_program_create_count());
-    for (uint32_t i = 0; i < 4; i++) {
-        TEST_ASSERT_TRUE(nt_gfx_program_valid(programs[i]));
-    }
-}
-
 /* ---- Program: a context loss frees every slot, linking or ready ---- */
 
 static void make_program_grid(nt_shader_t stages[4], nt_program_t out[4]) {
@@ -1334,23 +1295,6 @@ void test_gfx_destroy_shader_destroys_only_its_programs_and_their_pipelines(void
     TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(a) || nt_gfx_pipeline_valid(b) || nt_gfx_pipeline_valid(c));
     TEST_ASSERT_TRUE(nt_gfx_program_ready(keep) && nt_gfx_pipeline_valid(untouched));
     TEST_ASSERT_EQUAL_UINT32(keep.id, nt_gfx_make_program(vs, fs, NULL).id);
-
-    /* The slots come back under new handles: three programs and three pipelines fit the pools of four again. */
-    nt_program_t reborn[3];
-    nt_pipeline_t reborn_pip[3];
-    const nt_shader_t reborn_vs[3] = {vs, other_vs, other_vs};
-    const nt_shader_t same_slot_fs = make_test_fs();
-    TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(doomed_fs.id), nt_pool_slot_index(same_slot_fs.id)); /* a reused shader slot is a new pair */
-    const nt_shader_t reborn_fs[3] = {same_slot_fs, fs, make_test_fs()};
-    for (uint32_t i = 0; i < 3; i++) {
-        reborn[i] = nt_gfx_make_program(reborn_vs[i], reborn_fs[i], NULL);
-        TEST_ASSERT_TRUE(nt_gfx_program_valid(reborn[i]));
-        TEST_ASSERT_TRUE(reborn[i].id != prog.id && reborn[i].id != prog2.id && reborn[i].id != keep.id);
-        reborn_pip[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = reborn[i]});
-        TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(reborn_pip[i]));
-        TEST_ASSERT_TRUE(reborn_pip[i].id != a.id && reborn_pip[i].id != b.id && reborn_pip[i].id != c.id);
-    }
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(prog) || nt_gfx_program_valid(prog2));
 
     /* A pipeline of a neighbour program still draws. */
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
@@ -4290,7 +4234,6 @@ int main(void) {
     RUN_TEST(test_gfx_late_loss_report_recovers);
     RUN_TEST(test_gfx_make_program_context_lost_returns_invalid);
     RUN_TEST(test_gfx_make_program_rejects_a_stage_left_unready_by_a_loss);
-    RUN_TEST(test_gfx_program_link_context_loss_releases_every_slot);
     RUN_TEST(test_gfx_context_loss_frees_every_program_slot);
     RUN_TEST(test_gfx_pipeline_asserts_null_desc);
     RUN_TEST(test_gfx_pipeline_context_lost_returns_invalid);

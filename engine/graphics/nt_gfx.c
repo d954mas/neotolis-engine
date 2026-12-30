@@ -162,13 +162,6 @@ typedef struct {
     nt_sampler_t default_sampler;
 } nt_gfx_texture_meta_t;
 
-/* A program's GPU object; NONE is a free slot. */
-typedef enum {
-    NT_GFX_PROGRAM_NONE,
-    NT_GFX_PROGRAM_LINKING,
-    NT_GFX_PROGRAM_READY,
-} nt_gfx_program_state_t;
-
 typedef struct {
     /* Full borrowed texture handles: destroy_texture cascades on exact match. INVALID when absent. */
     nt_texture_t attachments[NT_GFX_RT_ATTACHMENTS];
@@ -195,10 +188,11 @@ static void record_caps(const nt_gfx_gpu_caps_t *caps) {
 
 /* ---- File-scope internal state ---- */
 
-/* Shader handles a program links. */
+/* A live program: the shader pair is its identity. All-zero when free. */
 typedef struct {
     uint32_t vs, fs;
-} nt_gfx_program_stages_t;
+    bool ready; /* linked; false while the link is pending */
+} nt_gfx_program_meta_t;
 
 /* Sampler cache entry — packed key, original desc, and current backend handle.
  * Lifetime = engine. desc is preserved across context loss so backend can be
@@ -227,10 +221,9 @@ static struct {
     nt_pool_t texture_pool;
     nt_pool_t render_target_pool;
 
-    uint32_t *shader_backends;               /* backend handles parallel to pool slots */
-    uint8_t *program_states;                 /* nt_gfx_program_state_t per slot */
-    nt_gfx_program_stages_t *program_stages; /* the pair per live program slot, its identity; all-zero when free */
-    nt_gfx_pipeline_key_t *pipeline_keys;    /* exact desc identity per live slot; all-zero when free */
+    uint32_t *shader_backends;            /* backend handles parallel to pool slots */
+    nt_gfx_program_meta_t *program_metas; /* per program slot */
+    nt_gfx_pipeline_key_t *pipeline_keys; /* exact desc identity per live slot; all-zero when free */
 
     nt_gfx_buffer_meta_t *buffer_metas;   /* minimal buffer metadata for runtime validation */
     nt_gfx_texture_meta_t *texture_metas; /* per slot: what the frontend validates texture requests against */
@@ -558,8 +551,8 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
                 event->data.program.slot = slot;
                 event->data.program.label = label;
                 if (g_nt_gfx_capture.view.series != 0) {
-                    const nt_gfx_source_t *vs = s_gfx.shader_sources[nt_pool_slot_index(s_gfx.program_stages[slot].vs)];
-                    const nt_gfx_source_t *fs = s_gfx.shader_sources[nt_pool_slot_index(s_gfx.program_stages[slot].fs)];
+                    const nt_gfx_source_t *vs = s_gfx.shader_sources[nt_pool_slot_index(s_gfx.program_metas[slot].vs)];
+                    const nt_gfx_source_t *fs = s_gfx.shader_sources[nt_pool_slot_index(s_gfx.program_metas[slot].fs)];
                     event->data.program.vertex_glsl = payload_put(vs->text, vs->bytes, vs->hash);
                     event->data.program.fragment_glsl = payload_put(fs->text, fs->bytes, fs->hash);
                 }
@@ -916,8 +909,7 @@ void nt_gfx_init(const nt_gfx_desc_t *desc) {
     nt_pool_init(&s_gfx.render_target_pool, max_render_targets);
 
     s_gfx.shader_backends = (uint32_t *)calloc(desc->max_shaders + 1, sizeof(uint32_t));
-    s_gfx.program_states = (uint8_t *)calloc(desc->max_programs + 1, sizeof(uint8_t));
-    s_gfx.program_stages = (nt_gfx_program_stages_t *)calloc((size_t)desc->max_programs + 1U, sizeof(nt_gfx_program_stages_t));
+    s_gfx.program_metas = (nt_gfx_program_meta_t *)calloc((size_t)desc->max_programs + 1U, sizeof(nt_gfx_program_meta_t));
     s_gfx.pipeline_keys = (nt_gfx_pipeline_key_t *)calloc(desc->max_pipelines + 1, sizeof(nt_gfx_pipeline_key_t));
 
     s_gfx.buffer_metas = (nt_gfx_buffer_meta_t *)calloc(desc->max_buffers + 1, sizeof(nt_gfx_buffer_meta_t));
@@ -952,8 +944,8 @@ void nt_gfx_init(const nt_gfx_desc_t *desc) {
     s_gfx.mesh_table = (nt_gfx_mesh_info_t *)calloc((size_t)desc->max_meshes + 1, sizeof(nt_gfx_mesh_info_t));
     s_gfx.mesh_vertex_inputs = (nt_vertex_input_t *)calloc(((size_t)desc->max_meshes + 1) * NT_GFX_MESH_VERTEX_INPUTS, sizeof(nt_vertex_input_t));
     /* Init-time OOM on a few KB of tables is not a state a game can recover from. */
-    NT_ASSERT(s_gfx.shader_backends && s_gfx.program_states && s_gfx.program_stages && s_gfx.pipeline_keys && s_gfx.buffer_metas && s_gfx.vertex_input_metas && s_gfx.texture_metas &&
-              s_gfx.render_target_metas && s_gfx.mesh_table && s_gfx.mesh_vertex_inputs && "gfx init: out of memory");
+    NT_ASSERT(s_gfx.shader_backends && s_gfx.program_metas && s_gfx.pipeline_keys && s_gfx.buffer_metas && s_gfx.vertex_input_metas && s_gfx.texture_metas && s_gfx.render_target_metas &&
+              s_gfx.mesh_table && s_gfx.mesh_vertex_inputs && "gfx init: out of memory");
 
     nt_gfx_backend_init(desc);
 
@@ -1007,7 +999,7 @@ void nt_gfx_shutdown(void) {
         }
     }
     for (uint32_t i = 1; i <= s_gfx.program_pool.capacity; i++) {
-        if (s_gfx.program_states[i] != NT_GFX_PROGRAM_NONE) {
+        if (s_gfx.program_metas[i].vs != 0) {
             nt_gfx_backend_destroy_program(i);
         }
     }
@@ -1045,8 +1037,7 @@ void nt_gfx_shutdown(void) {
     nt_pool_shutdown(&s_gfx.mesh_pool);
 
     free(s_gfx.shader_backends);
-    free(s_gfx.program_states);
-    free(s_gfx.program_stages);
+    free(s_gfx.program_metas);
     free(s_gfx.pipeline_keys);
     free(s_gfx.buffer_metas);
     free(s_gfx.vertex_input_metas);
@@ -1110,7 +1101,7 @@ static nt_gfx_result_t destroy_texture(nt_texture_t tex) {
 /* A link finishes no earlier than the frame after make_program, so a program never becomes ready inside a frame. */
 static void finish_program_links(void) {
     for (uint32_t i = 1; i <= s_gfx.program_pool.capacity; i++) {
-        if (s_gfx.program_states[i] != NT_GFX_PROGRAM_LINKING) {
+        if (s_gfx.program_metas[i].vs == 0 || s_gfx.program_metas[i].ready) {
             continue;
         }
         nt_gfx_result_t result = nt_gfx_backend_finish_program(i, g_nt_gfx.gpu_caps.has_parallel_shader_compile);
@@ -1122,7 +1113,7 @@ static void finish_program_links(void) {
             return; /* the begin_frame that takes the loss wipes every pending link */
         }
         NT_ASSERT(result == NT_GFX_RESULT_ACCEPTED && "finish_program: unexpected backend result");
-        s_gfx.program_states[i] = NT_GFX_PROGRAM_READY;
+        s_gfx.program_metas[i].ready = true;
         NT_GFX_DEFINE_RESOURCE(NT_GFX_OBJECT_PROGRAM, s_gfx.program_pool.slots[i].id);
     }
 }
@@ -1138,8 +1129,7 @@ static void wipe_backend_handles(void) {
         if (nt_pool_slot_alive(&s_gfx.program_pool, i)) {
             nt_pool_free(&s_gfx.program_pool, s_gfx.program_pool.slots[i].id);
         }
-        s_gfx.program_states[i] = NT_GFX_PROGRAM_NONE;
-        s_gfx.program_stages[i] = (nt_gfx_program_stages_t){0};
+        s_gfx.program_metas[i] = (nt_gfx_program_meta_t){0};
     }
     for (uint32_t i = s_gfx.pipeline_pool.capacity; i >= 1; i--) {
         if (nt_pool_slot_alive(&s_gfx.pipeline_pool, i)) {
@@ -1567,7 +1557,7 @@ static nt_gfx_result_t make_program(nt_shader_t vs, nt_shader_t fs, const char *
 
     /* One program per pair. A match is live: destroying a stage and a loss clear its pair. */
     for (uint32_t i = 1; i <= s_gfx.program_pool.capacity; i++) {
-        if (s_gfx.program_stages[i].vs == vs.id && s_gfx.program_stages[i].fs == fs.id) {
+        if (s_gfx.program_metas[i].vs == vs.id && s_gfx.program_metas[i].fs == fs.id) {
             out->id = s_gfx.program_pool.slots[i].id;
             return NT_GFX_RESULT_CACHE;
         }
@@ -1592,8 +1582,7 @@ static nt_gfx_result_t make_program(nt_shader_t vs, nt_shader_t fs, const char *
     }
 
     /* Reading link status now would block until the driver finishes; begin_frame finishes it. */
-    s_gfx.program_states[slot] = NT_GFX_PROGRAM_LINKING;
-    s_gfx.program_stages[slot] = (nt_gfx_program_stages_t){.vs = vs.id, .fs = fs.id};
+    s_gfx.program_metas[slot] = (nt_gfx_program_meta_t){.vs = vs.id, .fs = fs.id};
 
     out->id = id;
     NT_GFX_DEFINE_CREATED(NT_GFX_OBJECT_PROGRAM, id, label);
@@ -2140,8 +2129,7 @@ static nt_gfx_result_t destroy_program(uint32_t slot) {
         NT_GFX_END(destroy_pipeline(i));
     }
     nt_gfx_backend_destroy_program(slot);
-    s_gfx.program_states[slot] = NT_GFX_PROGRAM_NONE;
-    s_gfx.program_stages[slot] = (nt_gfx_program_stages_t){0};
+    s_gfx.program_metas[slot] = (nt_gfx_program_meta_t){0};
     nt_pool_free(&s_gfx.program_pool, id);
     return NT_GFX_RESULT_ACCEPTED;
 }
@@ -2156,7 +2144,7 @@ static nt_gfx_result_t destroy_shader(nt_shader_t shd) {
     }
     /* Its programs go first, each with its pipelines and its own DESTROY; the shader's frame-rule check covers them. */
     for (uint32_t i = s_gfx.program_pool.capacity; i >= 1; i--) {
-        if (s_gfx.program_stages[i].vs != shd.id && s_gfx.program_stages[i].fs != shd.id) {
+        if (s_gfx.program_metas[i].vs != shd.id && s_gfx.program_metas[i].fs != shd.id) {
             continue;
         }
         NT_GFX_BEGIN(NT_GFX_OP_DESTROY, NT_GFX_OBJECT_PROGRAM, s_gfx.program_pool.slots[i].id);
@@ -2278,7 +2266,7 @@ bool nt_gfx_program_ready(nt_program_t prog) {
     if (!nt_pool_valid(&s_gfx.program_pool, prog.id)) {
         return false;
     }
-    return s_gfx.program_states[nt_pool_slot_index(prog.id)] == NT_GFX_PROGRAM_READY;
+    return s_gfx.program_metas[nt_pool_slot_index(prog.id)].ready;
 }
 
 nt_program_t nt_gfx_pipeline_program(nt_pipeline_t pip) {
@@ -2340,7 +2328,7 @@ static nt_gfx_result_t bind_pipeline(nt_pipeline_t pip) {
      * and a program without samplers needs none. */
     if (s_gfx.bound_pipeline == 0 || pipeline_program(nt_pool_slot_index(s_gfx.bound_pipeline)) != program) {
         const uint32_t program_slot = nt_pool_slot_index(program);
-        NT_ASSERT(s_gfx.program_states[program_slot] == NT_GFX_PROGRAM_READY && "bind_pipeline: program is not ready -- gate draws on nt_gfx_program_ready");
+        NT_ASSERT(s_gfx.program_metas[program_slot].ready && "bind_pipeline: program is not ready -- gate draws on nt_gfx_program_ready");
         const bool samples = nt_gfx_backend_program_sampler_mask(program_slot) != 0;
         s_gfx.texture_set_applied = !samples;
         s_gfx.blocks_checked = false;

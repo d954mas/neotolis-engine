@@ -620,7 +620,7 @@ int main(int argc, char **argv) {
     /* 10. Mesh renderer init */
     nt_mesh_renderer_init();
 
-    /* The placeholder first: assets are created in declaration order, and a material may draw as soon as its program links and its textures or the placeholder exist. */
+    /* The placeholder first: assets are created in declaration order, and it stands in for textures still loading. */
     nt_material_set_placeholder_texture(nt_resource_declare(ASSET_TEXTURE_SPONZA_FALLBACK_CHECKER, NT_ASSET_TEXTURE));
 
     /* 11. Declare the shader names (6 shaders, 3 permutations) */

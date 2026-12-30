@@ -165,14 +165,9 @@ next `nt_skeletal_bank_bake`, `nt_skeletal_bank_shutdown`, or context loss.
 
 ### Program handles
 
-`nt_program_t` is the linked (vertex, fragment) pair. gfx owns programs, one per exact pair of shader handles:
-`nt_gfx_make_program` returns the live program of the pair with a `CACHE` result, or starts a link. There is no
-program destroy. A program lives until `nt_gfx_destroy_shader` of one of its shaders, which destroys the programs of that
-shader, linking ones included, with their pipelines; a context loss; or `nt_gfx_shutdown`. `max_programs`
-budgets every pair in use on live shaders.
-
-The optional program label is a debug name in static storage and is not identity: the first caller's stays; see
-[shader diagnostics](../render/shader.md#runtime-objects-shadercode-program).
+`nt_program_t` is the linked (vertex, fragment) pair. gfx owns programs, one per exact pair of shader handles, and
+there is no program destroy; lifetime, labels and `max_programs` are in
+[shader](../render/shader.md#runtime-objects-shadercode-program).
 
 A program's linked executable and identity are immutable after
 `nt_gfx_make_program`, and so are its sampler units and block bindings.

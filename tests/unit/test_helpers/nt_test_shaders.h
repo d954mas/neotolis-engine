@@ -2,6 +2,7 @@
 #define NT_TEST_SHADERS_H
 
 #include "graphics/nt_gfx.h"
+#include "material/nt_material.h"
 #include "nt_pack_format.h"
 #include "resource/nt_resource.h"
 #include "test_helpers/nt_gfx_fake.h"
@@ -34,6 +35,14 @@ static inline nt_test_shaders_t nt_test_fake_shaders(const char *const *names, u
     const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
     const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
     return nt_test_shaders(vs, fs);
+}
+
+/* The materials on `names` take the program of `from`. */
+static inline void nt_test_use_shaders(nt_test_shaders_t names, nt_test_shaders_t from) {
+    nt_resource_bind(names.vs, nt_resource_get(from.vs));
+    nt_resource_bind(names.fs, nt_resource_get(from.fs));
+    nt_resource_step();
+    nt_material_step();
 }
 
 #endif /* NT_TEST_SHADERS_H */

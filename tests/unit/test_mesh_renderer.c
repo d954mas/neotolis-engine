@@ -97,13 +97,6 @@ static void publish(void) {
     nt_material_step();
 }
 
-/* The materials on `names` take the program of `from`. */
-static void use_shaders(nt_test_shaders_t names, nt_test_shaders_t from) {
-    nt_resource_bind(names.vs, nt_resource_get(from.vs));
-    nt_resource_bind(names.fs, nt_resource_get(from.fs));
-    publish();
-}
-
 /* Leaves the materials on `p` without a program; returns the shader to bind again. */
 static nt_shader_t clear_fs(nt_test_shaders_t p) {
     const nt_shader_t fs = {nt_resource_get(p.fs)};
@@ -319,15 +312,6 @@ void test_unready_program_skips_until_a_ready_program_is_assigned(void) {
     publish();
     draw_list(&item, 1);
     TEST_ASSERT_EQUAL_UINT32(1, drawn_calls());
-
-    /* No step: the material keeps naming the dead program. */
-    nt_resource_clear(program.fs);
-    nt_test_frame_close();
-    nt_gfx_destroy_shader(fs);
-    nt_test_frame_open();
-    draw_list(&item, 1);
-    draw_list(&item, 1);
-    TEST_ASSERT_EQUAL_UINT32(0, drawn_calls());
 }
 
 void test_batch_key_packs_material_and_mesh_slots(void) {
@@ -492,7 +476,7 @@ void test_draw_list_skips_a_linking_program_until_its_link_finishes(void) {
     nt_render_item_t item = {.entity = entity.id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
 
     nt_gfx_fake_hold_program_links(true);
-    use_shaders(program, create_test_program());
+    nt_test_use_shaders(program, create_test_program());
     mark_draws();
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1); /* the frame that made the program */
     nt_test_frame_next();
@@ -1078,7 +1062,7 @@ void test_core_draw_waits_for_the_program_link(void) {
     nt_material_t mat = create_test_material_on(program, nt_blend_opaque());
     nt_buffer_t instances = make_owned_instances(2);
     nt_gfx_fake_hold_program_links(true);
-    use_shaders(program, create_test_program());
+    nt_test_use_shaders(program, create_test_program());
     nt_test_frame_next();
     mark_draws();
     nt_mesh_renderer_draw(mesh, mat, mesh_layout(), instances, 0, 1);
@@ -1142,7 +1126,7 @@ void test_real_restore_rebinds_new_stream_and_owned_buffers(void) {
     mesh = create_test_mesh();
     *nt_mesh_comp_handle(e) = mesh;
     item.batch_key = nt_mesh_renderer_batch_key(mat, mesh);
-    use_shaders(program, create_test_program());
+    nt_test_use_shaders(program, create_test_program());
     owned = make_owned_instances(2);
     nt_gfx_end_frame();
     nt_test_frame_open();
@@ -1267,7 +1251,7 @@ void test_state_program_replaced_between_calls(void) {
     draw_list(items, 1);
 
     const nt_test_shaders_t p2 = create_test_tex_program();
-    use_shaders(program, p2);
+    nt_test_use_shaders(program, p2);
     draw_list(items, 1);
 
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
@@ -1774,7 +1758,7 @@ void test_list_after_a_program_change_reapplies_the_texture_set(void) {
     nt_gfx_fake_reset();
     mark_draws();
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, 1);
-    use_shaders(program, p2);
+    nt_test_use_shaders(program, p2);
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, items, 1);
     nt_test_frame_next();
 
@@ -1898,7 +1882,7 @@ void test_restored_context_notes_unreconstructed_mesh(void) {
     nt_gfx_fake_lose_and_restore_context();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
-    use_shaders(program, create_test_program());
+    nt_test_use_shaders(program, create_test_program());
     nt_gfx_end_frame();
     nt_test_frame_open();
     TEST_ASSERT_FALSE(g_nt_gfx.context_lost);

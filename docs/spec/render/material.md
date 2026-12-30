@@ -16,8 +16,6 @@ The descriptor must be non-NULL with positive `max_materials`. Invalid arguments
 double initialization and allocation failure assert; there is no recoverable
 initialization result.
 
-Material = two shaders + render state + values.
-
 ## Shaders and program
 
 `nt_material_create_desc_t.vertex_shader` and `fragment_shader` are declared
@@ -37,14 +35,17 @@ Clear the name (`nt_resource_clear`) before destroying the shader, and after a c
 the shader again and bind it. Pack shaders come back by themselves.
 
 **Replacing shaders.** Assign or bind another shader under the name; every material that names
-it takes the new pair at the step. To replace both, assign both names in one frame: a
-new shader may be created a few steps earlier than the other (activation budget, another pack still
-loading), and the material does not link the new one with the old one. It keeps its
-program until both names are `NT_ASSET_STATE_READY`. If the first new shader has already released its old one, that
-program is gone and the material draws nothing until the pair is complete. If one of the new shaders is `FAILED`,
-materials wait in the same way, and one created meanwhile has no program. When its pack is `FAILED`,
-`nt_resource_retry` resolves it; when the pack loaded but the shader could not be created, assign it again. While the old shaders stay alive, under another name or as the game's own objects, their programs
-do too: `max_programs` counts both sets.
+it takes the new pair at the step. Unless that pair is already linked, it then draws nothing until
+the link finishes, one frame at least. For a change without a gap, name the new pair in a second
+material and switch once `nt_material_ready` is true.
+
+To replace both shaders, assign both names in one frame. One may be created a few steps before the
+other (activation budget, another pack still loading), and the material never links a new shader with
+an old one: it keeps its program until both names are `NT_ASSET_STATE_READY`. A replaced pack shader
+is destroyed meanwhile and takes that program along, so the gap starts then. A new shader that is
+`FAILED` keeps the material waiting: `nt_resource_retry` loads a `FAILED` pack again; a shader that
+could not be created needs another assignment. Old shaders that stay alive, under another name or as
+the game's own objects, keep their programs: `max_programs` counts both sets.
 
 `nt_material_ready(mat)`: the program is linked, and every texture the material declares, or the
 [placeholder](#placeholder-texture) in its place, can be bound. It is stricter than drawing: a renderer draws a

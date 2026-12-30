@@ -196,13 +196,6 @@ static void publish(void) {
     nt_sprite_comp_sync_resources();
 }
 
-/* The materials on `names` take the program of `from`. */
-static void use_shaders(nt_test_shaders_t names, nt_test_shaders_t from) {
-    nt_resource_bind(names.vs, nt_resource_get(from.vs));
-    nt_resource_bind(names.fs, nt_resource_get(from.fs));
-    publish();
-}
-
 /* ---- Helper: register an atlas resource via the full pipeline ---- */
 
 static nt_resource_t register_test_atlas_ppu(uint64_t atlas_rid, float ppu) {
@@ -772,7 +765,8 @@ void test_sprite_renderer_program_replace_between_immediate_and_draw_list(void) 
     const uint32_t sets_before = g_nt_gfx.counters.accepted[NT_GFX_OP_TEXTURE_SET];
     nt_sprite_renderer_set_material(mat);
     nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, identity, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
-    use_shaders(shaders_a, shaders_b);
+    nt_test_use_shaders(shaders_a, shaders_b);
+    nt_sprite_comp_sync_resources();
     /* draw_list resolves the material itself, so it draws on the new program. */
     nt_sprite_renderer_draw_list(&item, 1);
     nt_test_frame_next();
@@ -1635,7 +1629,8 @@ void test_sprite_renderer_a_new_program_applies_at_next_set_material(void) {
     nt_test_frame_finish_links();
     nt_gfx_fake_draw_trace_reset(true);
     nt_sprite_renderer_set_material(mat);
-    use_shaders(program_a, program_b);
+    nt_test_use_shaders(program_a, program_b);
+    nt_sprite_comp_sync_resources();
     TEST_ASSERT_EQUAL_UINT32(1, emit_params());
     nt_sprite_renderer_set_material(mat);
     TEST_ASSERT_EQUAL_UINT32(0, emit_params());
@@ -1825,7 +1820,8 @@ void test_sprite_renderer_draws_after_context_restore_without_a_restore_call(voi
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
     nt_test_frame_begin_pass();
     const nt_test_shaders_t relinked = nt_test_fake_shaders(NULL, 0);
-    use_shaders(shaders, relinked);
+    nt_test_use_shaders(shaders, relinked);
+    nt_sprite_comp_sync_resources();
     nt_test_frame_finish_links();
 
     nt_gfx_fake_draw_trace_reset(true);
