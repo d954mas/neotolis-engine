@@ -342,10 +342,6 @@ nt_ui_inspector_element_info_t nt_ui_internal_get_element_info(const nt_ui_conte
     for (int32_t i = 0; i < item->layoutElement->elementConfigs.length; ++i) {
         Clay_ElementConfig *cfg = Clay__ElementConfigArraySlice_Get(&item->layoutElement->elementConfigs, i);
         if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_SHARED) {
-            info.bg_r = cfg->config.sharedElementConfig->backgroundColor.r;
-            info.bg_g = cfg->config.sharedElementConfig->backgroundColor.g;
-            info.bg_b = cfg->config.sharedElementConfig->backgroundColor.b;
-            info.bg_a = cfg->config.sharedElementConfig->backgroundColor.a;
             info.corner_tl = cfg->config.sharedElementConfig->cornerRadius.topLeft;
             info.corner_tr = cfg->config.sharedElementConfig->cornerRadius.topRight;
             info.corner_bl = cfg->config.sharedElementConfig->cornerRadius.bottomLeft;
@@ -1033,6 +1029,24 @@ static Clay_String cdv_color_hex_to_string(Clay_Color c) {
     return (Clay_String){.length = (n > 0) ? n : 0, .chars = buf};
 }
 
+/* The color a tree row's swatch shows: an IMAGE's tint (white, the plain one, shows none; a transparent one
+ * does), else a visible fill. */
+static bool cdv_swatch_color(const Clay_LayoutElement *el, Clay_Color *out) {
+    for (int32_t i = 0; i < el->elementConfigs.length; ++i) {
+        const Clay_ElementConfig *cfg = Clay__ElementConfigArraySlice_Get((Clay__ElementConfigArraySlice *)&el->elementConfigs, i);
+        if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_IMAGE) {
+            const uint32_t tint = ((const nt_ui_image_payload_t *)cfg->config.imageElementConfig->imageData)->color_packed;
+            *out = nt_ui_unpack_abgr(tint);
+            return tint != 0xFFFFFFFFU;
+        }
+        if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_SHARED && cfg->config.sharedElementConfig->backgroundColor.a > 0.0F) {
+            *out = cfg->config.sharedElementConfig->backgroundColor; /* an IMAGE carries no fill */
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool cdv_is_collapsed(const nt_ui_context_t *ctx, uint32_t id) {
     for (uint32_t i = 0; i < ctx->inspector_collapsed_count; ++i) {
         if (ctx->inspector_collapsed_ids[i] == id) {
@@ -1214,16 +1228,8 @@ static cdv_layout_data_t cdv_render_layout_elements_list(nt_ui_context_t *ctx, i
                             CLAY_TEXT(cdv_hex_id_to_string(currentElement->id),
                                       offscreen ? CLAY_TEXT_CONFIG({.textColor = CDV_COLOR_3, .fontSize = font_sz, .userData = debug_text_data}) : debug_text_name_cfg);
                         }
-                        /* Swatch only when a SHARED config with non-zero alpha is attached. */
-                        for (int32_t cfgScan = 0; cfgScan < currentElement->elementConfigs.length; ++cfgScan) {
-                            Clay_ElementConfig *sc = Clay__ElementConfigArraySlice_Get(&currentElement->elementConfigs, cfgScan);
-                            if (sc->type != CLAY__ELEMENT_CONFIG_TYPE_SHARED) {
-                                continue;
-                            }
-                            const Clay_Color bg = sc->config.sharedElementConfig->backgroundColor;
-                            if (bg.a <= 0) {
-                                break;
-                            }
+                        Clay_Color bg;
+                        if (cdv_swatch_color(currentElement, &bg)) {
                             CLAY({.layout = {.sizing = {.height = CLAY_SIZING_FIXED(row_h - 8.0F)}, .childGap = 4, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}, .userData = debug_bg_data}) {
                                 CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(16), CLAY_SIZING_FIXED(16)}},
                                       .backgroundColor = bg,
@@ -1232,7 +1238,6 @@ static cdv_layout_data_t cdv_render_layout_elements_list(nt_ui_context_t *ctx, i
                                       .border = {.color = CDV_COLOR_4, .width = {1, 1, 1, 1, 0}}}) {}
                                 CLAY_TEXT(cdv_color_hex_to_string(bg), CLAY_TEXT_CONFIG({.textColor = offscreen ? CDV_COLOR_3 : CDV_COLOR_4, .fontSize = 14, .userData = debug_text_data}));
                             }
-                            break;
                         }
                         /* No pill backgrounds — row collapses to one BG->TEXT boundary. */
                         for (int32_t elementConfigIndex = 0; elementConfigIndex < currentElement->elementConfigs.length; ++elementConfigIndex) {
@@ -1651,7 +1656,8 @@ static void nt_ui_internal_emit_inspector_layout(nt_ui_context_t *ctx) {
                             CLAY_TEXT(CLAY_STRING(" }"), infoTextConfig);
                         }
                     }
-                    /* SHARED/TEXT carry full bodies; other configs are header-only. */
+                    /* SHARED/IMAGE/TEXT carry full bodies; other configs are header-only. */
+                    const bool selected_image = Clay__ElementHasConfig(selectedItem->layoutElement, CLAY__ELEMENT_CONFIG_TYPE_IMAGE);
                     for (int32_t cfgIdx = 0; cfgIdx < selectedItem->layoutElement->elementConfigs.length; ++cfgIdx) {
                         Clay_ElementConfig *elementConfig = Clay__ElementConfigArraySlice_Get(&selectedItem->layoutElement->elementConfigs, cfgIdx);
                         Clay_Color hdr_color = cdv_config_color((uint8_t)elementConfig->type);
@@ -1660,17 +1666,19 @@ static void nt_ui_internal_emit_inspector_layout(nt_ui_context_t *ctx) {
                             CLAY_TEXT(((Clay_String){.length = (int32_t)strlen(hdr_label), .chars = hdr_label}),
                                       CLAY_TEXT_CONFIG({.textColor = hdr_color, .fontSize = font_sz, .userData = debug_text_data}));
                         }
-                        if (elementConfig->type == CLAY__ELEMENT_CONFIG_TYPE_SHARED) {
-                            Clay_SharedElementConfig *sharedConfig = elementConfig->config.sharedElementConfig;
+                        const bool is_image = (elementConfig->type == CLAY__ELEMENT_CONFIG_TYPE_IMAGE);
+                        if (is_image || (elementConfig->type == CLAY__ELEMENT_CONFIG_TYPE_SHARED && !selected_image)) {
+                            const Clay_Color color = is_image ? nt_ui_unpack_abgr(((const nt_ui_image_payload_t *)elementConfig->config.imageElementConfig->imageData)->color_packed)
+                                                              : elementConfig->config.sharedElementConfig->backgroundColor;
                             CLAY({.layout = {.padding = attributeConfigPadding, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM}, .userData = debug_bg_data}) {
-                                CLAY_TEXT(CLAY_STRING("Background Color"), infoTitleConfig);
+                                CLAY_TEXT(is_image ? CLAY_STRING("Tint") : CLAY_STRING("Background Color"), infoTitleConfig);
                                 CLAY({.layout = {.childGap = 8, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}, .userData = debug_bg_data}) {
                                     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(row_h - 8.0F), CLAY_SIZING_FIXED(row_h - 8.0F)}},
-                                          .backgroundColor = sharedConfig->backgroundColor,
+                                          .backgroundColor = color,
                                           .userData = debug_bg_data,
                                           .cornerRadius = CLAY_CORNER_RADIUS(4),
                                           .border = {.color = CDV_COLOR_4, .width = {1, 1, 1, 1, 0}}}) {}
-                                    CLAY_TEXT(cdv_color_hex_to_string(sharedConfig->backgroundColor), infoTextConfig);
+                                    CLAY_TEXT(cdv_color_hex_to_string(color), infoTextConfig);
                                 }
                             }
                         } else if (elementConfig->type == CLAY__ELEMENT_CONFIG_TYPE_TEXT) {

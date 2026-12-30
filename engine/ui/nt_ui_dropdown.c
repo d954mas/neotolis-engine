@@ -74,18 +74,15 @@ static inline void combo_dup_key_check(nt_ui_context_t *ctx, uint32_t row_id) {
 }
 
 nt_ui_dropdown_style_t nt_ui_dropdown_style_defaults(void) {
-    /* Flat-color baseline: no atlas art (every bg.atlas.id stays 0), eased states, polished out of box.
+    /* Flat-color baseline: no atlas art (every bg.art stays unset), eased states, polished out of box.
      * The trigger reads as a button; rows highlight on hover; the selected row carries a distinct fill. */
-    const nt_ui_dd_state_t trig_idle = {.fill = 0xFF3A3A3AU, .bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F};
-    const nt_ui_dd_state_t trig_hover = {.fill = 0xFF464646U, .bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F};
-    const nt_ui_dd_state_t trig_pressed = {.fill = 0xFF2E2E2EU, .bg_tint = 0xFFFFFFFFU, .scale = 0.98F, .opacity = 1.0F};
-    const nt_ui_dd_state_t row_idle = {.fill = 0U, /* transparent: the panel bg shows through unselected rows */
-                                       .bg_tint = 0xFFFFFFFFU,
-                                       .scale = 1.0F,
-                                       .opacity = 1.0F};
-    const nt_ui_dd_state_t row_hover = {.fill = 0xFF4A4A4AU, .bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F};
-    const nt_ui_dd_state_t row_pressed = {.fill = 0xFF565E78U, .bg_tint = 0xFFFFFFFFU, .scale = 0.99F, .opacity = 1.0F};
-    const nt_ui_dd_state_t row_selected = {.fill = 0xFF505A78U, .bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F};
+    const nt_ui_dd_state_t trig_idle = {.bg = {.color = 0xFF3A3A3AU}, .scale = 1.0F, .opacity = 1.0F};
+    const nt_ui_dd_state_t trig_hover = {.bg = {.color = 0xFF464646U}, .scale = 1.0F, .opacity = 1.0F};
+    const nt_ui_dd_state_t trig_pressed = {.bg = {.color = 0xFF2E2E2EU}, .scale = 0.98F, .opacity = 1.0F};
+    const nt_ui_dd_state_t row_idle = {.scale = 1.0F, .opacity = 1.0F}; /* no fill: the panel shows through unselected rows */
+    const nt_ui_dd_state_t row_hover = {.bg = {.color = 0xFF4A4A4AU}, .scale = 1.0F, .opacity = 1.0F};
+    const nt_ui_dd_state_t row_pressed = {.bg = {.color = 0xFF565E78U}, .scale = 0.99F, .opacity = 1.0F};
+    const nt_ui_dd_state_t row_selected = {.bg = {.color = 0xFF505A78U}, .scale = 1.0F, .opacity = 1.0F};
     return (nt_ui_dropdown_style_t){
         .trigger_idle = trig_idle,
         .trigger_hover = trig_hover,
@@ -94,8 +91,7 @@ nt_ui_dropdown_style_t nt_ui_dropdown_style_defaults(void) {
         .row_hover = row_hover,
         .row_pressed = row_pressed,
         .row_selected = row_selected,
-        .panel_fill = 0xFF2A2A2AU,
-        .panel_tint = 0xFFFFFFFFU,
+        .panel = {.color = 0xFF2A2A2AU},
         .trigger_text = 0xFFE8E8E8U,
         .row_text = 0xFFE0E0E0U,
         .chevron_tint = 0xFFC8C8C8U,
@@ -137,19 +133,11 @@ static void assert_style_valid(const nt_ui_dropdown_style_t *style) {
     assert_state_valid(&style->row_selected);
 }
 
-/* Apply a per-state look onto a decl: the state's bg art (atomic inherit from idle) tinted, or a flat fill. */
-static void dropdown_apply_bg(Clay_ElementDeclaration *decl, const nt_ui_dd_state_t *st, const nt_ui_dd_state_t *idle, float slice9_scale) {
-    decl->image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(st->bg, idle->bg), slice9_scale);
-    if (decl->image.imageData != NULL) {
-        decl->backgroundColor = nt_ui_unpack_tint(st->bg_tint);
-    } else {
-        decl->backgroundColor = (st->fill != 0U) ? nt_ui_unpack_abgr(st->fill) : (Clay_Color){0};
-    }
-}
-
 /* The chevron art, or NULL when it will not draw (zero box or unresolved ref). One predicate so the
  * custom-trigger path gates the GROW spacer on the same condition (no spacer when no chevron). */
-static nt_ui_image_payload_t *dropdown_chevron(const nt_ui_dropdown_style_t *style) { return style->chevron_size != 0U ? nt_ui_internal_image_payload(style->chevron, 1.0F) : NULL; }
+static nt_ui_image_payload_t *dropdown_chevron(const nt_ui_dropdown_style_t *style) {
+    return style->chevron_size != 0U ? nt_ui_internal_image_payload(style->chevron, 1.0F, style->chevron_tint) : NULL;
+}
 
 /* The chevron sprite at the trigger's right edge. Eased open-rotation: 0 closed -> ~180deg open (the
  * down chevron flips to point up). Drawn on the fill layer; tinted; no-op when no ref / chevron_size 0.
@@ -164,7 +152,6 @@ static void dropdown_declare_chevron(nt_ui_context_t *ctx, uint8_t fill_layer, u
     CLAY({.id = (Clay_ElementId){.id = chevron_id},
           .layout = {.sizing = {CLAY_SIZING_FIXED((float)style->chevron_size), CLAY_SIZING_FIXED((float)style->chevron_size)}},
           .image = (Clay_ImageElementConfig){.imageData = chevron},
-          .backgroundColor = nt_ui_unpack_tint(style->chevron_tint),
           .userData = (void *)chev_data}) {}
 }
 
@@ -199,7 +186,7 @@ static nt_ui_interaction_t combo_emit_row_decl(nt_ui_context_t *ctx, uint8_t fil
                    .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
         .userData = (void *)row_data,
     };
-    dropdown_apply_bg(&d, st, &style->row_idle, style->slice9_scale);
+    nt_ui_internal_apply_bg(&d, nt_ui_ref_or(st->bg.art, style->row_idle.bg.art), st->bg.color, style->slice9_scale);
 
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(d);
@@ -219,7 +206,9 @@ static bool dropdown_declare_row(nt_ui_context_t *ctx, uint8_t fill_layer, uint8
         if (style->icon_size > 0U) {
             const float gut = (float)style->icon_size;
             CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-                CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = {.imageData = nt_ui_internal_image_payload(icon, 1.0F)}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
+                CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}},
+                      .image = {.imageData = nt_ui_internal_image_payload(icon, 1.0F, 0xFFFFFFFFU)},
+                      .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
             }
         }
         /* Label cell carries a stable id so tests can probe its aligned x position (icon-gutter probe). */
@@ -268,7 +257,7 @@ static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t
                                             .childGap = style->pad,
                                             .padding = {.left = style->pad, .right = style->pad},
                                             .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}};
-    dropdown_apply_bg(&d, st, &style->trigger_idle, style->slice9_scale);
+    nt_ui_internal_apply_bg(&d, nt_ui_ref_or(st->bg.art, style->trigger_idle.bg.art), st->bg.color, style->slice9_scale);
     d.userData = (void *)trig_data;
 
     nt_ui_clay_priv_open_element();
@@ -289,18 +278,6 @@ static void combo_open_trigger(nt_ui_context_t *ctx, uint8_t fill_layer, uint8_t
     }
 }
 
-/* Apply the list-panel slice9 art (tinted) or the flat panel_fill onto a decl. IMAGE bg can't round, so
- * cornerRadius is only set in the flat branch. Shared by the scroll-wrapper + plain-panel list bodies. */
-static void combo_apply_panel_bg(Clay_ElementDeclaration *decl, const nt_ui_dropdown_style_t *style) {
-    decl->image.imageData = nt_ui_internal_image_payload(style->panel_bg, style->slice9_scale);
-    if (decl->image.imageData != NULL) {
-        decl->backgroundColor = nt_ui_unpack_tint(style->panel_tint);
-    } else {
-        decl->backgroundColor = (style->panel_fill != 0U) ? nt_ui_unpack_abgr(style->panel_fill) : (Clay_Color){0};
-        decl->cornerRadius = CLAY_CORNER_RADIUS((float)style->panel_corner_radius);
-    }
-}
-
 /* The combo list body: ALWAYS wrap the rows in nt_ui_scroll — a raw .clip leaks a scroll-container pool
  * slot per open. When max_visible_rows > 0 the viewport FITs short lists and caps+scrolls long ones (the immediate API
  * discovers the row count during the frame, so the cap is a height bound, not a count branch). Otherwise a
@@ -310,8 +287,9 @@ static void combo_open_body(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t i
     if (scrolls) {
         const float view_h = ((float)style->max_visible_rows * (float)style->row_height) + (2.0F * (float)style->pad);
         nt_ui_scroll_style_t sst = style->list_scroll;
-        Clay_ElementDeclaration scroll_decl = {.layout = {.sizing = {CLAY_SIZING_FIT(.min = panel_w), CLAY_SIZING_FIT(.max = view_h)}, .padding = CLAY_PADDING_ALL(style->pad)}};
-        combo_apply_panel_bg(&scroll_decl, style);
+        Clay_ElementDeclaration scroll_decl = {.layout = {.sizing = {CLAY_SIZING_FIT(.min = panel_w), CLAY_SIZING_FIT(.max = view_h)}, .padding = CLAY_PADDING_ALL(style->pad)},
+                                               .cornerRadius = CLAY_CORNER_RADIUS((float)style->panel_corner_radius)};
+        nt_ui_internal_apply_bg(&scroll_decl, style->panel.art, style->panel.color, style->slice9_scale);
         nt_ui_scroll_begin(ctx, nt_ui_make_element_data(fill_layer, NULL), dropdown_scroll_id(id), &sst, &scroll_decl);
         nt_ui_clay_priv_open_element();
         nt_ui_clay_priv_configure_open_element((Clay_ElementDeclaration){.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 2}});
@@ -320,8 +298,9 @@ static void combo_open_body(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t i
     Clay_ElementDeclaration panel = {
         .id = (Clay_ElementId){.id = dropdown_panel_id(id)},
         .layout = {.sizing = {.width = CLAY_SIZING_FIT(.min = panel_w), .height = CLAY_SIZING_FIT(0)}, .padding = CLAY_PADDING_ALL(style->pad), .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = 2},
+        .cornerRadius = CLAY_CORNER_RADIUS((float)style->panel_corner_radius),
         .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)};
-    combo_apply_panel_bg(&panel, style);
+    nt_ui_internal_apply_bg(&panel, style->panel.art, style->panel.color, style->slice9_scale);
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(panel);
 }

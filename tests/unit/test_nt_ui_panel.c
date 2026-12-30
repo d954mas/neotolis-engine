@@ -86,6 +86,19 @@ static void test_panel_begin_end_balanced(void) {
     TEST_ASSERT_NOT_NULL(txt);
 }
 
+/* ---- An unresolved region draws no background, whatever the tint ---- */
+static void test_panel_unresolved_draws_no_background(void) {
+    nt_ui_image_style_t style = s_panel_style;
+    style.color_packed = 0xFF2060A0U;
+    nt_pointer_t mouse = {0};
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
+    const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(20)}}};
+    nt_ui_panel_begin(s_fx.ctx, NULL, nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFCAFEBABEULL), &style, &decl);
+    nt_ui_panel_end(s_fx.ctx);
+    nt_ui_end(s_fx.ctx);
+    TEST_ASSERT_EQUAL_INT32(0, s_fx.ctx->frozen_cmds.length);
+}
+
 /* ---- Test 2: panel with element-attached transform via userData ---- */
 static void test_panel_with_transform(void) {
     nt_ui_transform_t t = {.offset_x = 10.0F, .offset_y = 5.0F, .rotation_z = 0, .scale_x = 1.0F, .scale_y = 1.0F, .scale_z = 1.0F};
@@ -271,6 +284,7 @@ int main(void) {
     RUN_TEST(test_panel_payload_carries_atlas);
     RUN_TEST(test_nested_panel_group);
     RUN_TEST(test_panel_payload_flags_origin);
+    RUN_TEST(test_panel_unresolved_draws_no_background);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_panel_null_style_asserts);
     RUN_TEST(test_panel_invalid_atlas_asserts);

@@ -587,6 +587,24 @@ anim cache: the anim cache evicts (transient easing), the state pool never evict
 momentum). Slider drag state and scroll physics state both ride it, keyed by
 (optionally salted) widget id.
 
+## Colors and backgrounds
+
+A color in a style is only a color: `0xFFFFFFFF` is white (art drawn as it is) and alpha 0
+is invisible. No color value means "not set", "inherit" or "use a fallback". There are two
+exceptions: 0 in the checkbox state's `text_color` keeps the label's `text_base` color, and a
+text input skin with everything zero (art, color, border) is unauthored and shows idle's.
+
+A widget background is `nt_ui_bg_t { art, color }`: with art the color multiplies it,
+without art the color fills the box as a rectangle. Art counts as present when its ref is
+set (`atlas.id != 0`), the state's own or, where the widget inherits, idle's; the color is always
+the state's own. So art that is set but not resolved draws no background at all, never a fill
+in its place. `cornerRadius` shapes only the fill.
+
+An image's color travels in its payload (`nt_ui_image_payload_t.color_packed`), never in Clay's
+`backgroundColor`: Clay drops a background of alpha 0 and an image without one would draw
+white. The walker folds the element's opacity into that color, skips the image at alpha 0
+and asserts on an IMAGE command that carries a Clay background color or corner radius.
+
 ## Stateful widgets
 
 `nt_ui_checkbox` / `nt_ui_radio` / `nt_ui_toggle`
@@ -964,8 +982,8 @@ meaning). It is a plain 16-byte value: the widget APIs that take atlas art —
 `nt_ui_image`, `nt_ui_panel_begin`, `nt_ui_rich_image`, and the widget style structs —
 take it by value or inside const styles, and resolve it by name with `nt_atlas_ref_resolve`
 when they emit, so a replacement or restored atlas is followed. An unresolved ref (atlas
-not published, name absent) draws no art: the element keeps its box, input and any flat fill
-or text mark its style gives. Exceptions that take no box: a rich-text inline image, whose size
+not published, name absent) draws no art: the element keeps its box, its input and any text
+mark its style gives, and gets no fill (see [colors and backgrounds](#colors-and-backgrounds)). Exceptions that take no box: a rich-text inline image, whose size
 comes from the region, a dropdown chevron, a tooltip caret and a scrollbar thumb. A scrollbar
 without a resolved thumb takes no input.
 

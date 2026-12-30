@@ -134,9 +134,30 @@ static void test_tabbar_defaults_valid(void) {
     TEST_ASSERT_TRUE(st.state_speed >= 0.0F && st.value_speed >= 0.0F);
     TEST_ASSERT_TRUE(st.slice9_scale > 0.0F);
     /* Atlas-free defaults: idle carries no art (flat-color fallback path). */
-    TEST_ASSERT_EQUAL_UINT(0U, st.idle.bg.atlas.id);
+    TEST_ASSERT_EQUAL_UINT(0U, st.idle.bg.art.atlas.id);
     /* accent_side defaults to LEFT (the current vertical-bar leading edge). */
     TEST_ASSERT_EQUAL_UINT((unsigned)NT_UI_TABBAR_ACCENT_LEFT, st.accent_side);
+}
+
+/* ---- A state without its own art draws idle's art in its OWN color. ---- */
+static void test_tabbar_state_inherits_art_not_color(void) {
+    nt_ui_tabbar_style_t st = nt_ui_tabbar_style_defaults();
+    st.idle.bg = (nt_ui_bg_t){nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH), 0xFF101010U};
+    st.selected.bg = (nt_ui_bg_t){.color = 0xFF2060A0U};
+    int active = 0;
+    const nt_pointer_t away = ui_fx_pointer(700.0F, 500.0F, false, false, false);
+    tabbar_core_frame(&away, 2, &active, &st);
+    static const uint32_t want[2] = {0xFF2060A0U, 0xFF101010U};
+    uint32_t images = 0;
+    for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
+        const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
+        if (c->commandType == CLAY_RENDER_COMMAND_TYPE_IMAGE) {
+            TEST_ASSERT_LESS_THAN_UINT32(2U, images);
+            TEST_ASSERT_EQUAL_HEX32(want[images], ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->color_packed);
+            images++;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT32(2U, images);
 }
 
 /* ---- begin/end core: a click on tab i sets *active = i (parity with the convenience wrapper). ---- */
@@ -283,6 +304,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_tabbar_abi_size);
     RUN_TEST(test_tabbar_defaults_valid);
+    RUN_TEST(test_tabbar_state_inherits_art_not_color);
     RUN_TEST(test_tabbar_icon_size_default_zero);
     RUN_TEST(test_tabbar_click_sets_active);
     RUN_TEST(test_tabbar_no_click_returns_negative);

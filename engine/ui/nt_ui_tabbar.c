@@ -20,12 +20,9 @@ const nt_ui_widget_def_t NT_UI_TABBAR_DEF = {
 
 nt_ui_tabbar_style_t nt_ui_tabbar_style_defaults(void) {
     /* Flat-color baseline: no atlas art, eased states, dark vertical nav that looks good out of the box. */
-    const nt_ui_tab_state_t idle = {.fill = 0U, /* transparent: the bar bg shows through unselected tabs */
-                                    .bg_tint = 0xFFFFFFFFU,
-                                    .scale = 1.0F,
-                                    .opacity = 1.0F};
-    const nt_ui_tab_state_t hover = {.fill = 0xFF3A3F46U, .bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F};
-    const nt_ui_tab_state_t selected = {.fill = 0xFF2E629EU, .bg_tint = 0xFFFFFFFFU, .scale = 1.03F, .opacity = 1.0F};
+    const nt_ui_tab_state_t idle = {.scale = 1.0F, .opacity = 1.0F}; /* no fill: the bar bg shows through unselected tabs */
+    const nt_ui_tab_state_t hover = {.bg = {.color = 0xFF3A3F46U}, .scale = 1.0F, .opacity = 1.0F};
+    const nt_ui_tab_state_t selected = {.bg = {.color = 0xFF2E629EU}, .scale = 1.03F, .opacity = 1.0F};
     return (nt_ui_tabbar_style_t){
         .idle = idle,
         .hover = hover,
@@ -200,20 +197,10 @@ bool nt_ui_tab_begin(nt_ui_context_t *ctx, int index, bool active) {
                    .childGap = style->pad,
                    .childAlignment = {CLAY_ALIGN_X_LEFT, CLAY_ALIGN_Y_CENTER}},
         .border = {.color = accent_col, .width = bw},
+        .cornerRadius = CLAY_CORNER_RADIUS((float)style->corner_radius),
         .userData = (void *)tab_data,
     };
-    /* Atomic ref: a non-idle state with atlas.id==0 inherits idle's whole ref; idle no-art -> flat `fill` color. */
-    decl.image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(st->bg, style->idle.bg), style->slice9_scale);
-    if (decl.image.imageData != NULL) {
-        /* slice9 atlas bg: tint multiplies the art; no flat backgroundColor (the IMAGE carries it). Clay
-         * rejects IMAGE + cornerRadius, so an IMAGE tab is NOT rounded here — rounding is baked into the
-         * sprite's slice9 corners. (Setting both trips Clay's contract assert.) */
-        decl.backgroundColor = nt_ui_unpack_tint(st->bg_tint);
-    } else {
-        /* Flat fill (no IMAGE present) rounds via Clay. */
-        decl.backgroundColor = (st->fill != 0U) ? nt_ui_unpack_abgr(st->fill) : (Clay_Color){0};
-        decl.cornerRadius = CLAY_CORNER_RADIUS((float)style->corner_radius);
-    }
+    nt_ui_internal_apply_bg(&decl, nt_ui_ref_or(st->bg.art, style->idle.bg.art), st->bg.color, style->slice9_scale);
 
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(decl);
@@ -258,7 +245,7 @@ static void tabbar_declare_icon(uint8_t fill_layer, nt_atlas_region_ref_t icon, 
     }
     const float gut = (float)style->icon_size;
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-        nt_ui_image_payload_t *art = nt_ui_internal_image_payload(icon, 1.0F);
+        nt_ui_image_payload_t *art = nt_ui_internal_image_payload(icon, 1.0F, 0xFFFFFFFFU);
         CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = {.imageData = art}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
     }
 }

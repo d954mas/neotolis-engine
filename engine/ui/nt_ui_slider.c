@@ -151,10 +151,7 @@ static void slider_compose(nt_ui_context_t *ctx, const nt_ui_element_data_t *dat
     track_decl.layout.sizing = (Clay_Sizing){CLAY_SIZING_FIXED(style->track_w), CLAY_SIZING_FIXED(style->track_h)};
     track_decl.userData = (void *)slider_make_data(user, layer, eased_opacity);
     /* Track background art on the container itself (no-art skip). */
-    track_decl.image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(cell->track, idle->track), 1.0F);
-    if (track_decl.image.imageData != NULL) {
-        track_decl.backgroundColor = nt_ui_unpack_tint(cell->track_tint);
-    }
+    track_decl.image.imageData = nt_ui_internal_image_payload(nt_ui_ref_or(cell->track, idle->track), 1.0F, cell->track_tint);
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(track_decl);
     nt_ui_widget_register(ctx, id, &NT_UI_SLIDER_DEF, NULL, enabled);

@@ -12,6 +12,7 @@
 #include "input/nt_input.h"
 #include "material/nt_material.h"
 #include "test_helpers/nt_assert_trap.h"
+#include "test_helpers/nt_sprite_test_emit.h"
 #include "test_helpers/ui_fx_desc.h"
 #include "test_helpers/ui_fx_frame.h"
 #include "test_helpers/ui_test_arena.h"
@@ -30,10 +31,10 @@ static ui_walker_fixture_t s_fx;
 /* Non-degenerate per-state visuals; transition_speed 0 = instant (deterministic
  * for a 1-frame test). idle/hover opaque; pressed shrinks; disabled dims. */
 static nt_ui_button_style_t s_btn_style = {
-    .idle = {.bg_tint = 0xFFFFFFFF, .scale = 1.0F, .opacity = 1.0F},
-    .hover = {.bg_tint = 0xFFFFFFFF, .scale = 1.05F, .opacity = 1.0F},
-    .pressed = {.bg_tint = 0xFFFFFFFF, .scale = 0.95F, .opacity = 1.0F},
-    .disabled = {.bg_tint = 0xFFFFFFFF, .scale = 1.0F, .opacity = 0.5F},
+    .idle = {.bg = {.color = 0xFFFFFFFF}, .scale = 1.0F, .opacity = 1.0F},
+    .hover = {.bg = {.color = 0xFFFFFFFF}, .scale = 1.05F, .opacity = 1.0F},
+    .pressed = {.bg = {.color = 0xFFFFFFFF}, .scale = 0.95F, .opacity = 1.0F},
+    .disabled = {.bg = {.color = 0xFFFFFFFF}, .scale = 1.0F, .opacity = 0.5F},
     .transition_speed = 0.0F,
     .slice9_scale = 1.0F,
 };
@@ -54,7 +55,7 @@ static const nt_ui_image_style_t s_img_style = {
 void setUp(void) {
     nt_test_assert_install();
     ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
-    s_btn_style.idle.bg = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    s_btn_style.idle.bg.art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
 }
 
 void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }
@@ -108,12 +109,12 @@ static void test_button_text_only_children(void) {
     TEST_ASSERT_GREATER_OR_EQUAL_UINT32(1U, count_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_TEXT));
 }
 
-/* ---- Test 1b: text-only button (idle.bg.atlas.id == 0) emits NO background IMAGE ----
+/* ---- Test 1b: text-only button (no art, no color) emits NO background IMAGE ----
  *      An idle terminal with atlas.id == 0 = no art; skip the IMAGE emit
  *      (no assert fire). The label child still produces exactly one TEXT command. */
 static void test_button_text_only_no_bg_image(void) {
     nt_ui_button_style_t no_art = s_btn_style;
-    no_art.idle.bg = (nt_atlas_region_ref_t){0}; /* atlas.id == 0 => text-only */
+    no_art.idle.bg = (nt_ui_bg_t){0}; /* no art, no color => text-only */
 
     nt_pointer_t mouse = {0};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
@@ -129,6 +130,48 @@ static void test_button_text_only_no_bg_image(void) {
     TEST_ASSERT_EQUAL_UINT32(0U, count_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_IMAGE));
     TEST_ASSERT_NOT_NULL(find_first_text_cmd(s_fx.ctx));
     TEST_ASSERT_GREATER_OR_EQUAL_UINT32(1U, count_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_TEXT));
+}
+
+/* One 40x20 button without content under `bg`, walked. */
+static void bg_button_frame(nt_ui_bg_t bg, float radius) {
+    nt_ui_button_style_t style = s_btn_style;
+    style.idle.bg = bg;
+    const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(20)}}, .cornerRadius = CLAY_CORNER_RADIUS(radius)};
+    nt_pointer_t mouse = {.x = 700.0F, .y = 500.0F};
+    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
+    nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("bg_btn"), &style, &decl, true);
+    (void)nt_ui_button_end(s_fx.ctx);
+    nt_ui_end(s_fx.ctx);
+    nt_ui_walk(s_fx.ctx);
+}
+
+/* ---- Without art the color fills the box: white is white, alpha 0 is nothing. ---- */
+static void test_button_flat_background(void) {
+    bg_button_frame((nt_ui_bg_t){.color = 0xFFFFFFFFU}, 0.0F);
+    TEST_ASSERT_EQUAL_INT32(1, s_fx.ctx->frozen_cmds.length);
+    const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[0];
+    TEST_ASSERT_EQUAL_INT(CLAY_RENDER_COMMAND_TYPE_RECTANGLE, c->commandType);
+    TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFFU, nt_ui_pack_clay(c->renderData.rectangle.backgroundColor));
+
+    bg_button_frame((nt_ui_bg_t){.color = 0x00FFFFFFU}, 0.0F);
+    TEST_ASSERT_EQUAL_INT32(0, s_fx.ctx->frozen_cmds.length);
+}
+
+/* ---- With art the color multiplies it; an unresolved art draws nothing, never a fill. ---- */
+static void test_button_art_background(void) {
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    bg_button_frame((nt_ui_bg_t){art, 0xFF2060A0U}, 8.0F); /* the radius shapes only a flat fill */
+    TEST_ASSERT_EQUAL_INT32(1, s_fx.ctx->frozen_cmds.length);
+    static const uint8_t want[4] = {0xA0, 0x60, 0x20, 0xFF};
+    uint8_t got[4];
+    nt_sprite_renderer_test_last_emit_color(0U, got);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, got, 4);
+
+    bg_button_frame((nt_ui_bg_t){art, 0x00000000U}, 0.0F);
+    TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
+
+    bg_button_frame((nt_ui_bg_t){nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFCAFEBABEULL), 0xFF2060A0U}, 0.0F);
+    TEST_ASSERT_EQUAL_INT32(0, s_fx.ctx->frozen_cmds.length);
 }
 
 /* ---- Test 2: icon-only button emits IMAGE child (>=2 IMAGE, 0 TEXT) ---- */
@@ -575,5 +618,7 @@ int main(void) {
     RUN_TEST(test_button_pressed_visual_unpresses_off_widget);
     RUN_TEST(test_button_begin_returns_interaction);
     RUN_TEST(test_button_disabled_frame_ends_hold);
+    RUN_TEST(test_button_flat_background);
+    RUN_TEST(test_button_art_background);
     return UNITY_END();
 }

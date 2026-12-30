@@ -37,12 +37,11 @@ typedef struct {
 } nt_ui_tooltip_cell_t;
 
 nt_ui_tooltip_style_t nt_ui_tooltip_style_defaults(void) {
-    /* Polished flat baseline: no atlas art (panel_art / caret atlas.id stay 0), no border. Wire
-     * panel_art + caret + border to opt into the sprite look (parity with dropdown/menu). */
+    /* Polished flat baseline: no atlas art (panel.art / caret stay unset), no border. Wire
+     * panel.art + caret + border to opt into the sprite look (parity with dropdown/menu). */
     return (nt_ui_tooltip_style_t){
-        .panel_bg = 0xFF202020U,
+        .panel = {.color = 0xFF202020U},
         .text_color = 0xFFE8E8E8U,
-        .panel_tint = 0xFFFFFFFFU,
         .caret_tint = 0xFFFFFFFFU,
         .border_color = 0U, /* no border by default */
         .delay_secs = 0.5F,
@@ -66,7 +65,7 @@ static void tooltip_declare_caret(uint8_t fill_layer, const nt_ui_tooltip_style_
     if (style->caret_size == 0U) {
         return;
     }
-    nt_ui_image_payload_t *p = nt_ui_internal_image_payload(style->caret, 1.0F);
+    nt_ui_image_payload_t *p = nt_ui_internal_image_payload(style->caret, 1.0F, style->caret_tint);
     if (p == NULL) {
         return;
     }
@@ -82,7 +81,6 @@ static void tooltip_declare_caret(uint8_t fill_layer, const nt_ui_tooltip_style_
            * panel without escaping the tooltip's own band (a +1 would top later overlays too). */
           .floating = {.attachTo = CLAY_ATTACH_TO_PARENT, .attachPoints = ap},
           .image = (Clay_ImageElementConfig){.imageData = p},
-          .backgroundColor = nt_ui_unpack_tint(style->caret_tint),
           .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)}) {}
 }
 
@@ -138,16 +136,9 @@ bool nt_ui_tooltip(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8
 
         Clay_ElementDeclaration panel = {.id = (Clay_ElementId){.id = panel_id},
                                          .layout = {.sizing = {.width = w, .height = CLAY_SIZING_FIT(0)}, .padding = CLAY_PADDING_ALL(style->pad)},
+                                         .cornerRadius = CLAY_CORNER_RADIUS((float)style->corner_radius),
                                          .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)};
-        panel.image.imageData = nt_ui_internal_image_payload(style->panel_art, style->slice9_scale);
-        if (panel.image.imageData != NULL) {
-            /* slice9 panel art: tint multiplies the sprite; IMAGE bg can't round, so cornerRadius is dropped
-             * (rounding is baked into the sprite corners) — same rule as dropdown/menu/tabbar. */
-            panel.backgroundColor = nt_ui_unpack_tint(style->panel_tint);
-        } else {
-            panel.backgroundColor = nt_ui_unpack_abgr(style->panel_bg);
-            panel.cornerRadius = CLAY_CORNER_RADIUS((float)style->corner_radius);
-        }
+        nt_ui_internal_apply_bg(&panel, style->panel.art, style->panel.color, style->slice9_scale);
         if (style->border_px > 0U && style->border_color != 0U) {
             const uint16_t bw = style->border_px;
             panel.border = (Clay_BorderElementConfig){.color = nt_ui_unpack_abgr(style->border_color), .width = {.left = bw, .right = bw, .top = bw, .bottom = bw}};

@@ -36,10 +36,10 @@ alignas(NT_UI_ARENA_ALIGN) static uint8_t s_arena[NT_UI_TEST_ARENA_SIZE];
 static ui_walker_fixture_t s_fx;
 
 static nt_ui_button_style_t s_btn_style = {
-    .idle = {.bg_tint = 0xFFFFFFFF, .scale = 1.0F, .opacity = 1.0F},
-    .hover = {.bg_tint = 0xFFFFFFFF, .scale = 1.05F, .opacity = 1.0F},
-    .pressed = {.bg_tint = 0xFFFFFFFF, .scale = 0.95F, .opacity = 1.0F},
-    .disabled = {.bg_tint = 0xFFFFFFFF, .scale = 1.0F, .opacity = 0.5F},
+    .idle = {.bg = {.color = 0xFFFFFFFF}, .scale = 1.0F, .opacity = 1.0F},
+    .hover = {.bg = {.color = 0xFFFFFFFF}, .scale = 1.05F, .opacity = 1.0F},
+    .pressed = {.bg = {.color = 0xFFFFFFFF}, .scale = 0.95F, .opacity = 1.0F},
+    .disabled = {.bg = {.color = 0xFFFFFFFF}, .scale = 1.0F, .opacity = 0.5F},
     .transition_speed = 0.0F,
     .slice9_scale = 1.0F,
 };
@@ -58,7 +58,7 @@ static const nt_ui_label_style_t s_label_style = {
 void setUp(void) {
     nt_test_assert_install();
     ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
-    s_btn_style.idle.bg = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    s_btn_style.idle.bg.art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
 }
 
 void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }
@@ -722,6 +722,44 @@ static void test_inspector_emits_hex_for_unnamed_widget(void) {
     /* Inspector must have grown by at least the root pane + header + 2 tree
      * rows (root + panel). Conservative: > before + 4. */
     TEST_ASSERT_GREATER_THAN_INT32(before + 4, after);
+}
+
+static uint32_t count_text(const char *text) {
+    uint32_t n = 0;
+    for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
+        const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
+        if (c->commandType == CLAY_RENDER_COMMAND_TYPE_TEXT) {
+            const Clay_StringSlice s = c->renderData.text.stringContents;
+            n += ((size_t)s.length == strlen(text) && memcmp(s.chars, text, strlen(text)) == 0) ? 1U : 0U;
+        }
+    }
+    return n;
+}
+
+/* An image shows its payload tint in the tree row and in the details, a transparent one too; the plain white
+ * one takes no row swatch. */
+static void test_inspector_shows_image_tint(void) {
+    static const uint32_t tints[] = {0x0040FF80U, 0xFFFFFFFFU};
+    static const char *const hex[] = {"#80FF4000", "#FFFFFFFF"};
+    static const uint32_t want[] = {2U, 1U}; /* row + details, details only */
+    const uint32_t id = nt_ui_id("tinted_btn");
+    nt_ui_inspector_set_active(s_fx.ctx, true);
+    s_fx.ctx->inspector_selected_id = id;
+    for (int k = 0; k < 2; ++k) {
+        nt_ui_button_style_t style = s_btn_style;
+        style.idle.bg.color = tints[k];
+        const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(20)}}};
+        for (int f = 0; f < 2; ++f) {
+            nt_pointer_t mouse = ui_fx_pointer(200.0F, 300.0F, false, false, false);
+            nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
+            nt_ui_button_begin(s_fx.ctx, NULL, id, &style, &decl, true);
+            (void)nt_ui_button_end(s_fx.ctx);
+            nt_ui_end(s_fx.ctx);
+        }
+        TEST_ASSERT_EQUAL_UINT32(want[k], count_text(hex[k]));
+        TEST_ASSERT_EQUAL_UINT32(1U, count_text("Tint"));
+        TEST_ASSERT_EQUAL_UINT32(0U, count_text("Background Color"));
+    }
 }
 
 /* Collapsed-set storage: unseen toggle ADDS, seen toggle REMOVES, and
@@ -2765,6 +2803,7 @@ int main(void) {
     RUN_TEST(test_inspector_filter_keeps_text_leaves);
     RUN_TEST(test_inspector_text_with_siblings_no_union_misread);
     RUN_TEST(test_inspector_emits_hex_for_unnamed_widget);
+    RUN_TEST(test_inspector_shows_image_tint);
     RUN_TEST(test_inspector_collapsed_storage);
     RUN_TEST(test_inspector_collapse_hides_children);
     RUN_TEST(test_inspector_root_emitted_on_debug_layer);

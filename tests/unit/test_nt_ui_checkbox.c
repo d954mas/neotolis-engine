@@ -153,6 +153,19 @@ static void test_click_box_toggles_value(void) {
 
 /* ---- Test 2: press→release over the LABEL region (not the box) toggles the
  *      same id -- the whole row is one clickable area. ---- */
+static void test_box_without_art_draws_no_background(void) {
+    bool v = false;
+    for (int i = 0; i < 4; ++i) {
+        s_style.unchecked[i].box = (nt_atlas_region_ref_t){0};
+        s_style.unchecked[i].check = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+        s_style.unchecked[i].box_tint = 0xFF2060A0U;
+    }
+    const nt_pointer_t idle = {0};
+    (void)cb_frame(&idle, &v, true);
+    TEST_ASSERT_EQUAL_UINT32(0U, count_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_RECTANGLE));
+    TEST_ASSERT_EQUAL_UINT32(0U, count_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_IMAGE));
+}
+
 static void test_click_label_toggles_value(void) {
     bool value = false;
 
@@ -614,6 +627,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_click_box_toggles_value);
     RUN_TEST(test_click_label_toggles_value);
+    RUN_TEST(test_box_without_art_draws_no_background);
     RUN_TEST(test_indicator_only_no_text);
     RUN_TEST(test_disabled_no_click_balanced);
     RUN_TEST(test_layer_propagation);

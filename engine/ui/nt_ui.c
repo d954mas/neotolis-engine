@@ -1357,19 +1357,7 @@ static void emit_border(const nt_ui_context_t *ctx, const Clay_RenderCommand *c,
 
 // #region helper_emit_image
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void emit_image(const Clay_RenderCommand *c, const float world_mat4[16], const float *custom, uint8_t custom_bytes) {
-    const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    NT_ASSERT(p != NULL && "nt_ui IMAGE: imageData must point to nt_ui_image_payload_t");
-    const Clay_CornerRadius cr = c->renderData.image.cornerRadius;
-    NT_ASSERT(cr.topLeft == 0.0F && cr.topRight == 0.0F && cr.bottomLeft == 0.0F && cr.bottomRight == 0.0F && "nt_ui IMAGE: cornerRadius unsupported; pre-bake into atlas");
-
-    const Clay_BoundingBox bb = c->boundingBox;
-
-    /* Clay {0,0,0,0} backgroundColor means "untinted", not transparent. */
-    Clay_Color tint = c->renderData.image.backgroundColor;
-    const bool default_untinted = (tint.r == 0.0F && tint.g == 0.0F && tint.b == 0.0F && tint.a == 0.0F);
-    const uint32_t col = default_untinted ? 0xFFFFFFFFU : nt_ui_pack_clay(tint);
-
+static void emit_image(const nt_ui_image_payload_t *p, Clay_BoundingBox bb, uint32_t col, const float world_mat4[16], const float *custom, uint8_t custom_bytes) {
     nt_atlas_region_view_t view;
     nt_atlas_region_view(p->sprite, &view);
     const nt_texture_region_t *r = view.region;
@@ -1444,7 +1432,7 @@ static void inject_uvrect(nt_atlas_sprite_t uv_region, float *out, int off) {
 
 /* Copy the widget's custom_attrs verbatim, then the walker fills a_layout/a_uvrect
  * by attr_map offset (attr_map = single source of truth, no magic slots). Radial widgets fade via
- * color_packed/a_color (the walker's backgroundColor fold), never via a_tint -- a_tint.w is a reveal
+ * color_packed/a_color (the walker's opacity fold), never via a_tint -- a_tint.w is a reveal
  * strength, not alpha. Returns float count.
  * uv_region feeds a_uvrect: the payload's region, or white for GEOMETRY without one. */
 static uint8_t build_custom_block(const nt_ui_image_payload_t *p, nt_atlas_sprite_t uv_region, const nt_ui_image_custom_block_t *blk, const Clay_BoundingBox *bb, float out[16]) {
@@ -1485,8 +1473,7 @@ static uint8_t build_custom_block(const nt_ui_image_payload_t *p, nt_atlas_sprit
  * INVARIANT (load-bearing): the vertex shader's gl_VertexID&3 corner derivation requires each
  * quad's base vertex index to be a multiple of 4. Every sprite emit starts there, so this one
  * emits EXACTLY 4 verts in TL/TR/BR/BL order. */
-static void emit_custom_geometry(const nt_ui_context_t *ctx, const Clay_RenderCommand *c, uint32_t col, const float world_mat4[16], const float *custom, uint8_t custom_bytes) {
-    const Clay_BoundingBox bb = c->boundingBox;
+static void emit_custom_geometry(const nt_ui_context_t *ctx, Clay_BoundingBox bb, uint32_t col, const float world_mat4[16], const float *custom, uint8_t custom_bytes) {
     if (bb.width <= 0.0F || bb.height <= 0.0F) {
         return;
     }
@@ -1860,40 +1847,34 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
     }
     case CLAY_RENDER_COMMAND_TYPE_IMAGE: {
         counters->image_command_count++; /* Clay IMAGE commands (nt_ui_image) only; inline rich images self-emit, not counted here */
+        const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
+        NT_ASSERT(p != NULL && "nt_ui IMAGE: imageData must point to nt_ui_image_payload_t");
+        const Clay_CornerRadius cr = c->renderData.image.cornerRadius;
+        NT_ASSERT(cr.topLeft == 0.0F && cr.topRight == 0.0F && cr.bottomLeft == 0.0F && cr.bottomRight == 0.0F && "nt_ui IMAGE: cornerRadius unsupported; pre-bake into atlas");
+        /* Clay drops a color of alpha 0, so a tint there could not say "transparent". */
+        NT_ASSERT(c->renderData.image.backgroundColor.a == 0.0F && "nt_ui IMAGE: the tint is payload.color_packed; leave backgroundColor zero");
+        const uint32_t col = nt_color_scale_alpha(p->color_packed, ws->accum_opacity);
+        if (col >> 24 == 0U) {
+            return;
+        }
         /* Per-element material override (radial reveal): .id==0 = base material. Adjacent
          * emits of one material merge in gfx. */
-        const nt_ui_image_payload_t *ip = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-        const nt_material_t img_mat = (ip != NULL && ip->material.id != 0) ? ip->material : ctx->sprite_material;
-        nt_sprite_renderer_set_material(img_mat);
-        Clay_RenderCommand local = *c;
-        if (ws->accum_opacity < 1.0F) {
-            Clay_Color *tint = &local.renderData.image.backgroundColor;
-            if (tint->r == 0.0F && tint->g == 0.0F && tint->b == 0.0F && tint->a == 0.0F) {
-                *tint = (Clay_Color){.r = 255.0F, .g = 255.0F, .b = 255.0F, .a = 255.0F};
-            }
-            tint->a *= ws->accum_opacity;
-            if (nt_ui_pack_clay(*tint) >> 24 == 0U) {
-                return; /* invisible; at opacity 0 a black tint folds to {0,0,0,0}, the untinted-white sentinel */
-            }
-        }
+        nt_sprite_renderer_set_material(p->material.id != 0 ? p->material : ctx->sprite_material);
         /* One generic custom-attr branch (no per-widget identity): custom_bytes>0 → bake
          * the widget block (a_layout/a_uvrect injected by name) and dispatch by geom_mode. */
         float blk[16];
         uint8_t blk_bytes = 0U;
-        if (ip != NULL && ip->custom != NULL) {
-            const nt_atlas_sprite_t uv_region = ip->sprite.atlas.id != 0 ? ip->sprite : ctx->white;
-            blk_bytes = (uint8_t)(build_custom_block(ip, uv_region, ip->custom, &c->boundingBox, blk) * sizeof(float));
-            if (ip->custom->geom_mode == NT_UI_IMAGE_GEOM_GEOMETRY) {
-                const Clay_Color rt = local.renderData.image.backgroundColor;
-                const bool rt_untinted = (rt.r == 0.0F && rt.g == 0.0F && rt.b == 0.0F && rt.a == 0.0F);
-                const uint32_t rcol = rt_untinted ? 0xFFFFFFFFU : nt_ui_pack_clay(rt);
-                emit_custom_geometry(ctx, &local, rcol, world_mat4, blk, blk_bytes);
+        if (p->custom != NULL) {
+            const nt_atlas_sprite_t uv_region = p->sprite.atlas.id != 0 ? p->sprite : ctx->white;
+            blk_bytes = (uint8_t)(build_custom_block(p, uv_region, p->custom, &c->boundingBox, blk) * sizeof(float));
+            if (p->custom->geom_mode == NT_UI_IMAGE_GEOM_GEOMETRY) {
+                emit_custom_geometry(ctx, c->boundingBox, col, world_mat4, blk, blk_bytes);
                 return;
             }
             /* REGION mode: emit_image rasterizes the textured region (origin/flip/slice9
              * honored), baking the widget block across all verts. */
         }
-        emit_image(&local, world_mat4, blk, blk_bytes);
+        emit_image(p, c->boundingBox, col, world_mat4, blk, blk_bytes);
         return;
     }
     case CLAY_RENDER_COMMAND_TYPE_SCISSOR_START:
@@ -2135,14 +2116,23 @@ void nt_ui_debug_inspector_walk(nt_ui_context_t *ctx) { nt_ui_walk_impl(ctx, NT_
 #endif
 // #endregion
 
-nt_ui_image_payload_t *nt_ui_internal_image_payload(nt_atlas_region_ref_t ref, float slice9_scale) {
+nt_ui_image_payload_t *nt_ui_internal_image_payload(nt_atlas_region_ref_t ref, float slice9_scale, uint32_t color_packed) {
     const nt_atlas_sprite_t sprite = nt_atlas_ref_resolve(ref);
     if (sprite.atlas.id == 0U) {
         return NULL;
     }
     nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.sprite = sprite, .slice9_scale = slice9_scale};
+    *p = (nt_ui_image_payload_t){.sprite = sprite, .slice9_scale = slice9_scale, .color_packed = color_packed};
     return p;
+}
+
+void nt_ui_internal_apply_bg(Clay_ElementDeclaration *decl, nt_atlas_region_ref_t art, uint32_t color, float slice9_scale) {
+    if (art.atlas.id != 0U) {
+        decl->image.imageData = nt_ui_internal_image_payload(art, slice9_scale, color);
+        decl->cornerRadius = (Clay_CornerRadius){0};
+    } else {
+        decl->backgroundColor = nt_ui_unpack_abgr(color);
+    }
 }
 
 // #region setters

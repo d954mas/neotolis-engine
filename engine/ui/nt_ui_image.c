@@ -52,7 +52,7 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
     }
 
     /* Unresolved (no atlas published or bad name): the element keeps its box and draws nothing. */
-    nt_ui_image_payload_t *p = nt_ui_internal_image_payload(region, style->slice9_scale);
+    nt_ui_image_payload_t *p = nt_ui_internal_image_payload(region, style->slice9_scale, style->color_packed);
     if (p != NULL) {
         p->origin_x = style->origin_x;
         p->origin_y = style->origin_y;
@@ -60,9 +60,6 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
         p->flags = style->flags;
         memcpy(p->slice9_override, style->slice9_lrtb, sizeof(p->slice9_override));
     }
-
-    /* Transparency lives in opacity, not tint alpha. */
-    const Clay_Color tint = nt_ui_unpack_tint(style->color_packed);
 
     /* decl == NULL falls back to GROW/GROW; decl != NULL is respected verbatim. */
     Clay_ElementDeclaration final;
@@ -72,7 +69,6 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
         final = (Clay_ElementDeclaration){.layout = {.sizing = {.width = CLAY_SIZING_GROW(0), .height = CLAY_SIZING_GROW(0)}}};
     }
     final.image = (Clay_ImageElementConfig){.imageData = p};
-    final.backgroundColor = p != NULL ? tint : (Clay_Color){0};
     final.userData = (void *)data;
 
     CLAY(final) { nt_ui_widget_register(ctx, nt_ui_internal_current_open_element_id(), &NT_UI_IMAGE_DEF, NULL, true); }
@@ -123,13 +119,12 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
             .flip_bits = img->flip_bits,
             .flags = img->flags,
             .material = img->material,
+            .color_packed = img->color_packed,
             .custom = blk,
         };
         memcpy(p->slice9_override, img->slice9_lrtb, sizeof(p->slice9_override));
 
         final.image = (Clay_ImageElementConfig){.imageData = p};
-        /* Transparency lives in opacity (element_data), not tint alpha. */
-        final.backgroundColor = nt_ui_unpack_tint(img->color_packed);
     }
     final.userData = (void *)data;
 

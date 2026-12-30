@@ -24,9 +24,6 @@ static void assert_state_valid(const nt_ui_btn_state_t *st, const char *which) {
     NT_ASSERT(isfinite(st->scale) && st->scale > 0.0F && "nt_ui_button_begin: style.scale must be finite and > 0");
     NT_ASSERT(isfinite(st->offset_x) && isfinite(st->offset_y) && "nt_ui_button_begin: style.offset must be finite");
     NT_ASSERT(isfinite(st->opacity) && st->opacity >= 0.0F && st->opacity <= 1.0F && "nt_ui_button_begin: style.opacity must be finite in [0,1]");
-    /* bg_tint with alpha=0 silently renders an invisible button (white RGB clipped by tint mul).
-     * Game wanting fade-to-invisible should use opacity, not tint alpha. 0xFFFFFFFFU = no tint. */
-    NT_ASSERT((st->bg_tint == 0xFFFFFFFFU || (st->bg_tint & 0xFF000000U) != 0U) && "nt_ui_button_begin: style.bg_tint alpha=0 hides the button; use 0xFFFFFFFFU for no tint or set opacity instead");
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -46,7 +43,7 @@ nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element
     if (decl != NULL) {
         NT_ASSERT(decl->id.id == 0U && "nt_ui_button_begin: decl->id must be 0 (id is the explicit param)");
         NT_ASSERT(decl->image.imageData == NULL && "nt_ui_button_begin: decl->image.imageData must be NULL (atlas+region controls image)");
-        NT_ASSERT(decl->backgroundColor.a == 0.0F && "nt_ui_button_begin: decl->backgroundColor must be zero (style->bg_tint controls)");
+        NT_ASSERT(decl->backgroundColor.a == 0.0F && "nt_ui_button_begin: decl->backgroundColor must be zero (style bg.color controls)");
         NT_ASSERT(decl->userData == NULL && "nt_ui_button_begin: decl->userData must be NULL (data param controls)");
     }
     /* Button owns transform/opacity; caller may pass layer/user_data in data. */
@@ -112,16 +109,9 @@ nt_ui_interaction_t nt_ui_button_begin(nt_ui_context_t *ctx, const nt_ui_element
     const nt_ui_element_data_t *btn_data = nt_ui_make_element_data_xform((data != NULL) ? data->layer : 0U, (data != NULL) ? data->user_data : NULL, &btn_t, a->opacity);
     // #endregion
     // #region open_clay_image
-    /* Atomic ref: a non-idle state with atlas.id==0 inherits the idle state's whole ref. */
-    nt_ui_image_payload_t *bg = nt_ui_internal_image_payload(nt_ui_ref_or(st->bg, style->idle.bg), style->slice9_scale);
-
-    const Clay_Color tint = nt_ui_unpack_tint(st->bg_tint);
-
     Clay_ElementDeclaration final = (decl != NULL) ? *decl : (Clay_ElementDeclaration){0};
     final.id = (Clay_ElementId){.id = id};
-    /* NULL = text-only button (no art), atlas not published yet or name absent. */
-    final.image.imageData = bg;
-    final.backgroundColor = tint;
+    nt_ui_internal_apply_bg(&final, nt_ui_ref_or(st->bg.art, style->idle.bg.art), st->bg.color, style->slice9_scale);
     final.userData = (void *)btn_data;
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(final);

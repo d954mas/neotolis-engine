@@ -101,12 +101,11 @@ static bool menu_hover_intent(nt_ui_menu_aim_t *c, uint8_t child, bool ours, flo
 nt_ui_menu_style_t nt_ui_menu_style_defaults(void) {
     /* Flat baseline: no atlas art, so a flat background and a ">" text marker. */
     return (nt_ui_menu_style_t){
-        .bg_color = 0xF02A2A2AU,
+        .panel = {.color = 0xF02A2A2AU},
         .item_hover_color = 0xFF4A6A8AU,
         .text_color = 0xFFEEEEEEU,
         .text_disabled = 0xFF888888U,
         .shortcut_text = 0xFF999999U, /* muted vs text_color so the shortcut column reads as secondary */
-        .panel_tint = 0xFFFFFFFFU,
         .arrow_tint = 0xFFC8C8C8U,
         .check_tint = 0xFFFFFFFFU, /* no tint; checkmark ref stays 0 -> "✓" text fallback */
         .separator_color = 0xFF505050U,
@@ -184,20 +183,21 @@ static void menu_declare_icon(uint8_t fill_layer, uint32_t icon_id, const nt_atl
     }
     const float gut = (float)style->icon_size;
     CLAY({.id = (Clay_ElementId){.id = icon_id}, .layout = {.sizing = {CLAY_SIZING_FIXED(gut), CLAY_SIZING_FIXED(gut)}, .childAlignment = {CLAY_ALIGN_X_CENTER, CLAY_ALIGN_Y_CENTER}}}) {
-        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}, .image = {.imageData = nt_ui_internal_image_payload(*icon, 1.0F)}, .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
+        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}},
+              .image = {.imageData = nt_ui_internal_image_payload(*icon, 1.0F, 0xFFFFFFFFU)},
+              .userData = NT_UI_CLAY_DATA(fill_layer)}) {}
     }
 }
 
 /* A trailing mark (submenu arrow, checkmark): `ref`'s sprite when it resolves, else `text`. The cell id keeps
  * consecutive rows' marks apart (Clay anonymous child ids are additive). */
 static void menu_declare_mark(const nt_ui_menu_frame_t *f, uint32_t cell_id, nt_atlas_region_ref_t ref, uint32_t tint, uint16_t size, const char *text, const nt_ui_label_style_t *lbl) {
-    nt_ui_image_payload_t *mark = nt_ui_internal_image_payload(ref, 1.0F);
+    nt_ui_image_payload_t *mark = nt_ui_internal_image_payload(ref, 1.0F, tint);
     if (mark != NULL) {
         const float sz = (size > 0U) ? (float)size : (float)f->style->item_height * 0.5F;
         CLAY({.id = (Clay_ElementId){.id = cell_id},
               .layout = {.sizing = {CLAY_SIZING_FIXED(sz), CLAY_SIZING_FIXED(sz)}},
               .image = (Clay_ImageElementConfig){.imageData = mark},
-              .backgroundColor = nt_ui_unpack_tint(tint),
               .userData = (void *)nt_ui_make_element_data(f->fill_layer, NULL)}) {}
     } else {
         CLAY({.id = (Clay_ElementId){.id = cell_id}, .layout = {.sizing = {CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0)}}}) { nt_ui_label(f->ui, nt_ui_make_element_data(f->label_layer, NULL), text, lbl); }
@@ -396,12 +396,7 @@ static void menu_open_panel(nt_ui_context_t *ctx, uint8_t fill_layer, uint32_t m
                                                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
                                                 .childGap = 2},
                                      .userData = (void *)nt_ui_make_element_data(fill_layer, NULL)};
-    panel.image.imageData = nt_ui_internal_image_payload(style->panel_bg, style->slice9_scale);
-    if (panel.image.imageData != NULL) {
-        panel.backgroundColor = nt_ui_unpack_tint(style->panel_tint);
-    } else {
-        panel.backgroundColor = nt_ui_unpack_abgr(style->bg_color);
-    }
+    nt_ui_internal_apply_bg(&panel, style->panel.art, style->panel.color, style->slice9_scale);
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(panel);
 }

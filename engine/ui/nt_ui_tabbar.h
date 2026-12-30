@@ -6,7 +6,7 @@
  * widget never owns the index. No popup: a tab is a plain click.
  *
  * Customizable game UI (button/checkbox parity): each tab visual is a per-state model (idle/hover/
- * selected) with an OPTIONAL atlas-ref bg (slice9), a tint, and a flat fallback color — atlas-free still
+ * selected) with a background (nt_ui_bg_t: tinted slice9 art or a flat fill) — atlas-free still
  * looks good. Hover/selected ease via nt_ui_anim through the data->layer xform channel. */
 
 #include <stdbool.h>
@@ -28,24 +28,18 @@ typedef enum { NT_UI_TABBAR_VERTICAL = 0, NT_UI_TABBAR_HORIZONTAL } nt_ui_tabbar
  * so a horizontal strip can underline (BOTTOM) while a vertical nav marks the leading LEFT edge. */
 typedef enum { NT_UI_TABBAR_ACCENT_NONE = 0, NT_UI_TABBAR_ACCENT_LEFT, NT_UI_TABBAR_ACCENT_RIGHT, NT_UI_TABBAR_ACCENT_TOP, NT_UI_TABBAR_ACCENT_BOTTOM } nt_ui_tabbar_accent_t;
 
-/* One tab visual state (idle/hover/selected). bg is an atomic nt_atlas_region_ref_t:
- *   non-idle atlas.id==0 -> inherit the idle state's WHOLE ref (region 0 is a valid index, so it can't
- *   double as a per-field sentinel); idle atlas.id==0 -> NO ART, fall back to the flat `fill` color.
- * `fill` is the flat fallback rect color (0xAABBGGRR; 0 = transparent, bar bg shows through).
- * `bg_tint` multiplies the atlas art (0xFFFFFFFF = no tint). scale/opacity are the eased render-only
- * transform applied through the data->layer xform channel. */
+/* One tab visual state (idle/hover/selected). scale/opacity are the eased render-only transform applied
+ * through the data->layer xform channel. */
 typedef struct {
-    nt_atlas_region_ref_t bg; /* atomic ref; atlas.id==0 = inherit idle.bg whole (idle = no art -> flat) */
-    uint32_t fill;            /* flat fallback rect color 0xAABBGGRR (0 = transparent) */
-    uint32_t bg_tint;         /* multiplies atlas art; 0xFFFFFFFF = no tint */
-    float scale;              /* eased render-only scale (1.0 = none) */
-    float opacity;            /* eased render-only opacity [0,1] */
+    nt_ui_bg_t bg; /* bg.art unset = inherit idle's art; bg.color never inherits */
+    float scale;   /* eased render-only scale (1.0 = none) */
+    float opacity; /* eased render-only opacity [0,1] */
 } nt_ui_tab_state_t;
-_Static_assert(sizeof(nt_ui_tab_state_t) == 32, "nt_ui_tab_state_t stable ABI (16 ref + 2 u32 + 2 float)");
+_Static_assert(sizeof(nt_ui_tab_state_t) == 32, "nt_ui_tab_state_t stable ABI (24 bg + 2 float)");
 
-/* Visual knobs. Colors are 0xAABBGGRR. Per-tab art/fill lives in the idle/hover/selected states. */
+/* Visual knobs. Colors are 0xAABBGGRR. Per-tab backgrounds live in the idle/hover/selected states. */
 typedef struct {
-    nt_ui_tab_state_t idle, hover, selected; /* per-state bg ref + flat fill + tint + eased scale/opacity */
+    nt_ui_tab_state_t idle, hover, selected; /* per-state background + eased scale/opacity */
     uint32_t bar_bg;                         /* the bar container background (0 = transparent) */
     uint32_t accent;                         /* active-tab accent bar color */
     uint32_t text;                           /* unselected tab text */
@@ -56,7 +50,7 @@ typedef struct {
     float value_speed;                       /* eases the selected accent-bar grow-in (0 = instant) */
     uint16_t tab_extent;                     /* px height (vertical) or width (horizontal) of each tab */
     uint16_t accent_px;                      /* px accent-bar thickness on the leading edge */
-    uint16_t corner_radius;                  /* px tab corner rounding */
+    uint16_t corner_radius;                  /* px tab corner rounding (flat tabs only; art can't round) */
     uint16_t pad;                            /* px inner padding */
     uint16_t gap;                            /* px gap between tabs */
     uint16_t font_id;                        /* label font */

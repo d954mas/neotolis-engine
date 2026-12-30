@@ -1749,9 +1749,9 @@ int main(int argc, char *argv[]) {
     s_input_style.placeholder.font_size = 22.0F;
     s_input_style.placeholder.color = NT_RGBA8(120, 126, 138, 255);
     s_input_style.pad_x = 10.0F;
-    s_input_style.skin[NT_UI_INPUT_IDLE].bg_color = 0xFF303438U;
+    s_input_style.skin[NT_UI_INPUT_IDLE].bg.color = 0xFF303438U;
     s_input_style.skin[NT_UI_INPUT_IDLE].border_color = 0xFF505860U;
-    s_input_style.skin[NT_UI_INPUT_FOCUSED].bg_color = 0xFF383E44U;
+    s_input_style.skin[NT_UI_INPUT_FOCUSED].bg.color = 0xFF383E44U;
     s_input_style.skin[NT_UI_INPUT_FOCUSED].border_color = 0xFFF0A040U;
     s_input_style.border_width = 1.0F;
 
@@ -1770,7 +1770,7 @@ int main(int argc, char *argv[]) {
     /* Transparency removes one probe's pixels without changing layout or readiness. */
     s_nt_hidden_input_style = s_input_style;
     for (uint32_t i = 0; i < NT_UI_INPUT_STATE_COUNT; i++) {
-        s_nt_hidden_input_style.skin[i].bg_color &= 0x00FFFFFFU;
+        s_nt_hidden_input_style.skin[i].bg.color &= 0x00FFFFFFU;
         s_nt_hidden_input_style.skin[i].border_color &= 0x00FFFFFFU;
     }
     s_nt_hidden_caption = s_caption;

@@ -57,6 +57,7 @@ void setUp(void) {
     memset(s_test_cmds, 0, sizeof s_test_cmds);
     memset(&s_image_payload, 0, sizeof s_image_payload);
     s_image_payload.slice9_scale = 1.0F;
+    s_image_payload.color_packed = 0xFFFFFFFFU;
 
     ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
 }
@@ -197,7 +198,6 @@ static void test_dispatch_image(void) {
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
     c->boundingBox = (Clay_BoundingBox){.x = 100.0F, .y = 100.0F, .width = 64.0F, .height = 64.0F};
-    c->renderData.image.backgroundColor = (Clay_Color){0}; /* untinted */
     c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
 
@@ -301,7 +301,7 @@ static void test_dispatch_none_silent_skip(void) {
     TEST_ASSERT_EQUAL_UINT32(1U, nt_ui_get_last_walk_command_count(s_fx.ctx));
 }
 
-/* Non-zero tint must NOT hit the "untinted" shortcut. */
+/* The payload's tint reaches the vertices byte for byte. */
 static void test_dispatch_image_tinted_packs_color(void) {
     s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
     s_image_payload.sprite.region = s_fx.atlas.white_region_idx;
@@ -310,14 +310,17 @@ static void test_dispatch_image_tinted_packs_color(void) {
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
     c->boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 32, .height = 32};
-    /* Half-alpha black: packs to 0x80000000 in 0xAABBGGRR. */
-    c->renderData.image.backgroundColor = (Clay_Color){.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 128.0F};
+    s_image_payload.color_packed = 0x80000000U; /* half-alpha black */
     c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
 
     nt_ui_walk(s_fx.ctx);
 
     TEST_ASSERT_EQUAL_UINT32(4U, nt_sprite_test_last_emit().vertex_count);
+    static const uint8_t want[4] = {0x00, 0x00, 0x00, 0x80};
+    uint8_t got[4];
+    nt_sprite_renderer_test_last_emit_color(0U, got);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, got, 4);
 }
 
 /* Rounded RECT goes through the tessellated-fan path (>4 verts). */
@@ -479,7 +482,6 @@ static void test_dispatch_image_nonzero_radius_asserts(void) {
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
     c->boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 32, .height = 32};
-    c->renderData.image.backgroundColor = (Clay_Color){0};
     c->renderData.image.cornerRadius = (Clay_CornerRadius){.topLeft = 4.0F};
     c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
@@ -496,7 +498,6 @@ static void test_dispatch_image_non_slice9_vertex_positions(void) {
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
     c->boundingBox = (Clay_BoundingBox){.x = 100.0F, .y = 100.0F, .width = 64.0F, .height = 64.0F};
-    c->renderData.image.backgroundColor = (Clay_Color){0};
     c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
 
@@ -527,7 +528,6 @@ static void test_dispatch_image_origin_override_shifts_anchor(void) {
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
     c->boundingBox = (Clay_BoundingBox){.x = 100.0F, .y = 100.0F, .width = 64.0F, .height = 64.0F};
-    c->renderData.image.backgroundColor = (Clay_Color){0};
     c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
 
@@ -839,12 +839,24 @@ static void test_dispatch_3d_element_depth_bias_uses_hierarchy_depth(void) {
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
 /* Widgets emit only resolved objects: a dead one in a payload is a missed sync. */
 static void test_dispatch_image_with_a_dead_atlas_asserts(void) {
-    nt_ui_image_payload_t bad = {.sprite = {{.id = 0xDEADBEEFU}, 0}, .flip_bits = 0};
+    nt_ui_image_payload_t bad = {.sprite = {{.id = 0xDEADBEEFU}, 0}, .color_packed = 0xFFFFFFFFU}; /* visible, or the walk skips it */
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
     c->boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 64, .height = 64};
-    c->renderData.image.backgroundColor = (Clay_Color){0};
     c->renderData.image.imageData = &bad;
+    inject_frozen_cmds(1);
+
+    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx));
+}
+
+static void test_dispatch_image_with_a_background_color_asserts(void) {
+    s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
+    s_image_payload.sprite.region = s_fx.atlas.white_region_idx;
+    Clay_RenderCommand *c = &s_test_cmds[0];
+    c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
+    c->boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 64, .height = 64};
+    c->renderData.image.backgroundColor = (Clay_Color){255.0F, 0.0F, 0.0F, 255.0F};
+    c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
 
     NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx));
@@ -895,6 +907,7 @@ int main(void) {
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_dispatch_image_with_a_dead_atlas_asserts);
     RUN_TEST(test_walk_against_an_atlas_without_the_white_region_asserts);
+    RUN_TEST(test_dispatch_image_with_a_background_color_asserts);
 #endif
     return UNITY_END();
 }

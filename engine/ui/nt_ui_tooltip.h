@@ -25,30 +25,27 @@ typedef struct nt_ui_context nt_ui_context_t;
 
 extern const nt_ui_widget_def_t NT_UI_TOOLTIP_DEF;
 
-/* Visual + timing knobs. Colors are 0xAABBGGRR. The panel is an OPTIONAL slice9 (panel_art ref) with a
- * flat panel_bg fallback; an OPTIONAL caret sprite points at the target (flips with the popup side); an
- * OPTIONAL thin border (0 = off); a drop-shadow belongs in the panel art. layer comes from the call
+/* Visual + timing knobs. Colors are 0xAABBGGRR. An OPTIONAL caret sprite points at the target (flips
+ * with the popup side); an OPTIONAL thin border (0 = off); a drop-shadow belongs in the panel art. layer comes from the call
  * (data->layer), NOT the style — mirrors checkbox. */
 typedef struct {
-    nt_atlas_region_ref_t panel_art; /* optional panel slice9 art; atlas.id==0 = flat panel_bg */
-    nt_atlas_region_ref_t caret;     /* optional caret/arrow sprite pointing at the target; atlas.id==0 = no caret */
-    uint32_t panel_bg;               /* flat panel fallback color 0xAABBGGRR (also the panel art tint base) */
-    uint32_t text_color;             /* tooltip label color */
-    uint32_t panel_tint;             /* multiplies the panel slice9 art; 0xFFFFFFFF = no tint */
-    uint32_t caret_tint;             /* caret sprite tint 0xAABBGGRR */
-    uint32_t border_color;           /* thin panel border 0xAABBGGRR (0 = no border) */
-    float delay_secs;                /* accumulated hover before reveal; asserted finite && >= 0 */
-    float font_size;                 /* px; asserted > 0 */
-    float open_ease_speed;           /* popup open/close tween speed (0 = snap; game opts into a tween) */
-    float slice9_scale;              /* multiplies the panel region's baked slice9 borders; > 0 */
-    uint16_t max_width;              /* px panel max width (0 = no cap, label drives width) */
-    uint16_t pad;                    /* px inner padding */
-    uint16_t font_id;                /* label font */
-    uint16_t caret_size;             /* px caret sprite box (0 = no caret even if a ref is set) */
-    uint16_t border_px;              /* px border width (0 = no border even if border_color set) */
-    uint16_t corner_radius;          /* px panel rounding (flat fallback only; IMAGE bg can't round) */
+    nt_ui_bg_t panel;            /* panel background */
+    nt_atlas_region_ref_t caret; /* optional caret/arrow sprite pointing at the target; atlas.id==0 = no caret */
+    uint32_t text_color;         /* tooltip label color */
+    uint32_t caret_tint;         /* caret sprite tint 0xAABBGGRR */
+    uint32_t border_color;       /* thin panel border 0xAABBGGRR (0 = no border) */
+    float delay_secs;            /* accumulated hover before reveal; asserted finite && >= 0 */
+    float font_size;             /* px; asserted > 0 */
+    float open_ease_speed;       /* popup open/close tween speed (0 = snap; game opts into a tween) */
+    float slice9_scale;          /* multiplies the panel region's baked slice9 borders; > 0 */
+    uint16_t max_width;          /* px panel max width (0 = no cap, label drives width) */
+    uint16_t pad;                /* px inner padding */
+    uint16_t font_id;            /* label font */
+    uint16_t caret_size;         /* px caret sprite box (0 = no caret even if a ref is set) */
+    uint16_t border_px;          /* px border width (0 = no border even if border_color set) */
+    uint16_t corner_radius;      /* px panel rounding (flat panel only; art can't round) */
 } nt_ui_tooltip_style_t;
-_Static_assert(sizeof(nt_ui_tooltip_style_t) == 80, "nt_ui_tooltip_style_t stable ABI (2x16 ref + 5 u32 + 4 float + 6 u16)");
+_Static_assert(sizeof(nt_ui_tooltip_style_t) == 80, "nt_ui_tooltip_style_t stable ABI (24 bg + 16 ref + 3 u32 + 4 float + 6 u16)");
 
 /* Valid baseline style (dark), 0.5s reveal delay. */
 nt_ui_tooltip_style_t nt_ui_tooltip_style_defaults(void);

@@ -593,7 +593,7 @@ static const nt_ui_input_skin_t *resolve_skin(const nt_ui_input_style_t *style, 
         state = NT_UI_INPUT_HOVER;
     }
     const nt_ui_input_skin_t *s = &style->skin[state];
-    if (state != NT_UI_INPUT_IDLE && s->bg_art.atlas.id == 0U && s->bg_color == 0U && s->border_color == 0U) {
+    if (state != NT_UI_INPUT_IDLE && s->bg.art.atlas.id == 0U && s->bg.color == 0U && s->border_color == 0U) {
         return &style->skin[NT_UI_INPUT_IDLE]; /* unauthored non-idle state: inherit idle */
     }
     return s;
@@ -984,18 +984,14 @@ static void emit_field(input_frame_t *f) {
     /* Pick the per-state skin (disabled > focused > hover > idle); the bg/border below all read from it. */
     const nt_ui_input_skin_t *skin = resolve_skin(style, enabled, focused, f->in.hovered);
 
-    /* A resolved bg_art draws the sprite with bg_color as its tint (zero = untinted); the sprite snaps
-     * across states, only the flat colour cross-fades. */
-    nt_ui_image_payload_t *bg_art_p = nt_ui_internal_image_payload(skin->bg_art, 1.0F);
-    if (bg_art_p != NULL) {
-        root.image = (Clay_ImageElementConfig){.imageData = bg_art_p};
-    }
+    nt_ui_internal_apply_bg(&root, skin->bg.art, skin->bg.color, 1.0F);
 
-    const bool has_bg = (skin->bg_color != 0U);
+    const bool has_art = (skin->bg.art.atlas.id != 0U); /* a sprite snaps across states, only a flat fill cross-fades */
+    const bool has_bg = (!has_art && skin->bg.color != 0U);
     const bool has_border = (style->border_width > 0.0F && skin->border_color != 0U);
-    if (style->state_speed > 0.0F && bg_art_p == NULL && (has_bg || has_border)) {
+    if (style->state_speed > 0.0F && !has_art && (has_bg || has_border)) {
         /* An absent channel targets its colour at alpha 0, so toggles fade too. */
-        const nt_oklab_t bg_t = nt_color_packed_to_oklab(skin->bg_color, has_bg);
+        const nt_oklab_t bg_t = nt_color_packed_to_oklab(skin->bg.color, has_bg);
         const nt_oklab_t bd_t = nt_color_packed_to_oklab(skin->border_color, has_border);
         input_fade_cell_t *cell = (input_fade_cell_t *)nt_ui_state(ctx, nt_ui_derived_id(id, NT_UI_INPUT_FADE_SALT), (uint32_t)sizeof *cell, NT_UI_INPUT_FADE_TAG);
         if (!cell->seen) {
@@ -1021,9 +1017,6 @@ static void emit_field(input_frame_t *f) {
         }
     } else {
         /* state_speed == 0 (default) or sprite-bg: instant snap (no cross-fade). */
-        if (has_bg) {
-            root.backgroundColor = nt_ui_unpack_abgr(skin->bg_color);
-        }
         if (has_border) {
             root.border = (Clay_BorderElementConfig){
                 .color = nt_ui_unpack_abgr(skin->border_color),
@@ -1049,8 +1042,7 @@ static void emit_field(input_frame_t *f) {
         const float x1 = caret_x_at(style, props->password, font, buffer, hi) - st->scroll_x;
         const float sel_w = x1 - x0;
         if (sel_w > 0.0F) {
-            const uint32_t scol = (style->selection_color != 0U) ? style->selection_color : 0x80E0B080U;
-            emit_rect(ctx, text_layer, x0, 0.0F, sel_w, line_h, scol);
+            emit_rect(ctx, text_layer, x0, 0.0F, sel_w, line_h, style->selection_color);
         }
     }
 
@@ -1103,6 +1095,8 @@ bool nt_ui_input_text(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, ui
     NT_ASSERT(isfinite(style->state_speed) && style->state_speed >= 0.0F && "nt_ui_input_text: style.state_speed must be finite >= 0");
     if (decl != NULL) {
         NT_ASSERT(decl->id.id == 0U && "nt_ui_input_text: decl->id must be 0 (id is the explicit param)");
+        NT_ASSERT(decl->image.imageData == NULL && "nt_ui_input_text: decl->image.imageData must be NULL (the skin's bg.art controls)");
+        NT_ASSERT(decl->backgroundColor.a == 0.0F && "nt_ui_input_text: decl->backgroundColor must be zero (the skin's bg.color controls)");
         NT_ASSERT(decl->userData == NULL && "nt_ui_input_text: decl->userData must be NULL (data param controls)");
     }
     if (data != NULL) {
@@ -1157,9 +1151,9 @@ nt_ui_input_style_t nt_ui_input_style_defaults(void) {
     memset(&s, 0, sizeof s);
     s.text = (nt_ui_label_style_t){.font_id = 0, .font_size = 16, .color = NT_RGBA8(255, 255, 255, 255)};
     s.placeholder = (nt_ui_label_style_t){.font_id = 0, .font_size = 16, .color = NT_RGBA8(128, 128, 128, 255)};
-    s.skin[NT_UI_INPUT_IDLE] = (nt_ui_input_skin_t){.bg_color = 0xFF202020U, .border_color = 0xFF505050U};
-    s.skin[NT_UI_INPUT_FOCUSED] = (nt_ui_input_skin_t){.bg_color = 0xFF303030U, .border_color = 0xFF80B0E0U};
-    s.skin[NT_UI_INPUT_DISABLED] = (nt_ui_input_skin_t){.bg_color = 0xFF181818U, .border_color = 0xFF383838U}; /* dimmer than idle */
+    s.skin[NT_UI_INPUT_IDLE] = (nt_ui_input_skin_t){.bg = {.color = 0xFF202020U}, .border_color = 0xFF505050U};
+    s.skin[NT_UI_INPUT_FOCUSED] = (nt_ui_input_skin_t){.bg = {.color = 0xFF303030U}, .border_color = 0xFF80B0E0U};
+    s.skin[NT_UI_INPUT_DISABLED] = (nt_ui_input_skin_t){.bg = {.color = 0xFF181818U}, .border_color = 0xFF383838U}; /* dimmer than idle */
     /* skin[NT_UI_INPUT_HOVER] left zero -> inherits idle (author fills it to differentiate). */
     s.caret_color = 0xFFFFFFFFU;
     s.selection_color = 0x80E0B080U; /* translucent blue-grey highlight behind the text */

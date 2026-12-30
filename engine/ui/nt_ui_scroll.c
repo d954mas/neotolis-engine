@@ -753,10 +753,7 @@ static void scrollbar_emit_axis(nt_ui_context_t *ctx, uint32_t scroll_id, int ax
     /* Track piece is the registered bar id (hit-test target for drag + track-click). */
     track_decl.id = (Clay_ElementId){.id = bar_id};
     track_decl.userData = (void *)scrollbar_make_data(layer, opacity);
-    track_decl.image.imageData = nt_ui_internal_image_payload(style->track_ref, 1.0F);
-    if (track_decl.image.imageData != NULL) {
-        track_decl.backgroundColor = nt_ui_unpack_tint(style->track_tint);
-    }
+    track_decl.image.imageData = nt_ui_internal_image_payload(style->track_ref, 1.0F, style->track_tint);
     nt_ui_clay_priv_open_element();
     nt_ui_clay_priv_configure_open_element(track_decl);
     /* The hit pad grows toward the content only (the container clips the outer side): a vertical bar

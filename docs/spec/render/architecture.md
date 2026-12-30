@@ -515,7 +515,9 @@ reaches the GPU as normalized RGBA8 (vertices and instances alike). Literals use
 a tint stay float: render-target clear colors, the blend constant color, material
 uniform params (where an unclamped or HDR tint belongs) and lighting. Clay's own
 declarations (`backgroundColor`, `border.color`, a raw `CLAY_TEXT` color) keep
-Clay's `Clay_Color` (0..255 floats); the UI walker packs them when it emits.
+Clay's `Clay_Color` (0..255 floats); the UI walker packs them when it emits. A UI
+image's tint is packed in its payload, not in `backgroundColor`
+([colors and backgrounds](../ui/nt-ui.md#colors-and-backgrounds)).
 Float math packs once per stage (an opacity fold, then an effect), so a chain of
 stages can differ from a single float product by one step per stage. Every
 float-to-byte conversion saturates and rounds half up (NaN gives 0), so an

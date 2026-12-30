@@ -19,7 +19,7 @@ extern const nt_ui_widget_def_t NT_UI_IMAGE_DEF;
 #define NT_UI_IMAGE_ORIGIN_OVERRIDE (1U << 1) /* use origin_x/y instead of atlas default */
 
 typedef struct {
-    uint32_t color_packed;   /* 0xAABBGGRR; 0xFFFFFFFF = no tint */
+    uint32_t color_packed;   /* 0xAABBGGRR; 0xFFFFFFFF = no tint, alpha 0 draws nothing */
     uint16_t slice9_lrtb[4]; /* {0,0,0,0} + no flag = atlas default */
     float origin_x;          /* 0..1; only used when ORIGIN_OVERRIDE set */
     float origin_y;

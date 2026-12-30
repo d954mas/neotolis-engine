@@ -107,8 +107,7 @@ static void cb_emit_box(const cb_emit_args_t *e) {
                 .childAlignment = {align_x, CLAY_ALIGN_Y_CENTER},
             },
     };
-    box_decl.image.imageData = nt_ui_internal_image_payload(e->box_ref, 1.0F);
-    box_decl.backgroundColor = nt_ui_unpack_tint(e->cell->box_tint);
+    box_decl.image.imageData = nt_ui_internal_image_payload(e->box_ref, 1.0F, e->cell->box_tint);
     /* Box (and its overlay child) draw on the indicator layer; box_xform != NULL puts
      * the eased state transform here so only the indicator scales, not the label. */
     box_decl.userData = (void *)cb_make_data(NULL, e->indicator_layer, e->box_xform, -1.0F);

@@ -805,6 +805,28 @@ static void test_menu_check_cell_when_selected(void) {
     TEST_ASSERT_FALSE_MESSAGE(unchecked.found, "an unselected row must NOT declare a checkmark cell");
 }
 
+/* ---- Transparent panel and checkmark art stay art: no panel fill and no "✓" text replace them. ---- */
+static void test_menu_transparent_art_has_no_fallback(void) {
+    const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
+    nt_ui_menu_style_t style = nt_ui_menu_style_defaults();
+    style.panel = (nt_ui_bg_t){art, 0x00FFFFFFU};
+    style.checkmark = art;
+    style.check_tint = 0x00FFFFFFU;
+    nt_ui_menu_t st = {0};
+    menu_rows_settle(&st, &style);
+    uint32_t images = 0;
+    for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
+        const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
+        if (c->commandType == CLAY_RENDER_COMMAND_TYPE_IMAGE) {
+            TEST_ASSERT_EQUAL_HEX32(0x00FFFFFFU, ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->color_packed);
+            images++;
+        }
+        TEST_ASSERT_FALSE(c->id == nt_ui_menu_test_panel_id(MENU_A, 0) && c->commandType == CLAY_RENDER_COMMAND_TYPE_RECTANGLE);
+        TEST_ASSERT_FALSE(c->commandType == CLAY_RENDER_COMMAND_TYPE_TEXT && strncmp(c->renderData.text.stringContents.chars, "✓", 3) == 0);
+    }
+    TEST_ASSERT_EQUAL_UINT32(2U, images); /* panel + checkmark */
+}
+
 /* ---- submenu_begin_ex honors opts: the parent declares its icon gutter cell, and a disabled parent opens
  *      neither by hover nor by click. ---- */
 static void test_menu_submenu_begin_ex_icon_disabled(void) {
@@ -2132,6 +2154,7 @@ int main(void) {
     RUN_TEST(test_menu_checked_parent_asserts);
     RUN_TEST(test_menu_shortcut_cell_on_rich_row_only);
     RUN_TEST(test_menu_check_cell_when_selected);
+    RUN_TEST(test_menu_transparent_art_has_no_fallback);
     RUN_TEST(test_menu_duplicate_sibling_key_asserts);
     RUN_TEST(test_menu_submenu_begin_ex_icon_disabled);
     return UNITY_END();

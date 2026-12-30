@@ -97,7 +97,8 @@ typedef struct {
 
 /* Pointed to by Clay_ImageElementConfig.imageData; must outlive the matching nt_ui_walk.
  * cornerRadius must be 0 (pre-bake into atlas). The atlas object must stay live until the walk: no
- * nt_resource_step between the widget call and the walk. */
+ * nt_resource_step between the widget call and the walk. The element's backgroundColor stays zero: the
+ * tint is color_packed, so an image can be fully transparent. */
 typedef struct {
     nt_atlas_sprite_t sprite;
     uint16_t slice9_override[4]; /* {0,0,0,0} + no flag = use atlas default */
@@ -109,12 +110,21 @@ typedef struct {
     /* Optional per-element material override. .id==0 = use the walker's bound base
      * material; re-bound only when .id differs, so same-material elements batch. */
     nt_material_t material;
+    uint32_t color_packed; /* 0xAABBGGRR tint; 0xFFFFFFFF = art as is, alpha 0 draws nothing */
     /* NULL = plain image (common case). Non-NULL = custom-attr widget; the block
      * (payload-lifetime scratch) carries the per-vertex attrs. */
     const nt_ui_image_custom_block_t *custom;
 } nt_ui_image_payload_t;
-/* Non-pointer prefix is 36 B; `custom` is pointer-aligned and adds sizeof(void*). */
-_Static_assert(sizeof(nt_ui_image_payload_t) == ((36U + (sizeof(void *) - 1U)) & ~(sizeof(void *) - 1U)) + sizeof(void *), "nt_ui_image_payload_t stable ABI (40 B wasm / 48 B native; was 100 B)");
+_Static_assert(sizeof(nt_ui_image_payload_t) == 40U + sizeof(void *), "nt_ui_image_payload_t stable ABI (44 B wasm / 48 B native)");
+
+/* A widget background: `art` multiplied by `color`, or a flat fill of `color` when no art is set. An art
+ * that is set but not resolved yet (atlas loading, name absent) draws no background. A widget's defaults
+ * color its flat look, so set both when you give it art: {ref, 0xFFFFFFFF} draws the art as is. */
+typedef struct {
+    nt_atlas_region_ref_t art; /* atlas.id == 0 = none */
+    uint32_t color;            /* 0xAABBGGRR; alpha 0 draws nothing */
+} nt_ui_bg_t;
+_Static_assert(sizeof(nt_ui_bg_t) == 24, "nt_ui_bg_t stable ABI (16 ref + color + 8B align pad)");
 
 /* geom_mode: bbox rasterization when custom_bytes > 0. REGION = textured emit (real
  * atlas art). GEOMETRY = clean white-region bbox quad for SDF shaders that derive a

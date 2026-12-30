@@ -488,19 +488,19 @@ static void init_button_styles(void) {
 
     /* IDLE: blue everywhere with a small hover-press ease. */
     s_btn_idle = (nt_ui_button_style_t){
-        .idle = {.bg = nt_atlas_ref(s_atlas_handle, blue), .bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 1.0F},
-        .hover = {.bg = nt_atlas_ref(s_atlas_handle, blue), .bg_tint = 0xFFFFFFFFU, .scale = 1.04F, .opacity = 1.0F},
-        .pressed = {.bg = nt_atlas_ref(s_atlas_handle, blue), .bg_tint = 0xFFFFFFFFU, .scale = 0.96F, .opacity = 1.0F},
-        .disabled = {.bg = nt_atlas_ref(s_atlas_handle, blue), .bg_tint = 0xFFFFFFFFU, .scale = 1.0F, .opacity = 0.4F},
+        .idle = {.bg = {nt_atlas_ref(s_atlas_handle, blue), 0xFFFFFFFFU}, .scale = 1.0F, .opacity = 1.0F},
+        .hover = {.bg = {nt_atlas_ref(s_atlas_handle, blue), 0xFFFFFFFFU}, .scale = 1.04F, .opacity = 1.0F},
+        .pressed = {.bg = {nt_atlas_ref(s_atlas_handle, blue), 0xFFFFFFFFU}, .scale = 0.96F, .opacity = 1.0F},
+        .disabled = {.bg = {nt_atlas_ref(s_atlas_handle, blue), 0xFFFFFFFFU}, .scale = 1.0F, .opacity = 0.4F},
         .transition_speed = 8.0F,
         .slice9_scale = 1.0F,
     };
     /* ACTIVE: green (currently-selected) — same animation but different art. */
     s_btn_active = s_btn_idle;
-    s_btn_active.idle.bg = nt_atlas_ref(s_atlas_handle, green);
-    s_btn_active.hover.bg = nt_atlas_ref(s_atlas_handle, green);
-    s_btn_active.pressed.bg = nt_atlas_ref(s_atlas_handle, green);
-    s_btn_active.disabled.bg = nt_atlas_ref(s_atlas_handle, green);
+    s_btn_active.idle.bg.art = nt_atlas_ref(s_atlas_handle, green);
+    s_btn_active.hover.bg.art = nt_atlas_ref(s_atlas_handle, green);
+    s_btn_active.pressed.bg.art = nt_atlas_ref(s_atlas_handle, green);
+    s_btn_active.disabled.bg.art = nt_atlas_ref(s_atlas_handle, green);
 }
 
 /* Runs once: close makes the pack state NONE. The font is filled first, from the pack bytes. */
