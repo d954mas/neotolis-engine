@@ -70,7 +70,7 @@ static void tooltip_declare_caret(uint8_t fill_layer, const nt_ui_tooltip_style_
         return;
     }
     const bool above = (side == NT_UI_POPUP_ABOVE); /* tooltip above target -> caret points DOWN */
-    p->flip_bits = above ? NT_SPRITE_FLAG_FLIP_Y : 0U;
+    p->style.flip_bits = above ? NT_SPRITE_FLAG_FLIP_Y : 0U;
     /* Attach the caret outside the matching panel edge: its base touches the panel, the apex points at
      * the target. The y-offset pushes it fully clear of the panel by its own height. */
     const float sz = (float)style->caret_size;

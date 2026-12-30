@@ -54,11 +54,7 @@ void nt_ui_image(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, nt_atla
     /* Unresolved (no atlas published or bad name): the element keeps its box and draws nothing. */
     nt_ui_image_payload_t *p = nt_ui_internal_image_payload(region, style->slice9_scale, style->color_packed);
     if (p != NULL) {
-        p->origin_x = style->origin_x;
-        p->origin_y = style->origin_y;
-        p->flip_bits = style->flip_bits;
-        p->flags = style->flags;
-        memcpy(p->slice9_override, style->slice9_lrtb, sizeof(p->slice9_override));
+        p->style = *style;
     }
 
     /* decl == NULL falls back to GROW/GROW; decl != NULL is respected verbatim. */
@@ -82,7 +78,7 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     NT_ASSERT(img->material.id != 0 && "nt_ui_image_custom: material must be valid (custom-attr path)");
     NT_ASSERT(img->custom_bytes > 0 && img->custom_bytes <= NT_SPRITE_CUSTOM_STRIDE_MAX && "nt_ui_image_custom: custom_bytes in (0, NT_SPRITE_CUSTOM_STRIDE_MAX]");
     NT_ASSERT(img->custom_attrs != NULL && "nt_ui_image_custom: custom_attrs must be non-NULL when custom_bytes > 0");
-    NT_ASSERT(isfinite(img->slice9_scale) && img->slice9_scale > 0.0F && "nt_ui_image_custom: slice9_scale must be finite > 0");
+    NT_ASSERT(isfinite(img->style.slice9_scale) && img->style.slice9_scale > 0.0F && "nt_ui_image_custom: slice9_scale must be finite > 0");
     /* The block must fill exactly one FLOAT4 per declared material attr — the sprite emit asserts the same. */
     const nt_material_info_t *mi = nt_material_get_info(img->material);
     /* Declaration path -- no GL here, so this asks about assignment, not liveness. */
@@ -92,7 +88,7 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
     if (decl != NULL) {
         NT_ASSERT(decl->id.id == 0U && "nt_ui_image_custom: decl->id must be 0 (id auto-assigned by Clay)");
         NT_ASSERT(decl->image.imageData == NULL && "nt_ui_image_custom: decl->image.imageData must be NULL (atlas+region controls image)");
-        NT_ASSERT(decl->backgroundColor.a == 0.0F && "nt_ui_image_custom: decl->backgroundColor must be zero (img->color_packed controls)");
+        NT_ASSERT(decl->backgroundColor.a == 0.0F && "nt_ui_image_custom: decl->backgroundColor must be zero (img->style.color_packed controls)");
         NT_ASSERT(decl->userData == NULL && "nt_ui_image_custom: decl->userData must be NULL (data param controls)");
     }
 
@@ -111,19 +107,7 @@ void nt_ui_image_custom(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, 
         memcpy(blk->custom_attrs, img->custom_attrs, img->custom_bytes);
 
         nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-        *p = (nt_ui_image_payload_t){
-            .sprite = img->sprite,
-            .origin_x = img->origin_x,
-            .origin_y = img->origin_y,
-            .slice9_scale = img->slice9_scale,
-            .flip_bits = img->flip_bits,
-            .flags = img->flags,
-            .material = img->material,
-            .color_packed = img->color_packed,
-            .custom = blk,
-        };
-        memcpy(p->slice9_override, img->slice9_lrtb, sizeof(p->slice9_override));
-
+        *p = (nt_ui_image_payload_t){.sprite = img->sprite, .style = img->style, .material = img->material, .custom = blk};
         final.image = (Clay_ImageElementConfig){.imageData = p};
     }
     final.userData = (void *)data;

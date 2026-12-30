@@ -95,22 +95,30 @@ typedef struct {
     uint8_t geom_mode;    /* NT_UI_IMAGE_GEOM_* — bbox rasterization strategy (not widget identity) */
 } nt_ui_image_custom_block_t;
 
+#define NT_UI_IMAGE_SLICE9_OVERRIDE (1U << 0) /* use slice9_lrtb; with {0,0,0,0} a baked nine-patch draws as a plain quad */
+#define NT_UI_IMAGE_ORIGIN_OVERRIDE (1U << 1) /* use origin_x/y instead of atlas default */
+
+typedef struct {
+    uint32_t color_packed;   /* 0xAABBGGRR; 0xFFFFFFFF = no tint, alpha 0 draws nothing */
+    uint16_t slice9_lrtb[4]; /* {0,0,0,0} + no flag = atlas default */
+    float origin_x;          /* 0..1; only used when ORIGIN_OVERRIDE set */
+    float origin_y;
+    float slice9_scale; /* MUST be finite > 0 (helper asserts) */
+    uint8_t flip_bits;  /* NT_SPRITE_FLAG_FLIP_X | _FLIP_Y */
+    uint8_t flags;      /* NT_UI_IMAGE_SLICE9_OVERRIDE | NT_UI_IMAGE_ORIGIN_OVERRIDE */
+} nt_ui_image_style_t;
+_Static_assert(sizeof(nt_ui_image_style_t) <= 28, "nt_ui_image_style_t fits in 28 B");
+
 /* Pointed to by Clay_ImageElementConfig.imageData; must outlive the matching nt_ui_walk.
- * cornerRadius must be 0 (pre-bake into atlas). The atlas object must stay live until the walk: no
- * nt_resource_step between the widget call and the walk. The element's backgroundColor stays zero: the
- * tint is color_packed. */
+ * The atlas object must stay live until the walk: no nt_resource_step between the widget call and the
+ * walk. The element's backgroundColor stays zero: the tint is style.color_packed. Its cornerRadius shapes
+ * only the border: bake the rounding of the art into the atlas. */
 typedef struct {
     nt_atlas_sprite_t sprite;
-    uint16_t slice9_override[4]; /* {0,0,0,0} + no flag = use atlas default */
-    float origin_x;
-    float origin_y;
-    float slice9_scale; /* multiplies atlas/override slice9 borders; MUST be finite > 0 (walker asserts). */
-    uint8_t flip_bits;
-    uint8_t flags; /* NT_UI_IMAGE_SLICE9_OVERRIDE | NT_UI_IMAGE_ORIGIN_OVERRIDE */
+    nt_ui_image_style_t style;
     /* Optional per-element material override. .id==0 = use the walker's bound base
      * material; re-bound only when .id differs, so same-material elements batch. */
     nt_material_t material;
-    uint32_t color_packed; /* 0xAABBGGRR tint; 0xFFFFFFFF = art as is, alpha 0 draws nothing */
     /* NULL = plain image (common case). Non-NULL = custom-attr widget; the block
      * (payload-lifetime scratch) carries the per-vertex attrs. */
     const nt_ui_image_custom_block_t *custom;
@@ -118,11 +126,8 @@ typedef struct {
 _Static_assert(sizeof(nt_ui_image_payload_t) == 40U + sizeof(void *), "nt_ui_image_payload_t stable ABI (44 B wasm / 48 B native)");
 
 /* A widget background: `art` multiplied by `color`, or a flat fill of `color` when no art is set. An art
- * that is set but not resolved yet (atlas loading, name absent) draws no background. Art drops the element's
- * cornerRadius: bake the rounding into the region.
- * A state draws only its own bg, nothing comes from idle: set the art and the color of every state
- * ({ref, 0xFFFFFFFF} draws the art as is). Style defaults hold fill colors, dark or transparent, so assign art
- * together with its color. */
+ * that is set but not resolved draws nothing. Assign art together with its color: style defaults hold fill
+ * colors, dark or transparent. */
 typedef struct {
     nt_atlas_region_ref_t art; /* atlas.id == 0 = none */
     uint32_t color;            /* 0xAABBGGRR; alpha 0 draws nothing */

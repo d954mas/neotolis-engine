@@ -56,8 +56,8 @@ void setUp(void) {
     s_custom_received_user = NULL;
     memset(s_test_cmds, 0, sizeof s_test_cmds);
     memset(&s_image_payload, 0, sizeof s_image_payload);
-    s_image_payload.slice9_scale = 1.0F;
-    s_image_payload.color_packed = 0xFFFFFFFFU;
+    s_image_payload.style.slice9_scale = 1.0F;
+    s_image_payload.style.color_packed = 0xFFFFFFFFU;
 
     ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL);
 }
@@ -193,7 +193,7 @@ static void test_dispatch_text_unbound_font_asserts(void) {
 static void test_dispatch_image(void) {
     s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
     s_image_payload.sprite.region = s_fx.atlas.polygon_region_idx; /* 6-vert hull */
-    s_image_payload.flip_bits = 0;
+    s_image_payload.style.flip_bits = 0;
 
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
@@ -305,12 +305,12 @@ static void test_dispatch_none_silent_skip(void) {
 static void test_dispatch_image_tinted_packs_color(void) {
     s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
     s_image_payload.sprite.region = s_fx.atlas.white_region_idx;
-    s_image_payload.flip_bits = 0;
+    s_image_payload.style.flip_bits = 0;
 
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
     c->boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 32, .height = 32};
-    s_image_payload.color_packed = 0x80000000U; /* half-alpha black */
+    s_image_payload.style.color_packed = 0x80000000U; /* half-alpha black */
     c->renderData.image.imageData = &s_image_payload;
     inject_frozen_cmds(1);
 
@@ -473,27 +473,11 @@ static void test_dispatch_border_mixed_radii(void) {
     TEST_ASSERT_EQUAL_UINT32(32U, nt_sprite_test_last_emit().vertex_count);
 }
 
-/* Rounded IMAGE asserts -- rounded edges must be baked into the atlas. */
-static void test_dispatch_image_nonzero_radius_asserts(void) {
-    s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
-    s_image_payload.sprite.region = s_fx.atlas.white_region_idx;
-    s_image_payload.flip_bits = 0;
-
-    Clay_RenderCommand *c = &s_test_cmds[0];
-    c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
-    c->boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 32, .height = 32};
-    c->renderData.image.cornerRadius = (Clay_CornerRadius){.topLeft = 4.0F};
-    c->renderData.image.imageData = &s_image_payload;
-    inject_frozen_cmds(1);
-
-    NT_TEST_EXPECT_ASSERT(nt_ui_walk(s_fx.ctx));
-}
-
 /* Default origin (atlas 0.5,0.5) -> bbox-fill: atlas (0,8) at bbox left-mid -> GL (100,468). */
 static void test_dispatch_image_non_slice9_vertex_positions(void) {
     s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
     s_image_payload.sprite.region = s_fx.atlas.polygon_region_idx;
-    s_image_payload.flip_bits = 0;
+    s_image_payload.style.flip_bits = 0;
 
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
@@ -520,10 +504,10 @@ static void test_dispatch_image_non_slice9_vertex_positions(void) {
 static void test_dispatch_image_origin_override_shifts_anchor(void) {
     s_image_payload.sprite.atlas = minimal_ui_atlas_object(&s_fx.atlas);
     s_image_payload.sprite.region = s_fx.atlas.polygon_region_idx;
-    s_image_payload.flip_bits = 0;
-    s_image_payload.flags = NT_UI_IMAGE_ORIGIN_OVERRIDE;
-    s_image_payload.origin_x = 0.25F;
-    s_image_payload.origin_y = 0.75F;
+    s_image_payload.style.flip_bits = 0;
+    s_image_payload.style.flags = NT_UI_IMAGE_ORIGIN_OVERRIDE;
+    s_image_payload.style.origin_x = 0.25F;
+    s_image_payload.style.origin_y = 0.75F;
 
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
@@ -839,7 +823,7 @@ static void test_dispatch_3d_element_depth_bias_uses_hierarchy_depth(void) {
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
 /* Widgets emit only resolved objects: a dead one in a payload is a missed sync. */
 static void test_dispatch_image_with_a_dead_atlas_asserts(void) {
-    nt_ui_image_payload_t bad = {.sprite = {{.id = 0xDEADBEEFU}, 0}, .color_packed = 0xFFFFFFFFU}; /* visible, or the walk skips it */
+    nt_ui_image_payload_t bad = {.sprite = {{.id = 0xDEADBEEFU}, 0}, .style = {.color_packed = 0xFFFFFFFFU}}; /* visible, or the walk skips it */
     Clay_RenderCommand *c = &s_test_cmds[0];
     c->commandType = CLAY_RENDER_COMMAND_TYPE_IMAGE;
     c->boundingBox = (Clay_BoundingBox){.x = 0, .y = 0, .width = 64, .height = 64};
@@ -883,7 +867,6 @@ int main(void) {
     RUN_TEST(test_dispatch_border_mixed_radii);
     RUN_TEST(test_dispatch_rect_asymmetric_radii_no_over_clamp);
     RUN_TEST(test_dispatch_rounded_rect_uv_is_centroid_not_corner);
-    RUN_TEST(test_dispatch_image_nonzero_radius_asserts);
     RUN_TEST(test_dispatch_text_unbound_font_asserts);
     RUN_TEST(test_dispatch_image);
     RUN_TEST(test_dispatch_scissor_start_end);

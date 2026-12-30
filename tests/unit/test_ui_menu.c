@@ -818,7 +818,7 @@ static void test_menu_transparent_art_has_no_fallback(void) {
     for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
         const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
         if (c->commandType == CLAY_RENDER_COMMAND_TYPE_IMAGE) {
-            TEST_ASSERT_EQUAL_HEX32(0x00FFFFFFU, ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->color_packed);
+            TEST_ASSERT_EQUAL_HEX32(0x00FFFFFFU, ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->style.color_packed);
             images++;
         }
         TEST_ASSERT_FALSE(c->id == nt_ui_menu_test_panel_id(MENU_A, 0) && c->commandType == CLAY_RENDER_COMMAND_TYPE_RECTANGLE);

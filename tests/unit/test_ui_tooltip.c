@@ -316,7 +316,7 @@ static bool tooltip_caret(float caret_size, Clay_BoundingBox *out_box, uint8_t *
         }
         const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
         *out_box = c->boundingBox;
-        *out_flip = (p != NULL) ? p->flip_bits : 0U;
+        *out_flip = (p != NULL) ? p->style.flip_bits : 0U;
         return true;
     }
     return false;
@@ -377,11 +377,9 @@ static void test_tooltip_caret_above_on_flip(void) {
     TEST_ASSERT_EQUAL_UINT8((uint8_t)NT_SPRITE_FLAG_FLIP_Y, flip);
 }
 
-/* ---- Panel art path drops cornerRadius (IMAGE bg can't round, same rule as dropdown/menu/tabbar): with
- *      a resolvable panel.art ref the panel uses art and applies NO cornerRadius even when corner_radius
- *      is set; the flat fallback (no art) keeps its rounded rect. ---- */
-static void test_tooltip_panel_art_no_corner_radius(void) {
-    /* Flat fallback first, so its rectangle gives the panel size the art run must reproduce. */
+/* ---- A flat panel is a rounded rectangle; panel.art replaces it with an image of the same size. ---- */
+static void test_tooltip_panel_art(void) {
+    /* Flat first, so its rectangle gives the panel size the art run must reproduce. */
     Clay_BoundingBox panel = {0};
     float radius = 0.0F;
     nt_ui_tooltip_style_t flat = test_style();
@@ -392,16 +390,14 @@ static void test_tooltip_panel_art_no_corner_radius(void) {
     TEST_ASSERT_TRUE(ui_fx_float_near(radius, 8.0F, 0.0001F));
     const float panel_w = panel.width;
 
-    /* Art path, same text and padding: the panel becomes an IMAGE of the same width, and an image has no
-     * rectangle to round — which is WHY corner_radius cannot apply, not merely that it was zeroed. */
+    /* Art path, same text and padding. */
     nt_ui_tooltip_style_t art = test_style();
     art.panel = (nt_ui_bg_t){nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH), 0xFFFFFFFFU};
-    art.corner_radius = 8U; /* set but MUST be ignored under art */
     nt_pointer_t over_art = ui_fx_pointer(TGT_W * 0.5F, TGT_H * 0.5F, false, false, false);
     reveal_at(&over_art, &art, false);
     Clay_BoundingBox art_panel = {0};
     TEST_ASSERT_TRUE_MESSAGE(tooltip_image_of_width(panel_w, &art_panel), "the art panel must ship as an image of the panel's size");
-    TEST_ASSERT_FALSE_MESSAGE(tooltip_panel_rect(&panel, &radius), "and emit no rectangle, so there is nothing to round");
+    TEST_ASSERT_FALSE_MESSAGE(tooltip_panel_rect(&panel, &radius), "and emit no rectangle");
 }
 
 /* ---- The timer cell uses a SALTED id distinct from the target id (no aliasing of the target's own
@@ -422,7 +418,7 @@ int main(void) {
     RUN_TEST(test_tooltip_caret_on_first_frame);
     RUN_TEST(test_tooltip_caret_below);
     RUN_TEST(test_tooltip_caret_above_on_flip);
-    RUN_TEST(test_tooltip_panel_art_no_corner_radius);
+    RUN_TEST(test_tooltip_panel_art);
     RUN_TEST(test_tooltip_timer_id_salted);
     return UNITY_END();
 }

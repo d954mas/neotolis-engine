@@ -34,8 +34,7 @@ typedef enum {
  * resolved disabled > focused > hover > idle. */
 enum { NT_UI_INPUT_IDLE = 0, NT_UI_INPUT_HOVER, NT_UI_INPUT_FOCUSED, NT_UI_INPUT_DISABLED, NT_UI_INPUT_STATE_COUNT };
 
-/* Per-state background skin: a tinted sprite (9-slice if baked) or a flat fill. Art drops the decl's
- * cornerRadius. */
+/* Per-state background skin: a tinted sprite (9-slice if baked) or a flat fill. */
 typedef struct {
     nt_ui_bg_t bg;
     uint32_t border_color; /* vector border color (alpha 0 = no border); thickness = style->border_width */

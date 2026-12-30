@@ -43,7 +43,7 @@ typedef struct {
     uint16_t font_id;            /* label font */
     uint16_t caret_size;         /* px caret sprite box (0 = no caret even if a ref is set) */
     uint16_t border_px;          /* px border width (0 = no border even if border_color set) */
-    uint16_t corner_radius;      /* px panel rounding (flat panel only; art can't round) */
+    uint16_t corner_radius;      /* px rounding of a flat panel and of the border; art has its own corners */
 } nt_ui_tooltip_style_t;
 _Static_assert(sizeof(nt_ui_tooltip_style_t) == 80, "nt_ui_tooltip_style_t stable ABI (24 bg + 16 ref + 3 u32 + 4 float + 6 u16)");
 

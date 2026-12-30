@@ -1188,7 +1188,7 @@ static void test_bg_art_never_falls_back_to_a_fill(void) {
         TEST_ASSERT_NULL(find_field_bg_rect(s_fx.ctx));
         const Clay_RenderCommand *img = find_first_image_cmd(s_fx.ctx);
         TEST_ASSERT_NOT_NULL(img);
-        TEST_ASSERT_EQUAL_HEX32(0x00FFFFFFU, ((const nt_ui_image_payload_t *)img->renderData.image.imageData)->color_packed);
+        TEST_ASSERT_EQUAL_HEX32(0x00FFFFFFU, ((const nt_ui_image_payload_t *)img->renderData.image.imageData)->style.color_packed);
         TEST_ASSERT_EQUAL_UINT32(1U, count_borders());
     }
 }
@@ -1556,7 +1556,7 @@ static void test_state_speed_fades_out_to_zero(void) {
     TEST_ASSERT_EQUAL_UINT32(0U, count_borders());
 }
 
-/* ---- A field shown again takes its color at once, it does not ease from the one it had when hidden. ---- */
+/* ---- A field that was hidden or drew art takes its color at once, it does not ease from the old one. ---- */
 static void test_state_speed_snaps_after_a_gap(void) {
     char buf[8] = {0};
     const uint32_t id = nt_ui_id("gap");
@@ -1571,6 +1571,14 @@ static void test_state_speed_snaps_after_a_gap(void) {
     const Clay_RenderCommand *rc = find_field_bg_rect(s_fx.ctx);
     TEST_ASSERT_NOT_NULL(rc);
     TEST_ASSERT_INT_WITHIN(1, 0xD0, (int)rc->renderData.rectangle.backgroundColor.r);
+
+    s_style.skin[NT_UI_INPUT_IDLE].bg = (nt_ui_bg_t){nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH), 0xFFFFFFFFU};
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    s_style.skin[NT_UI_INPUT_IDLE].bg = (nt_ui_bg_t){.color = 0xFF202020U};
+    (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
+    rc = find_field_bg_rect(s_fx.ctx);
+    TEST_ASSERT_NOT_NULL(rc);
+    TEST_ASSERT_INT_WITHIN(1, 0x20, (int)rc->renderData.rectangle.backgroundColor.r);
 }
 
 /* ---- Test 37c: the skin owns the border, so one on the decl asserts instead of showing when the skin has none. ---- */

@@ -154,7 +154,7 @@ static void test_tabbar_state_takes_nothing_from_idle(void) {
     for (int32_t i = 0; i < s_fx.ctx->frozen_cmds.length; ++i) {
         const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
         if (c->commandType == CLAY_RENDER_COMMAND_TYPE_IMAGE) {
-            TEST_ASSERT_EQUAL_HEX32(0xFF101010U, ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->color_packed);
+            TEST_ASSERT_EQUAL_HEX32(0xFF101010U, ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->style.color_packed);
             images++;
         } else if (c->commandType == CLAY_RENDER_COMMAND_TYPE_RECTANGLE) {
             TEST_ASSERT_EQUAL_HEX32(0xFF2060A0U, nt_ui_pack_clay(c->renderData.rectangle.backgroundColor));

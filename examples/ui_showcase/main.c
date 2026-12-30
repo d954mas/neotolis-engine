@@ -736,20 +736,15 @@ static void init_styles(void) {
     s_btn_scale_light = s_btn_scale_dark;
 
     /* Per-state art swap: bg.color stays white so the art shows its own color. */
-    nt_ui_button_style_t swap_base = {
-        .idle = {.bg = {.color = 0xFFFFFFFFU}, .scale = 1.0F, .opacity = 1.0F},
-        .hover = {.bg = {.color = 0xFFFFFFFFU}, .scale = 1.05F, .opacity = 1.0F},
-        .pressed = {.bg = {.color = 0xFFFFFFFFU}, .scale = 0.95F, .offset_y = 2.0F, .opacity = 1.0F},
-        .disabled = {.bg = {.color = 0xFFFFFFFFU}, .scale = 1.0F, .opacity = 0.4F},
+    s_btn_swap_dark = (nt_ui_button_style_t){
+        .idle = {.bg = {btn_blue, 0xFFFFFFFFU}, .scale = 1.0F, .opacity = 1.0F},
+        .hover = {.bg = {btn_green, 0xFFFFFFFFU}, .scale = 1.05F, .opacity = 1.0F},
+        .pressed = {.bg = {btn_red, 0xFFFFFFFFU}, .scale = 0.95F, .offset_y = 2.0F, .opacity = 1.0F},
+        .disabled = {.bg = {btn_blue, 0xFFFFFFFFU}, .scale = 1.0F, .opacity = 0.4F},
         .transition_speed = 12.0F,
         .hit_padding_lrtb = {16, 16, 16, 16},
         .slice9_scale = 1.0F,
     };
-    s_btn_swap_dark = swap_base;
-    s_btn_swap_dark.idle.bg.art = btn_blue;
-    s_btn_swap_dark.hover.bg.art = btn_green;
-    s_btn_swap_dark.pressed.bg.art = btn_red;
-    s_btn_swap_dark.disabled.bg.art = btn_blue;
     s_btn_swap_light = s_btn_swap_dark;
 
     /* No-pad variant: zero hit padding so visual == hit. */
@@ -982,7 +977,6 @@ static void init_styles(void) {
     s_input_art.text.color = NT_RGBA8(28, 30, 38, 255);
     s_input_art.placeholder.color = NT_RGBA8(90, 80, 70, 255);
     s_input_art.caret_color = 0xFF202020U;
-    /* Each state shows a distinct frame sprite, untinted. */
     s_input_art.skin[NT_UI_INPUT_IDLE] = (nt_ui_input_skin_t){.bg = {s_panel_beige_ref, 0xFFFFFFFFU}};
     s_input_art.skin[NT_UI_INPUT_HOVER] = (nt_ui_input_skin_t){.bg = {s_panel_brown_ref, 0xFFFFFFFFU}};
     s_input_art.skin[NT_UI_INPUT_FOCUSED] = (nt_ui_input_skin_t){.bg = {s_panel_blue_ref, 0xFFFFFFFFU}};
@@ -1001,7 +995,7 @@ static void init_styles(void) {
      * NO clashing solid-blue button. States differentiate by tint only: muted idle -> lifted hover ->
      * brightened pressed/selected, with a warm accent on the selected row. The chevron eases its open-
      * rotation; an icon gutter aligns iconed + text-only rows. The long list shows a scrollbar (scroll_track
-     * / bar_thumb sprites). corner_radius is moot for a sprite bg. ---- */
+     * / bar_thumb sprites). ---- */
     s_dropdown_dark = nt_ui_dropdown_style_defaults();
     s_dropdown_dark.row_height = 30U;
     s_dropdown_dark.max_visible_rows = 6U; /* the long city list scrolls past this */
@@ -1010,18 +1004,14 @@ static void init_styles(void) {
     s_dropdown_dark.chevron_tint = 0xFFE8F0FCU;
     s_dropdown_dark.slice9_scale = 1.0F;
     /* Trigger: the panel sprite tinted per-state (muted idle -> lifted hover -> brightened pressed). */
-    s_dropdown_dark.trigger_idle.bg.art = s_panel_brown_ref;
-    s_dropdown_dark.trigger_idle.bg.color = 0xFF8C8C8CU; /* muted neutral at rest */
-    s_dropdown_dark.trigger_hover.bg.art = s_panel_brown_ref;
-    s_dropdown_dark.trigger_hover.bg.color = 0xFFB0AAA4U; /* lifted on hover */
-    s_dropdown_dark.trigger_pressed.bg.art = s_panel_brown_ref;
-    s_dropdown_dark.trigger_pressed.bg.color = 0xFFD6CDC6U; /* brightened while held */
+    s_dropdown_dark.trigger_idle.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFF8C8C8CU};
+    s_dropdown_dark.trigger_hover.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFFB0AAA4U};
+    s_dropdown_dark.trigger_pressed.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFFD6CDC6U};
     s_dropdown_dark.trigger_pressed.scale = 0.98F;
     /* List panel: the same panel_brown slice9 frame; rows ride flat fills over it (transparent idle so the
      * panel shows through), with a warm accent on the selected row — one cohesive family. */
-    s_dropdown_dark.panel.art = s_panel_brown_ref;
-    s_dropdown_dark.panel.color = 0xFFB0AAA4U;        /* lift the panel so rows read against it */
-    s_dropdown_dark.row_hover.bg.color = 0x40FFFFFFU; /* translucent white wash on hover */
+    s_dropdown_dark.panel = (nt_ui_bg_t){s_panel_brown_ref, 0xFFB0AAA4U}; /* lift the panel so rows read against it */
+    s_dropdown_dark.row_hover.bg.color = 0x40FFFFFFU;                     /* translucent white wash on hover */
     s_dropdown_dark.row_pressed.bg.color = 0xFF4A3A34U;
     s_dropdown_dark.row_selected.bg.color = 0xFF50B0E0U; /* warm gold accent, matches the tab-bar accent */
     s_dropdown_dark.trigger_text = 0xFFFCF7F5U;
@@ -1053,8 +1043,7 @@ static void init_styles(void) {
     s_tooltip_dark.delay_secs = 0.5F;
     s_tooltip_dark.font_size = 16.0F;
     s_tooltip_dark.open_ease_speed = 14.0F; /* demo the new open-tween knob: the tooltip eases open */
-    s_tooltip_dark.panel.art = s_panel_blue_ref;
-    s_tooltip_dark.panel.color = 0xFFFFFFFFU;
+    s_tooltip_dark.panel = (nt_ui_bg_t){s_panel_blue_ref, 0xFFFFFFFFU};
     s_tooltip_dark.caret = s_caret_ref;
     s_tooltip_dark.caret_tint = 0xFFCFE2FAU; /* pale blue caret matching the panel_blue frame */
     s_tooltip_dark.caret_size = 14U;
@@ -1073,8 +1062,7 @@ static void init_styles(void) {
     s_menu_dark.font_size = 16.0F;
     s_menu_dark.min_width = 200U;
     s_menu_dark.icon_size = 22U; /* leading gutter so iconed + text-only rows align */
-    s_menu_dark.panel.art = s_panel_blue_ref;
-    s_menu_dark.panel.color = 0xFFFFFFFFU;
+    s_menu_dark.panel = (nt_ui_bg_t){s_panel_blue_ref, 0xFFFFFFFFU};
     s_menu_dark.arrow = s_arrow_right_ref;
     s_menu_dark.arrow_tint = 0xFFE8F0FCU;
     s_menu_dark.checkmark = s_tabs_icon_sel_ref; /* the showcase font has no U+2713 for the text fallback */
@@ -1086,23 +1074,20 @@ static void init_styles(void) {
 
     /* ---- Tab-bar (dogfood): sprite-based game UI. Each state draws a Kenney slice9 button sprite
      * tinted per-state (idle muted neutral, hover lightened, selected full blue) so the nav eases
-     * between real slice9 art, not flat rects. corner_radius=0: a sprite bg can't round. ---- */
+     * between real slice9 art, not flat rects. ---- */
     s_tabbar_dark = nt_ui_tabbar_style_defaults();
-    s_tabbar_dark.bar_bg = 0U;        /* the surrounding card owns the bg; tabs sit on it */
-    s_tabbar_dark.corner_radius = 0U; /* IMAGE bg: rounding is baked into the sprite, not Clay */
-    s_tabbar_dark.tab_extent = 40U;   /* a touch taller so the 16px slice9 caps read */
-    s_tabbar_dark.idle.bg.art = s_panel_brown_ref;
-    s_tabbar_dark.idle.bg.color = 0xFF6E6E6EU; /* muted neutral so unselected tabs recede */
+    s_tabbar_dark.bar_bg = 0U;                                            /* the surrounding card owns the bg; tabs sit on it */
+    s_tabbar_dark.corner_radius = 0U;                                     /* a straight accent bar */
+    s_tabbar_dark.tab_extent = 40U;                                       /* a touch taller so the 16px slice9 caps read */
+    s_tabbar_dark.idle.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFF6E6E6EU}; /* muted neutral so unselected tabs recede */
     /* All states share the idle panel sprite so hover/selected stay in-family — differentiate by tint
      * (lighter on hover, brighter on selected) + the accent bar, not a different sprite. */
-    s_tabbar_dark.hover.bg.art = s_panel_brown_ref;
-    s_tabbar_dark.hover.bg.color = 0xFF8C8C8CU; /* same panel, lifted neutral on hover */
-    s_tabbar_dark.selected.bg.art = s_panel_brown_ref;
-    s_tabbar_dark.selected.bg.color = 0xFFD6CDC6U; /* same panel, brightened so the active tab reads */
-    s_tabbar_dark.selected.scale = 1.04F;          /* gentle pop on the active tab */
-    s_tabbar_dark.accent = 0xFF50B0E0U;            /* warm gold {224,176,80} — harmonizes with the brown panel */
-    s_tabbar_dark.text = 0xFFB6AAA5U;              /* caption {165,170,182} */
-    s_tabbar_dark.text_selected = 0xFFFCF7F5U;     /* row_sel {245,247,252} */
+    s_tabbar_dark.hover.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFF8C8C8CU};
+    s_tabbar_dark.selected.bg = (nt_ui_bg_t){s_panel_brown_ref, 0xFFD6CDC6U};
+    s_tabbar_dark.selected.scale = 1.04F;      /* gentle pop on the active tab */
+    s_tabbar_dark.accent = 0xFF50B0E0U;        /* warm gold {224,176,80} — harmonizes with the brown panel */
+    s_tabbar_dark.text = 0xFFB6AAA5U;          /* caption {165,170,182} */
+    s_tabbar_dark.text_selected = 0xFFFCF7F5U; /* row_sel {245,247,252} */
     s_tabbar_dark.font_size = 16.0F;
     s_tabbar_light = s_tabbar_dark;
     s_tabbar_light.idle.bg.color = 0xFFB0B0B0U;     /* lighter neutral on the pale card */
@@ -1206,7 +1191,7 @@ static void render_buttons(nt_ui_context_t *ctx, tab_state_t *st) {
     CLAY(grid_row) {
         labelled_button_cell(ctx, "Standard", "idle/hover/pressed/disabled", nt_ui_id("showcase/btn_standard"), g_current->btn_primary, "Primary", true);
         labelled_button_cell(ctx, "Scale", "hover 1.20 / press 0.80", nt_ui_id("showcase/btn_scale"), g_current->btn_scale, "Boom", true);
-        /* Art-swap bg is an atlas IMAGE: rounding is baked into the art, and the button drops the cell's cornerRadius. */
+        /* Art-swap bg is an atlas IMAGE: rounding is baked into the art. */
         labelled_button_cell(ctx, "Art swap", "blue idle / green hover / red press", nt_ui_id("showcase/btn_swap"), g_current->btn_swap, "Swap", true);
     }
     CLAY(grid_row) {

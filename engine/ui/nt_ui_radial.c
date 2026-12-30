@@ -34,8 +34,7 @@ void nt_ui_radial(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, float 
         .custom_bytes = (uint8_t)sizeof blk,
         .attr_names = attr_names,
         .geom_mode = NT_UI_IMAGE_GEOM_GEOMETRY,
-        .slice9_scale = 1.0F,
-        .color_packed = style->color_packed,
+        .style = {.slice9_scale = 1.0F, .color_packed = style->color_packed},
     };
     nt_ui_image_custom(ctx, data, &img, decl);
 }

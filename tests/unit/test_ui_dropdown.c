@@ -147,7 +147,7 @@ static void test_dropdown_art_backgrounds(void) {
         const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[i];
         TEST_ASSERT_NOT_EQUAL_INT(CLAY_RENDER_COMMAND_TYPE_RECTANGLE, c->commandType); /* idle rows have no fill */
         if (c->commandType == CLAY_RENDER_COMMAND_TYPE_IMAGE) {
-            const uint32_t color = ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->color_packed;
+            const uint32_t color = ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->style.color_packed;
             trigger += (color == 0x00FFFFFFU) ? 1U : 0U;
             panel += (color == 0xFF2060A0U) ? 1U : 0U;
         }

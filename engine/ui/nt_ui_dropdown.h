@@ -62,7 +62,7 @@ typedef struct {
     uint16_t max_visible_rows;                                       /* rows shown before the list scrolls (0 = no cap, never scrolls) */
     uint16_t icon_size;                                              /* px leading icon gutter (0 = no gutter / text-only rows) */
     uint16_t chevron_size;                                           /* px chevron sprite box (0 = no chevron even if a ref is set) */
-    uint16_t panel_corner_radius;                                    /* px panel rounding (flat panel only; art can't round) */
+    uint16_t panel_corner_radius;                                    /* px rounding of a flat panel; art has its own corners */
 } nt_ui_dropdown_style_t;
 _Static_assert(sizeof(nt_ui_dropdown_style_t) == 400, "nt_ui_dropdown_style_t stable ABI (7x32 state + 24 bg + 16 ref + 88 scroll + 3 u32 + 5 float + 8 u16)");
 

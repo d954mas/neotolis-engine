@@ -80,7 +80,7 @@ _Static_assert(sizeof(nt_ui_checkbox_style_t) == 752, "nt_ui_checkbox_style_t st
  * Engine OWNS .id/.image/.backgroundColor/.userData on the decl AND forces the row's
  * layoutDirection + childAlignment; the caller's decl supplies sizing/padding only.
  * data->flags must NOT set HAS_TRANSFORM/HAS_OPACITY (the widget owns these).
- * box_w/box_h > 0 required; each state of a value row needs box OR check set.
+ * box_w/box_h > 0 required.
  * enabled=false short-circuits interaction + forces the disabled cell. */
 bool nt_ui_checkbox(nt_ui_context_t *ctx, const nt_ui_element_data_t *data, uint8_t label_layer, uint32_t id, const char *label, bool *value, const nt_ui_checkbox_style_t *style,
                     const Clay_ElementDeclaration *decl, bool enabled);

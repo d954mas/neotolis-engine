@@ -875,6 +875,17 @@ static void test_vertical_int_track_jump_bottom_up(void) {
 }
 
 /* ---- Death tests (NT_ASSERT_FULL only) ---- */
+/* ---- A slider without art draws nothing and still takes input. ---- */
+static void test_slider_without_art(void) {
+    memset(s_style.states, 0, sizeof s_style.states);
+    float value = 0.5F;
+    warmup_float(&value, 0.0F, 1.0F);
+    const nt_pointer_t press = ui_fx_pointer(SL_X_AT_FRAC(1.0F), SL_CY, true, true, false);
+    TEST_ASSERT_TRUE(slider_float_frame(&press, &value, 0.0F, 1.0F, 0.0F, true));
+    TEST_ASSERT_TRUE(ui_fx_float_near(value, 1.0F, 0.02F));
+    TEST_ASSERT_EQUAL_INT32(0, s_fx.ctx->frozen_cmds.length);
+}
+
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
 
 /* axis mismatch (VERTICAL + LTR fill) asserts but does NOT mutate the caller's style: the widget
@@ -901,17 +912,6 @@ static void test_horizontal_rtl_unsupported_no_mutation(void) {
     CLAY({.id = CLAY_ID("root")}) { NT_TEST_EXPECT_ASSERT((void)nt_ui_slider_float(s_fx.ctx, NULL, 0, nt_ui_id("sl"), NULL, &value, 0.0F, 1.0F, 0.0F, &s_style, &s_track_decl, true)); }
     nt_ui_end(s_fx.ctx);
     TEST_ASSERT_EQUAL_INT(NT_UI_FILL_RTL, s_style.fill_direction); /* caller's style untouched (coerce is local) */
-}
-
-/* A state without art is valid: the slider runs and emits no image. */
-static void test_slider_without_art(void) {
-    float value = 0.5F;
-    const nt_ui_slider_style_t bare = nt_ui_slider_style_defaults();
-    nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("root")}) { (void)nt_ui_slider_float(s_fx.ctx, NULL, 0, nt_ui_id("sl"), NULL, &value, 0.0F, 1.0F, 0.0F, &bare, &s_track_decl, true); }
-    nt_ui_end(s_fx.ctx);
-    TEST_ASSERT_EQUAL_INT32(0, s_fx.ctx->frozen_cmds.length);
 }
 
 /* track_w == 0 -> assert. */
@@ -1131,6 +1131,7 @@ int main(void) {
     RUN_TEST(test_vertical_hit_pad_left_right);
     RUN_TEST(test_vertical_thumb_pos_exposed);
     RUN_TEST(test_vertical_int_track_jump_bottom_up);
+    RUN_TEST(test_slider_without_art);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_vertical_axis_mismatch_no_mutation);
     RUN_TEST(test_horizontal_rtl_unsupported_no_mutation);
@@ -1140,7 +1141,6 @@ int main(void) {
     RUN_TEST(test_assert_data_flags_transform);
     RUN_TEST(test_assert_negative_step);
     RUN_TEST(test_assert_orientation_invalid);
-    RUN_TEST(test_slider_without_art);
 #endif
     return UNITY_END();
 }

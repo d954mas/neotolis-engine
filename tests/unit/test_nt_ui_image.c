@@ -85,30 +85,10 @@ static void test_image_slice9_override(void) {
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
     TEST_ASSERT_NOT_NULL(c);
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT16(4, p->slice9_override[0]);
-    TEST_ASSERT_EQUAL_UINT16(4, p->slice9_override[1]);
-    TEST_ASSERT_EQUAL_UINT16(4, p->slice9_override[2]);
-    TEST_ASSERT_EQUAL_UINT16(4, p->slice9_override[3]);
-}
-
-/* ---- Test 3: the tint rides the payload, not Clay's backgroundColor ---- */
-static void test_image_tint_color(void) {
-    static const nt_ui_image_style_t s = {
-        .color_packed = 0x80FF8040, /* A=0x80, B=0xFF, G=0x80, R=0x40 */
-        .flip_bits = 0,
-        .slice9_lrtb = {0, 0, 0, 0},
-        .slice9_scale = 1.0F,
-    };
-    nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
-    CLAY({.id = CLAY_ID("root")}) { nt_ui_image(s_fx.ctx, NULL, ref, &s, NULL); }
-    nt_ui_end(s_fx.ctx);
-
-    const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
-    TEST_ASSERT_NOT_NULL(c);
-    TEST_ASSERT_EQUAL_HEX32(0x80FF8040U, ((const nt_ui_image_payload_t *)c->renderData.image.imageData)->color_packed);
-    TEST_ASSERT_EQUAL_INT32(0, (int32_t)c->renderData.image.backgroundColor.a);
+    TEST_ASSERT_EQUAL_UINT16(4, p->style.slice9_lrtb[0]);
+    TEST_ASSERT_EQUAL_UINT16(4, p->style.slice9_lrtb[1]);
+    TEST_ASSERT_EQUAL_UINT16(4, p->style.slice9_lrtb[2]);
+    TEST_ASSERT_EQUAL_UINT16(4, p->style.slice9_lrtb[3]);
 }
 
 /* ---- Test 4: element_data passthrough ---- */
@@ -145,7 +125,7 @@ static void test_image_flip_bits(void) {
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
     TEST_ASSERT_NOT_NULL(c);
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT8(3, p->flip_bits);
+    TEST_ASSERT_EQUAL_UINT8(3, p->style.flip_bits);
 }
 
 /* ---- Test 6: flags + origin copied to payload ---- */
@@ -167,9 +147,9 @@ static void test_image_flags_origin(void) {
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
     TEST_ASSERT_NOT_NULL(c);
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT8(NT_UI_IMAGE_ORIGIN_OVERRIDE | NT_UI_IMAGE_SLICE9_OVERRIDE, p->flags);
-    TEST_ASSERT_TRUE(p->origin_x == 0.25F); /* NOLINT(cert-flp30-c) exact literal */
-    TEST_ASSERT_TRUE(p->origin_y == 0.75F); /* NOLINT(cert-flp30-c) exact literal */
+    TEST_ASSERT_EQUAL_UINT8(NT_UI_IMAGE_ORIGIN_OVERRIDE | NT_UI_IMAGE_SLICE9_OVERRIDE, p->style.flags);
+    TEST_ASSERT_TRUE(p->style.origin_x == 0.25F); /* NOLINT(cert-flp30-c) exact literal */
+    TEST_ASSERT_TRUE(p->style.origin_y == 0.75F); /* NOLINT(cert-flp30-c) exact literal */
 }
 
 /* ---- Test 7: defaults() sets origin to 0.5 and flags to 0 ---- */
@@ -395,7 +375,6 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_image_basic);
     RUN_TEST(test_image_slice9_override);
-    RUN_TEST(test_image_tint_color);
     RUN_TEST(test_image_element_data_passthrough);
     RUN_TEST(test_image_flip_bits);
     RUN_TEST(test_image_flags_origin);

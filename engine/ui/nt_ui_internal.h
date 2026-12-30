@@ -565,8 +565,7 @@ bool nt_ui_internal_white(nt_ui_context_t *ctx);
  * imageData draws no image. */
 nt_ui_image_payload_t *nt_ui_internal_image_payload(nt_atlas_region_ref_t ref, float slice9_scale, uint32_t color_packed);
 
-/* Puts a widget background on decl: the art tinted by color, or the fill. An IMAGE cannot round, so art drops
- * decl's cornerRadius. */
+/* Puts a widget background on decl: the art tinted by color, or the fill. */
 void nt_ui_internal_apply_bg(Clay_ElementDeclaration *decl, const nt_ui_bg_t *bg, float slice9_scale);
 
 void nt_ui_internal_emit_filled_quad(nt_atlas_sprite_t sprite, const float v[4][2], uint32_t color);

@@ -1001,19 +1001,25 @@ static Clay_String cdv_color_hex_to_string(Clay_Color c) {
     return (Clay_String){.length = (n > 0) ? n : 0, .chars = buf};
 }
 
-/* The color a tree row's swatch shows: an IMAGE's tint (white, the plain one, shows none; a transparent one
- * does), else a visible fill. */
+/* The color a config draws with: an IMAGE's tint or a visible fill. */
+static bool cdv_draw_color(const Clay_ElementConfig *cfg, Clay_Color *out) {
+    if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_IMAGE) {
+        *out = nt_ui_unpack_abgr(((const nt_ui_image_payload_t *)cfg->config.imageElementConfig->imageData)->style.color_packed);
+        return true;
+    }
+    if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_SHARED && cfg->config.sharedElementConfig->backgroundColor.a > 0.0F) {
+        *out = cfg->config.sharedElementConfig->backgroundColor;
+        return true;
+    }
+    return false;
+}
+
+/* A tree row shows a swatch for every color but the plain white tint of an image. */
 static bool cdv_swatch_color(const Clay_LayoutElement *el, Clay_Color *out) {
     for (int32_t i = 0; i < el->elementConfigs.length; ++i) {
         const Clay_ElementConfig *cfg = Clay__ElementConfigArraySlice_Get((Clay__ElementConfigArraySlice *)&el->elementConfigs, i);
-        if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_IMAGE) {
-            const uint32_t tint = ((const nt_ui_image_payload_t *)cfg->config.imageElementConfig->imageData)->color_packed;
-            *out = nt_ui_unpack_abgr(tint);
-            return tint != 0xFFFFFFFFU;
-        }
-        if (cfg->type == CLAY__ELEMENT_CONFIG_TYPE_SHARED && cfg->config.sharedElementConfig->backgroundColor.a > 0.0F) {
-            *out = cfg->config.sharedElementConfig->backgroundColor; /* an IMAGE carries no fill */
-            return true;
+        if (cdv_draw_color(cfg, out)) {
+            return cfg->type != CLAY__ELEMENT_CONFIG_TYPE_IMAGE || nt_ui_pack_clay(*out) != 0xFFFFFFFFU;
         }
     }
     return false;
@@ -1637,12 +1643,10 @@ static void nt_ui_internal_emit_inspector_layout(nt_ui_context_t *ctx) {
                             CLAY_TEXT(((Clay_String){.length = (int32_t)strlen(hdr_label), .chars = hdr_label}),
                                       CLAY_TEXT_CONFIG({.textColor = hdr_color, .fontSize = font_sz, .userData = debug_text_data}));
                         }
-                        const bool is_image = (elementConfig->type == CLAY__ELEMENT_CONFIG_TYPE_IMAGE);
-                        if (is_image || (elementConfig->type == CLAY__ELEMENT_CONFIG_TYPE_SHARED && elementConfig->config.sharedElementConfig->backgroundColor.a > 0.0F)) {
-                            const Clay_Color color = is_image ? nt_ui_unpack_abgr(((const nt_ui_image_payload_t *)elementConfig->config.imageElementConfig->imageData)->color_packed)
-                                                              : elementConfig->config.sharedElementConfig->backgroundColor;
+                        Clay_Color color;
+                        if (cdv_draw_color(elementConfig, &color)) {
                             CLAY({.layout = {.padding = attributeConfigPadding, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM}, .userData = debug_bg_data}) {
-                                CLAY_TEXT(is_image ? CLAY_STRING("Tint") : CLAY_STRING("Background Color"), infoTitleConfig);
+                                CLAY_TEXT(elementConfig->type == CLAY__ELEMENT_CONFIG_TYPE_IMAGE ? CLAY_STRING("Tint") : CLAY_STRING("Background Color"), infoTitleConfig);
                                 CLAY({.layout = {.childGap = 8, .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}, .userData = debug_bg_data}) {
                                     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(row_h - 8.0F), CLAY_SIZING_FIXED(row_h - 8.0F)}},
                                           .backgroundColor = color,

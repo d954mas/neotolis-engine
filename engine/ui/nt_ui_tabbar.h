@@ -50,7 +50,7 @@ typedef struct {
     float value_speed;                       /* eases the selected accent-bar grow-in (0 = instant) */
     uint16_t tab_extent;                     /* px height (vertical) or width (horizontal) of each tab */
     uint16_t accent_px;                      /* px accent-bar thickness on the leading edge */
-    uint16_t corner_radius;                  /* px tab corner rounding (flat tabs only; art can't round) */
+    uint16_t corner_radius;                  /* px rounding of a flat tab and of the accent; art has its own corners */
     uint16_t pad;                            /* px inner padding */
     uint16_t gap;                            /* px gap between tabs */
     uint16_t font_id;                        /* label font */

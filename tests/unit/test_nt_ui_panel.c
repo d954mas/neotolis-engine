@@ -247,9 +247,9 @@ static void test_panel_payload_flags_origin(void) {
     const Clay_RenderCommand *c = find_first_image_cmd(s_fx.ctx);
     TEST_ASSERT_NOT_NULL(c);
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
-    TEST_ASSERT_EQUAL_UINT8(NT_UI_IMAGE_ORIGIN_OVERRIDE, p->flags);
-    TEST_ASSERT_TRUE(p->origin_x == 0.1F); /* NOLINT(cert-flp30-c) exact literal */
-    TEST_ASSERT_TRUE(p->origin_y == 0.9F); /* NOLINT(cert-flp30-c) exact literal */
+    TEST_ASSERT_EQUAL_UINT8(NT_UI_IMAGE_ORIGIN_OVERRIDE, p->style.flags);
+    TEST_ASSERT_TRUE(p->style.origin_x == 0.1F); /* NOLINT(cert-flp30-c) exact literal */
+    TEST_ASSERT_TRUE(p->style.origin_y == 0.9F); /* NOLINT(cert-flp30-c) exact literal */
 }
 
 /* ---- Death tests (NT_ASSERT_FULL only) ---- */

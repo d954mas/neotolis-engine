@@ -1364,10 +1364,10 @@ static void emit_image(const nt_ui_image_payload_t *p, Clay_BoundingBox bb, uint
 
     /* The flag or a non-zero lrtb selects the override; the flag with zeros turns a baked
      * nine-patch back into a plain quad (nt_ui_fill's CROP reveal relies on that). */
-    const bool has_override = (p->flags & NT_UI_IMAGE_SLICE9_OVERRIDE) || (p->slice9_override[0] | p->slice9_override[1] | p->slice9_override[2] | p->slice9_override[3]) != 0;
-    const uint16_t *s9 = has_override ? p->slice9_override : r->slice9_lrtb;
+    const bool has_override = (p->style.flags & NT_UI_IMAGE_SLICE9_OVERRIDE) || (p->style.slice9_lrtb[0] | p->style.slice9_lrtb[1] | p->style.slice9_lrtb[2] | p->style.slice9_lrtb[3]) != 0;
+    const uint16_t *s9 = has_override ? p->style.slice9_lrtb : r->slice9_lrtb;
     const bool sliced = (s9[0] | s9[1] | s9[2] | s9[3]) != 0;
-    NT_ASSERT(isfinite(p->slice9_scale) && p->slice9_scale > 0.0F && "nt_ui walker: payload.slice9_scale must be finite > 0");
+    NT_ASSERT(isfinite(p->style.slice9_scale) && p->style.slice9_scale > 0.0F && "nt_ui walker: payload.style.slice9_scale must be finite > 0");
 
     /* Source's (origin, origin) point anchors at bbox center. A plain quad scales its source onto the
      * bbox; a nine-patch carries its own pixel sizes, so its scale is 1 and it fills the bbox from a
@@ -1385,15 +1385,15 @@ static void emit_image(const nt_ui_image_payload_t *p, Clay_BoundingBox bb, uint
     nt_ui_sprite_mat4(world_mat4, bb.x + (bb.width * 0.5F), bb.y + (bb.height * 0.5F), sx_f, sy_f, m);
     float origin_x = sliced ? 0.5F : r->origin_x;
     float origin_y = sliced ? 0.5F : r->origin_y;
-    if (p->flags & NT_UI_IMAGE_ORIGIN_OVERRIDE) {
-        origin_x = p->origin_x;
-        origin_y = p->origin_y;
+    if (p->style.flags & NT_UI_IMAGE_ORIGIN_OVERRIDE) {
+        origin_x = p->style.origin_x;
+        origin_y = p->style.origin_y;
     }
     if (sliced) {
-        nt_sprite_renderer_emit_slice9(p->sprite, m, bb.width, bb.height, origin_x, origin_y, s9, p->slice9_scale, col, p->flip_bits, custom, custom_bytes);
+        nt_sprite_renderer_emit_slice9(p->sprite, m, bb.width, bb.height, origin_x, origin_y, s9, p->style.slice9_scale, col, p->style.flip_bits, custom, custom_bytes);
         return;
     }
-    nt_sprite_renderer_emit_region(p->sprite, m, origin_x, origin_y, col, p->flip_bits, custom, custom_bytes);
+    nt_sprite_renderer_emit_region(p->sprite, m, origin_x, origin_y, col, p->style.flip_bits, custom, custom_bytes);
 }
 
 /* Float-offset (i*4) of attr `name_hash` in the block, or -1 if absent.
@@ -1849,10 +1849,8 @@ static void dispatch_command(const nt_ui_context_t *ctx, const Clay_RenderComman
         counters->image_command_count++; /* Clay IMAGE commands (nt_ui_image) only; inline rich images self-emit, not counted here */
         const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
         NT_ASSERT(p != NULL && "nt_ui IMAGE: imageData must point to nt_ui_image_payload_t");
-        const Clay_CornerRadius cr = c->renderData.image.cornerRadius;
-        NT_ASSERT(cr.topLeft == 0.0F && cr.topRight == 0.0F && cr.bottomLeft == 0.0F && cr.bottomRight == 0.0F && "nt_ui IMAGE: cornerRadius unsupported; pre-bake into atlas");
-        NT_ASSERT(c->renderData.image.backgroundColor.a == 0.0F && "nt_ui IMAGE: the tint is payload.color_packed; leave backgroundColor zero");
-        const uint32_t col = nt_color_scale_alpha(p->color_packed, ws->accum_opacity);
+        NT_ASSERT(c->renderData.image.backgroundColor.a == 0.0F && "nt_ui IMAGE: the tint is payload.style.color_packed; leave backgroundColor zero");
+        const uint32_t col = nt_color_scale_alpha(p->style.color_packed, ws->accum_opacity);
         if (col >> 24 == 0U) {
             return;
         }
@@ -2121,14 +2119,13 @@ nt_ui_image_payload_t *nt_ui_internal_image_payload(nt_atlas_region_ref_t ref, f
         return NULL;
     }
     nt_ui_image_payload_t *p = NT_ARENA_ALLOC(&g_nt_mem_scratch, nt_ui_image_payload_t);
-    *p = (nt_ui_image_payload_t){.sprite = sprite, .slice9_scale = slice9_scale, .color_packed = color_packed};
+    *p = (nt_ui_image_payload_t){.sprite = sprite, .style = {.slice9_scale = slice9_scale, .color_packed = color_packed}};
     return p;
 }
 
 void nt_ui_internal_apply_bg(Clay_ElementDeclaration *decl, const nt_ui_bg_t *bg, float slice9_scale) {
     if (bg->art.atlas.id != 0U) {
         decl->image.imageData = nt_ui_internal_image_payload(bg->art, slice9_scale, bg->color);
-        decl->cornerRadius = (Clay_CornerRadius){0};
     } else {
         decl->backgroundColor = nt_ui_unpack_abgr(bg->color);
     }

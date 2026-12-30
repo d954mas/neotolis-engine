@@ -193,19 +193,15 @@ static bool popup_declare(nt_ui_context_t *ctx, uint32_t id, const nt_ui_popup_s
     }
     // #endregion
     // #region catcher/backdrop
-    const bool has_backdrop = ext->backdrop_color >> 24 != 0U;
     const uint32_t catcher_id = nt_ui_internal_popup_catcher_id(id);
-    if (catcher || has_backdrop) {
+    if (catcher || ext->backdrop_color >> 24 != 0U) {
         /* Full-viewport catcher on the panel's band. Transparent for a popup; a visible dim rect when a
          * backdrop color is given (its alpha rides t exactly once — folding t into element
          * opacity too would dim t²). */
         const nt_ui_transform_t id_xf = nt_ui_transform_defaults();
         const nt_ui_element_data_t *catcher_data = nt_ui_make_element_data_xform(style->layer, NULL, &id_xf, 1.0F);
-        Clay_Color cc_col = {0};
-        if (has_backdrop) {
-            cc_col = nt_ui_unpack_abgr(ext->backdrop_color);
-            cc_col.a = cc_col.a * t;
-        }
+        Clay_Color cc_col = nt_ui_unpack_abgr(ext->backdrop_color);
+        cc_col.a *= t;
         CLAY({
             .id = (Clay_ElementId){.id = catcher_id},
             .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = panel_z},

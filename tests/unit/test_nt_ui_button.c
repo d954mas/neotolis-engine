@@ -109,11 +109,12 @@ static void test_button_text_only_children(void) {
     TEST_ASSERT_GREATER_OR_EQUAL_UINT32(1U, count_cmd_of_type(s_fx.ctx, CLAY_RENDER_COMMAND_TYPE_TEXT));
 }
 
-/* One 40x20 button without content under `bg`, walked. */
-static void bg_button_frame(nt_ui_bg_t bg, float radius) {
+/* One 40x20 button without content under `bg` with rounded corners, walked. */
+static void bg_button_frame(nt_ui_bg_t bg, uint16_t border) {
     nt_ui_button_style_t style = s_btn_style;
     style.idle.bg = bg;
-    const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(20)}}, .cornerRadius = CLAY_CORNER_RADIUS(radius)};
+    const Clay_ElementDeclaration decl = {
+        .layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(20)}}, .cornerRadius = CLAY_CORNER_RADIUS(8), .border = {.color = {0, 0, 0, 255}, .width = {border, border, border, border, 0}}};
     nt_pointer_t mouse = {.x = 700.0F, .y = 500.0F};
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     nt_ui_button_begin(s_fx.ctx, NULL, nt_ui_id("bg_btn"), &style, &decl, true);
@@ -124,20 +125,20 @@ static void bg_button_frame(nt_ui_bg_t bg, float radius) {
 
 /* ---- Without art the color fills the box: white is white, alpha 0 is nothing. ---- */
 static void test_button_flat_background(void) {
-    bg_button_frame((nt_ui_bg_t){.color = 0xFFFFFFFFU}, 0.0F);
+    bg_button_frame((nt_ui_bg_t){.color = 0xFFFFFFFFU}, 0);
     TEST_ASSERT_EQUAL_INT32(1, s_fx.ctx->frozen_cmds.length);
     const Clay_RenderCommand *c = &s_fx.ctx->frozen_cmds.internalArray[0];
     TEST_ASSERT_EQUAL_INT(CLAY_RENDER_COMMAND_TYPE_RECTANGLE, c->commandType);
     TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFFU, nt_ui_pack_clay(c->renderData.rectangle.backgroundColor));
 
-    bg_button_frame((nt_ui_bg_t){.color = 0x00FFFFFFU}, 0.0F);
+    bg_button_frame((nt_ui_bg_t){.color = 0x00FFFFFFU}, 0);
     TEST_ASSERT_EQUAL_INT32(0, s_fx.ctx->frozen_cmds.length);
 }
 
 /* ---- With art the color multiplies it; an unresolved art draws nothing, never a fill. ---- */
 static void test_button_art_background(void) {
     const nt_atlas_region_ref_t art = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
-    bg_button_frame((nt_ui_bg_t){art, 0xFF2060A0U}, 8.0F); /* the radius shapes only a flat fill */
+    bg_button_frame((nt_ui_bg_t){art, 0xFF2060A0U}, 0);
     TEST_ASSERT_EQUAL_INT32(1, s_fx.ctx->frozen_cmds.length);
     static const uint8_t want[4] = {0xA0, 0x60, 0x20, 0xFF};
     uint8_t got[4];
@@ -146,11 +147,16 @@ static void test_button_art_background(void) {
 
     nt_gfx_end_pass(); /* in the same pass a second draw would merge into the first and not count */
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    bg_button_frame((nt_ui_bg_t){art, 0x00000000U}, 0.0F);
+    bg_button_frame((nt_ui_bg_t){art, 0x00000000U}, 0);
     TEST_ASSERT_EQUAL_UINT32(0U, nt_ui_get_last_walk_draw_calls(s_fx.ctx));
 
-    bg_button_frame((nt_ui_bg_t){nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFCAFEBABEULL), 0xFF2060A0U}, 0.0F);
+    bg_button_frame((nt_ui_bg_t){nt_atlas_ref(s_fx.atlas.handle, 0xDEADBEEFCAFEBABEULL), 0xFF2060A0U}, 0);
     TEST_ASSERT_EQUAL_INT32(0, s_fx.ctx->frozen_cmds.length);
+
+    bg_button_frame((nt_ui_bg_t){art, 0xFF2060A0U}, 2); /* the radius shapes the border around the art */
+    TEST_ASSERT_EQUAL_INT32(2, s_fx.ctx->frozen_cmds.length);
+    TEST_ASSERT_EQUAL_INT(CLAY_RENDER_COMMAND_TYPE_IMAGE, s_fx.ctx->frozen_cmds.internalArray[0].commandType);
+    TEST_ASSERT_TRUE(s_fx.ctx->frozen_cmds.internalArray[1].renderData.border.cornerRadius.topLeft == 8.0F); /* NOLINT(cert-flp30-c) exact literal */
 }
 
 /* ---- Test 2: icon-only button emits IMAGE child (>=2 IMAGE, 0 TEXT) ---- */
@@ -342,7 +348,7 @@ static void test_button_slice9_scale_propagates_to_payload(void) {
     TEST_ASSERT_NOT_NULL(c);
     const nt_ui_image_payload_t *p = (const nt_ui_image_payload_t *)c->renderData.image.imageData;
     TEST_ASSERT_NOT_NULL(p);
-    TEST_ASSERT_TRUE(p->slice9_scale == 2.5F); /* NOLINT(cert-flp30-c) exact literal */
+    TEST_ASSERT_TRUE(p->style.slice9_scale == 2.5F); /* NOLINT(cert-flp30-c) exact literal */
 }
 
 /* ---- Death tests (NT_ASSERT_FULL only) ---- */
