@@ -24,8 +24,7 @@ extern const nt_ui_widget_def_t NT_UI_SLIDER_DEF;
 /* 4-state index: idle/hover/pressed/disabled. */
 enum { NT_UI_SLIDER_IDLE = 0, NT_UI_SLIDER_HOVER, NT_UI_SLIDER_PRESSED, NT_UI_SLIDER_DISABLED };
 
-/* One cell of the 4-state grid. atlas.id==0 = that part is not drawn in this state. A slider without any art is
- * valid (the game draws it); once idle has art, a state without any asserts. */
+/* One cell of the 4-state grid. atlas.id==0 = that part is not drawn in this state. */
 typedef struct {
     nt_atlas_region_ref_t track, fill, thumb;
     uint32_t track_tint, fill_tint, thumb_tint; /* 0xFFFFFFFF = no tint */

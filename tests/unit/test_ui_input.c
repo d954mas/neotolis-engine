@@ -1730,8 +1730,8 @@ static void test_state_speed_oklab_midpoint(void) {
     init_style(); /* restore the shared style for later tests */
 }
 
-/* ---- The colour-ease cell persists across frames: ONE cell is reused (state-pool occupancy does not
- * grow per frame once warm) and the eased bg.r moves MONOTONICALLY toward the focused target, staying
+/* ---- The fade persists across frames in the field's ONE state cell (state-pool occupancy does not
+ * grow per frame) and the eased bg.r moves MONOTONICALLY toward the focused target, staying
  * in [0,255] -- proving the cell retains its in-flight OKLab colour rather than re-snapping. ---- */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_state_speed_cell_reuse(void) {
@@ -1745,7 +1745,6 @@ static void test_state_speed_cell_reuse(void) {
     /* Warm: two settled unfocused frames create the cell once. */
     (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
     (void)field_frame(&IDLE_PTR, id, buf, sizeof buf, true, NULL);
-    const uint32_t slots_warm = nt_ui_state_used_slots(s_fx.ctx);
 
     /* Focus, then ease over many frames. The cell must be REUSED each frame (occupancy flat), and the
      * eased bg.r must be non-decreasing toward the focused target (monotone ease == persisted cell). */
@@ -1766,7 +1765,7 @@ static void test_state_speed_cell_reuse(void) {
     }
 
     /* The whole focus-and-ease run reused ONE cell: state-pool occupancy did not grow per frame. */
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(slots_warm, nt_ui_state_used_slots(s_fx.ctx), "re-solving the field reuses one colour-ease cell (no per-frame cell leak / occupancy growth)");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, nt_ui_state_used_slots(s_fx.ctx), "a fading field takes one state cell");
 
     init_style(); /* restore the shared style */
 }

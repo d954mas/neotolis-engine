@@ -48,7 +48,6 @@ static void assert_cell_valid(const nt_ui_cb_state_t *st) {
 
 static void assert_row_valid(const nt_ui_cb_state_t row[4]) {
     for (int i = 0; i < 4; ++i) {
-        NT_ASSERT((row[i].box.atlas.id != 0U || row[i].check.atlas.id != 0U) && "nt_ui_checkbox: every state of a value row must have box or check art");
         assert_cell_valid(&row[i]);
     }
 }

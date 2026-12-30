@@ -228,8 +228,6 @@ static void slider_effective_pad(const nt_ui_slider_style_t *style, int16_t out[
     out[hi] = (int16_t)((style->hit_padding_lrtb[hi] > grow) ? style->hit_padding_lrtb[hi] : grow);
 }
 
-static bool slider_cell_has_art(const nt_ui_slider_cell_t *c) { return c->track.atlas.id != 0U || c->fill.atlas.id != 0U || c->thumb.atlas.id != 0U; }
-
 /* Shared [0,1]-fraction core for float + int. step_frac quantizes onto the 0,step,2*step,... grid
  * (0 = continuous) BEFORE anim/view/compose, so thumb + fill snap WITH the value. Returns the new
  * clamped fraction; *changed when it differs from in_frac. */
@@ -246,9 +244,7 @@ static float slider_core(nt_ui_context_t *ctx, const nt_ui_element_data_t *data,
     NT_ASSERT(isfinite(style->state_speed) && style->state_speed >= 0.0F && "nt_ui_slider: style.state_speed must be finite >= 0");
     NT_ASSERT(isfinite(style->value_speed) && style->value_speed >= 0.0F && "nt_ui_slider: style.value_speed must be finite >= 0");
     NT_ASSERT(isfinite(min) && isfinite(max) && min != max && "nt_ui_slider: min must differ from max");
-    const bool has_art = slider_cell_has_art(&style->states[NT_UI_SLIDER_IDLE]);
     for (int i = 0; i < 4; ++i) {
-        NT_ASSERT((!has_art || slider_cell_has_art(&style->states[i])) && "nt_ui_slider: idle has art but another state has none; copy the state or set its art");
         NT_ASSERT(isfinite(style->states[i].opacity) && style->states[i].opacity >= 0.0F && style->states[i].opacity <= 1.0F && "nt_ui_slider: style cell opacity must be finite in [0,1]");
     }
     if (decl != NULL) {

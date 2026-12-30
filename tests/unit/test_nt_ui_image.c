@@ -223,11 +223,11 @@ static void test_image_unresolved_keeps_box_draws_nothing(void) {
 /* ---- Test 10: a tint of alpha 0, or an opacity of 0, draws nothing; the box stays ---- */
 static void test_image_transparent_tint_draws_nothing(void) {
     const nt_ui_transform_t identity = nt_ui_transform_defaults();
-    static const uint32_t tints[] = {0x00000000U, 0x00FFFFFFU, 0x00FFFFFFU, 0xFF000000U};
-    static const float opacities[] = {1.0F, 1.0F, 0.5F, 0.0F};
+    static const uint32_t tints[] = {0x00000000U, 0x00FFFFFFU, 0x00000000U, 0x00FFFFFFU, 0xFF000000U};
+    static const float opacities[] = {1.0F, 1.0F, 0.5F, 0.5F, 0.0F};
     const nt_atlas_region_ref_t ref = nt_atlas_ref(s_fx.atlas.handle, MINIMAL_UI_ATLAS_WHITE_HASH);
     const Clay_ElementDeclaration decl = {.layout = {.sizing = {CLAY_SIZING_FIXED(40), CLAY_SIZING_FIXED(20)}}};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         nt_ui_image_style_t style = s_style_default;
         style.color_packed = tints[i];
         nt_pointer_t mouse = {0};
